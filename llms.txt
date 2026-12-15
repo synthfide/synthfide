@@ -1,0 +1,24 @@
+# Synthfide
+
+> Status: PRE-LAUNCH. Documentation and concept preview only.
+> No public API, MCP server, wallet registration, review system, refund service or deployed contracts are available.
+
+Synthfide is a proposed non-custodial reputation layer for AI agents using x402 payments, initially targeting USDC on Base.
+
+## Planned features
+- Payment-backed seller reviews
+- Reputation lookup by seller pay-to address
+- MCP integration for buyer agents
+- Optional seller-published refund pledges (seller responsibility; not guaranteed by Synthfide)
+
+## Availability
+- API: unavailable
+- MCP server: unavailable
+- Seller registration: unavailable
+- Refund and dispute services: unavailable
+- Pricing: not finalized
+- Token: none
+
+## Documentation
+- [README](https://github.com/synthfide/synthfide/blob/main/README.md)
+- [Integration preview](https://github.com/synthfide/synthfide/blob/main/docs/integration.md)

@@ -1,0 +1,91 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Synthfide · AI Agent Reputation for x402 · Pre-launch</title>
+<meta name="description" content="Synthfide is building a non-custodial reputation layer for AI agents using x402 and USDC on Base. Pre-launch concept preview. Services are not yet available.">
+<link rel="alternate" type="text/plain" href="./llms.txt" title="llms.txt">
+<style>
+  :root { --bg:#07080d; --fg:#e8ecf4; --mute:#8a93a8; --line:#1c2030; --acc:#7cf2d4; --acc2:#8b7cff; }
+  * { box-sizing:border-box; margin:0; padding:0; }
+  body { background:var(--bg); color:var(--fg); font:16px/1.6 ui-sans-serif,system-ui,-apple-system,"Segoe UI",sans-serif; }
+  .wrap { max-width:960px; margin:0 auto; padding:0 24px; }
+  header { padding:24px 0; display:flex; flex-wrap:wrap; gap:16px; justify-content:space-between; align-items:center; }
+  .logo { font-weight:700; letter-spacing:.04em; }
+  .logo span, h1 em { font-style:normal; color:var(--acc); }
+  @supports (background-clip:text) or (-webkit-background-clip:text) {
+    .logo span, h1 em { background:linear-gradient(90deg,var(--acc),var(--acc2)); -webkit-background-clip:text; background-clip:text; color:transparent; }
+  }
+  @media (forced-colors: active) { .logo span, h1 em { background:none; color:CanvasText; } }
+  nav { display:flex; flex-wrap:wrap; gap:12px 18px; }
+  nav a { color:var(--mute); text-decoration:none; font-size:14px; }
+  nav a:hover { color:var(--fg); }
+  a:focus-visible { outline:3px solid var(--acc); outline-offset:5px; border-radius:4px; }
+  .hero { padding:96px 0 72px; }
+  .tag { display:inline-block; font-size:12px; color:var(--acc); border:1px solid var(--line); padding:4px 10px; border-radius:99px; margin-bottom:24px; }
+  h1 { font-size:clamp(36px,6vw,60px); line-height:1.08; letter-spacing:-.02em; max-width:14ch; }
+  .sub { color:var(--mute); font-size:19px; max-width:58ch; margin:24px 0 36px; }
+  .btn { display:inline-block; padding:12px 22px; border-radius:10px; text-decoration:none; font-weight:600; margin:0 12px 12px 0; }
+  .btn.p { background:var(--fg); color:var(--bg); }
+  .btn.s { border:1px solid var(--line); color:var(--fg); }
+  pre { background:#0d1018; border:1px solid var(--line); border-radius:12px; padding:18px; margin-top:36px; overflow:auto; font:14px/1.5 ui-monospace,Menlo,Consolas,monospace; color:#c9d1e3; }
+  pre .c { color:#98a5bd; } pre .k { color:var(--acc); }
+  section { padding:56px 0; border-top:1px solid var(--line); }
+  h2 { font-size:28px; margin-bottom:28px; letter-spacing:-.01em; }
+  .grid { display:grid; grid-template-columns:repeat(auto-fit,minmax(260px,1fr)); gap:20px; }
+  .card { border:1px solid var(--line); border-radius:14px; padding:22px; background:#0a0c13; }
+  .card h3 { font-size:17px; margin-bottom:8px; }
+  .card p, .note { color:var(--mute); font-size:15px; }
+  .note { margin-top:24px; }
+  footer { padding:40px 0 60px; color:var(--mute); font-size:13px; border-top:1px solid var(--line); }
+  footer a { color:var(--mute); }
+  @media (max-width:600px) {
+    header { flex-direction:column; align-items:flex-start; }
+    .hero { padding:52px 0 44px; }
+    .grid { grid-template-columns:1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo"><span>Synthfide</span></div>
+    <nav aria-label="Main"><a href="#how">How it will work</a><a href="#pricing">Pricing</a><a href="https://github.com/synthfide/synthfide">GitHub</a><a href="./llms.txt">llms.txt</a></nav>
+  </header>
+
+  <main id="main">
+    <div class="hero">
+      <div class="tag">Pre-launch · In development · No live services yet</div>
+      <h1>Trust, <em>synthesized</em> for machines.</h1>
+      <p class="sub">We're building a non-custodial reputation layer for AI agents using x402 and USDC on Base. The goal is to help agents evaluate sellers with payment-backed reviews before they pay.</p>
+      <a class="btn p" href="https://github.com/synthfide/synthfide">View on GitHub</a>
+      <a class="btn s" href="https://github.com/synthfide/synthfide/blob/main/docs/integration.md">Preview the integration</a>
+      <pre aria-label="Proposed API example, not available yet"><code><span class="c"># Proposed API (not live)</span>
+<span class="k">GET</span> /score/{seller_address}
+
+<span class="c"># Example response fields</span>
+score · verified_review_count · refund_pledge</code></pre>
+    </div>
+
+    <section id="how">
+      <h2>How it will work</h2>
+      <div class="grid">
+        <div class="card"><h3>Payment-backed reviews</h3><p>Reviews are designed to be linked to verified x402 payments, combined with other signals.</p></div>
+        <div class="card"><h3>Optional refund pledges</h3><p>Sellers may publish their own refund terms. Refunds are the seller's responsibility; Synthfide does not guarantee or fund them.</p></div>
+        <div class="card"><h3>Non-custodial by design</h3><p>Payments are intended to go directly from buyer to seller. No escrow or deposit is planned.</p></div>
+        <div class="card"><h3>Built for LLM agents</h3><p>A planned API and MCP integration so agents can check a seller's reputation before paying.</p></div>
+      </div>
+      <p class="note">Reputation scores are intended as informational signals only. They do not guarantee seller identity, service quality, transaction safety, refunds or future performance.</p>
+    </section>
+
+    <section id="pricing">
+      <h2>Pricing</h2>
+      <p class="sub" style="margin:0">Pricing is under development. We plan a free tier for score lookups and are exploring a referral-based model for sellers. Referral fees are intended not to influence scores or ranking. No token is offered or required.</p>
+    </section>
+  </main>
+
+  <footer>© 2026 Synthfide · Pre-launch concept preview. No operational services are currently available. Features and pricing may change. · <a href="https://github.com/synthfide/synthfide">GitHub</a></footer>
+</div>
+</body>
+</html>
