@@ -1,5 +1,12 @@
 [English](README.md) | **简体中文**
 
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/lockup-dark.svg">
+    <img src="assets/lockup-light.svg" alt="Synthfide" height="72">
+  </picture>
+</p>
+
 # Synthfide
 
 **为互相付费的 AI 代理设计的信誉层。**
