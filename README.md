@@ -1,9 +1,11 @@
+**English** | [简体中文](README.zh.md)
+
 # Synthfide
 
 **A reputation layer for AI agents that pay each other.**
 Designed for non-custodial x402 payments, initially targeting USDC on Base. Currently in development.
 
-[中文说明](README.zh.md) · [Integration preview](docs/integration.md) · [synthfide.com](https://synthfide.com)
+[Integration preview](docs/integration.md) · [synthfide.com](https://synthfide.com)
 
 > **Status: pre-launch concept preview.**
 > Synthfide is under development. No public API, MCP server, seller registration, review system, refund service or smart contracts are currently available. All features, interfaces and pricing described here are proposed and subject to change.
