@@ -22,6 +22,11 @@ from scan import MCP_WORDS, security_txt_ok
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests"))
 BANNED = S.BANNED
 
+
+def _ours(text):
+    """Text without quoted names, domains and paths (any word that holds a dot or a slash)."""
+    return re.sub(r"\S*[./]\S*", " ", text)
+
 U = "unknown"
 
 
@@ -198,7 +203,8 @@ def invariants(results):
             if BANNED.search(t["en"]) or BANNED.search(t["zh"]):
                 bad.append((r["name"], "tip wording"))
         for v in r["evidence"].values():
-            if isinstance(v, dict) and (BANNED.search(v["en"]) or BANNED.search(v["zh"])):
+            # our wording only: names, domains and file paths quoted from the project are left out
+            if isinstance(v, dict) and (BANNED.search(_ours(v["en"])) or BANNED.search(_ours(v["zh"]))):
                 bad.append((r["name"], "evidence wording"))
     return bad
 

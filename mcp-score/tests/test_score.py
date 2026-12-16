@@ -1096,6 +1096,15 @@ class Round2(unittest.TestCase):
         self.assertIn('lang="zh-CN" src="\'+r.card.zh', js)
         self.assertIn("80% of the applicable points", js)
 
+    def test_audit_wording_check_ignores_quoted_project_names(self):  # a domain holding "failure" was flagged
+        import audit
+        e = entry(name="dev.workers.x.http-failure-classifier/c", repo=None, packages=[],
+                  remotes=[{"type": "streamable-http", "url": "https://c.http-failure-classifier.x.workers.dev/mcp"}])
+        r = S.evaluate(e, {"packages": [], "site": {"docs_ok": True, "security_txt": None}}, now=NOW)
+        self.assertEqual(r["status"]["ownership"], "pass")
+        self.assertEqual(audit.invariants([r]), [])
+        self.assertTrue(audit.BANNED.search(audit._ours("this check failed")))
+
     def test_audit_timeout_is_not_a_disagreement(self):
         import audit
         Regressions._patch(self, audit, run=lambda cmd, timeout=180: (None, ""))
