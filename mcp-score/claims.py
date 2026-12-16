@@ -41,6 +41,7 @@ import json, os, sys, time
 EARLY_LIMIT = 500   # distinct owners
 LAPSE_AFTER = 2
 LAPSE_MIN_HOURS = 20
+RUN_HOURS = 6        # a scan run lasts at most about 4 hours
 STALE_HOURS = 72
 
 
@@ -109,15 +110,21 @@ def update(ledger, registry_names, signals, now=None, eligible=None, active=None
         rec = ledger.get(name)
         if rec and rec.get("seen_scan") and seen <= rec["seen_scan"]:
             continue  # this scan was already counted
+        g = sig.get("github") or {}
+        if rec and rec.get("active") and rec.get("kind") == "github" and g.get("repo_id") not in (None, "unknown") \
+                and (g.get("repo_id"), g.get("owner_id")) != (rec.get("repo_id"), rec.get("owner_id")):
+            rec["seen_scan"] = seen  # the listed repository is now another one: suspend at once, claim file or not
+            _end(rec, seen, "identity changed")
+            continue
         state, ident = check(name, sig)
         if state == "unknown":
             continue
         if rec:
             rec["seen_scan"] = seen
         if state == "ok":
-            if rec and rec.get("active") and ident["kind"] == "github" and rec.get("kind") == "github" and \
-                    (rec.get("repo_id"), rec.get("owner_id")) != (ident["repo_id"], ident["owner_id"]):
-                _end(rec, seen, "identity changed")
+            if rec and rec.get("active") and (rec.get("kind") != ident["kind"] or (ident["kind"] == "github" and
+                    (rec.get("repo_id"), rec.get("owner_id")) != (ident["repo_id"], ident["owner_id"]))):
+                _end(rec, seen, "identity changed")  # also a switch between domain and GitHub claims
                 continue
             if rec is None:
                 rec = ledger[name] = {"first_verified": seen, "seen_scan": seen}
@@ -239,11 +246,11 @@ def _ts(now):
     return datetime.fromisoformat(now.replace("Z", "+00:00"))
 
 
-def early_status(ledger, now_ts=None):
+def early_status(ledger, now_ts=None, live=None):
     """Public Early Claim status. awarded_total only grows and decides when the offer is full;
     active_total counts labels shown now. The list is sorted by Registry name, with no rank or date."""
     awarded = min(len({r.get("early_owner") for r in ledger.values() if r.get("early_awarded")}), EARLY_LIMIT)
-    rows = sorted(n for n, r in ledger.items() if r.get("early") and shown(r, now_ts))
+    rows = sorted(n for n, r in ledger.items() if r.get("early") and shown(r, now_ts) and (live is None or n in live))
     return {"limit": EARLY_LIMIT, "awarded_total": awarded, "active_total": len(rows),
             "claimed": awarded, "remaining": EARLY_LIMIT - awarded, "full": awarded >= EARLY_LIMIT,
             "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -283,7 +290,9 @@ def main(ledger_path, reg_path, sig_path, psl_path=None):
     psl = load_psl(psl_path) if psl_path and os.path.exists(psl_path) else None
     # Settle places only when this run's claim checks are complete enough: at most 5% of the scanned
     # servers may have an unreadable claim file (network trouble), and at least one check must have run.
-    checked = [check(n, signals[n])[0] for n in names if n in signals]
+    # Only this run's checks count (signals checked in the last RUN_HOURS), never older cached results.
+    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - RUN_HOURS * 3600))
+    checked = [check(n, signals[n])[0] for n in names if n in signals and (signals[n].get("checked_at") or "") >= since]
     settle = bool(checked) and sum(1 for s in checked if s == "unknown") <= 0.05 * len(checked)
     update(ledger, names, signals, now, eligible, active, psl, settle)
     json.dump(ledger, open(ledger_path, "w"), indent=1, sort_keys=True)

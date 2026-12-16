@@ -177,6 +177,13 @@ def verify(hdir):
         if want != m["chain"]:
             bad.append(f"{m['date']}: chain hash differs")
         prev = m["chain"]
+    last = lines[-1]["date"]
+    latest = _read_gz(os.path.join(hdir, "latest.json.gz"))
+    snap = _read_gz(os.path.join(hdir, "snapshots", f"{last}.json.gz")) or {}
+    if latest != snap.get("servers"):
+        bad.append(f"latest.json.gz differs from the {last} snapshot")
+    extra = sorted(set(f[:-8] for f in os.listdir(os.path.join(hdir, "snapshots")) if f.endswith(".json.gz")) - dates)
+    bad += [f"{d}: snapshot not in the manifest" for d in extra]
     return bad
 
 
@@ -186,7 +193,10 @@ def context(hdir, today=None, days=None):
     The streak is counted up to `days` + 1 records (31 by default), which is all the Diamond rule needs."""
     from datetime import date as D, timedelta
     days = days or S.DIAMOND_DAYS
-    snaps = sorted(f[:-8] for f in os.listdir(os.path.join(hdir, "snapshots")) if f.endswith(".json.gz")) if os.path.isdir(os.path.join(hdir, "snapshots")) else []
+    try:  # only days recorded in the manifest count (a stray snapshot file is ignored)
+        snaps = sorted({json.loads(l)["date"] for l in open(os.path.join(hdir, "manifest.jsonl"), encoding="utf-8") if l.strip()})
+    except FileNotFoundError:
+        snaps = []
     if not snaps:
         return {}
     last = snaps[-1]
@@ -200,16 +210,16 @@ def context(hdir, today=None, days=None):
     week = by_date.get((t - timedelta(days=7)).isoformat())
     out = {}
     for n, c in cur.items():
-        delta = None
+        delta = week_score = None
         if week and n in week and week[n].get("rules") == c.get("rules"):
-            delta = c["score"] - week[n]["score"]
+            delta, week_score = c["score"] - week[n]["score"], week[n]["score"]
         streak = 0
         for k in range(days + 1):
             rec = by_date.get((t - timedelta(days=k)).isoformat(), {}).get(n)
             if not rec or rec.get("score") != 100 or rec.get("rules") != c.get("rules"):
                 break
             streak += 1
-        out[n] = {"delta": delta, "streak": streak}
+        out[n] = {"delta": delta, "streak": streak, "week_score": week_score, "rules": c.get("rules")}
     return out
 
 

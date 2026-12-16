@@ -10,19 +10,77 @@ Every network check records a value, None (checked, not found) or "unknown"
 import json, os, re, sys, time, threading, urllib.request, urllib.parse, urllib.error
 from concurrent.futures import ThreadPoolExecutor
 
+import score as S
+
 UA = {"User-Agent": "synthfide-mcp-score/1 (+https://synthfide.com/mcp/)"}
 REGISTRY = "https://registry.modelcontextprotocol.io/v0/servers"
 UNKNOWN = "unknown"
 _cache, _lock = {}, threading.Lock()
-_api = {"left": int(os.environ.get("GITHUB_API_MAX", "900"))}  # stay inside the hourly GITHUB_TOKEN limit
+# Repository metadata (archived, last push, releases, fork, stable ids). It comes from one GraphQL query
+# per 100 repositories for every server alike, so no server's evidence depends on a budget or on claiming.
+META = ("archived", "pushed_at", "stars", "releases", "fork", "repo_id", "owner_id", "full_name")
+GQL_BATCH = 100  # about one rate-limit point per request: ~320 points for 32,000 repositories
 
 
-def take_api(n):
-    with _lock:
-        if _api["left"] < n:
-            return False
-        _api["left"] -= n
-        return True
+def _gql_query(repos):
+    parts = []
+    for i, (o, r) in enumerate(repos):
+        parts.append(f'r{i}: repository(owner: {json.dumps(o)}, name: {json.dumps(r)}) {{ databaseId nameWithOwner isArchived '
+                     f'isFork pushedAt stargazerCount releases(first: 1) {{ totalCount }} owner {{ __typename '
+                     f'... on User {{ databaseId }} ... on Organization {{ databaseId }} }} }}')
+    return "query { rateLimit { cost remaining } " + " ".join(parts) + " }"
+
+
+def github_meta(signals, token=None, post=None):
+    """Fill META for every signal with a GitHub repository, 100 repositories per request.
+    A repository GitHub reports as missing gets archived/pushed_at None and repo_missing; a request that
+    fails leaves the fields as they are (unknown, or last run's values). Returns the number filled."""
+    token = token or os.environ.get("GITHUB_TOKEN")
+    if not token and post is None:
+        return 0
+    post = post or (lambda q: get_json_post("https://api.github.com/graphql", {"query": q}, token))
+    want = {}
+    for sig in signals.values():
+        g = sig.get("github")
+        if g:
+            want.setdefault((g["owner"].lower(), g["repo"].lower()), []).append(g)
+    keys, filled = sorted(want), 0
+    for b in range(0, len(keys), GQL_BATCH):
+        batch = keys[b:b + GQL_BATCH]
+        res = post(_gql_query(batch))
+        if not isinstance(res, dict) or not isinstance(res.get("data"), dict):
+            continue
+        data = res["data"]
+        missing = {e.get("path", [None])[0] for e in res.get("errors") or [] if e.get("type") == "NOT_FOUND"}
+        for i, k in enumerate(batch):
+            j = data.get(f"r{i}")
+            if isinstance(j, dict):
+                v = {"archived": bool(j.get("isArchived")), "pushed_at": j.get("pushedAt"), "stars": j.get("stargazerCount"),
+                     "releases": (j.get("releases") or {}).get("totalCount"), "fork": bool(j.get("isFork")),
+                     "repo_id": j.get("databaseId"), "owner_id": (j.get("owner") or {}).get("databaseId"),
+                     "full_name": j.get("nameWithOwner"), "repo_missing": False}
+            elif f"r{i}" in missing:
+                v = {"archived": None, "pushed_at": None, "repo_missing": True}
+            else:
+                continue
+            for g in want[k]:
+                g.update(v)
+            filled += 1
+        rl = data.get("rateLimit") or {}
+        if isinstance(rl.get("remaining"), int) and rl["remaining"] < 20:
+            break  # leave the rest for the next run rather than hit the hourly limit
+    return filled
+
+
+def get_json_post(url, payload, token):
+    st, body = http(url, method="POST", data=json.dumps(payload).encode(), limit=20_000_000,
+                    headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    if st == 200:
+        try:
+            return json.loads(body)
+        except Exception:
+            return UNKNOWN
+    return UNKNOWN
 
 
 # Hosts we query as APIs. Any other host comes from Registry data and is treated as untrusted input.
@@ -100,11 +158,11 @@ class _SafeRedirect(urllib.request.HTTPRedirectHandler):
 _opener = urllib.request.build_opener(_SafeRedirect, _PinnedHTTPSHandler)
 
 
-def http(url, method="GET", headers=None, limit=400_000, retries=2):
+def http(url, method="GET", headers=None, limit=400_000, retries=2, data=None):
     """Return (status, body). status 0 = unknown (network problem), 404 = not found, 403 = refused."""
-    key = (method, url)
+    key = (method, url, limit, tuple(sorted((headers or {}).items())))  # everything that shapes the response
     with _lock:
-        if key in _cache:
+        if data is None and key in _cache:
             return _cache[key]
     u = urllib.parse.urlparse(url)
     if u.scheme != "https":
@@ -119,9 +177,9 @@ def http(url, method="GET", headers=None, limit=400_000, retries=2):
     res = (0, b"")
     for i in range(retries + 1):
         try:
-            req = urllib.request.Request(url, method=method, headers=h)
-            with _opener.open(req, timeout=25) as r:
-                res = (r.status, r.read(limit) if method == "GET" else b"")
+            req = urllib.request.Request(url, method=method, headers=h, data=data)
+            with _opener.open(req, timeout=60 if data else 25) as r:
+                res = (r.status, r.read(limit) if method != "HEAD" else b"")
             break
         except urllib.error.HTTPError as e:
             if e.code in (404, 410, 451):
@@ -134,8 +192,9 @@ def http(url, method="GET", headers=None, limit=400_000, retries=2):
         except Exception:
             if i < retries:
                 time.sleep(1 + i)
-    with _lock:
-        _cache[key] = res
+    if data is None:
+        with _lock:
+            _cache[key] = res
     return res
 
 
@@ -288,33 +347,8 @@ def github_signals(owner, repo, sub, use_api, name=""):
     has_claim = isinstance(tree, tuple) and ".github/synthfide.json" in tree[1]
     claim = get_json(raw(owner, repo, ".github/synthfide.json"), limit=20_000) if has_claim else (UNKNOWN if tree == UNKNOWN else None)
     s["claim"] = claim if isinstance(claim, (dict, list)) else (UNKNOWN if claim == UNKNOWN else None)
-    s["archived"] = UNKNOWN
-    s["pushed_at"] = UNKNOWN
-    want_ids = isinstance(s["claim"], (dict, list))  # claims are bound to stable repository and owner ids
-    # Repository metadata needs the GitHub API, which has an hourly budget. Claims always get the
-    # repository and owner ids, but only servers inside the budget get the fields that score
-    # (archived, last push, releases), so a claim can never change a score.
-    full = use_api and take_api(2)
-    if full or (use_api and want_ids):
-        h = {"Accept": "application/vnd.github+json"}
-        if os.environ.get("GITHUB_TOKEN"):
-            h["Authorization"] = "Bearer " + os.environ["GITHUB_TOKEN"]
-        j = get_json(f"https://api.github.com/repos/{owner}/{repo}", headers=h)
-        if isinstance(j, dict):
-            s["fork"] = bool(j.get("fork"))
-            s["repo_id"] = j.get("id")
-            s["owner_id"] = (j.get("owner") or {}).get("id")
-            s["full_name"] = j.get("full_name")
-            if full:
-                s["archived"] = bool(j.get("archived"))
-                s["pushed_at"] = j.get("pushed_at")
-                s["stars"] = j.get("stargazers_count")
-                rel = get_json(f"https://api.github.com/repos/{owner}/{repo}/releases?per_page=2", headers=h)
-                if isinstance(rel, list):
-                    s["releases"] = len(rel)
-        elif j is None and full:
-            s["archived"] = s["pushed_at"] = None
-            s["repo_missing"] = True
+    for k in META:
+        s[k] = UNKNOWN  # filled for every repository alike by github_meta()
     return s
 
 
@@ -362,10 +396,10 @@ def pypi_signals(name, version):
 
 
 def ghcr_signals(ident):
-    m = re.match(r"ghcr\.io/([^:@]+)(?::([^@]+))?", ident)
+    m = re.match(r"ghcr\.io/([^:@]+)(?::([^@]+))?(?:@(sha256:[0-9a-f]{64}))?$", ident)
     if not m:
         return {"exists": UNKNOWN}
-    repo, tag = m.group(1).lower(), m.group(2) or "latest"
+    repo, tag = m.group(1).lower(), m.group(3) or m.group(2) or "latest"  # a pinned digest is checked exactly
     tok = get_json(f"https://ghcr.io/token?scope=repository:{repo}:pull")
     if not isinstance(tok, dict) or "token" not in tok:
         return {"exists": UNKNOWN}
@@ -402,9 +436,9 @@ MCP_WORDS = re.compile(rb"\bmcp\b|model context protocol|mcpServers", re.I)
 def security_txt_ok(body, now=None):
     """RFC 9116: needs a Contact field and an Expires field that is not in the past."""
     text = body.decode("utf-8", "ignore")
-    if not re.search(r"(?im)^contact:\s*\S+", text):
+    if not re.search(r"(?im)^contact:[ \t]*\S+", text):
         return False
-    m = re.search(r"(?im)^expires:\s*(\S+)", text)
+    m = re.search(r"(?im)^expires:[ \t]*(\S+)", text)
     if not m:
         return False
     try:
@@ -418,10 +452,12 @@ def security_txt_ok(body, now=None):
 def site_signals(s):
     """Hosted servers: does the documentation page mention MCP, is there a valid security.txt (RFC 9116)."""
     out = {"docs_ok": None, "security_txt": None}
-    if s.get("websiteUrl"):
+    if s.get("websiteUrl") and s["websiteUrl"].rstrip("/") in {(r.get("url") or "").rstrip("/") for r in s.get("remotes") or []}:
+        out["docs_ok"] = False  # the website is the MCP endpoint itself: not a documentation page, and never fetched
+    elif s.get("websiteUrl"):
         st, body = http(s["websiteUrl"], limit=600_000)
         out["docs_ok"] = UNKNOWN if st == 0 else (st == 200 and bool(MCP_WORDS.search(body)))
-    hosts = {urllib.parse.urlparse(u).hostname for u in [s.get("websiteUrl")] + [r.get("url") for r in s["remotes"]] if u}
+    hosts = {urllib.parse.urlparse(u).hostname for u in [s.get("websiteUrl")] + [r.get("url") for r in s.get("remotes") or []] if u}
     unknown = False
     for h in sorted(h for h in hosts if h):
         st, body = http(f"https://{h}/.well-known/security.txt", limit=20_000)
@@ -461,7 +497,7 @@ def server_signals(entry, use_api):
                 g = None
         if g:
             sig["github"] = g
-    if not s.get("packages") and s.get("remotes"):
+    if (not s.get("packages") and s.get("remotes")) or (not sig.get("github") and s.get("websiteUrl")):
         sig["site"] = site_signals(s)
     ns = s["name"].split("/")[0]
     if not ns.startswith("io.github.") and "." in ns:
@@ -472,6 +508,7 @@ def server_signals(entry, use_api):
         site["claim_domain"], site["claim_url"] = domain, url
         site["claim"] = doc if isinstance(doc, (dict, list)) else (UNKNOWN if doc == UNKNOWN else None)
     sig["checked_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    sig["entry_fp"] = S.entry_fingerprint(entry)
     return sig
 
 
@@ -483,9 +520,15 @@ def _save(data, path):
     os.replace(tmp, path)
 
 
-def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24, max_age_days=7, budget_min=None):
-    """Incremental: scan new servers first, then entries updated in the Registry since their last
-    check, then the oldest checks beyond max_age_days. Stops after budget_min minutes."""
+def _claimed(sig):
+    docs = [((sig or {}).get("github") or {}).get("claim"), ((sig or {}).get("site") or {}).get("claim")]
+    return any(isinstance(d, (dict, list)) for d in docs)
+
+
+def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24, max_age_days=0.8, budget_min=None):
+    """Incremental: scan new servers first, then entries updated in the Registry since their last check and
+    claimed servers not checked in 20 hours, then every other check older than max_age_days (default about
+    19 hours), oldest first. Stops after budget_min minutes; the next run continues where this one stopped."""
     reg = json.load(open(reg_path))
     if names:
         reg = [e for e in reg if e["server"]["name"] in names]
@@ -493,6 +536,7 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
     live = {e["server"]["name"] for e in json.load(open(reg_path))}
     old = {k: v for k, v in old.items() if k in live}  # drop servers removed from the Registry
     cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - max_age_days * 86400))
+    claim_cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 20 * 3600))
 
     def prio(e):
         n = e["server"]["name"]
@@ -502,6 +546,8 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
         upd = e["_meta"].get("io.modelcontextprotocol.registry/official", {}).get("updatedAt", "")
         if refresh or upd > c:
             return (1, c)
+        if _claimed(old[n]) and c < claim_cutoff:
+            return (1, c)  # claims are re-verified every day, so a claim stays shown and a new one appears the next day
         return (2, c) if c < cutoff else None
 
     ranked = [(p, i, e) for i, (p, e) in enumerate((prio(e), e) for e in reg) if p is not None]
@@ -524,6 +570,12 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
             fin, running = wait(running, return_when=FIRST_COMPLETED)
             for f in fin:
                 sig = f.result()
+                prev = (old.get(sig["name"]) or {}).get("github") or {}
+                g = sig.get("github")
+                if g and prev and (prev.get("owner", "").lower(), prev.get("repo", "").lower()) == (g["owner"].lower(), g["repo"].lower()):
+                    for k in META + ("repo_missing",):  # keep last run's metadata until github_meta refreshes it
+                        if g.get(k) == UNKNOWN and k in prev:
+                            g[k] = prev[k]
                 old[sig["name"]] = sig
                 done += 1
             if time.time() - last_save > 300:  # checkpoint every 5 minutes, not after every batch
@@ -532,6 +584,8 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
                 last_save = time.time()
         if budget_min and time.time() - start > budget_min * 60:
             print("time budget reached", flush=True)
+    if use_api:
+        print("repository metadata:", github_meta(old), "repositories", flush=True)
     _save(old, out)
     print("scanned:", done, "signals:", len(old))
 

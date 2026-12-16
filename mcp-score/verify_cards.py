@@ -9,6 +9,10 @@
                                            JPEG, is at most 100 KB, and every character of its text has a glyph in
                                            the fonts used (no empty boxes).
 
+What each check proves: the text on a card comes from the server's data (tests: CardDrawing, which records
+every string drawn); the pixel comparison here proves the layout: every block is where the browser layout
+puts it (within 1 px), no block is missing, and no glyph is drawn as an empty box.
+
 Exit code 1 when anything differs, is missing or is too large.
 """
 import json
@@ -20,13 +24,15 @@ import card
 HERE = os.path.dirname(os.path.abspath(__file__))
 GOLDEN = os.path.join(HERE, "tests", "golden")
 # Each text block of the card: (left, top, right, bottom). The block may move by at most MAX_SHIFT px and,
-# once aligned, must match the reference to within MAX_RESIDUAL (mean absolute difference, 0-255 grey levels).
-# A wrong or missing character, a different number or a misplaced block gives a residual far above it.
+# once aligned, must match the reference to within its limit (mean absolute difference, 0-255 grey levels).
+# Limits: the largest difference measured over 364 cards drawn both ways (anti-aliasing, ligatures, CJK and
+# Bengali fallback fonts), plus a margin; an emptied, moved or replaced block is well above them.
 REGIONS = {"avatar": (64, 54, 124, 114), "title": (130, 55, 640, 88), "name": (130, 90, 640, 112),
            "tier": (64, 140, 400, 166), "number": (56, 180, 640, 400), "facts_label": (64, 436, 700, 456),
            "facts_value": (64, 458, 700, 490), "footer": (64, 568, 700, 600), "early": (900, 556, 1140, 600)}
+LIMIT = {"avatar": 9.5, "title": 22.0, "name": 12.5, "tier": 8.5, "number": 6.0, "facts_label": 7.0,
+         "facts_value": 10.5, "footer": 11.0, "early": 8.0}
 MAX_SHIFT = 1
-MAX_RESIDUAL = 20.0
 MAX_MEAN = 3.0  # whole picture, mean absolute difference
 
 
@@ -44,7 +50,7 @@ def compare(ref_path, new_path, early=True):
         ref = a[y0:y1, x0:x1]
         r, dx, dy = min((float(np.abs(ref - b[y0 + dy:y1 + dy, x0 + dx:x1 + dx]).mean()), dx, dy)
                         for dx in range(-MAX_SHIFT - 2, MAX_SHIFT + 3) for dy in range(-MAX_SHIFT - 2, MAX_SHIFT + 3))
-        if r > MAX_RESIDUAL or abs(dx) > MAX_SHIFT or abs(dy) > MAX_SHIFT:
+        if r > LIMIT[name] or abs(dx) > MAX_SHIFT or abs(dy) > MAX_SHIFT:
             bad.append(f"{name}: off by ({dx}, {dy}) px, difference {r:.1f}")
     m = float(np.abs(a - b).mean())
     if m > MAX_MEAN:
@@ -85,7 +91,7 @@ def missing_glyphs(d):
 def site(cards_dir):
     from PIL import Image
     jobs = json.load(open(os.path.join(cards_dir, "cards.json"), encoding="utf-8"))
-    problems = []
+    problems = [] if jobs else ["no cards listed: the build gave no server a card"]
     for d, _s, _c, dst in jobs:
         gaps = missing_glyphs(d)
         if gaps:

@@ -62,7 +62,6 @@ def _norm_repo(u):
 
 def _date(s):
     """Timezone-aware datetime (naive values are taken as UTC), or None."""
-    from datetime import timezone
     try:
         d = datetime.fromisoformat(s.replace("Z", "+00:00"))
     except Exception:
@@ -77,8 +76,22 @@ def _host(u):
         return ""
 
 
+def entry_fingerprint(entry):
+    """The parts of a Registry entry the evidence was collected for (version, repository, packages,
+    endpoints, website). Evidence collected for an older fingerprint is not used for a newer entry."""
+    import hashlib
+    import json
+    s = entry["server"]
+    key = [s.get("version"), (s.get("repository") or {}).get("url"), (s.get("repository") or {}).get("subfolder"),
+           sorted([p.get("registryType"), p.get("identifier"), p.get("version")] for p in s.get("packages") or []),
+           sorted(r.get("url") or "" for r in s.get("remotes") or []), s.get("websiteUrl")]
+    return hashlib.sha256(json.dumps(key, default=str).encode()).hexdigest()[:16]
+
+
 def evaluate(entry, sig, now=None):
     now = now or datetime.now(timezone.utc)
+    if sig and sig.get("entry_fp") and sig["entry_fp"] != entry_fingerprint(entry):
+        sig = None  # the entry changed since the last scan: every check is pending until it is re-checked
     s, meta = entry["server"], entry["_meta"].get("io.modelcontextprotocol.registry/official", {})
     name = s["name"]
     ns = name.split("/")[0]
@@ -120,7 +133,7 @@ def evaluate(entry, sig, now=None):
     # ownership cross-check (v1.1: only evidence that ties this exact Registry entry to the source)
     own = None
     repo = _norm_repo(repo_url)
-    readable = gh is not None and public is not False
+    readable = gh is not None and public is True  # only a repository confirmed public and readable is evidence
     if ns.startswith("io.github.") and repo and readable and ns[len("io.github."):].lower() == repo[0]:
         own = {"en": "GitHub namespace owner matches repository owner", "zh": "GitHub 命名空间与仓库所有者一致"}
     if not own and readable and gh.get("declares") not in (None, U):
@@ -136,7 +149,7 @@ def evaluate(entry, sig, now=None):
         st["ownership"] = "pass"
     elif not repo and not remotes and not s.get("websiteUrl"):
         st["ownership"] = "miss"
-    elif sig is None or pending_own:
+    elif sig is None or pending_own or (gh is not None and public == U):
         st["ownership"] = U
     else:
         st["ownership"] = "miss"
@@ -167,9 +180,10 @@ def evaluate(entry, sig, now=None):
         ok = ok and all(h.get("description") for h in hdr)
         st["setup"] = "pass" if ok else "miss"
         ev["setup"] = {"en": "Transport, URL and required headers declared in the Registry entry", "zh": "Registry 条目已声明传输方式、地址和所需请求头"} if ok else None
-    else:
-        st["docs"] = "pass" if s.get("websiteUrl") else (U if sig is None else "miss")
-        ev["docs"] = s.get("websiteUrl")
+    else:  # packages without a source repository: the website must be a page that documents MCP use
+        d = ((sig or {}).get("site") or {}).get("docs_ok")
+        st["docs"] = "pass" if d is True else (U if sig is None or (s.get("websiteUrl") and d in (None, U)) else "miss")
+        ev["docs"] = s.get("websiteUrl") if d is True else None
         st["setup"] = U if sig is None else "miss"
 
     # license
@@ -199,8 +213,8 @@ def evaluate(entry, sig, now=None):
             ev["versions"] = {"en": f"{gh.get('releases')} GitHub releases", "zh": f"{gh.get('releases')} 个 GitHub Release"}
     elif remote_only and not gh:
         st["versions"] = "na"
-    elif sig is None or cl == U:
-        st["versions"] = U
+    elif sig is None or cl == U or (gh and gh.get("releases") == U):
+        st["versions"] = U  # not yet known (changelog check or GitHub release count did not complete)
     else:
         st["versions"] = "miss"
 
@@ -227,7 +241,7 @@ def evaluate(entry, sig, now=None):
             st["distribution"] = "pass" if ok else "miss"
             ev["distribution"] = ", ".join(f"{p['type']}:{p['identifier']}" for p in ok) or None
             vm = [p for p in ok if p.get("version_found")]
-            st["version_match"] = "pass" if vm else "miss"
+            st["version_match"] = "pass" if vm else ("miss" if len(checked_pkgs) == len(pkgs) else U)
             ev["version_match"] = (vm[0].get("version") or s.get("version")) if vm else None
         else:  # some package checks did not complete and none found the package yet: pending
             st["distribution"] = st["version_match"] = U
@@ -245,6 +259,8 @@ def evaluate(entry, sig, now=None):
     archived = gh.get("archived") if gh else None
     if status != "active" or archived is True:
         st["active"] = "miss"
+    elif archived == U and public is True:
+        st["active"] = U  # listed as active, but whether the repository is archived is not known yet
     else:
         st["active"] = "pass"
     ev["active"] = status
@@ -252,7 +268,7 @@ def evaluate(entry, sig, now=None):
     dates += [_date(p.get("last_release") or "") for p in checked_pkgs]
     if gh and gh.get("pushed_at") not in (None, U):
         dates.append(_date(gh["pushed_at"]))
-    dates = [d for d in dates if d and d <= now + timedelta(days=1)]  # a date in the future is not evidence
+    dates = [d for d in dates if d and d <= now + timedelta(hours=1)]  # a date in the future is not evidence
     if dates:
         last = max(dates)
         days = (now - last).days

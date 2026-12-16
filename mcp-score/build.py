@@ -5,10 +5,10 @@
 Writes OUT_DIR/mcp/{index.html, s/<name>/index.html, badge/<name>.svg,
 badge/<name>/checks.svg, api/<name>.json, api/index.json, mcp.css, mcp.js}.
 """
+import functools
 import json, os, sys, shutil
 from html import escape
 from datetime import datetime, timezone
-from urllib.parse import quote
 import score as S
 import card as CARD
 import history as H
@@ -268,9 +268,21 @@ def write(path, text):
         f.write(text)
 
 
+@functools.lru_cache(None)
+def _drawing_code():
+    """Fingerprint of everything that draws a card, so a change in drawing code or fonts renews every card."""
+    import hashlib
+    h = hashlib.sha256()
+    for p in ("card.py", "card3d.html", os.path.join("..", "assets", "fonts", "Geist-Variable.woff2"),
+              os.path.join("..", "assets", "fonts", "GeistMono-Variable.woff2")):
+        with open(os.path.join(HERE, p), "rb") as f:
+            h.update(f.read())
+    return h.hexdigest()[:12]
+
+
 def card_version(data):
     import hashlib
-    key = json.dumps([data, S.RULES_VERSION, CARD_DESIGN], sort_keys=True)
+    key = json.dumps([data, S.RULES_VERSION, CARD_DESIGN, _drawing_code()], sort_keys=True)
     return hashlib.sha256(key.encode()).hexdigest()[:10]
 
 
@@ -305,22 +317,26 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     for r in results:
         hc = hist.get(r["name"], {})
         c = ledger.get(r["name"]) or {}
-        ctx = {"scores": scores, "delta": hc.get("delta"), "streak": hc.get("streak"),
+        # weekly change: today's published score against the record of seven days ago (same rules)
+        delta = r["score"] - hc["week_score"] if hc.get("week_score") is not None and r.get("score") is not None \
+            and hc.get("rules") == S.RULES_VERSION else None
+        ctx = {"scores": scores, "delta": delta, "streak": hc.get("streak"),
                "early_no": c.get("early_no") if r.get("early_claim") else None}
         r["tier"] = S.tier(r.get("score"), hc.get("streak"))
         r["percentile"] = CARD.percentile(r.get("score"), scores)
-        r["weekly_change"] = hc.get("delta")
+        r["weekly_change"] = delta
         r["history"] = [{k: v for k, v in e.items() if k != "server"} for e in events.get(r["name"], [])]
         if cards_dir and r["name"] in with_card:  # score card images (rendered afterwards by render_cards.mjs)
             datas = {l: CARD.card_data(r, l, ctx) for l in ("en", "zh")}
             v = card_version(datas)
-            r["card"] = {l: f"{SITE}/mcp/card/{r['name']}{'' if l == 'en' else '.zh'}.jpg?v={v}" for l in ("en", "zh")}
+            # one folder per language: no server name can collide with another server's card of the other language
+            r["card"] = {l: f"{SITE}/mcp/card/{l}/{r['name']}.jpg?v={v}" for l in ("en", "zh")}
             for l in ("en", "zh"):
                 # Scene picture once per (tier, complete groups); card cached per design/data version.
-                scene = os.path.join(cards_dir, "scenes", f"{CARD.scene_key(datas[l])}-{CARD_DESIGN}.png")
-                scenes[scene] = {"bare": True, "score": datas[l]["score"], "tier": datas[l]["tier"], "groups": datas[l]["groups"]}
+                scene = os.path.join(cards_dir, "scenes", f"{CARD.scene_key(datas[l])}-{CARD_DESIGN}-{_drawing_code()}.png")
+                scenes[scene] = {"score": datas[l]["score"], "tier": datas[l]["tier"], "groups": datas[l]["groups"]}
                 jobs.append([datas[l], scene, os.path.join(cards_dir, "cache", r["name"], f"{l}-{v}.jpg"),
-                             os.path.join(m, "card", r["name"] + ("" if l == "en" else ".zh") + ".jpg")])
+                             os.path.join(m, "card", l, r["name"] + ".jpg")])
     for r in results:
         n = r["name"]
         depth = 3 + n.count("/")  # mcp/s/<name...>/index.html
@@ -330,7 +346,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         write(os.path.join(m, "badge", n + ".svg"), B.score_badge(r))
     idx = [[r["name"], r["title"] or "", r["score"], r["passed"], r["total"]] for r in results]
     write(os.path.join(m, "api", "index.json"), json.dumps({"fields": ["name", "title", "score", "passed", "total"], "servers": idx}, ensure_ascii=False, separators=(",", ":")))
-    early = C.early_status(ledger)
+    early = C.early_status(ledger, live={r["name"] for r in results})  # only servers that have a page
     write(os.path.join(m, "index.html"), index_page(results, "../", len(reg), early))
     write(os.path.join(m, "early", "index.html"), early_page(early, "../../"))
     write(os.path.join(m, "api", "early.json"), json.dumps(early, ensure_ascii=False, separators=(",", ":")))

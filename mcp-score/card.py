@@ -308,17 +308,16 @@ def compose(d, scene_path, out_path, max_bytes=100_000):
         draw_text(over, 56, 130, str(d["score"]), 250, 700, fg, track=-18.75)
     # facts
     facts = []
-    nxt = {"starter": "bronze"}
     if d["score"] is None:
         facts.append((T["done"], f"{d['passed']}/{d['total']}", ""))
     elif key == "diamond":
-        facts.append((T["held"], str(d["streak"]), T["days"]))
+        facts.append((T["held"], str(d["streak"]) if d["streak"] <= S.DIAMOND_DAYS else f"{S.DIAMOND_DAYS}+", T["days"]))
     elif d["score"] == 100 and d.get("streak") is not None:
-        facts.append((T["toward"], f"{min(d['streak'], 29)}/30", T["dAt"]))
+        facts.append((T["toward"], f"{min(d['streak'], S.DIAMOND_DAYS - 1)}/{S.DIAMOND_DAYS}", T["dAt"]))
     elif d.get("pct") is not None and d["pct"] >= 50:
         facts.append((T["higher"], f"{d['pct']}%", T["of"].format(f"{d['scored']:,}")))
     elif key == "starter":
-        facts.append((T["next"], str(60 - d["score"]), T["pts"].format(TIER_NAME[nxt["starter"]][lang == "zh"])))
+        facts.append((T["next"], str(dict(S.TIERS)["bronze"] - d["score"]), T["pts"].format(TIER_NAME["bronze"][lang == "zh"])))
     else:
         facts.append((T["groups"], f"{sum(1 for g in d['groups'] if g)}/4", T["gsub"]))
     if d.get("delta") is not None:

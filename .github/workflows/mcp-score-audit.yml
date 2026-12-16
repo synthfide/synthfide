@@ -30,7 +30,6 @@ jobs:
         working-directory: mcp-score
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          GITHUB_API_MAX: "900"
         run: |
           mkdir -p data
           python scan.py registry data/registry.json

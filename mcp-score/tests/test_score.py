@@ -1,4 +1,4 @@
-import json, os, re, sys, tempfile, unittest
+import json, os, re, sys, tempfile, time, unittest
 from datetime import datetime, timezone, timedelta
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -589,6 +589,9 @@ class CardDrawing(unittest.TestCase):
         _, with_pill = self.draw(early_no=1)
         _, without = self.draw(early_no=None)
         self.assertEqual(without["synthfide"][1] - with_pill["synthfide"][1], 4)
+        _, zh_pill = self.draw(early_no=1, lang="zh")
+        _, zh = self.draw(early_no=None, lang="zh")
+        self.assertEqual(zh["synthfide"][1] - zh_pill["synthfide"][1], 3)
 
     def test_kerning_survives_letter_spacing(self):  # "LW" was drawn without its kerning pair
         import card
@@ -605,6 +608,15 @@ class CardDrawing(unittest.TestCase):
 
     def test_joined_scripts_are_drawn_as_one_shaped_run(self):  # Bengali letters were drawn one by one, unshaped
         import card
+        from PIL import Image, ImageDraw
+        runs = []
+        real = ImageDraw.ImageDraw.text
+        ImageDraw.ImageDraw.text = lambda self_, xy, s, **k: runs.append(s)
+        try:
+            card.draw_text(Image.new("RGB", (400, 50)), 0, 0, "অসমীয়া", 24, 650, "#ffffff", track=-0.6)
+        finally:
+            ImageDraw.ImageDraw.text = real
+        self.assertEqual(runs, ["অসমীয়া"])
         self.assertTrue(card._shaped("অসমীয়া"))
         self.assertTrue(card._shaped("مرحبا"))
         self.assertFalse(card._shaped("Tool"))
@@ -628,6 +640,26 @@ class CardDrawing(unittest.TestCase):
             self.assertIn("verify_cards.py golden", src)
             self.assertIn("verify_cards.py site", src)
             self.assertIn("fonts-noto-core", src)
+
+    def test_pixel_comparison_catches_moved_missing_and_changed_blocks(self):
+        import verify_cards as V
+        from PIL import Image, ImageChops
+        ref = os.path.join(HERE, "golden", "00.jpg")
+        d = tempfile.mkdtemp()
+        im = Image.open(ref).convert("RGB")
+        self.assertEqual(V.compare(ref, ref), [])
+        moved = im.copy(); moved.paste(im.crop((130, 55, 640, 112)), (130, 58)); moved.save(os.path.join(d, "m.jpg"), quality=95)
+        self.assertTrue(any(p.startswith(("title", "name")) for p in V.compare(ref, os.path.join(d, "m.jpg"))))
+        gone = im.copy(); gone.paste(im.crop((700, 560, 1100, 604)), (64, 560)); gone.save(os.path.join(d, "g.jpg"), quality=95)
+        self.assertTrue(any(p.startswith("footer") for p in V.compare(ref, os.path.join(d, "g.jpg"))))
+        num = im.copy(); num.paste(im.crop((700, 180, 900, 400)), (240, 180)); num.save(os.path.join(d, "n.jpg"), quality=95)
+        self.assertTrue(any(p.startswith("number") for p in V.compare(ref, os.path.join(d, "n.jpg"))))
+
+    def test_site_check_fails_when_no_card_was_made(self):
+        import verify_cards as V
+        d = tempfile.mkdtemp()
+        json.dump([], open(os.path.join(d, "cards.json"), "w"))
+        self.assertTrue(V.site(d))
 
     def test_reference_cards_cover_every_tier_and_both_languages(self):
         items = json.load(open(os.path.join(HERE, "golden", "cards.json"), encoding="utf-8"))
@@ -707,6 +739,7 @@ class Regressions(unittest.TestCase):
         img = Image.new("RGB", (300, 60), (0, 0, 0))
         card.draw_text(img, 5, 5, "MMMM", 40, 700, "#ffffff", alpha=0.5)
         self.assertLess(max(p[0] for p in img.getdata()), 140)
+        self.assertGreater(max(p[0] for p in img.getdata()), 110)  # drawn, at about half brightness
 
     def test_card_digits_are_tabular(self):  # proportional digits made card numbers wider than the design
         import card
@@ -718,9 +751,13 @@ class Regressions(unittest.TestCase):
         sig = lambda o, i: {"github": gh(owner=o, repo="r", claim={"server": f"io.github.{o}/r"}, repo_id=i, owner_id=1000 + i, fork=False,
                                          full_name=f"{o}/r")}
         names = [f"io.github.o{i}/r" for i in range(5)]
-        L = C.update({}, names, {n: sig(f"o{i}", i) for i, n in enumerate(names)})
-        nos = sorted(r["early_no"] for r in L.values() if r.get("early"))
-        self.assertEqual(nos, list(range(1, len(nos) + 1)))
+        L = C.update({}, names, {n: sig(f"o{i}", i + 1) for i, n in enumerate(names)})
+        won = [n for _, n in sorted((r["early_no"], n) for n, r in L.items() if r.get("early"))]
+        # the published rule, computed independently: one batch, owners ordered by SHA-256 of their key
+        import hashlib
+        want = sorted(names, key=lambda n: hashlib.sha256(f"synthfide-early-claim-v1|github:{1000 + int(n.split(".o")[1][0]) + 1}".encode()).hexdigest())
+        self.assertEqual(won, want)
+        self.assertEqual(won, ["io.github.o0/r", "io.github.o2/r", "io.github.o4/r", "io.github.o3/r", "io.github.o1/r"])
 
     def test_card_cache_drops_stale_versions(self):
         import card
@@ -760,19 +797,18 @@ class Regressions(unittest.TestCase):
 
     def test_claim_never_adds_fields_that_score(self):  # claims used to get repository metadata outside the API budget
         import scan
-        claim_doc = {"server": "io.github.a/b"}
-        meta = {"id": 1, "owner": {"id": 2}, "fork": False, "full_name": "a/b", "archived": True,
-                "pushed_at": "2020-01-01T00:00:00Z", "stargazers_count": 5}
+        calls = []
         self._patch(scan, repo_tree=lambda o, r: ("c", {"README.md", ".github/synthfide.json"}),
-                    http=lambda url, **k: (200, b"# b\n" + b"x" * 400),
-                    get_json=lambda url, **k: claim_doc if url.endswith("synthfide.json") else meta)
-        old = scan._api["left"]
-        scan._api["left"] = 0
-        self.addCleanup(lambda: scan._api.__setitem__("left", old))
+                    http=lambda url, **k: calls.append(url) or (200, b"# b\n" + b"x" * 400),
+                    get_json=lambda url, **k: calls.append(url) or {"server": "io.github.a/b"})
         s = scan.github_signals("a", "b", None, True, "io.github.a/b")
-        self.assertEqual((s["repo_id"], s["owner_id"]), (1, 2))
-        self.assertEqual((s["archived"], s["pushed_at"]), (scan.UNKNOWN, scan.UNKNOWN))
-        self.assertNotIn("stars", s)
+        self.assertFalse([u for u in calls if "api.github.com" in u])  # no per-server API call, claimed or not
+        self.assertEqual({k: s[k] for k in scan.META}, {k: scan.UNKNOWN for k in scan.META})
+        sigs = {"x": {"github": dict(s)}, "y": {"github": dict(s, claim=None, repo="c")}}
+        q = []
+        scan.github_meta(sigs, post=lambda query: q.append(query) or {"data": {}})
+        self.assertIn('name: "b"', q[0])
+        self.assertIn('name: "c"', q[0])  # the same query for the claimed and the unclaimed repository
 
     def test_early_place_stays_bound_to_the_winning_repository(self):
         n, m = "io.github.alice/tool", "io.github.alice/other"
@@ -862,6 +898,226 @@ class Regressions(unittest.TestCase):
         self.assertIn("r.pending", js)
         self.assertNotIn("24 hours", js)
 
+class Round2(unittest.TestCase):
+    """Second pre-launch review (GPT-6.3): each test reproduced its problem before the fix."""
+
+    def ev(self, sig, **kw):
+        return S.evaluate(entry(packages=NPM, **kw), sig, now=NOW)
+
+    def test_archive_state_not_known_keeps_active_pending(self):  # P0-01: an unchecked archive flag gave full marks
+        r = self.ev({"packages": [npm_sig()], "github": gh(archived=S.U)})
+        self.assertEqual(r["status"]["active"], S.U)
+        self.assertLess(r["score"], 100)
+        self.assertEqual(self.ev({"packages": [npm_sig()], "github": gh(archived=True)})["status"]["active"], "miss")
+
+    def test_release_count_not_known_keeps_versions_pending(self):  # P0-02: depended on which server got API budget
+        r = self.ev({"packages": [npm_sig(versions=1)], "github": gh(changelog_file=None, releases=S.U)})
+        self.assertEqual(r["status"]["versions"], S.U)
+        r = self.ev({"packages": [npm_sig(versions=1)], "github": gh(changelog_file=None, releases=2)})
+        self.assertEqual(r["status"]["versions"], "pass")
+
+    def test_repository_metadata_comes_in_batches_for_everyone(self):  # P0-02 / 100x: one query per 100 repositories
+        import scan
+        sigs = {f"s{i}": {"github": {"owner": f"o{i}", "repo": "r"}} for i in range(250)}
+        sigs["gone"] = {"github": {"owner": "x", "repo": "gone"}}
+        queries = []
+
+        def post(q):
+            queries.append(q)
+            data, errs = {"rateLimit": {"cost": 1, "remaining": 900}}, []
+            for m in re.finditer(r'(r\d+): repository\(owner: "([^"]+)"', q):
+                if m.group(2) == "x":
+                    data[m.group(1)] = None
+                    errs.append({"type": "NOT_FOUND", "path": [m.group(1)]})
+                else:
+                    data[m.group(1)] = {"databaseId": 7, "nameWithOwner": m.group(2) + "/r", "isArchived": False, "isFork": False,
+                                        "pushedAt": "2026-12-01T00:00:00Z", "stargazerCount": 3, "releases": {"totalCount": 4},
+                                        "owner": {"databaseId": 9}}
+            return {"data": data, "errors": errs}
+        self.assertEqual(scan.github_meta(sigs, post=post), 251)
+        self.assertEqual(len(queries), 3)
+        g = sigs["s0"]["github"]
+        self.assertEqual((g["archived"], g["releases"], g["repo_id"], g["owner_id"], g["fork"]), (False, 4, 7, 9, False))
+        self.assertTrue(sigs["gone"]["github"]["repo_missing"])
+
+    def test_failed_metadata_request_changes_nothing(self):
+        import scan
+        sigs = {"a": {"github": {"owner": "o", "repo": "r", "archived": scan.UNKNOWN}}}
+        self.assertEqual(scan.github_meta(sigs, post=lambda q: scan.UNKNOWN), 0)
+        self.assertEqual(sigs["a"]["github"]["archived"], scan.UNKNOWN)
+
+    def test_claimed_servers_are_rechecked_daily(self):  # P0-03: claims vanished between weekly re-checks
+        import scan
+        d = tempfile.mkdtemp()
+        old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 30 * 3600))
+        reg = [entry(name="io.github.a/claimed"), entry(name="io.github.a/plain")]
+        for e in reg:
+            e["_meta"]["io.modelcontextprotocol.registry/official"]["updatedAt"] = "2020-01-01T00:00:00Z"
+        sigs = {"io.github.a/claimed": {"checked_at": old, "github": {"owner": "a", "repo": "c", "claim": {"server": "io.github.a/claimed"}}},
+                "io.github.a/plain": {"checked_at": old, "github": {"owner": "a", "repo": "p", "claim": None}}}
+        json.dump(reg, open(os.path.join(d, "r.json"), "w")); json.dump(sigs, open(os.path.join(d, "s.json"), "w"))
+        seen = []
+        self._patch = Regressions._patch.__get__(self)
+        self._patch(scan, server_signals=lambda e, api: seen.append(e["server"]["name"]) or {"name": e["server"]["name"], "checked_at": "x"})
+        scan.collect(os.path.join(d, "r.json"), os.path.join(d, "s.json"), max_age_days=7)
+        self.assertEqual(seen, ["io.github.a/claimed"])
+
+    def _claim_sig(self, n, at, **g):
+        base = dict(owner="alice", repo="tool", claim={"server": n}, fork=False, repo_id=1, owner_id=10)
+        base.update(g)
+        return {"checked_at": at, "packages": [], "github": gh(**base)}
+
+    def test_settlement_counts_only_this_runs_checks(self):  # P0-04: old cached results diluted the failure rate
+        d = tempfile.mkdtemp()
+        now = time.time()
+        fresh = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 600))
+        stale = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 3 * 86400))
+        reg = [entry(name=f"io.github.o{i}/t") for i in range(100)]
+        sigs = {f"io.github.o{i}/t": {"checked_at": stale, "github": gh(owner=f"o{i}", repo="t", claim=None)} for i in range(95)}
+        sigs.update({f"io.github.o{i}/t": {"checked_at": fresh, "github": gh(owner=f"o{i}", repo="t", claim=S.U)} for i in range(95, 100)})
+        for f, v in (("r.json", reg), ("s.json", sigs)):
+            json.dump(v, open(os.path.join(d, f), "w"))
+        import io, contextlib
+        out = io.StringIO()
+        with contextlib.redirect_stdout(out):
+            C.main(os.path.join(d, "c.json"), os.path.join(d, "r.json"), os.path.join(d, "s.json"))
+        self.assertIn("settled: False", out.getvalue())  # 5 of 5 checks in this run failed, not 5 of 100
+
+    def test_new_repository_without_claim_file_suspends_at_once(self):  # P0-06
+        n = "io.github.alice/tool"
+        L = C.update({}, [n], {n: self._claim_sig(n, "2026-12-01T00:00:00Z")}, now="2026-12-01T00:00:00Z")
+        C.update(L, [n], {n: self._claim_sig(n, "2026-12-02T00:00:00Z", claim=None, repo_id=2)}, now="2026-12-02T00:00:00Z")
+        self.assertFalse(L[n]["active"])
+        self.assertEqual(L[n]["ended_why"], "identity changed")
+
+    def test_switch_between_domain_and_github_claim_ends_the_old_label(self):  # P0-07
+        n = "com.example/x"
+        dom = {"checked_at": "2026-12-01T00:00:00Z", "packages": [],
+               "site": {"claim": {"server": n}, "claim_url": "https://example.com/.well-known/synthfide.json", "claim_domain": "example.com"}}
+        L = C.update({}, [n], {n: dom}, now="2026-12-01T00:00:00Z")
+        self.assertTrue(L[n]["early"])
+        C.update(L, [n], {n: self._claim_sig(n, "2026-12-02T00:00:00Z", owner_id=99)}, now="2026-12-02T00:00:00Z")
+        self.assertFalse(L[n]["active"])
+        self.assertTrue(L[n]["early_lost"])
+        C.update(L, [n], {n: self._claim_sig(n, "2026-12-03T00:00:00Z", owner_id=99)}, now="2026-12-03T00:00:00Z")
+        self.assertTrue(L[n]["active"])
+        self.assertFalse(L[n].get("early"))  # the new identity does not inherit the place
+
+    def test_evidence_for_an_older_entry_is_not_used(self):  # P0-08: version 2.0 scored with version 1.0 evidence
+        import scan
+        e1, e2 = entry(packages=NPM, version="1.0.0"), entry(packages=NPM, version="2.0.0")
+        sig = {"packages": [npm_sig()], "github": gh(), "entry_fp": S.entry_fingerprint(e1)}
+        self.assertEqual(S.evaluate(e1, sig, now=NOW)["score"], 100)
+        self.assertIsNone(S.evaluate(e2, sig, now=NOW)["score"])
+        self.assertIn("entry_fp", open(os.path.join(os.path.dirname(HERE), "scan.py")).read())
+
+    def test_version_match_pending_while_another_package_is_unchecked(self):  # P1-01
+        two = NPM + [{"registryType": "pypi", "identifier": "tool", "version": "1.0.0"}]
+        r = S.evaluate(entry(packages=two), {"packages": [npm_sig(version_found=False), npm_sig(type="pypi", exists=S.U)],
+                                             "github": gh()}, now=NOW)
+        self.assertEqual((r["status"]["distribution"], r["status"]["version_match"]), ("pass", S.U))
+
+    def test_any_website_is_not_documentation(self):  # P1-02: a package without a repository got docs for any URL
+        e = entry(repo=None, packages=NPM, website="https://example.com/")
+        self.assertEqual(S.evaluate(e, {"packages": [npm_sig(repository=None)], "site": {"docs_ok": False}}, now=NOW)["status"]["docs"], "miss")
+        self.assertEqual(S.evaluate(e, {"packages": [npm_sig(repository=None)], "site": {"docs_ok": True}}, now=NOW)["status"]["docs"], "pass")
+
+    def test_repository_not_confirmed_public_is_not_ownership_evidence(self):  # P1-03
+        r = self.ev({"packages": [npm_sig()], "github": gh(public=S.U)})
+        self.assertEqual(r["status"]["ownership"], S.U)
+
+    def test_security_txt_needs_a_contact_value(self):  # P1-04: an empty Contact line passed
+        import scan
+        self.assertFalse(scan.security_txt_ok(b"Contact:\nExpires: 2099-01-01T00:00:00Z\n"))
+        self.assertTrue(scan.security_txt_ok(b"Contact: mailto:s@example.com\nExpires: 2099-01-01T00:00:00Z\n"))
+
+    def test_ghcr_digest_is_checked_exactly(self):  # P1-05: a pinned digest was checked as "latest"
+        import scan
+        urls = []
+        Regressions._patch(self, scan, get_json=lambda u, **k: {"token": "t"}, http=lambda u, **k: urls.append(u) or (200, b""))
+        scan.ghcr_signals("ghcr.io/a/b@sha256:" + "0" * 64)
+        self.assertTrue(urls[-1].endswith("/manifests/sha256:" + "0" * 64))
+
+    def test_dates_later_today_are_not_evidence(self):  # P1-06: up to a day in the future counted
+        r = S.evaluate(entry(packages=NPM, updated="2023-01-01T00:00:00Z"),
+                       {"packages": [npm_sig(last_release=(NOW + timedelta(hours=12)).isoformat())],
+                        "github": gh(pushed_at="2023-01-01T00:00:00Z")}, now=NOW)
+        self.assertEqual(r["evidence"]["recent"], "2023-01-01")
+
+    def test_every_scan_result_has_a_time(self):  # P1-07: claims fall back to the current time without one
+        src = open(os.path.join(os.path.dirname(HERE), "scan.py")).read()
+        self.assertIn('sig["checked_at"] = time.strftime', src)
+
+    def _hist(self):
+        d = tempfile.mkdtemp()
+        reg, sig = [entry(packages=NPM)], {"io.github.alice/tool": {"github": gh(), "packages": [npm_sig()]}}
+        Hs.update(d, reg, sig, "2026-12-03", NOW)
+        return d
+
+    def test_history_verify_checks_latest_and_stray_snapshots(self):  # P1-08, P1-09
+        import gzip, shutil
+        d = self._hist()
+        self.assertEqual(Hs.verify(d), [])
+        Hs._write_gz(os.path.join(d, "latest.json.gz"), Hs._canon({"x": {"score": 1}}))
+        self.assertTrue(any("latest.json.gz" in p for p in Hs.verify(d)))
+        d = self._hist()
+        shutil.copy(os.path.join(d, "snapshots", "2026-12-03.json.gz"), os.path.join(d, "snapshots", "2026-12-09.json.gz"))
+        self.assertTrue(any("not in the manifest" in p for p in Hs.verify(d)))
+        self.assertNotIn("2026-12-09", json.dumps(Hs.context(d)))  # a stray file is never used
+        self.assertEqual(Hs.context(d)["io.github.alice/tool"]["streak"], 1)
+
+    def test_weekly_change_uses_todays_published_score(self):  # P1-10
+        d = tempfile.mkdtemp()
+        reg, sig = [entry(packages=NPM)], {"io.github.alice/tool": {"github": gh(), "packages": [npm_sig()]}}
+        Hs.update(d, reg, sig, "2026-12-01", NOW)
+        Hs.update(d, reg, sig, "2026-12-08", NOW)
+        c = Hs.context(d)["io.github.alice/tool"]
+        self.assertEqual(c["week_score"], 100)
+        src = open(os.path.join(os.path.dirname(HERE), "build.py")).read()
+        self.assertIn('r["score"] - hc["week_score"]', src)
+
+    def test_card_folders_per_language_cannot_collide(self):  # P1-12: x/tool.zh vs the Chinese card of x/tool
+        src = open(os.path.join(os.path.dirname(HERE), "build.py")).read()
+        self.assertIn('f"{SITE}/mcp/card/{l}/{r[\'name\']}.jpg?v={v}"', src)
+        self.assertIn('os.path.join(m, "card", l, r["name"] + ".jpg")', src)
+
+    def test_website_that_is_the_endpoint_is_never_fetched(self):  # P1-17
+        import scan
+        urls = []
+        Regressions._patch(self, scan, http=lambda u, **k: urls.append(u) or (404, b""))
+        out = scan.site_signals({"websiteUrl": "https://mcp.example.com/mcp", "remotes": [{"url": "https://mcp.example.com/mcp"}]})
+        self.assertFalse(out["docs_ok"])
+        self.assertNotIn("https://mcp.example.com/mcp", urls)
+
+    def test_publishing_stops_on_size_ledger_and_test_failures(self):  # P0-05, P1-18
+        for wf in ("mcp-score.yml", "mcp-score-dryrun.yml"):
+            src = open(os.path.join(os.path.dirname(os.path.dirname(HERE)), ".github", "workflows", wf)).read()
+            self.assertNotIn("|| true", src)
+            self.assertIn('[ "$rc" -eq 2 ]', src)
+            self.assertIn("950000000", src)
+            self.assertIn("python -m unittest discover -s mcp-score/tests", src)
+            self.assertIn("numpy", src)
+
+    def test_early_list_shows_only_servers_that_have_a_page(self):
+        L = {"gone/x": {"active": True, "early": True, "early_awarded": True, "early_owner": "a",
+                        "last_verified": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())}}
+        self.assertEqual(C.early_status(L, live=set())["servers"], [])
+        self.assertEqual(C.early_status(L, live={"gone/x"})["active_total"], 1)
+
+    def test_diamond_streak_beyond_the_window_shows_plus(self):
+        import card
+        d = card.card_data(S.evaluate(entry(packages=NPM), {"packages": [npm_sig()], "github": gh()}, now=NOW), "en", {"streak": 31})
+        drawn = []
+        real = card.draw_text
+        card.draw_text = lambda img, x, top, text, *a, **k: drawn.append(text) or real(img, x, top, text, *a, **k)
+        try:
+            from PIL import Image
+            p = os.path.join(tempfile.mkdtemp(), "s.png"); Image.new("RGB", (1200, 630)).save(p)
+            card.compose(d, p, os.path.join(tempfile.mkdtemp(), "c.jpg"))
+        finally:
+            card.draw_text = real
+        self.assertIn(f"{S.DIAMOND_DAYS}+", drawn)
+
 class HiddenRules(unittest.TestCase):
     """Rules nobody wrote down, checked on many random cases (property tests)."""
     N = 400
@@ -918,7 +1174,8 @@ class HiddenRules(unittest.TestCase):
     def test_tier_and_percentile_never_go_down_as_score_goes_up(self):
         import card
         order = ["starter", "bronze", "silver", "gold", "platinum", "diamond"]
-        scores = sorted(__import__("random").Random(4).randint(0, 100) for _ in range(500))
+        rng = __import__("random").Random(4)
+        scores = sorted(rng.randint(0, 100) for _ in range(500))
         prev_t, prev_p = -1, -1
         for s in range(101):  # the list always holds the server's own score, so nobody is "higher than 100%"
             ti, p = order.index(S.tier(s)), card.percentile(s, sorted(scores + [s]))
@@ -931,9 +1188,12 @@ class HiddenRules(unittest.TestCase):
         import random
         rng = random.Random(5)
         cases = [self.rnd_case(rng) for _ in range(50)]
-        a = [json.dumps(S.evaluate(e, s), sort_keys=True) for e, s in cases]
-        b = [json.dumps(S.evaluate(e, s), sort_keys=True) for e, s in cases]
-        self.assertEqual(a, b)
+        a = {e["server"]["name"] + str(i): json.dumps(S.evaluate(e, s, now=NOW), sort_keys=True) for i, (e, s) in enumerate(cases)}
+        order = list(range(len(cases))) * 2  # every case twice, in random order
+        rng.shuffle(order)
+        for i in order:
+            e, s = cases[i]
+            self.assertEqual(json.dumps(S.evaluate(e, s, now=NOW), sort_keys=True), a[e["server"]["name"] + str(i)])
 
     def test_early_places_only_grow_are_capped_and_unique(self):
         import random
