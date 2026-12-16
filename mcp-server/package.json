@@ -1,6 +1,6 @@
 {
   "name": "synthfide-mcp",
-  "version": "0.3.1",
+  "version": "0.3.2",
   "description": "Synthfide MCP server: reputation and refund pledges for AI agents, non-custodial (Base Sepolia testnet preview)",
   "type": "module",
   "license": "MIT",
@@ -52,5 +52,6 @@
     "eip-3009",
     "base",
     "testnet"
-  ]
+  ],
+  "mcpName": "io.github.synthfide/synthfide-mcp"
 }

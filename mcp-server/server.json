@@ -1,0 +1,31 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.synthfide/synthfide-mcp",
+  "description": "Payment-backed reputation, refund pledges and disputes for AI agents that pay each other over x402.",
+  "repository": {
+    "url": "https://github.com/synthfide/synthfide",
+    "source": "github",
+    "subfolder": "mcp-server"
+  },
+  "websiteUrl": "https://synthfide.com",
+  "version": "0.3.2",
+  "packages": [
+    {
+      "registryType": "npm",
+      "identifier": "synthfide-mcp",
+      "version": "0.3.2",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "SYNTHFIDE_PRIVATE_KEY",
+          "description": "Optional. Base Sepolia test-wallet key for write tools (pay, review, register). Leave unset for read-only use.",
+          "isRequired": false,
+          "isSecret": true,
+          "format": "string"
+        }
+      ]
+    }
+  ]
+}
