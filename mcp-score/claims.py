@@ -21,7 +21,7 @@ Identity binding
 
 Early Claim (internal record only, never shown on pages, badges, search or the API)
 - The first 500 distinct owners (GitHub owner id, or domain) with an active claim are recorded on
-  one server each, for a possible future thank-you such as a discount. More claims add nothing.
+  one server each, as a historical record. More claims add nothing.
 - The record is removed for good if that claim ends; it is not passed on.
 
   python claims.py LEDGER.json REGISTRY.json SIGNALS.json
