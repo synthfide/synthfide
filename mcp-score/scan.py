@@ -19,7 +19,7 @@ _cache, _lock = {}, threading.Lock()
 # Repository metadata (archived, last push, releases, fork, stable ids). It comes from one GraphQL query
 # per 100 repositories for every server alike, so no server's evidence depends on a budget or on claiming.
 META = ("archived", "pushed_at", "stars", "releases", "fork", "repo_id", "owner_id", "full_name")
-GQL_BATCH = 100  # about one rate-limit point per request: ~320 points for 32,000 repositories
+GQL_BATCH = 50  # one rate-limit point per request; 100 per request timed out on GitHub's side about one time in four
 
 
 def _gql_query(repos):
@@ -31,7 +31,7 @@ def _gql_query(repos):
     return "query { rateLimit { cost remaining } " + " ".join(parts) + " }"
 
 
-def github_meta(signals, token=None, post=None, limit_s=900, workers=4):
+def github_meta(signals, token=None, post=None, limit_s=1800, workers=4):
     """Fill META for every signal with a GitHub repository, 100 repositories per request.
     A repository GitHub reports as missing gets archived/pushed_at None and repo_missing; a request that
     fails leaves the fields as they are (unknown, or last run's values). A failed batch is retried once as
@@ -45,7 +45,9 @@ def github_meta(signals, token=None, post=None, limit_s=900, workers=4):
         g = sig.get("github")
         if g:
             want.setdefault((g["owner"].lower(), g["repo"].lower()), []).append(g)
-    keys = sorted(want)
+    # repositories never filled come first, then the longest ago, so runs that stop at the limit still cover everyone in turn
+    keys = sorted(want, key=lambda k: (min(g.get("meta_at") or "" for g in want[k]), k))
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     todo = [(keys[b:b + GQL_BATCH], True) for b in range(0, len(keys), GQL_BATCH)]
     start, stats = time.time(), {"filled": 0, "requests": 0, "failed": 0, "low": False}
 
@@ -62,9 +64,9 @@ def github_meta(signals, token=None, post=None, limit_s=900, workers=4):
                 v = {"archived": bool(j.get("isArchived")), "pushed_at": j.get("pushedAt"), "stars": j.get("stargazerCount"),
                      "releases": (j.get("releases") or {}).get("totalCount"), "fork": bool(j.get("isFork")),
                      "repo_id": j.get("databaseId"), "owner_id": (j.get("owner") or {}).get("databaseId"),
-                     "full_name": j.get("nameWithOwner"), "repo_missing": False}
+                     "full_name": j.get("nameWithOwner"), "repo_missing": False, "meta_at": now}
             elif f"r{i}" in missing:
-                v = {"archived": None, "pushed_at": None, "repo_missing": True}
+                v = {"archived": None, "pushed_at": None, "repo_missing": True, "meta_at": now}
             else:
                 continue
             for g in want[k]:
@@ -601,7 +603,7 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
                 prev = (old.get(sig["name"]) or {}).get("github") or {}
                 g = sig.get("github")
                 if g and prev and (prev.get("owner", "").lower(), prev.get("repo", "").lower()) == (g["owner"].lower(), g["repo"].lower()):
-                    for k in META + ("repo_missing",):  # keep last run's metadata until github_meta refreshes it
+                    for k in META + ("repo_missing", "meta_at"):  # keep last run's metadata until github_meta refreshes it
                         if g.get(k) == UNKNOWN and k in prev:
                             g[k] = prev[k]
                 old[sig["name"]] = sig

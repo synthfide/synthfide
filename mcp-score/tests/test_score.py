@@ -935,7 +935,7 @@ class Round2(unittest.TestCase):
                                         "owner": {"databaseId": 9}}
             return {"data": data, "errors": errs}
         self.assertEqual(scan.github_meta(sigs, post=post), 251)
-        self.assertEqual(len(queries), 3)
+        self.assertEqual(len(queries), 6)
         g = sigs["s0"]["github"]
         self.assertEqual((g["archived"], g["releases"], g["repo_id"], g["owner_id"], g["fork"]), (False, 4, 7, 9, False))
         self.assertTrue(sigs["gone"]["github"]["repo_missing"])
@@ -953,11 +953,23 @@ class Round2(unittest.TestCase):
         def post(q):
             n = q.count("repository(")
             sizes.append(n)
-            if n == 100:
+            if n == 50 and len(sizes) == 1:
                 return scan.UNKNOWN
             return {"data": {f"r{i}": {"databaseId": 1, "owner": {"databaseId": 2}} for i in range(n)}}
         self.assertEqual(scan.github_meta(sigs, post=post), 100)
-        self.assertEqual(sorted(sizes), [50, 50, 100])
+        self.assertEqual(sorted(sizes), [25, 25, 50, 50])
+
+    def test_metadata_fills_the_longest_unfilled_repositories_first(self):  # a run that stops at its limit must not redo the same ones daily
+        import scan
+        sigs = {"new": {"github": {"owner": "z", "repo": "r"}},
+                "old": {"github": {"owner": "a", "repo": "r", "meta_at": "2026-01-01T00:00:00Z"}},
+                "recent": {"github": {"owner": "b", "repo": "r", "meta_at": "2026-12-01T00:00:00Z"}}}
+        order = []
+        def post(q):
+            order.extend(re.findall(r'repository\(owner: "([^"]+)"', q))
+            return {"data": {}}
+        scan.github_meta(sigs, post=post)
+        self.assertEqual(order, ["z", "a", "b"])
 
     def test_metadata_stops_at_its_time_limit(self):
         import scan
