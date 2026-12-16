@@ -1,0 +1,79 @@
+name: MCP Transparency Score
+
+# Scans the official MCP Registry and rebuilds synthfide.com/mcp/.
+# Runs daily and deploys the whole site (main site + /mcp/) to GitHub Pages.
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Deploy to GitHub Pages"
+        type: boolean
+        default: true
+      budget:
+        description: "Scan time budget in minutes"
+        default: "240"
+  schedule:
+    - cron: "17 3 * * *"
+  push:
+    branches: [main]
+    paths-ignore: ["mcp-server/**"]
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: mcp-score
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Restore previous signals
+        uses: actions/cache/restore@v4
+        with:
+          path: mcp-score/data/signals.json
+          key: mcp-signals-${{ github.run_id }}
+          restore-keys: mcp-signals-
+      - name: Fetch the Registry
+        working-directory: mcp-score
+        run: mkdir -p data && python scan.py registry data/registry.json
+      - name: Scan (incremental, time-boxed)
+        working-directory: mcp-score
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_API_MAX: "900"
+        run: python scan.py signals data/registry.json data/signals.json --github-api --budget-minutes ${{ inputs.budget || (github.event_name == 'push' && '20') || '240' }}
+      - name: Save signals
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: mcp-score/data/signals.json
+          key: mcp-signals-${{ github.run_id }}
+      - name: Build site
+        run: |
+          mkdir -p _site
+          rsync -a --exclude .git --exclude .github --exclude _site --exclude 'mcp-score/data' ./ _site/
+          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned
+          du -sh _site
+      - uses: actions/upload-pages-artifact@v4
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.deploy }}
+        with:
+          path: _site
+  deploy:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.deploy }}
+    needs: scan
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4
