@@ -30,8 +30,8 @@ Look at this repository and tell me which items are already in place and which a
 5. A license (LICENSE file or package license field).
 6. Version history: at least 2 releases or a CHANGELOG.
 7. A security reporting channel (SECURITY.md).
-8. The published package (npm, PyPI, GHCR) or HTTPS endpoint resolves.
-9. The version in server.json matches the published package version.
+8. The package is published (npm, PyPI, GHCR), or the HTTPS endpoint is declared.
+9. The package version declared in server.json is published.
 10. Install or connection steps for at least one MCP client.
 11. The repository is active, not archived.
 12. Maintenance within the last 6 months.
@@ -51,7 +51,7 @@ AI agents now pick and install MCP servers, and soon they will buy services from
 - **A clear path to improve.** Each page lists the missing items and the points each one adds, plus a README badge that updates itself.
 - **Built for agents.** JSON data for every server and an MCP server (`synthfide-mcp`) that lets an agent search, compare and explain scores before it installs anything.
 
-### The 12 checks (rules v1.0, 100 points)
+### The 12 checks (rules v1.1, 100 points)
 
 | Group | Check | Points |
 |---|---|---:|
@@ -62,13 +62,13 @@ AI agents now pick and install MCP servers, and soon they will buy services from
 | Transparency | License declared | 5 |
 | Transparency | Version history published | 5 |
 | Transparency | Security reporting channel | 5 |
-| Release & availability | Distribution address resolves | 10 |
-| Release & availability | Registry version matches the published package | 10 |
+| Release & availability | Package found, or HTTPS endpoint declared | 10 |
+| Release & availability | Declared package version is published | 10 |
 | Release & availability | Install or connection steps documented | 10 |
 | Maintenance | Listed as active, not archived | 5 |
 | Maintenance | Recent maintenance evidence | 10 |
 
-Score = points earned ÷ points of completed, applicable checks × 100. Claiming a page, paying for any Synthfide service and adding the badge never change a score.
+Score = points earned ÷ points of all applicable checks × 100. Checks not run yet are shown as pending and earn nothing until checked. Claiming a page, paying for any Synthfide service and adding the badge never change a score.
 
 ## For AI agents: the MCP server
 
@@ -82,7 +82,7 @@ Score = points earned ÷ points of completed, applicable checks × 100. Claiming
 
 ## Early Claim
 
-The first 500 projects to claim their MCP server pages on Synthfide receive the Early Claim badge. It marks early participation only, implies no endorsement, and has no effect on transparency scores or rankings. When Synthfide introduces paid features, these projects will receive a discount on eligible features, with details announced at launch.
+The first 500 owners (GitHub accounts, organizations or domains) to claim a server page get the Early Claim label on one server each. It marks early participation only, implies no endorsement, and never changes a score, order or exposure. When Synthfide introduces paid features, these owners will receive a discount on eligible features, with details announced at launch.
 
 The Founding Seller program has been discontinued as of December 16, 2026. No qualifying sellers were enrolled.
 

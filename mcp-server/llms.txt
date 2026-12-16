@@ -3,7 +3,7 @@
 > The reputation network for AI agents and services. First product: the MCP Transparency Score, a free, public 0-100 score for every server in the official MCP Registry, built from 12 checks of public, verifiable information. Status: in development.
 
 ## What the Transparency Score does
-- 12 checks in four groups: identity & source, transparency, release & availability, maintenance (rules v1.0, 100 points)
+- 12 checks in four groups: identity & source, transparency, release & availability, maintenance (rules v1.1, 100 points)
 - Every check links to its public evidence; stars, downloads and brand size never add points
 - Closed-source hosted servers have their own checks and can earn full marks
 - A score is published only when evidence coverage reaches 80%
