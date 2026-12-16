@@ -19,7 +19,7 @@ on:
     paths-ignore: ["mcp-server/**"]
 
 permissions:
-  contents: read
+  contents: write
   pages: write
   id-token: write
 
@@ -57,11 +57,19 @@ jobs:
         with:
           path: mcp-score/data/signals.json
           key: mcp-signals-${{ github.run_id }}
+      - name: Update the claim ledger (kept on the mcp-data branch)
+        run: |
+          git fetch origin mcp-data:mcp-data 2>/dev/null && git worktree add ledger mcp-data || { git worktree add --detach ledger && (cd ledger && git checkout --orphan mcp-data && git rm -rqf . ); }
+          python mcp-score/claims.py ledger/claims.json mcp-score/data/registry.json mcp-score/data/signals.json
+          cd ledger
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add claims.json && git commit -qm "Update claim ledger" && git push -q origin mcp-data || true
       - name: Build site
         run: |
           mkdir -p _site
-          rsync -a --exclude .git --exclude .github --exclude _site --exclude 'mcp-score/data' ./ _site/
-          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned
+          rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' ./ _site/
+          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims ledger/claims.json
           du -sh _site
       - uses: actions/upload-pages-artifact@v4
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.deploy }}

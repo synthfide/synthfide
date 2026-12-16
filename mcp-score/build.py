@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 import score as S
 import badge as B
+import claims as C
 
 SITE = "https://synthfide.com"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -83,8 +84,9 @@ def server_page(r, root):
     if r["websiteUrl"]:
         links.append(f'<a href="{escape(r["websiteUrl"])}" rel="nofollow noopener">{T("Website", "网站")}</a>')
     links.append(f'<a href="{root}mcp/api/{name}.json">JSON</a>')
-    claimed = f'<span class="pill ok">{T("Claimed by maintainer", "维护者已认领")}</span>' if r["claim"] else ""
-    cap = f'<p class="muted">{T("Scores above 80 require the source ownership cross-check.", "分数高于 80 需要通过源码归属交叉核对。")}</p>' if r["capped"] else ""
+    claimed = (f'<a class="pill ok" href="{escape(r.get("claim_evidence") or "")}" rel="nofollow noopener">{T("Claim verified through the listed source", "已在所列来源核实认领声明")}</a>' if r["claim"] else "") + \
+        (f'<span class="muted early">{T("Early Claim", "早期认领")} · {T("first claimed", "首次认领于")} {r.get("claimed_since", "")}</span>' if r["early_claim"] else "")
+    pend = (" · " + T(f"{r['pending']} more points still being checked", f"另有 {r['pending']} 分待检查")) if r.get("pending") else ""
     body = f'''
 <section class="srv" data-root="{root}" data-api="{root}mcp/api/{escape(name)}.json">
   <div class="srvhead">
@@ -94,7 +96,7 @@ def server_page(r, root):
       <p class="sub">{escape(r["description"] or "")}</p>
       <p class="meta">{" · ".join(links)} {claimed}</p>
     </div>
-    <div class="scorebox">{ring(r["score"])}<div class="lbl">{T("MCP Transparency Score", "MCP 透明度分")}</div><div class="muted">{T(f"{r['passed']} of {r['total']} checks passed", f"通过 {r['passed']}/{r['total']} 项检查")} · {T("evidence coverage", "证据覆盖率")} {round(r["coverage"]*100)}%</div>{cap}</div>
+    <div class="scorebox">{ring(r["score"])}<div class="lbl">{T("MCP Transparency Score", "MCP 透明度分")}</div><div class="muted">{T(f"{r['passed']} of {r['total']} checks passed", f"通过 {r['passed']}/{r['total']} 项检查")}{pend}</div><p class="muted what">{T("Measures how complete the publicly verifiable project information is. It does not audit code, install packages or call the server.", "衡量可公开核实的项目信息是否完整，不审计代码、不安装软件包、不调用服务。")}</p></div>
   </div>
   <div class="cols"><div class="checkcol" id="checks"></div><aside id="side"></aside></div>
   <p class="muted stamp">{T("Last checked", "最近检查")}: {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{r["rules"]} · {T("Registry version", "Registry 版本")} {escape(r["version"] or "")}</p>
@@ -156,18 +158,23 @@ def index_page(results, root, total_registry):
 </div>
 <table class="rules"><thead><tr><th>{T("Group", "维度")}</th><th>{T("Check", "检查项")}</th><th>{T("Points", "分值")}</th></tr></thead><tbody>{rules}</tbody></table>
 <ul class="fine">
-<li>{T("Score = points earned ÷ points of completed, applicable checks × 100.", "分数 = 已获得分值 ÷ 已完成且适用的检查总分值 × 100。")}</li>
+<li>{T("Score = points verified ÷ points of applicable checks × 100. Checks still running earn nothing yet and are shown as pending.", "分数 = 已核实的分值 ÷ 适用检查的总分值 × 100。尚未完成的检查暂不计分，并标为待检查。")}</li>
 <li>{T("A number is published once at least 80% of the applicable points have been checked.", "已完成检查的分值达到适用总分值的 80% 后才公布分数。")}</li>
-<li>{T("Scores above 80 require the source ownership cross-check: the GitHub namespace owns the repository, the namespace domain serves the listed site or endpoint, or the package metadata points back to the repository.", "分数高于 80 需要通过源码归属交叉核对：GitHub 命名空间拥有该仓库、命名空间域名对应所列网站或端点，或包元数据指回该仓库。")}</li>
+<li>{T("Ownership counts only evidence tied to this exact Registry entry: the GitHub namespace owns the repository, the repository declares the Registry name (server.json, package.json mcpName or mcp-name), or a hosted endpoint is served from the namespace domain.", "归属只认与该 Registry 条目直接对应的证据：GitHub 命名空间拥有该仓库；仓库中声明了该 Registry 名称（server.json、package.json 的 mcpName 或 mcp-name）；或远程服务地址位于命名空间域名下。")}</li>
 <li>{T("Maintenance: an update within 6 months earns 10 points, 12 months 7, 24 months 4, older 2.", "维护：6 个月内有更新得 10 分，12 个月内 7 分，24 个月内 4 分，更早 2 分。")}</li>
 <li>{T("The scan reads public metadata only. It never installs packages or calls remote MCP endpoints.", "扫描只读取公开元数据，不安装任何包，也不调用远程 MCP 端点。")}</li>
-<li>{T("Claiming a page and paying for any Synthfide service never change a score.", "认领页面、购买任何 Synthfide 服务都不会改变分数。")}</li>
+<li>{T("Claiming a page and paying for any Synthfide service never change a score, an order or exposure.", "认领页面、购买任何 Synthfide 服务都不会改变分数、排序或曝光。")}</li>
 </ul>
 </section>
 <section id="claim"><div class="eyebrow" aria-hidden="true">02</div><h2>{T("Claim your server", "认领你的服务器")}</h2>
-<p class="lead">{T("Add one file to the repository listed in your Registry entry. The next daily scan marks the page as claimed by the maintainer.", "在 Registry 条目所列的仓库里添加一个文件，下一次每日扫描就会把页面标记为“维护者已认领”。")}</p>
+<p class="lead">{T("Add one file to the repository listed in your Registry entry, or ask your coding agent to do it with the prompt on your server's page. The next daily scan verifies it.", "在 Registry 条目所列的仓库里添加一个文件，或用服务器页面上的提示让你的编程智能体来做。下一次每日扫描会自动核验。")}</p>
 <pre class="codeblk" id="claimfile">// .github/synthfide.json
-{{ "server": "io.github.you/your-server" }}</pre>
+{{ "servers": ["io.github.you/your-server"] }}</pre>
+<ul class="fine">
+<li>{T("Only the repository in the official Registry entry counts. Forks and repositories found only in package metadata cannot claim. Hosted servers under a domain namespace can use https://your-domain/.well-known/synthfide.json.", "只认官方 Registry 条目中的仓库，fork 和只在包信息里出现的仓库不能认领。域名命名空间下的远程服务可以用 https://你的域名/.well-known/synthfide.json。")}</li>
+<li>{T("A claim is bound to the repository and owner ids: a rename keeps it, a transfer pauses it. It is re-checked daily and ends after the file has been missing in two scans.", "认领绑定仓库和所有者的固定 ID：改名不受影响，转移给别人会暂停。每天复查，文件连续两次扫描缺失后认领结束。")}</li>
+<li>{T("Early Claim: the first 500 owners to claim get a small label on one of their servers. Claiming more servers adds nothing.", "早期认领：前 500 个完成认领的所有者，在其中一个服务器页面上获得一个小标识。认领更多服务器不会增加任何东西。")}</li>
+</ul>
 </section>'''
     return page("MCP Transparency Score · Synthfide", "A free, public score for every MCP server in the official MCP Registry, built from 12 verifiable checks. Add the badge to your README.", body, root, SITE + "/mcp/")
 
@@ -178,7 +185,8 @@ def write(path, text):
         f.write(text)
 
 
-def main(reg_path, sig_path, out, only_scanned):
+def main(reg_path, sig_path, out, only_scanned, ledger_path=None):
+    ledger = json.load(open(ledger_path)) if ledger_path and os.path.exists(ledger_path) else {}
     reg = json.load(open(reg_path))
     sig = json.load(open(sig_path)) if os.path.exists(sig_path) else {}
     results = []
@@ -186,7 +194,12 @@ def main(reg_path, sig_path, out, only_scanned):
         n = e["server"]["name"]
         if only_scanned and n not in sig:
             continue
-        results.append(S.evaluate(e, sig.get(n)))
+        r = S.evaluate(e, sig.get(n))
+        c = ledger.get(n)
+        if C.shown(c):
+            r["claim"], r["claim_evidence"], r["claimed_since"] = True, c.get("evidence"), c["first_verified"][:10]
+        r["early_claim"] = bool(C.shown(c) and c.get("early"))
+        results.append(r)
     m = os.path.join(out, "mcp")
     for r in results:
         n = r["name"]
@@ -204,4 +217,5 @@ def main(reg_path, sig_path, out, only_scanned):
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2], sys.argv[3], "--only-scanned" in sys.argv)
+    a = sys.argv
+    main(a[1], a[2], a[3], "--only-scanned" in a, a[a.index("--claims") + 1] if "--claims" in a else None)

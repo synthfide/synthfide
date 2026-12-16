@@ -25,18 +25,68 @@ def take_api(n):
         return True
 
 
+# Hosts we query as APIs. Any other host comes from Registry data and is treated as untrusted input.
+TRUSTED_HOSTS = {"registry.modelcontextprotocol.io", "raw.githubusercontent.com", "api.github.com", "github.com",
+                 "registry.npmjs.org", "pypi.org", "ghcr.io"}
+
+
+def public_host(host):
+    """True if every address the host resolves to is a public unicast address (no loopback, private,
+    link-local, cloud metadata or reserved ranges)."""
+    import ipaddress, socket
+    if not host:
+        return False
+    if os.environ.get("SYNTHFIDE_PROXY_RESOLVES") == "1":  # sandbox where an egress proxy resolves names
+        try:
+            ip = ipaddress.ip_address(host)
+            return ip.is_global
+        except ValueError:
+            return not host.endswith((".local", ".internal", ".localhost")) and host != "localhost"
+    try:
+        infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
+    except Exception:
+        return None  # could not resolve: unknown, not refused
+    return bool(infos) and all(ipaddress.ip_address(i[4][0]).is_global for i in infos)
+
+
+class _SafeRedirect(urllib.request.HTTPRedirectHandler):
+    max_redirections = 3
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        u = urllib.parse.urlparse(newurl)
+        if u.scheme != "https" or (u.hostname not in TRUSTED_HOSTS and not public_host(u.hostname)):
+            raise urllib.error.HTTPError(newurl, 403, "redirect target refused", headers, fp)
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None and u.hostname not in TRUSTED_HOSTS:
+            new.headers.pop("Authorization", None)
+            new.unredirected_hdrs.pop("Authorization", None)
+        return new
+
+
+_opener = urllib.request.build_opener(_SafeRedirect)
+
+
 def http(url, method="GET", headers=None, limit=400_000, retries=2):
-    """Return (status, body). status 0 = unknown (network problem), 404 = not found."""
+    """Return (status, body). status 0 = unknown (network problem), 404 = not found, 403 = refused."""
     key = (method, url)
     with _lock:
         if key in _cache:
             return _cache[key]
+    u = urllib.parse.urlparse(url)
+    if u.scheme != "https":
+        return (403, b"")
+    if u.hostname not in TRUSTED_HOSTS:
+        ok = public_host(u.hostname)
+        if ok is None:
+            return (0, b"")
+        if not ok:
+            return (403, b"")
     h = dict(UA, **(headers or {}))
     res = (0, b"")
     for i in range(retries + 1):
         try:
             req = urllib.request.Request(url, method=method, headers=h)
-            with urllib.request.urlopen(req, timeout=25) as r:
+            with _opener.open(req, timeout=25) as r:
                 res = (r.status, r.read(limit) if method == "GET" else b"")
             break
         except urllib.error.HTTPError as e:
@@ -131,17 +181,33 @@ def repo_public(owner, repo):
     return UNKNOWN
 
 
-def github_signals(owner, repo, sub, use_api):
+def declares_name(owner, repo, pre, name, readme_text):
+    """Where the repository itself declares this exact Registry name: server.json "name",
+    package.json "mcpName" (npm ownership proof) or "mcp-name: <name>" in the README (PyPI proof)."""
+    unknown = False
+    for path, key in ((pre + "server.json", "name"), ("server.json", "name"), (pre + "package.json", "mcpName"), ("package.json", "mcpName")):
+        d = get_json(raw(owner, repo, path), limit=500_000)
+        if isinstance(d, dict) and d.get(key) == name:
+            return path
+        if d == UNKNOWN:
+            unknown = True
+    if readme_text and re.search(r"mcp-name:\s*" + re.escape(name) + r"(?![\w./-])", readme_text):
+        return "README (mcp-name)"
+    return UNKNOWN if unknown else None
+
+
+def github_signals(owner, repo, sub, use_api, name=""):
     sub = (sub or "").strip("/")
     pre = sub + "/" if sub else ""
     s = {"owner": owner, "repo": repo, "subfolder": sub or None, "public": repo_public(owner, repo)}
     names = ("README.md", "readme.md", "Readme.md", "README.rst", "README")
     s["readme"] = first_present(owner, repo, [pre + n for n in names] + (list(names) if sub else []))
     s["readme_has_setup"] = None
+    readme_text = ""
     if s["readme"] not in (None, UNKNOWN):
         st, body = http(raw(owner, repo, s["readme"]))
         if st == 200:
-            text = body.decode("utf-8", "ignore")
+            text = readme_text = body.decode("utf-8", "ignore")
             s["readme_bytes"] = len(body)
             s["readme_has_setup"] = bool(DOC_HINTS.search(text)) or text.count("```") >= 2
         else:
@@ -151,12 +217,20 @@ def github_signals(owner, repo, sub, use_api):
     s["license_file"] = first_present(owner, repo, ([pre + n for n in lic[:3]] if sub else []) + lic)
     sec = ["SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md", "security.md"]
     s["security_file"] = first_present(owner, repo, ([pre + "SECURITY.md"] if sub else []) + sec)
+    if s["security_file"] is None:  # organization-wide default policy in <owner>/.github
+        org = first_present(owner, ".github", ["SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md"])
+        if org not in (None, UNKNOWN):
+            s["security_file"] = f"{owner}/.github/{org}"
+        elif org == UNKNOWN:
+            s["security_file"] = UNKNOWN
     s["changelog_file"] = first_present(owner, repo, ([pre + "CHANGELOG.md"] if sub else []) + ["CHANGELOG.md", "CHANGELOG", "changelog.md", "CHANGES.md", "CHANGES.rst", "HISTORY.md", "RELEASES.md", "NEWS.md", "CHANGELOG.rst"])
+    s["declares"] = declares_name(owner, repo, pre, name, readme_text)
     claim = get_json(raw(owner, repo, ".github/synthfide.json"), limit=20_000)
     s["claim"] = claim if isinstance(claim, (dict, list)) else (UNKNOWN if claim == UNKNOWN else None)
     s["archived"] = UNKNOWN
     s["pushed_at"] = UNKNOWN
-    if use_api and take_api(2):  # repository metadata needs the GitHub API (scheduled workflow)
+    want_ids = isinstance(s["claim"], (dict, list))  # claims are bound to stable repository and owner ids
+    if use_api and (want_ids or take_api(2)):  # repository metadata needs the GitHub API; claims always get it
         h = {"Accept": "application/vnd.github+json"}
         if os.environ.get("GITHUB_TOKEN"):
             h["Authorization"] = "Bearer " + os.environ["GITHUB_TOKEN"]
@@ -165,6 +239,10 @@ def github_signals(owner, repo, sub, use_api):
             s["archived"] = bool(j.get("archived"))
             s["pushed_at"] = j.get("pushed_at")
             s["stars"] = j.get("stargazers_count")
+            s["fork"] = bool(j.get("fork"))
+            s["repo_id"] = j.get("id")
+            s["owner_id"] = (j.get("owner") or {}).get("id")
+            s["full_name"] = j.get("full_name")
             rel = get_json(f"https://api.github.com/repos/{owner}/{repo}/releases?per_page=2", headers=h)
             if isinstance(rel, list):
                 s["releases"] = len(rel)
@@ -252,17 +330,36 @@ def package_signals(pkgs):
 
 
 # ---------------------------------------------------------------- hosted services
+MCP_WORDS = re.compile(rb"\bmcp\b|model context protocol|mcpServers", re.I)
+
+
+def security_txt_ok(body, now=None):
+    """RFC 9116: needs a Contact field and an Expires field that is not in the past."""
+    text = body.decode("utf-8", "ignore")
+    if not re.search(r"(?im)^contact:\s*\S+", text):
+        return False
+    m = re.search(r"(?im)^expires:\s*(\S+)", text)
+    if not m:
+        return False
+    try:
+        from datetime import datetime, timezone
+        exp = datetime.fromisoformat(m.group(1).replace("Z", "+00:00"))
+        return exp > (now or datetime.now(timezone.utc))
+    except Exception:
+        return False
+
+
 def site_signals(s):
-    """For hosted servers: is the documentation page reachable, is there a security.txt (RFC 9116)."""
+    """Hosted servers: does the documentation page mention MCP, is there a valid security.txt (RFC 9116)."""
     out = {"docs_ok": None, "security_txt": None}
     if s.get("websiteUrl"):
-        st, _ = http(s["websiteUrl"], limit=1000)
-        out["docs_ok"] = UNKNOWN if st == 0 else st == 200
+        st, body = http(s["websiteUrl"], limit=600_000)
+        out["docs_ok"] = UNKNOWN if st == 0 else (st == 200 and bool(MCP_WORDS.search(body)))
     hosts = {urllib.parse.urlparse(u).hostname for u in [s.get("websiteUrl")] + [r.get("url") for r in s["remotes"]] if u}
     unknown = False
     for h in sorted(h for h in hosts if h):
         st, body = http(f"https://{h}/.well-known/security.txt", limit=20_000)
-        if st == 200 and b"contact:" in body.lower():
+        if st == 200 and security_txt_ok(body):
             out["security_txt"] = f"https://{h}/.well-known/security.txt"
             break
         if st == 0:
@@ -289,11 +386,25 @@ def server_signals(entry, use_api):
             if gh:
                 break
     if gh:
-        sig["github"] = github_signals(gh[0], gh[1], repo.get("subfolder") if not via else None, use_api)
+        g = github_signals(gh[0], gh[1], repo.get("subfolder") if not via else None, use_api, s["name"])
         if via:
-            sig["github"]["via"] = via
+            g["via"] = via
+            if g.get("declares") in (None, UNKNOWN):
+                # Only a repository that itself declares this Registry name may stand in for a missing one.
+                sig["github_candidate"] = {"owner": gh[0], "repo": gh[1], "via": via, "declares": g.get("declares")}
+                g = None
+        if g:
+            sig["github"] = g
     if not s.get("packages") and s.get("remotes"):
         sig["site"] = site_signals(s)
+    ns = s["name"].split("/")[0]
+    if not ns.startswith("io.github.") and "." in ns:
+        domain = ".".join(reversed(ns.split(".")))
+        url = f"https://{domain}/.well-known/synthfide.json"
+        doc = get_json(url, limit=20_000)
+        site = sig.setdefault("site", {})
+        site["claim_domain"], site["claim_url"] = domain, url
+        site["claim"] = doc if isinstance(doc, (dict, list)) else (UNKNOWN if doc == UNKNOWN else None)
     sig["checked_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     return sig
 

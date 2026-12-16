@@ -54,17 +54,21 @@ class Rules(unittest.TestCase):
     def test_points_sum_to_100(self):
         self.assertEqual(sum(c[2] for c in S.CHECKS), 100)
 
-    def test_ownership_required_above_80(self):
+    def test_no_cap_when_ownership_not_verified(self):
         e = entry(name="io.github.mallory/tool", packages=NPM)
         r = self.ev(e, {"packages": [npm_sig(repository="https://github.com/other/x")], "github": gh()})
         self.assertEqual(r["status"]["ownership"], "miss")
-        self.assertEqual(r["score"], 80)
-        self.assertTrue(r["capped"])
+        self.assertEqual(r["score"], 85)  # loses the 15 ownership points, nothing more
         self.assertEqual(r["status"]["source_link"], "pass")
 
-    def test_ownership_via_package_backlink(self):
+    def test_package_backlink_alone_is_not_ownership(self):
         e = entry(name="io.github.someone-else/tool", packages=NPM)
         r = self.ev(e, {"packages": [npm_sig()], "github": gh()})
+        self.assertEqual(r["status"]["ownership"], "miss")
+
+    def test_repository_declaring_the_registry_name_is_ownership(self):
+        e = entry(name="com.example/tool", packages=NPM)
+        r = self.ev(e, {"packages": [npm_sig()], "github": gh(declares="server.json")})
         self.assertEqual(r["status"]["ownership"], "pass")
 
     def test_ownership_case_insensitive(self):
@@ -82,11 +86,24 @@ class Rules(unittest.TestCase):
         self.assertEqual(r["status"]["versions"], "na")
         self.assertEqual(r["score"], 100)
 
-    def test_unknown_is_not_a_failure(self):
+    def test_unknown_is_not_a_failure_and_earns_nothing(self):
         r = self.ev(entry(packages=NPM), {"packages": [npm_sig()], "github": gh(security_file="unknown")})
         self.assertEqual(r["status"]["security"], "unknown")
-        self.assertEqual(r["score"], 100)
-        self.assertLess(r["coverage"], 1)
+        self.assertEqual(r["score"], 95)
+        self.assertEqual(r["pending"], 5)
+        self.assertNotIn("security", [t["id"] for t in r["tips"]])
+
+    def test_ownership_lookup_failure_is_pending_not_miss(self):  # S03
+        e = entry(name="com.example/tool", packages=NPM)
+        r = self.ev(e, {"packages": [npm_sig()], "github": gh(declares="unknown")})
+        self.assertEqual(r["status"]["ownership"], "unknown")
+
+    def test_full_score_needs_every_check(self):  # S04
+        e = entry(name="com.example/mcp", repo=None, packages=[], website="https://example.com/mcp",
+                  remotes=[{"type": "streamable-http", "url": "https://mcp.example.com/mcp"}])
+        r = self.ev(e, {"packages": [], "site": {"docs_ok": "unknown", "security_txt": "unknown"}})
+        self.assertLess(r["score"], 100)
+        self.assertGreater(r["pending"], 0)
 
     def test_low_coverage_publishes_no_number(self):
         e = entry(packages=NPM)
@@ -112,18 +129,29 @@ class Rules(unittest.TestCase):
 
     def test_repository_from_package_metadata(self):
         e = entry(name="io.github.alice/tool", repo=None, packages=NPM)
-        r = self.ev(e, {"packages": [npm_sig()], "github": gh(via="npm")})
+        r = self.ev(e, {"packages": [npm_sig()], "github": gh(via="npm", declares="package.json")})
         self.assertEqual(r["status"]["source_link"], "pass")
         self.assertEqual(r["status"]["ownership"], "pass")
         self.assertIn("npm", r["evidence"]["source_link"]["en"])
 
-    def test_domain_namespace_matches_github_org(self):
-        e = entry(name="com.alice/mcp", packages=NPM)
+    def test_same_name_org_is_not_ownership(self):  # S01
+        for ns in ("com.alice", "dev.alice", "xyz.alice"):
+            r = self.ev(entry(name=ns + "/mcp", packages=NPM), {"packages": [npm_sig(repository=None)], "github": gh()})
+            self.assertEqual(r["status"]["ownership"], "miss", ns)
+
+    def test_domain_host_match_only_for_service_endpoint(self):
+        e = entry(name="com.example/tool", packages=NPM, website="https://example.com")
         r = self.ev(e, {"packages": [npm_sig(repository=None)], "github": gh()})
-        self.assertEqual(r["status"]["ownership"], "pass")
-        e = entry(name="com.mallory/mcp", packages=NPM)
-        r = self.ev(e, {"packages": [npm_sig(repository=None)], "github": gh()})
-        self.assertEqual(r["status"]["ownership"], "miss")
+        self.assertEqual(r["status"]["ownership"], "miss")  # a website does not prove the source repository
+
+    def test_uncorroborated_package_repository_is_not_used(self):  # S02
+        e = entry(name="io.github.x/tool", repo=None, packages=NPM)
+        sig = {"packages": [npm_sig(repository="https://github.com/famous/project")],
+               "github_candidate": {"owner": "famous", "repo": "project", "via": "npm", "declares": None}}
+        r = self.ev(e, sig)
+        self.assertEqual(r["status"]["source_link"], "miss")
+        self.assertEqual(r["status"]["docs"], "miss")
+        self.assertIn("does not yet declare", r["evidence"]["source_link"]["en"])
 
     def test_unreachable_repository(self):
         r = self.ev(entry(packages=NPM), {"packages": [npm_sig()], "github": gh(public=False, readme=None, license_file=None,
@@ -133,7 +161,7 @@ class Rules(unittest.TestCase):
         self.assertEqual(r["status"]["ownership"], "miss")
 
     def test_short_readme_explains_itself(self):
-        r = self.ev(entry(packages=NPM), {"packages": [npm_sig()], "github": gh(readme_bytes=120)})
+        r = self.ev(entry(packages=NPM), {"packages": [npm_sig()], "github": gh(readme_bytes=100)})
         self.assertEqual(r["status"]["docs"], "miss")
         self.assertIn("300", r["evidence"]["docs"]["en"])
 
@@ -147,10 +175,10 @@ class Rules(unittest.TestCase):
         self.assertEqual(r["status"]["distribution"], "unknown")
         self.assertEqual(r["status"]["version_match"], "unknown")
 
-    def test_claim_requires_matching_name(self):
-        e = entry(packages=NPM)
-        self.assertTrue(self.ev(e, {"packages": [npm_sig()], "github": gh(claim={"server": "io.github.alice/tool"})})["claim"])
-        self.assertFalse(self.ev(e, {"packages": [npm_sig()], "github": gh(claim={"server": "io.github.bob/x"})})["claim"])
+    def test_claim_never_changes_score(self):
+        a = self.ev(entry(packages=NPM), {"packages": [npm_sig()], "github": gh(claim={"server": "io.github.alice/tool"})})
+        b = self.ev(entry(packages=NPM), {"packages": [npm_sig()], "github": gh()})
+        self.assertEqual(a["score"], b["score"])
 
     def test_stars_never_change_the_score(self):
         a = self.ev(entry(packages=NPM), {"packages": [npm_sig()], "github": gh(stars=0, security_file=None)})
@@ -161,6 +189,105 @@ class Rules(unittest.TestCase):
         r = self.ev(entry(packages=NPM), {"packages": [npm_sig(license=None, versions=1)], "github": gh(security_file=None, license_file=None, changelog_file=None)})
         self.assertLessEqual(r["score"] + sum(t["gain"] for t in r["tips"]), 101)
         self.assertTrue(all(t["en"] and t["zh"] for t in r["tips"]))
+
+
+import claims as C  # noqa: E402
+
+
+class Claims(unittest.TestCase):
+    def sig(self, owner="alice", repo="tool", claim=None, fork=False, repo_id=1, owner_id=10, **kw):
+        return {"packages": [], "github": gh(owner=owner, repo=repo, claim=claim, fork=fork, repo_id=repo_id, owner_id=owner_id, **kw)}
+
+    def test_claim_needs_exact_name_in_listed_repo(self):  # C07
+        L = C.update({}, ["io.github.alice/tool", "io.github.bob/x"], {
+            "io.github.alice/tool": self.sig(claim={"server": "io.github.alice/tool"}),
+            "io.github.bob/x": self.sig(owner="bob", repo="x", repo_id=2, owner_id=20)})
+        self.assertTrue(L["io.github.alice/tool"]["active"])
+        self.assertNotIn("io.github.bob/x", L)
+
+    def test_wrong_name_and_wildcard_do_not_claim(self):  # C08
+        L = C.update({}, ["a/1", "a/2"], {"a/1": self.sig(claim={"server": "a/other"}),
+                                          "a/2": self.sig(claim={"servers": ["a/*"]})})
+        self.assertEqual(L, {})
+
+    def test_fork_and_missing_metadata_do_not_claim(self):  # C01, C02
+        n = "io.github.alice/tool"
+        self.assertEqual(C.update({}, [n], {n: self.sig(claim={"server": n}, fork=True)}), {})
+        self.assertEqual(C.update({}, [n], {n: self.sig(claim={"server": n}, fork=None, repo_id=None)}), {})
+
+    def test_package_metadata_repository_cannot_claim(self):  # C09
+        n = "io.github.alice/tool"
+        self.assertEqual(C.update({}, [n], {n: self.sig(claim={"server": n}, via="npm")}), {})
+
+    def test_rename_keeps_claim_transfer_suspends(self):  # C03, C04, C05
+        n = "io.github.alice/tool"
+        L = C.update({}, [n], {n: self.sig(claim={"server": n})}, now="2026-12-01T00:00:00Z")
+        C.update(L, [n], {n: self.sig(repo="tool-renamed", claim={"server": n})}, now="2026-12-02T00:00:00Z")
+        self.assertTrue(L[n]["active"])
+        C.update(L, [n], {n: self.sig(claim={"server": n}, owner_id=99)}, now="2026-12-03T00:00:00Z")
+        self.assertFalse(L[n]["active"])
+        self.assertEqual(L[n]["ended_why"], "identity changed")
+        L2 = C.update({}, [n], {n: self.sig(claim={"server": n})}, now="2026-12-01T00:00:00Z")
+        C.update(L2, [n], {n: self.sig(claim={"server": n}, repo_id=777)}, now="2026-12-02T00:00:00Z")  # deleted and re-created
+        self.assertFalse(L2[n]["active"])
+
+    def test_one_file_can_list_several_servers(self):
+        doc = {"servers": ["io.github.alice/a", "io.github.alice/b"]}
+        L = C.update({}, ["io.github.alice/a", "io.github.alice/b"], {
+            "io.github.alice/a": self.sig(claim=doc), "io.github.alice/b": self.sig(claim=doc)})
+        self.assertEqual(sorted(n for n, r in L.items() if r["active"]), ["io.github.alice/a", "io.github.alice/b"])
+
+    def test_lapse_after_two_missing_scans_and_renew(self):  # C11
+        n = "io.github.alice/tool"
+        L = C.update({}, [n], {n: self.sig(claim={"server": n})}, now="2026-12-01T00:00:00Z")
+        C.update(L, [n], {n: self.sig()}, now="2026-12-02T00:00:00Z")
+        self.assertTrue(L[n]["active"])
+        C.update(L, [n], {n: self.sig(claim="unknown")}, now="2026-12-03T00:00:00Z")
+        self.assertTrue(L[n]["active"])  # network trouble never counts as missing
+        C.update(L, [n], {n: self.sig()}, now="2026-12-04T00:00:00Z")
+        self.assertFalse(L[n]["active"])
+        C.update(L, [n], {n: self.sig(claim={"server": n})}, now="2026-12-05T00:00:00Z")
+        self.assertTrue(L[n]["active"])
+        self.assertEqual(L[n]["first_verified"], "2026-12-01T00:00:00Z")
+
+    def test_stale_claim_is_not_shown(self):  # C13
+        rec = {"active": True, "last_verified": "2026-12-10T00:00:00Z"}
+        self.assertTrue(C.shown(rec, datetime(2026, 12, 12, tzinfo=timezone.utc)))
+        self.assertFalse(C.shown(rec, datetime(2026, 12, 14, tzinfo=timezone.utc)))
+
+    def test_early_claim_one_per_owner_and_lost_for_good(self):  # C16
+        names = [f"io.github.big/s{i}" for i in range(8)] + [f"io.github.u{i}/s" for i in range(3)]
+        sigs = {n: self.sig(owner=n.split("/")[0][10:], repo="r", repo_id=hash(n) % 10**6,
+                            owner_id=(1 if "big" in n else 100 + int(n[11])), claim={"server": n}) for n in names}
+        L = C.update({}, names, sigs)
+        early = [n for n, r in L.items() if r.get("early")]
+        self.assertEqual(sum(1 for n in early if n.startswith("io.github.big/")), 1)
+        self.assertEqual(len(early), 4)
+        self.assertEqual(len([r for r in L.values() if r["active"]]), 11)  # everyone is still claimed
+        big = next(n for n in early if "big" in n)
+        C._end(L[big], "x", "file removed")
+        C.update(L, names, sigs)
+        self.assertFalse(L[big].get("early"))
+
+    def test_domain_claim_for_hosted_server(self):
+        n = "com.example/mcp"
+        sig = {"packages": [], "site": {"claim_domain": "example.com", "claim_url": "https://example.com/.well-known/synthfide.json",
+                                        "claim": {"server": n}}}
+        L = C.update({}, [n], {n: sig})
+        self.assertEqual(L[n]["owner"], "domain:example.com")
+
+
+class ScanSafety(unittest.TestCase):
+    def test_private_and_metadata_addresses_are_refused(self):
+        import scan
+        for u in ("https://169.254.169.254/latest/meta-data", "https://127.0.0.1/", "https://10.0.0.1/", "http://example.com/"):
+            self.assertEqual(scan.http(u)[0], 403, u)
+
+    def test_security_txt_needs_contact_and_future_expiry(self):  # S08
+        import scan
+        self.assertTrue(scan.security_txt_ok(b"Contact: mailto:sec@example.com\nExpires: 2099-01-01T00:00:00Z\n"))
+        self.assertFalse(scan.security_txt_ok(b"Contact: mailto:sec@example.com\nExpires: 2020-01-01T00:00:00Z\n"))
+        self.assertFalse(scan.security_txt_ok(b"<html>Not found</html>"))
 
 
 # Words that judge a project instead of describing a check result.

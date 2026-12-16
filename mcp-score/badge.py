@@ -12,15 +12,8 @@ def text_width(s):
 
 
 def color(score):
-    if score is None:
-        return "#8B9BB4"
-    if score >= 90:
-        return "#16A34A"
-    if score >= 75:
-        return "#2563EB"
-    if score >= 60:
-        return "#0E7490"
-    return "#5B6B86"
+    """One brand colour for every score: the number speaks for itself, no traffic-light judgement."""
+    return "#8B9BB4" if score is None else "#2563EB"
 
 
 MARK = ('<g transform="translate(6 4) scale(.12)" fill="#fff">'

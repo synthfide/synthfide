@@ -16,6 +16,7 @@ or when more than 5% of re-checked results disagree.
 import json, os, random, re, subprocess, sys, tempfile, urllib.request
 from collections import Counter
 import score as S
+from scan import MCP_WORDS, security_txt_ok
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests"))
 from test_score import BANNED  # noqa: E402
@@ -54,11 +55,14 @@ def has(files, sub, patterns, dirs=("",)):
 
 
 def http_ok(url, want=None):
+    """True/False/U. `want` is a substring or a callable on the body bytes."""
     rc, out = run(["curl", "-sL", "--max-time", "20", "-A", "synthfide-mcp-score-audit/1", "-o", "-", "-w", "\n%{http_code}", url])
     if rc:
         return U
     body, _, code = out.rpartition("\n")
     if code == "200":
+        if callable(want):
+            return bool(want(body.encode("utf-8", "replace")))
         return (want.lower() in body.lower()) if want else True
     return False if code in ("404", "410") else U
 
@@ -109,12 +113,12 @@ def recheck(entry, sig, r):
     site = (sig or {}).get("site")
     if site:
         if s.get("websiteUrl") and site.get("docs_ok") != U:
-            ind = http_ok(s["websiteUrl"])
+            ind = http_ok(s["websiteUrl"], lambda b: MCP_WORDS.search(b))
             if ind != U:
                 rows.append(("docs_page", site.get("docs_ok"), ind, bool(site.get("docs_ok")) == ind))
         if site.get("security_txt") not in (U,):
             hosts = {re.sub(r"^https?://([^/]+).*", r"\1", u) for u in [s.get("websiteUrl")] + [x.get("url") for x in s.get("remotes", [])] if u}
-            found = any(http_ok(f"https://{h}/.well-known/security.txt", "contact:") is True for h in hosts)
+            found = any(http_ok(f"https://{h}/.well-known/security.txt", security_txt_ok) is True for h in hosts)
             rows.append(("security_txt", bool(site.get("security_txt")), found, bool(site.get("security_txt")) == found))
     return rows
 
@@ -127,7 +131,7 @@ def invariants(results):
             bad.append((r["name"], "score out of range"))
         if (sc is None) != (r["coverage"] < 0.8) and r["raw_score"] is not None:
             bad.append((r["name"], "coverage rule"))
-        if r["raw_score"] is not None and r["raw_score"] > 80 and r["status"]["ownership"] != "pass":
+        if r["raw_score"] is not None and r["raw_score"] > 80 and r["status"]["ownership"] == "miss":
             bad.append((r["name"], "ownership cap"))
         if r["passed"] > r["total"]:
             bad.append((r["name"], "passed > total"))

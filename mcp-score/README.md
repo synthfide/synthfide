@@ -14,37 +14,43 @@ The score measures public, verifiable project information. It is not a security 
 
 `<name>` is your server's Registry name, for example `io.github.github/github-mcp-server`. The badge updates itself. Adding it does not change the score.
 
-## Checks (rules v1.0)
+## Checks (rules v1.1)
 
 | Group | Check | Points |
 |---|---|---:|
 | Identity & source | Publisher namespace verified by the MCP Registry | 10 |
 | Identity & source | Source or homepage link listed | 5 |
-| Identity & source | Source ownership cross-checked (GitHub namespace owns the repo, namespace domain serves the site or endpoint, or package metadata points back to the repo) | 15 |
-| Transparency | Usage documentation found (README, or a reachable docs page for hosted servers) | 10 |
+| Identity & source | Source ownership cross-checked (the `io.github` namespace owner owns the repo, the repo declares this exact Registry name in server.json, package.json `mcpName` or README `mcp-name:`, or a remote endpoint is served under the namespace domain) | 15 |
+| Transparency | Usage documentation found (README, or a reachable docs page that mentions MCP for hosted servers) | 10 |
 | Transparency | License declared (LICENSE file or package license) | 5 |
 | Transparency | Version history published (2+ releases or a CHANGELOG) | 5 |
-| Transparency | Security reporting channel (SECURITY.md, or security.txt for hosted servers) | 5 |
-| Release & availability | Distribution address resolves (npm, PyPI, GHCR, or an HTTPS endpoint) | 10 |
-| Release & availability | Registry version matches the published package | 10 |
+| Transparency | Security reporting channel (SECURITY.md, or an RFC 9116 security.txt with Contact and a current Expires for hosted servers) | 5 |
+| Release & availability | Package found, or HTTPS endpoint declared (npm, PyPI, GHCR) | 10 |
+| Release & availability | Declared package version is published | 10 |
 | Release & availability | Install or connection steps documented | 10 |
 | Maintenance | Listed as active, not archived | 5 |
 | Maintenance | Recent maintenance evidence (6 months 10, 12 months 7, 24 months 4, older 2) | 10 |
 
-- Every check is **verified**, **not detected**, **not applicable** (removed from the total) or **not checked yet** (removed from the total, lowers coverage).
-- Score = points earned ÷ points of completed, applicable checks × 100.
+- Every check is **verified**, **not met yet**, **not applicable** (removed from the total) or **not checked yet** (shown as points pending).
+- Score = points earned ÷ points of all applicable checks × 100. Points pending earn nothing until checked, so 100 needs every applicable check verified.
 - A number is published once evidence coverage reaches 80%.
-- Scores above 80 require the source ownership cross-check.
 - Stars, downloads, brand size, claiming a page and paying for any Synthfide service never add points.
 - The scan reads public metadata only. It never installs packages or calls remote MCP endpoints.
 
 ## Claim your page
 
-Add `.github/synthfide.json` to the repository in your Registry entry:
+Add `.github/synthfide.json` to the repository listed in your Registry entry (servers on your own domain can use `https://<domain>/.well-known/synthfide.json`):
 
 ```json
-{ "server": "io.github.you/your-server" }
+{ "servers": ["io.github.you/your-server"] }
 ```
+
+- Only the repository listed in the official Registry entry counts. Forks and repositories found only in package metadata do not.
+- Each server is verified on its own. One account can claim any number of servers.
+- The claim is tied to the repository's and owner's GitHub ids, so a rename keeps it. It is re-checked on every scan and ends after the file is missing on two scans in a row. The real owner can always claim again the same way.
+- Claiming never changes the score, the order or the exposure. It shows a "claim verified" note linking to the file.
+- The first 500 owners to claim get an "Early Claim" label on one server each, as a thank-you for early feedback.
+- Your coding agent can do this for you: every page has a copyable prompt.
 
 ## Data for agents
 
