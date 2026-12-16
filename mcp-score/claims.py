@@ -215,8 +215,8 @@ def award_early(ledger, now, eligible=None, active=None, psl=None):
         r = ledger[n]
         if r.get("repo_id") and r["repo_id"] in awarded_repos:
             continue
-        r.update({"early": True, "early_awarded": True, "early_owner": ok, "early_at": now})
         awarded_owners.add(ok)
+        r.update({"early": True, "early_awarded": True, "early_owner": ok, "early_at": now, "early_no": len(awarded_owners)})
         if r.get("repo_id"):
             awarded_repos.add(r["repo_id"])
 

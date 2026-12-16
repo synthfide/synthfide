@@ -171,6 +171,38 @@ def weekly_delta(hdir, name, today=None):
     return b["score"] - a["score"]
 
 
+def context(hdir, today=None, days=None):
+    """For every server in the newest snapshot: weekly score change (or None) and the number of
+    consecutive daily records at 100 under the current rules (or None when there is no history)."""
+    from datetime import date as D, timedelta
+    days = days or S.DIAMOND_DAYS
+    snaps = sorted(f[:-8] for f in os.listdir(os.path.join(hdir, "snapshots")) if f.endswith(".json.gz")) if os.path.isdir(os.path.join(hdir, "snapshots")) else []
+    if not snaps:
+        return {}
+    last = snaps[-1]
+    t = D.fromisoformat(today or last)
+    by_date = {}
+    for k in range(days + 1):
+        dd = (t - timedelta(days=k)).isoformat()
+        if dd in snaps:
+            by_date[dd] = (_read_gz(os.path.join(hdir, "snapshots", f"{dd}.json.gz")) or {}).get("servers", {})
+    cur = by_date.get(t.isoformat()) or {}
+    week = by_date.get((t - timedelta(days=7)).isoformat())
+    out = {}
+    for n, c in cur.items():
+        delta = None
+        if week and n in week and week[n].get("rules") == c.get("rules"):
+            delta = c["score"] - week[n]["score"]
+        streak = 0
+        for k in range(days + 1):
+            rec = by_date.get((t - timedelta(days=k)).isoformat(), {}).get(n)
+            if not rec or rec.get("score") != 100 or rec.get("rules") != c.get("rules"):
+                break
+            streak += 1
+        out[n] = {"delta": delta, "streak": streak}
+    return out
+
+
 def server_events(hdir, name, limit=20):
     out = []
     try:

@@ -58,13 +58,13 @@ describe("tool surface", () => {
     const { tools } = await s.client.listTools();
     const names = tools.map((t) => t.name).sort();
     expect(names).toEqual([
-      "billing_summary", "commit_vote", "confirm_refund", "get_agent", "get_balances", "get_dispute", "get_dispute_votes", "get_mcp_transparency_score", "get_receipt",
+      "billing_summary", "commit_vote", "confirm_refund", "get_agent", "get_balances", "get_dispute", "get_dispute_votes", "get_receipt",
       "get_test_tokens", "list_receipts", "mark_breach", "match_seller", "network_info", "open_dispute", "pay_agent", "recommend_agents", "record_seller_receipt",
       "refund_buyer", "register_agent", "resolve_dispute", "reveal_vote", "review_receipt", "set_refund_pledge", "sign_seller_receipt", "update_agent",
     ]);
     const ro = tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name).sort();
     expect(ro).toEqual([
-      "billing_summary", "get_agent", "get_balances", "get_dispute", "get_dispute_votes", "get_mcp_transparency_score", "get_receipt", "list_receipts", "match_seller", "network_info",
+      "billing_summary", "get_agent", "get_balances", "get_dispute", "get_dispute_votes", "get_receipt", "list_receipts", "match_seller", "network_info",
       "recommend_agents",
     ]);
     await s.close();

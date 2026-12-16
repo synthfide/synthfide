@@ -298,3 +298,17 @@ def evaluate(entry, sig, now=None):
         "registry_status": status, "published_at": meta.get("publishedAt"), "updated_at": meta.get("updatedAt"),
         "checked_at": (sig or {}).get("checked_at"), "rules": RULES_VERSION,
     }
+
+
+# Public tier standard. Diamond needs 100 held for DIAMOND_DAYS consecutive daily records under the
+# same rules version (history.py); without that history a 100 is Platinum.
+TIERS = (("platinum", 98), ("gold", 90), ("silver", 80), ("bronze", 60), ("starter", 0))
+DIAMOND_DAYS = 30
+
+
+def tier(score, streak=None):
+    if score is None:
+        return None
+    if score == 100 and streak is not None and streak >= DIAMOND_DAYS:
+        return "diamond"
+    return next(k for k, lo in TIERS if score >= lo)

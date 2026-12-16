@@ -11,6 +11,7 @@ from datetime import datetime, timezone
 from urllib.parse import quote
 import score as S
 import card as CARD
+import history as H
 import badge as B
 import claims as C
 
@@ -237,13 +238,16 @@ def write(path, text):
         f.write(text)
 
 
-def card_version(r):
+def card_version(data):
     import hashlib
-    key = json.dumps([r["score"], r["status"], r.get("early_claim"), r.get("title"), (r.get("checked_at") or "")[:10], S.RULES_VERSION], sort_keys=True)
+    key = json.dumps([data, S.RULES_VERSION, CARD_DESIGN], sort_keys=True)
     return hashlib.sha256(key.encode()).hexdigest()[:10]
 
 
-def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None):
+CARD_DESIGN = "3d-a1"
+
+
+def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None, history_dir=None):
     ledger = json.load(open(ledger_path)) if ledger_path and os.path.exists(ledger_path) else {}
     reg = json.load(open(reg_path))
     sig = json.load(open(sig_path)) if os.path.exists(sig_path) else {}
@@ -259,15 +263,30 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
             r["early_claim"] = bool(c.get("early"))
         results.append(r)
     m = os.path.join(out, "mcp")
+    hist = H.context(history_dir) if history_dir else {}
+    scores = sorted(r["score"] for r in results if r.get("score") is not None)
     jobs = []
+    # GitHub Pages holds 1 GB: cards (about 75 KB x 2 languages) go to claimed servers first, then the
+    # highest scores, up to CARD_MAX servers. A server without a card still has its page, badge and data.
+    card_max = int(os.environ.get("CARD_MAX", "3000"))
+    with_card = {r["name"] for r in sorted((r for r in results if r.get("score") is not None),
+                 key=lambda r: (not r.get("claim"), -r["score"], r["name"]))[:card_max]}
     for r in results:
-        if cards_dir:  # score card images (rendered afterwards by render_cards.mjs)
-            v = card_version(r)
+        hc = hist.get(r["name"], {})
+        c = ledger.get(r["name"]) or {}
+        ctx = {"scores": scores, "delta": hc.get("delta"), "streak": hc.get("streak"),
+               "early_no": c.get("early_no") if r.get("early_claim") else None}
+        r["tier"] = S.tier(r.get("score"), hc.get("streak"))
+        r["percentile"] = CARD.percentile(r.get("score"), scores)
+        r["weekly_change"] = hc.get("delta")
+        if cards_dir and r["name"] in with_card:  # score card images (rendered afterwards by render_cards.mjs)
+            datas = {l: CARD.card_data(r, l, ctx) for l in ("en", "zh")}
+            v = card_version(datas)
             r["card"] = {l: f"{SITE}/mcp/card/{r['name']}{'' if l == 'en' else '.zh'}.jpg?v={v}" for l in ("en", "zh")}
             for l in ("en", "zh"):
-                src = os.path.join(cards_dir, r["name"], l + ".html")
-                write(src, CARD.render(r, l, "file://" + os.path.join(os.path.dirname(HERE), "assets", "fonts")))
-                jobs.append([src, os.path.join(m, "card", r["name"] + ("" if l == "en" else ".zh") + ".jpg")])
+                # Rendered once per design/data version into the card cache, then copied into the site.
+                jobs.append([datas[l], os.path.join(cards_dir, "cache", r["name"], f"{l}-{v}.jpg"),
+                             os.path.join(m, "card", r["name"] + ("" if l == "en" else ".zh") + ".jpg")])
     for r in results:
         n = r["name"]
         depth = 3 + n.count("/")  # mcp/s/<name...>/index.html
@@ -284,11 +303,13 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     shutil.copy(os.path.join(HERE, "static", "mcp.css"), os.path.join(m, "mcp.css"))
     write(os.path.join(m, "mcp.js"), js_labels() + open(os.path.join(HERE, "static", "mcp.js"), encoding="utf-8").read())
     if cards_dir:
-        write(os.path.join(cards_dir, "jobs.json"), json.dumps(jobs))
+        todo = [[d, cache] for d, cache, _ in jobs if not os.path.exists(cache)]
+        write(os.path.join(cards_dir, "jobs.json"), json.dumps(todo, ensure_ascii=False))
+        write(os.path.join(cards_dir, "copy.json"), json.dumps([[cache, dst] for _, cache, dst in jobs]))
     print("built", len(results), "servers", f"({len(jobs)} card jobs)" if cards_dir else "")
 
 
 if __name__ == "__main__":
     a = sys.argv
     main(a[1], a[2], a[3], "--only-scanned" in a, a[a.index("--claims") + 1] if "--claims" in a else None,
-         a[a.index("--cards") + 1] if "--cards" in a else None)
+         a[a.index("--cards") + 1] if "--cards" in a else None, a[a.index("--history") + 1] if "--history" in a else None)

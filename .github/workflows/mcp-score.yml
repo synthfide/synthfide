@@ -72,18 +72,30 @@ jobs:
           python mcp-score/history.py verify ledger/history
           cd ledger
           git add history && git commit -qm "Daily history $(date -u +%F)" && git push -q origin mcp-data || true
+      - name: Restore rendered cards
+        uses: actions/cache/restore@v4
+        with:
+          path: /tmp/cards/cache
+          key: mcp-cards-${{ github.run_id }}
+          restore-keys: mcp-cards-
       - name: Build site
         run: |
           mkdir -p _site
           rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' ./ _site/
-          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims ledger/claims.json --cards /tmp/cards
+          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims ledger/claims.json --cards /tmp/cards --history ledger/history
       - name: Render score cards
         run: |
           sudo apt-get install -y -q fonts-noto-cjk >/dev/null
-          npm install --no-save --prefix /tmp/pw playwright@1 >/dev/null
+          npm install --no-save --prefix /tmp/pw playwright@1 three@0.187.0 >/dev/null
           npx --prefix /tmp/pw playwright install --with-deps chromium >/dev/null
-          NODE_PATH=/tmp/pw/node_modules node mcp-score/render_cards.mjs /tmp/cards/jobs.json
+          NODE_PATH=/tmp/pw/node_modules THREE_DIR=/tmp/pw/node_modules/three node mcp-score/render_cards.mjs /tmp/cards/jobs.json
           du -sh _site _site/mcp/card
+      - name: Save rendered cards
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: /tmp/cards/cache
+          key: mcp-cards-${{ github.run_id }}
       - uses: actions/upload-pages-artifact@v4
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.deploy }}
         with:

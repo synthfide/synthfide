@@ -484,8 +484,12 @@ class History(unittest.TestCase):
         self.assertIsNone(Hs.weekly_delta(self.d, "io.github.alice/tool", "2026-12-10"))
 
 
-if __name__ == "__main__":
-    unittest.main()
+    def test_context_streak_and_delta(self):
+        for d in ("2026-12-01", "2026-12-02", "2026-12-08"):
+            Hs.update(self.d, self.reg, self.sig, d, self.NOW)
+        c = Hs.context(self.d)["io.github.alice/tool"]
+        self.assertEqual(c["delta"], 0)
+        self.assertEqual(c["streak"], 1)  # days 3-7 missing, so the run of daily 100s is one day
 
 
 class Cards(unittest.TestCase):
@@ -494,18 +498,23 @@ class Cards(unittest.TestCase):
         r.update(kw)
         return r
 
-    def test_pending_score_is_never_drawn_as_a_number(self):
+    def test_pending_score_has_no_number_or_tier(self):
         import card
-        r = self.base(score=None, pending=25)
-        h = card.render(r, "en")
-        self.assertIn("Score pending", h)
-        self.assertNotIn("<b>0</b>", h)
+        d = card.card_data(self.base(score=None, pending=25), "en", {"scores": [50, 90]})
+        self.assertIsNone(d["score"]); self.assertIsNone(d["tier"]); self.assertIsNone(d["pct"])
 
-    def test_full_score_gets_completion_line_not_plus_zero(self):
+    def test_tiers_follow_public_thresholds(self):
+        for sc, want in [(100, "platinum"), (98, "platinum"), (97, "gold"), (90, "gold"), (89, "silver"),
+                         (80, "silver"), (79, "bronze"), (60, "bronze"), (59, "starter"), (0, "starter")]:
+            self.assertEqual(S.tier(sc), want, sc)
+        self.assertEqual(S.tier(100, 30), "diamond")
+        self.assertEqual(S.tier(100, 29), "platinum")
+        self.assertEqual(S.tier(99, 30), "platinum")
+
+    def test_percentile_counts_only_strictly_lower_scores(self):
         import card
-        r = self.base(score=100, tips=[])
-        self.assertIn("Every applicable check verified", card.render(r, "en"))
-        self.assertNotIn("+0", card.render(r, "en"))
+        self.assertEqual(card.percentile(90, [50, 90, 90, 100]), 25)
+        self.assertEqual(card.percentile(100, [100, 100]), 0)
 
     def test_points_available_come_from_tips(self):
         import card
@@ -514,16 +523,21 @@ class Cards(unittest.TestCase):
         r = self.base(score=97, tips=[{"gain": 5}])
         self.assertEqual(card.gain(r), 3)
 
-    def test_text_is_escaped_and_one_language_per_card(self):
+    def test_groups_and_initials(self):
         import card
-        r = self.base(title='<script>alert(1)</script>', early_claim=True)
-        h = card.render(r, "zh")
-        self.assertNotIn("<script>", h)
-        self.assertIn("早期认领", h)
-        self.assertNotIn("checks passed", h)
-        self.assertIsNone(BANNED.search(re.sub(r"<[^>]+>", " ", card.render(self.base(), "en"))))
+        self.assertEqual(card.card_data(self.base(), "en")["groups"], [True, True, True, True])
+        self.assertEqual(card.initials({"name": "x/y", "title": "GitHub"}), "GH")
+        self.assertEqual(card.initials({"name": "x/y", "title": "Condux error monitoring"}), "CE")
 
-    def test_card_has_no_remote_resources(self):
-        import card
-        h = card.render(self.base(), "en", "file:///fonts")
-        self.assertNotRegex(h, r"(src|href)=\"https?://|url\(https?://")
+    def test_card_page_is_self_contained_and_bilingual(self):
+        h = open(os.path.join(os.path.dirname(HERE), "card3d.html"), encoding="utf-8").read()
+        self.assertNotRegex(h, r"(src|href)=\"https?://|url\(https?://|import .* from \"https?://")
+        for s in ("not a security certification", "仅衡量透明度，不构成安全认证", "Starter", "起步", "Diamond", "钻石"):
+            self.assertIn(s, h)
+        self.assertIsNone(BANNED.search(h))
+
+
+
+
+if __name__ == "__main__":
+    unittest.main()
