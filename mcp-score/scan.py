@@ -1,0 +1,323 @@
+"""Collect public, verifiable signals for MCP servers in the official MCP Registry.
+
+Stdlib only. Usage:
+  python scan.py registry  OUT/registry.json
+  python scan.py signals   OUT/registry.json OUT/signals.json [--names FILE] [--github-api] [--refresh]
+
+Every network check records a value, None (checked, not found) or "unknown"
+(timeout, rate limit, host not reachable). Unknown is never treated as a failure.
+"""
+import json, os, re, sys, time, threading, urllib.request, urllib.parse, urllib.error
+from concurrent.futures import ThreadPoolExecutor
+
+UA = {"User-Agent": "synthfide-mcp-score/1 (+https://synthfide.com/mcp/)"}
+REGISTRY = "https://registry.modelcontextprotocol.io/v0/servers"
+UNKNOWN = "unknown"
+_cache, _lock = {}, threading.Lock()
+_api = {"left": int(os.environ.get("GITHUB_API_MAX", "900"))}  # stay inside the hourly GITHUB_TOKEN limit
+
+
+def take_api(n):
+    with _lock:
+        if _api["left"] < n:
+            return False
+        _api["left"] -= n
+        return True
+
+
+def http(url, method="GET", headers=None, limit=400_000, retries=2):
+    """Return (status, body). status 0 = unknown (network problem), 404 = not found."""
+    key = (method, url)
+    with _lock:
+        if key in _cache:
+            return _cache[key]
+    h = dict(UA, **(headers or {}))
+    res = (0, b"")
+    for i in range(retries + 1):
+        try:
+            req = urllib.request.Request(url, method=method, headers=h)
+            with urllib.request.urlopen(req, timeout=25) as r:
+                res = (r.status, r.read(limit) if method == "GET" else b"")
+            break
+        except urllib.error.HTTPError as e:
+            if e.code in (404, 410, 451):
+                res = (404, b"")
+                break
+            if e.code in (403, 429, 500, 502, 503, 504) and i < retries:
+                time.sleep(2 + 3 * i)
+                continue
+            break
+        except Exception:
+            if i < retries:
+                time.sleep(1 + i)
+    with _lock:
+        _cache[key] = res
+    return res
+
+
+def get_json(url, headers=None, limit=8_000_000):
+    st, body = http(url, headers=headers, limit=limit)
+    if st == 200:
+        try:
+            return json.loads(body)
+        except Exception:
+            return UNKNOWN
+    return None if st == 404 else UNKNOWN
+
+
+# ---------------------------------------------------------------- registry
+def fetch_registry(out):
+    servers, cursor = [], None
+    while True:
+        q = {"limit": "100", "version": "latest"}
+        if cursor:
+            q["cursor"] = cursor
+        d = get_json(REGISTRY + "?" + urllib.parse.urlencode(q))
+        if d in (None, UNKNOWN):
+            raise SystemExit("registry fetch failed")
+        servers += d["servers"]
+        cursor = d.get("metadata", {}).get("nextCursor")
+        if not cursor or not d["servers"]:
+            break
+    json.dump(servers, open(out, "w"))
+    print("registry entries:", len(servers))
+
+
+# ---------------------------------------------------------------- github
+GH = re.compile(r"https?://(?:www\.)?github\.com/([^/\s]+)/([^/\s#?]+)", re.I)
+
+
+def parse_github(url):
+    m = GH.match(url or "")
+    if not m:
+        return None
+    return m.group(1), re.sub(r"\.git$", "", m.group(2))
+
+
+def raw(owner, repo, path):
+    return f"https://raw.githubusercontent.com/{owner}/{repo}/HEAD/{urllib.parse.quote(path)}"
+
+
+def first_present(owner, repo, paths):
+    """First path that exists; None if none exist; UNKNOWN if a check could not complete."""
+    unknown = False
+    for p in dict.fromkeys(paths):
+        st, _ = http(raw(owner, repo, p), method="HEAD")
+        if st == 200:
+            return p
+        if st == 0:
+            unknown = True
+    return UNKNOWN if unknown else None
+
+
+DOC_HINTS = re.compile(r"(npx |uvx |pip install|npm install|docker run|\"mcpServers\"|claude mcp add|mcp\.json|"
+                       r"#+ *install|#+ *usage|#+ *configuration|#+ *setup|#+ *quick ?start|#+ *getting started)", re.I)
+
+
+def github_signals(owner, repo, sub, use_api):
+    sub = (sub or "").strip("/")
+    pre = sub + "/" if sub else ""
+    s = {"owner": owner, "repo": repo, "subfolder": sub or None}
+    names = ("README.md", "readme.md", "Readme.md", "README.rst", "README")
+    s["readme"] = first_present(owner, repo, [pre + n for n in names] + (list(names) if sub else []))
+    s["readme_has_setup"] = None
+    if s["readme"] not in (None, UNKNOWN):
+        st, body = http(raw(owner, repo, s["readme"]))
+        if st == 200:
+            text = body.decode("utf-8", "ignore")
+            s["readme_bytes"] = len(body)
+            s["readme_has_setup"] = bool(DOC_HINTS.search(text)) or text.count("```") >= 2
+        else:
+            s["readme_has_setup"] = UNKNOWN
+    lic = ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "COPYING", "license", "LICENSE-MIT", "LICENSE-APACHE"]
+    s["license_file"] = first_present(owner, repo, ([pre + n for n in lic[:3]] if sub else []) + lic)
+    sec = ["SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md", "security.md"]
+    s["security_file"] = first_present(owner, repo, ([pre + "SECURITY.md"] if sub else []) + sec)
+    s["changelog_file"] = first_present(owner, repo, ([pre + "CHANGELOG.md"] if sub else []) + ["CHANGELOG.md", "CHANGES.md", "HISTORY.md"])
+    claim = get_json(raw(owner, repo, ".github/synthfide.json"), limit=20_000)
+    s["claim"] = claim if isinstance(claim, (dict, list)) else (UNKNOWN if claim == UNKNOWN else None)
+    s["archived"] = UNKNOWN
+    s["pushed_at"] = UNKNOWN
+    if use_api and take_api(2):  # repository metadata needs the GitHub API (scheduled workflow)
+        h = {"Accept": "application/vnd.github+json"}
+        if os.environ.get("GITHUB_TOKEN"):
+            h["Authorization"] = "Bearer " + os.environ["GITHUB_TOKEN"]
+        j = get_json(f"https://api.github.com/repos/{owner}/{repo}", headers=h)
+        if isinstance(j, dict):
+            s["archived"] = bool(j.get("archived"))
+            s["pushed_at"] = j.get("pushed_at")
+            s["stars"] = j.get("stargazers_count")
+            rel = get_json(f"https://api.github.com/repos/{owner}/{repo}/releases?per_page=2", headers=h)
+            if isinstance(rel, list):
+                s["releases"] = len(rel)
+        elif j is None:
+            s["archived"] = s["pushed_at"] = None
+            s["repo_missing"] = True
+    return s
+
+
+# ---------------------------------------------------------------- packages
+def npm_signals(name, version):
+    d = get_json("https://registry.npmjs.org/" + urllib.parse.quote(name, safe="@"))
+    if d == UNKNOWN:
+        return {"exists": UNKNOWN}
+    if d is None:
+        return {"exists": False}
+    vers, times = d.get("versions", {}), d.get("time", {})
+    latest = (d.get("dist-tags") or {}).get("latest")
+    meta = vers.get(version) or vers.get(latest) or {}
+    repo = meta.get("repository") or d.get("repository")
+    repo = repo.get("url") if isinstance(repo, dict) else repo
+    lic = meta.get("license") or d.get("license")
+    lic = lic.get("type") if isinstance(lic, dict) else lic
+    return {"exists": True, "version_found": version in vers, "versions": len(vers), "license": lic,
+            "repository": repo, "homepage": meta.get("homepage"), "last_release": times.get(latest) or times.get("modified")}
+
+
+def pypi_signals(name, version):
+    d = get_json(f"https://pypi.org/pypi/{urllib.parse.quote(name)}/json")
+    if d == UNKNOWN:
+        return {"exists": UNKNOWN}
+    if d is None:
+        return {"exists": False}
+    info, rel = d.get("info", {}), d.get("releases", {})
+    urls = " ".join(filter(None, [info.get("home_page") or ""] + list((info.get("project_urls") or {}).values())))
+    last = None
+    for files in rel.values():
+        for f in files:
+            t = f.get("upload_time_iso_8601")
+            if t and (not last or t > last):
+                last = t
+    lic = info.get("license_expression") or info.get("license")
+    if lic and len(lic) > 60:
+        lic = "custom"
+    if not lic:
+        for c in info.get("classifiers") or []:
+            if c.startswith("License ::"):
+                lic = c.split("::")[-1].strip()
+    return {"exists": True, "version_found": version in rel, "versions": len(rel), "license": lic,
+            "repository": urls, "last_release": last}
+
+
+def ghcr_signals(ident):
+    m = re.match(r"ghcr\.io/([^:@]+)(?::([^@]+))?", ident)
+    if not m:
+        return {"exists": UNKNOWN}
+    repo, tag = m.group(1).lower(), m.group(2) or "latest"
+    tok = get_json(f"https://ghcr.io/token?scope=repository:{repo}:pull")
+    if not isinstance(tok, dict) or "token" not in tok:
+        return {"exists": UNKNOWN}
+    h = {"Authorization": "Bearer " + tok["token"], "Accept": "application/vnd.oci.image.index.v1+json, "
+         "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, "
+         "application/vnd.docker.distribution.manifest.v2+json"}
+    st, _ = http(f"https://ghcr.io/v2/{repo}/manifests/{tag}", method="HEAD", headers=h)
+    if st == 0:
+        return {"exists": UNKNOWN}
+    return {"exists": st == 200, "version_found": st == 200}
+
+
+def package_signals(pkgs):
+    out = []
+    for p in pkgs or []:
+        t, ident, ver = p.get("registryType"), p.get("identifier"), p.get("version")
+        e = {"type": t, "identifier": ident, "version": ver}
+        if t == "npm" and ident:
+            e.update(npm_signals(ident, ver))
+        elif t == "pypi" and ident:
+            e.update(pypi_signals(ident, ver))
+        elif t == "oci" and ident and ident.startswith("ghcr.io/"):
+            e.update(ghcr_signals(ident))
+        else:
+            e["exists"] = UNKNOWN  # other OCI hosts, MCPB, NuGet, Cargo: not checked in v1
+        out.append(e)
+    return out
+
+
+# ---------------------------------------------------------------- hosted services
+def site_signals(s):
+    """For hosted servers: is the documentation page reachable, is there a security.txt (RFC 9116)."""
+    out = {"docs_ok": None, "security_txt": None}
+    if s.get("websiteUrl"):
+        st, _ = http(s["websiteUrl"], limit=1000)
+        out["docs_ok"] = UNKNOWN if st == 0 else st == 200
+    hosts = {urllib.parse.urlparse(u).hostname for u in [s.get("websiteUrl")] + [r.get("url") for r in s["remotes"]] if u}
+    unknown = False
+    for h in sorted(h for h in hosts if h):
+        st, body = http(f"https://{h}/.well-known/security.txt", limit=20_000)
+        if st == 200 and b"contact:" in body.lower():
+            out["security_txt"] = f"https://{h}/.well-known/security.txt"
+            break
+        if st == 0:
+            unknown = True
+    if not out["security_txt"] and unknown:
+        out["security_txt"] = UNKNOWN
+    return out
+
+
+# ---------------------------------------------------------------- driver
+def server_signals(entry, use_api):
+    s = entry["server"]
+    repo = s.get("repository") or {}
+    gh = parse_github(repo.get("url"))
+    sig = {"name": s["name"], "packages": package_signals(s.get("packages"))}
+    if gh:
+        sig["github"] = github_signals(gh[0], gh[1], repo.get("subfolder"), use_api)
+    if not s.get("packages") and s.get("remotes"):
+        sig["site"] = site_signals(s)
+    sig["checked_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    return sig
+
+
+def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24, max_age_days=7, budget_min=None):
+    """Incremental: scan new servers first, then entries updated in the Registry since their last
+    check, then the oldest checks beyond max_age_days. Stops after budget_min minutes."""
+    reg = json.load(open(reg_path))
+    if names:
+        reg = [e for e in reg if e["server"]["name"] in names]
+    old = json.load(open(out)) if os.path.exists(out) else {}
+    live = {e["server"]["name"] for e in json.load(open(reg_path))}
+    old = {k: v for k, v in old.items() if k in live}  # drop servers removed from the Registry
+    cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - max_age_days * 86400))
+
+    def prio(e):
+        n = e["server"]["name"]
+        if n not in old:
+            return (0, "")
+        c = old[n].get("checked_at", "")
+        upd = e["_meta"].get("io.modelcontextprotocol.registry/official", {}).get("updatedAt", "")
+        if refresh or upd > c:
+            return (1, c)
+        return (2, c) if c < cutoff else None
+
+    ranked = [(p, i, e) for i, (p, e) in enumerate((prio(e), e) for e in reg) if p is not None]
+    todo = [e for p, i, e in sorted(ranked, key=lambda t: (t[0], t[1]))]
+    print("to scan:", len(todo), flush=True)
+    start, done = time.time(), 0
+    with ThreadPoolExecutor(workers) as ex:
+        it = iter(todo)
+        while True:
+            if budget_min and time.time() - start > budget_min * 60:
+                print("time budget reached", flush=True)
+                break
+            batch = [e for _, e in zip(range(workers * 10), it)]
+            if not batch:
+                break
+            for sig in ex.map(lambda e: server_signals(e, use_api), batch):
+                old[sig["name"]] = sig
+                done += 1
+            print(done, flush=True)
+            json.dump(old, open(out, "w"))
+    json.dump(old, open(out, "w"))
+    print("scanned:", done, "signals:", len(old))
+
+
+if __name__ == "__main__":
+    cmd = sys.argv[1]
+    if cmd == "registry":
+        fetch_registry(sys.argv[2])
+    elif cmd == "signals":
+        names = None
+        if "--names" in sys.argv:
+            names = set(open(sys.argv[sys.argv.index("--names") + 1]).read().split())
+        budget = float(sys.argv[sys.argv.index("--budget-minutes") + 1]) if "--budget-minutes" in sys.argv else None
+        collect(sys.argv[2], sys.argv[3], names, "--github-api" in sys.argv, "--refresh" in sys.argv, budget_min=budget)

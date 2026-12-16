@@ -1,0 +1,282 @@
+"""Deterministic scoring rules for the Synthfide MCP Transparency Score (rules v1).
+
+Each check returns one status:
+  pass     verified, points earned
+  miss     checked within the stated scope and not detected, no points
+  na       not applicable to this kind of server, removed from the total
+  unknown  could not be completed (timeout, rate limit, not checked yet), removed from
+           the total and lowers evidence coverage
+
+score    = earned / (points of completed, applicable checks) * 100
+coverage = points of completed, applicable checks / points of applicable checks
+A number is published only when coverage >= 80%. A score above 80 also requires
+the source ownership cross-check to pass.
+"""
+import re
+from datetime import datetime, timezone
+from urllib.parse import urlparse
+
+RULES_VERSION = "1.0"
+U = "unknown"
+
+# id, group, points, English label, Chinese label, English tip, Chinese tip
+CHECKS = [
+    ("namespace", "identity", 10, "Publisher namespace verified by the MCP Registry", "发布命名空间已由 MCP Registry 验证", "", ""),
+    ("source_link", "identity", 5, "Source or homepage link listed", "已提供源码或主页链接",
+     "Add repository.url (or websiteUrl for hosted servers) to server.json", "在 server.json 中填写 repository.url（远程服务可填 websiteUrl）"),
+    ("ownership", "identity", 15, "Source ownership cross-checked", "源码归属已交叉核对",
+     "Publish under the namespace that owns the repository or domain, or point the package metadata back to the repository",
+     "用拥有该仓库或域名的命名空间发布，或在 npm/PyPI 包元数据中填写同一个仓库地址"),
+    ("docs", "transparency", 10, "Usage documentation found", "找到使用文档",
+     "Add a README with install and configuration steps", "补充 README，写明安装和配置步骤"),
+    ("license", "transparency", 5, "License declared", "已声明许可证",
+     "Add a LICENSE file or a license field to the package", "添加 LICENSE 文件，或在包元数据中填写 license"),
+    ("versions", "transparency", 5, "Version history published", "已公开版本记录",
+     "Publish more than one release or add a CHANGELOG.md", "发布多个版本，或添加 CHANGELOG.md"),
+    ("security", "transparency", 5, "Security reporting channel found", "找到安全问题报告渠道",
+     "Add a SECURITY.md that says how to report a vulnerability", "添加 SECURITY.md，写明如何报告安全问题"),
+    ("distribution", "release", 10, "Distribution address resolves", "分发地址有效",
+     "Make sure the package or endpoint listed in server.json is published", "确认 server.json 中列出的包或端点已发布"),
+    ("version_match", "release", 10, "Registry version matches the published package", "Registry 版本与已发布的包一致",
+     "Publish the same version to the package registry and the MCP Registry", "在包仓库和 MCP Registry 发布同一个版本号"),
+    ("setup", "release", 10, "Install or connection steps documented", "安装或连接步骤完整",
+     "Show an install command or an mcpServers config example in the README", "在 README 中给出安装命令或 mcpServers 配置示例"),
+    ("active", "maintenance", 5, "Listed as active, not archived", "状态为活跃、未归档",
+     "Keep the Registry entry active and the repository unarchived", "保持 Registry 条目为 active、仓库未归档"),
+    ("recent", "maintenance", 10, "Recent maintenance evidence", "近期有维护记录",
+     "Publish an update to the Registry or the package", "在 Registry 或包仓库发布一次更新"),
+]
+CHECK = {c[0]: c for c in CHECKS}
+GROUPS = [("identity", "Identity & source", "身份与来源"), ("transparency", "Transparency", "透明度"),
+          ("release", "Release & availability", "发布与可用性"), ("maintenance", "Maintenance", "维护状态")]
+
+
+def _norm_repo(u):
+    m = re.search(r"github\.com[/:]([^/\s]+)/([^/\s#?]+)", u or "", re.I)
+    return (m.group(1).lower(), re.sub(r"\.git$", "", m.group(2)).lower()) if m else None
+
+
+def _date(s):
+    try:
+        return datetime.fromisoformat(s.replace("Z", "+00:00"))
+    except Exception:
+        return None
+
+
+def _host(u):
+    try:
+        return (urlparse(u).hostname or "").lower()
+    except Exception:
+        return ""
+
+
+def _claimed(gh, name):
+    c = gh.get("claim") if gh else None
+    items = c if isinstance(c, list) else [c] if isinstance(c, dict) else []
+    return any(isinstance(i, dict) and i.get("server") == name for i in items)
+
+
+def evaluate(entry, sig, now=None):
+    now = now or datetime.now(timezone.utc)
+    s, meta = entry["server"], entry["_meta"].get("io.modelcontextprotocol.registry/official", {})
+    name = s["name"]
+    ns = name.split("/")[0]
+    gh = (sig or {}).get("github")
+    pkgs = (sig or {}).get("packages", [])
+    checked_pkgs = [p for p in pkgs if p.get("exists") not in (U, None)]
+    remotes = s.get("remotes") or []
+    remote_only = not s.get("packages") and bool(remotes)
+    repo_url = (s.get("repository") or {}).get("url")
+    st, ev = {}, {}
+
+    st["namespace"] = "pass"
+    ev["namespace"] = ns
+
+    st["source_link"] = "pass" if (repo_url or s.get("websiteUrl")) else "miss"
+    ev["source_link"] = repo_url or s.get("websiteUrl")
+
+    # ownership cross-check
+    own = None
+    repo = _norm_repo(repo_url)
+    if ns.startswith("io.github.") and repo:
+        if ns[len("io.github."):].lower() == repo[0]:
+            own = {"en": "GitHub namespace owner matches repository owner", "zh": "GitHub 命名空间与仓库所有者一致"}
+    if not own and not ns.startswith("io.github."):
+        domain = ".".join(reversed(ns.split(".")))
+        hosts = [_host(s.get("websiteUrl"))] + [_host(r.get("url")) for r in remotes]
+        if any(h == domain or h.endswith("." + domain) for h in hosts if h):
+            own = {"en": f"Namespace domain {domain} serves the listed site or endpoint", "zh": f"命名空间域名 {domain} 对应所列网站或端点"}
+    if not own and repo:
+        for p in checked_pkgs:
+            if _norm_repo(p.get("repository")) == repo:
+                own = {"en": f"{p['type']} package {p['identifier']} points back to the repository", "zh": f"{p['type']} 包 {p['identifier']} 的元数据指回该仓库"}
+                break
+    if own:
+        st["ownership"] = "pass"
+    elif not repo and not remotes and not s.get("websiteUrl"):
+        st["ownership"] = "miss"
+    elif sig is None:
+        st["ownership"] = U
+    else:
+        st["ownership"] = "miss"
+    ev["ownership"] = own
+
+    # docs / setup
+    if gh:
+        r = gh.get("readme")
+        st["docs"] = U if r == U else ("pass" if r and (gh.get("readme_bytes") or 0) >= 300 else "miss")
+        ev["docs"] = r if r not in (None, U) else None
+        hs = gh.get("readme_has_setup")
+        st["setup"] = U if (r == U or hs == U) else ("pass" if hs else "miss")
+    elif remote_only:
+        site = (sig or {}).get("site") or {}
+        d = site.get("docs_ok")
+        if not s.get("websiteUrl"):
+            st["docs"] = "miss"
+        else:
+            st["docs"] = "pass" if d is True else ("miss" if d is False else U)
+        ev["docs"] = s.get("websiteUrl")
+        ok = all(r.get("url", "").startswith("https://") and r.get("type") for r in remotes)
+        hdr = [h for r in remotes for h in (r.get("headers") or [])]
+        ok = ok and all(h.get("description") for h in hdr)
+        st["setup"] = "pass" if ok else "miss"
+        ev["setup"] = {"en": "Transport, URL and required headers declared in the Registry entry", "zh": "Registry 条目已声明传输方式、地址和所需请求头"} if ok else None
+    else:
+        st["docs"] = "pass" if s.get("websiteUrl") else (U if sig is None else "miss")
+        ev["docs"] = s.get("websiteUrl")
+        st["setup"] = U if sig is None else "miss"
+
+    # license
+    lic_pkg = next((p.get("license") for p in checked_pkgs if p.get("license")), None)
+    lf = gh.get("license_file") if gh else None
+    if lf not in (None, U) or lic_pkg:
+        st["license"] = "pass"
+        ev["license"] = lic_pkg or lf
+    elif remote_only and not gh:
+        st["license"] = "na"
+    elif sig is None or lf == U:
+        st["license"] = U
+    else:
+        st["license"] = "miss"
+
+    # version history
+    multi = any((p.get("versions") or 0) >= 2 for p in checked_pkgs) or (gh and isinstance(gh.get("releases"), int) and gh["releases"] >= 2)
+    cl = gh.get("changelog_file") if gh else None
+    if multi or cl not in (None, U):
+        st["versions"] = "pass"
+        if cl not in (None, U):
+            ev["versions"] = cl
+        elif any((p.get("versions") or 0) >= 2 for p in checked_pkgs):
+            n = max(p.get("versions") or 0 for p in checked_pkgs)
+            ev["versions"] = {"en": f"{n} releases", "zh": f"{n} 个版本"}
+        else:
+            ev["versions"] = {"en": f"{gh.get('releases')} GitHub releases", "zh": f"{gh.get('releases')} 个 GitHub Release"}
+    elif remote_only and not gh:
+        st["versions"] = "na"
+    elif sig is None or cl == U:
+        st["versions"] = U
+    else:
+        st["versions"] = "miss"
+
+    # security channel
+    sf = gh.get("security_file") if gh else None
+    if sf not in (None, U):
+        st["security"] = "pass"
+        ev["security"] = sf
+    elif remote_only and not gh:
+        stx = ((sig or {}).get("site") or {}).get("security_txt")
+        st["security"] = "pass" if stx not in (None, U) else ("miss" if stx is None and sig and "site" in sig else U)
+        ev["security"] = stx if stx not in (None, U) else None
+    elif gh and sf is None:
+        st["security"] = "miss"
+    else:
+        st["security"] = U
+
+    # distribution and version match
+    if s.get("packages"):
+        if not pkgs:
+            st["distribution"] = st["version_match"] = U
+        elif checked_pkgs:
+            ok = [p for p in checked_pkgs if p.get("exists")]
+            st["distribution"] = "pass" if ok else "miss"
+            ev["distribution"] = ", ".join(f"{p['type']}:{p['identifier']}" for p in ok) or None
+            vm = [p for p in ok if p.get("version_found")]
+            st["version_match"] = "pass" if vm else "miss"
+            ev["version_match"] = s.get("version") if vm else None
+        elif all(p.get("exists") is False for p in pkgs if p.get("exists") != U) and any(p.get("exists") is False for p in pkgs):
+            st["distribution"] = st["version_match"] = "miss"
+        else:
+            st["distribution"] = st["version_match"] = U
+    elif remotes:
+        ok = all(r.get("url", "").startswith("https://") for r in remotes)
+        st["distribution"] = "pass" if ok else "miss"
+        ev["distribution"] = remotes[0].get("url")
+        st["version_match"] = "na"
+    else:
+        st["distribution"] = "miss"
+        st["version_match"] = "na"
+
+    # maintenance
+    status = meta.get("status", "active")
+    archived = gh.get("archived") if gh else None
+    if status != "active" or archived is True:
+        st["active"] = "miss"
+    else:
+        st["active"] = "pass"
+    ev["active"] = status
+    dates = [_date(meta.get("updatedAt") or meta.get("publishedAt") or "")]
+    dates += [_date(p.get("last_release") or "") for p in checked_pkgs]
+    if gh and gh.get("pushed_at") not in (None, U):
+        dates.append(_date(gh["pushed_at"]))
+    dates = [d for d in dates if d]
+    if dates:
+        last = max(dates)
+        days = (now - last).days
+        ev["recent"] = last.date().isoformat()
+        pts = 10 if days <= 183 else 7 if days <= 365 else 4 if days <= 730 else 2
+        st["recent"] = "pass" if pts == 10 else ("partial:%d" % pts)
+    else:
+        st["recent"] = U
+
+    # totals
+    earned = done = applicable = 0
+    for cid, grp, pts, *_ in CHECKS:
+        v = st[cid]
+        if v == "na":
+            continue
+        applicable += pts
+        if v == U:
+            continue
+        done += pts
+        if v == "pass":
+            earned += pts
+        elif v.startswith("partial:"):
+            earned += int(v.split(":")[1])
+    coverage = done / applicable if applicable else 0
+    score = round(100 * earned / done) if done else None
+    capped = False
+    if score is not None and score > 80 and st["ownership"] != "pass":
+        score, capped = 80, True
+    published = coverage >= 0.8
+    passed = sum(1 for v in st.values() if v == "pass")
+    total = sum(1 for v in st.values() if v not in ("na", U))
+    tips = []
+    for cid, grp, pts, en, zh, tip_en, tip_zh in CHECKS:
+        v = st[cid]
+        gain = pts if v == "miss" else (pts - int(v.split(":")[1]) if v.startswith("partial:") else 0)
+        if gain and tip_en and done:
+            tips.append({"id": cid, "gain": round(100 * gain / done), "en": tip_en, "zh": tip_zh})
+    tips.sort(key=lambda t: -t["gain"])
+    return {
+        "name": name, "title": s.get("title") or (name if name.split("/")[-1].lower() in ("mcp", "server", "mcp-server", "remote") else None), "description": s.get("description"), "version": s.get("version"),
+        "websiteUrl": s.get("websiteUrl"), "repository": repo_url, "subfolder": (s.get("repository") or {}).get("subfolder"),
+        "kind": "remote" if remote_only else ("package" if s.get("packages") else "other"),
+        "packages": [{"type": p.get("registryType"), "id": p.get("identifier")} for p in s.get("packages") or []],
+        "remotes": [r.get("url") for r in remotes],
+        "status": st, "evidence": ev, "score": score if published else None, "raw_score": score,
+        "coverage": round(coverage, 3), "capped": capped, "passed": passed, "total": total, "tips": tips,
+        "claim": _claimed(gh, name),
+        "stars": gh.get("stars") if gh else None,
+        "registry_status": status, "published_at": meta.get("publishedAt"), "updated_at": meta.get("updatedAt"),
+        "checked_at": (sig or {}).get("checked_at"), "rules": RULES_VERSION,
+    }
