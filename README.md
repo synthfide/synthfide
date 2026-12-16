@@ -52,7 +52,7 @@ AI agents now buy services from other agents over [x402](https://www.x402.org/) 
 - Reputation lookups and recommendations: free.
 - Sellers: free for the first 3 months. After that, 1% of payments from new customers we refer, for their first 30 days, capped at $99 per month.
 - Paying fees never changes a seller's score or ranking.
-- No token.
+- No token needed: Synthfide runs on USDC.
 
 ## Roadmap
 
