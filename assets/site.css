@@ -119,3 +119,12 @@ h1 em{white-space:nowrap}
 .early{margin-top:16px;background:#FFFFFFB3;border:1px solid #fff;border-radius:20px;padding:24px 28px;box-shadow:0 1px 2px #0B1A3A0A}
 .early h3{font-size:17px;font-weight:600;margin-bottom:6px}
 .early p{color:var(--mute);font-size:15px;line-height:1.7;max-width:80ch}
+.counter{display:flex;align-items:center;gap:16px;flex-wrap:wrap;margin:0 0 24px}
+.counter.full .st{font-size:13px;text-transform:none;letter-spacing:0;color:var(--ink);background:#EEF2F8}
+.barw{flex:1;min-width:200px;max-width:420px;height:8px;border-radius:99px;background:#E2E9F5;overflow:hidden}
+.barw i{display:block;height:100%;width:0;background:linear-gradient(90deg,var(--b1),var(--b2))}
+.steps{margin:0 0 24px 22px;display:grid;gap:10px;max-width:80ch;color:var(--ink)}
+.steps code,.lead2 code{font:13.5px 'Geist Mono',monospace;background:#EEF4FF;border-radius:6px;padding:1px 6px;overflow-wrap:anywhere}
+.early-sec .prompt{max-width:820px;margin-bottom:22px}
+.elinks{margin-bottom:6px}
+.early-sec .counter .st{font-size:12.5px}

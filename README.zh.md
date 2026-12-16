@@ -80,9 +80,23 @@ AI 智能体已经开始自己挑选和安装 MCP 服务器，很快还会互相
 - **计划中：**已核验购买评价：Synthfide 向支付平台独立核验付款之后，评价才计入。
 - **计划中：**退款承诺记录：公开记录每一项退款承诺，以及是否兑现。
 
-## 认领
+## 早期认领：限 500 席
 
-认领多少个都不会带来任何好处。真正有意义的是分数，而分数只来自公开证据。
+最先在 Synthfide 认领 MCP 服务器的 500 位所有者（GitHub 账号、组织或域名），认领有效期间会在该服务器页面上获得「早期认领」标识，并列入官网[「首批项目」](https://synthfide.com/mcp/early/)名单。每位所有者限一个服务，且该服务须在上线前已收录于官方 MCP Registry。认领由每日扫描核验，不影响透明度评分、常规排名或搜索排序。随透明度分上线开放。
+
+怎么领：
+
+1. 在 [synthfide.com/mcp](https://synthfide.com/mcp/) 找到你的服务器，复制完整的 Registry 名称。
+2. 在 Registry 条目所列的仓库里添加 `.github/synthfide.json`（自有域名可用 `https://<你的域名>/.well-known/synthfide.json`），内容为 `{"servers": ["<Registry 名称>"]}`。fork 不算。
+3. 下一次每日扫描会自动核验。之后你的页面显示“已核实认领声明”；如果名额还没领满，还会显示早期认领标识。
+
+或者把这段话发给你的编程智能体：
+
+```text
+帮我在 Synthfide（synthfide.com）认领我的 MCP 服务器。请在这个仓库里从 server.json 或 package.json 的 "mcpName" 找到服务器名称，先和我确认。然后创建 .github/synthfide.json，内容为 {"servers": ["<完全一致的 Registry 名称>"]}。只有官方 MCP Registry 条目所列的仓库有效，fork 不算。提交或推送之前，先把文件给我看并征求我同意。
+```
+
+早期认领标识仅纪念早期参与，不代表 Synthfide 推荐、安全认证或更高的透明度评分。完整规则：[mcp-score/README.zh.md](mcp-score/README.zh.md)。
 
 Founding Seller 计划已于 2026 年 12 月 16 日正式结束，此前无符合条件的卖家加入该计划。
 

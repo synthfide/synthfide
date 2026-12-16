@@ -17,6 +17,12 @@
 - JSON index: https://synthfide.com/mcp/api/index.json
 - MCP server: synthfide-mcp 0.5 (read-only tools: search_servers, get_transparency_score, compare_servers, get_improvement_checklist), released to npm with the launch
 
+## Early Claim (opens at launch)
+- The first 500 owners (GitHub accounts, organizations or domains) to claim an MCP server get an Early Claim label and a place on the First Projects list (https://synthfide.com/mcp/early/) while the claim stays active; one server per owner; server must be in the official MCP Registry before launch
+- To claim: add .github/synthfide.json with {"servers": ["<Registry name>"]} to the repository listed in the Registry entry (or https://<domain>/.well-known/synthfide.json); verified in the daily scan; forks do not count
+- Live count: https://synthfide.com/mcp/api/early.json
+- Claims never change transparency scores, regular ranking or search order
+
 ## Roadmap
 - In development: MCP Transparency Score
 - Planned: verified purchase reviews (payment independently verified with the payment provider)

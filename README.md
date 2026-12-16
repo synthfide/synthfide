@@ -80,9 +80,23 @@ Score = points earned ÷ points of all applicable checks × 100. Checks not run 
 - **Planned:** Verified purchase reviews: reviews that count only after Synthfide independently verifies the payment with the payment provider.
 - **Planned:** Refund commitment history: a public record of refund commitments and whether each one was kept.
 
-## Claiming
+## Early Claim: 500 places
 
-Claiming more servers adds nothing. What counts is the score, and the score comes only from public evidence.
+The first 500 owners (GitHub accounts, organizations or domains) to claim an MCP server on Synthfide get an Early Claim label on that server's page and a place on the [First Projects](https://synthfide.com/mcp/early/) list while the claim stays active. One server per owner, and the server must be listed in the official MCP Registry before launch. Claims are verified in the daily scan and never change transparency scores, regular ranking or search order. Opens with the Transparency Score launch.
+
+How to claim:
+
+1. Find your server at [synthfide.com/mcp](https://synthfide.com/mcp/) and copy its exact Registry name.
+2. Add `.github/synthfide.json` to the repository listed in your Registry entry (or `https://<your-domain>/.well-known/synthfide.json`) containing `{"servers": ["<Registry name>"]}`. Forks do not count.
+3. The next daily scan verifies it. Your page then shows "Claim verified", and the Early Claim label if a place was still open.
+
+Or send this to your coding agent:
+
+```text
+Claim my MCP server on Synthfide (synthfide.com). In this repository, find the server name from server.json or package.json "mcpName" and confirm it with me. Then create .github/synthfide.json containing {"servers": ["<that exact Registry name>"]}. This only works in the repository listed in the official MCP Registry entry, not a fork. Show me the file and ask before you commit or push.
+```
+
+Early Claim recognizes early participation only and does not indicate endorsement, security certification, or a higher Transparency Score. Full rules: [mcp-score/README.md](mcp-score/README.md#claim-your-page).
 
 The Founding Seller program has been discontinued as of December 16, 2026. No qualifying sellers were enrolled.
 
