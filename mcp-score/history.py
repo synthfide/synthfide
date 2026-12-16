@@ -1,0 +1,199 @@
+"""Daily history of every scored server (kept on the mcp-data branch).
+
+Layout under the history directory:
+  snapshots/YYYY-MM-DD.json.gz   full daily record of every scored server
+  latest.json.gz                 copy of the newest snapshot (for diffing)
+  events.jsonl                   one line per observed change, append only
+  manifest.jsonl                 one line per day: file hash, event count, and a
+                                 hash chain over all earlier days, so a rewritten
+                                 past day breaks every later link.
+
+A record holds the rules version, the 12 raw check results, score, version,
+owner/repository and Registry status. Events are neutral facts ("version
+changed", "check now met"), never judgements.
+
+Usage: python history.py HISTORY_DIR registry.json signals.json [--date YYYY-MM-DD]
+"""
+import gzip
+import hashlib
+import json
+import os
+import sys
+from datetime import datetime, timezone
+
+import score as S
+
+TRACKED = ("score", "version", "repository", "owner", "registry_status", "rules")
+
+
+def record(entry, sig, now=None):
+    r = S.evaluate(entry, sig, now)
+    if r.get("score") is None:
+        return None
+    gh = (sig or {}).get("github") or {}
+    meta = (entry.get("_meta") or {}).get("io.modelcontextprotocol.registry/official") or {}
+    return {
+        "rules": S.RULES_VERSION,
+        "score": r["score"],
+        "coverage": r.get("coverage"),
+        "status": r["status"],
+        "version": r.get("version"),
+        "repository": r.get("repository"),
+        "owner": gh.get("owner"),
+        "registry_status": meta.get("status"),
+        "checked_at": (sig or {}).get("checked_at"),
+    }
+
+
+def snapshot(reg, sig, now=None):
+    out = {}
+    for e in reg:
+        n = e["server"]["name"]
+        if n in sig:
+            rec = record(e, sig[n], now)
+            if rec:
+                out[n] = rec
+    return out
+
+
+def diff(prev, cur, date):
+    ev = []
+    for n, c in cur.items():
+        p = prev.get(n)
+        if p is None:
+            ev.append({"date": date, "server": n, "type": "first_seen", "score": c["score"]})
+            continue
+        for k in TRACKED:
+            if p.get(k) != c.get(k):
+                ev.append({"date": date, "server": n, "type": f"{k}_changed", "from": p.get(k), "to": c.get(k)})
+        if p.get("rules") == c.get("rules"):
+            for chk, st in c["status"].items():
+                was = p["status"].get(chk)
+                if was != st and "pending" not in (was, st):
+                    ev.append({"date": date, "server": n, "type": "check_changed", "check": chk, "from": was, "to": st})
+    for n in prev:
+        if n not in cur:
+            ev.append({"date": date, "server": n, "type": "no_longer_scored"})
+    return ev
+
+
+def _canon(obj):
+    return json.dumps(obj, sort_keys=True, separators=(",", ":"), ensure_ascii=False).encode()
+
+
+def _read_gz(path):
+    try:
+        with gzip.open(path, "rb") as f:
+            return json.loads(f.read())
+    except FileNotFoundError:
+        return None
+
+
+def _write_gz(path, data):
+    # mtime=0 keeps the bytes (and so the hash) reproducible.
+    with open(path, "wb") as raw, gzip.GzipFile(fileobj=raw, mode="wb", mtime=0) as f:
+        f.write(data)
+
+
+def _last_line(path):
+    try:
+        with open(path, encoding="utf-8") as f:
+            lines = [l for l in f if l.strip()]
+        return json.loads(lines[-1]) if lines else None
+    except FileNotFoundError:
+        return None
+
+
+def update(hdir, reg, sig, date=None, now=None):
+    date = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    os.makedirs(os.path.join(hdir, "snapshots"), exist_ok=True)
+    man_path = os.path.join(hdir, "manifest.jsonl")
+    last = _last_line(man_path)
+    if last and last["date"] >= date:
+        return {"date": date, "skipped": True}
+    cur = snapshot(reg, sig, now)
+    prev = _read_gz(os.path.join(hdir, "latest.json.gz")) or {}
+    ev = diff(prev, cur, date)
+    body = _canon({"date": date, "rules": S.RULES_VERSION, "servers": cur})
+    _write_gz(os.path.join(hdir, "snapshots", f"{date}.json.gz"), body)
+    _write_gz(os.path.join(hdir, "latest.json.gz"), _canon(cur))
+    with open(os.path.join(hdir, "events.jsonl"), "a", encoding="utf-8") as f:
+        for e in ev:
+            f.write(json.dumps(e, ensure_ascii=False, sort_keys=True) + "\n")
+    snap_hash = hashlib.sha256(body).hexdigest()
+    ev_hash = hashlib.sha256(b"".join(_canon(e) for e in ev)).hexdigest()
+    prev_chain = last["chain"] if last else "0" * 64
+    chain = hashlib.sha256(f"{prev_chain}|{date}|{snap_hash}|{ev_hash}".encode()).hexdigest()
+    line = {"date": date, "servers": len(cur), "events": len(ev), "snapshot_sha256": snap_hash,
+            "events_sha256": ev_hash, "prev": prev_chain, "chain": chain, "rules": S.RULES_VERSION}
+    with open(man_path, "a", encoding="utf-8") as f:
+        f.write(json.dumps(line, sort_keys=True) + "\n")
+    return line
+
+
+def verify(hdir):
+    """Recompute every manifest link from the stored snapshots. Returns list of problems."""
+    bad, prev = [], "0" * 64
+    try:
+        lines = [json.loads(l) for l in open(os.path.join(hdir, "manifest.jsonl"), encoding="utf-8") if l.strip()]
+    except FileNotFoundError:
+        return ["manifest missing"]
+    for m in lines:
+        p = os.path.join(hdir, "snapshots", f"{m['date']}.json.gz")
+        try:
+            with gzip.open(p, "rb") as f:
+                h = hashlib.sha256(f.read()).hexdigest()
+        except FileNotFoundError:
+            bad.append(f"{m['date']}: snapshot missing")
+            h = None
+        if h and h != m["snapshot_sha256"]:
+            bad.append(f"{m['date']}: snapshot hash differs")
+        if m["prev"] != prev:
+            bad.append(f"{m['date']}: chain broken")
+        want = hashlib.sha256(f"{m['prev']}|{m['date']}|{m['snapshot_sha256']}|{m['events_sha256']}".encode()).hexdigest()
+        if want != m["chain"]:
+            bad.append(f"{m['date']}: chain hash differs")
+        prev = m["chain"]
+    return bad
+
+
+def weekly_delta(hdir, name, today=None):
+    """Score change against the snapshot 7 days back, or None (no comparable record or rules changed)."""
+    from datetime import date as D, timedelta
+    t = D.fromisoformat(today) if today else datetime.now(timezone.utc).date()
+    old = _read_gz(os.path.join(hdir, "snapshots", f"{(t - timedelta(days=7)).isoformat()}.json.gz"))
+    new = _read_gz(os.path.join(hdir, "latest.json.gz"))
+    if not old or not new:
+        return None
+    a, b = old["servers"].get(name), new.get(name)
+    if not a or not b or a.get("rules") != b.get("rules"):
+        return None
+    return b["score"] - a["score"]
+
+
+def server_events(hdir, name, limit=20):
+    out = []
+    try:
+        with open(os.path.join(hdir, "events.jsonl"), encoding="utf-8") as f:
+            for l in f:
+                if f'"server": {json.dumps(name, ensure_ascii=False)}' in l:
+                    out.append(json.loads(l))
+    except FileNotFoundError:
+        pass
+    return out[-limit:]
+
+
+if __name__ == "__main__":
+    a = sys.argv[1:]
+    if a and a[0] == "verify":
+        probs = verify(a[1])
+        print("\n".join(probs) or "ok")
+        sys.exit(1 if probs else 0)
+    date = None
+    if "--date" in a:
+        i = a.index("--date"); date = a[i + 1]; del a[i:i + 2]
+    hdir, regp, sigp = a
+    reg = json.load(open(regp, encoding="utf-8"))
+    reg = reg if isinstance(reg, list) else reg.get("servers", reg)
+    sig = json.load(open(sigp, encoding="utf-8"))
+    print(json.dumps(update(hdir, reg, sig, date)))

@@ -66,6 +66,12 @@ jobs:
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add claims.json early-snapshot.json && git commit -qm "Update claim ledger" && git push -q origin mcp-data || true
+      - name: Record daily history (kept on the mcp-data branch)
+        run: |
+          python mcp-score/history.py ledger/history mcp-score/data/registry.json mcp-score/data/signals.json
+          python mcp-score/history.py verify ledger/history
+          cd ledger
+          git add history && git commit -qm "Daily history $(date -u +%F)" && git push -q origin mcp-data || true
       - name: Build site
         run: |
           mkdir -p _site

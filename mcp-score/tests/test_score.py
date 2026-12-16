@@ -447,6 +447,43 @@ class Wording(unittest.TestCase):
             self.assertIn("不是安全审计", page)
 
 
+import history as Hs  # noqa: E402
+
+
+class History(unittest.TestCase):
+    NOW = datetime(2026, 12, 10, tzinfo=timezone.utc)
+
+    def setUp(self):
+        self.d = tempfile.mkdtemp()
+        self.reg = [entry(packages=NPM)]
+        self.sig = {"io.github.alice/tool": {"github": gh(), "packages": [npm_sig()]}}
+
+    def test_chain_and_events(self):
+        Hs.update(self.d, self.reg, self.sig, "2026-12-03", self.NOW)
+        self.sig["io.github.alice/tool"]["github"]["security_file"] = None
+        Hs.update(self.d, self.reg, self.sig, "2026-12-10", self.NOW)
+        self.assertEqual(Hs.verify(self.d), [])
+        types = [e["type"] for e in Hs.server_events(self.d, "io.github.alice/tool")]
+        self.assertEqual(types, ["first_seen", "score_changed", "check_changed"])
+        self.assertLess(Hs.weekly_delta(self.d, "io.github.alice/tool", "2026-12-10"), 0)
+
+    def test_same_day_runs_once(self):
+        Hs.update(self.d, self.reg, self.sig, "2026-12-03", self.NOW)
+        self.assertTrue(Hs.update(self.d, self.reg, self.sig, "2026-12-03", self.NOW).get("skipped"))
+
+    def test_tampered_past_day_is_detected(self):
+        import gzip
+        Hs.update(self.d, self.reg, self.sig, "2026-12-03", self.NOW)
+        Hs.update(self.d, self.reg, self.sig, "2026-12-04", self.NOW)
+        with gzip.open(os.path.join(self.d, "snapshots", "2026-12-03.json.gz"), "wb") as f:
+            f.write(b'{"servers":{}}')
+        self.assertTrue(any("2026-12-03" in p for p in Hs.verify(self.d)))
+
+    def test_no_delta_without_week_of_history(self):
+        Hs.update(self.d, self.reg, self.sig, "2026-12-09", self.NOW)
+        self.assertIsNone(Hs.weekly_delta(self.d, "io.github.alice/tool", "2026-12-10"))
+
+
 if __name__ == "__main__":
     unittest.main()
 
