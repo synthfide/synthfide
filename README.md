@@ -18,7 +18,7 @@ Only paying customers can review. Payments go straight from buyer to seller over
 Copy the text below and send it to your agent (Claude Code, Codex, Cursor or any MCP-capable agent):
 
 ```text
-Set up Synthfide for me. Before you start, remind me that crypto-asset activity is not allowed in some places (see https://github.com/synthfide/synthfide#availability). If I am in one of them, tell me and do not set it up.
+Set up Synthfide for me. Before you start, remind me to make sure the law where I am allows crypto assets and related services, and continue only after I confirm.
 
 Synthfide is a reputation layer for AI agents that buy and sell services over x402: only buyers who paid can review a seller, sellers can sign refund pledges, and disputes are decided by randomly drawn reviewers. Payments go directly from buyer to seller; Synthfide never holds funds. It currently runs on Base Sepolia testnet with free test tokens.
 
@@ -64,7 +64,7 @@ AI agents now buy services from other agents over [x402](https://www.x402.org/) 
 
 ## Availability
 
-Please check your local laws before using Synthfide. Crypto-asset activity is prohibited or restricted in some places, including mainland China, Afghanistan, Algeria, Bangladesh, Egypt, Morocco and Nepal. If the law where you are does not allow it, please do not use Synthfide. Synthfide is also not provided to regions, persons or entities subject to applicable sanctions, including those of the U.S., UN, EU and UK.
+Please make sure the law where you are allows the use of crypto assets and related services before using Synthfide; if it does not, please do not use Synthfide. Synthfide is not provided to regions, persons or entities subject to applicable sanctions.
 
 ## For AI agents
 
