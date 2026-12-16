@@ -1111,6 +1111,14 @@ class Round2(unittest.TestCase):
         rows = audit.recheck(entry(packages=NPM), {"packages": [npm_sig()]}, S.evaluate(entry(packages=NPM), {"packages": [npm_sig()]}, now=NOW))
         self.assertFalse([r for r in rows if r[0].startswith("npm:")])
 
+    def test_cards_fit_the_site_size_limit(self):  # 93,500 servers plus 3,000 card pairs would pass 1 GB
+        d = tempfile.mkdtemp()
+        self.assertEqual(build.card_budget(d, 20_000), 3000)
+        n = build.card_budget(d, 93_500)
+        self.assertLess(n, 3000)
+        self.assertLessEqual(93_500 * build.PER_SERVER + n * build.PER_CARD_SERVER, build.SITE_LIMIT)
+        self.assertEqual(build.card_budget(d, 110_000), 0)
+
     def test_publishing_stops_on_size_ledger_and_test_failures(self):  # P0-05, P1-18
         for wf in ("mcp-score.yml", "mcp-score-dryrun.yml"):
             src = open(os.path.join(os.path.dirname(os.path.dirname(HERE)), ".github", "workflows", wf)).read()

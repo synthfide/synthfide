@@ -280,6 +280,19 @@ def _drawing_code():
     return h.hexdigest()[:12]
 
 
+SITE_LIMIT = 930_000_000     # bytes; GitHub Pages publishes at most 1 GB and the workflow stops above 950 MB
+PER_SERVER = 8_700           # page + JSON + badge of one server: 8.24 KB measured over 31,457 servers, plus 5%
+PER_CARD_SERVER = 180_000    # two cards (English and Chinese) of at most 90 KB on average
+
+
+def card_budget(out, servers):
+    """How many servers get score cards so that the whole site stays under SITE_LIMIT: what is already in
+    the output folder (the main site), plus every server's page, data and badge, plus the cards."""
+    base = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(out) for f in fs)
+    room = SITE_LIMIT - base - servers * PER_SERVER
+    return max(0, min(int(os.environ.get("CARD_MAX", "3000")), room // PER_CARD_SERVER))
+
+
 def card_version(data):
     import hashlib
     key = json.dumps([data, S.RULES_VERSION, CARD_DESIGN, _drawing_code()], sort_keys=True)
@@ -311,7 +324,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     jobs, scenes = [], {}
     # GitHub Pages holds 1 GB: cards (about 75 KB x 2 languages) go to claimed servers first, then the
     # highest scores, up to CARD_MAX servers. A server without a card still has its page, badge and data.
-    card_max = int(os.environ.get("CARD_MAX", "3000"))
+    card_max = card_budget(out, len(results))
     with_card = {r["name"] for r in sorted((r for r in results if r.get("score") is not None),
                  key=lambda r: (not r.get("claim"), -r["score"], r["name"]))[:card_max]}
     for r in results:
