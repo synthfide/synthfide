@@ -946,6 +946,26 @@ class Round2(unittest.TestCase):
         self.assertEqual(scan.github_meta(sigs, post=lambda q: scan.UNKNOWN), 0)
         self.assertEqual(sigs["a"]["github"]["archived"], scan.UNKNOWN)
 
+    def test_metadata_batch_that_times_out_is_retried_as_halves(self):  # dry run hung 30 min on slow 100-repo queries
+        import scan
+        sigs = {f"s{i}": {"github": {"owner": f"o{i}", "repo": "r"}} for i in range(100)}
+        sizes = []
+        def post(q):
+            n = q.count("repository(")
+            sizes.append(n)
+            if n == 100:
+                return scan.UNKNOWN
+            return {"data": {f"r{i}": {"databaseId": 1, "owner": {"databaseId": 2}} for i in range(n)}}
+        self.assertEqual(scan.github_meta(sigs, post=post), 100)
+        self.assertEqual(sorted(sizes), [50, 50, 100])
+
+    def test_metadata_stops_at_its_time_limit(self):
+        import scan
+        sigs = {f"s{i}": {"github": {"owner": f"o{i}", "repo": "r"}} for i in range(1000)}
+        calls = []
+        scan.github_meta(sigs, post=lambda q: calls.append(1) or scan.UNKNOWN, limit_s=0)
+        self.assertEqual(calls, [])
+
     def test_claimed_servers_are_rechecked_daily(self):  # P0-03: claims vanished between weekly re-checks
         import scan
         d = tempfile.mkdtemp()

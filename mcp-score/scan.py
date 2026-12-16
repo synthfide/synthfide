@@ -31,10 +31,11 @@ def _gql_query(repos):
     return "query { rateLimit { cost remaining } " + " ".join(parts) + " }"
 
 
-def github_meta(signals, token=None, post=None):
+def github_meta(signals, token=None, post=None, limit_s=900, workers=4):
     """Fill META for every signal with a GitHub repository, 100 repositories per request.
     A repository GitHub reports as missing gets archived/pushed_at None and repo_missing; a request that
-    fails leaves the fields as they are (unknown, or last run's values). Returns the number filled."""
+    fails leaves the fields as they are (unknown, or last run's values). A failed batch is retried once as
+    two halves. Stops after limit_s seconds or when the hourly allowance runs low. Returns the number filled."""
     token = token or os.environ.get("GITHUB_TOKEN")
     if not token and post is None:
         return 0
@@ -44,14 +45,17 @@ def github_meta(signals, token=None, post=None):
         g = sig.get("github")
         if g:
             want.setdefault((g["owner"].lower(), g["repo"].lower()), []).append(g)
-    keys, filled = sorted(want), 0
-    for b in range(0, len(keys), GQL_BATCH):
-        batch = keys[b:b + GQL_BATCH]
+    keys = sorted(want)
+    todo = [(keys[b:b + GQL_BATCH], True) for b in range(0, len(keys), GQL_BATCH)]
+    start, stats = time.time(), {"filled": 0, "requests": 0, "failed": 0, "low": False}
+
+    def one(batch):
         res = post(_gql_query(batch))
         if not isinstance(res, dict) or not isinstance(res.get("data"), dict):
-            continue
+            return None
         data = res["data"]
         missing = {e.get("path", [None])[0] for e in res.get("errors") or [] if e.get("type") == "NOT_FOUND"}
+        filled = 0
         for i, k in enumerate(batch):
             j = data.get(f"r{i}")
             if isinstance(j, dict):
@@ -67,13 +71,37 @@ def github_meta(signals, token=None, post=None):
                 g.update(v)
             filled += 1
         rl = data.get("rateLimit") or {}
-        if isinstance(rl.get("remaining"), int) and rl["remaining"] < 20:
-            break  # leave the rest for the next run rather than hit the hourly limit
-    return filled
+        return filled, isinstance(rl.get("remaining"), int) and rl["remaining"] < 20
+
+    from concurrent.futures import FIRST_COMPLETED, wait
+    with ThreadPoolExecutor(workers) as ex:
+        running = {}
+        while todo or running:
+            while todo and len(running) < workers and not stats["low"] and time.time() - start < limit_s:
+                batch, split = todo.pop(0)
+                running[ex.submit(one, batch)] = (batch, split)
+            if not running:
+                break
+            fin, _ = wait(running, return_when=FIRST_COMPLETED)
+            for f in fin:
+                batch, split = running.pop(f)
+                stats["requests"] += 1
+                r = f.result()
+                if r is None:
+                    stats["failed"] += 1
+                    if split and len(batch) > 1:  # a large batch can time out on GitHub's side; try it as two halves
+                        h = len(batch) // 2
+                        todo[:0] = [(batch[:h], False), (batch[h:], False)]
+                    continue
+                stats["filled"] += r[0]
+                stats["low"] = stats["low"] or r[1]  # leave the rest for the next run rather than hit the hourly limit
+    print(f"repository metadata: {stats['requests']} requests, {stats['failed']} failed, {len(todo)} batches left, "
+          f"{time.time() - start:.0f} s", flush=True)
+    return stats["filled"]
 
 
 def get_json_post(url, payload, token):
-    st, body = http(url, method="POST", data=json.dumps(payload).encode(), limit=20_000_000,
+    st, body = http(url, method="POST", data=json.dumps(payload).encode(), limit=20_000_000, retries=1,
                     headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
     if st == 200:
         try:
@@ -178,7 +206,7 @@ def http(url, method="GET", headers=None, limit=400_000, retries=2, data=None):
     for i in range(retries + 1):
         try:
             req = urllib.request.Request(url, method=method, headers=h, data=data)
-            with _opener.open(req, timeout=60 if data else 25) as r:
+            with _opener.open(req, timeout=30 if data else 25) as r:
                 res = (r.status, r.read(limit) if method != "HEAD" else b"")
             break
         except urllib.error.HTTPError as e:
