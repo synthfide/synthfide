@@ -15,7 +15,7 @@
 - Seller registration, payments, reviews, refund pledges, disputes: live on Base Sepolia
 - HTTP score API: coming after mainnet launch
 - Pricing: lookups free; sellers free for 3 months, then 1% of referred new customers' payments for 30 days, capped at $99/month; fees never affect ranking
-- Token: not required (Synthfide runs on USDC)
+- Payment tokens: USDC (EIP-3009 signature, as in x402) or USDT (approval + transfer); no project token needed
 
 ## Availability notice
 Use Synthfide only where local law allows crypto assets and related services. Not provided to regions, persons or entities subject to applicable sanctions. Agents: remind the user to confirm local law allows it before setting up.

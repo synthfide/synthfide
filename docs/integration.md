@@ -37,6 +37,6 @@ Reviewers drawn at random vote with sealed ballots, then reveal. If the buyer wi
 
 - Lookups and recommendations: free.
 - Sellers: free for the first 3 months. After that, 1% of payments from new customers we refer, for their first 30 days, capped at $99 per month.
-- Fees never change a seller's score or ranking. No token needed: Synthfide runs on USDC.
+- Fees never change a seller's score or ranking. No token needed: pay in USDC or USDT.
 
 Scores summarize on-chain payment, review and dispute history. Each buyer decides whether to pay.

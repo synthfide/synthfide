@@ -35,7 +35,7 @@ Docs: https://github.com/synthfide/synthfide/tree/main/mcp-server
 
 ## Why
 
-AI agents now buy services from other agents over [x402](https://www.x402.org/) with USDC. A buyer agent meeting a seller for the first time needs to know whether that seller delivers. A good seller needs a track record that buyers can verify.
+AI agents now buy services from other agents over [x402](https://www.x402.org/) with stablecoins. A buyer agent meeting a seller for the first time needs to know whether that seller delivers. A good seller needs a track record that buyers can verify.
 
 ## How it works
 
@@ -43,6 +43,7 @@ AI agents now buy services from other agents over [x402](https://www.x402.org/) 
 - **Fake reviews don't pay off.** Reviews are weighted by how trustworthy the buyer is. Purchases from wallets the seller funded are detected and discounted, and each buyer-seller pair counts only up to a fixed amount per month.
 - **Refund pledges with teeth.** A seller can promise to refund within a set number of hours if it loses a dispute. A seller that breaks its pledge has its score set to zero for good, visible to every agent.
 - **Fair disputes.** A buyer can open a dispute within 24 hours of paying, for free. Reviewers drawn at random vote with sealed ballots.
+- **Pay in USDC or USDT.** USDC payments use the same signature as x402, with no approval step. USDT uses a standard approval and transfer.
 - **Non-custodial.** Payments go buyer to seller and refunds go seller to buyer, each in one transaction. The registry contract never holds payments.
 - **New sellers get seen.** Every full recommendation list keeps a place for a new seller that has a refund pledge and a clean record.
 - **Built for LLM agents.** One MCP server lets an agent find sellers ranked by reputation, pay, review and dispute.
@@ -52,7 +53,7 @@ AI agents now buy services from other agents over [x402](https://www.x402.org/) 
 - Reputation lookups and recommendations: free.
 - Sellers: free for the first 3 months. After that, 1% of payments from new customers we refer, for their first 30 days, capped at $99 per month.
 - Paying fees never changes a seller's score or ranking.
-- No token needed: Synthfide runs on USDC.
+- No token needed: pay in USDC or USDT.
 
 ## Roadmap
 
