@@ -32,6 +32,7 @@ Then ask your agent: *"Compare the transparency of these three MCP servers befor
 
 | Tool | What it does |
 |---|---|
+| `get_mcp_transparency_score` | A server's score card image with a short summary and what to improve; accepts a Registry name or a search word |
 | `search_servers` | Find servers by name or title words, sorted by score |
 | `get_transparency_score` | One server's score, every check with its status and public evidence |
 | `compare_servers` | 2 to 5 servers side by side |

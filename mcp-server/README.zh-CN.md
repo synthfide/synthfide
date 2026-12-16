@@ -32,6 +32,7 @@ Codex CLI：`codex mcp add synthfide -- npx -y synthfide-mcp`
 
 | 工具 | 作用 |
 |---|---|
+| `get_mcp_transparency_score` | 服务器的分数卡片图片，加简短摘要和改进建议；可以输入 Registry 名称或关键词 |
 | `search_servers` | 按名称或标题关键词查找服务器，按分数排序 |
 | `get_transparency_score` | 单个服务器的分数、每一项检查的状态和公开证据 |
 | `compare_servers` | 并排比较 2 到 5 个服务器 |

@@ -34,10 +34,10 @@ async function connect() {
 const json = (r: any) => JSON.parse(r.content[0].text);
 
 describe("synthfide-mcp 0.5", () => {
-  it("lists exactly the four read-only tools", async () => {
+  it("lists exactly the five read-only tools", async () => {
     const c = await connect();
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["compare_servers", "get_improvement_checklist", "get_transparency_score", "search_servers"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["compare_servers", "get_improvement_checklist", "get_mcp_transparency_score", "get_transparency_score", "search_servers"]);
     for (const t of tools) expect(t.annotations?.readOnlyHint).toBe(true);
   });
 
