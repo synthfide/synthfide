@@ -85,7 +85,7 @@ def server_page(r, root):
         links.append(f'<a href="{escape(r["websiteUrl"])}" rel="nofollow noopener">{T("Website", "网站")}</a>')
     links.append(f'<a href="{root}mcp/api/{name}.json">JSON</a>')
     claimed = (f'<a class="pill ok" href="{escape(r.get("claim_evidence") or "")}" rel="nofollow noopener">{T("Claim verified through the listed source", "已在所列来源核实认领声明")}</a>' if r["claim"] else "") + \
-        ""
+        (f' <a class="muted early" href="{root}mcp/early/">{T("Early Claim", "早期认领")} · {T("first claimed", "首次认领于")} {r.get("claimed_since", "")}</a>' if r.get("early_claim") else "")
     pend = (" · " + T(f"{r['pending']} more points still being checked", f"另有 {r['pending']} 分待检查")) if r.get("pending") else ""
     body = f'''
 <section class="srv" data-root="{root}" data-api="{root}mcp/api/{escape(name)}.json">
@@ -129,7 +129,55 @@ AGENT_PROMPT_ZH = """安装 MCP 服务器之前，先帮我查一下它的公开
 该分数衡量的是可公开核验的项目信息，不是安全审计，仍需留意服务器能访问哪些数据。"""
 
 
-def index_page(results, root, total_registry):
+def early_line(e):
+    if e["full"]:
+        return T(f"Early Claim: all {e['limit']} places have been taken. Thank you.", f"早期认领：{e['limit']} 个名额已全部领完，谢谢大家。")
+    return T(f"Early Claim: the first {e['limit']} owners to claim get an Early Claim label on one of their servers. {e['remaining']} of {e['limit']} places left.",
+             f"早期认领：最先完成认领的 {e['limit']} 位所有者，可在自己的一个服务器页面上获得“早期认领”标识。还剩 {e['remaining']}/{e['limit']} 个名额。")
+
+
+def early_page(e, root):
+    rows = "".join(f'<tr><td><a href="{root}mcp/s/{escape(s["name"])}/"><code>{escape(s["name"])}</code></a></td><td>{escape(s["since"])}</td></tr>' for s in e["servers"])
+    if not rows:
+        rows = f'<tr><td colspan="2" class="muted">{T("No servers yet. Be the first.", "还没有服务器，欢迎成为第一个。")}</td></tr>'
+    pct = round(100 * e["taken"] / e["limit"])
+    lim = e["limit"]
+    status = (f'<div class="earlyfull">{T(f"All {lim} places have been taken. The offer is closed.", "名额已全部领完，本次活动已结束。")}</div>' if e["full"] else
+              f'<div class="earlycount"><b>{e["remaining"]}</b> / {e["limit"]} <span>{T("places left", "个名额剩余")}</span></div>'
+              f'<div class="earlybar" role="progressbar" aria-valuemin="0" aria-valuemax="{e["limit"]}" aria-valuenow="{e["taken"]}"><i style="width:{pct}%"></i></div>')
+    how = "" if e["full"] else f'''
+<h2>{T("How to claim", "怎么领")}</h2>
+<ol class="steps">
+<li>{T("Find your server: search its Registry name on the", "找到你的服务器：在")} <a href="{root}mcp/">{T("MCP Transparency Score page", "MCP 透明度分页面")}</a>{T(".", "搜索它的 Registry 名称。")}</li>
+<li>{T("On your server's page, copy the prompt under “Maintain this server?” and send it to your coding agent (Claude Code, Cursor, Codex and others). It adds the claim file and shows you the change first.", "在服务器页面“你是维护者？”下复制提示，发给你的编程智能体（Claude Code、Cursor、Codex 等）。它会添加认领文件，并先把改动给你看。")}</li>
+<li>{T("Or add it yourself to the repository listed in your Registry entry:", "也可以自己在 Registry 条目所列的仓库里添加：")}<pre class="codeblk">// .github/synthfide.json
+{{ "servers": ["io.github.you/your-server"] }}</pre></li>
+<li>{T("The next daily scan verifies it. The label appears on your server's page and in the list below.", "下一次每日扫描会自动核验，标识会出现在你的服务器页面和下方名单中。")}</li>
+</ol>'''
+    body = f'''
+<section class="early-page">
+<div class="crumbs"><a href="{root}mcp/">{T("MCP Transparency Score", "MCP 透明度分")}</a> / {T("Early Claim", "早期认领")}</div>
+<h1>{T("Early Claim", "早期认领")}</h1>
+<p class="sub">{T(f"The first {e['limit']} owners to claim a server get an Early Claim label on one of their servers. One place per owner. The label never changes a score, an order or exposure.", f"最先认领的 {e['limit']} 位所有者，可在自己的一个服务器上获得“早期认领”标识。每位所有者一个名额。标识不改变分数、排序或曝光。")}</p>
+{status}
+{how}
+<h2>{T("Servers with the Early Claim label", "已获得早期认领标识的服务器")}</h2>
+<table class="rules"><thead><tr><th>{T("Server", "服务器")}</th><th>{T("First claimed", "首次认领")}</th></tr></thead><tbody>{rows}</tbody></table>
+<ul class="fine">
+<li>{T("Places are counted once and never reopen. If a claim ends, its label is removed and the place is not passed on.", "名额只计一次，不会重新开放。认领结束后标识随之取消，名额不转让。")}</li>
+<li>{T("Data", "数据")}: <a href="{root}mcp/api/early.json">early.json</a></li>
+</ul>
+</section>'''
+    return page("Early Claim · MCP Transparency Score · Synthfide", early_line_text(e), body, root, SITE + "/mcp/early/")
+
+
+def early_line_text(e):
+    return (f"All {e['limit']} Early Claim places have been taken." if e["full"] else
+            f"The first {e['limit']} MCP server owners to claim get an Early Claim label. {e['remaining']} places left.")
+
+
+def index_page(results, root, total_registry, early=None):
+    early = early or C.early_status({})
     scored = [r for r in results if r["score"] is not None]
     n_scored = len(scored)
     rules = "".join(
@@ -175,6 +223,7 @@ def index_page(results, root, total_registry):
 <li>{T("A claim is bound to the repository and owner ids: a rename keeps it, a transfer pauses it. It is re-checked daily and ends after the file has been missing in two scans.", "认领绑定仓库和所有者的固定 ID：改名不受影响，转移给别人会暂停。每天复查，文件连续两次扫描缺失后认领结束。")}</li>
 <li>{T("Claiming more servers adds nothing. What counts is the score, and the score comes only from public evidence.", "认领多少个都不会带来任何好处。真正有意义的是分数，而分数只来自公开证据。")}</li>
 </ul>
+<p class="earlyline">{early_line(early)} <a href="{root}mcp/early/">{T("See the list", "查看名单")}</a></p>
 </section>'''
     return page("MCP Transparency Score · Synthfide", "A free, public score for every MCP server in the official MCP Registry, built from 12 verifiable checks. Add the badge to your README.", body, root, SITE + "/mcp/")
 
@@ -198,6 +247,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None):
         c = ledger.get(n)
         if C.shown(c):
             r["claim"], r["claim_evidence"], r["claimed_since"] = True, c.get("evidence"), c["first_verified"][:10]
+            r["early_claim"] = bool(c.get("early"))
         results.append(r)
     m = os.path.join(out, "mcp")
     for r in results:
@@ -209,7 +259,10 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None):
         write(os.path.join(m, "badge", n + ".svg"), B.score_badge(r))
     idx = [[r["name"], r["title"] or "", r["score"], r["passed"], r["total"]] for r in results]
     write(os.path.join(m, "api", "index.json"), json.dumps({"fields": ["name", "title", "score", "passed", "total"], "servers": idx}, ensure_ascii=False, separators=(",", ":")))
-    write(os.path.join(m, "index.html"), index_page(results, "../", len(reg)))
+    early = C.early_status(ledger)
+    write(os.path.join(m, "index.html"), index_page(results, "../", len(reg), early))
+    write(os.path.join(m, "early", "index.html"), early_page(early, "../../"))
+    write(os.path.join(m, "api", "early.json"), json.dumps(early, ensure_ascii=False, separators=(",", ":")))
     shutil.copy(os.path.join(HERE, "static", "mcp.css"), os.path.join(m, "mcp.css"))
     write(os.path.join(m, "mcp.js"), js_labels() + open(os.path.join(HERE, "static", "mcp.js"), encoding="utf-8").read())
     print("built", len(results), "servers")

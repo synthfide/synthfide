@@ -277,24 +277,51 @@ class Claims(unittest.TestCase):
         C.update(L, [n], {n: self.sig(repo="other", repo_id=7, claim={"server": n})}, now="2026-12-02T00:00:00Z")
         self.assertFalse(L[n]["active"])
 
-    def test_early_record_is_never_published(self):
+    def build_with(self, ledger, names, sigs):
+        d = tempfile.mkdtemp()
+        reg = [entry(name=n, packages=NPM) for n in names]
+        json.dump(reg, open(os.path.join(d, "r.json"), "w"))
+        json.dump({n: dict(s, packages=[npm_sig()]) for n, s in sigs.items()}, open(os.path.join(d, "s.json"), "w"))
+        json.dump(ledger, open(os.path.join(d, "c.json"), "w"))
+        build.main(os.path.join(d, "r.json"), os.path.join(d, "s.json"), os.path.join(d, "out"), False, os.path.join(d, "c.json"))
+        rd = lambda p: open(os.path.join(d, "out", "mcp", p), encoding="utf-8").read()
+        return rd
+
+    def test_early_label_page_and_counter(self):
         n = "io.github.alice/tool"
-        L = C.update({}, [n], {n: self.sig(claim={"server": n})})
-        self.assertTrue(L[n]["early"])  # internal record only
-        with tempfile.TemporaryDirectory() as d:
-            reg = [entry(name=n, packages=NPM)]
-            json.dump(reg, open(os.path.join(d, "r.json"), "w"))
-            json.dump({n: dict(self.sig(claim={"server": n}), packages=[npm_sig()])}, open(os.path.join(d, "s.json"), "w"))
-            json.dump(L, open(os.path.join(d, "c.json"), "w"))
-            build.main(os.path.join(d, "r.json"), os.path.join(d, "s.json"), os.path.join(d, "out"), False, os.path.join(d, "c.json"))
-            blob = ""
-            for root, _, files in os.walk(os.path.join(d, "out")):
-                for f in files:
-                    if f.endswith((".html", ".json", ".svg")):
-                        blob += open(os.path.join(root, f), encoding="utf-8").read()
-            self.assertIn("synthfide.json", blob)  # the claim itself is shown
-            self.assertNotIn("early", blob.lower())
-            self.assertNotIn("早期认领", blob)
+        sigs = {n: self.sig(claim={"server": n})}
+        L = C.update({}, [n], sigs)
+        rd = self.build_with(L, [n], sigs)
+        self.assertIn("早期认领", rd(f"s/{n}/index.html"))
+        e = json.loads(rd("api/early.json"))
+        self.assertEqual((e["limit"], e["claimed"], e["remaining"], e["full"]), (500, 1, 499, False))
+        self.assertEqual(e["servers"][0]["name"], n)
+        page = rd("early/index.html")
+        self.assertIn(n, page)
+        self.assertIn("怎么领", page)
+        self.assertNotIn("折扣", page + rd("index.html"))
+        self.assertNotIn("discount", (page + rd("index.html")).lower())
+
+    def test_full_closes_offer_and_places_never_reopen(self):
+        old = C.EARLY_LIMIT
+        C.EARLY_LIMIT = 2
+        try:
+            names = [f"io.github.u{i}/s" for i in range(3)]
+            sigs = {n: self.sig(owner=f"u{i}", repo="s", repo_id=i + 1, owner_id=100 + i, claim={"server": n}) for i, n in enumerate(names)}
+            L = C.update({}, names[:2], sigs, now="2026-12-01T00:00:00Z")
+            C.update(L, names[:1], {names[0]: self.sig(owner="u0", repo="s", repo_id=1, owner_id=100, claim={"servers": []})}, now="2026-12-02T00:00:00Z")
+            C.update(L, names, sigs, now="2026-12-03T00:00:00Z")
+            self.assertFalse(L[names[2]].get("early"))  # the freed place is not reopened
+            e = C.early_status(L)
+            self.assertTrue(e["full"])
+            self.assertEqual(e["remaining"], 0)
+            rd = self.build_with(L, names, sigs)
+            page = rd("early/index.html")
+            self.assertIn("名额已全部领完", page)
+            self.assertNotIn("怎么领", page)
+            self.assertIn("已全部领完", rd("index.html"))
+        finally:
+            C.EARLY_LIMIT = old
 
     def test_stale_claim_is_not_shown(self):  # C13
         rec = {"active": True, "last_verified": "2026-12-10T00:00:00Z"}

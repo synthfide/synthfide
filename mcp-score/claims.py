@@ -19,10 +19,11 @@ Identity binding
 - If the Registry entry later points to another repository, its id differs and the claim ends.
 - A claim never changes a score, an order or any exposure.
 
-Early Claim (internal record only, never shown on pages, badges, search or the API)
-- The first 500 distinct owners (GitHub owner id, or domain) with an active claim are recorded on
-  one server each, as a historical record. More claims add nothing.
-- The record is removed for good if that claim ends; it is not passed on.
+Early Claim (a public label; it never changes a score, an order or exposure)
+- The first 500 distinct owners (GitHub owner id, or domain) with an active claim get it on one
+  server each: their first claimed one. More claims by the same owner add nothing.
+- The 500 places are counted once and never reopen: if a claim ends, its label is removed for good
+  and the place is not passed on. Once all 500 are taken the offer is closed.
 
   python claims.py LEDGER.json REGISTRY.json SIGNALS.json
 """
@@ -121,7 +122,7 @@ def update(ledger, registry_names, signals, now=None):
             rec["missing"] = rec.get("missing", 0) + 1
             if rec["missing"] >= LAPSE_AFTER and _hours(rec["first_missing"], now) >= LAPSE_MIN_HOURS:
                 _end(rec, now, "file removed")
-    owners_with_early = {r["owner"] for r in ledger.values() if r.get("early")}
+    owners_with_early = {r["owner"] for r in ledger.values() if r.get("early") or r.get("early_lost")}
     for n, r in sorted(ledger.items(), key=lambda kv: (kv[1]["first_verified"], kv[0])):
         if len(owners_with_early) >= EARLY_LIMIT:
             break
@@ -130,6 +131,18 @@ def update(ledger, registry_names, signals, now=None):
         r["early"] = True
         owners_with_early.add(r["owner"])
     return ledger
+
+
+def early_status(ledger, now_ts=None):
+    """Public Early Claim status: places taken (never reopen), whether the offer is closed, and the
+    servers that currently show the label, oldest first."""
+    taken = len({r["owner"] for r in ledger.values() if r.get("early") or r.get("early_lost")})
+    taken = min(taken, EARLY_LIMIT)
+    rows = sorted(((r["first_verified"], n) for n, r in ledger.items() if r.get("early") and shown(r, now_ts)))
+    return {"limit": EARLY_LIMIT, "claimed": taken, "taken": taken, "remaining": EARLY_LIMIT - taken,
+            "full": taken >= EARLY_LIMIT, "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+            "page": "https://synthfide.com/mcp/early/",
+            "servers": [{"name": n, "since": t[:10]} for t, n in rows]}
 
 
 def shown(rec, now_ts=None):

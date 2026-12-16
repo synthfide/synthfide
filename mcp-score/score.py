@@ -293,7 +293,7 @@ def evaluate(entry, sig, now=None):
         "remotes": [r.get("url") for r in remotes],
         "status": st, "evidence": ev, "score": score if published else None, "raw_score": score,
         "coverage": round(coverage, 3), "pending": round(100 * (applicable - done) / applicable) if applicable else 0, "capped": capped, "passed": passed, "total": total, "tips": tips,
-        "claim": False,
+        "claim": False, "early_claim": False,
         "stars": gh.get("stars") if gh else None,
         "registry_status": status, "published_at": meta.get("publishedAt"), "updated_at": meta.get("updatedAt"),
         "checked_at": (sig or {}).get("checked_at"), "rules": RULES_VERSION,

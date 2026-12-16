@@ -50,6 +50,7 @@ Add `.github/synthfide.json` to the repository listed in your Registry entry (se
 - The claim is tied to the repository's and owner's GitHub ids, so a rename keeps it. It is re-checked for each server on every scan. Removing the server from the file ends the claim at once; if the file is gone, the claim ends after two scans at least 20 hours apart confirm it. The real owner can always claim again the same way.
 - Claiming never changes the score, the order or the exposure. It shows a "claim verified" note linking to the file.
 - Claiming more servers adds nothing. What counts is the score, and the score comes only from public evidence.
+- Early Claim: the first 500 owners to claim get an Early Claim label on one of their servers (one place per owner; places never reopen). It never changes a score, an order or exposure. Places left and the list: https://synthfide.com/mcp/early/ (data: `/mcp/api/early.json`).
 - Your coding agent can do this for you: every page has a copyable prompt.
 
 ## Data for agents
