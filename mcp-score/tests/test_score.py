@@ -556,6 +556,86 @@ class Cards(unittest.TestCase):
             self.assertIsNone(BANNED.search(" ".join(card.TXT[lang].values())))
 
 
+class CardDrawing(unittest.TestCase):
+    """The fast card drawing (scene picture + Pillow text) must say exactly what the data says, in the
+    browser layout's positions. Pixel comparison with browser-drawn reference cards: verify_cards.py golden."""
+
+    def draw(self, **kw):
+        import card
+        from PIL import Image
+        d = card.card_data(S.evaluate(entry(packages=NPM), {"packages": [npm_sig()], "github": gh(security_file=None)}, now=NOW), "en")
+        d.update(kw)
+        scene = os.path.join(tempfile.mkdtemp(), "s.png")
+        Image.new("RGB", (1200, 630), (20, 20, 20)).save(scene)
+        calls = []
+        real = card.draw_text
+        def spy(img, x, top, text, *a, **k):
+            calls.append((text, x, top))
+            return real(img, x, top, text, *a, **k)
+        card.draw_text = spy
+        try:
+            card.compose(d, scene, os.path.join(tempfile.mkdtemp(), "c.jpg"))
+        finally:
+            card.draw_text = real
+        return d, {c[0]: c[1:] for c in calls}
+
+    def test_every_value_on_the_card_comes_from_the_data(self):
+        d, drawn = self.draw(early_no=37, delta=5, pct=77)
+        for want in (d["title"], d["name"], str(d["score"]), "GOLD TIER", "77%", "▲ 5", f"{d['passed']}/{d['total']}",
+                     "synthfide", "EARLY CLAIM · #037"):
+            self.assertIn(want, drawn, want)
+
+    def test_footer_sits_lower_without_early_claim_label(self):  # was 3-4 px too high (found by the browser comparison)
+        _, with_pill = self.draw(early_no=1)
+        _, without = self.draw(early_no=None)
+        self.assertEqual(without["synthfide"][1] - with_pill["synthfide"][1], 4)
+
+    def test_kerning_survives_letter_spacing(self):  # "LW" was drawn without its kerning pair
+        import card
+        from PIL import Image, ImageDraw
+        xs = []
+        real = ImageDraw.ImageDraw.text
+        ImageDraw.ImageDraw.text = lambda self_, xy, ch, **k: xs.append((ch, xy[0]))
+        try:
+            card.draw_text(Image.new("RGB", (200, 50)), 0, 0, "LW", 24, 650, "#ffffff", track=-0.6)
+        finally:
+            ImageDraw.ImageDraw.text = real
+        f = card._font(24, 650)
+        self.assertAlmostEqual(dict(xs)["W"], card._len(f, "LW") - card._len(f, "W") - 0.6, places=3)
+
+    def test_joined_scripts_are_drawn_as_one_shaped_run(self):  # Bengali letters were drawn one by one, unshaped
+        import card
+        self.assertTrue(card._shaped("অসমীয়া"))
+        self.assertTrue(card._shaped("مرحبا"))
+        self.assertFalse(card._shaped("Tool"))
+        self.assertFalse(card._shaped("天气"))
+
+    def test_each_character_gets_a_font_that_has_it(self):  # a CJK font drew Bengali as empty boxes
+        import card
+        import verify_cards
+        for text in ("Asomiya (অসমীয়া)", "天气查询助手", "مرحبا", "हिन्दी"):
+            for f, run in card._runs(text, 24, 650, False):
+                path = getattr(f, "path", "")
+                for ch in run:
+                    if not path.endswith(".woff2") and card._file_has_any(ch):
+                        self.assertTrue(card._file_has(path, ch), (text, ch, path))
+        d = {"title": "Tool", "name": "io.github.alice/tool", "lang": "zh"}
+        self.assertEqual(verify_cards.missing_glyphs(d), [] if card._file_has_any("透") else sorted(set("".join(card.TXT["zh"].values())) - {c for c in "".join(card.TXT["zh"].values()) if card._has(c, False)}))
+
+    def test_card_checks_run_before_publishing(self):
+        for wf in ("mcp-score.yml", "mcp-score-dryrun.yml"):
+            src = open(os.path.join(os.path.dirname(os.path.dirname(HERE)), ".github", "workflows", wf)).read()
+            self.assertIn("verify_cards.py golden", src)
+            self.assertIn("verify_cards.py site", src)
+            self.assertIn("fonts-noto-core", src)
+
+    def test_reference_cards_cover_every_tier_and_both_languages(self):
+        items = json.load(open(os.path.join(HERE, "golden", "cards.json"), encoding="utf-8"))
+        self.assertEqual({(i["tier"], i["lang"]) for i in items},
+                         {(t, l) for t in ("diamond", "platinum", "gold", "silver", "bronze", "starter", None) for l in ("en", "zh")})
+        for i in range(len(items)):
+            self.assertLessEqual(os.path.getsize(os.path.join(HERE, "golden", f"{i:02d}.jpg")), 100_000)
+
 class Regressions(unittest.TestCase):
     """One test per problem found and fixed before launch, so none can come back unnoticed."""
 

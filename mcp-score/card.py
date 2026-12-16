@@ -71,12 +71,11 @@ def card_data(r, lang="en", ctx=None):
 # Layout numbers are the positions measured from card3d.html in Chromium.
 
 import os
+import unicodedata
 from functools import lru_cache
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FONT_DIR = os.path.join(HERE, "..", "assets", "fonts")
-FALLBACKS = [os.environ.get("CARD_CJK_FONT", ""), "/usr/share/fonts/opentype/noto/NotoSansCJK-{w}.ttc",
-             "/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", "/usr/share/fonts/truetype/dejavu/DejaVuSans{b}.ttf"]
 TIER_STYLE = {  # fg, accent (same as card3d.html)
     "diamond": ("#F2F7FF", "#A9D4FF"), "platinum": ("#F3F5F8", "#C9D3E6"), "gold": ("#F7F1E6", "#E7C27A"),
     "silver": ("#F1F2F4", "#B9BFC8"), "bronze": ("#F6EEE9", "#D49A76"), "starter": ("#EEF0F2", "#9AA1AB"),
@@ -108,35 +107,66 @@ def _font(size, weight=400, mono=False):
 
 
 @lru_cache(None)
-def _fallback(size, weight=400):
+def _fallback_paths(bold):
+    """Fallback fonts in order: CJK first, then one Noto font per script (fonts-noto-core), then wide-coverage fonts."""
+    import glob
+    w, b = ("Bold", "-Bold") if bold else ("Regular", "")
+    paths = [os.environ.get("CARD_CJK_FONT", ""), f"/usr/share/fonts/opentype/noto/NotoSansCJK-{w}.ttc"]
+    paths += sorted(glob.glob(f"/usr/share/fonts/truetype/noto/NotoSans*-{w}.ttf"))
+    paths += ["/usr/share/fonts/truetype/wqy/wqy-zenhei.ttc", f"/usr/share/fonts/truetype/dejavu/DejaVuSans{b}.ttf",
+              f"/usr/share/fonts/truetype/freefont/FreeSans{w if bold else ''}.ttf"]
+    return [p for p in dict.fromkeys(paths) if p and os.path.exists(p)]
+
+
+@lru_cache(None)
+def _file_font(path, size):
     from PIL import ImageFont
-    for p in FALLBACKS:
-        p = p.format(w="Bold" if weight >= 600 else "Regular", b="-Bold" if weight >= 600 else "")
-        if p and os.path.exists(p):
-            return ImageFont.truetype(p, size)
-    return _font(size, weight)
+    return ImageFont.truetype(path, size)
+
+
+def _file_has(path, ch):
+    return ord(ch) in _cmap(path)
+
+
+def _file_has_any(ch):
+    return any(_file_has(p, ch) for b in (False, True) for p in _fallback_paths(b))
 
 
 @lru_cache(None)
+def _fallback(size, weight=400, ch=""):
+    """The first fallback font with a real glyph for ch (Geist itself when none has one)."""
+    paths = _fallback_paths(weight >= 600)
+    for p in paths:
+        if not ch or _file_has(p, ch):
+            return _file_font(p, size)
+    return _file_font(paths[0], size) if paths else _font(size, weight)
+
+
+@lru_cache(None)
+def _cmap(path):
+    """Code points the font file maps to glyphs (read once with fontTools)."""
+    from fontTools.ttLib import TTFont, TTCollection
+    if path.endswith(".ttc"):
+        fonts = TTCollection(path, lazy=True).fonts[:1]
+    else:
+        fonts = [TTFont(path, lazy=True)]
+    return frozenset(fonts[0].getBestCmap() or {})
+
+
 def _has(ch, mono):
-    """True when Geist has a glyph for ch (a missing glyph draws the same as an unassigned code point)."""
-    if ch == " ":
-        return True
-    f = _font(40, 400, mono)
-    m = f.getmask(ch)
-    return not (m.size == _notdef(mono)[0] and bytes(m) == _notdef(mono)[1])
-
-
-@lru_cache(None)
-def _notdef(mono):
-    m = _font(40, 400, mono).getmask("\U0010FFFD")
-    return m.size, bytes(m)
+    """True when Geist has a glyph for ch."""
+    return ch == " " or ord(ch) in _cmap(os.path.join(FONT_DIR, "GeistMono-Variable.woff2" if mono else "Geist-Variable.woff2"))
 
 
 def _runs(text, size, weight, mono):
     out = []
     for ch in text:
-        f = _font(size, weight, mono) if _has(ch, mono) else _fallback(size, weight)
+        if _has(ch, mono):
+            f = _font(size, weight, mono)
+        elif out and unicodedata.category(ch).startswith("M"):  # a combining mark stays with its base character
+            f = out[-1][0]
+        else:
+            f = _fallback(size, weight, ch)
         if out and out[-1][0] is f:
             out[-1][1] += ch
         else:
@@ -160,6 +190,11 @@ def text_width(text, size, weight=400, track=0.0, mono=False):
     return w + track * len(text)
 
 
+def _shaped(t):
+    """Scripts whose letters join or stack (Indic, Arabic, Hebrew, Thai...) are drawn as one shaped run."""
+    return any(unicodedata.category(ch).startswith("M") or unicodedata.bidirectional(ch) in ("R", "AL") for ch in t)
+
+
 def draw_text(img, x, top, text, size, weight=400, color="#fff", alpha=1.0, track=0.0, mono=False):
     """Draw at the CSS content-box top-left (baseline = top + Geist ascent). Returns the x after the text."""
     from PIL import Image, ImageDraw
@@ -176,9 +211,10 @@ def draw_text(img, x, top, text, size, weight=400, color="#fff", alpha=1.0, trac
     base = top + _font(size, weight, mono).getmetrics()[0]
     fill = rgb + (255,) if img.mode == "RGBA" else rgb
     for f, t in _runs(text, size, weight, mono):
-        if track:  # letter-spacing; cumulative lengths keep the font's kerning
+        if track and not _shaped(t):  # letter-spacing; cumulative lengths keep the font's kerning
             for i, ch in enumerate(t):
-                d.text((x + _len(f, t[:i]) + i * track, base), ch, font=f, fill=fill, anchor="ls", features=tnum())
+                # a letter starts where the text up to and including it ends, minus its own advance (keeps kerning pairs)
+                d.text((x + _len(f, t[:i + 1]) - _len(f, ch) + i * track, base), ch, font=f, fill=fill, anchor="ls", features=tnum())
             x += _len(f, t) + len(t) * track
         else:
             d.text((x, base), t, font=f, fill=fill, anchor="ls", features=tnum())
@@ -258,13 +294,13 @@ def compose(d, scene_path, out_path, max_bytes=100_000):
     av = d.get("avatar") or "·"
     aw = text_width(av, 19, 700, -0.38)
     draw_text(over, 68 + (52 - aw) / 2, 71.5, av, 19, 700, fg, track=-0.38)
-    draw_text(over, 134, 57.2, _ellipsize(d.get("title") or "", 534, 24, 650, -0.6), 24, 650, fg, track=-0.6)
+    draw_text(over, 134, 56.2, _ellipsize(d.get("title") or "", 534, 24, 650, -0.6), 24, 650, fg, track=-0.6)
     draw_text(over, 134, 90.8, _ellipsize(d.get("name") or "", 534, 13.5, 400, 0, True), 13.5, 400, fg, 0.55, mono=True)
     # tier line
     ImageDraw.Draw(over, "RGBA").rectangle((68, 153.5, 95, 154.5), fill=acc)
     name = TIER_NAME[key][lang == "zh"]
     tl = name if key == "pending" else T["tier"].format(name)
-    draw_text(over, 106, 146, tl.upper() if lang == "en" else tl, 13, 650, acc, track=2.6)
+    draw_text(over, 106, 145 if lang == "en" else 147, tl.upper() if lang == "en" else tl, 13, 650, acc, track=2.6)
     # big number
     if d["score"] is None:
         draw_text(over, 56, 160, "—", 200, 700, fg, 0.75, track=-15)
@@ -295,14 +331,17 @@ def compose(d, scene_path, out_path, max_bytes=100_000):
         kk = k.upper() if lang == "en" else k
         kw = text_width(kk, 11.5, 550, 1.38)
         draw_text(over, x, 438, kk, 11.5, 550, fg, 0.5, track=1.38)
-        e = draw_text(over, x, 460, v, 21, 600, fg, track=-0.42)
+        e = draw_text(over, x, 459 if lang == "en" else 460, v, 21, 600, fg, track=-0.42)
         if small:
-            e = draw_text(over, e + 4, 468, small, 13, 500, fg, 0.55)
+            e = draw_text(over, e + 4, 467 if lang == "en" else 468, small, 13, 500, fg, 0.55)
         x = max(x + kw, e) + 36
     # footer
-    _logo(over, 70, 571, fg)
-    draw_text(over, 94, 569.5, "synthfide", 14, 600, fg)
-    draw_text(over, 94 + 70.8, 569.5, T["brand"], 14, 450, fg, 0.55)
+    # The footer row is anchored to the bottom and centred on its tallest item: without the Early Claim
+    # pill the brand line sits lower (measured against the browser layout: 4 px, 3 px with CJK fallback).
+    fy = 0 if d.get("early_no") else (4 if lang == "en" else 3)
+    _logo(over, 70, 571 + fy, fg)
+    draw_text(over, 94, 569.5 + fy, "synthfide", 14, 600, fg)
+    draw_text(over, 94 + 70.8, 569.5 + fy, T["brand"], 14, 450, fg, 0.55)
     if d.get("early_no"):
         t = f"{T['early']} · #{d['early_no']:03d}"
         t = t.upper() if lang == "en" else t

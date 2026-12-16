@@ -77,12 +77,16 @@ jobs:
           python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims ledger/claims.json --cards /tmp/cards --history ledger/history
       - name: Render score cards
         run: |
-          sudo apt-get install -y -q fonts-noto-cjk libraqm0 libfribidi0 >/dev/null
-          pip install -q pillow
+          sudo apt-get install -y -q fonts-noto-cjk fonts-noto-core libraqm0 libfribidi0 >/dev/null
+          pip install -q pillow fonttools brotli
           npm install --no-save --prefix /tmp/pw playwright@1 three@0.187.0 >/dev/null
           npx --prefix /tmp/pw playwright install --with-deps chromium >/dev/null
           NODE_PATH=/tmp/pw/node_modules THREE_DIR=/tmp/pw/node_modules/three node mcp-score/render_cards.mjs /tmp/cards/scenes.json
           python mcp-score/card.py /tmp/cards
+          python mcp-score/verify_cards.py site /tmp/cards
+          python mcp-score/verify_cards.py prepare /tmp/verify
+          NODE_PATH=/tmp/pw/node_modules THREE_DIR=/tmp/pw/node_modules/three node mcp-score/render_cards.mjs /tmp/verify/scenes.json
+          python mcp-score/verify_cards.py golden /tmp/verify
           du -sh _site _site/mcp/card
       - name: Save rendered cards
         if: always()
