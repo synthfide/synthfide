@@ -1,0 +1,51 @@
+name: MCP Transparency Score checks
+
+# Unit tests on every change. On claude/* branches it also runs the independent audit on a
+# fresh random sample and commits the report to the branch (nothing is deployed).
+on:
+  pull_request:
+    paths: ["mcp-score/**", ".github/workflows/mcp-score*.yml"]
+  push:
+    branches: ["claude/**"]
+    paths: ["mcp-score/*.py", "mcp-score/tests/**", ".github/workflows/mcp-score-audit.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Unit tests and wording checks
+        working-directory: mcp-score
+        run: python -m unittest discover -s tests -v
+      - name: Fresh scan of a random pool
+        if: github.event_name != 'pull_request'
+        working-directory: mcp-score
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_API_MAX: "900"
+        run: |
+          mkdir -p data
+          python scan.py registry data/registry.json
+          python audit.py pool data/registry.json 3000 ${{ github.run_id }} data/pool.txt
+          python scan.py signals data/registry.json data/signals.json --names data/pool.txt --github-api --budget-minutes 60
+      - name: Independent audit
+        if: github.event_name != 'pull_request'
+        working-directory: mcp-score
+        run: python audit.py data/registry.json data/signals.json audit --sample 210 --seed ${{ github.run_id }}
+      - name: Commit the audit report
+        if: always() && github.event_name != 'pull_request' && startsWith(github.ref_name, 'claude/')
+        run: |
+          [ -f mcp-score/audit/report.md ] || exit 0
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add mcp-score/audit
+          git commit -m "MCP score audit report (run ${{ github.run_id }}) [skip ci]" || exit 0
+          git push

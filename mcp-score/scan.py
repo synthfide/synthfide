@@ -114,10 +114,27 @@ DOC_HINTS = re.compile(r"(npx |uvx |pip install|npm install|docker run|\"mcpServ
                        r"#+ *install|#+ *usage|#+ *configuration|#+ *setup|#+ *quick ?start|#+ *getting started)", re.I)
 
 
+def repo_public(owner, repo):
+    """True if the repository can be read anonymously, False if not, UNKNOWN on network trouble."""
+    import subprocess
+    env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="true")
+    try:
+        p = subprocess.run(["git", "ls-remote", "--heads", f"https://github.com/{owner}/{repo}.git"],
+                           capture_output=True, text=True, timeout=40, env=env)
+    except Exception:
+        return UNKNOWN
+    if p.returncode == 0:
+        return True
+    err = p.stderr.lower()
+    if "not found" in err or "could not read username" in err or "authentication" in err or "terminal prompts disabled" in err:
+        return False
+    return UNKNOWN
+
+
 def github_signals(owner, repo, sub, use_api):
     sub = (sub or "").strip("/")
     pre = sub + "/" if sub else ""
-    s = {"owner": owner, "repo": repo, "subfolder": sub or None}
+    s = {"owner": owner, "repo": repo, "subfolder": sub or None, "public": repo_public(owner, repo)}
     names = ("README.md", "readme.md", "Readme.md", "README.rst", "README")
     s["readme"] = first_present(owner, repo, [pre + n for n in names] + (list(names) if sub else []))
     s["readme_has_setup"] = None
@@ -129,11 +146,12 @@ def github_signals(owner, repo, sub, use_api):
             s["readme_has_setup"] = bool(DOC_HINTS.search(text)) or text.count("```") >= 2
         else:
             s["readme_has_setup"] = UNKNOWN
-    lic = ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "COPYING", "license", "LICENSE-MIT", "LICENSE-APACHE"]
+    lic = ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "COPYING", "license", "License", "LICENSE-MIT",
+           "LICENSE-APACHE", "LICENSE.rst", "license.md", "License.md", "LICENCE.md", "COPYING.md", "UNLICENSE"]
     s["license_file"] = first_present(owner, repo, ([pre + n for n in lic[:3]] if sub else []) + lic)
     sec = ["SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md", "security.md"]
     s["security_file"] = first_present(owner, repo, ([pre + "SECURITY.md"] if sub else []) + sec)
-    s["changelog_file"] = first_present(owner, repo, ([pre + "CHANGELOG.md"] if sub else []) + ["CHANGELOG.md", "CHANGES.md", "HISTORY.md"])
+    s["changelog_file"] = first_present(owner, repo, ([pre + "CHANGELOG.md"] if sub else []) + ["CHANGELOG.md", "CHANGELOG", "changelog.md", "CHANGES.md", "CHANGES.rst", "HISTORY.md", "RELEASES.md", "NEWS.md", "CHANGELOG.rst"])
     claim = get_json(raw(owner, repo, ".github/synthfide.json"), limit=20_000)
     s["claim"] = claim if isinstance(claim, (dict, list)) else (UNKNOWN if claim == UNKNOWN else None)
     s["archived"] = UNKNOWN

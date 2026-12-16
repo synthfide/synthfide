@@ -92,13 +92,24 @@ def evaluate(entry, sig, now=None):
     st["namespace"] = "pass"
     ev["namespace"] = ns
 
-    st["source_link"] = "pass" if (repo_url or s.get("websiteUrl")) else "miss"
-    ev["source_link"] = repo_url or s.get("websiteUrl")
+    public = gh.get("public", True) if gh else None
+    if repo_url and gh and public is False:
+        if s.get("websiteUrl"):
+            st["source_link"], ev["source_link"] = "pass", s.get("websiteUrl")
+        else:
+            st["source_link"] = "miss"
+            ev["source_link"] = {"en": f"The listed repository {repo_url} is not publicly readable",
+                                 "zh": f"所列仓库 {repo_url} 目前无法公开访问"}
+    elif repo_url and gh and public == U:
+        st["source_link"] = U
+    else:
+        st["source_link"] = "pass" if (repo_url or s.get("websiteUrl")) else "miss"
+        ev["source_link"] = repo_url or s.get("websiteUrl")
 
     # ownership cross-check
     own = None
     repo = _norm_repo(repo_url)
-    if ns.startswith("io.github.") and repo:
+    if ns.startswith("io.github.") and repo and public is not False:
         if ns[len("io.github."):].lower() == repo[0]:
             own = {"en": "GitHub namespace owner matches repository owner", "zh": "GitHub 命名空间与仓库所有者一致"}
     if not own and not ns.startswith("io.github."):
@@ -106,7 +117,7 @@ def evaluate(entry, sig, now=None):
         hosts = [_host(s.get("websiteUrl"))] + [_host(r.get("url")) for r in remotes]
         if any(h == domain or h.endswith("." + domain) for h in hosts if h):
             own = {"en": f"Namespace domain {domain} serves the listed site or endpoint", "zh": f"命名空间域名 {domain} 对应所列网站或端点"}
-    if not own and repo:
+    if not own and repo and public is not False:
         for p in checked_pkgs:
             if _norm_repo(p.get("repository")) == repo:
                 own = {"en": f"{p['type']} package {p['identifier']} points back to the repository", "zh": f"{p['type']} 包 {p['identifier']} 的元数据指回该仓库"}
@@ -125,7 +136,9 @@ def evaluate(entry, sig, now=None):
     if gh:
         r = gh.get("readme")
         st["docs"] = U if r == U else ("pass" if r and (gh.get("readme_bytes") or 0) >= 300 else "miss")
-        ev["docs"] = r if r not in (None, U) else None
+        ev["docs"] = r if st["docs"] == "pass" else None
+        if r not in (None, U) and st["docs"] == "miss":
+            ev["docs"] = {"en": f"{r} is shorter than 300 bytes", "zh": f"{r} 少于 300 字节"}
         hs = gh.get("readme_has_setup")
         st["setup"] = U if (r == U or hs == U) else ("pass" if hs else "miss")
     elif remote_only:

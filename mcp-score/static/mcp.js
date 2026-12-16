@@ -30,7 +30,7 @@
     var li="";
     R.checks.forEach(function(c){if(c[1]!==g[0])return;var s=r.status[c[0]],m,pt;
       if(s.indexOf("partial:")===0){var p=s.split(":")[1];m=["part","◐",T("Partly","部分")];pt=p+"/"+c[2]}
-      else{m=ST[s];pt=(s==="na"||s==="unknown")?"—":(s==="pass"?c[2]:0)+"/"+c[2]}
+      else{m=ST[s];if(s==="miss"&&r.evidence[c[0]])m=["miss","○",T("Not met yet","尚未满足")];pt=(s==="na"||s==="unknown")?"—":(s==="pass"?c[2]:0)+"/"+c[2]}
       li+='<li class="'+m[0]+'"><i>'+m[1]+'</i><div><b>'+T(c[3],c[4])+'</b><span class="st">'+m[2]+'</span>'+ev(r.evidence[c[0]])+'</div><em>'+pt+'</em></li>'});
     h+='<div class="grp"><h3>'+T(g[1],g[2])+'</h3><ul class="checks">'+li+'</ul></div>'});
   document.getElementById("checks").innerHTML=h;
