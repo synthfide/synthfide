@@ -1,16 +1,22 @@
 name: MCP Transparency Score
 
 # Scans the official MCP Registry and rebuilds synthfide.com/mcp/.
-# Manual for now. After launch, enable the schedule below.
+# Runs daily and deploys the whole site (main site + /mcp/) to GitHub Pages.
 on:
   workflow_dispatch:
     inputs:
       deploy:
         description: "Deploy to GitHub Pages"
         type: boolean
-        default: false
-#  schedule:
-#    - cron: "17 3 * * *"
+        default: true
+      budget:
+        description: "Scan time budget in minutes"
+        default: "240"
+  schedule:
+    - cron: "17 3 * * *"
+  push:
+    branches: [main]
+    paths-ignore: ["mcp-server/**"]
 
 permissions:
   contents: read
@@ -44,7 +50,7 @@ jobs:
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GITHUB_API_MAX: "900"
-        run: python scan.py signals data/registry.json data/signals.json --github-api --budget-minutes 240
+        run: python scan.py signals data/registry.json data/signals.json --github-api --budget-minutes ${{ inputs.budget || (github.event_name == 'push' && '20') || '240' }}
       - name: Save signals
         if: always()
         uses: actions/cache/save@v4
@@ -54,15 +60,15 @@ jobs:
       - name: Build site
         run: |
           mkdir -p _site
-          cp -r index.html zh assets docs llms.txt CNAME _site/
+          rsync -a --exclude .git --exclude .github --exclude _site --exclude 'mcp-score/data' ./ _site/
           python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned
           du -sh _site
       - uses: actions/upload-pages-artifact@v4
-        if: ${{ inputs.deploy }}
+        if: ${{ github.event_name != 'workflow_dispatch' || inputs.deploy }}
         with:
           path: _site
   deploy:
-    if: ${{ inputs.deploy }}
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.deploy }}
     needs: scan
     runs-on: ubuntu-latest
     environment:
