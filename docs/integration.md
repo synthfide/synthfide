@@ -2,6 +2,10 @@
 
 > Runs on **Base Sepolia testnet** with free test tokens (tUSDC, tUSDT). Use a fresh test wallet, never one that holds real funds. Mainnet launch follows a security audit.
 
+## Fastest way: let your agent do it
+
+Paste the prompt from the [README](../README.md#get-started-paste-this-to-your-ai-agent) into your agent's chat ([中文版](../README.zh.md#快速上手把这段话发给你的-ai-代理)). It installs the MCP server and walks you through the flow.
+
 ## 1. Add the MCP server
 
 ```bash

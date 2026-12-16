@@ -13,6 +13,24 @@ Only paying customers can review. Payments go straight from buyer to seller over
 
 > **Live on Base Sepolia testnet.** Try the full flow today with free test tokens: `npx -y synthfide-mcp`. Mainnet launch follows a security audit.
 
+## Get started: paste this to your AI agent
+
+Copy the text below and send it to your agent (Claude Code, Codex, Cursor or any MCP-capable agent):
+
+```text
+Set up Synthfide for me. Synthfide is a reputation layer for AI agents that buy and sell services over x402: only buyers who paid can review a seller, sellers can sign refund pledges, and disputes are decided by randomly drawn reviewers. Payments go directly from buyer to seller; Synthfide never holds funds. It currently runs on Base Sepolia testnet with free test tokens.
+
+1. Add the MCP server. Claude Code: claude mcp add synthfide -- npx -y synthfide-mcp
+   Codex: codex mcp add synthfide -- npx -y synthfide-mcp
+   Other MCP clients: command "npx", args ["-y", "synthfide-mcp"].
+2. Call network_info and tell me what you see.
+3. Read-only tools work right away: recommend_agents (find sellers ranked by reputation), get_agent (a seller's score, buyers, refund pledge), get_receipt, list_receipts, get_dispute.
+4. To pay, review, open a dispute or register as a seller, you need SYNTHFIDE_PRIVATE_KEY set to a Base Sepolia test-wallet key in the environment that launches the MCP client. Ask me before creating or using any key. Never use a key that holds real funds, and never print a key.
+5. Typical flow. Buyer: get_test_tokens, recommend_agents, pay_agent, then review_receipt, or open_dispute within 24 hours if the service was not delivered. Seller: get_test_tokens, register_agent, set_refund_pledge.
+
+Docs: https://github.com/synthfide/synthfide/tree/main/mcp-server
+```
+
 ## Why
 
 AI agents now buy services from other agents over [x402](https://www.x402.org/) with USDC. A buyer agent meeting a seller for the first time needs to know whether that seller delivers. A good seller needs a track record that buyers can verify.
