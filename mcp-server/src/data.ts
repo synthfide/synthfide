@@ -30,6 +30,7 @@ export interface Entry { name: string; title: string; score: number | null; pass
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 export class NotFound extends Error {}
+export const MAX_CARD = 2_000_000;
 
 /** Registry names are "namespace/name[/more]"; empty, "." and ".." segments are rejected so a name can never leave /api/. */
 export function namePath(name: string): string {
@@ -58,24 +59,43 @@ export class ScoreClient {
   badge(name: string) { return `[![Synthfide MCP Transparency Score](${this.base}/badge/${namePath(name)}.svg)](${this.page(name)})`; }
 
   private get<T>(url: string, as: "json" | "bytes" = "json"): Promise<T> {
-    const hit = this.cache.get(url);
-    if (hit && Date.now() - hit.at < this.ttlMs) return hit.p as Promise<T>;
+    const now = Date.now(), hit = this.cache.get(url);
+    if (hit && now - hit.at < this.ttlMs) return hit.p as Promise<T>;
+    if (this.cache.size >= 500) for (const [k, v] of this.cache) if (now - v.at >= this.ttlMs || this.cache.size >= 500) this.cache.delete(k); else break;
     const p = (async () => {
       const r = await this.fetchFn(url, { headers: { accept: as === "json" ? "application/json" : "image/*" }, signal: AbortSignal.timeout(15_000) });
       if (r.status === 404) throw new NotFound(url);
       if (!r.ok) throw new Error(`HTTP ${r.status} from ${url}`);
-      return as === "json" ? r.json() : new Uint8Array(await r.arrayBuffer());
+      if (as === "json") return r.json();
+      const type = r.headers.get("content-type") ?? "";
+      if (!/^image\/(jpeg|png|webp)$/.test(type.split(";")[0])) throw new Error(`not an image: ${type}`);
+      if (Number(r.headers.get("content-length") ?? 0) > MAX_CARD) throw new Error("card too large");
+      const chunks: Uint8Array[] = []; let size = 0;
+      for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) { size += chunk.length; if (size > MAX_CARD) throw new Error("card too large"); chunks.push(chunk); }
+      return { type: type.split(";")[0], bytes: Buffer.concat(chunks) };
     })();
-    this.cache.set(url, { at: Date.now(), p });
+    this.cache.set(url, { at: now, p });
     p.catch(() => this.cache.delete(url)); // failures are retried on the next call
     return p as Promise<T>;
   }
 
-  report(name: string): Promise<Report> { return this.get(`${this.base}/api/${namePath(name)}.json`); }
-  card(url: string): Promise<Uint8Array> { return this.get(url, "bytes"); }
+  /** A server's report. The JSON must be about the server that was asked for. */
+  async report(name: string): Promise<Report> {
+    const r = await this.get<Report>(`${this.base}/api/${namePath(name)}.json`);
+    if (!r || typeof r !== "object" || r.name !== name.trim()) throw new Error(`score data for ${name} names another server`);
+    return r;
+  }
+
+  /** A score card image, only from the same site as the score data. */
+  card(url: string): Promise<{ type: string; bytes: Buffer }> {
+    if (new URL(url).origin !== new URL(this.base).origin) return Promise.reject(new Error("card from another site"));
+    return this.get(url, "bytes");
+  }
 
   async index(): Promise<[Entry, string][]> {
-    const raw = await this.get<{ fields?: string[]; servers?: unknown[][] } | Entry[]>(`${this.base}/api/index.json`);
+    const raw = await this.get<{ fields?: string[]; servers?: unknown[][] } | Entry[]>(`${this.base}/api/index.json`).catch((e) => {
+      throw e instanceof NotFound ? new Error("the score index is not available") : e; // a missing index is not a missing server
+    });
     if (this.hay?.src === raw) return this.hay.rows;
     const f = Array.isArray(raw) ? null : raw.fields ?? ["name", "title", "score", "passed", "total"];
     const list: Entry[] = Array.isArray(raw) ? raw : (raw.servers ?? []).map((row) => Object.fromEntries(f!.map((k, i) => [k, row[i]])) as unknown as Entry);
@@ -93,8 +113,9 @@ export class ScoreClient {
 
   /** An exact Registry name, or a search that matches exactly one server. */
   async resolve(q: string): Promise<{ report?: Report; matches: string[] }> {
-    try { if (q.includes("/")) return { report: await this.report(q), matches: [] }; } catch (e) { if (!(e instanceof NotFound)) throw e; }
-    const hits = await this.search(q, 10);
+    let tried = "";
+    try { if (q.includes("/")) { tried = q.trim(); return { report: await this.report(q), matches: [] }; } } catch (e) { if (!(e instanceof NotFound)) throw e; }
+    const hits = (await this.search(q, 10)).filter((h) => h.name !== tried);
     if (hits.length === 1) return { report: await this.report(hits[0].name), matches: [] };
     return { matches: hits.map((h) => h.name) };
   }

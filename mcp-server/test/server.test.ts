@@ -13,18 +13,20 @@ const BASE = "https://synthfide.com/mcp";
 const FIX = new URL("./fixtures/", import.meta.url);
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 
-function makeFetch(opts: { cardStatus?: number; arrayIndex?: boolean; fail?: number } = {}) {
+function makeFetch(opts: { cardStatus?: number; arrayIndex?: boolean; fail?: number; cardType?: string; cardBytes?: number; noIndex?: boolean; wrongName?: boolean } = {}) {
   const calls: string[] = [];
   let failures = opts.fail ?? 0;
   const f = async (url: string) => {
     calls.push(url);
     if (failures > 0) { failures--; return new Response("", { status: 503 }); }
-    if (url.includes("/card/")) return opts.cardStatus ? new Response("", { status: opts.cardStatus }) : new Response(JPEG, { headers: { "content-type": "image/jpeg" } });
+    if (url.includes("/card/")) return opts.cardStatus ? new Response("", { status: opts.cardStatus }) : new Response(opts.cardBytes ? new Uint8Array(opts.cardBytes) : JPEG, { headers: { "content-type": opts.cardType ?? "image/jpeg" } });
+    if (opts.noIndex && url.endsWith("/index.json")) return new Response("", { status: 404 });
     const p = new URL(url).pathname.replace(/^\/mcp\//, "");
     const file = new URL(decodeURIComponent(p), FIX);
     if (!existsSync(file)) return new Response("", { status: 404 });
     let body = readFileSync(file, "utf8");
     if (opts.arrayIndex && p.endsWith("index.json")) { const j = JSON.parse(body); body = JSON.stringify(j.servers.map((r: unknown[]) => Object.fromEntries(j.fields.map((k: string, i: number) => [k, r[i]])))); }
+    if (opts.wrongName && !p.endsWith("index.json")) body = body.replace(/"name": ?"[^"]+"/, '"name": "io.github.someone/else"');
     return new Response(body, { headers: { "content-type": "application/json" } });
   };
   return { f, calls };
@@ -197,5 +199,61 @@ describe("process", () => {
     const server = JSON.parse(readFileSync(new URL("../server.json", import.meta.url), "utf8"));
     expect(server.packages[0].environmentVariables).toBeUndefined();
     expect(server.version).toBe(pkg.version);
+  });
+});
+
+describe("fixes from the GPT-6.3 review", () => {
+  it("refuses a report that names another server", async () => {
+    const { call } = await connect({ wrongName: true });
+    const r = await call("get_mcp_transparency_score", { server: "ai.condux/mcp" });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toContain("names another server");
+  });
+
+  it("only downloads cards from the score site, and passes the real image type", async () => {
+    const { client } = await connect({ cardType: "image/png" });
+    await expect(client.card("https://evil.example/x.jpg")).rejects.toThrow("another site");
+    expect((await client.card("https://synthfide.com/mcp/card/a/b.png?v=1")).type).toBe("image/png");
+  });
+
+  it("accepts a card of exactly 2,000,000 bytes and refuses one byte more", async () => {
+    expect((await (await connect({ cardBytes: 2_000_000 })).client.card("https://synthfide.com/mcp/card/a/b.jpg")).bytes.length).toBe(2_000_000);
+    await expect((await connect({ cardBytes: 2_000_001 })).client.card("https://synthfide.com/mcp/card/a/b.jpg")).rejects.toThrow("too large");
+  });
+
+  it("refuses a non-image card response and still answers in text", async () => {
+    const { call } = await connect({ cardType: "text/html" });
+    const r = await call("get_mcp_transparency_score", { server: "ai.condux/mcp" });
+    expect(r.content.every((x: any) => x.type === "text")).toBe(true);
+  });
+
+  it("does not request a missing exact name twice", async () => {
+    const { call, calls } = await connect();
+    await call("get_mcp_transparency_score", { server: "io.github.nobody/nothing" });
+    expect(calls.filter((u) => u.includes("nobody")).length).toBe(1);
+  });
+
+  it("says the index is unavailable instead of 'no such server' when index.json is missing", async () => {
+    const { call } = await connect({ noIndex: true });
+    const r = await call("search_servers", { query: "mcp" });
+    expect(r.isError).toBe(true);
+    expect(textOf(r)).toContain("index is not available");
+  });
+
+  it("rejects an empty or blank query instead of matching everything", async () => {
+    const { call } = await connect();
+    expect((await call("search_servers", { query: "   " })).isError).toBe(true);
+  });
+
+  it("never shows a single tip worth more than the points left (97 + tip of 5)", () => {
+    const c = new ScoreClient(BASE, async () => new Response(""));
+    const t = summary(c, { name: "a/b", score: 97, passed: 10, total: 11, tips: [{ gain: 5, en: "Add SECURITY.md", zh: "" }] }, "en");
+    expect(t).toContain("3 points available: Add SECURITY.md (+3)");
+  });
+
+  it("keeps the cache bounded", async () => {
+    const client = new ScoreClient(BASE, async (u) => new Response(JSON.stringify({ name: decodeURIComponent(new URL(u).pathname.replace(/^\/mcp\/api\/|\.json$/g, "")), score: 1 })));
+    for (let i = 0; i < 600; i++) await client.report(`io.github.x/n${i}`);
+    expect((client as any).cache.size).toBeLessThanOrEqual(500);
   });
 });

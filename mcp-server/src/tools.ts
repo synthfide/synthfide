@@ -36,7 +36,7 @@ export function summary(c: ScoreClient, r: Report, l: Lang): string {
   const out = [r.score == null
     ? (zh ? `${r.name}：分数待定（完成 80% 的检查后公布）。` : `${r.name}: score pending (published once 80% of the checks are complete).`)
     : (zh ? `${r.name}：MCP 透明度分 ${r.score}/100${tier ? `，${tier}` : ""}，通过 ${r.passed}/${r.total} 项检查。` : `${r.name}: MCP Transparency Score ${r.score}/100${tier ? `, ${tier}` : ""}, ${r.passed} of ${r.total} checks passed.`)];
-  if (gain) out.push((zh ? `还有 ${gain} 分提升空间：` : `${gain} points available: `) + (r.tips ?? []).slice(0, 3).map((t) => `${zh ? t.zh : t.en} (+${t.gain})`).join(zh ? "；" : "; "));
+  if (gain) out.push((zh ? `还有 ${gain} 分提升空间：` : `${gain} points available: `) + (r.tips ?? []).slice(0, 3).map((t) => `${zh ? t.zh : t.en} (+${Math.min(t.gain, gain)})`).join(zh ? "；" : "; "));
   if (r.pending) out.push(zh ? `另有 ${r.pending} 分待检查。` : `${r.pending} more points are still being checked.`);
   if (r.early_claim) out.push(zh ? "已获得早期认领标识。" : "Early Claim label: yes.");
   out.push((zh ? "完整页面：" : "Full page: ") + c.page(r.name), DISCLAIMER[l]);
@@ -60,14 +60,14 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
   server.registerTool("get_mcp_transparency_score", {
     title: "MCP Transparency Score card",
     description: "Show an MCP server's Synthfide Transparency Score as a score card image with a short summary, plus every check with its public evidence, what the maintainer can improve, the README badge and how to claim the page. `server` is the official Registry name (e.g. io.github.github/github-mcp-server) or a search word. Show the image to the person.",
-    inputSchema: { server: z.string().min(2).max(200).describe("Registry name or a search word"), lang },
+    inputSchema: { server: z.string().trim().min(2).max(200).describe("Registry name or a search word"), lang },
     annotations: ro,
   }, async ({ server: q, lang: l }) => guard(l, async () => {
     const { report: r, matches } = await c.resolve(q);
     if (!r) return say(matches.length ? (l === "zh" ? `找到多个可能的服务器，请指定一个：\n` : `Several servers match. Pick one:\n`) + matches.join("\n") : (l === "zh" ? `没有找到 "${q}"。` : `No server found for "${q}".`));
     const content: Content[] = [];
     const url = r.card?.[l];
-    if (url) { try { const b = await c.card(url); if (b.length <= 2_000_000) content.push({ type: "image", data: Buffer.from(b).toString("base64"), mimeType: "image/jpeg" }); } catch { /* summary below carries the link */ } }
+    if (url) { try { const img = await c.card(url); content.push({ type: "image", data: img.bytes.toString("base64"), mimeType: img.type }); } catch { /* summary below carries the link */ } }
     const hint = !content.length && url ? (l === "zh" ? `\n分数卡片：![分数卡片](${url})` : `\nScore card: ![Score card](${url})`) : "";
     content.push({ type: "text", text: summary(c, r, l) + hint });
     return reply(content, details(c, r, l));
@@ -76,7 +76,7 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
   server.registerTool("search_servers", {
     title: "Search MCP servers",
     description: "Find servers in the official MCP Registry by words in their name or title, with their Synthfide Transparency Score, best first.",
-    inputSchema: { query: z.string().min(1).max(200).describe("e.g. 'github' or 'postgres'"), limit: z.number().int().min(1).max(50).default(10) },
+    inputSchema: { query: z.string().trim().min(1).max(200).describe("e.g. 'github' or 'postgres'"), limit: z.number().int().min(1).max(50).default(10) },
     annotations: ro,
   }, async ({ query, limit }) => guard("en", async () => {
     const results = (await c.search(query, limit)).map((e) => ({ ...e, page: c.page(e.name) }));

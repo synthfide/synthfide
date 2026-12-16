@@ -53,7 +53,7 @@ function runCounter(html, early) {
   const unescape = (s) => s.replace(/&quot;/g, '"').replace(/&amp;/g, "&");
   const cls = (init) => { const s = new Set(init); return { add: (x) => s.add(x), remove: (x) => s.delete(x), has: (x) => s.has(x) }; };
   const st = { textContent: counterTag[3], classList: cls(["st", "on"]) };
-  const bar = { style: {} }, bw = { hidden: true, firstChild: bar };
+  const bar = { style: {} }, bw = { hidden: true, firstChild: { nodeType: 3 }, querySelector: () => bar };
   const counter = { dataset: { live: unescape(counterTag[1]), full: unescape(counterTag[2]) }, classList: cls(["counter"]), querySelector: (q) => (q === ".st" ? st : bw) };
   const hidden = [{ hidden: false }, { hidden: false }];
   const document = { querySelector: (q) => (q === ".counter" ? counter : null), querySelectorAll: (q) => (q.includes(".steps") ? hidden : []) };
@@ -72,6 +72,9 @@ test("counter: before launch it keeps the 'opens at launch' text", async () => {
 test("counter: shows places taken from awarded_total", async () => {
   const r = await runCounter(en, fixture("early.json"));
   assert.equal(r.text, "1 of 500 places taken"); assert.equal(r.bar, "0.2%"); assert.equal(r.stepsHidden, false);
+  assert.equal((await runCounter(en, { limit: 200, awarded_total: 100 })).text, "100 of 200 places taken");
+  assert.equal((await runCounter(en, { limit: 200, awarded_total: 100 })).bar, "50%");
+  assert.equal((await runCounter(en, { awarded_total: 0, taken: 12 })).text, "0 of 500 places taken");
   assert.equal((await runCounter(zh, fixture("early.json"))).text, "已领 1 / 500 席");
   assert.equal((await runCounter(en, { limit: 500, claimed: 7 })).text, "7 of 500 places taken");
 });
@@ -80,4 +83,19 @@ test("counter: when full it says closed and hides the claim steps, even after so
   const full = fixture("early.full.json");
   assert.ok(full.active_total < full.awarded_total);
   for (const html of [en, zh]) { const r = await runCounter(html, full); assert.ok(r.full); assert.match(r.text, /500\/500/); assert.ok(r.stepsHidden); }
+});
+
+test("counter: full=true alone closes the offer; the string \"false\" does not", async () => {
+  assert.ok((await runCounter(en, { full: true })).full);
+  const r = await runCounter(en, { full: "false", awarded_total: 3 });
+  assert.equal(r.full, false); assert.equal(r.text, "3 of 500 places taken");
+  assert.equal((await runCounter(en, { awarded_total: -1 })).text, (await runCounter(en, null)).text);
+});
+
+test("hidden elements stay hidden even when their class sets a display", () => {
+  assert.match(read("assets/site.css"), /\[hidden\]\{display:none!important\}/);
+});
+
+test("copy buttons restore their own label after repeated clicks", () => {
+  for (const h of [en, zh]) assert.match(h, /b\.dataset\.label\|\|\(b\.dataset\.label=b\.textContent\)/);
 });

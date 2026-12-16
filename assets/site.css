@@ -143,3 +143,4 @@ h1 em{white-space:nowrap}
 .tier.t5{background:#F3F6FB}
 @media(max-width:860px){.tiers{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:480px){.tiers{grid-template-columns:repeat(2,1fr)}}
+[hidden]{display:none!important}
