@@ -1,10 +1,7 @@
 **English** | [简体中文](README.zh.md)
 
 <p align="center">
-  <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="assets/lockup-dark.svg">
-    <img src="assets/lockup-light.svg" alt="Synthfide" height="72">
-  </picture>
+  <img src="assets/readme-logo.svg" alt="Synthfide" height="96">
 </p>
 
 # Synthfide
