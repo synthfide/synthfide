@@ -55,8 +55,9 @@ function runCounter(html, early) {
   const st = { textContent: counterTag[3], classList: cls(["st", "on"]) };
   const bar = { style: {} }, bw = { hidden: true, firstChild: { nodeType: 3 }, querySelector: () => bar };
   const counter = { dataset: { live: unescape(counterTag[1]), full: unescape(counterTag[2]) }, classList: cls(["counter"]), querySelector: (q) => (q === ".st" ? st : bw) };
-  const hidden = [{ hidden: false }, { hidden: false }];
-  const document = { querySelector: (q) => (q === ".counter" ? counter : null), querySelectorAll: (q) => (q.includes(".steps") ? hidden : []) };
+  const els = { ".steps": { hidden: false }, ".prompt.claim": { hidden: false } };
+  const hidden = Object.values(els);
+  const document = { querySelector: (q) => (q === ".counter" ? counter : null), querySelectorAll: (q) => q.split(",").map((x) => els[x.trim()]).filter(Boolean) };
   let done;
   const finished = new Promise((r) => (done = r));
   const fetch = async () => { setTimeout(done, 10); if (early === null) throw new Error("offline"); return { ok: early !== 404, json: async () => early }; };
@@ -98,4 +99,14 @@ test("hidden elements stay hidden even when their class sets a display", () => {
 
 test("copy buttons restore their own label after repeated clicks", () => {
   for (const h of [en, zh]) assert.match(h, /b\.dataset\.label\|\|\(b\.dataset\.label=b\.textContent\)/);
+});
+
+test("index.html and zh/index.html are exactly what site/build.py generates", async () => {
+  const { execFileSync } = await import("node:child_process");
+  const { mkdtempSync, mkdirSync } = await import("node:fs");
+  const { tmpdir } = await import("node:os");
+  const out = mkdtempSync(`${tmpdir()}/site-`); mkdirSync(`${out}/zh`);
+  try { execFileSync("python3", [new URL("../site/build.py", import.meta.url).pathname, out]); } catch (e) { if (e.code === "ENOENT") return; throw e; }
+  assert.equal(readFileSync(`${out}/index.html`, "utf8"), en, "run python3 site/build.py");
+  assert.equal(readFileSync(`${out}/zh/index.html`, "utf8"), zh, "run python3 site/build.py");
 });

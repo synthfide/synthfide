@@ -141,6 +141,13 @@ describe("search and compare", () => {
     expect(exact.structuredContent.results[0].name).toBe("ai.nullary/nullary");
   });
 
+  it("handles Registry names that differ only by letter case (9 such pairs in real data)", async () => {
+    const rows = [["io.github.ddter/roamdial", "A", 50, 1, 2], ["io.github.DDTER/roamdial", "B", 90, 1, 2]];
+    const client = new ScoreClient(BASE, async () => new Response(JSON.stringify({ fields: ["name", "title", "score", "passed", "total"], servers: rows })));
+    expect((await client.search("io.github.ddter/roamdial")).map((e) => e.name)).toEqual(["io.github.ddter/roamdial", "io.github.DDTER/roamdial"]);
+    expect((await client.search("io.github.DDTER/roamdial")).map((e) => e.name)).toEqual(["io.github.DDTER/roamdial", "io.github.ddter/roamdial"]);
+  });
+
   it("compares servers and keeps unknown ones as rows", async () => {
     const { call } = await connect();
     const r = await call("compare_servers", { names: ["ai.condux/mcp", "io.github.x/none"] });
@@ -221,16 +228,28 @@ describe("fixes from the GPT-6.3 review", () => {
     await expect((await connect({ cardBytes: 2_000_001 })).client.card("https://synthfide.com/mcp/card/a/b.jpg")).rejects.toThrow("too large");
   });
 
+  it("passes a PNG card to the agent as image/png", async () => {
+    const { call } = await connect({ cardType: "image/png" });
+    const r = await call("get_mcp_transparency_score", { server: "ai.condux/mcp" });
+    expect(r.content[0]).toMatchObject({ type: "image", mimeType: "image/png" });
+  });
+
   it("refuses a non-image card response and still answers in text", async () => {
     const { call } = await connect({ cardType: "text/html" });
     const r = await call("get_mcp_transparency_score", { server: "ai.condux/mcp" });
     expect(r.content.every((x: any) => x.type === "text")).toBe(true);
   });
 
-  it("does not request a missing exact name twice", async () => {
-    const { call, calls } = await connect();
-    await call("get_mcp_transparency_score", { server: "io.github.nobody/nothing" });
-    expect(calls.filter((u) => u.includes("nobody")).length).toBe(1);
+  it("does not request a missing exact name twice, even when the index still lists it", async () => {
+    const calls: string[] = [];
+    const client = new ScoreClient(BASE, async (u) => {
+      calls.push(u);
+      if (u.endsWith("/index.json")) return new Response(JSON.stringify({ fields: ["name", "title", "score", "passed", "total"], servers: [["io.github.ghost/gone", "Gone", 50, 1, 2]] }));
+      return new Response("", { status: 404 });
+    });
+    const r = await client.resolve("io.github.ghost/gone");
+    expect(r.report).toBeUndefined();
+    expect(calls.filter((u) => u.endsWith("gone.json"))).toHaveLength(1);
   });
 
   it("says the index is unavailable instead of 'no such server' when index.json is missing", async () => {
@@ -255,5 +274,19 @@ describe("fixes from the GPT-6.3 review", () => {
     const client = new ScoreClient(BASE, async (u) => new Response(JSON.stringify({ name: decodeURIComponent(new URL(u).pathname.replace(/^\/mcp\/api\/|\.json$/g, "")), score: 1 })));
     for (let i = 0; i < 600; i++) await client.report(`io.github.x/n${i}`);
     expect((client as any).cache.size).toBeLessThanOrEqual(500);
+  });
+});
+
+describe("data check script", () => {
+  const run = (dir: string) => spawnSync(process.execPath, [new URL("../scripts/check-data.mjs", import.meta.url).pathname, dir], { encoding: "utf8", timeout: 20_000 });
+  it("passes on the real-record fixtures", () => {
+    const r = run(new URL("./fixtures", import.meta.url).pathname);
+    expect(r.status).toBe(0);
+    expect(r.stdout).toContain("server JSON checked: 5");
+  });
+  it("fails clearly when the index is missing", () => {
+    const r = run(new URL("./fixtures/api", import.meta.url).pathname);
+    expect(r.status).toBe(1);
+    expect(r.stderr).toContain("I0 index.json is readable");
   });
 });

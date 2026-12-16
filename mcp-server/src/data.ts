@@ -49,7 +49,7 @@ export function text(v: unknown, lang: Lang): string {
 export class ScoreClient {
   readonly base: string;
   private cache = new Map<string, { at: number; p: Promise<unknown> }>();
-  private hay?: { src: unknown; rows: [Entry, string][] };
+  private hay?: { src: unknown; rows: [Entry, string][]; byName: Map<string, Entry[]> };
 
   constructor(base: string = DEFAULT_BASE, private readonly fetchFn: Fetch = (u, i) => fetch(u, i), private readonly ttlMs = 10 * 60_000) {
     this.base = base.replace(/\/+$/, "");
@@ -92,23 +92,25 @@ export class ScoreClient {
     return this.get(url, "bytes");
   }
 
-  async index(): Promise<[Entry, string][]> {
+  /** Rows sorted once per index download: by score (unscored last), then name. */
+  async index(): Promise<{ rows: [Entry, string][]; byName: Map<string, Entry[]> }> {
     const raw = await this.get<{ fields?: string[]; servers?: unknown[][] } | Entry[]>(`${this.base}/api/index.json`).catch((e) => {
       throw e instanceof NotFound ? new Error("the score index is not available") : e; // a missing index is not a missing server
     });
-    if (this.hay?.src === raw) return this.hay.rows;
+    if (this.hay?.src === raw) return this.hay;
     const f = Array.isArray(raw) ? null : raw.fields ?? ["name", "title", "score", "passed", "total"];
     const list: Entry[] = Array.isArray(raw) ? raw : (raw.servers ?? []).map((row) => Object.fromEntries(f!.map((k, i) => [k, row[i]])) as unknown as Entry);
-    this.hay = { src: raw, rows: list.map((e) => [e, `${e.name} ${e.title ?? ""}`.toLowerCase()]) };
-    return this.hay.rows;
+    list.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+    this.hay = { src: raw, rows: list.map((e) => [e, `${e.name} ${e.title ?? ""}`.toLowerCase()]), byName: list.reduce((m, e) => m.set(e.name.toLowerCase(), [...(m.get(e.name.toLowerCase()) ?? []), e]), new Map<string, Entry[]>()) };
+    return this.hay;
   }
 
-  /** Every word must appear in the name or title. Exact name first, then by score (unscored last), then by name. */
+  /** Every word must appear in the name or title. Exact name first (names can differ only by letter case: the exact spelling wins), then by score (unscored last), then by name. */
   async search(query: string, limit = 10): Promise<Entry[]> {
-    const q = query.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean);
-    const hits = (await this.index()).filter(([, h]) => words.every((w) => h.includes(w))).map(([e]) => e);
-    hits.sort((a, b) => +(b.name.toLowerCase() === q) - +(a.name.toLowerCase() === q) || (b.score ?? -1) - (a.score ?? -1) || a.name.localeCompare(b.name));
-    return hits.slice(0, Math.max(1, Math.min(limit, 50)));
+    const q = query.trim().toLowerCase(), words = q.split(/\s+/).filter(Boolean), n = Math.max(1, Math.min(limit, 50));
+    const { rows, byName } = await this.index(), same = byName.get(q), exact = same?.find((e) => e.name === query.trim()) ?? same?.[0], out: Entry[] = exact ? [exact] : [];
+    for (const [e, h] of rows) { if (out.length >= n) break; if (e !== exact && words.every((w) => h.includes(w))) out.push(e); }
+    return out;
   }
 
   /** An exact Registry name, or a search that matches exactly one server. */

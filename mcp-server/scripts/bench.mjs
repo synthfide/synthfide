@@ -27,7 +27,8 @@ const card = tools.includes("get_mcp_transparency_score") ? "get_mcp_transparenc
 async function time(label, n, fn) { const r0 = requests, t0 = performance.now(); for (let i = 0; i < n; i++) await fn(i); const ms = (performance.now() - t0) / n; console.log(`${label.padEnd(34)} ${ms.toFixed(2).padStart(9)} ms/call  ${((requests - r0) / n).toFixed(2)} requests/call`); return ms; }
 console.log(`latency ${LAT} ms, index ${N} servers (${(indexBody.length / 1e6).toFixed(1)} MB)`);
 await time("search_servers (first call)", 1, () => c.callTool({ name: "search_servers", arguments: { query: "weather" } }));
-await time("search_servers (repeat, 20x)", 20, (i) => c.callTool({ name: "search_servers", arguments: { query: `server-${i}1` } }));
+await time("search_servers common word (20x)", 20, () => c.callTool({ name: "search_servers", arguments: { query: "weather" } }));
+await time("search_servers rare word (20x)", 20, (i) => c.callTool({ name: "search_servers", arguments: { query: `server-${i}1` } }));
 if (card) {
   await time("score card, exact name (20 servers)", 20, (i) => c.callTool({ name: card, arguments: { server: `io.github.owner${i}/server-${i}` } }));
   await time("score card, same server again (20x)", 20, () => c.callTool({ name: card, arguments: { server: "io.github.owner1/server-1" } }));
