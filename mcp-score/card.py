@@ -144,16 +144,15 @@ def _runs(text, size, weight, mono):
     return out
 
 
-def _tnum():
+@lru_cache(None)
+def tnum():
+    """card3d.html used tabular digits; Pillow needs the Raqm layout engine for that feature."""
     from PIL import features
-    return ["tnum"] if features.check("raqm") else None  # tabular digits need the Raqm layout engine
-
-
-TNUM = _tnum()
+    return ["tnum"] if features.check("raqm") else None
 
 
 def _len(f, t):
-    return f.getlength(t, features=TNUM) if t else 0.0
+    return f.getlength(t, features=tnum()) if t else 0.0
 
 
 def text_width(text, size, weight=400, track=0.0, mono=False):
@@ -179,10 +178,10 @@ def draw_text(img, x, top, text, size, weight=400, color="#fff", alpha=1.0, trac
     for f, t in _runs(text, size, weight, mono):
         if track:  # letter-spacing; cumulative lengths keep the font's kerning
             for i, ch in enumerate(t):
-                d.text((x + _len(f, t[:i]) + i * track, base), ch, font=f, fill=fill, anchor="ls", features=TNUM)
+                d.text((x + _len(f, t[:i]) + i * track, base), ch, font=f, fill=fill, anchor="ls", features=tnum())
             x += _len(f, t) + len(t) * track
         else:
-            d.text((x, base), t, font=f, fill=fill, anchor="ls", features=TNUM)
+            d.text((x, base), t, font=f, fill=fill, anchor="ls", features=tnum())
             x += _len(f, t)
     return x
 

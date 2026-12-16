@@ -632,7 +632,7 @@ class Regressions(unittest.TestCase):
 
     def test_card_digits_are_tabular(self):  # proportional digits made card numbers wider than the design
         import card
-        if card.TNUM is None:
+        if card.tnum() is None:
             self.skipTest("Raqm layout engine not installed")
         self.assertAlmostEqual(card.text_width("95", 250, 700, -18.75), 280.5, delta=1)
 
