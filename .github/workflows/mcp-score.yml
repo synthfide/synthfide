@@ -30,6 +30,9 @@ concurrency:
 jobs:
   scan:
     runs-on: ubuntu-latest
+    env:
+      # A manual run with deploy unticked is a dry run: nothing is published or written to mcp-data.
+      DRY: ${{ github.event_name == 'workflow_dispatch' && !inputs.deploy }}
     timeout-minutes: 330
     steps:
       - uses: actions/checkout@v5
@@ -65,13 +68,13 @@ jobs:
           cd ledger
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add claims.json early-snapshot.json && git commit -qm "Update claim ledger" && git push -q origin mcp-data || true
+          git add claims.json early-snapshot.json && git commit -qm "Update claim ledger" && { [ "$DRY" = "true" ] || git push -q origin mcp-data; } || true
       - name: Record daily history (kept on the mcp-data branch)
         run: |
           python mcp-score/history.py ledger/history mcp-score/data/registry.json mcp-score/data/signals.json
           python mcp-score/history.py verify ledger/history
           cd ledger
-          git add history && git commit -qm "Daily history $(date -u +%F)" && git push -q origin mcp-data || true
+          git add history && git commit -qm "Daily history $(date -u +%F)" && { [ "$DRY" = "true" ] || git push -q origin mcp-data; } || true
       - name: Restore rendered cards
         uses: actions/cache/restore@v4
         with:
@@ -96,6 +99,14 @@ jobs:
         with:
           path: /tmp/cards/cache
           key: mcp-cards-${{ github.run_id }}
+      - name: Keep sample cards from a dry run
+        if: env.DRY == 'true'
+        run: mkdir -p /tmp/sample && find _site/mcp/card -name '*.jpg' | head -40 | xargs -I{} cp --parents {} /tmp/sample/
+      - uses: actions/upload-artifact@v4
+        if: env.DRY == 'true'
+        with:
+          name: sample-cards
+          path: /tmp/sample
       - uses: actions/upload-pages-artifact@v4
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.deploy }}
         with:
