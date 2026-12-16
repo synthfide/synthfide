@@ -14,10 +14,14 @@ coverage = points of completed, applicable checks / points of applicable checks
 A number is published only when coverage >= 80%.
 """
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
 RULES_VERSION = "1.1"
+# Words that never appear in anything we publish (pages, cards, badges, tips); tests and the audit check it.
+BANNED = re.compile(r"\b(unsafe|insecure|untrusted|untrustworthy|abandoned|dead|scam|malicious|dangerous|risky|"
+                    r"bad|poor|failed|fails|failure|warning|suspicious|fake|broken)\b|不安全|不可信|已废弃|废弃|失败|危险|风险高|"
+                    r"可疑|虚假|骗|差劲|劣质", re.I)
 U = "unknown"
 
 # id, group, points, English label, Chinese label, English tip, Chinese tip
@@ -57,10 +61,13 @@ def _norm_repo(u):
 
 
 def _date(s):
+    """Timezone-aware datetime (naive values are taken as UTC), or None."""
+    from datetime import timezone
     try:
-        return datetime.fromisoformat(s.replace("Z", "+00:00"))
+        d = datetime.fromisoformat(s.replace("Z", "+00:00"))
     except Exception:
         return None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
 def _host(u):
@@ -139,6 +146,8 @@ def evaluate(entry, sig, now=None):
     if gh:
         r = gh.get("readme")
         size = gh.get("readme_bytes") or 0
+        if r not in (None, U) and gh.get("readme_has_setup") == U and not gh.get("readme_bytes"):
+            r = U  # the README exists but its text could not be downloaded: pending, not "too short"
         st["docs"] = U if r == U else ("pass" if r and (size >= 300 or (size >= 120 and gh.get("readme_has_setup") is True)) else "miss")
         ev["docs"] = r if st["docs"] == "pass" else None
         if r not in (None, U) and st["docs"] == "miss":
@@ -213,16 +222,14 @@ def evaluate(entry, sig, now=None):
     if s.get("packages"):
         if not pkgs:
             st["distribution"] = st["version_match"] = U
-        elif checked_pkgs:
+        elif checked_pkgs and (any(p.get("exists") for p in checked_pkgs) or len(checked_pkgs) == len(pkgs)):
             ok = [p for p in checked_pkgs if p.get("exists")]
             st["distribution"] = "pass" if ok else "miss"
             ev["distribution"] = ", ".join(f"{p['type']}:{p['identifier']}" for p in ok) or None
             vm = [p for p in ok if p.get("version_found")]
             st["version_match"] = "pass" if vm else "miss"
-            ev["version_match"] = s.get("version") if vm else None
-        elif all(p.get("exists") is False for p in pkgs if p.get("exists") != U) and any(p.get("exists") is False for p in pkgs):
-            st["distribution"] = st["version_match"] = "miss"
-        else:
+            ev["version_match"] = (vm[0].get("version") or s.get("version")) if vm else None
+        else:  # some package checks did not complete and none found the package yet: pending
             st["distribution"] = st["version_match"] = U
     elif remotes:
         ok = all(r.get("url", "").startswith("https://") for r in remotes)
@@ -245,7 +252,7 @@ def evaluate(entry, sig, now=None):
     dates += [_date(p.get("last_release") or "") for p in checked_pkgs]
     if gh and gh.get("pushed_at") not in (None, U):
         dates.append(_date(gh["pushed_at"]))
-    dates = [d for d in dates if d]
+    dates = [d for d in dates if d and d <= now + timedelta(days=1)]  # a date in the future is not evidence
     if dates:
         last = max(dates)
         days = (now - last).days

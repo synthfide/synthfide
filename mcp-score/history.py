@@ -69,7 +69,7 @@ def diff(prev, cur, date):
         if p.get("rules") == c.get("rules"):
             for chk, st in c["status"].items():
                 was = p["status"].get(chk)
-                if was != st and "pending" not in (was, st):
+                if was != st and S.U not in (was, st):  # only completed checks are history
                     ev.append({"date": date, "server": n, "type": "check_changed", "check": chk, "from": was, "to": st})
     for n in prev:
         if n not in cur:
@@ -105,6 +105,8 @@ def _last_line(path):
 
 
 def update(hdir, reg, sig, date=None, now=None):
+    if date and now is None:  # a back-dated record is scored as of that date, not today
+        now = datetime.fromisoformat(date).replace(tzinfo=timezone.utc)
     date = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     os.makedirs(os.path.join(hdir, "snapshots"), exist_ok=True)
     man_path = os.path.join(hdir, "manifest.jsonl")
@@ -132,22 +134,43 @@ def update(hdir, reg, sig, date=None, now=None):
 
 
 def verify(hdir):
-    """Recompute every manifest link from the stored snapshots. Returns list of problems."""
+    """Recompute every manifest link from the stored snapshots and events. Returns list of problems."""
+    from collections import defaultdict
     bad, prev = [], "0" * 64
     try:
         lines = [json.loads(l) for l in open(os.path.join(hdir, "manifest.jsonl"), encoding="utf-8") if l.strip()]
     except FileNotFoundError:
         return ["manifest missing"]
+    if not lines:
+        return ["manifest empty"]
+    events = defaultdict(list)
+    try:
+        with open(os.path.join(hdir, "events.jsonl"), encoding="utf-8") as f:
+            for l in f:
+                if l.strip():
+                    e = json.loads(l)
+                    events[e.get("date")].append(e)
+    except FileNotFoundError:
+        pass
+    dates = {m["date"] for m in lines}
+    for d in sorted(set(events) - dates):
+        bad.append(f"{d}: events without a manifest entry")
     for m in lines:
         p = os.path.join(hdir, "snapshots", f"{m['date']}.json.gz")
         try:
             with gzip.open(p, "rb") as f:
-                h = hashlib.sha256(f.read()).hexdigest()
+                body = f.read()
+            h = hashlib.sha256(body).hexdigest()
+            if len(json.loads(body).get("servers", {})) != m.get("servers"):
+                bad.append(f"{m['date']}: server count differs")
         except FileNotFoundError:
             bad.append(f"{m['date']}: snapshot missing")
             h = None
         if h and h != m["snapshot_sha256"]:
             bad.append(f"{m['date']}: snapshot hash differs")
+        ev = events.get(m["date"], [])
+        if len(ev) != m.get("events") or hashlib.sha256(b"".join(_canon(e) for e in ev)).hexdigest() != m["events_sha256"]:
+            bad.append(f"{m['date']}: events differ")
         if m["prev"] != prev:
             bad.append(f"{m['date']}: chain broken")
         want = hashlib.sha256(f"{m['prev']}|{m['date']}|{m['snapshot_sha256']}|{m['events_sha256']}".encode()).hexdigest()
@@ -159,7 +182,8 @@ def verify(hdir):
 
 def context(hdir, today=None, days=None):
     """For every server in the newest snapshot: weekly score change (or None) and the number of
-    consecutive daily records at 100 under the current rules (or None when there is no history)."""
+    consecutive daily records at 100 under the current rules (or None when there is no history).
+    The streak is counted up to `days` + 1 records (31 by default), which is all the Diamond rule needs."""
     from datetime import date as D, timedelta
     days = days or S.DIAMOND_DAYS
     snaps = sorted(f[:-8] for f in os.listdir(os.path.join(hdir, "snapshots")) if f.endswith(".json.gz")) if os.path.isdir(os.path.join(hdir, "snapshots")) else []

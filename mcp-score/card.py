@@ -60,7 +60,7 @@ def card_data(r, lang="en", ctx=None):
         "score": sc, "tier": S.tier(sc, streak), "streak": streak if sc == 100 else None,
         "pct": percentile(sc, ctx.get("scores") or []), "scored": len(ctx.get("scores") or []),
         "delta": ctx.get("delta"), "passed": r.get("passed"), "total": r.get("total"), "gain": gain(r),
-        "groups": groups(r), "early_no": ctx.get("early_no"),
+        "pending": r.get("pending") or 0, "groups": groups(r), "early_no": ctx.get("early_no"),
     }
 
 
@@ -87,11 +87,11 @@ TIER_NAME = {"diamond": ("Diamond", "钻石"), "platinum": ("Platinum", "铂金"
 TXT = {
     "en": {"tier": "{} tier", "higher": "Higher than", "of": "of {} scored servers", "held": "Held at 100", "days": "days in a row",
            "toward": "Toward Diamond", "dAt": "days at 100", "next": "Next tier", "pts": "points to {}", "groups": "Groups complete",
-           "gsub": "check groups", "week": "This week", "vs": "vs last week", "checks": "Checks", "avail": "+{} available", "all": "all met",
+           "gsub": "check groups", "week": "This week", "vs": "vs last week", "checks": "Checks", "avail": "+{} available", "all": "all met", "run": "more checks running",
            "brand": "· MCP Transparency Score · transparency only, not a security certification", "early": "Early Claim", "done": "Checked so far"},
     "zh": {"tier": "{}等级", "higher": "高于", "of": "的 {} 个已评分服务器", "held": "保持满分", "days": "天", "toward": "距钻石", "dAt": "天满分",
            "next": "距下一级", "pts": "分升至{}", "groups": "完成检查组", "gsub": "组", "week": "本周", "vs": "较上周", "checks": "检查项",
-           "avail": "还可加 {} 分", "all": "全部满足", "brand": "· MCP 透明度分 · 仅衡量透明度，不构成安全认证", "early": "早期认领", "done": "已完成检查"},
+           "avail": "还可加 {} 分", "all": "全部满足", "run": "其余检查进行中", "brand": "· MCP 透明度分 · 仅衡量透明度，不构成安全认证", "early": "早期认领", "done": "已完成检查"},
 }
 
 
@@ -289,7 +289,7 @@ def compose(d, scene_path, out_path, max_bytes=100_000):
         dv = d["delta"]
         facts.append((T["week"], f"▲ {dv}" if dv > 0 else f"▼ {-dv}" if dv < 0 else "±0", T["vs"]))
     if d["score"] is not None:
-        facts.append((T["checks"], f"{d['passed']}/{d['total']}", T["avail"].format(d["gain"]) if d["gain"] > 0 else T["all"]))
+        facts.append((T["checks"], f"{d['passed']}/{d['total']}", T["avail"].format(d["gain"]) if d["gain"] > 0 else T["run"] if d.get("pending") else T["all"]))
     x = 70
     for k, v, small in facts:
         kk = k.upper() if lang == "en" else k

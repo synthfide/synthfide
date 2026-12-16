@@ -291,23 +291,28 @@ def github_signals(owner, repo, sub, use_api, name=""):
     s["archived"] = UNKNOWN
     s["pushed_at"] = UNKNOWN
     want_ids = isinstance(s["claim"], (dict, list))  # claims are bound to stable repository and owner ids
-    if use_api and (want_ids or take_api(2)):  # repository metadata needs the GitHub API; claims always get it
+    # Repository metadata needs the GitHub API, which has an hourly budget. Claims always get the
+    # repository and owner ids, but only servers inside the budget get the fields that score
+    # (archived, last push, releases), so a claim can never change a score.
+    full = use_api and take_api(2)
+    if full or (use_api and want_ids):
         h = {"Accept": "application/vnd.github+json"}
         if os.environ.get("GITHUB_TOKEN"):
             h["Authorization"] = "Bearer " + os.environ["GITHUB_TOKEN"]
         j = get_json(f"https://api.github.com/repos/{owner}/{repo}", headers=h)
         if isinstance(j, dict):
-            s["archived"] = bool(j.get("archived"))
-            s["pushed_at"] = j.get("pushed_at")
-            s["stars"] = j.get("stargazers_count")
             s["fork"] = bool(j.get("fork"))
             s["repo_id"] = j.get("id")
             s["owner_id"] = (j.get("owner") or {}).get("id")
             s["full_name"] = j.get("full_name")
-            rel = get_json(f"https://api.github.com/repos/{owner}/{repo}/releases?per_page=2", headers=h)
-            if isinstance(rel, list):
-                s["releases"] = len(rel)
-        elif j is None:
+            if full:
+                s["archived"] = bool(j.get("archived"))
+                s["pushed_at"] = j.get("pushed_at")
+                s["stars"] = j.get("stargazers_count")
+                rel = get_json(f"https://api.github.com/repos/{owner}/{repo}/releases?per_page=2", headers=h)
+                if isinstance(rel, list):
+                    s["releases"] = len(rel)
+        elif j is None and full:
             s["archived"] = s["pushed_at"] = None
             s["repo_missing"] = True
     return s
@@ -470,6 +475,14 @@ def server_signals(entry, use_api):
     return sig
 
 
+def _save(data, path):
+    """Write to a temporary file and rename, so a crash never leaves a half-written signals file."""
+    tmp = path + ".tmp"
+    with open(tmp, "w") as f:
+        json.dump(data, f)
+    os.replace(tmp, path)
+
+
 def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24, max_age_days=7, budget_min=None):
     """Incremental: scan new servers first, then entries updated in the Registry since their last
     check, then the oldest checks beyond max_age_days. Stops after budget_min minutes."""
@@ -495,21 +508,31 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
     todo = [e for p, i, e in sorted(ranked, key=lambda t: (t[0], t[1]))]
     print("to scan:", len(todo), flush=True)
     start, done = time.time(), 0
+    last_save = start
+    from concurrent.futures import FIRST_COMPLETED, wait
     with ThreadPoolExecutor(workers) as ex:
-        it = iter(todo)
+        it, running = iter(todo), set()
         while True:
-            if budget_min and time.time() - start > budget_min * 60:
-                print("time budget reached", flush=True)
+            # keep every worker busy (no waiting for the slowest server of a batch)
+            while len(running) < workers * 2 and not (budget_min and time.time() - start > budget_min * 60):
+                e = next(it, None)
+                if e is None:
+                    break
+                running.add(ex.submit(server_signals, e, use_api))
+            if not running:
                 break
-            batch = [e for _, e in zip(range(workers * 10), it)]
-            if not batch:
-                break
-            for sig in ex.map(lambda e: server_signals(e, use_api), batch):
+            fin, running = wait(running, return_when=FIRST_COMPLETED)
+            for f in fin:
+                sig = f.result()
                 old[sig["name"]] = sig
                 done += 1
-            print(done, flush=True)
-            json.dump(old, open(out, "w"))
-    json.dump(old, open(out, "w"))
+            if time.time() - last_save > 300:  # checkpoint every 5 minutes, not after every batch
+                print(done, flush=True)
+                _save(old, out)
+                last_save = time.time()
+        if budget_min and time.time() - start > budget_min * 60:
+            print("time budget reached", flush=True)
+    _save(old, out)
     print("scanned:", done, "signals:", len(old))
 
 

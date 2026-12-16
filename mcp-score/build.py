@@ -114,8 +114,12 @@ def _event(e):
         return T(f"Scored under rules v{to}", f"改用规则 v{to} 评分")
     if t == "check_changed":
         en, zh = lab.get(e.get("check"), (e.get("check"), e.get("check")))
-        met = e.get("to") == "pass"
-        return T(f"{escape(en)}: {'met' if met else 'not met'}", f"{escape(zh)}：{'已满足' if met else '未满足'}")
+        st = str(e.get("to") or "").split(":")[0]
+        word = {"pass": ("met", "已满足"), "miss": ("not met", "未满足"), "partial": ("partly met", "部分满足"),
+                "na": ("not applicable", "不适用")}.get(st)
+        if not word:  # a check that did not complete is not history
+            return ""
+        return T(f"{escape(en)}: {word[0]}", f"{escape(zh)}：{word[1]}")
     names = {"repository_changed": ("Repository", "仓库"), "owner_changed": ("Repository owner", "仓库所有者"),
              "registry_status_changed": ("Registry status", "Registry 状态")}
     if t in names:

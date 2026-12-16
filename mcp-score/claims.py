@@ -15,7 +15,8 @@ Identity binding
 - Re-checked for each server on every scan. If the file is there but no longer names the server,
   the claim ends at once (withdrawn). If the file is gone, two scans at least 20 hours apart that
   confirm it is missing end the claim; a scan that cannot read it counts for nothing. A claim that
-  could not be re-checked for 72 hours is not shown until it is checked again.
+  could not be re-checked for 72 hours is not shown until it is checked again. All times are the
+  scan's own check time, and each scan counts once, so replaying an old scan changes nothing.
 - If the Registry entry later points to another repository, its id differs and the claim ends.
 - A claim never changes the Transparency Score, regular ranking or search order.
 
@@ -27,7 +28,9 @@ search order)
   and per Registry name, for life, whichever way it was claimed.
 - Order: the scan batch that first verified the claim (claims made before launch form the first
   batch); inside a batch, SHA256("synthfide-early-claim-v1|" + owner key); an owner's
-  alphabetically first server. Places are not settled on a run whose claim checks were incomplete.
+  alphabetically first server. Places are not settled on a run where more than 5% of the scanned
+  servers' claim files could not be read. The winning owner, repository id and name are stored with
+  the place for good.
 - awarded_total only grows and decides when the 500 places are full; places never reopen. If a
   claim ends, its label is removed for good.
 
@@ -95,39 +98,46 @@ def _end(rec, now, why):
 
 
 def update(ledger, registry_names, signals, now=None, eligible=None, active=None, psl=None, settle=True):
+    """Consume each server's newest scan once. Times come from the scan itself (signal checked_at),
+    so re-reading an old scan neither renews a claim nor counts another missing check."""
     now = now or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     for name in registry_names:
         sig = signals.get(name)
         if sig is None:
             continue
-        state, ident = check(name, sig)
+        seen = sig.get("checked_at") or now
         rec = ledger.get(name)
+        if rec and rec.get("seen_scan") and seen <= rec["seen_scan"]:
+            continue  # this scan was already counted
+        state, ident = check(name, sig)
         if state == "unknown":
             continue
+        if rec:
+            rec["seen_scan"] = seen
         if state == "ok":
             if rec and rec.get("active") and ident["kind"] == "github" and rec.get("kind") == "github" and \
                     (rec.get("repo_id"), rec.get("owner_id")) != (ident["repo_id"], ident["owner_id"]):
-                _end(rec, now, "identity changed")
+                _end(rec, seen, "identity changed")
                 continue
             if rec is None:
-                rec = ledger[name] = {"first_verified": now}
+                rec = ledger[name] = {"first_verified": seen, "seen_scan": seen}
             elif not rec.get("active"):
                 rec.pop("ended_at", None)
                 rec.pop("ended_why", None)
             rec.update(ident)
-            rec.update({"last_verified": now, "missing": 0, "active": True})
+            rec.update({"last_verified": seen, "missing": 0, "active": True})
             rec.pop("first_missing", None)
         elif rec and rec.get("active"):
             if state == "ineligible":
-                _end(rec, now, "fork")
+                _end(rec, seen, "fork")
                 continue
             if state == "withdrawn":
-                _end(rec, now, "withdrawn")
+                _end(rec, seen, "withdrawn")
                 continue
-            rec.setdefault("first_missing", now)
+            rec.setdefault("first_missing", seen)
             rec["missing"] = rec.get("missing", 0) + 1
-            if rec["missing"] >= LAPSE_AFTER and _hours(rec["first_missing"], now) >= LAPSE_MIN_HOURS:
-                _end(rec, now, "file removed")
+            if rec["missing"] >= LAPSE_AFTER and _hours(rec["first_missing"], seen) >= LAPSE_MIN_HOURS:
+                _end(rec, seen, "file removed")
     if settle:
         award_early(ledger, now, eligible, active, psl)
     return ledger
@@ -189,7 +199,7 @@ def award_early(ledger, now, eligible=None, active=None, psl=None):
     SHA256 of their key; an owner with several servers gets the alphabetically first one. Places are
     counted once: awarded_total never goes down, so a closed offer never reopens."""
     awarded_owners = {r.get("early_owner") or owner_key(r, psl) for r in ledger.values() if r.get("early_awarded")}
-    awarded_repos = {r["repo_id"] for r in ledger.values() if r.get("early_awarded") and r.get("repo_id")}
+    awarded_repos = {r.get("early_repo_id", r.get("repo_id")) for r in ledger.values() if r.get("early_awarded")} - {None}
     launch = (eligible or {}).get("taken_at", "") if isinstance(eligible, dict) else ""
     names_ok = set(eligible["names"]) if isinstance(eligible, dict) else None
     cands = {}
@@ -216,7 +226,10 @@ def award_early(ledger, now, eligible=None, active=None, psl=None):
         if r.get("repo_id") and r["repo_id"] in awarded_repos:
             continue
         awarded_owners.add(ok)
-        r.update({"early": True, "early_awarded": True, "early_owner": ok, "early_at": now, "early_no": len(awarded_owners)})
+        # The place is recorded for good with the identity that won it: a later change of repository or
+        # owner on this record can never free that owner or repository for a second place.
+        r.update({"early": True, "early_awarded": True, "early_owner": ok, "early_at": now, "early_no": len(awarded_owners),
+                  "early_repo_id": r.get("repo_id"), "early_name": n})
         if r.get("repo_id"):
             awarded_repos.add(r["repo_id"])
 
@@ -265,12 +278,13 @@ def main(ledger_path, reg_path, sig_path, psl_path=None):
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     snap_path = os.path.join(os.path.dirname(ledger_path) or ".", "early-snapshot.json")
     if not os.path.exists(snap_path):  # first run after launch: freeze who is eligible
-        json.dump({"taken_at": now, "names": sorted(names)}, open(snap_path, "w"))
+        json.dump({"taken_at": now, "names": sorted(active)}, open(snap_path, "w"))  # active entries at launch
     eligible = json.load(open(snap_path))
     psl = load_psl(psl_path) if psl_path and os.path.exists(psl_path) else None
-    # Settle places only when the claim checks of this run are complete enough.
-    checked = [check(n, signals[n])[0] for n in ledger if n in signals and ledger[n].get("active")]
-    settle = not checked or sum(1 for s in checked if s == "unknown") <= 0.05 * len(checked)
+    # Settle places only when this run's claim checks are complete enough: at most 5% of the scanned
+    # servers may have an unreadable claim file (network trouble), and at least one check must have run.
+    checked = [check(n, signals[n])[0] for n in names if n in signals]
+    settle = bool(checked) and sum(1 for s in checked if s == "unknown") <= 0.05 * len(checked)
     update(ledger, names, signals, now, eligible, active, psl, settle)
     json.dump(ledger, open(ledger_path, "w"), indent=1, sort_keys=True)
     e = early_status(ledger)

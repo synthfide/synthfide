@@ -20,7 +20,7 @@ import score as S
 from scan import MCP_WORDS, security_txt_ok
 
 sys.path.insert(0, os.path.join(os.path.dirname(os.path.abspath(__file__)), "tests"))
-from test_score import BANNED  # noqa: E402
+BANNED = S.BANNED
 
 U = "unknown"
 
@@ -227,6 +227,9 @@ def pick(results, n, seed):
     return out
 
 
+MIN_COMPARED = 100  # an audit that compared almost nothing must not pass
+
+
 def main(reg_path, sig_path, out_dir, n, seed):
     reg = {e["server"]["name"]: e for e in json.load(open(reg_path))}
     sig = json.load(open(sig_path))
@@ -278,7 +281,9 @@ def main(reg_path, sig_path, out_dir, n, seed):
     print("\n".join(lines[:12 + len(S.CHECKS)]))
     print(f"re-check: {agree} agree, {disagree} disagree ({rate:.1%}); invariant violations: {len(bad)}")
     print(f"ownership disagreements (zero tolerance): {len(critical)}")
-    if bad or rate > 0.05 or critical:
+    if total < MIN_COMPARED:
+        print(f"too few results compared ({total} < {MIN_COMPARED}): the audit proves nothing", flush=True)
+    if bad or rate > 0.05 or critical or total < MIN_COMPARED:
         sys.exit(1)
 
 

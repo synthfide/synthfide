@@ -410,9 +410,7 @@ class ScanSafety(unittest.TestCase):
 
 
 # Words that judge a project instead of describing a check result.
-BANNED = re.compile(r"\b(unsafe|insecure|untrusted|untrustworthy|abandoned|dead|scam|malicious|dangerous|risky|"
-                    r"bad|poor|failed|fails|failure|warning|suspicious|fake|broken)\b|不安全|不可信|已废弃|废弃|失败|危险|风险高|"
-                    r"可疑|虚假|骗|差劲|劣质", re.I)
+BANNED = S.BANNED  # one list, shared with the audit
 
 
 class Wording(unittest.TestCase):
@@ -656,6 +654,120 @@ class Regressions(unittest.TestCase):
         self.assertFalse(os.path.exists(stale))
         self.assertTrue(os.path.exists(os.path.join(d, "site", "a.jpg")))
 
+
+    # ---- found in the pre-launch review with GPT-6.3; each test reproduced the problem before the fix
+    def _csig(self, n, at, **kw):
+        g = dict(owner="alice", repo="tool", claim={"server": n}, fork=False, repo_id=1, owner_id=10)
+        g.update(kw)
+        return {"checked_at": at, "packages": [], "github": gh(**g)}
+
+    def test_old_scan_does_not_renew_or_count_twice(self):
+        n = "io.github.alice/tool"
+        L = C.update({}, [n], {n: self._csig(n, "2026-12-01T00:00:00Z")}, now="2026-12-01T00:00:00Z")
+        gone = self._csig(n, "2026-12-02T00:00:00Z", claim=None)
+        C.update(L, [n], {n: gone}, now="2026-12-02T00:00:00Z")
+        C.update(L, [n], {n: gone}, now="2026-12-05T00:00:00Z")  # the same scan read again days later
+        self.assertEqual(L[n]["missing"], 1)
+        self.assertTrue(L[n]["active"])
+        self.assertEqual(L[n]["last_verified"], "2026-12-01T00:00:00Z")
+        C.update(L, [n], {n: self._csig(n, "2026-12-01T00:00:00Z")}, now="2026-12-06T00:00:00Z")  # an older scan
+        self.assertEqual(L[n]["missing"], 1)
+
+    def test_claim_times_come_from_the_scan(self):
+        n = "io.github.alice/tool"
+        L = C.update({}, [n], {n: self._csig(n, "2026-12-01T03:00:00Z")}, now="2026-12-09T00:00:00Z")
+        self.assertEqual(L[n]["first_verified"], "2026-12-01T03:00:00Z")
+
+    def test_claim_never_adds_fields_that_score(self):  # claims used to get repository metadata outside the API budget
+        import scan
+        claim_doc = {"server": "io.github.a/b"}
+        meta = {"id": 1, "owner": {"id": 2}, "fork": False, "full_name": "a/b", "archived": True,
+                "pushed_at": "2020-01-01T00:00:00Z", "stargazers_count": 5}
+        self._patch(scan, repo_tree=lambda o, r: ("c", {"README.md", ".github/synthfide.json"}),
+                    http=lambda url, **k: (200, b"# b\n" + b"x" * 400),
+                    get_json=lambda url, **k: claim_doc if url.endswith("synthfide.json") else meta)
+        old = scan._api["left"]
+        scan._api["left"] = 0
+        self.addCleanup(lambda: scan._api.__setitem__("left", old))
+        s = scan.github_signals("a", "b", None, True, "io.github.a/b")
+        self.assertEqual((s["repo_id"], s["owner_id"]), (1, 2))
+        self.assertEqual((s["archived"], s["pushed_at"]), (scan.UNKNOWN, scan.UNKNOWN))
+        self.assertNotIn("stars", s)
+
+    def test_early_place_stays_bound_to_the_winning_repository(self):
+        n, m = "io.github.alice/tool", "io.github.alice/other"
+        L = C.update({}, [n], {n: self._csig(n, "2026-12-01T00:00:00Z")}, now="2026-12-01T00:00:00Z")
+        self.assertTrue(L[n]["early"])
+        L[n]["repo_id"] = 555  # the record later points at another repository
+        C.update(L, [m], {m: self._csig(m, "2026-12-02T00:00:00Z", repo="other", repo_id=1, owner_id=77)},
+                 now="2026-12-02T00:00:00Z")
+        self.assertFalse(L[m].get("early"))  # repository 1 already won a place
+        self.assertEqual(L[n]["early_repo_id"], 1)
+
+    def test_unreadable_readme_is_pending_not_too_short(self):
+        r = S.evaluate(entry(packages=NPM), {"packages": [npm_sig()],
+                                             "github": gh(readme_bytes=None, readme_has_setup=S.U)}, now=NOW)
+        self.assertEqual(r["status"]["docs"], S.U)
+
+    def test_package_check_in_progress_is_pending(self):
+        two = NPM + [{"registryType": "pypi", "identifier": "tool", "version": "1.0.0"}]
+        r = S.evaluate(entry(packages=two), {"packages": [npm_sig(exists=False), npm_sig(type="pypi", exists=S.U)],
+                                             "github": gh()}, now=NOW)
+        self.assertEqual(r["status"]["distribution"], S.U)
+
+    def test_future_dates_are_not_maintenance_evidence(self):
+        e = entry(packages=NPM, updated="2023-01-01T00:00:00Z")
+        r = S.evaluate(e, {"packages": [npm_sig(last_release="2099-01-01T00:00:00Z")],
+                           "github": gh(pushed_at="2023-01-01T00:00:00Z")}, now=NOW)
+        self.assertEqual(r["evidence"]["recent"], "2023-01-01")
+
+    def test_naive_dates_do_not_crash(self):
+        r = S.evaluate(entry(packages=NPM, updated="2026-12-01T00:00:00"), {"packages": [npm_sig()], "github": gh()}, now=NOW)
+        self.assertEqual(r["status"]["recent"], "pass")
+
+    def test_history_verify_checks_the_events_file(self):
+        d = tempfile.mkdtemp()
+        reg, sig = [entry(packages=NPM)], {"io.github.alice/tool": {"github": gh(), "packages": [npm_sig()]}}
+        Hs.update(d, reg, sig, "2026-12-03", NOW)
+        self.assertEqual(Hs.verify(d), [])
+        with open(os.path.join(d, "events.jsonl"), "a") as f:
+            f.write(json.dumps({"date": "2026-12-03", "server": "x", "type": "first_seen", "score": 1}) + "\n")
+        self.assertTrue(any("events differ" in p for p in Hs.verify(d)))
+        open(os.path.join(d, "manifest.jsonl"), "w").close()
+        self.assertEqual(Hs.verify(d), ["manifest empty"])
+
+    def test_unfinished_checks_are_not_history(self):
+        prev = {"s": {"rules": "1", "score": 90, "status": {"docs": "pass"}}}
+        cur = {"s": {"rules": "1", "score": 90, "status": {"docs": S.U}}}
+        self.assertEqual(Hs.diff(prev, cur, "2026-12-03"), [])
+        self.assertEqual(build._event({"type": "check_changed", "check": "docs", "to": S.U}), "")
+        self.assertIn("partly met", build._event({"type": "check_changed", "check": "recent", "to": "partial:7"}))
+
+    def test_backdated_history_is_scored_as_of_that_date(self):
+        d = tempfile.mkdtemp()
+        reg = [entry(packages=NPM, updated="2026-01-01T00:00:00Z")]
+        sig = {"io.github.alice/tool": {"github": gh(pushed_at="2026-01-01T00:00:00Z"),
+                                        "packages": [npm_sig(last_release="2026-01-01T00:00:00Z")]}}
+        Hs.update(d, reg, sig, "2026-02-01")
+        snap = Hs._read_gz(os.path.join(d, "snapshots", "2026-02-01.json.gz"))
+        self.assertEqual(snap["servers"]["io.github.alice/tool"]["status"]["recent"], "pass")
+
+    def test_audit_with_too_few_comparisons_fails(self):
+        import audit
+        self.assertGreaterEqual(audit.MIN_COMPARED, 50)
+        self.assertIs(audit.BANNED, S.BANNED)  # the audit no longer imports the tests
+
+    def test_card_does_not_say_all_met_while_checks_run(self):
+        import card
+        r = S.evaluate(entry(packages=NPM), {"packages": [npm_sig()], "github": gh(security_file=S.U)}, now=NOW)
+        d = card.card_data(r, "en")
+        self.assertEqual(d["gain"], 0)
+        self.assertGreater(d["pending"], 0)
+        src = open(os.path.join(os.path.dirname(HERE), "card.py")).read()
+        self.assertIn('T["run"] if d.get("pending")', src)
+        js = open(os.path.join(os.path.dirname(HERE), "static", "mcp.js")).read()
+        self.assertIn("r.pending", js)
+        self.assertNotIn("24 hours", js)
 
 class HiddenRules(unittest.TestCase):
     """Rules nobody wrote down, checked on many random cases (property tests)."""
