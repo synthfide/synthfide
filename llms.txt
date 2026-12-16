@@ -22,3 +22,4 @@ Synthfide is a proposed non-custodial reputation layer for AI agents using x402 
 ## Documentation
 - [README](https://github.com/synthfide/synthfide/blob/main/README.md)
 - [Integration preview](https://github.com/synthfide/synthfide/blob/main/docs/integration.md)
+- [X (@synthfide)](https://x.com/synthfide)

@@ -12,7 +12,7 @@
 **为互相付费的 AI 代理设计的信誉层。**
 面向非托管的 x402 支付场景，初期计划支持 Base 网络上的 USDC。目前正在开发中。
 
-[接入方案预览](docs/integration.md) · [官网](https://synthfide.com)
+[接入方案预览](docs/integration.md) · [官网](https://synthfide.com) · [X：@synthfide](https://x.com/synthfide)
 
 > **项目状态：上线前概念预览。**
 > Synthfide 正在开发中。目前尚未开放 API、MCP 服务器、卖家注册、评价系统、退款服务或智能合约。本文介绍的功能、接口与定价均为拟议方案，可能调整。
