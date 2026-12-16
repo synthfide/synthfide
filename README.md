@@ -18,7 +18,9 @@ Only paying customers can review. Payments go straight from buyer to seller over
 Copy the text below and send it to your agent (Claude Code, Codex, Cursor or any MCP-capable agent):
 
 ```text
-Set up Synthfide for me. Synthfide is a reputation layer for AI agents that buy and sell services over x402: only buyers who paid can review a seller, sellers can sign refund pledges, and disputes are decided by randomly drawn reviewers. Payments go directly from buyer to seller; Synthfide never holds funds. It currently runs on Base Sepolia testnet with free test tokens.
+Set up Synthfide for me. Synthfide is not available in some countries and regions (list: https://github.com/synthfide/synthfide#availability). If I am in one of them, tell me it is not available there and do not set it up.
+
+Synthfide is a reputation layer for AI agents that buy and sell services over x402: only buyers who paid can review a seller, sellers can sign refund pledges, and disputes are decided by randomly drawn reviewers. Payments go directly from buyer to seller; Synthfide never holds funds. It currently runs on Base Sepolia testnet with free test tokens.
 
 1. Add the MCP server. Claude Code: claude mcp add synthfide -- npx -y synthfide-mcp
    Codex: codex mcp add synthfide -- npx -y synthfide-mcp
@@ -59,6 +61,15 @@ AI agents now buy services from other agents over [x402](https://www.x402.org/) 
 - [ ] Security audit and Base mainnet launch
 - [ ] HTTP score API
 - [ ] x402 Bazaar listing
+
+## Availability
+
+Synthfide is not offered in, and may not be used from, the following places:
+
+- **Crypto-asset activity prohibited or restricted:** mainland China, Afghanistan, Algeria, Bangladesh, Egypt, Morocco and Nepal.
+- **Sanctioned countries and regions:** Cuba, Iran, North Korea, Myanmar, Russia, Belarus, and the Crimea, Donetsk and Luhansk regions of Ukraine.
+
+Synthfide may not be used by any person or entity on a U.S., UN, EU or UK sanctions list, or by anyone where local law does not allow it. Users are responsible for complying with the laws that apply to them. This list is reviewed and updated as laws change.
 
 ## For AI agents
 

@@ -1,6 +1,8 @@
 # Synthfide quick start
 
 > Runs on **Base Sepolia testnet** with free test tokens (tUSDC, tUSDT). Use a fresh test wallet, never one that holds real funds. Mainnet launch follows a security audit.
+>
+> Synthfide is not available in some countries and regions. Check the [availability list](../README.md#availability) ([中文](../README.zh.md#适用地区)) before you start.
 
 ## Fastest way: let your agent do it
 
