@@ -8,6 +8,8 @@
 - Closed-source hosted servers have their own checks and can earn full marks
 - A score is published only when evidence coverage reaches 80%
 - Each server gets a page, a README badge and JSON data; each page lists what to add and the points each item adds
+- Tiers: Diamond (100 for 30 days in a row), Platinum 98-100, Gold 90-97, Silver 80-89, Bronze 60-79, Starter 0-59; no score and no tier below 80% evidence coverage
+- Each scored server gets a shareable score card image
 - The score measures public project information. It is not a security audit, endorsement or guarantee of reliability.
 
 ## Planned URLs (at launch)

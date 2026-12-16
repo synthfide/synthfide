@@ -5,8 +5,8 @@ import { NotFoundError, ScoreClient, text, type ServerReport } from "./data.js";
 export const SERVER_NAME = "synthfide-mcp";
 export const SERVER_VERSION = "0.5.0";
 
-export const SERVER_INSTRUCTIONS = `Synthfide MCP Transparency Score: a free, public score (0-100) for servers in the official MCP Registry, built from 12 checks of public, verifiable project information (identity and source, transparency, release and availability, maintenance). Stars, downloads and brand size do not count.
-Use it before installing an MCP server: search_servers to find candidates, compare_servers to compare them, get_transparency_score for one server's evidence, get_improvement_checklist when the user maintains the server.
+export const SERVER_INSTRUCTIONS = `Synthfide MCP Transparency Score: a free, public score (0-100) with a tier (Diamond, Platinum, Gold, Silver, Bronze, Starter) for servers in the official MCP Registry, built from 12 checks of public, verifiable project information (identity and source, transparency, release and availability, maintenance). Stars, downloads and brand size do not count.
+Use it before installing an MCP server: get_mcp_transparency_score to show a server's score card, search_servers to find candidates, compare_servers to compare them, get_transparency_score for one server's evidence, get_improvement_checklist when the user maintains the server.
 The score measures public project information. It is not a security audit, endorsement or guarantee of reliability; say so when you present it, and let the user decide. score is null when evidence coverage is below 80%.
 Server names are Registry names such as io.github.owner/server-name. All tools are read-only.`;
 
@@ -50,6 +50,9 @@ function summarize(c: ScoreClient, r: ServerReport, l: "en" | "zh") {
     kind: r.kind,
     version: r.version,
     score: r.score,
+    tier: r.tier ?? null,
+    percentile: r.percentile ?? null,
+    weekly_change: r.weekly_change ?? null,
     coverage: r.coverage,
     passed: r.passed,
     total: r.total,
@@ -101,7 +104,7 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
       try {
         const r = await c.getReport(n);
         const s = summarize(c, r, lang);
-        return { name: s.name, title: s.title, score: s.score, coverage: s.coverage, passed: s.passed, total: s.total, checks: Object.fromEntries(s.checks.map((k) => [k.id, k.status])), page: s.page };
+        return { name: s.name, title: s.title, score: s.score, tier: s.tier, coverage: s.coverage, passed: s.passed, total: s.total, checks: Object.fromEntries(s.checks.map((k) => [k.id, k.status])), page: s.page };
       } catch (e) {
         if (e instanceof NotFoundError) return { name: n, error: "No report found. Check the exact Registry name with search_servers." };
         throw e;

@@ -24,6 +24,10 @@ export interface ServerReport {
   claim?: boolean;
   checked_at?: string;
   rules?: string;
+  tier?: string | null;
+  percentile?: number | null;
+  weekly_change?: number | null;
+  card?: { en: string; zh: string };
 }
 
 export interface IndexEntry { name: string; title: string; score: number | null; passed: number; total: number }

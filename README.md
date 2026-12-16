@@ -70,6 +70,19 @@ AI agents now pick and install MCP servers, and soon they will buy services from
 
 Score = points earned ÷ points of completed, applicable checks × 100. Checks that could not be completed never count against a project; they are shown as pending, and 100 is shown only when every applicable check is verified. Claiming a page, paying for any Synthfide service and adding the badge never change a score.
 
+### Tiers
+
+| Tier | Score |
+|---|---|
+| Diamond | 100 on every daily record for 30 days in a row (same rules version) |
+| Platinum | 98–100 |
+| Gold | 90–97 |
+| Silver | 80–89 |
+| Bronze | 60–79 |
+| Starter | 0–59 |
+
+Every scored server also gets a shareable score card. With less than 80% of the checks complete there is no score and no tier yet; the card shows "Score pending". Score cards say: transparency only, not a security certification.
+
 ## For AI agents: the MCP server
 
 [`mcp-server/`](mcp-server/) contains `synthfide-mcp` 0.5, a read-only MCP server with five tools: `get_mcp_transparency_score` (score card image), `search_servers`, `get_transparency_score`, `compare_servers` and `get_improvement_checklist`. It is released to npm together with the Transparency Score.
