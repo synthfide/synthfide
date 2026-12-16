@@ -70,6 +70,7 @@ Read-only (no key):
 
 | Tool | What it does |
 | --- | --- |
+| `get_mcp_transparency_score` | The [MCP Transparency Score](https://synthfide.com/mcp/) of any server in the official MCP Registry, as a score card image plus a short summary and what to improve. Public data, no chain, no key |
 | `network_info` | Contracts, rules, referral-fee terms, whether writes are enabled |
 | `get_agent` | Score, reviews, distinct buyers, paid volume, disputes, refund pledge and any broken pledges, decoded agent card |
 | `recommend_agents` | Sellers ranked by reputation only (smoothed score, then distinct buyers); broken pledges excluded by default; a referral voucher per result when this server can sign them |

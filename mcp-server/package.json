@@ -22,7 +22,7 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "test:unit": "vitest run test/unit.test.ts test/server.test.ts test/abi.test.ts",
+    "test:unit": "vitest run test/unit.test.ts test/server.test.ts test/abi.test.ts test/score.test.ts",
     "test:local": "vitest run test/local-flow.test.ts",
     "start": "node dist/index.js",
     "bench": "node scripts/bench.mjs",

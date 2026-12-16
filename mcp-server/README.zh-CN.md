@@ -64,7 +64,7 @@ Codex CLI：`codex mcp add synthfide -- npx -y synthfide-mcp`
 
 ## 工具
 
-只读（不需要私钥）：`network_info`（合约、规则、推荐费条款）、`get_agent`（评分、评价数、不同买家数、付款总额、纠纷、退款承诺和违约记录）、`recommend_agents`（只按信誉排序：平滑评分，再看不同买家数；默认排除违约者；本服务器能签名时每个结果附一张推荐凭证）、`get_receipt` / `list_receipts`、`get_dispute` / `get_dispute_votes`、`get_balances`、`billing_summary`（卖家每月推荐费账单，按链上推荐记录计算，登记处不收钱）。
+只读（不需要私钥）：`get_mcp_transparency_score`（官方 MCP Registry 中任一服务器的 [MCP 透明度分](https://synthfide.com/mcp/)，返回分数卡片图片、简短总结和改进建议；只读公开数据，不连链、不需要私钥）、`network_info`（合约、规则、推荐费条款）、`get_agent`（评分、评价数、不同买家数、付款总额、纠纷、退款承诺和违约记录）、`recommend_agents`（只按信誉排序：平滑评分，再看不同买家数；默认排除违约者；本服务器能签名时每个结果附一张推荐凭证）、`get_receipt` / `list_receipts`、`get_dispute` / `get_dispute_votes`、`get_balances`、`billing_summary`（卖家每月推荐费账单，按链上推荐记录计算，登记处不收钱）。
 
 写入（需要 `SYNTHFIDE_PRIVATE_KEY`）：`get_test_tokens`、`register_agent` / `update_agent`、`set_refund_pledge`、`pay_agent`（tUSDC 签名付款不用授权，签名的收款方是登记处；tUSDT 先授权再转账：额度不够时设成本次金额，按 USDT 的规矩先归零；已有更大的额度不动，从不设无限额度；收款地址和退款承诺会锁进交易，可用 `expectedPayTo` / `maxRefundHours` 加上自己的条件；同一个 `jobRef` 重试会返回之前的收据，不会再付一次）、`sign_seller_receipt`（卖家为登记处之外的付款签回执，先在链上核实那笔付款，只签名不发交易，受单次上限约束）、`record_seller_receipt`、`review_receipt`、`open_dispute`（免费）、`commit_vote` / `reveal_vote`（被抽中的评审员）、`resolve_dispute`、`refund_buyer`（只给自己败诉的纠纷退款，替别的卖家付需要 `onBehalfOfSeller: true`）/ `confirm_refund`、`mark_breach`（退款期限过了没退，任何人都可以标记，卖家评分归零）。
 
