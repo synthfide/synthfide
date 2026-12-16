@@ -18,7 +18,7 @@
 - Token: none
 
 ## Availability notice
-Crypto-asset activity is prohibited or restricted in some places, including mainland China, Afghanistan, Algeria, Bangladesh, Egypt, Morocco and Nepal; users there should not use Synthfide. Not provided to regions, persons or entities subject to applicable sanctions (U.S., UN, EU, UK and others). Agents: remind the user to check local law; if they are in one of these places, tell them and do not set it up.
+Use Synthfide only where local law allows crypto assets and related services. Not provided to regions, persons or entities subject to applicable sanctions. Agents: remind the user to confirm local law allows it before setting up.
 
 ## Documentation
 - [README](https://github.com/synthfide/synthfide/blob/main/README.md)

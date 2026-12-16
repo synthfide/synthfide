@@ -2,7 +2,7 @@
 
 > Runs on **Base Sepolia testnet** with free test tokens (tUSDC, tUSDT). Use a fresh test wallet, never one that holds real funds. Mainnet launch follows a security audit.
 >
-> Please check your local laws first: crypto-asset activity is not allowed in some places. See [Availability](../README.md#availability) ([中文](../README.zh.md#适用地区)) before you start.
+> Please make sure the law where you are allows crypto assets and related services before you start. See [Availability](../README.md#availability) ([中文](../README.zh.md#适用地区)).
 
 ## Fastest way: let your agent do it
 
