@@ -157,20 +157,6 @@ def verify(hdir):
     return bad
 
 
-def weekly_delta(hdir, name, today=None):
-    """Score change against the snapshot 7 days back, or None (no comparable record or rules changed)."""
-    from datetime import date as D, timedelta
-    t = D.fromisoformat(today) if today else datetime.now(timezone.utc).date()
-    old = _read_gz(os.path.join(hdir, "snapshots", f"{(t - timedelta(days=7)).isoformat()}.json.gz"))
-    new = _read_gz(os.path.join(hdir, "latest.json.gz"))
-    if not old or not new:
-        return None
-    a, b = old["servers"].get(name), new.get(name)
-    if not a or not b or a.get("rules") != b.get("rules"):
-        return None
-    return b["score"] - a["score"]
-
-
 def context(hdir, today=None, days=None):
     """For every server in the newest snapshot: weekly score change (or None) and the number of
     consecutive daily records at 100 under the current rules (or None when there is no history)."""
@@ -203,16 +189,18 @@ def context(hdir, today=None, days=None):
     return out
 
 
-def server_events(hdir, name, limit=20):
-    out = []
+def events_by_server(hdir, limit=12):
+    """Newest events per server (oldest first within each list), read in one pass."""
+    from collections import defaultdict, deque
+    out = defaultdict(lambda: deque(maxlen=limit))
     try:
         with open(os.path.join(hdir, "events.jsonl"), encoding="utf-8") as f:
-            for l in f:
-                if f'"server": {json.dumps(name, ensure_ascii=False)}' in l:
-                    out.append(json.loads(l))
+            for line in f:
+                e = json.loads(line)
+                out[e["server"]].append(e)
     except FileNotFoundError:
         pass
-    return out[-limit:]
+    return {k: list(v) for k, v in out.items()}
 
 
 if __name__ == "__main__":

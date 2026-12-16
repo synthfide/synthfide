@@ -86,3 +86,6 @@ a.pill{text-decoration:none}
 .earlyfull{margin:18px 0;padding:14px 16px;border-radius:12px;background:#EEF3FF;color:#1D4ED8;font-weight:600}
 .steps{padding-left:20px;line-height:1.7}.steps li{margin:6px 0}
 .scard{width:100%;height:auto;border-radius:12px;box-shadow:0 10px 30px rgba(15,40,120,.25)}
+.hist ul{list-style:none;padding:0;margin:8px 0}
+.hist li{padding:4px 0}
+.hist time{opacity:.6;font-family:var(--mono,monospace);margin-right:8px;font-size:.9em}

@@ -463,9 +463,9 @@ class History(unittest.TestCase):
         self.sig["io.github.alice/tool"]["github"]["security_file"] = None
         Hs.update(self.d, self.reg, self.sig, "2026-12-10", self.NOW)
         self.assertEqual(Hs.verify(self.d), [])
-        types = [e["type"] for e in Hs.server_events(self.d, "io.github.alice/tool")]
+        types = [e["type"] for e in Hs.events_by_server(self.d)["io.github.alice/tool"]]
         self.assertEqual(types, ["first_seen", "score_changed", "check_changed"])
-        self.assertLess(Hs.weekly_delta(self.d, "io.github.alice/tool", "2026-12-10"), 0)
+        self.assertLess(Hs.context(self.d)["io.github.alice/tool"]["delta"], 0)
 
     def test_same_day_runs_once(self):
         Hs.update(self.d, self.reg, self.sig, "2026-12-03", self.NOW)
@@ -481,7 +481,7 @@ class History(unittest.TestCase):
 
     def test_no_delta_without_week_of_history(self):
         Hs.update(self.d, self.reg, self.sig, "2026-12-09", self.NOW)
-        self.assertIsNone(Hs.weekly_delta(self.d, "io.github.alice/tool", "2026-12-10"))
+        self.assertIsNone(Hs.context(self.d)["io.github.alice/tool"]["delta"])
 
 
     def test_context_streak_and_delta(self):
@@ -556,6 +556,235 @@ class Cards(unittest.TestCase):
         self.assertIn("不构成安全认证", card.TXT["zh"]["brand"])
         for lang in ("en", "zh"):
             self.assertIsNone(BANNED.search(" ".join(card.TXT[lang].values())))
+
+
+class Regressions(unittest.TestCase):
+    """One test per problem found and fixed before launch, so none can come back unnoticed."""
+
+    def _patch(self, mod, **kw):
+        old = {k: getattr(mod, k) for k in kw}
+        for k, v in kw.items():
+            setattr(mod, k, v)
+        self.addCleanup(lambda: [setattr(mod, k, v) for k, v in old.items()])
+
+    def test_docs_page_must_mention_mcp(self):  # a generic landing page used to count as MCP documentation
+        import scan
+        self._patch(scan, http=lambda url, **k: (200, b"<html>Welcome to our product</html>"))
+        self.assertFalse(scan.site_signals({"websiteUrl": "https://example.com/", "remotes": []})["docs_ok"])
+        self._patch(scan, http=lambda url, **k: (200, b"<html>Add our MCP server to Claude</html>"))
+        self.assertTrue(scan.site_signals({"websiteUrl": "https://example.com/", "remotes": []})["docs_ok"])
+
+    def test_security_policy_spellings(self):  # SECURITY.MD (upper-case extension) was missed
+        import scan
+        self._patch(scan, repo_tree=lambda o, r: ("abc", {"README.md", "SECURITY.MD", "LICENSE"}))
+        self._patch(scan, http=lambda url, **k: (200, b"# Tool\nnpx tool"), get_json=lambda url, **k: None)
+        self.assertEqual(scan.github_signals("a", "b", None, False, "io.github.a/b")["security_file"], "SECURITY.MD")
+
+    def test_private_repository_is_not_probed_file_by_file(self):  # used to send dozens of requests per missing repo
+        import scan
+        calls = []
+        self._patch(scan, repo_tree=lambda o, r: None, http=lambda url, **k: calls.append(url) or (404, b""),
+                    get_json=lambda url, **k: calls.append(url))
+        s = scan.github_signals("a", "gone", None, False, "io.github.a/gone")
+        self.assertEqual(calls, [])
+        self.assertFalse(s["public"])
+        self.assertIsNone(s["readme"])
+
+    def test_network_trouble_is_unknown_not_missing(self):
+        import scan
+        self._patch(scan, repo_tree=lambda o, r: scan.UNKNOWN, http=lambda url, **k: (0, b""), get_json=lambda url, **k: scan.UNKNOWN)
+        s = scan.github_signals("a", "b", None, False, "io.github.a/b")
+        self.assertEqual((s["readme"], s["license_file"], s["claim"]), (scan.UNKNOWN,) * 3)
+
+    def test_pending_points_never_lower_a_score(self):  # pending checks used to count as 0
+        full = S.evaluate(entry(packages=NPM), {"packages": [npm_sig()], "github": gh()})
+        part = S.evaluate(entry(packages=NPM), {"packages": [npm_sig()], "github": gh(security_file="unknown")})
+        self.assertGreaterEqual(part["score"], full["score"] - 1)  # at most capped at 99, never dragged down
+        self.assertLessEqual(part["score"], 99)
+
+    def test_audit_flags_100_with_pending_checks(self):  # replaced the retired 80-point cap invariant
+        import audit
+        r = S.evaluate(entry(packages=NPM), {"packages": [npm_sig()], "github": gh()})
+        self.assertEqual(audit.invariants([r]), [])
+        self.assertTrue(audit.invariants([dict(r, score=100, pending=5)]))
+
+    def test_audit_workflow_rebases_before_pushing(self):  # two audit runs used to collide on push
+        wf = open(os.path.join(os.path.dirname(HERE), "..", ".github", "workflows", "mcp-score-audit.yml"), encoding="utf-8").read()
+        self.assertRegex(wf, r"git pull[^\n]*--rebase[^\n]*&& git push")
+
+    def test_site_script_has_no_undefined_lang_helper(self):  # mcp.js called lang() outside its scope
+        js = open(os.path.join(os.path.dirname(HERE), "static", "mcp.js"), encoding="utf-8").read()
+        page = js[js.index('var sec=document.querySelector(".srv")'):]  # server-page script: lang() is not in scope there
+        self.assertNotRegex(page, r"(?<![\w.])lang\(\)")
+
+    def test_scene_rendering_settings(self):  # glass rendered white, canvas overflowed at DPR 2, ACES shifted blue to purple
+        h = open(os.path.join(os.path.dirname(HERE), "card3d.html"), encoding="utf-8").read()
+        self.assertIn("NeutralToneMapping", h)
+        self.assertIn("scene.background = bg", h)  # background painted inside WebGL so glass refracts it
+        self.assertIn("width:1200px!important;height:630px!important", h)
+
+    def test_semi_transparent_card_text_is_blended(self):  # card text alpha was ignored on RGB pictures
+        import card
+        from PIL import Image
+        img = Image.new("RGB", (300, 60), (0, 0, 0))
+        card.draw_text(img, 5, 5, "MMMM", 40, 700, "#ffffff", alpha=0.5)
+        self.assertLess(max(p[0] for p in img.getdata()), 140)
+
+    def test_card_digits_are_tabular(self):  # proportional digits made card numbers wider than the design
+        import card
+        if card.TNUM is None:
+            self.skipTest("Raqm layout engine not installed")
+        self.assertAlmostEqual(card.text_width("95", 250, 700, -18.75), 280.5, delta=1)
+
+    def test_early_claim_numbers_follow_award_order(self):
+        sig = lambda o, i: {"github": gh(owner=o, repo="r", claim={"server": f"io.github.{o}/r"}, repo_id=i, owner_id=1000 + i, fork=False,
+                                         full_name=f"{o}/r")}
+        names = [f"io.github.o{i}/r" for i in range(5)]
+        L = C.update({}, names, {n: sig(f"o{i}", i) for i, n in enumerate(names)})
+        nos = sorted(r["early_no"] for r in L.values() if r.get("early"))
+        self.assertEqual(nos, list(range(1, len(nos) + 1)))
+
+    def test_card_cache_drops_stale_versions(self):
+        import card
+        from PIL import Image
+        d = tempfile.mkdtemp()
+        scene = os.path.join(d, "s.png"); Image.new("RGB", (1200, 630), (20, 20, 20)).save(scene)
+        stale = os.path.join(d, "cache", "a", "en-old.jpg"); os.makedirs(os.path.dirname(stale)); open(stale, "w").write("x")
+        data = card.card_data(S.evaluate(entry(packages=NPM), {"packages": [npm_sig()], "github": gh()}), "en")
+        json.dump([[data, scene, os.path.join(d, "cache", "a", "en-new.jpg"), os.path.join(d, "site", "a.jpg")]], open(os.path.join(d, "cards.json"), "w"))
+        self.assertEqual(card.compose_all(d, workers=1), 0)
+        self.assertFalse(os.path.exists(stale))
+        self.assertTrue(os.path.exists(os.path.join(d, "site", "a.jpg")))
+
+
+class HiddenRules(unittest.TestCase):
+    """Rules nobody wrote down, checked on many random cases (property tests)."""
+    N = 400
+
+    def rnd_case(self, rng):
+        files = {k: rng.choice([None, "unknown", v]) for k, v in
+                 (("readme", "README.md"), ("license_file", "LICENSE"), ("security_file", "SECURITY.md"), ("changelog_file", "CHANGELOG.md"))}
+        g = gh(readme_has_setup=rng.choice([True, False, None]), archived=rng.choice([False, True, "unknown"]),
+               pushed_at=rng.choice(["2026-12-01T00:00:00Z", "2025-01-01T00:00:00Z", "unknown"]), **files)
+        p = npm_sig(exists=rng.choice([True, False, "unknown"]), versions=rng.choice([1, 3]), license=rng.choice(["MIT", None]))
+        return entry(packages=NPM, status=rng.choice(["active", "deprecated"])), {"packages": [p], "github": g}
+
+    def test_score_range_and_meaning_of_100(self):
+        import random
+        rng = random.Random(1)
+        for _ in range(self.N):
+            r = S.evaluate(*self.rnd_case(rng))
+            if r["score"] is None:
+                self.assertLess(r["coverage"], 0.8)
+                continue
+            self.assertTrue(0 <= r["score"] <= 100)
+            if r["score"] == 100:
+                self.assertEqual(r["pending"], 0)
+                self.assertTrue(all(v in ("pass", "na") for v in r["status"].values()))
+
+    def test_finding_a_file_never_lowers_the_score(self):
+        # Only "not found" -> "found". Finishing a pending check may lower a score (the pending
+        # points were left out, not counted as met): counterexample found here, by design.
+        import random
+        rng = random.Random(2)
+        for _ in range(self.N):
+            e, sg = self.rnd_case(rng)
+            k = rng.choice(["readme", "license_file", "security_file", "changelog_file"])
+            if sg["github"][k] is not None:
+                continue
+            before = S.evaluate(e, sg)
+            sg2 = json.loads(json.dumps(sg)); sg2["github"][k] = {"readme": "README.md", "license_file": "LICENSE",
+                                                                  "security_file": "SECURITY.md", "changelog_file": "CHANGELOG.md"}[k]
+            after = S.evaluate(e, sg2)
+            if before["score"] is not None and after["score"] is not None:
+                self.assertGreaterEqual(after["score"], before["score"], (k, sg["github"][k]))
+
+    def test_tips_only_for_checks_not_met_and_never_past_100(self):
+        import random
+        rng = random.Random(3)
+        for _ in range(self.N):
+            r = S.evaluate(*self.rnd_case(rng))
+            for tip in r["tips"]:
+                self.assertNotEqual(r["status"][tip["id"]], "pass")
+            if r["score"] is not None:
+                import card
+                self.assertLessEqual(r["score"] + card.gain(r), 100)
+
+    def test_tier_and_percentile_never_go_down_as_score_goes_up(self):
+        import card
+        order = ["starter", "bronze", "silver", "gold", "platinum", "diamond"]
+        scores = sorted(__import__("random").Random(4).randint(0, 100) for _ in range(500))
+        prev_t, prev_p = -1, -1
+        for s in range(101):  # the list always holds the server's own score, so nobody is "higher than 100%"
+            ti, p = order.index(S.tier(s)), card.percentile(s, sorted(scores + [s]))
+            self.assertGreaterEqual(ti, prev_t); self.assertGreaterEqual(p, prev_p)
+            self.assertTrue(0 <= p < 100)
+            prev_t, prev_p = ti, p
+        self.assertNotEqual(S.tier(99, 999), "diamond")
+
+    def test_score_does_not_depend_on_registry_order_or_repeats(self):
+        import random
+        rng = random.Random(5)
+        cases = [self.rnd_case(rng) for _ in range(50)]
+        a = [json.dumps(S.evaluate(e, s), sort_keys=True) for e, s in cases]
+        b = [json.dumps(S.evaluate(e, s), sort_keys=True) for e, s in cases]
+        self.assertEqual(a, b)
+
+    def test_early_places_only_grow_are_capped_and_unique(self):
+        import random
+        rng = random.Random(6)
+        names = [f"io.github.o{i % 40}/s{i}" for i in range(120)]
+        sigs = {n: {"github": gh(owner=n.split("/")[0][10:], repo=n.split("/")[1], claim={"server": n}, repo_id=i,
+                                 owner_id=1000 + int(n.split("/")[0][11:]), fork=False)} for i, n in enumerate(names)}
+        L, prev = {}, 0
+        old = C.EARLY_LIMIT
+        C.EARLY_LIMIT = 25
+        try:
+            for step in range(12):
+                live = [n for n in names if rng.random() > 0.2]
+                C.update(L, live, {n: sigs[n] for n in live})
+                st = C.early_status(L)
+                self.assertGreaterEqual(st["awarded_total"], prev)
+                self.assertLessEqual(st["awarded_total"], 25)
+                prev = st["awarded_total"]
+                owners = [r["early_owner"] for r in L.values() if r.get("early_awarded")]
+                self.assertEqual(len(owners), len(set(owners)))
+        finally:
+            C.EARLY_LIMIT = old
+
+    def test_early_award_does_not_depend_on_input_order(self):
+        names = [f"io.github.o{i}/s" for i in range(30)]
+        sig = lambda n, i: {"github": gh(owner=n.split("/")[0][10:], repo="s", claim={"server": n}, repo_id=i, owner_id=500 + i, fork=False)}
+        old = C.EARLY_LIMIT
+        C.EARLY_LIMIT = 10
+        try:
+            a = C.update({}, names, {n: sig(n, i) for i, n in enumerate(names)}, now="2026-12-16T00:00:00Z")
+            rev = list(reversed(list(enumerate(names))))
+            b = C.update({}, [n for _, n in rev], {n: sig(n, i) for i, n in rev}, now="2026-12-16T00:00:00Z")
+        finally:
+            C.EARLY_LIMIT = old
+        pick = lambda L: sorted(n for n, r in L.items() if r.get("early"))
+        self.assertEqual(pick(a), pick(b))
+
+    def test_history_events_explain_every_change(self):
+        import random
+        rng = random.Random(7)
+        d = tempfile.mkdtemp()
+        reg = [entry(name=f"io.github.alice/t{i}", packages=NPM) for i in range(20)]
+        prev = None
+        for day in range(1, 6):
+            sig = {e["server"]["name"]: dict(zip(("x", "y"), self.rnd_case(rng)))["y"] for e in reg}
+            Hs.update(d, reg, sig, f"2026-12-0{day}", HiddenRules_NOW)
+            cur = Hs._read_gz(os.path.join(d, "latest.json.gz"))
+            if prev is not None:
+                ev = [json.loads(l) for l in open(os.path.join(d, "events.jsonl")) if f'"2026-12-0{day}"' in l]
+                changed = {n for n in cur if n in prev and prev[n]["score"] != cur[n]["score"]}
+                self.assertEqual(changed, {e["server"] for e in ev if e["type"] == "score_changed"})
+            prev = cur
+        self.assertEqual(Hs.verify(d), [])
+
+
+HiddenRules_NOW = datetime(2026, 12, 10, tzinfo=timezone.utc)
 
 
 

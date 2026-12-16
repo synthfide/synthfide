@@ -24,13 +24,6 @@ def T(en, zh):
     return f'<span lang="en">{en}</span><span lang="zh-CN">{zh}</span>'
 
 
-LOGO = ('<svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="g{0}" x1="0" y1="0" x2="1" y2="1">'
-        '<stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#38BDF8"/></linearGradient></defs>'
-        + "".join(f'<path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#g{{0}})" transform="rotate({a} 50 50)"/>' for a in (0, 90, 180, 270))
-        + "".join(f'<path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#g{{0}})" opacity=".55" transform="rotate({a} 50 50)"/>' for a in (45, 135, 225, 315))
-        + '<circle cx="50" cy="50" r="4" fill="url(#g{0})"/></svg>')
-
-
 def page(title, desc, body, root, canonical, og_image=None):
     return f'''<!DOCTYPE html>
 <html lang="en" data-lang="en">
@@ -101,10 +94,43 @@ def server_page(r, root):
     <div class="scorebox">{ring(r["score"])}<div class="lbl">{T("MCP Transparency Score", "MCP 透明度分")}</div><div class="muted">{T(f"{r['passed']} of {r['total']} checks passed", f"通过 {r['passed']}/{r['total']} 项检查")}{pend}</div><p class="muted what">{T("Measures how complete the publicly verifiable project information is. It does not audit code, install packages or call the server.", "衡量可公开核实的项目信息是否完整，不审计代码、不安装软件包、不调用服务。")}</p></div>
   </div>
   <div class="cols"><div class="checkcol" id="checks"></div><aside id="side"></aside></div>
+  {history_html(r)}
   <p class="muted stamp">{T("Last checked", "最近检查")}: {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{r["rules"]} · {T("Registry version", "Registry 版本")} {escape(r["version"] or "")}</p>
 </section>'''
     desc = f"{name}: Synthfide MCP Transparency Score {r['score'] if r['score'] is not None else 'pending'}/100. {r['passed']} of {r['total']} public checks passed."
     return page(f"{r['title'] or name} · MCP Transparency Score · Synthfide", desc, body, root, url, (r.get("card") or {}).get("en"))
+
+
+def _event(e):
+    lab = {c[0]: (c[3], c[4]) for c in S.CHECKS}
+    t, f, to = e["type"], escape(str(e.get("from"))), escape(str(e.get("to")))
+    if t == "first_seen":
+        return T(f"First recorded, score {e.get('score')}", f"首次记录，分数 {e.get('score')}")
+    if t == "score_changed":
+        return T(f"Score {f} → {to}", f"分数 {f} → {to}")
+    if t == "version_changed":
+        return T(f"Version {f} → {to}", f"版本 {f} → {to}")
+    if t == "rules_changed":
+        return T(f"Scored under rules v{to}", f"改用规则 v{to} 评分")
+    if t == "check_changed":
+        en, zh = lab.get(e.get("check"), (e.get("check"), e.get("check")))
+        met = e.get("to") == "pass"
+        return T(f"{escape(en)}: {'met' if met else 'not met'}", f"{escape(zh)}：{'已满足' if met else '未满足'}")
+    names = {"repository_changed": ("Repository", "仓库"), "owner_changed": ("Repository owner", "仓库所有者"),
+             "registry_status_changed": ("Registry status", "Registry 状态")}
+    if t in names:
+        return T(f"{names[t][0]}: {f} → {to}", f"{names[t][1]}：{f} → {to}")
+    return ""
+
+
+def history_html(r):
+    rows = [(e["date"], _event(e)) for e in r.get("history") or []]
+    rows = [x for x in rows if x[1]]
+    if not rows:
+        return ""
+    lis = "".join(f"<li><time>{escape(d)}</time> {t}</li>" for d, t in reversed(rows))
+    return (f'<div class="card hist"><h3>{T("Change history", "变化记录")}</h3><ul>{lis}</ul>'
+            f'<p class="muted">{T("Recorded by the daily check. Changes are normal; this list only shows what was observed.", "由每日检查记录。项目有变化很正常，这里只列出观察到的事实。")}</p></div>')
 
 
 def js_labels():
@@ -264,6 +290,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         results.append(r)
     m = os.path.join(out, "mcp")
     hist = H.context(history_dir) if history_dir else {}
+    events = H.events_by_server(history_dir) if history_dir else {}
     scores = sorted(r["score"] for r in results if r.get("score") is not None)
     jobs, scenes = [], {}
     # GitHub Pages holds 1 GB: cards (about 75 KB x 2 languages) go to claimed servers first, then the
@@ -279,6 +306,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         r["tier"] = S.tier(r.get("score"), hc.get("streak"))
         r["percentile"] = CARD.percentile(r.get("score"), scores)
         r["weekly_change"] = hc.get("delta")
+        r["history"] = [{k: v for k, v in e.items() if k != "server"} for e in events.get(r["name"], [])]
         if cards_dir and r["name"] in with_card:  # score card images (rendered afterwards by render_cards.mjs)
             datas = {l: CARD.card_data(r, l, ctx) for l in ("en", "zh")}
             v = card_version(datas)

@@ -47,7 +47,6 @@ CHECKS = [
     ("recent", "maintenance", 10, "Recent maintenance evidence", "近期有维护记录",
      "Publish an update to the Registry or the package", "在 Registry 或包仓库发布一次更新"),
 ]
-CHECK = {c[0]: c for c in CHECKS}
 GROUPS = [("identity", "Identity & source", "身份与来源"), ("transparency", "Transparency", "透明度"),
           ("release", "Release & availability", "发布与可用性"), ("maintenance", "Maintenance", "维护状态")]
 

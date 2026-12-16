@@ -35,6 +35,3 @@ def score_badge(r):
         return svg("synthfide", "MCP score pending", color(None))
     return svg("synthfide", f"MCP transparency {r['score']}/100", color(r["score"]))
 
-
-def checks_badge(r):
-    return svg("synthfide", f"{r['passed']}/{r['total']} checks passed", color(r["score"]))
