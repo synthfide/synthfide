@@ -278,8 +278,20 @@ def server_signals(entry, use_api):
     repo = s.get("repository") or {}
     gh = parse_github(repo.get("url"))
     sig = {"name": s["name"], "packages": package_signals(s.get("packages"))}
+    via = None
+    if not gh:  # no repository in the Registry entry: use the one the package itself declares
+        for p in sig["packages"]:
+            for u in re.findall(r"https?://(?:www\.)?github\.com/[^\s#?]+", str(p.get("repository") or "").replace("git+", "")):
+                gh = parse_github(u)
+                if gh:
+                    via = p["type"]
+                    break
+            if gh:
+                break
     if gh:
-        sig["github"] = github_signals(gh[0], gh[1], repo.get("subfolder"), use_api)
+        sig["github"] = github_signals(gh[0], gh[1], repo.get("subfolder") if not via else None, use_api)
+        if via:
+            sig["github"]["via"] = via
     if not s.get("packages") and s.get("remotes"):
         sig["site"] = site_signals(s)
     sig["checked_at"] = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())

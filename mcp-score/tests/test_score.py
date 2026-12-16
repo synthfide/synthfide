@@ -110,6 +110,21 @@ class Rules(unittest.TestCase):
         r = self.ev(entry(packages=NPM, updated=d), {"packages": [npm_sig(versions=1, last_release=d)], "github": gh(changelog_file=None)})
         self.assertEqual(r["status"]["recent"], "pass")
 
+    def test_repository_from_package_metadata(self):
+        e = entry(name="io.github.alice/tool", repo=None, packages=NPM)
+        r = self.ev(e, {"packages": [npm_sig()], "github": gh(via="npm")})
+        self.assertEqual(r["status"]["source_link"], "pass")
+        self.assertEqual(r["status"]["ownership"], "pass")
+        self.assertIn("npm", r["evidence"]["source_link"]["en"])
+
+    def test_domain_namespace_matches_github_org(self):
+        e = entry(name="com.alice/mcp", packages=NPM)
+        r = self.ev(e, {"packages": [npm_sig(repository=None)], "github": gh()})
+        self.assertEqual(r["status"]["ownership"], "pass")
+        e = entry(name="com.mallory/mcp", packages=NPM)
+        r = self.ev(e, {"packages": [npm_sig(repository=None)], "github": gh()})
+        self.assertEqual(r["status"]["ownership"], "miss")
+
     def test_unreachable_repository(self):
         r = self.ev(entry(packages=NPM), {"packages": [npm_sig()], "github": gh(public=False, readme=None, license_file=None,
                                           security_file=None, changelog_file=None, readme_has_setup=None)})

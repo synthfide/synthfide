@@ -87,6 +87,9 @@ def evaluate(entry, sig, now=None):
     remotes = s.get("remotes") or []
     remote_only = not s.get("packages") and bool(remotes)
     repo_url = (s.get("repository") or {}).get("url")
+    via = gh.get("via") if gh else None
+    if via and not repo_url:
+        repo_url = f"https://github.com/{gh['owner']}/{gh['repo']}"
     st, ev = {}, {}
 
     st["namespace"] = "pass"
@@ -105,6 +108,8 @@ def evaluate(entry, sig, now=None):
     else:
         st["source_link"] = "pass" if (repo_url or s.get("websiteUrl")) else "miss"
         ev["source_link"] = repo_url or s.get("websiteUrl")
+        if via and st["source_link"] == "pass" and ev["source_link"] == repo_url:
+            ev["source_link"] = {"en": f"{repo_url} (from the {via} package metadata)", "zh": f"{repo_url}（来自 {via} 包元数据）"}
 
     # ownership cross-check
     own = None
@@ -117,6 +122,11 @@ def evaluate(entry, sig, now=None):
         hosts = [_host(s.get("websiteUrl"))] + [_host(r.get("url")) for r in remotes]
         if any(h == domain or h.endswith("." + domain) for h in hosts if h):
             own = {"en": f"Namespace domain {domain} serves the listed site or endpoint", "zh": f"命名空间域名 {domain} 对应所列网站或端点"}
+    if not own and repo and public is not False and not ns.startswith("io.github."):
+        label = ns.split(".")[1] if ns.count(".") >= 1 else ""
+        if re.sub(r"[-_]", "", label.lower()) == re.sub(r"[-_]", "", repo[0]) and label:
+            own = {"en": f"Repository owner {repo[0]} matches the namespace domain {'.'.join(reversed(ns.split('.')))}",
+                   "zh": f"仓库所有者 {repo[0]} 与命名空间域名 {'.'.join(reversed(ns.split('.')))} 一致"}
     if not own and repo and public is not False:
         for p in checked_pkgs:
             if _norm_repo(p.get("repository")) == repo:
