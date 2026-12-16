@@ -85,7 +85,7 @@ def server_page(r, root):
         links.append(f'<a href="{escape(r["websiteUrl"])}" rel="nofollow noopener">{T("Website", "网站")}</a>')
     links.append(f'<a href="{root}mcp/api/{name}.json">JSON</a>')
     claimed = (f'<a class="pill ok" href="{escape(r.get("claim_evidence") or "")}" rel="nofollow noopener">{T("Claim verified through the listed source", "已在所列来源核实认领声明")}</a>' if r["claim"] else "") + \
-        (f' <a class="muted early" href="{root}mcp/early/">{T("Early Claim", "早期认领")} · {T("first claimed", "首次认领于")} {r.get("claimed_since", "")}</a>' if r.get("early_claim") else "")
+        (f' <a class="muted early" href="{root}mcp/early/">{T("Early Claim", "早期认领")}</a>' if r.get("early_claim") else "")
     pend = (" · " + T(f"{r['pending']} more points still being checked", f"另有 {r['pending']} 分待检查")) if r.get("pending") else ""
     body = f'''
 <section class="srv" data-root="{root}" data-api="{root}mcp/api/{escape(name)}.json">
@@ -137,14 +137,14 @@ def early_line(e):
 
 
 def early_page(e, root):
-    rows = "".join(f'<tr><td><a href="{root}mcp/s/{escape(s["name"])}/"><code>{escape(s["name"])}</code></a></td><td>{escape(s["since"])}</td></tr>' for s in e["servers"])
+    rows = "".join(f'<tr><td><code>{escape(s["name"])}</code></td><td>{escape(s["owner"])}</td><td class="muted">{T("Early Claim", "早期认领")}</td><td><a href="{root}mcp/s/{escape(s["name"])}/">{T("Details", "详情")}</a></td></tr>' for s in e["servers"])
     if not rows:
-        rows = f'<tr><td colspan="2" class="muted">{T("No servers yet. Be the first.", "还没有服务器，欢迎成为第一个。")}</td></tr>'
-    pct = round(100 * e["taken"] / e["limit"])
+        rows = f'<tr><td colspan="4" class="muted">{T("No servers yet. Be the first.", "还没有服务器，欢迎成为第一个。")}</td></tr>'
+    pct = round(100 * e["awarded_total"] / e["limit"])
     lim = e["limit"]
     status = (f'<div class="earlyfull">{T(f"All {lim} places have been taken. The offer is closed.", "名额已全部领完，本次活动已结束。")}</div>' if e["full"] else
               f'<div class="earlycount"><b>{e["remaining"]}</b> / {e["limit"]} <span>{T("places left", "个名额剩余")}</span></div>'
-              f'<div class="earlybar" role="progressbar" aria-valuemin="0" aria-valuemax="{e["limit"]}" aria-valuenow="{e["taken"]}"><i style="width:{pct}%"></i></div>')
+              f'<div class="earlybar" role="progressbar" aria-valuemin="0" aria-valuemax="{e["limit"]}" aria-valuenow="{e["awarded_total"]}"><i style="width:{pct}%"></i></div>')
     how = "" if e["full"] else f'''
 <h2>{T("How to claim", "怎么领")}</h2>
 <ol class="steps">
@@ -158,13 +158,15 @@ def early_page(e, root):
 <section class="early-page">
 <div class="crumbs"><a href="{root}mcp/">{T("MCP Transparency Score", "MCP 透明度分")}</a> / {T("Early Claim", "早期认领")}</div>
 <h1>{T("Early Claim", "早期认领")}</h1>
-<p class="sub">{T(f"The first {e['limit']} owners to claim a server get an Early Claim label on one of their servers. One place per owner. The label never changes a score, an order or exposure.", f"最先认领的 {e['limit']} 位所有者，可在自己的一个服务器上获得“早期认领”标识。每位所有者一个名额。标识不改变分数、排序或曝光。")}</p>
+<p class="sub">{T(f"The first {e['limit']} owners to claim a server get an Early Claim label on one of their servers. One place per owner. It does not affect the Transparency Score, regular ranking or search order.", f"最先认领的 {e['limit']} 位所有者，可在自己的一个服务器上获得“早期认领”标识，并列入下方名单。每位所有者一个名额。不影响透明度评分、常规排名或搜索排序。")}</p>
 {status}
 {how}
 <h2>{T("Servers with the Early Claim label", "已获得早期认领标识的服务器")}</h2>
-<table class="rules"><thead><tr><th>{T("Server", "服务器")}</th><th>{T("First claimed", "首次认领")}</th></tr></thead><tbody>{rows}</tbody></table>
+<table class="rules"><thead><tr><th>{T("Server", "服务器")}</th><th>{T("Owner", "所有者")}</th><th>{T("Label", "标识")}</th><th></th></tr></thead><tbody>{rows}</tbody></table>
 <ul class="fine">
-<li>{T("Places are counted once and never reopen. If a claim ends, its label is removed and the place is not passed on.", "名额只计一次，不会重新开放。认领结束后标识随之取消，名额不转让。")}</li>
+<li>{T("Early Claim recognizes early participation only and does not indicate endorsement, security certification, or a higher Transparency Score.", "早期认领标识仅纪念早期参与，不代表 Synthfide 推荐、安全认证或更高的透明度评分。")}</li>
+<li>{T("Open to servers listed in the official MCP Registry when the Transparency Score launched. One place per owner (a GitHub account or organisation, or a registered domain), per repository and per server. Places are counted once and never reopen; if a claim ends, its label is removed.", "面向透明度分上线时已在官方 MCP Registry 中的服务器。每位所有者（GitHub 账号或组织，或一个注册域名）、每个仓库、每个服务器各限一个名额。名额只计一次，不会重新开放；认领结束后标识随之取消。")}</li>
+<li>{T("Sorted by server name.", "按服务器名称排序。")}</li>
 <li>{T("Data", "数据")}: <a href="{root}mcp/api/early.json">early.json</a></li>
 </ul>
 </section>'''
@@ -211,7 +213,7 @@ def index_page(results, root, total_registry, early=None):
 <li>{T("Ownership counts only evidence tied to this exact Registry entry: the GitHub namespace owns the repository, the repository declares the Registry name (server.json, package.json mcpName or mcp-name), or a hosted endpoint is served from the namespace domain.", "归属只认与该 Registry 条目直接对应的证据：GitHub 命名空间拥有该仓库；仓库中声明了该 Registry 名称（server.json、package.json 的 mcpName 或 mcp-name）；或远程服务地址位于命名空间域名下。")}</li>
 <li>{T("Maintenance: an update within 6 months earns 10 points, 12 months 7, 24 months 4, older 2.", "维护：6 个月内有更新得 10 分，12 个月内 7 分，24 个月内 4 分，更早 2 分。")}</li>
 <li>{T("The scan reads public metadata only. It never installs packages or calls remote MCP endpoints.", "扫描只读取公开元数据，不安装任何包，也不调用远程 MCP 端点。")}</li>
-<li>{T("Claiming a page and paying for any Synthfide service never change a score, an order or exposure.", "认领页面、购买任何 Synthfide 服务都不会改变分数、排序或曝光。")}</li>
+<li>{T("Claiming a page and paying for any Synthfide service do not affect the Transparency Score, regular ranking or search order.", "认领页面、购买任何 Synthfide 服务都不影响透明度评分、常规排名或搜索排序。")}</li>
 </ul>
 </section>
 <section id="claim"><div class="eyebrow" aria-hidden="true">02</div><h2>{T("Claim your server", "认领你的服务器")}</h2>

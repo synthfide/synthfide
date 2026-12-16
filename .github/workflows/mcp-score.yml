@@ -60,11 +60,12 @@ jobs:
       - name: Update the claim ledger (kept on the mcp-data branch)
         run: |
           git fetch origin mcp-data:mcp-data 2>/dev/null && git worktree add ledger mcp-data || { git worktree add --detach ledger && (cd ledger && git checkout --orphan mcp-data && git rm -rqf . ); }
-          python mcp-score/claims.py ledger/claims.json mcp-score/data/registry.json mcp-score/data/signals.json
+          curl -sfL https://publicsuffix.org/list/public_suffix_list.dat -o /tmp/psl.dat || rm -f /tmp/psl.dat
+          python mcp-score/claims.py ledger/claims.json mcp-score/data/registry.json mcp-score/data/signals.json /tmp/psl.dat
           cd ledger
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add claims.json && git commit -qm "Update claim ledger" && git push -q origin mcp-data || true
+          git add claims.json early-snapshot.json && git commit -qm "Update claim ledger" && git push -q origin mcp-data || true
       - name: Build site
         run: |
           mkdir -p _site

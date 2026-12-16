@@ -323,6 +323,35 @@ class Claims(unittest.TestCase):
         finally:
             C.EARLY_LIMIT = old
 
+    def test_early_eligibility_and_dedup(self):  # first-500 rules
+        mk = lambda i, owner_id, repo_id: self.sig(owner=f"o{owner_id}", repo=f"r{i}", repo_id=repo_id, owner_id=owner_id, claim={"server": f"io.github.o{owner_id}/s{i}"})
+        names = {"io.github.o1/s1": mk(1, 1, 11), "io.github.o1/s0": mk(0, 1, 10),   # same owner: alphabetically first wins
+                 "io.github.o2/s2": mk(2, 2, 20), "io.github.o3/s3": mk(3, 3, 30),   # o3 is deprecated in the Registry
+                 "io.github.o4/s4": mk(4, 4, 40)}                                     # o4 joined the Registry after launch
+        snap = {"taken_at": "2026-12-01T00:00:00Z", "names": ["io.github.o1/s1", "io.github.o1/s0", "io.github.o2/s2", "io.github.o3/s3"]}
+        active = set(names) - {"io.github.o3/s3"}
+        L = C.update({}, list(names), names, now="2026-12-02T00:00:00Z", eligible=snap, active=active)
+        early = sorted(n for n, r in L.items() if r.get("early"))
+        self.assertEqual(early, ["io.github.o1/s0", "io.github.o2/s2"])
+        self.assertEqual(C.early_status(L, datetime(2026, 12, 2, tzinfo=timezone.utc))["awarded_total"], 2)
+
+    def test_domains_count_by_registrable_domain(self):
+        self.assertEqual(C.registrable("api.example.com"), "example.com")
+        self.assertEqual(C.registrable("mcp.example.co.uk"), "example.co.uk")
+        self.assertEqual(C.registrable("foo.vercel.app"), "foo.vercel.app")
+        psl = ({"com", "uk", "co.uk", "vercel.app", "app"}, set(), set())
+        self.assertEqual(C.registrable("a.b.example.co.uk", psl), "example.co.uk")
+        self.assertEqual(C.registrable("x.foo.vercel.app", psl), "foo.vercel.app")
+        recs = {"com.example.api/a": {"kind": "domain", "owner": "domain:api.example.com"},
+                "com.example.mcp/b": {"kind": "domain", "owner": "domain:mcp.example.com"}}
+        self.assertEqual(len({C.owner_key(r) for r in recs.values()}), 1)
+
+    def test_no_settlement_on_incomplete_run(self):
+        n = "io.github.alice/tool"
+        L = C.update({}, [n], {n: self.sig(claim={"server": n})}, settle=False)
+        self.assertTrue(L[n]["active"])
+        self.assertFalse(L[n].get("early"))
+
     def test_stale_claim_is_not_shown(self):  # C13
         rec = {"active": True, "last_verified": "2026-12-10T00:00:00Z"}
         self.assertTrue(C.shown(rec, datetime(2026, 12, 12, tzinfo=timezone.utc)))

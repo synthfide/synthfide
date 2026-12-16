@@ -17,13 +17,19 @@ Identity binding
   confirm it is missing end the claim; a scan that cannot read it counts for nothing. A claim that
   could not be re-checked for 72 hours is not shown until it is checked again.
 - If the Registry entry later points to another repository, its id differs and the claim ends.
-- A claim never changes a score, an order or any exposure.
+- A claim never changes the Transparency Score, regular ranking or search order.
 
-Early Claim (a public label; it never changes a score, an order or exposure)
-- The first 500 distinct owners (GitHub owner id, or domain) with an active claim get it on one
-  server each: their first claimed one. More claims by the same owner add nothing.
-- The 500 places are counted once and never reopen: if a claim ends, its label is removed for good
-  and the place is not passed on. Once all 500 are taken the offer is closed.
+Early Claim (a public label and list; it does not affect the Transparency Score, regular ranking or
+search order)
+- Only servers in the Registry snapshot taken at launch, with status active, are eligible.
+- One place per owner: GitHub numeric owner id (users and organisations counted separately) or
+  registrable domain (Public Suffix List, private section included). One place per repository id
+  and per Registry name, for life, whichever way it was claimed.
+- Order: the scan batch that first verified the claim (claims made before launch form the first
+  batch); inside a batch, SHA256("synthfide-early-claim-v1|" + owner key); an owner's
+  alphabetically first server. Places are not settled on a run whose claim checks were incomplete.
+- awarded_total only grows and decides when the 500 places are full; places never reopen. If a
+  claim ends, its label is removed for good.
 
   python claims.py LEDGER.json REGISTRY.json SIGNALS.json
 """
@@ -88,7 +94,7 @@ def _end(rec, now, why):
         rec["early"], rec["early_lost"] = False, True
 
 
-def update(ledger, registry_names, signals, now=None):
+def update(ledger, registry_names, signals, now=None, eligible=None, active=None, psl=None, settle=True):
     now = now or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     for name in registry_names:
         sig = signals.get(name)
@@ -122,27 +128,121 @@ def update(ledger, registry_names, signals, now=None):
             rec["missing"] = rec.get("missing", 0) + 1
             if rec["missing"] >= LAPSE_AFTER and _hours(rec["first_missing"], now) >= LAPSE_MIN_HOURS:
                 _end(rec, now, "file removed")
-    owners_with_early = {r["owner"] for r in ledger.values() if r.get("early") or r.get("early_lost")}
-    for n, r in sorted(ledger.items(), key=lambda kv: (kv[1]["first_verified"], kv[0])):
-        if len(owners_with_early) >= EARLY_LIMIT:
-            break
-        if r.get("early") or r.get("early_lost") or not r.get("active") or r["owner"] in owners_with_early:
-            continue
-        r["early"] = True
-        owners_with_early.add(r["owner"])
+    if settle:
+        award_early(ledger, now, eligible, active, psl)
     return ledger
 
 
+# ---------------------------------------------------------------- Early Claim
+def load_psl(path):
+    """Public Suffix List (ICANN and PRIVATE sections) as (rules, wildcards, exceptions)."""
+    rules, wild, exc = set(), set(), set()
+    for line in open(path, encoding="utf-8"):
+        line = line.strip().lower()
+        if not line or line.startswith("//"):
+            continue
+        if line.startswith("!"):
+            exc.add(line[1:])
+        elif line.startswith("*."):
+            wild.add(line[2:])
+        else:
+            rules.add(line)
+    return rules, wild, exc
+
+
+def registrable(host, psl=None):
+    """eTLD+1 of a host, e.g. api.example.co.uk -> example.co.uk, foo.vercel.app -> foo.vercel.app."""
+    labels = host.lower().strip(".").split(".")
+    if not psl:
+        two = {"co.uk", "org.uk", "ac.uk", "com.au", "net.au", "org.au", "co.jp", "com.br", "com.cn", "co.nz",
+               "co.in", "com.tw", "com.hk", "co.kr", "com.sg", "github.io", "vercel.app", "netlify.app", "pages.dev",
+               "workers.dev", "herokuapp.com", "fly.dev", "onrender.com", "web.app", "firebaseapp.com"}
+        n = 3 if ".".join(labels[-2:]) in two else 2
+        return ".".join(labels[-n:])
+    rules, wild, exc = psl
+    suffix_len = 1
+    for k in range(len(labels)):
+        cand = ".".join(labels[k:])
+        if cand in exc:
+            suffix_len = len(labels) - k - 1
+            break
+        if cand in rules or (k + 1 < len(labels) and ".".join(labels[k + 1:]) in wild):
+            suffix_len = len(labels) - k
+            break
+    return ".".join(labels[-(suffix_len + 1):]) if len(labels) > suffix_len else host
+
+
+def owner_key(rec, psl=None):
+    if rec.get("kind") == "domain":
+        return "domain:" + registrable(rec["owner"].split(":", 1)[1], psl)
+    return rec["owner"]  # github:<numeric owner id>; users and organisations have distinct ids
+
+
+def _order(owner):
+    import hashlib
+    return hashlib.sha256(("synthfide-early-claim-v1|" + owner).encode()).hexdigest()
+
+
+def award_early(ledger, now, eligible=None, active=None, psl=None):
+    """Award places in scan batches. A batch is the run that first verified the claim; claims made
+    before launch (eligible snapshot time) form one first batch. Inside a batch, owners are ordered by
+    SHA256 of their key; an owner with several servers gets the alphabetically first one. Places are
+    counted once: awarded_total never goes down, so a closed offer never reopens."""
+    awarded_owners = {r.get("early_owner") or owner_key(r, psl) for r in ledger.values() if r.get("early_awarded")}
+    awarded_repos = {r["repo_id"] for r in ledger.values() if r.get("early_awarded") and r.get("repo_id")}
+    launch = (eligible or {}).get("taken_at", "") if isinstance(eligible, dict) else ""
+    names_ok = set(eligible["names"]) if isinstance(eligible, dict) else None
+    cands = {}
+    for n, r in ledger.items():
+        if r.get("early_awarded") or not r.get("active") or not shown(r, _ts(now)):
+            continue
+        if names_ok is not None and n not in names_ok:
+            continue
+        if active is not None and n not in active:
+            continue
+        if r.get("repo_id") and r["repo_id"] in awarded_repos:
+            continue
+        ok = owner_key(r, psl)
+        if ok in awarded_owners:
+            continue
+        batch = max(r["first_verified"], launch)
+        cur = cands.get(ok)
+        if cur is None or (batch, n) < (cur[0], cur[1]):
+            cands[ok] = (batch, n)
+    for ok, (batch, n) in sorted(cands.items(), key=lambda kv: (kv[1][0], _order(kv[0]))):
+        if len(awarded_owners) >= EARLY_LIMIT:
+            break
+        r = ledger[n]
+        if r.get("repo_id") and r["repo_id"] in awarded_repos:
+            continue
+        r.update({"early": True, "early_awarded": True, "early_owner": ok, "early_at": now})
+        awarded_owners.add(ok)
+        if r.get("repo_id"):
+            awarded_repos.add(r["repo_id"])
+
+
+def _ts(now):
+    from datetime import datetime
+    return datetime.fromisoformat(now.replace("Z", "+00:00"))
+
+
 def early_status(ledger, now_ts=None):
-    """Public Early Claim status: places taken (never reopen), whether the offer is closed, and the
-    servers that currently show the label, oldest first."""
-    taken = len({r["owner"] for r in ledger.values() if r.get("early") or r.get("early_lost")})
-    taken = min(taken, EARLY_LIMIT)
-    rows = sorted(((r["first_verified"], n) for n, r in ledger.items() if r.get("early") and shown(r, now_ts)))
-    return {"limit": EARLY_LIMIT, "claimed": taken, "taken": taken, "remaining": EARLY_LIMIT - taken,
-            "full": taken >= EARLY_LIMIT, "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
+    """Public Early Claim status. awarded_total only grows and decides when the offer is full;
+    active_total counts labels shown now. The list is sorted by Registry name, with no rank or date."""
+    awarded = min(len({r.get("early_owner") for r in ledger.values() if r.get("early_awarded")}), EARLY_LIMIT)
+    rows = sorted(n for n, r in ledger.items() if r.get("early") and shown(r, now_ts))
+    return {"limit": EARLY_LIMIT, "awarded_total": awarded, "active_total": len(rows),
+            "claimed": awarded, "remaining": EARLY_LIMIT - awarded, "full": awarded >= EARLY_LIMIT,
+            "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "page": "https://synthfide.com/mcp/early/",
-            "servers": [{"name": n, "since": t[:10]} for t, n in rows]}
+            "servers": [{"name": n, "owner": _owner_label(ledger[n])} for n in rows]}
+
+
+def _owner_label(r):
+    if r.get("kind") == "domain":
+        return r["owner"].split(":", 1)[1]
+    ev = r.get("evidence", "")
+    return ev.split("github.com/")[1].split("/")[0] if "github.com/" in ev else ""
 
 
 def shown(rec, now_ts=None):
@@ -155,15 +255,28 @@ def shown(rec, now_ts=None):
     return (now - last).total_seconds() <= STALE_HOURS * 3600
 
 
-def main(ledger_path, reg_path, sig_path):
+def main(ledger_path, reg_path, sig_path, psl_path=None):
     ledger = json.load(open(ledger_path)) if os.path.exists(ledger_path) else {}
-    names = [e["server"]["name"] for e in json.load(open(reg_path))]
+    reg = json.load(open(reg_path))
+    names = [e["server"]["name"] for e in reg]
+    status = {e["server"]["name"]: (e.get("_meta", {}).get("io.modelcontextprotocol.registry/official") or {}).get("status", "active") for e in reg}
+    active = {n for n, s in status.items() if s == "active"}
     signals = json.load(open(sig_path))
-    update(ledger, names, signals)
+    now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    snap_path = os.path.join(os.path.dirname(ledger_path) or ".", "early-snapshot.json")
+    if not os.path.exists(snap_path):  # first run after launch: freeze who is eligible
+        json.dump({"taken_at": now, "names": sorted(names)}, open(snap_path, "w"))
+    eligible = json.load(open(snap_path))
+    psl = load_psl(psl_path) if psl_path and os.path.exists(psl_path) else None
+    # Settle places only when the claim checks of this run are complete enough.
+    checked = [check(n, signals[n])[0] for n in ledger if n in signals and ledger[n].get("active")]
+    settle = not checked or sum(1 for s in checked if s == "unknown") <= 0.05 * len(checked)
+    update(ledger, names, signals, now, eligible, active, psl, settle)
     json.dump(ledger, open(ledger_path, "w"), indent=1, sort_keys=True)
-    active = sum(1 for r in ledger.values() if r.get("active"))
-    print(f"claims: {active} active, {sum(1 for r in ledger.values() if r.get('early'))} early records (internal, one per owner)")
+    e = early_status(ledger)
+    print(f"claims: {sum(1 for r in ledger.values() if r.get('active'))} active; early awarded {e['awarded_total']}/{e['limit']}, "
+          f"shown {e['active_total']}; eligible servers in snapshot {len(eligible['names'])}; settled: {settle}")
 
 
 if __name__ == "__main__":
-    main(*sys.argv[1:4])
+    main(*sys.argv[1:5])
