@@ -181,8 +181,8 @@ def invariants(results):
             bad.append((r["name"], "score out of range"))
         if (sc is None) != (r["coverage"] < 0.8) and r["raw_score"] is not None:
             bad.append((r["name"], "coverage rule"))
-        if r["raw_score"] is not None and r["raw_score"] > 80 and r["status"]["ownership"] == "miss":
-            bad.append((r["name"], "ownership cap"))
+        if sc == 100 and r.get("pending"):
+            bad.append((r["name"], "100 with checks pending"))
         if r["passed"] > r["total"]:
             bad.append((r["name"], "passed > total"))
         for t in r["tips"]:
