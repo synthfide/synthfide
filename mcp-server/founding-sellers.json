@@ -1,4 +1,0 @@
-{
-  "about": "Founding Seller list for synthfide-mcp. Display only: it marks early participation and is not an endorsement. It never affects score, ranking, newcomer slots, disputes or wash-trade checks. Entries are matched by payout address (payTo); a seller with a broken refund pledge shows false, and changing payTo does not carry it over. Set revoked to true to withdraw an entry.",
-  "sellers": []
-}

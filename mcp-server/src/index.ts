@@ -1,25 +1,15 @@
 #!/usr/bin/env node
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
-import { ConfigError, loadConfig, redact, type Config } from "./config.js";
 import { createServer } from "./server.js";
 
-// stdout 留给 MCP 协议，日志只写 stderr，且绝不含私钥。
-// stdout carries the MCP protocol; logs go to stderr only and never contain the key.
-let config: Config;
+// stdout carries the MCP protocol; logs go to stderr only.
 try {
-  config = loadConfig();
+  await createServer().connect(new StdioServerTransport());
+  if (process.env.SYNTHFIDE_PRIVATE_KEY) {
+    console.error("[synthfide-mcp] SYNTHFIDE_PRIVATE_KEY is no longer used from 0.5.0 on. Please remove it from your MCP client configuration.");
+  }
+  console.error("[synthfide-mcp] ready (read-only MCP Transparency Score)");
 } catch (e) {
-  console.error(`[synthfide-mcp] ${e instanceof ConfigError ? e.message : "invalid configuration"}`);
-  process.exit(1);
-}
-
-try {
-  const { server, chain } = createServer(config);
-  await server.connect(new StdioServerTransport());
-  console.error(
-    `[synthfide-mcp] ready, Base Sepolia only; ${chain.account ? `wallet ${chain.account.address} (write tools enabled)` : "read-only (no SYNTHFIDE_PRIVATE_KEY)"}`,
-  );
-} catch (e) {
-  console.error("[synthfide-mcp] fatal:", redact(e instanceof Error ? e.message : String(e), config.privateKey, config.referralKey));
+  console.error("[synthfide-mcp] fatal:", e instanceof Error ? e.message : String(e));
   process.exit(1);
 }

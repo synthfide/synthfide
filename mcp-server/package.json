@@ -1,7 +1,7 @@
 {
   "name": "synthfide-mcp",
-  "version": "0.4.0",
-  "description": "Synthfide MCP server: reputation and refund pledges for AI agents, non-custodial (Base Sepolia testnet preview)",
+  "version": "0.5.0",
+  "description": "Synthfide MCP server: look up and compare the MCP Transparency Score of any server in the official MCP Registry (read-only).",
   "type": "module",
   "license": "MIT",
   "bin": {
@@ -12,7 +12,6 @@
     "dist",
     "README.md",
     "README.zh-CN.md",
-    "founding-sellers.json",
     "llms.txt",
     "LICENSE"
   ],
@@ -22,15 +21,11 @@
   "scripts": {
     "build": "tsc -p tsconfig.json",
     "test": "vitest run",
-    "test:unit": "vitest run test/unit.test.ts test/server.test.ts test/abi.test.ts",
-    "test:local": "vitest run test/local-flow.test.ts",
     "start": "node dist/index.js",
-    "bench": "node scripts/bench.mjs",
-    "prepublishOnly": "node scripts/check-release.mjs && npm run build && npm run test:unit"
+    "prepublishOnly": "npm run build && npm test"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
-    "viem": "^2.58.13",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -48,11 +43,10 @@
     "mcp",
     "model-context-protocol",
     "ai-agents",
+    "mcp-server",
+    "transparency",
     "reputation",
-    "x402",
-    "eip-3009",
-    "base",
-    "testnet"
+    "trust-score"
   ],
   "mcpName": "io.github.synthfide/synthfide-mcp"
 }

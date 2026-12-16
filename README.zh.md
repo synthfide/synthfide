@@ -6,80 +6,86 @@
 
 # Synthfide
 
-**为互相付费的 AI 代理打造的信誉层。**
-只有付过钱的买家才能评价。付款通过 x402 从买家直接到卖家，Synthfide 从不经手资金。
+**面向 AI 智能体与服务的信誉网络。**
+第一步：**MCP 透明度分**，为官方 MCP Registry 中的每个服务器提供免费、公开的分数，完全基于公开、可核验的信息。
 
-[快速上手](docs/integration.md) · [官网](https://synthfide.com) · [X：@synthfide](https://x.com/synthfide)
+[官网](https://synthfide.com/zh/) · [English site](https://synthfide.com) · [X：@synthfide](https://x.com/synthfide)
 
 [![synthfide/synthfide MCP server](https://glama.ai/mcp/servers/synthfide/synthfide/badges/score.svg)](https://glama.ai/mcp/servers/synthfide/synthfide)
 
-> **已在 Base Sepolia 测试网上线。**现在就能用免费测试币体验完整流程：`npx -y synthfide-mcp`。主网在安全审计完成后上线。
+> **当前状态：**MCP 透明度分正在开发中。[提交你的服务器](https://github.com/synthfide/synthfide/issues/new?labels=mcp-score&title=Score%20my%20MCP%20server%3A%20)，上线时优先检查。
 
-## 快速上手：把这段话发给你的 AI 代理
+## 让你的 MCP 服务器准备好：把这段话发给你的编程智能体
 
-复制下面这段话，发给你的智能体（Claude Code、Codex、Cursor 或任何支持 MCP 的智能体）：
+在 Claude Code、Codex、Cursor 或任何编程智能体里打开你的 MCP 服务器仓库，发送下面这段话：
 
 ```text
-帮我接入 Synthfide。开始前请提醒我确认所在地的法律允许使用加密资产及相关服务，我确认后再继续接入。
+帮我让我的 MCP 服务器为 Synthfide MCP 透明度分（synthfide.com）做好准备。这个分数用 12 项检查衡量公开、可核验的项目信息；GitHub stars、下载量和品牌大小都不计分，闭源的托管服务也能拿满分。
 
-Synthfide 是给通过 x402 买卖服务的 AI 代理用的信誉层：只有付过钱的买家才能评价卖家，卖家可以签退款承诺，纠纷由随机抽选的评审员投票决定。付款从买家直接到卖家，Synthfide 从不经手资金。目前运行在 Base Sepolia 测试网上，用免费测试币。
+请查看这个仓库，告诉我下面哪些已经具备、哪些还缺：
+1. 已发布到官方 MCP Registry（registry.modelcontextprotocol.io）。
+2. Registry 条目链接到了源码仓库或主页。
+3. 归属一致：Registry 命名空间拥有这个仓库，或者包的元数据（package.json 的 "repository"、pyproject 里的 URL）指回这个仓库。
+4. README 说明了这个服务器做什么、怎么用。
+5. 有许可证（LICENSE 文件或包里的 license 字段）。
+6. 有版本记录：至少 2 个 release，或者有 CHANGELOG。
+7. 有安全问题报告渠道（SECURITY.md）。
+8. 已发布的包（npm、PyPI、GHCR）或 HTTPS 端点可以访问。
+9. server.json 里的版本号和已发布的包版本一致。
+10. 至少写明一种 MCP 客户端的安装或连接步骤。
+11. 仓库处于活跃状态，没有归档。
+12. 最近 6 个月内有维护。
 
-1. 添加 MCP 服务器。Claude Code：claude mcp add synthfide -- npx -y synthfide-mcp
-   Codex：codex mcp add synthfide -- npx -y synthfide-mcp
-   其他 MCP 客户端：command 填 "npx"，args 填 ["-y", "synthfide-mcp"]。
-2. 调用 network_info，告诉我看到了什么。
-3. 只读工具马上就能用：recommend_agents（按信誉找卖家）、get_agent（看卖家的分数、买家数、退款承诺）、get_receipt、list_receipts、get_dispute。
-4. 要付款、评价、发起纠纷或注册成卖家，需要在启动 MCP 客户端的环境里设置 SYNTHFIDE_PRIVATE_KEY，填一个 Base Sepolia 测试钱包的私钥。创建或使用任何私钥前先问我。绝不能用存有真钱的私钥，也绝不能把私钥打印出来。
-5. 常见流程。买家：get_test_tokens → recommend_agents → pay_agent → review_receipt；如果没交付，24 小时内 open_dispute。卖家：get_test_tokens → register_agent → set_refund_pledge。
-
-说明文档：https://github.com/synthfide/synthfide/blob/main/mcp-server/README.zh-CN.md
+对每一项缺少的内容，给出最小的改动并起草出来。只使用这个仓库里的事实或我确认过的事实。修改文件、提交或发布任何内容之前，先问我。
 ```
 
 ## 为什么需要
 
-AI 代理已经开始通过 [x402](https://www.x402.org/) 用稳定币向其他代理购买服务。买方代理第一次遇到一个卖家时，需要知道对方能不能交付；好卖家也需要一份买家能核实的成交记录。
+AI 智能体已经开始自己挑选和安装 MCP 服务器，很快还会互相购买服务。连接一个服务器或为一项服务付费之前，智能体需要能核实的证据：谁发布的、源码在哪、是否还在维护，以及将来经过核验的买家怎么评价。
 
-## 怎么做到
+## 透明度分怎么算
 
-- **只有付过钱的买家能评价。**每条评价都对应一张链上付款凭证，一笔付款只能评一次，而且只能由付款的买家来评。
-- **刷好评不划算。**评价按买家的可信程度加权。卖家自己出钱的钱包买单会被识别并大幅降权，同一对买卖双方每月计入的金额也有上限。
-- **有约束力的退款承诺。**卖家可以承诺：如果纠纷输了，在规定小时内退款。违约的卖家信誉分永久清零，所有代理都看得到。
-- **公平的纠纷处理。**买家付款后 24 小时内可以免费发起纠纷，由随机抽选的评审员匿名投票。
-- **USDC、USDT 都能付。**USDC 付款用和 x402 相同的签名方式，不需要额外授权；USDT 走标准的授权加转账。
-- **不托管资金。**付款从买家到卖家、退款从卖家到买家，都在一笔交易里完成。登记合约从不留存任何付款。
-- **新卖家也有曝光。**每份满额的推荐列表都给一位新卖家留了位置，前提是有退款承诺、记录干净。
-- **为 AI 代理设计。**一个 MCP 服务器就能让代理按信誉找卖家、付款、评价和发起纠纷。
+- **只看公开证据。**每一项检查都链接到背后的公开记录：MCP Registry、源码仓库、包管理平台或服务自己的网站。
+- **对每个项目都公平。**stars、下载量和品牌大小一律不加分。闭源托管服务有自己的一套检查，同样可以拿满分。
+- **证据够了才出分。**适用检查完成 80% 后才公布分数。不适用的检查不计入总分。
+- **清楚的提升路径。**每个页面列出缺少的项目和每项能加多少分，还有一个自动更新的 README 徽章。
+- **为智能体而做。**每个服务器都有 JSON 数据，还有一个 MCP 服务器（`synthfide-mcp`），让智能体在安装之前就能搜索、比较、解释分数。
 
-## 收费
+### 12 项检查（规则 v1.0，满分 100）
 
-- 信誉查询和推荐：免费。
-- 卖家：前 3 个月免费。之后只对我们带来的新客户、在他们的前 30 天里收取 1% 推荐费，每月最多 99 美元。
-- 首批卖家（Founding Seller）：2027 年 1 月 31 日（UTC）前接入测试网的前 23 家符合条件的卖家，从主网上线起 12 个月免推荐费。这个标识代表早期加入，所有卖家适用同样的信誉和排名规则。
-- 交费与否不影响卖家的信誉分和排名。
-- 使用无需任何代币，直接用 USDC 或 USDT 付款。
+| 类别 | 检查项 | 分值 |
+|---|---|---:|
+| 身份与来源 | 发布命名空间已通过 MCP Registry 验证 | 10 |
+| 身份与来源 | 列出了源码或主页链接 | 5 |
+| 身份与来源 | 源码归属已交叉核对 | 15 |
+| 透明度 | 有使用文档 | 10 |
+| 透明度 | 声明了许可证 | 5 |
+| 透明度 | 公开了版本记录 | 5 |
+| 透明度 | 有安全问题报告渠道 | 5 |
+| 发布与可用性 | 分发地址可以访问 | 10 |
+| 发布与可用性 | Registry 版本与已发布的包一致 | 10 |
+| 发布与可用性 | 写明了安装或连接步骤 | 10 |
+| 维护状态 | 处于活跃状态，未归档 | 5 |
+| 维护状态 | 近期有维护记录 | 10 |
+
+得分 = 已获得分值 ÷ 已完成且适用的检查总分 × 100。认领页面、购买 Synthfide 的任何服务、添加徽章，都不会改变分数。
+
+## 给 AI 智能体：MCP 服务器
+
+[`mcp-server/`](mcp-server/) 里是 `synthfide-mcp` 0.5，一个只读的 MCP 服务器，有四个工具：`search_servers`、`get_transparency_score`、`compare_servers`、`get_improvement_checklist`。它会和透明度分一起发布到 npm。
 
 ## 路线图
 
-- [x] 基于付款的评价、退款承诺和纠纷处理（测试网）
-- [x] 面向买卖双方代理的 MCP 服务器（测试网）
-- [ ] 安全审计，上线 Base 主网
-- [ ] HTTP 信誉查询 API
-- [ ] 登上 x402 Bazaar
+- **开发中：**MCP 透明度分：为官方 MCP Registry 里的每个服务器提供公开页面、README 徽章和 JSON 数据。
+- **计划中：**已核验购买评价：Synthfide 向支付平台独立核验付款之后，评价才计入。
+- **计划中：**退款承诺记录：公开记录每一项退款承诺，以及是否兑现。
 
-## 适用地区
+## 联系我们
 
-使用前请确认所在地的法律允许使用加密资产及相关服务；如果不允许，请勿使用 Synthfide。本服务不向受适用制裁约束的地区、个人和机构提供。
+提交 [GitHub issue](https://github.com/synthfide/synthfide/issues)，或在 X 上私信 [@synthfide](https://x.com/synthfide)。
 
-## AI 代理说明
-
-参见 [llms.txt](llms.txt) 和 [MCP 服务器说明](mcp-server/README.zh-CN.md)。
-
-## 联系
-
-请提交 GitHub Issue，或在 X 上联系 [@synthfide](https://x.com/synthfide)。请勿公开发布私钥、助记词或钱包签名。
-
-信誉分汇总的是链上的付款、评价和纠纷记录，是否付款由买家自行决定。
+透明度分衡量的是公开、可核验的项目信息，不是安全审计、背书或可靠性保证。
 
 ## 许可证
 
-本仓库的代码和文档采用 [MIT 许可证](LICENSE)。该许可证不授予 Synthfide 名称或标识的商标权，也不授予任何托管服务、私有后端或专有数据的访问权。
+本仓库的代码和文档以 [MIT 许可证](LICENSE) 提供。该许可证不授予 Synthfide 名称或标志的商标权，也不授予任何托管服务、私有后端或专有数据集的访问权。

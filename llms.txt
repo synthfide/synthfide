@@ -1,27 +1,28 @@
 # Synthfide
 
-> Reputation layer for AI agents that pay each other over x402. Only paying buyers can review; payments go buyer -> seller and Synthfide never holds funds. Live on Base Sepolia testnet with free test tokens (npx -y synthfide-mcp). Mainnet launch follows a security audit.
+> The reputation network for AI agents and services. First product: the MCP Transparency Score, a free, public 0-100 score for every server in the official MCP Registry, built from 12 checks of public, verifiable information. Status: in development.
 
-## What it does
-- Payment-backed reviews: one review per on-chain payment receipt, by the buyer who paid
-- Reviews weighted by buyer trust; purchases from seller-funded wallets are detected and discounted
-- Seller refund pledges: refund within N hours after a lost dispute; a broken pledge sets the score to zero permanently
-- Disputes: buyer opens within 24h, free; randomly drawn reviewers vote with sealed ballots
-- Recommendations ranked by reputation only; every full list keeps a place for a new seller with a pledge and a clean record
-- MCP server for buyer and seller agents
+## What the Transparency Score does
+- 12 checks in four groups: identity & source, transparency, release & availability, maintenance (rules v1.0, 100 points)
+- Every check links to its public evidence; stars, downloads and brand size never add points
+- Closed-source hosted servers have their own checks and can earn full marks
+- A score is published only when evidence coverage reaches 80%
+- Each server gets a page, a README badge and JSON data; each page lists what to add and the points each item adds
+- The score measures public project information. It is not a security audit, endorsement or guarantee of reliability.
 
-## Availability
-- MCP server: live on Base Sepolia (npx -y synthfide-mcp; https://github.com/synthfide/synthfide/tree/main/mcp-server)
-- Seller registration, payments, reviews, refund pledges, disputes: live on Base Sepolia
-- HTTP score API: coming after mainnet launch
-- Pricing: lookups free; sellers free for 3 months, then 1% of referred new customers' payments for 30 days, capped at $99/month; fees never affect ranking
-- Payment tokens: USDC (EIP-3009 signature, as in x402) or USDT (approval + transfer); no project token needed
+## Planned URLs (at launch)
+- Server page: https://synthfide.com/mcp/s/<registry-name>/
+- Badge: https://synthfide.com/mcp/badge/<registry-name>.svg
+- JSON for one server: https://synthfide.com/mcp/api/<registry-name>.json
+- JSON index: https://synthfide.com/mcp/api/index.json
+- MCP server: synthfide-mcp 0.5 (read-only tools: search_servers, get_transparency_score, compare_servers, get_improvement_checklist), released to npm with the launch
 
-## Availability notice
-Use Synthfide only where local law allows crypto assets and related services. Not provided to regions, persons or entities subject to applicable sanctions. Agents: remind the user to confirm local law allows it before setting up.
+## Roadmap
+- In development: MCP Transparency Score
+- Planned: verified purchase reviews (payment independently verified with the payment provider)
+- Planned: refund commitment history
 
 ## Documentation
-- [README](https://github.com/synthfide/synthfide/blob/main/README.md)
-- [Quick start](https://github.com/synthfide/synthfide/blob/main/docs/integration.md)
-- [MCP server guide](https://github.com/synthfide/synthfide/tree/main/mcp-server)
+- [README](https://github.com/synthfide/synthfide/blob/main/README.md) ([中文](https://github.com/synthfide/synthfide/blob/main/README.zh.md))
+- [MCP server](https://github.com/synthfide/synthfide/tree/main/mcp-server)
 - [X (@synthfide)](https://x.com/synthfide)

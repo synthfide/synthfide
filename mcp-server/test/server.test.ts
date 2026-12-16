@@ -1,81 +1,84 @@
-// 不联网：用一个假 RPC 模拟主网 / 其他链，确认服务器拒绝工作。
-// Offline: a fake JSON-RPC endpoint pretends to be mainnet; the server must refuse.
-import { createServer as createHttp, type Server } from "node:http";
-import { afterAll, beforeAll, describe, expect, it } from "vitest";
-import { connect } from "./helpers.js";
+import { describe, expect, it } from "vitest";
+import { Client } from "@modelcontextprotocol/sdk/client/index.js";
+import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
+import { createServer } from "../src/server.js";
+import { nameToPath, ScoreClient } from "../src/data.js";
 
-function fakeRpc(chainIdHex: string): Promise<{ url: string; srv: Server }> {
-  return new Promise((resolve) => {
-    const srv = createHttp((req, res) => {
-      let body = "";
-      req.on("data", (c) => (body += c));
-      req.on("end", () => {
-        const msg = JSON.parse(body);
-        const reply = (m: any) => ({ jsonrpc: "2.0", id: m.id, result: m.method === "eth_chainId" ? chainIdHex : "0x" });
-        res.setHeader("content-type", "application/json");
-        res.end(JSON.stringify(Array.isArray(msg) ? msg.map(reply) : reply(msg)));
-      });
-    });
-    srv.listen(0, "127.0.0.1", () => {
-      const port = (srv.address() as any).port;
-      resolve({ url: `http://127.0.0.1:${port}`, srv });
-    });
-  });
+const BASE = "https://example.test/mcp";
+const report = {
+  name: "io.github.acme/weather", title: "Weather", kind: "package", version: "1.2.0", score: 85, coverage: 1, passed: 10, total: 12,
+  status: { namespace: "pass", security: "miss", recent: "partial:7" },
+  evidence: { namespace: "io.github.acme", ownership: { en: "repo owner matches", zh: "仓库归属一致" } },
+  tips: [{ id: "security", gain: 5, en: "Add SECURITY.md", zh: "添加 SECURITY.md" }],
+  claim: false, checked_at: "2026-12-16T00:00:00Z", rules: "1.0",
+};
+const files: Record<string, unknown> = {
+  [`${BASE}/api/index.json`]: { fields: ["name", "title", "score", "passed", "total"], servers: [["io.github.acme/weather", "Weather", 85, 10, 12], ["io.github.b/weather-pro", "Weather Pro", null, 4, 12], ["io.github.c/db", "DB", 90, 11, 12]] },
+  [`${BASE}/api/io.github.acme/weather.json`]: report,
+};
+const fakeFetch = async (url: string) => {
+  calls.push(url);
+  const body = files[url];
+  return { ok: !!body, status: body ? 200 : 404, json: async () => body };
+};
+let calls: string[] = [];
+
+async function connect() {
+  calls = [];
+  const server = createServer(new ScoreClient(BASE, fakeFetch));
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const client = new Client({ name: "t", version: "0" });
+  await Promise.all([server.connect(a), client.connect(b)]);
+  return client;
 }
+const json = (r: any) => JSON.parse(r.content[0].text);
 
-describe("network guard", () => {
-  let base: { url: string; srv: Server };
-  let eth: { url: string; srv: Server };
-  beforeAll(async () => {
-    base = await fakeRpc("0x2105"); // 8453 Base mainnet
-    eth = await fakeRpc("0x1");
+describe("synthfide-mcp 0.5", () => {
+  it("lists exactly the four read-only tools", async () => {
+    const c = await connect();
+    const { tools } = await c.listTools();
+    expect(tools.map((t) => t.name).sort()).toEqual(["compare_servers", "get_improvement_checklist", "get_transparency_score", "search_servers"]);
+    for (const t of tools) expect(t.annotations?.readOnlyHint).toBe(true);
   });
-  afterAll(() => { base.srv.close(); eth.srv.close(); });
 
-  it("refuses Base mainnet", async () => {
-    const s = await connect({ SYNTHFIDE_RPC_URL: base.url, SYNTHFIDE_REGISTRY: "0x0000000000000000000000000000000000000002" });
-    const r = await s.call("get_agent", { agent: "0x0000000000000000000000000000000000000001" });
+  it("searches the index and sorts by score", async () => {
+    const c = await connect();
+    const r = json(await c.callTool({ name: "search_servers", arguments: { query: "weather" } }));
+    expect(r.results.map((x: any) => x.name)).toEqual(["io.github.acme/weather", "io.github.b/weather-pro"]);
+    expect(r.results[0].page).toBe(`${BASE}/s/io.github.acme/weather/`);
+  });
+
+  it("returns a report with labels, bilingual evidence and disclaimer", async () => {
+    const c = await connect();
+    const r = json(await c.callTool({ name: "get_transparency_score", arguments: { name: "io.github.acme/weather", lang: "zh" } }));
+    expect(r.score).toBe(85);
+    expect(r.checks.find((k: any) => k.id === "security").check).toBe("有安全问题报告渠道");
+    expect(r.disclaimer).toMatch(/not a security audit/);
+    expect(calls).toContain(`${BASE}/api/io.github.acme/weather.json`);
+  });
+
+  it("reports unknown servers as a clear error", async () => {
+    const c = await connect();
+    const r: any = await c.callTool({ name: "get_transparency_score", arguments: { name: "io.github.x/nope" } });
     expect(r.isError).toBe(true);
-    expect(r.text).toMatch(/Refusing to run on Base mainnet/);
-    await s.close();
+    expect(r.content[0].text).toMatch(/search_servers/);
   });
 
-  it("refuses Ethereum mainnet even with a key, and never prints the key", async () => {
-    const key = "0x" + "cd".repeat(32);
-    const s = await connect({ SYNTHFIDE_RPC_URL: eth.url, SYNTHFIDE_PRIVATE_KEY: key, SYNTHFIDE_REFERRAL_KEY: "0x" + "ef".repeat(32) });
-    const r = await s.call("pay_agent", { agent: "0x0000000000000000000000000000000000000001", amount: "1" });
-    expect(r.isError).toBe(true);
-    expect(r.text).toMatch(/Ethereum mainnet/);
-    expect(r.text.toLowerCase()).not.toContain("cdcdcdcd");
-    expect(r.text.toLowerCase()).not.toContain("efefefef");
-    await s.close();
-  });
-});
-
-describe("tool surface", () => {
-  it("lists read and write tools with schemas", async () => {
-    const s = await connect({});
-    const { tools } = await s.client.listTools();
-    const names = tools.map((t) => t.name).sort();
-    expect(names).toEqual([
-      "billing_summary", "commit_vote", "confirm_refund", "get_agent", "get_balances", "get_dispute", "get_dispute_votes", "get_receipt",
-      "get_test_tokens", "list_receipts", "mark_breach", "match_seller", "network_info", "open_dispute", "pay_agent", "recommend_agents", "record_seller_receipt",
-      "refund_buyer", "register_agent", "resolve_dispute", "reveal_vote", "review_receipt", "set_refund_pledge", "sign_seller_receipt", "update_agent",
-    ]);
-    const ro = tools.filter((t) => t.annotations?.readOnlyHint).map((t) => t.name).sort();
-    expect(ro).toEqual([
-      "billing_summary", "get_agent", "get_balances", "get_dispute", "get_dispute_votes", "get_receipt", "list_receipts", "match_seller", "network_info",
-      "recommend_agents",
-    ]);
-    await s.close();
+  it("compares servers and keeps missing ones as rows", async () => {
+    const c = await connect();
+    const r = json(await c.callTool({ name: "compare_servers", arguments: { names: ["io.github.acme/weather", "io.github.x/nope"] } }));
+    expect(r.servers[0].score).toBe(85);
+    expect(r.servers[1].error).toBeTruthy();
   });
 
-  it("rejects bad arguments before touching the chain", async () => {
-    const s = await connect({ SYNTHFIDE_RPC_URL: "http://127.0.0.1:9" });
-    const r = await s.call("pay_agent", { agent: "not-an-address", amount: "1" });
-    expect(r.isError).toBe(true);
-    const r2 = await s.call("review_receipt", { receiptId: 0, score: 9 });
-    expect(r2.isError).toBe(true);
-    await s.close();
+  it("gives the improvement checklist and badge markdown", async () => {
+    const c = await connect();
+    const r = json(await c.callTool({ name: "get_improvement_checklist", arguments: { name: "io.github.acme/weather" } }));
+    expect(r.todo[0]).toMatchObject({ id: "security", gain: 5 });
+    expect(r.badge_markdown).toBe(`[![Synthfide MCP Transparency Score](${BASE}/badge/io.github.acme/weather.svg)](${BASE}/s/io.github.acme/weather/)`);
+  });
+
+  it("encodes name segments but keeps slashes", () => {
+    expect(nameToPath("com.example/a b")).toBe("com.example/a%20b");
   });
 });

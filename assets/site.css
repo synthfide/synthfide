@@ -99,3 +99,20 @@ h1 em{white-space:nowrap}
 .avail p{max-width:72ch;color:var(--mute);font-size:15.5px;line-height:1.8;background:#FFFFFFB3;border:1px solid #fff;border-radius:20px;padding:26px 28px;box-shadow:0 1px 2px #0B1A3A0A}
 .avail h2{margin-bottom:28px}
 @media(max-width:860px){.agent{grid-template-columns:1fr;gap:24px}.right{width:100%;justify-content:space-between}.right nav{min-width:0;flex:1}.lang a{padding:8px 10px}}
+.lead2{color:var(--mute);font-size:16px;margin:-28px 0 24px;max-width:70ch}
+.tbl{background:var(--card);border:1px solid #fff;border-radius:20px;box-shadow:0 1px 2px #0B1A3A0A,0 20px 40px -28px #1E3A8A40;overflow:auto}
+.tbl table{width:100%;border-collapse:collapse;font-size:15px}
+.tbl th{text-align:left;font:500 12.5px 'Geist Mono',monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--b1);padding:16px 22px;border-bottom:1px solid var(--line)}
+.tbl td{padding:13px 22px;border-bottom:1px solid var(--line);vertical-align:top}
+.tbl tr:last-child td{border-bottom:0}
+.tbl td:first-child{color:var(--mute);white-space:nowrap}
+.tbl td:last-child,.tbl th:last-child{text-align:right;font-family:'Geist Mono',monospace}
+.road{display:grid;gap:14px}
+.road-row{display:grid;grid-template-columns:150px 1fr;gap:24px;align-items:start;background:var(--card);border:1px solid #fff;border-radius:20px;padding:24px 28px;box-shadow:0 1px 2px #0B1A3A0A}
+.road-row h3{font-size:18px;font-weight:600;letter-spacing:-.015em;margin-bottom:4px}
+.road-row p{color:var(--mute);font-size:15px}
+.st{display:inline-block;font:500 12px 'Geist Mono',monospace;letter-spacing:.04em;text-transform:uppercase;color:var(--mute);background:#EEF2F8;border-radius:99px;padding:6px 12px;margin-top:2px}
+.st.on{color:#fff;background:linear-gradient(100deg,var(--b1),var(--b2))}
+.price.mt .card p{font-size:16px;color:var(--mute);margin-bottom:22px}
+.price.mt .card h3{font:600 20px Geist,sans-serif;letter-spacing:-.015em;text-transform:none;color:var(--ink);margin-bottom:8px}
+@media(max-width:640px){.road-row{grid-template-columns:1fr;gap:10px}.tbl td:first-child{white-space:normal}}
