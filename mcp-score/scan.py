@@ -182,8 +182,51 @@ def raw(owner, repo, path):
     return f"https://raw.githubusercontent.com/{owner}/{repo}/HEAD/{urllib.parse.quote(path)}"
 
 
+_trees, _tree_locks = {}, {}
+
+
+def repo_tree(owner, repo):
+    """(commit, set of file paths) of the default branch from one shallow, blob-less clone; None when
+    the repository cannot be read anonymously (missing or private); UNKNOWN on network trouble.
+    One request replaces dozens of per-file probes. Cached per repository for the run."""
+    import subprocess
+    import tempfile
+    key = (owner.lower(), repo.lower())
+    with _lock:
+        lk = _tree_locks.setdefault(key, threading.Lock())
+    with lk:
+        if key in _trees:
+            return _trees[key]
+        env = dict(os.environ, GIT_TERMINAL_PROMPT="0", GIT_ASKPASS="true")
+        res = UNKNOWN
+        with tempfile.TemporaryDirectory() as d:
+            try:
+                p = subprocess.run(["git", "clone", "-q", "--depth", "1", "--filter=blob:none", "--no-checkout",
+                                    f"https://github.com/{owner}/{repo}.git", d], capture_output=True, text=True, timeout=120, env=env)
+                if p.returncode == 0:
+                    t = subprocess.run(["git", "-C", d, "ls-tree", "-r", "--name-only", "HEAD"], capture_output=True, text=True, timeout=60)
+                    h = subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=20)
+                    if t.returncode == 0:
+                        res = (h.stdout.strip(), set(t.stdout.splitlines()))
+                    elif "does not have any commits" in (t.stderr + h.stderr) or "unknown revision" in t.stderr:
+                        res = ("", set())  # empty repository
+                else:
+                    err = p.stderr.lower()
+                    if "not found" in err or "could not read username" in err or "authentication" in err or "terminal prompts disabled" in err:
+                        res = None
+            except Exception:
+                res = UNKNOWN
+        _trees[key] = res
+        return res
+
+
 def first_present(owner, repo, paths):
     """First path that exists; None if none exist; UNKNOWN if a check could not complete."""
+    tree = repo_tree(owner, repo)
+    if isinstance(tree, tuple):
+        return next((p for p in dict.fromkeys(paths) if p in tree[1]), None)
+    if tree is None:  # repository missing or private: no file can be read
+        return None
     unknown = False
     for p in dict.fromkeys(paths):
         st, _ = http(raw(owner, repo, p), method="HEAD")
@@ -219,7 +262,10 @@ def declares_name(owner, repo, pre, name, readme_text):
     """Where the repository itself declares this exact Registry name: server.json "name",
     package.json "mcpName" (npm ownership proof) or "mcp-name: <name>" in the README (PyPI proof)."""
     unknown = False
+    tree = repo_tree(owner, repo)
     for path, key in ((pre + "server.json", "name"), ("server.json", "name"), (pre + "package.json", "mcpName"), ("package.json", "mcpName")):
+        if tree is None or (isinstance(tree, tuple) and path not in tree[1]):
+            continue
         d = get_json(raw(owner, repo, path), limit=500_000)
         if isinstance(d, dict) and d.get(key) == name:
             return path
@@ -233,7 +279,11 @@ def declares_name(owner, repo, pre, name, readme_text):
 def github_signals(owner, repo, sub, use_api, name=""):
     sub = (sub or "").strip("/")
     pre = sub + "/" if sub else ""
-    s = {"owner": owner, "repo": repo, "subfolder": sub or None, "public": repo_public(owner, repo)}
+    tree = repo_tree(owner, repo)
+    s = {"owner": owner, "repo": repo, "subfolder": sub or None,
+         "public": True if isinstance(tree, tuple) else False if tree is None else repo_public(owner, repo)}
+    if isinstance(tree, tuple):
+        s["commit"] = tree[0]
     names = ("README.md", "readme.md", "Readme.md", "README.rst", "README")
     s["readme"] = first_present(owner, repo, [pre + n for n in names] + (list(names) if sub else []))
     s["readme_has_setup"] = None
@@ -259,7 +309,9 @@ def github_signals(owner, repo, sub, use_api, name=""):
             s["security_file"] = UNKNOWN
     s["changelog_file"] = first_present(owner, repo, ([pre + "CHANGELOG.md"] if sub else []) + ["CHANGELOG.md", "CHANGELOG", "changelog.md", "CHANGES.md", "CHANGES.rst", "HISTORY.md", "RELEASES.md", "NEWS.md", "CHANGELOG.rst"])
     s["declares"] = declares_name(owner, repo, pre, name, readme_text)
-    claim = get_json(raw(owner, repo, ".github/synthfide.json"), limit=20_000)
+    tree = repo_tree(owner, repo)
+    has_claim = tree is UNKNOWN or (isinstance(tree, tuple) and ".github/synthfide.json" in tree[1])
+    claim = get_json(raw(owner, repo, ".github/synthfide.json"), limit=20_000) if has_claim else None
     s["claim"] = claim if isinstance(claim, (dict, list)) else (UNKNOWN if claim == UNKNOWN else None)
     s["archived"] = UNKNOWN
     s["pushed_at"] = UNKNOWN
