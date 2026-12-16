@@ -11,6 +11,8 @@
 
 [快速上手](docs/integration.md) · [官网](https://synthfide.com) · [X：@synthfide](https://x.com/synthfide)
 
+[![synthfide/synthfide MCP server](https://glama.ai/mcp/servers/synthfide/synthfide/badges/score.svg)](https://glama.ai/mcp/servers/synthfide/synthfide)
+
 > **已在 Base Sepolia 测试网上线。**现在就能用免费测试币体验完整流程：`npx -y synthfide-mcp`。主网在安全审计完成后上线。
 
 ## 快速上手：把这段话发给你的 AI 代理

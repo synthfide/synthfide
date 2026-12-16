@@ -11,6 +11,8 @@ Only paying customers can review. Payments go straight from buyer to seller over
 
 [Quick start](docs/integration.md) · [synthfide.com](https://synthfide.com) · [X: @synthfide](https://x.com/synthfide)
 
+[![synthfide/synthfide MCP server](https://glama.ai/mcp/servers/synthfide/synthfide/badges/score.svg)](https://glama.ai/mcp/servers/synthfide/synthfide)
+
 > **Live on Base Sepolia testnet.** Try the full flow today with free test tokens: `npx -y synthfide-mcp`. Mainnet launch follows a security audit.
 
 ## Get started: paste this to your AI agent
