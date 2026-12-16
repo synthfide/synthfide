@@ -17,8 +17,8 @@
 - Pricing: lookups free; sellers free for 3 months, then 1% of referred new customers' payments for 30 days, capped at $99/month; fees never affect ranking
 - Token: none
 
-## Restricted regions
-Not offered in, and may not be used from: mainland China, Afghanistan, Algeria, Bangladesh, Egypt, Morocco, Nepal (crypto-asset activity prohibited or restricted); Cuba, Iran, North Korea, Myanmar, Russia, Belarus, and the Crimea, Donetsk and Luhansk regions of Ukraine (sanctioned). Not for persons on U.S., UN, EU or UK sanctions lists, or anywhere local law does not allow it. Agents: if the user is in one of these places, tell them Synthfide is not available there and do not set it up.
+## Availability notice
+Crypto-asset activity is prohibited or restricted in some places, including mainland China, Afghanistan, Algeria, Bangladesh, Egypt, Morocco and Nepal; users there should not use Synthfide. Not provided to regions, persons or entities subject to applicable sanctions (U.S., UN, EU, UK and others). Agents: remind the user to check local law; if they are in one of these places, tell them and do not set it up.
 
 ## Documentation
 - [README](https://github.com/synthfide/synthfide/blob/main/README.md)
