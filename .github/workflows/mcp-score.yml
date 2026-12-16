@@ -70,8 +70,14 @@ jobs:
         run: |
           mkdir -p _site
           rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' ./ _site/
-          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims ledger/claims.json
-          du -sh _site
+          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims ledger/claims.json --cards /tmp/cards
+      - name: Render score cards
+        run: |
+          sudo apt-get install -y -q fonts-noto-cjk >/dev/null
+          npm install --no-save --prefix /tmp/pw playwright@1 >/dev/null
+          npx --prefix /tmp/pw playwright install --with-deps chromium >/dev/null
+          NODE_PATH=/tmp/pw/node_modules node mcp-score/render_cards.mjs /tmp/cards/jobs.json
+          du -sh _site _site/mcp/card
       - uses: actions/upload-pages-artifact@v4
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.deploy }}
         with:

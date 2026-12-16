@@ -44,7 +44,7 @@
   var share=encodeURIComponent((r.title||r.name)+(r.score!=null?" scores "+r.score+"/100 on the Synthfide MCP Transparency Score":" on Synthfide"));
   var report=R.issues+"?title="+encodeURIComponent("Score data: "+r.name)+"&labels=mcp-score&body="+encodeURIComponent("Server: "+r.name+"\nCheck that looks wrong: \nEvidence: ");
   var side=tips+
-   '<div class="card embed"><h3>'+T("Add the badge to your README","把徽章贴到 README")+'</h3><p><img src="'+root+'mcp/badge/'+r.name+'.svg" alt="Synthfide badge"></p>'+
+   (r.card?'<div class="card embed"><h3>'+T("Your score card","你的分数卡片")+'</h3><p><img class="scard" src="'+r.card[document.documentElement.getAttribute("data-lang")==="zh-CN"?"zh":"en"]+'" alt="Score card" width="1200" height="630"></p><p class="muted">'+T("Ask your agent for your score and it can show this card. It is also the preview image when you share this page.","问你的智能体“我现在多少分”，它可以直接展示这张卡片；分享本页时也会用它做预览图。")+'</p></div>':'')+'<div class="card embed"><h3>'+T("Add the badge to your README","把徽章贴到 README")+'</h3><p><img src="'+root+'mcp/badge/'+r.name+'.svg" alt="Synthfide badge"></p>'+
    '<div class="copyrow"><label>Markdown</label><pre id="md1">'+esc(md)+'</pre><button class="copy" data-copy="md1" type="button">'+T("Copy","复制")+'</button></div>'+
    '<div class="copyrow"><label>HTML</label><pre id="h1">'+esc(ht)+'</pre><button class="copy" data-copy="h1" type="button">'+T("Copy","复制")+'</button></div>'+
    '<p class="muted">'+T("The badge updates itself. Adding it does not change your score.","徽章自动更新，贴不贴都不影响分数。")+'</p>'+

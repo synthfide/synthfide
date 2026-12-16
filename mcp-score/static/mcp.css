@@ -85,3 +85,4 @@ a.pill{text-decoration:none}
 .earlybar{height:8px;border-radius:99px;background:#E3EAF6;overflow:hidden;max-width:520px}.earlybar i{display:block;height:100%;background:#2563EB}
 .earlyfull{margin:18px 0;padding:14px 16px;border-radius:12px;background:#EEF3FF;color:#1D4ED8;font-weight:600}
 .steps{padding-left:20px;line-height:1.7}.steps li{margin:6px 0}
+.scard{width:100%;height:auto;border-radius:12px;box-shadow:0 10px 30px rgba(15,40,120,.25)}

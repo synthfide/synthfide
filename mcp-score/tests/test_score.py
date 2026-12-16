@@ -449,3 +449,44 @@ class Wording(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Cards(unittest.TestCase):
+    def base(self, **kw):
+        r = S.evaluate(entry(packages=NPM), {"packages": [npm_sig()], "github": gh()})
+        r.update(kw)
+        return r
+
+    def test_pending_score_is_never_drawn_as_a_number(self):
+        import card
+        r = self.base(score=None, pending=25)
+        h = card.render(r, "en")
+        self.assertIn("Score pending", h)
+        self.assertNotIn("<b>0</b>", h)
+
+    def test_full_score_gets_completion_line_not_plus_zero(self):
+        import card
+        r = self.base(score=100, tips=[])
+        self.assertIn("Every applicable check verified", card.render(r, "en"))
+        self.assertNotIn("+0", card.render(r, "en"))
+
+    def test_points_available_come_from_tips(self):
+        import card
+        r = self.base(score=80, tips=[{"gain": 5}, {"gain": 6}])
+        self.assertEqual(card.gain(r), 11)
+        r = self.base(score=97, tips=[{"gain": 5}])
+        self.assertEqual(card.gain(r), 3)
+
+    def test_text_is_escaped_and_one_language_per_card(self):
+        import card
+        r = self.base(title='<script>alert(1)</script>', early_claim=True)
+        h = card.render(r, "zh")
+        self.assertNotIn("<script>", h)
+        self.assertIn("早期认领", h)
+        self.assertNotIn("checks passed", h)
+        self.assertIsNone(BANNED.search(re.sub(r"<[^>]+>", " ", card.render(self.base(), "en"))))
+
+    def test_card_has_no_remote_resources(self):
+        import card
+        h = card.render(self.base(), "en", "file:///fonts")
+        self.assertNotRegex(h, r"(src|href)=\"https?://|url\(https?://")

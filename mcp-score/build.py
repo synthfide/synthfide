@@ -10,6 +10,7 @@ from html import escape
 from datetime import datetime, timezone
 from urllib.parse import quote
 import score as S
+import card as CARD
 import badge as B
 import claims as C
 
@@ -102,7 +103,7 @@ def server_page(r, root):
   <p class="muted stamp">{T("Last checked", "最近检查")}: {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{r["rules"]} · {T("Registry version", "Registry 版本")} {escape(r["version"] or "")}</p>
 </section>'''
     desc = f"{name}: Synthfide MCP Transparency Score {r['score'] if r['score'] is not None else 'pending'}/100. {r['passed']} of {r['total']} public checks passed."
-    return page(f"{r['title'] or name} · MCP Transparency Score · Synthfide", desc, body, root, url)
+    return page(f"{r['title'] or name} · MCP Transparency Score · Synthfide", desc, body, root, url, (r.get("card") or {}).get("en"))
 
 
 def js_labels():
@@ -116,7 +117,7 @@ AGENT_PROMPT_EN = """Check how transparent an MCP server is before I install it.
 Use the Synthfide MCP Transparency Score. It is free and needs no sign-up.
 1. Find the server's name in the official MCP Registry (for example io.github.github/github-mcp-server).
 2. Fetch https://synthfide.com/mcp/api/<name>.json
-3. Tell me the score (null means not enough evidence yet), which checks passed, and the top tips in "tips".
+3. Show me the score card image from the "card" field of that JSON (Markdown: ![score card](card.en)), then tell me the score (null means not enough evidence yet), which checks passed, and the top tips in "tips".
 4. Link me to https://synthfide.com/mcp/s/<name>/ for the full page.
 The score measures public, verifiable project information. It is not a security audit, so still review what the server can access."""
 AGENT_PROMPT_ZH = """安装 MCP 服务器之前，先帮我查一下它的公开透明度。
@@ -124,7 +125,7 @@ AGENT_PROMPT_ZH = """安装 MCP 服务器之前，先帮我查一下它的公开
 使用 Synthfide MCP 透明度分，免费、无需注册。
 1. 在官方 MCP Registry 中找到该服务器的名字（例如 io.github.github/github-mcp-server）。
 2. 读取 https://synthfide.com/mcp/api/<名字>.json
-3. 告诉我分数（null 表示证据还不够）、哪些检查已通过，以及 "tips" 里的改进建议。
+3. 先展示该 JSON 中 "card" 字段的分数卡片图片（Markdown：![分数卡片](card.zh)），再告诉我分数（null 表示证据还不够）、哪些检查已通过，以及 "tips" 里的改进建议。
 4. 给我完整页面链接 https://synthfide.com/mcp/s/<名字>/
 该分数衡量的是可公开核验的项目信息，不是安全审计，仍需留意服务器能访问哪些数据。"""
 
@@ -236,7 +237,13 @@ def write(path, text):
         f.write(text)
 
 
-def main(reg_path, sig_path, out, only_scanned, ledger_path=None):
+def card_version(r):
+    import hashlib
+    key = json.dumps([r["score"], r["status"], r.get("early_claim"), r.get("title"), (r.get("checked_at") or "")[:10], S.RULES_VERSION], sort_keys=True)
+    return hashlib.sha256(key.encode()).hexdigest()[:10]
+
+
+def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None):
     ledger = json.load(open(ledger_path)) if ledger_path and os.path.exists(ledger_path) else {}
     reg = json.load(open(reg_path))
     sig = json.load(open(sig_path)) if os.path.exists(sig_path) else {}
@@ -252,6 +259,15 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None):
             r["early_claim"] = bool(c.get("early"))
         results.append(r)
     m = os.path.join(out, "mcp")
+    jobs = []
+    for r in results:
+        if cards_dir:  # score card images (rendered afterwards by render_cards.mjs)
+            v = card_version(r)
+            r["card"] = {l: f"{SITE}/mcp/card/{r['name']}{'' if l == 'en' else '.zh'}.jpg?v={v}" for l in ("en", "zh")}
+            for l in ("en", "zh"):
+                src = os.path.join(cards_dir, r["name"], l + ".html")
+                write(src, CARD.render(r, l, "file://" + os.path.join(os.path.dirname(HERE), "assets", "fonts")))
+                jobs.append([src, os.path.join(m, "card", r["name"] + ("" if l == "en" else ".zh") + ".jpg")])
     for r in results:
         n = r["name"]
         depth = 3 + n.count("/")  # mcp/s/<name...>/index.html
@@ -267,9 +283,12 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None):
     write(os.path.join(m, "api", "early.json"), json.dumps(early, ensure_ascii=False, separators=(",", ":")))
     shutil.copy(os.path.join(HERE, "static", "mcp.css"), os.path.join(m, "mcp.css"))
     write(os.path.join(m, "mcp.js"), js_labels() + open(os.path.join(HERE, "static", "mcp.js"), encoding="utf-8").read())
-    print("built", len(results), "servers")
+    if cards_dir:
+        write(os.path.join(cards_dir, "jobs.json"), json.dumps(jobs))
+    print("built", len(results), "servers", f"({len(jobs)} card jobs)" if cards_dir else "")
 
 
 if __name__ == "__main__":
     a = sys.argv
-    main(a[1], a[2], a[3], "--only-scanned" in a, a[a.index("--claims") + 1] if "--claims" in a else None)
+    main(a[1], a[2], a[3], "--only-scanned" in a, a[a.index("--claims") + 1] if "--claims" in a else None,
+         a[a.index("--cards") + 1] if "--cards" in a else None)
