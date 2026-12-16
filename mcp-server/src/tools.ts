@@ -1,134 +1,99 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { NotFoundError, ScoreClient, text, type ServerReport } from "./data.js";
+import { LABELS, NotFound, text, type Lang, type Report, type ScoreClient } from "./data.js";
 
 export const SERVER_NAME = "synthfide-mcp";
 export const SERVER_VERSION = "0.5.0";
-
-export const SERVER_INSTRUCTIONS = `Synthfide MCP Transparency Score: a free, public score (0-100) with a tier (Diamond, Platinum, Gold, Silver, Bronze, Starter) for servers in the official MCP Registry, built from 12 checks of public, verifiable project information (identity and source, transparency, release and availability, maintenance). Stars, downloads and brand size do not count.
-Use it before installing an MCP server: get_mcp_transparency_score to show a server's score card, search_servers to find candidates, compare_servers to compare them, get_transparency_score for one server's evidence, get_improvement_checklist when the user maintains the server.
-The score measures public project information. It is not a security audit, endorsement or guarantee of reliability; say so when you present it, and let the user decide. score is null when evidence coverage is below 80%.
+export const SERVER_INSTRUCTIONS = `Synthfide MCP Transparency Score: a free, public 0-100 score and tier (Diamond, Platinum, Gold, Silver, Bronze, Starter) for servers in the official MCP Registry, from 12 checks of public, verifiable project information. Stars, downloads and brand size do not count.
+Before installing an MCP server: search_servers to find candidates, compare_servers to compare them, get_mcp_transparency_score to show one server's score card, evidence and what its maintainer can improve.
+The score measures public project information. It is not a security audit, endorsement or guarantee of reliability; say so when you present it and let the user decide. score and tier are null until 80% of the checks are complete.
 Server names are Registry names such as io.github.owner/server-name. All tools are read-only.`;
 
-const LABELS: Record<string, [string, string]> = {
-  namespace: ["Publisher namespace verified by the MCP Registry", "发布命名空间已通过 MCP Registry 验证"],
-  source_link: ["Source or homepage link listed", "列出了源码或主页链接"],
-  ownership: ["Source ownership cross-checked", "源码归属已交叉核对"],
-  docs: ["Usage documentation found", "有使用文档"],
-  license: ["License declared", "声明了许可证"],
-  versions: ["Version history published", "公开了版本记录"],
-  security: ["Security reporting channel", "有安全问题报告渠道"],
-  distribution: ["Package found, or HTTPS endpoint declared", "找到了已发布的包，或声明了 HTTPS 端点"],
-  version_match: ["Declared package version is published", "声明的包版本已发布"],
-  setup: ["Install or connection steps documented", "写明了安装或连接步骤"],
-  active: ["Listed as active, not archived", "处于活跃状态，未归档"],
-  recent: ["Recent maintenance evidence", "近期有维护记录"],
+const DISCLAIMER: Record<Lang, string> = {
+  en: "The score measures public, verifiable project information. It is not a security audit, endorsement or guarantee of reliability.",
+  zh: "该分数衡量可公开核验的项目信息，不是安全审计、背书或可靠性保证。",
 };
+const TIER: Record<string, [string, string]> = { diamond: ["Diamond", "钻石"], platinum: ["Platinum", "铂金"], gold: ["Gold", "黄金"], silver: ["Silver", "白银"], bronze: ["Bronze", "青铜"], starter: ["Starter", "起步"] };
+const lang = z.enum(["en", "zh"]).default("en").describe("en or zh (Simplified Chinese)");
+const ro = { readOnlyHint: true, openWorldHint: true };
+type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 
-const DISCLAIMER = "The score measures public, verifiable project information. It is not a security audit, endorsement or guarantee of reliability.";
+const reply = (content: Content[], data?: Record<string, unknown>) => ({ content, ...(data ? { structuredContent: data } : {}) });
+const say = (t: string, isError = false) => ({ content: [{ type: "text" as const, text: t }], ...(isError ? { isError } : {}) });
 
-const lang = z.enum(["en", "zh"]).default("en").describe("Language for labels and tips: en or zh (Simplified Chinese).");
-const name = z.string().min(3).max(200).describe("Registry name, e.g. io.github.owner/server-name. Use search_servers if unsure.");
-
-function ok(data: unknown) {
-  return { content: [{ type: "text" as const, text: JSON.stringify(data, null, 2) }], structuredContent: data as Record<string, unknown> };
-}
-function fail(msg: string) {
-  return { content: [{ type: "text" as const, text: msg }], isError: true };
-}
-
-function summarize(c: ScoreClient, r: ServerReport, l: "en" | "zh") {
-  const checks = Object.entries(r.status ?? {}).map(([id, s]) => ({
-    id,
-    check: LABELS[id]?.[l === "zh" ? 1 : 0] ?? id,
-    status: s,
-    evidence: text(r.evidence?.[id], l) || undefined,
-  }));
-  return {
-    name: r.name,
-    title: r.title,
-    kind: r.kind,
-    version: r.version,
-    score: r.score,
-    tier: r.tier ?? null,
-    percentile: r.percentile ?? null,
-    weekly_change: r.weekly_change ?? null,
-    coverage: r.coverage,
-    passed: r.passed,
-    total: r.total,
-    checks,
-    checked_at: r.checked_at,
-    rules: r.rules,
-    page: c.pageUrl(r.name),
-    note: r.score === null ? "No score yet: evidence coverage is below 80%." : undefined,
-    disclaimer: DISCLAIMER,
-  };
-}
-
-async function guard<T>(fn: () => Promise<T>, who?: string) {
-  try {
-    return ok(await fn());
-  } catch (e) {
-    if (e instanceof NotFoundError) return fail(`No Synthfide transparency report found${who ? ` for "${who}"` : ""}. Check the exact Registry name with search_servers.`);
-    return fail(`Could not reach Synthfide score data: ${e instanceof Error ? e.message : String(e)}`);
+async function guard(l: Lang, fn: () => Promise<ReturnType<typeof reply>>) {
+  try { return await fn(); } catch (e) {
+    return say(e instanceof NotFound
+      ? (l === "zh" ? "没有找到这个服务器。请用官方 MCP Registry 的完整名称，或先用 search_servers 搜索。" : "No such server. Use its full official MCP Registry name, or find it with search_servers first.")
+      : (l === "zh" ? "暂时无法读取透明度分：" : "Could not read the Transparency Score right now: ") + (e as Error).message, true);
   }
 }
 
+/** Short human summary. Points still available are capped so score + gain never exceeds 100. */
+export function summary(c: ScoreClient, r: Report, l: Lang): string {
+  const zh = l === "zh", tier = r.tier ? TIER[r.tier]?.[zh ? 1 : 0] ?? r.tier : null;
+  const gain = r.score == null ? 0 : Math.max(0, Math.min(100 - r.score, (r.tips ?? []).reduce((a, t) => a + (t.gain || 0), 0)));
+  const out = [r.score == null
+    ? (zh ? `${r.name}：分数待定（完成 80% 的检查后公布）。` : `${r.name}: score pending (published once 80% of the checks are complete).`)
+    : (zh ? `${r.name}：MCP 透明度分 ${r.score}/100${tier ? `，${tier}` : ""}，通过 ${r.passed}/${r.total} 项检查。` : `${r.name}: MCP Transparency Score ${r.score}/100${tier ? `, ${tier}` : ""}, ${r.passed} of ${r.total} checks passed.`)];
+  if (gain) out.push((zh ? `还有 ${gain} 分提升空间：` : `${gain} points available: `) + (r.tips ?? []).slice(0, 3).map((t) => `${zh ? t.zh : t.en} (+${t.gain})`).join(zh ? "；" : "; "));
+  if (r.pending) out.push(zh ? `另有 ${r.pending} 分待检查。` : `${r.pending} more points are still being checked.`);
+  if (r.early_claim) out.push(zh ? "已获得早期认领标识。" : "Early Claim label: yes.");
+  out.push((zh ? "完整页面：" : "Full page: ") + c.page(r.name), DISCLAIMER[l]);
+  return out.join("\n");
+}
+
+function details(c: ScoreClient, r: Report, l: Lang) {
+  const i = l === "zh" ? 1 : 0;
+  return {
+    name: r.name, title: r.title, score: r.score, tier: r.tier ?? null, percentile: r.percentile ?? null, weekly_change: r.weekly_change ?? null,
+    passed: r.passed, total: r.total, pending: r.pending ?? 0, coverage: r.coverage, checked_at: r.checked_at, rules: r.rules,
+    checks: Object.entries(r.status ?? {}).map(([id, status]) => ({ id, check: LABELS[id]?.[i] ?? id, status, evidence: text(r.evidence?.[id], l) || undefined })),
+    improve: (r.tips ?? []).map((t) => ({ id: t.id, check: t.id ? LABELS[t.id]?.[i] : undefined, gain: t.gain, how: l === "zh" ? t.zh : t.en })),
+    badge_markdown: c.badge(r.name),
+    claim: r.claim ? "verified" : `Add .github/synthfide.json with {"servers": ["${r.name}"]} to the repository listed in the official Registry entry (not a fork), or https://<domain>/.well-known/synthfide.json. Claiming never changes the score.`,
+    early_claim: !!r.early_claim, card: r.card?.[l], page: c.page(r.name),
+  };
+}
+
 export function registerTools(server: McpServer, c: ScoreClient): void {
-  const ro = { readOnlyHint: true, openWorldHint: true };
+  server.registerTool("get_mcp_transparency_score", {
+    title: "MCP Transparency Score card",
+    description: "Show an MCP server's Synthfide Transparency Score as a score card image with a short summary, plus every check with its public evidence, what the maintainer can improve, the README badge and how to claim the page. `server` is the official Registry name (e.g. io.github.github/github-mcp-server) or a search word. Show the image to the person.",
+    inputSchema: { server: z.string().min(2).max(200).describe("Registry name or a search word"), lang },
+    annotations: ro,
+  }, async ({ server: q, lang: l }) => guard(l, async () => {
+    const { report: r, matches } = await c.resolve(q);
+    if (!r) return say(matches.length ? (l === "zh" ? `找到多个可能的服务器，请指定一个：\n` : `Several servers match. Pick one:\n`) + matches.join("\n") : (l === "zh" ? `没有找到 "${q}"。` : `No server found for "${q}".`));
+    const content: Content[] = [];
+    const url = r.card?.[l];
+    if (url) { try { const b = await c.card(url); if (b.length <= 2_000_000) content.push({ type: "image", data: Buffer.from(b).toString("base64"), mimeType: "image/jpeg" }); } catch { /* summary below carries the link */ } }
+    const hint = !content.length && url ? (l === "zh" ? `\n分数卡片：![分数卡片](${url})` : `\nScore card: ![Score card](${url})`) : "";
+    content.push({ type: "text", text: summary(c, r, l) + hint });
+    return reply(content, details(c, r, l));
+  }));
 
   server.registerTool("search_servers", {
     title: "Search MCP servers",
-    description: "Find MCP servers in the official MCP Registry by name or title words, with their Synthfide transparency score. Results are sorted by score.",
-    inputSchema: { query: z.string().min(1).max(200).describe("Words to match in the server name or title, e.g. 'github' or 'postgres'."), limit: z.number().int().min(1).max(50).default(10) },
+    description: "Find servers in the official MCP Registry by words in their name or title, with their Synthfide Transparency Score, best first.",
+    inputSchema: { query: z.string().min(1).max(200).describe("e.g. 'github' or 'postgres'"), limit: z.number().int().min(1).max(50).default(10) },
     annotations: ro,
-  }, async ({ query, limit }) => guard(async () => {
-    const hits = await c.search(query, limit);
-    return { query, results: hits.map((h) => ({ ...h, page: c.pageUrl(h.name) })), disclaimer: DISCLAIMER };
+  }, async ({ query, limit }) => guard("en", async () => {
+    const results = (await c.search(query, limit)).map((e) => ({ ...e, page: c.page(e.name) }));
+    const data = { query, results, disclaimer: DISCLAIMER.en };
+    return reply([{ type: "text", text: JSON.stringify(data, null, 2) }], data);
   }));
-
-  server.registerTool("get_transparency_score", {
-    title: "Get an MCP server's transparency score",
-    description: "One server's Synthfide MCP Transparency Score with every check, its status (pass, miss, na, unknown, partial:N) and the public evidence behind it.",
-    inputSchema: { name, lang },
-    annotations: ro,
-  }, async ({ name, lang }) => guard(async () => summarize(c, await c.getReport(name), lang), name));
 
   server.registerTool("compare_servers", {
     title: "Compare MCP servers",
-    description: "Compare 2 to 5 MCP servers side by side on their transparency score and checks, e.g. before choosing one to install.",
-    inputSchema: { names: z.array(name).min(2).max(5), lang },
+    description: "Compare 2 to 5 MCP servers side by side on score, tier and each check, e.g. before choosing one to install.",
+    inputSchema: { names: z.array(z.string().min(3).max(200)).min(2).max(5).describe("Registry names"), lang },
     annotations: ro,
-  }, async ({ names, lang }) => guard(async () => {
-    const rows = await Promise.all(names.map(async (n) => {
-      try {
-        const r = await c.getReport(n);
-        const s = summarize(c, r, lang);
-        return { name: s.name, title: s.title, score: s.score, tier: s.tier, coverage: s.coverage, passed: s.passed, total: s.total, checks: Object.fromEntries(s.checks.map((k) => [k.id, k.status])), page: s.page };
-      } catch (e) {
-        if (e instanceof NotFoundError) return { name: n, error: "No report found. Check the exact Registry name with search_servers." };
-        throw e;
-      }
-    }));
-    return { servers: rows, legend: Object.fromEntries(Object.entries(LABELS).map(([k, v]) => [k, v[lang === "zh" ? 1 : 0]])), disclaimer: DISCLAIMER };
+  }, async ({ names, lang: l }) => guard(l, async () => {
+    const servers = await Promise.all(names.map((n) => c.report(n).then(
+      (r) => ({ name: r.name, title: r.title, score: r.score, tier: r.tier ?? null, passed: r.passed, total: r.total, checks: r.status ?? {}, page: c.page(r.name) }),
+      (e) => { if (e instanceof NotFound) return { name: n, error: "not found" }; throw e; })));
+    const data = { servers, legend: Object.fromEntries(Object.entries(LABELS).map(([k, v]) => [k, v[l === "zh" ? 1 : 0]])), disclaimer: DISCLAIMER[l] };
+    return reply([{ type: "text", text: JSON.stringify(data, null, 2) }], data);
   }));
-
-  server.registerTool("get_improvement_checklist", {
-    title: "Get the improvement checklist for an MCP server",
-    description: "For maintainers: the checks a server has not passed yet, the points each one adds, and the README badge markdown. Only add facts the maintainer confirms.",
-    inputSchema: { name, lang },
-    annotations: ro,
-  }, async ({ name, lang }) => guard(async () => {
-    const r = await c.getReport(name);
-    const tips = (r.tips ?? []).map((t) => ({ id: t.id, check: LABELS[t.id]?.[lang === "zh" ? 1 : 0] ?? t.id, gain: t.gain, how: lang === "zh" ? t.zh : t.en }));
-    return {
-      name: r.name,
-      score: r.score,
-      todo: tips,
-      badge_markdown: c.badgeMarkdown(r.name),
-      claim: r.claim ? "Claim verified through the listed source." : `To claim the page, add .github/synthfide.json with {"servers": ["${r.name}"]} to the repository listed in the official Registry entry (forks do not count; servers on their own domain can use https://<domain>/.well-known/synthfide.json). Claiming never changes the score, order or exposure.`,
-      page: c.pageUrl(r.name),
-      note: "Adding the badge or claiming the page does not change the score.",
-    };
-  }, name));
 }

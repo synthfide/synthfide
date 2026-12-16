@@ -85,7 +85,7 @@ AI 智能体已经开始自己挑选和安装 MCP 服务器，很快还会互相
 
 ## 给 AI 智能体：MCP 服务器
 
-[`mcp-server/`](mcp-server/) 里是 `synthfide-mcp` 0.5，一个只读的 MCP 服务器，有五个工具：`get_mcp_transparency_score`（分数卡片）、`search_servers`、`get_transparency_score`、`compare_servers`、`get_improvement_checklist`。它会和透明度分一起发布到 npm。
+[`mcp-server/`](mcp-server/) 里是 `synthfide-mcp` 0.5，一个只读的 MCP 服务器，有三个工具：`get_mcp_transparency_score`（分数卡、证据和改进建议）、`search_servers`、`compare_servers`。它会和透明度分一起发布到 npm。
 
 ## 路线图
 

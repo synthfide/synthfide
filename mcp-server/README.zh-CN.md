@@ -32,13 +32,11 @@ Codex CLI：`codex mcp add synthfide -- npx -y synthfide-mcp`
 
 | 工具 | 作用 |
 |---|---|
-| `get_mcp_transparency_score` | 服务器的分数卡片图片，加简短摘要和改进建议；可以输入 Registry 名称或关键词 |
-| `search_servers` | 按名称或标题关键词查找服务器，按分数排序 |
-| `get_transparency_score` | 单个服务器的分数、每一项检查的状态和公开证据 |
-| `compare_servers` | 并排比较 2 到 5 个服务器 |
-| `get_improvement_checklist` | 给维护者：还缺哪些检查、每项能加几分、README 徽章代码 |
+| `get_mcp_transparency_score` | 服务器的分数卡图片，含等级和简短摘要；每一项检查及其公开证据、改进建议、README 徽章和认领方法。可以输入 Registry 名称或关键词 |
+| `search_servers` | 按名称或标题关键词查找服务器，分数高的在前 |
+| `compare_servers` | 并排比较 2 到 5 个服务器的分数、等级和每项检查 |
 
-服务器名称用 Registry 名称，例如 `io.github.owner/server-name`。`get_transparency_score` 和 `get_improvement_checklist` 传 `lang: "zh"` 可返回中文标签和建议。
+服务器名称用 Registry 名称，例如 `io.github.owner/server-name`。`get_mcp_transparency_score` 和 `compare_servers` 传 `lang: "zh"` 返回中文。同一地址 10 分钟内只请求一次，重复提问会立即返回。
 
 ## 配置
 
@@ -54,6 +52,8 @@ Codex CLI：`codex mcp add synthfide -- npx -y synthfide-mcp`
 npm install
 npm run build
 npm test
+npm run bench        # 模拟网络下的首次与重复调用耗时
+npm run check-data   # 核对线上数据是否符合本包的全部假设
 ```
 
 透明度分衡量的是公开、可核验的项目信息，不是安全审计、背书或可靠性保证。

@@ -85,7 +85,7 @@ Every scored server also gets a shareable score card. With less than 80% of the 
 
 ## For AI agents: the MCP server
 
-[`mcp-server/`](mcp-server/) contains `synthfide-mcp` 0.5, a read-only MCP server with five tools: `get_mcp_transparency_score` (score card image), `search_servers`, `get_transparency_score`, `compare_servers` and `get_improvement_checklist`. It is released to npm together with the Transparency Score.
+[`mcp-server/`](mcp-server/) contains `synthfide-mcp` 0.5, a read-only MCP server with three tools: `get_mcp_transparency_score` (score card, evidence and what to improve), `search_servers` and `compare_servers`. It is released to npm together with the Transparency Score.
 
 ## Roadmap
 

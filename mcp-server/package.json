@@ -20,9 +20,11 @@
   },
   "scripts": {
     "build": "tsc -p tsconfig.json",
-    "test": "vitest run",
+    "test": "tsc -p tsconfig.json && vitest run",
     "start": "node dist/index.js",
-    "prepublishOnly": "npm run build && npm test"
+    "bench": "npm run build && node scripts/bench.mjs",
+    "check-data": "npm run build && node scripts/check-data.mjs",
+    "prepublishOnly": "npm test"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",

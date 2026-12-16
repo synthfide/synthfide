@@ -32,13 +32,11 @@ Then ask your agent: *"Compare the transparency of these three MCP servers befor
 
 | Tool | What it does |
 |---|---|
-| `get_mcp_transparency_score` | A server's score card image with a short summary and what to improve; accepts a Registry name or a search word |
-| `search_servers` | Find servers by name or title words, sorted by score |
-| `get_transparency_score` | One server's score, every check with its status and public evidence |
-| `compare_servers` | 2 to 5 servers side by side |
-| `get_improvement_checklist` | For maintainers: missing checks, points each adds, README badge markdown |
+| `get_mcp_transparency_score` | A server's score card image with tier and short summary, every check with its public evidence, what to improve, the README badge and how to claim the page. Accepts a Registry name or a search word |
+| `search_servers` | Find servers by name or title words, best score first |
+| `compare_servers` | 2 to 5 servers side by side on score, tier and each check |
 
-Server names are Registry names such as `io.github.owner/server-name`. `get_transparency_score` and `get_improvement_checklist` accept `lang: "zh"` for Simplified Chinese labels and tips.
+Server names are Registry names such as `io.github.owner/server-name`. `get_mcp_transparency_score` and `compare_servers` accept `lang: "zh"` for Simplified Chinese. Each URL is fetched at most once every 10 minutes, so repeat questions answer instantly.
 
 ## Configuration
 
@@ -54,6 +52,8 @@ Upgrading from 0.4 or earlier: remove `SYNTHFIDE_PRIVATE_KEY` from your MCP clie
 npm install
 npm run build
 npm test
+npm run bench        # simulated network: cold vs repeat calls
+npm run check-data   # verify the published data matches this package's assumptions
 ```
 
 The score measures public, verifiable project information. It is not a security audit, endorsement or guarantee of reliability.

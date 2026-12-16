@@ -1,84 +1,201 @@
+// Every test here pins a behaviour that broke or changed once. Fixtures are real records from the score build.
+// 每条测试都对应一次修过或改过的行为；fixtures 是透明度分构建产出的真实记录。
+import { readFileSync, existsSync } from "node:fs";
+import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer } from "../src/server.js";
-import { nameToPath, ScoreClient } from "../src/data.js";
+import { namePath, ScoreClient, text } from "../src/data.js";
+import { summary } from "../src/tools.js";
 
-const BASE = "https://example.test/mcp";
-const report = {
-  name: "io.github.acme/weather", title: "Weather", kind: "package", version: "1.2.0", score: 85, coverage: 1, passed: 10, total: 12,
-  status: { namespace: "pass", security: "miss", recent: "partial:7" },
-  evidence: { namespace: "io.github.acme", ownership: { en: "repo owner matches", zh: "仓库归属一致" } },
-  tips: [{ id: "security", gain: 5, en: "Add SECURITY.md", zh: "添加 SECURITY.md" }],
-  claim: false, checked_at: "2026-12-16T00:00:00Z", rules: "1.0",
-};
-const files: Record<string, unknown> = {
-  [`${BASE}/api/index.json`]: { fields: ["name", "title", "score", "passed", "total"], servers: [["io.github.acme/weather", "Weather", 85, 10, 12], ["io.github.b/weather-pro", "Weather Pro", null, 4, 12], ["io.github.c/db", "DB", 90, 11, 12]] },
-  [`${BASE}/api/io.github.acme/weather.json`]: report,
-};
-const fakeFetch = async (url: string) => {
-  calls.push(url);
-  const body = files[url];
-  return { ok: !!body, status: body ? 200 : 404, json: async () => body };
-};
-let calls: string[] = [];
+const BASE = "https://synthfide.com/mcp";
+const FIX = new URL("./fixtures/", import.meta.url);
+const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 
-async function connect() {
-  calls = [];
-  const server = createServer(new ScoreClient(BASE, fakeFetch));
-  const [a, b] = InMemoryTransport.createLinkedPair();
-  const client = new Client({ name: "t", version: "0" });
-  await Promise.all([server.connect(a), client.connect(b)]);
-  return client;
+function makeFetch(opts: { cardStatus?: number; arrayIndex?: boolean; fail?: number } = {}) {
+  const calls: string[] = [];
+  let failures = opts.fail ?? 0;
+  const f = async (url: string) => {
+    calls.push(url);
+    if (failures > 0) { failures--; return new Response("", { status: 503 }); }
+    if (url.includes("/card/")) return opts.cardStatus ? new Response("", { status: opts.cardStatus }) : new Response(JPEG, { headers: { "content-type": "image/jpeg" } });
+    const p = new URL(url).pathname.replace(/^\/mcp\//, "");
+    const file = new URL(decodeURIComponent(p), FIX);
+    if (!existsSync(file)) return new Response("", { status: 404 });
+    let body = readFileSync(file, "utf8");
+    if (opts.arrayIndex && p.endsWith("index.json")) { const j = JSON.parse(body); body = JSON.stringify(j.servers.map((r: unknown[]) => Object.fromEntries(j.fields.map((k: string, i: number) => [k, r[i]])))); }
+    return new Response(body, { headers: { "content-type": "application/json" } });
+  };
+  return { f, calls };
 }
-const json = (r: any) => JSON.parse(r.content[0].text);
 
-describe("synthfide-mcp 0.5", () => {
-  it("lists exactly the five read-only tools", async () => {
-    const c = await connect();
+async function connect(opts?: Parameters<typeof makeFetch>[0]) {
+  const { f, calls } = makeFetch(opts);
+  const client = new ScoreClient(BASE, f);
+  const server = createServer(client);
+  const [a, b] = InMemoryTransport.createLinkedPair();
+  const c = new Client({ name: "t", version: "0" });
+  await Promise.all([server.connect(a), c.connect(b)]);
+  const call = (name: string, args: Record<string, unknown>) => c.callTool({ name, arguments: args }) as Promise<any>;
+  return { c, call, calls, client };
+}
+const textOf = (r: any) => r.content.filter((x: any) => x.type === "text").map((x: any) => x.text).join("\n");
+
+describe("tool surface", () => {
+  it("has exactly three read-only tools", async () => {
+    const { c } = await connect();
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["compare_servers", "get_improvement_checklist", "get_mcp_transparency_score", "get_transparency_score", "search_servers"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["compare_servers", "get_mcp_transparency_score", "search_servers"]);
     for (const t of tools) expect(t.annotations?.readOnlyHint).toBe(true);
   });
+});
 
-  it("searches the index and sorts by score", async () => {
-    const c = await connect();
-    const r = json(await c.callTool({ name: "search_servers", arguments: { query: "weather" } }));
-    expect(r.results.map((x: any) => x.name)).toEqual(["io.github.acme/weather", "io.github.b/weather-pro"]);
-    expect(r.results[0].page).toBe(`${BASE}/s/io.github.acme/weather/`);
+describe("score card tool", () => {
+  it("returns the card image, tier and summary for an exact Registry name", async () => {
+    const { call } = await connect();
+    const r = await call("get_mcp_transparency_score", { server: "io.github.github/github-mcp-server" });
+    expect(r.content[0]).toMatchObject({ type: "image", mimeType: "image/jpeg" });
+    expect(textOf(r)).toContain("95/100, Gold");
+    expect(textOf(r)).toContain("Early Claim label: yes.");
+    expect(r.structuredContent.tier).toBe("gold");
   });
 
-  it("returns a report with labels, bilingual evidence and disclaimer", async () => {
-    const c = await connect();
-    const r = json(await c.callTool({ name: "get_transparency_score", arguments: { name: "io.github.acme/weather", lang: "zh" } }));
-    expect(r.score).toBe(85);
-    expect(r.checks.find((k: any) => k.id === "security").check).toBe("有安全问题报告渠道");
-    expect(r.disclaimer).toMatch(/not a security audit/);
-    expect(calls).toContain(`${BASE}/api/io.github.acme/weather.json`);
+  it("uses the card URL from the JSON, with its ?v= version", async () => {
+    const { call, calls } = await connect();
+    await call("get_mcp_transparency_score", { server: "io.github.github/github-mcp-server", lang: "zh" });
+    expect(calls.some((u) => /github-mcp-server\.zh\.jpg\?v=/.test(u))).toBe(true);
   });
 
-  it("reports unknown servers as a clear error", async () => {
-    const c = await connect();
-    const r: any = await c.callTool({ name: "get_transparency_score", arguments: { name: "io.github.x/nope" } });
-    expect(r.isError).toBe(true);
-    expect(r.content[0].text).toMatch(/search_servers/);
+  it("falls back to a text link when the card image fails", async () => {
+    const { call } = await connect({ cardStatus: 404 });
+    const r = await call("get_mcp_transparency_score", { server: "ai.condux/mcp" });
+    expect(r.content.every((x: any) => x.type === "text")).toBe(true);
+    expect(textOf(r)).toMatch(/!\[Score card\]\(https:\/\/synthfide\.com\/mcp\/card\/ai\.condux\/mcp\.jpg\?v=/);
   });
 
-  it("compares servers and keeps missing ones as rows", async () => {
-    const c = await connect();
-    const r = json(await c.callTool({ name: "compare_servers", arguments: { names: ["io.github.acme/weather", "io.github.x/nope"] } }));
-    expect(r.servers[0].score).toBe(85);
-    expect(r.servers[1].error).toBeTruthy();
+  it("sends text only when the server has no card", async () => {
+    const { call, calls } = await connect();
+    const r = await call("get_mcp_transparency_score", { server: "io.github.EmeroAI/emero" });
+    expect(r.content).toHaveLength(1);
+    expect(calls.some((u) => u.includes("/card/"))).toBe(false);
   });
 
-  it("gives the improvement checklist and badge markdown", async () => {
-    const c = await connect();
-    const r = json(await c.callTool({ name: "get_improvement_checklist", arguments: { name: "io.github.acme/weather" } }));
-    expect(r.todo[0]).toMatchObject({ id: "security", gain: 5 });
-    expect(r.badge_markdown).toBe(`[![Synthfide MCP Transparency Score](${BASE}/badge/io.github.acme/weather.svg)](${BASE}/s/io.github.acme/weather/)`);
+  it("shows pending, not a number or tier, when coverage is below 80%", async () => {
+    const { call } = await connect();
+    const r = await call("get_mcp_transparency_score", { server: "com.vitkilabs/vitkilabs-anvil", lang: "zh" });
+    expect(textOf(r)).toContain("分数待定");
+    expect(r.structuredContent.score).toBeNull();
+    expect(r.structuredContent.tier).toBeNull();
   });
 
-  it("encodes name segments but keeps slashes", () => {
-    expect(nameToPath("com.example/a b")).toBe("com.example/a%20b");
+  it("never claims more points available than 100 minus the score (58 + tips of 43)", async () => {
+    const { call } = await connect();
+    const r = await call("get_mcp_transparency_score", { server: "ai.nullary/nullary" });
+    expect(textOf(r)).toContain("42 points available");
+  });
+
+  it("resolves a search word that matches one server, and lists choices when several match", async () => {
+    const { call } = await connect();
+    expect(textOf(await call("get_mcp_transparency_score", { server: "condux" }))).toContain("ai.condux/mcp: MCP Transparency Score 100/100");
+    expect(textOf(await call("get_mcp_transparency_score", { server: "mcp" }))).toContain("Several servers match");
+  });
+
+  it("reads bilingual evidence in the asked language", async () => {
+    const { call } = await connect();
+    const r = await call("get_mcp_transparency_score", { server: "io.github.github/github-mcp-server", lang: "zh" });
+    expect(r.structuredContent.checks.find((k: any) => k.id === "ownership").evidence).toContain("仓库所有者一致");
+  });
+
+  it("gives the current claim file format and the badge markdown", async () => {
+    const { call } = await connect();
+    const r = await call("get_mcp_transparency_score", { server: "io.github.EmeroAI/emero" });
+    expect(r.structuredContent.claim).toContain('{"servers": ["io.github.EmeroAI/emero"]}');
+    expect(r.structuredContent.badge_markdown).toBe("[![Synthfide MCP Transparency Score](https://synthfide.com/mcp/badge/io.github.EmeroAI/emero.svg)](https://synthfide.com/mcp/s/io.github.EmeroAI/emero/)");
+  });
+
+  it("answers unknown names with a clear error, not a crash", async () => {
+    const { call } = await connect();
+    const r = await call("get_mcp_transparency_score", { server: "io.github.nobody/nothing" });
+    expect(textOf(r)).toMatch(/No server found|No such server/);
+  });
+});
+
+describe("search and compare", () => {
+  it("accepts both index formats (rows with fields, and plain objects)", async () => {
+    for (const arrayIndex of [false, true]) {
+      const { call } = await connect({ arrayIndex });
+      const r = await call("search_servers", { query: "mcp" });
+      expect(r.structuredContent.results.map((x: any) => x.name)).toEqual(["ai.condux/mcp", "io.github.github/github-mcp-server"]);
+    }
+  });
+
+  it("puts an exact name first and unscored servers last", async () => {
+    const { call } = await connect();
+    const r = await call("search_servers", { query: "." });
+    const names = r.structuredContent.results.map((x: any) => x.name);
+    expect(names.at(-1)).toBe("com.vitkilabs/vitkilabs-anvil");
+    const exact = await call("search_servers", { query: "ai.nullary/nullary" });
+    expect(exact.structuredContent.results[0].name).toBe("ai.nullary/nullary");
+  });
+
+  it("compares servers and keeps unknown ones as rows", async () => {
+    const { call } = await connect();
+    const r = await call("compare_servers", { names: ["ai.condux/mcp", "io.github.x/none"] });
+    expect(r.structuredContent.servers[0]).toMatchObject({ score: 100, tier: "platinum" });
+    expect(r.structuredContent.servers[1].error).toBe("not found");
+  });
+});
+
+describe("speed and caching", () => {
+  it("fetches each URL once per TTL, and shares one request between concurrent calls", async () => {
+    const { call, calls } = await connect();
+    await Promise.all([1, 2, 3].map(() => call("get_mcp_transparency_score", { server: "io.github.github/github-mcp-server" })));
+    await call("get_mcp_transparency_score", { server: "io.github.github/github-mcp-server" });
+    expect(calls.filter((u) => u.endsWith("github-mcp-server.json"))).toHaveLength(1);
+    expect(calls.filter((u) => u.includes("/card/"))).toHaveLength(1);
+  });
+
+  it("retries after a failed request instead of caching the failure", async () => {
+    const { call } = await connect({ fail: 1 });
+    expect((await call("search_servers", { query: "mcp" })).isError).toBe(true);
+    expect((await call("search_servers", { query: "mcp" })).structuredContent.results.length).toBe(2);
+  });
+});
+
+describe("names and text", () => {
+  it("keeps slashes, encodes the rest, and refuses paths that could leave /api/", () => {
+    expect(namePath("com.example/a b")).toBe("com.example/a%20b");
+    expect(namePath("io.github.a/b/c")).toBe("io.github.a/b/c");
+    for (const bad of ["a/../../x", "a/./b", "a//b", "noslash", "/a"]) expect(() => namePath(bad)).toThrow();
+  });
+
+  it("reads plain and bilingual evidence", () => {
+    expect(text({ en: "E", zh: "中" }, "zh")).toBe("中");
+    expect(text({ en: "E" }, "zh")).toBe("E");
+    expect(text(null, "en")).toBe("");
+  });
+
+  it("summary always carries the disclaimer", () => {
+    const c = new ScoreClient(BASE, async () => new Response(""));
+    expect(summary(c, { name: "a/b", score: 50, passed: 1, total: 2 }, "en")).toContain("not a security audit");
+  });
+});
+
+describe("process", () => {
+  it("keeps stdout clean and warns on stderr about the old wallet key", () => {
+    if (!existsSync(new URL("../dist/index.js", import.meta.url))) return;
+    const r = spawnSync(process.execPath, [new URL("../dist/index.js", import.meta.url).pathname], { input: "", env: { ...process.env, SYNTHFIDE_PRIVATE_KEY: "0xabc" }, timeout: 10_000 });
+    expect(r.stdout.toString()).toBe("");
+    expect(r.stderr.toString()).toContain("SYNTHFIDE_PRIVATE_KEY is no longer used");
+    expect(r.stderr.toString()).not.toContain("0xabc");
+  });
+
+  it("ships no wallet or chain code", () => {
+    const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    expect(Object.keys(pkg.dependencies).sort()).toEqual(["@modelcontextprotocol/sdk", "zod"]);
+    const server = JSON.parse(readFileSync(new URL("../server.json", import.meta.url), "utf8"));
+    expect(server.packages[0].environmentVariables).toBeUndefined();
+    expect(server.version).toBe(pkg.version);
   });
 });

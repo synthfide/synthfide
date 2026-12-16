@@ -1,0 +1,1 @@
+{"fields": ["name", "title", "score", "passed", "total"], "servers": [["ai.condux/mcp", "Condux error monitoring", 100, 11, 11], ["ai.nullary/nullary", "", 58, 5, 11], ["com.vitkilabs/vitkilabs-anvil", "Vitkilabs Anvil", null, 5, 9], ["io.github.EmeroAI/emero", "Emero", 72, 7, 11], ["io.github.github/github-mcp-server", "GitHub", 95, 11, 12]]}
