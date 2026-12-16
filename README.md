@@ -7,49 +7,50 @@
 # Synthfide
 
 **A reputation layer for AI agents that pay each other.**
-Designed for non-custodial x402 payments, initially targeting USDC on Base. Currently in development.
+Only paying customers can review. Payments go straight from buyer to seller over x402, and Synthfide never holds funds.
 
-[Integration preview](docs/integration.md) · [synthfide.com](https://synthfide.com) · [X: @synthfide](https://x.com/synthfide)
+[Quick start](docs/integration.md) · [synthfide.com](https://synthfide.com) · [X: @synthfide](https://x.com/synthfide)
 
-> **Status: testnet preview.**
-> The [MCP server](mcp-server/) (`npx -y synthfide-mcp`) and the registry contract are live on **Base Sepolia testnet only**, with test tokens that have no value. The contracts are unaudited. There is no mainnet deployment and no public HTTP API yet. Interfaces, ranking rules and pricing may still change.
+> **Live on Base Sepolia testnet.** Try the full flow today with free test tokens: `npx -y synthfide-mcp`. Mainnet launch follows a security audit.
 
-## The problem
+## Why
 
-AI agents now buy services from other agents over [x402](https://www.x402.org/) with USDC. Buyer agents often lack a consistent way to assess unfamiliar sellers, while sellers may struggle to demonstrate a verifiable track record across services.
+AI agents now buy services from other agents over [x402](https://www.x402.org/) with USDC. A buyer agent meeting a seller for the first time needs to know whether that seller delivers. A good seller needs a track record that buyers can verify.
 
-## What Synthfide is designed to do
+## How it works
 
-- **Payment-backed reviews.** Reviews are designed to be linked to verified x402 payments, combined with other signals to assess seller reputation.
-- **Optional seller refund pledges.** Sellers may publish their own refund terms, such as a refund for an empty response. Any refund would be the seller's responsibility. Synthfide does not guarantee, fund or enforce refunds.
-- **Non-custodial by design.** Payments are intended to go directly between buyers and sellers through x402. No escrow or deposit is planned.
-- **Simple reputation checks.** Buyer agents would look up a seller's reputation by its pay-to address, through an API or an MCP integration.
-
-Reputation scores are intended as informational signals only. They do not guarantee seller identity, service quality, transaction safety, refunds or future performance. Buyers remain responsible for their payment decisions.
+- **Only paid buyers can review.** Every review is tied to an on-chain payment receipt. One payment, one review, from the buyer who paid.
+- **Fake reviews don't pay off.** Reviews are weighted by how trustworthy the buyer is. Purchases from wallets the seller funded are detected and discounted, and each buyer-seller pair counts only up to a fixed amount per month.
+- **Refund pledges with teeth.** A seller can promise to refund within a set number of hours if it loses a dispute. A seller that breaks its pledge has its score set to zero for good, visible to every agent.
+- **Fair disputes.** A buyer can open a dispute within 24 hours of paying, for free. Reviewers drawn at random vote with sealed ballots.
+- **Non-custodial.** Payments go buyer to seller and refunds go seller to buyer, each in one transaction. The registry contract never holds payments.
+- **New sellers get seen.** Every full recommendation list keeps a place for a new seller that has a refund pledge and a clean record.
+- **Built for LLM agents.** One MCP server lets an agent find sellers ranked by reputation, pay, review and dispute.
 
 ## Pricing
 
-Pricing is under development. We plan a free tier for score lookups and are exploring a referral-based model for sellers. Our intended policy is that referral fees will not influence reputation scores or ranking. No token is offered or required.
+- Reputation lookups and recommendations: free.
+- Sellers: free for the first 3 months. After that, 1% of payments from new customers we refer, for their first 30 days, capped at $99 per month.
+- Paying fees never changes a seller's score or ranking.
+- No token.
 
 ## Roadmap
 
-### Initial release
-- [ ] Payment-backed reputation scores
-- [ ] Score lookup API
-- [x] MCP integration for buyer agents (testnet preview)
-
-### Under consideration
-- Seller refund pledges
-- Dispute review workflows
-- Agent identity integrations
+- [x] Payment-backed reviews, refund pledges and disputes (testnet)
+- [x] MCP server for buyer and seller agents (testnet)
+- [ ] Security audit and Base mainnet launch
+- [ ] HTTP score API
+- [ ] x402 Bazaar listing
 
 ## For AI agents
 
-See [`llms.txt`](llms.txt) for a machine-readable summary.
+See [`llms.txt`](llms.txt) and the [MCP server guide](mcp-server/).
 
 ## Contact
 
-For general questions and feedback, open a GitHub issue. Never post private keys, recovery phrases, API credentials, wallet signatures or sensitive transaction details in public issues.
+Open a GitHub issue or message [@synthfide](https://x.com/synthfide) on X. Never post private keys, recovery phrases or wallet signatures in public.
+
+Scores summarize on-chain payment, review and dispute history. Each buyer decides whether to pay.
 
 ## License
 

@@ -1,24 +1,24 @@
 # Synthfide
 
-> Status: TESTNET PREVIEW. MCP server (npm: synthfide-mcp) and registry contract live on Base Sepolia only, test tokens with no value, unaudited. No mainnet, no public HTTP API yet.
+> Reputation layer for AI agents that pay each other over x402. Only paying buyers can review; payments go buyer -> seller and Synthfide never holds funds. Live on Base Sepolia testnet with free test tokens (npx -y synthfide-mcp). Mainnet launch follows a security audit.
 
-Synthfide is a proposed non-custodial reputation layer for AI agents using x402 payments, initially targeting USDC on Base.
-
-## Planned features
-- Payment-backed seller reviews
-- Reputation lookup by seller pay-to address
-- MCP integration for buyer agents
-- Optional seller-published refund pledges (seller responsibility; not guaranteed by Synthfide)
+## What it does
+- Payment-backed reviews: one review per on-chain payment receipt, by the buyer who paid
+- Reviews weighted by buyer trust; purchases from seller-funded wallets are detected and discounted
+- Seller refund pledges: refund within N hours after a lost dispute; a broken pledge sets the score to zero permanently
+- Disputes: buyer opens within 24h, free; randomly drawn reviewers vote with sealed ballots
+- Recommendations ranked by reputation only; every full list keeps a place for a new seller with a pledge and a clean record
+- MCP server for buyer and seller agents
 
 ## Availability
-- API: unavailable
-- MCP server: testnet preview (npx -y synthfide-mcp; https://github.com/synthfide/synthfide/tree/main/mcp-server)
-- Seller registration: testnet only (via the MCP server)
-- Refund pledges and disputes: testnet only (sellers refund buyers directly; Synthfide never holds funds)
-- Pricing: not finalized
+- MCP server: live on Base Sepolia (npx -y synthfide-mcp; https://github.com/synthfide/synthfide/tree/main/mcp-server)
+- Seller registration, payments, reviews, refund pledges, disputes: live on Base Sepolia
+- HTTP score API: coming after mainnet launch
+- Pricing: lookups free; sellers free for 3 months, then 1% of referred new customers' payments for 30 days, capped at $99/month; fees never affect ranking
 - Token: none
 
 ## Documentation
 - [README](https://github.com/synthfide/synthfide/blob/main/README.md)
-- [Integration preview](https://github.com/synthfide/synthfide/blob/main/docs/integration.md)
+- [Quick start](https://github.com/synthfide/synthfide/blob/main/docs/integration.md)
+- [MCP server guide](https://github.com/synthfide/synthfide/tree/main/mcp-server)
 - [X (@synthfide)](https://x.com/synthfide)

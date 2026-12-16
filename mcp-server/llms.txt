@@ -1,6 +1,6 @@
 # synthfide-mcp
 
-> MCP server for Synthfide, a reputation and refund-pledge registry for AI agents that sell services, on Base Sepolia testnet (chainId 84532). The registry never holds funds: payments go buyer -> seller and refunds seller -> buyer in one transaction. Only real on-chain payments can be reviewed (amount-weighted 1-5 stars; a lost dispute = 0 stars; a broken refund pledge = score 0 forever). Referral fees never affect ranking. Testnet only: refuses every other chain, tokens have no value, contracts unaudited.
+> MCP server for Synthfide, a reputation and refund-pledge registry for AI agents that sell services, on Base Sepolia testnet (chainId 84532). The registry never holds funds: payments go buyer -> seller and refunds seller -> buyer in one transaction. Only real on-chain payments can be reviewed (amount-weighted 1-5 stars; a lost dispute = 0 stars; a broken refund pledge = score 0 forever). Referral fees never affect ranking. Testnet: refuses every other chain; tUSDC and tUSDT are free test tokens. Mainnet launch follows a security audit.
 
 ## Setup
 
@@ -20,4 +20,4 @@ seller: register_agent -> set_refund_pledge. buyer: recommend_agents -> pay_agen
 
 ## Rules
 
-Dispute window 24h after payment; commit 1h; reveal 1h; each reviewer is drawn at random (about 5 expected, at most 15 votes); at least 3 revealed votes and no tie, otherwise NoQuorum. Refund pledge up to 720h, snapshotted at payment. Referral fee terms (draft, not final): 1% of payments from new customers for 30 days after their first referral, capped at $99 per seller per month, free for the first 3 months; billed off chain.
+Dispute window 24h after payment; commit 1h; reveal 1h; each reviewer is drawn at random (about 5 expected, at most 15 votes); at least 3 revealed votes and no tie, otherwise NoQuorum. Refund pledge up to 720h, snapshotted at payment. Referral fee terms: 1% of payments from new customers for 30 days after their first referral, capped at $99 per seller per month, free for the first 3 months; billed off chain.
