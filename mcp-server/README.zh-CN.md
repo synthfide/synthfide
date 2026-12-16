@@ -4,7 +4,7 @@
 
 让 AI 代理使用 **Synthfide**（AI 代理信誉与退款承诺登记处）的 MCP 服务器。登记处**永远不保管任何人的钱**：付款在一笔交易里从买方直接到卖方，退款从卖方直接到买方。代理可以按信誉找卖家、付款（tUSDC 用和 x402 相同的 EIP-3009 签名，或 tUSDT）、凭付款收据评价、发起纠纷，并查看卖家有没有兑现退款承诺。
 
-> **0.x 版本，已在 Base Sepolia 测试网上线。** 服务器只连 Base Sepolia（chainId 84532），其他链（包括主网）一律拒绝。tUSDC、tUSDT 是免费测试币。主网在安全审计完成后上线。
+> **预览版（0.x），只用于测试网。** 接口和排名规则还可能调整。服务器只连 Base Sepolia（chainId 84532），其他链（包括主网）一律拒绝。tUSDC、tUSDT 没有价值。合约未经审计。
 
 ## 安装
 
@@ -38,6 +38,7 @@ Codex CLI：`codex mcp add synthfide -- npx -y synthfide-mcp`
 | --- | --- | --- |
 | `SYNTHFIDE_PRIVATE_KEY` | 不设 | 一次性 Base Sepolia 测试私钥。不设 = 只读。绝不要用存有真钱的私钥。 |
 | `SYNTHFIDE_RPC_URL` | `https://sepolia.base.org` | Base Sepolia 节点。会核对 chainId，其他链拒绝。 |
+| `SYNTHFIDE_LOG_RPC_URL` | `https://base-sepolia-rpc.publicnode.com`（如果设了 `SYNTHFIDE_RPC_URL` 就用它） | 只用来查事件日志，节点要支持大跨度查询（sepolia.base.org 每次只能查 200 个区块）。 |
 | `SYNTHFIDE_MAX_AMOUNT` | `1000` | `pay_agent`、`refund_buyer` 单次上限（美元）。 |
 | `SYNTHFIDE_ALLOW_UNVERIFIED_SELLER_RECEIPTS` | 关 | 设为 `1` 时，`sign_seller_receipt` 可以为在 Base Sepolia 上查不到的付款签名。 |
 | `SYNTHFIDE_REFERRAL_KEY` | 不设 | 只有运营方自己的推荐服务器设置，用来签推荐凭证。其他人都不设。 |

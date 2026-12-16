@@ -204,42 +204,73 @@ export function registerTools(server: McpServer, chain: Chain, config: Config): 
   // 已注册代理列表：从部署区块起分段查 AgentRegistered 事件，结果缓存在内存里，下次只查新区块。
   // 公共节点限制每次查询的区块跨度（sepolia.base.org 是 200），遇到限制就按它给的跨度分段、20 段并发。
   const known = new Set<Address>();
-  let span = 10_000n;
+  let span = 50_000n;
   const registeredEvent = (registryAbi as Abi).find((x) => x.type === "event" && x.name === "AgentRegistered") as never;
   type AnyLog = Log & { args: Record<string, any> };
-  const getRange = async (address: Address, event: never, from: bigint, to: bigint): Promise<AnyLog[]> => {
-    for (;;) {
+  // 公共节点有频率限制：同时最多 4 个查询，遇到非“跨度太大”的错误按退避重试 5 次。
+  let active = 0;
+  let logChainOk = false;
+  const waiters: (() => void)[] = [];
+  const limited = async <T>(fn: () => Promise<T>): Promise<T> => {
+    if (active >= 4) await new Promise<void>((r) => waiters.push(r));
+    active++;
+    try { return await fn(); } finally { active--; waiters.shift()?.(); }
+  };
+  const getRange = async (address: Address | Address[], events: never[], from: bigint, to: bigint): Promise<AnyLog[]> => {
+    for (let attempt = 0; ; attempt++) {
       try {
-        return (await chain.publicClient.getLogs({ address, event, fromBlock: from, toBlock: to })) as never;
+        return (await limited(async () => {
+          // 查日志的节点必须也是 Base Sepolia。The log RPC must also be Base Sepolia.
+          if (!logChainOk) { if ((await chain.logClient.getChainId()) !== BASE_SEPOLIA_CHAIN_ID) throw new UserFacingError("SYNTHFIDE_LOG_RPC_URL is not Base Sepolia."); logChainOk = true; }
+          return chain.logClient.getLogs({ address, events, fromBlock: from, toBlock: to });
+        })) as never;
       } catch (e) {
         const text = `${(e as { details?: string }).details ?? ""} ${e instanceof Error ? e.message : String(e)}`;
         const m = /limited to (?:a )?(\d+)/i.exec(text) ?? /(?:block range|range).{0,40}?(\d{2,})/i.exec(text);
         const limit = m ? BigInt(m[1]) : 0n;
-        if (!limit || limit >= to - from + 1n) throw e;
-        span = limit;
-        const out: AnyLog[] = [];
-        for (let a = from; a <= to; a += span) out.push(...(await getRange(address, event, a, a + span - 1n > to ? to : a + span - 1n)));
-        return out;
+        if (limit && limit < to - from + 1n) {
+          span = limit;
+          const parts: [bigint, bigint][] = [];
+          for (let a = from; a <= to; a += span) parts.push([a, a + span - 1n > to ? to : a + span - 1n]);
+          return (await Promise.all(parts.map(([x, y]) => getRange(address, events, x, y)))).flat();
+        }
+        if (attempt >= 5) throw e;
+        await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
       }
     }
   };
-  /** 增量扫描一个合约的一种事件，结果缓存在内存里。Incremental, cached log scan. */
-  const scanner = (address: Address, event: never) => {
+  /** 增量扫描（一个或几个合约、几种事件），结果缓存在内存里；同时调用会排队，不会重复扫。Incremental, cached, serialized log scan. */
+  const scanner = (address: Address | Address[], events: never[]) => {
     let scannedTo = d.fromBlock > 0n ? d.fromBlock - 1n : -1n;
     const logs: AnyLog[] = [];
-    return async () => {
-      const head = await chain.publicClient.getBlockNumber();
+    let running: Promise<AnyLog[]> | null = null;
+    const run = async () => {
+      // 两个节点的最新区块可能差几个，用较小的那个，免得漏查。Use the lower head of the two RPCs.
+      const [h1, h2] = await Promise.all([chain.publicClient.getBlockNumber(), chain.logClient.getBlockNumber()]);
+      const head = h1 < h2 ? h1 : h2;
       while (scannedTo < head) {
         const ranges: [bigint, bigint][] = [];
         for (let a = scannedTo + 1n; a <= head && ranges.length < 20; a += span) ranges.push([a, a + span - 1n > head ? head : a + span - 1n]);
-        const parts = await Promise.all(ranges.map(([a, b]) => getRange(address, event, a, b)));
+        const parts = await Promise.all(ranges.map(([a, b]) => getRange(address, events, a, b)));
         for (const l of parts) logs.push(...l);
         scannedTo = ranges[ranges.length - 1][1];
       }
       return logs;
     };
+    return () => (running ??= run().finally(() => { running = null; }));
   };
-  const scanRegistered = scanner(d.registry, registeredEvent);
+  // 登记处所有要用的事件一次扫完；两种测试币的转账一次扫完。One stream for registry events, one for token transfers.
+  const regEvents = parseAbi([
+    "event AgentRegistered(address indexed agent, address payTo, string metadataURI)",
+    "event Reviewed(uint256 indexed receiptId, address indexed agent, uint8 score, uint256 weight)",
+    "event ReviewVoided(uint256 indexed receiptId, address indexed agent, uint8 score)",
+    "event DisputeOpened(uint256 indexed disputeId, uint256 indexed receiptId, string evidenceURI)",
+    "event DisputeResolved(uint256 indexed disputeId, uint8 status, uint64 refundDeadline)",
+  ]) as unknown as never[];
+  const scanRegistry = scanner(d.registry, regEvents);
+  const regLogs = async (name: string) => (await scanRegistry()).filter((l) => (l as { eventName?: string }).eventName === name);
+  const scanRegistered = () => regLogs("AgentRegistered");
+
   const registeredAgents = async (): Promise<Address[]> => {
     for (const l of await scanRegistered()) known.add(getAddress(l.args.agent));
     return [...known];
@@ -247,7 +278,9 @@ export function registerTools(server: McpServer, chain: Chain, config: Config): 
 
   // ---------------------------------------------------------------- 可信排名数据 / trust-ranking data
   const transferEvent = parseAbi(["event Transfer(address indexed from, address indexed to, uint256 value)"])[0] as never;
-  const scanTransfers = [scanner(d.usdc, transferEvent), scanner(d.usdt, transferEvent)];
+  const scanTransfers = [scanner([d.usdc, d.usdt], [transferEvent])];
+  // 启动后就在后台先扫一遍，第一次推荐时不用从头等。Warm the caches in the background at startup.
+  setTimeout(() => { void scanRegistry().catch(() => {}); void scanTransfers[0]().catch(() => {}); }, 0).unref?.();
   const blockTime = new Map<bigint, number>();
   const timeOf = async (b: bigint) => {
     if (!blockTime.has(b)) blockTime.set(b, Number((await chain.publicClient.getBlock({ blockNumber: b })).timestamp));
@@ -255,14 +288,8 @@ export function registerTools(server: McpServer, chain: Chain, config: Config): 
   };
   const receiptCache: ReceiptRow[] = [];
   // 评价、作废、纠纷、结案都按事件增量更新（合约没有评价截止期，旧收据也可能新评价）。Event-driven updates.
-  const ev = parseAbi([
-    "event Reviewed(uint256 indexed receiptId, address indexed agent, uint8 score, uint256 weight)",
-    "event ReviewVoided(uint256 indexed receiptId, address indexed agent, uint8 score)",
-    "event DisputeOpened(uint256 indexed disputeId, uint256 indexed receiptId, string evidenceURI)",
-    "event DisputeResolved(uint256 indexed disputeId, uint8 status, uint64 refundDeadline)",
-  ]);
-  const scanReviewed = scanner(d.registry, ev[0] as never), scanVoided = scanner(d.registry, ev[1] as never);
-  const scanOpened = scanner(d.registry, ev[2] as never), scanResolved = scanner(d.registry, ev[3] as never);
+  const scanReviewed = () => regLogs("Reviewed"), scanVoided = () => regLogs("ReviewVoided");
+  const scanOpened = () => regLogs("DisputeOpened"), scanResolved = () => regLogs("DisputeResolved");
   const trustData = async (agents: Address[]) => {
     const [rc, dc, t] = await Promise.all([chain.read<bigint>("receiptCount"), chain.read<bigint>("disputeCount"), now()]);
     // 新收据读一次；收据本身的字段不会变，会变的只有评分、作废、纠纷，由下面的事件补上

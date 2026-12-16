@@ -56,6 +56,8 @@ const TOKEN = tokenAbi as Abi;
 
 export class Chain {
   readonly publicClient: PublicClient;
+  /** 只用来查事件日志。Only used for eth_getLogs. */
+  readonly logClient: PublicClient;
   readonly account?: PrivateKeyAccount;
   readonly referralAccount?: PrivateKeyAccount;
   readonly d: Deployment;
@@ -67,6 +69,9 @@ export class Chain {
     // 同一时刻发起的多个读取合并成一次 Multicall3 调用，再和其他请求合并成一个 HTTP 批量请求。
     const transport = http(config.rpcUrl, { timeout: 30_000, retryCount: 2, batch: true });
     this.publicClient = createPublicClient({ chain: baseSepolia, transport, batch: { multicall: true } }) as PublicClient;
+    this.logClient = config.logRpcUrl === config.rpcUrl
+      ? this.publicClient
+      : (createPublicClient({ chain: baseSepolia, transport: http(config.logRpcUrl, { timeout: 30_000, retryCount: 2 }) }) as PublicClient);
     if (config.privateKey) {
       this.account = privateKeyToAccount(config.privateKey);
       this.wallet = createWalletClient({ account: this.account, chain: baseSepolia, transport });

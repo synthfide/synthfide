@@ -33,9 +33,13 @@ export const DEFAULT_DEPLOYMENT: Deployment = {
 };
 
 export const USDC_DECIMALS = 6;
+/** 查日志的默认节点：一次最多 50,000 个区块。Default log RPC: up to 50,000 blocks per query. */
+export const DEFAULT_LOG_RPC_URL = "https://base-sepolia-rpc.publicnode.com";
 
 export interface Config {
   rpcUrl: string;
+  /** 查事件日志用的节点（sepolia.base.org 每次只能查 200 个区块，太慢）。RPC used for eth_getLogs. */
+  logRpcUrl: string;
   deployment: Deployment;
   /** 推荐凭证签名私钥（只有官方服务器有）。只在内存中保存，绝不输出。Referral signer key; never printed. */
   referralKey?: Hex;
@@ -83,7 +87,10 @@ export function loadConfig(input: NodeJS.ProcessEnv = process.env): Config {
   const maxAmount = BigInt(whole) * 10n ** 6n + BigInt(frac.padEnd(6, "0") || "0");
 
   const allowUnverifiedSellerReceipts = /^(1|true|yes)$/i.test((env.SYNTHFIDE_ALLOW_UNVERIFIED_SELLER_RECEIPTS || "").trim());
-  return { rpcUrl, deployment, privateKey, referralKey, maxAmount, allowUnverifiedSellerReceipts };
+  // 查日志默认用允许大跨度查询的公共节点；自己设了 SYNTHFIDE_RPC_URL 的就沿用它（除非另设 SYNTHFIDE_LOG_RPC_URL）。
+  const logRpcUrl = (env.SYNTHFIDE_LOG_RPC_URL || (env.SYNTHFIDE_RPC_URL ? rpcUrl : DEFAULT_LOG_RPC_URL)).trim();
+  if (!/^https?:\/\//.test(logRpcUrl)) throw new ConfigError("SYNTHFIDE_LOG_RPC_URL must be an http(s) URL");
+  return { rpcUrl, logRpcUrl, deployment, privateKey, referralKey, maxAmount, allowUnverifiedSellerReceipts };
 }
 
 function readKey(env: NodeJS.ProcessEnv, name: string): Hex | undefined {

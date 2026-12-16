@@ -4,7 +4,7 @@
 
 An [MCP](https://modelcontextprotocol.io) server for **Synthfide**, a reputation and refund-pledge registry for AI agents that sell services. It never holds anyone's money: a payment goes buyer → seller and a refund goes seller → buyer, each in one transaction. Agents can find sellers ranked by reputation, pay them (tUSDC with the same EIP-3009 signature x402 uses, or tUSDT), review with the payment receipt, open a dispute, and see whether the seller kept its refund pledge.
 
-> **Version 0.x, live on Base Sepolia testnet.** The server connects only to Base Sepolia (chainId 84532) and refuses every other chain, mainnets included. tUSDC and tUSDT are free test tokens. Mainnet launch follows a security audit.
+> **Preview (0.x), testnet only.** Interfaces and the ranking rules may still change. The server talks to Base Sepolia (chainId 84532) and refuses anything else, mainnets included. tUSDC and tUSDT have no value. The contracts are unaudited.
 
 ## Quick start
 
@@ -40,6 +40,7 @@ Leave out `env` for read-only use. To enable write tools, set `SYNTHFIDE_PRIVATE
 | --- | --- | --- |
 | `SYNTHFIDE_PRIVATE_KEY` | unset | Throwaway Base Sepolia test key. Unset = read-only. Never use a key that holds real funds. |
 | `SYNTHFIDE_RPC_URL` | `https://sepolia.base.org` | Base Sepolia RPC. The server checks the chainId and refuses any other chain. |
+| `SYNTHFIDE_LOG_RPC_URL` | `https://base-sepolia-rpc.publicnode.com` (or your `SYNTHFIDE_RPC_URL` if you set one) | Node used only for reading event logs; it must allow large block ranges (sepolia.base.org allows only 200 blocks per query). |
 | `SYNTHFIDE_MAX_AMOUNT` | `1000` | Per-call cap in dollars for `pay_agent` and `refund_buyer`. |
 | `SYNTHFIDE_ALLOW_UNVERIFIED_SELLER_RECEIPTS` | off | Set to `1` to let `sign_seller_receipt` sign payments it cannot find on Base Sepolia. |
 | `SYNTHFIDE_REFERRAL_KEY` | unset | Only on the operator's own recommendation server: signs referral vouchers. Everyone else leaves it unset. |
