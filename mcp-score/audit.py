@@ -132,6 +132,13 @@ def recheck(entry, sig, r):
                 "security_file": has(files, sub, [r"security\.(md|txt|rst)"], dirs=("", ".github/", "docs/")),
                 "changelog_file": has(files, sub, [r"changelog", r"changes\.", r"history\.", r"releases\.", r"news\."]),
             }
+            mine_sec = g.get("security_file")
+            if isinstance(mine_sec, str) and mine_sec.startswith(f"{g['owner']}/.github/"):
+                # Organisation-wide policy from the owner's .github repository (GitHub's default for all repos).
+                keep = tree.texts
+                org = tree(g["owner"], ".github", [])
+                tree.texts = keep
+                ind["security_file"] = bool(org) and has(org, "", [r"security\.(md|txt|rst)"], dirs=("", ".github/", "docs/"))
             for k, v in ind.items():
                 mine = g.get(k)
                 if mine == U:

@@ -249,7 +249,7 @@ def github_signals(owner, repo, sub, use_api, name=""):
     lic = ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "COPYING", "license", "License", "LICENSE-MIT",
            "LICENSE-APACHE", "LICENSE.rst", "license.md", "License.md", "LICENCE.md", "COPYING.md", "UNLICENSE"]
     s["license_file"] = first_present(owner, repo, ([pre + n for n in lic[:3]] if sub else []) + lic)
-    sec = ["SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md", "security.md"]
+    sec = ["SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md", "security.md", "SECURITY.MD", "Security.md", ".github/security.md"]
     s["security_file"] = first_present(owner, repo, ([pre + "SECURITY.md"] if sub else []) + sec)
     if s["security_file"] is None:  # organization-wide default policy in <owner>/.github
         org = first_present(owner, ".github", ["SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md"])
