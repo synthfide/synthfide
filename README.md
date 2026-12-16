@@ -82,7 +82,7 @@ Score = points earned ÷ points of all applicable checks × 100. Checks not run 
 
 ## Claiming
 
-Claiming more servers adds nothing. What counts is the score, and the score comes only from public evidence. As a thank-you for early feedback, the first 500 owners (GitHub accounts, organizations or domains) to claim a server, one server each, will receive a discount on eligible features when Synthfide introduces paid features, with details announced at launch. This is not shown on pages, badges, search or data.
+Claiming more servers adds nothing. What counts is the score, and the score comes only from public evidence.
 
 The Founding Seller program has been discontinued as of December 16, 2026. No qualifying sellers were enrolled.
 
