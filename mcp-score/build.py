@@ -80,7 +80,7 @@ def server_page(r, root):
         links.append(f'<a href="{escape(r["websiteUrl"])}" rel="nofollow noopener">{T("Website", "网站")}</a>')
     links.append(f'<a href="{root}mcp/api/{name}.json">JSON</a>')
     claimed = (f'<a class="pill ok" href="{escape(r.get("claim_evidence") or "")}" rel="nofollow noopener">{T("Claim verified through the listed source", "已在所列来源核实认领声明")}</a>' if r["claim"] else "") + \
-        (f' <a class="muted early" href="{root}mcp/early/">{T("Early Claim", "早期认领")}</a>' if r.get("early_claim") else "")
+        (f' <a class="muted early-tag" href="{root}mcp/early/">{T("Early Claim", "早期认领")}</a>' if r.get("early_claim") else "")
     pend = (" · " + T(f"{r['pending']} more points still being checked", f"另有 {r['pending']} 分待检查")) if r.get("pending") else ""
     body = f'''
 <section class="srv" data-root="{root}" data-api="{root}mcp/api/{escape(name)}.json">

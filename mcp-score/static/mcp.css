@@ -78,7 +78,7 @@ aside .copy{padding:7px 12px;font-size:12.5px}
 @media(max-width:900px){.srvhead,.cols{grid-template-columns:1fr}.grid3{grid-template-columns:1fr}.scorebox{max-width:340px}nav{display:none}}
 a.pill{text-decoration:none}
 .what{margin-top:10px;font-size:12.5px!important;line-height:1.5}
-.early{margin-left:8px;font-size:12.5px}
+.early-tag{margin-left:8px;font-size:12.5px}
 .earlyline{margin-top:14px}
 .early-page h2{margin-top:28px}
 .earlycount{font-size:15px;margin:18px 0 8px}.earlycount b{font-size:34px;color:#2563EB;margin-right:4px}
