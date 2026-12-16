@@ -7,8 +7,9 @@ Each check returns one status:
   unknown  could not be completed (timeout, rate limit, not checked yet), removed from
            the total and lowers evidence coverage
 
-score    = earned / points of applicable checks * 100   (checks not completed yet earn nothing
-           and are shown as "pending", so missing evidence never raises a score)
+score    = earned / points of completed, applicable checks * 100. A check we could not complete
+           is never counted against the project; it is shown as "pending". While anything is
+           pending the score is at most 99, so 100 always means every applicable check verified.
 coverage = points of completed, applicable checks / points of applicable checks
 A number is published only when coverage >= 80%.
 """
@@ -270,7 +271,9 @@ def evaluate(entry, sig, now=None):
         elif v.startswith("partial:"):
             earned += int(v.split(":")[1])
     coverage = done / applicable if applicable else 0
-    score = round(100 * earned / applicable) if applicable else None
+    score = round(100 * earned / done) if done else None
+    if score is not None and done < applicable:
+        score = min(score, 99)
     capped = False
     published = coverage >= 0.8
     passed = sum(1 for v in st.values() if v == "pass")
@@ -290,7 +293,7 @@ def evaluate(entry, sig, now=None):
         "remotes": [r.get("url") for r in remotes],
         "status": st, "evidence": ev, "score": score if published else None, "raw_score": score,
         "coverage": round(coverage, 3), "pending": round(100 * (applicable - done) / applicable) if applicable else 0, "capped": capped, "passed": passed, "total": total, "tips": tips,
-        "claim": False, "early_claim": False,
+        "claim": False,
         "stars": gh.get("stars") if gh else None,
         "registry_status": status, "published_at": meta.get("publishedAt"), "updated_at": meta.get("updatedAt"),
         "checked_at": (sig or {}).get("checked_at"), "rules": RULES_VERSION,

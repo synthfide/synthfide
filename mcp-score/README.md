@@ -32,7 +32,7 @@ The score measures public, verifiable project information. It is not a security 
 | Maintenance | Recent maintenance evidence (6 months 10, 12 months 7, 24 months 4, older 2) | 10 |
 
 - Every check is **verified**, **not met yet**, **not applicable** (removed from the total) or **not checked yet** (shown as points pending).
-- Score = points earned ÷ points of all applicable checks × 100. Points pending earn nothing until checked, so 100 needs every applicable check verified.
+- Score = points earned ÷ points of completed, applicable checks × 100. Checks we could not complete never count against a project; they are shown as pending, and 100 is shown only when every applicable check is verified.
 - A number is published once evidence coverage reaches 80%.
 - Stars, downloads, brand size, claiming a page and paying for any Synthfide service never add points.
 - The scan reads public metadata only. It never installs packages or calls remote MCP endpoints.
@@ -47,9 +47,9 @@ Add `.github/synthfide.json` to the repository listed in your Registry entry (se
 
 - Only the repository listed in the official Registry entry counts. Forks and repositories found only in package metadata do not.
 - Each server is verified on its own. One account can claim any number of servers.
-- The claim is tied to the repository's and owner's GitHub ids, so a rename keeps it. It is re-checked on every scan and ends after the file is missing on two scans in a row. The real owner can always claim again the same way.
+- The claim is tied to the repository's and owner's GitHub ids, so a rename keeps it. It is re-checked for each server on every scan. Removing the server from the file ends the claim at once; if the file is gone, the claim ends after two scans at least 20 hours apart confirm it. The real owner can always claim again the same way.
 - Claiming never changes the score, the order or the exposure. It shows a "claim verified" note linking to the file.
-- The first 500 owners to claim get an "Early Claim" label on one server each, as a thank-you for early feedback.
+- Claiming more servers adds nothing. What counts is the score, and the score comes only from public evidence.
 - Your coding agent can do this for you: every page has a copyable prompt.
 
 ## Data for agents

@@ -86,10 +86,13 @@ class Rules(unittest.TestCase):
         self.assertEqual(r["status"]["versions"], "na")
         self.assertEqual(r["score"], 100)
 
-    def test_unknown_is_not_a_failure_and_earns_nothing(self):
+    def test_unknown_is_not_counted_against_and_blocks_100(self):
         r = self.ev(entry(packages=NPM), {"packages": [npm_sig()], "github": gh(security_file="unknown")})
         self.assertEqual(r["status"]["security"], "unknown")
-        self.assertEqual(r["score"], 95)
+        self.assertEqual(r["score"], 99)  # all completed checks pass, but 100 needs every check
+        r2 = self.ev(entry(packages=NPM), {"packages": [npm_sig()], "github": gh(security_file="unknown", license_file=False)})
+        r3 = self.ev(entry(packages=NPM), {"packages": [npm_sig()], "github": gh(license_file=False)})
+        self.assertGreaterEqual(r2["score"], r3["score"] - 1)  # pending never lowers a score
         self.assertEqual(r["pending"], 5)
         self.assertNotIn("security", [t["id"] for t in r["tips"]])
 
@@ -250,6 +253,49 @@ class Claims(unittest.TestCase):
         self.assertTrue(L[n]["active"])
         self.assertEqual(L[n]["first_verified"], "2026-12-01T00:00:00Z")
 
+    def test_removing_the_entry_withdraws_at_once(self):  # C12
+        n = "io.github.alice/tool"
+        L = C.update({}, [n, "io.github.alice/other"], {n: self.sig(claim={"servers": [n, "io.github.alice/other"]}),
+                                                        "io.github.alice/other": self.sig(claim={"servers": [n, "io.github.alice/other"]})},
+                     now="2026-12-01T00:00:00Z")
+        C.update(L, [n], {n: self.sig(claim={"servers": ["io.github.alice/other"]})}, now="2026-12-01T06:00:00Z")
+        self.assertFalse(L[n]["active"])
+        self.assertEqual(L[n]["ended_why"], "withdrawn")
+
+    def test_two_missing_scans_must_be_20_hours_apart(self):  # C14
+        n = "io.github.alice/tool"
+        L = C.update({}, [n], {n: self.sig(claim={"server": n})}, now="2026-12-01T00:00:00Z")
+        C.update(L, [n], {n: self.sig()}, now="2026-12-02T00:00:00Z")
+        C.update(L, [n], {n: self.sig()}, now="2026-12-02T01:00:00Z")
+        self.assertTrue(L[n]["active"])
+        C.update(L, [n], {n: self.sig()}, now="2026-12-02T21:00:00Z")
+        self.assertFalse(L[n]["active"])
+
+    def test_registry_pointing_to_another_repo_ends_claim(self):  # C06
+        n = "io.github.alice/tool"
+        L = C.update({}, [n], {n: self.sig(claim={"server": n})}, now="2026-12-01T00:00:00Z")
+        C.update(L, [n], {n: self.sig(repo="other", repo_id=7, claim={"server": n})}, now="2026-12-02T00:00:00Z")
+        self.assertFalse(L[n]["active"])
+
+    def test_early_record_is_never_published(self):
+        n = "io.github.alice/tool"
+        L = C.update({}, [n], {n: self.sig(claim={"server": n})})
+        self.assertTrue(L[n]["early"])  # internal record only
+        with tempfile.TemporaryDirectory() as d:
+            reg = [entry(name=n, packages=NPM)]
+            json.dump(reg, open(os.path.join(d, "r.json"), "w"))
+            json.dump({n: dict(self.sig(claim={"server": n}), packages=[npm_sig()])}, open(os.path.join(d, "s.json"), "w"))
+            json.dump(L, open(os.path.join(d, "c.json"), "w"))
+            build.main(os.path.join(d, "r.json"), os.path.join(d, "s.json"), os.path.join(d, "out"), False, os.path.join(d, "c.json"))
+            blob = ""
+            for root, _, files in os.walk(os.path.join(d, "out")):
+                for f in files:
+                    if f.endswith((".html", ".json", ".svg")):
+                        blob += open(os.path.join(root, f), encoding="utf-8").read()
+            self.assertIn("synthfide.json", blob)  # the claim itself is shown
+            self.assertNotIn("early", blob.lower())
+            self.assertNotIn("早期认领", blob)
+
     def test_stale_claim_is_not_shown(self):  # C13
         rec = {"active": True, "last_verified": "2026-12-10T00:00:00Z"}
         self.assertTrue(C.shown(rec, datetime(2026, 12, 12, tzinfo=timezone.utc)))
@@ -282,6 +328,23 @@ class ScanSafety(unittest.TestCase):
         import scan
         for u in ("https://169.254.169.254/latest/meta-data", "https://127.0.0.1/", "https://10.0.0.1/", "http://example.com/"):
             self.assertEqual(scan.http(u)[0], 403, u)
+
+    def test_special_addresses_are_not_public(self):
+        import scan
+        for h in ("::ffff:127.0.0.1", "::1", "fe80::1", "fc00::1", "100.64.0.1", "0.0.0.0", "224.0.0.1"):
+            self.assertFalse(scan.public_host(h), h)
+
+    def test_connection_goes_to_the_checked_address(self):  # DNS rebinding
+        import scan, socket
+        from unittest import mock
+        conn = scan._PinnedHTTPSConnection("rebind.example", 443, timeout=5)
+        answer = [(socket.AF_INET, socket.SOCK_STREAM, 6, "", ("127.0.0.1", 443))]
+        with mock.patch.dict(os.environ, {"SYNTHFIDE_PROXY_RESOLVES": ""}), \
+             mock.patch.object(scan._socket, "getaddrinfo", return_value=answer), \
+             mock.patch.object(scan._socket, "socket") as sock:
+            with self.assertRaises(OSError):
+                conn.connect()
+            sock.assert_not_called()
 
     def test_security_txt_needs_contact_and_future_expiry(self):  # S08
         import scan

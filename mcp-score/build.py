@@ -85,7 +85,7 @@ def server_page(r, root):
         links.append(f'<a href="{escape(r["websiteUrl"])}" rel="nofollow noopener">{T("Website", "网站")}</a>')
     links.append(f'<a href="{root}mcp/api/{name}.json">JSON</a>')
     claimed = (f'<a class="pill ok" href="{escape(r.get("claim_evidence") or "")}" rel="nofollow noopener">{T("Claim verified through the listed source", "已在所列来源核实认领声明")}</a>' if r["claim"] else "") + \
-        (f'<span class="muted early">{T("Early Claim", "早期认领")} · {T("first claimed", "首次认领于")} {r.get("claimed_since", "")}</span>' if r["early_claim"] else "")
+        ""
     pend = (" · " + T(f"{r['pending']} more points still being checked", f"另有 {r['pending']} 分待检查")) if r.get("pending") else ""
     body = f'''
 <section class="srv" data-root="{root}" data-api="{root}mcp/api/{escape(name)}.json">
@@ -158,7 +158,7 @@ def index_page(results, root, total_registry):
 </div>
 <table class="rules"><thead><tr><th>{T("Group", "维度")}</th><th>{T("Check", "检查项")}</th><th>{T("Points", "分值")}</th></tr></thead><tbody>{rules}</tbody></table>
 <ul class="fine">
-<li>{T("Score = points verified ÷ points of applicable checks × 100. Checks still running earn nothing yet and are shown as pending.", "分数 = 已核实的分值 ÷ 适用检查的总分值 × 100。尚未完成的检查暂不计分，并标为待检查。")}</li>
+<li>{T("Score = points earned ÷ points of completed, applicable checks × 100. Checks we could not complete yet never count against a project; they are shown as pending, and 100 is shown only when every applicable check is verified.", "分数 = 已获得分值 ÷ 已完成且适用的检查总分值 × 100。暂未完成的检查不会算作项目的不足，只标为待检查；只有所有适用检查都已核实才显示 100 分。")}</li>
 <li>{T("A number is published once at least 80% of the applicable points have been checked.", "已完成检查的分值达到适用总分值的 80% 后才公布分数。")}</li>
 <li>{T("Ownership counts only evidence tied to this exact Registry entry: the GitHub namespace owns the repository, the repository declares the Registry name (server.json, package.json mcpName or mcp-name), or a hosted endpoint is served from the namespace domain.", "归属只认与该 Registry 条目直接对应的证据：GitHub 命名空间拥有该仓库；仓库中声明了该 Registry 名称（server.json、package.json 的 mcpName 或 mcp-name）；或远程服务地址位于命名空间域名下。")}</li>
 <li>{T("Maintenance: an update within 6 months earns 10 points, 12 months 7, 24 months 4, older 2.", "维护：6 个月内有更新得 10 分，12 个月内 7 分，24 个月内 4 分，更早 2 分。")}</li>
@@ -173,7 +173,7 @@ def index_page(results, root, total_registry):
 <ul class="fine">
 <li>{T("Only the repository in the official Registry entry counts. Forks and repositories found only in package metadata cannot claim. Hosted servers under a domain namespace can use https://your-domain/.well-known/synthfide.json.", "只认官方 Registry 条目中的仓库，fork 和只在包信息里出现的仓库不能认领。域名命名空间下的远程服务可以用 https://你的域名/.well-known/synthfide.json。")}</li>
 <li>{T("A claim is bound to the repository and owner ids: a rename keeps it, a transfer pauses it. It is re-checked daily and ends after the file has been missing in two scans.", "认领绑定仓库和所有者的固定 ID：改名不受影响，转移给别人会暂停。每天复查，文件连续两次扫描缺失后认领结束。")}</li>
-<li>{T("Early Claim: the first 500 owners to claim get a small label on one of their servers. Claiming more servers adds nothing.", "早期认领：前 500 个完成认领的所有者，在其中一个服务器页面上获得一个小标识。认领更多服务器不会增加任何东西。")}</li>
+<li>{T("Claiming more servers adds nothing. What counts is the score, and the score comes only from public evidence.", "认领多少个都不会带来任何好处。真正有意义的是分数，而分数只来自公开证据。")}</li>
 </ul>
 </section>'''
     return page("MCP Transparency Score · Synthfide", "A free, public score for every MCP server in the official MCP Registry, built from 12 verifiable checks. Add the badge to your README.", body, root, SITE + "/mcp/")
@@ -198,7 +198,6 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None):
         c = ledger.get(n)
         if C.shown(c):
             r["claim"], r["claim_evidence"], r["claimed_since"] = True, c.get("evidence"), c["first_verified"][:10]
-        r["early_claim"] = bool(C.shown(c) and c.get("early"))
         results.append(r)
     m = os.path.join(out, "mcp")
     for r in results:

@@ -11,7 +11,8 @@
    - npm: `npm view <pkg>@<version> version`; PyPI: the Simple API (PEP 691 JSON)
    - hosted servers: curl the documentation page and /.well-known/security.txt
 Writes OUT_DIR/report.md and OUT_DIR/sample.json. Exits 1 on invariant or wording failures,
-or when more than 5% of re-checked results disagree.
+or when more than 5% of re-checked results disagree, or when any source-ownership result disagrees
+(zero tolerance: a wrong ownership result would wrongly link a project to someone).
 """
 import json, os, random, re, subprocess, sys, tempfile, urllib.request
 from collections import Counter
@@ -32,14 +33,44 @@ def run(cmd, timeout=180):
         return 1, ""
 
 
-def tree(owner, repo):
+def tree(owner, repo, read=()):
+    """File list of the default branch, plus the text of the files in `read` that exist."""
     with tempfile.TemporaryDirectory() as d:
         rc, _ = run(["git", "clone", "-q", "--depth", "1", "--filter=blob:none", "--no-checkout",
                      f"https://github.com/{owner}/{repo}.git", d], timeout=240)
         if rc:
             return None
         rc, out = run(["git", "-C", d, "ls-tree", "-r", "--name-only", "HEAD"])
-        return out.splitlines() if rc == 0 else None
+        if rc:
+            return None
+        files = out.splitlines()
+        texts = {}
+        for p in read:
+            if p in files:
+                rc, body = run(["git", "-C", d, "show", f"HEAD:{p}"], timeout=120)
+                if rc == 0:
+                    texts[p] = body
+        tree.texts = texts
+        return files
+
+
+def owns(entry, g, texts):
+    """Independent re-derivation of the ownership rule from a fresh clone."""
+    name = entry["server"]["name"]
+    ns = name.split("/")[0]
+    if ns.lower().startswith("io.github.") and ns[10:].lower() == g["owner"].lower():
+        return True
+    for p, body in texts.items():
+        if p.endswith(".json"):
+            try:
+                d = json.loads(body)
+            except Exception:
+                continue
+            if isinstance(d, dict) and d.get("server.json" in p and "name" or "mcpName") == name:
+                return True
+        elif re.search(r"mcp-name:\s*" + re.escape(name) + r"(?![\w./-])", body):
+            return True
+    return False
 
 
 def has(files, sub, patterns, dirs=("",)):
@@ -67,13 +98,27 @@ def http_ok(url, want=None):
     return False if code in ("404", "410") else U
 
 
+def _under(url, name):
+    ns = name.split("/")[0]
+    if ns.startswith("io.github.") or not url:
+        return False
+    dom = ".".join(reversed(ns.split(".")))
+    host = re.sub(r"^https?://([^/:]+).*", r"\1", url).lower()
+    return host == dom or host.endswith("." + dom)
+
+
 def recheck(entry, sig, r):
     """Return a list of (check, scanner_value, independent_value, agree)."""
     s = entry["server"]
     rows = []
     g = (sig or {}).get("github")
     if g:
-        files = tree(g["owner"], g["repo"])
+        sub0 = (g.get("subfolder") or "").strip("/")
+        pre = sub0 + "/" if sub0 else ""
+        cand = {pre + "server.json", "server.json", pre + "package.json", "package.json"}
+        cand |= {pre + n for n in ("README.md", "readme.md", "Readme.md", "README.rst", "README")}
+        tree.texts = {}
+        files = tree(g["owner"], g["repo"], sorted(cand))
         if files is None:
             if g.get("public") != U:
                 rows.append(("repo_public", g.get("public", True), False, g.get("public", True) is False))
@@ -92,6 +137,11 @@ def recheck(entry, sig, r):
                 if mine == U:
                     continue
                 rows.append((k, mine, v, bool(mine) == bool(v)))
+            own = r["status"].get("ownership")
+            remote_ok = any(_under(x.get("url"), s["name"]) for x in s.get("remotes", []))
+            if own in ("pass", "miss") and not remote_ok:
+                ind_own = owns(entry, g, tree.texts)
+                rows.append(("ownership", own == "pass", ind_own, (own == "pass") == ind_own))
     for p in (sig or {}).get("packages", []):
         if p.get("exists") == U:
             continue
@@ -157,7 +207,6 @@ def pick(results, n, seed):
         "score 60-89": [r for r in results if r["score"] is not None and 60 <= r["score"] < 90],
         "score < 60": [r for r in results if r["score"] is not None and r["score"] < 60],
         "hosted (remote only)": [r for r in results if r["kind"] == "remote"],
-        "capped at 80": [r for r in results if r["capped"]],
         "deprecated": [r for r in results if r["registry_status"] != "active"],
         "pending (no score)": [r for r in results if r["score"] is None],
     }
@@ -177,7 +226,7 @@ def main(reg_path, sig_path, out_dir, n, seed):
     results = [S.evaluate(reg[k], v) for k, v in sig.items() if k in reg]
     bad = invariants(results)
     sample = pick(results, n, seed)
-    audit, agree, disagree = [], 0, 0
+    audit, agree, disagree, critical = [], 0, 0, []
     for stratum, r in sample:
         rows = recheck(reg[r["name"]], sig[r["name"]], r)
         for row in rows:
@@ -185,6 +234,8 @@ def main(reg_path, sig_path, out_dir, n, seed):
                 agree += 1
             elif row[3] is False:
                 disagree += 1
+                if row[0] == "ownership":
+                    critical.append(r["name"])
         audit.append({"stratum": stratum, "name": r["name"], "score": r["score"], "coverage": r["coverage"],
                       "status": r["status"], "evidence": r["evidence"], "recheck": rows,
                       "page": f"https://synthfide.com/mcp/s/{r['name']}/"})
@@ -204,7 +255,8 @@ def main(reg_path, sig_path, out_dir, n, seed):
     total = agree + disagree
     rate = disagree / total if total else 0
     lines += ["", f"## Independent re-check of {len(audit)} sampled servers",
-              f"- Results compared: {total}; agree: {agree}; disagree: {disagree} ({rate:.1%})", ""]
+              f"- Results compared: {total}; agree: {agree}; disagree: {disagree} ({rate:.1%})",
+             f"- Source-ownership disagreements (zero tolerance): {len(critical)}" + (": " + ", ".join(critical) if critical else ""), ""]
     for a in audit:
         dis = [x for x in a["recheck"] if x[3] is False]
         lines.append(f"### [{a['stratum']}] {a['name']}: score {a['score']} (coverage {a['coverage']:.0%})")
@@ -218,7 +270,8 @@ def main(reg_path, sig_path, out_dir, n, seed):
     open(os.path.join(out_dir, "report.md"), "w").write("\n".join(lines))
     print("\n".join(lines[:12 + len(S.CHECKS)]))
     print(f"re-check: {agree} agree, {disagree} disagree ({rate:.1%}); invariant violations: {len(bad)}")
-    if bad or rate > 0.05:
+    print(f"ownership disagreements (zero tolerance): {len(critical)}")
+    if bad or rate > 0.05 or critical:
         sys.exit(1)
 
 

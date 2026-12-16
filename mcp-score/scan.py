@@ -30,23 +30,57 @@ TRUSTED_HOSTS = {"registry.modelcontextprotocol.io", "raw.githubusercontent.com"
                  "registry.npmjs.org", "pypi.org", "ghcr.io"}
 
 
+def _global_ip(addr):
+    import ipaddress
+    ip = ipaddress.ip_address(addr.split("%")[0])
+    if getattr(ip, "ipv4_mapped", None):
+        ip = ip.ipv4_mapped
+    return ip.is_global and not ip.is_multicast
+
+
 def public_host(host):
     """True if every address the host resolves to is a public unicast address (no loopback, private,
-    link-local, cloud metadata or reserved ranges)."""
-    import ipaddress, socket
+    link-local, cloud metadata, reserved or IPv4-mapped private ranges)."""
+    import socket
     if not host:
         return False
+    try:
+        return _global_ip(host)
+    except ValueError:
+        pass
     if os.environ.get("SYNTHFIDE_PROXY_RESOLVES") == "1":  # sandbox where an egress proxy resolves names
-        try:
-            ip = ipaddress.ip_address(host)
-            return ip.is_global
-        except ValueError:
-            return not host.endswith((".local", ".internal", ".localhost")) and host != "localhost"
+        return not host.endswith((".local", ".internal", ".localhost")) and host != "localhost"
     try:
         infos = socket.getaddrinfo(host, 443, proto=socket.IPPROTO_TCP)
     except Exception:
         return None  # could not resolve: unknown, not refused
-    return bool(infos) and all(ipaddress.ip_address(i[4][0]).is_global for i in infos)
+    return bool(infos) and all(_global_ip(i[4][0]) for i in infos)
+
+
+import http.client, socket as _socket, ssl as _ssl
+
+
+class _PinnedHTTPSConnection(http.client.HTTPSConnection):
+    """Resolve once, refuse non-public addresses, and connect to exactly the address that was checked
+    (closes the DNS-rebinding gap between validation and connection). TLS still verifies the host name."""
+
+    def connect(self):
+        if self._tunnel_host or os.environ.get("SYNTHFIDE_PROXY_RESOLVES") == "1":
+            return super().connect()
+        infos = _socket.getaddrinfo(self.host, self.port or 443, proto=_socket.IPPROTO_TCP)
+        good = [i for i in infos if _global_ip(i[4][0])]
+        if not infos or len(good) != len(infos):
+            raise OSError(f"refused non-public address for {self.host}")
+        fam, _, _, _, addr = good[0]
+        sock = _socket.socket(fam, _socket.SOCK_STREAM)
+        sock.settimeout(self.timeout if isinstance(self.timeout, (int, float)) else 25)
+        sock.connect(addr)
+        self.sock = self._context.wrap_socket(sock, server_hostname=self.host)
+
+
+class _PinnedHTTPSHandler(urllib.request.HTTPSHandler):
+    def https_open(self, req):
+        return self.do_open(_PinnedHTTPSConnection, req, context=_ssl.create_default_context())
 
 
 class _SafeRedirect(urllib.request.HTTPRedirectHandler):
@@ -63,7 +97,7 @@ class _SafeRedirect(urllib.request.HTTPRedirectHandler):
         return new
 
 
-_opener = urllib.request.build_opener(_SafeRedirect)
+_opener = urllib.request.build_opener(_SafeRedirect, _PinnedHTTPSHandler)
 
 
 def http(url, method="GET", headers=None, limit=400_000, retries=2):
