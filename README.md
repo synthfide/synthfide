@@ -11,8 +11,8 @@ Designed for non-custodial x402 payments, initially targeting USDC on Base. Curr
 
 [Integration preview](docs/integration.md) · [synthfide.com](https://synthfide.com) · [X: @synthfide](https://x.com/synthfide)
 
-> **Status: pre-launch concept preview.**
-> Synthfide is under development. No public API, MCP server, seller registration, review system, refund service or smart contracts are currently available. All features, interfaces and pricing described here are proposed and subject to change.
+> **Status: testnet preview.**
+> The [MCP server](mcp-server/) (`npx -y synthfide-mcp`) and the registry contract are live on **Base Sepolia testnet only**, with test tokens that have no value. The contracts are unaudited. There is no mainnet deployment and no public HTTP API yet. Interfaces, ranking rules and pricing may still change.
 
 ## The problem
 
@@ -36,7 +36,7 @@ Pricing is under development. We plan a free tier for score lookups and are expl
 ### Initial release
 - [ ] Payment-backed reputation scores
 - [ ] Score lookup API
-- [ ] MCP integration for buyer agents
+- [x] MCP integration for buyer agents (testnet preview)
 
 ### Under consideration
 - Seller refund pledges

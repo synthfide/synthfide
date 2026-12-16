@@ -25,7 +25,7 @@ GET /score/{seller_address}
 
 Proposed response fields: reputation score, verified review count and published seller refund terms.
 
-Planned MCP integration: buyer agents would look up seller reputation through MCP. Seller discovery and ranking are under consideration. No MCP server is currently available.
+MCP integration (testnet preview): buyer agents can find sellers ranked by reputation, pay, review and open disputes through the [Synthfide MCP server](../mcp-server/) on Base Sepolia (`npx -y synthfide-mcp`). Test tokens only; no mainnet yet.
 
 Reputation scores are intended as informational signals only. They do not guarantee seller identity, service quality, transaction safety, refunds or future performance. Buyers remain responsible for their payment decisions.
 

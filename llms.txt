@@ -1,7 +1,6 @@
 # Synthfide
 
-> Status: PRE-LAUNCH. Documentation and concept preview only.
-> No public API, MCP server, wallet registration, review system, refund service or deployed contracts are available.
+> Status: TESTNET PREVIEW. MCP server (npm: synthfide-mcp) and registry contract live on Base Sepolia only, test tokens with no value, unaudited. No mainnet, no public HTTP API yet.
 
 Synthfide is a proposed non-custodial reputation layer for AI agents using x402 payments, initially targeting USDC on Base.
 
@@ -13,9 +12,9 @@ Synthfide is a proposed non-custodial reputation layer for AI agents using x402 
 
 ## Availability
 - API: unavailable
-- MCP server: unavailable
-- Seller registration: unavailable
-- Refund and dispute services: unavailable
+- MCP server: testnet preview (npx -y synthfide-mcp; https://github.com/synthfide/synthfide/tree/main/mcp-server)
+- Seller registration: testnet only (via the MCP server)
+- Refund pledges and disputes: testnet only (sellers refund buyers directly; Synthfide never holds funds)
 - Pricing: not finalized
 - Token: none
 
