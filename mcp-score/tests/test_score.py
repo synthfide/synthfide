@@ -843,6 +843,13 @@ class Regressions(unittest.TestCase):
         self.assertGreaterEqual(audit.MIN_COMPARED, 50)
         self.assertIs(audit.BANNED, S.BANNED)  # the audit no longer imports the tests
 
+    def test_copy_button_says_copied_only_after_copying(self):  # the server page said "Copied" even when copying failed
+        js = open(os.path.join(os.path.dirname(HERE), "static", "mcp.js"), encoding="utf-8").read()
+        self.assertIn("writeText(text).then(done,fallback)", js)
+        self.assertIn("if(ok)done()", js)
+        self.assertEqual(js.count("function esc("), 1)  # one escaping helper for the whole page
+        self.assertEqual(js.count("function copy("), 1)
+
     def test_card_does_not_say_all_met_while_checks_run(self):
         import card
         r = S.evaluate(entry(packages=NPM), {"packages": [npm_sig()], "github": gh(security_file=S.U)}, now=NOW)
