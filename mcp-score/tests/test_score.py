@@ -529,13 +529,33 @@ class Cards(unittest.TestCase):
         self.assertEqual(card.initials({"name": "x/y", "title": "GitHub"}), "GH")
         self.assertEqual(card.initials({"name": "x/y", "title": "Condux error monitoring"}), "CE")
 
-    def test_card_page_is_self_contained_and_bilingual(self):
+    def test_scene_page_is_self_contained(self):
         h = open(os.path.join(os.path.dirname(HERE), "card3d.html"), encoding="utf-8").read()
-        self.assertNotRegex(h, r"(src|href)=\"https?://|url\(https?://|import .* from \"https?://")
-        for s in ("not a security certification", "仅衡量透明度，不构成安全认证", "Starter", "起步", "Diamond", "钻石"):
-            self.assertIn(s, h)
-        self.assertIsNone(BANNED.search(h))
+        self.assertNotRegex(h, r"(src|href)=\"https?://|url\(https?://|from \"https?://")
+        for k in ("diamond", "platinum", "gold", "silver", "bronze", "starter", "pending"):
+            self.assertIn(k + ":", h)
 
+    def test_every_card_variant_composes_under_100kb(self):
+        import card
+        from PIL import Image
+        d = tempfile.mkdtemp()
+        scene = os.path.join(d, "s.png")
+        Image.blend(Image.linear_gradient("L").resize((1200, 630)).convert("RGB"), Image.effect_noise((1200, 630), 30).convert("RGB"), 0.35).save(scene)  # film grain, like the real scenes
+        base = card.card_data(self.base(), "en", {"scores": [10, 50, 95], "early_no": 7})
+        for lang in ("en", "zh"):
+            for sc, tier, streak in [(100, "diamond", 30), (100, "platinum", 3), (95, "gold", None), (85, "silver", None),
+                                     (70, "bronze", None), (20, "starter", None), (None, None, None)]:
+                x = dict(base, lang=lang, score=sc, tier=tier, streak=streak, delta=-2, title="标题 " * 40, name="a/" + "b" * 120)
+                out = os.path.join(d, f"{lang}-{tier}.jpg")
+                self.assertLessEqual(card.compose(x, scene, out), 100_000)
+                self.assertEqual(Image.open(out).size, (1200, 630))
+
+    def test_card_text_is_bilingual_and_says_not_security(self):
+        import card
+        self.assertIn("not a security certification", card.TXT["en"]["brand"])
+        self.assertIn("不构成安全认证", card.TXT["zh"]["brand"])
+        for lang in ("en", "zh"):
+            self.assertIsNone(BANNED.search(" ".join(card.TXT[lang].values())))
 
 
 

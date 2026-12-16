@@ -265,7 +265,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     m = os.path.join(out, "mcp")
     hist = H.context(history_dir) if history_dir else {}
     scores = sorted(r["score"] for r in results if r.get("score") is not None)
-    jobs = []
+    jobs, scenes = [], {}
     # GitHub Pages holds 1 GB: cards (about 75 KB x 2 languages) go to claimed servers first, then the
     # highest scores, up to CARD_MAX servers. A server without a card still has its page, badge and data.
     card_max = int(os.environ.get("CARD_MAX", "3000"))
@@ -284,8 +284,10 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
             v = card_version(datas)
             r["card"] = {l: f"{SITE}/mcp/card/{r['name']}{'' if l == 'en' else '.zh'}.jpg?v={v}" for l in ("en", "zh")}
             for l in ("en", "zh"):
-                # Rendered once per design/data version into the card cache, then copied into the site.
-                jobs.append([datas[l], os.path.join(cards_dir, "cache", r["name"], f"{l}-{v}.jpg"),
+                # Scene picture once per (tier, complete groups); card cached per design/data version.
+                scene = os.path.join(cards_dir, "scenes", f"{CARD.scene_key(datas[l])}-{CARD_DESIGN}.png")
+                scenes[scene] = {"bare": True, "score": datas[l]["score"], "tier": datas[l]["tier"], "groups": datas[l]["groups"]}
+                jobs.append([datas[l], scene, os.path.join(cards_dir, "cache", r["name"], f"{l}-{v}.jpg"),
                              os.path.join(m, "card", r["name"] + ("" if l == "en" else ".zh") + ".jpg")])
     for r in results:
         n = r["name"]
@@ -303,9 +305,8 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     shutil.copy(os.path.join(HERE, "static", "mcp.css"), os.path.join(m, "mcp.css"))
     write(os.path.join(m, "mcp.js"), js_labels() + open(os.path.join(HERE, "static", "mcp.js"), encoding="utf-8").read())
     if cards_dir:
-        todo = [[d, cache] for d, cache, _ in jobs if not os.path.exists(cache)]
-        write(os.path.join(cards_dir, "jobs.json"), json.dumps(todo, ensure_ascii=False))
-        write(os.path.join(cards_dir, "copy.json"), json.dumps([[cache, dst] for _, cache, dst in jobs]))
+        write(os.path.join(cards_dir, "scenes.json"), json.dumps([[d, p] for p, d in scenes.items() if not os.path.exists(p)]))
+        write(os.path.join(cards_dir, "cards.json"), json.dumps(jobs, ensure_ascii=False))
     print("built", len(results), "servers", f"({len(jobs)} card jobs)" if cards_dir else "")
 
 

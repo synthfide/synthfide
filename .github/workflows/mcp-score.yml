@@ -78,7 +78,9 @@ jobs:
       - name: Restore rendered cards
         uses: actions/cache/restore@v4
         with:
-          path: /tmp/cards/cache
+          path: |
+            /tmp/cards/cache
+            /tmp/cards/scenes
           key: mcp-cards-${{ github.run_id }}
           restore-keys: mcp-cards-
       - name: Build site
@@ -88,16 +90,20 @@ jobs:
           python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims ledger/claims.json --cards /tmp/cards --history ledger/history
       - name: Render score cards
         run: |
-          sudo apt-get install -y -q fonts-noto-cjk >/dev/null
+          sudo apt-get install -y -q fonts-noto-cjk libraqm0 libfribidi0 >/dev/null
+          pip install -q pillow
           npm install --no-save --prefix /tmp/pw playwright@1 three@0.187.0 >/dev/null
           npx --prefix /tmp/pw playwright install --with-deps chromium >/dev/null
-          NODE_PATH=/tmp/pw/node_modules THREE_DIR=/tmp/pw/node_modules/three node mcp-score/render_cards.mjs /tmp/cards/jobs.json
+          NODE_PATH=/tmp/pw/node_modules THREE_DIR=/tmp/pw/node_modules/three node mcp-score/render_cards.mjs /tmp/cards/scenes.json
+          python mcp-score/card.py /tmp/cards
           du -sh _site _site/mcp/card
       - name: Save rendered cards
         if: always()
         uses: actions/cache/save@v4
         with:
-          path: /tmp/cards/cache
+          path: |
+            /tmp/cards/cache
+            /tmp/cards/scenes
           key: mcp-cards-${{ github.run_id }}
       - name: Keep sample cards from a dry run
         if: env.DRY == 'true'
