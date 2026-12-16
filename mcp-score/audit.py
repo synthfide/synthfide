@@ -30,7 +30,7 @@ def run(cmd, timeout=180):
         p = subprocess.run(cmd, capture_output=True, text=True, timeout=timeout)
         return p.returncode, p.stdout
     except Exception:
-        return 1, ""
+        return None, ""  # could not run (timeout): no result, not a "no"
 
 
 def tree(owner, repo, read=()):
@@ -154,6 +154,8 @@ def recheck(entry, sig, r):
             continue
         if p["type"] == "npm":
             rc, out = run(["npm", "view", f"{p['identifier']}@{p['version']}", "version", "--json"], timeout=60)
+            if rc is None:
+                continue
             ind = rc == 0 and bool(out.strip())
             rows.append((f"npm:{p['identifier']}@{p['version']}", bool(p.get("version_found")), ind, bool(p.get("version_found")) == ind))
         elif p["type"] == "pypi":

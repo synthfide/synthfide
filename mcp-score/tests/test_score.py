@@ -1089,6 +1089,19 @@ class Round2(unittest.TestCase):
         self.assertFalse(out["docs_ok"])
         self.assertNotIn("https://mcp.example.com/mcp", urls)
 
+    def test_page_script_details(self):  # exact spelling first; card follows the language switch; 80% means points
+        js = open(os.path.join(os.path.dirname(HERE), "static", "mcp.js"), encoding="utf-8").read()
+        self.assertIn("if(r[0]===raw)k=0;", js)
+        self.assertIn('lang="en" src="\'+r.card.en', js)
+        self.assertIn('lang="zh-CN" src="\'+r.card.zh', js)
+        self.assertIn("80% of the applicable points", js)
+
+    def test_audit_timeout_is_not_a_disagreement(self):
+        import audit
+        Regressions._patch(self, audit, run=lambda cmd, timeout=180: (None, ""))
+        rows = audit.recheck(entry(packages=NPM), {"packages": [npm_sig()]}, S.evaluate(entry(packages=NPM), {"packages": [npm_sig()]}, now=NOW))
+        self.assertFalse([r for r in rows if r[0].startswith("npm:")])
+
     def test_publishing_stops_on_size_ledger_and_test_failures(self):  # P0-05, P1-18
         for wf in ("mcp-score.yml", "mcp-score-dryrun.yml"):
             src = open(os.path.join(os.path.dirname(os.path.dirname(HERE)), ".github", "workflows", wf)).read()

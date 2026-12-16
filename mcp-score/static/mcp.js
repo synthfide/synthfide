@@ -11,8 +11,8 @@
   function load(){if(!loading){loading=fetch("api/index.json").then(function(r){return r.json()}).then(function(d){data=d.servers;return data})}return loading}
   function color(s){return s==null?"#8B9BB4":"#2563EB"}
   function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]})}
-  function run(){var v=q.value.trim().toLowerCase();if(v.length<2){out.innerHTML="";qs.textContent="";return}
-    load().then(function(d){var hits=[];for(var i=0;i<d.length;i++){var r=d[i],n=r[0].toLowerCase(),t=r[1].toLowerCase(),k=-1;if(n===v||n.split("/").pop()===v)k=0;else if(t===v)k=1;else if(n.indexOf("/"+v)>=0||t.indexOf(v)===0)k=2;else if(n.indexOf(v)>=0||t.indexOf(v)>=0)k=3;if(k>=0)hits.push([k,r])}
+  function run(){var raw=q.value.trim(),v=raw.toLowerCase();if(v.length<2){out.innerHTML="";qs.textContent="";return}
+    load().then(function(d){var hits=[];for(var i=0;i<d.length;i++){var r=d[i],n=r[0].toLowerCase(),t=r[1].toLowerCase(),k=-1;if(r[0]===raw)k=0;else if(n===v||n.split("/").pop()===v)k=0.5;else if(t===v)k=1;else if(n.indexOf("/"+v)>=0||t.indexOf(v)===0)k=2;else if(n.indexOf(v)>=0||t.indexOf(v)>=0)k=3;if(k>=0)hits.push([k,r])}
       hits.sort(function(a,b){return a[0]-b[0]||(b[1][2]||0)-(a[1][2]||0)});var total=hits.length;hits=hits.slice(0,20).map(function(h){return h[1]});
       out.innerHTML=hits.map(function(r){return '<li><a href="s/'+r[0]+'/"><span>'+esc(r[1]||r[0].split("/").pop())+'<small>'+esc(r[0])+'</small></span><b class="sc" style="color:'+color(r[2])+'">'+(r[2]==null?"—":r[2])+'</b></a></li>'}).join("");
       qs.textContent=total?(lang()==="zh-CN"?total+" 个结果":total+" results"):(lang()==="zh-CN"?"没有找到":"No match")})}
@@ -38,7 +38,7 @@
   var url=R.site+"/mcp/s/"+r.name+"/",badge=R.site+"/mcp/badge/"+r.name+".svg";
   var md="[![Synthfide MCP Transparency Score]("+badge+")]("+url+")",ht='<a href="'+url+'"><img src="'+badge+'" alt="Synthfide MCP Transparency Score"></a>';
   var tips;
-  if(r.score==null){tips='<div class="card tips"><h3>'+T("Score pending","分数待定")+'</h3><p>'+T("We publish a number once at least 80% of the checks have completed. The remaining checks run in the next daily scan.","至少完成 80% 的检查后才公布分数。其余检查会在下一次每日扫描中完成。")+'</p></div>'}
+  if(r.score==null){tips='<div class="card tips"><h3>'+T("Score pending","分数待定")+'</h3><p>'+T("We publish a number once the completed checks cover at least 80% of the applicable points. The remaining checks run in an upcoming daily scan.","已完成的检查覆盖适用总分的 80% 以上时才公布分数。其余检查会在接下来的每日扫描中完成。")+'</p></div>'}
   else if(r.tips.length){var pot=Math.min(100,r.score+r.tips.reduce(function(a,t){return a+t.gain},0));
     tips='<div class="card tips"><h3>'+T("Improve your score","提高分数")+'</h3><ul>'+r.tips.slice(0,5).map(function(t){return '<li><b>+'+t.gain+'</b>'+T(esc(t.en),esc(t.zh))+'</li>'}).join("")+'</ul><p class="pot">'+T("Potential score","可达分数")+': <b>'+pot+'</b></p><p class="muted">'+T("After you publish a new version to the MCP Registry, the next daily scan re-checks your server first.","在 MCP Registry 发布新版本后，下一次每日扫描会优先重新检查你的服务器。")+'</p></div>'}
   else if(r.pending){tips='<div class="card tips"><h3>'+T("More checks running","其余检查进行中")+'</h3><p>'+T("Every completed check is met. The remaining checks finish in an upcoming daily scan.","已完成的检查全部满足。其余检查会在接下来的每日扫描中完成。")+'</p></div>'}
@@ -46,7 +46,7 @@
   var share=encodeURIComponent((r.title||r.name)+(r.score!=null?" scores "+r.score+"/100 on the Synthfide MCP Transparency Score":" on Synthfide"));
   var report=R.issues+"?title="+encodeURIComponent("Score data: "+r.name)+"&labels=mcp-score&body="+encodeURIComponent("Server: "+r.name+"\nCheck that looks wrong: \nEvidence: ");
   var side=tips+
-   (r.card?'<div class="card embed"><h3>'+T("Your score card","你的分数卡片")+'</h3><p><img class="scard" src="'+r.card[document.documentElement.getAttribute("data-lang")==="zh-CN"?"zh":"en"]+'" alt="Score card" width="1200" height="630"></p><p class="muted">'+T("Ask your agent for your score and it can show this card. It is also the preview image when you share this page.","问你的智能体“我现在多少分”，它可以直接展示这张卡片；分享本页时也会用它做预览图。")+'</p></div>':'')+'<div class="card embed"><h3>'+T("Add the badge to your README","把徽章贴到 README")+'</h3><p><img src="'+root+'mcp/badge/'+r.name+'.svg" alt="Synthfide badge"></p>'+
+   (r.card?'<div class="card embed"><h3>'+T("Your score card","你的分数卡片")+'</h3><p><img class="scard" lang="en" src="'+r.card.en+'" alt="Score card" width="1200" height="630" loading="lazy"><img class="scard" lang="zh-CN" src="'+r.card.zh+'" alt="分数卡片" width="1200" height="630" loading="lazy"></p><p class="muted">'+T("Ask your agent for your score and it can show this card. It is also the preview image when you share this page.","问你的智能体“我现在多少分”，它可以直接展示这张卡片；分享本页时也会用它做预览图。")+'</p></div>':'')+'<div class="card embed"><h3>'+T("Add the badge to your README","把徽章贴到 README")+'</h3><p><img src="'+root+'mcp/badge/'+r.name+'.svg" alt="Synthfide badge"></p>'+
    '<div class="copyrow"><label>Markdown</label><pre id="md1">'+esc(md)+'</pre><button class="copy" data-copy="md1" type="button">'+T("Copy","复制")+'</button></div>'+
    '<div class="copyrow"><label>HTML</label><pre id="h1">'+esc(ht)+'</pre><button class="copy" data-copy="h1" type="button">'+T("Copy","复制")+'</button></div>'+
    '<p class="muted">'+T("The badge updates itself. Adding it does not change your score.","徽章自动更新，贴不贴都不影响分数。")+'</p>'+
