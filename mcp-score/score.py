@@ -128,7 +128,7 @@ def evaluate(entry, sig, now=None):
         own = {"en": f"The repository declares this Registry name ({d})", "zh": f"仓库中声明了这个 Registry 名称（{d}）"}
     if not own and not ns.startswith("io.github."):
         domain = ".".join(reversed(ns.split(".")))
-        hosts = [_host(r.get("url")) for r in remotes] + ([_host(s.get("websiteUrl"))] if remote_only else [])
+        hosts = [_host(r.get("url")) for r in remotes]  # the endpoint itself, as the published rule says; a website is not the endpoint
         if any(h == domain or h.endswith("." + domain) for h in hosts if h):
             own = {"en": f"The endpoint is served from the namespace domain {domain}", "zh": f"服务地址位于命名空间域名 {domain} 下"}
     pending_own = readable and gh.get("declares") == U

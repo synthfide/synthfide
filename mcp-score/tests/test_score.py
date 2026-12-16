@@ -752,6 +752,12 @@ class Regressions(unittest.TestCase):
         snap = Hs._read_gz(os.path.join(d, "snapshots", "2026-02-01.json.gz"))
         self.assertEqual(snap["servers"]["io.github.alice/tool"]["status"]["recent"], "pass")
 
+    def test_website_on_namespace_domain_is_not_ownership(self):  # audit: endpoint on a third-party host passed via the website
+        e = entry(name="dev.rila/x", repo="https://github.com/rila/x", packages=[], website="https://rila.dev/x/",
+                  remotes=[{"type": "streamable-http", "url": "https://mcp.host.example/?tools=rila/x"}])
+        r = S.evaluate(e, {"packages": [], "github": gh(owner="rila", repo="x", declares=None)}, now=NOW)
+        self.assertNotEqual(r["status"]["ownership"], "pass")
+
     def test_audit_with_too_few_comparisons_fails(self):
         import audit
         self.assertGreaterEqual(audit.MIN_COMPARED, 50)
