@@ -1,8 +1,11 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import {
+  decodeEventLog,
+  toEventSelector,
   encodeAbiParameters,
   formatUnits,
   getAddress,
+  hashTypedData,
   hexToSignature,
   isAddress,
   keccak256,
@@ -18,14 +21,23 @@ import {
   type Log,
 } from "viem";
 import { randomBytes } from "node:crypto";
+import { createRequire } from "node:module";
 import { z } from "zod";
 import { registryAbi } from "./abi.js";
+import { blockscoutSource, LogStore, rpcSource, type Integrity, type RawLog } from "./data.js";
 import { Chain, UserFacingError } from "./chain.js";
 import { arrangeList, computeTrust, EXPLORE_SHARE, NEWCOMER_NOTE, trustOrder, trustWarnings, TRUST, type DisputeRow, type ReceiptRow, type Transfer } from "./trust.js";
+import { DISPATCH, drawSeed, drawSeller, ladderOf, paymentTerms, qualityLowerBound, type Candidate } from "./dispatch.js";
 import { BASE_SEPOLIA_CHAIN_ID, EXPLORER, USDC_DECIMALS, redact, type Config } from "./config.js";
 
 export const SERVER_NAME = "synthfide";
-export const SERVER_VERSION = "0.3.0";
+// 版本号从 package.json 读，和 npm 上的版本保持一致。Version comes from package.json.
+/** 首批卖家名单（按收款地址），只用于展示。Founding Seller list keyed by payTo; display only. */
+const FOUNDING: Set<string> = (() => {
+  const raw = createRequire(import.meta.url)("../founding-sellers.json") as { sellers?: { payTo?: string; revoked?: boolean }[] };
+  return new Set((raw.sellers ?? []).filter((x) => x.payTo && isAddress(x.payTo, { strict: false }) && !x.revoked).map((x) => getAddress(x.payTo!)));
+})();
+export const SERVER_VERSION: string = (createRequire(import.meta.url)("../package.json") as { version: string }).version;
 
 export const SERVER_INSTRUCTIONS = `Synthfide: a reputation and refund-pledge registry for AI agents (sellers) on Base Sepolia TESTNET only (test tokens, no real value).
 The registry never holds anyone's money: a payment goes buyer -> seller in the same transaction; a refund goes seller -> buyer.
@@ -179,6 +191,11 @@ export function registerTools(server: McpServer, chain: Chain, config: Config): 
         refundPledge: a.pledgeHours > 0 && a.breaches === 0,
         breachedRefundPledge: a.breaches > 0,
       },
+      // 只表示早期参与，不是信誉背书，不影响评分、排名、新人位、纠纷和防刷。Display only, not an endorsement.
+      participation: {
+        foundingSeller: a.registered && a.breaches === 0 && FOUNDING.has(getAddress(a.payTo)),
+        note: "Founding Seller marks early participation only. It is not a verification or endorsement and does not affect score or ranking.",
+      },
       reputation: {
         score: weight > 0n || a.breaches > 0 ? Number(score) / 100 : null,
         scoreNote: "1-5 stars weighted by payment amount; each lost dispute counts as 0 stars; a broken refund pledge makes it 0 permanently; null = no history yet.",
@@ -201,121 +218,123 @@ export function registerTools(server: McpServer, chain: Chain, config: Config): 
     return p;
   };
 
-  // 已注册代理列表：从部署区块起分段查 AgentRegistered 事件，结果缓存在内存里，下次只查新区块。
-  // 公共节点限制每次查询的区块跨度（sepolia.base.org 是 200），遇到限制就按它给的跨度分段、20 段并发。
-  const known = new Set<Address>();
-  let span = 50_000n;
-  const registeredEvent = (registryAbi as Abi).find((x) => x.type === "event" && x.name === "AgentRegistered") as never;
-  type AnyLog = Log & { args: Record<string, any> };
-  // 公共节点有频率限制：同时最多 4 个查询，遇到非“跨度太大”的错误按退避重试 5 次。
-  let active = 0;
-  let logChainOk = false;
-  const waiters: (() => void)[] = [];
-  const limited = async <T>(fn: () => Promise<T>): Promise<T> => {
-    if (active >= 4) await new Promise<void>((r) => waiters.push(r));
-    active++;
-    try { return await fn(); } finally { active--; waiters.shift()?.(); }
-  };
-  const getRange = async (address: Address | Address[], events: never[], from: bigint, to: bigint): Promise<AnyLog[]> => {
-    for (let attempt = 0; ; attempt++) {
-      try {
-        return (await limited(async () => {
-          // 查日志的节点必须也是 Base Sepolia。The log RPC must also be Base Sepolia.
-          if (!logChainOk) { if ((await chain.logClient.getChainId()) !== BASE_SEPOLIA_CHAIN_ID) throw new UserFacingError("SYNTHFIDE_LOG_RPC_URL is not Base Sepolia."); logChainOk = true; }
-          return chain.logClient.getLogs({ address, events, fromBlock: from, toBlock: to });
-        })) as never;
-      } catch (e) {
-        const text = `${(e as { details?: string }).details ?? ""} ${e instanceof Error ? e.message : String(e)}`;
-        const m = /limited to (?:a )?(\d+)/i.exec(text) ?? /(?:block range|range).{0,40}?(\d{2,})/i.exec(text);
-        const limit = m ? BigInt(m[1]) : 0n;
-        if (limit && limit < to - from + 1n) {
-          span = limit;
-          const parts: [bigint, bigint][] = [];
-          for (let a = from; a <= to; a += span) parts.push([a, a + span - 1n > to ? to : a + span - 1n]);
-          return (await Promise.all(parts.map(([x, y]) => getRange(address, events, x, y)))).flat();
-        }
-        if (attempt >= 5) throw e;
-        await new Promise((r) => setTimeout(r, 500 * 2 ** attempt));
-      }
-    }
-  };
-  /** 增量扫描（一个或几个合约、几种事件），结果缓存在内存里；同时调用会排队，不会重复扫。Incremental, cached, serialized log scan. */
-  const scanner = (address: Address | Address[], events: never[]) => {
-    let scannedTo = d.fromBlock > 0n ? d.fromBlock - 1n : -1n;
-    const logs: AnyLog[] = [];
-    let running: Promise<AnyLog[]> | null = null;
-    const run = async () => {
-      // 两个节点的最新区块可能差几个，用较小的那个，免得漏查。Use the lower head of the two RPCs.
-      const [h1, h2] = await Promise.all([chain.publicClient.getBlockNumber(), chain.logClient.getBlockNumber()]);
-      const head = h1 < h2 ? h1 : h2;
-      while (scannedTo < head) {
-        const ranges: [bigint, bigint][] = [];
-        for (let a = scannedTo + 1n; a <= head && ranges.length < 20; a += span) ranges.push([a, a + span - 1n > head ? head : a + span - 1n]);
-        const parts = await Promise.all(ranges.map(([a, b]) => getRange(address, events, a, b)));
-        for (const l of parts) logs.push(...l);
-        scannedTo = ranges[ranges.length - 1][1];
-      }
-      return logs;
-    };
-    return () => (running ??= run().finally(() => { running = null; }));
-  };
-  // 登记处所有要用的事件一次扫完；两种测试币的转账一次扫完。One stream for registry events, one for token transfers.
+  // ---------------------------------------------------------------- 链上记录（数据层见 data.ts）/ chain records
+  // 登记处和两种测试币的事件日志：历史部分先从 Blockscout 取，取不到用节点；存在本机，下次只补新区块。
   const regEvents = parseAbi([
     "event AgentRegistered(address indexed agent, address payTo, string metadataURI)",
     "event Reviewed(uint256 indexed receiptId, address indexed agent, uint8 score, uint256 weight)",
     "event ReviewVoided(uint256 indexed receiptId, address indexed agent, uint8 score)",
     "event DisputeOpened(uint256 indexed disputeId, uint256 indexed receiptId, string evidenceURI)",
     "event DisputeResolved(uint256 indexed disputeId, uint8 status, uint64 refundDeadline)",
-  ]) as unknown as never[];
-  const scanRegistry = scanner(d.registry, regEvents);
-  const regLogs = async (name: string) => (await scanRegistry()).filter((l) => (l as { eventName?: string }).eventName === name);
-  const scanRegistered = () => regLogs("AgentRegistered");
-
-  const registeredAgents = async (): Promise<Address[]> => {
-    for (const l of await scanRegistered()) known.add(getAddress(l.args.agent));
-    return [...known];
+  ]);
+  const transferAbi = parseAbi(["event Transfer(address indexed from, address indexed to, uint256 value)"]);
+  const store = new LogStore(
+    [getAddress(d.registry), getAddress(d.usdc), getAddress(d.usdt)],
+    d.fromBlock,
+    config.blockscoutUrl ? [blockscoutSource(config.blockscoutUrl)] : [],
+    [rpcSource(chain.logClient, "log-rpc", BASE_SEPOLIA_CHAIN_ID), ...(chain.logClient === chain.publicClient ? [] : [rpcSource(chain.publicClient, "rpc", BASE_SEPOLIA_CHAIN_ID)])],
+    { cacheDir: config.cacheDir, blockHash: async (n) => (await chain.publicClient.getBlock({ blockNumber: n })).hash!, key: `base-sepolia-${d.registry}-${d.usdc}-${d.usdt}-${d.fromBlock}`.toLowerCase() },
+  );
+  /** 同步一次并解码。目标事件解码失败记为问题，不悄悄跳过。
+   *  Sync and decode; a target event that fails to decode is a problem, never silently skipped. */
+  const regTopics = new Set((regEvents as Abi).filter((x) => x.type === "event").map((x) => toEventSelector(x as never)));
+  const transferTopic = toEventSelector(transferAbi[0]);
+  const chainLogs = async () => {
+    const s = await store.sync();
+    const problems: string[] = [];
+    const dec = (abi: Abi, wanted: Set<Hex>, ls: RawLog[]) =>
+      ls.flatMap((l) => {
+        if (!wanted.has(l.topics[0])) return []; // 无关事件（比如设置变更）跳过。Unrelated events.
+        try {
+          const x = decodeEventLog({ abi, topics: l.topics as [Hex, ...Hex[]], data: l.data, strict: true });
+          return [{ ...l, eventName: String((x as { eventName?: unknown }).eventName), args: (x as { args?: unknown }).args as Record<string, any> }];
+        } catch {
+          problems.push(`undecodable event in tx ${l.txHash}`);
+          return [];
+        }
+      });
+    const reg = dec(regEvents as Abi, regTopics, s.logs.get(getAddress(d.registry)) ?? []);
+    const transfers = dec(transferAbi as Abi, new Set([transferTopic]), [...(s.logs.get(getAddress(d.usdc)) ?? []), ...(s.logs.get(getAddress(d.usdt)) ?? [])]);
+    return { ...s, reg, transfers, problems, of: (name: string) => reg.filter((l) => l.eventName === name) };
   };
+  // 启动后就在后台先同步一遍，第一次推荐时不用从头等。Warm up in the background at startup.
+  setTimeout(() => void store.sync().catch(() => {}), 0).unref?.();
+
+  const registeredAgents = async (): Promise<Address[]> => [...new Set((await chainLogs()).of("AgentRegistered").map((l) => getAddress(l.args.agent)))];
 
   // ---------------------------------------------------------------- 可信排名数据 / trust-ranking data
-  const transferEvent = parseAbi(["event Transfer(address indexed from, address indexed to, uint256 value)"])[0] as never;
-  const scanTransfers = [scanner([d.usdc, d.usdt], [transferEvent])];
-  // 启动后就在后台先扫一遍，第一次推荐时不用从头等。Warm the caches in the background at startup.
-  setTimeout(() => { void scanRegistry().catch(() => {}); void scanTransfers[0]().catch(() => {}); }, 0).unref?.();
-  const blockTime = new Map<bigint, number>();
-  const timeOf = async (b: bigint) => {
-    if (!blockTime.has(b)) blockTime.set(b, Number((await chain.publicClient.getBlock({ blockNumber: b })).timestamp));
-    return blockTime.get(b)!;
-  };
+  /** 最近一次快照里的全部收据（派单用来数单）。Receipts of the latest snapshot. */
   const receiptCache: ReceiptRow[] = [];
-  // 评价、作废、纠纷、结案都按事件增量更新（合约没有评价截止期，旧收据也可能新评价）。Event-driven updates.
-  const scanReviewed = () => regLogs("Reviewed"), scanVoided = () => regLogs("ReviewVoided");
-  const scanOpened = () => regLogs("DisputeOpened"), scanResolved = () => regLogs("DisputeResolved");
-  const trustData = async (agents: Address[]) => {
-    const [rc, dc, t] = await Promise.all([chain.read<bigint>("receiptCount"), chain.read<bigint>("disputeCount"), now()]);
-    // 新收据读一次；收据本身的字段不会变，会变的只有评分、作废、纠纷，由下面的事件补上
-    const ids = Array.from({ length: Math.max(0, Number(rc) - receiptCache.length) }, (_, i) => receiptCache.length + i);
-    const rows = await Promise.all(ids.map(async (id): Promise<ReceiptRow> => {
-      const [r, score, voided] = await Promise.all([chain.read<Row>("getReceipt", [BigInt(id)]), chain.read<number>("reviewScore", [BigInt(id)]), chain.read<boolean>("reviewVoided", [BigInt(id)])]);
+  const balanceAbi = parseAbi(["function balanceOf(address) view returns (uint256)", "function totalSupply() view returns (uint256)"]);
+  /** 在指定区块读合约。Read a contract at a given block. */
+  const readAt = <T,>(block: bigint, functionName: string, args: readonly unknown[] = [], address: Address = d.registry, abi: Abi = registryAbi as Abi) =>
+    chain.publicClient.readContract({ address, abi, functionName, args, blockNumber: block } as never) as Promise<T>;
+  /** 信誉计算用的全部数据，以及它完整不完整。所有合约状态和日志都对齐到同一个区块。
+   *  integrity 不是 "verified" 或 stale 为真时：推荐照常出但要提示风险，自动派单必须暂停——
+   *  反刷单数据缺失表示“未知”，不表示“没发现刷单”。
+   *  All trust inputs at one block, plus how complete they are. Missing anti-wash data means "unknown", never "clean". */
+  const trustSnapshot = async (agents: Address[], retried = false): Promise<{ trust: ReturnType<typeof computeTrust>; snapshot: { blockNumber: bigint; timestamp: number; integrity: Integrity; stale: boolean; sources: string[]; problems: string[] } }> => {
+    const [L, nodeHead] = await Promise.all([chainLogs(), chain.publicClient.getBlockNumber()]);
+    // 快照区块：日志覆盖到的高度和读合约那个节点的高度取小的。Snapshot block: lower of log coverage and the read node's head.
+    const at = L.toBlock < nodeHead ? L.toBlock : nodeHead;
+    const upto = <X extends { blockNumber: bigint }>(xs: X[]) => xs.filter((x) => x.blockNumber <= at);
+    const problems = [...L.problems];
+    if (!L.complete) problems.push("some chain history could not be fetched");
+    const [rc, dc, blk] = await Promise.all([readAt<bigint>(at, "receiptCount"), readAt<bigint>(at, "disputeCount"), chain.publicClient.getBlock({ blockNumber: at })]);
+    // 评分、作废、纠纷直接读合约状态（不靠事件），每次都读，所以链重组或漏事件都不会留下旧状态。
+    // Scores, voids and disputes are read from contract state at the snapshot block every time.
+    const receipts = await Promise.all(Array.from({ length: Number(rc) }, async (_, id): Promise<ReceiptRow> => {
+      const [r, score, voided] = await Promise.all([readAt<Row>(at, "getReceipt", [BigInt(id)]), readAt<number>(at, "reviewScore", [BigInt(id)]), readAt<boolean>(at, "reviewVoided", [BigInt(id)])]);
       return {
         id, buyer: getAddress(r.buyer), agent: getAddress(r.agent), payTo: getAddress(r.payTo), token: getAddress(r.token), amount: r.amount as bigint,
         usdValue: r.usdValue as bigint, paidAt: Number(r.paidAt), source: Number(r.source), score: Number(score), voided, disputed: r.disputed as boolean,
       };
     }));
-    for (const r of rows) receiptCache[r.id] = r;
-    const [reviewed, voided, opened, resolved] = await Promise.all([scanReviewed(), scanVoided(), scanOpened(), scanResolved()]);
-    for (const l of reviewed) { const r = receiptCache[Number(l.args.receiptId)]; if (r) r.score = Number(l.args.score); }
-    for (const l of voided) { const r = receiptCache[Number(l.args.receiptId)]; if (r) r.voided = true; }
-    for (const l of opened) { const r = receiptCache[Number(l.args.receiptId)]; if (r) r.disputed = true; }
-    const resolvedAt = new Map<number, number>(await Promise.all(resolved.map(async (l) => [Number(l.args.disputeId), await timeOf(l.blockNumber!)] as [number, number])));
+    receiptCache.length = 0;
+    receiptCache.push(...receipts);
+    const resolvedAt = new Map<number, number>(upto(L.of("DisputeResolved")).map((l) => [Number(l.args.disputeId), l.time] as [number, number]));
     const disputes: DisputeRow[] = await Promise.all(Array.from({ length: Number(dc) }, async (_, i) => {
-      const x = await chain.read<Row>("getDispute", [BigInt(i)]);
+      const x = await readAt<Row>(at, "getDispute", [BigInt(i)]);
       return { receiptId: Number(x.receiptId), status: Number(x.status), resolvedAt: resolvedAt.get(i) ?? Number(x.revealEndsAt), refunded: x.refunded as boolean };
     }));
-    const logs = (await Promise.all(scanTransfers.map((s) => s()))).flat();
-    const transfers: Transfer[] = await Promise.all(logs.map(async (l) => ({ token: getAddress(l.address), from: getAddress(l.args.from), to: getAddress(l.args.to), value: l.args.value as bigint, time: await timeOf(l.blockNumber!) })));
-    const sellers = new Map<Address, Address>(await Promise.all(agents.map(async (a) => [a, getAddress((await chain.read<Row>("getAgent", [a])).payTo)] as [Address, Address])));
-    return computeTrust(sellers, receiptCache, disputes, transfers, Number(t), { infra: new Set([getAddress(d.registry), getAddress(d.usdc), getAddress(d.usdt)]) });
+    // 核对 1：纠纷事件的编号正好是 0..disputeCount-1。Dispute events must be exactly ids 0..count-1.
+    const openedIds = new Set(upto(L.of("DisputeOpened")).map((l) => Number(l.args.disputeId)));
+    if (openedIds.size !== Number(dc) || [...openedIds].some((i) => i >= Number(dc))) problems.push(`dispute events (${openedIds.size}) do not match the on-chain count (${dc})`);
+    const transfers: Transfer[] = upto(L.transfers).map((l) => ({ token: l.address, from: getAddress(l.args.from), to: getAddress(l.args.to), value: l.args.value as bigint, time: l.time }));
+    const sellers = new Map<Address, Address>(await Promise.all(agents.map(async (a) => [a, getAddress((await readAt<Row>(at, "getAgent", [a])).payTo)] as [Address, Address])));
+    // 核对 2：用转账记录算出的余额，要和链上余额一致（买家、卖家、收款地址）；总发行量也要一致。
+    // 漏掉任何一笔进出这些地址的转账，余额就对不上。
+    // Cross-check transfers: balances rebuilt from the logs must equal on-chain balances for every party, and supply must match.
+    const ZERO = "0x0000000000000000000000000000000000000000";
+    const parties = new Set<Address>([...receipts.flatMap((r) => [r.buyer, r.agent, r.payTo]), ...sellers.keys(), ...sellers.values()]);
+    for (const token of [getAddress(d.usdc), getAddress(d.usdt)]) {
+      const bal = new Map<string, bigint>();
+      let supply = 0n;
+      for (const x of transfers) {
+        if (x.token !== token) continue;
+        bal.set(x.from, (bal.get(x.from) ?? 0n) - x.value);
+        bal.set(x.to, (bal.get(x.to) ?? 0n) + x.value);
+        if (x.from === ZERO) supply += x.value;
+        if (x.to === ZERO) supply -= x.value;
+      }
+      const [onSupply, ...onBal] = await Promise.all([readAt<bigint>(at, "totalSupply", [], token, balanceAbi as Abi), ...[...parties].map((p) => readAt<bigint>(at, "balanceOf", [p], token, balanceAbi as Abi))]);
+      if (onSupply !== supply) problems.push(`${token === getAddress(d.usdc) ? "tUSDC" : "tUSDT"} transfer history does not add up to the total supply`);
+      const off = [...parties].filter((p, i) => (bal.get(p) ?? 0n) !== onBal[i]).length;
+      if (off) problems.push(`${off} address(es) whose ${token === getAddress(d.usdc) ? "tUSDC" : "tUSDT"} balance does not match the transfer history`);
+    }
+    // 本机缓存的记录和链上对不上：丢掉缓存从头再同步一次（只重试一次）。Mismatch: drop the cache and resync once.
+    if (L.complete && problems.length && !retried) {
+      await store.reset();
+      return trustSnapshot(agents, true);
+    }
+    const integrity: Integrity = !L.complete ? "unknown" : problems.length ? "partial" : "verified";
+    // 快照落后最新区块超过约 30 秒（150 块）算过期。Stale if more than ~30 s (150 blocks) behind.
+    const stale = !L.complete || nodeHead - at > 150n;
+    const trust = computeTrust(sellers, receipts, disputes, transfers, Number(blk.timestamp), { infra: new Set([getAddress(d.registry), getAddress(d.usdc), getAddress(d.usdt)]) });
+    return { trust, snapshot: { blockNumber: at, timestamp: Number(blk.timestamp), integrity, stale, sources: L.sources, problems } };
   };
+  /** 只要信誉结果（老接口）。Trust map only (old interface). */
+  const trustData = async (agents: Address[]) => (await trustSnapshot(agents)).trust;
   const exposure = new Map<Address, number>(); // 探索名额的曝光次数（进程内计数）
 
   const domain = () => ({ name: "Synthfide", version: "1", chainId: BASE_SEPOLIA_CHAIN_ID, verifyingContract: d.registry });
@@ -427,7 +446,7 @@ export function registerTools(server: McpServer, chain: Chain, config: Config): 
     };
   });
 
-  tool("get_agent", "Agent reputation", "Look up a seller agent: score, review count, distinct buyers, paid volume, disputes, refund pledge and any broken pledges, decoded agent card. Use before paying.", { agent: address }, false, ({ agent }) =>
+  tool("get_agent", "Agent reputation", "Look up a seller agent: score, review count, distinct buyers, paid volume, disputes, refund pledge and any broken pledges, decoded agent card. Use before paying. `participation.foundingSeller` only marks an early participant (Founding Seller); it is not a verification or endorsement and never affects score or ranking.", { agent: address }, false, ({ agent }) =>
     publicProfile(getAddress(agent)),
   );
 
@@ -442,7 +461,8 @@ export function registerTools(server: McpServer, chain: Chain, config: Config): 
     },
     false, async ({ query, limit, includeBreached, buyer, ranking }) => {
       const agents = await registeredAgents();
-      const [all, trust] = await Promise.all([Promise.all(agents.map(profile)), ranking === "legacy" ? undefined : trustData(agents)]);
+      const [all, snap] = await Promise.all([Promise.all(agents.map(profile)), ranking === "legacy" ? undefined : trustSnapshot(agents)]);
+      const trust = snap?.trust;
       const q = query?.toLowerCase();
       type P = (typeof all)[number];
       const legacyOrder = (a: P, b: P) => (a._rank.breaches > 0 ? 1 : 0) - (b._rank.breaches > 0 ? 1 : 0) || b._rank.rank - a._rank.rank || b._rank.distinctBuyers - a._rank.distinctBuyers;
@@ -462,6 +482,15 @@ export function registerTools(server: McpServer, chain: Chain, config: Config): 
         rankingRule: trust
           ? `trust: tier (no uncleared lost dispute and no wash-trade suspicion first), then smoothed score with buyer-trust weights (each receipt counts at most $${Number(TRUST.maxCountedUsd) / 1e6}; at most $${Number(TRUST.pairCapUsd) / 1e6} per buyer-seller pair per 30 days; lost disputes count as 0 stars at full amount), a seller with no trusted buyer ranks at 3 stars at most; then fewer linked receipts, then trusted distinct buyers; last slot reserved for a newcomer when the list is full. Paying referral fees never changes ranking.`
           : "legacy: (sum of stars x amount + 3 stars x $10) / (reviewed + lost volume + $10), then distinct buyers. Paying referral fees never changes ranking.",
+        // 数据不完整时如实告诉调用方：防刷单检查的结果是“未知”，不是“没问题”。
+        dataStatus: snap
+          ? {
+              integrity: snap.snapshot.integrity, stale: snap.snapshot.stale, block: snap.snapshot.blockNumber.toString(), sources: snap.snapshot.sources,
+              ...(snap.snapshot.integrity !== "verified" || snap.snapshot.stale
+                ? { warning: "Chain history is incomplete or out of date, so wash-trade checks are UNKNOWN for these sellers, not clean. Treat the ranking with caution.", problems: snap.snapshot.problems }
+                : {}),
+            }
+          : undefined,
         count: top.length,
         agents: await Promise.all(
           top.map(async ({ p: { _rank, ...p }, slot }, i) => {
@@ -478,6 +507,88 @@ export function registerTools(server: McpServer, chain: Chain, config: Config): 
             };
           }),
         ),
+      };
+    });
+
+  // ---------------------------------------------------------------- 0.4 派单（auto-match），规则见 dispatch.ts
+  // 随机数：drand quicknet，取 5 分钟时段的第一轮；拿不到就不派单（不退回可被挑选的区块哈希）。签名校验留到下一版。
+  const DRAND_QUICKNET = "https://api.drand.sh/52db9ba70e0cc0f6eaf7803dd07447a1f5477735fd3f661792ba94600c84e971/public/";
+  const beacon = async (): Promise<{ source: "drand-quicknet"; round: number; randomness: Hex; signature: string }> => {
+    try {
+      const latest = (await (await fetch(DRAND_QUICKNET + "latest", { signal: AbortSignal.timeout(4000) })).json()) as { round: number };
+      const round = Math.floor(latest.round / DISPATCH.epochRounds) * DISPATCH.epochRounds;
+      const j = (await (await fetch(DRAND_QUICKNET + round, { signal: AbortSignal.timeout(4000) })).json()) as { round: number; randomness: string; signature: string };
+      if (j.round === round && /^[0-9a-f]{64}$/.test(j.randomness)) return { source: "drand-quicknet", round, randomness: `0x${j.randomness}`, signature: j.signature };
+    } catch { /* 见下 */ }
+    fail("RANDOMNESS_UNAVAILABLE: could not fetch the public drand randomness, so no fair draw can be made right now. Try again shortly, or use recommend_agents.");
+  };
+  const ASSIGNMENT_TYPES = {
+    Assignment: [
+      { name: "buyer", type: "address" }, { name: "seller", type: "address" }, { name: "orderRef", type: "bytes32" },
+      { name: "maxUsd", type: "uint64" }, { name: "payAfterDelivery", type: "bool" }, { name: "slot", type: "string" },
+      { name: "beaconRound", type: "uint64" }, { name: "seed", type: "bytes32" }, { name: "candidatesHash", type: "bytes32" },
+      { name: "algorithm", type: "string" }, { name: "issuedAt", type: "uint64" }, { name: "expiresAt", type: "uint64" },
+    ],
+  } as const;
+
+  tool("match_seller", "Match a seller (auto-dispatch, beta)",
+    "Let Synthfide pick one seller for an order instead of choosing from a list. `mode: \"safe\"` picks only established sellers: 85% of draws weighted by a conservative quality score (Wilson lower bound of trusted sales vs lost disputes, squared), 15% uniform among them. " +
+      "`mode: \"discovery\"` additionally sends up to `discoveryPercent` (max 30, default 10) of your orders to new sellers on the ladder ($5 -> $10 -> $20 orders, each step needs successful orders from distinct trusted buyers); new-seller orders are always pay-after-delivery. Discovery needs at least one trusted purchase of yours on record. " +
+      "`allowPayAfter: true` also lets newly graduated sellers into the safe pool, again pay-after-delivery. The draw is recomputable: the result lists the public drand randomness (or block hash), the candidate list hash and the seed. " +
+      "Discovery requires `allowPayAfter: true`. New sellers with no successful order yet get first orders only with `allowFirstOrder: true` (they can be fake accounts that never deliver; this server cannot see other buyers' unpaid orders). Ladder positions are derived from on-chain receipts (`basis: receipt_derived`). " +
+      "Returns the seller, the slot, payment terms and an `orderRef` to use as `jobRef` when you pay, so the receipt can be matched to this assignment; with `sign: true` and a configured wallet it also returns your EIP-712 signature over the assignment.",
+    {
+      buyer: address.optional(), mode: z.enum(["safe", "discovery"]).optional(), discoveryPercent: int().pipe(z.number().max(DISPATCH.maxDiscoveryPercent)).optional(),
+      allowPayAfter: z.boolean().optional(), allowFirstOrder: z.boolean().optional().describe("Also send first orders to new sellers with no successful order yet. Default false."), query: z.string().max(200).optional(), orderId: z.string().max(200).optional().describe("Your own order id (hashed into orderRef, not into the draw); default: a fresh random one."),
+      sign: z.boolean().optional().describe("Sign the assignment with this server's wallet (EIP-712). Default false."),
+    },
+    false, async ({ buyer, mode, discoveryPercent, allowPayAfter, allowFirstOrder, query, orderId, sign }) => {
+      const who = buyer ? getAddress(buyer) : chain.account?.address ?? fail("Give `buyer`, or configure SYNTHFIDE_PRIVATE_KEY to use this server's wallet.");
+      const m = mode ?? "safe";
+      if (m === "discovery" && !allowPayAfter) fail("Discovery sends orders to new sellers, which are pay-after-delivery only: set allowPayAfter: true.");
+      const agents = await registeredAgents();
+      const [all, snap, p, blk] = await Promise.all([Promise.all(agents.map(profile)), trustSnapshot(agents), getParams(), chain.publicClient.getBlock()]);
+      // 反刷单数据不完整或过期时不派单（推荐列表照常出）。Pause dispatch when the trust data is incomplete or stale.
+      if (snap.snapshot.integrity !== "verified" || snap.snapshot.stale)
+        fail(`DISPATCH_PAUSED: on-chain history is ${snap.snapshot.stale ? "stale" : snap.snapshot.integrity}, so a fair draw cannot be made now (${snap.snapshot.problems.join("; ") || "no detail"}). Use recommend_agents, or try again shortly.`);
+      const trust = snap.trust;
+      const bk = await beacon();
+      const t = blk.timestamp;
+      const q = query?.toLowerCase();
+      const cands: Candidate[] = all
+        .filter((x) => x.registered && x._rank.breaches === 0 && x.agent !== who)
+        .filter((x) => !q || JSON.stringify(x.metadata ?? x.metadataURI).toLowerCase().includes(q))
+        .map((x) => ({ x, tr: trust.get(x.agent)! }))
+        .filter(({ tr }) => tr && tr.tier === 1)
+        .map(({ x, tr }) => ({
+          agent: x.agent, operator: getAddress((x as { payTo?: string }).payTo ?? x.agent), ladder: ladderOf(tr, Number(t), Number(p.disputeWindow)),
+          quality: 0, receipts: receiptCache.filter((r) => r?.agent === x.agent).length,
+        }))
+        .map((c) => ({ ...c, quality: qualityLowerBound(c.ladder.matured, trust.get(c.agent)!.lostDisputes) }));
+      const discoveryEligible = [...trust.values()].some((tr) => tr.credited.some((r) => r.buyer === who && !r.disputed));
+      const job = orderId ? keccak256(stringToHex(orderId)) : (toHex(randomBytes(32)) as Hex);
+      const buyerNonce = receiptCache.filter((r) => r?.buyer === who).length;
+      const filter = q ?? "";
+      const { seed, candidatesHash } = drawSeed({ beacon: bk.randomness, buyer: who, buyerNonce, filter, candidates: cands.map((c) => c.agent), block: blk.number! });
+      const draw = drawSeller(cands, { mode: m, discoveryPercent: discoveryPercent ?? DISPATCH.defaultDiscoveryPercent, allowPayAfter: !!allowPayAfter, discoveryEligible, seed, allowFirstOrder: !!allowFirstOrder });
+      const audit = { algorithm: DISPATCH.version, beacon: bk, snapshotBlock: Number(blk.number), buyer: who, buyerNonce, filter, candidates: cands.map((c) => c.agent).sort(), candidatesHash, seed, basis: "receipt_derived" as const, note: "Beta: ladder positions come from on-chain receipts; payment order vs delivery and outstanding unpaid deliveries are not tracked yet." };
+      if (!draw)
+        return { matched: false, reason: m === "discovery" && !discoveryEligible ? "No established seller fits, and discovery needs at least one trusted purchase of yours on record." : "No seller fits these settings yet. Try mode \"discovery\", allowPayAfter, or recommend_agents.", audit };
+      const pay = paymentTerms(draw.pick.ladder);
+      const issuedAt = t, expiresAt = t + 24n * 3600n;
+      const message = {
+        buyer: who, seller: draw.pick.agent, orderRef: job, maxUsd: BigInt(pay.maxUsd ?? 0) * 1_000_000n, payAfterDelivery: pay.terms === "pay_after_delivery", slot: draw.slot,
+        beaconRound: BigInt(bk.round), seed, candidatesHash, algorithm: DISPATCH.version, issuedAt, expiresAt,
+      };
+      const typed = { domain: domain(), types: ASSIGNMENT_TYPES, primaryType: "Assignment" as const, message };
+      const orderRef = hashTypedData(typed);
+      const signature = sign && chain.account && chain.account.address === who ? await chain.account.signTypedData(typed) : null;
+      const sel = all.find((x) => x.agent === draw.pick.agent)!;
+      const { _rank, ...seller } = sel;
+      return {
+        matched: true, slot: draw.slot, why: draw.reason, stage: draw.pick.ladder.stage, ladderProgress: draw.pick.ladder.progress,
+        payment: { ...pay, jobRef: orderRef, howTo: "Pass `jobRef` to pay_agent so the receipt matches this assignment." },
+        seller, assignment: { ...message, maxUsd: pay.maxUsd, beaconRound: bk.round, issuedAt: Number(issuedAt), expiresAt: Number(expiresAt), orderRef, signature }, audit,
       };
     });
 

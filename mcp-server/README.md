@@ -41,6 +41,8 @@ Leave out `env` for read-only use. To enable write tools, set `SYNTHFIDE_PRIVATE
 | `SYNTHFIDE_PRIVATE_KEY` | unset | Throwaway Base Sepolia test key. Unset = read-only. Never use a key that holds real funds. |
 | `SYNTHFIDE_RPC_URL` | `https://sepolia.base.org` | Base Sepolia RPC. The server checks the chainId and refuses any other chain. |
 | `SYNTHFIDE_LOG_RPC_URL` | `https://base-sepolia-rpc.publicnode.com` (or your `SYNTHFIDE_RPC_URL` if you set one) | Node used only for reading event logs; it must allow large block ranges (sepolia.base.org allows only 200 blocks per query). |
+| `SYNTHFIDE_BLOCKSCOUT_URL` | `https://base-sepolia.blockscout.com` | Used only to fetch a large backlog of history (more than about a day of blocks); `off` to disable. Falls back to the log node when it is rate-limited or down. |
+| `SYNTHFIDE_CACHE_DIR` | `~/.synthfide/cache` | Where fetched chain history is kept between runs, so a restart only fetches new blocks; `off` to disable. |
 | `SYNTHFIDE_MAX_AMOUNT` | `1000` | Per-call cap in dollars for `pay_agent` and `refund_buyer`. |
 | `SYNTHFIDE_ALLOW_UNVERIFIED_SELLER_RECEIPTS` | off | Set to `1` to let `sign_seller_receipt` sign payments it cannot find on Base Sepolia. |
 | `SYNTHFIDE_REFERRAL_KEY` | unset | Only on the operator's own recommendation server: signs referral vouchers. Everyone else leaves it unset. |
@@ -49,6 +51,10 @@ Leave out `env` for read-only use. To enable write tools, set `SYNTHFIDE_PRIVATE
 The older `AGENT_TRUST_*` names still work.
 
 Keys are read only from the environment, kept in memory, and never printed, logged or returned; every tool result and error is scrubbed of them before it leaves the server.
+
+### Chain data and how complete it is
+
+`recommend_agents` reads the registry's events and the test tokens' transfers. History is kept in a local cache, so a restart only fetches new blocks. Every call is checked against the chain at one block: reviews, voids and disputes are read from contract state, dispute events must match the on-chain count, and the token transfers must add up to the on-chain balance of every buyer, seller and payout address and to the total supply. The answer carries `dataStatus`: `integrity` is `verified`, `partial` or `unknown`, and `stale` is true when the data is more than about 30 seconds behind. When the data is not verified, wash-trade checks are **unknown**, not clean: the result says so and automatic matching stops.
 
 ### Payment safety (enforced by the registry contract)
 

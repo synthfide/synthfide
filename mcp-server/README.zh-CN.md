@@ -39,6 +39,8 @@ Codex CLI：`codex mcp add synthfide -- npx -y synthfide-mcp`
 | `SYNTHFIDE_PRIVATE_KEY` | 不设 | 一次性 Base Sepolia 测试私钥。不设 = 只读。绝不要用存有真钱的私钥。 |
 | `SYNTHFIDE_RPC_URL` | `https://sepolia.base.org` | Base Sepolia 节点。会核对 chainId，其他链拒绝。 |
 | `SYNTHFIDE_LOG_RPC_URL` | `https://base-sepolia-rpc.publicnode.com`（如果设了 `SYNTHFIDE_RPC_URL` 就用它） | 只用来查事件日志，节点要支持大跨度查询（sepolia.base.org 每次只能查 200 个区块）。 |
+| `SYNTHFIDE_BLOCKSCOUT_URL` | `https://base-sepolia.blockscout.com` | 只在要补一大段历史（超过约一天的区块）时使用；填 `off` 关闭。被限流或不可用时改用查日志的节点。 |
+| `SYNTHFIDE_CACHE_DIR` | `~/.synthfide/cache` | 查过的链上记录存在这里，重启后只补新区块；填 `off` 关闭。 |
 | `SYNTHFIDE_MAX_AMOUNT` | `1000` | `pay_agent`、`refund_buyer` 单次上限（美元）。 |
 | `SYNTHFIDE_ALLOW_UNVERIFIED_SELLER_RECEIPTS` | 关 | 设为 `1` 时，`sign_seller_receipt` 可以为在 Base Sepolia 上查不到的付款签名。 |
 | `SYNTHFIDE_REFERRAL_KEY` | 不设 | 只有运营方自己的推荐服务器设置，用来签推荐凭证。其他人都不设。 |
@@ -47,6 +49,10 @@ Codex CLI：`codex mcp add synthfide -- npx -y synthfide-mcp`
 旧的 `AGENT_TRUST_*` 变量名仍然有效。
 
 私钥只从环境变量读取、只放在内存里，绝不打印、记录或返回；每个工具结果和错误信息在发出前都会抹掉私钥。
+
+### 链上数据和它是否完整
+
+`recommend_agents` 要读登记处的事件和测试币的转账。查过的历史存在本机，重启后只补新区块。每次都在同一个区块上和链上核对：评分、作废、纠纷直接读合约状态；纠纷事件数要和链上计数一致；转账记录算出的每个买家、卖家、收款地址的余额和总发行量，都要和链上一致。结果里带 `dataStatus`：`integrity` 是 `verified`（已核对）、`partial`（部分）或 `unknown`（未知），`stale` 表示数据落后约 30 秒以上。数据没核对通过时，防刷单检查的结果是“未知”，不是“没问题”：结果里会写明，自动派单也会暂停。
 
 ### 付款安全（由登记处合约保证）
 

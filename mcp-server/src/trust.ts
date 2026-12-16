@@ -56,6 +56,10 @@ export interface SellerTrust {
   trustedTx: number;
   newcomer: boolean;
   flaggedReceipts: { id: number; buyer: Address; weight: number; reasons: string[] }[];
+  /** 0.4 派单用：可信买家（权重 ≥0.8）、链上核实付款、没有败诉的收据。Receipts usable as ladder credit (dispatch, v0.4). */
+  credited: { id: number; buyer: Address; usd: number; paidAt: number; disputed: boolean }[];
+  /** 0.4 派单用：全部败诉次数（不论是否已消除）。All lost disputes, cleared or not. */
+  lostDisputes: number;
 }
 
 /** 计算每个卖家的可信排名数据。sellers: agent -> payTo。 */
@@ -154,12 +158,13 @@ export function computeTrust(sellers: Map<Address, Address>, receipts: ReceiptRo
     let trustedTx = 0;
     const flagged: SellerTrust["flaggedReceipts"] = [];
     const goodTrusted: { buyer: Address; t: number }[] = [];
+    const credited: SellerTrust["credited"] = [];
     for (const r of mine) {
       const { w, reasons } = weightOf(r);
       if (reasons.some((x) => x !== "diverse_buyer" && x !== "repeat_customer")) flagged.push({ id: r.id, buyer: r.buyer, weight: Math.round(w * 1000) / 1000, reasons });
       const d = disputeOf.get(r.id);
       if (d?.status === 2) { lostUsd += r.usdValue; continue; } // 败诉按原额进分母
-      if (w >= T.trustedMin && verified(r)) { trustedBuyers.add(r.buyer); trustedTx++; }
+      if (w >= T.trustedMin && verified(r)) { trustedBuyers.add(r.buyer); trustedTx++; credited.push({ id: r.id, buyer: r.buyer, usd: Number(r.usdValue) / 1e6, paidAt: r.paidAt, disputed: r.disputed && d?.status !== 3 }); }
       if (r.score === 0 || r.voided) continue;
       const used = pairCounted.filter((p) => p.buyer === r.buyer && r.paidAt - p.t < T.pairWindow).reduce((s, p) => s + p.m, 0n);
       let m = r.usdValue < T.maxCountedUsd ? r.usdValue : T.maxCountedUsd;
@@ -197,6 +202,8 @@ export function computeTrust(sellers: Map<Address, Address>, receipts: ReceiptRo
       trustedTx,
       newcomer: uncleared === 0 && !washSuspect && trustedTx < T.newcomerTrustedTx,
       flaggedReceipts: flagged,
+      credited,
+      lostDisputes: losses.length,
     });
   }
   return out;
