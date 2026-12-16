@@ -1,0 +1,73 @@
+name: MCP Transparency Score
+
+# Scans the official MCP Registry and rebuilds synthfide.com/mcp/.
+# Manual for now. After launch, enable the schedule below.
+on:
+  workflow_dispatch:
+    inputs:
+      deploy:
+        description: "Deploy to GitHub Pages"
+        type: boolean
+        default: false
+#  schedule:
+#    - cron: "17 3 * * *"
+
+permissions:
+  contents: read
+  pages: write
+  id-token: write
+
+concurrency:
+  group: mcp-score
+  cancel-in-progress: false
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Restore previous signals
+        uses: actions/cache/restore@v4
+        with:
+          path: mcp-score/data/signals.json
+          key: mcp-signals-${{ github.run_id }}
+          restore-keys: mcp-signals-
+      - name: Fetch the Registry
+        working-directory: mcp-score
+        run: mkdir -p data && python scan.py registry data/registry.json
+      - name: Scan (incremental, time-boxed)
+        working-directory: mcp-score
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_API_MAX: "900"
+        run: python scan.py signals data/registry.json data/signals.json --github-api --budget-minutes 240
+      - name: Save signals
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: mcp-score/data/signals.json
+          key: mcp-signals-${{ github.run_id }}
+      - name: Build site
+        run: |
+          mkdir -p _site
+          cp -r index.html zh assets docs llms.txt CNAME _site/
+          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned
+          du -sh _site
+      - uses: actions/upload-pages-artifact@v4
+        if: ${{ inputs.deploy }}
+        with:
+          path: _site
+  deploy:
+    if: ${{ inputs.deploy }}
+    needs: scan
+    runs-on: ubuntu-latest
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+    steps:
+      - id: deployment
+        uses: actions/deploy-pages@v4

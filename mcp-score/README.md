@@ -1,0 +1,62 @@
+# Synthfide MCP Transparency Score
+
+[中文](README.zh.md)
+
+A free, public score for every server in the [official MCP Registry](https://registry.modelcontextprotocol.io), built from 12 checks anyone can verify. Each server gets a page at `https://synthfide.com/mcp/s/<name>/` and a README badge.
+
+The score measures public, verifiable project information. It is not a security audit, endorsement or guarantee of reliability.
+
+## Add the badge
+
+```markdown
+[![Synthfide MCP Transparency Score](https://synthfide.com/mcp/badge/<name>.svg)](https://synthfide.com/mcp/s/<name>/)
+```
+
+`<name>` is your server's Registry name, for example `io.github.github/github-mcp-server`. The badge updates itself. Adding it does not change the score.
+
+## Checks (rules v1.0)
+
+| Group | Check | Points |
+|---|---|---:|
+| Identity & source | Publisher namespace verified by the MCP Registry | 10 |
+| Identity & source | Source or homepage link listed | 5 |
+| Identity & source | Source ownership cross-checked (GitHub namespace owns the repo, namespace domain serves the site or endpoint, or package metadata points back to the repo) | 15 |
+| Transparency | Usage documentation found (README, or a reachable docs page for hosted servers) | 10 |
+| Transparency | License declared (LICENSE file or package license) | 5 |
+| Transparency | Version history published (2+ releases or a CHANGELOG) | 5 |
+| Transparency | Security reporting channel (SECURITY.md, or security.txt for hosted servers) | 5 |
+| Release & availability | Distribution address resolves (npm, PyPI, GHCR, or an HTTPS endpoint) | 10 |
+| Release & availability | Registry version matches the published package | 10 |
+| Release & availability | Install or connection steps documented | 10 |
+| Maintenance | Listed as active, not archived | 5 |
+| Maintenance | Recent maintenance evidence (6 months 10, 12 months 7, 24 months 4, older 2) | 10 |
+
+- Every check is **verified**, **not detected**, **not applicable** (removed from the total) or **not checked yet** (removed from the total, lowers coverage).
+- Score = points earned ÷ points of completed, applicable checks × 100.
+- A number is published once evidence coverage reaches 80%.
+- Scores above 80 require the source ownership cross-check.
+- Stars, downloads, brand size, claiming a page and paying for any Synthfide service never add points.
+- The scan reads public metadata only. It never installs packages or calls remote MCP endpoints.
+
+## Claim your page
+
+Add `.github/synthfide.json` to the repository in your Registry entry:
+
+```json
+{ "server": "io.github.you/your-server" }
+```
+
+## Data for agents
+
+- One server: `https://synthfide.com/mcp/api/<name>.json`
+- All servers: `https://synthfide.com/mcp/api/index.json`
+
+## Run it yourself
+
+```bash
+python scan.py registry data/registry.json
+python scan.py signals data/registry.json data/signals.json [--github-api] [--budget-minutes 240]
+python build.py data/registry.json data/signals.json _site --only-scanned
+```
+
+Stdlib Python 3.10+, no dependencies. Wrong data? [Open an issue](https://github.com/synthfide/synthfide/issues/new?labels=mcp-score).
