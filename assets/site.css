@@ -80,7 +80,7 @@ a:focus-visible{outline:3px solid var(--b1);outline-offset:4px;border-radius:8px
 .lang a{font:500 13px/1 Geist,sans-serif;color:var(--mute);text-decoration:none;padding:8px 12px;border-radius:99px}
 .lang a[aria-current]{background:var(--ink);color:#fff}
 .agent{display:grid;grid-template-columns:.9fr 1.1fr;gap:40px;align-items:start}
-.agent h2{margin-bottom:16px}
+.agent>div:first-child{position:sticky;top:32px}.agent h2{margin-bottom:16px}
 .agent .lead{color:var(--mute);font-size:17px;max-width:40ch}
 .prompt{position:relative;background:#fff;border:1px solid #fff;border-radius:20px;box-shadow:0 1px 2px #0B1A3A0A,0 30px 60px -36px #1E3A8A55;overflow:hidden}
 .prompt .bar{display:flex;align-items:center;justify-content:space-between;padding:12px 14px 12px 20px;border-bottom:1px solid var(--line);font:500 12.5px 'Geist Mono',monospace;color:#8A99B4}
@@ -88,7 +88,7 @@ a:focus-visible{outline:3px solid var(--b1);outline-offset:4px;border-radius:8px
 .prompt .bar b:before{content:"";width:7px;height:7px;border-radius:50%;background:linear-gradient(135deg,var(--b1),var(--b2))}
 .copy{font:550 13px Geist,sans-serif;color:#fff;background:var(--ink);border:0;border-radius:99px;padding:8px 14px;cursor:pointer}
 .copy:focus-visible{outline:3px solid var(--b1);outline-offset:3px}
-.prompt blockquote{padding:22px 24px 24px;font-size:15.5px;line-height:1.75;color:var(--ink);white-space:pre-line}
+.prompt blockquote{padding:22px 24px 24px;font-size:14.5px;line-height:1.7;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
 :lang(zh) body,:lang(zh) .lang a,:lang(zh) .copy{font-family:Geist,"PingFang SC","HarmonyOS Sans SC","MiSans","Source Han Sans SC","Noto Sans SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif}
 :lang(zh) h1{letter-spacing:-.02em;line-height:1.15;max-width:none;font-size:clamp(40px,5.6vw,68px)}
 h1 em{white-space:nowrap}
