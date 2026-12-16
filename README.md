@@ -80,9 +80,9 @@ Score = points earned ÷ points of all applicable checks × 100. Checks not run 
 - **Planned:** Verified purchase reviews: reviews that count only after Synthfide independently verifies the payment with the payment provider.
 - **Planned:** Refund commitment history: a public record of refund commitments and whether each one was kept.
 
-## Early Claim
+## Claiming
 
-The first 500 owners (GitHub accounts, organizations or domains) to claim a server page get the Early Claim label on one server each. It marks early participation only, implies no endorsement, and never changes a score, order or exposure. When Synthfide introduces paid features, these owners will receive a discount on eligible features, with details announced at launch.
+Claiming more servers adds nothing. What counts is the score, and the score comes only from public evidence. As a thank-you for early feedback, the first 500 owners (GitHub accounts, organizations or domains) to claim a server, one server each, will receive a discount on eligible features when Synthfide introduces paid features, with details announced at launch. This is not shown on pages, badges, search or data.
 
 The Founding Seller program has been discontinued as of December 16, 2026. No qualifying sellers were enrolled.
 
