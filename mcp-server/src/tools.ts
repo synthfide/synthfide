@@ -18,10 +18,11 @@ const lang = z.enum(["en", "zh"]).default("en").describe("en or zh (Simplified C
 const ro = { readOnlyHint: true, openWorldHint: true };
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 
-const reply = (content: Content[], data?: Record<string, unknown>) => ({ content, ...(data ? { structuredContent: data } : {}) });
+const reply = (content: Content[], data: Record<string, unknown>) => ({ content, structuredContent: data });
+const json = (data: Record<string, unknown>) => reply([{ type: "text", text: JSON.stringify(data, null, 2) }], data);
 const say = (t: string, isError = false) => ({ content: [{ type: "text" as const, text: t }], ...(isError ? { isError } : {}) });
 
-async function guard(l: Lang, fn: () => Promise<ReturnType<typeof reply>>) {
+async function guard(l: Lang, fn: () => Promise<ReturnType<typeof reply> | ReturnType<typeof say>>) {
   try { return await fn(); } catch (e) {
     return say(e instanceof NotFound
       ? (l === "zh" ? "没有找到这个服务器。请用官方 MCP Registry 的完整名称，或先用 search_servers 搜索。" : "No such server. Use its full official MCP Registry name, or find it with search_servers first.")
@@ -29,14 +30,18 @@ async function guard(l: Lang, fn: () => Promise<ReturnType<typeof reply>>) {
   }
 }
 
+/** Points a tip can still add: never more than 100 - score. Text and structured data use the same numbers. */
+const room = (r: Report) => (r.score == null ? 0 : Math.max(0, 100 - r.score));
+const tipGain = (r: Report, g: number) => Math.min(Math.max(0, g || 0), room(r));
+
 /** Short human summary. Points still available are capped so score + gain never exceeds 100. */
 export function summary(c: ScoreClient, r: Report, l: Lang): string {
   const zh = l === "zh", tier = r.tier ? TIER[r.tier]?.[zh ? 1 : 0] ?? r.tier : null;
-  const gain = r.score == null ? 0 : Math.max(0, Math.min(100 - r.score, (r.tips ?? []).reduce((a, t) => a + (t.gain || 0), 0)));
+  const gain = Math.min(room(r), (r.tips ?? []).reduce((a, t) => a + tipGain(r, t.gain), 0));
   const out = [r.score == null
     ? (zh ? `${r.name}：分数待定（完成 80% 的检查后公布）。` : `${r.name}: score pending (published once 80% of the checks are complete).`)
     : (zh ? `${r.name}：MCP 透明度分 ${r.score}/100${tier ? `，${tier}` : ""}，通过 ${r.passed}/${r.total} 项检查。` : `${r.name}: MCP Transparency Score ${r.score}/100${tier ? `, ${tier}` : ""}, ${r.passed} of ${r.total} checks passed.`)];
-  if (gain) out.push((zh ? `还有 ${gain} 分提升空间：` : `${gain} points available: `) + (r.tips ?? []).slice(0, 3).map((t) => `${zh ? t.zh : t.en} (+${Math.min(t.gain, gain)})`).join(zh ? "；" : "; "));
+  if (gain) out.push((zh ? `最多还能提升 ${gain} 分（每条建议单独计算）：` : `Up to ${gain} more points (each tip counted on its own): `) + (r.tips ?? []).slice(0, 3).map((t) => `${zh ? t.zh : t.en} (+${tipGain(r, t.gain)})`).join(zh ? "；" : "; "));
   if (r.pending) out.push(zh ? `另有 ${r.pending} 分待检查。` : `${r.pending} more points are still being checked.`);
   if (r.early_claim) out.push(zh ? "已获得早期认领标识。" : "Early Claim label: yes.");
   out.push((zh ? "完整页面：" : "Full page: ") + c.page(r.name), DISCLAIMER[l]);
@@ -49,10 +54,10 @@ function details(c: ScoreClient, r: Report, l: Lang) {
     name: r.name, title: r.title, score: r.score, tier: r.tier ?? null, percentile: r.percentile ?? null, weekly_change: r.weekly_change ?? null,
     passed: r.passed, total: r.total, pending: r.pending ?? 0, coverage: r.coverage, checked_at: r.checked_at, rules: r.rules,
     checks: Object.entries(r.status ?? {}).map(([id, status]) => ({ id, check: LABELS[id]?.[i] ?? id, status, evidence: text(r.evidence?.[id], l) || undefined })),
-    improve: (r.tips ?? []).map((t) => ({ id: t.id, check: t.id ? LABELS[t.id]?.[i] : undefined, gain: t.gain, how: l === "zh" ? t.zh : t.en })),
+    improve: (r.tips ?? []).map((t) => ({ id: t.id, check: t.id ? LABELS[t.id]?.[i] : undefined, gain: tipGain(r, t.gain), how: l === "zh" ? t.zh : t.en })),
     badge_markdown: c.badge(r.name),
     claim: r.claim ? "verified" : `Add .github/synthfide.json with {"servers": ["${r.name}"]} to the repository listed in the official Registry entry (not a fork), or https://<domain>/.well-known/synthfide.json. Claiming never changes the score.`,
-    early_claim: !!r.early_claim, card: r.card?.[l], page: c.page(r.name),
+    early_claim: !!r.early_claim, card: c.cardUrl(r.card?.[l]), page: c.page(r.name),
   };
 }
 
@@ -66,7 +71,7 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
     const { report: r, matches } = await c.resolve(q);
     if (!r) return say(matches.length ? (l === "zh" ? `找到多个可能的服务器，请指定一个：\n` : `Several servers match. Pick one:\n`) + matches.join("\n") : (l === "zh" ? `没有找到 "${q}"。` : `No server found for "${q}".`));
     const content: Content[] = [];
-    const url = r.card?.[l];
+    const url = c.cardUrl(r.card?.[l]); // a card from another site is neither fetched nor linked
     if (url) { try { const img = await c.card(url); content.push({ type: "image", data: img.bytes.toString("base64"), mimeType: img.type }); } catch { /* summary below carries the link */ } }
     const hint = !content.length && url ? (l === "zh" ? `\n分数卡片：![分数卡片](${url})` : `\nScore card: ![Score card](${url})`) : "";
     content.push({ type: "text", text: summary(c, r, l) + hint });
@@ -80,8 +85,7 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
     annotations: ro,
   }, async ({ query, limit }) => guard("en", async () => {
     const results = (await c.search(query, limit)).map((e) => ({ ...e, page: c.page(e.name) }));
-    const data = { query, results, disclaimer: DISCLAIMER.en };
-    return reply([{ type: "text", text: JSON.stringify(data, null, 2) }], data);
+    return json({ query, results, disclaimer: DISCLAIMER.en });
   }));
 
   server.registerTool("compare_servers", {
@@ -93,7 +97,6 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
     const servers = await Promise.all(names.map((n) => c.report(n).then(
       (r) => ({ name: r.name, title: r.title, score: r.score, tier: r.tier ?? null, passed: r.passed, total: r.total, checks: r.status ?? {}, page: c.page(r.name) }),
       (e) => { if (e instanceof NotFound) return { name: n, error: "not found" }; throw e; })));
-    const data = { servers, legend: Object.fromEntries(Object.entries(LABELS).map(([k, v]) => [k, v[l === "zh" ? 1 : 0]])), disclaimer: DISCLAIMER[l] };
-    return reply([{ type: "text", text: JSON.stringify(data, null, 2) }], data);
+    return json({ servers, legend: Object.fromEntries(Object.entries(LABELS).map(([k, v]) => [k, v[l === "zh" ? 1 : 0]])), disclaimer: DISCLAIMER[l] });
   }));
 }

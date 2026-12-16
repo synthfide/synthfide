@@ -3,6 +3,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const en = read("index.html"), zh = read("zh/index.html");
@@ -36,43 +37,86 @@ test("language switch and hreflang are correct", () => {
   for (const h of [en, zh]) { assert.match(h, /hreflang="en" href="https:\/\/synthfide\.com\/"/); assert.match(h, /hreflang="zh-CN" href="https:\/\/synthfide\.com\/zh\/"/); }
 });
 
-test("rules version and tiers match across pages and the score rules", () => {
+test("rules version matches across pages and the score rules", () => {
   const ver = (h) => h.match(/v(\d+\.\d+)/)[1];
   assert.equal(ver(zh), ver(en));
-  const rules = ["mcp-score/README.md"].filter((p) => existsSync(new URL(`../${p}`, import.meta.url)));
-  for (const p of rules) assert.match(read(p), new RegExp(`rules v${ver(en).replace(".", "\\.")}`), p);
-  const ranges = (h) => [...h.matchAll(/<div class="tier t\d"><b>[^<]+<\/b><span>([^<]+)<\/span>/g)].map((m) => m[1]).slice(1);
-  assert.deepEqual(ranges(en), ["98–100", "90–97", "80–89", "60–79", "0–59"]);
-  assert.deepEqual(ranges(zh), ranges(en));
+  const rules = ["mcp-score/README.md", "mcp-score/README.zh.md"];
+  for (const p of rules) assert.match(read(p), new RegExp(`(rules|规则) v${ver(en).replace(".", "\\.")}`), p);
 });
 
-// The Early Claim counter, run against a minimal DOM.
-function runCounter(html, early) {
+test("tiers are the same six on both pages, Diamond needs 30 days", () => {
+  const ranges = (h) => [...h.matchAll(/<div class="tier t\d"><b>[^<]+<\/b><span>([^<]+)<\/span>/g)].map((m) => m[1]);
+  assert.deepEqual(ranges(en), ["100 for 30 days in a row", "98–100", "90–97", "80–89", "60–79", "0–59"]);
+  assert.deepEqual(ranges(zh), ["连续 30 天 100 分", "98–100", "90–97", "80–89", "60–79", "0–59"]);
+  for (const h of [en, zh]) assert.match(h, /30 (days in a row|天)/);
+});
+
+test("the 12 checks on both pages match the MCP package labels, in order, and add up to 100 points", () => {
+  const src = read("mcp-server/src/data.ts");
+  const labels = [...src.matchAll(/^\s+\w+: \["([^"]+)", "([^"]+)"\],$/gm)].map((m) => [m[1], m[2]]);
+  assert.equal(labels.length, 12);
+  for (const [k, h, i] of [["en", en, 0], ["zh", zh, 1]]) {
+    const body = h.match(/<section id="checks">[\s\S]*?<tbody>([\s\S]*?)<\/tbody>/)[1];
+    const rows = [...body.matchAll(/<tr><td>[^<]*<\/td><td>([^<]+)<\/td><td>(\d+)<\/td><\/tr>/g)];
+    assert.deepEqual(rows.map((r) => r[1]), labels.map((l) => l[i]), k);
+    assert.equal(rows.reduce((a, r) => a + Number(r[2]), 0), 100, k);
+  }
+});
+
+// The page script, run against a strict minimal DOM: unknown selectors find nothing.
+function loadPage(html, { early, clipboard = true } = {}) {
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
   const counterTag = html.match(/<div class="counter" data-live="([^"]*)" data-full="([^"]*)"><span class="st on">([^<]*)<\/span>/);
   const unescape = (s) => s.replace(/&quot;/g, '"').replace(/&amp;/g, "&");
   const cls = (init) => { const s = new Set(init); return { add: (x) => s.add(x), remove: (x) => s.delete(x), has: (x) => s.has(x) }; };
   const st = { textContent: counterTag[3], classList: cls(["st", "on"]) };
-  const bar = { style: {} }, bw = { hidden: true, firstChild: { nodeType: 3 }, querySelector: () => bar };
-  const counter = { dataset: { live: unescape(counterTag[1]), full: unescape(counterTag[2]) }, classList: cls(["counter"]), querySelector: (q) => (q === ".st" ? st : bw) };
+  const bar = { style: {} }, bw = { hidden: true, querySelector: (q) => (q === "i" ? bar : null) };
+  const counter = { dataset: { live: unescape(counterTag[1]), full: unescape(counterTag[2]) }, classList: cls(["counter"]), querySelector: (q) => ({ ".st": st, ".barw": bw })[q] ?? null };
   const els = { ".steps": { hidden: false }, ".prompt.claim": { hidden: false } };
-  const hidden = Object.values(els);
-  const document = { querySelector: (q) => (q === ".counter" ? counter : null), querySelectorAll: (q) => q.split(",").map((x) => els[x.trim()]).filter(Boolean) };
-  let done;
-  const finished = new Promise((r) => (done = r));
-  const fetch = async () => { setTimeout(done, 10); if (early === null) throw new Error("offline"); return { ok: early !== 404, json: async () => early }; };
-  new Function("document", "fetch", "window", script)(document, fetch, { fetch });
-  return finished.then(() => ({ text: st.textContent, bar: bw.hidden ? null : bar.style.width, stepsHidden: hidden.every((x) => x.hidden), full: counter.classList.has("full"), pre: counterTag[3] }));
+  const buttons = [...html.matchAll(/<button class="copy" type="button" aria-controls="([^"]+)" data-done="([^"]+)">([^<]+)<\/button>/g)].map((m) => {
+    const handlers = []; return { textContent: m[3], dataset: { done: m[2] }, getAttribute: () => m[1], addEventListener: (_, f) => handlers.push(f), click: () => handlers.forEach((f) => f()) };
+  });
+  const document = {
+    querySelector: (q) => (q === ".counter" ? counter : null),
+    querySelectorAll: (q) => (q === ".copy" ? buttons : q.split(",").map((x) => els[x]).filter(Boolean)),
+    getElementById: () => ({ innerText: "prompt" }), createRange: () => ({ selectNodeContents() {} }),
+  };
+  const timers = [], requests = [];
+  const setTimeout = (f, ms) => timers.push({ f, ms });
+  let done; const finished = new Promise((r) => (done = r));
+  const fetch = async (url, init) => {
+    requests.push({ url, init });
+    globalThis.setTimeout(done, 10);
+    if (early === null) throw new Error("offline");
+    if (typeof early === "object" && early && early.status) return { ok: false, json: async () => early.body };
+    return { ok: early !== 404, json: async () => early };
+  };
+  const navigator = { clipboard: clipboard ? { writeText: async () => {} } : undefined };
+  new Function("document", "fetch", "window", "setTimeout", "navigator", "getSelection", script)(document, fetch, { fetch }, setTimeout, navigator, () => ({ removeAllRanges() {}, addRange() {} }));
+  const state = () => ({ text: st.textContent, bar: bw.hidden ? null : bar.style.width, steps: els[".steps"].hidden, claim: els[".prompt.claim"].hidden, full: counter.classList.has("full"), pre: counterTag[3] });
+  return { finished: finished.then(state), state, timers, requests, buttons };
 }
+const runCounter = (html, early) => loadPage(html, { early }).finished;
 const fixture = (n) => JSON.parse(readFileSync(new URL(`../mcp-server/test/fixtures/api/${n}`, import.meta.url), "utf8"));
 
+test("counter: reads early.json from synthfide.com without the browser cache", async () => {
+  const p = loadPage(en, { early: fixture("early.json") }); await p.finished;
+  assert.equal(p.requests[0].url, "https://synthfide.com/mcp/api/early.json");
+  assert.equal(p.requests[0].init.cache, "no-store");
+});
+
 test("counter: before launch it keeps the 'opens at launch' text", async () => {
-  for (const early of [null, 404, { limit: 500 }]) { const r = await runCounter(en, early); assert.equal(r.text, r.pre); assert.equal(r.stepsHidden, false); }
+  for (const early of [null, 404, { limit: 500 }]) { const r = await runCounter(en, early); assert.equal(r.text, r.pre); assert.equal(r.steps, false); assert.equal(r.claim, false); }
+});
+
+test("counter: an error page is ignored even if its body looks full", async () => {
+  const r = await runCounter(en, { status: 404, body: { limit: 500, awarded_total: 500, full: true } });
+  assert.equal(r.text, r.pre); assert.equal(r.full, false);
 });
 
 test("counter: shows places taken from awarded_total", async () => {
   const r = await runCounter(en, fixture("early.json"));
-  assert.equal(r.text, "1 of 500 places taken"); assert.equal(r.bar, "0.2%"); assert.equal(r.stepsHidden, false);
+  assert.equal(r.text, "1 of 500 places taken"); assert.equal(r.bar, "0.2%"); assert.equal(r.steps, false);
   assert.equal((await runCounter(en, { limit: 200, awarded_total: 100 })).text, "100 of 200 places taken");
   assert.equal((await runCounter(en, { limit: 200, awarded_total: 100 })).bar, "50%");
   assert.equal((await runCounter(en, { awarded_total: 0, taken: 12 })).text, "0 of 500 places taken");
@@ -80,10 +124,18 @@ test("counter: shows places taken from awarded_total", async () => {
   assert.equal((await runCounter(en, { limit: 500, claimed: 7 })).text, "7 of 500 places taken");
 });
 
-test("counter: when full it says closed and hides the claim steps, even after some claims ended", async () => {
+test("counter: when full it says closed and hides both the claim steps and the claim prompt, even after some claims ended", async () => {
   const full = fixture("early.full.json");
   assert.ok(full.active_total < full.awarded_total);
-  for (const html of [en, zh]) { const r = await runCounter(html, full); assert.ok(r.full); assert.match(r.text, /500\/500/); assert.ok(r.stepsHidden); }
+  for (const html of [en, zh]) { const r = await runCounter(html, full); assert.ok(r.full); assert.match(r.text, /^500\/500 · /); assert.ok(r.steps); assert.ok(r.claim); assert.equal(r.bar, null); }
+});
+
+test("counter: awarded_total reaching the limit closes it without a full flag, with the real limit", async () => {
+  const r = await runCounter(en, { limit: 500, awarded_total: 500 });
+  assert.ok(r.full); assert.ok(r.steps);
+  const z = await runCounter(zh, { limit: 200, awarded_total: 200 });
+  assert.match(z.text, /^200\/200 · /); assert.doesNotMatch(z.text, /500/);
+  assert.match((await runCounter(en, { limit: 200, awarded_total: 200 })).text, /^200\/200 · /);
 });
 
 test("counter: full=true alone closes the offer; the string \"false\" does not", async () => {
@@ -93,12 +145,30 @@ test("counter: full=true alone closes the offer; the string \"false\" does not",
   assert.equal((await runCounter(en, { awarded_total: -1 })).text, (await runCounter(en, null)).text);
 });
 
+test("counter: an open page checks again every minute until the places are gone, then stops", async () => {
+  const open = loadPage(en, { early: { limit: 500, awarded_total: 499 } }); await open.finished;
+  await new Promise((r) => globalThis.setTimeout(r, 5));
+  assert.deepEqual(open.timers.map((t) => t.ms), [60000]);
+  const pre = loadPage(en, { early: 404 }); await pre.finished; await new Promise((r) => globalThis.setTimeout(r, 5));
+  assert.deepEqual(pre.timers.map((t) => t.ms), [60000]);
+  const full = loadPage(en, { early: { limit: 500, awarded_total: 500 } }); await full.finished; await new Promise((r) => globalThis.setTimeout(r, 5));
+  assert.equal(full.timers.length, 0);
+});
+
 test("hidden elements stay hidden even when their class sets a display", () => {
   assert.match(read("assets/site.css"), /\[hidden\]\{display:none!important\}/);
 });
 
-test("copy buttons restore their own label after repeated clicks", () => {
-  for (const h of [en, zh]) assert.match(h, /b\.dataset\.label\|\|\(b\.dataset\.label=b\.textContent\)/);
+test("copy buttons restore their own label after repeated clicks", async () => {
+  for (const h of [en, zh]) {
+    const p = loadPage(h, { early: 404 }); await p.finished;
+    const [b] = p.buttons, label = b.textContent;
+    b.click(); await new Promise((r) => globalThis.setTimeout(r, 1));
+    b.click(); await new Promise((r) => globalThis.setTimeout(r, 1));
+    assert.equal(b.textContent, b.dataset.done);
+    for (const t of p.timers.filter((t) => t.ms < 60000)) t.f();
+    assert.equal(b.textContent, label);
+  }
 });
 
 test("index.html and zh/index.html are exactly what site/build.py generates", async () => {
@@ -106,7 +176,7 @@ test("index.html and zh/index.html are exactly what site/build.py generates", as
   const { mkdtempSync, mkdirSync } = await import("node:fs");
   const { tmpdir } = await import("node:os");
   const out = mkdtempSync(`${tmpdir()}/site-`); mkdirSync(`${out}/zh`);
-  try { execFileSync("python3", [new URL("../site/build.py", import.meta.url).pathname, out]); } catch (e) { if (e.code === "ENOENT") return; throw e; }
+  execFileSync("python3", [fileURLToPath(new URL("../site/build.py", import.meta.url)), out]);
   assert.equal(readFileSync(`${out}/index.html`, "utf8"), en, "run python3 site/build.py");
   assert.equal(readFileSync(`${out}/zh/index.html`, "utf8"), zh, "run python3 site/build.py");
 });

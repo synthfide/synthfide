@@ -64,7 +64,7 @@
 <section id="maintainers"><div class="eyebrow" aria-hidden="true">04</div><h2>给 MCP 服务器维护者</h2><div class="price mt"><div class="card"><h3>提前拿到你的页面</h3><p>提交你的服务器，透明度分开放时我们优先检查。</p><a class="btn p" href="https://github.com/synthfide/synthfide/issues/new?labels=mcp-score&title=Score%20my%20MCP%20server%3A%20&body=Registry%20name%3A%20%0ARepository%20or%20website%3A%20">提交你的服务器</a></div><div class="card"><h3>第一时间知道上线</h3><p>在 X 上关注 @synthfide，或在 GitHub 上关注仓库的 Releases。</p><a class="btn s" href="https://x.com/synthfide">关注 @synthfide</a></div></div></section>
 <section id="early" class="early-sec"><div class="eyebrow" aria-hidden="true">05</div><h2>早期认领 · 限 500 席</h2>
 <p class="lead2">最先在 Synthfide 认领 MCP 服务器的 500 位所有者（GitHub 账号、组织或域名），认领有效期间会在该服务器页面上获得「早期认领」标识，并列入官网「首批项目」名单。每位所有者限一个服务，且该服务须在上线前已收录于官方 MCP Registry。认领由每日扫描核验，不影响透明度评分、常规排名或搜索排序。</p>
-<div class="counter" data-live="已领 {n} / {limit} 席" data-full="500/500 · 早期认领已领满。服务认领仍然开放，之后的认领不再获得早期认领标识。"><span class="st on">随透明度分上线开放</span><div class="barw" hidden><i></i></div></div>
+<div class="counter" data-live="已领 {n} / {limit} 席" data-full="{limit}/{limit} · 早期认领已领满。服务认领仍然开放，之后的认领不再获得早期认领标识。"><span class="st on">随透明度分上线开放</span><div class="barw" hidden><i></i></div></div>
 <ol class="steps"><li>在 synthfide.com/mcp 找到你的服务器，复制完整的 Registry 名称。</li><li>在 Registry 条目所列的仓库里添加 <code>.github/synthfide.json</code>（自有域名可用 <code>https://&lt;你的域名&gt;/.well-known/synthfide.json</code>），内容为 <code>{"servers": ["&lt;Registry 名称&gt;"]}</code>。fork 不算。</li><li>下一次每日扫描会自动核验。之后你的页面显示“已核实认领声明”；如果名额还没领满，还会显示早期认领标识。</li></ol>
 <div class="prompt claim"><div class="bar"><b>或者把这段话发给你的编程智能体</b><button class="copy" type="button" aria-controls="claim-prompt" data-done="已复制">复制</button></div><blockquote id="claim-prompt">帮我在 Synthfide（synthfide.com）认领我的 MCP 服务器。请在这个仓库里从 server.json 或 package.json 的 "mcpName" 找到服务器名称，先和我确认。然后创建 .github/synthfide.json，内容为 {"servers": ["&lt;完全一致的 Registry 名称&gt;"]}。只有官方 MCP Registry 条目所列的仓库有效，fork 不算。提交或推送之前，先把文件给我看并征求我同意。</blockquote></div>
 <div class="elinks"><a class="btn p" href="https://synthfide.com/mcp/early/">首批项目</a><a class="btn s" href="https://github.com/synthfide/synthfide/blob/main/mcp-score/README.zh.md">完整规则</a></div><p class="note">早期认领标识仅纪念早期参与，不代表 Synthfide 推荐、安全认证或更高的透明度评分。</p></section>
@@ -78,12 +78,13 @@ document.querySelectorAll('.copy').forEach(function(b){b.addEventListener('click
     var r=document.createRange();r.selectNodeContents(document.getElementById(b.getAttribute('aria-controls')));var s=getSelection();s.removeAllRanges();s.addRange(r);});
 });});
 (function(){var c=document.querySelector('.counter');if(!c||!window.fetch)return;
-fetch('https://synthfide.com/mcp/api/early.json',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){
 var st=c.querySelector('.st'),bw=c.querySelector('.barw'),num=function(x){return typeof x==='number'&&isFinite(x)&&x>=0?Math.floor(x):null};
+function load(){fetch('https://synthfide.com/mcp/api/early.json',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){
 var lim=num(d.limit)||500,n=[d.awarded_total,d.taken,d.claimed].map(num).filter(function(x){return x!==null})[0];
-if(d.full===true||(n!=null&&n>=lim)){st.textContent=c.dataset.full;st.classList.remove('on');c.classList.add('full');document.querySelectorAll('.steps,.prompt.claim').forEach(function(x){x.hidden=true});return}
+if(d.full===true||(n!=null&&n>=lim)){st.textContent=c.dataset.full.split('{limit}').join(lim);st.classList.remove('on');c.classList.add('full');bw.hidden=true;document.querySelectorAll('.steps,.prompt.claim').forEach(function(x){x.hidden=true});return true}
 if(n==null)return;
-st.textContent=c.dataset.live.replace('{n}',n).replace('{limit}',lim);bw.hidden=false;bw.querySelector('i').style.width=(n/lim*100)+'%';}).catch(function(){});})();
+st.textContent=c.dataset.live.replace('{n}',n).replace('{limit}',lim);bw.hidden=false;bw.querySelector('i').style.width=(n/lim*100)+'%';}).catch(function(){}).then(function(full){if(!full)setTimeout(load,60000)})}
+load();})();
 </script>
 </body>
 </html>

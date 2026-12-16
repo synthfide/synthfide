@@ -46,10 +46,39 @@ export function text(v: unknown, lang: Lang): string {
   return JSON.stringify(v);
 }
 
+export const MAX_HELD = 20_000_000; // card bytes kept in memory at most
+
+type Hay = { rows: [Entry, string][]; byName: Map<string, Entry[]> };
+type Slot = { at: number; p: Promise<unknown>; size: number; done: boolean };
+const FIELDS = ["name", "title", "score", "passed", "total"];
+
+/** Turns either index format into sorted rows; anything else is an error, never an empty index. */
+export function parseIndex(raw: unknown): Hay {
+  const bad = () => new Error("the score index is malformed");
+  let list: Entry[];
+  if (Array.isArray(raw)) list = raw as Entry[];
+  else if (raw && typeof raw === "object" && Array.isArray((raw as { servers?: unknown }).servers)) {
+    const { fields = FIELDS, servers } = raw as { fields?: string[]; servers: unknown[][] };
+    if (!Array.isArray(fields) || !fields.includes("name")) throw bad();
+    const std = fields.join() === FIELDS.join();
+    list = servers.map((row) => {
+      if (!Array.isArray(row)) throw bad();
+      if (std) { const [name, title, score, passed, total] = row as [string, string, number | null, number, number]; return { name, title, score, passed, total }; }
+      const e: Record<string, unknown> = {}; fields.forEach((k, i) => { e[k] = row[i]; }); return e as unknown as Entry;
+    });
+  } else throw bad();
+  for (const e of list) if (!e || typeof e.name !== "string") throw bad();
+  list = [...list].sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
+  const byName = new Map<string, Entry[]>();
+  for (const e of list) { const k = e.name.toLowerCase(), v = byName.get(k); if (v) v.push(e); else byName.set(k, [e]); }
+  return { rows: list.map((e) => [e, `${e.name} ${e.title ?? ""}`.toLowerCase()]), byName };
+}
+
 export class ScoreClient {
   readonly base: string;
-  private cache = new Map<string, { at: number; p: Promise<unknown> }>();
-  private hay?: { src: unknown; rows: [Entry, string][]; byName: Map<string, Entry[]> };
+  private cache = new Map<string, Slot>();
+  private held = 0;
+  private idx?: { at: number; p: Promise<Hay> };
 
   constructor(base: string = DEFAULT_BASE, private readonly fetchFn: Fetch = (u, i) => fetch(u, i), private readonly ttlMs = 10 * 60_000) {
     this.base = base.replace(/\/+$/, "");
@@ -58,51 +87,70 @@ export class ScoreClient {
   page(name: string) { return `${this.base}/s/${namePath(name)}/`; }
   badge(name: string) { return `[![Synthfide MCP Transparency Score](${this.base}/badge/${namePath(name)}.svg)](${this.page(name)})`; }
 
-  private get<T>(url: string, as: "json" | "bytes" = "json"): Promise<T> {
-    const now = Date.now(), hit = this.cache.get(url);
-    if (hit && now - hit.at < this.ttlMs) return hit.p as Promise<T>;
-    if (this.cache.size >= 500) for (const [k, v] of this.cache) if (now - v.at >= this.ttlMs || this.cache.size >= 500) this.cache.delete(k); else break;
-    const p = (async () => {
-      const r = await this.fetchFn(url, { headers: { accept: as === "json" ? "application/json" : "image/*" }, signal: AbortSignal.timeout(15_000) });
-      if (r.status === 404) throw new NotFound(url);
-      if (!r.ok) throw new Error(`HTTP ${r.status} from ${url}`);
-      if (as === "json") return r.json();
-      const type = r.headers.get("content-type") ?? "";
-      if (!/^image\/(jpeg|png|webp)$/.test(type.split(";")[0])) throw new Error(`not an image: ${type}`);
-      if (Number(r.headers.get("content-length") ?? 0) > MAX_CARD) throw new Error("card too large");
-      const chunks: Uint8Array[] = []; let size = 0;
-      for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) { size += chunk.length; if (size > MAX_CARD) throw new Error("card too large"); chunks.push(chunk); }
-      return { type: type.split(";")[0], bytes: Buffer.concat(chunks) };
-    })();
-    this.cache.set(url, { at: now, p });
-    p.catch(() => this.cache.delete(url)); // failures are retried on the next call
-    return p as Promise<T>;
+  /** A card URL is used (downloaded, linked or returned) only if it is on the same site as the score data. */
+  cardUrl(url: unknown): string | undefined {
+    try { return typeof url === "string" && new URL(url).origin === new URL(this.base).origin ? url : undefined; } catch { return undefined; }
+  }
+
+  private async load(url: string, as: "json" | "bytes"): Promise<unknown> {
+    // Cards never follow redirects, so the same-site rule holds for every hop.
+    const r = await this.fetchFn(url, { headers: { accept: as === "json" ? "application/json" : "image/*" }, redirect: as === "bytes" ? "error" : "follow", signal: AbortSignal.timeout(15_000) });
+    if (r.status === 404) throw new NotFound(url);
+    if (!r.ok) throw new Error(`HTTP ${r.status} from ${url}`);
+    if (as === "json") return r.json();
+    const type = (r.headers.get("content-type") ?? "").split(";")[0];
+    if (!/^image\/(jpeg|png|webp)$/.test(type)) throw new Error(`not an image: ${type}`);
+    if (Number(r.headers.get("content-length") ?? 0) > MAX_CARD) throw new Error("card too large");
+    const chunks: Uint8Array[] = []; let size = 0;
+    for await (const chunk of r.body as unknown as AsyncIterable<Uint8Array>) { size += chunk.length; if (size > MAX_CARD) throw new Error("card too large"); chunks.push(chunk); }
+    return { type, bytes: Buffer.concat(chunks) };
+  }
+
+  private drop(url: string, slot: Slot) { if (this.cache.get(url) === slot) { this.cache.delete(url); this.held -= slot.size; } }
+
+  /** Least recently used entries go first; requests still running are never evicted, so concurrent calls always share one. */
+  private trim() {
+    for (const [k, v] of this.cache) { if (this.cache.size <= 500 && this.held <= MAX_HELD) break; if (v.done) this.drop(k, v); }
+  }
+
+  /** `check` runs inside the cached promise: data that fails it is never cached. */
+  private get<T>(url: string, as: "json" | "bytes", check: (v: any) => T = (v) => v): Promise<T> {
+    const hit = this.cache.get(url);
+    if (hit && Date.now() - hit.at < this.ttlMs) { this.cache.delete(url); this.cache.set(url, hit); return hit.p as Promise<T>; }
+    if (hit) this.drop(url, hit);
+    const slot: Slot = { at: Date.now(), p: undefined as unknown as Promise<unknown>, size: 0, done: false };
+    slot.p = this.load(url, as).then(check);
+    this.cache.set(url, slot);
+    slot.p.then((v) => { slot.done = true; if (as === "bytes" && this.cache.get(url) === slot) { slot.size = (v as { bytes: Buffer }).bytes.length; this.held += slot.size; } this.trim(); },
+      () => this.drop(url, slot)); // failures are retried on the next call; an old failure never removes a newer entry
+    this.trim();
+    return slot.p as Promise<T>;
   }
 
   /** A server's report. The JSON must be about the server that was asked for. */
-  async report(name: string): Promise<Report> {
-    const r = await this.get<Report>(`${this.base}/api/${namePath(name)}.json`);
-    if (!r || typeof r !== "object" || r.name !== name.trim()) throw new Error(`score data for ${name} names another server`);
-    return r;
+  report(name: string): Promise<Report> {
+    const want = name.trim();
+    return this.get(`${this.base}/api/${namePath(name)}.json`, "json", (r) => {
+      if (!r || typeof r !== "object" || r.name !== want) throw new Error(`score data for ${want} names another server`);
+      return r as Report;
+    });
   }
 
   /** A score card image, only from the same site as the score data. */
   card(url: string): Promise<{ type: string; bytes: Buffer }> {
-    if (new URL(url).origin !== new URL(this.base).origin) return Promise.reject(new Error("card from another site"));
+    if (!this.cardUrl(url)) return Promise.reject(new Error("card from another site"));
     return this.get(url, "bytes");
   }
 
-  /** Rows sorted once per index download: by score (unscored last), then name. */
-  async index(): Promise<{ rows: [Entry, string][]; byName: Map<string, Entry[]> }> {
-    const raw = await this.get<{ fields?: string[]; servers?: unknown[][] } | Entry[]>(`${this.base}/api/index.json`).catch((e) => {
+  /** The index is held apart from the per-URL cache, so card and report traffic never pushes it out before its TTL. */
+  index(): Promise<Hay> {
+    if (this.idx && Date.now() - this.idx.at < this.ttlMs) return this.idx.p;
+    const slot = { at: Date.now(), p: this.load(`${this.base}/api/index.json`, "json").then(parseIndex, (e) => {
       throw e instanceof NotFound ? new Error("the score index is not available") : e; // a missing index is not a missing server
-    });
-    if (this.hay?.src === raw) return this.hay;
-    const f = Array.isArray(raw) ? null : raw.fields ?? ["name", "title", "score", "passed", "total"];
-    const list: Entry[] = Array.isArray(raw) ? raw : (raw.servers ?? []).map((row) => Object.fromEntries(f!.map((k, i) => [k, row[i]])) as unknown as Entry);
-    list.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || (a.name < b.name ? -1 : a.name > b.name ? 1 : 0));
-    this.hay = { src: raw, rows: list.map((e) => [e, `${e.name} ${e.title ?? ""}`.toLowerCase()]), byName: list.reduce((m, e) => m.set(e.name.toLowerCase(), [...(m.get(e.name.toLowerCase()) ?? []), e]), new Map<string, Entry[]>()) };
-    return this.hay;
+    }) };
+    this.idx = slot;
+    slot.p.catch(() => { if (this.idx === slot) this.idx = undefined; });
+    return slot.p;
   }
 
   /** Every word must appear in the name or title. Exact name first (names can differ only by letter case: the exact spelling wins), then by score (unscored last), then by name. */
@@ -113,11 +161,13 @@ export class ScoreClient {
     return out;
   }
 
-  /** An exact Registry name, or a search that matches exactly one server. */
+  /** A full Registry name returns that server or nothing (never another server). A search word returns the one server it matches, or the candidates. */
   async resolve(q: string): Promise<{ report?: Report; matches: string[] }> {
-    let tried = "";
-    try { if (q.includes("/")) { tried = q.trim(); return { report: await this.report(q), matches: [] }; } } catch (e) { if (!(e instanceof NotFound)) throw e; }
-    const hits = (await this.search(q, 10)).filter((h) => h.name !== tried);
+    if (q.includes("/")) {
+      try { return { report: await this.report(q), matches: [] }; } catch (e) { if (!(e instanceof NotFound)) throw e; }
+      return { matches: (await this.search(q, 10)).map((h) => h.name).filter((n) => n !== q.trim()) };
+    }
+    const hits = await this.search(q, 10);
     if (hits.length === 1) return { report: await this.report(hits[0].name), matches: [] };
     return { matches: hits.map((h) => h.name) };
   }

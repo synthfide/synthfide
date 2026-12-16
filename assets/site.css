@@ -60,9 +60,6 @@ h2 em{font-family:'Instrument Serif',serif;font-style:italic;font-weight:400;col
 .price .card{padding:34px 32px}
 .price .card h3{font:500 13px 'Geist Mono',monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--b1);margin-bottom:14px}
 .price .card p{font-size:20px;line-height:1.45;color:var(--ink);letter-spacing:-.015em}
-.price .card.hl{background:linear-gradient(145deg,#2563EB,#38BDF8);color:#fff;border:none}
-.price .card.hl h3{color:#DBEEFF}.price .card.hl p{color:#fff}
-.price .card.hl .pw{position:absolute;right:-60px;bottom:-60px;width:220px;opacity:.18}
 .note{margin-top:22px;color:var(--mute);font-size:15px;display:flex;gap:10px;align-items:center}
 .note:before{content:"";width:18px;height:1px;background:#9FB0CC}
 footer{border-top:1px solid var(--line);padding:36px 0 56px;color:var(--mute);font-size:13.5px;display:flex;gap:16px;align-items:flex-start}
@@ -96,8 +93,6 @@ h1 em{white-space:nowrap}
 :lang(zh) h2{letter-spacing:-.01em;font-size:clamp(28px,3.4vw,40px)}
 :lang(zh) .sub,:lang(zh) .card p,:lang(zh) .agent .lead{line-height:1.8}
 :lang(zh) .price .card p{line-height:1.6}
-.avail p{max-width:72ch;color:var(--mute);font-size:15.5px;line-height:1.8;background:#FFFFFFB3;border:1px solid #fff;border-radius:20px;padding:26px 28px;box-shadow:0 1px 2px #0B1A3A0A}
-.avail h2{margin-bottom:28px}
 @media(max-width:860px){.agent{grid-template-columns:1fr;gap:24px}.right{width:100%;justify-content:space-between}.right nav{min-width:0;flex:1}.lang a{padding:8px 10px}}
 .lead2{color:var(--mute);font-size:16px;margin:-28px 0 24px;max-width:70ch}
 .tbl{background:var(--card);border:1px solid #fff;border-radius:20px;box-shadow:0 1px 2px #0B1A3A0A,0 20px 40px -28px #1E3A8A40;overflow:auto}

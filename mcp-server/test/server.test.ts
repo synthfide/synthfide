@@ -1,13 +1,16 @@
 // Every test here pins a behaviour that broke or changed once. Fixtures are real records from the score build.
 // 每条测试都对应一次修过或改过的行为；fixtures 是透明度分构建产出的真实记录。
-import { readFileSync, existsSync } from "node:fs";
+import { readFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer } from "../src/server.js";
-import { namePath, ScoreClient, text } from "../src/data.js";
-import { summary } from "../src/tools.js";
+import { MAX_HELD, namePath, ScoreClient, text } from "../src/data.js";
+import { SERVER_VERSION, summary } from "../src/tools.js";
 
 const BASE = "https://synthfide.com/mcp";
 const FIX = new URL("./fixtures/", import.meta.url);
@@ -94,7 +97,8 @@ describe("score card tool", () => {
   it("never claims more points available than 100 minus the score (58 + tips of 43)", async () => {
     const { call } = await connect();
     const r = await call("get_mcp_transparency_score", { server: "ai.nullary/nullary" });
-    expect(textOf(r)).toContain("42 points available");
+    expect(textOf(r)).toContain("Up to 42 more points");
+    for (const t of r.structuredContent.improve) expect(t.gain).toBeLessThanOrEqual(42);
   });
 
   it("resolves a search word that matches one server, and lists choices when several match", async () => {
@@ -193,8 +197,8 @@ describe("names and text", () => {
 
 describe("process", () => {
   it("keeps stdout clean and warns on stderr about the old wallet key", () => {
-    if (!existsSync(new URL("../dist/index.js", import.meta.url))) return;
-    const r = spawnSync(process.execPath, [new URL("../dist/index.js", import.meta.url).pathname], { input: "", env: { ...process.env, SYNTHFIDE_PRIVATE_KEY: "0xabc" }, timeout: 10_000 });
+    const r = spawnSync(process.execPath, [fileURLToPath(new URL("../dist/index.js", import.meta.url))], { input: "", env: { ...process.env, SYNTHFIDE_PRIVATE_KEY: "0xabc" }, timeout: 10_000 });
+    expect(r.error).toBeUndefined();
     expect(r.stdout.toString()).toBe("");
     expect(r.stderr.toString()).toContain("SYNTHFIDE_PRIVATE_KEY is no longer used");
     expect(r.stderr.toString()).not.toContain("0xabc");
@@ -266,8 +270,8 @@ describe("fixes from the GPT-6.3 review", () => {
 
   it("never shows a single tip worth more than the points left (97 + tip of 5)", () => {
     const c = new ScoreClient(BASE, async () => new Response(""));
-    const t = summary(c, { name: "a/b", score: 97, passed: 10, total: 11, tips: [{ gain: 5, en: "Add SECURITY.md", zh: "" }] }, "en");
-    expect(t).toContain("3 points available: Add SECURITY.md (+3)");
+    const t = summary(c, { name: "a/b", score: 97, passed: 10, total: 11, tips: [{ gain: 5, en: "Add SECURITY.md", zh: "" }, { gain: 5, en: "Add docs", zh: "" }] }, "en");
+    expect(t).toContain("Up to 3 more points (each tip counted on its own): Add SECURITY.md (+3); Add docs (+3)");
   });
 
   it("keeps the cache bounded", async () => {
@@ -278,15 +282,223 @@ describe("fixes from the GPT-6.3 review", () => {
 });
 
 describe("data check script", () => {
-  const run = (dir: string) => spawnSync(process.execPath, [new URL("../scripts/check-data.mjs", import.meta.url).pathname, dir], { encoding: "utf8", timeout: 20_000 });
+  const run = (dir: string) => spawnSync(process.execPath, [fileURLToPath(new URL("../scripts/check-data.mjs", import.meta.url)), dir], { encoding: "utf8", timeout: 20_000 });
   it("passes on the real-record fixtures", () => {
-    const r = run(new URL("./fixtures", import.meta.url).pathname);
+    const r = run(fileURLToPath(new URL("./fixtures", import.meta.url)));
     expect(r.status).toBe(0);
     expect(r.stdout).toContain("server JSON checked: 5");
   });
   it("fails clearly when the index is missing", () => {
-    const r = run(new URL("./fixtures/api", import.meta.url).pathname);
+    const r = run(fileURLToPath(new URL("./fixtures/api", import.meta.url)));
     expect(r.status).toBe(1);
     expect(r.stderr).toContain("I0 index.json is readable");
+  });
+});
+
+// Round two (GPT-6.3 review of the second pass). Each test fails if its fix is undone.
+type Route = (url: string, init?: RequestInit) => Response | Promise<Response>;
+function routed(map: Record<string, unknown>, extra?: Route) {
+  const calls: string[] = [], inits: (RequestInit | undefined)[] = [];
+  const f = async (url: string, init?: RequestInit) => {
+    calls.push(url); inits.push(init);
+    const x = extra && (await extra(url, init)); if (x) return x;
+    const p = new URL(url).pathname.replace(/^\/mcp\/api\//, "");
+    return p in map ? new Response(JSON.stringify(map[p]), { headers: { "content-type": "application/json" } }) : new Response("", { status: 404 });
+  };
+  return { f, calls, inits };
+}
+const IDX = (rows: unknown[][]) => ({ fields: ["name", "title", "score", "passed", "total"], servers: rows });
+async function tools(c: ScoreClient) {
+  const [a, b] = InMemoryTransport.createLinkedPair(); const cl = new Client({ name: "t", version: "0" });
+  await Promise.all([createServer(c).connect(a), cl.connect(b)]);
+  return (name: string, args: Record<string, unknown>) => cl.callTool({ name, arguments: args }) as Promise<any>;
+}
+
+describe("round two fixes", () => {
+  it("structured tips carry the same capped gain as the text", async () => {
+    const { f } = routed({ "a/b.json": { name: "a/b", score: 97, tier: "platinum", passed: 10, total: 11, tips: [{ gain: 5, en: "x", zh: "x" }] } });
+    const r = await (await tools(new ScoreClient(BASE, f)))("get_mcp_transparency_score", { server: "a/b" });
+    expect(r.structuredContent.improve[0].gain).toBe(3);
+  });
+
+  it("an entry read again is kept over ones not read since (least recently used goes first)", async () => {
+    let n = 0;
+    const c = new ScoreClient(BASE, async (u) => { if (u.endsWith("/keep/me.json")) n++; return new Response(JSON.stringify({ name: decodeURIComponent(new URL(u).pathname.replace(/^\/mcp\/api\/|\.json$/g, "")) })); });
+    await c.report("keep/me");
+    for (let i = 0; i < 499; i++) { await c.report(`b/${i}`); if (i % 50 === 0) await c.report("keep/me"); }
+    for (let i = 0; i < 100; i++) await c.report(`d/${i}`);
+    await c.report("keep/me");
+    expect(n).toBe(1);
+  });
+
+  it("never answers a full Registry name with another server's score", async () => {
+    const { f, calls } = routed({ "index.json": IDX([["io.github.demo/foo", "", 90, 9, 10], ["io.github.demo/foobar", "", 90, 9, 10]]), "io.github.demo/foobar.json": { name: "io.github.demo/foobar", score: 90 } });
+    const call = await tools(new ScoreClient(BASE, f));
+    const r = await call("get_mcp_transparency_score", { server: "io.github.demo/foo" });
+    expect(textOf(r)).not.toContain("90/100");
+    expect(textOf(r)).toContain("io.github.demo/foobar");
+    expect(calls.filter((u) => u.endsWith("foobar.json"))).toHaveLength(0);
+  });
+
+  it("does not cache a report that names another server", async () => {
+    let fixed = false;
+    const c = new ScoreClient(BASE, async () => new Response(JSON.stringify({ name: fixed ? "a/right" : "a/wrong", score: 1 })));
+    await expect(c.report("a/right")).rejects.toThrow("names another server");
+    fixed = true;
+    await expect(c.report("a/right")).resolves.toMatchObject({ name: "a/right" });
+  });
+
+  it("treats a malformed index as an error, not as zero servers, and retries it", async () => {
+    let good = false;
+    const c = new ScoreClient(BASE, async () => new Response(JSON.stringify(good ? IDX([["a/b", "", 1, 1, 1]]) : { error: "unavailable" })));
+    await expect(c.search("a")).rejects.toThrow("malformed");
+    const call = await tools(c);
+    const r = await call("search_servers", { query: "a" });
+    expect(r.isError).toBe(true);
+    good = true;
+    expect((await c.search("a")).map((e) => e.name)).toEqual(["a/b"]);
+  });
+
+  it("an old failure does not evict the fresh entry", async () => {
+    let n = 0, rejectFirst!: () => void;
+    const c = new ScoreClient(BASE, async (u) => {
+      n++;
+      if (u.endsWith("/a/x.json") && n === 1) return new Promise<Response>((_, rej) => { rejectFirst = () => rej(new Error("late")); });
+      return new Response(JSON.stringify({ name: decodeURIComponent(new URL(u).pathname.replace(/^\/mcp\/api\/|\.json$/g, "")), score: 1 }));
+    }, 30);
+    const first = c.report("a/x").catch(() => null);
+    await new Promise((r) => setTimeout(r, 40)); // first entry has expired
+    await c.report("a/x"); // second request succeeds and is cached
+    rejectFirst(); await first; // the first request fails late
+    await c.report("a/x");
+    expect(n).toBe(2);
+  });
+
+  it("concurrent calls share one request even when 500 other URLs arrive meanwhile", async () => {
+    let release!: () => void; const gate = new Promise<void>((r) => { release = r; });
+    let hits = 0;
+    const c = new ScoreClient(BASE, async (u) => {
+      const name = decodeURIComponent(new URL(u).pathname.replace(/^\/mcp\/api\/|\.json$/g, ""));
+      if (name === "a/slow") { hits++; await gate; }
+      return new Response(JSON.stringify({ name, score: 1 }));
+    });
+    const p1 = c.report("a/slow");
+    await Promise.all(Array.from({ length: 520 }, (_, i) => c.report(`b/${i}`)));
+    const p2 = c.report("a/slow");
+    release(); await Promise.all([p1, p2]);
+    expect(hits).toBe(1);
+  });
+
+  it("keeps the index while many reports and cards are read within its TTL", async () => {
+    const { f, calls } = routed({ "index.json": IDX([["a/b", "", 1, 1, 1]]) }, (u) => {
+      if (u.includes("/card/")) return new Response(JPEG, { headers: { "content-type": "image/jpeg" } });
+      if (u.includes("/api/r/")) return new Response(JSON.stringify({ name: decodeURIComponent(new URL(u).pathname.replace(/^\/mcp\/api\/|\.json$/g, "")) }));
+      return undefined as unknown as Response;
+    });
+    const c = new ScoreClient(BASE, f);
+    for (let i = 0; i < 300; i++) { await c.report(`r/${i}`); await c.card(`${BASE}/card/r/${i}.jpg?v=1`); if (i % 10 === 0) await c.search("a"); }
+    expect(calls.filter((u) => u.endsWith("index.json"))).toHaveLength(1);
+  });
+
+  it("limits card bytes held in memory", async () => {
+    const big = new Uint8Array(1_900_000);
+    const c = new ScoreClient(BASE, async () => new Response(big, { headers: { "content-type": "image/jpeg" } }));
+    for (let i = 0; i < 30; i++) await c.card(`${BASE}/card/x/${i}.jpg?v=1`);
+    expect((c as any).held).toBeLessThanOrEqual(MAX_HELD);
+    expect((c as any).cache.size).toBeLessThan(30);
+  });
+
+  it("never follows a redirect when fetching a card", async () => {
+    const { f, inits } = routed({}, (u) => (u.includes("/card/") ? new Response(JPEG, { headers: { "content-type": "image/jpeg" } }) : undefined as unknown as Response));
+    await new ScoreClient(BASE, f).card(`${BASE}/card/a/b.jpg?v=1`);
+    expect(inits[0]?.redirect).toBe("error");
+  });
+
+  it("a card from another site is neither fetched, linked nor returned", async () => {
+    const { f, calls } = routed({ "a/b.json": { name: "a/b", score: 90, tier: "gold", passed: 9, total: 10, card: { en: "https://other.example/card.jpg?v=1", zh: "https://other.example/card.jpg?v=1" } } });
+    const call = await tools(new ScoreClient(BASE, f));
+    const r = await call("get_mcp_transparency_score", { server: "a/b" });
+    expect(textOf(r)).not.toContain("other.example");
+    expect(r.structuredContent.card).toBeUndefined();
+    expect(calls.some((u) => u.includes("other.example"))).toBe(false);
+  });
+
+  it("the exact name ranks first even when a similar name scores higher", async () => {
+    const { f } = routed({ "index.json": IDX([["x/github-mcp-pro", "", 100, 1, 1], ["x/github", "", 10, 1, 1]]) });
+    expect((await new ScoreClient(BASE, f).search("x/github")).map((e) => e.name)).toEqual(["x/github", "x/github-mcp-pro"]);
+  });
+
+  it("a cached entry is fetched again after its TTL", async () => {
+    let n = 0;
+    const c = new ScoreClient(BASE, async () => { n++; return new Response(JSON.stringify({ name: "a/b" })); }, 20);
+    await c.report("a/b"); await c.report("a/b"); expect(n).toBe(1);
+    await new Promise((r) => setTimeout(r, 30)); await c.report("a/b"); expect(n).toBe(2);
+  });
+
+  it("not found is an error result", async () => {
+    const { f } = routed({ "index.json": IDX([]) });
+    const r = await (await tools(new ScoreClient(BASE, f)))("compare_servers", { names: ["a/b", "c/d"] });
+    expect(r.isError).toBeFalsy();
+    const r2 = await (await tools(new ScoreClient(BASE, async () => new Response("", { status: 503 }))))("get_mcp_transparency_score", { server: "a/b" });
+    expect(r2.isError).toBe(true);
+  });
+
+  it("rejects an oversized card from its header before reading the body", async () => {
+    const body = new ReadableStream({ pull() { throw new Error("body was read"); } });
+    const c = new ScoreClient(BASE, async () => new Response(body, { headers: { "content-type": "image/jpeg", "content-length": "2000001" } }));
+    await expect(c.card(`${BASE}/card/a/b.jpg?v=1`)).rejects.toThrow("card too large");
+  });
+
+  it("a non-image card still returns the score, not an error", async () => {
+    const { call } = await connect({ cardType: "text/html" });
+    const r = await call("get_mcp_transparency_score", { server: "ai.condux/mcp" });
+    expect(r.isError).toBeFalsy();
+    expect(textOf(r)).toContain("100/100");
+    expect(r.structuredContent.score).toBe(100);
+  });
+
+  it("the published package carries no wallet or chain code and its versions agree", () => {
+    const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+    const reg = JSON.parse(readFileSync(new URL("../server.json", import.meta.url), "utf8"));
+    expect(SERVER_VERSION).toBe(pkg.version);
+    expect(reg.version).toBe(pkg.version);
+    for (const p of reg.packages ?? []) expect(p.version).toBe(pkg.version);
+    const out = spawnSync("npm", ["pack", "--dry-run", "--json"], { cwd: fileURLToPath(new URL("..", import.meta.url)), encoding: "utf8" });
+    const files: string[] = JSON.parse(out.stdout)[0].files.map((x: { path: string }) => x.path);
+    expect(files.some((p) => /abi|chain|wallet|trust|dispatch|founding/i.test(p))).toBe(false);
+    expect(files).toContain("dist/index.js");
+  });
+});
+
+describe("data check script finds counterexamples", () => {
+  const good = { name: "a/b", score: 90, tier: "gold", coverage: 1, passed: 9, total: 10, pending: 0, status: { docs: "pass" }, evidence: { docs: "README" }, tips: [], card: { en: "https://x.test/card/a/b.jpg?v=1", zh: "https://x.test/card/a/b.zh.jpg?v=1" } };
+  const early = { limit: 500, awarded_total: 1, active_total: 1, remaining: 499, full: false };
+  function check(report: Record<string, unknown> | null, opts: { row?: unknown[]; early?: unknown; flags?: string[] } = {}) {
+    const dir = mkdtempSync(join(tmpdir(), "cd-"));
+    mkdirSync(join(dir, "api", "a"), { recursive: true });
+    writeFileSync(join(dir, "api", "index.json"), JSON.stringify({ fields: ["name", "title", "score", "passed", "total"], servers: [opts.row ?? ["a/b", "", (report as any)?.score ?? 90, (report as any)?.passed ?? 9, (report as any)?.total ?? 10]] }));
+    if (report) writeFileSync(join(dir, "api", "a", "b.json"), JSON.stringify(report));
+    if (opts.early !== null) writeFileSync(join(dir, "api", "early.json"), JSON.stringify(opts.early ?? early));
+    return spawnSync(process.execPath, [fileURLToPath(new URL("../scripts/check-data.mjs", import.meta.url)), dir, ...(opts.flags ?? [])], { encoding: "utf8", timeout: 20_000 });
+  }
+  it("accepts a complete, consistent report", () => { const r = check(good); expect(r.stdout).toContain("all assumptions hold"); expect(r.status).toBe(0); });
+  const cases: [string, Record<string, unknown> | null, Parameters<typeof check>[1], string][] = [
+    ["a missing report", null, {}, "I6"],
+    ["a report with only name, score and tier", { name: "a/b", score: 90, tier: "gold" }, { row: ["a/b", "", 90, 9, 10] }, "R0"],
+    ["a score with coverage 0", { ...good, coverage: 0 }, {}, "R3b"],
+    ["negative passed/total in the index", good, { row: ["a/b", "", 90, -2, -1] }, "I5"],
+    ["index passed/total that differ from the report", good, { row: ["a/b", "", 90, 8, 10] }, "R2"],
+    ["an inherited status id", { ...good, status: { constructor: "pass" } }, {}, "R7"],
+    ["evidence with a number inside", { ...good, evidence: { docs: { en: 91 } } }, {}, "R8"],
+    ["a card URL that is not a URL", { ...good, card: { en: "?v=", zh: "?v=" } }, {}, "R10"],
+    ["a card URL with an empty version", { ...good, card: { en: "https://x.test/card/a/b.jpg?v=", zh: "https://x.test/card/a/b.zh.jpg?v=" } }, {}, "R10"],
+    ["an unknown tier (no crash)", { ...good, tier: "unknown" }, {}, "R4"],
+    ["501 of 500 places", good, { early: { limit: 500, awarded_total: 501, active_total: 1, remaining: -1, full: true } }, "E1"],
+    ["no early.json with --launch", good, { early: null, flags: ["--launch"] }, "E4"],
+  ];
+  for (const [what, report, opts, id] of cases) it(`fails on ${what}`, () => {
+    const r = check(report, opts);
+    expect(r.status).toBe(1);
+    expect(r.stdout + r.stderr).toContain(id);
   });
 });
