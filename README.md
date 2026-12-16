@@ -80,6 +80,12 @@ Score = points earned ÷ points of completed, applicable checks × 100. Claiming
 - **Planned:** Verified purchase reviews: reviews that count only after Synthfide independently verifies the payment with the payment provider.
 - **Planned:** Refund commitment history: a public record of refund commitments and whether each one was kept.
 
+## Early Claim
+
+The first 500 projects to claim their MCP server pages on Synthfide receive the Early Claim badge. It marks early participation only, implies no endorsement, and has no effect on transparency scores or rankings. When Synthfide introduces paid features, these projects will receive a discount on eligible features, with details announced at launch.
+
+The Founding Seller program has been discontinued as of December 16, 2026. No qualifying sellers were enrolled.
+
 ## Contact
 
 Open a [GitHub issue](https://github.com/synthfide/synthfide/issues) or message [@synthfide](https://x.com/synthfide) on X.

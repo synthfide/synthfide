@@ -116,3 +116,6 @@ h1 em{white-space:nowrap}
 .price.mt .card p{font-size:16px;color:var(--mute);margin-bottom:22px}
 .price.mt .card h3{font:600 20px Geist,sans-serif;letter-spacing:-.015em;text-transform:none;color:var(--ink);margin-bottom:8px}
 @media(max-width:640px){.road-row{grid-template-columns:1fr;gap:10px}.tbl td:first-child{white-space:normal}}
+.early{margin-top:16px;background:#FFFFFFB3;border:1px solid #fff;border-radius:20px;padding:24px 28px;box-shadow:0 1px 2px #0B1A3A0A}
+.early h3{font-size:17px;font-weight:600;margin-bottom:6px}
+.early p{color:var(--mute);font-size:15px;line-height:1.7;max-width:80ch}
