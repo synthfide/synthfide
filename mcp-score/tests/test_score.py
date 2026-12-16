@@ -971,6 +971,20 @@ class Round2(unittest.TestCase):
         scan.github_meta(sigs, post=post)
         self.assertEqual(order, ["z", "a", "b"])
 
+    def test_metadata_stops_when_github_says_rate_limited(self):  # dry run: 2,583 requests, all refused
+        import scan
+        sigs = {f"s{i}": {"github": {"owner": f"o{i}", "repo": "r"}} for i in range(5000)}
+        calls = []
+        scan.github_meta(sigs, post=lambda q: calls.append(1) or {"errors": [{"type": "RATE_LIMITED", "message": "API rate limit exceeded"}]}, workers=1)
+        self.assertEqual(len(calls), 1)
+
+    def test_metadata_stops_after_a_run_of_failures(self):
+        import scan
+        sigs = {f"s{i}": {"github": {"owner": f"o{i}", "repo": "r"}} for i in range(5000)}
+        calls = []
+        scan.github_meta(sigs, post=lambda q: calls.append(1) or scan.UNKNOWN, workers=1)
+        self.assertEqual(len(calls), 8)
+
     def test_metadata_stops_at_its_time_limit(self):
         import scan
         sigs = {f"s{i}": {"github": {"owner": f"o{i}", "repo": "r"}} for i in range(1000)}

@@ -49,12 +49,16 @@ def github_meta(signals, token=None, post=None, limit_s=1800, workers=4):
     keys = sorted(want, key=lambda k: (min(g.get("meta_at") or "" for g in want[k]), k))
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     todo = [(keys[b:b + GQL_BATCH], True) for b in range(0, len(keys), GQL_BATCH)]
-    start, stats = time.time(), {"filled": 0, "requests": 0, "failed": 0, "low": False}
+    start, stats = time.time(), {"filled": 0, "requests": 0, "failed": 0, "low": False, "streak": 0, "why": ""}
 
     def one(batch):
         res = post(_gql_query(batch))
         if not isinstance(res, dict) or not isinstance(res.get("data"), dict):
-            return None
+            errs = res.get("errors") if isinstance(res, dict) else None
+            why = str((errs or [{}])[0].get("message") or (errs or [{}])[0].get("type") or "no answer")[:160]
+            limited = isinstance(res, dict) and (res.get("status") in (403, 429) or "rate limit" in why.lower()
+                                                 or any(e.get("type") == "RATE_LIMITED" for e in errs or []))
+            return None, why, limited
         data = res["data"]
         missing = {e.get("path", [None])[0] for e in res.get("errors") or [] if e.get("type") == "NOT_FOUND"}
         filled = 0
@@ -73,7 +77,7 @@ def github_meta(signals, token=None, post=None, limit_s=1800, workers=4):
                 g.update(v)
             filled += 1
         rl = data.get("rateLimit") or {}
-        return filled, isinstance(rl.get("remaining"), int) and rl["remaining"] < 20
+        return filled, isinstance(rl.get("remaining"), int) and rl["remaining"] < 20, False
 
     from concurrent.futures import FIRST_COMPLETED, wait
     with ThreadPoolExecutor(workers) as ex:
@@ -89,28 +93,34 @@ def github_meta(signals, token=None, post=None, limit_s=1800, workers=4):
                 batch, split = running.pop(f)
                 stats["requests"] += 1
                 r = f.result()
-                if r is None:
+                if r[0] is None:
                     stats["failed"] += 1
-                    if split and len(batch) > 1:  # a large batch can time out on GitHub's side; try it as two halves
+                    stats["streak"] += 1
+                    stats["why"] = stats["why"] or r[1]
+                    # out of allowance, or failing every time: stop and leave the rest for the next run
+                    stats["low"] = stats["low"] or r[2] or stats["streak"] >= 8
+                    if split and len(batch) > 1 and not stats["low"]:  # a large batch can time out on GitHub's side; try it as two halves
                         h = len(batch) // 2
                         todo[:0] = [(batch[:h], False), (batch[h:], False)]
                     continue
                 stats["filled"] += r[0]
+                stats["streak"] = 0
                 stats["low"] = stats["low"] or r[1]  # leave the rest for the next run rather than hit the hourly limit
     print(f"repository metadata: {stats['requests']} requests, {stats['failed']} failed, {len(todo)} batches left, "
-          f"{time.time() - start:.0f} s", flush=True)
+          f"{time.time() - start:.0f} s" + (f"; first failure: {stats['why']}" if stats["why"] else ""), flush=True)
     return stats["filled"]
 
 
 def get_json_post(url, payload, token):
     st, body = http(url, method="POST", data=json.dumps(payload).encode(), limit=20_000_000, retries=1,
                     headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    try:
+        res = json.loads(body) if body else None
+    except Exception:
+        res = None
     if st == 200:
-        try:
-            return json.loads(body)
-        except Exception:
-            return UNKNOWN
-    return UNKNOWN
+        return res if isinstance(res, dict) else UNKNOWN
+    return {"status": st, "errors": (res or {}).get("errors") or [{"message": (res or {}).get("message") or f"HTTP {st}"}]}
 
 
 # Hosts we query as APIs. Any other host comes from Registry data and is treated as untrusted input.
