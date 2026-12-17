@@ -131,9 +131,17 @@ def _card_url(u):
         return False
 
 
-def _older(c, p):
-    """A reading of the same card older than the one the history already holds (an old cache restored)."""
-    return c.get("url") == p.get("url") and any((c.get(k) or "") < (p.get(k) or "") for k in ("checked_at", "attempted_at"))
+def _newest(c, p):
+    """The record to keep when today's record c meets the history's p for one id. The history never goes
+    back in time: a reading older than the one held (an old cache restored, whatever URL it names) never
+    replaces it, but a newer attempt that found nothing is still recorded, as an attempt that failed."""
+    rc, rp = c.get("checked_at") or "", p.get("checked_at") or ""
+    ac, ap = c.get("attempted_at") or rc, p.get("attempted_at") or rp
+    if rc > rp or (rc == rp and ac >= ap):
+        return c  # a newer reading (or the same one, tried again later)
+    if ac > ap:
+        return dict(p, attempted_at=ac, reachable=False)  # tried after the history's last attempt, and not read
+    return p
 
 
 def update(hdir, signals, date=None, registrable=C.registrable):
@@ -148,9 +156,9 @@ def update(hdir, signals, date=None, registrable=C.registrable):
     for n in failed:  # a record we could not build today keeps yesterday's: no change, no removal
         if n in prev:
             cur[n] = prev[n]
-    for n in list(cur):  # the history never goes back in time: an older reading than the one held is ignored
-        if n in prev and _older(cur[n], prev[n]):
-            cur[n] = prev[n]
+    for n in list(cur):  # the history never goes back in time (see _newest)
+        if n in prev:
+            cur[n] = _newest(cur[n], prev[n])
     if not cur:
         raise SystemExit("no agents in this scan: history not extended")
     removed = [n for n in prev if n not in cur and removal_evidence(signals, prev[n])]

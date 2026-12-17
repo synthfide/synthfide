@@ -104,14 +104,40 @@ def tree(before=None, mutate=(), add=()):
 
 
 def it_span(src, title):
-    """First and last line (1-based) of the it("title", ...) block in a vitest file, or None."""
-    lines = src.split("\n")
-    for i, l in enumerate(lines):
-        if l.lstrip().startswith(f'it("{title}"'):
-            indent = l[: len(l) - len(l.lstrip())]
-            for j in range(i + 1, len(lines)):
-                if lines[j].startswith(indent + "})") or lines[j].startswith(indent + "}, "):
-                    return i + 1, j + 1
+    """First and last line (1-based) of the it("title", ...) call in a vitest file: from "it(" to its matching
+    ")", skipping strings and comments. None when the call is not found or does not close."""
+    start = src.find(f'it("{title}"')
+    if start < 0:
+        return None
+    depth, i, n = 0, start + 2, len(src)
+    while i < n:
+        ch = src[i]
+        if ch in "\"'`":
+            j = i + 1
+            while j < n and src[j] != ch:
+                j += 2 if src[j] == "\\" else 1
+            if j >= n:
+                return None
+            i = j + 1
+            continue
+        if src.startswith("//", i):
+            i = src.find("\n", i)
+            if i < 0:
+                return None
+            continue
+        if src.startswith("/*", i):
+            i = src.find("*/", i)
+            if i < 0:
+                return None
+            i += 2
+            continue
+        if ch in "([{":
+            depth += 1
+        elif ch in ")]}":
+            depth -= 1
+            if depth == 0:
+                return src.count("\n", 0, start) + 1, src.count("\n", 0, i) + 1
+        i += 1
     return None
 
 

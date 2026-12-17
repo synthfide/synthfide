@@ -1337,8 +1337,8 @@
 "mutate": [
 [
 "agents/agent_history.py",
-"        if n in prev and _older(cur[n], prev[n]):",
-"        if False:"
+"            cur[n] = _newest(cur[n], prev[n])",
+"            pass"
 ]
 ]
 }
@@ -1407,6 +1407,57 @@
 "agents/tests/replay.py",
 "m.startswith(\"AssertionError\") and inside(m) for m in msgs",
 "m.startswith(\"AssertionError\") for m in msgs"
+]
+]
+}
+},
+{
+"id": "G10-01",
+"found": "pre-launch gate review 7",
+"bug": "an old cache of a card's previous URL, restored after the same id was read at a new URL, moved the history back and let two separate 404s remove it",
+"tests": [
+"Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_history.py",
+"    if rc > rp or (rc == rp and ac >= ap):",
+"    if c.get(\"url\") != p.get(\"url\") or rc > rp or (rc == rp and ac >= ap):"
+]
+]
+}
+},
+{
+"id": "G10-02",
+"found": "pre-launch gate review 7",
+"bug": "an older reading arriving with a newer failed attempt was dropped whole, so the failed attempt between two 404s was lost",
+"tests": [
+"Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_history.py",
+"        return dict(p, attempted_at=ac, reachable=False)",
+"        return p"
+]
+]
+}
+},
+{
+"id": "G10-03",
+"found": "pre-launch gate review 7",
+"bug": "gate 3 took a hook after a one-line vitest test as part of that test, so the hook's assertion counted",
+"tests": [
+"ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion"
+],
+"replay": {
+"mutate": [
+[
+"agents/tests/replay.py",
+"def it_span(src, title):\n    \"\"\"First and last line (1-based) of the it(\"title\", ...) call in a vitest file: from \"it(\" to its matching\n    \")\", skipping strings and comments. None when the call is not found or does not close.\"\"\"\n    start = src.find(f'it(\"{title}\"')\n    if start < 0:\n        return None\n    depth, i, n = 0, start + 2, len(src)\n    while i < n:\n        ch = src[i]\n        if ch in \"\\\"'`\":\n            j = i + 1\n            while j < n and src[j] != ch:\n                j += 2 if src[j] == \"\\\\\" else 1\n            if j >= n:\n                return None\n            i = j + 1\n            continue\n        if src.startswith(\"//\", i):\n            i = src.find(\"\\n\", i)\n            if i < 0:\n                return None\n            continue\n        if src.startswith(\"/*\", i):\n            i = src.find(\"*/\", i)\n            if i < 0:\n                return None\n            i += 2\n            continue\n        if ch in \"([{\":\n            depth += 1\n        elif ch in \")]}\":\n            depth -= 1\n            if depth == 0:\n                return src.count(\"\\n\", 0, start) + 1, src.count(\"\\n\", 0, i) + 1\n        i += 1\n    return None\n\n\n",
+"def it_span(src, title):\n    lines = src.split(\"\\n\")\n    for i, l in enumerate(lines):\n        if l.lstrip().startswith(f'it(\"{title}\"'):\n            indent = l[: len(l) - len(l.lstrip())]\n            for j in range(i + 1, len(lines)):\n                if lines[j].startswith(indent + \"})\") or lines[j].startswith(indent + \"}, \"):\n                    return i + 1, j + 1\n    return None\n\n\n"
 ]
 ]
 }

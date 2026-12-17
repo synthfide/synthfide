@@ -457,6 +457,23 @@ class Evidence(unittest.TestCase):
         # the normal case still removes: 200, 404, 404
         removed, _ = run([c1, old, SC.merge(old, ans(404, day(3)))])
         self.assertEqual(removed, ["a1.example.org"])
+        # G10-01: A read, A missing, B (same id) read on D3, the D2 cache of A restored on a day it was not
+        # scanned, then 404 again: B is kept and nothing is removed
+        ua = "https://a1.example.org/.well-known/agent.json"
+        ca = lambda at: dict(card(at), url=ua)  # noqa: E731
+        old_a = SC.merge(ca(day(1)), ans(404, day(2)))
+        removed, latest = run([ca(day(1)), old_a, card(day(3)), old_a, SC.merge(old_a, ans(404, day(5)))])
+        self.assertEqual(removed, [])
+        self.assertEqual((latest["a1.example.org"]["url"], latest["a1.example.org"]["checked_at"]), (u, day(3)))
+        # G10-02: 200, 200, 404, then an older cache restored whose check answers 503, then the first-404 cache
+        # restored and 404: the 503 attempt is kept, so the two 404s are not in a row
+        c2 = card(day(2))
+        miss3 = SC.merge(c2, ans(404, day(3)))
+        removed, latest = run([c1, c2, miss3, SC.merge(c1, ans(503, day(4)))])
+        self.assertEqual((latest["a1.example.org"]["checked_at"], latest["a1.example.org"]["attempted_at"],
+                          latest["a1.example.org"]["reachable"]), (day(2), day(4), False))
+        removed, _ = run([c1, c2, miss3, SC.merge(c1, ans(503, day(4))), SC.merge(miss3, ans(404, day(5)))])
+        self.assertEqual(removed, [])
         # a replacement card read on D1 but attempted on D4 is not a reading after D3
         repl = dict(signals(v1_card(name="N9"), host="a1.example.org", target="a1.example.org", id=None,
                             url="https://a1.example.org/agent.json", attempted_at=day(4), checked_at=day(1)), reachable=False)
@@ -896,6 +913,11 @@ class ReplayRules(unittest.TestCase):
         src = 'describe("x", () => {\n  beforeEach(() => {\n    expect(1).toBe(2);\n  });\n  it("t", () => {\n    expect(1).toBe(3);\n  });\n});\n'
         span = RP.it_span(src, "t")
         self.assertEqual(span, (5, 7))
+        one_line = 'describe("x", () => {\n  it("t", () => { expect(true).toBe(true) });\n  beforeEach(() => {\n    expect(1).toBe(2);\n  });\n});\n'
+        self.assertEqual(RP.it_span(one_line, "t"), (2, 2))  # G10-03: the hook after a one-line test is not part of it
+        self.assertEqual(RP.vitest_result({"failed"}, ["AssertionError: expected 1 to be 2\n    at /x/mcp-server/test/agents.test.ts:4:15"],
+                                          RP.it_span(one_line, "t"))[0], "error")
+        self.assertIsNone(RP.it_span('it("t", () => {\n  expect(1)', "t"))  # never closes: no span, never a fail
         at = lambda n: f"\n    at /x/mcp-server/test/agents.test.ts:{n}:15"  # noqa: E731
         cases = {"AssertionError: expected 1 to be 3" + at(6): "fail",
                  "AssertionError: expected 1 to be 2" + at(3): "error",  # the expect in beforeEach
