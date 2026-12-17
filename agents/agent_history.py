@@ -170,7 +170,8 @@ def update(hdir, signals, date=None, registrable=C.registrable):
         cur[n] = prev[n]
     for n in sorted(cur):  # any target of this card checked today without a card, after its last reading and
         c = cur[n]  # its last attempt, is recorded as the newest attempt (whichever record was kept for the id)
-        t = max((tried.get(x, "") for x in {c.get("target"), (prev.get(n) or {}).get("target")} if isinstance(x, str)), default="")
+        p = prev.get(n) or {}  # a target is a host or, for a seed, the card URL itself
+        t = max((tried.get(x, "") for x in {c.get("target"), p.get("target"), c.get("url"), p.get("url")} if isinstance(x, str)), default="")
         if t and t > (c.get("attempted_at") or "") and t > (c.get("checked_at") or ""):
             cur[n] = dict(c, attempted_at=t, reachable=False)
     if len(removed) > 5 and len(prev) - len(removed) < len(prev) * MIN_KEPT:

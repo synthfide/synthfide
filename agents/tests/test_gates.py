@@ -492,6 +492,10 @@ class Evidence(unittest.TestCase):
         self.assertEqual((latest["a1.example.org"]["attempted_at"], latest["a1.example.org"]["reachable"]), (day(3), False))
         removed, _ = run([c1, old, d3, SC.merge(old, ans(404, day(4)))])
         self.assertEqual(removed, [])
+        # G13-01: the other way round: the seed with the exact URL has no cache and answers 503 on D3
+        d3b = {"extra": {u: SC.merge(None, dict(ans(503, day(3)), target=u))}}
+        removed, _ = run([c1, old, d3b, SC.merge(old, ans(404, day(4)))])
+        self.assertEqual(removed, [])
         # a replacement card read on D1 but attempted on D4 is not a reading after D3
         repl = dict(signals(v1_card(name="N9"), host="a1.example.org", target="a1.example.org", id=None,
                             url="https://a1.example.org/agent.json", attempted_at=day(4), checked_at=day(1)), reachable=False)
@@ -946,6 +950,9 @@ class ReplayRules(unittest.TestCase):
         sp = RP.it_span(same, "t")
         self.assertEqual(RP.vitest_result({"failed"}, [stack(col(0))], sp)[0], "fail")  # inside the test, same line
         self.assertEqual(RP.vitest_result({"failed"}, [stack(col(row.index("beforeEach")))], sp)[0], "error")  # G12-02: the hook on that line
+        comma = 'describe("x", () => {\n  it("t", (\n    beforeEach(() => { expect(1).toBe(2); }),\n    () => {}\n  ));\n});\n'
+        self.assertEqual(RP.vitest_result({"failed"}, ["AssertionError: x\n    at /x/mcp-server/test/agents.test.ts:3:24"],
+                                          RP.it_span(comma, "t"))[0], "error")  # G13-02: only the callback body is the test
         at = lambda n: f"\n    at /x/mcp-server/test/agents.test.ts:{n}:15"  # noqa: E731
         cases = {"AssertionError: expected 1 to be 3" + at(6): "fail",
                  "AssertionError: expected 1 to be 2" + at(3): "error",  # the expect in beforeEach

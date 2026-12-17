@@ -1534,5 +1534,39 @@
 ]
 ]
 }
+},
+{
+"id": "G13-01",
+"found": "pre-launch gate review 10",
+"bug": "a failed check through a seed that names the card URL itself was not recorded for that card",
+"tests": [
+"Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_history.py",
+"{c.get(\"target\"), p.get(\"target\"), c.get(\"url\"), p.get(\"url\")}",
+"{c.get(\"target\"), p.get(\"target\")}"
+]
+]
+}
+},
+{
+"id": "G13-02",
+"found": "pre-launch gate review 10",
+"bug": "gate 3 took the whole it(...) call as the test, so code placed in its arguments outside the callback counted as the test",
+"tests": [
+"ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion"
+],
+"replay": {
+"mutate": [
+[
+"agents/tests/replay.py",
+"const body = fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) ? fn.body : null;",
+"const body = n;"
+]
+]
+}
 }
 ]

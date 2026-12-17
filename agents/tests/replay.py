@@ -112,11 +112,14 @@ const sf = ts.createSourceFile("t.ts", src, ts.ScriptTarget.Latest, true, ts.Scr
 const found = [];
 (function visit(n) {
   if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "it" &&
-      n.arguments.length && ts.isStringLiteralLike(n.arguments[0]) && n.arguments[0].text === title)
-    found.push([n.getStart(sf), n.getEnd()].map(p => { const q = sf.getLineAndCharacterOfPosition(p); return [q.line + 1, q.character + 1]; }));
+      n.arguments.length && ts.isStringLiteralLike(n.arguments[0]) && n.arguments[0].text === title) {
+    const fn = n.arguments[1];  // only the test's own callback body counts, never anything else in the call
+    const body = fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) ? fn.body : null;
+    found.push(body ? [body.getStart(sf), body.getEnd()].map(p => { const q = sf.getLineAndCharacterOfPosition(p); return [q.line + 1, q.character + 1]; }) : null);
+  }
   ts.forEachChild(n, visit);
 })(sf);
-const ok = found.length === 1 && !sf.parseDiagnostics.length;
+const ok = found.length === 1 && found[0] && !sf.parseDiagnostics.length;
 process.stdout.write(JSON.stringify(ok ? found[0] : null));
 """
 
