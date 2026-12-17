@@ -179,6 +179,21 @@
    "url",
    "https://a.com/%7Euser/",
    "url:a.com/%7Euser"
+  ],
+  [
+   "url",
+   "https://Kelvin.com/x",
+   null
+  ],
+  [
+   "host",
+   "K.com",
+   null
+  ],
+  [
+   "gh",
+   "https://github.com/K/x",
+   null
   ]
  ],
  "shard": [

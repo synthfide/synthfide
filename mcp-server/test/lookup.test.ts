@@ -78,8 +78,8 @@ describe("reading what an agent has", () => {
     expect(parseTarget("fetch").groups[0]).toEqual(["npm:fetch", "pypi:fetch", "oci:fetch"]);
   });
   it("hides secrets in the echoed query", () => {
-    const r = redact("docker run -e GITHUB_TOKEN=ghp_abc --api-key sk-1 https://u:p@x.com/mcp?key=k org/img");
-    for (const secret of ["ghp_abc", "sk-1", "u:p@", "key=k"]) expect(r).not.toContain(secret);
+    const r = redact("docker run -e GITHUB_TOKEN=ghp_abc --env=OTHER=oth_1 --api-key sk-1 https://u:p@x.com/mcp?key=k org/img");
+    for (const secret of ["ghp_abc", "oth_1", "sk-1", "u:p@", "key=k"]) expect(r).not.toContain(secret);
     expect(r).toContain("org/img");
   });
 });
@@ -195,6 +195,17 @@ describe("fixes from the GPT-6.3 code review", () => {
     const { call } = await connect();
     for (const q of ["constructor", "__proto__ toString"]) expect((await call("search_servers", { query: q })).isError).toBeFalsy();
     expect((await call("check_mcp", { target: "constructor" })).structuredContent.status).toBe("not_found");
+  });
+  it("facts() of a name that only differs by case from two servers is unknown, never one of them", async () => {
+    const { f } = fetcher();
+    const c = new ScoreClient("https://synthfide.com/mcp", f);
+    expect(await c.facts("com.demo/FOO")).toBeUndefined();
+    expect((await c.facts("com.demo/foo"))?.name).toBe("com.demo/foo");
+  });
+  it("does not suggest servers that match only some of the words", async () => {
+    const { call } = await connect();
+    expect((await call("check_mcp", { target: "postgres nothingmatcheshere" })).structuredContent.status).toBe("not_found");
+    expect((await call("check_mcp", { target: "postgres query" })).structuredContent.candidates[0].name).toBe("io.github.alice/pg");
   });
   it("candidates say whether each is scored, short of evidence or not scored yet", async () => {
     const { call } = await connect();

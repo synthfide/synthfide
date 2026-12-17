@@ -38,7 +38,8 @@ export class NotFound extends Error {}
 export interface Facts { name: string; title: string; score: number | null; scored: boolean; kind: string; registry_status: string; stars: number | null; description: string }
 export type Status = "scored" | "insufficient_evidence" | "unscored" | "ambiguous" | "not_found";
 export interface Check { status: Status; query: string; matched_by?: string; facts?: Facts; report?: Report; candidates: Facts[]; shared_total?: number; partial?: boolean }
-const own = <T>(o: Record<string, T>, k: string): T | undefined => (Object.hasOwn(o, k) ? o[k] : undefined);
+// every key is prefixed ("npm:", "w:" + letters and digits), so no key can name an object property; values are still checked to be arrays
+
 type Shard = { k: Record<string, (string | number)[]>; s: Record<string, [string, number | null, boolean, string, string, number | null, string]> };
 export const MAX_CARD = 2_000_000;
 
@@ -197,9 +198,9 @@ export class ScoreClient {
   /** Registry facts for one name: the exact spelling, or the only server whose name differs just by letter case. */
   async facts(name: string): Promise<Facts | undefined> {
     const key = "name:" + name.toLowerCase(), sh: Shard = await this.shard("find", key);
-    const names = (own(sh.k, key) ?? []).filter((n): n is string => typeof n === "string");
+    const hit = sh.k[key], names = (Array.isArray(hit) ? hit : []).filter((n): n is string => typeof n === "string");
     const real = names.find((n) => n === name) ?? (names.length === 1 ? names[0] : undefined);
-    const f = real ? own(sh.s, real) : undefined;
+    const f = real ? sh.s[real] : undefined;
     if (!real || !Array.isArray(f)) return undefined;
     return { name: real, title: f[0], score: f[1], scored: f[2], kind: f[3], registry_status: f[4], stars: f[5], description: f[6] };
   }
@@ -210,7 +211,7 @@ export class ScoreClient {
     const ws = [...new Set(words(query))].slice(0, 6);
     if (!ws.length) return [];
     const acc = new Map<string, { w: number; rank: number; score: number | null; matched: number }>();
-    const lists = await Promise.all(ws.map(async (w) => { const v = own(await this.shard("words", "w:" + w), w); return (Array.isArray(v) ? v : []) as [string, number, number | null][]; }));
+    const lists = await Promise.all(ws.map(async (w) => { const v = (await this.shard("words", "w:" + w))[w]; return (Array.isArray(v) ? v : []) as [string, number, number | null][]; }));
     for (const list of lists) list.forEach(([n, w, score], i) => {
       const a = acc.get(n);
       if (a) { a.w += w; a.rank += i; a.matched++; } else acc.set(n, { w, rank: i, score, matched: 1 });
@@ -227,7 +228,7 @@ export class ScoreClient {
     for (const g of groups) {
       const found = new Map<string, string>(); let total = 0, cut = false;
       for (const k of g) {
-        const sh: Shard = await this.shard("find", k), hit = own(sh.k, k);
+        const sh: Shard = await this.shard("find", k), hit = sh.k[k];
         if (!Array.isArray(hit) || !hit.length) continue;
         let names = hit.filter((n): n is string => typeof n === "string");
         if (k.startsWith("name:") && names.includes(raw)) names = [raw]; // exact spelling wins over a case-only twin

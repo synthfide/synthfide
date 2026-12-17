@@ -51,6 +51,16 @@ class Vectors(unittest.TestCase):
             self.assertEqual(L.publisher(n), want)
 
 
+class SameConstants(unittest.TestCase):
+    def test_filler_words_and_shard_count_match_lookup_ts(self):
+        """Hidden rule found in the pre-launch check: the two copies of these constants must never drift apart."""
+        import re
+        ts = open(os.path.join(HERE, "..", "..", "mcp-server", "src", "lookup.ts"), encoding="utf-8").read()
+        stop = re.search(r"STOP = new Set\(\[(.*?)\]\)", ts, re.S).group(1)
+        self.assertEqual(set(re.findall(r'"([^"]+)"', stop)), L.STOP)
+        self.assertEqual(int(re.search(r"SHARDS = (\d+)", ts).group(1)), L.SHARDS)
+
+
 class Build(unittest.TestCase):
     def setUp(self):
         self.find, self.words = L.build(REG, {"com.notion/mcp": 75, "io.github.alice/pg": None})

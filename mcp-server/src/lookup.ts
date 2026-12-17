@@ -102,7 +102,7 @@ function positional(tok: string[], start: number, withValue: Set<string>): { val
 /** Removes secrets an agent might paste with a command or URL (env values, tokens, URL credentials and query strings). */
 export function redact(input: string): string {
   return input
-    .replace(/(\s(?:-e|--env)(?:\s+|=))([A-Za-z_][A-Za-z0-9_]*)=\S*/g, "$1$2=…")
+    .replace(/(--env=)([A-Za-z_][A-Za-z0-9_]*)=\S*/g, "$1$2=…") // "-e NAME=value" is caught by the next rule
     .replace(/(^|\s)([A-Za-z_][A-Za-z0-9_]*)=(?!=)\S+/g, "$1$2=…")
     .replace(/(--?[a-z-]*(?:token|key|secret|password|auth)[a-z-]*)(\s+|=)\S+/gi, "$1$2…")
     .replace(/(\w+:\/\/)[^@/\s]*@/g, "$1")

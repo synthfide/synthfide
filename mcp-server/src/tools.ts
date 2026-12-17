@@ -74,7 +74,7 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
   const zh = l === "zh", r = k.report, f = k.facts, i = zh ? 1 : 0;
   const tier = r?.tier ? TIER[r.tier]?.[i] ?? r.tier : null;
   const concerns = Object.entries(r?.status ?? {}).filter(([, v]) => v === "miss").map(([id]) => LABELS[id]?.[i] ?? id).slice(0, 3);
-  const name = f?.name, status = f && f.registry_status !== "active" ? `${k.status}` : k.status;
+  const name = f?.name, status = k.status;
   let line: string;
   switch (k.status) {
     case "scored": line = zh ? `${name}：透明度 ${r!.score}/100（${tier}），通过 ${r!.passed}/${r!.total} 项检查。${concerns.length ? `缺少：${concerns.join("、")}。` : "所有适用检查均已通过。"}`
