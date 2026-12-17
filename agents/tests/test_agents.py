@@ -537,17 +537,23 @@ class Review4(unittest.TestCase):
 
 class Review5(unittest.TestCase):
     def test_claim_file_trouble_is_unknown_not_absent(self):
+        import email.message
+
         class R:
-            def __init__(self, body): self.body = body
+            def __init__(self, body, ctype="application/json"):
+                self.body, self.headers = body, email.message.Message()
+                self.headers["Content-Type"] = ctype
             def __enter__(self): return self
             def __exit__(self, *a): return False
             def read(self, n): return self.body[:n]
         real_open, real_pub = SC._strict.open, SC.M.public_host
         SC.M.public_host = lambda h: True
         try:
-            for body, want in [(b'{"agents": [', SC.UNKNOWN), (b'{"a":1,"a":2}', SC.UNKNOWN), (b"x" * (SC.SMALL + 5), SC.UNKNOWN),
-                               (b"<!doctype html><p>hi", None), (b'"text"', SC.UNKNOWN), (b'{"agents": []}', {"agents": []})]:
-                SC._strict.open = lambda req, timeout=0, body=body: R(body)
+            for body, ctype, want in [(b'{"agents": [', "application/json", SC.UNKNOWN), (b'{"a":1,"a":2}', "application/json", SC.UNKNOWN),
+                                      (b"x" * (SC.SMALL + 5), "application/json", SC.UNKNOWN), (b"<!doctype html><p>hi", "text/html", None),
+                                      (b"<?xml version='1.0'?><a/>", "application/xml", SC.UNKNOWN), (b'"text"', "application/json", SC.UNKNOWN),
+                                      (b'[{"agents": []}]', "application/json", SC.UNKNOWN), (b'{"agents": []}', "application/json", {"agents": []})]:
+                SC._strict.open = lambda req, timeout=0, body=body, ctype=ctype: R(body, ctype)
                 self.assertEqual(SC.get_json_here("https://example.com/.well-known/synthfide.json"), want, body[:20])
             for code, want in [(403, SC.UNKNOWN), (404, None), (410, None), (500, SC.UNKNOWN)]:
                 def boom(req, timeout=0, code=code):
@@ -579,6 +585,26 @@ class Review5(unittest.TestCase):
         self.assertEqual(len(A.payloads(c)), 1)  # only the card as served
         self.assertEqual(A._strip_defaults(v1_card(description=""))["name"], "Example Agent")
         self.assertNotIn("description", A._strip_defaults(v1_card(description="")))
+        bad = v1_card(description="", defaultInputModes=[123])
+        with self.assertRaises(ValueError):
+            A._strip_defaults(bad)
+        self.assertEqual(len(A.payloads(bad)), 1)
+
+    def test_another_card_under_the_same_id_inherits_nothing(self):
+        d = tempfile.mkdtemp()
+        try:
+            old = "https://agent.example.com/.well-known/agent.json"
+            AH.update(d, {"h": signals(v1_card(), url=old, attempted_at="2026-12-01T01:00:00Z"), "o": other()}, "2026-12-01")
+            AH.update(d, {"h": signals(v1_card(name="X"), url=old, attempted_at="2026-12-02T01:00:00Z"), "o": other()}, "2026-12-02")
+            AH.update(d, {"h": signals(v1_card(), attempted_at="2026-12-03T01:00:00Z"), "o": other()}, "2026-12-03")
+            c = AH.context(d, "2026-12-03")["agent.example.com"]
+            self.assertEqual((c["first_seen"], c["current_since"], c["last_change"], c["observed"]),
+                             ("2026-12-03", "2026-12-03", {"url": "2026-12-03"}, 1))
+        finally:
+            shutil.rmtree(d)
+        removed = {"url": "https://agent.example.com/.well-known/agent.json", "name": "Old"}
+        p = B.profile(signals(v1_card()), {"first_seen": "2026-01-01", "last_change": {"name": "2026-11-01"}}, C.registrable, None, "2026-12-17", removed)
+        self.assertEqual((p["continuity"]["first_seen"], p["continuity"]["last_change"]), ("2026-12-17", {"url": "2026-12-17", "reappeared": "2026-12-17"}))
 
 
 if __name__ == "__main__":

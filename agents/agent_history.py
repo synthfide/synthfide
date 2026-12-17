@@ -152,6 +152,8 @@ def context(hdir, today=None, days=30):
                     continue
                 e = json.loads(l)
                 c = out[e["agent"]]
+                if e["type"] == "url_changed":  # another card under this id: nothing older belongs to it
+                    c.update(first_seen=e["date"], last_change={}, changes_30d=0)
                 if e["type"] == "first_seen" and not c["first_seen"]:
                     c["first_seen"] = e["date"]
                 if e["type"] in ("first_seen", "reappeared", "url_changed"):
@@ -171,6 +173,8 @@ def context(hdir, today=None, days=30):
         for n, r in ((H._read_gz(os.path.join(hdir, "snapshots", f"{d}.json.gz")) or {}).get("servers") or {}).items():
             if (r.get("attempted_at") or r.get("checked_at") or "")[:10] != d:
                 continue  # not checked that day: a carried-over result is not an observation
+            if out[n]["current_since"] and d < out[n]["current_since"]:
+                continue  # before this card's current period (another card, or before a removal)
             out[n]["observed"] += 1
             out[n]["reachable_days"] += 1 if r.get("reachable") is True else 0
     for c in out.values():

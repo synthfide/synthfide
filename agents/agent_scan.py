@@ -117,12 +117,13 @@ def get_json_here(url, limit=SMALL):
     try:
         with _strict.open(urllib.request.Request(url, headers=dict(M.UA, Accept="application/json")), timeout=20) as r:
             body = r.read(limit + 1)
+            html = (getattr(r, "headers", None) and r.headers.get_content_type()) == "text/html"
         if len(body) > limit:
             return UNKNOWN  # too large to read: not evidence either way
-        if body.lstrip()[:1] == b"<":
+        if html:
             return None  # an HTML page (a site's catch-all): the file is not served here
         d = A.loads(body)
-        return d if isinstance(d, (dict, list)) else UNKNOWN
+        return d if isinstance(d, dict) else UNKNOWN
     except urllib.error.HTTPError as e:
         # only "not here" answers mean absent; 403, rate limits and errors say nothing about the file
         return None if e.code in (301, 302, 303, 307, 308, 404, 410) else UNKNOWN

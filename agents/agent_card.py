@@ -300,14 +300,14 @@ def jcs(v):
 S_, L_, M_, B_ = "str", "list", "map", "bool"
 SCHEMA = {  # A2A v1.0 fields with their types: an empty value of the right type is a proto3 default
     "card": {"name": S_, "description": S_, "supportedInterfaces": (L_, "iface"), "provider": (M_, "provider"), "version": S_,
-             "documentationUrl": S_, "capabilities": (M_, "caps"), "securitySchemes": M_, "securityRequirements": L_,
-             "defaultInputModes": L_, "defaultOutputModes": L_, "skills": (L_, "skill"), "iconUrl": S_},
+             "documentationUrl": S_, "capabilities": (M_, "caps"), "securitySchemes": M_, "securityRequirements": (L_, M_),
+             "defaultInputModes": (L_, S_), "defaultOutputModes": (L_, S_), "skills": (L_, "skill"), "iconUrl": S_},
     "iface": {"url": S_, "protocolBinding": S_, "tenant": S_, "protocolVersion": S_},
     "provider": {"url": S_, "organization": S_},
     "caps": {"streaming": B_, "pushNotifications": B_, "extensions": (L_, "ext"), "extendedAgentCard": B_},
     "ext": {"uri": S_, "description": S_, "required": B_},
-    "skill": {"id": S_, "name": S_, "description": S_, "tags": L_, "examples": L_, "inputModes": L_,
-              "outputModes": L_, "securityRequirements": L_},
+    "skill": {"id": S_, "name": S_, "description": S_, "tags": (L_, S_), "examples": (L_, S_), "inputModes": (L_, S_),
+              "outputModes": (L_, S_), "securityRequirements": (L_, M_)},
 }
 _PY = {S_: str, L_: list, M_: dict, B_: bool}
 _EMPTY = {S_: "", L_: [], M_: {}}
@@ -330,7 +330,10 @@ def _strip_defaults(v, kind="card"):
             raise ValueError(f"{k} is not a {typ}")
         if typ in _EMPTY and x == _EMPTY[typ]:
             continue
-        if sub:
+        if sub in _PY:  # a list of plain values: every element must have that type
+            if not all(isinstance(i, _PY[sub]) and not isinstance(i, bool) for i in x):
+                raise ValueError(f"{k} holds a value that is not a {sub}")
+        elif sub:
             x = [_strip_defaults(i, sub) for i in x] if typ == L_ else _strip_defaults(x, sub)
         out[k] = x
     return out
