@@ -52,4 +52,11 @@ describe("plain HTTP", () => {
     }
     expect((await (await handle(new Request(`${H}/`))).json()).mcp).toBe(`${H}/mcp`);
   });
+  it("refuses an oversized MCP request before parsing it", async () => {
+    const r = await handle(new Request(`${H}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "x".repeat(70_000) }));
+    expect(r.status).toBe(413);
+  });
+  it("is never stored by shared caches, since answers echo the query", async () => {
+    expect((await handle(new Request(`${H}/check?target=com.notion/mcp`))).headers.get("cache-control")).toBe("no-store");
+  });
 });

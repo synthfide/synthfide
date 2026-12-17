@@ -1,6 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { words } from "./lookup.js";
+import { redact, words } from "./lookup.js";
 import { LABELS, NotFound, text, type Check, type Facts, type Lang, type Report, type ScoreClient } from "./data.js";
 
 export const SERVER_NAME = "synthfide-mcp";
@@ -66,7 +66,8 @@ const LIMIT_NOTE: Record<Lang, string> = {
   en: "Transparency of public project information only; not a security audit. Still check what the server can access.",
   zh: "只衡量公开项目信息的透明度，不是安全审计；仍需留意服务器能访问哪些数据。",
 };
-const candidate = (c: ScoreClient, f: Facts) => ({ name: f.name, title: f.title || undefined, score: f.score, description: f.description || undefined, registry_status: f.registry_status, page: f.scored ? c.page(f.name) : undefined });
+const candidate = (c: ScoreClient, f: Facts) => ({ name: f.name, title: f.title || undefined, status: f.scored ? (f.score == null ? "insufficient_evidence" : "scored") : "unscored",
+  score: f.score, description: f.description || undefined, registry_status: f.registry_status, page: f.scored ? c.page(f.name) : undefined });
 
 /** The one-call answer an agent needs before installing: status, score, the main gaps and one sentence. */
 export function checkResult(c: ScoreClient, k: Check, l: Lang) {
@@ -80,8 +81,14 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
       : `${name}: transparency ${r!.score}/100 (${tier}), ${r!.passed} of ${r!.total} checks passed.${concerns.length ? ` Missing: ${concerns.join("; ")}.` : " Every applicable check passed."}`; break;
     case "insufficient_evidence": line = zh ? `${name}：已检查，但可核验的证据不足 80%，暂不出分。` : `${name}: checked, but less than 80% of the evidence could be verified, so there is no score yet.`; break;
     case "unscored": line = zh ? `${name}：在官方 Registry 中，尚未评分。` : `${name}: listed in the official Registry, not scored yet.`; break;
-    case "ambiguous": line = zh ? `"${k.query}" 对应多个服务器${k.shared_total && k.shared_total > k.candidates.length ? `（共 ${k.shared_total} 个，列出前 ${k.candidates.length} 个）` : ""}，请让用户选一个再查。` : `"${k.query}" matches several servers${k.shared_total && k.shared_total > k.candidates.length ? ` (${k.shared_total}; the first ${k.candidates.length} are listed)` : ""}. Ask the user which one, then check it.`; break;
-    default: line = zh ? `官方 Registry 中没有找到 "${k.query}"。没有收录不代表不安全，也不代表安全。` : `"${k.query}" is not in the official Registry. Not being listed says nothing either way about safety.`;
+    case "ambiguous": {
+      const more = k.shared_total && k.shared_total > k.candidates.length;
+      line = k.partial
+        ? (zh ? `"${k.query}" 没有精确对应的服务器，可能是下面${k.candidates.length > 1 ? "之一" : "这个"}${more ? `（共 ${k.shared_total} 个，列出前 ${k.candidates.length} 个）` : ""}。请先和用户确认再查。` : `No exact match for "${k.query}". It may be ${k.candidates.length > 1 ? "one of these" : "this one"}${more ? ` (${k.shared_total}; the first ${k.candidates.length} are listed)` : ""}. Confirm with the user, then check it.`)
+        : (zh ? `"${k.query}" 对应多个服务器${more ? `（共 ${k.shared_total} 个，列出前 ${k.candidates.length} 个）` : ""}，请让用户选一个再查。` : `"${k.query}" matches several servers${more ? ` (${k.shared_total}; the first ${k.candidates.length} are listed)` : ""}. Ask the user which one, then check it.`);
+      break;
+    }
+    default: line = zh ? `官方 Registry 中没有找到与 "${k.query}" 对应的服务器。没有收录不代表安全，也不代表不安全。` : `No server in the official Registry matches "${k.query}". Not being listed says nothing either way about safety.`;
   }
   if (f && f.registry_status !== "active") line += zh ? ` Registry 状态：${f.registry_status}。` : ` Registry status: ${f.registry_status}.`;
   const out = {
@@ -93,7 +100,8 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
   };
   const lines = [line];
   if (out.page) lines.push((zh ? "详情：" : "Details: ") + out.page);
-  for (const x of out.candidates ?? []) lines.push(`- ${x.name}${x.title ? ` (${x.title})` : ""}: ${x.score == null ? (zh ? "未评分" : "not scored") : `${x.score}/100`}`);
+  const shown = { scored: "", insufficient_evidence: zh ? "证据不足，暂无分数" : "not enough evidence for a score", unscored: zh ? "尚未评分" : "not scored yet" };
+  for (const x of out.candidates ?? []) lines.push(`- ${x.name}${x.title ? ` (${x.title})` : ""}: ${x.status === "scored" ? `${x.score}/100` : shown[x.status as keyof typeof shown]}`);
   lines.push(LIMIT_NOTE[l]);
   return reply([{ type: "text", text: lines.join("\n") }], JSON.parse(JSON.stringify(out)));
 }
@@ -101,6 +109,7 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
 /** check() needs the lookup files; until they are published, fall back to exact names and the index. */
 export async function locateTarget(c: ScoreClient, q: string): Promise<Check> {
   try { return await c.check(q); } catch (e) { if (!(e instanceof NotFound)) throw e; }
+  q = redact(q);
   const { report, matches } = await c.resolve(q);
   const fact = (name: string, title = "", score: number | null = null): Facts => ({ name, title, score, scored: true, kind: "", registry_status: "active", stars: null, description: "" });
   if (report) return { status: report.score == null ? "insufficient_evidence" : "scored", query: q, report, candidates: [], facts: fact(report.name, report.title ?? "", report.score) };
@@ -114,7 +123,7 @@ const CHECK_OUT = {
   registry_status: z.string().optional(), score: z.number().nullable(), tier: z.string().nullable(), passed: z.number().optional(), total: z.number().optional(),
   coverage: z.number().optional(), weekly_change: z.number().nullable(), checked_at: z.string().optional(), concerns: z.array(z.string()),
   summary: z.string(), page: z.string().optional(), card: z.string().optional(),
-  candidates: z.array(z.object({ name: z.string(), title: z.string().optional(), score: z.number().nullable(), description: z.string().optional(), registry_status: z.string(), page: z.string().optional() })).optional(),
+  candidates: z.array(z.object({ name: z.string(), title: z.string().optional(), status: z.enum(["scored", "insufficient_evidence", "unscored"]), score: z.number().nullable(), description: z.string().optional(), registry_status: z.string(), page: z.string().optional() })).optional(),
   note: z.string(),
 };
 
@@ -152,8 +161,9 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
     let results: Record<string, unknown>[] | undefined;
     if (words(query).length) try {
       const hits = await c.searchWords(query, limit);
-      const facts = await Promise.all(hits.map((h) => c.facts(h.name)));
-      results = hits.map((h, i) => ({ name: h.name, title: facts[i]?.title || undefined, description: facts[i]?.description || undefined, score: h.score, page: facts[i]?.scored ? c.page(h.name) : undefined }));
+      // titles for the first 10 only: each is one more request, and the remote endpoint may make at most 50 per call
+      const facts = await Promise.all(hits.map((h, i) => (i < 10 ? c.facts(h.name) : Promise.resolve(undefined))));
+      results = hits.map((h, i) => ({ name: h.name, title: facts[i]?.title || undefined, description: facts[i]?.description || undefined, score: h.score, page: h.score != null || facts[i]?.scored ? c.page(h.name) : undefined }));
     } catch (e) {
       if (!(e instanceof NotFound)) throw e;
     }

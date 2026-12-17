@@ -88,7 +88,7 @@
   [
    "url",
    "https://api.example.com:8443/v1/mcp?x=1",
-   "url:api.example.com/v1/mcp"
+   "url:api.example.com:8443/v1/mcp"
   ],
   [
    "host",
@@ -109,6 +109,76 @@
    "pypi",
    "  ",
    null
+  ],
+  [
+   "gh",
+   "https://evilgithub.com/github/github-mcp-server",
+   null
+  ],
+  [
+   "gh",
+   "https://www.github.com/a/b",
+   "gh:a/b"
+  ],
+  [
+   "gh",
+   "ssh://git@github.com/a/b.git",
+   "gh:a/b"
+  ],
+  [
+   "url",
+   "https://mcp.notion.com:8443/mcp",
+   "url:mcp.notion.com:8443/mcp"
+  ],
+  [
+   "url",
+   "https://mcp.notion.com:443/mcp",
+   "url:mcp.notion.com/mcp"
+  ],
+  [
+   "url",
+   "http://a.com:80/x",
+   "url:a.com/x"
+  ],
+  [
+   "url",
+   "https://例子.test/路径",
+   null
+  ],
+  [
+   "url",
+   "https://a.com/mcp;x",
+   "url:a.com/mcp;x"
+  ],
+  [
+   "url",
+   "https://user:pw@a.com/p?key=1#f",
+   "url:a.com/p"
+  ],
+  [
+   "url",
+   "ftp://a.com/x",
+   null
+  ],
+  [
+   "url",
+   "https://a..com/x",
+   null
+  ],
+  [
+   "url",
+   "https://a.com/a b",
+   null
+  ],
+  [
+   "host",
+   "mcp.notion.com",
+   "host:mcp.notion.com"
+  ],
+  [
+   "url",
+   "https://a.com/%7Euser/",
+   "url:a.com/%7Euser"
   ]
  ],
  "shard": [

@@ -15,7 +15,9 @@ let client: ScoreClient | undefined;
 const edgeFetch = (u: string, init?: RequestInit) => fetch(u, { ...init, cf: { cacheTtl: 600, cacheEverything: true } } as RequestInit);
 function scores(env: Env) { return (client ??= new ScoreClient(env.SYNTHFIDE_API_BASE || undefined, edgeFetch)); }
 
-const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": status === 200 ? "public, max-age=300" : "no-store", ...CORS } });
+// no-store: an answer echoes the (redacted) query, which no shared cache should keep
+const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...CORS } });
+const MAX_BODY = 64_000;
 
 function about(origin: string) {
   return {
@@ -28,11 +30,17 @@ function about(origin: string) {
   };
 }
 
-export async function handle(req: Request, env: Env = {}): Promise<Response> {
+export async function handle(request: Request, env: Env = {}): Promise<Response> {
+  let req = request;
   const url = new URL(req.url), path = url.pathname.replace(/\/+$/, "") || "/";
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   try {
     if (path === "/mcp") {
+      if (req.method === "POST") { // refuse large bodies before the SDK parses them
+        const body = await req.arrayBuffer();
+        if (body.byteLength > MAX_BODY) return json({ error: "request too large" }, 413);
+        req = new Request(req.url, { method: "POST", headers: req.headers, body });
+      }
       // Stateless: every request gets its own server and transport, so any isolate can answer any request.
       const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       await createServer(scores(env)).connect(transport);
@@ -50,13 +58,13 @@ export async function handle(req: Request, env: Env = {}): Promise<Response> {
     if (path === "/search") {
       const q = (url.searchParams.get("q") ?? "").trim(), limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit")) || 10));
       if (!q || q.length > 200) return json({ error: "q is required (1 to 200 characters)" }, 400);
-      const hits = await scores(env).searchWords(q, limit);
+      const hits = await scores(env).searchWords(q, limit); // the lookup files exist once the site is built with lookup.py
       return json({ query: q, results: hits.map((h) => ({ name: h.name, score: h.score })), more: `${url.origin}/check?target=<name>` });
     }
     if (path === "/" || path === "/health") return json(about(url.origin));
     return json({ error: "not found", ...about(url.origin) }, 404);
-  } catch (e) {
-    return json({ error: "temporarily unavailable", detail: (e as Error).message }, 503);
+  } catch {
+    return json({ error: "temporarily unavailable, try again in a minute" }, 503); // internal details stay internal
   }
 }
 

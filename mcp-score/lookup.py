@@ -16,7 +16,6 @@ import json
 import os
 import re
 import sys
-from urllib.parse import urlparse
 
 SHARDS = 1024
 MAX_POSTINGS = 300  # per word: enough for any real query; common words are cut to the best-ranked servers
@@ -61,24 +60,45 @@ def norm(kind, raw):
         return "oci:" + s if s else None
     if kind == "gh":
         low = s.lower()
-        m = re.search(r"github\.com[/:]([a-z0-9][a-z0-9-]*)/([a-z0-9._-]+?)(?:\.git)?(?:[/#?].*)?$", low) if "github.com" in low \
-            else re.match(r"^([a-z0-9][a-z0-9-]*)/([a-z0-9._-]+)$", low)
+        m = re.match(r"^(?:ssh://)?git@github\.com[:/]([a-z0-9][a-z0-9-]*)/([a-z0-9._-]+?)(?:\.git)?/?$", low)
+        if not m:
+            u = split_url(s)
+            if u and u[1] in ("github.com", "www.github.com"):
+                m = re.match(r"^/([a-z0-9][a-z0-9-]*)/([a-z0-9._-]+?)(?:\.git)?(?:/.*)?$", u[3].lower())
+            elif not u or "://" not in s:
+                m = re.match(r"^([a-z0-9][a-z0-9-]*)/([a-z0-9._-]+)$", low)
         return f"gh:{m.group(1)}/{m.group(2)}" if m else None
     if kind in ("url", "host"):
-        if "://" not in s:
-            s = "https://" + s
-        try:
-            u = urlparse(s)
-        except ValueError:
+        u = split_url(s)
+        if not u:
             return None
-        host = (u.hostname or "").lower()
-        if not host or "." not in host:
-            return None
+        scheme, host, port, path = u
         if kind == "host":
             return "host:" + (host[4:] if host.startswith("www.") else host)
-        path = re.sub(r"/+$", "", u.path or "")
-        return f"url:{host}{path}"
+        default = "443" if scheme == "https" else "80"
+        return f"url:{host}{':' + port if port and port != default else ''}{path.rstrip('/')}"
     raise ValueError(kind)
+
+
+URL_RE = re.compile(r"^(?:([a-z][a-z0-9+.-]*)://)?(?:[^@/?#\s]*@)?([a-z0-9.-]+)(?::([0-9]{1,5}))?(/[^?#\s]*)?(?:[?#]\S*)?$", re.I)
+PATH_OK = re.compile(r"^[A-Za-z0-9\-._~/%!$&'()*+,;=:@]*$")
+
+
+def split_url(s):
+    """(scheme, host, port, path) for an ASCII http(s) URL, with or without the scheme; None for anything else.
+    Written without a URL library so that lookup.ts gives exactly the same answer."""
+    s = (s or "").strip()
+    if not s.isascii():
+        return None
+    m = URL_RE.match(s)
+    if not m:
+        return None
+    scheme = (m.group(1) or "https").lower()
+    host, port, path = m.group(2).lower(), m.group(3) or "", m.group(4) or ""
+    if scheme not in ("http", "https") or "." not in host or host.startswith(".") or host.endswith(".") or ".." in host \
+            or not PATH_OK.match(path):
+        return None
+    return scheme, host, port, path
 
 
 def words(text):

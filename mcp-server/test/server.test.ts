@@ -123,7 +123,7 @@ describe("score card tool", () => {
   it("answers unknown names with a clear error, not a crash", async () => {
     const { call } = await connect();
     const r = await call("get_mcp_transparency_score", { server: "io.github.nobody/nothing" });
-    expect(textOf(r)).toMatch(/is not in the official Registry/);
+    expect(textOf(r)).toMatch(/No server in the official Registry matches/);
   });
 });
 

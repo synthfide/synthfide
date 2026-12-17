@@ -29,6 +29,9 @@ REG = [
     srv("com.notion/mcp", "", "Notion's official MCP server", remotes=["https://mcp.notion.com/mcp"]),
     srv("io.github.alice/pg", "Postgres tools", "Query a postgres database", "https://github.com/alice/pg", [("npm", "@alice/pg")]),
     srv("io.github.bob/old", "", "old", packages=[("pypi", "Bob_Old")], status="deprecated"),
+    srv("com.demo/Foo", "Upper"), srv("com.demo/foo", "Lower"),
+    srv("io.github.npmside/fetch", "", "npm fetch", packages=[("npm", "fetch")]),
+    srv("io.github.pyside/fetch", "", "pypi fetch", packages=[("pypi", "fetch")]),
 ] + [srv(f"com.host/s{i}", "", "hosted", remotes=[f"https://server.host.com/s{i}/mcp"]) for i in range(25)]
 
 
@@ -58,13 +61,14 @@ class Build(unittest.TestCase):
     def test_every_server_findable_by_name_scored_or_not(self):
         for e in REG:
             n = e["server"]["name"]
-            self.assertEqual(self.names(L.norm("name", n)), [n])
+            self.assertIn(n, self.names(L.norm("name", n)))  # case-only twins share one key; the reader picks the exact spelling
             facts = self.find[L.shard(L.norm("name", n))]["s"][n]
             self.assertEqual(len(facts), 7)
         f = self.find[L.shard("name:io.github.github/github-mcp-server")]["s"]["io.github.github/github-mcp-server"]
         self.assertEqual(f[1:3], [None, False])  # not scored: score null, scored false
         self.assertEqual(self.find[L.shard("name:com.notion/mcp")]["s"]["com.notion/mcp"][1:3], [75, True])
         self.assertEqual(self.find[L.shard("name:io.github.bob/old")]["s"]["io.github.bob/old"][4], "deprecated")
+        self.assertEqual(self.names("name:com.demo/foo"), ["com.demo/Foo", "com.demo/foo"])
 
     def test_packages_repos_and_urls(self):
         self.assertEqual(self.names("gh:github/github-mcp-server"), ["io.github.github/github-mcp-server"])

@@ -1,7 +1,7 @@
 // Reads the public MCP Transparency Score data (static JSON on synthfide.com). Every URL is fetched
 // at most once per TTL, and concurrent calls for the same URL share one request.
 // 读取 synthfide.com 上公开的透明度分静态数据；同一地址在有效期内只请求一次，并发请求合并。
-import { parseTarget, shard, words } from "./lookup.js";
+import { parseTarget, redact, shard, words } from "./lookup.js";
 
 export const DEFAULT_BASE = "https://synthfide.com/mcp";
 export const LABELS: Record<string, [string, string]> = {
@@ -35,7 +35,8 @@ export class NotFound extends Error {}
 /** Basic Registry facts for any server, scored or not (from api/find/). */
 export interface Facts { name: string; title: string; score: number | null; scored: boolean; kind: string; registry_status: string; stars: number | null; description: string }
 export type Status = "scored" | "insufficient_evidence" | "unscored" | "ambiguous" | "not_found";
-export interface Check { status: Status; query: string; matched_by?: string; facts?: Facts; report?: Report; candidates: Facts[]; shared_total?: number }
+export interface Check { status: Status; query: string; matched_by?: string; facts?: Facts; report?: Report; candidates: Facts[]; shared_total?: number; partial?: boolean }
+const own = <T>(o: Record<string, T>, k: string): T | undefined => (Object.hasOwn(o, k) ? o[k] : undefined);
 type Shard = { k: Record<string, (string | number)[]>; s: Record<string, [string, number | null, boolean, string, string, number | null, string]> };
 export const MAX_CARD = 2_000_000;
 
@@ -187,12 +188,13 @@ export class ScoreClient {
     });
   }
 
-  /** Registry facts for one exact name, or undefined if the Registry has no such server. */
+  /** Registry facts for one name: the exact spelling, or the only server whose name differs just by letter case. */
   async facts(name: string): Promise<Facts | undefined> {
-    const sh: Shard = await this.shard("find", "name:" + name.toLowerCase());
-    const real = (sh.k["name:" + name.toLowerCase()] ?? []).find((n) => typeof n === "string" && (n === name || n.toLowerCase() === name.toLowerCase())) as string | undefined;
-    const f = real ? sh.s[real] : undefined;
-    if (!real || !f) return undefined;
+    const key = "name:" + name.toLowerCase(), sh: Shard = await this.shard("find", key);
+    const names = (own(sh.k, key) ?? []).filter((n): n is string => typeof n === "string");
+    const real = names.find((n) => n === name) ?? (names.length === 1 ? names[0] : undefined);
+    const f = real ? own(sh.s, real) : undefined;
+    if (!real || !Array.isArray(f)) return undefined;
     return { name: real, title: f[0], score: f[1], scored: f[2], kind: f[3], registry_status: f[4], stars: f[5], description: f[6] };
   }
 
@@ -202,7 +204,7 @@ export class ScoreClient {
     const ws = [...new Set(words(query))].slice(0, 6);
     if (!ws.length) return [];
     const acc = new Map<string, { w: number; rank: number; score: number | null; matched: number }>();
-    const lists = await Promise.all(ws.map(async (w) => ((await this.shard("words", "w:" + w))[w] ?? []) as [string, number, number | null][]));
+    const lists = await Promise.all(ws.map(async (w) => { const v = own(await this.shard("words", "w:" + w), w); return (Array.isArray(v) ? v : []) as [string, number, number | null][]; }));
     for (const list of lists) list.forEach(([n, w, score], i) => {
       const a = acc.get(n);
       if (a) { a.w += w; a.rank += i; a.matched++; } else acc.set(n, { w, rank: i, score, matched: 1 });
@@ -212,32 +214,44 @@ export class ScoreClient {
       .slice(0, Math.max(1, Math.min(limit, 50))).map(([name, a]) => ({ name, score: a.score, matched: a.matched }));
   }
 
-  /** Finds the one server an agent means from anything it has, and says how sure the match is. Never returns another server's score for an exact name. */
+  /** Finds the one server an agent means from anything it has, and says how sure the match is. Never gives one server's
+   * score for another: a name that differs only by case, a shared host or two ecosystems naming different servers are ambiguous. */
   async check(query: string): Promise<Check> {
-    const q = query.trim(), { keys, how } = parseTarget(q);
-    for (const k of keys) {
-      const sh: Shard = await this.shard("find", k);
-      const hit = sh.k[k];
-      if (!hit?.length) continue;
-      const names = hit.filter((n): n is string => typeof n === "string"), total = typeof hit[hit.length - 1] === "number" ? hit[hit.length - 1] as number : names.length;
-      if (names.length === 1 && total === 1) {
+    const raw = query.trim(), q = redact(raw), { groups, how, host } = parseTarget(raw);
+    for (const g of groups) {
+      const found = new Map<string, string>(); let total = 0, cut = false;
+      for (const k of g) {
+        const sh: Shard = await this.shard("find", k), hit = own(sh.k, k);
+        if (!Array.isArray(hit) || !hit.length) continue;
+        let names = hit.filter((n): n is string => typeof n === "string");
+        if (k.startsWith("name:") && names.includes(raw)) names = [raw]; // exact spelling wins over a case-only twin
+        const n = typeof hit[hit.length - 1] === "number" ? (hit[hit.length - 1] as number) : names.length;
+        if (n > names.length) cut = true;
+        total += n;
+        for (const x of names) if (!found.has(x)) found.set(x, how[k]);
+      }
+      if (!found.size) continue;
+      const names = [...found.keys()], by = [...new Set(found.values())].join(", ");
+      const hostOnly = g.every((k) => host.has(k));
+      if (names.length === 1 && !cut && !hostOnly) {
         const facts = await this.facts(names[0]);
-        if (!facts) continue;
-        return this.withReport({ status: "unscored", query: q, matched_by: how[k], facts, candidates: [] });
+        if (facts) return this.withReport({ status: "unscored", query: q, matched_by: by, facts, candidates: [] });
       }
       const candidates = (await Promise.all(names.slice(0, 5).map((n) => this.facts(n)))).filter((f): f is Facts => !!f);
-      return { status: "ambiguous", query: q, matched_by: how[k], candidates, shared_total: total };
+      return { status: "ambiguous", query: q, matched_by: by, candidates, shared_total: cut ? total : names.length, partial: hostOnly };
     }
-    const need = new Set(words(q)).size;
-    const found = (await this.searchWords(q, 5)).filter((h) => h.matched >= Math.min(need, 6)); // suggestions must match every word
+    const need = new Set(words(raw)).size;
+    const found = (await this.searchWords(raw, 5)).filter((h) => h.matched >= Math.min(need, 6)); // suggestions must match every word
     const candidates = (await Promise.all(found.map((h) => this.facts(h.name)))).filter((f): f is Facts => !!f);
-    // one clear search hit for a plain word (e.g. "notion" -> the publisher's own server) is not enough: we list, the agent picks
-    return { status: candidates.length ? "ambiguous" : "not_found", query: q, matched_by: candidates.length ? "search" : undefined, candidates };
+    return { status: candidates.length ? "ambiguous" : "not_found", query: q, matched_by: candidates.length ? "search" : undefined, candidates, partial: candidates.length > 0 };
   }
 
   private async withReport(c: Check): Promise<Check> {
     if (!c.facts?.scored) return c;
-    try { c.report = await this.report(c.facts.name); } catch (e) { if (!(e instanceof NotFound)) throw e; return c; }
+    try { c.report = await this.report(c.facts.name); } catch (e) {
+      // listed as scored but its data is missing: the data is out of step, which is not the same as "not scored"
+      throw e instanceof NotFound ? new Error("the score data for this server is being updated; try again in a few minutes") : e;
+    }
     c.status = c.report.score == null ? "insufficient_evidence" : "scored";
     return c;
   }

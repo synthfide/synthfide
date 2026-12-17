@@ -15,8 +15,18 @@ export function shard(key: string): string {
   return (h & (SHARDS - 1)).toString(16).padStart(3, "0");
 }
 
-function parseUrl(s: string): URL | undefined {
-  try { return new URL(s.includes("://") ? s : `https://${s}`); } catch { return undefined; }
+const URL_RE = /^(?:([a-z][a-z0-9+.-]*):\/\/)?(?:[^@/?#\s]*@)?([a-z0-9.-]+)(?::([0-9]{1,5}))?(\/[^?#\s]*)?(?:[?#]\S*)?$/i;
+const PATH_OK = /^[A-Za-z0-9\-._~/%!$&'()*+,;=:@]*$/;
+
+/** [scheme, host, port, path] for an ASCII http(s) URL, with or without the scheme. No URL library, so lookup.py gives the same answer. */
+export function splitUrl(raw: string): [string, string, string, string] | undefined {
+  const s = raw.trim();
+  if (!/^[\x00-\x7f]*$/.test(s)) return undefined;
+  const m = URL_RE.exec(s);
+  if (!m) return undefined;
+  const scheme = (m[1] || "https").toLowerCase(), host = m[2].toLowerCase(), port = m[3] || "", path = m[4] || "";
+  if ((scheme !== "http" && scheme !== "https") || !host.includes(".") || host.startsWith(".") || host.endsWith(".") || host.includes("..") || !PATH_OK.test(path)) return undefined;
+  return [scheme, host, port, path];
 }
 
 /** Canonical key for one kind of identifier, or undefined. */
@@ -35,17 +45,22 @@ export function norm(kind: Kind, raw: string | null | undefined): string | undef
       return s ? "oci:" + s : undefined;
     }
     case "gh": {
-      const l = s.toLowerCase();
-      const m = l.includes("github.com")
-        ? /github\.com[/:]([a-z0-9][a-z0-9-]*)\/([a-z0-9._-]+?)(?:\.git)?(?:[/#?].*)?$/.exec(l)
-        : /^([a-z0-9][a-z0-9-]*)\/([a-z0-9._-]+)$/.exec(l);
+      const low = s.toLowerCase();
+      let m = /^(?:ssh:\/\/)?git@github\.com[:/]([a-z0-9][a-z0-9-]*)\/([a-z0-9._-]+?)(?:\.git)?\/?$/.exec(low);
+      if (!m) {
+        const u = splitUrl(s);
+        if (u && (u[1] === "github.com" || u[1] === "www.github.com")) m = /^\/([a-z0-9][a-z0-9-]*)\/([a-z0-9._-]+?)(?:\.git)?(?:\/.*)?$/.exec(u[3].toLowerCase());
+        else if (!u || !s.includes("://")) m = /^([a-z0-9][a-z0-9-]*)\/([a-z0-9._-]+)$/.exec(low);
+      }
       return m ? `gh:${m[1]}/${m[2]}` : undefined;
     }
     case "url": case "host": {
-      const u = parseUrl(s), host = u?.hostname.toLowerCase() ?? "";
-      if (!host || !host.includes(".")) return undefined;
+      const u = splitUrl(s);
+      if (!u) return undefined;
+      const [scheme, host, port, path] = u;
       if (kind === "host") return "host:" + (host.startsWith("www.") ? host.slice(4) : host);
-      return `url:${host}${u!.pathname.replace(/\/+$/, "")}`;
+      const def = scheme === "https" ? "443" : "80";
+      return `url:${host}${port && port !== def ? ":" + port : ""}${path.replace(/\/+$/, "")}`;
     }
   }
 }
@@ -54,41 +69,82 @@ export function words(text: string): string[] {
   return (text.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter((w) => w.length > 1 && !STOP.has(w));
 }
 
-export interface Target { keys: string[]; how: Record<string, string> }
+/** Keys in groups, most specific group first. Within a group, matches of different servers are ambiguous (e.g. a bare
+ * word that is both an npm and a PyPI package); the first group with any match decides. `how` says what each key was read as. */
+export interface Target { groups: string[][]; how: Record<string, string>; host: Set<string> }
 
-/** Ordered candidate keys for free-form input: the most specific first. `how` says what each key was read as. */
+// options that take a value, per command (a value never counts as the package or image)
+const NPX_VAL = new Set(["-p", "--package", "-c", "--call", "--registry", "--cache", "--userconfig", "--prefix", "-w", "--workspace"]);
+const UVX_VAL = new Set(["--from", "--with", "-w", "--python", "-p", "--index-url", "-i", "--extra-index-url", "--index", "--default-index", "--find-links", "-f", "--with-requirements", "--constraints", "-c", "--overrides", "--directory", "--project", "--cache-dir", "--config-file", "--env-file", "--python-preference"]);
+const PIPX_VAL = new Set(["--spec", "--python", "--index-url", "-i", "--pip-args", "--suffix"]);
+const DOCKER_VAL = new Set(["-e", "--env", "--env-file", "-v", "--volume", "-p", "--publish", "--name", "--network", "--net", "-w", "--workdir", "-u", "--user", "--entrypoint",
+  "-m", "--memory", "--mount", "--platform", "-l", "--label", "--add-host", "--cpus", "--restart", "-h", "--hostname", "--pull", "--cap-add", "--cap-drop", "--device",
+  "--dns", "--gpus", "--ipc", "--log-driver", "--log-opt", "--pid", "--runtime", "--security-opt", "--shm-size", "--tmpfs", "--ulimit", "--userns", "--expose", "--label-file", "--cidfile", "-a", "--attach"]);
+
+/** The first positional argument after `start`, skipping options and their values; `--opt=value` carries its own value. */
+function positional(tok: string[], start: number, withValue: Set<string>): { value?: string; opts: Map<string, string> } {
+  const opts = new Map<string, string>();
+  for (let i = start; i < tok.length; i++) {
+    const t = tok[i];
+    if (t === "--") return { value: tok[i + 1], opts };
+    if (t.startsWith("-")) {
+      const eq = t.indexOf("=");
+      if (eq > 0) opts.set(t.slice(0, eq), t.slice(eq + 1));
+      else if (withValue.has(t)) { opts.set(t, tok[i + 1] ?? ""); i++; }
+      continue;
+    }
+    if (/^[A-Za-z_][A-Za-z0-9_]*=(?!=)/.test(t)) continue; // KEY=value before the command
+    return { value: t, opts };
+  }
+  return { opts };
+}
+
+/** Removes secrets an agent might paste with a command or URL (env values, tokens, URL credentials and query strings). */
+export function redact(input: string): string {
+  return input
+    .replace(/(\s(?:-e|--env)(?:\s+|=))([A-Za-z_][A-Za-z0-9_]*)=\S*/g, "$1$2=…")
+    .replace(/(^|\s)([A-Za-z_][A-Za-z0-9_]*)=(?!=)\S+/g, "$1$2=…")
+    .replace(/(--?[a-z-]*(?:token|key|secret|password|auth)[a-z-]*)(\s+|=)\S+/gi, "$1$2…")
+    .replace(/(\w+:\/\/)[^@/\s]*@/g, "$1")
+    .replace(/(\w+:\/\/[^\s?#]*)[?#]\S*/g, "$1")
+    .slice(0, 300);
+}
+
 export function parseTarget(input: string): Target {
   const s = input.trim().replace(/^["'`]+|["'`]+$/g, "");
-  const keys: string[] = [], how: Record<string, string> = {};
-  const add = (kind: Kind, raw: string | undefined, label: string) => { const k = norm(kind, raw); if (k && !how[k]) { keys.push(k); how[k] = label; } };
-  const tok = s.split(/\s+/);
-  const cmd = tok[0]?.toLowerCase();
-  // install commands: the package is the first argument that is not an option
-  const arg = (from: number) => tok.slice(from).find((t) => !t.startsWith("-") && !/^\$|^[A-Z_]+=/.test(t));
-  if (cmd === "npx" || cmd === "bunx" || cmd === "pnpx" || (cmd === "pnpm" && tok[1] === "dlx") || (cmd === "npm" && (tok[1] === "exec" || tok[1] === "i" || tok[1] === "install"))) {
-    add("npm", arg(cmd === "npx" || cmd === "bunx" || cmd === "pnpx" ? 1 : 2), "npm package");
-  } else if (cmd === "uvx" || (cmd === "pipx" && tok[1] === "run") || (cmd === "pip" && tok[1] === "install") || (cmd === "uv" && tok[1] === "tool")) {
-    add("pypi", arg(cmd === "uvx" ? 1 : cmd === "uv" ? 3 : 2), "PyPI package");
-  } else if (cmd === "docker" || cmd === "podman") {
-    // the image is the last word that looks like one (options may take values)
-    const img = [...tok.slice(1)].reverse().find((t) => !t.startsWith("-") && /^[a-z0-9][a-z0-9._/:@-]*$/i.test(t) && (t.includes("/") || t.includes(":")));
-    add("oci", img, "container image");
+  const groups: string[][] = [], how: Record<string, string> = {}, host = new Set<string>();
+  const group = (items: [Kind, string | undefined, string][]) => {
+    const g: string[] = [];
+    for (const [kind, raw, label] of items) { const k = norm(kind, raw); if (k && !how[k]) { g.push(k); how[k] = label; if (kind === "host") host.add(k); } }
+    if (g.length) groups.push(g);
+  };
+  const tok = s.split(/\s+/), cmd = tok[0]?.toLowerCase() ?? "";
+  if (["npx", "bunx", "pnpx"].includes(cmd) || (cmd === "pnpm" && tok[1] === "dlx") || (cmd === "npm" && ["exec", "x"].includes(tok[1]))) {
+    const { value, opts } = positional(tok, ["npx", "bunx", "pnpx"].includes(cmd) ? 1 : 2, NPX_VAL);
+    group([["npm", opts.get("--package") ?? opts.get("-p") ?? value, "npm package"]]);
+  } else if (cmd === "uvx" || (cmd === "uv" && tok[1] === "tool" && tok[2] === "run")) {
+    const { value, opts } = positional(tok, cmd === "uvx" ? 1 : 3, UVX_VAL);
+    group([["pypi", opts.get("--from") ?? value, "PyPI package"]]);
+  } else if (cmd === "pipx" && tok[1] === "run") {
+    const { value, opts } = positional(tok, 2, PIPX_VAL);
+    group([["pypi", opts.get("--spec") ?? value, "PyPI package"]]);
+  } else if ((cmd === "docker" || cmd === "podman") && (tok[1] === "run" || (tok[1] === "container" && tok[2] === "run"))) {
+    group([["oci", positional(tok, tok[1] === "run" ? 2 : 3, DOCKER_VAL).value, "container image"]]);
   } else if (tok.length === 1) {
     const first = s.split("/", 1)[0];
-    if (/^https?:\/\//i.test(s)) {
-      if (/github\.com/i.test(s)) add("gh", s, "GitHub repository");
-      add("url", s, "remote URL"); add("host", s, "host");
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^git@/i.test(s)) {
+      group([["gh", s, "GitHub repository"]]);
+      group([["url", s, "remote URL"]]);
+      group([["host", s, "host"]]);
     } else if (s.includes("/")) {
-      add("name", s, "Registry name");
-      if (/^@[^/]+\/[^/]+$/.test(s)) add("npm", s, "npm package");
-      if (/^github\.com\//i.test(s)) add("gh", s, "GitHub repository");
-      else if (!first.includes(".") && s.split("/").length === 2) add("gh", s, "GitHub repository");
-      if (first.includes(".")) { add("oci", s, "container image"); add("url", s, "remote URL"); add("host", s, "host"); }
-      else add("oci", s, "container image");
+      group([["name", s, "Registry name"]]);
+      if (/^@[^/]+\/[^/]+$/.test(s)) group([["npm", s, "npm package"]]);
+      else if (!first.includes(".") && s.split("/").length === 2) group([["gh", s, "GitHub repository"], ["oci", s, "container image"]]);
+      else if (first.includes(".")) { group([["oci", s, "container image"], ["url", s, "remote URL"]]); group([["host", s, "host"]]); }
     } else {
-      add("npm", s, "npm package"); add("pypi", s, "PyPI package");
-      if (s.includes(".")) add("host", s, "host");
+      group([["npm", s, "npm package"], ["pypi", s, "PyPI package"], ["oci", s, "container image"]]);
+      if (s.includes(".")) group([["host", s, "host"]]);
     }
   }
-  return { keys, how };
+  return { groups, how, host };
 }

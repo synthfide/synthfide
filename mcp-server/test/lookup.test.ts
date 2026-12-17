@@ -6,7 +6,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer } from "../src/server.js";
 import { ScoreClient } from "../src/data.js";
-import { norm, parseTarget, shard, words, type Kind } from "../src/lookup.js";
+import { norm, parseTarget, redact, shard, words, type Kind } from "../src/lookup.js";
 
 const FIX = new URL("./fixtures/", import.meta.url);
 const V = JSON.parse(readFileSync(new URL("lookup_vectors.json", FIX), "utf8"));
@@ -45,7 +45,8 @@ describe("same rules as lookup.py", () => {
 });
 
 describe("reading what an agent has", () => {
-  const first = (s: string) => parseTarget(s).keys[0];
+  const all = (s: string) => parseTarget(s).groups.flat();
+  const first = (s: string) => all(s)[0];
   it.each([
     ["io.github.github/github-mcp-server", "name:io.github.github/github-mcp-server"],
     ["npx -y @alice/pg@latest", "npm:@alice/pg"],
@@ -58,8 +59,29 @@ describe("reading what an agent has", () => {
     ["https://mcp.notion.com/mcp", "url:mcp.notion.com/mcp"],
     ["`@alice/pg`", "name:@alice/pg"],
   ])("%s", (input, key) => expect(first(input)).toBe(key));
-  it("tries owner/repo as a GitHub repository after the Registry name", () => expect(parseTarget("github/github-mcp-server").keys).toContain("gh:github/github-mcp-server"));
-  it("never reads a Registry name as a GitHub repository", () => expect(parseTarget("io.github.alice/pg").keys).not.toContain("gh:io.github.alice/pg"));
+  it("tries owner/repo as a GitHub repository after the Registry name", () => expect(all("github/github-mcp-server")).toContain("gh:github/github-mcp-server"));
+  it("never reads a Registry name as a GitHub repository", () => expect(all("io.github.alice/pg")).not.toContain("gh:io.github.alice/pg"));
+  it.each([
+    // from the GPT-6.3 review: option values are never the package or image
+    ["docker run -v dir/file:/x org/real cat dir/file", "oci:org/real"],
+    ["docker run -e TOKEN=secret --name x org/real", "oci:org/real"],
+    ["uvx --python 3.12 real-pkg", "pypi:real-pkg"],
+    ["uvx --from git-pkg git-cmd", "pypi:git-pkg"],
+    ["npx --package @a/b@1 run-b", "npm:@a/b"],
+    ["npm exec -- @a/b", "npm:@a/b"],
+    ["pipx run --spec real-pkg cmd", "pypi:real-pkg"],
+  ])("%s", (input, key) => expect(all(input)).toEqual([key]));
+  it("reads a look-alike GitHub host as a plain URL, never as the GitHub repository", () => {
+    expect(all("https://evilgithub.com/github/github-mcp-server")).not.toContain("gh:github/github-mcp-server");
+  });
+  it("puts npm, PyPI and image of a bare word in one group, so two ecosystems naming different servers are ambiguous", () => {
+    expect(parseTarget("fetch").groups[0]).toEqual(["npm:fetch", "pypi:fetch", "oci:fetch"]);
+  });
+  it("hides secrets in the echoed query", () => {
+    const r = redact("docker run -e GITHUB_TOKEN=ghp_abc --api-key sk-1 https://u:p@x.com/mcp?key=k org/img");
+    for (const secret of ["ghp_abc", "sk-1", "u:p@", "key=k"]) expect(r).not.toContain(secret);
+    expect(r).toContain("org/img");
+  });
 });
 
 describe("check_mcp", () => {
@@ -120,6 +142,64 @@ describe("check_mcp", () => {
     const r = await call("check_mcp", { target: "io.github.github/github-mcp-server", lang: "zh" });
     expect(r.content[0].text.length).toBeLessThan(900);
     expect(r.content[0].text).toMatch(/不是安全审计/);
+  });
+});
+
+describe("fixes from the GPT-6.3 code review", () => {
+  it("a look-alike GitHub host never gets the official repository's score", async () => {
+    const { call } = await connect();
+    const r = await call("check_mcp", { target: "https://evilgithub.com/github/github-mcp-server" });
+    expect(r.structuredContent.score).toBeNull();
+    expect(r.structuredContent.name).toBeUndefined();
+  });
+  it("another path on a known host is only a candidate to confirm, not that server's score", async () => {
+    const { call } = await connect();
+    const r = await call("check_mcp", { target: "https://mcp.notion.com/other" });
+    expect(r.structuredContent).toMatchObject({ status: "ambiguous", score: null });
+    expect(r.structuredContent.candidates.map((x: any) => x.name)).toEqual(["com.notion/mcp"]);
+    expect(r.structuredContent.summary).toMatch(/No exact match/);
+    expect((await call("check_mcp", { target: "https://mcp.notion.com:8443/mcp" })).structuredContent.status).toBe("ambiguous");
+  });
+  it("names that differ only by letter case: the exact spelling, otherwise ask", async () => {
+    const { call } = await connect();
+    expect((await call("check_mcp", { target: "com.demo/foo" })).structuredContent).toMatchObject({ status: "unscored", name: "com.demo/foo" });
+    expect((await call("check_mcp", { target: "com.demo/Foo" })).structuredContent).toMatchObject({ status: "unscored", name: "com.demo/Foo" });
+    expect((await call("check_mcp", { target: "com.demo/FOO" })).structuredContent.status).toBe("ambiguous");
+  });
+  it("a bare word that is an npm package of one server and a PyPI package of another is ambiguous", async () => {
+    const { call } = await connect();
+    const r = await call("check_mcp", { target: "fetch" });
+    expect(r.structuredContent.status).toBe("ambiguous");
+    expect(r.structuredContent.candidates.map((x: any) => x.name).sort()).toEqual(["io.github.npmside/fetch", "io.github.pyside/fetch"]);
+    expect((await call("check_mcp", { target: "uvx fetch" })).structuredContent.name).toBe("io.github.pyside/fetch");
+  });
+  it("never echoes secrets from a pasted command", async () => {
+    const { call } = await connect();
+    const r = await call("check_mcp", { target: "docker run -e GITHUB_PERSONAL_ACCESS_TOKEN=ghp_secret ghcr.io/github/github-mcp-server" });
+    expect(r.structuredContent.status).toBe("scored");
+    expect(JSON.stringify(r)).not.toContain("ghp_secret");
+  });
+  it("a server listed as scored whose data is missing is an error to retry, not 'not scored'", async () => {
+    const { f } = fetcher();
+    const sh = shard("name:io.github.alice/pg");
+    const g = async (u: string) => u.endsWith(`/find/${sh}.json`)
+      ? Response.json({ ...SMALL.find[sh], s: { ...SMALL.find[sh].s, "io.github.alice/pg": ["", 80, true, "package", "active", null, ""] } }) : f(u);
+    const server = createServer(new ScoreClient("https://synthfide.com/mcp", g));
+    const [a, b] = InMemoryTransport.createLinkedPair(); const c = new Client({ name: "t", version: "0" });
+    await Promise.all([server.connect(a), c.connect(b)]);
+    const r: any = await c.callTool({ name: "check_mcp", arguments: { target: "io.github.alice/pg" } });
+    expect(r.isError).toBe(true);
+    expect(r.content[0].text).toMatch(/being updated/);
+  });
+  it("words that are names of object properties are just words", async () => {
+    const { call } = await connect();
+    for (const q of ["constructor", "__proto__ toString"]) expect((await call("search_servers", { query: q })).isError).toBeFalsy();
+    expect((await call("check_mcp", { target: "constructor" })).structuredContent.status).toBe("not_found");
+  });
+  it("candidates say whether each is scored, short of evidence or not scored yet", async () => {
+    const { call } = await connect();
+    const r = await call("check_mcp", { target: "https://server.host.com" });
+    for (const x of r.structuredContent.candidates) expect(["scored", "insufficient_evidence", "unscored"]).toContain(x.status);
   });
 });
 
