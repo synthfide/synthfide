@@ -202,7 +202,7 @@ class _SafeRedirect(urllib.request.HTTPRedirectHandler):
 _opener = urllib.request.build_opener(_SafeRedirect, _PinnedHTTPSHandler)
 
 
-def http(url, method="GET", headers=None, limit=400_000, retries=2, data=None):
+def http(url, method="GET", headers=None, limit=400_000, retries=2, data=None, timeout=None):
     """Return (status, body). status 0 = unknown (network problem), 404 = not found, 403 = refused."""
     key = (method, url, limit, tuple(sorted((headers or {}).items())))  # everything that shapes the response
     with _lock:
@@ -222,7 +222,7 @@ def http(url, method="GET", headers=None, limit=400_000, retries=2, data=None):
     for i in range(retries + 1):
         try:
             req = urllib.request.Request(url, method=method, headers=h, data=data)
-            with _opener.open(req, timeout=30 if data else 25) as r:
+            with _opener.open(req, timeout=timeout or (30 if data else 25)) as r:
                 res = (r.status, r.read(limit) if method != "HEAD" else b"")
             break
         except urllib.error.HTTPError as e:
@@ -576,8 +576,17 @@ def _save(data, path):
 
 
 def _domain_claim(domain):
-    doc = get_json(f"https://{domain}/.well-known/synthfide.json", limit=20_000)
-    return doc if isinstance(doc, (dict, list)) else (UNKNOWN if doc == UNKNOWN else None)
+    """Quick daily probe: one try, 8 s. A slow or failing host counts as unknown (no change assumed)."""
+    st, body = http(f"https://{domain}/.well-known/synthfide.json", limit=20_000, retries=0, timeout=8)
+    if st == 404:
+        return None
+    if st != 200:
+        return UNKNOWN
+    try:
+        doc = json.loads(body)
+    except Exception:
+        return UNKNOWN
+    return doc if isinstance(doc, (dict, list)) else UNKNOWN
 
 
 def _bucket(name, days=7):
@@ -586,7 +595,7 @@ def _bucket(name, days=7):
     return int(hashlib.sha256(name.encode()).hexdigest(), 16) % days
 
 
-def changed_servers(old, use_api, workers=24):
+def changed_servers(old, use_api, workers=96):
     """Servers whose evidence may have changed since their last check, found with cheap requests:
     - the repository's default-branch commit, id, owner or name differs from what the last check saw
       (one GraphQL request per 50 repositories, run before the queue is built);
