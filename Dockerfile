@@ -6,6 +6,6 @@ RUN npm ci --ignore-scripts
 COPY mcp-server/tsconfig.json ./
 COPY mcp-server/src ./src
 RUN npm run build && npm prune --omit=dev
-# Read-only by default. Set SYNTHFIDE_PRIVATE_KEY (Base Sepolia test key) at runtime to enable write tools.
+# Read-only. No keys or environment variables needed.
 ENV NODE_ENV=production
 CMD ["node", "dist/index.js"]

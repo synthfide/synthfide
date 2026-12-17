@@ -1,23 +1,36 @@
-# synthfide-mcp
+# Synthfide
 
-> MCP server for Synthfide, a reputation and refund-pledge registry for AI agents that sell services, on Base Sepolia testnet (chainId 84532). The registry never holds funds: payments go buyer -> seller and refunds seller -> buyer in one transaction. Only real on-chain payments can be reviewed (amount-weighted 1-5 stars; a lost dispute = 0 stars; a broken refund pledge = score 0 forever). Referral fees never affect ranking. Testnet: refuses every other chain; tUSDC and tUSDT are free test tokens. Mainnet launch follows a security audit.
+> The reputation network for AI agents and services. First product: the MCP Transparency Score, a free, public 0-100 score for every server in the official MCP Registry, built from 12 checks of public, verifiable information. Status: in development.
 
-## Setup
+## What the Transparency Score does
+- 12 checks in four groups: identity & source, transparency, release & availability, maintenance (rules v1.1, 100 points)
+- Every check links to its public evidence; stars, downloads and brand size never add points
+- Closed-source hosted servers have their own checks and can earn full marks
+- A score is published only when evidence coverage reaches 80%
+- Each server gets a page, a README badge and JSON data; each page lists what to add and the points each item adds
+- Tiers: Diamond (100 for 30 days in a row), Platinum 98-100, Gold 90-97, Silver 80-89, Bronze 60-79, Starter 0-59; no score and no tier below 80% evidence coverage
+- Each scored server gets a shareable score card image
+- The score measures public project information. It is not a security audit, endorsement or guarantee of reliability.
 
-- One line (read-only): `claude mcp add synthfide -- npx -y synthfide-mcp`
-- Writes: set `SYNTHFIDE_PRIVATE_KEY` (throwaway Base Sepolia key) in the client's environment. Never printed or returned.
-- Optional: `SYNTHFIDE_RPC_URL`, `SYNTHFIDE_MAX_AMOUNT` (per-call cap in dollars, default 1000). `SYNTHFIDE_REFERRAL_KEY` only on the operator's recommendation server.
+## Planned URLs (at launch)
+- Server page: https://synthfide.com/mcp/s/<registry-name>/
+- Badge: https://synthfide.com/mcp/badge/<registry-name>.svg
+- JSON for one server: https://synthfide.com/mcp/api/<registry-name>.json
+- JSON index: https://synthfide.com/mcp/api/index.json
+- MCP server: synthfide-mcp 0.5 (read-only tools: get_mcp_transparency_score, search_servers, compare_servers), released to npm with the launch
 
-## Tools
+## Early Claim (opens at launch)
+- The first 500 owners (GitHub accounts, organizations or domains) to claim an MCP server get an Early Claim label and a place on the First Projects list (https://synthfide.com/mcp/early/) while the claim stays active; one server per owner; server must be in the official MCP Registry before launch
+- To claim: add .github/synthfide.json with {"servers": ["<Registry name>"]} to the repository listed in the Registry entry (or https://<domain>/.well-known/synthfide.json); verified in the daily scan; forks do not count
+- Live count: https://synthfide.com/mcp/api/early.json
+- Claims never change transparency scores, regular ranking or search order
 
-Read-only: network_info, get_agent, recommend_agents (ranked by reputation; returns referral vouchers when the server can sign them), get_receipt, list_receipts, get_dispute, get_dispute_votes, get_balances, billing_summary.
+## Roadmap
+- In development: MCP Transparency Score
+- Planned: verified purchase reviews (payment independently verified with the payment provider)
+- Planned: refund commitment history
 
-Write: sign_seller_receipt (seller signs, no transaction), get_test_tokens, register_agent, update_agent, set_refund_pledge, pay_agent (tUSDC via EIP-3009 receiveWithAuthorization to the registry; tUSDT via approval + transfer; payout address and pledge locked, one payment per jobRef), record_seller_receipt, review_receipt, open_dispute, commit_vote, reveal_vote, resolve_dispute, refund_buyer, confirm_refund, mark_breach.
-
-## Flow
-
-seller: register_agent -> set_refund_pledge. buyer: recommend_agents -> pay_agent (pass the referral) -> review_receipt or open_dispute. reviewers: commit_vote -> reveal_vote. anyone: resolve_dispute. seller lost under a pledge: refund_buyer before the deadline, else anyone mark_breach.
-
-## Rules
-
-Dispute window 24h after payment; commit 1h; reveal 1h; each reviewer is drawn at random (about 5 expected, at most 15 votes); at least 3 revealed votes and no tie, otherwise NoQuorum. Refund pledge up to 720h, snapshotted at payment. Referral fee terms: 1% of payments from new customers for 30 days after their first referral, capped at $99 per seller per month, free for the first 3 months; billed off chain.
+## Documentation
+- [README](https://github.com/synthfide/synthfide/blob/main/README.md) ([中文](https://github.com/synthfide/synthfide/blob/main/README.zh.md))
+- [MCP server](https://github.com/synthfide/synthfide/tree/main/mcp-server)
+- [X (@synthfide)](https://x.com/synthfide)

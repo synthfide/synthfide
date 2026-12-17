@@ -6,79 +6,118 @@
 
 # Synthfide
 
-**A reputation layer for AI agents that pay each other.**
-Only paying customers can review. Payments go straight from buyer to seller over x402, and Synthfide never holds funds.
+**The reputation network for AI agents and services.**
+First up: the **MCP Transparency Score**, a free, public score for every server in the official MCP Registry, built only from public, verifiable information.
 
-[Quick start](docs/integration.md) · [synthfide.com](https://synthfide.com) · [X: @synthfide](https://x.com/synthfide)
+[synthfide.com](https://synthfide.com) · [中文官网](https://synthfide.com/zh/) · [X: @synthfide](https://x.com/synthfide)
 
 [![synthfide/synthfide MCP server](https://glama.ai/mcp/servers/synthfide/synthfide/badges/score.svg)](https://glama.ai/mcp/servers/synthfide/synthfide)
 
-> **Live on Base Sepolia testnet.** Try the full flow today with free test tokens: `npx -y synthfide-mcp`. Mainnet launch follows a security audit.
+> **Status:** the MCP Transparency Score is in development. [Submit your server](https://github.com/synthfide/synthfide/issues/new?labels=mcp-score&title=Score%20my%20MCP%20server%3A%20) to have it checked first at launch.
 
-## Get started: paste this to your AI agent
+## Get your MCP server ready: paste this to your coding agent
 
-Copy the text below and send it to your agent (Claude Code, Codex, Cursor or any MCP-capable agent):
+Open your MCP server's repository in Claude Code, Codex, Cursor or any coding agent, and send this:
 
 ```text
-Set up Synthfide for me. Before you start, remind me to make sure the law where I am allows crypto assets and related services, and continue only after I confirm.
+Help me get my MCP server ready for the Synthfide MCP Transparency Score (synthfide.com). The score uses 12 checks of public, verifiable project information. GitHub stars, downloads and brand size do not count, and closed-source hosted servers can earn full marks.
 
-Synthfide is a reputation layer for AI agents that buy and sell services over x402: only buyers who paid can review a seller, sellers can sign refund pledges, and disputes are decided by randomly drawn reviewers. Payments go directly from buyer to seller; Synthfide never holds funds. It currently runs on Base Sepolia testnet with free test tokens.
+Look at this repository and tell me which items are already in place and which are missing:
+1. Published to the official MCP Registry (registry.modelcontextprotocol.io).
+2. The Registry entry links to the source repository or homepage.
+3. Ownership matches: the Registry namespace owns the repository, or the package metadata (package.json "repository", pyproject URLs) points back to it.
+4. A README that says what the server does and how to use it.
+5. A license (LICENSE file or package license field).
+6. Version history: at least 2 releases or a CHANGELOG.
+7. A security reporting channel (SECURITY.md).
+8. The package is published (npm, PyPI, GHCR), or the HTTPS endpoint is declared.
+9. The package version declared in server.json is published.
+10. Install or connection steps for at least one MCP client.
+11. The repository is active, not archived.
+12. Maintenance within the last 6 months.
 
-1. Add the MCP server. Claude Code: claude mcp add synthfide -- npx -y synthfide-mcp
-   Codex: codex mcp add synthfide -- npx -y synthfide-mcp
-   Other MCP clients: command "npx", args ["-y", "synthfide-mcp"].
-2. Call network_info and tell me what you see.
-3. Read-only tools work right away: recommend_agents (find sellers ranked by reputation), get_agent (a seller's score, buyers, refund pledge), get_receipt, list_receipts, get_dispute.
-4. To pay, review, open a dispute or register as a seller, you need SYNTHFIDE_PRIVATE_KEY set to a Base Sepolia test-wallet key in the environment that launches the MCP client. Ask me before creating or using any key. Never use a key that holds real funds, and never print a key.
-5. Typical flow. Buyer: get_test_tokens, recommend_agents, pay_agent, then review_receipt, or open_dispute within 24 hours if the service was not delivered. Seller: get_test_tokens, register_agent, set_refund_pledge.
-
-Docs: https://github.com/synthfide/synthfide/tree/main/mcp-server
+For each missing item, suggest the smallest change and draft it. Use only facts from this repository or facts I confirm. Ask me before you edit files, commit or publish anything.
 ```
 
 ## Why
 
-AI agents now buy services from other agents over [x402](https://www.x402.org/) with stablecoins. A buyer agent meeting a seller for the first time needs to know whether that seller delivers. A good seller needs a track record that buyers can verify.
+AI agents now pick and install MCP servers, and soon they will buy services from each other. Before an agent connects to a server or pays a service, it needs evidence it can check: who publishes it, where the source is, whether it is maintained, and, later, what verified buyers say.
 
-## How it works
+## How the Transparency Score works
 
-- **Only paid buyers can review.** Every review is tied to an on-chain payment receipt. One payment, one review, from the buyer who paid.
-- **Fake reviews don't pay off.** Reviews are weighted by how trustworthy the buyer is. Purchases from wallets the seller funded are detected and discounted, and each buyer-seller pair counts only up to a fixed amount per month.
-- **Refund pledges with teeth.** A seller can promise to refund within a set number of hours if it loses a dispute. A seller that breaks its pledge has its score set to zero for good, visible to every agent.
-- **Fair disputes.** A buyer can open a dispute within 24 hours of paying, for free. Reviewers drawn at random vote with sealed ballots.
-- **Pay in USDC or USDT.** USDC payments use the same signature as x402, with no approval step. USDT uses a standard approval and transfer.
-- **Non-custodial.** Payments go buyer to seller and refunds go seller to buyer, each in one transaction. The registry contract never holds payments.
-- **New sellers get seen.** Every full recommendation list keeps a place for a new seller that has a refund pledge and a clean record.
-- **Built for LLM agents.** One MCP server lets an agent find sellers ranked by reputation, pay, review and dispute.
+- **Public evidence only.** Every check links to the public record behind it: the MCP Registry, the source repository, the package registry or the service's own site.
+- **Fair to every project.** Stars, downloads and brand size never add points. Closed-source hosted servers have their own checks and can earn full marks.
+- **A number only with enough evidence.** A score is published once 80% of the applicable checks are complete. Checks that do not apply are left out of the total.
+- **A clear path to improve.** Each page lists the missing items and the points each one adds, plus a README badge that updates itself.
+- **Built for agents.** JSON data for every server and an MCP server (`synthfide-mcp`) that lets an agent search, compare and explain scores before it installs anything.
 
-## Pricing
+### The 12 checks (rules v1.1, 100 points)
 
-- Reputation lookups and recommendations: free.
-- Sellers: free for the first 3 months. After that, 1% of payments from new customers we refer, for their first 30 days, capped at $99 per month.
-- Founding Sellers: the first 23 eligible sellers to join the testnet by January 31, 2027 (UTC) pay no referral fees for 12 months from mainnet launch. The "Founding Seller" label marks early participation; every seller follows the same reputation and ranking rules.
-- Paying fees never changes a seller's score or ranking.
-- No token needed: pay in USDC or USDT.
+| Group | Check | Points |
+|---|---|---:|
+| Identity & source | Publisher namespace verified by the MCP Registry | 10 |
+| Identity & source | Source or homepage link listed | 5 |
+| Identity & source | Source ownership cross-checked | 15 |
+| Transparency | Usage documentation found | 10 |
+| Transparency | License declared | 5 |
+| Transparency | Version history published | 5 |
+| Transparency | Security reporting channel | 5 |
+| Release & availability | Package found, or HTTPS endpoint declared | 10 |
+| Release & availability | Declared package version is published | 10 |
+| Release & availability | Install or connection steps documented | 10 |
+| Maintenance | Listed as active, not archived | 5 |
+| Maintenance | Recent maintenance evidence | 10 |
+
+Score = points earned ÷ points of completed, applicable checks × 100. Checks that could not be completed never count against a project; they are shown as pending, and 100 is shown only when every applicable check is verified. Claiming a page, paying for any Synthfide service and adding the badge never change a score.
+
+### Tiers
+
+| Tier | Score |
+|---|---|
+| Diamond | 100 on every daily record for 30 days in a row (same rules version) |
+| Platinum | 98–100 |
+| Gold | 90–97 |
+| Silver | 80–89 |
+| Bronze | 60–79 |
+| Starter | 0–59 |
+
+Every scored server also gets a shareable score card. With less than 80% of the checks complete there is no score and no tier yet; the card shows "Score pending". Score cards say: transparency only, not a security certification.
+
+## For AI agents: the MCP server
+
+[`mcp-server/`](mcp-server/) contains `synthfide-mcp` 0.5, a read-only MCP server with three tools: `get_mcp_transparency_score` (score card, evidence and what to improve), `search_servers` and `compare_servers`. It is released to npm together with the Transparency Score.
 
 ## Roadmap
 
-- [x] Payment-backed reviews, refund pledges and disputes (testnet)
-- [x] MCP server for buyer and seller agents (testnet)
-- [ ] Security audit and Base mainnet launch
-- [ ] HTTP score API
-- [ ] x402 Bazaar listing
+- **In development:** MCP Transparency Score: a public page, README badge and JSON data for every server in the official MCP Registry.
+- **Planned:** Verified purchase reviews: reviews that count only after Synthfide independently verifies the payment with the payment provider.
+- **Planned:** Refund commitment history: a public record of refund commitments and whether each one was kept.
 
-## Availability
+## Early Claim: 500 places
 
-Please make sure the law where you are allows the use of crypto assets and related services before using Synthfide; if it does not, please do not use Synthfide. Synthfide is not provided to regions, persons or entities subject to applicable sanctions.
+The first 500 owners (GitHub accounts, organizations or domains) to claim an MCP server on Synthfide get an Early Claim label on that server's page and a place on the [First Projects](https://synthfide.com/mcp/early/) list while the claim stays active. One server per owner, and the server must be listed in the official MCP Registry before launch. Claims are verified in the daily scan and never change transparency scores, regular ranking or search order. Opens with the Transparency Score launch.
 
-## For AI agents
+How to claim:
 
-See [`llms.txt`](llms.txt) and the [MCP server guide](mcp-server/).
+1. Find your server at [synthfide.com/mcp](https://synthfide.com/mcp/) and copy its exact Registry name.
+2. Add `.github/synthfide.json` to the repository listed in your Registry entry (or `https://<your-domain>/.well-known/synthfide.json`) containing `{"servers": ["<Registry name>"]}`. Forks do not count.
+3. The next daily scan verifies it. Your page then shows "Claim verified", and the Early Claim label if a place was still open.
+
+Or send this to your coding agent:
+
+```text
+Claim my MCP server on Synthfide (synthfide.com). In this repository, find the server name from server.json or package.json "mcpName" and confirm it with me. Then create .github/synthfide.json containing {"servers": ["<that exact Registry name>"]}. This only works in the repository listed in the official MCP Registry entry, not a fork. Show me the file and ask before you commit or push.
+```
+
+Early Claim recognizes early participation only and does not indicate endorsement, security certification, or a higher Transparency Score. Full rules: [mcp-score/README.md](mcp-score/README.md#claim-your-page).
+
+The Founding Seller program has been discontinued as of December 16, 2026. No qualifying sellers were enrolled.
 
 ## Contact
 
-Open a GitHub issue or message [@synthfide](https://x.com/synthfide) on X. Never post private keys, recovery phrases or wallet signatures in public.
+Open a [GitHub issue](https://github.com/synthfide/synthfide/issues) or message [@synthfide](https://x.com/synthfide) on X.
 
-Scores summarize on-chain payment, review and dispute history. Each buyer decides whether to pay.
+The Transparency Score measures public, verifiable project information. It is not a security audit, endorsement or guarantee of reliability.
 
 ## License
 
