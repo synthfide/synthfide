@@ -15,7 +15,7 @@ on:
         description: "Hosts to serve (space separated)"
         default: "preview.synthfide.com"
   push:
-    branches: [main, claude/project-thread-5phi28]
+    branches: [main]
     paths: ["deploy/cloudflare/**", ".github/workflows/site-cloudflare.yml"]
 
 permissions:
