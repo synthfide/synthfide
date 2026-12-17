@@ -1,11 +1,9 @@
-name: MCP Transparency Score dry run
+name: MCP Transparency Score dry run (manual, about 1 hour)
 
-# Same steps as mcp-score.yml, run from this branch: nothing is published and nothing is written
-# to the mcp-data branch. Sample cards are kept as a run artifact.
+# Same steps as mcp-score.yml, run by hand on a branch before a change to the scanner is merged:
+# nothing is published and nothing is written to the mcp-data branch. Sample cards are kept as a run artifact.
 on:
-  push:
-    branches: [claude/project-thread-16s0rb]
-    paths: ["mcp-score/**", ".github/workflows/mcp-score-dryrun.yml"]
+  workflow_dispatch:
 
 permissions:
   contents: read

@@ -1,0 +1,26 @@
+name: MCP Transparency Score tests
+
+# Unit tests and wording checks on every change (about a minute). The long audit and the dry run
+# are started by hand: mcp-score-audit.yml and mcp-score-dryrun.yml.
+on:
+  pull_request:
+    paths: ["mcp-score/**", ".github/workflows/mcp-score*.yml"]
+  push:
+    branches: ["claude/**"]
+    paths: ["mcp-score/**", ".github/workflows/mcp-score*.yml"]
+
+permissions:
+  contents: read
+
+jobs:
+  unit-tests:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Unit tests and wording checks
+        working-directory: mcp-score
+        run: pip install -q pillow fonttools brotli numpy && python -m unittest discover -s tests -v
