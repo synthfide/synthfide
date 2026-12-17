@@ -22,7 +22,8 @@ MIN_KEPT = 0.5
 TRACKED = ("url", "name", "provider", "endpoints", "signing_keys", "payees", "domain_claim")
 
 
-def snapshot(signals, registrable=C.registrable):
+def snapshot(signals, registrable=C.registrable, failed=None):
+    """Identity records by id. Ids whose record could not be built go to `failed` (never read as removed)."""
     out = {}
     for s in A.by_id(signals).values():
         try:
@@ -30,6 +31,8 @@ def snapshot(signals, registrable=C.registrable):
             rec = S.identity_record(s, ev)
         except Exception as e:  # one malformed record never stops the day's history
             print("skipped", s.get("id"), type(e).__name__, file=sys.stderr)
+            if failed is not None:
+                failed.append(s["id"])
             continue
         rec.update(rules=S.RULES_VERSION, score=ev["score"], status=ev["status"],
                    reachable=s.get("reachable"), checked_at=s.get("checked_at"), attempted_at=s.get("attempted_at"))
@@ -69,6 +72,9 @@ def diff(prev, cur, date, gone=None):
                 ev.append({"date": date, "agent": n, "type": "first_seen"})
                 continue
         changed = False
+        if p.get("url") and c.get("url") and p["url"] != c["url"]:
+            ev.append({"date": date, "agent": n, "type": "url_changed", "from": p["url"], "to": c["url"]})
+            continue  # another card under this id: compared with nothing older, its continuity starts today
         known = p.get("known") or {}
         for k in TRACKED:
             a, b = (p.get(k) if p.get(k) is not None else known.get(k)), c.get(k)
@@ -96,14 +102,20 @@ def update(hdir, signals, date=None, registrable=C.registrable):
     last = H._last_line(man)
     if last and last["date"] >= date:
         return {"date": date, "skipped": True}
-    cur = snapshot(signals, registrable)
+    failed = []
+    cur = snapshot(signals, registrable, failed)
     prev = H._read_gz(os.path.join(hdir, "latest.json.gz")) or {}
+    for n in failed:  # a record we could not build today keeps yesterday's: no change, no removal
+        if n in prev:
+            cur[n] = prev[n]
     if prev and (not cur or (len(prev) - len(cur) > 5 and len(cur) < len(prev) * MIN_KEPT)):
         # removal needs two misses in a row per card, so losing this many in one day means the scan failed
         raise SystemExit(f"only {len(cur)} of {len(prev)} agents in this scan: history not extended")
     gone = removed_ids(hdir)
     for n, c in cur.items():  # remember the last value that was determined, so unknown-then-new is still a change
         p = prev.get(n) or gone.get(n) or {}
+        if p.get("url") and c.get("url") and p["url"] != c["url"]:
+            p = {}  # another card under this id: nothing is carried over from the old one
         kn = {k: (c[k] if c.get(k) is not None else (p.get(k) if p.get(k) is not None else (p.get("known") or {}).get(k)))
               for k in TRACKED}
         c["known"] = {k: v for k, v in kn.items() if v is not None}
@@ -142,8 +154,8 @@ def context(hdir, today=None, days=30):
                 c = out[e["agent"]]
                 if e["type"] == "first_seen" and not c["first_seen"]:
                     c["first_seen"] = e["date"]
-                if e["type"] in ("first_seen", "reappeared"):
-                    c["current_since"] = e["date"]  # a card that came back starts a new period of continuity
+                if e["type"] in ("first_seen", "reappeared", "url_changed"):
+                    c["current_since"] = e["date"]  # a card that came back, or another card under this id, starts a new period
                 if e["type"] == "reappeared":
                     c["last_change"]["reappeared"] = e["date"]
                 if e["type"].endswith("_changed"):

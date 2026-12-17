@@ -1,4 +1,4 @@
-import base64, gzip, json, os, shutil, sys, tempfile, time, unittest
+import base64, gzip, json, os, shutil, sys, tempfile, time, unittest, urllib.error
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
@@ -517,7 +517,10 @@ class Review4(unittest.TestCase):
     def test_card_address_change_is_recorded(self):
         p = {"url": "https://x.com/.well-known/agent.json", "name": "A"}
         c = {"url": "https://x.com/.well-known/agent-card.json", "name": "A"}
-        self.assertEqual([e["type"] for e in AH.diff({"x.com": p}, {"x.com": c}, "2026-12-01")], ["url_changed"])
+        self.assertEqual([e["type"] for e in AH.diff({"x.com": p}, {"x.com": dict(c, name="B")}, "2026-12-01")], ["url_changed"])
+        b = B.profile(signals(v1_card()), {"first_seen": "2026-01-01", "current_since": "2026-01-01", "last_change": {}}, C.registrable,
+                      {"url": "https://agent.example.com/.well-known/agent.json"}, "2026-12-17")
+        self.assertEqual((b["continuity"]["current_since"], b["continuity"]["last_change"]["url"]), ("2026-12-17", "2026-12-17"))
 
     def test_defaults_removed_only_from_a2a_fields(self):
         c = v1_card(capabilities={"streaming": False, "extensions": [{"uri": "u", "params": {"x": [], "y": ""}}]}, myExt={"a": []})
@@ -530,6 +533,52 @@ class Review4(unittest.TestCase):
         self.assertNotEqual(A.agent_id("https://x.com/a+b.json"), A.agent_id("https://x.com/a%2Bb.json"))
         self.assertTrue(A.same_card("https://x.com/a%7Eb.json", "https://x.com/a~b.json"))
         self.assertIsNone(A.agent_id("https://%78.com/a.json"))
+
+
+class Review5(unittest.TestCase):
+    def test_claim_file_trouble_is_unknown_not_absent(self):
+        class R:
+            def __init__(self, body): self.body = body
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+            def read(self, n): return self.body[:n]
+        real_open, real_pub = SC._strict.open, SC.M.public_host
+        SC.M.public_host = lambda h: True
+        try:
+            for body, want in [(b'{"agents": [', SC.UNKNOWN), (b'{"a":1,"a":2}', SC.UNKNOWN), (b"x" * (SC.SMALL + 5), SC.UNKNOWN),
+                               (b"<!doctype html><p>hi", None), (b'"text"', SC.UNKNOWN), (b'{"agents": []}', {"agents": []})]:
+                SC._strict.open = lambda req, timeout=0, body=body: R(body)
+                self.assertEqual(SC.get_json_here("https://example.com/.well-known/synthfide.json"), want, body[:20])
+            for code, want in [(403, SC.UNKNOWN), (404, None), (410, None), (500, SC.UNKNOWN)]:
+                def boom(req, timeout=0, code=code):
+                    raise urllib.error.HTTPError(req.full_url, code, "x", {}, None)
+                SC._strict.open = boom
+                self.assertEqual(SC.get_json_here("https://example.com/.well-known/synthfide.json"), want, code)
+        finally:
+            SC._strict.open, SC.M.public_host = real_open, real_pub
+
+    def test_record_that_fails_to_build_is_kept_not_removed(self):
+        d = tempfile.mkdtemp()
+        try:
+            AH.update(d, {"h": signals(v1_card()), "o": other()}, "2026-12-01")
+            real = S.identity_record
+            S.identity_record = lambda s, ev: (_ for _ in ()).throw(RuntimeError()) if s["id"] == "agent.example.com" else real(s, ev)
+            try:
+                AH.update(d, {"h": signals(v1_card()), "o": other()}, "2026-12-02")
+            finally:
+                S.identity_record = real
+            types = [json.loads(l)["type"] for l in open(os.path.join(d, "events.jsonl"))]
+            self.assertNotIn("card_removed", types)
+        finally:
+            shutil.rmtree(d)
+
+    def test_wrong_types_get_no_defaults_removed_form(self):
+        c = v1_card(capabilities={"streaming": "", "pushNotifications": False})
+        with self.assertRaises(ValueError):
+            A._strip_defaults(c)
+        self.assertEqual(len(A.payloads(c)), 1)  # only the card as served
+        self.assertEqual(A._strip_defaults(v1_card(description=""))["name"], "Example Agent")
+        self.assertNotIn("description", A._strip_defaults(v1_card(description="")))
 
 
 if __name__ == "__main__":

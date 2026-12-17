@@ -297,37 +297,41 @@ def jcs(v):
     raise TypeError(type(v))
 
 
-SCHEMA = {  # A2A v1.0 messages whose empty fields are proto3 defaults; anything else is signed exactly as served
-    "card": {"name": None, "description": None, "supportedInterfaces": "iface", "provider": "provider", "version": None,
-             "documentationUrl": None, "capabilities": "caps", "securitySchemes": None, "securityRequirements": None,
-             "defaultInputModes": None, "defaultOutputModes": None, "skills": "skill", "iconUrl": None},
-    "iface": {"url": None, "protocolBinding": None, "tenant": None, "protocolVersion": None},
-    "provider": {"url": None, "organization": None},
-    "caps": {"streaming": None, "pushNotifications": None, "extensions": "ext", "extendedAgentCard": None},
-    "ext": {"uri": None, "description": None, "required": None},
-    "skill": {"id": None, "name": None, "description": None, "tags": None, "examples": None, "inputModes": None,
-              "outputModes": None, "securityRequirements": None},
+S_, L_, M_, B_ = "str", "list", "map", "bool"
+SCHEMA = {  # A2A v1.0 fields with their types: an empty value of the right type is a proto3 default
+    "card": {"name": S_, "description": S_, "supportedInterfaces": (L_, "iface"), "provider": (M_, "provider"), "version": S_,
+             "documentationUrl": S_, "capabilities": (M_, "caps"), "securitySchemes": M_, "securityRequirements": L_,
+             "defaultInputModes": L_, "defaultOutputModes": L_, "skills": (L_, "skill"), "iconUrl": S_},
+    "iface": {"url": S_, "protocolBinding": S_, "tenant": S_, "protocolVersion": S_},
+    "provider": {"url": S_, "organization": S_},
+    "caps": {"streaming": B_, "pushNotifications": B_, "extensions": (L_, "ext"), "extendedAgentCard": B_},
+    "ext": {"uri": S_, "description": S_, "required": B_},
+    "skill": {"id": S_, "name": S_, "description": S_, "tags": L_, "examples": L_, "inputModes": L_,
+              "outputModes": L_, "securityRequirements": L_},
 }
+_PY = {S_: str, L_: list, M_: dict, B_: bool}
+_EMPTY = {S_: "", L_: [], M_: {}}
 
 
 def _strip_defaults(v, kind="card"):
-    """Drop empty arrays, objects and strings (proto3 defaults) from the A2A fields listed in SCHEMA; keep
-    explicit false and 0, and keep unknown fields (extensions, params) exactly as served."""
-    fields = SCHEMA[kind]
-    if isinstance(v, list):
-        return [_strip_defaults(x, kind) for x in v]
+    """Drop A2A fields that hold the empty value of their own type ("" for strings, [] for lists, {} for
+    objects); booleans are always kept. Unknown fields (extensions, params) stay exactly as served. A known
+    field of the wrong type raises ValueError: such a card is only checked as served."""
     if not isinstance(v, dict):
-        return v
+        raise ValueError("not an object")
     out = {}
     for k, x in v.items():
-        if k not in fields:
+        spec = SCHEMA[kind].get(k)
+        if spec is None:
             out[k] = x
             continue
-        sub = fields[k]
-        if sub and isinstance(x, (dict, list)):
-            x = _strip_defaults(x, sub)
-        if x in ([], {}, ""):
+        typ, sub = spec if isinstance(spec, tuple) else (spec, None)
+        if not isinstance(x, _PY[typ]) or (typ != B_ and isinstance(x, bool)):
+            raise ValueError(f"{k} is not a {typ}")
+        if typ in _EMPTY and x == _EMPTY[typ]:
             continue
+        if sub:
+            x = [_strip_defaults(i, sub) for i in x] if typ == L_ else _strip_defaults(x, sub)
         out[k] = x
     return out
 
@@ -336,7 +340,11 @@ def payloads(card):
     """Byte strings a signer may have signed: the card without `signatures`, as served and with defaults removed."""
     body = {k: v for k, v in card.items() if k != "signatures"}
     seen, out = set(), []
-    for b in (_strip_defaults(body), body):
+    try:
+        stripped = [_strip_defaults(body)]
+    except ValueError:  # an A2A field of the wrong type has no defaults-removed form: only the card as served
+        stripped = []
+    for b in stripped + [body]:
         p = jcs(b).encode()
         if p not in seen:
             seen.add(p)
