@@ -46,6 +46,8 @@ const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const PHONE = /(?<![\w.:\/-])\+\d[\d -]{8,}\d(?![\w.])|(?<!\d)1[3-9]\d{9}(?!\d)/g; // international (+...) and mainland mobile numbers
 const FILLER = /^(?:n\/?a|none|null|nil|test(?:ing)?|asdf+|qwer(?:ty)?|xxx+|\.+|-+|ok|无|没有|测试)$/i;
 
+const SCHEMES = ["bearer", "basic", "digest", "token"].map((w) => [...w].map((c) => `[${c}${c.toUpperCase()}]`).join("")).join("|");
+
 /** Cut to n UTF-16 units without leaving half of a surrogate pair; lone surrogates become U+FFFD. */
 export function fit(text: string, n = Infinity): string {
   return text.slice(0, n).replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, (c, i, all) => (i === all.length - 1 && /[\uD800-\uDBFF]/.test(c) ? "" : "\uFFFD"));
@@ -56,10 +58,11 @@ export function scrub(text: string): string {
   let s = fit(text).normalize("NFC").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "");
   s = s.replace(/(\w+:\/\/)[^@/\s]*@/g, "$1").replace(/(\w+:\/\/[^\s?#]*)[?#]\S*/g, "$1"); // URL credentials, query strings
   s = s.replace(/^([ \t]*(?:proxy-)?(?:authorization|cookie|set-cookie|x-api-key|api-key)[ \t]*:)[^\n]*/gim, "$1 [redacted]"); // whole header lines
-  // auth schemes in any case; the value must look like a credential (a digit or symbol, mixed case, or long), so
-  // ordinary words after them ("basic search", "token limits") stay readable
-  s = s.replace(/\b([Bb]earer|BEARER|[Bb]asic|BASIC|[Dd]igest|DIGEST|[Tt]oken|TOKEN)\s+(?=[A-Za-z0-9._~+\/=-]*(?:[0-9._~+\/=-]|[a-z][A-Z])|[A-Za-z0-9._~+\/=-]{20})[A-Za-z0-9._~+\/=-]{6,}/g, "$1 [redacted]");
-  s = s.replace(/((?:token|key|secret|password|passwd|pwd|auth|bearer|cookie|session)["']?\s*[:=]\s*["']?)[^\s"',;]+/gi, "$1[redacted]");
+  // a value after a sensitive key goes whole, scheme included ("token: Bearer …", "api_key=Basic …")
+  s = s.replace(/((?:token|key|secret|password|passwd|pwd|auth|bearer|cookie|session)["']?\s*[:=]\s*["']?)(?:(?:bearer|basic|digest|token)\s+)?[^\s"',;]+/gi, "$1[redacted]");
+  // in running text, a scheme in any case followed by something that looks like a credential: a digit or symbol,
+  // upper and lower case letters in 12 or more, or 20 or more; ordinary words ("basic search") stay readable
+  s = s.replace(new RegExp(`\\b(${SCHEMES})\\s+(?=[\\w.~+/=-]*[0-9._~+/=-]|(?=[A-Za-z]*[a-z])(?=[A-Za-z]*[A-Z])[A-Za-z]{12}|[\\w.~+/=-]{20})[\\w.~+/=-]{6,}`, "g"), "$1 [redacted]");
   for (const re of SECRET) s = s.replace(re, "[redacted]");
   s = s.replace(EMAIL, "[email]").replace(PHONE, "[number]");
   return trimWs(s.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n"));
