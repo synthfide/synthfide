@@ -1,12 +1,12 @@
 name: MCP Transparency Score
 
 # Scans the official MCP Registry and rebuilds synthfide.com/mcp/.
-# Runs daily and deploys the whole site (main site + /mcp/) to GitHub Pages.
+# Runs daily and builds the whole site (main site + /mcp/); site-cloudflare.yml publishes it to Cloudflare.
 on:
   workflow_dispatch:
     inputs:
       deploy:
-        description: "Deploy to GitHub Pages"
+        description: "Publish (to Cloudflare, through site-cloudflare.yml)"
         type: boolean
         default: true
       budget:
@@ -203,8 +203,6 @@ jobs:
           NODE_PATH=/tmp/pw/node_modules THREE_DIR=/tmp/pw/node_modules/three node mcp-score/render_cards.mjs /tmp/verify/scenes.json
           python mcp-score/verify_cards.py golden /tmp/verify
           du -sh _site _site/mcp/card
-          size=$(du -sb _site | cut -f1)
-          [ "$size" -lt 950000000 ] || { echo "site is $size bytes: over the safety limit below the 1 GB GitHub Pages limit"; exit 1; }
       - name: Save rendered cards
         if: always()
         uses: actions/cache/save@v4
@@ -225,13 +223,3 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.deploy }}
         with:
           path: _site
-  deploy:
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.deploy }}
-    needs: scan
-    runs-on: ubuntu-latest
-    environment:
-      name: github-pages
-      url: ${{ steps.deployment.outputs.page_url }}
-    steps:
-      - id: deployment
-        uses: actions/deploy-pages@v4
