@@ -31,7 +31,7 @@ describe("scrub", () => {
       .toBe("key [redacted] and [redacted] fail\nmail me [email] or [number] / [number]\nsee https://x.io/a now");
   });
   it("removes a whole line that carries a credential, whatever its form (GPT-6.3 review cases)", () => {
-    const R = "[line removed: it looked like a credential]";
+    const R = "[removed: it looked like a credential]";
     const leaks = [
       '{"password":"one\\" twoXYZ"}', "pwd='one'' twoXYZ'", 'token: Bearer "one twoXYZ"', 'Bearer "abcdef1 twoXYZ"', "password=abc'defXYZ",
       "password=,twoXYZ", 'key: password="one twoXYZ"', '{"Authorization":"Basic dTpw"}', 'curl -H "Cookie: sid=abc; id=twoXYZ"',
@@ -43,26 +43,32 @@ describe("scrub", () => {
       "accessKeyId=Demo123", "secretAccessKey=Demo123", "密码：Demo123", "密钥：abc123", "助记词：apple banana", "my password is Demo123", "密码是 Demo123",
       "otp=123456", "验证码：123456", "%22password%22%3A%22Demo123%22", '{\\"password\\":\\"MyPass123\\"}',
     ];
-    for (const l of leaks) expect(scrub(`search is slow\n${l}\nthanks`), l).toBe(`search is slow\n${R}\nthanks`);
+    for (const l of leaks) expect(scrub(`search is slow\n${l}\n\nthanks`), l).toBe(`search is slow\n${R}\n\nthanks`);
     // continuation lines go with the removed line: an open quote, a YAML block, a folded header
-    expect(scrub('before\npassword="one\ntwoXYZ"\nafter')).toBe(`before\n${R}\nafter`);
-    expect(scrub("before\npassword: |\n  twoXYZ\nafter")).toBe(`before\n${R}\nafter`);
-    expect(scrub("before\npassword: |\n  first\n\n  twoXYZ\nafter")).toBe(`before\n${R}\nafter`);
-    expect(scrub('before\npassword="first\nit\'s still secret\nDemo123\n"\nafter')).toBe(`before\n${R}\nafter`);
-    expect(scrub("before\npassword: 'it's\nsecretPart'\nafter")).toBe(`before\n${R}\nafter`);
-    expect(scrub("before\npassword is 'Demo123\nsecretPart'\nafter")).toBe(`before\n${R}\nafter`);
-    expect(scrub("before\npassword: 'one\ntwo\\' three\nsecretPart'\nafter")).toBe(`before\n${R}\nafter`);
+    expect(scrub('before\npassword="one\ntwoXYZ"\n\nafter')).toBe(`before\n${R}\n\nafter`);
+    expect(scrub("before\npassword: |\n  twoXYZ\n\nafter")).toBe(`before\n${R}\n\nafter`);
+    expect(scrub("before\npassword: |\n  first\n\n  twoXYZ\n\nafter")).toBe(`before\n${R}\n\nafter`);
+    expect(scrub('before\npassword="first\nit\'s still secret\nDemo123\n"\n\nafter')).toBe(`before\n${R}\n\nafter`);
+    expect(scrub("before\npassword: 'it's\nsecretPart'\n\nafter")).toBe(`before\n${R}\n\nafter`);
+    expect(scrub("before\npassword is 'Demo123\nsecretPart'\n\nafter")).toBe(`before\n${R}\n\nafter`);
+    expect(scrub("before\npassword: 'one\ntwo\\' three\nsecretPart'\n\nafter")).toBe(`before\n${R}\n\nafter`);
     // quote tracking reads each character (GPT-6.3 review)
     expect(quoteAfter(`password='abc"`, "")).toBe("'");
     expect(quoteAfter(`x\\\\"`, '"')).toBe("");          // an even run of backslashes leaves the quote unescaped
     expect(quoteAfter("ab''cd", "'")).toBe("'");           // a doubled quote stays inside
     expect(quoteAfter(`end" then "again`, '"')).toBe('"'); // closed, then opened again on the same line
     expect(quoteAfter("it's fine", "")).toBe("");
-    expect(scrub(`before\npassword='abc"\nsecretPart"\nstill'\nafter`)).toBe(`before\n${R}\nafter`);
-    expect(scrub(`before\npassword: x\n  more: "open\nsecretPart"\nafter`)).toBe(`before\n${R}\nafter`);
-    expect(scrub(`before\npassword="a" b="c\nsecretPart"\nafter`)).toBe(`before\n${R}\nafter`);
-    expect(scrub(`before\npassword="x\\\\"\nafter`)).toBe(`before\n${R}\nafter`);
-    expect(scrub("before\nAuthorization: Bearer\n twoXYZ\nafter")).toBe(`before\n${R}\nafter`);
+    expect(scrub(`before\npassword='abc"\nsecretPart"\nstill'\n\nafter`)).toBe(`before\n${R}\n\nafter`);
+    expect(scrub(`before\npassword: x\n  more: "open\nsecretPart"\n\nafter`)).toBe(`before\n${R}\n\nafter`);
+    expect(scrub(`before\npassword="a" b="c\nsecretPart"\n\nafter`)).toBe(`before\n${R}\n\nafter`);
+    expect(scrub(`before\npassword="x\\\\"\n\nafter`)).toBe(`before\n${R}\n\nafter`);
+    // a credential takes the rest of its paragraph with it (GPT-6.3 review, round 15)
+    for (const c of ["password=%22abc\nDemo123%22", "password=\nDemo123", "password=abc\\\nDemo123", "password=`abc\nDemo123`", "password=“abc\nDemo123”",
+      "password:\n \u00a0Demo123", `users' password="ab' cd\nDemo123"`, "pin=1234", "PASSWORD IS Demo123"])
+      expect(scrub(`before\n\n${c}\n\nafter`), c).toBe(`before\n\n${R}\n\nafter`);
+    expect(scrub("see https://x/?a=1&b=\"Demo123\" ok")).toBe("see https://x/ ok");
+    expect(scrub("mail abc%40example%2Ecom")).toBe("mail [email]");
+    expect(scrub("before\nAuthorization: Bearer\n twoXYZ\n\nafter")).toBe(`before\n${R}\n\nafter`);
     // a private key block goes whole, its short last line too
     expect(scrub("secret=-----BEGIN PRIVATE KEY-----\nBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\nYWJjZA==\n-----END PRIVATE KEY-----\nok")).not.toMatch(/YWJjZA|BBBB|PRIVATE/);
   });
@@ -81,6 +87,12 @@ describe("scrub", () => {
   it("keeps ordinary sentences about tokens, keys and basic features", () => {
     for (const t of ["basic search misses token limits", "Basic Settings page", "Token Usage is shown twice", "it's a bypass: the keyboard shortcut", "The pin icon is blurry", "The token is missing after login.", "密码是错的，登录不了", "my password was rejected", "the token count is wrong for this key", "API key setup docs are unclear", "Session pages load slowly"])
       expect(scrub(t)).toBe(t);
+  });
+  it("stays fast on the longest input it accepts, however it is built", () => {
+    for (const unit of ["%40", "a@", "a.", "?a=", "token ", "+1 ", "https://", "x@y.", '\\"', "password=\n", "'a", "\u00a0 "]) {
+      const t0 = performance.now(); scrub(unit.repeat(4000).slice(0, 4000));
+      expect(performance.now() - t0, unit).toBeLessThan(150);
+    }
   });
   it("gives the same result when run twice", () => {
     for (const t of ["password=x\nok a@b.co", "https://u:p@x.io/a?q=1 +86 138 0013 8000", "plain text"]) expect(scrub(scrub(t))).toBe(scrub(t));

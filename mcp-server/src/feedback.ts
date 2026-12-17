@@ -42,7 +42,7 @@ const SECRET = [
   /\b(?:0x)?[0-9a-fA-F]{64}\b/g, // raw private keys
   /\b[A-Za-z0-9+/_-]{40,}={0,2}/g, // any other long opaque string
 ];
-const EMAIL = /[^\s@<>()[\]"'`,;:]+(?:@|%40)[^\s@<>()[\]"'`,;:/]+\.[^\s@<>()[\]"'`,;:/.]{2,}/gu;
+const EMAIL = /[^\s@<>()[\]"'`,;:]+@[^\s@<>()[\]"'`,;:/]+\.[^\s@<>()[\]"'`,;:/.]{2,}/gu;
 // international (+...) and mainland mobile numbers, also written in groups or with brackets
 // also North American numbers without the country code and mainland landlines (010-12345678)
 const PHONE = /(?<![\w.\/-])\+\d[\d ().-]{7,}\d(?!\w|\.\d)|(?<!\d)1[3-9]\d[ .-]?\d{4}[ .-]?\d{4}(?!\d)|(?<![\w-])(?:\(\d{3}\)\s?|\d{3}[-.])\d{3}[-.]\d{4}(?![\w-])|(?<![\w-])0\d{2,3}-\d{7,8}(?![\w-])/g;
@@ -50,7 +50,7 @@ const FILLER = /^(?:n\/?a|none|null|nil|test(?:ing)?|asdf+|qwer(?:ty)?|xxx+|\.+|
 
 // A line that looks like it carries a credential is removed whole, with any lines that continue it (indented, or
 // inside a quote it opened). Rules that try to find where a secret ends inside a line always miss a form.
-const KEYWORD = String.raw`(?:pass(?:word|phrase|wd)?|pwd|secrets?|(?:access|refresh|auth|api|id|session)?[_ -]?tokens?(?:[_ -]?id)?|api[_ -]?keys?|private[_ -]?keys?|client[_ -]?secret|auth(?:orization)?|credentials?|cookies?|session(?:[_ -]?id)?|mnemonic|seed[_ -]?phrase|otp|passcode|x-[a-z-]*(?:key|token|auth))`;
+const KEYWORD = String.raw`(?:pass(?:word|phrase|wd)?|pwd|secrets?|(?:access|refresh|auth|api|id|session)?[_ -]?tokens?(?:[_ -]?id)?|api[_ -]?keys?|private[_ -]?keys?|client[_ -]?secret|auth(?:orization)?|credentials?|cookies?|session(?:[_ -]?id)?|mnemonic|seed[_ -]?phrase|otp|pin|passcode|x-[a-z-]*(?:key|token|auth))`;
 const KEY_LINE = new RegExp(String.raw`(?:^|[^a-z0-9])${KEYWORD}["'”’\\\]\s]*(?:[:=：]|%3d)|--${KEYWORD}[\s=]`, "i");
 // an auth scheme in any case, then a value that looks like a credential: a digit or symbol, a lower-case letter
 // followed by a capital (as in base64), or 20 characters or more. "Basic search" and "token limits" stay.
@@ -61,38 +61,43 @@ const OTHER_LINES = [
   /\b[A-Z0-9_]*(?:PASSWORD|PASSWD|PWD|SECRET|TOKEN|KEY|CREDENTIALS?)[A-Z0-9_]*\s*=/,          // environment variables
   /\b[a-z]+(?:[A-Z][a-z]*)*(?:Key|Secret|Token|Password|Passwd|Credentials?)(?:[A-Z][a-z]*)*["'\\\]\s]*[:=]/, // accessKeyId=, secretAccessKey:
   /(?:密码|口令|密钥|私钥|助记词|验证码|令牌|动态码)\s*(?:[:：=]|(?:是|为)\s*[\x21-\x7e]{4,})/,              // 密码：…, 密码是 Demo123 (not 密码是错的)
-  new RegExp(String.raw`\b(?:${["password", "passcode", "passphrase", "pin", "otp", "token", "api key", "secret"].map(ci).join("|")})\s+(?:is|was|=)\s+["']?(?=\S*(?:\d|[a-z][A-Z]|[^\w\s"'.,!?]))\S{4,}`), // "my password is Demo123", not "the token is missing"
+  new RegExp(String.raw`\b(?:${["password", "passcode", "passphrase", "pin", "otp", "token", "api key", "secret"].map(ci).join("|")})\s+(?:${ci("is")}|${ci("was")}|=)\s+["']?(?=\S*(?:\d|[a-z][A-Z]|[^\w\s"'.,!?]))\S{4,}`), // "my password is Demo123", not "the token is missing"
   /\b(?:mysql|mariadb|mongo\w*|psql|redis-cli)\b.*\s-(?:p\S|a\s+\S)/i,                                 // mysql -pX, redis-cli -a X
   /(?:^|\s)(?:-u|--user)[\s=]*[^\s:]+:\S/,                                                             // curl -u user:pass
 ];
 const decoded = (line: string) => line.replace(/%([0-9a-f]{2})/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16)));
 const credentialLine = (line: string) => [line, decoded(line)].some((l) => KEY_LINE.test(l) || SCHEME_LINE.test(l) || OTHER_LINES.some((re) => re.test(l)));
-const REMOVED = "[line removed: it looked like a credential]";
+const REMOVED = "[removed: it looked like a credential]";
 
 /** Which quote is still open at the end of a line, reading it character by character from `open`: a backslash escapes
- * the next character, '' inside single quotes is a quote, and an apostrophe between letters (it's) is not a quote. */
+ * the next character, '' inside single quotes is a quote, an apostrophe between letters (it's) is not a quote, and one after a letter (users') never opens one. */
 export function quoteAfter(line: string, open: string): string {
   const letter = (c: string | undefined) => !!c && /\p{L}/u.test(c);
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
     if (c === "\\") { i++; continue; }
     if (c !== '"' && c !== "'") continue;
-    if (c === "'" && letter(line[i - 1]) && letter(line[i + 1])) continue;     // it's
+    if (c === "'" && letter(line[i - 1]) && (letter(line[i + 1]) || !open)) continue; // it's, users' (never opens)
     if (!open) open = c;
     else if (c === open) { if (c === "'" && line[i + 1] === "'") { i++; continue; } open = ""; }
   }
   return open;
 }
 
+/** Removes from a line that looks like it carries a credential to the end of its paragraph (the next blank line),
+ * then any indented lines and any quote still open. Erring on the side of removing more: a value can go on in many
+ * ways (an empty first line, a trailing backslash, a quote of any kind), and a report rarely needs that paragraph. */
 function dropCredentialLines(text: string): string {
   const out: string[] = [];
-  let open = "", block = false;
+  let open = "", state: "keep" | "para" | "block" = "keep";
   for (const line of text.split("\n")) {
-    // still inside a quote a removed line opened, or an indented line (folded header, YAML block) under it
-    if (open || (block && (/^[ \t]+\S/.test(line) || !line.trim()))) { open = quoteAfter(line, open); continue; }
-    block = false;
+    const blank = !line.trim();
+    if (open) { open = quoteAfter(line, open); continue; }
+    if (state === "para") { if (!blank) { open = quoteAfter(line, open); continue; } state = "block"; out.push(line); continue; }
+    if (state === "block" && (blank || /^\s+\S/u.test(line))) { open = quoteAfter(line, open); continue; }
+    state = "keep";
     if (line === REMOVED || !credentialLine(line)) { out.push(line); continue; }
-    out.push(REMOVED); block = true;
+    out.push(REMOVED); state = "para";
     open = quoteAfter(line, "");
   }
   return out.join("\n");
@@ -109,7 +114,8 @@ export function scrub(text: string): string {
   s = s.replace(PEM, REMOVED);                                                // whole PEM blocks first
   s = dropCredentialLines(s);
   s = s.replace(/((?:\w+:)?\/\/)[^\s/]*@/g, "$1");                                  // URL credentials, also without a scheme
-  s = s.replace(/(\S*?)[?#][^\s"'<>]*=[^\s"'<>]*/g, "$1").replace(/(\/[^\s?#"'<>]*)[?#][^\s"'<>]+/g, "$1"); // query strings and fragments
+  s = s.replace(/%40/gi, "@").replace(/%2e/gi, ".");                              // encoded e-mail addresses
+  s = s.replace(/(\S*?)[?#][^\s<>]*=[^\s<>]*/g, "$1").replace(/(\/[^\s?#"'<>]*)[?#][^\s"'<>]+/g, "$1"); // query strings and fragments
   for (const re of SECRET) s = s.replace(re, "[redacted]");
   s = s.replace(EMAIL, "[email]").replace(PHONE, "[number]");
   return trimWs(s.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n"));
