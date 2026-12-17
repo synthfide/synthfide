@@ -113,7 +113,7 @@ const found = [];
 (function visit(n) {
   if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "it" &&
       n.arguments.length && ts.isStringLiteralLike(n.arguments[0]) && n.arguments[0].text === title)
-    found.push([sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1, sf.getLineAndCharacterOfPosition(n.getEnd()).line + 1]);
+    found.push([n.getStart(sf), n.getEnd()].map(p => { const q = sf.getLineAndCharacterOfPosition(p); return [q.line + 1, q.character + 1]; }));
   ts.forEachChild(n, visit);
 })(sf);
 const ok = found.length === 1 && !sf.parseDiagnostics.length;
@@ -122,7 +122,7 @@ process.stdout.write(JSON.stringify(ok ? found[0] : null));
 
 
 def it_span(src, title):
-    """First and last line (1-based) of the it("title", ...) call in a vitest file, from the TypeScript
+    """Start and end (line, column), 1-based, of the it("title", ...) call in a vitest file, from the TypeScript
     syntax tree (so strings, comments and regular expressions are read as the compiler reads them).
     None when the file does not parse, the title is not found or is found twice: never a fail then."""
     ts = os.path.join(ROOT, "mcp-server", "node_modules", "typescript")
@@ -131,7 +131,7 @@ def it_span(src, title):
     try:
         r = subprocess.run(["node", "-e", SPAN_JS, ts, f.name, title], capture_output=True, text=True, timeout=120)
         span = json.loads(r.stdout) if r.returncode == 0 and r.stdout else None
-        return tuple(span) if span else None
+        return tuple(tuple(x) for x in span) if span else None
     finally:
         os.remove(f.name)
 
@@ -144,9 +144,13 @@ def vitest_result(statuses, msgs, span=None, file="agents.test.ts"):
     if statuses == {"passed"}:
         return "pass", ""
 
-    def inside(m):
-        at = re.search(re.escape(file) + r":(\d+):\d+", m)
-        return bool(span and at and span[0] <= int(at.group(1)) <= span[1])
+    def inside(m):  # the failing line and column lie within the test's own call
+        at = re.search(re.escape(file) + r":(\d+):(\d+)", m)
+        if not span or not at:
+            return False
+        a, b = ((x, 1) if isinstance(x, int) else x for x in span)  # a span of whole lines covers every column
+        b = (b[0], 10 ** 9) if isinstance(span[1], int) else b
+        return a <= (int(at.group(1)), int(at.group(2))) <= b
     if "failed" in statuses:
         return ("fail" if msgs and all(m.startswith("AssertionError") and inside(m) for m in msgs) else "error"), msg
     return "skipped", msg

@@ -436,7 +436,9 @@ class Evidence(unittest.TestCase):
             try:
                 for n, a1 in enumerate(days, 1):
                     sig = keep(day(n))
-                    if a1 is not None:
+                    if isinstance(a1, dict) and "extra" in a1:  # readings of more than one target that day
+                        sig.update(a1["extra"])
+                    elif a1 is not None:
                         sig["a1.example.org"] = a1
                     AH.update(d, sig, f"2026-12-0{n}")
                 ev = [json.loads(l) for l in open(os.path.join(d, "events.jsonl"))]
@@ -481,6 +483,14 @@ class Evidence(unittest.TestCase):
         self.assertEqual((latest["a1.example.org"]["checked_at"], latest["a1.example.org"]["attempted_at"],
                           latest["a1.example.org"]["reachable"]), (day(1), day(3), False))
         removed, _ = run([c1, old, lost, SC.merge(old, ans(404, day(4)))])
+        self.assertEqual(removed, [])
+        # G12-01: the same card is also reached through a seed with its exact URL. On D3 the host's cache is lost
+        # and its check answers 503 while the seed's D1 reading is still cached: the D3 attempt is recorded anyway
+        seed = dict(c1, target=u)
+        d3 = {"extra": {"a1.example.org": lost, u: seed}}
+        removed, latest = run([c1, old, d3])
+        self.assertEqual((latest["a1.example.org"]["attempted_at"], latest["a1.example.org"]["reachable"]), (day(3), False))
+        removed, _ = run([c1, old, d3, SC.merge(old, ans(404, day(4)))])
         self.assertEqual(removed, [])
         # a replacement card read on D1 but attempted on D4 is not a reading after D3
         repl = dict(signals(v1_card(name="N9"), host="a1.example.org", target="a1.example.org", id=None,
@@ -920,14 +930,22 @@ class ReplayRules(unittest.TestCase):
         import replay as RP
         src = 'describe("x", () => {\n  beforeEach(() => {\n    expect(1).toBe(2);\n  });\n  it("t", () => {\n    expect(1).toBe(3);\n  });\n});\n'
         span = RP.it_span(src, "t")
-        self.assertEqual(span, (5, 7))
+        lines = lambda sp: sp and tuple(x if isinstance(x, int) else x[0] for x in sp)  # noqa: E731
+        self.assertEqual(lines(span), (5, 7))
         one_line = 'describe("x", () => {\n  it("t", () => { expect(true).toBe(true) });\n  beforeEach(() => {\n    expect(1).toBe(2);\n  });\n});\n'
-        self.assertEqual(RP.it_span(one_line, "t"), (2, 2))  # G10-03: the hook after a one-line test is not part of it
+        self.assertEqual(lines(RP.it_span(one_line, "t")), (2, 2))  # G10-03: the hook after a one-line test is not part of it
         self.assertEqual(RP.vitest_result({"failed"}, ["AssertionError: expected 1 to be 2\n    at /x/mcp-server/test/agents.test.ts:4:15"],
                                           RP.it_span(one_line, "t"))[0], "error")
         self.assertIsNone(RP.it_span('it("t", () => {\n  expect(1)', "t"))  # never closes: no span, never a fail
         regex = 'describe("x", () => {\n  it("t", () => { void /"/; });\n  beforeEach(() => {\n    void /"/;\n    expect(1).toBe(2);\n  });\n});\n'
-        self.assertEqual(RP.it_span(regex, "t"), (2, 2))  # G11-02: a quote inside a regular expression is not a string
+        self.assertEqual(lines(RP.it_span(regex, "t")), (2, 2))  # G11-02: a quote inside a regular expression is not a string
+        same = 'describe("x", () => {\n  it("t", () => { expect(1).toBe(3); }); beforeEach(() => { expect(1).toBe(2); });\n});\n'
+        row = same.split("\n")[1]
+        col = lambda k: row.index("expect", k) + 1  # noqa: E731
+        stack = lambda c: f"AssertionError: x\n    at /x/mcp-server/test/agents.test.ts:2:{c}"  # noqa: E731
+        sp = RP.it_span(same, "t")
+        self.assertEqual(RP.vitest_result({"failed"}, [stack(col(0))], sp)[0], "fail")  # inside the test, same line
+        self.assertEqual(RP.vitest_result({"failed"}, [stack(col(row.index("beforeEach")))], sp)[0], "error")  # G12-02: the hook on that line
         at = lambda n: f"\n    at /x/mcp-server/test/agents.test.ts:{n}:15"  # noqa: E731
         cases = {"AssertionError: expected 1 to be 3" + at(6): "fail",
                  "AssertionError: expected 1 to be 2" + at(3): "error",  # the expect in beforeEach
