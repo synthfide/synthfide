@@ -38,13 +38,17 @@ describe("scrub", () => {
       'auth: Digest username="u", response="twoXYZ"', "auth=ApiKey twoXYZ", "session_id=twoXYZ", "passphrase=twoXYZ", "token_id=twoXYZ",
       "Bearer abcdefgh", "Bearer abc123!twoXYZ", "--password twoXYZ", "password=“one twoXYZ”", "password：twoXYZ", "password%3DtwoXYZ",
       'password: ["one","twoXYZ"]', "X-Auth-Token: twoXYZ", 'seen bEaReR ABCdefghijkl in the log', "BASIC dXNlcjpwYXNz1",
-      "API key: twoXYZ", 'config["password"] = "twoXYZ"', "Basic YWJjOmRl", "curl -u admin:MyPass123 https://example.com", '{\\"password\\":\\"MyPass123\\"}',
+      "API key: twoXYZ", 'config["password"] = "twoXYZ"', "Basic YWJjOmRl", "curl -u admin:MyPass123 https://example.com",
+      "curl -ualice:Demo123 https://example.com", "mysql -uroot -pDemo123", "redis-cli -a Demo123", "PGPASSWORD=Demo123", "MYSQL_PWD=Demo123",
+      "accessKeyId=Demo123", "secretAccessKey=Demo123", "密码：Demo123", "密钥：abc123", "助记词：apple banana", "my password is Demo123", "密码是 Demo123",
+      "otp=123456", "验证码：123456", "%22password%22%3A%22Demo123%22", '{\\"password\\":\\"MyPass123\\"}',
     ];
     for (const l of leaks) expect(scrub(`search is slow\n${l}\nthanks`), l).toBe(`search is slow\n${R}\nthanks`);
     // continuation lines go with the removed line: an open quote, a YAML block, a folded header
     expect(scrub('before\npassword="one\ntwoXYZ"\nafter')).toBe(`before\n${R}\nafter`);
     expect(scrub("before\npassword: |\n  twoXYZ\nafter")).toBe(`before\n${R}\nafter`);
     expect(scrub("before\npassword: |\n  first\n\n  twoXYZ\nafter")).toBe(`before\n${R}\nafter`);
+    expect(scrub('before\npassword="first\nit\'s still secret\nDemo123\n"\nafter')).toBe(`before\n${R}\nafter`);
     expect(scrub("before\nAuthorization: Bearer\n twoXYZ\nafter")).toBe(`before\n${R}\nafter`);
     // a private key block goes whole, its short last line too
     expect(scrub("secret=-----BEGIN PRIVATE KEY-----\nBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\nYWJjZA==\n-----END PRIVATE KEY-----\nok")).not.toMatch(/YWJjZA|BBBB|PRIVATE/);
@@ -57,9 +61,12 @@ describe("scrub", () => {
     expect(scrub("call +1 (415) 555-0123")).toBe("call [number]");
     expect(scrub("call +14155550123.")).toBe("call [number].");
     expect(scrub("tel:+14155552671")).toBe("tel:[number]");
+    for (const [i, o] of [["/reset?abc123secret ok", "/reset ok"], ["key " + ["sk", "live", "1234567890abcdefghijklmn"].join("_"), "key [redacted]"], ["call (415) 555-0123", "call [number]"],
+      ["tel:415-555-0123", "tel:[number]"], ["office 010-12345678 or 021-12345678", "office [number] or [number]"], ["cell 138.1234.5678", "cell [number]"],
+      ["mail alice%40example.com", "mail [email]"], ["released 2026-12-17, v1.2.3, 12 of 30 checks", "released 2026-12-17, v1.2.3, 12 of 30 checks"]]) expect(scrub(i)).toBe(o);
   });
   it("keeps ordinary sentences about tokens, keys and basic features", () => {
-    for (const t of ["basic search misses token limits", "Basic Settings page", "Token Usage is shown twice", "the token count is wrong for this key", "API key setup docs are unclear", "Session pages load slowly"])
+    for (const t of ["basic search misses token limits", "Basic Settings page", "Token Usage is shown twice", "it's a bypass: the keyboard shortcut", "The pin icon is blurry", "the token count is wrong for this key", "API key setup docs are unclear", "Session pages load slowly"])
       expect(scrub(t)).toBe(t);
   });
   it("gives the same result when run twice", () => {

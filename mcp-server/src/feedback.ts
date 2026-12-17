@@ -37,38 +37,51 @@ export type Input = Partial<Record<"message" | "kind" | "impact" | "tool" | "vot
 
 const PEM = /-----BEGIN [A-Z ]*PRIVATE KEY-----[^]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
 const SECRET = [
-  /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}/g, /\bgh[pousr]_[A-Za-z0-9]{20,}/g, /\bgithub_pat_[A-Za-z0-9_]{20,}/g, /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
+  /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}/g, /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}/g, /\bgh[pousr]_[A-Za-z0-9]{20,}/g, /\bgithub_pat_[A-Za-z0-9_]{20,}/g, /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
   /\bAKIA[0-9A-Z]{16}\b/g, /\bAIza[0-9A-Za-z_-]{30,}/g, /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g, // JWT
   /\b(?:0x)?[0-9a-fA-F]{64}\b/g, // raw private keys
   /\b[A-Za-z0-9+/_-]{40,}={0,2}/g, // any other long opaque string
 ];
-const EMAIL = /[^\s@<>()[\]"'`,;:]+@[^\s@<>()[\]"'`,;:/]+\.[^\s@<>()[\]"'`,;:/.]{2,}/gu;
+const EMAIL = /[^\s@<>()[\]"'`,;:]+(?:@|%40)[^\s@<>()[\]"'`,;:/]+\.[^\s@<>()[\]"'`,;:/.]{2,}/gu;
 // international (+...) and mainland mobile numbers, also written in groups or with brackets
-const PHONE = /(?<![\w.\/-])\+\d[\d ().-]{7,}\d(?!\w|\.\d)|(?<!\d)1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?!\d)/g;
+// also North American numbers without the country code and mainland landlines (010-12345678)
+const PHONE = /(?<![\w.\/-])\+\d[\d ().-]{7,}\d(?!\w|\.\d)|(?<!\d)1[3-9]\d[ .-]?\d{4}[ .-]?\d{4}(?!\d)|(?<![\w-])(?:\(\d{3}\)\s?|\d{3}[-.])\d{3}[-.]\d{4}(?![\w-])|(?<![\w-])0\d{2,3}-\d{7,8}(?![\w-])/g;
 const FILLER = /^(?:n\/?a|none|null|nil|test(?:ing)?|asdf+|qwer(?:ty)?|xxx+|\.+|-+|ok|无|没有|测试)$/i;
 
 // A line that looks like it carries a credential is removed whole, with any lines that continue it (indented, or
 // inside a quote it opened). Rules that try to find where a secret ends inside a line always miss a form.
-const KEYWORD = String.raw`(?:pass(?:word|phrase|wd)?|pwd|secrets?|(?:access|refresh|auth|api|id|session)?[_ -]?tokens?(?:[_ -]?id)?|api[_ -]?keys?|private[_ -]?keys?|client[_ -]?secret|auth(?:orization)?|credentials?|cookies?|session(?:[_ -]?id)?|mnemonic|seed[_ -]?phrase|x-[a-z-]*(?:key|token|auth))`;
-const KEY_LINE = new RegExp(String.raw`(?:^|[^a-z0-9])${KEYWORD}["'”’\\\]\s]*(?:[:=：]|%3d)|--${KEYWORD}[\s=]|(?:^|\s)(?:-u|--user)[\s=]+\S+:\S`, "i");
+const KEYWORD = String.raw`(?:pass(?:word|phrase|wd)?|pwd|secrets?|(?:access|refresh|auth|api|id|session)?[_ -]?tokens?(?:[_ -]?id)?|api[_ -]?keys?|private[_ -]?keys?|client[_ -]?secret|auth(?:orization)?|credentials?|cookies?|session(?:[_ -]?id)?|mnemonic|seed[_ -]?phrase|otp|passcode|x-[a-z-]*(?:key|token|auth))`;
+const KEY_LINE = new RegExp(String.raw`(?:^|[^a-z0-9])${KEYWORD}["'”’\\\]\s]*(?:[:=：]|%3d)|--${KEYWORD}[\s=]`, "i");
 // an auth scheme in any case, then a value that looks like a credential: a digit or symbol, a lower-case letter
 // followed by a capital (as in base64), or 20 characters or more. "Basic search" and "token limits" stay.
 const ci = (w: string) => [...w].map((c) => `[${c}${c.toUpperCase()}]`).join("");
 const SCHEME_LINE = new RegExp(String.raw`\b(?:${["bearer", "basic", "digest", "token", "apikey"].map(ci).join("|")})\s+["']?(?=\S*(?:[0-9._~+/=!-]|[a-z][A-Z])|\S{20})\S{6,}`);
-const credentialLine = (line: string) => KEY_LINE.test(line) || SCHEME_LINE.test(line) || /\b(?:bearer|digest|apikey)\s+\S{6,}/i.test(line);
+const OTHER_LINES = [
+  /\b(?:bearer|digest|apikey)\s+\S{6,}/i,
+  /\b[A-Z0-9_]*(?:PASSWORD|PASSWD|PWD|SECRET|TOKEN|KEY|CREDENTIALS?)[A-Z0-9_]*\s*=/,          // environment variables
+  /\b[a-z]+(?:[A-Z][a-z]*)*(?:Key|Secret|Token|Password|Passwd|Credentials?)(?:[A-Z][a-z]*)*["'\\\]\s]*[:=]/, // accessKeyId=, secretAccessKey:
+  /(?:密码|口令|密钥|私钥|助记词|验证码|令牌|动态码)\s*(?:[:：=]|是|为)/,
+  /\b(?:password|passcode|passphrase|pin|otp|token|api key|secret)\s+(?:is|was|=)\s+\S/i,             // "my password is …"
+  /\b(?:mysql|mariadb|mongo\w*|psql|redis-cli)\b.*\s-(?:p\S|a\s+\S)/i,                                 // mysql -pX, redis-cli -a X
+  /(?:^|\s)(?:-u|--user)[\s=]*[^\s:]+:\S/,                                                             // curl -u user:pass
+];
+const decoded = (line: string) => line.replace(/%([0-9a-f]{2})/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16)));
+const credentialLine = (line: string) => [line, decoded(line)].some((l) => KEY_LINE.test(l) || SCHEME_LINE.test(l) || OTHER_LINES.some((re) => re.test(l)));
 const REMOVED = "[line removed: it looked like a credential]";
 
+// the quote that ends a value: the same character, not escaped, and for ' not an apostrophe inside a word (it's)
+const closes = (line: string, q: string) => new RegExp(q === '"' ? String.raw`(?<!\\)"` : String.raw`(?<![\\\p{L}])'|'(?!\p{L})`, "u").test(line);
 function dropCredentialLines(text: string): string {
   const out: string[] = [];
-  let open = false, block = false;
+  let open = "", block = false;
   for (const line of text.split("\n")) {
-    if (open) { if (/["'”`]/.test(line)) open = false; continue; }                 // still inside a quote a removed line opened
+    if (open) { if (closes(line, open)) open = ""; continue; }                     // still inside a quote a removed line opened
     if (block && (/^[ \t]+\S/.test(line) || !line.trim())) continue;              // folded header or YAML block under it
     block = false;
     if (line === REMOVED || !credentialLine(line)) { out.push(line); continue; }
     out.push(REMOVED); block = true;
     const bare = line.replace(/\\./g, "");                                          // escaped quotes do not open or close
-    open = ((bare.match(/"/g) ?? []).length % 2 === 1) || ((bare.replace(/''/g, "").match(/'/g) ?? []).length % 2 === 1 && /[:=]\s*'/.test(bare));
+    open = (bare.match(/"/g) ?? []).length % 2 === 1 ? '"' : (bare.replace(/''/g, "").match(/'/g) ?? []).length % 2 === 1 && /[:=]\s*'/.test(bare) ? "'" : "";
   }
   return out.join("\n");
 }
@@ -84,7 +97,7 @@ export function scrub(text: string): string {
   s = s.replace(PEM, REMOVED);                                                // whole PEM blocks first
   s = dropCredentialLines(s);
   s = s.replace(/((?:\w+:)?\/\/)[^\s/]*@/g, "$1");                                  // URL credentials, also without a scheme
-  s = s.replace(/(\S*?)[?#][^\s"'<>]*=[^\s"'<>]*/g, "$1");                          // query strings, also on relative paths
+  s = s.replace(/(\S*?)[?#][^\s"'<>]*=[^\s"'<>]*/g, "$1").replace(/(\/[^\s?#"'<>]*)[?#][^\s"'<>]+/g, "$1"); // query strings and fragments
   for (const re of SECRET) s = s.replace(re, "[redacted]");
   s = s.replace(EMAIL, "[email]").replace(PHONE, "[number]");
   return trimWs(s.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n"));
