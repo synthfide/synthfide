@@ -5,6 +5,10 @@ name: Site on Cloudflare
 # host byte for byte against the build. Static asset requests are free and unlimited, so this costs nothing per visit.
 # Hosts: preview.synthfide.com while the site is tested; synthfide.com is added at the switch.
 on:
+  workflow_run:
+    workflows: ["MCP Transparency Score"]
+    types: [completed]
+    branches: [main]
   workflow_dispatch:
     inputs:
       hosts:
@@ -27,6 +31,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
+      # synthfide.com is added here at the switch (its DNS record turned to proxied in Cloudflare)
       HOSTS: ${{ inputs.hosts || 'preview.synthfide.com' }}
       CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
       CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
@@ -45,9 +50,14 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].id')
+          # the run that triggered this one, else the newest run on main whose build finished (its site artifact
+          # is complete even when the GitHub Pages deploy job fails at the 1 GB limit)
+          run="${{ github.event.workflow_run.id }}"
+          [ -n "$run" ] || run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&per_page=30" \
+            --jq '[.workflow_runs[] | select(.status=="completed")] | .[].id' | while read r; do
+              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$r/artifacts" --jq '.artifacts[] | select(.name=="github-pages" and (.expired|not)) | .id' | grep -q . && { echo $r; break; }; done)
           art=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '.artifacts[] | select(.name=="github-pages" and (.expired|not)) | .id' | head -1)
-          [ -n "$art" ] || { echo "run $run has no github-pages artifact"; exit 1; }
+          [ -n "$art" ] || { echo "run $run has no site artifact: nothing to publish"; exit 1; }
           echo "build: run $run, artifact $art" | tee -a "$GITHUB_STEP_SUMMARY"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$art/zip" > /tmp/pages.zip
           mkdir -p /tmp/a _site && unzip -q /tmp/pages.zip -d /tmp/a && tar -xf /tmp/a/artifact.tar -C _site

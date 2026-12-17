@@ -92,8 +92,14 @@ def resolve(path, table):
     return best
 
 
+MAX_FILE = 25 * 1024 * 1024  # bytes; the largest file a Worker serves as a static asset
+
+
 def main(site, out, hosts, live=None):
     paths = files(site)
+    big = [p for p in paths if os.path.getsize(os.path.join(site, p)) > MAX_FILE]
+    if big:
+        raise SystemExit(f"over 25 MiB, which a Worker cannot serve: {big[:5]}")
     routes = plan(paths)
     workers = pack(routes)
     names = [f"{PREFIX}{i:02d}" for i in range(len(workers))]
