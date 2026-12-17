@@ -86,9 +86,10 @@ def main(site, plan_path, base, n=400):
         code, _, h = get(f"{base}/{url_of(p)[:-1]}")
         if code not in (301, 307, 308) or not h.get("Location", "").endswith("/" + url_of(p)):
             bad.append(f"no redirect to the trailing slash: {code} {p}")
-    code, _, _ = get(f"{base}/mcp/s/no.such/server-{int(time.time())}/")
-    if code != 404:
-        bad.append(f"missing page answered {code}")
+    for miss in (f"mcp/s/no.such/server-{int(time.time())}/", f"io.github.no-such-{int(time.time())}", "mcp/api/zzz-none.json"):
+        code, body, _ = get(f"{base}/{miss}")
+        if code != 404 or (os.path.exists(os.path.join(site, "404.html")) and b"Page not found" not in body):
+            bad.append(f"missing page answered {code} without the 404 page: {miss}")
     print(f"{len(sample)} files and {len(pages)} redirects checked on {base}; {len(bad)} problems")
     for b in bad[:50]:
         print("  " + b)

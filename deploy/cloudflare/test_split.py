@@ -76,6 +76,14 @@ class Split(unittest.TestCase):
         self.assertIn("Access-Control-Allow-Origin: *", h)
         self.assertIn("https://preview.synthfide.com/*\n  X-Robots-Tag: noindex", h)
 
+    def test_every_worker_has_the_404_page(self):  # a missing page used to be an empty 404 on the Workers but the first
+        d = tempfile.mkdtemp()
+        site(os.path.join(d, "site"), self.names(700, 7), ["404.html", "index.html"])
+        plan = split.main(os.path.join(d, "site"), os.path.join(d, "out"), ["a.test"])
+        for w in plan["workers"]:
+            self.assertTrue(os.path.exists(os.path.join(d, "out", w, "public", "404.html")), w)
+            self.assertIn('not_found_handling = "404-page"', open(os.path.join(d, "out", w, "wrangler.toml")).read())
+
     def test_plan_is_the_same_for_the_same_site(self):
         names = self.names(600, 6)
         _, a = self.build(names)

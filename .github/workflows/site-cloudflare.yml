@@ -16,7 +16,7 @@ on:
         default: "preview.synthfide.com"
   push:
     branches: [main]
-    paths: ["deploy/cloudflare/**", ".github/workflows/site-cloudflare.yml"]
+    paths: ["deploy/cloudflare/**", ".github/workflows/site-cloudflare.yml", "404.html"]
 
 permissions:
   contents: read
@@ -68,6 +68,7 @@ jobs:
         run: python deploy/cloudflare/routes.py dns preview.synthfide.com
       - name: Split into Workers
         run: |
+          cp -n 404.html _site/  # builds made before 404.html was in the repository
           python deploy/cloudflare/routes.py live $HOSTS > /tmp/live.json
           python deploy/cloudflare/split.py _site _cf $HOSTS --live /tmp/live.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Deploy the Workers
