@@ -26,10 +26,40 @@ const fixtures = async (url: string) => {
 };
 
 describe("scrub", () => {
-  it("removes keys, tokens, e-mail, phone numbers, URL credentials and query strings", () => {
-    const s = scrub("key sk-abcdefghijklmnopqrstuv and ghp_abcdefghijklmnopqrstuvwxyz0123 mail me a.b@example.com or +86 138 0013 8000 / 13800138000 https://u:p@x.io/a?token=1 password=hunter2 Bearer abc.def");
-    for (const bad of ["sk-abc", "ghp_", "a.b@example.com", "138 0013", "13800138000", "u:p@", "token=1", "hunter2", "abc.def"]) expect(s).not.toContain(bad);
-    expect(s).toContain("https://x.io/a");
+  it("removes keys, tokens, e-mail, phone numbers, URL credentials and query strings, and keeps the rest", () => {
+    expect(scrub("key sk-abcdefghijklmnopqrstuv and ghp_abcdefghijklmnopqrstuvwxyz0123 fail\nmail me a.b@example.com or +86 138 0013 8000 / 13800138000\nsee https://u:p@x.io/a?q=1 now"))
+      .toBe("key [redacted] and [redacted] fail\nmail me [email] or [number] / [number]\nsee https://x.io/a now");
+  });
+  it("removes a whole line that carries a credential, whatever its form (GPT-6.3 review cases)", () => {
+    const R = "[line removed: it looked like a credential]";
+    const leaks = [
+      '{"password":"one\\" twoXYZ"}', "pwd='one'' twoXYZ'", 'token: Bearer "one twoXYZ"', 'Bearer "abcdef1 twoXYZ"', "password=abc'defXYZ",
+      "password=,twoXYZ", 'key: password="one twoXYZ"', '{"Authorization":"Basic dTpw"}', 'curl -H "Cookie: sid=abc; id=twoXYZ"',
+      'auth: Digest username="u", response="twoXYZ"', "auth=ApiKey twoXYZ", "session_id=twoXYZ", "passphrase=twoXYZ", "token_id=twoXYZ",
+      "Bearer abcdefgh", "Bearer abc123!twoXYZ", "--password twoXYZ", "password=“one twoXYZ”", "password：twoXYZ", "password%3DtwoXYZ",
+      'password: ["one","twoXYZ"]', "X-Auth-Token: twoXYZ", 'seen bEaReR ABCdefghijkl in the log', "BASIC dXNlcjpwYXNz1",
+    ];
+    for (const l of leaks) expect(scrub(`search is slow\n${l}\nthanks`), l).toBe(`search is slow\n${R}\nthanks`);
+    // continuation lines go with the removed line: an open quote, a YAML block, a folded header
+    expect(scrub('before\npassword="one\ntwoXYZ"\nafter')).toBe(`before\n${R}\nafter`);
+    expect(scrub("before\npassword: |\n  twoXYZ\nafter")).toBe(`before\n${R}\nafter`);
+    expect(scrub("before\nAuthorization: Bearer\n twoXYZ\nafter")).toBe(`before\n${R}\nafter`);
+    // a private key block goes whole, its short last line too
+    expect(scrub("secret=-----BEGIN PRIVATE KEY-----\nBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\nYWJjZA==\n-----END PRIVATE KEY-----\nok")).not.toMatch(/YWJjZA|BBBB|PRIVATE/);
+  });
+  it("removes credentials and personal data in URLs and addresses", () => {
+    expect(scrub("//user:twoXYZ@localhost/path?x=twoXYZ")).toBe("//localhost/path");
+    expect(scrub("GET /path?x=twoXYZ HTTP/1.1")).toBe("GET /path HTTP/1.1");
+    expect(scrub("https://a:b@c@localhost/path")).toBe("https://localhost/path");
+    expect(scrub("mail user@例子.中国 or a!b@example.org")).toBe("mail [email] or [email]");
+    expect(scrub("call +1 (415) 555-0123")).toBe("call [number]");
+  });
+  it("keeps ordinary sentences about tokens, keys and basic features", () => {
+    for (const t of ["basic search misses token limits", "the token count is wrong for this key", "API key setup docs are unclear", "Session pages load slowly"])
+      expect(scrub(t)).toBe(t);
+  });
+  it("gives the same result when run twice", () => {
+    for (const t of ["password=x\nok a@b.co", "https://u:p@x.io/a?q=1 +86 138 0013 8000", "plain text"]) expect(scrub(scrub(t))).toBe(scrub(t));
   });
   it("keeps ordinary text, dates, versions and Registry names", () => {
     const t = "check_mcp said io.github.a/b v1.2.3 failed on 2026-12-17 12:00:01, 3 times";
@@ -237,15 +267,6 @@ describe("agent report of a wrong check", () => {
 });
 
 describe("review fixes (GPT-6.3, before launch)", () => {
-  it("scrubs whole auth and cookie header lines and Basic credentials", () => {
-    const out = scrub("Authorization: Basic dXNlcjpwYXNz\nCookie: a=1; sid=abc123; b=2\nx-api-key: k-12345678\nsee Basic QWxhZGRpbjpvcGVu");
-    expect(out).not.toMatch(/dXNlcjpwYXNz|abc123|k-12345678|QWxhZGRpbjpvcGVu/);
-    expect(scrub("got 401 with bearer abcdef123456 and token abcdefgh99")).not.toMatch(/abcdef123456|abcdefgh99/);
-    expect(scrub("token: Bearer abcdef123456 · api_key=Basic QWxhZGRpbjpvcGVu")).not.toMatch(/abcdef123456|QWxhZGRpbjpvcGVu/);
-    expect(scrub("basic search misses token limits")).toBe("basic search misses token limits");
-    for (const t of ["token: bEaReR abcdef123456", "token: Bearer ABCdefghijkl", "seen bEaReR ABCdefghijkl in the log", "BASIC dXNlcjpwYXNz", 'token: Bearer "abcdef123456"', "auth='Basic dXNlcjpwYXNz'", 'password="hunter2 secret123"', "pwd: 'two words abcdef123456'", 'saw Bearer "abcdef123456"'])
-      expect(scrub(t)).not.toMatch(/abcdef123456|ABCdefghijkl|dXNlcjpwYXNz|hunter2|secret123|two words/);
-  });
   it("never keeps a lone surrogate, even after cutting to the limit", async () => {
     expect(fit("a\uD83D")).toBe("a");
     expect(fit("\uDE00b")).toBe("\uFFFDb");
