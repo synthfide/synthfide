@@ -17,7 +17,7 @@ jobs:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     env:
-      URL: https://synthfide-mcp.frosty-silence-b82e.workers.dev
+      URL: https://mcp.synthfide.com
     steps:
       - name: Measure
         shell: bash

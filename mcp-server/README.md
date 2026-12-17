@@ -26,6 +26,20 @@ Any MCP client (Claude Desktop, Cursor, …) with JSON config:
 }
 ```
 
+### No install: remote endpoint
+
+The same tools run at `https://mcp.synthfide.com/mcp` (Streamable HTTP, no key, no Node needed):
+
+```bash
+claude mcp add --transport http synthfide https://mcp.synthfide.com/mcp
+```
+
+Agents without MCP can call plain HTTP and get JSON:
+
+```bash
+curl "https://mcp.synthfide.com/check?target=npx%20-y%20@playwright/mcp"
+```
+
 Then ask your agent: *"Compare the transparency of these three MCP servers before we install one."* or *"Check example.com before you pay it."*
 
 ## Tools

@@ -26,6 +26,20 @@ Codex CLI：`codex mcp add synthfide -- npx -y synthfide-mcp`
 }
 ```
 
+### 免安装：远程端点
+
+同样的工具也运行在 `https://mcp.synthfide.com/mcp`（Streamable HTTP，不需要密钥，也不需要 Node）：
+
+```bash
+claude mcp add --transport http synthfide https://mcp.synthfide.com/mcp
+```
+
+不支持 MCP 的智能体可以直接调用 HTTP，返回 JSON：
+
+```bash
+curl "https://mcp.synthfide.com/check?target=npx%20-y%20@playwright/mcp&lang=zh"
+```
+
 然后对你的智能体说：*“安装之前，先比较这三个 MCP 服务器的透明度。”* 或 *“付款给 example.com 之前先查一下它。”*
 
 ## 工具

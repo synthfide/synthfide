@@ -10,7 +10,7 @@ let noLookup = false; // as before the lookup files are published
 vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
   seen.push((init as any)?.cf);
   const p = new URL(url).pathname.replace(/^\/mcp\//, "");
-  const m = /^api\/(find|words)\/([0-9a-f]{3})\.json$/.exec(p);
+  const m = /^\/?(?:api|data)\/(find|words)\/([0-9a-f]{3})\.json$/.exec(p);
   if (m && noLookup) return new Response("", { status: 404 });
   if (m) return Response.json(SMALL[m[1]][m[2]] ?? (m[1] === "find" ? { k: {}, s: {} } : {}));
   const file = new URL(decodeURIComponent(p), FIX);

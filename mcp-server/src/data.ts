@@ -6,8 +6,8 @@ import { echoOf, parseTarget, shard, trimWs, words } from "./lookup.js";
 import type { AgentProfile } from "./agents.js";
 
 export const DEFAULT_BASE = "https://synthfide.com/mcp";
-/** The remote endpoint's lookup files; empty until it is deployed (then every lookup falls back to names and the index). */
-export const DEFAULT_LOOKUP = "";
+/** The remote endpoint's lookup files (static assets of mcp.synthfide.com). */
+export const DEFAULT_LOOKUP = "https://mcp.synthfide.com/data";
 export const LABELS: Record<string, [string, string]> = {
   namespace: ["Publisher namespace verified by the MCP Registry", "发布命名空间已通过 MCP Registry 验证"],
   source_link: ["Source or homepage link listed", "列出了源码或主页链接"],

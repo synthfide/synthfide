@@ -17,7 +17,7 @@ function fetcher(opts: { noLookup?: boolean } = {}) {
   const f = async (url: string) => {
     calls.push(url);
     const p = new URL(url).pathname.replace(/^\/mcp\//, "");
-    const m = /^api\/(find|words)\/([0-9a-f]{3})\.json$/.exec(p);
+    const m = /^\/?(?:api|data)\/(find|words)\/([0-9a-f]{3})\.json$/.exec(p); // the score site in tests, or the remote endpoint (DEFAULT_LOOKUP)
     if (m) {
       if (opts.noLookup) return new Response("", { status: 404 });
       return Response.json(SMALL[m[1]][m[2]] ?? (m[1] === "find" ? { k: {}, s: {} } : {}));
