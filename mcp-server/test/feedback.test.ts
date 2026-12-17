@@ -68,6 +68,11 @@ describe("scrub", () => {
       expect(scrub(`before\n\n${c}\n\nafter`), c).toBe(`before\n\n${R}\n\nafter`);
     expect(scrub("see https://x/?a=1&b=\"Demo123\" ok")).toBe("see https://x/ ok");
     expect(scrub("mail abc%40example%2Ecom")).toBe("mail [email]");
+    for (const c of ["「password」: Demo123", "密码是'abc\n\nDemo123'", "password=%22abc\n\nDemo123%22", "password:\n\nDemo123", "my password is sunshine",
+      "access_key: Demo123", "password%253DDemo123"])
+      expect(scrub(`before\n\n${c}\n\nafter`), c).toBe(`before\n\n${R}\n\nafter`);
+    for (const [i, o] of [["https://user:Demo123%40localhost/", "https://localhost/"], ["138 001 38000", "[number]"], ["4155552671", "[number]"],
+      ["%2B14155552671", "[number]"], ["glpat-abcdefghijklmnopqrst", "[redacted]"]]) expect(scrub(i), i).toBe(o);
     for (const c of ["password: `abc\n\nSecret123`", "password: “abc\n\nSecret123”", "密码：「abc\n\nSecret123」"])
       expect(scrub(`before\n\n${c}\n\nafter`), c).toBe(`before\n\n${R}\n\nafter`);
     expect(scrub("before\nAuthorization: Bearer\n twoXYZ\n\nafter")).toBe(`before\n${R}\n\nafter`);
