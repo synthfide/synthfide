@@ -73,7 +73,7 @@ aside .copy{padding:7px 12px;font-size:12.5px}
 .pill{display:inline-block;font-size:12.5px;padding:3px 10px;border-radius:99px;margin-left:8px}
 .pill.ok{background:#DCFCE7;color:#15803D}
 .stamp{margin-top:24px}
-.mfoot{padding:28px 0 48px;border-top:1px solid var(--line);color:var(--mute);font-size:13px}
+.mfoot{display:block;padding:28px 0 48px;border-top:1px solid var(--line);color:var(--mute);font-size:13px}
 .mfoot a{color:var(--b1);text-decoration:none}
 @media(max-width:900px){.srvhead,.cols{grid-template-columns:1fr}.grid3{grid-template-columns:1fr}.scorebox{max-width:340px}nav{display:none}}
 a.pill{text-decoration:none}
@@ -112,3 +112,5 @@ a.pill{text-decoration:none}
 .fbnote ul{list-style:none;margin:0;padding:0}.fbnote li+li{margin-top:4px}
 .fbnote button{position:absolute;top:8px;right:10px;background:none;border:0;font-size:18px;color:#14532D;cursor:pointer}
 .mfoot .fblink{font-size:inherit;padding:0;color:var(--b1)}
+.mfoot .fblead{display:block;margin:10px 0 2px;color:var(--ink)}
+.mfoot [data-fb-open]+span{display:block;margin-top:6px}.mfoot .fbline{margin-left:0}

@@ -44,7 +44,7 @@ T = {
 <span class="s">"Compare these three MCP servers on transparency before we install one."</span>''',
   ag_eyebrow='Agent', ag_h='Get your MCP server ready', ag_lead="Paste this into your coding agent's chat inside your MCP server's repository. It checks your project against the 12 checks and drafts the missing pieces, asking you before it changes anything.",
   copy='Copy', copied='Copied',
-  fb='Feedback', fb_ph='What could be better? What else do you need? One sentence is enough.', fb_send='Send', fb_err='Not sent. Please try again in a minute.',
+  fb='Feedback', fb_ph='What could be better? What else would help?', fb_lead="We'd genuinely love to hear from you. One sentence is enough, and we read feedback every day.", fb_send='Send', fb_err='Not sent. Please try again in a minute.',
   prompt='''Help me get my MCP server ready for the Synthfide MCP Transparency Score (synthfide.com). The score uses 12 checks of public, verifiable project information. GitHub stars, downloads and brand size do not count, and closed-source hosted servers can earn full marks.
 
 Look at this repository and tell me which items are already in place and which are missing:
@@ -101,7 +101,7 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
 <span class="s">"安装之前，先比较这三个 MCP 服务器的透明度。"</span>''',
   ag_eyebrow='智能体', ag_h='让你的 MCP 服务器准备好', ag_lead='在你的 MCP 服务器仓库里，把这段话发给你的编程智能体。它会按 12 项检查逐项核对，并起草缺少的部分，改动任何东西之前都会先问你。',
   copy='复制', copied='已复制',
-  fb='反馈', fb_ph='哪里不好用？还想要什么？随便说一句。', fb_send='发送', fb_err='没有发出，请过一分钟再试。',
+  fb='反馈', fb_ph='哪里不好用？还想要什么？', fb_lead='我们真心想听听你的想法。一句话就够，我们每天都会看。', fb_send='发送', fb_err='没有发出，请过一分钟再试。',
   prompt='''帮我让我的 MCP 服务器为 Synthfide MCP 透明度分（synthfide.com）做好准备。这个分数用 12 项检查衡量公开、可核验的项目信息；GitHub stars、下载量和品牌大小都不计分，闭源的托管服务也能拿满分。
 
 请查看这个仓库，告诉我下面哪些已经具备、哪些还缺：
@@ -179,7 +179,7 @@ def page(k):
               else f'<a href="../" hreflang="en" lang="en">EN</a><a href="./" hreflang="zh-CN" lang="zh-CN" aria-current="true">中文</a>')
     canon = 'https://synthfide.com/' + ('' if en else 'zh/')
     import json
-    fbph, fbsend, fberr = (json.dumps(t[k], ensure_ascii=False) for k in ('fb_ph', 'fb_send', 'fb_err'))
+    fbph, fbsend, fberr, fblead = (json.dumps(t[k], ensure_ascii=False) for k in ('fb_ph', 'fb_send', 'fb_err', 'fb_lead'))
     lang = 'en' if en else 'zh'
     return f'''<!DOCTYPE html>
 <html lang="{t['lang']}">
@@ -246,7 +246,7 @@ load();}})();
 // footer "Feedback": a one-line box in place; Enter sends (never while an input method is composing), Esc closes
 (function(){{var a=document.querySelector('[data-fb-open]');if(!a||!window.fetch)return;
 a.addEventListener('click',function(){{if(a.nextElementSibling&&a.nextElementSibling.classList.contains('fbline'))return;
-  var s=document.createElement('span');s.className='fbline';s.innerHTML='<input type="text" maxlength="2000"><button type="button"></button>';a.after(s);
+  var s=document.createElement('span');s.className='fbline';s.innerHTML='<span class="fblead"></span><input type="text" maxlength="2000"><button type="button"></button>';a.after(s);s.querySelector('.fblead').textContent={fblead};
   var i=s.querySelector('input'),b=s.querySelector('button');i.placeholder={fbph};i.setAttribute('aria-label',{fbph});b.textContent={fbsend};
   function go(){{var m=i.value.trim();if(m.length<3)return;b.disabled=true;
     fetch('https://mcp.synthfide.com/feedback',{{method:'POST',keepalive:true,headers:{{'content-type':'application/json'}},body:JSON.stringify({{message:m,kind:'other',source:'web',lang:'{lang}',page:location.origin+location.pathname}})}})

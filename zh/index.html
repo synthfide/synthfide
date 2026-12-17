@@ -88,8 +88,8 @@ load();})();
 // footer "Feedback": a one-line box in place; Enter sends (never while an input method is composing), Esc closes
 (function(){var a=document.querySelector('[data-fb-open]');if(!a||!window.fetch)return;
 a.addEventListener('click',function(){if(a.nextElementSibling&&a.nextElementSibling.classList.contains('fbline'))return;
-  var s=document.createElement('span');s.className='fbline';s.innerHTML='<input type="text" maxlength="2000"><button type="button"></button>';a.after(s);
-  var i=s.querySelector('input'),b=s.querySelector('button');i.placeholder="哪里不好用？还想要什么？随便说一句。";i.setAttribute('aria-label',"哪里不好用？还想要什么？随便说一句。");b.textContent="发送";
+  var s=document.createElement('span');s.className='fbline';s.innerHTML='<span class="fblead"></span><input type="text" maxlength="2000"><button type="button"></button>';a.after(s);s.querySelector('.fblead').textContent="我们真心想听听你的想法。一句话就够，我们每天都会看。";
+  var i=s.querySelector('input'),b=s.querySelector('button');i.placeholder="哪里不好用？还想要什么？";i.setAttribute('aria-label',"哪里不好用？还想要什么？");b.textContent="发送";
   function go(){var m=i.value.trim();if(m.length<3)return;b.disabled=true;
     fetch('https://mcp.synthfide.com/feedback',{method:'POST',keepalive:true,headers:{'content-type':'application/json'},body:JSON.stringify({message:m,kind:'other',source:'web',lang:'zh',page:location.origin+location.pathname})})
     .then(function(r){return r.json().then(function(d){if(!r.ok)throw 0;return d})})

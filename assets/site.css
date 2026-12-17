@@ -147,3 +147,4 @@ footer:not(.mfoot) .fbline input{font:inherit;font-size:13px;padding:5px 9px;bor
 footer:not(.mfoot) .fbline button{font:inherit;font-size:13px;padding:5px 10px;border:0;border-radius:8px;background:#2563EB;color:#fff;cursor:pointer}
 footer:not(.mfoot) .fbline button:disabled{opacity:.6;cursor:default}
 footer:not(.mfoot) .fbok{color:#15803D;margin-left:6px}footer:not(.mfoot) .fberr{color:#B45309;margin-left:4px}
+footer:not(.mfoot) .fblead{flex-basis:100%;color:var(--ink)}
