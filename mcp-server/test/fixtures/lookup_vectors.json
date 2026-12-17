@@ -439,6 +439,11 @@
    "npm",
    "fetch@github:a/b",
    null
+  ],
+  [
+   "npm",
+   "--registry",
+   null
   ]
  ],
  "shard": [

@@ -136,7 +136,7 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
   server.registerTool("check_mcp", {
     title: "Check an MCP server before installing it",
     description: "Call before installing or upgrading an MCP server. `target` can be anything you have: Registry name (io.github.github/github-mcp-server), install command (npx -y @scope/pkg, uvx pkg, docker run ghcr.io/org/img), npm or PyPI package, GitHub URL or owner/repo, or remote URL. Returns status (scored, insufficient_evidence, unscored, ambiguous, not_found), the score, tier, up to three missing checks and one sentence to tell the user.",
-    inputSchema: { target: z.string().min(2).max(2000).describe("Registry name, install command, package, GitHub URL or remote URL; leave out env values, tokens and keys"), lang },
+    inputSchema: { target: z.string().min(2).max(4096).describe("Registry name, install command, package, GitHub URL or remote URL; leave out env values, tokens and keys"), lang },
     outputSchema: CHECK_OUT,
     annotations: ro,
   }, async ({ target, lang: l }) => guard(l, async () => checkResult(c, await locateTarget(c, target), l)));
@@ -144,7 +144,7 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
   server.registerTool("get_mcp_transparency_score", {
     title: "MCP Transparency Score card",
     description: "Show an MCP server's Synthfide Transparency Score as a score card image with a short summary, plus every check with its public evidence, what the maintainer can improve, the README badge and how to claim the page. `server` is the Registry name, an install command, package, GitHub URL, remote URL or a search word. Show the image to the person.",
-    inputSchema: { server: z.string().min(2).max(2000).describe("Registry name, install command, package, URL or a search word"), lang },
+    inputSchema: { server: z.string().min(2).max(4096).describe("Registry name, install command, package, URL or a search word"), lang },
     annotations: ro,
   }, async ({ server: q, lang: l }) => guard(l, async () => {
     const k = await locateTarget(c, q), r = k.report;
@@ -178,7 +178,7 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
   server.registerTool("compare_servers", {
     title: "Compare MCP servers",
     description: "Compare 2 to 5 MCP servers side by side on score, tier and each check, e.g. before choosing one to install. Each entry can be a Registry name, install command, package or URL.",
-    inputSchema: { names: z.array(z.string().min(2).max(2000)).min(2).max(5).describe("Registry names, install commands, packages or URLs"), lang },
+    inputSchema: { names: z.array(z.string().min(2).max(4096)).min(2).max(5).describe("Registry names, install commands, packages or URLs"), lang },
     annotations: ro,
   }, async ({ names, lang: l }) => guard(l, async () => {
     const servers = await Promise.all(names.map(async (n) => {

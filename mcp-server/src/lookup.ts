@@ -17,7 +17,7 @@ export function shard(key: string): string {
   return (h & (SHARDS - 1)).toString(16).padStart(3, "0");
 }
 
-const NPM_NAME = /^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/; // npm's own rules for a package name
+const NPM_NAME = /^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*$/; // npm's own rules for a package name
 const NPM_VERSION = /^(?:@[a-z0-9._^~<>=*+-]*)?$/; // a version, range or tag; not a URL, path or git spec
 const PYPI_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/; // PEP 508 project name
 const OCI_NAME = /^[a-z0-9][a-z0-9._-]*(?::[0-9]+)?(?:\/[a-z0-9][a-z0-9._-]*)*$/; // registry host[:port] and path, after tag and digest are removed
@@ -104,19 +104,17 @@ const DOCKER_VAL = new Set(["-e", "--env", "--env-file", "-v", "--volume", "-p",
   "--health-cmd", "--health-interval", "--health-timeout", "--health-retries", "--health-start-period", "--stop-signal", "--stop-timeout", "--memory-swap", "--memory-reservation",
   "--cpuset-cpus", "--cpu-shares", "-c", "--volumes-from", "--link", "--mac-address", "--ip", "--ip6", "--dns-search", "--dns-option", "--group-add", "--cgroupns", "--cgroup-parent",
   "--uts", "--isolation", "--network-alias", "--domainname", "--sysctl", "--annotation", "--blkio-weight", "--device-cgroup-rule", "--pids-limit", "--storage-opt"]);
-// options known to take no value; any other option might take one, so the answer after it is only a candidate
-const FLAGS = new Set(["-y", "--yes", "--no", "-q", "--quiet", "-v", "--verbose", "--ignore-existing", "--offline", "--isolated", "--no-cache", "--refresh", "--upgrade", "-U",
-  "--native-tls", "--no-progress", "--pypackages", "-i", "-t", "-it", "-ti", "-d", "--rm", "--init", "--privileged", "--read-only", "--interactive", "--tty", "--detach",
-  "--no-healthcheck", "--oom-kill-disable", "--sig-proxy", "-P", "--publish-all"]);
 
-// options that install from somewhere other than the public npm or PyPI registry: a same-named public package may be a different project
-const UV_SOURCE = ["--index-url", "-i", "--extra-index-url", "--index", "--default-index", "--find-links", "-f"];
-// checked anywhere in the command: npm and uv also read their own options after the package name
-const otherSource = (tok: string[], names: string[]) => tok.some((t) => names.some((n) => t === n || t.startsWith(n + "=")));
+// The options each command may carry for its package to be read exactly; any other option makes it a candidate.
+const NPX_SURE = new Set(["-y", "--yes", "-q", "--quiet", "--package", "-p"]);
+const UVX_SURE = new Set(["-q", "--quiet", "--from", "--python", "-p", "--offline", "--isolated", "--no-cache", "--refresh"]);
+const PIPX_SURE = new Set(["--spec", "--python", "-q", "--quiet", "-v", "--verbose"]);
+const DOCKER_SURE = new Set(["-i", "-t", "-it", "-ti", "-d", "--rm", "--init", "--interactive", "--tty", "--detach", "-e", "--env", "--env-file", "-v", "--volume",
+  "-p", "--publish", "--name", "--network", "--net", "-w", "--workdir", "-u", "--user", "--pull", "--platform", "-m", "--memory", "--cpus", "--restart", "-l", "--label", "--add-host"]);
 
 /** The first positional argument after `start`, skipping options and their values; `--opt=value` carries its own value.
  * `unsure` is set when an option not known to take no value came first: it may have taken the "positional" as its value. */
-function positional(tok: string[], start: number, withValue: Set<string>): { value?: string; at: number; opts: Map<string, string>; unsure: boolean } {
+function positional(tok: string[], start: number, withValue: Set<string>, sure: Set<string>): { value?: string; at: number; opts: Map<string, string>; unsure: boolean } {
   const opts = new Map<string, string>();
   let unsure = false;
   for (let i = start; i < tok.length; i++) {
@@ -124,9 +122,9 @@ function positional(tok: string[], start: number, withValue: Set<string>): { val
     if (t === "--") return { value: tok[i + 1], at: tok.length, opts, unsure }; // nothing after -- is read as an option
     if (t.startsWith("-")) {
       const eq = t.indexOf("=");
+      if (!sure.has(eq > 0 ? t.slice(0, eq) : t)) unsure = true; // only the options listed for this command are read for sure (npm also accepts abbreviations such as --reg)
       if (eq > 0) opts.set(t.slice(0, eq), t.slice(eq + 1));
       else if (withValue.has(t)) { opts.set(t, tok[i + 1] ?? ""); i++; }
-      else if (!FLAGS.has(t)) unsure = true;
       continue;
     }
     if (/^[A-Za-z_][A-Za-z0-9_]*=(?!=)/.test(t)) continue; // KEY=value before the command
@@ -154,7 +152,8 @@ export function redact(input: string): string {
 export function echoOf(raw: string, t: Target): string {
   if (!/[ \t\n]/.test(raw)) return redact(raw);
   const parts = raw.split(/[ \t\n]+/);
-  if (parts.every((w) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(w))) return parts.join(" "); // plain words: a search
+  const launcher = /^(?:npx|bunx|pnpx|pnpm|npm|uvx|uv|pipx|docker|podman)$/i.test(parts[0]);
+  if (!launcher && parts.every((w) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(w))) return parts.join(" "); // plain words: a search
   const exact = t.groups[0]?.filter((k) => !t.host.has(k));
   if (exact?.length) return exact.map((k) => k.slice(k.indexOf(":") + 1)).join(" / "); // validated names read for sure from a plain command
   const cmd = /^[A-Za-z0-9._-]+$/.test(parts[0]) ? parts[0] + " " : "";
@@ -173,22 +172,22 @@ export function parseTarget(input: string): Target {
   // a backslash escapes the next character (a\ b is one word), and makes the command uncertain: its parts are then only candidates
   const tok = (s.match(/(?:\\[^]|[^ \t\n"'\\]+|"[^"]*"|'[^']*')+/g) ?? []).map((t) => t.replace(/\\([^])|"([^"]*)"|'([^']*)'/g, "$1$2$3")), cmd = tok[0]?.toLowerCase() ?? "";
   // Only a plain command is read exactly. An escape, a control or non-ASCII character, or any shell syntax ($( ), `, ;, |, &, <, >,
-  // globs, braces) can change what actually runs, so whatever is read from such a command is only a candidate.
-  const plain = !s.includes("\\") && !/[^\x20-\x7e\t\n]/.test(s) && !/[$`;|&<>(){}*?!]/.test(s);
+  // globs and brackets, braces, comments) can change what actually runs, so whatever is read from such a command is only a candidate.
+  const plain = !s.includes("\\") && !/[^\x20-\x7e\t\n]/.test(s) && !/[$`;|&<>(){}*?!\[\]#]/.test(s);
   // npm and uv also read options written after the package name (npm exec fetch --package=other): those make it a candidate
   const optionAfter = (at: number) => { const end = tok.indexOf("--", at); return tok.slice(at + 1, end < 0 ? tok.length : end).some((t) => t.startsWith("-")); };
   if (["npx", "bunx", "pnpx"].includes(cmd) || (cmd === "pnpm" && tok[1] === "dlx") || (cmd === "npm" && ["exec", "x"].includes(tok[1]))) {
-    const { value, at, opts, unsure } = positional(tok, ["npx", "bunx", "pnpx"].includes(cmd) ? 1 : 2, NPX_VAL);
+    const { value, at, opts, unsure } = positional(tok, ["npx", "bunx", "pnpx"].includes(cmd) ? 1 : 2, NPX_VAL, NPX_SURE);
     const pkg = opts.get("--package") ?? opts.get("-p");
-    group([["npm", pkg ?? value, "npm package"]], (!pkg && unsure) || !plain || optionAfter(at) || otherSource(tok, ["--registry"]));
+    group([["npm", pkg ?? value, "npm package"]], unsure || !plain || optionAfter(at));
   } else if (cmd === "uvx" || (cmd === "uv" && tok[1] === "tool" && tok[2] === "run")) {
-    const { value, at, opts, unsure } = positional(tok, cmd === "uvx" ? 1 : 3, UVX_VAL);
-    group([["pypi", opts.get("--from") ?? value, "PyPI package"]], (!opts.get("--from") && unsure) || !plain || optionAfter(at) || otherSource(tok, UV_SOURCE));
+    const { value, at, opts, unsure } = positional(tok, cmd === "uvx" ? 1 : 3, UVX_VAL, UVX_SURE);
+    group([["pypi", opts.get("--from") ?? value, "PyPI package"]], unsure || !plain || optionAfter(at));
   } else if (cmd === "pipx" && tok[1] === "run") {
-    const { value, at, opts, unsure } = positional(tok, 2, PIPX_VAL);
-    group([["pypi", opts.get("--spec") ?? value, "PyPI package"]], (!opts.get("--spec") && unsure) || !plain || optionAfter(at) || otherSource(tok, ["--index-url", "-i", "--pip-args"]));
+    const { value, at, opts, unsure } = positional(tok, 2, PIPX_VAL, PIPX_SURE);
+    group([["pypi", opts.get("--spec") ?? value, "PyPI package"]], unsure || !plain || optionAfter(at));
   } else if ((cmd === "docker" || cmd === "podman") && (tok[1] === "run" || (tok[1] === "container" && tok[2] === "run"))) {
-    const { value, unsure } = positional(tok, tok[1] === "run" ? 2 : 3, DOCKER_VAL);
+    const { value, unsure } = positional(tok, tok[1] === "run" ? 2 : 3, DOCKER_VAL, DOCKER_SURE);
     group([["oci", value, "container image"]], unsure || !plain); // what follows the image is the container's own arguments
   } else if (tok.length === 1) {
     const first = s.split("/", 1)[0];

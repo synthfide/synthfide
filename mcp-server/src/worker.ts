@@ -83,7 +83,7 @@ async function answer(request: Request, env: Env): Promise<Response> {
     const lang = url.searchParams.get("lang") === "zh" ? "zh" : "en";
     if (path === "/check") {
       const target = trimWs(url.searchParams.get("target") ?? url.searchParams.get("q") ?? "");
-      if (target.length < 2 || target.length > 2000) return json({ error: "target is required: a Registry name, install command, package, GitHub URL or remote URL (2 to 2000 characters)" }, 400);
+      if (target.length < 2 || target.length > 4096) return json({ error: "target is required: a Registry name, install command, package, GitHub URL or remote URL (2 to 4096 characters)" }, 400);
       return json(checkResult(scores(env), await locateTarget(scores(env), target), lang).structuredContent);
     }
     if (path === "/search") {

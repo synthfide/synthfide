@@ -244,7 +244,7 @@ describe("fixes from the third review", () => {
   });
   it("a value-taking docker option never makes its value the image", () => {
     expect(parseTarget("docker run --health-cmd healthcheck org/real")).toMatchObject({ groups: [["oci:org/real"]] });
-    expect([...parseTarget("docker run --health-cmd healthcheck org/real").host]).toEqual([]);
+    expect(parseTarget("docker run --health-cmd healthcheck org/real").host.has("oci:org/real")).toBe(true); // an option outside the short list: only a candidate
   });
   it("a query is trimmed exactly as lookup.py trims, so no other key can match", async () => {
     const { call } = await connect();
@@ -400,6 +400,31 @@ describe("fixes from the ninth review: only a plain command is read exactly", ()
     const { call } = await connect();
     const r = await call("check_mcp", { target: "https://example.com/" + "a".repeat(1500) });
     expect(r.isError).toBeFalsy();
+  });
+});
+
+describe("fixes from the tenth review: only listed options are read for sure", () => {
+  const exact = (cmd: string) => { const t = parseTarget(cmd); return t.groups.flat().filter((k) => !t.host.has(k)); };
+  it("brackets (globs) make a command only a candidate", () => {
+    expect(exact("docker run --name app[12] ghcr.io/github/github-mcp-server")).toEqual([]);
+  });
+  it("an npm option abbreviation (--reg) makes it a candidate", () => {
+    expect(exact("npm exec --reg=https://alt.test fetch")).toEqual([]);
+    expect(exact("npx -y fetch")).toEqual(["npm:fetch"]);
+    expect(exact("docker run -i --rm -e TOKEN=x ghcr.io/github/github-mcp-server")).toEqual(["oci:ghcr.io/github/github-mcp-server"]);
+  });
+  it("an unlisted option counts even when the package is named with --package or --from", () => {
+    expect(exact("npx --package=fetch --reg=https://alt.test fetch")).toEqual([]);
+    expect(exact("uvx --from fetch --index-url https://alt.test fetch")).toEqual([]);
+  });
+  it("arguments after a launcher are never echoed, even plain words", async () => {
+    const { call } = await connect();
+    const r = (await call("check_mcp", { target: "npx missing sekrit" })).structuredContent;
+    expect(JSON.stringify(r)).not.toContain("sekrit");
+  });
+  it("accepts remote URLs up to 4096 characters", async () => {
+    const { call } = await connect();
+    expect((await call("check_mcp", { target: "https://example.com/" + "a".repeat(3970) })).isError).toBeFalsy();
   });
 });
 
