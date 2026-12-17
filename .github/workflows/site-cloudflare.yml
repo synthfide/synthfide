@@ -13,7 +13,7 @@ on:
     inputs:
       hosts:
         description: "Hosts to serve (space separated)"
-        default: "preview.synthfide.com"
+        default: "preview.synthfide.com synthfide.com"
   pull_request:  # a change to the publishing runs it against the latest build (the same files as live)
     paths: ["deploy/cloudflare/**", ".github/workflows/site-cloudflare.yml", "404.html"]
   push:
@@ -22,7 +22,7 @@ on:
 
 permissions:
   contents: read
-  actions: read
+  actions: write  # to start a quick rebuild when a finished build is older than main
 
 concurrency:
   group: site-cloudflare
@@ -34,6 +34,8 @@ defaults:
 
 jobs:
   deploy:
+    # a failed build has no site to publish
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -50,9 +52,31 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - name: Built from the current main?
+        id: fresh
+        if: github.event_name == 'workflow_run'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_EVENT: ${{ github.event.workflow_run.event }}
+        run: |
+          # A long scan can finish after newer commits reached main; publishing it would undo them on the site.
+          # Then its fresh data is rebuilt with the current code by a quick run, which publishes instead.
+          head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+          if [ "$RUN_SHA" = "$head" ]; then echo "stale=false" >> "$GITHUB_OUTPUT"; exit 0; fi
+          echo "stale=true" >> "$GITHUB_OUTPUT"
+          echo "built from ${RUN_SHA:0:7}, main is at ${head:0:7}: not published" | tee -a "$GITHUB_STEP_SUMMARY"
+          # a push's own quick run is already on its way; a full run's data needs one
+          if [ "$RUN_EVENT" != "push" ]; then
+            gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/dispatches" -f ref=main \
+              -f 'inputs[quick]=true' -f 'inputs[deploy]=true'
+            echo "quick rebuild started" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
       - name: Tests
+        if: steps.fresh.outputs.stale != 'true'
         run: python -m unittest discover -s deploy/cloudflare -v
       - name: Get the latest published build
+        if: steps.fresh.outputs.stale != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -69,21 +93,25 @@ jobs:
           mkdir -p /tmp/a _site && unzip -q /tmp/pages.zip -d /tmp/a && tar -xf /tmp/a/artifact.tar -C _site
           echo "$(find _site -type f | wc -l) files, $(du -sh _site | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Preview DNS record
-        if: contains(env.HOSTS, 'preview.synthfide.com')
+        if: steps.fresh.outputs.stale != 'true' && (contains(env.HOSTS, 'preview.synthfide.com'))
         continue-on-error: true  # the record can also be added by hand (DNS edit is not in every API token)
         run: python deploy/cloudflare/routes.py dns preview.synthfide.com
       - name: Split into Workers
+        if: steps.fresh.outputs.stale != 'true'
         run: |
           cp -n 404.html _site/  # builds made before 404.html was in the repository
           python deploy/cloudflare/routes.py live $HOSTS > /tmp/live.json
           python deploy/cloudflare/split.py _site _cf $HOSTS --live /tmp/live.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Deploy the Workers
+        if: steps.fresh.outputs.stale != 'true'
         run: |
           npm install --no-save --prefix /tmp/wr wrangler@4 >/dev/null
           PATH=/tmp/wr/node_modules/.bin:$PATH deploy/cloudflare/deploy.sh _cf
       - name: Routes
+        if: steps.fresh.outputs.stale != 'true'
         run: python deploy/cloudflare/routes.py apply _cf/plan.json
       - name: Check every route, byte for byte
+        if: steps.fresh.outputs.stale != 'true'
         run: |
           set -o pipefail
           sleep 20
