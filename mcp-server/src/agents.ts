@@ -5,98 +5,145 @@
 export type Status = "no_known_issue" | "review" | "mismatch" | "unknown";
 export type Action = "connect" | "share_data" | "pay";
 export interface AgentProfile {
-  id: string; url: string; name?: string; provider?: string | null; checked_at?: string; page?: string;
-  transparency?: { score: number | null; passed?: number; total?: number };
+  id: string; url: string; name?: string | null; provider?: string | null; checked_at?: string | null; page?: string;
+  transparency?: { score: number | null; passed?: number; total?: number; checks?: { id: string; status: string }[] };
   identity?: { domain_claim?: string; card_signature?: string; claim_url?: string | null };
-  continuity?: { first_seen?: string | null; changes_30d?: number; last_change?: Record<string, string> };
+  continuity?: { first_seen?: string | null; current_since?: string | null; changes_30d?: number; last_change?: Record<string, string> };
   reliability?: { reachable?: boolean; availability_30d?: number | null };
   reputation?: { status?: string; verified_payments?: number | null };
-  payees?: string[];
+  payees?: string[] | null;
 }
 export interface CheckInput { action?: Action; expected_payee?: string; network?: string }
 
 const DAY = 86_400_000;
 export const STALE_DAYS = 3, RECENT_DAYS = 30, NEW_DAYS = 14;
-const WATCHED = ["payees", "signing_keys", "endpoints", "provider", "domain_claim", "name"];
+const WATCHED = ["payees", "signing_keys", "endpoints", "provider", "domain_claim", "name", "reappeared"];
 
-/** Candidate profile ids for a card URL, site URL, domain or profile id, most specific first. */
-export function agentIds(identifier: string): string[] {
-  let s = identifier.trim();
-  if (!/^https?:\/\//i.test(s)) s = "https://" + s.replace(/^\/+/, "");
-  let u: URL;
-  try { u = new URL(s); } catch { return []; }
-  if (u.protocol !== "https:" || !u.hostname.includes(".")) return [];
-  const host = u.hostname.toLowerCase().replace(/\.$/, "") + (u.port && u.port !== "443" ? `:${u.port}` : "");
-  let path = u.pathname; // the URL parser has already resolved ./.. like the site build does
-  try { path = decodeURIComponent(path); } catch { /* keep it encoded */ }
-  const ids: string[] = [];
-  if (path !== "/" && path !== "/.well-known/agent-card.json" && path !== "/.well-known/agent.json") {
-    const parts = path.replace(/\.json$/, "").replace(/[^A-Za-z0-9._~/-]/g, "-").split("/").filter((p) => p && p !== "." && p !== "..");
-    if (parts.length) ids.push([host, ...parts].join("/"));
+const HOST_RE = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const WELL_KNOWN = ["/.well-known/agent-card.json", "/.well-known/agent.json"];
+
+/** posixpath.normpath for an absolute path. */
+function normpath(p: string): string {
+  const out: string[] = [];
+  for (const s of p.split("/")) {
+    if (!s || s === ".") continue;
+    if (s === "..") out.pop(); else out.push(s);
   }
-  ids.push(host);
-  return [...new Set(ids)];
+  return "/" + out.join("/");
 }
 
-/** "network|address", EVM addresses lower-cased: the same key the site build writes. */
-export function payeeKey(network: string | undefined, address: string): string {
-  const a = address.trim();
-  return `${(network ?? "").trim().toLowerCase()}|${/^0x[0-9a-fA-F]{40}$/.test(a) ? a.toLowerCase() : a}`;
+/** Profile id of the card at this URL: exactly the rule in agents/agent_card.py agent_id (shared cases in agents/tests/id_vectors.json). */
+export function agentId(cardUrl: string): string | null {
+  if (typeof cardUrl !== "string" || cardUrl.slice(0, 8).toLowerCase() !== "https://" || cardUrl.includes("\\")) return null;
+  const rest = cardUrl.slice(8), cut = rest.search(/[/?#]/);
+  const tail = cut < 0 ? "" : rest.slice(cut);
+  const rawPath = tail.split(/[?#]/)[0];
+  if (/[?#]./.test(tail) || /%(2f|5c|2e)/i.test(rawPath)) return null;
+  let u: URL;
+  try { u = new URL(cardUrl); } catch { return null; }
+  if (u.username || u.password || u.port !== "" || u.search || u.hash) return null;
+  const host = u.hostname.replace(/\.$/, "").toLowerCase();
+  if (!HOST_RE.test(host)) return null;
+  let path: string;
+  try { path = decodeURIComponent(rawPath || "/"); } catch { return null; }
+  path = path === "" || path === "/" ? "/" : normpath(path);
+  if (path === "/" || WELL_KNOWN.includes(path)) return host;
+  const parts = path.replace(/^\/+|\/+$/g, "").replace(/\.json$/, "").replace(/[^A-Za-z0-9._~/-]/g, "-").split("/").filter(Boolean);
+  if (parts.some((p) => p === "." || p === "..")) return null;
+  return parts.length ? [host, ...parts].join("/") : host;
 }
 
-const daysSince = (d: string | null | undefined, now: number) => (d ? (now - Date.parse(d.length === 10 ? d + "T00:00:00Z" : d)) / DAY : Infinity);
+/** The one profile id to read for what the user gave: a bare domain means its site, anything else is the exact card. No fallback. */
+export function lookupId(identifier: string): string | null {
+  const s = identifier.trim();
+  return agentId(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : "https://" + s);
+}
+
+const CAIP2 = /^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$/, ACCOUNT = /^[-.%a-zA-Z0-9]{1,128}$/, EVM = /^0x[0-9a-fA-F]{40}$/;
+
+/** "network|address" as the site build writes it, or null for input that is not a CAIP-2 network and account address.
+ *  Only eip155 addresses are lower-cased; the network is never changed. */
+export function payeeKey(network: string, address: string): string | null {
+  const n = network.trim(), a = address.trim();
+  if (!CAIP2.test(n) || !ACCOUNT.test(a)) return null;
+  if (n.startsWith("eip155:")) return EVM.test(a) ? `${n}|${a.toLowerCase()}` : null;
+  return `${n}|${a}`;
+}
+
+const parse = (d: string | null | undefined) => (d ? Date.parse(d.length === 10 ? d + "T00:00:00Z" : d) : NaN);
+const daysSince = (d: string | null | undefined, now: number) => { const t = parse(d); return Number.isNaN(t) ? Infinity : (now - t) / DAY; };
 
 /** The decision rule, kept apart from I/O so every branch is tested. */
 export function assess(p: AgentProfile | null, input: CheckInput, now = Date.now()) {
   const reasons: string[] = [], facts: string[] = [];
   if (!p) return { status: "unknown" as Status, reasons: ["NOT_FOUND"], facts };
+  const action: Action = input.action ?? (input.expected_payee ? "pay" : "connect");
+  const pay = action === "pay" || !!input.expected_payee, strict = pay || action === "share_data";
   const age = daysSince(p.checked_at, now);
-  if (!(age <= STALE_DAYS)) reasons.push("DATA_STALE");
+  const stale = !(age <= STALE_DAYS) || age < -1 / 24; // missing, unreadable, old, or more than an hour in the future
+  if (stale) reasons.push("DATA_STALE");
   if (p.reliability?.reachable === false) reasons.push("CARD_UNREACHABLE");
   const sig = p.identity?.card_signature;
   if (sig === "failed") reasons.push("SIGNATURE_NOT_VERIFIED");
-  if (sig === "verified") facts.push("SIGNATURE_VERIFIED");
+  else if (sig === "unverifiable") reasons.push("SIGNATURE_UNVERIFIABLE");
+  else if (sig === "verified") facts.push("SIGNATURE_VERIFIED");
   if (p.identity?.domain_claim === "verified") facts.push("DOMAIN_VERIFIED"); else reasons.push("DOMAIN_NOT_VERIFIED");
+  const checks = Object.fromEntries((p.transparency?.checks ?? []).map((c) => [c.id, c.status]));
+  if (checks.schema === "fail") reasons.push("CARD_SCHEMA_INVALID");
+  if (checks.https === "fail") reasons.push("NOT_ALL_HTTPS");
   for (const k of WATCHED) {
     const d = p.continuity?.last_change?.[k];
-    if (d && daysSince(d, now) <= RECENT_DAYS) reasons.push(`${k.toUpperCase()}_CHANGED_RECENTLY`);
+    if (d && daysSince(d, now) <= RECENT_DAYS) reasons.push(k === "reappeared" ? "REAPPEARED_RECENTLY" : `${k.toUpperCase()}_CHANGED_RECENTLY`);
   }
-  if (daysSince(p.continuity?.first_seen, now) <= NEW_DAYS) reasons.push("NEWLY_SEEN");
-  const pay = input.action === "pay" || !!input.expected_payee;
+  const since = p.continuity?.current_since ?? p.continuity?.first_seen;
+  if (!p.continuity?.first_seen || !since) reasons.push("HISTORY_UNKNOWN");
+  else if (daysSince(since, now) <= NEW_DAYS) reasons.push("NEWLY_SEEN");
   let mismatch = false;
   if (pay) {
-    const known = p.payees ?? [];
+    const known = p.payees;
     if (!input.expected_payee) reasons.push("PAYEE_NOT_GIVEN");
+    else if (!input.network) reasons.push("PAYEE_NETWORK_NOT_GIVEN");
+    else if (known == null) reasons.push("PAYEE_UNKNOWN");
     else if (!known.length) reasons.push("PAYEE_NOT_VERIFIED");
     else {
       const want = payeeKey(input.network, input.expected_payee);
-      const hit = known.includes(want) || (!input.network && known.some((k) => k.split("|")[1] === want.split("|")[1]));
-      if (hit) facts.push("PAYEE_MATCHES_VERIFIED"); else { reasons.push("PAYEE_NOT_LISTED"); mismatch = true; }
+      if (want && known.includes(want)) facts.push("PAYEE_MATCHES_VERIFIED"); else { reasons.push("PAYEE_NOT_LISTED"); mismatch = true; }
     }
     if (p.reputation?.verified_payments == null) facts.push("NO_TRANSACTION_EVIDENCE");
   }
-  // Only facts that matter for this action raise a review: an unverified domain alone does not stop a plain connection.
-  const soft = new Set(pay ? [] : ["DOMAIN_NOT_VERIFIED", "NEWLY_SEEN"]);
-  const status: Status = mismatch ? "mismatch"
-    : reasons.includes("DATA_STALE") ? "unknown"
-    : reasons.some((r) => !soft.has(r)) ? "review" : "no_known_issue";
+  // For a plain connection, an unverified domain, a new agent and a format issue are noted but do not stop it.
+  const soft = new Set(strict ? [] : ["DOMAIN_NOT_VERIFIED", "NEWLY_SEEN", "HISTORY_UNKNOWN", "CARD_SCHEMA_INVALID", "NOT_ALL_HTTPS"]);
+  const status: Status = mismatch ? "mismatch" : stale ? "unknown" : reasons.some((r) => !soft.has(r)) ? "review" : "no_known_issue";
   return { status, reasons, facts };
+}
+
+/** A name from a public card, safe for one line of text: no control or bidi characters, at most 80 characters. */
+export function safeName(s: unknown): string {
+  const t = String(s ?? "").replace(/[\u0000-\u001f\u007f-\u009f\u061c\u200b-\u200f\u2028-\u202e\u2060-\u206f\ufeff]/g, " ").replace(/\s+/g, " ").trim();
+  return [...t].length > 80 ? [...t].slice(0, 79).join("") + "…" : t;
 }
 
 export const REASON_TEXT: Record<string, [string, string]> = {
   NOT_FOUND: ["No public profile for this agent yet.", "这个智能体还没有公开档案。"],
-  DATA_STALE: [`The profile is more than ${STALE_DAYS} days old.`, `档案已超过 ${STALE_DAYS} 天未更新。`],
-  CARD_UNREACHABLE: ["Its Agent Card could not be reached at the last check.", "上次检查时无法访问它的 Agent Card。"],
+  DATA_STALE: [`The profile has no check from the last ${STALE_DAYS} days.`, `档案在最近 ${STALE_DAYS} 天内没有检查记录。`],
+  CARD_UNREACHABLE: ["Its Agent Card could not be reached at the last check.", "最近一次检查时无法访问它的 Agent Card。"],
   SIGNATURE_NOT_VERIFIED: ["The card is signed, but the signature did not verify with a key from its own site.", "卡片带有签名，但未能用其自身站点的密钥验证通过。"],
-  DOMAIN_NOT_VERIFIED: ["The card is not listed in its site's synthfide.json, so domain control is not verified.", "卡片没有列入站点的 synthfide.json，域名控制权未核实。"],
-  NEWLY_SEEN: [`First seen less than ${NEW_DAYS} days ago.`, `首次观察到不到 ${NEW_DAYS} 天。`],
+  SIGNATURE_UNVERIFIABLE: ["The card is signed, but its signing key could not be read from its own site.", "卡片带有签名，但未能从其自身站点读取签名密钥。"],
+  DOMAIN_NOT_VERIFIED: ["The card is not linked to its domain through the domain's synthfide.json.", "卡片没有通过域名的 synthfide.json 与域名关联。"],
+  CARD_SCHEMA_INVALID: ["The Agent Card does not follow the A2A format.", "Agent Card 不符合 A2A 格式。"],
+  NOT_ALL_HTTPS: ["Not every service endpoint in the card uses https.", "卡片中的服务端点并非全部使用 https。"],
+  NEWLY_SEEN: [`First seen, or back after removal, less than ${NEW_DAYS} days ago.`, `首次观察到或重新出现不到 ${NEW_DAYS} 天。`],
+  HISTORY_UNKNOWN: ["No history has been recorded for this agent yet.", "这个智能体还没有历史记录。"],
+  REAPPEARED_RECENTLY: [`The card came back after being removed, within the last ${RECENT_DAYS} days.`, `卡片在近 ${RECENT_DAYS} 天内撤下后又重新出现。`],
   PAYEE_NOT_GIVEN: ["No payee address was given, so it could not be compared.", "没有提供收款地址，无法比对。"],
-  PAYEE_NOT_VERIFIED: ["The agent has no payout address verified through its domain.", "这个智能体没有通过域名核实的收款地址。"],
-  PAYEE_NOT_LISTED: ["The payee you were given is not among the payout addresses verified for this agent's domain.", "你收到的收款地址不在这个智能体域名下核实过的收款地址中。"],
-  PAYEES_CHANGED_RECENTLY: [`Its verified payout addresses changed in the last ${RECENT_DAYS} days.`, `近 ${RECENT_DAYS} 天内已核实的收款地址有变化。`],
+  PAYEE_NETWORK_NOT_GIVEN: ["No network was given with the payee address (CAIP-2, e.g. eip155:8453), so it could not be compared.", "收款地址没有附带网络（CAIP-2，如 eip155:8453），无法比对。"],
+  PAYEE_UNKNOWN: ["The payout addresses declared by the agent's domain could not be read at the last check.", "最近一次检查时未能读取该智能体域名声明的收款地址。"],
+  PAYEE_NOT_VERIFIED: ["The agent's domain declares no payout address.", "这个智能体的域名没有声明收款地址。"],
+  PAYEE_NOT_LISTED: ["The payee you were given is not among the payout addresses declared by this agent's domain.", "你收到的收款地址不在这个智能体域名声明的收款地址中。"],
+  PAYEES_CHANGED_RECENTLY: [`The payout addresses declared by its domain changed in the last ${RECENT_DAYS} days.`, `近 ${RECENT_DAYS} 天内域名声明的收款地址有变化。`],
   SIGNING_KEYS_CHANGED_RECENTLY: [`Its signing keys changed in the last ${RECENT_DAYS} days.`, `近 ${RECENT_DAYS} 天内签名密钥有变化。`],
   ENDPOINTS_CHANGED_RECENTLY: [`Its service endpoints changed in the last ${RECENT_DAYS} days.`, `近 ${RECENT_DAYS} 天内服务端点有变化。`],
   PROVIDER_CHANGED_RECENTLY: [`Its provider changed in the last ${RECENT_DAYS} days.`, `近 ${RECENT_DAYS} 天内提供方有变化。`],
-  DOMAIN_CLAIM_CHANGED_RECENTLY: [`Its domain verification changed in the last ${RECENT_DAYS} days.`, `近 ${RECENT_DAYS} 天内域名验证状态有变化。`],
+  DOMAIN_CLAIM_CHANGED_RECENTLY: [`Its domain link changed in the last ${RECENT_DAYS} days.`, `近 ${RECENT_DAYS} 天内域名关联状态有变化。`],
   NAME_CHANGED_RECENTLY: [`Its name changed in the last ${RECENT_DAYS} days.`, `近 ${RECENT_DAYS} 天内名称有变化。`],
 };

@@ -132,17 +132,17 @@ export class ScoreClient {
   /** Agent profiles live next to the MCP data: https://synthfide.com/agents/api/<id>.json */
   get agentsBase() { return new URL(this.base).origin + "/agents"; }
 
-  /** The first profile among the candidate ids (most specific first). A profile must be about the id that was asked for. */
-  async agent(ids: string[]): Promise<AgentProfile | null> {
-    for (const id of ids) {
-      try {
-        return await this.get(`${this.agentsBase}/api/${id.split("/").map(encodeURIComponent).join("/")}.json`, "json", (r) => {
-          if (!r || typeof r !== "object" || r.id !== id) throw new Error(`agent data for ${id} names another agent`);
-          return r as AgentProfile;
-        });
-      } catch (e) { if (!(e instanceof NotFound)) throw e; }
-    }
-    return null;
+  /** The profile for exactly this id, or null when there is none. The URL must stay under /agents/api/ and the profile must name this id. */
+  async agent(id: string): Promise<AgentProfile | null> {
+    const api = `${this.agentsBase}/api/`;
+    const url = new URL(`${api}${id.split("/").map(encodeURIComponent).join("/")}.json`);
+    if (url.origin !== new URL(api).origin || !url.pathname.startsWith(new URL(api).pathname) || url.search || url.hash) throw new Error("invalid agent id");
+    try {
+      return await this.get(url.href, "json", (r) => {
+        if (!r || typeof r !== "object" || r.id !== id) throw new Error(`agent data for ${id} names another agent`);
+        return r as AgentProfile;
+      });
+    } catch (e) { if (e instanceof NotFound) return null; throw e; }
   }
 
   /** A server's report. The JSON must be about the server that was asked for. */

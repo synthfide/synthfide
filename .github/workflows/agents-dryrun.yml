@@ -21,7 +21,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Tests
-        run: pip install -q cryptography && python -m unittest discover -s agents/tests
+        run: pip install -q "cryptography==50.*" && python -m unittest discover -s agents/tests
       - name: Scan
         working-directory: agents
         run: |
@@ -32,7 +32,7 @@ jobs:
           python agent_scan.py signals data/hosts.json data/agents.json --budget-minutes 75
       - name: History and build
         run: |
-          python agents/agent_history.py /tmp/hist agents/data/agents.json
+          python agents/agent_history.py /tmp/hist agents/data/agents.json --psl /tmp/psl.dat
           python agents/agent_history.py verify /tmp/hist
           python agents/agent_build.py agents/data/agents.json /tmp/out --history /tmp/hist --psl /tmp/psl.dat
           python agents/stats.py agents/data/agents.json /tmp/out/agents/api/index.json | tee /tmp/out/summary.md

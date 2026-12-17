@@ -35,7 +35,7 @@ Codex CLI：`codex mcp add synthfide -- npx -y synthfide-mcp`
 | `get_mcp_transparency_score` | 服务器的分数卡图片，含等级和简短摘要；每一项检查及其公开证据、改进建议、README 徽章和认领方法。可以输入 Registry 名称或关键词 |
 | `search_servers` | 按名称或标题关键词查找服务器，分数高的在前 |
 | `compare_servers` | 并排比较 2 到 5 个服务器的分数、等级和每项检查 |
-| `check_agent` | 在连接、向其提供数据或付款给另一个 AI 智能体之前，查看它的公开档案（域名控制权、A2A 卡片签名、近 30 天身份变化、已核实收款地址），给出一个结论：`no_known_issue`、`review`、`mismatch` 或 `unknown`，并附理由。传入 `action: "pay"`、`expected_payee` 和 `network`，可把对方给的收款地址与其通过域名核实的地址比对 |
+| `check_agent` | 在连接、向其提供数据或付款给另一个 AI 智能体之前，查看它的公开档案（卡片与域名关联、A2A 卡片签名、近 30 天每日检查发现的变化、域名声明的收款地址），给出一个结论：`no_known_issue`、`review`、`mismatch` 或 `unknown`，并附理由。传入 `action: "pay"`、`expected_payee` 和 CAIP-2 格式的 `network`，可把对方给的收款地址与其域名声明的收款地址比对 |
 
 服务器名称用 Registry 名称，例如 `io.github.owner/server-name`。`get_mcp_transparency_score` 和 `compare_servers` 传 `lang: "zh"` 返回中文。同一地址 10 分钟内只请求一次，重复提问会立即返回。
 

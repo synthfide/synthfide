@@ -35,7 +35,7 @@ Then ask your agent: *"Compare the transparency of these three MCP servers befor
 | `get_mcp_transparency_score` | A server's score card image with tier and short summary, every check with its public evidence, what to improve, the README badge and how to claim the page. Accepts a Registry name or a search word |
 | `search_servers` | Find servers by name or title words, best score first |
 | `compare_servers` | 2 to 5 servers side by side on score, tier and each check |
-| `check_agent` | Before connecting to, sharing data with or paying another AI agent: its public profile (domain control, A2A card signature, identity changes in the last 30 days, verified payout addresses) and one status, `no_known_issue`, `review`, `mismatch` or `unknown`, with reasons. Pass `action: "pay"`, `expected_payee` and `network` to compare a payee with the addresses the agent verified through its domain |
+| `check_agent` | Before connecting to, sharing data with or paying another AI agent: its public profile (card linked to its domain, A2A card signature, changes found by daily checks in the last 30 days, payout addresses declared by its domain) and one status, `no_known_issue`, `review`, `mismatch` or `unknown`, with reasons. Pass `action: "pay"`, `expected_payee` and its CAIP-2 `network` to compare a payee with the addresses declared by the agent's domain |
 
 Server names are Registry names such as `io.github.owner/server-name`. `get_mcp_transparency_score` and `compare_servers` accept `lang: "zh"` for Simplified Chinese. Each URL is fetched at most once every 10 minutes, so repeat questions answer instantly.
 

@@ -25,20 +25,90 @@ def looks_like_card(doc):
         "supportedInterfaces" in doc or "url" in doc or "skills" in doc)
 
 
+TYPES = {"name": str, "description": str, "url": str, "documentationUrl": str, "iconUrl": str, "protocolVersion": str,
+         "preferredTransport": str, "version": (str, int, float), "provider": dict, "capabilities": dict,
+         "securitySchemes": dict, "supportedInterfaces": list, "additionalInterfaces": list, "skills": list,
+         "signatures": list, "defaultInputModes": list, "defaultOutputModes": list, "securityRequirements": list, "security": list}
+LIMITS = {"supportedInterfaces": 20, "additionalInterfaces": 20, "skills": 200, "signatures": 5}
+
+
+def card_problem(doc):
+    """None for a card whose fields have the types the rest of the code relies on, else a short reason.
+    A card with a problem is recorded as invalid and never scored, so one bad card cannot stop a run."""
+    if not looks_like_card(doc):
+        return "not an agent card"
+    if not 0 < len(doc["name"]) <= 200:
+        return "name length"
+    for k, ty in TYPES.items():
+        if k in doc and doc[k] is not None and not isinstance(doc[k], ty):
+            return f"{k} has the wrong type"
+        if isinstance(doc.get(k), list) and len(doc[k]) > LIMITS.get(k, 50):
+            return f"too many {k}"
+    for k in ("supportedInterfaces", "additionalInterfaces", "skills", "signatures"):
+        if any(not isinstance(x, dict) for x in doc.get(k) or []):
+            return f"{k} entries must be objects"
+    for i in doc.get("supportedInterfaces") or []:
+        if any(i.get(f) is not None and not isinstance(i.get(f), str) for f in ("url", "protocolBinding", "protocolVersion")):
+            return "interface fields must be strings"
+    for s in doc.get("skills") or []:
+        if any(s.get(f) is not None and not isinstance(s.get(f), str) for f in ("id", "name", "description")) or \
+                (s.get("tags") is not None and not isinstance(s.get("tags"), list)):
+            return "skill fields have the wrong type"
+    prov = doc.get("provider") or {}
+    if any(prov.get(f) is not None and not isinstance(prov.get(f), str) for f in ("organization", "url")):
+        return "provider fields must be strings"
+    for s in doc.get("signatures") or []:
+        if not isinstance(s.get("protected"), str) or not isinstance(s.get("signature"), str) or len(s["protected"]) > 4096:
+            return "malformed signature entry"
+    return None
+
+
+HOST_RE = re.compile(r"^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+BAD_ESCAPES = re.compile(r"%(2f|5c|2e)", re.I)
+
+
+def clean_host(h):
+    """Lower-case ASCII (punycode) DNS name without a trailing dot, or None. IP addresses are refused."""
+    try:
+        h = (h or "").strip().rstrip(".").lower()
+        h = h.encode("idna").decode("ascii") if any(ord(c) > 127 for c in h) else h
+    except Exception:
+        return None
+    return h if HOST_RE.match(h) else None
+
+
 def agent_id(card_url):
-    """Stable public id: the host for a card at a well-known path, else host + path (no .json)."""
-    u = urllib.parse.urlparse(card_url)
-    host = (u.hostname or "").lower()
-    if u.port and u.port != 443:
-        host += f":{u.port}"
-    path = u.path or "/"
-    if path in WELL_KNOWN:
+    """Public profile id of the card at this URL, or None when the URL cannot name a profile.
+
+    The host for a card at the site root or a well-known path, else host/path (".json" dropped, other
+    characters outside A-Z a-z 0-9 . _ ~ - turned into "-"). https only, port 443 only, no query or fragment,
+    no user info, no encoded "/" "\\" or "." in the path; "." and ".." segments are resolved first.
+    mcp-server/src/agents.ts implements the same rule; agents/tests/id_vectors.json holds the shared cases.
+    """
+    if not isinstance(card_url, str) or not card_url[:8].lower() == "https://" or "\\" in card_url:
+        return None
+    try:
+        u = urllib.parse.urlsplit(card_url)
+        port = u.port
+    except ValueError:
+        return None
+    if u.query or u.fragment or u.username or u.password or port not in (None, 443) or BAD_ESCAPES.search(u.path):
+        return None
+    host = clean_host(u.hostname)
+    if not host:
+        return None
+    try:
+        path = urllib.parse.unquote(u.path or "/", errors="strict")
+    except UnicodeDecodeError:
+        return None
+    path = posixpath.normpath("/" + path.lstrip("/")) if path not in ("", "/") else "/"
+    if path in ("/",) + WELL_KNOWN:
         return host
-    path = posixpath.normpath(urllib.parse.unquote(path)) if path != "/" else path  # like a browser: decode, resolve ./..
     path = re.sub(r"\.json$", "", path.strip("/"))
-    path = re.sub(r"[^A-Za-z0-9._~/-]", "-", path)
-    parts = [p for p in path.split("/") if p not in ("", ".", "..")]
-    return "/".join([host] + parts)
+    parts = [p for p in re.sub(r"[^A-Za-z0-9._~/-]", "-", path).split("/") if p]
+    if any(p in (".", "..") for p in parts):
+        return None
+    return "/".join([host] + parts) if parts else host
 
 
 def interfaces(card):
@@ -80,6 +150,8 @@ def _num(x):
     if isinstance(x, bool):
         return "true" if x else "false"
     if isinstance(x, int):
+        if abs(x) > 2 ** 53:
+            raise ValueError("integer outside the exact range of a JSON number")  # JavaScript would round it
         return str(x)
     if not math.isfinite(x):
         raise ValueError("non-finite number")
@@ -211,19 +283,45 @@ def thumbprint(jwk):
     return b64e(hashlib.sha256(jcs({k: jwk[k] for k in req}).encode()).digest())
 
 
+# alg -> (key type, curve, raw signature length in bytes or None)
+ALGS = {"ES256": ("EC", "P-256", 64), "ES384": ("EC", "P-384", 96), "ES512": ("EC", "P-521", 132),
+        "RS256": ("RSA", None, None), "RS384": ("RSA", None, None), "RS512": ("RSA", None, None),
+        "PS256": ("RSA", None, None), "PS384": ("RSA", None, None), "PS512": ("RSA", None, None),
+        "EdDSA": ("OKP", "Ed25519", 64), "Ed25519": ("OKP", "Ed25519", 64)}
+
+
+def key_fits(alg, jwk):
+    """The JWK may be used to verify this alg: matching type and curve, usage and declared alg allow it."""
+    want = ALGS.get(alg)
+    if not want or jwk.get("kty") != want[0] or (want[1] and jwk.get("crv") != want[1]):
+        return False
+    if jwk.get("use") not in (None, "sig") or (jwk.get("key_ops") is not None and "verify" not in (jwk.get("key_ops") or [])):
+        return False
+    if jwk.get("alg") not in (None, alg):
+        return False
+    if want[0] == "RSA":
+        try:
+            return int.from_bytes(b64d(jwk["n"]), "big").bit_length() >= 2048
+        except Exception:
+            return False
+    return True
+
+
 def verify_one(alg, key, signing_input, sig):
     from cryptography.hazmat.primitives import hashes
     from cryptography.hazmat.primitives.asymmetric import ec, padding, ed25519, rsa
     from cryptography.hazmat.primitives.asymmetric.utils import encode_dss_signature
     h = {"256": hashes.SHA256(), "384": hashes.SHA384(), "512": hashes.SHA512()}
+    n = (ALGS.get(alg) or (None, None, None))[2]
+    if n and len(sig) != n:
+        return False
     try:
-        if alg in ("ES256", "ES384", "ES512") and isinstance(key, ec.EllipticCurvePublicKey):
-            n = len(sig) // 2
-            der = encode_dss_signature(int.from_bytes(sig[:n], "big"), int.from_bytes(sig[n:], "big"))
+        if alg.startswith("ES") and isinstance(key, ec.EllipticCurvePublicKey):
+            der = encode_dss_signature(int.from_bytes(sig[:n // 2], "big"), int.from_bytes(sig[n // 2:], "big"))
             key.verify(der, signing_input, ec.ECDSA(h[alg[2:]]))
-        elif alg in ("RS256", "RS384", "RS512") and isinstance(key, rsa.RSAPublicKey):
+        elif alg.startswith("RS") and isinstance(key, rsa.RSAPublicKey):
             key.verify(sig, signing_input, padding.PKCS1v15(), h[alg[2:]])
-        elif alg in ("PS256", "PS384", "PS512") and isinstance(key, rsa.RSAPublicKey):
+        elif alg.startswith("PS") and isinstance(key, rsa.RSAPublicKey):
             key.verify(sig, signing_input, padding.PSS(padding.MGF1(h[alg[2:]]), h[alg[2:]].digest_size), h[alg[2:]])
         elif alg in ("EdDSA", "Ed25519") and isinstance(key, ed25519.Ed25519PublicKey):
             key.verify(sig, signing_input)
@@ -235,8 +333,12 @@ def verify_one(alg, key, signing_input, sig):
 
 
 def same_site(a, b, registrable):
-    """True when two hosts share a registrable domain (eTLD+1)."""
-    return bool(a and b) and registrable(a) == registrable(b)
+    """True when two valid DNS names share a registrable domain (eTLD+1)."""
+    a, b = clean_host(a), clean_host(b)
+    if not a or not b:
+        return False
+    ra, rb = registrable(a), registrable(b)
+    return bool(ra) and "." in ra and ra == rb
 
 
 def verify(card, card_host, jwks_by_url, registrable):
@@ -250,13 +352,19 @@ def verify(card, card_host, jwks_by_url, registrable):
     sigs = card.get("signatures") or []
     if not sigs:
         return {"status": "unsigned", "keys": [], "detail": "no signatures"}
-    pls = payloads(card)
+    try:
+        pls = payloads(card)
+    except (ValueError, TypeError):
+        return {"status": "failed", "keys": [], "detail": "card cannot be canonicalized"}
     keys, reasons, unknown = [], [], False
     for s, h in zip(sigs, headers(card)):
         if not h or not isinstance(s, dict) or not s.get("signature"):
             reasons.append("malformed signature")
             continue
         jku, kid, alg = h.get("jku"), h.get("kid"), h.get("alg")
+        if alg not in ALGS or "crit" in h or "b64" in h or "jwk" in h or "x5u" in h:
+            reasons.append("unsupported signature header")
+            continue
         u = urllib.parse.urlparse(jku or "")
         if u.scheme != "https" or not same_site(u.hostname, card_host, registrable):
             reasons.append("key not published on the card's own site")
@@ -265,9 +373,14 @@ def verify(card, card_host, jwks_by_url, registrable):
         if jwks == "unknown":
             unknown = True
             continue
-        cands = [k for k in ((jwks or {}).get("keys") or []) if isinstance(k, dict) and (kid is None or k.get("kid") == kid)]
+        keys_in = (jwks or {}).get("keys") if isinstance(jwks, dict) else None
+        cands = [k for k in (keys_in if isinstance(keys_in, list) else [])[:20]
+                 if isinstance(k, dict) and kid is not None and k.get("kid") == kid and key_fits(alg, k)]
         if not cands:
             reasons.append("signing key not found")
+            continue
+        if len(cands) > 1:
+            reasons.append("ambiguous signing key")  # two keys share the kid: refuse rather than pick one
             continue
         try:
             sig = b64d(s["signature"])
@@ -297,4 +410,8 @@ def verify(card, card_host, jwks_by_url, registrable):
 
 
 def fingerprint(card):
-    return hashlib.sha256(jcs(card).encode()).hexdigest()
+    try:
+        body = jcs(card)
+    except (ValueError, TypeError):
+        body = json.dumps(card, sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(body.encode()).hexdigest()

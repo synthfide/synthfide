@@ -1,4 +1,4 @@
-import base64, gzip, json, os, shutil, sys, tempfile, unittest
+import base64, gzip, json, os, shutil, sys, tempfile, time, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
@@ -8,6 +8,7 @@ import agent_score as S  # noqa: E402
 import agent_history as AH  # noqa: E402
 import claims as C  # noqa: E402
 import agent_scan as SC  # noqa: E402
+import agent_build as B  # noqa: E402
 
 from cryptography.hazmat.primitives import hashes, serialization  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519  # noqa: E402
@@ -43,6 +44,9 @@ def sign(card, key, jku="https://example.com/jwks.json", kid="k1", strip=True):
     der = key.sign((prot + "." + A.b64e(payload)).encode(), ec.ECDSA(hashes.SHA256()))
     r, s = decode_dss_signature(der)
     return dict(card, signatures=[{"protected": prot, "signature": A.b64e(r.to_bytes(32, "big") + s.to_bytes(32, "big"))}])
+
+
+CARD = "https://agent.example.com/.well-known/agent-card.json"
 
 
 def signals(card, **kw):
@@ -119,12 +123,10 @@ class Signatures(unittest.TestCase):
 
 
 class Ids(unittest.TestCase):
-    def test_agent_id(self):
-        self.assertEqual(A.agent_id("https://Agent.Example.com/.well-known/agent-card.json"), "agent.example.com")
-        self.assertEqual(A.agent_id("https://x.com/.well-known/agent.json"), "x.com")
-        self.assertEqual(A.agent_id("https://x.com/agents/../a%20b/card.json"), "x.com/a-b/card")
-        self.assertEqual(A.agent_id("https://x.com/agents/a b/card.json"), "x.com/agents/a-b/card")
-        self.assertEqual(A.agent_id("https://x.com:8443/c.json"), "x.com:8443/c")
+    def test_agent_id_shared_vectors(self):
+        """Same cases as mcp-server/test/agents.test.ts: both sides must agree on every id."""
+        for url, want in json.load(open(os.path.join(HERE, "id_vectors.json"), encoding="utf-8")):
+            self.assertEqual(A.agent_id(url), want, url)
 
     def test_legacy_card(self):
         c = {"name": "Old", "description": "d", "url": "https://x.com/a2a", "version": "1", "protocolVersion": "0.3.0",
@@ -148,7 +150,7 @@ class Scoring(unittest.TestCase):
         c = sign(v1_card(), self.key)
         return signals(c, jwks={"https://example.com/jwks.json": {"keys": [ec_jwk(self.key)]}},
                        claims={"https://agent.example.com/.well-known/synthfide.json": None,
-                               "https://example.com/.well-known/synthfide.json": {"agents": ["agent.example.com"], "payees": [{"network": "eip155:8453", "address": "0xAbCdEf0000000000000000000000000000000001"}]}}, **kw)
+                               "https://example.com/.well-known/synthfide.json": {"agents": [CARD], "payees": [{"network": "eip155:8453", "address": "0xAbCdEf0000000000000000000000000000000001"}]}}, **kw)
 
     def test_full_marks(self):
         r = S.evaluate(self.full(), REG)
@@ -168,7 +170,7 @@ class Scoring(unittest.TestCase):
 
     def test_payees_only_from_a_claim_that_lists_the_card(self):
         s = self.full()
-        s["claims"]["https://example.com/.well-known/synthfide.json"]["agents"] = ["other.example.com"]
+        s["claims"]["https://example.com/.well-known/synthfide.json"]["agents"] = ["agent.example.com"]  # an id is not the card URL
         r = S.evaluate(s, REG)
         self.assertEqual(r["status"]["domain_claim"], S.FAIL)
         self.assertEqual(r["payees"], [])
@@ -183,9 +185,9 @@ class History(unittest.TestCase):
         d = tempfile.mkdtemp()
         try:
             key = ec.generate_private_key(ec.SECP256R1())
-            s = signals(v1_card())
+            s = signals(v1_card(), attempted_at="2026-12-01T03:00:00Z")
             AH.update(d, {"h": s}, "2026-12-01")
-            s2 = signals(v1_card(name="Renamed"), reachable=False)
+            s2 = signals(v1_card(name="Renamed"), reachable=False, attempted_at="2026-12-02T03:00:00Z")
             AH.update(d, {"h": s2}, "2026-12-02")
             self.assertEqual(AH.update(d, {"h": s2}, "2026-12-02"), {"date": "2026-12-02", "skipped": True})
             AH.update(d, {}, "2026-12-03")
@@ -209,34 +211,187 @@ class Discovery(unittest.TestCase):
     def test_hosts_from_registry_and_seeds(self):
         reg = [{"server": {"name": "com.example/mcp", "remotes": [{"url": "https://mcp.example.com/sse"}], "websiteUrl": "https://docs.example.com"}},
                {"server": {"name": "io.github.someone/x", "remotes": [{"url": "https://raw.githubusercontent.com/a"}]}}]
-        h = SC.hosts_from(reg, "# comment\nagents.example.org\nhttps://x.example.net/card.json  # mine\n")
-        self.assertEqual(sorted(h), ["agents.example.org", "docs.example.com", "example.com", "mcp.example.com", "x.example.net"])
+        h = SC.hosts_from(reg, "# comment\nagents.example.org\nhttps://x.example.net/card.json  # mine\nhttps://x.example.net/b.json\nhttps://x.example.net/c.json?q=1\n")
+        self.assertEqual(sorted(h), ["agents.example.org", "docs.example.com", "example.com", "https://x.example.net/b.json",
+                                     "https://x.example.net/card.json", "mcp.example.com"])  # every seeded card is its own target
         self.assertEqual(h["example.com"]["mcp"], ["com.example/mcp"])
-        self.assertEqual(h["x.example.net"]["urls"], ["https://x.example.net/card.json"])
 
-    def test_fetch_card_tries_new_then_old_well_known_path(self):
+    def fake(self, table):
         seen = []
 
-        def fake(url, **kw):
+        def f(url, **kw):
             seen.append(url)
-            if url.endswith("/agent.json"):
-                return 200, json.dumps({"name": "Old", "url": "https://a.example.com/a2a"}).encode()
-            return 404, b""
-        real, SC.M.http = SC.M.http, fake
+            return table.get(url, (404, b""))
+        return f, seen
+
+    def test_fetch_card_tries_new_then_old_well_known_path(self):
+        old = (200, json.dumps({"name": "Old", "url": "https://a.example.com/a2a"}).encode())
+        f, seen = self.fake({"https://a.example.com/.well-known/agent.json": old})
+        real, SC.M.http = SC.M.http, f
         try:
             url, st, card = SC.fetch_card("a.example.com")
             self.assertEqual((url, st, card["name"]), ("https://a.example.com/.well-known/agent.json", 200, "Old"))
             self.assertEqual(seen, ["https://a.example.com/.well-known/agent-card.json", "https://a.example.com/.well-known/agent.json"])
             SC.M.http = lambda url, **kw: (200, b"<html>not json</html>")
             self.assertEqual(SC.fetch_card("a.example.com"), (None, 404, None))
-            SC.M.http = lambda url, **kw: (0, b"")
-            self.assertEqual(SC.fetch_card("a.example.com"), (None, 0, None))  # unreachable is unknown, not "no card"
+            for code in (0, 429, 500, 503):  # network trouble, rate limits and server errors are unknown, never "no card"
+                SC.M.http = lambda url, code=code, **kw: (code, b"")
+                self.assertEqual(SC.fetch_card("a.example.com"), (None, 0, None))
+            f, seen = self.fake({})
+            SC.M.http = f
+            SC.fetch_card("https://a.example.com/x/card.json")
+            self.assertEqual(seen, ["https://a.example.com/x/card.json"])  # an exact card URL is the only place read
         finally:
             SC.M.http = real
+
+    def test_card_kept_through_trouble_and_first_miss(self):
+        good = {"target": "a.example.com", "card": {"name": "A"}, "status": 200, "checked_at": "2026-12-01T00:00:00Z", "sources": [], "mcp": []}
+        blip = {"target": "a.example.com", "status": 0, "attempted_at": "2026-12-02T00:00:00Z", "sources": [], "mcp": []}
+        k = SC.merge(good, blip)
+        self.assertEqual((k["card"], k["reachable"], k["misses"], k["checked_at"]), ({"name": "A"}, False, 0, "2026-12-01T00:00:00Z"))
+        miss = dict(blip, status=404)
+        k = SC.merge(k, miss)
+        self.assertEqual((bool(k.get("card")), k["misses"]), (True, 1))
+        self.assertNotIn("card", SC.merge(k, miss))  # removed only after a second miss in a row
+
+    def test_changed_seed_inputs_are_rechecked_at_once(self):
+        info = {"sources": ["mcp_registry"], "mcp": []}
+        prev = {"status": 404, "attempted_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), "inputs": SC.fingerprint(info)}
+        self.assertIsNone(SC.due(prev, info, time.time()))
+        self.assertEqual(SC.due(prev, {"sources": ["mcp_registry", "seed"], "mcp": []}, time.time()), (0, ""))
+
+    def test_claim_files_never_follow_redirects(self):
+        self.assertIsNone(SC._NoRedirect().redirect_request(None, None, 302, "Found", {}, "https://elsewhere.example/x"))
+
+    def test_strange_cards_are_refused_not_crashing(self):
+        for doc in ({"name": "E", "skills": 1}, {"name": "E", "url": "https://x", "provider": {"organization": ["E"]}},
+                    {"name": "E", "url": "https://x", "signatures": 123}, {"name": "E", "skills": [1]},
+                    {"name": "", "url": "https://x"}, {"name": "E", "supportedInterfaces": [{"url": 5}]}):
+            self.assertIsNotNone(A.card_problem(doc), doc)
+        self.assertIsNone(A.card_problem(v1_card()))
+        r = S.evaluate(signals({"name": "E", "url": "https://[", "skills": []}), REG)  # unparseable URL: a failed check, not a crash
+        self.assertEqual(r["status"]["https"], S.FAIL)
 
     def test_private_addresses_refused(self):
         self.assertEqual(SC.M.http("https://127.0.0.1/.well-known/agent-card.json"), (403, b""))
         self.assertEqual(SC.M.http("http://example.com/x"), (403, b""))
+
+
+class Review2(unittest.TestCase):
+    """Problems found in the GPT-6.3 code review, each pinned by a test."""
+
+    def setUp(self):
+        self.key = ec.generate_private_key(ec.SECP256R1())
+
+    def claim_sig(self, doc):
+        return signals(v1_card(), claims={"https://example.com/.well-known/synthfide.json": doc})
+
+    def test_payees_belong_to_one_agent(self):
+        a = {"network": "eip155:8453", "address": "0x" + "a" * 40}
+        b = {"network": "eip155:8453", "address": "0x" + "b" * 40}
+        both = {"agents": [CARD, "https://example.com/other.json"], "payees": [a, b]}
+        self.assertEqual(S.evaluate(self.claim_sig(both), REG)["payees"], [])  # shared list: not this agent's
+        own = {"agents": [{"url": CARD, "payees": [a]}, {"url": "https://example.com/other.json", "payees": [b]}]}
+        self.assertEqual(S.evaluate(self.claim_sig(own), REG)["payees"], ["eip155:8453|0x" + "a" * 40])
+        one = {"agents": [CARD], "payees": [a]}
+        self.assertEqual(S.evaluate(self.claim_sig(one), REG)["payees"], ["eip155:8453|0x" + "a" * 40])
+
+    def test_payee_format(self):
+        self.assertEqual(S.payee_key({"network": "eip155:8453", "address": "0x" + "A" * 40}), "eip155:8453|0x" + "a" * 40)
+        for bad in ({"network": "eip155:8453", "address": "abc|x"}, {"network": "8453", "address": "0x" + "a" * 40},
+                    {"network": "eip155:8453", "address": "0x123"}, {"network": ["eip155:1"], "address": "0x" + "a" * 40}):
+            self.assertIsNone(S.payee_key(bad), bad)
+        self.assertEqual(S.payee_key({"network": "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp", "address": "7S3P4HxJpyyigGzodYwHtCxZyUQe9JiBMHyRWXArAaKv"}),
+                         "solana:5eykt4UsFv8P8NJdTREpY1vzqKqZKvdp|7S3P4HxJpyyigGzodYwHtCxZyUQe9JiBMHyRWXArAaKv")  # case kept outside EVM
+        r = S.evaluate(self.claim_sig({"agents": [CARD], "payees": [{"network": "eip155:1", "address": "nope"}]}), REG)
+        self.assertIsNone(r["payees"])  # a list we cannot verify is "unknown", never a partial list
+
+    def test_jws_alg_and_key_must_agree(self):
+        k384 = ec.generate_private_key(ec.SECP384R1())
+        n = k384.public_key().public_numbers()
+        jwk = {"kty": "EC", "crv": "P-384", "kid": "k1", "x": A.b64e(n.x.to_bytes(48, "big")), "y": A.b64e(n.y.to_bytes(48, "big"))}
+        prot = A.b64e(json.dumps({"alg": "ES256", "kid": "k1", "jku": "https://example.com/jwks.json"}).encode())
+        c = v1_card()
+        der = k384.sign((prot + "." + A.b64e(A.payloads(c)[0])).encode(), ec.ECDSA(hashes.SHA256()))
+        r, s = decode_dss_signature(der)
+        c["signatures"] = [{"protected": prot, "signature": A.b64e(r.to_bytes(48, "big") + s.to_bytes(48, "big"))}]
+        self.assertEqual(A.verify(c, "agent.example.com", {"https://example.com/jwks.json": {"keys": [jwk]}}, REG)["status"], "failed")
+        good = sign(v1_card(), self.key)
+        for extra in ({"use": "enc"}, {"key_ops": ["encrypt"]}, {"alg": "ES384"}):
+            self.assertEqual(A.verify(good, "agent.example.com", {"https://example.com/jwks.json": {"keys": [dict(ec_jwk(self.key), **extra)]}}, REG)["status"], "failed", extra)
+        dup = {"https://example.com/jwks.json": {"keys": [ec_jwk(self.key), ec_jwk(ec.generate_private_key(ec.SECP256R1()))]}}
+        self.assertEqual(A.verify(good, "agent.example.com", dup, REG)["status"], "failed")  # two keys, one kid: refused
+
+    def test_unknown_header_parameters_refused(self):
+        prot = A.b64e(json.dumps({"alg": "ES256", "kid": "k1", "jku": "https://example.com/jwks.json", "crit": ["exp"]}).encode())
+        c = v1_card(signatures=[{"protected": prot, "signature": A.b64e(b"x" * 64)}])
+        self.assertIn("unsupported", A.verify(c, "agent.example.com", {}, REG)["detail"])
+
+    def test_numbers_outside_json_range(self):
+        with self.assertRaises(ValueError):
+            A.jcs(2 ** 60)
+        c = sign(v1_card(), self.key)
+        c["version"] = 2 ** 60
+        self.assertEqual(A.verify(c, "agent.example.com", {}, REG)["status"], "failed")
+        self.assertEqual(len(A.fingerprint(c)), 64)
+
+    def test_same_site_needs_real_hosts(self):
+        self.assertFalse(A.same_site("", "", REG))
+        self.assertFalse(A.same_site("127.0.0.1", "127.0.0.1", REG))
+        self.assertTrue(A.same_site("keys.example.com", "agent.example.com", REG))
+        self.assertFalse(A.same_site("a.vercel.app", "b.vercel.app", REG))
+
+    def test_reappearing_agent_is_compared_with_its_last_record(self):
+        d = tempfile.mkdtemp()
+        try:
+            a = {"network": "eip155:8453", "address": "0x" + "a" * 40}
+            b = {"network": "eip155:8453", "address": "0x" + "b" * 40}
+            s1 = signals(v1_card(), claims={"https://example.com/.well-known/synthfide.json": {"agents": [CARD], "payees": [a]}}, attempted_at="2026-12-01T01:00:00Z")
+            AH.update(d, {"h": s1}, "2026-12-01")
+            AH.update(d, {}, "2026-12-02")
+            s3 = signals(v1_card(), claims={"https://example.com/.well-known/synthfide.json": {"agents": [CARD], "payees": [b]}}, attempted_at="2026-12-03T01:00:00Z")
+            AH.update(d, {"h": s3}, "2026-12-03")
+            types = [json.loads(l)["type"] for l in open(os.path.join(d, "events.jsonl"))]
+            self.assertEqual(types, ["first_seen", "card_removed", "reappeared", "payees_changed"])
+            ctx = AH.context(d, "2026-12-03")["agent.example.com"]
+            self.assertEqual((ctx["first_seen"], ctx["current_since"], ctx["last_change"]["payees"]), ("2026-12-01", "2026-12-03", "2026-12-03"))
+        finally:
+            shutil.rmtree(d)
+
+    def test_undetermined_values_are_not_changes(self):
+        p = {"payees": ["x"], "signing_keys": ["k"], "domain_claim": True}
+        c = {"payees": None, "signing_keys": None, "domain_claim": None}
+        self.assertEqual(AH.diff({"a": p}, {"a": c}, "2026-12-01"), [])
+
+    def test_broken_history_is_never_extended(self):
+        d = tempfile.mkdtemp()
+        try:
+            AH.update(d, {"h": signals(v1_card())}, "2026-12-01")
+            with open(os.path.join(d, "events.jsonl"), "a") as f:
+                f.write(json.dumps({"date": "2026-12-01", "agent": "x", "type": "first_seen"}) + "\n")
+            with self.assertRaises(SystemExit):
+                AH.update(d, {"h": signals(v1_card())}, "2026-12-02")
+        finally:
+            shutil.rmtree(d)
+
+
+class Build(unittest.TestCase):
+    def test_change_not_yet_in_history_is_dated_today(self):
+        idr = {"payees": ["eip155:1|0xb"], "name": "A", "signing_keys": None}
+        last = {"payees": ["eip155:1|0xa"], "name": "A", "signing_keys": ["k"]}
+        self.assertEqual(B.unrecorded(idr, last, "2026-12-17"), {"payees": "2026-12-17"})
+        self.assertEqual(B.unrecorded(idr, None, "2026-12-17"), {})
+
+    def test_profile_exposes_current_since_and_unrecorded_changes(self):
+        s = signals(v1_card())
+        p = B.profile(s, {"first_seen": "2026-01-01", "current_since": "2026-12-01", "last_change": {}}, C.registrable,
+                      {"name": "Old name"}, "2026-12-17")
+        self.assertEqual(p["continuity"]["current_since"], "2026-12-01")
+        self.assertEqual(p["continuity"]["last_change"].get("name"), "2026-12-17")
+
+    def test_page_escapes_canonical(self):
+        html = B.page("t", "d", "", "../", 'https://synthfide.com/agents/a/x"><script>/')
+        self.assertNotIn('"><script>', html)
 
 
 if __name__ == "__main__":

@@ -26,24 +26,24 @@ REPUTATION = {"status": "not_collected", "verified_payments": None, "resolved_di
 AGENT_PROMPT_EN = """Before you connect to, give data to, or pay any other AI agent, check it with Synthfide.
 1. Add the Synthfide MCP server (read-only, no key needed): claude mcp add synthfide -- npx -y synthfide-mcp
    (Codex: codex mcp add synthfide -- npx -y synthfide-mcp)
-2. Call check_agent with the other agent's card URL or domain. If you are about to pay it, also pass action "pay" and the payee address and network you were given.
+2. Call check_agent with the other agent's card URL or domain. If you are about to share data, pass action "share_data"; to pay, pass action "pay" with the payee address and its CAIP-2 network (e.g. eip155:8453).
 3. Tell me the status (no_known_issue, review, mismatch or unknown), the reasons and the profile link. On review, mismatch or unknown, ask me before you go on.
 Synthfide reports public facts. It is not a security audit or a guarantee; the decision stays with me."""
 AGENT_PROMPT_ZH = """在你连接、向其提供数据或付款给任何其他 AI 智能体之前，先用 Synthfide 查一下对方。
 1. 添加 Synthfide MCP 服务器（只读，不需要密钥）：claude mcp add synthfide -- npx -y synthfide-mcp
    （Codex：codex mcp add synthfide -- npx -y synthfide-mcp）
-2. 用对方的卡片地址或域名调用 check_agent。如果准备付款，同时传入 action "pay"，以及对方给你的收款地址和网络。
+2. 用对方的卡片地址或域名调用 check_agent。准备提供数据时传入 action "share_data"；准备付款时传入 action "pay"，以及收款地址和它的 CAIP-2 网络（例如 eip155:8453）。
 3. 告诉我结果状态（no_known_issue、review、mismatch 或 unknown）、原因和档案链接。如果是 review、mismatch 或 unknown，先问我再继续。
 Synthfide 报告的是公开事实，不是安全审计或保证；最终由我决定。"""
-CLAIM_PROMPT_EN = """Help me verify my A2A agent on Synthfide. Work locally and show me every change before it goes live.
-1. Find the public Agent Card of my agent (usually https://<my-domain>/.well-known/agent-card.json) and confirm I control that domain. If anything is unclear, stop and ask me.
+CLAIM_PROMPT_EN = """Help me link my A2A agent card to my domain on Synthfide. Work locally and show me every change before it goes live.
+1. Find the public Agent Card of my agent (usually https://<my-domain>/.well-known/agent-card.json) and confirm with me that the domain is mine. If anything is unclear, stop and ask me.
 2. Create or update https://<my-domain>/.well-known/synthfide.json. Keep anything already in it and add:
    {"agents": ["<the card URL>"], "payees": [{"network": "<CAIP-2 network, e.g. eip155:8453>", "address": "<my payout address>"}]}
    Add payees only for addresses I confirm. Never put a private key or secret in this file.
 3. Optional improvements: sign the card (A2A v1.0 section 8.4) with a key whose JWKS is published on my own domain, and publish /.well-known/security.txt. Do not invent contacts or keys.
 4. Show me the diff. Deploy only after I approve. The profile updates after the next daily scan: https://synthfide.com/agents/verify/"""
-CLAIM_PROMPT_ZH = """帮我在 Synthfide 上验证我的 A2A 智能体。在本地操作，任何改动上线前都先给我看。
-1. 找到我的智能体的公开 Agent Card（通常在 https://<我的域名>/.well-known/agent-card.json），并确认这个域名由我控制。有任何不清楚的地方，先停下来问我。
+CLAIM_PROMPT_ZH = """帮我在 Synthfide 上把我的 A2A 智能体卡片与域名关联。在本地操作，任何改动上线前都先给我看。
+1. 找到我的智能体的公开 Agent Card（通常在 https://<我的域名>/.well-known/agent-card.json），并和我确认这个域名是我的。有任何不清楚的地方，先停下来问我。
 2. 创建或更新 https://<我的域名>/.well-known/synthfide.json。保留已有内容，加入：
    {"agents": ["<卡片地址>"], "payees": [{"network": "<CAIP-2 网络，例如 eip155:8453>", "address": "<我的收款地址>"}]}
    收款地址只填我确认过的。不要把私钥或任何密钥写进这个文件。
@@ -63,7 +63,7 @@ def page(title, desc, body, root, canonical):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(title)}</title>
 <meta name="description" content="{escape(desc)}">
-<link rel="canonical" href="{canonical}">
+<link rel="canonical" href="{escape(canonical)}">
 <link rel="stylesheet" href="{root}assets/site.css">
 <link rel="stylesheet" href="{root}mcp/mcp.css">
 <link rel="stylesheet" href="{root}agents/agents.css">
@@ -71,7 +71,7 @@ def page(title, desc, body, root, canonical):
 <meta property="og:title" content="{escape(title)}">
 <meta property="og:description" content="{escape(desc)}">
 <meta property="og:image" content="{SITE}/assets/og-image.png">
-<meta property="og:url" content="{canonical}">
+<meta property="og:url" content="{escape(canonical)}">
 <script>(function(){{var q=new URLSearchParams(location.search).get("lang");var l=q||localStorage.getItem("sf-lang")||((navigator.language||"").toLowerCase().indexOf("zh")===0?"zh-CN":"en");if(l==="zh")l="zh-CN";document.documentElement.setAttribute("data-lang",l);document.documentElement.lang=l;}})();</script>
 </head>
 <body>
@@ -89,12 +89,22 @@ def page(title, desc, body, root, canonical):
 '''
 
 
-def profile(sig, ctx, registrable):
+def unrecorded(idr, last, today):
+    """Tracked fields whose current value differs from the last history record: dated today, so a change is
+    never shown as old just because the history has not recorded it yet. None means unknown, never a change."""
+    if not last:
+        return {}
+    return {k: today for k in AH.TRACKED if idr.get(k) is not None and last.get(k) is not None and idr[k] != last[k]}
+
+
+def profile(sig, ctx, registrable, last=None, today=None):
     """The public JSON for one agent: what check_agent and the profile page read."""
     ev = S.evaluate(sig, registrable)
     idr = S.identity_record(sig, ev)
     card = sig.get("card") or {}
     c = ctx or {}
+    lc = dict(c.get("last_change", {}))
+    lc.update(unrecorded(idr, last, today or datetime.now(timezone.utc).strftime("%Y-%m-%d")))
     obs = c.get("observed") or 0
     return {
         "id": sig["id"], "url": sig["url"], "name": card.get("name"), "description": str(card.get("description") or "")[:500],
@@ -114,8 +124,8 @@ def profile(sig, ctx, registrable):
             "provider_site": ev["status"]["provider_site"],
         },
         "continuity": {
-            "first_seen": c.get("first_seen"), "changes_30d": c.get("changes_30d", 0),
-            "last_change": c.get("last_change", {}), "events": c.get("events", []),
+            "first_seen": c.get("first_seen"), "current_since": c.get("current_since"), "changes_30d": c.get("changes_30d", 0),
+            "last_change": lc, "events": c.get("events", []),
         },
         "reliability": {
             "reachable": sig.get("reachable", True), "unreachable_since": sig.get("unreachable_since"),
@@ -131,7 +141,8 @@ WORD = {"verified": ("verified", "已核实"), "unverified": ("not verified", "�
         "unsigned": ("unsigned", "未签名"), "failed": ("not verified", "未通过"), "unverifiable": ("cannot check yet", "暂无法核验")}
 EVENT = {"first_seen": ("first seen", "首次观察到"), "name_changed": ("name changed", "名称变化"), "provider_changed": ("provider changed", "提供方变化"),
          "endpoints_changed": ("service endpoints changed", "服务端点变化"), "signing_keys_changed": ("signing keys changed", "签名密钥变化"),
-         "payees_changed": ("verified payout addresses changed", "已核实收款地址变化"), "domain_claim_changed": ("domain verification changed", "域名验证状态变化"),
+         "payees_changed": ("payout addresses declared by its domain changed", "域名声明的收款地址变化"), "domain_claim_changed": ("domain link changed", "域名关联状态变化"),
+         "reappeared": ("card back after removal", "卡片撤下后重新出现"),
          "card_changed": ("card content changed", "卡片内容变化"), "unreachable": ("card unreachable", "卡片无法访问"),
          "reachable": ("card reachable again", "卡片恢复访问"), "card_removed": ("card removed", "卡片已撤下")}
 
@@ -163,9 +174,9 @@ def agent_page(p, root):
 <p class="muted">{T("Card", "卡片")}: <a href="{escape(p["url"])}" rel="nofollow noopener">{escape(p["url"])}</a> · {T("checked", "检查于")} {escape(p["checked_at"] or "")}</p></section>
 <section><div class="grid5">
 <div class="card"><h3>{T("Transparency", "透明度")}</h3><p class="bignum">{score}<small> / 100</small></p><p>{T(f'{t["passed"]} of {t["total"]} checks verified', f'{t["total"]} 项中 {t["passed"]} 项已核实')}</p></div>
-<div class="card"><h3>{T("Identity", "身份")}</h3><p>{T("Domain control", "域名控制权")}: <b>{W(i["domain_claim"])}</b><br>{T("Card signature", "卡片签名")}: <b>{W(i["card_signature"])}</b><br>{T("Payout addresses verified", "已核实收款地址")}: <b>{len(p["payees"])}</b></p></div>
-<div class="card"><h3>{T("Continuity", "连续性")}</h3><p>{T("First seen", "首次观察")}: <b>{escape(co["first_seen"] or "—")}</b><br>{T("Identity changes, 30 days", "30 天内身份变化")}: <b>{co["changes_30d"]}</b></p></div>
-<div class="card"><h3>{T("Reliability", "可用性")}</h3><p>{T("Card reachable now", "卡片当前可访问")}: <b>{T("yes", "是") if re_["reachable"] else T("no", "否")}</b><br>{T("Card availability", "卡片可访问率")}: <b>{av}</b></p></div>
+<div class="card"><h3>{T("Identity", "身份")}</h3><p>{T("Card linked to its domain", "卡片与域名关联")}: <b>{W(i["domain_claim"])}</b><br>{T("Card signature", "卡片签名")}: <b>{W(i["card_signature"])}</b><br>{T("Payout addresses declared by its domain", "域名声明的收款地址")}: <b>{len(p["payees"]) if p["payees"] is not None else unk}</b></p></div>
+<div class="card"><h3>{T("Continuity", "连续性")}</h3><p>{T("First seen", "首次观察")}: <b>{escape(co["first_seen"] or "—")}</b><br>{T("Changes found by daily checks, 30 days", "30 天内每日检查发现的变化")}: <b>{co["changes_30d"]}</b></p></div>
+<div class="card"><h3>{T("Reliability", "可用性")}</h3><p>{T("Reachable at the last check", "最近一次检查时可访问")}: <b>{T("yes", "是") if re_["reachable"] else T("no", "否")}</b><br>{T("Card availability", "卡片可访问率")}: <b>{av}</b></p></div>
 <div class="card"><h3>{T("Reputation", "口碑")}</h3><p>{T("Verified payments", "可验证付款")}: <b>{unk}</b><br>{T("Resolved disputes", "已裁决纠纷")}: <b>{unk}</b><br><small>{T(p["reputation"]["note"]["en"], p["reputation"]["note"]["zh"])}</small></p></div>
 </div></section>
 <section><h2>{T("Checks", "检查项")}</h2><table class="rules"><thead><tr><th>{T("Check", "检查项")}</th><th>{T("Points", "分值")}</th><th>{T("Status", "状态")}</th><th>{T("Evidence", "证据")}</th></tr></thead><tbody>{rows}</tbody></table>
@@ -188,20 +199,20 @@ def index_page(profiles, root, n_hosts):
     body = f'''
 <section class="mhero"><div class="tag">{T(f"{len(profiles):,} public A2A agents · {n_hosts:,} sites checked · updated {now}", f"公开 A2A 智能体 {len(profiles):,} 个 · 已检查站点 {n_hosts:,} 个 · 更新于 {now}")}</div>
 <h1>{T("Know your counterparty <em>before your agent acts</em>", "在你的智能体行动之前，<em>先看清对方</em>")}</h1>
-<p class="sub">{T("A public profile for every A2A agent we can find: who controls it, whether its card is signed, what changed and when. Agents can check any other agent with one call before they connect, share data or pay.", "为能找到的每个 A2A 智能体建立公开档案：谁控制它、卡片有没有签名、什么时候变过什么。智能体在连接、提供数据或付款之前，一次调用就能查清对方。")}</p>
+<p class="sub">{T("A public profile for every A2A agent we find: domain claim evidence, card signature, and the changes our daily checks found. Before it connects, shares data or pays, an agent gets the public facts on file about the other agent with one call.", "为收录的每个 A2A 智能体建立公开档案：域名认领证据、卡片签名、每日检查发现的变化。智能体在连接、提供数据或付款之前，一次调用就能查到已收录的公开信息。")}</p>
 <form class="search" role="search" onsubmit="return false"><input id="aq" type="search" autocomplete="off" placeholder="example.com" aria-label="Search agents"></form></section>
 <section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Send this to your agent", "发给你的智能体")}</h2><p class="lead">{T("Paste it into your agent's chat. It will check other agents before it connects or pays.", "粘贴到智能体的对话框，它会在连接或付款前先查一查对方。")}</p></div>
 <div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" data-copy-lang="agent-prompt">{T("Copy", "复制")}</button></div><blockquote id="agent-prompt-en" lang="en">{escape(AGENT_PROMPT_EN)}</blockquote><blockquote id="agent-prompt-zh-CN" lang="zh-CN">{escape(AGENT_PROMPT_ZH)}</blockquote></div></section>
-<section><h2>{T("Agents", "智能体")}</h2><table class="rules" id="alist"><thead><tr><th>{T("Agent", "智能体")}</th><th>{T("Transparency", "透明度")}</th><th>{T("Domain control", "域名控制权")}</th><th>{T("Signature", "签名")}</th><th>{T("First seen", "首次观察")}</th></tr></thead><tbody>{rows}</tbody></table></section>
+<section><h2>{T("Agents", "智能体")}</h2><table class="rules" id="alist"><thead><tr><th>{T("Agent", "智能体")}</th><th>{T("Transparency", "透明度")}</th><th>{T("Linked to domain", "与域名关联")}</th><th>{T("Signature", "签名")}</th><th>{T("First seen", "首次观察")}</th></tr></thead><tbody>{rows}</tbody></table></section>
 <section id="how"><h2>{T("How it works", "规则说明")}</h2>
 <table class="rules"><thead><tr><th>{T("Check", "检查项")}</th><th>{T("Points", "分值")}</th></tr></thead><tbody>{rules_table()}</tbody></table>
 <ul class="fine">
 <li>{T("Transparency score = points earned ÷ points of completed, applicable checks × 100, shown once 80% of the applicable points are checked. A check we could not complete is shown as pending and never counts against an agent.", "透明度分 = 已获得分值 ÷ 已完成且适用的检查总分值 × 100，已检查分值达到 80% 后才公布。暂未完成的检查只标为待检查，不算作不足。")}</li>
 <li>{T("Identity, continuity, reliability and reputation are shown side by side and never added into one number. Unknown is shown as unknown.", "身份、连续性、可用性和口碑分栏展示，不合成一个总分。没有证据就写“未知”。")}</li>
 <li>{T("A signature counts only when its key set (jku) is published on the card's own domain.", "只有密钥集（jku）发布在卡片自己域名下的签名才算数。")}</li>
-<li>{T("Every day we record each agent's name, provider, endpoints, signing keys and verified payout addresses. Changes are listed on its profile; the record is hash-chained so past days cannot be rewritten unnoticed.", "每天记录每个智能体的名称、提供方、服务端点、签名密钥和已核实的收款地址。变化列在档案页上；记录用哈希链串起来，过去的数据无法被悄悄改写。")}</li>
+<li>{T("Every day we record each agent's name, provider, endpoints, signing keys and the payout addresses declared by its domain. Changes are listed on its profile; each day's record is hash-chained to the one before, so any rewrite of a past day shows.", "每天记录每个智能体的名称、提供方、服务端点、签名密钥和域名声明的收款地址。变化列在档案页上；每天的记录用哈希链与前一天相连，改写过去任何一天都会被发现。")}</li>
 <li>{T("Where we look: hosts of the official MCP Registry entries and agents/seeds.txt (add yours by pull request). We read public metadata only: no A2A calls, no tasks, no payments.", "收录范围：官方 MCP Registry 条目涉及的站点，以及 agents/seeds.txt（可提 PR 加入）。只读取公开元数据，不调用 A2A 接口、不下任务、不付款。")}</li>
-<li>{T("Verifying, and paying for any Synthfide service, never changes the transparency score or order.", "完成验证、购买任何 Synthfide 服务，都不会改变透明度分或排序。")}</li>
+<li>{T("Linking a card to its domain is one of the checks (8 points) and is free. Paying for any Synthfide service never adds points or changes the order.", "卡片与域名关联是检查项之一（8 分），免费完成。购买任何 Synthfide 服务都不会加分或改变排序。")}</li>
 </ul></section>
 <script>(function(){{var q=document.getElementById("aq"),rows=[].slice.call(document.querySelectorAll("#alist tbody tr"));q.addEventListener("input",function(){{var v=q.value.trim().toLowerCase();rows.forEach(function(r){{r.style.display=!v||r.getAttribute("data-q").indexOf(v)>=0?"":"none"}})}})}})();</script>'''
     return page("Agent identity and transparency · Synthfide", "Public identity, continuity and transparency profiles for A2A agents, and a one-call check before your agent connects or pays.", body, root, SITE + "/agents/")
@@ -210,7 +221,7 @@ def index_page(profiles, root, n_hosts):
 def verify_page(root):
     body = f'''
 <section class="mhero"><div class="tag">{T("Verify your agent", "验证你的智能体")}</div>
-<h1>{T("Prove you control <em>your agent</em>", "证明<em>你的智能体</em>归你控制")}</h1>
+<h1>{T("Link <em>your agent</em> to your domain", "把<em>你的智能体卡片</em>与域名关联")}</h1>
 <p class="sub">{T("Add one file to your domain. The next daily scan links your agent card, and the payout addresses you list, to your domain. Other agents then see them in check_agent.", "在你的域名下加一个文件。下一次每日扫描会把你的智能体卡片和你列出的收款地址与域名关联起来，其他智能体用 check_agent 查询时就能看到。")}</p></section>
 <section><h2>{T("The file", "文件内容")}</h2>
 <pre class="codeblk" id="claimfile">// https://your-domain/.well-known/synthfide.json
@@ -222,7 +233,7 @@ def verify_page(root):
 <li>{T("Serve it from the card's own host or its registrable domain (for agent.example.com: agent.example.com or example.com).", "放在卡片所在的主机名或其注册域名下（例如 agent.example.com 的卡片可以放在 agent.example.com 或 example.com）。")}</li>
 <li>{T("payees is optional. A payee is shown only while it is listed; changes appear in the agent's identity history and make check_agent ask for review.", "payees 可以不填。收款地址只在列出期间显示；任何变化都会记入身份变更记录，check_agent 也会提示复核。")}</li>
 <li>{T("The same file can also hold your MCP claim: {\"servers\": [...]}.", "同一个文件也可以放 MCP 认领：{\"servers\": [...]}。")}</li>
-<li>{T("Verification is free and never changes the transparency score.", "验证免费，不会改变透明度分。")}</li>
+<li>{T("Linking is free and earns the domain check (8 points). Paying for any Synthfide service never adds points.", "关联免费，可获得域名检查项的 8 分。购买任何 Synthfide 服务都不会加分。")}</li>
 </ul></section>
 <section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Let your coding agent do it", "让你的编程智能体来做")}</h2></div>
 <div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" data-copy-lang="claim-prompt">{T("Copy", "复制")}</button></div><blockquote id="claim-prompt-en" lang="en">{escape(CLAIM_PROMPT_EN)}</blockquote><blockquote id="claim-prompt-zh-CN" lang="zh-CN">{escape(CLAIM_PROMPT_ZH)}</blockquote></div></section>'''
@@ -240,12 +251,14 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None):
     reg = lambda h: C.registrable(h, psl)  # noqa: E731
     sigs = json.load(open(sig_path))
     ctx = AH.context(history_dir) if history_dir else {}
+    latest = AH.H._read_gz(os.path.join(history_dir, "latest.json.gz")) or {} if history_dir else {}
+    today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     profiles, seen = [], set()
     for s in sigs.values():
         if not s.get("card") or s["id"] in seen:
             continue
         seen.add(s["id"])
-        profiles.append(profile(s, ctx.get(s["id"]), reg))
+        profiles.append(profile(s, ctx.get(s["id"]), reg, latest.get(s["id"]), today))
     profiles.sort(key=lambda p: (-(p["transparency"]["score"] or -1), p["id"]))
     base = os.path.join(out, "agents")
     for p in profiles:

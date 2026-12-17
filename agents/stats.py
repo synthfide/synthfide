@@ -15,7 +15,7 @@ print(f"- sites checked: {len(sig)} (unknown: {sum(1 for s in sig.values() if s.
 print(f"- cards found: {len(cards)}, distinct profiles: {len(rows)}")
 print(f"- from MCP Registry hosts: {sum(1 for s in cards if 'mcp_registry' in s.get('sources', []))}, from seeds: {sum(1 for s in cards if 'seed' in s.get('sources', []))}")
 print(f"- signature: {dict(Counter(col('card_signature')))}")
-print(f"- domain control: {dict(Counter(col('domain_claim')))}")
+print(f"- linked to domain: {dict(Counter(col('domain_claim')))}")
 if scores:
     scores.sort()
     print(f"- transparency score: n={len(scores)} median={scores[len(scores) // 2]} min={scores[0]} max={scores[-1]}")

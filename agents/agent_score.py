@@ -24,7 +24,7 @@ CHECKS = [  # id, points, English, Chinese
     ("security", 6, "Security contact published (RFC 9116 security.txt)", "公开了安全联系方式（RFC 9116 security.txt）"),
     ("provider_site", 6, "Provider website on the same domain as the card", "提供方网站与卡片在同一域名"),
     ("signature", 10, "Card signature verified with a key from the card's own site", "卡片签名已用其自身站点公布的密钥验证"),
-    ("domain_claim", 8, "Card listed in the site's synthfide.json (domain control)", "卡片已列入站点的 synthfide.json（域名控制权）"),
+    ("domain_claim", 8, "Card linked to its domain in synthfide.json", "卡片已在 synthfide.json 中与域名关联"),
 ]
 POINTS = {c[0]: c[1] for c in CHECKS}
 LABELS = {c[0]: (c[2], c[3]) for c in CHECKS}
@@ -43,43 +43,71 @@ TIPS = {
 }
 
 ADDR = re.compile(r"^0x[0-9a-fA-F]{40}$")
+CAIP2 = re.compile(r"^[-a-z0-9]{3,8}:[-_a-zA-Z0-9]{1,32}$")
+ACCOUNT = re.compile(r"^[-.%a-zA-Z0-9]{1,128}$")  # CAIP-10 account address characters
+MAX_PAYEES = 20
 
 
 def _https(u):
-    return isinstance(u, str) and u.startswith("https://") and bool(urllib.parse.urlparse(u).hostname)
+    try:
+        return isinstance(u, str) and u.startswith("https://") and bool(urllib.parse.urlsplit(u).hostname)
+    except ValueError:
+        return False
 
 
 def _host(u):
     try:
-        return (urllib.parse.urlparse(u).hostname or "").lower() or None
+        return A.clean_host(urllib.parse.urlsplit(u).hostname)
     except Exception:
         return None
 
 
 def payee_key(p):
-    """'network|address' with EVM addresses lower-cased; None for anything malformed."""
-    if not isinstance(p, dict):
+    """'network|address' for a well-formed CAIP-2 network and account address, else None.
+    EVM (eip155) addresses must be 0x + 40 hex and are lower-cased; nothing else changes case."""
+    if not isinstance(p, dict) or not isinstance(p.get("network"), str) or not isinstance(p.get("address"), str):
         return None
-    net, addr = str(p.get("network") or "").strip().lower(), str(p.get("address") or "").strip()
-    if not net or not addr or len(net) > 64 or len(addr) > 128:
+    net, addr = p["network"].strip(), p["address"].strip()
+    if not CAIP2.match(net) or not ACCOUNT.match(addr):
         return None
-    return f"{net}|{addr.lower() if ADDR.match(addr) else addr}"
+    if net.startswith("eip155:"):
+        if not ADDR.match(addr):
+            return None
+        addr = addr.lower()
+    return f"{net}|{addr}"
+
+
+def _payees(lst):
+    """Sorted keys, or None when the list is malformed or too long (never a silent partial list)."""
+    if lst is None:
+        return []
+    if not isinstance(lst, list) or len(lst) > MAX_PAYEES:
+        return None
+    keys = [payee_key(p) for p in lst]
+    return None if any(k is None for k in keys) else sorted(set(keys))
 
 
 def claim(sig):
-    """(status, claim_url, payees). The site's synthfide.json lists this card by URL or id."""
-    docs = sig.get("claims") or {}
+    """(status, claim_url, payees) from synthfide.json on the card's host or registrable domain.
+
+    The card must be listed by its exact URL, as a string or as {"url": ..., "payees": [...]}. Payees belong
+    to one agent: from its own entry, or from a top-level "payees" only when the file lists exactly one agent.
+    payees is None when the file lists them in a form we cannot verify."""
     unknown = False
-    for url, doc in docs.items():
+    for url, doc in (sig.get("claims") or {}).items():
         if doc == "unknown":
             unknown = True
             continue
-        if not isinstance(doc, dict):
+        if not isinstance(doc, dict) or not isinstance(doc.get("agents"), list):
             continue
-        listed = doc.get("agents") or []
-        if isinstance(listed, list) and (sig.get("url") in listed or sig.get("id") in listed):
-            pays = sorted({k for k in (payee_key(p) for p in (doc.get("payees") or [])[:20]) if k})
-            return PASS, url, pays
+        listed = doc["agents"][:200]
+        for a in listed:
+            u = a if isinstance(a, str) else (a.get("url") if isinstance(a, dict) else None)
+            if u != sig.get("url"):
+                continue
+            if isinstance(a, dict) and "payees" in a:
+                return PASS, url, _payees(a["payees"])
+            return PASS, url, (_payees(doc.get("payees")) if len(listed) == 1 else [])
     return (U if unknown else FAIL), None, []
 
 
@@ -142,20 +170,22 @@ def evaluate(sig, registrable):
         "score": score, "coverage": round(cov, 3), "passed": sum(1 for x in st.values() if x == PASS),
         "total": len(app), "pending": sum(p for k, p in app.items() if st[k] == U),
         "status": st, "evidence": ev, "tips": tips, "schema_version": ver,
-        "signature": v, "claim": {"status": cs, "url": curl}, "payees": pays if cs == PASS else [],
+        "signature": v, "claim": {"status": cs, "url": curl}, "payees": (pays if cs == PASS else []),
     }
 
 
 def identity_record(sig, ev):
-    """The facts whose changes over time make up continuity (history.py diffs these day to day)."""
+    """The facts whose changes over time make up continuity (agent_history.py diffs these day to day).
+    None means "could not be determined this time" and is never compared as a change."""
     card = sig.get("card") or {}
     prov = card.get("provider") if isinstance(card.get("provider"), dict) else {}
+    sv, cs = ev["signature"]["status"], ev["claim"]["status"]
     return {
         "name": card.get("name"),
         "provider": prov.get("organization"),
-        "endpoints": sorted({u for u, _, _ in A.interfaces(card) if isinstance(u, str)})[:20],
-        "signing_keys": ev["signature"]["keys"],
-        "payees": ev["payees"],
-        "domain_claim": ev["claim"]["status"] == PASS,
+        "endpoints": sorted({u for u, _, _ in A.interfaces(card) if isinstance(u, str)}),
+        "signing_keys": None if sv == "unverifiable" else ev["signature"]["keys"],
+        "payees": None if cs == U else ev["payees"],
+        "domain_claim": None if cs == U else cs == PASS,
         "card_sha256": A.fingerprint(card) if card else None,
     }

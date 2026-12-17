@@ -4,7 +4,7 @@ Same layout and hash chain as mcp-score/history.py (snapshots/, latest.json.gz, 
 manifest.jsonl; the snapshot key is "servers" so one verifier checks both). Events are neutral facts:
 "payees changed", "card unreachable", never judgements.
 
-  python agent_history.py HISTORY_DIR agents.json [--date YYYY-MM-DD]
+  python agent_history.py HISTORY_DIR agents.json [--date YYYY-MM-DD] [--psl FILE]
   python agent_history.py verify HISTORY_DIR
 """
 import hashlib, json, os, sys
@@ -23,46 +23,81 @@ TRACKED = ("name", "provider", "endpoints", "signing_keys", "payees", "domain_cl
 def snapshot(signals, registrable=C.registrable):
     out = {}
     for s in signals.values():
-        if not s.get("card"):
+        if not s.get("card") or not s.get("id"):
             continue
-        ev = S.evaluate(s, registrable)
-        rec = S.identity_record(s, ev)
+        try:
+            ev = S.evaluate(s, registrable)
+            rec = S.identity_record(s, ev)
+        except Exception as e:  # one malformed record never stops the day's history
+            print("skipped", s.get("id"), type(e).__name__, file=sys.stderr)
+            continue
         rec.update(rules=S.RULES_VERSION, score=ev["score"], status=ev["status"],
-                   reachable=s.get("reachable", True), checked_at=s.get("checked_at"))
+                   reachable=s.get("reachable", True), checked_at=s.get("checked_at"), attempted_at=s.get("attempted_at"))
         out[s["id"]] = rec
     return out
 
 
-def diff(prev, cur, date):
+def removed_ids(hdir):
+    """Last known record of every agent whose card was removed, from the events log."""
+    gone = {}
+    try:
+        with open(os.path.join(hdir, "events.jsonl"), encoding="utf-8") as f:
+            for l in f:
+                if l.strip():
+                    e = json.loads(l)
+                    if e["type"] == "card_removed":
+                        gone[e["agent"]] = e.get("last") or {}
+                    elif e["type"] in ("first_seen", "reappeared"):
+                        gone.pop(e["agent"], None)
+    except FileNotFoundError:
+        pass
+    return gone
+
+
+def diff(prev, cur, date, gone=None):
+    """Neutral change events. A value of None means "not determined this time" and is never a change.
+    A card that comes back after removal is compared with its last record before removal."""
+    gone = gone or {}
     ev = []
     for n, c in cur.items():
         p = prev.get(n)
         if p is None:
-            ev.append({"date": date, "agent": n, "type": "first_seen"})
-            continue
+            if n in gone:
+                ev.append({"date": date, "agent": n, "type": "reappeared"})
+                p = gone[n]
+            else:
+                ev.append({"date": date, "agent": n, "type": "first_seen"})
+                continue
+        changed = False
         for k in TRACKED:
-            if p.get(k) != c.get(k):
-                ev.append({"date": date, "agent": n, "type": f"{k}_changed", "from": p.get(k), "to": c.get(k)})
-        if p.get("card_sha256") != c.get("card_sha256") and not any(p.get(k) != c.get(k) for k in TRACKED):
+            a, b = p.get(k), c.get(k)
+            if a is not None and b is not None and a != b:
+                ev.append({"date": date, "agent": n, "type": f"{k}_changed", "from": a, "to": b})
+                changed = True
+        if p.get("card_sha256") and p.get("card_sha256") != c.get("card_sha256") and not changed:
             ev.append({"date": date, "agent": n, "type": "card_changed"})
         if p.get("reachable", True) != c.get("reachable", True):
             ev.append({"date": date, "agent": n, "type": "reachable" if c.get("reachable", True) else "unreachable"})
-    for n in prev:
+    for n, p in prev.items():
         if n not in cur:
-            ev.append({"date": date, "agent": n, "type": "card_removed"})
+            ev.append({"date": date, "agent": n, "type": "card_removed", "last": {k: p.get(k) for k in TRACKED}})
     return ev
 
 
-def update(hdir, signals, date=None):
+def update(hdir, signals, date=None, registrable=C.registrable):
     date = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    if os.path.exists(os.path.join(hdir, "manifest.jsonl")):
+        bad = H.verify(hdir)
+        if bad:  # never extend a history that no longer verifies
+            raise SystemExit("history does not verify: " + "; ".join(bad[:5]))
     os.makedirs(os.path.join(hdir, "snapshots"), exist_ok=True)
     man = os.path.join(hdir, "manifest.jsonl")
     last = H._last_line(man)
     if last and last["date"] >= date:
         return {"date": date, "skipped": True}
-    cur = snapshot(signals)
+    cur = snapshot(signals, registrable)
     prev = H._read_gz(os.path.join(hdir, "latest.json.gz")) or {}
-    ev = diff(prev, cur, date)
+    ev = diff(prev, cur, date, removed_ids(hdir))
     body = H._canon({"date": date, "rules": S.RULES_VERSION, "servers": cur})
     H._write_gz(os.path.join(hdir, "snapshots", f"{date}.json.gz"), body)
     H._write_gz(os.path.join(hdir, "latest.json.gz"), H._canon(cur))
@@ -82,7 +117,8 @@ def update(hdir, signals, date=None):
 def context(hdir, today=None, days=30):
     """Per agent: first_seen, last change per tracked field, changes in the window, events (newest first)
     and availability = days the card was reachable / days observed in the window."""
-    out = defaultdict(lambda: {"first_seen": None, "last_change": {}, "changes_30d": 0, "events": [], "observed": 0, "reachable_days": 0})
+    out = defaultdict(lambda: {"first_seen": None, "current_since": None, "last_change": {}, "changes_30d": 0, "events": [],
+                               "observed": 0, "reachable_days": 0})
     if not hdir or not os.path.isdir(hdir):
         return {}
     today = today or datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -96,6 +132,10 @@ def context(hdir, today=None, days=30):
                 c = out[e["agent"]]
                 if e["type"] == "first_seen" and not c["first_seen"]:
                     c["first_seen"] = e["date"]
+                if e["type"] in ("first_seen", "reappeared"):
+                    c["current_since"] = e["date"]  # a card that came back starts a new period of continuity
+                if e["type"] == "reappeared":
+                    c["last_change"]["reappeared"] = e["date"]
                 if e["type"].endswith("_changed"):
                     c["last_change"][e["type"][:-8]] = e["date"]
                     if e["date"] > since:
@@ -107,6 +147,8 @@ def context(hdir, today=None, days=30):
         if os.path.isdir(os.path.join(hdir, "snapshots")) else []
     for d in snaps:
         for n, r in ((H._read_gz(os.path.join(hdir, "snapshots", f"{d}.json.gz")) or {}).get("servers") or {}).items():
+            if (r.get("attempted_at") or r.get("checked_at") or "")[:10] != d:
+                continue  # not checked that day: a carried-over result is not an observation
             out[n]["observed"] += 1
             out[n]["reachable_days"] += 1 if r.get("reachable", True) else 0
     for c in out.values():
@@ -120,4 +162,6 @@ if __name__ == "__main__":
         print("\n".join(bad) or "history verified")
         sys.exit(1 if bad else 0)
     date = sys.argv[sys.argv.index("--date") + 1] if "--date" in sys.argv else None
-    print(update(sys.argv[1], json.load(open(sys.argv[2])), date))
+    psl = sys.argv[sys.argv.index("--psl") + 1] if "--psl" in sys.argv else None
+    psl = C.load_psl(psl) if psl and os.path.exists(psl) else None
+    print(update(sys.argv[1], json.load(open(sys.argv[2])), date, lambda h: C.registrable(h, psl)))
