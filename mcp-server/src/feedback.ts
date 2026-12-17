@@ -69,19 +69,31 @@ const decoded = (line: string) => line.replace(/%([0-9a-f]{2})/gi, (_, h: string
 const credentialLine = (line: string) => [line, decoded(line)].some((l) => KEY_LINE.test(l) || SCHEME_LINE.test(l) || OTHER_LINES.some((re) => re.test(l)));
 const REMOVED = "[line removed: it looked like a credential]";
 
-// the quote that ends a value: the same character, not escaped, and for ' not an apostrophe inside a word (it's)
-const closes = (line: string, q: string) => new RegExp(q === '"' ? String.raw`(?<!\\)"` : String.raw`(?<!\\)(?:(?<!\p{L})'|'(?!\p{L}))`, "u").test(line);
+/** Which quote is still open at the end of a line, reading it character by character from `open`: a backslash escapes
+ * the next character, '' inside single quotes is a quote, and an apostrophe between letters (it's) is not a quote. */
+export function quoteAfter(line: string, open: string): string {
+  const letter = (c: string | undefined) => !!c && /\p{L}/u.test(c);
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (c === "\\") { i++; continue; }
+    if (c !== '"' && c !== "'") continue;
+    if (c === "'" && letter(line[i - 1]) && letter(line[i + 1])) continue;     // it's
+    if (!open) open = c;
+    else if (c === open) { if (c === "'" && line[i + 1] === "'") { i++; continue; } open = ""; }
+  }
+  return open;
+}
+
 function dropCredentialLines(text: string): string {
   const out: string[] = [];
   let open = "", block = false;
   for (const line of text.split("\n")) {
-    if (open) { if (closes(line, open)) open = ""; continue; }                     // still inside a quote a removed line opened
-    if (block && (/^[ \t]+\S/.test(line) || !line.trim())) continue;              // folded header or YAML block under it
+    // still inside a quote a removed line opened, or an indented line (folded header, YAML block) under it
+    if (open || (block && (/^[ \t]+\S/.test(line) || !line.trim()))) { open = quoteAfter(line, open); continue; }
     block = false;
     if (line === REMOVED || !credentialLine(line)) { out.push(line); continue; }
     out.push(REMOVED); block = true;
-    const bare = line.replace(/\\./g, "").replace(/(?<=\p{L})'(?=\p{L})/gu, "");    // escaped quotes and apostrophes (it's) do not count
-    open = (bare.match(/"/g) ?? []).length % 2 === 1 ? '"' : (bare.replace(/''/g, "").match(/'/g) ?? []).length % 2 === 1 ? "'" : "";
+    open = quoteAfter(line, "");
   }
   return out.join("\n");
 }
