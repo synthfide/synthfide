@@ -87,7 +87,7 @@ Every scored server also gets a shareable score card. With less than 80% of the 
 
 ## For AI agents: the MCP server
 
-[`mcp-server/`](mcp-server/) contains `synthfide-mcp` 0.5, a read-only MCP server with three tools: `get_mcp_transparency_score` (score card, evidence and what to improve), `search_servers` and `compare_servers`. It is released to npm together with the Transparency Score.
+[`mcp-server/`](mcp-server/) contains `synthfide-mcp`, an MCP server with five read-only lookup tools: `check_mcp` (one-call answer before installing), `get_mcp_transparency_score` (score card, evidence and what to improve), `search_servers`, `compare_servers` and `check_agent`. One optional tool, `submit_feedback`, lets an agent tell us in one sentence what is broken, missing or helpful; `--read-only` leaves it out. No install needed: `https://mcp.synthfide.com/mcp`.
 
 ## Roadmap
 
@@ -115,9 +115,15 @@ Early Claim recognizes early participation only and does not indicate endorsemen
 
 The Founding Seller program has been discontinued as of December 16, 2026. No qualifying sellers were enrolled.
 
-## Contact
+## Contact and feedback
 
-Open a [GitHub issue](https://github.com/synthfide/synthfide/issues) or message [@synthfide](https://x.com/synthfide) on X.
+The quickest way: the **Feedback** link at the bottom of any score page, or one sentence from your agent with the `submit_feedback` tool. Without MCP:
+
+```bash
+curl -X POST https://mcp.synthfide.com/feedback -H 'content-type: application/json' -d '{"message": "what is broken, missing or helpful"}'
+```
+
+You get a reference; when the report is settled, the result shows where you made it. You can also open a [GitHub issue](https://github.com/synthfide/synthfide/issues) or message [@synthfide](https://x.com/synthfide) on X.
 
 The Transparency Score measures public, verifiable project information. It is not a security audit, endorsement or guarantee of reliability.
 

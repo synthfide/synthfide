@@ -8,12 +8,12 @@
     "subfolder": "mcp-server"
   },
   "websiteUrl": "https://synthfide.com",
-  "version": "0.6.0",
+  "version": "0.7.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "synthfide-mcp",
-      "version": "0.6.0",
+      "version": "0.7.0",
       "transport": {
         "type": "stdio"
       }
