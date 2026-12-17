@@ -10,6 +10,15 @@ workers_dev = true
 SYNTHFIDE_API_BASE = "https://synthfide.com/mcp"
 
 # Lookup files (mcp-score/lookup.py) are deployed with the Worker as static assets: /data/find/*.json, /data/words/*.json.
+# Per-client limit: 120 requests a minute for each address, at each Cloudflare location.
+[[ratelimits]]
+name = "LIMITER"
+namespace_id = "7301"
+
+  [ratelimits.simple]
+  limit = 120
+  period = 60
+
 [assets]
 directory = "./assets"
 binding = "ASSETS"

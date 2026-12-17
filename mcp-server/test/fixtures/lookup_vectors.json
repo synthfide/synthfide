@@ -329,6 +329,41 @@
    "npm",
    "x@npm:",
    null
+  ],
+  [
+   "oci",
+   "docker.io/ghcr.io/github/github-mcp-server",
+   "oci:docker.io/ghcr.io/github/github-mcp-server"
+  ],
+  [
+   "oci",
+   "index.docker.io/library/localhost/x",
+   "oci:index.docker.io/library/localhost/x"
+  ],
+  [
+   "oci",
+   "docker.io/a.b",
+   "oci:a.b"
+  ],
+  [
+   "oci",
+   "docker.io/a:5000/x:1",
+   "oci:docker.io/a:5000/x"
+  ],
+  [
+   "gh",
+   "https://github.com:8443/o/r",
+   null
+  ],
+  [
+   "gh",
+   "https://github.com:443/o/r",
+   null
+  ],
+  [
+   "gh",
+   "http://github.com:80/o/r",
+   null
   ]
  ],
  "shard": [

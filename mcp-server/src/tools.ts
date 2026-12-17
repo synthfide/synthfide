@@ -90,7 +90,7 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
     }
     default: line = zh ? `官方 Registry 中没有找到与 "${k.query}" 对应的服务器。查不到不代表安全，也不代表不安全。` : `No server in the official Registry matches "${k.query}". No match says nothing either way about safety.`;
   }
-  if (f && f.registry_status !== "active") line += zh ? ` Registry 状态：${f.registry_status}。` : ` Registry status: ${f.registry_status}.`;
+  if (f?.registry_status && f.registry_status !== "active") line += zh ? ` Registry 状态：${f.registry_status}。` : ` Registry status: ${f.registry_status}.`;
   const out = {
     status, query: k.query, matched_by: k.matched_by, name, title: f?.title || r?.title || undefined, description: f?.description || undefined,
     registry_status: f?.registry_status, score: r?.score ?? null, tier: r?.tier ?? null, passed: r?.passed, total: r?.total, coverage: r?.coverage,
@@ -111,7 +111,7 @@ export async function locateTarget(c: ScoreClient, q: string): Promise<Check> {
   try { return await c.check(q); } catch (e) { if (!(e instanceof NotFound)) throw e; }
   q = redact(q);
   const { report, matches } = await c.resolve(q);
-  const fact = (name: string, title = "", score: number | null = null): Facts => ({ name, title, score, scored: true, kind: "", registry_status: "active", stars: null, description: "" });
+  const fact = (name: string, title = "", score: number | null = null): Facts => ({ name, title, score, scored: true, kind: "", registry_status: "", stars: null, description: "" });
   if (report) return { status: report.score == null ? "insufficient_evidence" : "scored", query: q, report, candidates: [], facts: fact(report.name, report.title ?? "", report.score) };
   const rows = new Map((await c.search(q, 10)).map((e) => [e.name, e]));
   return { status: matches.length ? "ambiguous" : "not_found", query: q, candidates: matches.map((n) => fact(n, rows.get(n)?.title ?? "", rows.get(n)?.score ?? null)) };
@@ -154,7 +154,7 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
 
   server.registerTool("search_servers", {
     title: "Search MCP servers",
-    description: "Find servers in the official MCP Registry by what they do: words in their name, publisher, title or description (e.g. 'postgres database'), scored or not. Best match first; the score is shown but does not decide the order.",
+    description: "Find servers in the official MCP Registry by what they do: words in their name, publisher, title or description (e.g. 'postgres database'), scored or not. Best match first; the score is shown but does not decide the order. Reads the first 8 distinct words of the query, and for each word its 300 strongest matches.",
     inputSchema: { query: z.string().trim().min(1).max(200).describe("e.g. 'github' or 'postgres database'"), limit: z.number().int().min(1).max(50).default(10) },
     annotations: ro,
   }, async ({ query, limit }) => guard("en", async () => {

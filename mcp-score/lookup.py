@@ -60,7 +60,10 @@ def norm(kind, raw):
             s = s[: len(s) - len(last[-1])] + last[-1].split(":", 1)[0]
         for p in ("docker.io/library/", "docker.io/", "index.docker.io/library/", "index.docker.io/"):
             if s.startswith(p):
-                s = s[len(p):]
+                rest = s[len(p):]
+                first = rest.split("/", 1)[0]
+                if not ("/" in rest and ("." in first or ":" in first or first == "localhost")):  # docker.io/ghcr.io/x is on Docker Hub, not ghcr.io
+                    s = rest
                 break
         return "oci:" + s if s else None
     if kind == "gh":
@@ -68,7 +71,7 @@ def norm(kind, raw):
         m = re.match(r"^(?:ssh://)?git@github\.com[:/]([a-z0-9][a-z0-9-]*)/([a-z0-9._-]+?)(?:\.git)?/?\Z", low, re.S)
         if not m:
             u = split_url(s)
-            if u and u[1] in ("github.com", "www.github.com"):
+            if u and u[1] in ("github.com", "www.github.com") and not u[2]:  # github.com:8443 is not GitHub
                 m = re.match(r"^/([a-z0-9][a-z0-9-]*)/([a-z0-9._-]+?)(?:\.git)?(?:/.*)?\Z", u[3].lower(), re.S)
             elif not u or "://" not in s:
                 m = re.match(r"^([a-z0-9][a-z0-9-]*)/([a-z0-9._-]+)\Z", low)

@@ -274,6 +274,26 @@ describe("fixes from the fourth review", () => {
   });
 });
 
+describe("fixes from the fifth review", () => {
+  it("docker.io/<host>/... is a Docker Hub image, not the image on that host", () => {
+    expect(norm("oci", "docker.io/ghcr.io/github/github-mcp-server")).toBe("oci:docker.io/ghcr.io/github/github-mcp-server");
+    expect(parseTarget("docker run docker.io/ghcr.io/github/github-mcp-server").groups).toEqual([["oci:docker.io/ghcr.io/github/github-mcp-server"]]);
+    expect(norm("oci", "docker.io/library/node:20")).toBe("oci:node");
+    expect(norm("oci", "docker.io/mcp/fetch")).toBe("oci:mcp/fetch");
+  });
+  it("without the lookup files, the answer does not claim a Registry status it never read", async () => {
+    const { call } = await connect({ noLookup: true });
+    const r = (await call("check_mcp", { target: "io.github.github/github-mcp-server" })).structuredContent;
+    expect(r.registry_status ?? "").toBe("");
+  });
+  it("a github.com URL with a port is not read as a GitHub repository", () => {
+    expect(norm("gh", "https://github.com:8443/github/github-mcp-server")).toBeUndefined();
+  });
+  it('-e"NAME=value with spaces" is hidden', () => {
+    expect(redact('docker run -e"TOKEN=abc def" org/img')).not.toMatch(/abc|def/);
+  });
+});
+
 describe("search_servers", () => {
   it("matches descriptions and puts the publisher's own server first", async () => {
     const { call } = await connect();

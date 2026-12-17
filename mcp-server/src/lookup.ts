@@ -48,7 +48,11 @@ export function norm(kind: Kind, raw: string | null | undefined): string | undef
       s = s.toLowerCase().split("@", 1)[0];
       const last = s.slice(s.lastIndexOf("/") + 1);
       if (last.includes(":")) s = s.slice(0, s.length - last.length) + last.split(":", 1)[0];
-      for (const p of ["docker.io/library/", "docker.io/", "index.docker.io/library/", "index.docker.io/"]) if (s.startsWith(p)) { s = s.slice(p.length); break; }
+      for (const p of ["docker.io/library/", "docker.io/", "index.docker.io/library/", "index.docker.io/"]) if (s.startsWith(p)) {
+        const rest = s.slice(p.length), first = rest.split("/", 1)[0];
+        if (!(rest.includes("/") && (first.includes(".") || first.includes(":") || first === "localhost"))) s = rest; // docker.io/ghcr.io/x is on Docker Hub, not ghcr.io
+        break;
+      }
       return s ? "oci:" + s : undefined;
     }
     case "gh": {
@@ -56,7 +60,8 @@ export function norm(kind: Kind, raw: string | null | undefined): string | undef
       let m = /^(?:ssh:\/\/)?git@github\.com[:/]([a-z0-9][a-z0-9-]*)\/([a-z0-9._-]+?)(?:\.git)?\/?$/s.exec(low);
       if (!m) {
         const u = splitUrl(s);
-        if (u && (u[1] === "github.com" || u[1] === "www.github.com")) m = /^\/([a-z0-9][a-z0-9-]*)\/([a-z0-9._-]+?)(?:\.git)?(?:\/.*)?$/s.exec(u[3].toLowerCase());
+        if (u && (u[1] === "github.com" || u[1] === "www.github.com") && !u[2]) // github.com:8443 is not GitHub
+           m = /^\/([a-z0-9][a-z0-9-]*)\/([a-z0-9._-]+?)(?:\.git)?(?:\/.*)?$/s.exec(u[3].toLowerCase());
         else if (!u || !s.includes("://")) m = /^([a-z0-9][a-z0-9-]*)\/([a-z0-9._-]+)$/.exec(low);
       }
       return m ? `gh:${m[1]}/${m[2]}` : undefined;
@@ -121,7 +126,7 @@ function positional(tok: string[], start: number, withValue: Set<string>): { val
 const VAL = String.raw`(?:"[^"]*"|'[^']*'|\S+)`; // a value: quoted (spaces allowed) or one word
 export function redact(input: string): string {
   return input
-    .replace(/((?:^|[\s=])"[A-Za-z_][A-Za-z0-9_]*=)[^"]*/g, "$1…").replace(/((?:^|[\s=])'[A-Za-z_][A-Za-z0-9_]*=)[^']*/g, "$1…") // "NAME=value" quoted as a whole, spaces and all
+    .replace(/((?:^|[\s=]|\s-e)"[A-Za-z_][A-Za-z0-9_]*=)[^"]*/g, "$1…").replace(/((?:^|[\s=]|\s-e)'[A-Za-z_][A-Za-z0-9_]*=)[^']*/g, "$1…") // "NAME=value" quoted as a whole, spaces and all
     .replace(new RegExp(String.raw`((?:^|\s)(?:-e|--env)(?:\s+|=)?[A-Za-z_][A-Za-z0-9_]*=)` + VAL, "g"), "$1…") // any value, even "==x" or -eNAME=x
     .replace(new RegExp(String.raw`((?:^|\s)[A-Za-z_][A-Za-z0-9_]*=)(?!=)` + VAL, "g"), "$1…") // NAME=value, not pkg==1.0
     .replace(new RegExp(String.raw`((?:^|\s)--?[a-z-]*(?:token|key|secret|password|auth)[a-z-]*(?:\s+|=))` + VAL, "gi"), "$1…")

@@ -8,7 +8,7 @@ import { createServer } from "./server.js";
 import { checkResult, locateTarget, SERVER_VERSION } from "./tools.js";
 import { trimWs } from "./lookup.js";
 
-type Env = { SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> } };
+type Env = { SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: { limit: (o: { key: string }) => Promise<{ success: boolean }> } };
 const LOOKUP = "https://lookup.assets/data"; // read from this Worker's own static assets (published as /data/...)
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, mcp-session-id, mcp-protocol-version, authorization", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS", "access-control-expose-headers": "mcp-session-id" };
 const SITE = "https://synthfide.com/mcp/";
@@ -57,6 +57,10 @@ async function answer(request: Request, env: Env): Promise<Response> {
   let req = request;
   const url = new URL(req.url), path = url.pathname.replace(/\/+$/, "") || "/";
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
+  if (env.LIMITER && path !== "/" && path !== "/health") {
+    const ok = await env.LIMITER.limit({ key: req.headers.get("cf-connecting-ip") ?? "unknown" }).then((r) => r.success, () => true); // a limiter fault never blocks
+    if (!ok) return new Response(JSON.stringify({ error: "too many requests; try again in a minute" }), { status: 429, headers: { "content-type": "application/json; charset=utf-8", "retry-after": "60", ...CORS } });
+  }
   try {
     if (path === "/mcp") {
       if (req.method === "POST") { // refuse large bodies before the SDK parses them, and stop reading at the limit

@@ -100,6 +100,12 @@ describe("plain HTTP", () => {
       expect((await r.json()).results.length).toBeGreaterThan(0);
     } finally { noLookup = false; }
   });
+  it("answers 429 past the per-client limit, and never blocks when the limiter fails", async () => {
+    const no = { LIMITER: { limit: async () => ({ success: false }) } }, broken = { LIMITER: { limit: async () => { throw new Error("x"); } } };
+    expect((await handle(new Request(`${H}/check?target=com.notion/mcp`), no)).status).toBe(429);
+    expect((await handle(new Request(`${H}/health`), no)).status).toBe(200);
+    expect((await handle(new Request(`${H}/check?target=com.notion/mcp`), broken)).status).toBe(200);
+  });
   it("compare never echoes a secret from the input", async () => {
     const r = await rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "compare_servers", arguments: { names: ["docker run -e TOKEN=sekrit1 nobody/none", "https://u:sekrit2@nowhere.example/x?key=sekrit3"] } } });
     expect(JSON.stringify(await r.json())).not.toMatch(/sekrit/);
