@@ -203,6 +203,8 @@ jobs:
           NODE_PATH=/tmp/pw/node_modules THREE_DIR=/tmp/pw/node_modules/three node mcp-score/render_cards.mjs /tmp/verify/scenes.json
           python mcp-score/verify_cards.py golden /tmp/verify
           du -sh _site _site/mcp/card
+          size=$(du -sb _site | cut -f1)
+          [ "$size" -lt 950000000 ] || { echo "site is $size bytes: over the safety limit below the 1 GB GitHub Pages limit"; exit 1; }
       - name: Save rendered cards
         if: always()
         uses: actions/cache/save@v4
@@ -224,10 +226,7 @@ jobs:
         with:
           path: _site
   deploy:
-    # GitHub Pages stops at 1 GB, which the site has passed; the site is published to Cloudflare by
-    # site-cloudflare.yml from this run's artifact. Kept until synthfide.com is served by Cloudflare.
     if: ${{ github.event_name != 'workflow_dispatch' || inputs.deploy }}
-    continue-on-error: true
     needs: scan
     runs-on: ubuntu-latest
     environment:
