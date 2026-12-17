@@ -49,10 +49,13 @@ def norm(kind, raw):
         m = re.match(r"^(@[^/@ \t\r\n]+/[^@ \t\r\n]+|[^@ \t\r\n/][^@ \t\r\n]*)(@.*)?\Z", s, re.S)  # drop a version or tag
         if m and (m.group(2) or "").startswith("@npm:"):  # name@npm:real-package installs real-package
             return norm("npm", m.group(2)[5:])
-        return "npm:" + m.group(1) if m else None
+        return "npm:" + m.group(1) if m and NPM_NAME.match(m.group(1)) else None  # a URL, path or git spec is not a registry package
     if kind == "pypi":
-        s = re.split(r"[=<>!~\[ ]", s, maxsplit=1)[0]
-        return "pypi:" + re.sub(r"[-_.]+", "-", s).lower() if s else None
+        name = re.split(r"[=<>!~\[ ;@]", s, maxsplit=1)[0]
+        rest = s[len(name):]
+        if not PYPI_NAME.match(name) or "@" in rest or "://" in rest:  # name @ URL installs from that URL, not from PyPI
+            return None
+        return "pypi:" + re.sub(r"[-_.]+", "-", name).lower()
     if kind == "oci":
         s = s.lower().split("@", 1)[0]
         last = s.rsplit("/", 1)
@@ -65,7 +68,7 @@ def norm(kind, raw):
                 if not ("/" in rest and ("." in first or ":" in first or first == "localhost")):  # docker.io/ghcr.io/x is on Docker Hub, not ghcr.io
                     s = rest
                 break
-        return "oci:" + s if s else None
+        return "oci:" + s if OCI_NAME.match(s) else None
     if kind == "gh":
         low = s.lower()
         m = re.match(r"^(?:ssh://)?git@github\.com[:/]([a-z0-9][a-z0-9-]*)/([a-z0-9._-]+?)(?:\.git)?/?\Z", low, re.S)
@@ -88,6 +91,9 @@ def norm(kind, raw):
     raise ValueError(kind)
 
 
+NPM_NAME = re.compile(r"^(?:@[a-z0-9~-][a-z0-9._~-]*/)?[a-z0-9~-][a-z0-9._~-]*\Z")  # npm's own rules for a package name
+PYPI_NAME = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?\Z")  # PEP 508 project name
+OCI_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]*(?::[0-9]+)?(?:/[a-z0-9][a-z0-9._-]*)*\Z")  # registry host[:port] and path, after tag and digest are removed
 URL_RE = re.compile(r"^(?:([a-z][a-z0-9+.-]*)://)?(?:[^@/?#\s]*@)?([a-z0-9.-]+)(?::([0-9]{1,5}))?(/[^?#\s]*)?(?:[?#]\S*)?$", re.I)
 PATH_OK = re.compile(r"^[A-Za-z0-9\-._~/%!$&'()*+,;=:@]*$")
 DOT_SEG = re.compile(r"/(?:\.|%2e){1,2}(?:/|$)", re.I)  # /./ and /../ change which path a URL means: such URLs are not read

@@ -218,7 +218,7 @@
   [
    "npm",
    "﻿pkg",
-   "npm:﻿pkg"
+   null
   ],
   [
    "name",
@@ -348,7 +348,7 @@
   [
    "oci",
    "docker.io/a:5000/x:1",
-   "oci:docker.io/a:5000/x"
+   null
   ],
   [
    "gh",
@@ -364,6 +364,56 @@
    "gh",
    "http://github.com:80/o/r",
    null
+  ],
+  [
+   "npm",
+   "https://alt.test/x.tgz?token=sekrit",
+   null
+  ],
+  [
+   "npm",
+   "git+https://github.com/a/b",
+   null
+  ],
+  [
+   "npm",
+   "./local",
+   null
+  ],
+  [
+   "npm",
+   "file:../x",
+   null
+  ],
+  [
+   "pypi",
+   "fetch @ https://alt.test/fetch-1.tar.gz",
+   null
+  ],
+  [
+   "pypi",
+   "fetch[cli]>=1",
+   "pypi:fetch"
+  ],
+  [
+   "pypi",
+   "-fetch",
+   null
+  ],
+  [
+   "oci",
+   "ghcr.io/a/b:1@sha256:abc",
+   "oci:ghcr.io/a/b"
+  ],
+  [
+   "oci",
+   "a//b",
+   null
+  ],
+  [
+   "oci",
+   "localhost:5000/x",
+   "oci:localhost:5000/x"
   ]
  ],
  "shard": [

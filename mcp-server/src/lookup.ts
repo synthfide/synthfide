@@ -17,6 +17,9 @@ export function shard(key: string): string {
   return (h & (SHARDS - 1)).toString(16).padStart(3, "0");
 }
 
+const NPM_NAME = /^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/; // npm's own rules for a package name
+const PYPI_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/; // PEP 508 project name
+const OCI_NAME = /^[a-z0-9][a-z0-9._-]*(?::[0-9]+)?(?:\/[a-z0-9][a-z0-9._-]*)*$/; // registry host[:port] and path, after tag and digest are removed
 const URL_RE = /^(?:([a-z][a-z0-9+.-]*):\/\/)?(?:[^@/?#\s]*@)?([a-z0-9.-]+)(?::([0-9]{1,5}))?(\/[^?#\s]*)?(?:[?#]\S*)?$/i;
 const PATH_OK = /^[A-Za-z0-9\-._~/%!$&'()*+,;=:@]*$/;
 const DOT_SEG = /\/(?:\.|%2e){1,2}(?:\/|$)/i; // /./ and /../ change which path a URL means: such URLs are not read
@@ -41,9 +44,13 @@ export function norm(kind: Kind, raw: string | null | undefined): string | undef
     case "npm": { // not \s: see lookup.py
       const m = /^(@[^/@ \t\r\n]+\/[^@ \t\r\n]+|[^@ \t\r\n/][^@ \t\r\n]*)(@.*)?$/s.exec(s.toLowerCase());
       if (m?.[2]?.startsWith("@npm:")) return norm("npm", m[2].slice(5)); // name@npm:real-package installs real-package
-      return m ? "npm:" + m[1] : undefined;
+      return m && NPM_NAME.test(m[1]) ? "npm:" + m[1] : undefined; // a URL, path or git spec is not a registry package
     }
-    case "pypi": { s = s.split(/[=<>!~[ ]/, 1)[0]; return s ? "pypi:" + s.replace(/[-_.]+/g, "-").toLowerCase() : undefined; }
+    case "pypi": {
+      const name = s.split(/[=<>!~[ ;@]/, 1)[0], rest = s.slice(name.length);
+      if (!PYPI_NAME.test(name) || rest.includes("@") || rest.includes("://")) return undefined; // name @ URL installs from that URL, not from PyPI
+      return "pypi:" + name.replace(/[-_.]+/g, "-").toLowerCase();
+    }
     case "oci": {
       s = s.toLowerCase().split("@", 1)[0];
       const last = s.slice(s.lastIndexOf("/") + 1);
@@ -53,7 +60,7 @@ export function norm(kind: Kind, raw: string | null | undefined): string | undef
         if (!(rest.includes("/") && (first.includes(".") || first.includes(":") || first === "localhost"))) s = rest; // docker.io/ghcr.io/x is on Docker Hub, not ghcr.io
         break;
       }
-      return s ? "oci:" + s : undefined;
+      return OCI_NAME.test(s) ? "oci:" + s : undefined;
     }
     case "gh": {
       const low = s.toLowerCase();
@@ -129,23 +136,23 @@ function positional(tok: string[], start: number, withValue: Set<string>): { val
 
 /** Removes secrets an agent might paste with a command or URL (env values, tokens, URL credentials and query strings).
  * Words are split as a shell splits them: on space, tab, CR and LF only (a no-break space is part of a word). */
-const VAL = String.raw`(?:"[^"]*"|'[^']*'|(?:\\[^]|[^ \t\r\n])+)`; // a value: quoted (spaces allowed) or one shell word
-const SP = String.raw`[ \t\r\n]`;
+const VAL = String.raw`(?:"[^"]*"|'[^']*'|(?:\\[^]|[^ \t\n])+)`; // a value: quoted (spaces allowed) or one shell word
+const SP = String.raw`[ \t\n]`;
 export function redact(input: string): string {
   return input
     .replace(new RegExp(String.raw`((?:^|${SP}|=|${SP}-e)"[A-Za-z_][A-Za-z0-9_]*=)[^"]*`, "g"), "$1…").replace(new RegExp(String.raw`((?:^|${SP}|=|${SP}-e)'[A-Za-z_][A-Za-z0-9_]*=)[^']*`, "g"), "$1…") // "NAME=value" quoted as a whole
     .replace(new RegExp(String.raw`((?:^|${SP})(?:-e|--env)(?:${SP}+|=)?[A-Za-z_][A-Za-z0-9_]*=)` + VAL, "g"), "$1…") // any value, even "==x" or -eNAME=x
     .replace(new RegExp(String.raw`((?:^|${SP})[A-Za-z_][A-Za-z0-9_]*=)(?!=)` + VAL, "g"), "$1…") // NAME=value, not pkg==1.0
     .replace(new RegExp(String.raw`((?:^|${SP})--?[a-z-]*(?:token|key|secret|password|auth)[a-z-]*(?:${SP}+|=))` + VAL, "gi"), "$1…")
-    .replace(/(\w+:\/\/)[^@/ \t\r\n]*@/g, "$1")
-    .replace(/(\w+:\/\/[^ \t\r\n?#]*)[?#][^ \t\r\n]*/g, "$1")
+    .replace(/(\w+:\/\/)[^@/ \t\n]*@/g, "$1")
+    .replace(/(\w+:\/\/[^ \t\n?#]*)[?#][^ \t\n]*/g, "$1")
     .slice(0, 300);
 }
 
 /** What an answer says it looked up. A pasted command is never echoed: only the package, image or URL read from it. */
 export function echoOf(raw: string, t: Target): string {
-  if (!/[ \t\r\n]/.test(raw)) return redact(raw);
-  if (t.groups.length) return t.groups[0].map((k) => k.slice(k.indexOf(":") + 1)).join(" / ");
+  if (!/[ \t\n]/.test(raw)) return redact(raw);
+  if (t.groups.length) return t.groups[0].map((k) => k.slice(k.indexOf(":") + 1)).join(" / "); // validated names and URL keys: nothing secret is left in them
   return words(redact(raw)).join(" ");
 }
 
@@ -159,8 +166,8 @@ export function parseTarget(input: string): Target {
   };
   // shell-like words: quotes keep spaces inside one word (-e TOKEN="a b"), then the quotes are dropped
   // a backslash escapes the next character (a\ b is one word), and makes the command uncertain: its parts are then only candidates
-  const tok = (s.match(/(?:\\[^]|[^ \t\r\n"'\\]+|"[^"]*"|'[^']*')+/g) ?? []).map((t) => t.replace(/\\([^])|"([^"]*)"|'([^']*)'/g, "$1$2$3")), cmd = tok[0]?.toLowerCase() ?? "";
-  const escaped = s.includes("\\") || /[^\S \t\r\n]/.test(s); // an escape or another kind of space (no-break, ideographic...): split may differ from the shell's
+  const tok = (s.match(/(?:\\[^]|[^ \t\n"'\\]+|"[^"]*"|'[^']*')+/g) ?? []).map((t) => t.replace(/\\([^])|"([^"]*)"|'([^']*)'/g, "$1$2$3")), cmd = tok[0]?.toLowerCase() ?? "";
+  const escaped = s.includes("\\") || /[^\x20-\x7e\t\n]/.test(s); // an escape, a control character or any non-ASCII character: the shell may read it differently
   if (["npx", "bunx", "pnpx"].includes(cmd) || (cmd === "pnpm" && tok[1] === "dlx") || (cmd === "npm" && ["exec", "x"].includes(tok[1]))) {
     const { value, opts, unsure } = positional(tok, ["npx", "bunx", "pnpx"].includes(cmd) ? 1 : 2, NPX_VAL);
     const pkg = opts.get("--package") ?? opts.get("-p");

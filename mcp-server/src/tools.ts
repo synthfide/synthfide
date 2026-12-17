@@ -112,9 +112,11 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
 /** check() needs the lookup files; until they are published, fall back to exact names and the index. */
 export async function locateTarget(c: ScoreClient, q: string): Promise<Check> {
   try { return await c.check(q); } catch (e) { if (!(e instanceof NotFound)) throw e; }
-  q = echoOf(trimWs(q), parseTarget(trimWs(q)));
+  const raw = trimWs(q), command = /[ \t\n]/.test(raw); // a command is never scored from the fallback: its package source is not known for sure
+  q = echoOf(raw, parseTarget(raw));
   const { report, matches } = await c.resolve(q);
   const fact = (name: string, title = "", score: number | null = null): Facts => ({ name, title, score, scored: true, kind: "", registry_status: "", stars: null, description: "" });
+  if (report && command) return { status: "ambiguous", limited: true, partial: true, query: q, candidates: [fact(report.name, report.title ?? "", report.score)] };
   if (report) return { status: report.score == null ? "insufficient_evidence" : "scored", query: q, report, candidates: [], facts: fact(report.name, report.title ?? "", report.score) };
   const rows = new Map((await c.search(q, 10)).map((e) => [e.name, e]));
   return { status: matches.length ? "ambiguous" : "not_found", limited: true, query: q, candidates: matches.map((n) => fact(n, rows.get(n)?.title ?? "", rows.get(n)?.score ?? null)) };

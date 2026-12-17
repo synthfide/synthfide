@@ -345,6 +345,35 @@ describe("fixes from the seventh review", () => {
   });
 });
 
+describe("fixes from the eighth review", () => {
+  it("a tarball, git or path spec is not a registry package, and its secrets are never echoed", async () => {
+    expect(norm("npm", "https://alt.test/x.tgz?token=sekrit")).toBeUndefined();
+    expect(norm("npm", "git+https://github.com/a/b")).toBeUndefined();
+    const { call } = await connect();
+    const r = (await call("check_mcp", { target: "npx https://alt.test/x.tgz?token=sekrit" })).structuredContent;
+    expect(JSON.stringify(r)).not.toContain("sekrit");
+  });
+  it("a carriage return or any control character makes a command only a candidate", () => {
+    const t = parseTarget("docker run -e TOKEN=a\rghcr.io/github/github-mcp-server org/real");
+    expect(t.groups.flat().every((k) => t.host.has(k))).toBe(true);
+    expect(t.groups.flat()).not.toContain("oci:ghcr.io/github/github-mcp-server");
+  });
+  it("a PyPI requirement that installs from a URL is not the PyPI package", () => {
+    expect(norm("pypi", "fetch @ https://alt.test/fetch-1.tar.gz")).toBeUndefined();
+    expect(parseTarget("uvx --from 'fetch @ https://alt.test/fetch-1.tar.gz' fetch").groups).toEqual([]);
+    expect(norm("pypi", "fetch[cli]>=1")).toBe("pypi:fetch");
+  });
+  it("without the lookup files, a command never gets a score directly", async () => {
+    const { call } = await connect({ noLookup: true });
+    for (const target of ["npm exec io.github.github/github-mcp-server --registry=https://alt.test", "docker run io.github.github/github-mcp-server"]) {
+      const r = (await call("check_mcp", { target })).structuredContent;
+      expect(r.status).not.toBe("scored");
+      expect(r.score ?? null).toBeNull();
+    }
+    expect((await call("check_mcp", { target: "io.github.github/github-mcp-server" })).structuredContent.status).toBe("scored"); // a bare name still gets its score
+  });
+});
+
 describe("search_servers", () => {
   it("matches descriptions and puts the publisher's own server first", async () => {
     const { call } = await connect();
