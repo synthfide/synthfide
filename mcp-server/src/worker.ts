@@ -120,12 +120,8 @@ async function answer(request: Request, env: Env): Promise<Response> {
     if (path === "/feedback" || path === "/feedback/status") return await feedback(req, env, path, url);
     if (path === "/mcp") {
       if (req.method === "POST") { // refuse large bodies before the SDK parses them, and stop reading at the limit
-        if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) return json({ error: "request too large" }, 413);
-        const chunks: Uint8Array[] = []; let size = 0;
-        for await (const c of (req.body ?? []) as unknown as AsyncIterable<Uint8Array>) {
-          size += c.length; if (size > MAX_BODY) return json({ error: "request too large" }, 413); chunks.push(c);
-        }
-        const body = new Uint8Array(size); let at = 0; for (const c of chunks) { body.set(c, at); at += c.length; }
+        const body = await readCapped(req, MAX_BODY);
+        if (body == null) return json({ error: "request too large" }, 413);
         req = new Request(req.url, { method: "POST", headers: req.headers, body });
       }
       // Stateless: every request gets its own server and transport, so any isolate can answer any request.
