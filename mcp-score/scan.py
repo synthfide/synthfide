@@ -647,6 +647,13 @@ def changed_servers(old, use_api, workers=96):
     return changed
 
 
+def _incomplete(sig):
+    """Evidence a check could not finish (GitHub or a website did not answer): read again after 6 hours."""
+    g, site = (sig or {}).get("github") or {}, (sig or {}).get("site") or {}
+    return (g.get("public") == UNKNOWN or g.get("claim") == UNKNOWN or site.get("docs_ok") == UNKNOWN
+            or site.get("security_txt") == UNKNOWN or any(p.get("exists") == UNKNOWN for p in (sig or {}).get("packages") or []))
+
+
 def _claimed(sig):
     docs = [((sig or {}).get("github") or {}).get("claim"), ((sig or {}).get("site") or {}).get("claim")]
     return any(isinstance(d, (dict, list)) for d in docs)
@@ -667,6 +674,7 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
     old = {k: v for k, v in old.items() if k in live}  # drop servers removed from the Registry
     cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - max_age_days * 86400))
     claim_cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 20 * 3600))
+    retry_cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 6 * 3600))
     ledger = json.load(open(claims_path)) if claims_path and os.path.exists(claims_path) else {}
     # every claim the ledger still tracks is re-checked daily, also while its file is missing or unreadable
     tracked = {n for n, r in ledger.items() if r.get("active") or r.get("missing")}
@@ -684,6 +692,8 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
         upd = e["_meta"].get("io.modelcontextprotocol.registry/official", {}).get("updatedAt", "")
         if refresh or upd > c or old[n].get("entry_fp") != S.entry_fingerprint(e):
             return (1, c)
+        if _incomplete(old[n]) and c < retry_cutoff:
+            return (1, c)  # finish what could not be read last time before re-reading anything else
         exp = (old[n].get("site") or {}).get("security_txt_expires")
         if (_claimed(old[n]) or n in tracked or n in changed or (exp and exp <= now_s)) and c < claim_cutoff:
             return (1, c)  # claims are re-verified every day, so a claim stays shown and a new one appears the next day
