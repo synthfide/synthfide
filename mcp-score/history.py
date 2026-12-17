@@ -115,8 +115,12 @@ def update(hdir, reg, sig, date=None, now=None):
         return {"date": date, "skipped": True}
     cur = snapshot(reg, sig, now)
     prev = _read_gz(os.path.join(hdir, "latest.json.gz")) or {}
-    ev = diff(prev, cur, date)
-    body = _canon({"date": date, "rules": S.RULES_VERSION, "servers": cur})
+    return commit(hdir, date, S.RULES_VERSION, cur, diff(prev, cur, date), last)
+
+
+def commit(hdir, date, rules, cur, ev, last):
+    """Write one day: snapshot, latest, events and the hash-chained manifest line (shared with agents/)."""
+    body = _canon({"date": date, "rules": rules, "servers": cur})
     _write_gz(os.path.join(hdir, "snapshots", f"{date}.json.gz"), body)
     _write_gz(os.path.join(hdir, "latest.json.gz"), _canon(cur))
     with open(os.path.join(hdir, "events.jsonl"), "a", encoding="utf-8") as f:
@@ -127,8 +131,8 @@ def update(hdir, reg, sig, date=None, now=None):
     prev_chain = last["chain"] if last else "0" * 64
     chain = hashlib.sha256(f"{prev_chain}|{date}|{snap_hash}|{ev_hash}".encode()).hexdigest()
     line = {"date": date, "servers": len(cur), "events": len(ev), "snapshot_sha256": snap_hash,
-            "events_sha256": ev_hash, "prev": prev_chain, "chain": chain, "rules": S.RULES_VERSION}
-    with open(man_path, "a", encoding="utf-8") as f:
+            "events_sha256": ev_hash, "prev": prev_chain, "chain": chain, "rules": rules}
+    with open(os.path.join(hdir, "manifest.jsonl"), "a", encoding="utf-8") as f:
         f.write(json.dumps(line, sort_keys=True) + "\n")
     return line
 

@@ -78,7 +78,7 @@ The hosts in official MCP Registry entries (remote endpoints, websites, domain n
 Run from `agents/`:
 
 ```bash
-pip install cryptography
+pip install -r requirements.txt
 (cd ../mcp-score && python scan.py registry data/registry.json)
 python agent_scan.py hosts ../mcp-score/data/registry.json seeds.txt data/hosts.json
 python agent_scan.py signals data/hosts.json data/agents.json --budget-minutes 30

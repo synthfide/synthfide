@@ -114,6 +114,20 @@ def claim(sig):
     return (U if unknown else FAIL), None, []
 
 
+def tally(st):
+    """(score, coverage, applicable points by check) from check statuses, with the MCP score's rules: points of
+    verified checks / points of completed applicable checks, published at 80% coverage, 99 at most while any
+    applicable check is pending."""
+    app = {k: POINTS[k] for k, x in st.items() if x != NA}
+    done = sum(p for k, p in app.items() if st[k] != U)
+    earned = sum(p for k, p in app.items() if st[k] == PASS)
+    cov = done / sum(app.values()) if app else 0
+    score = round(100 * earned / done) if done and cov >= 0.8 else None
+    if score is not None and done < sum(app.values()):
+        score = min(score, 99)
+    return score, cov, app
+
+
 def evaluate(sig, registrable):
     """Checks, score and evidence for one card's signals."""
     card = sig.get("card") or {}
@@ -156,18 +170,12 @@ def evaluate(sig, registrable):
     st["domain_claim"] = cs
     ev["domain_claim"] = curl
 
-    app = {k: POINTS[k] for k, x in st.items() if x != NA}
-    done = {k: p for k, p in app.items() if st[k] != U}
-    earned = sum(p for k, p in done.items() if st[k] == PASS)
-    cov = sum(done.values()) / sum(app.values()) if app else 0
-    score = round(earned / sum(done.values()) * 100) if done and cov >= 0.8 else None
-    if score == 100 and len(done) < len(app):
-        score = 99  # 100 only when every applicable check is verified
+    score, cov, app = tally(st)
     tips = []
     for k, x in st.items():
         if x == FAIL and k in TIPS:
             en, zh = TIPS[k]
-            tips.append({"id": k, "gain": POINTS[k], "en": en.replace("{x}", ", ".join(miss[:5])), "zh": zh.replace("{x}", "、".join(miss[:5]))})
+            tips.append({"id": k, "gain": round(100 * POINTS[k] / sum(app.values())), "en": en.replace("{x}", ", ".join(miss[:5])), "zh": zh.replace("{x}", "、".join(miss[:5]))})
     tips.sort(key=lambda t: -t["gain"])
     return {
         "score": score, "coverage": round(cov, 3), "passed": sum(1 for x in st.values() if x == PASS),

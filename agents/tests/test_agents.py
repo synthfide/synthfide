@@ -405,6 +405,16 @@ class Build(unittest.TestCase):
         html = B.page("t", "d", "", "../", 'https://synthfide.com/agents/a/x"><script>/')
         self.assertNotIn('"><script>', html)
 
+    def test_removal_needs_two_404s_in_a_row(self):
+        """Counterexample found in the pre-launch review: 404, timeout, 404 removed the card."""
+        good = {"target": "a.example.com", "card": {"name": "A"}, "status": 200, "checked_at": "2026-12-01T00:00:00Z", "sources": [], "mcp": []}
+        k = good
+        for st in (404, 0, 404, 422, 404, 0):
+            k = SC.merge(k, {"target": "a.example.com", "status": st, "attempted_at": "2026-12-02T00:00:00Z", "sources": [], "mcp": []})
+            self.assertTrue(k.get("card"), st)
+        miss = {"target": "a.example.com", "status": 404, "attempted_at": "2026-12-03T00:00:00Z", "sources": [], "mcp": []}
+        self.assertFalse(SC.merge(SC.merge(k, miss), miss).get("card"))
+
 
 class Review3(unittest.TestCase):
     def setUp(self):
@@ -624,6 +634,122 @@ class Review5(unittest.TestCase):
                              ("2026-12-03", "2026-12-03", {"reappeared": "2026-12-03", "url": "2026-12-03"}, 1))
         finally:
             shutil.rmtree(d)
+
+
+class Regressions(unittest.TestCase):
+    """Bugs found while building, each pinned by a test (see tests/regressions.json)."""
+
+    def test_due_reads_times_as_utc(self):
+        old = os.environ.get("TZ")
+        os.environ["TZ"] = "Asia/Shanghai"
+        time.tzset()
+        try:
+            info = {"sources": ["x"]}
+            prev = {"inputs": SC.fingerprint(info), "card": {"name": "A"}, "attempted_at": "2026-12-01T00:00:00Z"}
+            t0 = __import__("calendar").timegm((2026, 12, 1, 0, 0, 0))
+            self.assertIsNone(SC.due(prev, info, t0 + 3600))  # one hour later: still fresh in any time zone
+            self.assertIsNotNone(SC.due(prev, info, t0 + 86400))
+        finally:
+            if old is None:
+                os.environ.pop("TZ", None)
+            else:
+                os.environ["TZ"] = old
+            time.tzset()
+
+    def test_agent_modules_never_shadow_mcp_modules(self):
+        import importlib
+        for mcp_name, agent_mod in [("history", AH), ("score", S), ("scan", SC)]:
+            m = importlib.import_module(mcp_name)
+            self.assertNotEqual(m.__file__, agent_mod.__file__)
+            self.assertIn("mcp-score", m.__file__)
+
+    def test_profile_values_are_shown_in_both_languages(self):
+        p = B.profile(signals(v1_card()), {}, C.registrable, None, "2026-12-17")
+        html = B.agent_page(p, "../../../")
+        for en, zh in [B.WORD["unverified"], B.WORD["unsigned"]]:
+            self.assertIn(f'<span lang="zh-CN">{zh}</span>', html)
+        self.assertIn('lang="zh-CN">卡片与域名关联', html)
+
+    def test_tips_with_braces_do_not_break(self):
+        ev = S.evaluate(signals(v1_card()), C.registrable)
+        self.assertTrue(any("{" in x["en"] or "synthfide.json" in x["en"] for x in ev["tips"]))
+
+    def test_build_never_writes_outside_its_folders(self):
+        bad = signals(v1_card())
+        self.assertIsNone(B.ID_RE.match("../etc"))
+        self.assertIsNone(B.ID_RE.match("x.com/../../a"))
+        self.assertIsNone(B.ID_RE.match("x.com/./a"))
+        self.assertIsNone(B.ID_RE.match(".."))
+        self.assertIsNotNone(B.ID_RE.match("x.com/a-b~0123456789"))
+        for u, i in json.load(open(os.path.join(HERE, "id_vectors.json"), encoding="utf-8")):
+            if i:
+                self.assertIsNotNone(B.ID_RE.match(i), i)  # every id the rule can make passes the guard
+        d = tempfile.mkdtemp()
+        try:
+            json.dump({"h": bad}, open(os.path.join(d, "s.json"), "w"))
+            B.main(os.path.join(d, "s.json"), os.path.join(d, "out"))
+            files = [os.path.relpath(os.path.join(r, f), os.path.join(d, "out")) for r, _, fs in os.walk(os.path.join(d, "out")) for f in fs]
+            self.assertTrue(all(f.startswith("agents" + os.sep) for f in files), files)
+        finally:
+            shutil.rmtree(d)
+
+    def test_endpoints_and_payees_are_never_truncated(self):
+        ifs = [{"url": f"https://agent.example.com/a{i}", "protocolBinding": "JSONRPC", "protocolVersion": "1.0"} for i in range(19)]
+        pays = [{"network": "eip155:1", "address": "0x%040x" % i} for i in range(20)]
+        s = signals(v1_card(supportedInterfaces=ifs), claims={"https://example.com/.well-known/synthfide.json": {"agents": [CARD], "payees": pays}})
+        rec = S.identity_record(s, S.evaluate(s, C.registrable))
+        self.assertEqual((len(rec["endpoints"]), len(rec["payees"])), (19, 20))
+
+    def test_public_text_makes_no_overclaims(self):
+        """Wording fixed in review: say what was checked, not who controls what."""
+        d = tempfile.mkdtemp()
+        try:
+            json.dump({"h": signals(v1_card())}, open(os.path.join(d, "s.json"), "w"))
+            B.main(os.path.join(d, "s.json"), os.path.join(d, "out"))
+            texts = [open(os.path.join(r, f), encoding="utf-8").read() for r, _, fs in os.walk(os.path.join(d, "out")) for f in fs if f.endswith(".html")]
+        finally:
+            shutil.rmtree(d)
+        texts += [open(os.path.join(HERE, "..", f), encoding="utf-8").read() for f in ("README.md", "README.zh.md")]
+        for bad in ("any rewrite of a past day", "改写过去任何一天", "谁控制它", "域名控制权", "已核实收款", "查清对方", "Domain control", "verified payout", "Prove you control", "every change is recorded"):
+            for x in texts:
+                self.assertNotIn(bad, x)
+
+    def test_without_the_suffix_list_nothing_is_trusted_across_hosts(self):
+        reg = lambda h: h  # noqa: E731  what the scripts use when the Public Suffix List is missing
+        self.assertFalse(A.same_site("keys.example.com", "agent.example.com", reg))
+        self.assertTrue(A.same_site("agent.example.com", "agent.example.com", reg))
+
+    def test_daily_job_keeps_the_mcp_score_independent(self):
+        import yaml
+        wf = yaml.safe_load(open(os.path.join(HERE, "..", "..", ".github", "workflows", "mcp-score.yml")))
+        jobs = wf["jobs"]
+        self.assertTrue(jobs["agents"]["continue-on-error"])
+        self.assertEqual(jobs["scan"]["needs"], "agents")
+        self.assertIn("!cancelled()", jobs["scan"]["if"])
+        steps = {s.get("name"): s for s in jobs["scan"]["steps"]}
+        for name in ("Restore agent profiles (built by the agents job, or the last good build)", "Add agent profiles to the site"):
+            self.assertTrue(steps[name].get("continue-on-error"), name)
+        text = open(os.path.join(HERE, "..", "..", ".github", "workflows", "mcp-score.yml")).read()
+        self.assertEqual(text.count("--psl /tmp/psl.dat"), 4)  # scan hosts, scan signals, history, build
+
+
+class Ledger(unittest.TestCase):
+    def test_every_fixed_bug_names_tests_that_exist(self):
+        led = json.load(open(os.path.join(HERE, "regressions.json"), encoding="utf-8"))
+        import test_invariants
+        classes = list(globals().values()) + list(vars(test_invariants).values())
+        py = {f"{c.__name__}.{n}" for c in classes if isinstance(c, type) and issubclass(c, unittest.TestCase)
+              for n in dir(c) if n.startswith("test_")}
+        ts = open(os.path.join(HERE, "..", "..", "mcp-server", "test", "agents.test.ts"), encoding="utf-8").read()
+        ids = [b["id"] for b in led]
+        self.assertEqual(len(ids), len(set(ids)))
+        for b in led:
+            self.assertTrue(b["tests"], b["id"])
+            for name in b["tests"]:
+                if name.startswith("ts:"):
+                    self.assertIn(f'it("{name[3:]}"', ts, b["id"])
+                else:
+                    self.assertIn(name, py, b["id"])
 
 
 if __name__ == "__main__":

@@ -7,7 +7,7 @@ manifest.jsonl; the snapshot key is "servers" so one verifier checks both). Even
   python agent_history.py HISTORY_DIR agents.json [--date YYYY-MM-DD] [--psl FILE]
   python agent_history.py verify HISTORY_DIR
 """
-import hashlib, json, os, sys
+import json, os, sys
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
 
@@ -119,21 +119,7 @@ def update(hdir, signals, date=None, registrable=C.registrable):
         kn = {k: (c[k] if c.get(k) is not None else (p.get(k) if p.get(k) is not None else (p.get("known") or {}).get(k)))
               for k in TRACKED}
         c["known"] = {k: v for k, v in kn.items() if v is not None}
-    ev = diff(prev, cur, date, gone)
-    body = H._canon({"date": date, "rules": S.RULES_VERSION, "servers": cur})
-    H._write_gz(os.path.join(hdir, "snapshots", f"{date}.json.gz"), body)
-    H._write_gz(os.path.join(hdir, "latest.json.gz"), H._canon(cur))
-    with open(os.path.join(hdir, "events.jsonl"), "a", encoding="utf-8") as f:
-        for e in ev:
-            f.write(json.dumps(e, ensure_ascii=False, sort_keys=True) + "\n")
-    sh = hashlib.sha256(body).hexdigest()
-    eh = hashlib.sha256(b"".join(H._canon(e) for e in ev)).hexdigest()
-    pc = last["chain"] if last else "0" * 64
-    line = {"date": date, "servers": len(cur), "events": len(ev), "snapshot_sha256": sh, "events_sha256": eh,
-            "prev": pc, "chain": hashlib.sha256(f"{pc}|{date}|{sh}|{eh}".encode()).hexdigest(), "rules": S.RULES_VERSION}
-    with open(man, "a", encoding="utf-8") as f:
-        f.write(json.dumps(line, sort_keys=True) + "\n")
-    return line
+    return H.commit(hdir, date, S.RULES_VERSION, cur, diff(prev, cur, date, gone), last)
 
 
 def context(hdir, today=None, days=30):

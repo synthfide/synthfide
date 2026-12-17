@@ -43,7 +43,7 @@ jobs:
           python-version: "3.12"
       - name: Test
         run: |
-          pip install -q "cryptography==50.*"
+          pip install -q -r agents/requirements.txt
           python -m unittest discover -s agents/tests
       - name: Restore agent signals
         uses: actions/cache/restore@v4

@@ -24,6 +24,11 @@ describe("agent ids", () => {
   it("matches the site build on every shared case", () => {
     for (const [url, id] of vectors) expect(agentId(url), url).toBe(id);
   });
+  it("matches the site build on 3,000 random URLs", () => {
+    const random: [string, string | null][] = JSON.parse(readFileSync(new URL("../../agents/tests/id_random.json", import.meta.url), "utf8"));
+    expect(random.length).toBe(3000);
+    for (const [url, id] of random) expect(agentId(url), url).toBe(id);
+  });
   it("different card URLs never share an id", () => {
     expect(agentId("https://x.com/a+b.json")).not.toBe(agentId("https://x.com/a-b.json"));
     expect(agentId("https://x.com/a+b.json")).not.toBe(agentId("https://x.com/a%2Bb.json")); // a server may read these differently
@@ -152,6 +157,39 @@ describe("decision rule", () => {
     for (const p of ps) for (const i of inputs) assess(p, i, NOW).reasons.forEach((r) => all.add(r));
     expect(all.size).toBeGreaterThan(18);
     for (const r of all) expect(REASON_TEXT[r]?.every((s) => s.length > 10), r).toBe(true);
+  });
+});
+
+describe("decision rule, randomized", () => {
+  // Pre-launch gate 4: rules that hold for any profile and input (seeded, so failures reproduce).
+  let seed = 42;
+  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+  const pick = <T,>(xs: T[]): T => xs[Math.floor(rnd() * xs.length)];
+  const day = () => pick(["2026-12-17", "2026-12-16", "2026-12-10", "2026-11-01", "2026-01-01", "2026-12-20", "bad", undefined]);
+  const profile = (): AgentProfile => ({
+    ...base(), checked_at: pick(["2026-12-17T03:00:00Z", "2026-12-15T00:00:00Z", "2026-12-01T00:00:00Z", "2026-12-19T00:00:00Z", undefined]),
+    identity: { domain_claim: pick(["verified", "unverified", "unknown"]), card_signature: pick(["verified", "failed", "unsigned", "unverifiable"]) },
+    continuity: { first_seen: day(), current_since: pick([day(), undefined]), last_change: rnd() < 0.3 ? { [pick(["payees", "url", "reappeared", "name"])]: day() as string } : {} },
+    reliability: pick([{ reachable: true }, { reachable: false }, {}]),
+    transparency: { score: 50, checks: [{ id: "schema", status: pick(["pass", "fail", "unknown"]) }, { id: "https", status: pick(["pass", "fail"]) }] },
+    payees: pick([[payeeKey("eip155:8453", PAYEE)!], [], null]),
+  });
+  it("holds for 20,000 random profiles and inputs", () => {
+    for (let n = 0; n < 20000; n++) {
+      const p = profile();
+      const i = { action: pick(["connect", "share_data", "pay", undefined] as const), expected_payee: pick([PAYEE, "0x0000000000000000000000000000000000000002", undefined]), network: pick(["eip155:8453", "eip155:1", undefined]) };
+      const r = assess(p, i, NOW);
+      const stale = r.reasons.includes("DATA_STALE");
+      if (stale) expect(r.status).toBe("unknown");                                   // old or future data is never a verdict
+      if (r.status === "mismatch") expect(!!(i.expected_payee && i.network && p.payees?.length)).toBe(true); // mismatch needs a real comparison
+      if (r.status === "no_known_issue") {
+        expect(r.reasons.every((x) => ["DOMAIN_NOT_VERIFIED", "NEWLY_SEEN", "HISTORY_UNKNOWN", "REACHABILITY_UNKNOWN", "CHECKS_INCOMPLETE"].includes(x))).toBe(true);
+        const strict = i.action === "pay" || i.action === "share_data" || !!i.expected_payee;
+        if (strict) expect(r.reasons).toEqual([]);                                   // sharing data or paying needs every fact on file
+        if (i.action === "pay" || i.expected_payee) expect(r.facts).toContain("PAYEE_MATCHES_DECLARATION");
+      }
+      for (const x of r.reasons) expect(REASON_TEXT[x], x).toBeDefined();
+    }
   });
 });
 

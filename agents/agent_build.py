@@ -12,12 +12,13 @@ from html import escape
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "mcp-score"))
 import claims as C  # noqa: E402
+import build as MB  # noqa: E402  the site's page frame
 import agent_card as A  # noqa: E402
 import agent_score as S  # noqa: E402
 import agent_history as AH  # noqa: E402
 
 SITE = "https://synthfide.com"
-ID_RE = re.compile(r"^[a-z0-9.-]+(/[A-Za-z0-9._~-]+)*$")
+ID_RE = re.compile(r"^(?!.*(^|/)\.\.?(/|$))[a-z0-9-]+(\.[a-z0-9-]+)+(/[A-Za-z0-9._~-]+)*$")  # host[/path], no "." or ".." segment
 STATUS = {"pass": ("verified", "已核实"), "fail": ("not met yet", "尚未满足"), "na": ("not applicable", "不适用"), "unknown": ("not checked yet", "尚未检查")}
 DISCLAIMER = ("Facts from public, verifiable sources: the agent's own card and site. This is not a security audit, endorsement or guarantee; unknown means no evidence either way.",
               "依据可公开核验的事实：智能体自己的卡片和站点。这不是安全审计、背书或保证；“未知”表示既无正面证据也无负面证据。")
@@ -52,42 +53,14 @@ CLAIM_PROMPT_ZH = """帮我在 Synthfide 上把我的 A2A 智能体卡片与域�
 4. 把改动给我看，我同意后再上线。下一次每日扫描后档案会更新：https://synthfide.com/agents/verify/"""
 
 
-def T(en, zh):
-    return f'<span lang="en">{en}</span><span lang="zh-CN">{zh}</span>'
+T, write = MB.T, MB.write
 
 
 def page(title, desc, body, root, canonical):
-    return f'''<!DOCTYPE html>
-<html lang="en" data-lang="en">
-<head>
-<meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>{escape(title)}</title>
-<meta name="description" content="{escape(desc)}">
-<link rel="canonical" href="{escape(canonical)}">
-<link rel="stylesheet" href="{root}assets/site.css">
-<link rel="stylesheet" href="{root}mcp/mcp.css">
-<link rel="stylesheet" href="{root}agents/agents.css">
-<link rel="icon" type="image/svg+xml" href="{root}assets/favicon.svg">
-<meta property="og:title" content="{escape(title)}">
-<meta property="og:description" content="{escape(desc)}">
-<meta property="og:image" content="{SITE}/assets/og-image.png">
-<meta property="og:url" content="{escape(canonical)}">
-<script>(function(){{var q=new URLSearchParams(location.search).get("lang");var l=q||localStorage.getItem("sf-lang")||((navigator.language||"").toLowerCase().indexOf("zh")===0?"zh-CN":"en");if(l==="zh")l="zh-CN";document.documentElement.setAttribute("data-lang",l);document.documentElement.lang=l;}})();</script>
-</head>
-<body>
-<div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
-<div class="wrap">
-<header><a class="logo" href="{root}" aria-label="Synthfide home"><img class="mark" src="{root}assets/favicon.svg" alt="" width="30" height="30"><span class="word">synthfide</span></a><div class="right"><nav aria-label="Main"><a href="{root}agents/">{T("Agents", "智能体")}</a><a href="{root}agents/verify/">{T("Verify your agent", "验证你的智能体")}</a><a href="{root}mcp/">{T("MCP scores", "MCP 透明度分")}</a><a href="https://github.com/synthfide/synthfide/tree/main/agents">GitHub</a></nav><div class="lang" role="group" aria-label="Language"><button type="button" data-set-lang="en">EN</button><button type="button" data-set-lang="zh-CN">中文</button></div></div></header>
-<main id="main">
-{body}
-</main>
-<footer class="mfoot">{T(*DISCLAIMER)} · <a href="{root}agents/#how">{T("Rules", "规则")} {S.RULES_VERSION}</a></footer>
-</div>
-<script src="{root}mcp/mcp.js"></script>
-</body>
-</html>
-'''
+    nav = (f'<a href="{root}agents/">{T("Agents", "智能体")}</a><a href="{root}agents/verify/">{T("Verify your agent", "验证你的智能体")}</a>'
+           f'<a href="{root}mcp/">{T("MCP scores", "MCP 透明度分")}</a><a href="https://github.com/synthfide/synthfide/tree/main/agents">GitHub</a>')
+    foot = f'{T(*DISCLAIMER)} · <a href="{root}agents/#how">{T("Rules", "规则")} {S.RULES_VERSION}</a>'
+    return MB.page(title, desc, body, root, canonical, nav=nav, foot=foot, css=("agents/agents.css",))
 
 
 def unrecorded(idr, last, today):
@@ -226,7 +199,7 @@ def index_page(profiles, root, n_hosts):
 <li>{T("Transparency score = points earned ÷ points of completed, applicable checks × 100, shown once 80% of the applicable points are checked. A check we could not complete is shown as pending and never counts against an agent.", "透明度分 = 已获得分值 ÷ 已完成且适用的检查总分值 × 100，已检查分值达到 80% 后才公布。暂未完成的检查只标为待检查，不算作不足。")}</li>
 <li>{T("Identity, continuity, reliability and reputation are shown side by side and never added into one number. Unknown is shown as unknown.", "身份、连续性、可用性和口碑分栏展示，不合成一个总分。没有证据就写“未知”。")}</li>
 <li>{T("A signature counts only when its key set (jku) is published on the card's own domain.", "只有密钥集（jku）发布在卡片自己域名下的签名才算数。")}</li>
-<li>{T("Every day we record each agent's name, provider, endpoints, signing keys and the payout addresses declared by its domain. Changes are listed on its profile; each day's record is hash-chained to the one before, so any rewrite of a past day shows.", "每天记录每个智能体的名称、提供方、服务端点、签名密钥和域名声明的收款地址。变化列在档案页上；每天的记录用哈希链与前一天相连，改写过去任何一天都会被发现。")}</li>
+<li>{T("Every day we record each agent's name, provider, endpoints, signing keys and the payout addresses declared by its domain. Changes are listed on its profile; each day's record is hash-chained to the one before, so changing a past day breaks the chain that anyone can check.", "每天记录每个智能体的名称、提供方、服务端点、签名密钥和域名声明的收款地址。变化列在档案页上；每天的记录用哈希链与前一天相连，改动过去某一天会使哈希链断开，任何人都能核对。")}</li>
 <li>{T("Where we look: hosts of the official MCP Registry entries and agents/seeds.txt (add yours by pull request). We read public metadata only: no A2A calls, no tasks, no payments.", "收录范围：官方 MCP Registry 条目涉及的站点，以及 agents/seeds.txt（可提 PR 加入）。只读取公开元数据，不调用 A2A 接口、不下任务、不付款。")}</li>
 <li>{T("Linking a card to its domain is one of the checks (8 points) and is free. Paying for any Synthfide service never adds points or changes the order.", "卡片与域名关联是检查项之一（8 分），免费完成。购买任何 Synthfide 服务都不会加分或改变排序。")}</li>
 </ul></section>
@@ -254,12 +227,6 @@ def verify_page(root):
 <section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Let your coding agent do it", "让你的编程智能体来做")}</h2></div>
 <div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" data-copy-lang="claim-prompt">{T("Copy", "复制")}</button></div><blockquote id="claim-prompt-en" lang="en">{escape(CLAIM_PROMPT_EN)}</blockquote><blockquote id="claim-prompt-zh-CN" lang="zh-CN">{escape(CLAIM_PROMPT_ZH)}</blockquote></div></section>'''
     return page("Verify your agent · Synthfide", "Link your A2A agent card and payout addresses to your domain with one file.", body, root, SITE + "/agents/verify/")
-
-
-def write(path, text):
-    os.makedirs(os.path.dirname(path), exist_ok=True)
-    with open(path, "w", encoding="utf-8") as f:
-        f.write(text)
 
 
 def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None):

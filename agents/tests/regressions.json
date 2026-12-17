@@ -1,0 +1,466 @@
+[
+{
+"id": "D1",
+"found": "build",
+"bug": "JCS wrote 0.000001 as 1e-06",
+"tests": [
+"Canonical.test_rfc8785_examples",
+"Review2.test_numbers_are_read_as_doubles"
+]
+},
+{
+"id": "D2",
+"found": "build",
+"bug": "a '{' in a tip crashed str.format",
+"tests": [
+"Regressions.test_tips_with_braces_do_not_break"
+]
+},
+{
+"id": "D3",
+"found": "build",
+"bug": "provider_site counted when the card has no provider website",
+"tests": [
+"Scoring.test_full_marks",
+"Scoring.test_provider_elsewhere"
+]
+},
+{
+"id": "D4",
+"found": "build",
+"bug": "Python and TypeScript ids differed (%20, '..')",
+"tests": [
+"Ids.test_agent_id_shared_vectors",
+"ts:matches the site build on every shared case"
+]
+},
+{
+"id": "D5",
+"found": "build",
+"bug": "due() read UTC times as local time (time.mktime)",
+"tests": [
+"Regressions.test_due_reads_times_as_utc"
+]
+},
+{
+"id": "D6",
+"found": "build",
+"bug": "agent modules named like mcp-score modules shadowed them",
+"tests": [
+"Regressions.test_agent_modules_never_shadow_mcp_modules"
+]
+},
+{
+"id": "D7",
+"found": "build",
+"bug": "identity values and event names showed in English on Chinese pages",
+"tests": [
+"Regressions.test_profile_values_are_shown_in_both_languages"
+]
+},
+{
+"id": "R1-01",
+"found": "review 1",
+"bug": "a card URL fell back to the host's profile",
+"tests": [
+"ts:never uses the site profile for another card on the same host",
+"ts:a domain means its site; a card URL means exactly that card"
+]
+},
+{
+"id": "R1-02",
+"found": "review 1",
+"bug": "payee matched across networks or without a network",
+"tests": [
+"ts:a payee without a network is never matched",
+"ts:a payee not on the verified list is a mismatch, even when everything else is fine",
+"ts:only eip155 addresses change case; the network never does; bad input is null"
+]
+},
+{
+"id": "R1-03",
+"found": "review 1",
+"bug": "one claim file's payees were shared by every agent it listed",
+"tests": [
+"Review2.test_payees_belong_to_one_agent"
+]
+},
+{
+"id": "R1-04",
+"found": "review 1",
+"bug": "a failing agent step could block the MCP score deploy",
+"tests": [
+"Regressions.test_daily_job_keeps_the_mcp_score_independent"
+]
+},
+{
+"id": "R1-05",
+"found": "review 1",
+"bug": "a malformed public card could stop the whole run",
+"tests": [
+"Discovery.test_strange_cards_are_refused_not_crashing",
+"Review5.test_record_that_fails_to_build_is_kept_not_removed"
+]
+},
+{
+"id": "R1-06",
+"found": "review 1",
+"bug": "a same-day change was shown as old",
+"tests": [
+"Build.test_change_not_yet_in_history_is_dated_today",
+"Build.test_profile_exposes_current_since_and_unrecorded_changes"
+]
+},
+{
+"id": "R1-07",
+"found": "review 1",
+"bug": "different card URLs could share an id and its claim",
+"tests": [
+"ts:different card URLs never share an id",
+"Review3.test_one_record_per_id"
+]
+},
+{
+"id": "R1-09",
+"found": "review 1",
+"bug": "an id could write or read outside its folder",
+"tests": [
+"Regressions.test_build_never_writes_outside_its_folders",
+"ts:reads only synthfide.com and puts the status first"
+]
+},
+{
+"id": "R1-10",
+"found": "review 1",
+"bug": "JWS accepted keys that do not fit the algorithm, and unknown header parameters",
+"tests": [
+"Review2.test_jws_alg_and_key_must_agree",
+"Review2.test_unknown_header_parameters_refused"
+]
+},
+{
+"id": "R1-11",
+"found": "review 1",
+"bug": "large integers were not canonicalized as JavaScript reads them",
+"tests": [
+"Review2.test_numbers_are_read_as_doubles"
+]
+},
+{
+"id": "R1-12",
+"found": "review 1",
+"bug": "keys and claim files could come through redirects or other sites",
+"tests": [
+"Discovery.test_claim_files_never_follow_redirects",
+"Review2.test_same_site_needs_real_hosts",
+"Signatures.test_key_from_another_site_never_counts"
+]
+},
+{
+"id": "R1-13",
+"found": "review 1",
+"bug": "a card that came back kept its old age",
+"tests": [
+"Review2.test_reappearing_agent_is_compared_with_its_last_record",
+"ts:a card that came back is new again and watched"
+]
+},
+{
+"id": "R1-14",
+"found": "review 1",
+"bug": "missing evidence could still give no_known_issue",
+"tests": [
+"ts:future, unsigned-key, format and history gaps",
+"ts:strict actions need complete format checks and real dates"
+]
+},
+{
+"id": "R1-15",
+"found": "review 1",
+"bug": "only the first card per host was kept; changed seeds were not rechecked",
+"tests": [
+"Discovery.test_hosts_from_registry_and_seeds",
+"Discovery.test_changed_seed_inputs_are_rechecked_at_once"
+]
+},
+{
+"id": "R1-16",
+"found": "review 1",
+"bug": "network trouble and rate limits read as 'card removed'",
+"tests": [
+"Discovery.test_card_kept_through_trouble_and_first_miss",
+"Discovery.test_fetch_card_tries_new_then_old_well_known_path"
+]
+},
+{
+"id": "R1-17",
+"found": "review 1",
+"bug": "availability counted carried-over days",
+"tests": [
+"History.test_chain_and_events"
+]
+},
+{
+"id": "R1-18",
+"found": "review 1",
+"bug": "an unverifiable value was recorded as a change",
+"tests": [
+"Review2.test_undetermined_values_are_not_changes"
+]
+},
+{
+"id": "R1-19",
+"found": "review 1",
+"bug": "payees and endpoints were truncated",
+"tests": [
+"Regressions.test_endpoints_and_payees_are_never_truncated"
+]
+},
+{
+"id": "R1-20",
+"found": "review 1",
+"bug": "a history that no longer verifies could be extended",
+"tests": [
+"Review2.test_broken_history_is_never_extended"
+]
+},
+{
+"id": "R1-22",
+"found": "review 1",
+"bug": "a card name could inject text into check_agent output",
+"tests": [
+"ts:names from cards are made safe for one line",
+"ts:reads only synthfide.com and puts the status first"
+]
+},
+{
+"id": "R1-24",
+"found": "review 1",
+"bug": "public wording claimed more than the evidence",
+"tests": [
+"Regressions.test_public_text_makes_no_overclaims"
+]
+},
+{
+"id": "R2-01",
+"found": "review 2",
+"bug": "a+b.json and a-b.json, or /.json and the root, shared an id",
+"tests": [
+"ts:different card URLs never share an id"
+]
+},
+{
+"id": "R2-02",
+"found": "review 2",
+"bug": "unknown-then-new value was never a change",
+"tests": [
+"Review3.test_unknown_then_new_value_is_a_change"
+]
+},
+{
+"id": "R2-03",
+"found": "review 2",
+"bug": "a card back the same day kept its old age",
+"tests": [
+"Review3.test_same_day_reappearance_is_new_again"
+]
+},
+{
+"id": "R2-04",
+"found": "review 2",
+"bug": "an empty or failed scan could mark every agent removed",
+"tests": [
+"Review3.test_mass_disappearance_never_written",
+"History.test_chain_and_events"
+]
+},
+{
+"id": "R2-05",
+"found": "review 2",
+"bug": "403 and invalid cards counted toward removal",
+"tests": [
+"Review3.test_forbidden_and_invalid_are_not_removal"
+]
+},
+{
+"id": "R2-06",
+"found": "review 2",
+"bug": "repeated JSON keys, key_ops as a string, a kid repeated past the first 20 keys, non-string headers, lone surrogates",
+"tests": [
+"Review3.test_duplicate_json_keys_refused",
+"Review3.test_key_ops_must_be_a_list_with_verify",
+"Review3.test_repeated_kid_anywhere_in_the_set_is_ambiguous",
+"Review3.test_non_string_header_values_refused",
+"Review3.test_lone_surrogate_cannot_be_canonical"
+]
+},
+{
+"id": "R2-07",
+"found": "review 2",
+"bug": "stale data could still give mismatch from old payees; missing reachability passed",
+"tests": [
+"ts:stale data is unknown, never compared against old payees",
+"ts:future, unsigned-key, format and history gaps"
+]
+},
+{
+"id": "R2-08",
+"found": "review 2",
+"bug": "scan, history and build used different suffix lists",
+"tests": [
+"Regressions.test_daily_job_keeps_the_mcp_score_independent"
+]
+},
+{
+"id": "R3-01",
+"found": "review 3",
+"bug": "a+b and a%2Bb named the same card",
+"tests": [
+"Review4.test_percent_encoded_reserved_characters_keep_cards_apart",
+"ts:different card URLs never share an id"
+]
+},
+{
+"id": "R3-02",
+"found": "review 3",
+"bug": "the last known value was lost across removal",
+"tests": [
+"Review4.test_reappeared_then_unknown_keeps_the_last_known_value"
+]
+},
+{
+"id": "R3-03",
+"found": "review 3",
+"bug": "explicit null payees read as 'none declared'",
+"tests": [
+"Review4.test_explicit_null_payees_are_unknown_left_out_are_none"
+]
+},
+{
+"id": "R3-04",
+"found": "review 3",
+"bug": "a 200 that is not a card counted as removal",
+"tests": [
+"Discovery.test_fetch_card_tries_new_then_old_well_known_path"
+]
+},
+{
+"id": "R3-05",
+"found": "review 3",
+"bug": "missing reachability was assumed reachable",
+"tests": [
+"Review4.test_missing_reachability_stays_unknown"
+]
+},
+{
+"id": "R3-06",
+"found": "review 3",
+"bug": "defaults were removed from unknown extension fields",
+"tests": [
+"Review4.test_defaults_removed_only_from_a2a_fields"
+]
+},
+{
+"id": "R3-07",
+"found": "review 3",
+"bug": "without the suffix list hosts were trusted by a guessed domain",
+"tests": [
+"Regressions.test_without_the_suffix_list_nothing_is_trusted_across_hosts"
+]
+},
+{
+"id": "R4-01",
+"found": "review 4",
+"bug": "another card under the same id inherited history",
+"tests": [
+"Review4.test_card_address_change_is_recorded",
+"Review5.test_another_card_under_the_same_id_inherits_nothing"
+]
+},
+{
+"id": "R4-02",
+"found": "review 4",
+"bug": "claim-file trouble read as 'no claim'",
+"tests": [
+"Review5.test_claim_file_trouble_is_unknown_not_absent"
+]
+},
+{
+"id": "R4-03",
+"found": "review 4",
+"bug": "a record that failed to build read as removed",
+"tests": [
+"Review5.test_record_that_fails_to_build_is_kept_not_removed"
+]
+},
+{
+"id": "R4-04",
+"found": "review 4",
+"bug": "defaults removed from fields of the wrong type",
+"tests": [
+"Review5.test_wrong_types_get_no_defaults_removed_form"
+]
+},
+{
+"id": "R5-01",
+"found": "review 5",
+"bug": "first seen and changes carried over to another card; a JSON array or XML read as 'no claim'; list elements of the wrong type",
+"tests": [
+"Review5.test_another_card_under_the_same_id_inherits_nothing",
+"Review5.test_claim_file_trouble_is_unknown_not_absent",
+"Review5.test_wrong_types_get_no_defaults_removed_form"
+]
+},
+{
+"id": "R6-01",
+"found": "review 6",
+"bug": "events and availability carried over to a new card URL; reappeared mark lost",
+"tests": [
+"Review5.test_back_under_a_new_url_keeps_the_reappeared_mark",
+"Review5.test_another_card_under_the_same_id_inherits_nothing"
+]
+},
+{
+"id": "G4-01",
+"found": "pre-launch gate 4",
+"bug": "404, timeout, 404 removed a card (removal must be two 404s in a row)",
+"tests": [
+"Build.test_removal_needs_two_404s_in_a_row"
+]
+},
+{
+"id": "G4-02",
+"found": "pre-launch gate 4",
+"bug": "Python accepted 'x.com..' (all trailing dots stripped); TypeScript refused it",
+"tests": [
+"Ids.test_random_vectors_file_is_current",
+"ts:matches the site build on 3,000 random URLs"
+]
+},
+{
+"id": "G4-03",
+"found": "pre-launch gate 4",
+"bug": "score used earned/done*100, which rounds differently from the MCP score's 100*earned/done in 552 status combinations (e.g. 46/80 gave 57, not 58); tip gains were raw points",
+"tests": [
+"Scores.test_every_status_combination"
+]
+},
+{
+"id": "G4-04",
+"found": "pre-launch gate 4",
+"bug": "public text said any rewrite of a past day shows; a hash chain shows a changed day, not a whole history recomputed",
+"tests": [
+"Regressions.test_public_text_makes_no_overclaims",
+"History.test_any_edit_to_a_past_day_breaks_the_chain"
+]
+},
+{
+"id": "G4-05",
+"found": "pre-launch gate 4",
+"bug": "the build's id guard accepted '..' and '.' segments",
+"tests": [
+"Regressions.test_build_never_writes_outside_its_folders",
+"Ids.test_ids_are_safe_and_name_one_card"
+]
+}
+]

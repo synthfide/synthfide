@@ -25,7 +25,7 @@ CARD_LIMIT, SMALL = 262_144, 65_536
 HIT_AGE, MISS_AGE = 0.8 * 86400, 7 * 86400  # cards are re-read daily; hosts without a card weekly
 MAX_JKU = 3
 REG = C.registrable  # replaced by the Public Suffix List version when --psl is given
-GONE_AFTER = 2  # a card counts as removed only after two checks in a row find nothing
+GONE_AFTER = 2  # a card counts as removed only after two checks in a row answer 404 (any other answer resets the count)
 
 
 def now():
@@ -195,7 +195,7 @@ def merge(prev, s):
         return s  # confirmed gone
     keep = dict(prev, reachable=False, attempted_at=s["attempted_at"], sources=s["sources"], mcp=s["mcp"],
                 unreachable_since=prev.get("unreachable_since") or s["attempted_at"])
-    keep["misses"] = prev.get("misses", 0) + (1 if miss else 0)
+    keep["misses"] = prev.get("misses", 0) + 1 if miss else 0  # removal needs two 404s in a row, nothing between
     return keep
 
 
