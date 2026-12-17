@@ -74,6 +74,18 @@ describe("plain HTTP", () => {
     const r = await handle(new Request(`${H}/mcp`, { method: "POST", headers: { "content-type": "application/json", "content-length": "70000" }, body, duplex: "half" } as any));
     expect(r.status).toBe(413);
   });
+  it("one call stays within the free plan's subrequest limit, and says so plainly when it would not", async () => {
+    const rnd = () => Math.random().toString(36).slice(2, 8);
+    const fuzzy = () => Array.from({ length: 8 }, rnd).join(".");
+    const before = seen.length;
+    const r = await rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "compare_servers", arguments: { names: Array.from({ length: 5 }, fuzzy) } } });
+    expect(seen.length - before).toBeLessThanOrEqual(45);
+    expect(JSON.stringify(await r.json())).toContain("ask about fewer servers per call");
+    const b2 = seen.length;
+    const r2 = await handle(new Request(`${H}/check?target=${fuzzy()}`));
+    expect(seen.length - b2).toBeLessThanOrEqual(45);
+    expect(r2.status).toBe(200);
+  });
   it("compare never echoes a secret from the input", async () => {
     const r = await rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "compare_servers", arguments: { names: ["docker run -e TOKEN=sekrit1 nobody/none", "https://u:sekrit2@nowhere.example/x?key=sekrit3"] } } });
     expect(JSON.stringify(await r.json())).not.toMatch(/sekrit/);

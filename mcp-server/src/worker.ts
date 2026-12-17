@@ -1,6 +1,7 @@
 // Remote, no-install entry point (Cloudflare Workers): the same tools as the npm package over Streamable HTTP,
 // plus plain HTTP GET endpoints for agents that cannot add an MCP server. Reads the same static data as the package.
 // 免安装的远程入口（Cloudflare Workers）：与 npm 包相同的工具（Streamable HTTP），外加普通 HTTP GET 接口；读取同一份静态数据。
+import { AsyncLocalStorage } from "node:async_hooks";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { ScoreClient } from "./data.js";
 import { createServer } from "./server.js";
@@ -12,10 +13,21 @@ const LOOKUP = "https://lookup.assets/data"; // read from this Worker's own stat
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, mcp-session-id, mcp-protocol-version, authorization", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS", "access-control-expose-headers": "mcp-session-id" };
 const SITE = "https://synthfide.com/mcp/";
 
+// Cloudflare's free plan allows 50 subrequests per invocation. Every read this invocation makes is counted, static asset
+// reads included, and the call stops with a clear message before the limit rather than failing halfway.
+export const MAX_READS = 45;
+const reads = new AsyncLocalStorage<{ n: number }>();
+export class TooManyReads extends Error { constructor() { super("this call needs too many lookups at once; ask about fewer servers per call"); } }
+
 // One client per isolate: its cache serves every request this isolate handles. Data is also kept in the edge cache.
 let client: ScoreClient | undefined;
 function scores(env: Env) {
-  const get = (u: string, init?: RequestInit) => u.startsWith(LOOKUP + "/") && env.ASSETS
+  const get = (u: string, init?: RequestInit) => {
+    const r = reads.getStore();
+    if (r && ++r.n > MAX_READS) return Promise.reject(new TooManyReads());
+    return read(u, init);
+  };
+  const read = (u: string, init?: RequestInit) => u.startsWith(LOOKUP + "/") && env.ASSETS
     ? env.ASSETS.fetch(new Request("https://assets.local" + u.slice("https://lookup.assets".length)))
     : fetch(u, { ...init, cf: { cacheTtl: 600, cacheEverything: true } } as RequestInit);
   return (client ??= new ScoreClient(env.SYNTHFIDE_API_BASE || undefined, get, undefined, env.ASSETS ? LOOKUP : undefined));
@@ -37,7 +49,11 @@ function about(origin: string) {
   };
 }
 
-export async function handle(request: Request, env: Env = {}): Promise<Response> {
+export function handle(request: Request, env: Env = {}): Promise<Response> {
+  return reads.run({ n: 0 }, () => answer(request, env));
+}
+
+async function answer(request: Request, env: Env): Promise<Response> {
   let req = request;
   const url = new URL(req.url), path = url.pathname.replace(/\/+$/, "") || "/";
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
@@ -74,7 +90,7 @@ export async function handle(request: Request, env: Env = {}): Promise<Response>
     }
     if (path === "/" || path === "/health") return json(about(url.origin));
     return json({ error: "not found", ...about(url.origin) }, 404);
-  } catch {
+  } catch { // (a plain GET reads at most 17 files, well inside the read budget)
     return json({ error: "temporarily unavailable, try again in a minute" }, 503); // internal details stay internal
   }
 }
