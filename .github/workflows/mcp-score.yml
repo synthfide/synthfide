@@ -170,11 +170,6 @@ jobs:
             /tmp/cards/scenes
           key: mcp-cards-${{ github.run_id }}
           restore-keys: mcp-cards-
-      - name: Build site
-        run: |
-          mkdir -p _site
-          rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' --exclude /agents ./ _site/
-          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims ledger/claims.json --cards /tmp/cards --history ledger/history
       - name: Restore agent profiles (built by the agents job, or the last good build)
         continue-on-error: true
         uses: actions/cache/restore@v4
@@ -186,7 +181,14 @@ jobs:
         continue-on-error: true
         run: |
           # a restored build is copied only when it is complete; a partial one never reaches the site
+          mkdir -p _site
           if [ -d _agents/agents ] && python agents/site_check.py _agents; then cp -r _agents/agents _site/; else echo "no complete agent profiles: none added"; fi
+      - name: Build site
+        # after the agent profiles, so the score-card budget counts them and the site stays under the size limit
+        run: |
+          mkdir -p _site
+          rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' --exclude /agents ./ _site/
+          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims ledger/claims.json --cards /tmp/cards --history ledger/history
       - name: Render score cards
         run: |
           sudo apt-get install -y -q fonts-noto-cjk fonts-noto-core libraqm0 libfribidi0 >/dev/null
