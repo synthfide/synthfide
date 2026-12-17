@@ -474,6 +474,14 @@ class Evidence(unittest.TestCase):
                           latest["a1.example.org"]["reachable"]), (day(2), day(4), False))
         removed, _ = run([c1, c2, miss3, SC.merge(c1, ans(503, day(4))), SC.merge(miss3, ans(404, day(5)))])
         self.assertEqual(removed, [])
+        # G11-01: the cache is lost on D3 and the check answers 503 (a signal without a card); the D2 cache is
+        # restored on D4 and answers 404: the D3 attempt is in the history, so the two 404s are not in a row
+        lost = SC.merge(None, dict(ans(503, day(3)), target="a1.example.org"))
+        removed, latest = run([c1, old, lost])
+        self.assertEqual((latest["a1.example.org"]["checked_at"], latest["a1.example.org"]["attempted_at"],
+                          latest["a1.example.org"]["reachable"]), (day(1), day(3), False))
+        removed, _ = run([c1, old, lost, SC.merge(old, ans(404, day(4)))])
+        self.assertEqual(removed, [])
         # a replacement card read on D1 but attempted on D4 is not a reading after D3
         repl = dict(signals(v1_card(name="N9"), host="a1.example.org", target="a1.example.org", id=None,
                             url="https://a1.example.org/agent.json", attempted_at=day(4), checked_at=day(1)), reachable=False)
@@ -918,6 +926,8 @@ class ReplayRules(unittest.TestCase):
         self.assertEqual(RP.vitest_result({"failed"}, ["AssertionError: expected 1 to be 2\n    at /x/mcp-server/test/agents.test.ts:4:15"],
                                           RP.it_span(one_line, "t"))[0], "error")
         self.assertIsNone(RP.it_span('it("t", () => {\n  expect(1)', "t"))  # never closes: no span, never a fail
+        regex = 'describe("x", () => {\n  it("t", () => { void /"/; });\n  beforeEach(() => {\n    void /"/;\n    expect(1).toBe(2);\n  });\n});\n'
+        self.assertEqual(RP.it_span(regex, "t"), (2, 2))  # G11-02: a quote inside a regular expression is not a string
         at = lambda n: f"\n    at /x/mcp-server/test/agents.test.ts:{n}:15"  # noqa: E731
         cases = {"AssertionError: expected 1 to be 3" + at(6): "fail",
                  "AssertionError: expected 1 to be 2" + at(3): "error",  # the expect in beforeEach

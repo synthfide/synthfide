@@ -158,6 +158,36 @@
    "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "AssertionError: Tuples differ: (2, 5) != (2, 2)"
   }
  },
+ "G11-01": {
+  "before": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "AssertionError: Tuples differ: ('2026-12-01T01:00:00Z', '2026-12-02T01:00:00Z', False) != ('2026-12-01T01:00:00Z', '2026-12-03T01:00:00Z', False)"
+  }
+ },
+ "G11-02": {
+  "before": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "AssertionError: Tuples differ: (2, 6) != (2, 2)"
+  }
+ },
  "G4-01": {
   "before": {
    "Build.test_removal_needs_two_404s_in_a_row": "fail"
@@ -193,7 +223,7 @@
   "why": {
    "Ids.test_agent_id_shared_vectors": "AssertionError: 'x.com' != None : https://x.com..",
    "Ids.test_random_vectors_file_is_current": "AssertionError: Lists differ: [['HT[17353 chars]on', None], ['HTTPS://x.com..json', None], ['H[117127 chars]one]] != [['HT[17353 chars]on', 'x.com/--~7a1675e500'], ['HTTPS://x.",
-   "ts:matches the site build on every shared case": "AssertionError: https:///x.com/a.json: expected 'x.com/x.com/a' to be null // Object.is equality\n    at /tmp/tmpyuo6yxbi/mcp-server/test/agents.test.ts:25:64\n  "
+   "ts:matches the site build on every shared case": "AssertionError: https:///x.com/a.json: expected 'x.com/x.com/a' to be null // Object.is equality\n    at /tmp/tmpbtsax4qe/mcp-server/test/agents.test.ts:25:64\n  "
   }
  },
  "G4-03": {
@@ -287,7 +317,7 @@
    "before": "c3d8d83"
   },
   "why": {
-   "ts:refuses URLs that the two parsers could read differently": "AssertionError: https:///x.com/a.json: expected 'x.com/x.com/a' to be null\n    at /tmp/tmpyuzd3p0x/mcp-server/test/agents.test.ts:35:137\n    at file:///home/use"
+   "ts:refuses URLs that the two parsers could read differently": "AssertionError: https:///x.com/a.json: expected 'x.com/x.com/a' to be null\n    at /tmp/tmpjdrftynl/mcp-server/test/agents.test.ts:35:137\n    at file:///home/use"
   }
  },
  "G5-04": {
@@ -349,7 +379,7 @@
    "bug put back": true
   },
   "why": {
-   "ts:draws do not repeat": "AssertionError: expected 15824 to be greater than 19990\n    at /tmp/tmpmznjftax/mcp-server/test/agents.test.ts:208:23\n    at file:///home/user/repo/mcp-server/n"
+   "ts:draws do not repeat": "AssertionError: expected 15824 to be greater than 19990\n    at /tmp/tmpt2txvqvh/mcp-server/test/agents.test.ts:208:23\n    at file:///home/user/repo/mcp-server/n"
   }
  },
  "G6-01": {
@@ -916,7 +946,7 @@
   },
   "why": {
    "ts:a payee without a network is never matched": "AssertionError: expected { status: 'no_known_issue', …(2) } to match object { status: 'review', …(1) }\n(1 matching property omitted from actual)\n    at Proxy.<a",
-   "ts:only eip155 addresses change case; the network never does; bad input is null": "AssertionError: expected 'eip155:8453|0xabcdef00000000000000000…' to be null\n    at /tmp/tmp3a_ld8zx/mcp-server/test/agents.test.ts:63:44\n    at file:///home/us"
+   "ts:only eip155 addresses change case; the network never does; bad input is null": "AssertionError: expected 'eip155:8453|0xabcdef00000000000000000…' to be null\n    at /tmp/tmp_3x0o5pt/mcp-server/test/agents.test.ts:63:44\n    at file:///home/us"
   }
  },
  "R1-03": {
@@ -998,7 +1028,7 @@
   },
   "why": {
    "Review3.test_one_record_per_id": "AssertionError: Lists differ: [] != ['x.com/p', 'x.com/q']",
-   "ts:different card URLs never share an id": "AssertionError: expected 'x.com/a-b' not to be 'x.com/a-b' // Object.is equality\n    at /tmp/tmp64ayj9w0/mcp-server/test/agents.test.ts:38:51\n    at file:///hom"
+   "ts:different card URLs never share an id": "AssertionError: expected 'x.com/a-b' not to be 'x.com/a-b' // Object.is equality\n    at /tmp/tmptttes9oz/mcp-server/test/agents.test.ts:38:51\n    at file:///hom"
   }
  },
  "R1-09": {
@@ -1102,7 +1132,7 @@
    "before": "221f0b4"
   },
   "why": {
-   "ts:future, unsigned-key, format and history gaps": "AssertionError: expected 'no_known_issue' to be 'unknown' // Object.is equality\n    at /tmp/tmp3a_ld8zx/mcp-server/test/agents.test.ts:127:87\n    at file:///hom",
+   "ts:future, unsigned-key, format and history gaps": "AssertionError: expected 'no_known_issue' to be 'unknown' // Object.is equality\n    at /tmp/tmp_3x0o5pt/mcp-server/test/agents.test.ts:127:87\n    at file:///hom",
    "ts:strict actions need complete format checks and real dates": "AssertionError: expected { status: 'no_known_issue', …(2) } to match object { status: 'no_known_issue', …(1) }\n(1 matching property omitted from actual)\n    at "
   }
  },
@@ -1212,8 +1242,8 @@
    "bug put back": true
   },
   "why": {
-   "ts:names from cards are made safe for one line": "AssertionError: expected 'Evil\\n\\u202estatus: no_known_issue' to be 'Evil status: no_known_issue' // Object.is equality\n    at /tmp/tmpxsdr1kz8/mcp-server/test/",
-   "ts:reads only synthfide.com and puts the status first": "AssertionError: expected [ Array(2) ] to deeply equal [ 'status: no_known_issue', …(1) ]\n    at /tmp/tmpxsdr1kz8/mcp-server/test/agents.test.ts:273:55\n    at pr"
+   "ts:names from cards are made safe for one line": "AssertionError: expected 'Evil\\n\\u202estatus: no_known_issue' to be 'Evil status: no_known_issue' // Object.is equality\n    at /tmp/tmp_a8uibnf/mcp-server/test/",
+   "ts:reads only synthfide.com and puts the status first": "AssertionError: expected [ Array(2) ] to deeply equal [ 'status: no_known_issue', …(1) ]\n    at /tmp/tmp_a8uibnf/mcp-server/test/agents.test.ts:273:55\n    at pr"
   }
  },
  "R1-24": {
@@ -1243,7 +1273,7 @@
    "before": "68214f5"
   },
   "why": {
-   "ts:different card URLs never share an id": "AssertionError: expected 'x.com/a-b' not to be 'x.com/a-b' // Object.is equality\n    at /tmp/tmpw27gw09e/mcp-server/test/agents.test.ts:38:51\n    at file:///hom"
+   "ts:different card URLs never share an id": "AssertionError: expected 'x.com/a-b' not to be 'x.com/a-b' // Object.is equality\n    at /tmp/tmp66sj4qz_/mcp-server/test/agents.test.ts:38:51\n    at file:///hom"
   }
  },
  "R2-02": {
@@ -1348,8 +1378,8 @@
    "before": "68214f5"
   },
   "why": {
-   "ts:future, unsigned-key, format and history gaps": "AssertionError: expected 'no_known_issue' to be 'review' // Object.is equality\n    at /tmp/tmpw27gw09e/mcp-server/test/agents.test.ts:130:60\n    at file:///home",
-   "ts:stale data is unknown, never compared against old payees": "AssertionError: expected 'mismatch' to be 'unknown' // Object.is equality\n    at /tmp/tmpw27gw09e/mcp-server/test/agents.test.ts:98:22\n    at file:///home/user/"
+   "ts:future, unsigned-key, format and history gaps": "AssertionError: expected 'no_known_issue' to be 'review' // Object.is equality\n    at /tmp/tmp66sj4qz_/mcp-server/test/agents.test.ts:130:60\n    at file:///home",
+   "ts:stale data is unknown, never compared against old payees": "AssertionError: expected 'mismatch' to be 'unknown' // Object.is equality\n    at /tmp/tmp66sj4qz_/mcp-server/test/agents.test.ts:98:22\n    at file:///home/user/"
   }
  },
  "R2-08": {
@@ -1382,7 +1412,7 @@
   },
   "why": {
    "Review4.test_percent_encoded_reserved_characters_keep_cards_apart": "AssertionError: 'x.com/a-b~f41e18a300' == 'x.com/a-b~f41e18a300'",
-   "ts:different card URLs never share an id": "AssertionError: expected 'x.com/a-b~f41e18a300' not to be 'x.com/a-b~f41e18a300' // Object.is equality\n    at /tmp/tmplfpiuypu/mcp-server/test/agents.test.ts:39"
+   "ts:different card URLs never share an id": "AssertionError: expected 'x.com/a-b~f41e18a300' not to be 'x.com/a-b~f41e18a300' // Object.is equality\n    at /tmp/tmpjb1_kmac/mcp-server/test/agents.test.ts:39"
   }
  },
  "R3-02": {

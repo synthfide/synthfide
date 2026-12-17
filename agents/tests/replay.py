@@ -103,42 +103,37 @@ def tree(before=None, mutate=(), add=()):
     return d
 
 
+SPAN_JS = r"""
+const ts = require(process.argv[1]);
+const fs = require("fs");
+const src = fs.readFileSync(process.argv[2], "utf8");
+const title = process.argv[3];
+const sf = ts.createSourceFile("t.ts", src, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+const found = [];
+(function visit(n) {
+  if (ts.isCallExpression(n) && ts.isIdentifier(n.expression) && n.expression.text === "it" &&
+      n.arguments.length && ts.isStringLiteralLike(n.arguments[0]) && n.arguments[0].text === title)
+    found.push([sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1, sf.getLineAndCharacterOfPosition(n.getEnd()).line + 1]);
+  ts.forEachChild(n, visit);
+})(sf);
+const ok = found.length === 1 && !sf.parseDiagnostics.length;
+process.stdout.write(JSON.stringify(ok ? found[0] : null));
+"""
+
+
 def it_span(src, title):
-    """First and last line (1-based) of the it("title", ...) call in a vitest file: from "it(" to its matching
-    ")", skipping strings and comments. None when the call is not found or does not close."""
-    start = src.find(f'it("{title}"')
-    if start < 0:
-        return None
-    depth, i, n = 0, start + 2, len(src)
-    while i < n:
-        ch = src[i]
-        if ch in "\"'`":
-            j = i + 1
-            while j < n and src[j] != ch:
-                j += 2 if src[j] == "\\" else 1
-            if j >= n:
-                return None
-            i = j + 1
-            continue
-        if src.startswith("//", i):
-            i = src.find("\n", i)
-            if i < 0:
-                return None
-            continue
-        if src.startswith("/*", i):
-            i = src.find("*/", i)
-            if i < 0:
-                return None
-            i += 2
-            continue
-        if ch in "([{":
-            depth += 1
-        elif ch in ")]}":
-            depth -= 1
-            if depth == 0:
-                return src.count("\n", 0, start) + 1, src.count("\n", 0, i) + 1
-        i += 1
-    return None
+    """First and last line (1-based) of the it("title", ...) call in a vitest file, from the TypeScript
+    syntax tree (so strings, comments and regular expressions are read as the compiler reads them).
+    None when the file does not parse, the title is not found or is found twice: never a fail then."""
+    ts = os.path.join(ROOT, "mcp-server", "node_modules", "typescript")
+    with tempfile.NamedTemporaryFile("w", suffix=".ts", delete=False, encoding="utf-8") as f:
+        f.write(src)
+    try:
+        r = subprocess.run(["node", "-e", SPAN_JS, ts, f.name, title], capture_output=True, text=True, timeout=120)
+        span = json.loads(r.stdout) if r.returncode == 0 and r.stdout else None
+        return tuple(span) if span else None
+    finally:
+        os.remove(f.name)
 
 
 def vitest_result(statuses, msgs, span=None, file="agents.test.ts"):

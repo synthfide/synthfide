@@ -1456,8 +1456,42 @@
 "mutate": [
 [
 "agents/tests/replay.py",
-"def it_span(src, title):\n    \"\"\"First and last line (1-based) of the it(\"title\", ...) call in a vitest file: from \"it(\" to its matching\n    \")\", skipping strings and comments. None when the call is not found or does not close.\"\"\"\n    start = src.find(f'it(\"{title}\"')\n    if start < 0:\n        return None\n    depth, i, n = 0, start + 2, len(src)\n    while i < n:\n        ch = src[i]\n        if ch in \"\\\"'`\":\n            j = i + 1\n            while j < n and src[j] != ch:\n                j += 2 if src[j] == \"\\\\\" else 1\n            if j >= n:\n                return None\n            i = j + 1\n            continue\n        if src.startswith(\"//\", i):\n            i = src.find(\"\\n\", i)\n            if i < 0:\n                return None\n            continue\n        if src.startswith(\"/*\", i):\n            i = src.find(\"*/\", i)\n            if i < 0:\n                return None\n            i += 2\n            continue\n        if ch in \"([{\":\n            depth += 1\n        elif ch in \")]}\":\n            depth -= 1\n            if depth == 0:\n                return src.count(\"\\n\", 0, start) + 1, src.count(\"\\n\", 0, i) + 1\n        i += 1\n    return None\n\n\n",
+"def it_span(src, title):\n    \"\"\"First and last line (1-based) of the it(\"title\", ...) call in a vitest file, from the TypeScript\n    syntax tree (so strings, comments and regular expressions are read as the compiler reads them).\n    None when the file does not parse, the title is not found or is found twice: never a fail then.\"\"\"\n    ts = os.path.join(ROOT, \"mcp-server\", \"node_modules\", \"typescript\")\n    with tempfile.NamedTemporaryFile(\"w\", suffix=\".ts\", delete=False, encoding=\"utf-8\") as f:\n        f.write(src)\n    try:\n        r = subprocess.run([\"node\", \"-e\", SPAN_JS, ts, f.name, title], capture_output=True, text=True, timeout=120)\n        span = json.loads(r.stdout) if r.returncode == 0 and r.stdout else None\n        return tuple(span) if span else None\n    finally:\n        os.remove(f.name)\n\n\n",
 "def it_span(src, title):\n    lines = src.split(\"\\n\")\n    for i, l in enumerate(lines):\n        if l.lstrip().startswith(f'it(\"{title}\"'):\n            indent = l[: len(l) - len(l.lstrip())]\n            for j in range(i + 1, len(lines)):\n                if lines[j].startswith(indent + \"})\") or lines[j].startswith(indent + \"}, \"):\n                    return i + 1, j + 1\n    return None\n\n\n"
+]
+]
+}
+},
+{
+"id": "G11-01",
+"found": "pre-launch gate review 8",
+"bug": "a check that found no card on a day the cache was lost never reached the history, so it could not separate two 404s",
+"tests": [
+"Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_history.py",
+"        cur[n] = dict(p, attempted_at=t, reachable=False) if t and t > (p.get(\"attempted_at\") or p.get(\"checked_at\") or \"\") else p",
+"        cur[n] = p"
+]
+]
+}
+},
+{
+"id": "G11-02",
+"found": "pre-launch gate review 8",
+"bug": "gate 3 read a quote inside a TypeScript regular expression as a string, so a test's span ran into the next hook",
+"tests": [
+"ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion"
+],
+"replay": {
+"mutate": [
+[
+"agents/tests/replay.py",
+"def it_span(src, title):\n    \"\"\"First and last line (1-based) of the it(\"title\", ...) call in a vitest file, from the TypeScript\n    syntax tree (so strings, comments and regular expressions are read as the compiler reads them).\n    None when the file does not parse, the title is not found or is found twice: never a fail then.\"\"\"\n    ts = os.path.join(ROOT, \"mcp-server\", \"node_modules\", \"typescript\")\n    with tempfile.NamedTemporaryFile(\"w\", suffix=\".ts\", delete=False, encoding=\"utf-8\") as f:\n        f.write(src)\n    try:\n        r = subprocess.run([\"node\", \"-e\", SPAN_JS, ts, f.name, title], capture_output=True, text=True, timeout=120)\n        span = json.loads(r.stdout) if r.returncode == 0 and r.stdout else None\n        return tuple(span) if span else None\n    finally:\n        os.remove(f.name)\n\n\n",
+"def it_span(src, title):\n    \"\"\"First and last line (1-based) of the it(\"title\", ...) call in a vitest file: from \"it(\" to its matching\n    \")\", skipping strings and comments. None when the call is not found or does not close.\"\"\"\n    start = src.find(f'it(\"{title}\"')\n    if start < 0:\n        return None\n    depth, i, n = 0, start + 2, len(src)\n    while i < n:\n        ch = src[i]\n        if ch in \"\\\"'`\":\n            j = i + 1\n            while j < n and src[j] != ch:\n                j += 2 if src[j] == \"\\\\\" else 1\n            if j >= n:\n                return None\n            i = j + 1\n            continue\n        if src.startswith(\"//\", i):\n            i = src.find(\"\\n\", i)\n            if i < 0:\n                return None\n            continue\n        if src.startswith(\"/*\", i):\n            i = src.find(\"*/\", i)\n            if i < 0:\n                return None\n            i += 2\n            continue\n        if ch in \"([{\":\n            depth += 1\n        elif ch in \")]}\":\n            depth -= 1\n            if depth == 0:\n                return src.count(\"\\n\", 0, start) + 1, src.count(\"\\n\", 0, i) + 1\n        i += 1\n    return None\n\n\n"
 ]
 ]
 }

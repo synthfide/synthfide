@@ -162,8 +162,13 @@ def update(hdir, signals, date=None, registrable=C.registrable):
     if not cur:
         raise SystemExit("no agents in this scan: history not extended")
     removed = [n for n in prev if n not in cur and removal_evidence(signals, prev[n])]
-    for n in set(prev) - set(cur) - set(removed):  # no reading today shows it gone (not scanned yet, signals lost): kept
-        cur[n] = prev[n]
+    tried = {}  # targets checked today without a card (any answer): their last attempt, read from the signals
+    for s in signals.values():
+        if isinstance(s, dict) and not s.get("card") and isinstance(s.get("target"), str) and _utc(s.get("attempted_at")):
+            tried[s["target"]] = max(tried.get(s["target"], ""), s["attempted_at"])
+    for n in set(prev) - set(cur) - set(removed):  # no reading today shows it gone: kept as it was,
+        p, t = prev[n], tried.get(prev[n].get("target"))  # but an attempt today that found nothing is recorded
+        cur[n] = dict(p, attempted_at=t, reachable=False) if t and t > (p.get("attempted_at") or p.get("checked_at") or "") else p
     if len(removed) > 5 and len(prev) - len(removed) < len(prev) * MIN_KEPT:
         # removal needs two misses in a row per card, so losing this many in one day means the scan failed
         raise SystemExit(f"{len(removed)} of {len(prev)} agents gone in one scan: history not extended")
