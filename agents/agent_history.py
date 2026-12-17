@@ -153,7 +153,8 @@ def context(hdir, today=None, days=30):
                 e = json.loads(l)
                 c = out[e["agent"]]
                 if e["type"] == "url_changed":  # another card under this id: nothing older belongs to it
-                    c.update(first_seen=e["date"], last_change={}, changes_30d=0)
+                    back = c["last_change"].get("reappeared") == e["date"]  # came back under a new URL the same day
+                    c.update(first_seen=e["date"], last_change={"reappeared": e["date"]} if back else {}, changes_30d=0, events=[])
                 if e["type"] == "first_seen" and not c["first_seen"]:
                     c["first_seen"] = e["date"]
                 if e["type"] in ("first_seen", "reappeared", "url_changed"):

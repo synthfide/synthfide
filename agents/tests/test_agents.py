@@ -602,9 +602,27 @@ class Review5(unittest.TestCase):
                              ("2026-12-03", "2026-12-03", {"url": "2026-12-03"}, 1))
         finally:
             shutil.rmtree(d)
-        removed = {"url": "https://agent.example.com/.well-known/agent.json", "name": "Old"}
-        p = B.profile(signals(v1_card()), {"first_seen": "2026-01-01", "last_change": {"name": "2026-11-01"}}, C.registrable, None, "2026-12-17", removed)
-        self.assertEqual((p["continuity"]["first_seen"], p["continuity"]["last_change"]), ("2026-12-17", {"url": "2026-12-17", "reappeared": "2026-12-17"}))
+        old_ctx = {"first_seen": "2026-01-01", "last_change": {"name": "2026-11-01"}, "changes_30d": 3, "observed": 20, "reachable_days": 20,
+                   "events": [{"date": "2026-11-01", "type": "name_changed"}]}
+        for last, removed in [(None, {"url": "https://agent.example.com/.well-known/agent.json", "name": "Old"}),
+                              ({"url": "https://agent.example.com/.well-known/agent.json"}, None)]:
+            p = B.profile(signals(v1_card()), old_ctx, C.registrable, last, "2026-12-17", removed)
+            co, re_ = p["continuity"], p["reliability"]
+            self.assertEqual((co["first_seen"], co["changes_30d"], co["events"], re_["observed_days_30d"]), ("2026-12-17", 0, [], 0))
+            self.assertEqual(co["last_change"], {"url": "2026-12-17", "reappeared": "2026-12-17"} if removed else {"url": "2026-12-17"})
+
+    def test_back_under_a_new_url_keeps_the_reappeared_mark(self):
+        d = tempfile.mkdtemp()
+        try:
+            old = "https://agent.example.com/.well-known/agent.json"
+            AH.update(d, {"h": signals(v1_card(), url=old, attempted_at="2026-12-01T01:00:00Z"), "o": other()}, "2026-12-01")
+            AH.update(d, {"o": other()}, "2026-12-02")
+            AH.update(d, {"h": signals(v1_card(), attempted_at="2026-12-03T01:00:00Z"), "o": other()}, "2026-12-03")
+            c = AH.context(d, "2026-12-03")["agent.example.com"]
+            self.assertEqual((c["first_seen"], c["current_since"], c["last_change"], len(c["events"])),
+                             ("2026-12-03", "2026-12-03", {"reappeared": "2026-12-03", "url": "2026-12-03"}, 1))
+        finally:
+            shutil.rmtree(d)
 
 
 if __name__ == "__main__":

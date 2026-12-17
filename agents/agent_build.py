@@ -111,13 +111,13 @@ def profile(sig, ctx, registrable, last=None, today=None, removed=None):
     since = c.get("current_since")
     if last is None and removed is not None:  # back after removal, not yet in the history: a new period starts today
         if removed.get("url") and idr.get("url") and removed["url"] != idr["url"]:
-            lc, c = {"url": today}, dict(c, first_seen=today)  # another card under this id: nothing older belongs to it
+            lc, c = {"url": today}, dict(c, first_seen=today, changes_30d=0, events=[], observed=0, reachable_days=0)
         else:
             lc.update(unrecorded(idr, removed, today))
         lc["reappeared"] = today
         since = today
     elif last and last.get("url") and idr.get("url") and last["url"] != idr["url"]:  # another card under this id
-        lc, c = {"url": today}, dict(c, first_seen=today, changes_30d=0, events=[])
+        lc, c = {"url": today}, dict(c, first_seen=today, changes_30d=0, events=[], observed=0, reachable_days=0)
         since = today
     else:
         lc.update(unrecorded(idr, last, today))
