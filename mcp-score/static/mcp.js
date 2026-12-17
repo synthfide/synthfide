@@ -105,8 +105,8 @@
       timer=setTimeout(go,6000);addEventListener("pagehide",function(){go()});
       more.querySelectorAll("[data-r]").forEach(function(c){c.addEventListener("click",function(){var r=c.getAttribute("data-r"),first=!sent;
         more.querySelectorAll("[data-r]").forEach(function(x){x.disabled=true});c.classList.add("on");
-        (first?go(r):sent.then(function(vb){return send({ref:vb.ref,kind:"vote",vote:v,reason:r,server:name})})).then(function(vb){
-          if(r==="other")box(more,{ref:vb.ref,kind:"vote",vote:v,server:name},zh()?"随便说一句（可选）":"Anything to add? (optional)")},function(){})})})})});
+        (first?go(r):sent.then(function(vb){return new Promise(function(ok){setTimeout(ok,1500)}).then(function(){return send({ref:vb.ref,kind:"vote",vote:v,reason:r,server:name})})})).then(function(vb){
+          if(r==="other")box(more,{ref:vb.ref,kind:"vote",vote:v,server:name},zh()?"随便说一句（可选）":"Anything to add? (optional)")},function(){if(!first)notSent(more)})})})})});
     checks.querySelectorAll("li[data-check]").forEach(function(li){var div=li.querySelector("div");
       div.insertAdjacentHTML("beforeend",'<button type="button" class="fbx">'+T("Report a mistake","报告错误")+'</button>');
       li.querySelector(".fbx").addEventListener("click",function(){var btn=this,id=li.getAttribute("data-check"),st=li.getAttribute("data-status");btn.disabled=true;

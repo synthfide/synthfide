@@ -55,9 +55,11 @@ export function fit(text: string, n = Infinity): string {
 export function scrub(text: string): string {
   let s = fit(text).normalize("NFC").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "");
   s = s.replace(/(\w+:\/\/)[^@/\s]*@/g, "$1").replace(/(\w+:\/\/[^\s?#]*)[?#]\S*/g, "$1"); // URL credentials, query strings
-  s = s.replace(/((?:token|key|secret|password|passwd|pwd|auth|bearer|cookie|session)["']?\s*[:=]\s*["']?)[^\s"',;]+/gi, "$1[redacted]");
   s = s.replace(/^([ \t]*(?:proxy-)?(?:authorization|cookie|set-cookie|x-api-key|api-key)[ \t]*:)[^\n]*/gim, "$1 [redacted]"); // whole header lines
-  s = s.replace(/\b(Bearer|Basic|Digest|Token)\s+[A-Za-z0-9._~+\/=-]{6,}/gi, "$1 [redacted]");
+  // auth schemes in any case; the value must look like a credential (a digit or symbol, mixed case, or long), so
+  // ordinary words after them ("basic search", "token limits") stay readable
+  s = s.replace(/\b([Bb]earer|BEARER|[Bb]asic|BASIC|[Dd]igest|DIGEST|[Tt]oken|TOKEN)\s+(?=[A-Za-z0-9._~+\/=-]*(?:[0-9._~+\/=-]|[a-z][A-Z])|[A-Za-z0-9._~+\/=-]{20})[A-Za-z0-9._~+\/=-]{6,}/g, "$1 [redacted]");
+  s = s.replace(/((?:token|key|secret|password|passwd|pwd|auth|bearer|cookie|session)["']?\s*[:=]\s*["']?)[^\s"',;]+/gi, "$1[redacted]");
   for (const re of SECRET) s = s.replace(re, "[redacted]");
   s = s.replace(EMAIL, "[email]").replace(PHONE, "[number]");
   return trimWs(s.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n"));
