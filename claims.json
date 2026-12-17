@@ -1,4 +1,14 @@
 {
+ "com.botsafezone/botsafezone": {
+  "active": true,
+  "evidence": "https://botsafezone.com/.well-known/synthfide.json",
+  "first_verified": "2026-12-17T10:11:46Z",
+  "kind": "domain",
+  "last_verified": "2026-12-17T10:11:46Z",
+  "missing": 0,
+  "owner": "domain:botsafezone.com",
+  "seen_scan": "2026-12-17T10:11:46Z"
+ },
  "org.leanupjs.api/scavenger-security-labs": {
   "active": true,
   "evidence": "https://api.leanupjs.org/.well-known/synthfide.json",
