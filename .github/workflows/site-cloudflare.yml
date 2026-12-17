@@ -54,6 +54,7 @@ jobs:
           echo "$(find _site -type f | wc -l) files, $(du -sh _site | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Preview DNS record
         if: contains(env.HOSTS, 'preview.synthfide.com')
+        continue-on-error: true  # the record can also be added by hand (DNS edit is not in every API token)
         run: python deploy/cloudflare/routes.py dns preview.synthfide.com
       - name: Split into Workers
         run: |
