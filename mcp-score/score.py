@@ -7,16 +7,21 @@ Each check returns one status:
   unknown  could not be completed (timeout, rate limit, not checked yet), removed from
            the total and lowers evidence coverage
 
-score    = earned / (points of completed, applicable checks) * 100
+score    = earned / points of completed, applicable checks * 100. A check we could not complete
+           is never counted against the project; it is shown as "pending". While anything is
+           pending the score is at most 99, so 100 always means every applicable check verified.
 coverage = points of completed, applicable checks / points of applicable checks
-A number is published only when coverage >= 80%. A score above 80 also requires
-the source ownership cross-check to pass.
+A number is published only when coverage >= 80%.
 """
 import re
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 
-RULES_VERSION = "1.0"
+RULES_VERSION = "1.1"
+# Words that never appear in anything we publish (pages, cards, badges, tips); tests and the audit check it.
+BANNED = re.compile(r"\b(unsafe|insecure|untrusted|untrustworthy|abandoned|dead|scam|malicious|dangerous|risky|"
+                    r"bad|poor|failed|fails|failure|warning|suspicious|fake|broken)\b|不安全|不可信|已废弃|废弃|失败|危险|风险高|"
+                    r"可疑|虚假|骗|差劲|劣质", re.I)
 U = "unknown"
 
 # id, group, points, English label, Chinese label, English tip, Chinese tip
@@ -25,20 +30,20 @@ CHECKS = [
     ("source_link", "identity", 5, "Source or homepage link listed", "已提供源码或主页链接",
      "Add repository.url (or websiteUrl for hosted servers) to server.json", "在 server.json 中填写 repository.url（远程服务可填 websiteUrl）"),
     ("ownership", "identity", 15, "Source ownership cross-checked", "源码归属已交叉核对",
-     "Publish under the namespace that owns the repository or domain, or point the package metadata back to the repository",
-     "用拥有该仓库或域名的命名空间发布，或在 npm/PyPI 包元数据中填写同一个仓库地址"),
+     "Keep the server.json you publish with (or package.json mcpName) in the repository, or publish under the namespace that owns the repository or domain",
+     "把发布用的 server.json（或 package.json 的 mcpName）放在仓库里，或用拥有该仓库或域名的命名空间发布"),
     ("docs", "transparency", 10, "Usage documentation found", "找到使用文档",
-     "Add a README with install and configuration steps", "补充 README，写明安装和配置步骤"),
+     "Add a README (or, for hosted servers, a websiteUrl page about the MCP server) that explains how to use it", "补充 README（远程服务可在 websiteUrl 页面介绍这个 MCP 服务器），说明怎么使用"),
     ("license", "transparency", 5, "License declared", "已声明许可证",
      "Add a LICENSE file or a license field to the package", "添加 LICENSE 文件，或在包元数据中填写 license"),
     ("versions", "transparency", 5, "Version history published", "已公开版本记录",
      "Publish more than one release or add a CHANGELOG.md", "发布多个版本，或添加 CHANGELOG.md"),
     ("security", "transparency", 5, "Security reporting channel found", "找到安全问题报告渠道",
      "Add a SECURITY.md that says how to report a vulnerability", "添加 SECURITY.md，写明如何报告安全问题"),
-    ("distribution", "release", 10, "Distribution address resolves", "分发地址有效",
+    ("distribution", "release", 10, "Package found, or HTTPS endpoint declared", "包已找到，或已声明 HTTPS 地址",
      "Make sure the package or endpoint listed in server.json is published", "确认 server.json 中列出的包或端点已发布"),
-    ("version_match", "release", 10, "Registry version matches the published package", "Registry 版本与已发布的包一致",
-     "Publish the same version to the package registry and the MCP Registry", "在包仓库和 MCP Registry 发布同一个版本号"),
+    ("version_match", "release", 10, "Declared package version is published", "声明的包版本已发布",
+     "List a package version in server.json that exists in the package registry", "在 server.json 中填写包仓库里确实存在的版本号"),
     ("setup", "release", 10, "Install or connection steps documented", "安装或连接步骤完整",
      "Show an install command or an mcpServers config example in the README", "在 README 中给出安装命令或 mcpServers 配置示例"),
     ("active", "maintenance", 5, "Listed as active, not archived", "状态为活跃、未归档",
@@ -46,7 +51,6 @@ CHECKS = [
     ("recent", "maintenance", 10, "Recent maintenance evidence", "近期有维护记录",
      "Publish an update to the Registry or the package", "在 Registry 或包仓库发布一次更新"),
 ]
-CHECK = {c[0]: c for c in CHECKS}
 GROUPS = [("identity", "Identity & source", "身份与来源"), ("transparency", "Transparency", "透明度"),
           ("release", "Release & availability", "发布与可用性"), ("maintenance", "Maintenance", "维护状态")]
 
@@ -57,10 +61,12 @@ def _norm_repo(u):
 
 
 def _date(s):
+    """Timezone-aware datetime (naive values are taken as UTC), or None."""
     try:
-        return datetime.fromisoformat(s.replace("Z", "+00:00"))
+        d = datetime.fromisoformat(s.replace("Z", "+00:00"))
     except Exception:
         return None
+    return d if d.tzinfo else d.replace(tzinfo=timezone.utc)
 
 
 def _host(u):
@@ -70,14 +76,22 @@ def _host(u):
         return ""
 
 
-def _claimed(gh, name):
-    c = gh.get("claim") if gh else None
-    items = c if isinstance(c, list) else [c] if isinstance(c, dict) else []
-    return any(isinstance(i, dict) and i.get("server") == name for i in items)
+def entry_fingerprint(entry):
+    """The parts of a Registry entry the evidence was collected for (version, repository, packages,
+    endpoints, website). Evidence collected for an older fingerprint is not used for a newer entry."""
+    import hashlib
+    import json
+    s = entry["server"]
+    key = [s.get("version"), (s.get("repository") or {}).get("url"), (s.get("repository") or {}).get("subfolder"),
+           sorted([p.get("registryType"), p.get("identifier"), p.get("version")] for p in s.get("packages") or []),
+           sorted(r.get("url") or "" for r in s.get("remotes") or []), s.get("websiteUrl")]
+    return hashlib.sha256(json.dumps(key, default=str).encode()).hexdigest()[:16]
 
 
 def evaluate(entry, sig, now=None):
     now = now or datetime.now(timezone.utc)
+    if sig and sig.get("entry_fp") and sig["entry_fp"] != entry_fingerprint(entry):
+        sig = None  # the entry changed since the last scan: every check is pending until it is re-checked
     s, meta = entry["server"], entry["_meta"].get("io.modelcontextprotocol.registry/official", {})
     name = s["name"]
     ns = name.split("/")[0]
@@ -87,35 +101,55 @@ def evaluate(entry, sig, now=None):
     remotes = s.get("remotes") or []
     remote_only = not s.get("packages") and bool(remotes)
     repo_url = (s.get("repository") or {}).get("url")
+    cand = (sig or {}).get("github_candidate")
+    via = gh.get("via") if gh else None
+    if via and not repo_url:
+        repo_url = f"https://github.com/{gh['owner']}/{gh['repo']}"
     st, ev = {}, {}
 
     st["namespace"] = "pass"
     ev["namespace"] = ns
 
-    st["source_link"] = "pass" if (repo_url or s.get("websiteUrl")) else "miss"
-    ev["source_link"] = repo_url or s.get("websiteUrl")
+    public = gh.get("public", True) if gh else None
+    if repo_url and gh and public is False:
+        if s.get("websiteUrl"):
+            st["source_link"], ev["source_link"] = "pass", s.get("websiteUrl")
+        else:
+            st["source_link"] = "miss"
+            ev["source_link"] = {"en": f"The listed repository {repo_url} is not publicly readable",
+                                 "zh": f"所列仓库 {repo_url} 目前无法公开访问"}
+    elif repo_url and gh and public == U:
+        st["source_link"] = U
+    else:
+        st["source_link"] = "pass" if (repo_url or s.get("websiteUrl")) else "miss"
+        ev["source_link"] = repo_url or s.get("websiteUrl")
+        if st["source_link"] == "miss" and cand:
+            cu = f"https://github.com/{cand['owner']}/{cand['repo']}"
+            ev["source_link"] = {"en": f"The {cand['via']} package lists {cu}, which does not yet declare this Registry name",
+                                 "zh": f"{cand['via']} 包信息里写了 {cu}，但该仓库尚未声明这个 Registry 名称"}
+        if via and st["source_link"] == "pass" and ev["source_link"] == repo_url:
+            ev["source_link"] = {"en": f"{repo_url} (from the {via} package metadata)", "zh": f"{repo_url}（来自 {via} 包元数据）"}
 
-    # ownership cross-check
+    # ownership cross-check (v1.1: only evidence that ties this exact Registry entry to the source)
     own = None
     repo = _norm_repo(repo_url)
-    if ns.startswith("io.github.") and repo:
-        if ns[len("io.github."):].lower() == repo[0]:
-            own = {"en": "GitHub namespace owner matches repository owner", "zh": "GitHub 命名空间与仓库所有者一致"}
+    readable = gh is not None and public is True  # only a repository confirmed public and readable is evidence
+    if ns.startswith("io.github.") and repo and readable and ns[len("io.github."):].lower() == repo[0]:
+        own = {"en": "GitHub namespace owner matches repository owner", "zh": "GitHub 命名空间与仓库所有者一致"}
+    if not own and readable and gh.get("declares") not in (None, U):
+        d = gh["declares"]
+        own = {"en": f"The repository declares this Registry name ({d})", "zh": f"仓库中声明了这个 Registry 名称（{d}）"}
     if not own and not ns.startswith("io.github."):
         domain = ".".join(reversed(ns.split(".")))
-        hosts = [_host(s.get("websiteUrl"))] + [_host(r.get("url")) for r in remotes]
+        hosts = [_host(r.get("url")) for r in remotes]  # the endpoint itself, as the published rule says; a website is not the endpoint
         if any(h == domain or h.endswith("." + domain) for h in hosts if h):
-            own = {"en": f"Namespace domain {domain} serves the listed site or endpoint", "zh": f"命名空间域名 {domain} 对应所列网站或端点"}
-    if not own and repo:
-        for p in checked_pkgs:
-            if _norm_repo(p.get("repository")) == repo:
-                own = {"en": f"{p['type']} package {p['identifier']} points back to the repository", "zh": f"{p['type']} 包 {p['identifier']} 的元数据指回该仓库"}
-                break
+            own = {"en": f"The endpoint is served from the namespace domain {domain}", "zh": f"服务地址位于命名空间域名 {domain} 下"}
+    pending_own = readable and gh.get("declares") == U
     if own:
         st["ownership"] = "pass"
     elif not repo and not remotes and not s.get("websiteUrl"):
         st["ownership"] = "miss"
-    elif sig is None:
+    elif sig is None or pending_own or (gh is not None and public == U):
         st["ownership"] = U
     else:
         st["ownership"] = "miss"
@@ -124,8 +158,13 @@ def evaluate(entry, sig, now=None):
     # docs / setup
     if gh:
         r = gh.get("readme")
-        st["docs"] = U if r == U else ("pass" if r and (gh.get("readme_bytes") or 0) >= 300 else "miss")
-        ev["docs"] = r if r not in (None, U) else None
+        size = gh.get("readme_bytes") or 0
+        if r not in (None, U) and gh.get("readme_has_setup") == U and not gh.get("readme_bytes"):
+            r = U  # the README exists but its text could not be downloaded: pending, not "too short"
+        st["docs"] = U if r == U else ("pass" if r and (size >= 300 or (size >= 120 and gh.get("readme_has_setup") is True)) else "miss")
+        ev["docs"] = r if st["docs"] == "pass" else None
+        if r not in (None, U) and st["docs"] == "miss":
+            ev["docs"] = {"en": f"{r} is shorter than 300 bytes", "zh": f"{r} 少于 300 字节"}
         hs = gh.get("readme_has_setup")
         st["setup"] = U if (r == U or hs == U) else ("pass" if hs else "miss")
     elif remote_only:
@@ -141,9 +180,10 @@ def evaluate(entry, sig, now=None):
         ok = ok and all(h.get("description") for h in hdr)
         st["setup"] = "pass" if ok else "miss"
         ev["setup"] = {"en": "Transport, URL and required headers declared in the Registry entry", "zh": "Registry 条目已声明传输方式、地址和所需请求头"} if ok else None
-    else:
-        st["docs"] = "pass" if s.get("websiteUrl") else (U if sig is None else "miss")
-        ev["docs"] = s.get("websiteUrl")
+    else:  # packages without a source repository: the website must be a page that documents MCP use
+        d = ((sig or {}).get("site") or {}).get("docs_ok")
+        st["docs"] = "pass" if d is True else (U if sig is None or (s.get("websiteUrl") and d in (None, U)) else "miss")
+        ev["docs"] = s.get("websiteUrl") if d is True else None
         st["setup"] = U if sig is None else "miss"
 
     # license
@@ -173,8 +213,8 @@ def evaluate(entry, sig, now=None):
             ev["versions"] = {"en": f"{gh.get('releases')} GitHub releases", "zh": f"{gh.get('releases')} 个 GitHub Release"}
     elif remote_only and not gh:
         st["versions"] = "na"
-    elif sig is None or cl == U:
-        st["versions"] = U
+    elif sig is None or cl == U or (gh and gh.get("releases") == U):
+        st["versions"] = U  # not yet known (changelog check or GitHub release count did not complete)
     else:
         st["versions"] = "miss"
 
@@ -196,16 +236,14 @@ def evaluate(entry, sig, now=None):
     if s.get("packages"):
         if not pkgs:
             st["distribution"] = st["version_match"] = U
-        elif checked_pkgs:
+        elif checked_pkgs and (any(p.get("exists") for p in checked_pkgs) or len(checked_pkgs) == len(pkgs)):
             ok = [p for p in checked_pkgs if p.get("exists")]
             st["distribution"] = "pass" if ok else "miss"
             ev["distribution"] = ", ".join(f"{p['type']}:{p['identifier']}" for p in ok) or None
             vm = [p for p in ok if p.get("version_found")]
-            st["version_match"] = "pass" if vm else "miss"
-            ev["version_match"] = s.get("version") if vm else None
-        elif all(p.get("exists") is False for p in pkgs if p.get("exists") != U) and any(p.get("exists") is False for p in pkgs):
-            st["distribution"] = st["version_match"] = "miss"
-        else:
+            st["version_match"] = "pass" if vm else ("miss" if len(checked_pkgs) == len(pkgs) else U)
+            ev["version_match"] = (vm[0].get("version") or s.get("version")) if vm else None
+        else:  # some package checks did not complete and none found the package yet: pending
             st["distribution"] = st["version_match"] = U
     elif remotes:
         ok = all(r.get("url", "").startswith("https://") for r in remotes)
@@ -221,6 +259,8 @@ def evaluate(entry, sig, now=None):
     archived = gh.get("archived") if gh else None
     if status != "active" or archived is True:
         st["active"] = "miss"
+    elif archived == U and public is True:
+        st["active"] = U  # listed as active, but whether the repository is archived is not known yet
     else:
         st["active"] = "pass"
     ev["active"] = status
@@ -228,7 +268,7 @@ def evaluate(entry, sig, now=None):
     dates += [_date(p.get("last_release") or "") for p in checked_pkgs]
     if gh and gh.get("pushed_at") not in (None, U):
         dates.append(_date(gh["pushed_at"]))
-    dates = [d for d in dates if d]
+    dates = [d for d in dates if d and d <= now + timedelta(hours=1)]  # a date in the future is not evidence
     if dates:
         last = max(dates)
         days = (now - last).days
@@ -254,9 +294,9 @@ def evaluate(entry, sig, now=None):
             earned += int(v.split(":")[1])
     coverage = done / applicable if applicable else 0
     score = round(100 * earned / done) if done else None
+    if score is not None and done < applicable:
+        score = min(score, 99)
     capped = False
-    if score is not None and score > 80 and st["ownership"] != "pass":
-        score, capped = 80, True
     published = coverage >= 0.8
     passed = sum(1 for v in st.values() if v == "pass")
     total = sum(1 for v in st.values() if v not in ("na", U))
@@ -264,8 +304,8 @@ def evaluate(entry, sig, now=None):
     for cid, grp, pts, en, zh, tip_en, tip_zh in CHECKS:
         v = st[cid]
         gain = pts if v == "miss" else (pts - int(v.split(":")[1]) if v.startswith("partial:") else 0)
-        if gain and tip_en and done:
-            tips.append({"id": cid, "gain": round(100 * gain / done), "en": tip_en, "zh": tip_zh})
+        if gain and tip_en and applicable:
+            tips.append({"id": cid, "gain": round(100 * gain / applicable), "en": tip_en, "zh": tip_zh})
     tips.sort(key=lambda t: -t["gain"])
     return {
         "name": name, "title": s.get("title") or (name if name.split("/")[-1].lower() in ("mcp", "server", "mcp-server", "remote") else None), "description": s.get("description"), "version": s.get("version"),
@@ -274,9 +314,23 @@ def evaluate(entry, sig, now=None):
         "packages": [{"type": p.get("registryType"), "id": p.get("identifier")} for p in s.get("packages") or []],
         "remotes": [r.get("url") for r in remotes],
         "status": st, "evidence": ev, "score": score if published else None, "raw_score": score,
-        "coverage": round(coverage, 3), "capped": capped, "passed": passed, "total": total, "tips": tips,
-        "claim": _claimed(gh, name),
+        "coverage": round(coverage, 3), "pending": round(100 * (applicable - done) / applicable) if applicable else 0, "capped": capped, "passed": passed, "total": total, "tips": tips,
+        "claim": False, "early_claim": False,
         "stars": gh.get("stars") if gh else None,
         "registry_status": status, "published_at": meta.get("publishedAt"), "updated_at": meta.get("updatedAt"),
         "checked_at": (sig or {}).get("checked_at"), "rules": RULES_VERSION,
     }
+
+
+# Public tier standard. Diamond needs 100 held for DIAMOND_DAYS consecutive daily records under the
+# same rules version (history.py); without that history a 100 is Platinum.
+TIERS = (("platinum", 98), ("gold", 90), ("silver", 80), ("bronze", 60), ("starter", 0))
+DIAMOND_DAYS = 30
+
+
+def tier(score, streak=None):
+    if score is None:
+        return None
+    if score == 100 and streak is not None and streak >= DIAMOND_DAYS:
+        return "diamond"
+    return next(k for k, lo in TIERS if score >= lo)

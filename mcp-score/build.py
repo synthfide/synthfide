@@ -5,12 +5,15 @@
 Writes OUT_DIR/mcp/{index.html, s/<name>/index.html, badge/<name>.svg,
 badge/<name>/checks.svg, api/<name>.json, api/index.json, mcp.css, mcp.js}.
 """
+import functools
 import json, os, sys, shutil
 from html import escape
 from datetime import datetime, timezone
-from urllib.parse import quote
 import score as S
+import card as CARD
+import history as H
 import badge as B
+import claims as C
 
 SITE = "https://synthfide.com"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -19,13 +22,6 @@ REPO_ISSUES = "https://github.com/synthfide/synthfide/issues/new"
 
 def T(en, zh):
     return f'<span lang="en">{en}</span><span lang="zh-CN">{zh}</span>'
-
-
-LOGO = ('<svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="g{0}" x1="0" y1="0" x2="1" y2="1">'
-        '<stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#38BDF8"/></linearGradient></defs>'
-        + "".join(f'<path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#g{{0}})" transform="rotate({a} 50 50)"/>' for a in (0, 90, 180, 270))
-        + "".join(f'<path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#g{{0}})" opacity=".55" transform="rotate({a} 50 50)"/>' for a in (45, 135, 225, 315))
-        + '<circle cx="50" cy="50" r="4" fill="url(#g{0})"/></svg>')
 
 
 def page(title, desc, body, root, canonical, og_image=None):
@@ -83,8 +79,9 @@ def server_page(r, root):
     if r["websiteUrl"]:
         links.append(f'<a href="{escape(r["websiteUrl"])}" rel="nofollow noopener">{T("Website", "网站")}</a>')
     links.append(f'<a href="{root}mcp/api/{name}.json">JSON</a>')
-    claimed = f'<span class="pill ok">{T("Claimed by maintainer", "维护者已认领")}</span>' if r["claim"] else ""
-    cap = f'<p class="muted">{T("Scores above 80 require the source ownership cross-check.", "分数高于 80 需要通过源码归属交叉核对。")}</p>' if r["capped"] else ""
+    claimed = (f'<a class="pill ok" href="{escape(r.get("claim_evidence") or "")}" rel="nofollow noopener">{T("Claim verified through the listed source", "已在所列来源核实认领声明")}</a>' if r["claim"] else "") + \
+        (f' <a class="muted early-tag" href="{root}mcp/early/">{T("Early Claim", "早期认领")}</a>' if r.get("early_claim") else "")
+    pend = (" · " + T(f"{r['pending']} more points still being checked", f"另有 {r['pending']} 分待检查")) if r.get("pending") else ""
     body = f'''
 <section class="srv" data-root="{root}" data-api="{root}mcp/api/{escape(name)}.json">
   <div class="srvhead">
@@ -94,13 +91,50 @@ def server_page(r, root):
       <p class="sub">{escape(r["description"] or "")}</p>
       <p class="meta">{" · ".join(links)} {claimed}</p>
     </div>
-    <div class="scorebox">{ring(r["score"])}<div class="lbl">{T("MCP Transparency Score", "MCP 透明度分")}</div><div class="muted">{T(f"{r['passed']} of {r['total']} checks passed", f"通过 {r['passed']}/{r['total']} 项检查")} · {T("evidence coverage", "证据覆盖率")} {round(r["coverage"]*100)}%</div>{cap}</div>
+    <div class="scorebox">{ring(r["score"])}<div class="lbl">{T("MCP Transparency Score", "MCP 透明度分")}</div><div class="muted">{T(f"{r['passed']} of {r['total']} checks passed", f"通过 {r['passed']}/{r['total']} 项检查")}{pend}</div><p class="muted what">{T("Measures how complete the publicly verifiable project information is. It does not audit code, install packages or call the server.", "衡量可公开核实的项目信息是否完整，不审计代码、不安装软件包、不调用服务。")}</p></div>
   </div>
   <div class="cols"><div class="checkcol" id="checks"></div><aside id="side"></aside></div>
+  {history_html(r)}
   <p class="muted stamp">{T("Last checked", "最近检查")}: {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{r["rules"]} · {T("Registry version", "Registry 版本")} {escape(r["version"] or "")}</p>
 </section>'''
     desc = f"{name}: Synthfide MCP Transparency Score {r['score'] if r['score'] is not None else 'pending'}/100. {r['passed']} of {r['total']} public checks passed."
-    return page(f"{r['title'] or name} · MCP Transparency Score · Synthfide", desc, body, root, url)
+    return page(f"{r['title'] or name} · MCP Transparency Score · Synthfide", desc, body, root, url, (r.get("card") or {}).get("en"))
+
+
+def _event(e):
+    lab = {c[0]: (c[3], c[4]) for c in S.CHECKS}
+    t, f, to = e["type"], escape(str(e.get("from"))), escape(str(e.get("to")))
+    if t == "first_seen":
+        return T(f"First recorded, score {e.get('score')}", f"首次记录，分数 {e.get('score')}")
+    if t == "score_changed":
+        return T(f"Score {f} → {to}", f"分数 {f} → {to}")
+    if t == "version_changed":
+        return T(f"Version {f} → {to}", f"版本 {f} → {to}")
+    if t == "rules_changed":
+        return T(f"Scored under rules v{to}", f"改用规则 v{to} 评分")
+    if t == "check_changed":
+        en, zh = lab.get(e.get("check"), (e.get("check"), e.get("check")))
+        st = str(e.get("to") or "").split(":")[0]
+        word = {"pass": ("met", "已满足"), "miss": ("not met", "未满足"), "partial": ("partly met", "部分满足"),
+                "na": ("not applicable", "不适用")}.get(st)
+        if not word:  # a check that did not complete is not history
+            return ""
+        return T(f"{escape(en)}: {word[0]}", f"{escape(zh)}：{word[1]}")
+    names = {"repository_changed": ("Repository", "仓库"), "owner_changed": ("Repository owner", "仓库所有者"),
+             "registry_status_changed": ("Registry status", "Registry 状态")}
+    if t in names:
+        return T(f"{names[t][0]}: {f} → {to}", f"{names[t][1]}：{f} → {to}")
+    return ""
+
+
+def history_html(r):
+    rows = [(e["date"], _event(e)) for e in r.get("history") or []]
+    rows = [x for x in rows if x[1]]
+    if not rows:
+        return ""
+    lis = "".join(f"<li><time>{escape(d)}</time> {t}</li>" for d, t in reversed(rows))
+    return (f'<div class="card hist"><h3>{T("Change history", "变化记录")}</h3><ul>{lis}</ul>'
+            f'<p class="muted">{T("Recorded by the daily check. Changes are normal; this list only shows what was observed.", "由每日检查记录。项目有变化很正常，这里只列出观察到的事实。")}</p></div>')
 
 
 def js_labels():
@@ -114,7 +148,7 @@ AGENT_PROMPT_EN = """Check how transparent an MCP server is before I install it.
 Use the Synthfide MCP Transparency Score. It is free and needs no sign-up.
 1. Find the server's name in the official MCP Registry (for example io.github.github/github-mcp-server).
 2. Fetch https://synthfide.com/mcp/api/<name>.json
-3. Tell me the score (null means not enough evidence yet), which checks passed, and the top tips in "tips".
+3. Show me the score card image from the "card" field of that JSON (Markdown: ![score card](card.en)), then tell me the score (null means not enough evidence yet), which checks passed, and the top tips in "tips".
 4. Link me to https://synthfide.com/mcp/s/<name>/ for the full page.
 The score measures public, verifiable project information. It is not a security audit, so still review what the server can access."""
 AGENT_PROMPT_ZH = """安装 MCP 服务器之前，先帮我查一下它的公开透明度。
@@ -122,12 +156,62 @@ AGENT_PROMPT_ZH = """安装 MCP 服务器之前，先帮我查一下它的公开
 使用 Synthfide MCP 透明度分，免费、无需注册。
 1. 在官方 MCP Registry 中找到该服务器的名字（例如 io.github.github/github-mcp-server）。
 2. 读取 https://synthfide.com/mcp/api/<名字>.json
-3. 告诉我分数（null 表示证据还不够）、哪些检查已通过，以及 "tips" 里的改进建议。
+3. 先展示该 JSON 中 "card" 字段的分数卡片图片（Markdown：![分数卡片](card.zh)），再告诉我分数（null 表示证据还不够）、哪些检查已通过，以及 "tips" 里的改进建议。
 4. 给我完整页面链接 https://synthfide.com/mcp/s/<名字>/
 该分数衡量的是可公开核验的项目信息，不是安全审计，仍需留意服务器能访问哪些数据。"""
 
 
-def index_page(results, root, total_registry):
+def early_line(e):
+    if e["full"]:
+        return T(f"Early Claim: all {e['limit']} places have been taken. Thank you.", f"早期认领：{e['limit']} 个名额已全部领完，谢谢大家。")
+    return T(f"Early Claim: the first {e['limit']} owners to claim get an Early Claim label on one of their servers. {e['remaining']} of {e['limit']} places left.",
+             f"早期认领：最先完成认领的 {e['limit']} 位所有者，可在自己的一个服务器页面上获得“早期认领”标识。还剩 {e['remaining']}/{e['limit']} 个名额。")
+
+
+def early_page(e, root):
+    rows = "".join(f'<tr><td><code>{escape(s["name"])}</code></td><td>{escape(s["owner"])}</td><td class="muted">{T("Early Claim", "早期认领")}</td><td><a href="{root}mcp/s/{escape(s["name"])}/">{T("Details", "详情")}</a></td></tr>' for s in e["servers"])
+    if not rows:
+        rows = f'<tr><td colspan="4" class="muted">{T("No servers yet. Be the first.", "还没有服务器，欢迎成为第一个。")}</td></tr>'
+    pct = round(100 * e["awarded_total"] / e["limit"])
+    lim = e["limit"]
+    status = (f'<div class="earlyfull">{T(f"All {lim} places have been taken. The offer is closed.", "名额已全部领完，本次活动已结束。")}</div>' if e["full"] else
+              f'<div class="earlycount"><b>{e["remaining"]}</b> / {e["limit"]} <span>{T("places left", "个名额剩余")}</span></div>'
+              f'<div class="earlybar" role="progressbar" aria-valuemin="0" aria-valuemax="{e["limit"]}" aria-valuenow="{e["awarded_total"]}"><i style="width:{pct}%"></i></div>')
+    how = "" if e["full"] else f'''
+<h2>{T("How to claim", "怎么领")}</h2>
+<ol class="steps">
+<li>{T("Find your server: search its Registry name on the", "找到你的服务器：在")} <a href="{root}mcp/">{T("MCP Transparency Score page", "MCP 透明度分页面")}</a>{T(".", "搜索它的 Registry 名称。")}</li>
+<li>{T("On your server's page, copy the prompt under “Maintain this server?” and send it to your coding agent (Claude Code, Cursor, Codex and others). It adds the claim file and shows you the change first.", "在服务器页面“你是维护者？”下复制提示，发给你的编程智能体（Claude Code、Cursor、Codex 等）。它会添加认领文件，并先把改动给你看。")}</li>
+<li>{T("Or add it yourself to the repository listed in your Registry entry:", "也可以自己在 Registry 条目所列的仓库里添加：")}<pre class="codeblk">// .github/synthfide.json
+{{ "servers": ["io.github.you/your-server"] }}</pre></li>
+<li>{T("The next daily scan verifies it. The label appears on your server's page and in the list below.", "下一次每日扫描会自动核验，标识会出现在你的服务器页面和下方名单中。")}</li>
+</ol>'''
+    body = f'''
+<section class="early-page">
+<div class="crumbs"><a href="{root}mcp/">{T("MCP Transparency Score", "MCP 透明度分")}</a> / {T("Early Claim", "早期认领")}</div>
+<h1>{T("Early Claim", "早期认领")}</h1>
+<p class="sub">{T(f"The first {e['limit']} owners to claim a server get an Early Claim label on one of their servers. One place per owner. It does not affect the Transparency Score, regular ranking or search order.", f"最先认领的 {e['limit']} 位所有者，可在自己的一个服务器上获得“早期认领”标识，并列入下方名单。每位所有者一个名额。不影响透明度评分、常规排名或搜索排序。")}</p>
+{status}
+{how}
+<h2>{T("Servers with the Early Claim label", "已获得早期认领标识的服务器")}</h2>
+<table class="rules"><thead><tr><th>{T("Server", "服务器")}</th><th>{T("Owner", "所有者")}</th><th>{T("Label", "标识")}</th><th></th></tr></thead><tbody>{rows}</tbody></table>
+<ul class="fine">
+<li>{T("Early Claim recognizes early participation only and does not indicate endorsement, security certification, or a higher Transparency Score.", "早期认领标识仅纪念早期参与，不代表 Synthfide 推荐、安全认证或更高的透明度评分。")}</li>
+<li>{T("Open to servers listed in the official MCP Registry when the Transparency Score launched. One place per owner (a GitHub account or organisation, or a registered domain), per repository and per server. Places are counted once and never reopen; if a claim ends, its label is removed.", "面向透明度分上线时已在官方 MCP Registry 中的服务器。每位所有者（GitHub 账号或组织，或一个注册域名）、每个仓库、每个服务器各限一个名额。名额只计一次，不会重新开放；认领结束后标识随之取消。")}</li>
+<li>{T("Sorted by server name.", "按服务器名称排序。")}</li>
+<li>{T("Data", "数据")}: <a href="{root}mcp/api/early.json">early.json</a></li>
+</ul>
+</section>'''
+    return page("Early Claim · MCP Transparency Score · Synthfide", early_line_text(e), body, root, SITE + "/mcp/early/")
+
+
+def early_line_text(e):
+    return (f"All {e['limit']} Early Claim places have been taken." if e["full"] else
+            f"The first {e['limit']} MCP server owners to claim get an Early Claim label. {e['remaining']} places left.")
+
+
+def index_page(results, root, total_registry, early=None):
+    early = early or C.early_status({})
     scored = [r for r in results if r["score"] is not None]
     n_scored = len(scored)
     rules = "".join(
@@ -156,18 +240,24 @@ def index_page(results, root, total_registry):
 </div>
 <table class="rules"><thead><tr><th>{T("Group", "维度")}</th><th>{T("Check", "检查项")}</th><th>{T("Points", "分值")}</th></tr></thead><tbody>{rules}</tbody></table>
 <ul class="fine">
-<li>{T("Score = points earned ÷ points of completed, applicable checks × 100.", "分数 = 已获得分值 ÷ 已完成且适用的检查总分值 × 100。")}</li>
+<li>{T("Score = points earned ÷ points of completed, applicable checks × 100. Checks we could not complete yet never count against a project; they are shown as pending, and 100 is shown only when every applicable check is verified.", "分数 = 已获得分值 ÷ 已完成且适用的检查总分值 × 100。暂未完成的检查不会算作项目的不足，只标为待检查；只有所有适用检查都已核实才显示 100 分。")}</li>
 <li>{T("A number is published once at least 80% of the applicable points have been checked.", "已完成检查的分值达到适用总分值的 80% 后才公布分数。")}</li>
-<li>{T("Scores above 80 require the source ownership cross-check: the GitHub namespace owns the repository, the namespace domain serves the listed site or endpoint, or the package metadata points back to the repository.", "分数高于 80 需要通过源码归属交叉核对：GitHub 命名空间拥有该仓库、命名空间域名对应所列网站或端点，或包元数据指回该仓库。")}</li>
+<li>{T("Ownership counts only evidence tied to this exact Registry entry: the GitHub namespace owns the repository, the repository declares the Registry name (server.json, package.json mcpName or mcp-name), or a hosted endpoint is served from the namespace domain.", "归属只认与该 Registry 条目直接对应的证据：GitHub 命名空间拥有该仓库；仓库中声明了该 Registry 名称（server.json、package.json 的 mcpName 或 mcp-name）；或远程服务地址位于命名空间域名下。")}</li>
 <li>{T("Maintenance: an update within 6 months earns 10 points, 12 months 7, 24 months 4, older 2.", "维护：6 个月内有更新得 10 分，12 个月内 7 分，24 个月内 4 分，更早 2 分。")}</li>
 <li>{T("The scan reads public metadata only. It never installs packages or calls remote MCP endpoints.", "扫描只读取公开元数据，不安装任何包，也不调用远程 MCP 端点。")}</li>
-<li>{T("Claiming a page and paying for any Synthfide service never change a score.", "认领页面、购买任何 Synthfide 服务都不会改变分数。")}</li>
+<li>{T("Claiming a page and paying for any Synthfide service do not affect the Transparency Score, regular ranking or search order.", "认领页面、购买任何 Synthfide 服务都不影响透明度评分、常规排名或搜索排序。")}</li>
 </ul>
 </section>
 <section id="claim"><div class="eyebrow" aria-hidden="true">02</div><h2>{T("Claim your server", "认领你的服务器")}</h2>
-<p class="lead">{T("Add one file to the repository listed in your Registry entry. The next daily scan marks the page as claimed by the maintainer.", "在 Registry 条目所列的仓库里添加一个文件，下一次每日扫描就会把页面标记为“维护者已认领”。")}</p>
+<p class="lead">{T("Add one file to the repository listed in your Registry entry, or ask your coding agent to do it with the prompt on your server's page. The next daily scan verifies it.", "在 Registry 条目所列的仓库里添加一个文件，或用服务器页面上的提示让你的编程智能体来做。下一次每日扫描会自动核验。")}</p>
 <pre class="codeblk" id="claimfile">// .github/synthfide.json
-{{ "server": "io.github.you/your-server" }}</pre>
+{{ "servers": ["io.github.you/your-server"] }}</pre>
+<ul class="fine">
+<li>{T("Only the repository in the official Registry entry counts. Forks and repositories found only in package metadata cannot claim. Hosted servers under a domain namespace can use https://your-domain/.well-known/synthfide.json.", "只认官方 Registry 条目中的仓库，fork 和只在包信息里出现的仓库不能认领。域名命名空间下的远程服务可以用 https://你的域名/.well-known/synthfide.json。")}</li>
+<li>{T("A claim is bound to the repository and owner ids: a rename keeps it, a transfer pauses it. It is re-checked daily and ends after the file has been missing in two scans.", "认领绑定仓库和所有者的固定 ID：改名不受影响，转移给别人会暂停。每天复查，文件连续两次扫描缺失后认领结束。")}</li>
+<li>{T("Claiming more servers adds nothing. What counts is the score, and the score comes only from public evidence.", "认领多少个都不会带来任何好处。真正有意义的是分数，而分数只来自公开证据。")}</li>
+</ul>
+<p class="earlyline">{early_line(early)} <a href="{root}mcp/early/">{T("See the list", "查看名单")}</a></p>
 </section>'''
     return page("MCP Transparency Score · Synthfide", "A free, public score for every MCP server in the official MCP Registry, built from 12 verifiable checks. Add the badge to your README.", body, root, SITE + "/mcp/")
 
@@ -178,7 +268,42 @@ def write(path, text):
         f.write(text)
 
 
-def main(reg_path, sig_path, out, only_scanned):
+@functools.lru_cache(None)
+def _drawing_code():
+    """Fingerprint of everything that draws a card, so a change in drawing code or fonts renews every card."""
+    import hashlib
+    h = hashlib.sha256()
+    for p in ("card.py", "card3d.html", os.path.join("..", "assets", "fonts", "Geist-Variable.woff2"),
+              os.path.join("..", "assets", "fonts", "GeistMono-Variable.woff2")):
+        with open(os.path.join(HERE, p), "rb") as f:
+            h.update(f.read())
+    return h.hexdigest()[:12]
+
+
+SITE_LIMIT = 930_000_000     # bytes; GitHub Pages publishes at most 1 GB and the workflow stops above 950 MB
+PER_SERVER = 8_700           # page + JSON + badge of one server: 8.24 KB measured over 31,457 servers, plus 5%
+PER_CARD_SERVER = 180_000    # two cards (English and Chinese) of at most 90 KB on average
+
+
+def card_budget(out, servers):
+    """How many servers get score cards so that the whole site stays under SITE_LIMIT: what is already in
+    the output folder (the main site), plus every server's page, data and badge, plus the cards."""
+    base = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(out) for f in fs)
+    room = SITE_LIMIT - base - servers * PER_SERVER
+    return max(0, min(int(os.environ.get("CARD_MAX", "3000")), room // PER_CARD_SERVER))
+
+
+def card_version(data):
+    import hashlib
+    key = json.dumps([data, S.RULES_VERSION, CARD_DESIGN, _drawing_code()], sort_keys=True)
+    return hashlib.sha256(key.encode()).hexdigest()[:10]
+
+
+CARD_DESIGN = "3d-a1"
+
+
+def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None, history_dir=None):
+    ledger = json.load(open(ledger_path)) if ledger_path and os.path.exists(ledger_path) else {}
     reg = json.load(open(reg_path))
     sig = json.load(open(sig_path)) if os.path.exists(sig_path) else {}
     results = []
@@ -186,8 +311,45 @@ def main(reg_path, sig_path, out, only_scanned):
         n = e["server"]["name"]
         if only_scanned and n not in sig:
             continue
-        results.append(S.evaluate(e, sig.get(n)))
+        r = S.evaluate(e, sig.get(n))
+        c = ledger.get(n)
+        if C.shown(c):
+            r["claim"], r["claim_evidence"], r["claimed_since"] = True, c.get("evidence"), c["first_verified"][:10]
+            r["early_claim"] = bool(c.get("early"))
+        results.append(r)
     m = os.path.join(out, "mcp")
+    hist = H.context(history_dir) if history_dir else {}
+    events = H.events_by_server(history_dir) if history_dir else {}
+    scores = sorted(r["score"] for r in results if r.get("score") is not None)
+    jobs, scenes = [], {}
+    # GitHub Pages holds 1 GB: cards (about 75 KB x 2 languages) go to claimed servers first, then the
+    # highest scores, up to CARD_MAX servers. A server without a card still has its page, badge and data.
+    card_max = card_budget(out, len(results))
+    with_card = {r["name"] for r in sorted((r for r in results if r.get("score") is not None),
+                 key=lambda r: (not r.get("claim"), -r["score"], r["name"]))[:card_max]}
+    for r in results:
+        hc = hist.get(r["name"], {})
+        c = ledger.get(r["name"]) or {}
+        # weekly change: today's published score against the record of seven days ago (same rules)
+        delta = r["score"] - hc["week_score"] if hc.get("week_score") is not None and r.get("score") is not None \
+            and hc.get("rules") == S.RULES_VERSION else None
+        ctx = {"scores": scores, "delta": delta, "streak": hc.get("streak"),
+               "early_no": c.get("early_no") if r.get("early_claim") else None}
+        r["tier"] = S.tier(r.get("score"), hc.get("streak"))
+        r["percentile"] = CARD.percentile(r.get("score"), scores)
+        r["weekly_change"] = delta
+        r["history"] = [{k: v for k, v in e.items() if k != "server"} for e in events.get(r["name"], [])]
+        if cards_dir and r["name"] in with_card:  # score card images (rendered afterwards by render_cards.mjs)
+            datas = {l: CARD.card_data(r, l, ctx) for l in ("en", "zh")}
+            v = card_version(datas)
+            # one folder per language: no server name can collide with another server's card of the other language
+            r["card"] = {l: f"{SITE}/mcp/card/{l}/{r['name']}.jpg?v={v}" for l in ("en", "zh")}
+            for l in ("en", "zh"):
+                # Scene picture once per (tier, complete groups); card cached per design/data version.
+                scene = os.path.join(cards_dir, "scenes", f"{CARD.scene_key(datas[l])}-{CARD_DESIGN}-{_drawing_code()}.png")
+                scenes[scene] = {"score": datas[l]["score"], "tier": datas[l]["tier"], "groups": datas[l]["groups"]}
+                jobs.append([datas[l], scene, os.path.join(cards_dir, "cache", r["name"], f"{l}-{v}.jpg"),
+                             os.path.join(m, "card", l, r["name"] + ".jpg")])
     for r in results:
         n = r["name"]
         depth = 3 + n.count("/")  # mcp/s/<name...>/index.html
@@ -197,11 +359,19 @@ def main(reg_path, sig_path, out, only_scanned):
         write(os.path.join(m, "badge", n + ".svg"), B.score_badge(r))
     idx = [[r["name"], r["title"] or "", r["score"], r["passed"], r["total"]] for r in results]
     write(os.path.join(m, "api", "index.json"), json.dumps({"fields": ["name", "title", "score", "passed", "total"], "servers": idx}, ensure_ascii=False, separators=(",", ":")))
-    write(os.path.join(m, "index.html"), index_page(results, "../", len(reg)))
+    early = C.early_status(ledger, live={r["name"] for r in results})  # only servers that have a page
+    write(os.path.join(m, "index.html"), index_page(results, "../", len(reg), early))
+    write(os.path.join(m, "early", "index.html"), early_page(early, "../../"))
+    write(os.path.join(m, "api", "early.json"), json.dumps(early, ensure_ascii=False, separators=(",", ":")))
     shutil.copy(os.path.join(HERE, "static", "mcp.css"), os.path.join(m, "mcp.css"))
     write(os.path.join(m, "mcp.js"), js_labels() + open(os.path.join(HERE, "static", "mcp.js"), encoding="utf-8").read())
-    print("built", len(results), "servers")
+    if cards_dir:
+        write(os.path.join(cards_dir, "scenes.json"), json.dumps([[d, p] for p, d in scenes.items() if not os.path.exists(p)]))
+        write(os.path.join(cards_dir, "cards.json"), json.dumps(jobs, ensure_ascii=False))
+    print("built", len(results), "servers", f"({len(jobs)} card jobs)" if cards_dir else "")
 
 
 if __name__ == "__main__":
-    main(sys.argv[1], sys.argv[2], sys.argv[3], "--only-scanned" in sys.argv)
+    a = sys.argv
+    main(a[1], a[2], a[3], "--only-scanned" in a, a[a.index("--claims") + 1] if "--claims" in a else None,
+         a[a.index("--cards") + 1] if "--cards" in a else None, a[a.index("--history") + 1] if "--history" in a else None)

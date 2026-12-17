@@ -76,3 +76,16 @@ aside .copy{padding:7px 12px;font-size:12.5px}
 .mfoot{padding:28px 0 48px;border-top:1px solid var(--line);color:var(--mute);font-size:13px}
 .mfoot a{color:var(--b1);text-decoration:none}
 @media(max-width:900px){.srvhead,.cols{grid-template-columns:1fr}.grid3{grid-template-columns:1fr}.scorebox{max-width:340px}nav{display:none}}
+a.pill{text-decoration:none}
+.what{margin-top:10px;font-size:12.5px!important;line-height:1.5}
+.early-tag{margin-left:8px;font-size:12.5px}
+.earlyline{margin-top:14px}
+.early-page h2{margin-top:28px}
+.earlycount{font-size:15px;margin:18px 0 8px}.earlycount b{font-size:34px;color:#2563EB;margin-right:4px}
+.earlybar{height:8px;border-radius:99px;background:#E3EAF6;overflow:hidden;max-width:520px}.earlybar i{display:block;height:100%;background:#2563EB}
+.earlyfull{margin:18px 0;padding:14px 16px;border-radius:12px;background:#EEF3FF;color:#1D4ED8;font-weight:600}
+.steps{padding-left:20px;line-height:1.7}.steps li{margin:6px 0}
+.scard{width:100%;height:auto;border-radius:12px;box-shadow:0 10px 30px rgba(15,40,120,.25)}
+.hist ul{list-style:none;padding:0;margin:8px 0}
+.hist li{padding:4px 0}
+.hist time{opacity:.6;font-family:var(--mono,monospace);margin-right:8px;font-size:.9em}
