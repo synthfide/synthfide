@@ -285,7 +285,7 @@ def _drawing_code():
 
 
 SITE_LIMIT = 930_000_000     # bytes; GitHub Pages publishes at most 1 GB and the workflow stops above 950 MB
-PER_SERVER = 8_700           # page + JSON + badge of one server: 8.24 KB measured over 31,457 servers, plus 5%
+PER_SERVER = 8_100           # page + JSON + badge of one server: 7.8 KB measured (8.24 KB before the badge shrank by 425 bytes), plus 4%
 PER_CARD_SERVER = 180_000    # two cards (English and Chinese) of at most 90 KB on average
 
 
