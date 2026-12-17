@@ -284,17 +284,10 @@ def _drawing_code():
     return h.hexdigest()[:12]
 
 
-SITE_LIMIT = 930_000_000     # bytes; GitHub Pages publishes at most 1 GB and the workflow stops above 950 MB
-PER_SERVER = 8_100           # page + JSON + badge of one server: 7.8 KB measured (8.24 KB before the badge shrank by 425 bytes), plus 4%
-PER_CARD_SERVER = 180_000    # two cards (English and Chinese) of at most 90 KB on average
-
-
 def card_budget(out, servers):
-    """How many servers get score cards so that the whole site stays under SITE_LIMIT: what is already in
-    the output folder (the main site), plus every server's page, data and badge, plus the cards."""
-    base = sum(os.path.getsize(os.path.join(d, f)) for d, _, fs in os.walk(out) for f in fs)
-    room = SITE_LIMIT - base - servers * PER_SERVER
-    return max(0, min(int(os.environ.get("CARD_MAX", "3000")), room // PER_CARD_SERVER))
+    """How many servers get score cards. The site is served by Cloudflare Workers (deploy/cloudflare), which has no
+    total size limit, so only rendering time bounds the count: CARD_MAX, 3000 unless set."""
+    return max(0, int(os.environ.get("CARD_MAX", "3000")))
 
 
 def card_version(data):
@@ -326,8 +319,8 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     events = H.events_by_server(history_dir) if history_dir else {}
     scores = sorted(r["score"] for r in results if r.get("score") is not None)
     jobs, scenes = [], {}
-    # GitHub Pages holds 1 GB: cards (about 75 KB x 2 languages) go to claimed servers first, then the
-    # highest scores, up to CARD_MAX servers. A server without a card still has its page, badge and data.
+    # Cards go to claimed servers first, then the highest scores, up to CARD_MAX servers. A server without a card
+    # still has its page, badge and data.
     card_max = card_budget(out, len(results))
     with_card = {r["name"] for r in sorted((r for r in results if r.get("score") is not None),
                  key=lambda r: (not r.get("claim"), -r["score"], r["name"]))[:card_max]}
