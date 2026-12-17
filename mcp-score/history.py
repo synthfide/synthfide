@@ -18,6 +18,7 @@ import gzip, shutil
 import hashlib
 import json
 import os
+import re
 import sys
 from datetime import datetime, timezone
 
@@ -109,9 +110,7 @@ def update(hdir, reg, sig, date=None, now=None):
         now = datetime.fromisoformat(date).replace(tzinfo=timezone.utc)
     date = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     os.makedirs(os.path.join(hdir, "snapshots"), exist_ok=True)
-    recover(hdir)
-    man_path = os.path.join(hdir, "manifest.jsonl")
-    last = _last_line(man_path)
+    last = prepare(hdir)
     if last and last["date"] >= date:
         return {"date": date, "skipped": True}
     cur = snapshot(reg, sig, now)
@@ -124,31 +123,56 @@ def _step(name):
 
 
 PENDING = "pending.json"  # written before a day's files change, removed once its manifest line is written
+_DATE = re.compile(r"^\d{4}-\d{2}-\d{2}$")
+
+
+def _sha(path):
+    try:
+        with open(path, "rb") as f:
+            return hashlib.sha256(f.read()).hexdigest()
+    except FileNotFoundError:
+        return None
+
+
+def _fsync(path):
+    fd = os.open(path, os.O_RDONLY)
+    try:
+        os.fsync(fd)
+    finally:
+        os.close(fd)
 
 
 def commit(hdir, date, rules, cur, ev, last):
     """Write one day: snapshot, latest, events and the hash-chained manifest line (shared with agents/).
-    A pending record (the day, the lengths of manifest and events before it, and the previous latest) is
-    written first and removed last, so recover() can undo exactly this write if it stops partway."""
+    A pending record is written first and removed last: the day, the chain and the byte sizes of manifest
+    and events before the write, and the hash of the previous latest (kept as latest.json.gz.prev). recover()
+    uses it to undo exactly this write if it stops partway, and nothing else."""
     man, evp, lat = (os.path.join(hdir, f) for f in ("manifest.jsonl", "events.jsonl", "latest.json.gz"))
-    size = lambda p: os.path.getsize(p) if os.path.exists(p) else None  # noqa: E731
-    pend = {"date": date, "manifest_size": size(man), "events_size": size(evp), "latest": size(lat) is not None}
-    if pend["latest"]:
+    size = lambda p: os.path.getsize(p) if os.path.exists(p) else 0  # noqa: E731
+    pend = {"date": date, "prev_chain": last["chain"] if last else "0" * 64, "manifest_size": size(man),
+            "events_size": size(evp), "latest_sha256": _sha(lat)}
+    if pend["latest_sha256"]:
         shutil.copyfile(lat, lat + ".prev")
-    _write_atomic(os.path.join(hdir, PENDING), json.dumps(pend).encode())
+        _fsync(lat + ".prev")
+    _write_atomic(os.path.join(hdir, PENDING), json.dumps(pend, sort_keys=True).encode())
     _step("pending")
     body = _canon({"date": date, "rules": rules, "servers": cur})
-    _write_gz(os.path.join(hdir, "snapshots", f"{date}.json.gz"), body)
+    snap = os.path.join(hdir, "snapshots", f"{date}.json.gz")
+    _write_gz(snap, body)
+    _fsync(snap)
     _step("snapshot")
     _write_gz(lat, _canon(cur))
+    _fsync(lat)
     _step("latest")
     with open(evp, "a", encoding="utf-8") as f:
         for e in ev:
             f.write(json.dumps(e, ensure_ascii=False, sort_keys=True) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
     _step("events")
     snap_hash = hashlib.sha256(body).hexdigest()
     ev_hash = hashlib.sha256(b"".join(_canon(e) for e in ev)).hexdigest()
-    prev_chain = last["chain"] if last else "0" * 64
+    prev_chain = pend["prev_chain"]
     chain = hashlib.sha256(f"{prev_chain}|{date}|{snap_hash}|{ev_hash}".encode()).hexdigest()
     line = {"date": date, "servers": len(cur), "events": len(ev), "snapshot_sha256": snap_hash,
             "events_sha256": ev_hash, "prev": prev_chain, "chain": chain, "rules": rules}
@@ -173,64 +197,117 @@ def _write_atomic(path, data):
     os.replace(tmp, path)
 
 
-def leftovers(hdir):
-    """History files present without a manifest: never read as an empty history."""
-    sd = os.path.join(hdir, "snapshots")
-    return [f for f in ("latest.json.gz", "events.jsonl", PENDING) if os.path.exists(os.path.join(hdir, f))] + \
-        (["snapshots"] if os.path.isdir(sd) and os.listdir(sd) else [])
+def _pending_problem(hdir, pend):
+    """Why a pending record cannot be trusted to undo a write (None when it can): every field present with
+    its type, the manifest and events at least as long as recorded, the recorded manifest prefix ending in
+    the recorded chain, the day later than every finished day, and the latest backup matching its hash."""
+    want = {"date": str, "prev_chain": str, "manifest_size": int, "events_size": int}
+    if not isinstance(pend, dict) or any(not isinstance(pend.get(k), t) or isinstance(pend.get(k), bool) for k, t in want.items()):
+        return "pending record incomplete"
+    if not _DATE.match(pend["date"]) or not re.fullmatch(r"[0-9a-f]{64}", pend["prev_chain"]):
+        return "pending record malformed"
+    if "latest_sha256" not in pend or not (pend["latest_sha256"] is None or re.fullmatch(r"[0-9a-f]{64}", str(pend["latest_sha256"]))):
+        return "pending record malformed"
+    man, evp, lat = (os.path.join(hdir, f) for f in ("manifest.jsonl", "events.jsonl", "latest.json.gz"))
+    raw = open(man, "rb").read() if os.path.exists(man) else b""
+    evs = os.path.getsize(evp) if os.path.exists(evp) else 0
+    if pend["manifest_size"] < 0 or pend["events_size"] < 0 or len(raw) < pend["manifest_size"] or evs < pend["events_size"]:
+        return "files shorter than the pending record says"
+    head = raw[:pend["manifest_size"]]
+    if head and not head.endswith(b"\n"):
+        return "pending record does not end on a manifest line"
+    try:
+        lines = [json.loads(l) for l in head.split(b"\n") if l.strip()]
+    except ValueError:
+        return "manifest before the write is unreadable"
+    if (lines[-1]["chain"] if lines else "0" * 64) != pend["prev_chain"]:
+        return "pending record does not follow the last finished day"
+    if any(m.get("date", "") >= pend["date"] for m in lines):
+        return "pending record names a finished day"
+    if pend["latest_sha256"] and _sha(lat + ".prev") != pend["latest_sha256"] and _sha(lat) != pend["latest_sha256"]:
+        return "no intact copy of the previous latest"
+    return None
 
 
 def recover(hdir):
-    """Undo a day whose write stopped partway, and nothing else. Only a pending record (see commit) is
-    evidence of an unfinished write: without one nothing is touched, so a finished day that was changed or
-    removed is left for verify() to report. With one, the files go back to the sizes and the latest copy
-    recorded before the write began; if that day's manifest line is complete, the day was finished and
-    only the record is cleared. Returns the list of what was undone."""
-    pp, prev = os.path.join(hdir, PENDING), os.path.join(hdir, "latest.json.gz.prev")
+    """Undo a day whose write stopped partway, and nothing else. Only a pending record that matches the
+    history (see _pending_problem) allows any change: then manifest and events go back to their recorded
+    sizes, that day's snapshot goes, and latest goes back to its recorded copy; if that day's manifest line
+    was written completely, the day was finished and only the record is cleared. Without a trustworthy record
+    nothing is touched, and verify() reports the history. Running it again after it stops is safe."""
+    pp, man, evp, lat = (os.path.join(hdir, f) for f in (PENDING, "manifest.jsonl", "events.jsonl", "latest.json.gz"))
     if not os.path.exists(pp):
-        if os.path.exists(prev):  # a finished write stopped before removing its backup copy
-            os.remove(prev)
+        if os.path.exists(lat + ".prev"):  # a finished write stopped before removing its backup copy
+            os.remove(lat + ".prev")
             return ["backup of the previous latest removed"]
         return []
     try:
         pend = json.load(open(pp, encoding="utf-8"))
-        date = pend["date"]
-    except (ValueError, KeyError, TypeError):
-        return []  # a damaged record is not evidence: verify() decides
-    man, evp, lat = (os.path.join(hdir, f) for f in ("manifest.jsonl", "events.jsonl", "latest.json.gz"))
-    tail = b""
-    if os.path.exists(man):
-        with open(man, "rb") as f:
-            f.seek(pend.get("manifest_size") or 0)
-            tail = f.read()
-    try:
-        finished = tail.endswith(b"\n") and json.loads(tail).get("date") == date
     except ValueError:
+        return []
+    why = _pending_problem(hdir, pend)
+    if why:
+        return []  # verify() reports the pending record; every file stays as it is
+    date = pend["date"]
+    with open(man, "rb") if os.path.exists(man) else open(os.devnull, "rb") as f:
+        f.seek(pend["manifest_size"])
+        tail = f.read()
+    try:
+        m = json.loads(tail) if tail.endswith(b"\n") and tail.count(b"\n") == 1 else None
+        snap = _read_gz(os.path.join(hdir, "snapshots", f"{date}.json.gz"))
+        finished = bool(m) and m.get("date") == date and m.get("prev") == pend["prev_chain"] and \
+            snap is not None and hashlib.sha256(_canon(snap)).hexdigest() == m.get("snapshot_sha256")
+    except Exception:
         finished = False
     done = []
     if not finished:
-        for path, n in ((man, pend.get("manifest_size")), (evp, pend.get("events_size"))):
-            if os.path.exists(path) and os.path.getsize(path) != (n or 0):
-                if n is None:
-                    os.remove(path)
-                else:
-                    with open(path, "r+b") as f:
-                        f.truncate(n)
+        for path, n in ((man, pend["manifest_size"]), (evp, pend["events_size"])):
+            if os.path.exists(path) and os.path.getsize(path) > n:
+                with open(path, "r+b") as f:
+                    f.truncate(n)
+                    f.flush()
+                    os.fsync(f.fileno())
+                if n == 0 and path == man:
+                    os.remove(path)  # the first day: no history yet
                 done.append(f"{os.path.basename(path)} cut back to before {date}")
+                _step("undo " + os.path.basename(path))
         snap = os.path.join(hdir, "snapshots", f"{date}.json.gz")
         if os.path.exists(snap):
             os.remove(snap)
             done.append(f"snapshot {date} removed")
-        if pend.get("latest") and os.path.exists(lat + ".prev"):
+            _step("undo snapshot")
+        if pend["latest_sha256"] and _sha(lat) != pend["latest_sha256"]:
             os.replace(lat + ".prev", lat)
             done.append("latest.json.gz restored")
-        elif not pend.get("latest") and os.path.exists(lat):
+            _step("undo latest")
+        elif not pend["latest_sha256"] and os.path.exists(lat):
             os.remove(lat)
             done.append("latest.json.gz removed")
     if os.path.exists(lat + ".prev"):
         os.remove(lat + ".prev")
     os.remove(pp)
     return done or ["finished write confirmed"]
+
+
+def prepare(hdir):
+    """Before any history is extended (agents and MCP alike): roll back an unfinished write, then require the
+    whole history to verify. Returns the manifest's last line (None for a new history); stops otherwise."""
+    undone = recover(hdir)
+    if undone:
+        print("recovered:", "; ".join(undone), file=sys.stderr)
+    if os.path.exists(os.path.join(hdir, "manifest.jsonl")) or leftovers(hdir):
+        bad = verify(hdir)
+        if bad:
+            raise SystemExit("history does not verify: " + "; ".join(bad[:5]))
+    return _last_line(os.path.join(hdir, "manifest.jsonl"))
+
+
+def leftovers(hdir):
+    """History files present without a manifest: never read as an empty history."""
+    sd = os.path.join(hdir, "snapshots")
+    return [f for f in ("latest.json.gz", "events.jsonl", PENDING) if os.path.exists(os.path.join(hdir, f))
+            and os.path.getsize(os.path.join(hdir, f))] + \
+        (["snapshots"] if os.path.isdir(sd) and os.listdir(sd) else [])
 
 
 def verify(hdir):
@@ -255,6 +332,15 @@ def _verify(hdir):
         return ["manifest unreadable"]
     if not lines:
         return ["manifest empty"]
+    for f in ("manifest.jsonl", "events.jsonl"):  # the next append must start on a line of its own
+        path = os.path.join(hdir, f)
+        if os.path.exists(path) and os.path.getsize(path):
+            with open(path, "rb") as fh:
+                fh.seek(-1, 2)
+                if fh.read() != b"\n":
+                    bad.append(f"{f} does not end with a line break")
+    if [m["date"] for m in lines] != sorted({m["date"] for m in lines}):
+        bad.append("manifest days out of order or repeated")
     events = defaultdict(list)
     try:
         with open(os.path.join(hdir, "events.jsonl"), encoding="utf-8") as f:
@@ -273,8 +359,11 @@ def _verify(hdir):
             with gzip.open(p, "rb") as f:
                 body = f.read()
             h = hashlib.sha256(body).hexdigest()
-            if len(json.loads(body).get("servers", {})) != m.get("servers"):
+            doc = json.loads(body)
+            if len(doc.get("servers", {})) != m.get("servers"):
                 bad.append(f"{m['date']}: server count differs")
+            if doc.get("date") != m["date"] or doc.get("rules") != m.get("rules"):
+                bad.append(f"{m['date']}: day or rules differ from the snapshot")  # rules is outside the chain hash
         except FileNotFoundError:
             bad.append(f"{m['date']}: snapshot missing")
             h = None

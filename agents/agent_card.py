@@ -46,7 +46,8 @@ def by_id(signals):
         if i:  # the id always comes from the card URL under the current rule, never from a stored value
             groups.setdefault(i, []).append(dict(s, id=i))
     out = {}
-    newest = lambda s: (s.get("checked_at") or "", json.dumps(s.get("card"), sort_keys=True))  # noqa: E731
+    # the newest reading wins; full ties are broken by the whole record, so the input order never matters
+    newest = lambda s: (s.get("checked_at") or "", json.dumps(s.get("card"), sort_keys=True), json.dumps(s, sort_keys=True, default=str))  # noqa: E731
     for i, g in groups.items():
         if len({s.get("url") for s in g}) == 1:  # one card found through several targets: the newest reading
             out[i] = max(g, key=newest)

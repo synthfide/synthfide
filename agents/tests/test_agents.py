@@ -57,6 +57,11 @@ def signals(card, **kw):
     return s
 
 
+def gone(url=CARD, at="2026-12-31T00:00:00Z", target="agent.example.com"):
+    """What agent_scan.merge writes when a card was not found twice in a row: the evidence a removal needs."""
+    return {"target": target, "status": 404, "attempted_at": at, "sources": [], "mcp": [], "gone_url": url}
+
+
 def other():
     return signals(v1_card(name="Other"), host="o.example.org", id="o.example.org", url="https://o.example.org/.well-known/agent-card.json")
 
@@ -201,7 +206,14 @@ class History(unittest.TestCase):
             s2 = signals(v1_card(name="Renamed"), reachable=False, attempted_at="2026-12-02T03:00:00Z")
             AH.update(d, {"h": s2}, "2026-12-02")
             self.assertEqual(AH.update(d, {"h": s2}, "2026-12-02"), {"date": "2026-12-02", "skipped": True})
-            AH.update(d, {"o": other()}, "2026-12-03")
+            AH.update(d, {"o": other()}, "2026-12-03")  # no reading of this card today: no removal
+            self.assertEqual(AH.H.verify(d), [])
+            self.assertNotIn("card_removed", [json.loads(l)["type"] for l in open(os.path.join(d, "events.jsonl"))])
+            shutil.rmtree(d)
+            d = tempfile.mkdtemp()
+            AH.update(d, {"h": s}, "2026-12-01")
+            AH.update(d, {"h": s2}, "2026-12-02")
+            AH.update(d, {"o": other(), "h": gone(at="2026-12-03T03:00:00Z")}, "2026-12-03")
             self.assertEqual(AH.H.verify(d), [])
             ev = [json.loads(l)["type"] for l in open(os.path.join(d, "events.jsonl")) if json.loads(l)["agent"] == "agent.example.com"]
             self.assertEqual(ev, ["first_seen", "name_changed", "unreachable", "card_removed"])
@@ -367,7 +379,7 @@ class Review2(unittest.TestCase):
             b = {"network": "eip155:8453", "address": "0x" + "b" * 40}
             s1 = signals(v1_card(), claims={"https://example.com/.well-known/synthfide.json": {"agents": [CARD], "payees": [a]}}, attempted_at="2026-12-01T01:00:00Z")
             AH.update(d, {"h": s1}, "2026-12-01")
-            AH.update(d, {"o": other()}, "2026-12-02")
+            AH.update(d, {"o": other(), "h": gone(at="2026-12-02T01:00:00Z")}, "2026-12-02")
             s3 = signals(v1_card(), claims={"https://example.com/.well-known/synthfide.json": {"agents": [CARD], "payees": [b]}}, attempted_at="2026-12-03T01:00:00Z")
             AH.update(d, {"h": s3, "o": other()}, "2026-12-03")
             types = [json.loads(l)["type"] for l in open(os.path.join(d, "events.jsonl")) if json.loads(l)["agent"] == "agent.example.com"]
@@ -488,7 +500,8 @@ class Review3(unittest.TestCase):
             many = {str(i): signals(v1_card(), id=f"a{i}.example.com", url=f"https://a{i}.example.com/.well-known/agent-card.json") for i in range(20)}
             AH.update(d, many, "2026-12-01")
             with self.assertRaises(SystemExit):
-                AH.update(d, {"0": many["0"]}, "2026-12-02")
+                AH.update(d, dict({"0": many["0"]}, **{str(i): gone(f"https://a{i}.example.com/.well-known/agent-card.json", target=f"a{i}.example.com")
+                                                      for i in range(1, 20)}), "2026-12-02")
         finally:
             shutil.rmtree(d)
 
@@ -636,7 +649,7 @@ class Review5(unittest.TestCase):
         try:
             old = "https://agent.example.com/.well-known/agent.json"
             AH.update(d, {"h": signals(v1_card(), url=old, attempted_at="2026-12-01T01:00:00Z"), "o": other()}, "2026-12-01")
-            AH.update(d, {"o": other()}, "2026-12-02")
+            AH.update(d, {"o": other(), "h": gone(old, at="2026-12-02T01:00:00Z")}, "2026-12-02")
             AH.update(d, {"h": signals(v1_card(), attempted_at="2026-12-03T01:00:00Z"), "o": other()}, "2026-12-03")
             c = AH.context(d, "2026-12-03")["agent.example.com"]
             self.assertEqual((c["first_seen"], c["current_since"], c["last_change"], len(c["events"])),

@@ -148,7 +148,7 @@
   "why": {
    "Ids.test_agent_id_shared_vectors": "AssertionError: 'x.com' != None : https://x.com..",
    "Ids.test_random_vectors_file_is_current": "AssertionError: Lists differ: [['HT[17353 chars]on', None], ['HTTPS://x.com..json', None], ['H[117127 chars]one]] != [['HT[17353 chars]on', 'x.com/--~7a1675e500'], ['HTTPS://x.",
-   "ts:matches the site build on every shared case": "AssertionError: https:///x.com/a.json: expected 'x.com/x.com/a' to be null // Object.is equality\n    at /tmp/tmptdl607bl/mcp-server/test/agents.test.ts:25:64\n  "
+   "ts:matches the site build on every shared case": "AssertionError: https:///x.com/a.json: expected 'x.com/x.com/a' to be null // Object.is equality\n    at /tmp/tmptocu_g_h/mcp-server/test/agents.test.ts:25:64\n  "
   }
  },
  "G4-03": {
@@ -242,7 +242,7 @@
    "before": "c3d8d83"
   },
   "why": {
-   "ts:refuses URLs that the two parsers could read differently": "AssertionError: https:///x.com/a.json: expected 'x.com/x.com/a' to be null\n    at /tmp/tmpcsqhb3qz/mcp-server/test/agents.test.ts:35:137\n    at file:///home/use"
+   "ts:refuses URLs that the two parsers could read differently": "AssertionError: https:///x.com/a.json: expected 'x.com/x.com/a' to be null\n    at /tmp/tmpubxfa9pb/mcp-server/test/agents.test.ts:35:137\n    at file:///home/use"
   }
  },
  "G5-04": {
@@ -269,10 +269,10 @@
    "Interrupted.test_every_stopping_point_recovers_to_the_same_bytes": "pass"
   },
   "replay": {
-   "before": "c3d8d83"
+   "bug put back": true
   },
   "why": {
-   "Interrupted.test_every_stopping_point_recovers_to_the_same_bytes": "AssertionError: Stop not raised"
+   "Interrupted.test_every_stopping_point_recovers_to_the_same_bytes": "AssertionError: the run after an interrupted write stopped: history does not verify: a write was stopped partway (pending.json): run the history update to roll it back"
   }
  },
  "G5-06": {
@@ -304,7 +304,7 @@
    "bug put back": true
   },
   "why": {
-   "ts:draws do not repeat": "AssertionError: expected 15824 to be greater than 19990\n    at /tmp/tmp81q6wg74/mcp-server/test/agents.test.ts:208:23\n    at file:///home/user/repo/mcp-server/n"
+   "ts:draws do not repeat": "AssertionError: expected 15824 to be greater than 19990\n    at /tmp/tmpj31h_rhn/mcp-server/test/agents.test.ts:208:23\n    at file:///home/user/repo/mcp-server/n"
   }
  },
  "G6-01": {
@@ -331,10 +331,10 @@
    "Interrupted.test_every_stopping_point_recovers_to_the_same_bytes": "pass"
   },
   "replay": {
-   "before": "4bb02e9"
+   "bug put back": true
   },
   "why": {
-   "Interrupted.test_every_stopping_point_recovers_to_the_same_bytes": "AssertionError: Stop not raised"
+   "Interrupted.test_every_stopping_point_recovers_to_the_same_bytes": "AssertionError: the run after an interrupted write stopped: history does not verify: a write was stopped partway (pending.json): run the history update to roll it back"
   }
  },
  "G6-03": {
@@ -394,7 +394,7 @@
    "before": "4bb02e9"
   },
   "why": {
-   "Order.test_scan_order_never_changes_the_history": "AssertionError: 'Old' != 'New'"
+   "Order.test_scan_order_never_changes_the_history": "AssertionError: {'lat[5859 chars]-17T02:00:00Z\",\"card_sha256\":\"2310c40423e693c4[10267 chars]}}}'} != {'lat[5859 chars]-17T01:00:00Z\",\"card_sha256\":\"2310c40423e693c4[10259 chars"
   }
  },
  "G6-07": {
@@ -444,9 +444,102 @@
    "SignatureMatrix.test_every_algorithm": "AssertionError: Lists differ: ['ES2[33 chars] 'EdDSA', 'PS256', 'PS384', 'RS256', 'RS384', 'RS512'] != ['ES2[33 chars] 'EdDSA', 'PS256', 'PS384', 'PS512', 'RS256', 'RS384', 'RS"
   }
  },
+ "G7-01": {
+  "before": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "pass"
+  },
+  "replay": {
+   "before": "c18857a"
+  },
+  "why": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "AssertionError: Lists differ: ['manifest.jsonl cut back to before 2026-1[104 chars]ved'] != []"
+  }
+ },
+ "G7-02": {
+  "before": {
+   "Evidence.test_a_card_is_recorded_removed_only_with_a_reading_that_shows_it_gone": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Evidence.test_a_card_is_recorded_removed_only_with_a_reading_that_shows_it_gone": "pass"
+  },
+  "replay": {
+   "before": "c18857a"
+  },
+  "why": {
+   "Evidence.test_a_card_is_recorded_removed_only_with_a_reading_that_shows_it_gone": "AssertionError: Lists differ: ['a1.example.org', 'a2.example.org', 'a3.example.org'] != []"
+  }
+ },
+ "G7-03": {
+  "before": {
+   "Order.test_scan_order_never_changes_the_history": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Order.test_scan_order_never_changes_the_history": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Order.test_scan_order_never_changes_the_history": "AssertionError: {'lat[6801 chars]-17T02:00:00Z\",\"card_sha256\":\"2310c40423e693c4[10955 chars]}}}'} != {'lat[6801 chars]-17T01:00:00Z\",\"card_sha256\":\"2310c40423e693c4[10947 chars"
+  }
+ },
+ "G7-04": {
+  "before": {
+   "SiteCopy.test_only_a_complete_build_reaches_the_site": "fail"
+  },
+  "caught": true,
+  "now": {
+   "SiteCopy.test_only_a_complete_build_reaches_the_site": "pass"
+  },
+  "replay": {
+   "before": "c18857a"
+  },
+  "why": {
+   "SiteCopy.test_only_a_complete_build_reaches_the_site": "AssertionError: [] == [] : ('agents/api/o.example.org.json', 1)"
+  }
+ },
+ "G7-05": {
+  "before": {
+   "HttpLayer.test_an_answer_cut_off_or_a_retry_that_times_out_is_not_silence": "fail"
+  },
+  "caught": true,
+  "now": {
+   "HttpLayer.test_an_answer_cut_off_or_a_retry_that_times_out_is_not_silence": "pass"
+  },
+  "replay": {
+   "before": "c18857a"
+  },
+  "why": {
+   "HttpLayer.test_an_answer_cut_off_or_a_retry_that_times_out_is_not_silence": "AssertionError: Tuples differ: (None, 0) != ('https://agent.example.com/.well-known/agent.json', 200)"
+  }
+ },
+ "G7-06": {
+  "before": {
+   "Interrupted.test_a_changed_finished_day_is_never_repaired": "fail",
+   "Interrupted.test_every_history_writer_checks_first": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_a_changed_finished_day_is_never_repaired": "pass",
+   "Interrupted.test_every_history_writer_checks_first": "pass"
+  },
+  "replay": {
+   "before": "c18857a"
+  },
+  "why": {
+   "Interrupted.test_a_changed_finished_day_is_never_repaired": "AssertionError: SystemExit not raised",
+   "Interrupted.test_every_history_writer_checks_first": "AssertionError: '    last = prepare(hdir)\\n' not found in '\"\"\"Daily history of every scored server (kept on the mcp-data branch).\\n\\nLayout under the history directory:\\n  snap"
+  }
+ },
  "R1-01": {
   "before": {
-   "ts:a domain means its site; a card URL means exactly that card": "fail",
+   "ts:a domain means its site; a card URL means exactly that card": "error",
    "ts:never uses the site profile for another card on the same host": "fail"
   },
   "caught": true,
@@ -458,7 +551,6 @@
    "before": "221f0b4"
   },
   "why": {
-   "ts:a domain means its site; a card URL means exactly that card": "TypeError: (0 , __vite_ssr_import_6__.lookupId) is not a function\n    at /tmp/tmp2xlxp5xx/mcp-server/test/agents.test.ts:52:12\n    at file:///home/user/repo/mcp",
    "ts:never uses the site profile for another card on the same host": "AssertionError: expected { status: 'no_known_issue', …(6) } to match object { status: 'unknown', …(1) }\n(16 matching properties omitted from actual)\n    at Prox"
   }
  },
@@ -479,7 +571,7 @@
   },
   "why": {
    "ts:a payee without a network is never matched": "AssertionError: expected { status: 'no_known_issue', …(2) } to match object { status: 'review', …(1) }\n(1 matching property omitted from actual)\n    at Proxy.<a",
-   "ts:only eip155 addresses change case; the network never does; bad input is null": "AssertionError: expected 'eip155:8453|0xabcdef00000000000000000…' to be null\n    at /tmp/tmp2xlxp5xx/mcp-server/test/agents.test.ts:63:44\n    at file:///home/us"
+   "ts:only eip155 addresses change case; the network never does; bad input is null": "AssertionError: expected 'eip155:8453|0xabcdef00000000000000000…' to be null\n    at /tmp/tmp_n16au5x/mcp-server/test/agents.test.ts:63:44\n    at file:///home/us"
   }
  },
  "R1-03": {
@@ -548,7 +640,7 @@
  },
  "R1-07": {
   "before": {
-   "Review3.test_one_record_per_id": "error",
+   "Review3.test_one_record_per_id": "fail",
    "ts:different card URLs never share an id": "fail"
   },
   "caught": true,
@@ -557,16 +649,17 @@
    "ts:different card URLs never share an id": "pass"
   },
   "replay": {
-   "before": "221f0b4"
+   "bug put back": true
   },
   "why": {
-   "ts:different card URLs never share an id": "TypeError: (0 , __vite_ssr_import_6__.agentId) is not a function\n    at /tmp/tmp2xlxp5xx/mcp-server/test/agents.test.ts:38:12\n    at file:///home/user/repo/mcp-"
+   "Review3.test_one_record_per_id": "AssertionError: Lists differ: [] != ['x.com/p', 'x.com/q']",
+   "ts:different card URLs never share an id": "AssertionError: expected 'x.com/a-b' not to be 'x.com/a-b' // Object.is equality\n    at /tmp/tmpb079f6bd/mcp-server/test/agents.test.ts:38:51\n    at file:///hom"
   }
  },
  "R1-09": {
   "before": {
-   "Regressions.test_build_never_writes_outside_its_folders": "error",
-   "ts:reads only synthfide.com and puts the status first": "fail"
+   "Regressions.test_build_never_writes_outside_its_folders": "fail",
+   "ts:reads only synthfide.com and puts the status first": "pass"
   },
   "caught": true,
   "now": {
@@ -574,10 +667,10 @@
    "ts:reads only synthfide.com and puts the status first": "pass"
   },
   "replay": {
-   "before": "221f0b4"
+   "bug put back": true
   },
   "why": {
-   "ts:reads only synthfide.com and puts the status first": "AssertionError: expected undefined to deeply equal [ Array(1) ]\n    at /tmp/tmp2xlxp5xx/mcp-server/test/agents.test.ts:272:53\n    at process.processTicksAndReje"
+   "Regressions.test_build_never_writes_outside_its_folders": "AssertionError: <re.Match object; span=(0, 6), match='../etc'> is not None"
   }
  },
  "R1-10": {
@@ -664,7 +757,7 @@
    "before": "221f0b4"
   },
   "why": {
-   "ts:future, unsigned-key, format and history gaps": "AssertionError: expected 'no_known_issue' to be 'unknown' // Object.is equality\n    at /tmp/tmp2xlxp5xx/mcp-server/test/agents.test.ts:127:87\n    at file:///hom",
+   "ts:future, unsigned-key, format and history gaps": "AssertionError: expected 'no_known_issue' to be 'unknown' // Object.is equality\n    at /tmp/tmp_n16au5x/mcp-server/test/agents.test.ts:127:87\n    at file:///hom",
    "ts:strict actions need complete format checks and real dates": "AssertionError: expected { status: 'no_known_issue', …(2) } to match object { status: 'no_known_issue', …(1) }\n(1 matching property omitted from actual)\n    at "
   }
  },
@@ -714,7 +807,7 @@
    "before": "221f0b4"
   },
   "why": {
-   "History.test_chain_and_events": "AssertionError: SystemExit not raised"
+   "History.test_chain_and_events": "AssertionError: 'card_removed' unexpectedly found in ['first_seen', 'name_changed', 'unreachable', 'first_seen', 'card_removed']"
   }
  },
  "R1-18": {
@@ -773,11 +866,11 @@
    "ts:reads only synthfide.com and puts the status first": "pass"
   },
   "replay": {
-   "before": "221f0b4"
+   "bug put back": true
   },
   "why": {
-   "ts:names from cards are made safe for one line": "TypeError: (0 , __vite_ssr_import_6__.safeName) is not a function\n    at /tmp/tmp2xlxp5xx/mcp-server/test/agents.test.ts:150:12\n    at file:///home/user/repo/mc",
-   "ts:reads only synthfide.com and puts the status first": "AssertionError: expected undefined to deeply equal [ Array(1) ]\n    at /tmp/tmp2xlxp5xx/mcp-server/test/agents.test.ts:272:53\n    at process.processTicksAndReje"
+   "ts:names from cards are made safe for one line": "AssertionError: expected 'Evil\\n\\u202estatus: no_known_issue' to be 'Evil status: no_known_issue' // Object.is equality\n    at /tmp/tmpmawfza1r/mcp-server/test/",
+   "ts:reads only synthfide.com and puts the status first": "AssertionError: expected [ Array(2) ] to deeply equal [ 'status: no_known_issue', …(1) ]\n    at /tmp/tmpmawfza1r/mcp-server/test/agents.test.ts:273:55\n    at pr"
   }
  },
  "R1-24": {
@@ -807,7 +900,7 @@
    "before": "68214f5"
   },
   "why": {
-   "ts:different card URLs never share an id": "AssertionError: expected 'x.com/a-b' not to be 'x.com/a-b' // Object.is equality\n    at /tmp/tmprkvmt1s9/mcp-server/test/agents.test.ts:38:51\n    at file:///hom"
+   "ts:different card URLs never share an id": "AssertionError: expected 'x.com/a-b' not to be 'x.com/a-b' // Object.is equality\n    at /tmp/tmp2etusabh/mcp-server/test/agents.test.ts:38:51\n    at file:///hom"
   }
  },
  "R2-02": {
@@ -854,7 +947,7 @@
    "before": "68214f5"
   },
   "why": {
-   "History.test_chain_and_events": "AssertionError: SystemExit not raised",
+   "History.test_chain_and_events": "AssertionError: 'card_removed' unexpectedly found in ['first_seen', 'name_changed', 'unreachable', 'first_seen', 'card_removed']",
    "Review3.test_mass_disappearance_never_written": "AssertionError: SystemExit not raised"
   }
  },
@@ -912,8 +1005,8 @@
    "before": "68214f5"
   },
   "why": {
-   "ts:future, unsigned-key, format and history gaps": "AssertionError: expected 'no_known_issue' to be 'review' // Object.is equality\n    at /tmp/tmprkvmt1s9/mcp-server/test/agents.test.ts:130:60\n    at file:///home",
-   "ts:stale data is unknown, never compared against old payees": "AssertionError: expected 'mismatch' to be 'unknown' // Object.is equality\n    at /tmp/tmprkvmt1s9/mcp-server/test/agents.test.ts:98:22\n    at file:///home/user/"
+   "ts:future, unsigned-key, format and history gaps": "AssertionError: expected 'no_known_issue' to be 'review' // Object.is equality\n    at /tmp/tmp2etusabh/mcp-server/test/agents.test.ts:130:60\n    at file:///home",
+   "ts:stale data is unknown, never compared against old payees": "AssertionError: expected 'mismatch' to be 'unknown' // Object.is equality\n    at /tmp/tmp2etusabh/mcp-server/test/agents.test.ts:98:22\n    at file:///home/user/"
   }
  },
  "R2-08": {
@@ -946,7 +1039,7 @@
   },
   "why": {
    "Review4.test_percent_encoded_reserved_characters_keep_cards_apart": "AssertionError: 'x.com/a-b~f41e18a300' == 'x.com/a-b~f41e18a300'",
-   "ts:different card URLs never share an id": "AssertionError: expected 'x.com/a-b~f41e18a300' not to be 'x.com/a-b~f41e18a300' // Object.is equality\n    at /tmp/tmpn0mx9tqq/mcp-server/test/agents.test.ts:39"
+   "ts:different card URLs never share an id": "AssertionError: expected 'x.com/a-b~f41e18a300' not to be 'x.com/a-b~f41e18a300' // Object.is equality\n    at /tmp/tmp3c7cl9au/mcp-server/test/agents.test.ts:39"
   }
  },
  "R3-02": {

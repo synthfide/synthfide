@@ -9,7 +9,7 @@ the old code, proves nothing either way.
 
 Python tests run one by one under a structured unittest result; "ts:" tests run with vitest against the old
 mcp-server/src. --write stores the evidence in agents/tests/replay.json; without it the results are checked."""
-import json, os, shutil, subprocess, sys, tempfile
+import json, os, re, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
@@ -20,16 +20,25 @@ import json, os, sys, traceback, unittest
 sys.path[:0] = [os.getcwd()]
 name, code_dirs = sys.argv[1], sys.argv[2:]
 out = {"run": 0, "failures": 0, "errors": [], "skipped": 0, "expected_failures": 0, "unexpected_successes": 0, "summary": ""}
+def method(test):
+    return getattr(getattr(test, "test_case", test), "_testMethodName", None)
 class R(unittest.TestResult):
     def addError(self, test, err):
         super().addError(test, err)
-        frames = [os.path.realpath(f.filename) for f in traceback.extract_tb(err[2])]
-        mine = [f for f in frames if any(f.startswith(d + os.sep) for d in code_dirs)]
+        tb = traceback.extract_tb(err[2])
+        mine = [f for f in tb if any(os.path.realpath(f.filename).startswith(d + os.sep) for d in code_dirs)]
         tests = os.path.realpath(os.getcwd()) + os.sep  # the innermost frame of ours must be code under test, not a test
-        out["errors"].append({"type": err[0].__name__, "in_code": bool(mine) and not mine[-1].startswith(tests), "test": type(test).__name__})
+        inner = mine[-1] if mine else None
+        out["errors"].append({"type": err[0].__name__, "function": inner.name if inner else None,
+                              "in_code": bool(inner) and not os.path.realpath(inner.filename).startswith(tests),
+                              "in_test": any(f.name == method(test) for f in tb), "test": type(test).__name__})
         out["summary"] = out["summary"] or f"{err[0].__name__}: {str(err[1])[:160]}"
     def addFailure(self, test, err):
         super().addFailure(test, err)
+        if not any(f.name == method(test) for f in traceback.extract_tb(err[2])):
+            # an assertion outside the test method (setUp, a fixture) says nothing about the bug
+            out["errors"].append({"type": "FailureOutsideTest", "function": None, "in_code": False, "in_test": False, "test": "setup"})
+            return
         out["failures"] += 1
         out["summary"] = out["summary"] or f"{err[0].__name__}: {str(err[1]).splitlines()[0][:160] if str(err[1]) else ''}"
     def addSubTest(self, test, sub, err):
@@ -101,7 +110,10 @@ def run(d, name, crash=None):
         if not res:
             return "error", "test did not run: " + " ".join(f.get("message", "")[:160] for f in rep["testResults"])
         st = {t["status"] for t in res}
-        msg = " ".join(m[:160] for t in res for m in t.get("failureMessages", []))[:200]
+        msgs = [m for t in res for m in t.get("failureMessages", [])]
+        msg = " ".join(m[:160] for m in msgs)[:200]
+        if any(re.match(r"(TypeError|ReferenceError|SyntaxError|Error: Cannot find)", m) for m in msgs):
+            return "error", msg  # the test could not run on that code (a missing function, a broken import)
         return ("pass" if st == {"passed"} else "fail" if "failed" in st else "skipped"), msg
     cls, meth = name.split(".")
     code = [os.path.realpath(os.path.join(d, x)) for x in ("agents", "mcp-score")]
@@ -117,11 +129,15 @@ def run(d, name, crash=None):
         break
     else:
         return "error", "test not found or cannot be imported"
+    pairs = [tuple(c) for c in (crash if crash and isinstance(crash[0], list) else [crash] if crash else [])]
+    declared = lambda e: (e["type"], e["function"]) in pairs and e["in_code"] and e["in_test"]  # noqa: E731  the named crash, in the named function
+    other = [e for e in o["errors"] if not declared(e)]
+    if other:
+        return "error", o["summary"]  # anything that kept a test from running as written: no evidence either way
     if o["failures"]:
         return "fail", o["summary"]
     if o["errors"]:
-        hit = crash and any(e["type"] == crash and e["in_code"] for e in o["errors"])
-        return ("crash" if hit else "error"), o["summary"]
+        return "crash", o["summary"]
     if o["run"] == 0 or o["skipped"] or o["expected_failures"] or o["unexpected_successes"]:
         return "skipped", ""
     return "pass", ""

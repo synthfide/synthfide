@@ -34,7 +34,7 @@ def snapshot(signals, registrable=C.registrable, failed=None):
             if failed is not None:
                 failed.append(s["id"])
             continue
-        rec.update(rules=S.RULES_VERSION, score=ev["score"], status=ev["status"],
+        rec.update(rules=S.RULES_VERSION, score=ev["score"], status=ev["status"], target=s.get("target"),
                    reachable=s.get("reachable"), checked_at=s.get("checked_at"), attempted_at=s.get("attempted_at"))
         out[s["id"]] = rec
     return out
@@ -91,18 +91,25 @@ def diff(prev, cur, date, gone=None):
     return ev
 
 
+def removal_evidence(signals, rec):
+    """True only when today's signals show this card gone: its target was read after the card's last reading
+    and either found no card twice in a row (agent_scan.merge then records the URL as gone_url) or found a
+    card at another URL. Anything else, including a target missing from the signals, is no evidence."""
+    url, since = rec.get("url"), rec.get("attempted_at") or rec.get("checked_at") or ""
+    for s in signals.values():
+        if not isinstance(s, dict) or not url or (s.get("attempted_at") or "") <= since:
+            continue
+        if s.get("gone_url") == url and not s.get("card"):
+            return True
+        if rec.get("target") and s.get("target") == rec["target"] and s.get("card") and s.get("url") != url:
+            return True
+    return False
+
+
 def update(hdir, signals, date=None, registrable=C.registrable):
     date = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    undone = H.recover(hdir)  # a day whose write stopped partway is rolled back, then everything must verify
-    if undone:
-        print("recovered:", "; ".join(undone), file=sys.stderr)
-    if os.path.exists(os.path.join(hdir, "manifest.jsonl")) or H.leftovers(hdir):
-        bad = H.verify(hdir)
-        if bad:  # never extend a history that no longer verifies
-            raise SystemExit("history does not verify: " + "; ".join(bad[:5]))
+    last = H.prepare(hdir)  # an unfinished write is rolled back, then the whole history must verify
     os.makedirs(os.path.join(hdir, "snapshots"), exist_ok=True)
-    man = os.path.join(hdir, "manifest.jsonl")
-    last = H._last_line(man)
     if last and last["date"] >= date:
         return {"date": date, "skipped": True}
     failed = []
@@ -111,9 +118,14 @@ def update(hdir, signals, date=None, registrable=C.registrable):
     for n in failed:  # a record we could not build today keeps yesterday's: no change, no removal
         if n in prev:
             cur[n] = prev[n]
-    if prev and (not cur or (len(prev) - len(cur) > 5 and len(cur) < len(prev) * MIN_KEPT)):
+    if prev and not cur:
+        raise SystemExit("no agents in this scan: history not extended")
+    removed = [n for n in prev if n not in cur and removal_evidence(signals, prev[n])]
+    for n in set(prev) - set(cur) - set(removed):  # no reading today shows it gone (not scanned yet, signals lost): kept
+        cur[n] = prev[n]
+    if len(removed) > 5 and len(prev) - len(removed) < len(prev) * MIN_KEPT:
         # removal needs two misses in a row per card, so losing this many in one day means the scan failed
-        raise SystemExit(f"only {len(cur)} of {len(prev)} agents in this scan: history not extended")
+        raise SystemExit(f"{len(removed)} of {len(prev)} agents gone in one scan: history not extended")
     gone = removed_ids(hdir)
     for n, c in cur.items():  # remember the last value that was determined, so unknown-then-new is still a change
         p = prev.get(n) or gone.get(n) or {}

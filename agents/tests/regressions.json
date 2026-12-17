@@ -32,7 +32,10 @@
 "\"en\": en.format(x=\", \".join(miss[:5])), \"zh\": zh.format(x=\"、\".join(miss[:5]))"
 ]
 ],
-"crash": "KeyError"
+"crash": [
+"KeyError",
+"tips_for"
+]
 }
 },
 {
@@ -225,7 +228,18 @@
 "Review3.test_one_record_per_id"
 ],
 "replay": {
-"before": "221f0b4"
+"mutate": [
+[
+"agents/agent_card.py",
+"i = agent_id(s.get(\"url\")) if isinstance(s, dict) and s.get(\"card\") else None",
+"i = (s.get(\"id\") or agent_id(s.get(\"url\"))) if isinstance(s, dict) and s.get(\"card\") else None"
+],
+[
+"mcp-server/src/agents.ts",
+"parts[parts.length - 1] += \"~\" + createHash(\"sha256\").update(raw, \"utf8\").digest(\"hex\").slice(0, 10);",
+"parts[parts.length - 1] += \"\";"
+]
+]
 }
 },
 {
@@ -237,7 +251,13 @@
 "ts:reads only synthfide.com and puts the status first"
 ],
 "replay": {
-"before": "221f0b4"
+"mutate": [
+[
+"agents/site_check.py",
+"ID_RE = re.compile(r\"^(?!.*(^|/)\\.\\.?(/|$))[a-z0-9-]+(\\.[a-z0-9-]+)+(/[A-Za-z0-9._~-]+)*$\")",
+"ID_RE = re.compile(r\"^.+$\")"
+]
+]
 }
 },
 {
@@ -377,7 +397,13 @@
 "ts:reads only synthfide.com and puts the status first"
 ],
 "replay": {
-"before": "221f0b4"
+"mutate": [
+[
+"mcp-server/src/agents.ts",
+"const t = String(s ?? \"\").replace(/[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff]/g, \" \").replace(/\\s+/g, \" \").trim();",
+"const t = String(s ?? \"\");"
+]
+]
 }
 },
 {
@@ -720,7 +746,10 @@
 ],
 "replay": {
 "before": "c3d8d83",
-"crash": "ValueError"
+"crash": [
+"ValueError",
+"jcs"
+]
 }
 },
 {
@@ -770,7 +799,13 @@
 "Interrupted.test_every_stopping_point_recovers_to_the_same_bytes"
 ],
 "replay": {
-"before": "c3d8d83"
+"mutate": [
+[
+"mcp-score/history.py",
+"    undone = recover(hdir)\n",
+"    undone = []\n"
+]
+]
 }
 },
 {
@@ -781,7 +816,17 @@
 "Interrupted.test_a_changed_finished_day_is_never_repaired"
 ],
 "replay": {
-"before": "c3d8d83"
+"before": "c3d8d83",
+"crash": [
+[
+"JSONDecodeError",
+"verify"
+],
+[
+"KeyError",
+"verify"
+]
+]
 }
 },
 {
@@ -821,7 +866,13 @@
 "Interrupted.test_every_stopping_point_recovers_to_the_same_bytes"
 ],
 "replay": {
-"before": "4bb02e9"
+"mutate": [
+[
+"mcp-score/history.py",
+"    undone = recover(hdir)\n",
+"    undone = recover(hdir) if os.path.exists(os.path.join(hdir, \"manifest.jsonl\")) else []\n"
+]
+]
 }
 },
 {
@@ -912,6 +963,85 @@
 "\"PS256\": (\"RSA\", None, None), \"PS384\": (\"RSA\", None, None),"
 ]
 ]
+}
+},
+{
+"id": "G7-01",
+"found": "pre-launch gate review 4",
+"bug": "recover() trusted any pending record with a date: one without sizes deleted manifest, events and latest; one naming a finished day deleted its snapshot",
+"tests": [
+"Interrupted.test_an_untrustworthy_pending_record_changes_nothing"
+],
+"replay": {
+"before": "c18857a",
+"crash": [
+[
+"TypeError",
+"recover"
+]
+]
+}
+},
+{
+"id": "G7-02",
+"found": "pre-launch gate review 4",
+"bug": "a scan cut short or lost signals recorded unread cards as removed, with no 404 or 410 behind them",
+"tests": [
+"Evidence.test_a_card_is_recorded_removed_only_with_a_reading_that_shows_it_gone"
+],
+"replay": {
+"before": "c18857a"
+}
+},
+{
+"id": "G7-03",
+"found": "pre-launch gate review 4",
+"bug": "two readings of one card at the same time with the same content kept whichever came first, so the history depended on the scan order",
+"tests": [
+"Order.test_scan_order_never_changes_the_history"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_card.py",
+", json.dumps(s, sort_keys=True, default=str))  # noqa: E731",
+")  # noqa: E731"
+]
+]
+}
+},
+{
+"id": "G7-04",
+"found": "pre-launch gate review 4",
+"bug": "the site check passed a build whose data files after the first, pages or shared files were cut short",
+"tests": [
+"SiteCopy.test_only_a_complete_build_reaches_the_site"
+],
+"replay": {
+"before": "c18857a"
+}
+},
+{
+"id": "G7-05",
+"found": "pre-launch gate review 4",
+"bug": "an answer cut off after its headers, or a retry that timed out after a 503, was read as no answer, so the second card path was never asked",
+"tests": [
+"HttpLayer.test_an_answer_cut_off_or_a_retry_that_times_out_is_not_silence"
+],
+"replay": {
+"before": "c18857a"
+}
+},
+{
+"id": "G7-06",
+"found": "pre-launch gate review 4",
+"bug": "verify accepted a manifest or events file without its last line break and a changed rules field; the MCP history was extended without verifying first",
+"tests": [
+"Interrupted.test_every_history_writer_checks_first",
+"Interrupted.test_a_changed_finished_day_is_never_repaired"
+],
+"replay": {
+"before": "c18857a"
 }
 }
 ]

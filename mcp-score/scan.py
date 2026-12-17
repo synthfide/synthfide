@@ -206,7 +206,8 @@ _opener = urllib.request.build_opener(_SafeRedirect, _PinnedHTTPSHandler)
 
 def http(url, method="GET", headers=None, limit=400_000, retries=2, data=None, timeout=None, raw=False):
     """Return (status, body). status 0 = unknown (network problem), 404 = not found (404 or 410), 403 = refused.
-    With raw=True any other HTTP error keeps its own code instead of 0, so 0 means only that no answer came."""
+    With raw=True a host that answered keeps the last status it sent (599 when the answer was cut off) instead
+    of 0, so 0 means only that no answer came at all."""
     key = (method, url, limit, raw, tuple(sorted((headers or {}).items())))  # everything that shapes the response
     with _lock:
         if data is None and key in _cache:
@@ -221,25 +222,28 @@ def http(url, method="GET", headers=None, limit=400_000, retries=2, data=None, t
         if not ok:
             return (403, b"")
     h = dict(UA, **(headers or {}))
-    res = (0, b"")
+    res, answered = (0, b""), None  # answered: the last HTTP status the host sent, even if nothing usable followed
     for i in range(retries + 1):
         try:
             req = urllib.request.Request(url, method=method, headers=h, data=data)
             with _opener.open(req, timeout=timeout or (30 if data else 25)) as r:
+                answered = 599  # headers arrived; if the body does not, the answer was cut off
                 res = (r.status, r.read(limit) if method != "HEAD" else b"")
             break
         except urllib.error.HTTPError as e:
+            answered = e.code
             if e.code in (404, 410):  # 451 (blocked for legal reasons) is not evidence that nothing is there
                 res = (404, b"")
                 break
             if e.code in (403, 429, 500, 502, 503, 504) and i < retries:
                 time.sleep(2 + 3 * i)
                 continue
-            res = (e.code, b"") if raw else res
             break
         except Exception:
             if i < retries:
                 time.sleep(1 + i)
+    if raw and res[0] == 0 and answered:
+        res = (answered, b"")  # the host did answer: 0 stays for no answer at all
     if data is None:
         with _lock:
             _cache[key] = res

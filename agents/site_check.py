@@ -6,32 +6,42 @@ ID_RE = re.compile(r"^(?!.*(^|/)\.\.?(/|$))[a-z0-9-]+(\.[a-z0-9-]+)+(/[A-Za-z0-9
 
 
 def check(out):
-    """Problems with a built agents folder (empty when it is complete): every agent in the index has its page
-    and its data, and the shared pages exist. The site job copies a restored build only when this is empty."""
+    """Problems with a built agents folder (empty when it is complete): the index lists at least one agent;
+    every listed agent's data parses and names that agent, and its page is a whole HTML document; the
+    shared pages are whole too. The site job copies a restored build only when this is empty."""
     base = os.path.join(out, "agents")
     try:
-        idx = json.load(open(os.path.join(base, "api", "index.json"), encoding="utf-8"))
-        ids = [a[0] for a in idx["agents"]]
+        with open(os.path.join(base, "api", "index.json"), encoding="utf-8") as f:
+            ids = [a[0] for a in json.load(f)["agents"]]
     except Exception as e:
         return [f"index unreadable ({type(e).__name__})"]
-    bad = [f for f in ("index.html", "verify/index.html", "agents.css") if not os.path.isfile(os.path.join(base, f))]
+    bad = [] if ids else ["index lists no agents"]
+
+    def whole_page(path):
+        try:
+            with open(path, "rb") as f:
+                text = f.read()
+        except OSError:
+            return False
+        return text.lstrip().lower().startswith(b"<!doctype html") and text.rstrip().lower().endswith(b"</html>")
+    for f in ("index.html", "verify/index.html"):
+        if not whole_page(os.path.join(base, f)):
+            bad.append("incomplete " + f)
+    if not os.path.isfile(os.path.join(base, "agents.css")) or not os.path.getsize(os.path.join(base, "agents.css")):
+        bad.append("missing agents.css")
     for i in ids:
         if not isinstance(i, str) or not ID_RE.match(i):
             bad.append(f"bad id {i!r}"[:80])
             continue
-        for f in (os.path.join(base, "api", i + ".json"), os.path.join(base, "a", i, "index.html")):
-            try:
-                if os.path.getsize(f) == 0:
-                    bad.append("empty " + f)
-            except OSError:
-                bad.append("missing " + f)
-    try:
-        for i in ids[:1]:
-            json.load(open(os.path.join(base, "api", i + ".json"), encoding="utf-8"))
-    except Exception:
-        bad.append("profile data unreadable")
+        try:
+            with open(os.path.join(base, "api", i + ".json"), encoding="utf-8") as f:
+                if json.load(f).get("id") != i:
+                    bad.append("data names another agent: " + i)
+        except Exception as e:
+            bad.append(f"data unreadable for {i} ({type(e).__name__})")
+        if not whole_page(os.path.join(base, "a", i, "index.html")):
+            bad.append("incomplete page for " + i)
     return bad
-
 
 
 if __name__ == "__main__":

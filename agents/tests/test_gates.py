@@ -12,7 +12,7 @@ import agent_score as S  # noqa: E402
 import agent_history as AH  # noqa: E402
 import agent_build as B  # noqa: E402
 import agent_scan as SC  # noqa: E402
-from test_agents import signals, v1_card, other, CARD, REG  # noqa: E402
+from test_agents import signals, v1_card, other, gone, CARD, REG  # noqa: E402
 
 from cryptography.hazmat.primitives import hashes  # noqa: E402
 from cryptography.hazmat.primitives.asymmetric import ec, ed25519, padding, rsa  # noqa: E402
@@ -228,11 +228,35 @@ class HttpLayer(unittest.TestCase):
     def answer(self, codes):
         import io, urllib.error
 
+        calls = {}
+
+        class Body:
+            def __init__(self, status, data):
+                self.status, self.data = status, data
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
+
+            def read(self, n=None):
+                if self.data is None:
+                    raise TimeoutError()  # headers came, the body did not
+                return self.data
+
         class Opener:
             def open(self, req, timeout=None):
-                c = codes[req.full_url.rsplit("/", 1)[-1]]
+                name = req.full_url.rsplit("/", 1)[-1]
+                seq = codes[name] if isinstance(codes[name], list) else [codes[name]]
+                c = seq[min(calls.setdefault(name, 0), len(seq) - 1)]
+                calls[name] += 1
                 if c == "timeout":
                     raise TimeoutError()
+                if c == "cut":
+                    return Body(200, None)
+                if c == 200:
+                    return Body(200, json.dumps(v1_card()).encode())
                 raise urllib.error.HTTPError(req.full_url, c, "x", {}, io.BytesIO(b""))
         SC.M._opener = Opener()
         SC.M._cache.clear()
@@ -248,6 +272,19 @@ class HttpLayer(unittest.TestCase):
                 self.assertEqual(st == 404, removed)
                 day = lambda prev: SC.merge(prev, {"status": st, "attempted_at": "2026-12-17T00:00:00Z", "sources": [], "mcp": [], "card": None})  # noqa: E731
                 self.assertEqual(not day(day(signals(v1_card()))).get("card"), removed)
+
+    def test_an_answer_cut_off_or_a_retry_that_times_out_is_not_silence(self):
+        for first in ("cut", [503, "timeout"], [429, "timeout"]):
+            with self.subTest(first=first):
+                self.answer({"agent-card.json": first, "agent.json": 200})
+                url, st, card = SC.fetch_card("agent.example.com")
+                self.assertEqual((url, st), ("https://agent.example.com/.well-known/agent.json", 200))
+
+    def test_the_mcp_score_reads_451_as_unknown_and_404_410_as_absent(self):
+        for code, want in ((451, 0), (404, 404), (410, 404), (403, 0), (503, 0), ("timeout", 0), ("cut", 0)):
+            self.answer({"x.json": code})
+            self.assertEqual(SC.M.http("https://example.com/x.json")[0], want, code)  # raw=False, as the MCP scan calls it
+            self.assertEqual(SC.M.get_json("https://example.com/x.json"), None if want == 404 else SC.M.UNKNOWN, code)
 
     def test_second_path_is_asked_unless_the_host_gave_no_answer(self):
         asked = []
@@ -279,6 +316,41 @@ class Sources(unittest.TestCase):
             shutil.rmtree(d)
 
 
+class Evidence(unittest.TestCase):
+    def test_a_card_is_recorded_removed_only_with_a_reading_that_shows_it_gone(self):
+        """Signals lost or a scan cut short leave cards unread: they are kept as they were. Only a target read
+        after the card's last reading that found no card twice in a row (or another card) records a removal."""
+        urls = {i: f"https://a{i}.example.org/.well-known/agent-card.json" for i in range(4)}
+        day1 = {f"a{i}.example.org": signals(v1_card(name=f"N{i}"), host=f"a{i}.example.org", target=f"a{i}.example.org", id=None, url=u,
+                                            attempted_at="2026-12-01T01:00:00Z") for i, u in urls.items()}
+        cases = {
+            "signals lost, one card read": ({"a0.example.org": dict(day1["a0.example.org"], attempted_at="2026-12-02T01:00:00Z")}, []),
+            "gone twice in a row": ({"a0.example.org": dict(day1["a0.example.org"], attempted_at="2026-12-02T01:00:00Z"),
+                                     "a1.example.org": gone(urls[1], "2026-12-02T01:00:00Z", "a1.example.org")}, ["a1.example.org"]),
+            "a gone mark older than the card's last reading": ({"a0.example.org": dict(day1["a0.example.org"], attempted_at="2026-12-02T01:00:00Z"),
+                                                                "a1.example.org": gone(urls[1], "2026-11-30T01:00:00Z", "a1.example.org")}, []),
+            "a gone mark for another URL": ({"a0.example.org": dict(day1["a0.example.org"], attempted_at="2026-12-02T01:00:00Z"),
+                                            "a1.example.org": gone("https://a1.example.org/x.json", "2026-12-02T01:00:00Z", "a1.example.org")}, []),
+        }
+        for what, (day2, want) in cases.items():
+            with self.subTest(what):
+                d = tempfile.mkdtemp()
+                try:
+                    AH.update(d, day1, "2026-12-01")
+                    AH.update(d, day2, "2026-12-02")
+                    ev = [json.loads(l) for l in open(os.path.join(d, "events.jsonl"))]
+                    self.assertEqual(sorted(e["agent"] for e in ev if e["type"] == "card_removed"), want)
+                    latest = AH.H._read_gz(os.path.join(d, "latest.json.gz"))
+                    self.assertEqual(sorted(latest), sorted(set(f"a{i}.example.org" for i in range(4)) - set(want)))
+                finally:
+                    shutil.rmtree(d)
+
+    def test_the_scan_marks_exactly_which_card_is_gone(self):
+        prev = dict(signals(v1_card()), misses=1)
+        s = SC.merge(prev, {"status": 404, "attempted_at": "2026-12-17T00:00:00Z", "sources": [], "mcp": [], "card": None})
+        self.assertEqual((s.get("card"), s.get("gone_url")), (None, CARD))
+
+
 class Order(unittest.TestCase):
     def test_scan_order_never_changes_the_history(self):
         """The same readings arriving in any order (and one card read through two targets) give
@@ -288,6 +360,9 @@ class Order(unittest.TestCase):
                                   url=f"https://a{i}.example.org/.well-known/agent-card.json")) for i in range(6)]
         recs += [("dup1", signals(v1_card(name="Old"), url=CARD, checked_at="2026-12-16T00:00:00Z")),
                  ("dup2", signals(v1_card(name="New"), url=CARD, checked_at="2026-12-17T00:00:00Z"))]
+        tie = "https://tie.example.org/.well-known/agent-card.json"  # same time, same card, different side readings
+        recs += [("tie1", signals(v1_card(), host="tie.example.org", url=tie, reachable=True, attempted_at="2026-12-17T01:00:00Z", docs=True)),
+                 ("tie2", signals(v1_card(), host="tie.example.org", url=tie, reachable=False, attempted_at="2026-12-17T02:00:00Z", docs="unknown"))]
         want = None
         for _ in range(8):
             rnd.shuffle(recs)
@@ -317,8 +392,19 @@ class SiteCopy(unittest.TestCase):
                 os.remove(p)
                 self.assertNotEqual(site_check.check(os.path.join(d, "out")), [], f)
                 open(p, "wb").write(raw)
-            open(os.path.join(d, "out", "agents/api/o.example.org.json"), "w").close()
+            for f, cut in (("agents/api/o.example.org.json", 1), ("agents/api/o.example.org.json", 0), ("agents/a/o.example.org/index.html", 40),
+                           ("agents/index.html", 30), ("agents/verify/index.html", 0), ("agents/agents.css", 0)):
+                p = os.path.join(d, "out", f)
+                raw = open(p, "rb").read()
+                open(p, "wb").write(raw[:cut])  # restored only in part
+                self.assertNotEqual(site_check.check(os.path.join(d, "out")), [], (f, cut))
+                open(p, "wb").write(raw)
+            p = os.path.join(d, "out", "agents/api/o.example.org.json")
+            raw = open(p, "rb").read()
+            open(p, "wb").write(raw.replace(b'"id": "o.example.org"', b'"id": "x.example.org"'))
             self.assertNotEqual(site_check.check(os.path.join(d, "out")), [])
+            open(p, "wb").write(raw)
+            self.assertEqual(site_check.check(os.path.join(d, "out")), [])
         finally:
             shutil.rmtree(d)
         wf = open(os.path.join(HERE, "..", "..", ".github", "workflows", "mcp-score.yml"), encoding="utf-8").read()
@@ -333,7 +419,10 @@ def files(d):
         for f in fs:
             p = os.path.join(root, f)
             raw = open(p, "rb").read()
-            out[os.path.relpath(p, d)] = gzip.decompress(raw) if f.endswith(".gz") else raw
+            try:
+                out[os.path.relpath(p, d)] = gzip.decompress(raw) if f.endswith(".gz") else raw
+            except (OSError, EOFError):
+                out[os.path.relpath(p, d)] = raw
     return out
 
 
@@ -410,11 +499,94 @@ class Interrupted(unittest.TestCase):
                             json.dump(self.day(n, "C"), open(sig, "w"))
                             with self.assertRaises(SystemExit):  # and is never built from
                                 B.main(sig, os.path.join(d, "out"), d)
-                        AH.update(d, self.day(n, "C"), f"2026-12-{n:02d}")
+                        try:
+                            AH.update(d, self.day(n, "C"), f"2026-12-{n:02d}")
+                        except SystemExit as e:
+                            self.fail(f"the run after an interrupted write stopped: {e}")
                         self.assertEqual(AH.H.verify(d), [])
                         self.assertEqual(files(d), want)
                     finally:
                         shutil.rmtree(d)
+
+    def test_recovery_itself_can_stop_and_run_again(self):
+        for undo in ("undo manifest.jsonl", "undo events.jsonl", "undo snapshot", "undo latest"):
+            with self.subTest(stop=undo):
+                d = self.stopped(self.base, 4, "events", "events.jsonl")
+                try:
+                    def stop(name):
+                        if name == undo:
+                            raise Stop()
+                    AH.H._step = stop
+                    try:
+                        AH.H.recover(d)
+                    except Stop:
+                        pass
+                    finally:
+                        AH.H._step = lambda name: None  # noqa: E731
+                    AH.update(d, self.day(4, "C"), "2026-12-04")
+                    self.assertEqual(files(d), self.want)
+                finally:
+                    shutil.rmtree(d)
+
+    def test_an_untrustworthy_pending_record_changes_nothing(self):
+        """A pending record that is incomplete, names a finished day, does not follow the last finished
+        day, claims sizes the files do not have, or has no intact copy of the previous latest: nothing is
+        changed, and both the history update and the build stop."""
+        def edit(**kw):
+            def f(d):
+                p = os.path.join(d, "pending.json")
+                pend = json.load(open(p))
+                pend.update(kw)
+                for k, v in list(pend.items()):
+                    if v == "DROP":
+                        del pend[k]
+                open(p, "w").write(json.dumps(pend))
+            return f
+
+        def bad_prev(d):
+            open(os.path.join(d, "latest.json.gz.prev"), "wb").write(b"x")
+            open(os.path.join(d, "latest.json.gz"), "wb").write(b"y")
+        cases = {
+            "only a date": lambda d: open(os.path.join(d, "pending.json"), "w").write('{"date": "2026-12-04"}'),
+            "sizes missing": edit(manifest_size="DROP", events_size="DROP"),
+            "a finished day": edit(date="2026-12-03"),
+            "another chain": edit(prev_chain="1" * 64),
+            "manifest longer than the file": edit(manifest_size=10 ** 9),
+            "manifest size inside a line": edit(manifest_size=5),
+            "events size as text": edit(events_size="12"),
+            "no copy of the previous latest": bad_prev,
+        }
+        for what, hurt in cases.items():
+            with self.subTest(pending=what):
+                d = self.stopped(self.base, 4, "events")
+                try:
+                    hurt(d)
+                    before = files(d)
+                    self.assertEqual(AH.H.recover(d), [])
+                    with self.assertRaises(SystemExit):
+                        AH.update(d, self.day(4, "C"), "2026-12-04")
+                    self.assertEqual(files(d), before)
+                    sig = os.path.join(tempfile.mkdtemp(), "sig.json")
+                    json.dump(self.day(4, "C"), open(sig, "w"))
+                    with self.assertRaises(SystemExit):
+                        B.main(sig, os.path.join(d, "out"), d)
+                finally:
+                    shutil.rmtree(d)
+
+    def test_every_history_writer_checks_first(self):
+        src = open(os.path.join(HERE, "..", "..", "mcp-score", "history.py"), encoding="utf-8").read()
+        self.assertIn("    last = prepare(hdir)\n", src)  # the MCP score's history
+        self.assertIn("last = H.prepare(hdir)", open(os.path.join(HERE, "..", "agent_history.py"), encoding="utf-8").read())
+        d = self.copy(self.base)
+        try:
+            p = os.path.join(d, "events.jsonl")
+            raw = open(p, "rb").read()
+            open(p, "wb").write(raw[:-1])
+            self.assertIn("events.jsonl does not end with a line break", AH.H.verify(d))
+            with self.assertRaises(SystemExit):
+                AH.H.prepare(d)
+        finally:
+            shutil.rmtree(d)
 
     def test_a_changed_finished_day_is_never_repaired(self):
         def lines(d, f):
@@ -435,6 +607,8 @@ class Interrupted(unittest.TestCase):
             "manifest field missing": lambda d: put(d, "manifest.jsonl", [b'{"date": "2026-12-01"}'] + lines(d, "manifest.jsonl")[1:]),
             "manifest removed": lambda d: os.remove(os.path.join(d, "manifest.jsonl")),
             "pending record damaged": lambda d: open(os.path.join(d, "pending.json"), "w").write("{"),
+            "rules changed in the manifest": lambda d: put(d, "manifest.jsonl", [lines(d, "manifest.jsonl")[0].replace(b'"rules": "', b'"rules": "x')] + lines(d, "manifest.jsonl")[1:]),
+            "manifest without its last line break": lambda d: put(d, "manifest.jsonl", lines(d, "manifest.jsonl")) or open(os.path.join(d, "manifest.jsonl"), "r+b").truncate(os.path.getsize(os.path.join(d, "manifest.jsonl")) - 1),
         }
         for what, hurt in damage.items():
             with self.subTest(damage=what):
