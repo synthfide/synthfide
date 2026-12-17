@@ -1,0 +1,5 @@
+# Agent Card locations to check every day, one per line: a domain (its /.well-known/agent-card.json is read)
+# or a full https URL of an Agent Card. Add yours by pull request. Listing an agent here adds nothing to its
+# score; it only makes sure the card is found.
+# 每行一个：域名（读取其 /.well-known/agent-card.json）或 Agent Card 的完整 https 地址。欢迎提 PR 加入。
+# 列在这里不会加分，只是确保卡片能被找到。

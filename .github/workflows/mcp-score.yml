@@ -85,6 +85,42 @@ jobs:
           git add history
           git diff --cached --quiet || git commit -qm "Daily history $(date -u +%F)"
           [ "$DRY" = "true" ] || git push -q origin mcp-data
+      # Agent profiles (synthfide.com/agents). A failed or slow agent scan never stops the MCP score:
+      # the scan is time-boxed and keeps yesterday's results; the build below only reads what exists.
+      - name: Restore agent signals
+        uses: actions/cache/restore@v4
+        with:
+          path: agents/data/agents.json
+          key: agent-signals-${{ github.run_id }}
+          restore-keys: agent-signals-
+      - name: Scan public agent cards (time-boxed)
+        continue-on-error: true
+        working-directory: agents
+        run: |
+          pip install -q cryptography
+          mkdir -p data
+          python agent_scan.py hosts ../mcp-score/data/registry.json seeds.txt data/hosts.json
+          python agent_scan.py signals data/hosts.json data/agents.json --budget-minutes ${{ (github.event_name == 'push' && '10') || '45' }}
+      - name: Save agent signals
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: agents/data/agents.json
+          key: agent-signals-${{ github.run_id }}
+      - name: Record agent identity history (kept on the mcp-data branch)
+        run: |
+          [ -f agents/data/agents.json ] || echo '{}' > agents/data/agents.json
+          python agents/agent_history.py ledger/agents/history agents/data/agents.json
+          python agents/agent_history.py verify ledger/agents/history
+          cd ledger
+          git add agents
+          git diff --cached --quiet || git commit -qm "Agent history $(date -u +%F)"
+          [ "$DRY" = "true" ] || git push -q origin mcp-data
+      - name: Build agent profiles
+        run: |
+          pip install -q cryptography
+          python -m unittest discover -s agents/tests
+          python agents/agent_build.py agents/data/agents.json _site --history ledger/agents/history --psl /tmp/psl.dat
       - name: Restore rendered cards
         uses: actions/cache/restore@v4
         with:
@@ -96,7 +132,7 @@ jobs:
       - name: Build site
         run: |
           mkdir -p _site
-          rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' ./ _site/
+          rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' --exclude /agents ./ _site/
           python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims ledger/claims.json --cards /tmp/cards --history ledger/history
       - name: Render score cards
         run: |

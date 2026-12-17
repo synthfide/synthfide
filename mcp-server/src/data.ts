@@ -2,6 +2,8 @@
 // at most once per TTL, and concurrent calls for the same URL share one request.
 // 读取 synthfide.com 上公开的透明度分静态数据；同一地址在有效期内只请求一次，并发请求合并。
 
+import type { AgentProfile } from "./agents.js";
+
 export const DEFAULT_BASE = "https://synthfide.com/mcp";
 export const LABELS: Record<string, [string, string]> = {
   namespace: ["Publisher namespace verified by the MCP Registry", "发布命名空间已通过 MCP Registry 验证"],
@@ -125,6 +127,22 @@ export class ScoreClient {
       () => this.drop(url, slot)); // failures are retried on the next call; an old failure never removes a newer entry
     this.trim();
     return slot.p as Promise<T>;
+  }
+
+  /** Agent profiles live next to the MCP data: https://synthfide.com/agents/api/<id>.json */
+  get agentsBase() { return new URL(this.base).origin + "/agents"; }
+
+  /** The first profile among the candidate ids (most specific first). A profile must be about the id that was asked for. */
+  async agent(ids: string[]): Promise<AgentProfile | null> {
+    for (const id of ids) {
+      try {
+        return await this.get(`${this.agentsBase}/api/${id.split("/").map(encodeURIComponent).join("/")}.json`, "json", (r) => {
+          if (!r || typeof r !== "object" || r.id !== id) throw new Error(`agent data for ${id} names another agent`);
+          return r as AgentProfile;
+        });
+      } catch (e) { if (!(e instanceof NotFound)) throw e; }
+    }
+    return null;
   }
 
   /** A server's report. The JSON must be about the server that was asked for. */

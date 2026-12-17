@@ -18,6 +18,12 @@ jobs:
       - name: MCP server tests
         working-directory: mcp-server
         run: npm ci && npm test
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Agent profile tests
+        working-directory: agents
+        run: pip install -q cryptography && python -m unittest discover -s tests -v
 
   # npm publish runs the tests (prepublishOnly), and releases are published from Windows.
   mcp-server-windows:

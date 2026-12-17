@@ -1,12 +1,14 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { LABELS, NotFound, text, type Lang, type Report, type ScoreClient } from "./data.js";
+import { agentIds, assess, REASON_TEXT } from "./agents.js";
 
 export const SERVER_NAME = "synthfide-mcp";
-export const SERVER_VERSION = "0.5.0";
+export const SERVER_VERSION = "0.6.0";
 export const SERVER_INSTRUCTIONS = `Synthfide MCP Transparency Score: a free, public 0-100 score and tier (Diamond, Platinum, Gold, Silver, Bronze, Starter) for servers in the official MCP Registry, from 12 checks of public, verifiable project information. Stars, downloads and brand size do not count.
 Before installing an MCP server: search_servers to find candidates, compare_servers to compare them, get_mcp_transparency_score to show one server's score card, evidence and what its maintainer can improve.
 The score measures public project information. It is not a security audit, endorsement or guarantee of reliability; say so when you present it and let the user decide. score and tier are null until 80% of the checks are complete.
+Before connecting to, sharing data with, or paying another AI agent: check_agent with its Agent Card URL or domain (for a payment also action "pay", the payee address and network you were given). It returns no_known_issue, review, mismatch or unknown with reasons and a profile link; on anything but no_known_issue, ask the user before going on. It reports public facts, not a guarantee.
 Server names are Registry names such as io.github.owner/server-name. All tools are read-only.`;
 
 const DISCLAIMER: Record<Lang, string> = {
@@ -99,4 +101,42 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
       (e) => { if (e instanceof NotFound) return { name: n, error: "not found" }; throw e; })));
     return json({ servers, legend: Object.fromEntries(Object.entries(LABELS).map(([k, v]) => [k, v[l === "zh" ? 1 : 0]])), disclaimer: DISCLAIMER[l] });
   }));
+
+  server.registerTool("check_agent", {
+    title: "Check an AI agent before acting",
+    description: "Before you connect to, share data with, or pay another AI agent, look up its public Synthfide profile: who controls its domain, whether its A2A Agent Card signature verifies, what changed recently (payout addresses, keys, endpoints) and whether the payee you were given is one the agent verified. Returns status no_known_issue, review, mismatch or unknown, with reasons. On anything but no_known_issue, ask the user before going on.",
+    inputSchema: {
+      agent: z.string().trim().min(3).max(500).describe("Agent Card URL, site URL or domain, e.g. https://example.com/.well-known/agent-card.json or example.com"),
+      action: z.enum(["connect", "share_data", "pay"]).default("connect").describe("What you are about to do"),
+      expected_payee: z.string().trim().min(3).max(128).optional().describe("The payout address you were asked to pay"),
+      network: z.string().trim().min(2).max(64).optional().describe("CAIP-2 network of that address, e.g. eip155:8453"),
+      lang,
+    },
+    annotations: ro,
+  }, async ({ agent, action, expected_payee, network, lang: l }) => {
+    const ids = agentIds(agent);
+    if (!ids.length) return say(l === "zh" ? "请提供 https 的卡片地址、网站地址或域名。" : "Give an https Agent Card URL, site URL or domain.", true);
+    let p;
+    try { p = await c.agent(ids); } catch (e) {
+      return say((l === "zh" ? "暂时无法读取智能体档案：" : "Could not read the agent profile right now: ") + (e as Error).message, true);
+    }
+    const r = assess(p, { action, expected_payee, network });
+    const i = l === "zh" ? 1 : 0;
+    const why = r.reasons.map((k) => REASON_TEXT[k]?.[i] ?? k);
+    const head = l === "zh" ? `${p?.name ?? agent}：${r.status}` : `${p?.name ?? agent}: ${r.status}`;
+    const page = p?.page ?? (l === "zh" ? "验证你的智能体：https://synthfide.com/agents/verify/" : "Verify an agent: https://synthfide.com/agents/verify/");
+    const data = {
+      status: r.status, reasons: r.reasons, facts: r.facts, agent: p ? {
+        id: p.id, name: p.name ?? null, card: p.url, provider: p.provider ?? null, checked_at: p.checked_at ?? null,
+        transparency_score: p.transparency?.score ?? null, identity: p.identity ?? null, continuity: p.continuity ?? null,
+        reliability: p.reliability ?? null, reputation: p.reputation ?? null, verified_payees: p.payees ?? [],
+      } : null, profile: p?.page ?? null, looked_up: ids, disclaimer: AGENT_DISCLAIMER[l],
+    };
+    return reply([{ type: "text", text: [head, ...why.map((w) => "- " + w), page, AGENT_DISCLAIMER[l]].join("\n") }], data);
+  });
 }
+
+const AGENT_DISCLAIMER: Record<Lang, string> = {
+  en: "Public, verifiable facts only. Not a security audit or a guarantee; the decision stays with the user.",
+  zh: "只包含可公开核验的事实，不是安全审计或保证；最终由用户决定。",
+};
