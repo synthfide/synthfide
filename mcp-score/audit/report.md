@@ -1,695 +1,644 @@
 # MCP Transparency Score audit
 
-- Servers evaluated: 3000; scored: 2980; pending: 20
-- Score distribution (bucket: count): 30: 8, 40: 73, 50: 127, 60: 104, 70: 254, 80: 713, 90: 1701
+- Servers evaluated: 3000; scored: 2914; pending: 86
+- Score distribution (bucket: count): 30: 7, 40: 83, 50: 106, 60: 122, 70: 265, 80: 408, 90: 1923
 - Status counts per check:
   - namespace: pass 3000
-  - source_link: pass 2802, miss 197, unknown 1
-  - ownership: pass 2540, miss 458, unknown 2
-  - docs: pass 2405, miss 556, unknown 39
-  - license: pass 1538, na 1124, miss 338
-  - versions: pass 1146, na 1124, miss 588, unknown 142
-  - security: miss 2080, pass 803, unknown 117
-  - distribution: pass 2898, unknown 86, miss 16
-  - version_match: na 1938, pass 975, unknown 86, miss 1
-  - setup: pass 2620, miss 379, unknown 1
-  - active: pass 2943, miss 57
-  - recent: pass 2825, partial 175
+  - source_link: pass 2819, miss 180, unknown 1
+  - ownership: pass 2550, miss 449, unknown 1
+  - docs: pass 2385, miss 578, unknown 37
+  - license: pass 1534, na 1113, miss 353
+  - versions: na 1113, pass 1059, unknown 820, miss 8
+  - security: miss 2116, pass 764, unknown 120
+  - distribution: pass 2894, unknown 85, miss 21
+  - version_match: na 1931, pass 983, unknown 85, miss 1
+  - setup: pass 2597, miss 402, unknown 1
+  - active: unknown 1587, pass 1371, miss 42
+  - recent: pass 2792, partial 208
 
 ## Invariants: all hold
 
-## Independent re-check of 195 sampled servers
-- Results compared: 711; agree: 703; disagree: 8 (1.1%)
+## Independent re-check of 210 sampled servers
+- Results compared: 860; agree: 850; disagree: 10 (1.2%)
 - Source-ownership disagreements (zero tolerance): 0
 
-### [score >= 90] com.triremes/triremes: score 100 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=True independent=True
+### [score >= 90] com.tradera/marketplace: score 99 (coverage 81%)
+- namespace=pass, source_link=pass, ownership=pass, docs=unknown, setup=pass, license=na, versions=na, security=unknown, distribution=pass, version_match=na, active=pass, recent=pass
 
-### [score >= 90] io.github.tinh2/skills-hub: score 95 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK npm:@skills-hub-ai/mcp@0.7.0: scanner=True independent=True
-
-### [score >= 90] io.github.pipeworx-io/pdok-nl: score 100 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner='pipeworx-io/.github/SECURITY.md' independent='SECURITY.md'
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK npm:@pipeworx/mcp-pdok-nl@0.1.0: scanner=True independent=True
-
-### [score >= 90] io.chainhelix/intel: score 94 (coverage 100%)
+### [score >= 90] net.openagentboard/board: score 94 (coverage 100%)
 - namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
   - OK docs_page: scanner=True independent=True
   - OK security_txt: scanner=False independent=False
 
-### [score >= 90] com.noerrands/tables: score 94 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [score >= 90] com.heygen/hyperframes: score 100 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
-  - OK changelog_file: scanner=None independent=None
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=True independent=True
-
-### [score >= 90] io.github.NotNull92/hera-agent-unity: score 100 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.ko.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
-  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
-  - OK ownership: scanner=True independent=True
-  - OK npm:hera-agent-unity@0.2.17: scanner=True independent=True
-
-### [score >= 90] io.github.soulfir/babelwrap-mcp: score 92 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=partial:7
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK pypi:babelwrap-mcp==0.1.1: scanner=True independent=True
-
-### [score >= 90] io.github.CloudCorpRecords/essayfolio: score 95 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
-  - OK ownership: scanner=True independent=True
-  - OK npm:@reneturcios/essayfolio@0.1.0: scanner=True independent=True
-
-### [score >= 90] com.chainfolioai/chainfolioai: score 94 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [score >= 90] io.avatrix/avatrix: score 94 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [score >= 90] com.datasiq/datasiq: score 100 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=True independent=True
-
-### [score >= 90] io.github.Liyuan1992/rawmem: score 99 (coverage 80%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=unknown, version_match=unknown, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-
-### [score >= 90] nl.nltaxcalculator/salary-tr: score 94 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [score >= 90] com.emplusx/emplusx: score 94 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [score >= 90] io.github.mcp-dir/mpt_pe_cnf-mcp: score 100 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.en.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
-  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
-  - OK ownership: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [score >= 90] io.github.dl-eigenart/agentshield-mcp: score 92 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=partial:7
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK npm:@eigenart/agentshield-mcp@0.1.3: scanner=True independent=True
-
-### [score >= 90] com.organikpi/organikpi: score 100 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=True independent=True
-
-### [score >= 90] ai.boxcompute/boxcompute: score 100 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=True independent=True
-
-### [score >= 90] com.hatch-capital/pricepulse: score 94 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [score >= 90] kr.co.klisten.api/agentscore: score 94 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [score >= 90] io.github.warfare-hub/revenue-mcp: score 92 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=partial:7
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner=None independent=None
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK npm:revenue-mcp@0.1.2: scanner=True independent=True
-
-### [score >= 90] io.github.mrfentmen/valve-data-format-mcp: score 95 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner=None independent=None
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK npm:@mrfentmen/valve-data-format-mcp@1.0.0: scanner=True independent=True
-
-### [score >= 90] io.github.mindstone/mcp-server-outreach: score 100 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='connectors/outreach/README.md' independent='README.md'
-  - OK license_file: scanner='connectors/outreach/LICENSE' independent='LICENSE'
-  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
-  - OK changelog_file: scanner='connectors/outreach/CHANGELOG.md' independent='connectors/outreach/CHANGELOG.md'
-  - OK ownership: scanner=True independent=True
-  - OK npm:@mindstone/mcp-server-outreach@0.3.0: scanner=True independent=True
-
-### [score >= 90] io.github.xpayrcom/xpayr-mcp-server: score 95 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK npm:@xpayr/mcp-server@1.0.0: scanner=True independent=True
-  - OK npm:xpayr-mcp@1.0.0: scanner=True independent=True
-
-### [score >= 90] io.github.base76-research-lab/token-compressor: score 92 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=partial:7
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
-  - OK ownership: scanner=True independent=True
-  - OK pypi:token-compressor-mcp==0.1.1: scanner=True independent=True
-
-### [score >= 90] io.github.mastrophot/contract-security-scanner: score 92 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=partial:7
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK npm:mcp-contract-security@0.1.1: scanner=True independent=True
-
-### [score >= 90] io.github.mrfentmen/xmake-mcp: score 95 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner=None independent=None
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK npm:@mrfentmen/xmake-mcp@1.0.0: scanner=True independent=True
-
-### [score >= 90] com.heeelio/helio: score 94 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [score >= 90] com.lexploris/mcp: score 100 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=True independent=True
-
-### [score >= 90] cc.badabingapp.forms/calcforms: score 94 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [score >= 90] io.github.stimQQ/apimodels-mcp: score 95 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK npm:apimodels-mcp@0.12.0: scanner=True independent=True
-
-### [score >= 90] io.github.Dave-London/pare-search: score 100 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=pass, recent=pass
+### [score >= 90] io.github.GiulioDER/re-call: score 99 (coverage 95%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=unknown, recent=pass
   - OK repo_public: scanner=True independent=True
   - OK readme: scanner='README.md' independent='README.md'
   - OK license_file: scanner='LICENSE' independent='LICENSE'
   - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
   - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
   - OK ownership: scanner=True independent=True
-  - OK npm:@paretools/search@0.24.2: scanner=True independent=True
+  - OK pypi:recall-rag==0.18.0: scanner=True independent=True
 
-### [score >= 90] io.github.getaegis/aegis: score 100 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=pass, recent=pass
+### [score >= 90] com.cinematimes/showtimes: score 94 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [score >= 90] io.github.mrfentmen/ags-script-mcp: score 95 (coverage 95%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner=None independent=None
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK npm:@mrfentmen/ags-script-mcp@1.0.0: scanner=True independent=True
+
+### [score >= 90] app.apick/youtube-metadata: score 99 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=pass, distribution=pass, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='features/youtube-metadata/README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner=None independent=None
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [score >= 90] run.fill/fill: score 94 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [score >= 90] io.github.Alberto-Codes/docvet: score 99 (coverage 95%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=unknown, recent=pass
   - OK repo_public: scanner=True independent=True
   - OK readme: scanner='README.md' independent='README.md'
   - OK license_file: scanner='LICENSE' independent='LICENSE'
   - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
-  - OK changelog_file: scanner=None independent=None
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
   - OK ownership: scanner=True independent=True
-  - OK npm:@getaegis/cli@1.0.5: scanner=True independent=True
+  - OK pypi:docvet==3.3.1: scanner=True independent=True
 
-### [score >= 90] io.github.pipeworx-io/nci-evs: score 100 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=pass, recent=pass
+### [score >= 90] rs.ferritin/rustdoc: score 94 (coverage 94%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
   - OK repo_public: scanner=True independent=True
   - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner='pipeworx-io/.github/SECURITY.md' independent='SECURITY.md'
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK npm:@pipeworx/mcp-nci-evs@0.2.1: scanner=True independent=True
-
-### [score 60-89] io.github.theliquidationlab/blackvault-commander: score 83 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=miss, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner=None independent=None
+  - OK license_file: scanner='LICENSE-MIT' independent='LICENSE-APACHE'
   - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [score 60-89] io.github.bnth09productions-maker/scrapling-x402-store-gov: score 83 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=miss, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner=None independent=None
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-
-### [score 60-89] com.brainiall/image: score 88 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=False independent=False
-  - OK security_txt: scanner=True independent=True
-
-### [score 60-89] io.github.MRRengi/rengi-forge: score 75 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [score 60-89] io.github.zebudata/real-estate-data: score 89 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=True independent=True
-
-### [score 60-89] io.github.minglezhibao/mcp: score 89 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [score 60-89] com.aidailybrew/aidailybrew: score 81 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
   - OK docs_page: scanner=False independent=False
   - OK security_txt: scanner=False independent=False
 
-### [score 60-89] io.github.KanishkVashisht/printrelay: score 75 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+### [score >= 90] com.clauxel.codegworkspace/codegworkspace-mcp: score 96 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=pass, distribution=pass, version_match=na, active=unknown, recent=partial:7
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner=None independent=None
+
+### [score >= 90] io.github.rusty4444/wallabag-mcp: score 91 (coverage 90%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=miss, distribution=pass, version_match=pass, active=unknown, recent=partial:7
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK pypi:wallabag-mcp==0.1.0: scanner=True independent=True
+
+### [score >= 90] io.github.Mr-Wolf-Dev/woocommerce-store-intel-mcp-server: score 94 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+
+### [score >= 90] com.tidybutton/hreflang-check: score 94 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
   - OK docs_page: scanner=True independent=True
   - OK security_txt: scanner=False independent=False
 
-### [score 60-89] io.usefulapi/humanitix: score 89 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+### [score >= 90] io.github.littlestjames82-sys/ghost-hands: score 99 (coverage 95%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=unknown, recent=pass
   - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='servers/humanitix/README.md' independent='README.md'
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
+  - OK pypi:ghost-hands==1.16.0: scanner=True independent=True
+
+### [score >= 90] io.github.mrfentmen/gta-6-mcp: score 95 (coverage 95%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner=None independent=None
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK npm:@mrfentmen/gta-6-mcp@1.1.0: scanner=True independent=True
+
+### [score >= 90] com.atlasemoji/mcp: score 94 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [score >= 90] com.pagesdrawn/pagesdrawn: score 94 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
   - OK license_file: scanner='LICENSE' independent='LICENSE'
   - OK security_file: scanner=None independent=None
   - OK changelog_file: scanner=None independent=None
   - OK docs_page: scanner=True independent=True
-
-### [score 60-89] app.hyver/presay: score 75 (coverage 100%)
-- namespace=pass, source_link=miss, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
   - OK security_txt: scanner=False independent=False
 
-### [score 60-89] io.github.hristovdimitri2-hub/kristo-intelligence: score 89 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+### [score >= 90] ai.printgen/mcp: score 94 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [score >= 90] io.github.CloudCorpRecords/studiodir: score 95 (coverage 95%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=unknown, recent=pass
   - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.bg.md'
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
+  - OK npm:@reneturcios/studiodir@0.1.0: scanner=True independent=True
+
+### [score >= 90] io.github.mdfifty50-boop/agent-replay: score 91 (coverage 90%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=miss, distribution=pass, version_match=pass, active=unknown, recent=partial:7
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner=None independent=None
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK npm:agent-replay-mcp@0.1.1: scanner=True independent=True
+
+### [score >= 90] io.github.cyanheads/socrata-mcp-server: score 99 (coverage 95%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='.github/SECURITY.md' independent='.github/SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
+  - OK npm:@cyanheads/socrata-mcp-server@0.7.0: scanner=True independent=True
+  - OK npm:@cyanheads/socrata-mcp-server@0.7.0: scanner=True independent=True
+
+### [score >= 90] io.github.kylezh/rocq-live: score 95 (coverage 95%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK pypi:rocq-live==0.4.1: scanner=True independent=True
+
+### [score >= 90] io.github.TheDudeCommits/playertwo: score 94 (coverage 94%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [score >= 90] io.github.PugarHuda/utuh-mcp: score 99 (coverage 95%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK npm:utuh-mcp@0.4.0: scanner=True independent=True
+
+### [score >= 90] io.github.thomenz/brmarket-mcp: score 95 (coverage 95%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK npm:brmarket-mcp@0.3.0: scanner=True independent=True
+
+### [score >= 90] net.duffergolf/duffer-golf: score 100 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=True independent=True
+
+### [score >= 90] io.github.siopenany/collectibles-price-research-mcp: score 95 (coverage 95%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='packages/collectibles-price-research-mcp/README.md' independent='README.md'
+  - OK license_file: scanner='packages/collectibles-price-research-mcp/LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK npm:@openanysi/collectibles-price-research-mcp@0.1.3: scanner=True independent=True
+
+### [score >= 90] io.github.Br0ski777/code-sandbox: score 90 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=partial:7
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
   - OK license_file: scanner='LICENSE' independent='LICENSE'
   - OK security_file: scanner=None independent=None
   - OK changelog_file: scanner=None independent=None
   - OK ownership: scanner=True independent=True
   - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
 
-### [score 60-89] com.tryalpy/alpy: score 81 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - DIFF docs_page: scanner=False independent=True
+### [score >= 90] io.github.atef-ataya/depwire: score 99 (coverage 95%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
+  - OK npm:depwire-cli@1.29.1: scanner=True independent=True
+
+### [score >= 90] com.doomscrollr/mcp: score 92 (coverage 95%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=unknown, recent=partial:7
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK npm:@doomscrollr/mcp-server@1.1.2: scanner=True independent=True
+  - DIFF docs_page: scanner=None independent=True
   - OK security_txt: scanner=False independent=False
   - **1 disagreement(s)**
 
-### [score 60-89] io.github.pipeworx-io/poetry: score 86 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=pass, distribution=pass, version_match=na, active=miss, recent=partial:7
+### [score >= 90] net.agentsignal/mcp: score 95 (coverage 95%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=unknown, recent=pass
   - OK repo_public: scanner=True independent=True
   - OK readme: scanner='README.md' independent='README.md'
   - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner='pipeworx-io/.github/SECURITY.md' independent='SECURITY.md'
+  - OK security_file: scanner=None independent=None
   - OK changelog_file: scanner=None independent=None
   - OK ownership: scanner=True independent=True
-  - OK docs_page: scanner=False independent=False
+  - OK npm:@agentsignalnet/mcp@0.2.74: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [score >= 90] io.usefulapi/nexi-xpay: score 94 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='servers/nexi-xpay/README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK docs_page: scanner=True independent=True
+
+### [score >= 90] io.github.Lory97/tag-per-track-mcp: score 95 (coverage 95%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
+  - OK npm:tag-per-track-mcp@1.8.1: scanner=True independent=True
+
+### [score >= 90] io.github.wulfcare/aso-keyword-tracker: score 94 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [score >= 90] com.qualyhq/qualy: score 100 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
   - OK security_txt: scanner=True independent=True
 
-### [score 60-89] com.generatesepa/sepa: score 89 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+### [score 60-89] io.github.rickybaker13/purgatory-townhouse: score 88 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
   - OK repo_public: scanner=True independent=True
   - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK license_file: scanner=None independent=None
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [score 60-89] com.protonurl/mcp: score 74 (coverage 95%)
+- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=miss, license=pass, versions=pass, security=unknown, distribution=pass, version_match=pass, active=pass, recent=pass
+  - OK npm:@protonurl/mcp@0.1.2: scanner=True independent=True
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=True independent=True
+
+### [score 60-89] by.ai-belarus/registry: score 88 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner=None independent=None
   - OK security_file: scanner=None independent=None
   - OK changelog_file: scanner=None independent=None
   - OK docs_page: scanner=True independent=True
   - OK security_txt: scanner=False independent=False
 
-### [score 60-89] io.usefulapi/faktuo: score 89 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='servers/faktuo/README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
+### [score 60-89] org.vesana/vesana: score 80 (coverage 94%)
+- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=na, versions=na, security=unknown, distribution=pass, version_match=na, active=pass, recent=pass
   - OK docs_page: scanner=True independent=True
 
-### [score 60-89] ai.toffu/toffu: score 89 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
+### [score 60-89] io.github.ramsharef1/adsranger: score 81 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=na, versions=na, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=True independent=True
+
+### [score 60-89] fr.menageparfait/booking: score 75 (coverage 100%)
+- namespace=pass, source_link=miss, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
   - OK security_txt: scanner=False independent=False
 
-### [score 60-89] io.github.olerant-llm/akl: score 75 (coverage 100%)
+### [score 60-89] net.dmytro-prototypes/cadbridge-mcp-autocad: score 65 (coverage 85%)
+- namespace=pass, source_link=pass, ownership=miss, docs=unknown, setup=miss, license=pass, versions=pass, security=unknown, distribution=pass, version_match=pass, active=miss, recent=pass
+  - OK npm:@dmytro-prototypes/cadbridge-mcp@0.1.15: scanner=True independent=True
+
+### [score 60-89] io.github.lennoxsaint/threadify: score 75 (coverage 100%)
 - namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
   - OK docs_page: scanner=True independent=True
   - OK security_txt: scanner=False independent=False
 
-### [score 60-89] io.github.pipeworx-io/fbiwanted: score 86 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=pass, distribution=pass, version_match=na, active=miss, recent=partial:7
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner='pipeworx-io/.github/SECURITY.md' independent='SECURITY.md'
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK docs_page: scanner=False independent=False
-  - OK security_txt: scanner=True independent=True
-
-### [score 60-89] io.github.forbiddenlink/testimoniq: score 81 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=na, versions=na, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=True independent=True
-
-### [score 60-89] com.scriptmasterlabs/pro-lo: score 81 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=na, versions=na, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=True independent=True
-
-### [score 60-89] io.github.sadri-dridi/lang-da: score 72 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=miss, license=miss, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner=None independent=None
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [score 60-89] io.github.sadri-dridi/tz-america-recife: score 72 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=miss, license=miss, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner=None independent=None
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [score 60-89] io.github.hisentoken/wanlianku-mcp: score 80 (coverage 94%)
-- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=na, versions=na, security=unknown, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-
-### [score 60-89] br.com.paymid/mcp-server: score 84 (coverage 95%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=miss, license=pass, versions=miss, security=unknown, distribution=pass, version_match=pass, active=pass, recent=pass
-  - OK pypi:paymid-mcp==0.1.0: scanner=True independent=True
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [score 60-89] com.datakoot/base-onchain-wallet-tokens: score 89 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=True independent=True
-
-### [score 60-89] io.github.sadri-dridi/tbsp-to-ml: score 72 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=miss, license=miss, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner=None independent=None
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [score 60-89] com.publicdataoracle/api: score 61 (coverage 94%)
-- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=partial:7
-  - OK repo_public: scanner=False independent=False
-  - OK docs_page: scanner=False independent=False
-  - OK security_txt: scanner=False independent=False
-
-### [score 60-89] io.github.sadri-dridi/tz-asia-novosibirsk: score 72 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=miss, license=miss, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner=None independent=None
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [score 60-89] cloud.agenteconomy/mcp: score 83 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=miss, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner=None independent=None
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [score 60-89] com.xbomly/xbomly: score 74 (coverage 95%)
-- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=miss, license=pass, versions=pass, security=unknown, distribution=pass, version_match=pass, active=pass, recent=pass
-  - OK pypi:xbomly==1.7.0: scanner=True independent=True
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=True independent=True
-
-### [score 60-89] com.deyaho/phone-calls: score 89 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [score 60-89] io.usefulapi/openrouter: score 89 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='servers/openrouter/README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK docs_page: scanner=True independent=True
-
-### [score 60-89] io.roadflow/roadflow: score 75 (coverage 100%)
+### [score 60-89] com.stagenth/data-kit: score 75 (coverage 100%)
 - namespace=pass, source_link=miss, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
   - OK security_txt: scanner=False independent=False
 
-### [score 60-89] io.github.offthetoolsco/verified-ocr: score 89 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK docs_page: scanner=True independent=True
+### [score 60-89] io.sslip.13-62-217-51/earth-and-sky: score 81 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=False independent=False
   - OK security_txt: scanner=False independent=False
 
-### [score 60-89] com.parlel/parlel: score 65 (coverage 94%)
+### [score 60-89] com.cottamsskishops/reservations: score 65 (coverage 94%)
 - namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
   - OK repo_public: scanner=False independent=False
   - OK docs_page: scanner=False independent=False
   - OK security_txt: scanner=False independent=False
 
-### [score < 60] io.github.theluckystrike/ipwhois-ip-geolocation-mcp: score 47 (coverage 94%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
+### [score 60-89] com.claspine/claspine: score 89 (coverage 95%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=miss, license=pass, versions=pass, security=unknown, distribution=pass, version_match=pass, active=pass, recent=pass
+  - OK npm:@grahmur-org/claspine-cli@0.31.0: scanner=True independent=True
   - OK docs_page: scanner=True independent=True
   - OK security_txt: scanner=False independent=False
 
-### [score < 60] io.github.Evozim/rules-gen: score 52 (coverage 100%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=partial:7
-  - OK security_txt: scanner=False independent=False
-
-### [score < 60] io.github.rgejman/simplelabtools-labels: score 47 (coverage 94%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
-  - OK docs_page: scanner=True independent=True
-
-### [score < 60] io.github.jozrahq/lokka: score 58 (coverage 95%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=pass, versions=pass, security=unknown, distribution=pass, version_match=pass, active=pass, recent=pass
-  - OK npm:@merill/lokka@2.2.0: scanner=True independent=True
-
-### [score < 60] io.github.mrfentmen/upbit-mcp: score 55 (coverage 100%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
-  - OK npm:upbit-mcp@1.0.0: scanner=True independent=True
-
-### [score < 60] io.github.theluckystrike/statbank-denmark-macro-mcp: score 47 (coverage 94%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
+### [score 60-89] org.aimlds/atom-fare-construction-savings-strategy: score 82 (coverage 94%)
+- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=False independent=False
   - OK docs_page: scanner=True independent=True
   - OK security_txt: scanner=False independent=False
 
-### [score < 60] io.github.shigetosidumeda-cyber/autonomath-mcp: score 57 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=partial:7
-  - OK repo_public: scanner=False independent=False
-  - OK pypi:autonomath-mcp==0.5.0: scanner=True independent=True
-
-### [score < 60] io.github.theluckystrike/cftc-cot-futures-positions-mcp: score 47 (coverage 94%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
+### [score 60-89] dev.cubic/cubic: score 88 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner=None independent=None
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
   - OK docs_page: scanner=True independent=True
   - OK security_txt: scanner=False independent=False
 
-### [score < 60] io.github.simohammedb/travseal: score 56 (coverage 94%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=pass, license=na, versions=na, security=unknown, distribution=pass, version_match=na, active=pass, recent=partial:7
-
-### [score < 60] com.situationatlas/mcp: score 58 (coverage 95%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=pass, versions=unknown, security=miss, distribution=pass, version_match=pass, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
-  - OK npm:@situationatlas/mcp@0.1.0: scanner=True independent=True
-  - DIFF docs_page: scanner=None independent=True
-  - OK security_txt: scanner=False independent=False
-  - **1 disagreement(s)**
-
-### [score < 60] io.github.ticmtack/loopstop: score 56 (coverage 100%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+### [score 60-89] com.deducepuzzles/daily-puzzle: score 81 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=False independent=False
   - OK security_txt: scanner=False independent=False
 
-### [score < 60] io.github.Evozim/agent-reputation-zk-shield-mcp: score 56 (coverage 100%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+### [score 60-89] au.com.assetize/maximo: score 65 (coverage 94%)
+- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK repo_public: scanner=False independent=False
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=True independent=True
+
+### [score 60-89] com.fundingdata/mcp: score 88 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner=None independent=None
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=True independent=True
+
+### [score 60-89] io.github.jchauge/storied-mcp: score 88 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner=None independent=None
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK docs_page: scanner=False independent=False
   - OK security_txt: scanner=False independent=False
 
-### [score < 60] io.github.mrfentmen/codeberg-mcp: score 55 (coverage 100%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
-  - OK npm:codeberg-mcp@1.0.1: scanner=True independent=True
+### [score 60-89] io.github.iyuyoung/wordsearchclub: score 75 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
 
-### [score < 60] io.github.scrape402/scrape402: score 41 (coverage 94%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
-
-### [score < 60] io.github.Taru0208/openfda-mcp-server: score 44 (coverage 94%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=partial:7
-  - OK repo_public: scanner=False independent=False
+### [score 60-89] com.sellusedgpus/site: score 88 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
   - OK docs_page: scanner=False independent=False
   - OK security_txt: scanner=True independent=True
 
-### [score < 60] io.github.J0401/nj-permits: score 56 (coverage 100%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+### [score 60-89] io.github.yuli3/oiyo-world: score 88 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner=None independent=None
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK docs_page: scanner=True independent=True
   - OK security_txt: scanner=False independent=False
 
-### [score < 60] io.github.Rckl88/seracade: score 52 (coverage 100%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=partial:7
-  - OK repo_public: scanner=False independent=False
-  - OK npm:seracade@2.8.0: scanner=True independent=True
+### [score 60-89] io.github.halifa-bar/mocapless: score 74 (coverage 95%)
+- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=miss, license=pass, versions=pass, security=unknown, distribution=pass, version_match=pass, active=pass, recent=pass
+  - OK pypi:mocapless-mcp==0.2.0: scanner=True independent=True
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
 
-### [score < 60] io.github.mrfentmen/medrxiv-mcp: score 55 (coverage 100%)
+### [score 60-89] ai.mailbeast/mailbeast: score 81 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=False independent=False
+  - OK security_txt: scanner=False independent=False
+
+### [score 60-89] io.github.maggat/store-starter-tools: score 75 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [score 60-89] dev.workers.pricemyfill.api/pricemyfill: score 81 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=False independent=False
+  - OK security_txt: scanner=False independent=False
+
+### [score 60-89] app.zenable/zenable: score 68 (coverage 100%)
+- namespace=pass, source_link=miss, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=partial:4
+  - OK security_txt: scanner=False independent=False
+
+### [score 60-89] net.obols/plainsight: score 81 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=False independent=False
+  - OK security_txt: scanner=False independent=False
+
+### [score 60-89] com.gentkey/mcp: score 88 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner=None independent=None
+  - DIFF security_file: scanner=None independent='docs/security.md'
+  - OK changelog_file: scanner=None independent=None
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+  - **1 disagreement(s)**
+
+### [score 60-89] io.github.sadri-dridi/indent-kind: score 75 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner=None independent=None
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [score 60-89] io.github.ozcanacarman/agenthub: score 75 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [score 60-89] io.github.Ciphermap-io/ciphermap-mcp: score 88 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=pass, distribution=miss, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+
+### [score 60-89] com.byefine/byefine: score 88 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner=None independent=None
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=True independent=True
+
+### [score 60-89] com.axonscape/launchpad: score 74 (coverage 95%)
+- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=miss, license=pass, versions=pass, security=unknown, distribution=pass, version_match=pass, active=pass, recent=pass
+  - OK npm:@axonscape/launchpad-mcp@0.3.0: scanner=True independent=True
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=True independent=True
+
+### [score 60-89] io.github.cheeroo/gov-tenders-mcp-server: score 81 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=na, versions=na, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=True independent=True
+
+### [score 60-89] com.stagenth/doc-parse: score 75 (coverage 100%)
+- namespace=pass, source_link=miss, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK security_txt: scanner=False independent=False
+
+### [score < 60] io.github.nath-abhishek/cardmind-mcp: score 52 (coverage 100%)
+- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=partial:7
+  - OK security_txt: scanner=False independent=False
+
+### [score < 60] io.github.issuecapture/mcp-server: score 55 (coverage 100%)
 - namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=pass
   - OK repo_public: scanner=False independent=False
-  - OK npm:medrxiv-mcp@1.0.0: scanner=True independent=True
+  - OK npm:@issuecapture/mcp-server@1.0.4: scanner=True independent=True
 
-### [score < 60] io.github.rendleyhq/rendley-mcp: score 41 (coverage 94%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
-  - OK security_txt: scanner=False independent=False
-
-### [score < 60] io.github.tradingale/mcp: score 56 (coverage 100%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK security_txt: scanner=False independent=False
-
-### [score < 60] io.github.mrfentmen/jpl-sbdb-mcp: score 55 (coverage 100%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
-  - OK npm:jpl-sbdb-mcp@1.0.0: scanner=True independent=True
-
-### [score < 60] io.github.theluckystrike/cloud-data-status-mcp: score 47 (coverage 94%)
+### [score < 60] io.github.thejdubb02/redwood-agent-supply: score 47 (coverage 94%)
 - namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
   - OK repo_public: scanner=False independent=False
   - OK docs_page: scanner=True independent=True
   - OK security_txt: scanner=False independent=False
 
-### [score < 60] io.github.rubtuc/news-server: score 49 (coverage 95%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=pass, versions=unknown, security=miss, distribution=pass, version_match=pass, active=pass, recent=partial:7
-  - OK repo_public: scanner=False independent=False
-  - OK npm:@rubtuc/news-server@1.0.0: scanner=True independent=True
+### [score < 60] io.github.infinitemindos-doai/signal-relay: score 56 (coverage 100%)
+- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK security_txt: scanner=False independent=False
 
-### [score < 60] io.github.theluckystrike/jsr-javascript-registry-mcp: score 47 (coverage 94%)
+### [score < 60] io.github.parallect/prxhub: score 44 (coverage 94%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=partial:7
+  - OK repo_public: scanner=False independent=False
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [score < 60] io.github.semorehq/mcp-commerce: score 57 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=partial:7
+  - OK repo_public: scanner=False independent=False
+  - OK npm:@semore/mcp-commerce@0.4.2: scanner=True independent=True
+
+### [score < 60] com.lexitanon/lexitanon-mcp: score 58 (coverage 95%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=pass, versions=miss, security=unknown, distribution=pass, version_match=pass, active=pass, recent=pass
+  - OK pypi:lexitanon==0.2.0: scanner=True independent=True
+  - OK docs_page: scanner=False independent=False
+  - OK security_txt: scanner=False independent=False
+
+### [score < 60] io.github.MrBridgeHQ/mcp-server-vivino: score 41 (coverage 94%)
+- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK repo_public: scanner=False independent=False
+
+### [score < 60] io.github.harsh-maker99/us-federal-awards-and-naics-monitor: score 47 (coverage 94%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK repo_public: scanner=False independent=False
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=True independent=True
+
+### [score < 60] io.github.astafford8488/agentaegis: score 41 (coverage 94%)
+- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK repo_public: scanner=False independent=False
+  - OK security_txt: scanner=False independent=False
+
+### [score < 60] io.github.miningstore/average-rent: score 47 (coverage 94%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK repo_public: scanner=False independent=False
+  - OK docs_page: scanner=False independent=False
+  - OK security_txt: scanner=False independent=False
+
+### [score < 60] io.github.pcp183/domain-check: score 47 (coverage 94%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK repo_public: scanner=False independent=False
+  - OK docs_page: scanner=False independent=False
+  - OK security_txt: scanner=False independent=False
+
+### [score < 60] io.github.maxi-moss/test-mcp: score 49 (coverage 100%)
+- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=partial:4
+  - OK security_txt: scanner=False independent=False
+
+### [score < 60] io.github.FinStudio-png/finstudio-financial-models: score 59 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=partial:7
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner=None independent=None
+  - OK license_file: scanner=None independent=None
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [score < 60] io.github.digital-wisdom-ai/wondercal: score 47 (coverage 94%)
 - namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
   - OK repo_public: scanner=False independent=False
   - OK docs_page: scanner=True independent=True
@@ -701,220 +650,309 @@
   - OK docs_page: scanner=True independent=True
   - OK security_txt: scanner=False independent=False
 
-### [score < 60] uk.crash-slots/kasyno-automaty-pl: score 56 (coverage 100%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK security_txt: scanner=False independent=False
-
-### [score < 60] io.github.danielcregg/rosettahub-mcp-server: score 52 (coverage 100%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=partial:7
-  - OK repo_public: scanner=False independent=False
-  - OK pypi:rosettahub-mcp-server==0.2.0: scanner=True independent=True
-
-### [score < 60] io.github.therealMrFunGuy/invoice-pilot: score 56 (coverage 94%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=pass, license=na, versions=na, security=unknown, distribution=pass, version_match=na, active=pass, recent=partial:7
-
-### [score < 60] io.github.mrfentmen/http-inspector-mcp: score 55 (coverage 100%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
-  - OK npm:http-inspector-mcp@1.0.0: scanner=True independent=True
-
-### [score < 60] com.uptimemonitoring/mcp: score 56 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=miss, license=pass, versions=miss, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=False independent=False
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=True independent=True
-
-### [score < 60] io.github.temurkhan13/openclaw-cost-tracker-mcp: score 52 (coverage 100%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=partial:7
-  - OK repo_public: scanner=False independent=False
-  - OK pypi:openclaw-cost-tracker-mcp==1.1.3: scanner=True independent=True
-
-### [score < 60] io.github.SajanMelcher/plumbline-mcp: score 47 (coverage 94%)
+### [score < 60] io.github.oneandroid-max/european-accessibility-act-eu: score 47 (coverage 94%)
 - namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
   - OK repo_public: scanner=False independent=False
   - OK docs_page: scanner=True independent=True
   - OK security_txt: scanner=False independent=False
 
-### [score < 60] io.github.Luci-hue/microscrape: score 41 (coverage 94%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+### [score < 60] io.github.datmay-dot/streambridge: score 38 (coverage 94%)
+- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=partial:7
   - OK repo_public: scanner=False independent=False
   - OK security_txt: scanner=False independent=False
 
-### [score < 60] dev.workers.filae.atproto-mcp/atproto: score 55 (coverage 94%)
-- namespace=pass, source_link=miss, ownership=pass, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=partial:7
+### [score < 60] io.github.shigetosidumeda-cyber/autonomath-mcp: score 57 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=partial:7
   - OK repo_public: scanner=False independent=False
-  - OK security_txt: scanner=False independent=False
+  - OK pypi:autonomath-mcp==0.5.0: scanner=True independent=True
 
-### [score < 60] io.quanti/mcp-server: score 55 (coverage 94%)
-- namespace=pass, source_link=miss, ownership=pass, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=partial:7
+### [score < 60] io.github.theluckystrike/usitc-hts-tariff-schedule-mcp: score 47 (coverage 94%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
   - OK repo_public: scanner=False independent=False
-  - OK security_txt: scanner=False independent=False
-
-### [hosted (remote only)] store.linkenergy/catalog: score 94 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
   - OK docs_page: scanner=True independent=True
   - OK security_txt: scanner=False independent=False
 
-### [hosted (remote only)] io.github.FoundryNet/fact-check-mcp: score 41 (coverage 94%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+### [score < 60] io.github.gra-kir/solsigs-mcp: score 58 (coverage 95%)
+- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=pass, versions=pass, security=unknown, distribution=pass, version_match=pass, active=pass, recent=pass
+  - OK pypi:solsigs-mcp==0.3.1: scanner=True independent=True
+
+### [score < 60] io.github.Ukraine-Territorial-MCP/ua05020030010063857: score 56 (coverage 100%)
+- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK security_txt: scanner=False independent=False
+
+### [score < 60] io.github.northwindapps/plotfit: score 58 (coverage 95%)
+- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=pass, versions=pass, security=unknown, distribution=pass, version_match=pass, active=pass, recent=pass
+  - OK npm:plotfit@0.3.0: scanner=True independent=True
+
+### [score < 60] io.github.theluckystrike/us-treasury-debt-penny-mcp: score 47 (coverage 94%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
   - OK repo_public: scanner=False independent=False
-
-### [hosted (remote only)] io.github.VolticShipping/datum: score 75 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
   - OK docs_page: scanner=True independent=True
   - OK security_txt: scanner=False independent=False
 
-### [hosted (remote only)] io.pulldata/pulldata: score 94 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
+### [score < 60] io.github.Dawaxwx/ics-evenement: score 56 (coverage 100%)
+- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
   - OK security_txt: scanner=False independent=False
 
-### [hosted (remote only)] com.hagglyai/haggly: score 100 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=True independent=True
-
-### [hosted (remote only)] ru.katalog-artistov/artists: score 94 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
+### [score < 60] io.github.Evozim/gastor-motherboard: score 52 (coverage 100%)
+- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=partial:7
   - OK security_txt: scanner=False independent=False
 
-### [hosted (remote only)] bond.gonna/legit: score 75 (coverage 100%)
-- namespace=pass, source_link=miss, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK security_txt: scanner=False independent=False
-
-### [hosted (remote only)] com.thechargebackdesk/chargebackdesk: score 100 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=True independent=True
-
-### [hosted (remote only)] solutions.bulkhead/shorewrit: score 100 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=True independent=True
-
-### [hosted (remote only)] com.corbah/open-line: score 62 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+### [score < 60] io.github.paarths-collab/quant-brain-mcp: score 47 (coverage 94%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK repo_public: scanner=False independent=False
   - OK docs_page: scanner=False independent=False
   - OK security_txt: scanner=False independent=False
 
-### [hosted (remote only)] io.github.pooriaarab/fertilityclinics: score 47 (coverage 94%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
+### [score < 60] io.github.foodyogi/ideaflow-scorer: score 44 (coverage 94%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=partial:7
   - OK repo_public: scanner=False independent=False
+
+### [score < 60] io.github.hhh7666/tron-tools: score 56 (coverage 100%)
+- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK security_txt: scanner=False independent=False
+
+### [score < 60] io.github.hernan-cc/juscaba-mcp: score 55 (coverage 95%)
+- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=pass, versions=pass, security=unknown, distribution=pass, version_match=pass, active=pass, recent=partial:7
+  - OK pypi:juscaba-mcp==0.3.1: scanner=True independent=True
+
+### [score < 60] io.github.Taru0208/pubmed-mcp-server: score 44 (coverage 94%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=partial:7
+  - OK repo_public: scanner=False independent=False
+  - OK docs_page: scanner=False independent=False
   - OK security_txt: scanner=True independent=True
 
-### [hosted (remote only)] agency.ottobot/contractor-license-changes: score 83 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
+### [score < 60] uk.crash-slots/bonus-buy-slots-se: score 56 (coverage 100%)
+- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK security_txt: scanner=False independent=False
+
+### [score < 60] io.github.Openfinanceorg/openfinance: score 55 (coverage 100%)
+- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=pass, recent=pass
+  - OK repo_public: scanner=False independent=False
+  - OK npm:@openfinance-sh/mcp@0.2.0: scanner=True independent=True
+
+### [score < 60] io.github.commandoperator/cmdop-care: score 53 (coverage 95%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=pass, active=pass, recent=pass
+  - OK repo_public: scanner=False independent=False
+
+### [score < 60] io.github.consultkit/consultkit: score 52 (coverage 100%)
+- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=partial:7
+  - OK security_txt: scanner=False independent=False
+
+### [hosted (remote only)] com.kiprarent/kipra-rent-a-car: score 94 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [hosted (remote only)] com.smspva/docs: score 81 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=False independent=False
+  - OK security_txt: scanner=False independent=False
+
+### [hosted (remote only)] com.penguindriver/shop: score 88 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
   - OK repo_public: scanner=True independent=True
   - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - DIFF license_file: scanner=None independent='LICENSE-DATA.md'
+  - OK security_file: scanner=None independent=None
   - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=False independent=False
-  - OK security_txt: scanner=False independent=False
-
-### [hosted (remote only)] com.mailsuite/mcp: score 81 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=False independent=False
-  - OK security_txt: scanner=False independent=False
-
-### [hosted (remote only)] ai.wondel/nbp: score 94 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
   - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [hosted (remote only)] com.ayskilllab/grants: score 81 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - DIFF docs_page: scanner=False independent=True
   - OK security_txt: scanner=False independent=False
   - **1 disagreement(s)**
 
-### [hosted (remote only)] io.catchmetrics.mcp/rum-analytics: score 68 (coverage 100%)
-- namespace=pass, source_link=miss, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=partial:4
-  - OK security_txt: scanner=False independent=False
-
-### [hosted (remote only)] works.tensegrity/foundations: score 89 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK security_txt: scanner=False independent=False
-
-### [hosted (remote only)] io.usefulapi/gitlab: score 89 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='servers/gitlab/README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK docs_page: scanner=True independent=True
-
-### [hosted (remote only)] com.cypheresim/esim: score 100 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=True independent=True
-
-### [hosted (remote only)] com.ifttt/mcp: score 94 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - DIFF docs_page: scanner=False independent=True
-  - OK security_txt: scanner=False independent=False
-  - **1 disagreement(s)**
-
-### [hosted (remote only)] io.github.CorvusZK-1/importready: score 75 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [hosted (remote only)] pro.convertit/calculators: score 94 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [hosted (remote only)] io.github.lx1112/agent-data-api: score 75 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [hosted (remote only)] io.github.pooriaarab/agentwalletindex: score 47 (coverage 94%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
+### [hosted (remote only)] io.github.theluckystrike/prime-rate-sofr-fed-funds-rate-today-mcp: score 47 (coverage 94%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
   - OK repo_public: scanner=False independent=False
-  - OK security_txt: scanner=True independent=True
-
-### [hosted (remote only)] com.xn--hh3bv1sdcv02e/halinbadja: score 81 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=False independent=False
+  - OK docs_page: scanner=True independent=True
   - OK security_txt: scanner=False independent=False
 
-### [hosted (remote only)] io.github.eamondidier-ux/agent-utility-api: score 62 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=False independent=False
+### [hosted (remote only)] io.github.colt2822/payload-validator: score 75 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
   - OK security_txt: scanner=False independent=False
 
-### [hosted (remote only)] io.github.PedidosUno/changuito-mcp: score 89 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=miss, versions=miss, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
+### [hosted (remote only)] io.github.ladanyin/dependency-check: score 88 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
   - OK repo_public: scanner=True independent=True
   - OK readme: scanner='README.md' independent='README.md'
   - OK license_file: scanner=None independent=None
-  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [hosted (remote only)] ai.hline/hline: score 94 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK docs_page: scanner=False independent=False
+  - OK security_txt: scanner=True independent=True
+
+### [hosted (remote only)] io.github.Ansvar-Systems/uk-livestock: score 38 (coverage 94%)
+- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=partial:7
+  - OK repo_public: scanner=False independent=False
+
+### [hosted (remote only)] com.engmanapp/engman: score 94 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [hosted (remote only)] io.github.EruditeIntelligence/x402-services: score 44 (coverage 94%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=partial:7
+  - OK repo_public: scanner=False independent=False
+
+### [hosted (remote only)] ai.churchlatin/translator: score 94 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [hosted (remote only)] fr.calesvaut/calesvaut: score 94 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [hosted (remote only)] com.getaskfirst/askfirst: score 94 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [hosted (remote only)] io.localnord/localnord: score 100 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=True independent=True
+
+### [hosted (remote only)] au.com.insuro/insuro: score 94 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [hosted (remote only)] app.listspace/listspace: score 94 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=True independent=True
+
+### [hosted (remote only)] com.hatchable/hatchable: score 90 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=partial:7
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [hosted (remote only)] xyz.t0ll/toll: score 65 (coverage 94%)
+- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK repo_public: scanner=False independent=False
+
+### [hosted (remote only)] io.github.sadri-dridi/objectid-b64: score 75 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner=None independent=None
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [hosted (remote only)] com.clawhard/tack: score 94 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [hosted (remote only)] co.janover/multifamily-loans: score 62 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=False independent=False
+  - OK security_txt: scanner=False independent=False
+
+### [hosted (remote only)] com.aegeanbot/direct-stays: score 94 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [hosted (remote only)] com.getagraff/agraff: score 81 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=False independent=False
+  - OK security_txt: scanner=False independent=False
+
+### [hosted (remote only)] io.github.attachmentnerd/houseexhale: score 75 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [hosted (remote only)] com.dotsweep/dotsweep: score 94 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [hosted (remote only)] io.github.builtwith/builtwith: score 94 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [hosted (remote only)] io.github.toasternet/delegaize: score 88 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner=None independent=None
+  - OK security_file: scanner=None independent=None
   - OK changelog_file: scanner=None independent=None
   - OK ownership: scanner=True independent=True
   - OK docs_page: scanner=True independent=True
   - OK security_txt: scanner=True independent=True
 
-### [hosted (remote only)] io.github.seyone22/ikman-gateway: score 89 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+### [hosted (remote only)] io.github.miller-milops/nemlai: score 94 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=True independent=True
+
+### [hosted (remote only)] com.nestphones/devices: score 81 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=False independent=False
+  - OK security_txt: scanner=False independent=False
+
+### [hosted (remote only)] pl.proagd/katalog-agd: score 81 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK docs_page: scanner=False independent=False
+  - OK security_txt: scanner=False independent=False
+
+### [hosted (remote only)] ai.usealloy/alloy: score 55 (coverage 94%)
+- namespace=pass, source_link=miss, ownership=pass, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=partial:7
+  - OK repo_public: scanner=False independent=False
+  - OK security_txt: scanner=False independent=False
+
+### [hosted (remote only)] io.github.AndrewVG23/library: score 47 (coverage 94%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
+  - OK repo_public: scanner=False independent=False
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [hosted (remote only)] dev.rendraputra/100pro-token-risk: score 94 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+
+### [hosted (remote only)] io.github.aixingzhe/sagelib: score 94 (coverage 89%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=miss, distribution=pass, version_match=na, active=unknown, recent=pass
   - OK repo_public: scanner=True independent=True
   - OK readme: scanner='README.md' independent='README.md'
   - OK license_file: scanner='LICENSE' independent='LICENSE'
@@ -924,279 +962,137 @@
   - OK docs_page: scanner=False independent=False
   - OK security_txt: scanner=False independent=False
 
-### [hosted (remote only)] ru.uplanny/uplanny: score 94 (coverage 100%)
+### [hosted (remote only)] io.spredo/spredo-mcp: score 94 (coverage 100%)
 - namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
   - OK docs_page: scanner=True independent=True
   - OK security_txt: scanner=False independent=False
 
-### [hosted (remote only)] eu.tenderapi/tenderapi: score 94 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [hosted (remote only)] io.github.Mr-Wolf-Dev/us-sam-tenders-mcp-server: score 89 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-
-### [hosted (remote only)] com.ppftec/regivora: score 89 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='servers/regivora/README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [hosted (remote only)] io.usefulapi/temp-stick: score 89 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='servers/temp-stick/README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK docs_page: scanner=True independent=True
-
-### [hosted (remote only)] io.github.HGN-ind/tradecheck-mcp: score 94 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=pass, distribution=pass, version_match=na, active=pass, recent=pass
+### [deprecated] io.github.CSOAI-ORG/churn-predictor-ai-mcp: score 95 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=miss, recent=pass
   - OK repo_public: scanner=True independent=True
   - OK readme: scanner='README.md' independent='README.md'
   - OK license_file: scanner='LICENSE' independent='LICENSE'
   - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
-  - OK changelog_file: scanner=None independent=None
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
   - OK ownership: scanner=True independent=True
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=True independent=True
+  - OK pypi:churn-predictor-ai-mcp==1.0.10: scanner=True independent=True
 
-### [hosted (remote only)] io.github.Toramo747/mycelix: score 94 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=na, active=pass, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
+### [deprecated] work.agentexchange.planets/agent-planets: score 53 (coverage 94%)
+- namespace=pass, source_link=miss, ownership=pass, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
+  - OK repo_public: scanner=False independent=False
 
-### [deprecated] io.github.R2Rlabs/hyperliquid-reins: score 90 (coverage 100%)
+### [deprecated] io.github.TheNextGenNexus/social-content-mcp-server: score 90 (coverage 100%)
 - namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=miss, recent=pass
   - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK readme: scanner='servers/social-content-mcp-server/README.md' independent='README.md'
+  - OK license_file: scanner=None independent=None
   - OK security_file: scanner=None independent=None
   - OK changelog_file: scanner=None independent=None
   - OK ownership: scanner=True independent=True
-  - OK npm:@r2rlabs/reins@0.1.8: scanner=True independent=True
+  - OK npm:@thenextgennexus/social-content-mcp-server@1.0.1: scanner=True independent=True
 
-### [deprecated] io.github.CSOAI-ORG/gos-claim-validator-mcp: score 53 (coverage 95%)
+### [deprecated] io.github.CSOAI-ORG/fishkeeper-ai-mcp: score 95 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=miss, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
+  - OK pypi:fishkeeper-ai-mcp==1.0.11: scanner=True independent=True
+
+### [deprecated] io.github.CSOAI-ORG/ci-cd-generator-ai-mcp: score 95 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=miss, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
+  - OK pypi:ci-cd-generator-ai-mcp==1.0.14: scanner=True independent=True
+
+### [deprecated] io.github.miinimal/minimalai-mcp: score 53 (coverage 95%)
 - namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=pass, versions=pass, security=unknown, distribution=pass, version_match=pass, active=miss, recent=pass
-  - OK pypi:gos-claim-validator-mcp==1.0.5: scanner=True independent=True
+  - OK pypi:minimalai-mcp==0.25.0: scanner=True independent=True
 
-### [deprecated] io.github.dbwls99706/deadends-dev: score 90 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=miss, recent=pass
+### [deprecated] io.github.R1ghtHereWaiting/engagelab-email: score 75 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=miss, recent=pass
   - OK repo_public: scanner=True independent=True
   - OK readme: scanner='README.md' independent='README.md'
   - OK license_file: scanner='LICENSE' independent='LICENSE'
   - OK security_file: scanner=None independent=None
   - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK pypi:deadends-dev==0.3.1: scanner=True independent=True
+  - OK ownership: scanner=False independent=False
+  - OK npm:@engagelabemail/mcp@0.1.2: scanner=True independent=True
 
-### [deprecated] work.agentexchange.tooldrift/monitor: score 92 (coverage 81%)
-- namespace=pass, source_link=pass, ownership=pass, docs=unknown, setup=pass, license=na, versions=na, security=unknown, distribution=pass, version_match=na, active=miss, recent=pass
-
-### [deprecated] io.github.CSOAI-ORG/consciousness-engine-mcp: score 95 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=miss, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
-  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
-  - OK ownership: scanner=True independent=True
-  - OK pypi:consciousness-engine-mcp==1.0.13: scanner=True independent=True
-
-### [deprecated] io.github.CSOAI-ORG/gdpr-compliance-ai-mcp: score 95 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=miss, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
-  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
-  - OK ownership: scanner=True independent=True
-  - OK pypi:gdpr-compliance-ai-mcp==1.1.14: scanner=True independent=True
-
-### [deprecated] io.github.SLAtech-IL/mediora-mcp: score 83 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [deprecated] com.solderwright/solderwright: score 88 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [deprecated] io.github.PLANIT-TECH/lawbster: score 94 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=na, active=miss, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
-  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
-  - OK ownership: scanner=True independent=True
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=True independent=True
-
-### [deprecated] io.tooloracle/joboracle: score 83 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK security_txt: scanner=True independent=True
-
-### [deprecated] io.github.fdarkaou/peekpanda-mcp: score 83 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=miss, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [deprecated] com.grades/mcp: score 94 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=pass, distribution=pass, version_match=na, active=miss, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=True independent=True
-
-### [deprecated] ai.tunnelmind/sigil: score 92 (coverage 81%)
-- namespace=pass, source_link=pass, ownership=pass, docs=unknown, setup=pass, license=na, versions=na, security=unknown, distribution=pass, version_match=na, active=miss, recent=pass
-
-### [deprecated] com.ownyouragent/agentvoordeur: score 94 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=pass, distribution=pass, version_match=na, active=miss, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=True independent=True
-
-### [deprecated] com.clawhard/lingo: score 88 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [deprecated] io.github.CSOAI-ORG/c2pa-watermark-mcp: score 95 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=miss, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner='CSOAI-ORG/.github/SECURITY.md' independent='SECURITY.md'
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK pypi:c2pa-watermark-mcp==0.1.1: scanner=True independent=True
-
-### [deprecated] io.github.wrenchpilot/it-tools-mcp: score 87 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=miss, recent=partial:7
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.dockerhub.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
-  - OK ownership: scanner=True independent=True
-  - OK npm:it-tools-mcp@5.10.8: scanner=True independent=True
-
-### [deprecated] com.diglabo/kanji-prints: score 88 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [deprecated] io.github.bosd/odoo-lint: score 90 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=miss, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK pypi:odoo-linter==0.1.0a20: scanner=True independent=True
-
-### [deprecated] io.github.staccDOTsol/staccbot-tg: score 41 (coverage 94%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
-  - OK repo_public: scanner=False independent=False
-  - OK docs_page: scanner=False independent=False
-  - OK security_txt: scanner=False independent=False
-
-### [deprecated] ai.quickads.app/docs: score 88 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [deprecated] com.cardealscore/dealscore: score 88 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [deprecated] io.github.ThiagoJacobLannes/sns-portugal-mcp: score 90 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=miss, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner=None independent=None
-  - OK ownership: scanner=True independent=True
-  - OK pypi:sns-portugal-mcp==0.1.1: scanner=True independent=True
-
-### [deprecated] io.github.CSOAI-ORG/emoji-ai-mcp: score 95 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=miss, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner='LICENSE' independent='LICENSE'
-  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
-  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
-  - OK ownership: scanner=True independent=True
-  - OK pypi:emoji-ai-mcp==1.0.10: scanner=True independent=True
-
-### [deprecated] io.github.DaVinciPicks/davincibets-mcp: score 50 (coverage 100%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=miss, recent=pass
-  - OK repo_public: scanner=False independent=False
-  - OK npm:@davincibets/mcp-server@1.4.2: scanner=True independent=True
-
-### [deprecated] dev.pages.scrapemole/search: score 69 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [deprecated] ai.midplane/midplane: score 55 (coverage 100%)
+### [deprecated] com.contenta-software/contenta-converter: score 55 (coverage 100%)
 - namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=miss, recent=pass
-  - OK repo_public: scanner=False independent=False
-  - OK npm:midplane@0.26.3: scanner=True independent=True
-  - DIFF docs_page: scanner=None independent=True
-  - DIFF security_txt: scanner=False independent=True
-  - **2 disagreement(s)**
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner=None independent=None
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=False independent=False
+  - OK npm:@contentasoft/contenta-converter-mcp@1.0.2: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
 
-### [deprecated] com.modevc/firm-cultivation-capital: score 88 (coverage 100%)
+### [deprecated] com.reqosupply/quote: score 88 (coverage 100%)
 - namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
   - OK docs_page: scanner=True independent=True
   - OK security_txt: scanner=False independent=False
 
-### [deprecated] za.co.goseamless/seamless-shopper: score 75 (coverage 100%)
+### [deprecated] co.gemina/filetag: score 67 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=miss, version_match=na, active=miss, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=False independent=False
+  - DIFF docs_page: scanner=None independent=True
+  - OK security_txt: scanner=False independent=False
+  - **1 disagreement(s)**
+
+### [deprecated] io.github.TheNextGenNexus/finance-mcp-server: score 90 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=miss, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='servers/finance-mcp-server/README.md' independent='README.md'
+  - OK license_file: scanner=None independent=None
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK npm:@thenextgennexus/finance-mcp-server@1.0.1: scanner=True independent=True
+
+### [deprecated] com.getmerciai/merci: score 75 (coverage 100%)
 - namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
   - OK docs_page: scanner=False independent=False
   - OK security_txt: scanner=False independent=False
 
-### [deprecated] io.synion/studio: score 81 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=pass, distribution=pass, version_match=na, active=miss, recent=pass
-  - OK docs_page: scanner=False independent=False
-  - OK security_txt: scanner=True independent=True
+### [deprecated] com.modevc/firm-menlo-ventures: score 88 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [deprecated] io.github.wulfcare/ai-brand-visibility: score 88 (coverage 94%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [deprecated] io.github.SylphxAI/smart-reader-mcp: score 85 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=miss, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=miss, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SylphxAI/.github/SECURITY.md' independent='.github/SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
+  - OK npm:@sylphx/smart-reader-mcp@0.1.1: scanner=True independent=True
 
 ### [deprecated] dev.edgegap/mcp: score 80 (coverage 100%)
 - namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=miss, recent=pass
@@ -1211,116 +1107,417 @@
   - OK security_txt: scanner=False independent=False
   - **1 disagreement(s)**
 
-### [deprecated] io.tooloracle/healthguard: score 78 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=miss, versions=miss, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
+### [deprecated] com.chandlercoven.origin/discovery: score 69 (coverage 100%)
+- namespace=pass, source_link=miss, ownership=pass, docs=miss, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
+  - OK security_txt: scanner=False independent=False
+
+### [deprecated] fyi.agentdrop/ai: score 59 (coverage 94%)
+- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
+  - OK repo_public: scanner=False independent=False
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [deprecated] br.com.designmaster/dmcommerce: score 88 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [deprecated] io.github.CSOAI-ORG/meok-abci-bridge-mcp: score 95 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=miss, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
+  - OK pypi:meok-abci-bridge-mcp==1.0.3: scanner=True independent=True
+
+### [deprecated] io.afi/planner: score 92 (coverage 81%)
+- namespace=pass, source_link=pass, ownership=pass, docs=unknown, setup=pass, license=na, versions=na, security=unknown, distribution=pass, version_match=na, active=miss, recent=pass
+
+### [deprecated] io.tooloracle/researchoracle: score 53 (coverage 94%)
+- namespace=pass, source_link=miss, ownership=pass, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
+  - OK repo_public: scanner=False independent=False
+  - OK security_txt: scanner=True independent=True
+
+### [deprecated] eu.ansvar/portuguese-law-mcp: score 92 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=miss, recent=partial:7
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='.github/SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
+  - OK npm:@ansvar/portuguese-law-mcp@1.0.1: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [deprecated] io.github.deividfortuna/fipe: score 69 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [deprecated] io.github.kanywst/mcp-opa-authz: score 95 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=miss, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
+
+### [deprecated] dev.pages.scrapemole/wiki: score 69 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [deprecated] io.github.pironjulien/nexus-windows-codex: score 55 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=miss, recent=pass
+  - OK repo_public: scanner=False independent=False
+  - OK npm:nexus-windows-codex@3.7.4: scanner=True independent=True
+
+### [deprecated] io.github.CSOAI-ORG/council-signal-mcp: score 75 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=miss, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=miss, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='CSOAI-ORG/.github/SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK pypi:council-signal-mcp==0.1.3: scanner=True independent=True
+
+### [deprecated] com.pattayaland/luxury-villas-thailand: score 88 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [deprecated] io.github.garlicKim21/ratatosk-mcp: score 95 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=miss, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.ja.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
+
+### [deprecated] io.github.CSOAI-ORG/compression-ai-mcp: score 95 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=pass, version_match=pass, active=miss, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
+  - OK pypi:compression-ai-mcp==1.0.10: scanner=True independent=True
+
+### [deprecated] com.parallelsandbox/parallelsandbox: score 90 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=miss, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK npm:parallelsandbox-mcp@0.8.3: scanner=True independent=True
+  - DIFF docs_page: scanner=None independent=True
+  - OK security_txt: scanner=False independent=False
+  - **1 disagreement(s)**
+
+### [deprecated] io.github.meltingpixelsai/harvey-budget: score 65 (coverage 95%)
+- namespace=pass, source_link=pass, ownership=pass, docs=miss, setup=miss, license=pass, versions=unknown, security=miss, distribution=pass, version_match=pass, active=miss, recent=partial:7
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner=None independent=None
+  - OK license_file: scanner=None independent=None
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK npm:@meltingpixels/harvey-budget@1.0.0: scanner=True independent=True
+
+### [deprecated] io.github.TheNextGenNexus/academic-research-mcp-server: score 90 (coverage 100%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=miss, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='servers/academic-research-mcp-server/README.md' independent='README.md'
+  - OK license_file: scanner=None independent=None
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - OK npm:@thenextgennexus/academic-research-mcp-server@1.0.1: scanner=True independent=True
+
+### [deprecated] io.github.jasonko/psquare: score 40 (coverage 100%)
+- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=pass, versions=pass, security=miss, distribution=pass, version_match=miss, active=miss, recent=pass
+  - OK repo_public: scanner=False independent=False
+  - OK pypi:psquare-mcp==0.3.0: scanner=False independent=False
+
+### [pending (no score)] io.github.erickkkyt/beatdesign: score None (coverage 75%)
+- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.ja.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='.github/SECURITY.md' independent='.github/SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=False independent=False
+
+### [pending (no score)] io.github.alphaparkinc/genpark-recursive-json-schema-healer-skill: score None (coverage 75%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=pass, recent=pass
+  - OK repo_public: scanner=False independent=False
+
+### [pending (no score)] io.github.puneetindersingh/open-seo-crawler: score None (coverage 70%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+
+### [pending (no score)] io.github.theluckystrike/rate-card: score None (coverage 75%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=pass, recent=pass
+  - OK repo_public: scanner=False independent=False
+
+### [pending (no score)] io.github.PrySky-Labs/token-limits-monitor: score None (coverage 75%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
+
+### [pending (no score)] io.github.magurelabs/otp-verification: score None (coverage 75%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
+
+### [pending (no score)] io.github.sawadakaku/postflop-mcp: score None (coverage 70%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+
+### [pending (no score)] io.github.kcofoni/gotify-mcp: score None (coverage 75%)
+- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=pass, recent=partial:7
+  - OK repo_public: scanner=False independent=False
+
+### [pending (no score)] io.github.dennisyilmaz/coin-scout: score None (coverage 70%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=pass, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+
+### [pending (no score)] sh.mcpbus/mcpbus: score None (coverage 75%)
+- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=miss, license=miss, versions=miss, security=unknown, distribution=unknown, version_match=unknown, active=pass, recent=pass
+  - OK docs_page: scanner=True independent=True
+  - OK security_txt: scanner=False independent=False
+
+### [pending (no score)] io.github.carlostapiacl/keyreeve: score None (coverage 75%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.es.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
+
+### [pending (no score)] io.github.tenequm/pond: score None (coverage 75%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='.github/SECURITY.md' independent='.github/SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
+
+### [pending (no score)] com.mcpbundles/uk-legislation: score None (coverage 70%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=unknown, recent=partial:7
   - OK repo_public: scanner=True independent=True
   - OK readme: scanner='README.md' independent='README.md'
   - OK license_file: scanner=None independent=None
   - OK security_file: scanner=None independent=None
   - OK changelog_file: scanner=None independent=None
-  - OK security_txt: scanner=True independent=True
-
-### [deprecated] io.github.charleslucas/poemcp: score 90 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=miss, distribution=pass, version_match=pass, active=miss, recent=pass
-  - OK repo_public: scanner=True independent=True
-  - OK readme: scanner='README.md' independent='README.md'
-  - OK license_file: scanner=None independent=None
-  - OK security_file: scanner=None independent=None
-  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
-  - OK ownership: scanner=True independent=True
-  - OK pypi:poemcp==0.1.1: scanner=True independent=True
-
-### [deprecated] io.github.urbanmorph/bharatlas-mcp: score 53 (coverage 95%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=pass, versions=pass, security=unknown, distribution=pass, version_match=pass, active=miss, recent=pass
-  - OK npm:bharatlas-mcp@1.0.3: scanner=True independent=True
-
-### [deprecated] com.clawhard/aitab: score 88 (coverage 100%)
-- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=na, versions=na, security=miss, distribution=pass, version_match=na, active=miss, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [pending (no score)] io.github.alphaparkinc/genpark-multi-agent-borda-voting-consensus-skill: score None (coverage 75%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
-
-### [pending (no score)] io.github.felixbaumannkontakt-tech/nexora: score None (coverage 50%)
-- namespace=pass, source_link=unknown, ownership=unknown, docs=unknown, setup=unknown, license=pass, versions=unknown, security=unknown, distribution=pass, version_match=pass, active=pass, recent=pass
-  - OK npm:@liverelaygroup/nexora-mcp-server@1.0.0: scanner=True independent=True
-
-### [pending (no score)] com.bestremotetools/bank-statement-import-categorise-reconcile: score None (coverage 75%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
   - DIFF docs_page: scanner=None independent=True
   - OK security_txt: scanner=False independent=False
   - **1 disagreement(s)**
 
-### [pending (no score)] dev.tailfeed.network/mcp: score None (coverage 75%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=miss, security=unknown, distribution=unknown, version_match=unknown, active=pass, recent=pass
-  - OK docs_page: scanner=False independent=False
-  - OK security_txt: scanner=False independent=False
-
-### [pending (no score)] io.github.theluckystrike/onboarding-checklist-inspection-runs: score None (coverage 75%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
-
-### [pending (no score)] io.github.theluckystrike/goods-receipt: score None (coverage 75%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
-
-### [pending (no score)] io.github.istefox/dt-mcp: score None (coverage 75%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=pass, recent=partial:7
-  - OK repo_public: scanner=False independent=False
-
-### [pending (no score)] io.github.jshph/enzyme: score None (coverage 75%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=pass, recent=partial:7
-  - OK repo_public: scanner=False independent=False
-
-### [pending (no score)] com.yatofix/rustine: score None (coverage 75%)
-- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=miss, license=miss, versions=miss, security=unknown, distribution=unknown, version_match=unknown, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
-  - OK security_txt: scanner=False independent=False
-
-### [pending (no score)] io.github.theluckystrike/application: score None (coverage 75%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
-
-### [pending (no score)] io.github.getmediawall/tv-mount-planner: score None (coverage 75%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
-
-### [pending (no score)] io.github.alphaparkinc/genpark-voice-turn-taking-endpoint-detector-skill: score None (coverage 75%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
-
-### [pending (no score)] io.github.theluckystrike/freelance: score None (coverage 75%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
-
-### [pending (no score)] io.github.argoness-prime/iron-veil: score None (coverage 75%)
+### [pending (no score)] io.github.atushi1841/kensho-sweep-mcp: score None (coverage 75%)
 - namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=pass, recent=pass
   - OK repo_public: scanner=False independent=False
 
-### [pending (no score)] io.github.alphaparkinc/genpark-llm-token-bucket-sliding-window-rate-limiter-skill: score None (coverage 75%)
+### [pending (no score)] io.github.theluckystrike/exchange-fx: score None (coverage 75%)
 - namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=pass, recent=pass
   - OK repo_public: scanner=False independent=False
 
-### [pending (no score)] io.github.alphaparkinc/genpark-complex-financial-formula-audit-validator-skill: score None (coverage 75%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
+### [pending (no score)] io.github.mmedum/google-sheets-mcp: score None (coverage 75%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
 
-### [pending (no score)] io.github.theluckystrike/receipts: score None (coverage 75%)
-- namespace=pass, source_link=miss, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
+### [pending (no score)] io.github.noidium/parano1d-mcp: score None (coverage 75%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
 
-### [pending (no score)] io.github.theluckystrike/onboarding-goods-receipt-inspection-runs: score None (coverage 75%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
+### [pending (no score)] io.github.peopleworks/xaf-logic-explainer: score None (coverage 75%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
 
-### [pending (no score)] io.github.alphaparkinc/genpark-prompt-injection-canary-leak-sentinel-skill: score None (coverage 75%)
-- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=pass, recent=pass
-  - OK repo_public: scanner=False independent=False
-
-### [pending (no score)] dev.crabfish/clack: score None (coverage 75%)
-- namespace=pass, source_link=pass, ownership=miss, docs=pass, setup=miss, license=miss, versions=miss, security=unknown, distribution=unknown, version_match=unknown, active=pass, recent=pass
-  - OK docs_page: scanner=True independent=True
+### [pending (no score)] ai.aliengiraffe/spotdb: score None (coverage 70%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=unknown, recent=partial:4
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
   - OK security_txt: scanner=False independent=False
+
+### [pending (no score)] io.github.melihbirim/pipetable: score None (coverage 70%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+
+### [pending (no score)] io.github.good-sender/goodsender-mcp: score None (coverage 70%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+
+### [pending (no score)] io.github.RooAGI/membrick: score None (coverage 70%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=pass, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+
+### [pending (no score)] ch.pfx/mcp-server: score None (coverage 70%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.de.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - DIFF docs_page: scanner=None independent=True
+  - OK security_txt: scanner=False independent=False
+  - **1 disagreement(s)**
+
+### [pending (no score)] de.analytixus/analytixus-mcp: score None (coverage 70%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+  - DIFF docs_page: scanner=None independent=True
+  - OK security_txt: scanner=False independent=False
+  - **1 disagreement(s)**
+
+### [pending (no score)] io.github.wmarceau/hvac-quotes: score None (coverage 50%)
+- namespace=pass, source_link=unknown, ownership=unknown, docs=unknown, setup=unknown, license=pass, versions=unknown, security=unknown, distribution=pass, version_match=pass, active=pass, recent=partial:7
+  - OK pypi:hvac-quotes-mcp==1.0.0: scanner=True independent=True
+
+### [pending (no score)] io.github.Servosity/avanan-mcp: score None (coverage 75%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='skills/avanan/README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner='skills/avanan/CHANGELOG.md' independent='skills/avanan/CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
+
+### [pending (no score)] io.github.theluckystrike/mileage-tracker: score None (coverage 75%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=pass, recent=pass
+  - OK repo_public: scanner=False independent=False
+
+### [pending (no score)] io.github.pouriaetab/leanfare: score None (coverage 75%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
+
+### [pending (no score)] io.github.xtell-cn/xtell-serial: score None (coverage 70%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner=None independent=None
+  - OK changelog_file: scanner=None independent=None
+  - OK ownership: scanner=True independent=True
+
+### [pending (no score)] io.github.saidutt46/domain-check: score None (coverage 75%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE-MIT' independent='LICENSE-APACHE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
+
+### [pending (no score)] io.github.crisjonblvx/enrichr-api: score None (coverage 75%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=pass, recent=pass
+  - OK repo_public: scanner=False independent=False
+
+### [pending (no score)] io.github.xerj-org/xerj: score None (coverage 75%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.ar.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
+
+### [pending (no score)] io.github.theluckystrike/office-suite: score None (coverage 75%)
+- namespace=pass, source_link=pass, ownership=miss, docs=miss, setup=miss, license=miss, versions=unknown, security=miss, distribution=unknown, version_match=unknown, active=pass, recent=pass
+  - OK repo_public: scanner=False independent=False
+
+### [pending (no score)] ai.sprites/attio: score None (coverage 75%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - DIFF docs_page: scanner=None independent=True
+  - OK security_txt: scanner=False independent=False
+  - **1 disagreement(s)**
+
+### [pending (no score)] io.github.Fr4nZ82/mwe-mcp: score None (coverage 75%)
+- namespace=pass, source_link=pass, ownership=pass, docs=pass, setup=pass, license=pass, versions=pass, security=pass, distribution=unknown, version_match=unknown, active=unknown, recent=pass
+  - OK repo_public: scanner=True independent=True
+  - OK readme: scanner='README.md' independent='README.md'
+  - OK license_file: scanner='LICENSE' independent='LICENSE'
+  - OK security_file: scanner='SECURITY.md' independent='SECURITY.md'
+  - OK changelog_file: scanner='CHANGELOG.md' independent='CHANGELOG.md'
+  - OK ownership: scanner=True independent=True
