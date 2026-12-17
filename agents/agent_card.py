@@ -20,6 +20,39 @@ V0_REQUIRED = ("name", "description", "url", "version", "capabilities",
 SKILL_REQUIRED = ("id", "name", "description", "tags")
 
 
+def _no_dupes(pairs):
+    keys = [k for k, _ in pairs]
+    if len(keys) != len(set(keys)):
+        raise ValueError("duplicate key")
+    return dict(pairs)
+
+
+def loads(body):
+    """Strict JSON: a document with a repeated object key is refused (two readers could see two cards)."""
+    return json.loads(body, object_pairs_hook=_no_dupes)
+
+
+def by_id(signals):
+    """{id: record} with one record per profile id. Ids are unique per card URL except at a site's root and
+    well-known paths, which all name the host: there agent-card.json wins, then agent.json, then the root.
+    Any other shared id (never expected) drops every record that claims it."""
+    rank = {WELL_KNOWN[0]: 0, WELL_KNOWN[1]: 1, "/": 2, "": 2}
+    groups = {}
+    for s in signals.values():
+        i = agent_id(s.get("url")) if isinstance(s, dict) and s.get("card") else None
+        if i:  # the id always comes from the card URL under the current rule, never from a stored value
+            groups.setdefault(i, []).append(dict(s, id=i))
+    out = {}
+    for i, g in groups.items():
+        if len({s.get("url") for s in g}) == 1:
+            out[i] = g[0]
+            continue
+        paths = [urllib.parse.urlsplit(s.get("url") or "").path for s in g]
+        if all(p in rank for p in paths):
+            out[i] = min(zip(paths, g), key=lambda x: (rank[x[0]], x[1].get("url") or ""))[1]
+    return out
+
+
 def looks_like_card(doc):
     return isinstance(doc, dict) and isinstance(doc.get("name"), str) and (
         "supportedInterfaces" in doc or "url" in doc or "skills" in doc)
@@ -80,35 +113,49 @@ def clean_host(h):
 def agent_id(card_url):
     """Public profile id of the card at this URL, or None when the URL cannot name a profile.
 
-    The host for a card at the site root or a well-known path, else host/path (".json" dropped, other
-    characters outside A-Z a-z 0-9 . _ ~ - turned into "-"). https only, port 443 only, no query or fragment,
-    no user info, no encoded "/" "\\" or "." in the path; "." and ".." segments are resolved first.
+    The host for a card at the site root or a well-known path. Otherwise host/path with ".json" dropped, when
+    that is exact: the path is only A-Z a-z 0-9 . _ - and "/" segments and ends in ".json". Any other path gets
+    the same readable form ("-" for other characters) plus "~" and the first 10 hex digits of the SHA-256 of
+    the decoded path, so two different card URLs never share an id ("~" appears in no other id).
+    https only, port 443 only, ASCII host, no query, fragment, user info or control characters, no encoded
+    "/" "\\" or "." in the path; "." and ".." segments are resolved for the readable part.
     mcp-server/src/agents.ts implements the same rule; agents/tests/id_vectors.json holds the shared cases.
     """
-    if not isinstance(card_url, str) or not card_url[:8].lower() == "https://" or "\\" in card_url:
+    if not isinstance(card_url, str) or not card_url[:8].lower() == "https://" or "\\" in card_url \
+            or re.search(r"[\x00-\x1f\x7f]", card_url):
+        return None
+    authority = re.split(r"[/?#]", card_url[8:], maxsplit=1)[0]
+    if any(ord(c) > 127 for c in authority):
         return None
     try:
         u = urllib.parse.urlsplit(card_url)
         port = u.port
     except ValueError:
         return None
-    if u.query or u.fragment or u.username or u.password or port not in (None, 443) or BAD_ESCAPES.search(u.path):
+    if u.query or u.fragment or u.username or u.password or port not in (None, 443) or BAD_ESCAPES.search(u.path) \
+            or "?" in card_url or "#" in card_url:
         return None
     host = clean_host(u.hostname)
     if not host:
         return None
     try:
-        path = urllib.parse.unquote(u.path or "/", errors="strict")
+        raw = urllib.parse.unquote(u.path or "/", errors="strict")
     except UnicodeDecodeError:
         return None
-    path = posixpath.normpath("/" + path.lstrip("/")) if path not in ("", "/") else "/"
-    if path in ("/",) + WELL_KNOWN:
+    if any(0xD800 <= ord(c) <= 0xDFFF for c in raw):
+        return None
+    path = posixpath.normpath("/" + raw.lstrip("/")) if raw not in ("", "/") else "/"
+    if raw in ("", "/") or raw in WELL_KNOWN:
         return host
-    path = re.sub(r"\.json$", "", path.strip("/"))
-    parts = [p for p in re.sub(r"[^A-Za-z0-9._~/-]", "-", path).split("/") if p]
+    stem = re.sub(r"\.json$", "", path.strip("/"))
+    parts = [p for p in re.sub(r"[^A-Za-z0-9._/-]", "-", stem).split("/") if p]
     if any(p in (".", "..") for p in parts):
         return None
-    return "/".join([host] + parts) if parts else host
+    exact = bool(parts) and raw == "/" + "/".join(parts) + ".json"
+    if not exact:
+        parts = (parts or ["card"])
+        parts[-1] += "~" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:10]
+    return "/".join([host] + parts)
 
 
 def interfaces(card):
@@ -177,6 +224,8 @@ def _num(x):
 
 
 def _str(s):
+    if any(0xD800 <= ord(c) <= 0xDFFF for c in s):
+        raise ValueError("lone surrogate")  # not valid Unicode: no canonical form
     out = ['"']
     for ch in s:
         o = ord(ch)
@@ -252,8 +301,9 @@ def headers(card):
     out = []
     for s in card.get("signatures") or []:
         try:
-            h = json.loads(b64d(s["protected"]))
-            out.append(h if isinstance(h, dict) else None)
+            h = loads(b64d(s["protected"]))
+            ok = isinstance(h, dict) and all(isinstance(h.get(k), (str, type(None))) for k in ("alg", "kid", "jku", "typ"))
+            out.append(h if ok else None)
         except Exception:
             out.append(None)
     return out
@@ -295,7 +345,8 @@ def key_fits(alg, jwk):
     want = ALGS.get(alg)
     if not want or jwk.get("kty") != want[0] or (want[1] and jwk.get("crv") != want[1]):
         return False
-    if jwk.get("use") not in (None, "sig") or (jwk.get("key_ops") is not None and "verify" not in (jwk.get("key_ops") or [])):
+    ops = jwk.get("key_ops")
+    if jwk.get("use") not in (None, "sig") or (ops is not None and not (isinstance(ops, list) and all(isinstance(o, str) for o in ops) and "verify" in ops)):
         return False
     if jwk.get("alg") not in (None, alg):
         return False
@@ -374,8 +425,12 @@ def verify(card, card_host, jwks_by_url, registrable):
             unknown = True
             continue
         keys_in = (jwks or {}).get("keys") if isinstance(jwks, dict) else None
-        cands = [k for k in (keys_in if isinstance(keys_in, list) else [])[:20]
-                 if isinstance(k, dict) and kid is not None and k.get("kid") == kid and key_fits(alg, k)]
+        all_keys = keys_in if isinstance(keys_in, list) else []
+        same_kid = [k for k in all_keys if isinstance(k, dict) and kid is not None and k.get("kid") == kid]
+        if len(same_kid) > 1:
+            reasons.append("ambiguous signing key")  # two keys in the whole set share the kid: refuse rather than pick one
+            continue
+        cands = [k for k in same_kid if key_fits(alg, k)] if len(all_keys) <= 100 else []
         if not cands:
             reasons.append("signing key not found")
             continue

@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { LABELS, NotFound, text, type Lang, type Report, type ScoreClient } from "./data.js";
-import { assess, lookupId, payeeKey, REASON_TEXT, safeName } from "./agents.js";
+import { assess, lookupId, payeeKey, REASON_TEXT, safeName, sameCard } from "./agents.js";
 
 export const SERVER_NAME = "synthfide-mcp";
 export const SERVER_VERSION = "0.6.0";
@@ -122,6 +122,7 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
     try { p = await c.agent(id); } catch (e) {
       return say((l === "zh" ? "暂时无法读取智能体档案：" : "Could not read the agent profile right now: ") + (e as Error).message, true);
     }
+    if (p && !sameCard(agent, p.url)) p = null; // a profile for another card URL with the same id is never used
     const r = assess(p, { action, expected_payee, network });
     const i = l === "zh" ? 1 : 0;
     const why = r.reasons.map((k) => REASON_TEXT[k]?.[i] ?? k);
@@ -139,6 +140,6 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
 }
 
 const AGENT_DISCLAIMER: Record<Lang, string> = {
-  en: "Public, verifiable facts only. Not a security audit or a guarantee; the decision stays with the user.",
-  zh: "只包含可公开核验的事实，不是安全审计或保证；最终由用户决定。",
+  en: "Public, verifiable facts only. A payee match means the agent's domain declares that address; it does not prove who controls the account. Not a security audit or a guarantee; the decision stays with the user.",
+  zh: "只包含可公开核验的事实。收款地址匹配表示该智能体的域名声明了这个地址，不证明账户由谁控制。不是安全审计或保证；最终由用户决定。",
 };

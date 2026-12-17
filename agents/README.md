@@ -48,7 +48,7 @@ Serve `https://<card host or its registrable domain>/.well-known/synthfide.json`
 }
 ```
 
-`payees` is optional. Payout addresses are shown only while they are listed, and every change is recorded. The same file can hold an MCP claim (`"servers": [...]`).
+`payees` is optional. Payout addresses are shown only while they are listed; changes found by the daily check are recorded. A listed payee shows what the domain declares, not who controls the account. The same file can hold an MCP claim (`"servers": [...]`).
 
 ## check_agent
 

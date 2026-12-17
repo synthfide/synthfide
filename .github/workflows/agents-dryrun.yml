@@ -28,8 +28,8 @@ jobs:
           mkdir -p data ../mcp-score/data
           curl -sfL https://publicsuffix.org/list/public_suffix_list.dat -o /tmp/psl.dat || rm -f /tmp/psl.dat
           (cd ../mcp-score && python scan.py registry data/registry.json)
-          python agent_scan.py hosts ../mcp-score/data/registry.json seeds.txt data/hosts.json
-          python agent_scan.py signals data/hosts.json data/agents.json --budget-minutes 75
+          python agent_scan.py hosts ../mcp-score/data/registry.json seeds.txt data/hosts.json --psl /tmp/psl.dat
+          python agent_scan.py signals data/hosts.json data/agents.json --budget-minutes 75 --psl /tmp/psl.dat
       - name: History and build
         run: |
           python agents/agent_history.py /tmp/hist agents/data/agents.json --psl /tmp/psl.dat

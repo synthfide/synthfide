@@ -394,5 +394,82 @@ class Build(unittest.TestCase):
         self.assertNotIn('"><script>', html)
 
 
+class Review3(unittest.TestCase):
+    def setUp(self):
+        self.key = ec.generate_private_key(ec.SECP256R1())
+        self.jwks = {"https://example.com/jwks.json": {"keys": [ec_jwk(self.key)]}}
+
+    def test_one_record_per_id(self):
+        a = signals(v1_card(), url="https://x.com/.well-known/agent.json", id="x.com")
+        b = signals(v1_card(), url="https://x.com/.well-known/agent-card.json", id="x.com")
+        self.assertEqual(A.by_id({"1": a, "2": b})["x.com"]["url"], b["url"])
+        c = signals(v1_card(), url="https://x.com/p.json", id="x.com/p")
+        d = signals(v1_card(), url="https://x.com/q.json", id="x.com/p")  # a stored id is never trusted
+        self.assertEqual(sorted(A.by_id({"1": c, "2": d})), ["x.com/p", "x.com/q"])
+
+    def test_duplicate_json_keys_refused(self):
+        with self.assertRaises(ValueError):
+            A.loads('{"name": "A", "name": "B"}')
+
+    def test_key_ops_must_be_a_list_with_verify(self):
+        self.assertFalse(A.key_fits("ES256", dict(ec_jwk(self.key), key_ops="verify")))
+        self.assertTrue(A.key_fits("ES256", dict(ec_jwk(self.key), key_ops=["verify"])))
+
+    def test_repeated_kid_anywhere_in_the_set_is_ambiguous(self):
+        other = ec.generate_private_key(ec.SECP256R1())
+        filler = [ec_jwk(ec.generate_private_key(ec.SECP256R1()), kid=f"f{i}") for i in range(25)]
+        jwks = {"https://example.com/jwks.json": {"keys": [ec_jwk(self.key)] + filler + [ec_jwk(other)]}}
+        v = A.verify(sign(v1_card(), self.key), "agent.example.com", jwks, REG)
+        self.assertEqual(v["status"], "failed")
+        self.assertIn("ambiguous", v["detail"])
+
+    def test_non_string_header_values_refused(self):
+        prot = A.b64e(json.dumps({"alg": "ES256", "kid": ["k1"], "jku": "https://example.com/jwks.json"}).encode())
+        c = v1_card(signatures=[{"protected": prot, "signature": "AA"}])
+        self.assertEqual(A.verify(c, "agent.example.com", self.jwks, REG)["status"], "failed")
+
+    def test_lone_surrogate_cannot_be_canonical(self):
+        with self.assertRaises(ValueError):
+            A.jcs("\ud800")
+
+    def test_forbidden_and_invalid_are_not_removal(self):
+        good = {"target": "a.example.com", "card": {"name": "A"}, "status": 200, "checked_at": "2026-12-01T00:00:00Z", "sources": [], "mcp": []}
+        k = good
+        for _ in range(3):
+            k = SC.merge(k, {"target": "a.example.com", "status": 422, "attempted_at": "2026-12-02T00:00:00Z", "sources": [], "mcp": []})
+        self.assertTrue(k.get("card"))
+
+    def test_unknown_then_new_value_is_a_change(self):
+        d = tempfile.mkdtemp()
+        try:
+            a = {"network": "eip155:1", "address": "0x" + "a" * 40}
+            b = {"network": "eip155:1", "address": "0x" + "b" * 40}
+            claim = lambda p: {"https://example.com/.well-known/synthfide.json": {"agents": [CARD], "payees": [p]}}  # noqa: E731
+            AH.update(d, {"h": signals(v1_card(), claims=claim(a))}, "2026-12-01")
+            AH.update(d, {"h": signals(v1_card(), claims={"https://example.com/.well-known/synthfide.json": "unknown"})}, "2026-12-02")
+            AH.update(d, {"h": signals(v1_card(), claims=claim(b))}, "2026-12-03")
+            types = [json.loads(l)["type"] for l in open(os.path.join(d, "events.jsonl"))]
+            self.assertIn("payees_changed", types)
+        finally:
+            shutil.rmtree(d)
+
+    def test_mass_disappearance_never_written(self):
+        d = tempfile.mkdtemp()
+        try:
+            many = {str(i): signals(v1_card(), id=f"a{i}.example.com", url=f"https://a{i}.example.com/.well-known/agent-card.json") for i in range(20)}
+            AH.update(d, many, "2026-12-01")
+            with self.assertRaises(SystemExit):
+                AH.update(d, {"0": many["0"]}, "2026-12-02")
+        finally:
+            shutil.rmtree(d)
+
+    def test_same_day_reappearance_is_new_again(self):
+        removed = {"name": "Example Agent", "payees": ["eip155:1|0x" + "a" * 40]}
+        p = B.profile(signals(v1_card()), {"first_seen": "2026-01-01", "current_since": "2026-01-01", "last_change": {}}, C.registrable,
+                      None, "2026-12-17", removed)
+        self.assertEqual(p["continuity"]["current_since"], "2026-12-17")
+        self.assertEqual(p["continuity"]["last_change"]["reappeared"], "2026-12-17")
+
+
 if __name__ == "__main__":
     unittest.main()

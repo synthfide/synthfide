@@ -5,7 +5,7 @@ import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { createServer } from "../src/server.js";
 import { ScoreClient } from "../src/data.js";
 import { readFileSync } from "node:fs";
-import { agentId, assess, lookupId, payeeKey, REASON_TEXT, safeName, type AgentProfile } from "../src/agents.js";
+import { agentId, assess, lookupId, payeeKey, REASON_TEXT, safeName, sameCard, type AgentProfile } from "../src/agents.js";
 
 const NOW = Date.parse("2026-12-17T12:00:00Z");
 const PAYEE = "0xAbCdEf0000000000000000000000000000000001";
@@ -23,9 +23,22 @@ describe("agent ids", () => {
   it("matches the site build on every shared case", () => {
     for (const [url, id] of vectors) expect(agentId(url), url).toBe(id);
   });
+  it("different card URLs never share an id", () => {
+    const ids = vectors.filter(([, id]) => id).map(([u, id]) => [new URL(u).hostname + decodeURIComponent(new URL(u).pathname), id]);
+    expect(agentId("https://x.com/a+b.json")).not.toBe(agentId("https://x.com/a-b.json"));
+    expect(agentId("https://x.com/.json")).not.toBe("x.com");
+    expect(ids.length).toBeGreaterThan(20);
+  });
+  it("a profile for another URL with the same id is never used", () => {
+    expect(sameCard("https://x.com/a.json", "https://x.com/a.json")).toBe(true);
+    expect(sameCard("x.com", "https://x.com/.well-known/agent-card.json")).toBe(true);
+    expect(sameCard("https://x.com/.well-known/agent.json", "https://x.com/.well-known/agent-card.json")).toBe(false);
+    expect(sameCard("https://y.com/a.json", "https://x.com/a.json")).toBe(false);
+  });
   it("a domain means its site; a card URL means exactly that card", () => {
     expect(lookupId("Agent.Example.com")).toBe("agent.example.com");
     expect(lookupId("https://agent.example.com/a2a/card.json")).toBe("agent.example.com/a2a/card");
+    expect(lookupId("https://agent.example.com/a2a/card")).toMatch(/^agent\.example\.com\/a2a\/card~[0-9a-f]{10}$/);
     expect(lookupId("localhost")).toBeNull();
     expect(lookupId("http://x.com")).toBeNull();
   });
@@ -54,7 +67,7 @@ describe("decision rule", () => {
   });
   it("a declared payee matches in any address letter case, on the same network only", () => {
     expect(assess(base(), { action: "pay", expected_payee: PAYEE.toLowerCase(), network: "eip155:8453" }, NOW)).toMatchObject({ status: "no_known_issue" });
-    expect(assess(base(), { action: "pay", expected_payee: PAYEE, network: "eip155:8453" }, NOW).facts).toContain("PAYEE_MATCHES_VERIFIED");
+    expect(assess(base(), { action: "pay", expected_payee: PAYEE, network: "eip155:8453" }, NOW).facts).toContain("PAYEE_MATCHES_DECLARATION");
   });
   it("a payee without a network is never matched", () => {
     expect(assess(base(), { action: "pay", expected_payee: PAYEE }, NOW)).toMatchObject({ status: "review", reasons: ["PAYEE_NETWORK_NOT_GIVEN"] });
@@ -67,8 +80,9 @@ describe("decision rule", () => {
     expect(r).toMatchObject({ status: "mismatch", reasons: ["PAYEE_NOT_LISTED"] });
     expect(assess(base(), { action: "pay", expected_payee: PAYEE, network: "eip155:1" }, NOW).status).toBe("mismatch"); // right address, other network
   });
-  it("mismatch wins over stale data", () => {
-    expect(assess({ ...base(), checked_at: "2026-01-01" }, { expected_payee: "0x0000000000000000000000000000000000000002", network: "eip155:8453" }, NOW).status).toBe("mismatch");
+  it("stale data is unknown, never compared against old payees", () => {
+    const r = assess({ ...base(), checked_at: "2026-01-01" }, { expected_payee: "0x0000000000000000000000000000000000000002", network: "eip155:8453" }, NOW);
+    expect(r).toMatchObject({ status: "unknown", reasons: ["DATA_STALE"] });
   });
   it("paying without a verified payee, or without giving one, needs review", () => {
     expect(assess({ ...base(), payees: [] }, { action: "pay", expected_payee: PAYEE, network: "eip155:8453" }, NOW).reasons).toContain("PAYEE_NOT_VERIFIED");
@@ -98,9 +112,12 @@ describe("decision rule", () => {
     expect(assess({ ...base(), checked_at: "2026-12-20T00:00:00Z" }, {}, NOW).status).toBe("unknown");
     expect(assess({ ...base(), identity: { domain_claim: "verified", card_signature: "unverifiable" } }, {}, NOW).status).toBe("review");
     const bad = { ...base(), transparency: { score: 50, checks: [{ id: "schema", status: "fail" }, { id: "https", status: "fail" }] } };
-    expect(assess(bad, { action: "connect" }, NOW).status).toBe("no_known_issue");
+    expect(assess(bad, { action: "connect" }, NOW).status).toBe("review");
     expect(assess(bad, { action: "share_data" }, NOW)).toMatchObject({ status: "review", reasons: ["CARD_SCHEMA_INVALID", "NOT_ALL_HTTPS"] });
     expect(assess({ ...base(), continuity: {} }, { action: "share_data" }, NOW).reasons).toEqual(["HISTORY_UNKNOWN"]);
+    expect(assess({ ...base(), continuity: { first_seen: "not a date" } }, { action: "pay", expected_payee: PAYEE, network: "eip155:8453" }, NOW).status).toBe("review");
+    expect(assess({ ...base(), reliability: {} }, { action: "connect" }, NOW)).toMatchObject({ status: "no_known_issue", reasons: ["REACHABILITY_UNKNOWN"] });
+    expect(assess({ ...base(), reliability: {} }, { action: "share_data" }, NOW).status).toBe("review");
   });
   it("a card that came back is new again and watched", () => {
     const p = { ...base(), continuity: { first_seen: "2026-01-01", current_since: "2026-12-12", last_change: { reappeared: "2026-12-12" } } };
@@ -112,10 +129,15 @@ describe("decision rule", () => {
   });
   it("every reason has an English and a Chinese explanation", () => {
     const all = new Set<string>();
-    const ps: AgentProfile[] = [{ ...base(), checked_at: "2020-01-01", reliability: { reachable: false }, identity: { domain_claim: "x", card_signature: "failed" }, payees: null, transparency: { score: 1, checks: [{ id: "schema", status: "fail" }, { id: "https", status: "fail" }] },
-      continuity: { first_seen: "2026-12-16", last_change: Object.fromEntries(["payees", "signing_keys", "endpoints", "provider", "domain_claim", "name", "reappeared"].map((k) => [k, "2026-12-16"])) } }];
-    for (const p of [...ps, null]) for (const i of [{ action: "pay" as const }, { action: "pay" as const, expected_payee: PAYEE }, { expected_payee: "0x0000000000000000000000000000000000000002", network: "eip155:8453" }, { action: "share_data" as const }])
-      assess(p, i, NOW).reasons.forEach((r) => all.add(r));
+    const bad: AgentProfile = { ...base(), reliability: { reachable: false }, identity: { domain_claim: "x", card_signature: "failed" }, payees: null,
+      transparency: { score: 1, checks: [{ id: "schema", status: "fail" }, { id: "https", status: "fail" }] },
+      continuity: { first_seen: "2026-12-16", last_change: Object.fromEntries(["payees", "signing_keys", "endpoints", "provider", "domain_claim", "name", "reappeared"].map((k) => [k, "2026-12-16"])) } };
+    const ps: (AgentProfile | null)[] = [bad, { ...bad, checked_at: "2020-01-01" }, { ...bad, reliability: {}, continuity: {}, identity: { card_signature: "unverifiable" } },
+      { ...base(), payees: [] }, base(), null];
+    const inputs = [{ action: "pay" as const }, { action: "pay" as const, expected_payee: PAYEE }, { action: "pay" as const, expected_payee: PAYEE, network: "eip155:8453" },
+      { expected_payee: "0x0000000000000000000000000000000000000002", network: "eip155:8453" }, { action: "share_data" as const }];
+    for (const p of ps) for (const i of inputs) assess(p, i, NOW).reasons.forEach((r) => all.add(r));
+    expect(all.size).toBeGreaterThan(18);
     for (const r of all) expect(REASON_TEXT[r]?.every((s) => s.length > 10), r).toBe(true);
   });
 });

@@ -24,6 +24,7 @@ UNKNOWN = M.UNKNOWN
 CARD_LIMIT, SMALL = 262_144, 65_536
 HIT_AGE, MISS_AGE = 0.8 * 86400, 7 * 86400  # cards are re-read daily; hosts without a card weekly
 MAX_JKU = 3
+REG = C.registrable  # replaced by the Public Suffix List version when --psl is given
 GONE_AFTER = 2  # a card counts as removed only after two checks in a row find nothing
 
 
@@ -64,7 +65,7 @@ def hosts_from(registry, seeds_text=""):
         for h in hs:
             if h:
                 add_host(h, "mcp_registry", s["name"])
-                add_host(C.registrable(h), "mcp_registry", s["name"])
+                add_host(REG(h), "mcp_registry", s["name"])
     for line in seeds_text.splitlines():
         line = line.split("#", 1)[0].strip()
         if line.startswith("https://") and A.agent_id(line):
@@ -85,13 +86,13 @@ def fetch_card(target):
         st, body = M.http(u, limit=CARD_LIMIT, headers={"Accept": "application/json"}, retries=1)
         if st == 200:
             try:
-                doc = json.loads(body)
+                doc = A.loads(body)
             except Exception:
                 continue
             if A.looks_like_card(doc):
                 return u, 200, doc
-        elif st not in (404, 403):
-            unknown = True
+        elif st not in (404, 410):
+            unknown = True  # 403, rate limits, server errors: not evidence that the card is gone
     return None, (0 if unknown else 404), None
 
 
@@ -117,7 +118,7 @@ def get_json_here(url, limit=SMALL):
             body = r.read(limit + 1)
         if len(body) > limit:
             return None
-        d = json.loads(body)
+        d = A.loads(body)
         return d if isinstance(d, (dict, list)) else None
     except urllib.error.HTTPError as e:
         return None if e.code in (301, 302, 303, 307, 308, 403, 404, 410) else UNKNOWN
@@ -130,7 +131,7 @@ def get_json_here(url, limit=SMALL):
 def claim_docs(host):
     """synthfide.json on the card's host and on its registrable domain: {url: doc | None | "unknown"}."""
     return {u: get_json_here(u, 20_000) for u in dict.fromkeys(
-        f"https://{h}/.well-known/synthfide.json" for h in (host, C.registrable(host)))}
+        f"https://{h}/.well-known/synthfide.json" for h in (host, REG(host)))}
 
 
 def card_signals(target, info):
@@ -158,7 +159,7 @@ def card_signals(target, info):
         jwks = {}
         for h in A.headers(card):
             jku = (h or {}).get("jku")
-            if isinstance(jku, str) and len(jwks) < MAX_JKU and jku not in jwks and A.same_site(_host(jku), ch, C.registrable):
+            if isinstance(jku, str) and len(jwks) < MAX_JKU and jku not in jwks and A.same_site(_host(jku), ch, REG):
                 jwks[jku] = get_json_here(jku)
         sig["jwks"] = jwks
         sig["claims"] = claim_docs(ch)
@@ -186,7 +187,7 @@ def merge(prev, s):
     prev = prev or {}
     if s.get("card") or not prev.get("card"):
         return s
-    miss = s["status"] in (404, 422)
+    miss = s["status"] == 404  # an invalid card or an error never counts toward removal
     if miss and prev.get("misses", 0) + 1 >= GONE_AFTER:
         return s  # confirmed gone
     keep = dict(prev, reachable=False, attempted_at=s["attempted_at"], sources=s["sources"], mcp=s["mcp"],
@@ -228,6 +229,10 @@ def collect(hosts_path, out, workers=24, budget_min=None):
 
 if __name__ == "__main__":
     cmd = sys.argv[1]
+    if "--psl" in sys.argv:
+        _p = sys.argv[sys.argv.index("--psl") + 1]
+        _psl = C.load_psl(_p) if os.path.exists(_p) else None
+        REG = lambda h: C.registrable(h, _psl)  # noqa: E731
     if cmd == "hosts":
         reg = json.load(open(sys.argv[2]))
         seeds = open(sys.argv[3], encoding="utf-8").read() if os.path.exists(sys.argv[3]) else ""

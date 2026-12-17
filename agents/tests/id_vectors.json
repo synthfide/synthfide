@@ -1,28 +1,166 @@
 [
-  ["https://Agent.Example.com/.well-known/agent-card.json", "agent.example.com"],
-  ["https://x.com/.well-known/agent.json", "x.com"],
-  ["https://x.com/", "x.com"],
-  ["https://x.com", "x.com"],
-  ["https://x.com./", "x.com"],
-  ["https://x.com:443/a.json", "x.com/a"],
-  ["https://x.com:8443/a.json", null],
-  ["https://x.com/agents/a b/card.json", "x.com/agents/a-b/card"],
-  ["https://x.com/agents/../a%20b/card.json", "x.com/a-b/card"],
-  ["https://x.com/a.json/", "x.com/a"],
-  ["https://x.com/a;b", "x.com/a-b"],
-  ["https://x.com/a+b.json", "x.com/a-b"],
-  ["https://x.com/a%2F..%2Fb.json", null],
-  ["https://x.com/%2e%2e/%2e%2e/a", null],
-  ["https://x.com/../../etc/passwd", "x.com/etc/passwd"],
-  ["https://x.com/card.json?tenant=A", null],
-  ["https://x.com/card.json#f", null],
-  ["https://user:pw@x.com/a.json", null],
-  ["https://.../x.json", null],
-  ["https://127.0.0.1/a.json", null],
-  ["https://localhost/a.json", null],
-  ["https://例子.com/a.json", "xn--fsqu00a.com/a"],
-  ["https://x.com/%FF.json", null],
-  ["https://x.com/A.JSON", "x.com/A.JSON"],
-  ["http://x.com/a.json", null],
-  ["https://x.com/a\\b.json", null]
+[
+"https://Agent.Example.com/.well-known/agent-card.json",
+"agent.example.com"
+],
+[
+"https://x.com/.well-known/agent.json",
+"x.com"
+],
+[
+"https://x.com/",
+"x.com"
+],
+[
+"https://x.com",
+"x.com"
+],
+[
+"https://x.com./",
+"x.com"
+],
+[
+"https://x.com:443/a.json",
+"x.com/a"
+],
+[
+"https://x.com:8443/a.json",
+null
+],
+[
+"https://x.com/agents/a b/card.json",
+"x.com/agents/a-b/card~cec94ecfb4"
+],
+[
+"https://x.com/agents/../a%20b/card.json",
+"x.com/a-b/card~b78d904ace"
+],
+[
+"https://x.com/a.json/",
+"x.com/a~b6398fa43c"
+],
+[
+"https://x.com/a;b",
+"x.com/a-b~d363ec2346"
+],
+[
+"https://x.com/a+b.json",
+"x.com/a-b~f41e18a300"
+],
+[
+"https://x.com/a%2F..%2Fb.json",
+null
+],
+[
+"https://x.com/%2e%2e/%2e%2e/a",
+null
+],
+[
+"https://x.com/../../etc/passwd",
+"x.com/etc/passwd~0edaeee8b6"
+],
+[
+"https://x.com/card.json?tenant=A",
+null
+],
+[
+"https://x.com/card.json#f",
+null
+],
+[
+"https://user:pw@x.com/a.json",
+null
+],
+[
+"https://.../x.json",
+null
+],
+[
+"https://127.0.0.1/a.json",
+null
+],
+[
+"https://localhost/a.json",
+null
+],
+[
+"https://例子.com/a.json",
+null
+],
+[
+"https://x.com/%FF.json",
+null
+],
+[
+"https://x.com/A.JSON",
+"x.com/A.JSON~47aa221889"
+],
+[
+"http://x.com/a.json",
+null
+],
+[
+"https://x.com/a\\b.json",
+null
+],
+[
+"https://x.com/a-b.json",
+"x.com/a-b"
+],
+[
+"https://x.com/.json",
+"x.com/card~992cfee51b"
+],
+[
+"https://x.com/a",
+"x.com/a~6a50dc8584"
+],
+[
+"https://x.com/x/../a.json",
+"x.com/a~f9a618aabe"
+],
+[
+"https://x.com/a.json?",
+null
+],
+[
+"https://x.com/a~b.json",
+"x.com/a-b~6ca0fb51c3"
+],
+[
+"https://x.com/%F0%9F%98%80.json",
+"x.com/-~481f61d708"
+],
+[
+"https://x.com/😀.json",
+"x.com/-~481f61d708"
+],
+[
+"https://x.com/a%41.json",
+"x.com/aA"
+],
+[
+"https://x.com/a\t.json",
+null
+],
+[
+"https://x.com/a%00.json",
+"x.com/a-~4d6eebaa1d"
+],
+[
+"https://xn--fsqu00a.com/a.json",
+"xn--fsqu00a.com/a"
+],
+[
+"https://X.COM/.well-known/agent-card.json",
+"x.com"
+],
+[
+"https://x.com//a.json",
+"x.com/a~d81e660372"
+],
+[
+"https://x.com/a/./b.json",
+"x.com/a/b~3d1d1f226c"
+]
 ]

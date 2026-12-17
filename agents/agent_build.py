@@ -5,7 +5,7 @@
 Writes OUT_DIR/agents/{index.html, verify/index.html, a/<id>/index.html, api/<id>.json, api/index.json}.
 Run after mcp-score/build.py (it reuses /assets and /mcp/mcp.css, /mcp/mcp.js).
 """
-import json, os, sys
+import json, os, re, sys
 from datetime import datetime, timezone
 from html import escape
 
@@ -17,6 +17,7 @@ import agent_score as S  # noqa: E402
 import agent_history as AH  # noqa: E402
 
 SITE = "https://synthfide.com"
+ID_RE = re.compile(r"^[a-z0-9.-]+(/[A-Za-z0-9._~-]+)*$")
 STATUS = {"pass": ("verified", "已核实"), "fail": ("not met yet", "尚未满足"), "na": ("not applicable", "不适用"), "unknown": ("not checked yet", "尚未检查")}
 DISCLAIMER = ("Facts from public, verifiable sources: the agent's own card and site. This is not a security audit, endorsement or guarantee; unknown means no evidence either way.",
               "依据可公开核验的事实：智能体自己的卡片和站点。这不是安全审计、背书或保证；“未知”表示既无正面证据也无负面证据。")
@@ -90,21 +91,29 @@ def page(title, desc, body, root, canonical):
 
 
 def unrecorded(idr, last, today):
-    """Tracked fields whose current value differs from the last history record: dated today, so a change is
-    never shown as old just because the history has not recorded it yet. None means unknown, never a change."""
+    """Tracked fields whose current value differs from the last known value in the history: dated today, so a
+    change is never shown as old just because the history has not recorded it yet. None means unknown."""
     if not last:
         return {}
-    return {k: today for k in AH.TRACKED if idr.get(k) is not None and last.get(k) is not None and idr[k] != last[k]}
+    known = last.get("known") or {}
+    old = {k: last.get(k) if last.get(k) is not None else known.get(k) for k in AH.TRACKED}
+    return {k: today for k in AH.TRACKED if idr.get(k) is not None and old[k] is not None and idr[k] != old[k]}
 
 
-def profile(sig, ctx, registrable, last=None, today=None):
+def profile(sig, ctx, registrable, last=None, today=None, removed=None):
     """The public JSON for one agent: what check_agent and the profile page read."""
     ev = S.evaluate(sig, registrable)
     idr = S.identity_record(sig, ev)
     card = sig.get("card") or {}
     c = ctx or {}
     lc = dict(c.get("last_change", {}))
-    lc.update(unrecorded(idr, last, today or datetime.now(timezone.utc).strftime("%Y-%m-%d")))
+    today = today or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    since = c.get("current_since")
+    if last is None and removed is not None:  # back after removal, not yet in the history: a new period starts today
+        lc.update(unrecorded(idr, removed, today), reappeared=today)
+        since = today
+    else:
+        lc.update(unrecorded(idr, last, today))
     obs = c.get("observed") or 0
     return {
         "id": sig["id"], "url": sig["url"], "name": card.get("name"), "description": str(card.get("description") or "")[:500],
@@ -124,7 +133,7 @@ def profile(sig, ctx, registrable, last=None, today=None):
             "provider_site": ev["status"]["provider_site"],
         },
         "continuity": {
-            "first_seen": c.get("first_seen"), "current_since": c.get("current_since"), "changes_30d": c.get("changes_30d", 0),
+            "first_seen": c.get("first_seen"), "current_since": since, "changes_30d": c.get("changes_30d", 0),
             "last_change": lc, "events": c.get("events", []),
         },
         "reliability": {
@@ -231,7 +240,7 @@ def verify_page(root):
 }}</pre><button class="copy" type="button" data-copy="claimfile">{T("Copy", "复制")}</button>
 <ul class="fine">
 <li>{T("Serve it from the card's own host or its registrable domain (for agent.example.com: agent.example.com or example.com).", "放在卡片所在的主机名或其注册域名下（例如 agent.example.com 的卡片可以放在 agent.example.com 或 example.com）。")}</li>
-<li>{T("payees is optional. A payee is shown only while it is listed; changes appear in the agent's identity history and make check_agent ask for review.", "payees 可以不填。收款地址只在列出期间显示；任何变化都会记入身份变更记录，check_agent 也会提示复核。")}</li>
+<li>{T("payees is optional. A payee is shown only while it is listed. Changes found by the daily check appear in the agent's history, and check_agent asks for review for 30 days. A listed payee shows what the domain declares; it does not prove who controls the account.", "payees 可以不填。收款地址只在列出期间显示。每日检查发现的变化会记入智能体的变更记录，30 天内 check_agent 会提示复核。列出的收款地址表示域名的公开声明，不证明账户由谁控制。")}</li>
 <li>{T("The same file can also hold your MCP claim: {\"servers\": [...]}.", "同一个文件也可以放 MCP 认领：{\"servers\": [...]}。")}</li>
 <li>{T("Linking is free and earns the domain check (8 points). Paying for any Synthfide service never adds points.", "关联免费，可获得域名检查项的 8 分。购买任何 Synthfide 服务都不会加分。")}</li>
 </ul></section>
@@ -253,15 +262,23 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None):
     ctx = AH.context(history_dir) if history_dir else {}
     latest = AH.H._read_gz(os.path.join(history_dir, "latest.json.gz")) or {} if history_dir else {}
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    profiles, seen = [], set()
-    for s in sigs.values():
-        if not s.get("card") or s["id"] in seen:
+    gone = AH.removed_ids(history_dir) if history_dir else {}
+    profiles = []
+    for i, s in A.by_id(sigs).items():
+        if not ID_RE.match(i) or A.agent_id(s.get("url")) != i:
+            print("skipped id", repr(i)[:120], file=sys.stderr)
             continue
-        seen.add(s["id"])
-        profiles.append(profile(s, ctx.get(s["id"]), reg, latest.get(s["id"]), today))
+        try:
+            profiles.append(profile(s, ctx.get(i), reg, latest.get(i), today, gone.get(i) if latest else None))
+        except Exception as e:  # one bad record never stops the build
+            print("skipped", i, type(e).__name__, file=sys.stderr)
     profiles.sort(key=lambda p: (-(p["transparency"]["score"] or -1), p["id"]))
     base = os.path.join(out, "agents")
     for p in profiles:
+        for d in ("api", "a"):  # every output path stays under OUT/agents/<d>/
+            real = os.path.realpath(os.path.join(base, d, p["id"]))
+            if not real.startswith(os.path.realpath(os.path.join(base, d)) + os.sep):
+                raise SystemExit("unsafe id " + p["id"])
         write(os.path.join(base, "api", p["id"] + ".json"), json.dumps(p, ensure_ascii=False))
         write(os.path.join(base, "a", p["id"], "index.html"), agent_page(p, "../" * (2 + p["id"].count("/")) + "../"))
     idx = {"rules": S.RULES_VERSION, "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),

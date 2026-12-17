@@ -2,6 +2,8 @@
 // (no_known_issue, review, mismatch, unknown) with reasons. Pure facts in, no network calls to the agent itself.
 // check_agent：读取 synthfide.com/agents 上的公开档案，给出四种结论之一和理由；不连接被查询的智能体。
 
+import { createHash } from "node:crypto";
+
 export type Status = "no_known_issue" | "review" | "mismatch" | "unknown";
 export type Action = "connect" | "share_data" | "pay";
 export interface AgentProfile {
@@ -32,25 +34,46 @@ function normpath(p: string): string {
   return "/" + out.join("/");
 }
 
-/** Profile id of the card at this URL: exactly the rule in agents/agent_card.py agent_id (shared cases in agents/tests/id_vectors.json). */
-export function agentId(cardUrl: string): string | null {
-  if (typeof cardUrl !== "string" || cardUrl.slice(0, 8).toLowerCase() !== "https://" || cardUrl.includes("\\")) return null;
-  const rest = cardUrl.slice(8), cut = rest.search(/[/?#]/);
-  const tail = cut < 0 ? "" : rest.slice(cut);
-  const rawPath = tail.split(/[?#]/)[0];
-  if (/[?#]./.test(tail) || /%(2f|5c|2e)/i.test(rawPath)) return null;
+/** Decoded path of a card URL as both implementations read it, or null for a URL that cannot name a profile. */
+function cardPath(cardUrl: string): { host: string; raw: string } | null {
+  if (typeof cardUrl !== "string" || cardUrl.slice(0, 8).toLowerCase() !== "https://" || /[\\\u0000-\u001f\u007f?#]/.test(cardUrl)) return null;
+  const rest = cardUrl.slice(8), cut = rest.search(/[/]/);
+  const authority = cut < 0 ? rest : rest.slice(0, cut), rawPath = cut < 0 ? "" : rest.slice(cut);
+  if (/[^\u0000-\u007f]/.test(authority) || /%(2f|5c|2e)/i.test(rawPath)) return null;
   let u: URL;
   try { u = new URL(cardUrl); } catch { return null; }
-  if (u.username || u.password || u.port !== "" || u.search || u.hash) return null;
+  if (u.username || u.password || u.port !== "") return null;
   const host = u.hostname.replace(/\.$/, "").toLowerCase();
   if (!HOST_RE.test(host)) return null;
-  let path: string;
-  try { path = decodeURIComponent(rawPath || "/"); } catch { return null; }
-  path = path === "" || path === "/" ? "/" : normpath(path);
-  if (path === "/" || WELL_KNOWN.includes(path)) return host;
-  const parts = path.replace(/^\/+|\/+$/g, "").replace(/\.json$/, "").replace(/[^A-Za-z0-9._~/-]/g, "-").split("/").filter(Boolean);
+  let raw: string;
+  try { raw = decodeURIComponent(rawPath || "/"); } catch { return null; }
+  return { host, raw };
+}
+
+/** Profile id of the card at this URL: exactly the rule in agents/agent_card.py agent_id (shared cases in agents/tests/id_vectors.json). */
+export function agentId(cardUrl: string): string | null {
+  const c = cardPath(cardUrl);
+  if (!c) return null;
+  const { host, raw } = c;
+  if (raw === "" || raw === "/" || WELL_KNOWN.includes(raw)) return host;
+  const path = normpath(raw);
+  const stem = path.replace(/^\/+|\/+$/g, "").replace(/\.json$/, "");
+  const parts = stem.replace(/[^A-Za-z0-9._/-]/gu, "-").split("/").filter(Boolean);
   if (parts.some((p) => p === "." || p === "..")) return null;
-  return parts.length ? [host, ...parts].join("/") : host;
+  const exact = parts.length > 0 && raw === "/" + parts.join("/") + ".json";
+  if (!exact) {
+    if (!parts.length) parts.push("card");
+    parts[parts.length - 1] += "~" + createHash("sha256").update(raw, "utf8").digest("hex").slice(0, 10);
+  }
+  return [host, ...parts].join("/");
+}
+
+/** True when a profile is about the card the user named: same host and the same decoded path, or, for a domain, a card at its site. */
+export function sameCard(given: string, profileUrl: string): boolean {
+  const s = given.trim(), url = /^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : "https://" + s;
+  const a = cardPath(url), b = cardPath(profileUrl);
+  if (!a || !b || a.host !== b.host) return false;
+  return a.raw === "" || a.raw === "/" ? true : a.raw === b.raw;
 }
 
 /** The one profile id to read for what the user gave: a bare domain means its site, anything else is the exact card. No fallback. */
@@ -83,6 +106,7 @@ export function assess(p: AgentProfile | null, input: CheckInput, now = Date.now
   const stale = !(age <= STALE_DAYS) || age < -1 / 24; // missing, unreadable, old, or more than an hour in the future
   if (stale) reasons.push("DATA_STALE");
   if (p.reliability?.reachable === false) reasons.push("CARD_UNREACHABLE");
+  else if (p.reliability?.reachable !== true) reasons.push("REACHABILITY_UNKNOWN");
   const sig = p.identity?.card_signature;
   if (sig === "failed") reasons.push("SIGNATURE_NOT_VERIFIED");
   else if (sig === "unverifiable") reasons.push("SIGNATURE_UNVERIFIABLE");
@@ -96,10 +120,11 @@ export function assess(p: AgentProfile | null, input: CheckInput, now = Date.now
     if (d && daysSince(d, now) <= RECENT_DAYS) reasons.push(k === "reappeared" ? "REAPPEARED_RECENTLY" : `${k.toUpperCase()}_CHANGED_RECENTLY`);
   }
   const since = p.continuity?.current_since ?? p.continuity?.first_seen;
-  if (!p.continuity?.first_seen || !since) reasons.push("HISTORY_UNKNOWN");
-  else if (daysSince(since, now) <= NEW_DAYS) reasons.push("NEWLY_SEEN");
+  const sinceDays = daysSince(since, now);
+  if (!Number.isFinite(sinceDays) || Number.isNaN(parse(p.continuity?.first_seen)) || sinceDays < -1) reasons.push("HISTORY_UNKNOWN");
+  else if (sinceDays <= NEW_DAYS) reasons.push("NEWLY_SEEN");
   let mismatch = false;
-  if (pay) {
+  if (pay && !stale) {
     const known = p.payees;
     if (!input.expected_payee) reasons.push("PAYEE_NOT_GIVEN");
     else if (!input.network) reasons.push("PAYEE_NETWORK_NOT_GIVEN");
@@ -107,13 +132,13 @@ export function assess(p: AgentProfile | null, input: CheckInput, now = Date.now
     else if (!known.length) reasons.push("PAYEE_NOT_VERIFIED");
     else {
       const want = payeeKey(input.network, input.expected_payee);
-      if (want && known.includes(want)) facts.push("PAYEE_MATCHES_VERIFIED"); else { reasons.push("PAYEE_NOT_LISTED"); mismatch = true; }
+      if (want && known.includes(want)) facts.push("PAYEE_MATCHES_DECLARATION"); else { reasons.push("PAYEE_NOT_LISTED"); mismatch = true; }
     }
     if (p.reputation?.verified_payments == null) facts.push("NO_TRANSACTION_EVIDENCE");
   }
-  // For a plain connection, an unverified domain, a new agent and a format issue are noted but do not stop it.
-  const soft = new Set(strict ? [] : ["DOMAIN_NOT_VERIFIED", "NEWLY_SEEN", "HISTORY_UNKNOWN", "CARD_SCHEMA_INVALID", "NOT_ALL_HTTPS"]);
-  const status: Status = mismatch ? "mismatch" : stale ? "unknown" : reasons.some((r) => !soft.has(r)) ? "review" : "no_known_issue";
+  // For a plain connection, an unverified domain, a new agent and missing history are noted but do not stop it.
+  const soft = new Set(strict ? [] : ["DOMAIN_NOT_VERIFIED", "NEWLY_SEEN", "HISTORY_UNKNOWN", "REACHABILITY_UNKNOWN"]);
+  const status: Status = stale ? "unknown" : mismatch ? "mismatch" : reasons.some((r) => !soft.has(r)) ? "review" : "no_known_issue";
   return { status, reasons, facts };
 }
 
@@ -126,6 +151,7 @@ export function safeName(s: unknown): string {
 export const REASON_TEXT: Record<string, [string, string]> = {
   NOT_FOUND: ["No public profile for this agent yet.", "这个智能体还没有公开档案。"],
   DATA_STALE: [`The profile has no check from the last ${STALE_DAYS} days.`, `档案在最近 ${STALE_DAYS} 天内没有检查记录。`],
+  REACHABILITY_UNKNOWN: ["Whether its Agent Card was reachable at the last check is not recorded.", "档案中没有最近一次检查时卡片是否可访问的记录。"],
   CARD_UNREACHABLE: ["Its Agent Card could not be reached at the last check.", "最近一次检查时无法访问它的 Agent Card。"],
   SIGNATURE_NOT_VERIFIED: ["The card is signed, but the signature did not verify with a key from its own site.", "卡片带有签名，但未能用其自身站点的密钥验证通过。"],
   SIGNATURE_UNVERIFIABLE: ["The card is signed, but its signing key could not be read from its own site.", "卡片带有签名，但未能从其自身站点读取签名密钥。"],

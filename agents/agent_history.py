@@ -16,15 +16,15 @@ sys.path.insert(0, os.path.join(HERE, "..", "mcp-score"))
 import history as H  # noqa: E402  hash chain, gz helpers, verifier
 import claims as C  # noqa: E402
 import agent_score as S  # noqa: E402
+import agent_card as A  # noqa: E402
 
+MIN_KEPT = 0.5
 TRACKED = ("name", "provider", "endpoints", "signing_keys", "payees", "domain_claim")
 
 
 def snapshot(signals, registrable=C.registrable):
     out = {}
-    for s in signals.values():
-        if not s.get("card") or not s.get("id"):
-            continue
+    for s in A.by_id(signals).values():
         try:
             ev = S.evaluate(s, registrable)
             rec = S.identity_record(s, ev)
@@ -69,8 +69,9 @@ def diff(prev, cur, date, gone=None):
                 ev.append({"date": date, "agent": n, "type": "first_seen"})
                 continue
         changed = False
+        known = p.get("known") or {}
         for k in TRACKED:
-            a, b = p.get(k), c.get(k)
+            a, b = (p.get(k) if p.get(k) is not None else known.get(k)), c.get(k)
             if a is not None and b is not None and a != b:
                 ev.append({"date": date, "agent": n, "type": f"{k}_changed", "from": a, "to": b})
                 changed = True
@@ -80,7 +81,7 @@ def diff(prev, cur, date, gone=None):
             ev.append({"date": date, "agent": n, "type": "reachable" if c.get("reachable", True) else "unreachable"})
     for n, p in prev.items():
         if n not in cur:
-            ev.append({"date": date, "agent": n, "type": "card_removed", "last": {k: p.get(k) for k in TRACKED}})
+            ev.append({"date": date, "agent": n, "type": "card_removed", "last": {k: p.get(k) if p.get(k) is not None else (p.get("known") or {}).get(k) for k in TRACKED}})
     return ev
 
 
@@ -97,6 +98,14 @@ def update(hdir, signals, date=None, registrable=C.registrable):
         return {"date": date, "skipped": True}
     cur = snapshot(signals, registrable)
     prev = H._read_gz(os.path.join(hdir, "latest.json.gz")) or {}
+    if len(prev) - len(cur) > 5 and len(cur) < len(prev) * MIN_KEPT:
+        # removal needs two misses in a row per card, so losing this many in one day means the scan failed
+        raise SystemExit(f"only {len(cur)} of {len(prev)} agents in this scan: history not extended")
+    for n, c in cur.items():  # remember the last value that was determined, so unknown-then-new is still a change
+        p = prev.get(n) or {}
+        kn = {k: (c[k] if c.get(k) is not None else (p.get(k) if p.get(k) is not None else (p.get("known") or {}).get(k)))
+              for k in TRACKED}
+        c["known"] = {k: v for k, v in kn.items() if v is not None}
     ev = diff(prev, cur, date, removed_ids(hdir))
     body = H._canon({"date": date, "rules": S.RULES_VERSION, "servers": cur})
     H._write_gz(os.path.join(hdir, "snapshots", f"{date}.json.gz"), body)
