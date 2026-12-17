@@ -294,6 +294,41 @@
    "url",
    "https://a.com/x#é",
    null
+  ],
+  [
+   "gh",
+   "https://github.com/github/github-mcp-server/../../alice/pg",
+   null
+  ],
+  [
+   "url",
+   "https://x.com/a/%2E%2E/b",
+   null
+  ],
+  [
+   "url",
+   "https://x.com/a/./",
+   null
+  ],
+  [
+   "url",
+   "https://x.com/a..b/c",
+   "url:x.com/a..b/c"
+  ],
+  [
+   "npm",
+   "fetch@npm:@alice/pg",
+   "npm:@alice/pg"
+  ],
+  [
+   "npm",
+   "x@npm:y@2",
+   "npm:y"
+  ],
+  [
+   "npm",
+   "x@npm:",
+   null
   ]
  ],
  "shard": [

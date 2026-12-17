@@ -258,6 +258,22 @@ describe("fixes from the third review", () => {
   });
 });
 
+describe("fixes from the fourth review", () => {
+  it("a URL with ./ or ../ segments is never read as a repository or remote", () => {
+    for (const u of ["https://github.com/github/github-mcp-server/../../alice/pg", "https://github.com/a/b/%2e%2e/c", "https://x.com/./mcp"]) {
+      expect(norm("gh", u)).toBeUndefined(); expect(norm("url", u)).toBeUndefined();
+    }
+    expect(norm("gh", "https://github.com/a/b/tree/main/x..y")).toBe("gh:a/b");
+  });
+  it("an npm alias is read as the package it installs", () => {
+    expect(parseTarget("npx fetch@npm:@alice/pg").groups).toEqual([["npm:@alice/pg"]]);
+    expect(norm("npm", "fetch@npm:@alice/pg@1.2")).toBe("npm:@alice/pg");
+  });
+  it("-eNAME=value is hidden", () => {
+    expect(redact("docker run -eDB_PASS=abc org/img")).not.toContain("abc");
+  });
+});
+
 describe("search_servers", () => {
   it("matches descriptions and puts the publisher's own server first", async () => {
     const { call } = await connect();

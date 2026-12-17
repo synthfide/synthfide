@@ -3,7 +3,7 @@
 // 免安装的远程入口（Cloudflare Workers）：与 npm 包相同的工具（Streamable HTTP），外加普通 HTTP GET 接口；读取同一份静态数据。
 import { AsyncLocalStorage } from "node:async_hooks";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
-import { ScoreClient } from "./data.js";
+import { NotFound, ScoreClient } from "./data.js";
 import { createServer } from "./server.js";
 import { checkResult, locateTarget, SERVER_VERSION } from "./tools.js";
 import { trimWs } from "./lookup.js";
@@ -62,7 +62,7 @@ async function answer(request: Request, env: Env): Promise<Response> {
       if (req.method === "POST") { // refuse large bodies before the SDK parses them, and stop reading at the limit
         if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) return json({ error: "request too large" }, 413);
         const chunks: Uint8Array[] = []; let size = 0;
-        for await (const c of (req.body ?? new ReadableStream()) as unknown as AsyncIterable<Uint8Array>) {
+        for await (const c of (req.body ?? []) as unknown as AsyncIterable<Uint8Array>) {
           size += c.length; if (size > MAX_BODY) return json({ error: "request too large" }, 413); chunks.push(c);
         }
         const body = new Uint8Array(size); let at = 0; for (const c of chunks) { body.set(c, at); at += c.length; }
@@ -85,7 +85,8 @@ async function answer(request: Request, env: Env): Promise<Response> {
     if (path === "/search") {
       const q = (url.searchParams.get("q") ?? "").trim(), limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit")) || 10));
       if (!q || q.length > 200) return json({ error: "q is required (1 to 200 characters)" }, 400);
-      const hits = await scores(env).searchWords(q, limit); // the lookup files exist once the site is built with lookup.py
+      const s = scores(env); // until the lookup files are published, the index answers
+      const hits = await s.searchWords(q, limit).catch(async (e) => { if (!(e instanceof NotFound)) throw e; return (await s.search(q, limit)).map((h) => ({ name: h.name, score: h.score ?? null })); });
       return json({ query: q, results: hits.map((h) => ({ name: h.name, score: h.score })), more: `${url.origin}/check?target=<name>` });
     }
     if (path === "/" || path === "/health") return json(about(url.origin));

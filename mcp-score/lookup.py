@@ -47,6 +47,8 @@ def norm(kind, raw):
         s = s.lower()
         # [ \t\r\n], not \s: the two languages disagree on what \s matches (JavaScript includes U+FEFF)
         m = re.match(r"^(@[^/@ \t\r\n]+/[^@ \t\r\n]+|[^@ \t\r\n/][^@ \t\r\n]*)(@.*)?\Z", s, re.S)  # drop a version or tag
+        if m and (m.group(2) or "").startswith("@npm:"):  # name@npm:real-package installs real-package
+            return norm("npm", m.group(2)[5:])
         return "npm:" + m.group(1) if m else None
     if kind == "pypi":
         s = re.split(r"[=<>!~\[ ]", s, maxsplit=1)[0]
@@ -85,6 +87,7 @@ def norm(kind, raw):
 
 URL_RE = re.compile(r"^(?:([a-z][a-z0-9+.-]*)://)?(?:[^@/?#\s]*@)?([a-z0-9.-]+)(?::([0-9]{1,5}))?(/[^?#\s]*)?(?:[?#]\S*)?$", re.I)
 PATH_OK = re.compile(r"^[A-Za-z0-9\-._~/%!$&'()*+,;=:@]*$")
+DOT_SEG = re.compile(r"/(?:\.|%2e){1,2}(?:/|$)", re.I)  # /./ and /../ change which path a URL means: such URLs are not read
 
 
 def split_url(s):
@@ -99,7 +102,7 @@ def split_url(s):
     scheme = (m.group(1) or "https").lower()
     host, port, path = m.group(2).lower(), m.group(3) or "", m.group(4) or ""
     if scheme not in ("http", "https") or "." not in host or host.startswith(".") or host.endswith(".") or ".." in host \
-            or not PATH_OK.match(path):
+            or not PATH_OK.match(path) or DOT_SEG.search(path):
         return None
     return scheme, host, port, path
 

@@ -6,7 +6,7 @@ import { LABELS, NotFound, text, type Check, type Facts, type Lang, type Report,
 export const SERVER_NAME = "synthfide-mcp";
 export const SERVER_VERSION = "0.6.0";
 export const SERVER_INSTRUCTIONS = `Synthfide MCP Transparency Score: a free, public 0-100 score and tier (Diamond, Platinum, Gold, Silver, Bronze, Starter) for servers in the official MCP Registry, from 12 checks of public, verifiable project information. Stars, downloads and brand size do not count.
-Before installing or upgrading an MCP server, call check_mcp with whatever you have: its Registry name, install command (npx/uvx/docker), package name, GitHub URL or remote URL. It answers in one short result. search_servers finds candidates by words, compare_servers compares them, get_mcp_transparency_score shows one server's score card, evidence and what its maintainer can improve.
+Before installing or upgrading an MCP server, call check_mcp with whatever you have: its Registry name, install command (npx/uvx/docker), package name, GitHub URL or remote URL (leave out env values, tokens and keys). It answers in one short result. search_servers finds candidates by words, compare_servers compares them, get_mcp_transparency_score shows one server's score card, evidence and what its maintainer can improve.
 The score measures public project information. It is not a security audit, endorsement or guarantee of reliability; say so when you present it and let the user decide. score and tier are null until 80% of the checks are complete.
 Every server in the official Registry can be looked up, scored or not. All tools are read-only.`;
 
@@ -88,7 +88,7 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
         : (zh ? `"${k.query}" 对应多个服务器${more ? `（共 ${k.shared_total} 个，列出前 ${k.candidates.length} 个）` : ""}，请让用户选一个再查。` : `"${k.query}" matches several servers${more ? ` (${k.shared_total}; the first ${k.candidates.length} are listed)` : ""}. Ask the user which one, then check it.`);
       break;
     }
-    default: line = zh ? `官方 Registry 中没有找到与 "${k.query}" 对应的服务器。没有收录不代表安全，也不代表不安全。` : `No server in the official Registry matches "${k.query}". Not being listed says nothing either way about safety.`;
+    default: line = zh ? `官方 Registry 中没有找到与 "${k.query}" 对应的服务器。查不到不代表安全，也不代表不安全。` : `No server in the official Registry matches "${k.query}". No match says nothing either way about safety.`;
   }
   if (f && f.registry_status !== "active") line += zh ? ` Registry 状态：${f.registry_status}。` : ` Registry status: ${f.registry_status}.`;
   const out = {
@@ -131,7 +131,7 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
   server.registerTool("check_mcp", {
     title: "Check an MCP server before installing it",
     description: "Call before installing or upgrading an MCP server. `target` can be anything you have: Registry name (io.github.github/github-mcp-server), install command (npx -y @scope/pkg, uvx pkg, docker run ghcr.io/org/img), npm or PyPI package, GitHub URL or owner/repo, or remote URL. Returns status (scored, insufficient_evidence, unscored, ambiguous, not_found), the score, tier, up to three missing checks and one sentence to tell the user.",
-    inputSchema: { target: z.string().min(2).max(300).describe("Registry name, install command, package, GitHub URL or remote URL"), lang },
+    inputSchema: { target: z.string().min(2).max(300).describe("Registry name, install command, package, GitHub URL or remote URL; leave out env values, tokens and keys"), lang },
     outputSchema: CHECK_OUT,
     annotations: ro,
   }, async ({ target, lang: l }) => guard(l, async () => checkResult(c, await locateTarget(c, target), l)));

@@ -6,10 +6,12 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 const FIX = new URL("./fixtures/", import.meta.url);
 const SMALL = JSON.parse(readFileSync(new URL("lookup_small.json", FIX), "utf8"));
 const seen: unknown[] = [];
+let noLookup = false; // as before the lookup files are published
 vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
   seen.push((init as any)?.cf);
   const p = new URL(url).pathname.replace(/^\/mcp\//, "");
   const m = /^api\/(find|words)\/([0-9a-f]{3})\.json$/.exec(p);
+  if (m && noLookup) return new Response("", { status: 404 });
   if (m) return Response.json(SMALL[m[1]][m[2]] ?? (m[1] === "find" ? { k: {}, s: {} } : {}));
   const file = new URL(decodeURIComponent(p), FIX);
   return existsSync(file) ? new Response(readFileSync(file, "utf8"), { headers: { "content-type": "application/json" } }) : new Response("", { status: 404 });
@@ -85,6 +87,18 @@ describe("plain HTTP", () => {
     const r2 = await handle(new Request(`${H}/check?target=${fuzzy()}`));
     expect(seen.length - b2).toBeLessThanOrEqual(45);
     expect(r2.status).toBe(200);
+  });
+  it("answers a POST with no body instead of waiting for one", async () => {
+    const r = await Promise.race([handle(new Request(`${H}/mcp`, { method: "POST", headers: { "content-type": "application/json" } })), new Promise((_, no) => setTimeout(() => no(new Error("hung")), 2000))]);
+    expect((r as Response).status).toBeGreaterThanOrEqual(400);
+  });
+  it("GET /search answers from the index until the lookup files are published", async () => {
+    noLookup = true;
+    try {
+      const r = await handle(new Request(`${H}/search?q=condux`));
+      expect(r.status).toBe(200);
+      expect((await r.json()).results.length).toBeGreaterThan(0);
+    } finally { noLookup = false; }
   });
   it("compare never echoes a secret from the input", async () => {
     const r = await rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "compare_servers", arguments: { names: ["docker run -e TOKEN=sekrit1 nobody/none", "https://u:sekrit2@nowhere.example/x?key=sekrit3"] } } });

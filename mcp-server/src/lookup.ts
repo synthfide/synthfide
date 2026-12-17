@@ -19,6 +19,7 @@ export function shard(key: string): string {
 
 const URL_RE = /^(?:([a-z][a-z0-9+.-]*):\/\/)?(?:[^@/?#\s]*@)?([a-z0-9.-]+)(?::([0-9]{1,5}))?(\/[^?#\s]*)?(?:[?#]\S*)?$/i;
 const PATH_OK = /^[A-Za-z0-9\-._~/%!$&'()*+,;=:@]*$/;
+const DOT_SEG = /\/(?:\.|%2e){1,2}(?:\/|$)/i; // /./ and /../ change which path a URL means: such URLs are not read
 
 /** [scheme, host, port, path] for an ASCII http(s) URL, with or without the scheme. No URL library, so lookup.py gives the same answer. */
 export function splitUrl(raw: string): [string, string, string, string] | undefined {
@@ -27,7 +28,7 @@ export function splitUrl(raw: string): [string, string, string, string] | undefi
   const m = URL_RE.exec(s);
   if (!m) return undefined;
   const scheme = (m[1] || "https").toLowerCase(), host = m[2].toLowerCase(), port = m[3] || "", path = m[4] || "";
-  if ((scheme !== "http" && scheme !== "https") || !host.includes(".") || host.startsWith(".") || host.endsWith(".") || host.includes("..") || !PATH_OK.test(path)) return undefined;
+  if ((scheme !== "http" && scheme !== "https") || !host.includes(".") || host.startsWith(".") || host.endsWith(".") || host.includes("..") || !PATH_OK.test(path) || DOT_SEG.test(path)) return undefined;
   return [scheme, host, port, path];
 }
 
@@ -37,7 +38,11 @@ export function norm(kind: Kind, raw: string | null | undefined): string | undef
   if (!s) return undefined;
   switch (kind) {
     case "name": return "name:" + s.toLowerCase();
-    case "npm": { const m = /^(@[^/@ \t\r\n]+\/[^@ \t\r\n]+|[^@ \t\r\n/][^@ \t\r\n]*)(@.*)?$/s.exec(s.toLowerCase()); return m ? "npm:" + m[1] : undefined; } // not \s: see lookup.py
+    case "npm": { // not \s: see lookup.py
+      const m = /^(@[^/@ \t\r\n]+\/[^@ \t\r\n]+|[^@ \t\r\n/][^@ \t\r\n]*)(@.*)?$/s.exec(s.toLowerCase());
+      if (m?.[2]?.startsWith("@npm:")) return norm("npm", m[2].slice(5)); // name@npm:real-package installs real-package
+      return m ? "npm:" + m[1] : undefined;
+    }
     case "pypi": { s = s.split(/[=<>!~[ ]/, 1)[0]; return s ? "pypi:" + s.replace(/[-_.]+/g, "-").toLowerCase() : undefined; }
     case "oci": {
       s = s.toLowerCase().split("@", 1)[0];
@@ -117,7 +122,7 @@ const VAL = String.raw`(?:"[^"]*"|'[^']*'|\S+)`; // a value: quoted (spaces allo
 export function redact(input: string): string {
   return input
     .replace(/((?:^|[\s=])"[A-Za-z_][A-Za-z0-9_]*=)[^"]*/g, "$1…").replace(/((?:^|[\s=])'[A-Za-z_][A-Za-z0-9_]*=)[^']*/g, "$1…") // "NAME=value" quoted as a whole, spaces and all
-    .replace(new RegExp(String.raw`((?:^|\s)(?:-e|--env)(?:\s+|=)[A-Za-z_][A-Za-z0-9_]*=)` + VAL, "g"), "$1…") // any value, even "==x"
+    .replace(new RegExp(String.raw`((?:^|\s)(?:-e|--env)(?:\s+|=)?[A-Za-z_][A-Za-z0-9_]*=)` + VAL, "g"), "$1…") // any value, even "==x" or -eNAME=x
     .replace(new RegExp(String.raw`((?:^|\s)[A-Za-z_][A-Za-z0-9_]*=)(?!=)` + VAL, "g"), "$1…") // NAME=value, not pkg==1.0
     .replace(new RegExp(String.raw`((?:^|\s)--?[a-z-]*(?:token|key|secret|password|auth)[a-z-]*(?:\s+|=))` + VAL, "gi"), "$1…")
     .replace(/(\w+:\/\/)[^@/\s]*@/g, "$1")
