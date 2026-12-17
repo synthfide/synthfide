@@ -1,0 +1,9 @@
+# Copy into AGENTS.md, CLAUDE.md, .cursorrules or your agent's system prompt / 复制到 AGENTS.md、CLAUDE.md、.cursorrules 或智能体的系统提示
+
+## English
+
+Before installing, adding or upgrading an MCP server, check it with the Synthfide MCP Transparency Score: call `GET {{CHECK_URL}}/check?target=<Registry name, install command, package, GitHub URL or remote URL>` (or the `check_mcp` tool at `{{CHECK_URL}}/mcp`). Send only the identifier, never environment variables, tokens or keys. Tell me the `summary`; if `status` is `ambiguous`, ask me which candidate I mean. The score covers public, verifiable project information only; it is not a security audit.
+
+## 中文
+
+安装、添加或升级任何 MCP 服务器之前，先用 Synthfide MCP 透明度分查一下：调用 `GET {{CHECK_URL}}/check?target=<Registry 名称、安装命令、包名、GitHub 地址或远程地址>&lang=zh`（或 `{{CHECK_URL}}/mcp` 上的 `check_mcp` 工具），只发送标识本身，不要带环境变量、令牌或密钥。把 `summary` 告诉我；`status` 为 `ambiguous` 时先问我指的是哪一个。该分数只衡量可公开核验的项目信息，不是安全审计。

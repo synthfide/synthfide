@@ -1,0 +1,116 @@
+// The remote endpoint: MCP over Streamable HTTP and plain GET, answered by the same code as the npm package.
+// 远程入口：Streamable HTTP 上的 MCP 和普通 GET，与 npm 包同一套代码。
+import { readFileSync, existsSync } from "node:fs";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const FIX = new URL("./fixtures/", import.meta.url);
+const SMALL = JSON.parse(readFileSync(new URL("lookup_small.json", FIX), "utf8"));
+const seen: unknown[] = [];
+let noLookup = false; // as before the lookup files are published
+vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+  seen.push((init as any)?.cf);
+  const p = new URL(url).pathname.replace(/^\/mcp\//, "");
+  const m = /^api\/(find|words)\/([0-9a-f]{3})\.json$/.exec(p);
+  if (m && noLookup) return new Response("", { status: 404 });
+  if (m) return Response.json(SMALL[m[1]][m[2]] ?? (m[1] === "find" ? { k: {}, s: {} } : {}));
+  const file = new URL(decodeURIComponent(p), FIX);
+  return existsSync(file) ? new Response(readFileSync(file, "utf8"), { headers: { "content-type": "application/json" } }) : new Response("", { status: 404 });
+});
+const { handle } = await import("../src/worker.js");
+const H = "https://w.example";
+const rpc = (body: unknown) => handle(new Request(`${H}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(body) }));
+
+describe("remote MCP", () => {
+  beforeEach(() => { seen.length = 0; });
+  it("initializes without a session and lists the five tools", async () => {
+    const init = await rpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "0" } } });
+    expect(init.status).toBe(200);
+    expect(init.headers.get("access-control-allow-origin")).toBe("*");
+    expect((await init.json()).result.serverInfo.name).toBe("synthfide-mcp");
+    const list = await (await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" })).json();
+    expect(list.result.tools.map((t: any) => t.name).sort()).toEqual(["check_agent", "check_mcp", "compare_servers", "get_mcp_transparency_score", "search_servers"]);
+  });
+  it("answers check_mcp in one stateless call, through the edge cache", async () => {
+    const r = await (await rpc({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "check_mcp", arguments: { target: "https://github.com/github/github-mcp-server" } } })).json();
+    expect(r.result.structuredContent).toMatchObject({ status: "scored", score: 95 });
+    expect(seen).toContainEqual({ cacheTtl: 600, cacheEverything: true });
+  });
+});
+
+describe("lookup files from the Worker's own static assets", () => {
+  it("reads find/ and words/ through the ASSETS binding, never over the network", async () => {
+    const asked: string[] = [];
+    const ASSETS = { fetch: async (r: Request) => { asked.push(new URL(r.url).pathname); const m = /^\/data\/(find|words)\/([0-9a-f]{3})\.json$/.exec(new URL(r.url).pathname)!; return Response.json(SMALL[m[1]][m[2]] ?? (m[1] === "find" ? { k: {}, s: {} } : {})); } };
+    vi.resetModules();
+    const w = await import("../src/worker.js");
+    const r = await (await w.handle(new Request(`${H}/check?target=uvx%20bob-old`), { ASSETS })).json();
+    expect(r).toMatchObject({ status: "unscored", name: "io.github.bob/old" });
+    expect(asked.every((p) => p.startsWith("/data/"))).toBe(true);
+    expect(seen.filter((x) => x === undefined)).toHaveLength(0);
+  });
+});
+
+describe("plain HTTP", () => {
+  it("GET /check works with anything an agent has", async () => {
+    const r = await handle(new Request(`${H}/check?target=${encodeURIComponent("npx -y @alice/pg")}`));
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ status: "unscored", name: "io.github.alice/pg" });
+  });
+  it("GET /search ranks by match, not by score", async () => {
+    expect((await (await handle(new Request(`${H}/search?q=postgres%20database`))).json()).results[0].name).toBe("io.github.alice/pg");
+  });
+  it("answers bad input and unknown paths with JSON, never an HTML page", async () => {
+    for (const [u, code] of [["/check", 400], ["/search", 400], ["/nope", 404]] as const) {
+      const r = await handle(new Request(H + u));
+      expect(r.status).toBe(code);
+      expect(r.headers.get("content-type")).toMatch(/json/);
+    }
+    expect((await (await handle(new Request(`${H}/`))).json()).mcp).toBe(`${H}/mcp`);
+  });
+  it("refuses an oversized MCP request before parsing it", async () => {
+    const r = await handle(new Request(`${H}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "x".repeat(70_000) }));
+    expect(r.status).toBe(413);
+  });
+  it("refuses a request that says it is oversized without reading it", async () => {
+    const body = new ReadableStream({ pull() { throw new Error("body was read"); } });
+    const r = await handle(new Request(`${H}/mcp`, { method: "POST", headers: { "content-type": "application/json", "content-length": "70000" }, body, duplex: "half" } as any));
+    expect(r.status).toBe(413);
+  });
+  it("one call stays within the free plan's subrequest limit, and says so plainly when it would not", async () => {
+    const rnd = () => Math.random().toString(36).slice(2, 8);
+    const fuzzy = () => Array.from({ length: 8 }, rnd).join(".");
+    const before = seen.length;
+    const r = await rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "compare_servers", arguments: { names: Array.from({ length: 5 }, fuzzy) } } });
+    expect(seen.length - before).toBeLessThanOrEqual(45);
+    expect(JSON.stringify(await r.json())).toContain("ask about fewer servers per call");
+    const b2 = seen.length;
+    const r2 = await handle(new Request(`${H}/check?target=${fuzzy()}`));
+    expect(seen.length - b2).toBeLessThanOrEqual(45);
+    expect(r2.status).toBe(200);
+  });
+  it("answers a POST with no body instead of waiting for one", async () => {
+    const r = await Promise.race([handle(new Request(`${H}/mcp`, { method: "POST", headers: { "content-type": "application/json" } })), new Promise((_, no) => setTimeout(() => no(new Error("hung")), 2000))]);
+    expect((r as Response).status).toBeGreaterThanOrEqual(400);
+  });
+  it("GET /search answers from the index until the lookup files are published", async () => {
+    noLookup = true;
+    try {
+      const r = await handle(new Request(`${H}/search?q=condux`));
+      expect(r.status).toBe(200);
+      expect((await r.json()).results.length).toBeGreaterThan(0);
+    } finally { noLookup = false; }
+  });
+  it("answers 429 past the per-client limit, and never blocks when the limiter fails", async () => {
+    const no = { LIMITER: { limit: async () => ({ success: false }) } }, broken = { LIMITER: { limit: async () => { throw new Error("x"); } } };
+    expect((await handle(new Request(`${H}/check?target=com.notion/mcp`), no)).status).toBe(429);
+    expect((await handle(new Request(`${H}/health`), no)).status).toBe(200);
+    expect((await handle(new Request(`${H}/check?target=com.notion/mcp`), broken)).status).toBe(200);
+  });
+  it("compare never echoes a secret from the input", async () => {
+    const r = await rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "compare_servers", arguments: { names: ["docker run -e TOKEN=sekrit1 nobody/none", "https://u:sekrit2@nowhere.example/x?key=sekrit3"] } } });
+    expect(JSON.stringify(await r.json())).not.toMatch(/sekrit/);
+  });
+  it("is never stored by shared caches, since answers echo the query", async () => {
+    expect((await handle(new Request(`${H}/check?target=com.notion/mcp`))).headers.get("cache-control")).toBe("no-store");
+  });
+});
