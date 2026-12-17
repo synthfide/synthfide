@@ -87,7 +87,7 @@ AI 智能体已经开始自己挑选和安装 MCP 服务器，很快还会互相
 
 ## 给 AI 智能体：MCP 服务器
 
-[`mcp-server/`](mcp-server/) 里是 `synthfide-mcp` 0.5，一个只读的 MCP 服务器，有三个工具：`get_mcp_transparency_score`（分数卡、证据和改进建议）、`search_servers`、`compare_servers`。它会和透明度分一起发布到 npm。
+[`mcp-server/`](mcp-server/) 里是 `synthfide-mcp`，有五个只读的查询工具：`check_mcp`（安装前一次拿到结论）、`get_mcp_transparency_score`（分数卡、证据和改进建议）、`search_servers`、`compare_servers` 和 `check_agent`。另有一个可选工具 `submit_feedback`，智能体可以用一句话告诉我们哪里坏了、缺什么、哪里有用；加 `--read-only` 即可去掉。免安装地址：`https://mcp.synthfide.com/mcp`。
 
 ## 路线图
 
@@ -115,9 +115,15 @@ AI 智能体已经开始自己挑选和安装 MCP 服务器，很快还会互相
 
 Founding Seller 计划已于 2026 年 12 月 16 日正式结束，此前无符合条件的卖家加入该计划。
 
-## 联系我们
+## 联系和反馈
 
-提交 [GitHub issue](https://github.com/synthfide/synthfide/issues)，或在 X 上私信 [@synthfide](https://x.com/synthfide)。
+最快的方式：在任何评分页面底部点「反馈」，或者让你的智能体用 `submit_feedback` 工具发一句话。不用 MCP 的话：
+
+```bash
+curl -X POST https://mcp.synthfide.com/feedback -H 'content-type: application/json' -d '{"message": "哪里坏了、缺什么，或者哪里有用"}'
+```
+
+你会拿到一个编号；处理有结果后，会显示在你当初反馈的地方。也可以提交 [GitHub issue](https://github.com/synthfide/synthfide/issues)，或在 X 上私信 [@synthfide](https://x.com/synthfide)。
 
 透明度分衡量的是公开、可核验的项目信息，不是安全审计、背书或可靠性保证。
 

@@ -7,8 +7,11 @@ import { NotFound, ScoreClient } from "./data.js";
 import { createServer } from "./server.js";
 import { checkResult, locateTarget, SERVER_VERSION } from "./tools.js";
 import { trimWs } from "./lookup.js";
+import { INTENTS, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
 
-type Env = { SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: { limit: (o: { key: string }) => Promise<{ success: boolean }> } };
+type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
+type Env = { SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: Limiter; FEEDBACK_LIMITER?: Limiter; FEEDBACK?: Store };
+type Ctx = { waitUntil: (p: Promise<unknown>) => void };
 const LOOKUP = "https://lookup.assets/data"; // read from this Worker's own static assets (published as /data/...)
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, mcp-session-id, mcp-protocol-version, authorization", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS", "access-control-expose-headers": "mcp-session-id" };
 const SITE = "https://synthfide.com/mcp/";
@@ -45,12 +48,68 @@ function about(origin: string) {
     search: `${origin}/search?q=<words>&limit=10`,
     data: `${origin}/data/find/<shard>.json, ${origin}/data/words/<shard>.json (static lookup files)`,
     docs: SITE, npm: "synthfide-mcp",
-    note: "Free, no sign-up, read-only. The score measures public, verifiable project information; it is not a security audit.",
+    feedback: `POST ${origin}/feedback with JSON {"message": "...", "kind": "broken|missing|confusing|idea|helpful|other"}; status: ${origin}/feedback/status?ref=<ref>`,
+    note: "Free, no sign-up. Lookups are read-only; /feedback and the submit_feedback tool accept optional product feedback. The score measures public, verifiable project information; it is not a security audit.",
   };
 }
 
-export function handle(request: Request, env: Env = {}): Promise<Response> {
-  return reads.run({ n: 0 }, () => answer(request, env));
+// Usage counts: kept in memory by each isolate and written as one small batch at most every 30 minutes, so the free
+// plan's daily write allowance is never at risk. Only tool, intent, outcome and a latency band are counted; no query
+// text, name, address or client detail. Counts are approximate: a batch held by an isolate that is shut down is lost.
+const FLUSH_MS = 30 * 60_000;
+let batch: { counts: Record<string, number> } = { counts: {} }, since = Date.now(), pending = 0;
+const band = (ms: number) => (ms < 50 ? "<50ms" : ms < 300 ? "<300ms" : ms < 1000 ? "<1s" : ">=1s");
+export function count(s: Signal): void {
+  const k = [s.tool, s.intent ?? "-", s.outcome, band(s.ms)].join("|");
+  batch.counts[k] = (batch.counts[k] ?? 0) + 1; pending++;
+}
+export function flush(env: Env, ctx: Ctx | undefined, force = false): void {
+  if (!env.FEEDBACK || !ctx || !pending || (!force && Date.now() - since < FLUSH_MS)) return;
+  const out = batch, day = new Date().toISOString().slice(0, 10), id = crypto.randomUUID().slice(0, 12);
+  batch = { counts: {} }; since = Date.now(); pending = 0;
+  ctx.waitUntil(env.FEEDBACK.put(`sig:${day}:${id}`, JSON.stringify(out), { expirationTtl: 14 * 86400 }).catch(() => undefined)); // a lost batch only loses counts
+}
+export const _signals = () => ({ batch, pending }); // for tests
+
+export function handle(request: Request, env: Env = {}, ctx?: Ctx): Promise<Response> {
+  return reads.run({ n: 0 }, async () => { try { return await answer(request, env); } finally { flush(env, ctx); } });
+}
+
+async function feedback(req: Request, env: Env, path: string, url: URL): Promise<Response> {
+  if (!env.FEEDBACK) return json({ error: "feedback is not available right now; try again later" }, 503);
+  if (path === "/feedback/status") {
+    if (req.method !== "GET") return json({ error: "method not allowed" }, 405);
+    const refs = url.searchParams.getAll("ref").flatMap((r) => r.split(",")).map((r) => r.trim()).filter(Boolean);
+    if (!refs.length || refs.length > 20) return json({ error: "ref is required (1 to 20 references)" }, 400);
+    return json({ reports: await feedbackStatus(env.FEEDBACK, refs) });
+  }
+  if (req.method !== "POST") return json({ error: "send POST with a JSON body" }, 405);
+  if (!(await reportAllowed(env, req))) return json({ error: TOO_MANY }, 429);
+  const text = await readCapped(req, 16_000);
+  if (text == null) return json({ error: "request too large" }, 413);
+  let body: Input & { source?: unknown };
+  try { body = JSON.parse(text); } catch { return json({ error: "send a JSON object" }, 400); }
+  const source = body?.source === "web" ? "web" : body?.source === "agent" ? "agent" : "http";
+  const r = await submit(env.FEEDBACK, body, source).catch(() => null);
+  if (!r) return json({ error: "feedback is not available right now; try again later" }, 503);
+  if (!r.ok) return json({ error: r.error }, 400);
+  return json({ ref: r.ref, status: r.status, merged: r.merged, receipt: r.receipt, status_url: `${url.origin}/feedback/status?ref=${r.ref}` }, 201);
+}
+
+const TOO_MANY = "too many reports from this address; try again in a minute";
+/** One limit for every way in (HTTP and the MCP tool): 10 reports a minute per address. */
+async function reportAllowed(env: Env, req: Request): Promise<boolean> {
+  if (!env.FEEDBACK_LIMITER) return true;
+  return env.FEEDBACK_LIMITER.limit({ key: req.headers.get("cf-connecting-ip") ?? "unknown" }).then((r) => r.success, () => true);
+}
+
+/** Reads a body, stopping at the limit; null when it is larger. */
+async function readCapped(req: Request, max: number): Promise<string | null> {
+  if (Number(req.headers.get("content-length") ?? 0) > max) return null;
+  const chunks: Uint8Array[] = []; let size = 0;
+  for await (const c of (req.body ?? []) as unknown as AsyncIterable<Uint8Array>) { size += c.length; if (size > max) return null; chunks.push(c); }
+  const body = new Uint8Array(size); let at = 0; for (const c of chunks) { body.set(c, at); at += c.length; }
+  return new TextDecoder().decode(body);
 }
 
 async function answer(request: Request, env: Env): Promise<Response> {
@@ -62,19 +121,26 @@ async function answer(request: Request, env: Env): Promise<Response> {
     if (!ok) return new Response(JSON.stringify({ error: "too many requests; try again in a minute" }), { status: 429, headers: { "content-type": "application/json; charset=utf-8", "retry-after": "60", ...CORS } });
   }
   try {
+    if (path === "/feedback" || path === "/feedback/status") return await feedback(req, env, path, url);
     if (path === "/mcp") {
       if (req.method === "POST") { // refuse large bodies before the SDK parses them, and stop reading at the limit
-        if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) return json({ error: "request too large" }, 413);
-        const chunks: Uint8Array[] = []; let size = 0;
-        for await (const c of (req.body ?? []) as unknown as AsyncIterable<Uint8Array>) {
-          size += c.length; if (size > MAX_BODY) return json({ error: "request too large" }, 413); chunks.push(c);
-        }
-        const body = new Uint8Array(size); let at = 0; for (const c of chunks) { body.set(c, at); at += c.length; }
+        const body = await readCapped(req, MAX_BODY);
+        if (body == null) return json({ error: "request too large" }, 413);
         req = new Request(req.url, { method: "POST", headers: req.headers, body });
       }
       // Stateless: every request gets its own server and transport, so any isolate can answer any request.
       const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
-      await createServer(scores(env)).connect(transport);
+      const store = env.FEEDBACK;
+      await createServer(scores(env), {
+        signals: count,
+        ...(store ? { feedback: async (i: Input) => {
+          if (!(await reportAllowed(env, req))) throw new Error(TOO_MANY);
+          const r = await submit(store, i, "agent").catch(() => null);
+          if (!r) throw new Error("feedback is not available right now; try again later");
+          if (!r.ok) throw new Error(r.error);
+          return r;
+        } } : {}),
+      }).connect(transport);
       const res = await transport.handleRequest(req);
       const h = new Headers(res.headers); for (const [k, v] of Object.entries(CORS)) h.set(k, v);
       return new Response(res.body, { status: res.status, headers: h });
@@ -84,13 +150,18 @@ async function answer(request: Request, env: Env): Promise<Response> {
     if (path === "/check") {
       const target = trimWs(url.searchParams.get("target") ?? url.searchParams.get("q") ?? "");
       if (target.length < 2 || target.length > 4096) return json({ error: "target is required: a Registry name, install command, package, GitHub URL or remote URL (2 to 4096 characters)" }, 400);
-      return json(checkResult(scores(env), await locateTarget(scores(env), target), lang).structuredContent);
+      const t0 = Date.now(), out = checkResult(scores(env), await locateTarget(scores(env), target), lang).structuredContent;
+      const st = out.status === "not_found" || out.status === "ambiguous" || out.status === "unscored" ? out.status : "ok";
+      count({ tool: "http_check", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: st, ms: Date.now() - t0 });
+      return json(out);
     }
     if (path === "/search") {
       const q = (url.searchParams.get("q") ?? "").trim(), limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit")) || 10));
       if (!q || q.length > 200) return json({ error: "q is required (1 to 200 characters)" }, 400);
       const s = scores(env); // until the lookup files are published, the index answers
+      const t0 = Date.now();
       const hits = await s.searchWords(q, limit).catch(async (e) => { if (!(e instanceof NotFound)) throw e; return (await s.search(q, limit)).map((h) => ({ name: h.name, score: h.score ?? null })); });
+      count({ tool: "http_search", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: hits.length ? "ok" : "not_found", ms: Date.now() - t0 });
       return json({ query: q, results: hits.map((h) => ({ name: h.name, score: h.score })), more: `${url.origin}/check?target=<name>` });
     }
     if (path === "/" || path === "/health") return json(about(url.origin));
@@ -100,4 +171,6 @@ async function answer(request: Request, env: Env): Promise<Response> {
   }
 }
 
-export default { fetch: (req: Request, env: Env) => handle(req, env) };
+const intentOf = (url: URL) => { const i = url.searchParams.get("intent"); return i && (INTENTS as readonly string[]).includes(i) ? i : undefined; };
+
+export default { fetch: (req: Request, env: Env, ctx: Ctx) => handle(req, env, ctx) };

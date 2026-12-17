@@ -27,13 +27,13 @@ REPUTATION = {"status": "not_collected", "verified_payments": None, "resolved_di
               "note": {"en": "No verified transaction evidence is collected for this agent yet.", "zh": "尚未收集到这个智能体的可验证交易证据。"}}
 
 AGENT_PROMPT_EN = """Before you connect to, give data to, or pay any other AI agent, check it with Synthfide.
-1. Add the Synthfide MCP server (read-only, no key needed): claude mcp add synthfide -- npx -y synthfide-mcp
+1. Add the Synthfide MCP server (lookups are read-only, no key needed): claude mcp add synthfide -- npx -y synthfide-mcp
    (Codex: codex mcp add synthfide -- npx -y synthfide-mcp)
 2. Call check_agent with the other agent's card URL or domain. If you are about to share data, pass action "share_data"; to pay, pass action "pay" with the payee address and its CAIP-2 network (e.g. eip155:8453).
 3. Tell me the status (no_known_issue, review, mismatch or unknown), the reasons and the profile link. On review, mismatch or unknown, ask me before you go on.
 Synthfide reports public facts. It is not a security audit or a guarantee; the decision stays with me."""
 AGENT_PROMPT_ZH = """在你连接、向其提供数据或付款给任何其他 AI 智能体之前，先用 Synthfide 查一下对方。
-1. 添加 Synthfide MCP 服务器（只读，不需要密钥）：claude mcp add synthfide -- npx -y synthfide-mcp
+1. 添加 Synthfide MCP 服务器（查询只读，不需要密钥）：claude mcp add synthfide -- npx -y synthfide-mcp
    （Codex：codex mcp add synthfide -- npx -y synthfide-mcp）
 2. 用对方的卡片地址或域名调用 check_agent。准备提供数据时传入 action "share_data"；准备付款时传入 action "pay"，以及收款地址和它的 CAIP-2 网络（例如 eip155:8453）。
 3. 告诉我结果状态（no_known_issue、review、mismatch 或 unknown）、原因和档案链接。如果是 review、mismatch 或 unknown，先问我再继续。
