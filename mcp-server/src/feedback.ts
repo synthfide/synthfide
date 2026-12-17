@@ -59,7 +59,7 @@ export function scrub(text: string): string {
   s = s.replace(/(\w+:\/\/)[^@/\s]*@/g, "$1").replace(/(\w+:\/\/[^\s?#]*)[?#]\S*/g, "$1"); // URL credentials, query strings
   s = s.replace(/^([ \t]*(?:proxy-)?(?:authorization|cookie|set-cookie|x-api-key|api-key)[ \t]*:)[^\n]*/gim, "$1 [redacted]"); // whole header lines
   // a value after a sensitive key goes whole, scheme included ("token: Bearer …", "api_key=Basic …")
-  s = s.replace(/((?:token|key|secret|password|passwd|pwd|auth|bearer|cookie|session)["']?\s*[:=]\s*["']?)(?:(?:bearer|basic|digest|token)\s+["']?)?[^\s"',;]+["']?/gi, "$1[redacted]");
+  s = s.replace(/((?:token|key|secret|password|passwd|pwd|auth|bearer|cookie|session)["']?\s*[:=]\s*)(?:"[^"\n]*"?|'[^'\n]*'?|(?:(?:bearer|basic|digest|token)\s+["']?)?[^\s"',;]+["']?)/gi, "$1[redacted]"); // quoted values whole
   // in running text, a scheme in any case followed by something that looks like a credential: a digit or symbol,
   // upper and lower case letters in 12 or more, or 20 or more; ordinary words ("basic search") stay readable
   s = s.replace(new RegExp(`\\b(${SCHEMES})\\s+["']?(?=[\\w.~+/=-]*[0-9._~+/=-]|(?=[A-Za-z]*[a-z])(?=[A-Za-z]*[A-Z])[A-Za-z]{12}|[\\w.~+/=-]{20})[\\w.~+/=-]{6,}`, "g"), "$1 [redacted]");
