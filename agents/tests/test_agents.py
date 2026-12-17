@@ -608,7 +608,8 @@ class Review5(unittest.TestCase):
                               ({"url": "https://agent.example.com/.well-known/agent.json"}, None)]:
             p = B.profile(signals(v1_card()), old_ctx, C.registrable, last, "2026-12-17", removed)
             co, re_ = p["continuity"], p["reliability"]
-            self.assertEqual((co["first_seen"], co["changes_30d"], co["events"], re_["observed_days_30d"]), ("2026-12-17", 0, [], 0))
+            self.assertEqual((co["first_seen"], co["changes_30d"], co["events"], re_["observed_days_30d"], re_["availability_30d"]),
+                             ("2026-12-17", 0, [], 0, None))  # no availability days carried over from the old card
             self.assertEqual(co["last_change"], {"url": "2026-12-17", "reappeared": "2026-12-17"} if removed else {"url": "2026-12-17"})
 
     def test_back_under_a_new_url_keeps_the_reappeared_mark(self):
