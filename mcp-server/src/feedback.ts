@@ -44,13 +44,13 @@ const SECRET = [
 ];
 const EMAIL = /[^\s@<>()[\]"'`,;:]+@[^\s@<>()[\]"'`,;:/]+\.[^\s@<>()[\]"'`,;:/.]{2,}/gu;
 // international (+...) and mainland mobile numbers, also written in groups or with brackets
-const PHONE = /(?<![\w.:\/-])\+\d[\d ().-]{7,}\d(?!\w|\.\d)|(?<!\d)1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?!\d)/g;
+const PHONE = /(?<![\w.\/-])\+\d[\d ().-]{7,}\d(?!\w|\.\d)|(?<!\d)1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?!\d)/g;
 const FILLER = /^(?:n\/?a|none|null|nil|test(?:ing)?|asdf+|qwer(?:ty)?|xxx+|\.+|-+|ok|无|没有|测试)$/i;
 
 // A line that looks like it carries a credential is removed whole, with any lines that continue it (indented, or
 // inside a quote it opened). Rules that try to find where a secret ends inside a line always miss a form.
 const KEYWORD = String.raw`(?:pass(?:word|phrase|wd)?|pwd|secrets?|(?:access|refresh|auth|api|id|session)?[_ -]?tokens?(?:[_ -]?id)?|api[_ -]?keys?|private[_ -]?keys?|client[_ -]?secret|auth(?:orization)?|credentials?|cookies?|session(?:[_ -]?id)?|mnemonic|seed[_ -]?phrase|x-[a-z-]*(?:key|token|auth))`;
-const KEY_LINE = new RegExp(String.raw`(?:^|[^a-z0-9])${KEYWORD}["'”’\]\s]*(?:[:=：]|%3d)|--${KEYWORD}[\s=]`, "i");
+const KEY_LINE = new RegExp(String.raw`(?:^|[^a-z0-9])${KEYWORD}["'”’\\\]\s]*(?:[:=：]|%3d)|--${KEYWORD}[\s=]|(?:^|\s)(?:-u|--user)[\s=]+\S+:\S`, "i");
 // an auth scheme in any case, then a value that looks like a credential: a digit or symbol, a lower-case letter
 // followed by a capital (as in base64), or 20 characters or more. "Basic search" and "token limits" stay.
 const ci = (w: string) => [...w].map((c) => `[${c}${c.toUpperCase()}]`).join("");
@@ -65,7 +65,7 @@ function dropCredentialLines(text: string): string {
     if (open) { if (/["'”`]/.test(line)) open = false; continue; }                 // still inside a quote a removed line opened
     if (block && (/^[ \t]+\S/.test(line) || !line.trim())) continue;              // folded header or YAML block under it
     block = false;
-    if (line.includes(REMOVED) || !credentialLine(line)) { out.push(line); continue; }
+    if (line === REMOVED || !credentialLine(line)) { out.push(line); continue; }
     out.push(REMOVED); block = true;
     const bare = line.replace(/\\./g, "");                                          // escaped quotes do not open or close
     open = ((bare.match(/"/g) ?? []).length % 2 === 1) || ((bare.replace(/''/g, "").match(/'/g) ?? []).length % 2 === 1 && /[:=]\s*'/.test(bare));

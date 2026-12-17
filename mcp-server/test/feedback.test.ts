@@ -38,7 +38,7 @@ describe("scrub", () => {
       'auth: Digest username="u", response="twoXYZ"', "auth=ApiKey twoXYZ", "session_id=twoXYZ", "passphrase=twoXYZ", "token_id=twoXYZ",
       "Bearer abcdefgh", "Bearer abc123!twoXYZ", "--password twoXYZ", "password=“one twoXYZ”", "password：twoXYZ", "password%3DtwoXYZ",
       'password: ["one","twoXYZ"]', "X-Auth-Token: twoXYZ", 'seen bEaReR ABCdefghijkl in the log', "BASIC dXNlcjpwYXNz1",
-      "API key: twoXYZ", 'config["password"] = "twoXYZ"', "Basic YWJjOmRl",
+      "API key: twoXYZ", 'config["password"] = "twoXYZ"', "Basic YWJjOmRl", "curl -u admin:MyPass123 https://example.com", '{\\"password\\":\\"MyPass123\\"}',
     ];
     for (const l of leaks) expect(scrub(`search is slow\n${l}\nthanks`), l).toBe(`search is slow\n${R}\nthanks`);
     // continuation lines go with the removed line: an open quote, a YAML block, a folded header
@@ -56,6 +56,7 @@ describe("scrub", () => {
     expect(scrub("mail user@例子.中国 or a!b@example.org")).toBe("mail [email] or [email]");
     expect(scrub("call +1 (415) 555-0123")).toBe("call [number]");
     expect(scrub("call +14155550123.")).toBe("call [number].");
+    expect(scrub("tel:+14155552671")).toBe("tel:[number]");
   });
   it("keeps ordinary sentences about tokens, keys and basic features", () => {
     for (const t of ["basic search misses token limits", "Basic Settings page", "Token Usage is shown twice", "the token count is wrong for this key", "API key setup docs are unclear", "Session pages load slowly"])
