@@ -294,6 +294,29 @@ describe("fixes from the fifth review", () => {
   });
 });
 
+describe("fixes from the sixth review", () => {
+  it("a backslash-escaped space keeps a value in one word, hidden whole, and makes the command only a candidate", () => {
+    expect(redact("docker run -e TOKEN=a\\ secret org/real")).not.toContain("secret");
+    const t = parseTarget("docker run -e TOKEN=a\\ ghcr.io/github/github-mcp-server org/real");
+    expect(t.groups).toEqual([["oci:org/real"]]);
+    expect(t.host.has("oci:org/real")).toBe(true);
+  });
+  it("a package from another registry or index is only a candidate", () => {
+    for (const cmd of ["npx --registry=https://alt.test fetch", "npx --registry https://alt.test fetch", "uvx --index-url https://alt.test/simple fetch", "uvx --default-index https://alt.test fetch", "pipx run --index-url https://alt.test fetch"]) {
+      const t = parseTarget(cmd);
+      expect(t.groups.flat().length).toBe(1);
+      expect(t.host.has(t.groups[0][0])).toBe(true);
+    }
+    expect(parseTarget("npx -y fetch").host.size).toBe(0);
+  });
+  it("without the lookup files, no match is not reported as absent from the Registry", async () => {
+    const { call } = await connect({ noLookup: true });
+    const r = (await call("check_mcp", { target: "io.github.nobody/nothing" })).structuredContent;
+    expect(r.status).toBe("not_found");
+    expect(r.summary).toContain("unknown");
+  });
+});
+
 describe("search_servers", () => {
   it("matches descriptions and puts the publisher's own server first", async () => {
     const { call } = await connect();

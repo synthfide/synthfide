@@ -123,7 +123,7 @@ describe("score card tool", () => {
   it("answers unknown names with a clear error, not a crash", async () => {
     const { call } = await connect();
     const r = await call("get_mcp_transparency_score", { server: "io.github.nobody/nothing" });
-    expect(textOf(r)).toMatch(/No server in the official Registry matches/);
+    expect(textOf(r)).toMatch(/found no match for "io.github.nobody\/nothing".*unknown/); // this suite has no lookup files: the answer must not claim the server is absent
   });
 });
 

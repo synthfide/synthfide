@@ -155,5 +155,13 @@ class SharedFixture(unittest.TestCase):
         self.assertEqual(json.load(open(path, encoding="utf-8")), json.loads(json.dumps(small_fixture())))
 
 
+class SixthReview(unittest.TestCase):
+    def test_missing_registry_status_is_unknown_not_active(self):
+        f = L.facts({"server": {"name": "a/b"}}, {}, {})
+        self.assertEqual(f[4], "")
+        f = L.facts({"server": {"name": "a/b"}, "_meta": {"io.modelcontextprotocol.registry/official": {"status": "deprecated"}}}, {}, {})
+        self.assertEqual(f[4], "deprecated")
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -101,6 +101,10 @@ const FLAGS = new Set(["-y", "--yes", "--no", "-q", "--quiet", "-v", "--verbose"
   "--native-tls", "--no-progress", "--pypackages", "-i", "-t", "-it", "-ti", "-d", "--rm", "--init", "--privileged", "--read-only", "--interactive", "--tty", "--detach",
   "--no-healthcheck", "--oom-kill-disable", "--sig-proxy", "-P", "--publish-all"]);
 
+// options that install from somewhere other than the public npm or PyPI registry: a same-named public package may be a different project
+const UV_SOURCE = ["--index-url", "-i", "--extra-index-url", "--index", "--default-index", "--find-links", "-f"];
+const otherSource = (opts: Map<string, string>, names: string[]) => names.some((n) => opts.has(n));
+
 /** The first positional argument after `start`, skipping options and their values; `--opt=value` carries its own value.
  * `unsure` is set when an option not known to take no value came first: it may have taken the "positional" as its value. */
 function positional(tok: string[], start: number, withValue: Set<string>): { value?: string; opts: Map<string, string>; unsure: boolean } {
@@ -123,7 +127,7 @@ function positional(tok: string[], start: number, withValue: Set<string>): { val
 }
 
 /** Removes secrets an agent might paste with a command or URL (env values, tokens, URL credentials and query strings). */
-const VAL = String.raw`(?:"[^"]*"|'[^']*'|\S+)`; // a value: quoted (spaces allowed) or one word
+const VAL = String.raw`(?:"[^"]*"|'[^']*'|(?:\\\s|\S)+)`; // a value: quoted (spaces allowed) or one word
 export function redact(input: string): string {
   return input
     .replace(/((?:^|[\s=]|\s-e)"[A-Za-z_][A-Za-z0-9_]*=)[^"]*/g, "$1…").replace(/((?:^|[\s=]|\s-e)'[A-Za-z_][A-Za-z0-9_]*=)[^']*/g, "$1…") // "NAME=value" quoted as a whole, spaces and all
@@ -144,20 +148,22 @@ export function parseTarget(input: string): Target {
     if (g.length) groups.push(g);
   };
   // shell-like words: quotes keep spaces inside one word (-e TOKEN="a b"), then the quotes are dropped
-  const tok = (s.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? []).map((t) => t.replace(/"([^"]*)"|'([^']*)'/g, "$1$2")), cmd = tok[0]?.toLowerCase() ?? "";
+  // a backslash escapes the next character (a\ b is one word), and makes the command uncertain: its parts are then only candidates
+  const tok = (s.match(/(?:\\[\s\S]|[^\s"'\\]+|"[^"]*"|'[^']*')+/g) ?? []).map((t) => t.replace(/\\([\s\S])|"([^"]*)"|'([^']*)'/g, "$1$2$3")), cmd = tok[0]?.toLowerCase() ?? "";
+  const escaped = s.includes("\\");
   if (["npx", "bunx", "pnpx"].includes(cmd) || (cmd === "pnpm" && tok[1] === "dlx") || (cmd === "npm" && ["exec", "x"].includes(tok[1]))) {
     const { value, opts, unsure } = positional(tok, ["npx", "bunx", "pnpx"].includes(cmd) ? 1 : 2, NPX_VAL);
     const pkg = opts.get("--package") ?? opts.get("-p");
-    group([["npm", pkg ?? value, "npm package"]], !pkg && unsure);
+    group([["npm", pkg ?? value, "npm package"]], (!pkg && unsure) || escaped || otherSource(opts, ["--registry"]));
   } else if (cmd === "uvx" || (cmd === "uv" && tok[1] === "tool" && tok[2] === "run")) {
     const { value, opts, unsure } = positional(tok, cmd === "uvx" ? 1 : 3, UVX_VAL);
-    group([["pypi", opts.get("--from") ?? value, "PyPI package"]], !opts.get("--from") && unsure);
+    group([["pypi", opts.get("--from") ?? value, "PyPI package"]], (!opts.get("--from") && unsure) || escaped || otherSource(opts, UV_SOURCE));
   } else if (cmd === "pipx" && tok[1] === "run") {
     const { value, opts, unsure } = positional(tok, 2, PIPX_VAL);
-    group([["pypi", opts.get("--spec") ?? value, "PyPI package"]], !opts.get("--spec") && unsure);
+    group([["pypi", opts.get("--spec") ?? value, "PyPI package"]], (!opts.get("--spec") && unsure) || escaped || otherSource(opts, ["--index-url", "-i", "--pip-args"]));
   } else if ((cmd === "docker" || cmd === "podman") && (tok[1] === "run" || (tok[1] === "container" && tok[2] === "run"))) {
     const { value, unsure } = positional(tok, tok[1] === "run" ? 2 : 3, DOCKER_VAL);
-    group([["oci", value, "container image"]], unsure);
+    group([["oci", value, "container image"]], unsure || escaped);
   } else if (tok.length === 1) {
     const first = s.split("/", 1)[0];
     if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^git@/i.test(s)) {

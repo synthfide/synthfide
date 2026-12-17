@@ -146,7 +146,7 @@ def facts(e, scored, stars):
     kind = "remote" if s.get("remotes") and not s.get("packages") else "package" if s.get("packages") else "unknown"
     n = s["name"]
     desc = re.sub(r"\s+", " ", s.get("description") or "").strip()
-    return [s.get("title") or "", scored.get(n), n in scored, kind, meta.get("status") or "active", stars.get(n), desc[:160]]
+    return [s.get("title") or "", scored.get(n), n in scored, kind, meta.get("status") or "", stars.get(n), desc[:160]]
 
 
 def word_postings(e):
