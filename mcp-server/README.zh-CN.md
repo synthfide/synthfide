@@ -32,11 +32,12 @@ Codex CLI：`codex mcp add synthfide -- npx -y synthfide-mcp`
 
 | 工具 | 作用 |
 |---|---|
+| `check_mcp` | 安装前一次拿到简短结论：手里有什么就传什么（Registry 名称、`npx`/`uvx`/`docker` 命令、npm 或 PyPI 包名、GitHub 地址、远程地址）。返回状态（`scored` 已评分、`insufficient_evidence` 证据不足、`unscored` 尚未评分、`ambiguous` 有多个候选、`not_found` 不在 Registry）、分数和等级、最多三项缺失的检查，以及一句可以直接转告用户的话。官方 Registry 里的每个服务器都能查到，不论是否已评分 |
 | `get_mcp_transparency_score` | 服务器的分数卡图片，含等级和简短摘要；每一项检查及其公开证据、改进建议、README 徽章和认领方法。可以输入 Registry 名称或关键词 |
-| `search_servers` | 按名称或标题关键词查找服务器，分数高的在前 |
+| `search_servers` | 按用途查找服务器：匹配名称、发布者、标题和描述里的词。最相关的在前，分数不决定排序 |
 | `compare_servers` | 并排比较 2 到 5 个服务器的分数、等级和每项检查 |
 
-服务器名称用 Registry 名称，例如 `io.github.owner/server-name`。`get_mcp_transparency_score` 和 `compare_servers` 传 `lang: "zh"` 返回中文。同一地址 10 分钟内只请求一次，重复提问会立即返回。
+所有工具都可以输入 Registry 名称、安装命令、包名或地址。`check_mcp`、`get_mcp_transparency_score` 和 `compare_servers` 传 `lang: "zh"` 返回中文。同一地址 10 分钟内只请求一次，重复提问会立即返回。
 
 ## 配置
 

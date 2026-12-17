@@ -1,0 +1,55 @@
+// The remote endpoint: MCP over Streamable HTTP and plain GET, answered by the same code as the npm package.
+// 远程入口：Streamable HTTP 上的 MCP 和普通 GET，与 npm 包同一套代码。
+import { readFileSync, existsSync } from "node:fs";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+
+const FIX = new URL("./fixtures/", import.meta.url);
+const SMALL = JSON.parse(readFileSync(new URL("lookup_small.json", FIX), "utf8"));
+const seen: unknown[] = [];
+vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
+  seen.push((init as any)?.cf);
+  const p = new URL(url).pathname.replace(/^\/mcp\//, "");
+  const m = /^api\/(find|words)\/([0-9a-f]{3})\.json$/.exec(p);
+  if (m) return Response.json(SMALL[m[1]][m[2]] ?? (m[1] === "find" ? { k: {}, s: {} } : {}));
+  const file = new URL(decodeURIComponent(p), FIX);
+  return existsSync(file) ? new Response(readFileSync(file, "utf8"), { headers: { "content-type": "application/json" } }) : new Response("", { status: 404 });
+});
+const { handle } = await import("../src/worker.js");
+const H = "https://w.example";
+const rpc = (body: unknown) => handle(new Request(`${H}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(body) }));
+
+describe("remote MCP", () => {
+  beforeEach(() => { seen.length = 0; });
+  it("initializes without a session and lists the four tools", async () => {
+    const init = await rpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "0" } } });
+    expect(init.status).toBe(200);
+    expect(init.headers.get("access-control-allow-origin")).toBe("*");
+    expect((await init.json()).result.serverInfo.name).toBe("synthfide-mcp");
+    const list = await (await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" })).json();
+    expect(list.result.tools.map((t: any) => t.name).sort()).toEqual(["check_mcp", "compare_servers", "get_mcp_transparency_score", "search_servers"]);
+  });
+  it("answers check_mcp in one stateless call, through the edge cache", async () => {
+    const r = await (await rpc({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "check_mcp", arguments: { target: "https://github.com/github/github-mcp-server" } } })).json();
+    expect(r.result.structuredContent).toMatchObject({ status: "scored", score: 95 });
+    expect(seen).toContainEqual({ cacheTtl: 600, cacheEverything: true });
+  });
+});
+
+describe("plain HTTP", () => {
+  it("GET /check works with anything an agent has", async () => {
+    const r = await handle(new Request(`${H}/check?target=${encodeURIComponent("npx -y @alice/pg")}`));
+    expect(r.status).toBe(200);
+    expect(await r.json()).toMatchObject({ status: "unscored", name: "io.github.alice/pg" });
+  });
+  it("GET /search ranks by match, not by score", async () => {
+    expect((await (await handle(new Request(`${H}/search?q=postgres%20database`))).json()).results[0].name).toBe("io.github.alice/pg");
+  });
+  it("answers bad input and unknown paths with JSON, never an HTML page", async () => {
+    for (const [u, code] of [["/check", 400], ["/search", 400], ["/nope", 404]] as const) {
+      const r = await handle(new Request(H + u));
+      expect(r.status).toBe(code);
+      expect(r.headers.get("content-type")).toMatch(/json/);
+    }
+    expect((await (await handle(new Request(`${H}/`))).json()).mcp).toBe(`${H}/mcp`);
+  });
+});

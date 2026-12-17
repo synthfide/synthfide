@@ -1,0 +1,55 @@
+name: MCP remote endpoint
+
+# Deploys the no-install remote MCP endpoint (mcp-server/src/worker.ts) to Cloudflare Workers, after the tests pass,
+# then calls the live endpoint once to prove it answers. Skipped until the two Cloudflare secrets exist.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["mcp-server/**", ".github/workflows/mcp-worker.yml"]
+
+concurrency:
+  group: mcp-worker
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    env:
+      HAS_CF: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Tests
+        working-directory: mcp-server
+        run: npm ci && npm test
+      - name: Deploy
+        if: env.HAS_CF == 'true'
+        id: deploy
+        working-directory: mcp-server/worker
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WRANGLER_SEND_METRICS: "false"
+        run: |
+          npx --yes wrangler@4 deploy 2>&1 | tee /tmp/deploy.log
+          url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' /tmp/deploy.log | head -1)
+          [ -n "$url" ] || { echo "no workers.dev URL in the deploy output"; exit 1; }
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+      - name: Live check
+        if: env.HAS_CF == 'true'
+        env:
+          URL: ${{ steps.deploy.outputs.url }}
+        run: |
+          set -e
+          sleep 5
+          curl -sf "$URL/" | tee /dev/stderr | grep -q '"mcp"'
+          curl -sf "$URL/check?target=com.notion/mcp" | tee /dev/stderr | grep -q '"name":"com.notion/mcp"'
+          curl -sf -X POST "$URL/mcp" -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -q '"check_mcp"'
+          echo "Remote MCP endpoint: $URL/mcp" >> "$GITHUB_STEP_SUMMARY"
+      - name: Not deployed
+        if: env.HAS_CF != 'true'
+        run: echo "CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID are not set; tests passed, nothing deployed." >> "$GITHUB_STEP_SUMMARY"

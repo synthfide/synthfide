@@ -1,0 +1,10 @@
+# Remote MCP endpoint for synthfide-mcp: deployed by .github/workflows/mcp-worker.yml (needs the
+# CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets). Free plan; reads static data only.
+name = "synthfide-mcp"
+main = "../src/worker.ts"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+
+[vars]
+SYNTHFIDE_API_BASE = "https://synthfide.com/mcp"

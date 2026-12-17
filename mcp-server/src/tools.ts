@@ -1,13 +1,14 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { LABELS, NotFound, text, type Lang, type Report, type ScoreClient } from "./data.js";
+import { words } from "./lookup.js";
+import { LABELS, NotFound, text, type Check, type Facts, type Lang, type Report, type ScoreClient } from "./data.js";
 
 export const SERVER_NAME = "synthfide-mcp";
-export const SERVER_VERSION = "0.5.0";
+export const SERVER_VERSION = "0.6.0";
 export const SERVER_INSTRUCTIONS = `Synthfide MCP Transparency Score: a free, public 0-100 score and tier (Diamond, Platinum, Gold, Silver, Bronze, Starter) for servers in the official MCP Registry, from 12 checks of public, verifiable project information. Stars, downloads and brand size do not count.
-Before installing an MCP server: search_servers to find candidates, compare_servers to compare them, get_mcp_transparency_score to show one server's score card, evidence and what its maintainer can improve.
+Before installing or upgrading an MCP server, call check_mcp with whatever you have: its Registry name, install command (npx/uvx/docker), package name, GitHub URL or remote URL. It answers in one short result. search_servers finds candidates by words, compare_servers compares them, get_mcp_transparency_score shows one server's score card, evidence and what its maintainer can improve.
 The score measures public project information. It is not a security audit, endorsement or guarantee of reliability; say so when you present it and let the user decide. score and tier are null until 80% of the checks are complete.
-Server names are Registry names such as io.github.owner/server-name. All tools are read-only.`;
+Every server in the official Registry can be looked up, scored or not. All tools are read-only.`;
 
 const DISCLAIMER: Record<Lang, string> = {
   en: "The score measures public, verifiable project information. It is not a security audit, endorsement or guarantee of reliability.",
@@ -61,15 +62,79 @@ function details(c: ScoreClient, r: Report, l: Lang) {
   };
 }
 
+const LIMIT_NOTE: Record<Lang, string> = {
+  en: "Transparency of public project information only; not a security audit. Still check what the server can access.",
+  zh: "只衡量公开项目信息的透明度，不是安全审计；仍需留意服务器能访问哪些数据。",
+};
+const candidate = (c: ScoreClient, f: Facts) => ({ name: f.name, title: f.title || undefined, score: f.score, description: f.description || undefined, registry_status: f.registry_status, page: f.scored ? c.page(f.name) : undefined });
+
+/** The one-call answer an agent needs before installing: status, score, the main gaps and one sentence. */
+export function checkResult(c: ScoreClient, k: Check, l: Lang) {
+  const zh = l === "zh", r = k.report, f = k.facts, i = zh ? 1 : 0;
+  const tier = r?.tier ? TIER[r.tier]?.[i] ?? r.tier : null;
+  const concerns = Object.entries(r?.status ?? {}).filter(([, v]) => v === "miss").map(([id]) => LABELS[id]?.[i] ?? id).slice(0, 3);
+  const name = f?.name, status = f && f.registry_status !== "active" ? `${k.status}` : k.status;
+  let line: string;
+  switch (k.status) {
+    case "scored": line = zh ? `${name}：透明度 ${r!.score}/100（${tier}），通过 ${r!.passed}/${r!.total} 项检查。${concerns.length ? `缺少：${concerns.join("、")}。` : "所有适用检查均已通过。"}`
+      : `${name}: transparency ${r!.score}/100 (${tier}), ${r!.passed} of ${r!.total} checks passed.${concerns.length ? ` Missing: ${concerns.join("; ")}.` : " Every applicable check passed."}`; break;
+    case "insufficient_evidence": line = zh ? `${name}：已检查，但可核验的证据不足 80%，暂不出分。` : `${name}: checked, but less than 80% of the evidence could be verified, so there is no score yet.`; break;
+    case "unscored": line = zh ? `${name}：在官方 Registry 中，尚未评分。` : `${name}: listed in the official Registry, not scored yet.`; break;
+    case "ambiguous": line = zh ? `"${k.query}" 对应多个服务器${k.shared_total && k.shared_total > k.candidates.length ? `（共 ${k.shared_total} 个，列出前 ${k.candidates.length} 个）` : ""}，请让用户选一个再查。` : `"${k.query}" matches several servers${k.shared_total && k.shared_total > k.candidates.length ? ` (${k.shared_total}; the first ${k.candidates.length} are listed)` : ""}. Ask the user which one, then check it.`; break;
+    default: line = zh ? `官方 Registry 中没有找到 "${k.query}"。没有收录不代表不安全，也不代表安全。` : `"${k.query}" is not in the official Registry. Not being listed says nothing either way about safety.`;
+  }
+  if (f && f.registry_status !== "active") line += zh ? ` Registry 状态：${f.registry_status}。` : ` Registry status: ${f.registry_status}.`;
+  const out = {
+    status, query: k.query, matched_by: k.matched_by, name, title: f?.title || r?.title || undefined, description: f?.description || undefined,
+    registry_status: f?.registry_status, score: r?.score ?? null, tier: r?.tier ?? null, passed: r?.passed, total: r?.total, coverage: r?.coverage,
+    weekly_change: r?.weekly_change ?? null, checked_at: r?.checked_at, concerns,
+    summary: line, page: f?.scored ? c.page(f.name) : undefined, card: r ? c.cardUrl(r.card?.[l]) : undefined,
+    candidates: k.candidates.length ? k.candidates.map((x) => candidate(c, x)) : undefined, note: LIMIT_NOTE[l],
+  };
+  const lines = [line];
+  if (out.page) lines.push((zh ? "详情：" : "Details: ") + out.page);
+  for (const x of out.candidates ?? []) lines.push(`- ${x.name}${x.title ? ` (${x.title})` : ""}: ${x.score == null ? (zh ? "未评分" : "not scored") : `${x.score}/100`}`);
+  lines.push(LIMIT_NOTE[l]);
+  return reply([{ type: "text", text: lines.join("\n") }], JSON.parse(JSON.stringify(out)));
+}
+
+/** check() needs the lookup files; until they are published, fall back to exact names and the index. */
+export async function locateTarget(c: ScoreClient, q: string): Promise<Check> {
+  try { return await c.check(q); } catch (e) { if (!(e instanceof NotFound)) throw e; }
+  const { report, matches } = await c.resolve(q);
+  const fact = (name: string, title = "", score: number | null = null): Facts => ({ name, title, score, scored: true, kind: "", registry_status: "active", stars: null, description: "" });
+  if (report) return { status: report.score == null ? "insufficient_evidence" : "scored", query: q, report, candidates: [], facts: fact(report.name, report.title ?? "", report.score) };
+  const rows = new Map((await c.search(q, 10)).map((e) => [e.name, e]));
+  return { status: matches.length ? "ambiguous" : "not_found", query: q, candidates: matches.map((n) => fact(n, rows.get(n)?.title ?? "", rows.get(n)?.score ?? null)) };
+}
+
+const CHECK_OUT = {
+  status: z.enum(["scored", "insufficient_evidence", "unscored", "ambiguous", "not_found"]),
+  query: z.string(), matched_by: z.string().optional(), name: z.string().optional(), title: z.string().optional(), description: z.string().optional(),
+  registry_status: z.string().optional(), score: z.number().nullable(), tier: z.string().nullable(), passed: z.number().optional(), total: z.number().optional(),
+  coverage: z.number().optional(), weekly_change: z.number().nullable(), checked_at: z.string().optional(), concerns: z.array(z.string()),
+  summary: z.string(), page: z.string().optional(), card: z.string().optional(),
+  candidates: z.array(z.object({ name: z.string(), title: z.string().optional(), score: z.number().nullable(), description: z.string().optional(), registry_status: z.string(), page: z.string().optional() })).optional(),
+  note: z.string(),
+};
+
 export function registerTools(server: McpServer, c: ScoreClient): void {
+  server.registerTool("check_mcp", {
+    title: "Check an MCP server before installing it",
+    description: "Call before installing or upgrading an MCP server. `target` can be anything you have: Registry name (io.github.github/github-mcp-server), install command (npx -y @scope/pkg, uvx pkg, docker run ghcr.io/org/img), npm or PyPI package, GitHub URL or owner/repo, or remote URL. Returns status (scored, insufficient_evidence, unscored, ambiguous, not_found), the score, tier, up to three missing checks and one sentence to tell the user.",
+    inputSchema: { target: z.string().trim().min(2).max(300).describe("Registry name, install command, package, GitHub URL or remote URL"), lang },
+    outputSchema: CHECK_OUT,
+    annotations: ro,
+  }, async ({ target, lang: l }) => guard(l, async () => checkResult(c, await locateTarget(c, target), l)));
+
   server.registerTool("get_mcp_transparency_score", {
     title: "MCP Transparency Score card",
-    description: "Show an MCP server's Synthfide Transparency Score as a score card image with a short summary, plus every check with its public evidence, what the maintainer can improve, the README badge and how to claim the page. `server` is the official Registry name (e.g. io.github.github/github-mcp-server) or a search word. Show the image to the person.",
-    inputSchema: { server: z.string().trim().min(2).max(200).describe("Registry name or a search word"), lang },
+    description: "Show an MCP server's Synthfide Transparency Score as a score card image with a short summary, plus every check with its public evidence, what the maintainer can improve, the README badge and how to claim the page. `server` is the Registry name, an install command, package, GitHub URL, remote URL or a search word. Show the image to the person.",
+    inputSchema: { server: z.string().trim().min(2).max(300).describe("Registry name, install command, package, URL or a search word"), lang },
     annotations: ro,
   }, async ({ server: q, lang: l }) => guard(l, async () => {
-    const { report: r, matches } = await c.resolve(q);
-    if (!r) return say(matches.length ? (l === "zh" ? `找到多个可能的服务器，请指定一个：\n` : `Several servers match. Pick one:\n`) + matches.join("\n") : (l === "zh" ? `没有找到 "${q}"。` : `No server found for "${q}".`));
+    const k = await locateTarget(c, q), r = k.report;
+    if (!r) return checkResult(c, k, l);
     const content: Content[] = [];
     const url = c.cardUrl(r.card?.[l]); // a card from another site is neither fetched nor linked
     if (url) { try { const img = await c.card(url); content.push({ type: "image", data: img.bytes.toString("base64"), mimeType: img.type }); } catch { /* summary below carries the link */ } }
@@ -80,23 +145,34 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
 
   server.registerTool("search_servers", {
     title: "Search MCP servers",
-    description: "Find servers in the official MCP Registry by words in their name or title, with their Synthfide Transparency Score, best first.",
-    inputSchema: { query: z.string().trim().min(1).max(200).describe("e.g. 'github' or 'postgres'"), limit: z.number().int().min(1).max(50).default(10) },
+    description: "Find servers in the official MCP Registry by what they do: words in their name, publisher, title or description (e.g. 'postgres database'), scored or not. Best match first; the score is shown but does not decide the order.",
+    inputSchema: { query: z.string().trim().min(1).max(200).describe("e.g. 'github' or 'postgres database'"), limit: z.number().int().min(1).max(50).default(10) },
     annotations: ro,
   }, async ({ query, limit }) => guard("en", async () => {
-    const results = (await c.search(query, limit)).map((e) => ({ ...e, page: c.page(e.name) }));
-    return json({ query, results, disclaimer: DISCLAIMER.en });
+    let results: Record<string, unknown>[] | undefined;
+    if (words(query).length) try {
+      const hits = await c.searchWords(query, limit);
+      const facts = await Promise.all(hits.map((h) => c.facts(h.name)));
+      results = hits.map((h, i) => ({ name: h.name, title: facts[i]?.title || undefined, description: facts[i]?.description || undefined, score: h.score, page: facts[i]?.scored ? c.page(h.name) : undefined }));
+    } catch (e) {
+      if (!(e instanceof NotFound)) throw e;
+    }
+    // no lookup files yet, or only names/filler words ("mcp", "."): names and titles of scored servers
+    results ??= (await c.search(query, limit)).map((e) => ({ ...e, page: c.page(e.name) }));
+    return json({ query, results: JSON.parse(JSON.stringify(results)), disclaimer: DISCLAIMER.en });
   }));
 
   server.registerTool("compare_servers", {
     title: "Compare MCP servers",
-    description: "Compare 2 to 5 MCP servers side by side on score, tier and each check, e.g. before choosing one to install.",
-    inputSchema: { names: z.array(z.string().min(3).max(200)).min(2).max(5).describe("Registry names"), lang },
+    description: "Compare 2 to 5 MCP servers side by side on score, tier and each check, e.g. before choosing one to install. Each entry can be a Registry name, install command, package or URL.",
+    inputSchema: { names: z.array(z.string().min(2).max(300)).min(2).max(5).describe("Registry names, install commands, packages or URLs"), lang },
     annotations: ro,
   }, async ({ names, lang: l }) => guard(l, async () => {
-    const servers = await Promise.all(names.map((n) => c.report(n).then(
-      (r) => ({ name: r.name, title: r.title, score: r.score, tier: r.tier ?? null, passed: r.passed, total: r.total, checks: r.status ?? {}, page: c.page(r.name) }),
-      (e) => { if (e instanceof NotFound) return { name: n, error: "not found" }; throw e; })));
+    const servers = await Promise.all(names.map(async (n) => {
+      const k = await locateTarget(c, n), r = k.report;
+      if (r) return { name: r.name, title: r.title, score: r.score, tier: r.tier ?? null, passed: r.passed, total: r.total, checks: r.status ?? {}, page: c.page(r.name) };
+      return { name: k.facts?.name ?? n, status: k.status, candidates: k.candidates.length ? k.candidates.map((x) => x.name) : undefined };
+    }));
     return json({ servers, legend: Object.fromEntries(Object.entries(LABELS).map(([k, v]) => [k, v[l === "zh" ? 1 : 0]])), disclaimer: DISCLAIMER[l] });
   }));
 }

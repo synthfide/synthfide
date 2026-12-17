@@ -48,10 +48,10 @@ async function connect(opts?: Parameters<typeof makeFetch>[0]) {
 const textOf = (r: any) => r.content.filter((x: any) => x.type === "text").map((x: any) => x.text).join("\n");
 
 describe("tool surface", () => {
-  it("has exactly three read-only tools", async () => {
+  it("has exactly four read-only tools", async () => {
     const { c } = await connect();
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["compare_servers", "get_mcp_transparency_score", "search_servers"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["check_mcp", "compare_servers", "get_mcp_transparency_score", "search_servers"]);
     for (const t of tools) expect(t.annotations?.readOnlyHint).toBe(true);
   });
 });
@@ -104,7 +104,7 @@ describe("score card tool", () => {
   it("resolves a search word that matches one server, and lists choices when several match", async () => {
     const { call } = await connect();
     expect(textOf(await call("get_mcp_transparency_score", { server: "condux" }))).toContain("ai.condux/mcp: MCP Transparency Score 100/100");
-    expect(textOf(await call("get_mcp_transparency_score", { server: "mcp" }))).toContain("Several servers match");
+    expect(textOf(await call("get_mcp_transparency_score", { server: "mcp" }))).toContain("matches several servers");
   });
 
   it("reads bilingual evidence in the asked language", async () => {
@@ -123,7 +123,7 @@ describe("score card tool", () => {
   it("answers unknown names with a clear error, not a crash", async () => {
     const { call } = await connect();
     const r = await call("get_mcp_transparency_score", { server: "io.github.nobody/nothing" });
-    expect(textOf(r)).toMatch(/No server found|No such server/);
+    expect(textOf(r)).toMatch(/is not in the official Registry/);
   });
 });
 
@@ -156,7 +156,7 @@ describe("search and compare", () => {
     const { call } = await connect();
     const r = await call("compare_servers", { names: ["ai.condux/mcp", "io.github.x/none"] });
     expect(r.structuredContent.servers[0]).toMatchObject({ score: 100, tier: "platinum" });
-    expect(r.structuredContent.servers[1].error).toBe("not found");
+    expect(r.structuredContent.servers[1].status).toBe("not_found");
   });
 });
 
@@ -335,8 +335,9 @@ describe("round two fixes", () => {
     const { f, calls } = routed({ "index.json": IDX([["io.github.demo/foo", "", 90, 9, 10], ["io.github.demo/foobar", "", 90, 9, 10]]), "io.github.demo/foobar.json": { name: "io.github.demo/foobar", score: 90 } });
     const call = await tools(new ScoreClient(BASE, f));
     const r = await call("get_mcp_transparency_score", { server: "io.github.demo/foo" });
-    expect(textOf(r)).not.toContain("90/100");
-    expect(textOf(r)).toContain("io.github.demo/foobar");
+    expect(r.structuredContent).toMatchObject({ status: "ambiguous", score: null }); // foobar's 90 is only listed under foobar's own name
+    expect(textOf(r)).not.toContain("io.github.demo/foo:");
+    expect(textOf(r)).toContain("io.github.demo/foobar: 90/100");
     expect(calls.filter((u) => u.endsWith("foobar.json"))).toHaveLength(0);
   });
 

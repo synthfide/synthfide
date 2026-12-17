@@ -1,0 +1,195 @@
+"""Small static lookup files so an agent can find any Registry server from what it already has.
+
+    python lookup.py <registry.json> <site dir> [signals.json]
+
+Writes, next to the score data built by build.py:
+  mcp/api/find/<xxx>.json   key -> Registry names; the shard of a name key also holds that server's basic facts.
+                           Keys: the Registry name, npm / PyPI / OCI package, GitHub repository, remote URL and host.
+  mcp/api/words/<xxx>.json  word -> best-matching servers, for searches across names, titles and descriptions.
+<xxx> is the shard of the key (FNV-1a, 1024 shards), so one lookup reads one small file.
+Every server in the Registry is included, scored or not; a server without a score yet is marked as such.
+
+把智能体手里已有的东西（包名、仓库地址、远程地址、名称、关键词）对应到 Registry 名称的静态分片文件。
+未评分的服务器也收录，并标明“尚未评分”。规范化规则与 mcp-server/src/lookup.ts 相同，由 tests/lookup_vectors.json 双方共同测试。
+"""
+import json
+import os
+import re
+import sys
+from urllib.parse import urlparse
+
+SHARDS = 1024
+MAX_POSTINGS = 300  # per word: enough for any real query; common words are cut to the best-ranked servers
+MAX_NAMES = 20  # per key: a shared host (one hosting service, thousands of servers) lists its best 20 and the total
+STOP = {"mcp", "server", "servers", "the", "and", "for", "with", "to", "of", "a", "an", "your", "via", "model", "context",
+        "protocol", "in", "on", "by", "from", "using", "use", "is", "it", "that", "this", "or", "as", "at", "be", "you"}
+TLDS_TWO = {"io.github", "io.gitlab"}  # namespaces whose third part is the publisher
+
+
+def shard(key):
+    """FNV-1a 32-bit over the UTF-8 bytes, low 10 bits as three hex digits. Same as shard() in lookup.ts."""
+    h = 0x811C9DC5
+    for b in key.encode("utf-8"):
+        h ^= b
+        h = (h * 0x01000193) & 0xFFFFFFFF
+    return format(h & (SHARDS - 1), "03x")
+
+
+def norm(kind, raw):
+    """Canonical lookup key for one kind of identifier, or None. Same rules as norm() in lookup.ts."""
+    s = (raw or "").strip()
+    if not s:
+        return None
+    if kind == "name":
+        return "name:" + s.lower()
+    if kind == "npm":
+        s = s.lower()
+        m = re.match(r"^(@[^/@\s]+/[^@\s]+|[^@\s/][^@\s]*)(@.*)?$", s)  # drop a version or tag
+        return "npm:" + m.group(1) if m else None
+    if kind == "pypi":
+        s = re.split(r"[=<>!~\[ ]", s, maxsplit=1)[0]
+        return "pypi:" + re.sub(r"[-_.]+", "-", s).lower() if s else None
+    if kind == "oci":
+        s = s.lower().split("@", 1)[0]
+        last = s.rsplit("/", 1)
+        if ":" in last[-1]:
+            s = s[: len(s) - len(last[-1])] + last[-1].split(":", 1)[0]
+        for p in ("docker.io/library/", "docker.io/", "index.docker.io/library/", "index.docker.io/"):
+            if s.startswith(p):
+                s = s[len(p):]
+                break
+        return "oci:" + s if s else None
+    if kind == "gh":
+        low = s.lower()
+        m = re.search(r"github\.com[/:]([a-z0-9][a-z0-9-]*)/([a-z0-9._-]+?)(?:\.git)?(?:[/#?].*)?$", low) if "github.com" in low \
+            else re.match(r"^([a-z0-9][a-z0-9-]*)/([a-z0-9._-]+)$", low)
+        return f"gh:{m.group(1)}/{m.group(2)}" if m else None
+    if kind in ("url", "host"):
+        if "://" not in s:
+            s = "https://" + s
+        try:
+            u = urlparse(s)
+        except ValueError:
+            return None
+        host = (u.hostname or "").lower()
+        if not host or "." not in host:
+            return None
+        if kind == "host":
+            return "host:" + (host[4:] if host.startswith("www.") else host)
+        path = re.sub(r"/+$", "", u.path or "")
+        return f"url:{host}{path}"
+    raise ValueError(kind)
+
+
+def words(text):
+    """Lower-case words of two or more letters or digits, without common filler words."""
+    return [w for w in re.findall(r"[a-z0-9]+", (text or "").lower()) if len(w) > 1 and w not in STOP]
+
+
+def publisher(name):
+    """The publisher part of a Registry namespace: io.github.github/x -> github, com.notion/mcp -> notion."""
+    ns = name.split("/", 1)[0].lower().split(".")
+    if ".".join(ns[:2]) in TLDS_TWO and len(ns) > 2:
+        return ns[2]
+    return ns[1] if len(ns) > 1 else ns[0]
+
+
+def keys_of(server):
+    """Every lookup key for one Registry server.json."""
+    out = [norm("name", server["name"])]
+    for p in server.get("packages") or []:
+        t = (p.get("registryType") or "").lower()
+        kind = {"npm": "npm", "pypi": "pypi", "oci": "oci"}.get(t)
+        if kind:
+            out.append(norm(kind, p.get("identifier")))
+    repo = (server.get("repository") or {}).get("url")
+    if repo:
+        out.append(norm("gh", repo))
+    for r in server.get("remotes") or []:
+        out += [norm("url", r.get("url")), norm("host", r.get("url"))]
+    return [k for k in dict.fromkeys(out) if k]
+
+
+def facts(e, scored, stars):
+    """[title, score or null, scored?, kind, registry status, stars or null, description (first 160 characters)]."""
+    s = e["server"]
+    meta = (e.get("_meta") or {}).get("io.modelcontextprotocol.registry/official") or {}
+    kind = "remote" if s.get("remotes") and not s.get("packages") else "package" if s.get("packages") else "unknown"
+    n = s["name"]
+    desc = re.sub(r"\s+", " ", s.get("description") or "").strip()
+    return [s.get("title") or "", scored.get(n), n in scored, kind, meta.get("status") or "active", stars.get(n), desc[:160]]
+
+
+def word_postings(e):
+    """word -> weight for one server: the publisher 4, the name 3, the title 2, the description 1."""
+    s = e["server"]
+    n = s["name"]
+    w = {}
+    for t in words(s.get("description")):
+        w[t] = max(w.get(t, 0), 1)
+    for t in words(s.get("title")):
+        w[t] = max(w.get(t, 0), 2)
+    ns, _, rest = n.lower().partition("/")
+    for t in words(rest) + words(" ".join(ns.split(".")[1:])):
+        w[t] = max(w.get(t, 0), 3)
+    pub = publisher(n)
+    if pub and pub not in STOP:
+        w[pub] = 4
+    return w
+
+
+def build(reg, scored, stars=None):
+    """Returns ({shard: {"k": {key: [names..., total if cut]}, "s": {name: facts}}}, {shard: {word: [[name, weight, score], ...]}})."""
+    stars = stars or {}
+    by_name = {e["server"]["name"]: e for e in reg}
+    find, post = {}, {}
+    for n, e in by_name.items():
+        for k in keys_of(e["server"]):
+            find.setdefault(k, []).append(n)
+        for t, wt in word_postings(e).items():
+            post.setdefault(t, []).append((wt, n))
+    fshards = {}
+    for k, names in find.items():
+        sh = fshards.setdefault(shard(k), {"k": {}, "s": {}})
+        names = sorted(set(names), key=lambda x: (-(stars.get(x) or 0), x))
+        sh["k"][k] = names[:MAX_NAMES] if len(names) <= MAX_NAMES else names[:MAX_NAMES] + [len(names)]
+    for n, e in by_name.items():  # a server's facts sit once, in the shard of its name key
+        fshards[shard(norm("name", n))]["s"][n] = facts(e, scored, stars)
+    wshards = {}
+    for t, lst in post.items():
+        # best first: weight, then repository stars, then scored servers, then name; so a cut list keeps the best
+        lst.sort(key=lambda p: (-p[0], -(stars.get(p[1]) or 0), p[1] not in scored or scored[p[1]] is None, p[1]))
+        wshards.setdefault(shard("w:" + t), {})[t] = [[n, wt, scored.get(n)] for wt, n in lst[:MAX_POSTINGS]]
+    return fshards, wshards
+
+
+def write_all(out, fshards, wshards):
+    for sub, shards in (("find", fshards), ("words", wshards)):
+        d = os.path.join(out, "mcp", "api", sub)
+        os.makedirs(d, exist_ok=True)
+        for i in range(SHARDS):  # every shard exists, so a missing file always means a problem, never "no match"
+            sh = format(i, "03x")
+            with open(os.path.join(d, sh + ".json"), "w", encoding="utf-8") as f:
+                json.dump(shards.get(sh, {"k": {}, "s": {}} if sub == "find" else {}), f, ensure_ascii=False, separators=(",", ":"))
+
+
+def main(reg_path, out, sig_path=None):
+    reg = json.load(open(reg_path, encoding="utf-8"))
+    idx = json.load(open(os.path.join(out, "mcp", "api", "index.json"), encoding="utf-8"))
+    fields = idx["fields"]
+    scored = {row[fields.index("name")]: row[fields.index("score")] for row in idx["servers"]}
+    stars = {}
+    if sig_path and os.path.exists(sig_path):
+        for n, g in json.load(open(sig_path, encoding="utf-8")).items():
+            v = (g.get("gh") or {}).get("stars") if isinstance(g, dict) and isinstance(g.get("gh"), dict) else None
+            if isinstance(v, int):
+                stars[n] = v
+    fshards, wshards = build(reg, scored, stars)
+    write_all(out, fshards, wshards)
+    print(f"lookup: {len(reg)} servers, {sum(len(s['k']) for s in fshards.values())} keys, "
+          f"{sum(len(s) for s in wshards.values())} words")
+
+
+if __name__ == "__main__":
+    a = sys.argv
+    main(a[1], a[2], a[3] if len(a) > 3 else None)
