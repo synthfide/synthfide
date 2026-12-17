@@ -377,3 +377,17 @@ describe("review fixes (GPT-6.3, before launch)", () => {
     expect(res.status).toBe(503);
   });
 });
+
+describe("votes on agent pages", () => {
+  it("keeps an agent profile id and never a malformed one", async () => {
+    const s = memStore();
+    const ok = await submit(s, { kind: "vote", vote: "useful", agent: "grithgate.com" }, "web");
+    const path = await submit(s, { kind: "vote", vote: "not_useful", reason: "unclear", agent: "agents.example.com/a/bot" }, "web");
+    const bad = await submit(s, { kind: "vote", vote: "useful", agent: "<script>x</script>" }, "web");
+    if (!ok.ok || !path.ok || !bad.ok) throw new Error();
+    expect(JSON.parse(s.d.get(`fb:${ok.ref}`)!).agent).toBe("grithgate.com");
+    expect(JSON.parse(s.d.get(`fb:${path.ref}`)!)).toMatchObject({ agent: "agents.example.com/a/bot", reason: "unclear" });
+    expect(JSON.parse(s.d.get(`fb:${bad.ref}`)!)).not.toHaveProperty("agent");
+  });
+});
+

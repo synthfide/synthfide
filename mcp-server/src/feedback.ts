@@ -29,11 +29,11 @@ export type Note = { en: string; zh: string };
 export interface Report {
   ref: string; created: string; updated: string; day: string; source: Source; kind: Kind; count: number;
   message?: string; impact?: string; tool?: string; vote?: string; reason?: string; target?: string;
-  server?: string; check?: string; check_status?: string; page?: string; lang: "en" | "zh";
+  server?: string; agent?: string; check?: string; check_status?: string; page?: string; lang: "en" | "zh";
   status: State; note?: Note;
 }
 
-export type Input = Partial<Record<"message" | "kind" | "impact" | "tool" | "vote" | "reason" | "target" | "server" | "check" | "check_status" | "page" | "lang" | "ref", unknown>>;
+export type Input = Partial<Record<"message" | "kind" | "impact" | "tool" | "vote" | "reason" | "target" | "server" | "check" | "check_status" | "page" | "lang" | "ref" | "agent", unknown>>;
 
 const PEM = /-----BEGIN [A-Z ]*PRIVATE KEY-----[^]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
 const SECRET = [
@@ -148,6 +148,8 @@ export function clean(input: Input, source: Source): { ok: true; fields: Omit<Re
   if (raw.length > MAX_MESSAGE * 2) return { ok: false, error: `message is too long (at most ${MAX_MESSAGE} characters)` };
   const message = fit(scrub(raw), MAX_MESSAGE);
   const server = typeof input.server === "string" && NAME.test(input.server) ? input.server : undefined;
+  // an A2A agent profile id: a host name, optionally with a path, as on synthfide.com/agents/a/<id>/
+  const agent = typeof input.agent === "string" && /^[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,62}[a-z0-9])?)+(?::\d{1,5})?(?:\/[A-Za-z0-9._~-]{1,100}){0,8}$/.test(input.agent) && input.agent.length <= 300 ? input.agent : undefined;
   const check = typeof input.check === "string" && Object.hasOwn(LABELS, input.check) ? input.check : undefined;
   const check_status = typeof input.check_status === "string" && /^(?:pass|miss|na|unknown|partial:\d{1,3})$/.test(input.check_status) ? input.check_status : undefined;
   let target: string | undefined;
@@ -162,10 +164,10 @@ export function clean(input: Input, source: Source): { ok: true; fields: Omit<Re
   const meaningful = message.length >= 3 && !FILLER.test(message.replace(/[\s.!?。！？]+$/u, ""));
   if (kind === "add_request" && !target) return { ok: false, error: "target is required: the server's Registry name, package or URL" };
   if (kind === "wrong_data" && !server && !meaningful) return { ok: false, error: "say which server or what is wrong" };
-  if (!meaningful && !vote && kind !== "add_request" && kind !== "wrong_data" && !(reason && server))
+  if (!meaningful && !vote && kind !== "add_request" && kind !== "wrong_data" && !(reason && (server || agent)))
     return { ok: false, error: "message is required: one sentence about the problem, idea or what helped" };
   const fields = { source, kind, lang, ...(meaningful ? { message } : {}), ...(impact ? { impact } : {}), ...(tool ? { tool } : {}), ...(vote ? { vote } : {}),
-    ...(reason ? { reason } : {}), ...(target ? { target } : {}), ...(server ? { server } : {}), ...(check ? { check } : {}),
+    ...(reason ? { reason } : {}), ...(target ? { target } : {}), ...(server ? { server } : {}), ...(agent ? { agent } : {}), ...(check ? { check } : {}),
     ...(check_status ? { check_status } : {}), ...(page ? { page } : {}) } as const;
   return { ok: true, fields };
 }
@@ -173,7 +175,7 @@ export function clean(input: Input, source: Source): { ok: true; fields: Omit<Re
 /** Same report from the same day: merged, so a repeated or shared report is counted, not stored twice. */
 export async function digestKey(f: Record<string, unknown>): Promise<string> {
   const msg = typeof f.message === "string" ? f.message.toLowerCase().replace(/\s+/g, " ") : "";
-  const basis = [f.kind, f.vote, f.reason, f.server, f.check, f.target, f.tool, msg].map((x) => x ?? "").join("\u0001");
+  const basis = [f.kind, f.vote, f.reason, f.server, f.agent, f.check, f.target, f.tool, msg].map((x) => x ?? "").join("\u0001");
   const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(basis)));
   return Array.from(h.slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("");
 }

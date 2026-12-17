@@ -206,7 +206,7 @@ def run(kv, now=None, server_data=None, lookup=None, out=sys.stdout, show=False)
             continue
         # a malformed field never stops the digest: count is a positive whole number, text fields are text
         r["count"] = r["count"] if isinstance(r.get("count"), int) and r["count"] > 0 else 1
-        for f in ("message", "source", "day", "server", "check", "vote", "reason", "impact"):
+        for f in ("message", "source", "day", "server", "agent", "check", "vote", "reason", "impact"):
             if f in r and not isinstance(r[f], str):
                 r.pop(f)
         r.setdefault("source", "?")

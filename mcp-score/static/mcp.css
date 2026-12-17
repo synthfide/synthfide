@@ -73,7 +73,7 @@ aside .copy{padding:7px 12px;font-size:12.5px}
 .pill{display:inline-block;font-size:12.5px;padding:3px 10px;border-radius:99px;margin-left:8px}
 .pill.ok{background:#DCFCE7;color:#15803D}
 .stamp{margin-top:24px}
-.mfoot{padding:28px 0 48px;border-top:1px solid var(--line);color:var(--mute);font-size:13px}
+.mfoot{display:block;padding:28px 0 48px;border-top:1px solid var(--line);color:var(--mute);font-size:13px}
 .mfoot a{color:var(--b1);text-decoration:none}
 @media(max-width:900px){.srvhead,.cols{grid-template-columns:1fr}.grid3{grid-template-columns:1fr}.scorebox{max-width:340px}nav{display:none}}
 a.pill{text-decoration:none}
@@ -90,7 +90,12 @@ a.pill{text-decoration:none}
 .hist li{padding:4px 0}
 .hist time{opacity:.6;font-family:var(--mono,monospace);margin-right:8px;font-size:.9em}
 /* feedback: quiet, in place, never a pop-up */
-.fbvote{margin:14px 4px 0;font-size:13.5px;display:flex;flex-wrap:wrap;gap:6px;align-items:center}
+.fbvote{margin:16px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;font-size:13.5px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center}
+.fbvote .fbq{color:var(--ink);font-weight:500;margin-right:4px}
+.fbvote [data-vote]{border:1px solid var(--line)!important;border-radius:999px;padding:3px 12px!important}
+.fbvote [data-vote].on{border-color:var(--b1)!important;color:var(--b1)}
+.fbmore{display:contents}
+.mhero .fbvote{justify-content:flex-start;display:inline-flex;margin-top:12px}
 .fbvote button,.fbx,.fblink,.fbadd{background:none;border:0;padding:2px 4px;font:inherit;color:var(--b1);cursor:pointer;border-radius:6px}
 .fbvote button:disabled{color:var(--mute);cursor:default}
 .fbvote button:hover:not(:disabled),.fbx:hover,.fblink:hover,.fbadd:hover{background:#2563EB14}
@@ -107,3 +112,5 @@ a.pill{text-decoration:none}
 .fbnote ul{list-style:none;margin:0;padding:0}.fbnote li+li{margin-top:4px}
 .fbnote button{position:absolute;top:8px;right:10px;background:none;border:0;font-size:18px;color:#14532D;cursor:pointer}
 .mfoot .fblink{font-size:inherit;padding:0;color:var(--b1)}
+.mfoot .fblead{display:block;margin:10px 0 2px;color:var(--ink)}
+.mfoot [data-fb-open]+span{display:block;margin-top:6px}.mfoot .fbline{margin-left:0}
