@@ -18,6 +18,7 @@ import re
 import sys
 
 SHARDS = 1024
+WS = " \t\r\n"  # the only characters trimmed from identifiers, here and in lookup.ts (str.strip() and String.trim() differ)
 MAX_POSTINGS = 300  # per word: enough for any real query; common words are cut to the best-ranked servers
 MAX_NAMES = 20  # per key: a shared host (one hosting service, thousands of servers) lists its best 20 and the total;
 #               name keys are never cut, so an exact name is always found even among many case-only twins
@@ -37,14 +38,15 @@ def shard(key):
 
 def norm(kind, raw):
     """Canonical lookup key for one kind of identifier, or None. Same rules as norm() in lookup.ts."""
-    s = (raw or "").strip()
+    s = (raw or "").strip(WS)
     if not s:
         return None
     if kind == "name":
         return "name:" + s.lower()
     if kind == "npm":
         s = s.lower()
-        m = re.match(r"^(@[^/@\s]+/[^@\s]+|[^@\s/][^@\s]*)(@.*)?$", s)  # drop a version or tag
+        # [ \t\r\n], not \s: the two languages disagree on what \s matches (JavaScript includes U+FEFF)
+        m = re.match(r"^(@[^/@ \t\r\n]+/[^@ \t\r\n]+|[^@ \t\r\n/][^@ \t\r\n]*)(@.*)?\Z", s, re.S)  # drop a version or tag
         return "npm:" + m.group(1) if m else None
     if kind == "pypi":
         s = re.split(r"[=<>!~\[ ]", s, maxsplit=1)[0]
@@ -61,13 +63,13 @@ def norm(kind, raw):
         return "oci:" + s if s else None
     if kind == "gh":
         low = s.lower()
-        m = re.match(r"^(?:ssh://)?git@github\.com[:/]([a-z0-9][a-z0-9-]*)/([a-z0-9._-]+?)(?:\.git)?/?$", low)
+        m = re.match(r"^(?:ssh://)?git@github\.com[:/]([a-z0-9][a-z0-9-]*)/([a-z0-9._-]+?)(?:\.git)?/?\Z", low, re.S)
         if not m:
             u = split_url(s)
             if u and u[1] in ("github.com", "www.github.com"):
-                m = re.match(r"^/([a-z0-9][a-z0-9-]*)/([a-z0-9._-]+?)(?:\.git)?(?:/.*)?$", u[3].lower())
+                m = re.match(r"^/([a-z0-9][a-z0-9-]*)/([a-z0-9._-]+?)(?:\.git)?(?:/.*)?\Z", u[3].lower(), re.S)
             elif not u or "://" not in s:
-                m = re.match(r"^([a-z0-9][a-z0-9-]*)/([a-z0-9._-]+)$", low)
+                m = re.match(r"^([a-z0-9][a-z0-9-]*)/([a-z0-9._-]+)\Z", low)
         return f"gh:{m.group(1)}/{m.group(2)}" if m else None
     if kind in ("url", "host"):
         u = split_url(s)
@@ -77,7 +79,7 @@ def norm(kind, raw):
         if kind == "host":
             return "host:" + (host[4:] if host.startswith("www.") else host)
         default = "443" if scheme == "https" else "80"
-        return f"url:{host}{':' + port if port and port != default else ''}{path.rstrip('/')}"
+        return f"url:{'' if scheme == 'https' else scheme + '://'}{host}{':' + port if port and port != default else ''}{path.rstrip('/')}"
     raise ValueError(kind)
 
 
@@ -88,8 +90,8 @@ PATH_OK = re.compile(r"^[A-Za-z0-9\-._~/%!$&'()*+,;=:@]*$")
 def split_url(s):
     """(scheme, host, port, path) for an ASCII http(s) URL, with or without the scheme; None for anything else.
     Written without a URL library so that lookup.ts gives exactly the same answer."""
-    s = (s or "").strip()
-    if not s.isascii():
+    s = (s or "").strip(WS)
+    if not all(" " <= c <= "~" for c in s) or "\\" in s:  # printable ASCII only: the languages agree on every regex class there  # a backslash is a path separator to browsers: http://evil.test\\@github.com is evil.test
         return None
     m = URL_RE.match(s)
     if not m:

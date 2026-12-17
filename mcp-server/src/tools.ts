@@ -131,7 +131,7 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
   server.registerTool("check_mcp", {
     title: "Check an MCP server before installing it",
     description: "Call before installing or upgrading an MCP server. `target` can be anything you have: Registry name (io.github.github/github-mcp-server), install command (npx -y @scope/pkg, uvx pkg, docker run ghcr.io/org/img), npm or PyPI package, GitHub URL or owner/repo, or remote URL. Returns status (scored, insufficient_evidence, unscored, ambiguous, not_found), the score, tier, up to three missing checks and one sentence to tell the user.",
-    inputSchema: { target: z.string().trim().min(2).max(300).describe("Registry name, install command, package, GitHub URL or remote URL"), lang },
+    inputSchema: { target: z.string().min(2).max(300).describe("Registry name, install command, package, GitHub URL or remote URL"), lang },
     outputSchema: CHECK_OUT,
     annotations: ro,
   }, async ({ target, lang: l }) => guard(l, async () => checkResult(c, await locateTarget(c, target), l)));
@@ -139,7 +139,7 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
   server.registerTool("get_mcp_transparency_score", {
     title: "MCP Transparency Score card",
     description: "Show an MCP server's Synthfide Transparency Score as a score card image with a short summary, plus every check with its public evidence, what the maintainer can improve, the README badge and how to claim the page. `server` is the Registry name, an install command, package, GitHub URL, remote URL or a search word. Show the image to the person.",
-    inputSchema: { server: z.string().trim().min(2).max(300).describe("Registry name, install command, package, URL or a search word"), lang },
+    inputSchema: { server: z.string().min(2).max(300).describe("Registry name, install command, package, URL or a search word"), lang },
     annotations: ro,
   }, async ({ server: q, lang: l }) => guard(l, async () => {
     const k = await locateTarget(c, q), r = k.report;
@@ -179,7 +179,7 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
     const servers = await Promise.all(names.map(async (n) => {
       const k = await locateTarget(c, n), r = k.report;
       if (r) return { name: r.name, title: r.title, score: r.score, tier: r.tier ?? null, passed: r.passed, total: r.total, checks: r.status ?? {}, page: c.page(r.name) };
-      return { name: k.facts?.name ?? n, status: k.status, candidates: k.candidates.length ? k.candidates.map((x) => x.name) : undefined };
+      return { name: k.facts?.name ?? k.query, status: k.status, candidates: k.candidates.length ? k.candidates.map((x) => x.name) : undefined }; // k.query has secrets removed
     }));
     return json({ servers, legend: Object.fromEntries(Object.entries(LABELS).map(([k, v]) => [k, v[l === "zh" ? 1 : 0]])), disclaimer: DISCLAIMER[l] });
   }));

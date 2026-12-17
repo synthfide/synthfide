@@ -69,6 +69,15 @@ describe("plain HTTP", () => {
     const r = await handle(new Request(`${H}/mcp`, { method: "POST", headers: { "content-type": "application/json" }, body: "x".repeat(70_000) }));
     expect(r.status).toBe(413);
   });
+  it("refuses a request that says it is oversized without reading it", async () => {
+    const body = new ReadableStream({ pull() { throw new Error("body was read"); } });
+    const r = await handle(new Request(`${H}/mcp`, { method: "POST", headers: { "content-type": "application/json", "content-length": "70000" }, body, duplex: "half" } as any));
+    expect(r.status).toBe(413);
+  });
+  it("compare never echoes a secret from the input", async () => {
+    const r = await rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "compare_servers", arguments: { names: ["docker run -e TOKEN=sekrit1 nobody/none", "https://u:sekrit2@nowhere.example/x?key=sekrit3"] } } });
+    expect(JSON.stringify(await r.json())).not.toMatch(/sekrit/);
+  });
   it("is never stored by shared caches, since answers echo the query", async () => {
     expect((await handle(new Request(`${H}/check?target=com.notion/mcp`))).headers.get("cache-control")).toBe("no-store");
   });

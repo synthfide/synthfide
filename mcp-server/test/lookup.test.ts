@@ -237,6 +237,27 @@ describe("fixes from the GPT-6.3 code review", () => {
   });
 });
 
+describe("fixes from the third review", () => {
+  it("quoted NAME=value is hidden whole, with or without -e", () => {
+    for (const cmd of ['docker run -e "TOKEN=abc def" org/img', 'docker run --env="TOKEN=abc def" org/img', "docker run --env='TOKEN=abc def' org/img", '"API_TOKEN=abc def" npx pkg'])
+      expect(redact(cmd)).not.toMatch(/abc|def/);
+  });
+  it("a value-taking docker option never makes its value the image", () => {
+    expect(parseTarget("docker run --health-cmd healthcheck org/real")).toMatchObject({ groups: [["oci:org/real"]] });
+    expect([...parseTarget("docker run --health-cmd healthcheck org/real").host]).toEqual([]);
+  });
+  it("a query is trimmed exactly as lookup.py trims, so no other key can match", async () => {
+    const { call } = await connect();
+    expect((await call("check_mcp", { target: "  npx -y @alice/pg \n" })).structuredContent.name).toBe("io.github.alice/pg");
+    expect((await call("check_mcp", { target: "@alice/pg\u00a0" })).structuredContent.name).toBeUndefined();
+  });
+  it("after an unknown option, what follows is only a candidate", () => {
+    const t = parseTarget("npx --some-new-flag value @scope/pkg");
+    expect(t.groups).toEqual([["npm:value"]]);
+    expect(t.host.has("npm:value")).toBe(true);
+  });
+});
+
 describe("search_servers", () => {
   it("matches descriptions and puts the publisher's own server first", async () => {
     const { call } = await connect();

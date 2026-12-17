@@ -5,6 +5,7 @@ import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/
 import { ScoreClient } from "./data.js";
 import { createServer } from "./server.js";
 import { checkResult, locateTarget, SERVER_VERSION } from "./tools.js";
+import { trimWs } from "./lookup.js";
 
 type Env = { SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> } };
 const LOOKUP = "https://lookup.assets/data"; // read from this Worker's own static assets (published as /data/...)
@@ -42,9 +43,13 @@ export async function handle(request: Request, env: Env = {}): Promise<Response>
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   try {
     if (path === "/mcp") {
-      if (req.method === "POST") { // refuse large bodies before the SDK parses them
-        const body = await req.arrayBuffer();
-        if (body.byteLength > MAX_BODY) return json({ error: "request too large" }, 413);
+      if (req.method === "POST") { // refuse large bodies before the SDK parses them, and stop reading at the limit
+        if (Number(req.headers.get("content-length") ?? 0) > MAX_BODY) return json({ error: "request too large" }, 413);
+        const chunks: Uint8Array[] = []; let size = 0;
+        for await (const c of (req.body ?? new ReadableStream()) as unknown as AsyncIterable<Uint8Array>) {
+          size += c.length; if (size > MAX_BODY) return json({ error: "request too large" }, 413); chunks.push(c);
+        }
+        const body = new Uint8Array(size); let at = 0; for (const c of chunks) { body.set(c, at); at += c.length; }
         req = new Request(req.url, { method: "POST", headers: req.headers, body });
       }
       // Stateless: every request gets its own server and transport, so any isolate can answer any request.
@@ -57,7 +62,7 @@ export async function handle(request: Request, env: Env = {}): Promise<Response>
     if (req.method !== "GET" && req.method !== "HEAD") return json({ error: "method not allowed" }, 405);
     const lang = url.searchParams.get("lang") === "zh" ? "zh" : "en";
     if (path === "/check") {
-      const target = (url.searchParams.get("target") ?? url.searchParams.get("q") ?? "").trim();
+      const target = trimWs(url.searchParams.get("target") ?? url.searchParams.get("q") ?? "");
       if (target.length < 2 || target.length > 300) return json({ error: "target is required: a Registry name, install command, package, GitHub URL or remote URL (2 to 300 characters)" }, 400);
       return json(checkResult(scores(env), await locateTarget(scores(env), target), lang).structuredContent);
     }

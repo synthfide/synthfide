@@ -1,7 +1,7 @@
 // Reads the public MCP Transparency Score data (static JSON on synthfide.com). Every URL is fetched
 // at most once per TTL, and concurrent calls for the same URL share one request.
 // 读取 synthfide.com 上公开的透明度分静态数据；同一地址在有效期内只请求一次，并发请求合并。
-import { parseTarget, redact, shard, words } from "./lookup.js";
+import { parseTarget, redact, shard, trimWs, words } from "./lookup.js";
 
 export const DEFAULT_BASE = "https://synthfide.com/mcp";
 /** The remote endpoint's lookup files; empty until it is deployed (then every lookup falls back to names and the index). */
@@ -225,7 +225,7 @@ export class ScoreClient {
   /** Finds the one server an agent means from anything it has, and says how sure the match is. Never gives one server's
    * score for another: a name that differs only by case, a shared host or two ecosystems naming different servers are ambiguous. */
   async check(query: string): Promise<Check> {
-    const raw = query.trim(), q = redact(raw), { groups, how, host } = parseTarget(raw);
+    const raw = trimWs(query), q = redact(raw), { groups, how, host } = parseTarget(raw);
     for (const g of groups) {
       const found = new Map<string, string>(); let total = 0, cut = false;
       const shards: Shard[] = await Promise.all(g.map((k) => this.shard("find", k))); // one group's files in parallel
