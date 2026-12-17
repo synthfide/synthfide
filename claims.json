@@ -1,1 +1,12 @@
-{}
+{
+ "org.leanupjs.api/scavenger-security-labs": {
+  "active": true,
+  "evidence": "https://api.leanupjs.org/.well-known/synthfide.json",
+  "first_verified": "2026-12-17T05:36:52Z",
+  "kind": "domain",
+  "last_verified": "2026-12-17T05:36:52Z",
+  "missing": 0,
+  "owner": "domain:api.leanupjs.org",
+  "seen_scan": "2026-12-17T05:36:52Z"
+ }
+}
