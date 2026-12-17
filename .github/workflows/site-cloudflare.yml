@@ -14,6 +14,8 @@ on:
       hosts:
         description: "Hosts to serve (space separated)"
         default: "preview.synthfide.com"
+  pull_request:  # a change to the publishing runs it against the latest build (the same files as live)
+    paths: ["deploy/cloudflare/**", ".github/workflows/site-cloudflare.yml", "404.html"]
   push:
     branches: [main]
     paths: ["deploy/cloudflare/**", ".github/workflows/site-cloudflare.yml", "404.html"]
@@ -74,7 +76,7 @@ jobs:
       - name: Deploy the Workers
         run: |
           npm install --no-save --prefix /tmp/wr wrangler@4 >/dev/null
-          ls -d _cf/synthfide-site-* | xargs -P 4 -I{} sh -c 'cd {} && /tmp/wr/node_modules/.bin/wrangler deploy > deploy.log 2>&1 && echo "deployed {}" || { cat deploy.log; exit 255; }'
+          PATH=/tmp/wr/node_modules/.bin:$PATH deploy/cloudflare/deploy.sh _cf
       - name: Routes
         run: python deploy/cloudflare/routes.py apply _cf/plan.json
       - name: Check every route, byte for byte
