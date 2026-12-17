@@ -37,10 +37,12 @@ class R(unittest.TestResult):
     def addFailure(self, test, err):
         super().addFailure(test, err)
         tb = [f for f in traceback.extract_tb(err[2]) if not os.path.realpath(f.filename).startswith(UNITTEST)]
+        own = [f for f in tb if f.name == method(test)]
         inner = tb[-1] if tb else None
-        if not inner or not (inner.name == method(test) or inner.name.startswith("assert_")):
-            # an assertion raised anywhere but in the test method itself or a test's assert_ helper (setUp, a
-            # fixture, an assert statement in the code under test) says nothing about the bug
+        if not own or not inner or os.path.realpath(inner.filename) != os.path.realpath(own[0].filename) or \
+                not (inner.name == method(test) or inner.name.startswith("assert_")):
+            # counted only when the test method ran and the assertion was raised in it or in an assert_ helper
+            # of the same test file; setUp, a fixture, or any assert in the code under test says nothing
             out["errors"].append({"type": "FailureOutsideTest", "function": None, "in_code": False, "in_test": False, "test": "setup"})
             return
         out["failures"] += 1
@@ -101,14 +103,31 @@ def tree(before=None, mutate=(), add=()):
     return d
 
 
-def vitest_result(statuses, msgs):
-    """A vitest failure counts only when every failure is an assertion (expect); anything else (a timeout, a
-    RangeError, a hook that failed, a missing function) means the test did not run as written."""
+def it_span(src, title):
+    """First and last line (1-based) of the it("title", ...) block in a vitest file, or None."""
+    lines = src.split("\n")
+    for i, l in enumerate(lines):
+        if l.lstrip().startswith(f'it("{title}"'):
+            indent = l[: len(l) - len(l.lstrip())]
+            for j in range(i + 1, len(lines)):
+                if lines[j].startswith(indent + "})") or lines[j].startswith(indent + "}, "):
+                    return i + 1, j + 1
+    return None
+
+
+def vitest_result(statuses, msgs, span=None, file="agents.test.ts"):
+    """A vitest failure counts only when every failure is an assertion (expect) raised inside the test's own
+    it(...) block (`span`, from the first line of the stack in the test file); anything else (a timeout, a
+    RangeError, an expect in a hook, a missing function) means the test did not run as written."""
     msg = " ".join(m[:160] for m in msgs)[:200]
     if statuses == {"passed"}:
         return "pass", ""
+
+    def inside(m):
+        at = re.search(re.escape(file) + r":(\d+):\d+", m)
+        return bool(span and at and span[0] <= int(at.group(1)) <= span[1])
     if "failed" in statuses:
-        return ("fail" if msgs and all(m.startswith("AssertionError") for m in msgs) else "error"), msg
+        return ("fail" if msgs and all(m.startswith("AssertionError") and inside(m) for m in msgs) else "error"), msg
     return "skipped", msg
 
 
@@ -129,7 +148,8 @@ def run(d, name, crash=None):
         res = [t for f in rep["testResults"] for t in f["assertionResults"] if t["title"] == name[3:]]
         if not res:
             return "error", "test did not run: " + " ".join(f.get("message", "")[:160] for f in rep["testResults"])
-        return vitest_result({t["status"] for t in res}, [m for t in res for m in t.get("failureMessages", [])])
+        span = it_span(open(os.path.join(d, "mcp-server", "test", "agents.test.ts"), encoding="utf-8").read(), name[3:])
+        return vitest_result({t["status"] for t in res}, [m for t in res for m in t.get("failureMessages", [])], span)
     cls, meth = name.split(".")
     code = [os.path.realpath(os.path.join(d, x)) for x in ("agents", "mcp-score")]
     for mod in ("test_agents", "test_invariants", "test_gates"):

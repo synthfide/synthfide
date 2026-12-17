@@ -112,14 +112,28 @@ def removal_evidence(signals, rec):
         if not isinstance(s, dict) or not _utc(s.get("attempted_at")):
             continue
         at = s["attempted_at"]
+        # two misses in a row: the first came after the last reading and no later than the last recorded attempt
+        # (an attempt recorded after it, with any answer, would sit between the two misses)
         if s.get("gone_url") == url and not s.get("card") and s.get("status") == 404 and \
-                _utc(s.get("first_miss_at")) and read < s["first_miss_at"] < at:
+                _utc(s.get("first_miss_at")) and read < s["first_miss_at"] < at and last <= s["first_miss_at"]:
             return True
-        if rec.get("target") and s.get("target") == rec["target"] and at > last and isinstance(s.get("url"), str) and \
-                s["url"].startswith("https://") and s["url"] != url and isinstance(s.get("card"), dict) and \
-                A.card_problem(s["card"]) is None:
-            return True
+        if rec.get("target") and s.get("target") == rec["target"] and s.get("reachable") is True and \
+                _utc(s.get("checked_at")) and s["checked_at"] > last and _card_url(s.get("url")) and s["url"] != url and \
+                isinstance(s.get("card"), dict) and A.card_problem(s["card"]) is None:
+            return True  # another card read successfully after this one's last reading
     return False
+
+
+def _card_url(u):
+    try:
+        return isinstance(u, str) and u.startswith("https://") and bool(A.agent_id(u))
+    except Exception:
+        return False
+
+
+def _older(c, p):
+    """A reading of the same card older than the one the history already holds (an old cache restored)."""
+    return c.get("url") == p.get("url") and any((c.get(k) or "") < (p.get(k) or "") for k in ("checked_at", "attempted_at"))
 
 
 def update(hdir, signals, date=None, registrable=C.registrable):
@@ -133,6 +147,9 @@ def update(hdir, signals, date=None, registrable=C.registrable):
     prev = H._read_gz(os.path.join(hdir, "latest.json.gz")) or {}
     for n in failed:  # a record we could not build today keeps yesterday's: no change, no removal
         if n in prev:
+            cur[n] = prev[n]
+    for n in list(cur):  # the history never goes back in time: an older reading than the one held is ignored
+        if n in prev and _older(cur[n], prev[n]):
             cur[n] = prev[n]
     if not cur:
         raise SystemExit("no agents in this scan: history not extended")

@@ -420,6 +420,49 @@ class Evidence(unittest.TestCase):
                 finally:
                     shutil.rmtree(d)
 
+    def test_misses_must_be_in_a_row_and_time_never_goes_back(self):
+        """G9-04..06: an old cache restored after a 503, or after a later successful reading (with a day when the
+        card was not scanned), never makes two separate 404s a removal, and never moves the history's reading
+        back in time; a replacement card counts only by the time it was actually read."""
+        u = "https://a1.example.org/.well-known/agent-card.json"
+        keep = lambda at: {"a0.example.org": signals(v1_card(name="N0"), host="a0.example.org", target="a0.example.org", id=None,  # noqa: E731
+                                                     url="https://a0.example.org/.well-known/agent-card.json", attempted_at=at)}
+        card = lambda at: signals(v1_card(name="N1"), host="a1.example.org", target="a1.example.org", id=None, url=u, attempted_at=at)  # noqa: E731
+        ans = lambda st, at: {"status": st, "attempted_at": at, "sources": [], "mcp": [], "card": None}  # noqa: E731
+        day = lambda n: f"2026-12-0{n}T01:00:00Z"  # noqa: E731
+
+        def run(days):
+            d = tempfile.mkdtemp()
+            try:
+                for n, a1 in enumerate(days, 1):
+                    sig = keep(day(n))
+                    if a1 is not None:
+                        sig["a1.example.org"] = a1
+                    AH.update(d, sig, f"2026-12-0{n}")
+                ev = [json.loads(l) for l in open(os.path.join(d, "events.jsonl"))]
+                return [e["agent"] for e in ev if e["type"] == "card_removed"], AH.H._read_gz(os.path.join(d, "latest.json.gz"))
+            finally:
+                shutil.rmtree(d)
+        c1 = card(day(1))
+        old = SC.merge(c1, ans(404, day(2)))  # the cache after the first 404
+        # 200, 404, 503, then the D2 cache restored and 404
+        removed, _ = run([c1, old, SC.merge(old, ans(503, day(3))), SC.merge(old, ans(404, day(4)))])
+        self.assertEqual(removed, [])
+        # 200, 404, 200, then the D2 cache restored on a day the card was not scanned, then 404
+        removed, latest = run([c1, old, card(day(3)), old])
+        self.assertEqual(removed, [])
+        self.assertEqual(latest["a1.example.org"]["checked_at"], day(3))  # the D3 reading is kept
+        removed, _ = run([c1, old, card(day(3)), old, SC.merge(old, ans(404, day(5)))])
+        self.assertEqual(removed, [])
+        # the normal case still removes: 200, 404, 404
+        removed, _ = run([c1, old, SC.merge(old, ans(404, day(3)))])
+        self.assertEqual(removed, ["a1.example.org"])
+        # a replacement card read on D1 but attempted on D4 is not a reading after D3
+        repl = dict(signals(v1_card(name="N9"), host="a1.example.org", target="a1.example.org", id=None,
+                            url="https://a1.example.org/agent.json", attempted_at=day(4), checked_at=day(1)), reachable=False)
+        removed, _ = run([c1, card(day(2)), card(day(3)), repl])
+        self.assertEqual(removed, [])
+
     def test_the_scan_marks_exactly_which_card_is_gone(self):
         miss = {"status": 404, "attempted_at": "2026-12-16T00:00:00Z", "sources": [], "mcp": [], "card": None}
         first = SC.merge(signals(v1_card(), checked_at="2026-12-15T00:00:00Z"), miss)
@@ -649,8 +692,10 @@ class Interrupted(unittest.TestCase):
             p = os.path.join(d, "manifest.jsonl")
             last = open(p, "rb").read().splitlines()[-1]
             open(p, "ab").write(last + b"\n")
+        def not_gzip(d):
+            open(os.path.join(d, "snapshots", "2026-12-04.json.gz"), "wb").write(b"not a gzip file")
         for what, hurt in {"extra line break": extra_line_break, "snapshot damaged": snapshot_damaged,
-                           "line written twice": two_lines}.items():
+                           "line written twice": two_lines, "snapshot not gzip": not_gzip}.items():
             with self.subTest(case=what):
                 d = self.stopped(self.base, 4, "manifest")
                 try:
@@ -658,6 +703,42 @@ class Interrupted(unittest.TestCase):
                     self.assert_left_alone(d)
                 finally:
                     shutil.rmtree(d)
+
+    def test_a_finished_write_whose_confirmation_stopped_is_kept(self):
+        """G9-01: recovery confirms day 4 and stops before it is done: the next run keeps day 4 and goes on."""
+        d = self.stopped(self.base, 4, "manifest")
+        try:
+            def stop(name):
+                if name == "confirm pending":
+                    raise Stop()
+            AH.H._step = stop
+            try:
+                with self.assertRaises(Stop):
+                    AH.H.recover(d)
+            finally:
+                AH.H._step = lambda name: None  # noqa: E731
+            try:
+                self.assertEqual(AH.update(d, self.day(4, "C"), "2026-12-04"), {"date": "2026-12-04", "skipped": True})
+            except SystemExit as e:
+                self.fail(f"a finished day was not accepted after its confirmation stopped: {e}")
+            self.assertEqual(AH.H.verify(d), [])
+            self.assertEqual(files(d), self.want)
+            AH.update(d, self.day(5, "E"), "2026-12-05")
+            self.assertEqual(AH.H.verify(d), [])
+        finally:
+            shutil.rmtree(d)
+
+    def test_a_first_day_record_beside_older_days_changes_nothing(self):
+        """G9-02: a record that claims an empty history while snapshots of other days exist."""
+        d = self.copy(self.base)
+        try:
+            for f in ("manifest.jsonl", "events.jsonl"):
+                os.remove(os.path.join(d, f))
+            open(os.path.join(d, "pending.json"), "w").write(json.dumps(
+                {"date": "2026-12-04", "prev_chain": "0" * 64, "manifest_size": 0, "events_size": 0, "latest_sha256": None}))
+            self.assert_left_alone(d)
+        finally:
+            shutil.rmtree(d)
 
     def test_an_untrustworthy_pending_record_changes_nothing(self):
         """A pending record that is incomplete, names a finished day, does not follow the last finished
@@ -783,9 +864,10 @@ class ReplayRules(unittest.TestCase):
             t = os.path.join(d, "agents", "tests")
             os.makedirs(t)
             open(os.path.join(t, "_replay_runner.py"), "w").write(RP.RUNNER)
-            open(os.path.join(t, "code_under_test.py"), "w").write("def f():\n    assert False, 'inside the code'\n")
+            open(os.path.join(d, "agents", "code_under_test.py"), "w").write(
+                "def f():\n    assert False, 'inside the code'\n\ndef assert_valid():\n    assert False, 'a check in the code'\n")
             open(os.path.join(t, "test_agents.py"), "w").write(
-                "import unittest\nfrom code_under_test import f\n\n"
+                "import os, sys, unittest\nsys.path.insert(0, os.path.join(os.getcwd(), '..'))\nfrom code_under_test import f, assert_valid\n\n"
                 "def fixture(tc):\n    tc.assertEqual(1, 2)\n\n"
                 "class X(unittest.TestCase):\n"
                 "    def assert_same(self, a, b):\n        self.assertEqual(a, b)\n"
@@ -793,24 +875,39 @@ class ReplayRules(unittest.TestCase):
                 "    def test_fixture(self):\n        fixture(self)\n"
                 "    def test_assert_helper(self):\n        self.assert_same(1, 2)\n"
                 "    def test_code_assert(self):\n        f()\n"
-                "    def test_ok(self):\n        pass\n")
-            got = {m: RP.run(d, "X." + m)[0] for m in ("test_direct", "test_fixture", "test_assert_helper", "test_code_assert", "test_ok")}
-            self.assertEqual(got, {"test_direct": "fail", "test_fixture": "error", "test_assert_helper": "fail",
-                                   "test_code_assert": "error", "test_ok": "pass"})
+                "    def test_code_assert_helper_name(self):\n        assert_valid()\n"
+                "    def test_ok(self):\n        pass\n\n"
+                "class Y(unittest.TestCase):\n"
+                "    def assert_fixture(self):\n        self.assertEqual(1, 2)\n"
+                "    def setUp(self):\n        self.assert_fixture()\n"
+                "    def test_never_ran(self):\n        pass\n")
+            names = ("X.test_direct", "X.test_fixture", "X.test_assert_helper", "X.test_code_assert", "X.test_code_assert_helper_name",
+                     "X.test_ok", "Y.test_never_ran")
+            got = {m: RP.run(d, m)[0] for m in names}
+            self.assertEqual(got, {"X.test_direct": "fail", "X.test_fixture": "error", "X.test_assert_helper": "fail",
+                                   "X.test_code_assert": "error", "X.test_code_assert_helper_name": "error",
+                                   "X.test_ok": "pass", "Y.test_never_ran": "error"})
         finally:
             shutil.rmtree(d)
 
     def test_a_vitest_failure_counts_only_as_an_assertion(self):
+        """Only an expect that failed inside the test's own it(...) block counts; read from the stack."""
         import replay as RP
-        cases = {"AssertionError: expected 1 to be 2": "fail", "RangeError: Invalid time value": "error",
-                 "Error: Test timed out in 5000ms.": "error", "Error: beforeEach failed": "error",
-                 "TypeError: agentId is not a function": "error"}
+        src = 'describe("x", () => {\n  beforeEach(() => {\n    expect(1).toBe(2);\n  });\n  it("t", () => {\n    expect(1).toBe(3);\n  });\n});\n'
+        span = RP.it_span(src, "t")
+        self.assertEqual(span, (5, 7))
+        at = lambda n: f"\n    at /x/mcp-server/test/agents.test.ts:{n}:15"  # noqa: E731
+        cases = {"AssertionError: expected 1 to be 3" + at(6): "fail",
+                 "AssertionError: expected 1 to be 2" + at(3): "error",  # the expect in beforeEach
+                 "AssertionError: expected 1 to be 2": "error",  # no place in the test file at all
+                 "RangeError: Invalid time value" + at(6): "error", "Error: Test timed out in 5000ms." + at(6): "error",
+                 "Error: beforeEach failed": "error", "TypeError: agentId is not a function" + at(6): "error"}
         for msg, want in cases.items():
             with self.subTest(msg):
-                self.assertEqual(RP.vitest_result({"failed"}, [msg])[0], want)
-        self.assertEqual(RP.vitest_result({"failed", "passed"}, ["AssertionError: x", "Error: fixture missing"])[0], "error")
-        self.assertEqual(RP.vitest_result({"failed"}, [])[0], "error")
-        self.assertEqual(RP.vitest_result({"passed"}, [])[0], "pass")
+                self.assertEqual(RP.vitest_result({"failed"}, [msg], span)[0], want)
+        self.assertEqual(RP.vitest_result({"failed", "passed"}, ["AssertionError: x" + at(6), "Error: fixture missing"], span)[0], "error")
+        self.assertEqual(RP.vitest_result({"failed"}, [], span)[0], "error")
+        self.assertEqual(RP.vitest_result({"passed"}, [], span)[0], "pass")
 
 
 class Attribution(unittest.TestCase):

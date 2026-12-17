@@ -238,8 +238,10 @@ def _pending_check(hdir, pend):
     if len(raw) < pend["manifest_size"] or len(evraw) < pend["events_size"]:
         return "files shorter than the pending record says"
     head, evhead = raw[:pend["manifest_size"]], evraw[:pend["events_size"]]
-    if not head:  # the first day: nothing came before it
-        if pend["prev_chain"] != "0" * 64 or pend["latest_sha256"] is not None or evhead:
+    if not head:  # the first day: nothing came before it, so nothing but this day's own files may exist
+        sd = os.path.join(hdir, "snapshots")
+        others = [f for f in (os.listdir(sd) if os.path.isdir(sd) else []) if f != f"{pend['date']}.json.gz"]
+        if pend["prev_chain"] != "0" * 64 or pend["latest_sha256"] is not None or evhead or others or os.path.exists(lat + ".prev"):
             return "pending record does not match an empty history"
     else:
         if not _is_hash(pend["latest_sha256"]):
@@ -306,14 +308,15 @@ def recover(hdir):
             return []
         try:
             m = json.loads(tail)
-        except ValueError:
+            if not isinstance(m, dict) or m.get("date") != date or m.get("prev") != pend["prev_chain"] or \
+                    _check(hdir, _read(man), _read(evp), _read_gz(lat)):
+                return []
+        except Exception:  # a file that does not even read (a broken gzip, bad JSON) decides nothing
             return []
-        if not isinstance(m, dict) or m.get("date") != date or m.get("prev") != pend["prev_chain"] or \
-                _check(hdir, _read(man), _read(evp), _read_gz(lat)):
-            return []
+        os.remove(pp)  # same order as commit(): the record first, then the backup (removed alone when no record is left)
+        _step("confirm pending")
         if os.path.exists(lat + ".prev"):
             os.remove(lat + ".prev")
-        os.remove(pp)
         return ["finished write confirmed"]
     done = []
     for path, n in ((man, pend["manifest_size"]), (evp, pend["events_size"])):

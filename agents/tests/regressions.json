@@ -1144,7 +1144,7 @@
 "mutate": [
 [
 "mcp-score/history.py",
-"m.get(\"prev\") != pend[\"prev_chain\"] or \\\n                _check(hdir, _read(man), _read(evp), _read_gz(lat)):",
+"m.get(\"prev\") != pend[\"prev_chain\"] or \\\n                    _check(hdir, _read(man), _read(evp), _read_gz(lat)):",
 "m.get(\"prev\") != pend[\"prev_chain\"]:"
 ]
 ]
@@ -1178,8 +1178,8 @@
 "mutate": [
 [
 "agents/agent_history.py",
-"read < s[\"first_miss_at\"] < at",
-"s[\"first_miss_at\"] < at"
+"read < s[\"first_miss_at\"] < at and last <= s[\"first_miss_at\"]:",
+"s[\"first_miss_at\"] < at:"
 ]
 ]
 }
@@ -1212,8 +1212,8 @@
 "mutate": [
 [
 "agents/tests/replay.py",
-"if not inner or not (inner.name == method(test) or inner.name.startswith(\"assert_\")):",
-"if not any(f.name == method(test) for f in traceback.extract_tb(err[2])):"
+"        if not own or not inner or os.path.realpath(inner.filename) != os.path.realpath(own[0].filename) or \\\n                not (inner.name == method(test) or inner.name.startswith(\"assert_\")):",
+"        if not own:"
 ]
 ]
 }
@@ -1229,7 +1229,7 @@
 "mutate": [
 [
 "agents/tests/replay.py",
-"return (\"fail\" if msgs and all(m.startswith(\"AssertionError\") for m in msgs) else \"error\"), msg",
+"return (\"fail\" if msgs and all(m.startswith(\"AssertionError\") and inside(m) for m in msgs) else \"error\"), msg",
 "return (\"error\" if any(re.match(r\"(TypeError|ReferenceError|SyntaxError|Error: Cannot find)\", m) for m in msgs) else \"fail\"), msg"
 ]
 ]
@@ -1248,6 +1248,165 @@
 "mcp-score/scan.py",
 "if method != \"HEAD\" and cl.strip().isdigit() and len(body) < min(int(cl), limit):",
 "if False:"
+]
+]
+}
+},
+{
+"id": "G9-01",
+"found": "pre-launch gate review 6",
+"bug": "recovery that confirmed a finished day removed the backup before the record, so stopping between the two left the history stuck",
+"tests": [
+"Interrupted.test_a_finished_write_whose_confirmation_stopped_is_kept"
+],
+"replay": {
+"mutate": [
+[
+"mcp-score/history.py",
+"        os.remove(pp)  # same order as commit(): the record first, then the backup (removed alone when no record is left)\n        _step(\"confirm pending\")\n        if os.path.exists(lat + \".prev\"):\n            os.remove(lat + \".prev\")",
+"        if os.path.exists(lat + \".prev\"):\n            os.remove(lat + \".prev\")\n        _step(\"confirm pending\")\n        os.remove(pp)"
+]
+]
+}
+},
+{
+"id": "G9-02",
+"found": "pre-launch gate review 6",
+"bug": "a first-day record was trusted while snapshots of other days existed, and recovery removed the latest file",
+"tests": [
+"Interrupted.test_a_first_day_record_beside_older_days_changes_nothing"
+],
+"replay": {
+"mutate": [
+[
+"mcp-score/history.py",
+" or evhead or others or os.path.exists(lat + \".prev\"):",
+" or evhead:"
+]
+]
+}
+},
+{
+"id": "G9-03",
+"found": "pre-launch gate review 6",
+"bug": "a finished day whose snapshot was not even gzip stopped recovery with an exception instead of leaving the files alone",
+"tests": [
+"Interrupted.test_a_written_day_with_contradicting_evidence_is_left_alone"
+],
+"replay": {
+"mutate": [
+[
+"mcp-score/history.py",
+"        except Exception:  # a file that does not even read",
+"        except ValueError:  # a file that does not even read"
+]
+],
+"crash": [
+[
+"BadGzipFile",
+"_check"
+]
+]
+}
+},
+{
+"id": "G9-04",
+"found": "pre-launch gate review 6",
+"bug": "an old cache restored after a 503 joined two 404s that were not in a row",
+"tests": [
+"Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_history.py",
+" and last <= s[\"first_miss_at\"]:",
+":"
+]
+]
+}
+},
+{
+"id": "G9-05",
+"found": "pre-launch gate review 6",
+"bug": "an old cache restored on a day the card was not scanned moved the history's last reading back in time",
+"tests": [
+"Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_history.py",
+"        if n in prev and _older(cur[n], prev[n]):",
+"        if False:"
+]
+]
+}
+},
+{
+"id": "G9-06",
+"found": "pre-launch gate review 6",
+"bug": "a replacement card counted by the time of the attempt, not the time it was actually read",
+"tests": [
+"Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_history.py",
+"s.get(\"reachable\") is True and \\\n                _utc(s.get(\"checked_at\")) and s[\"checked_at\"] > last",
+"at > last"
+]
+]
+}
+},
+{
+"id": "G9-07",
+"found": "pre-launch gate review 6",
+"bug": "gate 3 counted an assertion in the code under test as the test's own when its function name began with assert_",
+"tests": [
+"ReplayRules.test_only_the_tests_own_assertions_count"
+],
+"replay": {
+"mutate": [
+[
+"agents/tests/replay.py",
+"os.path.realpath(inner.filename) != os.path.realpath(own[0].filename) or",
+"False or"
+]
+]
+}
+},
+{
+"id": "G9-08",
+"found": "pre-launch gate review 6",
+"bug": "gate 3 counted an assert_ helper failing in setUp as the test catching the bug, though the test never ran",
+"tests": [
+"ReplayRules.test_only_the_tests_own_assertions_count"
+],
+"replay": {
+"mutate": [
+[
+"agents/tests/replay.py",
+"if not own or not inner or os.path.realpath(inner.filename) != os.path.realpath(own[0].filename) or",
+"if not inner or os.path.realpath(inner.filename) != os.path.realpath((own or tb)[0].filename) or"
+]
+]
+}
+},
+{
+"id": "G9-09",
+"found": "pre-launch gate review 6",
+"bug": "gate 3 counted a vitest expect that failed in a hook as the test's own assertion",
+"tests": [
+"ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion"
+],
+"replay": {
+"mutate": [
+[
+"agents/tests/replay.py",
+"m.startswith(\"AssertionError\") and inside(m) for m in msgs",
+"m.startswith(\"AssertionError\") for m in msgs"
 ]
 ]
 }
