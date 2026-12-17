@@ -1,7 +1,7 @@
 """Pre-launch gates, second round: the cases GPT-6.3's review asked for. Signatures for every supported
 algorithm against an independent verifier, every odd shape a stored card can have, JCS integer limits, tip
 gains, removal on 404 or 410, and a history write stopped at every step."""
-import copy, gzip, hashlib, json, os, random, shutil, sys, tempfile, unittest
+import copy, gzip, hashlib, json, os, random, re, shutil, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
@@ -78,6 +78,7 @@ class SignatureMatrix(unittest.TestCase):
         independently; a changed signature, a changed card, another key, a key from another site, a doubled
         kid and a short RSA key never verify; the card as served and with defaults removed both verify."""
         card = v1_card(capabilities={"streaming": False})
+        self.assertEqual(sorted(A.ALGS), sorted(["ES256", "ES384", "ES512", "RS256", "RS384", "RS512", "PS256", "PS384", "PS512", "EdDSA", "Ed25519"]))
         for alg in A.ALGS:
             with self.subTest(alg=alg):
                 key, jwk = keypair(alg)
@@ -99,7 +100,12 @@ class SignatureMatrix(unittest.TestCase):
                 self.assertEqual(self.check(good, {"keys": [dict(jwk, alg="ES256" if alg != "ES256" else "ES384")]})["status"], "failed")
                 self.assertEqual(self.check(good, "unknown")["status"], "unverifiable")
         key, jwk = keypair("RS256", 1024)
-        self.assertEqual(self.check(signed(card, "RS256", key), {"keys": [dict(jwk, kid="k1")]})["status"], "failed")
+        for alg in ("RS256", "RS384", "RS512", "PS256", "PS384", "PS512"):
+            try:
+                short = signed(card, alg, key)
+            except ValueError:  # PS512 cannot even sign with a 1024-bit key: any signature will do
+                short = dict(card, signatures=[{"protected": A.b64e(json.dumps({"alg": alg, "kid": "k1", "jku": JKU}).encode()), "signature": A.b64e(b"x" * 128)}])
+            self.assertEqual(self.check(short, {"keys": [dict(jwk, kid="k1")]})["status"], "failed", alg)
 
 
 class CardShapes(unittest.TestCase):
@@ -178,7 +184,7 @@ class Removal(unittest.TestCase):
         SC.M.http = self.http
 
     def run_day(self, prev, answer):
-        SC.M.http = lambda url, **kw: (answer, b"")  # noqa: E731
+        SC.M.http = lambda url, **kw: (404 if answer == 410 else answer, b"")  # noqa: E731  M.http reports 410 as 404
         u, st, card = SC.fetch_card("agent.example.com")
         s = {"status": st, "attempted_at": "2026-12-17T00:00:00Z", "sources": [], "mcp": [], "card": card}
         return SC.merge(prev, s)
@@ -207,6 +213,120 @@ class Removal(unittest.TestCase):
             self.assertTrue(self.run_day(two, 410).get("card"), mid)
 
 
+class HttpLayer(unittest.TestCase):
+    """Removal decided from real HTTP answers: only 404 or 410 at both card paths, twice in a row."""
+
+    def setUp(self):
+        self.saved = (SC.M._opener, SC.M.public_host, SC.M.time.sleep)
+        SC.M.public_host = lambda h: True  # noqa: E731
+        SC.M.time.sleep = lambda s: None  # noqa: E731
+
+    def tearDown(self):
+        SC.M._opener, SC.M.public_host, SC.M.time.sleep = self.saved
+        SC.M._cache.clear()
+
+    def answer(self, codes):
+        import io, urllib.error
+
+        class Opener:
+            def open(self, req, timeout=None):
+                c = codes[req.full_url.rsplit("/", 1)[-1]]
+                if c == "timeout":
+                    raise TimeoutError()
+                raise urllib.error.HTTPError(req.full_url, c, "x", {}, io.BytesIO(b""))
+        SC.M._opener = Opener()
+        SC.M._cache.clear()
+
+    def test_only_404_or_410_count_toward_removal(self):
+        table = [((404, 410), True), ((410, 404), True), ((404, 404), True), ((410, 410), True),
+                 ((451, 404), False), ((404, 451), False), ((403, 410), False), (("timeout", 404), False),
+                 ((429, 404), False), ((404, 503), False), ((500, 500), False)]
+        for (a, b), removed in table:
+            with self.subTest(codes=(a, b)):
+                self.answer({"agent-card.json": a, "agent.json": b})
+                st = SC.fetch_card("agent.example.com")[1]
+                self.assertEqual(st == 404, removed)
+                day = lambda prev: SC.merge(prev, {"status": st, "attempted_at": "2026-12-17T00:00:00Z", "sources": [], "mcp": [], "card": None})  # noqa: E731
+                self.assertEqual(not day(day(signals(v1_card()))).get("card"), removed)
+
+    def test_second_path_is_asked_unless_the_host_gave_no_answer(self):
+        asked = []
+        for first, want in ((503, 2), (451, 2), (403, 2), ("timeout", 1)):
+            self.answer({"agent-card.json": first, "agent.json": 404})
+            real = SC.M._opener.open
+            SC.M._opener.open = lambda req, timeout=None, real=real: (asked.append(req.full_url), real(req, timeout))[1]
+            SC.fetch_card("agent.example.com")
+            self.assertEqual(len({u for u in asked}), want, first)
+            asked.clear()
+
+
+class Sources(unittest.TestCase):
+    def test_a_card_dropped_by_its_source_list_is_still_checked(self):
+        d = tempfile.mkdtemp()
+        saved = SC.card_signals
+        try:
+            hosts, out = os.path.join(d, "hosts.json"), os.path.join(d, "agents.json")
+            json.dump({}, open(hosts, "w"))
+            json.dump({"agent.example.com": dict(signals(v1_card()), target="agent.example.com", sources=["seed"], mcp=[], status=200,
+                                                 attempted_at="2026-12-01T00:00:00Z")}, open(out, "w"))
+            seen = []
+            SC.card_signals = lambda t, info: (seen.append(t), {"target": t, "attempted_at": "2026-12-17T00:00:00Z", "status": 0, "sources": [], "mcp": []})[1]
+            SC.collect(hosts, out)
+            self.assertEqual(seen, ["agent.example.com"])
+            self.assertTrue(json.load(open(out))["agent.example.com"].get("card"))
+        finally:
+            SC.card_signals = saved
+            shutil.rmtree(d)
+
+
+class Order(unittest.TestCase):
+    def test_scan_order_never_changes_the_history(self):
+        """The same readings arriving in any order (and one card read through two targets) give
+        byte-identical history files and the same chosen record."""
+        rnd = random.Random(4)
+        recs = [(f"t{i}", signals(v1_card(name=f"N{i}"), host=f"a{i}.example.org", id=None,
+                                  url=f"https://a{i}.example.org/.well-known/agent-card.json")) for i in range(6)]
+        recs += [("dup1", signals(v1_card(name="Old"), url=CARD, checked_at="2026-12-16T00:00:00Z")),
+                 ("dup2", signals(v1_card(name="New"), url=CARD, checked_at="2026-12-17T00:00:00Z"))]
+        want = None
+        for _ in range(8):
+            rnd.shuffle(recs)
+            d = tempfile.mkdtemp()
+            try:
+                AH.update(d, {"o": other()}, "2026-12-16")
+                AH.update(d, dict(recs), "2026-12-17")
+                got = files(d)
+            finally:
+                shutil.rmtree(d)
+            want = want or got
+            self.assertEqual(got, want)
+            self.assertEqual(A.by_id(dict(recs))["agent.example.com"]["card"]["name"], "New")
+
+
+class SiteCopy(unittest.TestCase):
+    def test_only_a_complete_build_reaches_the_site(self):
+        import site_check
+        d = tempfile.mkdtemp()
+        try:
+            json.dump({"h": signals(v1_card()), "o": other()}, open(os.path.join(d, "s.json"), "w"))
+            B.main(os.path.join(d, "s.json"), os.path.join(d, "out"))
+            self.assertEqual(site_check.check(os.path.join(d, "out")), [])
+            for f in ("agents/api/o.example.org.json", "agents/a/agent.example.com/index.html", "agents/index.html", "agents/api/index.json"):
+                p = os.path.join(d, "out", f)
+                raw = open(p, "rb").read()
+                os.remove(p)
+                self.assertNotEqual(site_check.check(os.path.join(d, "out")), [], f)
+                open(p, "wb").write(raw)
+            open(os.path.join(d, "out", "agents/api/o.example.org.json"), "w").close()
+            self.assertNotEqual(site_check.check(os.path.join(d, "out")), [])
+        finally:
+            shutil.rmtree(d)
+        wf = open(os.path.join(HERE, "..", "..", ".github", "workflows", "mcp-score.yml"), encoding="utf-8").read()
+        self.assertIn("python agents/site_check.py _agents; then cp -r _agents/agents _site/", wf)
+        src = open(os.path.join(HERE, "..", "site_check.py"), encoding="utf-8").read()
+        self.assertEqual(re.findall(r"^import (.*)$", src, re.M), ["json, os, re, sys"])  # runs without the agents job's packages
+
+
 def files(d):
     out = {}
     for root, _, fs in os.walk(d):
@@ -217,9 +337,15 @@ def files(d):
     return out
 
 
+class Stop(Exception):
+    pass
+
+
 class Interrupted(unittest.TestCase):
-    """A history write stopped after any step is rolled back on the next run, which then writes exactly what
-    an uninterrupted run writes. Damage to a finished day is never repaired: it stops the history and the build."""
+    """A history write stopped at any step, also with a half-written file, is rolled back on the next run,
+    which then writes exactly what an uninterrupted run writes. Without the record of an unfinished write,
+    nothing is ever rolled back: a finished day that was changed or removed stops the history and the build."""
+    STEPS = ["pending", "snapshot", "latest", "events", "manifest", "cleared"]
 
     def day(self, n, name="A"):
         d = f"2026-12-{n:02d}"
@@ -229,76 +355,92 @@ class Interrupted(unittest.TestCase):
         self.base = tempfile.mkdtemp()
         for n, name in ((1, "A"), (2, "B"), (3, "B")):
             AH.update(self.base, self.day(n, name), f"2026-12-{n:02d}")
-        self.clean = tempfile.mkdtemp()
-        shutil.rmtree(self.clean)
-        shutil.copytree(self.base, self.clean)
-        AH.update(self.clean, self.day(4, "C"), "2026-12-04")
-        self.want = files(self.clean)
+        self.want = self.run_clean(self.base, 4)
+        self.empty = tempfile.mkdtemp()
+        self.want_first = self.run_clean(self.empty, 1)
 
     def tearDown(self):
-        shutil.rmtree(self.base, ignore_errors=True)
-        shutil.rmtree(self.clean, ignore_errors=True)
+        AH.H._step = lambda name: None  # noqa: E731
+        for d in (self.base, self.empty):
+            shutil.rmtree(d, ignore_errors=True)
 
-    def partial(self, steps):
+    def copy(self, src):
         d = tempfile.mkdtemp()
         shutil.rmtree(d)
-        shutil.copytree(self.base, d)
-        for s in steps:
-            if s == "snapshot":
-                shutil.copy(os.path.join(self.clean, "snapshots", "2026-12-04.json.gz"), os.path.join(d, "snapshots"))
-            elif s == "latest":
-                shutil.copy(os.path.join(self.clean, "latest.json.gz"), d)
-            elif s == "torn_latest":
-                open(os.path.join(d, "latest.json.gz"), "wb").write(open(os.path.join(self.clean, "latest.json.gz"), "rb").read()[:20])
-            elif s in ("events", "torn_events"):
-                new = open(os.path.join(self.clean, "events.jsonl"), "rb").read()[len(open(os.path.join(self.base, "events.jsonl"), "rb").read()):]
-                open(os.path.join(d, "events.jsonl"), "ab").write(new if s == "events" else new[: len(new) // 2])
-            elif s == "torn_manifest":
-                line = open(os.path.join(self.clean, "manifest.jsonl"), "rb").read().splitlines()[-1]
-                open(os.path.join(d, "manifest.jsonl"), "ab").write(line[: len(line) // 2])
+        shutil.copytree(src, d)
+        return d
+
+    def run_clean(self, src, n):
+        d = self.copy(src)
+        try:
+            AH.update(d, self.day(n, "C"), f"2026-12-{n:02d}")
+            return files(d)
+        finally:
+            shutil.rmtree(d)
+
+    def stopped(self, src, n, step, tear=None):
+        """A copy of src where day n's write stopped right after `step` (and `tear` was half written)."""
+        d = self.copy(src)
+
+        def stop(name):
+            if name == step:
+                raise Stop()
+        AH.H._step = stop
+        try:
+            with self.assertRaises(Stop):
+                AH.update(d, self.day(n, "C"), f"2026-12-{n:02d}")
+        finally:
+            AH.H._step = lambda name: None  # noqa: E731
+        if tear:
+            p = os.path.join(d, tear)
+            raw = open(p, "rb").read()
+            open(p, "wb").write(raw[: len(raw) - 7])
         return d
 
     def test_every_stopping_point_recovers_to_the_same_bytes(self):
-        cases = [["snapshot"], ["snapshot", "torn_latest"], ["snapshot", "latest"], ["snapshot", "latest", "torn_events"],
-                 ["snapshot", "latest", "events"], ["snapshot", "latest", "events", "torn_manifest"]]
-        for steps in cases:
-            with self.subTest(steps=steps):
-                d = self.partial(steps)
-                try:
-                    AH.update(d, self.day(4, "C"), "2026-12-04")
-                    self.assertEqual(AH.H.verify(d), [])
-                    self.assertEqual(files(d), self.want)
-                finally:
-                    shutil.rmtree(d)
+        cases = [(s, None) for s in self.STEPS] + [("events", "events.jsonl"), ("manifest", "manifest.jsonl")]
+        for src, n, want in ((self.base, 4, self.want), (self.empty, 1, self.want_first)):
+            for step, tear in cases:
+                with self.subTest(day=n, step=step, tear=tear):
+                    d = self.stopped(src, n, step, tear)
+                    try:
+                        if step != "cleared":
+                            self.assertNotEqual(AH.H.verify(d), [])  # an unfinished write never verifies
+                            sig = os.path.join(tempfile.mkdtemp(), "sig.json")
+                            json.dump(self.day(n, "C"), open(sig, "w"))
+                            with self.assertRaises(SystemExit):  # and is never built from
+                                B.main(sig, os.path.join(d, "out"), d)
+                        AH.update(d, self.day(n, "C"), f"2026-12-{n:02d}")
+                        self.assertEqual(AH.H.verify(d), [])
+                        self.assertEqual(files(d), want)
+                    finally:
+                        shutil.rmtree(d)
 
     def test_a_changed_finished_day_is_never_repaired(self):
-        for target in ("events", "broken_events", "snapshot", "manifest", "manifest_field"):
-            with self.subTest(target=target):
-                d = self.partial([])
+        def lines(d, f):
+            return open(os.path.join(d, f), "rb").read().splitlines()
+
+        def put(d, f, ls):
+            open(os.path.join(d, f), "wb").write(b"\n".join(ls) + b"\n")
+        damage = {
+            "event changed": lambda d: put(d, "events.jsonl", [lines(d, "events.jsonl")[0][:-1] + b',"x":1}'] + lines(d, "events.jsonl")[1:]),
+            "first event broken": lambda d: put(d, "events.jsonl", [lines(d, "events.jsonl")[0][:5]] + lines(d, "events.jsonl")[1:]),
+            "last event broken": lambda d: put(d, "events.jsonl", lines(d, "events.jsonl")[:-1] + [lines(d, "events.jsonl")[-1][:5]]),
+            "last event removed": lambda d: put(d, "events.jsonl", lines(d, "events.jsonl")[:-1]),
+            "snapshot changed": lambda d: AH.H._write_gz(os.path.join(d, "snapshots", "2026-12-02.json.gz"),
+                                                         gzip.decompress(open(os.path.join(d, "snapshots", "2026-12-02.json.gz"), "rb").read()).replace(b'"B"', b'"Z"')),
+            "first manifest line broken": lambda d: put(d, "manifest.jsonl", [lines(d, "manifest.jsonl")[0][:10]] + lines(d, "manifest.jsonl")[1:]),
+            "last manifest line broken": lambda d: put(d, "manifest.jsonl", lines(d, "manifest.jsonl")[:-1] + [lines(d, "manifest.jsonl")[-1][:10]]),
+            "last finished day removed": lambda d: put(d, "manifest.jsonl", lines(d, "manifest.jsonl")[:-1]),
+            "manifest field missing": lambda d: put(d, "manifest.jsonl", [b'{"date": "2026-12-01"}'] + lines(d, "manifest.jsonl")[1:]),
+            "manifest removed": lambda d: os.remove(os.path.join(d, "manifest.jsonl")),
+            "pending record damaged": lambda d: open(os.path.join(d, "pending.json"), "w").write("{"),
+        }
+        for what, hurt in damage.items():
+            with self.subTest(damage=what):
+                d = self.copy(self.base)
                 try:
-                    if target == "events":
-                        p = os.path.join(d, "events.jsonl")
-                        lines = open(p, "rb").read().splitlines()
-                        lines[0] = lines[0][:-1] + b',"x":1}'
-                        open(p, "wb").write(b"\n".join(lines) + b"\n")
-                    elif target == "broken_events":
-                        p = os.path.join(d, "events.jsonl")
-                        lines = open(p, "rb").read().splitlines()
-                        lines[0] = lines[0][:5]
-                        open(p, "wb").write(b"\n".join(lines) + b"\n")
-                    elif target == "manifest_field":
-                        p = os.path.join(d, "manifest.jsonl")
-                        lines = open(p, "rb").read().splitlines()
-                        lines[0] = b'{"date": "2026-12-01"}'
-                        open(p, "wb").write(b"\n".join(lines) + b"\n")
-                    elif target == "snapshot":
-                        p = os.path.join(d, "snapshots", "2026-12-02.json.gz")
-                        AH.H._write_gz(p, gzip.decompress(open(p, "rb").read()).replace(b'"B"', b'"Z"'))
-                    else:
-                        p = os.path.join(d, "manifest.jsonl")
-                        lines = open(p, "rb").read().splitlines()
-                        lines[0] = lines[0][:10]
-                        open(p, "wb").write(b"\n".join(lines) + b"\n")
+                    hurt(d)
                     before = files(d)
                     with self.assertRaises(SystemExit):
                         AH.update(d, self.day(4, "C"), "2026-12-04")
@@ -312,12 +454,7 @@ class Interrupted(unittest.TestCase):
                     shutil.rmtree(d)
 
     def test_same_input_same_bytes(self):
-        d = self.partial([])
-        try:
-            AH.update(d, self.day(4, "C"), "2026-12-04")
-            self.assertEqual(files(d), self.want)
-        finally:
-            shutil.rmtree(d)
+        self.assertEqual(self.run_clean(self.base, 4), self.want)
 
 
 if __name__ == "__main__":

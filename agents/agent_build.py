@@ -18,7 +18,8 @@ import agent_score as S  # noqa: E402
 import agent_history as AH  # noqa: E402
 
 SITE = "https://synthfide.com"
-ID_RE = re.compile(r"^(?!.*(^|/)\.\.?(/|$))[a-z0-9-]+(\.[a-z0-9-]+)+(/[A-Za-z0-9._~-]+)*$")  # host[/path], no "." or ".." segment
+import site_check  # noqa: E402
+from site_check import ID_RE  # noqa: E402
 STATUS = {"pass": ("verified", "已核实"), "fail": ("not met yet", "尚未满足"), "na": ("not applicable", "不适用"), "unknown": ("not checked yet", "尚未检查")}
 DISCLAIMER = ("Facts from public, verifiable sources: the agent's own card and site. This is not a security audit, endorsement or guarantee; unknown means no evidence either way.",
               "依据可公开核验的事实：智能体自己的卡片和站点。这不是安全审计、背书或保证；“未知”表示既无正面证据也无负面证据。")
@@ -233,7 +234,8 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None):
     psl = C.load_psl(psl_path) if psl_path and os.path.exists(psl_path) else None
     reg = (lambda h: C.registrable(h, psl)) if psl else (lambda h: h)  # noqa: E731  no list: no cross-host trust
     sigs = json.load(open(sig_path))
-    bad = AH.H.verify(history_dir) if history_dir and os.path.exists(os.path.join(history_dir, "manifest.jsonl")) else []
+    bad = AH.H.verify(history_dir) if history_dir and (os.path.exists(os.path.join(history_dir, "manifest.jsonl"))
+                                                      or AH.H.leftovers(history_dir)) else []
     if bad:  # profiles carry the history's facts: never publish them from a history that does not verify
         raise SystemExit("history does not verify: " + "; ".join(bad[:5]))
     ctx = AH.context(history_dir) if history_dir else {}
@@ -279,9 +281,9 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None):
     write(os.path.join(base, "verify", "index.html"), verify_page("../../"))
     with open(os.path.join(HERE, "agents.css"), encoding="utf-8") as f:
         write(os.path.join(base, "agents.css"), f.read())
-    for p in profiles:  # integrity: every listed profile has its page and its data
-        if not (os.path.isfile(os.path.join(base, "api", p["id"] + ".json")) and os.path.isfile(os.path.join(base, "a", p["id"], "index.html"))):
-            raise SystemExit("missing output for " + p["id"])
+    bad = site_check.check(out)  # integrity: the same check the site job runs before it copies a build
+    if bad:
+        raise SystemExit("incomplete build: " + "; ".join(bad[:5]))
     print("agent profiles:", len(profiles))
     return profiles
 

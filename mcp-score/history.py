@@ -14,7 +14,7 @@ changed", "check now met"), never judgements.
 
 Usage: python history.py HISTORY_DIR registry.json signals.json [--date YYYY-MM-DD]
 """
-import gzip
+import gzip, shutil
 import hashlib
 import json
 import os
@@ -104,64 +104,6 @@ def _last_line(path):
         return None
 
 
-def recover(hdir):
-    """Undo a day whose write stopped partway. The manifest line is written last, so it marks a complete day:
-    a torn manifest line, events and snapshots of days the manifest does not list, and a latest.json.gz that
-    differs from the last listed snapshot are all rolled back. Anything the manifest does cover is left as it
-    is, so a changed past day still fails verify(). Returns the list of what was undone."""
-    man, done = os.path.join(hdir, "manifest.jsonl"), []
-    if not os.path.exists(man):
-        return done
-    raw = open(man, "rb").read()
-    lines = [l for l in raw.split(b"\n") if l.strip()]
-    good = []
-    for n, l in enumerate(lines):
-        try:
-            good.append(json.loads(l))
-        except ValueError:
-            if n < len(lines) - 1:
-                return done  # damage before the last line is not an interrupted write: verify() reports it
-            done.append("torn manifest line")  # the day it started was never completed
-    text = b"".join(l + b"\n" for l in lines[:len(good)])
-    if text != raw:
-        open(man, "wb").write(text)
-    dates = {m["date"] for m in good}
-    after = lambda d: isinstance(d, str) and (not good or d > good[-1]["date"])  # noqa: E731  a day not finished
-    ep = os.path.join(hdir, "events.jsonl")
-    if os.path.exists(ep):
-        lines = [l for l in open(ep, "rb").read().split(b"\n") if l.strip()]
-        kept = []
-        for n, l in enumerate(lines):
-            try:
-                d = json.loads(l).get("date") or ""
-            except (ValueError, AttributeError):
-                d = None if n == len(lines) - 1 else ""  # only a torn last line is an interrupted write
-            if d is None or (after(d) and d not in dates):
-                done.append("events of an unfinished day")
-            else:
-                kept.append(l)
-        if len(kept) != len(lines):
-            open(ep, "wb").write(b"".join(l + b"\n" for l in kept))
-    sd = os.path.join(hdir, "snapshots")
-    for f in sorted(os.listdir(sd)) if os.path.isdir(sd) else []:
-        if f.endswith(".json.gz") and f[:-8] not in dates and after(f[:-8]):
-            os.remove(os.path.join(sd, f))
-            done.append(f"snapshot {f[:-8]} of an unfinished day")
-    if good:
-        try:
-            snap = _read_gz(os.path.join(sd, f"{good[-1]['date']}.json.gz")) or {}
-            try:
-                latest = _read_gz(os.path.join(hdir, "latest.json.gz"))
-            except Exception:
-                latest = None
-            if "servers" in snap and latest != snap["servers"]:
-                _write_gz(os.path.join(hdir, "latest.json.gz"), _canon(snap["servers"]))
-                done.append("latest.json.gz restored")
-        except Exception:
-            pass  # a damaged listed snapshot is for verify() to report, never to repair
-    return sorted(set(done))
-
-
 def update(hdir, reg, sig, date=None, now=None):
     if date and now is None:  # a back-dated record is scored as of that date, not today
         now = datetime.fromisoformat(date).replace(tzinfo=timezone.utc)
@@ -177,23 +119,118 @@ def update(hdir, reg, sig, date=None, now=None):
     return commit(hdir, date, S.RULES_VERSION, cur, diff(prev, cur, date), last)
 
 
+def _step(name):
+    """Where a test may stop a write (tests/test_gates.py Interrupted); does nothing otherwise."""
+
+
+PENDING = "pending.json"  # written before a day's files change, removed once its manifest line is written
+
+
 def commit(hdir, date, rules, cur, ev, last):
-    """Write one day: snapshot, latest, events and the hash-chained manifest line (shared with agents/)."""
+    """Write one day: snapshot, latest, events and the hash-chained manifest line (shared with agents/).
+    A pending record (the day, the lengths of manifest and events before it, and the previous latest) is
+    written first and removed last, so recover() can undo exactly this write if it stops partway."""
+    man, evp, lat = (os.path.join(hdir, f) for f in ("manifest.jsonl", "events.jsonl", "latest.json.gz"))
+    size = lambda p: os.path.getsize(p) if os.path.exists(p) else None  # noqa: E731
+    pend = {"date": date, "manifest_size": size(man), "events_size": size(evp), "latest": size(lat) is not None}
+    if pend["latest"]:
+        shutil.copyfile(lat, lat + ".prev")
+    _write_atomic(os.path.join(hdir, PENDING), json.dumps(pend).encode())
+    _step("pending")
     body = _canon({"date": date, "rules": rules, "servers": cur})
     _write_gz(os.path.join(hdir, "snapshots", f"{date}.json.gz"), body)
-    _write_gz(os.path.join(hdir, "latest.json.gz"), _canon(cur))
-    with open(os.path.join(hdir, "events.jsonl"), "a", encoding="utf-8") as f:
+    _step("snapshot")
+    _write_gz(lat, _canon(cur))
+    _step("latest")
+    with open(evp, "a", encoding="utf-8") as f:
         for e in ev:
             f.write(json.dumps(e, ensure_ascii=False, sort_keys=True) + "\n")
+    _step("events")
     snap_hash = hashlib.sha256(body).hexdigest()
     ev_hash = hashlib.sha256(b"".join(_canon(e) for e in ev)).hexdigest()
     prev_chain = last["chain"] if last else "0" * 64
     chain = hashlib.sha256(f"{prev_chain}|{date}|{snap_hash}|{ev_hash}".encode()).hexdigest()
     line = {"date": date, "servers": len(cur), "events": len(ev), "snapshot_sha256": snap_hash,
             "events_sha256": ev_hash, "prev": prev_chain, "chain": chain, "rules": rules}
-    with open(os.path.join(hdir, "manifest.jsonl"), "a", encoding="utf-8") as f:
+    with open(man, "a", encoding="utf-8") as f:
         f.write(json.dumps(line, sort_keys=True) + "\n")
+        f.flush()
+        os.fsync(f.fileno())
+    _step("manifest")
+    os.remove(os.path.join(hdir, PENDING))  # the day is complete
+    _step("cleared")
+    if os.path.exists(lat + ".prev"):
+        os.remove(lat + ".prev")
     return line
+
+
+def _write_atomic(path, data):
+    tmp = path + ".tmp"
+    with open(tmp, "wb") as f:
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    os.replace(tmp, path)
+
+
+def leftovers(hdir):
+    """History files present without a manifest: never read as an empty history."""
+    sd = os.path.join(hdir, "snapshots")
+    return [f for f in ("latest.json.gz", "events.jsonl", PENDING) if os.path.exists(os.path.join(hdir, f))] + \
+        (["snapshots"] if os.path.isdir(sd) and os.listdir(sd) else [])
+
+
+def recover(hdir):
+    """Undo a day whose write stopped partway, and nothing else. Only a pending record (see commit) is
+    evidence of an unfinished write: without one nothing is touched, so a finished day that was changed or
+    removed is left for verify() to report. With one, the files go back to the sizes and the latest copy
+    recorded before the write began; if that day's manifest line is complete, the day was finished and
+    only the record is cleared. Returns the list of what was undone."""
+    pp, prev = os.path.join(hdir, PENDING), os.path.join(hdir, "latest.json.gz.prev")
+    if not os.path.exists(pp):
+        if os.path.exists(prev):  # a finished write stopped before removing its backup copy
+            os.remove(prev)
+            return ["backup of the previous latest removed"]
+        return []
+    try:
+        pend = json.load(open(pp, encoding="utf-8"))
+        date = pend["date"]
+    except (ValueError, KeyError, TypeError):
+        return []  # a damaged record is not evidence: verify() decides
+    man, evp, lat = (os.path.join(hdir, f) for f in ("manifest.jsonl", "events.jsonl", "latest.json.gz"))
+    tail = b""
+    if os.path.exists(man):
+        with open(man, "rb") as f:
+            f.seek(pend.get("manifest_size") or 0)
+            tail = f.read()
+    try:
+        finished = tail.endswith(b"\n") and json.loads(tail).get("date") == date
+    except ValueError:
+        finished = False
+    done = []
+    if not finished:
+        for path, n in ((man, pend.get("manifest_size")), (evp, pend.get("events_size"))):
+            if os.path.exists(path) and os.path.getsize(path) != (n or 0):
+                if n is None:
+                    os.remove(path)
+                else:
+                    with open(path, "r+b") as f:
+                        f.truncate(n)
+                done.append(f"{os.path.basename(path)} cut back to before {date}")
+        snap = os.path.join(hdir, "snapshots", f"{date}.json.gz")
+        if os.path.exists(snap):
+            os.remove(snap)
+            done.append(f"snapshot {date} removed")
+        if pend.get("latest") and os.path.exists(lat + ".prev"):
+            os.replace(lat + ".prev", lat)
+            done.append("latest.json.gz restored")
+        elif not pend.get("latest") and os.path.exists(lat):
+            os.remove(lat)
+            done.append("latest.json.gz removed")
+    if os.path.exists(lat + ".prev"):
+        os.remove(lat + ".prev")
+    os.remove(pp)
+    return done or ["finished write confirmed"]
 
 
 def verify(hdir):
@@ -205,6 +242,8 @@ def verify(hdir):
 
 
 def _verify(hdir):
+    if os.path.exists(os.path.join(hdir, PENDING)):
+        return ["a write was stopped partway (pending.json): run the history update to roll it back"]
     from collections import defaultdict
     bad, prev = [], "0" * 64
     try:

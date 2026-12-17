@@ -254,5 +254,37 @@ null
 [
 "https://x.com\t/a.json",
 null
+],
+[
+"https://@x.com/a.json",
+null
+],
+[
+"https://:@x.com/a.json",
+null
+],
+[
+"https:// x.com/a.json",
+null
+],
+[
+"https://x.com /a.json",
+null
+],
+[
+"https://x.com:/a.json",
+"x.com/a"
+],
+[
+"https://X.com.:0443/a.json",
+"x.com/a"
+],
+[
+"https://x.com:000443/a.json",
+"x.com/a"
+],
+[
+"https://x.com:x/a.json",
+null
 ]
 ]

@@ -46,13 +46,16 @@ def by_id(signals):
         if i:  # the id always comes from the card URL under the current rule, never from a stored value
             groups.setdefault(i, []).append(dict(s, id=i))
     out = {}
+    newest = lambda s: (s.get("checked_at") or "", json.dumps(s.get("card"), sort_keys=True))  # noqa: E731
     for i, g in groups.items():
-        if len({s.get("url") for s in g}) == 1:
-            out[i] = g[0]
+        if len({s.get("url") for s in g}) == 1:  # one card found through several targets: the newest reading
+            out[i] = max(g, key=newest)
             continue
         paths = [urllib.parse.urlsplit(s.get("url") or "").path for s in g]
         if all(p in rank for p in paths):
-            out[i] = min(zip(paths, g), key=lambda x: (rank[x[0]], x[1].get("url") or ""))[1]
+            best = min(rank[p] for p in paths)
+            out[i] = max((s for p, s in zip(paths, g) if rank[p] == best and s.get("url") == min(
+                x.get("url") or "" for q, x in zip(paths, g) if rank[q] == best)), key=newest)
     return out
 
 
@@ -103,6 +106,9 @@ HOST_RE = re.compile(r"^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a
 BAD_ESCAPES = re.compile(r"%(2f|5c|2e)", re.I)
 
 
+AUTHORITY_RE = re.compile(r"^[A-Za-z0-9.-]+(:[0-9]*)?$")
+
+
 def clean_host(h):
     """Lower-case ASCII (punycode) DNS name without a trailing dot, or None. IP addresses are refused."""
     try:
@@ -150,8 +156,8 @@ def agent_id(card_url):
     The path is first put in one spelling (canon_path). The host for a card at the site root or a well-known
     path. Otherwise host/path with ".json" dropped, when that is exact: the path is only A-Z a-z 0-9 . _ - and
     "/" segments and ends in ".json". Any other path gets a readable form ("-" for other characters) plus "~"
-    and the first 10 hex digits of the SHA-256 of the canonical path, so two different card URLs never share
-    an id ("~" appears in no other id). https only, port 443 only, ASCII host with no "%", no query, fragment,
+    and the first 10 hex digits of the SHA-256 of the canonical path, so two different card URLs share an id
+    only if those hashes collide ("~" appears in no other id); by_id drops every record of a shared id. https only, port 443 only, ASCII host with no "%", no query, fragment,
     user info or control characters, no encoded "/" "\\" or "." in the path.
     mcp-server/src/agents.ts implements the same rule; agents/tests/id_vectors.json holds the shared cases.
     """
@@ -178,7 +184,7 @@ def card_path(card_url):
         return None
     rest = card_url[8:]
     authority, _, path = rest.partition("/")
-    if any(ord(ch) > 127 for ch in authority) or "%" in authority:
+    if not AUTHORITY_RE.match(authority):  # a plain host name and an optional port: no user info, spaces or escapes
         return None
     try:
         u = urllib.parse.urlsplit(card_url)

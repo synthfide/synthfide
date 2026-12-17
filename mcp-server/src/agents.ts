@@ -63,7 +63,7 @@ function cardPath(cardUrl: string): { host: string; raw: string } | null {
   if (typeof cardUrl !== "string" || cardUrl.slice(0, 8).toLowerCase() !== "https://" || /[\\\u0000-\u001f\u007f?#]/.test(cardUrl)) return null;
   const rest = cardUrl.slice(8), cut = rest.indexOf("/");
   const authority = cut < 0 ? rest : rest.slice(0, cut), path = cut < 0 ? "" : rest.slice(cut + 1);
-  if (/[^\u0000-\u007f%]/.test(authority) || authority.includes("%") || /%(2f|5c|2e)/i.test(path)) return null;
+  if (!/^[A-Za-z0-9.-]+(:[0-9]*)?$/.test(authority) || /%(2f|5c|2e)/i.test(path)) return null; // a plain host and an optional port, as agent_card.py AUTHORITY_RE
   let u: URL;
   try { u = new URL(cardUrl); } catch { return null; }
   if (u.username || u.password || u.port !== "") return null;

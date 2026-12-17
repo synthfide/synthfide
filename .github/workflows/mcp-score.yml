@@ -168,7 +168,9 @@ jobs:
           restore-keys: agents-site-
       - name: Add agent profiles to the site
         continue-on-error: true
-        run: if [ -d _agents/agents ]; then cp -r _agents/agents _site/; else echo "no agent profiles yet"; fi
+        run: |
+          # a restored build is copied only when it is complete; a partial one never reaches the site
+          if [ -d _agents/agents ] && python agents/site_check.py _agents; then cp -r _agents/agents _site/; else echo "no complete agent profiles: none added"; fi
       - name: Render score cards
         run: |
           sudo apt-get install -y -q fonts-noto-cjk fonts-noto-core libraqm0 libfribidi0 >/dev/null

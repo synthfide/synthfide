@@ -95,7 +95,7 @@ def fetch_card(target):
     urls = [target] if target.startswith("https://") else [f"https://{target}{p}" for p in A.WELL_KNOWN]
     unknown = odd = False
     for u in urls:
-        st, body = timed("card", M.http, u, limit=CARD_LIMIT, headers={"Accept": "application/json"}, retries=1, timeout=CARD_TIMEOUT)
+        st, body = timed("card", M.http, u, limit=CARD_LIMIT, headers={"Accept": "application/json"}, retries=1, timeout=CARD_TIMEOUT, raw=True)
         if st == 200:
             try:
                 doc = A.loads(body)
@@ -106,9 +106,9 @@ def fetch_card(target):
             odd = True  # a 200 that is not a card (a catch-all page, broken JSON): never evidence of removal
         elif st == 0:
             unknown = True
-            break  # no answer at all: the next path is on the same host and would wait just as long
-        elif st not in (404, 410):
-            unknown = True  # 403, rate limits, server errors: not evidence that the card is gone
+            break  # no answer at all (no connection, timeout): the next path is on the same host and would wait as long
+        elif st != 404:
+            unknown = True  # 403, 451, rate limits, server errors: not evidence that the card is gone; try the next path
     return None, (0 if unknown else 422 if odd else 404), None
 
 
@@ -223,6 +223,9 @@ def merge(prev, s):
 def collect(hosts_path, out, workers=48, budget_min=None):
     hosts = json.load(open(hosts_path))
     old = json.load(open(out)) if os.path.exists(out) else {}
+    for h, v in old.items():  # a card whose source list dropped it is still checked: only two misses remove it
+        if h not in hosts and v.get("card"):
+            hosts[h] = {"sources": v.get("sources") or [], "mcp": v.get("mcp") or []}
     old = {h: v for h, v in old.items() if h in hosts}
     t = time.time()
     todo = sorted((p, h) for h in hosts for p in [due(old.get(h), hosts[h], t)] if p is not None)

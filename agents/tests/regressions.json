@@ -31,7 +31,8 @@
 "\"en\": en.replace(\"{x}\", \", \".join(miss[:5])), \"zh\": zh.replace(\"{x}\", \"、\".join(miss[:5]))",
 "\"en\": en.format(x=\", \".join(miss[:5])), \"zh\": zh.format(x=\"、\".join(miss[:5]))"
 ]
-]
+],
+"crash": "KeyError"
 }
 },
 {
@@ -718,7 +719,8 @@
 "Numbers.test_integer_limits"
 ],
 "replay": {
-"before": "c3d8d83"
+"before": "c3d8d83",
+"crash": "ValueError"
 }
 },
 {
@@ -787,14 +789,127 @@
 "found": "pre-launch gate review 2",
 "bug": "the randomized check_agent test drew from a generator that cycled after about a thousand states, and took staleness from assess's own output",
 "tests": [
+"ts:draws do not repeat",
 "ts:holds for 20,000 random profiles and inputs"
 ],
 "replay": {
 "mutate": [
 [
-"mcp-server/src/agents.ts",
-"const stale = !(age <= STALE_DAYS) || age < -1 / 24;",
-"const stale = !(age <= STALE_DAYS) || age < -2;"
+"mcp-server/test/agents.test.ts",
+"  const rnd = () => {\n    seed = (seed + 0x6d2b79f5) | 0;\n    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);\n    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;\n    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;\n  };",
+"  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);"
+]
+]
+}
+},
+{
+"id": "G6-01",
+"found": "pre-launch gate review 3",
+"bug": "recover() rolled back a finished last day when its manifest line was cut or removed, and the shorter history verified again",
+"tests": [
+"Interrupted.test_a_changed_finished_day_is_never_repaired"
+],
+"replay": {
+"before": "4bb02e9"
+}
+},
+{
+"id": "G6-02",
+"found": "pre-launch gate review 3",
+"bug": "a write stopped on the first day (no manifest yet) was never rolled back, and the build read the leftover files",
+"tests": [
+"Interrupted.test_every_stopping_point_recovers_to_the_same_bytes"
+],
+"replay": {
+"before": "4bb02e9"
+}
+},
+{
+"id": "G6-03",
+"found": "pre-launch gate review 3",
+"bug": "HTTP 451 counted as 404, so 451 then 404 twice removed a card",
+"tests": [
+"HttpLayer.test_only_404_or_410_count_toward_removal"
+],
+"replay": {
+"before": "4bb02e9"
+}
+},
+{
+"id": "G6-04",
+"found": "pre-launch gate review 3",
+"bug": "a 403, 451, 429 or 5xx on the first card path stopped the second path from being asked",
+"tests": [
+"HttpLayer.test_second_path_is_asked_unless_the_host_gave_no_answer"
+],
+"replay": {
+"before": "4bb02e9"
+}
+},
+{
+"id": "G6-05",
+"found": "pre-launch gate review 3",
+"bug": "a card dropped from the source list left the scan without two misses, so the history recorded it removed",
+"tests": [
+"Sources.test_a_card_dropped_by_its_source_list_is_still_checked"
+],
+"replay": {
+"before": "4bb02e9"
+}
+},
+{
+"id": "G6-06",
+"found": "pre-launch gate review 3",
+"bug": "the order scan results arrived in changed the order of events and so the history hashes, and which of two readings of one card was kept",
+"tests": [
+"Order.test_scan_order_never_changes_the_history"
+],
+"replay": {
+"before": "4bb02e9"
+}
+},
+{
+"id": "G6-07",
+"found": "pre-launch gate review 3",
+"bug": "Python accepted https://@x.com/... and spaces around the host, which TypeScript refused",
+"tests": [
+"Ids.test_agent_id_shared_vectors",
+"ts:matches the site build on every shared case"
+],
+"replay": {
+"before": "4bb02e9"
+}
+},
+{
+"id": "G6-08",
+"found": "pre-launch gate review 3",
+"bug": "a partly restored agent build could be copied into the site",
+"tests": [
+"SiteCopy.test_only_a_complete_build_reaches_the_site"
+],
+"replay": {
+"mutate": [
+[
+".github/workflows/mcp-score.yml",
+"if [ -d _agents/agents ] && python agents/site_check.py _agents; then",
+"if [ -d _agents/agents ]; then"
+]
+]
+}
+},
+{
+"id": "G6-09",
+"found": "pre-launch gate review 3",
+"bug": "RSA keys under 2048 bits were tested with RS256 only, and the algorithm list could shrink unnoticed",
+"tests": [
+"SignatureMatrix.test_every_algorithm"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_card.py",
+"\"PS256\": (\"RSA\", None, None), \"PS384\": (\"RSA\", None, None), \"PS512\": (\"RSA\", None, None),",
+"\"PS256\": (\"RSA\", None, None), \"PS384\": (\"RSA\", None, None),"
 ]
 ]
 }

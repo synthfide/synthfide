@@ -198,9 +198,10 @@ class _SafeRedirect(urllib.request.HTTPRedirectHandler):
 _opener = urllib.request.build_opener(_SafeRedirect, _PinnedHTTPSHandler)
 
 
-def http(url, method="GET", headers=None, limit=400_000, retries=2, data=None, timeout=None):
-    """Return (status, body). status 0 = unknown (network problem), 404 = not found, 403 = refused."""
-    key = (method, url, limit, tuple(sorted((headers or {}).items())))  # everything that shapes the response
+def http(url, method="GET", headers=None, limit=400_000, retries=2, data=None, timeout=None, raw=False):
+    """Return (status, body). status 0 = unknown (network problem), 404 = not found (404 or 410), 403 = refused.
+    With raw=True any other HTTP error keeps its own code instead of 0, so 0 means only that no answer came."""
+    key = (method, url, limit, raw, tuple(sorted((headers or {}).items())))  # everything that shapes the response
     with _lock:
         if data is None and key in _cache:
             return _cache[key]
@@ -222,12 +223,13 @@ def http(url, method="GET", headers=None, limit=400_000, retries=2, data=None, t
                 res = (r.status, r.read(limit) if method != "HEAD" else b"")
             break
         except urllib.error.HTTPError as e:
-            if e.code in (404, 410, 451):
+            if e.code in (404, 410):  # 451 (blocked for legal reasons) is not evidence that nothing is there
                 res = (404, b"")
                 break
             if e.code in (403, 429, 500, 502, 503, 504) and i < retries:
                 time.sleep(2 + 3 * i)
                 continue
+            res = (e.code, b"") if raw else res
             break
         except Exception:
             if i < retries:
@@ -556,7 +558,7 @@ def _save(data, path):
     """Write to a temporary file and rename, so a crash never leaves a half-written signals file."""
     tmp = path + ".tmp"
     with open(tmp, "w") as f:
-        json.dump(data, f)
+        json.dump(data, f, sort_keys=True)  # the same data always gives the same bytes, whatever the scan order
     os.replace(tmp, path)
 
 

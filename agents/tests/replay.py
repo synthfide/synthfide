@@ -1,43 +1,81 @@
 """Gate 3 proof: every bug in regressions.json is caught by its tests. For each entry the code as it was
-before the fix (`before`: a commit; or `mutate`: the bug put back by hand where the fix came before the
-first commit) runs today's tests, which must fail there and pass on the current code.
+before the fix (`before`: a commit, whose source files replace today's entirely; or `mutate`/`add`: the bug
+put back into today's code, where no commit without the fix exists) runs today's tests. On that code at
+least one of them must fail (an assertion), or crash with the exception named in `crash` inside the code
+under test; on today's code every one must run and pass. A skipped test, or one that cannot even start on
+the old code, proves nothing either way.
 
   python agents/tests/replay.py [--write] [-v] [ID ...]    # needs the full git history (fetch-depth: 0)
 
-Python tests run by name with unittest; a "ts:" test runs with vitest against the old mcp-server/src.
-Writes agents/tests/replay.json with --write; without it, checks that the stored results still hold."""
+Python tests run one by one under a structured unittest result; "ts:" tests run with vitest against the old
+mcp-server/src. --write stores the evidence in agents/tests/replay.json; without it the results are checked."""
 import json, os, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
-CODE = ("agents", "mcp-score", ".github")  # replaced by their old version; tests always come from today
+SOURCE = ("agents", "mcp-score", "mcp-server/src", ".github/workflows")  # replaced as a whole by an old version
+COPY = ("agents", "mcp-score", "mcp-server", ".github")
+RUNNER = r'''
+import json, os, sys, traceback, unittest
+sys.path[:0] = [os.getcwd()]
+name, code_dirs = sys.argv[1], sys.argv[2:]
+out = {"run": 0, "failures": 0, "errors": [], "skipped": 0, "expected_failures": 0, "unexpected_successes": 0, "summary": ""}
+class R(unittest.TestResult):
+    def addError(self, test, err):
+        super().addError(test, err)
+        frames = [os.path.realpath(f.filename) for f in traceback.extract_tb(err[2])]
+        mine = [f for f in frames if any(f.startswith(d + os.sep) for d in code_dirs)]
+        tests = os.path.realpath(os.getcwd()) + os.sep  # the innermost frame of ours must be code under test, not a test
+        out["errors"].append({"type": err[0].__name__, "in_code": bool(mine) and not mine[-1].startswith(tests), "test": type(test).__name__})
+        out["summary"] = out["summary"] or f"{err[0].__name__}: {str(err[1])[:160]}"
+    def addFailure(self, test, err):
+        super().addFailure(test, err)
+        out["failures"] += 1
+        out["summary"] = out["summary"] or f"{err[0].__name__}: {str(err[1]).splitlines()[0][:160] if str(err[1]) else ''}"
+    def addSubTest(self, test, sub, err):
+        if err is not None:
+            (self.addFailure if issubclass(err[0], test.failureException) else self.addError)(sub, err)
+r = R()
+try:
+    suite = unittest.defaultTestLoader.loadTestsFromName(name)
+except Exception as e:
+    out["errors"].append({"type": type(e).__name__, "in_code": False, "test": "load"})
+    suite = unittest.TestSuite()
+suite.run(r)
+out.update(run=r.testsRun, skipped=len(r.skipped), expected_failures=len(r.expectedFailures), unexpected_successes=len(r.unexpectedSuccesses))
+if any(type(t).__name__ == "_FailedTest" for t, _ in r.errors):
+    out["errors"] = [dict(e, in_code=False, test="load") for e in out["errors"]]
+print("REPLAY-RESULT " + json.dumps(out))
+'''
 
 
-def sh(*a, cwd=ROOT, ok=(0,)):
-    r = subprocess.run(a, cwd=cwd, capture_output=True, text=True)
-    if r.returncode not in ok:
-        raise SystemExit(f"{' '.join(a)}: {r.stderr[-500:]}")
-    return r
+def sh(*a, cwd=ROOT):
+    r = subprocess.run(a, cwd=cwd, capture_output=True)
+    if r.returncode:
+        raise SystemExit(f"{' '.join(a)}: {r.stderr.decode(errors='replace')[-500:]}")
+    return r.stdout
 
 
 def tree(before=None, mutate=(), add=()):
-    """A copy of the repository with old source code (or the bug put back) and today's tests."""
+    """A copy of the repository: old source code (or the bug put back) with today's tests."""
     d = tempfile.mkdtemp()
-    for top in CODE + ("mcp-server",):
-        if not os.path.exists(os.path.join(ROOT, top)):
-            continue
-        shutil.copytree(os.path.join(ROOT, top), os.path.join(d, top), symlinks=True,
-                        ignore=shutil.ignore_patterns("node_modules", "__pycache__", "dist", "data"))
+    for top in COPY:
+        if os.path.exists(os.path.join(ROOT, top)):
+            shutil.copytree(os.path.join(ROOT, top), os.path.join(d, top), symlinks=True,
+                            ignore=shutil.ignore_patterns("node_modules", "__pycache__", "dist", "data"))
     os.symlink(os.path.join(ROOT, "mcp-server", "node_modules"), os.path.join(d, "mcp-server", "node_modules"))
     if before:
-        for top in CODE:
-            for f in sh("git", "ls-tree", "-r", "--name-only", before, top).stdout.split():
-                if "/tests/" in f or not f.endswith((".py", ".css", ".yml", ".txt")):
+        for top in SOURCE:
+            for root, dirs, fs in os.walk(os.path.join(d, top)):
+                dirs[:] = [x for x in dirs if x not in ("tests", "test", "static", "audit")]
+                for f in fs:
+                    if f.endswith((".py", ".ts", ".yml", ".css")):
+                        os.remove(os.path.join(root, f))  # nothing of today's code is left to mix with the old
+            for f in sh("git", "ls-tree", "-r", "--name-only", before, top).decode().split("\n"):
+                if not f or "/tests/" in f or "/test/" in f or not f.endswith((".py", ".ts", ".yml", ".css")):
                     continue
                 os.makedirs(os.path.dirname(os.path.join(d, f)), exist_ok=True)
-                open(os.path.join(d, f), "wb").write(sh("git", "show", f"{before}:{f}").stdout.encode())
-        for f in sh("git", "ls-tree", "-r", "--name-only", before, "mcp-server/src").stdout.split():
-            open(os.path.join(d, f), "w").write(sh("git", "show", f"{before}:{f}").stdout)
+                open(os.path.join(d, f), "wb").write(sh("git", "show", f"{before}:{f}"))
     for f, old, new in mutate:
         p = os.path.join(d, f)
         s = open(p, encoding="utf-8").read()
@@ -46,46 +84,47 @@ def tree(before=None, mutate=(), add=()):
         open(p, "w", encoding="utf-8").write(s.replace(old, new))
     for f, body in add:
         open(os.path.join(d, f), "w").write(body)
+    open(os.path.join(d, "agents", "tests", "_replay_runner.py"), "w").write(RUNNER)
     return d
 
 
-def run(d, name):
-    """'pass', 'fail' (an assertion failed) or 'error' (the test could not run on that code)."""
+def run(d, name, crash=None):
+    """(result, summary): pass, fail, crash (the named exception inside the code under test), skipped or error."""
     if name.startswith("ts:"):
         r = subprocess.run(["npx", "vitest", "run", "test/agents.test.ts", "-t", name[3:], "--reporter=json"],
                            cwd=os.path.join(d, "mcp-server"), capture_output=True, text=True)
         try:
             rep = json.loads(r.stdout[r.stdout.index("{"):])
-            res = [t for f in rep["testResults"] for t in f["assertionResults"] if t["title"] == name[3:]]
-            if not res:
-                return "error"
-            return "pass" if all(t["status"] == "passed" for t in res) else "fail"
         except ValueError:
-            return "error"
+            return "error", "vitest gave no report"
+        res = [t for f in rep["testResults"] for t in f["assertionResults"] if t["title"] == name[3:]]
+        if not res:
+            return "error", "test did not run: " + " ".join(f.get("message", "")[:160] for f in rep["testResults"])
+        st = {t["status"] for t in res}
+        msg = " ".join(m[:160] for t in res for m in t.get("failureMessages", []))[:200]
+        return ("pass" if st == {"passed"} else "fail" if "failed" in st else "skipped"), msg
     cls, meth = name.split(".")
-    mod = "test_agents"
-    for m in ("test_agents", "test_invariants", "test_gates"):
-        chk = subprocess.run([sys.executable, "-c", f"import sys; sys.path[:0]=['{d}/agents/tests']; import {m} as x; x.{cls}.{meth}"],
-                             capture_output=True, cwd=d)
-        if chk.returncode == 0:
-            mod = m
-            break
-    r = subprocess.run([sys.executable, "-m", "unittest", f"{mod}.{cls}.{meth}"], cwd=os.path.join(d, "agents", "tests"),
-                       capture_output=True, text=True, timeout=900)
-    tail = r.stderr.strip().splitlines()[-1] if r.stderr.strip() else ""
-    if r.returncode == 0:
-        return "pass"
-    if "failures=" in tail:
-        return "fail"
-    # An exception raised inside the code under test is the bug showing (a crash); one raised in the test
-    # itself (a function that did not exist yet) only means the test cannot run on that code.
-    frames = [os.path.normpath(l.strip()[6:].split('"')[0]) for l in r.stderr.splitlines() if l.strip().startswith('File "')]
-    frames = [f for f in frames if f.startswith(d)]  # frames of this copy of the repository, not the standard library
-    last = frames[-1] if frames else ""
-    inside = bool(last) and "/tests/" not in last
-    if VERBOSE:
-        print("   ", name, "|", last.strip()[:150], "|", tail[:120], "|", [l for l in r.stderr.splitlines() if "Error" in l][-1:])
-    return "crash" if inside else "error"
+    code = [os.path.realpath(os.path.join(d, x)) for x in ("agents", "mcp-score")]
+    for mod in ("test_agents", "test_invariants", "test_gates"):
+        r = subprocess.run([sys.executable, "_replay_runner.py", f"{mod}.{cls}.{meth}", *code], cwd=os.path.join(d, "agents", "tests"),
+                           capture_output=True, text=True, timeout=900)
+        line = [l for l in r.stdout.splitlines() if l.startswith("REPLAY-RESULT ")]
+        if not line:
+            return "error", r.stderr[-200:]
+        o = json.loads(line[-1][14:])
+        if any(e["test"] == "load" for e in o["errors"]):
+            continue  # not in this module (or it cannot be imported): try the next one
+        break
+    else:
+        return "error", "test not found or cannot be imported"
+    if o["failures"]:
+        return "fail", o["summary"]
+    if o["errors"]:
+        hit = crash and any(e["type"] == crash and e["in_code"] for e in o["errors"])
+        return ("crash" if hit else "error"), o["summary"]
+    if o["run"] == 0 or o["skipped"] or o["expected_failures"] or o["unexpected_successes"]:
+        return "skipped", ""
+    return "pass", ""
 
 
 def main(write):
@@ -100,16 +139,25 @@ def main(write):
             key = json.dumps(rp, sort_keys=True)
             if key not in trees:
                 trees[key] = tree(rp.get("before"), rp.get("mutate", ()), rp.get("add", ()))
-            res = {"before": {t: run(trees[key], t) for t in b["tests"]}, "now": {t: run(now, t) for t in b["tests"]}}
+            before = {t: run(trees[key], t, rp.get("crash")) for t in b["tests"]}
+            today = {t: run(now, t) for t in b["tests"]}
+            res = {"replay": {k: v for k, v in rp.items() if k == "before"} or {"bug put back": True},
+                   "before": {t: r for t, (r, _) in before.items()}, "why": {t: m for t, (r, m) in before.items() if r in ("fail", "crash")},
+                   "now": {t: r for t, (r, _) in today.items()}}
             res["caught"] = all(v == "pass" for v in res["now"].values()) and any(v in ("fail", "crash") for v in res["before"].values())
             out[b["id"]] = res
-            print(b["id"], "caught" if res["caught"] else "NOT CAUGHT", res["before"], flush=True)
+            print(b["id"], "caught" if res["caught"] else "NOT CAUGHT", res["before"], "" if res["caught"] else res["now"], flush=True)
+            if VERBOSE:
+                for t, (r, m) in before.items():
+                    print("   ", t, r, m[:200])
     finally:
         for d in list(trees.values()) + [now]:
             shutil.rmtree(d, ignore_errors=True)
     path = os.path.join(HERE, "replay.json")
     if write:
-        json.dump(out, open(path, "w"), indent=1, sort_keys=True)
+        if ONLY:
+            out = dict(json.load(open(path, encoding="utf-8")), **out)
+        json.dump(out, open(path, "w"), indent=1, sort_keys=True, ensure_ascii=False)
     missed = [k for k, v in out.items() if not v["caught"]]
     print(f"{len(out) - len(missed)} of {len(out)} bugs caught by their tests on the code before the fix")
     return 1 if missed else 0

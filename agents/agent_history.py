@@ -62,7 +62,7 @@ def diff(prev, cur, date, gone=None):
     A card that comes back after removal is compared with its last record before removal."""
     gone = gone or {}
     ev = []
-    for n, c in cur.items():
+    for n, c in sorted(cur.items()):  # events in id order: the scan's completion order never changes the history
         p = prev.get(n)
         if p is None:
             if n in gone:
@@ -85,7 +85,7 @@ def diff(prev, cur, date, gone=None):
             ev.append({"date": date, "agent": n, "type": "card_changed"})
         if p.get("reachable") is not None and c.get("reachable") is not None and p["reachable"] != c["reachable"]:
             ev.append({"date": date, "agent": n, "type": "reachable" if c["reachable"] else "unreachable"})
-    for n, p in prev.items():
+    for n, p in sorted(prev.items()):
         if n not in cur:
             ev.append({"date": date, "agent": n, "type": "card_removed", "last": {k: p.get(k) if p.get(k) is not None else (p.get("known") or {}).get(k) for k in TRACKED}})
     return ev
@@ -93,10 +93,10 @@ def diff(prev, cur, date, gone=None):
 
 def update(hdir, signals, date=None, registrable=C.registrable):
     date = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    if os.path.exists(os.path.join(hdir, "manifest.jsonl")):
-        undone = H.recover(hdir)  # a day whose write stopped partway is rolled back, then everything must verify
-        if undone:
-            print("recovered:", "; ".join(undone), file=sys.stderr)
+    undone = H.recover(hdir)  # a day whose write stopped partway is rolled back, then everything must verify
+    if undone:
+        print("recovered:", "; ".join(undone), file=sys.stderr)
+    if os.path.exists(os.path.join(hdir, "manifest.jsonl")) or H.leftovers(hdir):
         bad = H.verify(hdir)
         if bad:  # never extend a history that no longer verifies
             raise SystemExit("history does not verify: " + "; ".join(bad[:5]))

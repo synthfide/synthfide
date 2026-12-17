@@ -16,7 +16,7 @@ const base = (): AgentProfile => ({
   continuity: { first_seen: "2026-09-01", changes_30d: 0, last_change: {} },
   reliability: { reachable: true }, reputation: { verified_payments: null },
   transparency: { score: 90, checks: [{ id: "schema", status: "pass" }, { id: "https", status: "pass" }] },
-  payees: [payeeKey("eip155:8453", PAYEE)!],
+  payees: ["eip155:8453|0xabcdef0000000000000000000000000000000001"],
 });
 
 describe("agent ids", () => {
@@ -204,7 +204,13 @@ describe("decision rule, randomized", () => {
     continuity: { first_seen: day(), current_since: pick([day(), undefined]), last_change: rnd() < 0.3 ? { [pick(["payees", "url", "reappeared", "name"])]: day() as string } : {} },
     reliability: pick([{ reachable: true }, { reachable: false }, {}]),
     transparency: { score: 50, checks: [{ id: "schema", status: pick(["pass", "fail", "unknown"]) }, { id: "https", status: pick(["pass", "fail"]) }] },
-    payees: pick([[payeeKey("eip155:8453", PAYEE)!], [], null]),
+    payees: pick([["eip155:8453|0xabcdef0000000000000000000000000000000001"], [], null]),
+  });
+  it("draws do not repeat", () => {
+    const saved = seed, seen = new Set<number>();
+    for (let n = 0; n < 20000; n++) seen.add(rnd());
+    seed = saved;
+    expect(seen.size).toBeGreaterThan(19990);
   });
   it("holds for 20,000 random profiles and inputs", () => {
     for (let n = 0; n < 20000; n++) {
@@ -216,7 +222,7 @@ describe("decision rule, randomized", () => {
       const stale = !(age <= 3) || age < -1 / 24;
       expect(r.reasons.includes("DATA_STALE"), String(p.checked_at)).toBe(stale);
       if (stale) expect(r.status).toBe("unknown");                                   // old or future data is never a verdict
-      const listed = !!(p.payees ?? []).includes(payeeKey(i.network ?? "", i.expected_payee ?? "") ?? "-");
+      const listed = !!p.payees?.length && i.network === "eip155:8453" && i.expected_payee?.toLowerCase() === PAYEE.toLowerCase(); // worked out by hand, not with payeeKey
       if (!stale && i.expected_payee && i.network && p.payees?.length) {
         expect(r.status === "mismatch", JSON.stringify([i, p.payees])).toBe(!listed); // same address on another network is not a match
         if (listed) expect(r.facts).toContain("PAYEE_MATCHES_DECLARATION");
