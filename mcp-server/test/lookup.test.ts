@@ -434,6 +434,26 @@ describe("fixes from the tenth review: only listed options are read for sure", (
   });
 });
 
+describe("fixes from the twelfth review: the program that runs must be the named package's own", () => {
+  const exact = (cmd: string) => { const t = parseTarget(cmd); return t.groups.flat().filter((k) => !t.host.has(k)); };
+  it("several commands on separate lines are only candidates", () => {
+    expect(exact("npx -- @playwright/mcp --help\nnpx -y chrome-devtools-mcp")).toEqual([]);
+    expect(exact("npx -y @playwright/mcp")).toEqual(["npm:@playwright/mcp"]);
+  });
+  it("--package, --from or --spec with another program running is only a candidate", () => {
+    expect(exact("npx -y --package=@playwright/mcp -- docker run -i --rm ghcr.io/github/github-mcp-server")).toEqual([]);
+    expect(exact("uvx --from mcp-server-fetch docker")).toEqual([]);
+    expect(exact("pipx run --spec mcp-server-fetch docker")).toEqual([]);
+    expect(exact("npx -p fetch")).toEqual([]);
+  });
+  it("the package's own program name is still read exactly", () => {
+    expect(exact("npx --package=@playwright/mcp -- mcp")).toEqual(["npm:@playwright/mcp"]);
+    expect(exact("npx --package=@playwright/mcp @playwright/mcp")).toEqual(["npm:@playwright/mcp"]);
+    expect(exact("uvx --from mcp-server-fetch==1.0 mcp-server-fetch")).toEqual(["pypi:mcp-server-fetch"]);
+    expect(exact("pipx run --spec Mcp_Server.Fetch mcp-server-fetch")).toEqual(["pypi:mcp-server-fetch"]);
+  });
+});
+
 describe("search_servers", () => {
   it("matches descriptions and puts the publisher's own server first", async () => {
     const { call } = await connect();
