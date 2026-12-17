@@ -421,7 +421,7 @@ describe("fixes from the tenth review: only listed options are read for sure", (
     expect(exact("npx --package=chrome-devtools-mcp --package=@playwright/mcp -- chrome-devtools-mcp")).toEqual([]);
     expect(exact("npx -p a -p b b")).toEqual([]);
     expect(exact("npx -p a --package b b")).toEqual([]);
-    expect(exact("npx --package=@playwright/mcp -- mcp")).toEqual(["npm:@playwright/mcp"]);
+    expect(exact("npx --package=@playwright/mcp -- mcp")).toEqual([]); // the package is named but the program that runs is not known
   });
   it("arguments after a launcher are never echoed, even plain words", async () => {
     const { call } = await connect();
@@ -434,23 +434,25 @@ describe("fixes from the tenth review: only listed options are read for sure", (
   });
 });
 
-describe("fixes from the twelfth review: the program that runs must be the named package's own", () => {
+describe("fixes from the twelfth and thirteenth reviews: which program runs must be known", () => {
   const exact = (cmd: string) => { const t = parseTarget(cmd); return t.groups.flat().filter((k) => !t.host.has(k)); };
   it("several commands on separate lines are only candidates", () => {
     expect(exact("npx -- @playwright/mcp --help\nnpx -y chrome-devtools-mcp")).toEqual([]);
     expect(exact("npx -y @playwright/mcp")).toEqual(["npm:@playwright/mcp"]);
   });
-  it("--package, --from or --spec with another program running is only a candidate", () => {
+  it("--package, --from or --spec names a package but not the program that runs: only a candidate", () => {
     expect(exact("npx -y --package=@playwright/mcp -- docker run -i --rm ghcr.io/github/github-mcp-server")).toEqual([]);
-    expect(exact("uvx --from mcp-server-fetch docker")).toEqual([]);
-    expect(exact("pipx run --spec mcp-server-fetch docker")).toEqual([]);
-    expect(exact("npx -p fetch")).toEqual([]);
+    expect(exact("npx -y --package=@playwright/mcp -- mcp run server.py")).toEqual([]);
+    expect(exact("npx -p fetch fetch")).toEqual([]);
+    expect(exact("uvx --from mcp-server-fetch mcp-server-fetch")).toEqual([]);
+    expect(exact("pipx run --spec mcp-server-fetch mcp-server-fetch")).toEqual([]);
+    const t = parseTarget("npx -y --package=@playwright/mcp -- mcp run server.py");
+    expect(t.groups.flat()).toContain("npm:@playwright/mcp"); // still offered as a candidate
   });
-  it("the package's own program name is still read exactly", () => {
-    expect(exact("npx --package=@playwright/mcp -- mcp")).toEqual(["npm:@playwright/mcp"]);
-    expect(exact("npx --package=@playwright/mcp @playwright/mcp")).toEqual(["npm:@playwright/mcp"]);
-    expect(exact("uvx --from mcp-server-fetch==1.0 mcp-server-fetch")).toEqual(["pypi:mcp-server-fetch"]);
-    expect(exact("pipx run --spec Mcp_Server.Fetch mcp-server-fetch")).toEqual(["pypi:mcp-server-fetch"]);
+  it("the plain forms are still read exactly", () => {
+    expect(exact("uvx mcp-server-fetch")).toEqual(["pypi:mcp-server-fetch"]);
+    expect(exact("pipx run mcp-server-fetch")).toEqual(["pypi:mcp-server-fetch"]);
+    expect(exact("docker run -i --rm -e A=1 -e B=2 ghcr.io/github/github-mcp-server")).toEqual(["oci:ghcr.io/github/github-mcp-server"]);
   });
 });
 

@@ -113,7 +113,7 @@ const DOCKER_SURE = new Set(["-i", "-t", "-it", "-ti", "-d", "--rm", "--init", "
   "-p", "--publish", "--name", "--network", "--net", "-w", "--workdir", "-u", "--user", "--pull", "--platform", "-m", "--memory", "--cpus", "--restart", "-l", "--label", "--add-host"]);
 
 /** The first positional argument after `start`, skipping options and their values; `--opt=value` carries its own value.
- * `unsure` is set when an option not known to take no value came first: it may have taken the "positional" as its value. */
+ * `unsure` is set when an option not listed in `sure` came first: it may have taken the "positional" as its value, or changed what runs. */
 function positional(tok: string[], start: number, withValue: Set<string>, sure: Set<string>): { value?: string; at: number; opts: Map<string, string>; unsure: boolean } {
   const opts = new Map<string, string>();
   let unsure = false;
@@ -124,7 +124,6 @@ function positional(tok: string[], start: number, withValue: Set<string>, sure: 
       const eq = t.indexOf("=");
       const name = eq > 0 ? t.slice(0, eq) : t;
       if (!sure.has(name)) unsure = true; // only the options listed for this command are read for sure (npm also accepts abbreviations such as --reg)
-      if (withValue.has(name) && (opts.has(name) || (name === "-p" && opts.has("--package")) || (name === "--package" && opts.has("-p")))) unsure = true; // a second package: which one runs is not known
       if (eq > 0) opts.set(t.slice(0, eq), t.slice(eq + 1));
       else if (withValue.has(t)) { opts.set(t, tok[i + 1] ?? ""); i++; }
       continue;
@@ -162,14 +161,6 @@ export function echoOf(raw: string, t: Target): string {
   return `${cmd}…`; // anything else from a command may be a secret: nothing is echoed
 }
 
-/** With --package, --from or --spec the word that runs is a program name, which another package may own
- * (npx --package=a -- docker run ...): it is read for sure only when it is the package's own name, or for npm its name without the scope. */
-function runsOwn(kind: "npm" | "pypi", key: string | undefined, bin: string | undefined): boolean {
-  if (!key || bin === undefined) return false;
-  const name = key.slice(key.indexOf(":") + 1);
-  return kind === "npm" ? bin === name || bin === name.slice(name.lastIndexOf("/") + 1) : norm("pypi", bin) === key;
-}
-
 export function parseTarget(input: string): Target {
   const s = trimWs(input).replace(/^["'`]+|["'`]+$/g, "");
   const groups: string[][] = [], how: Record<string, string> = {}, host = new Set<string>();
@@ -184,20 +175,22 @@ export function parseTarget(input: string): Target {
   // Only a plain command is read exactly. An escape, a line break (several commands), a control or non-ASCII character, or any shell syntax ($( ), `, ;, |, &, <, >,
   // globs and brackets, braces, comments) can change what actually runs, so whatever is read from such a command is only a candidate.
   const plain = !s.includes("\\") && !/[^\x20-\x7e\t]/.test(s) && !/[$`;|&<>(){}*?!\[\]#]/.test(s);
+  // With --package, --from or --spec the word that runs is a program name, which any package on PATH may provide
+  // (npx --package=@playwright/mcp -- mcp may start another server): such a command is only a candidate.
   // npm and uv also read options written after the package name (npm exec fetch --package=other): those make it a candidate
   const optionAfter = (at: number) => { const end = tok.indexOf("--", at); return tok.slice(at + 1, end < 0 ? tok.length : end).some((t) => t.startsWith("-")); };
   if (["npx", "bunx", "pnpx"].includes(cmd) || (cmd === "pnpm" && tok[1] === "dlx") || (cmd === "npm" && ["exec", "x"].includes(tok[1]))) {
     const { value, at, opts, unsure } = positional(tok, ["npx", "bunx", "pnpx"].includes(cmd) ? 1 : 2, NPX_VAL, NPX_SURE);
     const pkg = opts.get("--package") ?? opts.get("-p");
-    group([["npm", pkg ?? value, "npm package"]], unsure || !plain || optionAfter(at) || (pkg !== undefined && !runsOwn("npm", norm("npm", pkg), value)));
+    group([["npm", pkg ?? value, "npm package"]], unsure || !plain || optionAfter(at) || pkg !== undefined);
   } else if (cmd === "uvx" || (cmd === "uv" && tok[1] === "tool" && tok[2] === "run")) {
     const { value, at, opts, unsure } = positional(tok, cmd === "uvx" ? 1 : 3, UVX_VAL, UVX_SURE);
     const from = opts.get("--from");
-    group([["pypi", from ?? value, "PyPI package"]], unsure || !plain || optionAfter(at) || (from !== undefined && !runsOwn("pypi", norm("pypi", from), value)));
+    group([["pypi", from ?? value, "PyPI package"]], unsure || !plain || optionAfter(at) || from !== undefined);
   } else if (cmd === "pipx" && tok[1] === "run") {
     const { value, at, opts, unsure } = positional(tok, 2, PIPX_VAL, PIPX_SURE);
     const spec = opts.get("--spec");
-    group([["pypi", spec ?? value, "PyPI package"]], unsure || !plain || optionAfter(at) || (spec !== undefined && !runsOwn("pypi", norm("pypi", spec), value)));
+    group([["pypi", spec ?? value, "PyPI package"]], unsure || !plain || optionAfter(at) || spec !== undefined);
   } else if ((cmd === "docker" || cmd === "podman") && (tok[1] === "run" || (tok[1] === "container" && tok[2] === "run"))) {
     const { value, unsure } = positional(tok, tok[1] === "run" ? 2 : 3, DOCKER_VAL, DOCKER_SURE);
     group([["oci", value, "container image"]], unsure || !plain); // what follows the image is the container's own arguments
