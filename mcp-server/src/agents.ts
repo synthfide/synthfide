@@ -68,7 +68,7 @@ function cardPath(cardUrl: string): { host: string; raw: string } | null {
   try { u = new URL(cardUrl); } catch { return null; }
   if (u.username || u.password || u.port !== "") return null;
   const host = u.hostname.replace(/\.$/, "").toLowerCase();
-  if (!HOST_RE.test(host)) return null;
+  if (!HOST_RE.test(host) || authority.toLowerCase().replace(/:0*(443)?$/, "").replace(/\.$/, "") !== host) return null; // the URL parser must read the host we see (":443" is the default port)
   const raw = canonPath(path || rest.endsWith("/") ? "/" + path : "");
   return raw === null ? null : { host, raw };
 }

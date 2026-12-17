@@ -183,6 +183,13 @@ class Scoring(unittest.TestCase):
         r = S.evaluate(signals(v1_card(provider={"organization": "X", "url": "https://other.org"})), REG)
         self.assertEqual(r["status"]["provider_site"], S.FAIL)
 
+    def test_no_provider_website_is_not_applicable(self):
+        for prov in ({"organization": "X"}, {"organization": "X", "url": "http://example.com"}, None):
+            card = v1_card(provider=prov) if prov else {k: v for k, v in v1_card().items() if k != "provider"}
+            r = S.evaluate(signals(card), REG)
+            self.assertEqual(r["status"]["provider_site"], S.NA, prov)
+            self.assertNotIn("provider_site", [t["id"] for t in r["tips"]])
+
 
 class History(unittest.TestCase):
     def test_chain_and_events(self):
@@ -581,6 +588,8 @@ class Review5(unittest.TestCase):
             S.identity_record = lambda s, ev: (_ for _ in ()).throw(RuntimeError()) if s["id"] == "agent.example.com" else real(s, ev)
             try:
                 AH.update(d, {"h": signals(v1_card()), "o": other()}, "2026-12-02")
+            except RuntimeError:
+                self.fail("one record that fails to build stopped the day's history")
             finally:
                 S.identity_record = real
             types = [json.loads(l)["type"] for l in open(os.path.join(d, "events.jsonl"))]
@@ -648,6 +657,7 @@ class Regressions(unittest.TestCase):
             prev = {"inputs": SC.fingerprint(info), "card": {"name": "A"}, "attempted_at": "2026-12-01T00:00:00Z"}
             t0 = __import__("calendar").timegm((2026, 12, 1, 0, 0, 0))
             self.assertIsNone(SC.due(prev, info, t0 + 3600))  # one hour later: still fresh in any time zone
+            self.assertIsNone(SC.due(prev, info, t0 + 0.75 * 86400))  # 18 hours: fresh (read as local time it is 26)
             self.assertIsNotNone(SC.due(prev, info, t0 + 86400))
         finally:
             if old is None:
@@ -658,6 +668,9 @@ class Regressions(unittest.TestCase):
 
     def test_agent_modules_never_shadow_mcp_modules(self):
         import importlib
+        here = {f for f in os.listdir(os.path.join(HERE, "..")) if f.endswith(".py")}
+        there = {f for f in os.listdir(os.path.join(HERE, "..", "..", "mcp-score")) if f.endswith(".py")}
+        self.assertEqual(here & there, set())
         for mcp_name, agent_mod in [("history", AH), ("score", S), ("scan", SC)]:
             m = importlib.import_module(mcp_name)
             self.assertNotEqual(m.__file__, agent_mod.__file__)
@@ -694,11 +707,13 @@ class Regressions(unittest.TestCase):
             shutil.rmtree(d)
 
     def test_endpoints_and_payees_are_never_truncated(self):
-        ifs = [{"url": f"https://agent.example.com/a{i}", "protocolBinding": "JSONRPC", "protocolVersion": "1.0"} for i in range(19)]
+        ifs = [{"url": f"https://agent.example.com/a{i}", "protocolBinding": "JSONRPC", "protocolVersion": "1.0"} for i in range(25)]
         pays = [{"network": "eip155:1", "address": "0x%040x" % i} for i in range(20)]
         s = signals(v1_card(supportedInterfaces=ifs), claims={"https://example.com/.well-known/synthfide.json": {"agents": [CARD], "payees": pays}})
         rec = S.identity_record(s, S.evaluate(s, C.registrable))
-        self.assertEqual((len(rec["endpoints"]), len(rec["payees"])), (19, 20))
+        self.assertEqual((len(rec["endpoints"]), len(rec["payees"])), (25, 20))
+        s["claims"]["https://example.com/.well-known/synthfide.json"]["payees"].append({"network": "eip155:1", "address": "0x" + "f" * 40})
+        self.assertIsNone(S.identity_record(s, S.evaluate(s, C.registrable))["payees"])  # too many: unknown, never a partial list
 
     def test_public_text_makes_no_overclaims(self):
         """Wording fixed in review: say what was checked, not who controls what."""
@@ -718,12 +733,22 @@ class Regressions(unittest.TestCase):
         reg = lambda h: h  # noqa: E731  what the scripts use when the Public Suffix List is missing
         self.assertFalse(A.same_site("keys.example.com", "agent.example.com", reg))
         self.assertTrue(A.same_site("agent.example.com", "agent.example.com", reg))
+        d = tempfile.mkdtemp()  # the build without --psl: a provider site on the parent domain is not the same site
+        try:
+            json.dump({"h": signals(v1_card())}, open(os.path.join(d, "s.json"), "w"))
+            B.main(os.path.join(d, "s.json"), os.path.join(d, "out"))
+            p = json.load(open(os.path.join(d, "out", "agents", "api", "agent.example.com.json")))
+            self.assertEqual(p["identity"]["provider_site"], "fail")
+        finally:
+            shutil.rmtree(d)
+        src = open(os.path.join(HERE, "..", "agent_scan.py"), encoding="utf-8").read()
+        self.assertIn("if _psl else (lambda h: h)", src)  # the scanner command line falls back the same way
 
     def test_daily_job_keeps_the_mcp_score_independent(self):
         import yaml
         wf = yaml.safe_load(open(os.path.join(HERE, "..", "..", ".github", "workflows", "mcp-score.yml")))
         jobs = wf["jobs"]
-        self.assertTrue(jobs["agents"]["continue-on-error"])
+        self.assertTrue(jobs.get("agents", {}).get("continue-on-error"))
         self.assertEqual(jobs["scan"]["needs"], "agents")
         self.assertIn("!cancelled()", jobs["scan"]["if"])
         steps = {s.get("name"): s for s in jobs["scan"]["steps"]}
@@ -736,8 +761,8 @@ class Regressions(unittest.TestCase):
 class Ledger(unittest.TestCase):
     def test_every_fixed_bug_names_tests_that_exist(self):
         led = json.load(open(os.path.join(HERE, "regressions.json"), encoding="utf-8"))
-        import test_invariants
-        classes = list(globals().values()) + list(vars(test_invariants).values())
+        import test_invariants, test_gates
+        classes = list(globals().values()) + list(vars(test_invariants).values()) + list(vars(test_gates).values())
         py = {f"{c.__name__}.{n}" for c in classes if isinstance(c, type) and issubclass(c, unittest.TestCase)
               for n in dir(c) if n.startswith("test_")}
         ts = open(os.path.join(HERE, "..", "..", "mcp-server", "test", "agents.test.ts"), encoding="utf-8").read()
@@ -750,6 +775,17 @@ class Ledger(unittest.TestCase):
                     self.assertIn(f'it("{name[3:]}"', ts, b["id"])
                 else:
                     self.assertIn(name, py, b["id"])
+            self.assertTrue(b.get("replay"), b["id"])
+
+    def test_every_fixed_bug_was_caught_on_the_code_before_its_fix(self):
+        """replay.json is written by tests/replay.py, which CI runs again on every pull request."""
+        led = json.load(open(os.path.join(HERE, "regressions.json"), encoding="utf-8"))
+        rep = json.load(open(os.path.join(HERE, "replay.json"), encoding="utf-8"))
+        self.assertEqual(sorted(rep), sorted(b["id"] for b in led))
+        for b in led:
+            r = rep[b["id"]]
+            self.assertEqual(sorted(r["before"]), sorted(b["tests"]), b["id"])
+            self.assertTrue(r["caught"], b["id"])
 
 
 if __name__ == "__main__":

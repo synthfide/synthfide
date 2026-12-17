@@ -104,11 +104,70 @@ def _last_line(path):
         return None
 
 
+def recover(hdir):
+    """Undo a day whose write stopped partway. The manifest line is written last, so it marks a complete day:
+    a torn manifest line, events and snapshots of days the manifest does not list, and a latest.json.gz that
+    differs from the last listed snapshot are all rolled back. Anything the manifest does cover is left as it
+    is, so a changed past day still fails verify(). Returns the list of what was undone."""
+    man, done = os.path.join(hdir, "manifest.jsonl"), []
+    if not os.path.exists(man):
+        return done
+    raw = open(man, "rb").read()
+    lines = [l for l in raw.split(b"\n") if l.strip()]
+    good = []
+    for n, l in enumerate(lines):
+        try:
+            good.append(json.loads(l))
+        except ValueError:
+            if n < len(lines) - 1:
+                return done  # damage before the last line is not an interrupted write: verify() reports it
+            done.append("torn manifest line")  # the day it started was never completed
+    text = b"".join(l + b"\n" for l in lines[:len(good)])
+    if text != raw:
+        open(man, "wb").write(text)
+    dates = {m["date"] for m in good}
+    after = lambda d: isinstance(d, str) and (not good or d > good[-1]["date"])  # noqa: E731  a day not finished
+    ep = os.path.join(hdir, "events.jsonl")
+    if os.path.exists(ep):
+        lines = [l for l in open(ep, "rb").read().split(b"\n") if l.strip()]
+        kept = []
+        for n, l in enumerate(lines):
+            try:
+                d = json.loads(l).get("date") or ""
+            except (ValueError, AttributeError):
+                d = None if n == len(lines) - 1 else ""  # only a torn last line is an interrupted write
+            if d is None or (after(d) and d not in dates):
+                done.append("events of an unfinished day")
+            else:
+                kept.append(l)
+        if len(kept) != len(lines):
+            open(ep, "wb").write(b"".join(l + b"\n" for l in kept))
+    sd = os.path.join(hdir, "snapshots")
+    for f in sorted(os.listdir(sd)) if os.path.isdir(sd) else []:
+        if f.endswith(".json.gz") and f[:-8] not in dates and after(f[:-8]):
+            os.remove(os.path.join(sd, f))
+            done.append(f"snapshot {f[:-8]} of an unfinished day")
+    if good:
+        try:
+            snap = _read_gz(os.path.join(sd, f"{good[-1]['date']}.json.gz")) or {}
+            try:
+                latest = _read_gz(os.path.join(hdir, "latest.json.gz"))
+            except Exception:
+                latest = None
+            if "servers" in snap and latest != snap["servers"]:
+                _write_gz(os.path.join(hdir, "latest.json.gz"), _canon(snap["servers"]))
+                done.append("latest.json.gz restored")
+        except Exception:
+            pass  # a damaged listed snapshot is for verify() to report, never to repair
+    return sorted(set(done))
+
+
 def update(hdir, reg, sig, date=None, now=None):
     if date and now is None:  # a back-dated record is scored as of that date, not today
         now = datetime.fromisoformat(date).replace(tzinfo=timezone.utc)
     date = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     os.makedirs(os.path.join(hdir, "snapshots"), exist_ok=True)
+    recover(hdir)
     man_path = os.path.join(hdir, "manifest.jsonl")
     last = _last_line(man_path)
     if last and last["date"] >= date:
@@ -139,12 +198,22 @@ def commit(hdir, date, rules, cur, ev, last):
 
 def verify(hdir):
     """Recompute every manifest link from the stored snapshots and events. Returns list of problems."""
+    try:
+        return _verify(hdir)
+    except Exception as e:  # damage that does not even parse is a problem to report, never a crash
+        return [f"history unreadable ({type(e).__name__})"]
+
+
+def _verify(hdir):
     from collections import defaultdict
     bad, prev = [], "0" * 64
     try:
-        lines = [json.loads(l) for l in open(os.path.join(hdir, "manifest.jsonl"), encoding="utf-8") if l.strip()]
+        with open(os.path.join(hdir, "manifest.jsonl"), encoding="utf-8") as f:
+            lines = [json.loads(l) for l in f if l.strip()]
     except FileNotFoundError:
         return ["manifest missing"]
+    except ValueError:
+        return ["manifest unreadable"]
     if not lines:
         return ["manifest empty"]
     events = defaultdict(list)

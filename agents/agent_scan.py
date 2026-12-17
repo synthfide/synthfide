@@ -10,7 +10,7 @@ Only https GET of public metadata: no A2A calls, no tasks, no payments. Network 
 addresses only, pinned DNS, size limits, safe redirects) come from mcp-score/scan.py; key sets and
 synthfide.json are read without following any redirect, so they always come from the host that was asked.
 """
-import calendar, hashlib, json, os, sys, time, urllib.error, urllib.parse, urllib.request
+import calendar, functools, hashlib, json, os, sys, threading, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor, FIRST_COMPLETED, wait
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -22,10 +22,22 @@ import agent_card as A  # noqa: E402
 M.UA = {"User-Agent": "synthfide-agent-score/1 (+https://synthfide.com/agents/)"}
 UNKNOWN = M.UNKNOWN
 CARD_LIMIT, SMALL = 262_144, 65_536
+CARD_TIMEOUT = 12  # seconds per attempt: a host that has not answered by then is checked again on a later day
+STATS, _stats_lock = {}, threading.Lock()  # kind -> [requests, seconds]: where a scan spends its time
+
+
+def timed(kind, fn, *a, **kw):
+    t = time.time()
+    try:
+        return fn(*a, **kw)
+    finally:
+        with _stats_lock:
+            s = STATS.setdefault(kind, [0, 0.0])
+            s[0], s[1] = s[0] + 1, s[1] + time.time() - t
 HIT_AGE, MISS_AGE = 0.8 * 86400, 7 * 86400  # cards are re-read daily; hosts without a card weekly
 MAX_JKU = 3
 REG = C.registrable  # replaced by the Public Suffix List version when --psl is given
-GONE_AFTER = 2  # a card counts as removed only after two checks in a row answer 404 (any other answer resets the count)
+GONE_AFTER = 2  # a card counts as removed only after two checks in a row find none (404 or 410 at every card path; any other answer resets the count)
 
 
 def now():
@@ -78,12 +90,12 @@ def hosts_from(registry, seeds_text=""):
 
 
 def fetch_card(target):
-    """(card_url, status, card). status 200 with a card, 404 checked and none found, 0 unknown (network,
+    """(card_url, status, card). status 200 with a card, 404 when every path answered 404 or 410 (Gone), 0 unknown (network,
     rate limit, server error: never read as "no card")."""
     urls = [target] if target.startswith("https://") else [f"https://{target}{p}" for p in A.WELL_KNOWN]
     unknown = odd = False
     for u in urls:
-        st, body = M.http(u, limit=CARD_LIMIT, headers={"Accept": "application/json"}, retries=1)
+        st, body = timed("card", M.http, u, limit=CARD_LIMIT, headers={"Accept": "application/json"}, retries=1, timeout=CARD_TIMEOUT)
         if st == 200:
             try:
                 doc = A.loads(body)
@@ -92,6 +104,9 @@ def fetch_card(target):
             if A.looks_like_card(doc):
                 return u, 200, doc
             odd = True  # a 200 that is not a card (a catch-all page, broken JSON): never evidence of removal
+        elif st == 0:
+            unknown = True
+            break  # no answer at all: the next path is on the same host and would wait just as long
         elif st not in (404, 410):
             unknown = True  # 403, rate limits, server errors: not evidence that the card is gone
     return None, (0 if unknown else 422 if odd else 404), None
@@ -131,9 +146,15 @@ def get_json_here(url, limit=SMALL):
         return UNKNOWN  # broken JSON, repeated keys, network trouble
 
 
+@functools.lru_cache(maxsize=None)
+def json_once(kind, url, limit=SMALL):
+    """get_json_here, read once per run: many hosts share one registrable domain and one key set."""
+    return timed(kind, get_json_here, url, limit)
+
+
 def claim_docs(host):
     """synthfide.json on the card's host and on its registrable domain: {url: doc | None | "unknown"}."""
-    return {u: get_json_here(u, 20_000) for u in dict.fromkeys(
+    return {u: json_once("claim", u, 20_000) for u in dict.fromkeys(
         f"https://{h}/.well-known/synthfide.json" for h in (host, REG(host)))}
 
 
@@ -152,18 +173,18 @@ def card_signals(target, info):
         sig.update(url=url, id=aid, card=card, reachable=True, checked_at=sig["attempted_at"])
         docs = card.get("documentationUrl")
         if isinstance(docs, str) and docs.startswith("https://"):
-            dst, _ = M.http(docs, limit=4_096, retries=1)
+            dst, _ = timed("docs", M.http, docs, limit=4_096, retries=1)
             sig["docs"] = UNKNOWN if dst not in (200, 404, 403, 410) else dst == 200
         else:
             sig["docs"] = None
-        st, body = M.http(f"https://{ch}/.well-known/security.txt", limit=20_000, retries=1)
+        st, body = timed("security_txt", M.http, f"https://{ch}/.well-known/security.txt", limit=20_000, retries=1)
         sig["security_txt"] = (f"https://{ch}/.well-known/security.txt" if st == 200 and M.security_txt_ok(body)
                                else (None if st in (200, 404, 403) else UNKNOWN))
         jwks = {}
         for h in A.headers(card):
             jku = (h or {}).get("jku")
             if isinstance(jku, str) and len(jwks) < MAX_JKU and jku not in jwks and A.same_site(_host(jku), ch, REG):
-                jwks[jku] = get_json_here(jku)
+                jwks[jku] = json_once("jwks", jku)
         sig["jwks"] = jwks
         sig["claims"] = claim_docs(ch)
     except Exception as e:  # one strange site never stops the scan
@@ -199,7 +220,7 @@ def merge(prev, s):
     return keep
 
 
-def collect(hosts_path, out, workers=24, budget_min=None):
+def collect(hosts_path, out, workers=48, budget_min=None):
     hosts = json.load(open(hosts_path))
     old = json.load(open(out)) if os.path.exists(out) else {}
     old = {h: v for h, v in old.items() if h in hosts}
@@ -227,7 +248,10 @@ def collect(hosts_path, out, workers=24, budget_min=None):
                 M._save(old, out)
                 last = time.time()
     M._save(old, out)
-    print("checked:", done, "cards:", sum(1 for v in old.values() if v.get("card")), flush=True)
+    stats = {"targets": len(hosts), "due": len(todo), "checked": done, "seconds": round(time.time() - start),
+             "cards": sum(1 for v in old.values() if v.get("card")), "requests": {k: {"n": n, "seconds": round(s)} for k, (n, s) in STATS.items()}}
+    json.dump(stats, open(os.path.join(os.path.dirname(os.path.abspath(out)), "scan_stats.json"), "w"), indent=1)
+    print(json.dumps(stats), flush=True)
 
 
 if __name__ == "__main__":

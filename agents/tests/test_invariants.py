@@ -1,6 +1,7 @@
 """Pre-launch gate 4: the rules nobody wrote down, each stated and proved by exhaustive or randomized tests.
 Every rule is listed in tests/INVARIANTS.md with the test that proves it."""
 import itertools, json, os, random, re, shutil, sys, tempfile, unittest
+from fractions import Fraction
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
@@ -80,10 +81,13 @@ class Scores(unittest.TestCase):
         for combo in itertools.product(*(opts[k] for k in keys)):
             st = dict(zip(keys, combo))
             score, cov, app = S.tally(st)
-            done = sum(p for k, p in app.items() if st[k] != S.U)
-            earned = sum(p for k, p in app.items() if st[k] == S.PASS)
-            ref = None if not done or cov < 0.8 else min(round(100 * earned / done), 99 if done < sum(app.values()) else 100)
+            # the reference works from the raw statuses alone, not from anything tally returns
+            total = sum(S.POINTS[k] for k in keys if st[k] != S.NA)
+            done = sum(S.POINTS[k] for k in keys if st[k] in (S.PASS, S.FAIL))
+            earned = sum(S.POINTS[k] for k in keys if st[k] == S.PASS)
+            ref = None if not done or done < 0.8 * total else min(round(Fraction(100 * earned, done)), 99 if done < total else 100)  # exact, halves to even like the MCP score
             self.assertEqual(score, ref, st)
+            self.assertAlmostEqual(cov, done / total, msg=st)
             if score is not None:
                 self.assertTrue(isinstance(score, int) and 0 <= score <= 100)
                 self.assertEqual(score == 100, all(st[k] == S.PASS for k in app), st)

@@ -6,7 +6,16 @@
 "tests": [
 "Canonical.test_rfc8785_examples",
 "Review2.test_numbers_are_read_as_doubles"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_card.py",
+"return rfc8785.dumps(_doubles(v)).decode(\"utf-8\")",
+"return json.dumps(v, sort_keys=True, separators=(\",\", \":\"), ensure_ascii=False)"
 ]
+]
+}
 },
 {
 "id": "D2",
@@ -14,7 +23,16 @@
 "bug": "a '{' in a tip crashed str.format",
 "tests": [
 "Regressions.test_tips_with_braces_do_not_break"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_score.py",
+"\"en\": en.replace(\"{x}\", \", \".join(miss[:5])), \"zh\": zh.replace(\"{x}\", \"、\".join(miss[:5]))",
+"\"en\": en.format(x=\", \".join(miss[:5])), \"zh\": zh.format(x=\"、\".join(miss[:5]))"
 ]
+]
+}
 },
 {
 "id": "D3",
@@ -22,8 +40,18 @@
 "bug": "provider_site counted when the card has no provider website",
 "tests": [
 "Scoring.test_full_marks",
-"Scoring.test_provider_elsewhere"
+"Scoring.test_provider_elsewhere",
+"Scoring.test_no_provider_website_is_not_applicable"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_score.py",
+"st[\"provider_site\"] = NA if not ph else",
+"st[\"provider_site\"] = FAIL if not ph else"
 ]
+]
+}
 },
 {
 "id": "D4",
@@ -32,7 +60,16 @@
 "tests": [
 "Ids.test_agent_id_shared_vectors",
 "ts:matches the site build on every shared case"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_card.py",
+"out.append(ch if ch in UNRESERVED else \"%\" + h.upper())",
+"out.append(ch)"
 ]
+]
+}
 },
 {
 "id": "D5",
@@ -40,7 +77,16 @@
 "bug": "due() read UTC times as local time (time.mktime)",
 "tests": [
 "Regressions.test_due_reads_times_as_utc"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_scan.py",
+"age = t - calendar.timegm(time.strptime(at, \"%Y-%m-%dT%H:%M:%SZ\"))",
+"age = t - time.mktime(time.strptime(at, \"%Y-%m-%dT%H:%M:%SZ\"))"
 ]
+]
+}
 },
 {
 "id": "D6",
@@ -48,7 +94,15 @@
 "bug": "agent modules named like mcp-score modules shadowed them",
 "tests": [
 "Regressions.test_agent_modules_never_shadow_mcp_modules"
+],
+"replay": {
+"add": [
+[
+"agents/history.py",
+"from agent_history import *  # noqa\n"
 ]
+]
+}
 },
 {
 "id": "D7",
@@ -56,7 +110,16 @@
 "bug": "identity values and event names showed in English on Chinese pages",
 "tests": [
 "Regressions.test_profile_values_are_shown_in_both_languages"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_build.py",
+"return T(*WORD.get(v, (escape(str(v)), escape(str(v)))))",
+"return WORD.get(v, (escape(str(v)),))[0]"
 ]
+]
+}
 },
 {
 "id": "R1-01",
@@ -65,7 +128,10 @@
 "tests": [
 "ts:never uses the site profile for another card on the same host",
 "ts:a domain means its site; a card URL means exactly that card"
-]
+],
+"replay": {
+"before": "221f0b4"
+}
 },
 {
 "id": "R1-02",
@@ -75,7 +141,10 @@
 "ts:a payee without a network is never matched",
 "ts:a payee not on the verified list is a mismatch, even when everything else is fine",
 "ts:only eip155 addresses change case; the network never does; bad input is null"
-]
+],
+"replay": {
+"before": "221f0b4"
+}
 },
 {
 "id": "R1-03",
@@ -83,7 +152,10 @@
 "bug": "one claim file's payees were shared by every agent it listed",
 "tests": [
 "Review2.test_payees_belong_to_one_agent"
-]
+],
+"replay": {
+"before": "221f0b4"
+}
 },
 {
 "id": "R1-04",
@@ -91,7 +163,16 @@
 "bug": "a failing agent step could block the MCP score deploy",
 "tests": [
 "Regressions.test_daily_job_keeps_the_mcp_score_independent"
+],
+"replay": {
+"mutate": [
+[
+".github/workflows/mcp-score.yml",
+"    runs-on: ubuntu-latest\n    continue-on-error: true\n    timeout-minutes: 90",
+"    runs-on: ubuntu-latest\n    timeout-minutes: 90"
 ]
+]
+}
 },
 {
 "id": "R1-05",
@@ -100,7 +181,21 @@
 "tests": [
 "Discovery.test_strange_cards_are_refused_not_crashing",
 "Review5.test_record_that_fails_to_build_is_kept_not_removed"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_history.py",
+"        except Exception as e:  # one malformed record never stops the day's history",
+"        except ValueError as e:  # one malformed record never stops the day's history"
+],
+[
+"agents/agent_scan.py",
+"    except Exception as e:  # one strange site never stops the scan",
+"    except ValueError as e:  # one strange site never stops the scan"
 ]
+]
+}
 },
 {
 "id": "R1-06",
@@ -109,7 +204,16 @@
 "tests": [
 "Build.test_change_not_yet_in_history_is_dated_today",
 "Build.test_profile_exposes_current_since_and_unrecorded_changes"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_build.py",
+"    else:\n        lc.update(unrecorded(idr, last, today))\n",
+"    else:\n        pass\n"
 ]
+]
+}
 },
 {
 "id": "R1-07",
@@ -118,7 +222,10 @@
 "tests": [
 "ts:different card URLs never share an id",
 "Review3.test_one_record_per_id"
-]
+],
+"replay": {
+"before": "221f0b4"
+}
 },
 {
 "id": "R1-09",
@@ -127,7 +234,10 @@
 "tests": [
 "Regressions.test_build_never_writes_outside_its_folders",
 "ts:reads only synthfide.com and puts the status first"
-]
+],
+"replay": {
+"before": "221f0b4"
+}
 },
 {
 "id": "R1-10",
@@ -136,7 +246,10 @@
 "tests": [
 "Review2.test_jws_alg_and_key_must_agree",
 "Review2.test_unknown_header_parameters_refused"
-]
+],
+"replay": {
+"before": "221f0b4"
+}
 },
 {
 "id": "R1-11",
@@ -144,7 +257,10 @@
 "bug": "large integers were not canonicalized as JavaScript reads them",
 "tests": [
 "Review2.test_numbers_are_read_as_doubles"
-]
+],
+"replay": {
+"before": "221f0b4"
+}
 },
 {
 "id": "R1-12",
@@ -154,7 +270,10 @@
 "Discovery.test_claim_files_never_follow_redirects",
 "Review2.test_same_site_needs_real_hosts",
 "Signatures.test_key_from_another_site_never_counts"
-]
+],
+"replay": {
+"before": "221f0b4"
+}
 },
 {
 "id": "R1-13",
@@ -163,7 +282,10 @@
 "tests": [
 "Review2.test_reappearing_agent_is_compared_with_its_last_record",
 "ts:a card that came back is new again and watched"
-]
+],
+"replay": {
+"before": "221f0b4"
+}
 },
 {
 "id": "R1-14",
@@ -172,7 +294,10 @@
 "tests": [
 "ts:future, unsigned-key, format and history gaps",
 "ts:strict actions need complete format checks and real dates"
-]
+],
+"replay": {
+"before": "221f0b4"
+}
 },
 {
 "id": "R1-15",
@@ -181,7 +306,10 @@
 "tests": [
 "Discovery.test_hosts_from_registry_and_seeds",
 "Discovery.test_changed_seed_inputs_are_rechecked_at_once"
-]
+],
+"replay": {
+"before": "221f0b4"
+}
 },
 {
 "id": "R1-16",
@@ -190,7 +318,10 @@
 "tests": [
 "Discovery.test_card_kept_through_trouble_and_first_miss",
 "Discovery.test_fetch_card_tries_new_then_old_well_known_path"
-]
+],
+"replay": {
+"before": "221f0b4"
+}
 },
 {
 "id": "R1-17",
@@ -198,7 +329,10 @@
 "bug": "availability counted carried-over days",
 "tests": [
 "History.test_chain_and_events"
-]
+],
+"replay": {
+"before": "221f0b4"
+}
 },
 {
 "id": "R1-18",
@@ -206,7 +340,10 @@
 "bug": "an unverifiable value was recorded as a change",
 "tests": [
 "Review2.test_undetermined_values_are_not_changes"
-]
+],
+"replay": {
+"before": "221f0b4"
+}
 },
 {
 "id": "R1-19",
@@ -214,7 +351,10 @@
 "bug": "payees and endpoints were truncated",
 "tests": [
 "Regressions.test_endpoints_and_payees_are_never_truncated"
-]
+],
+"replay": {
+"before": "221f0b4"
+}
 },
 {
 "id": "R1-20",
@@ -222,7 +362,10 @@
 "bug": "a history that no longer verifies could be extended",
 "tests": [
 "Review2.test_broken_history_is_never_extended"
-]
+],
+"replay": {
+"before": "221f0b4"
+}
 },
 {
 "id": "R1-22",
@@ -231,7 +374,10 @@
 "tests": [
 "ts:names from cards are made safe for one line",
 "ts:reads only synthfide.com and puts the status first"
-]
+],
+"replay": {
+"before": "221f0b4"
+}
 },
 {
 "id": "R1-24",
@@ -239,7 +385,10 @@
 "bug": "public wording claimed more than the evidence",
 "tests": [
 "Regressions.test_public_text_makes_no_overclaims"
-]
+],
+"replay": {
+"before": "221f0b4"
+}
 },
 {
 "id": "R2-01",
@@ -247,7 +396,10 @@
 "bug": "a+b.json and a-b.json, or /.json and the root, shared an id",
 "tests": [
 "ts:different card URLs never share an id"
-]
+],
+"replay": {
+"before": "68214f5"
+}
 },
 {
 "id": "R2-02",
@@ -255,7 +407,10 @@
 "bug": "unknown-then-new value was never a change",
 "tests": [
 "Review3.test_unknown_then_new_value_is_a_change"
-]
+],
+"replay": {
+"before": "68214f5"
+}
 },
 {
 "id": "R2-03",
@@ -263,7 +418,16 @@
 "bug": "a card back the same day kept its old age",
 "tests": [
 "Review3.test_same_day_reappearance_is_new_again"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_build.py",
+"        lc[\"reappeared\"] = today\n        since = today\n",
+"        lc[\"reappeared\"] = today\n"
 ]
+]
+}
 },
 {
 "id": "R2-04",
@@ -272,7 +436,10 @@
 "tests": [
 "Review3.test_mass_disappearance_never_written",
 "History.test_chain_and_events"
-]
+],
+"replay": {
+"before": "68214f5"
+}
 },
 {
 "id": "R2-05",
@@ -280,7 +447,10 @@
 "bug": "403 and invalid cards counted toward removal",
 "tests": [
 "Review3.test_forbidden_and_invalid_are_not_removal"
-]
+],
+"replay": {
+"before": "68214f5"
+}
 },
 {
 "id": "R2-06",
@@ -292,7 +462,10 @@
 "Review3.test_repeated_kid_anywhere_in_the_set_is_ambiguous",
 "Review3.test_non_string_header_values_refused",
 "Review3.test_lone_surrogate_cannot_be_canonical"
-]
+],
+"replay": {
+"before": "68214f5"
+}
 },
 {
 "id": "R2-07",
@@ -301,7 +474,10 @@
 "tests": [
 "ts:stale data is unknown, never compared against old payees",
 "ts:future, unsigned-key, format and history gaps"
-]
+],
+"replay": {
+"before": "68214f5"
+}
 },
 {
 "id": "R2-08",
@@ -309,7 +485,10 @@
 "bug": "scan, history and build used different suffix lists",
 "tests": [
 "Regressions.test_daily_job_keeps_the_mcp_score_independent"
-]
+],
+"replay": {
+"before": "68214f5"
+}
 },
 {
 "id": "R3-01",
@@ -318,7 +497,10 @@
 "tests": [
 "Review4.test_percent_encoded_reserved_characters_keep_cards_apart",
 "ts:different card URLs never share an id"
-]
+],
+"replay": {
+"before": "1ff6df5"
+}
 },
 {
 "id": "R3-02",
@@ -326,7 +508,10 @@
 "bug": "the last known value was lost across removal",
 "tests": [
 "Review4.test_reappeared_then_unknown_keeps_the_last_known_value"
-]
+],
+"replay": {
+"before": "1ff6df5"
+}
 },
 {
 "id": "R3-03",
@@ -334,7 +519,10 @@
 "bug": "explicit null payees read as 'none declared'",
 "tests": [
 "Review4.test_explicit_null_payees_are_unknown_left_out_are_none"
-]
+],
+"replay": {
+"before": "1ff6df5"
+}
 },
 {
 "id": "R3-04",
@@ -342,7 +530,10 @@
 "bug": "a 200 that is not a card counted as removal",
 "tests": [
 "Discovery.test_fetch_card_tries_new_then_old_well_known_path"
-]
+],
+"replay": {
+"before": "1ff6df5"
+}
 },
 {
 "id": "R3-05",
@@ -350,7 +541,10 @@
 "bug": "missing reachability was assumed reachable",
 "tests": [
 "Review4.test_missing_reachability_stays_unknown"
-]
+],
+"replay": {
+"before": "1ff6df5"
+}
 },
 {
 "id": "R3-06",
@@ -358,7 +552,16 @@
 "bug": "defaults were removed from unknown extension fields",
 "tests": [
 "Review4.test_defaults_removed_only_from_a2a_fields"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_card.py",
+"        if spec is None:\n            out[k] = x\n            continue",
+"        if spec is None:\n            if x in ([], {}, \"\"):\n                continue\n            out[k] = _strip_defaults(x, kind) if isinstance(x, dict) else x\n            continue"
 ]
+]
+}
 },
 {
 "id": "R3-07",
@@ -366,7 +569,10 @@
 "bug": "without the suffix list hosts were trusted by a guessed domain",
 "tests": [
 "Regressions.test_without_the_suffix_list_nothing_is_trusted_across_hosts"
-]
+],
+"replay": {
+"before": "1ff6df5"
+}
 },
 {
 "id": "R4-01",
@@ -375,7 +581,10 @@
 "tests": [
 "Review4.test_card_address_change_is_recorded",
 "Review5.test_another_card_under_the_same_id_inherits_nothing"
-]
+],
+"replay": {
+"before": "8f444ea"
+}
 },
 {
 "id": "R4-02",
@@ -383,7 +592,10 @@
 "bug": "claim-file trouble read as 'no claim'",
 "tests": [
 "Review5.test_claim_file_trouble_is_unknown_not_absent"
-]
+],
+"replay": {
+"before": "8f444ea"
+}
 },
 {
 "id": "R4-03",
@@ -391,7 +603,10 @@
 "bug": "a record that failed to build read as removed",
 "tests": [
 "Review5.test_record_that_fails_to_build_is_kept_not_removed"
-]
+],
+"replay": {
+"before": "8f444ea"
+}
 },
 {
 "id": "R4-04",
@@ -399,7 +614,10 @@
 "bug": "defaults removed from fields of the wrong type",
 "tests": [
 "Review5.test_wrong_types_get_no_defaults_removed_form"
-]
+],
+"replay": {
+"before": "8f444ea"
+}
 },
 {
 "id": "R5-01",
@@ -409,7 +627,10 @@
 "Review5.test_another_card_under_the_same_id_inherits_nothing",
 "Review5.test_claim_file_trouble_is_unknown_not_absent",
 "Review5.test_wrong_types_get_no_defaults_removed_form"
-]
+],
+"replay": {
+"before": "b39da3e"
+}
 },
 {
 "id": "R6-01",
@@ -418,7 +639,10 @@
 "tests": [
 "Review5.test_back_under_a_new_url_keeps_the_reappeared_mark",
 "Review5.test_another_card_under_the_same_id_inherits_nothing"
-]
+],
+"replay": {
+"before": "16bd3c0"
+}
 },
 {
 "id": "G4-01",
@@ -426,24 +650,41 @@
 "bug": "404, timeout, 404 removed a card (removal must be two 404s in a row)",
 "tests": [
 "Build.test_removal_needs_two_404s_in_a_row"
-]
+],
+"replay": {
+"before": "419f4ee"
+}
 },
 {
 "id": "G4-02",
 "found": "pre-launch gate 4",
 "bug": "Python accepted 'x.com..' (all trailing dots stripped); TypeScript refused it",
 "tests": [
+"Ids.test_agent_id_shared_vectors",
 "Ids.test_random_vectors_file_is_current",
+"ts:matches the site build on every shared case",
 "ts:matches the site build on 3,000 random URLs"
-]
+],
+"replay": {
+"before": "419f4ee"
+}
 },
 {
 "id": "G4-03",
 "found": "pre-launch gate 4",
-"bug": "score used earned/done*100, which rounds differently from the MCP score's 100*earned/done in 552 status combinations (e.g. 46/80 gave 57, not 58); tip gains were raw points",
+"bug": "score used earned/done*100, which rounds differently from the MCP score's 100*earned/done in 792 status combinations (552 with every check applicable, 240 with provider_site not applicable; e.g. 46/80 gave 57, not 58)",
 "tests": [
 "Scores.test_every_status_combination"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_score.py",
+"score = round(100 * earned / done) if done and cov >= 0.8 else None",
+"score = round(earned / done * 100) if done and cov >= 0.8 else None"
 ]
+]
+}
 },
 {
 "id": "G4-04",
@@ -452,7 +693,10 @@
 "tests": [
 "Regressions.test_public_text_makes_no_overclaims",
 "History.test_any_edit_to_a_past_day_breaks_the_chain"
-]
+],
+"replay": {
+"before": "419f4ee"
+}
 },
 {
 "id": "G4-05",
@@ -461,6 +705,98 @@
 "tests": [
 "Regressions.test_build_never_writes_outside_its_folders",
 "Ids.test_ids_are_safe_and_name_one_card"
+],
+"replay": {
+"before": "419f4ee"
+}
+},
+{
+"id": "G5-01",
+"found": "pre-launch gate review 2",
+"bug": "JCS passed +-2**53 to rfc8785 as integers (it takes +-(2**53 - 1)), and an integer beyond any double raised OverflowError instead of ValueError",
+"tests": [
+"Numbers.test_integer_limits"
+],
+"replay": {
+"before": "c3d8d83"
+}
+},
+{
+"id": "G5-02",
+"found": "pre-launch gate review 2",
+"bug": "tip gains divided by all applicable points, not by the points the published score is based on (46 of 80 done: fixing 8 points adds 10, the page said 8)",
+"tests": [
+"Tips.test_gain_is_the_published_score_change"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_score.py",
+"\"gain\": fixed - score if score is not None and fixed is not None else None,",
+"\"gain\": round(100 * POINTS[k] / sum(POINTS[j] for j, x in st.items() if x != NA)) if score is not None else None,"
 ]
+]
+}
+},
+{
+"id": "G5-03",
+"found": "pre-launch gate review 2",
+"bug": "TypeScript read https:///x.com/a.json as host x.com; Python refuses it",
+"tests": [
+"ts:refuses URLs that the two parsers could read differently"
+],
+"replay": {
+"before": "c3d8d83"
+}
+},
+{
+"id": "G5-04",
+"found": "real dry run",
+"bug": "a stored card whose provider.organization or name was not text stopped the whole build (TypeError in the index page)",
+"tests": [
+"CardShapes.test_any_value_in_any_field_never_stops_a_profile"
+],
+"replay": {
+"before": "c3d8d83"
+}
+},
+{
+"id": "G5-05",
+"found": "pre-launch gate review 2",
+"bug": "a history write stopped partway blocked every later day; nothing rolled the unfinished day back",
+"tests": [
+"Interrupted.test_every_stopping_point_recovers_to_the_same_bytes"
+],
+"replay": {
+"before": "c3d8d83"
+}
+},
+{
+"id": "G5-06",
+"found": "pre-launch gate review 2",
+"bug": "an unreadable manifest or events line crashed verify() instead of being reported, and the build used a history that does not verify",
+"tests": [
+"Interrupted.test_a_changed_finished_day_is_never_repaired"
+],
+"replay": {
+"before": "c3d8d83"
+}
+},
+{
+"id": "G5-07",
+"found": "pre-launch gate review 2",
+"bug": "the randomized check_agent test drew from a generator that cycled after about a thousand states, and took staleness from assess's own output",
+"tests": [
+"ts:holds for 20,000 random profiles and inputs"
+],
+"replay": {
+"mutate": [
+[
+"mcp-server/src/agents.ts",
+"const stale = !(age <= STALE_DAYS) || age < -1 / 24;",
+"const stale = !(age <= STALE_DAYS) || age < -2;"
+]
+]
+}
 }
 ]

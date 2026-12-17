@@ -29,6 +29,11 @@ describe("agent ids", () => {
     expect(random.length).toBe(3000);
     for (const [url, id] of random) expect(agentId(url), url).toBe(id);
   });
+  it("refuses URLs that the two parsers could read differently", () => {
+    for (const u of ["https:///x.com/a.json", "https:////x.com/a.json", "https://user@x.com/a.json",
+      "https://x.com%2e/a.json", "https://x.com\\@y.com/a.json", "https://x.com..", "https://x..com/a.json", "https://./a.json",
+      "https://x.com/a.json?b", "https://x.com/a.json#b", "https://\u0445.com/a.json", "https://x.com\t/a.json"]) expect(agentId(u), u).toBeNull();
+  });
   it("different card URLs never share an id", () => {
     expect(agentId("https://x.com/a+b.json")).not.toBe(agentId("https://x.com/a-b.json"));
     expect(agentId("https://x.com/a+b.json")).not.toBe(agentId("https://x.com/a%2Bb.json")); // a server may read these differently
@@ -160,10 +165,37 @@ describe("decision rule", () => {
   });
 });
 
+describe("decision rule, time and network boundaries", () => {
+  const iso = (ms: number) => new Date(ms).toISOString();
+  const H = 3600000, D = 24 * H;
+  it("data is fresh for exactly 3 days and up to one hour in the future", () => {
+    for (const [at, stale] of [[NOW - 3 * D, false], [NOW - 3 * D - 1000, true], [NOW + H, false], [NOW + H + 1000, true], [NOW, false]] as const)
+      expect(assess({ ...base(), checked_at: iso(at) }, {}, NOW).reasons.includes("DATA_STALE"), iso(at)).toBe(stale);
+  });
+  it("a payee change counts as recent for 30 days", () => {
+    for (const [d, recent] of [["2026-11-18", true], ["2026-11-17T12:00:00Z", true], ["2026-11-17T11:59:59Z", false], ["2026-11-17", false]] as const) {
+      const r = assess({ ...base(), continuity: { ...base().continuity, last_change: { payees: d } } }, { expected_payee: PAYEE, network: "eip155:8453" }, NOW);
+      expect(r.reasons.includes("PAYEES_CHANGED_RECENTLY"), d).toBe(recent);
+      expect(r.status, d).toBe(recent ? "review" : "no_known_issue");
+    }
+  });
+  it("the same address on another network is not a match", () => {
+    const r = assess(base(), { expected_payee: PAYEE, network: "eip155:1" }, NOW);
+    expect(r.status).toBe("mismatch");
+    expect(r.facts).not.toContain("PAYEE_MATCHES_DECLARATION");
+    expect(assess(base(), { expected_payee: PAYEE.toLowerCase(), network: "eip155:8453" }, NOW).status).toBe("no_known_issue");
+  });
+});
+
 describe("decision rule, randomized", () => {
   // Pre-launch gate 4: rules that hold for any profile and input (seeded, so failures reproduce).
-  let seed = 42;
-  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);
+  let seed = 42; // mulberry32: full 32-bit state, so 20,000 draws do not cycle
+  const rnd = () => {
+    seed = (seed + 0x6d2b79f5) | 0;
+    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
   const pick = <T,>(xs: T[]): T => xs[Math.floor(rnd() * xs.length)];
   const day = () => pick(["2026-12-17", "2026-12-16", "2026-12-10", "2026-11-01", "2026-01-01", "2026-12-20", "bad", undefined]);
   const profile = (): AgentProfile => ({
@@ -179,8 +211,17 @@ describe("decision rule, randomized", () => {
       const p = profile();
       const i = { action: pick(["connect", "share_data", "pay", undefined] as const), expected_payee: pick([PAYEE, "0x0000000000000000000000000000000000000002", undefined]), network: pick(["eip155:8453", "eip155:1", undefined]) };
       const r = assess(p, i, NOW);
-      const stale = r.reasons.includes("DATA_STALE");
+      // Expected facts worked out from the input alone, not from assess's own output.
+      const age = p.checked_at ? (NOW - Date.parse(p.checked_at)) / 86400000 : NaN;
+      const stale = !(age <= 3) || age < -1 / 24;
+      expect(r.reasons.includes("DATA_STALE"), String(p.checked_at)).toBe(stale);
       if (stale) expect(r.status).toBe("unknown");                                   // old or future data is never a verdict
+      const listed = !!(p.payees ?? []).includes(payeeKey(i.network ?? "", i.expected_payee ?? "") ?? "-");
+      if (!stale && i.expected_payee && i.network && p.payees?.length) {
+        expect(r.status === "mismatch", JSON.stringify([i, p.payees])).toBe(!listed); // same address on another network is not a match
+        if (listed) expect(r.facts).toContain("PAYEE_MATCHES_DECLARATION");
+      }
+      if (listed) expect(i.network).toBe("eip155:8453");
       if (r.status === "mismatch") expect(!!(i.expected_payee && i.network && p.payees?.length)).toBe(true); // mismatch needs a real comparison
       if (r.status === "no_known_issue") {
         expect(r.reasons.every((x) => ["DOMAIN_NOT_VERIFIED", "NEWLY_SEEN", "HISTORY_UNKNOWN", "REACHABILITY_UNKNOWN", "CHECKS_INCOMPLETE"].includes(x))).toBe(true);

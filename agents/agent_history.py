@@ -94,6 +94,9 @@ def diff(prev, cur, date, gone=None):
 def update(hdir, signals, date=None, registrable=C.registrable):
     date = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     if os.path.exists(os.path.join(hdir, "manifest.jsonl")):
+        undone = H.recover(hdir)  # a day whose write stopped partway is rolled back, then everything must verify
+        if undone:
+            print("recovered:", "; ".join(undone), file=sys.stderr)
         bad = H.verify(hdir)
         if bad:  # never extend a history that no longer verifies
             raise SystemExit("history does not verify: " + "; ".join(bad[:5]))

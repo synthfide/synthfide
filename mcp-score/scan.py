@@ -198,7 +198,7 @@ class _SafeRedirect(urllib.request.HTTPRedirectHandler):
 _opener = urllib.request.build_opener(_SafeRedirect, _PinnedHTTPSHandler)
 
 
-def http(url, method="GET", headers=None, limit=400_000, retries=2, data=None):
+def http(url, method="GET", headers=None, limit=400_000, retries=2, data=None, timeout=None):
     """Return (status, body). status 0 = unknown (network problem), 404 = not found, 403 = refused."""
     key = (method, url, limit, tuple(sorted((headers or {}).items())))  # everything that shapes the response
     with _lock:
@@ -218,7 +218,7 @@ def http(url, method="GET", headers=None, limit=400_000, retries=2, data=None):
     for i in range(retries + 1):
         try:
             req = urllib.request.Request(url, method=method, headers=h, data=data)
-            with _opener.open(req, timeout=30 if data else 25) as r:
+            with _opener.open(req, timeout=timeout or (30 if data else 25)) as r:
                 res = (r.status, r.read(limit) if method != "HEAD" else b"")
             break
         except urllib.error.HTTPError as e:

@@ -96,7 +96,7 @@ def profile(sig, ctx, registrable, last=None, today=None, removed=None):
         lc.update(unrecorded(idr, last, today))
     obs = c.get("observed") or 0
     return {
-        "id": sig["id"], "url": sig["url"], "name": card.get("name"), "description": str(card.get("description") or "")[:500],
+        "id": sig["id"], "url": sig["url"], "name": idr["name"], "description": (A.text(card.get("description")) or "")[:500],
         "provider": idr["provider"], "checked_at": sig.get("checked_at"), "rules": S.RULES_VERSION,
         "page": f"{SITE}/agents/a/{sig['id']}/",
         "transparency": {
@@ -155,7 +155,7 @@ def agent_page(p, root):
     unk = T("unknown", "未知")
     evs = "".join(f'<li><code>{escape(e["date"])}</code> {T(*EVENT.get(e["type"], (escape(e["type"]), escape(e["type"]))))}</li>' for e in co["events"]) or f'<li>{T("No changes recorded yet.", "还没有记录到变化。")}</li>'
     score = t["score"] if t["score"] is not None else "—"
-    tips = "".join(f'<li>{T(escape(x["en"]), escape(x["zh"]))} <b>+{x["gain"]}</b></li>' for x in t["tips"][:6])
+    tips = "".join(f'<li>{T(escape(x["en"]), escape(x["zh"]))} {f"<b>+{x['gain']}</b>" if x["gain"] else ""}</li>' for x in t["tips"][:6])
     body = f'''
 <section class="mhero"><div class="tag">{T("Agent profile", "智能体档案")} · {escape(p["id"])}</div>
 <h1>{escape(p["name"] or p["id"])}</h1>
@@ -233,6 +233,9 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None):
     psl = C.load_psl(psl_path) if psl_path and os.path.exists(psl_path) else None
     reg = (lambda h: C.registrable(h, psl)) if psl else (lambda h: h)  # noqa: E731  no list: no cross-host trust
     sigs = json.load(open(sig_path))
+    bad = AH.H.verify(history_dir) if history_dir and os.path.exists(os.path.join(history_dir, "manifest.jsonl")) else []
+    if bad:  # profiles carry the history's facts: never publish them from a history that does not verify
+        raise SystemExit("history does not verify: " + "; ".join(bad[:5]))
     ctx = AH.context(history_dir) if history_dir else {}
     latest = AH.H._read_gz(os.path.join(history_dir, "latest.json.gz")) or {} if history_dir else {}
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -266,7 +269,7 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None):
         done.append(p)
     profiles = done
     if len(profiles) < len(seen_ids) * 0.9:
-        raise SystemExit(f"only {len(profiles)} of {len(seen_ids)} profiles built: nothing saved")
+        raise SystemExit(f"only {len(profiles)} of {len(seen_ids)} profiles built: build stopped, nothing published")
     idx = {"rules": S.RULES_VERSION, "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "fields": ["id", "name", "provider", "score", "domain_claim", "card_signature", "first_seen"],
            "agents": [[p["id"], p["name"], p["provider"], p["transparency"]["score"], p["identity"]["domain_claim"],

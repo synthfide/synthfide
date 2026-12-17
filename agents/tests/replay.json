@@ -1,0 +1,621 @@
+{
+ "D1": {
+  "before": {
+   "Canonical.test_rfc8785_examples": "fail",
+   "Review2.test_numbers_are_read_as_doubles": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Canonical.test_rfc8785_examples": "pass",
+   "Review2.test_numbers_are_read_as_doubles": "pass"
+  }
+ },
+ "D2": {
+  "before": {
+   "Regressions.test_tips_with_braces_do_not_break": "crash"
+  },
+  "caught": true,
+  "now": {
+   "Regressions.test_tips_with_braces_do_not_break": "pass"
+  }
+ },
+ "D3": {
+  "before": {
+   "Scoring.test_full_marks": "pass",
+   "Scoring.test_no_provider_website_is_not_applicable": "fail",
+   "Scoring.test_provider_elsewhere": "pass"
+  },
+  "caught": true,
+  "now": {
+   "Scoring.test_full_marks": "pass",
+   "Scoring.test_no_provider_website_is_not_applicable": "pass",
+   "Scoring.test_provider_elsewhere": "pass"
+  }
+ },
+ "D4": {
+  "before": {
+   "Ids.test_agent_id_shared_vectors": "fail",
+   "ts:matches the site build on every shared case": "pass"
+  },
+  "caught": true,
+  "now": {
+   "Ids.test_agent_id_shared_vectors": "pass",
+   "ts:matches the site build on every shared case": "pass"
+  }
+ },
+ "D5": {
+  "before": {
+   "Regressions.test_due_reads_times_as_utc": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Regressions.test_due_reads_times_as_utc": "pass"
+  }
+ },
+ "D6": {
+  "before": {
+   "Regressions.test_agent_modules_never_shadow_mcp_modules": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Regressions.test_agent_modules_never_shadow_mcp_modules": "pass"
+  }
+ },
+ "D7": {
+  "before": {
+   "Regressions.test_profile_values_are_shown_in_both_languages": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Regressions.test_profile_values_are_shown_in_both_languages": "pass"
+  }
+ },
+ "G4-01": {
+  "before": {
+   "Build.test_removal_needs_two_404s_in_a_row": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Build.test_removal_needs_two_404s_in_a_row": "pass"
+  }
+ },
+ "G4-02": {
+  "before": {
+   "Ids.test_agent_id_shared_vectors": "fail",
+   "Ids.test_random_vectors_file_is_current": "fail",
+   "ts:matches the site build on 3,000 random URLs": "pass",
+   "ts:matches the site build on every shared case": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Ids.test_agent_id_shared_vectors": "pass",
+   "Ids.test_random_vectors_file_is_current": "pass",
+   "ts:matches the site build on 3,000 random URLs": "pass",
+   "ts:matches the site build on every shared case": "pass"
+  }
+ },
+ "G4-03": {
+  "before": {
+   "Scores.test_every_status_combination": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Scores.test_every_status_combination": "pass"
+  }
+ },
+ "G4-04": {
+  "before": {
+   "History.test_any_edit_to_a_past_day_breaks_the_chain": "pass",
+   "Regressions.test_public_text_makes_no_overclaims": "fail"
+  },
+  "caught": true,
+  "now": {
+   "History.test_any_edit_to_a_past_day_breaks_the_chain": "pass",
+   "Regressions.test_public_text_makes_no_overclaims": "pass"
+  }
+ },
+ "G4-05": {
+  "before": {
+   "Ids.test_ids_are_safe_and_name_one_card": "pass",
+   "Regressions.test_build_never_writes_outside_its_folders": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Ids.test_ids_are_safe_and_name_one_card": "pass",
+   "Regressions.test_build_never_writes_outside_its_folders": "pass"
+  }
+ },
+ "G5-01": {
+  "before": {
+   "Numbers.test_integer_limits": "crash"
+  },
+  "caught": true,
+  "now": {
+   "Numbers.test_integer_limits": "pass"
+  }
+ },
+ "G5-02": {
+  "before": {
+   "Tips.test_gain_is_the_published_score_change": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Tips.test_gain_is_the_published_score_change": "pass"
+  }
+ },
+ "G5-03": {
+  "before": {
+   "ts:refuses URLs that the two parsers could read differently": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ts:refuses URLs that the two parsers could read differently": "pass"
+  }
+ },
+ "G5-04": {
+  "before": {
+   "CardShapes.test_any_value_in_any_field_never_stops_a_profile": "fail"
+  },
+  "caught": true,
+  "now": {
+   "CardShapes.test_any_value_in_any_field_never_stops_a_profile": "pass"
+  }
+ },
+ "G5-05": {
+  "before": {
+   "Interrupted.test_every_stopping_point_recovers_to_the_same_bytes": "crash"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_every_stopping_point_recovers_to_the_same_bytes": "pass"
+  }
+ },
+ "G5-06": {
+  "before": {
+   "Interrupted.test_a_changed_finished_day_is_never_repaired": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_a_changed_finished_day_is_never_repaired": "pass"
+  }
+ },
+ "G5-07": {
+  "before": {
+   "ts:holds for 20,000 random profiles and inputs": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ts:holds for 20,000 random profiles and inputs": "pass"
+  }
+ },
+ "R1-01": {
+  "before": {
+   "ts:a domain means its site; a card URL means exactly that card": "fail",
+   "ts:never uses the site profile for another card on the same host": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ts:a domain means its site; a card URL means exactly that card": "pass",
+   "ts:never uses the site profile for another card on the same host": "pass"
+  }
+ },
+ "R1-02": {
+  "before": {
+   "ts:a payee not on the verified list is a mismatch, even when everything else is fine": "pass",
+   "ts:a payee without a network is never matched": "fail",
+   "ts:only eip155 addresses change case; the network never does; bad input is null": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ts:a payee not on the verified list is a mismatch, even when everything else is fine": "pass",
+   "ts:a payee without a network is never matched": "pass",
+   "ts:only eip155 addresses change case; the network never does; bad input is null": "pass"
+  }
+ },
+ "R1-03": {
+  "before": {
+   "Review2.test_payees_belong_to_one_agent": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review2.test_payees_belong_to_one_agent": "pass"
+  }
+ },
+ "R1-04": {
+  "before": {
+   "Regressions.test_daily_job_keeps_the_mcp_score_independent": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Regressions.test_daily_job_keeps_the_mcp_score_independent": "pass"
+  }
+ },
+ "R1-05": {
+  "before": {
+   "Discovery.test_strange_cards_are_refused_not_crashing": "pass",
+   "Review5.test_record_that_fails_to_build_is_kept_not_removed": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Discovery.test_strange_cards_are_refused_not_crashing": "pass",
+   "Review5.test_record_that_fails_to_build_is_kept_not_removed": "pass"
+  }
+ },
+ "R1-06": {
+  "before": {
+   "Build.test_change_not_yet_in_history_is_dated_today": "pass",
+   "Build.test_profile_exposes_current_since_and_unrecorded_changes": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Build.test_change_not_yet_in_history_is_dated_today": "pass",
+   "Build.test_profile_exposes_current_since_and_unrecorded_changes": "pass"
+  }
+ },
+ "R1-07": {
+  "before": {
+   "Review3.test_one_record_per_id": "error",
+   "ts:different card URLs never share an id": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review3.test_one_record_per_id": "pass",
+   "ts:different card URLs never share an id": "pass"
+  }
+ },
+ "R1-09": {
+  "before": {
+   "Regressions.test_build_never_writes_outside_its_folders": "error",
+   "ts:reads only synthfide.com and puts the status first": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Regressions.test_build_never_writes_outside_its_folders": "pass",
+   "ts:reads only synthfide.com and puts the status first": "pass"
+  }
+ },
+ "R1-10": {
+  "before": {
+   "Review2.test_jws_alg_and_key_must_agree": "fail",
+   "Review2.test_unknown_header_parameters_refused": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review2.test_jws_alg_and_key_must_agree": "pass",
+   "Review2.test_unknown_header_parameters_refused": "pass"
+  }
+ },
+ "R1-11": {
+  "before": {
+   "Review2.test_numbers_are_read_as_doubles": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review2.test_numbers_are_read_as_doubles": "pass"
+  }
+ },
+ "R1-12": {
+  "before": {
+   "Discovery.test_claim_files_never_follow_redirects": "error",
+   "Review2.test_same_site_needs_real_hosts": "fail",
+   "Signatures.test_key_from_another_site_never_counts": "pass"
+  },
+  "caught": true,
+  "now": {
+   "Discovery.test_claim_files_never_follow_redirects": "pass",
+   "Review2.test_same_site_needs_real_hosts": "pass",
+   "Signatures.test_key_from_another_site_never_counts": "pass"
+  }
+ },
+ "R1-13": {
+  "before": {
+   "Review2.test_reappearing_agent_is_compared_with_its_last_record": "fail",
+   "ts:a card that came back is new again and watched": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review2.test_reappearing_agent_is_compared_with_its_last_record": "pass",
+   "ts:a card that came back is new again and watched": "pass"
+  }
+ },
+ "R1-14": {
+  "before": {
+   "ts:future, unsigned-key, format and history gaps": "fail",
+   "ts:strict actions need complete format checks and real dates": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ts:future, unsigned-key, format and history gaps": "pass",
+   "ts:strict actions need complete format checks and real dates": "pass"
+  }
+ },
+ "R1-15": {
+  "before": {
+   "Discovery.test_changed_seed_inputs_are_rechecked_at_once": "error",
+   "Discovery.test_hosts_from_registry_and_seeds": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Discovery.test_changed_seed_inputs_are_rechecked_at_once": "pass",
+   "Discovery.test_hosts_from_registry_and_seeds": "pass"
+  }
+ },
+ "R1-16": {
+  "before": {
+   "Discovery.test_card_kept_through_trouble_and_first_miss": "error",
+   "Discovery.test_fetch_card_tries_new_then_old_well_known_path": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Discovery.test_card_kept_through_trouble_and_first_miss": "pass",
+   "Discovery.test_fetch_card_tries_new_then_old_well_known_path": "pass"
+  }
+ },
+ "R1-17": {
+  "before": {
+   "History.test_chain_and_events": "fail"
+  },
+  "caught": true,
+  "now": {
+   "History.test_chain_and_events": "pass"
+  }
+ },
+ "R1-18": {
+  "before": {
+   "Review2.test_undetermined_values_are_not_changes": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review2.test_undetermined_values_are_not_changes": "pass"
+  }
+ },
+ "R1-19": {
+  "before": {
+   "Regressions.test_endpoints_and_payees_are_never_truncated": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Regressions.test_endpoints_and_payees_are_never_truncated": "pass"
+  }
+ },
+ "R1-20": {
+  "before": {
+   "Review2.test_broken_history_is_never_extended": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review2.test_broken_history_is_never_extended": "pass"
+  }
+ },
+ "R1-22": {
+  "before": {
+   "ts:names from cards are made safe for one line": "fail",
+   "ts:reads only synthfide.com and puts the status first": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ts:names from cards are made safe for one line": "pass",
+   "ts:reads only synthfide.com and puts the status first": "pass"
+  }
+ },
+ "R1-24": {
+  "before": {
+   "Regressions.test_public_text_makes_no_overclaims": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Regressions.test_public_text_makes_no_overclaims": "pass"
+  }
+ },
+ "R2-01": {
+  "before": {
+   "ts:different card URLs never share an id": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ts:different card URLs never share an id": "pass"
+  }
+ },
+ "R2-02": {
+  "before": {
+   "Review3.test_unknown_then_new_value_is_a_change": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review3.test_unknown_then_new_value_is_a_change": "pass"
+  }
+ },
+ "R2-03": {
+  "before": {
+   "Review3.test_same_day_reappearance_is_new_again": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review3.test_same_day_reappearance_is_new_again": "pass"
+  }
+ },
+ "R2-04": {
+  "before": {
+   "History.test_chain_and_events": "fail",
+   "Review3.test_mass_disappearance_never_written": "fail"
+  },
+  "caught": true,
+  "now": {
+   "History.test_chain_and_events": "pass",
+   "Review3.test_mass_disappearance_never_written": "pass"
+  }
+ },
+ "R2-05": {
+  "before": {
+   "Review3.test_forbidden_and_invalid_are_not_removal": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review3.test_forbidden_and_invalid_are_not_removal": "pass"
+  }
+ },
+ "R2-06": {
+  "before": {
+   "Review3.test_duplicate_json_keys_refused": "error",
+   "Review3.test_key_ops_must_be_a_list_with_verify": "fail",
+   "Review3.test_lone_surrogate_cannot_be_canonical": "fail",
+   "Review3.test_non_string_header_values_refused": "pass",
+   "Review3.test_repeated_kid_anywhere_in_the_set_is_ambiguous": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review3.test_duplicate_json_keys_refused": "pass",
+   "Review3.test_key_ops_must_be_a_list_with_verify": "pass",
+   "Review3.test_lone_surrogate_cannot_be_canonical": "pass",
+   "Review3.test_non_string_header_values_refused": "pass",
+   "Review3.test_repeated_kid_anywhere_in_the_set_is_ambiguous": "pass"
+  }
+ },
+ "R2-07": {
+  "before": {
+   "ts:future, unsigned-key, format and history gaps": "fail",
+   "ts:stale data is unknown, never compared against old payees": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ts:future, unsigned-key, format and history gaps": "pass",
+   "ts:stale data is unknown, never compared against old payees": "pass"
+  }
+ },
+ "R2-08": {
+  "before": {
+   "Regressions.test_daily_job_keeps_the_mcp_score_independent": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Regressions.test_daily_job_keeps_the_mcp_score_independent": "pass"
+  }
+ },
+ "R3-01": {
+  "before": {
+   "Review4.test_percent_encoded_reserved_characters_keep_cards_apart": "fail",
+   "ts:different card URLs never share an id": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review4.test_percent_encoded_reserved_characters_keep_cards_apart": "pass",
+   "ts:different card URLs never share an id": "pass"
+  }
+ },
+ "R3-02": {
+  "before": {
+   "Review4.test_reappeared_then_unknown_keeps_the_last_known_value": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review4.test_reappeared_then_unknown_keeps_the_last_known_value": "pass"
+  }
+ },
+ "R3-03": {
+  "before": {
+   "Review4.test_explicit_null_payees_are_unknown_left_out_are_none": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review4.test_explicit_null_payees_are_unknown_left_out_are_none": "pass"
+  }
+ },
+ "R3-04": {
+  "before": {
+   "Discovery.test_fetch_card_tries_new_then_old_well_known_path": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Discovery.test_fetch_card_tries_new_then_old_well_known_path": "pass"
+  }
+ },
+ "R3-05": {
+  "before": {
+   "Review4.test_missing_reachability_stays_unknown": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review4.test_missing_reachability_stays_unknown": "pass"
+  }
+ },
+ "R3-06": {
+  "before": {
+   "Review4.test_defaults_removed_only_from_a2a_fields": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review4.test_defaults_removed_only_from_a2a_fields": "pass"
+  }
+ },
+ "R3-07": {
+  "before": {
+   "Regressions.test_without_the_suffix_list_nothing_is_trusted_across_hosts": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Regressions.test_without_the_suffix_list_nothing_is_trusted_across_hosts": "pass"
+  }
+ },
+ "R4-01": {
+  "before": {
+   "Review4.test_card_address_change_is_recorded": "fail",
+   "Review5.test_another_card_under_the_same_id_inherits_nothing": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review4.test_card_address_change_is_recorded": "pass",
+   "Review5.test_another_card_under_the_same_id_inherits_nothing": "pass"
+  }
+ },
+ "R4-02": {
+  "before": {
+   "Review5.test_claim_file_trouble_is_unknown_not_absent": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review5.test_claim_file_trouble_is_unknown_not_absent": "pass"
+  }
+ },
+ "R4-03": {
+  "before": {
+   "Review5.test_record_that_fails_to_build_is_kept_not_removed": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review5.test_record_that_fails_to_build_is_kept_not_removed": "pass"
+  }
+ },
+ "R4-04": {
+  "before": {
+   "Review5.test_wrong_types_get_no_defaults_removed_form": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review5.test_wrong_types_get_no_defaults_removed_form": "pass"
+  }
+ },
+ "R5-01": {
+  "before": {
+   "Review5.test_another_card_under_the_same_id_inherits_nothing": "fail",
+   "Review5.test_claim_file_trouble_is_unknown_not_absent": "fail",
+   "Review5.test_wrong_types_get_no_defaults_removed_form": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review5.test_another_card_under_the_same_id_inherits_nothing": "pass",
+   "Review5.test_claim_file_trouble_is_unknown_not_absent": "pass",
+   "Review5.test_wrong_types_get_no_defaults_removed_form": "pass"
+  }
+ },
+ "R6-01": {
+  "before": {
+   "Review5.test_another_card_under_the_same_id_inherits_nothing": "fail",
+   "Review5.test_back_under_a_new_url_keeps_the_reappeared_mark": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review5.test_another_card_under_the_same_id_inherits_nothing": "pass",
+   "Review5.test_back_under_a_new_url_keeps_the_reappeared_mark": "pass"
+  }
+ }
+}

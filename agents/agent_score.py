@@ -128,6 +128,20 @@ def tally(st):
     return score, cov, app
 
 
+def tips_for(st, miss=()):
+    """One tip per failed check, with what fixing that check alone adds to the published score
+    (None while the score is unpublished), largest first."""
+    score, _, _ = tally(st)
+    tips = []
+    for k, x in st.items():
+        if x == FAIL and k in TIPS:
+            en, zh = TIPS[k]
+            fixed, _, _ = tally(dict(st, **{k: PASS}))
+            tips.append({"id": k, "gain": fixed - score if score is not None and fixed is not None else None,
+                         "en": en.replace("{x}", ", ".join(miss[:5])), "zh": zh.replace("{x}", "、".join(miss[:5]))})
+    return sorted(tips, key=lambda t: (-(t["gain"] or 0), -POINTS[t["id"]]))
+
+
 def evaluate(sig, registrable):
     """Checks, score and evidence for one card's signals."""
     card = sig.get("card") or {}
@@ -143,7 +157,7 @@ def evaluate(sig, registrable):
     ev["interfaces"] = [f"{b or '?'} {v or '?'}" for _, b, v in ifs][:5]
     st["https"] = PASS if ifs and all(_https(u) for u, _, _ in ifs) else FAIL
     ev["https"] = [u for u, _, _ in ifs][:5]
-    skills = card.get("skills") or []
+    skills = A.items(card.get("skills"))
     good = [s for s in skills if isinstance(s, dict) and all(s.get(k) for k in ("id", "name", "description")) and isinstance(s.get("tags"), list) and s["tags"]]
     st["skills"] = PASS if skills and len(good) == len(skills) else FAIL
     ev["skills"] = f"{len(good)}/{len(skills)}"
@@ -151,8 +165,8 @@ def evaluate(sig, registrable):
     st["auth"] = PASS if isinstance(schemes, dict) and schemes else FAIL
     ev["auth"] = sorted(schemes)[:5] if isinstance(schemes, dict) else None
     prov = card.get("provider") if isinstance(card.get("provider"), dict) else {}
-    st["provider"] = PASS if prov.get("organization") and _https(prov.get("url")) else FAIL
-    ev["provider"] = prov.get("organization")
+    st["provider"] = PASS if A.text(prov.get("organization")) and _https(prov.get("url")) else FAIL
+    ev["provider"] = A.text(prov.get("organization"))
     d = sig.get("docs")
     st["docs"] = U if d == "unknown" else (PASS if d else FAIL)
     ev["docs"] = card.get("documentationUrl")
@@ -171,12 +185,7 @@ def evaluate(sig, registrable):
     ev["domain_claim"] = curl
 
     score, cov, app = tally(st)
-    tips = []
-    for k, x in st.items():
-        if x == FAIL and k in TIPS:
-            en, zh = TIPS[k]
-            tips.append({"id": k, "gain": round(100 * POINTS[k] / sum(app.values())), "en": en.replace("{x}", ", ".join(miss[:5])), "zh": zh.replace("{x}", "、".join(miss[:5]))})
-    tips.sort(key=lambda t: -t["gain"])
+    tips = tips_for(st, miss)
     return {
         "score": score, "coverage": round(cov, 3), "passed": sum(1 for x in st.values() if x == PASS),
         "total": len(app), "pending": sum(p for k, p in app.items() if st[k] == U),
@@ -193,8 +202,8 @@ def identity_record(sig, ev):
     sv, cs = ev["signature"]["status"], ev["claim"]["status"]
     return {
         "url": sig.get("url"),
-        "name": card.get("name"),
-        "provider": prov.get("organization"),
+        "name": A.text(card.get("name")),
+        "provider": A.text(prov.get("organization")),
         "endpoints": sorted({u for u, _, _ in A.interfaces(card) if isinstance(u, str)}),
         "signing_keys": None if sv == "unverifiable" else ev["signature"]["keys"],
         "payees": None if cs == U else ev["payees"],

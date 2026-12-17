@@ -30,14 +30,15 @@ jobs:
           (cd ../mcp-score && python scan.py registry data/registry.json)
           python agent_scan.py hosts ../mcp-score/data/registry.json seeds.txt data/hosts.json --psl /tmp/psl.dat
           python agent_scan.py signals data/hosts.json data/agents.json --budget-minutes 75 --psl /tmp/psl.dat
+          mkdir -p /tmp/out && cp data/agents.json data/hosts.json data/scan_stats.json /tmp/out/
       - name: History and build
         run: |
           python agents/agent_history.py /tmp/hist agents/data/agents.json --psl /tmp/psl.dat
           python agents/agent_history.py verify /tmp/hist
           python agents/agent_build.py agents/data/agents.json /tmp/out --history /tmp/hist --psl /tmp/psl.dat
           python agents/stats.py agents/data/agents.json /tmp/out/agents/api/index.json | tee /tmp/out/summary.md
-          cp agents/data/agents.json agents/data/hosts.json /tmp/out/
       - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}  # the scan data is kept even when the build step fails
         with:
           name: agent-profiles
           path: /tmp/out

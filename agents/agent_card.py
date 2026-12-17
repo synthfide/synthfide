@@ -200,15 +200,25 @@ def same_card(a, b):
     return bool(x and y and x == y)
 
 
+def items(v):
+    """A list field as a list: any other value (a stored card read under older rules) counts as empty."""
+    return v if isinstance(v, list) else []
+
+
+def text(v):
+    """A text field as text, else None."""
+    return v if isinstance(v, str) else None
+
+
 def interfaces(card):
     """[(url, binding, protocol_version)] from a v1.0 card, or from the 0.x url/additionalInterfaces fields."""
     out = []
-    for i in card.get("supportedInterfaces") or []:
+    for i in items(card.get("supportedInterfaces")):
         if isinstance(i, dict):
             out.append((i.get("url"), i.get("protocolBinding"), i.get("protocolVersion")))
     if not out and isinstance(card.get("url"), str):
         out.append((card["url"], card.get("preferredTransport") or "JSONRPC", card.get("protocolVersion")))
-        for i in card.get("additionalInterfaces") or []:
+        for i in items(card.get("additionalInterfaces")):
             if isinstance(i, dict) and i.get("url") != card["url"]:
                 out.append((i.get("url"), i.get("transport"), card.get("protocolVersion")))
     return out
@@ -220,13 +230,13 @@ def schema(card):
         m = [k for k in req if card.get(k) in (None, "", [])]
         if card.get("capabilities") is not None and not isinstance(card.get("capabilities"), dict):
             m.append("capabilities")
-        for n, s in enumerate(card.get("skills") or []):
+        for n, s in enumerate(items(card.get("skills"))):
             if not isinstance(s, dict) or any(not s.get(k) and k != "tags" for k in SKILL_REQUIRED) or not isinstance(s.get("tags"), list):
                 m.append(f"skills[{n}]")
         return m
     if "supportedInterfaces" in card:
         m = missing(V1_REQUIRED)
-        for n, i in enumerate(card.get("supportedInterfaces") or []):
+        for n, i in enumerate(items(card.get("supportedInterfaces"))):
             if not isinstance(i, dict) or not all(i.get(k) for k in ("url", "protocolBinding", "protocolVersion")):
                 m.append(f"supportedInterfaces[{n}]")
         return ("1.0" if not m else None), m
@@ -236,11 +246,12 @@ def schema(card):
 
 # ---------------------------------------------------------------- RFC 8785 (JSON Canonicalization Scheme)
 def _doubles(v):
-    """Integers beyond 2**53 as the IEEE 754 doubles every JSON reader in JavaScript sees (RFC 8785 section 3.2.2.3)."""
+    """Integers from 2**53 up as the IEEE 754 doubles every JSON reader in JavaScript sees (RFC 8785 section 3.2.2.3);
+    rfc8785 itself takes only integers within +-(2**53 - 1)."""
     if isinstance(v, bool) or v is None:
         return v
     if isinstance(v, int):
-        return float(v) if abs(v) > 2 ** 53 else v
+        return float(v) if abs(v) >= 2 ** 53 else v
     if isinstance(v, list):
         return [_doubles(x) for x in v]
     if isinstance(v, dict):
@@ -253,7 +264,7 @@ def jcs(v):
     (lone surrogates, NaN, infinities, non-JSON types)."""
     try:
         return rfc8785.dumps(_doubles(v)).decode("utf-8")
-    except rfc8785.CanonicalizationError as e:
+    except (rfc8785.CanonicalizationError, OverflowError) as e:  # OverflowError: an integer beyond any double
         raise ValueError(str(e)) from None
 
 
@@ -328,7 +339,7 @@ def b64e(b):
 def headers(card):
     """Decoded protected headers of every signature (bad ones as None)."""
     out = []
-    for s in card.get("signatures") or []:
+    for s in items(card.get("signatures")):
         try:
             h = loads(b64d(s["protected"]))
             ok = isinstance(h, dict) and all(isinstance(h.get(k), (str, type(None))) for k in ("alg", "kid", "jku", "typ"))
@@ -398,7 +409,7 @@ def verify(card, card_host, jwks_by_url, registrable):
     Returns {"status": "verified"|"failed"|"unsigned"|"unverifiable", "keys": [thumbprints], "detail": str}.
     jwks_by_url maps a jku URL to its parsed JWKS, None (not found) or "unknown" (not reachable).
     """
-    sigs = card.get("signatures") or []
+    sigs = items(card.get("signatures"))
     if not sigs:
         return {"status": "unsigned", "keys": [], "detail": "no signatures"}
     try:
