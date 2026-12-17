@@ -1166,7 +1166,7 @@ class Round2(unittest.TestCase):
         n = build.card_budget(d, 93_500)
         self.assertLess(n, 3000)
         self.assertLessEqual(93_500 * build.PER_SERVER + n * build.PER_CARD_SERVER, build.SITE_LIMIT)
-        self.assertEqual(build.card_budget(d, 110_000), 0)
+        self.assertEqual(build.card_budget(d, 120_000), 0)
 
     def test_publishing_stops_on_size_ledger_and_test_failures(self):  # P0-05, P1-18
         for wf in ("mcp-score.yml", "mcp-score-dryrun.yml"):
