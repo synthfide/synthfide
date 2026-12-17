@@ -8,7 +8,7 @@ on:
     - cron: "7 * * * *"
   workflow_dispatch:
   pull_request:  # a change to the check runs it once, without opening issues
-    paths: ["deploy/cloudflare/usage.py", ".github/workflows/cloudflare-usage.yml"]
+    paths: ["deploy/cloudflare/usage.py", "deploy/cloudflare/zone_audit.py", ".github/workflows/cloudflare-usage.yml"]
 
 permissions:
   contents: read
@@ -34,6 +34,13 @@ jobs:
         run: |
           python deploy/cloudflare/usage.py
           python -c "import json;u=json.load(open('usage.json'));print(f\"{u['date']} until {u['until']}: {u['total']:,} of {u['limit']:,} requests ({u['percent']}%), on pace for {u['projected']:,}\")" >> "$GITHUB_STEP_SUMMARY"
+      - name: Zone settings that reach agents (read only)
+        if: github.event_name != 'schedule'
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python deploy/cloudflare/zone_audit.py | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Alert
         if: github.event_name != 'pull_request'
         env:
