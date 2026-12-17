@@ -35,18 +35,7 @@ jobs:
       - name: Fetch the Registry
         working-directory: mcp-score
         run: mkdir -p data && python scan.py registry data/registry.json
-      - name: Scan (incremental, time-boxed)
-        working-directory: mcp-score
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python scan.py signals data/registry.json data/signals.json --github-api --budget-minutes 40
-      - name: Save signals
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: mcp-score/data/signals.json
-          key: mcp-signals-${{ github.run_id }}
-      - name: Update the claim ledger (kept on the mcp-data branch)
+      - name: Get the claim ledger (kept on the mcp-data branch)
         run: |
           # A new, empty ledger only when the branch does not exist (exit code 2); any other failure stops the run,
           # so a network problem can never restart the Early Claim count or the history.
@@ -56,6 +45,19 @@ jobs:
             rc=$?; [ "$rc" -eq 2 ] || { echo "cannot read the mcp-data branch (exit $rc)"; exit 1; }
             git worktree add --detach ledger && (cd ledger && git checkout --orphan mcp-data && git rm -rqf . )
           fi
+      - name: Scan (incremental, time-boxed)
+        working-directory: mcp-score
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python scan.py signals data/registry.json data/signals.json --github-api --claims ../ledger/claims.json --budget-minutes 90
+      - name: Save signals
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: mcp-score/data/signals.json
+          key: mcp-signals-${{ github.run_id }}
+      - name: Update the claim ledger (kept on the mcp-data branch)
+        run: |
           curl -sfL https://publicsuffix.org/list/public_suffix_list.dat -o /tmp/psl.dat || rm -f /tmp/psl.dat
           python mcp-score/claims.py ledger/claims.json mcp-score/data/registry.json mcp-score/data/signals.json /tmp/psl.dat
           cd ledger

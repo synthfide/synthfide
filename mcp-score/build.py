@@ -5,7 +5,7 @@
 Writes OUT_DIR/mcp/{index.html, s/<name>/index.html, badge/<name>.svg,
 badge/<name>/checks.svg, api/<name>.json, api/index.json, mcp.css, mcp.js}.
 """
-import functools
+import time, functools
 import json, os, sys, shutil
 from html import escape
 from datetime import datetime, timezone
@@ -95,7 +95,7 @@ def server_page(r, root):
   </div>
   <div class="cols"><div class="checkcol" id="checks"></div><aside id="side"></aside></div>
   {history_html(r)}
-  <p class="muted stamp">{T("Last checked", "最近检查")}: {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{r["rules"]} · {T("Registry version", "Registry 版本")} {escape(r["version"] or "")}</p>
+  <p class="muted stamp">{T("Score updated", "分数更新")}: {time.strftime("%Y-%m-%d", time.gmtime())} · {T("Evidence last read", "证据最近读取")}: {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{r["rules"]} · {T("Registry version", "Registry 版本")} {escape(r["version"] or "")}</p>
 </section>'''
     desc = f"{name}: Synthfide MCP Transparency Score {r['score'] if r['score'] is not None else 'pending'}/100. {r['passed']} of {r['total']} public checks passed."
     return page(f"{r['title'] or name} · MCP Transparency Score · Synthfide", desc, body, root, url, (r.get("card") or {}).get("en"))

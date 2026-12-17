@@ -224,7 +224,10 @@ def evaluate(entry, sig, now=None):
         st["security"] = "pass"
         ev["security"] = sf
     elif remote_only and not gh:
-        stx = ((sig or {}).get("site") or {}).get("security_txt")
+        site = (sig or {}).get("site") or {}
+        stx = site.get("security_txt")
+        if stx not in (None, U) and (site.get("security_txt_expires") or "9999") <= now.strftime("%Y-%m-%dT%H:%M:%SZ"):
+            stx = None  # the file has expired since it was read: RFC 9116 says not to use it
         st["security"] = "pass" if stx not in (None, U) else ("miss" if stx is None and sig and "site" in sig else U)
         ev["security"] = stx if stx not in (None, U) else None
     elif gh and sf is None:

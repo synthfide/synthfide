@@ -18,7 +18,7 @@ UNKNOWN = "unknown"
 _cache, _lock = {}, threading.Lock()
 # Repository metadata (archived, last push, releases, fork, stable ids). It comes from one GraphQL query
 # per 100 repositories for every server alike, so no server's evidence depends on a budget or on claiming.
-META = ("archived", "pushed_at", "stars", "releases", "fork", "repo_id", "owner_id", "full_name")
+META = ("archived", "pushed_at", "stars", "releases", "fork", "repo_id", "owner_id", "full_name", "head_oid")
 GQL_BATCH = 50  # one rate-limit point per request; 100 per request timed out on GitHub's side about one time in four
 
 
@@ -26,12 +26,12 @@ def _gql_query(repos):
     parts = []
     for i, (o, r) in enumerate(repos):
         parts.append(f'r{i}: repository(owner: {json.dumps(o)}, name: {json.dumps(r)}) {{ databaseId nameWithOwner isArchived '
-                     f'isFork pushedAt stargazerCount releases(first: 1) {{ totalCount }} owner {{ __typename '
+                     f'isFork pushedAt stargazerCount releases(first: 1) {{ totalCount }} defaultBranchRef {{ target {{ oid }} }} owner {{ __typename '
                      f'... on User {{ databaseId }} ... on Organization {{ databaseId }} }} }}')
     return "query { rateLimit { cost remaining } " + " ".join(parts) + " }"
 
 
-def github_meta(signals, token=None, post=None, limit_s=1800, workers=4):
+def github_meta(signals, token=None, post=None, limit_s=1800, workers=4, fresh_h=0):
     """Fill META for every signal with a GitHub repository, 100 repositories per request.
     A repository GitHub reports as missing gets archived/pushed_at None and repo_missing; a request that
     fails leaves the fields as they are (unknown, or last run's values). A failed batch is retried once as
@@ -46,8 +46,11 @@ def github_meta(signals, token=None, post=None, limit_s=1800, workers=4):
         if g:
             want.setdefault((g["owner"].lower(), g["repo"].lower()), []).append(g)
     # repositories never filled come first, then the longest ago, so runs that stop at the limit still cover everyone in turn
-    keys = sorted(want, key=lambda k: (min(g.get("meta_at") or "" for g in want[k]), k))
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    if fresh_h:  # skip repositories already read in the last fresh_h hours (a second run on the same day)
+        since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - fresh_h * 3600))
+        want = {k: v for k, v in want.items() if min(g.get("meta_at") or "" for g in v) < since}
+    keys = sorted(want, key=lambda k: (min(g.get("meta_at") or "" for g in want[k]), k))
     todo = [(keys[b:b + GQL_BATCH], True) for b in range(0, len(keys), GQL_BATCH)]
     start, stats = time.time(), {"filled": 0, "requests": 0, "failed": 0, "low": False, "streak": 0, "why": ""}
 
@@ -68,7 +71,8 @@ def github_meta(signals, token=None, post=None, limit_s=1800, workers=4):
                 v = {"archived": bool(j.get("isArchived")), "pushed_at": j.get("pushedAt"), "stars": j.get("stargazerCount"),
                      "releases": (j.get("releases") or {}).get("totalCount"), "fork": bool(j.get("isFork")),
                      "repo_id": j.get("databaseId"), "owner_id": (j.get("owner") or {}).get("databaseId"),
-                     "full_name": j.get("nameWithOwner"), "repo_missing": False, "meta_at": now}
+                     "full_name": j.get("nameWithOwner"), "repo_missing": False, "meta_at": now,
+                     "head_oid": ((j.get("defaultBranchRef") or {}).get("target") or {}).get("oid") or ""}
             elif f"r{i}" in missing:
                 v = {"archived": None, "pushed_at": None, "repo_missing": True, "meta_at": now}
             else:
@@ -473,6 +477,16 @@ def package_signals(pkgs):
 MCP_WORDS = re.compile(rb"\bmcp\b|model context protocol|mcpServers", re.I)
 
 
+def security_txt_expires(body):
+    """The Expires value of a security.txt (RFC 9116), as an ISO time, or None."""
+    m = re.search(r"(?im)^expires:[ \t]*(\S+)", body.decode("utf-8", "ignore"))
+    try:
+        from datetime import datetime, timezone
+        return datetime.fromisoformat(m.group(1).replace("Z", "+00:00")).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    except Exception:
+        return None
+
+
 def security_txt_ok(body, now=None):
     """RFC 9116: needs a Contact field and an Expires field that is not in the past."""
     text = body.decode("utf-8", "ignore")
@@ -503,6 +517,7 @@ def site_signals(s):
         st, body = http(f"https://{h}/.well-known/security.txt", limit=20_000)
         if st == 200 and security_txt_ok(body):
             out["security_txt"] = f"https://{h}/.well-known/security.txt"
+            out["security_txt_expires"] = security_txt_expires(body)  # scoring stops counting it on this date
             break
         if st == 0:
             unknown = True
@@ -560,15 +575,69 @@ def _save(data, path):
     os.replace(tmp, path)
 
 
+def _domain_claim(domain):
+    doc = get_json(f"https://{domain}/.well-known/synthfide.json", limit=20_000)
+    return doc if isinstance(doc, (dict, list)) else (UNKNOWN if doc == UNKNOWN else None)
+
+
+def _bucket(name, days=7):
+    """Stable day-of-week slot for the weekly re-check, so the weekly work is spread evenly."""
+    import hashlib
+    return int(hashlib.sha256(name.encode()).hexdigest(), 16) % days
+
+
+def changed_servers(old, use_api, workers=24):
+    """Servers whose evidence may have changed since their last check, found with cheap requests:
+    - the repository's default-branch commit, id, owner or name differs from what the last check saw
+      (one GraphQL request per 50 repositories, run before the queue is built);
+    - the /.well-known/synthfide.json of a domain namespace answers differently (one request per domain).
+    Returns the set of server names to re-check today."""
+    changed = set()
+    if use_api:
+        before = {n: {k: (s.get("github") or {}).get(k) for k in ("repo_id", "owner_id", "full_name", "archived", "repo_missing")}
+                  for n, s in old.items() if s.get("github")}
+        print("repository metadata:", github_meta(old, fresh_h=20), "repositories", flush=True)
+        for n, s in old.items():
+            g = s.get("github")
+            if not g:
+                continue
+            commit, head = g.get("commit"), g.get("head_oid")
+            if head and commit not in (None, UNKNOWN) and head != commit:
+                changed.add(n)  # new commit on the default branch (a new claim file arrives this way too)
+            b = before.get(n) or {}
+            if any(b.get(k) not in (None, UNKNOWN) and g.get(k) not in (None, UNKNOWN) and b[k] != g[k]
+                   for k in ("repo_id", "owner_id", "full_name", "archived")):
+                changed.add(n)  # renamed, transferred, re-created or archived
+            if g.get("repo_missing") and not b.get("repo_missing"):
+                changed.add(n)  # deleted or made private
+    doms = {}
+    for n, s in old.items():
+        d = (s.get("site") or {}).get("claim_domain")
+        if d:
+            doms.setdefault(d, []).append(n)
+    with ThreadPoolExecutor(workers) as ex:
+        for d, doc in zip(doms, ex.map(_domain_claim, doms)):
+            if doc == UNKNOWN:
+                continue
+            for n in doms[d]:
+                if (old[n].get("site") or {}).get("claim") != doc:
+                    changed.add(n)
+    print("changed since last check:", len(changed), "of", len(old), f"({len(doms)} claim domains)", flush=True)
+    return changed
+
+
 def _claimed(sig):
     docs = [((sig or {}).get("github") or {}).get("claim"), ((sig or {}).get("site") or {}).get("claim")]
     return any(isinstance(d, (dict, list)) for d in docs)
 
 
-def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24, max_age_days=0.8, budget_min=None):
-    """Incremental: scan new servers first, then entries updated in the Registry since their last check and
-    claimed servers not checked in 20 hours, then every other check older than max_age_days (default about
-    19 hours), oldest first. Stops after budget_min minutes; the next run continues where this one stopped."""
+def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24, max_age_days=7, budget_min=None,
+            claims_path=None):
+    """Incremental. Scores are recomputed every day from the evidence kept here; evidence is re-read when it may
+    have changed. Order: new servers; entries changed in the Registry (newer updatedAt or a different entry
+    fingerprint), claimed servers (the claim ledger's open records too) and servers whose repository or claim
+    domain changed (changed_servers), each not checked in 20 hours; then evidence older than max_age_days; then
+    the seventh of servers whose weekly slot is today. Stops after budget_min minutes; the next run continues."""
     reg = json.load(open(reg_path))
     if names:
         reg = [e for e in reg if e["server"]["name"] in names]
@@ -577,6 +646,12 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
     old = {k: v for k, v in old.items() if k in live}  # drop servers removed from the Registry
     cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - max_age_days * 86400))
     claim_cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 20 * 3600))
+    ledger = json.load(open(claims_path)) if claims_path and os.path.exists(claims_path) else {}
+    # every claim the ledger still tracks is re-checked daily, also while its file is missing or unreadable
+    tracked = {n for n, r in ledger.items() if r.get("active") or r.get("missing")}
+    changed = changed_servers(old, use_api)
+    today = int(time.time() // 86400) % 7
+    now_s = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
     def prio(e):
         n = e["server"]["name"]
@@ -584,11 +659,14 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
             return (0, "")
         c = old[n].get("checked_at", "")
         upd = e["_meta"].get("io.modelcontextprotocol.registry/official", {}).get("updatedAt", "")
-        if refresh or upd > c:
+        if refresh or upd > c or old[n].get("entry_fp") != S.entry_fingerprint(e):
             return (1, c)
-        if _claimed(old[n]) and c < claim_cutoff:
+        exp = (old[n].get("site") or {}).get("security_txt_expires")
+        if (_claimed(old[n]) or n in tracked or n in changed or (exp and exp <= now_s)) and c < claim_cutoff:
             return (1, c)  # claims are re-verified every day, so a claim stays shown and a new one appears the next day
-        return (2, c) if c < cutoff else None
+        if c < cutoff:
+            return (2, c)
+        return (3, c) if _bucket(n) == today and c < claim_cutoff else None
 
     ranked = [(p, i, e) for i, (p, e) in enumerate((prio(e), e) for e in reg) if p is not None]
     todo = [e for p, i, e in sorted(ranked, key=lambda t: (t[0], t[1]))]
@@ -624,8 +702,8 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
                 last_save = time.time()
         if budget_min and time.time() - start > budget_min * 60:
             print("time budget reached", flush=True)
-    if use_api:
-        print("repository metadata:", github_meta(old), "repositories", flush=True)
+    if use_api:  # repositories first seen in this run
+        print("repository metadata (new):", github_meta(old, fresh_h=20), "repositories", flush=True)
     _save(old, out)
     print("scanned:", done, "signals:", len(old))
 
@@ -639,4 +717,6 @@ if __name__ == "__main__":
         if "--names" in sys.argv:
             names = set(open(sys.argv[sys.argv.index("--names") + 1]).read().split())
         budget = float(sys.argv[sys.argv.index("--budget-minutes") + 1]) if "--budget-minutes" in sys.argv else None
-        collect(sys.argv[2], sys.argv[3], names, "--github-api" in sys.argv, "--refresh" in sys.argv, budget_min=budget)
+        claims = sys.argv[sys.argv.index("--claims") + 1] if "--claims" in sys.argv else None
+        collect(sys.argv[2], sys.argv[3], names, "--github-api" in sys.argv, "--refresh" in sys.argv, budget_min=budget,
+                claims_path=claims)
