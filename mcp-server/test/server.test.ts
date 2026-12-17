@@ -94,6 +94,22 @@ describe("score card tool", () => {
     expect(r.structuredContent.tier).toBeNull();
   });
 
+  it("passes the pending checks and their reason through while there is no score", async () => {
+    const { call } = await connect();
+    for (const lang of ["en", "zh"] as const) {
+      const r = await call("get_mcp_transparency_score", { server: "com.vitkilabs/vitkilabs-anvil", lang });
+      expect(r.structuredContent.pending_checks).toEqual(["security", "distribution", "version_match"]);
+      expect(r.structuredContent.pending_note.zh).toContain("pending_checks");
+      expect(textOf(r)).toContain(lang === "zh" ? "分数即将公布" : "Score coming soon");
+      const k = await call("check_mcp", { target: "com.vitkilabs/vitkilabs-anvil", lang });
+      expect(k.structuredContent).toMatchObject({ status: "insufficient_evidence", pending_checks: ["security", "distribution", "version_match"] });
+      expect(k.structuredContent.summary).toContain(lang === "zh" ? "分数即将公布" : "Score coming soon");
+    }
+    const scored = await call("check_mcp", { target: "io.github.github/github-mcp-server" });
+    expect(scored.structuredContent.pending_checks).toBeUndefined();
+    expect(scored.structuredContent.pending_note).toBeUndefined();
+  });
+
   it("never claims more points available than 100 minus the score (58 + tips of 43)", async () => {
     const { call } = await connect();
     const r = await call("get_mcp_transparency_score", { server: "ai.nullary/nullary" });
