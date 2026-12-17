@@ -19,6 +19,8 @@ _cache, _lock = {}, threading.Lock()
 # Repository metadata (archived, last push, releases, fork, stable ids). It comes from one GraphQL query
 # per 100 repositories for every server alike, so no server's evidence depends on a budget or on claiming.
 META = ("archived", "pushed_at", "stars", "releases", "fork", "repo_id", "owner_id", "full_name", "head_oid")
+# Servers named on our own pages and prompts: scanned first when they are new.
+FIRST = {"io.github.github/github-mcp-server", "io.github.synthfide/synthfide-mcp"}
 GQL_BATCH = 50  # one rate-limit point per request; 100 per request timed out on GitHub's side about one time in four
 
 
@@ -664,8 +666,10 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
 
     def prio(e):
         n = e["server"]["name"]
-        if n not in old:
-            return (0, "")
+        if n not in old:  # new servers: the ones our own pages name first, then those with a source to read
+            s = e["server"]
+            return (0, "0" if n in FIRST else "1" if parse_github((s.get("repository") or {}).get("url")) else
+                    "2" if s.get("remotes") else "3")
         c = old[n].get("checked_at", "")
         upd = e["_meta"].get("io.modelcontextprotocol.registry/official", {}).get("updatedAt", "")
         if refresh or upd > c or old[n].get("entry_fp") != S.entry_fingerprint(e):

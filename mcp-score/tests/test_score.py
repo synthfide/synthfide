@@ -1364,6 +1364,18 @@ class Incremental(unittest.TestCase):
                        "github": dict({"owner": "a", "repo": n.split("/")[-1], "commit": "c1", "claim": None}, **g)}
         return reg, sigs
 
+    def test_new_servers_named_on_our_pages_come_first(self):
+        import scan
+        reg = [entry(name="ai.zz/remote", repo=None, remotes=[{"type": "sse", "url": "https://zz.ai/sse"}]),
+               entry(name="aa.plain/x", repo=None), entry(name="io.github.a/repo"), entry(name="io.github.github/github-mcp-server")]
+        d = tempfile.mkdtemp()
+        json.dump(reg, open(os.path.join(d, "r.json"), "w"))
+        seen = []
+        self._patch(scan, server_signals=lambda e, api: seen.append(e["server"]["name"]) or {"name": e["server"]["name"], "checked_at": "x"},
+                    _domain_claim=lambda d: None)
+        scan.collect(os.path.join(d, "r.json"), os.path.join(d, "s.json"), workers=1)
+        self.assertEqual(seen, ["io.github.github/github-mcp-server", "io.github.a/repo", "ai.zz/remote", "aa.plain/x"])
+
     def test_unchanged_servers_are_not_re_read(self):
         reg, sigs = self._base(["io.github.a/x", "io.github.a/y"])
         self.assertEqual(self._collect(reg, sigs), [])
