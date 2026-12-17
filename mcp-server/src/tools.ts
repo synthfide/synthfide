@@ -1,7 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
-import { redact, words } from "./lookup.js";
-import { LABELS, NotFound, text, type Check, type Facts, type Lang, type Report, type ScoreClient } from "./data.js";
+import { echoOf, parseTarget, trimWs, words } from "./lookup.js";
+import { LABELS, MAX_WORDS, NotFound, text, type Check, type Facts, type Lang, type Report, type ScoreClient } from "./data.js";
 
 export const SERVER_NAME = "synthfide-mcp";
 export const SERVER_VERSION = "0.6.0";
@@ -90,7 +90,8 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
     }
     default: line = k.limited
       ? (zh ? `本次查询没有匹配到 "${k.query}"（完整查找数据暂时不可用，只查了精确名称和已评分列表），它是否在官方 Registry 中未知。请稍后再查，或用完整的 Registry 名称。` : `This lookup found no match for "${k.query}" (the full lookup data is unavailable right now, so only exact names and scored servers were checked); whether it is in the official Registry is unknown. Try again later, or use its full Registry name.`)
-      : zh ? `官方 Registry 中没有找到与 "${k.query}" 对应的服务器。查不到不代表安全，也不代表不安全。` : `No server in the official Registry matches "${k.query}". No match says nothing either way about safety.`;
+      : k.tooLong ? (zh ? `查询超过 ${MAX_WORDS} 个词，没有按词搜索。请改用服务器的 Registry 名称、包名、仓库或地址再查。` : `The query has more than ${MAX_WORDS} words, so it was not searched by words. Check again with the server's Registry name, package, repository or URL.`)
+      : zh ? `按官方 Registry 的名称、包名、仓库、地址，以及名称、标题、描述里的词查找，没有匹配到 "${k.query}"。查不到不代表安全，也不代表不安全。` : `Nothing matched "${k.query}" among the official Registry's names, packages, repositories and URLs, or the words of names, titles and descriptions. No match says nothing either way about safety.`;
   }
   if (f?.registry_status && f.registry_status !== "active") line += zh ? ` Registry 状态：${f.registry_status}。` : ` Registry status: ${f.registry_status}.`;
   const out = {
@@ -111,7 +112,7 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
 /** check() needs the lookup files; until they are published, fall back to exact names and the index. */
 export async function locateTarget(c: ScoreClient, q: string): Promise<Check> {
   try { return await c.check(q); } catch (e) { if (!(e instanceof NotFound)) throw e; }
-  q = redact(q);
+  q = echoOf(trimWs(q), parseTarget(trimWs(q)));
   const { report, matches } = await c.resolve(q);
   const fact = (name: string, title = "", score: number | null = null): Facts => ({ name, title, score, scored: true, kind: "", registry_status: "", stars: null, description: "" });
   if (report) return { status: report.score == null ? "insufficient_evidence" : "scored", query: q, report, candidates: [], facts: fact(report.name, report.title ?? "", report.score) };

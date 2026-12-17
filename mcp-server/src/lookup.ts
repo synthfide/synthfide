@@ -103,7 +103,8 @@ const FLAGS = new Set(["-y", "--yes", "--no", "-q", "--quiet", "-v", "--verbose"
 
 // options that install from somewhere other than the public npm or PyPI registry: a same-named public package may be a different project
 const UV_SOURCE = ["--index-url", "-i", "--extra-index-url", "--index", "--default-index", "--find-links", "-f"];
-const otherSource = (opts: Map<string, string>, names: string[]) => names.some((n) => opts.has(n));
+// checked anywhere in the command: npm and uv also read their own options after the package name
+const otherSource = (tok: string[], names: string[]) => tok.some((t) => names.some((n) => t === n || t.startsWith(n + "=")));
 
 /** The first positional argument after `start`, skipping options and their values; `--opt=value` carries its own value.
  * `unsure` is set when an option not known to take no value came first: it may have taken the "positional" as its value. */
@@ -126,17 +127,26 @@ function positional(tok: string[], start: number, withValue: Set<string>): { val
   return { opts, unsure };
 }
 
-/** Removes secrets an agent might paste with a command or URL (env values, tokens, URL credentials and query strings). */
-const VAL = String.raw`(?:"[^"]*"|'[^']*'|(?:\\\s|\S)+)`; // a value: quoted (spaces allowed) or one word
+/** Removes secrets an agent might paste with a command or URL (env values, tokens, URL credentials and query strings).
+ * Words are split as a shell splits them: on space, tab, CR and LF only (a no-break space is part of a word). */
+const VAL = String.raw`(?:"[^"]*"|'[^']*'|(?:\\[^]|[^ \t\r\n])+)`; // a value: quoted (spaces allowed) or one shell word
+const SP = String.raw`[ \t\r\n]`;
 export function redact(input: string): string {
   return input
-    .replace(/((?:^|[\s=]|\s-e)"[A-Za-z_][A-Za-z0-9_]*=)[^"]*/g, "$1…").replace(/((?:^|[\s=]|\s-e)'[A-Za-z_][A-Za-z0-9_]*=)[^']*/g, "$1…") // "NAME=value" quoted as a whole, spaces and all
-    .replace(new RegExp(String.raw`((?:^|\s)(?:-e|--env)(?:\s+|=)?[A-Za-z_][A-Za-z0-9_]*=)` + VAL, "g"), "$1…") // any value, even "==x" or -eNAME=x
-    .replace(new RegExp(String.raw`((?:^|\s)[A-Za-z_][A-Za-z0-9_]*=)(?!=)` + VAL, "g"), "$1…") // NAME=value, not pkg==1.0
-    .replace(new RegExp(String.raw`((?:^|\s)--?[a-z-]*(?:token|key|secret|password|auth)[a-z-]*(?:\s+|=))` + VAL, "gi"), "$1…")
-    .replace(/(\w+:\/\/)[^@/\s]*@/g, "$1")
-    .replace(/(\w+:\/\/[^\s?#]*)[?#]\S*/g, "$1")
+    .replace(new RegExp(String.raw`((?:^|${SP}|=|${SP}-e)"[A-Za-z_][A-Za-z0-9_]*=)[^"]*`, "g"), "$1…").replace(new RegExp(String.raw`((?:^|${SP}|=|${SP}-e)'[A-Za-z_][A-Za-z0-9_]*=)[^']*`, "g"), "$1…") // "NAME=value" quoted as a whole
+    .replace(new RegExp(String.raw`((?:^|${SP})(?:-e|--env)(?:${SP}+|=)?[A-Za-z_][A-Za-z0-9_]*=)` + VAL, "g"), "$1…") // any value, even "==x" or -eNAME=x
+    .replace(new RegExp(String.raw`((?:^|${SP})[A-Za-z_][A-Za-z0-9_]*=)(?!=)` + VAL, "g"), "$1…") // NAME=value, not pkg==1.0
+    .replace(new RegExp(String.raw`((?:^|${SP})--?[a-z-]*(?:token|key|secret|password|auth)[a-z-]*(?:${SP}+|=))` + VAL, "gi"), "$1…")
+    .replace(/(\w+:\/\/)[^@/ \t\r\n]*@/g, "$1")
+    .replace(/(\w+:\/\/[^ \t\r\n?#]*)[?#][^ \t\r\n]*/g, "$1")
     .slice(0, 300);
+}
+
+/** What an answer says it looked up. A pasted command is never echoed: only the package, image or URL read from it. */
+export function echoOf(raw: string, t: Target): string {
+  if (!/[ \t\r\n]/.test(raw)) return redact(raw);
+  if (t.groups.length) return t.groups[0].map((k) => k.slice(k.indexOf(":") + 1)).join(" / ");
+  return words(redact(raw)).join(" ");
 }
 
 export function parseTarget(input: string): Target {
@@ -149,18 +159,18 @@ export function parseTarget(input: string): Target {
   };
   // shell-like words: quotes keep spaces inside one word (-e TOKEN="a b"), then the quotes are dropped
   // a backslash escapes the next character (a\ b is one word), and makes the command uncertain: its parts are then only candidates
-  const tok = (s.match(/(?:\\[\s\S]|[^\s"'\\]+|"[^"]*"|'[^']*')+/g) ?? []).map((t) => t.replace(/\\([\s\S])|"([^"]*)"|'([^']*)'/g, "$1$2$3")), cmd = tok[0]?.toLowerCase() ?? "";
-  const escaped = s.includes("\\");
+  const tok = (s.match(/(?:\\[^]|[^ \t\r\n"'\\]+|"[^"]*"|'[^']*')+/g) ?? []).map((t) => t.replace(/\\([^])|"([^"]*)"|'([^']*)'/g, "$1$2$3")), cmd = tok[0]?.toLowerCase() ?? "";
+  const escaped = s.includes("\\") || /[^\S \t\r\n]/.test(s); // an escape or another kind of space (no-break, ideographic...): split may differ from the shell's
   if (["npx", "bunx", "pnpx"].includes(cmd) || (cmd === "pnpm" && tok[1] === "dlx") || (cmd === "npm" && ["exec", "x"].includes(tok[1]))) {
     const { value, opts, unsure } = positional(tok, ["npx", "bunx", "pnpx"].includes(cmd) ? 1 : 2, NPX_VAL);
     const pkg = opts.get("--package") ?? opts.get("-p");
-    group([["npm", pkg ?? value, "npm package"]], (!pkg && unsure) || escaped || otherSource(opts, ["--registry"]));
+    group([["npm", pkg ?? value, "npm package"]], (!pkg && unsure) || escaped || otherSource(tok, ["--registry"]));
   } else if (cmd === "uvx" || (cmd === "uv" && tok[1] === "tool" && tok[2] === "run")) {
     const { value, opts, unsure } = positional(tok, cmd === "uvx" ? 1 : 3, UVX_VAL);
-    group([["pypi", opts.get("--from") ?? value, "PyPI package"]], (!opts.get("--from") && unsure) || escaped || otherSource(opts, UV_SOURCE));
+    group([["pypi", opts.get("--from") ?? value, "PyPI package"]], (!opts.get("--from") && unsure) || escaped || otherSource(tok, UV_SOURCE));
   } else if (cmd === "pipx" && tok[1] === "run") {
     const { value, opts, unsure } = positional(tok, 2, PIPX_VAL);
-    group([["pypi", opts.get("--spec") ?? value, "PyPI package"]], (!opts.get("--spec") && unsure) || escaped || otherSource(opts, ["--index-url", "-i", "--pip-args"]));
+    group([["pypi", opts.get("--spec") ?? value, "PyPI package"]], (!opts.get("--spec") && unsure) || escaped || otherSource(tok, ["--index-url", "-i", "--pip-args"]));
   } else if ((cmd === "docker" || cmd === "podman") && (tok[1] === "run" || (tok[1] === "container" && tok[2] === "run"))) {
     const { value, unsure } = positional(tok, tok[1] === "run" ? 2 : 3, DOCKER_VAL);
     group([["oci", value, "container image"]], unsure || escaped);

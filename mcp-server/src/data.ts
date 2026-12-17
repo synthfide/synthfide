@@ -1,7 +1,7 @@
 // Reads the public MCP Transparency Score data (static JSON on synthfide.com). Every URL is fetched
 // at most once per TTL, and concurrent calls for the same URL share one request.
 // 读取 synthfide.com 上公开的透明度分静态数据；同一地址在有效期内只请求一次，并发请求合并。
-import { parseTarget, redact, shard, trimWs, words } from "./lookup.js";
+import { echoOf, parseTarget, shard, trimWs, words } from "./lookup.js";
 
 export const DEFAULT_BASE = "https://synthfide.com/mcp";
 /** The remote endpoint's lookup files; empty until it is deployed (then every lookup falls back to names and the index). */
@@ -38,7 +38,7 @@ export const MAX_WORDS = 8;
 /** Basic Registry facts for any server, scored or not (from api/find/). */
 export interface Facts { name: string; title: string; score: number | null; scored: boolean; kind: string; registry_status: string; stars: number | null; description: string }
 export type Status = "scored" | "insufficient_evidence" | "unscored" | "ambiguous" | "not_found";
-export interface Check { status: Status; query: string; matched_by?: string; facts?: Facts; report?: Report; candidates: Facts[]; shared_total?: number; partial?: boolean; limited?: boolean }
+export interface Check { status: Status; query: string; matched_by?: string; facts?: Facts; report?: Report; candidates: Facts[]; shared_total?: number; partial?: boolean; limited?: boolean; tooLong?: boolean }
 // every key is prefixed ("npm:", "w:" + letters and digits), so no key can name an object property; values are still checked to be arrays
 
 type Shard = { k: Record<string, (string | number)[]>; s: Record<string, [string, number | null, boolean, string, string, number | null, string]> };
@@ -225,7 +225,7 @@ export class ScoreClient {
   /** Finds the one server an agent means from anything it has, and says how sure the match is. Never gives one server's
    * score for another: a name that differs only by case, a shared host or two ecosystems naming different servers are ambiguous. */
   async check(query: string): Promise<Check> {
-    const raw = trimWs(query), q = redact(raw), { groups, how, host } = parseTarget(raw);
+    const raw = trimWs(query), t = parseTarget(raw), q = echoOf(raw, t), { groups, how, host } = t;
     for (const g of groups) {
       const found = new Map<string, string>(); let total = 0, cut = false;
       const shards: Shard[] = await Promise.all(g.map((k) => this.shard("find", k))); // one group's files in parallel
@@ -250,7 +250,8 @@ export class ScoreClient {
       return { status: "ambiguous", query: q, matched_by: by, candidates, shared_total: cut ? total : names.length, partial: hostOnly };
     }
     // suggestions must match every word; a query with more words than a search reads gets none rather than a guess
-    const found = new Set(words(raw)).size > MAX_WORDS ? [] : (await this.searchWords(raw, 5)).filter((h) => h.matched === h.words);
+    if (new Set(words(raw)).size > MAX_WORDS) return { status: "not_found", query: q, candidates: [], tooLong: true };
+    const found = (await this.searchWords(raw, 5)).filter((h) => h.matched === h.words);
     const candidates = (await Promise.all(found.map((h) => this.facts(h.name)))).filter((f): f is Facts => !!f);
     return { status: candidates.length ? "ambiguous" : "not_found", query: q, matched_by: candidates.length ? "search" : undefined, candidates, partial: candidates.length > 0 };
   }

@@ -317,6 +317,34 @@ describe("fixes from the sixth review", () => {
   });
 });
 
+describe("fixes from the seventh review", () => {
+  it("a no-break space is part of a word, as in a shell, and makes the command only a candidate", () => {
+    const cmd = "docker run -e TOKEN=a\u00a0ghcr.io/github/github-mcp-server org/real";
+    const t = parseTarget(cmd);
+    expect(t.groups).toEqual([["oci:org/real"]]);
+    expect(t.host.has("oci:org/real")).toBe(true);
+    expect(redact(cmd)).not.toContain("ghcr.io");
+  });
+  it("--registry after the package still makes it only a candidate", () => {
+    for (const cmd of ["npm exec fetch --registry=https://alt.test", "npx fetch --registry https://alt.test", "uvx fetch --index-url https://alt.test"]) {
+      const t = parseTarget(cmd);
+      expect(t.host.has(t.groups[0][0])).toBe(true);
+    }
+  });
+  it("answers never echo a pasted command, only what was read from it", async () => {
+    const { call } = await connect();
+    const r = (await call("check_mcp", { target: "docker run -e TOKEN=sekrit --rm org/nothing-here" })).structuredContent;
+    expect(r.query).toBe("org/nothing-here");
+    expect(JSON.stringify(r)).not.toContain("sekrit");
+  });
+  it("a query of more than 8 words says it was not searched, rather than that nothing exists", async () => {
+    const { call } = await connect();
+    const r = (await call("check_mcp", { target: "alpha beta gamma delta epsilon zeta theta kappa many" })).structuredContent;
+    expect(r.status).toBe("not_found");
+    expect(r.summary).toContain("not searched");
+  });
+});
+
 describe("search_servers", () => {
   it("matches descriptions and puts the publisher's own server first", async () => {
     const { call } = await connect();
