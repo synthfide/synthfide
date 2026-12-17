@@ -21,7 +21,10 @@ jobs:
         with:
           python-version: "3.12"
       - name: Tests
-        run: pip install -q -r agents/requirements.txt && python -m unittest discover -s agents/tests
+        run: |
+          pip install -q -r agents/requirements.txt
+          (cd mcp-server && npm ci --ignore-scripts --no-audit --no-fund)  # the TypeScript parser the gate-3 tests read with
+          python -m unittest discover -s agents/tests
       - name: Scan
         working-directory: agents
         run: |
