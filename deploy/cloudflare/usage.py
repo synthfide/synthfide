@@ -16,6 +16,10 @@ LIMIT = 100_000
 QUERY = """query($a: String!, $since: Time!, $until: Time!) { viewer { accounts(filter: {accountTag: $a}) {
   workersInvocationsAdaptive(limit: 1000, filter: {datetime_geq: $since, datetime_lt: $until}) {
     sum { requests errors } dimensions { scriptName } } } } }"""
+# Requests whose Worker code ran, per script. Rows without a script name ("__unknown__") are not counted as such.
+ONE = """query($a: String!, $since: Time!, $until: Time!, $s: String!) { viewer { accounts(filter: {accountTag: $a}) {
+  workersInvocationsAdaptive(limit: 100, filter: {datetime_geq: $since, datetime_lt: $until, scriptName: $s}) {
+    sum { requests } } } } }"""
 
 
 def counts(now=None):
@@ -91,3 +95,15 @@ if __name__ == "__main__":
            "workers": dict(sorted(by.items(), key=lambda x: -x[1]))}
     json.dump(out, open("usage.json", "w"), indent=1)
     print(json.dumps(out, indent=1))
+
+
+def debug():  # temporary: how the rows split
+    now = dt.datetime.now(dt.timezone.utc)
+    since = now.replace(hour=0, minute=0, second=0, microsecond=0)
+    for name in ("synthfide-mcp", "synthfide-site-00", "synthfide-site-05"):
+        body = json.dumps({"query": ONE, "variables": {"a": os.environ["CLOUDFLARE_ACCOUNT_ID"], "s": name,
+                                                     "since": since.strftime("%Y-%m-%dT%H:%M:%SZ"),
+                                                     "until": now.strftime("%Y-%m-%dT%H:%M:%SZ")}}).encode()
+        req = urllib.request.Request("https://api.cloudflare.com/client/v4/graphql", data=body, headers={
+            "Authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"], "Content-Type": "application/json"})
+        print(name, urllib.request.urlopen(req, timeout=60).read()[:400])

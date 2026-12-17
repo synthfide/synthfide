@@ -33,6 +33,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           python deploy/cloudflare/usage.py
+          python -c "import sys;sys.path.insert(0,'deploy/cloudflare');import usage;usage.debug()"
           python -c "import json;u=json.load(open('usage.json'));print(f\"{u['date']} until {u['until']}: {u['total']:,} of {u['limit']:,} requests ({u['percent']}%), on pace for {u['projected']:,}\")" >> "$GITHUB_STEP_SUMMARY"
       - name: Alert
         if: github.event_name != 'pull_request'
