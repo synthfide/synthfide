@@ -15,7 +15,7 @@
     load().then(function(d){var hits=[];for(var i=0;i<d.length;i++){var r=d[i],n=r[0].toLowerCase(),t=r[1].toLowerCase(),k=-1;if(r[0]===raw)k=0;else if(n===v||n.split("/").pop()===v)k=0.5;else if(t===v)k=1;else if(n.indexOf("/"+v)>=0||t.indexOf(v)===0)k=2;else if(n.indexOf(v)>=0||t.indexOf(v)>=0)k=3;if(k>=0)hits.push([k,r])}
       hits.sort(function(a,b){return a[0]-b[0]||(b[1][2]||0)-(a[1][2]||0)});var total=hits.length;hits=hits.slice(0,20).map(function(h){return h[1]});
       out.innerHTML=hits.map(function(r){return '<li><a href="s/'+r[0]+'/"><span>'+esc(r[1]||r[0].split("/").pop())+'<small>'+esc(r[0])+'</small></span><b class="sc" style="color:'+color(r[2])+'">'+(r[2]==null?"—":r[2])+'</b></a></li>'}).join("");
-      qs.textContent=total?(lang()==="zh-CN"?total+" 个结果":total+" results"):(lang()==="zh-CN"?"没有找到":"No match")})}
+      qs.textContent=total?(lang()==="zh-CN"?total+" 个结果":total+" results"):(lang()==="zh-CN"?"没有找到":"No match");if(!total&&window.SF_fbNoMatch)window.SF_fbNoMatch(raw,qs)})}
   var t;q.addEventListener("input",function(){clearTimeout(t);t=setTimeout(run,120)});q.addEventListener("focus",load);
 })();
 (function(){
@@ -32,9 +32,10 @@
     R.checks.forEach(function(c){if(c[1]!==g[0])return;var s=r.status[c[0]],m,pt;
       if(s.indexOf("partial:")===0){var p=s.split(":")[1];m=["part","◐",T("Partly","部分")];pt=p+"/"+c[2]}
       else{m=ST[s];if(s==="miss"&&r.evidence[c[0]])m=["miss","○",T("Not met yet","尚未满足")];pt=(s==="na"||s==="unknown")?"—":(s==="pass"?c[2]:0)+"/"+c[2]}
-      li+='<li class="'+m[0]+'"><i>'+m[1]+'</i><div><b>'+T(c[3],c[4])+'</b><span class="st">'+m[2]+'</span>'+ev(r.evidence[c[0]])+'</div><em>'+pt+'</em></li>'});
+      li+='<li class="'+m[0]+'" data-check="'+c[0]+'" data-status="'+esc(s)+'"><i>'+m[1]+'</i><div><b>'+T(c[3],c[4])+'</b><span class="st">'+m[2]+'</span>'+ev(r.evidence[c[0]])+'</div><em>'+pt+'</em></li>'});
     h+='<div class="grp"><h3>'+T(g[1],g[2])+'</h3><ul class="checks">'+li+'</ul></div>'});
   document.getElementById("checks").innerHTML=h;
+  if(window.SF_fbServer)setTimeout(function(){window.SF_fbServer(sec,document.getElementById("checks"))});
   var url=R.site+"/mcp/s/"+r.name+"/",badge=R.site+"/mcp/badge/"+r.name+".svg";
   var md="[![Synthfide MCP Transparency Score]("+badge+")]("+url+")",ht='<a href="'+url+'"><img src="'+badge+'" alt="Synthfide MCP Transparency Score"></a>';
   var tips;
@@ -67,4 +68,60 @@
   document.getElementById("side").innerHTML=side;
   document.querySelectorAll("#side [data-copy],#side [data-copy-lang]").forEach(function(b){b.addEventListener("click",function(){var id=b.getAttribute("data-copy")||(b.getAttribute("data-copy-lang")+"-"+document.documentElement.getAttribute("data-lang"));copy(document.getElementById(id).textContent,b)})});
 }
+})();
+// Feedback: one tap, in place, no pop-ups. Reports go to the same store agents use; the reference is kept only in this
+// browser so that the result can be shown in place on a later visit. No sign-in, no cookies, no e-mail.
+(function(){
+  var API=window.SF_FEEDBACK||"https://mcp.synthfide.com/feedback",KEY="sf-fb",html=document.documentElement;
+  function zh(){return html.getAttribute("data-lang")==="zh-CN"}
+  function T(en,z){return '<span lang="en">'+en+'</span><span lang="zh-CN">'+z+'</span>'}
+  var esc=window.SF_esc;
+  function mine(){try{var a=JSON.parse(localStorage.getItem(KEY)||"[]");return Array.isArray(a)?a:[]}catch(e){return[]}}
+  function keep(a){try{localStorage.setItem(KEY,JSON.stringify(a.slice(-50)))}catch(e){}}
+  function send(p){p.source="web";p.lang=zh()?"zh":"en";p.page=location.origin+location.pathname;
+    return fetch(API,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(p)}).then(function(r){return r.json().then(function(b){if(!r.ok)throw new Error(b.error||r.status);return b})})
+      .then(function(b){if(p.kind==="wrong_data"||p.kind==="add_request"){var a=mine().filter(function(x){return x.ref!==b.ref});a.push({ref:b.ref,kind:p.kind,server:p.server||null,check:p.check||null,target:p.target||null,t:Date.now()});keep(a)}return b})}
+  window.SF_feedback=send;
+  function said(el,b){el.innerHTML='<span class="fbok">✓ '+T(esc(b.receipt.en),esc(b.receipt.zh))+'</span>'}
+  function notSent(el){el.innerHTML='<span class="fberr">'+T("Not sent. Please try again in a minute.","没有发出，请过一分钟再试。")+'</span>'}
+  // a one-line box; Enter sends (never while an input method is composing), Esc closes; it never takes focus by itself
+  function box(el,extra,ph){el.insertAdjacentHTML("beforeend",'<span class="fbline"><input type="text" maxlength="2000" placeholder="'+esc(ph)+'" aria-label="'+esc(ph)+'"><button type="button">'+T("Send","发送")+'</button></span>');
+    var line=el.querySelector(".fbline"),i=line.querySelector("input"),b=line.querySelector("button");
+    function go(){var m=i.value.trim();if(m.length<3)return;b.disabled=true;var p={message:m};for(var k in extra)p[k]=extra[k];send(p).then(function(r){said(line,r)},function(){notSent(line)})}
+    b.addEventListener("click",go);i.addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.isComposing&&e.keyCode!==229){e.preventDefault();go()}if(e.key==="Escape")line.remove()});return i}
+  var REASONS={not_useful:[["inaccurate","Inaccurate","信息不准"],["missing_info","Missing information","缺少信息"],["unclear","Hard to understand","看不懂"],["other","Other","其他"]],
+    useful:[["decided","Helped me decide","帮我做了决定"],["saved_time","Saved time","节省了时间"],["found_risk","Showed a risk","发现了风险"],["other","Other","其他"]]};
+  // server page: one "Useful · Not useful" at the end of the report; "Report a mistake" on each check
+  function serverPage(sec,checks){var name=sec.getAttribute("data-name");if(!name||!checks)return;
+    checks.insertAdjacentHTML("beforeend",'<div class="fbvote" role="group" aria-label="Feedback"><span class="muted">'+T("Was this report useful?","这份报告有用吗？")+'</span> <button type="button" data-vote="useful">'+T("Useful","有用")+'</button> · <button type="button" data-vote="not_useful">'+T("Not useful","没用")+'</button><span class="fbmore"></span></div>');
+    var bar=checks.querySelector(".fbvote");
+    bar.querySelectorAll("[data-vote]").forEach(function(b){b.addEventListener("click",function(){var v=b.getAttribute("data-vote");
+      bar.querySelectorAll("[data-vote]").forEach(function(x){x.disabled=true});
+      send({kind:"vote",vote:v,server:name}).then(function(){var more=bar.querySelector(".fbmore");
+        more.innerHTML=' <span class="fbok">✓ '+T("Recorded","已记录")+'</span> '+REASONS[v].map(function(r){return '<button type="button" class="chip" data-r="'+r[0]+'">'+T(r[1],r[2])+'</button>'}).join(" ");
+        more.querySelectorAll("[data-r]").forEach(function(c){c.addEventListener("click",function(){var r=c.getAttribute("data-r");
+          more.querySelectorAll("[data-r]").forEach(function(x){x.disabled=true});c.classList.add("on");
+          send({kind:"vote",vote:v,reason:r,server:name}).catch(function(){});
+          if(r==="other")box(more,{kind:v==="useful"?"helpful":"other",server:name},zh()?"随便说一句（可选）":"Anything to add? (optional)")})})},function(){notSent(bar.querySelector(".fbmore"))})})});
+    checks.querySelectorAll("li[data-check]").forEach(function(li){var div=li.querySelector("div");
+      div.insertAdjacentHTML("beforeend",'<button type="button" class="fbx">'+T("Report a mistake","报告错误")+'</button>');
+      li.querySelector(".fbx").addEventListener("click",function(){var btn=this,id=li.getAttribute("data-check"),st=li.getAttribute("data-status");btn.disabled=true;
+        send({kind:"wrong_data",server:name,check:id,check_status:st}).then(function(b){var s=document.createElement("span");s.className="fbdone";btn.replaceWith(s);said(s,b);
+          box(s,{kind:"wrong_data",server:name,check:id,check_status:st},zh()?"哪里不对？（可选）":"What is wrong? (optional)")},function(){btn.disabled=false;notSent(btn)})})});
+    notices(function(x){return x.server===name&&x.kind==="wrong_data"},sec)}
+  // a result shown where the report was made, once, on the next visit
+  var DONE={rechecked:1,unchanged:1,now_listed:1,fixed:1,declined:1};
+  function notices(want,where){var list=mine().filter(function(x){return want(x)&&!x.shown});if(!list.length)return;
+    fetch(API+"/status?ref="+list.map(function(x){return x.ref}).join(",")).then(function(r){return r.json()}).then(function(b){var a=mine(),h="";
+      list.forEach(function(x){var s=b.reports&&b.reports[x.ref];if(!s||!DONE[s.status]||!s.note)return;h+='<li>✓ '+T(esc(s.note.en),esc(s.note.zh))+'</li>';a.forEach(function(y){if(y.ref===x.ref)y.shown=1})});
+      if(!h)return;keep(a);where.insertAdjacentHTML("afterbegin",'<div class="fbnote" role="status"><ul>'+h+'</ul><button type="button" aria-label="Close">×</button></div>');
+      where.querySelector(".fbnote button").addEventListener("click",function(){this.parentNode.remove()})}).catch(function(){})}
+  window.SF_fbServer=serverPage;
+  // search with no match: "Add this"
+  window.SF_fbNoMatch=function(q,el){if(!el||q.length<3)return;el.insertAdjacentHTML("beforeend",' <button type="button" class="fbadd">'+T("Ask to add “"+esc(q)+"”","希望收录“"+esc(q)+"”")+'</button>');
+    var b=el.querySelector(".fbadd");b.addEventListener("click",function(){b.disabled=true;send({kind:"add_request",target:q}).then(function(r){var s=document.createElement("span");b.replaceWith(s);said(s,r)},function(){b.disabled=false;notSent(b)})})};
+  var main=document.getElementById("main");if(main&&document.getElementById("q"))notices(function(x){return x.kind==="add_request"},main);
+  // the footer's "Feedback": a one-line box in place
+  document.querySelectorAll("[data-fb-open]").forEach(function(a){a.addEventListener("click",function(){if(a.nextElementSibling&&a.nextElementSibling.classList.contains("fbline"))return;
+    var s=document.createElement("span");a.after(s);var i=box(s,{kind:"other"},zh()?"哪里不好用？还想要什么？随便说一句。":"What could be better? What else do you need? One sentence is enough.");i.focus()})});
 })();

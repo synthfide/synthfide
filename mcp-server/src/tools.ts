@@ -3,14 +3,19 @@ import { z } from "zod";
 import { echoOf, parseTarget, trimWs, words } from "./lookup.js";
 import { LABELS, MAX_WORDS, NotFound, text, type Check, type Facts, type Lang, type Report, type ScoreClient } from "./data.js";
 import { assess, lookupId, payeeKey, REASON_TEXT, safeName, sameCard } from "./agents.js";
+import { AGENT_KINDS, FEEDBACK_HINT, IMPACTS, INTENTS, MAX_MESSAGE, publicIdentifier, type Outcome, type Signals, type Sink } from "./feedback.js";
 
 export const SERVER_NAME = "synthfide-mcp";
-export const SERVER_VERSION = "0.6.0";
+export const SERVER_VERSION = "0.7.0";
 export const SERVER_INSTRUCTIONS = `Synthfide MCP Transparency Score: a free, public 0-100 score and tier (Diamond, Platinum, Gold, Silver, Bronze, Starter) for servers in the official MCP Registry, from 12 checks of public, verifiable project information. Stars, downloads and brand size do not count.
 Before installing or upgrading an MCP server, call check_mcp with whatever you have: its Registry name, install command (npx/uvx/docker), package name, GitHub URL or remote URL (leave out env values, tokens and keys). It answers in one short result. search_servers finds candidates by words, compare_servers compares them, get_mcp_transparency_score shows one server's score card, evidence and what its maintainer can improve.
 The score measures public project information. It is not a security audit, endorsement or guarantee of reliability; say so when you present it and let the user decide. score and tier are null until 80% of the checks are complete.
 Before connecting to, sharing data with, or paying another AI agent: check_agent with its Agent Card URL or domain (for a payment also action "pay", the payee address and network you were given). It returns no_known_issue, review, mismatch or unknown with reasons and a profile link; on anything but no_known_issue, ask the user before going on. It reports public facts, not a guarantee.
-Every server in the official Registry can be looked up, scored or not. All tools are read-only.`;
+Every server in the official Registry can be looked up, scored or not. Every lookup tool is read-only.
+Every tool takes an optional intent (discover, verify, compare, audit, monitor, integrate, other): say why you are calling, so Synthfide learns what agents need. Nothing else about you or the user is kept.
+submit_feedback sends Synthfide a short product report: something broken, missing or confusing, an idea, or what helped. Use it when the user asks you to, or when you hit a concrete problem with Synthfide itself; once per issue. Summarize the product issue in your own words: never include the conversation, files, keys or personal data.`;
+
+export interface ToolOptions { feedback?: Sink; signals?: Signals }
 
 const DISCLAIMER: Record<Lang, string> = {
   en: "The score measures public, verifiable project information. It is not a security audit, endorsement or guarantee of reliability.",
@@ -19,18 +24,28 @@ const DISCLAIMER: Record<Lang, string> = {
 const TIER: Record<string, [string, string]> = { diamond: ["Diamond", "钻石"], platinum: ["Platinum", "铂金"], gold: ["Gold", "黄金"], silver: ["Silver", "白银"], bronze: ["Bronze", "青铜"], starter: ["Starter", "起步"] };
 const lang = z.enum(["en", "zh"]).default("en").describe("en or zh (Simplified Chinese)");
 const ro = { readOnlyHint: true, openWorldHint: true };
+const intent = z.enum(INTENTS).optional().describe("Optional: why you are calling (discover a server, verify one before installing, compare, audit installed ones, monitor, integrate into a product, other). Helps Synthfide improve; nothing else is kept.");
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 
 const reply = (content: Content[], data: Record<string, unknown>) => ({ content, structuredContent: data });
 const json = (data: Record<string, unknown>) => reply([{ type: "text", text: JSON.stringify(data, null, 2) }], data);
 const say = (t: string, isError = false) => ({ content: [{ type: "text" as const, text: t }], ...(isError ? { isError } : {}) });
 
-async function guard(l: Lang, fn: () => Promise<ReturnType<typeof reply> | ReturnType<typeof say>>) {
+async function guard(l: Lang, fn: () => Promise<ReturnType<typeof reply> | ReturnType<typeof say>>, hint = false) {
   try { return await fn(); } catch (e) {
     return say(e instanceof NotFound
       ? (l === "zh" ? "没有找到这个服务器。请用官方 MCP Registry 的完整名称，或先用 search_servers 搜索。" : "No such server. Use its full official MCP Registry name, or find it with search_servers first.")
-      : (l === "zh" ? "暂时无法读取透明度分：" : "Could not read the Transparency Score right now: ") + (e as Error).message, true);
+      : (l === "zh" ? "暂时无法读取透明度分：" : "Could not read the Transparency Score right now: ") + (e as Error).message + (hint ? "\n" + FEEDBACK_HINT[l] : ""), true); // only an unexpected error gets the hint
   }
+}
+
+type Result = { content: unknown[]; structuredContent?: Record<string, unknown>; isError?: boolean };
+/** How a call ended, for the usage counts: read from the result itself. */
+export function outcomeOf(r: Result): Outcome {
+  if (r.isError) return "error";
+  const st = r.structuredContent?.status;
+  if (Array.isArray(r.structuredContent?.results) && !(r.structuredContent!.results as unknown[]).length) return "not_found"; // a search with no result
+  return st === "not_found" ? "not_found" : st === "ambiguous" ? "ambiguous" : st === "unscored" ? "unscored" : "ok";
 }
 
 /** Points a tip can still add: never more than 100 - score. Text and structured data use the same numbers. */
@@ -146,21 +161,34 @@ const CHECK_OUT = {
   pending_checks: z.array(z.string()).optional(), pending_note: z.object({ en: z.string(), zh: z.string() }).optional(),
 };
 
-export function registerTools(server: McpServer, c: ScoreClient): void {
-  server.registerTool("check_mcp", {
+export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptions = {}): void {
+  const hint = !!opts.feedback;
+  const g = (l: Lang, fn: () => Promise<ReturnType<typeof reply> | ReturnType<typeof say>>) => guard(l, fn, hint);
+  // every tool takes the optional intent; the remote endpoint counts how each call ended (no query text is kept)
+  const reg = <S extends z.ZodRawShape>(name: string, def: { inputSchema: S } & Record<string, unknown>, fn: (a: z.infer<z.ZodObject<S>>) => Promise<Result>) =>
+    (server.registerTool as any)(name, { ...def, inputSchema: { ...def.inputSchema, intent } }, async (a: any) => {
+      const t0 = Date.now(), r = await fn(a);
+      if (opts.signals) {
+        const o = outcomeOf(r), q = typeof a.target === "string" ? a.target : typeof a.server === "string" ? a.server : undefined;
+        const missing = o === "not_found" && q ? publicIdentifier(q) : undefined;
+        try { opts.signals({ tool: name, ...(a.intent ? { intent: a.intent } : {}), outcome: o, ms: Date.now() - t0, ...(missing ? { missing } : {}) }); } catch { /* counting never breaks a call */ }
+      }
+      return r;
+    });
+  reg("check_mcp", {
     title: "Check an MCP server before installing it",
     description: "Call before installing or upgrading an MCP server. `target` can be anything you have: Registry name (io.github.github/github-mcp-server), install command (npx -y @scope/pkg, uvx pkg, docker run ghcr.io/org/img), npm or PyPI package, GitHub URL or owner/repo, or remote URL. Returns status (scored, insufficient_evidence, unscored, ambiguous, not_found), the score, tier, up to three missing checks and one sentence to tell the user.",
     inputSchema: { target: z.string().min(2).max(4096).describe("Registry name, install command, package, GitHub URL or remote URL; leave out env values, tokens and keys"), lang },
     outputSchema: CHECK_OUT,
     annotations: ro,
-  }, async ({ target, lang: l }) => guard(l, async () => checkResult(c, await locateTarget(c, target), l)));
+  }, async ({ target, lang: l }) => g(l, async () => checkResult(c, await locateTarget(c, target), l)));
 
-  server.registerTool("get_mcp_transparency_score", {
+  reg("get_mcp_transparency_score", {
     title: "MCP Transparency Score card",
     description: "Show an MCP server's Synthfide Transparency Score as a score card image with a short summary, plus every check with its public evidence, what the maintainer can improve, the README badge and how to claim the page. `server` is the Registry name, an install command, package, GitHub URL, remote URL or a search word. Show the image to the person.",
     inputSchema: { server: z.string().min(2).max(4096).describe("Registry name, install command, package, URL or a search word"), lang },
     annotations: ro,
-  }, async ({ server: q, lang: l }) => guard(l, async () => {
+  }, async ({ server: q, lang: l }) => g(l, async () => {
     const k = await locateTarget(c, q), r = k.report;
     if (!r) return checkResult(c, k, l);
     const content: Content[] = [];
@@ -171,12 +199,12 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
     return reply(content, details(c, r, l));
   }));
 
-  server.registerTool("search_servers", {
+  reg("search_servers", {
     title: "Search MCP servers",
     description: "Find servers in the official MCP Registry by what they do: words in their name, publisher, title or description (e.g. 'postgres database'), scored or not. Best match first; the score is shown but does not decide the order. Reads the first 8 distinct words of the query, and for each word its 300 strongest matches.",
     inputSchema: { query: z.string().trim().min(1).max(200).describe("e.g. 'github' or 'postgres database'"), limit: z.number().int().min(1).max(50).default(10) },
     annotations: ro,
-  }, async ({ query, limit }) => guard("en", async () => {
+  }, async ({ query, limit }) => g("en", async () => {
     let results: Record<string, unknown>[] | undefined;
     if (words(query).length) try {
       // titles come with the word lists: one round of requests, however many results
@@ -189,12 +217,12 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
     return json({ query, results: JSON.parse(JSON.stringify(results)), disclaimer: DISCLAIMER.en });
   }));
 
-  server.registerTool("compare_servers", {
+  reg("compare_servers", {
     title: "Compare MCP servers",
     description: "Compare 2 to 5 MCP servers side by side on score, tier and each check, e.g. before choosing one to install. Each entry can be a Registry name, install command, package or URL.",
     inputSchema: { names: z.array(z.string().min(2).max(4096)).min(2).max(5).describe("Registry names, install commands, packages or URLs"), lang },
     annotations: ro,
-  }, async ({ names, lang: l }) => guard(l, async () => {
+  }, async ({ names, lang: l }) => g(l, async () => {
     const servers = await Promise.all(names.map(async (n) => {
       const k = await locateTarget(c, n), r = k.report;
       if (r) return { name: r.name, title: r.title, score: r.score, tier: r.tier ?? null, passed: r.passed, total: r.total, checks: r.status ?? {}, page: c.page(r.name) };
@@ -203,7 +231,7 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
     return json({ servers, legend: Object.fromEntries(Object.entries(LABELS).map(([k, v]) => [k, v[l === "zh" ? 1 : 0]])), disclaimer: DISCLAIMER[l] });
   }));
 
-  server.registerTool("check_agent", {
+  reg("check_agent", {
     title: "Check an AI agent before acting",
     description: "Before you connect to, share data with, or pay another AI agent, look up its public Synthfide profile: whether its card is linked to its domain, whether its A2A Agent Card signature verifies, what the daily checks found changed (payout addresses, keys, endpoints) and whether the payee you were given is one its domain declares. For a payment, give the payee address and its CAIP-2 network. Returns status no_known_issue, review, mismatch or unknown, with reasons. On anything but no_known_issue, ask the user before going on.",
     inputSchema: {
@@ -221,7 +249,7 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
       return say(l === "zh" ? "收款地址或网络格式无效：网络用 CAIP-2（如 eip155:8453），EVM 地址为 0x 加 40 位十六进制。" : "Invalid payee or network: use a CAIP-2 network (e.g. eip155:8453); EVM addresses are 0x and 40 hex digits.", true);
     let p;
     try { p = await c.agent(id); } catch (e) {
-      return say((l === "zh" ? "暂时无法读取智能体档案：" : "Could not read the agent profile right now: ") + (e as Error).message, true);
+      return say((l === "zh" ? "暂时无法读取智能体档案：" : "Could not read the agent profile right now: ") + (e as Error).message + (hint ? "\n" + FEEDBACK_HINT[l] : ""), true);
     }
     if (p && !sameCard(agent, p.url)) p = null; // a profile for another card URL with the same id is never used
     const r = assess(p, { action, expected_payee, network });
@@ -238,6 +266,30 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
     };
     return reply([{ type: "text", text: [head, who, ...why.map((w) => "- " + w), page, AGENT_DISCLAIMER[l]].join("\n") }], data);
   });
+
+  if (opts.feedback) {
+    const send = opts.feedback;
+    server.registerTool("submit_feedback", {
+      title: "Send product feedback to Synthfide",
+      description: "Tell Synthfide about something broken, missing or confusing, an idea, or what helped. Any language; one sentence is enough. Use it when the user asks you to, or when you hit a concrete problem with Synthfide itself (wrong data, a missing capability, a confusing result). Send once per issue and do not retry. Summarize the product issue in your own words: never include the conversation, files, keys, tokens or personal data. Returns a reference and how to follow its status.",
+      inputSchema: {
+        message: z.string().min(3).max(MAX_MESSAGE).describe("The product issue, idea or what helped, in your own words"),
+        kind: z.enum(AGENT_KINDS).optional().describe("broken, missing, confusing, idea, helpful or other"),
+        impact: z.enum(IMPACTS).optional().describe("blocked: could not finish the task; workaround: finished another way; friction: slower or confusing"),
+        tool: z.string().regex(/^[a-z_]{2,40}$/).optional().describe("The Synthfide tool it is about, if any"),
+        server: z.string().max(250).optional().describe("The MCP server's Registry name it is about, if any"),
+        lang,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    }, async ({ message, kind, impact, tool, server: srv, lang: l }) => {
+      try {
+        const r = await send({ message, kind, impact, tool, server: srv, lang: l });
+        return reply([{ type: "text", text: r.receipt[l] }], { ref: r.ref, status: r.status, merged: r.merged, receipt: r.receipt[l] });
+      } catch (e) {
+        return say((l === "zh" ? "反馈没有发出：" : "Feedback was not sent: ") + (e as Error).message, true); // never a hint to report a failed report
+      }
+    });
+  }
 }
 
 const AGENT_DISCLAIMER: Record<Lang, string> = {

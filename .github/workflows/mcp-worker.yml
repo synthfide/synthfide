@@ -63,6 +63,20 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: "false"
         run: |
+          # the feedback store: created once through the Cloudflare API, found by its title afterwards
+          api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces"
+          kv_id() { curl -sf -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api?per_page=100" | python3 -c 'import json,sys; print(next((n["id"] for n in json.load(sys.stdin)["result"] if n["title"]=="synthfide-feedback"),""))'; }
+          id=$(kv_id || true)
+          if [ -z "$id" ]; then
+            curl -sf -X POST -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' -d '{"title":"synthfide-feedback"}' "$api" > /dev/null || true
+            id=$(kv_id || true)
+          fi
+          if [ -n "$id" ]; then
+            printf '\n[[kv_namespaces]]\nbinding = "FEEDBACK"\nid = "%s"\n' "$id" >> wrangler.toml
+          else # lookups keep working; /feedback answers 503 until the token may use Workers KV
+            echo "::warning::No synthfide-feedback KV namespace (does the Cloudflare token include Workers KV Storage: Edit?). Deployed without feedback."
+            echo "NO_FEEDBACK=1" >> "$GITHUB_ENV"
+          fi
           npx --yes wrangler@4 deploy 2>&1 | tee /tmp/deploy.log
           url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' /tmp/deploy.log | head -1)
           [ -n "$url" ] || { echo "no workers.dev URL in the deploy output"; exit 1; }
@@ -82,8 +96,10 @@ jobs:
           get "$URL/check?target=https%3A%2F%2Fmcp.notion.com%2Fmcp" | grep -q '"name":"com.notion/mcp"'
           get "$URL/check?target=npx%20-y%20synthfide-mcp" | grep -q '"name":"io.github.synthfide/synthfide-mcp"'
           get "$URL/search?q=postgres" | grep -q '"results":\[{'
+          tool=submit_feedback; [ -z "$NO_FEEDBACK" ] || tool=check_mcp
           get -X POST "$URL/mcp" -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
-            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -q '"check_mcp"'
+            -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -q "\"$tool\""
+          [ -n "$NO_FEEDBACK" ] || get "$URL/feedback/status?ref=fb_aaaaaaaaaaaa" | grep -q '"status":"unknown"'
           echo "Remote MCP endpoint: $URL/mcp" >> "$GITHUB_STEP_SUMMARY"
       - name: Not deployed
         if: env.HAS_CF != 'true'

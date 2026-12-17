@@ -56,7 +56,7 @@ def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None,
 <main id="main">
 {body}
 </main>
-<footer class="mfoot">{foot}</footer>
+<footer class="mfoot">{foot} · <button type="button" class="fblink" data-fb-open>{T("Feedback", "反馈")}</button></footer>
 </div>
 <script src="{root}mcp/mcp.js"></script>
 </body>
@@ -87,7 +87,7 @@ def server_page(r, root):
         (f' <a class="muted early-tag" href="{root}mcp/early/">{T("Early Claim", "早期认领")}</a>' if r.get("early_claim") else "")
     pend = (" · " + T(f"{r['pending']} more points still being checked", f"另有 {r['pending']} 分待检查")) if r.get("pending") else ""
     body = f'''
-<section class="srv" data-root="{root}" data-api="{root}mcp/api/{escape(name)}.json">
+<section class="srv" data-root="{root}" data-name="{escape(name)}" data-api="{root}mcp/api/{escape(name)}.json">
   <div class="srvhead">
     <div>
       <div class="crumbs"><a href="{root}mcp/">{T("MCP Transparency Score", "MCP 透明度分")}</a> / <code>{escape(name)}</code></div>
