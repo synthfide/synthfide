@@ -235,3 +235,12 @@ describe("remote endpoint", () => {
     expect([...FEEDBACK.d.keys()].filter((k) => k.startsWith("sig:"))).toHaveLength(1); // not again within 30 minutes
   });
 });
+
+describe("agent report of a wrong check", () => {
+  it("becomes wrong_data with the check, so the daily run can answer it", async () => {
+    const s = memStore();
+    const c = await connect({ feedback: async (i) => { const r = await submit(s, i, "agent"); if (!r.ok) throw new Error(r.error); return r; } });
+    const r = await c.callTool({ name: "submit_feedback", arguments: { message: "LICENSE exists at the repository root", server: "io.github.a/b", check: "license" } }) as any;
+    expect(JSON.parse(s.d.get(`fb:${r.structuredContent.ref}`)!)).toMatchObject({ kind: "wrong_data", server: "io.github.a/b", check: "license", source: "agent" });
+  });
+});

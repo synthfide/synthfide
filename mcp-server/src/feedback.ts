@@ -5,7 +5,7 @@ import { echoOf, parseTarget, redact, trimWs } from "./lookup.js";
 import { LABELS } from "./data.js";
 
 export const KINDS = ["broken", "missing", "confusing", "idea", "helpful", "wrong_data", "add_request", "vote", "other"] as const;
-export const AGENT_KINDS = ["broken", "missing", "confusing", "idea", "helpful", "other"] as const;
+export const AGENT_KINDS = ["broken", "missing", "confusing", "idea", "helpful", "wrong_data", "other"] as const;
 export const IMPACTS = ["blocked", "workaround", "friction"] as const;
 export const VOTES = ["useful", "not_useful"] as const;
 export const REASONS = ["inaccurate", "missing_info", "unclear", "decided", "saved_time", "found_risk", "other"] as const;

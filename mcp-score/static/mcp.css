@@ -94,8 +94,8 @@ a.pill{text-decoration:none}
 .fbvote button,.fbx,.fblink,.fbadd{background:none;border:0;padding:2px 4px;font:inherit;color:var(--b1);cursor:pointer;border-radius:6px}
 .fbvote button:disabled{color:var(--mute);cursor:default}
 .fbvote button:hover:not(:disabled),.fbx:hover,.fblink:hover,.fbadd:hover{background:#2563EB14}
-.fbvote .chip{border:1px solid var(--line);border-radius:999px;padding:2px 10px;color:var(--ink);background:#fff}
-.fbvote .chip.on{border-color:var(--b1);color:var(--b1)}
+.fbvote .fbchip{border:1px solid var(--line);border-radius:999px;padding:2px 10px;color:var(--ink);background:#fff}
+.fbvote .fbchip.on{border-color:var(--b1);color:var(--b1)}
 .fbx{display:block;margin-top:4px;font-size:12px;color:var(--mute);opacity:0;transition:opacity .15s}
 .checks li:hover .fbx,.checks li:focus-within .fbx{opacity:1}
 @media (hover:none){.fbx{opacity:1}}

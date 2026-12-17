@@ -48,6 +48,11 @@ class Settle(unittest.TestCase):
         self.assertEqual(st, "unchanged")
         self.assertIn("no LICENSE file", note["en"])
 
+    def test_agent_report_without_the_old_state_gets_a_neutral_answer(self):
+        st, note = F.settle(rep(check_status=None), "", lambda n: {"checked_at": "2026-12-18T08:00:00Z", "status": {"license": "pass"}}, lambda t: None)
+        self.assertEqual(st, "rechecked")
+        self.assertNotIn("when you reported", note["en"])
+
     def test_waits_until_the_evidence_is_read_again(self):
         self.assertIsNone(F.settle(rep(), "", lambda n: {"checked_at": "2026-12-17T09:00:00Z", "status": {"license": "pass"}}, lambda t: None))
         self.assertIsNone(F.settle(rep(), "", lambda n: None, lambda t: None))
@@ -92,6 +97,21 @@ class Run(unittest.TestCase):
 
     def test_fold_survives_bad_batches(self):
         self.assertEqual(F.fold([None, "{", json.dumps({"counts": {"a|b|ok|<1s": "x"}})]), {"counts": {}, "missing": {}})
+
+
+class SetState(unittest.TestCase):
+    def test_a_person_settles_a_report_and_keeps_its_expiry(self):
+        kv = FakeKV({"fb:fb_aaaaaaaaaaaa": json.dumps(rep(kind="idea", message="x"))})
+        kv.exp["fb:fb_aaaaaaaaaaaa"] = 1799999999
+        r = F.set_state(kv, "fb_aaaaaaaaaaaa", "fixed", "Shipped in 0.7.1.", "已在 0.7.1 上线。", NOW)
+        self.assertEqual(r["status"], "fixed")
+        self.assertEqual(kv.exp["fb:fb_aaaaaaaaaaaa"], 1799999999)
+        with self.assertRaises(SystemExit):
+            F.set_state(kv, "fb_aaaaaaaaaaaa", "done", "x", "y")
+        with self.assertRaises(SystemExit):
+            F.set_state(kv, "fb_aaaaaaaaaaaa", "fixed", "only english", " ")
+        with self.assertRaises(SystemExit):
+            F.set_state(kv, "fb_zzzzzzzzzzzz", "fixed", "a", "b")
 
 
 if __name__ == "__main__":

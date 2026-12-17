@@ -2,6 +2,7 @@
 
   python feedback_daily.py            # needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID
   python feedback_daily.py --print    # also prints the full digest (it holds report text: keep it out of public logs)
+  python feedback_daily.py --set REF STATE "note in English" "中文说明"   # a person settles a report (fixed, declined, ...)
 
 1. A "this check is wrong" report is answered once the evidence has been read again after the report: the page then
    tells the reporter what the check says now (changed or unchanged). A request to add a server is answered once the
@@ -101,6 +102,9 @@ def settle(r, today, server_data, lookup):
         ev = (d.get("evidence") or {}).get(r["check"])
         ev_en = ev.get("en") if isinstance(ev, dict) else ev
         ev_zh = ev.get("zh") if isinstance(ev, dict) else ev
+        if was is None:  # an agent's report does not carry what the check said then
+            return "rechecked", {"en": f"Re-checked on {day}: “{en}” is {said(cur)[0]}." + (f" Evidence read: {str(ev_en)[:160]}" if ev_en else ""),
+                                 "zh": f"已于 {day} 复查：“{zh}”是“{said(cur)[1]}”。" + (f"读到的证据：{str(ev_zh)[:160]}" if ev_zh else "")}
         if cur != was:
             return "rechecked", {"en": f"Re-checked on {day}: “{en}” is now {said(cur)[0]} (it was {said(was)[0]} when you reported it).",
                                  "zh": f"已于 {day} 复查：“{zh}”现在是“{said(cur)[1]}”（你报告时是“{said(was)[1]}”）。"}
@@ -230,8 +234,31 @@ def run(kv, now=None, server_data=None, lookup=None, out=sys.stdout, show=False)
     return settled, text
 
 
+STATES = ("received", "rechecked", "unchanged", "now_listed", "fixed", "declined")
+
+
+def set_state(kv, ref, state, en, zh, now=None):
+    """A person settles a report: the reporter sees the note where they reported it, and at the status link."""
+    if state not in STATES or not en.strip() or not zh.strip():
+        raise SystemExit(f"state must be one of {', '.join(STATES)}, with an English and a Chinese note")
+    k = next((k for k in kv.keys(f"fb:{ref}") if k["name"] == f"fb:{ref}"), None)
+    raw = kv.get(f"fb:{ref}") if k else None
+    if not raw:
+        raise SystemExit(f"no report {ref}")
+    r = json.loads(raw)
+    r["status"], r["note"] = state, {"en": en.strip(), "zh": zh.strip()}
+    r["updated"] = (now or datetime.now(timezone.utc)).isoformat().replace("+00:00", "Z")
+    kv.put(f"fb:{ref}", json.dumps(r, ensure_ascii=False), expiration=k.get("expiration"), ttl=None if k.get("expiration") else 30 * 86400)
+    return r
+
+
 if __name__ == "__main__":
     tok, acc = os.environ.get("CLOUDFLARE_API_TOKEN"), os.environ.get("CLOUDFLARE_ACCOUNT_ID")
     if not tok or not acc:
         raise SystemExit("CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required")
-    run(KV(tok, acc), show="--print" in sys.argv)
+    if "--set" in sys.argv:
+        i = sys.argv.index("--set")
+        ref, state, en, zh = (sys.argv[i + 1:i + 5] + ["", "", "", ""])[:4]
+        set_state(KV(tok, acc), ref, state, en, zh)
+    else:
+        run(KV(tok, acc), show="--print" in sys.argv)

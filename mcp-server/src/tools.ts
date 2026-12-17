@@ -274,16 +274,17 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
       description: "Tell Synthfide about something broken, missing or confusing, an idea, or what helped. Any language; one sentence is enough. Use it when the user asks you to, or when you hit a concrete problem with Synthfide itself (wrong data, a missing capability, a confusing result). Send once per issue and do not retry. Summarize the product issue in your own words: never include the conversation, files, keys, tokens or personal data. Returns a reference and how to follow its status.",
       inputSchema: {
         message: z.string().min(3).max(MAX_MESSAGE).describe("The product issue, idea or what helped, in your own words"),
-        kind: z.enum(AGENT_KINDS).optional().describe("broken, missing, confusing, idea, helpful or other"),
+        kind: z.enum(AGENT_KINDS).optional().describe("broken, missing, confusing, idea, helpful, wrong_data (a score's evidence does not match the project) or other"),
         impact: z.enum(IMPACTS).optional().describe("blocked: could not finish the task; workaround: finished another way; friction: slower or confusing"),
         tool: z.string().regex(/^[a-z_]{2,40}$/).optional().describe("The Synthfide tool it is about, if any"),
         server: z.string().max(250).optional().describe("The MCP server's Registry name it is about, if any"),
+        check: z.enum(Object.keys(LABELS) as [string, ...string[]]).optional().describe("For wrong_data: the check id that looks wrong (as in get_mcp_transparency_score's checks). It is re-read after the next daily scan and the result shows at the status link"),
         lang,
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-    }, async ({ message, kind, impact, tool, server: srv, lang: l }) => {
+    }, async ({ message, kind, impact, tool, server: srv, check, lang: l }) => {
       try {
-        const r = await send({ message, kind, impact, tool, server: srv, lang: l });
+        const r = await send({ message, kind: check && srv ? "wrong_data" : kind, impact, tool, server: srv, check, lang: l });
         return reply([{ type: "text", text: r.receipt[l] }], { ref: r.ref, status: r.status, merged: r.merged, receipt: r.receipt[l] });
       } catch (e) {
         return say((l === "zh" ? "反馈没有发出：" : "Feedback was not sent: ") + (e as Error).message, true); // never a hint to report a failed report

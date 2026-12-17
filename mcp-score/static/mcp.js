@@ -98,7 +98,7 @@
     bar.querySelectorAll("[data-vote]").forEach(function(b){b.addEventListener("click",function(){var v=b.getAttribute("data-vote");
       bar.querySelectorAll("[data-vote]").forEach(function(x){x.disabled=true});
       send({kind:"vote",vote:v,server:name}).then(function(){var more=bar.querySelector(".fbmore");
-        more.innerHTML=' <span class="fbok">✓ '+T("Recorded","已记录")+'</span> '+REASONS[v].map(function(r){return '<button type="button" class="chip" data-r="'+r[0]+'">'+T(r[1],r[2])+'</button>'}).join(" ");
+        more.innerHTML=' <span class="fbok">✓ '+T("Recorded","已记录")+'</span> '+REASONS[v].map(function(r){return '<button type="button" class="fbchip" data-r="'+r[0]+'">'+T(r[1],r[2])+'</button>'}).join(" ");
         more.querySelectorAll("[data-r]").forEach(function(c){c.addEventListener("click",function(){var r=c.getAttribute("data-r");
           more.querySelectorAll("[data-r]").forEach(function(x){x.disabled=true});c.classList.add("on");
           send({kind:"vote",vote:v,reason:r,server:name}).catch(function(){});
