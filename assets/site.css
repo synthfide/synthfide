@@ -140,3 +140,10 @@ h1 em{white-space:nowrap}
 @media(max-width:860px){.tiers{grid-template-columns:repeat(3,1fr)}}
 @media(max-width:480px){.tiers{grid-template-columns:repeat(2,1fr)}}
 [hidden]{display:none!important}
+/* footer feedback: a link-sized button that opens a one-line box in place */
+footer:not(.mfoot) .fblink{background:none;border:0;padding:0;font:inherit;color:var(--ink);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
+footer:not(.mfoot) .fbline{display:inline-flex;gap:6px;align-items:center;margin:6px 0 0 6px;flex-wrap:wrap}
+footer:not(.mfoot) .fbline input{font:inherit;font-size:13px;padding:5px 9px;border:1px solid var(--line);border-radius:8px;min-width:min(320px,70vw);background:#fff;color:var(--ink)}
+footer:not(.mfoot) .fbline button{font:inherit;font-size:13px;padding:5px 10px;border:0;border-radius:8px;background:#2563EB;color:#fff;cursor:pointer}
+footer:not(.mfoot) .fbline button:disabled{opacity:.6;cursor:default}
+footer:not(.mfoot) .fbok{color:#15803D;margin-left:6px}footer:not(.mfoot) .fberr{color:#B45309;margin-left:4px}
