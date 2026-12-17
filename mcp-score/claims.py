@@ -26,7 +26,7 @@ search order)
 - One place per owner: GitHub numeric owner id (users and organisations counted separately) or
   registrable domain (Public Suffix List, private section included). One place per repository id
   and per Registry name, for life, whichever way it was claimed.
-- Order: the scan batch that first verified the claim (claims made before launch form the first
+- Order: the scan day (UTC date) that first verified the claim (claims made before launch form the first
   batch); inside a batch, SHA256("synthfide-early-claim-v1|" + owner key); an owner's
   alphabetically first server. Places are not settled on a run where more than 5% of the scanned
   servers' claim files could not be read. The winning owner, repository id and name are stored with
@@ -222,7 +222,7 @@ def award_early(ledger, now, eligible=None, active=None, psl=None):
         ok = owner_key(r, psl)
         if ok in awarded_owners:
             continue
-        batch = max(r["first_verified"], launch)
+        batch = max(r["first_verified"][:10], launch[:10])  # one batch per scan day, whatever order checks finished in
         cur = cands.get(ok)
         if cur is None or (batch, n) < (cur[0], cur[1]):
             cands[ok] = (batch, n)
@@ -293,7 +293,8 @@ def main(ledger_path, reg_path, sig_path, psl_path=None):
     # Only this run's checks count (signals checked in the last RUN_HOURS), never older cached results.
     since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - RUN_HOURS * 3600))
     checked = [check(n, signals[n])[0] for n in names if n in signals and (signals[n].get("checked_at") or "") >= since]
-    settle = bool(checked) and sum(1 for s in checked if s == "unknown") <= 0.05 * len(checked)
+    # Places are settled only by the full daily run (MCP_OFFICIAL=1), never by a short run after a push.
+    settle = os.environ.get("MCP_OFFICIAL") == "1" and bool(checked) and sum(1 for s in checked if s == "unknown") <= 0.05 * len(checked)
     update(ledger, names, signals, now, eligible, active, psl, settle)
     json.dump(ledger, open(ledger_path, "w"), indent=1, sort_keys=True)
     e = early_status(ledger)

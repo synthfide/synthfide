@@ -66,6 +66,10 @@ Add `.github/synthfide.json` to the repository listed in your Registry entry (se
 - Early Claim: the first 500 owners to claim get an Early Claim label on one of their servers and are listed on the Early Claim page. One place per owner (GitHub account or organisation, or registered domain), per repository and per server; open to servers in the Registry at launch; places never reopen. It recognizes early participation only and does not affect the Transparency Score, regular ranking or search order. Places left and the list: https://synthfide.com/mcp/early/ (data: `/mcp/api/early.json`).
 - Your coding agent can do this for you: every page has a copyable prompt.
 
+## How often evidence is read
+
+Scores are recomputed every day. Evidence for a server is read again on the same day when its Registry entry changes, when its repository gets a new commit on the default branch or changes name, owner or archive status, or when its claim file changes. Claimed servers are checked every day. All other evidence is read again at least once a week. Each server page shows the date its evidence was last read.
+
 ## Daily history
 
 Every day the scanner saves a full record of every scored server (rules version, all 12 check results, score, version, repository) and a list of what changed since the day before. Each day's file is linked to all earlier days by a SHA-256 hash chain, so past records cannot be rewritten unnoticed. Check it yourself with `python history.py verify <dir>`. Week-over-week score changes are shown only when a comparable record from 7 days earlier exists under the same rules.

@@ -1001,10 +1001,13 @@ class Round2(unittest.TestCase):
             e["_meta"]["io.modelcontextprotocol.registry/official"]["updatedAt"] = "2020-01-01T00:00:00Z"
         sigs = {"io.github.a/claimed": {"checked_at": old, "github": {"owner": "a", "repo": "c", "claim": {"server": "io.github.a/claimed"}}},
                 "io.github.a/plain": {"checked_at": old, "github": {"owner": "a", "repo": "p", "claim": None}}}
+        for e in reg:
+            sigs[e["server"]["name"]]["entry_fp"] = S.entry_fingerprint(e)
         json.dump(reg, open(os.path.join(d, "r.json"), "w")); json.dump(sigs, open(os.path.join(d, "s.json"), "w"))
         seen = []
         self._patch = Regressions._patch.__get__(self)
-        self._patch(scan, server_signals=lambda e, api: seen.append(e["server"]["name"]) or {"name": e["server"]["name"], "checked_at": "x"})
+        self._patch(scan, server_signals=lambda e, api: seen.append(e["server"]["name"]) or {"name": e["server"]["name"], "checked_at": "x"},
+                    _bucket=lambda n, days=7: -1)
         scan.collect(os.path.join(d, "r.json"), os.path.join(d, "s.json"), max_age_days=7)
         self.assertEqual(seen, ["io.github.a/claimed"])
 
@@ -1331,3 +1334,143 @@ HiddenRules_NOW = datetime(2026, 12, 10, tzinfo=timezone.utc)
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class Incremental(unittest.TestCase):
+    """Daily runs re-read evidence only where it may have changed; scores are still recomputed every day."""
+    _patch = Regressions._patch
+
+    def _collect(self, reg, sigs, ledger=None, **patch):
+        import scan
+        d = tempfile.mkdtemp()
+        json.dump(reg, open(os.path.join(d, "r.json"), "w")); json.dump(sigs, open(os.path.join(d, "s.json"), "w"))
+        cp = None
+        if ledger is not None:
+            cp = os.path.join(d, "claims.json"); json.dump(ledger, open(cp, "w"))
+        seen = []
+        patch.setdefault("_bucket", lambda n, days=7: -1)
+        patch.setdefault("_domain_claim", lambda d: None)
+        self._patch(scan, server_signals=lambda e, api: seen.append(e["server"]["name"]) or {"name": e["server"]["name"], "checked_at": "x"}, **patch)
+        scan.collect(os.path.join(d, "r.json"), os.path.join(d, "s.json"), claims_path=cp)
+        return sorted(seen)
+
+    def _base(self, names, hours=30, **g):
+        at = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - hours * 3600))
+        reg, sigs = [], {}
+        for n in names:
+            e = entry(name=n, repo=f"https://github.com/a/{n.split('/')[-1]}", updated="2020-01-01T00:00:00Z")
+            reg.append(e)
+            sigs[n] = {"checked_at": at, "entry_fp": S.entry_fingerprint(e),
+                       "github": dict({"owner": "a", "repo": n.split("/")[-1], "commit": "c1", "claim": None}, **g)}
+        return reg, sigs
+
+    def test_new_servers_named_on_our_pages_come_first(self):
+        import scan
+        reg = [entry(name="ai.zz/remote", repo=None, remotes=[{"type": "sse", "url": "https://zz.ai/sse"}]),
+               entry(name="aa.plain/x", repo=None), entry(name="io.github.a/repo"), entry(name="io.github.github/github-mcp-server")]
+        d = tempfile.mkdtemp()
+        json.dump(reg, open(os.path.join(d, "r.json"), "w"))
+        seen = []
+        self._patch(scan, server_signals=lambda e, api: seen.append(e["server"]["name"]) or {"name": e["server"]["name"], "checked_at": "x"},
+                    _domain_claim=lambda d: None)
+        scan.collect(os.path.join(d, "r.json"), os.path.join(d, "s.json"), workers=1)
+        self.assertEqual(seen, ["io.github.github/github-mcp-server", "io.github.a/repo", "ai.zz/remote", "aa.plain/x"])
+
+    def test_unchanged_servers_are_not_re_read(self):
+        reg, sigs = self._base(["io.github.a/x", "io.github.a/y"])
+        self.assertEqual(self._collect(reg, sigs), [])
+
+    def test_weekly_slot_and_overdue_evidence_are_re_read(self):
+        reg, sigs = self._base(["io.github.a/x"])
+        self.assertEqual(self._collect(reg, sigs, _bucket=lambda n, days=7: int(time.time() // 86400) % 7), ["io.github.a/x"])
+        reg, sigs = self._base(["io.github.a/x"], hours=8 * 24)
+        self.assertEqual(self._collect(reg, sigs), ["io.github.a/x"])
+
+    def test_changed_registry_entry_is_re_read_even_without_a_newer_date(self):
+        reg, sigs = self._base(["io.github.a/x"])
+        sigs["io.github.a/x"]["entry_fp"] = "other"
+        self.assertEqual(self._collect(reg, sigs), ["io.github.a/x"])
+
+    def test_claim_whose_file_went_missing_is_still_checked_daily(self):  # GPT-6.3 P0: the second missing check must come the next day
+        reg, sigs = self._base(["io.github.a/x"])
+        self.assertEqual(self._collect(reg, sigs, ledger={"io.github.a/x": {"active": True, "missing": 1}}), ["io.github.a/x"])
+
+    def test_new_commit_or_identity_change_triggers_a_re_read(self):
+        import scan
+        reg, sigs = self._base(["io.github.a/x", "io.github.a/y", "io.github.a/z"], repo_id=1, owner_id=2, full_name="a/r", archived=False)
+        def meta(old, **k):
+            if "github" not in old["io.github.a/x"]:
+                return 0  # the second call, after the scan
+            old["io.github.a/x"]["github"]["head_oid"] = "c2"          # pushed to the default branch
+            old["io.github.a/y"]["github"]["owner_id"] = 3             # transferred
+            old["io.github.a/z"]["github"]["head_oid"] = "c1"          # unchanged
+            return 3
+        self._patch(scan, github_meta=meta)
+        import scan as sc
+        d = tempfile.mkdtemp()
+        json.dump(reg, open(os.path.join(d, "r.json"), "w")); json.dump(sigs, open(os.path.join(d, "s.json"), "w"))
+        seen = []
+        self._patch(sc, server_signals=lambda e, api: seen.append(e["server"]["name"]) or {"name": e["server"]["name"], "checked_at": "x"},
+                    _bucket=lambda n, days=7: -1)
+        sc.collect(os.path.join(d, "r.json"), os.path.join(d, "s.json"), use_api=True)
+        self.assertEqual(sorted(seen), ["io.github.a/x", "io.github.a/y"])
+
+    def test_new_domain_claim_is_found_the_same_day(self):
+        reg, sigs = self._base(["com.example/x", "com.example/y"])
+        for n in sigs:
+            sigs[n]["site"] = {"claim_domain": "example.com", "claim": None}
+        got = self._collect(reg, sigs, _domain_claim=lambda d: {"servers": ["com.example/x"]})
+        self.assertEqual(got, ["com.example/x", "com.example/y"])
+        self.assertEqual(self._collect(reg, sigs, _domain_claim=lambda d: "unknown"), [])  # unreadable: no change assumed
+
+    def test_metadata_skips_repositories_read_today(self):
+        import scan
+        recent = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600))
+        sigs = {"a": {"github": {"owner": "a", "repo": "r", "meta_at": recent}}, "b": {"github": {"owner": "b", "repo": "r"}}}
+        asked = []
+        scan.github_meta(sigs, post=lambda q: asked.extend(re.findall(r'owner: "([^"]+)"', q)) or {"data": {}}, fresh_h=20)
+        self.assertEqual(asked, ["b"])
+
+    def test_expired_security_txt_stops_counting_and_is_re_read(self):
+        e = entry(name="com.example/hosted", repo=None, remotes=[{"type": "streamable-http", "url": "https://mcp.example.com/mcp"}])
+        sig = {"checked_at": "2026-12-01T00:00:00Z", "packages": [],
+               "site": {"docs_ok": True, "security_txt": "https://mcp.example.com/.well-known/security.txt",
+                        "security_txt_expires": "2026-12-10T00:00:00Z"}}
+        before = S.evaluate(e, sig, now=datetime(2026, 12, 9, tzinfo=timezone.utc))
+        after = S.evaluate(e, sig, now=datetime(2026, 12, 11, tzinfo=timezone.utc))
+        self.assertEqual(before["status"]["security"], "pass")
+        self.assertEqual(after["status"]["security"], "miss")
+        import scan
+        self.assertEqual(scan.security_txt_expires(b"Contact: x\nExpires: 2026-12-10T00:00:00.000Z\n"), "2026-12-10T00:00:00Z")
+
+    def test_early_places_in_one_scan_day_ignore_finishing_order(self):  # GPT-6.3: batch is the scan day, not the second
+        def run(first_a, first_b):
+            L = {}
+            for n, oid, at in (("io.github.a/s", 1, first_a), ("io.github.b/s", 2, first_b)):
+                L[n] = {"active": True, "kind": "github", "owner": f"github:{oid}", "repo_id": oid * 10, "owner_id": oid,
+                        "first_verified": at, "last_verified": "2026-12-05T09:00:00Z", "evidence": f"https://github.com/{n}"}
+            C.EARLY_LIMIT, old = 1, C.EARLY_LIMIT
+            try:
+                C.award_early(L, "2026-12-05T10:00:00Z", {"taken_at": "2026-12-01T00:00:00Z", "names": list(L)})
+            finally:
+                C.EARLY_LIMIT = old
+            return [n for n, r in L.items() if r.get("early_awarded")]
+        self.assertEqual(run("2026-12-05T04:00:00Z", "2026-12-05T05:00:00Z"), run("2026-12-05T05:00:00Z", "2026-12-05T04:00:00Z"))
+
+    def test_only_the_full_daily_run_settles_places(self):
+        d = tempfile.mkdtemp()
+        reg = [entry(name="io.github.alice/tool")]
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        sigs = {"io.github.alice/tool": {"checked_at": now, "packages": [], "github": gh(claim={"server": "io.github.alice/tool"}, repo_id=1, owner_id=10, fork=False)}}
+        json.dump(reg, open(os.path.join(d, "r.json"), "w")); json.dump(sigs, open(os.path.join(d, "s.json"), "w"))
+        old = os.environ.pop("MCP_OFFICIAL", None)
+        try:
+            C.main(os.path.join(d, "claims.json"), os.path.join(d, "r.json"), os.path.join(d, "s.json"))
+            self.assertFalse(json.load(open(os.path.join(d, "claims.json")))["io.github.alice/tool"].get("early_awarded"))
+            os.environ["MCP_OFFICIAL"] = "1"
+            C.main(os.path.join(d, "claims.json"), os.path.join(d, "r.json"), os.path.join(d, "s.json"))
+            self.assertTrue(json.load(open(os.path.join(d, "claims.json")))["io.github.alice/tool"].get("early_awarded"))
+        finally:
+            os.environ.pop("MCP_OFFICIAL", None)
+            if old is not None:
+                os.environ["MCP_OFFICIAL"] = old
