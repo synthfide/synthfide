@@ -68,5 +68,6 @@ jobs:
         run: python deploy/cloudflare/routes.py apply _cf/plan.json
       - name: Check every route, byte for byte
         run: |
+          set -o pipefail
           sleep 20
           for h in $HOSTS; do python deploy/cloudflare/verify.py _site _cf/plan.json "https://$h" 400 | tee -a "$GITHUB_STEP_SUMMARY"; done

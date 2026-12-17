@@ -61,7 +61,8 @@ def main(site, plan_path, base, n=400):
         code, body, h = get(f"{base}/{url_of(p)}")
         want = open(os.path.join(site, p), "rb").read()
         if code != 200 or hashlib.sha256(body).digest() != hashlib.sha256(want).digest():
-            bad.append(f"{code} {p}")
+            bad.append(f"{code} {p}: {len(body)} bytes served, {len(want)} built, {h.get('CF-Cache-Status')} "
+                       f"{h.get('Content-Type')} {body[:80]!r}")
         elif h.get("Access-Control-Allow-Origin") != "*":
             bad.append(f"no CORS header {p}")
     pages = [p for p in sample if p.endswith("/index.html") and p != "index.html"][:40]
