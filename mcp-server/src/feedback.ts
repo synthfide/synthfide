@@ -70,7 +70,7 @@ const credentialLine = (line: string) => [line, decoded(line)].some((l) => KEY_L
 const REMOVED = "[line removed: it looked like a credential]";
 
 // the quote that ends a value: the same character, not escaped, and for ' not an apostrophe inside a word (it's)
-const closes = (line: string, q: string) => new RegExp(q === '"' ? String.raw`(?<!\\)"` : String.raw`(?<![\\\p{L}])'|'(?!\p{L})`, "u").test(line);
+const closes = (line: string, q: string) => new RegExp(q === '"' ? String.raw`(?<!\\)"` : String.raw`(?<!\\)(?:(?<!\p{L})'|'(?!\p{L}))`, "u").test(line);
 function dropCredentialLines(text: string): string {
   const out: string[] = [];
   let open = "", block = false;
