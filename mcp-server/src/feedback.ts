@@ -44,24 +44,29 @@ const SECRET = [
 ];
 const EMAIL = /[^\s@<>()[\]"'`,;:]+@[^\s@<>()[\]"'`,;:/]+\.[^\s@<>()[\]"'`,;:/.]{2,}/gu;
 // international (+...) and mainland mobile numbers, also written in groups or with brackets
-const PHONE = /(?<![\w.:\/-])\+\d[\d ().-]{7,}\d(?![\w.])|(?<!\d)1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?!\d)/g;
+const PHONE = /(?<![\w.:\/-])\+\d[\d ().-]{7,}\d(?!\w|\.\d)|(?<!\d)1[3-9]\d[ -]?\d{4}[ -]?\d{4}(?!\d)/g;
 const FILLER = /^(?:n\/?a|none|null|nil|test(?:ing)?|asdf+|qwer(?:ty)?|xxx+|\.+|-+|ok|无|没有|测试)$/i;
 
 // A line that looks like it carries a credential is removed whole, with any lines that continue it (indented, or
 // inside a quote it opened). Rules that try to find where a secret ends inside a line always miss a form.
-const KEYWORD = String.raw`(?:pass(?:word|phrase|wd)?|pwd|secrets?|(?:access|refresh|auth|api|id|session)?[_-]?tokens?(?:[_-]?id)?|api[_-]?keys?|private[_-]?keys?|client[_-]?secret|auth(?:orization)?|credentials?|cookies?|session(?:[_-]?id)?|mnemonic|seed[_-]?phrase|x-[a-z-]*(?:key|token|auth))`;
-const CREDENTIAL_LINE = new RegExp(String.raw`(?:^|[^a-z0-9])${KEYWORD}["'”’\]]?\s*(?:[:=：]|%3d)|--${KEYWORD}[\s=]|\b(?:bearer|digest|apikey)\s+\S{6,}|\b(?:basic|token)\s+["']?(?=[\w.~+/=-]*[0-9._~+/=-]|(?=[A-Za-z]*[a-z])(?=[A-Za-z]*[A-Z])[A-Za-z]{12}|[\w.~+/=-]{20})\S{6,}`, "i");
+const KEYWORD = String.raw`(?:pass(?:word|phrase|wd)?|pwd|secrets?|(?:access|refresh|auth|api|id|session)?[_ -]?tokens?(?:[_ -]?id)?|api[_ -]?keys?|private[_ -]?keys?|client[_ -]?secret|auth(?:orization)?|credentials?|cookies?|session(?:[_ -]?id)?|mnemonic|seed[_ -]?phrase|x-[a-z-]*(?:key|token|auth))`;
+const KEY_LINE = new RegExp(String.raw`(?:^|[^a-z0-9])${KEYWORD}["'”’\]\s]*(?:[:=：]|%3d)|--${KEYWORD}[\s=]`, "i");
+// an auth scheme in any case, then a value that looks like a credential: a digit or symbol, a lower-case letter
+// followed by a capital (as in base64), or 20 characters or more. "Basic search" and "token limits" stay.
+const ci = (w: string) => [...w].map((c) => `[${c}${c.toUpperCase()}]`).join("");
+const SCHEME_LINE = new RegExp(String.raw`\b(?:${["bearer", "basic", "digest", "token", "apikey"].map(ci).join("|")})\s+["']?(?=\S*(?:[0-9._~+/=!-]|[a-z][A-Z])|\S{20})\S{6,}`);
+const credentialLine = (line: string) => KEY_LINE.test(line) || SCHEME_LINE.test(line) || /\b(?:bearer|digest|apikey)\s+\S{6,}/i.test(line);
 const REMOVED = "[line removed: it looked like a credential]";
 
 function dropCredentialLines(text: string): string {
   const out: string[] = [];
-  let open = false;
+  let open = false, block = false;
   for (const line of text.split("\n")) {
     if (open) { if (/["'”`]/.test(line)) open = false; continue; }                 // still inside a quote a removed line opened
-    const prev = out[out.length - 1];
-    if (prev === REMOVED && /^[ \t]+\S/.test(line)) continue;                       // folded header or YAML block under it
-    if (line.includes(REMOVED) || !CREDENTIAL_LINE.test(line)) { out.push(line); continue; }
-    out.push(REMOVED);
+    if (block && (/^[ \t]+\S/.test(line) || !line.trim())) continue;              // folded header or YAML block under it
+    block = false;
+    if (line.includes(REMOVED) || !credentialLine(line)) { out.push(line); continue; }
+    out.push(REMOVED); block = true;
     const bare = line.replace(/\\./g, "");                                          // escaped quotes do not open or close
     open = ((bare.match(/"/g) ?? []).length % 2 === 1) || ((bare.replace(/''/g, "").match(/'/g) ?? []).length % 2 === 1 && /[:=]\s*'/.test(bare));
   }
