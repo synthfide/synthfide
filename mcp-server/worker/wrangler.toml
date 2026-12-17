@@ -8,3 +8,8 @@ workers_dev = true
 
 [vars]
 SYNTHFIDE_API_BASE = "https://synthfide.com/mcp"
+
+# Lookup files (mcp-score/lookup.py) are deployed with the Worker as static assets: /data/find/*.json, /data/words/*.json.
+[assets]
+directory = "./assets"
+binding = "ASSETS"

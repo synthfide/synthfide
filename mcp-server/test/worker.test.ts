@@ -35,6 +35,19 @@ describe("remote MCP", () => {
   });
 });
 
+describe("lookup files from the Worker's own static assets", () => {
+  it("reads find/ and words/ through the ASSETS binding, never over the network", async () => {
+    const asked: string[] = [];
+    const ASSETS = { fetch: async (r: Request) => { asked.push(new URL(r.url).pathname); const m = /^\/data\/(find|words)\/([0-9a-f]{3})\.json$/.exec(new URL(r.url).pathname)!; return Response.json(SMALL[m[1]][m[2]] ?? (m[1] === "find" ? { k: {}, s: {} } : {})); } };
+    vi.resetModules();
+    const w = await import("../src/worker.js");
+    const r = await (await w.handle(new Request(`${H}/check?target=uvx%20bob-old`), { ASSETS })).json();
+    expect(r).toMatchObject({ status: "unscored", name: "io.github.bob/old" });
+    expect(asked.every((p) => p.startsWith("/data/"))).toBe(true);
+    expect(seen.filter((x) => x === undefined)).toHaveLength(0);
+  });
+});
+
 describe("plain HTTP", () => {
   it("GET /check works with anything an agent has", async () => {
     const r = await handle(new Request(`${H}/check?target=${encodeURIComponent("npx -y @alice/pg")}`));

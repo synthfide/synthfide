@@ -93,7 +93,7 @@ class Build(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             L.write_all(d, self.find, self.words)
             for sub in ("find", "words"):
-                self.assertEqual(len(os.listdir(os.path.join(d, "mcp", "api", sub))), L.SHARDS)
+                self.assertEqual(len(os.listdir(os.path.join(d, sub))), L.SHARDS)
 
 
 def small_fixture():
@@ -104,6 +104,19 @@ def small_fixture():
     names = {e["server"]["name"] for e in REG}
     find, words = L.build(REG + [srv(n, "", "fixture server") for n in scored if n not in names], scored)
     return {"find": find, "words": words}
+
+
+class Stars(unittest.TestCase):
+    def test_reads_repository_stars_from_the_signals_file(self):
+        """signals.json keeps GitHub data under "github" (a first draft read "gh" and silently got no stars)."""
+        with tempfile.TemporaryDirectory() as d:
+            reg, idx, sig = (os.path.join(d, n) for n in ("r.json", "i.json", "s.json"))
+            json.dump([srv("io.github.a/x", "", "postgres"), srv("io.github.b/y", "", "postgres")], open(reg, "w"))
+            json.dump({"fields": ["name", "title", "score", "passed", "total"], "servers": []}, open(idx, "w"))
+            json.dump({"io.github.b/y": {"github": {"stars": 50}}}, open(sig, "w"))
+            L.main(reg, idx, os.path.join(d, "out"), sig)
+            words = json.load(open(os.path.join(d, "out", "words", L.shard("w:postgres") + ".json")))
+            self.assertEqual([p[0] for p in words["postgres"]], ["io.github.b/y", "io.github.a/x"])
 
 
 class SharedFixture(unittest.TestCase):

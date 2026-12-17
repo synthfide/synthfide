@@ -4,6 +4,8 @@
 import { parseTarget, redact, shard, words } from "./lookup.js";
 
 export const DEFAULT_BASE = "https://synthfide.com/mcp";
+/** The remote endpoint's lookup files; empty until it is deployed (then every lookup falls back to names and the index). */
+export const DEFAULT_LOOKUP = "";
 export const LABELS: Record<string, [string, string]> = {
   namespace: ["Publisher namespace verified by the MCP Registry", "发布命名空间已通过 MCP Registry 验证"],
   source_link: ["Source or homepage link listed", "列出了源码或主页链接"],
@@ -88,8 +90,12 @@ export class ScoreClient {
   private held = 0;
   private idx?: { at: number; p: Promise<Hay> };
 
-  constructor(base: string = DEFAULT_BASE, private readonly fetchFn: Fetch = (u, i) => fetch(u, i), private readonly ttlMs = 10 * 60_000) {
+  /** Where the lookup files (find/, words/) are: served by the remote endpoint, not by the score site. */
+  readonly lookupBase: string;
+
+  constructor(base: string = DEFAULT_BASE, private readonly fetchFn: Fetch = (u, i) => fetch(u, i), private readonly ttlMs = 10 * 60_000, lookupBase?: string) {
     this.base = base.replace(/\/+$/, "");
+    this.lookupBase = (lookupBase || DEFAULT_LOOKUP || `${this.base}/api`).replace(/\/+$/, "");
   }
 
   page(name: string) { return `${this.base}/s/${namePath(name)}/`; }
@@ -182,7 +188,7 @@ export class ScoreClient {
 
   /** One lookup shard; every shard exists once the lookup files are published, so a 404 means "not published yet". */
   private shard(dir: "find" | "words", key: string): Promise<any> {
-    return this.get(`${this.base}/api/${dir}/${shard(key)}.json`, "json", (v) => {
+    return this.get(`${this.lookupBase}/${dir}/${shard(key)}.json`, "json", (v) => {
       if (!v || typeof v !== "object" || (dir === "find" && (typeof v.k !== "object" || typeof v.s !== "object"))) throw new Error("the lookup data is malformed");
       return v;
     });

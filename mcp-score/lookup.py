@@ -185,7 +185,7 @@ def build(reg, scored, stars=None):
 
 def write_all(out, fshards, wshards):
     for sub, shards in (("find", fshards), ("words", wshards)):
-        d = os.path.join(out, "mcp", "api", sub)
+        d = os.path.join(out, sub)
         os.makedirs(d, exist_ok=True)
         for i in range(SHARDS):  # every shard exists, so a missing file always means a problem, never "no match"
             sh = format(i, "03x")
@@ -193,15 +193,15 @@ def write_all(out, fshards, wshards):
                 json.dump(shards.get(sh, {"k": {}, "s": {}} if sub == "find" else {}), f, ensure_ascii=False, separators=(",", ":"))
 
 
-def main(reg_path, out, sig_path=None):
+def main(reg_path, idx_path, out, sig_path=None):
     reg = json.load(open(reg_path, encoding="utf-8"))
-    idx = json.load(open(os.path.join(out, "mcp", "api", "index.json"), encoding="utf-8"))
+    idx = json.load(open(idx_path, encoding="utf-8"))
     fields = idx["fields"]
     scored = {row[fields.index("name")]: row[fields.index("score")] for row in idx["servers"]}
     stars = {}
     if sig_path and os.path.exists(sig_path):
         for n, g in json.load(open(sig_path, encoding="utf-8")).items():
-            v = (g.get("gh") or {}).get("stars") if isinstance(g, dict) and isinstance(g.get("gh"), dict) else None
+            v = (g.get("github") or {}).get("stars") if isinstance(g, dict) and isinstance(g.get("github"), dict) else None
             if isinstance(v, int):
                 stars[n] = v
     fshards, wshards = build(reg, scored, stars)
@@ -212,4 +212,4 @@ def main(reg_path, out, sig_path=None):
 
 if __name__ == "__main__":
     a = sys.argv
-    main(a[1], a[2], a[3] if len(a) > 3 else None)
+    main(a[1], a[2], a[3], a[4] if len(a) > 4 else None)

@@ -6,14 +6,19 @@ import { ScoreClient } from "./data.js";
 import { createServer } from "./server.js";
 import { checkResult, locateTarget, SERVER_VERSION } from "./tools.js";
 
-type Env = { SYNTHFIDE_API_BASE?: string };
+type Env = { SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> } };
+const LOOKUP = "https://lookup.assets/data"; // read from this Worker's own static assets (published as /data/...)
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, mcp-session-id, mcp-protocol-version, authorization", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS", "access-control-expose-headers": "mcp-session-id" };
 const SITE = "https://synthfide.com/mcp/";
 
 // One client per isolate: its cache serves every request this isolate handles. Data is also kept in the edge cache.
 let client: ScoreClient | undefined;
-const edgeFetch = (u: string, init?: RequestInit) => fetch(u, { ...init, cf: { cacheTtl: 600, cacheEverything: true } } as RequestInit);
-function scores(env: Env) { return (client ??= new ScoreClient(env.SYNTHFIDE_API_BASE || undefined, edgeFetch)); }
+function scores(env: Env) {
+  const get = (u: string, init?: RequestInit) => u.startsWith(LOOKUP + "/") && env.ASSETS
+    ? env.ASSETS.fetch(new Request("https://assets.local" + u.slice("https://lookup.assets".length)))
+    : fetch(u, { ...init, cf: { cacheTtl: 600, cacheEverything: true } } as RequestInit);
+  return (client ??= new ScoreClient(env.SYNTHFIDE_API_BASE || undefined, get, undefined, env.ASSETS ? LOOKUP : undefined));
+}
 
 // no-store: an answer echoes the (redacted) query, which no shared cache should keep
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...CORS } });
@@ -25,6 +30,7 @@ function about(origin: string) {
     mcp: `${origin}/mcp`,
     check: `${origin}/check?target=<Registry name, install command, package, GitHub URL or remote URL>&lang=en|zh`,
     search: `${origin}/search?q=<words>&limit=10`,
+    data: `${origin}/data/find/<shard>.json, ${origin}/data/words/<shard>.json (static lookup files)`,
     docs: SITE, npm: "synthfide-mcp",
     note: "Free, no sign-up, read-only. The score measures public, verifiable project information; it is not a security audit.",
   };

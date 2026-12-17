@@ -1,12 +1,20 @@
 name: MCP remote endpoint
 
-# Deploys the no-install remote MCP endpoint (mcp-server/src/worker.ts) to Cloudflare Workers, after the tests pass,
-# then calls the live endpoint once to prove it answers. Skipped until the two Cloudflare secrets exist.
+# Deploys the no-install remote endpoint (mcp-server/src/worker.ts) to Cloudflare Workers with today's lookup files
+# (mcp-score/lookup.py) as static assets, after the tests pass, then calls the live endpoint to prove it answers.
+# Runs after every daily score build, on code changes and by hand. Skipped until the two Cloudflare secrets exist.
 on:
   workflow_dispatch:
+  workflow_run:
+    workflows: ["MCP Transparency Score"]
+    types: [completed]
+    branches: [main]
   push:
     branches: [main]
-    paths: ["mcp-server/**", ".github/workflows/mcp-worker.yml"]
+    paths: ["mcp-server/**", "mcp-score/lookup.py", ".github/workflows/mcp-worker.yml"]
+
+permissions:
+  contents: read
 
 concurrency:
   group: mcp-worker
@@ -14,6 +22,7 @@ concurrency:
 
 jobs:
   deploy:
+    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     env:
       HAS_CF: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
@@ -22,9 +31,29 @@ jobs:
       - uses: actions/setup-node@v5
         with:
           node-version: 22
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
       - name: Tests
-        working-directory: mcp-server
-        run: npm ci && npm test
+        run: |
+          (cd mcp-server && npm ci && npm test)
+          (cd mcp-score && python -m unittest tests.test_lookup)
+      - name: Repository stars from the last scan (optional, only orders ties)
+        uses: actions/cache/restore@v4
+        with:
+          path: mcp-score/data/signals.json
+          key: mcp-signals-none
+          restore-keys: mcp-signals-
+      - name: Build lookup files
+        run: |
+          cd mcp-score && mkdir -p data
+          python scan.py registry data/registry.json
+          curl -sf https://synthfide.com/mcp/api/index.json -o data/index.json
+          rm -rf ../mcp-server/worker/assets/data
+          python lookup.py data/registry.json data/index.json ../mcp-server/worker/assets/data data/signals.json
+          test "$(ls ../mcp-server/worker/assets/data/find | wc -l)" -eq 1024
+          test "$(ls ../mcp-server/worker/assets/data/words | wc -l)" -eq 1024
+          du -sh ../mcp-server/worker/assets/data
       - name: Deploy
         if: env.HAS_CF == 'true'
         id: deploy
@@ -44,12 +73,18 @@ jobs:
           URL: ${{ steps.deploy.outputs.url }}
         run: |
           set -e
-          sleep 5
-          curl -sf "$URL/" | tee /dev/stderr | grep -q '"mcp"'
-          curl -sf "$URL/check?target=com.notion/mcp" | tee /dev/stderr | grep -q '"name":"com.notion/mcp"'
-          curl -sf -X POST "$URL/mcp" -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
+          sleep 10
+          get() { curl -sf --retry 3 --retry-delay 5 "$@"; }
+          get "$URL/" | grep -q '"mcp"'
+          # every kind of input an agent may have, answered from today's files
+          get "$URL/check?target=io.github.github/github-mcp-server" | grep -q '"name":"io.github.github/github-mcp-server"'
+          get "$URL/check?target=https%3A%2F%2Fgithub.com%2Fgithub%2Fgithub-mcp-server" | grep -q '"name":"io.github.github/github-mcp-server"'
+          get "$URL/check?target=https%3A%2F%2Fmcp.notion.com%2Fmcp" | grep -q '"name":"com.notion/mcp"'
+          get "$URL/check?target=npx%20-y%20synthfide-mcp" | grep -q '"name":"io.github.synthfide/synthfide-mcp"'
+          get "$URL/search?q=postgres" | grep -q '"results":\[{'
+          get -X POST "$URL/mcp" -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
             -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -q '"check_mcp"'
           echo "Remote MCP endpoint: $URL/mcp" >> "$GITHUB_STEP_SUMMARY"
       - name: Not deployed
         if: env.HAS_CF != 'true'
-        run: echo "CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID are not set; tests passed, nothing deployed." >> "$GITHUB_STEP_SUMMARY"
+        run: echo "CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID are not set; tests passed and lookup files built, nothing deployed." >> "$GITHUB_STEP_SUMMARY"
