@@ -49,6 +49,7 @@ describe("scrub", () => {
     expect(scrub("before\npassword: |\n  twoXYZ\nafter")).toBe(`before\n${R}\nafter`);
     expect(scrub("before\npassword: |\n  first\n\n  twoXYZ\nafter")).toBe(`before\n${R}\nafter`);
     expect(scrub('before\npassword="first\nit\'s still secret\nDemo123\n"\nafter')).toBe(`before\n${R}\nafter`);
+    expect(scrub("before\npassword: 'it's\nsecretPart'\nafter")).toBe(`before\n${R}\nafter`);
     expect(scrub("before\nAuthorization: Bearer\n twoXYZ\nafter")).toBe(`before\n${R}\nafter`);
     // a private key block goes whole, its short last line too
     expect(scrub("secret=-----BEGIN PRIVATE KEY-----\nBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\nYWJjZA==\n-----END PRIVATE KEY-----\nok")).not.toMatch(/YWJjZA|BBBB|PRIVATE/);
@@ -66,7 +67,7 @@ describe("scrub", () => {
       ["mail alice%40example.com", "mail [email]"], ["released 2026-12-17, v1.2.3, 12 of 30 checks", "released 2026-12-17, v1.2.3, 12 of 30 checks"]]) expect(scrub(i)).toBe(o);
   });
   it("keeps ordinary sentences about tokens, keys and basic features", () => {
-    for (const t of ["basic search misses token limits", "Basic Settings page", "Token Usage is shown twice", "it's a bypass: the keyboard shortcut", "The pin icon is blurry", "the token count is wrong for this key", "API key setup docs are unclear", "Session pages load slowly"])
+    for (const t of ["basic search misses token limits", "Basic Settings page", "Token Usage is shown twice", "it's a bypass: the keyboard shortcut", "The pin icon is blurry", "The token is missing after login.", "密码是错的，登录不了", "my password was rejected", "the token count is wrong for this key", "API key setup docs are unclear", "Session pages load slowly"])
       expect(scrub(t)).toBe(t);
   });
   it("gives the same result when run twice", () => {

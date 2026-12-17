@@ -60,8 +60,8 @@ const OTHER_LINES = [
   /\b(?:bearer|digest|apikey)\s+\S{6,}/i,
   /\b[A-Z0-9_]*(?:PASSWORD|PASSWD|PWD|SECRET|TOKEN|KEY|CREDENTIALS?)[A-Z0-9_]*\s*=/,          // environment variables
   /\b[a-z]+(?:[A-Z][a-z]*)*(?:Key|Secret|Token|Password|Passwd|Credentials?)(?:[A-Z][a-z]*)*["'\\\]\s]*[:=]/, // accessKeyId=, secretAccessKey:
-  /(?:密码|口令|密钥|私钥|助记词|验证码|令牌|动态码)\s*(?:[:：=]|是|为)/,
-  /\b(?:password|passcode|passphrase|pin|otp|token|api key|secret)\s+(?:is|was|=)\s+\S/i,             // "my password is …"
+  /(?:密码|口令|密钥|私钥|助记词|验证码|令牌|动态码)\s*(?:[:：=]|(?:是|为)\s*[\x21-\x7e]{4,})/,              // 密码：…, 密码是 Demo123 (not 密码是错的)
+  new RegExp(String.raw`\b(?:${["password", "passcode", "passphrase", "pin", "otp", "token", "api key", "secret"].map(ci).join("|")})\s+(?:is|was|=)\s+["']?(?=\S*(?:\d|[a-z][A-Z]|[^\w\s"'.,!?]))\S{4,}`), // "my password is Demo123", not "the token is missing"
   /\b(?:mysql|mariadb|mongo\w*|psql|redis-cli)\b.*\s-(?:p\S|a\s+\S)/i,                                 // mysql -pX, redis-cli -a X
   /(?:^|\s)(?:-u|--user)[\s=]*[^\s:]+:\S/,                                                             // curl -u user:pass
 ];
@@ -80,7 +80,7 @@ function dropCredentialLines(text: string): string {
     block = false;
     if (line === REMOVED || !credentialLine(line)) { out.push(line); continue; }
     out.push(REMOVED); block = true;
-    const bare = line.replace(/\\./g, "");                                          // escaped quotes do not open or close
+    const bare = line.replace(/\\./g, "").replace(/(?<=\p{L})'(?=\p{L})/gu, "");    // escaped quotes and apostrophes (it's) do not count
     open = (bare.match(/"/g) ?? []).length % 2 === 1 ? '"' : (bare.replace(/''/g, "").match(/'/g) ?? []).length % 2 === 1 && /[:=]\s*'/.test(bare) ? "'" : "";
   }
   return out.join("\n");
