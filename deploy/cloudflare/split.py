@@ -18,7 +18,8 @@ import sys
 
 CAP = 19_000           # files per Worker (free plan limit 20,000, minus room)
 GROUP = 15_000         # files behind one route prefix before it is split further
-BULK = ("mcp/s/", "mcp/api/", "mcp/badge/", "mcp/card/en/", "mcp/card/zh/")  # directories of one file per server
+# directories of one file per server or agent: split over as many Workers as they need
+BULK = ("mcp/s/", "mcp/api/", "mcp/badge/", "mcp/card/en/", "mcp/card/zh/", "agents/a/", "agents/api/")
 PREFIX = "synthfide-site-"
 HEADERS = """/*
   Access-Control-Allow-Origin: *
@@ -125,11 +126,16 @@ def main(site, out, hosts, live=None):
             dst = os.path.join(pub, f)
             os.makedirs(os.path.dirname(dst), exist_ok=True)
             os.link(os.path.join(site, f), dst) if hasattr(os, "link") else shutil.copy(os.path.join(site, f), dst)
+        if os.path.exists(os.path.join(site, "404.html")):  # every Worker answers a missing page with the same page
+            dst = os.path.join(pub, "404.html")
+            if not os.path.exists(dst):
+                os.makedirs(pub, exist_ok=True)
+                shutil.copy(os.path.join(site, "404.html"), dst)
         with open(os.path.join(pub, "_headers"), "w") as fh:
             fh.write(HEADERS)
         with open(os.path.join(out, w, "wrangler.toml"), "w") as fh:
             fh.write(f'name = "{w}"\ncompatibility_date = "2026-12-01"\nworkers_dev = false\npreview_urls = false\n\n'
-                     '[assets]\ndirectory = "./public"\nhtml_handling = "auto-trailing-slash"\nnot_found_handling = "none"\n')
+                     '[assets]\ndirectory = "./public"\nhtml_handling = "auto-trailing-slash"\nnot_found_handling = "404-page"\n')
     pl = {"workers": names, "files": len(paths),
           "routes": [{"pattern": f"{h}/{pat}*", "worker": table[pat]} for h in hosts for pat in sorted(table)],
           "held": {w: len(held[w]) for w in names}}

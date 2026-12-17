@@ -7,3 +7,4 @@
 .rules td.c{text-align:center}
 #alist td:not(:first-child){text-align:center}
 @media(max-width:900px){.grid5{grid-template-columns:1fr 1fr}}
+@media(max-width:700px){.rules{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}}  /* wide tables scroll on phones instead of zooming the page out */
