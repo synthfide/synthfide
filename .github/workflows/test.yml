@@ -10,6 +10,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0  # the bug replay reads the code as it was before each fix
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -18,6 +20,14 @@ jobs:
       - name: MCP server tests
         working-directory: mcp-server
         run: npm ci && npm test
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Agent profile tests
+        working-directory: agents
+        run: pip install -q -r requirements.txt && python -m unittest discover -s tests -v
+      - name: Every fixed bug is caught by its tests on the code before the fix
+        run: python agents/tests/replay.py
 
   # npm publish runs the tests (prepublishOnly), and releases are published from Windows.
   mcp-server-windows:

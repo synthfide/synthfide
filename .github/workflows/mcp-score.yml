@@ -29,7 +29,69 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # Agent profiles (synthfide.com/agents). A job of its own: if it fails or runs slow, the MCP score below
+  # still builds and deploys, with the last good agent profiles.
+  agents:
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 90
+    env:
+      DRY: ${{ github.event_name == 'workflow_dispatch' && !inputs.deploy }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Test
+        run: |
+          pip install -q -r agents/requirements.txt
+          (cd mcp-server && npm ci --ignore-scripts --no-audit --no-fund)  # the TypeScript parser the gate-3 tests read with
+          python -m unittest discover -s agents/tests
+      - name: Restore agent signals
+        uses: actions/cache/restore@v4
+        with:
+          path: agents/data/agents.json
+          key: agent-signals-${{ github.run_id }}
+          restore-keys: agent-signals-
+      - name: Scan public agent cards (time-boxed)
+        working-directory: agents
+        run: |
+          mkdir -p data ../mcp-score/data
+          curl -sfL https://publicsuffix.org/list/public_suffix_list.dat -o /tmp/psl.dat || rm -f /tmp/psl.dat
+          (cd ../mcp-score && python scan.py registry data/registry.json)
+          python agent_scan.py hosts ../mcp-score/data/registry.json seeds.txt data/hosts.json --psl /tmp/psl.dat
+          python agent_scan.py signals data/hosts.json data/agents.json --budget-minutes ${{ (github.event_name == 'push' && '10') || '45' }} --psl /tmp/psl.dat
+      - name: Save agent signals
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: agents/data/agents.json
+          key: agent-signals-${{ github.run_id }}
+      - name: Record agent identity history (kept on the mcp-data branch)
+        run: |
+          cards=$(python -c "import json;print(sum(1 for s in json.load(open('agents/data/agents.json')).values() if s.get('card')))")
+          [ "$cards" -gt 0 ] || { echo "no agent cards in this scan: history not extended"; exit 1; }
+          git ls-remote --exit-code --heads origin mcp-data >/dev/null || { echo "no mcp-data branch yet"; exit 1; }
+          git fetch origin mcp-data:mcp-data && git worktree add ledger mcp-data
+          python agents/agent_history.py ledger/agents/history agents/data/agents.json --psl /tmp/psl.dat
+          python agents/agent_history.py verify ledger/agents/history
+          cd ledger
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add agents
+          git diff --cached --quiet || git commit -qm "Agent history $(date -u +%F)"
+          [ "$DRY" = "true" ] || git push -q origin mcp-data
+      - name: Build agent profiles
+        run: python agents/agent_build.py agents/data/agents.json _agents --history ledger/agents/history --psl /tmp/psl.dat
+      - name: Save agent profiles for the site build
+        uses: actions/cache/save@v4
+        with:
+          path: _agents
+          key: agents-site-${{ github.run_id }}
+
   scan:
+    needs: agents
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     env:
       # A manual run with deploy unticked is a dry run: nothing is published or written to mcp-data.
@@ -111,8 +173,20 @@ jobs:
       - name: Build site
         run: |
           mkdir -p _site
-          rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' ./ _site/
+          rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' --exclude /agents ./ _site/
           python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims ledger/claims.json --cards /tmp/cards --history ledger/history
+      - name: Restore agent profiles (built by the agents job, or the last good build)
+        continue-on-error: true
+        uses: actions/cache/restore@v4
+        with:
+          path: _agents
+          key: agents-site-${{ github.run_id }}
+          restore-keys: agents-site-
+      - name: Add agent profiles to the site
+        continue-on-error: true
+        run: |
+          # a restored build is copied only when it is complete; a partial one never reaches the site
+          if [ -d _agents/agents ] && python agents/site_check.py _agents; then cp -r _agents/agents _site/; else echo "no complete agent profiles: none added"; fi
       - name: Render score cards
         run: |
           sudo apt-get install -y -q fonts-noto-cjk fonts-noto-core libraqm0 libfribidi0 >/dev/null

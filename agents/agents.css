@@ -1,0 +1,9 @@
+.pill2{display:inline-block;font:500 12px 'Geist Mono',monospace;border-radius:99px;padding:3px 10px;white-space:nowrap}
+.pill2.ok{background:#DCFCE7;color:#15803D}.pill2.no{background:#EEF2F7;color:#64748B}.pill2.na{background:#F1F5F9;color:#94A3B8}
+.grid5{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin-bottom:28px}
+.grid5 .card p{margin:6px 0 0;font-size:14px;line-height:1.6}
+.grid5 .card p.bignum{font:600 40px/1 'Geist',sans-serif;margin:10px 0 4px!important}.grid5 .card p.bignum small{font-size:15px;color:var(--mute)}
+.rules td.ev{text-align:left;font:12.5px 'Geist Mono',monospace;color:var(--mute);word-break:break-all;max-width:360px}
+.rules td.c{text-align:center}
+#alist td:not(:first-child){text-align:center}
+@media(max-width:900px){.grid5{grid-template-columns:1fr 1fr}}

@@ -24,7 +24,11 @@ def T(en, zh):
     return f'<span lang="en">{en}</span><span lang="zh-CN">{zh}</span>'
 
 
-def page(title, desc, body, root, canonical, og_image=None):
+def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None, css=()):
+    """The site's page frame. nav, foot and css let other sections (synthfide.com/agents) share it."""
+    nav = nav or f'<a href="{root}mcp/">{T("MCP scores", "MCP 透明度分")}</a><a href="{root}mcp/#how">{T("How scoring works", "评分规则")}</a><a href="https://github.com/synthfide/synthfide/tree/main/mcp-score">GitHub</a>'
+    foot = foot or f'{T("Based on publicly verifiable project information from the official MCP Registry, GitHub, npm, PyPI and GHCR. This score is not a security audit, endorsement or guarantee of reliability.", "依据官方 MCP Registry、GitHub、npm、PyPI、GHCR 上可公开核验的项目信息。本分数不是安全审计、背书或可靠性保证。")} · <a href="{root}mcp/#how">{T("Rules", "规则")} v{S.RULES_VERSION}</a>'
+    extra = "".join(f'\n<link rel="stylesheet" href="{root}{c}">' for c in css)
     return f'''<!DOCTYPE html>
 <html lang="en" data-lang="en">
 <head>
@@ -32,15 +36,15 @@ def page(title, desc, body, root, canonical, og_image=None):
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{escape(title)}</title>
 <meta name="description" content="{escape(desc)}">
-<link rel="canonical" href="{canonical}">
+<link rel="canonical" href="{escape(canonical)}">
 <link rel="stylesheet" href="{root}assets/site.css">
-<link rel="stylesheet" href="{root}mcp/mcp.css">
+<link rel="stylesheet" href="{root}mcp/mcp.css">{extra}
 <link rel="icon" type="image/svg+xml" href="{root}assets/favicon.svg">
 <meta name="theme-color" content="#F6F9FF">
 <meta property="og:title" content="{escape(title)}">
 <meta property="og:description" content="{escape(desc)}">
 <meta property="og:image" content="{og_image or SITE + '/assets/og-image.png'}">
-<meta property="og:url" content="{canonical}">
+<meta property="og:url" content="{escape(canonical)}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@synthfide">
 <script>(function(){{var q=new URLSearchParams(location.search).get("lang");var l=q||localStorage.getItem("sf-lang")||((navigator.language||"").toLowerCase().indexOf("zh")===0?"zh-CN":"en");if(l==="zh")l="zh-CN";document.documentElement.setAttribute("data-lang",l);document.documentElement.lang=l;}})();</script>
@@ -48,11 +52,11 @@ def page(title, desc, body, root, canonical, og_image=None):
 <body>
 <div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 <div class="wrap">
-<header><a class="logo" href="{root}" aria-label="Synthfide home"><img class="mark" src="{root}assets/favicon.svg" alt="" width="30" height="30"><span class="word">synthfide</span></a><div class="right"><nav aria-label="Main"><a href="{root}mcp/">{T("MCP scores", "MCP 透明度分")}</a><a href="{root}mcp/#how">{T("How scoring works", "评分规则")}</a><a href="https://github.com/synthfide/synthfide/tree/main/mcp-score">GitHub</a></nav><div class="lang" role="group" aria-label="Language"><button type="button" data-set-lang="en">EN</button><button type="button" data-set-lang="zh-CN">中文</button></div></div></header>
+<header><a class="logo" href="{root}" aria-label="Synthfide home"><img class="mark" src="{root}assets/favicon.svg" alt="" width="30" height="30"><span class="word">synthfide</span></a><div class="right"><nav aria-label="Main">{nav}</nav><div class="lang" role="group" aria-label="Language"><button type="button" data-set-lang="en">EN</button><button type="button" data-set-lang="zh-CN">中文</button></div></div></header>
 <main id="main">
 {body}
 </main>
-<footer class="mfoot">{T("Based on publicly verifiable project information from the official MCP Registry, GitHub, npm, PyPI and GHCR. This score is not a security audit, endorsement or guarantee of reliability.", "依据官方 MCP Registry、GitHub、npm、PyPI、GHCR 上可公开核验的项目信息。本分数不是安全审计、背书或可靠性保证。")} · <a href="{root}mcp/#how">{T("Rules", "规则")} v{S.RULES_VERSION}</a></footer>
+<footer class="mfoot">{foot}</footer>
 </div>
 <script src="{root}mcp/mcp.js"></script>
 </body>

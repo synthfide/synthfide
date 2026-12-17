@@ -1,0 +1,47 @@
+name: Agent profiles dry run
+
+# Runs the agent scan and build from this branch on real public data. Nothing is published and nothing
+# is written to the mcp-data branch; the profiles and a summary are kept as a run artifact.
+on:
+  push:
+    branches: [claude/project-thread-bepgs1]
+    paths: ["agents/**", ".github/workflows/agents-dryrun.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  dryrun:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Tests
+        run: |
+          pip install -q -r agents/requirements.txt
+          (cd mcp-server && npm ci --ignore-scripts --no-audit --no-fund)  # the TypeScript parser the gate-3 tests read with
+          python -m unittest discover -s agents/tests
+      - name: Scan
+        working-directory: agents
+        run: |
+          mkdir -p data ../mcp-score/data
+          curl -sfL https://publicsuffix.org/list/public_suffix_list.dat -o /tmp/psl.dat || rm -f /tmp/psl.dat
+          (cd ../mcp-score && python scan.py registry data/registry.json)
+          python agent_scan.py hosts ../mcp-score/data/registry.json seeds.txt data/hosts.json --psl /tmp/psl.dat
+          python agent_scan.py signals data/hosts.json data/agents.json --budget-minutes 75 --psl /tmp/psl.dat
+          mkdir -p /tmp/out && cp data/agents.json data/hosts.json data/scan_stats.json /tmp/out/
+      - name: History and build
+        run: |
+          python agents/agent_history.py /tmp/hist agents/data/agents.json --psl /tmp/psl.dat
+          python agents/agent_history.py verify /tmp/hist
+          python agents/agent_build.py agents/data/agents.json /tmp/out --history /tmp/hist --psl /tmp/psl.dat
+          python agents/stats.py agents/data/agents.json /tmp/out/agents/api/index.json | tee /tmp/out/summary.md
+      - uses: actions/upload-artifact@v4
+        if: ${{ !cancelled() }}  # the scan data is kept even when the build step fails
+        with:
+          name: agent-profiles
+          path: /tmp/out

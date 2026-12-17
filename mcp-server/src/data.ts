@@ -3,6 +3,8 @@
 // 读取 synthfide.com 上公开的透明度分静态数据；同一地址在有效期内只请求一次，并发请求合并。
 import { echoOf, parseTarget, shard, trimWs, words } from "./lookup.js";
 
+import type { AgentProfile } from "./agents.js";
+
 export const DEFAULT_BASE = "https://synthfide.com/mcp";
 /** The remote endpoint's lookup files; empty until it is deployed (then every lookup falls back to names and the index). */
 export const DEFAULT_LOOKUP = "";
@@ -141,6 +143,22 @@ export class ScoreClient {
       () => this.drop(url, slot)); // failures are retried on the next call; an old failure never removes a newer entry
     this.trim();
     return slot.p as Promise<T>;
+  }
+
+  /** Agent profiles live next to the MCP data: https://synthfide.com/agents/api/<id>.json */
+  get agentsBase() { return new URL(this.base).origin + "/agents"; }
+
+  /** The profile for exactly this id, or null when there is none. The URL must stay under /agents/api/ and the profile must name this id. */
+  async agent(id: string): Promise<AgentProfile | null> {
+    const api = `${this.agentsBase}/api/`;
+    const url = new URL(`${api}${id.split("/").map(encodeURIComponent).join("/")}.json`);
+    if (url.origin !== new URL(api).origin || !url.pathname.startsWith(new URL(api).pathname) || url.search || url.hash) throw new Error("invalid agent id");
+    try {
+      return await this.get(url.href, "json", (r) => {
+        if (!r || typeof r !== "object" || r.id !== id) throw new Error(`agent data for ${id} names another agent`);
+        return r as AgentProfile;
+      });
+    } catch (e) { if (e instanceof NotFound) return null; throw e; }
   }
 
   /** A server's report. The JSON must be about the server that was asked for. */

@@ -1,0 +1,1572 @@
+[
+{
+"id": "D1",
+"found": "build",
+"bug": "JCS wrote 0.000001 as 1e-06",
+"tests": [
+"Canonical.test_rfc8785_examples",
+"Review2.test_numbers_are_read_as_doubles"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_card.py",
+"return rfc8785.dumps(_doubles(v)).decode(\"utf-8\")",
+"return json.dumps(v, sort_keys=True, separators=(\",\", \":\"), ensure_ascii=False)"
+]
+]
+}
+},
+{
+"id": "D2",
+"found": "build",
+"bug": "a '{' in a tip crashed str.format",
+"tests": [
+"Regressions.test_tips_with_braces_do_not_break"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_score.py",
+"\"en\": en.replace(\"{x}\", \", \".join(miss[:5])), \"zh\": zh.replace(\"{x}\", \"、\".join(miss[:5]))",
+"\"en\": en.format(x=\", \".join(miss[:5])), \"zh\": zh.format(x=\"、\".join(miss[:5]))"
+]
+],
+"crash": [
+"KeyError",
+"tips_for"
+]
+}
+},
+{
+"id": "D3",
+"found": "build",
+"bug": "provider_site counted when the card has no provider website",
+"tests": [
+"Scoring.test_full_marks",
+"Scoring.test_provider_elsewhere",
+"Scoring.test_no_provider_website_is_not_applicable"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_score.py",
+"st[\"provider_site\"] = NA if not ph else",
+"st[\"provider_site\"] = FAIL if not ph else"
+]
+]
+}
+},
+{
+"id": "D4",
+"found": "build",
+"bug": "Python and TypeScript ids differed (%20, '..')",
+"tests": [
+"Ids.test_agent_id_shared_vectors",
+"ts:matches the site build on every shared case"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_card.py",
+"out.append(ch if ch in UNRESERVED else \"%\" + h.upper())",
+"out.append(ch)"
+]
+]
+}
+},
+{
+"id": "D5",
+"found": "build",
+"bug": "due() read UTC times as local time (time.mktime)",
+"tests": [
+"Regressions.test_due_reads_times_as_utc"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_scan.py",
+"age = t - calendar.timegm(time.strptime(at, \"%Y-%m-%dT%H:%M:%SZ\"))",
+"age = t - time.mktime(time.strptime(at, \"%Y-%m-%dT%H:%M:%SZ\"))"
+]
+]
+}
+},
+{
+"id": "D6",
+"found": "build",
+"bug": "agent modules named like mcp-score modules shadowed them",
+"tests": [
+"Regressions.test_agent_modules_never_shadow_mcp_modules"
+],
+"replay": {
+"add": [
+[
+"agents/history.py",
+"from agent_history import *  # noqa\n"
+]
+]
+}
+},
+{
+"id": "D7",
+"found": "build",
+"bug": "identity values and event names showed in English on Chinese pages",
+"tests": [
+"Regressions.test_profile_values_are_shown_in_both_languages"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_build.py",
+"return T(*WORD.get(v, (escape(str(v)), escape(str(v)))))",
+"return WORD.get(v, (escape(str(v)),))[0]"
+]
+]
+}
+},
+{
+"id": "R1-01",
+"found": "review 1",
+"bug": "a card URL fell back to the host's profile",
+"tests": [
+"ts:never uses the site profile for another card on the same host",
+"ts:a domain means its site; a card URL means exactly that card"
+],
+"replay": {
+"before": "221f0b4"
+}
+},
+{
+"id": "R1-02",
+"found": "review 1",
+"bug": "payee matched across networks or without a network",
+"tests": [
+"ts:a payee without a network is never matched",
+"ts:a payee not on the verified list is a mismatch, even when everything else is fine",
+"ts:only eip155 addresses change case; the network never does; bad input is null"
+],
+"replay": {
+"before": "221f0b4"
+}
+},
+{
+"id": "R1-03",
+"found": "review 1",
+"bug": "one claim file's payees were shared by every agent it listed",
+"tests": [
+"Review2.test_payees_belong_to_one_agent"
+],
+"replay": {
+"before": "221f0b4"
+}
+},
+{
+"id": "R1-04",
+"found": "review 1",
+"bug": "a failing agent step could block the MCP score deploy",
+"tests": [
+"Regressions.test_daily_job_keeps_the_mcp_score_independent"
+],
+"replay": {
+"mutate": [
+[
+".github/workflows/mcp-score.yml",
+"    runs-on: ubuntu-latest\n    continue-on-error: true\n    timeout-minutes: 90",
+"    runs-on: ubuntu-latest\n    timeout-minutes: 90"
+]
+]
+}
+},
+{
+"id": "R1-05",
+"found": "review 1",
+"bug": "a malformed public card could stop the whole run",
+"tests": [
+"Discovery.test_strange_cards_are_refused_not_crashing",
+"Review5.test_record_that_fails_to_build_is_kept_not_removed"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_history.py",
+"        except Exception as e:  # one malformed record never stops the day's history",
+"        except ValueError as e:  # one malformed record never stops the day's history"
+],
+[
+"agents/agent_scan.py",
+"    except Exception as e:  # one strange site never stops the scan",
+"    except ValueError as e:  # one strange site never stops the scan"
+]
+]
+}
+},
+{
+"id": "R1-06",
+"found": "review 1",
+"bug": "a same-day change was shown as old",
+"tests": [
+"Build.test_change_not_yet_in_history_is_dated_today",
+"Build.test_profile_exposes_current_since_and_unrecorded_changes"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_build.py",
+"    else:\n        lc.update(unrecorded(idr, last, today))\n",
+"    else:\n        pass\n"
+]
+]
+}
+},
+{
+"id": "R1-07",
+"found": "review 1",
+"bug": "different card URLs could share an id and its claim",
+"tests": [
+"ts:different card URLs never share an id",
+"Review3.test_one_record_per_id"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_card.py",
+"i = agent_id(s.get(\"url\")) if isinstance(s, dict) and s.get(\"card\") else None",
+"i = (s.get(\"id\") or agent_id(s.get(\"url\"))) if isinstance(s, dict) and s.get(\"card\") else None"
+],
+[
+"mcp-server/src/agents.ts",
+"parts[parts.length - 1] += \"~\" + createHash(\"sha256\").update(raw, \"utf8\").digest(\"hex\").slice(0, 10);",
+"parts[parts.length - 1] += \"\";"
+]
+]
+}
+},
+{
+"id": "R1-09",
+"found": "review 1",
+"bug": "an id could write or read outside its folder",
+"tests": [
+"Regressions.test_build_never_writes_outside_its_folders",
+"ts:reads only synthfide.com and puts the status first"
+],
+"replay": {
+"mutate": [
+[
+"agents/site_check.py",
+"ID_RE = re.compile(r\"^(?!.*(^|/)\\.\\.?(/|$))[a-z0-9-]+(\\.[a-z0-9-]+)+(/[A-Za-z0-9._~-]+)*$\")",
+"ID_RE = re.compile(r\"^.+$\")"
+]
+]
+}
+},
+{
+"id": "R1-10",
+"found": "review 1",
+"bug": "JWS accepted keys that do not fit the algorithm, and unknown header parameters",
+"tests": [
+"Review2.test_jws_alg_and_key_must_agree",
+"Review2.test_unknown_header_parameters_refused"
+],
+"replay": {
+"before": "221f0b4"
+}
+},
+{
+"id": "R1-11",
+"found": "review 1",
+"bug": "large integers were not canonicalized as JavaScript reads them",
+"tests": [
+"Review2.test_numbers_are_read_as_doubles"
+],
+"replay": {
+"before": "221f0b4"
+}
+},
+{
+"id": "R1-12",
+"found": "review 1",
+"bug": "keys and claim files could come through redirects or other sites",
+"tests": [
+"Discovery.test_claim_files_never_follow_redirects",
+"Review2.test_same_site_needs_real_hosts",
+"Signatures.test_key_from_another_site_never_counts"
+],
+"replay": {
+"before": "221f0b4"
+}
+},
+{
+"id": "R1-13",
+"found": "review 1",
+"bug": "a card that came back kept its old age",
+"tests": [
+"Review2.test_reappearing_agent_is_compared_with_its_last_record",
+"ts:a card that came back is new again and watched"
+],
+"replay": {
+"before": "221f0b4"
+}
+},
+{
+"id": "R1-14",
+"found": "review 1",
+"bug": "missing evidence could still give no_known_issue",
+"tests": [
+"ts:future, unsigned-key, format and history gaps",
+"ts:strict actions need complete format checks and real dates"
+],
+"replay": {
+"before": "221f0b4"
+}
+},
+{
+"id": "R1-15",
+"found": "review 1",
+"bug": "only the first card per host was kept; changed seeds were not rechecked",
+"tests": [
+"Discovery.test_hosts_from_registry_and_seeds",
+"Discovery.test_changed_seed_inputs_are_rechecked_at_once"
+],
+"replay": {
+"before": "221f0b4"
+}
+},
+{
+"id": "R1-16",
+"found": "review 1",
+"bug": "network trouble and rate limits read as 'card removed'",
+"tests": [
+"Attribution.test_trouble_and_rate_limits_never_remove_a_card"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_scan.py",
+"miss = s[\"status\"] == 404  # an invalid card",
+"miss = not s.get(\"card\")  # an invalid card"
+]
+]
+}
+},
+{
+"id": "R1-17",
+"found": "review 1",
+"bug": "availability counted carried-over days",
+"tests": [
+"Attribution.test_a_carried_over_day_is_not_an_observation"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_history.py",
+"            if (r.get(\"attempted_at\") or r.get(\"checked_at\") or \"\")[:10] != d:\n                continue  # not checked that day",
+"            if False:\n                continue  # not checked that day"
+]
+]
+}
+},
+{
+"id": "R1-18",
+"found": "review 1",
+"bug": "an unverifiable value was recorded as a change",
+"tests": [
+"Review2.test_undetermined_values_are_not_changes"
+],
+"replay": {
+"before": "221f0b4"
+}
+},
+{
+"id": "R1-19",
+"found": "review 1",
+"bug": "payees and endpoints were truncated",
+"tests": [
+"Regressions.test_endpoints_and_payees_are_never_truncated"
+],
+"replay": {
+"before": "221f0b4"
+}
+},
+{
+"id": "R1-20",
+"found": "review 1",
+"bug": "a history that no longer verifies could be extended",
+"tests": [
+"Review2.test_broken_history_is_never_extended"
+],
+"replay": {
+"before": "221f0b4"
+}
+},
+{
+"id": "R1-22",
+"found": "review 1",
+"bug": "a card name could inject text into check_agent output",
+"tests": [
+"ts:names from cards are made safe for one line",
+"ts:reads only synthfide.com and puts the status first"
+],
+"replay": {
+"mutate": [
+[
+"mcp-server/src/agents.ts",
+"const t = String(s ?? \"\").replace(/[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff]/g, \" \").replace(/\\s+/g, \" \").trim();",
+"const t = String(s ?? \"\");"
+]
+]
+}
+},
+{
+"id": "R1-24",
+"found": "review 1",
+"bug": "public wording claimed more than the evidence",
+"tests": [
+"Regressions.test_public_text_makes_no_overclaims"
+],
+"replay": {
+"before": "221f0b4"
+}
+},
+{
+"id": "R2-01",
+"found": "review 2",
+"bug": "a+b.json and a-b.json, or /.json and the root, shared an id",
+"tests": [
+"ts:different card URLs never share an id"
+],
+"replay": {
+"before": "68214f5"
+}
+},
+{
+"id": "R2-02",
+"found": "review 2",
+"bug": "unknown-then-new value was never a change",
+"tests": [
+"Review3.test_unknown_then_new_value_is_a_change"
+],
+"replay": {
+"before": "68214f5"
+}
+},
+{
+"id": "R2-03",
+"found": "review 2",
+"bug": "a card back the same day kept its old age",
+"tests": [
+"Review3.test_same_day_reappearance_is_new_again"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_build.py",
+"        lc[\"reappeared\"] = today\n        since = today\n",
+"        lc[\"reappeared\"] = today\n"
+]
+]
+}
+},
+{
+"id": "R2-04",
+"found": "review 2",
+"bug": "an empty or failed scan could mark every agent removed",
+"tests": [
+"Review3.test_mass_disappearance_never_written",
+"History.test_chain_and_events"
+],
+"replay": {
+"before": "68214f5"
+}
+},
+{
+"id": "R2-05",
+"found": "review 2",
+"bug": "403 and invalid cards counted toward removal",
+"tests": [
+"Review3.test_forbidden_and_invalid_are_not_removal"
+],
+"replay": {
+"before": "68214f5"
+}
+},
+{
+"id": "R2-06",
+"found": "review 2",
+"bug": "repeated JSON keys, key_ops as a string, a kid repeated past the first 20 keys, non-string headers, lone surrogates",
+"tests": [
+"Review3.test_duplicate_json_keys_refused",
+"Review3.test_key_ops_must_be_a_list_with_verify",
+"Review3.test_repeated_kid_anywhere_in_the_set_is_ambiguous",
+"Review3.test_non_string_header_values_refused",
+"Review3.test_lone_surrogate_cannot_be_canonical"
+],
+"replay": {
+"before": "68214f5"
+}
+},
+{
+"id": "R2-07",
+"found": "review 2",
+"bug": "stale data could still give mismatch from old payees; missing reachability passed",
+"tests": [
+"ts:stale data is unknown, never compared against old payees",
+"ts:future, unsigned-key, format and history gaps"
+],
+"replay": {
+"before": "68214f5"
+}
+},
+{
+"id": "R2-08",
+"found": "review 2",
+"bug": "scan, history and build used different suffix lists",
+"tests": [
+"Regressions.test_daily_job_keeps_the_mcp_score_independent"
+],
+"replay": {
+"before": "68214f5"
+}
+},
+{
+"id": "R3-01",
+"found": "review 3",
+"bug": "a+b and a%2Bb named the same card",
+"tests": [
+"Review4.test_percent_encoded_reserved_characters_keep_cards_apart",
+"ts:different card URLs never share an id"
+],
+"replay": {
+"before": "1ff6df5"
+}
+},
+{
+"id": "R3-02",
+"found": "review 3",
+"bug": "the last known value was lost across removal",
+"tests": [
+"Review4.test_reappeared_then_unknown_keeps_the_last_known_value"
+],
+"replay": {
+"before": "1ff6df5"
+}
+},
+{
+"id": "R3-03",
+"found": "review 3",
+"bug": "explicit null payees read as 'none declared'",
+"tests": [
+"Review4.test_explicit_null_payees_are_unknown_left_out_are_none"
+],
+"replay": {
+"before": "1ff6df5"
+}
+},
+{
+"id": "R3-04",
+"found": "review 3",
+"bug": "a 200 that is not a card counted as removal",
+"tests": [
+"Discovery.test_fetch_card_tries_new_then_old_well_known_path"
+],
+"replay": {
+"before": "1ff6df5"
+}
+},
+{
+"id": "R3-05",
+"found": "review 3",
+"bug": "missing reachability was assumed reachable",
+"tests": [
+"Review4.test_missing_reachability_stays_unknown"
+],
+"replay": {
+"before": "1ff6df5"
+}
+},
+{
+"id": "R3-06",
+"found": "review 3",
+"bug": "defaults were removed from unknown extension fields",
+"tests": [
+"Review4.test_defaults_removed_only_from_a2a_fields"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_card.py",
+"        if spec is None:\n            out[k] = x\n            continue",
+"        if spec is None:\n            if x in ([], {}, \"\"):\n                continue\n            out[k] = _strip_defaults(x, kind) if isinstance(x, dict) else x\n            continue"
+]
+]
+}
+},
+{
+"id": "R3-07",
+"found": "review 3",
+"bug": "without the suffix list hosts were trusted by a guessed domain",
+"tests": [
+"Regressions.test_without_the_suffix_list_nothing_is_trusted_across_hosts"
+],
+"replay": {
+"before": "1ff6df5"
+}
+},
+{
+"id": "R4-01",
+"found": "review 4",
+"bug": "another card under the same id inherited history",
+"tests": [
+"Review4.test_card_address_change_is_recorded",
+"Review5.test_another_card_under_the_same_id_inherits_nothing"
+],
+"replay": {
+"before": "8f444ea"
+}
+},
+{
+"id": "R4-02",
+"found": "review 4",
+"bug": "claim-file trouble read as 'no claim'",
+"tests": [
+"Review5.test_claim_file_trouble_is_unknown_not_absent"
+],
+"replay": {
+"before": "8f444ea"
+}
+},
+{
+"id": "R4-03",
+"found": "review 4",
+"bug": "a record that failed to build read as removed",
+"tests": [
+"Review5.test_record_that_fails_to_build_is_kept_not_removed"
+],
+"replay": {
+"before": "8f444ea"
+}
+},
+{
+"id": "R4-04",
+"found": "review 4",
+"bug": "defaults removed from fields of the wrong type",
+"tests": [
+"Review5.test_wrong_types_get_no_defaults_removed_form"
+],
+"replay": {
+"before": "8f444ea"
+}
+},
+{
+"id": "R5-01",
+"found": "review 5",
+"bug": "first seen and changes carried over to another card; a JSON array or XML read as 'no claim'; list elements of the wrong type",
+"tests": [
+"Review5.test_another_card_under_the_same_id_inherits_nothing",
+"Review5.test_claim_file_trouble_is_unknown_not_absent",
+"Review5.test_wrong_types_get_no_defaults_removed_form"
+],
+"replay": {
+"before": "b39da3e"
+}
+},
+{
+"id": "R6-01",
+"found": "review 6",
+"bug": "events and availability carried over to a new card URL; reappeared mark lost",
+"tests": [
+"Review5.test_back_under_a_new_url_keeps_the_reappeared_mark",
+"Review5.test_another_card_under_the_same_id_inherits_nothing"
+],
+"replay": {
+"before": "16bd3c0"
+}
+},
+{
+"id": "G4-01",
+"found": "pre-launch gate 4",
+"bug": "404, timeout, 404 removed a card (removal must be two 404s in a row)",
+"tests": [
+"Build.test_removal_needs_two_404s_in_a_row"
+],
+"replay": {
+"before": "419f4ee"
+}
+},
+{
+"id": "G4-02",
+"found": "pre-launch gate 4",
+"bug": "Python accepted 'x.com..' (all trailing dots stripped); TypeScript refused it",
+"tests": [
+"Ids.test_agent_id_shared_vectors",
+"Ids.test_random_vectors_file_is_current",
+"ts:matches the site build on every shared case",
+"ts:matches the site build on 3,000 random URLs"
+],
+"replay": {
+"before": "419f4ee"
+}
+},
+{
+"id": "G4-03",
+"found": "pre-launch gate 4",
+"bug": "score used earned/done*100, which rounds differently from the MCP score's 100*earned/done in 792 status combinations (552 with every check applicable, 240 with provider_site not applicable; e.g. 46/80 gave 57, not 58)",
+"tests": [
+"Scores.test_every_status_combination"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_score.py",
+"score = round(100 * earned / done) if done and cov >= 0.8 else None",
+"score = round(earned / done * 100) if done and cov >= 0.8 else None"
+]
+]
+}
+},
+{
+"id": "G4-04",
+"found": "pre-launch gate 4",
+"bug": "public text said any rewrite of a past day shows; a hash chain shows a changed day, not a whole history recomputed",
+"tests": [
+"Regressions.test_public_text_makes_no_overclaims",
+"History.test_any_edit_to_a_past_day_breaks_the_chain"
+],
+"replay": {
+"before": "419f4ee"
+}
+},
+{
+"id": "G4-05",
+"found": "pre-launch gate 4",
+"bug": "the build's id guard accepted '..' and '.' segments",
+"tests": [
+"Regressions.test_build_never_writes_outside_its_folders",
+"Ids.test_ids_are_safe_and_name_one_card"
+],
+"replay": {
+"before": "419f4ee"
+}
+},
+{
+"id": "G5-01",
+"found": "pre-launch gate review 2",
+"bug": "JCS passed +-2**53 to rfc8785 as integers (it takes +-(2**53 - 1)), and an integer beyond any double raised OverflowError instead of ValueError",
+"tests": [
+"Numbers.test_integer_limits"
+],
+"replay": {
+"before": "c3d8d83",
+"crash": [
+"ValueError",
+"jcs"
+]
+}
+},
+{
+"id": "G5-02",
+"found": "pre-launch gate review 2",
+"bug": "tip gains divided by all applicable points, not by the points the published score is based on (46 of 80 done: fixing 8 points adds 10, the page said 8)",
+"tests": [
+"Tips.test_gain_is_the_published_score_change"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_score.py",
+"\"gain\": fixed - score if score is not None and fixed is not None else None,",
+"\"gain\": round(100 * POINTS[k] / sum(POINTS[j] for j, x in st.items() if x != NA)) if score is not None else None,"
+]
+]
+}
+},
+{
+"id": "G5-03",
+"found": "pre-launch gate review 2",
+"bug": "TypeScript read https:///x.com/a.json as host x.com; Python refuses it",
+"tests": [
+"ts:refuses URLs that the two parsers could read differently"
+],
+"replay": {
+"before": "c3d8d83"
+}
+},
+{
+"id": "G5-04",
+"found": "real dry run",
+"bug": "a stored card whose provider.organization or name was not text stopped the whole build (TypeError in the index page)",
+"tests": [
+"CardShapes.test_any_value_in_any_field_never_stops_a_profile"
+],
+"replay": {
+"before": "c3d8d83"
+}
+},
+{
+"id": "G5-05",
+"found": "pre-launch gate review 2",
+"bug": "a history write stopped partway blocked every later day; nothing rolled the unfinished day back",
+"tests": [
+"Interrupted.test_every_stopping_point_recovers_to_the_same_bytes"
+],
+"replay": {
+"mutate": [
+[
+"mcp-score/history.py",
+"    undone = recover(hdir)\n",
+"    undone = []\n"
+]
+]
+}
+},
+{
+"id": "G5-06",
+"found": "pre-launch gate review 2",
+"bug": "an unreadable manifest or events line crashed verify() instead of being reported, and the build used a history that does not verify",
+"tests": [
+"Interrupted.test_a_changed_finished_day_is_never_repaired"
+],
+"replay": {
+"before": "c3d8d83",
+"crash": [
+[
+"JSONDecodeError",
+"verify"
+],
+[
+"KeyError",
+"verify"
+]
+]
+}
+},
+{
+"id": "G5-07",
+"found": "pre-launch gate review 2",
+"bug": "the randomized check_agent test drew from a generator that cycled after about a thousand states, and took staleness from assess's own output",
+"tests": [
+"ts:draws do not repeat",
+"ts:holds for 20,000 random profiles and inputs"
+],
+"replay": {
+"mutate": [
+[
+"mcp-server/test/agents.test.ts",
+"  const rnd = () => {\n    seed = (seed + 0x6d2b79f5) | 0;\n    let t = Math.imul(seed ^ (seed >>> 15), 1 | seed);\n    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;\n    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;\n  };",
+"  const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2 ** 31) / 2 ** 31);"
+]
+]
+}
+},
+{
+"id": "G6-01",
+"found": "pre-launch gate review 3",
+"bug": "recover() rolled back a finished last day when its manifest line was cut or removed, and the shorter history verified again",
+"tests": [
+"Interrupted.test_a_changed_finished_day_is_never_repaired"
+],
+"replay": {
+"before": "4bb02e9"
+}
+},
+{
+"id": "G6-02",
+"found": "pre-launch gate review 3",
+"bug": "a write stopped on the first day (no manifest yet) was never rolled back, and the build read the leftover files",
+"tests": [
+"Interrupted.test_every_stopping_point_recovers_to_the_same_bytes"
+],
+"replay": {
+"mutate": [
+[
+"mcp-score/history.py",
+"    undone = recover(hdir)\n",
+"    undone = recover(hdir) if os.path.exists(os.path.join(hdir, \"manifest.jsonl\")) else []\n"
+]
+]
+}
+},
+{
+"id": "G6-03",
+"found": "pre-launch gate review 3",
+"bug": "HTTP 451 counted as 404, so 451 then 404 twice removed a card",
+"tests": [
+"HttpLayer.test_only_404_or_410_count_toward_removal"
+],
+"replay": {
+"before": "4bb02e9"
+}
+},
+{
+"id": "G6-04",
+"found": "pre-launch gate review 3",
+"bug": "a 403, 451, 429 or 5xx on the first card path stopped the second path from being asked",
+"tests": [
+"HttpLayer.test_second_path_is_asked_unless_the_host_gave_no_answer"
+],
+"replay": {
+"before": "4bb02e9"
+}
+},
+{
+"id": "G6-05",
+"found": "pre-launch gate review 3",
+"bug": "a card dropped from the source list left the scan without two misses, so the history recorded it removed",
+"tests": [
+"Sources.test_a_card_dropped_by_its_source_list_is_still_checked"
+],
+"replay": {
+"before": "4bb02e9"
+}
+},
+{
+"id": "G6-06",
+"found": "pre-launch gate review 3",
+"bug": "the order scan results arrived in changed the order of events and so the history hashes, and which of two readings of one card was kept",
+"tests": [
+"Order.test_scan_order_never_changes_the_history"
+],
+"replay": {
+"before": "4bb02e9"
+}
+},
+{
+"id": "G6-07",
+"found": "pre-launch gate review 3",
+"bug": "Python accepted https://@x.com/... and spaces around the host, which TypeScript refused",
+"tests": [
+"Ids.test_agent_id_shared_vectors",
+"ts:matches the site build on every shared case"
+],
+"replay": {
+"before": "4bb02e9"
+}
+},
+{
+"id": "G6-08",
+"found": "pre-launch gate review 3",
+"bug": "a partly restored agent build could be copied into the site",
+"tests": [
+"SiteCopy.test_only_a_complete_build_reaches_the_site"
+],
+"replay": {
+"mutate": [
+[
+".github/workflows/mcp-score.yml",
+"if [ -d _agents/agents ] && python agents/site_check.py _agents; then",
+"if [ -d _agents/agents ]; then"
+]
+]
+}
+},
+{
+"id": "G6-09",
+"found": "pre-launch gate review 3",
+"bug": "RSA keys under 2048 bits were tested with RS256 only, and the algorithm list could shrink unnoticed",
+"tests": [
+"SignatureMatrix.test_every_algorithm"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_card.py",
+"\"PS256\": (\"RSA\", None, None), \"PS384\": (\"RSA\", None, None), \"PS512\": (\"RSA\", None, None),",
+"\"PS256\": (\"RSA\", None, None), \"PS384\": (\"RSA\", None, None),"
+]
+]
+}
+},
+{
+"id": "G7-01",
+"found": "pre-launch gate review 4",
+"bug": "recover() trusted any pending record with a date: one without sizes deleted manifest, events and latest; one naming a finished day deleted its snapshot",
+"tests": [
+"Interrupted.test_an_untrustworthy_pending_record_changes_nothing"
+],
+"replay": {
+"before": "c18857a",
+"crash": [
+[
+"TypeError",
+"recover"
+]
+]
+}
+},
+{
+"id": "G7-02",
+"found": "pre-launch gate review 4",
+"bug": "a scan cut short or lost signals recorded unread cards as removed, with no 404 or 410 behind them",
+"tests": [
+"Evidence.test_a_card_is_recorded_removed_only_with_a_reading_that_shows_it_gone"
+],
+"replay": {
+"before": "c18857a"
+}
+},
+{
+"id": "G7-03",
+"found": "pre-launch gate review 4",
+"bug": "two readings of one card at the same time with the same content kept whichever came first, so the history depended on the scan order",
+"tests": [
+"Order.test_scan_order_never_changes_the_history"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_card.py",
+", json.dumps(s, sort_keys=True, default=str))  # noqa: E731",
+")  # noqa: E731"
+]
+]
+}
+},
+{
+"id": "G7-04",
+"found": "pre-launch gate review 4",
+"bug": "the site check passed a build whose data files after the first, pages or shared files were cut short",
+"tests": [
+"SiteCopy.test_only_a_complete_build_reaches_the_site"
+],
+"replay": {
+"before": "c18857a"
+}
+},
+{
+"id": "G7-05",
+"found": "pre-launch gate review 4",
+"bug": "an answer cut off after its headers, or a retry that timed out after a 503, was read as no answer, so the second card path was never asked",
+"tests": [
+"HttpLayer.test_an_answer_cut_off_or_a_retry_that_times_out_is_not_silence"
+],
+"replay": {
+"before": "c18857a"
+}
+},
+{
+"id": "G7-06",
+"found": "pre-launch gate review 4",
+"bug": "verify accepted a manifest or events file without its last line break and a changed rules field; the MCP history was extended without verifying first",
+"tests": [
+"Interrupted.test_every_history_writer_checks_first",
+"Interrupted.test_a_changed_finished_day_is_never_repaired"
+],
+"replay": {
+"before": "c18857a"
+}
+},
+{
+"id": "G8-01",
+"found": "pre-launch gate review 5",
+"bug": "a pending record with events_size 0 passed its checks, and recovery cut away every earlier day's events",
+"tests": [
+"Interrupted.test_an_untrustworthy_pending_record_changes_nothing"
+],
+"replay": {
+"mutate": [
+[
+"mcp-score/history.py",
+"bad = _check(hdir, head, evhead, _read_gz(copy), skip={pend[\"date\"]})",
+"bad = []"
+],
+[
+"mcp-score/history.py",
+"        if json.loads(l).get(\"date\") != pend[\"date\"]:\n            return \"events past the pending record belong to another day\"",
+"        if False:\n            return \"events past the pending record belong to another day\""
+]
+]
+}
+},
+{
+"id": "G8-02",
+"found": "pre-launch gate review 5",
+"bug": "a pending record whose events_size ended at an earlier finished day passed its checks, and recovery cut that day's events",
+"tests": [
+"Interrupted.test_an_untrustworthy_pending_record_changes_nothing"
+],
+"replay": {
+"mutate": [
+[
+"mcp-score/history.py",
+"bad = _check(hdir, head, evhead, _read_gz(copy), skip={pend[\"date\"]})",
+"bad = [] if evhead.endswith(b\"\\n\") else [\"events size inside a line\"]"
+],
+[
+"mcp-score/history.py",
+"        if json.loads(l).get(\"date\") != pend[\"date\"]:\n            return \"events past the pending record belong to another day\"",
+"        if False:\n            return \"events past the pending record belong to another day\""
+]
+]
+}
+},
+{
+"id": "G8-03",
+"found": "pre-launch gate review 5",
+"bug": "a pending record claiming no previous latest on a history with finished days removed the current latest",
+"tests": [
+"Interrupted.test_an_untrustworthy_pending_record_changes_nothing"
+],
+"replay": {
+"mutate": [
+[
+"mcp-score/history.py",
+"        if not _is_hash(pend[\"latest_sha256\"]):\n            return \"pending record malformed\"",
+"        if pend[\"latest_sha256\"] is None:\n            return None"
+]
+]
+}
+},
+{
+"id": "G8-04",
+"found": "pre-launch gate review 5",
+"bug": "a finished day followed by one extra line break was rolled back as if unfinished",
+"tests": [
+"Interrupted.test_a_written_day_with_contradicting_evidence_is_left_alone"
+],
+"replay": {
+"mutate": [
+[
+"mcp-score/history.py",
+"    if b\"\\n\" in tail:  # a whole line",
+"    if tail.count(b\"\\n\") == 1 and tail.endswith(b\"\\n\"):  # a whole line"
+]
+]
+}
+},
+{
+"id": "G8-05",
+"found": "pre-launch gate review 5",
+"bug": "a complete manifest line for the pending day was accepted as finished without verifying the history (a damaged snapshot)",
+"tests": [
+"Interrupted.test_a_written_day_with_contradicting_evidence_is_left_alone"
+],
+"replay": {
+"mutate": [
+[
+"mcp-score/history.py",
+"m.get(\"prev\") != pend[\"prev_chain\"] or \\\n                    _check(hdir, _read(man), _read(evp), _read_gz(lat)):",
+"m.get(\"prev\") != pend[\"prev_chain\"]:"
+]
+]
+}
+},
+{
+"id": "G8-06",
+"found": "pre-launch gate review 5",
+"bug": "first-day recovery stopped between cutting the manifest to zero and removing it left an empty manifest behind",
+"tests": [
+"Interrupted.test_recovery_itself_can_stop_and_run_again"
+],
+"replay": {
+"mutate": [
+[
+"mcp-score/history.py",
+"        if n == 0 and os.path.exists(path):",
+"        if n == 0 and os.path.exists(path) and done and done[-1].startswith(os.path.basename(path)):"
+]
+]
+}
+},
+{
+"id": "G8-07",
+"found": "pre-launch gate review 5",
+"bug": "an old signal cache restored later joined two separate 404s around a successful reading into a removal",
+"tests": [
+"Evidence.test_an_old_cache_never_joins_two_separate_misses"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_history.py",
+"read < s[\"first_miss_at\"] < at and last <= s[\"first_miss_at\"]:",
+"s[\"first_miss_at\"] < at:"
+]
+]
+}
+},
+{
+"id": "G8-08",
+"found": "pre-launch gate review 5",
+"bug": "a gone mark with a status other than 404, or a replacement without a valid URL and card, counted as removal evidence",
+"tests": [
+"Evidence.test_an_old_cache_never_joins_two_separate_misses"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_history.py",
+"not s.get(\"card\") and s.get(\"status\") == 404 and",
+"not s.get(\"card\") and"
+]
+]
+}
+},
+{
+"id": "G8-09",
+"found": "pre-launch gate review 5",
+"bug": "gate 3 counted an assertion raised in a fixture or in the code under test as the test catching the bug",
+"tests": [
+"ReplayRules.test_only_the_tests_own_assertions_count"
+],
+"replay": {
+"mutate": [
+[
+"agents/tests/replay.py",
+"        if not own or not inner or os.path.realpath(inner.filename) != os.path.realpath(own[0].filename) or \\\n                not (inner.name == method(test) or inner.name.startswith(\"assert_\")):",
+"        if not own:"
+]
+]
+}
+},
+{
+"id": "G8-10",
+"found": "pre-launch gate review 5",
+"bug": "gate 3 counted a vitest timeout, RangeError or failed hook as an assertion failure",
+"tests": [
+"ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion"
+],
+"replay": {
+"mutate": [
+[
+"agents/tests/replay.py",
+"return (\"fail\" if msgs and all(m.startswith(\"AssertionError\") and inside(m) for m in msgs) else \"error\"), msg",
+"return (\"error\" if any(re.match(r\"(TypeError|ReferenceError|SyntaxError|Error: Cannot find)\", m) for m in msgs) else \"fail\"), msg"
+]
+]
+}
+},
+{
+"id": "G8-11",
+"found": "pre-launch gate review 5",
+"bug": "a response shorter than its Content-Length, read without an error, was taken as a complete 200",
+"tests": [
+"ShortRead.test_a_short_body_without_an_error_is_cut_off"
+],
+"replay": {
+"mutate": [
+[
+"mcp-score/scan.py",
+"if method != \"HEAD\" and cl.strip().isdigit() and len(body) < min(int(cl), limit):",
+"if False:"
+]
+]
+}
+},
+{
+"id": "G9-01",
+"found": "pre-launch gate review 6",
+"bug": "recovery that confirmed a finished day removed the backup before the record, so stopping between the two left the history stuck",
+"tests": [
+"Interrupted.test_a_finished_write_whose_confirmation_stopped_is_kept"
+],
+"replay": {
+"mutate": [
+[
+"mcp-score/history.py",
+"        os.remove(pp)  # same order as commit(): the record first, then the backup (removed alone when no record is left)\n        _step(\"confirm pending\")\n        if os.path.exists(lat + \".prev\"):\n            os.remove(lat + \".prev\")",
+"        if os.path.exists(lat + \".prev\"):\n            os.remove(lat + \".prev\")\n        _step(\"confirm pending\")\n        os.remove(pp)"
+]
+]
+}
+},
+{
+"id": "G9-02",
+"found": "pre-launch gate review 6",
+"bug": "a first-day record was trusted while snapshots of other days existed, and recovery removed the latest file",
+"tests": [
+"Interrupted.test_a_first_day_record_beside_older_days_changes_nothing"
+],
+"replay": {
+"mutate": [
+[
+"mcp-score/history.py",
+" or evhead or others or os.path.exists(lat + \".prev\"):",
+" or evhead:"
+]
+]
+}
+},
+{
+"id": "G9-03",
+"found": "pre-launch gate review 6",
+"bug": "a finished day whose snapshot was not even gzip stopped recovery with an exception instead of leaving the files alone",
+"tests": [
+"Interrupted.test_a_written_day_with_contradicting_evidence_is_left_alone"
+],
+"replay": {
+"mutate": [
+[
+"mcp-score/history.py",
+"        except Exception:  # a file that does not even read",
+"        except ValueError:  # a file that does not even read"
+]
+],
+"crash": [
+[
+"BadGzipFile",
+"_check"
+]
+]
+}
+},
+{
+"id": "G9-04",
+"found": "pre-launch gate review 6",
+"bug": "an old cache restored after a 503 joined two 404s that were not in a row",
+"tests": [
+"Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_history.py",
+" and last <= s[\"first_miss_at\"]:",
+":"
+]
+]
+}
+},
+{
+"id": "G9-05",
+"found": "pre-launch gate review 6",
+"bug": "an old cache restored on a day the card was not scanned moved the history's last reading back in time",
+"tests": [
+"Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_history.py",
+"            cur[n] = _newest(cur[n], prev[n])",
+"            pass"
+]
+]
+}
+},
+{
+"id": "G9-06",
+"found": "pre-launch gate review 6",
+"bug": "a replacement card counted by the time of the attempt, not the time it was actually read",
+"tests": [
+"Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_history.py",
+"s.get(\"reachable\") is True and \\\n                _utc(s.get(\"checked_at\")) and s[\"checked_at\"] > last",
+"at > last"
+]
+]
+}
+},
+{
+"id": "G9-07",
+"found": "pre-launch gate review 6",
+"bug": "gate 3 counted an assertion in the code under test as the test's own when its function name began with assert_",
+"tests": [
+"ReplayRules.test_only_the_tests_own_assertions_count"
+],
+"replay": {
+"mutate": [
+[
+"agents/tests/replay.py",
+"os.path.realpath(inner.filename) != os.path.realpath(own[0].filename) or",
+"False or"
+]
+]
+}
+},
+{
+"id": "G9-08",
+"found": "pre-launch gate review 6",
+"bug": "gate 3 counted an assert_ helper failing in setUp as the test catching the bug, though the test never ran",
+"tests": [
+"ReplayRules.test_only_the_tests_own_assertions_count"
+],
+"replay": {
+"mutate": [
+[
+"agents/tests/replay.py",
+"if not own or not inner or os.path.realpath(inner.filename) != os.path.realpath(own[0].filename) or",
+"if not inner or os.path.realpath(inner.filename) != os.path.realpath((own or tb)[0].filename) or"
+]
+]
+}
+},
+{
+"id": "G9-09",
+"found": "pre-launch gate review 6",
+"bug": "gate 3 counted a vitest expect that failed in a hook as the test's own assertion",
+"tests": [
+"ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion"
+],
+"replay": {
+"mutate": [
+[
+"agents/tests/replay.py",
+"m.startswith(\"AssertionError\") and inside(m) for m in msgs",
+"m.startswith(\"AssertionError\") for m in msgs"
+]
+]
+}
+},
+{
+"id": "G10-01",
+"found": "pre-launch gate review 7",
+"bug": "an old cache of a card's previous URL, restored after the same id was read at a new URL, moved the history back and let two separate 404s remove it",
+"tests": [
+"Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_history.py",
+"    if rc > rp or (rc == rp and ac >= ap):",
+"    if c.get(\"url\") != p.get(\"url\") or rc > rp or (rc == rp and ac >= ap):"
+]
+]
+}
+},
+{
+"id": "G10-02",
+"found": "pre-launch gate review 7",
+"bug": "an older reading arriving with a newer failed attempt was dropped whole, so the failed attempt between two 404s was lost",
+"tests": [
+"Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_history.py",
+"        return dict(p, attempted_at=ac, reachable=False)",
+"        return p"
+]
+]
+}
+},
+{
+"id": "G10-03",
+"found": "pre-launch gate review 7",
+"bug": "gate 3 took a hook after a one-line vitest test as part of that test, so the hook's assertion counted",
+"tests": [
+"ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion"
+],
+"replay": {
+"mutate": [
+[
+"agents/tests/replay.py",
+"def it_span(src, title):\n    \"\"\"Start and end (line, column), 1-based, of the it(\"title\", ...) call in a vitest file, from the TypeScript\n    syntax tree (so strings, comments and regular expressions are read as the compiler reads them).\n    None when the file does not parse, the title is not found or is found twice: never a fail then.\"\"\"\n    ts = os.path.join(ROOT, \"mcp-server\", \"node_modules\", \"typescript\")\n    with tempfile.NamedTemporaryFile(\"w\", suffix=\".ts\", delete=False, encoding=\"utf-8\") as f:\n        f.write(src)\n    try:\n        r = subprocess.run([\"node\", \"-e\", SPAN_JS, ts, f.name, title], capture_output=True, text=True, timeout=120)\n        span = json.loads(r.stdout) if r.returncode == 0 and r.stdout else None\n        return tuple(tuple(x) for x in span) if span else None\n    finally:\n        os.remove(f.name)\n\n\n",
+"def it_span(src, title):\n    lines = src.split(\"\\n\")\n    for i, l in enumerate(lines):\n        if l.lstrip().startswith(f'it(\"{title}\"'):\n            indent = l[: len(l) - len(l.lstrip())]\n            for j in range(i + 1, len(lines)):\n                if lines[j].startswith(indent + \"})\") or lines[j].startswith(indent + \"}, \"):\n                    return i + 1, j + 1\n    return None\n\n\n"
+]
+]
+}
+},
+{
+"id": "G11-01",
+"found": "pre-launch gate review 8",
+"bug": "a check that found no card on a day the cache was lost never reached the history, so it could not separate two 404s",
+"tests": [
+"Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_history.py",
+"    for n in sorted(cur):  # any target",
+"    for n in []:  # any target"
+]
+]
+}
+},
+{
+"id": "G11-02",
+"found": "pre-launch gate review 8",
+"bug": "gate 3 read a quote inside a TypeScript regular expression as a string, so a test's span ran into the next hook",
+"tests": [
+"ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion"
+],
+"replay": {
+"mutate": [
+[
+"agents/tests/replay.py",
+"def it_span(src, title):\n    \"\"\"Start and end (line, column), 1-based, of the it(\"title\", ...) call in a vitest file, from the TypeScript\n    syntax tree (so strings, comments and regular expressions are read as the compiler reads them).\n    None when the file does not parse, the title is not found or is found twice: never a fail then.\"\"\"\n    ts = os.path.join(ROOT, \"mcp-server\", \"node_modules\", \"typescript\")\n    with tempfile.NamedTemporaryFile(\"w\", suffix=\".ts\", delete=False, encoding=\"utf-8\") as f:\n        f.write(src)\n    try:\n        r = subprocess.run([\"node\", \"-e\", SPAN_JS, ts, f.name, title], capture_output=True, text=True, timeout=120)\n        span = json.loads(r.stdout) if r.returncode == 0 and r.stdout else None\n        return tuple(tuple(x) for x in span) if span else None\n    finally:\n        os.remove(f.name)\n\n\n",
+"def it_span(src, title):\n    \"\"\"First and last line (1-based) of the it(\"title\", ...) call in a vitest file: from \"it(\" to its matching\n    \")\", skipping strings and comments. None when the call is not found or does not close.\"\"\"\n    start = src.find(f'it(\"{title}\"')\n    if start < 0:\n        return None\n    depth, i, n = 0, start + 2, len(src)\n    while i < n:\n        ch = src[i]\n        if ch in \"\\\"'`\":\n            j = i + 1\n            while j < n and src[j] != ch:\n                j += 2 if src[j] == \"\\\\\" else 1\n            if j >= n:\n                return None\n            i = j + 1\n            continue\n        if src.startswith(\"//\", i):\n            i = src.find(\"\\n\", i)\n            if i < 0:\n                return None\n            continue\n        if src.startswith(\"/*\", i):\n            i = src.find(\"*/\", i)\n            if i < 0:\n                return None\n            i += 2\n            continue\n        if ch in \"([{\":\n            depth += 1\n        elif ch in \")]}\":\n            depth -= 1\n            if depth == 0:\n                return src.count(\"\\n\", 0, start) + 1, src.count(\"\\n\", 0, i) + 1\n        i += 1\n    return None\n\n\n"
+]
+]
+}
+},
+{
+"id": "G12-01",
+"found": "pre-launch gate review 9",
+"bug": "a failed check of one target was not recorded when another target of the same card still had an old reading, so it could not separate two 404s",
+"tests": [
+"Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_history.py",
+"    for n in set(prev) - set(cur) - set(removed):  # no reading today shows it gone: kept as it was",
+"    absent = set(prev) - set(cur) - set(removed)\n    for n in absent:  # no reading today shows it gone: kept as it was"
+],
+[
+"agents/agent_history.py",
+"    for n in sorted(cur):  # any target",
+"    for n in sorted(absent):  # any target"
+]
+]
+}
+},
+{
+"id": "G12-02",
+"found": "pre-launch gate review 9",
+"bug": "gate 3 compared only line numbers, so a hook's failed expect on the same line as a one-line test counted as the test's own",
+"tests": [
+"ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion"
+],
+"replay": {
+"mutate": [
+[
+"agents/tests/replay.py",
+"return a <= (int(at.group(1)), int(at.group(2))) <= b",
+"return a[0] <= int(at.group(1)) <= b[0]"
+]
+]
+}
+},
+{
+"id": "G13-01",
+"found": "pre-launch gate review 10",
+"bug": "a failed check through a seed that names the card URL itself was not recorded for that card",
+"tests": [
+"Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_history.py",
+"{c.get(\"target\"), p.get(\"target\"), c.get(\"url\"), p.get(\"url\")}",
+"{c.get(\"target\"), p.get(\"target\")}"
+]
+]
+}
+},
+{
+"id": "G13-02",
+"found": "pre-launch gate review 10",
+"bug": "gate 3 took the whole it(...) call as the test, so code placed in its arguments outside the callback counted as the test",
+"tests": [
+"ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion"
+],
+"replay": {
+"mutate": [
+[
+"agents/tests/replay.py",
+"const body = fn && (ts.isArrowFunction(fn) || ts.isFunctionExpression(fn)) ? fn.body : null;",
+"const body = n;"
+]
+]
+}
+}
+]

@@ -26,7 +26,7 @@ Codex CLI：`codex mcp add synthfide -- npx -y synthfide-mcp`
 }
 ```
 
-然后对你的智能体说：*“安装之前，先比较这三个 MCP 服务器的透明度。”*
+然后对你的智能体说：*“安装之前，先比较这三个 MCP 服务器的透明度。”* 或 *“付款给 example.com 之前先查一下它。”*
 
 ## 工具
 
@@ -36,6 +36,7 @@ Codex CLI：`codex mcp add synthfide -- npx -y synthfide-mcp`
 | `get_mcp_transparency_score` | 服务器的分数卡图片，含等级和简短摘要；每一项检查及其公开证据、改进建议、README 徽章和认领方法。可以输入 Registry 名称或关键词 |
 | `search_servers` | 按用途查找服务器：匹配名称、发布者、标题和描述里的词。最相关的在前，分数不决定排序 |
 | `compare_servers` | 并排比较 2 到 5 个服务器的分数、等级和每项检查 |
+| `check_agent` | 在连接、向其提供数据或付款给另一个 AI 智能体之前，查看它的公开档案（卡片与域名关联、A2A 卡片签名、近 30 天每日检查发现的变化、域名声明的收款地址），给出一个结论：`no_known_issue`、`review`、`mismatch` 或 `unknown`，并附理由。传入 `action: "pay"`、`expected_payee` 和 CAIP-2 格式的 `network`，可把对方给的收款地址与其域名声明的收款地址比对 |
 
 所有工具都可以输入 Registry 名称、安装命令、包名或地址。`check_mcp`、`get_mcp_transparency_score` 和 `compare_servers` 传 `lang: "zh"` 返回中文。同一地址 10 分钟内只请求一次，重复提问会立即返回。
 

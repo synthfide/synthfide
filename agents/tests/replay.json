@@ -1,0 +1,1670 @@
+{
+ "D1": {
+  "before": {
+   "Canonical.test_rfc8785_examples": "fail",
+   "Review2.test_numbers_are_read_as_doubles": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Canonical.test_rfc8785_examples": "pass",
+   "Review2.test_numbers_are_read_as_doubles": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Canonical.test_rfc8785_examples": "AssertionError: '1.0' != '1'",
+   "Review2.test_numbers_are_read_as_doubles": "AssertionError: '1152921504606846976' != '1152921504606847000'"
+  }
+ },
+ "D2": {
+  "before": {
+   "Regressions.test_tips_with_braces_do_not_break": "crash"
+  },
+  "caught": true,
+  "now": {
+   "Regressions.test_tips_with_braces_do_not_break": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Regressions.test_tips_with_braces_do_not_break": "KeyError: '\"agents\"'"
+  }
+ },
+ "D3": {
+  "before": {
+   "Scoring.test_full_marks": "pass",
+   "Scoring.test_no_provider_website_is_not_applicable": "fail",
+   "Scoring.test_provider_elsewhere": "pass"
+  },
+  "caught": true,
+  "now": {
+   "Scoring.test_full_marks": "pass",
+   "Scoring.test_no_provider_website_is_not_applicable": "pass",
+   "Scoring.test_provider_elsewhere": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Scoring.test_no_provider_website_is_not_applicable": "AssertionError: 'fail' != 'na'"
+  }
+ },
+ "D4": {
+  "before": {
+   "Ids.test_agent_id_shared_vectors": "fail",
+   "ts:matches the site build on every shared case": "pass"
+  },
+  "caught": true,
+  "now": {
+   "Ids.test_agent_id_shared_vectors": "pass",
+   "ts:matches the site build on every shared case": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Ids.test_agent_id_shared_vectors": "AssertionError: 'x.com/a-b/card~b78d904ace' != 'x.com/a-b/card~bcf189da1c'"
+  }
+ },
+ "D5": {
+  "before": {
+   "Regressions.test_due_reads_times_as_utc": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Regressions.test_due_reads_times_as_utc": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Regressions.test_due_reads_times_as_utc": "AssertionError: (1, '2026-12-01T00:00:00Z') is not None"
+  }
+ },
+ "D6": {
+  "before": {
+   "Regressions.test_agent_modules_never_shadow_mcp_modules": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Regressions.test_agent_modules_never_shadow_mcp_modules": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Regressions.test_agent_modules_never_shadow_mcp_modules": "AssertionError: Items in the first set but not the second:"
+  }
+ },
+ "D7": {
+  "before": {
+   "Regressions.test_profile_values_are_shown_in_both_languages": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Regressions.test_profile_values_are_shown_in_both_languages": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Regressions.test_profile_values_are_shown_in_both_languages": "AssertionError: '<span lang=\"zh-CN\">未核实</span>' not found in '<!DOCTYPE html>\\n<html lang=\"en\" data-lang=\"en\">\\n<head>\\n<meta charset=\"utf-8\">\\n<meta name=\"viewport\" content=\"w"
+  }
+ },
+ "G10-01": {
+  "before": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "AssertionError: Lists differ: ['a1.example.org'] != []"
+  }
+ },
+ "G10-02": {
+  "before": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "AssertionError: Tuples differ: ('2026-12-02T01:00:00Z', '2026-12-03T01:00:00Z', False) != ('2026-12-02T01:00:00Z', '2026-12-04T01:00:00Z', False)"
+  }
+ },
+ "G10-03": {
+  "before": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "AssertionError: Tuples differ: (2, 5) != (2, 2)"
+  }
+ },
+ "G11-01": {
+  "before": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "AssertionError: Tuples differ: ('2026-12-01T01:00:00Z', '2026-12-02T01:00:00Z', False) != ('2026-12-01T01:00:00Z', '2026-12-03T01:00:00Z', False)"
+  }
+ },
+ "G11-02": {
+  "before": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "AssertionError: Tuples differ: (2, 6) != (2, 2)"
+  }
+ },
+ "G12-01": {
+  "before": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "AssertionError: Tuples differ: ('2026-12-02T01:00:00Z', False) != ('2026-12-03T01:00:00Z', False)"
+  }
+ },
+ "G12-02": {
+  "before": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "AssertionError: 'fail' != 'error'"
+  }
+ },
+ "G13-01": {
+  "before": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "AssertionError: Lists differ: ['a1.example.org'] != []"
+  }
+ },
+ "G13-02": {
+  "before": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "AssertionError: 'fail' != 'error'"
+  }
+ },
+ "G4-01": {
+  "before": {
+   "Build.test_removal_needs_two_404s_in_a_row": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Build.test_removal_needs_two_404s_in_a_row": "pass"
+  },
+  "replay": {
+   "before": "419f4ee"
+  },
+  "why": {
+   "Build.test_removal_needs_two_404s_in_a_row": "AssertionError: None is not true : 404"
+  }
+ },
+ "G4-02": {
+  "before": {
+   "Ids.test_agent_id_shared_vectors": "fail",
+   "Ids.test_random_vectors_file_is_current": "fail",
+   "ts:matches the site build on 3,000 random URLs": "pass",
+   "ts:matches the site build on every shared case": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Ids.test_agent_id_shared_vectors": "pass",
+   "Ids.test_random_vectors_file_is_current": "pass",
+   "ts:matches the site build on 3,000 random URLs": "pass",
+   "ts:matches the site build on every shared case": "pass"
+  },
+  "replay": {
+   "before": "419f4ee"
+  },
+  "why": {
+   "Ids.test_agent_id_shared_vectors": "AssertionError: 'x.com' != None : https://x.com..",
+   "Ids.test_random_vectors_file_is_current": "AssertionError: Lists differ: [['HT[17353 chars]on', None], ['HTTPS://x.com..json', None], ['H[117127 chars]one]] != [['HT[17353 chars]on', 'x.com/--~7a1675e500'], ['HTTPS://x.",
+   "ts:matches the site build on every shared case": "AssertionError: https:///x.com/a.json: expected 'x.com/x.com/a' to be null // Object.is equality\n    at /tmp/tmpdr31bc3u/mcp-server/test/agents.test.ts:25:64\n  "
+  }
+ },
+ "G4-03": {
+  "before": {
+   "Scores.test_every_status_combination": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Scores.test_every_status_combination": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Scores.test_every_status_combination": "AssertionError: 57 != 58 : {'card': 'pass', 'schema': 'pass', 'interfaces': 'pass', 'https': 'pass', 'skills': 'fail', 'auth': 'pass', 'provider': 'fail', 'docs': 'fail', 'secu"
+  }
+ },
+ "G4-04": {
+  "before": {
+   "History.test_any_edit_to_a_past_day_breaks_the_chain": "pass",
+   "Regressions.test_public_text_makes_no_overclaims": "fail"
+  },
+  "caught": true,
+  "now": {
+   "History.test_any_edit_to_a_past_day_breaks_the_chain": "pass",
+   "Regressions.test_public_text_makes_no_overclaims": "pass"
+  },
+  "replay": {
+   "before": "419f4ee"
+  },
+  "why": {
+   "Regressions.test_public_text_makes_no_overclaims": "AssertionError: 'any rewrite of a past day' unexpectedly found in '<!DOCTYPE html>\\n<html lang=\"en\" data-lang=\"en\">\\n<head>\\n<meta charset=\"utf-8\">\\n<meta name=\"viewport\" conte"
+  }
+ },
+ "G4-05": {
+  "before": {
+   "Ids.test_ids_are_safe_and_name_one_card": "pass",
+   "Regressions.test_build_never_writes_outside_its_folders": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Ids.test_ids_are_safe_and_name_one_card": "pass",
+   "Regressions.test_build_never_writes_outside_its_folders": "pass"
+  },
+  "replay": {
+   "before": "419f4ee"
+  },
+  "why": {
+   "Regressions.test_build_never_writes_outside_its_folders": "AssertionError: <re.Match object; span=(0, 6), match='../etc'> is not None"
+  }
+ },
+ "G5-01": {
+  "before": {
+   "Numbers.test_integer_limits": "crash"
+  },
+  "caught": true,
+  "now": {
+   "Numbers.test_integer_limits": "pass"
+  },
+  "replay": {
+   "before": "c3d8d83"
+  },
+  "why": {
+   "Numbers.test_integer_limits": "ValueError: 9007199254740992 exceeds safe integer domain for JSON floats"
+  }
+ },
+ "G5-02": {
+  "before": {
+   "Tips.test_gain_is_the_published_score_change": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Tips.test_gain_is_the_published_score_change": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Tips.test_gain_is_the_published_score_change": "AssertionError: 10 != 12 : ({'card': 'fail', 'schema': 'pass', 'interfaces': 'unknown', 'https': 'fail', 'skills': 'pass', 'auth': 'pass', 'provider': 'unknown', 'docs': 'pass'"
+  }
+ },
+ "G5-03": {
+  "before": {
+   "ts:refuses URLs that the two parsers could read differently": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ts:refuses URLs that the two parsers could read differently": "pass"
+  },
+  "replay": {
+   "before": "c3d8d83"
+  },
+  "why": {
+   "ts:refuses URLs that the two parsers could read differently": "AssertionError: https:///x.com/a.json: expected 'x.com/x.com/a' to be null\n    at /tmp/tmpej1sqiyo/mcp-server/test/agents.test.ts:35:137\n    at file:///home/use"
+  }
+ },
+ "G5-04": {
+  "before": {
+   "CardShapes.test_any_value_in_any_field_never_stops_a_profile": "fail"
+  },
+  "caught": true,
+  "now": {
+   "CardShapes.test_any_value_in_any_field_never_stops_a_profile": "pass"
+  },
+  "replay": {
+   "before": "c3d8d83"
+  },
+  "why": {
+   "CardShapes.test_any_value_in_any_field_never_stops_a_profile": "AssertionError: False is not true : (['name'], 0)"
+  }
+ },
+ "G5-05": {
+  "before": {
+   "Interrupted.test_every_stopping_point_recovers_to_the_same_bytes": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_every_stopping_point_recovers_to_the_same_bytes": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Interrupted.test_every_stopping_point_recovers_to_the_same_bytes": "AssertionError: the run after an interrupted write stopped: history does not verify: a write was stopped partway (pending.json): run the history update to roll it back"
+  }
+ },
+ "G5-06": {
+  "before": {
+   "Interrupted.test_a_changed_finished_day_is_never_repaired": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_a_changed_finished_day_is_never_repaired": "pass"
+  },
+  "replay": {
+   "before": "c3d8d83"
+  },
+  "why": {
+   "Interrupted.test_a_changed_finished_day_is_never_repaired": "AssertionError: SystemExit not raised"
+  }
+ },
+ "G5-07": {
+  "before": {
+   "ts:draws do not repeat": "fail",
+   "ts:holds for 20,000 random profiles and inputs": "pass"
+  },
+  "caught": true,
+  "now": {
+   "ts:draws do not repeat": "pass",
+   "ts:holds for 20,000 random profiles and inputs": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "ts:draws do not repeat": "AssertionError: expected 15824 to be greater than 19990\n    at /tmp/tmpy5clmrks/mcp-server/test/agents.test.ts:208:23\n    at file:///home/user/repo/mcp-server/n"
+  }
+ },
+ "G6-01": {
+  "before": {
+   "Interrupted.test_a_changed_finished_day_is_never_repaired": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_a_changed_finished_day_is_never_repaired": "pass"
+  },
+  "replay": {
+   "before": "4bb02e9"
+  },
+  "why": {
+   "Interrupted.test_a_changed_finished_day_is_never_repaired": "AssertionError: {'lat[1965 chars]d\"}\\n', 'manifest.jsonl': b'{\"chain\": \"9274bbf[6495 chars]}}}'} != {'lat[1965 chars]d\"}\\n{\"age\\n', 'manifest.jsonl': b'{\"chain\": \"[6502 chars]}"
+  }
+ },
+ "G6-02": {
+  "before": {
+   "Interrupted.test_every_stopping_point_recovers_to_the_same_bytes": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_every_stopping_point_recovers_to_the_same_bytes": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Interrupted.test_every_stopping_point_recovers_to_the_same_bytes": "AssertionError: the run after an interrupted write stopped: history does not verify: a write was stopped partway (pending.json): run the history update to roll it back"
+  }
+ },
+ "G6-03": {
+  "before": {
+   "HttpLayer.test_only_404_or_410_count_toward_removal": "fail"
+  },
+  "caught": true,
+  "now": {
+   "HttpLayer.test_only_404_or_410_count_toward_removal": "pass"
+  },
+  "replay": {
+   "before": "4bb02e9"
+  },
+  "why": {
+   "HttpLayer.test_only_404_or_410_count_toward_removal": "AssertionError: True != False"
+  }
+ },
+ "G6-04": {
+  "before": {
+   "HttpLayer.test_second_path_is_asked_unless_the_host_gave_no_answer": "fail"
+  },
+  "caught": true,
+  "now": {
+   "HttpLayer.test_second_path_is_asked_unless_the_host_gave_no_answer": "pass"
+  },
+  "replay": {
+   "before": "4bb02e9"
+  },
+  "why": {
+   "HttpLayer.test_second_path_is_asked_unless_the_host_gave_no_answer": "AssertionError: 1 != 2 : 503"
+  }
+ },
+ "G6-05": {
+  "before": {
+   "Sources.test_a_card_dropped_by_its_source_list_is_still_checked": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Sources.test_a_card_dropped_by_its_source_list_is_still_checked": "pass"
+  },
+  "replay": {
+   "before": "4bb02e9"
+  },
+  "why": {
+   "Sources.test_a_card_dropped_by_its_source_list_is_still_checked": "AssertionError: Lists differ: [] != ['agent.example.com']"
+  }
+ },
+ "G6-06": {
+  "before": {
+   "Order.test_scan_order_never_changes_the_history": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Order.test_scan_order_never_changes_the_history": "pass"
+  },
+  "replay": {
+   "before": "4bb02e9"
+  },
+  "why": {
+   "Order.test_scan_order_never_changes_the_history": "AssertionError: {'lat[5859 chars]-17T02:00:00Z\",\"card_sha256\":\"2310c40423e693c4[10267 chars]}}}'} != {'lat[5859 chars]-17T01:00:00Z\",\"card_sha256\":\"2310c40423e693c4[10259 chars"
+  }
+ },
+ "G6-07": {
+  "before": {
+   "Ids.test_agent_id_shared_vectors": "fail",
+   "ts:matches the site build on every shared case": "pass"
+  },
+  "caught": true,
+  "now": {
+   "Ids.test_agent_id_shared_vectors": "pass",
+   "ts:matches the site build on every shared case": "pass"
+  },
+  "replay": {
+   "before": "4bb02e9"
+  },
+  "why": {
+   "Ids.test_agent_id_shared_vectors": "AssertionError: 'x.com/a' != None : https://@x.com/a.json"
+  }
+ },
+ "G6-08": {
+  "before": {
+   "SiteCopy.test_only_a_complete_build_reaches_the_site": "fail"
+  },
+  "caught": true,
+  "now": {
+   "SiteCopy.test_only_a_complete_build_reaches_the_site": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "SiteCopy.test_only_a_complete_build_reaches_the_site": "AssertionError: 'python agents/site_check.py _agents; then cp -r _agents/agents _site/' not found in 'name: MCP Transparency Score\\n\\n# Scans the official MCP Registry and rebu"
+  }
+ },
+ "G6-09": {
+  "before": {
+   "SignatureMatrix.test_every_algorithm": "fail"
+  },
+  "caught": true,
+  "now": {
+   "SignatureMatrix.test_every_algorithm": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "SignatureMatrix.test_every_algorithm": "AssertionError: Lists differ: ['ES2[33 chars] 'EdDSA', 'PS256', 'PS384', 'RS256', 'RS384', 'RS512'] != ['ES2[33 chars] 'EdDSA', 'PS256', 'PS384', 'PS512', 'RS256', 'RS384', 'RS"
+  }
+ },
+ "G7-01": {
+  "before": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "pass"
+  },
+  "replay": {
+   "before": "c18857a"
+  },
+  "why": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "AssertionError: Lists differ: ['manifest.jsonl cut back to before 2026-1[104 chars]ved'] != []"
+  }
+ },
+ "G7-02": {
+  "before": {
+   "Evidence.test_a_card_is_recorded_removed_only_with_a_reading_that_shows_it_gone": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Evidence.test_a_card_is_recorded_removed_only_with_a_reading_that_shows_it_gone": "pass"
+  },
+  "replay": {
+   "before": "c18857a"
+  },
+  "why": {
+   "Evidence.test_a_card_is_recorded_removed_only_with_a_reading_that_shows_it_gone": "AssertionError: Lists differ: ['a1.example.org', 'a2.example.org', 'a3.example.org'] != []"
+  }
+ },
+ "G7-03": {
+  "before": {
+   "Order.test_scan_order_never_changes_the_history": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Order.test_scan_order_never_changes_the_history": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Order.test_scan_order_never_changes_the_history": "AssertionError: {'lat[6801 chars]-17T02:00:00Z\",\"card_sha256\":\"2310c40423e693c4[10955 chars]}}}'} != {'lat[6801 chars]-17T01:00:00Z\",\"card_sha256\":\"2310c40423e693c4[10947 chars"
+  }
+ },
+ "G7-04": {
+  "before": {
+   "SiteCopy.test_only_a_complete_build_reaches_the_site": "fail"
+  },
+  "caught": true,
+  "now": {
+   "SiteCopy.test_only_a_complete_build_reaches_the_site": "pass"
+  },
+  "replay": {
+   "before": "c18857a"
+  },
+  "why": {
+   "SiteCopy.test_only_a_complete_build_reaches_the_site": "AssertionError: [] == [] : ('agents/api/o.example.org.json', 1)"
+  }
+ },
+ "G7-05": {
+  "before": {
+   "HttpLayer.test_an_answer_cut_off_or_a_retry_that_times_out_is_not_silence": "fail"
+  },
+  "caught": true,
+  "now": {
+   "HttpLayer.test_an_answer_cut_off_or_a_retry_that_times_out_is_not_silence": "pass"
+  },
+  "replay": {
+   "before": "c18857a"
+  },
+  "why": {
+   "HttpLayer.test_an_answer_cut_off_or_a_retry_that_times_out_is_not_silence": "AssertionError: Tuples differ: (None, 0) != ('https://agent.example.com/.well-known/agent.json', 200)"
+  }
+ },
+ "G7-06": {
+  "before": {
+   "Interrupted.test_a_changed_finished_day_is_never_repaired": "fail",
+   "Interrupted.test_every_history_writer_checks_first": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_a_changed_finished_day_is_never_repaired": "pass",
+   "Interrupted.test_every_history_writer_checks_first": "pass"
+  },
+  "replay": {
+   "before": "c18857a"
+  },
+  "why": {
+   "Interrupted.test_a_changed_finished_day_is_never_repaired": "AssertionError: SystemExit not raised",
+   "Interrupted.test_every_history_writer_checks_first": "AssertionError: '    last = prepare(hdir)\\n' not found in '\"\"\"Daily history of every scored server (kept on the mcp-data branch).\\n\\nLayout under the history directory:\\n  snap"
+  }
+ },
+ "G8-01": {
+  "before": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "AssertionError: Lists differ: ['events.jsonl cut back to before 2026-12-[57 chars]red'] != []"
+  }
+ },
+ "G8-02": {
+  "before": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "AssertionError: Lists differ: ['events.jsonl cut back to before 2026-12-[57 chars]red'] != []"
+  }
+ },
+ "G8-03": {
+  "before": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "AssertionError: Lists differ: ['events.jsonl cut back to before 2026-12-[56 chars]ved'] != []"
+  }
+ },
+ "G8-04": {
+  "before": {
+   "Interrupted.test_a_written_day_with_contradicting_evidence_is_left_alone": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_a_written_day_with_contradicting_evidence_is_left_alone": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Interrupted.test_a_written_day_with_contradicting_evidence_is_left_alone": "AssertionError: Lists differ: ['manifest.jsonl cut back to before 2026-1[105 chars]red'] != []"
+  }
+ },
+ "G8-05": {
+  "before": {
+   "Interrupted.test_a_written_day_with_contradicting_evidence_is_left_alone": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_a_written_day_with_contradicting_evidence_is_left_alone": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Interrupted.test_a_written_day_with_contradicting_evidence_is_left_alone": "AssertionError: Lists differ: ['finished write confirmed'] != []"
+  }
+ },
+ "G8-06": {
+  "before": {
+   "Interrupted.test_recovery_itself_can_stop_and_run_again": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_recovery_itself_can_stop_and_run_again": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Interrupted.test_recovery_itself_can_stop_and_run_again": "AssertionError: the run after a stopped recovery refused to continue: history does not verify: manifest empty"
+  }
+ },
+ "G8-07": {
+  "before": {
+   "Evidence.test_an_old_cache_never_joins_two_separate_misses": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Evidence.test_an_old_cache_never_joins_two_separate_misses": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Evidence.test_an_old_cache_never_joins_two_separate_misses": "AssertionError: Lists differ: ['a1.example.org'] != []"
+  }
+ },
+ "G8-08": {
+  "before": {
+   "Evidence.test_an_old_cache_never_joins_two_separate_misses": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Evidence.test_an_old_cache_never_joins_two_separate_misses": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Evidence.test_an_old_cache_never_joins_two_separate_misses": "AssertionError: Lists differ: ['a1.example.org'] != []"
+  }
+ },
+ "G8-09": {
+  "before": {
+   "ReplayRules.test_only_the_tests_own_assertions_count": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ReplayRules.test_only_the_tests_own_assertions_count": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "ReplayRules.test_only_the_tests_own_assertions_count": "AssertionError: {'X.t[35 chars]e': 'fail', 'X.test_assert_helper': 'fail', 'X[114 chars]ror'} != {'X.t[35 chars]e': 'error', 'X.test_assert_helper': 'fail', '[117 chars]ror'}"
+  }
+ },
+ "G8-10": {
+  "before": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "AssertionError: 'fail' != 'error'"
+  }
+ },
+ "G8-11": {
+  "before": {
+   "ShortRead.test_a_short_body_without_an_error_is_cut_off": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ShortRead.test_a_short_body_without_an_error_is_cut_off": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "ShortRead.test_a_short_body_without_an_error_is_cut_off": "AssertionError: Tuples differ: (200, b'{\"name\": \"Example Agent\", \"descrip[642 chars]}]}') != (599, b'')"
+  }
+ },
+ "G9-01": {
+  "before": {
+   "Interrupted.test_a_finished_write_whose_confirmation_stopped_is_kept": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_a_finished_write_whose_confirmation_stopped_is_kept": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Interrupted.test_a_finished_write_whose_confirmation_stopped_is_kept": "AssertionError: a finished day was not accepted after its confirmation stopped: history does not verify: a write was stopped partway (pending.json): run the history update to r"
+  }
+ },
+ "G9-02": {
+  "before": {
+   "Interrupted.test_a_first_day_record_beside_older_days_changes_nothing": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_a_first_day_record_beside_older_days_changes_nothing": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Interrupted.test_a_first_day_record_beside_older_days_changes_nothing": "AssertionError: Lists differ: ['latest.json.gz removed'] != []"
+  }
+ },
+ "G9-03": {
+  "before": {
+   "Interrupted.test_a_written_day_with_contradicting_evidence_is_left_alone": "crash"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_a_written_day_with_contradicting_evidence_is_left_alone": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Interrupted.test_a_written_day_with_contradicting_evidence_is_left_alone": "BadGzipFile: Not a gzipped file (b'no')"
+  }
+ },
+ "G9-04": {
+  "before": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "AssertionError: Lists differ: ['a1.example.org'] != []"
+  }
+ },
+ "G9-05": {
+  "before": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "AssertionError: '2026-12-01T01:00:00Z' != '2026-12-03T01:00:00Z'"
+  }
+ },
+ "G9-06": {
+  "before": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Evidence.test_misses_must_be_in_a_row_and_time_never_goes_back": "AssertionError: Lists differ: ['a1.example.org'] != []"
+  }
+ },
+ "G9-07": {
+  "before": {
+   "ReplayRules.test_only_the_tests_own_assertions_count": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ReplayRules.test_only_the_tests_own_assertions_count": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "ReplayRules.test_only_the_tests_own_assertions_count": "AssertionError: {'X.t[140 chars]me': 'fail', 'X.test_ok': 'pass', 'Y.test_never_ran': 'error'} != {'X.t[140 chars]me': 'error', 'X.test_ok': 'pass', 'Y.test_never_ran': 'error'"
+  }
+ },
+ "G9-08": {
+  "before": {
+   "ReplayRules.test_only_the_tests_own_assertions_count": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ReplayRules.test_only_the_tests_own_assertions_count": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "ReplayRules.test_only_the_tests_own_assertions_count": "AssertionError: {'X.t[140 chars]me': 'error', 'X.test_ok': 'pass', 'Y.test_never_ran': 'fail'} != {'X.t[140 chars]me': 'error', 'X.test_ok': 'pass', 'Y.test_never_ran': 'error'"
+  }
+ },
+ "G9-09": {
+  "before": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "AssertionError: 'fail' != 'error'"
+  }
+ },
+ "R1-01": {
+  "before": {
+   "ts:a domain means its site; a card URL means exactly that card": "error",
+   "ts:never uses the site profile for another card on the same host": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ts:a domain means its site; a card URL means exactly that card": "pass",
+   "ts:never uses the site profile for another card on the same host": "pass"
+  },
+  "replay": {
+   "before": "221f0b4"
+  },
+  "why": {
+   "ts:never uses the site profile for another card on the same host": "AssertionError: expected { status: 'no_known_issue', …(6) } to match object { status: 'unknown', …(1) }\n(16 matching properties omitted from actual)\n    at Prox"
+  }
+ },
+ "R1-02": {
+  "before": {
+   "ts:a payee not on the verified list is a mismatch, even when everything else is fine": "pass",
+   "ts:a payee without a network is never matched": "fail",
+   "ts:only eip155 addresses change case; the network never does; bad input is null": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ts:a payee not on the verified list is a mismatch, even when everything else is fine": "pass",
+   "ts:a payee without a network is never matched": "pass",
+   "ts:only eip155 addresses change case; the network never does; bad input is null": "pass"
+  },
+  "replay": {
+   "before": "221f0b4"
+  },
+  "why": {
+   "ts:a payee without a network is never matched": "AssertionError: expected { status: 'no_known_issue', …(2) } to match object { status: 'review', …(1) }\n(1 matching property omitted from actual)\n    at Proxy.<a",
+   "ts:only eip155 addresses change case; the network never does; bad input is null": "AssertionError: expected 'eip155:8453|0xabcdef00000000000000000…' to be null\n    at /tmp/tmpf9obxcx8/mcp-server/test/agents.test.ts:63:44\n    at file:///home/us"
+  }
+ },
+ "R1-03": {
+  "before": {
+   "Review2.test_payees_belong_to_one_agent": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review2.test_payees_belong_to_one_agent": "pass"
+  },
+  "replay": {
+   "before": "221f0b4"
+  },
+  "why": {
+   "Review2.test_payees_belong_to_one_agent": "AssertionError: Lists differ: ['eip155:8453|0xaaaaaaaaaaaaaaaaaaaaaaaaaa[69 chars]bbb'] != []"
+  }
+ },
+ "R1-04": {
+  "before": {
+   "Regressions.test_daily_job_keeps_the_mcp_score_independent": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Regressions.test_daily_job_keeps_the_mcp_score_independent": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Regressions.test_daily_job_keeps_the_mcp_score_independent": "AssertionError: None is not true"
+  }
+ },
+ "R1-05": {
+  "before": {
+   "Discovery.test_strange_cards_are_refused_not_crashing": "pass",
+   "Review5.test_record_that_fails_to_build_is_kept_not_removed": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Discovery.test_strange_cards_are_refused_not_crashing": "pass",
+   "Review5.test_record_that_fails_to_build_is_kept_not_removed": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Review5.test_record_that_fails_to_build_is_kept_not_removed": "AssertionError: one record that fails to build stopped the day's history"
+  }
+ },
+ "R1-06": {
+  "before": {
+   "Build.test_change_not_yet_in_history_is_dated_today": "pass",
+   "Build.test_profile_exposes_current_since_and_unrecorded_changes": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Build.test_change_not_yet_in_history_is_dated_today": "pass",
+   "Build.test_profile_exposes_current_since_and_unrecorded_changes": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Build.test_profile_exposes_current_since_and_unrecorded_changes": "AssertionError: None != '2026-12-17'"
+  }
+ },
+ "R1-07": {
+  "before": {
+   "Review3.test_one_record_per_id": "fail",
+   "ts:different card URLs never share an id": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review3.test_one_record_per_id": "pass",
+   "ts:different card URLs never share an id": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Review3.test_one_record_per_id": "AssertionError: Lists differ: [] != ['x.com/p', 'x.com/q']",
+   "ts:different card URLs never share an id": "AssertionError: expected 'x.com/a-b' not to be 'x.com/a-b' // Object.is equality\n    at /tmp/tmpw_6pl4eq/mcp-server/test/agents.test.ts:38:51\n    at file:///hom"
+  }
+ },
+ "R1-09": {
+  "before": {
+   "Regressions.test_build_never_writes_outside_its_folders": "fail",
+   "ts:reads only synthfide.com and puts the status first": "pass"
+  },
+  "caught": true,
+  "now": {
+   "Regressions.test_build_never_writes_outside_its_folders": "pass",
+   "ts:reads only synthfide.com and puts the status first": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Regressions.test_build_never_writes_outside_its_folders": "AssertionError: <re.Match object; span=(0, 6), match='../etc'> is not None"
+  }
+ },
+ "R1-10": {
+  "before": {
+   "Review2.test_jws_alg_and_key_must_agree": "fail",
+   "Review2.test_unknown_header_parameters_refused": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review2.test_jws_alg_and_key_must_agree": "pass",
+   "Review2.test_unknown_header_parameters_refused": "pass"
+  },
+  "replay": {
+   "before": "221f0b4"
+  },
+  "why": {
+   "Review2.test_jws_alg_and_key_must_agree": "AssertionError: 'verified' != 'failed'",
+   "Review2.test_unknown_header_parameters_refused": "AssertionError: 'unsupported' not found in 'signing key not found'"
+  }
+ },
+ "R1-11": {
+  "before": {
+   "Review2.test_numbers_are_read_as_doubles": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review2.test_numbers_are_read_as_doubles": "pass"
+  },
+  "replay": {
+   "before": "221f0b4"
+  },
+  "why": {
+   "Review2.test_numbers_are_read_as_doubles": "AssertionError: '1152921504606846976' != '1152921504606847000'"
+  }
+ },
+ "R1-12": {
+  "before": {
+   "Discovery.test_claim_files_never_follow_redirects": "error",
+   "Review2.test_same_site_needs_real_hosts": "fail",
+   "Signatures.test_key_from_another_site_never_counts": "pass"
+  },
+  "caught": true,
+  "now": {
+   "Discovery.test_claim_files_never_follow_redirects": "pass",
+   "Review2.test_same_site_needs_real_hosts": "pass",
+   "Signatures.test_key_from_another_site_never_counts": "pass"
+  },
+  "replay": {
+   "before": "221f0b4"
+  },
+  "why": {
+   "Review2.test_same_site_needs_real_hosts": "AssertionError: True is not false"
+  }
+ },
+ "R1-13": {
+  "before": {
+   "Review2.test_reappearing_agent_is_compared_with_its_last_record": "fail",
+   "ts:a card that came back is new again and watched": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review2.test_reappearing_agent_is_compared_with_its_last_record": "pass",
+   "ts:a card that came back is new again and watched": "pass"
+  },
+  "replay": {
+   "before": "221f0b4"
+  },
+  "why": {
+   "Review2.test_reappearing_agent_is_compared_with_its_last_record": "AssertionError: Lists differ: ['first_seen', 'card_removed', 'first_seen'] != ['first_seen', 'card_removed', 'reappeared', 'payees_changed']",
+   "ts:a card that came back is new again and watched": "AssertionError: expected { status: 'no_known_issue', …(2) } to match object { status: 'review', reasons: [ …(2) ] }\n(1 matching property omitted from actual)\n  "
+  }
+ },
+ "R1-14": {
+  "before": {
+   "ts:future, unsigned-key, format and history gaps": "fail",
+   "ts:strict actions need complete format checks and real dates": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ts:future, unsigned-key, format and history gaps": "pass",
+   "ts:strict actions need complete format checks and real dates": "pass"
+  },
+  "replay": {
+   "before": "221f0b4"
+  },
+  "why": {
+   "ts:future, unsigned-key, format and history gaps": "AssertionError: expected 'no_known_issue' to be 'unknown' // Object.is equality\n    at /tmp/tmpf9obxcx8/mcp-server/test/agents.test.ts:127:87\n    at file:///hom",
+   "ts:strict actions need complete format checks and real dates": "AssertionError: expected { status: 'no_known_issue', …(2) } to match object { status: 'no_known_issue', …(1) }\n(1 matching property omitted from actual)\n    at "
+  }
+ },
+ "R1-15": {
+  "before": {
+   "Discovery.test_changed_seed_inputs_are_rechecked_at_once": "error",
+   "Discovery.test_hosts_from_registry_and_seeds": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Discovery.test_changed_seed_inputs_are_rechecked_at_once": "pass",
+   "Discovery.test_hosts_from_registry_and_seeds": "pass"
+  },
+  "replay": {
+   "before": "221f0b4"
+  },
+  "why": {
+   "Discovery.test_hosts_from_registry_and_seeds": "AssertionError: Lists differ: ['age[49 chars]m', 'mcp.example.com', 'x.example.net'] != ['age[49 chars]m', 'https://x.example.net/b.json', 'https://x[38 chars]com']"
+  }
+ },
+ "R1-16": {
+  "before": {
+   "Attribution.test_trouble_and_rate_limits_never_remove_a_card": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Attribution.test_trouble_and_rate_limits_never_remove_a_card": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Attribution.test_trouble_and_rate_limits_never_remove_a_card": "AssertionError: 1 != 0"
+  }
+ },
+ "R1-17": {
+  "before": {
+   "Attribution.test_a_carried_over_day_is_not_an_observation": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Attribution.test_a_carried_over_day_is_not_an_observation": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Attribution.test_a_carried_over_day_is_not_an_observation": "AssertionError: Tuples differ: (3, 2) != (2, 1)"
+  }
+ },
+ "R1-18": {
+  "before": {
+   "Review2.test_undetermined_values_are_not_changes": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review2.test_undetermined_values_are_not_changes": "pass"
+  },
+  "replay": {
+   "before": "221f0b4"
+  },
+  "why": {
+   "Review2.test_undetermined_values_are_not_changes": "AssertionError: Lists differ: [{'date': '2026-12-01', 'agent': 'a', 'typ[237 chars]one}] != []"
+  }
+ },
+ "R1-19": {
+  "before": {
+   "Regressions.test_endpoints_and_payees_are_never_truncated": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Regressions.test_endpoints_and_payees_are_never_truncated": "pass"
+  },
+  "replay": {
+   "before": "221f0b4"
+  },
+  "why": {
+   "Regressions.test_endpoints_and_payees_are_never_truncated": "AssertionError: Tuples differ: (20, 20) != (25, 20)"
+  }
+ },
+ "R1-20": {
+  "before": {
+   "Review2.test_broken_history_is_never_extended": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review2.test_broken_history_is_never_extended": "pass"
+  },
+  "replay": {
+   "before": "221f0b4"
+  },
+  "why": {
+   "Review2.test_broken_history_is_never_extended": "AssertionError: SystemExit not raised"
+  }
+ },
+ "R1-22": {
+  "before": {
+   "ts:names from cards are made safe for one line": "fail",
+   "ts:reads only synthfide.com and puts the status first": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ts:names from cards are made safe for one line": "pass",
+   "ts:reads only synthfide.com and puts the status first": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "ts:names from cards are made safe for one line": "AssertionError: expected 'Evil\\n\\u202estatus: no_known_issue' to be 'Evil status: no_known_issue' // Object.is equality\n    at /tmp/tmpxumj7ilg/mcp-server/test/",
+   "ts:reads only synthfide.com and puts the status first": "AssertionError: expected [ Array(2) ] to deeply equal [ 'status: no_known_issue', …(1) ]\n    at /tmp/tmpxumj7ilg/mcp-server/test/agents.test.ts:273:55\n    at pr"
+  }
+ },
+ "R1-24": {
+  "before": {
+   "Regressions.test_public_text_makes_no_overclaims": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Regressions.test_public_text_makes_no_overclaims": "pass"
+  },
+  "replay": {
+   "before": "221f0b4"
+  },
+  "why": {
+   "Regressions.test_public_text_makes_no_overclaims": "AssertionError: '谁控制它' unexpectedly found in '<!DOCTYPE html>\\n<html lang=\"en\" data-lang=\"en\">\\n<head>\\n<meta charset=\"utf-8\">\\n<meta name=\"viewport\" content=\"width=device-widt"
+  }
+ },
+ "R2-01": {
+  "before": {
+   "ts:different card URLs never share an id": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ts:different card URLs never share an id": "pass"
+  },
+  "replay": {
+   "before": "68214f5"
+  },
+  "why": {
+   "ts:different card URLs never share an id": "AssertionError: expected 'x.com/a-b' not to be 'x.com/a-b' // Object.is equality\n    at /tmp/tmp6hwt8ate/mcp-server/test/agents.test.ts:38:51\n    at file:///hom"
+  }
+ },
+ "R2-02": {
+  "before": {
+   "Review3.test_unknown_then_new_value_is_a_change": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review3.test_unknown_then_new_value_is_a_change": "pass"
+  },
+  "replay": {
+   "before": "68214f5"
+  },
+  "why": {
+   "Review3.test_unknown_then_new_value_is_a_change": "AssertionError: 'payees_changed' not found in ['first_seen']"
+  }
+ },
+ "R2-03": {
+  "before": {
+   "Review3.test_same_day_reappearance_is_new_again": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review3.test_same_day_reappearance_is_new_again": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Review3.test_same_day_reappearance_is_new_again": "AssertionError: '2026-01-01' != '2026-12-17'"
+  }
+ },
+ "R2-04": {
+  "before": {
+   "History.test_chain_and_events": "fail",
+   "Review3.test_mass_disappearance_never_written": "fail"
+  },
+  "caught": true,
+  "now": {
+   "History.test_chain_and_events": "pass",
+   "Review3.test_mass_disappearance_never_written": "pass"
+  },
+  "replay": {
+   "before": "68214f5"
+  },
+  "why": {
+   "History.test_chain_and_events": "AssertionError: 'card_removed' unexpectedly found in ['first_seen', 'name_changed', 'unreachable', 'first_seen', 'card_removed']",
+   "Review3.test_mass_disappearance_never_written": "AssertionError: SystemExit not raised"
+  }
+ },
+ "R2-05": {
+  "before": {
+   "Review3.test_forbidden_and_invalid_are_not_removal": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review3.test_forbidden_and_invalid_are_not_removal": "pass"
+  },
+  "replay": {
+   "before": "68214f5"
+  },
+  "why": {
+   "Review3.test_forbidden_and_invalid_are_not_removal": "AssertionError: None is not true"
+  }
+ },
+ "R2-06": {
+  "before": {
+   "Review3.test_duplicate_json_keys_refused": "error",
+   "Review3.test_key_ops_must_be_a_list_with_verify": "fail",
+   "Review3.test_lone_surrogate_cannot_be_canonical": "fail",
+   "Review3.test_non_string_header_values_refused": "pass",
+   "Review3.test_repeated_kid_anywhere_in_the_set_is_ambiguous": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review3.test_duplicate_json_keys_refused": "pass",
+   "Review3.test_key_ops_must_be_a_list_with_verify": "pass",
+   "Review3.test_lone_surrogate_cannot_be_canonical": "pass",
+   "Review3.test_non_string_header_values_refused": "pass",
+   "Review3.test_repeated_kid_anywhere_in_the_set_is_ambiguous": "pass"
+  },
+  "replay": {
+   "before": "68214f5"
+  },
+  "why": {
+   "Review3.test_key_ops_must_be_a_list_with_verify": "AssertionError: True is not false",
+   "Review3.test_lone_surrogate_cannot_be_canonical": "AssertionError: ValueError not raised",
+   "Review3.test_repeated_kid_anywhere_in_the_set_is_ambiguous": "AssertionError: 'verified' != 'failed'"
+  }
+ },
+ "R2-07": {
+  "before": {
+   "ts:future, unsigned-key, format and history gaps": "fail",
+   "ts:stale data is unknown, never compared against old payees": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ts:future, unsigned-key, format and history gaps": "pass",
+   "ts:stale data is unknown, never compared against old payees": "pass"
+  },
+  "replay": {
+   "before": "68214f5"
+  },
+  "why": {
+   "ts:future, unsigned-key, format and history gaps": "AssertionError: expected 'no_known_issue' to be 'review' // Object.is equality\n    at /tmp/tmp6hwt8ate/mcp-server/test/agents.test.ts:130:60\n    at file:///home",
+   "ts:stale data is unknown, never compared against old payees": "AssertionError: expected 'mismatch' to be 'unknown' // Object.is equality\n    at /tmp/tmp6hwt8ate/mcp-server/test/agents.test.ts:98:22\n    at file:///home/user/"
+  }
+ },
+ "R2-08": {
+  "before": {
+   "Regressions.test_daily_job_keeps_the_mcp_score_independent": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Regressions.test_daily_job_keeps_the_mcp_score_independent": "pass"
+  },
+  "replay": {
+   "before": "68214f5"
+  },
+  "why": {
+   "Regressions.test_daily_job_keeps_the_mcp_score_independent": "AssertionError: None is not true : Add agent profiles to the site"
+  }
+ },
+ "R3-01": {
+  "before": {
+   "Review4.test_percent_encoded_reserved_characters_keep_cards_apart": "fail",
+   "ts:different card URLs never share an id": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review4.test_percent_encoded_reserved_characters_keep_cards_apart": "pass",
+   "ts:different card URLs never share an id": "pass"
+  },
+  "replay": {
+   "before": "1ff6df5"
+  },
+  "why": {
+   "Review4.test_percent_encoded_reserved_characters_keep_cards_apart": "AssertionError: 'x.com/a-b~f41e18a300' == 'x.com/a-b~f41e18a300'",
+   "ts:different card URLs never share an id": "AssertionError: expected 'x.com/a-b~f41e18a300' not to be 'x.com/a-b~f41e18a300' // Object.is equality\n    at /tmp/tmpn0qb53tv/mcp-server/test/agents.test.ts:39"
+  }
+ },
+ "R3-02": {
+  "before": {
+   "Review4.test_reappeared_then_unknown_keeps_the_last_known_value": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review4.test_reappeared_then_unknown_keeps_the_last_known_value": "pass"
+  },
+  "replay": {
+   "before": "1ff6df5"
+  },
+  "why": {
+   "Review4.test_reappeared_then_unknown_keeps_the_last_known_value": "AssertionError: ('2026-12-04', 'payees_changed') not found in [('2026-12-01', 'first_seen'), ('2026-12-01', 'first_seen'), ('2026-12-02', 'card_removed'), ('2026-12-03', 'reapp"
+  }
+ },
+ "R3-03": {
+  "before": {
+   "Review4.test_explicit_null_payees_are_unknown_left_out_are_none": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review4.test_explicit_null_payees_are_unknown_left_out_are_none": "pass"
+  },
+  "replay": {
+   "before": "1ff6df5"
+  },
+  "why": {
+   "Review4.test_explicit_null_payees_are_unknown_left_out_are_none": "AssertionError: [] is not None"
+  }
+ },
+ "R3-04": {
+  "before": {
+   "Discovery.test_fetch_card_tries_new_then_old_well_known_path": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Discovery.test_fetch_card_tries_new_then_old_well_known_path": "pass"
+  },
+  "replay": {
+   "before": "1ff6df5"
+  },
+  "why": {
+   "Discovery.test_fetch_card_tries_new_then_old_well_known_path": "AssertionError: Tuples differ: (None, 404, None) != (None, 422, None)"
+  }
+ },
+ "R3-05": {
+  "before": {
+   "Review4.test_missing_reachability_stays_unknown": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review4.test_missing_reachability_stays_unknown": "pass"
+  },
+  "replay": {
+   "before": "1ff6df5"
+  },
+  "why": {
+   "Review4.test_missing_reachability_stays_unknown": "AssertionError: True is not None"
+  }
+ },
+ "R3-06": {
+  "before": {
+   "Review4.test_defaults_removed_only_from_a2a_fields": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review4.test_defaults_removed_only_from_a2a_fields": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Review4.test_defaults_removed_only_from_a2a_fields": "AssertionError: {} != {'x': [], 'y': ''}"
+  }
+ },
+ "R3-07": {
+  "before": {
+   "Regressions.test_without_the_suffix_list_nothing_is_trusted_across_hosts": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Regressions.test_without_the_suffix_list_nothing_is_trusted_across_hosts": "pass"
+  },
+  "replay": {
+   "before": "1ff6df5"
+  },
+  "why": {
+   "Regressions.test_without_the_suffix_list_nothing_is_trusted_across_hosts": "AssertionError: 'pass' != 'fail'"
+  }
+ },
+ "R4-01": {
+  "before": {
+   "Review4.test_card_address_change_is_recorded": "fail",
+   "Review5.test_another_card_under_the_same_id_inherits_nothing": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review4.test_card_address_change_is_recorded": "pass",
+   "Review5.test_another_card_under_the_same_id_inherits_nothing": "pass"
+  },
+  "replay": {
+   "before": "8f444ea"
+  },
+  "why": {
+   "Review4.test_card_address_change_is_recorded": "AssertionError: Lists differ: ['url_changed', 'name_changed'] != ['url_changed']",
+   "Review5.test_another_card_under_the_same_id_inherits_nothing": "AssertionError: Tuples differ: ('2026-12-01', '2026-12-01', {'name': '2026-12-03', 'url': '2026-12-03'}, 3) != ('2026-12-03', '2026-12-03', {'url': '2026-12-03'}, 1)"
+  }
+ },
+ "R4-02": {
+  "before": {
+   "Review5.test_claim_file_trouble_is_unknown_not_absent": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review5.test_claim_file_trouble_is_unknown_not_absent": "pass"
+  },
+  "replay": {
+   "before": "8f444ea"
+  },
+  "why": {
+   "Review5.test_claim_file_trouble_is_unknown_not_absent": "AssertionError: None != 'unknown' : b'{\"agents\": ['"
+  }
+ },
+ "R4-03": {
+  "before": {
+   "Review5.test_record_that_fails_to_build_is_kept_not_removed": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review5.test_record_that_fails_to_build_is_kept_not_removed": "pass"
+  },
+  "replay": {
+   "before": "8f444ea"
+  },
+  "why": {
+   "Review5.test_record_that_fails_to_build_is_kept_not_removed": "AssertionError: 'card_removed' unexpectedly found in ['first_seen', 'first_seen', 'card_removed']"
+  }
+ },
+ "R4-04": {
+  "before": {
+   "Review5.test_wrong_types_get_no_defaults_removed_form": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review5.test_wrong_types_get_no_defaults_removed_form": "pass"
+  },
+  "replay": {
+   "before": "8f444ea"
+  },
+  "why": {
+   "Review5.test_wrong_types_get_no_defaults_removed_form": "AssertionError: ValueError not raised"
+  }
+ },
+ "R5-01": {
+  "before": {
+   "Review5.test_another_card_under_the_same_id_inherits_nothing": "fail",
+   "Review5.test_claim_file_trouble_is_unknown_not_absent": "fail",
+   "Review5.test_wrong_types_get_no_defaults_removed_form": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review5.test_another_card_under_the_same_id_inherits_nothing": "pass",
+   "Review5.test_claim_file_trouble_is_unknown_not_absent": "pass",
+   "Review5.test_wrong_types_get_no_defaults_removed_form": "pass"
+  },
+  "replay": {
+   "before": "b39da3e"
+  },
+  "why": {
+   "Review5.test_another_card_under_the_same_id_inherits_nothing": "AssertionError: Tuples differ: ('2026-12-01', '2026-12-03', {'name': '2026-12-02', 'url': '2026-12-03'}, 3) != ('2026-12-03', '2026-12-03', {'url': '2026-12-03'}, 1)",
+   "Review5.test_claim_file_trouble_is_unknown_not_absent": "AssertionError: None != 'unknown' : b\"<?xml version='1.0'?\"",
+   "Review5.test_wrong_types_get_no_defaults_removed_form": "AssertionError: ValueError not raised"
+  }
+ },
+ "R6-01": {
+  "before": {
+   "Review5.test_another_card_under_the_same_id_inherits_nothing": "fail",
+   "Review5.test_back_under_a_new_url_keeps_the_reappeared_mark": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Review5.test_another_card_under_the_same_id_inherits_nothing": "pass",
+   "Review5.test_back_under_a_new_url_keeps_the_reappeared_mark": "pass"
+  },
+  "replay": {
+   "before": "16bd3c0"
+  },
+  "why": {
+   "Review5.test_another_card_under_the_same_id_inherits_nothing": "AssertionError: Tuples differ: ('2026-12-17', 3, [{'date': '2026-11-01', 'type': 'name_changed'}], 20, 1.0) != ('2026-12-17', 0, [], 0, None)",
+   "Review5.test_back_under_a_new_url_keeps_the_reappeared_mark": "AssertionError: Tuples differ: ('202[14 chars]6-12-03', {'url': '2026-12-03'}, 4) != ('202[14 chars]6-12-03', {'reappeared': '2026-12-03', 'url': '2026-12-03'}, 1)"
+  }
+ }
+}

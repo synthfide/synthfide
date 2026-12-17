@@ -48,10 +48,10 @@ async function connect(opts?: Parameters<typeof makeFetch>[0]) {
 const textOf = (r: any) => r.content.filter((x: any) => x.type === "text").map((x: any) => x.text).join("\n");
 
 describe("tool surface", () => {
-  it("has exactly four read-only tools", async () => {
+  it("has exactly five read-only tools", async () => {
     const { c } = await connect();
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["check_mcp", "compare_servers", "get_mcp_transparency_score", "search_servers"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["check_agent", "check_mcp", "compare_servers", "get_mcp_transparency_score", "search_servers"]);
     for (const t of tools) expect(t.annotations?.readOnlyHint).toBe(true);
   });
 });

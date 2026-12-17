@@ -2,12 +2,14 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { echoOf, parseTarget, trimWs, words } from "./lookup.js";
 import { LABELS, MAX_WORDS, NotFound, text, type Check, type Facts, type Lang, type Report, type ScoreClient } from "./data.js";
+import { assess, lookupId, payeeKey, REASON_TEXT, safeName, sameCard } from "./agents.js";
 
 export const SERVER_NAME = "synthfide-mcp";
 export const SERVER_VERSION = "0.6.0";
 export const SERVER_INSTRUCTIONS = `Synthfide MCP Transparency Score: a free, public 0-100 score and tier (Diamond, Platinum, Gold, Silver, Bronze, Starter) for servers in the official MCP Registry, from 12 checks of public, verifiable project information. Stars, downloads and brand size do not count.
 Before installing or upgrading an MCP server, call check_mcp with whatever you have: its Registry name, install command (npx/uvx/docker), package name, GitHub URL or remote URL (leave out env values, tokens and keys). It answers in one short result. search_servers finds candidates by words, compare_servers compares them, get_mcp_transparency_score shows one server's score card, evidence and what its maintainer can improve.
 The score measures public project information. It is not a security audit, endorsement or guarantee of reliability; say so when you present it and let the user decide. score and tier are null until 80% of the checks are complete.
+Before connecting to, sharing data with, or paying another AI agent: check_agent with its Agent Card URL or domain (for a payment also action "pay", the payee address and network you were given). It returns no_known_issue, review, mismatch or unknown with reasons and a profile link; on anything but no_known_issue, ask the user before going on. It reports public facts, not a guarantee.
 Every server in the official Registry can be looked up, scored or not. All tools are read-only.`;
 
 const DISCLAIMER: Record<Lang, string> = {
@@ -188,4 +190,45 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
     }));
     return json({ servers, legend: Object.fromEntries(Object.entries(LABELS).map(([k, v]) => [k, v[l === "zh" ? 1 : 0]])), disclaimer: DISCLAIMER[l] });
   }));
+
+  server.registerTool("check_agent", {
+    title: "Check an AI agent before acting",
+    description: "Before you connect to, share data with, or pay another AI agent, look up its public Synthfide profile: whether its card is linked to its domain, whether its A2A Agent Card signature verifies, what the daily checks found changed (payout addresses, keys, endpoints) and whether the payee you were given is one its domain declares. For a payment, give the payee address and its CAIP-2 network. Returns status no_known_issue, review, mismatch or unknown, with reasons. On anything but no_known_issue, ask the user before going on.",
+    inputSchema: {
+      agent: z.string().trim().min(3).max(500).describe("Agent Card URL or domain, e.g. https://example.com/.well-known/agent-card.json or example.com"),
+      action: z.enum(["connect", "share_data", "pay"]).default("connect").describe("What you are about to do"),
+      expected_payee: z.string().trim().min(3).max(128).optional().describe("The payout address you were asked to pay"),
+      network: z.string().trim().min(2).max(64).optional().describe("CAIP-2 network of that address, e.g. eip155:8453 (needed to compare a payee)"),
+      lang,
+    },
+    annotations: ro,
+  }, async ({ agent, action, expected_payee, network, lang: l }) => {
+    const id = lookupId(agent);
+    if (!id) return say(l === "zh" ? "请提供域名，或不带查询参数的 https 卡片地址（端口 443）。" : "Give a domain, or an https Agent Card URL on port 443 without a query.", true);
+    if (expected_payee && network && !payeeKey(network, expected_payee))
+      return say(l === "zh" ? "收款地址或网络格式无效：网络用 CAIP-2（如 eip155:8453），EVM 地址为 0x 加 40 位十六进制。" : "Invalid payee or network: use a CAIP-2 network (e.g. eip155:8453); EVM addresses are 0x and 40 hex digits.", true);
+    let p;
+    try { p = await c.agent(id); } catch (e) {
+      return say((l === "zh" ? "暂时无法读取智能体档案：" : "Could not read the agent profile right now: ") + (e as Error).message, true);
+    }
+    if (p && !sameCard(agent, p.url)) p = null; // a profile for another card URL with the same id is never used
+    const r = assess(p, { action, expected_payee, network });
+    const i = l === "zh" ? 1 : 0;
+    const why = r.reasons.map((k) => REASON_TEXT[k]?.[i] ?? k);
+    const head = `status: ${r.status}`, who = (l === "zh" ? "智能体：" : "Agent: ") + (safeName(p?.name) || id);
+    const page = p?.page ?? (l === "zh" ? "验证你的智能体：https://synthfide.com/agents/verify/" : "Verify an agent: https://synthfide.com/agents/verify/");
+    const data = {
+      status: r.status, reasons: r.reasons, facts: r.facts, agent: p ? {
+        id: p.id, name: p.name ?? null, card: p.url, provider: p.provider ?? null, checked_at: p.checked_at ?? null,
+        transparency_score: p.transparency?.score ?? null, identity: p.identity ?? null, continuity: p.continuity ?? null,
+        reliability: p.reliability ?? null, reputation: p.reputation ?? null, domain_payees: p.payees ?? null,
+      } : null, profile: p?.page ?? null, looked_up: id, disclaimer: AGENT_DISCLAIMER[l],
+    };
+    return reply([{ type: "text", text: [head, who, ...why.map((w) => "- " + w), page, AGENT_DISCLAIMER[l]].join("\n") }], data);
+  });
 }
+
+const AGENT_DISCLAIMER: Record<Lang, string> = {
+  en: "Public, verifiable facts only. A payee match means the agent's domain declares that address; it does not prove who controls the account. Not a security audit or a guarantee; the decision stays with the user.",
+  zh: "只包含可公开核验的事实。收款地址匹配表示该智能体的域名声明了这个地址，不证明账户由谁控制。不是安全审计或保证；最终由用户决定。",
+};

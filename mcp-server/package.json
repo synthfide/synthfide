@@ -1,7 +1,7 @@
 {
   "name": "synthfide-mcp",
   "version": "0.6.0",
-  "description": "Synthfide MCP server: look up and compare the MCP Transparency Score of any server in the official MCP Registry (read-only).",
+  "description": "Synthfide MCP server: check another AI agent before connecting or paying (domain control, signed A2A card, identity changes, verified payees), and look up the MCP Transparency Score of any server in the official MCP Registry. Read-only.",
   "type": "module",
   "license": "MIT",
   "bin": {
