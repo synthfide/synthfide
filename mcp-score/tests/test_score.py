@@ -1376,6 +1376,23 @@ class Incremental(unittest.TestCase):
         scan.collect(os.path.join(d, "r.json"), os.path.join(d, "s.json"), workers=1)
         self.assertEqual(seen, ["io.github.github/github-mcp-server", "io.github.a/repo", "ai.zz/remote", "aa.plain/x"])
 
+    def test_evidence_that_could_not_be_read_is_retried_the_next_run(self):  # 9,600 pages waited a week for a GitHub hiccup
+        reg, sigs = self._base(["io.github.a/x", "io.github.a/y"], hours=7)
+        sigs["io.github.a/x"]["github"]["public"] = "unknown"
+        self.assertEqual(self._collect(reg, sigs), ["io.github.a/x"])
+        reg, sigs = self._base(["io.github.a/x"], hours=2)
+        sigs["io.github.a/x"]["github"]["public"] = "unknown"
+        self.assertEqual(self._collect(reg, sigs), [])  # not again within the same run
+
+    def test_pending_page_lists_what_is_left_and_explains_it(self):
+        r = S.evaluate(entry(), {"checked_at": "2026-12-01T00:00:00Z", "packages": [],
+                                 "github": gh(public="unknown", readme="unknown", license_file="unknown", security_file="unknown",
+                                              changelog_file="unknown", readme_has_setup="unknown")})
+        self.assertIsNone(r["score"])
+        self.assertIn("license", r["pending_checks"])
+        self.assertIn("80%", r["pending_note"]["en"]); self.assertIn("80%", r["pending_note"]["zh"])
+        self.assertIsNone(S.evaluate(entry(), {"checked_at": "2026-12-01T00:00:00Z", "packages": [], "github": gh()})["pending_note"])
+
     def test_unchanged_servers_are_not_re_read(self):
         reg, sigs = self._base(["io.github.a/x", "io.github.a/y"])
         self.assertEqual(self._collect(reg, sigs), [])

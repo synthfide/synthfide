@@ -48,7 +48,7 @@ The score measures public, verifiable project information. It is not a security 
 | Bronze | 60–79 |
 | Starter | 0–59 |
 
-A score is shown once the completed checks cover 80% of the applicable points; until then the page says "Score pending". The JSON for each server carries `tier`, `percentile` (share of scored servers with a strictly lower score) and `weekly_change` (against the record from 7 days earlier, when one exists under the same rules). Ask your agent for your score and it can show your score card: a 1200×630 image under 100 KB, also used as the share image. Cards are made for claimed servers first, then by score.
+A score is shown once the completed checks cover 80% of the applicable points. Until then the page says "Score coming soon" and lists the checks still to complete; the JSON carries the same list as `pending_checks` and an explanation in `pending_note` (English and Chinese). These checks run again automatically in the next daily scan, and the score appears as soon as they finish. Nothing is needed from the project; keeping the repository and website listed in the Registry entry public and reachable helps them finish. The JSON for each server carries `tier`, `percentile` (share of scored servers with a strictly lower score) and `weekly_change` (against the record from 7 days earlier, when one exists under the same rules). Ask your agent for your score and it can show your score card: a 1200×630 image under 100 KB, also used as the share image. Cards are made for claimed servers first, then by score.
 
 ## Claim your page
 

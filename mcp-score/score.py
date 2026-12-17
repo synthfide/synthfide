@@ -322,7 +322,20 @@ def evaluate(entry, sig, now=None):
         "stars": gh.get("stars") if gh else None,
         "registry_status": status, "published_at": meta.get("publishedAt"), "updated_at": meta.get("updatedAt"),
         "checked_at": (sig or {}).get("checked_at"), "rules": RULES_VERSION,
+        "pending_checks": [c[0] for c in CHECKS if st.get(c[0]) == U],
+        "pending_note": None if published else PENDING_NOTE,
     }
+
+
+# Shown (pages, JSON, MCP tools) while a score is not published yet.
+PENDING_NOTE = {
+    "en": "Score coming soon: a score is published once checks worth at least 80% of the applicable points are complete. "
+          "The checks in pending_checks run again automatically in the next daily scan, and the score appears as soon as they "
+          "finish. Nothing is needed from the project; keeping the repository and website listed in the Registry entry public "
+          "and reachable helps them finish.",
+    "zh": "分数即将公布：适用检查完成的分值达到 80% 后公布分数。pending_checks 里的检查会在下一次每日扫描时自动重新进行，"
+          "完成后立即显示分数。项目方无需任何操作；保持 Registry 条目里登记的仓库和网址公开、可访问，有助于更快完成。",
+}
 
 
 # Public tier standard. Diamond needs 100 held for DIAMOND_DAYS consecutive daily records under the

@@ -38,7 +38,11 @@
   var url=R.site+"/mcp/s/"+r.name+"/",badge=R.site+"/mcp/badge/"+r.name+".svg";
   var md="[![Synthfide MCP Transparency Score]("+badge+")]("+url+")",ht='<a href="'+url+'"><img src="'+badge+'" alt="Synthfide MCP Transparency Score"></a>';
   var tips;
-  if(r.score==null){tips='<div class="card tips"><h3>'+T("Score pending","分数待定")+'</h3><p>'+T("We publish a number once the completed checks cover at least 80% of the applicable points. The remaining checks run in an upcoming daily scan.","已完成的检查覆盖适用总分的 80% 以上时才公布分数。其余检查会在接下来的每日扫描中完成。")+'</p></div>'}
+  if(r.score==null){var left=R.checks.filter(function(c){return r.status[c[0]]==="unknown"});
+    tips='<div class="card tips"><h3>'+T("Score coming soon","分数即将公布")+'</h3><p>'+T("A score is published once checks worth at least 80% of the applicable points are complete. So far "+Math.round((r.coverage||0)*100)+"% are complete.","适用检查完成的分值达到 80% 后公布分数，目前已完成 "+Math.round((r.coverage||0)*100)+"%。")+'</p>'+
+      (left.length?'<p>'+T("Still to complete:","尚待完成：")+'</p><ul>'+left.map(function(c){return '<li>'+T(c[3],c[4])+'</li>'}).join("")+'</ul>':'')+
+      '<p>'+T("These checks run again automatically in the next daily scan, and the score appears as soon as they finish. Nothing is needed from the project.","这些检查会在下一次每日扫描时自动重新进行，完成后立即显示分数，项目方无需任何操作。")+'</p>'+
+      '<p>'+T("To help it finish: keep the repository and website listed in the Registry entry public and reachable.","想让它更快完成：确保 Registry 条目里登记的仓库和网址公开、可以访问。")+'</p></div>'}
   else if(r.tips.length){var pot=Math.min(100,r.score+r.tips.reduce(function(a,t){return a+t.gain},0));
     tips='<div class="card tips"><h3>'+T("Improve your score","提高分数")+'</h3><ul>'+r.tips.slice(0,5).map(function(t){return '<li><b>+'+t.gain+'</b>'+T(esc(t.en),esc(t.zh))+'</li>'}).join("")+'</ul><p class="pot">'+T("Potential score","可达分数")+': <b>'+pot+'</b></p><p class="muted">'+T("After you publish a new version to the MCP Registry, the next daily scan re-checks your server first.","在 MCP Registry 发布新版本后，下一次每日扫描会优先重新检查你的服务器。")+'</p></div>'}
   else if(r.pending){tips='<div class="card tips"><h3>'+T("More checks running","其余检查进行中")+'</h3><p>'+T("Every completed check is met. The remaining checks finish in an upcoming daily scan.","已完成的检查全部满足。其余检查会在接下来的每日扫描中完成。")+'</p></div>'}
