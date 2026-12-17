@@ -1,0 +1,86 @@
+import json
+import os
+import random
+import tempfile
+import unittest
+
+import split
+
+
+def site(root, names, extra=()):
+    for p in [f"mcp/s/{n}/index.html" for n in names] + [f"mcp/api/{n}.json" for n in names] + \
+             [f"mcp/badge/{n}.svg" for n in names] + list(extra):
+        f = os.path.join(root, p)
+        os.makedirs(os.path.dirname(f), exist_ok=True)
+        with open(f, "w") as fh:
+            fh.write(p)
+
+
+class Split(unittest.TestCase):
+    def setUp(self):
+        self.old = (split.CAP, split.GROUP)
+        split.CAP, split.GROUP = 300, 200  # small limits, so a few hundred files need several Workers and routes
+
+    def tearDown(self):
+        split.CAP, split.GROUP = self.old
+
+    def build(self, names, live=None):
+        d = tempfile.mkdtemp()
+        site(os.path.join(d, "site"), names, ["index.html", "zh/index.html", "mcp/index.html", "mcp/api/index.json",
+                                              "agents/a/x.dev/index.html", "assets/site.css"])
+        plan = split.main(os.path.join(d, "site"), os.path.join(d, "out"), ["a.test", "b.test"], live)
+        return d, plan
+
+    def names(self, n, seed=1):
+        r = random.Random(seed)
+        heads = ["io.github.", "io.github.m", "com.", "ai.", "dev.worker"]
+        return sorted({r.choice(heads) + "".join(r.choice("abcmsAC-_0") for _ in range(6)) + "/" + "x" * r.randint(1, 3)
+                       for _ in range(n)})
+
+    def test_every_file_is_routed_to_the_worker_that_holds_it(self):
+        d, plan = self.build(self.names(700))
+        self.assertGreater(len(plan["workers"]), 3)
+        table = {r["pattern"].split("/", 1)[1][:-1]: r["worker"] for r in plan["routes"] if r["pattern"].startswith("a.test/")}
+        for p in split.files(os.path.join(d, "site")):
+            url = p[:-len("index.html")] if p.endswith("/index.html") else p
+            w = table[split.resolve(url, table)]
+            self.assertTrue(os.path.exists(os.path.join(d, "out", w, "public", p)), p)
+
+    def test_no_worker_over_the_limit_and_routes_alike_on_every_host(self):
+        d, plan = self.build(self.names(900, 2))
+        self.assertTrue(all(n <= split.CAP for n in plan["held"].values()))
+        a = sorted((r["pattern"][7:], r["worker"]) for r in plan["routes"] if r["pattern"].startswith("a.test/"))
+        b = sorted((r["pattern"][7:], r["worker"]) for r in plan["routes"] if r["pattern"].startswith("b.test/"))
+        self.assertEqual(a, b)
+        self.assertIn(("*", "synthfide-site-00"), a)
+
+    def test_route_patterns_have_no_infix_wildcard(self):
+        _, plan = self.build(self.names(500, 3))
+        for r in plan["routes"]:
+            self.assertEqual(r["pattern"].count("*"), 1)
+            self.assertTrue(r["pattern"].endswith("*"))
+
+    def test_moved_route_keeps_its_files_on_the_old_worker_until_the_routes_move(self):
+        names = self.names(700, 4)
+        _, plan = self.build(names)
+        pat, w = next((r["pattern"].split("/", 1)[1][:-1], r["worker"]) for r in plan["routes"]
+                      if r["pattern"].startswith("a.test/mcp/s/") and r["worker"] != "synthfide-site-00")
+        other = next(x for x in plan["workers"] if x not in (w, "synthfide-site-00"))
+        d, plan2 = self.build(names, live={pat: other})
+        self.assertGreater(plan2["held"][other], plan["held"][other])
+
+    def test_headers_file_keeps_cors_and_hides_the_preview_host(self):
+        d, plan = self.build(self.names(50, 5))
+        h = open(os.path.join(d, "out", plan["workers"][0], "public", "_headers")).read()
+        self.assertIn("Access-Control-Allow-Origin: *", h)
+        self.assertIn("https://preview.synthfide.com/*\n  X-Robots-Tag: noindex", h)
+
+    def test_plan_is_the_same_for_the_same_site(self):
+        names = self.names(600, 6)
+        _, a = self.build(names)
+        _, b = self.build(names)
+        self.assertEqual(json.dumps(a, sort_keys=True), json.dumps(b, sort_keys=True))
+
+
+if __name__ == "__main__":
+    unittest.main()

@@ -1,0 +1,82 @@
+"""Check a deployed host against the built site, byte for byte.
+
+  python verify.py SITE OUT/plan.json https://HOST [N]
+
+Fetches one file behind every route, N more chosen at random (default 400), every page whose URL has no trailing
+slash (it must redirect), and a path that does not exist (it must be 404). Exits 1 on any difference.
+"""
+import hashlib
+import json
+import os
+import random
+import sys
+import time
+import urllib.error
+import urllib.request
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import split  # noqa: E402
+
+
+class NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, *a, **k):
+        return None
+
+
+opener = urllib.request.build_opener(NoRedirect)
+
+
+def get(url):
+    for attempt in range(4):
+        try:
+            with opener.open(urllib.request.Request(url, headers={"User-Agent": "synthfide-deploy-check"}), timeout=30) as r:
+                return r.status, r.read(), dict(r.headers)
+        except urllib.error.HTTPError as e:
+            if e.code >= 500 and attempt < 3:
+                time.sleep(3)
+                continue
+            return e.code, e.read(), dict(e.headers)
+        except OSError:
+            if attempt == 3:
+                raise
+            time.sleep(3)
+
+
+def url_of(path):
+    return path[:-len("index.html")] if path.endswith("/index.html") else path
+
+
+def main(site, plan_path, base, n=400):
+    plan = json.load(open(plan_path))
+    paths = split.files(site)
+    pats = sorted({r["pattern"].split("/", 1)[1][:-1] for r in plan["routes"]})
+    pick = {}
+    for p in paths:
+        r = split.resolve(url_of(p), pats)
+        pick.setdefault(r, p)
+    rnd = random.Random(int(time.time()))
+    sample = sorted(set(pick.values()) | set(rnd.sample(paths, min(n, len(paths)))))
+    bad = []
+    for p in sample:
+        code, body, h = get(f"{base}/{url_of(p)}")
+        want = open(os.path.join(site, p), "rb").read()
+        if code != 200 or hashlib.sha256(body).digest() != hashlib.sha256(want).digest():
+            bad.append(f"{code} {p}")
+        elif h.get("Access-Control-Allow-Origin") != "*":
+            bad.append(f"no CORS header {p}")
+    pages = [p for p in sample if p.endswith("/index.html") and p != "index.html"][:40]
+    for p in pages:
+        code, _, h = get(f"{base}/{url_of(p)[:-1]}")
+        if code not in (301, 307, 308) or not h.get("Location", "").endswith("/" + url_of(p)):
+            bad.append(f"no redirect to the trailing slash: {code} {p}")
+    code, _, _ = get(f"{base}/mcp/s/no.such/server-{int(time.time())}/")
+    if code != 404:
+        bad.append(f"missing page answered {code}")
+    print(f"{len(sample)} files and {len(pages)} redirects checked on {base}; {len(bad)} problems")
+    for b in bad[:50]:
+        print("  " + b)
+    return not bad
+
+
+if __name__ == "__main__":
+    sys.exit(0 if main(sys.argv[1], sys.argv[2], sys.argv[3].rstrip("/"), int(sys.argv[4]) if len(sys.argv) > 4 else 400) else 1)

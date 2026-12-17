@@ -1,0 +1,71 @@
+name: Site on Cloudflare
+
+# Publishes the built site (the github-pages artifact of the latest successful "MCP Transparency Score" run on main)
+# to asset-only Cloudflare Workers (deploy/cloudflare/split.py), points the URL-prefix routes at them, then checks the
+# host byte for byte against the build. Static asset requests are free and unlimited, so this costs nothing per visit.
+# Hosts: preview.synthfide.com while the site is tested; synthfide.com is added at the switch.
+on:
+  workflow_dispatch:
+    inputs:
+      hosts:
+        description: "Hosts to serve (space separated)"
+        default: "preview.synthfide.com"
+  push:
+    branches: [claude/project-thread-5phi28]
+    paths: ["deploy/cloudflare/**", ".github/workflows/site-cloudflare.yml"]
+
+permissions:
+  contents: read
+  actions: read
+
+concurrency:
+  group: site-cloudflare
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 120
+    env:
+      HOSTS: ${{ inputs.hosts || 'preview.synthfide.com' }}
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Tests
+        run: python -m unittest discover -s deploy/cloudflare -v
+      - name: Get the latest published build
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&status=success&per_page=1" --jq '.workflow_runs[0].id')
+          art=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '.artifacts[] | select(.name=="github-pages" and (.expired|not)) | .id' | head -1)
+          [ -n "$art" ] || { echo "run $run has no github-pages artifact"; exit 1; }
+          echo "build: run $run, artifact $art" | tee -a "$GITHUB_STEP_SUMMARY"
+          gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$art/zip" > /tmp/pages.zip
+          mkdir -p /tmp/a _site && unzip -q /tmp/pages.zip -d /tmp/a && tar -xf /tmp/a/artifact.tar -C _site
+          echo "$(find _site -type f | wc -l) files, $(du -sh _site | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Preview DNS record
+        if: contains(env.HOSTS, 'preview.synthfide.com')
+        run: python deploy/cloudflare/routes.py dns preview.synthfide.com
+      - name: Split into Workers
+        run: |
+          python deploy/cloudflare/routes.py live $HOSTS > /tmp/live.json
+          python deploy/cloudflare/split.py _site _cf $HOSTS --live /tmp/live.json | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Deploy the Workers
+        run: |
+          npm install --no-save --prefix /tmp/wr wrangler@4 >/dev/null
+          ls -d _cf/synthfide-site-* | xargs -P 4 -I{} sh -c 'cd {} && /tmp/wr/node_modules/.bin/wrangler deploy > deploy.log 2>&1 && echo "deployed {}" || { cat deploy.log; exit 255; }'
+      - name: Routes
+        run: python deploy/cloudflare/routes.py apply _cf/plan.json
+      - name: Check every route, byte for byte
+        run: |
+          sleep 20
+          for h in $HOSTS; do python deploy/cloudflare/verify.py _site _cf/plan.json "https://$h" 400 | tee -a "$GITHUB_STEP_SUMMARY"; done
