@@ -233,12 +233,12 @@
   [
    "npm",
    "left-pad@1\n2",
-   "npm:left-pad"
+   null
   ],
   [
    "npm",
    "@a/b@1 x",
-   "npm:@a/b"
+   null
   ],
   [
    "gh",
@@ -414,6 +414,31 @@
    "oci",
    "localhost:5000/x",
    "oci:localhost:5000/x"
+  ],
+  [
+   "npm",
+   "fetch@https://alt.test/x.tgz",
+   null
+  ],
+  [
+   "npm",
+   "fetch@^1.2.3",
+   "npm:fetch"
+  ],
+  [
+   "npm",
+   "fetch@latest",
+   "npm:fetch"
+  ],
+  [
+   "npm",
+   "@a/b@>=1 <2",
+   null
+  ],
+  [
+   "npm",
+   "fetch@github:a/b",
+   null
   ]
  ],
  "shard": [

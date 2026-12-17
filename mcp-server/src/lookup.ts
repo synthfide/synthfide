@@ -18,6 +18,7 @@ export function shard(key: string): string {
 }
 
 const NPM_NAME = /^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~-][a-z0-9._~-]*$/; // npm's own rules for a package name
+const NPM_VERSION = /^(?:@[a-z0-9._^~<>=*+-]*)?$/; // a version, range or tag; not a URL, path or git spec
 const PYPI_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/; // PEP 508 project name
 const OCI_NAME = /^[a-z0-9][a-z0-9._-]*(?::[0-9]+)?(?:\/[a-z0-9][a-z0-9._-]*)*$/; // registry host[:port] and path, after tag and digest are removed
 const URL_RE = /^(?:([a-z][a-z0-9+.-]*):\/\/)?(?:[^@/?#\s]*@)?([a-z0-9.-]+)(?::([0-9]{1,5}))?(\/[^?#\s]*)?(?:[?#]\S*)?$/i;
@@ -44,7 +45,7 @@ export function norm(kind: Kind, raw: string | null | undefined): string | undef
     case "npm": { // not \s: see lookup.py
       const m = /^(@[^/@ \t\r\n]+\/[^@ \t\r\n]+|[^@ \t\r\n/][^@ \t\r\n]*)(@.*)?$/s.exec(s.toLowerCase());
       if (m?.[2]?.startsWith("@npm:")) return norm("npm", m[2].slice(5)); // name@npm:real-package installs real-package
-      return m && NPM_NAME.test(m[1]) ? "npm:" + m[1] : undefined; // a URL, path or git spec is not a registry package
+      return m && NPM_NAME.test(m[1]) && NPM_VERSION.test(m[2] ?? "") ? "npm:" + m[1] : undefined; // a URL, path or git spec (also after @) is not a registry package
     }
     case "pypi": {
       const name = s.split(/[=<>!~[ ;@]/, 1)[0], rest = s.slice(name.length);
@@ -115,12 +116,12 @@ const otherSource = (tok: string[], names: string[]) => tok.some((t) => names.so
 
 /** The first positional argument after `start`, skipping options and their values; `--opt=value` carries its own value.
  * `unsure` is set when an option not known to take no value came first: it may have taken the "positional" as its value. */
-function positional(tok: string[], start: number, withValue: Set<string>): { value?: string; opts: Map<string, string>; unsure: boolean } {
+function positional(tok: string[], start: number, withValue: Set<string>): { value?: string; at: number; opts: Map<string, string>; unsure: boolean } {
   const opts = new Map<string, string>();
   let unsure = false;
   for (let i = start; i < tok.length; i++) {
     const t = tok[i];
-    if (t === "--") return { value: tok[i + 1], opts, unsure };
+    if (t === "--") return { value: tok[i + 1], at: tok.length, opts, unsure }; // nothing after -- is read as an option
     if (t.startsWith("-")) {
       const eq = t.indexOf("=");
       if (eq > 0) opts.set(t.slice(0, eq), t.slice(eq + 1));
@@ -129,9 +130,9 @@ function positional(tok: string[], start: number, withValue: Set<string>): { val
       continue;
     }
     if (/^[A-Za-z_][A-Za-z0-9_]*=(?!=)/.test(t)) continue; // KEY=value before the command
-    return { value: t, opts, unsure };
+    return { value: t, at: i, opts, unsure };
   }
-  return { opts, unsure };
+  return { at: tok.length, opts, unsure };
 }
 
 /** Removes secrets an agent might paste with a command or URL (env values, tokens, URL credentials and query strings).
@@ -152,8 +153,12 @@ export function redact(input: string): string {
 /** What an answer says it looked up. A pasted command is never echoed: only the package, image or URL read from it. */
 export function echoOf(raw: string, t: Target): string {
   if (!/[ \t\n]/.test(raw)) return redact(raw);
-  if (t.groups.length) return t.groups[0].map((k) => k.slice(k.indexOf(":") + 1)).join(" / "); // validated names and URL keys: nothing secret is left in them
-  return words(redact(raw)).join(" ");
+  const parts = raw.split(/[ \t\n]+/);
+  if (parts.every((w) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(w))) return parts.join(" "); // plain words: a search
+  const exact = t.groups[0]?.filter((k) => !t.host.has(k));
+  if (exact?.length) return exact.map((k) => k.slice(k.indexOf(":") + 1)).join(" / "); // validated names read for sure from a plain command
+  const cmd = /^[A-Za-z0-9._-]+$/.test(parts[0]) ? parts[0] + " " : "";
+  return `${cmd}…`; // anything else from a command may be a secret: nothing is echoed
 }
 
 export function parseTarget(input: string): Target {
@@ -167,20 +172,24 @@ export function parseTarget(input: string): Target {
   // shell-like words: quotes keep spaces inside one word (-e TOKEN="a b"), then the quotes are dropped
   // a backslash escapes the next character (a\ b is one word), and makes the command uncertain: its parts are then only candidates
   const tok = (s.match(/(?:\\[^]|[^ \t\n"'\\]+|"[^"]*"|'[^']*')+/g) ?? []).map((t) => t.replace(/\\([^])|"([^"]*)"|'([^']*)'/g, "$1$2$3")), cmd = tok[0]?.toLowerCase() ?? "";
-  const escaped = s.includes("\\") || /[^\x20-\x7e\t\n]/.test(s); // an escape, a control character or any non-ASCII character: the shell may read it differently
+  // Only a plain command is read exactly. An escape, a control or non-ASCII character, or any shell syntax ($( ), `, ;, |, &, <, >,
+  // globs, braces) can change what actually runs, so whatever is read from such a command is only a candidate.
+  const plain = !s.includes("\\") && !/[^\x20-\x7e\t\n]/.test(s) && !/[$`;|&<>(){}*?!]/.test(s);
+  // npm and uv also read options written after the package name (npm exec fetch --package=other): those make it a candidate
+  const optionAfter = (at: number) => { const end = tok.indexOf("--", at); return tok.slice(at + 1, end < 0 ? tok.length : end).some((t) => t.startsWith("-")); };
   if (["npx", "bunx", "pnpx"].includes(cmd) || (cmd === "pnpm" && tok[1] === "dlx") || (cmd === "npm" && ["exec", "x"].includes(tok[1]))) {
-    const { value, opts, unsure } = positional(tok, ["npx", "bunx", "pnpx"].includes(cmd) ? 1 : 2, NPX_VAL);
+    const { value, at, opts, unsure } = positional(tok, ["npx", "bunx", "pnpx"].includes(cmd) ? 1 : 2, NPX_VAL);
     const pkg = opts.get("--package") ?? opts.get("-p");
-    group([["npm", pkg ?? value, "npm package"]], (!pkg && unsure) || escaped || otherSource(tok, ["--registry"]));
+    group([["npm", pkg ?? value, "npm package"]], (!pkg && unsure) || !plain || optionAfter(at) || otherSource(tok, ["--registry"]));
   } else if (cmd === "uvx" || (cmd === "uv" && tok[1] === "tool" && tok[2] === "run")) {
-    const { value, opts, unsure } = positional(tok, cmd === "uvx" ? 1 : 3, UVX_VAL);
-    group([["pypi", opts.get("--from") ?? value, "PyPI package"]], (!opts.get("--from") && unsure) || escaped || otherSource(tok, UV_SOURCE));
+    const { value, at, opts, unsure } = positional(tok, cmd === "uvx" ? 1 : 3, UVX_VAL);
+    group([["pypi", opts.get("--from") ?? value, "PyPI package"]], (!opts.get("--from") && unsure) || !plain || optionAfter(at) || otherSource(tok, UV_SOURCE));
   } else if (cmd === "pipx" && tok[1] === "run") {
-    const { value, opts, unsure } = positional(tok, 2, PIPX_VAL);
-    group([["pypi", opts.get("--spec") ?? value, "PyPI package"]], (!opts.get("--spec") && unsure) || escaped || otherSource(tok, ["--index-url", "-i", "--pip-args"]));
+    const { value, at, opts, unsure } = positional(tok, 2, PIPX_VAL);
+    group([["pypi", opts.get("--spec") ?? value, "PyPI package"]], (!opts.get("--spec") && unsure) || !plain || optionAfter(at) || otherSource(tok, ["--index-url", "-i", "--pip-args"]));
   } else if ((cmd === "docker" || cmd === "podman") && (tok[1] === "run" || (tok[1] === "container" && tok[2] === "run"))) {
     const { value, unsure } = positional(tok, tok[1] === "run" ? 2 : 3, DOCKER_VAL);
-    group([["oci", value, "container image"]], unsure || escaped);
+    group([["oci", value, "container image"]], unsure || !plain); // what follows the image is the container's own arguments
   } else if (tok.length === 1) {
     const first = s.split("/", 1)[0];
     if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s) || /^git@/i.test(s)) {

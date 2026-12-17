@@ -374,6 +374,35 @@ describe("fixes from the eighth review", () => {
   });
 });
 
+describe("fixes from the ninth review: only a plain command is read exactly", () => {
+  const exact = (cmd: string) => { const t = parseTarget(cmd); return t.groups.flat().filter((k) => !t.host.has(k)); };
+  it("shell syntax makes the whole command only a candidate, and nothing from it is echoed", async () => {
+    const cmd = "docker run -e TOKEN=$(echo sekrit ) org/real";
+    expect(exact(cmd)).toEqual([]);
+    const { call } = await connect();
+    expect(JSON.stringify((await call("check_mcp", { target: cmd })).structuredContent)).not.toContain("sekrit");
+  });
+  it("an option after the package name makes it a candidate (npm reads it)", () => {
+    expect(exact("npm exec fetch --package=other")).toEqual([]);
+    expect(exact("npx -y fetch -- --package=other")).toEqual(["npm:fetch"]); // after -- it belongs to the tool
+    expect(exact("npx -y @modelcontextprotocol/server-filesystem /tmp")).toEqual(["npm:@modelcontextprotocol/server-filesystem"]);
+  });
+  it("a version that is a URL or git spec is not the registry package", () => {
+    expect(norm("npm", "fetch@https://alt.test/x.tgz")).toBeUndefined();
+    expect(norm("npm", "fetch@^1.2.3")).toBe("npm:fetch");
+  });
+  it("arguments of a command that matched nothing are never echoed", async () => {
+    const { call } = await connect();
+    const r = (await call("check_mcp", { target: 'npx https://alt.test/x.tgz -H "Authorization: Bearer sekrit"' })).structuredContent;
+    expect(JSON.stringify(r)).not.toContain("sekrit");
+  });
+  it("accepts long remote URLs", async () => {
+    const { call } = await connect();
+    const r = await call("check_mcp", { target: "https://example.com/" + "a".repeat(1500) });
+    expect(r.isError).toBeFalsy();
+  });
+});
+
 describe("search_servers", () => {
   it("matches descriptions and puts the publisher's own server first", async () => {
     const { call } = await connect();

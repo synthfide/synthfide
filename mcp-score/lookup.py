@@ -49,7 +49,9 @@ def norm(kind, raw):
         m = re.match(r"^(@[^/@ \t\r\n]+/[^@ \t\r\n]+|[^@ \t\r\n/][^@ \t\r\n]*)(@.*)?\Z", s, re.S)  # drop a version or tag
         if m and (m.group(2) or "").startswith("@npm:"):  # name@npm:real-package installs real-package
             return norm("npm", m.group(2)[5:])
-        return "npm:" + m.group(1) if m and NPM_NAME.match(m.group(1)) else None  # a URL, path or git spec is not a registry package
+        if not m or not NPM_NAME.match(m.group(1)) or not NPM_VERSION.match(m.group(2) or ""):  # fetch@https://... installs from that URL
+            return None
+        return "npm:" + m.group(1)  # a URL, path or git spec is not a registry package
     if kind == "pypi":
         name = re.split(r"[=<>!~\[ ;@]", s, maxsplit=1)[0]
         rest = s[len(name):]
@@ -92,6 +94,7 @@ def norm(kind, raw):
 
 
 NPM_NAME = re.compile(r"^(?:@[a-z0-9~-][a-z0-9._~-]*/)?[a-z0-9~-][a-z0-9._~-]*\Z")  # npm's own rules for a package name
+NPM_VERSION = re.compile(r"^(?:@[a-z0-9._^~<>=*+-]*)?\Z")  # a version, range or tag; not a URL, path or git spec
 PYPI_NAME = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?\Z")  # PEP 508 project name
 OCI_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]*(?::[0-9]+)?(?:/[a-z0-9][a-z0-9._-]*)*\Z")  # registry host[:port] and path, after tag and digest are removed
 URL_RE = re.compile(r"^(?:([a-z][a-z0-9+.-]*)://)?(?:[^@/?#\s]*@)?([a-z0-9.-]+)(?::([0-9]{1,5}))?(/[^?#\s]*)?(?:[?#]\S*)?$", re.I)
