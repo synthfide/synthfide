@@ -5,6 +5,7 @@ import tempfile
 import unittest
 
 import split
+import verify
 
 
 def site(root, names, extra=()):
@@ -80,6 +81,16 @@ class Split(unittest.TestCase):
         _, a = self.build(names)
         _, b = self.build(names)
         self.assertEqual(json.dumps(a, sort_keys=True), json.dumps(b, sort_keys=True))
+
+
+class Verify(unittest.TestCase):
+    def test_web_analytics_beacon_is_not_a_difference(self):  # 157 pages "differed" on the first preview check
+        page = b'<p>x</p>\n<script src="../mcp.js"></script>\n</body>\n</html>\n'
+        served = page.replace(b"</body>", b'<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/'
+                              b'vce70" integrity="sha512-UK==" data-cf-beacon=\'{"version":"2024.11.0"}\' '
+                              b'crossorigin="anonymous"></script>\n</body>')
+        self.assertEqual(verify.served_file(served), page)
+        self.assertEqual(verify.served_file(page), page)
 
 
 if __name__ == "__main__":

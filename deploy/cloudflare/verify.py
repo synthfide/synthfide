@@ -9,6 +9,7 @@ import hashlib
 import json
 import os
 import random
+import re
 import sys
 import time
 import urllib.error
@@ -42,6 +43,14 @@ def get(url):
             time.sleep(3)
 
 
+# Cloudflare Web Analytics (turned on for the zone) adds its beacon before </body> of every HTML page it serves.
+BEACON = re.compile(rb'<script type="module" src="https://static\.cloudflareinsights\.com/beacon\.min\.js/[^"]*"[^>]*></script>\n?')
+
+
+def served_file(body):
+    return BEACON.sub(b"", body)
+
+
 def extra(want, body):
     """What the served copy has that the built one does not (first difference, 400 bytes)."""
     i = next((i for i, (a, b) in enumerate(zip(want, body)) if a != b), min(len(want), len(body)))
@@ -65,6 +74,7 @@ def main(site, plan_path, base, n=400):
     bad = []
     for p in sample:
         code, body, h = get(f"{base}/{url_of(p)}")
+        body = served_file(body)
         want = open(os.path.join(site, p), "rb").read()
         if code != 200 or hashlib.sha256(body).digest() != hashlib.sha256(want).digest():
             bad.append(f"{code} {p}: {len(body)} bytes served, {len(want)} built, {h.get('CF-Cache-Status')} "
