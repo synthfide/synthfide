@@ -81,7 +81,7 @@ function dropCredentialLines(text: string): string {
     if (line === REMOVED || !credentialLine(line)) { out.push(line); continue; }
     out.push(REMOVED); block = true;
     const bare = line.replace(/\\./g, "").replace(/(?<=\p{L})'(?=\p{L})/gu, "");    // escaped quotes and apostrophes (it's) do not count
-    open = (bare.match(/"/g) ?? []).length % 2 === 1 ? '"' : (bare.replace(/''/g, "").match(/'/g) ?? []).length % 2 === 1 && /[:=]\s*'/.test(bare) ? "'" : "";
+    open = (bare.match(/"/g) ?? []).length % 2 === 1 ? '"' : (bare.replace(/''/g, "").match(/'/g) ?? []).length % 2 === 1 ? "'" : "";
   }
   return out.join("\n");
 }

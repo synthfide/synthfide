@@ -50,6 +50,7 @@ describe("scrub", () => {
     expect(scrub("before\npassword: |\n  first\n\n  twoXYZ\nafter")).toBe(`before\n${R}\nafter`);
     expect(scrub('before\npassword="first\nit\'s still secret\nDemo123\n"\nafter')).toBe(`before\n${R}\nafter`);
     expect(scrub("before\npassword: 'it's\nsecretPart'\nafter")).toBe(`before\n${R}\nafter`);
+    expect(scrub("before\npassword is 'Demo123\nsecretPart'\nafter")).toBe(`before\n${R}\nafter`);
     expect(scrub("before\nAuthorization: Bearer\n twoXYZ\nafter")).toBe(`before\n${R}\nafter`);
     // a private key block goes whole, its short last line too
     expect(scrub("secret=-----BEGIN PRIVATE KEY-----\nBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\nYWJjZA==\n-----END PRIVATE KEY-----\nok")).not.toMatch(/YWJjZA|BBBB|PRIVATE/);
