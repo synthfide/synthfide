@@ -243,7 +243,7 @@ describe("review fixes (GPT-6.3, before launch)", () => {
     expect(scrub("got 401 with bearer abcdef123456 and token abcdefgh99")).not.toMatch(/abcdef123456|abcdefgh99/);
     expect(scrub("token: Bearer abcdef123456 · api_key=Basic QWxhZGRpbjpvcGVu")).not.toMatch(/abcdef123456|QWxhZGRpbjpvcGVu/);
     expect(scrub("basic search misses token limits")).toBe("basic search misses token limits");
-    for (const t of ["token: bEaReR abcdef123456", "token: Bearer ABCdefghijkl", "seen bEaReR ABCdefghijkl in the log", "BASIC dXNlcjpwYXNz"])
+    for (const t of ["token: bEaReR abcdef123456", "token: Bearer ABCdefghijkl", "seen bEaReR ABCdefghijkl in the log", "BASIC dXNlcjpwYXNz", 'token: Bearer "abcdef123456"', "auth='Basic dXNlcjpwYXNz'", 'saw Bearer "abcdef123456"'])
       expect(scrub(t)).not.toMatch(/abcdef123456|ABCdefghijkl|dXNlcjpwYXNz/);
   });
   it("never keeps a lone surrogate, even after cutting to the limit", async () => {
