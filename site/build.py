@@ -30,13 +30,14 @@ T = {
   ogdesc='The reputation network for AI agents and services. First: a free transparency check for MCP servers.',
   locale='en_US', home='Synthfide home',
   nav=[('#score','Transparency Score'),('#checks','12 checks'),('#roadmap','Roadmap'),('#early','Early Claim'),('https://github.com/synthfide/synthfide','GitHub'),('https://x.com/synthfide','X'),('./llms.txt','llms.txt')],
-  tag='MCP Transparency Score · In development',
+  tag='MCP Transparency Score · Live',
+  mission='So AI agents everywhere can work together with confidence.',
   h1='Trust, <em>synthesized</em> for machines.',
   sub='Synthfide is building the reputation network for AI agents and the services they use. First up: a free transparency check for MCP servers, built only from public, verifiable information.',
-  b1=('#checks','See the 12 checks'), b2=('https://github.com/synthfide/synthfide','View on GitHub'),
+  b1=('https://synthfide.com/mcp/','Check an MCP server'), b2=('#checks','See the 12 checks'),
   chips=('public <b>evidence</b>','<b>12</b> checks','README <b>badge</b>'),
   term_label='Check an MCP server before you install it',
-  term='''<span class="c"># Coming soon: one page and one badge per MCP server</span>
+  term='''<span class="c"># Every MCP server has a page and a badge</span>
 <span class="k">https://synthfide.com/mcp/s/</span>&lt;registry-name&gt;/
 
 <span class="c"># Then ask your agent</span>
@@ -71,12 +72,12 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
   th=('Group','Check','Points'),
   s2_note='Claiming a page, paying for any Synthfide service and adding the badge never change a score.',
   s3_eyebrow='03', s3_h='Roadmap',
-  road=[('In development','MCP Transparency Score','A public page, README badge and JSON data for every server in the official MCP Registry.'),
+  road=[('Live','MCP Transparency Score','A public page, README badge and JSON data for every server in the official MCP Registry.'),
         ('Planned','Verified purchase reviews','Reviews that count only after Synthfide independently verifies the payment with the payment provider.'),
         ('Planned','Refund commitment history','A public record of refund commitments and whether each one was kept.')],
   s4_eyebrow='04', s4_h='For MCP server maintainers',
-  m_cards=[('Get your page early','Submit your server and we will check it first when the Transparency Score opens.','https://github.com/synthfide/synthfide/issues/new?labels=mcp-score&title=Score%20my%20MCP%20server%3A%20&body=Registry%20name%3A%20%0ARepository%20or%20website%3A%20','Submit your server'),
-           ('Hear about the launch','Follow @synthfide on X or watch the GitHub repository for releases.','https://x.com/synthfide','Follow @synthfide')],
+  m_cards=[('Find your page','Search for your server to see its score, the evidence behind each check and what to add next.','https://synthfide.com/mcp/','Find your server'),
+           ('Follow updates','Follow @synthfide on X or watch the GitHub repository for releases.','https://x.com/synthfide','Follow @synthfide')],
   foot='The Transparency Score measures public, verifiable project information. It is not a security audit, endorsement or guarantee of reliability.',
  ),
  'zh': dict(
@@ -85,13 +86,14 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
   ogdesc='面向 AI 智能体与服务的信誉网络。第一步：免费的 MCP 服务器透明度查询。',
   locale='zh_CN', home='Synthfide 首页',
   nav=[('#score','透明度分'),('#checks','12 项检查'),('#roadmap','路线图'),('#early','早期认领'),('https://github.com/synthfide/synthfide','GitHub'),('https://x.com/synthfide','X'),('../llms.txt','llms.txt')],
-  tag='MCP 透明度分 · 开发中',
+  tag='MCP 透明度分 · 已上线',
+  mission='让全球的智能体都能够放心合作。',
   h1='信任，<br><em>为机器而生</em>。',
   sub='Synthfide 正在打造面向 AI 智能体与服务的信誉网络。第一步：免费的 MCP 服务器透明度查询，完全基于公开、可核验的信息。',
-  b1=('#checks','查看 12 项检查'), b2=('https://github.com/synthfide/synthfide','在 GitHub 查看'),
+  b1=('https://synthfide.com/mcp/','查一个 MCP 服务器'), b2=('#checks','查看 12 项检查'),
   chips=('公开<b>证据</b>','<b>12</b> 项检查','README <b>徽章</b>'),
   term_label='安装 MCP 服务器前，先查一查',
-  term='''<span class="c"># 即将上线：每个 MCP 服务器一个页面、一个徽章</span>
+  term='''<span class="c"># 每个 MCP 服务器都有一个页面和一个徽章</span>
 <span class="k">https://synthfide.com/mcp/s/</span>&lt;registry-name&gt;/
 
 <span class="c"># 然后告诉你的智能体</span>
@@ -126,12 +128,12 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
   th=('类别','检查项','分值'),
   s2_note='认领页面、购买 Synthfide 的任何服务、添加徽章，都不会改变分数。',
   s3_eyebrow='03', s3_h='路线图',
-  road=[('开发中','MCP 透明度分','为官方 MCP Registry 里的每个服务器提供公开页面、README 徽章和 JSON 数据。'),
+  road=[('已上线','MCP 透明度分','为官方 MCP Registry 里的每个服务器提供公开页面、README 徽章和 JSON 数据。'),
         ('计划中','已核验购买评价','Synthfide 向支付平台独立核验付款之后，评价才计入。'),
         ('计划中','退款承诺记录','公开记录每一项退款承诺，以及是否兑现。')],
   s4_eyebrow='04', s4_h='给 MCP 服务器维护者',
-  m_cards=[('提前拿到你的页面','提交你的服务器，透明度分开放时我们优先检查。','https://github.com/synthfide/synthfide/issues/new?labels=mcp-score&title=Score%20my%20MCP%20server%3A%20&body=Registry%20name%3A%20%0ARepository%20or%20website%3A%20','提交你的服务器'),
-           ('第一时间知道上线','在 X 上关注 @synthfide，或在 GitHub 上关注仓库的 Releases。','https://x.com/synthfide','关注 @synthfide')],
+  m_cards=[('找到你的页面','搜索你的服务器，查看分数、每项检查的证据，以及接下来可以补什么。','https://synthfide.com/mcp/','查找你的服务器'),
+           ('关注更新','在 X 上关注 @synthfide，或在 GitHub 上关注仓库的 Releases。','https://x.com/synthfide','关注 @synthfide')],
   foot='透明度分衡量的是公开、可核验的项目信息，不是安全审计、背书或可靠性保证。',
  ),
 }
@@ -142,7 +144,7 @@ ICONS = ['<path d="M6 3h9l3 3v15H6z"/><path d="M9 12l2 2 4-4"/>',
          '<path d="M4 18l6-6 4 4 6-8"/><path d="M14 8h6v6"/>']
 
 
-EARLY = {'en': {'eyebrow': '05', 'h': 'Early Claim · 500 places', 'p': "The first 500 owners (GitHub accounts, organizations or domains) to claim an MCP server on Synthfide get an Early Claim label on that server's page and a place on the First Projects list while the claim stays active. One server per owner, and the server must be listed in the official MCP Registry before launch. Claims are verified in the daily scan and never change transparency scores, regular ranking or search order.", 'pre': 'Opens with the Transparency Score launch', 'live': '{n} of {limit} places taken', 'full': '{limit}/{limit} · Early Claim closed. You can still claim your server; new claims no longer get the label.', 'steps': ['Find your server at synthfide.com/mcp and copy its exact Registry name.', 'Add <code>.github/synthfide.json</code> to the repository listed in your Registry entry (or <code>https://&lt;your-domain&gt;/.well-known/synthfide.json</code>) containing <code>{"servers": ["&lt;Registry name&gt;"]}</code>. Forks do not count.', 'The next daily scan verifies it. Your page then shows "Claim verified", and the Early Claim label if a place was still open.'], 'ph': 'Or send this to your coding agent', 'prompt': 'Claim my MCP server on Synthfide (synthfide.com). In this repository, find the server name from server.json or package.json "mcpName" and confirm it with me. Then create .github/synthfide.json containing {"servers": ["<that exact Registry name>"]}. This only works in the repository listed in the official MCP Registry entry, not a fork. Show me the file and ask before you commit or push.', 'links': [('https://synthfide.com/mcp/early/', 'First Projects'), ('https://github.com/synthfide/synthfide/blob/main/mcp-score/README.md#claim-your-page', 'Full rules')], 'note': 'Early Claim recognizes early participation only and does not indicate endorsement, security certification, or a higher Transparency Score.'}, 'zh': {'eyebrow': '05', 'h': '早期认领 · 限 500 席', 'p': '最先在 Synthfide 认领 MCP 服务器的 500 位所有者（GitHub 账号、组织或域名），认领有效期间会在该服务器页面上获得「早期认领」标识，并列入官网「首批项目」名单。每位所有者限一个服务，且该服务须在上线前已收录于官方 MCP Registry。认领由每日扫描核验，不影响透明度评分、常规排名或搜索排序。', 'pre': '随透明度分上线开放', 'live': '已领 {n} / {limit} 席', 'full': '{limit}/{limit} · 早期认领已领满。服务认领仍然开放，之后的认领不再获得早期认领标识。', 'steps': ['在 synthfide.com/mcp 找到你的服务器，复制完整的 Registry 名称。', '在 Registry 条目所列的仓库里添加 <code>.github/synthfide.json</code>（自有域名可用 <code>https://&lt;你的域名&gt;/.well-known/synthfide.json</code>），内容为 <code>{"servers": ["&lt;Registry 名称&gt;"]}</code>。fork 不算。', '下一次每日扫描会自动核验。之后你的页面显示“已核实认领声明”；如果名额还没领满，还会显示早期认领标识。'], 'ph': '或者把这段话发给你的编程智能体', 'prompt': '帮我在 Synthfide（synthfide.com）认领我的 MCP 服务器。请在这个仓库里从 server.json 或 package.json 的 "mcpName" 找到服务器名称，先和我确认。然后创建 .github/synthfide.json，内容为 {"servers": ["<完全一致的 Registry 名称>"]}。只有官方 MCP Registry 条目所列的仓库有效，fork 不算。提交或推送之前，先把文件给我看并征求我同意。', 'links': [('https://synthfide.com/mcp/early/', '首批项目'), ('https://github.com/synthfide/synthfide/blob/main/mcp-score/README.zh.md', '完整规则')], 'note': '早期认领标识仅纪念早期参与，不代表 Synthfide 推荐、安全认证或更高的透明度评分。'}}
+EARLY = {'en': {'eyebrow': '05', 'h': 'Early Claim · 500 places', 'p': "The first 500 owners (GitHub accounts, organizations or domains) to claim an MCP server on Synthfide get an Early Claim label on that server's page and a place on the First Projects list while the claim stays active. One server per owner, and the server must be listed in the official MCP Registry before launch. Claims are verified in the daily scan and never change transparency scores, regular ranking or search order.", 'pre': 'Open now: 500 places', 'live': '{n} of {limit} places taken', 'full': '{limit}/{limit} · Early Claim closed. You can still claim your server; new claims no longer get the label.', 'steps': ['Find your server at synthfide.com/mcp and copy its exact Registry name.', 'Add <code>.github/synthfide.json</code> to the repository listed in your Registry entry (or <code>https://&lt;your-domain&gt;/.well-known/synthfide.json</code>) containing <code>{"servers": ["&lt;Registry name&gt;"]}</code>. Forks do not count.', 'The next daily scan verifies it. Your page then shows "Claim verified", and the Early Claim label if a place was still open.'], 'ph': 'Or send this to your coding agent', 'prompt': 'Claim my MCP server on Synthfide (synthfide.com). In this repository, find the server name from server.json or package.json "mcpName" and confirm it with me. Then create .github/synthfide.json containing {"servers": ["<that exact Registry name>"]}. This only works in the repository listed in the official MCP Registry entry, not a fork. Show me the file and ask before you commit or push.', 'links': [('https://synthfide.com/mcp/early/', 'First Projects'), ('https://github.com/synthfide/synthfide/blob/main/mcp-score/README.md#claim-your-page', 'Full rules')], 'note': 'Early Claim recognizes early participation only and does not indicate endorsement, security certification, or a higher Transparency Score.'}, 'zh': {'eyebrow': '05', 'h': '早期认领 · 限 500 席', 'p': '最先在 Synthfide 认领 MCP 服务器的 500 位所有者（GitHub 账号、组织或域名），认领有效期间会在该服务器页面上获得「早期认领」标识，并列入官网「首批项目」名单。每位所有者限一个服务，且该服务须在上线前已收录于官方 MCP Registry。认领由每日扫描核验，不影响透明度评分、常规排名或搜索排序。', 'pre': '现已开放：限 500 席', 'live': '已领 {n} / {limit} 席', 'full': '{limit}/{limit} · 早期认领已领满。服务认领仍然开放，之后的认领不再获得早期认领标识。', 'steps': ['在 synthfide.com/mcp 找到你的服务器，复制完整的 Registry 名称。', '在 Registry 条目所列的仓库里添加 <code>.github/synthfide.json</code>（自有域名可用 <code>https://&lt;你的域名&gt;/.well-known/synthfide.json</code>），内容为 <code>{"servers": ["&lt;Registry 名称&gt;"]}</code>。fork 不算。', '下一次每日扫描会自动核验。之后你的页面显示“已核实认领声明”；如果名额还没领满，还会显示早期认领标识。'], 'ph': '或者把这段话发给你的编程智能体', 'prompt': '帮我在 Synthfide（synthfide.com）认领我的 MCP 服务器。请在这个仓库里从 server.json 或 package.json 的 "mcpName" 找到服务器名称，先和我确认。然后创建 .github/synthfide.json，内容为 {"servers": ["<完全一致的 Registry 名称>"]}。只有官方 MCP Registry 条目所列的仓库有效，fork 不算。提交或推送之前，先把文件给我看并征求我同意。', 'links': [('https://synthfide.com/mcp/early/', '首批项目'), ('https://github.com/synthfide/synthfide/blob/main/mcp-score/README.zh.md', '完整规则')], 'note': '早期认领标识仅纪念早期参与，不代表 Synthfide 推荐、安全认证或更高的透明度评分。'}}
 
 def early(t):
     e = EARLY['en' if t['lang']=='en' else 'zh']
@@ -207,7 +209,7 @@ def page(k):
 <header><a class="logo" href="./" aria-label="{t['home']}">{mark}<span class="word">synthfide</span></a><div class="right"><nav aria-label="Main">{nav}</nav><div class="lang" role="group" aria-label="Language">{langsw}</div></div></header>
 <main id="main">
 <div class="hero">
-  <div><div class="tag">{t['tag']}</div><h1>{t['h1']}</h1><p class="sub">{t['sub']}</p><a class="btn p" href="{t['b1'][0]}">{t['b1'][1]}</a><a class="btn s" href="{t['b2'][0]}">{t['b2'][1]}</a></div>
+  <div><div class="tag">{t['tag']}</div><h1>{t['h1']}</h1><p class="mission">{t['mission']}</p><p class="sub">{t['sub']}</p><a class="btn p" href="{t['b1'][0]}">{t['b1'][1]}</a><a class="btn s" href="{t['b2'][0]}">{t['b2'][1]}</a></div>
   <div class="art" aria-hidden="true"><div class="ring r3"></div><div class="ring"></div><div class="ring r2"></div><div class="halo"></div>{big}
     <div class="chip c1"><i></i>{t['chips'][0]}</div><div class="chip c2">{t['chips'][1]}</div><div class="chip c3">{t['chips'][2]}</div></div>
   <div class="term"><div class="bar"><i></i><i></i><i></i><span>{t['term_label']}</span></div><pre><code>{t['term']}</code></pre></div>

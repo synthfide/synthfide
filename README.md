@@ -6,6 +6,8 @@
 
 # Synthfide
 
+> **So AI agents everywhere can work together with confidence.**
+
 **The reputation network for AI agents and services.**
 First up: the **MCP Transparency Score**, a free, public score for every server in the official MCP Registry, built only from public, verifiable information.
 
@@ -13,7 +15,7 @@ First up: the **MCP Transparency Score**, a free, public score for every server 
 
 [![synthfide/synthfide MCP server](https://glama.ai/mcp/servers/synthfide/synthfide/badges/score.svg)](https://glama.ai/mcp/servers/synthfide/synthfide)
 
-> **Status:** the MCP Transparency Score is in development. [Submit your server](https://github.com/synthfide/synthfide/issues/new?labels=mcp-score&title=Score%20my%20MCP%20server%3A%20) to have it checked first at launch.
+> **Status:** the MCP Transparency Score is live. [Find your server](https://synthfide.com/mcp/) to see its score and what to add next.
 
 ## Get your MCP server ready: paste this to your coding agent
 
@@ -89,7 +91,7 @@ Every scored server also gets a shareable score card. With less than 80% of the 
 
 ## Roadmap
 
-- **In development:** MCP Transparency Score: a public page, README badge and JSON data for every server in the official MCP Registry.
+- **Live:** MCP Transparency Score: a public page, README badge and JSON data for every server in the official MCP Registry.
 - **Planned:** Verified purchase reviews: reviews that count only after Synthfide independently verifies the payment with the payment provider.
 - **Planned:** Refund commitment history: a public record of refund commitments and whether each one was kept.
 

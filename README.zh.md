@@ -6,6 +6,8 @@
 
 # Synthfide
 
+> **让全球的智能体都能够放心合作。**
+
 **面向 AI 智能体与服务的信誉网络。**
 第一步：**MCP 透明度分**，为官方 MCP Registry 中的每个服务器提供免费、公开的分数，完全基于公开、可核验的信息。
 
@@ -13,7 +15,7 @@
 
 [![synthfide/synthfide MCP server](https://glama.ai/mcp/servers/synthfide/synthfide/badges/score.svg)](https://glama.ai/mcp/servers/synthfide/synthfide)
 
-> **当前状态：**MCP 透明度分正在开发中。[提交你的服务器](https://github.com/synthfide/synthfide/issues/new?labels=mcp-score&title=Score%20my%20MCP%20server%3A%20)，上线时优先检查。
+> **当前状态：**MCP 透明度分已上线。[查找你的服务器](https://synthfide.com/mcp/)，看看分数和接下来可以补什么。
 
 ## 让你的 MCP 服务器准备好：把这段话发给你的编程智能体
 
@@ -89,7 +91,7 @@ AI 智能体已经开始自己挑选和安装 MCP 服务器，很快还会互相
 
 ## 路线图
 
-- **开发中：**MCP 透明度分：为官方 MCP Registry 里的每个服务器提供公开页面、README 徽章和 JSON 数据。
+- **已上线：**MCP 透明度分：为官方 MCP Registry 里的每个服务器提供公开页面、README 徽章和 JSON 数据。
 - **计划中：**已核验购买评价：Synthfide 向支付平台独立核验付款之后，评价才计入。
 - **计划中：**退款承诺记录：公开记录每一项退款承诺，以及是否兑现。
 
