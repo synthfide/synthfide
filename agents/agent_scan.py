@@ -212,11 +212,14 @@ def merge(prev, s):
     if s.get("card") or not prev.get("card"):
         return s
     miss = s["status"] == 404  # an invalid card or an error never counts toward removal
-    if miss and prev.get("misses", 0) + 1 >= GONE_AFTER:
-        return dict(s, gone_url=prev.get("url"))  # confirmed gone: the history records the removal of exactly this card
+    if miss and prev.get("misses", 0) + 1 >= GONE_AFTER and prev.get("first_miss_at"):
+        # confirmed gone: the history records the removal of exactly this card, and checks that both misses
+        # came after its last reading there (an old cache restored later cannot join two separate misses)
+        return dict(s, gone_url=prev.get("url"), first_miss_at=prev["first_miss_at"])
     keep = dict(prev, reachable=False, attempted_at=s["attempted_at"], sources=s["sources"], mcp=s["mcp"],
                 unreachable_since=prev.get("unreachable_since") or s["attempted_at"])
     keep["misses"] = prev.get("misses", 0) + 1 if miss else 0  # removal needs two 404s in a row, nothing between
+    keep["first_miss_at"] = (prev.get("first_miss_at") or s["attempted_at"]) if miss else None
     return keep
 
 

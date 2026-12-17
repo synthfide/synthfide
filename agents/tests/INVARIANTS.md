@@ -23,5 +23,8 @@ Each rule is proved by the test named next to it (exhaustive, randomized or targ
 | 16 | A tip's gain is exactly the published score change from fixing that check alone, and none is shown while the score is unpublished / 每条建议的加分等于单独修好该项后公布分数的实际变化 | `Tips.test_gain_is_the_published_score_change` |
 | 17 | The order in which scan results arrive never changes the history files, nor which reading of a card is kept / 扫描结果到达顺序不影响历史文件，也不影响保留哪一次读取 | `Order.test_scan_order_never_changes_the_history` |
 | 18 | Only a complete agents build is copied into the site / 只有完整的智能体档案构建才会复制到网站 | `SiteCopy.test_only_a_complete_build_reaches_the_site` |
+| 19 | Recovery changes files only when the record of the stopped write is backed by a history that verifies up to it, and only when the write is shown to be unfinished; whatever cannot be decided stays untouched / 只有当中断写入的记录与其之前的历史完全一致、且能证明该次写入未完成时，恢复才会改动文件；无法判定的情况一律不动 | `Interrupted.test_an_untrustworthy_pending_record_changes_nothing`, `Interrupted.test_a_written_day_with_contradicting_evidence_is_left_alone` |
+| 20 | A card is recorded removed only after two 404 answers that both came after its last successful reading in the history / 只有在历史中最后一次成功读取之后连续两次得到 404，才记录卡片被删除 | `Evidence.test_an_old_cache_never_joins_two_separate_misses` |
+| 21 | Gate 3 counts a bug as caught only by an assertion of its own test / 第三关只把测试自身的断言失败计为抓到 bug | `ReplayRules.test_only_the_tests_own_assertions_count`, `ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion` |
 
 Limits stated, not hidden / 如实写明的边界: the hash chain shows a changed day; it cannot show a history recomputed from the first day, which the public git log of the `mcp-data` branch records. 哈希链能发现某一天被改动，不能单独证明整条历史未被从头重算；后者由 `mcp-data` 分支的公开 git 记录体现。

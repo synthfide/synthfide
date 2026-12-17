@@ -20,6 +20,7 @@ import json, os, sys, traceback, unittest
 sys.path[:0] = [os.getcwd()]
 name, code_dirs = sys.argv[1], sys.argv[2:]
 out = {"run": 0, "failures": 0, "errors": [], "skipped": 0, "expected_failures": 0, "unexpected_successes": 0, "summary": ""}
+UNITTEST = os.path.dirname(os.path.realpath(unittest.__file__)) + os.sep
 def method(test):
     return getattr(getattr(test, "test_case", test), "_testMethodName", None)
 class R(unittest.TestResult):
@@ -35,8 +36,11 @@ class R(unittest.TestResult):
         out["summary"] = out["summary"] or f"{err[0].__name__}: {str(err[1])[:160]}"
     def addFailure(self, test, err):
         super().addFailure(test, err)
-        if not any(f.name == method(test) for f in traceback.extract_tb(err[2])):
-            # an assertion outside the test method (setUp, a fixture) says nothing about the bug
+        tb = [f for f in traceback.extract_tb(err[2]) if not os.path.realpath(f.filename).startswith(UNITTEST)]
+        inner = tb[-1] if tb else None
+        if not inner or not (inner.name == method(test) or inner.name.startswith("assert_")):
+            # an assertion raised anywhere but in the test method itself or a test's assert_ helper (setUp, a
+            # fixture, an assert statement in the code under test) says nothing about the bug
             out["errors"].append({"type": "FailureOutsideTest", "function": None, "in_code": False, "in_test": False, "test": "setup"})
             return
         out["failures"] += 1
@@ -97,6 +101,22 @@ def tree(before=None, mutate=(), add=()):
     return d
 
 
+def vitest_result(statuses, msgs):
+    """A vitest failure counts only when every failure is an assertion (expect); anything else (a timeout, a
+    RangeError, a hook that failed, a missing function) means the test did not run as written."""
+    msg = " ".join(m[:160] for m in msgs)[:200]
+    if statuses == {"passed"}:
+        return "pass", ""
+    if "failed" in statuses:
+        return ("fail" if msgs and all(m.startswith("AssertionError") for m in msgs) else "error"), msg
+    return "skipped", msg
+
+
+def caught(before, now):
+    """The rule for one bug: every test passes today and at least one failed or crashed on the old code."""
+    return bool(now) and all(v == "pass" for v in now.values()) and any(v in ("fail", "crash") for v in before.values())
+
+
 def run(d, name, crash=None):
     """(result, summary): pass, fail, crash (the named exception inside the code under test), skipped or error."""
     if name.startswith("ts:"):
@@ -109,12 +129,7 @@ def run(d, name, crash=None):
         res = [t for f in rep["testResults"] for t in f["assertionResults"] if t["title"] == name[3:]]
         if not res:
             return "error", "test did not run: " + " ".join(f.get("message", "")[:160] for f in rep["testResults"])
-        st = {t["status"] for t in res}
-        msgs = [m for t in res for m in t.get("failureMessages", [])]
-        msg = " ".join(m[:160] for m in msgs)[:200]
-        if any(re.match(r"(TypeError|ReferenceError|SyntaxError|Error: Cannot find)", m) for m in msgs):
-            return "error", msg  # the test could not run on that code (a missing function, a broken import)
-        return ("pass" if st == {"passed"} else "fail" if "failed" in st else "skipped"), msg
+        return vitest_result({t["status"] for t in res}, [m for t in res for m in t.get("failureMessages", [])])
     cls, meth = name.split(".")
     code = [os.path.realpath(os.path.join(d, x)) for x in ("agents", "mcp-score")]
     for mod in ("test_agents", "test_invariants", "test_gates"):
@@ -160,7 +175,7 @@ def main(write):
             res = {"replay": {k: v for k, v in rp.items() if k == "before"} or {"bug put back": True},
                    "before": {t: r for t, (r, _) in before.items()}, "why": {t: m for t, (r, m) in before.items() if r in ("fail", "crash")},
                    "now": {t: r for t, (r, _) in today.items()}}
-            res["caught"] = all(v == "pass" for v in res["now"].values()) and any(v in ("fail", "crash") for v in res["before"].values())
+            res["caught"] = caught(res["before"], res["now"])
             out[b["id"]] = res
             print(b["id"], "caught" if res["caught"] else "NOT CAUGHT", res["before"], "" if res["caught"] else res["now"], flush=True)
             if VERBOSE:

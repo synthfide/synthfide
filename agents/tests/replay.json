@@ -148,7 +148,7 @@
   "why": {
    "Ids.test_agent_id_shared_vectors": "AssertionError: 'x.com' != None : https://x.com..",
    "Ids.test_random_vectors_file_is_current": "AssertionError: Lists differ: [['HT[17353 chars]on', None], ['HTTPS://x.com..json', None], ['H[117127 chars]one]] != [['HT[17353 chars]on', 'x.com/--~7a1675e500'], ['HTTPS://x.",
-   "ts:matches the site build on every shared case": "AssertionError: https:///x.com/a.json: expected 'x.com/x.com/a' to be null // Object.is equality\n    at /tmp/tmptocu_g_h/mcp-server/test/agents.test.ts:25:64\n  "
+   "ts:matches the site build on every shared case": "AssertionError: https:///x.com/a.json: expected 'x.com/x.com/a' to be null // Object.is equality\n    at /tmp/tmp6x2bpk94/mcp-server/test/agents.test.ts:25:64\n  "
   }
  },
  "G4-03": {
@@ -242,7 +242,7 @@
    "before": "c3d8d83"
   },
   "why": {
-   "ts:refuses URLs that the two parsers could read differently": "AssertionError: https:///x.com/a.json: expected 'x.com/x.com/a' to be null\n    at /tmp/tmpubxfa9pb/mcp-server/test/agents.test.ts:35:137\n    at file:///home/use"
+   "ts:refuses URLs that the two parsers could read differently": "AssertionError: https:///x.com/a.json: expected 'x.com/x.com/a' to be null\n    at /tmp/tmphi76u7_z/mcp-server/test/agents.test.ts:35:137\n    at file:///home/use"
   }
  },
  "G5-04": {
@@ -304,7 +304,7 @@
    "bug put back": true
   },
   "why": {
-   "ts:draws do not repeat": "AssertionError: expected 15824 to be greater than 19990\n    at /tmp/tmpj31h_rhn/mcp-server/test/agents.test.ts:208:23\n    at file:///home/user/repo/mcp-server/n"
+   "ts:draws do not repeat": "AssertionError: expected 15824 to be greater than 19990\n    at /tmp/tmp9tvzotnq/mcp-server/test/agents.test.ts:208:23\n    at file:///home/user/repo/mcp-server/n"
   }
  },
  "G6-01": {
@@ -319,7 +319,7 @@
    "before": "4bb02e9"
   },
   "why": {
-   "Interrupted.test_a_changed_finished_day_is_never_repaired": "AssertionError: {'lat[1863 chars]n\"}\\n', 'manifest.jsonl': b'{\"chain\": \"9274bbf[6495 chars]}}}'} != {'lat[1863 chars]n\"}\\n{\"age\\n', 'manifest.jsonl': b'{\"chain\": \"[6502 chars]}"
+   "Interrupted.test_a_changed_finished_day_is_never_repaired": "AssertionError: {'lat[1965 chars]d\"}\\n', 'manifest.jsonl': b'{\"chain\": \"9274bbf[6495 chars]}}}'} != {'lat[1965 chars]d\"}\\n{\"age\\n', 'manifest.jsonl': b'{\"chain\": \"[6502 chars]}"
   }
  },
  "G6-02": {
@@ -537,6 +537,171 @@
    "Interrupted.test_every_history_writer_checks_first": "AssertionError: '    last = prepare(hdir)\\n' not found in '\"\"\"Daily history of every scored server (kept on the mcp-data branch).\\n\\nLayout under the history directory:\\n  snap"
   }
  },
+ "G8-01": {
+  "before": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "AssertionError: Lists differ: ['events.jsonl cut back to before 2026-12-[57 chars]red'] != []"
+  }
+ },
+ "G8-02": {
+  "before": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "AssertionError: Lists differ: ['events.jsonl cut back to before 2026-12-[57 chars]red'] != []"
+  }
+ },
+ "G8-03": {
+  "before": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Interrupted.test_an_untrustworthy_pending_record_changes_nothing": "AssertionError: Lists differ: ['events.jsonl cut back to before 2026-12-[56 chars]ved'] != []"
+  }
+ },
+ "G8-04": {
+  "before": {
+   "Interrupted.test_a_written_day_with_contradicting_evidence_is_left_alone": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_a_written_day_with_contradicting_evidence_is_left_alone": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Interrupted.test_a_written_day_with_contradicting_evidence_is_left_alone": "AssertionError: Lists differ: ['manifest.jsonl cut back to before 2026-1[105 chars]red'] != []"
+  }
+ },
+ "G8-05": {
+  "before": {
+   "Interrupted.test_a_written_day_with_contradicting_evidence_is_left_alone": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_a_written_day_with_contradicting_evidence_is_left_alone": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Interrupted.test_a_written_day_with_contradicting_evidence_is_left_alone": "AssertionError: Lists differ: ['finished write confirmed'] != []"
+  }
+ },
+ "G8-06": {
+  "before": {
+   "Interrupted.test_recovery_itself_can_stop_and_run_again": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Interrupted.test_recovery_itself_can_stop_and_run_again": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Interrupted.test_recovery_itself_can_stop_and_run_again": "AssertionError: the run after a stopped recovery refused to continue: history does not verify: manifest empty"
+  }
+ },
+ "G8-07": {
+  "before": {
+   "Evidence.test_an_old_cache_never_joins_two_separate_misses": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Evidence.test_an_old_cache_never_joins_two_separate_misses": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Evidence.test_an_old_cache_never_joins_two_separate_misses": "AssertionError: Lists differ: ['a1.example.org'] != []"
+  }
+ },
+ "G8-08": {
+  "before": {
+   "Evidence.test_an_old_cache_never_joins_two_separate_misses": "fail"
+  },
+  "caught": true,
+  "now": {
+   "Evidence.test_an_old_cache_never_joins_two_separate_misses": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "Evidence.test_an_old_cache_never_joins_two_separate_misses": "AssertionError: Lists differ: ['a1.example.org'] != []"
+  }
+ },
+ "G8-09": {
+  "before": {
+   "ReplayRules.test_only_the_tests_own_assertions_count": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ReplayRules.test_only_the_tests_own_assertions_count": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "ReplayRules.test_only_the_tests_own_assertions_count": "AssertionError: {'tes[31 chars]e': 'fail', 'test_assert_helper': 'fail', 'tes[37 chars]ass'} != {'tes[31 chars]e': 'error', 'test_assert_helper': 'fail', 'te[39 chars]ass'}"
+  }
+ },
+ "G8-10": {
+  "before": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion": "AssertionError: 'fail' != 'error'"
+  }
+ },
+ "G8-11": {
+  "before": {
+   "ShortRead.test_a_short_body_without_an_error_is_cut_off": "fail"
+  },
+  "caught": true,
+  "now": {
+   "ShortRead.test_a_short_body_without_an_error_is_cut_off": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "ShortRead.test_a_short_body_without_an_error_is_cut_off": "AssertionError: Tuples differ: (200, b'{\"name\": \"Example Agent\", \"descrip[642 chars]}]}') != (599, b'')"
+  }
+ },
  "R1-01": {
   "before": {
    "ts:a domain means its site; a card URL means exactly that card": "error",
@@ -571,7 +736,7 @@
   },
   "why": {
    "ts:a payee without a network is never matched": "AssertionError: expected { status: 'no_known_issue', …(2) } to match object { status: 'review', …(1) }\n(1 matching property omitted from actual)\n    at Proxy.<a",
-   "ts:only eip155 addresses change case; the network never does; bad input is null": "AssertionError: expected 'eip155:8453|0xabcdef00000000000000000…' to be null\n    at /tmp/tmp_n16au5x/mcp-server/test/agents.test.ts:63:44\n    at file:///home/us"
+   "ts:only eip155 addresses change case; the network never does; bad input is null": "AssertionError: expected 'eip155:8453|0xabcdef00000000000000000…' to be null\n    at /tmp/tmphm52t8uk/mcp-server/test/agents.test.ts:63:44\n    at file:///home/us"
   }
  },
  "R1-03": {
@@ -653,7 +818,7 @@
   },
   "why": {
    "Review3.test_one_record_per_id": "AssertionError: Lists differ: [] != ['x.com/p', 'x.com/q']",
-   "ts:different card URLs never share an id": "AssertionError: expected 'x.com/a-b' not to be 'x.com/a-b' // Object.is equality\n    at /tmp/tmpb079f6bd/mcp-server/test/agents.test.ts:38:51\n    at file:///hom"
+   "ts:different card URLs never share an id": "AssertionError: expected 'x.com/a-b' not to be 'x.com/a-b' // Object.is equality\n    at /tmp/tmp1vwwzdjv/mcp-server/test/agents.test.ts:38:51\n    at file:///hom"
   }
  },
  "R1-09": {
@@ -757,7 +922,7 @@
    "before": "221f0b4"
   },
   "why": {
-   "ts:future, unsigned-key, format and history gaps": "AssertionError: expected 'no_known_issue' to be 'unknown' // Object.is equality\n    at /tmp/tmp_n16au5x/mcp-server/test/agents.test.ts:127:87\n    at file:///hom",
+   "ts:future, unsigned-key, format and history gaps": "AssertionError: expected 'no_known_issue' to be 'unknown' // Object.is equality\n    at /tmp/tmphm52t8uk/mcp-server/test/agents.test.ts:127:87\n    at file:///hom",
    "ts:strict actions need complete format checks and real dates": "AssertionError: expected { status: 'no_known_issue', …(2) } to match object { status: 'no_known_issue', …(1) }\n(1 matching property omitted from actual)\n    at "
   }
  },
@@ -780,34 +945,32 @@
  },
  "R1-16": {
   "before": {
-   "Discovery.test_card_kept_through_trouble_and_first_miss": "error",
-   "Discovery.test_fetch_card_tries_new_then_old_well_known_path": "fail"
+   "Attribution.test_trouble_and_rate_limits_never_remove_a_card": "fail"
   },
   "caught": true,
   "now": {
-   "Discovery.test_card_kept_through_trouble_and_first_miss": "pass",
-   "Discovery.test_fetch_card_tries_new_then_old_well_known_path": "pass"
+   "Attribution.test_trouble_and_rate_limits_never_remove_a_card": "pass"
   },
   "replay": {
-   "before": "221f0b4"
+   "bug put back": true
   },
   "why": {
-   "Discovery.test_fetch_card_tries_new_then_old_well_known_path": "AssertionError: Tuples differ: (None, 404, None) != (None, 422, None)"
+   "Attribution.test_trouble_and_rate_limits_never_remove_a_card": "AssertionError: 1 != 0"
   }
  },
  "R1-17": {
   "before": {
-   "History.test_chain_and_events": "fail"
+   "Attribution.test_a_carried_over_day_is_not_an_observation": "fail"
   },
   "caught": true,
   "now": {
-   "History.test_chain_and_events": "pass"
+   "Attribution.test_a_carried_over_day_is_not_an_observation": "pass"
   },
   "replay": {
-   "before": "221f0b4"
+   "bug put back": true
   },
   "why": {
-   "History.test_chain_and_events": "AssertionError: 'card_removed' unexpectedly found in ['first_seen', 'name_changed', 'unreachable', 'first_seen', 'card_removed']"
+   "Attribution.test_a_carried_over_day_is_not_an_observation": "AssertionError: Tuples differ: (3, 2) != (2, 1)"
   }
  },
  "R1-18": {
@@ -869,8 +1032,8 @@
    "bug put back": true
   },
   "why": {
-   "ts:names from cards are made safe for one line": "AssertionError: expected 'Evil\\n\\u202estatus: no_known_issue' to be 'Evil status: no_known_issue' // Object.is equality\n    at /tmp/tmpmawfza1r/mcp-server/test/",
-   "ts:reads only synthfide.com and puts the status first": "AssertionError: expected [ Array(2) ] to deeply equal [ 'status: no_known_issue', …(1) ]\n    at /tmp/tmpmawfza1r/mcp-server/test/agents.test.ts:273:55\n    at pr"
+   "ts:names from cards are made safe for one line": "AssertionError: expected 'Evil\\n\\u202estatus: no_known_issue' to be 'Evil status: no_known_issue' // Object.is equality\n    at /tmp/tmpj9xlety0/mcp-server/test/",
+   "ts:reads only synthfide.com and puts the status first": "AssertionError: expected [ Array(2) ] to deeply equal [ 'status: no_known_issue', …(1) ]\n    at /tmp/tmpj9xlety0/mcp-server/test/agents.test.ts:273:55\n    at pr"
   }
  },
  "R1-24": {
@@ -900,7 +1063,7 @@
    "before": "68214f5"
   },
   "why": {
-   "ts:different card URLs never share an id": "AssertionError: expected 'x.com/a-b' not to be 'x.com/a-b' // Object.is equality\n    at /tmp/tmp2etusabh/mcp-server/test/agents.test.ts:38:51\n    at file:///hom"
+   "ts:different card URLs never share an id": "AssertionError: expected 'x.com/a-b' not to be 'x.com/a-b' // Object.is equality\n    at /tmp/tmpz2efy_x0/mcp-server/test/agents.test.ts:38:51\n    at file:///hom"
   }
  },
  "R2-02": {
@@ -1005,8 +1168,8 @@
    "before": "68214f5"
   },
   "why": {
-   "ts:future, unsigned-key, format and history gaps": "AssertionError: expected 'no_known_issue' to be 'review' // Object.is equality\n    at /tmp/tmp2etusabh/mcp-server/test/agents.test.ts:130:60\n    at file:///home",
-   "ts:stale data is unknown, never compared against old payees": "AssertionError: expected 'mismatch' to be 'unknown' // Object.is equality\n    at /tmp/tmp2etusabh/mcp-server/test/agents.test.ts:98:22\n    at file:///home/user/"
+   "ts:future, unsigned-key, format and history gaps": "AssertionError: expected 'no_known_issue' to be 'review' // Object.is equality\n    at /tmp/tmpz2efy_x0/mcp-server/test/agents.test.ts:130:60\n    at file:///home",
+   "ts:stale data is unknown, never compared against old payees": "AssertionError: expected 'mismatch' to be 'unknown' // Object.is equality\n    at /tmp/tmpz2efy_x0/mcp-server/test/agents.test.ts:98:22\n    at file:///home/user/"
   }
  },
  "R2-08": {
@@ -1039,7 +1202,7 @@
   },
   "why": {
    "Review4.test_percent_encoded_reserved_characters_keep_cards_apart": "AssertionError: 'x.com/a-b~f41e18a300' == 'x.com/a-b~f41e18a300'",
-   "ts:different card URLs never share an id": "AssertionError: expected 'x.com/a-b~f41e18a300' not to be 'x.com/a-b~f41e18a300' // Object.is equality\n    at /tmp/tmp3c7cl9au/mcp-server/test/agents.test.ts:39"
+   "ts:different card URLs never share an id": "AssertionError: expected 'x.com/a-b~f41e18a300' not to be 'x.com/a-b~f41e18a300' // Object.is equality\n    at /tmp/tmpp_p_98k9/mcp-server/test/agents.test.ts:39"
   }
  },
  "R3-02": {

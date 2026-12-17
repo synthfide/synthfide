@@ -53,13 +53,19 @@ def signals(card, **kw):
     s = {"host": "agent.example.com", "url": "https://agent.example.com/.well-known/agent-card.json", "id": "agent.example.com",
          "card": card, "docs": True, "security_txt": "https://agent.example.com/.well-known/security.txt", "jwks": {}, "claims": {},
          "reachable": True, "checked_at": "2026-12-17T00:00:00Z"}
+    if "attempted_at" in kw and "checked_at" not in kw and kw.get("reachable", True):
+        s["checked_at"] = kw["attempted_at"]  # a card that was read: its reading is that attempt
     s.update(kw)
     return s
 
 
-def gone(url=CARD, at="2026-12-31T00:00:00Z", target="agent.example.com"):
-    """What agent_scan.merge writes when a card was not found twice in a row: the evidence a removal needs."""
-    return {"target": target, "status": 404, "attempted_at": at, "sources": [], "mcp": [], "gone_url": url}
+def gone(url=CARD, at="2026-12-31T00:00:00Z", target="agent.example.com", first=None):
+    """What agent_scan.merge writes when a card was not found twice in a row: the evidence a removal needs
+    (the first miss an hour before this one unless given)."""
+    import datetime as _dt
+    first = first or (_dt.datetime.strptime(at, "%Y-%m-%dT%H:%M:%SZ") - _dt.timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return {"target": target, "status": 404, "attempted_at": at, "sources": [], "mcp": [], "gone_url": url,
+            "first_miss_at": first}
 
 
 def other():
@@ -203,7 +209,7 @@ class History(unittest.TestCase):
             key = ec.generate_private_key(ec.SECP256R1())
             s = signals(v1_card(), attempted_at="2026-12-01T03:00:00Z")
             AH.update(d, {"h": s}, "2026-12-01")
-            s2 = signals(v1_card(name="Renamed"), reachable=False, attempted_at="2026-12-02T03:00:00Z")
+            s2 = signals(v1_card(name="Renamed"), reachable=False, attempted_at="2026-12-02T03:00:00Z", checked_at="2026-12-01T03:00:00Z")
             AH.update(d, {"h": s2}, "2026-12-02")
             self.assertEqual(AH.update(d, {"h": s2}, "2026-12-02"), {"date": "2026-12-02", "skipped": True})
             AH.update(d, {"o": other()}, "2026-12-03")  # no reading of this card today: no removal
@@ -798,7 +804,14 @@ class Ledger(unittest.TestCase):
         for b in led:
             r = rep[b["id"]]
             self.assertEqual(sorted(r["before"]), sorted(b["tests"]), b["id"])
-            self.assertTrue(r["caught"], b["id"])
+            self.assertEqual(sorted(r["now"]), sorted(b["tests"]), b["id"])
+            ok = {"pass", "fail", "crash", "skipped", "error"}
+            self.assertTrue(set(r["before"].values()) <= ok and set(r["now"].values()) <= ok, b["id"])
+            # caught is recomputed here, never taken from the stored flag
+            self.assertTrue(all(v == "pass" for v in r["now"].values()), b["id"])
+            self.assertTrue(any(v in ("fail", "crash") for v in r["before"].values()), b["id"])
+            self.assertEqual(r["caught"], True, b["id"])
+            self.assertEqual(sorted(r["why"]), sorted(t for t, v in r["before"].items() if v in ("fail", "crash")), b["id"])
 
 
 if __name__ == "__main__":

@@ -297,6 +297,50 @@ class HttpLayer(unittest.TestCase):
             asked.clear()
 
 
+class ShortRead(unittest.TestCase):
+    """A real HTTP response that announces 1000 bytes and ends after 20 returns those 20 bytes without an
+    error: that is an answer cut off (599), never a 200 whose body could be read as a card."""
+
+    def setUp(self):
+        self.saved = (SC.M._opener, SC.M.public_host, SC.M.time.sleep)
+        SC.M.public_host = lambda h: True  # noqa: E731
+        SC.M.time.sleep = lambda s: None  # noqa: E731
+
+    def tearDown(self):
+        SC.M._opener, SC.M.public_host, SC.M.time.sleep = self.saved
+        SC.M._cache.clear()
+
+    def serve(self, head, body):
+        import http.client, io
+
+        class Sock:
+            def makefile(self, mode, *a, **kw):
+                return io.BytesIO(head + body)
+
+        class Opener:
+            def open(self, req, timeout=None):
+                r = http.client.HTTPResponse(Sock(), method=req.get_method())
+                r.begin()
+                return r
+        SC.M._opener = Opener()
+
+    def test_a_short_body_without_an_error_is_cut_off(self):
+        card = json.dumps(v1_card()).encode()
+        self.serve(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % (len(card) + 500), card)
+        self.assertEqual(SC.M.http("https://a.example.org/x", raw=True), (599, b""))
+        SC.M._cache.clear()
+        self.assertEqual(SC.M.http("https://a.example.org/x"), (0, b""))
+        SC.M._cache.clear()
+        self.serve(b"HTTP/1.1 200 OK\r\nContent-Length: %d\r\n\r\n" % len(card), card)
+        self.assertEqual(SC.M.http("https://a.example.org/x", raw=True), (200, card))
+        SC.M._cache.clear()
+        self.serve(b"HTTP/1.1 200 OK\r\n\r\n", card)  # no length given: the body ends with the connection
+        self.assertEqual(SC.M.http("https://a.example.org/x", raw=True), (200, card))
+        SC.M._cache.clear()
+        self.serve(b"HTTP/1.1 200 OK\r\nContent-Length: 50\r\n\r\n", b"x" * 50)  # stopped by our own limit
+        self.assertEqual(SC.M.http("https://a.example.org/x", limit=10, raw=True), (200, b"x" * 10))
+
+
 class Sources(unittest.TestCase):
     def test_a_card_dropped_by_its_source_list_is_still_checked(self):
         d = tempfile.mkdtemp()
@@ -345,10 +389,45 @@ class Evidence(unittest.TestCase):
                 finally:
                     shutil.rmtree(d)
 
+    def test_an_old_cache_never_joins_two_separate_misses(self):
+        """200, then 404, then 200 recorded in the history, then an old cache from the first 404 is restored and
+        the next check is 404 again: that is not two misses in a row, so the card stays. A gone mark whose
+        answer was not 404, or a replacement card without a valid URL or card, is no evidence either."""
+        u = "https://a1.example.org/.well-known/agent-card.json"
+        card = lambda at, **kw: signals(v1_card(name="N1"), host="a1.example.org", target="a1.example.org", id=None, url=u,  # noqa: E731
+                                        attempted_at=at, **kw)
+        keep = {"a0.example.org": signals(v1_card(name="N0"), host="a0.example.org", target="a0.example.org", id=None,
+                                          url="https://a0.example.org/.well-known/agent-card.json", attempted_at="2026-12-04T01:00:00Z")}
+        miss = {"status": 404, "attempted_at": "2026-12-02T01:00:00Z", "sources": [], "mcp": [], "card": None}
+        old_cache = SC.merge(card("2026-12-01T01:00:00Z"), miss)  # D2: the first 404
+        today = SC.merge(old_cache, dict(miss, attempted_at="2026-12-04T01:00:00Z"))  # D4 on the restored D2 cache
+        self.assertEqual(today.get("gone_url"), u)  # the scan alone cannot tell
+        cases = {
+            "old cache joins two misses": (dict(keep, **{"a1.example.org": today}), []),
+            "gone mark with a 503": (dict(keep, **{"a1.example.org": dict(today, status=503, first_miss_at="2026-12-03T23:00:00Z")}), []),
+            "replacement without a URL": (dict(keep, **{"a1.example.org": dict(card("2026-12-04T01:00:00Z"), url=None, id="a1.example.org")}), []),
+            "two misses after the last reading": (dict(keep, **{"a1.example.org": dict(today, first_miss_at="2026-12-03T23:00:00Z")}), ["a1.example.org"]),
+        }
+        for what, (day4, want) in cases.items():
+            with self.subTest(what):
+                d = tempfile.mkdtemp()
+                try:
+                    AH.update(d, dict(keep, **{"a1.example.org": card("2026-12-01T01:00:00Z")}), "2026-12-01")
+                    AH.update(d, dict(keep, **{"a1.example.org": card("2026-12-03T01:00:00Z")}), "2026-12-03")  # read again on D3
+                    AH.update(d, day4, "2026-12-04")
+                    ev = [json.loads(l) for l in open(os.path.join(d, "events.jsonl"))]
+                    self.assertEqual(sorted(e["agent"] for e in ev if e["type"] == "card_removed"), want)
+                finally:
+                    shutil.rmtree(d)
+
     def test_the_scan_marks_exactly_which_card_is_gone(self):
-        prev = dict(signals(v1_card()), misses=1)
-        s = SC.merge(prev, {"status": 404, "attempted_at": "2026-12-17T00:00:00Z", "sources": [], "mcp": [], "card": None})
-        self.assertEqual((s.get("card"), s.get("gone_url")), (None, CARD))
+        miss = {"status": 404, "attempted_at": "2026-12-16T00:00:00Z", "sources": [], "mcp": [], "card": None}
+        first = SC.merge(signals(v1_card(), checked_at="2026-12-15T00:00:00Z"), miss)
+        self.assertEqual((first["misses"], first["first_miss_at"], first.get("gone_url")), (1, "2026-12-16T00:00:00Z", None))
+        s = SC.merge(first, dict(miss, attempted_at="2026-12-17T00:00:00Z"))
+        self.assertEqual((s.get("card"), s.get("gone_url"), s.get("first_miss_at")), (None, CARD, "2026-12-16T00:00:00Z"))
+        back = SC.merge(first, dict(miss, status=503, attempted_at="2026-12-17T00:00:00Z"))
+        self.assertEqual((back["misses"], back["first_miss_at"]), (0, None))  # any other answer starts the count again
 
 
 class Order(unittest.TestCase):
@@ -361,7 +440,8 @@ class Order(unittest.TestCase):
         recs += [("dup1", signals(v1_card(name="Old"), url=CARD, checked_at="2026-12-16T00:00:00Z")),
                  ("dup2", signals(v1_card(name="New"), url=CARD, checked_at="2026-12-17T00:00:00Z"))]
         tie = "https://tie.example.org/.well-known/agent-card.json"  # same time, same card, different side readings
-        recs += [("tie1", signals(v1_card(), host="tie.example.org", url=tie, reachable=True, attempted_at="2026-12-17T01:00:00Z", docs=True)),
+        recs += [("tie1", signals(v1_card(), host="tie.example.org", url=tie, reachable=True, attempted_at="2026-12-17T01:00:00Z",
+                                         checked_at="2026-12-17T00:00:00Z", docs=True)),
                  ("tie2", signals(v1_card(), host="tie.example.org", url=tie, reachable=False, attempted_at="2026-12-17T02:00:00Z", docs="unknown"))]
         want = None
         for _ in range(8):
@@ -442,7 +522,7 @@ class Interrupted(unittest.TestCase):
 
     def setUp(self):
         self.base = tempfile.mkdtemp()
-        for n, name in ((1, "A"), (2, "B"), (3, "B")):
+        for n, name in ((1, "A"), (2, "B"), (3, "D")):  # every day has events
             AH.update(self.base, self.day(n, name), f"2026-12-{n:02d}")
         self.want = self.run_clean(self.base, 4)
         self.empty = tempfile.mkdtemp()
@@ -509,22 +589,73 @@ class Interrupted(unittest.TestCase):
                         shutil.rmtree(d)
 
     def test_recovery_itself_can_stop_and_run_again(self):
-        for undo in ("undo manifest.jsonl", "undo events.jsonl", "undo snapshot", "undo latest"):
-            with self.subTest(stop=undo):
-                d = self.stopped(self.base, 4, "events", "events.jsonl")
+        """Each undo step really runs and is really stopped, on day 4 and on the first day; the next run then
+        writes exactly what an uninterrupted run writes."""
+        cases = [(self.base, 4, self.want, "manifest", "manifest.jsonl", "undo manifest.jsonl"),
+                 (self.base, 4, self.want, "events", "events.jsonl", "undo events.jsonl"),
+                 (self.base, 4, self.want, "events", None, "undo snapshot"),
+                 (self.base, 4, self.want, "events", None, "undo latest"),
+                 (self.empty, 1, self.want_first, "manifest", "manifest.jsonl", "undo manifest.jsonl"),
+                 (self.empty, 1, self.want_first, "events", "events.jsonl", "undo events.jsonl"),
+                 (self.empty, 1, self.want_first, "events", None, "undo snapshot")]
+        for src, n, want, step, tear, undo in cases:
+            with self.subTest(day=n, stop=undo):
+                d = self.stopped(src, n, step, tear)
                 try:
                     def stop(name):
                         if name == undo:
                             raise Stop()
                     AH.H._step = stop
                     try:
-                        AH.H.recover(d)
-                    except Stop:
-                        pass
+                        with self.assertRaises(Stop):
+                            AH.H.recover(d)
                     finally:
                         AH.H._step = lambda name: None  # noqa: E731
-                    AH.update(d, self.day(4, "C"), "2026-12-04")
-                    self.assertEqual(files(d), self.want)
+                    try:
+                        AH.update(d, self.day(n, "C"), f"2026-12-{n:02d}")
+                    except SystemExit as e:
+                        self.fail(f"the run after a stopped recovery refused to continue: {e}")
+                    self.assertEqual(AH.H.verify(d), [])
+                    self.assertEqual(files(d), want)
+                finally:
+                    shutil.rmtree(d)
+
+    def assert_left_alone(self, d):
+        """Nothing changes, the history update stops, and nothing is built."""
+        before = files(d)
+        self.assertEqual(AH.H.recover(d), [])
+        self.assertEqual(files(d), before)
+        with self.assertRaises(SystemExit):
+            AH.update(d, self.day(4, "C"), "2026-12-04")
+        self.assertEqual(files(d), before)
+        self.assertNotEqual(AH.H.verify(d), [])
+        sig = os.path.join(tempfile.mkdtemp(), "sig.json")
+        json.dump(self.day(4, "C"), open(sig, "w"))
+        with self.assertRaises(SystemExit):
+            B.main(sig, os.path.join(d, "out"), d)
+        self.assertEqual(files(d), before)
+
+    def test_a_written_day_with_contradicting_evidence_is_left_alone(self):
+        """Day 4's manifest line was written completely but something else disagrees: neither finished nor
+        unfinished can be shown, so no file changes."""
+        def extra_line_break(d):
+            open(os.path.join(d, "manifest.jsonl"), "ab").write(b"\n")
+
+        def snapshot_damaged(d):
+            p = os.path.join(d, "snapshots", "2026-12-04.json.gz")
+            AH.H._write_gz(p, gzip.decompress(open(p, "rb").read()).replace(b'"C"', b'"Z"'))
+
+        def two_lines(d):
+            p = os.path.join(d, "manifest.jsonl")
+            last = open(p, "rb").read().splitlines()[-1]
+            open(p, "ab").write(last + b"\n")
+        for what, hurt in {"extra line break": extra_line_break, "snapshot damaged": snapshot_damaged,
+                           "line written twice": two_lines}.items():
+            with self.subTest(case=what):
+                d = self.stopped(self.base, 4, "manifest")
+                try:
+                    hurt(d)
+                    self.assert_left_alone(d)
                 finally:
                     shutil.rmtree(d)
 
@@ -543,6 +674,13 @@ class Interrupted(unittest.TestCase):
                 open(p, "w").write(json.dumps(pend))
             return f
 
+        def day_end(d, day):
+            n = 0
+            for l in open(os.path.join(d, "events.jsonl"), "rb").read().splitlines(keepends=True):
+                if json.loads(l)["date"] <= day:
+                    n += len(l)
+            return n
+
         def bad_prev(d):
             open(os.path.join(d, "latest.json.gz.prev"), "wb").write(b"x")
             open(os.path.join(d, "latest.json.gz"), "wb").write(b"y")
@@ -555,21 +693,20 @@ class Interrupted(unittest.TestCase):
             "manifest size inside a line": edit(manifest_size=5),
             "events size as text": edit(events_size="12"),
             "no copy of the previous latest": bad_prev,
+            "events size zero": edit(events_size=0),
+            "events size at the end of an earlier day": lambda d: edit(events_size=day_end(d, "2026-12-02"))(d),
+            "no previous latest claimed": edit(latest_sha256=None),
+            "manifest line as a list": lambda d: open(os.path.join(d, "manifest.jsonl"), "ab").write(b"[]\n") and
+            edit(manifest_size=os.path.getsize(os.path.join(d, "manifest.jsonl")))(d),
+            "empty record": lambda d: open(os.path.join(d, "pending.json"), "w").close(),
+            "impossible date": edit(date="2026-99-99"),
         }
         for what, hurt in cases.items():
             with self.subTest(pending=what):
                 d = self.stopped(self.base, 4, "events")
                 try:
                     hurt(d)
-                    before = files(d)
-                    self.assertEqual(AH.H.recover(d), [])
-                    with self.assertRaises(SystemExit):
-                        AH.update(d, self.day(4, "C"), "2026-12-04")
-                    self.assertEqual(files(d), before)
-                    sig = os.path.join(tempfile.mkdtemp(), "sig.json")
-                    json.dump(self.day(4, "C"), open(sig, "w"))
-                    with self.assertRaises(SystemExit):
-                        B.main(sig, os.path.join(d, "out"), d)
+                    self.assert_left_alone(d)
                 finally:
                     shutil.rmtree(d)
 
@@ -633,3 +770,75 @@ class Interrupted(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReplayRules(unittest.TestCase):
+    """Gate 3 counts a bug as caught only when an assertion of its test failed: in the test method itself or a
+    test's assert_ helper. A failure anywhere else, or a vitest failure that is not an assertion, is no evidence."""
+
+    def test_only_the_tests_own_assertions_count(self):
+        import replay as RP
+        d = tempfile.mkdtemp()
+        try:
+            t = os.path.join(d, "agents", "tests")
+            os.makedirs(t)
+            open(os.path.join(t, "_replay_runner.py"), "w").write(RP.RUNNER)
+            open(os.path.join(t, "code_under_test.py"), "w").write("def f():\n    assert False, 'inside the code'\n")
+            open(os.path.join(t, "test_agents.py"), "w").write(
+                "import unittest\nfrom code_under_test import f\n\n"
+                "def fixture(tc):\n    tc.assertEqual(1, 2)\n\n"
+                "class X(unittest.TestCase):\n"
+                "    def assert_same(self, a, b):\n        self.assertEqual(a, b)\n"
+                "    def test_direct(self):\n        self.assertEqual(1, 2)\n"
+                "    def test_fixture(self):\n        fixture(self)\n"
+                "    def test_assert_helper(self):\n        self.assert_same(1, 2)\n"
+                "    def test_code_assert(self):\n        f()\n"
+                "    def test_ok(self):\n        pass\n")
+            got = {m: RP.run(d, "X." + m)[0] for m in ("test_direct", "test_fixture", "test_assert_helper", "test_code_assert", "test_ok")}
+            self.assertEqual(got, {"test_direct": "fail", "test_fixture": "error", "test_assert_helper": "fail",
+                                   "test_code_assert": "error", "test_ok": "pass"})
+        finally:
+            shutil.rmtree(d)
+
+    def test_a_vitest_failure_counts_only_as_an_assertion(self):
+        import replay as RP
+        cases = {"AssertionError: expected 1 to be 2": "fail", "RangeError: Invalid time value": "error",
+                 "Error: Test timed out in 5000ms.": "error", "Error: beforeEach failed": "error",
+                 "TypeError: agentId is not a function": "error"}
+        for msg, want in cases.items():
+            with self.subTest(msg):
+                self.assertEqual(RP.vitest_result({"failed"}, [msg])[0], want)
+        self.assertEqual(RP.vitest_result({"failed", "passed"}, ["AssertionError: x", "Error: fixture missing"])[0], "error")
+        self.assertEqual(RP.vitest_result({"failed"}, [])[0], "error")
+        self.assertEqual(RP.vitest_result({"passed"}, [])[0], "pass")
+
+
+class Attribution(unittest.TestCase):
+    """One test per bug that the earlier combined tests only reached after another assertion."""
+
+    def test_trouble_and_rate_limits_never_remove_a_card(self):
+        """R1-16: no answer, 429, 500 and 503, in any number in a row, keep the card and never mark it gone."""
+        for seq in ([0, 0, 0], [429, 429], [500, 503, 500], [0, 429, 500, 503]):
+            with self.subTest(seq=seq):
+                s = signals(v1_card(), checked_at="2026-12-01T00:00:00Z")
+                for k, st in enumerate(seq):
+                    s = SC.merge(s, {"status": st, "attempted_at": f"2026-12-0{k + 2}T00:00:00Z", "sources": [], "mcp": [], "card": None})
+                    self.assertTrue(s.get("card"))
+                    self.assertIsNone(s.get("gone_url"))
+                    self.assertEqual(s.get("misses"), 0)
+
+    def test_a_carried_over_day_is_not_an_observation(self):
+        """R1-17: read on day 1, not scanned on day 2 (the record is carried over), unreachable on day 3:
+        observed on 2 days, reachable on 1."""
+        d = tempfile.mkdtemp()
+        try:
+            AH.update(d, {"h": signals(v1_card(), attempted_at="2026-12-01T03:00:00Z"), "o": other()}, "2026-12-01")
+            AH.update(d, {"o": dict(other(), attempted_at="2026-12-02T03:00:00Z")}, "2026-12-02")
+            AH.update(d, {"h": signals(v1_card(), reachable=False, attempted_at="2026-12-03T03:00:00Z", checked_at="2026-12-01T03:00:00Z"),
+                          "o": other()}, "2026-12-03")
+            snaps = [AH.H._read_gz(os.path.join(d, "snapshots", f"2026-12-0{n}.json.gz"))["servers"] for n in (1, 2, 3)]
+            self.assertTrue(all("agent.example.com" in s for s in snaps))  # the card is in all three snapshots
+            ctx = AH.context(d, "2026-12-03")["agent.example.com"]
+            self.assertEqual((ctx["observed"], ctx["reachable_days"]), (2, 1))
+        finally:
+            shutil.rmtree(d)

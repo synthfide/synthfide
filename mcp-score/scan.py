@@ -228,7 +228,11 @@ def http(url, method="GET", headers=None, limit=400_000, retries=2, data=None, t
             req = urllib.request.Request(url, method=method, headers=h, data=data)
             with _opener.open(req, timeout=timeout or (30 if data else 25)) as r:
                 answered = 599  # headers arrived; if the body does not, the answer was cut off
-                res = (r.status, r.read(limit) if method != "HEAD" else b"")
+                body = r.read(limit) if method != "HEAD" else b""
+                cl = (getattr(r, "headers", None) or {}).get("Content-Length") or ""
+                if method != "HEAD" and cl.strip().isdigit() and len(body) < min(int(cl), limit):
+                    raise IOError("answer shorter than its Content-Length")  # a short read without an error is still cut off
+                res = (r.status, body)
             break
         except urllib.error.HTTPError as e:
             answered = e.code

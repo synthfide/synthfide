@@ -337,11 +337,16 @@
 "found": "review 1",
 "bug": "network trouble and rate limits read as 'card removed'",
 "tests": [
-"Discovery.test_card_kept_through_trouble_and_first_miss",
-"Discovery.test_fetch_card_tries_new_then_old_well_known_path"
+"Attribution.test_trouble_and_rate_limits_never_remove_a_card"
 ],
 "replay": {
-"before": "221f0b4"
+"mutate": [
+[
+"agents/agent_scan.py",
+"miss = s[\"status\"] == 404  # an invalid card",
+"miss = not s.get(\"card\")  # an invalid card"
+]
+]
 }
 },
 {
@@ -349,10 +354,16 @@
 "found": "review 1",
 "bug": "availability counted carried-over days",
 "tests": [
-"History.test_chain_and_events"
+"Attribution.test_a_carried_over_day_is_not_an_observation"
 ],
 "replay": {
-"before": "221f0b4"
+"mutate": [
+[
+"agents/agent_history.py",
+"            if (r.get(\"attempted_at\") or r.get(\"checked_at\") or \"\")[:10] != d:\n                continue  # not checked that day",
+"            if False:\n                continue  # not checked that day"
+]
+]
 }
 },
 {
@@ -1042,6 +1053,203 @@
 ],
 "replay": {
 "before": "c18857a"
+}
+},
+{
+"id": "G8-01",
+"found": "pre-launch gate review 5",
+"bug": "a pending record with events_size 0 passed its checks, and recovery cut away every earlier day's events",
+"tests": [
+"Interrupted.test_an_untrustworthy_pending_record_changes_nothing"
+],
+"replay": {
+"mutate": [
+[
+"mcp-score/history.py",
+"bad = _check(hdir, head, evhead, _read_gz(copy), skip={pend[\"date\"]})",
+"bad = []"
+],
+[
+"mcp-score/history.py",
+"        if json.loads(l).get(\"date\") != pend[\"date\"]:\n            return \"events past the pending record belong to another day\"",
+"        if False:\n            return \"events past the pending record belong to another day\""
+]
+]
+}
+},
+{
+"id": "G8-02",
+"found": "pre-launch gate review 5",
+"bug": "a pending record whose events_size ended at an earlier finished day passed its checks, and recovery cut that day's events",
+"tests": [
+"Interrupted.test_an_untrustworthy_pending_record_changes_nothing"
+],
+"replay": {
+"mutate": [
+[
+"mcp-score/history.py",
+"bad = _check(hdir, head, evhead, _read_gz(copy), skip={pend[\"date\"]})",
+"bad = [] if evhead.endswith(b\"\\n\") else [\"events size inside a line\"]"
+],
+[
+"mcp-score/history.py",
+"        if json.loads(l).get(\"date\") != pend[\"date\"]:\n            return \"events past the pending record belong to another day\"",
+"        if False:\n            return \"events past the pending record belong to another day\""
+]
+]
+}
+},
+{
+"id": "G8-03",
+"found": "pre-launch gate review 5",
+"bug": "a pending record claiming no previous latest on a history with finished days removed the current latest",
+"tests": [
+"Interrupted.test_an_untrustworthy_pending_record_changes_nothing"
+],
+"replay": {
+"mutate": [
+[
+"mcp-score/history.py",
+"        if not _is_hash(pend[\"latest_sha256\"]):\n            return \"pending record malformed\"",
+"        if pend[\"latest_sha256\"] is None:\n            return None"
+]
+]
+}
+},
+{
+"id": "G8-04",
+"found": "pre-launch gate review 5",
+"bug": "a finished day followed by one extra line break was rolled back as if unfinished",
+"tests": [
+"Interrupted.test_a_written_day_with_contradicting_evidence_is_left_alone"
+],
+"replay": {
+"mutate": [
+[
+"mcp-score/history.py",
+"    if b\"\\n\" in tail:  # a whole line",
+"    if tail.count(b\"\\n\") == 1 and tail.endswith(b\"\\n\"):  # a whole line"
+]
+]
+}
+},
+{
+"id": "G8-05",
+"found": "pre-launch gate review 5",
+"bug": "a complete manifest line for the pending day was accepted as finished without verifying the history (a damaged snapshot)",
+"tests": [
+"Interrupted.test_a_written_day_with_contradicting_evidence_is_left_alone"
+],
+"replay": {
+"mutate": [
+[
+"mcp-score/history.py",
+"m.get(\"prev\") != pend[\"prev_chain\"] or \\\n                _check(hdir, _read(man), _read(evp), _read_gz(lat)):",
+"m.get(\"prev\") != pend[\"prev_chain\"]:"
+]
+]
+}
+},
+{
+"id": "G8-06",
+"found": "pre-launch gate review 5",
+"bug": "first-day recovery stopped between cutting the manifest to zero and removing it left an empty manifest behind",
+"tests": [
+"Interrupted.test_recovery_itself_can_stop_and_run_again"
+],
+"replay": {
+"mutate": [
+[
+"mcp-score/history.py",
+"        if n == 0 and os.path.exists(path):",
+"        if n == 0 and os.path.exists(path) and done and done[-1].startswith(os.path.basename(path)):"
+]
+]
+}
+},
+{
+"id": "G8-07",
+"found": "pre-launch gate review 5",
+"bug": "an old signal cache restored later joined two separate 404s around a successful reading into a removal",
+"tests": [
+"Evidence.test_an_old_cache_never_joins_two_separate_misses"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_history.py",
+"read < s[\"first_miss_at\"] < at",
+"s[\"first_miss_at\"] < at"
+]
+]
+}
+},
+{
+"id": "G8-08",
+"found": "pre-launch gate review 5",
+"bug": "a gone mark with a status other than 404, or a replacement without a valid URL and card, counted as removal evidence",
+"tests": [
+"Evidence.test_an_old_cache_never_joins_two_separate_misses"
+],
+"replay": {
+"mutate": [
+[
+"agents/agent_history.py",
+"not s.get(\"card\") and s.get(\"status\") == 404 and",
+"not s.get(\"card\") and"
+]
+]
+}
+},
+{
+"id": "G8-09",
+"found": "pre-launch gate review 5",
+"bug": "gate 3 counted an assertion raised in a fixture or in the code under test as the test catching the bug",
+"tests": [
+"ReplayRules.test_only_the_tests_own_assertions_count"
+],
+"replay": {
+"mutate": [
+[
+"agents/tests/replay.py",
+"if not inner or not (inner.name == method(test) or inner.name.startswith(\"assert_\")):",
+"if not any(f.name == method(test) for f in traceback.extract_tb(err[2])):"
+]
+]
+}
+},
+{
+"id": "G8-10",
+"found": "pre-launch gate review 5",
+"bug": "gate 3 counted a vitest timeout, RangeError or failed hook as an assertion failure",
+"tests": [
+"ReplayRules.test_a_vitest_failure_counts_only_as_an_assertion"
+],
+"replay": {
+"mutate": [
+[
+"agents/tests/replay.py",
+"return (\"fail\" if msgs and all(m.startswith(\"AssertionError\") for m in msgs) else \"error\"), msg",
+"return (\"error\" if any(re.match(r\"(TypeError|ReferenceError|SyntaxError|Error: Cannot find)\", m) for m in msgs) else \"fail\"), msg"
+]
+]
+}
+},
+{
+"id": "G8-11",
+"found": "pre-launch gate review 5",
+"bug": "a response shorter than its Content-Length, read without an error, was taken as a complete 200",
+"tests": [
+"ShortRead.test_a_short_body_without_an_error_is_cut_off"
+],
+"replay": {
+"mutate": [
+[
+"mcp-score/scan.py",
+"if method != \"HEAD\" and cl.strip().isdigit() and len(body) < min(int(cl), limit):",
+"if False:"
+]
+]
 }
 }
 ]

@@ -91,17 +91,33 @@ def diff(prev, cur, date, gone=None):
     return ev
 
 
+def _utc(v):
+    try:
+        return isinstance(v, str) and datetime.strptime(v, "%Y-%m-%dT%H:%M:%SZ").strftime("%Y-%m-%dT%H:%M:%SZ") == v
+    except ValueError:
+        return False
+
+
 def removal_evidence(signals, rec):
-    """True only when today's signals show this card gone: its target was read after the card's last reading
-    and either found no card twice in a row (agent_scan.merge then records the URL as gone_url) or found a
-    card at another URL. Anything else, including a target missing from the signals, is no evidence."""
-    url, since = rec.get("url"), rec.get("attempted_at") or rec.get("checked_at") or ""
+    """True only when today's signals show this card gone. Either its URL answered 404 (or 410) twice in a
+    row, both times after the card's last successful reading in the history (agent_scan.merge records the
+    URL as gone_url with the time of the first miss), or its target now serves a valid card at another URL,
+    read after the card's last reading. Anything else, including a target missing from the signals, a damaged
+    signal or an old cache that joins two separate misses, is no evidence."""
+    url, read = rec.get("url"), rec.get("checked_at")
+    last = rec.get("attempted_at") or read
+    if not isinstance(url, str) or not _utc(read) or not _utc(last):
+        return False
     for s in signals.values():
-        if not isinstance(s, dict) or not url or (s.get("attempted_at") or "") <= since:
+        if not isinstance(s, dict) or not _utc(s.get("attempted_at")):
             continue
-        if s.get("gone_url") == url and not s.get("card"):
+        at = s["attempted_at"]
+        if s.get("gone_url") == url and not s.get("card") and s.get("status") == 404 and \
+                _utc(s.get("first_miss_at")) and read < s["first_miss_at"] < at:
             return True
-        if rec.get("target") and s.get("target") == rec["target"] and s.get("card") and s.get("url") != url:
+        if rec.get("target") and s.get("target") == rec["target"] and at > last and isinstance(s.get("url"), str) and \
+                s["url"].startswith("https://") and s["url"] != url and isinstance(s.get("card"), dict) and \
+                A.card_problem(s["card"]) is None:
             return True
     return False
 
@@ -118,7 +134,7 @@ def update(hdir, signals, date=None, registrable=C.registrable):
     for n in failed:  # a record we could not build today keeps yesterday's: no change, no removal
         if n in prev:
             cur[n] = prev[n]
-    if prev and not cur:
+    if not cur:
         raise SystemExit("no agents in this scan: history not extended")
     removed = [n for n in prev if n not in cur and removal_evidence(signals, prev[n])]
     for n in set(prev) - set(cur) - set(removed):  # no reading today shows it gone (not scanned yet, signals lost): kept
