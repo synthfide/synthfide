@@ -30,6 +30,8 @@ export interface Report {
   coverage?: number; percentile?: number | null; weekly_change?: number | null; status?: Record<string, string>;
   evidence?: Record<string, unknown>; tips?: Tip[]; card?: { en: string; zh: string }; claim?: boolean; early_claim?: boolean;
   checked_at?: string; rules?: string;
+  /** Only while score is null: the checks still to complete, and why the score is not published yet. */
+  pending_checks?: string[]; pending_note?: { en: string; zh: string } | null;
 }
 export interface Entry { name: string; title: string; score: number | null; passed: number; total: number }
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;

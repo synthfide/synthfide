@@ -37,6 +37,14 @@ async function guard(l: Lang, fn: () => Promise<ReturnType<typeof reply> | Retur
 const room = (r: Report) => (r.score == null ? 0 : Math.max(0, 100 - r.score));
 const tipGain = (r: Report, g: number) => Math.min(Math.max(0, g || 0), room(r));
 
+/** While a server has no score: the checks still to complete and the published reason, passed through as the data gives them. */
+export function pendingOf(r: Report | undefined): { pending_checks?: string[]; pending_note?: { en: string; zh: string } } {
+  if (!r || r.score != null) return {};
+  const n = r.pending_note, checks = Array.isArray(r.pending_checks) ? r.pending_checks.filter((x): x is string => typeof x === "string") : undefined;
+  const note = n && typeof n.en === "string" && typeof n.zh === "string" ? { en: n.en, zh: n.zh } : undefined;
+  return { pending_checks: checks, pending_note: note };
+}
+
 /** Short human summary. Points still available are capped so score + gain never exceeds 100. */
 export function summary(c: ScoreClient, r: Report, l: Lang): string {
   const zh = l === "zh", tier = r.tier ? TIER[r.tier]?.[zh ? 1 : 0] ?? r.tier : null;
@@ -46,6 +54,8 @@ export function summary(c: ScoreClient, r: Report, l: Lang): string {
     : (zh ? `${r.name}：MCP 透明度分 ${r.score}/100${tier ? `，${tier}` : ""}，通过 ${r.passed}/${r.total} 项检查。` : `${r.name}: MCP Transparency Score ${r.score}/100${tier ? `, ${tier}` : ""}, ${r.passed} of ${r.total} checks passed.`)];
   if (gain) out.push((zh ? `最多还能提升 ${gain} 分（每条建议单独计算）：` : `Up to ${gain} more points (each tip counted on its own): `) + (r.tips ?? []).slice(0, 3).map((t) => `${zh ? t.zh : t.en} (+${tipGain(r, t.gain)})`).join(zh ? "；" : "; "));
   if (r.pending) out.push(zh ? `另有 ${r.pending} 分待检查。` : `${r.pending} more points are still being checked.`);
+  const why = pendingOf(r).pending_note;
+  if (why) out.push(why[l]);
   if (r.early_claim) out.push(zh ? "已获得早期认领标识。" : "Early Claim label: yes.");
   out.push((zh ? "完整页面：" : "Full page: ") + c.page(r.name), DISCLAIMER[l]);
   return out.join("\n");
@@ -60,7 +70,7 @@ function details(c: ScoreClient, r: Report, l: Lang) {
     improve: (r.tips ?? []).map((t) => ({ id: t.id, check: t.id ? LABELS[t.id]?.[i] : undefined, gain: tipGain(r, t.gain), how: l === "zh" ? t.zh : t.en })),
     badge_markdown: c.badge(r.name),
     claim: r.claim ? "verified" : `Add .github/synthfide.json with {"servers": ["${r.name}"]} to the repository listed in the official Registry entry (not a fork), or https://<domain>/.well-known/synthfide.json. Claiming never changes the score.`,
-    early_claim: !!r.early_claim, card: c.cardUrl(r.card?.[l]), page: c.page(r.name),
+    early_claim: !!r.early_claim, card: c.cardUrl(r.card?.[l]), page: c.page(r.name), ...pendingOf(r),
   };
 }
 
@@ -81,7 +91,8 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
   switch (k.status) {
     case "scored": line = zh ? `${name}：透明度 ${r!.score}/100（${tier}），通过 ${r!.passed}/${r!.total} 项检查。${concerns.length ? `缺少：${concerns.join("、")}。` : "所有适用检查均已通过。"}`
       : `${name}: transparency ${r!.score}/100 (${tier}), ${r!.passed} of ${r!.total} checks passed.${concerns.length ? ` Missing: ${concerns.join("; ")}.` : " Every applicable check passed."}`; break;
-    case "insufficient_evidence": line = zh ? `${name}：已检查，但可核验的证据不足 80%，暂不出分。` : `${name}: checked, but less than 80% of the evidence could be verified, so there is no score yet.`; break;
+    case "insufficient_evidence": line = (zh ? `${name}：已检查，但可核验的证据不足 80%，暂不出分。` : `${name}: checked, but less than 80% of the evidence could be verified, so there is no score yet.`)
+      + (pendingOf(r).pending_note ? " " + pendingOf(r).pending_note![l] : ""); break;
     case "unscored": line = zh ? `${name}：在官方 Registry 中，尚未评分。` : `${name}: listed in the official Registry, not scored yet.`; break;
     case "ambiguous": {
       const more = k.shared_total && k.shared_total > k.candidates.length;
@@ -99,7 +110,7 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
   const out = {
     status, query: k.query, matched_by: k.matched_by, name, title: f?.title || r?.title || undefined, description: f?.description || undefined,
     registry_status: f?.registry_status, score: r?.score ?? null, tier: r?.tier ?? null, passed: r?.passed, total: r?.total, coverage: r?.coverage,
-    weekly_change: r?.weekly_change ?? null, checked_at: r?.checked_at, concerns,
+    weekly_change: r?.weekly_change ?? null, checked_at: r?.checked_at, concerns, ...pendingOf(r),
     summary: line, page: f?.scored ? c.page(f.name) : undefined, card: r ? c.cardUrl(r.card?.[l]) : undefined,
     candidates: k.candidates.length ? k.candidates.map((x) => candidate(c, x)) : undefined, note: LIMIT_NOTE[l],
   };
@@ -132,6 +143,7 @@ const CHECK_OUT = {
   summary: z.string(), page: z.string().optional(), card: z.string().optional(),
   candidates: z.array(z.object({ name: z.string(), title: z.string().optional(), status: z.enum(["scored", "insufficient_evidence", "unscored"]), score: z.number().nullable(), description: z.string().optional(), registry_status: z.string(), page: z.string().optional() })).optional(),
   note: z.string(),
+  pending_checks: z.array(z.string()).optional(), pending_note: z.object({ en: z.string(), zh: z.string() }).optional(),
 };
 
 export function registerTools(server: McpServer, c: ScoreClient): void {
