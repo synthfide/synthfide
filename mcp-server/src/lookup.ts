@@ -122,7 +122,9 @@ function positional(tok: string[], start: number, withValue: Set<string>, sure: 
     if (t === "--") return { value: tok[i + 1], at: tok.length, opts, unsure }; // nothing after -- is read as an option
     if (t.startsWith("-")) {
       const eq = t.indexOf("=");
-      if (!sure.has(eq > 0 ? t.slice(0, eq) : t)) unsure = true; // only the options listed for this command are read for sure (npm also accepts abbreviations such as --reg)
+      const name = eq > 0 ? t.slice(0, eq) : t;
+      if (!sure.has(name)) unsure = true; // only the options listed for this command are read for sure (npm also accepts abbreviations such as --reg)
+      if (withValue.has(name) && (opts.has(name) || (name === "-p" && opts.has("--package")) || (name === "--package" && opts.has("-p")))) unsure = true; // a second package: which one runs is not known
       if (eq > 0) opts.set(t.slice(0, eq), t.slice(eq + 1));
       else if (withValue.has(t)) { opts.set(t, tok[i + 1] ?? ""); i++; }
       continue;

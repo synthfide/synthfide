@@ -417,6 +417,12 @@ describe("fixes from the tenth review: only listed options are read for sure", (
     expect(exact("npx --package=fetch --reg=https://alt.test fetch")).toEqual([]);
     expect(exact("uvx --from fetch --index-url https://alt.test fetch")).toEqual([]);
   });
+  it("two packages in one command make it a candidate (which one runs is not known)", () => {
+    expect(exact("npx --package=chrome-devtools-mcp --package=@playwright/mcp -- chrome-devtools-mcp")).toEqual([]);
+    expect(exact("npx -p a -p b b")).toEqual([]);
+    expect(exact("npx -p a --package b b")).toEqual([]);
+    expect(exact("npx --package=@playwright/mcp -- mcp")).toEqual(["npm:@playwright/mcp"]);
+  });
   it("arguments after a launcher are never echoed, even plain words", async () => {
     const { call } = await connect();
     const r = (await call("check_mcp", { target: "npx missing sekrit" })).structuredContent;
