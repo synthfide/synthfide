@@ -74,6 +74,8 @@ def main(site, plan_path, base, n=400):
     bad = []
     for p in sample:
         code, body, h = get(f"{base}/{url_of(p)}")
+        if code in (307, 308) and p.endswith(".html") and h.get("Location", "").endswith("/" + p[:-5]):
+            code, body, h = get(f"{base}/{p[:-5]}")  # Cloudflare serves x.html at /x and redirects /x.html there
         body = served_file(body)
         want = open(os.path.join(site, p), "rb").read()
         if code != 200 or hashlib.sha256(body).digest() != hashlib.sha256(want).digest():
