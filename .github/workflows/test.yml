@@ -18,3 +18,15 @@ jobs:
       - name: MCP server tests
         working-directory: mcp-server
         run: npm ci && npm test
+
+  # npm publish runs the tests (prepublishOnly), and releases are published from Windows.
+  mcp-server-windows:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+      - name: MCP server tests
+        working-directory: mcp-server
+        run: npm ci && npm test

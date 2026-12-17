@@ -463,7 +463,8 @@ describe("round two fixes", () => {
     expect(SERVER_VERSION).toBe(pkg.version);
     expect(reg.version).toBe(pkg.version);
     for (const p of reg.packages ?? []) expect(p.version).toBe(pkg.version);
-    const out = spawnSync("npm", ["pack", "--dry-run", "--json"], { cwd: fileURLToPath(new URL("..", import.meta.url)), encoding: "utf8" });
+    const out = spawnSync("npm pack --dry-run --json", { cwd: fileURLToPath(new URL("..", import.meta.url)), encoding: "utf8", shell: true }); // shell: npm is npm.cmd on Windows
+    expect(out.status, out.stderr).toBe(0);
     const files: string[] = JSON.parse(out.stdout)[0].files.map((x: { path: string }) => x.path);
     expect(files.some((p) => /abi|chain|wallet|trust|dispatch|founding/i.test(p))).toBe(false);
     expect(files).toContain("dist/index.js");
