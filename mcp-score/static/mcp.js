@@ -92,21 +92,26 @@
   var REASONS={not_useful:[["inaccurate","Inaccurate","信息不准"],["missing_info","Missing information","缺少信息"],["unclear","Hard to understand","看不懂"],["other","Other","其他"]],
     useful:[["decided","Helped me decide","帮我做了决定"],["saved_time","Saved time","节省了时间"],["found_risk","Showed a risk","发现了风险"],["other","Other","其他"]]};
   // server page: one "Useful · Not useful" at the end of the report; "Report a mistake" on each check
-  function serverPage(sec,checks){var name=sec.getAttribute("data-name");if(!name||!checks)return;
-    checks.insertAdjacentHTML("beforeend",'<div class="fbvote" role="group" aria-label="Feedback"><span class="muted">'+T("Was this report useful?","这份报告有用吗？")+'</span> <button type="button" data-vote="useful">'+T("Useful","有用")+'</button> · <button type="button" data-vote="not_useful">'+T("Not useful","没用")+'</button><span class="fbmore"></span></div>');
-    var bar=checks.querySelector(".fbvote");
+  // "Was this useful? Useful · Not useful", then optional reasons; subj names what is rated ({server} or {agent})
+  function voteBar(where,subj){if(!where)return;
+    where.insertAdjacentHTML("beforeend",'<div class="fbvote" role="group" aria-label="Feedback"><span class="fbq">'+T("Was this page useful?","这个页面有用吗？")+'</span> <button type="button" data-vote="useful">👍 '+T("Useful","有用")+'</button><button type="button" data-vote="not_useful">👎 '+T("Not useful","没用")+'</button><span class="fbmore"></span></div>');
+    var bar=where.querySelector(".fbvote:last-child");
+    function with_(p){for(var k in subj)p[k]=subj[k];return p}
     bar.querySelectorAll("[data-vote]").forEach(function(b){b.addEventListener("click",function(){var v=b.getAttribute("data-vote");
-      bar.querySelectorAll("[data-vote]").forEach(function(x){x.disabled=true});
+      bar.querySelectorAll("[data-vote]").forEach(function(x){x.disabled=true});b.classList.add("on");
       // the vote and a reason picked within a few seconds go out as one report; otherwise the vote goes alone
       var more=bar.querySelector(".fbmore"),sent=null,timer;
-      function go(reason){if(sent)return sent;clearTimeout(timer);var p={kind:"vote",vote:v,server:name};if(reason)p.reason=reason;
+      function go(reason){if(sent)return sent;clearTimeout(timer);var p=with_({kind:"vote",vote:v});if(reason)p.reason=reason;
         sent=send(p).then(function(vb){var ok=more.querySelector(".fbok");if(ok)ok.hidden=false;return vb},function(e){notSent(more);throw e});return sent}
       more.innerHTML=' <span class="fbok" hidden>✓ '+T("Recorded","已记录")+'</span> '+REASONS[v].map(function(r){return '<button type="button" class="fbchip" data-r="'+r[0]+'">'+T(r[1],r[2])+'</button>'}).join(" ");
       timer=setTimeout(go,6000);addEventListener("pagehide",function(){go()});
       more.querySelectorAll("[data-r]").forEach(function(c){c.addEventListener("click",function(){var r=c.getAttribute("data-r"),first=!sent;
         more.querySelectorAll("[data-r]").forEach(function(x){x.disabled=true});c.classList.add("on");
-        (first?go(r):sent.then(function(vb){return new Promise(function(ok){setTimeout(ok,1500)}).then(function(){return send({ref:vb.ref,kind:"vote",vote:v,reason:r,server:name})})})).then(function(vb){
-          if(r==="other")box(more,{ref:vb.ref,kind:"vote",vote:v,server:name},zh()?"随便说一句（可选）":"Anything to add? (optional)")},function(){if(!first)notSent(more)})})})})});
+        (first?go(r):sent.then(function(vb){return new Promise(function(ok){setTimeout(ok,1500)}).then(function(){return send(with_({ref:vb.ref,kind:"vote",vote:v,reason:r}))})})).then(function(vb){
+          if(r==="other")box(more,with_({ref:vb.ref,kind:"vote",vote:v}),zh()?"随便说一句（可选）":"Anything to add? (optional)")},function(){if(!first)notSent(more)})})})})})}
+  // server page: the vote under the score at the top; "Report a mistake" on each check
+  function serverPage(sec,checks){var name=sec.getAttribute("data-name");if(!name||!checks)return;
+    voteBar(sec.querySelector(".scorebox"),{server:name});
     checks.querySelectorAll("li[data-check]").forEach(function(li){var div=li.querySelector("div");
       div.insertAdjacentHTML("beforeend",'<button type="button" class="fbx">'+T("Report a mistake","报告错误")+'</button>');
       li.querySelector(".fbx").addEventListener("click",function(){var btn=this,id=li.getAttribute("data-check"),st=li.getAttribute("data-status");btn.disabled=true;
@@ -121,6 +126,7 @@
       if(!h)return;keep(a);where.insertAdjacentHTML("afterbegin",'<div class="fbnote" role="status"><ul>'+h+'</ul><button type="button" aria-label="Close">×</button></div>');
       where.querySelector(".fbnote button").addEventListener("click",function(){this.parentNode.remove()})}).catch(function(){})}
   window.SF_fbServer=serverPage;
+  document.querySelectorAll("[data-fb-agent]").forEach(function(el){voteBar(el,{agent:el.getAttribute("data-fb-agent")})});
   // search with no match: "Add this"
   window.SF_fbNoMatch=function(q,el){if(!el||q.length<3)return;el.insertAdjacentHTML("beforeend",' <button type="button" class="fbadd">'+T("Ask to add “"+esc(q)+"”","希望收录“"+esc(q)+"”")+'</button>');
     var b=el.querySelector(".fbadd");b.addEventListener("click",function(){b.disabled=true;send({kind:"add_request",target:q}).then(function(r){var s=document.createElement("span");b.replaceWith(s);said(s,r)},function(){b.disabled=false;notSent(b)})})};

@@ -161,7 +161,7 @@ def agent_page(p, root):
 <section class="mhero"><div class="tag">{T("Agent profile", "智能体档案")} · {escape(p["id"])}</div>
 <h1>{escape(p["name"] or p["id"])}</h1>
 <p class="sub">{escape(p["description"])}</p>
-<p class="muted">{T("Card", "卡片")}: <a href="{escape(p["url"])}" rel="nofollow noopener">{escape(p["url"])}</a> · {T("checked", "检查于")} {escape(p["checked_at"] or "")}</p></section>
+<p class="muted">{T("Card", "卡片")}: <a href="{escape(p["url"])}" rel="nofollow noopener">{escape(p["url"])}</a> · {T("checked", "检查于")} {escape(p["checked_at"] or "")}</p><div data-fb-agent="{escape(p["id"])}"></div></section>
 <section><div class="grid5">
 <div class="card"><h3>{T("Transparency", "透明度")}</h3><p class="bignum">{score}<small> / 100</small></p><p>{T(f'{t["passed"]} of {t["total"]} checks verified', f'{t["total"]} 项中 {t["passed"]} 项已核实')}</p></div>
 <div class="card"><h3>{T("Identity", "身份")}</h3><p>{T("Card linked to its domain", "卡片与域名关联")}: <b>{W(i["domain_claim"])}</b><br>{T("Card signature", "卡片签名")}: <b>{W(i["card_signature"])}</b></p></div>
