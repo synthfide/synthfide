@@ -3,7 +3,7 @@ import { z } from "zod";
 import { echoOf, parseTarget, trimWs, words } from "./lookup.js";
 import { LABELS, MAX_WORDS, NotFound, text, type Check, type Facts, type Lang, type Report, type ScoreClient } from "./data.js";
 import { assess, lookupId, payeeKey, REASON_TEXT, safeName, sameCard } from "./agents.js";
-import { AGENT_KINDS, FEEDBACK_HINT, IMPACTS, INTENTS, MAX_MESSAGE, publicIdentifier, type Outcome, type Signals, type Sink } from "./feedback.js";
+import { AGENT_KINDS, FEEDBACK_HINT, IMPACTS, INTENTS, MAX_MESSAGE, type Outcome, type Signals, type Sink } from "./feedback.js";
 
 export const SERVER_NAME = "synthfide-mcp";
 export const SERVER_VERSION = "0.7.0";
@@ -170,8 +170,7 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
       const t0 = Date.now(), r = await fn(a);
       if (opts.signals) {
         const o = outcomeOf(r), q = typeof a.target === "string" ? a.target : typeof a.server === "string" ? a.server : undefined;
-        const missing = o === "not_found" && q ? publicIdentifier(q) : undefined;
-        try { opts.signals({ tool: name, ...(a.intent ? { intent: a.intent } : {}), outcome: o, ms: Date.now() - t0, ...(missing ? { missing } : {}) }); } catch { /* counting never breaks a call */ }
+        try { opts.signals({ tool: name, ...(a.intent ? { intent: a.intent } : {}), outcome: o, ms: Date.now() - t0 }); } catch { /* counting never breaks a call */ }
       }
       return r;
     });

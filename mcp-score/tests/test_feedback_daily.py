@@ -1,3 +1,4 @@
+import pathlib
 """The daily feedback run: settles what a program can settle, folds usage counts, keeps report text out of the public summary."""
 import io, json, os, sys, unittest
 from datetime import datetime, timezone
@@ -91,12 +92,31 @@ class Run(unittest.TestCase):
         self.assertIn("sig:2026-12-18:c", kv.d)  # today's batches wait for tomorrow
         self.assertIn("verify: 5", text)
         self.assertIn("SECRET-LOOKING user text", text)
-        self.assertIn("@x/y (1)", text)
+        self.assertNotIn("@x/y", text)  # names that were looked up are never kept, even from old batches
         self.assertNotIn("SECRET-LOOKING", out.getvalue())  # report text never reaches the public summary
         self.assertIn("digest:2026-12-17", kv.d)
 
+    def test_rerun_after_a_stop_does_not_count_twice(self):
+        # review finding: the fold used to add to agg and then delete batches; a stop in between counted them twice
+        kv = FakeKV({"agg:2026-12-17": json.dumps({"counts": {"x|-|ok|<50ms": 5}}),
+                     "sig:2026-12-17:left": json.dumps({"counts": {"x|-|ok|<50ms": 2}})})
+        F.run(kv, NOW, server_data=lambda n: None, lookup=lambda t: None, out=io.StringIO())
+        self.assertEqual(json.loads(kv.d["agg:2026-12-17"])["counts"]["x|-|ok|<50ms"], 5)
+        self.assertNotIn("sig:2026-12-17:left", kv.d)
+
+    def test_bad_report_does_not_stop_the_run(self):
+        kv = FakeKV({"fb:fb_cccccccccccc": "{not json", "fb:fb_dddddddddddd": json.dumps(rep(ref="fb_dddddddddddd", kind="broken", message="lone \ud83d half", check=None, day="2026-12-17", source="agent")),
+                     "fb:fb_aaaaaaaaaaaa": json.dumps(rep())})
+        settled, text = F.run(kv, NOW, server_data=lambda n: {"checked_at": "2026-12-18T08:00:00Z", "status": {"license": "pass"}}, lookup=lambda t: None, out=io.StringIO())
+        self.assertEqual(settled, 1)
+        "x".join([text]).encode("utf-8", "replace")
+
+    def test_digest_lasts_no_longer_than_reports(self):
+        src = pathlib.Path(F.__file__).read_text(encoding="utf-8")
+        self.assertIn('kv.put(f"digest:{yday}", text, ttl=30 * 86400)', src)
+
     def test_fold_survives_bad_batches(self):
-        self.assertEqual(F.fold([None, "{", json.dumps({"counts": {"a|b|ok|<1s": "x"}})]), {"counts": {}, "missing": {}})
+        self.assertEqual(F.fold([None, "{", json.dumps({"counts": {"a|b|ok|<1s": "x"}})]), {"counts": {}})
 
 
 class SetState(unittest.TestCase):

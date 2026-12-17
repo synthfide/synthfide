@@ -74,7 +74,7 @@ class KV:
 
     def put(self, key, value, expiration=None, ttl=None):
         q = f"?expiration={int(expiration)}" if expiration else (f"?expiration_ttl={int(ttl)}" if ttl else "")
-        self._req("PUT", f"{self.base}/values/{urllib.parse.quote(key, safe='')}{q}", value.encode(), "text/plain")
+        self._req("PUT", f"{self.base}/values/{urllib.parse.quote(key, safe='')}{q}", value.encode("utf-8", "replace"), "text/plain")  # a lone surrogate never stops the run
 
     def delete(self, key):
         self._req("DELETE", f"{self.base}/values/{urllib.parse.quote(key, safe='')}")
@@ -118,16 +118,15 @@ def settle(r, today, server_data, lookup):
 
 
 def fold(sig_values):
-    """Sums the endpoint's usage batches: {counts: {tool|intent|outcome|band: n}, missing: {name: n}}."""
-    counts, missing = Counter(), Counter()
+    """Sums the endpoint's usage batches: {counts: {tool|intent|outcome|band: n}}."""
+    counts = Counter()
     for v in sig_values:
         try:
             b = json.loads(v)
         except (TypeError, ValueError):
             continue
         counts.update({k: int(n) for k, n in (b.get("counts") or {}).items() if isinstance(n, (int, float))})
-        missing.update({k: int(n) for k, n in (b.get("missing") or {}).items() if isinstance(n, (int, float))})
-    return {"counts": dict(counts), "missing": dict(missing)}
+    return {"counts": dict(counts)}
 
 
 def rates(agg):
@@ -160,9 +159,6 @@ def digest(day, reports, agg, week_ago):
     lines += [f"- {k}: {n}" for k, n in intents.most_common()] or ["- no tool calls counted"]
     lines += ["", "## 2. Where does it fail?", ""]
     lines += [f"- {t} → {o}: {n}" for (t, o), n in outcomes.most_common() if o in ("error", "not_found", "ambiguous")][:15] or ["- no failed calls"]
-    miss = Counter((agg or {}).get("missing", {})).most_common(15)
-    if miss:
-        lines += ["- asked for but not found: " + ", ".join(f"{k} ({n})" for k, n in miss)]
     wrong = Counter(f"{r.get('server')} · {r.get('check') or 'general'}" for r in new if r["kind"] == "wrong_data")
     lines += [f"- reported wrong: {k} ({n})" for k, n in wrong.most_common(10)]
     for r in sorted((r for r in new if r["kind"] in ("broken", "missing", "confusing", "other", "idea") and r.get("message")), key=weight, reverse=True)[:20]:
@@ -170,9 +166,13 @@ def digest(day, reports, agg, week_ago):
     lines += ["", "## 3. How do they work around it?", ""]
     lines += [f"- [{r['source']}] {r.get('message', '')[:400]}" for r in new if r.get("impact") == "workaround"] or ["- none reported"]
     lines += ["", "## 4. What works and must stay?", ""]
-    votes = Counter((r.get("vote"), r.get("reason") or "") for r in new if r["kind"] == "vote")
+    votes = Counter()
+    for r in new:
+        if r["kind"] == "vote":
+            votes[(r.get("vote"), r.get("reason") or "")] += weight(r)
     lines += [f"- {v}{' · ' + why if why else ''}: {n}" for (v, why), n in votes.most_common()]
     lines += [f"- [helpful, {r['source']}] {r.get('message', '')[:400]}" for r in new if r["kind"] == "helpful"]
+    lines += [f"- [vote {r.get('vote')}, {r['source']}] {r['message'][:400]}" for r in new if r["kind"] == "vote" and r.get("message")]
     if lines[-1] == "":
         lines.append("- nothing yet")
     c0, e0, n0 = rates(agg)
@@ -198,11 +198,17 @@ def run(kv, now=None, server_data=None, lookup=None, out=sys.stdout, show=False)
     lookup = lookup or (lambda t: fetch_json(f"{REMOTE}/check?target={urllib.parse.quote(t)}"))
     reports, settled = [], 0
     for k in kv.keys("fb:"):
-        raw = kv.get(k["name"])
-        if not raw:
+        try:
+            r = json.loads(kv.get(k["name"]) or "null")
+        except ValueError:
             continue
-        r = json.loads(raw)
-        res = settle(r, today, server_data, lookup)
+        if not isinstance(r, dict) or "kind" not in r:
+            continue
+        try:
+            res = settle(r, today, server_data, lookup)
+        except Exception as e:  # one report never stops the others
+            print(f"::warning::could not settle {k['name']}: {type(e).__name__}", file=sys.stderr)
+            res = None
         if res:
             r["status"], r["note"] = res
             r["updated"] = now.isoformat().replace("+00:00", "Z")
@@ -215,11 +221,10 @@ def run(kv, now=None, server_data=None, lookup=None, out=sys.stdout, show=False)
         day = k["name"].split(":")[1]
         if day < today:
             by_day.setdefault(day, []).append(k["name"])
+    # a finished day is folded once; a run stopped half-way leaves agg written and only deletes what is left next time
     for day, names in sorted(by_day.items()):
-        prev = kv.get(f"agg:{day}")
-        vals = [prev] if prev else []
-        vals += [kv.get(n) for n in names]
-        kv.put(f"agg:{day}", json.dumps(fold(vals)), ttl=400 * 86400)
+        if kv.get(f"agg:{day}") is None:
+            kv.put(f"agg:{day}", json.dumps(fold([kv.get(n) for n in names])), ttl=400 * 86400)
         for n in names:
             kv.delete(n)
     yday = (now - timedelta(days=1)).strftime("%Y-%m-%d")
@@ -227,7 +232,7 @@ def run(kv, now=None, server_data=None, lookup=None, out=sys.stdout, show=False)
     agg = json.loads(kv.get(f"agg:{yday}") or "{}")
     week_ago = json.loads(kv.get(f"agg:{week}") or "{}")
     text = digest(yday, reports, agg, week_ago)
-    kv.put(f"digest:{yday}", text, ttl=90 * 86400)
+    kv.put(f"digest:{yday}", text, ttl=30 * 86400)  # holds report text, so it lasts no longer than the reports
     out.write(public_summary(yday, reports, settled, agg))
     if show:
         out.write("\n" + text)

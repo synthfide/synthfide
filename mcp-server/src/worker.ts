@@ -7,7 +7,7 @@ import { NotFound, ScoreClient } from "./data.js";
 import { createServer } from "./server.js";
 import { checkResult, locateTarget, SERVER_VERSION } from "./tools.js";
 import { trimWs } from "./lookup.js";
-import { INTENTS, publicIdentifier, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
+import { INTENTS, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
 type Env = { SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: Limiter; FEEDBACK_LIMITER?: Limiter; FEEDBACK?: Store };
@@ -54,20 +54,19 @@ function about(origin: string) {
 }
 
 // Usage counts: kept in memory by each isolate and written as one small batch at most every 30 minutes, so the free
-// plan's daily write allowance is never at risk. Only tool, intent, outcome, a latency band and public names that were
-// not found are counted; no query text, address or client detail.
-const FLUSH_MS = 30 * 60_000, MAX_MISSING = 200;
-let batch: { counts: Record<string, number>; missing: Record<string, number> } = { counts: {}, missing: {} }, since = Date.now(), pending = 0;
+// plan's daily write allowance is never at risk. Only tool, intent, outcome and a latency band are counted; no query
+// text, name, address or client detail. Counts are approximate: a batch held by an isolate that is shut down is lost.
+const FLUSH_MS = 30 * 60_000;
+let batch: { counts: Record<string, number> } = { counts: {} }, since = Date.now(), pending = 0;
 const band = (ms: number) => (ms < 50 ? "<50ms" : ms < 300 ? "<300ms" : ms < 1000 ? "<1s" : ">=1s");
 export function count(s: Signal): void {
   const k = [s.tool, s.intent ?? "-", s.outcome, band(s.ms)].join("|");
   batch.counts[k] = (batch.counts[k] ?? 0) + 1; pending++;
-  if (s.missing && (s.missing in batch.missing || Object.keys(batch.missing).length < MAX_MISSING)) batch.missing[s.missing] = (batch.missing[s.missing] ?? 0) + 1;
 }
 export function flush(env: Env, ctx: Ctx | undefined, force = false): void {
   if (!env.FEEDBACK || !ctx || !pending || (!force && Date.now() - since < FLUSH_MS)) return;
   const out = batch, day = new Date().toISOString().slice(0, 10), id = crypto.randomUUID().slice(0, 12);
-  batch = { counts: {}, missing: {} }; since = Date.now(); pending = 0;
+  batch = { counts: {} }; since = Date.now(); pending = 0;
   ctx.waitUntil(env.FEEDBACK.put(`sig:${day}:${id}`, JSON.stringify(out), { expirationTtl: 14 * 86400 }).catch(() => undefined)); // a lost batch only loses counts
 }
 export const _signals = () => ({ batch, pending }); // for tests
@@ -85,18 +84,23 @@ async function feedback(req: Request, env: Env, path: string, url: URL): Promise
     return json({ reports: await feedbackStatus(env.FEEDBACK, refs) });
   }
   if (req.method !== "POST") return json({ error: "send POST with a JSON body" }, 405);
-  if (env.FEEDBACK_LIMITER) {
-    const ok = await env.FEEDBACK_LIMITER.limit({ key: req.headers.get("cf-connecting-ip") ?? "unknown" }).then((r) => r.success, () => true);
-    if (!ok) return json({ error: "too many reports from this address; try again in a minute" }, 429);
-  }
+  if (!(await reportAllowed(env, req))) return json({ error: TOO_MANY }, 429);
   const text = await readCapped(req, 16_000);
   if (text == null) return json({ error: "request too large" }, 413);
   let body: Input & { source?: unknown };
   try { body = JSON.parse(text); } catch { return json({ error: "send a JSON object" }, 400); }
   const source = body?.source === "web" ? "web" : body?.source === "agent" ? "agent" : "http";
-  const r = await submit(env.FEEDBACK, body, source);
+  const r = await submit(env.FEEDBACK, body, source).catch(() => null);
+  if (!r) return json({ error: "feedback is not available right now; try again later" }, 503);
   if (!r.ok) return json({ error: r.error }, 400);
   return json({ ref: r.ref, status: r.status, merged: r.merged, receipt: r.receipt, status_url: `${url.origin}/feedback/status?ref=${r.ref}` }, 201);
+}
+
+const TOO_MANY = "too many reports from this address; try again in a minute";
+/** One limit for every way in (HTTP and the MCP tool): 10 reports a minute per address. */
+async function reportAllowed(env: Env, req: Request): Promise<boolean> {
+  if (!env.FEEDBACK_LIMITER) return true;
+  return env.FEEDBACK_LIMITER.limit({ key: req.headers.get("cf-connecting-ip") ?? "unknown" }).then((r) => r.success, () => true);
 }
 
 /** Reads a body, stopping at the limit; null when it is larger. */
@@ -129,7 +133,13 @@ async function answer(request: Request, env: Env): Promise<Response> {
       const store = env.FEEDBACK;
       await createServer(scores(env), {
         signals: count,
-        ...(store ? { feedback: async (i: Input) => { const r = await submit(store, i, "agent"); if (!r.ok) throw new Error(r.error); return r; } } : {}),
+        ...(store ? { feedback: async (i: Input) => {
+          if (!(await reportAllowed(env, req))) throw new Error(TOO_MANY);
+          const r = await submit(store, i, "agent").catch(() => null);
+          if (!r) throw new Error("feedback is not available right now; try again later");
+          if (!r.ok) throw new Error(r.error);
+          return r;
+        } } : {}),
       }).connect(transport);
       const res = await transport.handleRequest(req);
       const h = new Headers(res.headers); for (const [k, v] of Object.entries(CORS)) h.set(k, v);
@@ -141,8 +151,8 @@ async function answer(request: Request, env: Env): Promise<Response> {
       const target = trimWs(url.searchParams.get("target") ?? url.searchParams.get("q") ?? "");
       if (target.length < 2 || target.length > 4096) return json({ error: "target is required: a Registry name, install command, package, GitHub URL or remote URL (2 to 4096 characters)" }, 400);
       const t0 = Date.now(), out = checkResult(scores(env), await locateTarget(scores(env), target), lang).structuredContent;
-      const st = out.status === "not_found" || out.status === "ambiguous" || out.status === "unscored" ? out.status : "ok", missing = st === "not_found" ? publicIdentifier(target) : undefined;
-      count({ tool: "http_check", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: st, ms: Date.now() - t0, ...(missing ? { missing } : {}) });
+      const st = out.status === "not_found" || out.status === "ambiguous" || out.status === "unscored" ? out.status : "ok";
+      count({ tool: "http_check", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: st, ms: Date.now() - t0 });
       return json(out);
     }
     if (path === "/search") {

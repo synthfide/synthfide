@@ -33,7 +33,7 @@ export interface Report {
   status: State; note?: Note;
 }
 
-export type Input = Partial<Record<"message" | "kind" | "impact" | "tool" | "vote" | "reason" | "target" | "server" | "check" | "check_status" | "page" | "lang", unknown>>;
+export type Input = Partial<Record<"message" | "kind" | "impact" | "tool" | "vote" | "reason" | "target" | "server" | "check" | "check_status" | "page" | "lang" | "ref", unknown>>;
 
 const SECRET = [
   /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}/g, /\bgh[pousr]_[A-Za-z0-9]{20,}/g, /\bgithub_pat_[A-Za-z0-9_]{20,}/g, /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
@@ -46,12 +46,18 @@ const EMAIL = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/g;
 const PHONE = /(?<![\w.:\/-])\+\d[\d -]{8,}\d(?![\w.])|(?<!\d)1[3-9]\d{9}(?!\d)/g; // international (+...) and mainland mobile numbers
 const FILLER = /^(?:n\/?a|none|null|nil|test(?:ing)?|asdf+|qwer(?:ty)?|xxx+|\.+|-+|ok|无|没有|测试)$/i;
 
+/** Cut to n UTF-16 units without leaving half of a surrogate pair; lone surrogates become U+FFFD. */
+export function fit(text: string, n = Infinity): string {
+  return text.slice(0, n).replace(/[\uD800-\uDBFF](?![\uDC00-\uDFFF])|(?<![\uD800-\uDBFF])[\uDC00-\uDFFF]/g, (c, i, all) => (i === all.length - 1 && /[\uD800-\uDBFF]/.test(c) ? "" : "\uFFFD"));
+}
+
 /** Text as it is kept: secrets, e-mail addresses, phone numbers, URL credentials and query strings removed. */
 export function scrub(text: string): string {
-  let s = text.normalize("NFC").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "");
+  let s = fit(text).normalize("NFC").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "");
   s = s.replace(/(\w+:\/\/)[^@/\s]*@/g, "$1").replace(/(\w+:\/\/[^\s?#]*)[?#]\S*/g, "$1"); // URL credentials, query strings
   s = s.replace(/((?:token|key|secret|password|passwd|pwd|auth|bearer|cookie|session)["']?\s*[:=]\s*["']?)[^\s"',;]+/gi, "$1[redacted]");
-  s = s.replace(/\bBearer\s+\S+/gi, "Bearer [redacted]");
+  s = s.replace(/^([ \t]*(?:proxy-)?(?:authorization|cookie|set-cookie|x-api-key|api-key)[ \t]*:)[^\n]*/gim, "$1 [redacted]"); // whole header lines
+  s = s.replace(/\b(Bearer|Basic|Digest|Token)\s+[A-Za-z0-9._~+\/=-]{6,}/g, "$1 [redacted]");
   for (const re of SECRET) s = s.replace(re, "[redacted]");
   s = s.replace(EMAIL, "[email]").replace(PHONE, "[number]");
   return trimWs(s.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n"));
@@ -70,14 +76,14 @@ export function clean(input: Input, source: Source): { ok: true; fields: Omit<Re
   if (kind === "vote" && !vote) return { ok: false, error: "vote must be useful or not_useful" };
   const raw = typeof input.message === "string" ? input.message : "";
   if (raw.length > MAX_MESSAGE * 2) return { ok: false, error: `message is too long (at most ${MAX_MESSAGE} characters)` };
-  const message = scrub(raw).slice(0, MAX_MESSAGE);
+  const message = fit(scrub(raw), MAX_MESSAGE);
   const server = typeof input.server === "string" && NAME.test(input.server) ? input.server : undefined;
   const check = typeof input.check === "string" && Object.hasOwn(LABELS, input.check) ? input.check : undefined;
   const check_status = typeof input.check_status === "string" && /^(?:pass|miss|na|unknown|partial:\d{1,3})$/.test(input.check_status) ? input.check_status : undefined;
   let target: string | undefined;
   if (typeof input.target === "string" && trimWs(input.target).length >= 2) {
     const t = trimWs(input.target).slice(0, 4096);
-    target = scrub(echoOf(t, parseTarget(t))).slice(0, 200) || undefined;
+    target = fit(scrub(echoOf(t, parseTarget(t))), 200) || undefined;
   }
   const tool = typeof input.tool === "string" && /^[a-z_]{2,40}$/.test(input.tool) ? input.tool : undefined;
   const impact = pick(IMPACTS, input.impact);
@@ -96,7 +102,7 @@ export function clean(input: Input, source: Source): { ok: true; fields: Omit<Re
 
 /** Same report from the same day: merged, so a repeated or shared report is counted, not stored twice. */
 export async function digestKey(f: Record<string, unknown>): Promise<string> {
-  const msg = typeof f.message === "string" ? f.message.toLowerCase().replace(/\s+/g, " ").slice(0, 300) : "";
+  const msg = typeof f.message === "string" ? f.message.toLowerCase().replace(/\s+/g, " ") : "";
   const basis = [f.kind, f.vote, f.reason, f.server, f.check, f.target, f.tool, msg].map((x) => x ?? "").join("\u0001");
   const h = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(basis)));
   return Array.from(h.slice(0, 12), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -110,15 +116,18 @@ export const REF = /^fb_[a-z2-9]{12}$/;
 
 /** The answer a reporter gets at once: what happens next, as it really happens. */
 export function receipt(r: Report, merged: boolean): Note {
-  const id = r.ref;
+  const id = r.ref, link = r.source === "web" ? { en: "", zh: "" } : { en: ` Status: ${STATUS_PAGE}${id}`, zh: `处理状态：${STATUS_PAGE}${id}` };
   if (r.kind === "vote") return { en: "Recorded. Thank you.", zh: "已记录，谢谢。" };
   if (r.kind === "add_request") return {
-    en: `Recorded (${id}). Synthfide covers every server in the official MCP Registry. If this one appears there, its page will tell you it can be looked up.`,
-    zh: `已记录（${id}）。Synthfide 收录官方 MCP Registry 中的所有服务器。它出现在 Registry 后，你会在这里看到“现在可以查询”。`,
+    en: `Recorded (${id}). Synthfide covers every server in the official MCP Registry. Once this one appears there, its status says it can be looked up.${link.en}`,
+    zh: `已记录（${id}）。Synthfide 收录官方 MCP Registry 中的所有服务器。它出现在 Registry 后，处理状态会显示“现在可以查询”。${link.zh}`,
   };
-  if (r.kind === "wrong_data") return {
+  if (r.kind === "wrong_data" && r.server && r.check) return r.source === "web" ? {
     en: `Recorded (${id}). We re-read this evidence after the next daily scan. When you open this page again, you will see the result here.`,
     zh: `已记录（${id}）。下一次每日扫描后我们会重新读取这项证据。你下次打开这个页面时，会在这里看到结果。`,
+  } : {
+    en: `Recorded (${id}). We re-read this evidence after the next daily scan.${link.en}`,
+    zh: `已记录（${id}）。下一次每日扫描后我们会重新读取这项证据。${link.zh}`,
   };
   return merged
     ? { en: `Recorded (${id}). Someone reported the same thing today; your report was merged with it. Status: ${STATUS_PAGE}${id}`, zh: `已记录（${id}）。今天已有人报告同一件事，你的反馈已合并。处理状态：${STATUS_PAGE}${id}` }
@@ -128,9 +137,12 @@ export function receipt(r: Report, merged: boolean): Note {
 export async function submit(store: Store, input: Input, source: Source, now = new Date()): Promise<{ ok: true; ref: string; status: State; merged: boolean; receipt: Note } | { ok: false; error: string }> {
   const c = clean(input, source);
   if (!c.ok) return c;
+  if (typeof input.ref === "string" && REF.test(input.ref)) return amend(store, input.ref, c.fields, now);
   const day = now.toISOString().slice(0, 10), stamp = now.toISOString(), ttl = KEEP_DAYS * 86400;
-  const dd = `dd:${day}:${await digestKey(c.fields)}`;
-  const prior = await store.get(dd);
+  // Same-day duplicates from agents and the HTTP API are merged. Each person's click on the site is its own report,
+  // so a reason or sentence added afterwards always lands on the clicker's own report.
+  const dd = source === "web" ? undefined : `dd:${day}:${await digestKey(c.fields)}`;
+  const prior = dd ? await store.get(dd) : null;
   if (prior && REF.test(prior)) {
     const old = await store.get(`fb:${prior}`);
     if (old) {
@@ -142,8 +154,21 @@ export async function submit(store: Store, input: Input, source: Source, now = n
   }
   const r: Report = { ref: newRef(), created: stamp, updated: stamp, day, count: 1, status: "received", ...c.fields };
   await store.put(`fb:${r.ref}`, JSON.stringify(r), { expirationTtl: ttl });
-  await store.put(dd, r.ref, { expirationTtl: 2 * 86400 });
+  if (dd) await store.put(dd, r.ref, { expirationTtl: 2 * 86400 });
   return { ok: true, ref: r.ref, status: r.status, merged: false, receipt: receipt(r, false) };
+}
+
+/** A follow-up on the site to one's own report from the last day (a reason after a vote, a sentence after "Report a mistake"):
+ * added to that report instead of counted again. Only the reporter holds the reference. */
+async function amend(store: Store, ref: string, f: Record<string, unknown>, now: Date): Promise<{ ok: true; ref: string; status: State; merged: boolean; receipt: Note } | { ok: false; error: string }> {
+  const raw = await store.get(`fb:${ref}`);
+  const r = raw ? JSON.parse(raw) as Report : undefined;
+  if (!r || r.count !== 1 || r.source !== "web" || r.status !== "received" || now.getTime() - Date.parse(r.created) > 86400_000) return { ok: false, error: "this report can no longer be changed; send a new one" };
+  if (typeof f.message === "string") r.message = r.message ? fit(`${r.message}\n${f.message}`, MAX_MESSAGE) : f.message;
+  for (const k of ["reason", "impact"] as const) if (typeof f[k] === "string") (r as unknown as Record<string, unknown>)[k] = f[k];
+  r.updated = now.toISOString();
+  await store.put(`fb:${ref}`, JSON.stringify(r), { expirationTtl: Math.max(60, KEEP_DAYS * 86400 - Math.floor((now.getTime() - Date.parse(r.created)) / 1000)) });
+  return { ok: true, ref, status: r.status, merged: true, receipt: receipt(r, false) };
 }
 
 /** Public status of up to 20 reports. Only the state and our note are shown, never the report's text. */
@@ -161,7 +186,7 @@ export async function status(store: Store, refs: string[]): Promise<Record<strin
 /** Sends a report from the npm package to the public endpoint (the npm package keeps nothing itself). */
 export function remoteSink(url = FEEDBACK_URL, get: typeof fetch = fetch) {
   return async (input: Input) => {
-    const res = await get(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...input, source: "agent" }), signal: AbortSignal.timeout(10_000) });
+    const res = await get(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...input, ...(typeof input.message === "string" ? { message: scrub(input.message) } : {}), ...(typeof input.target === "string" ? { target: scrub(input.target) } : {}), source: "agent" }), signal: AbortSignal.timeout(10_000) });
     const body = await res.json().catch(() => ({})) as Record<string, unknown>;
     if (!res.ok) throw new Error(typeof body.error === "string" ? body.error : `HTTP ${res.status}`);
     return body as { ref: string; status: State; merged: boolean; receipt: Note };
@@ -176,13 +201,6 @@ export const FEEDBACK_HINT: Note = {
 
 /** Usage counts kept by the remote endpoint: which tool, why (intent), how it ended, how long it took. No query text. */
 export type Outcome = "ok" | "not_found" | "ambiguous" | "unscored" | "error" | "bad_input";
-export interface Signal { tool: string; intent?: string; outcome: Outcome; ms: number; missing?: string }
+export interface Signal { tool: string; intent?: string; outcome: Outcome; ms: number }
 export type Signals = (s: Signal) => void;
 
-/** A query worth counting as "asked for but not found": only names that look like public identifiers, never free text. */
-export function publicIdentifier(q: string): string | undefined {
-  const s = redact(trimWs(q));
-  if (s.length < 3 || s.length > 200 || /[\s…]/.test(s) || /\[redacted\]/.test(scrub(s))) return undefined;
-  if (NAME.test(s) || /^@[a-z0-9][a-z0-9._-]*\/[a-z0-9][a-z0-9._-]*$/.test(s) || /^https:\/\/github\.com\/[A-Za-z0-9_.-]+\/[A-Za-z0-9_.-]+\/?$/.test(s)) return s;
-  return undefined;
-}

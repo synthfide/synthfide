@@ -5,7 +5,7 @@ import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
-import { clean, publicIdentifier, remoteSink, scrub, status, submit, type Signal, type Store } from "../src/feedback.js";
+import { clean, fit, remoteSink, scrub, status, STATUS_PAGE, submit, type Signal, type Store } from "../src/feedback.js";
 import { createServer } from "../src/server.js";
 import { ScoreClient } from "../src/data.js";
 import { outcomeOf } from "../src/tools.js";
@@ -80,7 +80,7 @@ describe("submit and status", () => {
   it("merges the same report on the same day and counts it", async () => {
     const s = memStore(), day = new Date("2026-12-17T10:00:00Z");
     const a = await submit(s, { message: "Search ignores publisher names" }, "agent", day);
-    const b = await submit(s, { message: "search  IGNORES publisher names" }, "web", day);
+    const b = await submit(s, { message: "search  IGNORES publisher names" }, "http", day);
     expect(a.ok && b.ok).toBe(true);
     if (!a.ok || !b.ok) return;
     expect(b.ref).toBe(a.ref); expect(b.merged).toBe(true);
@@ -105,14 +105,6 @@ describe("submit and status", () => {
 });
 
 describe("usage counts", () => {
-  it("count only public-looking identifiers as 'not found', never free text", () => {
-    expect(publicIdentifier("io.github.a/b")).toBe("io.github.a/b");
-    expect(publicIdentifier("@scope/pkg")).toBe("@scope/pkg");
-    expect(publicIdentifier("https://github.com/a/b")).toBe("https://github.com/a/b");
-    expect(publicIdentifier("my secret project")).toBeUndefined();
-    expect(publicIdentifier("https://internal.corp/mcp?key=1")).toBeUndefined();
-    expect(publicIdentifier("npx -y foo")).toBeUndefined();
-  });
   it("read the outcome from the result itself", () => {
     expect(outcomeOf({ content: [], isError: true })).toBe("error");
     expect(outcomeOf({ content: [], structuredContent: { status: "not_found" } })).toBe("not_found");
@@ -159,14 +151,13 @@ describe("MCP tools", () => {
     const nf = await up.callTool({ name: "check_mcp", arguments: { target: "io.github.nobody/nothing-here" } }) as any;
     expect(JSON.stringify(nf)).not.toContain("submit_feedback");
   });
-  it("counts tool, intent and outcome, with not-found names only when they look public", async () => {
+  it("counts tool, intent and outcome, and never what was looked up (a private name must not be kept)", async () => {
     const seen: Signal[] = [];
     const c = await connect({ signals: (s) => seen.push(s) });
     await c.callTool({ name: "check_mcp", arguments: { target: "io.github.nobody/nothing-here", intent: "verify" } });
     await c.callTool({ name: "check_mcp", arguments: { target: "my secret thing" } });
-    expect(seen[0]).toMatchObject({ tool: "check_mcp", intent: "verify", outcome: "not_found", missing: "io.github.nobody/nothing-here" });
-    expect(seen[1]).not.toHaveProperty("missing");
-    expect(JSON.stringify(seen)).not.toContain("secret");
+    expect(seen[0]).toEqual({ tool: "check_mcp", intent: "verify", outcome: "not_found", ms: expect.any(Number) });
+    expect(JSON.stringify(seen)).not.toMatch(/secret|nobody/);
   });
   it("rejects an unknown intent instead of storing it", async () => {
     const c = await connect({});
@@ -230,7 +221,7 @@ describe("remote endpoint", () => {
     expect(keys).toHaveLength(1);
     const b = JSON.parse(FEEDBACK.d.get(keys[0])!);
     expect(Object.keys(b.counts)[0]).toMatch(/^http_check\|verify\|not_found\|/);
-    expect(b.missing).toEqual({ "io.github.nobody/nothing-here": 1 });
+    expect(JSON.stringify(b)).not.toContain("nobody");
     await w.handle(new Request("https://w.example/check?target=io.github.nobody/again"), { FEEDBACK }, ctx);
     expect([...FEEDBACK.d.keys()].filter((k) => k.startsWith("sig:"))).toHaveLength(1); // not again within 30 minutes
   });
@@ -242,5 +233,76 @@ describe("agent report of a wrong check", () => {
     const c = await connect({ feedback: async (i) => { const r = await submit(s, i, "agent"); if (!r.ok) throw new Error(r.error); return r; } });
     const r = await c.callTool({ name: "submit_feedback", arguments: { message: "LICENSE exists at the repository root", server: "io.github.a/b", check: "license" } }) as any;
     expect(JSON.parse(s.d.get(`fb:${r.structuredContent.ref}`)!)).toMatchObject({ kind: "wrong_data", server: "io.github.a/b", check: "license", source: "agent" });
+  });
+});
+
+describe("review fixes (GPT-6.3, before launch)", () => {
+  it("scrubs whole auth and cookie header lines and Basic credentials", () => {
+    const out = scrub("Authorization: Basic dXNlcjpwYXNz\nCookie: a=1; sid=abc123; b=2\nx-api-key: k-12345678\nsee Basic QWxhZGRpbjpvcGVu");
+    expect(out).not.toMatch(/dXNlcjpwYXNz|abc123|k-12345678|QWxhZGRpbjpvcGVu/);
+  });
+  it("never keeps a lone surrogate, even after cutting to the limit", async () => {
+    expect(fit("a\uD83D")).toBe("a");
+    expect(fit("\uDE00b")).toBe("\uFFFDb");
+    expect(fit("x😀y", 2)).toBe("x");
+    const s = memStore(), r = await submit(s, { message: "z".repeat(1999) + "😀 tail" }, "agent");
+    if (!r.ok) throw new Error();
+    const kept = JSON.parse(s.d.get(`fb:${r.ref}`)!).message as string;
+    expect(kept).toBe(kept.toWellFormed());
+  });
+  it("dedups on the whole text, not its first 300 characters", async () => {
+    const s = memStore(), head = "a".repeat(300);
+    const a = await submit(s, { message: head + " first" }, "agent"), b = await submit(s, { message: head + " second" }, "agent");
+    expect(a.ok && b.ok && a.ref !== b.ref).toBe(true);
+  });
+  it("adds a reason or sentence to one's own site report instead of counting it again", async () => {
+    const s = memStore(), now = new Date("2026-12-17T10:00:00Z");
+    const v = await submit(s, { kind: "vote", vote: "useful", server: "io.github.a/b" }, "web", now);
+    const w = await submit(s, { kind: "vote", vote: "useful", server: "io.github.a/b" }, "web", now);
+    if (!v.ok || !w.ok) throw new Error();
+    expect(v.ref).not.toBe(w.ref); // two people, two reports: a follow-up never lands on someone else's
+    const m = await submit(s, { ref: v.ref, kind: "vote", vote: "useful", reason: "decided", server: "io.github.a/b" }, "web", now);
+    const n = await submit(s, { ref: v.ref, kind: "vote", vote: "useful", message: "saved me an hour", server: "io.github.a/b" }, "web", now);
+    expect(m.ok && n.ok && m.ref === v.ref && n.ref === v.ref).toBe(true);
+    const r = JSON.parse(s.d.get(`fb:${v.ref}`)!);
+    expect(r).toMatchObject({ count: 1, reason: "decided", message: "saved me an hour" });
+    expect([...s.d.keys()].filter((k) => k.startsWith("fb:"))).toHaveLength(2);
+    const late = await submit(s, { ref: v.ref, kind: "vote", vote: "useful", message: "later" }, "web", new Date("2026-12-19T10:00:00Z"));
+    expect(late.ok).toBe(false);
+    const agent = await submit(s, { message: "agent report one" }, "agent", now);
+    if (!agent.ok) throw new Error();
+    expect((await submit(s, { ref: agent.ref, message: "changed" }, "agent", now)).ok).toBe(false);
+  });
+  it("promises a re-check only when it can happen, and always gives agents a status link", async () => {
+    const s = memStore();
+    const full = await submit(s, { kind: "wrong_data", server: "io.github.a/b", check: "license" }, "agent");
+    const bare = await submit(s, { kind: "wrong_data", message: "the score for my server looks off" }, "agent");
+    if (!full.ok || !bare.ok) throw new Error();
+    expect(full.receipt.en).toMatch(/re-read/); expect(full.receipt.en).toContain(STATUS_PAGE);
+    expect(bare.receipt.en).not.toMatch(/re-read/); expect(bare.receipt.en).toContain(STATUS_PAGE);
+    const web = await submit(s, { kind: "wrong_data", server: "io.github.a/b", check: "license" }, "web");
+    if (!web.ok) throw new Error();
+    expect(web.receipt.en).not.toContain("http");
+  });
+  it("the npm package scrubs before anything leaves the machine", async () => {
+    let sent = "";
+    const sink = remoteSink("https://x.example/feedback", (async (_u: unknown, init: { body: string }) => { sent = init.body; return new Response(JSON.stringify({ ref: "fb_aaaaaaaaaaaa", status: "received", merged: false, receipt: { en: "", zh: "" } }), { status: 201 }); }) as unknown as typeof fetch);
+    await sink({ message: "fails with token=sk-live-abcdefghijklmnop and mail me a@b.co" });
+    expect(sent).not.toMatch(/sk-live|a@b\.co/);
+  });
+  it("the MCP tool shares the HTTP report limit", async () => {
+    const w = await import("../src/worker.js"), FEEDBACK = memStore();
+    const FEEDBACK_LIMITER = { limit: async () => ({ success: false }) };
+    const call = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "submit_feedback", arguments: { message: "search is slow today" } } };
+    const res = await w.handle(new Request("https://w.example/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(call) }), { FEEDBACK, FEEDBACK_LIMITER } as any);
+    const body = await res.json() as any;
+    expect(body.result.isError).toBe(true);
+    expect(JSON.stringify(body)).toMatch(/too many reports/);
+    expect([...FEEDBACK.d.keys()].filter((k) => k.startsWith("fb:"))).toHaveLength(0);
+  });
+  it("answers 503, not a crash, when storage refuses a write", async () => {
+    const w = await import("../src/worker.js"), FEEDBACK = { ...memStore(), put: async () => { throw new Error("quota"); } };
+    const res = await w.handle(new Request("https://w.example/feedback", { method: "POST", body: JSON.stringify({ message: "something is broken" }) }), { FEEDBACK } as any);
+    expect(res.status).toBe(503);
   });
 });
