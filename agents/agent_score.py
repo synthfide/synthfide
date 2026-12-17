@@ -77,10 +77,13 @@ def payee_key(p):
     return f"{net}|{addr}"
 
 
-def _payees(lst):
-    """Sorted keys, or None when the list is malformed or too long (never a silent partial list)."""
-    if lst is None:
+def _payees(lst, given=True):
+    """Sorted keys, or None when the list is malformed, too long or explicitly null (never a silent partial
+    list). A field that is left out means the domain declares no payee: []."""
+    if not given:
         return []
+    if lst is None:
+        return None
     if not isinstance(lst, list) or len(lst) > MAX_PAYEES:
         return None
     keys = [payee_key(p) for p in lst]
@@ -107,7 +110,7 @@ def claim(sig):
                 continue
             if isinstance(a, dict) and "payees" in a:
                 return PASS, url, _payees(a["payees"])
-            return PASS, url, (_payees(doc.get("payees")) if len(listed) == 1 else [])
+            return PASS, url, (_payees(doc.get("payees"), "payees" in doc) if len(listed) == 1 else [])
     return (U if unknown else FAIL), None, []
 
 
@@ -181,6 +184,7 @@ def identity_record(sig, ev):
     prov = card.get("provider") if isinstance(card.get("provider"), dict) else {}
     sv, cs = ev["signature"]["status"], ev["claim"]["status"]
     return {
+        "url": sig.get("url"),
         "name": card.get("name"),
         "provider": prov.get("organization"),
         "endpoints": sorted({u for u, _, _ in A.interfaces(card) if isinstance(u, str)}),

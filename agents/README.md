@@ -59,7 +59,7 @@ check_agent { agent: "example.com", action: "pay", expected_payee: "0x...", netw
 | Status | Meaning |
 |---|---|
 | `no_known_issue` | None of the checked facts shows a known problem |
-| `review` | Something to look at first: a change in the last 30 days to payout addresses, keys or endpoints; a card unreachable at the last check; a signature that does not verify or whose key cannot be read; a card back after removal. Before sharing data or paying, also: card not linked to its domain, agent seen for less than 14 days, card format or https issues, no history yet; and for a payment, no payee network given or no payee declared by the domain |
+| `review` | Something to look at first: a change in the last 30 days to payout addresses, keys, endpoints or the card address; a card unreachable at the last check; a signature that does not verify or whose key cannot be read; a card back after removal. Before sharing data or paying, also: card not linked to its domain, agent seen for less than 14 days, card format or https checks not passed or not complete, reachability or history not recorded; and for a payment, no payee network given or no payee declared by the domain |
 | `mismatch` | The payee you were given, on the network you gave, is not among the payout addresses declared by the agent's domain |
 | `unknown` | No profile for that exact card URL or domain, or no check in the last 3 days |
 

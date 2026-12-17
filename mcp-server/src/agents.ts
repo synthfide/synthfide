@@ -19,7 +19,7 @@ export interface CheckInput { action?: Action; expected_payee?: string; network?
 
 const DAY = 86_400_000;
 export const STALE_DAYS = 3, RECENT_DAYS = 30, NEW_DAYS = 14;
-const WATCHED = ["payees", "signing_keys", "endpoints", "provider", "domain_claim", "name", "reappeared"];
+const WATCHED = ["payees", "signing_keys", "endpoints", "provider", "domain_claim", "name", "url", "reappeared"];
 
 const HOST_RE = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 const WELL_KNOWN = ["/.well-known/agent-card.json", "/.well-known/agent.json"];
@@ -34,20 +34,43 @@ function normpath(p: string): string {
   return "/" + out.join("/");
 }
 
-/** Decoded path of a card URL as both implementations read it, or null for a URL that cannot name a profile. */
+const UNRESERVED = /^[A-Za-z0-9\-._~]$/, LITERAL = /^[A-Za-z0-9\-._~/!$&'()*+,;=:@]$/;
+
+/** One spelling per path, exactly as canon_path in agents/agent_card.py: %XX of an unreserved character is
+ *  decoded, other %XX keep their encoding (upper-case hex), any other character is UTF-8 percent-encoded. */
+export function canonPath(raw: string): string | null {
+  let out = "";
+  const cps = [...raw];
+  for (let i = 0; i < cps.length; i++) {
+    const c = cps[i];
+    if (c === "%") {
+      const h = (cps[i + 1] ?? "") + (cps[i + 2] ?? "");
+      if (!/^[0-9a-fA-F]{2}$/.test(h)) return null;
+      const ch = String.fromCharCode(parseInt(h, 16));
+      out += UNRESERVED.test(ch) ? ch : "%" + h.toUpperCase();
+      i += 2;
+    } else if (LITERAL.test(c)) out += c;
+    else {
+      if (c.length === 1 && c.charCodeAt(0) >= 0xd800 && c.charCodeAt(0) <= 0xdfff) return null; // lone surrogate
+      for (const b of new TextEncoder().encode(c)) out += "%" + b.toString(16).toUpperCase().padStart(2, "0");
+    }
+  }
+  return out;
+}
+
+/** (host, canonical path) of a card URL, or null when it cannot name a profile. */
 function cardPath(cardUrl: string): { host: string; raw: string } | null {
   if (typeof cardUrl !== "string" || cardUrl.slice(0, 8).toLowerCase() !== "https://" || /[\\\u0000-\u001f\u007f?#]/.test(cardUrl)) return null;
-  const rest = cardUrl.slice(8), cut = rest.search(/[/]/);
-  const authority = cut < 0 ? rest : rest.slice(0, cut), rawPath = cut < 0 ? "" : rest.slice(cut);
-  if (/[^\u0000-\u007f]/.test(authority) || /%(2f|5c|2e)/i.test(rawPath)) return null;
+  const rest = cardUrl.slice(8), cut = rest.indexOf("/");
+  const authority = cut < 0 ? rest : rest.slice(0, cut), path = cut < 0 ? "" : rest.slice(cut + 1);
+  if (/[^\u0000-\u007f%]/.test(authority) || authority.includes("%") || /%(2f|5c|2e)/i.test(path)) return null;
   let u: URL;
   try { u = new URL(cardUrl); } catch { return null; }
   if (u.username || u.password || u.port !== "") return null;
   const host = u.hostname.replace(/\.$/, "").toLowerCase();
   if (!HOST_RE.test(host)) return null;
-  let raw: string;
-  try { raw = decodeURIComponent(rawPath || "/"); } catch { return null; }
-  return { host, raw };
+  const raw = canonPath(path || rest.endsWith("/") ? "/" + path : "");
+  return raw === null ? null : { host, raw };
 }
 
 /** Profile id of the card at this URL: exactly the rule in agents/agent_card.py agent_id (shared cases in agents/tests/id_vectors.json). */
@@ -57,7 +80,7 @@ export function agentId(cardUrl: string): string | null {
   const { host, raw } = c;
   if (raw === "" || raw === "/" || WELL_KNOWN.includes(raw)) return host;
   const path = normpath(raw);
-  const stem = path.replace(/^\/+|\/+$/g, "").replace(/\.json$/, "");
+  const stem = path.replace(/^\/+|\/+$/g, "").replace(/(%[0-9A-F]{2})+/g, "-").replace(/\.json$/, "");
   const parts = stem.replace(/[^A-Za-z0-9._/-]/gu, "-").split("/").filter(Boolean);
   if (parts.some((p) => p === "." || p === "..")) return null;
   const exact = parts.length > 0 && raw === "/" + parts.join("/") + ".json";
@@ -68,7 +91,7 @@ export function agentId(cardUrl: string): string | null {
   return [host, ...parts].join("/");
 }
 
-/** True when a profile is about the card the user named: same host and the same decoded path, or, for a domain, a card at its site. */
+/** True when a profile is about the card the user named: same host and canonical path, or, for a domain, a card at its site. */
 export function sameCard(given: string, profileUrl: string): boolean {
   const s = given.trim(), url = /^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : "https://" + s;
   const a = cardPath(url), b = cardPath(profileUrl);
@@ -93,7 +116,13 @@ export function payeeKey(network: string, address: string): string | null {
   return `${n}|${a}`;
 }
 
-const parse = (d: string | null | undefined) => (d ? Date.parse(d.length === 10 ? d + "T00:00:00Z" : d) : NaN);
+/** Milliseconds for a YYYY-MM-DD date or an ISO time in UTC; NaN for anything else, including impossible dates such as 2026-02-30. */
+const parse = (d: string | null | undefined) => {
+  const m = typeof d === "string" ? /^(\d{4})-(\d{2})-(\d{2})(T\d{2}:\d{2}(:\d{2}(\.\d+)?)?Z)?$/.exec(d) : null;
+  if (!m) return NaN;
+  const t = Date.parse(m[4] ? d! : d + "T00:00:00Z"), day = new Date(Date.UTC(+m[1], +m[2] - 1, +m[3]));
+  return day.getUTCFullYear() === +m[1] && day.getUTCMonth() === +m[2] - 1 && day.getUTCDate() === +m[3] ? t : NaN;
+};
 const daysSince = (d: string | null | undefined, now: number) => { const t = parse(d); return Number.isNaN(t) ? Infinity : (now - t) / DAY; };
 
 /** The decision rule, kept apart from I/O so every branch is tested. */
@@ -115,13 +144,15 @@ export function assess(p: AgentProfile | null, input: CheckInput, now = Date.now
   const checks = Object.fromEntries((p.transparency?.checks ?? []).map((c) => [c.id, c.status]));
   if (checks.schema === "fail") reasons.push("CARD_SCHEMA_INVALID");
   if (checks.https === "fail") reasons.push("NOT_ALL_HTTPS");
+  if (checks.schema !== "fail" && checks.https !== "fail" && (checks.schema !== "pass" || checks.https !== "pass")) reasons.push("CHECKS_INCOMPLETE");
   for (const k of WATCHED) {
     const d = p.continuity?.last_change?.[k];
     if (d && daysSince(d, now) <= RECENT_DAYS) reasons.push(k === "reappeared" ? "REAPPEARED_RECENTLY" : `${k.toUpperCase()}_CHANGED_RECENTLY`);
   }
   const since = p.continuity?.current_since ?? p.continuity?.first_seen;
   const sinceDays = daysSince(since, now);
-  if (!Number.isFinite(sinceDays) || Number.isNaN(parse(p.continuity?.first_seen)) || sinceDays < -1) reasons.push("HISTORY_UNKNOWN");
+  const fs = parse(p.continuity?.first_seen), cs = parse(since), ck = parse(p.checked_at);
+  if (!Number.isFinite(sinceDays) || Number.isNaN(fs) || sinceDays < -1 || fs > cs || cs > ck + DAY) reasons.push("HISTORY_UNKNOWN");
   else if (sinceDays <= NEW_DAYS) reasons.push("NEWLY_SEEN");
   let mismatch = false;
   if (pay && !stale) {
@@ -137,7 +168,7 @@ export function assess(p: AgentProfile | null, input: CheckInput, now = Date.now
     if (p.reputation?.verified_payments == null) facts.push("NO_TRANSACTION_EVIDENCE");
   }
   // For a plain connection, an unverified domain, a new agent and missing history are noted but do not stop it.
-  const soft = new Set(strict ? [] : ["DOMAIN_NOT_VERIFIED", "NEWLY_SEEN", "HISTORY_UNKNOWN", "REACHABILITY_UNKNOWN"]);
+  const soft = new Set(strict ? [] : ["DOMAIN_NOT_VERIFIED", "NEWLY_SEEN", "HISTORY_UNKNOWN", "REACHABILITY_UNKNOWN", "CHECKS_INCOMPLETE"]);
   const status: Status = stale ? "unknown" : mismatch ? "mismatch" : reasons.some((r) => !soft.has(r)) ? "review" : "no_known_issue";
   return { status, reasons, facts };
 }
@@ -171,5 +202,7 @@ export const REASON_TEXT: Record<string, [string, string]> = {
   ENDPOINTS_CHANGED_RECENTLY: [`Its service endpoints changed in the last ${RECENT_DAYS} days.`, `近 ${RECENT_DAYS} 天内服务端点有变化。`],
   PROVIDER_CHANGED_RECENTLY: [`Its provider changed in the last ${RECENT_DAYS} days.`, `近 ${RECENT_DAYS} 天内提供方有变化。`],
   DOMAIN_CLAIM_CHANGED_RECENTLY: [`Its domain link changed in the last ${RECENT_DAYS} days.`, `近 ${RECENT_DAYS} 天内域名关联状态有变化。`],
+  CHECKS_INCOMPLETE: ["The card format and https checks are not both complete.", "卡片格式和 https 两项检查尚未全部完成。"],
+  URL_CHANGED_RECENTLY: [`The address of its Agent Card changed in the last ${RECENT_DAYS} days.`, `近 ${RECENT_DAYS} 天内 Agent Card 的地址有变化。`],
   NAME_CHANGED_RECENTLY: [`Its name changed in the last ${RECENT_DAYS} days.`, `近 ${RECENT_DAYS} 天内名称有变化。`],
 };

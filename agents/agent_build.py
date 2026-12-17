@@ -137,7 +137,7 @@ def profile(sig, ctx, registrable, last=None, today=None, removed=None):
             "last_change": lc, "events": c.get("events", []),
         },
         "reliability": {
-            "reachable": sig.get("reachable", True), "unreachable_since": sig.get("unreachable_since"),
+            "reachable": sig.get("reachable"), "unreachable_since": sig.get("unreachable_since"),
             "observed_days_30d": obs, "availability_30d": round(c["reachable_days"] / obs, 3) if obs else None,
         },
         "reputation": REPUTATION,
@@ -153,7 +153,7 @@ EVENT = {"first_seen": ("first seen", "首次观察到"), "name_changed": ("name
          "payees_changed": ("payout addresses declared by its domain changed", "域名声明的收款地址变化"), "domain_claim_changed": ("domain link changed", "域名关联状态变化"),
          "reappeared": ("card back after removal", "卡片撤下后重新出现"),
          "card_changed": ("card content changed", "卡片内容变化"), "unreachable": ("card unreachable", "卡片无法访问"),
-         "reachable": ("card reachable again", "卡片恢复访问"), "card_removed": ("card removed", "卡片已撤下")}
+         "reachable": ("card reachable again", "卡片恢复访问"), "url_changed": ("card address changed", "卡片地址变化"), "card_removed": ("card removed", "卡片已撤下")}
 
 
 def W(v):
@@ -185,7 +185,7 @@ def agent_page(p, root):
 <div class="card"><h3>{T("Transparency", "透明度")}</h3><p class="bignum">{score}<small> / 100</small></p><p>{T(f'{t["passed"]} of {t["total"]} checks verified', f'{t["total"]} 项中 {t["passed"]} 项已核实')}</p></div>
 <div class="card"><h3>{T("Identity", "身份")}</h3><p>{T("Card linked to its domain", "卡片与域名关联")}: <b>{W(i["domain_claim"])}</b><br>{T("Card signature", "卡片签名")}: <b>{W(i["card_signature"])}</b><br>{T("Payout addresses declared by its domain", "域名声明的收款地址")}: <b>{len(p["payees"]) if p["payees"] is not None else unk}</b></p></div>
 <div class="card"><h3>{T("Continuity", "连续性")}</h3><p>{T("First seen", "首次观察")}: <b>{escape(co["first_seen"] or "—")}</b><br>{T("Changes found by daily checks, 30 days", "30 天内每日检查发现的变化")}: <b>{co["changes_30d"]}</b></p></div>
-<div class="card"><h3>{T("Reliability", "可用性")}</h3><p>{T("Reachable at the last check", "最近一次检查时可访问")}: <b>{T("yes", "是") if re_["reachable"] else T("no", "否")}</b><br>{T("Card availability", "卡片可访问率")}: <b>{av}</b></p></div>
+<div class="card"><h3>{T("Reliability", "可用性")}</h3><p>{T("Reachable at the last check", "最近一次检查时可访问")}: <b>{T("yes", "是") if re_["reachable"] is True else T("no", "否") if re_["reachable"] is False else unk}</b><br>{T("Card availability", "卡片可访问率")}: <b>{av}</b></p></div>
 <div class="card"><h3>{T("Reputation", "口碑")}</h3><p>{T("Verified payments", "可验证付款")}: <b>{unk}</b><br>{T("Resolved disputes", "已裁决纠纷")}: <b>{unk}</b><br><small>{T(p["reputation"]["note"]["en"], p["reputation"]["note"]["zh"])}</small></p></div>
 </div></section>
 <section><h2>{T("Checks", "检查项")}</h2><table class="rules"><thead><tr><th>{T("Check", "检查项")}</th><th>{T("Points", "分值")}</th><th>{T("Status", "状态")}</th><th>{T("Evidence", "证据")}</th></tr></thead><tbody>{rows}</tbody></table>
@@ -257,14 +257,15 @@ def write(path, text):
 
 def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None):
     psl = C.load_psl(psl_path) if psl_path and os.path.exists(psl_path) else None
-    reg = lambda h: C.registrable(h, psl)  # noqa: E731
+    reg = (lambda h: C.registrable(h, psl)) if psl else (lambda h: h)  # noqa: E731  no list: no cross-host trust
     sigs = json.load(open(sig_path))
     ctx = AH.context(history_dir) if history_dir else {}
     latest = AH.H._read_gz(os.path.join(history_dir, "latest.json.gz")) or {} if history_dir else {}
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     gone = AH.removed_ids(history_dir) if history_dir else {}
     profiles = []
-    for i, s in A.by_id(sigs).items():
+    seen_ids = A.by_id(sigs)
+    for i, s in seen_ids.items():
         if not ID_RE.match(i) or A.agent_id(s.get("url")) != i:
             print("skipped id", repr(i)[:120], file=sys.stderr)
             continue
@@ -274,13 +275,24 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None):
             print("skipped", i, type(e).__name__, file=sys.stderr)
     profiles.sort(key=lambda p: (-(p["transparency"]["score"] or -1), p["id"]))
     base = os.path.join(out, "agents")
+    done = []
     for p in profiles:
         for d in ("api", "a"):  # every output path stays under OUT/agents/<d>/
             real = os.path.realpath(os.path.join(base, d, p["id"]))
             if not real.startswith(os.path.realpath(os.path.join(base, d)) + os.sep):
                 raise SystemExit("unsafe id " + p["id"])
-        write(os.path.join(base, "api", p["id"] + ".json"), json.dumps(p, ensure_ascii=False))
-        write(os.path.join(base, "a", p["id"], "index.html"), agent_page(p, "../" * (2 + p["id"].count("/")) + "../"))
+        try:  # render first, then write both files: a profile is published whole or not at all
+            html = agent_page(p, "../" * (2 + p["id"].count("/")) + "../")
+            data = json.dumps(p, ensure_ascii=False)
+        except Exception as e:
+            print("skipped page", p["id"], type(e).__name__, file=sys.stderr)
+            continue
+        write(os.path.join(base, "api", p["id"] + ".json"), data)
+        write(os.path.join(base, "a", p["id"], "index.html"), html)
+        done.append(p)
+    profiles = done
+    if len(profiles) < len(seen_ids) * 0.9:
+        raise SystemExit(f"only {len(profiles)} of {len(seen_ids)} profiles built: nothing saved")
     idx = {"rules": S.RULES_VERSION, "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "fields": ["id", "name", "provider", "score", "domain_claim", "card_signature", "first_seen"],
            "agents": [[p["id"], p["name"], p["provider"], p["transparency"]["score"], p["identity"]["domain_claim"],
@@ -290,6 +302,9 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None):
     write(os.path.join(base, "verify", "index.html"), verify_page("../../"))
     with open(os.path.join(HERE, "agents.css"), encoding="utf-8") as f:
         write(os.path.join(base, "agents.css"), f.read())
+    for p in profiles:  # integrity: every listed profile has its page and its data
+        if not (os.path.isfile(os.path.join(base, "api", p["id"] + ".json")) and os.path.isfile(os.path.join(base, "a", p["id"], "index.html"))):
+            raise SystemExit("missing output for " + p["id"])
     print("agent profiles:", len(profiles))
     return profiles
 

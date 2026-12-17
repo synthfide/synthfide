@@ -81,19 +81,20 @@ def fetch_card(target):
     """(card_url, status, card). status 200 with a card, 404 checked and none found, 0 unknown (network,
     rate limit, server error: never read as "no card")."""
     urls = [target] if target.startswith("https://") else [f"https://{target}{p}" for p in A.WELL_KNOWN]
-    unknown = False
+    unknown = odd = False
     for u in urls:
         st, body = M.http(u, limit=CARD_LIMIT, headers={"Accept": "application/json"}, retries=1)
         if st == 200:
             try:
                 doc = A.loads(body)
             except Exception:
-                continue
+                doc = None
             if A.looks_like_card(doc):
                 return u, 200, doc
+            odd = True  # a 200 that is not a card (a catch-all page, broken JSON): never evidence of removal
         elif st not in (404, 410):
             unknown = True  # 403, rate limits, server errors: not evidence that the card is gone
-    return None, (0 if unknown else 404), None
+    return None, (0 if unknown else 422 if odd else 404), None
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -229,10 +230,10 @@ def collect(hosts_path, out, workers=24, budget_min=None):
 
 if __name__ == "__main__":
     cmd = sys.argv[1]
-    if "--psl" in sys.argv:
-        _p = sys.argv[sys.argv.index("--psl") + 1]
-        _psl = C.load_psl(_p) if os.path.exists(_p) else None
-        REG = lambda h: C.registrable(h, _psl)  # noqa: E731
+    _p = sys.argv[sys.argv.index("--psl") + 1] if "--psl" in sys.argv else ""
+    _psl = C.load_psl(_p) if _p and os.path.exists(_p) else None
+    # without the Public Suffix List nothing is trusted across hosts: the registrable domain is the host itself
+    REG = (lambda h: C.registrable(h, _psl)) if _psl else (lambda h: h)  # noqa: E731
     if cmd == "hosts":
         reg = json.load(open(sys.argv[2]))
         seeds = open(sys.argv[3], encoding="utf-8").read() if os.path.exists(sys.argv[3]) else ""

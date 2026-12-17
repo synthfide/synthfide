@@ -19,7 +19,7 @@ import agent_score as S  # noqa: E402
 import agent_card as A  # noqa: E402
 
 MIN_KEPT = 0.5
-TRACKED = ("name", "provider", "endpoints", "signing_keys", "payees", "domain_claim")
+TRACKED = ("url", "name", "provider", "endpoints", "signing_keys", "payees", "domain_claim")
 
 
 def snapshot(signals, registrable=C.registrable):
@@ -32,7 +32,7 @@ def snapshot(signals, registrable=C.registrable):
             print("skipped", s.get("id"), type(e).__name__, file=sys.stderr)
             continue
         rec.update(rules=S.RULES_VERSION, score=ev["score"], status=ev["status"],
-                   reachable=s.get("reachable", True), checked_at=s.get("checked_at"), attempted_at=s.get("attempted_at"))
+                   reachable=s.get("reachable"), checked_at=s.get("checked_at"), attempted_at=s.get("attempted_at"))
         out[s["id"]] = rec
     return out
 
@@ -77,8 +77,8 @@ def diff(prev, cur, date, gone=None):
                 changed = True
         if p.get("card_sha256") and p.get("card_sha256") != c.get("card_sha256") and not changed:
             ev.append({"date": date, "agent": n, "type": "card_changed"})
-        if p.get("reachable", True) != c.get("reachable", True):
-            ev.append({"date": date, "agent": n, "type": "reachable" if c.get("reachable", True) else "unreachable"})
+        if p.get("reachable") is not None and c.get("reachable") is not None and p["reachable"] != c["reachable"]:
+            ev.append({"date": date, "agent": n, "type": "reachable" if c["reachable"] else "unreachable"})
     for n, p in prev.items():
         if n not in cur:
             ev.append({"date": date, "agent": n, "type": "card_removed", "last": {k: p.get(k) if p.get(k) is not None else (p.get("known") or {}).get(k) for k in TRACKED}})
@@ -98,15 +98,16 @@ def update(hdir, signals, date=None, registrable=C.registrable):
         return {"date": date, "skipped": True}
     cur = snapshot(signals, registrable)
     prev = H._read_gz(os.path.join(hdir, "latest.json.gz")) or {}
-    if len(prev) - len(cur) > 5 and len(cur) < len(prev) * MIN_KEPT:
+    if prev and (not cur or (len(prev) - len(cur) > 5 and len(cur) < len(prev) * MIN_KEPT)):
         # removal needs two misses in a row per card, so losing this many in one day means the scan failed
         raise SystemExit(f"only {len(cur)} of {len(prev)} agents in this scan: history not extended")
+    gone = removed_ids(hdir)
     for n, c in cur.items():  # remember the last value that was determined, so unknown-then-new is still a change
-        p = prev.get(n) or {}
+        p = prev.get(n) or gone.get(n) or {}
         kn = {k: (c[k] if c.get(k) is not None else (p.get(k) if p.get(k) is not None else (p.get("known") or {}).get(k)))
               for k in TRACKED}
         c["known"] = {k: v for k, v in kn.items() if v is not None}
-    ev = diff(prev, cur, date, removed_ids(hdir))
+    ev = diff(prev, cur, date, gone)
     body = H._canon({"date": date, "rules": S.RULES_VERSION, "servers": cur})
     H._write_gz(os.path.join(hdir, "snapshots", f"{date}.json.gz"), body)
     H._write_gz(os.path.join(hdir, "latest.json.gz"), H._canon(cur))
@@ -159,7 +160,7 @@ def context(hdir, today=None, days=30):
             if (r.get("attempted_at") or r.get("checked_at") or "")[:10] != d:
                 continue  # not checked that day: a carried-over result is not an observation
             out[n]["observed"] += 1
-            out[n]["reachable_days"] += 1 if r.get("reachable", True) else 0
+            out[n]["reachable_days"] += 1 if r.get("reachable") is True else 0
     for c in out.values():
         c["events"] = c["events"][::-1][:12]
     return dict(out)
@@ -173,4 +174,8 @@ if __name__ == "__main__":
     date = sys.argv[sys.argv.index("--date") + 1] if "--date" in sys.argv else None
     psl = sys.argv[sys.argv.index("--psl") + 1] if "--psl" in sys.argv else None
     psl = C.load_psl(psl) if psl and os.path.exists(psl) else None
-    print(update(sys.argv[1], json.load(open(sys.argv[2])), date, lambda h: C.registrable(h, psl)))
+    sigs = json.load(open(sys.argv[2]))
+    day = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    if not any((s.get("attempted_at") or s.get("checked_at") or "")[:10] == day for s in sigs.values() if isinstance(s, dict)):
+        raise SystemExit("no agent was checked on " + day + ": history not extended")
+    print(update(sys.argv[1], sigs, date, (lambda h: C.registrable(h, psl)) if psl else (lambda h: h)))

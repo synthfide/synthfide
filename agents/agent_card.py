@@ -110,52 +110,90 @@ def clean_host(h):
     return h if HOST_RE.match(h) else None
 
 
+UNRESERVED = set("ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-._~")
+LITERAL = UNRESERVED | set("/!$&'()*+,;=:@")
+
+
+def canon_path(raw):
+    """One spelling per path: %XX of an unreserved character is decoded, every other %XX keeps its encoding
+    (upper-case hex), and any other character is UTF-8 percent-encoded. "a+b" and "a%2Bb" stay different, as a
+    server may treat them differently. None for a malformed escape or a lone surrogate."""
+    out, i = [], 0
+    while i < len(raw):
+        c = raw[i]
+        if c == "%":
+            h = raw[i + 1:i + 3]
+            if len(h) != 2 or not all(x in "0123456789abcdefABCDEF" for x in h):
+                return None
+            ch = chr(int(h, 16))
+            out.append(ch if ch in UNRESERVED else "%" + h.upper())
+            i += 3
+            continue
+        if c in LITERAL:
+            out.append(c)
+        else:
+            try:
+                out.append("".join("%%%02X" % b for b in c.encode("utf-8")))
+            except UnicodeEncodeError:
+                return None
+        i += 1
+    return "".join(out)
+
+
 def agent_id(card_url):
     """Public profile id of the card at this URL, or None when the URL cannot name a profile.
 
-    The host for a card at the site root or a well-known path. Otherwise host/path with ".json" dropped, when
-    that is exact: the path is only A-Z a-z 0-9 . _ - and "/" segments and ends in ".json". Any other path gets
-    the same readable form ("-" for other characters) plus "~" and the first 10 hex digits of the SHA-256 of
-    the decoded path, so two different card URLs never share an id ("~" appears in no other id).
-    https only, port 443 only, ASCII host, no query, fragment, user info or control characters, no encoded
-    "/" "\\" or "." in the path; "." and ".." segments are resolved for the readable part.
+    The path is first put in one spelling (canon_path). The host for a card at the site root or a well-known
+    path. Otherwise host/path with ".json" dropped, when that is exact: the path is only A-Z a-z 0-9 . _ - and
+    "/" segments and ends in ".json". Any other path gets a readable form ("-" for other characters) plus "~"
+    and the first 10 hex digits of the SHA-256 of the canonical path, so two different card URLs never share
+    an id ("~" appears in no other id). https only, port 443 only, ASCII host with no "%", no query, fragment,
+    user info or control characters, no encoded "/" "\\" or "." in the path.
     mcp-server/src/agents.ts implements the same rule; agents/tests/id_vectors.json holds the shared cases.
     """
-    if not isinstance(card_url, str) or not card_url[:8].lower() == "https://" or "\\" in card_url \
-            or re.search(r"[\x00-\x1f\x7f]", card_url):
+    c = card_path(card_url)
+    if not c:
         return None
-    authority = re.split(r"[/?#]", card_url[8:], maxsplit=1)[0]
-    if any(ord(c) > 127 for c in authority):
+    host, raw = c
+    if raw in ("", "/") or raw in WELL_KNOWN:
+        return host
+    path = posixpath.normpath("/" + raw.lstrip("/"))
+    stem = re.sub(r"\.json$", "", re.sub(r"(%[0-9A-F]{2})+", "-", path.strip("/")))
+    parts = [p for p in re.sub(r"[^A-Za-z0-9._/-]", "-", stem).split("/") if p]
+    if any(p in (".", "..") for p in parts):
+        return None
+    if not (parts and raw == "/" + "/".join(parts) + ".json"):
+        parts = parts or ["card"]
+        parts[-1] += "~" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:10]
+    return "/".join([host] + parts)
+
+
+def card_path(card_url):
+    """(host, canonical path) of a card URL, or None when it cannot name a profile."""
+    if not isinstance(card_url, str) or not card_url[:8].lower() == "https://" or re.search(r"[\\\x00-\x1f\x7f?#]", card_url):
+        return None
+    rest = card_url[8:]
+    authority, _, path = rest.partition("/")
+    if any(ord(ch) > 127 for ch in authority) or "%" in authority:
         return None
     try:
         u = urllib.parse.urlsplit(card_url)
         port = u.port
     except ValueError:
         return None
-    if u.query or u.fragment or u.username or u.password or port not in (None, 443) or BAD_ESCAPES.search(u.path) \
-            or "?" in card_url or "#" in card_url:
+    if u.username or u.password or port not in (None, 443) or BAD_ESCAPES.search(path):
         return None
     host = clean_host(u.hostname)
-    if not host:
+    raw = canon_path("/" + path if path or rest.endswith("/") else "")
+    if not host or raw is None:
         return None
-    try:
-        raw = urllib.parse.unquote(u.path or "/", errors="strict")
-    except UnicodeDecodeError:
-        return None
-    if any(0xD800 <= ord(c) <= 0xDFFF for c in raw):
-        return None
-    path = posixpath.normpath("/" + raw.lstrip("/")) if raw not in ("", "/") else "/"
-    if raw in ("", "/") or raw in WELL_KNOWN:
-        return host
-    stem = re.sub(r"\.json$", "", path.strip("/"))
-    parts = [p for p in re.sub(r"[^A-Za-z0-9._/-]", "-", stem).split("/") if p]
-    if any(p in (".", "..") for p in parts):
-        return None
-    exact = bool(parts) and raw == "/" + "/".join(parts) + ".json"
-    if not exact:
-        parts = (parts or ["card"])
-        parts[-1] += "~" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:10]
-    return "/".join([host] + parts)
+    return host, raw
+
+
+def same_card(a, b):
+    """True when two card URLs name the same card (same host, same canonical path)."""
+    x, y = card_path(a), card_path(b)
+    return bool(x and y and x == y)
 
 
 def interfaces(card):
@@ -197,13 +235,13 @@ def _num(x):
     if isinstance(x, bool):
         return "true" if x else "false"
     if isinstance(x, int):
-        if abs(x) > 2 ** 53:
-            raise ValueError("integer outside the exact range of a JSON number")  # JavaScript would round it
-        return str(x)
+        if abs(x) <= 2 ** 53:
+            return str(x)
+        x = float(x)  # RFC 8785 reads every number as an IEEE 754 double, as JavaScript does
     if not math.isfinite(x):
         raise ValueError("non-finite number")
-    if x == int(x) and abs(x) < 1e21:
-        return str(int(x))
+    if x == 0:
+        return "0"
     # ECMAScript Number::toString: shortest round-trip digits, fixed notation for 1e-7 <= |x| < 1e21
     sign, r = ("-", repr(-x)) if x < 0 else ("", repr(x))
     m, _, e = r.partition("e")
@@ -259,19 +297,39 @@ def jcs(v):
     raise TypeError(type(v))
 
 
-def _strip_defaults(v):
-    """Drop empty arrays, empty objects and empty strings (proto3 defaults); keep explicit false and 0."""
-    if isinstance(v, dict):
-        out = {}
-        for k, x in v.items():
-            x = _strip_defaults(x)
-            if x in ([], {}, ""):
-                continue
-            out[k] = x
-        return out
+SCHEMA = {  # A2A v1.0 messages whose empty fields are proto3 defaults; anything else is signed exactly as served
+    "card": {"name": None, "description": None, "supportedInterfaces": "iface", "provider": "provider", "version": None,
+             "documentationUrl": None, "capabilities": "caps", "securitySchemes": None, "securityRequirements": None,
+             "defaultInputModes": None, "defaultOutputModes": None, "skills": "skill", "iconUrl": None},
+    "iface": {"url": None, "protocolBinding": None, "tenant": None, "protocolVersion": None},
+    "provider": {"url": None, "organization": None},
+    "caps": {"streaming": None, "pushNotifications": None, "extensions": "ext", "extendedAgentCard": None},
+    "ext": {"uri": None, "description": None, "required": None},
+    "skill": {"id": None, "name": None, "description": None, "tags": None, "examples": None, "inputModes": None,
+              "outputModes": None, "securityRequirements": None},
+}
+
+
+def _strip_defaults(v, kind="card"):
+    """Drop empty arrays, objects and strings (proto3 defaults) from the A2A fields listed in SCHEMA; keep
+    explicit false and 0, and keep unknown fields (extensions, params) exactly as served."""
+    fields = SCHEMA[kind]
     if isinstance(v, list):
-        return [_strip_defaults(x) for x in v]
-    return v
+        return [_strip_defaults(x, kind) for x in v]
+    if not isinstance(v, dict):
+        return v
+    out = {}
+    for k, x in v.items():
+        if k not in fields:
+            out[k] = x
+            continue
+        sub = fields[k]
+        if sub and isinstance(x, (dict, list)):
+            x = _strip_defaults(x, sub)
+        if x in ([], {}, ""):
+            continue
+        out[k] = x
+    return out
 
 
 def payloads(card):

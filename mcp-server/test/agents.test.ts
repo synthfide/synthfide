@@ -15,6 +15,7 @@ const base = (): AgentProfile => ({
   identity: { domain_claim: "verified", card_signature: "verified" },
   continuity: { first_seen: "2026-09-01", changes_30d: 0, last_change: {} },
   reliability: { reachable: true }, reputation: { verified_payments: null },
+  transparency: { score: 90, checks: [{ id: "schema", status: "pass" }, { id: "https", status: "pass" }] },
   payees: [payeeKey("eip155:8453", PAYEE)!],
 });
 
@@ -24,10 +25,12 @@ describe("agent ids", () => {
     for (const [url, id] of vectors) expect(agentId(url), url).toBe(id);
   });
   it("different card URLs never share an id", () => {
-    const ids = vectors.filter(([, id]) => id).map(([u, id]) => [new URL(u).hostname + decodeURIComponent(new URL(u).pathname), id]);
     expect(agentId("https://x.com/a+b.json")).not.toBe(agentId("https://x.com/a-b.json"));
+    expect(agentId("https://x.com/a+b.json")).not.toBe(agentId("https://x.com/a%2Bb.json")); // a server may read these differently
     expect(agentId("https://x.com/.json")).not.toBe("x.com");
-    expect(ids.length).toBeGreaterThan(20);
+    expect(sameCard("https://x.com/a+b.json", "https://x.com/a%2Bb.json")).toBe(false);
+    expect(sameCard("https://x.com/a%7Eb.json", "https://x.com/a~b.json")).toBe(true);
+    expect(vectors.filter(([, id]) => id).length).toBeGreaterThan(30);
   });
   it("a profile for another URL with the same id is never used", () => {
     expect(sameCard("https://x.com/a.json", "https://x.com/a.json")).toBe(true);
@@ -82,7 +85,9 @@ describe("decision rule", () => {
   });
   it("stale data is unknown, never compared against old payees", () => {
     const r = assess({ ...base(), checked_at: "2026-01-01" }, { expected_payee: "0x0000000000000000000000000000000000000002", network: "eip155:8453" }, NOW);
-    expect(r).toMatchObject({ status: "unknown", reasons: ["DATA_STALE"] });
+    expect(r.status).toBe("unknown");
+    expect(r.reasons).toContain("DATA_STALE");
+    expect(r.reasons).not.toContain("PAYEE_NOT_LISTED");
   });
   it("paying without a verified payee, or without giving one, needs review", () => {
     expect(assess({ ...base(), payees: [] }, { action: "pay", expected_payee: PAYEE, network: "eip155:8453" }, NOW).reasons).toContain("PAYEE_NOT_VERIFIED");
@@ -118,6 +123,14 @@ describe("decision rule", () => {
     expect(assess({ ...base(), continuity: { first_seen: "not a date" } }, { action: "pay", expected_payee: PAYEE, network: "eip155:8453" }, NOW).status).toBe("review");
     expect(assess({ ...base(), reliability: {} }, { action: "connect" }, NOW)).toMatchObject({ status: "no_known_issue", reasons: ["REACHABILITY_UNKNOWN"] });
     expect(assess({ ...base(), reliability: {} }, { action: "share_data" }, NOW).status).toBe("review");
+  });
+  it("strict actions need complete format checks and real dates", () => {
+    const noChecks = { ...base(), transparency: { score: 90 } };
+    expect(assess(noChecks, { action: "connect" }, NOW)).toMatchObject({ status: "no_known_issue", reasons: ["CHECKS_INCOMPLETE"] });
+    expect(assess(noChecks, { action: "share_data" }, NOW).status).toBe("review");
+    expect(assess({ ...base(), continuity: { first_seen: "2026-02-30" } }, { action: "share_data" }, NOW).reasons).toEqual(["HISTORY_UNKNOWN"]);
+    expect(assess({ ...base(), continuity: { first_seen: "2026-12-01", current_since: "2026-11-01" } }, { action: "share_data" }, NOW).reasons).toEqual(["HISTORY_UNKNOWN"]);
+    expect(assess({ ...base(), continuity: { first_seen: "2026-01-01", last_change: { url: "2026-12-10" } } }, {}, NOW).reasons).toEqual(["URL_CHANGED_RECENTLY"]);
   });
   it("a card that came back is new again and watched", () => {
     const p = { ...base(), continuity: { first_seen: "2026-01-01", current_since: "2026-12-12", last_change: { reappeared: "2026-12-12" } } };

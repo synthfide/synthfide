@@ -57,6 +57,10 @@ def signals(card, **kw):
     return s
 
 
+def other():
+    return signals(v1_card(name="Other"), host="o.example.org", id="o.example.org", url="https://o.example.org/.well-known/agent-card.json")
+
+
 class Canonical(unittest.TestCase):
     def test_rfc8785_examples(self):
         self.assertEqual(A.jcs({"b": 1, "a": [True, None, "x"]}), '{"a":[true,null,"x"],"b":1}')
@@ -190,10 +194,12 @@ class History(unittest.TestCase):
             s2 = signals(v1_card(name="Renamed"), reachable=False, attempted_at="2026-12-02T03:00:00Z")
             AH.update(d, {"h": s2}, "2026-12-02")
             self.assertEqual(AH.update(d, {"h": s2}, "2026-12-02"), {"date": "2026-12-02", "skipped": True})
-            AH.update(d, {}, "2026-12-03")
+            AH.update(d, {"o": other()}, "2026-12-03")
             self.assertEqual(AH.H.verify(d), [])
-            ev = [json.loads(l)["type"] for l in open(os.path.join(d, "events.jsonl"))]
+            ev = [json.loads(l)["type"] for l in open(os.path.join(d, "events.jsonl")) if json.loads(l)["agent"] == "agent.example.com"]
             self.assertEqual(ev, ["first_seen", "name_changed", "unreachable", "card_removed"])
+            with self.assertRaises(SystemExit):  # an empty scan is never written
+                AH.update(d, {}, "2026-12-04")
             ctx = AH.context(d, "2026-12-03")["agent.example.com"]
             self.assertEqual(ctx["first_seen"], "2026-12-01")
             self.assertEqual(ctx["last_change"], {"name": "2026-12-02"})
@@ -233,7 +239,12 @@ class Discovery(unittest.TestCase):
             self.assertEqual((url, st, card["name"]), ("https://a.example.com/.well-known/agent.json", 200, "Old"))
             self.assertEqual(seen, ["https://a.example.com/.well-known/agent-card.json", "https://a.example.com/.well-known/agent.json"])
             SC.M.http = lambda url, **kw: (200, b"<html>not json</html>")
+            self.assertEqual(SC.fetch_card("a.example.com"), (None, 422, None))  # a 200 that is not a card: never "gone"
+            SC.M.http = lambda url, **kw: (404, b"")
             self.assertEqual(SC.fetch_card("a.example.com"), (None, 404, None))
+            for code in (403,):
+                SC.M.http = lambda url, code=code, **kw: (code, b"")
+                self.assertEqual(SC.fetch_card("a.example.com"), (None, 0, None))
             for code in (0, 429, 500, 503):  # network trouble, rate limits and server errors are unknown, never "no card"
                 SC.M.http = lambda url, code=code, **kw: (code, b"")
                 self.assertEqual(SC.fetch_card("a.example.com"), (None, 0, None))
@@ -327,13 +338,14 @@ class Review2(unittest.TestCase):
         c = v1_card(signatures=[{"protected": prot, "signature": A.b64e(b"x" * 64)}])
         self.assertIn("unsupported", A.verify(c, "agent.example.com", {}, REG)["detail"])
 
-    def test_numbers_outside_json_range(self):
+    def test_numbers_are_read_as_doubles(self):
+        """RFC 8785: every number is an IEEE 754 double, written the way JavaScript writes it."""
+        for v, want in [(2 ** 60, "1152921504606847000"), (1000000000000000100, "1000000000000000100"),
+                        (1000000000000000128.0, "1000000000000000100"), (1e20, "100000000000000000000"), (1e-7, "1e-7"),
+                        (123456789012345680000.0, "123456789012345680000"), (-0.0, "0")]:
+            self.assertEqual(A.jcs(v), want)
         with self.assertRaises(ValueError):
-            A.jcs(2 ** 60)
-        c = sign(v1_card(), self.key)
-        c["version"] = 2 ** 60
-        self.assertEqual(A.verify(c, "agent.example.com", {}, REG)["status"], "failed")
-        self.assertEqual(len(A.fingerprint(c)), 64)
+            A.jcs(float("nan"))
 
     def test_same_site_needs_real_hosts(self):
         self.assertFalse(A.same_site("", "", REG))
@@ -348,10 +360,10 @@ class Review2(unittest.TestCase):
             b = {"network": "eip155:8453", "address": "0x" + "b" * 40}
             s1 = signals(v1_card(), claims={"https://example.com/.well-known/synthfide.json": {"agents": [CARD], "payees": [a]}}, attempted_at="2026-12-01T01:00:00Z")
             AH.update(d, {"h": s1}, "2026-12-01")
-            AH.update(d, {}, "2026-12-02")
+            AH.update(d, {"o": other()}, "2026-12-02")
             s3 = signals(v1_card(), claims={"https://example.com/.well-known/synthfide.json": {"agents": [CARD], "payees": [b]}}, attempted_at="2026-12-03T01:00:00Z")
-            AH.update(d, {"h": s3}, "2026-12-03")
-            types = [json.loads(l)["type"] for l in open(os.path.join(d, "events.jsonl"))]
+            AH.update(d, {"h": s3, "o": other()}, "2026-12-03")
+            types = [json.loads(l)["type"] for l in open(os.path.join(d, "events.jsonl")) if json.loads(l)["agent"] == "agent.example.com"]
             self.assertEqual(types, ["first_seen", "card_removed", "reappeared", "payees_changed"])
             ctx = AH.context(d, "2026-12-03")["agent.example.com"]
             self.assertEqual((ctx["first_seen"], ctx["current_since"], ctx["last_change"]["payees"]), ("2026-12-01", "2026-12-03", "2026-12-03"))
@@ -469,6 +481,55 @@ class Review3(unittest.TestCase):
                       None, "2026-12-17", removed)
         self.assertEqual(p["continuity"]["current_since"], "2026-12-17")
         self.assertEqual(p["continuity"]["last_change"]["reappeared"], "2026-12-17")
+
+
+class Review4(unittest.TestCase):
+    def test_reappeared_then_unknown_keeps_the_last_known_value(self):
+        d = tempfile.mkdtemp()
+        try:
+            a = {"network": "eip155:1", "address": "0x" + "a" * 40}
+            b = {"network": "eip155:1", "address": "0x" + "b" * 40}
+            cl = lambda x: {"https://example.com/.well-known/synthfide.json": x}  # noqa: E731
+            AH.update(d, {"h": signals(v1_card(), claims=cl({"agents": [CARD], "payees": [a]})), "o": other()}, "2026-12-01")
+            AH.update(d, {"o": other()}, "2026-12-02")
+            AH.update(d, {"h": signals(v1_card(), claims=cl("unknown")), "o": other()}, "2026-12-03")
+            AH.update(d, {"h": signals(v1_card(), claims=cl({"agents": [CARD], "payees": [b]})), "o": other()}, "2026-12-04")
+            ev = [json.loads(l) for l in open(os.path.join(d, "events.jsonl"))]
+            self.assertIn(("2026-12-04", "payees_changed"), [(e["date"], e["type"]) for e in ev])
+        finally:
+            shutil.rmtree(d)
+
+    def test_explicit_null_payees_are_unknown_left_out_are_none(self):
+        s = signals(v1_card(), claims={"https://example.com/.well-known/synthfide.json": {"agents": [{"url": CARD, "payees": None}]}})
+        self.assertIsNone(S.claim(s)[2])
+        s = signals(v1_card(), claims={"https://example.com/.well-known/synthfide.json": {"agents": [CARD]}})
+        self.assertEqual(S.claim(s)[2], [])
+        s = signals(v1_card(), claims={"https://example.com/.well-known/synthfide.json": {"agents": [CARD], "payees": None}})
+        self.assertIsNone(S.claim(s)[2])
+
+    def test_missing_reachability_stays_unknown(self):
+        s = signals(v1_card())
+        del s["reachable"]
+        p = B.profile(s, {}, C.registrable, None, "2026-12-17")
+        self.assertIsNone(p["reliability"]["reachable"])
+        self.assertIsNone(AH.snapshot({"h": s})["agent.example.com"]["reachable"])
+
+    def test_card_address_change_is_recorded(self):
+        p = {"url": "https://x.com/.well-known/agent.json", "name": "A"}
+        c = {"url": "https://x.com/.well-known/agent-card.json", "name": "A"}
+        self.assertEqual([e["type"] for e in AH.diff({"x.com": p}, {"x.com": c}, "2026-12-01")], ["url_changed"])
+
+    def test_defaults_removed_only_from_a2a_fields(self):
+        c = v1_card(capabilities={"streaming": False, "extensions": [{"uri": "u", "params": {"x": [], "y": ""}}]}, myExt={"a": []})
+        s = A._strip_defaults(c)
+        self.assertEqual(s["capabilities"]["extensions"][0]["params"], {"x": [], "y": ""})
+        self.assertEqual(s["myExt"], {"a": []})
+        self.assertNotIn("extensions", A._strip_defaults(v1_card(capabilities={"streaming": False, "extensions": []}))["capabilities"])
+
+    def test_percent_encoded_reserved_characters_keep_cards_apart(self):
+        self.assertNotEqual(A.agent_id("https://x.com/a+b.json"), A.agent_id("https://x.com/a%2Bb.json"))
+        self.assertTrue(A.same_card("https://x.com/a%7Eb.json", "https://x.com/a~b.json"))
+        self.assertIsNone(A.agent_id("https://%78.com/a.json"))
 
 
 if __name__ == "__main__":
