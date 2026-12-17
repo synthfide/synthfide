@@ -18,7 +18,8 @@ import sys
 
 CAP = 19_000           # files per Worker (free plan limit 20,000, minus room)
 GROUP = 15_000         # files behind one route prefix before it is split further
-BULK = ("mcp/s/", "mcp/api/", "mcp/badge/", "mcp/card/en/", "mcp/card/zh/")  # directories of one file per server
+# directories of one file per server or agent: split over as many Workers as they need
+BULK = ("mcp/s/", "mcp/api/", "mcp/badge/", "mcp/card/en/", "mcp/card/zh/", "agents/a/", "agents/api/")
 PREFIX = "synthfide-site-"
 HEADERS = """/*
   Access-Control-Allow-Origin: *

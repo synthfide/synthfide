@@ -84,6 +84,15 @@ class Split(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(d, "out", w, "public", "404.html")), w)
             self.assertIn('not_found_handling = "404-page"', open(os.path.join(d, "out", w, "wrangler.toml")).read())
 
+    def test_thousands_of_agent_profiles_are_split_too(self):  # 6,907 profiles stopped the first deploy with them
+        d = tempfile.mkdtemp()
+        names = self.names(100, 8)
+        site(os.path.join(d, "site"), names, [f"agents/a/a{i}.dev/index.html" for i in range(400)] +
+             [f"agents/api/a{i}.dev.json" for i in range(400)] + ["index.html", "agents/index.html"])
+        plan = split.main(os.path.join(d, "site"), os.path.join(d, "out"), ["a.test"])
+        self.assertTrue(all(n <= split.CAP + 1 for n in plan["held"].values()))
+        self.assertTrue(any(r["pattern"].startswith("a.test/agents/a/") for r in plan["routes"]))
+
     def test_plan_is_the_same_for_the_same_site(self):
         names = self.names(600, 6)
         _, a = self.build(names)
