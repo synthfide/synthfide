@@ -69,17 +69,21 @@ const decoded = (line: string) => line.replace(/%([0-9a-f]{2})/gi, (_, h: string
 const credentialLine = (line: string) => [line, decoded(line)].some((l) => KEY_LINE.test(l) || SCHEME_LINE.test(l) || OTHER_LINES.some((re) => re.test(l)));
 const REMOVED = "[removed: it looked like a credential]";
 
-/** Which quote is still open at the end of a line, reading it character by character from `open`: a backslash escapes
+// quote that opens → the quote that closes it
+const QUOTES: Record<string, string> = { '"': '"', "'": "'", "`": "`", "“": "”", "‘": "’", "「": "」", "『": "』", "«": "»" };
+
+/** Which closing quote is still awaited at the end of a line, reading it character by character from `open`: a backslash escapes
  * the next character, '' inside single quotes is a quote, an apostrophe between letters (it's) is not a quote, and one after a letter (users') never opens one. */
 export function quoteAfter(line: string, open: string): string {
   const letter = (c: string | undefined) => !!c && /\p{L}/u.test(c);
   for (let i = 0; i < line.length; i++) {
     const c = line[i];
     if (c === "\\") { i++; continue; }
-    if (c !== '"' && c !== "'") continue;
     if (c === "'" && letter(line[i - 1]) && (letter(line[i + 1]) || !open)) continue; // it's, users' (never opens)
-    if (!open) open = c;
-    else if (c === open) { if (c === "'" && line[i + 1] === "'") { i++; continue; } open = ""; }
+    if (!open) { if (c in QUOTES) open = QUOTES[c]; continue; }
+    if (c !== open) continue;
+    if (c === "'" && line[i + 1] === "'") { i++; continue; }
+    open = "";
   }
   return open;
 }

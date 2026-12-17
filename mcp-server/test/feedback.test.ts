@@ -68,6 +68,8 @@ describe("scrub", () => {
       expect(scrub(`before\n\n${c}\n\nafter`), c).toBe(`before\n\n${R}\n\nafter`);
     expect(scrub("see https://x/?a=1&b=\"Demo123\" ok")).toBe("see https://x/ ok");
     expect(scrub("mail abc%40example%2Ecom")).toBe("mail [email]");
+    for (const c of ["password: `abc\n\nSecret123`", "password: “abc\n\nSecret123”", "密码：「abc\n\nSecret123」"])
+      expect(scrub(`before\n\n${c}\n\nafter`), c).toBe(`before\n\n${R}\n\nafter`);
     expect(scrub("before\nAuthorization: Bearer\n twoXYZ\n\nafter")).toBe(`before\n${R}\n\nafter`);
     // a private key block goes whole, its short last line too
     expect(scrub("secret=-----BEGIN PRIVATE KEY-----\nBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBBB\nYWJjZA==\n-----END PRIVATE KEY-----\nok")).not.toMatch(/YWJjZA|BBBB|PRIVATE/);
