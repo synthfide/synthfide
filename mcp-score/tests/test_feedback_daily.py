@@ -106,7 +106,8 @@ class Run(unittest.TestCase):
 
     def test_bad_report_does_not_stop_the_run(self):
         kv = FakeKV({"fb:fb_cccccccccccc": "{not json", "fb:fb_dddddddddddd": json.dumps(rep(ref="fb_dddddddddddd", kind="broken", message="lone \ud83d half", check=None, day="2026-12-17", source="agent")),
-                     "fb:fb_aaaaaaaaaaaa": json.dumps(rep())})
+                     "fb:fb_aaaaaaaaaaaa": json.dumps(rep()),
+                     "fb:fb_eeeeeeeeeeee": json.dumps(rep(ref="fb_eeeeeeeeeeee", kind="vote", vote="useful", count=None, message=7, check=None, day="2026-12-17"))})
         settled, text = F.run(kv, NOW, server_data=lambda n: {"checked_at": "2026-12-18T08:00:00Z", "status": {"license": "pass"}}, lookup=lambda t: None, out=io.StringIO())
         self.assertEqual(settled, 1)
         "x".join([text]).encode("utf-8", "replace")

@@ -79,7 +79,7 @@
   function mine(){try{var a=JSON.parse(localStorage.getItem(KEY)||"[]");return Array.isArray(a)?a:[]}catch(e){return[]}}
   function keep(a){try{localStorage.setItem(KEY,JSON.stringify(a.slice(-20)))}catch(e){}}
   function send(p){p.source="web";p.lang=zh()?"zh":"en";p.page=location.origin+location.pathname;
-    return fetch(API,{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(p)}).then(function(r){return r.json().then(function(b){if(!r.ok)throw new Error(b.error||r.status);return b})})
+    return fetch(API,{method:"POST",keepalive:true,headers:{"content-type":"application/json"},body:JSON.stringify(p)}).then(function(r){return r.json().then(function(b){if(!r.ok)throw new Error(b.error||r.status);return b})})
       .then(function(b){if(!p.ref&&p.kind!=="vote"){var a=mine().filter(function(x){return x.ref!==b.ref});a.push({ref:b.ref,kind:p.kind,server:p.server||null,t:Date.now()});keep(a)}return b})}
   window.SF_feedback=send;
   function said(el,b){el.innerHTML='<span class="fbok">✓ '+T(esc(b.receipt.en),esc(b.receipt.zh))+'</span>'}
@@ -97,12 +97,16 @@
     var bar=checks.querySelector(".fbvote");
     bar.querySelectorAll("[data-vote]").forEach(function(b){b.addEventListener("click",function(){var v=b.getAttribute("data-vote");
       bar.querySelectorAll("[data-vote]").forEach(function(x){x.disabled=true});
-      send({kind:"vote",vote:v,server:name}).then(function(vb){var more=bar.querySelector(".fbmore");
-        more.innerHTML=' <span class="fbok">✓ '+T("Recorded","已记录")+'</span> '+REASONS[v].map(function(r){return '<button type="button" class="fbchip" data-r="'+r[0]+'">'+T(r[1],r[2])+'</button>'}).join(" ");
-        more.querySelectorAll("[data-r]").forEach(function(c){c.addEventListener("click",function(){var r=c.getAttribute("data-r");
-          more.querySelectorAll("[data-r]").forEach(function(x){x.disabled=true});c.classList.add("on");
-          send({ref:vb.ref,kind:"vote",vote:v,reason:r,server:name}).catch(function(){});
-          if(r==="other")box(more,{ref:vb.ref,kind:"vote",vote:v,server:name},zh()?"随便说一句（可选）":"Anything to add? (optional)")})})},function(){notSent(bar.querySelector(".fbmore"))})})});
+      // the vote and a reason picked within a few seconds go out as one report; otherwise the vote goes alone
+      var more=bar.querySelector(".fbmore"),sent=null,timer;
+      function go(reason){if(sent)return sent;clearTimeout(timer);var p={kind:"vote",vote:v,server:name};if(reason)p.reason=reason;
+        sent=send(p).then(function(vb){var ok=more.querySelector(".fbok");if(ok)ok.hidden=false;return vb},function(e){notSent(more);throw e});return sent}
+      more.innerHTML=' <span class="fbok" hidden>✓ '+T("Recorded","已记录")+'</span> '+REASONS[v].map(function(r){return '<button type="button" class="fbchip" data-r="'+r[0]+'">'+T(r[1],r[2])+'</button>'}).join(" ");
+      timer=setTimeout(go,6000);addEventListener("pagehide",function(){go()});
+      more.querySelectorAll("[data-r]").forEach(function(c){c.addEventListener("click",function(){var r=c.getAttribute("data-r"),first=!sent;
+        more.querySelectorAll("[data-r]").forEach(function(x){x.disabled=true});c.classList.add("on");
+        (first?go(r):sent.then(function(vb){return send({ref:vb.ref,kind:"vote",vote:v,reason:r,server:name})})).then(function(vb){
+          if(r==="other")box(more,{ref:vb.ref,kind:"vote",vote:v,server:name},zh()?"随便说一句（可选）":"Anything to add? (optional)")},function(){})})})})});
     checks.querySelectorAll("li[data-check]").forEach(function(li){var div=li.querySelector("div");
       div.insertAdjacentHTML("beforeend",'<button type="button" class="fbx">'+T("Report a mistake","报告错误")+'</button>');
       li.querySelector(".fbx").addEventListener("click",function(){var btn=this,id=li.getAttribute("data-check"),st=li.getAttribute("data-status");btn.disabled=true;

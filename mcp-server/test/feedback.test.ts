@@ -240,6 +240,7 @@ describe("review fixes (GPT-6.3, before launch)", () => {
   it("scrubs whole auth and cookie header lines and Basic credentials", () => {
     const out = scrub("Authorization: Basic dXNlcjpwYXNz\nCookie: a=1; sid=abc123; b=2\nx-api-key: k-12345678\nsee Basic QWxhZGRpbjpvcGVu");
     expect(out).not.toMatch(/dXNlcjpwYXNz|abc123|k-12345678|QWxhZGRpbjpvcGVu/);
+    expect(scrub("got 401 with bearer abcdef123456 and token abcdefgh99")).not.toMatch(/abcdef123456|abcdefgh99/);
   });
   it("never keeps a lone surrogate, even after cutting to the limit", async () => {
     expect(fit("a\uD83D")).toBe("a");
@@ -289,6 +290,8 @@ describe("review fixes (GPT-6.3, before launch)", () => {
     const sink = remoteSink("https://x.example/feedback", (async (_u: unknown, init: { body: string }) => { sent = init.body; return new Response(JSON.stringify({ ref: "fb_aaaaaaaaaaaa", status: "received", merged: false, receipt: { en: "", zh: "" } }), { status: 201 }); }) as unknown as typeof fetch);
     await sink({ message: "fails with token=sk-live-abcdefghijklmnop and mail me a@b.co" });
     expect(sent).not.toMatch(/sk-live|a@b\.co/);
+    await sink({ message: "wrong score", server: "my private repo at corp.example token=x" });
+    expect(sent).not.toMatch(/corp\.example|server/);
   });
   it("the MCP tool shares the HTTP report limit", async () => {
     const w = await import("../src/worker.js"), FEEDBACK = memStore();

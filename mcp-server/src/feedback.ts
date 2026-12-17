@@ -57,7 +57,7 @@ export function scrub(text: string): string {
   s = s.replace(/(\w+:\/\/)[^@/\s]*@/g, "$1").replace(/(\w+:\/\/[^\s?#]*)[?#]\S*/g, "$1"); // URL credentials, query strings
   s = s.replace(/((?:token|key|secret|password|passwd|pwd|auth|bearer|cookie|session)["']?\s*[:=]\s*["']?)[^\s"',;]+/gi, "$1[redacted]");
   s = s.replace(/^([ \t]*(?:proxy-)?(?:authorization|cookie|set-cookie|x-api-key|api-key)[ \t]*:)[^\n]*/gim, "$1 [redacted]"); // whole header lines
-  s = s.replace(/\b(Bearer|Basic|Digest|Token)\s+[A-Za-z0-9._~+\/=-]{6,}/g, "$1 [redacted]");
+  s = s.replace(/\b(Bearer|Basic|Digest|Token)\s+[A-Za-z0-9._~+\/=-]{6,}/gi, "$1 [redacted]");
   for (const re of SECRET) s = s.replace(re, "[redacted]");
   s = s.replace(EMAIL, "[email]").replace(PHONE, "[number]");
   return trimWs(s.replace(/[ \t]+/g, " ").replace(/\n{3,}/g, "\n\n"));
@@ -183,10 +183,18 @@ export async function status(store: Store, refs: string[]): Promise<Record<strin
   return out;
 }
 
+/** What the npm package sends: free text scrubbed here first, and a server name only when it is a Registry name. */
+function outgoing(input: Input): Input & { source: "agent" } {
+  const o: Input & { source: "agent" } = { ...input, source: "agent" };
+  for (const k of ["message", "target"] as const) if (typeof o[k] === "string") o[k] = scrub(o[k] as string);
+  if (o.server !== undefined && !(typeof o.server === "string" && NAME.test(o.server))) delete o.server;
+  return o;
+}
+
 /** Sends a report from the npm package to the public endpoint (the npm package keeps nothing itself). */
 export function remoteSink(url = FEEDBACK_URL, get: typeof fetch = fetch) {
   return async (input: Input) => {
-    const res = await get(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ ...input, ...(typeof input.message === "string" ? { message: scrub(input.message) } : {}), ...(typeof input.target === "string" ? { target: scrub(input.target) } : {}), source: "agent" }), signal: AbortSignal.timeout(10_000) });
+    const res = await get(url, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(outgoing(input)), signal: AbortSignal.timeout(10_000) });
     const body = await res.json().catch(() => ({})) as Record<string, unknown>;
     if (!res.ok) throw new Error(typeof body.error === "string" ? body.error : `HTTP ${res.status}`);
     return body as { ref: string; status: State; merged: boolean; receipt: Note };

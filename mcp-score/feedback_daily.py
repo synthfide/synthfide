@@ -202,8 +202,14 @@ def run(kv, now=None, server_data=None, lookup=None, out=sys.stdout, show=False)
             r = json.loads(kv.get(k["name"]) or "null")
         except ValueError:
             continue
-        if not isinstance(r, dict) or "kind" not in r:
+        if not isinstance(r, dict) or not isinstance(r.get("kind"), str):
             continue
+        # a malformed field never stops the digest: count is a positive whole number, text fields are text
+        r["count"] = r["count"] if isinstance(r.get("count"), int) and r["count"] > 0 else 1
+        for f in ("message", "source", "day", "server", "check", "vote", "reason", "impact"):
+            if f in r and not isinstance(r[f], str):
+                r.pop(f)
+        r.setdefault("source", "?")
         try:
             res = settle(r, today, server_data, lookup)
         except Exception as e:  # one report never stops the others
