@@ -57,9 +57,10 @@ jobs:
           r=$(t "$URL/check?target=io.github.nobody-zz9/none-zz9")
           echo "- unknown name: HTTP ${r%% *}, $(grep -o '"status":"[a-z_]*"' /tmp/body | head -1)" >> $S
           grep -q '"status":"not_found"' /tmp/body || { echo "unknown name:"; head -c 500 /tmp/body; fail=1; }
-          # 5. rate limit: 130 calls in well under a minute should meet a 429
-          n429=0; for i in $(seq 130); do c=$(curl -s -o /dev/null -w '%{http_code}' "$URL/check?target=fetch"); [ "$c" = 429 ] && n429=$((n429+1)); done
-          echo "- rate limit: $n429 of 130 rapid calls answered 429" >> $S
-          [ "$n429" -gt 0 ] || { echo "no 429 seen"; fail=1; }
+          # 5. rate limit (120 a minute per address; Cloudflare counts per location and lets small overshoots through)
+          seq 400 | xargs -P 8 -I{} curl -s -o /dev/null -w '%{http_code}\n' "$URL/check?target=fetch" > /tmp/codes
+          n429=$(grep -c '^429$' /tmp/codes || true)
+          echo "- rate limit: $n429 of 400 rapid calls answered 429 (Retry-After: $(curl -s -D - -o /dev/null "$URL/check?target=fetch" | grep -i '^retry-after' | tr -d '\r' | cut -d' ' -f2))" >> $S
+          [ "$n429" -gt 0 ] || { echo "no 429 seen"; sort /tmp/codes | uniq -c; fail=1; }
           cat $S
           exit $fail
