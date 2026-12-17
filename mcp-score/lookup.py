@@ -19,7 +19,8 @@ import sys
 
 SHARDS = 1024
 MAX_POSTINGS = 300  # per word: enough for any real query; common words are cut to the best-ranked servers
-MAX_NAMES = 20  # per key: a shared host (one hosting service, thousands of servers) lists its best 20 and the total
+MAX_NAMES = 20  # per key: a shared host (one hosting service, thousands of servers) lists its best 20 and the total;
+#               name keys are never cut, so an exact name is always found even among many case-only twins
 STOP = {"mcp", "server", "servers", "the", "and", "for", "with", "to", "of", "a", "an", "your", "via", "model", "context",
         "protocol", "in", "on", "by", "from", "using", "use", "is", "it", "that", "this", "or", "as", "at", "be", "you"}
 TLDS_TWO = {"io.github", "io.gitlab"}  # namespaces whose third part is the publisher
@@ -152,9 +153,8 @@ def word_postings(e):
     ns, _, rest = n.lower().partition("/")
     for t in words(rest) + words(" ".join(ns.split(".")[1:])):
         w[t] = max(w.get(t, 0), 3)
-    pub = publisher(n)
-    if pub and pub not in STOP:
-        w[pub] = 4
+    for t in words(publisher(n)):  # "acme-labs" counts for "acme" and "labs"
+        w[t] = 4
     return w
 
 
@@ -172,14 +172,15 @@ def build(reg, scored, stars=None):
     for k, names in find.items():
         sh = fshards.setdefault(shard(k), {"k": {}, "s": {}})
         names = sorted(set(names), key=lambda x: (-(stars.get(x) or 0), x))
-        sh["k"][k] = names[:MAX_NAMES] if len(names) <= MAX_NAMES else names[:MAX_NAMES] + [len(names)]
+        sh["k"][k] = names if len(names) <= MAX_NAMES or k.startswith("name:") else names[:MAX_NAMES] + [len(names)]
     for n, e in by_name.items():  # a server's facts sit once, in the shard of its name key
         fshards[shard(norm("name", n))]["s"][n] = facts(e, scored, stars)
     wshards = {}
     for t, lst in post.items():
         # best first: weight, then repository stars, then scored servers, then name; so a cut list keeps the best
         lst.sort(key=lambda p: (-p[0], -(stars.get(p[1]) or 0), p[1] not in scored or scored[p[1]] is None, p[1]))
-        wshards.setdefault(shard("w:" + t), {})[t] = [[n, wt, scored.get(n)] for wt, n in lst[:MAX_POSTINGS]]
+        # the title travels with each hit, so a search needs no further request per result
+        wshards.setdefault(shard("w:" + t), {})[t] = [[n, wt, scored.get(n), by_name[n]["server"].get("title") or ""] for wt, n in lst[:MAX_POSTINGS]]
     return fshards, wshards
 
 

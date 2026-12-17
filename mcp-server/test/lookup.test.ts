@@ -207,6 +207,29 @@ describe("fixes from the GPT-6.3 code review", () => {
     expect((await call("check_mcp", { target: "postgres nothingmatcheshere" })).structuredContent.status).toBe("not_found");
     expect((await call("check_mcp", { target: "postgres query" })).structuredContent.candidates[0].name).toBe("io.github.alice/pg");
   });
+  it("second review: env values are hidden even when doubled or quoted, and quoted values never become the image", async () => {
+    expect(redact("docker run -e TOKEN==abc org/img")).toBe("docker run -e TOKEN=… org/img");
+    expect(redact('docker run -e TOKEN="a b" org/img')).toBe("docker run -e TOKEN=… org/img");
+    expect(redact("X='q r' npx pkg")).toBe("X=… npx pkg");
+    expect(redact("pipx run Bob_Old==1.0")).toContain("Bob_Old==1.0");
+    expect(parseTarget('docker run -e TOKEN="a b" ghcr.io/github/github-mcp-server').groups).toEqual([["oci:ghcr.io/github/github-mcp-server"]]);
+  });
+  it("second review: a word that matches nothing means no suggestions, also past the words a search reads", async () => {
+    const { call } = await connect();
+    expect((await call("check_mcp", { target: "postgres query tools zzzunknown" })).structuredContent.status).toBe("not_found");
+    const eight = "alpha beta gamma delta epsilon zeta theta kappa";
+    expect((await call("check_mcp", { target: eight })).structuredContent.candidates[0].name).toBe("io.github.many/words");
+    expect((await call("check_mcp", { target: eight + " zzzunknown" })).structuredContent.status).toBe("not_found"); // the 9th word is past what a search reads
+  });
+  it("second review: search results carry titles without one request per result", async () => {
+    const { f, calls } = fetcher();
+    const server = createServer(new ScoreClient("https://synthfide.com/mcp", f));
+    const [a, b] = InMemoryTransport.createLinkedPair(); const c = new Client({ name: "t", version: "0" });
+    await Promise.all([server.connect(a), c.connect(b)]);
+    const r: any = await c.callTool({ name: "search_servers", arguments: { query: "postgres" } });
+    expect(r.structuredContent.results[0]).toMatchObject({ name: "io.github.alice/pg", title: "Postgres tools" });
+    expect(calls.filter((u) => u.includes("/find/"))).toHaveLength(0);
+  });
   it("candidates say whether each is scored, short of evidence or not scored yet", async () => {
     const { call } = await connect();
     const r = await call("check_mcp", { target: "https://server.host.com" });

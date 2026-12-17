@@ -30,6 +30,7 @@ REG = [
     srv("io.github.alice/pg", "Postgres tools", "Query a postgres database", "https://github.com/alice/pg", [("npm", "@alice/pg")]),
     srv("io.github.bob/old", "", "old", packages=[("pypi", "Bob_Old")], status="deprecated"),
     srv("com.demo/Foo", "Upper"), srv("com.demo/foo", "Lower"),
+    srv("io.github.many/words", "", "alpha beta gamma delta epsilon zeta theta kappa"),
     srv("io.github.npmside/fetch", "", "npm fetch", packages=[("npm", "fetch")]),
     srv("io.github.pyside/fetch", "", "pypi fetch", packages=[("pypi", "fetch")]),
 ] + [srv(f"com.host/s{i}", "", "hosted", remotes=[f"https://server.host.com/s{i}/mcp"]) for i in range(25)]
@@ -49,6 +50,24 @@ class Vectors(unittest.TestCase):
             self.assertEqual(L.words(t), want)
         for n, want in VECTORS["publisher"]:
             self.assertEqual(L.publisher(n), want)
+
+
+class SecondReview(unittest.TestCase):
+    """Counterexamples from the GPT-6.3 review of the pre-launch checks."""
+
+    def test_an_exact_name_is_never_cut_from_its_key_even_among_21_case_twins(self):
+        names = ["com.x/" + "".join(c.upper() if i >> j & 1 else c for j, c in enumerate("abcde")) for i in range(21)]
+        find, _ = L.build([srv(n) for n in names], {})
+        self.assertEqual(sorted(find[L.shard("name:com.x/abcde")]["k"]["name:com.x/abcde"]), sorted(names))
+
+    def test_a_hyphenated_publisher_counts_for_each_of_its_words(self):
+        _, words = L.build([srv("io.github.acme-labs/tool"), srv("io.github.other/acme-thing")], {})
+        self.assertEqual(words[L.shard("w:acme")]["acme"][0][:2], ["io.github.acme-labs/tool", 4])
+        self.assertEqual(words[L.shard("w:labs")]["labs"][0][:2], ["io.github.acme-labs/tool", 4])
+
+    def test_word_hits_carry_the_title(self):
+        _, words = L.build([srv("io.github.a/pg", "Postgres tools")], {})
+        self.assertEqual(words[L.shard("w:pg")]["pg"][0], ["io.github.a/pg", 3, None, "Postgres tools"])
 
 
 class SameConstants(unittest.TestCase):
@@ -95,7 +114,7 @@ class Build(unittest.TestCase):
     def test_words_rank_publisher_then_name_then_title_then_description(self):
         gh = self.words[L.shard("w:github")]["github"]
         self.assertEqual(gh[0][:2], ["io.github.github/github-mcp-server", 4])
-        pg = {n: w for n, w, _ in self.words[L.shard("w:postgres")]["postgres"]}
+        pg = {n: w for n, w, *_ in self.words[L.shard("w:postgres")]["postgres"]}
         self.assertEqual(pg["io.github.alice/pg"], 2)
         self.assertEqual(self.words[L.shard("w:database")]["database"][0][:2], ["io.github.alice/pg", 1])
 

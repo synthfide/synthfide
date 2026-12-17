@@ -160,10 +160,8 @@ export function registerTools(server: McpServer, c: ScoreClient): void {
   }, async ({ query, limit }) => guard("en", async () => {
     let results: Record<string, unknown>[] | undefined;
     if (words(query).length) try {
-      const hits = await c.searchWords(query, limit);
-      // titles for the first 10 only: each is one more request, and the remote endpoint may make at most 50 per call
-      const facts = await Promise.all(hits.map((h, i) => (i < 10 ? c.facts(h.name) : Promise.resolve(undefined))));
-      results = hits.map((h, i) => ({ name: h.name, title: facts[i]?.title || undefined, description: facts[i]?.description || undefined, score: h.score, page: h.score != null || facts[i]?.scored ? c.page(h.name) : undefined }));
+      // titles come with the word lists: one round of requests, however many results
+      results = (await c.searchWords(query, limit)).map((h) => ({ name: h.name, title: h.title || undefined, score: h.score, page: h.score != null ? c.page(h.name) : undefined }));
     } catch (e) {
       if (!(e instanceof NotFound)) throw e;
     }

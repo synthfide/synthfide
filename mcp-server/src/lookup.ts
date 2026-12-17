@@ -100,11 +100,12 @@ function positional(tok: string[], start: number, withValue: Set<string>): { val
 }
 
 /** Removes secrets an agent might paste with a command or URL (env values, tokens, URL credentials and query strings). */
+const VAL = String.raw`(?:"[^"]*"|'[^']*'|\S+)`; // a value: quoted (spaces allowed) or one word
 export function redact(input: string): string {
   return input
-    .replace(/(--env=)([A-Za-z_][A-Za-z0-9_]*)=\S*/g, "$1$2=…") // "-e NAME=value" is caught by the next rule
-    .replace(/(^|\s)([A-Za-z_][A-Za-z0-9_]*)=(?!=)\S+/g, "$1$2=…")
-    .replace(/(--?[a-z-]*(?:token|key|secret|password|auth)[a-z-]*)(\s+|=)\S+/gi, "$1$2…")
+    .replace(new RegExp(String.raw`((?:^|\s)(?:-e|--env)(?:\s+|=)[A-Za-z_][A-Za-z0-9_]*=)` + VAL, "g"), "$1…") // any value, even "==x"
+    .replace(new RegExp(String.raw`((?:^|\s)[A-Za-z_][A-Za-z0-9_]*=)(?!=)` + VAL, "g"), "$1…") // NAME=value, not pkg==1.0
+    .replace(new RegExp(String.raw`((?:^|\s)--?[a-z-]*(?:token|key|secret|password|auth)[a-z-]*(?:\s+|=))` + VAL, "gi"), "$1…")
     .replace(/(\w+:\/\/)[^@/\s]*@/g, "$1")
     .replace(/(\w+:\/\/[^\s?#]*)[?#]\S*/g, "$1")
     .slice(0, 300);
@@ -118,7 +119,8 @@ export function parseTarget(input: string): Target {
     for (const [kind, raw, label] of items) { const k = norm(kind, raw); if (k && !how[k]) { g.push(k); how[k] = label; if (kind === "host") host.add(k); } }
     if (g.length) groups.push(g);
   };
-  const tok = s.split(/\s+/), cmd = tok[0]?.toLowerCase() ?? "";
+  // shell-like words: quotes keep spaces inside one word (-e TOKEN="a b"), then the quotes are dropped
+  const tok = (s.match(/(?:[^\s"']+|"[^"]*"|'[^']*')+/g) ?? []).map((t) => t.replace(/"([^"]*)"|'([^']*)'/g, "$1$2")), cmd = tok[0]?.toLowerCase() ?? "";
   if (["npx", "bunx", "pnpx"].includes(cmd) || (cmd === "pnpm" && tok[1] === "dlx") || (cmd === "npm" && ["exec", "x"].includes(tok[1]))) {
     const { value, opts } = positional(tok, ["npx", "bunx", "pnpx"].includes(cmd) ? 1 : 2, NPX_VAL);
     group([["npm", opts.get("--package") ?? opts.get("-p") ?? value, "npm package"]]);

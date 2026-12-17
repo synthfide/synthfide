@@ -33,6 +33,7 @@ export interface Entry { name: string; title: string; score: number | null; pass
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 export class NotFound extends Error {}
+export const MAX_WORDS = 8;
 
 /** Basic Registry facts for any server, scored or not (from api/find/). */
 export interface Facts { name: string; title: string; score: number | null; scored: boolean; kind: string; registry_status: string; stars: number | null; description: string }
@@ -207,18 +208,18 @@ export class ScoreClient {
 
   /** Words search over names, titles and descriptions: servers that match more words, and match them in the name or
    * publisher rather than the description, come first; ties keep the published order (repository stars, then scored). */
-  async searchWords(query: string, limit = 10): Promise<{ name: string; score: number | null; matched: number }[]> {
-    const ws = [...new Set(words(query))].slice(0, 6);
+  async searchWords(query: string, limit = 10): Promise<{ name: string; title: string; score: number | null; matched: number; words: number }[]> {
+    const ws = [...new Set(words(query))].slice(0, MAX_WORDS);
     if (!ws.length) return [];
-    const acc = new Map<string, { w: number; rank: number; score: number | null; matched: number }>();
-    const lists = await Promise.all(ws.map(async (w) => { const v = (await this.shard("words", "w:" + w))[w]; return (Array.isArray(v) ? v : []) as [string, number, number | null][]; }));
-    for (const list of lists) list.forEach(([n, w, score], i) => {
+    const acc = new Map<string, { w: number; rank: number; score: number | null; title: string; matched: number }>();
+    const lists = await Promise.all(ws.map(async (w) => { const v = (await this.shard("words", "w:" + w))[w]; return (Array.isArray(v) ? v : []) as [string, number, number | null, string?][]; }));
+    for (const list of lists) list.forEach(([n, w, score, title], i) => {
       const a = acc.get(n);
-      if (a) { a.w += w; a.rank += i; a.matched++; } else acc.set(n, { w, rank: i, score, matched: 1 });
+      if (a) { a.w += w; a.rank += i; a.matched++; } else acc.set(n, { w, rank: i, score, title: title ?? "", matched: 1 });
     });
     for (const [, a] of acc) a.rank += 300 * (lists.length - a.matched); // a list a server is missing from counts as its end
     return [...acc].sort((x, y) => y[1].matched - x[1].matched || y[1].w - x[1].w || x[1].rank - y[1].rank || (x[0] < y[0] ? -1 : 1))
-      .slice(0, Math.max(1, Math.min(limit, 50))).map(([name, a]) => ({ name, score: a.score, matched: a.matched }));
+      .slice(0, Math.max(1, Math.min(limit, 50))).map(([name, a]) => ({ name, title: a.title, score: a.score, matched: a.matched, words: ws.length }));
   }
 
   /** Finds the one server an agent means from anything it has, and says how sure the match is. Never gives one server's
@@ -227,8 +228,9 @@ export class ScoreClient {
     const raw = query.trim(), q = redact(raw), { groups, how, host } = parseTarget(raw);
     for (const g of groups) {
       const found = new Map<string, string>(); let total = 0, cut = false;
-      for (const k of g) {
-        const sh: Shard = await this.shard("find", k), hit = sh.k[k];
+      const shards: Shard[] = await Promise.all(g.map((k) => this.shard("find", k))); // one group's files in parallel
+      for (const [i, k] of g.entries()) {
+        const hit = shards[i].k[k];
         if (!Array.isArray(hit) || !hit.length) continue;
         let names = hit.filter((n): n is string => typeof n === "string");
         if (k.startsWith("name:") && names.includes(raw)) names = [raw]; // exact spelling wins over a case-only twin
@@ -247,8 +249,8 @@ export class ScoreClient {
       const candidates = (await Promise.all(names.slice(0, 5).map((n) => this.facts(n)))).filter((f): f is Facts => !!f);
       return { status: "ambiguous", query: q, matched_by: by, candidates, shared_total: cut ? total : names.length, partial: hostOnly };
     }
-    const need = new Set(words(raw)).size;
-    const found = (await this.searchWords(raw, 5)).filter((h) => h.matched >= Math.min(need, 6)); // suggestions must match every word
+    // suggestions must match every word; a query with more words than a search reads gets none rather than a guess
+    const found = new Set(words(raw)).size > MAX_WORDS ? [] : (await this.searchWords(raw, 5)).filter((h) => h.matched === h.words);
     const candidates = (await Promise.all(found.map((h) => this.facts(h.name)))).filter((f): f is Facts => !!f);
     return { status: candidates.length ? "ambiguous" : "not_found", query: q, matched_by: candidates.length ? "search" : undefined, candidates, partial: candidates.length > 0 };
   }
