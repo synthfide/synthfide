@@ -12,12 +12,18 @@
 - Each scored server gets a shareable score card image
 - The score measures public project information. It is not a security audit, endorsement or guarantee of reliability.
 
-## Planned URLs (at launch)
+## URLs
 - Server page: https://synthfide.com/mcp/s/<registry-name>/
 - Badge: https://synthfide.com/mcp/badge/<registry-name>.svg
 - JSON for one server: https://synthfide.com/mcp/api/<registry-name>.json
 - JSON index: https://synthfide.com/mcp/api/index.json
-- MCP server: synthfide-mcp 0.5 (read-only tools: get_mcp_transparency_score, search_servers, compare_servers), released to npm with the launch
+- MCP server: synthfide-mcp on npm (`npx -y synthfide-mcp`; read-only tools: check_mcp, get_mcp_transparency_score, search_servers, compare_servers)
+
+## For agents: check an MCP server before installing it
+- Call the check_mcp tool with whatever you have: Registry name, install command (npx/uvx/docker), npm or PyPI package, GitHub URL or remote URL
+- It returns one short JSON answer: status (scored, insufficient_evidence, unscored, ambiguous, not_found), score, tier, up to three missing checks and a one-sentence summary for the user
+- Every server in the official MCP Registry can be found, scored or not
+- Tell the user the score covers public, verifiable project information only; it is not a security audit
 
 ## Early Claim (opens at launch)
 - The first 500 owners (GitHub accounts, organizations or domains) to claim an MCP server get an Early Claim label and a place on the First Projects list (https://synthfide.com/mcp/early/) while the claim stays active; one server per owner; server must be in the official MCP Registry before launch

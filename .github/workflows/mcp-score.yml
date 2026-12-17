@@ -22,6 +22,7 @@ permissions:
   contents: write
   pages: write
   id-token: write
+  attestations: write
 
 concurrency:
   group: mcp-score
@@ -92,6 +93,13 @@ jobs:
           git add history
           git diff --cached --quiet || git commit -qm "Daily history $(date -u +%F)"
           [ "$DRY" = "true" ] || git push -q origin mcp-data
+      - name: Sign the day's history chain (public Sigstore transparency log, no key to keep)
+        # manifest.jsonl ends with a hash chain over every earlier day; signing it each day gives a public, independent
+        # timestamp, so no past day can be rewritten unnoticed. Check: gh attestation verify manifest.jsonl -R synthfide/synthfide
+        if: github.event_name != 'push' && env.DRY != 'true'
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: ledger/history/manifest.jsonl
       - name: Restore rendered cards
         uses: actions/cache/restore@v4
         with:

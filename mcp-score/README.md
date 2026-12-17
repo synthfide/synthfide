@@ -72,7 +72,7 @@ Scores are recomputed every day. Evidence for a server is read again on the same
 
 ## Daily history
 
-Every day the scanner saves a full record of every scored server (rules version, all 12 check results, score, version, repository) and a list of what changed since the day before. Each day's file is linked to all earlier days by a SHA-256 hash chain, so past records cannot be rewritten unnoticed. Check it yourself with `python history.py verify <dir>`. Week-over-week score changes are shown only when a comparable record from 7 days earlier exists under the same rules.
+Every day the scanner saves a full record of every scored server (rules version, all 12 check results, score, version, repository) and a list of what changed since the day before. Each day's file is linked to all earlier days by a SHA-256 hash chain, so past records cannot be rewritten unnoticed. Check it yourself with `python history.py verify <dir>`. Each day the head of the chain (`history/manifest.jsonl` on the `mcp-data` branch) is also signed through GitHub artifact attestations and recorded in the public Sigstore transparency log, which gives every day an independent timestamp: `gh attestation verify manifest.jsonl -R synthfide/synthfide`. Week-over-week score changes are shown only when a comparable record from 7 days earlier exists under the same rules.
 
 ## Data for agents
 

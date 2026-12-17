@@ -1,8 +1,11 @@
 // Reads the public MCP Transparency Score data (static JSON on synthfide.com). Every URL is fetched
 // at most once per TTL, and concurrent calls for the same URL share one request.
 // 读取 synthfide.com 上公开的透明度分静态数据；同一地址在有效期内只请求一次，并发请求合并。
+import { echoOf, parseTarget, shard, trimWs, words } from "./lookup.js";
 
 export const DEFAULT_BASE = "https://synthfide.com/mcp";
+/** The remote endpoint's lookup files; empty until it is deployed (then every lookup falls back to names and the index). */
+export const DEFAULT_LOOKUP = "";
 export const LABELS: Record<string, [string, string]> = {
   namespace: ["Publisher namespace verified by the MCP Registry", "发布命名空间已通过 MCP Registry 验证"],
   source_link: ["Source or homepage link listed", "列出了源码或主页链接"],
@@ -30,6 +33,15 @@ export interface Entry { name: string; title: string; score: number | null; pass
 type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 export class NotFound extends Error {}
+export const MAX_WORDS = 8;
+
+/** Basic Registry facts for any server, scored or not (from api/find/). */
+export interface Facts { name: string; title: string; score: number | null; scored: boolean; kind: string; registry_status: string; stars: number | null; description: string }
+export type Status = "scored" | "insufficient_evidence" | "unscored" | "ambiguous" | "not_found";
+export interface Check { status: Status; query: string; matched_by?: string; facts?: Facts; report?: Report; candidates: Facts[]; shared_total?: number; partial?: boolean; limited?: boolean; tooLong?: boolean }
+// every key is prefixed ("npm:", "w:" + letters and digits), so no key can name an object property; values are still checked to be arrays
+
+type Shard = { k: Record<string, (string | number)[]>; s: Record<string, [string, number | null, boolean, string, string, number | null, string]> };
 export const MAX_CARD = 2_000_000;
 
 /** Registry names are "namespace/name[/more]"; empty, "." and ".." segments are rejected so a name can never leave /api/. */
@@ -80,8 +92,12 @@ export class ScoreClient {
   private held = 0;
   private idx?: { at: number; p: Promise<Hay> };
 
-  constructor(base: string = DEFAULT_BASE, private readonly fetchFn: Fetch = (u, i) => fetch(u, i), private readonly ttlMs = 10 * 60_000) {
+  /** Where the lookup files (find/, words/) are: served by the remote endpoint, not by the score site. */
+  readonly lookupBase: string;
+
+  constructor(base: string = DEFAULT_BASE, private readonly fetchFn: Fetch = (u, i) => fetch(u, i), private readonly ttlMs = 10 * 60_000, lookupBase?: string) {
     this.base = base.replace(/\/+$/, "");
+    this.lookupBase = (lookupBase || DEFAULT_LOOKUP || `${this.base}/api`).replace(/\/+$/, "");
   }
 
   page(name: string) { return `${this.base}/s/${namePath(name)}/`; }
@@ -170,5 +186,83 @@ export class ScoreClient {
     const hits = await this.search(q, 10);
     if (hits.length === 1) return { report: await this.report(hits[0].name), matches: [] };
     return { matches: hits.map((h) => h.name) };
+  }
+
+  /** One lookup shard; every shard exists once the lookup files are published, so a 404 means "not published yet". */
+  private shard(dir: "find" | "words", key: string): Promise<any> {
+    return this.get(`${this.lookupBase}/${dir}/${shard(key)}.json`, "json", (v) => {
+      if (!v || typeof v !== "object" || (dir === "find" && (typeof v.k !== "object" || typeof v.s !== "object"))) throw new Error("the lookup data is malformed");
+      return v;
+    });
+  }
+
+  /** Registry facts for one name: the exact spelling, or the only server whose name differs just by letter case. */
+  async facts(name: string): Promise<Facts | undefined> {
+    const key = "name:" + name.toLowerCase(), sh: Shard = await this.shard("find", key);
+    const hit = sh.k[key], names = (Array.isArray(hit) ? hit : []).filter((n): n is string => typeof n === "string");
+    const real = names.find((n) => n === name) ?? (names.length === 1 ? names[0] : undefined);
+    const f = real ? sh.s[real] : undefined;
+    if (!real || !Array.isArray(f)) return undefined;
+    return { name: real, title: f[0], score: f[1], scored: f[2], kind: f[3], registry_status: f[4], stars: f[5], description: f[6] };
+  }
+
+  /** Words search over names, titles and descriptions: servers that match more words, and match them in the name or
+   * publisher rather than the description, come first; ties keep the published order (repository stars, then scored). */
+  async searchWords(query: string, limit = 10): Promise<{ name: string; title: string; score: number | null; matched: number; words: number }[]> {
+    const ws = [...new Set(words(query))].slice(0, MAX_WORDS);
+    if (!ws.length) return [];
+    const acc = new Map<string, { w: number; rank: number; score: number | null; title: string; matched: number }>();
+    const lists = await Promise.all(ws.map(async (w) => { const v = (await this.shard("words", "w:" + w))[w]; return (Array.isArray(v) ? v : []) as [string, number, number | null, string?][]; }));
+    for (const list of lists) list.forEach(([n, w, score, title], i) => {
+      const a = acc.get(n);
+      if (a) { a.w += w; a.rank += i; a.matched++; } else acc.set(n, { w, rank: i, score, title: title ?? "", matched: 1 });
+    });
+    for (const [, a] of acc) a.rank += 300 * (lists.length - a.matched); // a list a server is missing from counts as its end
+    return [...acc].sort((x, y) => y[1].matched - x[1].matched || y[1].w - x[1].w || x[1].rank - y[1].rank || (x[0] < y[0] ? -1 : 1))
+      .slice(0, Math.max(1, Math.min(limit, 50))).map(([name, a]) => ({ name, title: a.title, score: a.score, matched: a.matched, words: ws.length }));
+  }
+
+  /** Finds the one server an agent means from anything it has, and says how sure the match is. Never gives one server's
+   * score for another: a name that differs only by case, a shared host or two ecosystems naming different servers are ambiguous. */
+  async check(query: string): Promise<Check> {
+    const raw = trimWs(query), t = parseTarget(raw), q = echoOf(raw, t), { groups, how, host } = t;
+    for (const g of groups) {
+      const found = new Map<string, string>(); let total = 0, cut = false;
+      const shards: Shard[] = await Promise.all(g.map((k) => this.shard("find", k))); // one group's files in parallel
+      for (const [i, k] of g.entries()) {
+        const hit = shards[i].k[k];
+        if (!Array.isArray(hit) || !hit.length) continue;
+        let names = hit.filter((n): n is string => typeof n === "string");
+        if (k.startsWith("name:") && names.includes(raw)) names = [raw]; // exact spelling wins over a case-only twin
+        const n = typeof hit[hit.length - 1] === "number" ? (hit[hit.length - 1] as number) : names.length;
+        if (n > names.length) cut = true;
+        total += n;
+        for (const x of names) if (!found.has(x)) found.set(x, how[k]);
+      }
+      if (!found.size) continue;
+      const names = [...found.keys()], by = [...new Set(found.values())].join(", ");
+      const hostOnly = g.every((k) => host.has(k));
+      if (names.length === 1 && !cut && !hostOnly) {
+        const facts = await this.facts(names[0]);
+        if (facts) return this.withReport({ status: "unscored", query: q, matched_by: by, facts, candidates: [] });
+      }
+      const candidates = (await Promise.all(names.slice(0, 5).map((n) => this.facts(n)))).filter((f): f is Facts => !!f);
+      return { status: "ambiguous", query: q, matched_by: by, candidates, shared_total: cut ? total : names.length, partial: hostOnly };
+    }
+    // suggestions must match every word; a query with more words than a search reads gets none rather than a guess
+    if (new Set(words(raw)).size > MAX_WORDS) return { status: "not_found", query: q, candidates: [], tooLong: true };
+    const found = (await this.searchWords(raw, 5)).filter((h) => h.matched === h.words);
+    const candidates = (await Promise.all(found.map((h) => this.facts(h.name)))).filter((f): f is Facts => !!f);
+    return { status: candidates.length ? "ambiguous" : "not_found", query: q, matched_by: candidates.length ? "search" : undefined, candidates, partial: candidates.length > 0 };
+  }
+
+  private async withReport(c: Check): Promise<Check> {
+    if (!c.facts?.scored) return c;
+    try { c.report = await this.report(c.facts.name); } catch (e) {
+      // listed as scored but its data is missing: the data is out of step, which is not the same as "not scored"
+      throw e instanceof NotFound ? new Error("the score data for this server is being updated; try again in a few minutes") : e;
+    }
+    c.status = c.report.score == null ? "insufficient_evidence" : "scored";
+    return c;
   }
 }

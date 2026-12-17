@@ -32,11 +32,12 @@ Then ask your agent: *"Compare the transparency of these three MCP servers befor
 
 | Tool | What it does |
 |---|---|
+| `check_mcp` | One short answer before installing: pass anything you have (Registry name, `npx`/`uvx`/`docker` command, npm or PyPI package, GitHub URL, remote URL). Returns `scored`, `insufficient_evidence`, `unscored`, `ambiguous` or `not_found` (this lookup found no match; the summary says what was searched), the score and tier, up to three missing checks and one sentence for the user. Every server in the official Registry can be found, scored or not |
 | `get_mcp_transparency_score` | A server's score card image with tier and short summary, every check with its public evidence, what to improve, the README badge and how to claim the page. Accepts a Registry name or a search word |
-| `search_servers` | Find servers by name or title words, best score first |
+| `search_servers` | Find servers by what they do: words in the name, publisher, title or description. Best match first; the score does not decide the order |
 | `compare_servers` | 2 to 5 servers side by side on score, tier and each check |
 
-Server names are Registry names such as `io.github.owner/server-name`. `get_mcp_transparency_score` and `compare_servers` accept `lang: "zh"` for Simplified Chinese. Each URL is fetched at most once every 10 minutes, so repeat questions answer instantly.
+Every tool accepts a Registry name, install command, package or URL. `check_mcp`, `get_mcp_transparency_score` and `compare_servers` accept `lang: "zh"` for Simplified Chinese. Each URL is fetched at most once every 10 minutes, so repeat questions answer instantly.
 
 ## Configuration
 
