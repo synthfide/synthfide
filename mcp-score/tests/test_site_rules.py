@@ -330,3 +330,28 @@ class EveryToolIsReachable(unittest.TestCase):
         foot = html[html.index('<footer class="mfoot">'):]
         for u, _, _ in TOOLS:
             self.assertIn(f'href="../../{u}"', foot, u)
+
+
+class OneTopBar(unittest.TestCase):
+    """Every page shows the same top bar: the same links, in the same order, with the same words."""
+
+    @staticmethod
+    def bar(html):
+        import re
+        i = html.index('<nav id="mainnav"')
+        nav = html[i:html.index("</nav>", i)]
+        return [(re.sub(r"^(\.\./)+|^\./|^/", "", h), re.sub(r"\|+", "|", re.sub(r"<[^>]+>", "|", t)).strip("|"))
+                for h, t in re.findall(r'<a href="([^"]+)">(.*?)</a>', nav)]
+
+    def test_every_page_has_the_same_bar(self):
+        import build as MB
+        from tools_nav import NAV
+        root = os.path.join(os.path.dirname(__file__), "..", "..")
+        want_en = [(u, en) for u, en, _ in NAV]
+        want_zh = [(u, zh) for u, _, zh in NAV]
+        want_both = [(u, f"{en}|{zh}") for u, en, zh in NAV]
+        self.assertEqual(self.bar(open(os.path.join(root, "index.html"), encoding="utf-8").read()), want_en)
+        self.assertEqual(self.bar(open(os.path.join(root, "zh/index.html"), encoding="utf-8").read()), want_zh)
+        self.assertEqual(self.bar(open(os.path.join(root, "404.html"), encoding="utf-8").read()), want_both)
+        self.assertEqual(self.bar(MB.page("t", "d", "<p>x</p>", "../../", "https://synthfide.com/x/")), want_both)
+        # the agent pages are checked in agents/tests/test_gates.py, where their builder can run

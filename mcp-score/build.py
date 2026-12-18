@@ -30,8 +30,7 @@ def T(en, zh):
 
 
 # One navigation for every page of the site (the home pages build theirs from site/build.py with the same entries)
-NAV = (("mcp/", "MCP scores", "MCP 透明度分"), ("agents/", "Check an agent", "调查智能体"), ("mcp/report/", "Report", "生态报告"),
-       ("mcp/early/", "Early Claim", "早期认领"), ("mcp/use/", "Use with your AI", "让你的 AI 来查"))
+from tools_nav import NAV  # noqa: E402  the same top bar as the home page
 
 
 def main_nav(root):
