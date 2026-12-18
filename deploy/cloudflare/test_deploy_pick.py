@@ -64,6 +64,10 @@ class Pick(unittest.TestCase):
         code, out, disp, _ = self.run_step(self.fresh, HEAD="h2", RUN_SHA="h1", RUN_EVENT="push", SUCCESS_IDS="7", ART_RUNS="")
         self.assertEqual((code, out, disp), (0, "stale=true\n", 1))
 
+    def test_a_quick_rebuild_by_hand_that_is_behind_publishes_main_and_starts_nothing(self):
+        code, out, disp, _ = self.run_step(self.fresh, HEAD="h2", RUN_SHA="h1", RUN_EVENT="workflow_dispatch", SUCCESS_IDS="5", ART_RUNS="5")
+        self.assertEqual((code, out, disp), (0, "stale=false\nrun=5\n", 0))
+
     def test_a_build_on_its_way_is_awaited(self):
         code, out, disp, _ = self.run_step(self.fresh, HEAD="h2", RUN_SHA="h1", RUN_EVENT="push", SUCCESS_IDS="", INPROG="1")
         self.assertEqual((code, out, disp), (0, "stale=true\n", 0))

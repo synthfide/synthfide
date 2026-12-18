@@ -75,7 +75,7 @@ jobs:
           # every finished run of main's commit (a later step of a run can fail after its site was uploaded); each
           # lookup is its own assignment, so an API error stops this step instead of reading as "no build"
           cur=""
-          ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&head_sha=$head&status=completed&per_page=100" --jq '.workflow_runs[].id')
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&head_sha=$head&status=completed&per_page=100" --jq '.workflow_runs[].id')
           for r in $ids; do
             a=$(art_of "$r")
             if [ -n "$a" ]; then cur=$r; break; fi
@@ -90,9 +90,9 @@ jobs:
           n1=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&head_sha=$head&status=in_progress" --jq '.total_count')
           n2=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&head_sha=$head&status=queued" --jq '.total_count')
           going=$(( n1 + n2 ))
-          # A build of main already on its way publishes itself. Otherwise rebuild when this run brought data newer than
-          # main's build (a full scan), or when main has no finished build at all.
-          if [ "$going" = 0 ] && { [ "$RUN_EVENT" != "push" ] || [ -z "$cur" ]; }; then
+          # A build of main already on its way publishes itself. Otherwise rebuild when this run was the daily scan (its
+          # data is newer than main's build), or when main has no finished build at all.
+          if [ "$going" = 0 ] && { [ "$RUN_EVENT" = schedule ] || [ -z "$cur" ]; }; then
             gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/dispatches" -f ref=main \
               -f 'inputs[quick]=true' -f 'inputs[deploy]=true'
             echo "quick rebuild started" | tee -a "$GITHUB_STEP_SUMMARY"

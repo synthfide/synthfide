@@ -954,6 +954,8 @@ class CheckAnAgent(unittest.TestCase):
         got = [x["website"] for x in B.live_listings(p, datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc))]
         # a date holds to the end of that UTC day; a time needs its zone; anything unreadable, empty or not text has ended
         self.assertEqual(got, ["b.org", "g.ai", "h.co"])
+        far = self.prof([L("x.org", "9999-12-31"), L("y.org", "+010000-01-01T00:00:00.000Z")])
+        self.assertEqual(len(B.live_listings(far, datetime(2026, 12, 18, tzinfo=timezone.utc))), 2)  # the latest dates never end
 
     def test_profile_has_both_parts_and_asks_only_for_the_website(self):
         html = B.agent_page(self.prof(), "../../../")
