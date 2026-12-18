@@ -90,11 +90,13 @@ def parse_repo(url):
 
 # ---------------------------------------------------------------- mcp.so
 LOC = re.compile(r"<url>\s*<loc>([^<]+)</loc>(?:\s*<lastmod>([^<]+)</lastmod>)?", re.S)
-# The page's data is in the router's script (<script data-tsr-stream-part>): a list of route matches, one of them
-# {i:"...#servers#<page slug>",...,l:{server:{id:"...",slug:"<page slug>",...,repoUrl:"...",...}}}. That match is
-# read with a strict parser for the literal syntax the router writes; anything else in it makes the page unread.
+# The page's data is the router state in its data scripts (<script data-tsr-stream-part>), written once as
+# $_TSR.router=($R=>$R[0]={...,matches:[...],...})($R["tsr"]). The whole state is read with a strict parser for the
+# literal syntax the router writes; its matches list must hold exactly one match for the page
+# ({i:"...#servers#<page slug>",l:{server:{slug:"<page slug>",repoUrl:"...",...}}}). Anything else: page not read.
 TSR_SCRIPT = re.compile(r"<script data-tsr-stream-part[^>]*>(.*?)</script>", re.S)
-CODE = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|`(?:[^`\\]|\\.)*`|\{i:')  # strings, or a match's start
+ROUTER = "$_TSR.router=($R=>"
+CODE = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|`(?:[^`\\]|\\.)*`|\$_TSR\.router=\(\$R=>')
 STOP = "stop"  # the site asked us to slow down or refused: stop for today
 
 
@@ -143,7 +145,8 @@ def mcpso_page(url, deadline=None):
         return {"gone": True}
     if st != 200:
         return None
-    return {"repo": repo_field(body.decode("utf-8", "ignore"), url.rstrip("/").rsplit("/", 1)[-1])}
+    read, repo = page_repo(body.decode("utf-8", "ignore"), url.rstrip("/").rsplit("/", 1)[-1])
+    return {"repo": repo} if read else None  # data not as expected: read again another day
 
 
 _WS = re.compile(r"\s*")
@@ -181,6 +184,8 @@ def _value(s, i, depth=0):
             if not m:
                 raise _Bad
             key = m.group(1) if m.re is _STR else m.group(0)
+            if "\\" in key:
+                raise _Bad  # an escaped key name (repo\u0055rl) could repeat another key unseen
             i = _WS.match(s, m.end()).end()
             if not s.startswith(":", i):
                 raise _Bad
@@ -221,35 +226,46 @@ def _one(fields, key, kind):
     return vals[0]
 
 
-def repo_field(text, slug):
-    """The GitHub address in repoUrl of the page's own server, whole, or None. Read from the one route match of the
-    page (i ends with #servers#<slug>), written as code in the data script: its l.server object must name slug and
-    repoUrl exactly once each, both as plain strings."""
-    want = "#servers#" + (slug or "").lower()
-    own = []
+def page_repo(text, slug):
+    """(read, address) for the page of `slug`: read is False when the page's data cannot be read as expected (then
+    the page is tried again another day); address is the GitHub address of its repoUrl, or None when it has none."""
+    states = []
     for script in TSR_SCRIPT.findall(text):
         for m in CODE.finditer(script):
-            if m.group(0) == "{i:":
-                at = m.start()
-                try:
-                    match, _ = _value(script, at)
-                    if _one(match, "i", str).lower().endswith(want):
-                        own.append(match)
-                except _Bad:
-                    if (_STR.match(script, at + 3) or [None, ""])[1].lower().endswith(want):
-                        own.append(None)  # the page's match, but not readable: the page is not used
-    if len(own) != 1 or own[0] is None:
-        return None
+            if m.group(0) == ROUTER:
+                states.append((script, m.end()))
+    if len(states) != 1:
+        return False, None
+    script, at = states[0]
+    want = "#servers#" + (slug or "").lower()
     try:
+        state, end = _value(script, at)
+        if not script.startswith(')($R["tsr"])', end) or not isinstance(state, list):
+            raise _Bad
+        matches = _one(state, "matches", tuple)
+        if not all(isinstance(x, list) for x in matches):
+            raise _Bad
+        own = [x for x in matches if _one(x, "i", str).lower().endswith(want)]
+        if len(own) != 1:
+            raise _Bad
         server = _one(_one(own[0], "l", list), "server", list)
         if _one(server, "slug", str).lower() != (slug or "").lower():
-            return None
-        v = _one(server, "repoUrl", str)
+            raise _Bad
+        vals = [v for k, v in server if k == "repoUrl"]
+        if len(vals) != 1 or not (vals[0] is None or isinstance(vals[0], str)):
+            raise _Bad
     except _Bad:
-        return None
-    if "\\" in v:
-        return None
-    return v if re.match(r"https?://(?:www\.)?github\.com/", v) and parse_repo(v) else None
+        return False, None
+    v = vals[0]
+    if not v:
+        return True, None  # the page names no repository
+    ok = "\\" not in v and re.match(r"https?://(?:www\.)?github\.com/", v) and parse_repo(v)
+    return True, (v if ok else None)
+
+
+def repo_field(text, slug):
+    """The GitHub address in repoUrl of the page's own server (see page_repo), or None."""
+    return page_repo(text, slug)[1]
 
 
 def _within(fn, arg, secs):

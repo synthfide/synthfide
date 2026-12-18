@@ -310,7 +310,7 @@ class McpSo(unittest.TestCase):
         try:
             self.assertIsNone(X.mcpso_page("https://mcp.so/servers/a", time.time() - 0.001))
             self.assertEqual(calls, [])
-            self.assertEqual(X.mcpso_page("https://mcp.so/servers/a", time.time() + 5), {"repo": None})
+            self.assertIsNone(X.mcpso_page("https://mcp.so/servers/a", time.time() + 5))  # no page data: read again later
             self.assertEqual(len(calls), 1)
         finally:
             SC.http = orig
@@ -341,44 +341,58 @@ class McpSo(unittest.TestCase):
         self.assertEqual(X._within(lambda u: {"repo": u}, "x", 2), {"repo": "x"})
 
     def test_repo_field_of_the_pages_own_server(self):
-        def data(code):
-            return ('<script data-tsr-stream-part="">$_TSR.router=($R=>$R[0]={matches:$R[11]=[$R[12]={i:"__root__#",'
-                    's:"success",l:$R[13]={colorMode:"x"}},' + code + ']})($R["r"]=[])</script>')
+        ROOT = '$R[12]={i:"__root__#",s:"success",l:$R[13]={colorMode:"x"}}'
 
-        def page(fields, slug="Alice-Server", extra="", i="alice-server"):
-            return data('$R[25]={i:"#servers#$name#servers#' + i + '",u:1797573474662,s:"success",l:$R[26]={server:$R[27]='
-                        '{id:"iss_1_a",slug:"' + slug + '",previousSlug:null,name:"A",description:"x",'
-                        'lastCommitAt:$R[28]=new Date("2025-06-08T07:59:55.000Z"),rating:void 0,verified:!1,' + fields
-                        + '},' + extra + 'related:$R[30]=[]}}')
+        def data(*matches, tail=')($R["tsr"])'):
+            return ('<script data-tsr-stream-part="">(self.$R=self.$R||{})["tsr"]=[];$_TSR.router=($R=>$R[0]={manifest:'
+                    '$R[1]={routes:{}},matches:$R[11]=[' + ",".join((ROOT,) + matches) + '],lastMatchId:"x"}' + tail
+                    + ';$_TSR.e();</script>')
+
+        def match(fields, slug="Alice-Server", extra="", i="alice-server"):
+            return ('$R[25]={i:"#servers#$name#servers#' + i + '",u:1797573474662,s:"success",l:$R[26]={server:$R[27]='
+                    '{id:"iss_1_a",slug:"' + slug + '",previousSlug:null,name:"A",description:"x",'
+                    'lastCommitAt:$R[28]=new Date("2025-06-08T07:59:55.000Z"),rating:void 0,verified:!1,' + fields
+                    + '},' + extra + 'related:$R[30]=[]}}')
+
+        def page(*a, **k):
+            return data(match(*a, **k))
         real = 'iconUrl:"https://a/b.png",repoUrl:"https://github.com/alice/other",websiteUrl:""'
-        self.assertEqual(X.repo_field(page(real), "alice-server"), "https://github.com/alice/other")  # URLs are lower case
+        self.assertEqual(X.page_repo(page(real), "alice-server"), (True, "https://github.com/alice/other"))  # lower case
         self.assertEqual(X.repo_field(page("note:\"it's [x {\"," + real), "alice-server"), "https://github.com/alice/other")
         self.assertEqual(X.repo_field(page('"repoUrl" : "https://github.com/alice/other"'), "alice-server"),
                          "https://github.com/alice/other")
+        self.assertEqual(X.page_repo(page("repoUrl:null"), "alice-server"), (True, None))  # read: no repository
         quoted = 'summary:"{\\"repoUrl\\":\\"https://github.com/bob/thing\\"} and ,repoUrl:\\"https://github.com/bob/thing\\""'
         bob = 'repoUrl:"https://github.com/bob/thing"'
-        example = '<pre>{i:"#servers#alice-server",l:{server:{id:"2",slug:"alice-server",' + bob + '}}}</pre>'
+        nested = '{i:"#servers#alice-server",u:1,s:"success",l:{server:{slug:"alice-server",' + bob + '}}}'
+        example = '<pre>$_TSR.router=($R=>{matches:[' + nested + ']})($R["tsr"])</pre>'
         for body in (
-                page(quoted),  # only quoted examples, no field of its own
-                page("repoUrl:null," + quoted),
+                page(quoted), page("repoUrl:null," + quoted),  # quoted examples only
                 page("tools:[]", extra='related:$R[29]=[{slug:"bob-server",' + bob + '}],'),  # another server's field
                 page("tools:[]", extra='related:[{server:{id:"2",slug:"alice-server",' + bob + '}}],'),
                 page("tools:[]", extra='observer:{id:"2",slug:"alice-server",' + bob + '},'),
                 page("tools:[{" + bob + "}]"),  # nested inside the server, not its own
+                data(match("repoUrl:null", i="other", slug="other", extra="related:[" + nested + "],")),  # a nested match
                 page(real, slug="someone-else"),  # the server is not the page's
-                page(real, i="someone-else"),  # the route match is not the page's
-                page(real).replace("]})", "," + page(real)[page(real).index("$R[25]"):page(real).index("]})")] + "]})"),
+                page(real, i="someone-else"),  # no match for the page
+                data(match(real), match("repoUrl:null")),  # two matches for the page
+                data(match(real), match("repoUrl:null").replace("{i:", '{"i":')),
+                data(match(real), match('repoUrl:"x"+"y"').replace("{i:", "{i: ")),
+                data(match(real) + " && null"),  # not a plain list element
                 page(real + "," + bob), page(real + ",repoUrl:null"), page("repoUrl:null," + real),  # two fields
-                page(real + ", repoUrl:null"), page(real + ',"repoUrl":null'),  # written another way
+                page(real + ", repoUrl:null"), page(real + ',"repoUrl":null'), page(real + ',"repo\\u0055rl":null'),
                 page('repoUrl:"https://github.com/bob/thing"+"-v2"'),  # not a plain string
                 page('repoUrl:"https://github.com/bob/thing\\"/../../alice/other"'),  # an escaped quote in the value
                 page(real + ",x:foo()"),  # a call: not the literal syntax
-                page(real)[:-60] + "</script>",  # the match never closes
+                page(real)[:-60] + "</script>",  # the state never closes
                 page(real + ",tools:[}"),  # brackets that do not match
-                example + data('$R[25]={i:"#servers#alice-server",s:"success",l:{server:{slug:"alice-server",repoUrl:null}}}'),
-                data('x:"{i:\\"#servers#alice-server\\",l:{server:{slug:\\"alice-server\\",' + bob.replace('"', '\\"') + '}}}"'),
+                data(match(real), tail=")($R)"), data(match(real), tail=")($R['tsr']);x()"),  # not the router's call
+                page(real) + page(real),  # the router state written twice
+                example + page("repoUrl:null"),  # an example outside the data script
+                data('{i:"x",l:{s:"$_TSR.router=($R=>{matches:[' + nested.replace('"', '\\"') + ']})($R[\\"tsr\\"])"}}'),
                 real):  # no data script at all
             self.assertIsNone(X.repo_field(body, "alice-server"), body)
+        self.assertEqual(X.page_repo(data(match(real) + " && null"), "alice-server"), (False, None))  # read again later
 
     def test_docker_project_is_read_whole(self):
         def tar(yaml):
