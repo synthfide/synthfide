@@ -113,7 +113,10 @@ CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, client TEXT NOT NULL, tool 
 -- keyed hashes of the networks that made a counted call each day (kid: which key made them). The hourly run deletes a
 -- day's rows once the day is 8 days old.
 CREATE TABLE IF NOT EXISTS usage_nets (day TEXT NOT NULL, kid TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (day, kid, hash));
--- counted calls whose network could not be hashed, per day
-CREATE TABLE IF NOT EXISTS usage_gaps (day TEXT PRIMARY KEY, nets INTEGER NOT NULL);
--- a finished day's networks and returning networks, worked out once by the hourly run and never rewritten
-CREATE TABLE IF NOT EXISTS usage_days (day TEXT PRIMARY KEY, networks INTEGER NOT NULL, back INTEGER NOT NULL, partial INTEGER NOT NULL, at TEXT NOT NULL);
+-- per day: counted calls whose network could not be hashed (nets), and calls whose write failed and was noted later (lost)
+CREATE TABLE IF NOT EXISTS usage_gaps (day TEXT PRIMARY KEY, nets INTEGER NOT NULL DEFAULT 0, lost INTEGER NOT NULL DEFAULT 0);
+-- a finished day's networks and returning networks, worked out once by the hourly run and never recounted (NULL: no
+-- network could be told apart that day). partial is set when the day's numbers may be short, also by a later write.
+CREATE TABLE IF NOT EXISTS usage_days (day TEXT PRIMARY KEY, networks INTEGER, back INTEGER, partial INTEGER NOT NULL, at TEXT NOT NULL);
+-- purged_before: network hashes of days before this day have been deleted
+CREATE TABLE IF NOT EXISTS usage_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);

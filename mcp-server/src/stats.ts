@@ -66,8 +66,8 @@ export function render(d: Board, zh: boolean, key: string): string {
   const counted = new Set(["agent", "mcp", "script", "other"]);
   const other = zh ? "?lang=en" : "?lang=zh";
   const table = rows.map((r) => r.missing
-    ? `<tr><td>${esc(r.day)}</td><td colspan="7" class="m">${T("no data", "没有数据")}</td></tr>`
-    : `<tr><td>${esc(r.day)}</td><td>${num(r.uses)}</td><td>${pct(r.found, r.looked)}</td><td>${num(r.networks)}${esc(partial(r))}</td><td>${num(r.returning)}</td><td>${pct(r.returning ?? undefined, r.networks ?? undefined)}${esc(rpartial(r))}</td><td>${num(r.connects)}</td><td>${num(rep(r))}</td></tr>`).join("");
+    ? `<tr><td>${esc(r.day)}</td><td colspan="6" class="m">${d.usage === false ? T("could not be read", "暂时读不到") : T("before counting began", "还没开始记录")}</td><td>${num(rep(r))}</td></tr>`
+    : `<tr><td>${esc(r.day)}</td><td>${num(r.uses)}</td><td>${pct(r.found, r.looked)}</td><td>${num(r.networks)}${esc(partial(r))}</td><td>${num(r.returning)}${esc(rpartial(r))}</td><td>${pct(r.returning ?? undefined, r.networks ?? undefined)}${esc(rpartial(r))}</td><td>${num(r.connects)}</td><td>${num(rep(r))}</td></tr>`).join("");
   return `<!DOCTYPE html><html lang="${zh ? "zh-CN" : "en"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow"><title>${T("Usage · Synthfide", "使用情况 · Synthfide")}</title>
 <style>body{font:15px/1.5 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;margin:0;background:#f6f7f9;color:#1b1f24}
@@ -80,7 +80,10 @@ th,td{padding:8px 10px;text-align:right;border-bottom:1px solid #eef0f2}th:first
 <p style="float:right"><a href="/stats/${esc(key)}${other}">${zh ? "English" : "中文"}</a></p>
 <h1>${T("How Synthfide is used", "Synthfide 使用情况")}</h1>
 <p class="s">${T(`Only you can open this page. Numbers run from ${esc(weekDays[weekDays.length - 1]?.day)} to the end of ${esc(rows[0]?.day)} (UTC), read when the page opens.`, `只有你能打开这个页面。数字是 ${esc(weekDays[weekDays.length - 1]?.day)} 到 ${esc(rows[0]?.day)}（UTC）的，打开页面时读取。`)}</p>
-${rows.some((r) => !r.missing) ? `<div class="g">
+${d.usage === false ? `<p class="warn">${T("The usage counts could not be read just now; everything else on this page is current. Reload in a minute.", "使用次数暂时读不到，页面上其他数字是最新的。请过一分钟刷新。")}</p>` : ""}
+${d.stale_hashes ? `<p class="warn">${T(`Network hashes from ${esc(d.stale_hashes)} are still stored: the hourly clean-up has not finished on time.`, `${esc(d.stale_hashes)} 的网络哈希还没删除：每小时的清理没有按时完成。`)}</p>` : ""}
+${d.usage === true && !d.first ? `<p>${T("No numbers yet: the first ones appear after the first real use.", "还没有数字：有第一次真实使用后就会出现。")}</p>` : ""}
+<div class="g">
 ${tile(T("Real uses yesterday", "昨天真实使用"), y ? num(y.uses) : T("no data", "没有数据"), T("Lookups by agents and people's tools; crawlers and our own checks left out", "智能体和工具发起的查询，已去掉爬虫和我们自己的检查"))}
 ${tile(T("Found what they asked for", "查到了的比例"), pct(y?.found, y?.looked), T("Lookups that returned a server, yesterday", "昨天的查询里有结果的比例"))}
 ${tile(T("Networks using it yesterday", "昨天在用的网络"), num(y?.networks) + partial(y), T("Roughly how many different users", "大致相当于多少个不同的用户"))}
@@ -89,7 +92,7 @@ ${tile(T("Usage reports, 7 days", "近 7 天使用回报"), num(weekReports), T(
 ${tile(T("Servers claimed", "已认领的服务器"), num(d.claimed), `${T("Early Claim places held", "早期认领名额")}: ${num(d.early_held)} / 500`)}
 ${tile(T("npm downloads, 7 days", "npm 近 7 天下载"), num(d.npm_week), T("The local package synthfide-mcp", "本地安装包 synthfide-mcp"))}
 ${tile(T("GitHub stars", "GitHub 星标"), num(d.github_stars), "synthfide/synthfide")}
-</div>` : `<p>${T("No numbers yet: the first ones appear the day after the update goes live.", "还没有数字：更新上线后的第二天开始出现。")}</p>`}
+</div>
 <h2>${T("Who used it, last 7 days", "近 7 天谁在用")}${esc(days7)}</h2>
 <div class="w"><table><tr><th>${T("Kind of caller", "调用方")}</th><th>${T("Calls", "次数")}</th><th>${T("Counted as real use", "算作真实使用")}</th></tr>
 ${Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr><td>${esc((KIND[k] ?? [k, k])[zh ? 1 : 0])}</td><td>${num(v)}</td><td>${counted.has(k) ? T("yes", "是") : T("no", "否")}</td></tr>`).join("") || `<tr><td colspan="3" class="m">${T("none yet", "暂无")}</td></tr>`}
@@ -97,6 +100,6 @@ ${Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr><td>${e
 ${Object.keys(agents).length || Object.keys(joined).length ? `<h2>${T("AI apps we recognise, last 7 days", "认得出的 AI 应用（近 7 天）")}</h2><ul>${[...new Set([...Object.keys(agents), ...Object.keys(joined)])].sort((a, b) => (agents[b] ?? 0) - (agents[a] ?? 0)).map((k) => `<li>${esc(AGENT_NAMES[k] ?? k)}: ${num(agents[k] ?? 0)} ${T("lookups", "次查询")}, ${num(joined[k] ?? 0)} ${T("connections", "次连接")}</li>`).join("")}</ul>` : ""}
 <h2>${T("Day by day", "每天")}</h2>
 <div class="w"><table><tr><th>${T("Day (UTC)", "日期（UTC）")}</th><th>${T("Real uses", "真实使用")}</th><th>${T("Found", "查到率")}</th><th>${T("Networks", "网络数")}</th><th>${T("Came back", "回访")}</th><th>${T("Came back, share", "回访率")}</th><th>${T("MCP connections", "MCP 连接")}</th><th>${T("Usage reports", "使用回报")}</th></tr>${table}</table></div>
-<p class="s">${T("A network is an IPv4 /24 or IPv6 /48 block, recognised by a keyed hash that is deleted within 9 days; no address or query text is kept. Networks and returns are worked out within an hour after a day ends.", "网络指同一个 IPv4 /24 或 IPv6 /48 网段，用加密哈希识别，9 天内删除；不保存任何地址或查询内容。网络数和回访在一天结束后的一小时内算出。")}</p>
+<p class="s">${T("A network is an IPv4 /24 or IPv6 /48 block, recognised by a keyed hash that is deleted from the database within 9 days (the database's automatic recovery copies keep it at most 7 days longer); no address or query text is kept. Networks and returns are worked out within an hour after a day ends; a day marked incomplete may be short.", "网络指同一个 IPv4 /24 或 IPv6 /48 网段，用加密哈希识别，9 天内从数据库删除（数据库自动保留的恢复副本最多再留 7 天）；不保存任何地址或查询内容。网络数和回访在一天结束后的一小时内算出；标着“不完整”的日子数字可能偏少。")}</p>
 </main></body></html>`;
 }

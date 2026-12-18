@@ -193,7 +193,9 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     if (path === "/mcp") {
       const ua = req.headers.get("user-agent");
       let client = classify(ua, true), info: string | null = null;
-      if (client === "mcp") client = sessionClient(req.headers.get("mcp-session-id")) ?? client; // named at initialize
+      // named at initialize: a crawler or our own check stays one whatever it says later; a plain MCP client takes the name
+      const named = sessionClient(req.headers.get("mcp-session-id"));
+      if (named && (named === "bot" || named === "self" || client === "mcp")) client = named;
       if (req.method === "POST") { // refuse large bodies before the SDK parses them, and stop reading at the limit
         const body = await readCapped(req, MAX_BODY);
         if (body == null) return json({ error: "request too large" }, 413);
