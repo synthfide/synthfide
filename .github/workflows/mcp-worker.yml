@@ -104,29 +104,37 @@ jobs:
             NO_OUTCOMES=1; echo "NO_OUTCOMES=1" >> "$GITHUB_ENV"  # this step and the live check
           fi
           # people's reviews (D1): a database of their own, so a restore of synthfide-outcomes never touches them. It is
-          # created once, the first time. If the Worker already uses one and it is gone, no new one is made (that would
-          # be a rebuild, worker/REVIEWS.md): the Worker is deployed without it and every review address answers 503.
+          # created only the very first time. Once one exists, a mark ("reviews-db") is kept in the synthfide-feedback KV
+          # store, apart from the Worker's settings. If the database is gone, no new one is made while the mark or the
+          # Worker's binding shows one was used, or while either can't be read (that would be a rebuild,
+          # worker/REVIEWS.md): every deploy then goes out without it and every review address answers 503.
           # The same happens while wrangler.toml sets REVIEWS_PAUSED = "1".
           rv_id() { curl -sf -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" "$d1?name=synthfide-reviews" | python3 -c 'import json,sys; print(next((d["uuid"] for d in json.load(sys.stdin)["result"] if d["name"]=="synthfide-reviews"),""))'; }
           had_reviews() { curl -sf -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/synthfide-mcp/settings" \
             | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["success"]; print("yes" if any(b.get("name")=="REVIEWS" for b in r["result"].get("bindings",[])) else "no")'; }
+          # the mark: "no" only on a clear 404 from a KV store that exists; anything else counts as "yes" or "unknown"
+          rv_mark() { [ -n "$id" ] || { echo unknown; return; }
+            code=$(curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api/$id/values/reviews-db")
+            case "$code" in 200) echo yes;; 404) echo no;; *) echo unknown;; esac; }
+          set_mark() { [ -n "$id" ] && curl -sf -X PUT -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" --data-binary "$1" "$api/$id/values/reviews-db" > /dev/null; }
           if grep -qE '^REVIEWS_PAUSED *= *"1"' wrangler.toml; then
             echo "::notice::Reviews are turned off (REVIEWS_PAUSED); deployed without the reviews database."
           else
             rv=$(rv_id || true)
             if [ -z "$rv" ]; then
+              mark=$(rv_mark)
               had=$(had_reviews || echo unknown)
-              if [ "$had" = "no" ]; then
+              if [ "$mark" = "no" ] && [ "$had" = "no" ]; then
                 curl -sf -X POST -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' -d '{"name":"synthfide-reviews"}' "$d1" > /dev/null || true
                 rv=$(rv_id || true)
               else
-                echo "::warning::The reviews database is missing (or the Worker's bindings could not be read); not making a new one. Deployed with reviews off: see mcp-server/worker/REVIEWS.md."
+                echo "::warning::The reviews database is missing (or whether one was used could not be read); not making a new one. Deployed with reviews off: see mcp-server/worker/REVIEWS.md."
               fi
             fi
-            if [ -n "$rv" ] && python3 ../../deploy/cloudflare/d1_schema.py "$d1/$rv/query" reviews.sql; then
+            if [ -n "$rv" ] && set_mark "$rv" && python3 ../../deploy/cloudflare/d1_schema.py "$d1/$rv/query" reviews.sql; then
               printf '\n[[d1_databases]]\nbinding = "REVIEWS"\ndatabase_name = "synthfide-reviews"\ndatabase_id = "%s"\n' "$rv" >> wrangler.toml
             else # everything else keeps working; the review card says reviews can't be shown right now
-              echo "::warning::No synthfide-reviews D1 database. Deployed without reviews."
+              echo "::warning::No synthfide-reviews D1 database (or its mark could not be saved). Deployed without reviews."
             fi
           fi
           npx --yes wrangler@4 deploy 2>&1 | tee /tmp/deploy.log
