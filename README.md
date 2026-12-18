@@ -51,8 +51,8 @@ AI agents now pick and install MCP servers, and soon they will buy services from
 
 - **Public evidence only.** Every check links to the public record behind it: the MCP Registry, the source repository, the package registry or the service's own site.
 - **Fair to every project.** Stars, downloads and brand size never add points. Closed-source hosted servers have their own checks and can earn full marks.
-- **A number only with enough evidence.** A score is published once 80% of the applicable checks are complete. Checks that do not apply are left out of the total.
-- **A clear path to improve.** Each page lists the missing items and the points each one adds, plus a README badge that updates itself.
+- **A number only with enough evidence.** A score is published once the completed checks cover 80% of the applicable points. Checks that do not apply are left out of the total.
+- **A clear path to improve.** Each page lists the missing items and the points each one adds, with the tier medal once the server is scored, and a score card to share where one has been made.
 - **Built for agents.** JSON data for every server and an MCP server (`synthfide-mcp`) that lets an agent search, compare and explain scores before it installs anything.
 
 ### The 12 checks (rules v1.1, 100 points)
@@ -72,7 +72,7 @@ AI agents now pick and install MCP servers, and soon they will buy services from
 | Maintenance | Listed as active, not archived | 5 |
 | Maintenance | Recent maintenance evidence | 10 |
 
-Score = points earned ÷ points of completed, applicable checks × 100. Checks that could not be completed never count against a project; they are shown as pending, and 100 is shown only when every applicable check is verified. Claiming a page, paying for any Synthfide service and adding the badge never change a score.
+Score = points earned ÷ points of completed, applicable checks × 100. Checks that could not be completed never count against a project; they are shown as pending, and 100 is shown only when every applicable check is verified. Claiming a page and paying for any Synthfide service never change a score.
 
 ### Tiers
 
@@ -85,7 +85,7 @@ Score = points earned ÷ points of completed, applicable checks × 100. Checks t
 | Bronze | 60–79 |
 | Starter | 0–59 |
 
-Every scored server also gets a shareable score card. With less than 80% of the checks complete there is no score and no tier yet; the card shows "Score pending". Score cards say: transparency only, not a security certification.
+Scored servers show a tier medal, and a shareable score card where one has been made. Until the completed checks cover 80% of the applicable points there is no score and no tier yet; the card shows "Score pending". Score cards say: transparency only, not a security certification.
 
 ## For AI agents: the MCP server
 
@@ -93,24 +93,29 @@ Every scored server also gets a shareable score card. With less than 80% of the 
 
 ## Roadmap
 
-- **Live:** MCP Transparency Score: a public page, README badge and JSON data for every server in the official MCP Registry.
+- **Live:** MCP Transparency Score: a public page and JSON data for every server in the official MCP Registry; scored servers also show a tier medal, and a shareable score card where one has been made.
 - **Planned:** Verified purchase reviews: reviews that count only after Synthfide independently verifies the payment with the payment provider.
 - **Planned:** Refund commitment history: a public record of refund commitments and whether each one was kept.
 
 ## Early Claim: 500 places
 
-The first 500 owners (GitHub accounts, organizations or domains) to claim an MCP server on Synthfide get an Early Claim label on that server's page and a place on the [First Projects](https://synthfide.com/mcp/early/) list while the claim stays active. One server per owner, and the server must be listed in the official MCP Registry before launch. Claims are verified in the daily scan and never change transparency scores, regular ranking or search order. Opens with the Transparency Score launch.
+The first 500 owners (GitHub accounts, organizations or domains) to claim an MCP server on Synthfide get a numbered Early Claim mark on that server's page and a place on the [Early Claim list](https://synthfide.com/mcp/early/) while the claim stays active. One server per owner, and the server must be listed in the official MCP Registry before launch. Claims are verified at once and never change transparency scores, regular ranking or search order. Open now.
 
 How to claim:
 
-1. Find your server at [synthfide.com/mcp](https://synthfide.com/mcp/) and copy its exact Registry name.
-2. Add `.github/synthfide.json` to the repository listed in your Registry entry (or `https://<your-domain>/.well-known/synthfide.json`) containing `{"servers": ["<Registry name>"]}`. Forks do not count.
-3. The next daily scan verifies it. Your page then shows "Claim verified", and the Early Claim label if a place was still open.
+1. Find your server at [synthfide.com/mcp](https://synthfide.com/mcp/) and open its page.
+2. Tap **Claim with GitHub** (a read-only sign-in), or add one DNS record for a domain. Other ways are listed on the page too.
+3. The claim is verified on the spot. When the server qualifies for Early Claim and places remain, your page shows its Early Claim number.
 
 Or send this to your coding agent:
 
 ```text
-Claim my MCP server on Synthfide (synthfide.com). In this repository, find the server name from server.json or package.json "mcpName" and confirm it with me. Then create .github/synthfide.json containing {"servers": ["<that exact Registry name>"]}. This only works in the repository listed in the official MCP Registry entry, not a fork. Show me the file and ask before you commit or push.
+Claim my MCP server on Synthfide (synthfide.com) for me.
+
+1. Find the server name in server.json or package.json "mcpName" in this repository and confirm it with me.
+2. Call the claim_server tool of the Synthfide MCP server (https://mcp.synthfide.com/mcp) with that name. Without the tool, read https://mcp.synthfide.com/claim/start?name=<name>
+3. Do the first listed step you can finish yourself. Show me any change before you commit or push, and never send any token, key or password to Synthfide.
+4. Verify with claim_server (action "verify", with the same method, plus the gist URL for a gist). Without the tool, POST https://mcp.synthfide.com/claim/verify with JSON such as {"name":"<name>","method":"file"} (method is the one you used: file, dns or gist; add "gist":"<gist URL>" for a gist). Tell me the result it returns.
 ```
 
 Early Claim recognizes early participation only and does not indicate endorsement, security certification, or a higher Transparency Score. Full rules: [mcp-score/README.md](mcp-score/README.md#claim-your-page).

@@ -2,17 +2,9 @@
 
 [English](README.md)
 
-为[官方 MCP Registry](https://registry.modelcontextprotocol.io) 中的每个服务器免费、公开评分，依据 12 项任何人都能核验的检查。只在其他目录（mcp.so、Docker MCP Registry、awesome-mcp-servers）里登记的服务器也一并评分，见下文。每个服务器都有页面 `https://synthfide.com/mcp/s/<名字>/` 和可贴在 README 的徽章。
+为[官方 MCP Registry](https://registry.modelcontextprotocol.io) 中的每个服务器免费、公开评分，依据 12 项任何人都能核验的检查。只在其他目录（mcp.so、Docker MCP Registry、awesome-mcp-servers）里登记的服务器也一并评分，见下文。每个服务器都有页面 `https://synthfide.com/mcp/s/<名字>/`，和 JSON 数据；已出分的服务器还显示等级奖章，已生成分数卡的会一并展示。
 
 本分数衡量可公开核验的项目信息，不是安全审计、背书或可靠性保证。
-
-## 添加徽章
-
-```markdown
-[![Synthfide MCP Transparency Score](https://synthfide.com/mcp/badge/<名字>.svg)](https://synthfide.com/mcp/s/<名字>/)
-```
-
-`<名字>` 是服务器在 Registry 中的名称，例如 `io.github.github/github-mcp-server`。徽章自动更新，贴不贴都不影响分数。
 
 ## 检查项（规则 v1.1）
 
@@ -63,7 +55,7 @@
 - 认领绑定仓库和所有者的 GitHub ID，改名不影响。每次扫描都会逐个服务复查：从文件中删掉该服务，认领立即结束；文件被删除时，间隔至少 20 小时的两次扫描确认缺失后认领结束。真正的所有者随时可以用同样方式重新认领。
 - 认领不影响透明度评分、常规排名或搜索排序，只显示一条链接到该文件的“已核实认领声明”。
 - 认领多少个都不会带来任何好处。真正有意义的是分数，而分数只来自公开证据。
-- 早期认领：最先完成认领的 500 位所有者，可在自己的一个服务器上获得“早期认领”标识并列入名单。每位所有者（GitHub 账号或组织，或一个注册域名）、每个仓库、每个服务器各限一个名额；面向上线时已在 Registry 中的服务器；名额不会重新开放。标识仅纪念早期参与，不影响透明度评分、常规排名或搜索排序。剩余名额和名单：https://synthfide.com/mcp/early/（数据：`/mcp/api/early.json`）。
+- 早期认领：最先完成认领的 500 位所有者，可在自己的一个服务器上获得带编号的早期认领徽记并列入名单。每位所有者（GitHub 账号或组织，或一个注册域名）、每个仓库、每个服务器各限一个名额；面向上线时已在 Registry 中的服务器；名额不会重新开放。标识仅纪念早期参与，不影响透明度评分、常规排名或搜索排序。剩余名额和名单：https://synthfide.com/mcp/early/（数据：`/mcp/api/early.json`）。
 - 可以交给你的编程智能体来做：每个页面都有一段可复制的提示。
 
 ## 官方 Registry 之外的服务器

@@ -819,3 +819,11 @@ class Ledger(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class EvidenceReads(unittest.TestCase):
+    """Profile evidence: status words in both languages; a signature that did not verify says so before its reason."""
+    def test_words(self):
+        self.assertIn('<span lang="zh-CN">已核实</span>', B.evidence_text("verified", "signature"))
+        self.assertIn("签名未通过核验", B.evidence_text("kid not found in JWKS", "signature"))
+        self.assertNotIn("签名未通过核验", B.evidence_text("A2A 1.0", "fields"))

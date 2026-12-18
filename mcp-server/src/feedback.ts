@@ -203,7 +203,7 @@ export function receipt(r: Report, merged: boolean): Note {
   };
   return merged
     ? { en: `Recorded (${id}). Someone reported the same thing today; your report was merged with it. Status: ${STATUS_PAGE}${id}`, zh: `已记录（${id}）。今天已有人报告同一件事，你的反馈已合并。处理状态：${STATUS_PAGE}${id}` }
-    : { en: `Recorded (${id}). Reports are reviewed every day. Status: ${STATUS_PAGE}${id}`, zh: `已记录（${id}）。我们每天处理反馈。处理状态：${STATUS_PAGE}${id}` };
+    : { en: `Recorded (${id}). Status: ${STATUS_PAGE}${id}`, zh: `已记录（${id}）。处理状态：${STATUS_PAGE}${id}` };
 }
 
 export async function submit(store: Store, input: Input, source: Source, now = new Date()): Promise<{ ok: true; ref: string; status: State; merged: boolean; receipt: Note } | { ok: false; error: string }> {

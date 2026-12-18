@@ -137,9 +137,8 @@ def card_html(u, T, escape):
              f"来自先查询再使用的智能体，每个网络只算一份；数字经过取整，每个数字至少代表 {K} 份回报。不是可靠性保证，也永远不计入分数。")
     title = T("Usage reports (30 days)", "使用回报（近 30 天）")
     if not u:
-        body = T(f"Not enough reports yet. Shown once {MIN_SOURCES} independent networks have reported on {MIN_DAYS} different days. "
-                 "Agents report with report_outcome, using the ticket from check_mcp or check_agent.",
-                 f"回报还不够。来自 {MIN_SOURCES} 个独立网络、跨 {MIN_DAYS} 天的回报之后才会展示。智能体用 check_mcp 或 check_agent 返回的 ticket 调用 report_outcome 回报。")
+        body = T(f"Not enough reports yet. Shown once {MIN_SOURCES} independent networks have reported on {MIN_DAYS} different days.",
+                 f"暂无足够样本。收到来自 {MIN_SOURCES} 个独立网络、跨 {MIN_DAYS} 天的回报后展示。")
         return f'<div class="card"><h3>{title}</h3><p class="muted">{body}</p></div>'
     rows = f'{T("Independent networks", "独立网络")}: <b>{int(u["sources_at_least"])}+</b>'
     sh, most = u.get("shares"), u.get("mostly")
