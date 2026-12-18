@@ -12,7 +12,7 @@ import { check as delegationCheck, ERRORS as DELEGATION_ERRORS, rescan, type Dep
 import type { DB } from "./claim.js";
 import { claimRoutes, deps as claimDeps, type ClaimEnv } from "./claimhttp.js";
 import { reviewRoutes, type ReviewEnv } from "./reviewhttp.js";
-import { purge as reviewPurge, purgeHolds } from "./review.js";
+import { purge as reviewPurge } from "./review.js";
 import { start as claimStart, verifyClaim } from "./claim.js";
 import { INTENTS, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
 
@@ -290,7 +290,6 @@ const intentOf = (url: URL) => { const i = url.searchParams.get("intent"); retur
 export async function scheduled(env: Env): Promise<number> {
   const d = delegationDeps(env);
   if (env.REVIEWS && env.REVIEWS_PAUSED !== "1") await reviewPurge(env.REVIEWS).catch(() => 0); // deleted reviews' rows, 30 days on (review.ts)
-  if (env.OUTCOMES) await purgeHolds(env.OUTCOMES as unknown as DB).catch(() => 0); // hides set by hand, 180 days on
   return d ? rescan(d) : 0; // monitored domains re-read about once a day, a batch an hour
 }
 export default { fetch: (req: Request, env: Env, ctx: Ctx) => handle(req, env, ctx), scheduled: (_e: unknown, env: Env, ctx: Ctx) => ctx.waitUntil(scheduled(env)) };

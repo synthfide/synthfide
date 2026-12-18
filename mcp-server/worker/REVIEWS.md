@@ -13,25 +13,25 @@ Reviews have a D1 database of their own, `synthfide-reviews`. Restoring `synthfi
 to an earlier time never touches reviews, so nothing needs to be done for reviews then.
 评价有自己的 D1 数据库 `synthfide-reviews`。把 `synthfide-outcomes`（认领、使用回报）恢复到之前的时间点，完全不会影响评价，这时评价不需要任何操作。
 
-`synthfide-reviews` itself is never restored to an earlier time, because that would bring back reviews their authors
-deleted. If it is ever lost or damaged, it is replaced by a new, empty database:
-`synthfide-reviews` 本身从不恢复到之前的时间点，因为那会让作者删掉的评价重新出现。万一它丢失或损坏，就换成一个新的空数据库：
+`synthfide-reviews` itself is not restored to an earlier time with its content, because that would bring back reviews
+their authors deleted or that were hidden. If it is ever damaged and must be restored:
+`synthfide-reviews` 本身不带内容回退到之前的时间点，因为那会让作者删掉的或被隐藏的评价重新出现。如果它损坏、必须恢复：
 
-1. In `.github/workflows/mcp-worker.yml`, change the reviews database's name (for example `synthfide-reviews` to
-   `synthfide-reviews-2`) and deploy. The workflow creates it, applies `reviews.sql` and binds it; nothing is copied
-   from the old one. / 在部署工作流里把评价库的名字换成新名字并部署：工作流会新建、建表并绑定，旧库的内容一条也不搬。
-2. Delete the old database in the Cloudflare dashboard once the deploy is live.
-   新部署生效后，在 Cloudflare 后台删除旧库。
+1. Add `REVIEWS_PAUSED = "1"` under `[vars]` in `wrangler.toml` and deploy: every review address answers 503 and the
+   card says reviews can't be shown right now. / 在 `wrangler.toml` 的 `[vars]` 加 `REVIEWS_PAUSED = "1"` 并部署。
+2. Restore: `npx wrangler d1 time-travel restore synthfide-reviews --timestamp=<time>`.
+3. Clear every restored review in one statement, which also raises each version so that no request made before can
+   change anything: `npx wrangler d1 execute synthfide-reviews --remote --command "UPDATE reviews SET login = '', rating = NULL, text = NULL, deleted = 1, version = version + 1"`.
+   一条语句清空所有恢复出来的评价，同时提升版本号，之前发出的任何请求都改不了它们。
+4. Remove `REVIEWS_PAUSED` and deploy. Authors can post again; no restored review is ever shown again.
+   去掉 `REVIEWS_PAUSED` 再部署。作者可以重新发布；恢复出来的评价不会再公开。
 
-All reviews start again from empty; authors can post again. Hides set by hand are kept in `synthfide-outcomes`
-(`review_holds`), so a hidden review posted again by the same account is hidden at once. A request made before the
-switch can change nothing in the new database: an edit or a delete names a version that no row there has.
-所有评价从空开始，作者可以重新发布。手动隐藏的记录保存在 `synthfide-outcomes` 的 `review_holds` 里，所以同一账号重新发布的被隐藏评价会立即隐藏。切换前发出的请求改不了新库里的任何东西：修改和删除带的版本号在新库里不存在。
+No copy of the review tables is made outside D1 at any step.
+整个过程不在 D1 之外复制评价数据。
 
 **Hiding a review / 隐藏一条评价**
 
 Reports arrive in the daily feedback digest. To hide one: `POST https://mcp.synthfide.com/review/internal` with
 `Authorization: Bearer <CLAIM_INTERNAL_KEY>` and `{"action": "hide", "subject": "server:<name>", "gh_id": <id>}`
-(`"show"` undoes it). The flag stays through deletes and later edits by the author, and the hold
-(`review_holds` in `synthfide-outcomes`) lasts until it is lifted or for 180 days.
+(`"show"` undoes it). The flag stays through deletes and later edits by the author.
 举报会出现在每日反馈汇总里。隐藏方法见上；隐藏标记在作者删除或修改后仍然有效。
