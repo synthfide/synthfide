@@ -12,7 +12,7 @@
 <link rel="alternate" hreflang="x-default" href="https://synthfide.com/">
 <link rel="alternate" type="text/plain" href="./llms.txt" title="llms.txt">
 <link rel="preload" href="./assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="./assets/site.css">
+<link rel="stylesheet" href="./assets/site.css?v=d4fdbc3645">
 <meta name="theme-color" content="#F6F9FF">
 <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="./assets/favicon-32.png">
@@ -50,7 +50,7 @@
 3. Do the first listed step you can finish yourself. Show me any change before you commit or push, and never send any token, key or password to Synthfide.
 4. Verify with claim_server (action "verify", with the same method, plus the gist URL for a gist). Without the tool, POST https://mcp.synthfide.com/claim/verify with JSON such as {"name":"&lt;name&gt;","method":"&lt;method&gt;"} (&lt;method&gt; is the method of the step you did, as step 2 lists it: file, dns or gist; add "gist":"&lt;gist URL&gt;" for a gist). Tell me the result it returns.</blockquote></div>
 <div class="elinks"><a class="btn p" href="https://synthfide.com/mcp/early/">Early Claim list</a><a class="btn s" href="https://github.com/synthfide/synthfide/blob/main/mcp-score/README.md#claim-your-page">Full rules</a></div><p class="note">Early Claim recognizes early participation only and does not indicate endorsement, security certification, or a higher Transparency Score.</p></section>
-<section id="developers"><div class="eyebrow" aria-hidden="true">04</div><h2>Get started</h2><div class="grid3h"><div class="card"><h3>Find your server</h3><p>Search for your server to see its score, the evidence behind each check and what to add next.</p><a class="btn p" href="./mcp/">Find your server</a></div><div class="card"><h3>Let your AI check first</h3><p>Send one text to your AI assistant. Before it installs a tool or connects to another agent, it checks the score here first.</p><a class="btn s" href="./mcp/use/">Get the text to send</a></div><div class="card"><h3>Follow updates</h3><p>Follow @synthfide on X or watch the GitHub repository for releases.</p><a class="btn s" href="https://x.com/synthfide">Follow @synthfide</a></div></div>
+<section id="developers"><div class="eyebrow" aria-hidden="true">04</div><h2>Get started</h2><div class="grid3h"><div class="card"><h3>Find your server</h3><p>Search for your server to see its score, the evidence behind each check and what to add next.</p><a class="btn p" href="./mcp/">Find your server</a></div><div class="card"><h3>Let your AI check first</h3><p>Send one text to your AI assistant. It asks the assistant to look up the score here before it installs a tool or connects to another agent.</p><a class="btn s" href="./mcp/use/">Get the text to send</a></div><div class="card"><h3>Follow updates</h3><p>Follow @synthfide on X or watch the GitHub repository for releases.</p><a class="btn s" href="https://x.com/synthfide">Follow @synthfide</a></div></div>
 <details class="fold" id="agent"><summary>Send this to your coding agent to get your MCP server ready</summary><p class="lead">Paste this into your coding agent's chat inside your MCP server's repository. It checks your project against the 12 checks and drafts the missing pieces, asking you before it changes anything.</p>
 <div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" aria-controls="agent-prompt" data-done="Copied">Copy</button></div><blockquote id="agent-prompt">Help me get my MCP server ready for the Synthfide MCP Transparency Score (synthfide.com). The score uses 12 checks of public, verifiable project information. GitHub stars, downloads and brand size do not count, and closed-source hosted servers can earn full marks.
 
@@ -111,8 +111,10 @@ function SF_rank(r,raw){var v=raw.trim().toLowerCase(),vn=v.replace(/[^a-z0-9\u4
   nn=n.replace(/[^a-z0-9]/g,""),tn=t.replace(/[^a-z0-9\u4e00-\u9fff]/g,""),ln=last.replace(/[^a-z0-9]/g,"");
   if(!vn)return -1;if(r[0]===raw.trim())return 0;
   var gen=/^(mcp|server|mcp-server)$/.test(last);
-  if(vn.length>=3&&brand&&((brand===vn&&(gen||ln.indexOf(vn)>=0))||(vn.indexOf(brand)===0&&ln.indexOf(vn)>=0)||
-     (brand!==vn&&brand.length-vn.length<=3&&(brand.slice(-vn.length)===vn||brand.indexOf(vn)===0)&&(gen||ln.indexOf(vn)>=0))))return 0.2;  // the brand's own server: com.stripe/mcp, io.github.getsentry/sentry-mcp
+  if(vn.length>=3&&brand){
+    if(brand===vn&&(gen||ln.indexOf(vn)>=0))return 0.2;  // the brand's own server: com.stripe/mcp
+    // a near brand (io.github.getsentry/sentry-mcp) comes next, never level with an exact one: io.github.stripeabc/mcp stays below com.stripe/mcp
+    if((vn.indexOf(brand)===0&&ln.indexOf(vn)>=0)||(brand.length-vn.length<=3&&(brand.slice(-vn.length)===vn||brand.indexOf(vn)===0)&&(gen||ln.indexOf(vn)>=0)))return 0.3}
   if(n===v||last===v||ln===vn)return 0.5;if(tn===vn)return 1;if(brand===vn)return 1.2;
   if(ln.indexOf(vn)===0||tn.indexOf(vn)===0)return 2;if(nn.indexOf(vn)>=0||tn.indexOf(vn)>=0)return 3;return -1}
 // The bold line of a result: the title, or a short name when there is no title or it only repeats the name
@@ -125,6 +127,7 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
   function load(){if(!busy)busy=fetch(root+'mcp/api/index.json').then(function(x){if(!x.ok)throw 0;return x.json()}).then(function(d){data=(d.servers||[]).filter(function(r){return Array.isArray(r)&&typeof r[0]==='string'});return data}).catch(function(e){busy=null;throw e});return busy}
   function esc(x){return String(x).replace(/[&<>"]/g,function(c){return{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]})}
   function show(){var v=q.value.trim();if(v.length<2){ul.hidden=true;ul.innerHTML='';return}
+    if(/github\.com/i.test(v)){ul.innerHTML='<li class="none">Press Enter to look up this GitHub address</li>';ul.hidden=false;return}  // a pasted link is matched by its repository on /mcp/
     load().then(function(d){if(q.value.trim()!==v)return;var h=[];for(var i=0;i<d.length;i++){var k=SF_rank(d[i],v);if(k>=0)h.push([k,d[i]])}
       h.sort(function(a,b){return a[0]-b[0]||(b[1][2]||0)-(a[1][2]||0)});
       ul.innerHTML=h.slice(0,6).map(function(x){var r=x[1];return '<li><a href="'+root+'mcp/s/'+esc(r[0])+'/"><b>'+esc(SF_short(r))+'</b><small>'+esc(r[0])+'</small><span>'+(r[2]==null?'—':r[2])+'</span></a></li>'}).join('')||'<li class="none">No match yet. Press Enter to see all results.</li>';ul.hidden=false},function(){ul.hidden=true})}

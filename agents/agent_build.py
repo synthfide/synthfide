@@ -221,7 +221,7 @@ def index_page(profiles, root, n_hosts):
 <section class="mhero"><div class="tag">{T(f"{len(profiles):,} public A2A agents · {n_hosts:,} sites checked · updated {now}", f"公开 A2A 智能体 {len(profiles):,} 个 · 已检查站点 {n_hosts:,} 个 · 更新于 {now}")}</div>
 <h1>{T("Know your counterparty <em>before your agent acts</em>", "在你的智能体行动之前，<em>先看清对方</em>")}</h1>
 <p class="sub">{T("Every public AI agent we find (A2A agents: AI services that other agents can call) gets a public profile: who runs it, whether it really belongs to its website, and what changed recently. Before your agent connects or shares data, it can look the other one up first.", "我们找到的每个公开 AI 智能体（A2A 智能体，就是能被别的智能体调用的 AI 服务）都有一份公开档案：谁在运营、是否真属于它的网站、最近有没有变化。你的智能体在连接或交出数据之前，可以先查一查对方。")}</p>
-<form class="search asearch" role="search" onsubmit="return false"><label class="qlabel" for="aq">{T("Look up an agent: type its name or website", "查一个智能体：输入它的名称或网站")}</label><input id="aq" type="search" autocomplete="off" placeholder="{escape(ph_en)}" data-ph-zh="{escape(ph_zh)}" aria-label="Look up an agent"><ul class="asug" id="asug" hidden></ul></form>
+<form class="search asearch" role="search" onsubmit="return false"><label class="qlabel" for="aq">{T("Look up an agent: type its name or website", "查一个智能体：输入它的名称或网站")}</label><input id="aq" type="search" autocomplete="off" placeholder="{escape(ph_en)}" data-ph-en="{escape(ph_en)}" data-ph-zh="{escape(ph_zh)}" aria-label="Look up an agent"><ul class="asug" id="asug" hidden></ul></form>
 {f'<p class="qtry">{T("Top rated", "分数最高")}: {chips}</p>' if chips else ''}
 <p class="muted">{T("Run an agent yourself? ", "你自己运营智能体？")}<a href="{root}agents/verify/">{T("Show that it is yours ›", "证明它是你的 ›")}</a></p></section>
 <section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Send this to your agent", "发给你的智能体")}</h2><p class="lead">{T("Paste it into your agent's chat. It will check other agents before it connects or shares data.", "粘贴到智能体的对话框，它会在连接或提供数据前先查一查对方。")}</p></div>
@@ -244,9 +244,11 @@ function show(){{var pages=Math.max(1,Math.ceil(hits.length/N));page=Math.min(pa
   pg.innerHTML='<span>'+T(from+"–"+to+" of "+n,"第 "+from+"–"+to+" 个，共 "+n+" 个")+'</span><span class="pbtn"><button type="button" data-p="-1"'+(page?'':' disabled')+'>'+T("Previous","上一页")+'</button><button type="button" data-p="1"'+(page<pages-1?'':' disabled')+'>'+T("Next","下一页")+'</button></span>'}}
 pg.addEventListener("click",function(e){{var b=e.target.closest("[data-p]");if(!b||b.disabled)return;var d=b.getAttribute("data-p");page+=+d;show();document.getElementById("alist").scrollIntoView({{block:"start"}});var nb=pg.querySelector('[data-p="'+d+'"]');if(nb&&nb.disabled)nb=pg.querySelector("[data-p]:not([disabled])");if(nb)nb.focus({{preventScroll:true}})}});
 document.getElementById("alist").classList.add("paged");
-if(document.documentElement.getAttribute("data-lang")==="zh-CN"&&q.getAttribute("data-ph-zh"))q.placeholder=q.getAttribute("data-ph-zh");
+// the box's hint follows the language switch
+function ph(){{var zh=document.documentElement.getAttribute("data-lang")==="zh-CN";q.placeholder=q.getAttribute(zh?"data-ph-zh":"data-ph-en");q.setAttribute("aria-label",zh?"查一个智能体":"Look up an agent")}}
+new MutationObserver(ph).observe(document.documentElement,{{attributes:true,attributeFilter:["data-lang"]}});ph();
 // typing shows up to 6 matches right under the box; the list below filters too
-q.addEventListener("input",function(){{var v=q.value.trim().toLowerCase().replace(/^https?:\\/\\//,"").replace(/^www\\./,"").replace(/\\/.*$/,"");hits=v?rows.filter(function(r){{return r.getAttribute("data-q").indexOf(v)>=0}}):rows;page=0;show();
+q.addEventListener("input",function(){{var v=q.value.trim().toLowerCase().replace(/^https?:\\/\\//,"").replace(/^www\\./,"").replace(/:443(?=\\/|$)/,"").replace(/\\/\\.well-known\\/agent(-card)?\\.json$/,"").replace(/\\.json$/,"").replace(/\\/+$/,"");hits=v?rows.filter(function(r){{return r.getAttribute("data-q").indexOf(v)>=0}}):rows;page=0;show();
   if(!v){{sug.hidden=true;sug.innerHTML="";return}}
   sug.innerHTML=hits.length?hits.slice(0,6).map(function(r){{var a=r.querySelector("a"),c=r.querySelector("code");return '<li><a href="'+a.getAttribute("href")+'"><b>'+a.innerHTML+'</b><code>'+c.innerHTML+'</code></a></li>'}}).join(""):'<li class="none">'+T("No agent with that name or website yet.","还没有收录这个名称或网站的智能体。")+'</li>';sug.hidden=false}});
 document.addEventListener("click",function(e){{if(!e.target.closest(".asearch"))sug.hidden=true}});show()}})();</script>'''

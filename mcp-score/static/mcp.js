@@ -6,8 +6,10 @@ function SF_rank(r,raw){var v=raw.trim().toLowerCase(),vn=v.replace(/[^a-z0-9\u4
   nn=n.replace(/[^a-z0-9]/g,""),tn=t.replace(/[^a-z0-9\u4e00-\u9fff]/g,""),ln=last.replace(/[^a-z0-9]/g,"");
   if(!vn)return -1;if(r[0]===raw.trim())return 0;
   var gen=/^(mcp|server|mcp-server)$/.test(last);
-  if(vn.length>=3&&brand&&((brand===vn&&(gen||ln.indexOf(vn)>=0))||(vn.indexOf(brand)===0&&ln.indexOf(vn)>=0)||
-     (brand!==vn&&brand.length-vn.length<=3&&(brand.slice(-vn.length)===vn||brand.indexOf(vn)===0)&&(gen||ln.indexOf(vn)>=0))))return 0.2;  // the brand's own server: com.stripe/mcp, io.github.getsentry/sentry-mcp
+  if(vn.length>=3&&brand){
+    if(brand===vn&&(gen||ln.indexOf(vn)>=0))return 0.2;  // the brand's own server: com.stripe/mcp
+    // a near brand (io.github.getsentry/sentry-mcp) comes next, never level with an exact one: io.github.stripeabc/mcp stays below com.stripe/mcp
+    if((vn.indexOf(brand)===0&&ln.indexOf(vn)>=0)||(brand.length-vn.length<=3&&(brand.slice(-vn.length)===vn||brand.indexOf(vn)===0)&&(gen||ln.indexOf(vn)>=0)))return 0.3}
   if(n===v||last===v||ln===vn)return 0.5;if(tn===vn)return 1;if(brand===vn)return 1.2;
   if(ln.indexOf(vn)===0||tn.indexOf(vn)===0)return 2;if(nn.indexOf(vn)>=0||tn.indexOf(vn)>=0)return 3;return -1}
 // The bold line of a result: the title, or a short name when there is no title or it only repeats the name
@@ -42,23 +44,40 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
   // only the GitHub address, or an account with no repository: ask for the whole link instead of reporting "no match"
   function ghPart(s){var m=/^(?:https?:\/\/)?(?:www\.)?github\.com\/?([A-Za-z0-9-]*)\/?$/i.exec(s);return m?m[1].toLowerCase():null}
   var WHOLE=TT("Paste the project's whole GitHub page address, for example https://github.com/github/github-mcp-server, or just type its name","请粘贴项目完整的 GitHub 网址，例如 https://github.com/github/github-mcp-server，或者直接输入名称");
-  function run(){var raw=q.value.trim(),v=raw.toLowerCase(),gh=ghRepo(raw),part=gh?null:ghPart(raw);if(v.length<2){out.innerHTML="";qs.textContent="";return}
+  // a full GitHub link that names no server here directly: the lookup service knows each server's repository
+  function byRepo(raw,d){return fetch(API+"/check?target="+encodeURIComponent(raw)).then(function(x){if(!x.ok)throw new Error(x.status);return x.json()}).then(function(c){
+      var want={};[c&&c.name].concat(((c&&c.candidates)||[]).map(function(x){return x&&x.name})).forEach(function(n){if(typeof n==="string")want[n]=1});
+      return d.filter(function(r){return want[r[0]]}).map(function(r){return [0,r]})},function(){return []})}
+  var seq=0,API=window.SF_CLAIM||"https://mcp.synthfide.com";
+  function run(){var raw=q.value.trim(),v=raw.toLowerCase(),gh=ghRepo(raw),part=gh?null:ghPart(raw),my=++seq;if(v.length<2){out.innerHTML="";qs.textContent="";return}
     if(part===""){out.innerHTML="";qs.innerHTML=WHOLE;return}
     load().then(function(d){var hits=[];for(var i=0;i<d.length;i++){var r=d[i],n=r[0].toLowerCase(),t=r[1].toLowerCase(),k=-1;
       if(part){if(n.indexOf("io.github."+part+"/")===0||n.indexOf("github.com/"+part+"/")===0)hits.push([1,r]);continue}
-      if(gh){if(n==="io.github."+gh[0]+"/"+gh[1]||n==="github.com/"+gh[0]+"/"+gh[1])k=0;else if(n.split("/").pop()===gh[1]&&n.indexOf(gh[0])>=0)k=1;else if(n.split("/").pop()===gh[1])k=2.5;if(k>=0)hits.push([k,r]);continue}
+      // a pasted link matches only servers of that same account, never another account's project with the same name
+      if(gh){if(n==="io.github."+gh[0]+"/"+gh[1]||n==="github.com/"+gh[0]+"/"+gh[1])k=0;else if((n.indexOf("io.github."+gh[0]+"/")===0||n.indexOf("github.com/"+gh[0]+"/")===0)&&n.split("/").pop()===gh[1])k=1;if(k>=0)hits.push([k,r]);continue}
       k=SF_rank(r,raw);if(k>=0)hits.push([k,r])}
+      return gh&&!hits.length?byRepo(raw,d):hits}).then(function(hits){if(my!==seq)return;  // an answer for what is no longer in the box is dropped
       hits.sort(function(a,b){return a[0]-b[0]||(b[1][2]||0)-(a[1][2]||0)});var total=hits.length;hits=hits.slice(0,20).map(function(h){return h[1]});
       out.innerHTML=hits.map(function(r){return '<li><a href="s/'+r[0]+'/"><span>'+esc(SF_short(r))+'<small>'+esc(r[0])+'</small></span><b class="sc" style="color:'+color(r[2])+'">'+(r[2]==null?"—":r[2])+'</b></a></li>'}).join("");
       qs.innerHTML=(total?TT(total+(total>20?" found, showing the first 20":" found"),"找到 "+total+" 个"+(total>20?"，显示前 20 个":"")):TT("No match","没有找到"))+(part?" · "+WHOLE:"");if(!total&&!part&&window.SF_fbNoMatch)window.SF_fbNoMatch(raw,qs)},
-    function(){out.innerHTML="";qs.innerHTML=TT("Search did not load. Type again to try once more.","搜索没有加载成功，再输入一次即可重试。")})}
-  var t;q.addEventListener("input",function(){clearTimeout(t);t=setTimeout(run,120)});q.addEventListener("focus",function(){load().catch(function(){})});
+    function(){if(my!==seq)return;out.innerHTML="";qs.innerHTML=TT("Search did not load. Type again to try once more.","搜索没有加载成功，再输入一次即可重试。")})}
+  var t;q.addEventListener("input",function(){clearTimeout(t);++seq;t=setTimeout(run,120)});q.addEventListener("focus",function(){load().catch(function(){})});
   var pre=new URLSearchParams(location.search).get("q");if(pre){q.value=pre.slice(0,200);run()}
   document.querySelectorAll(".qtry a").forEach(function(a){a.addEventListener("click",function(e){var x=new URL(a.href).searchParams.get("q");if(!x)return;e.preventDefault();q.value=x;run();q.focus()})});  // from the search box on other pages
 })();
 (function(){
   var sec=document.querySelector(".srv");if(!sec)return;
-  fetch(sec.getAttribute("data-api")).then(function(x){return x.json()}).then(render);
+  // the details come from the JSON; if it does not load, say so, offer a retry, and keep the claim card usable
+  function TL(en,zh){return '<span lang="en">'+en+'</span><span lang="zh-CN">'+zh+'</span>'}
+  function go(){fetch(sec.getAttribute("data-api")).then(function(x){if(!x.ok)throw new Error(x.status);return x.json()}).then(render).catch(fail)}
+  function fail(){var c=document.getElementById("checks");if(!c)return;
+    c.innerHTML='<div class="loadfail"><p>'+TL("The check details did not load.","检查详情没有加载出来。")+'</p><button type="button" class="sharebtn" data-retry>'+TL("Try again","重试")+'</button></div>';
+    c.querySelector("[data-retry]").addEventListener("click",function(){c.innerHTML="";go()});
+    var host=sec.querySelector(".hrest"),gl=sec.querySelector('.links a[href*="github.com"]');
+    if(host&&!document.getElementById("claim")&&!sec.querySelector(".claimed-chip,.listed")&&window.SF_claim){
+      host.insertAdjacentHTML("beforeend",'<div class="card claimband" id="claim"><h3 id="claimh">'+TL("Is this your server? Claim it","这是你的服务器？认领它")+'</h3><div id="claimbox"></div></div>');
+      window.SF_claim(document.getElementById("claimbox"),{name:sec.getAttribute("data-name"),repository:gl?gl.href:""})}}
+  go();
   function render(r){var R=window.SF_RULES,root=sec.getAttribute("data-root");
   function T(en,zh){return '<span lang="en">'+en+'</span><span lang="zh-CN">'+zh+'</span>'}
   var esc=window.SF_esc,copy=window.SF_copy;
@@ -89,15 +108,16 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
     tips='<div class="card tips"><h3>'+T("Raise the score","提高分数")+'</h3><ul>'+r.tips.slice(0,5).map(function(t){return '<li><b>+'+t.gain+'</b><span>'+T(esc(t.en),esc(t.zh))+'</span></li>'}).join("")+'</ul><p class="pot"><span>'+T("Reachable score","可达分数")+'</span><b>'+pot+'</b></p><p class="muted">'+T("After you publish a new version to the MCP Registry, the next daily scan re-checks your server first.","在 MCP Registry 发布新版本后，下一次每日扫描会优先重新检查你的服务器。")+'</p></div>'}
   var report=R.issues+"?title="+encodeURIComponent("Claim: "+r.name)+"&labels=mcp-score&body="+encodeURIComponent("Server: "+r.name+"\nWhat looks wrong: ");
   // unclaimed: the claim card sits right under the four group scores, nothing to scroll to
-  var band=!r.claim&&!r.listed_in&&document.querySelector(".srv .hrest");
-  var claim='<div class="card'+(band?' claimband':'')+'" id="claim"><h3 id="claimh">'+(r.claim?T("Claimed","已认领"):T("Is this your server? Claim it","这是你的服务器？认领它"))+'</h3><div id="claimbox"></div>'+
+  // the live claim status then decides: unclaimed keeps it here, claimed removes it (the chip and the mark say so)
+  var band=!r.listed_in&&document.querySelector(".srv .hrest");
+  var claim='<div class="card'+(band?' claimband':'')+'" id="claim"'+(band&&r.claim?' hidden':'')+'><h3 id="claimh">'+(r.claim?T("Claimed","已认领"):T("Is this your server? Claim it","这是你的服务器？认领它"))+'</h3><div id="claimbox"></div>'+
     (band?'':'<p class="muted fine">'+T("Claiming does not affect the score, ranking or search order. A claim looks wrong? <a href=\""+esc(report)+"\" rel=\"noopener\">Open an issue</a>.","认领不影响评分、排名或搜索排序。认领有误？<a href=\""+esc(report)+"\" rel=\"noopener\">提交 issue</a>。")+'</p>')+'</div>';
   var url=R.site+"/mcp/s/"+r.name+"/",tw="https://x.com/intent/post?url="+encodeURIComponent(url),li="https://www.linkedin.com/sharing/share-offsite/?url="+encodeURIComponent(url);
   var share=r.score==null?"":'<div class="card share"><h3>'+T("Share this score","分享这个分数")+'</h3>'+(r.card?'<p>'+T("The preview is the score card with the tier medal.","分享时的预览图是带等级奖章的分数卡片。")+'</p><img class="scard" lang="en" src="'+esc(r.card.en)+'" alt="Score card" width="1200" height="630" loading="lazy"><img class="scard" lang="zh-CN" src="'+esc(r.card.zh)+'" alt="分数卡片" width="1200" height="630" loading="lazy">':'')+'<div class="row3"><button type="button" class="sharebtn" data-share-copy>'+T("Copy link","复制链接")+'</button><a class="sharebtn" href="'+esc(tw)+'" rel="noopener" target="_blank">X</a><a class="sharebtn" href="'+esc(li)+'" rel="noopener" target="_blank">LinkedIn</a></div></div>';
   // an owner who has claimed comes back for what to improve; a visitor sees the claim entry first
   document.querySelectorAll(".srv .toclaim").forEach(function(a){a.remove()});
   if(band){var old=document.getElementById("claim");if(old)old.remove();band.insertAdjacentHTML("beforeend",claim);document.getElementById("side").innerHTML=tips+share}
-  else document.getElementById("side").innerHTML=r.claim?tips+claim+share:claim+tips+share;
+  else document.getElementById("side").innerHTML=claim+tips+share;
   var sc=document.querySelector("[data-share-copy]");if(sc)sc.addEventListener("click",function(){copy(url,sc)});
   if(r.listed_in){var cb=document.getElementById("claimbox");if(cb)cb.innerHTML='<p>'+T("Claiming opens once this server is published to the official MCP Registry. It then shows here right away.","这个服务器发布到官方 MCP Registry 后即可认领，认领当场生效。")+'</p>'}
   else if(window.SF_claim)window.SF_claim(document.getElementById("claimbox"),r);
@@ -127,14 +147,20 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
         if(b){b.nextElementSibling&&b.nextElementSibling.classList.contains("early-note")&&b.nextElementSibling.remove();b.outerHTML=html}else hid.insertAdjacentHTML("beforeend",html)}
       else if(b){var n=b.nextElementSibling;if(n&&n.classList.contains("early-note"))n.remove();b.remove()}}
     function sec_root(){var s=document.querySelector(".srv");return s?s.getAttribute("data-root"):"/"}
-    function draw(st,extra){mark(st);
+    // where the card stands: under the group scores while unclaimed; once claimed it goes, unless the claim was verified on this visit
+    function place(st,fresh){var c=document.getElementById("claim"),host=document.querySelector(".srv .hrest"),s=document.querySelector(".srv");
+      if(s)s.setAttribute("data-claim-ready","1");if(!c)return;
+      if(st&&st.claimed&&!fresh){c.remove();return}
+      if(host&&c.parentNode!==host){var f=c.querySelector(".fine");if(f)f.remove();host.appendChild(c);c.classList.add("claimband")}
+      c.hidden=false}
+    function draw(st,extra,fresh){mark(st);place(st,fresh);
       if(st&&st.claimed){box.innerHTML=extra&&extra.indexOf("claimok")>0?extra:(extra||"")+done(st);return}
       var left=st&&st.remaining>0&&st.early_eligible===true?+st.remaining:0;  // places left, only where this server can still win one
       // one sentence, one button; the agent prompt and the other ways stay folded below
       var h=(extra||"")+'<div class="cl-row"><div class="cl-txt"><p>'+T("Takes effect right away. It does not change the score or ranking.","认领后当场生效，不影响分数和排名。")+'</p>'+(left?'<div class="slots"><span>'+T(left+" of 500 Early Claim places left","早期认领名额还剩 "+left+" / 500 个")+'</span><span class="sb"><i style="width:'+Math.round(left/5)+'%"></i></span></div>':'')+'</div><div class="cl-act">';
       if(gh)h+='<a class="btn" href="'+API+'/claim/github/login?name='+encodeURIComponent(name)+'" rel="nofollow">'+T("Claim with GitHub","用 GitHub 认领")+'</a><small>'+T("Read-only sign-in. Nothing is written to your account.","只读登录，不会改动你账户里的任何东西。")+'</small>';
       else h+='<button class="btn" type="button" data-claim="dns">'+T("Claim with your domain","用域名认领")+'</button>';
-      h+='</div></div><div id="claimsteps"></div><div class="cl-more"><details><summary>'+T("Let your agent do it","让智能体来认领")+'</summary><p class="muted">'+T("Send this to your coding agent (Claude Code, Cursor, Codex…). It claims the server and tells you the result.","发给你的编程智能体（Claude Code、Cursor、Codex 等），它会完成认领并把结果告诉你。")+'</p><pre id="ca-en" lang="en">'+esc(prompt(name,"en"))+'</pre><pre id="ca-zh-CN" lang="zh-CN">'+esc(prompt(name,"zh"))+'</pre><button class="copy" type="button" data-copy-lang="ca">'+T("Copy","复制")+'</button></details>'+
+      h+='</div></div><div id="claimsteps"></div><div class="cl-more"><details><summary>'+T("Let your agent do it","让智能体来认领")+'</summary><p class="muted">'+T("Send this to your coding agent (Claude Code, Cursor, Codex…). The text asks it to claim the server and tell you the result.","发给你的编程智能体（Claude Code、Cursor、Codex 等）。这段话会请它完成认领，并把结果告诉你。")+'</p><pre id="ca-en" lang="en">'+esc(prompt(name,"en"))+'</pre><pre id="ca-zh-CN" lang="zh-CN">'+esc(prompt(name,"zh"))+'</pre><button class="copy" type="button" data-copy-lang="ca">'+T("Copy","复制")+'</button></details>'+
         '<button class="linkbtn" type="button" data-claim="more">'+T("Other ways to claim","其他认领方式")+'</button></div>';
       box.innerHTML=h;
       box.querySelectorAll("[data-copy-lang]").forEach(function(b){b.addEventListener("click",function(){copy(document.getElementById(b.getAttribute("data-copy-lang")+"-"+document.documentElement.getAttribute("data-lang")).textContent,b)})});
@@ -154,7 +180,7 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
           b.disabled=true;o.textContent="…";
           fetch(API+"/claim/verify",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({name:name,method:b.getAttribute("data-verify"),gist:g?g.value.trim():undefined,source:"web"})})
             .then(function(x){return x.json()}).then(function(v){b.disabled=false;
-              if(v.claim_status==="verified"){draw({claimed:true,early_no:v.early_no||null});return}
+              if(v.claim_status==="verified"){draw({claimed:true,early_no:v.early_no||null},"",true);return}
               o.innerHTML=v.note?N(v.note):esc(v.error||"")},function(){b.disabled=false;o.innerHTML=T("Not sent. Please try again in a minute.","没有发出，请过一分钟再试。")})})})
       },function(){out.innerHTML='<p>'+T("Not reachable right now. Please try again in a minute.","暂时连不上，请过一分钟再试。")+'</p>'})}
     var first=res?get("/claim/result?r="+encodeURIComponent(res)).then(function(x){
@@ -163,7 +189,7 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
         if(!x||x.n!==name)return;  // a result signed for another server says nothing about this one
         if(x.s==="verified"){ok={claimed:true,early_no:x.early_no||null};return}
         msg=x&&x.note?'<p class="claimres">'+N(x.note)+'</p>':x&&msgs[x.s]?'<p class="claimres">'+msgs[x.s]+'</p>':""},function(){}):Promise.resolve();
-    first.then(function(){return get("/claim/status?name="+encodeURIComponent(name))}).then(function(st){draw(ok||st,msg)},function(){draw(ok||{claimed:!!r.claim,early_no:r.early_claim?r.early_no:null},msg)})};  // live status unreachable: keep what the daily data says
+    first.then(function(){return get("/claim/status?name="+encodeURIComponent(name))}).then(function(st){draw(ok||st,msg,!!ok)},function(){draw(ok||{claimed:!!r.claim,early_no:r.early_claim?r.early_no:null},msg,!!ok)})};  // live status unreachable: keep what the daily data says
 })();
 // Feedback: one tap, in place, no pop-ups. Reports go to the same store agents use; the reference is kept only in this
 // browser so that the result can be shown in place on a later visit. No sign-in, no cookies, no e-mail.

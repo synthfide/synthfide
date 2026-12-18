@@ -37,11 +37,28 @@ def main_nav(root):
     return "".join(f'<a href="{u if u.startswith("http") else root + u}">{T(en, zh)}</a>' for u, en, zh in NAV)
 
 
+_REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+_SERVED = {"assets/site.css": "assets/site.css", "mcp/mcp.css": "mcp-score/static/mcp.css", "mcp/mcp.js": "mcp-score/static/mcp.js",
+           "agents/agents.css": "agents/agents.css"}
+
+
+@functools.lru_cache(maxsize=None)
+def ver(served):
+    """A short fingerprint of a style or script file, added to its address so a page never pairs with an older copy."""
+    import hashlib
+    src = _SERVED.get(served)
+    try:
+        with open(os.path.join(_REPO, src), "rb") as f:
+            return served + "?v=" + hashlib.sha256(f.read()).hexdigest()[:10]
+    except (TypeError, OSError):
+        return served
+
+
 def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None, css=(), head=""):
     """The site's page frame. foot and css let other sections (synthfide.com/agents) share it."""
     nav = nav or main_nav(root)
     foot = foot or f'{T("Based on publicly verifiable project information from the official MCP Registry, GitHub, npm, PyPI and GHCR. Servers outside the Registry are discovered via mcp.so, the Docker MCP Registry and awesome-mcp-servers. This score is not a security audit, endorsement or guarantee of reliability.", "依据官方 MCP Registry、GitHub、npm、PyPI、GHCR 上可公开核验的项目信息。官方 Registry 之外的服务器发现自 mcp.so、Docker MCP Registry 和 awesome-mcp-servers。本分数不是安全审计、背书或可靠性保证。")} · <a href="{root}mcp/#how">{T("Rules", "规则")} v{S.RULES_VERSION}</a>'
-    extra = "".join(f'\n<link rel="stylesheet" href="{root}{c}">' for c in css)
+    extra = "".join(f'\n<link rel="stylesheet" href="{root}{ver(c)}">' for c in css)
     return f'''<!DOCTYPE html>
 <html lang="en" data-lang="en">
 <head>
@@ -50,8 +67,8 @@ def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None,
 <title>{escape(title)}</title>
 <meta name="description" content="{escape(desc)}">
 <link rel="canonical" href="{escape(canonical)}">
-<link rel="stylesheet" href="{root}assets/site.css">
-<link rel="stylesheet" href="{root}mcp/mcp.css">{extra}
+<link rel="stylesheet" href="{root}{ver("assets/site.css")}">
+<link rel="stylesheet" href="{root}{ver("mcp/mcp.css")}">{extra}
 <link rel="icon" type="image/svg+xml" href="{root}assets/favicon.svg">{head}
 <meta name="theme-color" content="#F6F9FF">
 <meta property="og:title" content="{escape(title)}">
@@ -71,7 +88,7 @@ def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None,
 </main>
 <footer class="mfoot">{foot} · <button type="button" class="fblink" data-fb-open>{T("Feedback", "反馈")}</button></footer>
 </div>
-<script src="{root}mcp/mcp.js"></script>
+<script src="{root}{ver("mcp/mcp.js")}"></script>
 </body>
 </html>
 '''
@@ -346,14 +363,14 @@ AGENT_PROMPT_ZH = """安装 MCP 服务器之前，先帮我查一下它的公开
 
 
 USE_PROMPT_EN = """From now on, before you install, add or upgrade an MCP server, or connect to or share data with another AI agent, check it with Synthfide first. It is free and needs no sign-up.
-- MCP server: open https://mcp.synthfide.com/check?target=<its name, install command, package or web address> and tell me the "summary".
-- AI agent: open https://synthfide.com/agents/api/<its domain>.json and tell me what it shows.
-Send only the name or address, never keys, tokens or passwords. If the score is low or the result is unclear, ask me before you go on.
+- MCP server: URL-encode its name, install command, package or web address, then open https://mcp.synthfide.com/check?target=<the encoded text> and tell me the "summary".
+- AI agent: add the Synthfide MCP server (https://mcp.synthfide.com/mcp) to your tools, then call check_agent with the other agent's full card address.
+Send only the name or address, never keys, tokens or passwords. If the score is low, the result is unclear or you cannot check, ask me before you go on.
 Please remember this as a standing rule."""
 USE_PROMPT_ZH = """从现在开始，你每次安装、添加或升级 MCP 服务器，或者连接别的 AI 智能体、给它数据之前，都先用 Synthfide 查一下。免费，不用注册。
-- MCP 服务器：打开 https://mcp.synthfide.com/check?target=<它的名称、安装命令、包名或网址>&lang=zh ，把 "summary" 告诉我。
-- AI 智能体：打开 https://synthfide.com/agents/api/<它的域名>.json ，把查到的情况告诉我。
-只发名称或网址，不要发任何密钥、令牌或密码。分数低或结果不清楚时，先问我再继续。
+- MCP 服务器：把它的名称、安装命令、包名或网址做 URL 编码，再打开 https://mcp.synthfide.com/check?target=<编码后的内容>&lang=zh ，把 "summary" 告诉我。
+- AI 智能体：把 Synthfide MCP 服务器（https://mcp.synthfide.com/mcp）加到你的工具里，再用 check_agent 工具，传入对方完整的卡片网址。
+只发名称或网址，不要带任何密钥、令牌或密码。分数低、结果不清楚或者查不了时，先问我再继续。
 请把这条记下来，以后一直照做。"""
 
 
@@ -362,12 +379,12 @@ def use_page(root):
     body = f'''
 <section class="usepage">
 <h1>{T("Let your AI check first", "让你的 AI 先查再装")}</h1>
-<p class="lead2">{T("Send the text below to your AI assistant (Claude, ChatGPT, Cursor…). From then on, before it installs a tool or connects to another AI agent, it looks up the score here and asks you when something looks off.", "把下面这段话发给你的 AI 助手（Claude、ChatGPT、Cursor 等）。以后它安装工具或连接别的 AI 智能体之前，会先来这里查分数，有问题先问你。")}</p>
+<p class="lead2">{T("Send the text below to your AI assistant (Claude, ChatGPT, Cursor…). It asks your assistant to look up the score here before installing a tool or connecting to another AI agent, and to ask you when something looks off. Your assistant needs internet access for this.", "把下面这段话发给你的 AI 助手（Claude、ChatGPT、Cursor 等）。这段话请它在安装工具或连接别的 AI 智能体之前，先来这里查分数，有问题先问你。你的 AI 助手需要能上网。")}</p>
 <div class="prompt"><div class="bar"><b>{T("Text to send", "要发的话")}</b><button class="copy" type="button" data-copy-lang="use-prompt">{T("Copy", "复制")}</button></div><blockquote id="use-prompt-en" lang="en">{escape(USE_PROMPT_EN)}</blockquote><blockquote id="use-prompt-zh-CN" lang="zh-CN">{escape(USE_PROMPT_ZH)}</blockquote></div>
 <ol class="steps">
 <li>{T("Tap Copy.", "点“复制”。")}</li>
 <li>{T("Paste it into a chat with your AI assistant and send it.", "粘贴到 AI 助手的对话框，发出去。")}</li>
-<li>{T("Next time it is about to install something, it tells you the score first.", "以后它要装东西之前，会先告诉你分数。")}</li>
+<li>{T("When it is about to install something, the text reminds it to check the score first and tell you. If it says it cannot check, it most likely has no internet access.", "之后它要装东西时，这段话会提醒它先查分数、告诉你结果。如果它说查不了，通常是它不能上网。")}</li>
 </ol>
 <p class="muted">{T("Building your own tools? ", "自己做开发？")}<a href="https://github.com/synthfide/synthfide#readme" rel="noopener">{T("API and MCP server details ›", "接口和 MCP 服务器说明 ›")}</a></p>
 </section>'''
@@ -400,7 +417,7 @@ def early_page(e, root):
 <li>{T("It is checked on the spot. When the server qualifies for Early Claim and places remain, the gold mark and its number appear.", "当场核验。符合早期认领条件且仍有名额时，页面显示金色标识和认领编号。")}</li>
 </ol>
 <p class="elig">{T("Who can get a place: servers already listed when the Transparency Score launched, one place per owner (one GitHub account or organisation, or one website domain).", "谁能领：透明度分上线时就已收录的服务器，每位项目方（一个 GitHub 账号或组织，或一个网站域名）一个名额。")}</p>
-<p>{T("Want your AI to do it? On your server's page, open “Let your agent do it”, copy the text and send it to your AI coding assistant. It finishes the claim and tells you the result.", "想让 AI 帮你领？在服务器页面展开“让智能体来认领”，复制那段话发给你的 AI 编程助手，它会完成认领并告诉你结果。")}</p>'''
+<p>{T("Want your AI to do it? On your server's page, open “Let your agent do it”, copy the text and send it to your AI coding assistant. The text asks it to finish the claim and tell you the result.", "想让 AI 帮你领？在服务器页面展开“让智能体来认领”，复制那段话发给你的 AI 编程助手。这段话会请它完成认领，并把结果告诉你。")}</p>'''
     body = f'''
 <section class="early-page">
 <div class="crumbs"><a href="{root}mcp/">{T("MCP Transparency Score", "MCP 透明度分")}</a> / {T("Early Claim", "早期认领")}</div>
@@ -443,9 +460,13 @@ POPULAR = (("io.github.github/github-mcp-server", "GitHub"), ("com.stripe/mcp", 
            ("com.cloudflare.mcp/mcp", "Cloudflare"), ("io.github.getsentry/sentry-mcp", "Sentry"))  # shown before anything is typed; the same list as site/build.py
 
 def gh_owner(r):
-    """The GitHub account behind a server, for its picture: the io.github namespace, else the owner in its GitHub repository link."""
-    m = re.match(r"io\.github\.([A-Za-z0-9-]{1,39})/", r["name"]) or re.match(r"https?://(?:www\.)?github\.com/([A-Za-z0-9-]{1,39})(?:/|$)", r.get("repository") or "")
-    return m.group(1) if m else None
+    """The GitHub account whose picture may stand for this server: a verified io.github namespace, or a repository owner the ownership check confirmed."""
+    m = re.match(r"io\.github\.([A-Za-z0-9-]{1,39})/", r["name"])  # the Registry verified this namespace
+    if m:
+        return m.group(1)
+    # a repository link alone can name anyone's account: use it only when the ownership check tied it to this entry
+    m = re.match(r"https?://(?:www\.)?github\.com/([A-Za-z0-9-]{1,39})(?:/|$)", r.get("repository") or "")
+    return m.group(1) if m and (r.get("status") or {}).get("ownership") == "pass" else None
 
 
 def short_title(r):

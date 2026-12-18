@@ -281,3 +281,5 @@ aside .sharebtn{color:var(--ink)}
 .srvgrid{grid-template-columns:minmax(0,1fr) 380px;column-gap:48px}
 .srvgrid .medal{height:300px}.srvgrid .medal img{width:216px;height:216px;top:8px}
 @media(max-width:900px){.srvgrid .medal{height:290px}}
+#claim[hidden]{display:none}
+.loadfail{padding:20px 22px;border:1px solid #F2DC9A;background:#FFF8E6;border-radius:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.loadfail p{margin:0}

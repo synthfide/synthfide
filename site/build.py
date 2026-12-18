@@ -14,7 +14,7 @@ T = {
   ogdesc='The reputation network for AI agents and services. First: a free transparency check for MCP servers.',
   locale='en_US', home='Synthfide home',
   nav=[('mcp/','MCP scores'),('agents/','A2A agents'),('mcp/report/','Report'),('mcp/early/','Early Claim'),('mcp/use/','Use with your AI')], menu='Menu',
-  tag='MCP Transparency Score · Live', search='e.g. Stripe, Notion, GitHub', slabel='Check an MCP server: type its name', stry='Popular', snone='No match yet. Press Enter to see all results.',
+  tag='MCP Transparency Score · Live', search='e.g. Stripe, Notion, GitHub', slabel='Check an MCP server: type its name', stry='Popular', sgh='Press Enter to look up this GitHub address', snone='No match yet. Press Enter to see all results.',
   mission='So AI agents everywhere can work together with confidence.',
   h1='Trust, <em>synthesized</em> for machines.',
   sub='Synthfide is building the reputation network for AI agents and the services they use. First up: a free transparency check for MCP servers, built only from public, verifiable information.',
@@ -50,7 +50,7 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
   ],
   s4_eyebrow='04', s4_h='Get started', rules=('mcp/#how','See the full scoring rules v1.1 ›'),
   m_cards=[('Find your server','Search for your server to see its score, the evidence behind each check and what to add next.','mcp/','Find your server'),
-           ('Let your AI check first','Send one text to your AI assistant. Before it installs a tool or connects to another agent, it checks the score here first.','mcp/use/','Get the text to send'),
+           ('Let your AI check first','Send one text to your AI assistant. It asks the assistant to look up the score here before it installs a tool or connects to another agent.','mcp/use/','Get the text to send'),
            ('Follow updates','Follow @synthfide on X or watch the GitHub repository for releases.','https://x.com/synthfide','Follow @synthfide')],
   foot='The Transparency Score measures public, verifiable project information. It is not a security audit, endorsement or guarantee of reliability.',
  ),
@@ -60,7 +60,7 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
   ogdesc='面向 AI 智能体与服务的信誉网络。第一步：免费的 MCP 服务器透明度查询。',
   locale='zh_CN', home='Synthfide 首页',
   nav=[('mcp/','MCP 透明度分'),('agents/','A2A 智能体'),('mcp/report/','生态报告'),('mcp/early/','早期认领'),('mcp/use/','让你的 AI 来查')], menu='菜单',
-  tag='MCP 透明度分 · 已上线', search='例如 Stripe、Notion、GitHub', slabel='查一个 MCP 服务器：输入它的名称', stry='热门', snone='没有找到。按回车查看全部结果。',
+  tag='MCP 透明度分 · 已上线', search='例如 Stripe、Notion、GitHub', slabel='查一个 MCP 服务器：输入它的名称', stry='热门', sgh='按回车键查找这个 GitHub 网址', snone='没有找到。按回车查看全部结果。',
   mission='让全球的智能体都能够放心合作。',
   h1='信任，<br><em>为机器而生</em>。',
   sub='Synthfide 正在打造面向 AI 智能体与服务的信誉网络。第一步：免费的 MCP 服务器透明度查询，完全基于公开、可核验的信息。',
@@ -96,7 +96,7 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
   ],
   s4_eyebrow='04', s4_h='开始使用', rules=('mcp/#how','查看完整评分规则 v1.1 ›'),
   m_cards=[('找到你的服务器','搜索你的服务器，查看分数、每项检查的证据，以及接下来可以补什么。','mcp/','查找你的服务器'),
-           ('让你的 AI 先查一查','给你的 AI 助手发一段话，以后它装工具或连接别的智能体之前，会先来这里查分数。','mcp/use/','拿到要发的话'),
+           ('让你的 AI 先查一查','给你的 AI 助手发一段话，请它在装工具或连接别的智能体之前，先来这里查分数。','mcp/use/','拿到要发的话'),
            ('关注更新','在 X 上关注 @synthfide，或在 GitHub 上关注仓库的 Releases。','https://x.com/synthfide','关注 @synthfide')],
   foot='透明度分衡量的是公开、可核验的项目信息，不是安全审计、背书或可靠性保证。',
  ),
@@ -125,6 +125,9 @@ def early(t):
 
 TIERS = {'en': {'h': 'Six tiers', 'p': 'Every scored server gets a tier and medal, and a shareable score card where one has been made. Diamond needs 100 on every daily record for 30 days in a row under the same rules version. Until the completed checks cover 80% of the applicable points there is no score and no tier yet; the card shows "Score pending".', 'tiers': [('Diamond', '100 for 30 days in a row'), ('Platinum', '98–100'), ('Gold', '90–97'), ('Silver', '80–89'), ('Bronze', '60–79'), ('Starter', '0–59')]}, 'zh': {'h': '六个等级', 'p': '每个已出分的服务器都有等级和奖章，已生成分数卡的可直接分享。钻石要求在同一规则版本下连续 30 天每天都是 100 分。已完成的检查覆盖适用总分不到 80% 时暂不出分、不定级，卡片显示“分数待定”。', 'tiers': [('钻石', '连续 30 天 100 分'), ('铂金', '98–100'), ('黄金', '90–97'), ('白银', '80–89'), ('青铜', '60–79'), ('起步', '0–59')]}}
 
+import hashlib
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "site.css"), "rb") as _f:
+    CSSV = hashlib.sha256(_f.read()).hexdigest()[:10]  # the address changes with the file, so a page never pairs with an older copy
 _JS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mcp-score", "static", "mcp.js"), encoding="utf-8").read()
 RANK = _JS[_JS.index("/*rank:start*/"):_JS.index("/*rank:end*/")]  # one ranking for both search boxes
 
@@ -165,7 +168,7 @@ def page(k):
 <link rel="alternate" hreflang="x-default" href="https://synthfide.com/">
 <link rel="alternate" type="text/plain" href="{r}llms.txt" title="llms.txt">
 <link rel="preload" href="{r}assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="{r}assets/site.css">
+<link rel="stylesheet" href="{r}assets/site.css?v={CSSV}">
 <meta name="theme-color" content="#F6F9FF">
 <link rel="icon" type="image/svg+xml" href="{r}assets/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="{r}assets/favicon-32.png">
@@ -235,6 +238,7 @@ a.addEventListener('click',function(){{if(a.nextElementSibling&&a.nextElementSib
   function load(){{if(!busy)busy=fetch(root+'mcp/api/index.json').then(function(x){{if(!x.ok)throw 0;return x.json()}}).then(function(d){{data=(d.servers||[]).filter(function(r){{return Array.isArray(r)&&typeof r[0]==='string'}});return data}}).catch(function(e){{busy=null;throw e}});return busy}}
   function esc(x){{return String(x).replace(/[&<>"]/g,function(c){{return{{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}}[c]}})}}
   function show(){{var v=q.value.trim();if(v.length<2){{ul.hidden=true;ul.innerHTML='';return}}
+    if(/github\\.com/i.test(v)){{ul.innerHTML='<li class="none">{t['sgh']}</li>';ul.hidden=false;return}}  // a pasted link is matched by its repository on /mcp/
     load().then(function(d){{if(q.value.trim()!==v)return;var h=[];for(var i=0;i<d.length;i++){{var k=SF_rank(d[i],v);if(k>=0)h.push([k,d[i]])}}
       h.sort(function(a,b){{return a[0]-b[0]||(b[1][2]||0)-(a[1][2]||0)}});
       ul.innerHTML=h.slice(0,6).map(function(x){{var r=x[1];return '<li><a href="'+root+'mcp/s/'+esc(r[0])+'/"><b>'+esc(SF_short(r))+'</b><small>'+esc(r[0])+'</small><span>'+(r[2]==null?'—':r[2])+'</span></a></li>'}}).join('')||'<li class="none">{t['snone']}</li>';ul.hidden=false}},function(){{ul.hidden=true}})}}

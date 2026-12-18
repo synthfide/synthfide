@@ -258,3 +258,43 @@ class PlainWordsForPeople(unittest.TestCase):
             self.assertNotIn(w, prompts)
         self.assertNotIn('placeholder="example.com"', src)
         self.assertNotIn('("unknown", "未知")', src)
+
+
+class FixedAfterReview(unittest.TestCase):
+    """Rules from bugs fixed on these pages; each one stays fixed."""
+    def setUp(self):
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+        import build as BD
+        self.BD = BD
+
+    def test_project_picture_only_from_an_owner_that_was_checked(self):
+        g = self.BD.gh_owner
+        self.assertEqual(g({"name": "io.github.acme/tool", "repository": ""}), "acme")
+        fake = {"name": "com.example/mcp", "repository": "https://github.com/stripe/agent-toolkit", "status": {"ownership": "miss"}}
+        self.assertIsNone(g(fake))
+        self.assertEqual(g(dict(fake, status={"ownership": "pass"})), "stripe")
+
+    def test_text_to_send_encodes_the_lookup_and_uses_the_full_card_address(self):
+        for p in (self.BD.USE_PROMPT_EN, self.BD.USE_PROMPT_ZH):
+            self.assertTrue("URL-encode" in p or "URL 编码" in p)
+            self.assertIn("check_agent", p)
+            self.assertNotIn("agents/api/<", p)
+
+    def test_style_and_script_addresses_change_with_the_files(self):
+        t = self.BD.page("t", "d", "", "/", "https://synthfide.com/")
+        self.assertRegex(t, r'href="/assets/site\.css\?v=[0-9a-f]{10}"')
+        self.assertRegex(t, r'href="/mcp/mcp\.css\?v=[0-9a-f]{10}"')
+        self.assertRegex(t, r'src="/mcp/mcp\.js\?v=[0-9a-f]{10}"')
+        for f in ("index.html", os.path.join("zh", "index.html")):
+            self.assertRegex(read(f), r'assets/site\.css\?v=[0-9a-f]{10}"', f)
+
+    def test_agent_search_hint_follows_the_language_switch(self):
+        src = open(os.path.join(os.path.dirname(__file__), "..", "..", "agents", "agent_build.py"), encoding="utf-8").read()
+        self.assertIn('data-ph-en=', src)
+        self.assertIn('MutationObserver(ph)', src)
+
+    def test_no_promise_beyond_what_the_text_asks(self):
+        t = self.BD.use_page("../../")
+        for w in ("会先告诉你分数", "it tells you the score first", "它会完成认领"):
+            self.assertNotIn(w, t)

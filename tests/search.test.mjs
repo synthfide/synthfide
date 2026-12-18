@@ -48,3 +48,19 @@ test("search: a brand's own server comes first; spaces and case do not matter", 
   assert.equal(SF_short(["com.cloudflare.mcp/mcp", "com.cloudflare.mcp/mcp"]), "Cloudflare");
   assert.equal(SF_short(["io.github.github/github-mcp-server", "GitHub"]), "GitHub");
 });
+
+test("search: a look-alike account never ranks level with the brand's own server", () => {
+  const blk = src.slice(src.indexOf("/*rank:start*/"), src.indexOf("/*rank:end*/"));
+  const { SF_rank } = new Function(blk + ";return {SF_rank}")();
+  const data = [["io.github.stripeabc/mcp", "", 100], ["com.stripe/mcp", "com.stripe/mcp", 94]];
+  const top = data.map((r) => [SF_rank(r, "Stripe"), r]).filter((x) => x[0] >= 0).sort((a, b) => a[0] - b[0] || b[1][2] - a[1][2]);
+  assert.equal(top[0][1][0], "com.stripe/mcp");
+  assert.ok(SF_rank(data[0], "stripe") > SF_rank(data[1], "stripe"));
+});
+
+test("search: a pasted link matches only that account, and a stale answer is dropped", () => {
+  assert.doesNotMatch(src, /n\.split\("\/"\)\.pop\(\)===gh\[1\]\)k=2\.5/);
+  assert.match(src, /\(n\.indexOf\("io\.github\."\+gh\[0\]\+"\/"\)===0\|\|n\.indexOf\("github\.com\/"\+gh\[0\]\+"\/"\)===0\)&&n\.split\("\/"\)\.pop\(\)===gh\[1\]/);
+  assert.match(src, /\/check\?target="\+encodeURIComponent\(raw\)/);
+  assert.match(src, /if\(my!==seq\)return;/);
+});
