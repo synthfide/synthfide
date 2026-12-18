@@ -343,10 +343,18 @@ class McpSo(unittest.TestCase):
     def test_repo_field_of_the_pages_own_server(self):
         ROOT = '$R[12]={i:"__root__#",s:"success",l:$R[13]={colorMode:"x"}}'
 
-        def data(*matches, tail=')($R["tsr"])', before=""):
-            return ('<script data-tsr-stream-part="">' + before + '$_TSR.router=($R=>$R[0]={manifest:'
-                    '$R[1]={routes:{}},matches:$R[11]=[' + ",".join((ROOT,) + matches) + '],lastMatchId:"x"}' + tail
-                    + '</script>')
+        def S(code):
+            return '<script data-tsr-stream-part="">' + code + '</script>'
+
+        def state(*matches):
+            return ('$R[0]={manifest:$R[1]={routes:{}},matches:$R[11]=[' + ",".join((ROOT,) + matches)
+                    + '],lastMatchId:"x"}')
+
+        def data(*matches, tail=X.CALL, before="", one=False):
+            code = before + X.ROUTER + state(*matches) + tail
+            if one:  # the layout with everything in one script
+                return S(X.TSR_BEFORE + code + X.TSR_AFTER)
+            return '<!--$-->' + S(X.TSR_BEFORE[:-1]) + '<p>x</p>' + S(code) + S(X.TSR_AFTER[1:])
 
         def match(fields, slug="Alice-Server", extra="", i="alice-server"):
             return ('$R[25]={i:"#servers#$name#servers#' + i + '",u:1797573474662,s:"success",l:$R[26]={server:$R[27]='
@@ -357,23 +365,21 @@ class McpSo(unittest.TestCase):
         def page(*a, **k):
             return data(match(*a, **k))
         real = 'iconUrl:"https://a/b.png",repoUrl:"https://github.com/alice/other",websiteUrl:""'
-        self.assertEqual(X.page_repo(page(real), "alice-server"), (True, "https://github.com/alice/other"))  # lower case
-        both = data(match(real), before=X.TSR_BEFORE, tail=X.CALL + X.TSR_AFTER)  # the other form real pages have
-        self.assertEqual(X.page_repo(both, "alice-server"), (True, "https://github.com/alice/other"))
-        self.assertEqual(X.repo_field(page("note:\"it's [x {\"," + real), "alice-server"), "https://github.com/alice/other")
-        self.assertEqual(X.repo_field(page('"repoUrl" : "https://github.com/alice/other"'), "alice-server"),
-                         "https://github.com/alice/other")
-        self.assertEqual(X.page_repo(page("repoUrl:null"), "alice-server"), (True, None))  # read: no repository
+        alice = (True, "https://github.com/alice/other")
+        self.assertEqual(X.page_repo(page(real), "alice-server"), alice)  # the sitemap's addresses are lower case
+        self.assertEqual(X.page_repo(data(match(real), one=True), "alice-server"), alice)  # the other layout
+        self.assertEqual(X.page_repo(page("note:\"it's [x {\"," + real), "alice-server"), alice)
+        self.assertEqual(X.page_repo(page('"repoUrl" : "https://github.com/alice/other"'), "alice-server"), alice)
         quoted = 'summary:"{\\"repoUrl\\":\\"https://github.com/bob/thing\\"} and ,repoUrl:\\"https://github.com/bob/thing\\""'
         bob = 'repoUrl:"https://github.com/bob/thing"'
         nested = '{i:"#servers#alice-server",u:1,s:"success",l:{server:{slug:"alice-server",' + bob + '}}}'
-        example = '<pre>$_TSR.router=($R=>{matches:[' + nested + ']})($R["tsr"])</pre>'
-        router = '$_TSR.router=($R=>$R[0]={matches:[' + nested + ']})($R["tsr"])'
+        router = X.ROUTER + '$R[0]={matches:[' + nested + ']}' + X.CALL
         # the page names no repository: read, nothing to add
         for body in (page("repoUrl:null," + quoted), page('repoUrl:""')):
             self.assertEqual(X.page_repo(body, "alice-server"), (True, None), body)
         # the page's data is not as expected: not read now, tried again another day
-        for body in (
+        three = data(match(real))
+        for n, body in enumerate((
                 page(quoted),  # quoted examples only, no field of its own
                 page("tools:[]", extra='related:$R[29]=[{slug:"bob-server",' + bob + '}],'),  # another server's field
                 page("tools:[]", extra='related:[{server:{id:"2",slug:"alice-server",' + bob + '}}],'),
@@ -387,13 +393,21 @@ class McpSo(unittest.TestCase):
                 data(match(real), match('repoUrl:"x"+"y"').replace("{i:", "{i: ")),
                 data(match(real), match("repoUrl:null").replace("#servers#alice-server", "#servers#alice-\\u0073erver")),
                 data(match(real) + " && null"),  # not a plain list element
-                data(match(real), tail=')($R["tsr"]) && null'),  # something done with the router's value
-                data(match(real), tail=')($R["tsr"])x'),
-                page(real).replace("$_TSR.router=", "x=1,$_TSR.router="),  # not one of the two forms
-                data(match(real), tail=')($R["tsr"]) // c\u2028&& null;'), data(match(real), tail=')($R["tsr"]);'),
-                data(match(real), before=";"), data(match(real), before="if(false){x=1;", tail=')($R["tsr"]);}'),
-                data(match("repoUrl:null"), tail=')($R["tsr"]);x=1,' + router + ';'),  # a second assignment
-                data(match(real), before=X.TSR_BEFORE.replace("[]};", "[]};x();"), tail=X.CALL + X.TSR_AFTER),
+                data(match(real), tail=X.CALL + " && null"), data(match(real), tail=X.CALL + "x"),
+                data(match(real), tail=X.CALL + " // c\u2028&& null;"), data(match(real), tail=X.CALL + ";"),
+                data(match(real), before=";"), data(match(real), before="if(false){x=1;", tail=X.CALL + ";}"),
+                data(match("repoUrl:null"), tail=X.CALL + ";x=1," + router + ";"),  # a second assignment
+                page("repoUrl:null") + S(router.replace("$_TSR.router", "$_TSR .router")),
+                page(real).replace("$_TSR.router=", "x=1,$_TSR.router="),
+                page(real).replace("$R[0]=", ""),  # a block, not an object: the function returns nothing
+                data(match(real), tail=")($R)"),  # not the router's call
+                S(X.TSR_BEFORE + X.ROUTER + state(match(real)) + X.CALL),  # start-up code without the closing code
+                S(X.ROUTER + state(match("repoUrl:null")) + X.CALL + X.TSR_AFTER),  # closing code without start-up code
+                three.replace(S(X.TSR_AFTER[1:]), ""),  # the closing script missing
+                three.replace(S(X.TSR_BEFORE[:-1]), ""),  # the start-up script missing
+                three.replace("buffer:[]}", "buffer:[],x:1}"),  # changed start-up code
+                "<!--" + page("repoUrl:null").replace("<!--$-->", "") + "-->",  # commented out: never runs
+                page(real).replace('part="">$_TSR', 'part="" type="text/plain">$_TSR'),  # not a script that runs
                 page(real + "," + bob), page(real + ",repoUrl:null"), page("repoUrl:null," + real),  # two fields
                 page(real + ", repoUrl:null"), page(real + ',"repoUrl":null'), page(real + ',"repo\\u0055rl":null'),
                 page("repoUrl:false"), page("repoUrl:123"), page("repoUrl:undefined"), page("repoUrl:$R[12]"),
@@ -401,20 +415,13 @@ class McpSo(unittest.TestCase):
                 page('repoUrl:"https://github.com/bob/thing\\"/../../alice/other"'),  # an escape in the value
                 page(real, slug="alice-\\u0073erver"),
                 page(real + ",x:foo()"),  # a call: not the literal syntax
-                page(real)[:-60] + "</script>",  # the state never closes
+                page(real).replace(X.CALL, ""),  # the state never closes
                 page(real + ",tools:[}"),  # brackets that do not match
-                data(match(real), tail=")($R)"),  # not the router's call
-                page(real) + page(real),  # the router state written twice
-                '<script data-tsr-stream-part="">/* ' + router + ' */</script>',  # only in a comment
-                '<script data-tsr-stream-part="">// ' + router + '\n</script>',
-                example, example + page("repoUrl:null"),  # an example outside the data script names the router again
-                data('{i:"x",l:{s:"' + router.replace('"', '\\"') + '"}}'),  # written inside a string
-                real):  # no data script at all
-            self.assertEqual(X.page_repo(body, "alice-server"), (False, None), body)
-        self.assertEqual(X.page_repo('<script data-tsr-stream-part="">' + router + '</script>', "alice-server"),
-                         (True, "https://github.com/bob/thing"))
-        self.assertEqual(X.page_repo('<script data-tsr-stream-part="">' + router + '</script><p>$_TSR.router</p>',
-                                     "alice-server"), (False, None))  # the router named twice in the page
+                page(real) + page(real),  # the data written twice
+                page(real) + "<p>$_TSR.router</p>",  # $_TSR named elsewhere in the page
+                "<pre>" + router + "</pre>",  # an example outside a data script
+                real)):  # no data script at all
+            self.assertEqual(X.page_repo(body, "alice-server"), (False, None), n)
 
     def test_docker_project_is_read_whole(self):
         def tar(yaml):

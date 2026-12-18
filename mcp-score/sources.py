@@ -90,12 +90,13 @@ def parse_repo(url):
 
 # ---------------------------------------------------------------- mcp.so
 LOC = re.compile(r"<url>\s*<loc>([^<]+)</loc>(?:\s*<lastmod>([^<]+)</lastmod>)?", re.S)
-# The page's data is the router state, in a data script (<script data-tsr-stream-part>) of exactly one of the two
-# forms mcp.so pages have: the assignment alone, or with the router's start-up code around it (both below, as seen on
-# real pages). The whole state is read with a strict parser for the literal syntax the router writes; its matches
+# The page's data is the router state. Real mcp.so pages carry it in one of two layouts of data scripts
+# (<script data-tsr-stream-part="">): three scripts (start-up code, the assignment, the closing code) or one script
+# holding all three; the start-up and closing code are below, copied from real pages. The page's data scripts must
+# be exactly one of those layouts, and the page must name $_TSR nowhere else. The whole state is read with a strict parser for the literal syntax the router writes; its matches
 # list must hold exactly one match for the page ({i:"...#servers#<page slug>",l:{server:{slug:"<page slug>",
 # repoUrl:"...",...}}}). Anything else, including a second mention of the router anywhere: the page is not read.
-TSR_SCRIPT = re.compile(r"<script data-tsr-stream-part[^>]*>(.*?)</script>", re.S)
+TSR_SCRIPT = re.compile(r'<script data-tsr-stream-part="">(.*?)</script>', re.S)  # the tag exactly as written
 ROUTER, CALL = "$_TSR.router=($R=>", ')($R["tsr"])'
 TSR_BEFORE = ('(self.$R=self.$R||{})["tsr"]=[];self.$_TSR={h(){this.hydrated=!0,this.c()},e(){this.streamEnded=!0,'
               'this.c()},c(){this.hydrated&&this.streamEnded&&(delete self.$_TSR,delete self.$R.tsr)},p(e){this.'
@@ -238,17 +239,23 @@ def _one(fields, key, kind):
 def page_repo(text, slug):
     """(read, address) for the page of `slug`: read is False when the page's data cannot be read as expected (then
     the page is tried again another day); address is the GitHub address of its repoUrl, or None when it has none."""
-    if text.count("$_TSR.router") != 1:
+    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)  # commented-out markup never runs
+    scripts = TSR_SCRIPT.findall(text)
+    if len(scripts) == 3 and scripts[0] == TSR_BEFORE[:-1] and scripts[2] == TSR_AFTER[1:]:
+        script, at, tail = scripts[1], 0, CALL
+    elif len(scripts) == 1:
+        script, at, tail = scripts[0], len(TSR_BEFORE), CALL + TSR_AFTER
+    else:
         return False, None
-    states = [(sc, len(pre + ROUTER)) for sc in TSR_SCRIPT.findall(text) for pre in ("", TSR_BEFORE)
-              if sc.startswith(pre + ROUTER)]
-    if len(states) != 1:
-        return False, None
-    script, at = states[0]
+    if not script.startswith(ROUTER + "$R[0]={", at) or not script.startswith(TSR_BEFORE[:at]) \
+            or text.count("$_TSR") != (TSR_BEFORE + ROUTER + TSR_AFTER).count("$_TSR") \
+            or text.count("data-tsr-stream-part") != len(scripts) + TSR_AFTER.count("data-tsr-stream-part"):
+        return False, None  # not one of the two layouts, or $_TSR or a data script somewhere else in the page
+    at += len(ROUTER)
     want = "#servers#" + (slug or "").lower()
     try:
         state, end = _value(script, at)
-        if script[end:] not in (CALL, CALL + TSR_AFTER) or not isinstance(state, list):
+        if script[end:] != tail or not isinstance(state, list):
             raise _Bad  # the script must end as the router writes it: nothing else is done with the state
         matches = _one(state, "matches", tuple)
         if not all(isinstance(x, list) for x in matches):
