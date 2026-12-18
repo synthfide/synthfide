@@ -20,6 +20,17 @@ namespace_id = "7301"
   limit = 120
   period = 60
 
+# Bursts: at most 40 requests in 10 seconds from one address, same paths as LIMITER. Both are approximate: Cloudflare
+# counts per location and lets some requests past while counts catch up (a parallel burst can exceed either limit).
+# Expensive work has its own limits and D1 budgets below; these two only keep one client from hogging the endpoint.
+[[ratelimits]]
+name = "BURST_LIMITER"
+namespace_id = "7306"
+
+  [ratelimits.simple]
+  limit = 40
+  period = 10
+
 [assets]
 directory = "./assets"
 binding = "ASSETS"
