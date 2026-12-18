@@ -572,7 +572,7 @@ class SiteCopy(unittest.TestCase):
         wf = open(os.path.join(HERE, "..", "..", ".github", "workflows", "mcp-score.yml"), encoding="utf-8").read()
         self.assertIn("python agents/site_check.py _agents; then cp -r _agents/agents _site/", wf)
         src = open(os.path.join(HERE, "..", "site_check.py"), encoding="utf-8").read()
-        self.assertEqual(re.findall(r"^import (.*)$", src, re.M), ["json, os, re, sys"])  # runs without the agents job's packages
+        self.assertEqual(re.findall(r"^import (.*)$", src, re.M), ["json, os, re, sys, urllib.error, urllib.request"])  # runs without the agents job's packages
 
 
 def files(d):
