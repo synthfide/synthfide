@@ -88,7 +88,7 @@ export function summary(c: ScoreClient, r: Report, l: Lang): string {
   if (r.pending) out.push(zh ? `另有 ${r.pending} 分待检查。` : `${r.pending} more points are still being checked.`);
   const why = pendingOf(r).pending_note;
   if (why) out.push(why[l]);
-  if (r.early_claim) out.push(zh ? "已获得早期认领标识。" : "Early Claim label: yes.");
+  if (r.early_claim && r.early_no) out.push(zh ? `早期认领 #${r.early_no}，最先认领的 500 位项目方之一。` : `Early Claim #${r.early_no}, one of the first 500 owners to claim their server.`);
   out.push((zh ? "完整页面：" : "Full page: ") + c.page(r.name), DISCLAIMER[l]);
   return out.join("\n");
 }
@@ -100,9 +100,8 @@ function details(c: ScoreClient, r: Report, l: Lang) {
     passed: r.passed, total: r.total, pending: r.pending ?? 0, coverage: r.coverage, checked_at: r.checked_at, rules: r.rules,
     checks: Object.entries(r.status ?? {}).map(([id, status]) => ({ id, check: LABELS[id]?.[i] ?? id, status, evidence: text(r.evidence?.[id], l) || undefined })),
     improve: (r.tips ?? []).map((t) => ({ id: t.id, check: t.id ? LABELS[t.id]?.[i] : undefined, gain: tipGain(r, t.gain), how: l === "zh" ? t.zh : t.en })),
-    badge_markdown: c.badge(r.name),
-    claim: r.claim ? "verified" : `Add .github/synthfide.json with {"servers": ["${r.name}"]} to the repository listed in the official Registry entry (not a fork), or https://<domain>/.well-known/synthfide.json. Claiming never changes the score.`,
-    early_claim: !!r.early_claim, card: c.cardUrl(r.card?.[l]), page: c.page(r.name), ...pendingOf(r),
+    claim: r.claim ? "verified" : `Call the claim_server tool with this name; it gives the steps and verifies on the spot. One of them: add .github/synthfide.json with {"servers": ["${r.name}"]} to the repository listed in the official Registry entry (not a fork), or https://<domain>/.well-known/synthfide.json. Claiming never changes the score.`,
+    early_claim: !!r.early_claim, early_no: r.early_claim ? r.early_no ?? null : null, summary: r.summary?.[l] ?? undefined, card: c.cardUrl(r.card?.[l]), page: c.page(r.name), ...pendingOf(r),
   };
 }
 
@@ -206,7 +205,7 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
 
   reg("get_mcp_transparency_score", {
     title: "MCP Transparency Score card",
-    description: "Show an MCP server's Synthfide Transparency Score as a score card image with a short summary, plus every check with its public evidence, what the maintainer can improve, the README badge and how to claim the page. `server` is the Registry name, an install command, package, GitHub URL, remote URL or a search word. Show the image to the person.",
+    description: "Show an MCP server's Synthfide Transparency Score as a score card image with a short summary, plus every check with its public evidence, what the project can improve, and how to claim the page (with its Early Claim number once claimed). `server` is the Registry name, an install command, package, GitHub URL, remote URL or a search word. Show the image to the person.",
     inputSchema: { server: z.string().min(2).max(4096).describe("Registry name, install command, package, URL or a search word"), lang },
     annotations: ro,
   }, async ({ server: q, lang: l }) => g(l, async () => {

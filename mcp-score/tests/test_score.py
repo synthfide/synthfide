@@ -1290,8 +1290,8 @@ class Round2(unittest.TestCase):
     def test_page_script_details(self):  # exact spelling first; card follows the language switch; 80% means points
         js = open(os.path.join(os.path.dirname(HERE), "static", "mcp.js"), encoding="utf-8").read()
         self.assertIn("if(r[0]===raw)k=0;", js)
-        self.assertIn('lang="en" src="\'+r.card.en', js)
-        self.assertIn('lang="zh-CN" src="\'+r.card.zh', js)
+        self.assertIn('lang="en" src="\'+esc(r.card.en)', js)
+        self.assertIn('lang="zh-CN" src="\'+esc(r.card.zh)', js)
         self.assertIn("80% of the applicable points", js)
 
     def test_audit_wording_check_ignores_quoted_project_names(self):  # a domain holding "failure" was flagged

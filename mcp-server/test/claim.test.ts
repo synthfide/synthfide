@@ -309,4 +309,11 @@ describe("HTTP", () => {
     expect((await call(e, "https://mcp.example/claim/verify", { method: "POST", body: JSON.stringify({ name: "io.github.a/x", method: "github_login" }) }))!.status).toBe(400);
     expect(await (await call(e, "https://mcp.example/early"))!.json()).toMatchObject({ limit: 500, awarded_total: 0, remaining: 500 });
   });
+  it("status: a server whose place was lost is not invited with the places left", async () => {
+    const d = deps();
+    await settle(d, "io.github.a/x", "file", gh(1, 10), "web", true);
+    d.db.raw.prepare("UPDATE places SET lost_at = '2026-12-18T00:00:00Z' WHERE name = 'io.github.a/x'").run();
+    const e = env(d.db);
+    expect(await (await call(e, "https://mcp.example/claim/status?name=io.github.a/x"))!.json()).toMatchObject({ early_no: null, early_eligible: false });
+  });
 });

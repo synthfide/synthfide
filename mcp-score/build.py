@@ -6,7 +6,8 @@ Writes OUT_DIR/mcp/{index.html, s/<name>/index.html, badge/<name>.svg,
 badge/<name>/checks.svg, api/<name>.json, api/index.json, mcp.css, mcp.js}.
 """
 import time, functools
-import json, os, sys, shutil
+import json, os, re, sys, shutil
+from urllib.parse import quote
 from html import escape
 from datetime import datetime, timezone
 import score as S
@@ -27,7 +28,7 @@ def T(en, zh):
     return f'<span lang="en">{en}</span><span lang="zh-CN">{zh}</span>'
 
 
-def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None, css=()):
+def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None, css=(), head=""):
     """The site's page frame. nav, foot and css let other sections (synthfide.com/agents) share it."""
     nav = nav or f'<a href="{root}mcp/">{T("MCP scores", "MCP 透明度分")}</a><a href="{root}mcp/report/">{T("Report", "生态报告")}</a><a href="{root}mcp/#how">{T("How scoring works", "评分规则")}</a><a href="https://github.com/synthfide/synthfide/tree/main/mcp-score">GitHub</a>'
     foot = foot or f'{T("Based on publicly verifiable project information from the official MCP Registry, GitHub, npm, PyPI and GHCR. Servers outside the Registry are discovered via mcp.so, the Docker MCP Registry and awesome-mcp-servers. This score is not a security audit, endorsement or guarantee of reliability.", "依据官方 MCP Registry、GitHub、npm、PyPI、GHCR 上可公开核验的项目信息。官方 Registry 之外的服务器发现自 mcp.so、Docker MCP Registry 和 awesome-mcp-servers。本分数不是安全审计、背书或可靠性保证。")} · <a href="{root}mcp/#how">{T("Rules", "规则")} v{S.RULES_VERSION}</a>'
@@ -42,7 +43,7 @@ def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None,
 <link rel="canonical" href="{escape(canonical)}">
 <link rel="stylesheet" href="{root}assets/site.css">
 <link rel="stylesheet" href="{root}mcp/mcp.css">{extra}
-<link rel="icon" type="image/svg+xml" href="{root}assets/favicon.svg">
+<link rel="icon" type="image/svg+xml" href="{root}assets/favicon.svg">{head}
 <meta name="theme-color" content="#F6F9FF">
 <meta property="og:title" content="{escape(title)}">
 <meta property="og:description" content="{escape(desc)}">
@@ -67,56 +68,186 @@ def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None,
 '''
 
 
-def ring(score):
-    if score is None:
-        return f'<div class="ring0"><b>—</b><small>{T("pending", "待定")}</small></div>'
-    c = B.color(score)
-    return (f'<div class="ringw" style="--p:{score};--c:{c}"><svg viewBox="0 0 120 120"><circle cx="60" cy="60" r="52" class="trk"/>'
-            f'<circle cx="60" cy="60" r="52" class="val" pathLength="100" stroke-dasharray="{score} 100"/></svg>'
-            f'<div class="num"><b>{score}</b><small>/ 100</small></div></div>')
+TIER_ORDER = ("starter", "bronze", "silver", "gold", "platinum", "diamond")
+
+
+def medal_tile(r, root):
+    """The tier medal (the score card's four-petal emblem in the tier's metal) with the tier's name under it."""
+    tier = r.get("tier") or "pending"
+    en, zh = CARD.TIER_NAME[tier]
+    return (f'<div class="medal" style="--tc:{CARD.TIER_STYLE[tier][1]}"><img src="{root}mcp/medals/{tier}.jpg" alt="" width="180" height="180">'
+            f'<div class="tn">{escape(en)}</div><div class="tz">{T(en + " tier" if tier != "pending" else en, zh + "等级" if tier != "pending" else zh)}</div></div>')
+
+
+def tier_ladder(tier, root):
+    if not tier or tier == "pending":
+        return ""
+    cells = "".join(f'<div class="{"on" if k == tier else ""}"><img src="{root}mcp/medals/{k}.jpg" alt="" width="38" height="38" loading="lazy">'
+                    f'{T(*CARD.TIER_NAME[k])}</div>' for k in TIER_ORDER)
+    return f'<div class="ladder" aria-label="Tiers">{cells}</div>'
+
+
+def early_badge(no, root):
+    """The Early Claim mark under the server's name; mcp.js keeps it in step with the live claim status.
+    Only a server holding an Early Claim number gets it: no number, no mark and no words."""
+    if not no:
+        return ""
+    return (f'<a class="early" href="{root}mcp/early/"><span class="star" aria-hidden="true">★</span><span>'
+            f'<b>{T(f"Early Claim #{int(no)}", f"早期认领 #{int(no)}")}</b>'
+            f'<small>{T("One of the first 500 owners to claim their server", "最先认领的 500 位项目方之一")}</small></span></a>'
+            f'<span class="early-note">{T("Numbered in the order claims were verified. It does not affect the score.", "按认领核验顺序编号，与评分无关。")}</span>')
+
+
+def group_summary(r):
+    """Points per check group, each linking to its part of the checks table."""
+    out = []
+    for g, en, zh in S.GROUPS:
+        got = mx = todo = 0
+        for c in S.CHECKS:
+            if c[1] != g:
+                continue
+            s = (r.get("status") or {}).get(c[0], "unknown")
+            if s in ("na", "unknown"):
+                continue
+            mx += c[2]
+            if s == "pass":
+                got += c[2]
+            elif s.startswith("partial:"):
+                got += int(s.split(":")[1])
+                todo += 1
+            else:
+                todo += 1
+        w = round(100 * got / mx) if mx else 0
+        more = f'<span class="todo">{T(f"{todo} to improve", f"{todo} 项可改进")}</span>' if todo else ""
+        out.append(f'<a class="gt" href="#g-{g}"><span class="t">{T(en, zh)}</span><span class="n">{got} <small>/ {mx}</small></span>'
+                   f'<span class="bar"><i style="width:{w}%"></i></span>{more}</a>')
+    return f'<div class="groups">{"".join(out)}</div>'
+
+
+def status_line(r):
+    st = list((r.get("status") or {}).values())
+    miss = sum(1 for s in st if s == "miss" or s.startswith("partial:"))
+    na = sum(1 for s in st if s == "na")
+    if r.get("score") is None:
+        return T("Score coming once enough checks are complete", "检查完成足够多后公布分数")
+    if not miss and not r.get("pending"):
+        return f'<b class="allok">✓ {T(f"All {r["passed"]} checks passed", f"全部 {r["passed"]} 项检查通过")}</b>'
+    en = f'<b>{r["passed"]}</b> passed · {miss} not met yet' + (f" · {na} not applicable" if na else "")
+    zh = f'<b>{r["passed"]}</b> 项通过 · {miss} 项尚未满足' + (f" · {na} 项不适用" if na else "")
+    if r.get("pending"):
+        en += f' · {r["pending"]} points still being checked'
+        zh += f' · 另有 {r["pending"]} 分待检查'
+    return T(en, zh)
+
+
+def one_line(r, lang):
+    """The sentence an agent can pass on as it is; the page, the JSON and the MCP tools say the same."""
+    name = r["title"] or r["name"].split("/")[-1]
+    if r.get("score") is None:
+        return (f"{name}: MCP Transparency Score pending; not enough checks are complete yet." if lang == "en"
+                else f"{name}：MCP 透明度分待公布，完成的检查还不够。")
+    en_t, zh_t = CARD.TIER_NAME.get(r.get("tier") or "pending")
+    if lang == "en":
+        s = f"{name}: MCP Transparency Score {r['score']}/100, {en_t} tier, {r['passed']} of {r['total']} public checks passed."
+        if r.get("early_claim") and r.get("early_no"):
+            s += f" Early Claim #{int(r['early_no'])}."
+        return s + " It measures public project information, not security."
+    s = f"{name}：MCP 透明度分 {r['score']}/100，{zh_t}等级，通过 {r['passed']}/{r['total']} 项公开检查。"
+    if r.get("early_claim") and r.get("early_no"):
+        s += f"早期认领 #{int(r['early_no'])}。"
+    return s + "衡量的是公开信息是否完整，不是安全审计。"
+
+
+def agent_data(r, url):
+    """Machine-readable summary embedded in the page (JSON-LD) for agents that read the page itself."""
+    lab = {c[0]: c for c in S.CHECKS}
+    checks = [{"id": k, "check": lab[k][3] if k in lab else k, "status": v, "points": lab[k][2] if k in lab else None,
+               "evidence": (r.get("evidence") or {}).get(k)} for k, v in (r.get("status") or {}).items()]
+    d = {"@context": "https://schema.org", "@type": "Rating", "name": "Synthfide MCP Transparency Score",
+         "url": url, "ratingValue": r.get("score"), "bestRating": 100, "worstRating": 0,
+         "itemReviewed": {"@type": "SoftwareApplication", "name": r["title"] or r["name"], "identifier": r["name"],
+                          "url": web_url(r.get("repository")) or web_url(r.get("websiteUrl")) or url},
+         "additionalProperty": [
+             {"@type": "PropertyValue", "name": "tier", "value": r.get("tier")},
+             {"@type": "PropertyValue", "name": "checks_passed", "value": r.get("passed")},
+             {"@type": "PropertyValue", "name": "checks_total", "value": r.get("total")},
+             {"@type": "PropertyValue", "name": "claimed", "value": bool(r.get("claim"))},
+             {"@type": "PropertyValue", "name": "early_claim_no", "value": r.get("early_no") if r.get("early_claim") else None},
+             {"@type": "PropertyValue", "name": "evidence_checked_at", "value": r.get("checked_at")},
+             {"@type": "PropertyValue", "name": "rules", "value": r.get("rules")},
+             {"@type": "PropertyValue", "name": "checks", "value": checks}],
+         "description": one_line(r, "en"), "abstract": one_line(r, "zh")}
+    # "</" never appears inside the script element
+    return json.dumps(d, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+
+
+def web_url(u):
+    """Only http(s) addresses become links; anything else is dropped."""
+    u = (u or "").strip()
+    return u if re.match(r"^https?://[^\s\"'<>]+$", u, re.I) else ""
 
 
 def server_page(r, root):
-    """Small static shell: SEO/OG text is static, the detail panels render from the embedded JSON (mcp.js)."""
+    """Static shell: identity, Early Claim, medal and score are in the HTML; the checks table and the side panels
+    render from the embedded JSON (mcp.js)."""
     name = r["name"]
     url = f"{SITE}/mcp/s/{name}/"
+    title = r["title"] or name.split("/")[-1]
     links = []
-    if r["repository"]:
-        links.append(f'<a href="{escape(r["repository"])}" rel="nofollow noopener">{T("Source", "源码")}</a>')
-    if r["websiteUrl"]:
-        links.append(f'<a href="{escape(r["websiteUrl"])}" rel="nofollow noopener">{T("Website", "网站")}</a>')
-    links.append(f'<a href="{root}mcp/api/{name}.json">JSON</a>')
-    ev, lbl = r.get("claim_evidence") or "", T("Claim verified", "认领已核实")
-    claimed = ((f'<a class="pill ok" href="{escape(ev)}" rel="nofollow noopener">{lbl}</a>' if ev.startswith("https://") else f'<span class="pill ok" title="{escape(ev)}">{lbl}</span>')
-               if r["claim"] else "") + \
-        (f' <a class="muted early-tag" href="{root}mcp/early/">{T("Early Claim", "早期认领")}</a>' if r.get("early_claim") else "")
-    pend = (" · " + T(f"{r['pending']} more points still being checked", f"另有 {r['pending']} 分待检查")) if r.get("pending") else ""
+    if web_url(r["repository"]):
+        links.append(f'<a href="{escape(web_url(r["repository"]))}" rel="nofollow noopener">{T("Source", "源码")} ↗</a>')
+    if web_url(r["websiteUrl"]):
+        links.append(f'<a href="{escape(web_url(r["websiteUrl"]))}" rel="nofollow noopener">{T("Website", "网站")} ↗</a>')
+    for p in (r.get("packages") or [])[:2]:
+        links.append(f'<span class="pk">{escape(p.get("type", ""))}:{escape(p.get("id", ""))}</span>')
+    links.append(f'<a href="{root}mcp/api/{escape(quote(name, safe="/@:+"))}.json">JSON</a>')
+    if r["claim"]:
+        links.append(f'<span class="claimed-chip">✓ {T("Claimed by the project", "已由项目方认领")}</span>')
+    elif not r.get("listed_in"):
+        links.append(f'<a class="toclaim" href="#claim">{T("Your server? Claim it ›", "你的服务器？去认领 ›")}</a>')
     found = ""
     if r.get("listed_in"):
-        # one crawlable link per directory listing, and a plain statement of where the server is not listed yet
-        via = " · ".join(f'<a href="{escape(x["url"])}">{escape(SRC.SOURCES.get(x["id"], (x["id"],))[0])}</a>' for x in r["listed_in"])
+        via = " · ".join(f'<a href="{escape(web_url(x["url"]))}">{escape(SRC.SOURCES.get(x["id"], (x["id"],))[0])}</a>' for x in r["listed_in"])
         day = time.strftime("%Y-%m-%d", time.gmtime())
         found = (f'\n      <p class="meta listed">{T("Discovered via", "发现来源")}: {via}</p>'
                  f'\n      <p class="muted listed">{T(f"No matching entry was found in the official MCP Registry as of {day}.", f"截至 {day}，尚未在官方 MCP Registry 中找到匹配条目。")} '
                  f'<a href="https://github.com/modelcontextprotocol/registry" rel="noopener">{T("Publish to the official Registry", "发布到官方 Registry")}</a></p>')
+    pct = r.get("percentile")
+    pct_html = (f'<div class="facts"><span>{T("Higher than", "高于")}</span>{T(f"{pct}% of scored servers", f"{pct}% 的已评分服务器")}</div>'
+                if pct is not None and pct >= 50 and r.get("score") is not None else "")
+    score = ("—" if r["score"] is None else str(r["score"]))
+    words = ''.join(w[0] for w in title.replace("-", " ").replace("_", " ").replace(".", " ").split() if w[:1].isalnum())[:2].upper() or "M"
     body = f'''
 <section class="srv" data-root="{root}" data-name="{escape(name)}" data-api="{root}mcp/api/{escape(name)}.json">
-  <div class="srvhead">
-    <div>
-      <div class="crumbs"><a href="{root}mcp/">{T("MCP Transparency Score", "MCP 透明度分")}</a> / <code>{escape(name)}</code></div>
-      <h1>{escape(r["title"] or name.split("/")[-1])}</h1>
-      <p class="sub">{escape(r["description"] or "")}</p>
-      <p class="meta">{" · ".join(links)} {claimed}</p>{found}
+  <div class="crumbs"><a href="{root}mcp/">{T("MCP Transparency Score", "MCP 透明度分")}</a><span>/</span><code>{escape(name)}</code></div>
+  <div class="hero2">
+    <div class="hid">
+      <div class="idrow"><div class="ava" aria-hidden="true">{escape(words)}</div><div><h1>{escape(title)}</h1><div class="ns">{escape(name)}</div></div></div>
+      {early_badge(r.get("early_no") if r.get("early_claim") else None, root)}
     </div>
-    <div class="scorebox">{ring(r["score"])}<div class="lbl">{T("MCP Transparency Score", "MCP 透明度分")}</div><div class="muted">{T(f"{r['passed']} of {r['total']} checks passed", f"通过 {r['passed']}/{r['total']} 项检查")}{pend}</div><p class="muted what">{T("Measures how complete the publicly verifiable project information is. It does not audit code, install packages or call the server.", "衡量可公开核实的项目信息是否完整，不审计代码、不安装软件包、不调用服务。")}</p></div>
+    <div class="hrest">
+      <p class="sub">{escape(r["description"] or "")}</p>
+      <p class="links">{"".join(links)}</p>{found}
+      {group_summary(r)}
+    </div>
+    <div class="hscore"><div class="scorebox">{medal_tile(r, root)}<div class="sbody">
+      <div class="lbl">{T("MCP Transparency Score", "MCP 透明度分")}</div>
+      <div class="big"><b>{score}</b><span>/ 100</span></div>
+      <div class="sline">{status_line(r)}</div>{pct_html}
+      <a class="thint" href="{root}mcp/#how">{T("How tiers work: score plus days held at 100 ›", "等级怎么定：看分数和连续满分天数 ›")}</a>
+      {tier_ladder(r.get("tier"), root)}
+      <p class="what">{T("Evidence checked", "证据核验于")} {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{escape(str(r["rules"]))}<br>{T("Measures how complete the publicly verifiable project information is. It does not audit code, install packages or call the server.", "衡量可公开核实的项目信息是否完整，不审计代码、不安装软件包、不调用服务。")}</p>
+    </div></div></div>
   </div>
   <div class="cols"><div class="checkcol" id="checks"></div><aside id="side"></aside></div>
-  {O.card_html(r.get("usage_30d"), T, escape)}
-  {history_html(r)}
+  <div class="lower">{O.card_html(r.get("usage_30d"), T, escape)}{history_html(r)}</div>
   <p class="muted stamp">{T("Score updated", "分数更新")}: {time.strftime("%Y-%m-%d", time.gmtime())} · {T("Evidence last read", "证据最近读取")}: {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{r["rules"]}{"" if r.get("listed_in") else " · " + T("Registry version", "Registry 版本") + " " + escape(r["version"] or "")}</p>
-</section>'''
-    desc = f"{name}: Synthfide MCP Transparency Score {r['score'] if r['score'] is not None else 'pending'}/100. {r['passed']} of {r['total']} public checks passed."
-    return page(f"{r['title'] or name} · MCP Transparency Score · Synthfide", desc, body, root, url, (r.get("card") or {}).get("en"))
+  <p class="report-wrong">{T("Something on this page looks wrong?", "页面上的信息有误？")} <button type="button" class="fblink" data-fb-wrong>{T("Tell us", "告诉我们")}</button></p>
+</section>
+<script type="application/ld+json">{agent_data(r, url)}</script>'''
+    desc = one_line(r, "en")
+    head = f'<link rel="alternate" type="application/json" href="{root}mcp/api/{escape(name)}.json">'
+    return page(f"{title} · MCP Transparency Score · Synthfide", desc, body, root, url, (r.get("card") or {}).get("en"), head=head)
 
 
 def _event(e):
@@ -199,7 +330,7 @@ def early_page(e, root):
 <h2>{T("How to claim", "怎么领")}</h2>
 <ol class="steps">
 <li>{T("Find your server: search its Registry name on the", "找到你的服务器：在")} <a href="{root}mcp/">{T("MCP Transparency Score page", "MCP 透明度分页面")}</a>{T(".", "搜索它的 Registry 名称。")}</li>
-<li>{T("Under “Maintain this server?”, tap “Claim with GitHub” and sign in. Servers on their own domain add one DNS record instead.", "在“你是维护者？”下点“用 GitHub 认领”并登录。用自己域名的服务，改为添加一条 DNS 记录。")}</li>
+<li>{T("On the server's page, tap “Claim with GitHub” and sign in. Servers on their own domain add one DNS record instead.", "在服务器页面上点“用 GitHub 认领”并登录。用自己域名的服务，改为添加一条 DNS 记录。")}</li>
 <li>{T("It is checked on the spot. The label and your place number appear right away.", "当场核验，标识和名额编号马上出现。")}</li>
 </ol>
 <p>{T("Prefer an agent? Copy the prompt under “Let your agent do it” on your server's page, or call the claim_server tool of the Synthfide MCP server. It finishes the claim and tells you the result.", "想交给智能体？复制服务器页面“让智能体来认领”里的提示，或调用 Synthfide MCP 服务器的 claim_server 工具。它会完成认领并告诉你结果。")}</p>'''
@@ -337,6 +468,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         if C.shown(c):
             r["claim"], r["claim_evidence"], r["claimed_since"] = True, c.get("evidence"), c["first_verified"][:10]
             r["early_claim"] = bool(c.get("early"))
+            r["early_no"] = c.get("early_no")
         results.append(r)
     m = os.path.join(out, "mcp")
     hist = H.context(history_dir) if history_dir else {}
@@ -383,6 +515,9 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         n = r["name"]
         depth = 3 + n.count("/")  # mcp/s/<name...>/index.html
         root = "../" * depth
+        if not r.get("early_claim"):
+            r["early_no"] = None  # a number shows only with an Early Claim place
+        r["summary"] = {"en": one_line(r, "en"), "zh": one_line(r, "zh")}
         write(os.path.join(m, "s", n, "index.html"), server_page(r, root))
         write(os.path.join(m, "api", n + ".json"), json.dumps(r, ensure_ascii=False, separators=(",", ":")))
         write(os.path.join(m, "badge", n + ".svg"), B.score_badge(r))
@@ -397,6 +532,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     RP.write_report([r for r in results if not r.get("listed_in")], len(reg) - n_found, out, page)
     write(os.path.join(m, "api", "early.json"), json.dumps(early, ensure_ascii=False, separators=(",", ":")))
     shutil.copy(os.path.join(HERE, "static", "mcp.css"), os.path.join(m, "mcp.css"))
+    shutil.copytree(os.path.join(HERE, "static", "medals"), os.path.join(m, "medals"), dirs_exist_ok=True)
     write(os.path.join(m, "mcp.js"), js_labels() + open(os.path.join(HERE, "static", "mcp.js"), encoding="utf-8").read())
     if cards_dir:
         write(os.path.join(cards_dir, "scenes.json"), json.dumps([[d, p] for p, d in scenes.items() if not os.path.exists(p)]))
