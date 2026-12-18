@@ -5,6 +5,11 @@ name: MCP remote endpoint
 # Runs after every daily score build, on code changes and by hand. Skipped until the two Cloudflare secrets exist.
 on:
   workflow_dispatch:
+    inputs:
+      make_reviews_database:
+        description: "Make the reviews database (only once, before reviews first open) / 新建评价数据库（只在评价首次开放前做一次）"
+        type: boolean
+        default: false
   workflow_run:
     workflows: ["MCP Transparency Score"]
     types: [completed]
@@ -73,6 +78,7 @@ jobs:
           WRANGLER_SEND_METRICS: "false"
           GH_CLIENT_ID: ${{ secrets.SYNTHFIDE_GITHUB_CLIENT_ID }}
           GH_CLIENT_SECRET: ${{ secrets.SYNTHFIDE_GITHUB_CLIENT_SECRET }}
+          MAKE_REVIEWS_DB: ${{ github.event_name == 'workflow_dispatch' && inputs.make_reviews_database == true }}
         run: |
           set -o pipefail  # a failed deploy is never hidden by tee
           # the feedback store: created once through the Cloudflare API, found by its title afterwards
@@ -103,15 +109,15 @@ jobs:
             echo "::warning::No synthfide-outcomes D1 database (does the Cloudflare token include D1: Edit?). Deployed without usage reports."
             NO_OUTCOMES=1; echo "NO_OUTCOMES=1" >> "$GITHUB_ENV"  # this step and the live check
           fi
-          # people's reviews (D1): a database of their own, so a restore of synthfide-outcomes never touches them. It is
-          # created only the very first time. Once one exists, a mark ("reviews-db") is kept in the synthfide-feedback KV
-          # store, apart from the Worker's settings. If the database is gone, no new one is made while the mark or the
-          # Worker's binding shows one was used, or while either can't be read (that would be a rebuild,
-          # worker/REVIEWS.md): every deploy then goes out without it and every review address answers 503.
-          # The same happens while wrangler.toml sets REVIEWS_PAUSED = "1".
+          # people's reviews (D1): a database of their own, so a restore of synthfide-outcomes never touches them.
+          # Ordinary deploys only bind it if it exists. It is made only by a run started by hand with
+          # make_reviews_database, once, before reviews first open; even then not while a mark ("reviews-db" in the
+          # synthfide-feedback KV store) or the Worker's own binding shows one was used, or while either can't be read.
+          # A lost one is never made again (that would be a rebuild, worker/REVIEWS.md): every deploy goes out without it
+          # and every review address answers 503. The same happens while wrangler.toml sets REVIEWS_PAUSED = "1".
           rv_id() { curl -sf -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" "$d1?name=synthfide-reviews" | python3 -c 'import json,sys; print(next((d["uuid"] for d in json.load(sys.stdin)["result"] if d["name"]=="synthfide-reviews"),""))'; }
           had_reviews() { curl -sf -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/synthfide-mcp/settings" \
-            | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["success"]; print("yes" if any(b.get("name")=="REVIEWS" for b in r["result"].get("bindings",[])) else "no")'; }
+            | python3 -c 'import json,sys; r=json.load(sys.stdin); b=r["result"]["bindings"]; assert r["success"] is True and isinstance(b,list); print("yes" if any(x.get("name")=="REVIEWS" for x in b) else "no")'; }
           # the mark: "no" only on a clear 404 from a KV store that exists; anything else counts as "yes" or "unknown"
           rv_mark() { [ -n "$id" ] || { echo unknown; return; }
             code=$(curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api/$id/values/reviews-db")
@@ -122,13 +128,14 @@ jobs:
           else
             rv=$(rv_id || true)
             if [ -z "$rv" ]; then
-              mark=$(rv_mark)
               had=$(had_reviews || echo unknown)
-              if [ "$mark" = "no" ] && [ "$had" = "no" ]; then
+              [ "$had" != "yes" ] || set_mark used || true  # a binding to a lost database is remembered too
+              mark=$(rv_mark)
+              if [ "$MAKE_REVIEWS_DB" = "true" ] && [ "$mark" = "no" ] && [ "$had" = "no" ]; then
                 curl -sf -X POST -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' -d '{"name":"synthfide-reviews"}' "$d1" > /dev/null || true
                 rv=$(rv_id || true)
-              else
-                echo "::warning::The reviews database is missing (or whether one was used could not be read); not making a new one. Deployed with reviews off: see mcp-server/worker/REVIEWS.md."
+              elif [ "$MAKE_REVIEWS_DB" = "true" ]; then
+                echo "::warning::Not making a reviews database: one was used before, or that could not be read. See mcp-server/worker/REVIEWS.md."
               fi
             fi
             if [ -n "$rv" ] && set_mark "$rv" && python3 ../../deploy/cloudflare/d1_schema.py "$d1/$rv/query" reviews.sql; then
