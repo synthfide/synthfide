@@ -20,7 +20,12 @@ on:
         type: boolean
         default: false
   schedule:
+    # GitHub often starts scheduled runs hours late or drops them (2026-12-17: the 03:17 run started at 10:02;
+    # 2026-12-18: none by 04:30). Three chances a day; the "due" job lets a scheduled run go ahead only while the
+    # day has no completed full run (last-full-success.json on mcp-data), and cancels the run otherwise.
     - cron: "17 3 * * *"
+    - cron: "17 9 * * *"
+    - cron: "17 15 * * *"
   push:
     branches: [main]
     # files published by site-static.yml in about a minute need no site build (a merge that also changes
@@ -33,6 +38,7 @@ permissions:
   pages: write
   id-token: write
   attestations: write
+  actions: write  # the "due" job cancels a scheduled run that is not needed, so nothing is published from it
 
 concurrency:
   group: mcp-score-${{ (github.event_name == 'push' || inputs.quick) && 'quick' || 'full' }}
@@ -42,9 +48,37 @@ env:
   QUICK: ${{ github.event_name == 'push' || inputs.quick == true }}
 
 jobs:
-  # Agent profiles (synthfide.com/agents). A job of its own: if it fails or runs slow, the MCP score below
-  # still builds and deploys, with the last good agent profiles.
+  # A scheduled run goes ahead only if no full run has completed for today (UTC date the run started) yet: the
+  # marker last-full-success.json on mcp-data is written at the very end of a full run that settled the claim
+  # ledger and built the site. An unneeded scheduled run cancels itself, so the site workflow publishes nothing
+  # from it. Manual runs and pushes always go ahead.
+  due:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.d.outputs.run }}
+      day: ${{ steps.d.outputs.day }}
+      started: ${{ steps.d.outputs.started }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: mcp-score/due.py
+          sparse-checkout-cone-mode: false
+      - id: d
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          day=$(date -u +%F); echo "day=$day" >> "$GITHUB_OUTPUT"; echo "started=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
+          if [ "${{ github.event_name }}" != "schedule" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          res=$(python3 mcp-score/due.py "${{ github.repository }}" "$day" || echo run=true)
+          echo "$res" >> "$GITHUB_OUTPUT"
+          if [ "$res" = "run=false" ]; then
+            echo "today's full run is done: cancelling this scheduled run"
+            gh run cancel ${{ github.run_id }} -R ${{ github.repository }} && sleep 60
+          fi
+
   agents:
+    needs: due
+    if: ${{ needs.due.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     continue-on-error: true
     timeout-minutes: 90
@@ -106,8 +140,8 @@ jobs:
           key: agents-site-${{ github.run_id }}
 
   scan:
-    needs: agents
-    if: ${{ !cancelled() }}
+    needs: [due, agents]
+    if: ${{ !cancelled() && needs.due.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     env:
       # A manual run with deploy unticked is a dry run: nothing is published or written to mcp-data.
@@ -164,14 +198,27 @@ jobs:
         with:
           path: mcp-score/data/signals.json
           key: mcp-signals-${{ github.run_id }}
+      - name: Can the runner reach websites? (reference sites for the Early Claim gate)
+        if: env.QUICK != 'true'
+        run: |
+          ok=0
+          for u in https://www.wikipedia.org/ https://www.python.org/ https://www.mozilla.org/; do
+            curl -sfL -o /dev/null --max-time 15 "$u" && ok=$((ok+1)) || echo "not reachable: $u"
+          done
+          echo "reference websites reachable: $ok of 3"
+          if [ "$ok" -ge 2 ]; then echo "SITE_NET_OK=1" >> "$GITHUB_ENV"; fi
       - name: Update the claim ledger (kept on the mcp-data branch)
+        id: claims
         if: env.QUICK != 'true'
         env:
           # Early Claim places are settled only by the full daily run (or a deliberate manual deploy), never after a push.
           MCP_OFFICIAL: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.deploy)) && '1' || '0' }}
+          SCAN_STARTED: ${{ needs.due.outputs.started }}  # only checks made by this run count for the gate
         run: |
           curl -sfL https://publicsuffix.org/list/public_suffix_list.dat -o /tmp/psl.dat || rm -f /tmp/psl.dat
-          python mcp-score/claims.py ledger/claims.json mcp-score/data/registry.json mcp-score/data/signals.json /tmp/psl.dat
+          set -o pipefail
+          python mcp-score/claims.py ledger/claims.json mcp-score/data/registry.json mcp-score/data/signals.json /tmp/psl.dat | tee /tmp/claims.out
+          grep -q "settled: True" /tmp/claims.out && echo "settled=true" >> "$GITHUB_OUTPUT" || echo "settled=false" >> "$GITHUB_OUTPUT"
           cd ledger
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -256,3 +303,14 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.deploy }}
         with:
           path: _site
+      - name: Mark today's full run as complete (scheduled runs later today are then cancelled)
+        # Only after the ledger settled and the site was built and uploaded; otherwise a later scheduled run tries again.
+        # If writing the marker fails, the run still counts as published; a later scheduled run only repeats the scan.
+        if: env.QUICK != 'true' && env.DRY != 'true' && steps.claims.outputs.settled == 'true'
+        continue-on-error: true
+        run: |
+          cd ledger
+          printf '{"day": "%s", "run": %s, "finished_at": "%s"}\n' "${{ needs.due.outputs.day }}" "${{ github.run_id }}" "$(date -u +%FT%TZ)" > last-full-success.json
+          git add last-full-success.json
+          git commit -qm "Full run complete for ${{ needs.due.outputs.day }}"
+          git push -q origin mcp-data
