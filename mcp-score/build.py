@@ -427,7 +427,7 @@ def early_page(e, root):
         rows = f'<tr><td colspan="3" class="muted">{T("No servers yet. Be the first.", "还没有服务器，欢迎成为第一个。")}</td></tr>'
     lim, left = e["limit"], e["remaining"]
     status = (f'<div class="earlyfull">{T(f"All {lim} places have been taken. The offer is closed.", "名额已全部领完，本次活动已结束。")}</div>' if e["full"] else
-              f'<div class="earlycount"><b>{left}</b> / {lim} <span>{T("places left", "个名额剩余")}</span></div>'
+              f'<div class="earlycount" data-live-early><b>{left}</b> / {lim} <span>{T("places left", "个名额剩余")}</span></div>'
               f'<div class="earlybar" role="progressbar" aria-label="{escape("places left")}" aria-valuemin="0" aria-valuemax="{lim}" aria-valuenow="{left}"><i style="width:{100 * left / lim:.1f}%"></i></div>')
     how = "" if e["full"] else f'''
 <h2>{T("How to claim", "怎么领")}</h2>
@@ -448,7 +448,7 @@ def early_page(e, root):
 {status}
 {how}
 <h2>{T("The Early Claim list", "早期认领名单")}</h2>
-<table class="rules elist"><thead><tr><th>{T("No.", "编号")}</th><th>{T("Server", "服务器")}</th><th>{T("Owner", "项目方")}</th></tr></thead><tbody>{rows}</tbody></table>
+<table class="rules elist" data-live-early-list><thead><tr><th>{T("No.", "编号")}</th><th>{T("Server", "服务器")}</th><th>{T("Owner", "项目方")}</th></tr></thead><tbody>{rows}</tbody></table>
 <ul class="fine">
 <li>{T("Numbered in the order claims were verified. One place per owner, per repository and per server; a place is counted once and never reopens, and the mark is removed if the claim ends.", "按核验成功的先后编号。每位项目方、每个仓库、每个服务器各限一个名额；名额只计一次，不会重新开放，认领结束后标识随之取消。")}</li>
 <li>{T("Early Claim recognizes early participation. It does not change the Transparency Score, regular ranking or search order, and it is not an endorsement or a security certification.", "早期认领标识纪念早期参与，不改变透明度评分、常规排名或搜索排序，也不代表推荐或安全认证。")}</li>
