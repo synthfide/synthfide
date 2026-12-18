@@ -1,0 +1,62 @@
+{
+"com.botsafezone/botsafezone": {
+"active": true,
+"early": true,
+"early_at": "2026-12-18T07:18:22Z",
+"early_awarded": true,
+"early_no": 2,
+"early_owner": "domain:botsafezone.com",
+"evidence": "https://botsafezone.com/.well-known/synthfide.json",
+"first_verified": "2026-12-18T07:18:22Z",
+"kind": "domain",
+"last_verified": "2026-12-18T12:41:37Z",
+"method": "file",
+"owner": "domain:botsafezone.com",
+"owner_label": "botsafezone.com"
+},
+"dev.workers.8bitbudgets.uk-drops-feed/uk-drops-feed": {
+"active": true,
+"early": true,
+"early_at": "2026-12-18T12:41:36Z",
+"early_awarded": true,
+"early_no": 4,
+"early_owner": "domain:8bitbudgets.workers.dev",
+"evidence": "https://uk-drops-feed.8bitbudgets.workers.dev/.well-known/synthfide.json",
+"first_verified": "2026-12-18T12:41:36Z",
+"kind": "domain",
+"last_verified": "2026-12-18T12:41:36Z",
+"method": "file",
+"owner": "domain:8bitbudgets.workers.dev",
+"owner_label": "8bitbudgets.workers.dev"
+},
+"io.github.synthfide/synthfide-mcp": {
+"active": true,
+"early": true,
+"early_at": "2026-12-18T07:30:49Z",
+"early_awarded": true,
+"early_no": 3,
+"early_owner": "github:369496811",
+"evidence": "https://github.com/synthfide/synthfide",
+"first_verified": "2026-12-18T07:30:49Z",
+"kind": "github",
+"last_verified": "2026-12-18T12:41:38Z",
+"method": "github_login",
+"owner": "github:369496811",
+"owner_label": "synthfide"
+},
+"org.leanupjs.api/scavenger-security-labs": {
+"active": true,
+"early": true,
+"early_at": "2026-12-18T07:18:18Z",
+"early_awarded": true,
+"early_no": 1,
+"early_owner": "domain:leanupjs.org",
+"evidence": "https://api.leanupjs.org/.well-known/synthfide.json",
+"first_verified": "2026-12-18T07:18:18Z",
+"kind": "domain",
+"last_verified": "2026-12-18T12:41:57Z",
+"method": "file",
+"owner": "domain:leanupjs.org",
+"owner_label": "leanupjs.org"
+}
+}
