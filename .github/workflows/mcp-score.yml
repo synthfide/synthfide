@@ -207,11 +207,21 @@ jobs:
       - name: Scan public agent cards (time-boxed)
         if: env.QUICK != 'true'
         working-directory: agents
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DRY_RUN: ${{ env.DRY }}
         run: |
           mkdir -p data ../mcp-score/data
+          # submitted cards (agent_queue.py): the same internal key as the claim service; it never leaves the runner
+          if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+            export CLAIM_KEY=$(python3 -c 'import hmac,hashlib,os; print(hmac.new(os.environ["CLOUDFLARE_API_TOKEN"].encode(), b"synthfide-claim-internal", hashlib.sha256).hexdigest())')
+            echo "::add-mask::$CLAIM_KEY"
+          fi
+          python agent_queue.py fetch data/queue.json
           (cd ../mcp-score && python scan.py registry data/registry.json)
-          python agent_scan.py hosts ../mcp-score/data/registry.json seeds.txt data/hosts.json --psl /tmp/psl.dat
+          python agent_scan.py hosts ../mcp-score/data/registry.json seeds.txt data/hosts.json --psl /tmp/psl.dat --queue data/queue.json
           python agent_scan.py signals data/hosts.json data/agents.json --budget-minutes 45 --psl /tmp/psl.dat
+          if [ "$DRY_RUN" != "true" ]; then python agent_queue.py done data/agents.json data/queue.json; fi
       - name: Save agent signals
         if: always() && env.QUICK != 'true'
         uses: actions/cache/save@v4

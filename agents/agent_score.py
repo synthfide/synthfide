@@ -195,6 +195,22 @@ def evaluate(sig, registrable):
     }
 
 
+EXT_URI = "https://synthfide.com/agents/ext/profile/v1"
+PROFILE_PREFIX = "https://synthfide.com/agents/a/"
+
+
+def citation(card, agent_id):
+    """"cited" when the card's capabilities.extensions links exactly this card's own profile, "mismatch" when it links
+    another Synthfide profile, None when it links none (an entry in another shape is ignored). Never scored."""
+    caps = card.get("capabilities") if isinstance(card.get("capabilities"), dict) else {}
+    links = [e["params"]["profile"] for e in A.items(caps.get("extensions"))
+             if isinstance(e, dict) and e.get("uri") == EXT_URI and isinstance(e.get("params"), dict)
+             and isinstance(e["params"].get("profile"), str) and e["params"]["profile"].startswith(PROFILE_PREFIX)]
+    if not links:
+        return None
+    return "cited" if agent_id and f"{PROFILE_PREFIX}{agent_id}/" in links else "mismatch"
+
+
 def identity_record(sig, ev):
     """The facts whose changes over time make up continuity (agent_history.py diffs these day to day).
     None means "could not be determined this time" and is never compared as a change."""
@@ -211,4 +227,5 @@ def identity_record(sig, ev):
         "payees": None if cs == U else ev["payees"],
         "domain_claim": None if cs == U else cs == PASS,
         "card_sha256": A.fingerprint(card) if card else None,
+        "citation": citation(card, sig.get("id")) if card else None,
     }

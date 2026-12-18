@@ -290,6 +290,17 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
       h+='<p class="muted">'+T("Evidence","证据")+': <a href="'+esc(a.evidence)+'" rel="nofollow noopener">'+esc(a.evidence)+'</a></p><p class="muted">'+N(a.note)+'</p></div>';
       out.innerHTML=h}).catch(function(x){if(me!==seq||(x&&x.name==="AbortError"))return;out.innerHTML='<p class="claimerr">'+T("The check could not run; try again.","查询没有完成，请重试。")+'</p>'})});
 })();
+// Add an agent card to the check queue (synthfide.com/agents/verify/).
+(function(){
+  var f=document.getElementById("submitform");if(!f)return;
+  var API=window.SF_CLAIM||"https://mcp.synthfide.com",esc=window.SF_esc,out=document.getElementById("submitout");
+  function T(en,zh){return '<span lang="en">'+en+'</span><span lang="zh-CN">'+zh+'</span>'}
+  f.addEventListener("submit",function(e){e.preventDefault();var u=f.agent_card_url.value.trim(),b=f.querySelector("button");if(!u||b.disabled)return;b.disabled=true;
+    out.innerHTML='<p class="muted">…</p>';
+    fetch(API+"/agents/submit",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({agent_card_url:u})}).then(function(r){return r.json()}).then(function(a){b.disabled=false;var m=a.messages||{en:a.message||"",zh:a.message||""};
+      out.innerHTML='<p class="'+(a.error?"claimerr":"claimok")+'">'+T(esc(m.en),esc(m.zh))+(a.profile?' <a href="'+esc(a.profile)+'">'+T("See its profile","查看档案")+'</a>':'')+'</p>'},
+      function(){b.disabled=false;out.innerHTML='<p class="claimerr">'+T("Not sent. Please try again in a minute.","没有发出，请过一分钟再试。")+'</p>'})});
+})();
 // How to reach an agent (agent profile pages): read live, so addresses are shown only while the check is recent.
 (function(){
   var sec=document.getElementById("reach");if(!sec||!sec.getAttribute("data-agent"))return;

@@ -105,6 +105,24 @@ def removals(hdir):
     return out
 
 
+def ever_verified(hdir):
+    """Ids whose domain link was ever recorded as verified, from the events log (for records older than the
+    acknowledged flag)."""
+    out = set()
+    try:
+        with open(os.path.join(hdir, "events.jsonl"), encoding="utf-8") as f:
+            for l in f:
+                if l.strip():
+                    e = json.loads(l)
+                    if e.get("type") == "domain_claim_changed" and True in (e.get("from"), e.get("to")):
+                        out.add(e["agent"])
+                    elif e.get("type") == "card_removed" and (e.get("last") or {}).get("domain_claim") is True:
+                        out.add(e["agent"])
+    except FileNotFoundError:
+        pass
+    return out
+
+
 def data_as_of(signals):
     """When the scan behind these signals ended: its newest reading or attempt (UTC), or None."""
     ts = [t for x in (signals or {}).values() if isinstance(x, dict)
@@ -150,7 +168,7 @@ def diff(prev, cur, date, gone=None, at=None):
             ev.append({"date": date, "agent": n, "type": "reachable" if c["reachable"] else "unreachable"})
     for n, p in sorted(prev.items()):
         if n not in cur:
-            e = {"date": date, "agent": n, "type": "card_removed", "last": {k: last_value(p, k) for k in CARRIED}}
+            e = {"date": date, "agent": n, "type": "card_removed", "last": dict({k: last_value(p, k) for k in CARRIED}, acknowledged=bool(p.get("acknowledged")))}
             ev.append(dict(e, at=at[n]) if at and at.get(n) else e)
     return ev
 
@@ -246,12 +264,18 @@ def update(hdir, signals, date=None, registrable=C.registrable):
         # removal needs two misses in a row per card, so losing this many in one day means the scan failed
         raise SystemExit(f"{len(removed)} of {len(prev)} agents gone in one scan: history not extended")
     gone = removed_ids(hdir)
+    legacy = ever_verified(hdir) if any("acknowledged" not in r for r in list(prev.values()) + list(gone.values())) else set()
     for n, c in cur.items():  # remember the last value that was determined, so unknown-then-new is still a change
         p = prev.get(n) or gone.get(n) or {}
+        # kept by id, also across another card under this id; records written before the flag existed read the history
+        was = bool(p.get("acknowledged")) or ("acknowledged" not in p and (n in legacy or last_value(p, "domain_claim") is True))
         if other_url(p.get("url"), c.get("url")):
-            p = {}  # another card under this id: nothing is carried over from the old one
+            p = {}  # another card under this id: nothing else is carried over from the old one
         kn = {k: (c[k] if c.get(k) is not None else last_value(p, k)) for k in CARRIED}
         c["known"] = {k: v for k, v in kn.items() if v is not None}
+        # once its domain link was verified or its card cited its own profile, an agent has acknowledged its record,
+        # for good: kept through removal, never cleared (a note for the other agent is never given to it again)
+        c["acknowledged"] = bool(was or c.get("domain_claim") is True or c.get("citation") == "cited")
     return H.commit(hdir, date, S.RULES_VERSION, cur, diff(prev, cur, date, gone, at=removed_at), last)
 
 

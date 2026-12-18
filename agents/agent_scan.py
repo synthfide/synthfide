@@ -1,6 +1,6 @@
 """Find public A2A Agent Cards and collect the public facts the agent score and check_agent use.
 
-  python agent_scan.py hosts   REGISTRY.json SEEDS.txt OUT/hosts.json
+  python agent_scan.py hosts   REGISTRY.json SEEDS.txt OUT/hosts.json [--queue QUEUE.json]
   python agent_scan.py signals OUT/hosts.json OUT/agents.json [--budget-minutes N]
 
 Where cards are looked for: the hosts of MCP Registry entries (remote endpoints, websites and the
@@ -51,8 +51,9 @@ def _host(u):
         return None
 
 
-def hosts_from(registry, seeds_text=""):
-    """{target: {"sources": [...], "mcp": [server names]}}. A target is a host, or an exact card URL from seeds."""
+def hosts_from(registry, seeds_text="", queued=()):
+    """{target: {"sources": [...], "mcp": [server names]}}. A target is a host, or an exact card URL from seeds or
+    from the queue of submitted cards (each read once; agent_queue.py reports what was found)."""
     out = {}
 
     def add(key, src, name=None):
@@ -84,6 +85,10 @@ def hosts_from(registry, seeds_text=""):
             add(line, "seed")
         elif line and not line.startswith("http"):
             add_host(line.strip("/"), "seed")
+    for u in queued:
+        c = A.card_path(u) if isinstance(u, str) else None
+        if c and u.startswith("https://") and A.agent_id(u):
+            add(f"https://{c[0]}{c[1]}", "submitted")
     for r in out.values():
         r["mcp"].sort()
     return out
@@ -269,7 +274,9 @@ if __name__ == "__main__":
     if cmd == "hosts":
         reg = json.load(open(sys.argv[2]))
         seeds = open(sys.argv[3], encoding="utf-8").read() if os.path.exists(sys.argv[3]) else ""
-        h = hosts_from(reg, seeds)
+        qf = sys.argv[sys.argv.index("--queue") + 1] if "--queue" in sys.argv else ""
+        queued = (json.load(open(qf)).get("urls") or []) if qf and os.path.exists(qf) else []
+        h = hosts_from(reg, seeds, queued)
         json.dump(h, open(sys.argv[4], "w"))
         print("targets:", len(h))
     elif cmd == "signals":

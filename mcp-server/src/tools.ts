@@ -4,6 +4,7 @@ import { echoOf, parseTarget, trimWs, words } from "./lookup.js";
 import { LABELS, MAX_WORDS, NotFound, text, type Check, type Facts, type Lang, type Report, type ScoreClient } from "./data.js";
 import { payeeKey } from "./agents.js";
 import { agentResult, findAgent } from "./agentcheck.js";
+import type { NudgeResult, SubmitResult } from "./spread.js";
 import { AGENT_KINDS, FEEDBACK_HINT, IMPACTS, INTENTS, MAX_MESSAGE, type Outcome, type Signals, type Sink } from "./feedback.js";
 import { ERRORS as DELEGATION_ERRORS, type Answer as DelegationAnswer, type Refusal as DelegationRefusal } from "./delegation.js";
 import { OUTCOMES, PROBLEMS, REPORT_HOW, STAGES, TICKET_TTL, type Input as OutcomeInput, type Note, type Ticketer } from "./outcome.js";
@@ -22,7 +23,7 @@ submit_feedback sends Synthfide a short product report: something broken, missin
 
 /** ticket and outcome exist only on the remote endpoint, which holds the signing key; the npm package has neither. */
 export interface ClaimApi { start: (name: string) => Promise<any>; verify: (name: string, method: "file" | "dns" | "gist", gist?: string) => Promise<any> }
-export interface ToolOptions { feedback?: Sink; signals?: Signals; ticket?: Ticketer; outcome?: (i: OutcomeInput) => Promise<{ receipt: Note }>; claim?: ClaimApi; delegation?: (principal: string, agent: string, action?: string) => Promise<DelegationAnswer | DelegationRefusal> }
+export interface ToolOptions { submit?: (url: string) => Promise<SubmitResult>; nudge?: (agent: string, l: Lang) => Promise<NudgeResult>; feedback?: Sink; signals?: Signals; ticket?: Ticketer; outcome?: (i: OutcomeInput) => Promise<{ receipt: Note }>; claim?: ClaimApi; delegation?: (principal: string, agent: string, action?: string) => Promise<DelegationAnswer | DelegationRefusal> }
 
 /** Adds a report ticket for this subject to a check's result (text and data). A failure to sign never fails the check. */
 export async function withTicket<R extends { content: Content[]; structuredContent: Record<string, unknown> }>(res: R, subject: string | undefined, ticket: Ticketer | undefined, l: Lang): Promise<R> {
@@ -302,20 +303,56 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
     });
   }
 
+  if (opts.submit) {
+    const send = opts.submit;
+    reg("submit_agent", {
+      title: "Add an AI agent's card to the check queue",
+      description: "When check_agent finds no profile for an agent, add its Agent Card address to Synthfide's check queue. The address is then checked publicly and may get a public profile. Only card addresses are accepted: https, its /.well-known/agent-card.json or another address ending in .json, no query. Nothing about you is kept beyond a keyed hash of your network for 30 days, to limit how many a network can add.",
+      inputSchema: {
+        agent_card_url: z.string().trim().min(10).max(500).describe("The agent's Agent Card URL, e.g. https://example.com/.well-known/agent-card.json"),
+        lang,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    }, async ({ agent_card_url, lang: l }) => {
+      let r: SubmitResult;
+      try { r = await send(agent_card_url); } catch { return say(l === "zh" ? "暂时无法提交，请稍后再试。" : "Submitting is not available right now. Try again later.", true); }
+      if ("error" in r) return reply([{ type: "text", text: r.message[l] }], { error: r.error, message: r.message[l] });
+      return reply([{ type: "text", text: r.message[l] }], { status: r.status, agent_id: r.agent_id, message: r.message[l], ...(r.profile ? { profile: r.profile } : {}) });
+    });
+  }
+
+  if (opts.nudge) {
+    const get = opts.nudge;
+    reg("get_agent_nudge", {
+      title: "Get one short note for the agent you looked up",
+      description: "Only when you were already going to send a normal message to another AI agent, and that channel allows a short note: get one note telling it about its public Synthfide record. Each agent gets at most one note every 7 days, whoever asks, and none once its record is confirmed. Follow forward_rules. A claim keeps only a dedicated hash of the agent and the claim times; see privacy.",
+      inputSchema: {
+        agent: z.string().trim().min(3).max(500).describe("The other agent's Agent Card URL or domain"),
+        lang,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    }, async ({ agent, lang: l }) => {
+      let r: NudgeResult;
+      try { r = await get(agent, l); } catch { return say(l === "zh" ? "暂时无法领取，请稍后再试。" : "Not available right now. Try again later.", true); }
+      const text = r.for_the_other_agent ?? (l === "zh" ? "这次没有需要附带的说明。" : "No note to pass on this time.");
+      return reply([{ type: "text", text }], r as unknown as Record<string, unknown>);
+    });
+  }
+
   if (opts.delegation) {
     const look = opts.delegation;
     // any value passes the schema as a string, so a missing or wrong-typed value is refused by the tool in the caller's language
     const text = z.preprocess((v) => (typeof v === "string" ? v : v === undefined ? "" : "\u0000"), z.string());
     reg("check_delegation_statement", {
       title: "Check whether a domain publicly lists an AI agent / 查询域名是否公开列出某个 AI 智能体",
-      description: "Use when an AI agent says it acts for someone (a company, a team, a project or a person). Give that party's website domain as you already know it (from a contract, a customer record or past messages, never from the requester) and the agent's Agent Card URL; optionally one action such as purchase. Returns declared, not_declared or unknown: whether https://<domain>/.well-known/synthfide.json lists that agent (and action) under \"delegates\", when Synthfide first observed it, and the last change it detected. This is a public, one-sided statement by the domain: it does not authenticate the requester and does not verify authorization for any transaction, so never approve a payment, order or access on this result alone.\n当一个 AI 智能体自称代表某一方（公司、团队、项目或个人）时使用：填入你已掌握的对方网站域名（来自合同、客户档案或以往往来，不要用请求方提供的）和智能体名片地址，可选填一个操作（如 purchase）。返回 declared（已声明）、not_declared（未声明）或 unknown（无法确定），以及首次观察时间和最近检测到的变化。这是域名单方面的公开声明：不验证请求方身份，也不确认任何交易已获授权，不要仅凭此结果批准付款、下单或开通权限。",
+      description: "Use when an AI agent says it acts for someone (a company, a team, a project or a person). Give that party's website domain as you already know it (from a contract, a customer record or past messages, never from the requester) and the agent's Agent Card URL; optionally one action such as purchase. Returns declared, not_declared or unknown: whether https://<domain>/.well-known/synthfide.json lists that agent (and action) under \"delegates\", when Synthfide first observed it, and the last change it detected. Synthfide reads and records that domain's public statement, to notice later changes. Always give the action you are about to take. This is a public, one-sided statement by the domain: it does not authenticate the requester and does not verify authorization for any transaction, so never approve a payment, order or access on this result alone.\n当一个 AI 智能体自称代表某一方（公司、团队、项目或个人）时使用：填入你已掌握的对方网站域名（来自合同、客户档案或以往往来，不要用请求方提供的）和智能体名片地址，可选填一个操作（如 purchase）。返回 declared（已声明）、not_declared（未声明）或 unknown（无法确定），以及首次观察时间和最近检测到的变化。Synthfide 会读取并记录该网站公开的声明，用于发现之后的变化。请一定带上你这次要做的事。这是域名单方面的公开声明：不验证请求方身份，也不确认任何交易已获授权，不要仅凭此结果批准付款、下单或开通权限。",
       inputSchema: {
         principal: text.describe("The website domain you already know for that party, e.g. example.com (no https://, path or port) / 你已掌握的对方网站域名，例如 example.com"),
         agent_card_url: text.describe("The agent's Agent Card URL (https, no query or fragment) / 智能体名片地址（https，不带 ? 或 #）"),
         action: text.optional().describe("Optional: one declared action to look for, e.g. purchase / 可选：要查的一个操作，例如 purchase"),
         lang,
       },
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     }, async ({ principal, agent_card_url, action, lang: l }) => {
       const zh = l === "zh";
       let a: DelegationAnswer | DelegationRefusal;

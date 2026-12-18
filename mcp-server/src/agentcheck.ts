@@ -3,18 +3,30 @@
 import { createHash } from "node:crypto";
 import { assess, canonicalCard, lookupId, REASON_TEXT, safeName, sameCard, type Action, type AgentProfile, type Status } from "./agents.js";
 import { CODE_RE, connectPrompt, reachOf } from "./reach.js";
+import { FORWARD_RULES, NUDGE_HOW, nudgeable } from "./spread.js";
 import type { Lang } from "./data.js";
 
-export interface AgentReader { agent(id: string): Promise<AgentProfile | null>; agentKey(code: string): Promise<string | null> }
+export interface AgentReader { agent(id: string): Promise<AgentProfile | null>; agentKey(code: string): Promise<string | null>; agentAcknowledged?(id: string): Promise<boolean> }
 export interface AgentQuery { agent: string; action?: Action; expected_payee?: string; network?: string }
 
 const HIDDEN = /^(?:[a-z0-9.-]+ )?\(address hidden [0-9a-f]{16}\)$/;
 const sha = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
 
+const SUBMIT_HOW = {
+  en: "No profile yet. Its card address can be added to the check queue with submit_agent (or POST https://mcp.synthfide.com/agents/submit).",
+  zh: "还没有档案。可以用 submit_agent（或 POST https://mcp.synthfide.com/agents/submit）把它的名片地址加入检查队列。",
+};
+
 export const CARD_GONE: [string, string] = ["This lookup code names a card that is no longer at its address: look the agent up again by its website.", "这个查询码对应的名片已不在原地址：请用它的网站重新查询。"];
 
 /** The profile a query names, or why none: a lookup code is checked against the full hash of the card it was made for. */
-export async function findAgent(c: AgentReader, agent: string): Promise<{ id: string | null; p: AgentProfile | null; gone: boolean } | null> {
+export type Found = { id: string | null; p: AgentProfile | null; gone: boolean; acknowledged?: boolean };
+export async function findAgent(c: AgentReader, agent: string): Promise<Found | null> {
+  const f = await findProfile(c, agent);
+  if (f && f.id && !f.p && !f.gone && c.agentAcknowledged) f.acknowledged = await c.agentAcknowledged(f.id).catch(() => true); // unknown: no note
+  return f;
+}
+async function findProfile(c: AgentReader, agent: string): Promise<Found | null> {
   const s = agent.trim(), code = CODE_RE.exec(s)?.[1]?.toLowerCase();
   if (code) {
     const id = await c.agentKey(code);
@@ -35,7 +47,7 @@ export async function findAgent(c: AgentReader, agent: string): Promise<{ id: st
 }
 
 /** Everything the tool and the HTTP endpoint return, in both languages' text. */
-export function agentResult(found: { id: string | null; p: AgentProfile | null; gone: boolean }, q: AgentQuery, l: Lang, disclaimer: string, now = Date.now()) {
+export function agentResult(found: Found, q: AgentQuery, l: Lang, disclaimer: string, now = Date.now()) {
   const { p } = found;
   const r = found.gone ? { status: "unknown" as Status, reasons: ["CARD_GONE"], facts: [] as string[] } : assess(p, q, now);
   const i = l === "zh" ? 1 : 0;
@@ -49,6 +61,9 @@ export function agentResult(found: { id: string | null; p: AgentProfile | null; 
       reliability: p.reliability ?? null, reputation: p.reputation ?? null, domain_payees: p.payees ?? null, usage_30d: p.usage_30d ?? null,
       lookup_code: typeof p.key === "string" ? `synthfide:${p.key}` : null,
     } : null, reach, connect_prompt: prompt ? prompt[l] : null, connect_prompt_both: prompt,
+    nudge_available: !found.gone && !!found.id && nudgeable(p, found.acknowledged === true),
+    ...(!found.gone && found.id && nudgeable(p, found.acknowledged === true) ? { nudge_how: NUDGE_HOW[l], forward_rules: FORWARD_RULES[l] } : {}),
+    ...(!p && !found.gone ? { submit_how: SUBMIT_HOW[l] } : {}),
     profile: p?.page ?? null, looked_up: found.id, disclaimer,
   };
   const who = (l === "zh" ? "智能体：" : "Agent: ") + (safeName(p?.name) || found.id || q.agent);

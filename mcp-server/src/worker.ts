@@ -7,12 +7,13 @@ import { NotFound, ScoreClient } from "./data.js";
 import { createServer } from "./server.js";
 import { AGENT_DISCLAIMER, checkResult, locateTarget, serverSubject, SERVER_VERSION, withTicket } from "./tools.js";
 import { agentResult, findAgent } from "./agentcheck.js";
+import { configOf, getNudge, purgeNudges, purgeSubmissions, queueDone, queueToScan, submitAgent, switchConfig, type NudgeDeps, type SubmitDeps } from "./spread.js";
 import { payeeKey } from "./agents.js";
 import { d1Store, issue, network, record, type D1, type Input as OutcomeInput, type Keys } from "./outcome.js";
 import { trimWs } from "./lookup.js";
 import { check as delegationCheck, ERRORS as DELEGATION_ERRORS, rescan, type Deps as DelegationDeps, type ErrorCode } from "./delegation.js";
 import type { DB } from "./claim.js";
-import { claimRoutes, deps as claimDeps, type ClaimEnv } from "./claimhttp.js";
+import { claimRoutes, deps as claimDeps, registrable as pslRegistrable, type ClaimEnv } from "./claimhttp.js";
 import { reviewRoutes, type ReviewEnv } from "./reviewhttp.js";
 import { purge as reviewPurge } from "./review.js";
 import { start as claimStart, verifyClaim } from "./claim.js";
@@ -23,7 +24,7 @@ import { PRIVATE, stats } from "./stats.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
 type Env = { SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: Limiter; FEEDBACK_LIMITER?: Limiter; FEEDBACK?: Store;
-  OUTCOMES?: D1; OUTCOME_LIMITER?: Limiter; OUTCOME_SECRET?: string; OUTCOME_SECRET_PREVIOUS?: string; OUTCOME_SOURCE_SECRET?: string; DELEGATION_LIMITER?: Limiter; BURST_LIMITER?: Limiter; STATS_KEY_SHA256?: string } & ClaimEnv & ReviewEnv;
+  OUTCOMES?: D1; OUTCOME_LIMITER?: Limiter; OUTCOME_SECRET?: string; OUTCOME_SECRET_PREVIOUS?: string; OUTCOME_SOURCE_SECRET?: string; DELEGATION_LIMITER?: Limiter; BURST_LIMITER?: Limiter; STATS_KEY_SHA256?: string; NUDGE_CAP?: string } & ClaimEnv & ReviewEnv;
 type Ctx = { waitUntil: (p: Promise<unknown>) => void };
 const LOOKUP = "https://lookup.assets/data"; // read from this Worker's own static assets (published as /data/...)
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, mcp-session-id, mcp-protocol-version, authorization", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS", "access-control-expose-headers": "mcp-session-id" };
@@ -47,6 +48,21 @@ function scores(env: Env) {
     ? env.ASSETS.fetch(new Request("https://assets.local" + u.slice("https://lookup.assets".length)))
     : fetch(u, { ...init, cf: { cacheTtl: 600, cacheEverything: true } } as RequestInit);
   return (client ??= new ScoreClient(env.SYNTHFIDE_API_BASE || undefined, get, undefined, env.ASSETS ? LOOKUP : undefined));
+}
+
+// Submissions and notes for the other agent live in the same D1 database (schema.sql, spread.ts). Their keyed hashes
+// use the claim secret under purposes of their own.
+const submitDeps = (env: Env): SubmitDeps | null => (env.OUTCOMES && env.CLAIM_SECRET ? {
+  db: env.OUTCOMES as unknown as DB, secret: env.CLAIM_SECRET, registrable: (h) => pslRegistrable(env, h), profile: (id) => scores(env).agent(id),
+} : null);
+const nudgeDeps = (env: Env): NudgeDeps | null => (env.OUTCOMES && env.CLAIM_SECRET ? {
+  db: env.OUTCOMES as unknown as DB, secret: env.CLAIM_SECRET, cfg: configOf(env.NUDGE_CAP),
+  profile: (id) => scores(env).agent(id), acknowledged: (id) => scores(env).agentAcknowledged(id),
+} : null);
+async function submitted(env: Env, from: Origin, url: string) {
+  const d = submitDeps(env);
+  if (!d) return { error: "unavailable" as const, message: { en: "Submitting is not available right now. Try again later.", zh: "暂时无法提交，请稍后再试。" } };
+  return submitAgent(d, url, from.net);
 }
 
 // Delegation statements live in the same D1 database as usage reports and claims (schema.sql).
@@ -208,7 +224,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
   const url = new URL(req.url), path = url.pathname.replace(/\/+$/, "") || "/";
   const reviews = path === "/reviews" || path === "/review" || path.startsWith("/review/");
   if (req.method === "OPTIONS" && !reviews) return new Response(null, { status: 204, headers: CORS }); // reviews answer with their own (credentialed) headers
-  if (path !== "/" && path !== "/health" && path !== "/claim/internal") { // the scan's own calls carry a key
+  if (path !== "/" && path !== "/health" && path !== "/claim/internal" && path !== "/agents/internal") { // the scan's own calls carry a key
     // Two approximate limits per address: a 10-second burst limit and a per-minute limit. A limiter fault never blocks,
     // but is logged. The x-synthfide-limit header says which one answered, so the live check can tell them apart.
     const key = req.headers.get("cf-connecting-ip") ?? "unknown";
@@ -256,6 +272,8 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
           },
         } } : {}),
         ticket: ticketer(env),
+        ...(submitDeps(env) ? { submit: (u: string) => submitted(env, from, u) } : {}),
+        ...(nudgeDeps(env) ? { nudge: (a: string, l: "en" | "zh") => getNudge(nudgeDeps(env)!, a, l) } : {}),
         ...(delegationDeps(env) ? { delegation: async (pr: string, ag: string, ac?: string) => {
           const r = await delegation(env, from, pr, ag, ac);
           if ("status" in r && typeof r.status === "number") throw new Error(r.error); // the tool turns the code into the caller's language
@@ -283,6 +301,28 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       for (const [k, v] of Object.entries(CORS)) h.set(k, v);
       return new Response(res.body, { status: res.status, headers: h });
     }
+    if (path === "/agents/submit" || path === "/agent/nudge") {
+      if (req.method !== "POST") return json({ error: "use POST with JSON" }, 405);
+      const body = await readCapped(req, 4000);
+      let b: any;
+      try { b = JSON.parse(body ?? ""); } catch { return json({ error: "body must be JSON" }, 400); }
+      const l = b?.lang === "zh" ? "zh" : "en";
+      if (path === "/agents/submit") {
+        const u = typeof b?.agent_card_url === "string" ? b.agent_card_url : typeof b?.agent === "string" ? b.agent : "";
+        const r = await submitted(env, from, u);
+        count({ tool: "http_submit", outcome: "error" in r ? "error" : "ok", ms: 0 });
+        return "error" in r ? json({ error: r.error, message: r.message[l], messages: r.message }, r.error === "too_many" ? 429 : r.error === "unavailable" ? 503 : 400)
+          : json({ status: r.status, agent_id: r.agent_id, message: r.message[l], messages: r.message, ...(r.profile ? { profile: r.profile } : {}) });
+      }
+      const d = nudgeDeps(env);
+      if (!d) return json({ error: "unavailable" }, 503);
+      const a = typeof b?.agent === "string" ? b.agent : typeof b?.agent_card_url === "string" ? b.agent_card_url : "";
+      if (a.length < 3 || a.length > 500) return json({ error: "agent is required: the other agent's card address or website" }, 400);
+      const r = await getNudge(d, a, l);
+      count({ tool: "http_nudge", outcome: r.for_the_other_agent ? "ok" : "not_found", ms: 0 });
+      return json(r);
+    }
+    if (path === "/agents/internal") return await agentsInternal(req, env);
     if (req.method !== "GET" && req.method !== "HEAD") return json({ error: "method not allowed" }, 405);
     const lang = url.searchParams.get("lang") === "zh" ? "zh" : "en";
     if (path === "/check") {
@@ -335,6 +375,22 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
   }
 }
 
+/** The daily scan reads the submitted queue and reports what it found; a switch of the note configuration is run once
+ *  after deploying it. Authorised like /claim/internal (a key derived from the deploy token), compared in constant time. */
+async function agentsInternal(req: Request, env: Env): Promise<Response> {
+  const key = env.CLAIM_INTERNAL_KEY, got = (req.headers.get("authorization") ?? "").replace(/^Bearer /, "");
+  if (!key || got.length !== key.length || req.method !== "POST" || !env.OUTCOMES) return json({ error: "not found" }, 404);
+  let diff = 0; for (let i = 0; i < key.length; i++) diff |= key.charCodeAt(i) ^ got.charCodeAt(i);
+  if (diff) return json({ error: "not found" }, 404);
+  const db = env.OUTCOMES as unknown as DB;
+  let b: any;
+  try { b = JSON.parse(await req.text()); } catch { return json({ error: "body must be JSON" }, 400); }
+  if (b?.action === "queue") return json({ urls: await queueToScan(db) });
+  if (b?.action === "done") return json({ updated: await queueDone(db, Array.isArray(b.results) ? b.results : []) });
+  if (b?.action === "nudge_switch") { await switchConfig(db, configOf(env.NUDGE_CAP), Math.floor(Date.now() / 1000)); return json({ config: configOf(env.NUDGE_CAP) }); }
+  return json({ error: "action must be queue, done or nudge_switch" }, 400);
+}
+
 /** Whether an MCP answer accepted an initialize request (a result that names a protocol version). */
 async function initialized(res: Response): Promise<boolean> {
   try {
@@ -347,7 +403,15 @@ const intentOf = (url: URL) => { const i = url.searchParams.get("intent"); retur
 
 export const USAGE_CRON = "7 * * * *"; // its own run, so each run keeps within the free plan's 50 database calls
 export async function scheduled(env: Env, cron = ""): Promise<number> {
-  if (cron === USAGE_CRON) { if (env.OUTCOMES) await rollup(env.OUTCOMES as unknown as DB); return 0; } // usage page: finished days, old hashes deleted
+  if (cron === USAGE_CRON) {
+    if (env.OUTCOMES) {
+      const db = env.OUTCOMES as unknown as DB;
+      await rollup(db);
+      await purgeSubmissions(db).catch(() => undefined); // network hashes of submissions: 30 days
+      await purgeNudges(db, configOf(env.NUDGE_CAP), Math.floor(Date.now() / 1000)).catch(() => undefined);
+    }
+    return 0;
+  } // usage page: finished days, old hashes deleted
   const d = delegationDeps(env);
   if (env.REVIEWS && env.REVIEWS_PAUSED !== "1") await reviewPurge(env.REVIEWS).catch(() => 0); // deleted reviews' rows, 30 days on (review.ts)
   return d ? rescan(d) : 0; // monitored domains re-read about once a day, a batch an hour

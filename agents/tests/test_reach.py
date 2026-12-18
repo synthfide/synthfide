@@ -166,3 +166,51 @@ class NoRollback(unittest.TestCase):
         self.assertIsNotNone(site_check.older_than_live(d, "u", live("2026-12-03T00:00:00Z")))
         self.assertIsNone(site_check.older_than_live(d, "u", live("2026-12-02T00:00:00Z")))
         self.assertIsNotNone(site_check.older_than_live(d, "u", lambda u: b"<html>"))
+
+
+class Citation(unittest.TestCase):
+    def setUp(self):
+        import agent_score as S
+        self.S = S
+
+    def ext(self, profile, uri=None):
+        return {"capabilities": {"extensions": [{"uri": uri or self.S.EXT_URI, "required": False, "params": {"profile": profile}}]}}
+
+    def test_exact_profile_is_cited(self):
+        self.assertEqual(self.S.citation(self.ext("https://synthfide.com/agents/a/x.com/"), "x.com"), "cited")
+
+    def test_another_profile_is_a_mismatch(self):
+        self.assertEqual(self.S.citation(self.ext("https://synthfide.com/agents/a/y.com/"), "x.com"), "mismatch")
+        self.assertEqual(self.S.citation(self.ext("https://synthfide.com/agents/a/x.com/card/"), "x.com"), "mismatch")
+
+    def test_other_shapes_are_ignored(self):
+        for card in [self.ext("https://evil.example/agents/a/x.com/"), self.ext(5), self.ext("https://synthfide.com/agents/a/x.com/", "https://other/ext"),
+                     {"capabilities": {"extensions": "x"}}, {"capabilities": []}, {}]:
+            self.assertIsNone(self.S.citation(card, "x.com"), card)
+
+    def test_acknowledged_is_kept_for_good(self):
+        import shutil, tempfile
+        import agent_history as AH
+        from test_agents import signals, v1_card, other, CARD
+        d = tempfile.mkdtemp()
+        try:
+            claimed = {"https://example.com/.well-known/synthfide.json": {"agents": [CARD]}}
+            AH.update(d, {"h": signals(v1_card(), claims=claimed, attempted_at="2026-12-01T01:00:00Z"), "o": other()}, "2026-12-01")
+            AH.update(d, {"h": signals(v1_card(), attempted_at="2026-12-02T01:00:00Z"), "o": other()}, "2026-12-02")
+            latest = AH.H._read_gz(os.path.join(d, "latest.json.gz"))
+            self.assertTrue(latest["agent.example.com"]["acknowledged"])
+            self.assertFalse(latest["agent.example.com"].get("domain_claim"))
+        finally:
+            shutil.rmtree(d)
+
+
+class Queue(unittest.TestCase):
+    def test_queued_cards_are_scan_targets_and_reported(self):
+        import agent_scan, agent_queue
+        h = agent_scan.hosts_from([], "", ["https://X.com:443/a.json", "https://x.com/about", "not a url"])
+        self.assertIn("https://x.com/a.json", h)
+        self.assertEqual(h["https://x.com/a.json"]["sources"], ["submitted"])
+        sig = {"https://x.com/a.json": {"attempted_at": "2026-12-18T00:00:00Z", "card": {"name": "x"}},
+               "https://y.com/b.json": {"attempted_at": "2026-12-18T00:00:00Z"}}
+        self.assertEqual(agent_queue.results(sig, ["https://x.com/a.json", "https://y.com/b.json", "https://z.com/c.json"]),
+                         [{"url": "https://x.com/a.json", "status": "done"}, {"url": "https://y.com/b.json", "status": "failed"}])

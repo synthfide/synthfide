@@ -120,7 +120,9 @@ def profile(sig, ctx, registrable, last=None, today=None, removed=None):
             "card_signature": ev["signature"]["status"],
             "signing_keys": idr["signing_keys"],
             "provider_site": ev["status"]["provider_site"],
+            "citation": idr["citation"],
         },
+        "acknowledged": bool((last or removed or {}).get("acknowledged") or idr["domain_claim"] is True or idr["citation"] == "cited"),
         "continuity": {
             "first_seen": c.get("first_seen"), "current_since": since, "changes_30d": c.get("changes_30d", 0),
             "last_change": lc, "events": c.get("events", []),
@@ -276,6 +278,22 @@ def sent_section(p, root):
 <p class="muted">{T("Being listed only means the website publicly names this agent in its own file. It does not prove a request really came from this agent, or that a particular deal is approved.", "被列出只表示那个网站在自己的文件里公开点名了这个智能体，不能证明某个请求确实来自它，也不能证明某笔交易已获批准。")}</p></section>'''
 
 
+def cite_block(agent_id):
+    """What an agent adds to its card's capabilities.extensions to link its own profile (agent_score.citation)."""
+    return {"uri": S.EXT_URI, "description": "Public profile on Synthfide / Synthfide 上的公开档案", "required": False,
+            "params": {"profile": f"{S.PROFILE_PREFIX}{agent_id}/"}}
+
+
+def cite_section(p):
+    """For the agent's owner: the block with this profile's link filled in, and a copy button."""
+    if p["identity"].get("citation") == "cited":
+        return f'<p class="muted">{T("Its card links this profile.", "它的名片已经链接了这个档案。")}</p>'
+    return (f'<details class="cite"><summary>{T("Is this your agent? Link this profile from its card", "这是你的智能体？在名片里链接这个档案")}</summary>'
+            f'<p class="muted">{T("Put this in the card\'s capabilities.extensions. Agents that read the card then find this profile. A signed card has to be signed again after you add it; if you cannot sign it again, leave it out for now.", "放进名片的 capabilities.extensions，读到名片的智能体就能找到这个档案。已签名的名片加上后需要重新签名再发布；不能重新签名就先不要加。")}</p>'
+            f'<pre class="codeblk" id="citeblock">{escape(json.dumps(cite_block(p["id"]), ensure_ascii=False, indent=2))}</pre>'
+            f'<button class="copy" type="button" data-copy="citeblock">{T("Copy", "复制")}</button></details>')
+
+
 def card_link(url):
     if R.HIDDEN_RE.match(url or ""):
         return T("address not shown (it may hold private information)", "地址不显示（可能带有私密信息）")
@@ -335,7 +353,7 @@ def agent_page(p, root):
 <h3>{T("Identity history", "身份变更记录")}</h3><ul class="fine">{evs}</ul></section>
 {sent_section(p, root)}
 {reach_section(p)}
-<section class="tail"><p class="muted">{T("Raw data, also for agents", "原始数据（也供智能体读取）")}: <a href="{root}agents/api/{escape(p["id"])}.json">/agents/api/{escape(p["id"])}.json</a></p>
+<section class="tail">{cite_section(p)}<p class="muted">{T("Raw data, also for agents", "原始数据（也供智能体读取）")}: <a href="{root}agents/api/{escape(p["id"])}.json">/agents/api/{escape(p["id"])}.json</a></p>
 <p class="report-wrong">{T("Something on this page looks wrong?", "页面上的信息有误？")} <button type="button" class="fblink" data-fb-wrong-agent="{escape(p["id"])}">{T("Tell us", "告诉我们")}</button></p></section>'''
     return page(f'{p["name"] or p["id"]} · Agent profile · Synthfide', f'Public identity, continuity and transparency facts for the A2A agent {p["id"]}.', body, root, p["page"])
 
@@ -399,6 +417,23 @@ sug.addEventListener("click",function(e){{var a=e.target.closest('a[href="#who"]
     return page("Check an agent · Synthfide", "Who an AI agent is and who sent it: identity, changes and the websites that publicly list it, before your agent works with it.", body, root, SITE + "/agents/")
 
 
+def ext_page(root):
+    """https://synthfide.com/agents/ext/profile/v1/: what the card extension means, for people and for agents."""
+    body = f'''
+<section class="mhero"><div class="tag">{T("Card extension", "名片扩展")}</div>
+<h1>{T("A link to the agent's public profile", "指向智能体公开档案的链接")}</h1>
+<p class="sub">{T("An agent card can carry this entry in capabilities.extensions. It links the agent's public profile on Synthfide.", "智能体名片可以在 capabilities.extensions 里放这一项，用来链接它在 Synthfide 上的公开档案。")}</p></section>
+<section><h2>{T("The entry", "写法")}</h2>
+<pre class="codeblk">{escape(json.dumps(cite_block("<id>"), ensure_ascii=False, indent=2))}</pre>
+<ul class="fine">
+<li>{T("It is only a link. It holds no score or result, adds no points and changes no result.", "它只是一个链接，不含分数或结论，不加分，也不改变任何结论。")}</li>
+<li>{T("An agent that reads it looks the agent up with the card address it actually fetched (check_agent or https://mcp.synthfide.com/agent), and never trusts the link alone.", "读到它的智能体要用自己实际取到的名片地址去查（check_agent 或 https://mcp.synthfide.com/agent），不能只凭这个链接相信对方。")}</li>
+<li>{T("It counts as linked only when the profile is the one for this exact card address. A link to another profile is shown on the profile as a reason to take a closer look.", "只有链接的档案正是这张名片地址的档案时才算已链接；链接到别的档案会在档案上标为需要留意。")}</li>
+<li>{T("A signed card has to be signed again after the entry is added.", "已签名的名片加上这一项后需要重新签名。")}</li>
+</ul></section>'''
+    return page("Card extension: profile link · Synthfide", "The Synthfide profile link for A2A agent cards.", body, root, f"{SITE}/agents/ext/profile/v1/")
+
+
 def verify_page(root):
     body = f'''
 <section class="mhero"><div class="tag">{T("Verify your agent", "验证你的智能体")}</div>
@@ -414,6 +449,15 @@ def verify_page(root):
 <li>{T("The same file can also hold your MCP claim: {\"servers\": [...]}.", "同一个文件也可以放 MCP 认领：{\"servers\": [...]}。")}</li>
 <li>{T("Linking is free and earns the domain check (8 points). Paying for any Synthfide service never adds points.", "关联免费，可获得域名检查项的 8 分。购买任何 Synthfide 服务都不会加分。")}</li>
 </ul></section>
+<section id="submit"><h2>{T("Not found yet? Add your card", "还查不到？提交你的名片")}</h2>
+<p class="sub">{T("Give the address of your agent card. It joins the check queue; once checked, it gets a public profile.", "填入你的智能体名片地址，它会加入检查队列；检查后会生成公开档案。")}</p>
+<form id="submitform" class="delegform" autocomplete="off"><label>{T("Card address", "名片地址")}<input name="agent_card_url" required maxlength="500" placeholder="https://your-domain/.well-known/agent-card.json"></label>
+<button class="btn p" type="submit">{T("Add to the check queue", "加入检查队列")}</button></form><div id="submitout" aria-live="polite"></div></section>
+<section id="cite"><h2>{T("Link your profile from your card", "在名片里链接你的档案")}</h2>
+<p class="sub">{T("Other agents that read your card then find your profile. Copy the block from your profile page (its link is filled in), and put it in your card's capabilities.extensions.", "读到你名片的智能体就能找到你的档案。在你的档案页复制这段（链接已填好），放进名片的 capabilities.extensions。")}</p>
+<pre class="codeblk">{escape(json.dumps(cite_block("your-domain"), ensure_ascii=False, indent=2))}</pre>
+<ul class="fine"><li>{T("A signed card has to be signed again after you add it. If you cannot sign it again, leave it out for now.", "已签名的名片加上后需要重新签名再发布；不能重新签名就先不要加。")}</li>
+<li>{T("It is only a link: it adds no points and changes no result.", "这只是一个链接：不加分，也不改变任何结论。")}</li></ul></section>
 <section id="list"><h2>{T("Have your own agents? List them on your website", "你有自己的智能体？在你的网站上列出它们")}</h2>
 <p class="muted">{T("Serve this JSON at", "把下面的 JSON 放在")} <code>https://your-domain/.well-known/synthfide.json</code></p>
 <pre class="codeblk" id="delegfile">{{
@@ -522,10 +566,14 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, out
            "agents": [[p["id"], p["name"], p["provider"], p["transparency"]["score"], p["identity"]["domain_claim"],
                        p["identity"]["card_signature"], p["continuity"]["first_seen"]] for p in profiles]}
     write(os.path.join(base, "api", "index.json"), json.dumps(idx, ensure_ascii=False))
+    ack = {i for i, r in latest.items() if isinstance(r, dict) and r.get("acknowledged")} | \
+          {i for i, r in gone.items() if isinstance(r, dict) and r.get("acknowledged")} | {p["id"] for p in profiles if p["acknowledged"]}
+    write(os.path.join(base, "api", "acknowledged.json"), json.dumps({"ids": sorted(ack)}))  # read by the note for the other agent
     write(os.path.join(base, "api", "manifest.json"), json.dumps(
         {"rules": S.RULES_VERSION, "data_as_of": AH.data_as_of(sigs), "agents": len(profiles)}))
     write(os.path.join(base, "index.html"), index_page(profiles, "../", hosts_checked or len(sigs)))
     write(os.path.join(base, "verify", "index.html"), verify_page("../../"))
+    write(os.path.join(base, "ext", "profile", "v1", "index.html"), ext_page("../../../../"))
     write(os.path.join(base, "delegation", "index.html"), delegation_page("../../"))
     with open(os.path.join(HERE, "agents.css"), encoding="utf-8") as f:
         write(os.path.join(base, "agents.css"), f.read())

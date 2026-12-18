@@ -313,3 +313,16 @@ describe("check_agent tool", () => {
     expect((await call({ agent: "x.com", action: "pay", expected_payee: "0x12", network: "eip155:1" })).isError).toBe(true);
   });
 });
+
+describe("profile citation", () => {
+  it("a mismatch only turns no_known_issue into review", () => {
+    const p = base();
+    expect(assess(p, {}, NOW).status).toBe("no_known_issue");
+    const m = { ...p, identity: { ...p.identity, citation: "mismatch" } };
+    expect(assess(m, {}, NOW)).toMatchObject({ status: "review" });
+    expect(assess(m, {}, NOW).reasons).toContain("CITATION_MISMATCH");
+    expect(assess({ ...m, checked_at: "2026-12-01T00:00:00Z" }, {}, NOW).status).toBe("unknown");
+    expect(assess(m, { action: "pay", expected_payee: "0x" + "9".repeat(40), network: "eip155:8453" }, NOW).status).toBe("mismatch");
+    expect(assess({ ...p, identity: { ...p.identity, citation: "cited" } }, {}, NOW).status).toBe("no_known_issue");
+  });
+});
