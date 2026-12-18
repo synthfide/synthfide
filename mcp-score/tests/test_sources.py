@@ -343,13 +343,13 @@ class McpSo(unittest.TestCase):
     def test_repo_field_in_page_payload(self):
         body = 'x,iconUrl:"https://a/b.png",repoUrl:"https://github.com/kirtiapte/bitcoin-mcp-server",websiteUrl:""'
         self.assertEqual(X.repo_field(body), "https://github.com/kirtiapte/bitcoin-mcp-server")
-        body = '\\"repoUrl\\":\\"https://github.com/o/r\\"'
-        self.assertEqual(X.repo_field(body), "https://github.com/o/r")
-        self.assertEqual(X.repo_field('{"repoUrl":"https://github.com/o/r"}'), "https://github.com/o/r")
-        # an escaped quote inside the value is not its end: the whole value is read, and refused
-        for body in ('{"repoUrl":"https://github.com/bob/thing\\"/../../alice/other"}',
-                     'repoUrl:"https://github.com/bob/thing\\"/../../alice/other"',
-                     '\\"repoUrl\\":\\"https://github.com/bob/thing\\\\\\"/../../alice/other\\"'):
+        self.assertEqual(X.repo_field('{repoUrl:"https://github.com/o/r"}'), "https://github.com/o/r")
+        # only the key of the page's own data counts: a repoUrl quoted inside a string, or written as a quoted
+        # key, is not the field; an escaped quote inside the value is refused
+        for body in ('description:"{\\"repoUrl\\":\\"https://github.com/bob/thing\\"}"',  # no field of its own
+                     '{"repoUrl":"https://github.com/o/r"}', '\\"repoUrl\\":\\"https://github.com/o/r\\"',
+                     ',repoUrl:"https://github.com/bob/thing\\"/../../alice/other"',
+                     'description:"see ,repoUrl:\\"https://github.com/bob/thing\\" here"'):
             self.assertIsNone(X.repo_field(body), body)
 
     def test_a_page_with_more_than_one_repo_field_is_not_used(self):
@@ -392,6 +392,9 @@ class McpSo(unittest.TestCase):
                   "source:\n  project: https://github.com/bob/thing\n  project: https://github.com/alice/other\n",
                   "source:\n  project: &p https://github.com/bob/thing\n"):
             self.assertEqual(X.parse_docker(tar(y)), [], y)
+        y = "source:\n  project: https://github.com/o/r\n  # package\r  directory: tools/mcp\n"  # a lone CR ends a line
+        self.assertEqual(X.parse_docker(tar(y)), [("https://github.com/o/r/tree/HEAD/tools/mcp", "x")])
+        self.assertEqual(X.parse_docker(tar(y.replace("\n", "\r\n"))), [("https://github.com/o/r/tree/HEAD/tools/mcp", "x")])
         self.assertEqual(X.parse_docker(tar("name: x\nsource:\n  # fork\n  project: https://github.com/docker/x\n\n"
                                             "  upstream: https://github.com/Orig/x\n  commit: abc\nrun: y\n")),
                          [("https://github.com/Orig/x", "x")])  # the original repository, not Docker's fork

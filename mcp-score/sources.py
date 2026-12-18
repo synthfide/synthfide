@@ -90,10 +90,9 @@ def parse_repo(url):
 
 # ---------------------------------------------------------------- mcp.so
 LOC = re.compile(r"<url>\s*<loc>([^<]+)</loc>(?:\s*<lastmod>([^<]+)</lastmod>)?", re.S)
-# repoUrl in the page's data: a JavaScript object (repoUrl:"..."), JSON ("repoUrl":"...") or JSON inside a string
-# (\"repoUrl\":\"...\"). The whole value up to its closing quote is kept, so an escaped quote inside it is never
-# taken for the end of the address (parse_repo then refuses the backslash).
-REPO_FIELD = re.compile(r'(\\?)"?repoUrl\\?"?\s*:\s*\\?"([^"]*)"')
+# repoUrl as a key of the page's data object: ,repoUrl:"..." or {repoUrl:"..."} written plainly. Inside a string (a
+# description quoting an example) its quotes would be escaped (\"), so such a quote is never taken for the field.
+REPO_FIELD = re.compile(r'[,{]repoUrl:"([^"\\]*)"')
 STOP = "stop"  # the site asked us to slow down or refused: stop for today
 
 
@@ -146,15 +145,12 @@ def mcpso_page(url, deadline=None):
 
 
 def repo_field(text):
-    """The GitHub address in a page's repoUrl, whole, or None."""
+    """The GitHub address in a page's repoUrl, whole, or None. Used only when the page names repoUrl exactly once,
+    and that once as a key of its data object."""
     found = REPO_FIELD.findall(text)
     if len(found) != 1 or text.count("repoUrl") != 1:
-        return None  # a page names repoUrl once; any other mention (say, in a description) makes it unclear which
-    esc, v = found[0]
-    if esc:  # inside a string, the closing quote is written \"
-        if not v.endswith("\\"):
-            return None
-        v = v[:-1]
+        return None
+    v = found[0]
     return v if re.match(r"https?://(?:www\.)?github\.com/", v) and parse_repo(v) else None
 
 
@@ -307,7 +303,7 @@ def _source_fields(yaml_text):
     """{key: value} of the top-level `source:` block of a server.yaml, or None unless every line of it is a plain
     `key: value` at one indent (blank and comment lines allowed). Anything else, such as a value that goes on over
     another line, is refused whole rather than read in part."""
-    lines = yaml_text.split("\n")
+    lines = re.split(r"\r\n|\r|\n", yaml_text)  # YAML line breaks: CR LF, CR or LF
     at = [i for i, l in enumerate(lines) if re.fullmatch(r"source:[ \t]*(?:#.*)?", l.rstrip())]
     if len(at) != 1:
         return None
