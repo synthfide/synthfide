@@ -147,11 +147,11 @@ def mcpso_page(url, deadline=None):
 
 def repo_field(text):
     """The GitHub address in a page's repoUrl, whole, or None."""
-    m = REPO_FIELD.search(text)
-    if not m:
-        return None
-    v = m.group(2)
-    if m.group(1):  # inside a string, the closing quote is written \"
+    found = REPO_FIELD.findall(text)
+    if len(found) != 1:
+        return None  # a page has one repoUrl; a second one (say, quoted in a description) makes it unclear which
+    esc, v = found[0]
+    if esc:  # inside a string, the closing quote is written \"
         if not v.endswith("\\"):
             return None
         v = v[:-1]
@@ -205,10 +205,11 @@ def fetch_mcpso(path, budget_s=3600, pause=1.0, sitemap=None, page=None, now=Non
         print("mcp.so: today's reading is done (time budget used or the site asked to slow down)", flush=True)
         return 0, None
     start = clock()
-    end = time.time() + left_s  # fixed once: no request of today's reading starts after it
+    end = start + left_s  # fixed once, from the same reading of the clock: no request of today starts after it
     pages = dict(old.get("pages") or {})
-    dl = min(end, time.time() + 600)
-    sm = _within(sitemap, dl, max(0, dl - time.time()))
+    now_ = clock()
+    dl = min(end, now_ + 600)
+    sm = _within(sitemap, dl, max(0, dl - now_))
     if sm == STOP:
         state.update(stopped=True, spent_s=state["spent_s"] + clock() - start)
         save(dict(old, attempted_at=stamp))
@@ -232,8 +233,9 @@ def fetch_mcpso(path, budget_s=3600, pause=1.0, sitemap=None, page=None, now=Non
         rest = left_s - (clock() - start)  # checked again after the pause, so no request starts past the budget
         if rest <= 0:
             break
-        dl = min(end, time.time() + 90)
-        r = _within(lambda a: page(*a), (u, dl), max(0, dl - time.time()))
+        now_ = clock()
+        dl = min(end, now_ + 90)
+        r = _within(lambda a: page(*a), (u, dl), max(0, dl - now_))
         if r is None and not _within.finished:
             # the request is still running in the background: stop for today rather than start a second one
             state["stopped"] = True
@@ -291,12 +293,18 @@ def parse_list(text):
 
 def _yaml_value(block, key):
     """The whole scalar value of an indented `key:` line: quotes around it removed, a trailing # comment dropped."""
-    m = re.search(rf"(?m)^[ \t]+{key}:[ \t]*(.*)$", block)
+    m = re.search(rf"(?m)^([ \t]+){key}:[ \t]*(.*)$", block)
     if not m:
         return None
-    v = m.group(1).strip()
-    if len(v) >= 2 and v[0] in "'\"" and v[-1] == v[0]:
-        return v[1:-1]
+    nxt = block[m.end():].lstrip("\n").split("\n", 1)[0]
+    if nxt.strip() and len(nxt) - len(nxt.lstrip()) > len(m.group(1)):
+        return None  # the value goes on over the next line: not one plain value
+    v = m.group(2).strip()
+    q = re.fullmatch(r"(['\"])([^'\"]*)\1(?:\s+#.*)?", v)
+    if q:
+        return q.group(2)
+    if v[:1] in ("'", '"', "|", ">"):
+        return None  # a quote that does not close on this line, or a block value
     return re.sub(r"\s+#.*$", "", v) or None
 
 
@@ -315,7 +323,8 @@ def parse_docker(tar_bytes):
             if not src:
                 continue
             proj, sub = _yaml_value(src.group(1), "project"), _yaml_value(src.group(1), "directory")
-            if proj and proj.startswith("https://github.com/") and parse_repo(proj):  # the whole value, never a prefix
+            if proj and proj.startswith("https://github.com/") and not any(c in proj for c in "?#") \
+                    and parse_repo(proj) and not parse_repo(proj)[2]:  # the whole value, a repository root
                 url = proj.rstrip("/").removesuffix(".git")
                 if sub and (parse_repo(url + "/tree/HEAD/" + sub.strip("/")) is None):
                     continue  # a folder that cannot be read as one plain path
