@@ -7,13 +7,16 @@ const src = readFileSync(new URL("../mcp-score/static/mcp.js", import.meta.url),
 
 
 test("search: a bare GitHub address asks for the whole link, never offers 'ask to add'", () => {
-  assert.match(src, /if\(part===""\)\{out\.innerHTML="";qs\.innerHTML=WHOLE;return\}/);
-  assert.match(src, /if\(!total&&!part&&!gh&&window\.SF_fbNoMatch\)/);
+  assert.match(src, /if\(part===""\|\|\(isGh&&!gh&&part===null\)\)\{out\.innerHTML="";qs\.innerHTML=WHOLE;return\}/);
+  assert.match(src, /if\(!total&&!part&&!isGh&&window\.SF_fbNoMatch\)/);
 });
 
 test("search: GitHub link patterns", () => {
-  const repo = new Function("return " + src.match(/function ghRepo\(s\)\{[^\n]*\}/)[0].replace("function ghRepo", "function"))();
-  const part = new Function("return " + src.match(/function ghPart\(s\)\{[^\n]*\}/)[0].replace("function ghPart", "function"))();
+  const url = src.match(/function ghURL\(s\)\{[^\n]*?\}catch\(e\)\{return null\}\}/)[0];
+  const repo = new Function(url + ";return " + src.match(/function ghRepo\(s\)\{[^\n]*\}/)[0].replace("function ghRepo", "function"))();
+  const part = new Function(url + ";return " + src.match(/function ghPart\(s\)\{[^\n]*\}/)[0].replace("function ghPart", "function"))();
+  assert.deepEqual(repo("https://github.com:443/acme/tool"), ["acme", "tool"]);
+  assert.deepEqual(repo("https://user:secret@github.com/acme/tool?token=x#f"), ["acme", "tool"]);
   assert.deepEqual(repo("https://github.com/Stripe/agent-toolkit"), ["stripe", "agent-toolkit"]);
   assert.deepEqual(repo("github.com/acme/tool.git"), ["acme", "tool"]);
   assert.deepEqual(repo("https://github.com/github/github-mcp-server/tree/main"), ["github", "github-mcp-server"]);
@@ -60,6 +63,7 @@ test("search: a look-alike account never ranks level with the brand's own server
   assert.ok(SF_rank(["com.stripe/payments", "", 50], "Stripe") < SF_rank(data[0], "Stripe"));
   // short brands too
   assert.ok(SF_rank(["com.hp/payments", "", 50], "HP") < SF_rank(["io.github.hpabc/hp", "", 100], "HP"));
+  assert.ok(SF_rank(["io.github.my-brand/payments", "", 50], "my-brand") < SF_rank(["io.github.other/my-brand", "", 100], "my-brand"));
 });
 
 test("search: a pasted link matches only that account, and a stale answer is dropped", () => {
@@ -69,7 +73,7 @@ test("search: a pasted link matches only that account, and a stale answer is dro
   assert.match(src, /return gh\?byRepo\(gh,d\):hits/);
   assert.match(src, /x\.status!==200\)throw/);
   // a pasted link never goes to the "ask to add" form with whatever else was pasted
-  assert.match(src, /if\(!total&&!part&&!gh&&window\.SF_fbNoMatch\)/);
+  assert.match(src, /if\(!total&&!part&&!isGh&&window\.SF_fbNoMatch\)/);
   // only the rebuilt github.com/<account>/<project> leaves the page: no query string, no fragment, no token
   assert.match(src, /\/check\?target="\+encodeURIComponent\("https:\/\/github\.com\/"\+gh\[0\]\+"\/"\+gh\[1\]\)/);
   assert.match(src, /c\.matched_by!=="GitHub repository"\)return \[\]/);

@@ -6,7 +6,7 @@ function SF_rank(r,raw){var v=raw.trim().toLowerCase(),vn=v.replace(/[^a-z0-9\u4
   nn=n.replace(/[^a-z0-9]/g,""),tn=t.replace(/[^a-z0-9\u4e00-\u9fff]/g,""),ln=last.replace(/[^a-z0-9]/g,"");
   if(!vn)return -1;if(r[0]===raw.trim())return 0;
   var gen=/^(mcp|server|mcp-server)$/.test(last);
-  if(brand&&brand===vn)return 0.2;  // the brand's own servers, short brands too: com.stripe/mcp, com.stripe/payments, com.hp/x
+  if(brand&&brand.replace(/[^a-z0-9]/g,"")===vn)return 0.2;  // the brand's own servers, short brands too: com.stripe/mcp, com.stripe/payments, com.hp/x
   if(vn.length>=3&&brand){
     // a near brand (io.github.getsentry/sentry-mcp) comes next, never level with an exact one: io.github.stripeabc/mcp stays below com.stripe/mcp
     if((vn.indexOf(brand)===0&&ln.indexOf(vn)>=0)||(brand.length-vn.length<=3&&(brand.slice(-vn.length)===vn||brand.indexOf(vn)===0)&&(gen||ln.indexOf(vn)>=0)))return 0.3}
@@ -40,9 +40,10 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
   function color(s){return s==null?"#8B9BB4":"#2563EB"}
   function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]})}
   // a pasted GitHub link: github.com/<owner>/<repo>, with or without https://, .git or a path after it
-  function ghRepo(s){var m=/^(?:https?:\/\/)?(?:www\.)?github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?(?:[\/#?].*)?$/i.exec(s);return m?[m[1].toLowerCase(),m[2].toLowerCase()]:null}
+  function ghURL(s){try{var u=new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s)?s:"https://"+s);return /^(www\.)?github\.com$/i.test(u.hostname)?u.pathname.split("/").filter(Boolean):null}catch(e){return null}}  // any spelling: port, sign-in part, query
+  function ghRepo(s){var p=ghURL(s);if(!p||p.length<2)return null;var o=p[0],r=p[1].replace(/\.git$/i,"");return /^[A-Za-z0-9-]+$/.test(o)&&/^[A-Za-z0-9._-]+$/.test(r)?[o.toLowerCase(),r.toLowerCase()]:null}
   // only the GitHub address, or an account with no repository: ask for the whole link instead of reporting "no match"
-  function ghPart(s){var m=/^(?:https?:\/\/)?(?:www\.)?github\.com\/?([A-Za-z0-9-]*)\/?$/i.exec(s);return m?m[1].toLowerCase():null}
+  function ghPart(s){var p=ghURL(s);return !p?null:!p.length?"":p.length===1&&/^[A-Za-z0-9-]+$/.test(p[0])?p[0].toLowerCase():null}
   var WHOLE=TT("Paste the project's whole GitHub page address, for example https://github.com/github/github-mcp-server, or just type its name","请粘贴项目完整的 GitHub 网址，例如 https://github.com/github/github-mcp-server，或者直接输入名称");
   // a full GitHub link that names no server here directly: the lookup service knows each server's repository
   // only the rebuilt address github.com/<account>/<project> is sent (nothing else that was pasted), and only servers whose
@@ -54,8 +55,8 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
         out.push([0,have[x.name]||[x.name,typeof x.title==="string"?x.title:"",typeof x.score==="number"?x.score:null,x.status==="unscored"?"unscored":"soon"]])});  // no page here yet
       return out})}
   var seq=0,API=window.SF_CLAIM||"https://mcp.synthfide.com";
-  function run(){var raw=q.value.trim(),v=raw.toLowerCase(),gh=ghRepo(raw),part=gh?null:ghPart(raw),my=++seq;if(v.length<2){out.innerHTML="";qs.textContent="";return}
-    if(part===""){out.innerHTML="";qs.innerHTML=WHOLE;return}
+  function run(){var raw=q.value.trim(),v=raw.toLowerCase(),gh=ghRepo(raw),part=gh?null:ghPart(raw),isGh=/github\.com/i.test(raw),my=++seq;if(v.length<2){out.innerHTML="";qs.textContent="";return}
+    if(part===""||(isGh&&!gh&&part===null)){out.innerHTML="";qs.innerHTML=WHOLE;return}  // anything with github.com in it is read as a link, never as words
     load().then(function(d){var hits=[];for(var i=0;i<d.length;i++){var r=d[i],n=r[0].toLowerCase(),t=r[1].toLowerCase(),k=-1;
       if(part){if(n.indexOf("io.github."+part+"/")===0||n.indexOf("github.com/"+part+"/")===0)hits.push([1,r]);continue}
       // a pasted link matches only servers of that same account, never another account's project with the same name
@@ -65,7 +66,7 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
       hits.sort(function(a,b){return a[0]-b[0]||(b[1][2]||0)-(a[1][2]||0)});var total=hits.length;hits=hits.slice(0,20).map(function(h){return h[1]});
       out.innerHTML=hits.map(function(r){var inner='<span>'+esc(SF_short(r))+'<small>'+esc(r[0])+'</small></span><b class="sc" style="color:'+color(r[2])+'">'+(r[2]==null?"—":r[2])+'</b>';
         return r[3]?'<li><div class="nopage">'+inner+'<em>'+(r[3]==="unscored"?TT("In the official Registry, not scored yet","已在官方 Registry 中，尚未评分"):TT("Its page here is on the way","它在本站的分数页即将上线"))+'</em></div></li>':'<li><a href="s/'+r[0]+'/">'+inner+'</a></li>'}).join("");
-      qs.innerHTML=(total?TT(total+(total>20?" found, showing the first 20":" found"),"找到 "+total+" 个"+(total>20?"，显示前 20 个":"")):TT("No match","没有找到"))+(part?" · "+WHOLE:"");if(!total&&!part&&!gh&&window.SF_fbNoMatch)window.SF_fbNoMatch(raw,qs)},
+      qs.innerHTML=(total?TT(total+(total>20?" found, showing the first 20":" found"),"找到 "+total+" 个"+(total>20?"，显示前 20 个":"")):TT("No match","没有找到"))+(part?" · "+WHOLE:"");if(!total&&!part&&!isGh&&window.SF_fbNoMatch)window.SF_fbNoMatch(raw,qs)},
     function(){if(my!==seq)return;out.innerHTML="";qs.innerHTML=TT("Search did not load. Type again to try once more.","搜索没有加载成功，再输入一次即可重试。")})}
   var t;q.addEventListener("input",function(){clearTimeout(t);++seq;t=setTimeout(run,120)});q.addEventListener("focus",function(){load().catch(function(){})});
   var pre=new URLSearchParams(location.search).get("q");if(pre){q.value=pre.slice(0,200);run()}
