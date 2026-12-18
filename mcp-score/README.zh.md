@@ -78,6 +78,7 @@
 
 - 单个服务器：`https://synthfide.com/mcp/api/<名字>.json`
 - 全部服务器：`https://synthfide.com/mcp/api/index.json`
+- 生态报告：[synthfide.com/mcp/report](https://synthfide.com/mcp/report/)，数字见 `https://synthfide.com/mcp/report/data.json`。每天由与单个服务器文件相同的记录重新生成；用 `python report.py verify` 核对（加 `--full` 会读取每个服务器的文件，重算全部数字）。
 
 ## 自己运行
 

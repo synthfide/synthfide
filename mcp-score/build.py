@@ -14,6 +14,7 @@ import card as CARD
 import history as H
 import badge as B
 import claims as C
+import report as RP
 
 SITE = "https://synthfide.com"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -26,7 +27,7 @@ def T(en, zh):
 
 def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None, css=()):
     """The site's page frame. nav, foot and css let other sections (synthfide.com/agents) share it."""
-    nav = nav or f'<a href="{root}mcp/">{T("MCP scores", "MCP 透明度分")}</a><a href="{root}mcp/#how">{T("How scoring works", "评分规则")}</a><a href="https://github.com/synthfide/synthfide/tree/main/mcp-score">GitHub</a>'
+    nav = nav or f'<a href="{root}mcp/">{T("MCP scores", "MCP 透明度分")}</a><a href="{root}mcp/report/">{T("Report", "生态报告")}</a><a href="{root}mcp/#how">{T("How scoring works", "评分规则")}</a><a href="https://github.com/synthfide/synthfide/tree/main/mcp-score">GitHub</a>'
     foot = foot or f'{T("Based on publicly verifiable project information from the official MCP Registry, GitHub, npm, PyPI and GHCR. This score is not a security audit, endorsement or guarantee of reliability.", "依据官方 MCP Registry、GitHub、npm、PyPI、GHCR 上可公开核验的项目信息。本分数不是安全审计、背书或可靠性保证。")} · <a href="{root}mcp/#how">{T("Rules", "规则")} v{S.RULES_VERSION}</a>'
     extra = "".join(f'\n<link rel="stylesheet" href="{root}{c}">' for c in css)
     return f'''<!DOCTYPE html>
@@ -359,6 +360,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     early = C.early_status(ledger, live={r["name"] for r in results})  # only servers that have a page
     write(os.path.join(m, "index.html"), index_page(results, "../", len(reg), early))
     write(os.path.join(m, "early", "index.html"), early_page(early, "../../"))
+    RP.write_report(results, len(reg), out, page)  # synthfide.com/mcp/report/: numbers from these same records
     write(os.path.join(m, "api", "early.json"), json.dumps(early, ensure_ascii=False, separators=(",", ":")))
     shutil.copy(os.path.join(HERE, "static", "mcp.css"), os.path.join(m, "mcp.css"))
     write(os.path.join(m, "mcp.js"), js_labels() + open(os.path.join(HERE, "static", "mcp.js"), encoding="utf-8").read())

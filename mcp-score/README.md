@@ -78,6 +78,7 @@ Every day the scanner saves a full record of every scored server (rules version,
 
 - One server: `https://synthfide.com/mcp/api/<name>.json`
 - All servers: `https://synthfide.com/mcp/api/index.json`
+- Ecosystem report: [synthfide.com/mcp/report](https://synthfide.com/mcp/report/), its numbers in `https://synthfide.com/mcp/report/data.json`. Rebuilt daily from the same records as the per-server files; check it with `python report.py verify` (add `--full` to recompute every number from every server's file).
 
 ## Run it yourself
 

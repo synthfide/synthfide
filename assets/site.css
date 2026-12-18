@@ -148,3 +148,4 @@ footer:not(.mfoot) .fbline button{font:inherit;font-size:13px;padding:5px 10px;b
 footer:not(.mfoot) .fbline button:disabled{opacity:.6;cursor:default}
 footer:not(.mfoot) .fbok{color:#15803D;margin-left:6px}footer:not(.mfoot) .fberr{color:#B45309;margin-left:4px}
 footer:not(.mfoot) .fblead{flex-basis:100%;color:var(--ink)}
+.rlink{margin-top:6px;font-size:14.5px}.rlink a{color:var(--b1);text-decoration:none;font-weight:550}.rlink a:hover{text-decoration:underline}
