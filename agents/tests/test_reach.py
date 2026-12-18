@@ -289,7 +289,24 @@ class ContactRules(unittest.TestCase):
             self.assertFalse(A.by_id({"a": ok, "b": miss})["x.com/a"]["reachable"], miss)
         host = {"url": "https://x.com/.well-known/agent-card.json", "card": {"n": 1}, "checked_at": "2026-12-18T10:00:00Z",
                 "attempted_at": "2026-12-18T10:00:00Z", "reachable": True}
-        self.assertFalse(A.by_id({"a": host, "b": {"target": "x.com", "status": 0, "attempted_at": "2026-12-18T11:00:00Z"}})["x.com"]["reachable"])
+        miss = {"target": "x.com", "status": 0, "attempted_at": "2026-12-18T11:00:00Z", "tried": ["/.well-known/agent-card.json"]}
+        self.assertFalse(A.by_id({"a": host, "b": miss})["x.com"]["reachable"])
+        # a host scan requests only the well-known paths (and may stop after the first): a card elsewhere keeps its reading
+        root = dict(host, url="https://x.com/")
+        self.assertTrue(A.by_id({"a": root, "b": miss})["x.com"]["reachable"])
+        old = dict(host, url="https://x.com/.well-known/agent.json")
+        self.assertTrue(A.by_id({"a": old, "b": miss})["x.com"]["reachable"])
+        self.assertTrue(A.by_id({"a": host, "b": dict(miss, tried=None)})["x.com"]["reachable"])
+
+    def test_the_scan_records_the_paths_it_requested(self):
+        import agent_scan as SC
+        from unittest import mock
+        with mock.patch.object(SC, "timed", return_value=(0, b"")):
+            s = SC.card_signals("x.com", {})
+        self.assertEqual(s["tried"], ["/.well-known/agent-card.json"])  # stopped after no answer
+        with mock.patch.object(SC, "timed", return_value=(404, b"")):
+            s = SC.card_signals("x.com", {})
+        self.assertEqual(s["tried"], list(A.WELL_KNOWN))
 
     def test_well_known_paths_in_several_spellings_keep_the_profile(self):
         recs = {u: {"url": u, "card": {"u": u}, "checked_at": "1"} for u in

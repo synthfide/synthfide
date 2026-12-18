@@ -51,14 +51,15 @@ def by_id(signals):
             groups.setdefault(i, []).append(dict(s, id=i))
         elif not s.get("card") and s.get("attempted_at"):
             # a failed attempt with no card left: at the card it names (url, gone_url after two 404s, or an exact
-            # card address as the target), or, for a host target, at the host's root and well-known cards
+            # card address as the target), or, for a host target, only at the card paths the scan actually requested
             u = next((x for x in (s.get("url"), s.get("gone_url"), s.get("target")) if isinstance(x, str) and x[:8].lower() == "https://"), None)
             j = agent_id(u) if u else None
             if j:
                 fail(j, card_path(u)[1], s["attempted_at"])
             elif isinstance(s.get("target"), str) and "/" not in s["target"] and clean_host(s["target"]):
-                for k in rank:
-                    fail(clean_host(s["target"]), k, s["attempted_at"])
+                for k in s.get("tried") or ():
+                    if k in rank:
+                        fail(clean_host(s["target"]), k, s["attempted_at"])
     out = {}
     # the newest reading wins; full ties are broken by the whole record, so the input order never matters
     newest = lambda s: (s.get("checked_at") or "", json.dumps(s.get("card"), sort_keys=True), json.dumps(s, sort_keys=True, default=str))  # noqa: E731

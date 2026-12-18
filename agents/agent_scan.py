@@ -94,12 +94,14 @@ def hosts_from(registry, seeds_text="", queued=()):
     return out
 
 
-def fetch_card(target):
+def fetch_card(target, tried=None):
     """(card_url, status, card). status 200 with a card, 404 when every path answered 404 or 410 (Gone), 0 unknown (network,
-    rate limit, server error: never read as "no card")."""
+    rate limit, server error: never read as "no card"). Each address actually requested is appended to tried."""
     urls = [target] if target.startswith("https://") else [f"https://{target}{p}" for p in A.WELL_KNOWN]
     unknown = odd = False
     for u in urls:
+        if tried is not None:
+            tried.append(u)
         st, body = timed("card", M.http, u, limit=CARD_LIMIT, headers={"Accept": "application/json"}, retries=1, timeout=CARD_TIMEOUT, raw=True)
         if st == 200:
             try:
@@ -165,8 +167,9 @@ def claim_docs(host):
 
 def card_signals(target, info):
     sig = {"target": target, "attempted_at": now(), "sources": info.get("sources", []), "mcp": info.get("mcp", [])}
+    tried = []
     try:
-        url, st, card = fetch_card(target)
+        url, st, card = fetch_card(target, tried)
         sig["status"] = st
         if not card:
             return sig
@@ -194,6 +197,9 @@ def card_signals(target, info):
         sig["claims"] = claim_docs(ch)
     except Exception as e:  # one strange site never stops the scan
         sig.update(status=0, error=type(e).__name__)
+    finally:
+        if not sig.get("card"):  # the card paths a failure can speak for: only those actually requested
+            sig["tried"] = [A.card_path(u)[1] for u in tried if A.card_path(u)]
     return sig
 
 
