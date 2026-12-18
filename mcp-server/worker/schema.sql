@@ -126,7 +126,8 @@ CREATE TABLE IF NOT EXISTS agent_queue (url TEXT PRIMARY KEY, id TEXT NOT NULL, 
 CREATE INDEX IF NOT EXISTS agent_queue_id ON agent_queue (id);
 CREATE INDEX IF NOT EXISTS agent_queue_site ON agent_queue (site, first_at);
 -- Which networks asked for an address, by day: a keyed hash, never the network itself; deleted after 30 days.
-CREATE TABLE IF NOT EXISTS agent_submissions (url TEXT NOT NULL, net TEXT NOT NULL, day TEXT NOT NULL, PRIMARY KEY (url, net, day));
+-- first = 1 on the row of the network that added the address: only those count toward a network's daily limit.
+CREATE TABLE IF NOT EXISTS agent_submissions (url TEXT NOT NULL, net TEXT NOT NULL, day TEXT NOT NULL, first INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (url, net, day));
 CREATE INDEX IF NOT EXISTS agent_submissions_net ON agent_submissions (net, day);
 -- Notes for the other agent (spread.ts): exactly these four columns. No address, profile id, claimer or network.
 CREATE TABLE IF NOT EXISTS nudges (cooldown_key TEXT PRIMARY KEY, first_claimed_at INTEGER NOT NULL, claim_count INTEGER NOT NULL, last_claimed_at INTEGER NOT NULL);

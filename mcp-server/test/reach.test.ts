@@ -85,3 +85,12 @@ describe("how to reach it", () => {
     expect(connectPrompt("not a code")).toBeNull();
   });
 });
+
+describe("who sent it", () => {
+  it("drops expired listings before keeping at most 20", async () => {
+    const { listedBy } = await import("../src/agentcheck.js");
+    const old = Array.from({ length: 60 }, (_, i) => ({ website: `old${i}.example`, expires_at: "2020-01-01T00:00:00Z" }));
+    expect(listedBy([...old, { website: "live.example", expires_at: "2099-01-01T00:00:00Z" }], Date.parse("2026-12-18T00:00:00Z"))!.map((x) => x.website)).toEqual(["live.example"]);
+    expect(listedBy(null, 0)).toBeNull();
+  });
+});

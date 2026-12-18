@@ -65,10 +65,16 @@ describe("submit_agent", () => {
   it("keeps a network's hash at most 30 days", async () => {
     const d = sd();
     await submitAgent(d, "https://a.one.org/a.json", "n1", Date.parse("2026-01-01T00:01:00Z"));
-    await purgeSubmissions(d.db, Date.parse("2026-01-30T23:59:00Z"));
+    await purgeSubmissions(d.db, Date.parse("2026-01-29T23:59:00Z"));
     expect((d.db.raw.prepare("SELECT COUNT(*) AS n FROM agent_submissions").get() as any).n).toBe(1);
-    await purgeSubmissions(d.db, Date.parse("2026-01-31T00:07:00Z"));
+    await purgeSubmissions(d.db, Date.parse("2026-01-30T00:07:00Z")); // 29 days and 6 minutes: inside 30 days
     expect((d.db.raw.prepare("SELECT COUNT(*) AS n FROM agent_submissions").get() as any).n).toBe(0);
+  });
+  it("asking for addresses others added never uses up a network's own limit", async () => {
+    const d = sd();
+    for (let i = 0; i < 20; i++) await submitAgent(d, `https://s${i}.example${i}.org/a.json`, "other", T0);
+    for (let i = 0; i < 20; i++) expect(await submitAgent(d, `https://s${i}.example${i}.org/a.json`, "me", T0)).toMatchObject({ status: "already_queued" });
+    expect(await submitAgent(d, "https://mine.example77.org/a.json", "me", T0)).toMatchObject({ status: "queued" });
   });
   it("two submissions at once never pass a limit or share an id", async () => {
     const d = sd();
@@ -185,6 +191,10 @@ describe("note for the other agent", () => {
     const d = nd(db(), {}, ["example.com/a"]);
     expect((await getNudge(d, "https://example.com/a.json", "en", at(0))).reason).toBe("not_needed");
     expect(d.db.raw.prepare("SELECT COUNT(*) AS n FROM nudges").get()).toEqual({ n: 0 });
+  });
+  it("finds a confirmation recorded under the id a card had before ids were judged in one spelling", async () => {
+    const d = nd(db(), {}, ["x.com/card~e9d773ff35"]); // https://x.com/%41.json before; x.com/A now
+    expect((await getNudge(d, "https://x.com/%41.json", "en", at(0))).reason).toBe("not_needed");
   });
   it("gives no note when the database fails or answers unclearly", async () => {
     const bad = { prepare: () => ({ bind() { return this; }, run: async () => { throw new Error("timeout"); } }), batch: async () => [] } as unknown as DB;

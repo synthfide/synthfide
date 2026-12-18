@@ -199,9 +199,15 @@ jobs:
       - name: Restore agent signals
         uses: actions/cache/restore@v4
         with:
-          path: agents/data/agents.json
-          key: agent-signals-${{ github.run_id }}
-          restore-keys: agent-signals-
+          path: agents/data/agents.json.sealed
+          key: agent-signals-sealed-${{ github.run_id }}
+          restore-keys: agent-signals-sealed-
+      - name: Open the cached agent signals
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          mkdir -p agents/data
+          python agents/cache_crypt.py open agents/data/agents.json.sealed agents/data/agents.json
       - name: Public suffix list
         run: curl -sfL https://publicsuffix.org/list/public_suffix_list.dat -o /tmp/psl.dat || rm -f /tmp/psl.dat
       - name: Scan public agent cards (time-boxed)
@@ -222,12 +228,20 @@ jobs:
           python agent_scan.py hosts ../mcp-score/data/registry.json seeds.txt data/hosts.json --psl /tmp/psl.dat --queue data/queue.json
           python agent_scan.py signals data/hosts.json data/agents.json --budget-minutes 45 --psl /tmp/psl.dat
           if [ "$DRY_RUN" != "true" ]; then python agent_queue.py done data/agents.json data/queue.json; fi
-      - name: Save agent signals
+      - name: Seal agent signals
+        id: sealed
         if: always() && env.QUICK != 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          [ -s agents/data/agents.json ] && [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "nothing to keep"; exit 0; }
+          python agents/cache_crypt.py seal agents/data/agents.json agents/data/agents.json.sealed && echo "ok=true" >> "$GITHUB_OUTPUT"
+      - name: Save agent signals
+        if: always() && steps.sealed.outputs.ok == 'true'
         uses: actions/cache/save@v4
         with:
-          path: agents/data/agents.json
-          key: agent-signals-${{ github.run_id }}
+          path: agents/data/agents.json.sealed
+          key: agent-signals-sealed-${{ github.run_id }}
       - name: Record agent identity history (kept on the mcp-data branch)
         run: |
           git ls-remote --exit-code --heads origin mcp-data >/dev/null || { echo "no mcp-data branch yet"; exit 1; }

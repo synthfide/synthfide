@@ -46,7 +46,7 @@ def by_id(signals):
     # the newest reading wins; full ties are broken by the whole record, so the input order never matters
     newest = lambda s: (s.get("checked_at") or "", json.dumps(s.get("card"), sort_keys=True), json.dumps(s, sort_keys=True, default=str))  # noqa: E731
     for i, g in groups.items():
-        if len({s.get("url") for s in g}) == 1:  # one card found through several targets: the newest reading
+        if len({card_path(s.get("url")) for s in g}) == 1:  # one card (in any spelling) through several targets: the newest reading
             out[i] = max(g, key=newest)
             continue
         paths = [urllib.parse.urlsplit(s.get("url") or "").path for s in g]

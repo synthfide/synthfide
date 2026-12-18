@@ -236,7 +236,8 @@ def collect(hosts_path, out, workers=48, budget_min=None):
             hosts[h] = {"sources": v.get("sources") or [], "mcp": v.get("mcp") or []}
     old = {h: v for h, v in old.items() if h in hosts}
     t = time.time()
-    todo = sorted((p, h) for h in hosts for p in [due(old.get(h), hosts[h], t)] if p is not None)
+    # a submitted card is read in this scan whatever was cached: it was queued (again) because it is wanted now
+    todo = sorted((p, h) for h in hosts for p in [(0, "") if "submitted" in hosts[h]["sources"] else due(old.get(h), hosts[h], t)] if p is not None)
     print("targets:", len(hosts), "to check:", len(todo), flush=True)
     start, done, last = time.time(), 0, time.time()
     with ThreadPoolExecutor(workers) as ex:

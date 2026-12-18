@@ -80,10 +80,11 @@ export async function submitAgent(d: SubmitDeps, url: string, net: string, now =
       d.db.prepare(`INSERT INTO agent_queue (url, id, site, first_at, status) SELECT ?1, ?2, ?3, ?4, 'queued'
         WHERE NOT EXISTS (SELECT 1 FROM agent_queue WHERE id = ?2 AND url <> ?1 AND status <> 'failed')
         AND (SELECT COUNT(*) FROM agent_queue WHERE site = ?3 AND substr(first_at, 1, 10) = ?5) < ${SITE_PER_DAY}
-        AND (SELECT COUNT(*) FROM agent_submissions s JOIN agent_queue q ON q.url = s.url WHERE s.net = ?6 AND s.day = ?5 AND substr(q.first_at, 1, 10) = ?5) < ${NET_PER_DAY}
+        AND (SELECT COUNT(*) FROM agent_submissions WHERE net = ?6 AND day = ?5 AND first = 1) < ${NET_PER_DAY}
         ON CONFLICT(url) DO UPDATE SET status = 'queued', site = excluded.site, first_at = excluded.first_at WHERE agent_queue.status = 'failed'`).bind(c, id, site, at, today, nh),
-      d.db.prepare(`INSERT OR IGNORE INTO agent_submissions (url, net, day) SELECT ?1, ?2, ?3
-        WHERE EXISTS (SELECT 1 FROM agent_queue WHERE url = ?1 AND status = 'queued' AND first_at = ?4)`).bind(c, nh, today, at),
+      d.db.prepare(`INSERT INTO agent_submissions (url, net, day, first) SELECT ?1, ?2, ?3, 1
+        WHERE EXISTS (SELECT 1 FROM agent_queue WHERE url = ?1 AND status = 'queued' AND first_at = ?4)
+        ON CONFLICT(url, net, day) DO UPDATE SET first = 1`).bind(c, nh, today, at),
     ]) as { meta?: { changes?: number }; changes?: number }[];
     if (!(((got[0]?.meta?.changes ?? got[0]?.changes) ?? 0) > 0)) {
       const held = await d.db.prepare("SELECT 1 AS x FROM agent_queue WHERE id = ?1 AND url <> ?2 AND status <> 'failed'").bind(id, c).first();
@@ -114,8 +115,8 @@ export async function queueDone(db: DB, results: { url: string; status: string }
 }
 /** Hourly: network hashes of submissions are kept 30 days. */
 export async function purgeSubmissions(db: DB, now = Date.now()): Promise<void> {
-  // a row of day D goes on D + 30 (UTC), so none is kept longer than 30 days
-  await db.prepare("DELETE FROM agent_submissions WHERE day <= ?1").bind(day(now - KEEP_SUBMISSIONS_DAYS * 86_400_000)).run();
+  // a row of day D goes at the first hourly run of D + 29 (UTC), so none is kept 30 days
+  await db.prepare("DELETE FROM agent_submissions WHERE day <= ?1").bind(day(now - (KEEP_SUBMISSIONS_DAYS - 1) * 86_400_000)).run();
 }
 
 // ------------------------------------------------------------------ nudge
@@ -208,7 +209,9 @@ export async function getNudge(d: NudgeDeps, agent: string, l: Lang, now = Date.
   if (!id) return { ...base, for_the_other_agent: null, reason: "not_a_card" };
   try {
     const p = await d.profile(id);
-    if (!nudgeable(p, await d.acknowledged(id))) return { ...base, for_the_other_agent: null, reason: "not_needed" };
+    const old = agentId(url, true); // a confirmation recorded under the id this card had before ids were judged in one spelling
+    const ack = (await d.acknowledged(id)) || (!!old && old !== id && (await d.acknowledged(old)));
+    if (!nudgeable(p, ack)) return { ...base, for_the_other_agent: null, reason: "not_needed" };
     const ok = await claimNudge(d.db, await keyed(d.secret, "nudge", id), d.cfg, Math.floor(now / 1000));
     return ok ? { ...base, for_the_other_agent: noteFor(p)[l], reason: "ok" } : { ...base, for_the_other_agent: null, reason: "too_soon" };
   } catch {

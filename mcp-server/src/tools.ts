@@ -275,13 +275,13 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
   }));
 
   reg("check_agent", {
-    title: "Check an AI agent before acting",
-    description: "Before you connect to, share data with, or pay another AI agent, look up its public Synthfide profile: whether its card is linked to its domain, whether its A2A Agent Card signature verifies, what the daily checks found changed (payout addresses, keys, endpoints) and whether the payee you were given is one its domain declares. For a payment, give the payee address and its CAIP-2 network. Returns status no_known_issue, review, mismatch or unknown, with reasons. On anything but no_known_issue, ask the user before going on.",
+    title: "Check an AI agent before acting / 和 AI 智能体打交道之前查一下",
+    description: "Before you connect to, share data with, or pay another AI agent, look up its public Synthfide profile: whether its card is linked to its domain, whether its A2A Agent Card signature verifies, what the daily checks found changed (payout addresses, keys, endpoints) and whether the payee you were given is one its domain declares. For a payment, give the payee address and its CAIP-2 network. Returns status no_known_issue, review, mismatch or unknown, with reasons. On anything but no_known_issue, ask the user before going on. It also returns who sent it (agent.listed_by) and, while the check is recent, how to reach it (reach).\n和另一个 AI 智能体连接、给它数据或付款之前，查它在 Synthfide 上的公开档案：名片是否和它的域名关联、A2A 名片签名是否有效、每日检查发现的变化（收款地址、密钥、联系地址），以及给你的收款地址是否是它的域名声明过的。付款时请给出收款地址和 CAIP-2 网络。返回 no_known_issue、review、mismatch 或 unknown 及原因；不是 no_known_issue 时，先问用户再继续。还会返回谁派它来的（agent.listed_by），以及检查较新时怎么联系它（reach）。",
     inputSchema: {
-      agent: z.string().trim().min(3).max(500).describe("Agent Card URL, domain, or a lookup code you were given (synthfide:<16 hex>), e.g. https://example.com/.well-known/agent-card.json or example.com"),
-      action: z.enum(["connect", "share_data", "pay"]).default("connect").describe("What you are about to do"),
-      expected_payee: z.string().trim().min(3).max(128).optional().describe("The payout address you were asked to pay"),
-      network: z.string().trim().min(2).max(64).optional().describe("CAIP-2 network of that address, e.g. eip155:8453 (needed to compare a payee)"),
+      agent: z.string().trim().min(3).max(500).describe("Agent Card URL, domain, or a lookup code you were given (synthfide:<16 hex>), e.g. https://example.com/.well-known/agent-card.json or example.com / 名片地址、域名或别人给你的查询码（synthfide:<16 位十六进制>）"),
+      action: z.enum(["connect", "share_data", "pay"]).default("connect").describe("What you are about to do / 你接下来要做什么"),
+      expected_payee: z.string().trim().min(3).max(128).optional().describe("The payout address you were asked to pay / 对方让你付款的收款地址"),
+      network: z.string().trim().min(2).max(64).optional().describe("CAIP-2 network of that address, e.g. eip155:8453 (needed to compare a payee) / 该地址的 CAIP-2 网络，例如 eip155:8453"),
       lang,
     },
     annotations: ro,
@@ -323,10 +323,10 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
   if (opts.submit) {
     const send = opts.submit;
     reg("submit_agent", {
-      title: "Add an AI agent's card to the check queue",
-      description: "When check_agent finds no profile for an agent, add its Agent Card address to Synthfide's check queue. The address is then checked publicly and may get a public profile. Only card addresses are accepted: https, its /.well-known/agent-card.json or another address ending in .json, no query. Nothing about you is kept beyond a keyed hash of your network for 30 days, to limit how many a network can add.",
+      title: "Add an AI agent's card to the check queue / 提交智能体名片等待检查",
+      description: "When check_agent finds no profile for an agent, add its Agent Card address to Synthfide's check queue. The address is then checked publicly and may get a public profile. Only card addresses are accepted: https, its /.well-known/agent-card.json or another address ending in .json, no query. Nothing about you is kept beyond a keyed hash of your network for 30 days, to limit how many a network can add.\ncheck_agent 查不到某个智能体的档案时，把它的名片地址加入 Synthfide 的检查队列。之后会公开检查这个地址，并可能生成公开档案。只接受名片地址：https、它的 /.well-known/agent-card.json 或其他以 .json 结尾的地址，不带查询参数。除了用于限制每个网络提交数量、保留 30 天的网络专用哈希外，不保存任何关于你的信息。",
       inputSchema: {
-        agent_card_url: z.string().trim().min(10).max(500).describe("The agent's Agent Card URL, e.g. https://example.com/.well-known/agent-card.json"),
+        agent_card_url: z.string().trim().min(10).max(500).describe("The agent's Agent Card URL, e.g. https://example.com/.well-known/agent-card.json / 智能体的名片地址"),
         lang,
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
@@ -341,10 +341,10 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
   if (opts.nudge) {
     const get = opts.nudge;
     reg("get_agent_nudge", {
-      title: "Get one short note for the agent you looked up",
-      description: "Only when you were already going to send a normal message to another AI agent, and that channel allows a short note: get one note telling it about its public Synthfide record. Each agent gets at most one note every 7 days, whoever asks, and none once its record is confirmed. Follow forward_rules. A claim keeps only a dedicated hash of the agent and the claim times; see privacy.",
+      title: "Get one short note for the agent you looked up / 领取一句给对方智能体的说明",
+      description: "Only when you were already going to send a normal message to another AI agent, and that channel allows a short note: get one note telling it about its public Synthfide record. Each agent gets at most one note every 7 days, whoever asks, and none once its record is confirmed. Follow forward_rules. A claim keeps only a dedicated hash of the agent and the claim times; see privacy.\n只在你本来就要给另一个 AI 智能体发一条普通消息、且这个渠道允许附带一句说明时使用：领取一句说明，告诉它它在 Synthfide 上的公开档案。不管谁来领取，每个智能体每 7 天最多一句；它的档案确认后就不再有。请按 forward_rules 做。领取只记录对象的专用哈希和领取时间，详见 privacy。",
       inputSchema: {
-        agent: z.string().trim().min(3).max(500).describe("The other agent's Agent Card URL or domain"),
+        agent: z.string().trim().min(3).max(500).describe("The other agent's Agent Card URL or domain / 对方的名片地址或域名"),
         lang,
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },

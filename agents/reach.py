@@ -160,7 +160,7 @@ def hide_link(url):
     return url if link_reason(url) is None else _hidden(url, probe)
 
 
-URL_IN_TEXT = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'<>]+")
+URL_IN_TEXT = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://\S+")  # up to the next space: quotes and brackets can be in a path
 
 
 def _looks_like_url(v):

@@ -105,6 +105,8 @@ def evaluate(entry, sig, now=None):
     pkgs = (sig or {}).get("packages", [])
     checked_pkgs = [p for p in pkgs if p.get("exists") not in (U, None)]
     remotes = s.get("remotes") or []
+    remote_urls = {r.get("url") for r in remotes}
+    link = lambda u: R.hide(u) if u in remote_urls else R.hide_link(u)  # noqa: E731  a server's own endpoint: the endpoint rule
     remote_only = not s.get("packages") and bool(remotes)
     repo_url = (s.get("repository") or {}).get("url")
     cand = (sig or {}).get("github_candidate")
@@ -126,8 +128,8 @@ def evaluate(entry, sig, now=None):
             st["source_link"], ev["source_link"] = "pass", s.get("websiteUrl")
         else:
             st["source_link"] = "miss"
-            ev["source_link"] = {"en": f"The listed repository {repo_url} is not publicly readable",
-                                 "zh": f"所列仓库 {repo_url} 目前无法公开访问"}
+            ev["source_link"] = {"en": f"The listed repository {link(repo_url)} is not publicly readable",
+                                 "zh": f"所列仓库 {link(repo_url)} 目前无法公开访问"}
     elif repo_url and gh and public == U:
         st["source_link"] = U
     else:
@@ -135,10 +137,10 @@ def evaluate(entry, sig, now=None):
         ev["source_link"] = repo_url or s.get("websiteUrl")
         if st["source_link"] == "miss" and cand:
             cu = f"https://github.com/{cand['owner']}/{cand['repo']}"
-            ev["source_link"] = {"en": f"The {cand['via']} package lists {cu}, which does not yet declare this Registry name",
-                                 "zh": f"{cand['via']} 包信息里写了 {cu}，但该仓库尚未声明这个 Registry 名称"}
+            ev["source_link"] = {"en": f"The {cand['via']} package lists {link(cu)}, which does not yet declare this Registry name",
+                                 "zh": f"{cand['via']} 包信息里写了 {link(cu)} ，但该仓库尚未声明这个 Registry 名称"}
         if via and st["source_link"] == "pass" and ev["source_link"] == repo_url:
-            ev["source_link"] = {"en": f"{repo_url} (from the {via} package metadata)", "zh": f"{repo_url}（来自 {via} 包元数据）"}
+            ev["source_link"] = {"en": f"{link(repo_url)} (from the {via} package metadata)", "zh": f"{link(repo_url)} （来自 {via} 包元数据）"}
 
     # ownership cross-check (v1.1: only evidence that ties this exact Registry entry to the source)
     own = None
@@ -333,11 +335,9 @@ def evaluate(entry, sig, now=None):
         if gain and tip_en and applicable:
             tips.append({"id": cid, "gain": round(100 * gain / applicable), "en": tip_en, "zh": tip_zh})
     tips.sort(key=lambda t: -t["gain"])
-    remote_urls = {r.get("url") for r in remotes}
-    link = lambda u: R.hide(u) if u in remote_urls else R.hide_link(u)  # a server's own endpoint: the endpoint rule
     return {
         "name": name, "title": s.get("title") or (name if name.split("/")[-1].lower() in ("mcp", "server", "mcp-server", "remote") else None), "description": s.get("description"), "version": s.get("version"),
-        "websiteUrl": R.hide_link(s.get("websiteUrl")), "repository": R.hide_link(repo_url), "subfolder": (s.get("repository") or {}).get("subfolder"),
+        "websiteUrl": link(s.get("websiteUrl")), "repository": link(repo_url), "subfolder": (s.get("repository") or {}).get("subfolder"),
         "kind": "remote" if remote_only else ("package" if s.get("packages") or (listed and any(p.get("exists") is True for p in pkgs)) else "other"),
         "packages": [{"type": p.get("registryType"), "id": p.get("identifier")} for p in s.get("packages") or []]
                     or [{"type": p.get("type"), "id": p.get("identifier")} for p in (pkgs if listed else []) if p.get("exists") is True],

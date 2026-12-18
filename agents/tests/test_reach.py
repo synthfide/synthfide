@@ -6,6 +6,7 @@ sys.path.insert(2, os.path.dirname(os.path.abspath(__file__)))
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
 import reach as R  # noqa: E402
+import agent_card as A  # noqa: E402
 
 FIXED = [
     ("https://example.com/a2a;token=demo", "unsafe"),  # a secret written as a path parameter
@@ -246,10 +247,32 @@ class Citation(unittest.TestCase):
 class BuildPaths(unittest.TestCase):
     def test_an_id_that_needs_another_ids_file_as_a_folder_is_left_out(self):
         import agent_build as B
-        ids = {"example.com/a", "example.com/a.json/b", "example.com/b"}
+        ids = {"example.com/a", "example.com/a.json/b", "example.com/b", "example.com/a/index.html"}
         self.assertTrue(B.shadowed("example.com/a.json/b", ids))
         self.assertFalse(B.shadowed("example.com/a", ids))
         self.assertFalse(B.shadowed("example.com/b", ids))
+        self.assertTrue(B.shadowed("example.com/a/index.html", ids))  # its page would need a/example.com/a/index.html as a folder
+
+
+class ContactRules(unittest.TestCase):
+    def test_addresses_only_from_the_newest_reading_that_worked(self):
+        import agent_build as B
+        from datetime import datetime, timezone
+        now = datetime(2026, 12, 18, 12, tzinfo=timezone.utc)
+        s = {"reachable": True, "checked_at": "2026-12-18T01:00:00Z", "attempted_at": "2026-12-18T01:00:00Z"}
+        self.assertTrue(B.contact_ok(s, dict(s), now))
+        self.assertFalse(B.contact_ok(dict(s, reachable=False), None, now))
+        self.assertFalse(B.contact_ok(s, {"checked_at": "2026-12-18T02:00:00Z"}, now))  # the history read a newer one
+        self.assertFalse(B.contact_ok(s, dict(s, reachable=False, attempted_at="2026-12-18T03:00:00Z"), now))  # failed since
+        self.assertFalse(B.contact_ok(dict(s, checked_at="2026-12-14T01:00:00Z", attempted_at="2026-12-14T01:00:00Z"), None, now))
+
+    def test_one_card_in_two_spellings_keeps_its_profile(self):
+        recs = {"a": {"url": "https://x.com/%61.json", "card": {"n": 1}, "checked_at": "2"},
+                "b": {"url": "https://x.com/a.json", "card": {"n": 2}, "checked_at": "1"}}
+        self.assertEqual(list(A.by_id(recs)), ["x.com/a"])
+
+    def test_an_address_inside_text_is_hidden_whole(self):
+        self.assertNotIn("demo", R.hide_all("see https://example.com/o'neil?token=demo now"))
 
 
 class Queue(unittest.TestCase):
@@ -262,3 +285,23 @@ class Queue(unittest.TestCase):
                "https://y.com/b.json": {"attempted_at": "2026-12-18T00:00:00Z"}}
         self.assertEqual(agent_queue.results(sig, ["https://x.com/a.json", "https://y.com/b.json", "https://z.com/c.json"]),
                          [{"url": "https://x.com/a.json", "status": "done"}, {"url": "https://y.com/b.json", "status": "failed"}])
+        # a reading older than the queue (a cached failure) is not this scan's answer: the address stays queued
+        self.assertEqual(agent_queue.results(sig, ["https://y.com/b.json"], "2026-12-19T00:00:00Z"), [])
+
+    def test_the_cache_is_kept_sealed(self):
+        import tempfile, cache_crypt
+        d = tempfile.mkdtemp()
+        p, q, r = (os.path.join(d, n) for n in ("a.json", "a.sealed", "b.json"))
+        open(p, "w").write('{"x": "https://example.com/a2a/token-123"}')
+        os.environ["CLOUDFLARE_API_TOKEN"] = "one"
+        try:
+            cache_crypt.main(["", "seal", p, q])
+            self.assertNotIn(b"token-123", open(q, "rb").read())
+            cache_crypt.main(["", "open", q, r])
+            self.assertEqual(open(r).read(), open(p).read())
+            os.remove(r)
+            os.environ["CLOUDFLARE_API_TOKEN"] = "another"
+            cache_crypt.main(["", "open", q, r])  # another key: no readings, a full scan
+            self.assertFalse(os.path.exists(r))
+        finally:
+            del os.environ["CLOUDFLARE_API_TOKEN"]
