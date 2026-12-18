@@ -84,14 +84,15 @@ export function canonicalCard(cardUrl: string): string | null {
 }
 
 /** Profile id of the card at this URL: exactly the rule in agents/agent_card.py agent_id (shared cases in agents/tests/id_vectors.json). */
-export function agentId(cardUrl: string, legacy = false): string | null {
+export function agentId(cardUrl: string, form?: "hidden" | "shown"): string | null {
   const c = cardPath(cardUrl);
   if (!c) return null;
   const { host, raw } = c;
   if (raw === "" || raw === "/" || WELL_KNOWN.includes(raw)) return host;
-  // a card URL that may not be shown (reach.ts) gives an id without its path, judged in its one spelling; legacy: as
-  // ids were made before (judged as written), so a confirmation recorded under such an id is still found
-  if (unsafeReason(legacy ? cardUrl : "https://" + host + raw) === "unsafe") return host + "/card~" + createHash("sha256").update(raw, "utf8").digest("hex").slice(0, 10);
+  // a card URL that may not be shown (reach.ts) gives an id without its path, judged in its one spelling; form picks
+  // one of the two shapes whatever the rule says (agentIds)
+  const hide = form ? form === "hidden" : unsafeReason("https://" + host + raw) === "unsafe";
+  if (hide) return host + "/card~" + createHash("sha256").update(raw, "utf8").digest("hex").slice(0, 10);
   const path = normpath(raw);
   const stem = path.replace(/^\/+|\/+$/g, "").replace(/(%[0-9A-F]{2})+/g, "-").replace(/\.json$/, "");
   const parts = stem.replace(/[^A-Za-z0-9._/-]/gu, "-").split("/").filter(Boolean);
@@ -102,6 +103,12 @@ export function agentId(cardUrl: string, legacy = false): string | null {
     parts[parts.length - 1] += "~" + createHash("sha256").update(raw, "utf8").digest("hex").slice(0, 10);
   }
   return [host, ...parts].join("/");
+}
+
+/** Every id this card can have had: today's, and both shapes. Before ids were judged in one spelling, the address
+ *  as written decided the shape, so a confirmation may be recorded under either one. */
+export function agentIds(cardUrl: string): string[] {
+  return [...new Set([agentId(cardUrl), agentId(cardUrl, "hidden"), agentId(cardUrl, "shown")].filter((x): x is string => !!x))];
 }
 
 /** True when a profile is about the card the user named: same host and canonical path, or, for a domain, a card at its site. */

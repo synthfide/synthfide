@@ -196,13 +196,20 @@ jobs:
         # the site build goes on; the next run starts again from the last published day, so no day is skipped
         if: steps.delegations.outcome == 'failure' || steps.delegations_signed.outcome == 'failure' || steps.delegations_pushed.outcome == 'failure'
         run: echo "::error::The delegation ledger was not published today; the next run fills in every missing day."
+      - name: Deploy key present
+        id: haskey
+        env:
+          T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: '[ -z "$T" ] || echo "ok=true" >> "$GITHUB_OUTPUT"'
       - name: Restore agent signals
+        if: steps.haskey.outputs.ok == 'true'  # sealed with the deploy key: without it nothing is fetched
         uses: actions/cache/restore@v4
         with:
           path: agents/data/agents.json.sealed
           key: agent-signals-sealed-${{ github.run_id }}
           restore-keys: agent-signals-sealed-
       - name: Open the cached agent signals
+        if: steps.haskey.outputs.ok == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
@@ -258,8 +265,14 @@ jobs:
           git diff --cached --quiet || git commit -qm "Agent history $(date -u +%F)"
           [ "$DRY" = "true" ] || git push -q origin mcp-data
       - name: Build agent profiles
-        run: python agents/agent_build.py agents/data/agents.json _agents --history ledger/agents/history --psl /tmp/psl.dat --outcomes ledger/outcomes/history --delegations ledger/delegations/history
+        id: agent_build
+        run: |
+          # no readings (a quick run with no cached readings that open): the site keeps the last good build
+          [ -s agents/data/agents.json ] || { echo "no agent readings: profiles not rebuilt"; exit 0; }
+          python agents/agent_build.py agents/data/agents.json _agents --history ledger/agents/history --psl /tmp/psl.dat --outcomes ledger/outcomes/history --delegations ledger/delegations/history
+          echo "built=true" >> "$GITHUB_OUTPUT"
       - name: Save agent profiles for the site build
+        if: steps.agent_build.outputs.built == 'true'
         uses: actions/cache/save@v4
         with:
           path: _agents

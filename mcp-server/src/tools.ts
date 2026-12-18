@@ -44,9 +44,9 @@ const DISCLAIMER: Record<Lang, string> = {
   zh: "该分数衡量可公开核验的项目信息，不是安全审计、背书或可靠性保证。",
 };
 const TIER: Record<string, [string, string]> = { diamond: ["Diamond", "钻石"], platinum: ["Platinum", "铂金"], gold: ["Gold", "黄金"], silver: ["Silver", "白银"], bronze: ["Bronze", "青铜"], starter: ["Starter", "起步"] };
-const lang = z.enum(["en", "zh"]).default("en").describe("en or zh (Simplified Chinese)");
+const lang = z.enum(["en", "zh"]).default("en").describe("en or zh (Simplified Chinese) / 回答语言：en 或 zh（简体中文）");
 const ro = { readOnlyHint: true, openWorldHint: true };
-const intent = z.enum(INTENTS).optional().describe("Optional: why you are calling (discover a server, verify one before installing, compare, audit installed ones, monitor, integrate into a product, other). Helps Synthfide improve; nothing else is kept.");
+const intent = z.enum(INTENTS).optional().describe("Optional: why you are calling (discover a server, verify one before installing, compare, audit installed ones, monitor, integrate into a product, other). Helps Synthfide improve; nothing else is kept. / 可选：调用原因（发现、安装前核实、比较、审查已安装的、监控、集成到产品、其他），用于改进 Synthfide，不保存其他内容。");
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 
 const reply = (content: Content[], data: Record<string, unknown>) => ({ content, structuredContent: data });

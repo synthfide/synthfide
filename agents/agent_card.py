@@ -46,14 +46,19 @@ def by_id(signals):
     # the newest reading wins; full ties are broken by the whole record, so the input order never matters
     newest = lambda s: (s.get("checked_at") or "", json.dumps(s.get("card"), sort_keys=True), json.dumps(s, sort_keys=True, default=str))  # noqa: E731
     for i, g in groups.items():
-        if len({card_path(s.get("url")) for s in g}) == 1:  # one card (in any spelling) through several targets: the newest reading
-            out[i] = max(g, key=newest)
-            continue
-        paths = [urllib.parse.urlsplit(s.get("url") or "").path for s in g]
-        if all(p in rank for p in paths):
-            best = min(rank[p] for p in paths)
-            out[i] = max((s for p, s in zip(paths, g) if rank[p] == best and s.get("url") == min(
-                x.get("url") or "" for q, x in zip(paths, g) if rank[q] == best)), key=newest)
+        by_card, tries = {}, {}  # one card in any spelling: its newest reading, and its latest failed attempt
+        for s in g:
+            k = card_path(s.get("url"))[1]
+            by_card[k] = max([s] + ([by_card[k]] if k in by_card else []), key=newest)
+            if s.get("reachable") is False:
+                tries[k] = max(tries.get(k, ""), s.get("attempted_at") or "")
+        for k, s in list(by_card.items()):  # an attempt at this card that failed after its newest reading: not reachable now
+            if tries.get(k, "") > (s.get("attempted_at") or s.get("checked_at") or ""):
+                by_card[k] = dict(s, reachable=False, attempted_at=tries[k])
+        if len(by_card) == 1:
+            out[i] = next(iter(by_card.values()))
+        elif all(p in rank for p in by_card):  # a site's root and well-known paths: the best ranked one
+            out[i] = by_card[min(by_card, key=lambda p: (rank[p], p))]
     return out
 
 

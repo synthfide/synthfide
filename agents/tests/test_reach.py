@@ -271,6 +271,17 @@ class ContactRules(unittest.TestCase):
                 "b": {"url": "https://x.com/a.json", "card": {"n": 2}, "checked_at": "1"}}
         self.assertEqual(list(A.by_id(recs)), ["x.com/a"])
 
+    def test_a_failed_retry_in_another_spelling_makes_the_card_unreachable(self):
+        recs = {"a": {"url": "https://x.com/a.json", "card": {"n": 1}, "checked_at": "2026-12-18T10:00:00Z", "attempted_at": "2026-12-18T10:00:00Z", "reachable": True},
+                "b": {"url": "https://x.com/%61.json", "card": {"n": 0}, "checked_at": "2026-12-18T09:00:00Z", "attempted_at": "2026-12-18T11:00:00Z", "reachable": False}}
+        r = A.by_id(recs)["x.com/a"]
+        self.assertEqual((r["card"], r["reachable"]), ({"n": 1}, False))
+
+    def test_well_known_paths_in_several_spellings_keep_the_profile(self):
+        recs = {u: {"url": u, "card": {"u": u}, "checked_at": "1"} for u in
+                ("https://x.com/.well-known/agent-card.json", "https://x.com/.well-known/%61gent-card.json", "https://x.com/.well-known/agent.json")}
+        self.assertIn("x.com", A.by_id(recs))
+
     def test_an_address_inside_text_is_hidden_whole(self):
         self.assertNotIn("demo", R.hide_all("see https://example.com/o'neil?token=demo now"))
 
@@ -287,6 +298,8 @@ class Queue(unittest.TestCase):
                          [{"url": "https://x.com/a.json", "status": "done"}, {"url": "https://y.com/b.json", "status": "failed"}])
         # a reading older than the queue (a cached failure) is not this scan's answer: the address stays queued
         self.assertEqual(agent_queue.results(sig, ["https://y.com/b.json"], "2026-12-19T00:00:00Z"), [])
+        kept = {"https://x.com/a.json": {"attempted_at": "2026-12-19T01:00:00Z", "card": {"name": "x"}, "reachable": False}}
+        self.assertEqual(agent_queue.results(kept, ["https://x.com/a.json"], "2026-12-19T00:00:00Z"), [])  # an old card kept: not read now
 
     def test_the_cache_is_kept_sealed(self):
         import tempfile, cache_crypt

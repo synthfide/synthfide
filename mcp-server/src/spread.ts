@@ -3,7 +3,7 @@
 // - nudge: one short note an agent may pass on to the agent it looked up, at most once every 7 days for that agent
 //   (get_agent_nudge, POST /agent/nudge). Plain lookups stay read-only; only these two calls write.
 // 智能体之间的传播：提交名片地址进入检查队列；领取一句给对方的说明（同一对象 7 天最多一次）。普通查询始终只读。
-import { agentId, canonicalCard, type AgentProfile } from "./agents.js";
+import { agentId, agentIds, canonicalCard, type AgentProfile } from "./agents.js";
 import { unsafeReason } from "./reach.js";
 import type { DB } from "./claim.js";
 import type { Lang } from "./data.js";
@@ -82,9 +82,9 @@ export async function submitAgent(d: SubmitDeps, url: string, net: string, now =
         AND (SELECT COUNT(*) FROM agent_queue WHERE site = ?3 AND substr(first_at, 1, 10) = ?5) < ${SITE_PER_DAY}
         AND (SELECT COUNT(*) FROM agent_submissions WHERE net = ?6 AND day = ?5 AND first = 1) < ${NET_PER_DAY}
         ON CONFLICT(url) DO UPDATE SET status = 'queued', site = excluded.site, first_at = excluded.first_at WHERE agent_queue.status = 'failed'`).bind(c, id, site, at, today, nh),
-      d.db.prepare(`INSERT INTO agent_submissions (url, net, day, first) SELECT ?1, ?2, ?3, 1
-        WHERE EXISTS (SELECT 1 FROM agent_queue WHERE url = ?1 AND status = 'queued' AND first_at = ?4)
-        ON CONFLICT(url, net, day) DO UPDATE SET first = 1`).bind(c, nh, today, at),
+      // changes(): rows the statement above wrote, so only the request that queued the address counts it as its own
+      d.db.prepare(`INSERT INTO agent_submissions (url, net, day, first) SELECT ?1, ?2, ?3, 1 WHERE changes() > 0
+        ON CONFLICT(url, net, day) DO UPDATE SET first = 1`).bind(c, nh, today),
     ]) as { meta?: { changes?: number }; changes?: number }[];
     if (!(((got[0]?.meta?.changes ?? got[0]?.changes) ?? 0) > 0)) {
       const held = await d.db.prepare("SELECT 1 AS x FROM agent_queue WHERE id = ?1 AND url <> ?2 AND status <> 'failed'").bind(id, c).first();
@@ -209,8 +209,8 @@ export async function getNudge(d: NudgeDeps, agent: string, l: Lang, now = Date.
   if (!id) return { ...base, for_the_other_agent: null, reason: "not_a_card" };
   try {
     const p = await d.profile(id);
-    const old = agentId(url, true); // a confirmation recorded under the id this card had before ids were judged in one spelling
-    const ack = (await d.acknowledged(id)) || (!!old && old !== id && (await d.acknowledged(old)));
+    let ack = false; // a confirmation recorded under any id this card has had
+    for (const i of agentIds(url)) if (!ack) ack = await d.acknowledged(i);
     if (!nudgeable(p, ack)) return { ...base, for_the_other_agent: null, reason: "not_needed" };
     const ok = await claimNudge(d.db, await keyed(d.secret, "nudge", id), d.cfg, Math.floor(now / 1000));
     return ok ? { ...base, for_the_other_agent: noteFor(p)[l], reason: "ok" } : { ...base, for_the_other_agent: null, reason: "too_soon" };

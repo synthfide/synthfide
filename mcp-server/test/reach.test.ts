@@ -94,3 +94,15 @@ describe("who sent it", () => {
     expect(listedBy(null, 0)).toBeNull();
   });
 });
+
+describe("confirmations in the live check", () => {
+  it("reads the running list through the reader's own method", async () => {
+    const { findAgent } = await import("../src/agentcheck.js");
+    class Reader { list = new Set<string>(); async agent() { return null; } async agentKey() { return null; }
+      async agentAcknowledged(id: string) { return this.list.has(id); } }
+    const r = new Reader();
+    expect((await findAgent(r, "https://x.com/a.json"))!.acknowledged).toBe(false); // not "unknown"
+    r.list.add("x.com/a");
+    expect((await findAgent(r, "https://x.com/a.json"))!.acknowledged).toBe(true);
+  });
+});

@@ -233,7 +233,8 @@ def collect(hosts_path, out, workers=48, budget_min=None):
     old = json.load(open(out)) if os.path.exists(out) else {}
     for h, v in old.items():  # a card whose source list dropped it is still checked: only two misses remove it
         if h not in hosts and v.get("card"):
-            hosts[h] = {"sources": v.get("sources") or [], "mcp": v.get("mcp") or []}
+            # "submitted" belongs to the queue of this scan only: a card kept from an earlier one is read when due
+            hosts[h] = {"sources": [x for x in v.get("sources") or [] if x != "submitted"], "mcp": v.get("mcp") or []}
     old = {h: v for h, v in old.items() if h in hosts}
     t = time.time()
     # a submitted card is read in this scan whatever was cached: it was queued (again) because it is wanted now

@@ -28,6 +28,8 @@ def results(signals, urls, since=""):
         s = signals.get(u)
         if not isinstance(s, dict) or not s.get("attempted_at") or s["attempted_at"] < since:
             continue
+        if s.get("card") and s.get("reachable") is False:
+            continue  # read before, not this time (kept from the cache): tried again in the next scan
         out.append({"url": u, "status": "done" if s.get("card") else "failed"})
     return out
 

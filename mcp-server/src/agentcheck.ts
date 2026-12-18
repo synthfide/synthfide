@@ -1,7 +1,7 @@
 // The agent check shared by the check_agent tool and GET /agent: which profile, the decision, and how to reach it.
 // check_agent 工具和 GET /agent 共用：找到档案、给出结论、返回怎么联系它。
 import { createHash } from "node:crypto";
-import { agentId, assess, canonicalCard, lookupId, REASON_TEXT, safeName, sameCard, type Action, type AgentProfile, type Status } from "./agents.js";
+import { agentIds, assess, canonicalCard, lookupId, REASON_TEXT, safeName, sameCard, type Action, type AgentProfile, type Status } from "./agents.js";
 import { CODE_RE, connectPrompt, reachOf } from "./reach.js";
 import { FORWARD_RULES, NUDGE_HOW, nudgeable } from "./spread.js";
 import type { Lang } from "./data.js";
@@ -25,8 +25,8 @@ export async function findAgent(c: AgentReader, agent: string): Promise<Found | 
   const f = await findProfile(c, agent);
   // the build's running list decides with the profile's own flag, as the note does (spread.ts getNudge); unknown: no note
   if (f && f.id && !f.gone && c.agentAcknowledged) {
-    const ack = c.agentAcknowledged, s = agent.trim(), old = agentId(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : "https://" + s, true);
-    f.acknowledged = await ack(f.id).then(async (y) => y || (!!old && old !== f.id && (await ack(old)))).catch(() => true);
+    const s = agent.trim(), ids = [f.id, ...agentIds(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : "https://" + s)];
+    f.acknowledged = await (async () => { for (const i of new Set(ids)) if (await c.agentAcknowledged!(i)) return true; return false; })().catch(() => true);
   }
   return f;
 }
@@ -55,7 +55,7 @@ type Listing = { website: string; actions: string[]; expires_at: string | null; 
 export function listedBy(raw: unknown, now: number): Listing[] | null {
   if (!Array.isArray(raw)) return null;
   const out: Listing[] = [];
-  for (const e of raw.slice(0, 1000)) { // expired ones are dropped first, then at most 20 kept
+  for (const e of raw) { // expired ones are dropped first, then at most 20 kept
     if (out.length >= 20) break;
     if (!e || typeof e !== "object") continue;
     const w = (e as Record<string, unknown>).website, x = (e as Record<string, unknown>).expires_at, o = (e as Record<string, unknown>).observed_at;

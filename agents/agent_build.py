@@ -603,11 +603,12 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, out
         written = []
         try:
             for f, v in files:
+                written.append(f)  # before the write: a file left half written is removed too
                 write(f, v)
-                written.append(f)
         except OSError as e:  # a profile is published whole or not at all
             for f in written:
-                os.remove(f)
+                if os.path.isfile(f):
+                    os.remove(f)
             print("skipped write", p["id"], type(e).__name__, file=sys.stderr)
             continue
         done.append(p)
