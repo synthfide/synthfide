@@ -59,10 +59,8 @@ T, write = MB.T, MB.write
 
 
 def page(title, desc, body, root, canonical):
-    nav = (f'<a href="{root}agents/">{T("Agents", "智能体")}</a><a href="{root}agents/verify/">{T("Verify your agent", "验证你的智能体")}</a>'
-           f'<a href="{root}mcp/">{T("MCP scores", "MCP 透明度分")}</a><a href="https://github.com/synthfide/synthfide/tree/main/agents">GitHub</a>')
     foot = f'{T(*DISCLAIMER)} · <a href="{root}agents/#how">{T("Rules", "规则")} {S.RULES_VERSION}</a>'
-    return MB.page(title, desc, body, root, canonical, nav=nav, foot=foot, css=("agents/agents.css",))
+    return MB.page(title, desc, body, root, canonical, foot=foot, css=("agents/agents.css",))
 
 
 def unrecorded(idr, last, today):
@@ -154,27 +152,31 @@ def agent_page(p, root):
                    f'<td class="ev">{escape(json.dumps(c["evidence"], ensure_ascii=False)[:160]) if c["evidence"] not in (None, [], "") else ""}</td></tr>'
                    for c in t["checks"])
     i, co, re_ = p["identity"], p["continuity"], p["reliability"]
-    av = f'{re_["availability_30d"] * 100:.1f}% / {re_["observed_days_30d"]}d' if re_["availability_30d"] is not None else T("not enough history yet", "历史记录还不够")
+    obs = re_["observed_days_30d"] or 0
+    up = round(re_["availability_30d"] * obs) if re_["availability_30d"] is not None else None
+    av = (T(f"reachable on {up} of {obs} days checked", f"已检查 {obs} 天，其中 {up} 天可访问") if up is not None and obs
+          else T("shown after a few days of checks", "检查几天后显示"))
     unk = T("unknown", "未知")
     evs = "".join(f'<li><code>{escape(e["date"])}</code> {T(*EVENT.get(e["type"], (escape(e["type"]), escape(e["type"]))))}</li>' for e in co["events"]) or f'<li>{T("No changes recorded yet.", "还没有记录到变化。")}</li>'
     score = t["score"] if t["score"] is not None else "—"
     tips = "".join(f'<li>{T(escape(x["en"]), escape(x["zh"]))} {f"<b>+{x['gain']}</b>" if x["gain"] else ""}</li>' for x in t["tips"][:6])
     body = f'''
-<section class="mhero"><div class="tag">{T("Agent profile", "智能体档案")} · {escape(p["id"])}</div>
+<section class="mhero"><div class="tag plain">{T("Agent profile", "智能体档案")} · {escape(p["id"])}</div>
 <h1>{escape(p["name"] or p["id"])}</h1>
 <p class="sub">{escape(p["description"])}</p>
-<p class="muted">{T("Card", "卡片")}: <a href="{escape(p["url"])}" rel="nofollow noopener">{escape(p["url"])}</a> · {T("checked", "检查于")} {escape(p["checked_at"] or "")}</p><div data-fb-agent="{escape(p["id"])}"></div></section>
+<p class="muted">{T("Card", "卡片")}: <a href="{escape(p["url"])}" rel="nofollow noopener">{escape(p["url"])}</a> · {T("checked", "检查于")} {escape((p["checked_at"] or "")[:16].replace("T", " "))}{" UTC" if p["checked_at"] else ""}</p></section>
 <section><div class="grid5">
 <div class="card"><h3>{T("Transparency", "透明度")}</h3><p class="bignum">{score}<small> / 100</small></p><p>{T(f'{t["passed"]} of {t["total"]} checks verified', f'{t["total"]} 项中 {t["passed"]} 项已核实')}</p></div>
 <div class="card"><h3>{T("Identity", "身份")}</h3><p>{T("Card linked to its domain", "卡片与域名关联")}: <b>{W(i["domain_claim"])}</b><br>{T("Card signature", "卡片签名")}: <b>{W(i["card_signature"])}</b></p></div>
 <div class="card"><h3>{T("Continuity", "连续性")}</h3><p>{T("First seen", "首次观察")}: <b>{escape(co["first_seen"] or "—")}</b><br>{T("Changes found by daily checks, 30 days", "30 天内每日检查发现的变化")}: <b>{co["changes_30d"]}</b></p></div>
-<div class="card"><h3>{T("Reliability", "可用性")}</h3><p>{T("Reachable at the last check", "最近一次检查时可访问")}: <b>{T("yes", "是") if re_["reachable"] is True else T("no", "否") if re_["reachable"] is False else unk}</b><br>{T("Card availability", "卡片可访问率")}: <b>{av}</b></p></div>
+<div class="card"><h3>{T("Reliability", "可用性")}</h3><p>{T("Reachable at the last check", "最近一次检查时可访问")}: <b>{T("yes", "是") if re_["reachable"] is True else T("no", "否") if re_["reachable"] is False else unk}</b><br>{T("Last 30 days", "近 30 天")}: <b>{av}</b></p></div>
 <div class="card"><h3>{T("Reputation", "口碑")}</h3><p>{T("Resolved disputes", "已裁决纠纷")}: <b>{unk}</b><br><small>{T(p["reputation"]["note"]["en"], p["reputation"]["note"]["zh"])}</small></p></div>
 </div>{O.card_html(p.get("usage_30d"), T, escape)}</section>
 <section><h2>{T("Checks", "检查项")}</h2><table class="rules"><thead><tr><th>{T("Check", "检查项")}</th><th>{T("Points", "分值")}</th><th>{T("Status", "状态")}</th><th>{T("Evidence", "证据")}</th></tr></thead><tbody>{rows}</tbody></table>
 {f'<h3>{T("How to improve", "怎样改进")}</h3><ul class="fine">{tips}</ul>' if tips else ''}</section>
 <section><h2>{T("Identity history", "身份变更记录")}</h2><ul class="fine">{evs}</ul>
-<p class="muted">{T("Data for agents", "给智能体的数据")}: <a href="{root}agents/api/{escape(p["id"])}.json">/agents/api/{escape(p["id"])}.json</a></p></section>'''
+<p class="muted">{T("Data for agents", "给智能体的数据")}: <a href="{root}agents/api/{escape(p["id"])}.json">/agents/api/{escape(p["id"])}.json</a></p>
+<p class="report-wrong">{T("Something on this page looks wrong?", "页面上的信息有误？")} <button type="button" class="fblink" data-fb-wrong-agent="{escape(p["id"])}">{T("Tell us", "告诉我们")}</button></p></section>'''
     return page(f'{p["name"] or p["id"]} · Agent profile · Synthfide', f'Public identity, continuity and transparency facts for the A2A agent {p["id"]}.', body, root, p["page"])
 
 
@@ -192,10 +194,11 @@ def index_page(profiles, root, n_hosts):
 <section class="mhero"><div class="tag">{T(f"{len(profiles):,} public A2A agents · {n_hosts:,} sites checked · updated {now}", f"公开 A2A 智能体 {len(profiles):,} 个 · 已检查站点 {n_hosts:,} 个 · 更新于 {now}")}</div>
 <h1>{T("Know your counterparty <em>before your agent acts</em>", "在你的智能体行动之前，<em>先看清对方</em>")}</h1>
 <p class="sub">{T("A public profile for every A2A agent we find: domain claim evidence, card signature, and the changes our daily checks found. Before it connects or shares data, an agent gets the public facts on file about the other agent with one call.", "为收录的每个 A2A 智能体建立公开档案：域名认领证据、卡片签名、每日检查发现的变化。智能体在连接或提供数据之前，一次调用就能查到已收录的公开信息。")}</p>
-<form class="search" role="search" onsubmit="return false"><input id="aq" type="search" autocomplete="off" placeholder="example.com" aria-label="Search agents"></form></section>
+<form class="search" role="search" onsubmit="return false"><input id="aq" type="search" autocomplete="off" placeholder="example.com" aria-label="Search agents"></form>
+<p class="muted">{T("Runs an A2A agent? ", "你运营 A2A 智能体？")}<a href="{root}agents/verify/">{T("Link its card to your domain ›", "把卡片和你的域名关联起来 ›")}</a></p></section>
 <section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Send this to your agent", "发给你的智能体")}</h2><p class="lead">{T("Paste it into your agent's chat. It will check other agents before it connects or shares data.", "粘贴到智能体的对话框，它会在连接或提供数据前先查一查对方。")}</p></div>
 <div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" data-copy-lang="agent-prompt">{T("Copy", "复制")}</button></div><blockquote id="agent-prompt-en" lang="en">{escape(AGENT_PROMPT_EN)}</blockquote><blockquote id="agent-prompt-zh-CN" lang="zh-CN">{escape(AGENT_PROMPT_ZH)}</blockquote></div></section>
-<section><h2>{T("Agents", "智能体")}</h2><table class="rules" id="alist"><thead><tr><th>{T("Agent", "智能体")}</th><th>{T("Transparency", "透明度")}</th><th>{T("Linked to domain", "与域名关联")}</th><th>{T("Signature", "签名")}</th><th>{T("First seen", "首次观察")}</th></tr></thead><tbody>{rows}</tbody></table></section>
+<section><h2>{T("Agents", "智能体")}</h2><table class="rules" id="alist"><thead><tr><th>{T("Agent", "智能体")}</th><th>{T("Transparency", "透明度")}</th><th>{T("Linked to domain", "与域名关联")}</th><th>{T("Signature", "签名")}</th><th>{T("First seen", "首次观察")}</th></tr></thead><tbody>{rows}</tbody></table><div class="pager" id="apager" aria-live="polite"></div></section>
 <section id="how"><h2>{T("How it works", "规则说明")}</h2>
 <table class="rules"><thead><tr><th>{T("Check", "检查项")}</th><th>{T("Points", "分值")}</th></tr></thead><tbody>{rules_table()}</tbody></table>
 <ul class="fine">
@@ -206,7 +209,14 @@ def index_page(profiles, root, n_hosts):
 <li>{T("Where we look: hosts of the official MCP Registry entries and agents/seeds.txt (add yours by pull request). We read public metadata only: no A2A calls and no tasks.", "收录范围：官方 MCP Registry 条目涉及的站点，以及 agents/seeds.txt（可提 PR 加入）。只读取公开元数据，不调用 A2A 接口、不下任务。")}</li>
 <li>{T("Linking a card to its domain is one of the checks (8 points) and is free. Paying for any Synthfide service never adds points or changes the order.", "卡片与域名关联是检查项之一（8 分），免费完成。购买任何 Synthfide 服务都不会加分或改变排序。")}</li>
 </ul></section>
-<script>(function(){{var q=document.getElementById("aq"),rows=[].slice.call(document.querySelectorAll("#alist tbody tr"));q.addEventListener("input",function(){{var v=q.value.trim().toLowerCase();rows.forEach(function(r){{r.style.display=!v||r.getAttribute("data-q").indexOf(v)>=0?"":"none"}})}})}})();</script>'''
+<script>(function(){{var q=document.getElementById("aq"),rows=[].slice.call(document.querySelectorAll("#alist tbody tr")),pg=document.getElementById("apager"),N=50,page=0,hits=rows;
+function T(en,zh){{return '<span lang="en">'+en+'</span><span lang="zh-CN">'+zh+'</span>'}}
+function show(){{var pages=Math.max(1,Math.ceil(hits.length/N));page=Math.min(page,pages-1);rows.forEach(function(r){{r.hidden=true}});hits.slice(page*N,page*N+N).forEach(function(r){{r.hidden=false}});
+  var n=hits.length.toLocaleString("en-US"),from=hits.length?page*N+1:0,to=Math.min(hits.length,page*N+N);
+  pg.innerHTML='<span>'+T(from+"–"+to+" of "+n,"第 "+from+"–"+to+" 个，共 "+n+" 个")+'</span><span class="pbtn"><button type="button" data-p="-1"'+(page?'':' disabled')+'>'+T("Previous","上一页")+'</button><button type="button" data-p="1"'+(page<pages-1?'':' disabled')+'>'+T("Next","下一页")+'</button></span>'}}
+pg.addEventListener("click",function(e){{var b=e.target.closest("[data-p]");if(!b||b.disabled)return;page+=+b.getAttribute("data-p");show();document.getElementById("alist").scrollIntoView({{block:"start"}})}});
+document.getElementById("alist").classList.add("paged");
+q.addEventListener("input",function(){{var v=q.value.trim().toLowerCase();hits=v?rows.filter(function(r){{return r.getAttribute("data-q").indexOf(v)>=0}}):rows;page=0;show()}});show()}})();</script>'''
     return page("Agent identity and transparency · Synthfide", "Public identity, continuity and transparency profiles for A2A agents, and a one-call check before your agent connects or shares data.", body, root, SITE + "/agents/")
 
 

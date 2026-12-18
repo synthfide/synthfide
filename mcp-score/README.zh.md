@@ -2,17 +2,9 @@
 
 [English](README.md)
 
-为[官方 MCP Registry](https://registry.modelcontextprotocol.io) 中的每个服务器免费、公开评分，依据 12 项任何人都能核验的检查。只在其他目录（mcp.so、Docker MCP Registry、awesome-mcp-servers）里登记的服务器也一并评分，见下文。每个服务器都有页面 `https://synthfide.com/mcp/s/<名字>/` 和可贴在 README 的徽章。
+为[官方 MCP Registry](https://registry.modelcontextprotocol.io) 中的每个服务器免费、公开评分，依据 12 项任何人都能核验的检查。只在其他目录（mcp.so、Docker MCP Registry、awesome-mcp-servers）里登记的服务器也一并评分，见下文。每个服务器都有页面 `https://synthfide.com/mcp/s/<名字>/`，附等级奖章和分数卡。
 
 本分数衡量可公开核验的项目信息，不是安全审计、背书或可靠性保证。
-
-## 添加徽章
-
-```markdown
-[![Synthfide MCP Transparency Score](https://synthfide.com/mcp/badge/<名字>.svg)](https://synthfide.com/mcp/s/<名字>/)
-```
-
-`<名字>` 是服务器在 Registry 中的名称，例如 `io.github.github/github-mcp-server`。徽章自动更新，贴不贴都不影响分数。
 
 ## 检查项（规则 v1.1）
 

@@ -149,3 +149,14 @@ footer:not(.mfoot) .fbline button:disabled{opacity:.6;cursor:default}
 footer:not(.mfoot) .fbok{color:#15803D;margin-left:6px}footer:not(.mfoot) .fberr{color:#B45309;margin-left:4px}
 footer:not(.mfoot) .fblead{flex-basis:100%;color:var(--ink)}
 .rlink{margin-top:6px;font-size:14.5px}.rlink a{color:var(--b1);text-decoration:none;font-weight:550}.rlink a:hover{text-decoration:underline}
+/* one menu on every page: inline on wide screens, a Menu button that opens a panel on phones */
+.menu{display:none;align-items:center;gap:6px;font:500 14px 'Geist',sans-serif;color:var(--ink);background:#FFFFFFA6;border:1px solid #DCE7FB;border-radius:99px;padding:8px 16px;cursor:pointer}
+.menu:before{content:"";width:14px;height:10px;background:linear-gradient(currentColor,currentColor) top/100% 1.5px no-repeat,linear-gradient(currentColor,currentColor) center/100% 1.5px no-repeat,linear-gradient(currentColor,currentColor) bottom/100% 1.5px no-repeat}
+@media(max-width:860px){
+  header{position:relative;flex-wrap:nowrap}
+  header .right{width:auto;gap:8px}
+  .menu{display:inline-flex}
+  header nav{display:none}
+  header.open nav{display:flex;flex-direction:column;gap:2px;position:absolute;top:calc(100% - 8px);left:0;right:0;z-index:30;border-radius:18px;padding:8px;background:#FFFFFFF2;max-width:none;overflow:visible}
+  header.open nav a{padding:13px 16px;font-size:16px;color:var(--ink);border-radius:12px}
+}

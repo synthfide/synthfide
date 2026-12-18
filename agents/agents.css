@@ -7,4 +7,11 @@
 .rules td.c{text-align:center}
 #alist td:not(:first-child){text-align:center}
 @media(max-width:900px){.grid5{grid-template-columns:1fr 1fr}}
-@media(max-width:700px){.rules{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}}  /* wide tables scroll on phones instead of zooming the page out */
+#alist tbody tr:nth-child(n+51){display:none}  /* 50 a page; the script pages through all of them and searches all of them */
+#alist.paged tbody tr{display:table-row}#alist.paged tbody tr[hidden]{display:none}
+.pager{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:14px;font-size:14px;color:var(--mute)}
+.pager .pbtn{display:flex;gap:8px}
+.pager button{font:500 14px 'Geist',sans-serif;color:var(--ink);background:#fff;border:1px solid var(--line);border-radius:99px;padding:8px 16px;cursor:pointer}
+.pager button:disabled{opacity:.4;cursor:default}
+@media(max-width:640px){#alist.paged tbody tr{display:block}#alist.paged tbody tr[hidden]{display:none}}
+.tag.plain:before{display:none}

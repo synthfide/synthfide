@@ -28,9 +28,18 @@ def T(en, zh):
     return f'<span lang="en">{en}</span><span lang="zh-CN">{zh}</span>'
 
 
+# One navigation for every page of the site (the home pages build theirs from site/build.py with the same entries)
+NAV = (("mcp/", "MCP scores", "MCP 透明度分"), ("agents/", "A2A agents", "A2A 智能体"), ("mcp/report/", "Report", "生态报告"),
+       ("mcp/early/", "Early Claim", "早期认领"), ("https://github.com/synthfide/synthfide#readme", "Developers", "开发者接入"))
+
+
+def main_nav(root):
+    return "".join(f'<a href="{u if u.startswith("http") else root + u}">{T(en, zh)}</a>' for u, en, zh in NAV)
+
+
 def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None, css=(), head=""):
-    """The site's page frame. nav, foot and css let other sections (synthfide.com/agents) share it."""
-    nav = nav or f'<a href="{root}mcp/">{T("MCP scores", "MCP 透明度分")}</a><a href="{root}mcp/report/">{T("Report", "生态报告")}</a><a href="{root}mcp/#how">{T("How scoring works", "评分规则")}</a><a href="https://github.com/synthfide/synthfide/tree/main/mcp-score">GitHub</a>'
+    """The site's page frame. foot and css let other sections (synthfide.com/agents) share it."""
+    nav = nav or main_nav(root)
     foot = foot or f'{T("Based on publicly verifiable project information from the official MCP Registry, GitHub, npm, PyPI and GHCR. Servers outside the Registry are discovered via mcp.so, the Docker MCP Registry and awesome-mcp-servers. This score is not a security audit, endorsement or guarantee of reliability.", "依据官方 MCP Registry、GitHub、npm、PyPI、GHCR 上可公开核验的项目信息。官方 Registry 之外的服务器发现自 mcp.so、Docker MCP Registry 和 awesome-mcp-servers。本分数不是安全审计、背书或可靠性保证。")} · <a href="{root}mcp/#how">{T("Rules", "规则")} v{S.RULES_VERSION}</a>'
     extra = "".join(f'\n<link rel="stylesheet" href="{root}{c}">' for c in css)
     return f'''<!DOCTYPE html>
@@ -56,7 +65,7 @@ def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None,
 <body>
 <div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 <div class="wrap">
-<header><a class="logo" href="{root}" aria-label="Synthfide home"><img class="mark" src="{root}assets/favicon.svg" alt="" width="30" height="30"><span class="word">synthfide</span></a><div class="right"><nav aria-label="Main">{nav}</nav><div class="lang" role="group" aria-label="Language"><button type="button" data-set-lang="en">EN</button><button type="button" data-set-lang="zh-CN">中文</button></div></div></header>
+<header><a class="logo" href="{root}" aria-label="Synthfide home"><img class="mark" src="{root}assets/favicon.svg" alt="" width="30" height="30"><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav"><span lang="en">Menu</span><span lang="zh-CN">菜单</span></button><nav id="mainnav" aria-label="Main">{nav}</nav><div class="lang" role="group" aria-label="Language"><button type="button" data-set-lang="en">EN</button><button type="button" data-set-lang="zh-CN">中文</button></div></div></header>
 <main id="main">
 {body}
 </main>

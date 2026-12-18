@@ -30,7 +30,8 @@ class EarlyClaim(unittest.TestCase):
             html = BD.server_page(server(**kw), "../../../../")
             self.assertNotIn('class="early"', html, kw)
             self.assertNotIn("Early Claim #", html, kw)
-            self.assertNotIn("早期认领", html, kw)
+            body = html[html.index('<section class="srv"'):html.index("</section>")]  # the site menu links the Early Claim page
+            self.assertNotIn("早期认领", body, kw)
             self.assertIsNone(ld(html)["additionalProperty"][4]["value"], kw)
 
     def test_place_shows_gold_mark_with_its_number(self):

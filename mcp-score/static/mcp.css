@@ -43,7 +43,7 @@ aside .copy{padding:7px 12px;font-size:12.5px}
 .share a,aside a{color:var(--b1);text-decoration:none;font-size:14px}
 .mfoot{display:block;padding:28px 0 48px;border-top:1px solid var(--line);color:var(--mute);font-size:13px}
 .mfoot a{color:var(--b1);text-decoration:none}
-@media(max-width:900px){.grid3{grid-template-columns:1fr}nav{display:none}}
+@media(max-width:900px){.grid3{grid-template-columns:1fr}}
 .early-tag{margin-left:8px;font-size:12.5px}
 .earlyline{margin-top:14px}
 .early-page h2{margin-top:28px}
@@ -56,17 +56,9 @@ aside .copy{padding:7px 12px;font-size:12.5px}
 .hist li{padding:4px 0}
 .hist time{opacity:.6;font-family:var(--mono,monospace);margin-right:8px;font-size:.9em}
 /* feedback: quiet, in place, never a pop-up */
-.fbvote{margin:16px 0 0;padding:10px 12px;border:1px solid var(--line);border-radius:12px;background:#fff;font-size:13.5px;display:flex;flex-wrap:wrap;gap:6px;align-items:center;justify-content:center}
-.fbvote .fbq{color:var(--ink);font-weight:500;margin-right:4px}
-.fbvote [data-vote]{border:1px solid var(--line)!important;border-radius:999px;padding:3px 12px!important}
-.fbvote [data-vote].on{border-color:var(--b1)!important;color:var(--b1)}
 .fbmore{display:contents}
-.mhero .fbvote{justify-content:flex-start;display:inline-flex;margin-top:12px}
-.fbvote button,.fbx,.fblink,.fbadd{background:none;border:0;padding:2px 4px;font:inherit;color:var(--b1);cursor:pointer;border-radius:6px}
-.fbvote button:disabled{color:var(--mute);cursor:default}
-.fbvote button:hover:not(:disabled),.fbx:hover,.fblink:hover,.fbadd:hover{background:#2563EB14}
-.fbvote .fbchip{border:1px solid var(--line);border-radius:999px;padding:2px 10px;color:var(--ink);background:#fff}
-.fbvote .fbchip.on{border-color:var(--b1);color:var(--b1)}
+.fbx,.fblink,.fbadd{background:none;border:0;padding:2px 4px;font:inherit;color:var(--b1);cursor:pointer;border-radius:6px}
+.fbx:hover,.fblink:hover,.fbadd:hover{background:#2563EB14}
 .fbx{display:block;margin-top:4px;font-size:12px;color:var(--mute);opacity:0;transition:opacity .15s}
 .checks li:hover .fbx,.checks li:focus-within .fbx{opacity:1}
 @media (hover:none){.fbx{opacity:1}}
@@ -122,10 +114,6 @@ html[data-lang="en"] .rbars{display:grid;gap:10px;max-width:860px}
 #claimbox .claimstep{border-top:1px solid #E5ECF8;padding-top:10px;margin-top:10px}
 #claimbox input{width:100%;padding:8px 10px;border-radius:10px;border:1px solid #DCE7FB;margin:6px 0;font:13px 'Geist Mono',monospace}
 #claimbox details{margin:10px 0}#claimbox summary{cursor:pointer;color:#2563EB}
-.fbvote .fbbtns{display:inline-flex;gap:8px;white-space:nowrap}
-.fbvote .fbbtns [data-vote]{min-width:84px;justify-content:center;text-align:center}
-.fbvote .fbmore:not(:empty){flex-basis:100%;display:flex;flex-wrap:wrap;gap:6px;justify-content:center}
-aside .fbvote{flex-direction:column;gap:8px}
 
 /* server page: identity and Early Claim, score and tier medal, then the checks with their evidence */
 .srv{--gold-ink:#7A4E00;--gold-line:#E3B85A;--ok:#15803D;--sub:#6B7A92;padding:28px 0 64px}
@@ -219,3 +207,17 @@ aside .card{margin-bottom:16px;padding:22px}
 aside .sharebtn{color:var(--ink)}
 .share .scard{margin-top:12px;border-radius:10px}
 .tips ul.todo li{display:list-item;margin-left:18px}
+/* tables on phones: each row becomes a small card, each value with its column name, nothing cut off */
+.rules .tl{display:none}
+@media(max-width:640px){
+  .rules,.rules tbody,.rules tr,.rules td{display:block;width:auto}
+  .rules{background:none;border-radius:0;overflow:visible;min-width:0}
+  .rules thead{display:none}
+  .rules tr{background:#FFFFFFD9;border:1px solid var(--line);border-radius:14px;padding:8px 14px;margin-bottom:10px}
+  .rules td{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:6px 0;border:0;text-align:right!important;white-space:normal!important;max-width:none}
+  .rules td:first-child{display:block;text-align:left!important;font-weight:600}
+  .rules td:first-child .tl{display:none}
+  .rules .tl{display:inline;flex:none;font:500 11.5px 'Geist Mono',monospace;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);text-align:left}
+  .rules td:empty{display:none}
+  .rscroll{overflow:visible}
+}

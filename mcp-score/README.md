@@ -2,17 +2,9 @@
 
 [中文](README.zh.md)
 
-A free, public score for every server in the [official MCP Registry](https://registry.modelcontextprotocol.io), built from 12 checks anyone can verify. Servers found only in other directories (mcp.so, Docker MCP Registry, awesome-mcp-servers) are scored too, see below. Each server gets a page at `https://synthfide.com/mcp/s/<name>/` and a README badge.
+A free, public score for every server in the [official MCP Registry](https://registry.modelcontextprotocol.io), built from 12 checks anyone can verify. Servers found only in other directories (mcp.so, Docker MCP Registry, awesome-mcp-servers) are scored too, see below. Each server gets a page at `https://synthfide.com/mcp/s/<name>/` with its tier medal and a score card.
 
 The score measures public, verifiable project information. It is not a security audit, endorsement or guarantee of reliability.
-
-## Add the badge
-
-```markdown
-[![Synthfide MCP Transparency Score](https://synthfide.com/mcp/badge/<name>.svg)](https://synthfide.com/mcp/s/<name>/)
-```
-
-`<name>` is your server's Registry name, for example `io.github.github/github-mcp-server`. The badge updates itself. Adding it does not change the score.
 
 ## Checks (rules v1.1)
 

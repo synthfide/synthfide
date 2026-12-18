@@ -52,7 +52,7 @@ AI agents now pick and install MCP servers, and soon they will buy services from
 - **Public evidence only.** Every check links to the public record behind it: the MCP Registry, the source repository, the package registry or the service's own site.
 - **Fair to every project.** Stars, downloads and brand size never add points. Closed-source hosted servers have their own checks and can earn full marks.
 - **A number only with enough evidence.** A score is published once 80% of the applicable checks are complete. Checks that do not apply are left out of the total.
-- **A clear path to improve.** Each page lists the missing items and the points each one adds, plus a README badge that updates itself.
+- **A clear path to improve.** Each page lists the missing items and the points each one adds, with the tier medal and a score card to share.
 - **Built for agents.** JSON data for every server and an MCP server (`synthfide-mcp`) that lets an agent search, compare and explain scores before it installs anything.
 
 ### The 12 checks (rules v1.1, 100 points)
@@ -72,7 +72,7 @@ AI agents now pick and install MCP servers, and soon they will buy services from
 | Maintenance | Listed as active, not archived | 5 |
 | Maintenance | Recent maintenance evidence | 10 |
 
-Score = points earned ÷ points of completed, applicable checks × 100. Checks that could not be completed never count against a project; they are shown as pending, and 100 is shown only when every applicable check is verified. Claiming a page, paying for any Synthfide service and adding the badge never change a score.
+Score = points earned ÷ points of completed, applicable checks × 100. Checks that could not be completed never count against a project; they are shown as pending, and 100 is shown only when every applicable check is verified. Claiming a page and paying for any Synthfide service never change a score.
 
 ### Tiers
 
@@ -93,7 +93,7 @@ Every scored server also gets a shareable score card. With less than 80% of the 
 
 ## Roadmap
 
-- **Live:** MCP Transparency Score: a public page, README badge and JSON data for every server in the official MCP Registry.
+- **Live:** MCP Transparency Score: a public page, tier medal, score card and JSON data for every server in the official MCP Registry.
 - **Planned:** Verified purchase reviews: reviews that count only after Synthfide independently verifies the payment with the payment provider.
 - **Planned:** Refund commitment history: a public record of refund commitments and whether each one was kept.
 

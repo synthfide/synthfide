@@ -239,7 +239,7 @@ def page_body(d, root):
           f"a vulnerability makes this information easy to find. Version history ({ver['pass_rate']}% of servers checked) "
           f"is the next most common item.",
           f"<b>公开安全问题报告渠道，是最普遍的透明度改进方向。</b>在已完成检查的 {f(sec['checked'])} 个服务器中，"
-          f"{sec['pass_rate']}% 检测到了公开报告渠道。维护者可以在 SECURITY.md 中说明如何报告安全漏洞，让相关信息更容易找到。"
+          f"{sec['pass_rate']}% 检测到了公开报告渠道。项目方可以在 SECURITY.md 中说明如何报告安全漏洞，让相关信息更容易找到。"
           f"其次是版本记录（已检查服务器中通过率为 {ver['pass_rate']}%）。"),
     ]
     scope = T(f"Score statistics cover all {f(n)} scored servers. Each check's rate includes only servers where that check "
@@ -274,7 +274,7 @@ def page_body(d, root):
 <div class="rscroll"><table class="rules rtable"><thead><tr><th>{T("Package type", "软件包类型")}</th><th>{T("Servers", "服务器数")}</th></tr></thead><tbody>{pkg_rows}</tbody></table></div>
 <p class="muted">{T("A server that lists more than one package type is counted once under each.", "声明了多种软件包类型的服务器，在每种类型下各计一次。")}</p>
 </section>
-<section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Maintainers: send this to your coding agent", "维护者：把这段话发给你的编程智能体")}</h2><p class="lead">{T("Use this prompt to ask your coding agent to review your repository for the most common items in this report and suggest improvements.", "将这段提示词发给编程智能体，请它对照本报告中最常见的项目检查仓库并提出改进建议。")}</p></div>
+<section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Server owners: send this to your coding agent", "项目方：把这段话发给你的编程智能体")}</h2><p class="lead">{T("Use this prompt to ask your coding agent to review your repository for the most common items in this report and suggest improvements.", "将这段提示词发给编程智能体，请它对照本报告中最常见的项目检查仓库并提出改进建议。")}</p></div>
 <div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" data-copy-lang="report-agent">{T("Copy", "复制")}</button></div><blockquote id="report-agent-en" lang="en">{escape(AGENT_EN)}</blockquote><blockquote id="report-agent-zh-CN" lang="zh-CN">{escape(AGENT_ZH)}</blockquote></div></section>
 <section id="share"><div class="eyebrow" aria-hidden="true">05</div><h2>{T("Share and cite", "转发与引用")}</h2>
 <div class="prompt"><div class="bar"><b>{T("post", "帖子")}</b><button class="copy" type="button" data-copy-lang="report-share">{T("Copy", "复制")}</button></div><pre class="rpre" id="report-share-en" lang="en">{escape(share_text(d, "en"))}</pre><pre class="rpre" id="report-share-zh-CN" lang="zh-CN">{escape(share_text(d, "zh"))}</pre></div>
