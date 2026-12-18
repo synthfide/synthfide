@@ -772,7 +772,7 @@ class Regressions(unittest.TestCase):
         self.assertTrue(os.path.exists(os.path.join(d, "site", "a.jpg")))
 
 
-    # ---- found in the pre-launch review; each test reproduced the problem before the fix
+    # ---- regression tests: each reproduced its problem before the fix
     def _csig(self, n, at, **kw):
         g = dict(owner="alice", repo="tool", claim={"server": n}, fork=False, repo_id=1, owner_id=10)
         g.update(kw)
@@ -899,7 +899,7 @@ class Regressions(unittest.TestCase):
         self.assertNotIn("24 hours", js)
 
 class Round2(unittest.TestCase):
-    """Second pre-launch review: each test reproduced its problem before the fix."""
+    """Regression tests, second set: each reproduced its problem before the fix."""
 
     def ev(self, sig, **kw):
         return S.evaluate(entry(packages=NPM, **kw), sig, now=NOW)
@@ -1571,7 +1571,7 @@ class Incremental(unittest.TestCase):
         sigs["io.github.a/x"]["entry_fp"] = "other"
         self.assertEqual(self._collect(reg, sigs), ["io.github.a/x"])
 
-    def test_claim_whose_file_went_missing_is_still_checked_daily(self):  # review P0: the second missing check must come the next day
+    def test_claim_whose_file_went_missing_is_still_checked_daily(self):  # the second missing check must come the next day
         reg, sigs = self._base(["io.github.a/x"])
         self.assertEqual(self._collect(reg, sigs, ledger={"io.github.a/x": {"active": True, "missing": 1}}), ["io.github.a/x"])
 
@@ -1623,7 +1623,7 @@ class Incremental(unittest.TestCase):
         import scan
         self.assertEqual(scan.security_txt_expires(b"Contact: x\nExpires: 2026-12-10T00:00:00.000Z\n"), "2026-12-10T00:00:00Z")
 
-    def test_early_places_in_one_scan_day_ignore_finishing_order(self):  # review: batch is the scan day, not the second
+    def test_early_places_in_one_scan_day_ignore_finishing_order(self):  # batch is the scan day, not the second
         def run(first_a, first_b):
             L = {}
             for n, oid, at in (("io.github.a/s", 1, first_a), ("io.github.b/s", 2, first_b)):
