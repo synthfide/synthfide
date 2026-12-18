@@ -1,11 +1,9 @@
 """Delegation statements ledger: each day's lists as of the end of that day and that day's changes, hash-chained,
-every missing day filled in order; and the page's copyable file is valid JSON."""
-import io, json, os, re, sqlite3, sys, tempfile, unittest
+every missing day filled in order."""
+import io, json, os, sqlite3, sys, tempfile, unittest
 from datetime import datetime, timezone
-from html import unescape
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
-sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "agents"))
 import delegations as G  # noqa: E402
 import history as H  # noqa: E402
 
@@ -86,15 +84,6 @@ class Ledger(unittest.TestCase):
         with open(os.path.join(d, "events.jsonl"), "a", encoding="utf-8") as f:
             f.write('{"event": "added"}\n')
         self.assertTrue(H.verify(d))
-
-
-class Page(unittest.TestCase):
-    def test_the_copyable_file_is_valid_json_with_a_delegates_list(self):
-        import agent_build as AB
-        html = AB.delegation_page("../../")
-        block = unescape(re.search(r'<pre class="codeblk" id="delegfile">(.*?)</pre>', html, re.S).group(1))
-        doc = json.loads(block)
-        self.assertEqual(sorted(doc["delegates"][0]), ["agent", "declared_actions", "expires_at"])
 
 
 if __name__ == "__main__":

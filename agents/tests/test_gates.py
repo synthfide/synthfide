@@ -888,6 +888,15 @@ class Interrupted(unittest.TestCase):
         self.assertEqual(self.run_clean(self.base, 4), self.want)
 
 
+class DelegationPage(unittest.TestCase):
+    def test_the_copyable_file_is_valid_json_with_a_delegates_list(self):
+        from html import unescape
+        html = B.delegation_page("../../")
+        block = unescape(re.search(r'<pre class="codeblk" id="delegfile">(.*?)</pre>', html, re.S).group(1))
+        doc = json.loads(block)
+        self.assertEqual(sorted(doc["delegates"][0]), ["agent", "declared_actions", "expires_at"])
+
+
 if __name__ == "__main__":
     unittest.main()
 
