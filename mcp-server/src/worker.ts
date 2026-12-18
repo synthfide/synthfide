@@ -8,11 +8,13 @@ import { createServer } from "./server.js";
 import { checkResult, locateTarget, serverSubject, SERVER_VERSION, withTicket } from "./tools.js";
 import { d1Store, issue, network, record, type D1, type Input as OutcomeInput, type Keys } from "./outcome.js";
 import { trimWs } from "./lookup.js";
+import { claimRoutes, deps as claimDeps, type ClaimEnv } from "./claimhttp.js";
+import { start as claimStart, verifyClaim } from "./claim.js";
 import { INTENTS, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
 type Env = { SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: Limiter; FEEDBACK_LIMITER?: Limiter; FEEDBACK?: Store;
-  OUTCOMES?: D1; OUTCOME_LIMITER?: Limiter; OUTCOME_SECRET?: string; OUTCOME_SECRET_PREVIOUS?: string; OUTCOME_SOURCE_SECRET?: string };
+  OUTCOMES?: D1; OUTCOME_LIMITER?: Limiter; OUTCOME_SECRET?: string; OUTCOME_SECRET_PREVIOUS?: string; OUTCOME_SOURCE_SECRET?: string } & ClaimEnv;
 type Ctx = { waitUntil: (p: Promise<unknown>) => void };
 const LOOKUP = "https://lookup.assets/data"; // read from this Worker's own static assets (published as /data/...)
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, mcp-session-id, mcp-protocol-version, authorization", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS", "access-control-expose-headers": "mcp-session-id" };
@@ -75,7 +77,7 @@ export function flush(env: Env, ctx: Ctx | undefined, force = false): void {
 export const _signals = () => ({ batch, pending }); // for tests
 
 export function handle(request: Request, env: Env = {}, ctx?: Ctx): Promise<Response> {
-  return reads.run({ n: 0 }, async () => { try { return await answer(request, env); } finally { flush(env, ctx); } });
+  return reads.run({ n: 0 }, async () => { try { return await answer(request, env, ctx); } finally { flush(env, ctx); } });
 }
 
 const keysOf = (env: Env): Keys | undefined => (env.OUTCOME_SECRET && env.OUTCOME_SECRET.length >= 32 && env.OUTCOME_SOURCE_SECRET && env.OUTCOME_SOURCE_SECRET.length >= 32
@@ -147,7 +149,7 @@ async function readCapped(req: Request, max: number): Promise<string | null> {
   return new TextDecoder().decode(body);
 }
 
-async function answer(request: Request, env: Env): Promise<Response> {
+async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> {
   let req = request;
   const from = originOf(request); // before /mcp rebuilds the request
   const url = new URL(req.url), path = url.pathname.replace(/\/+$/, "") || "/";
@@ -157,6 +159,8 @@ async function answer(request: Request, env: Env): Promise<Response> {
     if (!ok) return new Response(JSON.stringify({ error: "too many requests; try again in a minute" }), { status: 429, headers: { "content-type": "application/json; charset=utf-8", "retry-after": "60", ...CORS } });
   }
   try {
+    const claimed = await claimRoutes(req, env, path, url, (p) => ctx?.waitUntil(p));
+    if (claimed) return claimed;
     if (path === "/feedback" || path === "/feedback/status") return await feedback(req, env, path, url);
     if (path === "/outcome") return await outcome(req, env, from);
     if (path === "/mcp") {
@@ -170,6 +174,14 @@ async function answer(request: Request, env: Env): Promise<Response> {
       const store = env.FEEDBACK;
       await createServer(scores(env), {
         signals: count,
+        ...(claimDeps(env) ? { claim: {
+          start: (name: string) => claimStart(claimDeps(env)!, name, url.origin),
+          verify: async (name: string, method: "file" | "dns" | "gist", gist?: string) => {
+            const ok = !env.CLAIM_LIMITER || await env.CLAIM_LIMITER.limit({ key: req.headers.get("cf-connecting-ip") ?? "unknown" }).then((r) => r.success, () => true);
+            if (!ok) throw new Error("too many requests; try again in a minute");
+            return verifyClaim(claimDeps(env)!, name, method, "mcp", { gist });
+          },
+        } } : {}),
         ticket: ticketer(env),
         ...(env.OUTCOMES && keysOf(env) ? { outcome: async (i: OutcomeInput) => {
           const r = await takeOutcome(env, from, i);

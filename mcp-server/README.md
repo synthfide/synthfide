@@ -2,7 +2,7 @@
 
 [中文说明](README.zh-CN.md)
 
-An [MCP](https://modelcontextprotocol.io) server for the **Synthfide MCP Transparency Score**: a free, public 0-100 score for servers in the official MCP Registry, built from 12 checks of public, verifiable project information. Your agent can look up, compare and explain scores before it installs an MCP server. Every lookup tool is read-only; one optional tool, `submit_feedback`, sends a short product report to Synthfide (`--read-only` leaves it out). No account, key or environment variable is needed.
+An [MCP](https://modelcontextprotocol.io) server for the **Synthfide MCP Transparency Score**: a free, public 0-100 score for servers in the official MCP Registry, built from 12 checks of public, verifiable project information. Your agent can look up, compare and explain scores before it installs an MCP server. Every lookup tool is read-only; two optional tools write to Synthfide: `submit_feedback` sends a short product report and `claim_server` claims a server you maintain (`--read-only` leaves both out). No account, key or environment variable is needed.
 
 > 0.5.0 is released to npm together with the Transparency Score launch. Earlier 0.x versions were a testnet preview of a different product and are deprecated.
 
@@ -52,6 +52,7 @@ Then ask your agent: *"Compare the transparency of these three MCP servers befor
 | `compare_servers` | 2 to 5 servers side by side on score, tier and each check |
 | `submit_feedback` | Tell Synthfide about something broken, missing or confusing, an idea, or what helped, in one sentence. Returns a reference and a status link; the result appears there when the report is settled. Sends only the text you write: never the conversation, files or keys. Leave it out with `npx -y synthfide-mcp --read-only` |
 | `report_outcome` | Remote endpoint only (`https://mcp.synthfide.com/mcp`). After you have used a server or agent you checked, report how it went with the `ticket` from `check_mcp` or `check_agent`: `worked`, `partly` or `failed`, and for a problem the `stage` and kind. One call, no text, no personal data; one report per ticket. Once enough independent networks have reported, checks show the last 30 days as `usage_30d`. Reports never change a score |
+| `claim_server` | Claim a server you maintain, checked on the spot. `action: "start"` returns ready-to-run steps for this server: sign in with GitHub, write `.github/synthfide.json` with git or `gh`, publish a one-time gist with `gh`, or add a DNS TXT record. Do one, then call again with `action: "verify"` and that `method`: the result and Early Claim place number come back at once. Never asks for a token or password. HTTP: `GET https://mcp.synthfide.com/claim/start?name=…`, `POST https://mcp.synthfide.com/claim/verify` |
 | `check_agent` | Before connecting to, sharing data with or paying another AI agent: its public profile (card linked to its domain, A2A card signature, changes found by daily checks in the last 30 days, payout addresses declared by its domain) and one status, `no_known_issue`, `review`, `mismatch` or `unknown`, with reasons. Pass `action: "pay"`, `expected_payee` and its CAIP-2 `network` to compare a payee with the addresses declared by the agent's domain |
 
 ### Usage reports
@@ -72,7 +73,8 @@ Every lookup tool also takes an optional `intent` (`discover`, `verify`, `compar
 | Variable | Default | Purpose |
 |---|---|---|
 | `SYNTHFIDE_API_BASE` | `https://synthfide.com/mcp` | Where score data is read from |
-| `SYNTHFIDE_READ_ONLY` | unset | `1` leaves out `submit_feedback` (same as `--read-only`) |
+| `SYNTHFIDE_READ_ONLY` | unset | `1` leaves out `submit_feedback` and `claim_server` (same as `--read-only`) |
+| `SYNTHFIDE_CLAIM_URL` | `https://mcp.synthfide.com` | Where `claim_server` checks claims |
 
 Upgrading from 0.4 or earlier: remove `SYNTHFIDE_PRIVATE_KEY` from your MCP client configuration. 0.5 does not use it.
 

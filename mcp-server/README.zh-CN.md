@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-**Synthfide MCP 透明度分**的 [MCP](https://modelcontextprotocol.io) 服务器。透明度分为官方 MCP Registry 中的服务器提供免费、公开的 0-100 分，依据 12 项公开、可核验的项目信息检查。你的智能体可以在安装 MCP 服务器之前查询、比较、解释分数。所有查询工具都是只读的；另有一个可选的 `submit_feedback`，用来给 Synthfide 发一句产品反馈（加 `--read-only` 即可去掉）。不需要账号、密钥或环境变量。
+**Synthfide MCP 透明度分**的 [MCP](https://modelcontextprotocol.io) 服务器。透明度分为官方 MCP Registry 中的服务器提供免费、公开的 0-100 分，依据 12 项公开、可核验的项目信息检查。你的智能体可以在安装 MCP 服务器之前查询、比较、解释分数。所有查询工具都是只读的；另有两个可选工具会写入 Synthfide：`submit_feedback` 发一句产品反馈，`claim_server` 认领你维护的服务器（加 `--read-only` 即可都去掉）。不需要账号、密钥或环境变量。
 
 > 0.5.0 会和透明度分一起发布到 npm。更早的 0.x 版本是另一个产品的测试网预览版，已停止维护。
 
@@ -52,6 +52,7 @@ curl "https://mcp.synthfide.com/check?target=npx%20-y%20@playwright/mcp&lang=zh"
 | `compare_servers` | 并排比较 2 到 5 个服务器的分数、等级和每项检查 |
 | `submit_feedback` | 用一句话告诉 Synthfide 哪里坏了、缺什么、哪里看不懂、有什么想法，或者哪里帮上了忙。返回编号和状态链接，处理有结果后会显示在那里。只发送你写的这句话，不会发送对话、文件或密钥。用 `npx -y synthfide-mcp --read-only` 可以去掉这个工具 |
 | `report_outcome` | 仅远程入口提供（`https://mcp.synthfide.com/mcp`）。用完一个查过的服务器或智能体后，用 `check_mcp` 或 `check_agent` 返回的 `ticket` 回报结果：`worked`（可用）、`partly`（部分可用）或 `failed`（失败），有问题时再填 `stage`（哪一步）和问题类别。一次调用、不用写字、不含个人信息，每个 ticket 只算一次。来自足够多独立网络的回报之后，查询结果会以 `usage_30d` 展示近 30 天的情况。回报永远不改变分数 |
+| `claim_server` | 认领你维护的服务器，当场核验。`action: "start"` 返回这个服务器可以直接执行的步骤：用 GitHub 登录、用 git 或 `gh` 写入 `.github/synthfide.json`、用 `gh` 发布一次性 gist，或添加一条 DNS TXT 记录。做完其中一种，再用 `action: "verify"` 和对应的 `method` 调用一次，结果和早期认领编号当场返回。从不索要 token 或密码。HTTP：`GET https://mcp.synthfide.com/claim/start?name=…`、`POST https://mcp.synthfide.com/claim/verify` |
 | `check_agent` | 在连接、向其提供数据或付款给另一个 AI 智能体之前，查看它的公开档案（卡片与域名关联、A2A 卡片签名、近 30 天每日检查发现的变化、域名声明的收款地址），给出一个结论：`no_known_issue`、`review`、`mismatch` 或 `unknown`，并附理由。传入 `action: "pay"`、`expected_payee` 和 CAIP-2 格式的 `network`，可把对方给的收款地址与其域名声明的收款地址比对 |
 
 ### 使用回报
@@ -72,7 +73,8 @@ ticket 表明回报前先查询过这个对象，每个只算一次。同一网�
 | 变量 | 默认值 | 用途 |
 |---|---|---|
 | `SYNTHFIDE_API_BASE` | `https://synthfide.com/mcp` | 读取分数数据的地址 |
-| `SYNTHFIDE_READ_ONLY` | 未设置 | 设为 `1` 时不提供 `submit_feedback`（等同 `--read-only`） |
+| `SYNTHFIDE_READ_ONLY` | 未设置 | 设为 `1` 时不提供 `submit_feedback` 和 `claim_server`（等同 `--read-only`） |
+| `SYNTHFIDE_CLAIM_URL` | `https://mcp.synthfide.com` | `claim_server` 核验认领的地址 |
 
 从 0.4 或更早版本升级：请从 MCP 客户端配置里删除 `SYNTHFIDE_PRIVATE_KEY`，0.5 不再使用它。
 
