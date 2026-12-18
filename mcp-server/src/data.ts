@@ -81,7 +81,7 @@ export function parseIndex(raw: unknown): Hay {
   else if (raw && typeof raw === "object" && Array.isArray((raw as { servers?: unknown }).servers)) {
     const { fields = FIELDS, servers } = raw as { fields?: string[]; servers: unknown[][] };
     if (!Array.isArray(fields) || !fields.includes("name")) throw bad();
-    const std = fields.join() === FIELDS.join();
+    const std = FIELDS.every((k, i) => fields[i] === k);  // later columns (registry) are not needed here
     list = servers.map((row) => {
       if (!Array.isArray(row)) throw bad();
       if (std) { const [name, title, score, passed, total] = row as [string, string, number | null, number, number]; return { name, title, score, passed, total }; }

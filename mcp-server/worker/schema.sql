@@ -107,6 +107,8 @@ CREATE TABLE IF NOT EXISTS delegation_seen (principal TEXT NOT NULL, day TEXT NO
 -- reads and event rows a day, by kind (fetch: any read; new: a domain read for the first time; events: event rows)
 CREATE TABLE IF NOT EXISTS delegation_budget (day TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, kind));
 
+-- Reviews by people live in their own database (synthfide-reviews, worker/reviews.sql), so a restore of this one never touches them.
+
 -- Private usage page (usage.ts, stats.ts). Calls per UTC day, kind of client, tool and outcome; no query text or address.
 CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, client TEXT NOT NULL, tool TEXT NOT NULL, outcome TEXT NOT NULL, n INTEGER NOT NULL,
   PRIMARY KEY (day, client, tool, outcome));

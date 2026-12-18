@@ -14,6 +14,7 @@ import score as S
 import card as CARD
 import history as H
 import badge as B
+from tools_nav import TOOLS  # noqa: E402
 import claims as C
 import sources as SRC
 import outcomes as O
@@ -30,19 +31,38 @@ def T(en, zh):
 
 
 # One navigation for every page of the site (the home pages build theirs from site/build.py with the same entries)
-NAV = (("mcp/", "MCP scores", "MCP 透明度分"), ("agents/", "A2A agents", "A2A 智能体"), ("mcp/report/", "Report", "生态报告"),
-       ("mcp/early/", "Early Claim", "早期认领"), ("https://github.com/synthfide/synthfide#readme", "Developers", "开发者接入"))
+from tools_nav import NAV  # noqa: E402  the same top bar as the home page
 
 
 def main_nav(root):
     return "".join(f'<a href="{u if u.startswith("http") else root + u}">{T(en, zh)}</a>' for u, en, zh in NAV)
 
 
+_REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
+_SERVED = {"assets/site.css": "assets/site.css", "mcp/mcp.css": "mcp-score/static/mcp.css", "mcp/mcp.js": "mcp-score/static/mcp.js",
+           "agents/agents.css": "agents/agents.css"}
+
+
+@functools.lru_cache(maxsize=None)
+def ver(served):
+    """A short fingerprint of a style or script file, added to its address so a page never pairs with an older copy."""
+    import hashlib
+    src = _SERVED.get(served)
+    try:
+        with open(os.path.join(_REPO, src), "rb") as f:
+            data = f.read()
+        if served == "mcp/mcp.js":  # the published script starts with the rule labels: fingerprint what is served
+            data = js_labels().encode("utf-8") + data
+        return served + "?v=" + hashlib.sha256(data).hexdigest()[:10]
+    except (TypeError, OSError):
+        return served
+
+
 def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None, css=(), head=""):
     """The site's page frame. foot and css let other sections (synthfide.com/agents) share it."""
     nav = nav or main_nav(root)
     foot = foot or f'{T("Based on publicly verifiable project information from the official MCP Registry, GitHub, npm, PyPI and GHCR. Servers outside the Registry are discovered via mcp.so, the Docker MCP Registry and awesome-mcp-servers. This score is not a security audit, endorsement or guarantee of reliability.", "依据官方 MCP Registry、GitHub、npm、PyPI、GHCR 上可公开核验的项目信息。官方 Registry 之外的服务器发现自 mcp.so、Docker MCP Registry 和 awesome-mcp-servers。本分数不是安全审计、背书或可靠性保证。")} · <a href="{root}mcp/#how">{T("Rules", "规则")} v{S.RULES_VERSION}</a>'
-    extra = "".join(f'\n<link rel="stylesheet" href="{root}{c}">' for c in css)
+    extra = "".join(f'\n<link rel="stylesheet" href="{root}{ver(c)}">' for c in css)
     return f'''<!DOCTYPE html>
 <html lang="en" data-lang="en">
 <head>
@@ -51,8 +71,8 @@ def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None,
 <title>{escape(title)}</title>
 <meta name="description" content="{escape(desc)}">
 <link rel="canonical" href="{escape(canonical)}">
-<link rel="stylesheet" href="{root}assets/site.css">
-<link rel="stylesheet" href="{root}mcp/mcp.css">{extra}
+<link rel="stylesheet" href="{root}{ver("assets/site.css")}">
+<link rel="stylesheet" href="{root}{ver("mcp/mcp.css")}">{extra}
 <link rel="icon" type="image/svg+xml" href="{root}assets/favicon.svg">{head}
 <meta name="theme-color" content="#F6F9FF">
 <meta property="og:title" content="{escape(title)}">
@@ -70,9 +90,9 @@ def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None,
 <main id="main">
 {body}
 </main>
-<footer class="mfoot">{foot} · <button type="button" class="fblink" data-fb-open>{T("Feedback", "反馈")}</button></footer>
+<footer class="mfoot"><p class="tools">{" · ".join(f'<a href="{root}{u}">{T(e, z)}</a>' for u, e, z in TOOLS)}</p>{foot} · <button type="button" class="fblink" data-fb-open>{T("Feedback", "反馈")}</button></footer>
 </div>
-<script src="{root}mcp/mcp.js"></script>
+<script src="{root}{ver("mcp/mcp.js")}"></script>
 </body>
 </html>
 '''
@@ -86,8 +106,8 @@ NOT_FOUND_BODY = """
 <section class="nf">
 <h1><span lang="en">Page not found</span><span lang="zh-CN">页面不存在</span></h1>
 <p class="sub"><span lang="en">This address has no page. An MCP server page is at <code>/mcp/s/&lt;registry-name&gt;/</code>, an A2A agent profile at <code>/agents/a/&lt;domain&gt;/</code>.</span><span lang="zh-CN">这个地址没有页面。MCP 服务器的页面地址是 <code>/mcp/s/&lt;Registry 名称&gt;/</code>，A2A 智能体档案在 <code>/agents/a/&lt;域名&gt;/</code>。</span></p>
-<form class="search" role="search" action="/mcp/" method="get"><input name="q" type="search" autocomplete="off" placeholder="io.github.you/your-server" aria-label="Search MCP servers"></form>
-<div class="cta"><a class="btn p" href="/mcp/"><span lang="en">Check an MCP server</span><span lang="zh-CN">查一个 MCP 服务器</span></a><a class="btn s" href="/agents/"><span lang="en">Check an A2A agent</span><span lang="zh-CN">查一个 A2A 智能体</span></a><a class="btn s" href="/"><span lang="en">Home</span><span lang="zh-CN">首页</span></a></div>
+<form class="search" role="search" action="/mcp/" method="get"><label class="qlabel" for="nq"><span lang="en">Type a server's name, for example Stripe or Notion</span><span lang="zh-CN">输入服务器名称，例如 Stripe、Notion</span></label><input id="nq" name="q" type="search" autocomplete="off" placeholder="Stripe · Notion · GitHub"></form>
+<div class="cta"><a class="btn p" href="/mcp/"><span lang="en">Check an MCP server</span><span lang="zh-CN">查一个 MCP 服务器</span></a><a class="btn s" href="/agents/"><span lang="en">Check an agent</span><span lang="zh-CN">调查智能体</span></a><a class="btn s" href="/"><span lang="en">Home</span><span lang="zh-CN">首页</span></a></div>
 </section>
 """
 
@@ -123,7 +143,7 @@ def early_badge(no, root):
     Only a server holding an Early Claim number gets it: no number, no mark and no words."""
     if not no:
         return ""
-    return (f'<a class="early" href="{root}mcp/early/"><span class="star" aria-hidden="true">★</span><span>'
+    return (f'<a class="early" data-no="{int(no)}" href="{root}mcp/early/"><span class="star" aria-hidden="true">★</span><span>'
             f'<b>{T(f"Early Claim #{int(no)}", f"早期认领 #{int(no)}")}</b>'
             f'<small>{T("One of the first 500 owners to claim their server", "最先认领的 500 位项目方之一")}</small></span></a>'
             f'<span class="early-note">{T("Numbered in the order claims were verified. It does not affect the score.", "按认领核验顺序编号，与评分无关。")}</span>')
@@ -218,15 +238,23 @@ def web_url(u):
     return u if re.match(r"^https?://[^\s\"'<>]+$", u, re.I) else ""
 
 
+def review_card(name):
+    """User reviews: a static shell that mcp.js fills from the remote endpoint. Kept apart from the score: nothing that
+    scores reads reviews (mcp-server/src/review.ts)."""
+    return (f'<section class="card urv" id="reviews" data-subject="server:{escape(name)}"><h3>{T("User reviews", "用户评价")}</h3>'
+            f'<p class="muted"><small>{T("Each GitHub account can leave one review. Reviews do not affect the Transparency Score.", "每个 GitHub 账号可留一条评价，不计入透明度分。")}</small></p>'
+            f'<div class="rvbody"><p class="muted">…</p></div></section>')
+
+
 def server_page(r, root):
     """Static shell: identity, Early Claim, medal and score are in the HTML; the checks table and the side panels
     render from the embedded JSON (mcp.js)."""
     name = r["name"]
     url = f"{SITE}/mcp/s/{name}/"
-    title = r["title"] or name.split("/")[-1]
+    title = short_title(r)  # "com.stripe/mcp" reads as "Stripe"; the full name stays on the line below
     links = []
     if web_url(r["repository"]):
-        links.append(f'<a href="{escape(web_url(r["repository"]))}" rel="nofollow noopener">{T("Source", "源码")} ↗</a>')
+        links.append(f'<a href="{escape(web_url(r["repository"]))}" rel="nofollow noopener" data-repo>{T("Source", "源码")} ↗</a>')
     if web_url(r["websiteUrl"]):
         links.append(f'<a href="{escape(web_url(r["websiteUrl"]))}" rel="nofollow noopener">{T("Website", "网站")} ↗</a>')
     for p in (r.get("packages") or [])[:2]:
@@ -234,8 +262,6 @@ def server_page(r, root):
     links.append(f'<a href="{root}mcp/api/{escape(quote(name, safe="/@:+"))}.json">JSON</a>')
     if r["claim"]:
         links.append(f'<span class="claimed-chip">✓ {T("Claimed by the project", "已由项目方认领")}</span>')
-    elif not r.get("listed_in"):
-        links.append(f'<a class="toclaim" href="#claim">{T("Your server? Claim it ›", "你的服务器？去认领 ›")}</a>')
     found = ""
     if r.get("listed_in"):
         via = " · ".join(f'<a href="{escape(web_url(x["url"]))}">{escape(SRC.SOURCES.get(x["id"], (x["id"],))[0])}</a>' for x in r["listed_in"])
@@ -248,12 +274,16 @@ def server_page(r, root):
                 if pct is not None and pct >= 50 and r.get("score") is not None else "")
     score = ("—" if r["score"] is None else str(r["score"]))
     words = ''.join(w[0] for w in title.replace("-", " ").replace("_", " ").replace(".", " ").split() if w[:1].isalnum())[:2].upper() or "M"
+    owner = gh_owner(r)
+    logo = (f'<img src="https://github.com/{escape(owner)}.png?size=128" alt="" width="64" height="64" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">'
+            if owner else "")
     body = f'''
 <section class="srv" data-root="{root}" data-name="{escape(name)}" data-api="{root}mcp/api/{escape(name)}.json">
   <div class="crumbs"><a href="{root}mcp/">{T("MCP Transparency Score", "MCP 透明度分")}</a><span>/</span><code>{escape(name)}</code></div>
-  <div class="hero2">
+  <div class="srvgrid">
+  <div class="srvl">
     <div class="hid">
-      <div class="idrow"><div class="ava" aria-hidden="true">{escape(words)}</div><div><h1>{escape(title)}</h1><div class="ns">{escape(name)}</div></div></div>
+      <div class="idrow"><div class="ava" aria-hidden="true">{escape(words)}{logo}</div><div><h1>{escape(title)}</h1><div class="ns">{escape(name)}</div></div></div>
       {early_badge(r.get("early_no") if r.get("early_claim") else None, root)}
     </div>
     <div class="hrest">
@@ -261,6 +291,9 @@ def server_page(r, root):
       <p class="links">{"".join(links)}</p>{found}
       {group_summary(r)}
     </div>
+    <div class="checkcol" id="checks"></div><div class="lower">{review_card(name)}{BI.card_html(r.get("before_install"), T, escape)}{O.card_html(r.get("usage_30d"), T, escape)}{history_html(r)}</div>
+  </div>
+  <div class="srvr">
     <div class="hscore"><div class="scorebox">{medal_tile(r, root)}<div class="sbody">
       <div class="lbl">{T("MCP Transparency Score", "MCP 透明度分")}</div>
       <div class="big"><b>{score}</b><span>/ 100</span></div>
@@ -269,9 +302,9 @@ def server_page(r, root):
       {tier_ladder(r.get("tier"), root)}
       <p class="what">{T("Evidence checked", "证据核验于")} {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{escape(str(r["rules"]))}<br>{T("Measures how complete the publicly verifiable project information is. It does not audit code, install packages or call the server.", "衡量可公开核实的项目信息是否完整，不审计代码、不安装软件包、不调用服务。")}</p>
     </div></div></div>
+    <aside id="side"></aside>
   </div>
-  <div class="cols"><div class="checkcol" id="checks"></div><aside id="side"></aside></div>
-  <div class="lower">{BI.card_html(r.get("before_install"), T, escape)}{O.card_html(r.get("usage_30d"), T, escape)}{history_html(r)}</div>
+  </div>
   <p class="muted stamp">{T("Score updated", "分数更新")}: {time.strftime("%Y-%m-%d", time.gmtime())} · {T("Evidence last read", "证据最近读取")}: {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{r["rules"]}{"" if r.get("listed_in") else " · " + T("Registry version", "Registry 版本") + " " + escape(r["version"] or "")}</p>
   <p class="report-wrong">{T("Something on this page looks wrong?", "页面上的信息有误？")} <button type="button" class="fblink" data-fb-wrong>{T("Tell us", "告诉我们")}</button></p>
 </section>
@@ -349,6 +382,35 @@ AGENT_PROMPT_ZH = """安装 MCP 服务器之前，先帮我查一下它的公开
 该分数衡量的是可公开核验的项目信息，不是安全审计，仍需留意服务器能访问哪些数据。"""
 
 
+USE_PROMPT_EN = """From now on, before you install, add or upgrade an MCP server, or connect to or share data with another AI agent, check it with Synthfide first. It is free and needs no sign-up.
+- MCP server: URL-encode its name, install command, package or web address, then open https://mcp.synthfide.com/check?target=<the encoded text> and tell me the "summary".
+- AI agent: add the Synthfide MCP server (https://mcp.synthfide.com/mcp) to your tools, then call check_agent with the other agent's full card address.
+Send only the name or address, never keys, tokens or passwords. If the score is low, the result is unclear or you cannot check, ask me before you go on.
+Please remember this as a standing rule."""
+USE_PROMPT_ZH = """从现在开始，你每次安装、添加或升级 MCP 服务器，或者连接别的 AI 智能体、给它数据之前，都先用 Synthfide 查一下。免费，不用注册。
+- MCP 服务器：把它的名称、安装命令、包名或网址做 URL 编码，再打开 https://mcp.synthfide.com/check?target=<编码后的内容>&lang=zh ，把 "summary" 告诉我。
+- AI 智能体：把 Synthfide MCP 服务器（https://mcp.synthfide.com/mcp）加到你的工具里，再用 check_agent 工具，传入对方完整的卡片网址。
+只发名称或网址，不要带任何密钥、令牌或密码。分数低、结果不清楚或者查不了时，先问我再继续。
+请把这条记下来，以后一直照做。"""
+
+
+def use_page(root):
+    """/mcp/use/: one sentence, the text to copy, three plain steps. Details for developers stay on GitHub."""
+    body = f'''
+<section class="usepage">
+<h1>{T("Let your AI check first", "让你的 AI 先查再装")}</h1>
+<p class="lead2">{T("Send the text below to your AI assistant (Claude, ChatGPT, Cursor…). It asks your assistant to look up the score here before installing a tool or connecting to another AI agent, and to ask you when something looks off. Your assistant needs internet access for this.", "把下面这段话发给你的 AI 助手（Claude、ChatGPT、Cursor 等）。这段话请它在安装工具或连接别的 AI 智能体之前，先来这里查分数，有问题先问你。你的 AI 助手需要能上网。")}</p>
+<div class="prompt"><div class="bar"><b>{T("Text to send", "要发的话")}</b><button class="copy" type="button" data-copy-lang="use-prompt">{T("Copy", "复制")}</button></div><blockquote id="use-prompt-en" lang="en">{escape(USE_PROMPT_EN)}</blockquote><blockquote id="use-prompt-zh-CN" lang="zh-CN">{escape(USE_PROMPT_ZH)}</blockquote></div>
+<ol class="steps">
+<li>{T("Tap Copy.", "点“复制”。")}</li>
+<li>{T("Paste it into a chat with your AI assistant and send it.", "粘贴到 AI 助手的对话框，发出去。")}</li>
+<li>{T("When it is about to install something, the text reminds it to check the score first and tell you. If it says it cannot check, it most likely has no internet access.", "之后它要装东西时，这段话会提醒它先查分数、告诉你结果。如果它说查不了，通常是它不能上网。")}</li>
+</ol>
+<p class="muted">{T("Building your own tools? ", "自己做开发？")}<a href="https://github.com/synthfide/synthfide#readme" rel="noopener">{T("API and MCP server details ›", "接口和 MCP 服务器说明 ›")}</a></p>
+</section>'''
+    return page("Let your AI check first · Synthfide", "Send one text to your AI assistant and it checks the score before it installs a tool or connects to another agent.", body, root, SITE + "/mcp/use/")
+
+
 def early_line(e):
     if e["full"]:
         return T(f"Early Claim: all {e['limit']} places have been taken. Thank you.", f"早期认领：{e['limit']} 个名额已全部领完，谢谢大家。")
@@ -370,12 +432,12 @@ def early_page(e, root):
     how = "" if e["full"] else f'''
 <h2>{T("How to claim", "怎么领")}</h2>
 <ol class="steps">
-<li>{T("Find your server: search its Registry name on the", "找到你的服务器：在")} <a href="{root}mcp/">{T("MCP Transparency Score page", "MCP 透明度分页面")}</a>{T(".", "搜索它的 Registry 名称。")}</li>
-<li>{T("On the server's page, tap “Claim with GitHub” and sign in. Servers on their own domain add one DNS record instead.", "在服务器页面上点“用 GitHub 认领”并登录。用自己域名的服务，改为添加一条 DNS 记录。")}</li>
+<li>{T("Find your server: type its name on the", "找到你的服务器：在")} <a href="{root}mcp/">{T("MCP Transparency Score page", "MCP 透明度分页面")}</a>{T(".", "输入它的名称。")}</li>
+<li>{T("On the server's page, tap “Claim with GitHub” and sign in. No GitHub? Tap “Claim with your domain” and follow the steps shown.", "在服务器页面上点“用 GitHub 认领”并登录。没有 GitHub？点“用域名认领”，按页面提示做就行。")}</li>
 <li>{T("It is checked on the spot. When the server qualifies for Early Claim and places remain, the gold mark and its number appear.", "当场核验。符合早期认领条件且仍有名额时，页面显示金色标识和认领编号。")}</li>
 </ol>
-<p class="elig">{T("Who can get a place: servers listed in the official MCP Registry when the Transparency Score launched, one place per owner (a GitHub account or organisation, or a registered domain).", "谁能领：透明度分上线时已在官方 MCP Registry 中的服务器，每位所有者（GitHub 账号或组织，或一个注册域名）一个名额。")}</p>
-<p>{T("Prefer an agent? Copy the prompt under “Let your agent do it” on your server's page, or call the claim_server tool of the Synthfide MCP server. It finishes the claim and tells you the result.", "想交给智能体？复制服务器页面“让智能体来认领”里的提示，或调用 Synthfide MCP 服务器的 claim_server 工具。它会完成认领并告诉你结果。")}</p>'''
+<p class="elig">{T("Who can get a place: servers already listed when the Transparency Score launched, one place per owner (one GitHub account or organisation, or one website domain).", "谁能领：透明度分上线时就已收录的服务器，每位项目方（一个 GitHub 账号或组织，或一个网站域名）一个名额。")}</p>
+<p>{T("Want your AI to do it? On your server's page, open “Let your agent do it”, copy the text and send it to your AI coding assistant. The text asks it to finish the claim and tell you the result.", "想让 AI 帮你领？在服务器页面展开“让智能体来认领”，复制那段话发给你的 AI 编程助手。这段话会请它完成认领，并把结果告诉你。")}</p>'''
     body = f'''
 <section class="early-page">
 <div class="crumbs"><a href="{root}mcp/">{T("MCP Transparency Score", "MCP 透明度分")}</a> / {T("Early Claim", "早期认领")}</div>
@@ -411,17 +473,47 @@ def discovery_note(synced):
             f'{T("From a directory we take only the GitHub repository it lists (and the one-line description from the MIT-licensed lists); every point comes from our own reading of GitHub, npm and PyPI. Such a server is named github.com/owner/repo, is scored apart from Registry servers, and its namespace check is met once it is published to the official MCP Registry. Ownership and declared version do not apply to it, and a package counts only when its npm or PyPI metadata points back to the same repository.", "我们只从目录里取它列出的 GitHub 仓库地址（以及 MIT 许可清单里的一句话简介），每一分都来自我们自己对 GitHub、npm、PyPI 的读取。这类服务器以 github.com/所有者/仓库 命名，与 Registry 服务器分开统计；发布到官方 MCP Registry 后即满足命名空间一项。归属核对和声明版本对它不适用；只有 npm 或 PyPI 上的包信息反过来指向同一个仓库时，才算找到包。")}</li>')
 
 
+
+
+POPULAR = (("io.github.github/github-mcp-server", "GitHub"), ("com.stripe/mcp", "Stripe"), ("com.notion/mcp", "Notion"),
+           ("com.supabase/mcp", "Supabase"), ("app.linear/linear", "Linear"), ("com.figma.mcp/mcp", "Figma"),
+           ("com.cloudflare.mcp/mcp", "Cloudflare"), ("io.github.getsentry/sentry-mcp", "Sentry"))  # shown before anything is typed; the same list as site/build.py
+
+def gh_owner(r):
+    """The GitHub account whose picture may stand for this server: a verified io.github namespace, or the owner of a repository that declares this Registry name."""
+    m = re.match(r"io\.github\.([A-Za-z0-9-]{1,39})/", r["name"])  # the Registry verified this namespace
+    if m:
+        return m.group(1)
+    # a repository link alone can name anyone's account: use it only when that repository itself declares this Registry name
+    m = re.match(r"https?://(?:www\.)?github\.com/([A-Za-z0-9-]{1,39})(?:/|$)", r.get("repository") or "")
+    own = ((r.get("evidence") or {}).get("ownership") or {})
+    declared = (r.get("status") or {}).get("ownership") == "pass" and isinstance(own, dict) and str(own.get("en", "")).startswith("The repository declares this Registry name")
+    return m.group(1) if m and declared else None
+
+
+def short_title(r):
+    """A card's bold line: the server's title, or the last part of its name when it has none or the title only repeats the name."""
+    t = (r.get("title") or "").strip()
+    if t and t != r["name"]:
+        return t
+    ns, _, last = r["name"].rpartition("/")
+    # "com.notion/mcp" -> "Notion": a bare "mcp" or "server" says nothing on its own; mcp.js SF_short does the same
+    p = ns.split(".")
+    brand = p[2] if ns.startswith("io.github.") and len(p) > 2 else (p[1] if len(p) > 1 else p[0])
+    return brand[:1].upper() + brand[1:] if ns and brand and last.lower() in ("mcp", "server", "mcp-server") else last
+
 def index_page(results, root, total_registry, early=None, total_found=0, synced=None):
     early = early or C.early_status({})
     scored = [r for r in results if r["score"] is not None]
     n_scored = len(scored)
+    names = {r["name"] for r in results}
     rules = "".join(
         f'<tr><td>{T(gen, gzh)}</td><td>{T(en, zh)}</td><td>{pts}</td></tr>'
         for gid, gen, gzh in S.GROUPS for cid, grp, pts, en, zh, *_ in S.CHECKS if grp == gid)
     examples = [r for r in scored if r["name"] in (
         "io.github.github/github-mcp-server", "com.stripe/mcp", "com.notion/mcp", "io.github.synthfide/synthfide-mcp")]
     ex = "".join(f'<a class="excard" href="{root}mcp/s/{r["name"]}/"><img src="{root}mcp/medals/{r.get("tier") or "starter"}.jpg" alt="" width="56" height="56" loading="lazy">'
-                 f'<span class="exid"><b>{escape(r["title"] or r["name"].split("/")[-1])}</b><code>{escape(r["name"])}</code></span>'
+                 f'<span class="exid"><b>{escape(short_title(r))}</b><code>{escape(r["name"])}</code></span>'
                  f'<span class="exsc"><b>{r["score"]}</b><small>{T(*CARD.TIER_NAME.get(r.get("tier") or "starter", ("", "")))}</small></span></a>' for r in examples)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     body = f'''
@@ -429,17 +521,19 @@ def index_page(results, root, total_registry, early=None, total_found=0, synced=
   <div class="tag">{T(f"{total_registry:,} servers in the official MCP Registry", f"官方 MCP Registry 共 {total_registry:,} 个服务器") + (T(f" + {total_found:,} repositories discovered in other directories", f" + 其他目录发现的 {total_found:,} 个仓库") if total_found else "")} · {T(f"{n_scored:,} scored so far · updated {now}", f"已评分 {n_scored:,} 个 · 更新于 {now}")}</div>
   <h1>{T("Check an MCP server <em>before you install it</em>", "安装 MCP 服务器之前，<em>先查一查</em>")}</h1>
   <p class="sub">{T("A free score for every server in the official MCP Registry, built from 12 public checks anyone can verify. Each page shows the evidence behind every check, and what the project can add next.", "为官方 MCP Registry 中的每个服务器免费评分，依据 12 项任何人都能核验的公开检查。每个页面列出每项检查的证据，以及项目还能补充什么。")}</p>
-  <form class="search" role="search" onsubmit="return false"><input id="q" type="search" autocomplete="off" placeholder="io.github.you/your-server" aria-label="Search MCP servers"><span id="qs" class="muted"></span></form>
+  <label class="qlabel" for="q">{T("Type a server's name, for example Stripe or Notion", "输入服务器名称，例如 Stripe、Notion")}</label>
+  <form class="search" role="search" onsubmit="return false"><input id="q" type="search" autocomplete="off" placeholder="Stripe · Notion · GitHub"><span id="qs" class="muted"></span></form>
   <noscript><p class="muted qhint">Search runs in the browser and needs JavaScript. Without it, open a server directly at <code>/mcp/s/&lt;registry-name&gt;/</code>, or read the full list in <a href="api/index.json">api/index.json</a>.<br>搜索在浏览器里运行，需要开启 JavaScript。不开启也可以直接打开 <code>/mcp/s/&lt;Registry 名称&gt;/</code>，或查看完整列表 <a href="api/index.json">api/index.json</a>。</p></noscript>
-  <p class="muted qhint">{T("Search by Registry name or project name, for example github or stripe. Your own server? Open its page and tap “Claim with GitHub”.", "可以搜 Registry 名称或项目名，例如 github、stripe。是你的服务器？打开它的页面，点“用 GitHub 认领”。")}</p>
+  <p class="qtry">{T("Popular", "热门")}: {"".join(f'<a href="s/{n}/">{escape(label)}</a>' for n, label in POPULAR if n in names)}</p>
+  <p class="muted qhint">{T("Your own server? Open its page and tap “Claim with GitHub”.", "是你的服务器？打开它的页面，点“用 GitHub 认领”。")}</p>
   <ul id="results" class="results"></ul>
   <div class="examples">{ex}</div>
 </section>
 <section id="claim"><div class="eyebrow" aria-hidden="true">01</div><h2>{T("Claim your server", "认领你的服务器")}</h2>
-<p class="lead">{T("Open your server's page and tap “Claim with GitHub”. It is checked on the spot and shows right away. Servers on their own domain add one DNS record; agents use the claim_server tool.", "打开你的服务器页面，点“用 GitHub 认领”，当场核验、马上生效。用自己域名的服务添加一条 DNS 记录即可；智能体用 claim_server 工具。")}</p>
+<p class="lead">{T("Open your server's page and tap “Claim with GitHub”. It is checked on the spot and shows right away. No GitHub? Your website's domain works too, and the page walks you through it.", "打开你的服务器页面，点“用 GitHub 认领”，当场核验、马上生效。没有 GitHub？用你的网站域名也能认领，页面上会一步步告诉你。")}</p>
 <ul class="fine">
-<li>{T("GitHub: sign in as an admin of the repository in the official Registry entry, or as the user of an io.github namespace. The sign-in is read-only and nothing is stored.", "GitHub：用官方 Registry 条目所列仓库的管理员账号登录，或用 io.github 命名空间对应的用户登录。只读登录，不保存任何凭据。")}</li>
-<li>{T("Also accepted: .github/synthfide.json in the listed repository, https://your-domain/.well-known/synthfide.json, or a TXT record at _synthfide.your-domain.", "也可以用：所列仓库里的 .github/synthfide.json、https://你的域名/.well-known/synthfide.json，或 _synthfide.你的域名 上的 TXT 记录。")}</li>
+<li>{T("GitHub: sign in with an admin account of the project on GitHub. The sign-in is read-only and nothing is stored.", "GitHub：用这个项目在 GitHub 上的管理员账号登录就行。只读登录，不保存任何密码。")}</li>
+<li>{T("Other ways: add a small claim file to the project, or one setting to your domain. “Other ways to claim” on the server's page has the exact text to copy.", "其他方式：在项目里放一个认领文件，或给你的域名加一条设置。服务器页面的“其他认领方式”里有现成的内容可以复制。")}</li>
 <li>{T("Claims are re-checked daily and end if the repository or domain changes hands.", "认领每天复查，仓库或域名换了主人后认领结束。")}</li>
 <li>{T("A claim confirms who runs the server. The score comes only from public evidence.", "认领用来确认谁是项目方。分数只来自公开证据。")}</li>
 </ul>
@@ -574,13 +668,15 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         write(os.path.join(m, "s", n, "index.html"), server_page(r, root))
         write(os.path.join(m, "api", n + ".json"), json.dumps(r, ensure_ascii=False, separators=(",", ":")))
         write(os.path.join(m, "badge", n + ".svg"), B.score_badge(r))
-    idx = [[r["name"], r["title"] or "", r["score"], r["passed"], r["total"]] for r in results]
-    write(os.path.join(m, "api", "index.json"), json.dumps({"fields": ["name", "title", "score", "passed", "total"], "servers": idx}, ensure_ascii=False, separators=(",", ":")))
+    # registry: false marks a server found only in another directory; the ecosystem report counts the Registry alone
+    idx = [[r["name"], r["title"] or "", r["score"], r["passed"], r["total"], not r.get("listed_in")] for r in results]
+    write(os.path.join(m, "api", "index.json"), json.dumps({"fields": ["name", "title", "score", "passed", "total", "registry"], "servers": idx}, ensure_ascii=False, separators=(",", ":")))
     early = C.early_status(ledger, live={r["name"] for r in results})  # only servers that have a page
     n_found = sum(1 for e in reg if SRC.listing(e))
     synced = SRC.sync_times(sources_dir) if sources_dir else {}
     write(os.path.join(m, "index.html"), index_page(results, "../", len(reg) - n_found, early, n_found, synced))
     write(os.path.join(m, "early", "index.html"), early_page(early, "../../"))
+    write(os.path.join(m, "use", "index.html"), use_page("../../"))
     # synthfide.com/mcp/report/: the official Registry's numbers, from these same records
     RP.write_report([r for r in results if not r.get("listed_in")], len(reg) - n_found, out, page)
     write(os.path.join(m, "api", "early.json"), json.dumps(early, ensure_ascii=False, separators=(",", ":")))

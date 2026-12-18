@@ -106,6 +106,23 @@ describe("plain HTTP", () => {
     expect((await handle(new Request(`${H}/health`), no)).status).toBe(200);
     expect((await handle(new Request(`${H}/check?target=com.notion/mcp`), broken)).status).toBe(200);
   });
+  it("has a 10-second burst limit next to the per-minute one, says which answered, and logs limiter faults", async () => {
+    const yes = { limit: async () => ({ success: true }) }, no = { limit: async () => ({ success: false }) };
+    const burst = await handle(new Request(`${H}/check?target=com.notion/mcp`), { BURST_LIMITER: no, LIMITER: yes });
+    expect([burst.status, burst.headers.get("retry-after"), burst.headers.get("x-synthfide-limit")]).toEqual([429, "10", "burst"]);
+    const minute = await handle(new Request(`${H}/check?target=com.notion/mcp`), { BURST_LIMITER: yes, LIMITER: no });
+    expect([minute.status, minute.headers.get("retry-after"), minute.headers.get("x-synthfide-limit")]).toEqual([429, "60", "minute"]);
+    const body = await minute.json();
+    expect(body.retry_after_seconds).toBe(60);
+    expect(body.bulk).toContain("https://synthfide.com/mcp/api/index.json");
+    expect((await (await handle(new Request(`${H}/`))).json()).limits.when_limited).toMatch(/Retry-After/);
+    expect((await handle(new Request(`${H}/health`), { BURST_LIMITER: no, LIMITER: no })).status).toBe(200);
+    const err = console.error; const seen: unknown[] = []; console.error = (...a: unknown[]) => { seen.push(a[0]); };
+    try {
+      expect((await handle(new Request(`${H}/check?target=com.notion/mcp`), { BURST_LIMITER: { limit: async () => { throw new Error("x"); } } })).status).toBe(200);
+    } finally { console.error = err; }
+    expect(seen).toContain("burst failed");
+  });
   it("compare never echoes a secret from the input", async () => {
     const r = await rpc({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "compare_servers", arguments: { names: ["docker run -e TOKEN=sekrit1 nobody/none", "https://u:sekrit2@nowhere.example/x?key=sekrit3"] } } });
     expect(JSON.stringify(await r.json())).not.toMatch(/sekrit/);

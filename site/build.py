@@ -5,20 +5,27 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 mark = open(os.path.join(HERE,'parts/mark.svg')).read()
 big = open(os.path.join(HERE,'parts/big.svg')).read()
 foot = open(os.path.join(HERE,'parts/foot.svg')).read()
+sys.path.insert(0, os.path.join(HERE, '..', 'mcp-score'))
+from tools_nav import TOOLS, NAV  # every tool page, linked from every footer; the top bar
+
+
+def tools(lang, r):
+    zh = lang.startswith('zh')
+    return '<p class="tools">' + ' · '.join(f'<a href="{r}{u}">{z if zh else e}</a>' for u, e, z in TOOLS) + '</p>'
 out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..')
 
 T = {
  'en': dict(
   lang='en', root='./', other='./zh/', title='Synthfide · Transparency and reputation for AI services',
-  desc='Synthfide is building the reputation network for AI agents and services. First: a free MCP Transparency Score built only from public, verifiable information.',
-  ogdesc='The reputation network for AI agents and services. First: a free transparency check for MCP servers.',
+  desc='Synthfide helps AI agents tell, fast, if they can work together: who the other side is, who stands behind it, and how open it is, from public, verifiable information only. Free to check.',
+  ogdesc='Help agents tell, fast, if they can work together. Free checks for MCP servers and A2A agents.',
   locale='en_US', home='Synthfide home',
-  nav=[('mcp/','MCP scores'),('agents/','A2A agents'),('mcp/report/','Report'),('mcp/early/','Early Claim'),('https://github.com/synthfide/synthfide#readme','Developers')], menu='Menu',
-  tag='MCP Transparency Score · Live', search='Search an MCP server, e.g. github',
+  nav=[(u, en) for u, en, _ in NAV], menu='Menu',
+  tag='MCP Transparency Score · Live', search='e.g. Stripe, Notion, GitHub', slabel='Check an MCP server: type its name', stry='Popular', sgh='Press Enter to look up this GitHub address', snone='No match yet. Press Enter to see all results.',
   mission='So AI agents everywhere can work together with confidence.',
-  h1='Trust, <em>synthesized</em> for machines.',
-  sub='Synthfide is building the reputation network for AI agents and the services they use. First up: a free transparency check for MCP servers, built only from public, verifiable information.',
-  b1=('mcp/','Check an MCP server'), b2=('agents/','Check an A2A agent'),
+  h1='Help agents tell, <em>fast</em>, if they can work together.',
+  sub='Any two agents can see who the other is, who stands behind it and how open it is, before they work together. Free scores for MCP servers and profiles for A2A agents, built only from public, verifiable information.',
+  b1=('mcp/','Check an MCP server'), b2=('agents/','Check an agent'),
   report=('mcp/report/','New: MCP Ecosystem Transparency Report'),
   chips=('public <b>evidence</b>','<b>12</b> checks','<b>6</b> tiers'),
   ag_h='Send this to your coding agent to get your MCP server ready', ag_lead="Paste this into your coding agent's chat inside your MCP server's repository. It checks your project against the 12 checks and drafts the missing pieces, asking you before it changes anything.",
@@ -48,23 +55,23 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
    ('A number only with enough evidence','A score is published once the completed checks cover 80% of the applicable points. Checks that do not apply are left out of the total.'),
    ('A clear path to improve','Each page lists the missing items and the points each one adds, with the tier medal once the server is scored, and a score card to share where one has been made.'),
   ],
-  s4_eyebrow='04', s4_h='For developers', rules=('mcp/#how','See the full scoring rules v1.1 ›'),
+  s4_eyebrow='04', s4_h='Get started', rules=('mcp/#how','See the full scoring rules v1.1 ›'),
   m_cards=[('Find your server','Search for your server to see its score, the evidence behind each check and what to add next.','mcp/','Find your server'),
-           ('Let your agent check first','Connect the Synthfide MCP server at https://mcp.synthfide.com/mcp. Its check_mcp and check_agent tools answer in one call.','https://github.com/synthfide/synthfide#readme','Setup guide'),
-           ('Follow updates','Follow @synthfide on X or watch the GitHub repository for releases.','https://x.com/synthfide','Follow @synthfide')],
+           ('Let your AI check first','Send one text to your AI assistant. It asks the assistant to look up the score here before it installs a tool or connects to another agent.','mcp/use/','Get the text to send'),
+           ('Check an agent',"Type an agent's name, website or card address: see who it is, and which websites say they sent it.",'agents/','Check an agent')],
   foot='The Transparency Score measures public, verifiable project information. It is not a security audit, endorsement or guarantee of reliability.',
  ),
  'zh': dict(
   lang='zh-CN', root='../', other='../', title='Synthfide · AI 服务的透明度与信誉',
-  desc='Synthfide 正在打造面向 AI 智能体与服务的信誉网络。第一步：完全基于公开、可核验信息的免费 MCP 透明度分。',
-  ogdesc='面向 AI 智能体与服务的信誉网络。第一步：免费的 MCP 服务器透明度查询。',
+  desc='Synthfide 让智能体之间快速分清能不能合作：对方是谁、谁站在它背后、有多透明，全部基于公开、可核验的信息，免费查询。',
+  ogdesc='让智能体之间，快速分清能不能合作。免费查 MCP 服务器和 A2A 智能体。',
   locale='zh_CN', home='Synthfide 首页',
-  nav=[('mcp/','MCP 透明度分'),('agents/','A2A 智能体'),('mcp/report/','生态报告'),('mcp/early/','早期认领'),('https://github.com/synthfide/synthfide#readme','开发者接入')], menu='菜单',
-  tag='MCP 透明度分 · 已上线', search='搜索 MCP 服务器，例如 github',
+  nav=[(u, zh) for u, _, zh in NAV], menu='菜单',
+  tag='MCP 透明度分 · 已上线', search='例如 Stripe、Notion、GitHub', slabel='查一个 MCP 服务器：输入它的名称', stry='热门', sgh='按回车键查找这个 GitHub 网址', snone='没有找到。按回车查看全部结果。',
   mission='让全球的智能体都能够放心合作。',
-  h1='信任，<br><em>为机器而生</em>。',
-  sub='Synthfide 正在打造面向 AI 智能体与服务的信誉网络。第一步：免费的 MCP 服务器透明度查询，完全基于公开、可核验的信息。',
-  b1=('mcp/','查一个 MCP 服务器'), b2=('agents/','查一个 A2A 智能体'),
+  h1='让智能体之间，<br><em>快速分清能不能合作</em>',
+  sub='合作之前，任意两个智能体都能看清对方是谁、谁站在它背后、有多透明。MCP 服务器有透明度分，A2A 智能体有档案，都免费查，完全基于公开、可核验的信息。',
+  b1=('mcp/','查一个 MCP 服务器'), b2=('agents/','调查智能体'),
   report=('mcp/report/','新发布：MCP 生态透明度报告'),
   chips=('公开<b>证据</b>','<b>12</b> 项检查','<b>6</b> 个等级'),
   ag_h='把这段话发给你的编程智能体，让 MCP 服务器准备好', ag_lead='在你的 MCP 服务器仓库里，把这段话发给你的编程智能体。它会按 12 项检查逐项核对，并起草缺少的部分，改动任何东西之前都会先问你。',
@@ -94,10 +101,10 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
    ('证据够了才出分','已完成的检查覆盖适用总分的 80% 后才公布分数。不适用的检查不计入总分。'),
    ('清楚的提升路径','每个页面列出缺少的项目和每项能加多少分，已出分的服务器还附上等级奖章，已生成分数卡的可直接分享。'),
   ],
-  s4_eyebrow='04', s4_h='开发者接入', rules=('mcp/#how','查看完整评分规则 v1.1 ›'),
+  s4_eyebrow='04', s4_h='开始使用', rules=('mcp/#how','查看完整评分规则 v1.1 ›'),
   m_cards=[('找到你的服务器','搜索你的服务器，查看分数、每项检查的证据，以及接下来可以补什么。','mcp/','查找你的服务器'),
-           ('让智能体先查一查','接入 Synthfide MCP 服务器 https://mcp.synthfide.com/mcp，用 check_mcp 和 check_agent 工具一次调用就能查到。','https://github.com/synthfide/synthfide/blob/main/README.zh.md','接入说明'),
-           ('关注更新','在 X 上关注 @synthfide，或在 GitHub 上关注仓库的 Releases。','https://x.com/synthfide','关注 @synthfide')],
+           ('让你的 AI 先查一查','给你的 AI 助手发一段话，请它在装工具或连接别的智能体之前，先来这里查分数。','mcp/use/','拿到要发的话'),
+           ('调查智能体','输入智能体的名称、网站或名片地址，查清它是谁、哪些网站说派了它。','agents/','去调查')],
   foot='透明度分衡量的是公开、可核验的项目信息，不是安全审计、背书或可靠性保证。',
  ),
 }
@@ -124,6 +131,16 @@ def early(t):
 
 
 TIERS = {'en': {'h': 'Six tiers', 'p': 'Every scored server gets a tier and medal, and a shareable score card where one has been made. Diamond needs 100 on every daily record for 30 days in a row under the same rules version. Until the completed checks cover 80% of the applicable points there is no score and no tier yet; the card shows "Score pending".', 'tiers': [('Diamond', '100 for 30 days in a row'), ('Platinum', '98–100'), ('Gold', '90–97'), ('Silver', '80–89'), ('Bronze', '60–79'), ('Starter', '0–59')]}, 'zh': {'h': '六个等级', 'p': '每个已出分的服务器都有等级和奖章，已生成分数卡的可直接分享。钻石要求在同一规则版本下连续 30 天每天都是 100 分。已完成的检查覆盖适用总分不到 80% 时暂不出分、不定级，卡片显示“分数待定”。', 'tiers': [('钻石', '连续 30 天 100 分'), ('铂金', '98–100'), ('黄金', '90–97'), ('白银', '80–89'), ('青铜', '60–79'), ('起步', '0–59')]}}
+
+import hashlib
+with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets", "site.css"), "rb") as _f:
+    CSSV = hashlib.sha256(_f.read()).hexdigest()[:10]  # the address changes with the file, so a page never pairs with an older copy
+_JS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mcp-score", "static", "mcp.js"), encoding="utf-8").read()
+RANK = _JS[_JS.index("/*rank:start*/"):_JS.index("/*rank:end*/")]  # one ranking for both search boxes
+
+POPULAR = (("io.github.github/github-mcp-server", "GitHub"), ("com.stripe/mcp", "Stripe"), ("com.notion/mcp", "Notion"),
+           ("com.supabase/mcp", "Supabase"), ("app.linear/linear", "Linear"), ("com.figma.mcp/mcp", "Figma"),
+           ("com.cloudflare.mcp/mcp", "Cloudflare"), ("io.github.getsentry/sentry-mcp", "Sentry"))  # shown before anything is typed; the same list as site/build.py
 
 MEDALS = ('diamond', 'platinum', 'gold', 'silver', 'bronze', 'starter')  # the medal images the score pages use
 
@@ -158,7 +175,7 @@ def page(k):
 <link rel="alternate" hreflang="x-default" href="https://synthfide.com/">
 <link rel="alternate" type="text/plain" href="{r}llms.txt" title="llms.txt">
 <link rel="preload" href="{r}assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="{r}assets/site.css">
+<link rel="stylesheet" href="{r}assets/site.css?v={CSSV}">
 <meta name="theme-color" content="#F6F9FF">
 <link rel="icon" type="image/svg+xml" href="{r}assets/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="{r}assets/favicon-32.png">
@@ -178,7 +195,7 @@ def page(k):
 <header><a class="logo" href="./" aria-label="{t['home']}">{mark}<span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">{t['menu']}</button><nav id="mainnav" aria-label="Main">{nav}</nav><div class="lang" role="group" aria-label="Language">{langsw}</div></div></header>
 <main id="main">
 <div class="hero">
-  <div><div class="tag">{t['tag']}</div><h1>{t['h1']}</h1><p class="mission">{t['mission']}</p><p class="sub">{t['sub']}</p><form class="hsearch" role="search" action="{r}mcp/" method="get"><input name="q" type="search" autocomplete="off" placeholder="{t['search']}" aria-label="{t['search']}"></form><div class="cta"><a class="btn p" href="{r}{t['b1'][0]}">{t['b1'][1]}</a><a class="btn s" href="{r}{t['b2'][0]}">{t['b2'][1]}</a></div><p class="rlink"><a href="{r}{t['report'][0]}">{t['report'][1]} →</a></p></div>
+  <div><div class="tag">{t['tag']}</div><h1 class="hl">{t['h1']}</h1><p class="mission">{t['mission']}</p><p class="sub">{t['sub']}</p><form class="hsearch" role="search" action="{r}mcp/" method="get"><label for="hq">{t['slabel']}</label><input id="hq" name="q" type="search" autocomplete="off" placeholder="{t['search']}"><ul class="hsug" id="hsug" hidden></ul><p class="qtry">{t['stry']}: {''.join(f'<a href="{r}mcp/s/{n}/">{l}</a>' for n, l in POPULAR)}</p></form><div class="cta"><a class="btn p" href="{r}{t['b1'][0]}">{t['b1'][1]}</a><a class="btn s" href="{r}{t['b2'][0]}">{t['b2'][1]}</a></div><p class="rlink"><a href="{r}{t['report'][0]}">{t['report'][1]} →</a></p></div>
   <div class="art" aria-hidden="true"><div class="ring r3"></div><div class="ring"></div><div class="ring r2"></div><div class="halo"></div>{big}
     <div class="chip c1"><i></i>{t['chips'][0]}</div><div class="chip c2">{t['chips'][1]}</div><div class="chip c3">{t['chips'][2]}</div></div>
 </div>
@@ -189,7 +206,7 @@ def page(k):
 <details class="fold" id="agent"><summary>{t['ag_h']}</summary><p class="lead">{t['ag_lead']}</p>
 <div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" aria-controls="agent-prompt" data-done="{t['copied']}">{t['copy']}</button></div><blockquote id="agent-prompt">{html.escape(t['prompt'], quote=False)}</blockquote></div></details></section>
 </main>
-<footer>{foot}<div>© 2026 Synthfide · {t['foot']} · <a href="https://github.com/synthfide/synthfide">GitHub</a> · <a href="https://x.com/synthfide">X (@synthfide)</a> · <button type="button" class="fblink" data-fb-open>{t['fb']}</button></div></footer>
+<footer>{foot}<div>{tools(t['lang'], r)}© 2026 Synthfide · {t['foot']} · <a href="https://github.com/synthfide/synthfide">GitHub</a> · <a href="https://x.com/synthfide">X (@synthfide)</a> · <button type="button" class="fblink" data-fb-open>{t['fb']}</button></div></footer>
 </div>
 <script>
 document.querySelectorAll('.lang a[hreflang]').forEach(function(a){{a.addEventListener('click',function(){{try{{localStorage.setItem('sf-lang',a.getAttribute('hreflang'))}}catch(e){{}}}})}});
@@ -220,6 +237,20 @@ a.addEventListener('click',function(){{if(a.nextElementSibling&&a.nextElementSib
       var o=document.createElement('span');o.className='fbok';o.textContent='✓ '+d.receipt['{lang}'];s.replaceWith(o)}},
       function(){{b.disabled=false;var e=s.querySelector('.fberr')||s.appendChild(document.createElement('span'));e.className='fberr';e.textContent={fberr}}})}}
   b.addEventListener('click',go);i.addEventListener('keydown',function(e){{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){{e.preventDefault();go()}}if(e.key==='Escape')s.remove()}});i.focus()}})}})();
+</script>
+<script data-part="search">
+{RANK}
+// home search: candidates appear while typing (the full list loads on first use); Enter opens all results on /mcp/
+(function(){{var q=document.getElementById('hq'),ul=document.getElementById('hsug');if(!q||!ul)return;var data=null,busy=null,root='{r}';
+  function load(){{if(!busy)busy=fetch(root+'mcp/api/index.json').then(function(x){{if(!x.ok)throw 0;return x.json()}}).then(function(d){{data=(d.servers||[]).filter(function(r){{return Array.isArray(r)&&typeof r[0]==='string'}});return data}}).catch(function(e){{busy=null;throw e}});return busy}}
+  function esc(x){{return String(x).replace(/[&<>"]/g,function(c){{return{{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}}[c]}})}}
+  function show(){{var v=q.value.trim();if(v.length<2){{ul.hidden=true;ul.innerHTML='';return}}
+    if(/github\\.com/i.test(v)){{ul.innerHTML='<li class="none">{t['sgh']}</li>';ul.hidden=false;return}}  // a pasted link is matched by its repository on /mcp/
+    load().then(function(d){{if(q.value.trim()!==v)return;var h=[];for(var i=0;i<d.length;i++){{var k=SF_rank(d[i],v);if(k>=0)h.push([k,d[i]])}}
+      h.sort(function(a,b){{return a[0]-b[0]||(b[1][2]||0)-(a[1][2]||0)}});
+      ul.innerHTML=h.slice(0,6).map(function(x){{var r=x[1];return '<li><a href="'+root+'mcp/s/'+esc(r[0])+'/"><b>'+esc(SF_short(r))+'</b><small>'+esc(r[0])+'</small><span>'+(r[2]==null?'—':r[2])+'</span></a></li>'}}).join('')||'<li class="none">{t['snone']}</li>';ul.hidden=false}},function(){{ul.hidden=true}})}}
+  var tm;q.addEventListener('input',function(){{clearTimeout(tm);tm=setTimeout(show,120)}});q.addEventListener('focus',function(){{load().catch(function(){{}})}});
+  document.addEventListener('click',function(e){{if(!e.target.closest('.hsearch'))ul.hidden=true}});q.addEventListener('keydown',function(e){{if(e.key==='Escape')ul.hidden=true}})}})();
 </script>
 </body>
 </html>

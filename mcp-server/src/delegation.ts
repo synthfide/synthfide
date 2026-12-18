@@ -6,7 +6,7 @@
 // Synthfide 何时首次观察到、最近何时检测到变化。这是域名单方面的公开声明：不验证请求方身份，不确认任何授权，不签发也不保管凭证。
 //
 // Rules:
-// - principal is a bare public DNS name, given by the asker from a trusted source (never inferred from a company name);
+// - principal is a bare public DNS name, given by the asker from a trusted source (never inferred from a name);
 //   only https://<principal>/.well-known/synthfide.json is read: no redirect, 64 KB, 5 s for the whole response.
 //   No parent or child domain is read and the agent URL is never fetched.
 // - Only a 200 with valid JSON and a valid "delegates" list is a list observation; only list observations replace the
@@ -332,8 +332,8 @@ export type Answer = {
 };
 
 export const NOTE: Note = {
-  en: "This shows only what the domain publicly lists. It does not authenticate the requester, does not verify authorization for any transaction, and does not confirm who owns the domain. Use the domain you already know for this company (contract, customer record), never one the requester gives you.",
-  zh: "这里只显示该域名公开列出的内容。它不验证请求方身份，不确认任何交易已获授权，也不确认域名归谁所有。请使用你已从合同或客户档案中掌握的该公司域名，不要使用请求方自己提供的域名。",
+  en: "This shows only what the domain publicly lists. It does not authenticate the requester, does not verify authorization for any transaction, and does not confirm who owns the domain. Use the website domain you already know for the party it says it acts for (a contract, a customer record or your past messages), never one the requester gives you.",
+  zh: "这里只显示该域名公开列出的内容。它不验证请求方身份，不确认任何交易已获授权，也不确认域名归谁所有。请使用你已掌握的、它所说代表的那一方的网站域名（来自合同、客户档案或以往往来），不要使用请求方自己提供的域名。",
 };
 
 /** One sentence for each reason, in both languages, with the domain and action named. */

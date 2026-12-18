@@ -116,7 +116,7 @@ html[data-lang="en"] .rbars{display:grid;gap:10px;max-width:860px}
 .srv code{background:none;padding:0}
 .crumbs{font-size:13px;color:var(--sub);margin-bottom:22px;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
 .crumbs a{color:var(--b1);text-decoration:none}.crumbs code{font-size:12.5px;color:var(--mute)}
-.hero2{display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template-areas:"id score" "rest score";grid-template-rows:auto 1fr;column-gap:56px;align-items:start;margin-bottom:56px}
+.hero2{display:grid;grid-template-columns:minmax(0,1fr) 340px;grid-template-areas:"id score" "rest score";grid-template-rows:auto 1fr;column-gap:56px;align-items:start;margin-bottom:40px}
 .hid{grid-area:id}.hrest{grid-area:rest}.hscore{grid-area:score}
 .idrow{display:flex;gap:18px;align-items:center}
 .ava{flex:none;width:64px;height:64px;border-radius:16px;background:linear-gradient(135deg,#1E3A8A,#2563EB);color:#fff;display:grid;place-items:center;font:600 22px Geist,sans-serif;box-shadow:0 8px 20px -10px #1E3A8A99}
@@ -226,17 +226,28 @@ aside .sharebtn{color:var(--ink)}
 .excard code{background:none;padding:0;color:var(--mute);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .excard .exsc{display:flex;flex-direction:column;align-items:flex-end}.excard .exsc b{font-size:24px;font-weight:600;line-height:1}.excard .exsc small{font-size:12px;color:var(--mute)}
 .qhint{margin-top:10px;font-size:14px}
+.qlabel{display:block;flex-basis:100%;font-weight:600;color:var(--ink);margin:0 0 8px}
+.search{flex-wrap:wrap}
+.qtry{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:10px 0 0;font-size:14px;color:var(--mute)}
+.qtry a{padding:4px 12px;border-radius:99px;background:#FFFFFFB3;border:1px solid #DCE7FB;color:var(--ink);text-decoration:none;font-size:13.5px;overflow-wrap:anywhere}
+.qtry a:hover{border-color:var(--b1);color:var(--b1)}
+
+/* cards from a page built before the medal: name, id and score with no picture; never let them share a column */
+.excard:not(:has(img)){grid-template-columns:minmax(0,1fr) auto;row-gap:2px}
+.excard:not(:has(img))>b{grid-column:1;grid-row:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.excard:not(:has(img))>code{grid-column:1;grid-row:2;min-width:0}
+.excard:not(:has(img))>span{grid-column:2;grid-row:1/3;font-size:24px;font-weight:600}
 @media(max-width:1000px){.examples{grid-template-columns:repeat(2,minmax(0,1fr))}}
 @media(max-width:560px){.examples{grid-template-columns:1fr}}
 /* Early Claim page: the gold mark leads */
 .ehero{display:flex;gap:22px;align-items:center;margin-top:8px}
 .emedal{flex:none;display:grid;place-items:center;width:84px;height:84px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#FFE9A8,#F7C948 45%,#C98A00);color:#fff;font-size:40px;box-shadow:0 14px 30px -12px #C98A00AA,inset 0 2px 0 #FFFFFF80}
 .ehero h1{margin:0}
-.elig{background:#FFF8E6;border:1px solid #F2DC9A;border-radius:12px;padding:12px 16px;color:#6B4A00;font-size:14.5px}
+.elig{margin:20px 0;background:#FFF8E6;border:1px solid #F2DC9A;border-radius:12px;padding:12px 16px;color:#6B4A00;font-size:14.5px}
 .elist td.eno{font:600 15px 'Geist Mono',monospace;color:#9A6A00;width:72px;text-align:left!important}
 .elist td:last-child{text-align:left;font-weight:400}
 @media(max-width:640px){.ehero{gap:14px}.emedal{width:60px;height:60px;font-size:28px}}
-.nf{max-width:720px;padding:12vh 0 80px}.nf .search{margin:22px 0}
+.nf{max-width:720px;padding:12vh 0 48px}.nf .search{margin:22px 0}
 /* report: one medal per tier with its count and share */
 .rmedals{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
 .rmedal{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;padding:14px 8px;border-radius:16px;background:#FFFFFFB3;border:1px solid #fff}
@@ -245,3 +256,52 @@ aside .sharebtn{color:var(--ink)}
 @media(max-width:860px){.rmedals{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:480px){.rmedals{grid-template-columns:repeat(2,minmax(0,1fr))}}
 .card.before h4{margin:14px 0 4px;font-size:14px;overflow-wrap:anywhere}.card.before ul{margin:0 0 8px;padding-left:18px}.card.before li{margin:2px 0;overflow-wrap:anywhere}
+
+/* claim card under the group scores; checks and the lower cards share one column so nothing leaves a gap */
+.claimband{margin-top:16px;padding:20px 24px;background:#fff;border:1px solid #E6EDF8;border-radius:16px;box-shadow:0 1px 2px #0B1A3A08}
+.claimband h3{font-size:16px;margin:0 0 6px}
+.cl-row{display:flex;align-items:center;justify-content:space-between;gap:12px 24px;flex-wrap:wrap}
+.cl-txt{flex:1 1 260px;min-width:0}.cl-txt p{margin:0;color:var(--mute)}.cl-txt .slots{margin:8px 0 0;max-width:360px}
+.cl-act{display:flex;flex-direction:column;align-items:flex-start;gap:6px}.cl-act small{font-size:12px;color:var(--mute)}
+.cl-more{display:flex;flex-wrap:wrap;align-items:baseline;gap:6px 20px;margin-top:12px;font-size:14px}
+.cl-more details{margin:0}.cl-more details[open]{flex-basis:100%}
+#claimbox .cl-more .linkbtn{text-decoration:none;color:#2563EB}
+.maincol{min-width:0}.maincol .lower{max-width:none;margin-top:32px}
+@media(max-width:900px){.maincol{display:contents}#checks{order:1}.cols>aside{order:2}.maincol .lower{order:3;margin-top:0}.claimband{padding:18px}.cl-act{width:100%}.cl-act .btn{width:100%;text-align:center}}
+.usepage{max-width:820px;padding:56px 0 64px}.usepage h1{margin-bottom:14px}.usepage .lead2{font-size:18px;margin:0 0 24px}
+.usepage .prompt{margin-bottom:24px}.usepage blockquote{white-space:pre-wrap}.usepage .steps{margin-bottom:20px}
+/* server page: two columns that each flow on their own, so a tall score card never leaves a gap on the left */
+.srvgrid{display:grid;grid-template-columns:minmax(0,1fr) 340px;column-gap:56px;align-items:start}
+.srvl{min-width:0}.srvl #checks{margin-top:40px}.srvl .lower{margin-top:32px;max-width:none}
+.srvr{display:flex;flex-direction:column;gap:16px;min-width:0}.srvr aside .card:last-child{margin-bottom:0}
+@media(max-width:900px){.srvgrid{display:flex;flex-direction:column}.srvl,.srvr{display:contents}
+  .srvgrid .hid{order:1}.srvgrid .hscore{order:2;margin-top:24px}.srvgrid .hrest{order:3}.srvl #checks{order:4;margin-top:32px}.srvr aside{order:5;margin-top:24px}.srvl .lower{order:6;margin-top:16px}}
+.claimband #claimsteps:empty{display:none}.claimband p:last-child{margin-bottom:0}
+.ava{position:relative;overflow:hidden}.ava img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#fff}  /* the project picture when GitHub has one, the letters otherwise */
+/* a larger medal: the score column is wider and the medal fills more of its tile */
+.srvgrid{grid-template-columns:minmax(0,1fr) 380px;column-gap:48px}
+.srvgrid .medal{height:300px}.srvgrid .medal img{width:216px;height:216px;top:8px}
+@media(max-width:900px){.srvgrid .medal{height:290px}}
+#claim[hidden]{display:none}
+.loadfail{padding:20px 22px;border:1px solid #F2DC9A;background:#FFF8E6;border-radius:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.loadfail p{margin:0}
+.results li .nopage{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;align-items:center;padding:11px 16px;border-radius:12px;color:var(--ink);background:#FFFFFF80;margin-bottom:6px}.results li .nopage em{flex-basis:100%;font-style:normal;font-size:12.5px;color:var(--mute)}
+/* user reviews (.urv: .rv is the score column's class) */
+.urv{text-align:left}.urv h3{margin:0}
+.lower .urv{grid-column:1/-1}
+.urv .rvpick{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.urv .rvpick button{font:inherit;padding:10px 16px;border:1px solid #D5DEEB;border-radius:10px;background:#fff;cursor:pointer;min-height:44px}
+.urv .rvpick button[aria-pressed="true"]{border-color:#2563EB;background:#EFF5FF;color:#1D4ED8;font-weight:600}
+.urv .rvtext{width:100%;box-sizing:border-box;font:inherit;padding:10px 12px;border:1px solid #D5DEEB;border-radius:10px;min-height:44px}
+.urv .rvact{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:12px}
+.urv .rvact small{color:#64748B}
+.urv .rvmsg{margin:10px 0 0}.urv .rvmsg.err{color:#B42318}.urv .rvmsg.ok{color:#067647}
+.urv .rvsum{margin:16px 0 4px;font-size:14px;color:#334155}
+.urv ul.rvlist{list-style:none;padding:0;margin:8px 0 0}
+.urv ul.rvlist li{display:flex;gap:10px;padding:12px 0;border-top:1px solid #EEF2F8}
+.urv ul.rvlist img{width:28px;height:28px;border-radius:50%;flex:none}
+.urv .rvwho{font-weight:600}.urv .rvtag{font-size:13px;margin-left:6px;color:#334155}.urv .rvdate{font-size:12px;color:#94A3B8;margin-left:6px}
+.urv .rvsay{margin:2px 0 0;overflow-wrap:anywhere}
+.urv .linkbtn{font:inherit;font-size:12px;background:none;border:0;color:#64748B;cursor:pointer;padding:0;margin-left:6px;text-decoration:underline}
+.urv .mine{background:#F8FAFC;border-radius:10px;padding:12px;margin-top:12px}
+@media(max-width:900px){.urv .rvpick button{flex:1 1 30%}.urv .rvact .btn{width:100%;text-align:center}}
+.mfoot .tools{margin:0 0 12px;line-height:1.9;font-size:13.5px}.mfoot .tools a{white-space:nowrap}

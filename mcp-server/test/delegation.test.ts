@@ -443,12 +443,17 @@ describe("entry points", () => {
     expect(bad.status).toBe(400);
     expect(bad.headers.get("cache-control")).toBe("no-store");
     expect(await bad.json()).toMatchObject({ error: "bad_principal", message: { en: expect.any(String), zh: expect.stringContaining("域名") } });
+    // the card URL is read as agent or as agent_card_url (the name the MCP tool and the answer use), but only once
+    const named = await get(env(), `principal=acme.com&agent_card_url=${encodeURIComponent(AGENT)}&action=Bad!`);
+    expect(await named.json()).toMatchObject({ error: "bad_action" }); // the agent was accepted; the next check refused
+    expect(await (await get(env(), `principal=acme.com&agent_card_url=${AGENT}&action=Bad!`)).json()).toMatchObject({ error: "bad_action" }); // unencoded too
+    expect(await (await get(env(), `${q}&agent_card_url=${encodeURIComponent(AGENT)}`)).json()).toMatchObject({ error: "repeated" });
   });
 
   it("lists check_delegation_statement only with the store, and answers errors in the caller's language", async () => {
     const list = async (e: object) => ((await (await rpc(e, { jsonrpc: "2.0", id: 1, method: "tools/list" })).json()) as any).result.tools;
     const t = (await list(env())).find((x: any) => x.name === "check_delegation_statement");
-    expect(t.description).toContain("当一个 AI 智能体自称代表某家公司时");
+    expect(t.description).toContain("当一个 AI 智能体自称代表某一方");
     expect((await list({})).map((x: any) => x.name)).not.toContain("check_delegation_statement");
     const r = (await (await rpc(env(), { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "check_delegation_statement", arguments: { principal: "127.0.0.1", agent_card_url: AGENT, lang: "zh" } } })).json()) as any;
     expect(r.result.isError).toBe(true);

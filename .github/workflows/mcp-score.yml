@@ -1,4 +1,6 @@
 name: MCP Transparency Score
+# the title says whether a run scans (full), only rebuilds (quick) or publishes nothing (dry): site-cloudflare.yml reads it
+run-name: "MCP Transparency Score (${{ github.event_name == 'workflow_dispatch' && !inputs.deploy && 'dry' || (github.event_name == 'push' || inputs.quick) && 'quick' || 'full' }})"
 
 # Scans the official MCP Registry, plus servers found only in other directories (mcp-score/sources.py), and rebuilds
 # synthfide.com/mcp/.
@@ -232,7 +234,7 @@ jobs:
           git diff --cached --quiet || git commit -qm "Agent history $(date -u +%F)"
           [ "$DRY" = "true" ] || git push -q origin mcp-data
       - name: Build agent profiles
-        run: python agents/agent_build.py agents/data/agents.json _agents --history ledger/agents/history --psl /tmp/psl.dat --outcomes ledger/outcomes/history
+        run: python agents/agent_build.py agents/data/agents.json _agents --history ledger/agents/history --psl /tmp/psl.dat --outcomes ledger/outcomes/history --delegations ledger/delegations/history
       - name: Save agent profiles for the site build
         uses: actions/cache/save@v4
         with:
@@ -492,6 +494,12 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.deploy }}
         with:
           path: _site
+      - name: Publish a rebuild started by the site deploy
+        # A run started with the workflow token does not start site-cloudflare.yml when it ends, so ask for it here.
+        if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.triggering_actor == 'github-actions[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/site-cloudflare.yml/dispatches" -f ref=main -f "inputs[run]=${{ github.run_id }}"
       - name: Mark today's full run as complete (scheduled runs later today are then cancelled)
         # Only after the ledger settled and the site was built and uploaded; otherwise a later scheduled run tries again.
         # If writing the marker fails, the run still counts as published; a later scheduled run only repeats the scan.

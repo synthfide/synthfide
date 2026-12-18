@@ -11,6 +11,8 @@ import { trimWs } from "./lookup.js";
 import { check as delegationCheck, ERRORS as DELEGATION_ERRORS, rescan, type Deps as DelegationDeps, type ErrorCode } from "./delegation.js";
 import type { DB } from "./claim.js";
 import { claimRoutes, deps as claimDeps, type ClaimEnv } from "./claimhttp.js";
+import { reviewRoutes, type ReviewEnv } from "./reviewhttp.js";
+import { purge as reviewPurge } from "./review.js";
 import { start as claimStart, verifyClaim } from "./claim.js";
 import { INTENTS, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
 import { classify, clientInfoName, sessionClient, sessionToken, type Client } from "./visits.js";
@@ -19,7 +21,7 @@ import { PRIVATE, stats } from "./stats.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
 type Env = { SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: Limiter; FEEDBACK_LIMITER?: Limiter; FEEDBACK?: Store;
-  OUTCOMES?: D1; OUTCOME_LIMITER?: Limiter; OUTCOME_SECRET?: string; OUTCOME_SECRET_PREVIOUS?: string; OUTCOME_SOURCE_SECRET?: string; DELEGATION_LIMITER?: Limiter; STATS_KEY_SHA256?: string } & ClaimEnv;
+  OUTCOMES?: D1; OUTCOME_LIMITER?: Limiter; OUTCOME_SECRET?: string; OUTCOME_SECRET_PREVIOUS?: string; OUTCOME_SOURCE_SECRET?: string; DELEGATION_LIMITER?: Limiter; BURST_LIMITER?: Limiter; STATS_KEY_SHA256?: string } & ClaimEnv & ReviewEnv;
 type Ctx = { waitUntil: (p: Promise<unknown>) => void };
 const LOOKUP = "https://lookup.assets/data"; // read from this Worker's own static assets (published as /data/...)
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, mcp-session-id, mcp-protocol-version, authorization", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS", "access-control-expose-headers": "mcp-session-id" };
@@ -60,6 +62,21 @@ const refused = (code: ErrorCode, status: number) => json({ error: code, message
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...CORS } });
 const MAX_BODY = 64_000;
 
+/** Per-address limits, in plain words, with the ways to do bulk work that no limit applies to. */
+export const LIMITS = {
+  per_address: "40 requests in 10 seconds and 120 a minute from one address, on every path except / and /health. Approximate: they are counted per Cloudflare location.",
+  when_limited: "HTTP 429 with Retry-After (10 or 60 seconds) and x-synthfide-limit (burst or minute). Wait that long and send the same request again; nothing is lost and nothing is held against you.",
+  bulk: "For many servers at once, read the static files instead: they have no limit. Every server's score and tier: https://synthfide.com/mcp/api/index.json; one server: https://synthfide.com/mcp/api/<registry-name>.json; lookup shards: /data/find/<shard>.json and /data/words/<shard>.json on this host. compare_servers takes up to 5 servers in one call.",
+};
+function limitedAnswer(name: "burst" | "minute", wait: number, origin: string) {
+  return {
+    error: `too many requests from your address; wait ${wait} seconds (Retry-After) and send the same request again`,
+    limit: name === "burst" ? "40 requests in 10 seconds" : "120 requests a minute",
+    retry_after_seconds: wait,
+    bulk: LIMITS.bulk.replace("/data/find/", `${origin}/data/find/`).replace("/data/words/", `${origin}/data/words/`),
+  };
+}
+
 function about(origin: string) {
   return {
     name: "Synthfide MCP Transparency Score", version: SERVER_VERSION,
@@ -68,9 +85,11 @@ function about(origin: string) {
     search: `${origin}/search?q=<words>&limit=10`,
     data: `${origin}/data/find/<shard>.json, ${origin}/data/words/<shard>.json (static lookup files)`,
     docs: SITE, npm: "synthfide-mcp",
-    delegation: `${origin}/delegation?principal=<the company's domain you already know>&agent=<Agent Card URL>&action=<optional action>: whether the domain publicly lists that agent (a public statement, not an authorization)`,
+    delegation: `${origin}/delegation?principal=<that party's website domain you already know>&agent=<Agent Card URL>&action=<optional action>: whether the domain publicly lists that agent (a public statement, not an authorization)`,
     outcome: `POST ${origin}/outcome with JSON {"ticket": "<report.ticket from /check or check_mcp>", "outcome": "worked|partly|failed", "stage": "install|connect|auth|call|result", "problem": "..."}, after you have used the server or agent`,
+    reviews: `${origin}/reviews?subject=server:<Registry name>: reviews people left with a GitHub sign-in on the server's page (one per account; not part of the score)`,
     feedback: `POST ${origin}/feedback with JSON {"message": "...", "kind": "broken|missing|confusing|idea|helpful|other"}; status: ${origin}/feedback/status?ref=<ref>`,
+    limits: LIMITS,
     note: "Free, no sign-up. Lookups are read-only; /feedback and the submit_feedback tool accept optional product feedback. The score measures public, verifiable project information; it is not a security audit.",
   };
 }
@@ -185,13 +204,24 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
   let req = request;
   const from = originOf(request); // before /mcp rebuilds the request
   const url = new URL(req.url), path = url.pathname.replace(/\/+$/, "") || "/";
-  if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
-  if (env.LIMITER && path !== "/" && path !== "/health" && path !== "/claim/internal") { // the scan's own calls carry a key
-    const ok = await env.LIMITER.limit({ key: req.headers.get("cf-connecting-ip") ?? "unknown" }).then((r) => r.success, () => true); // a limiter fault never blocks
-    if (!ok) return new Response(JSON.stringify({ error: "too many requests; try again in a minute" }), { status: 429, headers: { "content-type": "application/json; charset=utf-8", "retry-after": "60", ...CORS } });
+  const reviews = path === "/reviews" || path === "/review" || path.startsWith("/review/");
+  if (req.method === "OPTIONS" && !reviews) return new Response(null, { status: 204, headers: CORS }); // reviews answer with their own (credentialed) headers
+  if (path !== "/" && path !== "/health" && path !== "/claim/internal") { // the scan's own calls carry a key
+    // Two approximate limits per address: a 10-second burst limit and a per-minute limit. A limiter fault never blocks,
+    // but is logged. The x-synthfide-limit header says which one answered, so the live check can tell them apart.
+    const key = req.headers.get("cf-connecting-ip") ?? "unknown";
+    const check = (l: Limiter | undefined, name: string) => !l ? true : l.limit({ key }).then((r) => r.success, (e) => { console.error(`${name} failed`, e instanceof Error ? e.message : e); return true; });
+    for (const [l, name, wait] of [[env.BURST_LIMITER, "burst", 10], [env.LIMITER, "minute", 60]] as const) {
+      if (!(await check(l, name))) {
+        count({ tool: `limited_${name}`, outcome: "error", ms: 0 }); // counted (no address kept) so the daily digest shows whether real use is held back
+        return new Response(JSON.stringify(limitedAnswer(name, wait, url.origin)), { status: 429, headers: { "content-type": "application/json; charset=utf-8", "retry-after": String(wait), "x-synthfide-limit": name, ...CORS } });
+      }
+    }
   }
   try {
     if (path === "/stats" || path.startsWith("/stats/")) return await stats(req, env, path, url.searchParams.get("lang"));
+    const reviewed = reviews ? await reviewRoutes(req, env, path, url) : null;
+    if (reviewed) return reviewed;
     const claimed = await claimRoutes(req, env, path, url, (p) => ctx?.waitUntil(p));
     if (claimed) return claimed;
     if (path === "/feedback" || path === "/feedback/status") return await feedback(req, env, path, url);
@@ -265,8 +295,10 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     }
     if (path === "/delegation") {
       const p = url.searchParams;
-      if (["principal", "agent", "action"].some((k) => p.getAll(k).length > 1)) return refused("repeated", 400);
-      const r = await delegation(env, from, p.get("principal") ?? "", p.get("agent") ?? "", p.get("action"));
+      // the agent's card URL is accepted as agent or as agent_card_url (the MCP argument and answer field), once
+      const agents = [...p.getAll("agent"), ...p.getAll("agent_card_url")];
+      if (agents.length > 1 || ["principal", "action"].some((k) => p.getAll(k).length > 1)) return refused("repeated", 400);
+      const r = await delegation(env, from, p.get("principal") ?? "", agents[0] ?? "", p.get("action"));
       if ("status" in r && typeof r.status === "number") return refused(r.error as ErrorCode, r.status);
       return json(r, "error" in r ? 400 : 200);
     }
@@ -301,6 +333,7 @@ export const USAGE_CRON = "7 * * * *"; // its own run, so each run keeps within 
 export async function scheduled(env: Env, cron = ""): Promise<number> {
   if (cron === USAGE_CRON) { if (env.OUTCOMES) await rollup(env.OUTCOMES as unknown as DB); return 0; } // usage page: finished days, old hashes deleted
   const d = delegationDeps(env);
+  if (env.REVIEWS && env.REVIEWS_PAUSED !== "1") await reviewPurge(env.REVIEWS).catch(() => 0); // deleted reviews' rows, 30 days on (review.ts)
   return d ? rescan(d) : 0; // monitored domains re-read about once a day, a batch an hour
 }
 export default { fetch: (req: Request, env: Env, ctx: Ctx) => handle(req, env, ctx), scheduled: (e: { cron?: string }, env: Env, ctx: Ctx) => ctx.waitUntil(scheduled(env, e?.cron)) };

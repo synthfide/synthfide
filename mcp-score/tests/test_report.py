@@ -93,6 +93,16 @@ class Verify(unittest.TestCase):
         self.assertEqual(len(diffs), 2, diffs)
 
 
+    def test_servers_from_other_directories_are_left_out_like_in_the_report(self):
+        rs = sample()
+        d = json.loads(json.dumps(RP.stats(rs, 10, "x")))
+        idx = [[r["name"], r["title"], r["score"], r["passed"], r["total"], True] for r in rs]
+        idx += [["github.com/bob/thing%d" % i, "", 5, 1, 20, False] for i in range(3)]
+        self.assertEqual(RP.compare(d, RP.headline(idx)), [])
+        idx[-1][5] = True  # counted once it is in the Registry
+        self.assertTrue(RP.compare(d, RP.headline(idx)))
+
+
 class Page(unittest.TestCase):
     def setUp(self):
         self.d = tempfile.TemporaryDirectory()

@@ -14,6 +14,9 @@ on:
       hosts:
         description: "Hosts to serve (space separated)"
         default: "preview.synthfide.com synthfide.com"
+      run:
+        description: "Build to publish (a run id of MCP Transparency Score); empty means the newest finished one"
+        default: ""
   pull_request:  # a change to the publishing runs it against the latest build (the same files as live)
     paths: ["deploy/cloudflare/**", ".github/workflows/site-cloudflare.yml", "404.html"]
   push:
@@ -34,8 +37,8 @@ defaults:
 
 jobs:
   deploy:
-    # a failed build has no site to publish
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
+    # a failed build has no site to publish, and a dry run publishes nothing, not even by a rebuild
+    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && !endsWith(github.event.workflow_run.display_title, '(dry)'))
     runs-on: ubuntu-latest
     timeout-minutes: 120
     env:
@@ -58,16 +61,39 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
-          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_TITLE: ${{ github.event.workflow_run.display_title }}
         run: |
           # A long scan can finish after newer commits reached main; publishing it would undo them on the site.
-          # Then its fresh data is rebuilt with the current code by a quick run, which publishes instead.
           head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
           if [ "$RUN_SHA" = "$head" ]; then echo "stale=false" >> "$GITHUB_OUTPUT"; exit 0; fi
-          echo "stale=true" >> "$GITHUB_OUTPUT"
           echo "built from ${RUN_SHA:0:7}, main is at ${head:0:7}: not published" | tee -a "$GITHUB_STEP_SUMMARY"
-          # a push's own quick run is already on its way; a full run's data needs one
-          if [ "$RUN_EVENT" != "push" ]; then
+          art_of() {  # the run's unexpired site artifact id, or nothing; an API error still stops the step
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$1/artifacts" --jq '[.artifacts[] | select(.name=="github-pages" and (.expired|not)) | .id][0] // empty'
+          }
+          # Only one deploy waits at a time, so this run may have replaced the deploy of main's own build:
+          # publish that build when it is finished, so the site never stays behind main.
+          # every finished run of main's commit (a later step of a run can fail after its site was uploaded); each
+          # lookup is its own assignment, so an API error stops this step instead of reading as "no build"
+          cur=""
+          ids=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&head_sha=$head&status=completed&per_page=100" --jq '.workflow_runs[].id')
+          for r in $ids; do
+            a=$(art_of "$r")
+            if [ -n "$a" ]; then cur=$r; break; fi
+          done
+          if [ -n "$cur" ]; then
+            echo "stale=false" >> "$GITHUB_OUTPUT"; echo "run=$cur" >> "$GITHUB_OUTPUT"
+            echo "publishing run $cur, built from main" | tee -a "$GITHUB_STEP_SUMMARY"
+          else
+            echo "stale=true" >> "$GITHUB_OUTPUT"
+          fi
+          # (a later commit can skip the site build, e.g. one that changes only assets/, so main may have no build at all)
+          n1=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&head_sha=$head&status=in_progress" --jq '.total_count')
+          n2=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&head_sha=$head&status=queued" --jq '.total_count')
+          going=$(( n1 + n2 ))
+          # A build of main already on its way publishes itself. Otherwise rebuild when this run scanned (daily or by hand:
+          # its data is newer than main's build), or when main has no finished build at all.
+          full=false; case "$RUN_TITLE" in *"(full)") full=true;; esac
+          if [ "$going" = 0 ] && { [ "$full" = true ] || [ -z "$cur" ]; }; then
             gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/dispatches" -f ref=main \
               -f 'inputs[quick]=true' -f 'inputs[deploy]=true'
             echo "quick rebuild started" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -79,14 +105,33 @@ jobs:
         if: steps.fresh.outputs.stale != 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          RUN_ID: ${{ steps.fresh.outputs.run || github.event.workflow_run.id || inputs.run }}
         run: |
-          # the run that triggered this one, else the newest run on main whose build finished (its site artifact
-          # is complete even when the GitHub Pages deploy job fails at the 1 GB limit)
-          run="${{ github.event.workflow_run.id }}"
-          [ -n "$run" ] || run=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&per_page=30" \
-            --jq '[.workflow_runs[] | select(.status=="completed")] | .[].id' | while read r; do
-              gh api "repos/$GITHUB_REPOSITORY/actions/runs/$r/artifacts" --jq '.artifacts[] | select(.name=="github-pages" and (.expired|not)) | .id' | grep -q . && { echo $r; break; }; done)
-          art=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts" --jq '.artifacts[] | select(.name=="github-pages" and (.expired|not)) | .id' | head -1)
+          # the build named by the trigger (or by hand), else the newest run on main whose build finished (its site
+          # artifact is complete even when the GitHub Pages deploy job fails at the 1 GB limit)
+          art_of() {  # the run's unexpired site artifact id, or nothing; an API error still stops the step
+            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$1/artifacts" --jq '[.artifacts[] | select(.name=="github-pages" and (.expired|not)) | .id][0] // empty'
+          }
+          run="${RUN_ID}"
+          case "$run" in *[!0-9]*) echo "run must be a run id (digits only): nothing published"; exit 1;; esac
+          if [ -n "$run" ]; then
+            # a named build must be this repository's site build of main; one named by hand must be of main's newest commit
+            info=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run" --jq '[.path, .head_branch, .head_repository.full_name, .head_sha] | @tsv')
+            IFS=$'\t' read -r rpath rbranch rrepo rsha <<< "$info"
+            [ "$rpath" = ".github/workflows/mcp-score.yml" ] && [ "$rbranch" = main ] && [ "$rrepo" = "$GITHUB_REPOSITORY" ] \
+              || { echo "run $run is not a site build of main in this repository: nothing published"; exit 1; }
+            if [ "$GITHUB_EVENT_NAME" = workflow_dispatch ]; then
+              head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
+              [ "$rsha" = "$head" ] || { echo "run $run was built from ${rsha:0:7}, main is at ${head:0:7}: nothing published"; exit 1; }
+            fi
+          else
+            ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&status=completed&per_page=30" --jq '.workflow_runs[].id')
+            for r in $ids; do
+              a=$(art_of "$r")
+              if [ -n "$a" ]; then run=$r; break; fi
+            done
+          fi
+          art=$(art_of "$run")
           [ -n "$art" ] || { echo "run $run has no site artifact: nothing to publish"; exit 1; }
           echo "build: run $run, artifact $art" | tee -a "$GITHUB_STEP_SUMMARY"
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$art/zip" > /tmp/pages.zip
