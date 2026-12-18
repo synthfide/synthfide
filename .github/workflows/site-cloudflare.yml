@@ -72,9 +72,13 @@ jobs:
           }
           # Only one deploy waits at a time, so this run may have replaced the deploy of main's own build:
           # publish that build when it is finished, so the site never stays behind main.
+          # every finished run of main's commit (a later step of a run can fail after its site was uploaded); each
+          # lookup is its own assignment, so an API error stops this step instead of reading as "no build"
           cur=""
-          for r in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&head_sha=$head&status=success&per_page=10" --jq '.workflow_runs[].id'); do
-            if [ -n "$(art_of "$r")" ]; then cur=$r; break; fi
+          ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&head_sha=$head&status=completed&per_page=100" --jq '.workflow_runs[].id')
+          for r in $ids; do
+            a=$(art_of "$r")
+            if [ -n "$a" ]; then cur=$r; break; fi
           done
           if [ -n "$cur" ]; then
             echo "stale=false" >> "$GITHUB_OUTPUT"; echo "run=$cur" >> "$GITHUB_OUTPUT"
@@ -82,11 +86,13 @@ jobs:
           else
             echo "stale=true" >> "$GITHUB_OUTPUT"
           fi
-          # A rebuild is needed when this run brought newer data (a full scan), or when main has no finished build and
-          # none on its way (a later commit can skip the site build, e.g. one that changes only assets/).
-          going=$(( $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&head_sha=$head&status=in_progress" --jq '.total_count') \
-                  + $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&head_sha=$head&status=queued" --jq '.total_count') ))
-          if [ "$RUN_EVENT" != "push" ] || { [ -z "$cur" ] && [ "$going" = 0 ]; }; then
+          # (a later commit can skip the site build, e.g. one that changes only assets/, so main may have no build at all)
+          n1=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&head_sha=$head&status=in_progress" --jq '.total_count')
+          n2=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&head_sha=$head&status=queued" --jq '.total_count')
+          going=$(( n1 + n2 ))
+          # A build of main already on its way publishes itself. Otherwise rebuild when this run brought data newer than
+          # main's build (a full scan), or when main has no finished build at all.
+          if [ "$going" = 0 ] && { [ "$RUN_EVENT" != "push" ] || [ -z "$cur" ]; }; then
             gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/dispatches" -f ref=main \
               -f 'inputs[quick]=true' -f 'inputs[deploy]=true'
             echo "quick rebuild started" | tee -a "$GITHUB_STEP_SUMMARY"
@@ -118,8 +124,10 @@ jobs:
               [ "$rsha" = "$head" ] || { echo "run $run was built from ${rsha:0:7}, main is at ${head:0:7}: nothing published"; exit 1; }
             fi
           else
-            for r in $(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&status=completed&per_page=30" --jq '.workflow_runs[].id'); do
-              if [ -n "$(art_of "$r")" ]; then run=$r; break; fi
+            ids=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&status=completed&per_page=30" --jq '.workflow_runs[].id')
+            for r in $ids; do
+              a=$(art_of "$r")
+              if [ -n "$a" ]; then run=$r; break; fi
             done
           fi
           art=$(art_of "$run")

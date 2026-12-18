@@ -924,6 +924,8 @@ class CheckAnAgent(unittest.TestCase):
             with open(os.path.join(d, "events.jsonl"), "a") as f:  # a record that no longer verifies is not shown
                 f.write("{}\n")
             self.assertIsNone(B.listed_by(d))
+            os.remove(os.path.join(d, "manifest.jsonl"))  # files without a manifest are damage, not an empty record
+            self.assertIsNone(B.listed_by(d))
         finally:
             shutil.rmtree(d)
         self.assertEqual(B.listed_by(None), {})  # nothing recorded yet: nothing known, not an error
@@ -933,7 +935,10 @@ class CheckAnAgent(unittest.TestCase):
         now = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
         x = {"website": "acme.com", "actions": ["quote"], "expires_at": None, "observed_at": "2026-12-17T10:00:00Z", "evidence": "https://acme.com/.well-known/synthfide.json"}
         s = B.summary(self.prof([x]), now)
-        self.assertIn("Its card is publicly claimed by a.example.com; as of 2026-12-17, acme.com publicly lists it as their agent.", s)
+        self.assertIn("Its card is publicly claimed by a.example.com; acme.com publicly listed it as their agent when last read (dates below).", s)
+        p = self.prof([x]); p["url"] = "https://bot.a.example.com/.well-known/agent-card.json"
+        p["identity"]["claim_url"] = "https://a.example.com/.well-known/synthfide.json"
+        self.assertIn("claimed by a.example.com;", B.summary(p, now))  # the domain that claimed it, not the card's host
         self.assertNotIn("really belongs", s)  # a listing is a public statement, not proof
         s = B.summary(self.prof([dict(x, expires_at="2026-12-17")], domain_claim="unverified"), now)
         self.assertIn("has not claimed it", s)
@@ -943,11 +948,12 @@ class CheckAnAgent(unittest.TestCase):
 
     def test_a_listing_ends_at_its_exact_time(self):
         from datetime import datetime, timezone
-        p = self.prof([{"website": "acme.com", "actions": [], "expires_at": "2026-12-18T08:00:00Z", "observed_at": None, "evidence": "e"},
-                       {"website": "b.org", "actions": [], "expires_at": "2026-12-18", "observed_at": None, "evidence": "e"},
-                       {"website": "c.net", "actions": [], "expires_at": "garbage", "observed_at": None, "evidence": "e"}])
+        L = lambda w, e: {"website": w, "actions": [], "expires_at": e, "observed_at": None, "evidence": "e"}  # noqa: E731
+        p = self.prof([L("acme.com", "2026-12-18T08:00:00Z"), L("b.org", "2026-12-18"), L("c.net", "garbage"), L("d.io", ""),
+                       L("e.dev", "2026-12-19T00:00:00"), L("f.app", 0), L("g.ai", "2026-12-19T01:00:00+02:00"), L("h.co", None)])
         got = [x["website"] for x in B.live_listings(p, datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc))]
-        self.assertEqual(got, ["b.org"])  # a date holds to the end of that UTC day; an unreadable end counts as ended
+        # a date holds to the end of that UTC day; a time needs its zone; anything unreadable, empty or not text has ended
+        self.assertEqual(got, ["b.org", "g.ai", "h.co"])
 
     def test_profile_has_both_parts_and_asks_only_for_the_website(self):
         html = B.agent_page(self.prof(), "../../../")

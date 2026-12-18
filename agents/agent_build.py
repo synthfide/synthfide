@@ -173,16 +173,19 @@ def evidence_text(v, check=None):
 def ends_at(expires_at):
     """When a listing stops holding, as an aware UTC time: a date alone holds to the end of that UTC day (as the
     live check reads it). None: no end. An unreadable value counts as already ended."""
-    if not expires_at:
+    if expires_at is None:
         return None
-    v = str(expires_at)
+    ended = datetime.min.replace(tzinfo=timezone.utc)
+    if not isinstance(expires_at, str):
+        return ended
     try:
-        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
-            return datetime.fromisoformat(v).replace(tzinfo=timezone.utc) + timedelta(days=1)
-        t = datetime.fromisoformat(v.replace("Z", "+00:00"))
-        return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", expires_at):
+            return datetime.fromisoformat(expires_at).replace(tzinfo=timezone.utc) + timedelta(days=1)
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})", expires_at, re.I):
+            return datetime.fromisoformat(re.sub(r"[zZ]$", "+00:00", expires_at))
     except ValueError:
-        return datetime.min.replace(tzinfo=timezone.utc)
+        pass
+    return ended  # anything else (no time zone, not a time) has ended
 
 
 def live_listings(p, now=None):
@@ -190,7 +193,7 @@ def live_listings(p, now=None):
     if p.get("listed_by") is None:
         return None
     now = now or datetime.now(timezone.utc)
-    return [x for x in p["listed_by"] if ends_at(x.get("expires_at")) is None or ends_at(x["expires_at"]) > now]
+    return [x for x in p["listed_by"] if ends_at(x.get("expires_at")) is None or ends_at(x.get("expires_at")) > now]
 
 
 def summary(p, now=None):
@@ -198,18 +201,19 @@ def summary(p, now=None):
     host = (p.get("url") or "").split("://", 1)[-1].split("/", 1)[0] or p["id"]
     h = escape(host)
     dc = p["identity"]["domain_claim"]
-    who_en, who_zh = (f"Its card is publicly claimed by {h}", f"{h} 公开认领了这张名片") if dc == "verified" else \
+    by = (p["identity"].get("claim_url") or "").split("://", 1)[-1].split("/", 1)[0]  # the card's host or its registrable domain
+    c = escape(by or host)
+    who_en, who_zh = (f"Its card is publicly claimed by {c}", f"{c} 公开认领了这张名片") if dc == "verified" else \
         (f"Its card is served from {h}, but {h} has not claimed it", f"它的名片放在 {h}，但 {h} 还没有认领它") if dc == "unverified" else \
         (f"Its card is served from {h}; whether {h} claims it could not be checked yet", f"它的名片放在 {h}，{h} 是否认领了它暂时还查不到")
     ls = live_listings(p, now)
     if ls is None:
         sent_en, sent_zh = "who sent it cannot be checked right now", "谁派它来的暂时无法核实"
     elif ls:
-        day = escape(max((x.get("observed_at") or "")[:10] for x in ls) or "")
         names_en = ", ".join(escape(x["website"]) for x in ls[:3]) + (f" and {len(ls) - 3} more" if len(ls) > 3 else "")
         names_zh = "、".join(escape(x["website"]) for x in ls[:3]) + (f" 等 {len(ls)} 个网站" if len(ls) > 3 else "")
-        sent_en = (f"as of {day}, " if day else "") + f"{names_en} publicly list{'s' if len(ls) == 1 else ''} it as their agent"
-        sent_zh = (f"截至 {day}，" if day else "") + f"{names_zh} 公开列出了它"
+        sent_en = f"{names_en} publicly listed it as their agent when last read (dates below)"
+        sent_zh = f"{names_zh} 在最近一次读取时公开列出了它（读取时间见下方）"
     else:
         sent_en, sent_zh = "no website we know of publicly lists it as their agent yet", "目前还没有发现哪个网站公开列出它"
     return f'<p class="verdict">{T(who_en + "; " + sent_en + ".", who_zh + "；" + sent_zh + "。")}</p>'
@@ -326,7 +330,7 @@ new MutationObserver(ph).observe(document.documentElement,{{attributes:true,attr
 // typing shows up to 6 matches right under the box; the list below filters too
 // a whole card address finds that card only (host in any case, path exact); names and websites match loosely
 function nu(u){{var m=/^https?:\\/\\/([^\\/?#]+)([^?#]*)/i.exec(u||"");return m?"https://"+m[1].toLowerCase().replace(/:443$/,"")+(m[2]||"/"):""}}
-q.addEventListener("input",function(){{var raw=q.value.trim(),card=/^https?:\\/\\/[^\\/?#]+\\/[^?#]*[^\\/?#]/i.test(raw)?nu(raw):"";var v=q.value.trim().toLowerCase().replace(/^https?:\\/\\//,"").replace(/^www\\./,"").replace(/:443(?=\\/|$)/,"").replace(/\\/\\.well-known\\/agent(-card)?\\.json$/,"").replace(/\\.json$/,"").replace(/\\/+$/,"");hits=card?rows.filter(function(r){{return nu(r.getAttribute("data-url"))===card}}):v?rows.filter(function(r){{return r.getAttribute("data-q").indexOf(v)>=0}}):rows;page=0;show();
+q.addEventListener("input",function(){{var raw=q.value.trim(),card=/^https?:\\/\\/[^\\/?#]+\\/./i.test(raw)?(/^https:\\/\\/[^\\/?#@]+\\/[^?#]*$/i.test(raw)?nu(raw):"-"):"";var v=q.value.trim().toLowerCase().replace(/^https?:\\/\\//,"").replace(/^www\\./,"").replace(/:443(?=\\/|$)/,"").replace(/\\/\\.well-known\\/agent(-card)?\\.json$/,"").replace(/\\.json$/,"").replace(/\\/+$/,"");hits=card?rows.filter(function(r){{return nu(r.getAttribute("data-url"))===card}}):v?rows.filter(function(r){{return r.getAttribute("data-q").indexOf(v)>=0}}):rows;page=0;show();
   if(!v){{sug.hidden=true;sug.innerHTML="";return}}
   sug.innerHTML=hits.length?hits.slice(0,6).map(function(r){{var a=r.querySelector("a"),c=r.querySelector("code");return '<li><a href="'+a.getAttribute("href")+'"><b>'+a.innerHTML+'</b><code>'+c.innerHTML+'</code></a></li>'}}).join(""):'<li class="none">'+T("Not on the list yet.","名单里还没有它。")+' <a href="#who">'+T("Check who sent it by its card address ›","用名片地址查谁派它来的 ›")+'</a></li>';sug.hidden=false}});
 document.addEventListener("click",function(e){{if(!e.target.closest(".asearch"))sug.hidden=true}});show();
@@ -385,8 +389,10 @@ def delegation_page(root):
 def listed_by(hdir):
     """{card URL: [websites that publicly list it]} from the newest day of the signed delegation record
     (mcp-score/delegations.py). Only a record that verifies is used: one that does not (None) makes profiles say it cannot be checked now."""
-    if not hdir or not os.path.exists(os.path.join(hdir, "manifest.jsonl")):
+    if not hdir or not os.path.isdir(hdir):
         return {}  # no day recorded yet: no website is known to list any agent
+    if not os.path.exists(os.path.join(hdir, "manifest.jsonl")):
+        return None if AH.H.leftovers(hdir) else {}  # files without a manifest are damage, never an empty record
     if AH.H.verify(hdir):
         print("delegation record does not verify: not shown", file=sys.stderr)
         return None

@@ -6,9 +6,10 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 WF = os.path.join(HERE, "..", "..", ".github", "workflows", "site-cloudflare.yml")
 FAKE_GH = r'''#!/bin/bash
 echo "$*" >> "$CALLS"
+if [ -n "$FAIL_ON" ] && [[ "$*" == *"$FAIL_ON"* ]]; then echo "HTTP 502" >&2; exit 1; fi
 case "$*" in
   *"commits/main"*) echo "$HEAD";;
-  *"head_sha="*"status=success"*) for r in $SUCCESS_IDS; do echo $r; done;;
+  *"head_sha="*"status=completed"*) for r in $SUCCESS_IDS; do echo $r; done;;
   *"status=in_progress"*) echo "${INPROG:-0}";;
   *"status=queued"*) echo 0;;
   *"/artifacts"*) r=$(echo "$*" | grep -o 'runs/[0-9]*' | cut -d/ -f2); for a in $ART_RUNS; do [ "$a" = "$r" ] && echo "9$r"; done; true;;
@@ -66,6 +67,18 @@ class Pick(unittest.TestCase):
     def test_a_build_on_its_way_is_awaited(self):
         code, out, disp, _ = self.run_step(self.fresh, HEAD="h2", RUN_SHA="h1", RUN_EVENT="push", SUCCESS_IDS="", INPROG="1")
         self.assertEqual((code, out, disp), (0, "stale=true\n", 0))
+
+    def test_a_scan_with_a_build_of_main_on_its_way_starts_nothing(self):
+        code, out, disp, _ = self.run_step(self.fresh, HEAD="h2", RUN_SHA="h1", RUN_EVENT="schedule", SUCCESS_IDS="5", ART_RUNS="5", INPROG="1")
+        self.assertEqual((code, out, disp), (0, "stale=false\nrun=5\n", 0))
+
+    def test_an_api_error_stops_the_step_instead_of_reading_as_no_build(self):
+        for fail in ("status=completed", "/artifacts", "status=in_progress", "status=queued"):
+            code, _, disp, _ = self.run_step(self.fresh, HEAD="h2", RUN_SHA="h1", RUN_EVENT="push", SUCCESS_IDS="5", ART_RUNS="", FAIL_ON=fail)
+            self.assertEqual((code, disp), (1, 0), fail)
+        for fail in ("status=completed", "/artifacts"):
+            code, _, _, _ = self.run_step(self.get, RUN_ID="", GITHUB_EVENT_NAME="pull_request", COMPLETED_IDS="30 29", ART_RUNS="29", FAIL_ON=fail)
+            self.assertEqual(code, 1, fail)
 
     def test_a_named_build_must_be_mains_newest_site_build(self):
         ok = ".github/workflows/mcp-score.yml\\tmain\\to/r\\th2"
