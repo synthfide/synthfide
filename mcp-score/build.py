@@ -49,7 +49,10 @@ def ver(served):
     src = _SERVED.get(served)
     try:
         with open(os.path.join(_REPO, src), "rb") as f:
-            return served + "?v=" + hashlib.sha256(f.read()).hexdigest()[:10]
+            data = f.read()
+        if served == "mcp/mcp.js":  # the published script starts with the rule labels: fingerprint what is served
+            data = js_labels().encode("utf-8") + data
+        return served + "?v=" + hashlib.sha256(data).hexdigest()[:10]
     except (TypeError, OSError):
         return served
 
@@ -242,7 +245,7 @@ def server_page(r, root):
     title = short_title(r)  # "com.stripe/mcp" reads as "Stripe"; the full name stays on the line below
     links = []
     if web_url(r["repository"]):
-        links.append(f'<a href="{escape(web_url(r["repository"]))}" rel="nofollow noopener">{T("Source", "源码")} ↗</a>')
+        links.append(f'<a href="{escape(web_url(r["repository"]))}" rel="nofollow noopener" data-repo>{T("Source", "源码")} ↗</a>')
     if web_url(r["websiteUrl"]):
         links.append(f'<a href="{escape(web_url(r["websiteUrl"]))}" rel="nofollow noopener">{T("Website", "网站")} ↗</a>')
     for p in (r.get("packages") or [])[:2]:
@@ -460,13 +463,15 @@ POPULAR = (("io.github.github/github-mcp-server", "GitHub"), ("com.stripe/mcp", 
            ("com.cloudflare.mcp/mcp", "Cloudflare"), ("io.github.getsentry/sentry-mcp", "Sentry"))  # shown before anything is typed; the same list as site/build.py
 
 def gh_owner(r):
-    """The GitHub account whose picture may stand for this server: a verified io.github namespace, or a repository owner the ownership check confirmed."""
+    """The GitHub account whose picture may stand for this server: a verified io.github namespace, or the owner of a repository that declares this Registry name."""
     m = re.match(r"io\.github\.([A-Za-z0-9-]{1,39})/", r["name"])  # the Registry verified this namespace
     if m:
         return m.group(1)
-    # a repository link alone can name anyone's account: use it only when the ownership check tied it to this entry
+    # a repository link alone can name anyone's account: use it only when that repository itself declares this Registry name
     m = re.match(r"https?://(?:www\.)?github\.com/([A-Za-z0-9-]{1,39})(?:/|$)", r.get("repository") or "")
-    return m.group(1) if m and (r.get("status") or {}).get("ownership") == "pass" else None
+    own = ((r.get("evidence") or {}).get("ownership") or {})
+    declared = (r.get("status") or {}).get("ownership") == "pass" and isinstance(own, dict) and str(own.get("en", "")).startswith("The repository declares this Registry name")
+    return m.group(1) if m and declared else None
 
 
 def short_title(r):

@@ -273,7 +273,11 @@ class FixedAfterReview(unittest.TestCase):
         self.assertEqual(g({"name": "io.github.acme/tool", "repository": ""}), "acme")
         fake = {"name": "com.example/mcp", "repository": "https://github.com/stripe/agent-toolkit", "status": {"ownership": "miss"}}
         self.assertIsNone(g(fake))
-        self.assertEqual(g(dict(fake, status={"ownership": "pass"})), "stripe")
+        # an endpoint on the namespace's own domain passes the ownership check, but says nothing about the repository
+        ep = dict(fake, status={"ownership": "pass"}, evidence={"ownership": {"en": "The endpoint is served from the namespace domain example.com"}})
+        self.assertIsNone(g(ep))
+        decl = dict(fake, status={"ownership": "pass"}, evidence={"ownership": {"en": "The repository declares this Registry name (com.example/mcp)"}})
+        self.assertEqual(g(decl), "stripe")
 
     def test_text_to_send_encodes_the_lookup_and_uses_the_full_card_address(self):
         for p in (self.BD.USE_PROMPT_EN, self.BD.USE_PROMPT_ZH):

@@ -209,7 +209,7 @@ def rules_table():
 def index_page(profiles, root, n_hosts):
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     rows = "".join(
-        f'<tr data-q="{escape((p["id"] + " " + (p["name"] or "") + " " + (p["provider"] or "")).lower())}"><td><a href="{root}agents/a/{escape(p["id"])}/">{escape(p["name"] or p["id"])}</a><br><code>{escape(p["id"])}</code></td>'
+        f'<tr data-q="{escape((p["id"] + " " + (p.get("url") or "") + " " + (p["name"] or "") + " " + (p["provider"] or "")).lower())}"><td><a href="{root}agents/a/{escape(p["id"])}/">{escape(p["name"] or p["id"])}</a><br><code>{escape(p["id"])}</code></td>'
         f'<td>{p["transparency"]["score"] if p["transparency"]["score"] is not None else T("pending", "待定")}</td><td>{W(p["identity"]["domain_claim"])}</td><td>{W(p["identity"]["card_signature"])}</td><td>{escape(p["continuity"]["first_seen"]) if p["continuity"]["first_seen"] else T("not yet", "暂无")}</td></tr>'
         for p in profiles)
     top = [p for p in profiles if p["name"]][:6]  # highest scores first: the list is sorted before this page is built

@@ -112,7 +112,7 @@ function SF_rank(r,raw){var v=raw.trim().toLowerCase(),vn=v.replace(/[^a-z0-9\u4
   if(!vn)return -1;if(r[0]===raw.trim())return 0;
   var gen=/^(mcp|server|mcp-server)$/.test(last);
   if(vn.length>=3&&brand){
-    if(brand===vn&&(gen||ln.indexOf(vn)>=0))return 0.2;  // the brand's own server: com.stripe/mcp
+    if(brand===vn)return 0.2;  // the brand's own servers: com.stripe/mcp, com.stripe/payments
     // a near brand (io.github.getsentry/sentry-mcp) comes next, never level with an exact one: io.github.stripeabc/mcp stays below com.stripe/mcp
     if((vn.indexOf(brand)===0&&ln.indexOf(vn)>=0)||(brand.length-vn.length<=3&&(brand.slice(-vn.length)===vn||brand.indexOf(vn)===0)&&(gen||ln.indexOf(vn)>=0)))return 0.3}
   if(n===v||last===v||ln===vn)return 0.5;if(tn===vn)return 1;if(brand===vn)return 1.2;

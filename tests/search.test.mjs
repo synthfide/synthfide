@@ -56,11 +56,17 @@ test("search: a look-alike account never ranks level with the brand's own server
   const top = data.map((r) => [SF_rank(r, "Stripe"), r]).filter((x) => x[0] >= 0).sort((a, b) => a[0] - b[0] || b[1][2] - a[1][2]);
   assert.equal(top[0][1][0], "com.stripe/mcp");
   assert.ok(SF_rank(data[0], "stripe") > SF_rank(data[1], "stripe"));
+  // every server of the exact brand ranks above a look-alike account, whatever its project name
+  assert.ok(SF_rank(["com.stripe/payments", "", 50], "Stripe") < SF_rank(data[0], "Stripe"));
 });
 
 test("search: a pasted link matches only that account, and a stale answer is dropped", () => {
   assert.doesNotMatch(src, /n\.split\("\/"\)\.pop\(\)===gh\[1\]\)k=2\.5/);
   assert.match(src, /\(n\.indexOf\("io\.github\."\+gh\[0\]\+"\/"\)===0\|\|n\.indexOf\("github\.com\/"\+gh\[0\]\+"\/"\)===0\)&&n\.split\("\/"\)\.pop\(\)===gh\[1\]/);
-  assert.match(src, /\/check\?target="\+encodeURIComponent\(raw\)/);
+  // only the rebuilt github.com/<account>/<project> leaves the page: no query string, no fragment, no token
+  assert.match(src, /\/check\?target="\+encodeURIComponent\("https:\/\/github\.com\/"\+gh\[0\]\+"\/"\+gh\[1\]\)/);
+  assert.match(src, /c\.matched_by!=="GitHub repository"\)return \[\]/);
+  // a lookup that does not answer goes to the failure message, never to "no match"
+  assert.doesNotMatch(src, /return out\}\),function\(\)\{return \[\]\}/);
   assert.match(src, /if\(my!==seq\)return;/);
 });
