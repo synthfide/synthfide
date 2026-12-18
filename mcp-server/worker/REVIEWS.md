@@ -17,13 +17,14 @@ to an earlier time never touches reviews, so nothing needs to be done for review
 bring back reviews their authors deleted or that were hidden. If it is ever lost or damaged, reviews are turned off:
 add `REVIEWS_PAUSED = "1"` under `[vars]` in `wrangler.toml` and deploy. The deploy workflow then binds no reviews
 database at all (so a missing database cannot stop the deploy), every review address answers 503, the card says
-"Reviews can't be shown right now", and everything else works as before. Reviews open in two steps. First, start the "MCP remote endpoint" workflow by hand with
-"Make the reviews database" ticked; ordinary deploys never make one. Then save the database id the run prints in
-`mcp-server/worker/reviews-db-id`. From then on only that exact database is ever bound and no reviews database is ever
-made, ticked or not, so a lost one is never made again: every deploy goes out with reviews off by itself. Bringing reviews
+"Reviews can't be shown right now", and everything else works as before. Reviews open in two steps. First, after this is on main, start the "MCP remote endpoint" workflow by hand
+on main with "Make the reviews database" ticked; it makes the database and prints its id, and binds nothing. Then save
+that id in `mcp-server/worker/reviews-db-id`; reviews open on the deploy that follows. Only that exact database is
+ever bound. A reviews database is made only while main has never had `reviews-db-id`, so a lost one is never made
+again, re-runs of old workflow runs included: every deploy goes out with reviews off by itself. Bringing reviews
 back after that is a separate decision, made then.
 
-`synthfide-reviews` 本身从不恢复到之前的时间点，也从不从副本重建，因为这两种做法都可能让作者删掉的或被隐藏的评价重新出现。万一它丢失或损坏，就关闭评价：在 `wrangler.toml` 的 `[vars]` 加 `REVIEWS_PAUSED = "1"` 并部署。部署工作流这时完全不绑定评价库（缺失的库不会让部署失败）；开放评价分两步：先手动运行 "MCP remote endpoint" 工作流并勾选"新建评价数据库"（普通部署从不新建）；再把这次运行打印的数据库 id 存进 `mcp-server/worker/reviews-db-id`。此后只会绑定这一个库，无论勾不勾选都不会再新建评价库；所以评价库丢失后不会再被新建，之后每次部署都自动以关闭评价的方式进行。此后评价相关地址都返回 503，卡片显示"暂时看不到评价"，其他功能照常。之后是否以及如何重新开放评价，届时另行决定。
+`synthfide-reviews` 本身从不恢复到之前的时间点，也从不从副本重建，因为这两种做法都可能让作者删掉的或被隐藏的评价重新出现。万一它丢失或损坏，就关闭评价：在 `wrangler.toml` 的 `[vars]` 加 `REVIEWS_PAUSED = "1"` 并部署。部署工作流这时完全不绑定评价库（缺失的库不会让部署失败）；开放评价分两步：先在 main 上手动运行 "MCP remote endpoint" 工作流并勾选"新建评价数据库"，这次运行只建库并打印 id，不绑定；再把这个 id 存进 `mcp-server/worker/reviews-db-id`，随后的部署开放评价。只会绑定这一个库。只有 main 从未有过 `reviews-db-id` 时才会建库，所以评价库丢失后不会再被新建（重跑旧的工作流也一样），之后每次部署都自动以关闭评价的方式进行。此后评价相关地址都返回 503，卡片显示"暂时看不到评价"，其他功能照常。之后是否以及如何重新开放评价，届时另行决定。
 
 **Hiding a review / 隐藏一条评价**
 
