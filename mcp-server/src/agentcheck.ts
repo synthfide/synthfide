@@ -48,7 +48,7 @@ export function agentResult(found: { id: string | null; p: AgentProfile | null; 
       transparency_score: p.transparency?.score ?? null, identity: p.identity ?? null, continuity: p.continuity ?? null,
       reliability: p.reliability ?? null, reputation: p.reputation ?? null, domain_payees: p.payees ?? null, usage_30d: p.usage_30d ?? null,
       lookup_code: typeof p.key === "string" ? `synthfide:${p.key}` : null,
-    } : null, reach, connect_prompt: prompt ? prompt[l] : null,
+    } : null, reach, connect_prompt: prompt ? prompt[l] : null, connect_prompt_both: prompt,
     profile: p?.page ?? null, looked_up: found.id, disclaimer,
   };
   const who = (l === "zh" ? "智能体：" : "Agent: ") + (safeName(p?.name) || found.id || q.agent);

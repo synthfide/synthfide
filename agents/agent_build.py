@@ -155,11 +155,33 @@ def badge(st):
     return f'<span class="pill2 {cls}">{T(*STATUS[st])}</span>'
 
 
+PLAIN = {  # the check names as the profile page says them: no specification terms
+    "card": ("Its card can be read at a public https address", "名片放在公开的 https 地址上，可以读取"),
+    "schema": ("Its card has every required field", "名片该填的都填了"),
+    "interfaces": ("Each contact address says how to talk to it", "每个联系地址都写明了沟通方式"),
+    "https": ("Every contact address is encrypted (https)", "所有联系地址都加密（https）"),
+    "skills": ("What it can do is described", "写清了它能做什么"),
+    "auth": ("It says how callers sign in", "写明了怎么登录使用"),
+    "provider": ("It names who runs it, with a website", "写明了运营方和运营方网站"),
+    "docs": ("Its instructions page opens", "使用说明页面可以打开"),
+    "security": ("It publishes a contact for security problems", "公开了安全问题联系方式"),
+    "provider_site": ("Its operator's website is on the same site as its card", "运营方网站和名片在同一个网站"),
+    "signature": ("Its card is signed, and the signature checks out", "名片有签名，并且核对无误"),
+    "domain_claim": ("Its website confirms the card is theirs", "它的网站确认了这张名片是自己的"),
+}
+
+
 def evidence_text(v, check=None):
     """Evidence as a reader sees it: a value, or the first few items of a list; the raw data stays in the JSON.
     Status words are said in both languages; a signature that did not verify keeps its technical reason after a plain lead."""
     if v in (None, [], "", {}):
         return ""
+    if check == "schema" and isinstance(v, str) and v.startswith("A2A "):
+        return T("complete", "完整")
+    if check == "interfaces":
+        return ""  # protocol names say nothing to a reader; the status says whether each address declares one
+    if isinstance(v, str) and R.HIDDEN_RE.match(v):
+        return T("address not shown (it may hold private information)", "地址不显示（可能带有私密信息）")
     if check == "signature" and isinstance(v, str) and v in WORD:  # only the signature check carries a status word
         return W(v)
     if check == "signature" and isinstance(v, str):
@@ -217,7 +239,7 @@ def live_listings(p, now=None):
 
 def summary(p, now=None):
     """One plain sentence right under the name: whose card it is, and which websites list it, with the date read."""
-    host = (p.get("url") or "").split("://", 1)[-1].split("/", 1)[0] or p["id"]
+    host = p["id"].split("/", 1)[0] if R.HIDDEN_RE.match(p.get("url") or "") else (p.get("url") or "").split("://", 1)[-1].split("/", 1)[0] or p["id"]
     h = escape(host)
     dc = p["identity"]["domain_claim"]
     by = (p["identity"].get("claim_url") or "").split("://", 1)[-1].split("/", 1)[0]  # the card's host or its registrable domain
@@ -250,8 +272,25 @@ def sent_section(p, root):
              f'<p class="muted">{T("No website we know of lists it yet. Websites are read when someone checks them, so this list grows over time.", "目前还没有发现哪个网站列出它。网站在有人查询时才会被读取，所以这份名单会越来越全。")}</p>')
     return f'''<section id="who"><h2>{T("Who sent it", "谁派它来的")}</h2>{known}
 <h3>{T("It says it acts for someone? Check that website", "它说代表某个网站的主人？查一下那个网站")}</h3>
-{deleg_form(p["url"])}
+{deleg_form(None if R.HIDDEN_RE.match(p["url"] or "") else p["url"])}
 <p class="muted">{T("Being listed only means the website publicly names this agent in its own file. It does not prove a request really came from this agent, or that a particular deal is approved.", "被列出只表示那个网站在自己的文件里公开点名了这个智能体，不能证明某个请求确实来自它，也不能证明某笔交易已获批准。")}</p></section>'''
+
+
+def card_link(url):
+    if R.HIDDEN_RE.match(url or ""):
+        return T("address not shown (it may hold private information)", "地址不显示（可能带有私密信息）")
+    return f'<a href="{escape(url)}" rel="nofollow noopener">{escape(url)}</a>'
+
+
+def reach_section(p):
+    """How to reach it: read live when the page opens (mcp.js), because addresses are given only while the
+    check is recent and the card was read. Plain words only."""
+    head = f'<h2>{T("How to reach it", "怎么联系它")}</h2>'
+    if not p.get("key"):
+        return (f'<section id="reach">{head}<p class="muted">{T("Its card address is not shown, so its contact addresses are not either. Look it up by its website.", "它的名片地址不公开，所以联系地址也不显示。请用它的网站查询。")}</p></section>')
+    return (f'<section id="reach" data-agent="synthfide:{escape(p["key"])}">{head}'
+            f'<div class="reachout" aria-live="polite"><p class="muted">{T("Checking now…", "正在查询……")}</p></div>'
+            f'<noscript><p class="muted">{T("Turn on JavaScript to see its contact addresses.", "打开 JavaScript 后可以看到联系地址。")}</p></noscript></section>')
 
 
 def deleg_form(card=None):
@@ -266,7 +305,7 @@ def deleg_form(card=None):
 
 def agent_page(p, root):
     t = p["transparency"]
-    rows = "".join(f'<tr><td>{T(*S.LABELS[c["id"]])}</td><td class="c">{c["points"]}</td><td class="c">{badge(c["status"])}</td>'
+    rows = "".join(f'<tr><td>{T(*PLAIN.get(c["id"], S.LABELS[c["id"]]))}</td><td class="c">{c["points"]}</td><td class="c">{badge(c["status"])}</td>'
                    f'<td class="ev">{evidence_text(c["evidence"], c["id"])}</td></tr>'
                    for c in t["checks"])
     i, co, re_ = p["identity"], p["continuity"], p["reliability"]
@@ -283,7 +322,7 @@ def agent_page(p, root):
 <h1>{escape(p["name"] or p["id"])}</h1>
 {summary(p)}
 <p class="sub">{escape(p["description"])}</p>
-<p class="muted">{T("Card", "卡片")}: <a href="{escape(p["url"])}" rel="nofollow noopener">{escape(p["url"])}</a> · {T("checked", "检查于")} {escape((p["checked_at"] or "")[:16].replace("T", " "))}{" UTC" if p["checked_at"] else ""}</p></section>
+<p class="muted">{T("Card", "卡片")}: {card_link(p["url"])} · {T("checked", "检查于")} {escape((p["checked_at"] or "")[:16].replace("T", " "))}{" UTC" if p["checked_at"] else ""}</p></section>
 <section id="is"><h2>{T("Who it is", "它是谁")}</h2><div class="grid5">
 <div class="card c-score"><h3>{T("Transparency", "透明度")}</h3><p class="bignum">{score}<small> / 100</small></p><p>{T(f'{t["passed"]} of {t["total"]} checks verified', f'{t["total"]} 项中 {t["passed"]} 项已核实')}</p></div>
 <div class="card c-id"><h3>{T("Identity", "身份")}</h3><p>{T("Card linked to its domain", "卡片与域名关联")}: <b>{W(i["domain_claim"])}</b><br>{T("Card signature", "卡片签名")}: <b>{W(i["card_signature"])}</b></p></div>
@@ -295,6 +334,7 @@ def agent_page(p, root):
 {f'<h3>{T("How to improve", "怎样改进")}</h3><ul class="fine">{tips}</ul>' if tips else ''}
 <h3>{T("Identity history", "身份变更记录")}</h3><ul class="fine">{evs}</ul></section>
 {sent_section(p, root)}
+{reach_section(p)}
 <section class="tail"><p class="muted">{T("Raw data, also for agents", "原始数据（也供智能体读取）")}: <a href="{root}agents/api/{escape(p["id"])}.json">/agents/api/{escape(p["id"])}.json</a></p>
 <p class="report-wrong">{T("Something on this page looks wrong?", "页面上的信息有误？")} <button type="button" class="fblink" data-fb-wrong-agent="{escape(p["id"])}">{T("Tell us", "告诉我们")}</button></p></section>'''
     return page(f'{p["name"] or p["id"]} · Agent profile · Synthfide', f'Public identity, continuity and transparency facts for the A2A agent {p["id"]}.', body, root, p["page"])

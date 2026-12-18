@@ -48,7 +48,7 @@ export function unsafeReason(url: unknown): "unsafe" | "invalid" | null {
 }
 
 export interface ReachItem { url: string; host: string; same_site: boolean; protocol: string; protocol_version: string | null; tenant: string | null }
-export interface Reach { items: ReachItem[]; hidden: { unsafe: number; invalid: number }; card_readable: boolean; stale: boolean }
+export interface Reach { items: ReachItem[]; hidden: { private: number; unusable: number }; card_readable: boolean; stale: boolean }
 const PROTOCOLS = new Set(["JSONRPC", "HTTP+JSON", "GRPC"]), TENANT = /^[A-Za-z0-9._-]{1,64}$/, VERSION = /^\d+(\.\d+){0,2}$/;
 
 /** The items a profile carries, checked again (a profile file is data, not trusted code), at most 10. */
@@ -78,7 +78,7 @@ export function reachOf(p: { endpoints?: unknown; endpoints_hidden?: unknown; re
   const hidden = (p.endpoints_hidden && typeof p.endpoints_hidden === "object" ? p.endpoints_hidden : {}) as Record<string, unknown>;
   const readable = p.reliability?.reachable === true;
   const usable = !stale && readable && status !== "mismatch";
-  return { items: usable ? itemsOf(p.endpoints) : [], hidden: { unsafe: count(hidden.unsafe), invalid: count(hidden.invalid) }, card_readable: readable, stale };
+  return { items: usable ? itemsOf(p.endpoints) : [], hidden: { private: count(hidden.private), unusable: count(hidden.unusable) }, card_readable: readable, stale };
 }
 
 export const CODE_RE = /^synthfide:([0-9a-f]{16})$/i;

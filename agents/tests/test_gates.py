@@ -968,7 +968,7 @@ class CheckAnAgent(unittest.TestCase):
         self.assertIn('<input type="hidden" name="agent" value="https://a.example.com/.well-known/agent-card.json">', html)
         self.assertNotIn("公司", html)
         self.assertLess(html.index('class="verdict"'), html.index('class="sub"'))  # the answer comes first
-        self.assertEqual(re.findall(r'<section id="(\w+)"><h2>', html), ["is", "who"])  # two parts
+        self.assertEqual(re.findall(r'<section id="(\w+)"><h2>', html), ["is", "who", "reach"])  # three parts
 
     def test_old_address_moves_to_the_check(self):
         html = B.delegation_page("../../")

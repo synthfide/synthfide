@@ -34,7 +34,7 @@ const prof = (o: Partial<AgentProfile> = {}): AgentProfile => ({
   reliability: { reachable: true }, reputation: { verified_payments: null },
   transparency: { score: 90, checks: [{ id: "schema", status: "pass" }, { id: "https", status: "pass" }] }, payees: [],
   endpoints: [{ url: "https://agent.example.com/a2a", host: "agent.example.com", same_site: true, protocol: "JSONRPC", protocol_version: "1.0", tenant: null }],
-  endpoints_hidden: { unsafe: 1, invalid: 0 }, key: CODE, url_hash: H, ...o,
+  endpoints_hidden: { private: 1, unusable: 0 }, key: CODE, url_hash: H, ...o,
 });
 const reader = (p: AgentProfile | null, keys: Record<string, string> = { [CODE]: "agent.example.com" }) =>
   ({ agent: async (id: string) => (p && p.id === id ? p : null), agentKey: async (k: string) => keys[k] ?? null });
@@ -45,7 +45,7 @@ describe("how to reach it", () => {
     const r = agentResult(f!, { agent: "agent.example.com" }, "en", "d", NOW);
     expect(r.data.status).toBe("no_known_issue");
     expect(r.data.reach!.items.map((x) => x.url)).toEqual(["https://agent.example.com/a2a"]);
-    expect(r.data.reach!.hidden).toEqual({ unsafe: 1, invalid: 0 });
+    expect(r.data.reach!.hidden).toEqual({ private: 1, unusable: 0 });
     expect(r.data.connect_prompt).toContain(`synthfide:${CODE}`);
     expect(r.data.connect_prompt).not.toContain("/a2a");
     expect(r.data.agent!.lookup_code).toBe(`synthfide:${CODE}`);

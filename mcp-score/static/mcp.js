@@ -290,6 +290,28 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
       h+='<p class="muted">'+T("Evidence","证据")+': <a href="'+esc(a.evidence)+'" rel="nofollow noopener">'+esc(a.evidence)+'</a></p><p class="muted">'+N(a.note)+'</p></div>';
       out.innerHTML=h}).catch(function(x){if(me!==seq||(x&&x.name==="AbortError"))return;out.innerHTML='<p class="claimerr">'+T("The check could not run; try again.","查询没有完成，请重试。")+'</p>'})});
 })();
+// How to reach an agent (agent profile pages): read live, so addresses are shown only while the check is recent.
+(function(){
+  var sec=document.getElementById("reach");if(!sec||!sec.getAttribute("data-agent"))return;
+  var API=window.SF_CLAIM||"https://mcp.synthfide.com",esc=window.SF_esc,copy=window.SF_copy,out=sec.querySelector(".reachout");
+  function T(en,zh){return '<span lang="en">'+en+'</span><span lang="zh-CN">'+zh+'</span>'}
+  fetch(API+"/agent?intent=other&agent="+encodeURIComponent(sec.getAttribute("data-agent"))).then(function(r){return r.json()}).then(function(a){
+    var re=a.reach,items=re&&re.items||[],h="";
+    if(items.length){
+      h+='<p>'+T("Addresses its card gives for reaching it, checked at the last daily check:","它的名片给出的联系地址（最近一次每日检查时核对过）：")+'</p><ul class="fine reachlist">';
+      items.forEach(function(x,n){h+='<li><code id="ra-'+n+'">'+esc(x.url)+'</code> '+(x.same_site?T("on its own website","在它自己的网站上"):T("on another website","在别的网站上"))+' <button class="copy" type="button" data-ra="'+n+'">'+T("Copy","复制")+'</button></li>'});
+      h+='</ul>';
+      if(a.connect_prompt_both)h+='<h3>'+T("Send to your agent","发给你的智能体")+'</h3><p class="muted">'+T("Your agent looks it up again before contacting it, and asks you before sharing data or paying.","你的智能体会在联系它之前再查一次，分享数据或付款前会先问你。")+'</p><pre id="rp-en" lang="en">'+esc(a.connect_prompt_both.en)+'</pre><pre id="rp-zh-CN" lang="zh-CN">'+esc(a.connect_prompt_both.zh)+'</pre><button class="copy" type="button" data-rp>'+T("Copy","复制")+'</button>';
+    }else if(re&&re.stale||(a.reasons||[]).indexOf("DATA_STALE")>=0){h='<p class="muted">'+T("Contact addresses are shown once a recent daily check has read its card.","最近一次每日检查读到它的名片后，这里会显示联系地址。")+'</p>'}
+    else if(re&&!re.card_readable){h='<p class="muted">'+T("Its card could not be read at the last check, so no contact address is shown now.","最近一次检查时读不到它的名片，所以现在不显示联系地址。")+'</p>'}
+    else if(a.status==="mismatch"){h='<p class="muted">'+T("No contact address is shown while this check needs your attention.","这次查询需要你留意，暂不显示联系地址。")+'</p>'}
+    else{h='<p class="muted">'+T("Its card gives no contact address that can be shown.","它的名片里没有可以显示的联系地址。")+'</p>'}
+    if(re&&re.hidden&&re.hidden.private)h+='<p class="muted">'+T(re.hidden.private+" more not shown: they may hold private information.","另有 "+re.hidden.private+" 个地址没有显示：地址里可能带有私密信息。")+'</p>';
+    out.innerHTML=h;
+    out.querySelectorAll("[data-ra]").forEach(function(b){b.addEventListener("click",function(){copy(document.getElementById("ra-"+b.getAttribute("data-ra")).textContent,b)})});
+    var rp=out.querySelector("[data-rp]");if(rp)rp.addEventListener("click",function(){copy(document.getElementById("rp-"+(document.documentElement.getAttribute("data-lang")==="zh-CN"?"zh-CN":"en")).textContent,rp)});
+  }).catch(function(){out.innerHTML='<p class="muted">'+T("Could not check right now; reload the page to try again.","暂时查不到，请刷新页面再试。")+'</p>'});
+})();
 // User reviews: anyone reads them; posting needs a read-only GitHub sign-in. The draft waits in this tab while you sign
 // in and is posted when you come back; it is cleared only once the post is confirmed. Never part of the score.
 (function(){

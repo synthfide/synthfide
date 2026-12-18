@@ -177,19 +177,19 @@ ORDER = {p: n for n, p in enumerate(PROTOCOLS)}
 
 
 def reach(card, card_url, registrable):
-    """{"items": [...], "hidden": {"unsafe": n, "invalid": n}} for one card. Items on the card's own site first,
-    then by protocol; at most MAX_ITEMS (the rest count as hidden "invalid": too many to list)."""
+    """{"items": [...], "hidden": {"private": n, "unusable": n}} for one card. Items on the card's own site first,
+    then by protocol; at most MAX_ITEMS (the rest count as "unusable": too many to list)."""
     card_host = host_of(card_url) if isinstance(card_url, str) else None
-    items, hidden = [], {"unsafe": 0, "invalid": 0}
+    items, hidden = [], {"private": 0, "unusable": 0}
     for t in interfaces(card or {}):
         e, why = item(t, card_host, registrable)
         if e:
             items.append(e)
         else:
-            hidden[why] += 1
+            hidden["private" if why == "unsafe" else "unusable"] += 1
     items.sort(key=lambda e: (not e["same_site"], ORDER[e["protocol"]]))
     if len(items) > MAX_ITEMS:
-        hidden["invalid"] += len(items) - MAX_ITEMS
+        hidden["unusable"] += len(items) - MAX_ITEMS
         items = items[:MAX_ITEMS]
     return {"items": items, "hidden": hidden}
 

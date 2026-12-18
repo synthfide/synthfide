@@ -44,8 +44,8 @@
   }
  ],
  "endpoints_hidden": {
-  "unsafe": 0,
-  "invalid": 0
+  "private": 0,
+  "unusable": 0
  },
  "key": "6b6786d28053d7e9",
  "url_hash": "6b6786d28053d7e9529aa1e875c4438d27b062e0ca0c09af6c89791a66770e18"
