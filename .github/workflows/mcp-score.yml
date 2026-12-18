@@ -20,7 +20,12 @@ on:
         type: boolean
         default: false
   schedule:
+    # GitHub often starts scheduled runs hours late or drops them (2026-12-17: the 03:17 run started at 10:02;
+    # 2026-12-18: none by 04:30). Three chances a day; the "due" job lets only the first one that finds no full
+    # run for the day go ahead.
     - cron: "17 3 * * *"
+    - cron: "17 9 * * *"
+    - cron: "17 15 * * *"
   push:
     branches: [main]
     # files published by site-static.yml in about a minute need no site build (a merge that also changes
@@ -42,9 +47,30 @@ env:
   QUICK: ${{ github.event_name == 'push' || inputs.quick == true }}
 
 jobs:
+  # A scheduled run goes ahead only if today's full run has not written its daily history yet (UTC date).
+  # Manual runs and pushes always go ahead.
+  due:
+    runs-on: ubuntu-latest
+    outputs:
+      run: ${{ steps.d.outputs.run }}
+    steps:
+      - id: d
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          if [ "${{ github.event_name }}" != "schedule" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          msg=$(gh api "repos/${{ github.repository }}/commits?sha=mcp-data&per_page=30" --jq '.[].commit.message') || { echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; }
+          if echo "$msg" | grep -qx "Daily history $(date -u +%F)"; then
+            echo "today's full run is done: skipping"; echo "run=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "run=true" >> "$GITHUB_OUTPUT"
+          fi
+
   # Agent profiles (synthfide.com/agents). A job of its own: if it fails or runs slow, the MCP score below
   # still builds and deploys, with the last good agent profiles.
   agents:
+    needs: due
+    if: ${{ needs.due.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     continue-on-error: true
     timeout-minutes: 90
@@ -106,8 +132,8 @@ jobs:
           key: agents-site-${{ github.run_id }}
 
   scan:
-    needs: agents
-    if: ${{ !cancelled() }}
+    needs: [due, agents]
+    if: ${{ !cancelled() && needs.due.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     env:
       # A manual run with deploy unticked is a dry run: nothing is published or written to mcp-data.

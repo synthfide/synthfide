@@ -28,8 +28,9 @@ search order)
   and per Registry name, for life, whichever way it was claimed.
 - Order: the scan day (UTC date) that first verified the claim (claims made before launch form the first
   batch); inside a batch, SHA256("synthfide-early-claim-v1|" + owner key); an owner's
-  alphabetically first server. Places are not settled on a run where more than 5% of the scanned
-  servers' claim files could not be read. The winning owner, repository id and name are stored with
+  alphabetically first server. Places are not settled on a run where more than 5% of the GitHub
+  claim-file reads in that run failed (a website that cannot be read only leaves its own server
+  unverified). The winning owner, repository id and name are stored with
   the place for good.
 - awarded_total only grows and decides when the 500 places are full; places never reopen. If a
   claim ends, its label is removed for good.
@@ -288,13 +289,20 @@ def main(ledger_path, reg_path, sig_path, psl_path=None):
         json.dump({"taken_at": now, "names": sorted(active)}, open(snap_path, "w"))  # active entries at launch
     eligible = json.load(open(snap_path))
     psl = load_psl(psl_path) if psl_path and os.path.exists(psl_path) else None
-    # Settle places only when this run's claim checks are complete enough: at most 5% of the scanned
-    # servers may have an unreadable claim file (network trouble), and at least one check must have run.
+    # Settle places only when this run's claim checks are complete enough. The gate measures our own reading:
+    # at most 5% of this run's GitHub claim-file reads may have failed (network trouble or rate limits), and at
+    # least one check must have run. A claim file on a project's own website that cannot be read is that site's
+    # state, not ours (dead domains, firewalls, pages that are not JSON): such a server simply is not verified in
+    # this run and gets no place from it, so it does not hold back places for everyone else.
     # Only this run's checks count (signals checked in the last RUN_HOURS), never older cached results.
     since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - RUN_HOURS * 3600))
-    checked = [check(n, signals[n])[0] for n in names if n in signals and (signals[n].get("checked_at") or "") >= since]
+    fresh = [n for n in names if n in signals and (signals[n].get("checked_at") or "") >= since]
+    gh_reads = [g.get("claim") for g in ((signals[n].get("github") or {}) for n in fresh) if g and not g.get("via")]
+    gh_failed = sum(1 for c in gh_reads if c == "unknown")
     # Places are settled only by the full daily run (MCP_OFFICIAL=1), never by a short run after a push.
-    settle = os.environ.get("MCP_OFFICIAL") == "1" and bool(checked) and sum(1 for s in checked if s == "unknown") <= 0.05 * len(checked)
+    settle = os.environ.get("MCP_OFFICIAL") == "1" and bool(fresh) and gh_failed <= 0.05 * len(gh_reads)
+    print(f"claim reads in this run: GitHub {len(gh_reads)} ({gh_failed} failed); "
+          f"servers checked {len(fresh)}, website claim files unreadable {sum(1 for n in fresh if (signals[n].get('site') or {}).get('claim') == 'unknown')}")
     update(ledger, names, signals, now, eligible, active, psl, settle)
     json.dump(ledger, open(ledger_path, "w"), indent=1, sort_keys=True)
     e = early_status(ledger)

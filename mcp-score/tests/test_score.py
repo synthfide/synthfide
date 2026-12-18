@@ -1032,6 +1032,36 @@ class Round2(unittest.TestCase):
             C.main(os.path.join(d, "c.json"), os.path.join(d, "r.json"), os.path.join(d, "s.json"))
         self.assertIn("settled: False", out.getvalue())  # 5 of 5 checks in this run failed, not 5 of 100
 
+    def test_unreadable_websites_do_not_hold_back_places(self):
+        # Bug 2026-12-18: dead or non-JSON /.well-known/synthfide.json on other projects' domains made up 99% of the
+        # unreadable claim files, so more than 5% of every daily run failed and no Early Claim place was ever given.
+        d = tempfile.mkdtemp()
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        reg = [entry(name="io.github.alice/tool")] + [entry(name=f"com.dead{i}/x") for i in range(20)]
+        sigs = {"io.github.alice/tool": {"checked_at": now, "packages": [], "github": gh(
+            claim={"server": "io.github.alice/tool"}, repo_id=1, owner_id=10, fork=False)}}
+        sigs.update({f"com.dead{i}/x": {"checked_at": now, "packages": [], "site": {
+            "claim": S.U, "claim_domain": f"dead{i}.com", "claim_url": f"https://dead{i}.com/.well-known/synthfide.json"}}
+            for i in range(20)})
+        for f, v in (("r.json", reg), ("s.json", sigs)):
+            json.dump(v, open(os.path.join(d, f), "w"))
+        import io, contextlib
+        old = os.environ.get("MCP_OFFICIAL")
+        os.environ["MCP_OFFICIAL"] = "1"
+        out = io.StringIO()
+        try:
+            with contextlib.redirect_stdout(out):
+                C.main(os.path.join(d, "c.json"), os.path.join(d, "r.json"), os.path.join(d, "s.json"))
+        finally:
+            os.environ.pop("MCP_OFFICIAL", None)
+            if old is not None:
+                os.environ["MCP_OFFICIAL"] = old
+        self.assertIn("settled: True", out.getvalue())
+        self.assertIn("website claim files unreadable 20", out.getvalue())
+        L = json.load(open(os.path.join(d, "c.json")))
+        self.assertTrue(L["io.github.alice/tool"]["early_awarded"])
+        self.assertNotIn("com.dead0/x", L)
+
     def test_new_repository_without_claim_file_suspends_at_once(self):  # P0-06
         n = "io.github.alice/tool"
         L = C.update({}, [n], {n: self._claim_sig(n, "2026-12-01T00:00:00Z")}, now="2026-12-01T00:00:00Z")
