@@ -32,6 +32,9 @@ export interface Report {
   checked_at?: string; rules?: string;
   /** Usage reports of the last 30 days, once enough independent networks have reported (mcp-score/outcomes.py); null until then. */
   usage_30d?: Record<string, unknown> | null;
+  /** For each way to install: secrets the Registry entry asks for, launch settings, public vulnerability records (OSV)
+   * for the exact version and install-script declarations (mcp-score/before_install.py). Never part of the score. */
+  before_install?: Record<string, unknown>[];
   /** Only while score is null: the checks still to complete, and why the score is not published yet. */
   pending_checks?: string[]; pending_note?: { en: string; zh: string } | null;
 }

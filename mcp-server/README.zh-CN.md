@@ -46,7 +46,7 @@ curl "https://mcp.synthfide.com/check?target=npx%20-y%20@playwright/mcp&lang=zh"
 
 | 工具 | 作用 |
 |---|---|
-| `check_mcp` | 安装前一次拿到简短结论：手里有什么就传什么（Registry 名称、`npx`/`uvx`/`docker` 命令、npm 或 PyPI 包名、GitHub 地址、远程地址）。返回状态（`scored` 已评分、`insufficient_evidence` 证据不足、`unscored` 尚未评分、`ambiguous` 有多个候选、`not_found` 本次查询没有匹配到，摘要会写明查了哪些范围）、分数和等级、最多三项缺失的检查，以及一句可以直接转告用户的话。暂无分数时，`pending_checks` 列出还没完成的检查，`pending_note` 用中英文说明原因。官方 Registry 里的每个服务器都能查到，不论是否已评分 |
+| `check_mcp` | 安装前一次拿到简短结论：手里有什么就传什么（Registry 名称、`npx`/`uvx`/`docker` 命令、npm 或 PyPI 包名、GitHub 地址、远程地址）。返回状态（`scored` 已评分、`insufficient_evidence` 证据不足、`unscored` 尚未评分、`ambiguous` 有多个候选、`not_found` 本次查询没有匹配到，摘要会写明查了哪些范围）、分数和等级、最多三项缺失的检查，以及一句可以直接转告用户的话。暂无分数时，`pending_checks` 列出还没完成的检查，`pending_note` 用中英文说明原因。官方 Registry 里的每个服务器都能查到，不论是否已评分。`before_install` 按每种安装方式列出：Registry 声明里要你提供的密钥、启动参数会占用的端口和挂载的文件夹、这个确切版本在公开漏洞库 OSV 里的记录，以及安装脚本声明；它不计入分数 |
 | `get_mcp_transparency_score` | 服务器的分数、等级和简短摘要，已生成分数卡的附上卡片图片；每一项检查及其公开证据、改进建议和认领方法。可以输入 Registry 名称或关键词 |
 | `search_servers` | 按用途查找服务器：匹配名称、发布者、标题和描述里的词。最相关的在前，分数不决定排序 |
 | `compare_servers` | 并排比较 2 到 5 个服务器的分数、等级和每项检查 |

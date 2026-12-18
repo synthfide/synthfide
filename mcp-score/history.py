@@ -22,12 +22,13 @@ import re
 import sys
 from datetime import date as date_cls, datetime, timezone
 
+import before_install as BI
 import score as S
 
 TRACKED = ("score", "version", "repository", "owner", "registry_status", "rules")
 
 
-def record(entry, sig, now=None):
+def record(entry, sig, now=None, osv=None):
     r = S.evaluate(entry, sig, now)
     if r.get("score") is None:
         return None
@@ -43,15 +44,37 @@ def record(entry, sig, now=None):
         "owner": gh.get("owner"),
         "registry_status": meta.get("status"),
         "checked_at": (sig or {}).get("checked_at"),
+        **({"before": before(entry, sig, osv)} if osv is not None else {}),
     }
 
 
-def snapshot(reg, sig, now=None):
+def _via(v):
+    return f"remote:{v['url']}" if v["type"] == "remote" else f"{v['type']}:{v['id']}@{v.get('version') or '?'}"
+
+
+def before(entry, sig, osv):
+    """Per way to install: the OSV records read for that exact version (id -> fix versions, or None when not sure),
+    whether the read was complete, and the install-script declaration. Facts as observed that day only."""
+    out = {}
+    for f in BI.facts(entry, sig, osv):
+        v, i = f.get("vulnerabilities"), f.get("install_scripts")
+        rec = {}
+        if v and v.get("status") in ("found", "none_found", "incomplete"):
+            rec["osv"] = {r["id"]: r.get("fixed_in") for r in v.get("records") or []}
+            rec["osv_complete"] = v["status"] != "incomplete"
+        if i and i.get("status") not in ("unknown", "version_unknown"):
+            rec["scripts"] = [i["status"]] + list(i.get("phases") or [])
+        if rec:
+            out[_via(f["via"])] = rec
+    return out
+
+
+def snapshot(reg, sig, now=None, osv=None):
     out = {}
     for e in reg:
         n = e["server"]["name"]
         if n in sig:
-            rec = record(e, sig[n], now)
+            rec = record(e, sig[n], now, osv)
             if rec:
                 out[n] = rec
     return out
@@ -67,6 +90,21 @@ def diff(prev, cur, date):
         for k in TRACKED:
             if p.get(k) != c.get(k):
                 ev.append({"date": date, "server": n, "type": f"{k}_changed", "from": p.get(k), "to": c.get(k)})
+        pb, cb = p.get("before"), c.get("before")
+        if isinstance(pb, dict) and isinstance(cb, dict):  # only once both days were read: a first read is no change
+            for via in sorted(set(pb) & set(cb)):
+                a, b = pb[via], cb[via]
+                if a.get("osv_complete") and b.get("osv_complete"):  # what changed between two complete reads
+                    ao, bo = a.get("osv") or {}, b.get("osv") or {}
+                    for vid in sorted(set(bo) - set(ao)):
+                        ev.append({"date": date, "server": n, "type": "osv_record_listed", "via": via, "id": vid})
+                    for vid in sorted(set(ao) - set(bo)):
+                        ev.append({"date": date, "server": n, "type": "osv_record_unlisted", "via": via, "id": vid})
+                    for vid in sorted(set(ao) & set(bo)):
+                        if not ao[vid] and bo[vid]:
+                            ev.append({"date": date, "server": n, "type": "osv_fix_listed", "via": via, "id": vid, "fixed_in": bo[vid]})
+                if a.get("scripts") and b.get("scripts") and a["scripts"] != b["scripts"]:
+                    ev.append({"date": date, "server": n, "type": "install_scripts_changed", "via": via, "from": a["scripts"], "to": b["scripts"]})
         if p.get("rules") == c.get("rules"):
             for chk, st in c["status"].items():
                 was = p["status"].get(chk)
@@ -105,7 +143,7 @@ def _last_line(path):
         return None
 
 
-def update(hdir, reg, sig, date=None, now=None):
+def update(hdir, reg, sig, date=None, now=None, osv=None):
     if date and now is None:  # a back-dated record is scored as of that date, not today
         now = datetime.fromisoformat(date).replace(tzinfo=timezone.utc)
     date = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -113,7 +151,7 @@ def update(hdir, reg, sig, date=None, now=None):
     last = prepare(hdir)
     if last and last["date"] >= date:
         return {"date": date, "skipped": True}
-    cur = snapshot(reg, sig, now)
+    cur = snapshot(reg, sig, now, osv)
     prev = _read_gz(os.path.join(hdir, "latest.json.gz")) or {}
     return commit(hdir, date, S.RULES_VERSION, cur, diff(prev, cur, date), last)
 
@@ -498,11 +536,18 @@ if __name__ == "__main__":
         probs = verify(a[1])
         print("\n".join(probs) or "ok")
         sys.exit(1 if probs else 0)
-    date = None
+    date, osv = None, None
+    if "--osv" in a:  # public vulnerability records (before_install.py osv); a file that cannot be read records none
+        i = a.index("--osv")
+        try:
+            osv = json.load(open(a[i + 1], encoding="utf-8"))
+        except (OSError, ValueError):
+            osv = None
+        del a[i:i + 2]
     if "--date" in a:
         i = a.index("--date"); date = a[i + 1]; del a[i:i + 2]
     hdir, regp, sigp = a
     reg = json.load(open(regp, encoding="utf-8"))
     reg = reg if isinstance(reg, list) else reg.get("servers", reg)
     sig = json.load(open(sigp, encoding="utf-8"))
-    print(json.dumps(update(hdir, reg, sig, date)))
+    print(json.dumps(update(hdir, reg, sig, date, osv=osv)))

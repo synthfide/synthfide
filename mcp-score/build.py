@@ -17,6 +17,7 @@ import badge as B
 import claims as C
 import sources as SRC
 import outcomes as O
+import before_install as BI
 import report as RP
 
 SITE = "https://synthfide.com"
@@ -270,7 +271,7 @@ def server_page(r, root):
     </div></div></div>
   </div>
   <div class="cols"><div class="checkcol" id="checks"></div><aside id="side"></aside></div>
-  <div class="lower">{O.card_html(r.get("usage_30d"), T, escape)}{history_html(r)}</div>
+  <div class="lower">{BI.card_html(r.get("before_install"), T, escape)}{O.card_html(r.get("usage_30d"), T, escape)}{history_html(r)}</div>
   <p class="muted stamp">{T("Score updated", "分数更新")}: {time.strftime("%Y-%m-%d", time.gmtime())} · {T("Evidence last read", "证据最近读取")}: {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{r["rules"]}{"" if r.get("listed_in") else " · " + T("Registry version", "Registry 版本") + " " + escape(r["version"] or "")}</p>
   <p class="report-wrong">{T("Something on this page looks wrong?", "页面上的信息有误？")} <button type="button" class="fblink" data-fb-wrong>{T("Tell us", "告诉我们")}</button></p>
 </section>
@@ -303,6 +304,16 @@ def _event(e):
              "registry_status_changed": ("Registry status", "Registry 状态")}
     if t in names:
         return T(f"{names[t][0]}: {f} → {to}", f"{names[t][1]}：{f} → {to}")
+    via, vid = escape(str(e.get("via") or "")), escape(str(e.get("id") or ""))
+    if t == "osv_record_listed":
+        return T(f"{via}: OSV record {vid} first found", f"{via}：首次查到 OSV 记录 {vid}")
+    if t == "osv_record_unlisted":
+        return T(f"{via}: OSV record {vid} no longer found (reason not confirmed)", f"{via}：已查不到 OSV 记录 {vid}（原因未确认）")
+    if t == "osv_fix_listed":
+        fx = escape(", ".join(str(x) for x in e.get("fixed_in") or []))
+        return T(f"{via}: a fix for {vid} first listed ({fx})", f"{via}：首次查到 {vid} 的修复版本（{fx}）")
+    if t == "install_scripts_changed":
+        return T(f"{via}: install-script declaration changed", f"{via}：安装脚本声明有变化")
     return ""
 
 
@@ -493,16 +504,21 @@ CARD_DESIGN = "3d-a1"
 
 
 def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None, history_dir=None, outcomes_dir=None,
-         sources_dir=None):
+         sources_dir=None, osv_path=None):
     ledger = json.load(open(ledger_path)) if ledger_path and os.path.exists(ledger_path) else {}
     reg = json.load(open(reg_path))
     sig = json.load(open(sig_path)) if os.path.exists(sig_path) else {}
+    try:  # public vulnerability records (before_install.py osv); without them the card says they could not be read
+        osv = json.load(open(osv_path)) if osv_path else None
+    except (OSError, ValueError):
+        osv = None
     results = []
     for e in reg:
         n = e["server"]["name"]
         if only_scanned and n not in sig:
             continue
         r = S.evaluate(e, sig.get(n))
+        r["before_install"] = BI.facts(e, sig.get(n), osv)  # beside the score, never part of it
         c = ledger.get(n)
         if C.shown(c):
             r["claim"], r["claim_evidence"], r["claimed_since"] = True, c.get("evidence"), c["first_verified"][:10]
@@ -584,4 +600,5 @@ if __name__ == "__main__":
     main(a[1], a[2], a[3], "--only-scanned" in a, a[a.index("--claims") + 1] if "--claims" in a else None,
          a[a.index("--cards") + 1] if "--cards" in a else None, a[a.index("--history") + 1] if "--history" in a else None,
          a[a.index("--outcomes") + 1] if "--outcomes" in a else None,
-         a[a.index("--sources") + 1] if "--sources" in a else None)
+         a[a.index("--sources") + 1] if "--sources" in a else None,
+         a[a.index("--osv") + 1] if "--osv" in a else None)

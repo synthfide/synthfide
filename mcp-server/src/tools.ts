@@ -144,6 +144,7 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
     status, query: k.query, matched_by: k.matched_by, name, title: f?.title || r?.title || undefined, description: f?.description || undefined,
     registry_status: f?.registry_status, score: r?.score ?? null, tier: r?.tier ?? null, passed: r?.passed, total: r?.total, coverage: r?.coverage,
     weekly_change: r?.weekly_change ?? null, checked_at: r?.checked_at, concerns, ...pendingOf(r), usage_30d: r ? r.usage_30d ?? null : undefined,
+    before_install: r?.before_install?.length ? r.before_install : undefined,
     summary: line, page: f?.scored ? c.page(f.name) : undefined, card: r ? c.cardUrl(r.card?.[l]) : undefined,
     candidates: k.candidates.length ? k.candidates.map((x) => candidate(c, x)) : undefined, note: LIMIT_NOTE[l],
   };
@@ -178,6 +179,7 @@ const CHECK_OUT = {
   note: z.string(),
   pending_checks: z.array(z.string()).optional(), pending_note: z.object({ en: z.string(), zh: z.string() }).optional(),
   usage_30d: z.record(z.string(), z.unknown()).nullable().optional(),
+  before_install: z.array(z.record(z.string(), z.unknown())).optional(),
   report: z.object({ ticket: z.string(), expires_in: z.number(), tool: z.string(), how: z.string() }).optional(),
 };
 
