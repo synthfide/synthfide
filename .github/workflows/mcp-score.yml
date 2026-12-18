@@ -21,8 +21,8 @@ on:
         default: false
   schedule:
     # GitHub often starts scheduled runs hours late or drops them (2026-12-17: the 03:17 run started at 10:02;
-    # 2026-12-18: none by 04:30). Three chances a day; the "due" job lets only the first one that finds no full
-    # run for the day go ahead.
+    # 2026-12-18: none by 04:30). Three chances a day; the "due" job lets a scheduled run go ahead only while the
+    # day has no completed full run (last-full-success.json on mcp-data), and cancels the run otherwise.
     - cron: "17 3 * * *"
     - cron: "17 9 * * *"
     - cron: "17 15 * * *"
@@ -38,6 +38,7 @@ permissions:
   pages: write
   id-token: write
   attestations: write
+  actions: write  # the "due" job cancels a scheduled run that is not needed, so nothing is published from it
 
 concurrency:
   group: mcp-score-${{ (github.event_name == 'push' || inputs.quick) && 'quick' || 'full' }}
@@ -47,27 +48,39 @@ env:
   QUICK: ${{ github.event_name == 'push' || inputs.quick == true }}
 
 jobs:
-  # A scheduled run goes ahead only if today's full run has not written its daily history yet (UTC date).
-  # Manual runs and pushes always go ahead.
+  # A scheduled run goes ahead only if no full run has completed for today (UTC date the run started) yet: the
+  # marker last-full-success.json on mcp-data is written at the very end of a full run that settled the claim
+  # ledger and built the site. An unneeded scheduled run cancels itself, so the site workflow publishes nothing
+  # from it. Manual runs and pushes always go ahead.
   due:
     runs-on: ubuntu-latest
     outputs:
       run: ${{ steps.d.outputs.run }}
+      day: ${{ steps.d.outputs.day }}
+      started: ${{ steps.d.outputs.started }}
     steps:
       - id: d
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          day=$(date -u +%F); echo "day=$day" >> "$GITHUB_OUTPUT"; echo "started=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
           if [ "${{ github.event_name }}" != "schedule" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          msg=$(gh api "repos/${{ github.repository }}/commits?sha=mcp-data&per_page=30" --jq '.[].commit.message') || { echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; }
-          if echo "$msg" | grep -qx "Daily history $(date -u +%F)"; then
-            echo "today's full run is done: skipping"; echo "run=false" >> "$GITHUB_OUTPUT"
+          done_day=""
+          for i in 1 2 3; do
+            if out=$(gh api "repos/${{ github.repository }}/contents/last-full-success.json?ref=mcp-data" --jq '.content' 2>&1); then
+              done_day=$(echo "$out" | base64 -d | python3 -c "import json,sys; print(json.load(sys.stdin).get('day',''))"); break
+            fi
+            echo "$out" | grep -q "404" && break  # no marker yet
+            echo "::warning::could not read the completion marker (try $i)"; sleep 20
+          done
+          if [ "$done_day" = "$day" ]; then
+            echo "today's full run is done: cancelling this scheduled run"
+            echo "run=false" >> "$GITHUB_OUTPUT"
+            gh run cancel ${{ github.run_id }} -R ${{ github.repository }} && sleep 60
           else
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
 
-  # Agent profiles (synthfide.com/agents). A job of its own: if it fails or runs slow, the MCP score below
-  # still builds and deploys, with the last good agent profiles.
   agents:
     needs: due
     if: ${{ needs.due.outputs.run == 'true' }}
@@ -190,14 +203,27 @@ jobs:
         with:
           path: mcp-score/data/signals.json
           key: mcp-signals-${{ github.run_id }}
+      - name: Can the runner reach websites? (reference sites for the Early Claim gate)
+        if: env.QUICK != 'true'
+        run: |
+          ok=0
+          for u in https://www.wikipedia.org/ https://www.python.org/ https://www.mozilla.org/; do
+            curl -sfL -o /dev/null --max-time 15 "$u" && ok=$((ok+1)) || echo "not reachable: $u"
+          done
+          echo "reference websites reachable: $ok of 3"
+          [ "$ok" -ge 2 ] && echo "SITE_NET_OK=1" >> "$GITHUB_ENV" || true
       - name: Update the claim ledger (kept on the mcp-data branch)
+        id: claims
         if: env.QUICK != 'true'
         env:
           # Early Claim places are settled only by the full daily run (or a deliberate manual deploy), never after a push.
           MCP_OFFICIAL: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.deploy)) && '1' || '0' }}
+          SCAN_STARTED: ${{ needs.due.outputs.started }}  # only checks made by this run count for the gate
         run: |
           curl -sfL https://publicsuffix.org/list/public_suffix_list.dat -o /tmp/psl.dat || rm -f /tmp/psl.dat
-          python mcp-score/claims.py ledger/claims.json mcp-score/data/registry.json mcp-score/data/signals.json /tmp/psl.dat
+          set -o pipefail
+          python mcp-score/claims.py ledger/claims.json mcp-score/data/registry.json mcp-score/data/signals.json /tmp/psl.dat | tee /tmp/claims.out
+          grep -q "settled: True" /tmp/claims.out && echo "settled=true" >> "$GITHUB_OUTPUT" || echo "settled=false" >> "$GITHUB_OUTPUT"
           cd ledger
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -282,3 +308,13 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.deploy }}
         with:
           path: _site
+      - name: Mark today's full run as complete (scheduled runs later today are then cancelled)
+        # Only after the ledger settled and the site was built and uploaded; otherwise a later scheduled run tries again.
+        if: env.QUICK != 'true' && env.DRY != 'true' && steps.claims.outputs.settled == 'true'
+        run: |
+          cd ledger
+          git fetch -q origin mcp-data && git merge -q --ff-only FETCH_HEAD || true
+          printf '{"day": "%s", "run": %s, "finished_at": "%s"}\n' "${{ needs.due.outputs.day }}" "${{ github.run_id }}" "$(date -u +%FT%TZ)" > last-full-success.json
+          git add last-full-success.json
+          git commit -qm "Full run complete for ${{ needs.due.outputs.day }}"
+          git push -q origin mcp-data

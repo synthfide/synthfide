@@ -28,9 +28,10 @@ search order)
   and per Registry name, for life, whichever way it was claimed.
 - Order: the scan day (UTC date) that first verified the claim (claims made before launch form the first
   batch); inside a batch, SHA256("synthfide-early-claim-v1|" + owner key); an owner's
-  alphabetically first server. Places are not settled on a run where more than 5% of the GitHub
-  claim-file reads in that run failed (a website that cannot be read only leaves its own server
-  unverified). The winning owner, repository id and name are stored with
+  alphabetically first server. Places are settled only on a run with GitHub claim-file reads where at
+  most 5% of the repositories read failed, and where stable reference websites answered (a project's
+  website that cannot be read only leaves its own server unverified). A new place needs a claim
+  verified in that run. The winning owner, repository id and name are stored with
   the place for good.
 - awarded_total only grows and decides when the 500 places are full; places never reopen. If a
   claim ends, its label is removed for good.
@@ -71,8 +72,8 @@ def check(name, sig):
         if isinstance(c, (dict, list)) and name in names_in(c):
             if g.get("fork") is True:
                 return "ineligible", "fork"
-            if not g.get("repo_id") or not g.get("owner_id") or g.get("fork") is None:
-                return "unknown", None  # cannot bind identity: no new claim
+            if not (_pos_int(g.get("repo_id")) and _pos_int(g.get("owner_id")) and g.get("fork") is False):
+                return "unknown", None  # cannot bind identity ("unknown", missing or not a GitHub id): no new claim
             return "ok", {"kind": "github", "owner": f"github:{g['owner_id']}", "repo_id": g["repo_id"],
                           "owner_id": g["owner_id"], "evidence": f"https://github.com/{g.get('full_name') or g['owner'] + '/' + g['repo']}/blob/HEAD/.github/synthfide.json"}
     c = site.get("claim")
@@ -83,6 +84,10 @@ def check(name, sig):
     if isinstance(c, (dict, list)) and name in names_in(c) and site.get("claim_url"):
         return "ok", {"kind": "domain", "owner": f"domain:{site['claim_domain']}", "evidence": site["claim_url"]}
     return "missing", None
+
+
+def _pos_int(v):
+    return isinstance(v, int) and not isinstance(v, bool) and v > 0
 
 
 def _hours(a, b):
@@ -99,7 +104,7 @@ def _end(rec, now, why):
         rec["early"], rec["early_lost"] = False, True
 
 
-def update(ledger, registry_names, signals, now=None, eligible=None, active=None, psl=None, settle=True):
+def update(ledger, registry_names, signals, now=None, eligible=None, active=None, psl=None, settle=True, fresh_since=None):
     """Consume each server's newest scan once. Times come from the scan itself (signal checked_at),
     so re-reading an old scan neither renews a claim nor counts another missing check."""
     now = now or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -147,7 +152,7 @@ def update(ledger, registry_names, signals, now=None, eligible=None, active=None
             if rec["missing"] >= LAPSE_AFTER and _hours(rec["first_missing"], seen) >= LAPSE_MIN_HOURS:
                 _end(rec, seen, "file removed")
     if settle:
-        award_early(ledger, now, eligible, active, psl)
+        award_early(ledger, now, eligible, active, psl, fresh_since)
     return ledger
 
 
@@ -201,7 +206,7 @@ def _order(owner):
     return hashlib.sha256(("synthfide-early-claim-v1|" + owner).encode()).hexdigest()
 
 
-def award_early(ledger, now, eligible=None, active=None, psl=None):
+def award_early(ledger, now, eligible=None, active=None, psl=None, fresh_since=None):
     """Award places in scan batches. A batch is the run that first verified the claim; claims made
     before launch (eligible snapshot time) form one first batch. Inside a batch, owners are ordered by
     SHA256 of their key; an owner with several servers gets the alphabetically first one. Places are
@@ -214,6 +219,8 @@ def award_early(ledger, now, eligible=None, active=None, psl=None):
     for n, r in ledger.items():
         if r.get("early_awarded") or not r.get("active") or not shown(r, _ts(now)):
             continue
+        if fresh_since and (r.get("last_verified") or "") < fresh_since:
+            continue  # a new place needs a claim verified in this run; its batch still comes from first_verified
         if names_ok is not None and n not in names_ok:
             continue
         if active is not None and n not in active:
@@ -289,21 +296,29 @@ def main(ledger_path, reg_path, sig_path, psl_path=None):
         json.dump({"taken_at": now, "names": sorted(active)}, open(snap_path, "w"))  # active entries at launch
     eligible = json.load(open(snap_path))
     psl = load_psl(psl_path) if psl_path and os.path.exists(psl_path) else None
-    # Settle places only when this run's claim checks are complete enough. The gate measures our own reading:
-    # at most 5% of this run's GitHub claim-file reads may have failed (network trouble or rate limits), and at
-    # least one check must have run. A claim file on a project's own website that cannot be read is that site's
-    # state, not ours (dead domains, firewalls, pages that are not JSON): such a server simply is not verified in
-    # this run and gets no place from it, so it does not hold back places for everyone else.
-    # Only this run's checks count (signals checked in the last RUN_HOURS), never older cached results.
-    since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - RUN_HOURS * 3600))
+    # Settle places only when this run's claim checks are complete enough:
+    # - GitHub: at least one claim-file read in this run, and at most 5% of the repositories read failed
+    #   (network trouble or rate limits on our side);
+    # - websites: SITE_NET_OK=1, set by the workflow when stable reference sites answered from the runner. A single
+    #   project's website that cannot be read is that site's state: its server just is not verified in this run.
+    # Only this run's checks count (since SCAN_STARTED, else the last RUN_HOURS), never older cached results, and a
+    # new place goes only to a claim verified in this run.
+    since = os.environ.get("SCAN_STARTED") or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - RUN_HOURS * 3600))
     fresh = [n for n in names if n in signals and (signals[n].get("checked_at") or "") >= since]
-    gh_reads = [g.get("claim") for g in ((signals[n].get("github") or {}) for n in fresh) if g and not g.get("via")]
-    gh_failed = sum(1 for c in gh_reads if c == "unknown")
+    repos = {}
+    for n in fresh:
+        g = signals[n].get("github") or {}
+        if g and not g.get("via"):
+            k = (str(g.get("owner") or "").lower(), str(g.get("repo") or "").lower())
+            repos[k] = repos.get(k, False) or g.get("claim") == "unknown"
+    gh_failed = sum(repos.values())
+    site_unread = sum(1 for n in fresh if (signals[n].get("site") or {}).get("claim") == "unknown")
+    site_net = os.environ.get("SITE_NET_OK") == "1"
     # Places are settled only by the full daily run (MCP_OFFICIAL=1), never by a short run after a push.
-    settle = os.environ.get("MCP_OFFICIAL") == "1" and bool(fresh) and gh_failed <= 0.05 * len(gh_reads)
-    print(f"claim reads in this run: GitHub {len(gh_reads)} ({gh_failed} failed); "
-          f"servers checked {len(fresh)}, website claim files unreadable {sum(1 for n in fresh if (signals[n].get('site') or {}).get('claim') == 'unknown')}")
-    update(ledger, names, signals, now, eligible, active, psl, settle)
+    settle = (os.environ.get("MCP_OFFICIAL") == "1" and bool(repos) and gh_failed <= 0.05 * len(repos) and site_net)
+    print(f"claim reads in this run: GitHub repositories {len(repos)} ({gh_failed} failed); servers checked {len(fresh)}, "
+          f"website claim files unreadable {site_unread}; reference websites reachable: {site_net}")
+    update(ledger, names, signals, now, eligible, active, psl, settle, since)
     json.dump(ledger, open(ledger_path, "w"), indent=1, sort_keys=True)
     e = early_status(ledger)
     print(f"claims: {sum(1 for r in ledger.values() if r.get('active'))} active; early awarded {e['awarded_total']}/{e['limit']}, "

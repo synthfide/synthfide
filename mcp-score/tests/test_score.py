@@ -1032,35 +1032,90 @@ class Round2(unittest.TestCase):
             C.main(os.path.join(d, "c.json"), os.path.join(d, "r.json"), os.path.join(d, "s.json"))
         self.assertIn("settled: False", out.getvalue())  # 5 of 5 checks in this run failed, not 5 of 100
 
-    def test_unreadable_websites_do_not_hold_back_places(self):
-        # Bug 2026-12-18: dead or non-JSON /.well-known/synthfide.json on other projects' domains made up 99% of the
-        # unreadable claim files, so more than 5% of every daily run failed and no Early Claim place was ever given.
+    def _official(self, sigs, env=None, ledger=None):
         d = tempfile.mkdtemp()
-        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        reg = [entry(name="io.github.alice/tool")] + [entry(name=f"com.dead{i}/x") for i in range(20)]
-        sigs = {"io.github.alice/tool": {"checked_at": now, "packages": [], "github": gh(
-            claim={"server": "io.github.alice/tool"}, repo_id=1, owner_id=10, fork=False)}}
-        sigs.update({f"com.dead{i}/x": {"checked_at": now, "packages": [], "site": {
-            "claim": S.U, "claim_domain": f"dead{i}.com", "claim_url": f"https://dead{i}.com/.well-known/synthfide.json"}}
-            for i in range(20)})
-        for f, v in (("r.json", reg), ("s.json", sigs)):
+        reg = [entry(name=n) for n in sigs]
+        for f, v in (("r.json", reg), ("s.json", sigs), ("c.json", ledger or {})):
             json.dump(v, open(os.path.join(d, f), "w"))
         import io, contextlib
-        old = os.environ.get("MCP_OFFICIAL")
-        os.environ["MCP_OFFICIAL"] = "1"
+        env = {"MCP_OFFICIAL": "1", "SITE_NET_OK": "1", **(env or {})}
+        old = {k: os.environ.get(k) for k in ("MCP_OFFICIAL", "SITE_NET_OK", "SCAN_STARTED")}
         out = io.StringIO()
         try:
+            for k in old:
+                os.environ.pop(k, None)
+            os.environ.update({k: v for k, v in env.items() if v is not None})
             with contextlib.redirect_stdout(out):
                 C.main(os.path.join(d, "c.json"), os.path.join(d, "r.json"), os.path.join(d, "s.json"))
         finally:
-            os.environ.pop("MCP_OFFICIAL", None)
-            if old is not None:
-                os.environ["MCP_OFFICIAL"] = old
-        self.assertIn("settled: True", out.getvalue())
-        self.assertIn("website claim files unreadable 20", out.getvalue())
-        L = json.load(open(os.path.join(d, "c.json")))
+            for k, v in old.items():
+                os.environ.pop(k, None)
+                if v is not None:
+                    os.environ[k] = v
+        return out.getvalue(), json.load(open(os.path.join(d, "c.json")))
+
+    def _gh_claim(self, n, at, **g):
+        base = dict(owner=n.split("/")[0].split(".")[-1], repo=n.split("/")[1], claim={"server": n}, repo_id=1, owner_id=10, fork=False)
+        base.update(g)
+        return {"checked_at": at, "packages": [], "github": gh(**base)}
+
+    @staticmethod
+    def _site(n, at, claim):
+        dom = n.split("/")[0].split(".")[1] + ".com"
+        return {"checked_at": at, "packages": [], "site": {"claim": claim, "claim_domain": dom,
+                                                           "claim_url": f"https://{dom}/.well-known/synthfide.json"}}
+
+    def test_unreadable_websites_do_not_hold_back_places(self):
+        # Bug 2026-12-18: dead or non-JSON /.well-known/synthfide.json on other projects' domains made up 99% of the
+        # unreadable claim files, so more than 5% of every daily run failed and no Early Claim place was ever given.
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        sigs = {"io.github.alice/tool": self._gh_claim("io.github.alice/tool", now),
+                "com.good/x": self._site("com.good/x", now, {"server": "com.good/x"})}
+        sigs.update({f"com.dead{i}/x": self._site(f"com.dead{i}/x", now, S.U) for i in range(20)})
+        out, L = self._official(sigs)
+        self.assertIn("settled: True", out)
+        self.assertIn("website claim files unreadable 20", out)
         self.assertTrue(L["io.github.alice/tool"]["early_awarded"])
+        self.assertTrue(L["com.good/x"]["early_awarded"])  # a domain claim gets its place too
         self.assertNotIn("com.dead0/x", L)
+
+    def test_no_places_without_github_reads_or_reference_websites(self):
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        out, _ = self._official({"com.good/x": self._site("com.good/x", now, {"server": "com.good/x"})})
+        self.assertIn("settled: False", out)  # no GitHub read in this run: nothing shows the scan was healthy
+        out, _ = self._official({"io.github.alice/tool": self._gh_claim("io.github.alice/tool", now)}, {"SITE_NET_OK": None})
+        self.assertIn("settled: False", out)  # the runner could not reach the reference websites
+
+    def test_github_failures_count_per_repository(self):
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        sigs = {f"io.github.o{i}/t": {"checked_at": now, "packages": [], "github": gh(owner=f"o{i}", repo="t", claim=None)}
+                for i in range(19)}
+        # 30 servers listed under one repository that could not be read: one failed read out of 20 repositories
+        sigs.update({f"io.github.big/s{i}": {"checked_at": now, "packages": [], "github": gh(owner="big", repo="mono", claim=S.U)}
+                     for i in range(30)})
+        out, _ = self._official(sigs)
+        self.assertIn("GitHub repositories 20 (1 failed)", out)
+        self.assertIn("settled: True", out)
+
+    def test_unknown_github_ids_never_win_a_place(self):
+        n = "io.github.alice/tool"
+        for bad in (dict(repo_id="unknown"), dict(owner_id="unknown"), dict(fork="unknown"), dict(repo_id=True), dict(owner_id=0)):
+            self.assertEqual(C.check(n, self._gh_claim(n, "2026-12-01T00:00:00Z", **bad))[0], "unknown", bad)
+
+    def test_new_place_needs_a_claim_verified_in_this_run(self):
+        n = "io.github.alice/tool"
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        earlier = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 3600))
+        L = C.update({}, [n], {n: self._gh_claim(n, earlier)}, now=earlier, settle=False)
+        # this run could not read the file again: the claim stays shown, but no new place comes from it
+        sigs = {n: self._gh_claim(n, now, claim=S.U), "io.github.bob/x": self._gh_claim("io.github.bob/x", now, repo_id=2, owner_id=20)}
+        sigs.update({f"io.github.o{i}/t": {"checked_at": now, "packages": [], "github": gh(owner=f"o{i}", repo="t", claim=None)}
+                     for i in range(30)})  # 1 failed read of 32 repositories
+        out, L2 = self._official(sigs, {"SCAN_STARTED": now}, ledger=L)
+        self.assertIn("settled: True", out)
+        self.assertTrue(L2[n]["active"])
+        self.assertFalse(L2[n].get("early_awarded"))
+        self.assertTrue(L2["io.github.bob/x"]["early_awarded"])
 
     def test_new_repository_without_claim_file_suspends_at_once(self):  # P0-06
         n = "io.github.alice/tool"
@@ -1512,9 +1567,11 @@ class Incremental(unittest.TestCase):
             C.main(os.path.join(d, "claims.json"), os.path.join(d, "r.json"), os.path.join(d, "s.json"))
             self.assertFalse(json.load(open(os.path.join(d, "claims.json")))["io.github.alice/tool"].get("early_awarded"))
             os.environ["MCP_OFFICIAL"] = "1"
+            os.environ["SITE_NET_OK"] = "1"
             C.main(os.path.join(d, "claims.json"), os.path.join(d, "r.json"), os.path.join(d, "s.json"))
             self.assertTrue(json.load(open(os.path.join(d, "claims.json")))["io.github.alice/tool"].get("early_awarded"))
         finally:
             os.environ.pop("MCP_OFFICIAL", None)
+            os.environ.pop("SITE_NET_OK", None)
             if old is not None:
                 os.environ["MCP_OFFICIAL"] = old
