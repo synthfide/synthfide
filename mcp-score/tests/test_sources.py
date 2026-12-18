@@ -35,6 +35,16 @@ class ParseRepo(unittest.TestCase):
     def test_a_folder_of_a_repository_is_a_subpath(self):
         self.assertEqual(X.parse_repo("https://github.com/a/mono/tree/main/servers/x"), ("a", "mono", "servers/x"))
 
+    def test_only_a_whole_plain_address_names_a_repository(self):
+        # a browser resolves each of these to alice/other, never to bob/thing
+        for u in ("https://github.com/bob/thing%20/../../alice/other", "https://github.com/bob/thing/../../alice/other",
+                  "https://github.com/bob/thing/..\\..\\alice/other", "https://github.com/bob/thing /../../alice/other",
+                  "https://github.com/bob/thing\t/../../alice/other", "https://github.com/bob/thing/tree/main/../../../alice/other",
+                  "https://github.com/bob/thing%2F..%2F..%2Falice%2Fother", "https://github.com/bob/thing\"/../x"):
+            self.assertIsNone(X.parse_repo(u), u)
+        self.assertEqual(X.parse_repo("https://github.com/bob/thing#readme"), ("bob", "thing", ""))
+        self.assertEqual(X.parse_repo("https://github.com/bob/thing?tab=readme"), ("bob", "thing", ""))
+
     def test_pages_that_are_not_a_repository(self):
         for u in ("https://github.com/a/b/issues/3", "https://github.com/orgs/acme", "https://github.com/topics/mcp",
                   "https://github.com/punkpeye/awesome-mcp-servers", "https://github.com/chatmcp/mcp-directory",
@@ -97,7 +107,7 @@ class McpSo(unittest.TestCase):
     def run_fetch(self, p, sm, pages, now="2026-12-18T00:00:00Z", **kw):
         seen = []
 
-        def page(u):
+        def page(u, *_):
             seen.append(u)
             return pages.get(u, {"repo": None})
         X.fetch_mcpso(p, sitemap=lambda *_: sm, page=page, sleep=lambda s: None, now=now, **kw)
@@ -118,7 +128,7 @@ class McpSo(unittest.TestCase):
             sm = {f"https://mcp.so/servers/{i}": "1" for i in range(5)}
             seen = []
 
-            def page(u):
+            def page(u, *_):
                 seen.append(u)
                 return X.STOP
             X.fetch_mcpso(p, sitemap=lambda *_: sm, page=page, sleep=lambda s: None, now="2026-12-18T00:00:00Z")
@@ -130,8 +140,8 @@ class McpSo(unittest.TestCase):
             sm = {f"https://mcp.so/servers/{i}": "1" for i in range(10)}
             self.run_fetch(p, sm, {})
             before = json.load(open(p))["pages"]
-            X.fetch_mcpso(p, sitemap=lambda *_: None, page=lambda u: None, sleep=lambda s: None, now="T")
-            X.fetch_mcpso(p, sitemap=lambda *_: dict(list(sm.items())[:3]), page=lambda u: None, sleep=lambda s: None, now="T")
+            X.fetch_mcpso(p, sitemap=lambda *_: None, page=lambda u, *_: None, sleep=lambda s: None, now="T")
+            X.fetch_mcpso(p, sitemap=lambda *_: dict(list(sm.items())[:3]), page=lambda u, *_: None, sleep=lambda s: None, now="T")
             self.assertEqual(json.load(open(p))["pages"], before)
 
     # a 403 or 429 stops reading for the rest of the day, also in a second run
@@ -140,10 +150,10 @@ class McpSo(unittest.TestCase):
             p = os.path.join(d, "mcpso.json")
             sm = {f"https://mcp.so/servers/{i}": "1" for i in range(5)}
             calls = []
-            X.fetch_mcpso(p, sitemap=lambda *_: X.STOP, page=lambda u: calls.append(u), sleep=lambda s: None, now="2026-12-18T03:00:00Z")
-            X.fetch_mcpso(p, sitemap=lambda *_: sm, page=lambda u: calls.append(u), sleep=lambda s: None, now="2026-12-18T09:00:00Z")
+            X.fetch_mcpso(p, sitemap=lambda *_: X.STOP, page=lambda u, *_: calls.append(u), sleep=lambda s: None, now="2026-12-18T03:00:00Z")
+            X.fetch_mcpso(p, sitemap=lambda *_: sm, page=lambda u, *_: calls.append(u), sleep=lambda s: None, now="2026-12-18T09:00:00Z")
             self.assertEqual(calls, [])
-            X.fetch_mcpso(p, sitemap=lambda *_: sm, page=lambda u: calls.append(u) or {"repo": None}, sleep=lambda s: None,
+            X.fetch_mcpso(p, sitemap=lambda *_: sm, page=lambda u, *_: calls.append(u) or {"repo": None}, sleep=lambda s: None,
                           now="2026-12-19T03:00:00Z")
             self.assertEqual(len(calls), 5)  # the next day reads again
 
@@ -154,7 +164,7 @@ class McpSo(unittest.TestCase):
             sm = {f"https://mcp.so/servers/{i}": "1" for i in range(100)}
             t = [0.0]
 
-            def page(u):
+            def page(u, *_):
                 t[0] += 10
                 return {"repo": "https://github.com/o/" + u[-2:].strip("/")}
             kw = dict(sitemap=lambda *_: sm, page=page, sleep=lambda s: None, clock=lambda: t[0], budget_s=100)
@@ -169,7 +179,7 @@ class McpSo(unittest.TestCase):
             sm = {f"https://mcp.so/servers/{i}": "1" for i in range(10)}
             self.run_fetch(p, sm, {u: {"repo": "https://github.com/o/r" + u[-1]} for u in sm})
             sm2 = {u: "2" for u in sm}
-            X.fetch_mcpso(p, sitemap=lambda *_: sm2, page=lambda u: {"repo": None}, sleep=lambda s: None, now="2026-12-20T00:00:00Z")
+            X.fetch_mcpso(p, sitemap=lambda *_: sm2, page=lambda u, *_: {"repo": None}, sleep=lambda s: None, now="2026-12-20T00:00:00Z")
             self.assertEqual(sum(1 for v in json.load(open(p))["pages"].values() if v["repo"]), 10)
 
     # every page pointing at one address counts as one repository
@@ -178,7 +188,7 @@ class McpSo(unittest.TestCase):
             p = os.path.join(d, "mcpso.json")
             sm = {f"https://mcp.so/servers/{i}": "1" for i in range(10)}
             self.run_fetch(p, sm, {u: {"repo": "https://github.com/o/r" + u[-1]} for u in sm})
-            X.fetch_mcpso(p, sitemap=lambda *_: {u: "2" for u in sm}, page=lambda u: {"repo": "https://github.com/chatmcp/x"},
+            X.fetch_mcpso(p, sitemap=lambda *_: {u: "2" for u in sm}, page=lambda u, *_: {"repo": "https://github.com/chatmcp/x"},
                           sleep=lambda s: None, now="2026-12-20T00:00:00Z")
             self.assertEqual(X._repos(json.load(open(p))["pages"]), 10)
 
@@ -188,7 +198,7 @@ class McpSo(unittest.TestCase):
             sm = {f"https://mcp.so/servers/{i}": "1" for i in range(5)}
             t = [0.0]
 
-            def page(u):
+            def page(u, *_):
                 t[0] += 10
                 return {"repo": None}
             X.fetch_mcpso(p, sitemap=lambda *_: sm, page=page, sleep=lambda s: None, clock=lambda: t[0], budget_s=20, now="2026-12-18T00:00:00Z")
@@ -213,7 +223,7 @@ class McpSo(unittest.TestCase):
             sm = {f"https://mcp.so/servers/{i}": "1" for i in range(5)}
             calls = []
 
-            def page(u):
+            def page(u, *_):
                 calls.append(u)
                 time.sleep(3)
                 return {"repo": None}
@@ -241,7 +251,7 @@ class McpSo(unittest.TestCase):
                 sm = {f"https://mcp.so/servers/{i}": "1" for i in range(5)}
                 calls = []
 
-                def page(u):
+                def page(u, *_):
                     calls.append(u)
                     time.sleep(1)
                     return {"repo": None}
@@ -257,7 +267,7 @@ class McpSo(unittest.TestCase):
                     self.assertTrue(json.load(open(p))["today"]["stopped"])
                     X.fetch_mcpso(p, sitemap=smap, page=page, sleep=lambda s: None, budget_s=3600, now="2026-12-18T05:00:00Z")
                     self.assertEqual(len(calls), n)  # same day: nothing more is requested
-                    X.fetch_mcpso(p, sitemap=lambda *_: sm, page=lambda u: {"repo": None}, sleep=lambda s: None,
+                    X.fetch_mcpso(p, sitemap=lambda *_: sm, page=lambda u, *_: {"repo": None}, sleep=lambda s: None,
                                   budget_s=3600, now="2026-12-19T01:00:00Z")
                     self.assertFalse(json.load(open(p))["today"]["stopped"])  # next day reads again
         finally:
@@ -272,7 +282,7 @@ class McpSo(unittest.TestCase):
             def sleep(s):
                 now[0] += s
             X.fetch_mcpso(os.path.join(d, "m.json"), budget_s=0.5, pause=1.0, sleep=sleep, clock=lambda: now[0],
-                          sitemap=lambda *_: {"https://mcp.so/servers/a": "1"}, page=lambda u: calls.append(u),
+                          sitemap=lambda *_: {"https://mcp.so/servers/a": "1"}, page=lambda u, *_: calls.append(u),
                           now="2026-12-18T00:00:00Z")
             self.assertEqual(calls, [])
 
@@ -292,6 +302,24 @@ class McpSo(unittest.TestCase):
             self.assertEqual(len(calls), 1)  # past the deadline: not even the index
         finally:
             SC.http = orig
+
+    def test_a_page_request_never_starts_after_its_deadline(self):
+        calls = []
+        orig = SC.http
+        SC.http = lambda u, **k: calls.append(u) or (200, b"")
+        try:
+            self.assertIsNone(X.mcpso_page("https://mcp.so/servers/a", time.time() - 0.001))
+            self.assertEqual(calls, [])
+            self.assertEqual(X.mcpso_page("https://mcp.so/servers/a", time.time() + 5), {"repo": None})
+            self.assertEqual(len(calls), 1)
+        finally:
+            SC.http = orig
+        seen = []  # fetch_mcpso hands each page its own deadline
+        with tempfile.TemporaryDirectory() as d:
+            X.fetch_mcpso(os.path.join(d, "m.json"), sitemap=lambda *_: {"https://mcp.so/servers/a": "1"},
+                          page=lambda u, deadline: seen.append(deadline - time.time()) or {"repo": None},
+                          sleep=lambda s: None, budget_s=3600, now="2026-12-18T00:00:00Z")
+        self.assertTrue(0 < seen[0] <= 90, seen)
 
     def test_a_page_that_never_finishes_is_given_up(self):
         t = time.time()

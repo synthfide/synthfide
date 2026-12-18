@@ -66,9 +66,14 @@ def _load(path, default):
 
 def parse_repo(url):
     """(owner, repo, subpath) of a GitHub repository address, or None. subpath is "" for the repository root."""
-    m = GH_URL.match((url or "").strip())
-    if not m:
-        return None
+    url = (url or "").strip()
+    if any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url) or "\\" in url or "%" in url:
+        return None  # one plain address only: a browser resolves "x%20/../../y", "x\\..\\y" or "x /../y" elsewhere
+    m = GH_URL.match(url)
+    if not m or url[m.end():][:1] not in ("", "#", "?"):
+        return None  # the whole address must be read, not only its start
+    if any(x in (".", "..") for x in (m.group(3) or "").split("/")):
+        return None  # a path that climbs out of the repository names another one
     owner, repo, rest = m.group(1), re.sub(r"\.git$", "", m.group(2)), (m.group(3) or "").rstrip("/")
     if owner.lower() in NOT_OWNERS or repo in (".", "..") or not repo:
         return None
@@ -121,9 +126,12 @@ def mcpso_sitemap(deadline=None):
     return pages or None
 
 
-def mcpso_page(url):
+def mcpso_page(url, deadline=None):
     """{"repo": GitHub address or None} from one server page; {"gone": True} for a removed page; STOP when the
-    site answered 403 or 429; None when the page could not be read now."""
+    site answered 403 or 429; None when the page could not be read now. deadline (time.time()): no request starts
+    after it, even when the caller stopped waiting for this one."""
+    if deadline is not None and time.time() >= deadline:
+        return None
     st, body = SC.http(url, limit=1_500_000, retries=0, raw=True)
     if st in (403, 429):
         return STOP
@@ -208,7 +216,8 @@ def fetch_mcpso(path, budget_s=3600, pause=1.0, sitemap=None, page=None, now=Non
         rest = left_s - (clock() - start)  # checked again after the pause, so no request starts past the budget
         if rest <= 0:
             break
-        r = _within(page, u, min(90, rest))
+        secs = min(90, rest)
+        r = _within(lambda a: page(*a), (u, time.time() + secs), secs)
         if r is None and not _within.finished:
             # the request is still running in the background: stop for today rather than start a second one
             state["stopped"] = True
