@@ -60,7 +60,7 @@ def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None,
 <meta property="og:url" content="{escape(canonical)}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@synthfide">
-<script>(function(){{var q=new URLSearchParams(location.search).get("lang");var l=q||localStorage.getItem("sf-lang")||((navigator.language||"").toLowerCase().indexOf("zh")===0?"zh-CN":"en");if(l==="zh")l="zh-CN";document.documentElement.setAttribute("data-lang",l);document.documentElement.lang=l;}})();</script>
+<script>(function(){{var q=new URLSearchParams(location.search).get("lang");var l=q||localStorage.getItem("sf-lang")||((navigator.language||"").toLowerCase().indexOf("zh")===0?"zh-CN":"en");if(l==="zh")l="zh-CN";document.documentElement.setAttribute("data-lang",l);document.documentElement.lang=l;document.documentElement.classList.add("js");}})();</script>
 </head>
 <body>
 <div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
@@ -342,7 +342,7 @@ def early_page(e, root):
 <ol class="steps">
 <li>{T("Find your server: search its Registry name on the", "找到你的服务器：在")} <a href="{root}mcp/">{T("MCP Transparency Score page", "MCP 透明度分页面")}</a>{T(".", "搜索它的 Registry 名称。")}</li>
 <li>{T("On the server's page, tap “Claim with GitHub” and sign in. Servers on their own domain add one DNS record instead.", "在服务器页面上点“用 GitHub 认领”并登录。用自己域名的服务，改为添加一条 DNS 记录。")}</li>
-<li>{T("It is checked on the spot. The gold mark and your Early Claim number appear right away.", "当场核验，金色标识和早期认领编号马上出现。")}</li>
+<li>{T("It is checked on the spot. When the server qualifies for Early Claim and places remain, the gold mark and its number appear.", "当场核验。符合早期认领条件且仍有名额时，页面显示金色标识和认领编号。")}</li>
 </ol>
 <p class="elig">{T("Who can get a place: servers listed in the official MCP Registry when the Transparency Score launched, one place per owner (a GitHub account or organisation, or a registered domain).", "谁能领：透明度分上线时已在官方 MCP Registry 中的服务器，每位所有者（GitHub 账号或组织，或一个注册域名）一个名额。")}</p>
 <p>{T("Prefer an agent? Copy the prompt under “Let your agent do it” on your server's page, or call the claim_server tool of the Synthfide MCP server. It finishes the claim and tells you the result.", "想交给智能体？复制服务器页面“让智能体来认领”里的提示，或调用 Synthfide MCP 服务器的 claim_server 工具。它会完成认领并告诉你结果。")}</p>'''

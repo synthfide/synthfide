@@ -159,8 +159,10 @@ def digest(day, reports, agg, week_ago):
     lines += [f"- {k}: {n}" for k, n in intents.most_common()] or ["- no tool calls counted"]
     lines += ["", "## 2. Where does it fail?", ""]
     lines += [f"- {t} → {o}: {n}" for (t, o), n in outcomes.most_common() if o in ("error", "not_found", "ambiguous")][:15] or ["- no failed calls"]
-    wrong = Counter(f"{r.get('server')} · {r.get('check') or 'general'}" for r in new if r["kind"] == "wrong_data")
+    wrong = Counter(f"{r.get('server') or 'agent ' + str(r.get('agent'))} · {r.get('check') or 'general'}" for r in new if r["kind"] == "wrong_data")
     lines += [f"- reported wrong: {k} ({n})" for k, n in wrong.most_common(10)]
+    lines += [f"- [wrong_data, {r.get('server') or 'agent ' + str(r.get('agent'))}, {r['source']}] {r['message'][:400]}"
+              for r in new if r["kind"] == "wrong_data" and r.get("message")][:20]
     for r in sorted((r for r in new if r["kind"] in ("broken", "missing", "confusing", "other", "idea") and r.get("message")), key=weight, reverse=True)[:20]:
         lines.append(f"- [{r['kind']}{'/' + r['impact'] if r.get('impact') else ''}, {r['source']}, ×{weight(r)}] {r['message'][:400]}")
     lines += ["", "## 3. How do they work around it?", ""]

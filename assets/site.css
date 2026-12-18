@@ -137,8 +137,10 @@ footer:not(.mfoot) .fblead{flex-basis:100%;color:var(--ink)}
 @media(max-width:860px){
   header{position:relative;flex-wrap:nowrap}
   header .right{width:auto;gap:8px}
-  .menu{display:inline-flex}
-  header nav{display:none}
+  .js .menu{display:inline-flex}
+  .js header nav{display:none}
+  html:not(.js) header{flex-wrap:wrap}
+  html:not(.js) header nav{display:flex;flex-wrap:wrap;gap:4px 14px;width:100%;order:3;border-radius:18px}
   header.open nav{display:flex;flex-direction:column;gap:2px;position:absolute;top:calc(100% - 8px);left:0;right:0;z-index:30;border-radius:18px;padding:8px;background:#FFFFFFF2;max-width:none;overflow:visible}
   header.open nav a{padding:13px 16px;font-size:16px;color:var(--ink);border-radius:12px}
 }

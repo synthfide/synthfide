@@ -47,7 +47,7 @@ Then ask your agent: *"Compare the transparency of these three MCP servers befor
 | Tool | What it does |
 |---|---|
 | `check_mcp` | One short answer before installing: pass anything you have (Registry name, `npx`/`uvx`/`docker` command, npm or PyPI package, GitHub URL, remote URL). Returns `scored`, `insufficient_evidence`, `unscored`, `ambiguous` or `not_found` (this lookup found no match; the summary says what was searched), the score and tier, up to three missing checks and one sentence for the user. While a server has no score yet, `pending_checks` lists the checks still to complete and `pending_note` says why (English and Chinese). Every server in the official Registry can be found, scored or not |
-| `get_mcp_transparency_score` | A server's score card image with tier and short summary, every check with its public evidence, what to improve, the README badge and how to claim the page. Accepts a Registry name or a search word |
+| `get_mcp_transparency_score` | A server's score card image with tier and short summary, every check with its public evidence, what to improve and how to claim the page. Accepts a Registry name or a search word |
 | `search_servers` | Find servers by what they do: words in the name, publisher, title or description. Best match first; the score does not decide the order |
 | `compare_servers` | 2 to 5 servers side by side on score, tier and each check |
 | `submit_feedback` | Tell Synthfide about something broken, missing or confusing, an idea, or what helped, in one sentence. Returns a reference and a status link; the result appears there when the report is settled. Sends only the text you write: never the conversation, files or keys. Leave it out with `npx -y synthfide-mcp --read-only` |

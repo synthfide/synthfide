@@ -206,16 +206,17 @@ aside .sharebtn{color:var(--ink)}
 /* tables on phones: each row becomes a small card, each value with its column name, nothing cut off */
 .rules .tl{display:none}
 @media(max-width:640px){
-  .rules,.rules tbody,.rules tr,.rules td{display:block;width:auto}
-  .rules{background:none;border-radius:0;overflow:visible;min-width:0}
-  .rules thead{display:none}
-  .rules tr{background:#FFFFFFD9;border:1px solid var(--line);border-radius:14px;padding:8px 14px;margin-bottom:10px}
-  .rules td{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:6px 0;border:0;text-align:right!important;white-space:normal!important;max-width:none}
-  .rules td:first-child{display:block;text-align:left!important;font-weight:600}
-  .rules td:first-child .tl{display:none}
-  .rules .tl{display:inline;flex:none;font:500 11.5px 'Geist Mono',monospace;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);text-align:left}
-  .rules td:empty{display:none}
-  .rscroll{overflow:visible}
+  html:not(.js) .rules{display:block;overflow-x:auto;max-width:100%}
+  .js .rules,.js .rules tbody,.js .rules tr,.js .rules td{display:block;width:auto}
+  .js .rules{background:none;border-radius:0;overflow:visible;min-width:0}
+  .js .rules thead{display:none}
+  .js .rules tr{background:#FFFFFFD9;border:1px solid var(--line);border-radius:14px;padding:8px 14px;margin-bottom:10px}
+  .js .rules td{display:flex;justify-content:space-between;align-items:baseline;gap:14px;padding:6px 0;border:0;text-align:right!important;white-space:normal!important;max-width:none}
+  .js .rules td:first-child{display:block;text-align:left!important;font-weight:600}
+  .js .rules td:first-child .tl{display:none}
+  .js .rules .tl{display:inline;flex:none;font:500 11.5px 'Geist Mono',monospace;text-transform:uppercase;letter-spacing:.05em;color:var(--mute);text-align:left}
+  .js .rules td:empty{display:none}
+  .js .rscroll{overflow:visible}
 }
 /* /mcp/: example servers, four of equal width, each with its tier medal */
 .examples{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:28px}

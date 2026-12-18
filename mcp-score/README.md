@@ -2,7 +2,7 @@
 
 [中文](README.zh.md)
 
-A free, public score for every server in the [official MCP Registry](https://registry.modelcontextprotocol.io), built from 12 checks anyone can verify. Servers found only in other directories (mcp.so, Docker MCP Registry, awesome-mcp-servers) are scored too, see below. Each server gets a page at `https://synthfide.com/mcp/s/<name>/` with its tier medal and a score card.
+A free, public score for every server in the [official MCP Registry](https://registry.modelcontextprotocol.io), built from 12 checks anyone can verify. Servers found only in other directories (mcp.so, Docker MCP Registry, awesome-mcp-servers) are scored too, see below. Each server gets a page at `https://synthfide.com/mcp/s/<name>/` and JSON data; scored servers also show a tier medal, and a score card where one has been made.
 
 The score measures public, verifiable project information. It is not a security audit, endorsement or guarantee of reliability.
 

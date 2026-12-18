@@ -231,7 +231,7 @@ function T(en,zh){{return '<span lang="en">'+en+'</span><span lang="zh-CN">'+zh+
 function show(){{var pages=Math.max(1,Math.ceil(hits.length/N));page=Math.min(page,pages-1);rows.forEach(function(r){{r.hidden=true}});hits.slice(page*N,page*N+N).forEach(function(r){{r.hidden=false}});
   var n=hits.length.toLocaleString("en-US"),from=hits.length?page*N+1:0,to=Math.min(hits.length,page*N+N);
   pg.innerHTML='<span>'+T(from+"–"+to+" of "+n,"第 "+from+"–"+to+" 个，共 "+n+" 个")+'</span><span class="pbtn"><button type="button" data-p="-1"'+(page?'':' disabled')+'>'+T("Previous","上一页")+'</button><button type="button" data-p="1"'+(page<pages-1?'':' disabled')+'>'+T("Next","下一页")+'</button></span>'}}
-pg.addEventListener("click",function(e){{var b=e.target.closest("[data-p]");if(!b||b.disabled)return;page+=+b.getAttribute("data-p");show();document.getElementById("alist").scrollIntoView({{block:"start"}})}});
+pg.addEventListener("click",function(e){{var b=e.target.closest("[data-p]");if(!b||b.disabled)return;var d=b.getAttribute("data-p");page+=+d;show();document.getElementById("alist").scrollIntoView({{block:"start"}});var nb=pg.querySelector('[data-p="'+d+'"]');if(nb&&nb.disabled)nb=pg.querySelector("[data-p]:not([disabled])");if(nb)nb.focus({{preventScroll:true}})}});
 document.getElementById("alist").classList.add("paged");
 q.addEventListener("input",function(){{var v=q.value.trim().toLowerCase();hits=v?rows.filter(function(r){{return r.getAttribute("data-q").indexOf(v)>=0}}):rows;page=0;show()}});show()}})();</script>'''
     return page("Agent identity and transparency · Synthfide", "Public identity, continuity and transparency profiles for A2A agents, and a one-call check before your agent connects or shares data.", body, root, SITE + "/agents/")

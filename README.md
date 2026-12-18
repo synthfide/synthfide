@@ -52,7 +52,7 @@ AI agents now pick and install MCP servers, and soon they will buy services from
 - **Public evidence only.** Every check links to the public record behind it: the MCP Registry, the source repository, the package registry or the service's own site.
 - **Fair to every project.** Stars, downloads and brand size never add points. Closed-source hosted servers have their own checks and can earn full marks.
 - **A number only with enough evidence.** A score is published once 80% of the applicable checks are complete. Checks that do not apply are left out of the total.
-- **A clear path to improve.** Each page lists the missing items and the points each one adds, with the tier medal and a score card to share.
+- **A clear path to improve.** Each page lists the missing items and the points each one adds, with the tier medal once the server is scored, and a score card to share where one has been made.
 - **Built for agents.** JSON data for every server and an MCP server (`synthfide-mcp`) that lets an agent search, compare and explain scores before it installs anything.
 
 ### The 12 checks (rules v1.1, 100 points)
@@ -85,7 +85,7 @@ Score = points earned ÷ points of completed, applicable checks × 100. Checks t
 | Bronze | 60–79 |
 | Starter | 0–59 |
 
-Every scored server also gets a shareable score card. With less than 80% of the checks complete there is no score and no tier yet; the card shows "Score pending". Score cards say: transparency only, not a security certification.
+Scored servers show a tier medal, and a shareable score card where one has been made. With less than 80% of the checks complete there is no score and no tier yet; the card shows "Score pending". Score cards say: transparency only, not a security certification.
 
 ## For AI agents: the MCP server
 
@@ -93,13 +93,13 @@ Every scored server also gets a shareable score card. With less than 80% of the 
 
 ## Roadmap
 
-- **Live:** MCP Transparency Score: a public page, tier medal, score card and JSON data for every server in the official MCP Registry.
+- **Live:** MCP Transparency Score: a public page and JSON data for every server in the official MCP Registry; scored servers also show a tier medal and score card.
 - **Planned:** Verified purchase reviews: reviews that count only after Synthfide independently verifies the payment with the payment provider.
 - **Planned:** Refund commitment history: a public record of refund commitments and whether each one was kept.
 
 ## Early Claim: 500 places
 
-The first 500 owners (GitHub accounts, organizations or domains) to claim an MCP server on Synthfide get an Early Claim label on that server's page and a place on the [First Projects](https://synthfide.com/mcp/early/) list while the claim stays active. One server per owner, and the server must be listed in the official MCP Registry before launch. Claims are verified in the daily scan and never change transparency scores, regular ranking or search order. Opens with the Transparency Score launch.
+The first 500 owners (GitHub accounts, organizations or domains) to claim an MCP server on Synthfide get a numbered Early Claim mark on that server's page and a place on the [Early Claim list](https://synthfide.com/mcp/early/) while the claim stays active. One server per owner, and the server must be listed in the official MCP Registry before launch. Claims are verified at once and never change transparency scores, regular ranking or search order. Opens with the Transparency Score launch.
 
 How to claim:
 

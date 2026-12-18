@@ -7,9 +7,9 @@
 - Every check links to its public evidence; stars, downloads and brand size never add points
 - Closed-source hosted servers have their own checks and can earn full marks
 - A score is published only when evidence coverage reaches 80%
-- Each server gets a page with its tier medal, a score card and JSON data; each page lists what to add and the points each item adds
+- Each server gets a page and JSON data; scored servers also show a tier medal; each page lists what to add and the points each item adds
 - Tiers: Diamond (100 for 30 days in a row), Platinum 98-100, Gold 90-97, Silver 80-89, Bronze 60-79, Starter 0-59; no score and no tier below 80% evidence coverage
-- Each scored server gets a shareable score card image
+- Scored servers show a shareable score card image where one has been made
 - The score measures public project information. It is not a security audit, endorsement or guarantee of reliability.
 
 ## URLs
@@ -30,7 +30,7 @@
 ## Early Claim (open now)
 - The first 500 owners (GitHub accounts, organizations or domains) to claim an MCP server get a numbered Early Claim mark on the server's page and a place on the Early Claim list (https://synthfide.com/mcp/early/) while the claim stays active; one server per owner; server must be in the official MCP Registry before launch
 - People: open the server's page on https://synthfide.com/mcp/ and tap "Claim with GitHub" (read-only sign-in); servers on their own domain add one DNS TXT record. Checked on the spot
-- Agents: call the claim_server tool (https://mcp.synthfide.com/mcp) with the Registry name; it returns ready-to-run steps (write .github/synthfide.json with git or gh, publish a one-time gist with gh, or add the DNS record). Do one, then claim_server with action "verify": the result and place number come back at once. Without MCP: GET https://mcp.synthfide.com/claim/start?name=<name>, then POST https://mcp.synthfide.com/claim/verify {"name","method","gist"}. Never send tokens or passwords
+- Agents: call the claim_server tool (https://mcp.synthfide.com/mcp) with the Registry name; it returns ready-to-run steps (write .github/synthfide.json with git or gh, publish a one-time gist with gh, or add the DNS record). Do one, then claim_server with action "verify" and the same method (plus the gist URL for a gist): the result comes back at once, with the Early Claim number when the server qualifies and places remain. Without MCP: GET https://mcp.synthfide.com/claim/start?name=<name>, then POST https://mcp.synthfide.com/claim/verify with JSON such as {"name":"io.github.owner/repo","method":"dns"} (method is file, dns or gist; for a gist add "gist":"<gist URL>"). Never send tokens or passwords
 - Forks do not count; claims are re-checked daily
 - Live count: https://mcp.synthfide.com/early
 - Claims never change transparency scores, regular ranking or search order
