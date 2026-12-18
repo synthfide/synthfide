@@ -15,6 +15,7 @@ export interface AgentProfile {
   reliability?: { reachable?: boolean; availability_30d?: number | null };
   reputation?: { status?: string; verified_payments?: number | null };
   payees?: string[] | null;
+  endpoints?: unknown; endpoints_hidden?: unknown; key?: string | null; url_hash?: string | null;
   usage_30d?: Record<string, unknown> | null; // shown beside the facts; never read by assess()
 }
 export interface CheckInput { action?: Action; expected_payee?: string; network?: string }
@@ -73,6 +74,12 @@ function cardPath(cardUrl: string): { host: string; raw: string } | null {
   if (!HOST_RE.test(host) || authority.toLowerCase().replace(/:0*(443)?$/, "").replace(/\.$/, "") !== host) return null; // the URL parser must read the host we see (":443" is the default port)
   const raw = canonPath(path || rest.endsWith("/") ? "/" + path : "");
   return raw === null ? null : { host, raw };
+}
+
+/** https://host + canonical path of a card URL (agents/reach.py canonical), or null. */
+export function canonicalCard(cardUrl: string): string | null {
+  const c = cardPath(cardUrl);
+  return c ? `https://${c.host}${c.raw}` : null;
 }
 
 /** Profile id of the card at this URL: exactly the rule in agents/agent_card.py agent_id (shared cases in agents/tests/id_vectors.json). */

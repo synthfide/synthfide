@@ -1,0 +1,58 @@
+// The agent check shared by the check_agent tool and GET /agent: which profile, the decision, and how to reach it.
+// check_agent 工具和 GET /agent 共用：找到档案、给出结论、返回怎么联系它。
+import { createHash } from "node:crypto";
+import { assess, canonicalCard, lookupId, REASON_TEXT, safeName, sameCard, type Action, type AgentProfile, type Status } from "./agents.js";
+import { CODE_RE, connectPrompt, reachOf } from "./reach.js";
+import type { Lang } from "./data.js";
+
+export interface AgentReader { agent(id: string): Promise<AgentProfile | null>; agentKey(code: string): Promise<string | null> }
+export interface AgentQuery { agent: string; action?: Action; expected_payee?: string; network?: string }
+
+const HIDDEN = /^(?:[a-z0-9.-]+ )?\(address hidden [0-9a-f]{16}\)$/;
+const sha = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
+
+export const CARD_GONE: [string, string] = ["This lookup code names a card that is no longer at its address: look the agent up again by its website.", "这个查询码对应的名片已不在原地址：请用它的网站重新查询。"];
+
+/** The profile a query names, or why none: a lookup code is checked against the full hash of the card it was made for. */
+export async function findAgent(c: AgentReader, agent: string): Promise<{ id: string | null; p: AgentProfile | null; gone: boolean } | null> {
+  const s = agent.trim(), code = CODE_RE.exec(s)?.[1]?.toLowerCase();
+  if (code) {
+    const id = await c.agentKey(code);
+    const p = id ? await c.agent(id) : null;
+    if (p && !(typeof p.url_hash === "string" && p.url_hash.startsWith(code))) return { id, p: null, gone: true };
+    return { id, p, gone: false };
+  }
+  const id = lookupId(s);
+  if (!id) return null;
+  let p = await c.agent(id);
+  if (p) {
+    const url = /^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : "https://" + s, canon = canonicalCard(url);
+    // a card whose address is not shown is matched by the hash of the address that was given
+    const same = HIDDEN.test(p.url) ? !!canon && typeof p.url_hash === "string" && sha(canon) === p.url_hash : sameCard(s, p.url);
+    if (!same) p = null; // a profile for another card URL with the same id is never used
+  }
+  return { id, p, gone: false };
+}
+
+/** Everything the tool and the HTTP endpoint return, in both languages' text. */
+export function agentResult(found: { id: string | null; p: AgentProfile | null; gone: boolean }, q: AgentQuery, l: Lang, disclaimer: string, now = Date.now()) {
+  const { p } = found;
+  const r = found.gone ? { status: "unknown" as Status, reasons: ["CARD_GONE"], facts: [] as string[] } : assess(p, q, now);
+  const i = l === "zh" ? 1 : 0;
+  const why = r.reasons.map((k) => (k === "CARD_GONE" ? CARD_GONE[i] : REASON_TEXT[k]?.[i] ?? k));
+  const reach = reachOf(p, r.status, r.reasons.includes("DATA_STALE"));
+  const prompt = reach?.items.length && typeof p?.key === "string" ? connectPrompt(p.key) : null;
+  const data = {
+    status: r.status, reasons: r.reasons, facts: r.facts, agent: p ? {
+      id: p.id, name: p.name ?? null, card: p.url, provider: p.provider ?? null, checked_at: p.checked_at ?? null,
+      transparency_score: p.transparency?.score ?? null, identity: p.identity ?? null, continuity: p.continuity ?? null,
+      reliability: p.reliability ?? null, reputation: p.reputation ?? null, domain_payees: p.payees ?? null, usage_30d: p.usage_30d ?? null,
+      lookup_code: typeof p.key === "string" ? `synthfide:${p.key}` : null,
+    } : null, reach, connect_prompt: prompt ? prompt[l] : null,
+    profile: p?.page ?? null, looked_up: found.id, disclaimer,
+  };
+  const who = (l === "zh" ? "智能体：" : "Agent: ") + (safeName(p?.name) || found.id || q.agent);
+  const page = p?.page ?? (l === "zh" ? "验证你的智能体：https://synthfide.com/agents/verify/" : "Verify an agent: https://synthfide.com/agents/verify/");
+  const ways = reach?.items.length ? [(l === "zh" ? "联系地址：" : "Contact addresses: ") + reach.items.map((x) => x.url).join(", ")] : [];
+  return { data, text: [`status: ${r.status}`, who, ...why.map((w) => "- " + w), ...ways, page, disclaimer].join("\n"), subject: p ? `agent:${p.id}` : undefined };
+}

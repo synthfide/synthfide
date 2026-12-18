@@ -67,6 +67,16 @@ class Reach(unittest.TestCase):
             json.dump(want, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=0)
         self.assertEqual(json.load(open(path, encoding="utf-8")), want)
 
+    def test_canonical_vectors_file_is_current(self):
+        """The full hash of the canonical card URL, which the live check compares (mcp-server/test/reach.test.ts)."""
+        sys.path.insert(1, HERE)
+        from test_invariants import random_urls as id_urls
+        want = [[u, R.url_hash(u), R.lookup_code(u)] for u in id_urls(3000)[::3]]
+        path = os.path.join(HERE, "canon_vectors.json")
+        if os.environ.get("WRITE_VECTORS"):
+            json.dump(want, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=0)
+        self.assertEqual(json.load(open(path, encoding="utf-8")), want)
+
     def test_hide_is_idempotent_and_keeps_safe(self):
         for u in random_urls(2000):
             h = R.hide(u)

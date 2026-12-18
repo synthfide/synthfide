@@ -167,6 +167,17 @@ export class ScoreClient {
     } catch (e) { if (e instanceof NotFound) return null; throw e; }
   }
 
+  /** The profile id a lookup code (16 hex digits) stands for, or null when no profile carries it. */
+  async agentKey(code: string): Promise<string | null> {
+    if (!/^[0-9a-f]{16}$/.test(code)) return null;
+    try {
+      return await this.get(`${this.agentsBase}/api/k/${code}.json`, "json", (r) => {
+        if (!r || typeof r !== "object" || typeof r.id !== "string") throw new Error("lookup code data unreadable");
+        return r.id as string;
+      });
+    } catch (e) { if (e instanceof NotFound) return null; throw e; }
+  }
+
   /** A server's report. The JSON must be about the server that was asked for. */
   report(name: string): Promise<Report> {
     const want = name.trim();

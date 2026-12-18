@@ -79,7 +79,7 @@ def contact(card, card_url, registrable):
     left out and why, the lookup code a copied note carries and the full hash it is checked against."""
     r = R.reach(card, card_url, registrable)
     return {"endpoints": r["items"], "endpoints_hidden": r["hidden"],
-            "key": R.lookup_code(card_url), "url_hash": R.url_hash(card_url) if R.lookup_code(card_url) else None}
+            "key": R.lookup_code(card_url), "url_hash": R.url_hash(card_url)}
 
 
 def profile(sig, ctx, registrable, last=None, today=None, removed=None):
@@ -470,6 +470,8 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, out
             print("skipped page", p["id"], type(e).__name__, file=sys.stderr)
             continue
         write(os.path.join(base, "api", p["id"] + ".json"), data)
+        if p.get("key"):  # a copied note names the card by this code: the code leads to the profile, nothing else
+            write(os.path.join(base, "api", "k", p["key"] + ".json"), json.dumps({"id": p["id"]}))
         write(os.path.join(base, "a", p["id"], "index.html"), html)
         done.append(p)
     profiles = done

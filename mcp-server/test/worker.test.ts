@@ -9,7 +9,7 @@ const seen: unknown[] = [];
 let noLookup = false; // as before the lookup files are published
 vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
   seen.push((init as any)?.cf);
-  const p = new URL(url).pathname.replace(/^\/mcp\//, "");
+  const p = new URL(url).pathname.replace(/^\/(mcp\/)?/, "");
   const m = /^\/?(?:api|data)\/(find|words)\/([0-9a-f]{3})\.json$/.exec(p);
   if (m && noLookup) return new Response("", { status: 404 });
   if (m) return Response.json(SMALL[m[1]][m[2]] ?? (m[1] === "find" ? { k: {}, s: {} } : {}));
@@ -55,6 +55,18 @@ describe("plain HTTP", () => {
     const r = await handle(new Request(`${H}/check?target=${encodeURIComponent("npx -y @alice/pg")}`));
     expect(r.status).toBe(200);
     expect(await r.json()).toMatchObject({ status: "unscored", name: "io.github.alice/pg" });
+  });
+  it("GET /agent finds an agent by website or lookup code", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-17T12:00:00Z"), toFake: ["Date"] });
+    try {
+      const a = await (await handle(new Request(`${H}/agent?agent=agent.example.com`))).json();
+      expect(a.reach.items.map((x: any) => x.url)).toEqual(["https://agent.example.com/a2a"]);
+      const b = await (await handle(new Request(`${H}/agent?agent=${encodeURIComponent(a.agent.lookup_code)}&lang=zh`))).json();
+      expect([b.agent.id, b.connect_prompt.includes(a.agent.lookup_code)]).toEqual(["agent.example.com", true]);
+      expect((await (await handle(new Request(`${H}/agent?agent=nothing.example.org`))).json()).reasons).toEqual(["NOT_FOUND"]);
+      expect((await handle(new Request(`${H}/agent`))).status).toBe(400);
+      expect((await handle(new Request(`${H}/agent?agent=a.com&action=steal`))).status).toBe(400);
+    } finally { vi.useRealTimers(); }
   });
   it("GET /search ranks by match, not by score", async () => {
     expect((await (await handle(new Request(`${H}/search?q=postgres%20database`))).json()).results[0].name).toBe("io.github.alice/pg");

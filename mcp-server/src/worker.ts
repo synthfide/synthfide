@@ -5,7 +5,9 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { NotFound, ScoreClient } from "./data.js";
 import { createServer } from "./server.js";
-import { checkResult, locateTarget, serverSubject, SERVER_VERSION, withTicket } from "./tools.js";
+import { AGENT_DISCLAIMER, checkResult, locateTarget, serverSubject, SERVER_VERSION, withTicket } from "./tools.js";
+import { agentResult, findAgent } from "./agentcheck.js";
+import { payeeKey } from "./agents.js";
 import { d1Store, issue, network, record, type D1, type Input as OutcomeInput, type Keys } from "./outcome.js";
 import { trimWs } from "./lookup.js";
 import { check as delegationCheck, ERRORS as DELEGATION_ERRORS, rescan, type Deps as DelegationDeps, type ErrorCode } from "./delegation.js";
@@ -291,6 +293,20 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       const st = out.status === "not_found" || out.status === "ambiguous" || out.status === "unscored" ? out.status : "ok";
       count({ tool: "http_check", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: st, ms: Date.now() - t0 });
       use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_check", st);
+      return json(out);
+    }
+    if (path === "/agent") {
+      const p = url.searchParams, agent = trimWs(p.get("agent") ?? "");
+      const action = p.get("action") ?? undefined, expected_payee = p.get("expected_payee") ?? undefined, network = p.get("network") ?? undefined;
+      if (agent.length < 3 || agent.length > 500) return json({ error: "agent is required: its website, Agent Card URL or a synthfide: lookup code (3 to 500 characters)" }, 400);
+      if (action !== undefined && !["connect", "share_data", "pay"].includes(action)) return json({ error: "action is connect, share_data or pay" }, 400);
+      if (expected_payee && network && !payeeKey(network, expected_payee)) return json({ error: "invalid payee or network: use a CAIP-2 network (e.g. eip155:8453)" }, 400);
+      const t0 = Date.now(), found = await findAgent(scores(env), agent);
+      if (!found) return json({ error: "give a website, a synthfide: lookup code, or an https Agent Card URL on port 443 without a query" }, 400);
+      const r = agentResult(found, { agent, action: action as "connect" | "share_data" | "pay" | undefined, expected_payee, network }, lang, AGENT_DISCLAIMER[lang]);
+      const out = (await withTicket({ content: [], structuredContent: r.data as Record<string, unknown> }, r.subject, ticketer(env), lang)).structuredContent;
+      count({ tool: "http_agent", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: found.p ? "ok" : "not_found", ms: Date.now() - t0 });
+      use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_agent", found.p ? "ok" : "not_found");
       return json(out);
     }
     if (path === "/delegation") {

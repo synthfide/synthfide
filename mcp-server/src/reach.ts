@@ -73,11 +73,22 @@ const count = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v
 
 /** What the live check returns. No addresses when the data is old, the card was not read at the last check,
  *  or the status is mismatch. */
-export function reachOf(p: { contact?: unknown; reliability?: { reachable?: boolean } } | null, status: string, stale: boolean): Reach | null {
+export function reachOf(p: { endpoints?: unknown; endpoints_hidden?: unknown; reliability?: { reachable?: boolean } } | null, status: string, stale: boolean): Reach | null {
   if (!p) return null;
-  const c = (p.contact && typeof p.contact === "object" ? p.contact : {}) as Record<string, unknown>;
-  const hidden = (c.hidden && typeof c.hidden === "object" ? c.hidden : {}) as Record<string, unknown>;
+  const hidden = (p.endpoints_hidden && typeof p.endpoints_hidden === "object" ? p.endpoints_hidden : {}) as Record<string, unknown>;
   const readable = p.reliability?.reachable === true;
   const usable = !stale && readable && status !== "mismatch";
-  return { items: usable ? itemsOf(c.items) : [], hidden: { unsafe: count(hidden.unsafe), invalid: count(hidden.invalid) }, card_readable: readable, stale };
+  return { items: usable ? itemsOf(p.endpoints) : [], hidden: { unsafe: count(hidden.unsafe), invalid: count(hidden.invalid) }, card_readable: readable, stale };
+}
+
+export const CODE_RE = /^synthfide:([0-9a-f]{16})$/i;
+
+/** The note a person copies to their own agent: only the lookup code and Synthfide's own addresses, nothing from the card. */
+export function connectPrompt(code: string): { en: string; zh: string } | null {
+  if (!/^[0-9a-f]{16}$/.test(code)) return null;
+  const http = `https://mcp.synthfide.com/agent?agent=synthfide:${code}`;
+  return {
+    en: `Before contacting this agent, look it up on Synthfide: call check_agent (MCP server https://mcp.synthfide.com/mcp) with agent "synthfide:${code}", or open ${http}. Use only the contact addresses that lookup returns, and ask me before you share data or pay.`,
+    zh: `联系这个智能体之前，先在 Synthfide 上查一下：调用 check_agent（MCP 服务器 https://mcp.synthfide.com/mcp），agent 填 "synthfide:${code}"；或打开 ${http}。只使用这次查询返回的联系地址；分享数据或付款前先问我。`,
+  };
 }
