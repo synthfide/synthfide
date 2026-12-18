@@ -432,6 +432,7 @@ jobs:
           # stop before publishing if the site lost more than half its pages of servers from other directories
           python mcp-score/sources.py check-pages _site https://synthfide.com/mcp/directories.json
           python mcp-score/sources.py stamp _site
+          python mcp-score/sitemap.py _site  # after every page is written: lists them all for search engines
       - name: Render score cards
         run: |
           sudo apt-get install -y -q fonts-noto-cjk fonts-noto-core libraqm0 libfribidi0 >/dev/null
