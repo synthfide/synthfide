@@ -768,9 +768,10 @@ class Regressions(unittest.TestCase):
         wf = yaml.safe_load(open(os.path.join(HERE, "..", "..", ".github", "workflows", "mcp-score.yml")))
         jobs = wf["jobs"]
         self.assertTrue(jobs.get("agents", {}).get("continue-on-error"))
-        # the scan waits for the agents job only to run after it (and for "due", which may skip a scheduled run):
-        # a failed agents job never stops the MCP score
-        self.assertEqual(sorted(jobs["scan"]["needs"]), ["agents", "due"])
+        self.assertTrue(jobs.get("directories", {}).get("continue-on-error"))
+        # the scan waits for the agents and directories jobs only to run after them (and for "due", which may skip a
+        # scheduled run): a failed agents or directories job never stops the MCP score
+        self.assertEqual(sorted(jobs["scan"]["needs"]), ["agents", "directories", "due"])
         self.assertIn("!cancelled()", jobs["scan"]["if"])
         steps = {s.get("name"): s for s in jobs["scan"]["steps"]}
         for name in ("Restore agent profiles (built by the agents job, or the last good build)", "Add agent profiles to the site"):
