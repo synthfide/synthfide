@@ -144,6 +144,49 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: python mcp-score/outcomes.py prune
+      - name: Record delegation statements
+        # The day's domains with a valid "delegates" list and the changes detected that day (D1), hash-chained in a
+        # copy of the ledger; published to mcp-data only once it verifies and is signed, as the usage reports above.
+        id: delegations
+        if: env.QUICK != 'true' && env.DRY != 'true'
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -eo pipefail
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then echo "no Cloudflare secrets: delegation statements not read"; exit 0; fi
+          git fetch -q origin mcp-data
+          git worktree add -q --detach _ledger_g FETCH_HEAD
+          if [ -d _ledger_g/delegations/history ]; then cp -a _ledger_g/delegations/history _g_work; else mkdir -p _g_work; fi
+          python mcp-score/delegations.py _g_work >> "$GITHUB_STEP_SUMMARY"
+          python mcp-score/delegations.py verify _g_work
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - name: Sign the day's delegation chain (public Sigstore transparency log), before it is published
+        id: delegations_signed
+        if: steps.delegations.outputs.ready == 'true'
+        continue-on-error: true
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: _g_work/manifest.jsonl
+      - name: Publish the signed delegation day to mcp-data
+        id: delegations_pushed
+        if: steps.delegations.outputs.ready == 'true' && steps.delegations_signed.outcome == 'success'
+        continue-on-error: true
+        run: |
+          set -eo pipefail
+          mkdir -p _ledger_g/delegations && rm -rf _ledger_g/delegations/history && cp -a _g_work _ledger_g/delegations/history
+          cd _ledger_g
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git fetch -q origin mcp-data && git merge -q --ff-only FETCH_HEAD  # mcp-data may have moved since this copy was made
+          git add delegations
+          git diff --cached --quiet || git commit -qm "Delegation statements $(date -u +%F)"
+          git push -q origin HEAD:mcp-data
+      - name: Report a delegation day that was not published
+        # the site build goes on; the next run starts again from the last published day, so no day is skipped
+        if: steps.delegations.outcome == 'failure' || steps.delegations_signed.outcome == 'failure' || steps.delegations_pushed.outcome == 'failure'
+        run: echo "::error::The delegation ledger was not published today; the next run fills in every missing day."
       - name: Restore agent signals
         uses: actions/cache/restore@v4
         with:

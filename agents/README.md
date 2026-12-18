@@ -63,6 +63,30 @@ check_agent { agent: "example.com", action: "pay", expected_payee: "0x...", netw
 | `mismatch` | The payee you were given, on the network you gave, is not among the payout addresses declared by the agent's domain |
 | `unknown` | No profile for that exact card URL or domain, or no check in the last 3 days |
 
+## Delegation statements
+
+When an AI agent says it acts for a company, check what the company's own domain publicly lists: [synthfide.com/agents/delegation](https://synthfide.com/agents/delegation/), the `check_delegation_statement` tool on the remote endpoint, or
+
+```
+GET https://mcp.synthfide.com/delegation?principal=example.com&agent=<Agent Card URL>&action=purchase
+```
+
+| Status | Meaning |
+|---|---|
+| `declared` | `https://<principal>/.well-known/synthfide.json` lists the agent under `delegates` (with the action, when one is given), not expired |
+| `not_declared` | The list does not include the agent or action, the listing has expired, the file has no `delegates` list, or there is no file (`reason` says which) |
+| `unknown` | The domain could not be read, or its file is not valid |
+
+Each answer also gives `first_observed_at`, the last `change` Synthfide detected (`first_observed`, `added`, `modified`, `removed`, `restored`, with the observation before it), `monitoring_status` and `evidence`. It always says `request_identity_verified: false` and `authorization_verified: false`: this is a public, one-sided statement by the domain. Use the domain you already know for the company, never one the requester gives you.
+
+A company lists its agents in the same file it uses for claims:
+
+```json
+{"delegates": [{"agent": "https://agents.vendor.com/.well-known/agent-card.json", "declared_actions": ["quote", "purchase"], "expires_at": "2027-07-01T00:00:00Z"}]}
+```
+
+Domains with a valid list are re-read about once a day; every day's lists and changes are hash-chained, signed and published on the `mcp-data` branch (`delegations/history`).
+
 ## Where cards are found
 
 The hosts in official MCP Registry entries (remote endpoints, websites, domain namespaces) and their registrable domains, plus [seeds.txt](seeds.txt) (add yours by pull request). The scan reads public metadata over HTTPS only: no A2A calls, no tasks, no payments. Hosts with a card are checked daily, others weekly.

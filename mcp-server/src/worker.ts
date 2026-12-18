@@ -8,13 +8,15 @@ import { createServer } from "./server.js";
 import { checkResult, locateTarget, serverSubject, SERVER_VERSION, withTicket } from "./tools.js";
 import { d1Store, issue, network, record, type D1, type Input as OutcomeInput, type Keys } from "./outcome.js";
 import { trimWs } from "./lookup.js";
+import { check as delegationCheck, ERRORS as DELEGATION_ERRORS, rescan, type Deps as DelegationDeps, type ErrorCode } from "./delegation.js";
+import type { DB } from "./claim.js";
 import { claimRoutes, deps as claimDeps, type ClaimEnv } from "./claimhttp.js";
 import { start as claimStart, verifyClaim } from "./claim.js";
 import { INTENTS, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
 type Env = { SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: Limiter; FEEDBACK_LIMITER?: Limiter; FEEDBACK?: Store;
-  OUTCOMES?: D1; OUTCOME_LIMITER?: Limiter; OUTCOME_SECRET?: string; OUTCOME_SECRET_PREVIOUS?: string; OUTCOME_SOURCE_SECRET?: string } & ClaimEnv;
+  OUTCOMES?: D1; OUTCOME_LIMITER?: Limiter; OUTCOME_SECRET?: string; OUTCOME_SECRET_PREVIOUS?: string; OUTCOME_SOURCE_SECRET?: string; DELEGATION_LIMITER?: Limiter } & ClaimEnv;
 type Ctx = { waitUntil: (p: Promise<unknown>) => void };
 const LOOKUP = "https://lookup.assets/data"; // read from this Worker's own static assets (published as /data/...)
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, mcp-session-id, mcp-protocol-version, authorization", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS", "access-control-expose-headers": "mcp-session-id" };
@@ -40,6 +42,17 @@ function scores(env: Env) {
   return (client ??= new ScoreClient(env.SYNTHFIDE_API_BASE || undefined, get, undefined, env.ASSETS ? LOOKUP : undefined));
 }
 
+// Delegation statements live in the same D1 database as usage reports and claims (schema.sql).
+const delegationDeps = (env: Env): DelegationDeps | null => (env.OUTCOMES ? { db: env.OUTCOMES as unknown as DB, fetch: (u, i) => fetch(u, i) } : null);
+async function delegation(env: Env, from: Origin, principal: string, agent: string, action?: string | null): Promise<Awaited<ReturnType<typeof delegationCheck>> | { error: ErrorCode; status: number }> {
+  const d = delegationDeps(env);
+  if (!d || !env.DELEGATION_LIMITER) return { error: "unavailable", status: 503 };
+  const ok = await env.DELEGATION_LIMITER.limit({ key: from.net }).then((r) => r.success, () => false); // fails closed: each call may read another site
+  if (!ok) return { error: "too_many", status: 429 };
+  return delegationCheck(d, principal, agent, action);
+}
+const refused = (code: ErrorCode, status: number) => json({ error: code, message: DELEGATION_ERRORS[code] }, status);
+
 // no-store: an answer echoes the (redacted) query, which no shared cache should keep
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...CORS } });
 const MAX_BODY = 64_000;
@@ -52,6 +65,7 @@ function about(origin: string) {
     search: `${origin}/search?q=<words>&limit=10`,
     data: `${origin}/data/find/<shard>.json, ${origin}/data/words/<shard>.json (static lookup files)`,
     docs: SITE, npm: "synthfide-mcp",
+    delegation: `${origin}/delegation?principal=<the company's domain you already know>&agent=<Agent Card URL>&action=<optional action>: whether the domain publicly lists that agent (a public statement, not an authorization)`,
     outcome: `POST ${origin}/outcome with JSON {"ticket": "<report.ticket from /check or check_mcp>", "outcome": "worked|partly|failed", "stage": "install|connect|auth|call|result", "problem": "..."}, after you have used the server or agent`,
     feedback: `POST ${origin}/feedback with JSON {"message": "...", "kind": "broken|missing|confusing|idea|helpful|other"}; status: ${origin}/feedback/status?ref=<ref>`,
     note: "Free, no sign-up. Lookups are read-only; /feedback and the submit_feedback tool accept optional product feedback. The score measures public, verifiable project information; it is not a security audit.",
@@ -183,6 +197,11 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
           },
         } } : {}),
         ticket: ticketer(env),
+        ...(delegationDeps(env) ? { delegation: async (pr: string, ag: string, ac?: string) => {
+          const r = await delegation(env, from, pr, ag, ac);
+          if ("status" in r && typeof r.status === "number") throw new Error(r.error); // the tool turns the code into the caller's language
+          return r as Awaited<ReturnType<typeof delegationCheck>>;
+        } } : {}),
         ...(env.OUTCOMES && keysOf(env) ? { outcome: async (i: OutcomeInput) => {
           const r = await takeOutcome(env, from, i);
           if (!r.ok) throw new Error(r.error);
@@ -211,6 +230,15 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       count({ tool: "http_check", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: st, ms: Date.now() - t0 });
       return json(out);
     }
+    if (path === "/delegation") {
+      const p = url.searchParams;
+      // the agent's card URL is accepted as agent or as agent_card_url (the MCP argument and answer field), once
+      const agents = [...p.getAll("agent"), ...p.getAll("agent_card_url")];
+      if (agents.length > 1 || ["principal", "action"].some((k) => p.getAll(k).length > 1)) return refused("repeated", 400);
+      const r = await delegation(env, from, p.get("principal") ?? "", agents[0] ?? "", p.get("action"));
+      if ("status" in r && typeof r.status === "number") return refused(r.error as ErrorCode, r.status);
+      return json(r, "error" in r ? 400 : 200);
+    }
     if (path === "/search") {
       const q = (url.searchParams.get("q") ?? "").trim(), limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit")) || 10));
       if (!q || q.length > 200) return json({ error: "q is required (1 to 200 characters)" }, 400);
@@ -229,4 +257,8 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
 
 const intentOf = (url: URL) => { const i = url.searchParams.get("intent"); return i && (INTENTS as readonly string[]).includes(i) ? i : undefined; };
 
-export default { fetch: (req: Request, env: Env, ctx: Ctx) => handle(req, env, ctx) };
+export async function scheduled(env: Env): Promise<number> {
+  const d = delegationDeps(env);
+  return d ? rescan(d) : 0; // monitored domains re-read about once a day, a batch an hour
+}
+export default { fetch: (req: Request, env: Env, ctx: Ctx) => handle(req, env, ctx), scheduled: (_e: unknown, env: Env, ctx: Ctx) => ctx.waitUntil(scheduled(env)) };

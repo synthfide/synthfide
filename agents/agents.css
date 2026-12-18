@@ -31,3 +31,10 @@ h1,.card,.card *,#alist td:first-child,#alist td:first-child a,.rules td{overflo
 .asug .none{padding:9px 12px;color:var(--mute)}
 /* sections follow each other closely; no empty band between the prompt card and the list */
 main>section.mhero{padding-bottom:24px}
+.delegform{display:grid;gap:12px;max-width:640px;margin-bottom:18px}
+.delegform label{display:grid;gap:6px;font-size:14px}
+.delegform input{font:14px 'Geist Mono',monospace;padding:10px 12px;border:1px solid #CBD5E1;border-radius:10px;background:#fff}
+.delegform .btn{justify-self:start}
+.delegres{max-width:760px;margin-bottom:18px;border-left:4px solid #94A3B8}
+.delegres.declared{border-left-color:#3B82F6}.delegres.not_declared{border-left-color:#64748B}.delegres.unknown{border-left-color:#CBD5E1}
+.delegres p{margin:6px 0;font-size:14px;line-height:1.6;overflow-wrap:anywhere}
