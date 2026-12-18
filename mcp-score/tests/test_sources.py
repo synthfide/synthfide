@@ -366,8 +366,13 @@ class McpSo(unittest.TestCase):
         bob = 'repoUrl:"https://github.com/bob/thing"'
         nested = '{i:"#servers#alice-server",u:1,s:"success",l:{server:{slug:"alice-server",' + bob + '}}}'
         example = '<pre>$_TSR.router=($R=>{matches:[' + nested + ']})($R["tsr"])</pre>'
+        router = '$_TSR.router=($R=>$R[0]={matches:[' + nested + ']})($R["tsr"])'
+        # the page names no repository: read, nothing to add
+        for body in (page("repoUrl:null," + quoted), page('repoUrl:""'), example + page("repoUrl:null")):
+            self.assertEqual(X.page_repo(body, "alice-server"), (True, None), body)
+        # the page's data is not as expected: not read now, tried again another day
         for body in (
-                page(quoted), page("repoUrl:null," + quoted),  # quoted examples only
+                page(quoted),  # quoted examples only, no field of its own
                 page("tools:[]", extra='related:$R[29]=[{slug:"bob-server",' + bob + '}],'),  # another server's field
                 page("tools:[]", extra='related:[{server:{id:"2",slug:"alice-server",' + bob + '}}],'),
                 page("tools:[]", extra='observer:{id:"2",slug:"alice-server",' + bob + '},'),
@@ -378,21 +383,31 @@ class McpSo(unittest.TestCase):
                 data(match(real), match("repoUrl:null")),  # two matches for the page
                 data(match(real), match("repoUrl:null").replace("{i:", '{"i":')),
                 data(match(real), match('repoUrl:"x"+"y"').replace("{i:", "{i: ")),
+                data(match(real), match("repoUrl:null").replace("#servers#alice-server", "#servers#alice-\\u0073erver")),
                 data(match(real) + " && null"),  # not a plain list element
+                data(match(real), tail=')($R["tsr"]) && null'),  # something done with the router's value
+                data(match(real), tail=')($R["tsr"])x'),
+                page(real).replace("$_TSR.router=", "x=1,$_TSR.router="),  # not the start of a statement
                 page(real + "," + bob), page(real + ",repoUrl:null"), page("repoUrl:null," + real),  # two fields
                 page(real + ", repoUrl:null"), page(real + ',"repoUrl":null'), page(real + ',"repo\\u0055rl":null'),
+                page("repoUrl:false"), page("repoUrl:123"), page("repoUrl:undefined"), page("repoUrl:$R[12]"),
                 page('repoUrl:"https://github.com/bob/thing"+"-v2"'),  # not a plain string
-                page('repoUrl:"https://github.com/bob/thing\\"/../../alice/other"'),  # an escaped quote in the value
+                page('repoUrl:"https://github.com/bob/thing\\"/../../alice/other"'),  # an escape in the value
+                page(real, slug="alice-\\u0073erver"),
                 page(real + ",x:foo()"),  # a call: not the literal syntax
                 page(real)[:-60] + "</script>",  # the state never closes
                 page(real + ",tools:[}"),  # brackets that do not match
-                data(match(real), tail=")($R)"), data(match(real), tail=")($R['tsr']);x()"),  # not the router's call
+                data(match(real), tail=")($R)"),  # not the router's call
                 page(real) + page(real),  # the router state written twice
-                example + page("repoUrl:null"),  # an example outside the data script
-                data('{i:"x",l:{s:"$_TSR.router=($R=>{matches:[' + nested.replace('"', '\\"') + ']})($R[\\"tsr\\"])"}}'),
+                '<script data-tsr-stream-part="">/* ' + router + ' */</script>',  # only in a comment
+                '<script data-tsr-stream-part="">// ' + router + '\n</script>',
+                example,  # an example outside the data script
+                data('{i:"x",l:{s:"' + router.replace('"', '\\"') + '"}}'),  # written inside a string
                 real):  # no data script at all
-            self.assertIsNone(X.repo_field(body, "alice-server"), body)
-        self.assertEqual(X.page_repo(data(match(real) + " && null"), "alice-server"), (False, None))  # read again later
+            self.assertEqual(X.page_repo(body, "alice-server"), (False, None), body)
+        # a comment where a statement starts is only space
+        self.assertEqual(X.page_repo('<script data-tsr-stream-part="">x=1;/* c */ ' + router + ';y()</script>',
+                                     "alice-server"), (True, "https://github.com/bob/thing"))
 
     def test_docker_project_is_read_whole(self):
         def tar(yaml):

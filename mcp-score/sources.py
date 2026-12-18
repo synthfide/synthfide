@@ -96,7 +96,8 @@ LOC = re.compile(r"<url>\s*<loc>([^<]+)</loc>(?:\s*<lastmod>([^<]+)</lastmod>)?"
 # ({i:"...#servers#<page slug>",l:{server:{slug:"<page slug>",repoUrl:"...",...}}}). Anything else: page not read.
 TSR_SCRIPT = re.compile(r"<script data-tsr-stream-part[^>]*>(.*?)</script>", re.S)
 ROUTER = "$_TSR.router=($R=>"
-CODE = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|`(?:[^`\\]|\\.)*`|\$_TSR\.router=\(\$R=>')
+# strings and comments (skipped), statement ends, or the router assignment
+CODE = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|`(?:[^`\\]|\\.)*`|//[^\n]*|/\*.*?\*/|;|\$_TSR\.router=\(\$R=>', re.S)
 STOP = "stop"  # the site asked us to slow down or refused: stop for today
 
 
@@ -150,6 +151,7 @@ def mcpso_page(url, deadline=None):
 
 
 _WS = re.compile(r"\s*")
+_SPACE = re.compile(r"(?:\s+|//[^\n]*|/\*.*?\*/)*", re.S)  # space and comments
 _REF = re.compile(r"\$R\[\d+\]")
 _KEY = re.compile(r"[A-Za-z_$][\w$]*")
 _STR = re.compile(r'"((?:[^"\\]|\\.)*)"')
@@ -161,9 +163,13 @@ class _Bad(Exception):
     pass
 
 
+_OTHER = object()  # a literal that is not null: true, a number, undefined, a reference, a date
+
+
 def _value(s, i, depth=0):
-    """(value, end) of one literal at s[i]: a string (str), an object (list of (key, value) in order), an array
-    (tuple), or any other literal (None). Raises _Bad for anything else, such as an operator or a call."""
+    """(value, end) of one literal at s[i]: a string (str, as written), an object (list of (key, value) in order),
+    an array (tuple), null (None) or any other literal (_OTHER). Raises _Bad for anything else, such as an operator
+    or a call."""
     if depth > 60:
         raise _Bad
     m = _REF.match(s, i)
@@ -215,7 +221,7 @@ def _value(s, i, depth=0):
     m = _LIT.match(s, i)
     if not m:
         raise _Bad
-    return None, m.end()
+    return (None if m.group(0) == "null" else _OTHER), m.end()
 
 
 def _one(fields, key, kind):
@@ -231,9 +237,16 @@ def page_repo(text, slug):
     the page is tried again another day); address is the GitHub address of its repoUrl, or None when it has none."""
     states = []
     for script in TSR_SCRIPT.findall(text):
+        start, last = True, 0  # at the start of a statement (the script's start, or after a ;) up to `last`
         for m in CODE.finditer(script):
-            if m.group(0) == ROUTER:
+            tok, gap = m.group(0), script[last:m.start()].strip()
+            if tok.startswith(("//", "/*")):
+                if not gap:
+                    last = m.end()  # a comment counts as space
+                continue
+            if tok == ROUTER and start and not gap:
                 states.append((script, m.end()))
+            start, last = tok == ";", m.end()
     if len(states) != 1:
         return False, None
     script, at = states[0]
@@ -242,14 +255,21 @@ def page_repo(text, slug):
         state, end = _value(script, at)
         if not script.startswith(')($R["tsr"])', end) or not isinstance(state, list):
             raise _Bad
+        rest = _SPACE.match(script, end + len(')($R["tsr"])')).end()
+        if rest < len(script) and script[rest] != ";":
+            raise _Bad  # the statement must end here: nothing may be done with the router's value
         matches = _one(state, "matches", tuple)
         if not all(isinstance(x, list) for x in matches):
             raise _Bad
-        own = [x for x in matches if _one(x, "i", str).lower().endswith(want)]
+        ids = [_one(x, "i", str) for x in matches]
+        if any("\\" in i for i in ids):
+            raise _Bad  # an escape could spell the page's id unseen
+        own = [x for x, i in zip(matches, ids) if i.lower().endswith(want)]
         if len(own) != 1:
             raise _Bad
         server = _one(_one(own[0], "l", list), "server", list)
-        if _one(server, "slug", str).lower() != (slug or "").lower():
+        name = _one(server, "slug", str)
+        if "\\" in name or name.lower() != (slug or "").lower():
             raise _Bad
         vals = [v for k, v in server if k == "repoUrl"]
         if len(vals) != 1 or not (vals[0] is None or isinstance(vals[0], str)):
@@ -257,9 +277,11 @@ def page_repo(text, slug):
     except _Bad:
         return False, None
     v = vals[0]
+    if v is not None and "\\" in v:
+        return False, None
     if not v:
-        return True, None  # the page names no repository
-    ok = "\\" not in v and re.match(r"https?://(?:www\.)?github\.com/", v) and parse_repo(v)
+        return True, None  # the page names no repository (null or "")
+    ok = re.match(r"https?://(?:www\.)?github\.com/", v) and parse_repo(v)
     return True, (v if ok else None)
 
 
