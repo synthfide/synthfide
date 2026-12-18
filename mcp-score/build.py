@@ -14,6 +14,7 @@ import card as CARD
 import history as H
 import badge as B
 import claims as C
+import sources as SRC
 import outcomes as O
 import report as RP
 
@@ -29,7 +30,7 @@ def T(en, zh):
 def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None, css=()):
     """The site's page frame. nav, foot and css let other sections (synthfide.com/agents) share it."""
     nav = nav or f'<a href="{root}mcp/">{T("MCP scores", "MCP 透明度分")}</a><a href="{root}mcp/report/">{T("Report", "生态报告")}</a><a href="{root}mcp/#how">{T("How scoring works", "评分规则")}</a><a href="https://github.com/synthfide/synthfide/tree/main/mcp-score">GitHub</a>'
-    foot = foot or f'{T("Based on publicly verifiable project information from the official MCP Registry, GitHub, npm, PyPI and GHCR. This score is not a security audit, endorsement or guarantee of reliability.", "依据官方 MCP Registry、GitHub、npm、PyPI、GHCR 上可公开核验的项目信息。本分数不是安全审计、背书或可靠性保证。")} · <a href="{root}mcp/#how">{T("Rules", "规则")} v{S.RULES_VERSION}</a>'
+    foot = foot or f'{T("Based on publicly verifiable project information from the official MCP Registry, GitHub, npm, PyPI and GHCR. Servers outside the Registry are discovered via mcp.so, the Docker MCP Registry and awesome-mcp-servers. This score is not a security audit, endorsement or guarantee of reliability.", "依据官方 MCP Registry、GitHub、npm、PyPI、GHCR 上可公开核验的项目信息。官方 Registry 之外的服务器发现自 mcp.so、Docker MCP Registry 和 awesome-mcp-servers。本分数不是安全审计、背书或可靠性保证。")} · <a href="{root}mcp/#how">{T("Rules", "规则")} v{S.RULES_VERSION}</a>'
     extra = "".join(f'\n<link rel="stylesheet" href="{root}{c}">' for c in css)
     return f'''<!DOCTYPE html>
 <html lang="en" data-lang="en">
@@ -90,6 +91,14 @@ def server_page(r, root):
                if r["claim"] else "") + \
         (f' <a class="muted early-tag" href="{root}mcp/early/">{T("Early Claim", "早期认领")}</a>' if r.get("early_claim") else "")
     pend = (" · " + T(f"{r['pending']} more points still being checked", f"另有 {r['pending']} 分待检查")) if r.get("pending") else ""
+    found = ""
+    if r.get("listed_in"):
+        # one crawlable link per directory listing, and a plain statement of where the server is not listed yet
+        via = " · ".join(f'<a href="{escape(x["url"])}">{escape(SRC.SOURCES.get(x["id"], (x["id"],))[0])}</a>' for x in r["listed_in"])
+        day = time.strftime("%Y-%m-%d", time.gmtime())
+        found = (f'\n      <p class="meta listed">{T("Discovered via", "发现来源")}: {via}</p>'
+                 f'\n      <p class="muted listed">{T(f"No matching entry was found in the official MCP Registry as of {day}.", f"截至 {day}，尚未在官方 MCP Registry 中找到匹配条目。")} '
+                 f'<a href="https://github.com/modelcontextprotocol/registry" rel="noopener">{T("Publish to the official Registry", "发布到官方 Registry")}</a></p>')
     body = f'''
 <section class="srv" data-root="{root}" data-name="{escape(name)}" data-api="{root}mcp/api/{escape(name)}.json">
   <div class="srvhead">
@@ -97,14 +106,14 @@ def server_page(r, root):
       <div class="crumbs"><a href="{root}mcp/">{T("MCP Transparency Score", "MCP 透明度分")}</a> / <code>{escape(name)}</code></div>
       <h1>{escape(r["title"] or name.split("/")[-1])}</h1>
       <p class="sub">{escape(r["description"] or "")}</p>
-      <p class="meta">{" · ".join(links)} {claimed}</p>
+      <p class="meta">{" · ".join(links)} {claimed}</p>{found}
     </div>
     <div class="scorebox">{ring(r["score"])}<div class="lbl">{T("MCP Transparency Score", "MCP 透明度分")}</div><div class="muted">{T(f"{r['passed']} of {r['total']} checks passed", f"通过 {r['passed']}/{r['total']} 项检查")}{pend}</div><p class="muted what">{T("Measures how complete the publicly verifiable project information is. It does not audit code, install packages or call the server.", "衡量可公开核实的项目信息是否完整，不审计代码、不安装软件包、不调用服务。")}</p></div>
   </div>
   <div class="cols"><div class="checkcol" id="checks"></div><aside id="side"></aside></div>
   {O.card_html(r.get("usage_30d"), T, escape)}
   {history_html(r)}
-  <p class="muted stamp">{T("Score updated", "分数更新")}: {time.strftime("%Y-%m-%d", time.gmtime())} · {T("Evidence last read", "证据最近读取")}: {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{r["rules"]} · {T("Registry version", "Registry 版本")} {escape(r["version"] or "")}</p>
+  <p class="muted stamp">{T("Score updated", "分数更新")}: {time.strftime("%Y-%m-%d", time.gmtime())} · {T("Evidence last read", "证据最近读取")}: {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{r["rules"]}{"" if r.get("listed_in") else " · " + T("Registry version", "Registry 版本") + " " + escape(r["version"] or "")}</p>
 </section>'''
     desc = f"{name}: Synthfide MCP Transparency Score {r['score'] if r['score'] is not None else 'pending'}/100. {r['passed']} of {r['total']} public checks passed."
     return page(f"{r['title'] or name} · MCP Transparency Score · Synthfide", desc, body, root, url, (r.get("card") or {}).get("en"))
@@ -218,7 +227,17 @@ def early_line_text(e):
             f"The first {e['limit']} MCP server owners to claim get an Early Claim label. {e['remaining']} places left.")
 
 
-def index_page(results, root, total_registry, early=None):
+def discovery_note(synced):
+    """The rules for servers found in other directories, with each directory and when its list was last read."""
+    srcs = []
+    for sid, (label, home) in SRC.SOURCES.items():
+        when = (synced.get(sid) or "")[:10]
+        srcs.append(f'<a href="{escape(home)}">{escape(label)}</a>' + (f" ({T('read', '读取于')} {escape(when)})" if when else ""))
+    return (f'<li>{T("Servers outside the official Registry are discovered via", "官方 Registry 之外的服务器发现自")} {", ".join(srcs)}. '
+            f'{T("From a directory we take only the GitHub repository it lists (and the one-line description from the MIT-licensed lists); every point comes from our own reading of GitHub, npm and PyPI. Such a server is named github.com/owner/repo, is scored apart from Registry servers, and its namespace check is met once it is published to the official MCP Registry. Ownership and declared version do not apply to it, and a package counts only when its npm or PyPI metadata points back to the same repository.", "我们只从目录里取它列出的 GitHub 仓库地址（以及 MIT 许可清单里的一句话简介），每一分都来自我们自己对 GitHub、npm、PyPI 的读取。这类服务器以 github.com/所有者/仓库 命名，与 Registry 服务器分开统计；发布到官方 MCP Registry 后即满足命名空间一项。归属核对和声明版本对它不适用；只有 npm 或 PyPI 上的包信息反过来指向同一个仓库时，才算找到包。")}</li>')
+
+
+def index_page(results, root, total_registry, early=None, total_found=0, synced=None):
     early = early or C.early_status({})
     scored = [r for r in results if r["score"] is not None]
     n_scored = len(scored)
@@ -231,7 +250,7 @@ def index_page(results, root, total_registry, early=None):
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     body = f'''
 <section class="mhero">
-  <div class="tag">{T(f"{total_registry:,} servers in the official MCP Registry · {n_scored:,} scored so far · updated {now}", f"官方 MCP Registry 共 {total_registry:,} 个服务器 · 已评分 {n_scored:,} 个 · 更新于 {now}")}</div>
+  <div class="tag">{T(f"{total_registry:,} servers in the official MCP Registry", f"官方 MCP Registry 共 {total_registry:,} 个服务器") + (T(f" + {total_found:,} repositories discovered in other directories", f" + 其他目录发现的 {total_found:,} 个仓库") if total_found else "")} · {T(f"{n_scored:,} scored so far · updated {now}", f"已评分 {n_scored:,} 个 · 更新于 {now}")}</div>
   <h1>{T("How transparent is your <em>MCP server</em>?", "你的 <em>MCP 服务器</em>有多透明？")}</h1>
   <p class="sub">{T("A free score for every server in the official MCP Registry, built from 12 public checks anyone can verify. See what passed, what to fix, and add the badge to your README.", "为官方 MCP Registry 中的每个服务器免费评分，依据 12 项任何人都能核验的公开检查。看看哪些已通过、还能改进什么，再把徽章贴到 README。")}</p>
   <form class="search" role="search" onsubmit="return false"><input id="q" type="search" autocomplete="off" placeholder="io.github.you/your-server" aria-label="Search MCP servers"><span id="qs" class="muted"></span></form>
@@ -251,6 +270,7 @@ def index_page(results, root, total_registry, early=None):
 <li>{T("Score = points earned ÷ points of completed, applicable checks × 100. Checks we could not complete yet never count against a project; they are shown as pending, and 100 is shown only when every applicable check is verified.", "分数 = 已获得分值 ÷ 已完成且适用的检查总分值 × 100。暂未完成的检查不会算作项目的不足，只标为待检查；只有所有适用检查都已核实才显示 100 分。")}</li>
 <li>{T("A number is published once at least 80% of the applicable points have been checked. Until then the page says \"Score coming soon\" and lists the checks still to complete. They run again automatically in the next daily scan; nothing is needed from the project. Keeping the repository and website listed in the Registry entry public and reachable helps them finish.", "已完成检查的分值达到适用总分值的 80% 后才公布分数。在此之前，页面显示“分数即将公布”，并列出尚待完成的检查。这些检查会在下一次每日扫描时自动重新进行，项目方无需任何操作；保持 Registry 条目里登记的仓库和网址公开、可访问，有助于更快完成。")}</li>
 <li>{T("Ownership counts only evidence tied to this exact Registry entry: the GitHub namespace owns the repository, the repository declares the Registry name (server.json, package.json mcpName or mcp-name), or a hosted endpoint is served from the namespace domain.", "归属只认与该 Registry 条目直接对应的证据：GitHub 命名空间拥有该仓库；仓库中声明了该 Registry 名称（server.json、package.json 的 mcpName 或 mcp-name）；或远程服务地址位于命名空间域名下。")}</li>
+{discovery_note(synced or {}) if total_found else ""}
 <li>{T("Maintenance: an update within 6 months earns 10 points, 12 months 7, 24 months 4, older 2.", "维护：6 个月内有更新得 10 分，12 个月内 7 分，24 个月内 4 分，更早 2 分。")}</li>
 <li>{T("The scan reads public metadata only. It never installs packages or calls remote MCP endpoints.", "扫描只读取公开元数据，不安装任何包，也不调用远程 MCP 端点。")}</li>
 <li>{T("Claiming a page and paying for any Synthfide service do not affect the Transparency Score, regular ranking or search order.", "认领页面、购买任何 Synthfide 服务都不影响透明度评分、常规排名或搜索排序。")}</li>
@@ -302,7 +322,8 @@ def card_version(data):
 CARD_DESIGN = "3d-a1"
 
 
-def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None, history_dir=None, outcomes_dir=None):
+def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None, history_dir=None, outcomes_dir=None,
+         sources_dir=None):
     ledger = json.load(open(ledger_path)) if ledger_path and os.path.exists(ledger_path) else {}
     reg = json.load(open(reg_path))
     sig = json.load(open(sig_path)) if os.path.exists(sig_path) else {}
@@ -321,7 +342,12 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     hist = H.context(history_dir) if history_dir else {}
     events = H.events_by_server(history_dir) if history_dir else {}
     usage = O.latest(outcomes_dir)  # usage reports sit beside the score; nothing here reads them into it
-    scores = sorted(r["score"] for r in results if r.get("score") is not None)
+    # Registry servers and servers from other directories are ranked apart: their evidence differs (no Registry entry)
+    pools = {}
+    for r in results:
+        if r.get("score") is not None:
+            pools.setdefault(bool(r.get("listed_in")), []).append(r["score"])
+    pools = {k: sorted(v) for k, v in pools.items()}
     jobs, scenes = [], {}
     # Cards go to claimed servers first, then the highest scores, up to CARD_MAX servers. A server without a card
     # still has its page, badge and data.
@@ -334,6 +360,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         # weekly change: today's published score against the record of seven days ago (same rules)
         delta = r["score"] - hc["week_score"] if hc.get("week_score") is not None and r.get("score") is not None \
             and hc.get("rules") == S.RULES_VERSION else None
+        scores = pools.get(bool(r.get("listed_in")), [])
         ctx = {"scores": scores, "delta": delta, "streak": hc.get("streak"),
                "early_no": c.get("early_no") if r.get("early_claim") else None}
         r["tier"] = S.tier(r.get("score"), hc.get("streak"))
@@ -362,9 +389,12 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     idx = [[r["name"], r["title"] or "", r["score"], r["passed"], r["total"]] for r in results]
     write(os.path.join(m, "api", "index.json"), json.dumps({"fields": ["name", "title", "score", "passed", "total"], "servers": idx}, ensure_ascii=False, separators=(",", ":")))
     early = C.early_status(ledger, live={r["name"] for r in results})  # only servers that have a page
-    write(os.path.join(m, "index.html"), index_page(results, "../", len(reg), early))
+    n_found = sum(1 for e in reg if SRC.listing(e))
+    synced = SRC.sync_times(sources_dir) if sources_dir else {}
+    write(os.path.join(m, "index.html"), index_page(results, "../", len(reg) - n_found, early, n_found, synced))
     write(os.path.join(m, "early", "index.html"), early_page(early, "../../"))
-    RP.write_report(results, len(reg), out, page)  # synthfide.com/mcp/report/: numbers from these same records
+    # synthfide.com/mcp/report/: the official Registry's numbers, from these same records
+    RP.write_report([r for r in results if not r.get("listed_in")], len(reg) - n_found, out, page)
     write(os.path.join(m, "api", "early.json"), json.dumps(early, ensure_ascii=False, separators=(",", ":")))
     shutil.copy(os.path.join(HERE, "static", "mcp.css"), os.path.join(m, "mcp.css"))
     write(os.path.join(m, "mcp.js"), js_labels() + open(os.path.join(HERE, "static", "mcp.js"), encoding="utf-8").read())
@@ -378,4 +408,5 @@ if __name__ == "__main__":
     a = sys.argv
     main(a[1], a[2], a[3], "--only-scanned" in a, a[a.index("--claims") + 1] if "--claims" in a else None,
          a[a.index("--cards") + 1] if "--cards" in a else None, a[a.index("--history") + 1] if "--history" in a else None,
-         a[a.index("--outcomes") + 1] if "--outcomes" in a else None)
+         a[a.index("--outcomes") + 1] if "--outcomes" in a else None,
+         a[a.index("--sources") + 1] if "--sources" in a else None)

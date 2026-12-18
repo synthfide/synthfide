@@ -126,6 +126,8 @@ def words(text):
 
 def publisher(name):
     """The publisher part of a Registry namespace: io.github.github/x -> github, com.notion/mcp -> notion."""
+    if name.lower().startswith("github.com/"):  # a server from another directory: github.com/<owner>/<repo>
+        return name.split("/")[1].lower()
     ns = name.split("/", 1)[0].lower().split(".")
     if ".".join(ns[:2]) in TLDS_TWO and len(ns) > 2:
         return ns[2]
@@ -168,7 +170,7 @@ def word_postings(e):
     for t in words(s.get("title")):
         w[t] = max(w.get(t, 0), 2)
     ns, _, rest = n.lower().partition("/")
-    for t in words(rest) + words(" ".join(ns.split(".")[1:])):
+    for t in words(rest) + ([] if ns == "github.com" else words(" ".join(ns.split(".")[1:]))):
         w[t] = max(w.get(t, 0), 3)
     for t in words(publisher(n)):  # "acme-labs" counts for "acme" and "labs"
         w[t] = 4

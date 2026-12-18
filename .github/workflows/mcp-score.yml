@@ -1,6 +1,7 @@
 name: MCP Transparency Score
 
-# Scans the official MCP Registry and rebuilds synthfide.com/mcp/.
+# Scans the official MCP Registry, plus servers found only in other directories (mcp-score/sources.py), and rebuilds
+# synthfide.com/mcp/.
 # Full run (daily, or by hand): scans servers and agent cards, updates the ledgers on mcp-data, builds the site.
 # Quick run (every push to main, or by hand with "quick"): no scanning and nothing written to mcp-data; the site is
 # rebuilt from the last full run's data with the current code, in about 5 minutes. Quick and full runs queue apart,
@@ -188,8 +189,38 @@ jobs:
           path: _agents
           key: agents-site-${{ github.run_id }}
 
+  # Servers listed in other directories (mcp.so, Docker MCP Registry, awesome-mcp-servers) and not in the Registry.
+  # A job of its own, beside the agents job: mcp.so is read one page a second within an hour, so the first full read
+  # takes several days. If this job fails, the scan uses the last lists read in full.
+  directories:
+    needs: due
+    if: ${{ needs.due.outputs.run == 'true' && !(github.event_name == 'push' || inputs.quick) }}
+    runs-on: ubuntu-latest
+    continue-on-error: true
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Restore directory lists
+        uses: actions/cache/restore@v4
+        with:
+          path: mcp-score/data/sources
+          key: mcp-sources-${{ github.run_id }}
+          restore-keys: mcp-sources-
+      - name: Read the directories (time-boxed)
+        working-directory: mcp-score
+        run: python sources.py fetch data/sources --budget-minutes 60
+      - name: Save directory lists
+        if: always()
+        uses: actions/cache/save@v4
+        with:
+          path: mcp-score/data/sources
+          key: mcp-sources-${{ github.run_id }}
+
   scan:
-    needs: [due, agents]
+    needs: [due, agents, directories]  # directories is skipped on quick runs and may fail: !cancelled() goes on
     if: ${{ !cancelled() && needs.due.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     env:
@@ -207,8 +238,7 @@ jobs:
           path: mcp-score/data/signals.json
           key: mcp-signals-${{ github.run_id }}
           restore-keys: mcp-signals-
-      - name: Restore the Registry of the last full run (quick run)
-        if: env.QUICK == 'true'
+      - name: Restore the Registry of the last full run (a quick run builds from it; a full run keeps its directory servers)
         id: reg
         uses: actions/cache/restore@v4
         with:
@@ -218,13 +248,10 @@ jobs:
       - name: Fetch the Registry
         if: env.QUICK != 'true' || steps.reg.outputs.cache-matched-key == ''
         working-directory: mcp-score
-        run: mkdir -p data && python scan.py registry data/registry.json
-      - name: Save the Registry for quick runs
-        if: env.QUICK != 'true' || steps.reg.outputs.cache-matched-key == ''  # the next quick run skips the fetch
-        uses: actions/cache/save@v4
-        with:
-          path: mcp-score/data/registry.json
-          key: mcp-registry-${{ github.run_id }}
+        run: |
+          mkdir -p data
+          [ ! -f data/registry.json ] || cp data/registry.json data/prev-registry.json
+          python scan.py registry data/registry.json
       - name: Get the claim ledger (kept on the mcp-data branch)
         run: |
           # A new, empty ledger only when the branch does not exist (exit code 2); any other failure stops the run,
@@ -235,6 +262,26 @@ jobs:
             rc=$?; [ "$rc" -eq 2 ] || { echo "cannot read the mcp-data branch (exit $rc)"; exit 1; }
             git worktree add --detach ledger && (cd ledger && git checkout --orphan mcp-data && git rm -rqf . )
           fi
+      - name: Restore directory lists
+        uses: actions/cache/restore@v4
+        with:
+          path: mcp-score/data/sources
+          key: mcp-sources-${{ github.run_id }}
+          restore-keys: mcp-sources-
+      - name: Add servers found only in other directories
+        # idempotent: a Registry restored for a quick run already has them, and merging again gives the same file
+        working-directory: mcp-score
+        # A lost cache keeps the last run's directory servers (prev-registry.json); ending with less than half of the
+        # count live on synthfide.com stops the run, so pages are never removed by accident.
+        run: |
+          mkdir -p data/sources
+          python sources.py merge data/registry.json data/sources --previous data/prev-registry.json --expect https://synthfide.com/mcp/directories.json
+      - name: Save the Registry for quick runs
+        if: env.QUICK != 'true' || steps.reg.outputs.cache-matched-key == ''  # the next quick run skips the fetch
+        uses: actions/cache/save@v4
+        with:
+          path: mcp-score/data/registry.json
+          key: mcp-registry-${{ github.run_id }}
       - name: Scan (incremental, time-boxed)
         if: env.QUICK != 'true'
         working-directory: mcp-score
@@ -338,7 +385,10 @@ jobs:
         run: |
           mkdir -p _site
           rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' --exclude /agents ./ _site/
-          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims /tmp/claims-live.json --cards /tmp/cards --history ledger/history --outcomes ledger/outcomes/history
+          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims /tmp/claims-live.json --cards /tmp/cards --history ledger/history --outcomes ledger/outcomes/history --sources mcp-score/data/sources
+          # stop before publishing if the site lost more than half its pages of servers from other directories
+          python mcp-score/sources.py check-pages _site https://synthfide.com/mcp/directories.json
+          python mcp-score/sources.py stamp _site
       - name: Render score cards
         run: |
           sudo apt-get install -y -q fonts-noto-cjk fonts-noto-core libraqm0 libfribidi0 >/dev/null

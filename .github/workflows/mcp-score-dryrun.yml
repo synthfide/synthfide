@@ -33,6 +33,17 @@ jobs:
       - name: Fetch the Registry
         working-directory: mcp-score
         run: mkdir -p data && python scan.py registry data/registry.json
+      - name: Restore directory lists (read only; a dry run never reads mcp.so, so it never adds to the daily load)
+        uses: actions/cache/restore@v4
+        with:
+          path: mcp-score/data/sources
+          key: mcp-sources-dryrun-${{ github.run_id }}
+          restore-keys: mcp-sources-
+      - name: Read the open lists and add servers found only in other directories
+        working-directory: mcp-score
+        run: |
+          python sources.py lists data/sources || echo "lists not read; continuing with the last copy"
+          python sources.py merge data/registry.json data/sources
       - name: Get the claim ledger (kept on the mcp-data branch)
         run: |
           # A new, empty ledger only when the branch does not exist (exit code 2); any other failure stops the run,
@@ -84,7 +95,7 @@ jobs:
         run: |
           mkdir -p _site
           rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' ./ _site/
-          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims ledger/claims.json --cards /tmp/cards --history ledger/history
+          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims ledger/claims.json --cards /tmp/cards --history ledger/history --sources mcp-score/data/sources
       - name: Render score cards
         run: |
           sudo apt-get install -y -q fonts-noto-cjk fonts-noto-core libraqm0 libfribidi0 >/dev/null

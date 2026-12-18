@@ -155,7 +155,7 @@ def recheck(entry, sig, r):
                 ind_own = owns(entry, g, tree.texts)
                 rows.append(("ownership", own == "pass", ind_own, (own == "pass") == ind_own))
     for p in (sig or {}).get("packages", []):
-        if p.get("exists") == U:
+        if p.get("exists") == U or p.get("version") is None:  # a package found through the repository declares no version
             continue
         if p["type"] == "npm":
             rc, out = run(["npm", "view", f"{p['identifier']}@{p['version']}", "version", "--json"], timeout=60)

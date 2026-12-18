@@ -2,7 +2,7 @@
 
 [English](README.md)
 
-为[官方 MCP Registry](https://registry.modelcontextprotocol.io) 中的每个服务器免费、公开评分，依据 12 项任何人都能核验的检查。每个服务器都有页面 `https://synthfide.com/mcp/s/<名字>/` 和可贴在 README 的徽章。
+为[官方 MCP Registry](https://registry.modelcontextprotocol.io) 中的每个服务器免费、公开评分，依据 12 项任何人都能核验的检查。只在其他目录（mcp.so、Docker MCP Registry、awesome-mcp-servers）里登记的服务器也一并评分，见下文。每个服务器都有页面 `https://synthfide.com/mcp/s/<名字>/` 和可贴在 README 的徽章。
 
 本分数衡量可公开核验的项目信息，不是安全审计、背书或可靠性保证。
 
@@ -66,6 +66,21 @@
 - 早期认领：最先完成认领的 500 位所有者，可在自己的一个服务器上获得“早期认领”标识并列入名单。每位所有者（GitHub 账号或组织，或一个注册域名）、每个仓库、每个服务器各限一个名额；面向上线时已在 Registry 中的服务器；名额不会重新开放。标识仅纪念早期参与，不影响透明度评分、常规排名或搜索排序。剩余名额和名单：https://synthfide.com/mcp/early/（数据：`/mcp/api/early.json`）。
 - 可以交给你的编程智能体来做：每个页面都有一段可复制的提示。
 
+## 官方 Registry 之外的服务器
+
+在其他公开目录里登记、但不在官方 MCP Registry 里的服务器，也会评分：
+
+| 目录 | 读取方式 |
+|---|---|
+| [mcp.so](https://mcp.so/) | 读取 robots.txt 允许的站点地图和服务器页面：大约每秒一页，只读新增或有变化的页面，每天最多一小时；遇到 403 或 429 当天停止读取 |
+| [Docker MCP Registry](https://github.com/docker/mcp-registry)（MIT） | 每个服务器的 `source.project` |
+| [awesome-mcp-servers](https://github.com/punkpeye/awesome-mcp-servers)（MIT）和 [wong2/awesome-mcp-servers](https://github.com/wong2/awesome-mcp-servers)（MIT） | 清单里的仓库链接 |
+
+- 我们只从目录里取它列出的 GitHub 仓库地址，另外从 MIT 许可的清单里取一句话简介。每一分都来自我们自己对 GitHub、npm、PyPI 的读取，和 Registry 服务器一样。
+- 只有没有任何 Registry 条目列出的仓库才会加入。它的名字是小写的 `github.com/<所有者>/<仓库>`，页面上写明发现来源，并链接到每个目录里的对应条目。
+- 评分：发布到官方 MCP Registry 后即满足命名空间一项；归属核对和声明版本不适用；只有 npm 或 PyPI 上的包信息反过来指向同一个仓库时才算找到包；其他检查完全相同。这类服务器与 Registry 服务器分开排名。
+- 某个目录读不到，或者列表一下子少了一半以上时，沿用它上一次完整的列表。
+
 ## 证据多久读取一次
 
 分数每天重新计算。以下情况发生时，当天就会重新读取该服务器的证据：Registry 条目有变化；仓库默认分支有新提交，或仓库改名、转移、归档；认领文件有变化。已认领的服务器每天核对。其余证据至少每周重新读取一次。每个服务器页面都会显示证据最近一次读取的日期。
@@ -84,8 +99,10 @@
 
 ```bash
 python scan.py registry data/registry.json
+python sources.py fetch data/sources --budget-minutes 60   # optional: other directories
+python sources.py merge data/registry.json data/sources
 python scan.py signals data/registry.json data/signals.json [--github-api] [--budget-minutes 240]
-python build.py data/registry.json data/signals.json _site --only-scanned
+python build.py data/registry.json data/signals.json _site --only-scanned --sources data/sources
 ```
 
 只需 Python 3.10+ 标准库。数据有误？[提交 issue](https://github.com/synthfide/synthfide/issues/new?labels=mcp-score)。

@@ -59,7 +59,8 @@
    '<div class="card" id="claim"><h3>'+T("Maintain this server?","你是维护者？")+'</h3><div id="claimbox"></div>'+
    '<p class="muted">'+T("Claiming does not affect the Transparency Score, regular ranking or search order. A claim looks wrong? <a href=\""+esc(report)+"\" rel=\"noopener\">Open an issue</a>.","认领不影响透明度评分、常规排名或搜索排序。认领有误？<a href=\""+esc(report)+"\" rel=\"noopener\">提交 issue</a>。")+'</p></div>';
   document.getElementById("side").innerHTML=side;
-  if(window.SF_claim)window.SF_claim(document.getElementById("claimbox"),r);
+  if(r.listed_in){var cb=document.getElementById("claimbox");if(cb)cb.innerHTML='<p>'+T("Claiming opens once this server is published to the official MCP Registry. It then shows here right away.","这个服务器发布到官方 MCP Registry 后即可认领，认领当场生效。")+'</p>'}
+  else if(window.SF_claim)window.SF_claim(document.getElementById("claimbox"),r);
   document.querySelectorAll("#side [data-copy],#side [data-copy-lang]").forEach(function(b){b.addEventListener("click",function(){var id=b.getAttribute("data-copy")||(b.getAttribute("data-copy-lang")+"-"+document.documentElement.getAttribute("data-lang"));copy(document.getElementById(id).textContent,b)})});
 }
 })();

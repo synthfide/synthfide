@@ -2,7 +2,7 @@
 
 [中文](README.zh.md)
 
-A free, public score for every server in the [official MCP Registry](https://registry.modelcontextprotocol.io), built from 12 checks anyone can verify. Each server gets a page at `https://synthfide.com/mcp/s/<name>/` and a README badge.
+A free, public score for every server in the [official MCP Registry](https://registry.modelcontextprotocol.io), built from 12 checks anyone can verify. Servers found only in other directories (mcp.so, Docker MCP Registry, awesome-mcp-servers) are scored too, see below. Each server gets a page at `https://synthfide.com/mcp/s/<name>/` and a README badge.
 
 The score measures public, verifiable project information. It is not a security audit, endorsement or guarantee of reliability.
 
@@ -66,6 +66,21 @@ Add `.github/synthfide.json` to the repository listed in your Registry entry (se
 - Early Claim: the first 500 owners to claim get an Early Claim label on one of their servers and are listed on the Early Claim page. One place per owner (GitHub account or organisation, or registered domain), per repository and per server; open to servers in the Registry at launch; places never reopen. It recognizes early participation only and does not affect the Transparency Score, regular ranking or search order. Places left and the list: https://synthfide.com/mcp/early/ (data: `/mcp/api/early.json`).
 - Your coding agent can do this for you: every page has a copyable prompt.
 
+## Servers outside the official Registry
+
+Servers that are listed in other public directories but not in the official MCP Registry are scored too:
+
+| Directory | How it is read |
+|---|---|
+| [mcp.so](https://mcp.so/) | Sitemap and server pages, which its robots.txt allows: about one page a second, only new or changed pages, within one hour a day; a 403 or 429 stops reading until the next day |
+| [Docker MCP Registry](https://github.com/docker/mcp-registry) (MIT) | `source.project` of each server |
+| [awesome-mcp-servers](https://github.com/punkpeye/awesome-mcp-servers) (MIT) and [wong2/awesome-mcp-servers](https://github.com/wong2/awesome-mcp-servers) (MIT) | Repository links in the list |
+
+- From a directory we take only the GitHub repository it lists, plus the one-line description from the MIT-licensed lists. Every point comes from our own reading of GitHub, npm and PyPI, as for a Registry server.
+- A repository is added only when no Registry entry lists it. Its name is `github.com/<owner>/<repo>` in lower case, and its page says where it was discovered, with a link to each listing.
+- Scoring: the namespace check is met once the server is published to the official MCP Registry. Ownership and declared version do not apply. A package counts when its npm or PyPI metadata points back to the same repository. All other checks are the same. These servers are ranked apart from Registry servers.
+- When a directory cannot be read, or its list shrinks by more than half at once, its last full list is kept.
+
 ## How often evidence is read
 
 Scores are recomputed every day. Evidence for a server is read again on the same day when its Registry entry changes, when its repository gets a new commit on the default branch or changes name, owner or archive status, or when its claim file changes. Claimed servers are checked every day. All other evidence is read again at least once a week. Each server page shows the date its evidence was last read.
@@ -84,8 +99,10 @@ Every day the scanner saves a full record of every scored server (rules version,
 
 ```bash
 python scan.py registry data/registry.json
+python sources.py fetch data/sources --budget-minutes 60   # optional: other directories
+python sources.py merge data/registry.json data/sources
 python scan.py signals data/registry.json data/signals.json [--github-api] [--budget-minutes 240]
-python build.py data/registry.json data/signals.json _site --only-scanned
+python build.py data/registry.json data/signals.json _site --only-scanned --sources data/sources
 ```
 
 Stdlib Python 3.10+, no dependencies. Wrong data? [Open an issue](https://github.com/synthfide/synthfide/issues/new?labels=mcp-score).
