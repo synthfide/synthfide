@@ -81,9 +81,9 @@ def _post(url, body, opener):
 
 def _readable(r):
     """An OSV answer for one query: {} (no records), or vulns as a list of records each with an id, and a page token
-    that is a string when present."""
-    if not isinstance(r, dict) or ("vulns" in r and not isinstance(r["vulns"], list)):
-        return False
+    that is a string when present. No other field."""
+    if not isinstance(r, dict) or set(r) - {"vulns", "next_page_token"} or ("vulns" in r and not isinstance(r["vulns"], list)):
+        return False  # anything else (an error, a field we do not know) is no answer
     if "next_page_token" in r and not isinstance(r["next_page_token"], str):
         return False
     return all(isinstance(v, dict) and isinstance(v.get("id"), str) and v["id"] for v in r.get("vulns") or [])

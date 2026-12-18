@@ -86,7 +86,7 @@ class Osv(unittest.TestCase):
         self.assertEqual(BI.osv_counts([("npm", "a", "1.0.0"), ("npm", "b", "1.0.0")], op), {("npm", "b", "1.0.0"): 0})
         op, _ = self.opener(pages, fail_at=0)
         self.assertEqual(BI.osv_counts([("npm", "a", "1.0.0")], op), {})
-        for bad in ({"vulns": "x"}, {"vulns": None}, {"vulns": [{}]}, {"vulns": [{"id": "A"}, None]}, {"vulns": [{"id": ""}]}, {"next_page_token": 5}, None):
+        for bad in ({"vulns": "x"}, {"vulns": None}, {"vulns": [{}]}, {"vulns": [{"id": "A"}, None]}, {"vulns": [{"id": ""}]}, {"next_page_token": 5}, {"error": "unavailable"}, None):
             op, _ = self.opener({}, results={"results": [bad]})  # an answer of the wrong shape: no count
             self.assertEqual(BI.osv_counts([("npm", "a", "1.0.0")], op), {}, bad)
         op, _ = self.opener({}, results={"results": [{}]})  # OSV's own empty answer: zero
