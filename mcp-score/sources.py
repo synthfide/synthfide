@@ -91,12 +91,44 @@ def parse_repo(url):
 # ---------------------------------------------------------------- mcp.so
 LOC = re.compile(r"<url>\s*<loc>([^<]+)</loc>(?:\s*<lastmod>([^<]+)</lastmod>)?", re.S)
 # The page's data is the router state. Real mcp.so pages carry it in one of two layouts of data scripts
-# (<script data-tsr-stream-part="">): three scripts (start-up code, the assignment, the closing code) or one script
+# (<script data-tsr-stream-part="">, read as a browser does): three scripts (start-up code, the assignment, the closing code) or one script
 # holding all three; the start-up and closing code are below, copied from real pages. The page's data scripts must
 # be exactly one of those layouts, and the page must name $_TSR nowhere else. The whole state is read with a strict parser for the literal syntax the router writes; its matches
 # list must hold exactly one match for the page ({i:"...#servers#<page slug>",l:{server:{slug:"<page slug>",
 # repoUrl:"...",...}}}). Anything else, including a second mention of the router anywhere: the page is not read.
-TSR_SCRIPT = re.compile(r'<script data-tsr-stream-part="">(.*?)</script>', re.S)  # the tag exactly as written
+TSR_ATTRS = ' data-tsr-stream-part=""'  # the tag exactly as written
+# what a browser reads as markup: comments, and elements whose content is raw text (a script's code, or text that never
+# runs, such as a textarea's); template and plaintext are not followed, so a page with them is not read
+_HTML = re.compile(r"<!--|<(script|title|textarea|style|xmp|iframe|noembed|noframes|noscript)\b([^>]*)>|<(?:template|plaintext)\b",
+                   re.I)
+
+
+def _scripts(text):
+    """[(attributes, code)] of every script element a browser would see in the page, in order; None when the page
+    has markup this reader does not follow."""
+    low, out, i = text.lower(), [], 0
+    while True:
+        m = _HTML.search(text, i)
+        if not m:
+            return out
+        if m.group(0) == "<!--":
+            if text.startswith(">", m.end()) or text.startswith("->", m.end()):
+                i = text.index(">", m.end()) + 1  # <!--> and <!---> are empty comments
+                continue
+            e = text.find("-->", m.end())
+            if e < 0:
+                return out  # the rest of the page is a comment
+            i = e + 3
+            continue
+        if not m.group(1):
+            return None
+        name = m.group(1).lower()
+        e = low.find("</" + name, m.end())
+        if e < 0:
+            return None
+        if name == "script":
+            out.append((m.group(2), text[m.end():e]))
+        i = e + 2
 ROUTER, CALL = "$_TSR.router=($R=>", ')($R["tsr"])'
 TSR_BEFORE = ('(self.$R=self.$R||{})["tsr"]=[];self.$_TSR={h(){this.hydrated=!0,this.c()},e(){this.streamEnded=!0,'
               'this.c()},c(){this.hydrated&&this.streamEnded&&(delete self.$_TSR,delete self.$R.tsr)},p(e){this.'
@@ -158,7 +190,7 @@ def mcpso_page(url, deadline=None):
 _WS = re.compile(r"\s*")
 _REF = re.compile(r"\$R\[\d+\]")
 _KEY = re.compile(r"[A-Za-z_$][\w$]*")
-_STR = re.compile(r'"((?:[^"\\]|\\.)*)"')
+_STR = re.compile(r'"((?:[^"\\\r\n]|\\.)*)"')  # a line break inside a string is a syntax error
 _LIT = re.compile(r'(?:null|undefined|void 0|true|false|!0|!1|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\$R\[\d+\]'
                   r'|new Date\("[0-9TZ:.+-]*"\))(?![\w$])')
 
@@ -239,8 +271,10 @@ def _one(fields, key, kind):
 def page_repo(text, slug):
     """(read, address) for the page of `slug`: read is False when the page's data cannot be read as expected (then
     the page is tried again another day); address is the GitHub address of its repoUrl, or None when it has none."""
-    text = re.sub(r"<!--.*?-->", "", text, flags=re.S)  # commented-out markup never runs
-    scripts = TSR_SCRIPT.findall(text)
+    found = _scripts(text)
+    if found is None:
+        return False, None
+    scripts = [code for attrs, code in found if attrs == TSR_ATTRS]
     if len(scripts) == 3 and scripts[0] == TSR_BEFORE[:-1] and scripts[2] == TSR_AFTER[1:]:
         script, at, tail = scripts[1], 0, CALL
     elif len(scripts) == 1:

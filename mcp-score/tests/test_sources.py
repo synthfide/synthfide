@@ -370,6 +370,9 @@ class McpSo(unittest.TestCase):
         self.assertEqual(X.page_repo(data(match(real), one=True), "alice-server"), alice)  # the other layout
         self.assertEqual(X.page_repo(page("note:\"it's [x {\"," + real), "alice-server"), alice)
         self.assertEqual(X.page_repo(page('"repoUrl" : "https://github.com/alice/other"'), "alice-server"), alice)
+        # comment marks inside the data's strings are text, not comments
+        self.assertEqual(X.page_repo(page('note:"<!--",' + real, extra='other:{note:"-->",repoUrl:null},'),
+                                     "alice-server"), alice)
         quoted = 'summary:"{\\"repoUrl\\":\\"https://github.com/bob/thing\\"} and ,repoUrl:\\"https://github.com/bob/thing\\""'
         bob = 'repoUrl:"https://github.com/bob/thing"'
         nested = '{i:"#servers#alice-server",u:1,s:"success",l:{server:{slug:"alice-server",' + bob + '}}}'
@@ -420,6 +423,10 @@ class McpSo(unittest.TestCase):
                 page(real) + page(real),  # the data written twice
                 page(real) + "<p>$_TSR.router</p>",  # $_TSR named elsewhere in the page
                 "<pre>" + router + "</pre>",  # an example outside a data script
+                "<textarea>" + page(real) + "</textarea>", "<title>" + page(real) + "</title>",  # text, never run
+                "<template>" + page(real) + "</template>", page(real) + "<plaintext>",  # markup not followed
+                page("repoUrl:null") + '<script>const a="<!--";' + router + ';const b="-->"</script>',
+                page('note:"a\nb",' + real), page('note:"a\rb",' + real),  # a line break inside a string
                 real)):  # no data script at all
             self.assertEqual(X.page_repo(body, "alice-server"), (False, None), n)
 
