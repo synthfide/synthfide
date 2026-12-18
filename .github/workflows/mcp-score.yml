@@ -33,7 +33,7 @@ on:
     branches: [main]
     # files published by site-static.yml in about a minute need no site build (a merge that also changes
     # anything else still builds)
-    paths-ignore: ["mcp-server/**", "index.html", "zh/index.html", "llms.txt", "assets/**", "mcp-score/static/**",
+    paths-ignore: ["mcp-server/**", "index.html", "zh/index.html", "llms.txt", ".well-known/**", "assets/**", "mcp-score/static/**",
                    "agents/agents.css", "deploy/cloudflare/static.py", ".github/workflows/site-static.yml"]
 
 permissions:

@@ -325,6 +325,18 @@ describe("private page", () => {
     expect(t).toMatch(/<div class="v">29%<\/div><div class="l">7 天网络回访率/);
     expect(t).toMatch(/<div class="v">至少 2<\/div><div class="l">昨天智能体和工具的调用/);
   });
+  it("shows how agents pass Synthfide on: agent checks, submitted cards, notes given out and confirmed agents", async () => {
+    const db = sqlite(), at = Date.parse("2026-12-18T05:00:00Z");
+    for (const [tool, outcome] of [["check_agent", "ok"], ["http_agent", "not_found"], ["submit_agent", "ok"], ["http_submit", "error"],
+      ["get_agent_nudge", "ok"], ["http_nudge", "ok"], ["http_nudge", "not_found"]]) await record(db, "agent:claude", tool, outcome, null, at);
+    const b = await board(db, Date.parse("2026-12-19T06:00:00Z"), async (u) => (u.includes("acknowledged") ? { ids: ["a", "b", "c"] } : {}));
+    expect(b.days[0]).toMatchObject({ agent_checks: 2, submits: 1, nudges: 2 });
+    expect(b.acknowledged).toBe(3);
+    const t = render(b, false);
+    expect(t).toMatch(/<div class="v">at least 2<\/div><div class="l">Notes passed to other agents, 7 days/);
+    expect(t).toContain("Agent cards submitted: 1");
+    expect(t).toMatch(/<div class="v">3<\/div><div class="l">Agents that confirmed or link their profile/);
+  });
   it("each part is read on its own: one that fails says so and leaves the others", async () => {
     const db = sqlite();
     db.raw.exec("INSERT INTO outcomes (ticket_id, subject, source, outcome, evidence, created) VALUES ('t', 's', 'x', 'worked', 'e', '2026-12-18T05:00:00Z')");

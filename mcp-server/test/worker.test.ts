@@ -56,6 +56,34 @@ describe("plain HTTP", () => {
     expect(r.status).toBe(200);
     expect(await r.json()).toMatchObject({ status: "unscored", name: "io.github.alice/pg" });
   });
+  it("an agent finds the server with no setup: Server Card, AI Catalog and OpenAPI agree with server.json", async () => {
+    const reg = JSON.parse(readFileSync(new URL("../server.json", import.meta.url), "utf8"));
+    const card = await (await handle(new Request("https://mcp.synthfide.com/mcp/server-card"))).json();
+    expect(card).toMatchObject({ name: reg.name, version: reg.version, description: reg.description, websiteUrl: reg.websiteUrl });
+    expect(card.remotes).toEqual(reg.remotes);
+    expect(reg.description.length).toBeLessThanOrEqual(100);
+    const cat = await (await handle(new Request("https://mcp.synthfide.com/.well-known/ai-catalog.json"))).json();
+    expect(cat.entries[0].url).toBe("https://mcp.synthfide.com/mcp/server-card");
+    const site = JSON.parse(readFileSync(new URL("../../.well-known/ai-catalog.json", import.meta.url), "utf8"));
+    expect(site).toEqual(cat); // the copy on synthfide.com points to the same card
+    const api = await (await handle(new Request(`${H}/openapi.json`))).json();
+    expect(api.servers[0].url).toBe(H);
+    const src = readFileSync(new URL("../src/worker.ts", import.meta.url), "utf8");
+    for (const [path, ops] of Object.entries(api.paths as Record<string, Record<string, unknown>>)) {
+      expect(src).toContain(`"${path}"`); // every documented path is a route
+      for (const m of Object.keys(ops)) expect(["get", "post"]).toContain(m);
+    }
+    const about = await (await handle(new Request(`${H}/`))).json();
+    expect(about.server_card).toBe(`${H}/mcp/server-card`);
+  });
+  it("a note for the server's maintainers only on an exact match", async () => {
+    const exact = await (await handle(new Request(`${H}/check?target=https://github.com/github/github-mcp-server`))).json();
+    expect(exact.for_the_server_owner).toContain("#claim");
+    const words = await (await handle(new Request(`${H}/check?target=postgres%20database`))).json();
+    expect(words.for_the_server_owner).toBeUndefined();
+    const none = await (await handle(new Request(`${H}/check?target=zzzz-nothing-matches-this`))).json();
+    expect(none.for_the_server_owner).toBeUndefined();
+  });
   it("GET /agent finds an agent by website or lookup code", async () => {
     vi.useFakeTimers({ now: Date.parse("2026-12-17T12:00:00Z"), toFake: ["Date"] });
     try {

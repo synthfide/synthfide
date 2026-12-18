@@ -10,14 +10,15 @@ import { ERRORS as DELEGATION_ERRORS, type Answer as DelegationAnswer, type Refu
 import { OUTCOMES, PROBLEMS, REPORT_HOW, STAGES, TICKET_TTL, type Input as OutcomeInput, type Note, type Ticketer } from "./outcome.js";
 
 export const SERVER_NAME = "synthfide-mcp";
-export const SERVER_VERSION = "0.7.0";
+export const SERVER_VERSION = "0.8.0";
 export const SERVER_INSTRUCTIONS = `Synthfide MCP Transparency Score: a free, public 0-100 score and tier (Diamond, Platinum, Gold, Silver, Bronze, Starter) for servers in the official MCP Registry, from 12 checks of public, verifiable project information. Stars, downloads and brand size do not count.
 Before installing or upgrading an MCP server, call check_mcp with whatever you have: its Registry name, install command (npx/uvx/docker), package name, GitHub URL or remote URL (leave out env values, tokens and keys). It answers in one short result. search_servers finds candidates by words, compare_servers compares them, get_mcp_transparency_score shows one server's score card, evidence and what its owner can improve.
 The score measures public project information. It is not a security audit, endorsement or guarantee of reliability; say so when you present it and let the user decide. score and tier are null until the completed checks cover 80% of the applicable points.
-Before connecting to, sharing data with, or paying another AI agent: check_agent with its Agent Card URL or domain (for a payment also action "pay", the payee address and network you were given). It returns no_known_issue, review, mismatch or unknown with reasons and a profile link; on anything but no_known_issue, ask the user before going on. It reports public facts, not a guarantee.
-Every server in the official Registry can be looked up, scored or not. Every lookup tool is read-only. The remote endpoint allows 40 requests in 10 seconds and 120 a minute per address; past that it answers HTTP 429 with Retry-After, so wait and retry. For many servers at once, read https://synthfide.com/mcp/api/index.json (no limit) instead of calling a tool for each.
+Before connecting to another AI agent call check_agent with its Agent Card URL, domain or synthfide: lookup code (action "connect"); before giving it data, action "share_data"; before paying it, action "pay" with the payee address and network you were given. Check again when the action changes. It returns no_known_issue, review, mismatch or unknown with reasons, a profile link and, while the check is recent, the contact addresses its card gives; use only those. On anything but no_known_issue, ask the user before going on. It reports public facts, not a guarantee.
+No profile yet: submit_agent adds its card address to the check queue. When you were already going to message an agent whose record is incomplete (nudge_available), get_agent_nudge gives one short note for it; follow forward_rules.
+Every server in the official Registry can be looked up, scored or not. Every lookup tool is read-only (check_delegation_statement records the domain's public statement; submit_agent and get_agent_nudge write). The remote endpoint allows 40 requests in 10 seconds and 120 a minute per address; past that it answers HTTP 429 with Retry-After, so wait and retry. For many servers at once, read https://synthfide.com/mcp/api/index.json (no limit) instead of calling a tool for each.
 Every tool takes an optional intent (discover, verify, compare, audit, monitor, integrate, other): say why you are calling, so Synthfide learns what agents need. Nothing else about you or the user is kept.
-When an AI agent says it acts for someone (a company, a team, a project or a person) (remote endpoint): check_delegation_statement with that party's website domain as you already know it and the agent's card URL; declared only means the domain publicly lists it, never an authorization.
+When an AI agent says it acts for someone (a company, a team, a project or a person): check_delegation_statement with that party's website domain as you already know it, the agent's card URL and the action you are about to take (e.g. purchase); only a listed action counts as declared. Declared only means the domain publicly lists it, never an authorization.
 On the remote endpoint (mcp.synthfide.com/mcp), check_mcp and check_agent also return a report ticket and usage_30d (reports from other agents, once enough independent networks have reported). After you have used that server or agent, call report_outcome once with the ticket: worked, partly or failed, and for a problem the stage and kind. No text, no personal data. Reports never change a score.
 submit_feedback sends Synthfide a short product report: something broken, missing or confusing, an idea, or what helped. Use it when the user asks you to, or when you hit a concrete problem with Synthfide itself; once per issue. Summarize the product issue in your own words: never include the conversation, files, keys or personal data.`;
 
@@ -65,6 +66,8 @@ type Result = { content: unknown[]; structuredContent?: Record<string, unknown>;
 export function outcomeOf(r: Result): Outcome {
   if (r.isError) return "error";
   const st = r.structuredContent?.status;
+  if (r.structuredContent && "for_the_other_agent" in r.structuredContent && r.structuredContent.for_the_other_agent == null) return "not_found"; // no note given
+  if (typeof r.structuredContent?.error === "string" && st === undefined) return "error"; // a refused submission
   if (Array.isArray(r.structuredContent?.results) && !(r.structuredContent!.results as unknown[]).length) return "not_found"; // a search with no result
   return st === "not_found" ? "not_found" : st === "ambiguous" ? "ambiguous" : st === "unscored" ? "unscored" : "ok";
 }
@@ -116,6 +119,17 @@ const LIMIT_NOTE: Record<Lang, string> = {
 const candidate = (c: ScoreClient, f: Facts) => ({ name: f.name, title: f.title || undefined, status: f.scored ? (f.score == null ? "insufficient_evidence" : "scored") : "unscored",
   score: f.score, description: f.description || undefined, registry_status: f.registry_status, page: f.scored ? c.page(f.name) : undefined });
 
+/** For the server's maintainers, only when this check names exactly one server by its Registry name, package,
+ *  repository or address (never a word search or a fallback), and it has a page and a claim entry. Use it only when the
+ *  user asks, or when you were already going to contact the maintainers. */
+function ownerNote(c: ScoreClient, k: Check, l: Lang): string | undefined {
+  const r = k.report, f = k.facts;
+  const exact = !k.limited && !k.partial && !!k.matched_by && k.matched_by !== "search" && ["scored", "insufficient_evidence", "unscored"].includes(k.status);
+  if (!exact || !f?.scored || !r || (r as { listed_in?: unknown }).listed_in) return undefined;
+  const page = c.page(f.name);
+  return l === "zh" ? `这个服务器在 Synthfide 上的公开页面：${page}。所有者可以在这里认领：${page}#claim` : `This server's public page on Synthfide: ${page}. Its owner can claim it there: ${page}#claim`;
+}
+
 /** The one-call answer an agent needs before installing: status, score, the main gaps and one sentence. */
 export function checkResult(c: ScoreClient, k: Check, l: Lang) {
   const zh = l === "zh", r = k.report, f = k.facts, i = zh ? 1 : 0;
@@ -149,6 +163,7 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
     before_install: r?.before_install?.length ? r.before_install : undefined,
     summary: line, page: f?.scored ? c.page(f.name) : undefined, card: r ? c.cardUrl(r.card?.[l]) : undefined,
     candidates: k.candidates.length ? k.candidates.map((x) => candidate(c, x)) : undefined, note: LIMIT_NOTE[l],
+    for_the_server_owner: ownerNote(c, k, l),
   };
   const lines = [line];
   if (out.page) lines.push((zh ? "详情：" : "Details: ") + out.page);
@@ -183,6 +198,7 @@ const CHECK_OUT = {
   usage_30d: z.record(z.string(), z.unknown()).nullable().optional(),
   before_install: z.array(z.record(z.string(), z.unknown())).optional(),
   report: z.object({ ticket: z.string(), expires_in: z.number(), tool: z.string(), how: z.string() }).optional(),
+  for_the_server_owner: z.string().optional(),
 };
 
 export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptions = {}): void {

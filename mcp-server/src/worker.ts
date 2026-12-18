@@ -1,6 +1,7 @@
 // Remote, no-install entry point (Cloudflare Workers): the same tools as the npm package over Streamable HTTP,
 // plus plain HTTP GET endpoints for agents that cannot add an MCP server. Reads the same static data as the package.
 // 免安装的远程入口（Cloudflare Workers）：与 npm 包相同的工具（Streamable HTTP），外加普通 HTTP GET 接口；读取同一份静态数据。
+import { aiCatalog, openapi, serverCard } from "./discovery.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { NotFound, ScoreClient } from "./data.js";
@@ -98,9 +99,12 @@ function limitedAnswer(name: "burst" | "minute", wait: number, origin: string) {
 function about(origin: string) {
   return {
     name: "Synthfide MCP Transparency Score", version: SERVER_VERSION,
-    mcp: `${origin}/mcp`,
+    mcp: `${origin}/mcp`, server_card: `${origin}/mcp/server-card`, openapi: `${origin}/openapi.json`,
     check: `${origin}/check?target=<Registry name, install command, package, GitHub URL or remote URL>&lang=en|zh`,
     search: `${origin}/search?q=<words>&limit=10`,
+    agent: `${origin}/agent?agent=<its website, Agent Card URL or synthfide: lookup code>&action=connect|share_data|pay&lang=en|zh: who it is, who sent it and how to reach it`,
+    submit_agent: `POST ${origin}/agents/submit with JSON {"agent_card_url": "<https Agent Card URL>"}: an agent with no profile yet is checked in the next daily scan`,
+    agent_nudge: `POST ${origin}/agent/nudge with JSON {"agent": "<the other agent's card or website>"}: only when /agent answered nudge_available; a short note you may add to a message you are already sending`,
     data: `${origin}/data/find/<shard>.json, ${origin}/data/words/<shard>.json (static lookup files)`,
     docs: SITE, npm: "synthfide-mcp",
     delegation: `${origin}/delegation?principal=<that party's website domain you already know>&agent=<Agent Card URL>&action=<optional action>: whether the domain publicly lists that agent (a public statement, not an authorization)`,
@@ -311,6 +315,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
         const u = typeof b?.agent_card_url === "string" ? b.agent_card_url : typeof b?.agent === "string" ? b.agent : "";
         const r = await submitted(env, from, u);
         count({ tool: "http_submit", outcome: "error" in r ? "error" : "ok", ms: 0 });
+        use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_submit", "error" in r ? "error" : "ok");
         return "error" in r ? json({ error: r.error, message: r.message[l], messages: r.message }, r.error === "too_many" ? 429 : r.error === "unavailable" ? 503 : 400)
           : json({ status: r.status, agent_id: r.agent_id, message: r.message[l], messages: r.message, ...(r.profile ? { profile: r.profile } : {}) });
       }
@@ -320,6 +325,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       if (a.length < 3 || a.length > 500) return json({ error: "agent is required: the other agent's card address or website" }, 400);
       const r = await getNudge(d, a, l);
       count({ tool: "http_nudge", outcome: r.for_the_other_agent ? "ok" : "not_found", ms: 0 });
+      use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_nudge", r.for_the_other_agent ? "ok" : "not_found");
       return json(r);
     }
     if (path === "/agents/internal") return await agentsInternal(req, env);
@@ -368,6 +374,9 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_search", hits.length ? "ok" : "not_found");
       return json({ query: q, results: hits.map((h) => ({ name: h.name, score: h.score })), more: `${url.origin}/check?target=<name>` });
     }
+    if (path === "/mcp/server-card") return json(serverCard(url.origin));
+    if (path === "/.well-known/ai-catalog.json") return json(aiCatalog(url.origin));
+    if (path === "/openapi.json") return json(openapi(url.origin));
     if (path === "/" || path === "/health") return json(about(url.origin));
     return json({ error: "not found", ...about(url.origin) }, 404);
   } catch { // (a plain GET reads at most 17 files, well inside the read budget)
