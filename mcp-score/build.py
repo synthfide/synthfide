@@ -76,6 +76,22 @@ def ring(score):
             f'<div class="num"><b>{score}</b><small>/ 100</small></div></div>')
 
 
+def early_badge(no, root):
+    """The Early Claim mark beside the server's name; mcp.js keeps it in step with the live claim status."""
+    if not no:
+        return ""
+    return (f' <a class="earlybadge" href="{root}mcp/early/" title="{escape("Numbered in the order claims were verified. It does not affect the score. · 按认领核验顺序编号，与评分无关。")}">'
+            f'★ {T("Early Claim", "早期认领")} #{int(no)}</a>')
+
+
+def tier_pill(tier):
+    if not tier:
+        return ""
+    en, zh = CARD.TIER_NAME[tier]
+    return (f'<div class="tierpill" style="--tc:{CARD.TIER_STYLE[tier][1]}" title="{escape("Set by the score and days held at 100 · 由分数和连续满分天数决定")}">'
+            f'{T(en + " tier", zh + "等级")}</div>')
+
+
 def server_page(r, root):
     """Small static shell: SEO/OG text is static, the detail panels render from the embedded JSON (mcp.js)."""
     name = r["name"]
@@ -89,7 +105,7 @@ def server_page(r, root):
     ev, lbl = r.get("claim_evidence") or "", T("Claim verified", "认领已核实")
     claimed = ((f'<a class="pill ok" href="{escape(ev)}" rel="nofollow noopener">{lbl}</a>' if ev.startswith("https://") else f'<span class="pill ok" title="{escape(ev)}">{lbl}</span>')
                if r["claim"] else "") + \
-        (f' <a class="muted early-tag" href="{root}mcp/early/">{T("Early Claim", "早期认领")}</a>' if r.get("early_claim") else "")
+        ""
     pend = (" · " + T(f"{r['pending']} more points still being checked", f"另有 {r['pending']} 分待检查")) if r.get("pending") else ""
     found = ""
     if r.get("listed_in"):
@@ -104,11 +120,11 @@ def server_page(r, root):
   <div class="srvhead">
     <div>
       <div class="crumbs"><a href="{root}mcp/">{T("MCP Transparency Score", "MCP 透明度分")}</a> / <code>{escape(name)}</code></div>
-      <h1>{escape(r["title"] or name.split("/")[-1])}</h1>
+      <h1>{escape(r["title"] or name.split("/")[-1])}{early_badge(r.get("early_no") if r.get("early_claim") else None, root)}</h1>
       <p class="sub">{escape(r["description"] or "")}</p>
       <p class="meta">{" · ".join(links)} {claimed}</p>{found}
     </div>
-    <div class="scorebox">{ring(r["score"])}<div class="lbl">{T("MCP Transparency Score", "MCP 透明度分")}</div><div class="muted">{T(f"{r['passed']} of {r['total']} checks passed", f"通过 {r['passed']}/{r['total']} 项检查")}{pend}</div><p class="muted what">{T("Measures how complete the publicly verifiable project information is. It does not audit code, install packages or call the server.", "衡量可公开核实的项目信息是否完整，不审计代码、不安装软件包、不调用服务。")}</p></div>
+    <div class="scorebox">{ring(r["score"])}{tier_pill(r.get("tier"))}<div class="lbl">{T("MCP Transparency Score", "MCP 透明度分")}</div><div class="muted">{T(f"{r['passed']} of {r['total']} checks passed", f"通过 {r['passed']}/{r['total']} 项检查")}{pend}</div><p class="muted what">{T("Measures how complete the publicly verifiable project information is. It does not audit code, install packages or call the server.", "衡量可公开核实的项目信息是否完整，不审计代码、不安装软件包、不调用服务。")}</p></div>
   </div>
   <div class="cols"><div class="checkcol" id="checks"></div><aside id="side"></aside></div>
   {O.card_html(r.get("usage_30d"), T, escape)}
@@ -337,6 +353,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         if C.shown(c):
             r["claim"], r["claim_evidence"], r["claimed_since"] = True, c.get("evidence"), c["first_verified"][:10]
             r["early_claim"] = bool(c.get("early"))
+            r["early_no"] = c.get("early_no")
         results.append(r)
     m = os.path.join(out, "mcp")
     hist = H.context(history_dir) if history_dir else {}
