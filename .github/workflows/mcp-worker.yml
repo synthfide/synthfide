@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
     inputs:
       make_reviews_database:
-        description: "Make the reviews database (only once, before reviews first open) / 新建评价数据库（只在评价首次开放前做一次）"
+        description: "Make the reviews database (only before reviews first open) / 新建评价数据库（只在评价首次开放前可用）"
         type: boolean
         default: false
   workflow_run:
@@ -110,38 +110,31 @@ jobs:
             NO_OUTCOMES=1; echo "NO_OUTCOMES=1" >> "$GITHUB_ENV"  # this step and the live check
           fi
           # people's reviews (D1): a database of their own, so a restore of synthfide-outcomes never touches them.
-          # Ordinary deploys only bind it if it exists. It is made only by a run started by hand with
-          # make_reviews_database, once, before reviews first open; even then not while a mark ("reviews-db" in the
-          # synthfide-feedback KV store) or the Worker's own binding shows one was used, or while either can't be read.
-          # A lost one is never made again (that would be a rebuild, worker/REVIEWS.md): every deploy goes out without it
-          # and every review address answers 503. The same happens while wrangler.toml sets REVIEWS_PAUSED = "1".
+          # Once reviews are open, its id is kept in mcp-server/worker/reviews-db-id: from then on only that exact
+          # database is ever bound and none is ever made (a new one would be a rebuild, worker/REVIEWS.md). If it is
+          # gone, every deploy goes out without it and every review address answers 503. Before that file exists, only
+          # a run started by hand with make_reviews_database makes one; ordinary deploys only bind one that exists.
+          # Nothing is bound while wrangler.toml sets REVIEWS_PAUSED = "1".
           rv_id() { curl -sf -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" "$d1?name=synthfide-reviews" | python3 -c 'import json,sys; print(next((d["uuid"] for d in json.load(sys.stdin)["result"] if d["name"]=="synthfide-reviews"),""))'; }
-          had_reviews() { curl -sf -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/synthfide-mcp/settings" \
-            | python3 -c 'import json,sys; r=json.load(sys.stdin); b=r["result"]["bindings"]; assert r["success"] is True and isinstance(b,list); print("yes" if any(x.get("name")=="REVIEWS" for x in b) else "no")'; }
-          # the mark: "no" only on a clear 404 from a KV store that exists; anything else counts as "yes" or "unknown"
-          rv_mark() { [ -n "$id" ] || { echo unknown; return; }
-            code=$(curl -s -o /dev/null -w '%{http_code}' -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api/$id/values/reviews-db")
-            case "$code" in 200) echo yes;; 404) echo no;; *) echo unknown;; esac; }
-          set_mark() { [ -n "$id" ] && curl -sf -X PUT -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" --data-binary "$1" "$api/$id/values/reviews-db" > /dev/null; }
           if grep -qE '^REVIEWS_PAUSED *= *"1"' wrangler.toml; then
             echo "::notice::Reviews are turned off (REVIEWS_PAUSED); deployed without the reviews database."
           else
             rv=$(rv_id || true)
-            if [ -z "$rv" ]; then
-              had=$(had_reviews || echo unknown)
-              [ "$had" != "yes" ] || set_mark used || true  # a binding to a lost database is remembered too
-              mark=$(rv_mark)
-              if [ "$MAKE_REVIEWS_DB" = "true" ] && [ "$mark" = "no" ] && [ "$had" = "no" ]; then
-                curl -sf -X POST -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' -d '{"name":"synthfide-reviews"}' "$d1" > /dev/null || true
-                rv=$(rv_id || true)
-              elif [ "$MAKE_REVIEWS_DB" = "true" ]; then
-                echo "::warning::Not making a reviews database: one was used before, or that could not be read. See mcp-server/worker/REVIEWS.md."
+            if [ -f reviews-db-id ]; then
+              pinned=$(tr -d '[:space:]' < reviews-db-id)
+              if [ -z "$pinned" ] || [ "$rv" != "$pinned" ]; then
+                [ -z "$rv" ] || echo "::warning::A synthfide-reviews database that is not the one in reviews-db-id was found; it is not used."
+                rv=""
               fi
+            elif [ -z "$rv" ] && [ "$MAKE_REVIEWS_DB" = "true" ]; then
+              curl -sf -X POST -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' -d '{"name":"synthfide-reviews"}' "$d1" > /dev/null || true
+              rv=$(rv_id || true)
             fi
-            if [ -n "$rv" ] && set_mark "$rv" && python3 ../../deploy/cloudflare/d1_schema.py "$d1/$rv/query" reviews.sql; then
+            if [ -n "$rv" ] && python3 ../../deploy/cloudflare/d1_schema.py "$d1/$rv/query" reviews.sql; then
               printf '\n[[d1_databases]]\nbinding = "REVIEWS"\ndatabase_name = "synthfide-reviews"\ndatabase_id = "%s"\n' "$rv" >> wrangler.toml
+              [ -f reviews-db-id ] || echo "::notice::Reviews database id: $rv. Save it in mcp-server/worker/reviews-db-id to keep it as the only one."
             else # everything else keeps working; the review card says reviews can't be shown right now
-              echo "::warning::No synthfide-reviews D1 database (or its mark could not be saved). Deployed without reviews."
+              echo "::warning::No synthfide-reviews D1 database in use. Deployed without reviews: see mcp-server/worker/REVIEWS.md."
             fi
           fi
           npx --yes wrangler@4 deploy 2>&1 | tee /tmp/deploy.log

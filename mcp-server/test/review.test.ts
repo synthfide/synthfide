@@ -237,7 +237,7 @@ describe("own database", () => {
     for (const t of ["reviews", "review_budget"]) expect(REVIEWS).toContain(`CREATE TABLE IF NOT EXISTS ${t} `);
     const wf = readFileSync(new URL("../../.github/workflows/mcp-worker.yml", import.meta.url), "utf8");
     expect(wf).toContain('binding = "REVIEWS"');
-    expect(wf).toMatch(/REVIEWS_PAUSED[\s\S]*had_reviews/); // turned off: no binding; gone after use: never made again
+    expect(wf).toContain("reviews-db-id"); // deploys across a lost database: reviews-deploy.test.ts
     expect(wf).toContain("synthfide-reviews");
   });
 });
