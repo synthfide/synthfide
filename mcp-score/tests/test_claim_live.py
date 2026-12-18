@@ -55,11 +55,19 @@ CASES = {
     # snapshot had #7, the claim is gone now: mark and chip removed, the claim link is back
     "claim-lost": ({"claim": True, "early_claim": True, "early_no": 7}, {"/claim/status": [200, {"claimed": False, "early_no": None}]}),
     # back from GitHub with #3, then the status call fails: the verified claim wins, no claim form
-    "github-ok-status-down": ({}, {"/claim/result": [200, {"s": "verified", "early_no": 3, "note": {"en": "Verified. Early Claim No. 3", "zh": "已核实，早期认领第 3 号"}}],
+    "github-ok-status-down": ({}, {"/claim/result": [200, {"n": NAME, "s": "verified", "early_no": 3, "note": {"en": "Verified. Early Claim No. 3", "zh": "已核实，早期认领第 3 号"}}],
                                    "/claim/status": [503, {"error": "busy"}]}, "&claim=abc"),
     # back from GitHub, verified past the first 500: the note about places is not shown
-    "github-ok-no-place": ({}, {"/claim/result": [200, {"s": "verified", "early_no": None, "note": {"en": "All Early Claim places are taken.", "zh": "早期认领名额已全部发完。"}}],
+    "github-ok-no-place": ({}, {"/claim/result": [200, {"n": NAME, "s": "verified", "early_no": None, "note": {"en": "All Early Claim places are taken.", "zh": "早期认领名额已全部发完。"}}],
                                 "/claim/status": [200, {"claimed": True, "early_no": None}]}, "&claim=abc"),
+    # a result signed for another server: ignored, this server's own status decides
+    "result-for-another-server": ({}, {"/claim/result": [200, {"n": "io.github.other/x", "s": "verified", "early_no": 3, "note": {"en": "x", "zh": "x"}}],
+                                       "/claim/status": [200, {"claimed": False, "early_no": None, "remaining": 16, "early_eligible": False}]}, "&claim=abc"),
+    # the verified result decides the number, whatever an older status says
+    "verified-3-status-none": ({}, {"/claim/result": [200, {"n": NAME, "s": "verified", "early_no": 3}],
+                                    "/claim/status": [200, {"claimed": True, "early_no": None}]}, "&claim=abc"),
+    "verified-none-status-7": ({}, {"/claim/result": [200, {"n": NAME, "s": "verified", "early_no": None}],
+                                    "/claim/status": [200, {"claimed": True, "early_no": 7}]}, "&claim=abc"),
 }
 
 
@@ -148,6 +156,19 @@ class LiveClaim(unittest.TestCase):
         self.assertFalse(o["mark"])
         self.assertIn("认领已核实", o["box"])
         self.assertNotIn("早期认领", o["srv"])
+
+    def test_a_result_for_another_server_is_ignored(self):
+        o = self.out["result-for-another-server"]
+        self.assertFalse(o["mark"])
+        self.assertFalse(o["chip"])
+        self.assertTrue(o["toclaim"])
+        self.assertTrue(o["form"])
+
+    def test_the_verified_result_decides_the_number(self):
+        self.assertTrue(self.out["verified-3-status-none"]["mark"])
+        self.assertIn("早期认领 #3", self.out["verified-3-status-none"]["srv"])
+        self.assertFalse(self.out["verified-none-status-7"]["mark"])
+        self.assertNotIn("早期认领", self.out["verified-none-status-7"]["srv"])
 
 
 if __name__ == "__main__":

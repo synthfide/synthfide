@@ -52,7 +52,7 @@
   var report=R.issues+"?title="+encodeURIComponent("Claim: "+r.name)+"&labels=mcp-score&body="+encodeURIComponent("Server: "+r.name+"\nWhat looks wrong: ");
   var claim='<div class="card" id="claim"><h3 id="claimh">'+(r.claim?T("Claimed","已认领"):T("Claim this server","认领这个服务器"))+'</h3><div id="claimbox"></div>'+
     '<p class="muted fine">'+T("Claiming does not affect the score, ranking or search order. A claim looks wrong? <a href=\""+esc(report)+"\" rel=\"noopener\">Open an issue</a>.","认领不影响评分、排名或搜索排序。认领有误？<a href=\""+esc(report)+"\" rel=\"noopener\">提交 issue</a>。")+'</p></div>';
-  var url=R.site+"/mcp/s/"+r.name+"/",tw="https://x.com/intent/post?url="+encodeURIComponent(url)+"&text="+encodeURIComponent((r.summary&&(document.documentElement.getAttribute("data-lang")==="zh-CN"?r.summary.zh:r.summary.en))||""),li="https://www.linkedin.com/sharing/share-offsite/?url="+encodeURIComponent(url);
+  var url=R.site+"/mcp/s/"+r.name+"/",tw="https://x.com/intent/post?url="+encodeURIComponent(url),li="https://www.linkedin.com/sharing/share-offsite/?url="+encodeURIComponent(url);
   var share=r.score==null?"":'<div class="card share"><h3>'+T("Share this score","分享这个分数")+'</h3>'+(r.card?'<p>'+T("The preview is the score card with the tier medal.","分享时的预览图是带等级奖章的分数卡片。")+'</p><img class="scard" lang="en" src="'+esc(r.card.en)+'" alt="Score card" width="1200" height="630" loading="lazy"><img class="scard" lang="zh-CN" src="'+esc(r.card.zh)+'" alt="分数卡片" width="1200" height="630" loading="lazy">':'')+'<div class="row3"><button type="button" class="sharebtn" data-share-copy>'+T("Copy link","复制链接")+'</button><a class="sharebtn" href="'+esc(tw)+'" rel="noopener" target="_blank">X</a><a class="sharebtn" href="'+esc(li)+'" rel="noopener" target="_blank">LinkedIn</a></div></div>';
   // an owner who has claimed comes back for what to improve; a visitor sees the claim entry first
   document.getElementById("side").innerHTML=r.claim?tips+claim+share:claim+tips+share;
@@ -117,9 +117,10 @@
     var first=res?get("/claim/result?r="+encodeURIComponent(res)).then(function(x){
         try{history.replaceState(null,"",location.pathname+location.hash)}catch(e){}
         var msgs={expired:T("That sign-in expired or was opened in another browser. Please try again.","这次登录已过期，或是在另一个浏览器里打开的。请再试一次。"),cancelled:T("Sign-in was cancelled.","登录已取消。"),unavailable:T("GitHub sign-in is not open yet. Please use another way below.","GitHub 登录暂未开放，请用下面的其他方式。"),busy:T("GitHub did not answer. Please try again in a minute.","GitHub 没有响应，请过一分钟再试。")};
-        if(x&&x.s==="verified"){ok={claimed:true,early_no:x.early_no||null};return}
+        if(!x||x.n!==name)return;  // a result signed for another server says nothing about this one
+        if(x.s==="verified"){ok={claimed:true,early_no:x.early_no||null};return}
         msg=x&&x.note?'<p class="claimres">'+N(x.note)+'</p>':x&&msgs[x.s]?'<p class="claimres">'+msgs[x.s]+'</p>':""},function(){}):Promise.resolve();
-    first.then(function(){return get("/claim/status?name="+encodeURIComponent(name))}).then(function(st){draw(ok&&!st.claimed?ok:st,msg)},function(){draw(ok||{claimed:!!r.claim,early_no:r.early_claim?r.early_no:null},msg)})};  // live status unreachable: keep what the daily data says
+    first.then(function(){return get("/claim/status?name="+encodeURIComponent(name))}).then(function(st){draw(ok||st,msg)},function(){draw(ok||{claimed:!!r.claim,early_no:r.early_claim?r.early_no:null},msg)})};  // live status unreachable: keep what the daily data says
 })();
 // Feedback: one tap, in place, no pop-ups. Reports go to the same store agents use; the reference is kept only in this
 // browser so that the result can be shown in place on a later visit. No sign-in, no cookies, no e-mail.
