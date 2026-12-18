@@ -90,9 +90,9 @@ def parse_repo(url):
 
 # ---------------------------------------------------------------- mcp.so
 LOC = re.compile(r"<url>\s*<loc>([^<]+)</loc>(?:\s*<lastmod>([^<]+)</lastmod>)?", re.S)
-# repoUrl as a key of the page's data object: ,repoUrl:"..." or {repoUrl:"..."} written plainly. Inside a string (a
-# description quoting an example) its quotes would be escaped (\"), so such a quote is never taken for the field.
-REPO_FIELD = re.compile(r'[,{]repoUrl:"([^"\\]*)"')
+# The page's own server in its data: server:$R[n]={id:"...",slug:"<page slug>",...,repoUrl:"...",...}
+SERVER_OBJ = re.compile(r'server:(?:\$R\[\d+\]=)?\{id:"[^"\\]*",slug:"([^"\\]*)"')
+REPO_KEY = re.compile(r',repoUrl:"([^"\\]*)"')
 STOP = "stop"  # the site asked us to slow down or refused: stop for today
 
 
@@ -141,14 +141,41 @@ def mcpso_page(url, deadline=None):
         return {"gone": True}
     if st != 200:
         return None
-    return {"repo": repo_field(body.decode("utf-8", "ignore"))}
+    return {"repo": repo_field(body.decode("utf-8", "ignore"), url.rstrip("/").rsplit("/", 1)[-1])}
 
 
-def repo_field(text):
-    """The GitHub address in a page's repoUrl, whole, or None. Used only when the page names repoUrl exactly once,
-    and that once as a key of its data object."""
-    found = REPO_FIELD.findall(text)
-    if len(found) != 1 or text.count("repoUrl") != 1:
+def _object_keys(text, at, key):
+    """Values of `key` written directly in the object that opens at text[at] ("{"), never in an object or array
+    inside it or in a string. Strings and their escapes are followed, so a quoted example is never read."""
+    depth, i, out = 0, at, []
+    while i < len(text):
+        c = text[i]
+        if c == '"':
+            i += 1
+            while i < len(text) and text[i] != '"':
+                i += 2 if text[i] == "\\" else 1
+        elif c in "{[":
+            depth += 1
+        elif c in "}]":
+            depth -= 1
+            if depth == 0:
+                return out
+        elif c == "," and depth == 1:
+            m = key.match(text, i)
+            if m:
+                out.append(m.group(1))
+        i += 1
+    return None  # the object never closes
+
+
+def repo_field(text, slug):
+    """The GitHub address in repoUrl of the page's own server (the one server object whose slug is the page's),
+    whole, or None when that object, or a single repoUrl directly in it, cannot be found."""
+    own = [m for m in SERVER_OBJ.finditer(text) if m.group(1).lower() == (slug or "").lower()]  # URLs are lower case
+    if len(own) != 1:
+        return None
+    found = _object_keys(text, own[0].start() + own[0].group(0).index("{"), REPO_KEY)
+    if not found or len(found) != 1:
         return None
     v = found[0]
     return v if re.match(r"https?://(?:www\.)?github\.com/", v) and parse_repo(v) else None

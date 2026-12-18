@@ -340,26 +340,27 @@ class McpSo(unittest.TestCase):
         self.assertLess(time.time() - t, 2)
         self.assertEqual(X._within(lambda u: {"repo": u}, "x", 2), {"repo": "x"})
 
-    def test_repo_field_in_page_payload(self):
-        body = 'x,iconUrl:"https://a/b.png",repoUrl:"https://github.com/kirtiapte/bitcoin-mcp-server",websiteUrl:""'
-        self.assertEqual(X.repo_field(body), "https://github.com/kirtiapte/bitcoin-mcp-server")
-        self.assertEqual(X.repo_field('{repoUrl:"https://github.com/o/r"}'), "https://github.com/o/r")
-        # only the key of the page's own data counts: a repoUrl quoted inside a string, or written as a quoted
-        # key, is not the field; an escaped quote inside the value is refused
-        for body in ('description:"{\\"repoUrl\\":\\"https://github.com/bob/thing\\"}"',  # no field of its own
-                     '{"repoUrl":"https://github.com/o/r"}', '\\"repoUrl\\":\\"https://github.com/o/r\\"',
-                     ',repoUrl:"https://github.com/bob/thing\\"/../../alice/other"',
-                     'description:"see ,repoUrl:\\"https://github.com/bob/thing\\" here"'):
-            self.assertIsNone(X.repo_field(body), body)
-
-    def test_a_page_with_more_than_one_repo_field_is_not_used(self):
-        real = ',repoUrl:"https://github.com/alice/other",websiteUrl:""'
-        quoted = 'description:"{\\"repoUrl\\":\\"https://github.com/bob/thing\\"}"'
-        self.assertEqual(X.repo_field(real), "https://github.com/alice/other")
-        self.assertIsNone(X.repo_field(quoted + real))
-        self.assertIsNone(X.repo_field(real + quoted))
-        self.assertIsNone(X.repo_field(quoted + ',repoUrl:null'))  # the page's own field is empty
-        self.assertIsNone(X.repo_field(quoted + ',"repoUrl":null'))
+    def test_repo_field_of_the_pages_own_server(self):
+        def page(fields, slug="Alice-Server", extra=""):
+            return ('l:$R[26]={server:$R[27]={id:"iss_1_a",slug:"' + slug + '",previousSlug:null,name:"A",'
+                    'description:"x",' + fields + '},' + extra + 'related:$R[30]=[]}')
+        real = 'iconUrl:"https://a/b.png",repoUrl:"https://github.com/alice/other",websiteUrl:""'
+        self.assertEqual(X.repo_field(page(real), "alice-server"), "https://github.com/alice/other")  # URLs are lower case
+        self.assertEqual(X.repo_field('{server:{id:"srv_1",slug:"s",repoUrl:"https://github.com/o/r"}}', "s"),
+                         "https://github.com/o/r")
+        quoted = 'description:"{\\"repoUrl\\":\\"https://github.com/bob/thing\\"} and ,repoUrl:\\"https://github.com/bob/thing\\""'
+        related = 'related:$R[29]=[{slug:"bob-server",repoUrl:"https://github.com/bob/thing"}],'
+        for body in (
+                page(quoted.replace("description:", "summary:")),  # only quoted examples, no field of its own
+                page("repoUrl:null," + quoted.replace("description:", "summary:")),
+                page("tools:[]", extra=related),  # another server's field, outside the page's own server
+                page("tools:[{repoUrl:\"https://github.com/bob/thing\"}]"),  # nested inside the server, not its own
+                page(real, slug="someone-else"),  # not the page's server
+                page(real) + page(real),  # two servers claim the page
+                page(real + ',repoUrl:"https://github.com/bob/thing"'),  # two fields
+                page('repoUrl:"https://github.com/bob/thing\\"/../../alice/other"'),  # an escaped quote in the value
+                page(real)[:-30]):  # the object never closes
+            self.assertIsNone(X.repo_field(body, "alice-server"), body)
 
     def test_docker_project_is_read_whole(self):
         def tar(yaml):
