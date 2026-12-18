@@ -773,6 +773,9 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
     ledger = json.load(open(claims_path)) if claims_path and os.path.exists(claims_path) else {}
     # every claim the ledger still tracks is re-checked daily, also while its file is missing or unreadable
     tracked = {n for n, r in ledger.items() if r.get("active") or r.get("missing")}
+    # active claims still waiting for an Early Claim place are re-read in every full run (also a second run on the
+    # same day), so a place can only go to claims verified in that run and none waiting is passed over
+    pending = {n for n, r in ledger.items() if r.get("active") and not r.get("early_awarded")}
     changed = changed_servers(old, use_api)
     today = int(time.time() // 86400) % 7
     now_s = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -785,6 +788,8 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
 
     def _prio(e):
         n = e["server"]["name"]
+        if n in pending:
+            return (0, "")  # before everything else, so no time budget can leave them unread
         if n not in old:  # new servers: the ones our own pages name first, then those with a source to read
             s = e["server"]
             return (0, "0" if n in FIRST else "1" if parse_github((s.get("repository") or {}).get("url")) else
@@ -850,6 +855,10 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
             print("time budget reached", flush=True)
     if use_api:  # repositories first seen in this run
         print("repository metadata (new):", github_meta(old, fresh_h=20), "repositories", flush=True)
+        # the ids of claims waiting for a place are read again now: a place is bound to this run's identity
+        waiting = {n: old[n] for n in pending if n in old and old[n].get("github")}
+        if waiting:
+            print("repository metadata (claims waiting for a place):", github_meta(waiting), "repositories", flush=True)
     _save(old, out)
     print("scanned:", done, "signals:", len(old))
 

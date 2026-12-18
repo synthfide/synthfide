@@ -53,7 +53,7 @@ class Vectors(unittest.TestCase):
 
 
 class SecondReview(unittest.TestCase):
-    """Counterexamples from the GPT-6.3 review of the pre-launch checks."""
+    """Counterexamples for the pre-launch checks."""
 
     def test_an_exact_name_is_never_cut_from_its_key_even_among_21_case_twins(self):
         names = ["com.x/" + "".join(c.upper() if i >> j & 1 else c for j, c in enumerate("abcde")) for i in range(21)]

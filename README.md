@@ -16,6 +16,8 @@ First up: the **MCP Transparency Score**, a free, public score for every server 
 [![synthfide/synthfide MCP server](https://glama.ai/mcp/servers/synthfide/synthfide/badges/score.svg)](https://glama.ai/mcp/servers/synthfide/synthfide)
 
 > **Status:** the MCP Transparency Score is live. [Find your server](https://synthfide.com/mcp/) to see its score and what to add next.
+>
+> **New:** the [MCP Ecosystem Transparency Report](https://synthfide.com/mcp/report/): what 95,000+ MCP servers in the official Registry look like on 12 public checks, updated daily, every number from public data.
 
 ## Get your MCP server ready: paste this to your coding agent
 
@@ -87,7 +89,7 @@ Every scored server also gets a shareable score card. With less than 80% of the 
 
 ## For AI agents: the MCP server
 
-[`mcp-server/`](mcp-server/) contains `synthfide-mcp`, an MCP server with five read-only lookup tools: `check_mcp` (one-call answer before installing), `get_mcp_transparency_score` (score card, evidence and what to improve), `search_servers`, `compare_servers` and `check_agent`. One optional tool, `submit_feedback`, lets an agent tell us in one sentence what is broken, missing or helpful; `--read-only` leaves it out. No install needed: `https://mcp.synthfide.com/mcp`.
+[`mcp-server/`](mcp-server/) contains `synthfide-mcp`, an MCP server with five read-only lookup tools: `check_mcp` (one-call answer before installing), `get_mcp_transparency_score` (score card, evidence and what to improve), `search_servers`, `compare_servers` and `check_agent`. On the remote endpoint, checks also return a ticket for `report_outcome`: after using a server or agent, the agent reports once whether it worked (no text), and checks show the last 30 days once enough independent networks have reported; reports never change a score. One optional tool, `submit_feedback`, lets an agent tell us in one sentence what is broken, missing or helpful; `--read-only` leaves it out. No install needed: `https://mcp.synthfide.com/mcp`.
 
 ## Roadmap
 

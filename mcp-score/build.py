@@ -15,6 +15,8 @@ import history as H
 import badge as B
 import claims as C
 import sources as SRC
+import outcomes as O
+import report as RP
 
 SITE = "https://synthfide.com"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -27,7 +29,7 @@ def T(en, zh):
 
 def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None, css=()):
     """The site's page frame. nav, foot and css let other sections (synthfide.com/agents) share it."""
-    nav = nav or f'<a href="{root}mcp/">{T("MCP scores", "MCP 透明度分")}</a><a href="{root}mcp/#how">{T("How scoring works", "评分规则")}</a><a href="https://github.com/synthfide/synthfide/tree/main/mcp-score">GitHub</a>'
+    nav = nav or f'<a href="{root}mcp/">{T("MCP scores", "MCP 透明度分")}</a><a href="{root}mcp/report/">{T("Report", "生态报告")}</a><a href="{root}mcp/#how">{T("How scoring works", "评分规则")}</a><a href="https://github.com/synthfide/synthfide/tree/main/mcp-score">GitHub</a>'
     foot = foot or f'{T("Based on publicly verifiable project information from the official MCP Registry, GitHub, npm, PyPI and GHCR. Servers outside the Registry are discovered via mcp.so, the Docker MCP Registry and awesome-mcp-servers. This score is not a security audit, endorsement or guarantee of reliability.", "依据官方 MCP Registry、GitHub、npm、PyPI、GHCR 上可公开核验的项目信息。官方 Registry 之外的服务器发现自 mcp.so、Docker MCP Registry 和 awesome-mcp-servers。本分数不是安全审计、背书或可靠性保证。")} · <a href="{root}mcp/#how">{T("Rules", "规则")} v{S.RULES_VERSION}</a>'
     extra = "".join(f'\n<link rel="stylesheet" href="{root}{c}">' for c in css)
     return f'''<!DOCTYPE html>
@@ -107,6 +109,7 @@ def server_page(r, root):
     <div class="scorebox">{ring(r["score"])}<div class="lbl">{T("MCP Transparency Score", "MCP 透明度分")}</div><div class="muted">{T(f"{r['passed']} of {r['total']} checks passed", f"通过 {r['passed']}/{r['total']} 项检查")}{pend}</div><p class="muted what">{T("Measures how complete the publicly verifiable project information is. It does not audit code, install packages or call the server.", "衡量可公开核实的项目信息是否完整，不审计代码、不安装软件包、不调用服务。")}</p></div>
   </div>
   <div class="cols"><div class="checkcol" id="checks"></div><aside id="side"></aside></div>
+  {O.card_html(r.get("usage_30d"), T, escape)}
   {history_html(r)}
   <p class="muted stamp">{T("Score updated", "分数更新")}: {time.strftime("%Y-%m-%d", time.gmtime())} · {T("Evidence last read", "证据最近读取")}: {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{r["rules"]}{"" if r.get("listed_in") else " · " + T("Registry version", "Registry 版本") + " " + escape(r["version"] or "")}</p>
 </section>'''
@@ -319,7 +322,8 @@ def card_version(data):
 CARD_DESIGN = "3d-a1"
 
 
-def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None, history_dir=None, sources_dir=None):
+def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None, history_dir=None, outcomes_dir=None,
+         sources_dir=None):
     ledger = json.load(open(ledger_path)) if ledger_path and os.path.exists(ledger_path) else {}
     reg = json.load(open(reg_path))
     sig = json.load(open(sig_path)) if os.path.exists(sig_path) else {}
@@ -337,6 +341,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     m = os.path.join(out, "mcp")
     hist = H.context(history_dir) if history_dir else {}
     events = H.events_by_server(history_dir) if history_dir else {}
+    usage = O.latest(outcomes_dir)  # usage reports sit beside the score; nothing here reads them into it
     # Registry servers and servers from other directories are ranked apart: their evidence differs (no Registry entry)
     pools = {}
     for r in results:
@@ -362,6 +367,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         r["percentile"] = CARD.percentile(r.get("score"), scores)
         r["weekly_change"] = delta
         r["history"] = [{k: v for k, v in e.items() if k != "server"} for e in events.get(r["name"], [])]
+        r["usage_30d"] = usage.get("server:" + r["name"])
         if cards_dir and r["name"] in with_card:  # score card images (rendered afterwards by render_cards.mjs)
             datas = {l: CARD.card_data(r, l, ctx) for l in ("en", "zh")}
             v = card_version(datas)
@@ -387,6 +393,8 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     synced = SRC.sync_times(sources_dir) if sources_dir else {}
     write(os.path.join(m, "index.html"), index_page(results, "../", len(reg) - n_found, early, n_found, synced))
     write(os.path.join(m, "early", "index.html"), early_page(early, "../../"))
+    # synthfide.com/mcp/report/: the official Registry's numbers, from these same records
+    RP.write_report([r for r in results if not r.get("listed_in")], len(reg) - n_found, out, page)
     write(os.path.join(m, "api", "early.json"), json.dumps(early, ensure_ascii=False, separators=(",", ":")))
     shutil.copy(os.path.join(HERE, "static", "mcp.css"), os.path.join(m, "mcp.css"))
     write(os.path.join(m, "mcp.js"), js_labels() + open(os.path.join(HERE, "static", "mcp.js"), encoding="utf-8").read())
@@ -400,4 +408,5 @@ if __name__ == "__main__":
     a = sys.argv
     main(a[1], a[2], a[3], "--only-scanned" in a, a[a.index("--claims") + 1] if "--claims" in a else None,
          a[a.index("--cards") + 1] if "--cards" in a else None, a[a.index("--history") + 1] if "--history" in a else None,
+         a[a.index("--outcomes") + 1] if "--outcomes" in a else None,
          a[a.index("--sources") + 1] if "--sources" in a else None)

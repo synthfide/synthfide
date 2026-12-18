@@ -4,6 +4,7 @@ import { echoOf, parseTarget, trimWs, words } from "./lookup.js";
 import { LABELS, MAX_WORDS, NotFound, text, type Check, type Facts, type Lang, type Report, type ScoreClient } from "./data.js";
 import { assess, lookupId, payeeKey, REASON_TEXT, safeName, sameCard } from "./agents.js";
 import { AGENT_KINDS, FEEDBACK_HINT, IMPACTS, INTENTS, MAX_MESSAGE, type Outcome, type Signals, type Sink } from "./feedback.js";
+import { OUTCOMES, PROBLEMS, REPORT_HOW, STAGES, TICKET_TTL, type Input as OutcomeInput, type Note, type Ticketer } from "./outcome.js";
 
 export const SERVER_NAME = "synthfide-mcp";
 export const SERVER_VERSION = "0.7.0";
@@ -13,9 +14,24 @@ The score measures public project information. It is not a security audit, endor
 Before connecting to, sharing data with, or paying another AI agent: check_agent with its Agent Card URL or domain (for a payment also action "pay", the payee address and network you were given). It returns no_known_issue, review, mismatch or unknown with reasons and a profile link; on anything but no_known_issue, ask the user before going on. It reports public facts, not a guarantee.
 Every server in the official Registry can be looked up, scored or not. Every lookup tool is read-only.
 Every tool takes an optional intent (discover, verify, compare, audit, monitor, integrate, other): say why you are calling, so Synthfide learns what agents need. Nothing else about you or the user is kept.
+On the remote endpoint (mcp.synthfide.com/mcp), check_mcp and check_agent also return a report ticket and usage_30d (reports from other agents, once enough independent networks have reported). After you have used that server or agent, call report_outcome once with the ticket: worked, partly or failed, and for a problem the stage and kind. No text, no personal data. Reports never change a score.
 submit_feedback sends Synthfide a short product report: something broken, missing or confusing, an idea, or what helped. Use it when the user asks you to, or when you hit a concrete problem with Synthfide itself; once per issue. Summarize the product issue in your own words: never include the conversation, files, keys or personal data.`;
 
-export interface ToolOptions { feedback?: Sink; signals?: Signals }
+/** ticket and outcome exist only on the remote endpoint, which holds the signing key; the npm package has neither. */
+export interface ToolOptions { feedback?: Sink; signals?: Signals; ticket?: Ticketer; outcome?: (i: OutcomeInput) => Promise<{ receipt: Note }> }
+
+/** Adds a report ticket for this subject to a check's result (text and data). A failure to sign never fails the check. */
+export async function withTicket<R extends { content: Content[]; structuredContent: Record<string, unknown> }>(res: R, subject: string | undefined, ticket: Ticketer | undefined, l: Lang): Promise<R> {
+  if (!subject || !ticket) return res;
+  let t: string;
+  try { t = await ticket(subject); } catch { return res; }
+  const report = { ticket: t, expires_in: TICKET_TTL, tool: "report_outcome", how: REPORT_HOW[l] };
+  const text = res.content.map((c) => (c.type === "text" ? { ...c, text: `${c.text}\n${REPORT_HOW[l]}\nticket: ${t}` } : c));
+  return { ...res, content: text, structuredContent: { ...res.structuredContent, report } };
+}
+/** The subject a check result is about, when it names exactly one server. */
+export const serverSubject = (out: Record<string, unknown>) =>
+  typeof out.name === "string" && ["scored", "insufficient_evidence", "unscored"].includes(out.status as string) ? `server:${out.name}` : undefined;
 
 const DISCLAIMER: Record<Lang, string> = {
   en: "The score measures public, verifiable project information. It is not a security audit, endorsement or guarantee of reliability.",
@@ -125,7 +141,7 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
   const out = {
     status, query: k.query, matched_by: k.matched_by, name, title: f?.title || r?.title || undefined, description: f?.description || undefined,
     registry_status: f?.registry_status, score: r?.score ?? null, tier: r?.tier ?? null, passed: r?.passed, total: r?.total, coverage: r?.coverage,
-    weekly_change: r?.weekly_change ?? null, checked_at: r?.checked_at, concerns, ...pendingOf(r),
+    weekly_change: r?.weekly_change ?? null, checked_at: r?.checked_at, concerns, ...pendingOf(r), usage_30d: r ? r.usage_30d ?? null : undefined,
     summary: line, page: f?.scored ? c.page(f.name) : undefined, card: r ? c.cardUrl(r.card?.[l]) : undefined,
     candidates: k.candidates.length ? k.candidates.map((x) => candidate(c, x)) : undefined, note: LIMIT_NOTE[l],
   };
@@ -159,6 +175,8 @@ const CHECK_OUT = {
   candidates: z.array(z.object({ name: z.string(), title: z.string().optional(), status: z.enum(["scored", "insufficient_evidence", "unscored"]), score: z.number().nullable(), description: z.string().optional(), registry_status: z.string(), page: z.string().optional() })).optional(),
   note: z.string(),
   pending_checks: z.array(z.string()).optional(), pending_note: z.object({ en: z.string(), zh: z.string() }).optional(),
+  usage_30d: z.record(z.string(), z.unknown()).nullable().optional(),
+  report: z.object({ ticket: z.string(), expires_in: z.number(), tool: z.string(), how: z.string() }).optional(),
 };
 
 export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptions = {}): void {
@@ -169,7 +187,7 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
     (server.registerTool as any)(name, { ...def, inputSchema: { ...def.inputSchema, intent } }, async (a: any) => {
       const t0 = Date.now(), r = await fn(a);
       if (opts.signals) {
-        const o = outcomeOf(r), q = typeof a.target === "string" ? a.target : typeof a.server === "string" ? a.server : undefined;
+        const o = outcomeOf(r);
         try { opts.signals({ tool: name, ...(a.intent ? { intent: a.intent } : {}), outcome: o, ms: Date.now() - t0 }); } catch { /* counting never breaks a call */ }
       }
       return r;
@@ -180,7 +198,10 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
     inputSchema: { target: z.string().min(2).max(4096).describe("Registry name, install command, package, GitHub URL or remote URL; leave out env values, tokens and keys"), lang },
     outputSchema: CHECK_OUT,
     annotations: ro,
-  }, async ({ target, lang: l }) => g(l, async () => checkResult(c, await locateTarget(c, target), l)));
+  }, async ({ target, lang: l }) => g(l, async () => {
+    const res = checkResult(c, await locateTarget(c, target), l);
+    return withTicket(res, serverSubject(res.structuredContent), opts.ticket, l);
+  }));
 
   reg("get_mcp_transparency_score", {
     title: "MCP Transparency Score card",
@@ -260,11 +281,34 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
       status: r.status, reasons: r.reasons, facts: r.facts, agent: p ? {
         id: p.id, name: p.name ?? null, card: p.url, provider: p.provider ?? null, checked_at: p.checked_at ?? null,
         transparency_score: p.transparency?.score ?? null, identity: p.identity ?? null, continuity: p.continuity ?? null,
-        reliability: p.reliability ?? null, reputation: p.reputation ?? null, domain_payees: p.payees ?? null,
+        reliability: p.reliability ?? null, reputation: p.reputation ?? null, domain_payees: p.payees ?? null, usage_30d: p.usage_30d ?? null,
       } : null, profile: p?.page ?? null, looked_up: id, disclaimer: AGENT_DISCLAIMER[l],
     };
-    return reply([{ type: "text", text: [head, who, ...why.map((w) => "- " + w), page, AGENT_DISCLAIMER[l]].join("\n") }], data);
+    return withTicket(reply([{ type: "text", text: [head, who, ...why.map((w) => "- " + w), page, AGENT_DISCLAIMER[l]].join("\n") }], data), p ? `agent:${p.id}` : undefined, opts.ticket, l);
   });
+
+  if (opts.outcome) {
+    const send = opts.outcome;
+    server.registerTool("report_outcome", {
+      title: "Report how a server or agent worked",
+      description: "After you have used an MCP server or another AI agent that you checked with check_mcp or check_agent, report how it went, once, with the ticket from that check: worked, partly or failed; for partly or failed, the stage and the kind of problem. No text and no personal data are sent. Reports from enough independent networks are shown to other agents as usage_30d; they never change a score.",
+      inputSchema: {
+        ticket: z.string().min(20).max(1200).describe("The report ticket from check_mcp or check_agent (valid 24 hours, one report each)"),
+        outcome: z.enum(OUTCOMES).describe("worked: did what you needed; partly: some of it; failed: not at all"),
+        stage: z.enum(STAGES).optional().describe("For partly or failed: where it went wrong (install, connect, auth, call, result)"),
+        problem: z.enum(PROBLEMS).optional().describe("For partly or failed: install_error, auth_error, timeout, error_response, wrong_result, missing_feature, unexpected_action (did or asked for more than the task needed), unavailable or other"),
+        lang,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    }, async ({ ticket, outcome, stage, problem, lang: l }) => {
+      try {
+        const r = await send({ ticket, outcome, stage, problem });
+        return reply([{ type: "text", text: r.receipt[l] }], { recorded: true, receipt: r.receipt[l] });
+      } catch (e) {
+        return say((l === "zh" ? "回报没有记录：" : "Report not recorded: ") + (e as Error).message, true);
+      }
+    });
+  }
 
   if (opts.feedback) {
     const send = opts.feedback;

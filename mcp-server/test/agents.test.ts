@@ -288,6 +288,25 @@ describe("check_agent tool", () => {
     expect(r.content[0].text).toContain("/agents/verify/");
   });
 
+  it("usage reports never change what check_agent says, whatever they report", async () => {
+    const fresh = { ...base(), checked_at: new Date().toISOString(), continuity: { first_seen: "2026-01-01" } };
+    const runs = [];
+    for (const usage_30d of [undefined, null, { window: ["2026-11-18", "2026-12-17"], sources_at_least: 995, evidence: "L1", rules: "outcomes-2", problems: [], mostly: "worked", shares: { worked: 0.9, did_not_work: 0.1 } }, { window: ["2026-11-18", "2026-12-17"], sources_at_least: 995, evidence: "L1", rules: "outcomes-2", problems: ["auth", "timeout"], mostly: "did_not_work", shares: { worked: 0.1, did_not_work: 0.9 } }]) {
+      const { call } = await connect({ "agent.example.com": { ...fresh, usage_30d } });
+      const out = [];
+      for (const args of [{ agent: "agent.example.com" }, { agent: "agent.example.com", action: "share_data" }, { agent: "agent.example.com", action: "pay", expected_payee: PAYEE, network: "eip155:8453" },
+        { agent: "agent.example.com", action: "pay", expected_payee: "0x" + "1".repeat(40), network: "eip155:8453" }, { agent: "nobody.example.org" }]) {
+        const r = await call(args);
+        const sc = JSON.parse(JSON.stringify(r.structuredContent));
+        if (sc.agent) expect(sc.agent.usage_30d).toEqual(usage_30d ?? null), delete sc.agent.usage_30d;
+        out.push([sc, r.content[0].text]);
+      }
+      runs.push(out);
+    }
+    expect(new Set(runs.flat().map(([sc]) => (sc as any).status))).toContain("mismatch");
+    for (const r of runs.slice(1)) expect(r).toEqual(runs[0]);
+  });
+
   it("rejects non-https identifiers and malformed payees", async () => {
     const { call } = await connect({});
     expect((await call({ agent: "http://x.com" })).isError).toBe(true);

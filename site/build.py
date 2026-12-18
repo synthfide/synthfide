@@ -35,6 +35,7 @@ T = {
   h1='Trust, <em>synthesized</em> for machines.',
   sub='Synthfide is building the reputation network for AI agents and the services they use. First up: a free transparency check for MCP servers, built only from public, verifiable information.',
   b1=('https://synthfide.com/mcp/','Check an MCP server'), b2=('#checks','See the 12 checks'),
+  report=('https://synthfide.com/mcp/report/','New: MCP Ecosystem Transparency Report'),
   chips=('public <b>evidence</b>','<b>12</b> checks','README <b>badge</b>'),
   term_label='Check an MCP server before you install it',
   term='''<span class="c"># Every MCP server has a page and a badge</span>
@@ -92,6 +93,7 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
   h1='信任，<br><em>为机器而生</em>。',
   sub='Synthfide 正在打造面向 AI 智能体与服务的信誉网络。第一步：免费的 MCP 服务器透明度查询，完全基于公开、可核验的信息。',
   b1=('https://synthfide.com/mcp/','查一个 MCP 服务器'), b2=('#checks','查看 12 项检查'),
+  report=('https://synthfide.com/mcp/report/','新发布：MCP 生态透明度报告'),
   chips=('公开<b>证据</b>','<b>12</b> 项检查','README <b>徽章</b>'),
   term_label='安装 MCP 服务器前，先查一查',
   term='''<span class="c"># 每个 MCP 服务器都有一个页面和一个徽章</span>
@@ -214,7 +216,7 @@ def page(k):
 <header><a class="logo" href="./" aria-label="{t['home']}">{mark}<span class="word">synthfide</span></a><div class="right"><nav aria-label="Main">{nav}</nav><div class="lang" role="group" aria-label="Language">{langsw}</div></div></header>
 <main id="main">
 <div class="hero">
-  <div><div class="tag">{t['tag']}</div><h1>{t['h1']}</h1><p class="mission">{t['mission']}</p><p class="sub">{t['sub']}</p><a class="btn p" href="{t['b1'][0]}">{t['b1'][1]}</a><a class="btn s" href="{t['b2'][0]}">{t['b2'][1]}</a></div>
+  <div><div class="tag">{t['tag']}</div><h1>{t['h1']}</h1><p class="mission">{t['mission']}</p><p class="sub">{t['sub']}</p><a class="btn p" href="{t['b1'][0]}">{t['b1'][1]}</a><a class="btn s" href="{t['b2'][0]}">{t['b2'][1]}</a><p class="rlink"><a href="{t['report'][0]}">{t['report'][1]} →</a></p></div>
   <div class="art" aria-hidden="true"><div class="ring r3"></div><div class="ring"></div><div class="ring r2"></div><div class="halo"></div>{big}
     <div class="chip c1"><i></i>{t['chips'][0]}</div><div class="chip c2">{t['chips'][1]}</div><div class="chip c3">{t['chips'][2]}</div></div>
   <div class="term"><div class="bar"><i></i><i></i><i></i><span>{t['term_label']}</span></div><pre><code>{t['term']}</code></pre></div>

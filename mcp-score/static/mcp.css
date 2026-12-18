@@ -114,3 +114,37 @@ a.pill{text-decoration:none}
 .mfoot .fblink{font-size:inherit;padding:0;color:var(--b1)}
 .mfoot .fblead{display:block;margin:10px 0 2px;color:var(--ink)}
 .mfoot [data-fb-open]+span{display:block;margin-top:6px}.mfoot .fbline{margin-left:0}
+/* MCP Ecosystem Transparency Report (mcp/report/) */
+.rhero{padding:72px 0 24px}
+.rhero h1{max-width:18ch}
+html[data-lang="zh-CN"] .rhero h1{max-width:none}
+.rtiles{display:grid;grid-template-columns:repeat(4,1fr);gap:14px;margin-top:36px}
+.rtile{background:var(--card);border:1px solid #fff;border-radius:20px;padding:20px 22px;box-shadow:0 1px 2px #0B1A3A0A,0 30px 60px -40px #1E3A8A55}
+.rtile b{display:block;font-size:clamp(30px,3.6vw,42px);letter-spacing:-.04em;line-height:1.05;color:var(--ink)}
+.rtile span{display:block;margin-top:6px;color:var(--mute);font-size:14px}
+.rfind{margin-left:20px;display:grid;gap:14px;font-size:16.5px;line-height:1.65;max-width:72ch}
+.rfind b{font-weight:600}
+.rcard{background:#FFFFFFB3;border:1px solid #fff;border-radius:20px;padding:24px 26px;margin-bottom:18px}
+.rcard h3,.rh3{font:600 16px Geist,sans-serif;margin:0 0 16px}
+.rh3{margin-top:28px}
+html[data-lang="en"] .rbars{display:grid;gap:10px;max-width:860px}
+.rrow{display:grid;grid-template-columns:minmax(150px,300px) 1fr 120px;gap:14px;align-items:center;font-size:14.5px}
+.rrow .rl{color:#33425C}
+.rtrack{height:22px;border-radius:6px;background:#EAF1FD;overflow:hidden}
+.rtrack i{display:block;height:100%;border-radius:6px;background:var(--b1)}
+.rv{font-weight:600;font-size:14px;color:var(--ink);text-align:right;white-space:nowrap}
+.rhist{display:grid;grid-template-columns:repeat(10,1fr);gap:10px;height:260px;max-width:860px;align-items:end}
+.rcol{display:flex;flex-direction:column;justify-content:flex-end;align-items:center;height:100%;gap:6px;min-width:0}
+.rcol .rbar{width:100%;background:var(--b1);border-radius:5px 5px 2px 2px;min-height:2px}
+.rcol .rv{font-size:12.5px;text-align:center}
+.rcol .rl{font-size:12.5px;color:var(--mute);white-space:nowrap}
+.rtable{min-width:620px}
+.rscroll{overflow-x:auto;margin-bottom:12px}
+.rtable td:not(:first-child),.rtable th:not(:first-child){text-align:right;white-space:nowrap}
+.rpre{padding:20px 24px;font:14px/1.65 Geist,"PingFang SC","Microsoft YaHei",sans-serif;white-space:pre-wrap;overflow-wrap:anywhere;color:var(--ink)}
+#share .prompt{margin-bottom:16px;max-width:760px}
+#method .lead{color:var(--mute);font-size:16px;max-width:70ch;margin-bottom:14px}
+.rlinks{margin-bottom:10px}
+@media(max-width:900px){.rtiles{grid-template-columns:1fr 1fr}.rcard{padding:18px 16px}.rrow{grid-template-columns:1fr auto;gap:4px 10px}.rrow .rtrack{grid-column:1/3;grid-row:2;height:14px}.rhist{gap:3px;height:220px}.rcol .rv,.rcol .rl{font-size:9.5px}.rcol .rl{writing-mode:vertical-rl;transform:rotate(180deg);height:44px}}
+.rbars+p{margin-top:12px}
+#findings .lead{color:var(--mute);font-size:15px;margin:-24px 0 18px;max-width:72ch}

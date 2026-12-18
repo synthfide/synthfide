@@ -33,4 +33,15 @@ namespace_id = "7302"
   limit = 10
   period = 60
 
+# Usage reports: at most 20 a minute from one network (IPv4 /24, IPv6 /48).
+[[ratelimits]]
+name = "OUTCOME_LIMITER"
+namespace_id = "7303"
+
+  [ratelimits.simple]
+  limit = 20
+  period = 60
+
+# [[d1_databases]] for OUTCOMES (usage reports, schema.sql) is appended by the same workflow with the database's id;
+# the OUTCOME_SECRET Worker secret (the ticket key) is made there once.
 # [[kv_namespaces]] for FEEDBACK is appended by .github/workflows/mcp-worker.yml with the namespace's id.

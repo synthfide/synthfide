@@ -229,7 +229,7 @@ describe("process", () => {
   });
 });
 
-describe("fixes from the GPT-6.3 review", () => {
+describe("regressions", () => {
   it("refuses a report that names another server", async () => {
     const { call } = await connect({ wrongName: true });
     const r = await call("get_mcp_transparency_score", { server: "ai.condux/mcp" });
@@ -311,7 +311,7 @@ describe("data check script", () => {
   });
 });
 
-// Round two (GPT-6.3 review of the second pass). Each test fails if its fix is undone.
+// Regressions, second set. Each test fails if its fix is undone.
 type Route = (url: string, init?: RequestInit) => Response | Promise<Response>;
 function routed(map: Record<string, unknown>, extra?: Route) {
   const calls: string[] = [], inits: (RequestInit | undefined)[] = [];
