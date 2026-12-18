@@ -370,6 +370,9 @@ class McpSo(unittest.TestCase):
         self.assertEqual(X.page_repo(data(match(real), one=True), "alice-server"), alice)  # the other layout
         self.assertEqual(X.page_repo(page("note:\"it's [x {\"," + real), "alice-server"), alice)
         self.assertEqual(X.page_repo(page('"repoUrl" : "https://github.com/alice/other"'), "alice-server"), alice)
+        self.assertEqual(X.page_repo(page('description:"İstanbul",' + real).replace('description:"x",', ""),
+                                     "alice-server"), alice)  # lower() would turn İ into two characters
+        self.assertEqual(X.page_repo(page(real).replace("</script>", "</SCRIPT>"), "alice-server"), alice)
         # comment marks inside the data's strings are text, not comments
         self.assertEqual(X.page_repo(page('note:"<!--",' + real, extra='other:{note:"-->",repoUrl:null},'),
                                      "alice-server"), alice)

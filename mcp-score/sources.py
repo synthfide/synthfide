@@ -106,7 +106,7 @@ _HTML = re.compile(r"<!--|<(script|title|textarea|style|xmp|iframe|noembed|nofra
 def _scripts(text):
     """[(attributes, code)] of every script element a browser would see in the page, in order; None when the page
     has markup this reader does not follow."""
-    low, out, i = text.lower(), [], 0
+    out, i = [], 0
     while True:
         m = _HTML.search(text, i)
         if not m:
@@ -123,9 +123,10 @@ def _scripts(text):
         if not m.group(1):
             return None
         name = m.group(1).lower()
-        e = low.find("</" + name, m.end())
-        if e < 0:
+        end = re.compile("</" + name, re.I | re.A).search(text, m.end())  # on the text itself: lower() can move it
+        if not end:
             return None
+        e = end.start()
         if name == "script":
             out.append((m.group(2), text[m.end():e]))
         i = e + 2
