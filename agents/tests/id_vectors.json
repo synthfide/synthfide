@@ -29,7 +29,7 @@ null
 ],
 [
 "https://x.com/agents/a b/card.json",
-"x.com/agents/a-b/card~6cf9df6a00"
+"x.com/card~6cf9df6a00"
 ],
 [
 "https://x.com/agents/../a%20b/card.json",
@@ -41,7 +41,7 @@ null
 ],
 [
 "https://x.com/a;b",
-"x.com/a-b~d363ec2346"
+"x.com/card~d363ec2346"
 ],
 [
 "https://x.com/a+b.json",
@@ -133,11 +133,11 @@ null
 ],
 [
 "https://x.com/😀.json",
-"x.com/-~64e00d183a"
+"x.com/card~64e00d183a"
 ],
 [
 "https://x.com/a%41.json",
-"x.com/card~7845705a31"
+"x.com/aA"
 ],
 [
 "https://x.com/a\t.json",
@@ -177,7 +177,7 @@ null
 ],
 [
 "https://x.com/%41.json",
-"x.com/card~e9d773ff35"
+"x.com/A"
 ],
 [
 "https://%78.com/a.json",
@@ -193,7 +193,7 @@ null
 ],
 [
 "https://x.com/a%7Eb.json",
-"x.com/card~6ca0fb51c3"
+"x.com/a-b~6ca0fb51c3"
 ],
 [
 "https://x.com/a~b.json",
@@ -205,7 +205,7 @@ null
 ],
 [
 "https://x.com/例.json",
-"x.com/-~8a3085e09f"
+"x.com/card~8a3085e09f"
 ],
 [
 "https:///x.com/a.json",
@@ -294,5 +294,13 @@ null
 [
 "https://x.com/api/token/card.json",
 "x.com/card~319c0269d5"
+],
+[
+"https://example.com/%61.json",
+"example.com/a"
+],
+[
+"https://example.com/a.json",
+"example.com/a"
 ]
 ]

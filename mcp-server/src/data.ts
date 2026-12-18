@@ -181,13 +181,12 @@ export class ScoreClient {
   /** Whether this agent ever confirmed its record (a domain link verified or a correct profile citation), also after
    *  its profile was removed: agents/api/acknowledged.json, written by the profile build. */
   async agentAcknowledged(id: string): Promise<boolean> {
-    try {
-      const ids = await this.get(`${this.agentsBase}/api/acknowledged.json`, "json", (r) => {
-        if (!r || !Array.isArray(r.ids)) throw new Error("acknowledged list unreadable");
-        return new Set(r.ids as string[]);
-      });
-      return ids.has(id);
-    } catch (e) { if (e instanceof NotFound) return false; throw e; }
+    // a missing list is not "never confirmed": it throws, and no note is given until it can be read
+    const ids = await this.get(`${this.agentsBase}/api/acknowledged.json`, "json", (r) => {
+      if (!r || !Array.isArray(r.ids)) throw new Error("acknowledged list unreadable");
+      return new Set(r.ids as string[]);
+    });
+    return ids.has(id);
   }
 
   /** A server's report. The JSON must be about the server that was asked for. */

@@ -46,6 +46,23 @@ async function findProfile(c: AgentReader, agent: string): Promise<Found | null>
   return { id, p, gone: false };
 }
 
+type Listing = { website: string; actions: string[]; expires_at: string | null; observed_at: string | null; evidence: string };
+/** The websites that list the agent, checked again (a profile file is data), without listings that have expired. */
+export function listedBy(raw: unknown, now: number): Listing[] | null {
+  if (!Array.isArray(raw)) return null;
+  const out: Listing[] = [];
+  for (const e of raw.slice(0, 50)) {
+    if (!e || typeof e !== "object") continue;
+    const w = (e as Record<string, unknown>).website, x = (e as Record<string, unknown>).expires_at, o = (e as Record<string, unknown>).observed_at;
+    const a = (e as Record<string, unknown>).actions;
+    if (typeof w !== "string" || !/^[a-z0-9.-]{1,253}$/.test(w)) continue;
+    if (typeof x === "string" && !(Date.parse(x) > now)) continue;
+    out.push({ website: w, actions: Array.isArray(a) ? a.filter((v): v is string => typeof v === "string").slice(0, 20) : [],
+      expires_at: typeof x === "string" ? x : null, observed_at: typeof o === "string" ? o : null, evidence: `https://${w}/.well-known/synthfide.json` });
+  }
+  return out.slice(0, 20);
+}
+
 /** Everything the tool and the HTTP endpoint return, in both languages' text. */
 export function agentResult(found: Found, q: AgentQuery, l: Lang, disclaimer: string, now = Date.now()) {
   const { p } = found;
@@ -60,6 +77,8 @@ export function agentResult(found: Found, q: AgentQuery, l: Lang, disclaimer: st
       transparency_score: p.transparency?.score ?? null, identity: p.identity ?? null, continuity: p.continuity ?? null,
       reliability: p.reliability ?? null, reputation: p.reputation ?? null, domain_payees: p.payees ?? null, usage_30d: p.usage_30d ?? null,
       lookup_code: typeof p.key === "string" ? `synthfide:${p.key}` : null,
+      // who sent it: websites whose /.well-known/synthfide.json lists this card (null: that record cannot be checked now)
+      listed_by: listedBy((p as { listed_by?: unknown }).listed_by, now),
     } : null, reach, connect_prompt: prompt ? prompt[l] : null, connect_prompt_both: prompt,
     nudge_available: !found.gone && !!found.id && nudgeable(p, found.acknowledged === true),
     ...(!found.gone && found.id && nudgeable(p, found.acknowledged === true) ? { nudge_how: NUDGE_HOW[l], forward_rules: FORWARD_RULES[l] } : {}),
@@ -68,6 +87,9 @@ export function agentResult(found: Found, q: AgentQuery, l: Lang, disclaimer: st
   };
   const who = (l === "zh" ? "智能体：" : "Agent: ") + (safeName(p?.name) || found.id || q.agent);
   const page = p?.page ?? (l === "zh" ? "验证你的智能体：https://synthfide.com/agents/verify/" : "Verify an agent: https://synthfide.com/agents/verify/");
+  const lb = data.agent?.listed_by;
+  const sent = !p ? [] : lb === null ? [l === "zh" ? "谁派它来的：暂时无法核实" : "Who sent it: cannot be checked right now"]
+    : [(l === "zh" ? "谁派它来的：" : "Who sent it: ") + (lb?.length ? lb.map((x) => x.website).join(", ") : (l === "zh" ? "没有网站公开列出它" : "no website lists it publicly"))];
   const ways = reach?.items.length ? [(l === "zh" ? "联系地址：" : "Contact addresses: ") + reach.items.map((x) => x.url).join(", ")] : [];
-  return { data, text: [`status: ${r.status}`, who, ...why.map((w) => "- " + w), ...ways, page, disclaimer].join("\n"), subject: p ? `agent:${p.id}` : undefined };
+  return { data, text: [`status: ${r.status}`, who, ...sent, ...why.map((w) => "- " + w), ...ways, page, disclaimer].join("\n"), subject: p ? `agent:${p.id}` : undefined };
 }

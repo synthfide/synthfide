@@ -717,7 +717,7 @@ null
 [
 "HTTPS://x.com./9;.json",
 "c18c067eea03072b4664f166f51ec78c007a58c5e7b12dfb49a9cb0d6271ae92",
-"c18c067eea03072b"
+null
 ],
 [
 "HTTPS://x.com./:a%FF.json/.well-known/agent.json.json",
@@ -797,7 +797,7 @@ null
 [
 "HTTPS://x.com///=/.well-known/agent-card.json.json",
 "fe61c2fff1a84a82c9beb72ad9c360277eb4a1b672b5624749a6b22ee211f557",
-"fe61c2fff1a84a82"
+null
 ],
 [
 "HTTPS://x.com/A:é.json",
@@ -872,7 +872,7 @@ null
 [
 "HTTPS://x.com:443/;/.well-known/agent-card.json",
 "7f7d2ed79c7590d0eda0e0d5096ac6eaf409a091d78936c607f621328a43729b",
-"7f7d2ed79c7590d0"
+null
 ],
 [
 "HTTPS://x.com:443/=/.well-known/agent-card.json_a%zz",
@@ -887,7 +887,7 @@ null
 [
 "HTTPS://x.com:443/A~b=!;",
 "f139d0ca45928902d69f735f8846d7228d63ec12231998a0c7136a93f59ef242",
-"f139d0ca45928902"
+null
 ],
 [
 "HTTPS://x.com:443/_%2F例",
@@ -1117,7 +1117,7 @@ null
 [
 "HTTPS://xn--fsqu00a.com/=':.json",
 "fedf27974d2cc504a1f3fa25d27fd534a2f5988d27de4a25a4f9ef35d4e3330d",
-"fedf27974d2cc504"
+null
 ],
 [
 "HTTPS://xn--fsqu00a.com/@,.\t).json",
@@ -3227,12 +3227,12 @@ null
 [
 "https://a.b.example.org/:;!;b",
 "d993362f5b8301c3bf0aa666d778ae59a9eaadd1daa757c2de6bfa94a158c3f0",
-"d993362f5b8301c3"
+null
 ],
 [
 "https://a.b.example.org/=.json",
 "e49d56d18effb0746c231cd008d2e8753ccfa683db6b7cee514c8e80a491b1e8",
-"e49d56d18effb074"
+null
 ],
 [
 "https://a.b.example.org/?%7e/.well-known/agent.json%.json",
@@ -3902,7 +3902,7 @@ null
 [
 "https://x.com./=~/.well-known/agent.json.json",
 "390f539f536e445141aaed517c7cd1cc26216707e03c4fe8d90454fd2374a29d",
-"390f539f536e4451"
+null
 ],
 [
 "https://x.com./@",
@@ -4022,7 +4022,7 @@ null
 [
 "https://x.com/*;/.well-known/agent-card.json",
 "93df75560071b2f4d0010922e7e1c48ef89cdea4029a6ad78375af699ee001ef",
-"93df75560071b2f4"
+null
 ],
 [
 "https://x.com/+&%41",

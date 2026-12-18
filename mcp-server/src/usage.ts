@@ -120,7 +120,7 @@ export async function board(db: DB | undefined, now = Date.now(), get: (u: strin
         r.uses! += c.n;
         if (agent) add(r.agents!, agent, c.n);
         if (AGENT_CHECKS.includes(c.tool)) r.agent_checks! += c.n;
-        if (SUBMITS.includes(c.tool) && c.outcome === "ok") r.submits! += c.n;
+        if (SUBMITS.includes(c.tool) && c.outcome === "queued") r.submits! += c.n; // new in the queue; repeats are not counted
         if (NUDGES.includes(c.tool) && c.outcome === "ok") r.nudges! += c.n;
         if (LOOKUPS.includes(c.tool) && FIND.includes(c.outcome)) { r.looked! += c.n; if (FOUND.includes(c.outcome)) r.found! += c.n; }
       }

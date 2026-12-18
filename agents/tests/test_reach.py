@@ -8,6 +8,10 @@ sys.path.insert(0, os.path.join(HERE, ".."))
 import reach as R  # noqa: E402
 
 FIXED = [
+    ("https://example.com/a2a;token=demo", "unsafe"),  # a secret written as a path parameter
+    ("https://example.com/token=demo/card.json", "unsafe"),
+    ("https://example.com/api/key:abc123", "unsafe"),
+    ("https://example.com/v1/models:generate", None),
     ("https://agent.example.com/a2a", None),
     ("https://agent.example.com/a2a/v1", None),
     ("https://keymaster.example.com/signals", None),
@@ -82,10 +86,28 @@ class Reach(unittest.TestCase):
             h = R.hide(u)
             self.assertEqual(R.hide(h), h)
             probe = "https://" + u[7:] if u[:7].lower() == "http://" else u
-            if R.unsafe_reason(probe) != "unsafe":
+            if R.unsafe_reason(probe) is None:
                 self.assertEqual(h, u)
             else:
                 self.assertRegex(h, R.HIDDEN_RE)
+
+
+    def test_nothing_unconfirmed_is_published(self):
+        """wss://, leading spaces and secrets in text: hidden everywhere a value is published."""
+        for u in ("wss://example.com/rpc?token=demo", " https://example.com/rpc?token=demo", "https://example.com/a2a;token=demo"):
+            self.assertRegex(R.hide(u), R.HIDDEN_RE)
+            self.assertNotIn("demo", json.dumps(R.hide_all({"x": [u, {"en": "see " + u.strip() + " now"}]})))
+        self.assertEqual(R.hide_link("https://github.com/modelcontextprotocol/servers"), "https://github.com/modelcontextprotocol/servers")
+        self.assertRegex(R.hide_link("https://github.com/x/y?token=1"), R.HIDDEN_RE)
+        self.assertEqual(R.scheme_host("https://u:p@agent.example.com:443/a2a/abcdefghijklmnopqrstu"), "https://agent.example.com")
+
+    def test_address_rules_need_only_the_standard_library(self):
+        """The MCP score job imports these rules before it installs the agents' packages."""
+        import subprocess
+        code = ("import sys\nfor m in ('rfc8785','joserfc','cryptography','yaml'): sys.modules[m] = None\n"
+                "sys.path[:0] = [%r, %r]\nimport reach, score" % (os.path.dirname(HERE), os.path.join(os.path.dirname(HERE), "..", "mcp-score")))
+        r = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True)
+        self.assertEqual(r.returncode, 0, r.stderr)
 
 
 if __name__ == "__main__":
@@ -202,6 +224,32 @@ class Citation(unittest.TestCase):
             self.assertFalse(latest["agent.example.com"].get("domain_claim"))
         finally:
             shutil.rmtree(d)
+
+    def test_a_second_scan_on_the_same_day_keeps_a_confirmation(self):
+        import shutil, tempfile
+        import agent_history as AH
+        from test_agents import signals, v1_card, other, CARD
+        d = tempfile.mkdtemp()
+        try:
+            AH.update(d, {"h": signals(v1_card(), attempted_at="2026-12-01T01:00:00Z"), "o": other()}, "2026-12-01")
+            claimed = {"https://example.com/.well-known/synthfide.json": {"agents": [CARD]}}
+            r = AH.update(d, {"h": signals(v1_card(), claims=claimed, attempted_at="2026-12-01T09:00:00Z"), "o": other()}, "2026-12-01")
+            self.assertTrue(r.get("skipped"))
+            self.assertIn("agent.example.com", AH.acknowledged_ids(d))
+            AH.update(d, {"h": signals(v1_card(), attempted_at="2026-12-02T01:00:00Z"), "o": other()}, "2026-12-02")
+            self.assertIn("agent.example.com", AH.acknowledged_ids(d))
+            self.assertEqual(AH.H.verify(d), [])  # the extra file is not part of the hash chain
+        finally:
+            shutil.rmtree(d)
+
+
+class BuildPaths(unittest.TestCase):
+    def test_an_id_that_needs_another_ids_file_as_a_folder_is_left_out(self):
+        import agent_build as B
+        ids = {"example.com/a", "example.com/a.json/b", "example.com/b"}
+        self.assertTrue(B.shadowed("example.com/a.json/b", ids))
+        self.assertFalse(B.shadowed("example.com/a", ids))
+        self.assertFalse(B.shadowed("example.com/b", ids))
 
 
 class Queue(unittest.TestCase):

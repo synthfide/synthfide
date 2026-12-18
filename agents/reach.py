@@ -34,6 +34,12 @@ _SECRET_HOSTS = (
 )
 
 
+def _secret_words(seg):
+    """A path segment that names a secret: one of _WORDS between any non-letters or digits (token=x, key:x,
+    a2a;sig=x), or a parameter written into the path (";" or "=")."""
+    return ";" in seg or "=" in seg or bool(_WORDS & set(re.split(r"[^a-z0-9]", _ascii_lower(seg))))
+
+
 def _mixed(run):
     return any(c.isdigit() for c in run) and any(c.isalpha() for c in run)
 
@@ -57,7 +63,7 @@ def unsafe_reason(url):
     for seg in path.split("/"):
         if not seg:
             continue
-        if len(seg) > 24 or _LONG_RUN.search(seg) or _WORDS & set(re.split(r"[-_.]", _ascii_lower(seg))):
+        if len(seg) > 24 or _LONG_RUN.search(seg) or _secret_words(seg):
             return "unsafe"
         if any(_mixed(m.group(0)) for m in _MIXED_RUN.finditer(seg)):
             return "unsafe"
@@ -96,27 +102,84 @@ def host_of(url):
     return _host_ascii(netloc.split(":", 1)[0])
 
 
+def scheme_host(url):
+    """"https://<host>" (or "http://<host>"), with nothing of the path: evidence that an address uses https."""
+    if not isinstance(url, str):
+        return None
+    m = re.match(r"(https?)://([^/?#]*)", url.strip(), re.I)
+    h = host_of("https://" + m.group(2)) if m else None
+    return f"{m.group(1).lower()}://{h}" if h else hide(url)
+
+
 HIDDEN_RE = re.compile(r"^(?:[a-z0-9.-]+ )?\(address hidden [0-9a-f]{16}\)$")
 
 
-def hide(url):
-    """What any public output (and the history) holds for an address: itself unless it could carry a secret, else
-    "<host> (address hidden <fingerprint>)", so a change is still seen without keeping the address. A value
-    already in that form is kept as it is."""
-    if not isinstance(url, str) or HIDDEN_RE.match(url):
-        return url
-    probe = "https://" + url[7:] if url[:7].lower() == "http://" else url
-    if unsafe_reason(probe) != "unsafe":
-        return url  # shown, or not an address that could carry a secret (another scheme, an IP host, a bad port)
+def _hidden(url, probe):
     h = host_of(probe)
     return f"{h + ' ' if h else ''}(address hidden {digest(url)})"
 
 
-def hide_all(v):
-    """hide() for an address, or for every address in a list (other values are kept)."""
+def hide(url):
+    """What any public output (and the history) holds for an address: itself only when it may be shown (an http
+    address is judged as its https form), else "<host> (address hidden <fingerprint>)", so a change is still seen
+    without keeping the address. Anything that cannot be confirmed safe is hidden: another scheme (wss://),
+    leading spaces, an IP host. A value already in that form is kept as it is."""
+    if not isinstance(url, str) or HIDDEN_RE.match(url):
+        return url
+    probe = "https://" + url[7:] if url[:7].lower() == "http://" else url
+    return url if unsafe_reason(probe) is None else _hidden(url, probe)
+
+
+def link_reason(url):
+    """None when a published link (a website, repository or documentation page) may be shown. Links name public
+    pages, so long path words are fine; hidden are a query or fragment, user info, a parameter or a secret word in
+    the path, a webhook host, and anything that is not a plain https or http address."""
+    if not isinstance(url, str) or HIDDEN_RE.match(url):
+        return None
+    probe = "https://" + url[7:] if url[:7].lower() == "http://" else url
+    r = unsafe_reason(probe)
+    if r is None:
+        return None
+    if r == "invalid" or len(probe) > MAX_URL or "?" in probe or "#" in probe:
+        return r
+    netloc, slash, tail = probe[8:].partition("/")
+    path = slash + tail
+    if "@" in netloc or "%" in path or any(_secret_words(g) for g in path.split("/") if g):
+        return "unsafe"
+    bare = _ascii_lower(netloc.split(":", 1)[0]).rstrip(".")
+    if any(h.search(bare) and p.search(path or "/") for h, p in _SECRET_HOSTS):
+        return "unsafe"
+    return None  # only long path words: a public page
+
+
+def hide_link(url):
+    """hide() with link_reason: a published link stays readable unless it could carry a secret."""
+    if not isinstance(url, str) or HIDDEN_RE.match(url):
+        return url
+    probe = "https://" + url[7:] if url[:7].lower() == "http://" else url
+    return url if link_reason(url) is None else _hidden(url, probe)
+
+
+URL_IN_TEXT = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s\"'<>]+")
+
+
+def _looks_like_url(v):
+    return isinstance(v, str) and "://" in v[:40]
+
+
+def hide_all(v, rule=None):
+    """Every address in a value, at any depth (lists, dicts, and addresses written inside text), passed through
+    rule (hide by default). Values that hold no address are kept as they are."""
+    rule = rule or hide
     if isinstance(v, list):
-        return [hide_all(x) for x in v]
-    return hide(v) if isinstance(v, str) and (v[:8].lower() == "https://" or v[:7].lower() == "http://") else v
+        return [hide_all(x, rule) for x in v]
+    if isinstance(v, dict):
+        return {k: hide_all(x, rule) for k, x in v.items()}
+    if not isinstance(v, str) or "://" not in v:
+        return v
+    if _looks_like_url(v) and not re.search(r"\s", v.strip()):
+        return rule(v)  # one address, leading spaces and all
+    return URL_IN_TEXT.sub(lambda m: rule(m.group(0)), v)
 
 
 def digest(v):

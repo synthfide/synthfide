@@ -1,11 +1,14 @@
 // What an agent finds with no setup: the MCP Server Card at <endpoint>/server-card, the AI Catalog that points to it,
 // and an OpenAPI description of the plain HTTP calls. All three are built from the same few values, so they agree.
+// Every sentence is in English and Chinese ("English / 中文"); field names and values stay as they are.
 import { INTENTS } from "./feedback.js";
 import { SERVER_VERSION } from "./tools.js";
 
 export const SERVER_NAME = "io.github.synthfide/synthfide-mcp";
 export const DESCRIPTION = "Check an MCP server before installing it, or an AI agent before working with it. Free, no sign-up.";
+export const DESCRIPTION_ZH = "安装 MCP 服务器之前、和另一个 AI 智能体打交道之前，先查一下。免费，不用注册。";
 export const CATALOG_ID = "urn:air:synthfide.com:mcp:synthfide-mcp";
+const both = (en: string, zh: string) => `${en} / ${zh}`;
 
 export function serverCard(origin: string) {
   return {
@@ -13,7 +16,7 @@ export function serverCard(origin: string) {
     name: SERVER_NAME,
     title: "Synthfide",
     version: SERVER_VERSION,
-    description: DESCRIPTION,
+    description: both(DESCRIPTION, DESCRIPTION_ZH),
     websiteUrl: "https://synthfide.com",
     repository: { url: "https://github.com/synthfide/synthfide", source: "github", subfolder: "mcp-server" },
     remotes: [{ type: "streamable-http", url: `${origin}/mcp` }],
@@ -24,50 +27,60 @@ export function aiCatalog(origin: string) {
   return { specVersion: "1.0", entries: [{ identifier: CATALOG_ID, type: "application/mcp-server-card+json", url: `${origin}/mcp/server-card` }] };
 }
 
-const q = (name: string, description: string, required = false, schema: Record<string, unknown> = { type: "string" }) =>
-  ({ name, in: "query", required, description, schema });
-const lang = q("lang", "Language of the sentences in the answer.", false, { type: "string", enum: ["en", "zh"] });
-const intent = q("intent", "Why you are calling (optional); only the reason is counted, never the query.", false, { type: "string", enum: [...INTENTS] });
-const ok = (description: string) => ({ "200": { description, content: { "application/json": { schema: { type: "object" } } } },
-  "400": { description: "The request is missing something; the answer says what." },
-  "429": { description: "Too many requests from one address. Wait for Retry-After seconds and send the same request again." } });
+type T = [string, string];
+const q = (name: string, d: T, required = false, schema: Record<string, unknown> = { type: "string" }) =>
+  ({ name, in: "query", required, description: both(...d), schema });
+const lang = q("lang", ["Language of the sentences in the answer.", "回答里句子的语言。"], false, { type: "string", enum: ["en", "zh"] });
+const intent = q("intent", ["Why you are calling (optional); only the reason is counted, never the query.", "调用原因（可选）；只统计原因，不保存查询内容。"],
+  false, { type: "string", enum: [...INTENTS] });
+const answers = (d: T, ok = "200") => ({
+  [ok]: { description: both(...d), content: { "application/json": { schema: { type: "object" } } } },
+  "400": { description: both("The request is missing something; the answer says what.", "请求缺少内容；回答里会说明缺什么。") },
+  "429": { description: both("Too many requests from one address. Wait for Retry-After seconds and send the same request again.", "同一地址请求太多。等 Retry-After 秒后再发同样的请求。") },
+});
 const body = (props: Record<string, unknown>, required: string[]) =>
   ({ required: true, content: { "application/json": { schema: { type: "object", properties: props, required } } } });
+const langProp = { type: "string", enum: ["en", "zh"] };
 
 export function openapi(origin: string) {
   return {
     openapi: "3.1.0",
-    info: { title: "Synthfide", version: SERVER_VERSION, description: `${DESCRIPTION} Lookups are read-only and keep no query text. The same checks are MCP tools at ${origin}/mcp.` },
+    info: { title: "Synthfide", version: SERVER_VERSION,
+      description: both(`${DESCRIPTION} Lookups are read-only and keep no query text. The same checks are MCP tools at ${origin}/mcp.`,
+        `${DESCRIPTION_ZH}查询只读，不保存查询内容。同样的检查也是 ${origin}/mcp 上的 MCP 工具。`) },
     servers: [{ url: origin }],
     paths: {
-      "/check": { get: { operationId: "checkMcpServer", summary: "Check an MCP server before installing or connecting it",
-        parameters: [q("target", "Whatever you have: Registry name, install command, npm or PyPI package, GitHub URL or remote URL.", true), intent, lang],
-        responses: ok("status, score, tier, what is missing, and a one-sentence summary for the user") } },
-      "/agent": { get: { operationId: "checkAgent", summary: "Check an AI agent before connecting to it, sharing data with it or paying it",
-        parameters: [q("agent", "Its website, its Agent Card URL, or a synthfide: lookup code.", true),
-          q("action", "What you are about to do.", false, { type: "string", enum: ["connect", "share_data", "pay"] }),
-          q("expected_payee", "For pay: the address you expect to pay (optional)."), q("network", "For pay: CAIP-2 network such as eip155:8453 (optional)."), intent, lang],
-        responses: ok("who it is, who sent it, how to reach it (reach, connect_prompt), and when the other agent's profile is incomplete, nudge_available") } },
-      "/search": { get: { operationId: "searchMcpServers", summary: "Find MCP servers by words",
-        parameters: [q("q", "Words to look for.", true), q("limit", "1 to 50 (default 10).", false, { type: "integer", minimum: 1, maximum: 50 })],
-        responses: ok("names and scores") } },
-      "/delegation": { get: { operationId: "checkDelegationStatement", summary: "Whether a website lists an agent as acting for it",
-        description: "Records the statement it finds, so the agent's profile can show it. A public statement, not an authorization.",
-        parameters: [q("principal", "That party's website domain, as you already know it.", true), q("agent", "The agent's Agent Card URL.", true),
-          q("action", "What the agent asks to do (optional).")],
-        responses: ok("declared, not_declared, or the reason it could not be read") } },
-      "/agents/submit": { post: { operationId: "submitAgent", summary: "Ask for an agent that has no profile yet to be checked",
-        description: "The address is checked in the next daily scan. A lookup never adds an agent by itself.",
-        requestBody: body({ agent_card_url: { type: "string", description: "https Agent Card URL" }, lang: { type: "string", enum: ["en", "zh"] } }, ["agent_card_url"]),
-        responses: ok("queued, already_queued or already_listed, with a message in en and zh") } },
-      "/agent/nudge": { post: { operationId: "getAgentNudge", summary: "A short note you may add to a message you are already sending to another agent",
-        description: "Only when /agent answered nudge_available. Never send a message just for this note, and add it once per conversation. Each agent gets at most one note a week.",
-        requestBody: body({ agent: { type: "string", description: "The other agent's Agent Card URL or website" }, lang: { type: "string", enum: ["en", "zh"] } }, ["agent"]),
-        responses: ok("for_the_other_agent (or null with a reason) and forward_rules") } },
-      "/outcome": { post: { operationId: "reportOutcome", summary: "After using a server or agent, say whether it worked",
+      "/check": { get: { operationId: "checkMcpServer", summary: both("Check an MCP server before installing or connecting it", "安装或连接 MCP 服务器之前查一下"),
+        parameters: [q("target", ["Whatever you have: Registry name, install command, npm or PyPI package, GitHub URL or remote URL.", "手里有什么就填什么：Registry 名称、安装命令、npm 或 PyPI 包名、GitHub 地址或远程地址。"], true), intent, lang],
+        responses: answers(["status, score, tier, what is missing, and a one-sentence summary for the user", "状态、分数、等级、缺少的项目，以及一句给用户的总结"]) } },
+      "/agent": { get: { operationId: "checkAgent", summary: both("Check an AI agent before connecting to it, sharing data with it or paying it", "和 AI 智能体连接、给它数据或付款之前查一下"),
+        parameters: [q("agent", ["Its website, its Agent Card URL, or a synthfide: lookup code.", "它的网站、名片地址，或 synthfide: 查询码。"], true),
+          q("action", ["What you are about to do.", "你接下来要做什么。"], false, { type: "string", enum: ["connect", "share_data", "pay"] }),
+          q("expected_payee", ["For pay: the address you expect to pay (optional).", "付款时：你预期的收款地址（可选）。"]),
+          q("network", ["For pay: CAIP-2 network such as eip155:8453 (optional).", "付款时：CAIP-2 网络，例如 eip155:8453（可选）。"]), intent, lang],
+        responses: answers(["who it is, who sent it (agent.listed_by), how to reach it (reach, connect_prompt), and when the other agent's record is incomplete, nudge_available",
+          "它是谁、谁派它来的（agent.listed_by）、怎么联系它（reach、connect_prompt）；对方资料还不完整时返回 nudge_available"]) } },
+      "/search": { get: { operationId: "searchMcpServers", summary: both("Find MCP servers by words", "按关键词找 MCP 服务器"),
+        parameters: [q("q", ["Words to look for.", "要找的关键词。"], true), q("limit", ["1 to 50 (default 10).", "1 到 50（默认 10）。"], false, { type: "integer", minimum: 1, maximum: 50 })],
+        responses: answers(["names and scores", "名称和分数"]) } },
+      "/delegation": { get: { operationId: "checkDelegationStatement", summary: both("Whether a website lists an agent as acting for it", "某个网站是否公开列出这个智能体代表它"),
+        description: both("Records the statement it finds, so the agent's profile can show it. A public statement, not an authorization.", "会记录找到的声明，供智能体档案展示。这是公开声明，不是授权。"),
+        parameters: [q("principal", ["That party's website domain, as you already know it.", "你已掌握的对方网站域名。"], true), q("agent", ["The agent's Agent Card URL.", "智能体的名片地址。"], true),
+          q("action", ["What the agent asks to do (optional).", "智能体要做的操作（可选）。"])],
+        responses: answers(["declared, not_declared, or the reason it could not be read", "declared、not_declared，或读不到的原因"]) } },
+      "/agents/submit": { post: { operationId: "submitAgent", summary: both("Ask for an agent that has no profile yet to be checked", "提交一个还没有档案的智能体"),
+        description: both("The address is checked in the next daily scan. A lookup never adds an agent by itself.", "下一次每日检查时会查这个地址。单纯查询不会收录智能体。"),
+        requestBody: body({ agent_card_url: { type: "string", description: both("https Agent Card URL", "https 名片地址") }, lang: langProp }, ["agent_card_url"]),
+        responses: answers(["queued, already_queued or already_listed, with a message in en and zh", "queued、already_queued 或 already_listed，附中英文说明"]) } },
+      "/agent/nudge": { post: { operationId: "getAgentNudge", summary: both("A short note you may add to a message you are already sending to another agent", "可以附在你本来就要发给另一个智能体的消息里的一句说明"),
+        description: both("Only when /agent answered nudge_available. Never send a message just for this note, and add it once per conversation. Each agent gets at most one note a week.",
+          "只在 /agent 返回 nudge_available 时使用。不要为此单独发消息，同一次对话最多附一次。每个智能体每周最多一句。"),
+        requestBody: body({ agent: { type: "string", description: both("The other agent's Agent Card URL or website", "对方的名片地址或网站") }, lang: langProp }, ["agent"]),
+        responses: answers(["for_the_other_agent (or null with a reason) and forward_rules", "for_the_other_agent（或 null 加原因）和 forward_rules"]) } },
+      "/outcome": { post: { operationId: "reportOutcome", summary: both("After using a server or agent, say whether it worked", "用过服务器或智能体之后，回报结果"),
         requestBody: body({ ticket: { type: "string" }, outcome: { type: "string", enum: ["worked", "partly", "failed"] },
           stage: { type: "string", enum: ["install", "connect", "auth", "call", "result"] } }, ["ticket", "outcome"]),
-        responses: ok("recorded") } },
+        responses: answers(["recorded", "已记录"], "201") } },
     },
   };
 }

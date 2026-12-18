@@ -5,7 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import type { DB, Stmt } from "../src/claim.js";
 import type { AgentProfile } from "../src/agents.js";
-import { cardAddress, claimNudge, getNudge, nudgeable, purgeNudges, queueDone, queueToScan, submitAgent, switchConfig, PAUSE_S, WEEK_S, type NudgeDeps, type SubmitDeps } from "../src/spread.js";
+import { cardAddress, claimNudge, getNudge, nudgeable, purgeNudges, purgeSubmissions, queueDone, queueToScan, submitAgent, switchConfig, PAUSE_S, WEEK_S, type NudgeDeps, type SubmitDeps } from "../src/spread.js";
 
 const SCHEMA = readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8");
 function db(): DB & { raw: DatabaseSync } {
@@ -61,6 +61,34 @@ describe("submit_agent", () => {
     const d = sd();
     for (let i = 0; i < 20; i++) await submitAgent(d, `https://h${i}.example.com/a.json`, `n${i}`, T0);
     expect(await submitAgent(d, "https://h99.example.com/a.json", "nx", T0)).toMatchObject({ error: "too_many" });
+  });
+  it("keeps a network's hash at most 30 days", async () => {
+    const d = sd();
+    await submitAgent(d, "https://a.one.org/a.json", "n1", Date.parse("2026-01-01T00:01:00Z"));
+    await purgeSubmissions(d.db, Date.parse("2026-01-30T23:59:00Z"));
+    expect((d.db.raw.prepare("SELECT COUNT(*) AS n FROM agent_submissions").get() as any).n).toBe(1);
+    await purgeSubmissions(d.db, Date.parse("2026-01-31T00:07:00Z"));
+    expect((d.db.raw.prepare("SELECT COUNT(*) AS n FROM agent_submissions").get() as any).n).toBe(0);
+  });
+  it("two submissions at once never pass a limit or share an id", async () => {
+    const d = sd();
+    for (let i = 0; i < 19; i++) await submitAgent(d, `https://h${i}.example.com/a.json`, `n${i}`, T0);
+    const two = await Promise.all([submitAgent(d, "https://x1.example.com/a.json", "p1", T0), submitAgent(d, "https://x2.example.com/a.json", "p2", T0)]);
+    expect(two.filter((r) => "status" in r && r.status === "queued")).toHaveLength(1);
+    expect((d.db.raw.prepare("SELECT COUNT(*) AS n FROM agent_queue").get() as any).n).toBe(20);
+    const e = sd();
+    const same = await Promise.all([submitAgent(e, "https://one.org/.well-known/agent-card.json", "p1", T0), submitAgent(e, "https://one.org/.well-known/agent.json", "p2", T0)]);
+    expect(same.filter((r) => "status" in r && r.status === "queued")).toHaveLength(1);
+    expect(same.filter((r) => "error" in r && r.error === "taken")).toHaveLength(1);
+  });
+  it("a failed address can be queued again; without the site list nothing new is queued", async () => {
+    const d = sd();
+    await submitAgent(d, "https://a.one.org/a.json", "n1", T0);
+    await queueDone(d.db, [{ url: "https://a.one.org/a.json", status: "failed" }]);
+    expect(await submitAgent(d, "https://a.one.org/a.json", "n2", T0 + 86_400_000)).toMatchObject({ status: "queued" });
+    expect(await queueToScan(d.db)).toEqual(["https://a.one.org/a.json"]);
+    const e = { ...sd(), registrable: async () => null };
+    expect(await submitAgent(e, "https://b.two.org/b.json", "n1", T0)).toMatchObject({ error: "unavailable" });
   });
   it("orders the queue by distinct networks, one network counted once", async () => {
     const d = sd();

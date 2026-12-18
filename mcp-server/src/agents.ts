@@ -90,7 +90,7 @@ export function agentId(cardUrl: string): string | null {
   const { host, raw } = c;
   if (raw === "" || raw === "/" || WELL_KNOWN.includes(raw)) return host;
   // a card URL that may not be shown (reach.ts) gives an id without its path
-  if (unsafeReason(cardUrl) === "unsafe") return host + "/card~" + createHash("sha256").update(raw, "utf8").digest("hex").slice(0, 10);
+  if (unsafeReason("https://" + host + raw) === "unsafe") return host + "/card~" + createHash("sha256").update(raw, "utf8").digest("hex").slice(0, 10);
   const path = normpath(raw);
   const stem = path.replace(/^\/+|\/+$/g, "").replace(/(%[0-9A-F]{2})+/g, "-").replace(/\.json$/, "");
   const parts = stem.replace(/[^A-Za-z0-9._/-]/gu, "-").split("/").filter(Boolean);

@@ -20,7 +20,7 @@ import { purge as reviewPurge } from "./review.js";
 import { start as claimStart, verifyClaim } from "./claim.js";
 import { INTENTS, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
 import { classify, clientInfoName, sessionClient, sessionToken, type Client } from "./visits.js";
-import { netOf, record as recordUse, rollup } from "./usage.js";
+import { NUDGES, netOf, record as recordUse, rollup } from "./usage.js";
 import { PRIVATE, stats } from "./stats.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
@@ -138,7 +138,9 @@ export const _signals = () => ({ batch, pending }); // for tests
 function use(env: Env, ctx: Ctx | undefined, client: Client, from: Origin): (tool: string, outcome: string) => void {
   return (tool, outcome) => {
     if (!env.OUTCOMES || !ctx) return;
-    ctx.waitUntil(netOf(env.OUTCOME_SOURCE_SECRET, from.net, client).then((n) => recordUse(env.OUTCOMES as unknown as DB, client, tool, outcome, n)).catch(() => undefined));
+    // a note for another agent is counted without the caller's network: who claimed it is never kept
+    const net = NUDGES.includes(tool) ? Promise.resolve(null) : netOf(env.OUTCOME_SOURCE_SECRET, from.net, client);
+    ctx.waitUntil(net.then((n) => recordUse(env.OUTCOMES as unknown as DB, client, tool, outcome, n)).catch(() => undefined));
   };
 }
 
@@ -306,23 +308,24 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       return new Response(res.body, { status: res.status, headers: h });
     }
     if (path === "/agents/submit" || path === "/agent/nudge") {
-      if (req.method !== "POST") return json({ error: "use POST with JSON" }, 405);
+      const ql = url.searchParams.get("lang") === "zh" ? "zh" : "en";
+      if (req.method !== "POST") return json({ error: ql === "zh" ? "请用 POST 发送 JSON" : "use POST with JSON" }, 405);
       const body = await readCapped(req, 4000);
       let b: any;
-      try { b = JSON.parse(body ?? ""); } catch { return json({ error: "body must be JSON" }, 400); }
-      const l = b?.lang === "zh" ? "zh" : "en";
+      try { b = JSON.parse(body ?? ""); } catch { return json({ error: ql === "zh" ? "请求内容必须是 JSON" : "body must be JSON" }, 400); }
+      const l = b?.lang === "zh" || (b?.lang === undefined && ql === "zh") ? "zh" : "en";
       if (path === "/agents/submit") {
         const u = typeof b?.agent_card_url === "string" ? b.agent_card_url : typeof b?.agent === "string" ? b.agent : "";
         const r = await submitted(env, from, u);
-        count({ tool: "http_submit", outcome: "error" in r ? "error" : "ok", ms: 0 });
-        use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_submit", "error" in r ? "error" : "ok");
+        count({ tool: "http_submit", outcome: "error" in r ? "error" : r.status, ms: 0 });
+        use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_submit", "error" in r ? "error" : r.status);
         return "error" in r ? json({ error: r.error, message: r.message[l], messages: r.message }, r.error === "too_many" ? 429 : r.error === "unavailable" ? 503 : 400)
           : json({ status: r.status, agent_id: r.agent_id, message: r.message[l], messages: r.message, ...(r.profile ? { profile: r.profile } : {}) });
       }
       const d = nudgeDeps(env);
-      if (!d) return json({ error: "unavailable" }, 503);
+      if (!d) return json({ error: "unavailable", message: l === "zh" ? "暂时无法领取，请稍后再试。" : "Not available right now. Try again later." }, 503);
       const a = typeof b?.agent === "string" ? b.agent : typeof b?.agent_card_url === "string" ? b.agent_card_url : "";
-      if (a.length < 3 || a.length > 500) return json({ error: "agent is required: the other agent's card address or website" }, 400);
+      if (a.length < 3 || a.length > 500) return json({ error: l === "zh" ? "请填写 agent：对方的名片地址或网站" : "agent is required: the other agent's card address or website" }, 400);
       const r = await getNudge(d, a, l);
       count({ tool: "http_nudge", outcome: r.for_the_other_agent ? "ok" : "not_found", ms: 0 });
       use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_nudge", r.for_the_other_agent ? "ok" : "not_found");
@@ -415,8 +418,8 @@ export async function scheduled(env: Env, cron = ""): Promise<number> {
   if (cron === USAGE_CRON) {
     if (env.OUTCOMES) {
       const db = env.OUTCOMES as unknown as DB;
-      await rollup(db);
-      await purgeSubmissions(db).catch(() => undefined); // network hashes of submissions: 30 days
+      await purgeSubmissions(db).catch(() => undefined); // network hashes of submissions: 30 days, first, whatever else fails
+      await rollup(db).catch((e) => console.error("rollup failed", e instanceof Error ? e.message : e));
       await purgeNudges(db, configOf(env.NUDGE_CAP), Math.floor(Date.now() / 1000)).catch(() => undefined);
     }
     return 0;

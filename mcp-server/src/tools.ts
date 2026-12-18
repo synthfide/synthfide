@@ -68,6 +68,7 @@ export function outcomeOf(r: Result): Outcome {
   const st = r.structuredContent?.status;
   if (r.structuredContent && "for_the_other_agent" in r.structuredContent && r.structuredContent.for_the_other_agent == null) return "not_found"; // no note given
   if (typeof r.structuredContent?.error === "string" && st === undefined) return "error"; // a refused submission
+  if (st === "queued" || st === "already_queued" || st === "already_listed") return st; // a submission: only "queued" adds one
   if (Array.isArray(r.structuredContent?.results) && !(r.structuredContent!.results as unknown[]).length) return "not_found"; // a search with no result
   return st === "not_found" ? "not_found" : st === "ambiguous" ? "ambiguous" : st === "unscored" ? "unscored" : "ok";
 }

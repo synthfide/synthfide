@@ -111,8 +111,8 @@ ${tile(T("Networks using it yesterday", "昨天在用的网络"), atLeast(rows[0
 ${tile(T("7-day network return rate", "7 天网络回访率"), back ? pct(back.returning, back.networks) : nodata, back ? T(`Networks of ${back.day} that used it again in the 7 days after`, `${back.day} 的网络里，之后 7 天又用过的比例`) : T("Shown once a day's 7 days after have ended", "等一天之后的 7 天过完才算得出"))}
 ${tile(T("Usage reports, 7 days", "近 7 天使用回报"), weekReports === undefined ? "—" : atLeast(weekReports), T("Agents telling us how a server worked", "智能体回报用下来的结果"))}
 ${tile(T("Agent checks, 7 days", "近 7 天查智能体"), d.usage ? atLeast(sum7("agent_checks")) : "—", T("check_agent and GET /agent", "check_agent 工具和 GET /agent"))}
-${tile(T("Notes passed to other agents, 7 days", "近 7 天带给其他智能体的说明"), d.usage ? atLeast(sum7("nudges")) : "—", `${T("Agent cards submitted", "提交的智能体名片")}: ${d.usage ? num(sum7("submits")) : "—"}`)}
-${tile(T("Agents that confirmed or link their profile", "已确认或在名片里引用档案的智能体"), num(d.acknowledged), T("From today's agent data", "来自今天的智能体数据"))}
+${tile(T("Notes claimed for other agents, 7 days", "近 7 天领取的给其他智能体的说明"), d.usage ? atLeast(sum7("nudges")) : "—", `${T("New agent cards in the queue", "新加入检查队列的智能体名片")}: ${d.usage ? num(sum7("submits")) : "—"}`)}
+${tile(T("Agents that have ever confirmed or linked their profile", "曾经确认或在名片里引用过档案的智能体"), num(d.acknowledged), T("A running total, from the agent data", "累计数，来自智能体数据"))}
 ${tile(T("Servers claimed", "已认领的服务器"), num(d.claimed), `${T("Early Claim places held", "早期认领名额")}: ${num(d.early_held)} / 500`)}
 ${tile(T("npm downloads, 7 days", "npm 近 7 天下载"), num(d.npm_week), T("The local package synthfide-mcp", "本地安装包 synthfide-mcp"))}
 ${tile(T("GitHub stars", "GitHub 星标"), num(d.github_stars), "synthfide/synthfide")}

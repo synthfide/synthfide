@@ -61,24 +61,34 @@ export async function submitAgent(d: SubmitDeps, url: string, net: string, now =
       const same = canonicalCard(p.url) === c || (typeof p.url_hash === "string" && p.url_hash === await sha256(c));
       return same ? { status: "already_listed", agent_id: id, message: M.already_listed, profile: p.page } : { error: "taken", message: M.taken };
     }
-    const q = await d.db.prepare("SELECT url FROM agent_queue WHERE id = ?1").bind(id).all<{ url: string }>();
-    if (q.results.some((r) => r.url !== c)) return { error: "taken", message: M.taken };
+    const q = await d.db.prepare("SELECT url, status FROM agent_queue WHERE id = ?1").bind(id).all<{ url: string; status: string }>();
+    if (q.results.some((r) => r.url !== c && r.status !== "failed")) return { error: "taken", message: M.taken };
     const today = day(now), nh = await keyed(d.secret, "submit", net);
-    if (q.results.length) { // known: one more network that asked for it, counted once a day
+    const mine = q.results.find((r) => r.url === c);
+    if (mine && mine.status !== "failed") { // known: one more network that asked for it, counted once a day
       await d.db.prepare("INSERT OR IGNORE INTO agent_submissions (url, net, day) VALUES (?1, ?2, ?3)").bind(c, nh, today).run();
       return { status: "already_queued", agent_id: id, message: M.already_queued };
     }
-    const mine = await d.db.prepare("SELECT COUNT(*) AS n FROM agent_submissions s JOIN agent_queue q ON q.url = s.url WHERE s.net = ?1 AND s.day = ?2 AND substr(q.first_at, 1, 10) = ?2").bind(nh, today).first<{ n: number }>();
-    if ((mine?.n ?? 0) >= NET_PER_DAY) return { error: "too_many", message: M.too_many };
     const host = c.slice(8).split("/")[0];
-    const site = (await d.registrable(host)) ?? host;
-    const theirs = await d.db.prepare("SELECT COUNT(*) AS n FROM agent_queue WHERE site = ?1 AND substr(first_at, 1, 10) = ?2").bind(site, today).first<{ n: number }>();
-    if ((theirs?.n ?? 0) >= SITE_PER_DAY) return { error: "too_many", message: M.too_many };
+    const site = await d.registrable(host);
+    if (!site) return { error: "unavailable", message: M.unavailable }; // without the site, its daily limit cannot be kept
     const at = new Date(now).toISOString().slice(0, 19) + "Z";
-    await d.db.batch([
-      d.db.prepare("INSERT OR IGNORE INTO agent_queue (url, id, site, first_at, status) VALUES (?1, ?2, ?3, ?4, 'queued')").bind(c, id, site, at),
-      d.db.prepare("INSERT OR IGNORE INTO agent_submissions (url, net, day) VALUES (?1, ?2, ?3)").bind(c, nh, today),
-    ]);
+    // One statement decides and writes, so two requests at once can never both pass a limit or share an id: the id is
+    // free (or held only by addresses that failed), and the site and the network are under today's limits. A failed
+    // address may be queued again.
+    const got = await d.db.batch([
+      d.db.prepare(`INSERT INTO agent_queue (url, id, site, first_at, status) SELECT ?1, ?2, ?3, ?4, 'queued'
+        WHERE NOT EXISTS (SELECT 1 FROM agent_queue WHERE id = ?2 AND url <> ?1 AND status <> 'failed')
+        AND (SELECT COUNT(*) FROM agent_queue WHERE site = ?3 AND substr(first_at, 1, 10) = ?5) < ${SITE_PER_DAY}
+        AND (SELECT COUNT(*) FROM agent_submissions s JOIN agent_queue q ON q.url = s.url WHERE s.net = ?6 AND s.day = ?5 AND substr(q.first_at, 1, 10) = ?5) < ${NET_PER_DAY}
+        ON CONFLICT(url) DO UPDATE SET status = 'queued', site = excluded.site, first_at = excluded.first_at WHERE agent_queue.status = 'failed'`).bind(c, id, site, at, today, nh),
+      d.db.prepare(`INSERT OR IGNORE INTO agent_submissions (url, net, day) SELECT ?1, ?2, ?3
+        WHERE EXISTS (SELECT 1 FROM agent_queue WHERE url = ?1 AND status = 'queued' AND first_at = ?4)`).bind(c, nh, today, at),
+    ]) as { meta?: { changes?: number }; changes?: number }[];
+    if (!(((got[0]?.meta?.changes ?? got[0]?.changes) ?? 0) > 0)) {
+      const held = await d.db.prepare("SELECT 1 AS x FROM agent_queue WHERE id = ?1 AND url <> ?2 AND status <> 'failed'").bind(id, c).first();
+      return held ? { error: "taken", message: M.taken } : { error: "too_many", message: M.too_many };
+    }
     return { status: "queued", agent_id: id, message: M.queued };
   } catch {
     return { error: "unavailable", message: M.unavailable };
@@ -104,7 +114,8 @@ export async function queueDone(db: DB, results: { url: string; status: string }
 }
 /** Hourly: network hashes of submissions are kept 30 days. */
 export async function purgeSubmissions(db: DB, now = Date.now()): Promise<void> {
-  await db.prepare("DELETE FROM agent_submissions WHERE day < ?1").bind(day(now - KEEP_SUBMISSIONS_DAYS * 86_400_000)).run();
+  // a row of day D goes on D + 30 (UTC), so none is kept longer than 30 days
+  await db.prepare("DELETE FROM agent_submissions WHERE day <= ?1").bind(day(now - KEEP_SUBMISSIONS_DAYS * 86_400_000)).run();
 }
 
 // ------------------------------------------------------------------ nudge

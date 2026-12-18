@@ -157,7 +157,7 @@ def evaluate(sig, registrable):
     st["interfaces"] = PASS if ifs and all(b and v for _, b, v in ifs) else FAIL
     ev["interfaces"] = [f"{b or '?'} {v or '?'}" for _, b, v in ifs][:5]
     st["https"] = PASS if ifs and all(_https(u) for u, _, _ in ifs) else FAIL
-    ev["https"] = R.hide_all([u for u, _, _ in ifs][:5])
+    ev["https"] = [R.scheme_host(u) for u, _, _ in ifs][:5]  # the scheme and host show https; the address is in reach
     skills = A.items(card.get("skills"))
     good = [s for s in skills if isinstance(s, dict) and all(s.get(k) for k in ("id", "name", "description")) and isinstance(s.get("tags"), list) and s["tags"]]
     st["skills"] = PASS if skills and len(good) == len(skills) else FAIL
@@ -170,10 +170,10 @@ def evaluate(sig, registrable):
     ev["provider"] = A.text(prov.get("organization"))
     d = sig.get("docs")
     st["docs"] = U if d == "unknown" else (PASS if d else FAIL)
-    ev["docs"] = R.hide_all(card.get("documentationUrl"))
+    ev["docs"] = R.hide_all(card.get("documentationUrl"), R.hide_link)
     s = sig.get("security_txt")
     st["security"] = U if s == "unknown" else (PASS if s else FAIL)
-    ev["security"] = R.hide_all(s) if s != "unknown" else None
+    ev["security"] = R.hide_all(s, R.hide_link) if s != "unknown" else None
     ch = _host(sig.get("url"))
     ph = _host(prov.get("url")) if _https(prov.get("url")) else None
     st["provider_site"] = NA if not ph else (PASS if A.same_site(ph, ch, registrable) else FAIL)
@@ -183,7 +183,7 @@ def evaluate(sig, registrable):
     ev["signature"] = v["status"] if v["status"] != "failed" else v["detail"]
     cs, curl, pays = claim(sig)
     st["domain_claim"] = cs
-    ev["domain_claim"] = R.hide_all(curl)
+    ev["domain_claim"] = R.hide_all(curl, R.hide_link)
 
     score, cov, app = tally(st)
     tips = tips_for(st, miss)
@@ -191,7 +191,7 @@ def evaluate(sig, registrable):
         "score": score, "coverage": round(cov, 3), "passed": sum(1 for x in st.values() if x == PASS),
         "total": len(app), "pending": sum(p for k, p in app.items() if st[k] == U),
         "status": st, "evidence": ev, "tips": tips, "schema_version": ver,
-        "signature": v, "claim": {"status": cs, "url": R.hide_all(curl)}, "payees": (pays if cs == PASS else []),
+        "signature": v, "claim": {"status": cs, "url": R.hide_all(curl, R.hide_link)}, "payees": (pays if cs == PASS else []),
     }
 
 

@@ -509,6 +509,13 @@ def listed_by(hdir):
     return out
 
 
+def shadowed(i, ids):
+    """True when api/<other id>.json, a file, would have to be a folder for this id (example.com/a and
+    example.com/a.json/b): the deeper one is left out, so the build never fails on the pair."""
+    parts = i.split("/")
+    return any("/".join(parts[:k])[:-5] in ids for k in range(2, len(parts)) if parts[k - 1].endswith(".json"))
+
+
 def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, outcomes_dir=None, delegations_dir=None):
     psl = C.load_psl(psl_path) if psl_path and os.path.exists(psl_path) else None
     reg = (lambda h: C.registrable(h, psl)) if psl else (lambda h: h)  # noqa: E731  no list: no cross-host trust
@@ -535,6 +542,10 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, out
             continue
         try:
             profiles.append(profile(s, ctx.get(i), reg, latest.get(i), today, gone.get(i) if latest else None))
+            h = latest.get(i) if isinstance(latest.get(i), dict) else {}
+            if s.get("reachable") is not True or (h.get("checked_at") or "") > (s.get("checked_at") or ""):
+                profiles[-1]["endpoints"] = []  # the last attempt failed, or the history holds a newer reading than this one
+            profiles[-1]["continuity"] = R.hide_all(profiles[-1]["continuity"])  # events written by older versions too
             profiles[-1]["usage_30d"] = usage.get("agent:" + i)
             profiles[-1]["listed_by"] = None if sent is None else sent.get(s.get("url"), [])
         except Exception as e:  # one bad record never stops the build
@@ -542,7 +553,11 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, out
     profiles.sort(key=lambda p: (-(p["transparency"]["score"] or -1), p["id"]))
     base = os.path.join(out, "agents")
     done = []
+    ids = {p["id"] for p in profiles}
     for p in profiles:
+        if shadowed(p["id"], ids):
+            print("skipped path", p["id"], file=sys.stderr)
+            continue
         for d in ("api", "a"):  # every output path stays under OUT/agents/<d>/
             real = os.path.realpath(os.path.join(base, d, p["id"]))
             if not real.startswith(os.path.realpath(os.path.join(base, d)) + os.sep):
@@ -553,10 +568,14 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, out
         except Exception as e:
             print("skipped page", p["id"], type(e).__name__, file=sys.stderr)
             continue
-        write(os.path.join(base, "api", p["id"] + ".json"), data)
-        if p.get("key"):  # a copied note names the card by this code: the code leads to the profile, nothing else
-            write(os.path.join(base, "api", "k", p["key"] + ".json"), json.dumps({"id": p["id"]}))
-        write(os.path.join(base, "a", p["id"], "index.html"), html)
+        try:
+            write(os.path.join(base, "api", p["id"] + ".json"), data)
+            if p.get("key"):  # a copied note names the card by this code: the code leads to the profile, nothing else
+                write(os.path.join(base, "api", "k", p["key"] + ".json"), json.dumps({"id": p["id"]}))
+            write(os.path.join(base, "a", p["id"], "index.html"), html)
+        except OSError as e:
+            print("skipped write", p["id"], type(e).__name__, file=sys.stderr)
+            continue
         done.append(p)
     profiles = done
     if len(profiles) < (len(seen_ids) - kept_removed) * 0.9:
@@ -567,7 +586,8 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, out
                        p["identity"]["card_signature"], p["continuity"]["first_seen"]] for p in profiles]}
     write(os.path.join(base, "api", "index.json"), json.dumps(idx, ensure_ascii=False))
     ack = {i for i, r in latest.items() if isinstance(r, dict) and r.get("acknowledged")} | \
-          {i for i, r in gone.items() if isinstance(r, dict) and r.get("acknowledged")} | {p["id"] for p in profiles if p["acknowledged"]}
+          {i for i, r in gone.items() if isinstance(r, dict) and r.get("acknowledged")} | {p["id"] for p in profiles if p["acknowledged"]} | \
+          ((AH.ever_verified(history_dir) | AH.acknowledged_ids(history_dir)) if history_dir else set())  # removed ones too, and old records
     write(os.path.join(base, "api", "acknowledged.json"), json.dumps({"ids": sorted(ack)}))  # read by the note for the other agent
     write(os.path.join(base, "api", "manifest.json"), json.dumps(
         {"rules": S.RULES_VERSION, "data_as_of": AH.data_as_of(sigs), "agents": len(profiles)}))

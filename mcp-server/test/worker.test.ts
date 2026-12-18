@@ -59,7 +59,8 @@ describe("plain HTTP", () => {
   it("an agent finds the server with no setup: Server Card, AI Catalog and OpenAPI agree with server.json", async () => {
     const reg = JSON.parse(readFileSync(new URL("../server.json", import.meta.url), "utf8"));
     const card = await (await handle(new Request("https://mcp.synthfide.com/mcp/server-card"))).json();
-    expect(card).toMatchObject({ name: reg.name, version: reg.version, description: reg.description, websiteUrl: reg.websiteUrl });
+    expect(card).toMatchObject({ name: reg.name, version: reg.version, websiteUrl: reg.websiteUrl });
+    expect(card.description.startsWith(reg.description + " / ")).toBe(true); // the same sentence, then in Chinese
     expect(card.remotes).toEqual(reg.remotes);
     expect(reg.description.length).toBeLessThanOrEqual(100);
     const cat = await (await handle(new Request("https://mcp.synthfide.com/.well-known/ai-catalog.json"))).json();
@@ -73,6 +74,10 @@ describe("plain HTTP", () => {
       expect(src).toContain(`"${path}"`); // every documented path is a route
       for (const m of Object.keys(ops)) expect(["get", "post"]).toContain(m);
     }
+    for (const op of Object.values(api.paths as Record<string, Record<string, any>>).flatMap((o) => Object.values(o)))
+      expect(op.summary).toMatch(/ \/ .*[\u4e00-\u9fff]/); // every summary in both languages
+    const zh = await (await handle(new Request(`${H}/agent/nudge?lang=zh`, { method: "POST", body: "{}" }))).json();
+    expect(zh.message ?? zh.error).toMatch(/[\u4e00-\u9fff]/);
     const about = await (await handle(new Request(`${H}/`))).json();
     expect(about.server_card).toBe(`${H}/mcp/server-card`);
   });
@@ -89,6 +94,7 @@ describe("plain HTTP", () => {
     try {
       const a = await (await handle(new Request(`${H}/agent?agent=agent.example.com`))).json();
       expect(a.reach.items.map((x: any) => x.url)).toEqual(["https://agent.example.com/a2a"]);
+      expect(a.agent.listed_by.map((x: any) => x.website)).toEqual(["example.com"]); // who sent it, an expired listing left out
       const b = await (await handle(new Request(`${H}/agent?agent=${encodeURIComponent(a.agent.lookup_code)}&lang=zh`))).json();
       expect([b.agent.id, b.connect_prompt.includes(a.agent.lookup_code)]).toEqual(["agent.example.com", true]);
       expect((await (await handle(new Request(`${H}/agent?agent=nothing.example.org`))).json()).reasons).toEqual(["NOT_FOUND"]);

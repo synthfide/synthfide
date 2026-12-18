@@ -10,9 +10,6 @@ import posixpath
 import re
 import urllib.parse
 
-import rfc8785
-from joserfc import jws
-from joserfc.jwk import JWKRegistry as JWK
 
 WELL_KNOWN = ("/.well-known/agent-card.json", "/.well-known/agent.json")  # v1.0, then the older name
 
@@ -171,7 +168,7 @@ def agent_id(card_url):
     if raw in ("", "/") or raw in WELL_KNOWN:
         return host
     import reach  # a card URL that may not be shown (reach.safe_url) gives an id without its path
-    if reach.unsafe_reason(card_url) == "unsafe":
+    if reach.unsafe_reason("https://" + host + raw) == "unsafe":  # judged in its one spelling: /%61.json is /a.json
         return host + "/card~" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:10]
     path = posixpath.normpath("/" + raw.lstrip("/"))
     stem = re.sub(r"\.json$", "", re.sub(r"(%[0-9A-F]{2})+", "-", path.strip("/")))
@@ -274,6 +271,7 @@ def _doubles(v):
 def jcs(v):
     """Canonical JSON text (RFC 8785) by the rfc8785 package. ValueError for what has no canonical form
     (lone surrogates, NaN, infinities, non-JSON types)."""
+    import rfc8785  # imported here, so the address rules (reach.py) need only the standard library
     try:
         return rfc8785.dumps(_doubles(v)).decode("utf-8")
     except (rfc8785.CanonicalizationError, OverflowError) as e:  # OverflowError: an integer beyond any double
@@ -364,6 +362,7 @@ def headers(card):
 def thumbprint(jwk):
     """RFC 7638 key thumbprint: a stable name for a public key, used to see key changes over time."""
     try:
+        from joserfc.jwk import JWKRegistry as JWK
         return JWK.import_key(jwk).thumbprint()
     except Exception:
         return None
@@ -398,6 +397,8 @@ def verify_one(alg, jwk, protected, payload, sig):
     """One compact JWS (protected header, payload, signature) checked with joserfc for exactly this alg."""
     try:
         token = f"{protected}.{b64e(payload)}.{sig}"
+        from joserfc import jws
+        from joserfc.jwk import JWKRegistry as JWK
         jws.deserialize_compact(token, JWK.import_key(jwk), algorithms=[alg])
         return True
     except Exception:

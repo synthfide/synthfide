@@ -226,14 +226,40 @@ def _newest(c, p):
     return p
 
 
+ACK_FILE = "acknowledged.json"
+
+
+def acknowledged_ids(hdir):
+    """Ids that ever confirmed their record (a verified domain link or a correct profile citation), from every scan,
+    also a second scan on a day the history already holds: only ever added to (agents/api/acknowledged.json)."""
+    try:
+        with open(os.path.join(hdir, ACK_FILE), encoding="utf-8") as f:
+            return set(json.load(f).get("ids") or [])
+    except (FileNotFoundError, TypeError):
+        return set()
+    except ValueError:
+        raise SystemExit(ACK_FILE + " does not parse: not overwritten")
+
+
+def record_acknowledged(hdir, cur):
+    have = acknowledged_ids(hdir)
+    new = have | {n for n, r in cur.items() if r.get("domain_claim") is True or r.get("citation") == "cited"}
+    if new != have:
+        tmp = os.path.join(hdir, ACK_FILE + ".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump({"ids": sorted(new)}, f)
+        os.replace(tmp, os.path.join(hdir, ACK_FILE))
+
+
 def update(hdir, signals, date=None, registrable=C.registrable):
     date = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     last = H.prepare(hdir)  # an unfinished write is rolled back, then the whole history must verify
     os.makedirs(os.path.join(hdir, "snapshots"), exist_ok=True)
-    if last and last["date"] >= date:
-        return {"date": date, "skipped": True}
     failed = []
     cur = snapshot(signals, registrable, failed)
+    record_acknowledged(hdir, cur)  # every scan, before anything else can stop it
+    if last and last["date"] >= date:
+        return {"date": date, "skipped": True}
     prev = H._read_gz(os.path.join(hdir, "latest.json.gz")) or {}
     rm = removals(hdir)
     for n in [n for n in cur if n not in prev and still_removed(cur[n], rm.get(n))]:

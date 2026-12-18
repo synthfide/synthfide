@@ -21,6 +21,8 @@ function cleanHost(h: string): string | null {
   return HOST_RE.test(x) ? x : null;
 }
 
+/** A path segment that names a secret: one of WORDS between any non-letters or digits, or ";" or "=" in it. */
+const secretWords = (seg: string) => seg.includes(";") || seg.includes("=") || asciiLower(seg).split(/[^a-z0-9]/).some((w) => WORDS.has(w));
 const mixed = (s: string) => /\d/.test(s) && /[A-Za-z]/.test(s);
 
 const asciiLower = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
@@ -35,7 +37,7 @@ export function unsafeReason(url: unknown): "unsafe" | "invalid" | null {
   if (netloc.includes("@") || path.includes("%")) return "unsafe";
   for (const seg of path.split("/")) {
     if (!seg) continue;
-    if (Array.from(seg).length > 24 || LONG_RUN.test(seg) || asciiLower(seg).split(/[-_.]/).some((w) => WORDS.has(w))) return "unsafe";
+    if (Array.from(seg).length > 24 || LONG_RUN.test(seg) || secretWords(seg)) return "unsafe";
     for (const r of seg.match(MIXED_RUN) ?? []) if (mixed(r)) return "unsafe";
   }
   let bare = asciiLower(netloc.split(":")[0]);
