@@ -247,7 +247,7 @@ export async function observe(d: Deps, principal: string, opts: { force?: boolea
   // (tok), so a refused request writes nothing and two requests never both count.
   const claim = row
     ? d.db.prepare(`UPDATE principals SET reading_until = ?2, reads_n = CASE WHEN reads_day = ?3 THEN reads_n + 1 ELSE 1 END, reads_day = ?3, tok = ?4 ` +
-        `WHERE principal = ?1 AND tok = ?5 AND (reading_until IS NULL OR reading_until < ?6) AND (reads_day IS NOT ?3 OR reads_n < ?7) AND ${used("fetch")} < ?8 ` +
+        `WHERE principal = ?1 AND tok = ?5 AND (reading_until IS NULL OR reading_until < ?6) AND (reads_day IS NULL OR reads_day <= ?3) AND (reads_day IS NOT ?3 OR reads_n < ?7) AND ${used("fetch")} < ?8 ` +
         `AND (state <> 'pending' OR reads_day = ?3 OR ${used("new")} < ?9)`)
         .bind(principal, lockUntil, day, tok, row.tok, iso(t0), READS_PER_DOMAIN, DAILY_FETCHES, DAILY_NEW)
     : d.db.prepare(`INSERT INTO principals (principal, state, state_at, tok, reading_until, reads_day, reads_n) SELECT ?1, 'pending', ?6, ?4, ?2, ?3, 1 ` +
@@ -261,11 +261,19 @@ export async function observe(d: Deps, principal: string, opts: { force?: boolea
   if (!(((got0[0]?.meta?.changes ?? got0[0]?.changes) ?? 0) > 0)) {
     if (!reread) return { row: null, read: null, usable: false, why: "retry_later" };
     const now = await d.db.prepare(SELECT_ROW).bind(principal).first<Row>();
+    // another reader may have just recorded a fresh observation: that answers this request
+    if (freshAt(now, clock())) return { row: now, read: null, usable: true };
     const busy = !!now && ((now.reading_until != null && Date.parse(now.reading_until) > t0) || (!!row && now.tok !== row.tok) || (!row && now.state === "pending"));
-    // a placeholder left from an earlier day that cannot be read today goes away (it holds no observation)
-    if (!busy && now?.state === "pending" && now.reads_day !== day)
-      await d.db.prepare("DELETE FROM principals WHERE principal = ?1 AND tok = ?2 AND state = 'pending'").bind(principal, now.tok).run();
-    return { row: busy ? now : null, read: null, usable: busy ? freshAt(now, clock()) : false, why: busy ? "retry_later" : "budget_exhausted" };
+    if (busy) return { row: now, read: null, usable: false, why: "retry_later" };
+    // a placeholder left from an earlier day that cannot be read today goes away (it holds no observation); the SQL
+    // itself checks that it is still that placeholder, unlocked and from before today
+    if (now?.state === "pending") {
+      await d.db.prepare("DELETE FROM principals WHERE principal = ?1 AND tok = ?2 AND state = 'pending' AND (reading_until IS NULL OR reading_until < ?3) " +
+        "AND (reads_day IS NULL OR reads_day < ?4)").bind(principal, now.tok, iso(t0), day).run();
+      return { row: null, read: null, usable: false, why: "budget_exhausted" };
+    }
+    // a domain with earlier observations keeps them (monitoring, times) while today's budget is spent
+    return { row: now, read: null, usable: false, why: "budget_exhausted" };
   }
   // A read that cannot be recorded (the event budget is spent) keeps everything that happened: the domain's row and
   // its count of reads stay; only the lock is released, and a monitored domain moves to its next scan.

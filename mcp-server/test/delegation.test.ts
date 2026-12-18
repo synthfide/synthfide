@@ -381,6 +381,35 @@ describe("observations", () => {
     expect(w.db.raw.prepare("SELECT count(*) AS n FROM principals").get()).toEqual({ n: 0 });
   });
 
+  it("a request still on yesterday's clock never moves or removes today's placeholder", async () => {
+    for (const spent of [true, false]) {
+      const { w, d } = world();
+      w.t = Date.parse("2026-12-01T23:59:59.999Z");
+      w.db.raw.prepare("INSERT INTO principals (principal, state, state_at, tok, reads_day, reads_n) VALUES ('acme.com', 'pending', '2026-12-02T00:00:00.100Z', 'b', '2026-12-02', 1)").run();
+      if (spent) w.db.raw.prepare("INSERT INTO delegation_budget VALUES ('2026-12-01', 'fetch', 2000)").run();
+      await check(d, "acme.com", AGENT);
+      expect(w.urls).toHaveLength(0);
+      expect(w.db.raw.prepare("SELECT tok, reads_day, reads_n FROM principals").get()).toEqual({ tok: "b", reads_day: "2026-12-02", reads_n: 1 });
+    }
+  });
+
+  it("a first query that loses the race to a reader who has just recorded the domain answers from that record", async () => {
+    const { w, d, ask } = world();
+    expect((await ask()).status).toBe("declared");
+    const late = await observe(d, "acme.com", { row: null }); // looked before the winner wrote, claims after
+    expect(late).toMatchObject({ usable: true, row: { state: "list" } });
+    expect(w.urls).toHaveLength(1);
+  });
+
+  it("a known domain keeps its monitoring and observation times while today's reads are spent", async () => {
+    const { w, ask } = world();
+    w.db.raw.prepare("INSERT INTO principals (principal, entries, digest, state, state_at, list_first_at, list_seen_at, tok, monitored_since) VALUES ('acme.com', ?, 'd', 'list', '2026-12-01T07:00:00.000Z', '2026-11-30T08:00:00.000Z', '2026-12-01T07:00:00.000Z', 'x', '2026-11-30T08:00:00.000Z')")
+      .run(JSON.stringify({ [AGENT]: { declared_actions: [], expires_at: null } }));
+    w.db.raw.prepare("INSERT INTO delegation_budget VALUES ('2026-12-01', 'fetch', 2000)").run();
+    expect(await ask()).toMatchObject({ status: "unknown", reason: "budget_exhausted", monitoring_status: "daily", observed_at: "2026-12-01T07:00:00.000Z" });
+    expect(w.urls).toHaveLength(0);
+  });
+
   it("domains at their daily read limit leave the hourly queue to others", async () => {
     const { w, d } = world();
     const ins = w.db.raw.prepare("INSERT INTO principals (principal, entries, digest, state, state_at, list_first_at, list_seen_at, tok, monitored_since, next_scan_at, reads_day, reads_n) VALUES (?, '{}', 'old', 'list', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z', 'x', '2026-11-01T00:00:00.000Z', ?, '2026-12-01', ?)");
@@ -426,7 +455,7 @@ describe("entry points", () => {
     expect(r.result.content[0].text).toContain("必须是公开域名");
     const short = (await (await rpc(env(), { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "check_delegation_statement", arguments: { principal: "x", agent_card_url: "y", lang: "zh" } } })).json()) as any;
     expect(short.result.content[0].text).toContain("必须是公开域名"); // no English-only schema error comes first
-    for (const args of [{ principal: 123, agent_card_url: AGENT, lang: "zh" }, { agent_card_url: AGENT, lang: "zh" }, { principal: "acme.com", agent_card_url: AGENT, action: 5, lang: "zh" }]) {
+    for (const args of [{ principal: 123, agent_card_url: AGENT, lang: "zh" }, { agent_card_url: AGENT, lang: "zh" }, { principal: "acme.com", agent_card_url: AGENT, action: 5, lang: "zh" }, { principal: "acme.com", agent_card_url: AGENT, action: null, lang: "zh" }, { principal: null, agent_card_url: AGENT, lang: "zh" }]) {
       const r2 = (await (await rpc(env(), { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "check_delegation_statement", arguments: args } })).json()) as any;
       expect(r2.result.isError, JSON.stringify(args)).toBe(true);
       expect(r2.result.content[0].text, JSON.stringify(args)).toMatch(/[一-龥]/);

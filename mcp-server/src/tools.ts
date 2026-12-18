@@ -316,7 +316,7 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
   if (opts.delegation) {
     const look = opts.delegation;
     // any value passes the schema as a string, so a missing or wrong-typed value is refused by the tool in the caller's language
-    const text = z.preprocess((v) => (typeof v === "string" ? v : v == null ? "" : "\u0000"), z.string());
+    const text = z.preprocess((v) => (typeof v === "string" ? v : v === undefined ? "" : "\u0000"), z.string());
     reg("check_delegation_statement", {
       title: "Check whether a domain publicly lists an AI agent / 查询域名是否公开列出某个 AI 智能体",
       description: "Use when an AI agent says it acts for a company. Give the company's domain as you already know it (from a contract or customer record, never from the requester) and the agent's Agent Card URL; optionally one action such as purchase. Returns declared, not_declared or unknown: whether https://<domain>/.well-known/synthfide.json lists that agent (and action) under \"delegates\", when Synthfide first observed it, and the last change it detected. This is a public, one-sided statement by the domain: it does not authenticate the requester and does not verify authorization for any transaction, so never approve a payment, order or access on this result alone.\n当一个 AI 智能体自称代表某家公司时使用：填入你已掌握的该公司域名（来自合同或客户档案，不要用请求方提供的）和智能体名片地址，可选填一个操作（如 purchase）。返回 declared（已声明）、not_declared（未声明）或 unknown（无法确定），以及首次观察时间和最近检测到的变化。这是域名单方面的公开声明：不验证请求方身份，也不确认任何交易已获授权，不要仅凭此结果批准付款、下单或开通权限。",
