@@ -309,6 +309,16 @@ describe("HTTP", () => {
     expect((await call(e, "https://mcp.example/claim/verify", { method: "POST", body: JSON.stringify({ name: "io.github.a/x", method: "github_login" }) }))!.status).toBe(400);
     expect(await (await call(e, "https://mcp.example/early"))!.json()).toMatchObject({ limit: 500, awarded_total: 0, remaining: 500 });
   });
+  it("/early lists the places shown now, in order: not a lost place, not another owner's claim", async () => {
+    const d = db(), e = env(d), dd = deps({ db: d as any });
+    await settle(dd, "io.github.a/x", "file", gh(1, 10), "web", true);
+    await settle(dd, "io.github.b/y", "file", gh(2, 20), "web", true);
+    await settle(dd, "io.github.c/z", "file", gh(3, 30), "web", true);
+    d.raw.prepare("UPDATE places SET lost_at = '2026-12-18T00:00:00Z' WHERE name = 'io.github.b/y'").run();
+    const r = await (await call(e, "https://mcp.example/early"))!.json();
+    expect(r).toMatchObject({ awarded_total: 3, remaining: 497 });
+    expect(r.servers.map((x: any) => [x.no, x.name])).toEqual([[1, "io.github.a/x"], [3, "io.github.c/z"]]);
+  });
   it("status: a server whose place was lost is not invited with the places left", async () => {
     const d = deps();
     await settle(d, "io.github.a/x", "file", gh(1, 10), "web", true);

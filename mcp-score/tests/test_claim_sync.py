@@ -75,5 +75,14 @@ class Sync(unittest.TestCase):
         self.assertEqual(C.early_status(json.load(open(os.path.join(d, "o.json"))))["awarded_total"], 2)
 
 
+class EarlyPageLive(unittest.TestCase):
+    def test_live_count_only_while_places_remain(self):
+        import build
+        e = {"limit": 500, "remaining": 10, "full": False, "awarded_total": 490, "servers": []}
+        self.assertIn("data-live-early>", build.early_page(e, "/"))
+        full = dict(e, remaining=0, full=True, awarded_total=500)
+        self.assertNotIn("data-live-early>", build.early_page(full, "/"))  # full: no live read at all
+
+
 if __name__ == "__main__":
     unittest.main()
