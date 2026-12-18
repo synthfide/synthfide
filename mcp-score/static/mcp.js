@@ -204,6 +204,18 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
         msg=x&&x.note?'<p class="claimres">'+N(x.note)+'</p>':x&&msgs[x.s]?'<p class="claimres">'+msgs[x.s]+'</p>':""},function(){}):Promise.resolve();
     first.then(function(){return get("/claim/status?name="+encodeURIComponent(name))}).then(function(st){draw(ok||st,msg,!!ok)},function(){draw(ok||{claimed:!!r.claim,early_no:r.early_claim?r.early_no:null},msg,!!ok)})};  // live status unreachable: keep what the daily data says
 })();
+// Early Claim page: the count and list come live from the claim service, so a claim shows the moment it is verified.
+(function(){
+  var box=document.querySelector("[data-live-early]");if(!box)return;
+  var API=window.SF_CLAIM||"https://mcp.synthfide.com",esc=window.SF_esc,root=(document.querySelector(".early-page .crumbs a")||{}).getAttribute?document.querySelector(".early-page .crumbs a").getAttribute("href").replace(/mcp\/$/,""):"/";
+  fetch(API+"/early").then(function(r){return r.json()}).then(function(e){
+    if(typeof e.remaining!=="number"||typeof e.limit!=="number")return;
+    box.querySelector("b").textContent=e.remaining;
+    var bar=document.querySelector(".earlybar");if(bar){bar.setAttribute("aria-valuenow",e.remaining);var i=bar.querySelector("i");if(i)i.style.width=(100*e.remaining/e.limit).toFixed(1)+"%"}
+    var tb=document.querySelector("[data-live-early-list] tbody");
+    if(tb&&Array.isArray(e.servers)&&e.servers.length)tb.innerHTML=e.servers.map(function(x){return '<tr><td class="eno">#'+(+x.no)+'</td><td><a href="'+root+'mcp/s/'+esc(x.name)+'/"><code>'+esc(x.name)+'</code></a></td><td>'+esc(x.owner||"")+'</td></tr>'}).join("")
+  },function(){});
+})();
 // Feedback: one tap, in place, no pop-ups. Reports go to the same store agents use; the reference is kept only in this
 // browser so that the result can be shown in place on a later visit. No sign-in, no cookies, no e-mail.
 (function(){

@@ -1,6 +1,6 @@
 // HTTP side of instant claims (claim.ts): the claim box on synthfide.com, the claim_server tool and the daily scan.
 // 即时认领的 HTTP 入口：网站上的认领框、claim_server 工具和每日扫描。
-import { counts, EARLY_LIMIT, METHODS, recheck, NAME, page, sign, start, status, unsign, verifyClaim, type DB, type Deps, type Method, type Result } from "./claim.js";
+import { counts, EARLY_LIMIT, STALE_H, METHODS, recheck, NAME, page, sign, start, status, unsign, verifyClaim, type DB, type Deps, type Method, type Result } from "./claim.js";
 import { shard } from "./lookup.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
@@ -157,7 +157,12 @@ export async function claimRoutes(req: Request, env: ClaimEnv, path: string, url
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   const d = deps(env);
   if (!d) return json(UNAVAILABLE, 503);
-  if (path === "/early") return json({ limit: EARLY_LIMIT, ...(await counts(d.db)), page: "https://synthfide.com/mcp/early/" });
+  if (path === "/early") { // the live count and list, for the Early Claim page (shown claims only: active and re-verified within STALE_H)
+    const since = new Date(Date.now() - STALE_H * 3600_000).toISOString().replace(/\.\d{3}Z$/, "Z");
+    const rows = await d.db.prepare("SELECT p.early_no AS no, p.name, p.label AS owner FROM places p JOIN claims c ON c.name = p.name AND c.owner_key = p.owner_key " +
+      "WHERE p.lost_at IS NULL AND c.status = 'active' AND c.last_verified >= ?1 ORDER BY p.early_no").bind(since).all<{ no: number; name: string; owner: string }>();
+    return json({ limit: EARLY_LIMIT, ...(await counts(d.db)), servers: rows.results, page: "https://synthfide.com/mcp/early/" });
+  }
   if (path === "/claim/status") {
     const name = url.searchParams.get("name") ?? "";
     if (!NAME.test(name)) return json({ error: "name must be a Registry server name" }, 400);
