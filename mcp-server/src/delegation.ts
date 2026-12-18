@@ -34,8 +34,8 @@ export const DAILY_FETCHES = 2000;     // reads a day, for all domains
 export const DAILY_NEW = 200;          // domains read for the first time a day
 export const DAILY_EVENTS = 5000;      // event rows a day (each is 2 row writes with its index; D1 free plan: 100,000)
 export const SCAN_EVERY_S = 20 * 3600; // a monitored domain is re-read about once a day
-export const SCHEDULED_BATCH = 11;     // domains a scheduled run reads: 1 + up to 4 D1 queries each, within the free plan's 50
-export const MONITOR_MAX = 250;        // monitored domains: 11 an hour (264 a day) covers them daily
+export const SCHEDULED_BATCH = 16;     // domains a scheduled run reads: 1 + up to 3 D1 queries each (claim, event budget, record), within the free plan's 50
+export const MONITOR_MAX = 250;        // monitored domains: 16 an hour (384 a day) covers them daily
 export const RECENT_DAYS = 7;
 export const UA = "Synthfide-delegation/1 (+https://synthfide.com/agents/delegation/)";
 
@@ -240,43 +240,41 @@ export async function observe(d: Deps, principal: string, opts: { force?: boolea
   const row = opts.row !== undefined ? opts.row : await d.db.prepare(SELECT_ROW).bind(principal).first<Row>();
   if (!opts.force && freshAt(row, t0)) return { row, read: null, usable: true };
   if (!opts.force && row?.next_try_at && Date.parse(row.next_try_at) > t0) return { row, read: null, usable: false, why: "retry_later" };
-  const again = async (why: Observation["why"]): Promise<Observation> => {
-    const now = reread ? await d.db.prepare(SELECT_ROW).bind(principal).first<Row>() : null;
-    return { row: now, read: null, usable: freshAt(now, clock()), why };
-  };
   const lockUntil = iso(t0 + LOCK_S * 1000), tok = tokOf(), scan0 = iso(t0 + SCAN_EVERY_S * 1000);
-  const first = !row || row.state === "pending"; // no read of this domain has been recorded yet: it takes a new-domain place
-  if (!row) { // a refused new domain writes nothing: both budgets are looked at first
-    const b = (await d.db.prepare("SELECT kind, n FROM delegation_budget WHERE day = ?1 AND kind IN ('new', 'fetch')").bind(day).all<{ kind: string; n: number }>()).results;
-    if (b.some((x) => (x.kind === "new" && x.n >= DAILY_NEW) || (x.kind === "fetch" && x.n >= DAILY_FETCHES))) return { row: null, read: null, usable: false, why: "budget_exhausted" };
+  const used = (kind: string) => `coalesce((SELECT n FROM delegation_budget WHERE day = ?3 AND kind = '${kind}'), 0)`;
+  // The claim, in one transaction: the domain's read lock, its own daily count, a read from today's budget and, for a
+  // domain not yet counted today as new, a new-domain place. Every budget row moves only if this claim took the lock
+  // (tok), so a refused request writes nothing and two requests never both count.
+  const claim = row
+    ? d.db.prepare(`UPDATE principals SET reading_until = ?2, reads_n = CASE WHEN reads_day = ?3 THEN reads_n + 1 ELSE 1 END, reads_day = ?3, tok = ?4 ` +
+        `WHERE principal = ?1 AND tok = ?5 AND (reading_until IS NULL OR reading_until < ?6) AND (reads_day IS NOT ?3 OR reads_n < ?7) AND ${used("fetch")} < ?8 ` +
+        `AND (state <> 'pending' OR reads_day = ?3 OR ${used("new")} < ?9)`)
+        .bind(principal, lockUntil, day, tok, row.tok, iso(t0), READS_PER_DOMAIN, DAILY_FETCHES, DAILY_NEW)
+    : d.db.prepare(`INSERT INTO principals (principal, state, state_at, tok, reading_until, reads_day, reads_n) SELECT ?1, 'pending', ?6, ?4, ?2, ?3, 1 ` +
+        `WHERE ${used("fetch")} < ?8 AND ${used("new")} < ?9 ON CONFLICT (principal) DO NOTHING`)
+        .bind(principal, lockUntil, day, tok, null, iso(t0), null, DAILY_FETCHES, DAILY_NEW);
+  // a pending row (no observation yet) counts as a new domain once a day: the first claim of its day takes the place
+  const isNew = row ? (row.state === "pending" && row.reads_day !== day ? 1 : 0) : 1;
+  const bump = (kind: string, when: number) => d.db.prepare("INSERT INTO delegation_budget (day, kind, n) SELECT ?1, ?2, 1 WHERE ?3 = 1 AND (SELECT tok FROM principals WHERE principal = ?4) = ?5 " +
+    "ON CONFLICT (day, kind) DO UPDATE SET n = n + 1").bind(day, kind, when, principal, tok);
+  const got0 = (await d.db.batch([claim, bump("fetch", 1), bump("new", isNew)])) as { meta?: { changes?: number }; changes?: number }[];
+  if (!(((got0[0]?.meta?.changes ?? got0[0]?.changes) ?? 0) > 0)) {
+    if (!reread) return { row: null, read: null, usable: false, why: "retry_later" };
+    const now = await d.db.prepare(SELECT_ROW).bind(principal).first<Row>();
+    const busy = !!now && ((now.reading_until != null && Date.parse(now.reading_until) > t0) || (!!row && now.tok !== row.tok) || (!row && now.state === "pending"));
+    // a placeholder left from an earlier day that cannot be read today goes away (it holds no observation)
+    if (!busy && now?.state === "pending" && now.reads_day !== day)
+      await d.db.prepare("DELETE FROM principals WHERE principal = ?1 AND tok = ?2 AND state = 'pending'").bind(principal, now.tok).run();
+    return { row: busy ? now : null, read: null, usable: busy ? freshAt(now, clock()) : false, why: busy ? "retry_later" : "budget_exhausted" };
   }
-  if (!(await take(d.db, day, "fetch", DAILY_FETCHES))) return again("budget_exhausted"); // a refused take writes nothing
-  if (!row) {
-    // one row whoever asks first, and only while today's new-domain places last (checked in the same statement)
-    const ins = await d.db.prepare("INSERT INTO principals (principal, state, state_at, tok, reading_until, reads_day, reads_n) " +
-      "SELECT ?1, 'pending', ?2, ?3, ?4, ?5, 1 WHERE coalesce((SELECT n FROM delegation_budget WHERE day = ?5 AND kind = 'new'), 0) < ?6 ON CONFLICT (principal) DO NOTHING")
-      .bind(principal, iso(t0), tok, lockUntil, day, DAILY_NEW).run();
-    if (!ins.meta.changes) { const r = await again("retry_later"); return r.row || !reread ? r : { ...r, why: "budget_exhausted" }; }
-  } else { // one read at a time, within this domain's own daily budget
-    const lk = await d.db.prepare("UPDATE principals SET reading_until = ?2, reads_n = CASE WHEN reads_day = ?3 THEN reads_n + 1 ELSE 1 END, reads_day = ?3, tok = ?4 " +
-      "WHERE principal = ?1 AND tok = ?5 AND (reading_until IS NULL OR reading_until < ?6) AND (reads_day IS NOT ?3 OR reads_n < ?7)")
-      .bind(principal, lockUntil, day, tok, row.tok, iso(t0), READS_PER_DOMAIN).run();
-    if (!lk.meta.changes) {
-      if (!reread) return { row: null, read: null, usable: false, why: "retry_later" };
-      const now = await d.db.prepare(SELECT_ROW).bind(principal).first<Row>();
-      const busy = now?.reading_until && Date.parse(now.reading_until) > t0;
-      return { row: now, read: null, usable: freshAt(now, clock()), why: busy || now?.tok !== row.tok ? "retry_later" : "budget_exhausted" };
-    }
-  }
-  // A read that cannot be recorded: a placeholder row goes away (it never counted as a first read); a monitored
-  // domain still moves to its next scan so the hourly queue keeps turning.
+  // A read that cannot be recorded (the event budget is spent) keeps everything that happened: the domain's row and
+  // its count of reads stay; only the lock is released, and a monitored domain moves to its next scan.
   const release = async (why: Observation["why"]): Promise<Observation> => {
-    await (first
-      ? d.db.prepare("DELETE FROM principals WHERE principal = ?1 AND tok = ?2 AND state = 'pending'").bind(principal, tok)
-      : d.db.prepare("UPDATE principals SET reading_until = NULL, next_scan_at = CASE WHEN monitored_since IS NULL THEN next_scan_at ELSE ?3 END WHERE principal = ?1 AND tok = ?2").bind(principal, tok, scan0)).run();
-    return again(why);
+    await d.db.prepare("UPDATE principals SET reading_until = NULL, next_scan_at = CASE WHEN monitored_since IS NULL THEN next_scan_at ELSE ?3 END WHERE principal = ?1 AND tok = ?2")
+      .bind(principal, tok, scan0).run();
+    const now = reread ? await d.db.prepare(SELECT_ROW).bind(principal).first<Row>() : null;
+    return { row: now, read: null, usable: false, why };
   };
-  if (first && !(await take(d.db, day, "new", DAILY_NEW))) return release("budget_exhausted");
   const got = await read(d.fetch, principal);
   const t1 = clock(), at = iso(t1); // the observation time: the whole file has been read
   const scan = iso(t1 + SCAN_EVERY_S * 1000), next = tokOf();
@@ -410,11 +408,13 @@ function monitoring(row: Row | null, now: number): Answer["monitoring_status"] {
   return row.list_first_at === row.list_seen_at ? "first_observation" : "on_demand";
 }
 
-/** The scheduled re-read: monitored domains due soonest, a batch at a time (1 + up to 4 D1 queries a domain, no re-read). */
+/** The scheduled re-read: monitored domains due soonest, a batch at a time (1 + up to 3 D1 queries a domain, no re-read). */
 export async function rescan(d: Deps, max = SCHEDULED_BATCH): Promise<number> {
   const now = (d.now ?? Date.now)();
-  const due = (await d.db.prepare("SELECT * FROM principals WHERE monitored_since IS NOT NULL AND (next_scan_at IS NULL OR next_scan_at <= ?1) ORDER BY next_scan_at LIMIT ?2")
-    .bind(iso(now), max).all<Row>()).results;
+  // only domains that can be read now: not being read, and with reads left today (a domain at its daily limit is due again tomorrow)
+  const due = (await d.db.prepare("SELECT * FROM principals WHERE monitored_since IS NOT NULL AND (next_scan_at IS NULL OR next_scan_at <= ?1) " +
+    "AND (reading_until IS NULL OR reading_until < ?1) AND (reads_day IS NOT ?3 OR reads_n < ?4) ORDER BY next_scan_at LIMIT ?2")
+    .bind(iso(now), max, iso(now).slice(0, 10), READS_PER_DOMAIN).all<Row>()).results;
   for (const row of due) await observe(d, row.principal, { force: true, row, reread: false });
   return due.length;
 }
