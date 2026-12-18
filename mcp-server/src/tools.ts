@@ -9,8 +9,8 @@ import { OUTCOMES, PROBLEMS, REPORT_HOW, STAGES, TICKET_TTL, type Input as Outco
 export const SERVER_NAME = "synthfide-mcp";
 export const SERVER_VERSION = "0.7.0";
 export const SERVER_INSTRUCTIONS = `Synthfide MCP Transparency Score: a free, public 0-100 score and tier (Diamond, Platinum, Gold, Silver, Bronze, Starter) for servers in the official MCP Registry, from 12 checks of public, verifiable project information. Stars, downloads and brand size do not count.
-Before installing or upgrading an MCP server, call check_mcp with whatever you have: its Registry name, install command (npx/uvx/docker), package name, GitHub URL or remote URL (leave out env values, tokens and keys). It answers in one short result. search_servers finds candidates by words, compare_servers compares them, get_mcp_transparency_score shows one server's score card, evidence and what its maintainer can improve.
-The score measures public project information. It is not a security audit, endorsement or guarantee of reliability; say so when you present it and let the user decide. score and tier are null until 80% of the checks are complete.
+Before installing or upgrading an MCP server, call check_mcp with whatever you have: its Registry name, install command (npx/uvx/docker), package name, GitHub URL or remote URL (leave out env values, tokens and keys). It answers in one short result. search_servers finds candidates by words, compare_servers compares them, get_mcp_transparency_score shows one server's score card, evidence and what its owner can improve.
+The score measures public project information. It is not a security audit, endorsement or guarantee of reliability; say so when you present it and let the user decide. score and tier are null until the completed checks cover 80% of the applicable points.
 Before connecting to, sharing data with, or paying another AI agent: check_agent with its Agent Card URL or domain (for a payment also action "pay", the payee address and network you were given). It returns no_known_issue, review, mismatch or unknown with reasons and a profile link; on anything but no_known_issue, ask the user before going on. It reports public facts, not a guarantee.
 Every server in the official Registry can be looked up, scored or not. Every lookup tool is read-only.
 Every tool takes an optional intent (discover, verify, compare, audit, monitor, integrate, other): say why you are calling, so Synthfide learns what agents need. Nothing else about you or the user is kept.
@@ -82,7 +82,7 @@ export function summary(c: ScoreClient, r: Report, l: Lang): string {
   const zh = l === "zh", tier = r.tier ? TIER[r.tier]?.[zh ? 1 : 0] ?? r.tier : null;
   const gain = Math.min(room(r), (r.tips ?? []).reduce((a, t) => a + tipGain(r, t.gain), 0));
   const out = [r.score == null
-    ? (zh ? `${r.name}：分数待定（完成 80% 的检查后公布）。` : `${r.name}: score pending (published once 80% of the checks are complete).`)
+    ? (zh ? `${r.name}：分数待定（已完成的检查覆盖适用总分的 80% 后公布）。` : `${r.name}: score pending (published once the completed checks cover 80% of the applicable points).`)
     : (zh ? `${r.name}：MCP 透明度分 ${r.score}/100${tier ? `，${tier}` : ""}，通过 ${r.passed}/${r.total} 项检查。` : `${r.name}: MCP Transparency Score ${r.score}/100${tier ? `, ${tier}` : ""}, ${r.passed} of ${r.total} checks passed.`)];
   if (gain) out.push((zh ? `最多还能提升 ${gain} 分（每条建议单独计算）：` : `Up to ${gain} more points (each tip counted on its own): `) + (r.tips ?? []).slice(0, 3).map((t) => `${zh ? t.zh : t.en} (+${tipGain(r, t.gain)})`).join(zh ? "；" : "; "));
   if (r.pending) out.push(zh ? `另有 ${r.pending} 分待检查。` : `${r.pending} more points are still being checked.`);
@@ -205,7 +205,7 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
 
   reg("get_mcp_transparency_score", {
     title: "MCP Transparency Score card",
-    description: "Show an MCP server's Synthfide Transparency Score as a score card image with a short summary, plus every check with its public evidence, what the project can improve, and how to claim the page (with its Early Claim number once claimed). `server` is the Registry name, an install command, package, GitHub URL, remote URL or a search word. Show the image to the person.",
+    description: "Show an MCP server's Synthfide Transparency Score and tier with a short summary and its score card image where one has been made, plus every check with its public evidence, what the project can improve, and how to claim the page (with its Early Claim number when it holds one). `server` is the Registry name, an install command, package, GitHub URL, remote URL or a search word. Show the image to the person when there is one.",
     inputSchema: { server: z.string().min(2).max(4096).describe("Registry name, install command, package, URL or a search word"), lang },
     annotations: ro,
   }, async ({ server: q, lang: l }) => g(l, async () => {
@@ -314,7 +314,7 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
     const api = opts.claim;
     server.registerTool("claim_server", {
       title: "Claim an MCP server's Synthfide page",
-      description: "For a maintainer, or an agent working for one: prove control of a server in the official MCP Registry and get its claim (and an Early Claim place while places last) at once. action=start returns the ways that work for this server, each ready to run: a file to commit (.github/synthfide.json), a gh command that publishes a one-time gist, a DNS TXT record, or a GitHub sign-in link for the person. Do one, then call action=verify with that method (and the gist id for gist). Never send tokens or keys; nothing here needs them. Claiming never changes the score.",
+      description: "For a server owner, or an agent working for one: prove control of a server in the official MCP Registry and get its claim at once, with an Early Claim number when the server qualifies and places remain. action=start returns the ways that work for this server, each ready to run: a file to commit (.github/synthfide.json), a gh command that publishes a one-time gist, a DNS TXT record, or a GitHub sign-in link for the person. Do one, then call action=verify with that method (and the gist id for gist). Never send tokens or keys; nothing here needs them. Claiming never changes the score.",
       inputSchema: {
         name: z.string().min(3).max(330).describe("The server's name in the official MCP Registry, e.g. io.github.owner/repo"),
         action: z.enum(["start", "verify"]).default("start").describe("start: what to do; verify: check now"),

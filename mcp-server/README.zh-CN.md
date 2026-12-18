@@ -47,12 +47,12 @@ curl "https://mcp.synthfide.com/check?target=npx%20-y%20@playwright/mcp&lang=zh"
 | 工具 | 作用 |
 |---|---|
 | `check_mcp` | 安装前一次拿到简短结论：手里有什么就传什么（Registry 名称、`npx`/`uvx`/`docker` 命令、npm 或 PyPI 包名、GitHub 地址、远程地址）。返回状态（`scored` 已评分、`insufficient_evidence` 证据不足、`unscored` 尚未评分、`ambiguous` 有多个候选、`not_found` 本次查询没有匹配到，摘要会写明查了哪些范围）、分数和等级、最多三项缺失的检查，以及一句可以直接转告用户的话。暂无分数时，`pending_checks` 列出还没完成的检查，`pending_note` 用中英文说明原因。官方 Registry 里的每个服务器都能查到，不论是否已评分 |
-| `get_mcp_transparency_score` | 服务器的分数卡图片，含等级和简短摘要；每一项检查及其公开证据、改进建议、README 徽章和认领方法。可以输入 Registry 名称或关键词 |
+| `get_mcp_transparency_score` | 服务器的分数、等级和简短摘要，已生成分数卡的附上卡片图片；每一项检查及其公开证据、改进建议和认领方法。可以输入 Registry 名称或关键词 |
 | `search_servers` | 按用途查找服务器：匹配名称、发布者、标题和描述里的词。最相关的在前，分数不决定排序 |
 | `compare_servers` | 并排比较 2 到 5 个服务器的分数、等级和每项检查 |
 | `submit_feedback` | 用一句话告诉 Synthfide 哪里坏了、缺什么、哪里看不懂、有什么想法，或者哪里帮上了忙。返回编号和状态链接，处理有结果后会显示在那里。只发送你写的这句话，不会发送对话、文件或密钥。用 `npx -y synthfide-mcp --read-only` 可以去掉这个工具 |
 | `report_outcome` | 仅远程入口提供（`https://mcp.synthfide.com/mcp`）。用完一个查过的服务器或智能体后，用 `check_mcp` 或 `check_agent` 返回的 `ticket` 回报结果：`worked`（可用）、`partly`（部分可用）或 `failed`（失败），有问题时再填 `stage`（哪一步）和问题类别。一次调用、不用写字、不含个人信息，每个 ticket 只算一次。来自足够多独立网络的回报之后，查询结果会以 `usage_30d` 展示近 30 天的情况。回报永远不改变分数 |
-| `claim_server` | 认领你维护的服务器，当场核验。`action: "start"` 返回这个服务器可以直接执行的步骤：用 GitHub 登录、用 git 或 `gh` 写入 `.github/synthfide.json`、用 `gh` 发布一次性 gist，或添加一条 DNS TXT 记录。做完其中一种，再用 `action: "verify"` 和对应的 `method` 调用一次，结果和早期认领编号当场返回。从不索要 token 或密码。HTTP：`GET https://mcp.synthfide.com/claim/start?name=…`、`POST https://mcp.synthfide.com/claim/verify` |
+| `claim_server` | 认领你维护的服务器，当场核验。`action: "start"` 返回这个服务器可以直接执行的步骤：用 GitHub 登录、用 git 或 `gh` 写入 `.github/synthfide.json`、用 `gh` 发布一次性 gist，或添加一条 DNS TXT 记录。做完其中一种，再用 `action: "verify"` 和对应的 `method` 调用一次，结果当场返回；符合早期认领条件且仍有名额时，同时返回早期认领编号。从不索要 token 或密码。HTTP：`GET https://mcp.synthfide.com/claim/start?name=…`、`POST https://mcp.synthfide.com/claim/verify` |
 | `check_agent` | 在连接、向其提供数据或付款给另一个 AI 智能体之前，查看它的公开档案（卡片与域名关联、A2A 卡片签名、近 30 天每日检查发现的变化、域名声明的收款地址），给出一个结论：`no_known_issue`、`review`、`mismatch` 或 `unknown`，并附理由。传入 `action: "pay"`、`expected_payee` 和 CAIP-2 格式的 `network`，可把对方给的收款地址与其域名声明的收款地址比对 |
 
 ### 使用回报

@@ -7,43 +7,21 @@ big = open(os.path.join(HERE,'parts/big.svg')).read()
 foot = open(os.path.join(HERE,'parts/foot.svg')).read()
 out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..')
 
-CHECKS = [
-  # group_en, group_zh, en, zh, pts
-  ("Identity & source", "身份与来源", "Publisher namespace verified by the MCP Registry", "发布命名空间已通过 MCP Registry 验证", 10),
-  ("Identity & source", "身份与来源", "Source or homepage link listed", "列出了源码或主页链接", 5),
-  ("Identity & source", "身份与来源", "Source ownership cross-checked", "源码归属已交叉核对", 15),
-  ("Transparency", "透明度", "Usage documentation found", "有使用文档", 10),
-  ("Transparency", "透明度", "License declared", "声明了许可证", 5),
-  ("Transparency", "透明度", "Version history published", "公开了版本记录", 5),
-  ("Transparency", "透明度", "Security reporting channel", "有安全问题报告渠道", 5),
-  ("Release & availability", "发布与可用性", "Package found, or HTTPS endpoint declared", "找到了已发布的包，或声明了 HTTPS 端点", 10),
-  ("Release & availability", "发布与可用性", "Declared package version is published", "声明的包版本已发布", 10),
-  ("Release & availability", "发布与可用性", "Install or connection steps documented", "写明了安装或连接步骤", 10),
-  ("Maintenance", "维护状态", "Listed as active, not archived", "处于活跃状态，未归档", 5),
-  ("Maintenance", "维护状态", "Recent maintenance evidence", "近期有维护记录", 10),
-]
-
 T = {
  'en': dict(
   lang='en', root='./', other='./zh/', title='Synthfide · Transparency and reputation for AI services',
   desc='Synthfide is building the reputation network for AI agents and services. First: a free MCP Transparency Score built only from public, verifiable information.',
   ogdesc='The reputation network for AI agents and services. First: a free transparency check for MCP servers.',
   locale='en_US', home='Synthfide home',
-  nav=[('#score','Transparency Score'),('#checks','12 checks'),('#roadmap','Roadmap'),('#early','Early Claim'),('https://github.com/synthfide/synthfide','GitHub'),('https://x.com/synthfide','X'),('./llms.txt','llms.txt')],
-  tag='MCP Transparency Score · Live',
+  nav=[('mcp/','MCP scores'),('agents/','A2A agents'),('mcp/report/','Report'),('mcp/early/','Early Claim'),('https://github.com/synthfide/synthfide#readme','Developers')], menu='Menu',
+  tag='MCP Transparency Score · Live', search='Search an MCP server, e.g. github',
   mission='So AI agents everywhere can work together with confidence.',
   h1='Trust, <em>synthesized</em> for machines.',
   sub='Synthfide is building the reputation network for AI agents and the services they use. First up: a free transparency check for MCP servers, built only from public, verifiable information.',
-  b1=('https://synthfide.com/mcp/','Check an MCP server'), b2=('#checks','See the 12 checks'),
-  report=('https://synthfide.com/mcp/report/','New: MCP Ecosystem Transparency Report'),
-  chips=('public <b>evidence</b>','<b>12</b> checks','README <b>badge</b>'),
-  term_label='Check an MCP server before you install it',
-  term='''<span class="c"># Every MCP server has a page and a badge</span>
-<span class="k">https://synthfide.com/mcp/s/</span>&lt;registry-name&gt;/
-
-<span class="c"># Then ask your agent</span>
-<span class="s">"Compare these three MCP servers on transparency before we install one."</span>''',
-  ag_eyebrow='Agent', ag_h='Get your MCP server ready', ag_lead="Paste this into your coding agent's chat inside your MCP server's repository. It checks your project against the 12 checks and drafts the missing pieces, asking you before it changes anything.",
+  b1=('mcp/','Check an MCP server'), b2=('agents/','Check an A2A agent'),
+  report=('mcp/report/','New: MCP Ecosystem Transparency Report'),
+  chips=('public <b>evidence</b>','<b>12</b> checks','<b>6</b> tiers'),
+  ag_h='Send this to your coding agent to get your MCP server ready', ag_lead="Paste this into your coding agent's chat inside your MCP server's repository. It checks your project against the 12 checks and drafts the missing pieces, asking you before it changes anything.",
   copy='Copy', copied='Copied',
   fb='Feedback', fb_ph='What could be better? What else would help?', fb_lead="We'd genuinely love to hear from you. One sentence is enough, and we read feedback every day.", fb_send='Send', fb_err='Not sent. Please try again in a minute.',
   prompt='''Help me get my MCP server ready for the Synthfide MCP Transparency Score (synthfide.com). The score uses 12 checks of public, verifiable project information. GitHub stars, downloads and brand size do not count, and closed-source hosted servers can earn full marks.
@@ -67,18 +45,12 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
   cards=[
    ('Public evidence only','Every check links to the public record behind it: the MCP Registry, the source repository, the package registry or the service\'s own site.'),
    ('Fair to every project','Stars, downloads and brand size never add points. Closed-source hosted servers have their own checks and can earn full marks.'),
-   ('A number only with enough evidence','A score is published once 80% of the applicable checks are complete. Checks that do not apply are left out of the total.'),
-   ('A clear path to improve','Each page lists the missing items and the points each one adds, plus a README badge that updates itself.'),
+   ('A number only with enough evidence','A score is published once the completed checks cover 80% of the applicable points. Checks that do not apply are left out of the total.'),
+   ('A clear path to improve','Each page lists the missing items and the points each one adds, with the tier medal once the server is scored, and a score card to share where one has been made.'),
   ],
-  s2_eyebrow='02', s2_h='The 12 checks', s2_lead='Rules v1.1, 100 points. Score = points earned ÷ points of completed, applicable checks × 100. Checks that could not be completed never count against a project; they are shown as pending, and 100 is shown only when every applicable check is verified.',
-  th=('Group','Check','Points'),
-  s2_note='Claiming a page, paying for any Synthfide service and adding the badge never change a score.',
-  s3_eyebrow='03', s3_h='Roadmap',
-  road=[('Live','MCP Transparency Score','A public page, README badge and JSON data for every server in the official MCP Registry.'),
-        ('Planned','Verified purchase reviews','Reviews that count only after Synthfide independently verifies the payment with the payment provider.'),
-        ('Planned','Refund commitment history','A public record of refund commitments and whether each one was kept.')],
-  s4_eyebrow='04', s4_h='For MCP server maintainers',
-  m_cards=[('Find your page','Search for your server to see its score, the evidence behind each check and what to add next.','https://synthfide.com/mcp/','Find your server'),
+  s4_eyebrow='04', s4_h='For developers', rules=('mcp/#how','See the full scoring rules v1.1 ›'),
+  m_cards=[('Find your server','Search for your server to see its score, the evidence behind each check and what to add next.','mcp/','Find your server'),
+           ('Let your agent check first','Connect the Synthfide MCP server at https://mcp.synthfide.com/mcp. Its check_mcp and check_agent tools answer in one call.','https://github.com/synthfide/synthfide#readme','Setup guide'),
            ('Follow updates','Follow @synthfide on X or watch the GitHub repository for releases.','https://x.com/synthfide','Follow @synthfide')],
   foot='The Transparency Score measures public, verifiable project information. It is not a security audit, endorsement or guarantee of reliability.',
  ),
@@ -87,21 +59,15 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
   desc='Synthfide 正在打造面向 AI 智能体与服务的信誉网络。第一步：完全基于公开、可核验信息的免费 MCP 透明度分。',
   ogdesc='面向 AI 智能体与服务的信誉网络。第一步：免费的 MCP 服务器透明度查询。',
   locale='zh_CN', home='Synthfide 首页',
-  nav=[('#score','透明度分'),('#checks','12 项检查'),('#roadmap','路线图'),('#early','早期认领'),('https://github.com/synthfide/synthfide','GitHub'),('https://x.com/synthfide','X'),('../llms.txt','llms.txt')],
-  tag='MCP 透明度分 · 已上线',
+  nav=[('mcp/','MCP 透明度分'),('agents/','A2A 智能体'),('mcp/report/','生态报告'),('mcp/early/','早期认领'),('https://github.com/synthfide/synthfide#readme','开发者接入')], menu='菜单',
+  tag='MCP 透明度分 · 已上线', search='搜索 MCP 服务器，例如 github',
   mission='让全球的智能体都能够放心合作。',
   h1='信任，<br><em>为机器而生</em>。',
   sub='Synthfide 正在打造面向 AI 智能体与服务的信誉网络。第一步：免费的 MCP 服务器透明度查询，完全基于公开、可核验的信息。',
-  b1=('https://synthfide.com/mcp/','查一个 MCP 服务器'), b2=('#checks','查看 12 项检查'),
-  report=('https://synthfide.com/mcp/report/','新发布：MCP 生态透明度报告'),
-  chips=('公开<b>证据</b>','<b>12</b> 项检查','README <b>徽章</b>'),
-  term_label='安装 MCP 服务器前，先查一查',
-  term='''<span class="c"># 每个 MCP 服务器都有一个页面和一个徽章</span>
-<span class="k">https://synthfide.com/mcp/s/</span>&lt;registry-name&gt;/
-
-<span class="c"># 然后告诉你的智能体</span>
-<span class="s">"安装之前，先比较这三个 MCP 服务器的透明度。"</span>''',
-  ag_eyebrow='智能体', ag_h='让你的 MCP 服务器准备好', ag_lead='在你的 MCP 服务器仓库里，把这段话发给你的编程智能体。它会按 12 项检查逐项核对，并起草缺少的部分，改动任何东西之前都会先问你。',
+  b1=('mcp/','查一个 MCP 服务器'), b2=('agents/','查一个 A2A 智能体'),
+  report=('mcp/report/','新发布：MCP 生态透明度报告'),
+  chips=('公开<b>证据</b>','<b>12</b> 项检查','<b>6</b> 个等级'),
+  ag_h='把这段话发给你的编程智能体，让 MCP 服务器准备好', ag_lead='在你的 MCP 服务器仓库里，把这段话发给你的编程智能体。它会按 12 项检查逐项核对，并起草缺少的部分，改动任何东西之前都会先问你。',
   copy='复制', copied='已复制',
   fb='反馈', fb_ph='哪里不好用？还想要什么？', fb_lead='我们真心想听听你的想法。一句话就够，我们每天都会看。', fb_send='发送', fb_err='没有发出，请过一分钟再试。',
   prompt='''帮我让我的 MCP 服务器为 Synthfide MCP 透明度分（synthfide.com）做好准备。这个分数用 12 项检查衡量公开、可核验的项目信息；GitHub stars、下载量和品牌大小都不计分，闭源的托管服务也能拿满分。
@@ -125,18 +91,12 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
   cards=[
    ('只看公开证据','每一项检查都链接到背后的公开记录：MCP Registry、源码仓库、包管理平台或服务自己的网站。'),
    ('对每个项目都公平','stars、下载量和品牌大小一律不加分。闭源托管服务有自己的一套检查，同样可以拿满分。'),
-   ('证据够了才出分','适用检查完成 80% 后才公布分数。不适用的检查不计入总分。'),
-   ('清楚的提升路径','每个页面列出缺少的项目和每项能加多少分，还有一个自动更新的 README 徽章。'),
+   ('证据够了才出分','已完成的检查覆盖适用总分的 80% 后才公布分数。不适用的检查不计入总分。'),
+   ('清楚的提升路径','每个页面列出缺少的项目和每项能加多少分，已出分的服务器还附上等级奖章，已生成分数卡的可直接分享。'),
   ],
-  s2_eyebrow='02', s2_h='12 项检查', s2_lead='规则 v1.1，满分 100。得分 = 已获得分值 ÷ 已完成且适用的检查总分 × 100。未能完成的检查不会扣分，显示为待检查；只有全部适用检查都核实后才显示 100 分。',
-  th=('类别','检查项','分值'),
-  s2_note='认领页面、购买 Synthfide 的任何服务、添加徽章，都不会改变分数。',
-  s3_eyebrow='03', s3_h='路线图',
-  road=[('已上线','MCP 透明度分','为官方 MCP Registry 里的每个服务器提供公开页面、README 徽章和 JSON 数据。'),
-        ('计划中','已核验购买评价','Synthfide 向支付平台独立核验付款之后，评价才计入。'),
-        ('计划中','退款承诺记录','公开记录每一项退款承诺，以及是否兑现。')],
-  s4_eyebrow='04', s4_h='给 MCP 服务器维护者',
-  m_cards=[('找到你的页面','搜索你的服务器，查看分数、每项检查的证据，以及接下来可以补什么。','https://synthfide.com/mcp/','查找你的服务器'),
+  s4_eyebrow='04', s4_h='开发者接入', rules=('mcp/#how','查看完整评分规则 v1.1 ›'),
+  m_cards=[('找到你的服务器','搜索你的服务器，查看分数、每项检查的证据，以及接下来可以补什么。','mcp/','查找你的服务器'),
+           ('让智能体先查一查','接入 Synthfide MCP 服务器 https://mcp.synthfide.com/mcp，用 check_mcp 和 check_agent 工具一次调用就能查到。','https://github.com/synthfide/synthfide/blob/main/README.zh.md','接入说明'),
            ('关注更新','在 X 上关注 @synthfide，或在 GitHub 上关注仓库的 Releases。','https://x.com/synthfide','关注 @synthfide')],
   foot='透明度分衡量的是公开、可核验的项目信息，不是安全审计、背书或可靠性保证。',
  ),
@@ -148,13 +108,14 @@ ICONS = ['<path d="M6 3h9l3 3v15H6z"/><path d="M9 12l2 2 4-4"/>',
          '<path d="M4 18l6-6 4 4 6-8"/><path d="M14 8h6v6"/>']
 
 
-EARLY = {'en': {'eyebrow': '05', 'h': 'Early Claim · 500 places', 'p': "The first 500 owners (GitHub accounts, organizations or domains) to claim an MCP server on Synthfide get an Early Claim label on that server's page and a place on the First Projects list while the claim stays active. One server per owner, and the server must be listed in the official MCP Registry before launch. Claims are verified in the daily scan and never change transparency scores, regular ranking or search order.", 'pre': 'Open now: 500 places', 'live': '{n} of {limit} places taken', 'full': '{limit}/{limit} · Early Claim closed. You can still claim your server; new claims no longer get the label.', 'steps': ['Find your server at synthfide.com/mcp and copy its exact Registry name.', 'Add <code>.github/synthfide.json</code> to the repository listed in your Registry entry (or <code>https://&lt;your-domain&gt;/.well-known/synthfide.json</code>) containing <code>{"servers": ["&lt;Registry name&gt;"]}</code>. Forks do not count.', 'The next daily scan verifies it. Your page then shows "Claim verified", and the Early Claim label if a place was still open.'], 'ph': 'Or send this to your coding agent', 'prompt': 'Claim my MCP server on Synthfide (synthfide.com). In this repository, find the server name from server.json or package.json "mcpName" and confirm it with me. Then create .github/synthfide.json containing {"servers": ["<that exact Registry name>"]}. This only works in the repository listed in the official MCP Registry entry, not a fork. Show me the file and ask before you commit or push.', 'links': [('https://synthfide.com/mcp/early/', 'First Projects'), ('https://github.com/synthfide/synthfide/blob/main/mcp-score/README.md#claim-your-page', 'Full rules')], 'note': 'Early Claim recognizes early participation only and does not indicate endorsement, security certification, or a higher Transparency Score.'}, 'zh': {'eyebrow': '05', 'h': '早期认领 · 限 500 席', 'p': '最先在 Synthfide 认领 MCP 服务器的 500 位所有者（GitHub 账号、组织或域名），认领有效期间会在该服务器页面上获得「早期认领」标识，并列入官网「首批项目」名单。每位所有者限一个服务，且该服务须在上线前已收录于官方 MCP Registry。认领由每日扫描核验，不影响透明度评分、常规排名或搜索排序。', 'pre': '现已开放：限 500 席', 'live': '已领 {n} / {limit} 席', 'full': '{limit}/{limit} · 早期认领已领满。服务认领仍然开放，之后的认领不再获得早期认领标识。', 'steps': ['在 synthfide.com/mcp 找到你的服务器，复制完整的 Registry 名称。', '在 Registry 条目所列的仓库里添加 <code>.github/synthfide.json</code>（自有域名可用 <code>https://&lt;你的域名&gt;/.well-known/synthfide.json</code>），内容为 <code>{"servers": ["&lt;Registry 名称&gt;"]}</code>。fork 不算。', '下一次每日扫描会自动核验。之后你的页面显示“已核实认领声明”；如果名额还没领满，还会显示早期认领标识。'], 'ph': '或者把这段话发给你的编程智能体', 'prompt': '帮我在 Synthfide（synthfide.com）认领我的 MCP 服务器。请在这个仓库里从 server.json 或 package.json 的 "mcpName" 找到服务器名称，先和我确认。然后创建 .github/synthfide.json，内容为 {"servers": ["<完全一致的 Registry 名称>"]}。只有官方 MCP Registry 条目所列的仓库有效，fork 不算。提交或推送之前，先把文件给我看并征求我同意。', 'links': [('https://synthfide.com/mcp/early/', '首批项目'), ('https://github.com/synthfide/synthfide/blob/main/mcp-score/README.zh.md', '完整规则')], 'note': '早期认领标识仅纪念早期参与，不代表 Synthfide 推荐、安全认证或更高的透明度评分。'}}
+EARLY = {'en': {'eyebrow': '03', 'h': 'Early Claim · 500 places', 'p': "The first 500 owners (GitHub accounts, organizations or domains) to claim an MCP server on Synthfide get a numbered Early Claim mark on that server's page and a place on the Early Claim list while the claim stays active. One server per owner, and the server must be listed in the official MCP Registry before launch. A claim is verified on the spot and never changes transparency scores, regular ranking or search order.", 'mark': 'Early Claim #1–500', 'pre': 'Open now: 500 places', 'live': '{left} of {limit} places left', 'full': '{limit}/{limit} · Early Claim closed. You can still claim your server; new claims no longer get the mark.', 'steps': ['Find your server at synthfide.com/mcp and open its page.', 'Tap <b>Claim with GitHub</b> (a read-only sign-in), or add one DNS record for a domain. Other ways are listed on the page too.', 'The claim is verified on the spot. When the server qualifies for Early Claim and places remain, your page shows its Early Claim number.'], 'ph': 'Or send this to your coding agent', 'prompt': 'Claim my MCP server on Synthfide (synthfide.com) for me.\n\n1. Find the server name in server.json or package.json "mcpName" in this repository and confirm it with me.\n2. Call the claim_server tool of the Synthfide MCP server (https://mcp.synthfide.com/mcp) with that name. Without the tool, read https://mcp.synthfide.com/claim/start?name=<name>\n3. Do the first listed step you can finish yourself. Show me any change before you commit or push, and never send any token, key or password to Synthfide.\n4. Verify with claim_server (action "verify", with the same method, plus the gist URL for a gist). Without the tool, POST https://mcp.synthfide.com/claim/verify with JSON such as {"name":"<name>","method":"<method>"} (<method> is the method of the step you did, as step 2 lists it: file, dns or gist; add "gist":"<gist URL>" for a gist). Tell me the result it returns.', 'links': [('https://synthfide.com/mcp/early/', 'Early Claim list'), ('https://github.com/synthfide/synthfide/blob/main/mcp-score/README.md#claim-your-page', 'Full rules')], 'note': 'Early Claim recognizes early participation only and does not indicate endorsement, security certification, or a higher Transparency Score.'}, 'zh': {'eyebrow': '03', 'h': '早期认领 · 限 500 席', 'p': '最先在 Synthfide 认领 MCP 服务器的 500 位所有者（GitHub 账号、组织或域名），认领有效期间会在该服务器页面上获得带编号的早期认领徽记，并列入官网「早期认领名单」。每位所有者限一个服务，且该服务须在上线前已收录于官方 MCP Registry。认领当场核验，不影响透明度评分、常规排名或搜索排序。', 'mark': '早期认领 #1–500', 'pre': '现已开放：限 500 席', 'live': '还剩 {left} / {limit} 席', 'full': '{limit}/{limit} · 早期认领已领满。服务认领仍然开放，之后的认领不再获得早期认领徽记。', 'steps': ['在 synthfide.com/mcp 找到你的服务器，打开它的页面。', '点<b>用 GitHub 认领</b>（只读登录），或者为域名添加一条 DNS 记录。页面上还列有其他认领方式。', '认领当场核验。符合早期认领条件且仍有名额时，页面显示认领编号。'], 'ph': '或者把这段话发给你的编程智能体', 'prompt': '帮我在 Synthfide（synthfide.com）认领我的 MCP 服务器。\n\n1. 在这个仓库的 server.json 或 package.json 的 "mcpName" 里找到服务器名称，先和我确认。\n2. 调用 Synthfide MCP 服务器（https://mcp.synthfide.com/mcp）的 claim_server 工具，name 填这个名称。没有这个工具就读取 https://mcp.synthfide.com/claim/start?name=<名称>\n3. 从列出的步骤里选第一个你自己能完成的去做。提交或推送之前先把改动给我看，不要把任何 token、密钥或密码发给 Synthfide。\n4. 用 claim_server 核验（action 填 "verify"，method 和刚才一致，用 gist 时附上 gist 链接）。没有这个工具就 POST https://mcp.synthfide.com/claim/verify，JSON 例如 {"name":"<名称>","method":"<方式>"}（<方式> 填你做的那一步在第 2 步结果里标明的方式：file、dns 或 gist；用 gist 时再加 "gist":"gist 链接"）。告诉我返回的结果。', 'links': [('https://synthfide.com/mcp/early/', '早期认领名单'), ('https://github.com/synthfide/synthfide/blob/main/mcp-score/README.zh.md', '完整规则')], 'note': '早期认领徽记仅纪念早期参与，不代表 Synthfide 推荐、安全认证或更高的透明度评分。'}}
 
 def early(t):
     e = EARLY['en' if t['lang']=='en' else 'zh']
     steps = ''.join(f'<li>{s}</li>' for s in e['steps'])
     links = ''.join(f'<a class="btn {"p" if i==0 else "s"}" href="{u}">{l}</a>' for i,(u,l) in enumerate(e['links']))
     return (f'<section id="early" class="early-sec"><div class="eyebrow" aria-hidden="true">{e["eyebrow"]}</div><h2>{e["h"]}</h2>\n'
+      f'<p class="emark" aria-hidden="true"><span class="star">★</span><b>{e["mark"]}</b></p>\n'
       f'<p class="lead2">{e["p"]}</p>\n'
       f'<div class="counter" data-live="{e["live"]}" data-full="{html.escape(e["full"])}"><span class="st on">{e["pre"]}</span><div class="barw" hidden><i></i></div></div>\n'
       f'<ol class="steps">{steps}</ol>\n'
@@ -162,21 +123,21 @@ def early(t):
       f'<div class="elinks">{links}</div><p class="note">{e["note"]}</p></section>')
 
 
-TIERS = {'en': {'h': 'Six tiers', 'p': 'Every scored server gets a tier and a shareable score card. Diamond needs 100 on every daily record for 30 days in a row under the same rules version. With less than 80% of the checks complete there is no score and no tier yet; the card shows "Score pending".', 'tiers': [('Diamond', '100 for 30 days in a row'), ('Platinum', '98–100'), ('Gold', '90–97'), ('Silver', '80–89'), ('Bronze', '60–79'), ('Starter', '0–59')]}, 'zh': {'h': '六个等级', 'p': '每个已出分的服务器都有一个等级和一张可分享的分数卡。钻石要求在同一规则版本下连续 30 天每天都是 100 分。适用检查完成不到 80% 时暂不出分、不定级，卡片显示“分数待定”。', 'tiers': [('钻石', '连续 30 天 100 分'), ('铂金', '98–100'), ('黄金', '90–97'), ('白银', '80–89'), ('青铜', '60–79'), ('起步', '0–59')]}}
+TIERS = {'en': {'h': 'Six tiers', 'p': 'Every scored server gets a tier and medal, and a shareable score card where one has been made. Diamond needs 100 on every daily record for 30 days in a row under the same rules version. Until the completed checks cover 80% of the applicable points there is no score and no tier yet; the card shows "Score pending".', 'tiers': [('Diamond', '100 for 30 days in a row'), ('Platinum', '98–100'), ('Gold', '90–97'), ('Silver', '80–89'), ('Bronze', '60–79'), ('Starter', '0–59')]}, 'zh': {'h': '六个等级', 'p': '每个已出分的服务器都有等级和奖章，已生成分数卡的可直接分享。钻石要求在同一规则版本下连续 30 天每天都是 100 分。已完成的检查覆盖适用总分不到 80% 时暂不出分、不定级，卡片显示“分数待定”。', 'tiers': [('钻石', '连续 30 天 100 分'), ('铂金', '98–100'), ('黄金', '90–97'), ('白银', '80–89'), ('青铜', '60–79'), ('起步', '0–59')]}}
+
+MEDALS = ('diamond', 'platinum', 'gold', 'silver', 'bronze', 'starter')  # the medal images the score pages use
 
 def tiers(t):
     e = TIERS['en' if t['lang']=='en' else 'zh']
-    chips = ''.join(f'<div class="tier t{i}"><b>{n}</b><span>{r}</span></div>' for i,(n,r) in enumerate(e['tiers']))
-    return f'<div class="tiers-wrap"><h3>{e["h"]}</h3><p>{e["p"]}</p><div class="tiers">{chips}</div></div>'
+    chips = ''.join(f'<div class="tier t{i}"><img src="{t["root"]}mcp/medals/{MEDALS[i]}.jpg" alt="" width="96" height="96" loading="lazy"><b>{n}</b><span>{r}</span></div>' for i,(n,r) in enumerate(e['tiers']))
+    return f'<section id="tiers"><div class="eyebrow" aria-hidden="true">02</div><h2>{e["h"]}</h2><p class="lead2">{e["p"]}</p><div class="tiers">{chips}</div></section>'
 
 def page(k):
     t = T[k]; r = t['root']
     en = k == 'en'
-    nav = ''.join(f'<a href="{h}">{n}</a>' for h, n in t['nav'])
+    nav = ''.join(f'<a href="{h if h.startswith("http") else r + h}">{n}</a>' for h, n in t['nav'])
     cards = ''.join(f'<div class="card"><div class="ic"><svg viewBox="0 0 24 24">{ICONS[i]}</svg></div><h3>{a}</h3><p>{b}</p></div>' for i, (a, b) in enumerate(t['cards']))
-    rows = ''.join(f'<tr><td>{c[0] if en else c[1]}</td><td>{c[2] if en else c[3]}</td><td>{c[4]}</td></tr>' for c in CHECKS)
-    road = ''.join(f'<div class="road-row"><span class="st{" on" if i==0 else ""}">{s}</span><div><h3>{a}</h3><p>{b}</p></div></div>' for i, (s, a, b) in enumerate(t['road']))
-    mc = ''.join(f'<div class="card"><h3>{a}</h3><p>{b}</p><a class="btn {"p" if i==0 else "s"}" href="{u}">{l}</a></div>' for i, (a, b, u, l) in enumerate(t['m_cards']))
+    mc = ''.join(f'<div class="card"><h3>{a}</h3><p>{b}</p><a class="btn {"p" if i==0 else "s"}" href="{u if u.startswith("http") else r + u}">{l}</a></div>' for i, (a, b, u, l) in enumerate(t['m_cards']))
     langsw = (f'<a href="./" hreflang="en" lang="en" aria-current="true">EN</a><a href="./zh/" hreflang="zh-CN" lang="zh-CN">中文</a>' if en
               else f'<a href="../" hreflang="en" lang="en">EN</a><a href="./" hreflang="zh-CN" lang="zh-CN" aria-current="true">中文</a>')
     canon = 'https://synthfide.com/' + ('' if en else 'zh/')
@@ -187,6 +148,7 @@ def page(k):
 <html lang="{t['lang']}">
 <head>
 <meta charset="utf-8">
+<script data-flag="js">document.documentElement.classList.add("js")</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{t['title']}</title>
 <meta name="description" content="{t['desc']}">
@@ -213,25 +175,26 @@ def page(k):
 <body>
 <div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 <div class="wrap">
-<header><a class="logo" href="./" aria-label="{t['home']}">{mark}<span class="word">synthfide</span></a><div class="right"><nav aria-label="Main">{nav}</nav><div class="lang" role="group" aria-label="Language">{langsw}</div></div></header>
+<header><a class="logo" href="./" aria-label="{t['home']}">{mark}<span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">{t['menu']}</button><nav id="mainnav" aria-label="Main">{nav}</nav><div class="lang" role="group" aria-label="Language">{langsw}</div></div></header>
 <main id="main">
 <div class="hero">
-  <div><div class="tag">{t['tag']}</div><h1>{t['h1']}</h1><p class="mission">{t['mission']}</p><p class="sub">{t['sub']}</p><a class="btn p" href="{t['b1'][0]}">{t['b1'][1]}</a><a class="btn s" href="{t['b2'][0]}">{t['b2'][1]}</a><p class="rlink"><a href="{t['report'][0]}">{t['report'][1]} →</a></p></div>
+  <div><div class="tag">{t['tag']}</div><h1>{t['h1']}</h1><p class="mission">{t['mission']}</p><p class="sub">{t['sub']}</p><form class="hsearch" role="search" action="{r}mcp/" method="get"><input name="q" type="search" autocomplete="off" placeholder="{t['search']}" aria-label="{t['search']}"></form><div class="cta"><a class="btn p" href="{r}{t['b1'][0]}">{t['b1'][1]}</a><a class="btn s" href="{r}{t['b2'][0]}">{t['b2'][1]}</a></div><p class="rlink"><a href="{r}{t['report'][0]}">{t['report'][1]} →</a></p></div>
   <div class="art" aria-hidden="true"><div class="ring r3"></div><div class="ring"></div><div class="ring r2"></div><div class="halo"></div>{big}
     <div class="chip c1"><i></i>{t['chips'][0]}</div><div class="chip c2">{t['chips'][1]}</div><div class="chip c3">{t['chips'][2]}</div></div>
-  <div class="term"><div class="bar"><i></i><i></i><i></i><span>{t['term_label']}</span></div><pre><code>{t['term']}</code></pre></div>
 </div>
-<section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">{t['ag_eyebrow']}</div><h2>{t['ag_h']}</h2><p class="lead">{t['ag_lead']}</p></div>
-<div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" aria-controls="agent-prompt" data-done="{t['copied']}">{t['copy']}</button></div><blockquote id="agent-prompt">{html.escape(t['prompt'], quote=False)}</blockquote></div></section>
-<section id="score"><div class="eyebrow" aria-hidden="true">{t['s1_eyebrow']}</div><h2>{t['s1_h']}</h2><div class="grid">{cards}</div></section>
-<section id="checks"><div class="eyebrow" aria-hidden="true">{t['s2_eyebrow']}</div><h2>{t['s2_h']}</h2><p class="lead2">{t['s2_lead']}</p><div class="tbl"><table><thead><tr><th>{t['th'][0]}</th><th>{t['th'][1]}</th><th>{t['th'][2]}</th></tr></thead><tbody>{rows}</tbody></table></div>{tiers(t)}<p class="note">{t['s2_note']}</p></section>
-<section id="roadmap"><div class="eyebrow" aria-hidden="true">{t['s3_eyebrow']}</div><h2>{t['s3_h']}</h2><div class="road">{road}</div></section>
-<section id="maintainers"><div class="eyebrow" aria-hidden="true">{t['s4_eyebrow']}</div><h2>{t['s4_h']}</h2><div class="price mt">{mc}</div></section>
+<section id="score"><div class="eyebrow" aria-hidden="true">{t['s1_eyebrow']}</div><h2>{t['s1_h']}</h2><div class="grid">{cards}</div><p class="rlink"><a href="{r}{t['rules'][0]}">{t['rules'][1]}</a></p></section>
+{tiers(t)}
 {early(t)}
+<section id="developers"><div class="eyebrow" aria-hidden="true">{t['s4_eyebrow']}</div><h2>{t['s4_h']}</h2><div class="grid3h">{mc}</div>
+<details class="fold" id="agent"><summary>{t['ag_h']}</summary><p class="lead">{t['ag_lead']}</p>
+<div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" aria-controls="agent-prompt" data-done="{t['copied']}">{t['copy']}</button></div><blockquote id="agent-prompt">{html.escape(t['prompt'], quote=False)}</blockquote></div></details></section>
 </main>
 <footer>{foot}<div>© 2026 Synthfide · {t['foot']} · <a href="https://github.com/synthfide/synthfide">GitHub</a> · <a href="https://x.com/synthfide">X (@synthfide)</a> · <button type="button" class="fblink" data-fb-open>{t['fb']}</button></div></footer>
 </div>
 <script>
+document.querySelectorAll('.lang a[hreflang]').forEach(function(a){{a.addEventListener('click',function(){{try{{localStorage.setItem('sf-lang',a.getAttribute('hreflang'))}}catch(e){{}}}})}});
+(function(){{var b=document.querySelector('header .menu');if(!b)return;var h=b.closest('header');b.addEventListener('click',function(){{b.setAttribute('aria-expanded',h.classList.toggle('open'))}});
+document.addEventListener('keydown',function(e){{if(e.key==='Escape'&&h.classList.contains('open')){{h.classList.remove('open');b.setAttribute('aria-expanded','false');b.focus()}}}})}})();
 document.querySelectorAll('.copy').forEach(function(b){{b.addEventListener('click',function(){{
   var t=document.getElementById(b.getAttribute('aria-controls')).innerText,d=b.dataset.label||(b.dataset.label=b.textContent);
   (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){{b.textContent=b.dataset.done;setTimeout(function(){{b.textContent=d}},1800)}},function(){{
@@ -243,14 +206,14 @@ function load(){{fetch('https://synthfide.com/mcp/api/early.json',{{cache:'no-st
 var lim=num(d.limit)||500,n=[d.awarded_total,d.taken,d.claimed].map(num).filter(function(x){{return x!==null}})[0];
 if(d.full===true||(n!=null&&n>=lim)){{st.textContent=c.dataset.full.split('{{limit}}').join(lim);st.classList.remove('on');c.classList.add('full');bw.hidden=true;document.querySelectorAll('.steps,.prompt.claim').forEach(function(x){{x.hidden=true}});return true}}
 if(n==null)return;
-st.textContent=c.dataset.live.replace('{{n}}',n).replace('{{limit}}',lim);bw.hidden=false;bw.querySelector('i').style.width=(n/lim*100)+'%';}}).catch(function(){{}}).then(function(full){{if(!full)setTimeout(load,60000)}})}}
+st.textContent=c.dataset.live.replace('{{left}}',lim-n).replace('{{limit}}',lim);bw.hidden=false;bw.querySelector('i').style.width=((lim-n)/lim*100)+'%';}}).catch(function(){{}}).then(function(full){{if(!full)setTimeout(load,60000)}})}}
 load();}})();
 // footer "Feedback": a one-line box in place; Enter sends (never while an input method is composing), Esc closes
 (function(){{var a=document.querySelector('[data-fb-open]');if(!a||!window.fetch)return;
 a.addEventListener('click',function(){{if(a.nextElementSibling&&a.nextElementSibling.classList.contains('fbline'))return;
   var s=document.createElement('span');s.className='fbline';s.innerHTML='<span class="fblead"></span><input type="text" maxlength="2000"><button type="button"></button>';a.after(s);s.querySelector('.fblead').textContent={fblead};
   var i=s.querySelector('input'),b=s.querySelector('button');i.placeholder={fbph};i.setAttribute('aria-label',{fbph});b.textContent={fbsend};
-  function go(){{var m=i.value.trim();if(m.length<3)return;b.disabled=true;
+  function go(){{var m=i.value.trim();if(m.length<3||b.disabled)return;b.disabled=true;
     fetch('https://mcp.synthfide.com/feedback',{{method:'POST',keepalive:true,headers:{{'content-type':'application/json'}},body:JSON.stringify({{message:m,kind:'other',source:'web',lang:'{lang}',page:location.origin+location.pathname}})}})
     .then(function(r){{return r.json().then(function(d){{if(!r.ok)throw 0;return d}})}})
     .then(function(d){{try{{var k='sf-fb',l=JSON.parse(localStorage.getItem(k)||'[]');l.push({{ref:d.ref,kind:'other',server:null,t:Date.now()}});localStorage.setItem(k,JSON.stringify(l.slice(-20)))}}catch(e){{}}

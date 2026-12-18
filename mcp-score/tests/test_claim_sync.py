@@ -26,7 +26,7 @@ class Sync(unittest.TestCase):
         L = Y.to_ledger(EXP)
         e = C.early_status(L)
         self.assertEqual((e["awarded_total"], e["active_total"], e["remaining"]), (2, 1, 498))  # a lost place stays counted
-        self.assertEqual(e["servers"], [{"name": "io.github.a/x", "owner": "a"}])
+        self.assertEqual(e["servers"], [{"no": 1, "name": "io.github.a/x", "owner": "a"}])
         self.assertTrue(C.shown(L["com.ex/y"]))
         self.assertFalse(C.shown(L["io.github.b/z"]))
 

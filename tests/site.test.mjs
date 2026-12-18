@@ -45,24 +45,18 @@ test("rules version matches across pages and the score rules", () => {
 });
 
 test("tiers are the same six on both pages, Diamond needs 30 days", () => {
-  const ranges = (h) => [...h.matchAll(/<div class="tier t\d"><b>[^<]+<\/b><span>([^<]+)<\/span>/g)].map((m) => m[1]);
+  const ranges = (h) => [...h.matchAll(/<div class="tier t\d"><img src="[^"]+mcp\/medals\/(\w+)\.jpg"[^>]*><b>[^<]+<\/b><span>([^<]+)<\/span>/g)].map((m) => m[2]);
+  const medals = (h) => [...h.matchAll(/<div class="tier t\d"><img src="[^"]+mcp\/medals\/(\w+)\.jpg"/g)].map((m) => m[1]);
+  for (const h of [en, zh]) assert.deepEqual(medals(h), ["diamond", "platinum", "gold", "silver", "bronze", "starter"]);
+  for (const m of medals(en)) assert.ok(existsSync(new URL(`../mcp-score/static/medals/${m}.jpg`, import.meta.url)), m);
   assert.deepEqual(ranges(en), ["100 for 30 days in a row", "98–100", "90–97", "80–89", "60–79", "0–59"]);
   assert.deepEqual(ranges(zh), ["连续 30 天 100 分", "98–100", "90–97", "80–89", "60–79", "0–59"]);
   for (const h of [en, zh]) assert.match(h, /30 (days in a row|天)/);
 });
 
-test("the 12 checks on both pages match the MCP package labels, in order, and add up to 100 points", () => {
-  const src = read("mcp-server/src/data.ts");
-  const labels = [...src.matchAll(/^\s+\w+: \["([^"]+)", "([^"]+)"\],$/gm)].map((m) => [m[1], m[2]]);
-  assert.equal(labels.length, 12);
-  for (const [k, h, i] of [["en", en, 0], ["zh", zh, 1]]) {
-    const body = h.match(/<section id="checks">[\s\S]*?<tbody>([\s\S]*?)<\/tbody>/)[1];
-    const rows = [...body.matchAll(/<tr><td>[^<]*<\/td><td>([^<]+)<\/td><td>(\d+)<\/td><\/tr>/g)];
-    assert.deepEqual(rows.map((r) => r[1]), labels.map((l) => l[i]), k);
-    assert.equal(rows.reduce((a, r) => a + Number(r[2]), 0), 100, k);
-  }
+test("the home pages point to the full scoring rules instead of repeating them", () => {
+  for (const h of [en, zh]) { assert.match(h, /href="[^"]*mcp\/#how"/); assert.doesNotMatch(h, /<section id="checks">/); assert.doesNotMatch(h, /README (badge|徽章)/i); }
 });
-
 // The page script, run against a strict minimal DOM: unknown selectors find nothing.
 function loadPage(html, { early, clipboard = true } = {}) {
   const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
@@ -116,12 +110,12 @@ test("counter: an error page is ignored even if its body looks full", async () =
 
 test("counter: shows places taken from awarded_total", async () => {
   const r = await runCounter(en, fixture("early.json"));
-  assert.equal(r.text, "1 of 500 places taken"); assert.equal(r.bar, "0.2%"); assert.equal(r.steps, false);
-  assert.equal((await runCounter(en, { limit: 200, awarded_total: 100 })).text, "100 of 200 places taken");
+  assert.equal(r.text, "499 of 500 places left"); assert.equal(r.bar, "99.8%"); assert.equal(r.steps, false);
+  assert.equal((await runCounter(en, { limit: 200, awarded_total: 100 })).text, "100 of 200 places left");
   assert.equal((await runCounter(en, { limit: 200, awarded_total: 100 })).bar, "50%");
-  assert.equal((await runCounter(en, { awarded_total: 0, taken: 12 })).text, "0 of 500 places taken");
-  assert.equal((await runCounter(zh, fixture("early.json"))).text, "已领 1 / 500 席");
-  assert.equal((await runCounter(en, { limit: 500, claimed: 7 })).text, "7 of 500 places taken");
+  assert.equal((await runCounter(en, { awarded_total: 0, taken: 12 })).text, "500 of 500 places left");
+  assert.equal((await runCounter(zh, fixture("early.json"))).text, "还剩 499 / 500 席");
+  assert.equal((await runCounter(en, { limit: 500, claimed: 7 })).text, "493 of 500 places left");
 });
 
 test("counter: when full it says closed and hides both the claim steps and the claim prompt, even after some claims ended", async () => {
@@ -141,7 +135,7 @@ test("counter: awarded_total reaching the limit closes it without a full flag, w
 test("counter: full=true alone closes the offer; the string \"false\" does not", async () => {
   assert.ok((await runCounter(en, { full: true })).full);
   const r = await runCounter(en, { full: "false", awarded_total: 3 });
-  assert.equal(r.full, false); assert.equal(r.text, "3 of 500 places taken");
+  assert.equal(r.full, false); assert.equal(r.text, "497 of 500 places left");
   assert.equal((await runCounter(en, { awarded_total: -1 })).text, (await runCounter(en, null)).text);
 });
 

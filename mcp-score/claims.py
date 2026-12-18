@@ -256,14 +256,16 @@ def _ts(now):
 
 def early_status(ledger, now_ts=None, live=None):
     """Public Early Claim status. awarded_total only grows and decides when the offer is full;
-    active_total counts labels shown now. The list is sorted by Registry name, with no rank or date."""
+    active_total counts labels shown now. The list is in Early Claim number order (the order claims were verified),
+    the same number each server page shows."""
     awarded = min(len({r.get("early_owner") for r in ledger.values() if r.get("early_awarded")}), EARLY_LIMIT)
-    rows = sorted(n for n, r in ledger.items() if r.get("early") and shown(r, now_ts) and (live is None or n in live))
+    rows = sorted((n for n, r in ledger.items() if r.get("early") and r.get("early_no") and shown(r, now_ts) and (live is None or n in live)),
+                  key=lambda n: (ledger[n]["early_no"], n))  # only numbered places are listed
     return {"limit": EARLY_LIMIT, "awarded_total": awarded, "active_total": len(rows),
             "claimed": awarded, "remaining": EARLY_LIMIT - awarded, "full": awarded >= EARLY_LIMIT,
             "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
             "page": "https://synthfide.com/mcp/early/",
-            "servers": [{"name": n, "owner": _owner_label(ledger[n])} for n in rows]}
+            "servers": [{"no": ledger[n].get("early_no"), "name": n, "owner": _owner_label(ledger[n])} for n in rows]}
 
 
 def _owner_label(r):

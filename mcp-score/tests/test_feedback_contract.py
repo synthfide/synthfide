@@ -25,18 +25,12 @@ class Contract(unittest.TestCase):
         done = re.findall(r"([a-z_]+):1", re.search(r"var DONE=\{([^}]*)\}", JS).group(1))
         self.assertEqual(sorted(done), sorted(s for s in ts_list("STATES") if s != "received"))
 
-    def test_site_reasons_are_accepted_by_worker(self):
-        block = re.search(r"var REASONS=\{(.*?)\};", JS, re.S).group(1)
-        ids = set(re.findall(r'\["([a-z_]+)",', block))
-        self.assertTrue(ids)
-        self.assertLessEqual(ids, set(ts_list("REASONS")))
-
     def test_site_kinds_and_votes_are_accepted_by_worker(self):
         kinds = set(re.findall(r'kind:"([a-z_]+)"', JS))
         self.assertTrue(kinds)
         self.assertLessEqual(kinds, set(ts_list("KINDS")))
-        votes = set(re.findall(r'data-vote="([a-z_]+)"', JS))
-        self.assertEqual(votes, set(ts_list("VOTES")))
+        # pages show facts, so the site asks no "useful / not useful" question; "Tell us" sends wrong_data instead
+        self.assertNotIn("data-vote", JS)
 
     def test_every_scored_check_can_be_reported(self):
         labels = set(re.findall(r'^  ([a-z_]+): \[', DATA, re.M))
@@ -46,16 +40,15 @@ class Contract(unittest.TestCase):
         self.assertEqual(checks - labels, set())
 
     def test_every_feedback_label_is_bilingual(self):
-        part = JS[JS.index("var REASONS"):]
+        part = JS[JS.index("// Feedback:"):]
         for en, zh in re.findall(r'T\("([^"]*)","([^"]*)"\)', part):
             self.assertTrue(en and zh, (en, zh))
             self.assertRegex(zh, r"[\u4e00-\u9fff]", en)
 
-    def test_feedback_chips_do_not_reuse_site_chip_class(self):
+    def test_feedback_controls_do_not_reuse_site_chip_class(self):
         # bug: ".chip" is absolutely positioned in site.css, so reason buttons stacked on top of each other
-        part = JS[JS.index("var REASONS"):]
+        part = JS[JS.index("// Feedback:"):]
         self.assertNotIn('class="chip"', part)
-        self.assertIn("fbchip", part)
 
     def test_scores_never_read_feedback(self):
         # feedback must never change a score: only the daily job and the worker touch it

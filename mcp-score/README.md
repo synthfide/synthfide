@@ -2,17 +2,9 @@
 
 [中文](README.zh.md)
 
-A free, public score for every server in the [official MCP Registry](https://registry.modelcontextprotocol.io), built from 12 checks anyone can verify. Servers found only in other directories (mcp.so, Docker MCP Registry, awesome-mcp-servers) are scored too, see below. Each server gets a page at `https://synthfide.com/mcp/s/<name>/` and a README badge.
+A free, public score for every server in the [official MCP Registry](https://registry.modelcontextprotocol.io), built from 12 checks anyone can verify. Servers found only in other directories (mcp.so, Docker MCP Registry, awesome-mcp-servers) are scored too, see below. Each server gets a page at `https://synthfide.com/mcp/s/<name>/` and JSON data; scored servers also show a tier medal, and a score card where one has been made.
 
 The score measures public, verifiable project information. It is not a security audit, endorsement or guarantee of reliability.
-
-## Add the badge
-
-```markdown
-[![Synthfide MCP Transparency Score](https://synthfide.com/mcp/badge/<name>.svg)](https://synthfide.com/mcp/s/<name>/)
-```
-
-`<name>` is your server's Registry name, for example `io.github.github/github-mcp-server`. The badge updates itself. Adding it does not change the score.
 
 ## Checks (rules v1.1)
 
@@ -63,7 +55,7 @@ Add `.github/synthfide.json` to the repository listed in your Registry entry (se
 - The claim is tied to the repository's and owner's GitHub ids, so a rename keeps it. It is re-checked for each server on every scan. Removing the server from the file ends the claim at once; if the file is gone, the claim ends after two scans at least 20 hours apart confirm it. The real owner can always claim again the same way.
 - Claiming does not affect the Transparency Score, regular ranking or search order. It shows a "claim verified" note linking to the file.
 - Claiming more servers adds nothing. What counts is the score, and the score comes only from public evidence.
-- Early Claim: the first 500 owners to claim get an Early Claim label on one of their servers and are listed on the Early Claim page. One place per owner (GitHub account or organisation, or registered domain), per repository and per server; open to servers in the Registry at launch; places never reopen. It recognizes early participation only and does not affect the Transparency Score, regular ranking or search order. Places left and the list: https://synthfide.com/mcp/early/ (data: `/mcp/api/early.json`).
+- Early Claim: the first 500 owners to claim get a numbered Early Claim mark on one of their servers and are listed on the Early Claim page. One place per owner (GitHub account or organisation, or registered domain), per repository and per server; open to servers in the Registry at launch; places never reopen. It recognizes early participation only and does not affect the Transparency Score, regular ranking or search order. Places left and the list: https://synthfide.com/mcp/early/ (data: `/mcp/api/early.json`).
 - Your coding agent can do this for you: every page has a copyable prompt.
 
 ## Servers outside the official Registry
