@@ -211,7 +211,7 @@ def due(prev, info, t):
     """None when the target is fresh enough; else a sort key (new or changed inputs first, then oldest)."""
     if not prev or prev.get("inputs") != fingerprint(info):
         return (0, "")
-    at = prev.get("attempted_at") or prev.get("checked_at") or "1970-01-01T00:00:00Z"
+    at = max(prev.get(k) or "" for k in ("scanned_at", "attempted_at", "checked_at")) or "1970-01-01T00:00:00Z"
     age = t - calendar.timegm(time.strptime(at, "%Y-%m-%dT%H:%M:%SZ"))
     limit = HIT_AGE if prev.get("card") or prev.get("status") == 0 else MISS_AGE
     return (1, at) if age > limit else None
@@ -224,8 +224,9 @@ def merge(prev, s):
         return s
     held = A.card_path(prev.get("url"))
     if "tried" in s and held and held[1] not in s["tried"]:
-        # this attempt never requested the kept card (it stopped at an earlier path): it says nothing about that card
-        return dict(prev, attempted_at=s["attempted_at"], sources=s["sources"], mcp=s["mcp"])
+        # this attempt never requested the kept card (it stopped at an earlier path): it says nothing about that card,
+        # so the card keeps its own attempt time; the scan time only schedules the next scan
+        return dict(prev, scanned_at=s["attempted_at"], sources=s["sources"], mcp=s["mcp"])
     miss = s["status"] == 404  # an invalid card or an error never counts toward removal
     if miss and prev.get("misses", 0) + 1 >= GONE_AFTER and prev.get("first_miss_at"):
         # confirmed gone: the history records the removal of exactly this card, and checks that both misses

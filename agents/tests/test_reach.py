@@ -1,5 +1,5 @@
 """Which contact addresses may be shown (agents/reach.py); mcp-server/src/reach.ts checks the same cases."""
-import json, os, random, sys, unittest
+import json, os, random, sys, time, unittest
 sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "mcp-score"))
 sys.path.insert(2, os.path.dirname(os.path.abspath(__file__)))
 
@@ -319,6 +319,11 @@ class ContactRules(unittest.TestCase):
         self.assertTrue(kept["reachable"])
         self.assertEqual(kept["checked_at"], good["checked_at"])
         self.assertTrue(A.by_id({"x.com": kept})["x.com"]["reachable"])
+        self.assertEqual(kept["attempted_at"], good["attempted_at"])  # the card itself was not tried again
+        self.assertIsNone(SC.due(dict(kept, inputs=SC.fingerprint({})), {}, SC.calendar.timegm(time.strptime(kept["scanned_at"], "%Y-%m-%dT%H:%M:%SZ"))))
+        # a failed attempt at the exact card address between the two scans still counts
+        miss = {"target": "https://x.com/.well-known/agent.json", "status": 0, "attempted_at": "2026-12-18T11:00:00Z"}
+        self.assertFalse(A.by_id({"x.com": kept, "u": miss})["x.com"]["reachable"])
         with mock.patch.object(SC, "timed", return_value=(404, b"")):
             s = SC.card_signals("x.com", {})  # both paths requested and missing: the kept card counts a miss
         kept = SC.merge(good, s)

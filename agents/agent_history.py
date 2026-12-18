@@ -362,6 +362,6 @@ if __name__ == "__main__":
     psl = C.load_psl(psl) if psl and os.path.exists(psl) else None
     sigs = json.load(open(sys.argv[2]))
     day = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    if not any((s.get("attempted_at") or s.get("checked_at") or "")[:10] == day for s in sigs.values() if isinstance(s, dict)):
+    if not any(max(s.get(k) or "" for k in ("scanned_at", "attempted_at", "checked_at"))[:10] == day for s in sigs.values() if isinstance(s, dict)):
         raise SystemExit("no agent was checked on " + day + ": history not extended")
     print(update(sys.argv[1], sigs, date, (lambda h: C.registrable(h, psl)) if psl else (lambda h: h)))
