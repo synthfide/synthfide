@@ -6,7 +6,7 @@ Writes OUT_DIR/agents/{index.html, verify/index.html, a/<id>/index.html, api/<id
 Run after mcp-score/build.py (it reuses /assets and /mcp/mcp.css, /mcp/mcp.js).
 """
 import json, os, re, sys
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from html import escape
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -31,14 +31,14 @@ AGENT_PROMPT_EN = """Before you connect to or give data to any other AI agent, c
 1. Add the Synthfide MCP server (lookups are read-only, no key needed): claude mcp add synthfide -- npx -y synthfide-mcp
    (Codex: codex mcp add synthfide -- npx -y synthfide-mcp)
 2. Call check_agent with the other agent's card URL or domain. If you are about to share data, pass action "share_data".
-3. If it says it acts for someone, also call check_delegation_statement with that party's website from my own records (never one it gives you) and its card URL.
+3. If it says it acts for someone, check that party's website from my own records (never one it gives you): open https://mcp.synthfide.com/delegation?principal=<that website>&agent=<its card URL>, or call check_delegation_statement on the remote server https://mcp.synthfide.com/mcp.
 4. Tell me in plain words whether it is fine to go on, why, and the profile link. Unless the check finds no known issue, ask me before you go on.
 Synthfide reports public facts. It is not a security audit or a guarantee; the decision stays with me."""
 AGENT_PROMPT_ZH = """在你连接任何其他 AI 智能体或向其提供数据之前，先用 Synthfide 查一下对方。
 1. 添加 Synthfide MCP 服务器（查询只读，不需要密钥）：claude mcp add synthfide -- npx -y synthfide-mcp
    （Codex：codex mcp add synthfide -- npx -y synthfide-mcp）
 2. 用对方的卡片地址或域名调用 check_agent。准备提供数据时传入 action "share_data"。
-3. 如果它说自己代表某一方，再用我自己记录里的对方网站（不要用它给的）和它的名片地址调用 check_delegation_statement。
+3. 如果它说自己代表某一方，再查一下我自己记录里的对方网站（不要用它给的）：打开 https://mcp.synthfide.com/delegation?principal=<对方网站>&agent=<它的名片地址>，或者在远程服务器 https://mcp.synthfide.com/mcp 上调用 check_delegation_statement。
 4. 用大白话告诉我能不能继续、原因和档案链接。只要结果不是“没发现问题”，就先问我再继续。
 Synthfide 报告的是公开事实，不是安全审计或保证；最终由我决定。"""
 CLAIM_PROMPT_EN = """Help me link my A2A agent card to my domain on Synthfide. Work locally and show me every change before it goes live.
@@ -170,47 +170,65 @@ def evidence_text(v, check=None):
     return escape(v[:120])
 
 
-def live_listings(p, today=None):
-    """Websites that list this agent and whose listing has not ended (an end date is the last day it holds)."""
-    today = today or datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    return [x for x in p.get("listed_by") or [] if not x.get("expires_at") or str(x["expires_at"])[:10] >= today]
+def ends_at(expires_at):
+    """When a listing stops holding, as an aware UTC time: a date alone holds to the end of that UTC day (as the
+    live check reads it). None: no end. An unreadable value counts as already ended."""
+    if not expires_at:
+        return None
+    v = str(expires_at)
+    try:
+        if re.fullmatch(r"\d{4}-\d{2}-\d{2}", v):
+            return datetime.fromisoformat(v).replace(tzinfo=timezone.utc) + timedelta(days=1)
+        t = datetime.fromisoformat(v.replace("Z", "+00:00"))
+        return t if t.tzinfo else t.replace(tzinfo=timezone.utc)
+    except ValueError:
+        return datetime.min.replace(tzinfo=timezone.utc)
 
 
-def summary(p, today=None):
-    """One plain sentence on top of a profile: who it is, who sent it, and whether it changed lately."""
+def live_listings(p, now=None):
+    """Websites whose last listing of this agent had not ended at `now`. None: the record could not be read."""
+    if p.get("listed_by") is None:
+        return None
+    now = now or datetime.now(timezone.utc)
+    return [x for x in p["listed_by"] if ends_at(x.get("expires_at")) is None or ends_at(x["expires_at"]) > now]
+
+
+def summary(p, now=None):
+    """One plain sentence right under the name: whose card it is, and which websites list it, with the date read."""
     host = (p.get("url") or "").split("://", 1)[-1].split("/", 1)[0] or p["id"]
     h = escape(host)
     dc = p["identity"]["domain_claim"]
-    who = (T(f"It really belongs to {h}: its card is linked to that website.", f"它确实属于 {h}：它的名片已和这个网站关联。")
-           if dc == "verified" else
-           T(f"Its card is served from {h}, but it is not yet linked to that website, so it is not yet confirmed whose it is.",
-             f"它的名片放在 {h}，但还没和这个网站关联，所以还不能确认它是谁的。") if dc == "unverified" else
-           T(f"Its card is served from {h}. Whether it is linked to that website could not be checked yet.",
-             f"它的名片放在 {h}，它和这个网站是否关联暂时还查不到。"))
-    ls = live_listings(p, today)
-    names = "、".join(escape(x["website"]) for x in ls[:3])
-    names_en = ", ".join(escape(x["website"]) for x in ls[:3]) + (f" and {len(ls) - 3} more" if len(ls) > 3 else "")
-    names += f" 等 {len(ls)} 个网站" if len(ls) > 3 else ""
-    sent = (T(f"{names_en} publicly list{'s' if len(ls) == 1 else ''} it as their agent.", f"{names} 公开说它是自己的智能体。") if ls else
-            T("No website we know of publicly says it sent this agent yet.", "目前还没有发现哪个网站公开说派了它。"))
-    n = p["continuity"]["changes_30d"]
-    ch = T(f"Its details changed {n} time{'s' if n != 1 else ''} in the last 30 days.", f"近 30 天它的信息有 {n} 处变化。") if n else ""
-    gap = T(" ", "")  # English sentences take a space between them, Chinese ones none
-    return f'<p class="verdict">{who}{gap}{sent}{gap if ch else ""}{ch}</p>'
+    who_en, who_zh = (f"Its card is publicly claimed by {h}", f"{h} 公开认领了这张名片") if dc == "verified" else \
+        (f"Its card is served from {h}, but {h} has not claimed it", f"它的名片放在 {h}，但 {h} 还没有认领它") if dc == "unverified" else \
+        (f"Its card is served from {h}; whether {h} claims it could not be checked yet", f"它的名片放在 {h}，{h} 是否认领了它暂时还查不到")
+    ls = live_listings(p, now)
+    if ls is None:
+        sent_en, sent_zh = "who sent it cannot be checked right now", "谁派它来的暂时无法核实"
+    elif ls:
+        day = escape(max((x.get("observed_at") or "")[:10] for x in ls) or "")
+        names_en = ", ".join(escape(x["website"]) for x in ls[:3]) + (f" and {len(ls) - 3} more" if len(ls) > 3 else "")
+        names_zh = "、".join(escape(x["website"]) for x in ls[:3]) + (f" 等 {len(ls)} 个网站" if len(ls) > 3 else "")
+        sent_en = (f"as of {day}, " if day else "") + f"{names_en} publicly list{'s' if len(ls) == 1 else ''} it as their agent"
+        sent_zh = (f"截至 {day}，" if day else "") + f"{names_zh} 公开列出了它"
+    else:
+        sent_en, sent_zh = "no website we know of publicly lists it as their agent yet", "目前还没有发现哪个网站公开列出它"
+    return f'<p class="verdict">{T(who_en + "; " + sent_en + ".", who_zh + "；" + sent_zh + "。")}</p>'
 
 
 def sent_section(p, root):
-    """Who sent it: the websites that publicly list it, and a box to check the one it names."""
+    """Who sent it: the websites whose file listed it when last read, and a box to check the one it names."""
     ls = live_listings(p)
-    rows = "".join(f'<li><b>{escape(x["website"])}</b> · {T("allowed to", "允许它做")}: {escape(", ".join(x["actions"]) or "—")}'
-                   f'{(" · " + T("until", "到") + " " + escape(str(x["expires_at"])[:10])) if x.get("expires_at") else ""}'
-                   f' · <a href="{escape(x["evidence"])}" rel="nofollow noopener">{T("see the file", "查看原文件")}</a></li>' for x in ls)
+    rows = "".join(f'<li><b>{escape(x["website"])}</b> · {T("actions it lists", "网站列出的操作")}: {escape(", ".join(x["actions"]) or "—")}'
+                   f'{(" · " + T("until", "到") + " " + escape(str(x["expires_at"]))) if x.get("expires_at") else ""}'
+                   f'{(" · " + T("read", "读取于") + " " + escape(str(x["observed_at"])[:16].replace("T", " ")) + " UTC") if x.get("observed_at") else ""}'
+                   f' · <a href="{escape(x["evidence"])}" rel="nofollow noopener">{T("see the file", "查看原文件")}</a></li>' for x in ls or [])
     known = (f'<ul class="fine">{rows}</ul>' if ls else
+             f'<p class="muted">{T("Who sent it cannot be checked right now. You can still check the website it names below.", "谁派它来的暂时无法核实。你仍然可以在下面查它说代表的网站。")}</p>' if ls is None else
              f'<p class="muted">{T("No website we know of lists it yet. Websites are read when someone checks them, so this list grows over time.", "目前还没有发现哪个网站列出它。网站在有人查询时才会被读取，所以这份名单会越来越全。")}</p>')
     return f'''<section id="who"><h2>{T("Who sent it", "谁派它来的")}</h2>{known}
 <h3>{T("It says it acts for someone? Check that website", "它说代表某个网站的主人？查一下那个网站")}</h3>
 {deleg_form(p["url"])}
-<p class="muted">{T("Being listed only means the website publicly names this agent. It does not prove a request really came from this agent, or that a particular deal is approved.", "被列出只表示那个网站公开点名了这个智能体，不能证明某个请求确实来自它，也不能证明某笔交易已获批准。")}</p></section>'''
+<p class="muted">{T("Being listed only means the website publicly names this agent in its own file. It does not prove a request really came from this agent, or that a particular deal is approved.", "被列出只表示那个网站在自己的文件里公开点名了这个智能体，不能证明某个请求确实来自它，也不能证明某笔交易已获批准。")}</p></section>'''
 
 
 def deleg_form(card=None):
@@ -240,21 +258,21 @@ def agent_page(p, root):
     body = f'''
 <section class="mhero"><div class="tag plain">{T("Agent check", "调查智能体")} · {escape(p["id"])}</div>
 <h1>{escape(p["name"] or p["id"])}</h1>
+{summary(p)}
 <p class="sub">{escape(p["description"])}</p>
-<p class="muted">{T("Card", "卡片")}: <a href="{escape(p["url"])}" rel="nofollow noopener">{escape(p["url"])}</a> · {T("checked", "检查于")} {escape((p["checked_at"] or "")[:16].replace("T", " "))}{" UTC" if p["checked_at"] else ""}</p>
-{summary(p)}</section>
+<p class="muted">{T("Card", "卡片")}: <a href="{escape(p["url"])}" rel="nofollow noopener">{escape(p["url"])}</a> · {T("checked", "检查于")} {escape((p["checked_at"] or "")[:16].replace("T", " "))}{" UTC" if p["checked_at"] else ""}</p></section>
 <section id="is"><h2>{T("Who it is", "它是谁")}</h2><div class="grid5">
 <div class="card c-score"><h3>{T("Transparency", "透明度")}</h3><p class="bignum">{score}<small> / 100</small></p><p>{T(f'{t["passed"]} of {t["total"]} checks verified', f'{t["total"]} 项中 {t["passed"]} 项已核实')}</p></div>
 <div class="card c-id"><h3>{T("Identity", "身份")}</h3><p>{T("Card linked to its domain", "卡片与域名关联")}: <b>{W(i["domain_claim"])}</b><br>{T("Card signature", "卡片签名")}: <b>{W(i["card_signature"])}</b></p></div>
 <div class="card"><h3>{T("Continuity", "连续性")}</h3><p>{T("First seen", "首次观察")}: <b>{escape(co["first_seen"]) if co["first_seen"] else T("not yet", "暂无")}</b><br>{T("Changes found by daily checks, 30 days", "30 天内每日检查发现的变化")}: <b>{co["changes_30d"]}</b></p></div>
 <div class="card"><h3>{T("Reliability", "可用性")}</h3><p>{T("Reachable at the last check", "最近一次检查时可访问")}: <b>{T("yes", "是") if re_["reachable"] is True else T("no", "否") if re_["reachable"] is False else unk}</b><br>{T("Last 30 days", "近 30 天")}: <b>{av}</b></p></div>
 <div class="card"><h3>{T("Reputation", "口碑")}</h3><p>{T("Resolved disputes", "已裁决纠纷")}: <b>{unk}</b><br><small>{T(p["reputation"]["note"]["en"], p["reputation"]["note"]["zh"])}</small></p></div>
-</div>{O.card_html(p.get("usage_30d"), T, escape)}</section>
+</div>{O.card_html(p.get("usage_30d"), T, escape)}
+<h3>{T("Checks", "检查项")}</h3><table class="rules"><thead><tr><th>{T("Check", "检查项")}</th><th>{T("Points", "分值")}</th><th>{T("Status", "状态")}</th><th>{T("Evidence", "证据")}</th></tr></thead><tbody>{rows}</tbody></table>
+{f'<h3>{T("How to improve", "怎样改进")}</h3><ul class="fine">{tips}</ul>' if tips else ''}
+<h3>{T("Identity history", "身份变更记录")}</h3><ul class="fine">{evs}</ul></section>
 {sent_section(p, root)}
-<section><h2>{T("Checks", "检查项")}</h2><table class="rules"><thead><tr><th>{T("Check", "检查项")}</th><th>{T("Points", "分值")}</th><th>{T("Status", "状态")}</th><th>{T("Evidence", "证据")}</th></tr></thead><tbody>{rows}</tbody></table>
-{f'<h3>{T("How to improve", "怎样改进")}</h3><ul class="fine">{tips}</ul>' if tips else ''}</section>
-<section><h2>{T("Identity history", "身份变更记录")}</h2><ul class="fine">{evs}</ul>
-<p class="muted">{T("Raw data, also for agents", "原始数据（也供智能体读取）")}: <a href="{root}agents/api/{escape(p["id"])}.json">/agents/api/{escape(p["id"])}.json</a></p>
+<section class="tail"><p class="muted">{T("Raw data, also for agents", "原始数据（也供智能体读取）")}: <a href="{root}agents/api/{escape(p["id"])}.json">/agents/api/{escape(p["id"])}.json</a></p>
 <p class="report-wrong">{T("Something on this page looks wrong?", "页面上的信息有误？")} <button type="button" class="fblink" data-fb-wrong-agent="{escape(p["id"])}">{T("Tell us", "告诉我们")}</button></p></section>'''
     return page(f'{p["name"] or p["id"]} · Agent profile · Synthfide', f'Public identity, continuity and transparency facts for the A2A agent {p["id"]}.', body, root, p["page"])
 
@@ -266,7 +284,7 @@ def rules_table():
 def index_page(profiles, root, n_hosts):
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     rows = "".join(
-        f'<tr data-q="{escape((p["id"] + " " + (p.get("url") or "") + " " + (p["name"] or "") + " " + (p["provider"] or "")).lower())}"><td><a href="{root}agents/a/{escape(p["id"])}/">{escape(p["name"] or p["id"])}</a><br><code>{escape(p["id"])}</code></td>'
+        f'<tr data-q="{escape((p["id"] + " " + (p.get("url") or "") + " " + (p["name"] or "") + " " + (p["provider"] or "")).lower())}" data-url="{escape(p.get("url") or "")}"><td><a href="{root}agents/a/{escape(p["id"])}/">{escape(p["name"] or p["id"])}</a><br><code>{escape(p["id"])}</code></td>'
         f'<td>{p["transparency"]["score"] if p["transparency"]["score"] is not None else T("pending", "待定")}</td><td>{W(p["identity"]["domain_claim"])}</td><td>{W(p["identity"]["card_signature"])}</td><td>{escape(p["continuity"]["first_seen"]) if p["continuity"]["first_seen"] else T("not yet", "暂无")}</td></tr>'
         for p in profiles)
     top = [p for p in profiles if p["name"]][:6]  # highest scores first: the list is sorted before this page is built
@@ -306,7 +324,9 @@ document.getElementById("alist").classList.add("paged");
 function ph(){{var zh=document.documentElement.getAttribute("data-lang")==="zh-CN";q.placeholder=q.getAttribute(zh?"data-ph-zh":"data-ph-en");q.setAttribute("aria-label",zh?"查一个智能体":"Look up an agent")}}
 new MutationObserver(ph).observe(document.documentElement,{{attributes:true,attributeFilter:["data-lang"]}});ph();
 // typing shows up to 6 matches right under the box; the list below filters too
-q.addEventListener("input",function(){{var v=q.value.trim().toLowerCase().replace(/^https?:\\/\\//,"").replace(/^www\\./,"").replace(/:443(?=\\/|$)/,"").replace(/\\/\\.well-known\\/agent(-card)?\\.json$/,"").replace(/\\.json$/,"").replace(/\\/+$/,"");hits=v?rows.filter(function(r){{return r.getAttribute("data-q").indexOf(v)>=0}}):rows;page=0;show();
+// a whole card address finds that card only (host in any case, path exact); names and websites match loosely
+function nu(u){{var m=/^https?:\\/\\/([^\\/?#]+)([^?#]*)/i.exec(u||"");return m?"https://"+m[1].toLowerCase().replace(/:443$/,"")+(m[2]||"/"):""}}
+q.addEventListener("input",function(){{var raw=q.value.trim(),card=/^https?:\\/\\/[^\\/?#]+\\/[^?#]*[^\\/?#]/i.test(raw)?nu(raw):"";var v=q.value.trim().toLowerCase().replace(/^https?:\\/\\//,"").replace(/^www\\./,"").replace(/:443(?=\\/|$)/,"").replace(/\\/\\.well-known\\/agent(-card)?\\.json$/,"").replace(/\\.json$/,"").replace(/\\/+$/,"");hits=card?rows.filter(function(r){{return nu(r.getAttribute("data-url"))===card}}):v?rows.filter(function(r){{return r.getAttribute("data-q").indexOf(v)>=0}}):rows;page=0;show();
   if(!v){{sug.hidden=true;sug.innerHTML="";return}}
   sug.innerHTML=hits.length?hits.slice(0,6).map(function(r){{var a=r.querySelector("a"),c=r.querySelector("code");return '<li><a href="'+a.getAttribute("href")+'"><b>'+a.innerHTML+'</b><code>'+c.innerHTML+'</code></a></li>'}}).join(""):'<li class="none">'+T("Not on the list yet.","名单里还没有它。")+' <a href="#who">'+T("Check who sent it by its card address ›","用名片地址查谁派它来的 ›")+'</a></li>';sug.hidden=false}});
 document.addEventListener("click",function(e){{if(!e.target.closest(".asearch"))sug.hidden=true}});show();
@@ -364,12 +384,12 @@ def delegation_page(root):
 
 def listed_by(hdir):
     """{card URL: [websites that publicly list it]} from the newest day of the signed delegation record
-    (mcp-score/delegations.py). Only a record that verifies is used; without one, every profile says nothing is known yet."""
+    (mcp-score/delegations.py). Only a record that verifies is used: one that does not (None) makes profiles say it cannot be checked now."""
     if not hdir or not os.path.exists(os.path.join(hdir, "manifest.jsonl")):
-        return {}
+        return {}  # no day recorded yet: no website is known to list any agent
     if AH.H.verify(hdir):
         print("delegation record does not verify: not shown", file=sys.stderr)
-        return {}
+        return None
     out = {}
     for dom, rec in sorted((AH.H._read_gz(os.path.join(hdir, "latest.json.gz")) or {}).items()):
         for card, e in sorted((rec.get("agents") or {}).items()):
@@ -403,7 +423,7 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, out
         try:
             profiles.append(profile(s, ctx.get(i), reg, latest.get(i), today, gone.get(i) if latest else None))
             profiles[-1]["usage_30d"] = usage.get("agent:" + i)
-            profiles[-1]["listed_by"] = sent.get(s.get("url"), [])
+            profiles[-1]["listed_by"] = None if sent is None else sent.get(s.get("url"), [])
         except Exception as e:  # one bad record never stops the build
             print("skipped", i, type(e).__name__, file=sys.stderr)
     profiles.sort(key=lambda p: (-(p["transparency"]["score"] or -1), p["id"]))

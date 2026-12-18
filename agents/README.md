@@ -77,9 +77,9 @@ GET https://mcp.synthfide.com/delegation?principal=example.com&agent=<Agent Card
 | `not_declared` | The list does not include the agent or action, the listing has expired, the file has no `delegates` list, or there is no file (`reason` says which) |
 | `unknown` | The domain could not be read, or its file is not valid |
 
-Each answer also gives `first_observed_at`, the last `change` Synthfide detected (`first_observed`, `added`, `modified`, `removed`, `restored`, with the observation before it), `monitoring_status` and `evidence`. It always says `request_identity_verified: false` and `authorization_verified: false`: this is a public, one-sided statement by the domain. Use the domain you already know for the company, never one the requester gives you.
+Each answer also gives `first_observed_at`, the last `change` Synthfide detected (`first_observed`, `added`, `modified`, `removed`, `restored`, with the observation before it), `monitoring_status` and `evidence`. It always says `request_identity_verified: false` and `authorization_verified: false`: this is a public, one-sided statement by the domain. Use the website domain you already know for the party it says it acts for, never one the requester gives you.
 
-A company lists its agents in the same file it uses for claims:
+A website owner lists the agents they send in the same file they use for claims:
 
 ```json
 {"delegates": [{"agent": "https://agents.vendor.com/.well-known/agent-card.json", "declared_actions": ["quote", "purchase"], "expires_at": "2027-07-01T00:00:00Z"}]}

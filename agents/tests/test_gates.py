@@ -923,20 +923,31 @@ class CheckAnAgent(unittest.TestCase):
             self.assertEqual(got[card][0]["actions"], ["quote"])
             with open(os.path.join(d, "events.jsonl"), "a") as f:  # a record that no longer verifies is not shown
                 f.write("{}\n")
-            self.assertEqual(B.listed_by(d), {})
+            self.assertIsNone(B.listed_by(d))
         finally:
             shutil.rmtree(d)
-        self.assertEqual(B.listed_by(None), {})
+        self.assertEqual(B.listed_by(None), {})  # nothing recorded yet: nothing known, not an error
 
-    def test_summary_says_who_it_is_and_who_sent_it(self):
-        x = {"website": "acme.com", "actions": ["quote"], "expires_at": None, "observed_at": None, "evidence": "https://acme.com/.well-known/synthfide.json"}
-        s = B.summary(self.prof([x]), "2026-12-18")
-        self.assertIn("It really belongs to a.example.com", s)
-        self.assertIn("acme.com publicly lists it", s)
-        s = B.summary(self.prof([dict(x, expires_at="2026-12-17")], domain_claim="unverified", changes=2), "2026-12-18")
-        self.assertIn("not yet confirmed whose it is", s)
-        self.assertIn("No website we know of", s)  # a listing that has ended does not count
-        self.assertIn("changed 2 times", s)
+    def test_summary_is_one_sentence_on_whose_card_and_who_lists_it(self):
+        from datetime import datetime, timezone
+        now = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+        x = {"website": "acme.com", "actions": ["quote"], "expires_at": None, "observed_at": "2026-12-17T10:00:00Z", "evidence": "https://acme.com/.well-known/synthfide.json"}
+        s = B.summary(self.prof([x]), now)
+        self.assertIn("Its card is publicly claimed by a.example.com; as of 2026-12-17, acme.com publicly lists it as their agent.", s)
+        self.assertNotIn("really belongs", s)  # a listing is a public statement, not proof
+        s = B.summary(self.prof([dict(x, expires_at="2026-12-17")], domain_claim="unverified"), now)
+        self.assertIn("has not claimed it", s)
+        self.assertIn("no website we know of", s)  # a listing that ended with 2026-12-17 (UTC) no longer counts on the 18th
+        s = B.summary(dict(self.prof(), listed_by=None), now)
+        self.assertIn("who sent it cannot be checked right now", s)
+
+    def test_a_listing_ends_at_its_exact_time(self):
+        from datetime import datetime, timezone
+        p = self.prof([{"website": "acme.com", "actions": [], "expires_at": "2026-12-18T08:00:00Z", "observed_at": None, "evidence": "e"},
+                       {"website": "b.org", "actions": [], "expires_at": "2026-12-18", "observed_at": None, "evidence": "e"},
+                       {"website": "c.net", "actions": [], "expires_at": "garbage", "observed_at": None, "evidence": "e"}])
+        got = [x["website"] for x in B.live_listings(p, datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc))]
+        self.assertEqual(got, ["b.org"])  # a date holds to the end of that UTC day; an unreadable end counts as ended
 
     def test_profile_has_both_parts_and_asks_only_for_the_website(self):
         html = B.agent_page(self.prof(), "../../../")
@@ -944,6 +955,8 @@ class CheckAnAgent(unittest.TestCase):
         self.assertIn('<section id="who">', html)
         self.assertIn('<input type="hidden" name="agent" value="https://a.example.com/.well-known/agent-card.json">', html)
         self.assertNotIn("公司", html)
+        self.assertLess(html.index('class="verdict"'), html.index('class="sub"'))  # the answer comes first
+        self.assertEqual(re.findall(r'<section id="(\w+)"><h2>', html), ["is", "who"])  # two parts
 
     def test_old_address_moves_to_the_check(self):
         html = B.delegation_page("../../")

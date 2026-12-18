@@ -28,3 +28,22 @@ test("a slower earlier answer never replaces the latest one", async () => {
   assert.match(out.innerHTML, /refund/);
   assert.doesNotMatch(out.innerHTML, /purchase/);
 });
+
+test("the heading follows the reason: a listed agent is never shown as not listed", async () => {
+  const out = { innerHTML: "" }, form = { principal: { value: "acme.com" }, agent: { value: "https://a.com/card" }, action: { value: "refund" }, listeners: {} };
+  form.addEventListener = (k, fn) => (form.listeners[k] = fn);
+  let answer;
+  const fetch = () => Promise.resolve({ json: async () => answer });
+  const window = { SF_esc: (s) => String(s).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`) };
+  const document = { getElementById: (id) => (id === "delegform" ? form : id === "delegout" ? out : null) };
+  new Function("window", "document", "fetch", "AbortController", block)(window, document, fetch, AbortController);
+  const base = { explanation: { en: "x", zh: "x" }, principal: "acme.com", agent_card_url: "https://a.com/card", action: "refund", evidence: "https://acme.com/.well-known/synthfide.json", note: { en: "n", zh: "n" } };
+  for (const [status, reason, want] of [["not_declared", "action_not_listed", "lists it, but not this action"], ["not_declared", "expired", "has ended"],
+                                        ["not_declared", "agent_not_listed", "does not list it"], ["unknown", "fetch_failed", "Could not check"]]) {
+    answer = { ...base, status, reason, declared_actions: ["quote"], expires_at: null };
+    form.listeners.submit({ preventDefault() {} });
+    await new Promise((r) => setTimeout(r, 0));
+    assert.match(out.innerHTML, new RegExp(want), reason);
+    assert.doesNotMatch(out.innerHTML, /Actions the website lists/, reason); // only a declared answer shows what is listed
+  }
+});
