@@ -10,6 +10,7 @@ import score as S  # noqa: E402
 import lookup as L  # noqa: E402
 import claims as C  # noqa: E402
 import build  # noqa: E402
+import report as RP  # noqa: E402
 
 NOW = datetime(2026, 12, 18, tzinfo=timezone.utc)
 
@@ -766,6 +767,11 @@ class Elsewhere(unittest.TestCase):
             self.assertIn("read</span><span lang=\"zh-CN\">读取于</span> 2026-12-18", idx)
             api = json.load(open(os.path.join(out, "mcp", "api", "github.com", "bob", "thing.json")))
             self.assertEqual(api["listed_in"], [{"id": "mcp.so", "url": "https://mcp.so/servers/new"}])
+            index = json.load(open(os.path.join(out, "mcp", "api", "index.json")))
+            self.assertEqual(index["fields"][5], "registry")
+            self.assertEqual({row[0]: row[5] for row in index["servers"]}, {"io.github.alice/tool": True, "github.com/bob/thing": False})
+            report = json.load(open(os.path.join(out, "mcp", "report", "data.json")))
+            self.assertEqual(RP.compare(report, RP.headline(index["servers"])), [])  # what report.py verify checks
 
 
 class ScanOrder(unittest.TestCase):

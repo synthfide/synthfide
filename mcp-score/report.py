@@ -327,7 +327,9 @@ def _get(url):
 
 
 def headline(index_rows):
-    """The numbers that mcp/api/index.json alone settles: [name, title, score, passed, total] rows."""
+    """The numbers that mcp/api/index.json alone settles: [name, title, score, passed, total, registry] rows. The
+    report counts servers in the official MCP Registry only, so rows marked registry: false are left out."""
+    index_rows = [row for row in index_rows if len(row) < 6 or row[5] is not False]
     sc = [row[2] for row in index_rows if row[2] is not None]
     n = len(sc)
     full = sum(1 for s in sc if s == 100)
@@ -364,7 +366,7 @@ def verify(site=SITE, full=False):
         get = lambda n: _get(site + "/mcp/api/" + urllib.parse.quote(n, safe="/@.-_~") + ".json")
         with ThreadPoolExecutor(32) as ex:
             recs = list(ex.map(get, names))
-        again = stats(recs, pub["registry_servers"], pub["date"])
+        again = stats([r for r in recs if not r.get("listed_in")], pub["registry_servers"], pub["date"])
         diffs += [f"{k}: report {pub.get(k)!r}, recomputed {again[k]!r}" for k in again
                   if k != "definitions" and pub.get(k) != json.loads(json.dumps(again[k]))]
     print(f"report data as of {pub['date']}: {pub['scored']:,} scored servers")
