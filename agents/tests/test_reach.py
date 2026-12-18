@@ -282,6 +282,15 @@ class ContactRules(unittest.TestCase):
                 "b": {"url": "https://x.com/%61.json", "status": 404, "attempted_at": "2026-12-18T11:00:00Z"}}
         self.assertFalse(A.by_id(recs)["x.com/a"]["reachable"])
 
+    def test_failed_attempts_as_the_scan_writes_them_count(self):
+        ok = {"url": "https://x.com/a.json", "card": {"n": 1}, "checked_at": "2026-12-18T10:00:00Z", "attempted_at": "2026-12-18T10:00:00Z", "reachable": True}
+        for miss in ({"target": "https://x.com/%61.json", "status": 404, "attempted_at": "2026-12-18T11:00:00Z"},
+                     {"target": "https://x.com/z.json", "gone_url": "https://x.com/%61.json", "status": 404, "attempted_at": "2026-12-18T11:00:00Z"}):
+            self.assertFalse(A.by_id({"a": ok, "b": miss})["x.com/a"]["reachable"], miss)
+        host = {"url": "https://x.com/.well-known/agent-card.json", "card": {"n": 1}, "checked_at": "2026-12-18T10:00:00Z",
+                "attempted_at": "2026-12-18T10:00:00Z", "reachable": True}
+        self.assertFalse(A.by_id({"a": host, "b": {"target": "x.com", "status": 0, "attempted_at": "2026-12-18T11:00:00Z"}})["x.com"]["reachable"])
+
     def test_well_known_paths_in_several_spellings_keep_the_profile(self):
         recs = {u: {"url": u, "card": {"u": u}, "checked_at": "1"} for u in
                 ("https://x.com/.well-known/agent-card.json", "https://x.com/.well-known/%61gent-card.json", "https://x.com/.well-known/agent.json")}

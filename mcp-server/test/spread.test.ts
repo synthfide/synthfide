@@ -93,15 +93,18 @@ describe("submit_agent", () => {
     expect(same.filter((r) => "error" in r && r.error === "taken")).toHaveLength(1);
   });
   it("a card that cannot be read again is tried after 1, 2 and 4 days, then leaves the queue", async () => {
-    const d = sd(), u = "https://r.one.org/a.json";
+    const d = sd(), u = "https://r.one.org/a.json", D = 86_400_000;
     await submitAgent(d, u, "n1", T0);
-    for (const [wait, left] of [[1, true], [2, true], [4, false]] as const) {
-      const now = Date.now();
-      await queueDone(d.db, [{ url: u, status: "retry" }], now);
-      expect(await queueToScan(d.db, now)).toEqual([]);
-      expect(await queueToScan(d.db, now + wait * 86_400_000)).toEqual(left ? [u] : []);
+    let t = Date.parse("2026-12-18T06:00:00Z");
+    for (const wait of [1, 2, 4]) { // read again on days 1, 3 and 7
+      await queueDone(d.db, [{ url: u, status: "retry" }], t);
+      expect(await queueToScan(d.db, t + wait * D - 60_000)).toEqual([]);
+      t += wait * D;
+      expect(await queueToScan(d.db, t)).toEqual([u]);
     }
+    await queueDone(d.db, [{ url: u, status: "retry" }], t); // the fourth miss
     expect((d.db.raw.prepare("SELECT status FROM agent_queue").get() as any).status).toBe("failed");
+    expect(await queueToScan(d.db, t + 30 * D)).toEqual([]);
   });
   it("a failed address can be queued again; without the site list nothing new is queued", async () => {
     const d = sd();

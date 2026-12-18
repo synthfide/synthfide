@@ -109,13 +109,14 @@ export async function queueToScan(db: DB, now = Date.now()): Promise<string[]> {
   return r.results.map((x) => x.url);
 }
 /** What the scan found: "done" (a card was read) or "failed" (not a card) leave the queue; "retry" (a card read before
- *  that could not be read now) waits 1, 2 then 4 days, and after RETRIES of them fails. A requeued address starts again. */
+ *  that could not be read now) is read again after 1, 2 then 4 days; one more retry after those fails. A requeued
+ *  address starts again. */
 export async function queueDone(db: DB, results: { url: string; status: string }[], now = Date.now()): Promise<number> {
   const ok = results.filter((r) => typeof r?.url === "string" && ["done", "failed", "retry"].includes(r.status)).slice(0, QUEUE_PER_DAY);
   if (!ok.length) return 0;
   const at = (days: number) => new Date(now + days * 86_400_000).toISOString();
   await db.batch(ok.map((r) => r.status === "retry"
-    ? db.prepare(`UPDATE agent_queue SET tries = tries + 1, status = CASE WHEN tries + 1 >= ${RETRIES} THEN 'failed' ELSE 'queued' END,
+    ? db.prepare(`UPDATE agent_queue SET tries = tries + 1, status = CASE WHEN tries + 1 > ${RETRIES} THEN 'failed' ELSE 'queued' END,
         next_at = CASE tries WHEN 0 THEN ?2 WHEN 1 THEN ?3 ELSE ?4 END WHERE url = ?1 AND status = 'queued'`).bind(r.url, at(1), at(2), at(4))
     : db.prepare("UPDATE agent_queue SET status = ?2 WHERE url = ?1 AND status = 'queued'").bind(r.url, r.status)));
   return ok.length;
