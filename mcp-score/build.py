@@ -646,8 +646,9 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         write(os.path.join(m, "s", n, "index.html"), server_page(r, root))
         write(os.path.join(m, "api", n + ".json"), json.dumps(r, ensure_ascii=False, separators=(",", ":")))
         write(os.path.join(m, "badge", n + ".svg"), B.score_badge(r))
-    idx = [[r["name"], r["title"] or "", r["score"], r["passed"], r["total"]] for r in results]
-    write(os.path.join(m, "api", "index.json"), json.dumps({"fields": ["name", "title", "score", "passed", "total"], "servers": idx}, ensure_ascii=False, separators=(",", ":")))
+    # registry: false marks a server found only in another directory; the ecosystem report counts the Registry alone
+    idx = [[r["name"], r["title"] or "", r["score"], r["passed"], r["total"], not r.get("listed_in")] for r in results]
+    write(os.path.join(m, "api", "index.json"), json.dumps({"fields": ["name", "title", "score", "passed", "total", "registry"], "servers": idx}, ensure_ascii=False, separators=(",", ":")))
     early = C.early_status(ledger, live={r["name"] for r in results})  # only servers that have a page
     n_found = sum(1 for e in reg if SRC.listing(e))
     synced = SRC.sync_times(sources_dir) if sources_dir else {}

@@ -27,7 +27,9 @@ const idx = await get("api/index.json");
 let rows;
 try { rows = idx && parseIndex(idx).rows.map(([e]) => e); } catch { rows = null; }
 if (!rows) { console.error(`FAIL I0 index.json is readable and well formed: ${base}/api/index.json`); process.exit(1); }
-rule("I1 index fields", Array.isArray(idx) || JSON.stringify(idx.fields) === JSON.stringify(["name", "title", "score", "passed", "total"]), JSON.stringify(idx.fields));
+const F5 = JSON.stringify(["name", "title", "score", "passed", "total"]), F6 = JSON.stringify(["name", "title", "score", "passed", "total", "registry"]);
+rule("I1 index fields", Array.isArray(idx) || [F5, F6].includes(JSON.stringify(idx.fields)), JSON.stringify(idx.fields));
+if (!Array.isArray(idx) && JSON.stringify(idx.fields) === F6) for (const row of idx.servers) rule("I1 registry is true or false", typeof row[5] === "boolean", row[0]);
 const byName = new Map();
 for (const e of rows) {
   const { name: n, score: s, passed: p, total: t } = e;
