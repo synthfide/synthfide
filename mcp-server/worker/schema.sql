@@ -108,3 +108,7 @@ CREATE TABLE IF NOT EXISTS delegation_seen (principal TEXT NOT NULL, day TEXT NO
 CREATE TABLE IF NOT EXISTS delegation_budget (day TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, kind));
 
 -- Reviews by people live in their own database (synthfide-reviews, worker/reviews.sql), so a restore of this one never touches them.
+-- review_holds: reviews hidden by hand (review.ts). Kept here, outside the reviews database, so a hide outlives a
+-- replacement of that database: a review posted again by the same account for the same server is hidden at once.
+-- A hold ends when it is lifted, or 180 days after it was set.
+CREATE TABLE IF NOT EXISTS review_holds (subject TEXT NOT NULL, gh_id INTEGER NOT NULL, at TEXT NOT NULL, PRIMARY KEY (subject, gh_id));

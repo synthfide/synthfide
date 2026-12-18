@@ -3,7 +3,7 @@
 // 评价的 HTTP 入口：任何人可读；写入需要 GitHub 登录设置的会话 cookie，且请求必须来自 synthfide.com。
 import { clearLogin, deps as claimDeps, githubLogin, onReview, rand, type ClaimEnv } from "./claimhttp.js";
 import type { DB, Deps } from "./claim.js";
-import { account, COOKIE, isSubject, list, mine, NOTES, openSession, ORIGINS, own, pageOf, relabel, sessionCookie, setHidden, SID, sign, write } from "./review.js";
+import { account, COOKIE, isHeld, isSubject, list, mine, NOTES, openSession, ORIGINS, own, pageOf, relabel, sessionCookie, setHidden, setHold, SID, sign, write } from "./review.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
 export type ReviewEnv = ClaimEnv & { REVIEWS?: DB; REVIEW_LIMITER?: Limiter; REVIEWS_PAUSED?: string };
@@ -42,10 +42,10 @@ onReview(async (d: Deps, st, nonce, token, fail, env) => {
 export async function reviewRoutes(req: Request, env: ReviewEnv, path: string, url: URL): Promise<Response | null> {
   if (path !== "/reviews" && path !== "/review" && !path.startsWith("/review/")) return null;
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: path === "/reviews" ? { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, OPTIONS" } : headers(req) });
-  const d = claimDeps(env), paused = env.REVIEWS_PAUSED === "1"; // paused while the reviews database is repaired (worker/REVIEWS.md)
+  const d = claimDeps(env), paused = env.REVIEWS_PAUSED === "1"; // an off switch: every review address answers 503
   const subject = url.searchParams.get("subject") ?? "";
   const rdb = env.REVIEWS; // reviews' own database (worker/reviews.sql); sign-in uses the claim database
-  if (path === "/review/internal") return internal(env, rdb, req);
+  if (path === "/review/internal") return internal(env, rdb, d?.db, req);
   if (path === "/reviews") {
     if (!isSubject(subject)) return open({ error: "subject must be server:<Registry name>" }, 400);
     if (!rdb || paused) return open({ error: "reviews are not available right now", note: NOTES.busy }, 503);
@@ -80,22 +80,25 @@ export async function reviewRoutes(req: Request, env: ReviewEnv, path: string, u
   if (!ok) return out(req, { error: "many", note: NOTES.many }, 429);
   const s = await openSession(d.secret, req, b?.rs);
   if (!s || b.subject !== s.s) return out(req, { error: "signin", note: NOTES.signin }, 401); // a session is for one server
-  const r = await write(rdb, s, b).catch(() => null);
+  const held = b.delete === true ? false : await isHeld(d.db, s.s, s.u).catch(() => null); // fails closed: unknown is not posted
+  if (held === null) return out(req, { error: "busy", note: NOTES.busy }, 503);
+  const r = await write(rdb, s, b, Date.now(), held).catch(() => null);
   if (!r) return out(req, { error: "busy", note: NOTES.busy }, 503);
   if (!r.ok) return out(req, { error: r.code, note: r.note, ...(r.review !== undefined ? { review: own(r.review) } : {}) }, r.status);
   return out(req, { saved: true, changed: r.changed, review: own(r.review) }, 200);
 }
 
 /** Hide and show: authorised by the same derived key as the claim scan (/claim/internal), compared in constant time. */
-async function internal(env: ReviewEnv, db: DB | undefined, req: Request): Promise<Response> {
+async function internal(env: ReviewEnv, db: DB | undefined, claims: DB | undefined, req: Request): Promise<Response> {
   const key = env.CLAIM_INTERNAL_KEY, got = (req.headers.get("authorization") ?? "").replace(/^Bearer /, "");
-  if (!key || got.length !== key.length || req.method !== "POST" || !db) return open({ error: "not found" }, 404);
+  if (!key || got.length !== key.length || req.method !== "POST" || !db || !claims) return open({ error: "not found" }, 404);
   let diff = 0; for (let i = 0; i < key.length; i++) diff |= key.charCodeAt(i) ^ got.charCodeAt(i);
   if (diff) return open({ error: "not found" }, 404);
   let b: any;
   try { b = JSON.parse(await req.text()); } catch { return open({ error: "body must be JSON" }, 400); }
   if (b?.action === "hide" || b?.action === "show") {
     if (!isSubject(b.subject) || !Number.isInteger(b.gh_id)) return open({ error: "subject, gh_id" }, 400);
+    await setHold(claims, b.subject, b.gh_id, b.action === "hide"); // the hold first: it outlives the reviews database
     return open({ changed: await setHidden(db, b.subject, b.gh_id, b.action === "hide") });
   }
   return open({ error: "action must be hide or show" }, 400);

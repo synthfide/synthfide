@@ -10,7 +10,8 @@
 // D1 in the same statement as the write; the per-address limiter in front of it is approximate (Cloudflare counts per
 // location). Deletes are never held back by either daily limit.
 // Reviews have their own D1 database (worker/reviews.sql), so a restore of the other one never touches them. This one
-// is never restored to an earlier time with its content: see worker/REVIEWS.md.
+// is never restored to an earlier time: if it is ever lost it is replaced by a new, empty one (worker/REVIEWS.md).
+// Hides set by hand are also kept in the claim database (review_holds), so they outlive such a replacement.
 import { gh, githubNamespace, registryEntry, sign, unsign, NAME, type DB, type Deps } from "./claim.js";
 
 export const RATINGS = ["good", "ok", "low"] as const;
@@ -130,7 +131,9 @@ export type WriteResult = { ok: true; review: Row | null; changed: boolean } | {
 const refuse = (status: number, code: keyof typeof NOTES, review?: Row | null): WriteResult => ({ ok: false, status, code, note: NOTES[code], ...(review !== undefined ? { review } : {}) });
 
 /** Create, edit or delete the session's own review. `version` is the one the page saw: 0 when there was no row. */
-export async function write(db: DB, s: Session, input: WriteInput, now = Date.now()): Promise<WriteResult> {
+/** held: a hide set by hand for this account and server (review_holds, kept outside this database); the review is then
+ * saved hidden, whatever happened to this database. */
+export async function write(db: DB, s: Session, input: WriteInput, now = Date.now(), held = false): Promise<WriteResult> {
   const v = input.version;
   if (typeof v !== "number" || !Number.isInteger(v) || v < 0) return refuse(409, "conflict", await mine(db, s.s, s.u));
   const at = iso(now), day = at.slice(0, 10), rid = typeof input.rid === "string" && RID.test(input.rid) ? input.rid : null;
@@ -155,10 +158,10 @@ export async function write(db: DB, s: Session, input: WriteInput, now = Date.no
   // the write goes in only while both daily counts are under their caps; triggers raise them on that write alone
   const under = "coalesce((SELECT n FROM review_budget WHERE day = ?6 AND key = 'site'), 0) < ?7 AND coalesce((SELECT n FROM review_budget WHERE day = ?6 AND key = ?11), 0) < ?8"; // the key is built here: a bound number may arrive as REAL ("gh:7.0")
   const r = v === 0
-    ? await db.prepare(`INSERT INTO reviews (subject, gh_id, login, rating, text, created, updated, version, deleted, hidden, rid) SELECT ?1, ?2, ?3, ?4, ?5, ?9, ?9, 1, 0, 0, ?10 WHERE ${under} ON CONFLICT(subject, gh_id) DO NOTHING`)
-      .bind(s.s, s.u, s.l, rating, t.text, day, SITE_DAY, ACCOUNT_DAY, at, rid, `gh:${s.u}`).run()
-    : await db.prepare(`UPDATE reviews SET login = ?3, rating = ?4, text = ?5, updated = ?9, version = version + 1, deleted = 0, rid = ?10 WHERE subject = ?1 AND gh_id = ?2 AND version = ?12 AND ${under}`)
-      .bind(s.s, s.u, s.l, rating, t.text, day, SITE_DAY, ACCOUNT_DAY, at, rid, `gh:${s.u}`, v).run();
+    ? await db.prepare(`INSERT INTO reviews (subject, gh_id, login, rating, text, created, updated, version, deleted, hidden, rid) SELECT ?1, ?2, ?3, ?4, ?5, ?9, ?9, 1, 0, ?12, ?10 WHERE ${under} ON CONFLICT(subject, gh_id) DO NOTHING`)
+      .bind(s.s, s.u, s.l, rating, t.text, day, SITE_DAY, ACCOUNT_DAY, at, rid, `gh:${s.u}`, held ? 1 : 0).run()
+    : await db.prepare(`UPDATE reviews SET login = ?3, rating = ?4, text = ?5, updated = ?9, version = version + 1, deleted = 0, rid = ?10, hidden = max(hidden, ?12) WHERE subject = ?1 AND gh_id = ?2 AND version = ?13 AND ${under}`)
+      .bind(s.s, s.u, s.l, rating, t.text, day, SITE_DAY, ACCOUNT_DAY, at, rid, `gh:${s.u}`, held ? 1 : 0, v).run();
   const row = await mine(db, s.s, s.u);
   if (r.meta.changes) return { ok: true, review: row, changed: true };
   if ((row?.version ?? 0) !== v) return refuse(409, "conflict", row);
@@ -169,6 +172,19 @@ export async function write(db: DB, s: Session, input: WriteInput, now = Date.no
 /** The account's current login, on every review it has (identity is always the numeric id). */
 export async function relabel(db: DB, id: number, login: string): Promise<void> {
   await db.prepare("UPDATE reviews SET login = ?2 WHERE gh_id = ?1 AND deleted = 0 AND login <> ?2").bind(id, login).run();
+}
+
+/** Holds (review_holds, in the claim database): set before the review is hidden, lifted before it is shown again. */
+export const HOLD_DAYS = 180;
+export async function isHeld(claims: DB, subject: string, id: number): Promise<boolean> {
+  return !!(await claims.prepare("SELECT 1 AS x FROM review_holds WHERE subject = ?1 AND gh_id = ?2").bind(subject, id).first());
+}
+export async function setHold(claims: DB, subject: string, id: number, on: boolean, now = Date.now()): Promise<void> {
+  await (on ? claims.prepare("INSERT INTO review_holds (subject, gh_id, at) VALUES (?1, ?2, ?3) ON CONFLICT(subject, gh_id) DO UPDATE SET at = ?3").bind(subject, id, iso(now))
+    : claims.prepare("DELETE FROM review_holds WHERE subject = ?1 AND gh_id = ?2").bind(subject, id)).run();
+}
+export async function purgeHolds(claims: DB, now = Date.now()): Promise<number> {
+  return (await claims.prepare("DELETE FROM review_holds WHERE at < ?1").bind(iso(now - HOLD_DAYS * 86400_000)).run()).meta.changes;
 }
 
 /** Hide or show one review (internal entry only). The flag stays through deletes and later edits. */

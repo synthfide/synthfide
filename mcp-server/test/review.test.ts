@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import type { DB, Stmt } from "../src/claim.js";
-import { ACCOUNT_DAY, cleanText, list, maintains, mine, purge, relabel, setHidden, SITE_DAY, TEXT_MAX, write, type Session } from "../src/review.js";
+import { ACCOUNT_DAY, cleanText, isHeld, list, maintains, mine, purge, relabel, setHidden, setHold, SITE_DAY, TEXT_MAX, write, type Session } from "../src/review.js";
 import { reviewRoutes } from "../src/reviewhttp.js";
 import { claimRoutes } from "../src/claimhttp.js";
 
@@ -225,9 +225,33 @@ describe("HTTP", () => {
   });
 });
 
+describe("holds outlive the reviews database", () => {
+  it("a review hidden by hand and posted again into a new, empty reviews database is hidden at once", async () => {
+    const claims = db(), first = db();
+    await write(first, ses(), { rating: "low", text: "rude", version: 0 }, T0);
+    await setHold(claims, S, 7, true); await setHidden(first, S, 7, true);
+    const fresh = db(); // the reviews database replaced by an empty one
+    const again = await write(fresh, ses(), { rating: "low", text: "rude again", version: 0 }, T0, await isHeld(claims, S, 7));
+    expect(again).toMatchObject({ ok: true, review: { hidden: 1 } });
+    expect((await list(fresh, S)).total).toBe(0);
+    // an edit of a shown review after a hide is set keeps it hidden too
+    await write(fresh, ses(8), { rating: "good", version: 0 }, T0);
+    await setHold(claims, S, 8, true);
+    expect(await write(fresh, ses(8), { rating: "ok", version: 1 }, T0, await isHeld(claims, S, 8))).toMatchObject({ ok: true, review: { hidden: 1 } });
+    await setHold(claims, S, 8, false);
+    expect(await isHeld(claims, S, 8)).toBe(false);
+  });
+  it("a stale edit made before the reviews database was replaced finds no row and changes nothing", async () => {
+    const fresh = db();
+    expect(await write(fresh, ses(), { rating: "good", version: 6 }, T0)).toMatchObject({ ok: false, status: 409 });
+    expect(await write(fresh, ses(), { delete: true, version: 6 }, T0)).toMatchObject({ ok: false, status: 409 });
+    expect(await mine(fresh, S, 7)).toBeNull();
+  });
+});
+
 describe("own database", () => {
   it("reviews live only in reviews.sql, so restoring the claims and usage database never touches them", () => {
-    expect(SCHEMA).not.toMatch(/CREATE TABLE IF NOT EXISTS review/);
+    expect(SCHEMA).not.toMatch(/CREATE TABLE IF NOT EXISTS reviews? |CREATE TABLE IF NOT EXISTS review_budget/); // only review_holds, which must outlive the reviews database
     for (const t of ["reviews", "review_budget"]) expect(REVIEWS).toContain(`CREATE TABLE IF NOT EXISTS ${t} `);
     const wf = readFileSync(new URL("../../.github/workflows/mcp-worker.yml", import.meta.url), "utf8");
     expect(wf).toContain('binding = "REVIEWS"');
