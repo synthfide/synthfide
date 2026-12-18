@@ -117,6 +117,9 @@ jobs:
           sleep 20
           for h in preview.synthfide.com; do python deploy/cloudflare/verify.py _site _cf/plan.json "https://$h" 400 | tee -a "$GITHUB_STEP_SUMMARY"; done
       - name: Ecosystem report matches the published scores
-        # recomputes the report's headline numbers from the live score index (mcp-score/report.py)
+        # recomputes the report's headline numbers from the live score index (mcp-score/report.py); a build made
+        # before the report existed (a pull request publishes the latest main build) has nothing to check
         if: steps.fresh.outputs.stale != 'true'
-        run: cd mcp-score && python report.py verify https://preview.synthfide.com | tee -a "$GITHUB_STEP_SUMMARY"
+        run: |
+          [ -f _site/mcp/report/data.json ] || { echo "this build has no ecosystem report: nothing to check" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; }
+          cd mcp-score && python report.py verify https://preview.synthfide.com | tee -a "$GITHUB_STEP_SUMMARY"
