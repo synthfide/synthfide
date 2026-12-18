@@ -466,6 +466,12 @@ jobs:
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.deploy }}
         with:
           path: _site
+      - name: Publish a rebuild started by the site deploy
+        # A run started with the workflow token does not start site-cloudflare.yml when it ends, so ask for it here.
+        if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.triggering_actor == 'github-actions[bot]'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/site-cloudflare.yml/dispatches" -f ref=main -f "inputs[run]=${{ github.run_id }}"
       - name: Mark today's full run as complete (scheduled runs later today are then cancelled)
         # Only after the ledger settled and the site was built and uploaded; otherwise a later scheduled run tries again.
         # If writing the marker fails, the run still counts as published; a later scheduled run only repeats the scan.
