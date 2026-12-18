@@ -206,6 +206,12 @@ describe("HTTP", () => {
     const p = env(d, { REVIEWS_PAUSED: "1" });
     expect((await call(p, `https://mcp.example/reviews?subject=${encodeURIComponent(S)}`))!.status).toBe(503);
     expect((await call(p, `https://mcp.example/review/me?subject=${encodeURIComponent(S)}&rs=${"y".repeat(20)}`))!.status).toBe(503);
+    // turned off with no reviews database bound at all: every review address answers 503, nothing else is needed
+    const none = env(d, { REVIEWS: undefined, REVIEWS_PAUSED: "1" });
+    for (const u of [`/reviews?subject=${encodeURIComponent(S)}`, `/review/me?subject=${encodeURIComponent(S)}&rs=${"y".repeat(20)}`])
+      expect((await call(none, "https://mcp.example" + u))!.status).toBe(503);
+    expect((await call(none, "https://mcp.example/review", { method: "POST", headers: SITE, body: "{}" }))!.status).toBe(503);
+    expect(new URL((await call(none, `https://mcp.example/review/login?subject=${encodeURIComponent(S)}`))!.headers.get("location")!).searchParams.get("review")).toBe("unavailable");
   });
   it("a sign-in whose state cannot be read gets a fixed page in both languages, never JSON or an address from the request", async () => {
     const e = env();
@@ -231,6 +237,7 @@ describe("own database", () => {
     for (const t of ["reviews", "review_budget"]) expect(REVIEWS).toContain(`CREATE TABLE IF NOT EXISTS ${t} `);
     const wf = readFileSync(new URL("../../.github/workflows/mcp-worker.yml", import.meta.url), "utf8");
     expect(wf).toContain('binding = "REVIEWS"');
+    expect(wf).toMatch(/REVIEWS_PAUSED[\s\S]*had_reviews/); // turned off: no binding; gone after use: never made again
     expect(wf).toContain("synthfide-reviews");
   });
 });

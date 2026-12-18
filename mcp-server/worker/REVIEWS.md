@@ -15,10 +15,12 @@ to an earlier time never touches reviews, so nothing needs to be done for review
 
 `synthfide-reviews` itself is never restored to an earlier time and never rebuilt from a copy, because either could
 bring back reviews their authors deleted or that were hidden. If it is ever lost or damaged, reviews are turned off:
-add `REVIEWS_PAUSED = "1"` under `[vars]` in `wrangler.toml` and deploy. Every review address then answers 503, the card
-says "Reviews can't be shown right now", and everything else works as before. Bringing reviews back after that is a
-separate decision, made then.
-`synthfide-reviews` 本身从不恢复到之前的时间点，也从不从副本重建，因为这两种做法都可能让作者删掉的或被隐藏的评价重新出现。万一它丢失或损坏，就关闭评价：在 `wrangler.toml` 的 `[vars]` 加 `REVIEWS_PAUSED = "1"` 并部署。此后评价相关地址都返回 503，卡片显示"暂时看不到评价"，其他功能照常。之后是否以及如何重新开放评价，届时另行决定。
+add `REVIEWS_PAUSED = "1"` under `[vars]` in `wrangler.toml` and deploy. The deploy workflow then binds no reviews
+database at all (so a missing database cannot stop the deploy), every review address answers 503, the card says
+"Reviews can't be shown right now", and everything else works as before. The workflow never makes a new reviews
+database once the Worker has had one: if it finds the database gone, it deploys with reviews off by itself. Bringing
+reviews back after that is a separate decision, made then.
+`synthfide-reviews` 本身从不恢复到之前的时间点，也从不从副本重建，因为这两种做法都可能让作者删掉的或被隐藏的评价重新出现。万一它丢失或损坏，就关闭评价：在 `wrangler.toml` 的 `[vars]` 加 `REVIEWS_PAUSED = "1"` 并部署。部署工作流这时完全不绑定评价库（缺失的库不会让部署失败）；Worker 用过评价库之后，工作流发现库不见了也不会新建，而是自动以关闭评价的方式部署。此后评价相关地址都返回 503，卡片显示"暂时看不到评价"，其他功能照常。之后是否以及如何重新开放评价，届时另行决定。
 
 **Hiding a review / 隐藏一条评价**
 
