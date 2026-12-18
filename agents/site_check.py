@@ -24,7 +24,7 @@ def check(out):
         except OSError:
             return False
         return text.lstrip().lower().startswith(b"<!doctype html") and text.rstrip().lower().endswith(b"</html>")
-    for f in ("index.html", "verify/index.html"):
+    for f in ("index.html", "verify/index.html", "delegation/index.html"):
         if not whole_page(os.path.join(base, f)):
             bad.append("incomplete " + f)
     if not os.path.isfile(os.path.join(base, "agents.css")) or not os.path.getsize(os.path.join(base, "agents.css")):

@@ -555,7 +555,7 @@ class SiteCopy(unittest.TestCase):
                 self.assertNotEqual(site_check.check(os.path.join(d, "out")), [], f)
                 open(p, "wb").write(raw)
             for f, cut in (("agents/api/o.example.org.json", 1), ("agents/api/o.example.org.json", 0), ("agents/a/o.example.org/index.html", 40),
-                           ("agents/index.html", 30), ("agents/verify/index.html", 0), ("agents/agents.css", 0)):
+                           ("agents/index.html", 30), ("agents/verify/index.html", 0), ("agents/delegation/index.html", 50), ("agents/agents.css", 0)):
                 p = os.path.join(d, "out", f)
                 raw = open(p, "rb").read()
                 open(p, "wb").write(raw[:cut])  # restored only in part

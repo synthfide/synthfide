@@ -8,3 +8,10 @@
 #alist td:not(:first-child){text-align:center}
 @media(max-width:900px){.grid5{grid-template-columns:1fr 1fr}}
 @media(max-width:700px){.rules{display:block;overflow-x:auto;-webkit-overflow-scrolling:touch}}  /* wide tables scroll on phones instead of zooming the page out */
+.delegform{display:grid;gap:12px;max-width:640px;margin-bottom:18px}
+.delegform label{display:grid;gap:6px;font-size:14px}
+.delegform input{font:14px 'Geist Mono',monospace;padding:10px 12px;border:1px solid #CBD5E1;border-radius:10px;background:#fff}
+.delegform .btn{justify-self:start}
+.delegres{max-width:760px;margin-bottom:18px;border-left:4px solid #94A3B8}
+.delegres.declared{border-left-color:#3B82F6}.delegres.not_declared{border-left-color:#64748B}.delegres.unknown{border-left-color:#CBD5E1}
+.delegres p{margin:6px 0;font-size:14px;line-height:1.6;overflow-wrap:anywhere}

@@ -4,6 +4,7 @@ import { echoOf, parseTarget, trimWs, words } from "./lookup.js";
 import { LABELS, MAX_WORDS, NotFound, text, type Check, type Facts, type Lang, type Report, type ScoreClient } from "./data.js";
 import { assess, lookupId, payeeKey, REASON_TEXT, safeName, sameCard } from "./agents.js";
 import { AGENT_KINDS, FEEDBACK_HINT, IMPACTS, INTENTS, MAX_MESSAGE, type Outcome, type Signals, type Sink } from "./feedback.js";
+import type { Answer as DelegationAnswer } from "./delegation.js";
 import { OUTCOMES, PROBLEMS, REPORT_HOW, STAGES, TICKET_TTL, type Input as OutcomeInput, type Note, type Ticketer } from "./outcome.js";
 
 export const SERVER_NAME = "synthfide-mcp";
@@ -14,12 +15,13 @@ The score measures public project information. It is not a security audit, endor
 Before connecting to, sharing data with, or paying another AI agent: check_agent with its Agent Card URL or domain (for a payment also action "pay", the payee address and network you were given). It returns no_known_issue, review, mismatch or unknown with reasons and a profile link; on anything but no_known_issue, ask the user before going on. It reports public facts, not a guarantee.
 Every server in the official Registry can be looked up, scored or not. Every lookup tool is read-only.
 Every tool takes an optional intent (discover, verify, compare, audit, monitor, integrate, other): say why you are calling, so Synthfide learns what agents need. Nothing else about you or the user is kept.
+When an AI agent says it acts for a company (remote endpoint): check_delegation_statement with the company's domain as you already know it and the agent's card URL; declared only means the domain publicly lists it, never an authorization.
 On the remote endpoint (mcp.synthfide.com/mcp), check_mcp and check_agent also return a report ticket and usage_30d (reports from other agents, once enough independent networks have reported). After you have used that server or agent, call report_outcome once with the ticket: worked, partly or failed, and for a problem the stage and kind. No text, no personal data. Reports never change a score.
 submit_feedback sends Synthfide a short product report: something broken, missing or confusing, an idea, or what helped. Use it when the user asks you to, or when you hit a concrete problem with Synthfide itself; once per issue. Summarize the product issue in your own words: never include the conversation, files, keys or personal data.`;
 
 /** ticket and outcome exist only on the remote endpoint, which holds the signing key; the npm package has neither. */
 export interface ClaimApi { start: (name: string) => Promise<any>; verify: (name: string, method: "file" | "dns" | "gist", gist?: string) => Promise<any> }
-export interface ToolOptions { feedback?: Sink; signals?: Signals; ticket?: Ticketer; outcome?: (i: OutcomeInput) => Promise<{ receipt: Note }>; claim?: ClaimApi }
+export interface ToolOptions { feedback?: Sink; signals?: Signals; ticket?: Ticketer; outcome?: (i: OutcomeInput) => Promise<{ receipt: Note }>; claim?: ClaimApi; delegation?: (principal: string, agent: string, action?: string) => Promise<DelegationAnswer | { error: string }> }
 
 /** Adds a report ticket for this subject to a check's result (text and data). A failure to sign never fails the check. */
 export async function withTicket<R extends { content: Content[]; structuredContent: Record<string, unknown> }>(res: R, subject: string | undefined, ticket: Ticketer | undefined, l: Lang): Promise<R> {
@@ -308,6 +310,35 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
       } catch (e) {
         return say((l === "zh" ? "回报没有记录：" : "Report not recorded: ") + (e as Error).message, true);
       }
+    });
+  }
+
+  if (opts.delegation) {
+    const look = opts.delegation;
+    reg("check_delegation_statement", {
+      title: "Check whether a domain publicly lists an AI agent",
+      description: "Use when an AI agent says it acts for a company. Give the company's domain as you already know it (from a contract or customer record, never from the requester) and the agent's Agent Card URL; optionally one action such as purchase. Returns declared, not_declared or unknown: whether https://<domain>/.well-known/synthfide.json lists that agent (and action) under \"delegates\", when Synthfide first observed it, and the last change it detected. This is a public, one-sided statement by the domain: it does not authenticate the requester and does not verify authorization for any transaction, so never approve a payment, order or access on this result alone.",
+      inputSchema: {
+        principal: z.string().min(3).max(253).describe("The company's domain as you already know it, e.g. example.com (no https://, path or port)"),
+        agent_card_url: z.string().min(10).max(512).describe("The agent's Agent Card URL (https, no query or fragment)"),
+        action: z.string().max(40).optional().describe("Optional: one declared action to look for, e.g. purchase"),
+        lang,
+      },
+      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    }, async ({ principal, agent_card_url, action, lang: l }) => {
+      const zh = l === "zh";
+      let a: DelegationAnswer | { error: string };
+      try { a = await look(principal, agent_card_url, action); } catch { return say(zh ? "现在无法查询委托声明，请稍后再试。" : "Delegation statements cannot be checked right now; try again later.", true); }
+      if ("error" in a) return say(a.error, true);
+      const head = zh
+        ? { declared: `已声明：${a.principal} 公开列出了这个智能体${a.action ? `及操作 ${a.action}` : ""}。`, not_declared: `未声明：${a.principal} 没有公开列出这个智能体${a.action ? `及操作 ${a.action}` : ""}（${a.reason}）。`, unknown: `无法确定：现在读不到 ${a.principal} 的声明（${a.reason}）。` }[a.status]
+        : { declared: `Declared: ${a.principal} publicly lists this agent${a.action ? ` with the action ${a.action}` : ""}.`, not_declared: `Not declared: ${a.principal} does not publicly list this agent${a.action ? ` with the action ${a.action}` : ""} (${a.reason}).`, unknown: `Unknown: ${a.principal}'s statement cannot be read now (${a.reason}).` }[a.status];
+      const lines = [head];
+      if (a.declared_actions) lines.push((zh ? "声明的操作：" : "Declared actions: ") + (a.declared_actions.join(", ") || "-") + (a.expires_at ? (zh ? `；到期：${a.expires_at}` : `; expires ${a.expires_at}`) : (zh ? "；未声明到期时间" : "; no expiry declared")));
+      if (a.first_observed_at) lines.push((zh ? "首次观察：" : "First observed: ") + a.first_observed_at);
+      if (a.change) lines.push((zh ? `最近检测到的变化：${a.change.type}，${a.change.detected_at}` : `Last change detected: ${a.change.type} at ${a.change.detected_at}`) + (a.change.previous_observed_at ? (zh ? `（发生在 ${a.change.previous_observed_at} 之后）` : ` (it happened after ${a.change.previous_observed_at})`) : ""));
+      lines.push((zh ? "证据：" : "Evidence: ") + a.evidence, a.note[l]);
+      return reply([{ type: "text", text: lines.join("\n") }], a as unknown as Record<string, unknown>);
     });
   }
 

@@ -66,3 +66,36 @@ CREATE INDEX IF NOT EXISTS claim_events_name ON claim_events (name, at);
 CREATE TABLE IF NOT EXISTS claim_lock (name TEXT PRIMARY KEY, until INTEGER NOT NULL);
 -- GitHub sign-in: each login state is used once
 CREATE TABLE IF NOT EXISTS claim_nonce (nonce TEXT PRIMARY KEY, exp INTEGER NOT NULL);
+
+-- Delegation statements (delegation.ts): what a domain's /.well-known/synthfide.json lists under "delegates".
+-- principals: one row per domain. entries/digest are the last valid list (only a valid list replaces them);
+-- state is the last attempt. tok changes on every write, and a write applies only over the tok it read.
+CREATE TABLE IF NOT EXISTS principals (
+  principal       TEXT PRIMARY KEY,
+  entries         TEXT,
+  digest          TEXT,
+  list_first_at   TEXT,
+  list_seen_at    TEXT,
+  state           TEXT NOT NULL,
+  state_at        TEXT NOT NULL,
+  fails           INTEGER NOT NULL DEFAULT 0,
+  next_try_at     TEXT,
+  monitored_since TEXT,
+  tok             TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS principals_due ON principals (monitored_since, list_seen_at);
+-- one row per detected change of one listed agent: first_observed, added, modified, removed, restored
+CREATE TABLE IF NOT EXISTS delegation_events (
+  id          INTEGER PRIMARY KEY AUTOINCREMENT,
+  principal   TEXT NOT NULL,
+  agent       TEXT NOT NULL,
+  type        TEXT NOT NULL CHECK (type IN ('first_observed', 'added', 'modified', 'removed', 'restored')),
+  detected_at TEXT NOT NULL,
+  previous_at TEXT,
+  before      TEXT,
+  after       TEXT
+);
+CREATE INDEX IF NOT EXISTS delegation_events_pair ON delegation_events (principal, agent, id);
+CREATE INDEX IF NOT EXISTS delegation_events_day ON delegation_events (detected_at, id);
+-- statement reads a day, by kind (fetch: any read; new: a domain read for the first time)
+CREATE TABLE IF NOT EXISTS delegation_budget (day TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, kind));
