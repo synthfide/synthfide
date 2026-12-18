@@ -158,7 +158,9 @@ def agent_id(card_url):
     path. Otherwise host/path with ".json" dropped, when that is exact: the path is only A-Z a-z 0-9 . _ - and
     "/" segments and ends in ".json". Any other path gets a readable form ("-" for other characters) plus "~"
     and the first 10 hex digits of the SHA-256 of the canonical path, so two different card URLs share an id
-    only if those hashes collide ("~" appears in no other id); by_id drops every record of a shared id. https only, port 443 only, ASCII host with no "%", no query, fragment,
+    only if those hashes collide ("~" appears in no other id); by_id drops every record of a shared id. A card
+    URL whose path may not be shown (agents/reach.py: it could carry a secret) gets host/card~<hash>, with
+    nothing of its path. https only, port 443 only, ASCII host with no "%", no query, fragment,
     user info or control characters, no encoded "/" "\\" or "." in the path.
     mcp-server/src/agents.ts implements the same rule; agents/tests/id_vectors.json holds the shared cases.
     """
@@ -168,6 +170,9 @@ def agent_id(card_url):
     host, raw = c
     if raw in ("", "/") or raw in WELL_KNOWN:
         return host
+    import reach  # a card URL that may not be shown (reach.safe_url) gives an id without its path
+    if reach.unsafe_reason(card_url) == "unsafe":
+        return host + "/card~" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:10]
     path = posixpath.normpath("/" + raw.lstrip("/"))
     stem = re.sub(r"\.json$", "", re.sub(r"(%[0-9A-F]{2})+", "-", path.strip("/")))
     parts = [p for p in re.sub(r"[^A-Za-z0-9._/-]", "-", stem).split("/") if p]

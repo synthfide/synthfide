@@ -9,6 +9,7 @@ import re
 import urllib.parse
 
 import agent_card as A
+import reach as R
 
 RULES_VERSION = "agents-1.0"
 PASS, FAIL, NA, U = "pass", "fail", "na", "unknown"
@@ -147,7 +148,7 @@ def evaluate(sig, registrable):
     card = sig.get("card") or {}
     st, ev, miss = {}, {}, []
     st["card"] = PASS if card and _https(sig.get("url")) else FAIL
-    ev["card"] = sig.get("url")
+    ev["card"] = R.hide(sig.get("url"))
     ver, missing = A.schema(card)
     st["schema"] = PASS if ver else FAIL
     ev["schema"] = f"A2A {ver}" if ver else ", ".join(missing[:8])
@@ -156,7 +157,7 @@ def evaluate(sig, registrable):
     st["interfaces"] = PASS if ifs and all(b and v for _, b, v in ifs) else FAIL
     ev["interfaces"] = [f"{b or '?'} {v or '?'}" for _, b, v in ifs][:5]
     st["https"] = PASS if ifs and all(_https(u) for u, _, _ in ifs) else FAIL
-    ev["https"] = [u for u, _, _ in ifs][:5]
+    ev["https"] = R.hide_all([u for u, _, _ in ifs][:5])
     skills = A.items(card.get("skills"))
     good = [s for s in skills if isinstance(s, dict) and all(s.get(k) for k in ("id", "name", "description")) and isinstance(s.get("tags"), list) and s["tags"]]
     st["skills"] = PASS if skills and len(good) == len(skills) else FAIL
@@ -169,10 +170,10 @@ def evaluate(sig, registrable):
     ev["provider"] = A.text(prov.get("organization"))
     d = sig.get("docs")
     st["docs"] = U if d == "unknown" else (PASS if d else FAIL)
-    ev["docs"] = card.get("documentationUrl")
+    ev["docs"] = R.hide_all(card.get("documentationUrl"))
     s = sig.get("security_txt")
     st["security"] = U if s == "unknown" else (PASS if s else FAIL)
-    ev["security"] = s if s != "unknown" else None
+    ev["security"] = R.hide_all(s) if s != "unknown" else None
     ch = _host(sig.get("url"))
     ph = _host(prov.get("url")) if _https(prov.get("url")) else None
     st["provider_site"] = NA if not ph else (PASS if A.same_site(ph, ch, registrable) else FAIL)
@@ -182,7 +183,7 @@ def evaluate(sig, registrable):
     ev["signature"] = v["status"] if v["status"] != "failed" else v["detail"]
     cs, curl, pays = claim(sig)
     st["domain_claim"] = cs
-    ev["domain_claim"] = curl
+    ev["domain_claim"] = R.hide_all(curl)
 
     score, cov, app = tally(st)
     tips = tips_for(st, miss)
@@ -190,7 +191,7 @@ def evaluate(sig, registrable):
         "score": score, "coverage": round(cov, 3), "passed": sum(1 for x in st.values() if x == PASS),
         "total": len(app), "pending": sum(p for k, p in app.items() if st[k] == U),
         "status": st, "evidence": ev, "tips": tips, "schema_version": ver,
-        "signature": v, "claim": {"status": cs, "url": curl}, "payees": (pays if cs == PASS else []),
+        "signature": v, "claim": {"status": cs, "url": R.hide_all(curl)}, "payees": (pays if cs == PASS else []),
     }
 
 
@@ -201,10 +202,11 @@ def identity_record(sig, ev):
     prov = card.get("provider") if isinstance(card.get("provider"), dict) else {}
     sv, cs = ev["signature"]["status"], ev["claim"]["status"]
     return {
-        "url": sig.get("url"),
+        "url": R.hide(sig.get("url")),
         "name": A.text(card.get("name")),
         "provider": A.text(prov.get("organization")),
-        "endpoints": sorted({u for u, _, _ in A.interfaces(card) if isinstance(u, str)}),
+        "endpoints": sorted({R.hide(u) for u, _, _ in A.interfaces(card) if isinstance(u, str)}),
+        "interfaces": R.tracked(card),
         "signing_keys": None if sv == "unverifiable" else ev["signature"]["keys"],
         "payees": None if cs == U else ev["payees"],
         "domain_claim": None if cs == U else cs == PASS,

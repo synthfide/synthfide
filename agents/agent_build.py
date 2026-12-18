@@ -16,6 +16,7 @@ import build as MB  # noqa: E402  the site's page frame
 import agent_card as A  # noqa: E402
 import agent_score as S  # noqa: E402
 import agent_history as AH  # noqa: E402
+import reach as R  # noqa: E402
 import outcomes as O  # noqa: E402  usage reports, shown beside the facts
 
 SITE = "https://synthfide.com"
@@ -70,9 +71,15 @@ def unrecorded(idr, last, today):
     change is never shown as old just because the history has not recorded it yet. None means unknown."""
     if not last:
         return {}
-    known = last.get("known") or {}
-    old = {k: last.get(k) if last.get(k) is not None else known.get(k) for k in AH.TRACKED}
-    return {k: today for k in AH.TRACKED if idr.get(k) is not None and old[k] is not None and idr[k] != old[k]}
+    return {k: today for k in AH.TRACKED if AH.change(k, last, dict(idr, known={}))}
+
+
+def contact(card, card_url, registrable):
+    """How to reach it, as the profile keeps it: the addresses that may be shown (agents/reach.py), how many were
+    left out and why, the lookup code a copied note carries and the full hash it is checked against."""
+    r = R.reach(card, card_url, registrable)
+    return {"endpoints": r["items"], "endpoints_hidden": r["hidden"],
+            "key": R.lookup_code(card_url), "url_hash": R.url_hash(card_url) if R.lookup_code(card_url) else None}
 
 
 def profile(sig, ctx, registrable, last=None, today=None, removed=None):
@@ -85,20 +92,20 @@ def profile(sig, ctx, registrable, last=None, today=None, removed=None):
     today = today or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     since = c.get("current_since")
     if last is None and removed is not None:  # back after removal, not yet in the history: a new period starts today
-        if removed.get("url") and idr.get("url") and removed["url"] != idr["url"]:
+        if AH.other_url(removed.get("url"), idr.get("url")):
             lc, c = {"url": today}, dict(c, first_seen=today, changes_30d=0, events=[], observed=0, reachable_days=0)
         else:
             lc.update(unrecorded(idr, removed, today))
         lc["reappeared"] = today
         since = today
-    elif last and last.get("url") and idr.get("url") and last["url"] != idr["url"]:  # another card under this id
+    elif last and AH.other_url(last.get("url"), idr.get("url")):  # another card under this id
         lc, c = {"url": today}, dict(c, first_seen=today, changes_30d=0, events=[], observed=0, reachable_days=0)
         since = today
     else:
         lc.update(unrecorded(idr, last, today))
     obs = c.get("observed") or 0
     return {
-        "id": sig["id"], "url": sig["url"], "name": idr["name"], "description": (A.text(card.get("description")) or "")[:500],
+        "id": sig["id"], "url": idr["url"], "name": idr["name"], "description": (A.text(card.get("description")) or "")[:500],
         "provider": idr["provider"], "checked_at": sig.get("checked_at"), "rules": S.RULES_VERSION,
         "page": f"{SITE}/agents/a/{sig['id']}/",
         "transparency": {
@@ -124,7 +131,7 @@ def profile(sig, ctx, registrable, last=None, today=None, removed=None):
         },
         "reputation": REPUTATION,
         "usage_30d": None,  # filled by main() from the usage-report ledger; never read by any check or status
-        "payees": idr["payees"], "endpoints": idr["endpoints"],
+        "payees": idr["payees"], **contact(card, sig["url"], registrable),
         "related_mcp": {"relation": "same_host_unverified", "servers": sig.get("mcp", [])[:20]},
     }
 

@@ -593,7 +593,7 @@ null
 ],
 [
 "HTTPS://X.COM/$%FF +0",
-"x.com/---0~e8757377e5"
+"x.com/card~e8757377e5"
 ],
 [
 "HTTPS://X.COM/%",
@@ -605,7 +605,7 @@ null
 ],
 [
 "HTTPS://X.COM/%2B",
-"x.com/-~b576633fe3"
+"x.com/card~b576633fe3"
 ],
 [
 "HTTPS://X.COM/%2F%20.json",
@@ -621,11 +621,11 @@ null
 ],
 [
 "HTTPS://X.COM/%FF",
-"x.com/-~30acfa5d47"
+"x.com/card~30acfa5d47"
 ],
 [
 "HTTPS://X.COM/%FF&",
-"x.com/--~3ab4369929"
+"x.com/card~3ab4369929"
 ],
 [
 "HTTPS://X.COM/%zz",
@@ -697,7 +697,7 @@ null
 ],
 [
 "HTTPS://X.COM/.json&%41例",
-"x.com/.json-A-~499012168a"
+"x.com/card~499012168a"
 ],
 [
 "HTTPS://X.COM/.json-/.well-known/agent-card.json.json",
@@ -721,7 +721,7 @@ null
 ],
 [
 "HTTPS://X.COM/@./%2BA%FF'",
-"x.com/-./-A--~bc777e3edb"
+"x.com/card~bc777e3edb"
 ],
 [
 "HTTPS://X.COM/@.😀-Z\\.json",
@@ -841,7 +841,7 @@ null
 ],
 [
 "HTTPS://a.b.example.org/%20é@%41@.json",
-"a.b.example.org/--A-~19652a4a80"
+"a.b.example.org/card~19652a4a80"
 ],
 [
 "HTTPS://a.b.example.org/%2e.json,.json",
@@ -849,15 +849,15 @@ null
 ],
 [
 "HTTPS://a.b.example.org/%410..$A+.json",
-"a.b.example.org/A0..-A-~b702180c6c"
+"a.b.example.org/card~b702180c6c"
 ],
 [
 "HTTPS://a.b.example.org/%41~",
-"a.b.example.org/A-~fe297639bf"
+"a.b.example.org/card~fe297639bf"
 ],
 [
 "HTTPS://a.b.example.org/&%FF.json.json",
-"a.b.example.org/--.json~be4101a44b"
+"a.b.example.org/card~be4101a44b"
 ],
 [
 "HTTPS://a.b.example.org/'A\\!%41",
@@ -865,7 +865,7 @@ null
 ],
 [
 "HTTPS://a.b.example.org/(%41!'.json",
-"a.b.example.org/-A--~384fa1e82f"
+"a.b.example.org/card~384fa1e82f"
 ],
 [
 "HTTPS://a.b.example.org/)%2e",
@@ -881,7 +881,7 @@ null
 ],
 [
 "HTTPS://a.b.example.org/-%7e%2B",
-"a.b.example.org/---~2a0fedae01"
+"a.b.example.org/card~2a0fedae01"
 ],
 [
 "HTTPS://a.b.example.org/-+(/.well-known/agent.json.json",
@@ -929,11 +929,11 @@ null
 ],
 [
 "HTTPS://a.b.example.org/A&%2B",
-"a.b.example.org/A--~85e0839571"
+"a.b.example.org/card~85e0839571"
 ],
 [
 "HTTPS://a.b.example.org/Z)..%20)",
-"a.b.example.org/Z-..--~83adcbbf1a"
+"a.b.example.org/card~83adcbbf1a"
 ],
 [
 "HTTPS://a.b.example.org/\\/#.json",
@@ -941,7 +941,7 @@ null
 ],
 [
 "HTTPS://a.b.example.org/_%FF",
-"a.b.example.org/_-~bee110b679"
+"a.b.example.org/card~bee110b679"
 ],
 [
 "HTTPS://a.b.example.org/_-%.json",
@@ -961,7 +961,7 @@ null
 ],
 [
 "HTTPS://a.b.example.org/b:$.json%20",
-"a.b.example.org/b--.json-~ea82abc51e"
+"a.b.example.org/card~ea82abc51e"
 ],
 [
 "HTTPS://a.b.example.org/~.json",
@@ -1625,7 +1625,7 @@ null
 ],
 [
 "HTTPS://x.com./!9_%7e .json",
-"x.com/-9_--~6654086f7e"
+"x.com/card~6654086f7e"
 ],
 [
 "HTTPS://x.com./!例c%2F;",
@@ -1657,7 +1657,7 @@ null
 ],
 [
 "HTTPS://x.com./%20'_!",
-"x.com/--_-~8a3b1eb8aa"
+"x.com/card~8a3b1eb8aa"
 ],
 [
 "HTTPS://x.com./%20\\\t",
@@ -1697,7 +1697,7 @@ null
 ],
 [
 "HTTPS://x.com.//-%20./.json",
-"x.com/--.~5983affd31"
+"x.com/card~5983affd31"
 ],
 [
 "HTTPS://x.com.//.well-known/agent-card.json",
@@ -1729,7 +1729,7 @@ null
 ],
 [
 "HTTPS://x.com./:a%FF.json/.well-known/agent.json.json",
-"x.com/-a-.json/.well-known/agent.json~06e5ff77e0"
+"x.com/card~06e5ff77e0"
 ],
 [
 "HTTPS://x.com./=c\t#例:",
@@ -1765,7 +1765,7 @@ null
 ],
 [
 "HTTPS://x.com./😀%20!-",
-"x.com/---~cd64b0210d"
+"x.com/card~cd64b0210d"
 ],
 [
 "HTTPS://x.com.@=.,_.json",
@@ -1813,7 +1813,7 @@ null
 ],
 [
 "HTTPS://x.com/%2B$@&,",
-"x.com/-----~4ed3d7b0bc"
+"x.com/card~4ed3d7b0bc"
 ],
 [
 "HTTPS://x.com/%2B%2F,@/.well-known/agent.json.json",
@@ -1821,7 +1821,7 @@ null
 ],
 [
 "HTTPS://x.com/%2B/.well-known/agent-card.json~%7e.json",
-"x.com/-/.well-known/agent-card.json--~478052b475"
+"x.com/card~478052b475"
 ],
 [
 "HTTPS://x.com/%2BZ%FF0#",
@@ -1833,7 +1833,7 @@ null
 ],
 [
 "HTTPS://x.com/%41",
-"x.com/A~7436eae81c"
+"x.com/card~7436eae81c"
 ],
 [
 "HTTPS://x.com/%41#例A/.json",
@@ -1841,7 +1841,7 @@ null
 ],
 [
 "HTTPS://x.com/%7e😀&%20A@.json",
-"x.com/----A-~49c8104798"
+"x.com/card~49c8104798"
 ],
 [
 "HTTPS://x.com/&:例..\t",
@@ -1925,7 +1925,7 @@ null
 ],
 [
 "HTTPS://x.com/_%FF_(.json",
-"x.com/_-_-~9f16c6703d"
+"x.com/card~9f16c6703d"
 ],
 [
 "HTTPS://x.com/a($?%2BZ",
@@ -1937,7 +1937,7 @@ null
 ],
 [
 "HTTPS://x.com/c😀%2Ba.json",
-"x.com/c-a~798a8e42c7"
+"x.com/card~798a8e42c7"
 ],
 [
 "HTTPS://x.com/~.json",
@@ -1993,7 +1993,7 @@ null
 ],
 [
 "HTTPS://x.com:443/%20a",
-"x.com/-a~8b9f75bbc5"
+"x.com/card~8b9f75bbc5"
 ],
 [
 "HTTPS://x.com:443/%2F?/0",
@@ -2041,7 +2041,7 @@ null
 ],
 [
 "HTTPS://x.com:443/.%7eZbc.json",
-"x.com/.-Zbc~cd8f25cdef"
+"x.com/card~cd8f25cdef"
 ],
 [
 "HTTPS://x.com:443/..'0",
@@ -2057,7 +2057,7 @@ null
 ],
 [
 "HTTPS://x.com:443//.well-known/agent-card.json/.well-known/agent-card.json*b%FF.json",
-"x.com/.well-known/agent-card.json/.well-known/agent-card.json-b-~220ed83a5d"
+"x.com/card~220ed83a5d"
 ],
 [
 "HTTPS://x.com:443//.well-known/agent.json%2B%9$.json",
@@ -2113,7 +2113,7 @@ null
 ],
 [
 "HTTPS://x.com:443/@%7e&A例",
-"x.com/---A-~68820f2793"
+"x.com/card~68820f2793"
 ],
 [
 "HTTPS://x.com:443/@\\.json",
@@ -2177,7 +2177,7 @@ null
 ],
 [
 "HTTPS://x.com:443/é%7e-~é%7e",
-"x.com/------~bf0c5800fc"
+"x.com/card~bf0c5800fc"
 ],
 [
 "HTTPS://x.com:443/éA?.json",
@@ -2561,11 +2561,11 @@ null
 ],
 [
 "HTTPS://xn--fsqu00a.com/%41.//Zbc",
-"xn--fsqu00a.com/A./Zbc~b4cee01112"
+"xn--fsqu00a.com/card~b4cee01112"
 ],
 [
 "HTTPS://xn--fsqu00a.com/%FF'.json",
-"xn--fsqu00a.com/--~c1843dc2f7"
+"xn--fsqu00a.com/card~c1843dc2f7"
 ],
 [
 "HTTPS://xn--fsqu00a.com/%zz'&%2e9",
@@ -2637,7 +2637,7 @@ null
 ],
 [
 "HTTPS://xn--fsqu00a.com//%7e",
-"xn--fsqu00a.com/-~0e65139871"
+"xn--fsqu00a.com/card~0e65139871"
 ],
 [
 "HTTPS://xn--fsqu00a.com//.well-known/agent-card.json.json%2B%2F.json",
@@ -2681,7 +2681,7 @@ null
 ],
 [
 "HTTPS://xn--fsqu00a.com/=;:%7e0",
-"xn--fsqu00a.com/----0~f5bf155ca2"
+"xn--fsqu00a.com/card~f5bf155ca2"
 ],
 [
 "HTTPS://xn--fsqu00a.com/?.json",
@@ -2713,7 +2713,7 @@ null
 ],
 [
 "HTTPS://xn--fsqu00a.com/b%20%20A/.well-known/agent.json例",
-"xn--fsqu00a.com/b-A/.well-known/agent.json-~df63d826fd"
+"xn--fsqu00a.com/card~df63d826fd"
 ],
 [
 "HTTPS://xn--fsqu00a.com/b..json",
@@ -2729,7 +2729,7 @@ null
 ],
 [
 "HTTPS://xn--fsqu00a.com/é/.well-known/agent-card.json%41%20-'.json",
-"xn--fsqu00a.com/-/.well-known/agent-card.jsonA---~f714d97623"
+"xn--fsqu00a.com/card~f714d97623"
 ],
 [
 "HTTPS://xn--fsqu00a.com/é_%2e#.json",
@@ -6965,7 +6965,7 @@ null
 ],
 [
 "https://X.COM/ %20$.json",
-"x.com/--~e1aa6fccc5"
+"x.com/card~e1aa6fccc5"
 ],
 [
 "https://X.COM/ .json",
@@ -6989,7 +6989,7 @@ null
 ],
 [
 "https://X.COM/!%FF",
-"x.com/--~a0d87db330"
+"x.com/card~a0d87db330"
 ],
 [
 "https://X.COM/#/.well-known/agent.json.json",
@@ -7013,11 +7013,11 @@ null
 ],
 [
 "https://X.COM/%20.(😀./,",
-"x.com/-.--./-~0bb63235f6"
+"x.com/card~0bb63235f6"
 ],
 [
 "https://X.COM/%2B/.well-known/agent-card.json",
-"x.com/-/.well-known/agent-card~717a82a8c3"
+"x.com/card~717a82a8c3"
 ],
 [
 "https://X.COM/%2F%FF%41~%20",
@@ -7037,11 +7037,11 @@ null
 ],
 [
 "https://X.COM/%41.json+.",
-"x.com/A.json-.~dbd3c8292c"
+"x.com/card~dbd3c8292c"
 ],
 [
 "https://X.COM/%41😀",
-"x.com/A-~98ff3a3672"
+"x.com/card~98ff3a3672"
 ],
 [
 "https://X.COM/%7e$/.well-known/agent.json~%2B#.json",
@@ -7049,7 +7049,7 @@ null
 ],
 [
 "https://X.COM/%7e,Z",
-"x.com/--Z~d97fad0d24"
+"x.com/card~d97fad0d24"
 ],
 [
 "https://X.COM/%zz*\\#.json",
@@ -7077,7 +7077,7 @@ null
 ],
 [
 "https://X.COM/';;'%2B.json",
-"x.com/-----~f18f089f29"
+"x.com/card~f18f089f29"
 ],
 [
 "https://X.COM/(/.well-known/agent-card.json%2e",
@@ -7093,7 +7093,7 @@ null
 ],
 [
 "https://X.COM/)/.well-known/agent.json99%2B.json",
-"x.com/-/.well-known/agent.json99-~b073ff7912"
+"x.com/card~b073ff7912"
 ],
 [
 "https://X.COM/)😀~%\t*",
@@ -7181,7 +7181,7 @@ null
 ],
 [
 "https://X.COM//%7e.json",
-"x.com/-~53b851f3c6"
+"x.com/card~53b851f3c6"
 ],
 [
 "https://X.COM//.json",
@@ -7245,7 +7245,7 @@ null
 ],
 [
 "https://X.COM/;/.well-known/agent-card.json%0A",
-"x.com/-/.well-known/agent-card.json-~4e6c65add1"
+"x.com/card~4e6c65add1"
 ],
 [
 "https://X.COM/=.%zz.json",
@@ -7325,7 +7325,7 @@ null
 ],
 [
 "https://X.COM/b%FF&%20%2B.json",
-"x.com/b---~4fb0bddf19"
+"x.com/card~4fb0bddf19"
 ],
 [
 "https://X.COM/b)+.json",
@@ -7337,7 +7337,7 @@ null
 ],
 [
 "https://X.COM/c%20.json",
-"x.com/c-~b3fc2d838f"
+"x.com/card~b3fc2d838f"
 ],
 [
 "https://X.COM/~ %2F",
@@ -7349,7 +7349,7 @@ null
 ],
 [
 "https://X.COM/~-%FF%41é.json",
-"x.com/---A-~392c87bf91"
+"x.com/card~392c87bf91"
 ],
 [
 "https://X.COM/é9*).json",
@@ -7469,7 +7469,7 @@ null
 ],
 [
 "https://a.b.example.org/ !%2Bé$:.json",
-"a.b.example.org/-----~4f3dad0c7d"
+"a.b.example.org/card~4f3dad0c7d"
 ],
 [
 "https://a.b.example.org/ _~",
@@ -7509,7 +7509,7 @@ null
 ],
 [
 "https://a.b.example.org/$%20.json",
-"a.b.example.org/--~2f7cb3cc20"
+"a.b.example.org/card~2f7cb3cc20"
 ],
 [
 "https://a.b.example.org/$%2e",
@@ -7525,7 +7525,7 @@ null
 ],
 [
 "https://a.b.example.org/%209&例.json",
-"a.b.example.org/-9--~069eba37ac"
+"a.b.example.org/card~069eba37ac"
 ],
 [
 "https://a.b.example.org/%2F",
@@ -7545,7 +7545,7 @@ null
 ],
 [
 "https://a.b.example.org/%41",
-"a.b.example.org/A~7436eae81c"
+"a.b.example.org/card~7436eae81c"
 ],
 [
 "https://a.b.example.org/%41,%2F@.json",
@@ -7553,23 +7553,23 @@ null
 ],
 [
 "https://a.b.example.org/%41.json",
-"a.b.example.org/A"
+"a.b.example.org/card~e9d773ff35"
 ],
 [
 "https://a.b.example.org/%41=:.json",
-"a.b.example.org/A--~46dd5252ee"
+"a.b.example.org/card~46dd5252ee"
 ],
 [
 "https://a.b.example.org/%7e.json",
-"a.b.example.org/-~f42e768615"
+"a.b.example.org/card~f42e768615"
 ],
 [
 "https://a.b.example.org/%7ec.json",
-"a.b.example.org/-c~4cdc943af4"
+"a.b.example.org/card~4cdc943af4"
 ],
 [
 "https://a.b.example.org/%FF;(..",
-"a.b.example.org/---..~0c4b094be8"
+"a.b.example.org/card~0c4b094be8"
 ],
 [
 "https://a.b.example.org/%a_.json",
@@ -7637,7 +7637,7 @@ null
 ],
 [
 "https://a.b.example.org/)%2B.json",
-"a.b.example.org/--~26d47b54b7"
+"a.b.example.org/card~26d47b54b7"
 ],
 [
 "https://a.b.example.org/*.json",
@@ -7657,7 +7657,7 @@ null
 ],
 [
 "https://a.b.example.org/,%20(.json",
-"a.b.example.org/---~7bdd7c1320"
+"a.b.example.org/card~7bdd7c1320"
 ],
 [
 "https://a.b.example.org/,\\",
@@ -7737,7 +7737,7 @@ null
 ],
 [
 "https://a.b.example.org/9%2B@",
-"a.b.example.org/9--~28dfb0eae7"
+"a.b.example.org/card~28dfb0eae7"
 ],
 [
 "https://a.b.example.org/:;!;b",
@@ -7793,7 +7793,7 @@ null
 ],
 [
 "https://a.b.example.org/A%41_",
-"a.b.example.org/AA_~f8a1a6754e"
+"a.b.example.org/card~f8a1a6754e"
 ],
 [
 "https://a.b.example.org/A- -@Z.json",
@@ -7813,7 +7813,7 @@ null
 ],
 [
 "https://a.b.example.org/_%FFc~%FF",
-"a.b.example.org/_-c--~df725e0f70"
+"a.b.example.org/card~df725e0f70"
 ],
 [
 "https://a.b.example.org/_-é,.json",
@@ -7833,7 +7833,7 @@ null
 ],
 [
 "https://a.b.example.org/a%FF%41/.well-known/agent-card.jsonA",
-"a.b.example.org/a-A/.well-known/agent-card.jsonA~2390ccfc66"
+"a.b.example.org/card~2390ccfc66"
 ],
 [
 "https://a.b.example.org/a'Z.json",
@@ -7849,7 +7849,7 @@ null
 ],
 [
 "https://a.b.example.org/c%FF0.json",
-"a.b.example.org/c-0~734ef346df"
+"a.b.example.org/card~734ef346df"
 ],
 [
 "https://a.b.example.org/c.json",
@@ -7865,15 +7865,15 @@ null
 ],
 [
 "https://a.b.example.org/é%7e",
-"a.b.example.org/--~4a9e64fb1d"
+"a.b.example.org/card~4a9e64fb1d"
 ],
 [
 "https://a.b.example.org/é..%41(b&.json",
-"a.b.example.org/-..A-b-~a930c84382"
+"a.b.example.org/card~a930c84382"
 ],
 [
 "https://a.b.example.org/é@%20%41&",
-"a.b.example.org/---A-~725c419ae1"
+"a.b.example.org/card~725c419ae1"
 ],
 [
 "https://a.b.example.org/例...json0~.json",
@@ -7885,7 +7885,7 @@ null
 ],
 [
 "https://a.b.example.org/😀%20",
-"a.b.example.org/-~03653bee8a"
+"a.b.example.org/card~03653bee8a"
 ],
 [
 "https://a.b.example.org/😀~_.json",
@@ -9077,7 +9077,7 @@ null
 ],
 [
 "https://x.com./ /.well-known/agent-card.json%7eb;.json",
-"x.com/-/.well-known/agent-card.json-b-~85ab818d20"
+"x.com/card~85ab818d20"
 ],
 [
 "https://x.com./!",
@@ -9097,7 +9097,7 @@ null
 ],
 [
 "https://x.com./%20例.json",
-"x.com/-~a9592c9766"
+"x.com/card~a9592c9766"
 ],
 [
 "https://x.com./%20😀%2B\t@c",
@@ -9105,7 +9105,7 @@ null
 ],
 [
 "https://x.com./%2B/.well-known/agent-card.json",
-"x.com/-/.well-known/agent-card~717a82a8c3"
+"x.com/card~717a82a8c3"
 ],
 [
 "https://x.com./%2F !.json",
@@ -9141,7 +9141,7 @@ null
 ],
 [
 "https://x.com./%41.json",
-"x.com/A"
+"x.com/card~e9d773ff35"
 ],
 [
 "https://x.com./%41@%zz+)c",
@@ -9153,15 +9153,15 @@ null
 ],
 [
 "https://x.com./%7e%20~'.json",
-"x.com/----~01f402d77f"
+"x.com/card~01f402d77f"
 ],
 [
 "https://x.com./%7e.json",
-"x.com/-~f42e768615"
+"x.com/card~f42e768615"
 ],
 [
 "https://x.com./%7e/.json",
-"x.com/-~d0c99ea99e"
+"x.com/card~d0c99ea99e"
 ],
 [
 "https://x.com./%7e\\!.json",
@@ -9173,11 +9173,11 @@ null
 ],
 [
 "https://x.com./%FF%2B*-.json.json",
-"x.com/---.json~1b01903ebb"
+"x.com/card~1b01903ebb"
 ],
 [
 "https://x.com./%FF.json",
-"x.com/-~2cee4a3111"
+"x.com/card~2cee4a3111"
 ],
 [
 "https://x.com./%zz%2Fc.json.json",
@@ -9213,7 +9213,7 @@ null
 ],
 [
 "https://x.com./(/%20",
-"x.com/-/-~e5cc4ea12e"
+"x.com/card~e5cc4ea12e"
 ],
 [
 "https://x.com./(Z@9+",
@@ -9293,7 +9293,7 @@ null
 ],
 [
 "https://x.com./.json$9%7e.json",
-"x.com/.json-9-~a20e0aada9"
+"x.com/card~a20e0aada9"
 ],
 [
 "https://x.com.//",
@@ -9309,7 +9309,7 @@ null
 ],
 [
 "https://x.com.//.well-known/agent.json'%2B@0.json",
-"x.com/.well-known/agent.json---0~a58868b3de"
+"x.com/card~a58868b3de"
 ],
 [
 "https://x.com.//.well-known/agent.json'...json",
@@ -9377,7 +9377,7 @@ null
 ],
 [
 "https://x.com./@),,%FF.json",
-"x.com/-----~90e65eac57"
+"x.com/card~90e65eac57"
 ],
 [
 "https://x.com./@\\%41",
@@ -9413,7 +9413,7 @@ null
 ],
 [
 "https://x.com./b%2B/.json",
-"x.com/b-~c55402152b"
+"x.com/card~c55402152b"
 ],
 [
 "https://x.com./baaé..json",
@@ -9445,7 +9445,7 @@ null
 ],
 [
 "https://x.com./~;%FF;*.json",
-"x.com/-----~1d1d58c5b3"
+"x.com/card~1d1d58c5b3"
 ],
 [
 "https://x.com./例%FF%20\t/.well-known/agent.json.json",
@@ -9573,19 +9573,19 @@ null
 ],
 [
 "https://x.com/%20&)",
-"x.com/---~5b78d54919"
+"x.com/card~5b78d54919"
 ],
 [
 "https://x.com/%20.json",
-"x.com/-~cab4108fdc"
+"x.com/card~cab4108fdc"
 ],
 [
 "https://x.com/%20/:.json",
-"x.com/-/-~c498f2eae6"
+"x.com/card~c498f2eae6"
 ],
 [
 "https://x.com/%2B:/.well-known/agent-card.json%FF.json",
-"x.com/--/.well-known/agent-card.json-~42cd164fe4"
+"x.com/card~42cd164fe4"
 ],
 [
 "https://x.com/%2F",
@@ -9601,19 +9601,19 @@ null
 ],
 [
 "https://x.com/%41",
-"x.com/A~7436eae81c"
+"x.com/card~7436eae81c"
 ],
 [
 "https://x.com/%41*%41😀.json",
-"x.com/A-A-~a351095d12"
+"x.com/card~a351095d12"
 ],
 [
 "https://x.com/%41~..,././",
-"x.com/A-..-.~1addafccdc"
+"x.com/card~1addafccdc"
 ],
 [
 "https://x.com/%FF.json",
-"x.com/-~2cee4a3111"
+"x.com/card~2cee4a3111"
 ],
 [
 "https://x.com/%zz#",
@@ -9633,11 +9633,11 @@ null
 ],
 [
 "https://x.com/)/9%FF_@.json",
-"x.com/-/9-_-~625e490cf0"
+"x.com/card~625e490cf0"
 ],
 [
 "https://x.com/)0%41😀.-",
-"x.com/-0A-.-~a4c323875d"
+"x.com/card~a4c323875d"
 ],
 [
 "https://x.com/* %2e@.json",
@@ -9657,11 +9657,11 @@ null
 ],
 [
 "https://x.com/*例%41%41.json",
-"x.com/--AA~28e8cb1eef"
+"x.com/card~28e8cb1eef"
 ],
 [
 "https://x.com/+&%41",
-"x.com/--A~0e469c2cad"
+"x.com/card~0e469c2cad"
 ],
 [
 "https://x.com/+\\!",
@@ -9677,7 +9677,7 @@ null
 ],
 [
 "https://x.com/-%7e+$@",
-"x.com/-----~767e725b64"
+"x.com/card~767e725b64"
 ],
 [
 "https://x.com/-.json",
@@ -9737,7 +9737,7 @@ null
 ],
 [
 "https://x.com//.well-known/agent.json%20-.json",
-"x.com/.well-known/agent.json--~31fbaab2dd"
+"x.com/card~31fbaab2dd"
 ],
 [
 "https://x.com//.well-known/agent.json.json.json",
@@ -9801,7 +9801,7 @@ null
 ],
 [
 "https://x.com/A%7e",
-"x.com/A-~fe297639bf"
+"x.com/card~fe297639bf"
 ],
 [
 "https://x.com/A;\t0/.well-known/agent.json",
@@ -9821,7 +9821,7 @@ null
 ],
 [
 "https://x.com/Z%41/~é.json",
-"x.com/ZA/--~7e0869ab12"
+"x.com/card~7e0869ab12"
 ],
 [
 "https://x.com/Z.json",
@@ -9985,11 +9985,11 @@ null
 ],
 [
 "https://x.com:443/ %7e!😀:%7e.json",
-"x.com/------~0b3166c232"
+"x.com/card~0b3166c232"
 ],
 [
 "https://x.com:443/!%41",
-"x.com/-A~9460cd5b6e"
+"x.com/card~9460cd5b6e"
 ],
 [
 "https://x.com:443/#%7e=@\t.json",
@@ -10013,11 +10013,11 @@ null
 ],
 [
 "https://x.com:443/%20*~/-+.json",
-"x.com/---/--~2752d048e4"
+"x.com/card~2752d048e4"
 ],
 [
 "https://x.com:443/%20.json",
-"x.com/-~cab4108fdc"
+"x.com/card~cab4108fdc"
 ],
 [
 "https://x.com:443/%209%7e\\",
@@ -10025,15 +10025,15 @@ null
 ],
 [
 "https://x.com:443/%20:0例.json",
-"x.com/--0-~9de9208ace"
+"x.com/card~9de9208ace"
 ],
 [
 "https://x.com:443/%20A*/.well-known/agent.json",
-"x.com/-A-/.well-known/agent~1bc20239b4"
+"x.com/card~1bc20239b4"
 ],
 [
 "https://x.com:443/%20c",
-"x.com/-c~640c87fcb5"
+"x.com/card~640c87fcb5"
 ],
 [
 "https://x.com:443/%2F&:0/.well-known/agent.json",
@@ -10053,7 +10053,7 @@ null
 ],
 [
 "https://x.com:443/%41!((.json",
-"x.com/A---~d21b266ad9"
+"x.com/card~d21b266ad9"
 ],
 [
 "https://x.com:443/%41é/.well-known/agent.json;0\\",
@@ -10061,7 +10061,7 @@ null
 ],
 [
 "https://x.com:443/%7e",
-"x.com/-~4af935f720"
+"x.com/card~4af935f720"
 ],
 [
 "https://x.com:443/%7e ?b$'",
@@ -10069,23 +10069,23 @@ null
 ],
 [
 "https://x.com:443/%7e%FF.😀.",
-"x.com/--.-.~9a3b2cd2ba"
+"x.com/card~9a3b2cd2ba"
 ],
 [
 "https://x.com:443/%7e,=/.well-known/agent-card.json/+.json",
-"x.com/---/.well-known/agent-card.json/-~6ee17d38fd"
+"x.com/card~6ee17d38fd"
 ],
 [
 "https://x.com:443/%7e.json",
-"x.com/-~f42e768615"
+"x.com/card~f42e768615"
 ],
 [
 "https://x.com:443/%7ec/.well-known/agent-card.json;;-",
-"x.com/-c/.well-known/agent-card.json---~8c8833184c"
+"x.com/card~8c8833184c"
 ],
 [
 "https://x.com:443/%FF",
-"x.com/-~30acfa5d47"
+"x.com/card~30acfa5d47"
 ],
 [
 "https://x.com:443/%zz$.json",
@@ -10129,7 +10129,7 @@ null
 ],
 [
 "https://x.com:443/(%41a",
-"x.com/-Aa~1fb756ea43"
+"x.com/card~1fb756ea43"
 ],
 [
 "https://x.com:443/(/.well-known/agent-card.json.json@Z.",
@@ -10149,7 +10149,7 @@ null
 ],
 [
 "https://x.com:443/,=%7e./😀.json",
-"x.com/---./-~2e9839cc99"
+"x.com/card~2e9839cc99"
 ],
 [
 "https://x.com:443/-(%2e&",
@@ -10181,7 +10181,7 @@ null
 ],
 [
 "https://x.com:443/..)%41./.json",
-"x.com/..-A.~37439093de"
+"x.com/card~37439093de"
 ],
 [
 "https://x.com:443/...json",
@@ -10217,7 +10217,7 @@ null
 ],
 [
 "https://x.com:443/.well-known/agent-card.json%2BZ;/.well-known/agent.json:",
-"x.com/.well-known/agent-card.json-Z-/.well-known/agent.json-~e76199f8d3"
+"x.com/card~e76199f8d3"
 ],
 [
 "https://x.com:443//.well-known/agent-card.json",
@@ -10245,7 +10245,7 @@ null
 ],
 [
 "https://x.com:443/09%20例A.json.json",
-"x.com/09-A.json~696dc3089d"
+"x.com/card~696dc3089d"
 ],
 [
 "https://x.com:443/0a9./~",
@@ -10261,7 +10261,7 @@ null
 ],
 [
 "https://x.com:443/9%FF.json).json",
-"x.com/9-.json-~8c647ed91f"
+"x.com/card~8c647ed91f"
 ],
 [
 "https://x.com:443/9例.json",
@@ -10301,7 +10301,7 @@ null
 ],
 [
 "https://x.com:443/@Z😀..%FF",
-"x.com/-Z-..-~a2d3dedfc1"
+"x.com/card~a2d3dedfc1"
 ],
 [
 "https://x.com:443/A",
@@ -10309,7 +10309,7 @@ null
 ],
 [
 "https://x.com:443/A%20~",
-"x.com/A--~b33bd9dc47"
+"x.com/card~b33bd9dc47"
 ],
 [
 "https://x.com:443/Z%2e0.....json",
@@ -10317,7 +10317,7 @@ null
 ],
 [
 "https://x.com:443/Z%41",
-"x.com/ZA~e44e5c9e7c"
+"x.com/card~e44e5c9e7c"
 ],
 [
 "https://x.com:443/Z.json.json",
@@ -10349,7 +10349,7 @@ null
 ],
 [
 "https://x.com:443/a%7e%FF",
-"x.com/a--~4ef4068239"
+"x.com/card~4ef4068239"
 ],
 [
 "https://x.com:443/a%zz",
@@ -11069,7 +11069,7 @@ null
 ],
 [
 "https://xn--fsqu00a.com/!%41.json",
-"xn--fsqu00a.com/-A~c3c0238152"
+"xn--fsqu00a.com/card~c3c0238152"
 ],
 [
 "https://xn--fsqu00a.com/!.~,",
@@ -11097,15 +11097,15 @@ null
 ],
 [
 "https://xn--fsqu00a.com/%20:/.well-known/agent.json",
-"xn--fsqu00a.com/--/.well-known/agent~074527dabb"
+"xn--fsqu00a.com/card~074527dabb"
 ],
 [
 "https://xn--fsqu00a.com/%2B=",
-"xn--fsqu00a.com/--~59238febf7"
+"xn--fsqu00a.com/card~59238febf7"
 ],
 [
 "https://xn--fsqu00a.com/%2B例=*.json",
-"xn--fsqu00a.com/---~e1e1ffa579"
+"xn--fsqu00a.com/card~e1e1ffa579"
 ],
 [
 "https://xn--fsqu00a.com/%2e0/",
@@ -11113,11 +11113,11 @@ null
 ],
 [
 "https://xn--fsqu00a.com/%41,(%2B .json",
-"xn--fsqu00a.com/A---~cf73d08271"
+"xn--fsqu00a.com/card~cf73d08271"
 ],
 [
 "https://xn--fsqu00a.com/%7e0-)/.well-known/agent.json.json",
-"xn--fsqu00a.com/-0--/.well-known/agent.json~43c84385d0"
+"xn--fsqu00a.com/card~43c84385d0"
 ],
 [
 "https://xn--fsqu00a.com/%7e::*%2F\\",
@@ -11125,11 +11125,11 @@ null
 ],
 [
 "https://xn--fsqu00a.com/%7eéc",
-"xn--fsqu00a.com/--c~dc46c490ce"
+"xn--fsqu00a.com/card~dc46c490ce"
 ],
 [
 "https://xn--fsqu00a.com/%FF",
-"xn--fsqu00a.com/-~30acfa5d47"
+"xn--fsqu00a.com/card~30acfa5d47"
 ],
 [
 "https://xn--fsqu00a.com/%FF\t例",
@@ -11141,7 +11141,7 @@ null
 ],
 [
 "https://xn--fsqu00a.com/%FFé",
-"xn--fsqu00a.com/-~62a198d8e3"
+"xn--fsqu00a.com/card~62a198d8e3"
 ],
 [
 "https://xn--fsqu00a.com/%zz?.json",
@@ -11177,7 +11177,7 @@ null
 ],
 [
 "https://xn--fsqu00a.com/(.json'%20/.well-known/agent-card.json,.json",
-"xn--fsqu00a.com/-.json--/.well-known/agent-card.json-~4cf6b5f1dc"
+"xn--fsqu00a.com/card~4cf6b5f1dc"
 ],
 [
 "https://xn--fsqu00a.com/(?",
@@ -11205,7 +11205,7 @@ null
 ],
 [
 "https://xn--fsqu00a.com/-%20$./%7e.json",
-"xn--fsqu00a.com/---./-~e40077e506"
+"xn--fsqu00a.com/card~e40077e506"
 ],
 [
 "https://xn--fsqu00a.com/-/:\t /.well-known/agent-card.json.json",
@@ -11217,7 +11217,7 @@ null
 ],
 [
 "https://xn--fsqu00a.com/-b-%41%7e.json",
-"xn--fsqu00a.com/-b-A-~f7542eddb2"
+"xn--fsqu00a.com/card~f7542eddb2"
 ],
 [
 "https://xn--fsqu00a.com/-é.json",
@@ -11245,7 +11245,7 @@ null
 ],
 [
 "https://xn--fsqu00a.com/.json %FF",
-"xn--fsqu00a.com/.json-~a906923146"
+"xn--fsqu00a.com/card~a906923146"
 ],
 [
 "https://xn--fsqu00a.com/.json..例%2e$\t.json",
@@ -11321,7 +11321,7 @@ null
 ],
 [
 "https://xn--fsqu00a.com/@/%20;.json",
-"xn--fsqu00a.com/-/--~af7ecdf310"
+"xn--fsqu00a.com/card~af7ecdf310"
 ],
 [
 "https://xn--fsqu00a.com/A:%20(#-",
@@ -11349,7 +11349,7 @@ null
 ],
 [
 "https://xn--fsqu00a.com/Z_%20().json",
-"xn--fsqu00a.com/Z_---~bbb00f0196"
+"xn--fsqu00a.com/card~bbb00f0196"
 ],
 [
 "https://xn--fsqu00a.com/a\t+.json",
@@ -11357,7 +11357,7 @@ null
 ],
 [
 "https://xn--fsqu00a.com/a(%20.json",
-"xn--fsqu00a.com/a--~81f6b85e80"
+"xn--fsqu00a.com/card~81f6b85e80"
 ],
 [
 "https://xn--fsqu00a.com/b",
@@ -11385,7 +11385,7 @@ null
 ],
 [
 "https://xn--fsqu00a.com/~!0%2B.json",
-"xn--fsqu00a.com/--0-~123c061e70"
+"xn--fsqu00a.com/card~123c061e70"
 ],
 [
 "https://xn--fsqu00a.com/~%zz.json",
@@ -11401,7 +11401,7 @@ null
 ],
 [
 "https://xn--fsqu00a.com/é%20.json",
-"xn--fsqu00a.com/-~af65e06097"
+"xn--fsqu00a.com/card~af65e06097"
 ],
 [
 "https://xn--fsqu00a.com/é&/.well-known/agent.json.json",
@@ -11409,7 +11409,7 @@ null
 ],
 [
 "https://xn--fsqu00a.com/é/.well-known/agent-card.json.json%41😀(.json",
-"xn--fsqu00a.com/-/.well-known/agent-card.json.jsonA--~454e13004a"
+"xn--fsqu00a.com/card~454e13004a"
 ],
 [
 "https://xn--fsqu00a.com/é/.well-known/agent.json; @\t.json",

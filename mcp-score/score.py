@@ -16,6 +16,9 @@ A number is published only when coverage >= 80%.
 import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
+import os as _os, sys as _sys
+_sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "agents"))
+import reach as R  # noqa: E402  an address that could carry a secret is never published
 
 RULES_VERSION = "1.1"
 # Words that never appear in anything we publish (pages, cards, badges, tips); tests and the audit check it.
@@ -332,13 +335,13 @@ def evaluate(entry, sig, now=None):
     tips.sort(key=lambda t: -t["gain"])
     return {
         "name": name, "title": s.get("title") or (name if name.split("/")[-1].lower() in ("mcp", "server", "mcp-server", "remote") else None), "description": s.get("description"), "version": s.get("version"),
-        "websiteUrl": s.get("websiteUrl"), "repository": repo_url, "subfolder": (s.get("repository") or {}).get("subfolder"),
+        "websiteUrl": R.hide_all(s.get("websiteUrl")), "repository": repo_url, "subfolder": (s.get("repository") or {}).get("subfolder"),
         "kind": "remote" if remote_only else ("package" if s.get("packages") or (listed and any(p.get("exists") is True for p in pkgs)) else "other"),
         "packages": [{"type": p.get("registryType"), "id": p.get("identifier")} for p in s.get("packages") or []]
                     or [{"type": p.get("type"), "id": p.get("identifier")} for p in (pkgs if listed else []) if p.get("exists") is True],
         "listed_in": [dict(x) for x in listed.get("sources") or []] if listed else None,
-        "remotes": [r.get("url") for r in remotes],
-        "status": st, "evidence": ev, "score": score if published else None, "raw_score": score,
+        "remotes": [R.hide_all(r.get("url")) for r in remotes],
+        "status": st, "evidence": {k: R.hide_all(v) for k, v in ev.items()}, "score": score if published else None, "raw_score": score,
         "coverage": round(coverage, 3), "pending": round(100 * (applicable - done) / applicable) if applicable else 0, "capped": capped, "passed": passed, "total": total, "tips": tips,
         "claim": False, "early_claim": False,
         "stars": gh.get("stars") if gh else None,

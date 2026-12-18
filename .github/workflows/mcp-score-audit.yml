@@ -19,7 +19,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install
-        run: pip install -q pillow fonttools brotli numpy
+        run: pip install -q pillow fonttools brotli numpy rfc8785==0.1.4
       - name: Fresh scan of a random pool
         working-directory: mcp-score
         env:

@@ -1,0 +1,112 @@
+"""Which contact addresses may be shown (agents/reach.py); mcp-server/src/reach.ts checks the same cases."""
+import json, os, random, sys, unittest
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, os.path.join(HERE, ".."))
+import reach as R  # noqa: E402
+
+FIXED = [
+    ("https://agent.example.com/a2a", None),
+    ("https://agent.example.com/a2a/v1", None),
+    ("https://keymaster.example.com/signals", None),
+    ("https://x.com/rpc", None),
+    ("http://x.com/a2a", "invalid"),
+    ("https://1.2.3.4/a2a", "invalid"),
+    ("https://x.com:8443/a2a", "invalid"),
+    ("https://x.com:443/a2a", None),
+    ("https://x.com/a b", "invalid"),
+    ("https://例子.com/a", "invalid"),
+    ("https://x.com/a?token=1", "unsafe"),
+    ("https://x.com/a#frag", "unsafe"),
+    ("https://u:p@x.com/a", "unsafe"),
+    ("https://x.com/%68ooks/1", "unsafe"),
+    ("https://x.com/api/token/run", "unsafe"),
+    ("https://x.com/token-risk/run", "unsafe"),
+    ("https://x.com/connect/SECRET123abcXYZ456", "unsafe"),
+    ("https://x.com/abcdefghijklmnopq", "unsafe"),
+    ("https://x.com/abc123def456", "unsafe"),
+    ("https://x.com/abc123", None),
+    ("https://x.com/" + "a" * 25, "unsafe"),
+    ("https://x.com/eyJhbGciOiJIUzI1NiJ9.eyJzdWIi.abc", "unsafe"),
+    ("https://hooks.slack.com/services/T0/B0/x", "unsafe"),
+    ("https://discord.com/api/webhooks/1/x", "unsafe"),
+    ("https://discord.com/app", None),
+    ("https://hooks.zapier.com/x", "unsafe"),
+    ("https://a.webhook.office.com/x", "unsafe"),
+    ("https://x.com/" + "a/" * 260, "unsafe"),
+    ("https://1.2.3.4/token/x", "unsafe"),
+    ("https://x.com/a b/secret", "unsafe"),
+    ("https://x.com/例/abc", "invalid"),
+]
+PARTS = ["a2a", "rpc", "v1", "api", "token", "Key", "sig", "hooks", "abc123def456", "abcdefghijklmnop", "x" * 25,
+         "%41", "a b", "é", "", ".", "..", "agent-card.json", "?q=1", "#f", "@", ":8443", "\\", "keymaster", "signals"]
+HOSTS = ["x.com", "X.COM", "x.com.", "1.2.3.4", "u@x.com", "x.com:443", "x.com:80", "hooks.slack.com", "discord.com",
+         "hooks.zapier.com", "t.webhook.office.com", "例子.com", "localhost"]
+
+
+def random_urls(n, seed=11):
+    rnd = random.Random(seed)
+    out = set()
+    while len(out) < n:
+        path = "/".join(rnd.choice(PARTS) for _ in range(rnd.randint(0, 4)))
+        out.add(rnd.choice(["https://", "HTTPS://", "http://", ""]) + rnd.choice(HOSTS) + rnd.choice(["/", ""]) + path)
+    return sorted(out)
+
+
+class Reach(unittest.TestCase):
+    def test_fixed(self):
+        for u, want in FIXED:
+            self.assertEqual(R.unsafe_reason(u), want, u)
+
+    def test_vectors_file_is_current(self):
+        want = [[u, R.unsafe_reason(u)] for u, _ in FIXED] + [[u, R.unsafe_reason(u)] for u in random_urls(2000)]
+        path = os.path.join(HERE, "reach_vectors.json")
+        if os.environ.get("WRITE_VECTORS"):
+            json.dump(want, open(path, "w", encoding="utf-8"), ensure_ascii=False, indent=0)
+        self.assertEqual(json.load(open(path, encoding="utf-8")), want)
+
+    def test_hide_is_idempotent_and_keeps_safe(self):
+        for u in random_urls(2000):
+            h = R.hide(u)
+            self.assertEqual(R.hide(h), h)
+            probe = "https://" + u[7:] if u[:7].lower() == "http://" else u
+            if R.unsafe_reason(probe) != "unsafe":
+                self.assertEqual(h, u)
+            else:
+                self.assertRegex(h, R.HIDDEN_RE)
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class HistoryCompat(unittest.TestCase):
+    """Records written before addresses were hidden and interfaces were kept compare cleanly with today's."""
+    def setUp(self):
+        sys.path.insert(1, os.path.join(HERE, "..", "..", "mcp-score"))
+        import agent_history as AH
+        self.AH = AH
+
+    def test_old_raw_secret_endpoint_is_not_a_change(self):
+        raw = "https://hooks.slack.com/services/T0/B0/x"
+        old = {"url": "https://a.com/.well-known/agent-card.json", "endpoints": [raw]}
+        new = {"url": "https://a.com/.well-known/agent-card.json", "endpoints": [R.hide(raw)], "interfaces": [[R.hide(raw), "JSONRPC", None, None]]}
+        self.assertEqual(self.AH.diff({"a.com": old}, {"a.com": new}, "2026-12-18"), [])
+
+    def test_interface_change_at_same_address_is_an_endpoint_change(self):
+        u = "https://a.com/a2a"
+        old = {"url": "https://a.com/c.json", "endpoints": [u], "interfaces": [[u, "JSONRPC", "1.0", None]]}
+        new = {"url": "https://a.com/c.json", "endpoints": [u], "interfaces": [[u, "GRPC", "1.0", None]]}
+        ev = self.AH.diff({"a": old}, {"a": new}, "2026-12-18")
+        self.assertEqual([e["type"] for e in ev], ["endpoints_changed"])
+
+    def test_old_record_without_interfaces_compares_by_address(self):
+        u = "https://a.com/a2a"
+        old = {"url": "https://a.com/c.json", "endpoints": [u]}
+        new = {"url": "https://a.com/c.json", "endpoints": [u], "interfaces": [[u, "GRPC", "1.0", None]]}
+        self.assertEqual(self.AH.diff({"a": old}, {"a": new}, "2026-12-18"), [])
+
+    def test_old_raw_card_url_is_the_same_card(self):
+        raw = "https://a.com/connect/SECRET123abcXYZ456/card.json"
+        self.assertFalse(self.AH.other_url(raw, R.hide(raw)))
+        self.assertTrue(self.AH.other_url(raw, "https://a.com/other.json"))

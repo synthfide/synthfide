@@ -17,9 +17,39 @@ import history as H  # noqa: E402  hash chain, gz helpers, verifier
 import claims as C  # noqa: E402
 import agent_score as S  # noqa: E402
 import agent_card as A  # noqa: E402
+import reach as R  # noqa: E402
 
 MIN_KEPT = 0.5
 TRACKED = ("url", "name", "provider", "endpoints", "signing_keys", "payees", "domain_claim")
+CARRIED = TRACKED + ("interfaces",)  # last determined values kept in "known"; interfaces count as endpoints
+
+
+def last_value(rec, k):
+    """A record's value for k, or the last determined one it carries."""
+    return rec.get(k) if rec.get(k) is not None else (rec.get("known") or {}).get(k)
+
+
+def other_url(a, b):
+    """True when two card URLs differ. Compared as shown (R.hide), so a record written before addresses were
+    hidden matches today's record of the same card."""
+    return bool(a and b and R.hide(a) != R.hide(b))
+
+
+def change(k, p, c):
+    """(old, new) when tracked field k differs between records p and c, else None. Addresses are compared as
+    shown; endpoints are compared by full interface (address, protocol, version, tenant) when both records
+    have them, and by address alone against a record written before interfaces were kept."""
+    a, b = last_value(p, k), last_value(c, k)
+    if a is None or b is None:
+        return None
+    if k == "url":
+        return (a, b) if other_url(a, b) else None
+    if k == "endpoints":
+        a, b = sorted(set(R.hide_all(a))), sorted(set(R.hide_all(b)))
+        ia, ib = last_value(p, "interfaces"), last_value(c, "interfaces")
+        if ia is not None and ib is not None and ia != ib:
+            return (a, b) if a != b else (ia, ib)
+    return (a, b) if a != b else None
 
 
 def snapshot(signals, registrable=C.registrable, failed=None):
@@ -34,7 +64,7 @@ def snapshot(signals, registrable=C.registrable, failed=None):
             if failed is not None:
                 failed.append(s["id"])
             continue
-        rec.update(rules=S.RULES_VERSION, score=ev["score"], status=ev["status"], target=s.get("target"),
+        rec.update(rules=S.RULES_VERSION, score=ev["score"], status=ev["status"], target=R.hide_all(s.get("target")),
                    reachable=s.get("reachable"), checked_at=s.get("checked_at"), attempted_at=s.get("attempted_at"))
         out[s["id"]] = rec
     return out
@@ -72,14 +102,13 @@ def diff(prev, cur, date, gone=None):
                 ev.append({"date": date, "agent": n, "type": "first_seen"})
                 continue
         changed = False
-        if p.get("url") and c.get("url") and p["url"] != c["url"]:
-            ev.append({"date": date, "agent": n, "type": "url_changed", "from": p["url"], "to": c["url"]})
+        if other_url(p.get("url"), c.get("url")):
+            ev.append({"date": date, "agent": n, "type": "url_changed", "from": R.hide(p["url"]), "to": R.hide(c["url"])})
             continue  # another card under this id: compared with nothing older, its continuity starts today
-        known = p.get("known") or {}
         for k in TRACKED:
-            a, b = (p.get(k) if p.get(k) is not None else known.get(k)), c.get(k)
-            if a is not None and b is not None and a != b:
-                ev.append({"date": date, "agent": n, "type": f"{k}_changed", "from": a, "to": b})
+            d = change(k, p, dict(c, known={}))
+            if d:
+                ev.append({"date": date, "agent": n, "type": f"{k}_changed", "from": d[0], "to": d[1]})
                 changed = True
         if p.get("card_sha256") and p.get("card_sha256") != c.get("card_sha256") and not changed:
             ev.append({"date": date, "agent": n, "type": "card_changed"})
@@ -87,7 +116,7 @@ def diff(prev, cur, date, gone=None):
             ev.append({"date": date, "agent": n, "type": "reachable" if c["reachable"] else "unreachable"})
     for n, p in sorted(prev.items()):
         if n not in cur:
-            ev.append({"date": date, "agent": n, "type": "card_removed", "last": {k: p.get(k) if p.get(k) is not None else (p.get("known") or {}).get(k) for k in TRACKED}})
+            ev.append({"date": date, "agent": n, "type": "card_removed", "last": {k: last_value(p, k) for k in CARRIED}})
     return ev
 
 
@@ -114,11 +143,11 @@ def removal_evidence(signals, rec):
         at = s["attempted_at"]
         # two misses in a row: the first came after the last reading and no later than the last recorded attempt
         # (an attempt recorded after it, with any answer, would sit between the two misses)
-        if s.get("gone_url") == url and not s.get("card") and s.get("status") == 404 and \
+        if not other_url(s.get("gone_url"), url) and s.get("gone_url") and not s.get("card") and s.get("status") == 404 and \
                 _utc(s.get("first_miss_at")) and read < s["first_miss_at"] < at and last <= s["first_miss_at"]:
             return True
-        if rec.get("target") and s.get("target") == rec["target"] and s.get("reachable") is True and \
-                _utc(s.get("checked_at")) and s["checked_at"] > last and _card_url(s.get("url")) and s["url"] != url and \
+        if rec.get("target") and isinstance(s.get("target"), str) and R.hide(s["target"]) == R.hide(rec["target"]) and s.get("reachable") is True and \
+                _utc(s.get("checked_at")) and s["checked_at"] > last and _card_url(s.get("url")) and other_url(s["url"], url) and \
                 isinstance(s.get("card"), dict) and A.card_problem(s["card"]) is None:
             return True  # another card read successfully after this one's last reading
     return False
@@ -165,13 +194,13 @@ def update(hdir, signals, date=None, registrable=C.registrable):
     tried = {}  # targets checked today without a card (any answer): their last attempt, read from the signals
     for s in signals.values():
         if isinstance(s, dict) and not s.get("card") and isinstance(s.get("target"), str) and _utc(s.get("attempted_at")):
-            tried[s["target"]] = max(tried.get(s["target"], ""), s["attempted_at"])
+            tried[R.hide(s["target"])] = max(tried.get(R.hide(s["target"]), ""), s["attempted_at"])
     for n in set(prev) - set(cur) - set(removed):  # no reading today shows it gone: kept as it was
         cur[n] = prev[n]
     for n in sorted(cur):  # any target of this card checked today without a card, after its last reading and
         c = cur[n]  # its last attempt, is recorded as the newest attempt (whichever record was kept for the id)
         p = prev.get(n) or {}  # a target is a host or, for a seed, the card URL itself
-        t = max((tried.get(x, "") for x in {c.get("target"), p.get("target"), c.get("url"), p.get("url")} if isinstance(x, str)), default="")
+        t = max((tried.get(R.hide(x), "") for x in {c.get("target"), p.get("target"), c.get("url"), p.get("url")} if isinstance(x, str)), default="")
         if t and t > (c.get("attempted_at") or "") and t > (c.get("checked_at") or ""):
             cur[n] = dict(c, attempted_at=t, reachable=False)
     if len(removed) > 5 and len(prev) - len(removed) < len(prev) * MIN_KEPT:
@@ -180,10 +209,9 @@ def update(hdir, signals, date=None, registrable=C.registrable):
     gone = removed_ids(hdir)
     for n, c in cur.items():  # remember the last value that was determined, so unknown-then-new is still a change
         p = prev.get(n) or gone.get(n) or {}
-        if p.get("url") and c.get("url") and p["url"] != c["url"]:
+        if other_url(p.get("url"), c.get("url")):
             p = {}  # another card under this id: nothing is carried over from the old one
-        kn = {k: (c[k] if c.get(k) is not None else (p.get(k) if p.get(k) is not None else (p.get("known") or {}).get(k)))
-              for k in TRACKED}
+        kn = {k: (c[k] if c.get(k) is not None else last_value(p, k)) for k in CARRIED}
         c["known"] = {k: v for k, v in kn.items() if v is not None}
     return H.commit(hdir, date, S.RULES_VERSION, cur, diff(prev, cur, date, gone), last)
 
