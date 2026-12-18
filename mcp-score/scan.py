@@ -463,9 +463,9 @@ def pypi_signals(name, version):
             if c.startswith("License ::"):
                 lic = c.split("::")[-1].strip()
     files = rel.get(version) if version in rel else None
-    wheel = None if files is None else any(f.get("packagetype") == "bdist_wheel" for f in files if isinstance(f, dict))
+    kinds = sorted({f.get("packagetype") for f in files if isinstance(f, dict) and isinstance(f.get("packagetype"), str)}) if isinstance(files, list) else None
     return {"exists": True, "version_found": version in rel, "versions": len(rel), "license": lic,
-            "repository": urls, "last_release": last, "wheel": wheel}
+            "repository": urls, "last_release": last, "dists": kinds}
 
 
 def ghcr_signals(ident):

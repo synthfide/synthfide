@@ -306,12 +306,12 @@ def _event(e):
         return T(f"{names[t][0]}: {f} → {to}", f"{names[t][1]}：{f} → {to}")
     via, vid = escape(str(e.get("via") or "")), escape(str(e.get("id") or ""))
     if t == "osv_record_listed":
-        return T(f"{via}: OSV record {vid} first found", f"{via}：首次查到 OSV 记录 {vid}")
+        return T(f"{via}: OSV returned record {vid} (not the day before)", f"{via}：OSV 本次新返回记录 {vid}（前一天没有）")
     if t == "osv_record_unlisted":
-        return T(f"{via}: OSV record {vid} no longer found (reason not confirmed)", f"{via}：已查不到 OSV 记录 {vid}（原因未确认）")
+        return T(f"{via}: OSV no longer returns record {vid} (reason not confirmed)", f"{via}：OSV 本次不再返回记录 {vid}（原因未确认）")
     if t == "osv_fix_listed":
         fx = escape(", ".join(str(x) for x in e.get("fixed_in") or []))
-        return T(f"{via}: a fix for {vid} first listed ({fx})", f"{via}：首次查到 {vid} 的修复版本（{fx}）")
+        return T(f"{via}: the fix listed for {vid} changed ({fx})", f"{via}：{vid} 列出的修复版本有变化（{fx}）")
     if t == "install_scripts_changed":
         return T(f"{via}: install-script declaration changed", f"{via}：安装脚本声明有变化")
     return ""

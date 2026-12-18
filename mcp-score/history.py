@@ -44,7 +44,7 @@ def record(entry, sig, now=None, osv=None):
         "owner": gh.get("owner"),
         "registry_status": meta.get("status"),
         "checked_at": (sig or {}).get("checked_at"),
-        **({"before": before(entry, sig, osv)} if osv is not None else {}),
+        "before": before(entry, sig, osv),
     }
 
 
@@ -53,8 +53,9 @@ def _via(v):
 
 
 def before(entry, sig, osv):
-    """Per way to install: the OSV records read for that exact version (id -> fix versions, or None when not sure),
-    whether the read was complete, and the install-script declaration. Facts as observed that day only."""
+    """Per way to install, each kept apart: the OSV records read for that exact version (id -> fix versions, None when
+    not sure), whether that read was complete and when it was made, and the install-script declaration. osv is only
+    the read made for this day (the caller leaves out an older one), so an old read never counts as today's."""
     out = {}
     for f in BI.facts(entry, sig, osv):
         v, i = f.get("vulnerabilities"), f.get("install_scripts")
@@ -62,11 +63,18 @@ def before(entry, sig, osv):
         if v and v.get("status") in ("found", "none_found", "incomplete"):
             rec["osv"] = {r["id"]: r.get("fixed_in") for r in v.get("records") or []}
             rec["osv_complete"] = v["status"] != "incomplete"
+            rec["osv_read"] = (v.get("checked_at") or "")[:10]
         if i and i.get("status") not in ("unknown", "version_unknown"):
             rec["scripts"] = [i["status"]] + list(i.get("phases") or [])
         if rec:
             out[_via(f["via"])] = rec
     return out
+
+
+def osv_of_day(osv, day):
+    """The OSV file only when it was read on this day; a read that failed leaves an older file, which is no observation
+    of this day."""
+    return osv if isinstance(osv, dict) and str(osv.get("checked_at") or "")[:10] == day else None
 
 
 def snapshot(reg, sig, now=None, osv=None):
@@ -101,7 +109,7 @@ def diff(prev, cur, date):
                     for vid in sorted(set(ao) - set(bo)):
                         ev.append({"date": date, "server": n, "type": "osv_record_unlisted", "via": via, "id": vid})
                     for vid in sorted(set(ao) & set(bo)):
-                        if not ao[vid] and bo[vid]:
+                        if bo[vid] and ao[vid] != bo[vid]:
                             ev.append({"date": date, "server": n, "type": "osv_fix_listed", "via": via, "id": vid, "fixed_in": bo[vid]})
                 if a.get("scripts") and b.get("scripts") and a["scripts"] != b["scripts"]:
                     ev.append({"date": date, "server": n, "type": "install_scripts_changed", "via": via, "from": a["scripts"], "to": b["scripts"]})
@@ -550,4 +558,5 @@ if __name__ == "__main__":
     reg = json.load(open(regp, encoding="utf-8"))
     reg = reg if isinstance(reg, list) else reg.get("servers", reg)
     sig = json.load(open(sigp, encoding="utf-8"))
+    osv = osv_of_day(osv, date or datetime.now(timezone.utc).strftime("%Y-%m-%d"))
     print(json.dumps(update(hdir, reg, sig, date, osv=osv)))

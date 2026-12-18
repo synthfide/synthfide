@@ -28,51 +28,64 @@ class Unreadable(Exception):
     """A declaration shaped in a way this module does not read: the answer is unknown, never 'none declared'."""
 
 
-def _fixed(inp):
-    """True when the entry sets the value itself (no {placeholder} left): the user does not provide it."""
-    v = inp.get("value")
-    return isinstance(v, str) and v != "" and not TEMPLATE.search(v)
+def _bound(value, vars_):
+    """The placeholders of a value that name a declared variable (an unbound {x} stays as written, per server.json)."""
+    return [u for u in TEMPLATE.findall(value) if u in vars_] if isinstance(value, str) else []
 
 
-def _shown(inp, where, var=None):
+def _flag(d, key):
+    v = d.get(key)
+    if v is not None and not isinstance(v, bool):
+        raise Unreadable(key)
+    return v is True
+
+
+def _shown(inp, where, var=None, single=True):
     """The name a person would recognise, or None (shown as 'a key').
-    env and header: their own name. arg: NAME from a NAME={var} value, a long option (--api-key -> api-key), or the
-    positional hint. url: the variable's name. A nested variable takes the name of what it fills in, when that is clear."""
+    env and header: their own name; url: the variable's name. arg: NAME from a NAME={var} value, else a long option
+    (--api-key -> api-key), else the positional hint. A nested variable takes the name of what it fills in when it is
+    the only variable there, else its own name."""
     name = inp.get("name") if isinstance(inp.get("name"), str) else None
-    if where in ("env", "header", "url"):
-        return name
+    if where == "url":
+        return var or name
+    if where in ("env", "header"):
+        return name if single or var is None else var
     v = inp.get("value") if isinstance(inp.get("value"), str) else ""
     m = re.match(r"^([A-Za-z_][A-Za-z0-9_]{0,63})=\{([^}]+)\}$", v)
     if m and (var is None or m.group(2) == var):
         return m.group(1)
-    if var is not None:
-        return None  # several variables, or a template with no clear name
+    if var is not None and not single:
+        return var
     if name and name.startswith("--") and len(name) > 3:
         return name[2:]
     if inp.get("type") == "positional" and isinstance(inp.get("valueHint"), str):
         return inp["valueHint"]
-    return None
+    return var
 
 
 def _secret_inputs(inp, where):
-    """(name, where, required) for each value you are asked to provide that is secret: the input itself, and each
-    secret variable nested in it. Values the entry fixes itself are left out."""
+    """(name, where, required, id) for each secret value you are asked to provide: the input itself when its value is
+    left to you, and each secret variable its value uses. A value the entry sets in full is not asked for."""
     if not isinstance(inp, dict):
         raise Unreadable(where)
-    out = []
     vars_ = inp.get("variables")
     if vars_ is not None and not isinstance(vars_, dict):
         raise Unreadable(where)
-    used = TEMPLATE.findall(str(inp.get("value") or ""))
-    # a secret input counts itself unless each placeholder in its value is a declared variable (counted below)
-    if inp.get("isSecret") is True and not _fixed(inp) and not (used and all(u in (vars_ or {}) for u in used)):
-        out.append((_shown(inp, where), where, inp.get("isRequired") is True))
-    for vname, v in (vars_ or {}).items():
+    vars_ = vars_ or {}
+    value = inp.get("value")
+    if value is not None and not isinstance(value, str):
+        raise Unreadable(where)
+    used = _bound(value, vars_)
+    out = []
+    if _flag(inp, "isSecret") and not value:  # no value: the user provides it
+        out.append((_shown(inp, where), where, _flag(inp, "isRequired"), id(inp)))
+    names = sorted(set(used))
+    for vname in names:
+        v = vars_[vname]
         if not isinstance(v, dict):
             raise Unreadable(where)
-        if v.get("isSecret") is True and not _fixed(v) and (not used or vname in used):
-            only = len(set(used)) == 1
-            out.append((_shown(inp, where, vname if only else "?"), where, v.get("isRequired") is True or inp.get("isRequired") is True))
+        if _flag(v, "isSecret") and not v.get("value"):
+            out.append((_shown(inp, where, vname, len(names) == 1), where, _flag(v, "isRequired") or _flag(inp, "isRequired"), (id(inp), vname)))
     return out
 
 
@@ -85,26 +98,31 @@ def _list(x, where):
 
 
 def _clean(items):
-    """One entry per (name, where), required if any declaration says so; names that fail the format show as None."""
-    seen = {}
-    for name, where, req in items:
+    """One entry per declared input (two inputs are never merged); names that fail the format show as None."""
+    out, seen = [], set()
+    for name, where, req, ident in items:
+        if ident in seen:
+            continue
+        seen.add(ident)
         n = name if isinstance(name, str) and NAME.match(name) and not name.startswith("-") else None
-        k = (n, where)
-        seen[k] = seen.get(k, False) or req
-    return [{"name": n, "where": w, "required": r} for (n, w), r in sorted(seen.items(), key=lambda x: (x[0][0] or "~", x[0][1]))]
+        out.append({"name": n, "where": where, "required": req})
+    return sorted(out, key=lambda x: (x["name"] or "~", x["where"]))
 
 
 def _vars(holder, where):
+    """Secret variables of a URL template that the URL really uses."""
     v = holder.get("variables")
     if v is None:
         return []
-    if not isinstance(v, dict):
+    if not isinstance(v, dict) or not isinstance(holder.get("url"), str):
         raise Unreadable(where)
     items = []
-    for vname, x in v.items():
+    for vname in sorted(set(_bound(holder["url"], v))):
+        x = v[vname]
         if not isinstance(x, dict):
             raise Unreadable(where)
-        items += _secret_inputs({**x, "name": vname, "variables": None}, "url")
+        if _flag(x, "isSecret") and not x.get("value"):
+            items.append((vname, "url", _flag(x, "isRequired"), ("url", vname)))
     return items
 
 
@@ -135,52 +153,94 @@ def secrets_of(raw, kind):
 
 
 # ------------------------------------------------------------------ how it starts (local packages)
-PORT = re.compile(r"^(?:\[?[0-9a-fA-F.:]*\]?:)?(\d{1,5})(?::\d{1,5})?(?:/(?:tcp|udp))?$")
+HOST_PORT = re.compile(r"^(?:(?:\[[0-9A-Fa-f:.]+\]|[0-9.]+):)?([0-9]{1,5})(?:-[0-9]{1,5})?:[0-9]{1,5}(?:-[0-9]{1,5})?(?:/(?:tcp|udp|sctp))?$")
+DOCKER = ("docker", "podman")
 
 
 def _host_port(value):
-    """8085 from 127.0.0.1:8085:8085, 8085:8085 or 8085:80/tcp; None when it is not a fixed port."""
+    """8085 from 8085:8085, 127.0.0.1:8085:80, [::1]:8085:80 or 8085:80/tcp; None when it is not a fixed host port."""
+    if not isinstance(value, str) or not value.isascii():
+        return None
+    m = HOST_PORT.match(value.strip())
+    if not m:
+        return None
+    p = int(m.group(1))
+    return p if 0 < p < 65536 else None
+
+
+def _mount(flag, value):
+    """'bind' (a folder of your computer), 'other' (a named volume or a memory file system) or None (not sure)."""
     if not isinstance(value, str) or TEMPLATE.search(value):
         return None
-    parts = value.split(":")
-    if len(parts) == 3:
-        hp = parts[1]
-    elif len(parts) == 2:
-        hp = parts[0]
-    else:
-        return None
-    return int(hp) if hp.isdigit() and 0 < int(hp) < 65536 else None
+    if flag == "--mount":
+        kv = dict(x.split("=", 1) for x in value.split(",") if "=" in x)
+        t = kv.get("type", "volume")
+        return "bind" if t == "bind" else "other" if t in ("volume", "tmpfs") else None
+    src = value.split(":", 1)[0] if ":" in value else ""
+    if re.match(r"^(/|~|\.|[A-Za-z]:[\\/])", src):
+        return "bind"
+    return "other" if re.match(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$", src) else None
 
 
 def startup(raw, via):
-    """What the entry's own launch declaration says: the runtime, host ports it publishes, and whether it mounts
-    folders of your computer (docker -v/--volume/--mount). Facts from the declaration only, nothing run."""
+    """What the entry's own launch declaration says, read only where its meaning is known (docker or podman): host
+    ports it publishes, and whether it mounts a folder of your computer (True), not (False) or cannot be told (None)."""
     hint = raw.get("runtimeHint") if isinstance(raw.get("runtimeHint"), str) and NAME.match(raw.get("runtimeHint") or "") else None
     runtime = hint or {"npm": "npx", "pypi": "uvx", "oci": "docker"}.get(via["type"])
     args = raw.get("runtimeArguments") if isinstance(raw.get("runtimeArguments"), list) else []
+    if runtime not in DOCKER:
+        return {"runtime": runtime, "ports": [], "mounts": False}
     ports, mounts = set(), False
+    flags = []  # (flag, value) pairs, from named arguments and from positional "-p 8080:80" or a flag then its value
     for i, a in enumerate(args):
         if not isinstance(a, dict):
             continue
         n, v = a.get("name"), a.get("value")
-        if a.get("type") == "named" and n in ("-p", "--publish"):
-            nxt = v if isinstance(v, str) else (args[i + 1].get("value") if i + 1 < len(args) and isinstance(args[i + 1], dict) and args[i + 1].get("type") == "positional" else None)
-            hp = _host_port(nxt)
+        if a.get("type") == "named" and isinstance(n, str):
+            if v is None and i + 1 < len(args) and isinstance(args[i + 1], dict) and args[i + 1].get("type") == "positional":
+                v = args[i + 1].get("value")
+            flags.append((n, v))
+        elif a.get("type") == "positional" and isinstance(v, str):
+            m = re.match(r"^(-p|--publish|-v|--volume|--mount)(?:=|\s+)(.+)$", v)
+            if m:
+                flags.append((m.group(1), m.group(2)))
+    for n, v in flags:
+        if n in ("-p", "--publish"):
+            hp = _host_port(v)
             if hp:
                 ports.add(hp)
-        elif a.get("type") == "named" and n in ("-v", "--volume", "--mount"):
-            mounts = True
-        elif a.get("type") == "positional" and isinstance(v, str):
-            m = re.match(r"^(?:-p|--publish)[= ](.+)$", v)
-            if m and _host_port(m.group(1)):
-                ports.add(_host_port(m.group(1)))
-            if re.match(r"^(?:-v|--volume|--mount)[= ]", v):
+        elif n in ("-v", "--volume", "--mount"):
+            k = _mount(n, v)
+            if k == "bind":
                 mounts = True
-    return {"runtime": runtime if runtime and NAME.match(runtime) else None, "ports": sorted(ports), "mounts": mounts}
+            elif k is None and mounts is False:
+                mounts = None
+    return {"runtime": runtime, "ports": sorted(ports), "mounts": mounts}
+
+
+def _secretish(seg):
+    """A path part that could be a key: long, with letters and digits mixed, and not a {placeholder}."""
+    return (len(seg) >= 20 and not TEMPLATE.fullmatch(seg) and re.search(r"[A-Za-z]", seg) and re.search(r"[0-9]", seg)) or \
+        bool(re.match(r"^(sk|pk|ghp|gho|xox[abp]|AKIA)[-_]", seg))
+
+
+def public_url(url):
+    """The address as it may be shown: scheme, host, port and path only (no user name, password, query or fragment),
+    with any path part that could be a key replaced by '…'. None when the address cannot be read."""
+    try:
+        u = urllib.parse.urlsplit(url)
+        host, port = u.hostname, u.port
+    except ValueError:
+        return None
+    if u.scheme not in ("http", "https") or not host:
+        return None
+    path = "/".join("…" if _secretish(x) else x for x in u.path.split("/"))
+    return f"{u.scheme}://{host}{':' + str(port) if port else ''}{path}"
 
 
 def ways(server):
-    """[(via, kind, package-or-remote)]: every way to install a server, in the entry's order."""
+    """[(via, kind, package-or-remote)]: every way to install a server, in the entry's order. A remote's address is
+    kept only in its public form (public_url)."""
     out = []
     for p in server.get("packages") or []:
         if isinstance(p, dict) and isinstance(p.get("identifier"), str):
@@ -188,7 +248,7 @@ def ways(server):
             out.append(({"type": p.get("registryType") or "?", "id": p["identifier"], "version": v}, "package", p))
     for r in server.get("remotes") or []:
         if isinstance(r, dict) and isinstance(r.get("url"), str):
-            out.append(({"type": "remote", "url": r["url"], "transport": r.get("type")}, "remote", r))
+            out.append(({"type": "remote", "url": public_url(r["url"]), "transport": r.get("type") if isinstance(r.get("type"), str) else None}, "remote", r))
     return out
 
 
@@ -269,68 +329,96 @@ def _key(v, eco):
     return None
 
 
-def fixed_versions(vuln, ecosystem, name, version):
-    """The fixed versions of the ranges that hold this exact version: [] when such a range lists no fix it can be
-    sure of, None when no range could be matched with certainty (the record still shows, with its link)."""
+def _range(rg, want, eco):
+    """Per the OSV schema's evaluation: events sorted by version, then introduced / fixed / last_affected / limit.
+    (affected, fix): affected True/False, or None when a version in the range cannot be compared for sure; fix is
+    the first fixed version above this one, or None when none is listed."""
+    evs = []
+    for ev in (rg or {}).get("events") or []:
+        if not isinstance(ev, dict) or len(ev) != 1:
+            return None, None
+        (kind, v), = ev.items()
+        if kind not in ("introduced", "fixed", "last_affected", "limit"):
+            return None, None
+        k = (-1,) if kind == "introduced" and v == "0" else _key(v, eco)
+        if k is None:
+            return None, None
+        evs.append((k, kind, v))
+    if not evs:
+        return None, None
+    ok = lambda a, b: (a == (-1,)) or (b != (-1,) and a <= b)  # noqa: E731  a <= b, with (-1,) below everything
+    lt = lambda a, b: a != b and ok(a, b)  # noqa: E731
+    limits = [k for k, kind, _ in evs if kind == "limit"]
+    if limits and not any(lt(want, k) for k in limits):
+        return False, None
+    affected = False
+    for k, kind, _ in sorted((e for e in evs if e[1] != "limit"), key=lambda e: (e[0] != (-1,), e[0] if e[0] != (-1,) else ())):
+        if kind == "introduced" and ok(k, want):
+            affected = True
+        elif kind == "fixed" and ok(k, want):
+            affected = False
+        elif kind == "last_affected" and lt(k, want):
+            affected = False
+    if not affected:
+        return False, None
+    above = [(k, v) for k, kind, v in evs if kind == "fixed" and lt(want, k)]
+    return True, (min(above, key=lambda x: x[0])[1] if above else None)
+
+
+def match(vuln, ecosystem, name, version):
+    """(matched, fixed_in) for one exact version. matched: True (a range or the version list holds it), False (no range
+    holds it) or None (not sure). fixed_in: the fixed versions of the ranges that hold it, [] when they list none, None
+    when not sure."""
     want = _key(version, ecosystem)
-    if want is None:
-        return None
-    found, fixes = False, set()
+    hit, unsure, fixes, nofix = False, False, set(), False
     for a in vuln.get("affected") or []:
         p = (a or {}).get("package") or {}
         if p.get("ecosystem") != ecosystem or str(p.get("name", "")).lower() != name.lower():
             continue
         if version in (a.get("versions") or []):
-            found = True
+            hit = True
         for rg in a.get("ranges") or []:
             if (rg or {}).get("type") not in ("SEMVER", "ECOSYSTEM"):
                 continue
-            lo, ok = None, True
-            for ev in (rg.get("events") or []):
-                if not isinstance(ev, dict):
-                    ok = False
-                    break
-                if "introduced" in ev:
-                    lo = (0,) if ev["introduced"] == "0" else _key(ev["introduced"], ecosystem)
-                    if lo is None:
-                        ok = False
-                        break
-                    if ev["introduced"] == "0":
-                        lo = "zero"
-                elif lo is not None and ("fixed" in ev or "last_affected" in ev):
-                    end = ev.get("fixed", ev.get("last_affected"))
-                    k = _key(end, ecosystem)
-                    if k is None:
-                        ok = False
-                        break
-                    inside = (lo == "zero" or lo <= want) and (want < k if "fixed" in ev else want <= k)
-                    if inside:
-                        found = True
-                        if "fixed" in ev:
-                            fixes.add(ev["fixed"])
-                    lo = None
-            if ok and lo is not None and (lo == "zero" or lo <= want):  # open range: affected from here on, no fix listed
-                found = True
-    return sorted(fixes) if found else None
+            if want is None:
+                unsure = True
+                continue
+            aff, fix = _range(rg, want, ecosystem)
+            if aff is None:
+                unsure = True
+            elif aff:
+                hit = True
+                if fix:
+                    fixes.add(fix)
+                else:
+                    nofix = True
+    if hit:
+        return True, (None if unsure else sorted(fixes) if fixes or not nofix else [])
+    return (None if unsure or want is None else False), None
 
 
 def osv_details(ids, cache, opener=urllib.request.urlopen):
-    """Fills cache {id: {"modified", "aliases", "affected"}} for each id whose modified time changed."""
+    """Fills cache {id: {"modified", "aliases", "withdrawn", "affected"}} for each id whose modified time changed.
+    Returns the ids whose current details could not be read."""
+    failed = set()
     for vid, modified in ids.items():
         c = cache.get(vid)
         if c and c.get("modified") == modified:
             continue
         try:
-            v = _get(f"{OSV}/vulns/{vid}", opener)
+            v = _get(f"{OSV}/vulns/{urllib.parse.quote(vid)}", opener)
         except Exception:
-            continue  # kept from before if present; else the record shows without its fix versions
-        cache[vid] = {"modified": v.get("modified") or modified, "aliases": [a for a in v.get("aliases") or [] if isinstance(a, str)][:10],
+            failed.add(vid)
+            continue
+        cache[vid] = {"modified": modified, "aliases": [a for a in v.get("aliases") or [] if isinstance(a, str)][:10],
                       "withdrawn": v.get("withdrawn") if isinstance(v.get("withdrawn"), str) else None,
-                      "affected": [{"package": a.get("package"), "ranges": a.get("ranges")} for a in v.get("affected") or [] if isinstance(a, dict)]}
+                      "affected": [{"package": a.get("package"), "ranges": a.get("ranges"), "versions": a.get("versions")} for a in v.get("affected") or [] if isinstance(a, dict)]}
+    return failed
 
 
 def refresh(registry, cache_path, opener=urllib.request.urlopen, now=None):
-    """Reads the OSV records of every npm and PyPI version the Registry declares; writes the cache file."""
+    """Reads the OSV records of every npm and PyPI version the Registry declares; writes the cache file. A version
+    whose records were not all read, or whose record details could not be read, is marked incomplete."""
     try:
         cache = json.load(open(cache_path))
     except (OSError, ValueError):
@@ -341,14 +429,14 @@ def refresh(registry, cache_path, opener=urllib.request.urlopen, now=None):
             if kind == "package" and via["type"] in ECOSYSTEM and via["version"]:
                 pkgs.add((ECOSYSTEM[via["type"]], via["id"], via["version"]))
     res = osv_query(pkgs, opener)
-    details = cache.get("details", {})
+    details = cache.get("details", {}) if isinstance(cache.get("details"), dict) else {}
     ids = {}
     for r in res.values():
         ids.update(r["ids"])
-    osv_details(ids, details, opener)
+    failed = osv_details(ids, details, opener)
     stamp = now or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-    versions = {"|".join(k): {"ids": sorted(v["ids"]), "complete": v["complete"]} for k, v in res.items()}
-    out = {"checked_at": stamp, "versions": versions, "details": {i: details[i] for i in ids if i in details}}
+    versions = {"|".join(k): {"ids": v["ids"], "complete": v["complete"] and not (set(v["ids"]) & failed)} for k, v in res.items()}
+    out = {"checked_at": stamp, "versions": versions, "details": {i: details[i] for i in ids if i in details and i not in failed}}
     with open(cache_path + ".tmp", "w") as f:
         json.dump(out, f, separators=(",", ":"))
     import os
@@ -370,13 +458,17 @@ def vulnerabilities(via, osv):
     if r is None:
         return {"status": "unknown"}
     recs = []
-    for vid in r["ids"]:
+    ids = r["ids"] if isinstance(r.get("ids"), dict) else {}
+    for vid, modified in sorted(ids.items()):
         d = (osv.get("details") or {}).get(vid)
-        fixes = fixed_versions(d, eco, via["id"], via["version"]) if d else None
+        if d and d.get("modified") != modified:
+            d = None  # details of an older revision never stand for the current one
         if d and d.get("withdrawn"):
             continue  # the record's publisher withdrew it
-        recs.append({"id": vid, "url": f"https://osv.dev/vulnerability/{urllib.parse.quote(vid)}", "fixed_in": fixes})
-    if not r["complete"]:
+        matched, fixes = match(d, eco, via["id"], via["version"]) if d else (None, None)
+        recs.append({"id": vid, "url": f"https://osv.dev/vulnerability/{urllib.parse.quote(vid)}", "matched": matched, "fixed_in": fixes})
+    complete = r.get("complete") is True and all((osv.get("details") or {}).get(v, {}).get("modified") == m for v, m in ids.items())
+    if not complete:
         return {"status": "incomplete", "records": recs, "checked_at": osv.get("checked_at")}
     return {"status": "found" if recs else "none_found", "records": recs, "checked_at": osv.get("checked_at")}
 
@@ -397,37 +489,49 @@ def install_scripts(via, pkg_sig):
     if via["type"] == "pypi":
         if not via["version"]:
             return {"status": "version_unknown"}
-        w = (pkg_sig or {}).get("wheel")
-        if w is None:
+        k = (pkg_sig or {}).get("dists")  # the kinds of files PyPI lists for this version
+        if not isinstance(k, list):
             return {"status": "unknown"}
-        return {"status": "has_wheel"} if w else {"status": "source_only"}
+        if not k:
+            return {"status": "no_files"}
+        if "bdist_wheel" in k:
+            return {"status": "has_wheel"}
+        return {"status": "source_only"} if k == ["sdist"] else {"status": "unknown"}
     return None
 
 
 def facts(entry, sig, osv):
-    """[{via, secrets, vulnerabilities?, install_scripts?}] for each way to install the server."""
+    """[{via, secrets, startup?, vulnerabilities?, install_scripts?}] for each way to install the server. A way whose
+    declaration cannot be read gives unknown facts; one bad entry never stops the others."""
     s = entry.get("server") or {}
     pkg_sigs = {(p.get("type"), p.get("identifier"), p.get("version")): p for p in (sig or {}).get("packages") or [] if isinstance(p, dict)}
     out = []
     for via, kind, raw in ways(s):
-        f = {"via": via, "secrets": secrets_of(raw, kind)}
-        if kind == "package":
-            f["startup"] = startup(raw, via)
-            v = vulnerabilities(via, osv)
-            if v:
-                f["vulnerabilities"] = v
-            i = install_scripts(via, pkg_sigs.get((via["type"], via["id"], via["version"])))
-            if i:
-                f["install_scripts"] = i
+        try:
+            f = {"via": via, "secrets": secrets_of(raw, kind)}
+            if kind == "package":
+                f["startup"] = startup(raw, via)
+                v = vulnerabilities(via, osv)
+                if v:
+                    f["vulnerabilities"] = v
+                i = install_scripts(via, pkg_sigs.get((via["type"], via["id"], via["version"])))
+                if i:
+                    f["install_scripts"] = i
+        except Exception:
+            f = {"via": via, "secrets": {"status": "unknown", "items": []}}
         out.append(f)
     return out
 
 
 # ------------------------------------------------------------------ the server page card
+WHERE = {"env": ("an environment variable", "环境变量"), "arg": ("a launch argument", "启动参数"),
+         "header": ("a request header", "请求头"), "url": ("part of the address", "地址里的一部分")}
+
+
 def _way(via, T, esc):
     if via["type"] == "remote":
-        host = urllib.parse.urlsplit(via["url"]).hostname or via["url"]
-        return T(f"Connect to {esc(host)}", f"连接远程地址 {esc(host)}")
+        u = via.get("url")
+        return T(f"Connect to {esc(u)}", f"连接远程地址 {esc(u)}") if u else T("Connect to a remote address", "连接远程地址")
     label = {"npm": "npm", "pypi": "PyPI", "oci": "Docker"}.get(via["type"], esc(via["type"]))
     v = f'@{esc(via["version"])}' if via.get("version") else ""
     return T(f"Install with {label}: {esc(via['id'])}{v}", f"用 {label} 安装：{esc(via['id'])}{v}")
@@ -439,13 +543,13 @@ def _secrets_line(s, T, esc):
                  "Registry 声明里这部分没能读懂，需要哪些密钥未确认。")
     if s["status"] == "none_declared":
         return T("The Registry entry lists no key for you to provide.", "Registry 声明里没有列出需要你提供的密钥。")
-    en = ", ".join(f'{esc(i["name"]) if i["name"] else "a key"} ({"required" if i["required"] else "optional"})' for i in s["items"])
-    zh = "、".join(f'{esc(i["name"]) if i["name"] else "一个密钥"}（{"必填" if i["required"] else "可选"}）' for i in s["items"])
+    en = ", ".join(f'{esc(i["name"]) if i["name"] else "a key"} ({"required" if i["required"] else "optional"}, as {WHERE[i["where"]][0]})' for i in s["items"])
+    zh = "、".join(f'{esc(i["name"]) if i["name"] else "一个密钥"}（{"必填" if i["required"] else "可选"}，填在{WHERE[i["where"]][1]}）' for i in s["items"])
     return T(f"Asks you for: {en}.", f"需要你提供：{zh}。")
 
 
 def _startup_line(st, T, esc):
-    if not st or not (st.get("ports") or st.get("mounts")):
+    if not st or not (st.get("ports") or st.get("mounts") is not False):
         return ""
     en, zh = [], []
     if st.get("ports"):
@@ -455,10 +559,15 @@ def _startup_line(st, T, esc):
     if st.get("mounts"):
         en.append("mounts a folder of your computer")
         zh.append("会挂载你电脑上的文件夹")
+    elif st.get("mounts") is None:
+        en.append("mounts something whose kind is not confirmed")
+        zh.append("有挂载设置，类型未确认")
     return T(f"Its launch settings say it {' and '.join(en)}.", f"声明的启动参数显示：{'，'.join(zh)}。")
 
 
 def _fix(r, T, esc):
+    if r.get("matched") is not True:
+        return T("whether it affects this version is not confirmed", "是否影响这个版本未确认")
     if r.get("fixed_in"):
         f = ", ".join(esc(x) for x in r["fixed_in"])
         return T(f"fixed in {f}", f"已在 {f} 修复")
@@ -490,7 +599,7 @@ def _osv_line(v, T, esc):
     if st == "incomplete":
         return T(f"OSV records for this version, not all read ({day}): {recs}{rest}.", f"OSV 里这个版本的记录没有全部读到（{day}）：{recs}{rest}。")
     n = len(v["records"])
-    return T(f"OSV lists {n} record{'' if n == 1 else 's'} for this version ({day}): {recs}{rest}.", f"OSV 里有 {n} 条这个版本的记录（{day}）：{recs}{rest}。")
+    return T(f"Asked about this version, OSV returns {n} record{'' if n == 1 else 's'} ({day}): {recs}{rest}.", f"向公开漏洞库 OSV 查询这个版本，返回 {n} 条记录（{day}）：{recs}{rest}。")
 
 
 SCRIPT_WORDS = {
@@ -498,6 +607,8 @@ SCRIPT_WORDS = {
     "none_found": ("No install script is declared in its public information.", "公开信息中未发现安装脚本声明。"),
     "source_only": ("This version comes as source only, so installing may build it on your computer.", "这个版本只提供源码包，安装时可能需要在本机构建。"),
     "has_wheel": ("This version comes ready-built (whether it fits your computer is not confirmed).", "这个版本提供预先构建的安装包（是否适用于你的设备未确认）。"),
+    "no_files": ("PyPI lists no files for this version.", "PyPI 上这个版本没有可下载的文件。"),
+    "unknown": ("Whether installing runs scripts could not be read today.", "安装时会不会运行脚本，今天没能读到。"),
 }
 
 
@@ -509,12 +620,15 @@ def _scripts_line(i, T, esc):
     return T(*w) if w else ""
 
 
+SHOWN = 4
+
+
 def card_html(facts_, T, esc):
     """The 'before you install' card of a server page: one group per way to install, each line a public fact."""
     if not facts_:
         return ""
     groups = []
-    for f in facts_[:6]:
+    for f in facts_:
         lines = [_secrets_line(f["secrets"], T, esc), _startup_line(f.get("startup"), T, esc)]
         if f.get("vulnerabilities"):
             lines.append(_osv_line(f["vulnerabilities"], T, esc))
@@ -522,7 +636,9 @@ def card_html(facts_, T, esc):
             lines.append(_scripts_line(f["install_scripts"], T, esc))
         lis = "".join(f"<li>{x}</li>" for x in lines if x)
         groups.append(f"<h4>{_way(f['via'], T, esc)}</h4><ul>{lis}</ul>")
-    return (f'<div class="card before"><h3>{T("Before you install", "装之前要知道")}</h3>{"".join(groups)}'
+    more = len(groups) - SHOWN  # every way stays on the page; past the first few they fold away
+    body = "".join(groups[:SHOWN]) + (f'<details><summary>{T(f"{more} more ways to install", f"另外 {more} 种安装方式")}</summary>{"".join(groups[SHOWN:])}</details>' if more > 0 else "")
+    return (f'<div class="card before"><h3>{T("Before you install", "装之前要知道")}</h3>{body}'
             f'<p class="muted">{T("Public declarations and public records, read daily. They are not part of the score.", "以上都来自公开声明和公开记录，每天读取一次，不计入透明度分。")}</p></div>')
 
 
