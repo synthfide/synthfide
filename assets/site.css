@@ -187,3 +187,7 @@ footer .tools{margin:0 0 10px;line-height:1.9}footer .tools a{color:var(--b1);te
 /* three checks side by side on wide screens */
 @media(min-width:861px){.cta{gap:8px}.cta .btn{padding:13px 16px;font-size:14.5px}}
 @media(max-width:1239px){.cta .btn{flex:1 1 100%;justify-content:center}}  /* the three checks stack once they no longer fit in one row */
+/* the home headline is a full sentence: wider, and it may wrap on narrow phones */
+.hl{max-width:15ch}.hl em{white-space:normal}
+:lang(zh) .hl{font-size:clamp(32px,5.6vw,68px)}:lang(zh) .hl em{white-space:nowrap}
+@media(max-width:380px){:lang(zh) .hl em{white-space:normal}}

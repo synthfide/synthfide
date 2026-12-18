@@ -6,7 +6,7 @@ mark = open(os.path.join(HERE,'parts/mark.svg')).read()
 big = open(os.path.join(HERE,'parts/big.svg')).read()
 foot = open(os.path.join(HERE,'parts/foot.svg')).read()
 sys.path.insert(0, os.path.join(HERE, '..', 'mcp-score'))
-from tools_nav import TOOLS  # every tool page, linked from every footer
+from tools_nav import TOOLS, NAV  # every tool page, linked from every footer; the top bar
 
 
 def tools(lang, r):
@@ -17,14 +17,14 @@ out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..')
 T = {
  'en': dict(
   lang='en', root='./', other='./zh/', title='Synthfide · Transparency and reputation for AI services',
-  desc='Synthfide is building the reputation network for AI agents and services. First: a free MCP Transparency Score built only from public, verifiable information.',
-  ogdesc='The reputation network for AI agents and services. First: a free transparency check for MCP servers.',
+  desc='Synthfide helps AI agents tell, fast, if they can work together: who the other side is, who stands behind it, and how open it is, from public, verifiable information only. Free to check.',
+  ogdesc='Help agents tell, fast, if they can work together. Free checks for MCP servers and A2A agents.',
   locale='en_US', home='Synthfide home',
-  nav=[('mcp/','MCP scores'),('agents/','Check an agent'),('mcp/report/','Report'),('mcp/early/','Early Claim'),('mcp/use/','Use with your AI')], menu='Menu',
+  nav=[(u, en) for u, en, _ in NAV], menu='Menu',
   tag='MCP Transparency Score · Live', search='e.g. Stripe, Notion, GitHub', slabel='Check an MCP server: type its name', stry='Popular', sgh='Press Enter to look up this GitHub address', snone='No match yet. Press Enter to see all results.',
   mission='So AI agents everywhere can work together with confidence.',
-  h1='Trust, <em>synthesized</em> for machines.',
-  sub='Synthfide is building the reputation network for AI agents and the services they use. First up: a free transparency check for MCP servers, built only from public, verifiable information.',
+  h1='Help agents tell, <em>fast</em>, if they can work together.',
+  sub='Any two agents can see who the other is, who stands behind it and how open it is, before they work together. Free scores for MCP servers and profiles for A2A agents, built only from public, verifiable information.',
   b1=('mcp/','Check an MCP server'), b2=('agents/','Check an agent'),
   report=('mcp/report/','New: MCP Ecosystem Transparency Report'),
   chips=('public <b>evidence</b>','<b>12</b> checks','<b>6</b> tiers'),
@@ -63,14 +63,14 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
  ),
  'zh': dict(
   lang='zh-CN', root='../', other='../', title='Synthfide · AI 服务的透明度与信誉',
-  desc='Synthfide 正在打造面向 AI 智能体与服务的信誉网络。第一步：完全基于公开、可核验信息的免费 MCP 透明度分。',
-  ogdesc='面向 AI 智能体与服务的信誉网络。第一步：免费的 MCP 服务器透明度查询。',
+  desc='Synthfide 让智能体之间快速分清能不能合作：对方是谁、谁站在它背后、有多透明，全部基于公开、可核验的信息，免费查询。',
+  ogdesc='让智能体之间，快速分清能不能合作。免费查 MCP 服务器和 A2A 智能体。',
   locale='zh_CN', home='Synthfide 首页',
-  nav=[('mcp/','MCP 透明度分'),('agents/','调查智能体'),('mcp/report/','生态报告'),('mcp/early/','早期认领'),('mcp/use/','让你的 AI 来查')], menu='菜单',
+  nav=[(u, zh) for u, _, zh in NAV], menu='菜单',
   tag='MCP 透明度分 · 已上线', search='例如 Stripe、Notion、GitHub', slabel='查一个 MCP 服务器：输入它的名称', stry='热门', sgh='按回车键查找这个 GitHub 网址', snone='没有找到。按回车查看全部结果。',
   mission='让全球的智能体都能够放心合作。',
-  h1='信任，<br><em>为机器而生</em>。',
-  sub='Synthfide 正在打造面向 AI 智能体与服务的信誉网络。第一步：免费的 MCP 服务器透明度查询，完全基于公开、可核验的信息。',
+  h1='让智能体之间，<br><em>快速分清能不能合作</em>',
+  sub='合作之前，任意两个智能体都能看清对方是谁、谁站在它背后、有多透明。MCP 服务器有透明度分，A2A 智能体有档案，都免费查，完全基于公开、可核验的信息。',
   b1=('mcp/','查一个 MCP 服务器'), b2=('agents/','调查智能体'),
   report=('mcp/report/','新发布：MCP 生态透明度报告'),
   chips=('公开<b>证据</b>','<b>12</b> 项检查','<b>6</b> 个等级'),
@@ -195,7 +195,7 @@ def page(k):
 <header><a class="logo" href="./" aria-label="{t['home']}">{mark}<span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">{t['menu']}</button><nav id="mainnav" aria-label="Main">{nav}</nav><div class="lang" role="group" aria-label="Language">{langsw}</div></div></header>
 <main id="main">
 <div class="hero">
-  <div><div class="tag">{t['tag']}</div><h1>{t['h1']}</h1><p class="mission">{t['mission']}</p><p class="sub">{t['sub']}</p><form class="hsearch" role="search" action="{r}mcp/" method="get"><label for="hq">{t['slabel']}</label><input id="hq" name="q" type="search" autocomplete="off" placeholder="{t['search']}"><ul class="hsug" id="hsug" hidden></ul><p class="qtry">{t['stry']}: {''.join(f'<a href="{r}mcp/s/{n}/">{l}</a>' for n, l in POPULAR)}</p></form><div class="cta"><a class="btn p" href="{r}{t['b1'][0]}">{t['b1'][1]}</a><a class="btn s" href="{r}{t['b2'][0]}">{t['b2'][1]}</a></div><p class="rlink"><a href="{r}{t['report'][0]}">{t['report'][1]} →</a></p></div>
+  <div><div class="tag">{t['tag']}</div><h1 class="hl">{t['h1']}</h1><p class="mission">{t['mission']}</p><p class="sub">{t['sub']}</p><form class="hsearch" role="search" action="{r}mcp/" method="get"><label for="hq">{t['slabel']}</label><input id="hq" name="q" type="search" autocomplete="off" placeholder="{t['search']}"><ul class="hsug" id="hsug" hidden></ul><p class="qtry">{t['stry']}: {''.join(f'<a href="{r}mcp/s/{n}/">{l}</a>' for n, l in POPULAR)}</p></form><div class="cta"><a class="btn p" href="{r}{t['b1'][0]}">{t['b1'][1]}</a><a class="btn s" href="{r}{t['b2'][0]}">{t['b2'][1]}</a></div><p class="rlink"><a href="{r}{t['report'][0]}">{t['report'][1]} →</a></p></div>
   <div class="art" aria-hidden="true"><div class="ring r3"></div><div class="ring"></div><div class="ring r2"></div><div class="halo"></div>{big}
     <div class="chip c1"><i></i>{t['chips'][0]}</div><div class="chip c2">{t['chips'][1]}</div><div class="chip c3">{t['chips'][2]}</div></div>
 </div>

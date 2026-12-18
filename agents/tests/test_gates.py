@@ -1086,3 +1086,17 @@ class Attribution(unittest.TestCase):
             self.assertEqual((ctx["observed"], ctx["reachable_days"]), (2, 1))
         finally:
             shutil.rmtree(d)
+
+
+class OneTopBar(unittest.TestCase):
+    """The agent pages show the same top bar as every other page."""
+
+    def test_agent_pages_have_the_site_bar(self):
+        from tools_nav import NAV
+        want = [(u, f"{en}|{zh}") for u, en, zh in NAV]
+        for html in (B.verify_page("../../"), B.index_page([], "../", 0)):
+            i = html.index('<nav id="mainnav"')
+            nav = html[i:html.index("</nav>", i)]
+            got = [(re.sub(r"^(\.\./)+", "", h), re.sub(r"\|+", "|", re.sub(r"<[^>]+>", "|", t)).strip("|"))
+                   for h, t in re.findall(r'<a href="([^"]+)">(.*?)</a>', nav)]
+            self.assertEqual(got, want)
