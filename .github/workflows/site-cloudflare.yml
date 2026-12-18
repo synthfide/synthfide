@@ -61,7 +61,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           RUN_SHA: ${{ github.event.workflow_run.head_sha }}
-          RUN_EVENT: ${{ github.event.workflow_run.event }}
+          RUN_TITLE: ${{ github.event.workflow_run.display_title }}
         run: |
           # A long scan can finish after newer commits reached main; publishing it would undo them on the site.
           head=$(gh api "repos/$GITHUB_REPOSITORY/commits/main" --jq .sha)
@@ -90,9 +90,10 @@ jobs:
           n1=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&head_sha=$head&status=in_progress" --jq '.total_count')
           n2=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&head_sha=$head&status=queued" --jq '.total_count')
           going=$(( n1 + n2 ))
-          # A build of main already on its way publishes itself. Otherwise rebuild when this run was the daily scan (its
-          # data is newer than main's build), or when main has no finished build at all.
-          if [ "$going" = 0 ] && { [ "$RUN_EVENT" = schedule ] || [ -z "$cur" ]; }; then
+          # A build of main already on its way publishes itself. Otherwise rebuild when this run scanned (daily or by hand:
+          # its data is newer than main's build), or when main has no finished build at all.
+          full=false; case "$RUN_TITLE" in *"(full)") full=true;; esac
+          if [ "$going" = 0 ] && { [ "$full" = true ] || [ -z "$cur" ]; }; then
             gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/dispatches" -f ref=main \
               -f 'inputs[quick]=true' -f 'inputs[deploy]=true'
             echo "quick rebuild started" | tee -a "$GITHUB_STEP_SUMMARY"

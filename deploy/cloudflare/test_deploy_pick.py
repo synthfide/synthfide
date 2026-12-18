@@ -55,30 +55,30 @@ class Pick(unittest.TestCase):
         return r.returncode, read("out"), read("calls").count("dispatched\n"), read("sum")
 
     def test_an_older_build_publishes_mains_own_finished_build(self):
-        code, out, disp, _ = self.run_step(self.fresh, HEAD="h2", RUN_SHA="h1", RUN_EVENT="schedule", SUCCESS_IDS="5 4", ART_RUNS="4")
+        code, out, disp, _ = self.run_step(self.fresh, HEAD="h2", RUN_SHA="h1", RUN_TITLE="MCP Transparency Score (full)", SUCCESS_IDS="5 4", ART_RUNS="4")
         self.assertEqual((code, out), (0, "stale=false\nrun=4\n"))
         self.assertEqual(disp, 1)  # the scan's newer data is rebuilt with main's code too
 
     def test_no_build_of_main_and_none_on_its_way_starts_one(self):
         # a later commit skipped the site build (assets only): nothing else would ever publish main
-        code, out, disp, _ = self.run_step(self.fresh, HEAD="h2", RUN_SHA="h1", RUN_EVENT="push", SUCCESS_IDS="7", ART_RUNS="")
+        code, out, disp, _ = self.run_step(self.fresh, HEAD="h2", RUN_SHA="h1", RUN_TITLE="MCP Transparency Score (quick)", SUCCESS_IDS="7", ART_RUNS="")
         self.assertEqual((code, out, disp), (0, "stale=true\n", 1))
 
     def test_a_quick_rebuild_by_hand_that_is_behind_publishes_main_and_starts_nothing(self):
-        code, out, disp, _ = self.run_step(self.fresh, HEAD="h2", RUN_SHA="h1", RUN_EVENT="workflow_dispatch", SUCCESS_IDS="5", ART_RUNS="5")
+        code, out, disp, _ = self.run_step(self.fresh, HEAD="h2", RUN_SHA="h1", RUN_TITLE="MCP Transparency Score (quick)", SUCCESS_IDS="5", ART_RUNS="5")
         self.assertEqual((code, out, disp), (0, "stale=false\nrun=5\n", 0))
 
     def test_a_build_on_its_way_is_awaited(self):
-        code, out, disp, _ = self.run_step(self.fresh, HEAD="h2", RUN_SHA="h1", RUN_EVENT="push", SUCCESS_IDS="", INPROG="1")
+        code, out, disp, _ = self.run_step(self.fresh, HEAD="h2", RUN_SHA="h1", RUN_TITLE="MCP Transparency Score (quick)", SUCCESS_IDS="", INPROG="1")
         self.assertEqual((code, out, disp), (0, "stale=true\n", 0))
 
     def test_a_scan_with_a_build_of_main_on_its_way_starts_nothing(self):
-        code, out, disp, _ = self.run_step(self.fresh, HEAD="h2", RUN_SHA="h1", RUN_EVENT="schedule", SUCCESS_IDS="5", ART_RUNS="5", INPROG="1")
+        code, out, disp, _ = self.run_step(self.fresh, HEAD="h2", RUN_SHA="h1", RUN_TITLE="MCP Transparency Score (full)", SUCCESS_IDS="5", ART_RUNS="5", INPROG="1")
         self.assertEqual((code, out, disp), (0, "stale=false\nrun=5\n", 0))
 
     def test_an_api_error_stops_the_step_instead_of_reading_as_no_build(self):
         for fail in ("status=completed", "/artifacts", "status=in_progress", "status=queued"):
-            code, _, disp, _ = self.run_step(self.fresh, HEAD="h2", RUN_SHA="h1", RUN_EVENT="push", SUCCESS_IDS="5", ART_RUNS="", FAIL_ON=fail)
+            code, _, disp, _ = self.run_step(self.fresh, HEAD="h2", RUN_SHA="h1", RUN_TITLE="MCP Transparency Score (quick)", SUCCESS_IDS="5", ART_RUNS="", FAIL_ON=fail)
             self.assertEqual((code, disp), (1, 0), fail)
         for fail in ("status=completed", "/artifacts"):
             code, _, _, _ = self.run_step(self.get, RUN_ID="", GITHUB_EVENT_NAME="pull_request", COMPLETED_IDS="30 29", ART_RUNS="29", FAIL_ON=fail)

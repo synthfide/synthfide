@@ -178,8 +178,17 @@ def ends_at(expires_at):
     ended, never = datetime.min.replace(tzinfo=timezone.utc), datetime.max.replace(tzinfo=timezone.utc)
     if not isinstance(expires_at, str):
         return ended
-    if re.fullmatch(r"\+0*[1-9]\d{4,}-\d{2}-\d{2}T[0-9:.]+(Z|[+-]\d{2}:\d{2})", expires_at, re.I):
-        return never  # past year 9999, as the live check writes 9999-12-31 (+010000-01-01T00:00:00.000Z)
+    big = re.fullmatch(r"\+0*([1-9]\d{4,})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-](\d{2}):(\d{2}))", expires_at, re.I)
+    if big:  # past year 9999, as the live check writes 9999-12-31 (+010000-01-01T00:00:00.000Z): a real time there never ends
+        y, mo, d, hh, mi, ss = (int(big.group(k)) for k in range(1, 7))
+        leap = 2000 + y % 400  # the same leap years, inside the range Python's dates cover
+        try:
+            datetime(leap, mo, d, hh, mi, ss)
+        except ValueError:
+            return ended
+        if big.group(9) and not (int(big.group(9)) < 24 and int(big.group(10)) < 60):
+            return ended
+        return never
     try:
         if re.fullmatch(r"\d{4}-\d{2}-\d{2}", expires_at):
             day = datetime.fromisoformat(expires_at).replace(tzinfo=timezone.utc)
@@ -333,7 +342,7 @@ new MutationObserver(ph).observe(document.documentElement,{{attributes:true,attr
 // typing shows up to 6 matches right under the box; the list below filters too
 // a whole card address finds that card only (host in any case, path exact); names and websites match loosely
 function nu(u){{var m=/^https?:\\/\\/([^\\/?#]+)([^?#]*)/i.exec(u||"");return m?"https://"+m[1].toLowerCase().replace(/:443$/,"")+(m[2]||"/"):""}}
-q.addEventListener("input",function(){{var raw=q.value.trim(),card=/^(?:[a-z][a-z0-9+.-]*:)?\\/\\/[^\\/?#]+\\/.|^[^\\s\\/:?#]+\\.[^\\s\\/:?#]+(?::\\d+)?\\/./i.test(raw)?(/^https:\\/\\/[^\\/?#@]+\\/[^?#]*$/i.test(raw)?nu(raw):"-"):"";var v=q.value.trim().toLowerCase().replace(/^https?:\\/\\//,"").replace(/^www\\./,"").replace(/:443(?=\\/|$)/,"").replace(/\\/\\.well-known\\/agent(-card)?\\.json$/,"").replace(/\\.json$/,"").replace(/\\/+$/,"");hits=card?rows.filter(function(r){{return nu(r.getAttribute("data-url"))===card}}):v?rows.filter(function(r){{return r.getAttribute("data-q").indexOf(v)>=0}}):rows;page=0;show();
+q.addEventListener("input",function(){{var raw=q.value.trim(),card=/^(?:[a-z][a-z0-9+.-]*:)?\\/\\/[^\\/?#]*[\\/?#]+[^\\/?#\\s]|\\.well-known|\\.json(?:$|[?#])/i.test(raw)?(/^https:\\/\\/[^\\/?#@]+\\/[^?#]*$/i.test(raw)?nu(raw):"-"):"";var v=q.value.trim().toLowerCase().replace(/^https?:\\/\\//,"").replace(/^www\\./,"").replace(/:443(?=\\/|$)/,"").replace(/\\/\\.well-known\\/agent(-card)?\\.json$/,"").replace(/\\.json$/,"").replace(/\\/+$/,"");hits=card?rows.filter(function(r){{return nu(r.getAttribute("data-url"))===card}}):v?rows.filter(function(r){{return r.getAttribute("data-q").indexOf(v)>=0}}):rows;page=0;show();
   if(!v){{sug.hidden=true;sug.innerHTML="";return}}
   sug.innerHTML=hits.length?hits.slice(0,6).map(function(r){{var a=r.querySelector("a"),c=r.querySelector("code");return '<li><a href="'+a.getAttribute("href")+'"><b>'+a.innerHTML+'</b><code>'+c.innerHTML+'</code></a></li>'}}).join(""):'<li class="none">'+T("Not on the list yet.","名单里还没有它。")+' <a href="#who">'+T("Check who sent it by its card address ›","用名片地址查谁派它来的 ›")+'</a></li>';sug.hidden=false}});
 document.addEventListener("click",function(e){{if(!e.target.closest(".asearch"))sug.hidden=true}});show();

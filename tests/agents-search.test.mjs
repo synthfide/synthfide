@@ -37,11 +37,20 @@ test("a pasted card address matches only that card", () => {
   assert.match(sug.innerHTML, /Not on the list yet/);
   for (const bad of ["http://alpha.example.org/.well-known/agent-card.json", "https://alpha.example.org/.well-known/agent-card.json?tenant=x",
                      "https://alpha.example.org/.well-known/agent-card.json#f", "https://u@alpha.example.org/.well-known/agent-card.json",
-                     "alpha.example.org/.well-known/agent-card.json", "//alpha.example.org/.well-known/agent-card.json"]) {
+                     "alpha.example.org/.well-known/agent-card.json", "//alpha.example.org/.well-known/agent-card.json",
+                     "alpha/.well-known/agent-card.json", "alpha.example.org/card.json"]) {
     q.value = bad; q.listeners.input();
     assert.match(sug.innerHTML, /Not on the list yet/, bad); // not a valid card address, so never another card
     assert.doesNotMatch(sug.innerHTML, /Alpha<\/b>/, bad);
   }
   q.value = "alpha"; q.listeners.input();
   assert.match(sug.innerHTML, /Not Alpha/); // a name still matches loosely
+  for (const site of ["https://alpha.example.org", "https://alpha.example.org/"]) {
+    q.value = site; q.listeners.input();
+    assert.match(sug.innerHTML, /Alpha B/, site); // a website, not a card: its agents are listed
+  }
+  q.value = "https://alpha.example.org/b"; q.listeners.input();
+  assert.match(sug.innerHTML, /Not on the list yet/); // a path that is no card
+  q.value = "alpha.example.org/b"; q.listeners.input();
+  assert.match(sug.innerHTML, /Alpha B/); // so does an id with a path
 });
