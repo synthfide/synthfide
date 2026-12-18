@@ -80,9 +80,17 @@ class Page(unittest.TestCase):
         self.assertIn("not security", d["description"])
 
     def test_embedded_data_cannot_close_the_script(self):
-        html = BD.server_page(server(description="</script><b>x"), "../../../../")
+        bad = "</script><!--<script>x"
+        html = BD.server_page(server(title=bad, evidence={"docs": bad}), "../../../../")
         block = re.search(r'<script type="application/ld\+json">(.*?)</script>', html, re.S).group(1)
-        self.assertNotIn("</", block)
+        self.assertNotIn("<", block)
+        d = json.loads(block)
+        self.assertEqual(d["itemReviewed"]["name"], bad)
+
+    def test_only_web_addresses_become_links(self):
+        html = BD.server_page(server(repository="javascript:alert(1)", websiteUrl="https://example.com/x"), "../../../../")
+        self.assertNotIn("javascript:", html)
+        self.assertIn('href="https://example.com/x"', html)
 
     def test_group_summary_counts_points(self):
         st = {c[0]: "pass" for c in S.CHECKS}

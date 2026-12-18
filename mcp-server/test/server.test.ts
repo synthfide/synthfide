@@ -62,7 +62,7 @@ describe("score card tool", () => {
     const r = await call("get_mcp_transparency_score", { server: "io.github.github/github-mcp-server" });
     expect(r.content[0]).toMatchObject({ type: "image", mimeType: "image/jpeg" });
     expect(textOf(r)).toContain("95/100, Gold");
-    expect(textOf(r)).toContain("Early Claim label: yes.");
+    expect(textOf(r)).toContain("Early Claim #7, one of the first 500");
     expect(r.structuredContent.tier).toBe("gold");
   });
 

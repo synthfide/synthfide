@@ -6,7 +6,8 @@ Writes OUT_DIR/mcp/{index.html, s/<name>/index.html, badge/<name>.svg,
 badge/<name>/checks.svg, api/<name>.json, api/index.json, mcp.css, mcp.js}.
 """
 import time, functools
-import json, os, sys, shutil
+import json, os, re, sys, shutil
+from urllib.parse import quote
 from html import escape
 from datetime import datetime, timezone
 import score as S
@@ -165,7 +166,7 @@ def agent_data(r, url):
     d = {"@context": "https://schema.org", "@type": "Rating", "name": "Synthfide MCP Transparency Score",
          "url": url, "ratingValue": r.get("score"), "bestRating": 100, "worstRating": 0,
          "itemReviewed": {"@type": "SoftwareApplication", "name": r["title"] or r["name"], "identifier": r["name"],
-                          "url": r.get("repository") or r.get("websiteUrl") or url},
+                          "url": web_url(r.get("repository")) or web_url(r.get("websiteUrl")) or url},
          "additionalProperty": [
              {"@type": "PropertyValue", "name": "tier", "value": r.get("tier")},
              {"@type": "PropertyValue", "name": "checks_passed", "value": r.get("passed")},
@@ -177,7 +178,13 @@ def agent_data(r, url):
              {"@type": "PropertyValue", "name": "checks", "value": checks}],
          "description": one_line(r, "en"), "abstract": one_line(r, "zh")}
     # "</" never appears inside the script element
-    return json.dumps(d, ensure_ascii=False, separators=(",", ":")).replace("</", "<\\/")
+    return json.dumps(d, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
+
+
+def web_url(u):
+    """Only http(s) addresses become links; anything else is dropped."""
+    u = (u or "").strip()
+    return u if re.match(r"^https?://[^\s\"'<>]+$", u, re.I) else ""
 
 
 def server_page(r, root):
@@ -187,20 +194,20 @@ def server_page(r, root):
     url = f"{SITE}/mcp/s/{name}/"
     title = r["title"] or name.split("/")[-1]
     links = []
-    if r["repository"]:
-        links.append(f'<a href="{escape(r["repository"])}" rel="nofollow noopener">{T("Source", "源码")} ↗</a>')
-    if r["websiteUrl"]:
-        links.append(f'<a href="{escape(r["websiteUrl"])}" rel="nofollow noopener">{T("Website", "网站")} ↗</a>')
+    if web_url(r["repository"]):
+        links.append(f'<a href="{escape(web_url(r["repository"]))}" rel="nofollow noopener">{T("Source", "源码")} ↗</a>')
+    if web_url(r["websiteUrl"]):
+        links.append(f'<a href="{escape(web_url(r["websiteUrl"]))}" rel="nofollow noopener">{T("Website", "网站")} ↗</a>')
     for p in (r.get("packages") or [])[:2]:
         links.append(f'<span class="pk">{escape(p.get("type", ""))}:{escape(p.get("id", ""))}</span>')
-    links.append(f'<a href="{root}mcp/api/{name}.json">JSON</a>')
+    links.append(f'<a href="{root}mcp/api/{escape(quote(name, safe="/@:+"))}.json">JSON</a>')
     if r["claim"]:
         links.append(f'<span class="claimed-chip">✓ {T("Claimed by the project", "已由项目方认领")}</span>')
     elif not r.get("listed_in"):
         links.append(f'<a class="toclaim" href="#claim">{T("Your server? Claim it ›", "你的服务器？去认领 ›")}</a>')
     found = ""
     if r.get("listed_in"):
-        via = " · ".join(f'<a href="{escape(x["url"])}">{escape(SRC.SOURCES.get(x["id"], (x["id"],))[0])}</a>' for x in r["listed_in"])
+        via = " · ".join(f'<a href="{escape(web_url(x["url"]))}">{escape(SRC.SOURCES.get(x["id"], (x["id"],))[0])}</a>' for x in r["listed_in"])
         day = time.strftime("%Y-%m-%d", time.gmtime())
         found = (f'\n      <p class="meta listed">{T("Discovered via", "发现来源")}: {via}</p>'
                  f'\n      <p class="muted listed">{T(f"No matching entry was found in the official MCP Registry as of {day}.", f"截至 {day}，尚未在官方 MCP Registry 中找到匹配条目。")} '

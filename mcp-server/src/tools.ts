@@ -88,7 +88,7 @@ export function summary(c: ScoreClient, r: Report, l: Lang): string {
   if (r.pending) out.push(zh ? `另有 ${r.pending} 分待检查。` : `${r.pending} more points are still being checked.`);
   const why = pendingOf(r).pending_note;
   if (why) out.push(why[l]);
-  if (r.early_claim) out.push(zh ? "已获得早期认领标识。" : "Early Claim label: yes.");
+  if (r.early_claim && r.early_no) out.push(zh ? `早期认领 #${r.early_no}，最先认领的 500 位项目方之一。` : `Early Claim #${r.early_no}, one of the first 500 owners to claim their server.`);
   out.push((zh ? "完整页面：" : "Full page: ") + c.page(r.name), DISCLAIMER[l]);
   return out.join("\n");
 }

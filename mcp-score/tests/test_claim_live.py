@@ -1,0 +1,154 @@
+"""The claim panel in a real browser: what the live claim status does to the page.
+
+Runs only where Node and Playwright are installed; skipped elsewhere."""
+import functools, http.server, json, os, shutil, subprocess, sys, tempfile, threading, unittest
+
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import build as BD  # noqa: E402
+from test_server_page import server  # noqa: E402
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+ROOT = os.path.join(HERE, "..", "..")
+NAME = "io.github.example/demo"
+
+# For each case: the daily snapshot, the live answers (path prefix -> [http status, body]), the query string.
+# The browser script prints what the page shows afterwards.
+DRIVER = r"""
+const {chromium} = require("playwright");
+const a = process.argv.slice(-2), url = a[0], cases = JSON.parse(a[1]);
+(async () => {
+  const b = await chromium.launch(), out = {};
+  for (const [id, c] of Object.entries(cases)) {
+    const p = await b.newPage(); p.on("pageerror", (e) => console.error(id, e.message));
+    await p.route("**/mcp/api/**", (rt) => rt.fulfill({status: 200, contentType: "application/json", body: JSON.stringify(c.data)}));
+    await p.route("https://mcp.synthfide.com/**", (rt) => {
+      const u = new URL(rt.request().url()), hit = Object.keys(c.api).find((k) => u.pathname.startsWith(k));
+      if (!hit) return rt.fulfill({status: 404, headers: {"access-control-allow-origin": "*"}, body: "{}"});
+      rt.fulfill({status: c.api[hit][0], contentType: "application/json", headers: {"access-control-allow-origin": "*"}, body: JSON.stringify(c.api[hit][1])});
+    });
+    await p.goto(url + id + "/index.html?lang=zh-CN" + (c.query || ""));
+    await p.waitForFunction(() => document.querySelector("#claimbox") && document.querySelector("#claimbox").children.length > 0);
+    await p.waitForTimeout(150);
+    out[id] = await p.evaluate(() => ({
+      srv: document.querySelector(".srv").innerText,
+      mark: !!document.querySelector(".srv .hid .early"),
+      chip: !!document.querySelector(".srv .links .claimed-chip"),
+      toclaim: !!document.querySelector(".srv .links .toclaim"),
+      form: !!document.querySelector("#claimbox .btn"),
+      box: document.querySelector("#claimbox").innerText,
+    }));
+    await p.close();
+  }
+  await b.close();
+  console.log(JSON.stringify(out));
+})();
+"""
+
+CASES = {
+    # unclaimed, no place can be won: no Early Claim words anywhere on the page body
+    "unclaimed-ineligible": ({}, {"/claim/status": [200, {"claimed": False, "early_no": None, "remaining": 16, "early_eligible": False}]}),
+    # unclaimed and still eligible: the places line shows (the owner asked for it), but no mark
+    "unclaimed-eligible": ({}, {"/claim/status": [200, {"claimed": False, "early_no": None, "remaining": 16, "early_eligible": True}]}),
+    # snapshot had #7, the place is gone now: mark removed, still claimed
+    "place-lost": ({"claim": True, "early_claim": True, "early_no": 7}, {"/claim/status": [200, {"claimed": True, "early_no": None}]}),
+    # snapshot had #7, the claim is gone now: mark and chip removed, the claim link is back
+    "claim-lost": ({"claim": True, "early_claim": True, "early_no": 7}, {"/claim/status": [200, {"claimed": False, "early_no": None}]}),
+    # back from GitHub with #3, then the status call fails: the verified claim wins, no claim form
+    "github-ok-status-down": ({}, {"/claim/result": [200, {"s": "verified", "early_no": 3, "note": {"en": "Verified. Early Claim No. 3", "zh": "已核实，早期认领第 3 号"}}],
+                                   "/claim/status": [503, {"error": "busy"}]}, "&claim=abc"),
+    # back from GitHub, verified past the first 500: the note about places is not shown
+    "github-ok-no-place": ({}, {"/claim/result": [200, {"s": "verified", "early_no": None, "note": {"en": "All Early Claim places are taken.", "zh": "早期认领名额已全部发完。"}}],
+                                "/claim/status": [200, {"claimed": True, "early_no": None}]}, "&claim=abc"),
+}
+
+
+class Quiet(http.server.SimpleHTTPRequestHandler):
+    def log_message(self, *a):
+        pass
+
+
+def has_node_playwright():
+    if not shutil.which("node"):
+        return False
+    return subprocess.run(["node", "-e", "require('playwright')"], capture_output=True).returncode == 0
+
+
+@unittest.skipUnless(has_node_playwright(), "needs Node and Playwright")
+class LiveClaim(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.tmp = tempfile.mkdtemp()
+        m = os.path.join(cls.tmp, "mcp")
+        shutil.copytree(os.path.join(ROOT, "assets"), os.path.join(cls.tmp, "assets"))
+        os.makedirs(m)
+        shutil.copy(os.path.join(ROOT, "mcp-score/static/mcp.css"), os.path.join(m, "mcp.css"))
+        BD.write(os.path.join(m, "mcp.js"), BD.js_labels() + open(os.path.join(ROOT, "mcp-score/static/mcp.js"), encoding="utf-8").read())
+        cases = {}
+        for cid, case in CASES.items():
+            snap, api = case[0], case[1]
+            r = server(**snap)
+            if not r.get("early_claim"):
+                r["early_no"] = None
+            r["summary"] = {"en": BD.one_line(r, "en"), "zh": BD.one_line(r, "zh")}
+            # one page per case, at the depth a real server page has
+            BD.write(os.path.join(cls.tmp, "c", "x", "y", cid, "index.html"), BD.server_page(r, "../../../../"))
+            cases[cid] = {"api": api, "data": r, "query": case[2] if len(case) > 2 else ""}
+        os.makedirs(os.path.join(cls.tmp, "c", "x", "y"), exist_ok=True)
+        handler = functools.partial(Quiet, directory=cls.tmp)
+        cls.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
+        threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
+        url = f"http://127.0.0.1:{cls.httpd.server_address[1]}/c/x/y/"
+        # pages sit at c/x/y/<case>/ so "../../../../" is the site root
+        p = subprocess.run(["node", "-e", DRIVER, url, json.dumps(cases)], capture_output=True, text=True, timeout=120,
+                           env={**os.environ, "NODE_PATH": os.environ.get("NODE_PATH", "") + os.pathsep +
+                                subprocess.run(["npm", "root", "-g"], capture_output=True, text=True).stdout.strip()})
+        if p.returncode:
+            raise RuntimeError(p.stderr[-2000:])
+        cls.out = json.loads(p.stdout.strip().splitlines()[-1])
+
+    @classmethod
+    def tearDownClass(cls):
+        cls.httpd.shutdown()
+        shutil.rmtree(cls.tmp, ignore_errors=True)
+
+    def test_no_number_no_mark_no_words(self):
+        o = self.out["unclaimed-ineligible"]
+        self.assertFalse(o["mark"])
+        self.assertNotIn("早期认领", o["srv"])
+
+    def test_places_line_only_where_a_place_can_be_won(self):
+        o = self.out["unclaimed-eligible"]
+        self.assertFalse(o["mark"])
+        self.assertIn("早期认领名额还剩 16 / 500 个", o["box"])
+
+    def test_lost_place_removes_the_mark(self):
+        o = self.out["place-lost"]
+        self.assertFalse(o["mark"])
+        self.assertTrue(o["chip"])
+        self.assertNotIn("早期认领", o["srv"])
+
+    def test_lost_claim_brings_back_the_claim_link(self):
+        o = self.out["claim-lost"]
+        self.assertFalse(o["mark"])
+        self.assertFalse(o["chip"])
+        self.assertTrue(o["toclaim"])
+        self.assertTrue(o["form"])
+
+    def test_verified_claim_wins_when_status_is_down(self):
+        o = self.out["github-ok-status-down"]
+        self.assertTrue(o["mark"])
+        self.assertTrue(o["chip"])
+        self.assertFalse(o["toclaim"])
+        self.assertFalse(o["form"])
+        self.assertIn("早期认领第 3 号", o["box"])
+
+    def test_verified_without_a_place_says_only_verified(self):
+        o = self.out["github-ok-no-place"]
+        self.assertFalse(o["mark"])
+        self.assertIn("认领已核实", o["box"])
+        self.assertNotIn("早期认领", o["srv"])
+
+
+if __name__ == "__main__":
+    unittest.main()
