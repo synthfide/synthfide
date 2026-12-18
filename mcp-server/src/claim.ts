@@ -122,7 +122,7 @@ export async function registryEntry(d: Deps, name: string): Promise<Entry | null
 }
 
 // ------------------------------------------------------------------ GitHub reads
-async function gh(d: Deps, path: string, token?: string): Promise<{ status: number; body: any }> {
+export async function gh(d: Deps, path: string, token?: string): Promise<{ status: number; body: any }> {
   const h: Record<string, string> = { accept: "application/vnd.github+json", "user-agent": "synthfide-claim", "x-github-api-version": "2022-11-28" };
   if (token) h.authorization = `Bearer ${token}`;
   else if (d.github) h.authorization = "Basic " + btoa(`${d.github.id}:${d.github.secret}`); // the app's own allowance for public data

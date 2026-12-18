@@ -73,6 +73,16 @@ namespace_id = "7305"
   limit = 10
   period = 60
 
+# Reviews (/review): at most 10 posts, edits or deletes a minute from one address. Approximate, like every limiter here;
+# the strict limits are the daily counts kept in D1 (review.ts).
+[[ratelimits]]
+name = "REVIEW_LIMITER"
+namespace_id = "7307"
+
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
 # Monitored domains' delegation statements are re-read in batches of 40, hourly (about once a day each).
 [triggers]
 crons = ["23 * * * *"]

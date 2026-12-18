@@ -2,6 +2,7 @@
 // 即时认领的 HTTP 入口：网站上的认领框、claim_server 工具和每日扫描。
 import { counts, EARLY_LIMIT, METHODS, recheck, NAME, page, sign, start, status, unsign, verifyClaim, type DB, type Deps, type Method, type Result } from "./claim.js";
 import { shard } from "./lookup.js";
+import { isSubject, pageOf } from "./review.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
 export type ClaimEnv = {
@@ -60,51 +61,107 @@ async function limited(env: ClaimEnv, req: Request): Promise<boolean> {
 }
 
 // ------------------------------------------------------------------ GitHub sign-in (OAuth App, no scope, PKCE, one-time state bound to the browser)
-const COOKIE = "sf_claim";
+// Each sign-in has its own short-lived cookie, named by its nonce, so sign-ins in two tabs (a claim and a review, or two
+// of either) never overwrite each other; the callback reads and clears only its own.
+const LOGIN = "sf_login_";
 const b64u = (b: Uint8Array) => btoa(String.fromCharCode(...b)).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const rand = (n = 32) => { const b = new Uint8Array(n); crypto.getRandomValues(b); return b64u(b); };
-const cookieOf = (req: Request) => (req.headers.get("cookie") ?? "").split(/;\s*/).map((c) => c.split("=")).find(([k]) => k === COOKIE)?.[1] ?? "";
-const back = (name: string, r: string) => new Response(null, { status: 303, headers: { location: `${page(name)}?claim=${encodeURIComponent(r)}#claim`, "cache-control": "no-store",
-  "set-cookie": `${COOKIE}=; Path=/claim/github; Max-Age=0; HttpOnly; Secure; SameSite=Lax`, "referrer-policy": "no-referrer" } });
+export const rand = (n = 32) => { const b = new Uint8Array(n); crypto.getRandomValues(b); return b64u(b); };
+export const cookieOf = (req: Request, name: string) => (req.headers.get("cookie") ?? "").split(/;\s*/).map((c) => c.split("=")).find(([k]) => k === name)?.[1] ?? "";
+export const clearLogin = (nonce: string) => `${LOGIN}${nonce}=; Path=/claim/github; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
+const back = (name: string, r: string, nonce?: string) => new Response(null, { status: 303, headers: { location: `${page(name)}?claim=${encodeURIComponent(r)}#claim`, "cache-control": "no-store",
+  ...(nonce ? { "set-cookie": clearLogin(nonce) } : {}), "referrer-policy": "no-referrer" } });
+
+/** Starts a GitHub sign-in. `state` carries what the callback needs: {n: name} for a claim, {p: "review", s: subject, i: sid} for a review. */
+export async function githubLogin(d: Deps, origin: string, state: Record<string, unknown>): Promise<Response> {
+  const nonce = rand(18), verifier = rand(32);
+  const challenge = b64u(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
+  const st = await sign(d.secret, "login", { ...state, nonce, exp: now() + 600 });
+  const q = new URLSearchParams({ client_id: d.github!.id, redirect_uri: `${origin}/claim/github/callback`, state: st, code_challenge: challenge, code_challenge_method: "S256", allow_signup: "false", scope: "" });
+  // the cookie also carries, signed, the page this sign-in started from: used only if GitHub's answer comes back with a
+  // state that cannot be read and this is the only sign-in under way in this browser
+  const backTo = await sign(d.secret, "login-back", { t: String(state.s ?? state.n ?? ""), exp: now() + 600 });
+  return new Response(null, { status: 302, headers: { location: `https://github.com/login/oauth/authorize?${q}`, "cache-control": "no-store",
+    "set-cookie": `${LOGIN}${nonce}=${verifier}~${backTo}; Path=/claim/github; Max-Age=600; HttpOnly; Secure; SameSite=Lax` } });
+}
 
 async function login(env: ClaimEnv, d: Deps, url: URL): Promise<Response> {
   const name = url.searchParams.get("name") ?? "";
   if (!NAME.test(name)) return json({ error: "name must be a Registry server name" }, 400);
   if (!d.github) return back(name, await sign(d.secret, "result", { n: name, s: "unavailable", exp: now() + 900 }));
-  const nonce = rand(18), verifier = rand(32);
-  const challenge = b64u(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
-  const state = await sign(d.secret, "login", { n: name, nonce, exp: now() + 600 });
-  const q = new URLSearchParams({ client_id: d.github.id, redirect_uri: `${url.origin}/claim/github/callback`, state, code_challenge: challenge, code_challenge_method: "S256", allow_signup: "false", scope: "" });
-  return new Response(null, { status: 302, headers: { location: `https://github.com/login/oauth/authorize?${q}`, "cache-control": "no-store",
-    "set-cookie": `${COOKIE}=${nonce}.${verifier}; Path=/claim/github; Max-Age=600; HttpOnly; Secure; SameSite=Lax` } });
+  return githubLogin(d, url.origin, { n: name });
 }
 const now = () => Math.floor(Date.now() / 1000);
 
-async function callback(env: ClaimEnv, d: Deps, req: Request, url: URL, wait: (p: Promise<unknown>) => void): Promise<Response> {
+/** Gives the token back to GitHub: up to 3 tries of at most 5 seconds each, inside the 30 seconds a Worker keeps running
+ * after its answer. Accepted only on 204 (or 404: GitHub no longer knows the token). Logged without the token. */
+export async function revoke(d: Deps, token: string): Promise<boolean> {
+  console.log("github token revoke: start");
+  for (let i = 0; i < 3; i++) {
+    const r = await d.fetch(`https://api.github.com/applications/${d.github!.id}/token`, { method: "DELETE", signal: AbortSignal.timeout(5_000), headers: { authorization: "Basic " + btoa(`${d.github!.id}:${d.github!.secret}`),
+      accept: "application/vnd.github+json", "content-type": "application/json", "user-agent": "synthfide-claim" }, body: JSON.stringify({ access_token: token }) }).then((x) => x.status, () => 0);
+    if (r === 204 || r === 404) { console.log("github token revoke: done"); return true; }
+  }
+  console.error("github token revoke: failed");
+  return false;
+}
+
+/** A sign-in whose state cannot be read: back to the server page it started from when exactly one sign-in is under way
+ * in this browser and its signed target checks out (always an address of ours), or else a fixed page in both languages.
+ * Nothing is exchanged and no session is set. */
+async function lostOrBack(d: Deps, req: Request): Promise<Response> {
+  const mine = (req.headers.get("cookie") ?? "").split(/;\s*/).filter((c) => c.startsWith(LOGIN));
+  const b = mine.length === 1 ? await unsign(d.secret, "login-back", mine[0].slice(mine[0].indexOf("~") + 1), Date.now()) : null;
+  const last = typeof b?.t === "string" ? b.t : "";
+  if (isSubject(last) && last.startsWith("server:")) return new Response(null, { status: 303, headers: { location: `${pageOf(last)}?review=expired#reviews`, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+  if (NAME.test(last)) return back(last, await sign(d.secret, "result", { n: last, s: "expired", exp: now() + 900 }));
+  return lost();
+}
+const lost = () => new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Synthfide</title>
+<body style="font:16px/1.6 system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem"><p>This sign-in link has expired. Please go back to the server's page and try again.</p>
+<p lang="zh-CN">这个登录链接已过期，请回到服务器页面再试一次。</p><p><a href="https://synthfide.com/mcp/">Synthfide ›</a></p></body></html>`,
+  { status: 400, headers: { "content-type": "text/html; charset=utf-8", "cache-control": "no-store", "referrer-policy": "no-referrer" } });
+
+/** The OAuth exchange, shared by claims and reviews: the state, this browser's cookie, the one-time nonce, then the token. */
+type Exchange = { st: Record<string, unknown>; nonce: string; token: string } | { st: Record<string, unknown>; nonce: string; fail: "expired" | "cancelled" | "busy" };
+async function exchange(d: Deps, req: Request, url: URL): Promise<Exchange | null> {
   const st = await unsign(d.secret, "login", url.searchParams.get("state"), Date.now());
-  const name = typeof st?.n === "string" && NAME.test(st.n) ? st.n : null;
-  if (!st || !name) return json({ error: "this sign-in link has expired; start again from the server's page" }, 400);
-  const [nonce, verifier] = cookieOf(req).split(".");
-  const res = async (r: Partial<Result> & { s: string }) => back(name, await sign(d.secret, "result", { n: name, exp: now() + 900, ...r }));
-  if (!nonce || nonce !== st.nonce || !verifier) return res({ s: "expired" }); // started in another browser, or replayed
+  if (!st || typeof st.nonce !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(st.nonce)) return null;
+  const nonce = st.nonce, verifier = cookieOf(req, LOGIN + nonce).split("~")[0];
+  if (!verifier) return { st, nonce, fail: "expired" }; // started in another browser, or replayed
   const used = await d.db.prepare("INSERT INTO claim_nonce (nonce, exp) VALUES (?1, ?2) ON CONFLICT(nonce) DO NOTHING").bind(nonce, Number(st.exp)).run();
-  if (!used.meta.changes) return res({ s: "expired" });
+  if (!used.meta.changes) return { st, nonce, fail: "expired" };
   const code = url.searchParams.get("code");
-  if (!code || !d.github) return res({ s: "cancelled" });
+  if (!code || !d.github) return { st, nonce, fail: "cancelled" };
   let token = "";
   try {
-    const t = await fetch("https://github.com/login/oauth/access_token", { method: "POST", headers: { accept: "application/json", "content-type": "application/json", "user-agent": "synthfide-claim" },
+    const t = await d.fetch("https://github.com/login/oauth/access_token", { method: "POST", signal: AbortSignal.timeout(10_000), headers: { accept: "application/json", "content-type": "application/json", "user-agent": "synthfide-claim" },
       body: JSON.stringify({ client_id: d.github.id, client_secret: d.github.secret, code, redirect_uri: `${url.origin}/claim/github/callback`, code_verifier: verifier }) });
     const b = await t.json() as { access_token?: unknown };
     token = typeof b.access_token === "string" ? b.access_token : "";
   } catch { token = ""; }
-  if (!token) return res({ s: "busy" });
-  let r: Result;
-  try { r = await verifyClaim(d, name, "github_login", "web", { token }); }
-  finally { // the token is used once and given back, whatever happened: nothing is stored
-  wait(fetch(`https://api.github.com/applications/${d.github.id}/token`, { method: "DELETE", headers: { authorization: "Basic " + btoa(`${d.github.id}:${d.github.secret}`),
-    accept: "application/vnd.github+json", "content-type": "application/json", "user-agent": "synthfide-claim" }, body: JSON.stringify({ access_token: token }) }).catch(() => undefined));
+  return token ? { st, nonce, token } : { st, nonce, fail: "busy" };
+}
+
+/** A review sign-in, once the exchange is done: set by reviewhttp.ts (token null when the exchange failed). */
+export type ReviewDone = (d: Deps, st: Record<string, unknown>, nonce: string, token: string | null, fail: string | null) => Promise<Response>;
+let reviewDone: ReviewDone | null = null;
+export const onReview = (f: ReviewDone) => { reviewDone = f; };
+
+async function callback(env: ClaimEnv, d: Deps, req: Request, url: URL, wait: (p: Promise<unknown>) => void): Promise<Response> {
+  const x = await exchange(d, req, url);
+  if (!x) return lostOrBack(d, req);
+  if (x.st.p === "review") {
+    if (!reviewDone) return lost();
+    if ("fail" in x) return reviewDone(d, x.st, x.nonce, null, x.fail);
+    try { return await reviewDone(d, x.st, x.nonce, x.token, null); } finally { wait(revoke(d, x.token)); } // used once, given back, never stored
   }
+  const name = typeof x.st.n === "string" && NAME.test(x.st.n) ? x.st.n : null;
+  if (!name) return lost();
+  const res = async (r: Partial<Result> & { s: string }) => back(name, await sign(d.secret, "result", { n: name, exp: now() + 900, ...r }), x.nonce);
+  if ("fail" in x) return res({ s: x.fail });
+  let r: Result;
+  try { r = await verifyClaim(d, name, "github_login", "web", { token: x.token }); }
+  finally { wait(revoke(d, x.token)); } // the token is used once and given back, whatever happened: nothing is stored
   return res({ s: r.claim_status, early_status: r.early_status, early_no: r.early_no ?? null, note: r.note } as any);
 }
 

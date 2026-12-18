@@ -284,3 +284,81 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
       h+='<p class="muted">'+T("Evidence","证据")+': <a href="'+esc(a.evidence)+'" rel="nofollow noopener">'+esc(a.evidence)+'</a></p><p class="muted">'+N(a.note)+'</p></div>';
       out.innerHTML=h}).catch(function(x){if(me!==seq||(x&&x.name==="AbortError"))return;out.innerHTML='<p class="claimerr">'+T("The check could not run; try again.","查询没有完成，请重试。")+'</p>'})});
 })();
+// User reviews: anyone reads them; posting needs a read-only GitHub sign-in. The draft waits in this tab while you sign
+// in and is posted when you come back; it is cleared only once the post is confirmed. Never part of the score.
+(function(){
+  var sec=document.getElementById("reviews");if(!sec)return;
+  var API=window.SF_REVIEW||"https://mcp.synthfide.com",esc=window.SF_esc,subject=sec.getAttribute("data-subject")||"",body=sec.querySelector(".rvbody");
+  var DK="sf-rv-draft:"+subject,SK="sf-rv-sid:"+subject,L={good:["Works well","好用"],ok:["OK","一般"],low:["Didn't work well","不好用"]};
+  function T(en,zh){return '<span lang="en">'+en+'</span><span lang="zh-CN">'+zh+'</span>'}
+  function N(n){return n&&n.en?T(esc(n.en),esc(n.zh||n.en)):""}
+  function R(k){return L[k]?T(L[k][0],L[k][1]):""}
+  function ss(k,v){try{if(v===undefined)return sessionStorage.getItem(k);if(v===null)sessionStorage.removeItem(k);else sessionStorage.setItem(k,v)}catch(e){return null}}
+  function draft(d){if(d===undefined){try{return JSON.parse(ss(DK)||"null")}catch(e){return null}}ss(DK,d?JSON.stringify(d):null)}
+  function rid(){var a=new Uint8Array(12);crypto.getRandomValues(a);return Array.prototype.map.call(a,function(x){return("0"+x.toString(16)).slice(-2)}).join("")}
+  var M={posted:["Posted.","已发布。","ok"],saved:["Saved, not shown publicly.","已保存，暂未公开。","ok"],deleted:["Deleted.","已删除。","ok"],
+    notsaved:["Not saved. Please try again.","没有保存成功，请再试一次。","err"],unsure:["We couldn't confirm it was saved. Your draft is kept; please try again.","还不确定是否保存成功，草稿已保留，请再试一次。","err"],
+    notdeleted:["Not deleted. Please try again.","没有删除成功，请再试一次。","err"],expired:["Sign-in expired. Please try again.","登录已过期，请再点一次。","err"],
+    cancelled:["Sign-in was cancelled.","登录已取消。","err"],busy:["GitHub did not answer. Please try again in a minute.","GitHub 没有响应，请过一分钟再试。","err"],
+    unavailable:["GitHub sign-in is not open yet.","GitHub 登录暂未开放。","err"],matches:["Your review already matches your draft.","你的评价已经和草稿一致。","ok"],reported:["Report received.","已收到举报。","ok"]};
+  var me=null,pick=null,msg="",sent=false,list=null,listFail=false;
+  function say(k,note){msg=note?'<p class="rvmsg err">'+N(note)+'</p>':M[k]?'<p class="rvmsg '+M[k][2]+'">'+T(M[k][0],M[k][1])+'</p>':""}
+  // back from GitHub: keep this tab's session id (it is no credential: the cookie is), show the result, clean the address
+  var q=new URLSearchParams(location.search),code=q.get("review"),back=q.get("rs");
+  if(back&&/^[A-Za-z0-9_-]{16,64}$/.test(back))ss(SK,back);
+  if(code){if(code!=="signed")say(code);try{q.delete("review");q.delete("rs");history.replaceState(null,"",location.pathname+(q.toString()?"?"+q:"")+location.hash)}catch(e){}}
+  function call(path,opt){opt=opt||{};opt.credentials="include";return fetch(API+path,opt).then(function(r){return r.json().then(function(b){b.__status=r.status;return b},function(){return{__status:r.status}})})}
+  function post(p){p.subject=subject;p.rs=ss(SK)||"";return call("/review",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(p)})}
+  function loadList(){return fetch(API+"/reviews?subject="+encodeURIComponent(subject)).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(b){list=b;listFail=false},function(){listFail=true})}
+  function loadMe(){var s=ss(SK);if(!s){me={signed_in:false};return Promise.resolve()}
+    return call("/review/me?subject="+encodeURIComponent(subject)+"&rs="+encodeURIComponent(s)).then(function(b){me=b.__status===200?b:{signed_in:false}},function(){me={signed_in:false}})}
+  function needPick(){if(pick)return false;say(null,{en:"Please choose Works well, OK or Didn't work well.",zh:"请先选择好用、一般或不好用。"});draw();return true}
+  function login(){if(needPick())return;var d=draft()||{};d.rating=pick;d.text=(body.querySelector(".rvtext")||{}).value||"";d.auto=true;draft(d);location.href=API+"/review/login?subject="+encodeURIComponent(subject)}
+  function done(r){var d=draft();draft(null);sent=false;me.review=r;pick=null;say(r.deleted?"deleted":r.shown?"posted":"saved");loadList().then(draw)}
+  // a send that got no answer: the page asks what is saved now and decides; the draft stays until that is clear
+  function check(d,del){return loadMe().then(function(){var r=me&&me.review;
+    if(r&&r.rid===d.rid&&(del?r.deleted:!r.deleted))return done(r);  // only this send's own id confirms it
+    sent=false;
+    if(r&&!del&&!r.deleted&&r.rating===d.rating&&(r.text||"")===(d.text||"").trim().replace(/\s+/g," ")){draft(null);pick=null;say("matches");draw();return}
+    say(del?"notdeleted":"unsure");draw()})}
+  function send(){if(sent||needPick())return;var t=body.querySelector(".rvtext"),d={rating:pick,text:t?t.value:"",rid:rid()};sent=true;draft(d);draw();
+    post({rating:d.rating,text:d.text,version:me.review?me.review.version:0,rid:d.rid}).then(function(b){
+      if(b.__status===200&&b.saved)return done(b.review);
+      sent=false;if(b.review)me.review=b.review;
+      if(b.__status===401){me.signed_in=false;say("expired")}else say(b.note?null:"notsaved",b.note);draw()},function(){check(d,false)})}
+  function del(){if(sent||!me.review)return;var d={rid:rid()};sent=true;draw();
+    post({delete:true,version:me.review.version,rid:d.rid}).then(function(b){if(b.__status===200&&b.saved)return done(b.review);sent=false;if(b.review)me.review=b.review;
+      if(b.__status===401){me.signed_in=false;say("expired")}else say("notdeleted");draw()},function(){check(d,true)})}
+  function report(it,btn){if(!window.SF_feedback)return;btn.disabled=true;
+    window.SF_feedback({kind:"other",message:"Review report: "+subject+" by GitHub user "+it.gh_id+" ("+it.login+")",server:subject.replace(/^server:/,"")}).then(function(){btn.outerHTML='<span class="rvdate">'+T(M.reported[0],M.reported[1])+'</span>'},function(){btn.disabled=false})}
+  function form(){var d=draft()||{},r=me&&me.review,h="";
+    if(pick==null)pick=d.rating||(r&&!r.deleted?r.rating:null);
+    var text=d.text!=null?d.text:(r&&!r.deleted&&r.text)||"";
+    if(me&&me.signed_in&&!me.can_post){h+='<p class="rvmsg err">'+N(me.why)+'</p>';
+      if(r&&!r.deleted)h+='<div class="mine"><b>'+T("Your review","你的评价")+'</b>: '+R(r.rating)+(r.text?' · '+esc(r.text):'')+'<div class="rvact"><button class="btn p" type="button" data-rv="del"'+(sent?" disabled":"")+'>'+T("Delete","删除")+'</button></div></div>';
+      return h}
+    if(r&&!r.deleted)h+='<p class="muted"><small>'+(r.shown?T("Your review is shown below. You can change or delete it.","你的评价已显示在下方，可以修改或删除。"):T("Your review is saved but not shown publicly.","你的评价已保存，但没有公开展示。"))+'</small></p>';
+    h+='<div class="rvpick" role="group">';
+    ["good","ok","low"].forEach(function(k){h+='<button type="button" data-pick="'+k+'" aria-pressed="'+(pick===k)+'">'+R(k)+'</button>'});
+    h+='</div><input class="rvtext" type="text" maxlength="280" placeholder="'+esc(document.documentElement.getAttribute("data-lang")==="zh-CN"?"一句话说说（可不填）":"One line about it (optional)")+'" value="'+esc(text)+'">';
+    h+='<div class="rvact">';
+    if(me&&me.signed_in){h+='<button class="btn p" type="button" data-rv="send"'+(sent?" disabled":"")+'>'+(r&&!r.deleted?T("Save changes","保存修改"):T("Post","发布"))+'</button>';
+      if(r&&!r.deleted)h+='<button class="linkbtn" type="button" data-rv="del"'+(sent?" disabled":"")+'>'+T("Delete","删除")+'</button>';
+      h+='<small>'+T("Signed in as ","已登录：")+esc(me.login)+'</small>'}
+    else h+='<button class="btn p" type="button" data-rv="login">'+T("Sign in with GitHub and post","用 GitHub 登录并发布")+'</button><small>'+T("Read-only sign-in. Your GitHub username is shown.","只读登录，会显示你的 GitHub 用户名。")+'</small>';
+    return h+'</div>'}
+  function items(){if(listFail)return'<p class="muted">'+T("Reviews can't be shown right now.","暂时看不到评价。")+'</p>';if(!list)return"";
+    if(!list.total)return'<p class="muted">'+T("No reviews yet. Be the first.","还没有评价，来写第一条。")+'</p>';
+    var c=list.counts,h=list.total>=3?'<p class="rvsum">'+R("good")+' '+(+c.good)+' · '+R("ok")+' '+(+c.ok)+' · '+R("low")+' '+(+c.low)+'</p>':"";
+    h+='<ul class="rvlist">';list.items.forEach(function(it,i){
+      h+='<li><img src="https://avatars.githubusercontent.com/u/'+(+it.gh_id)+'?s=56" alt="" loading="lazy" referrerpolicy="no-referrer"><div><span class="rvwho">'+esc(it.login)+'</span><span class="rvtag">'+R(it.rating)+'</span><span class="rvdate">'+esc(it.updated)+'</span>'+
+        '<button class="linkbtn" type="button" data-report="'+i+'">'+T("Report","举报")+'</button>'+(it.text?'<p class="rvsay">'+esc(it.text)+'</p>':"")+'</div></li>'});
+    return h+'</ul>'}
+  function draw(){body.innerHTML=form()+msg+items();
+    body.querySelectorAll("[data-pick]").forEach(function(b){b.addEventListener("click",function(){var t=body.querySelector(".rvtext"),d=draft()||{};d.text=t?t.value:"";draft(d);pick=b.getAttribute("data-pick");msg="";draw()})});
+    var t=body.querySelector(".rvtext");if(t)t.addEventListener("input",function(){var d=draft()||{};d.text=t.value;d.rating=pick;draft(d)});
+    var a={login:login,send:send,del:del};body.querySelectorAll("[data-rv]").forEach(function(b){b.addEventListener("click",a[b.getAttribute("data-rv")])});
+    body.querySelectorAll("[data-report]").forEach(function(b){b.addEventListener("click",function(){report(list.items[+b.getAttribute("data-report")],b)})})}
+  Promise.all([loadList(),loadMe()]).then(function(){var d=draft();draw();
+    // back from signing in with a draft: post it now, once
+    if(code==="signed"&&d&&d.auto&&me.signed_in&&me.can_post&&d.rating){d.auto=false;draft(d);pick=d.rating;send()}})})();
