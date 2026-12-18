@@ -86,7 +86,9 @@ def server_page(r, root):
     if r["websiteUrl"]:
         links.append(f'<a href="{escape(r["websiteUrl"])}" rel="nofollow noopener">{T("Website", "网站")}</a>')
     links.append(f'<a href="{root}mcp/api/{name}.json">JSON</a>')
-    claimed = (f'<a class="pill ok" href="{escape(r.get("claim_evidence") or "")}" rel="nofollow noopener">{T("Claim verified through the listed source", "已在所列来源核实认领声明")}</a>' if r["claim"] else "") + \
+    ev, lbl = r.get("claim_evidence") or "", T("Claim verified", "认领已核实")
+    claimed = ((f'<a class="pill ok" href="{escape(ev)}" rel="nofollow noopener">{lbl}</a>' if ev.startswith("https://") else f'<span class="pill ok" title="{escape(ev)}">{lbl}</span>')
+               if r["claim"] else "") + \
         (f' <a class="muted early-tag" href="{root}mcp/early/">{T("Early Claim", "早期认领")}</a>' if r.get("early_claim") else "")
     pend = (" · " + T(f"{r['pending']} more points still being checked", f"另有 {r['pending']} 分待检查")) if r.get("pending") else ""
     found = ""
@@ -197,11 +199,10 @@ def early_page(e, root):
 <h2>{T("How to claim", "怎么领")}</h2>
 <ol class="steps">
 <li>{T("Find your server: search its Registry name on the", "找到你的服务器：在")} <a href="{root}mcp/">{T("MCP Transparency Score page", "MCP 透明度分页面")}</a>{T(".", "搜索它的 Registry 名称。")}</li>
-<li>{T("On your server's page, copy the prompt under “Maintain this server?” and send it to your coding agent (Claude Code, Cursor, Codex and others). It adds the claim file and shows you the change first.", "在服务器页面“你是维护者？”下复制提示，发给你的编程智能体（Claude Code、Cursor、Codex 等）。它会添加认领文件，并先把改动给你看。")}</li>
-<li>{T("Or add it yourself to the repository listed in your Registry entry:", "也可以自己在 Registry 条目所列的仓库里添加：")}<pre class="codeblk">// .github/synthfide.json
-{{ "servers": ["io.github.you/your-server"] }}</pre></li>
-<li>{T("The next daily scan verifies it. The label appears on your server's page and in the list below.", "下一次每日扫描会自动核验，标识会出现在你的服务器页面和下方名单中。")}</li>
-</ol>'''
+<li>{T("Under “Maintain this server?”, tap “Claim with GitHub” and sign in. Servers on their own domain add one DNS record instead.", "在“你是维护者？”下点“用 GitHub 认领”并登录。用自己域名的服务，改为添加一条 DNS 记录。")}</li>
+<li>{T("It is checked on the spot. The label and your place number appear right away.", "当场核验，标识和名额编号马上出现。")}</li>
+</ol>
+<p>{T("Prefer an agent? Copy the prompt under “Let your agent do it” on your server's page, or call the claim_server tool of the Synthfide MCP server. It finishes the claim and tells you the result.", "想交给智能体？复制服务器页面“让智能体来认领”里的提示，或调用 Synthfide MCP 服务器的 claim_server 工具。它会完成认领并告诉你结果。")}</p>'''
     body = f'''
 <section class="early-page">
 <div class="crumbs"><a href="{root}mcp/">{T("MCP Transparency Score", "MCP 透明度分")}</a> / {T("Early Claim", "早期认领")}</div>
@@ -213,7 +214,7 @@ def early_page(e, root):
 <table class="rules"><thead><tr><th>{T("Server", "服务器")}</th><th>{T("Owner", "所有者")}</th><th>{T("Label", "标识")}</th><th></th></tr></thead><tbody>{rows}</tbody></table>
 <ul class="fine">
 <li>{T("Early Claim recognizes early participation only and does not indicate endorsement, security certification, or a higher Transparency Score.", "早期认领标识仅纪念早期参与，不代表 Synthfide 推荐、安全认证或更高的透明度评分。")}</li>
-<li>{T("Open to servers listed in the official MCP Registry when the Transparency Score launched. One place per owner (a GitHub account or organisation, or a registered domain), per repository and per server. Places are counted once and never reopen; if a claim ends, its label is removed.", "面向透明度分上线时已在官方 MCP Registry 中的服务器。每位所有者（GitHub 账号或组织，或一个注册域名）、每个仓库、每个服务器各限一个名额。名额只计一次，不会重新开放；认领结束后标识随之取消。")}</li>
+<li>{T("Open to servers listed in the official MCP Registry when the Transparency Score launched. One place per owner (a GitHub account or organisation, or a registered domain), per repository and per server. Places are numbered in the order claims are verified, are counted once and never reopen; if a claim ends, its label is removed.", "面向透明度分上线时已在官方 MCP Registry 中的服务器。每位所有者（GitHub 账号或组织，或一个注册域名）、每个仓库、每个服务器各限一个名额。名额按核验成功的先后编号，只计一次，不会重新开放；认领结束后标识随之取消。")}</li>
 <li>{T("Sorted by server name.", "按服务器名称排序。")}</li>
 <li>{T("Data", "数据")}: <a href="{root}mcp/api/early.json">early.json</a></li>
 </ul>
@@ -276,12 +277,11 @@ def index_page(results, root, total_registry, early=None, total_found=0, synced=
 </ul>
 </section>
 <section id="claim"><div class="eyebrow" aria-hidden="true">02</div><h2>{T("Claim your server", "认领你的服务器")}</h2>
-<p class="lead">{T("Add one file to the repository listed in your Registry entry, or ask your coding agent to do it with the prompt on your server's page. The next daily scan verifies it.", "在 Registry 条目所列的仓库里添加一个文件，或用服务器页面上的提示让你的编程智能体来做。下一次每日扫描会自动核验。")}</p>
-<pre class="codeblk" id="claimfile">// .github/synthfide.json
-{{ "servers": ["io.github.you/your-server"] }}</pre>
+<p class="lead">{T("Open your server's page and tap “Claim with GitHub”. It is checked on the spot and shows right away. Servers on their own domain add one DNS record; agents use the claim_server tool.", "打开你的服务器页面，点“用 GitHub 认领”，当场核验、马上生效。用自己域名的服务添加一条 DNS 记录即可；智能体用 claim_server 工具。")}</p>
 <ul class="fine">
-<li>{T("Only the repository in the official Registry entry counts. Forks and repositories found only in package metadata cannot claim. Hosted servers under a domain namespace can use https://your-domain/.well-known/synthfide.json.", "只认官方 Registry 条目中的仓库，fork 和只在包信息里出现的仓库不能认领。域名命名空间下的远程服务可以用 https://你的域名/.well-known/synthfide.json。")}</li>
-<li>{T("A claim is bound to the repository and owner ids: a rename keeps it, a transfer pauses it. It is re-checked daily and ends after the file has been missing in two scans.", "认领绑定仓库和所有者的固定 ID：改名不受影响，转移给别人会暂停。每天复查，文件连续两次扫描缺失后认领结束。")}</li>
+<li>{T("GitHub: sign in as an admin of the repository in the official Registry entry, or as the user of an io.github namespace. The sign-in is read-only and nothing is stored.", "GitHub：用官方 Registry 条目所列仓库的管理员账号登录，或用 io.github 命名空间对应的用户登录。只读登录，不保存任何凭据。")}</li>
+<li>{T("Also accepted: .github/synthfide.json in the listed repository, https://your-domain/.well-known/synthfide.json, or a TXT record at _synthfide.your-domain.", "也可以用：所列仓库里的 .github/synthfide.json、https://你的域名/.well-known/synthfide.json，或 _synthfide.你的域名 上的 TXT 记录。")}</li>
+<li>{T("Claims are re-checked daily and end if the repository or domain changes hands.", "认领每天复查，仓库或域名换了主人后认领结束。")}</li>
 <li>{T("Claiming more servers adds nothing. What counts is the score, and the score comes only from public evidence.", "认领多少个都不会带来任何好处。真正有意义的是分数，而分数只来自公开证据。")}</li>
 </ul>
 <p class="earlyline">{early_line(early)} <a href="{root}mcp/early/">{T("See the list", "查看名单")}</a></p>

@@ -18,7 +18,8 @@ On the remote endpoint (mcp.synthfide.com/mcp), check_mcp and check_agent also r
 submit_feedback sends Synthfide a short product report: something broken, missing or confusing, an idea, or what helped. Use it when the user asks you to, or when you hit a concrete problem with Synthfide itself; once per issue. Summarize the product issue in your own words: never include the conversation, files, keys or personal data.`;
 
 /** ticket and outcome exist only on the remote endpoint, which holds the signing key; the npm package has neither. */
-export interface ToolOptions { feedback?: Sink; signals?: Signals; ticket?: Ticketer; outcome?: (i: OutcomeInput) => Promise<{ receipt: Note }> }
+export interface ClaimApi { start: (name: string) => Promise<any>; verify: (name: string, method: "file" | "dns" | "gist", gist?: string) => Promise<any> }
+export interface ToolOptions { feedback?: Sink; signals?: Signals; ticket?: Ticketer; outcome?: (i: OutcomeInput) => Promise<{ receipt: Note }>; claim?: ClaimApi }
 
 /** Adds a report ticket for this subject to a check's result (text and data). A failure to sign never fails the check. */
 export async function withTicket<R extends { content: Content[]; structuredContent: Record<string, unknown> }>(res: R, subject: string | undefined, ticket: Ticketer | undefined, l: Lang): Promise<R> {
@@ -306,6 +307,41 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
         return reply([{ type: "text", text: r.receipt[l] }], { recorded: true, receipt: r.receipt[l] });
       } catch (e) {
         return say((l === "zh" ? "回报没有记录：" : "Report not recorded: ") + (e as Error).message, true);
+      }
+    });
+  }
+
+  if (opts.claim) {
+    const api = opts.claim;
+    server.registerTool("claim_server", {
+      title: "Claim an MCP server's Synthfide page",
+      description: "For a maintainer, or an agent working for one: prove control of a server in the official MCP Registry and get its claim (and an Early Claim place while places last) at once. action=start returns the ways that work for this server, each ready to run: a file to commit (.github/synthfide.json), a gh command that publishes a one-time gist, a DNS TXT record, or a GitHub sign-in link for the person. Do one, then call action=verify with that method (and the gist id for gist). Never send tokens or keys; nothing here needs them. Claiming never changes the score.",
+      inputSchema: {
+        name: z.string().min(3).max(330).describe("The server's name in the official MCP Registry, e.g. io.github.owner/repo"),
+        action: z.enum(["start", "verify"]).default("start").describe("start: what to do; verify: check now"),
+        method: z.enum(["file", "dns", "gist"]).optional().describe("For verify: the way you used"),
+        gist: z.string().max(200).optional().describe("For verify with method=gist: the gist id or URL"),
+        lang,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    }, async ({ name, action, method, gist, lang: l }) => {
+      const zh = l === "zh";
+      try {
+        if (action === "start") {
+          const p = await api.start(name);
+          if (p.status !== "ok") return say(p.status === "not_found" ? (zh ? `官方 Registry 里没有 ${name}。` : `${name} is not in the official Registry.`)
+            : p.status === "inactive" ? (zh ? `${name} 在 Registry 中不是 active，不能认领。` : `${name} is not active in the Registry, so it cannot be claimed.`)
+            : (zh ? "暂时读不到 Registry，请稍后再试。" : "The Registry could not be read right now; try again shortly."), p.status !== "not_found");
+          const head = p.claimed ? (zh ? `${name} 已认领${p.early_no ? `，早期认领第 ${p.early_no} 号` : ""}。` : `${name} is already claimed${p.early_no ? `, Early Claim place ${p.early_no}` : ""}.`)
+            : (zh ? `认领 ${name}（早期认领名额剩 ${p.remaining}/${500}）。任选一种，做完后调用 claim_server action=verify：` : `To claim ${name} (${p.remaining} of 500 Early Claim places left), do one of these, then call claim_server with action=verify:`);
+          const lines = p.steps.map((s: any, i: number) => `${i + 1}. [${s.method}] ${zh ? s.zh : s.en}` + (s.command ? `\n   ${s.command}` : s.dns ? `\n   ${s.dns.type} ${s.dns.name} = ${s.dns.value}` : s.login_url ? `\n   ${zh ? "请主人打开" : "for the person to open"}: ${s.login_url}` : ""));
+          return reply([{ type: "text", text: [head, ...(p.claimed ? [] : lines), (zh ? "页面：" : "Page: ") + p.page].join("\n") }], p);
+        }
+        if (!method) return say(zh ? "verify 需要 method：file、dns 或 gist。" : "verify needs method: file, dns or gist.", true);
+        const r = await api.verify(name, method, gist);
+        return reply([{ type: "text", text: `${r.note[l]}${r.claim_status === "verified" ? "" : ""}\n${zh ? "页面：" : "Page: "}${r.page}` }], r);
+      } catch (e) {
+        return say((zh ? "认领没有完成：" : "Claim not completed: ") + (e as Error).message, true);
       }
     });
   }

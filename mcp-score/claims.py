@@ -267,6 +267,8 @@ def early_status(ledger, now_ts=None, live=None):
 
 
 def _owner_label(r):
+    if r.get("owner_label"):
+        return r["owner_label"]
     if r.get("kind") == "domain":
         return r["owner"].split(":", 1)[1]
     ev = r.get("evidence", "")
@@ -333,7 +335,9 @@ def main(ledger_path, reg_path, sig_path, psl_path=None):
     if unread:
         print(f"claims waiting for a place but not read in this run: {len(unread)} (e.g. {unread[0]}): places not settled")
         settle = False
-    update(ledger, names, signals, now, eligible, active, psl, settle, verified_now)
+    # With CLAIM_PLACES=worker the places are given by the live claim service (claim_sync.py), never here;
+    # "settled" then only says that this run's claim checks were complete.
+    update(ledger, names, signals, now, eligible, active, psl, settle and os.environ.get("CLAIM_PLACES") != "worker", verified_now)
     json.dump(ledger, open(ledger_path, "w"), indent=1, sort_keys=True)
     e = early_status(ledger)
     print(f"claims: {sum(1 for r in ledger.values() if r.get('active'))} active; early awarded {e['awarded_total']}/{e['limit']}, "

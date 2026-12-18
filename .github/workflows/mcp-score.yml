@@ -310,6 +310,7 @@ jobs:
           # Early Claim places are settled only by the full daily run (or a deliberate manual deploy), never after a push.
           MCP_OFFICIAL: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.deploy)) && '1' || '0' }}
           SCAN_STARTED: ${{ needs.due.outputs.started }}  # only checks made by this run count for the gate
+          CLAIM_PLACES: worker  # places come from the live claim service (next step), never from this ledger
         run: |
           curl -sfL https://publicsuffix.org/list/public_suffix_list.dat -o /tmp/psl.dat || rm -f /tmp/psl.dat
           set -o pipefail
@@ -321,6 +322,26 @@ jobs:
           git add claims.json early-snapshot.json
           git diff --cached --quiet || git commit -qm "Update claim ledger"
           [ "$DRY" = "true" ] || git push -q origin mcp-data  # a failed push stops the run before anything is published
+      - name: Sync with the live claim service (the one claim and Early Claim ledger)
+        id: sync
+        # every run reads it for the site; only the full daily run verifies and re-checks
+        env:
+          MCP_OFFICIAL: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.deploy)) && env.QUICK != 'true' && env.DRY != 'true' && '1' || '0' }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          # the same key the Worker deploy sets (mcp-worker.yml); it never leaves the runner
+          if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+            export CLAIM_KEY=$(python3 -c 'import hmac,hashlib,os; print(hmac.new(os.environ["CLOUDFLARE_API_TOKEN"].encode(), b"synthfide-claim-internal", hashlib.sha256).hexdigest())')
+            echo "::add-mask::$CLAIM_KEY"
+          fi
+          (cd mcp-score && python claim_sync.py ../ledger/claims.json /tmp/claims-live.json ../ledger/claims-live.json) | tee /tmp/sync.out
+          grep -qx "claim sync: ok" /tmp/sync.out && echo "synced=true" >> "$GITHUB_OUTPUT" || echo "synced=false" >> "$GITHUB_OUTPUT"
+          if [ "$MCP_OFFICIAL" = "1" ] && grep -qx "claim sync: ok" /tmp/sync.out; then
+            cd ledger
+            git add claims-live.json
+            git diff --cached --quiet || git commit -qm "Copy of the live claim ledger"
+            git push -q origin mcp-data
+          fi
       - name: Record daily history (kept on the mcp-data branch)
         # A quick run must not write the day's record before the full daily run has scanned.
         if: env.QUICK != 'true'
@@ -364,7 +385,7 @@ jobs:
         run: |
           mkdir -p _site
           rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' --exclude /agents ./ _site/
-          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims ledger/claims.json --cards /tmp/cards --history ledger/history --outcomes ledger/outcomes/history --sources mcp-score/data/sources
+          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims /tmp/claims-live.json --cards /tmp/cards --history ledger/history --outcomes ledger/outcomes/history --sources mcp-score/data/sources
           # stop before publishing if the site lost more than half its pages of servers from other directories
           python mcp-score/sources.py check-pages _site https://synthfide.com/mcp/directories.json
           python mcp-score/sources.py stamp _site
@@ -405,7 +426,7 @@ jobs:
       - name: Mark today's full run as complete (scheduled runs later today are then cancelled)
         # Only after the ledger settled and the site was built and uploaded; otherwise a later scheduled run tries again.
         # If writing the marker fails, the run still counts as published; a later scheduled run only repeats the scan.
-        if: env.QUICK != 'true' && env.DRY != 'true' && steps.claims.outputs.settled == 'true'
+        if: env.QUICK != 'true' && env.DRY != 'true' && steps.claims.outputs.settled == 'true' && steps.sync.outputs.synced == 'true'
         continue-on-error: true
         run: |
           cd ledger
