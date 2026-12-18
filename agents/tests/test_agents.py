@@ -314,7 +314,7 @@ class Discovery(unittest.TestCase):
 
 
 class Review2(unittest.TestCase):
-    """Problems found in the GPT-6.3 code review, each pinned by a test."""
+    """Problems found in the code review, each pinned by a test."""
 
     def setUp(self):
         self.key = ec.generate_private_key(ec.SECP256R1())
