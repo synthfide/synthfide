@@ -342,37 +342,41 @@ class McpSo(unittest.TestCase):
 
     def test_repo_field_of_the_pages_own_server(self):
         def data(code):
-            return '<script data-tsr-stream-part="">$_TSR.router=($R=>$R[0]={' + code + '})($R["r"]=[])</script>'
+            return ('<script data-tsr-stream-part="">$_TSR.router=($R=>$R[0]={matches:$R[11]=[$R[12]={i:"__root__#",'
+                    's:"success",l:$R[13]={colorMode:"x"}},' + code + ']})($R["r"]=[])</script>')
 
-        def page(fields, slug="Alice-Server", extra=""):
-            return data('l:$R[26]={server:$R[27]={id:"iss_1_a",slug:"' + slug + '",previousSlug:null,name:"A",'
-                        'description:"x",' + fields + '},' + extra + 'related:$R[30]=[]}')
+        def page(fields, slug="Alice-Server", extra="", i="alice-server"):
+            return data('$R[25]={i:"#servers#$name#servers#' + i + '",u:1797573474662,s:"success",l:$R[26]={server:$R[27]='
+                        '{id:"iss_1_a",slug:"' + slug + '",previousSlug:null,name:"A",description:"x",'
+                        'lastCommitAt:$R[28]=new Date("2025-06-08T07:59:55.000Z"),rating:void 0,verified:!1,' + fields
+                        + '},' + extra + 'related:$R[30]=[]}}')
         real = 'iconUrl:"https://a/b.png",repoUrl:"https://github.com/alice/other",websiteUrl:""'
         self.assertEqual(X.repo_field(page(real), "alice-server"), "https://github.com/alice/other")  # URLs are lower case
-        self.assertEqual(X.repo_field(data('server:{id:"srv_1",slug:"s",repoUrl:"https://github.com/o/r"}'), "s"),
-                         "https://github.com/o/r")
-        self.assertEqual(X.repo_field(page("note:\"it's [x\"," + real), "alice-server"), "https://github.com/alice/other")
-        quoted = 'description:"{\\"repoUrl\\":\\"https://github.com/bob/thing\\"} and ,repoUrl:\\"https://github.com/bob/thing\\""'
-        related = 'related:$R[29]=[{slug:"bob-server",repoUrl:"https://github.com/bob/thing"}],'
-        example = '<pre>server:{id:"srv_2",slug:"alice-server",repoUrl:"https://github.com/bob/thing"}</pre>'
-        in_string = 'summary:"server:{id:\\"srv_2\\",slug:\\"alice-server\\",repoUrl:\\"https://github.com/bob/thing\\"}",'
+        self.assertEqual(X.repo_field(page("note:\"it's [x {\"," + real), "alice-server"), "https://github.com/alice/other")
+        self.assertEqual(X.repo_field(page('"repoUrl" : "https://github.com/alice/other"'), "alice-server"),
+                         "https://github.com/alice/other")
+        quoted = 'summary:"{\\"repoUrl\\":\\"https://github.com/bob/thing\\"} and ,repoUrl:\\"https://github.com/bob/thing\\""'
+        bob = 'repoUrl:"https://github.com/bob/thing"'
+        example = '<pre>{i:"#servers#alice-server",l:{server:{id:"2",slug:"alice-server",' + bob + '}}}</pre>'
         for body in (
-                page(quoted.replace("description:", "summary:")),  # only quoted examples, no field of its own
-                page("repoUrl:null," + quoted.replace("description:", "summary:")),
-                page("tools:[]", extra=related),  # another server's field, outside the page's own server
-                page("tools:[{repoUrl:\"https://github.com/bob/thing\"}]"),  # nested inside the server, not its own
-                page(real, slug="someone-else"),  # not the page's server
-                page(real) + page(real),  # two servers claim the page
-                page(real + ',repoUrl:"https://github.com/bob/thing"'),  # two fields
-                page(real + ",repoUrl:null"),  # two fields, the last one empty
-                page('repoUrl:"https://github.com/bob/thing",repoUrl:null'),
+                page(quoted),  # only quoted examples, no field of its own
+                page("repoUrl:null," + quoted),
+                page("tools:[]", extra='related:$R[29]=[{slug:"bob-server",' + bob + '}],'),  # another server's field
+                page("tools:[]", extra='related:[{server:{id:"2",slug:"alice-server",' + bob + '}}],'),
+                page("tools:[]", extra='observer:{id:"2",slug:"alice-server",' + bob + '},'),
+                page("tools:[{" + bob + "}]"),  # nested inside the server, not its own
+                page(real, slug="someone-else"),  # the server is not the page's
+                page(real, i="someone-else"),  # the route match is not the page's
+                page(real).replace("]})", "," + page(real)[page(real).index("$R[25]"):page(real).index("]})")] + "]})"),
+                page(real + "," + bob), page(real + ",repoUrl:null"), page("repoUrl:null," + real),  # two fields
+                page(real + ", repoUrl:null"), page(real + ',"repoUrl":null'),  # written another way
+                page('repoUrl:"https://github.com/bob/thing"+"-v2"'),  # not a plain string
                 page('repoUrl:"https://github.com/bob/thing\\"/../../alice/other"'),  # an escaped quote in the value
-                page(real)[:-60] + "</script>",  # the object never closes
+                page(real + ",x:foo()"),  # a call: not the literal syntax
+                page(real)[:-60] + "</script>",  # the match never closes
                 page(real + ",tools:[}"),  # brackets that do not match
-                # an example outside the data script, and the real server written in another order
-                example + data('server:{slug:"alice-server",id:"srv_1",repoUrl:null}'),
-                example + page("tools:[]"),
-                data(in_string + 'x:1'),  # the server written inside a string of the data script
+                example + data('$R[25]={i:"#servers#alice-server",s:"success",l:{server:{slug:"alice-server",repoUrl:null}}}'),
+                data('x:"{i:\\"#servers#alice-server\\",l:{server:{slug:\\"alice-server\\",' + bob.replace('"', '\\"') + '}}}"'),
                 real):  # no data script at all
             self.assertIsNone(X.repo_field(body, "alice-server"), body)
 

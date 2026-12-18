@@ -90,14 +90,11 @@ def parse_repo(url):
 
 # ---------------------------------------------------------------- mcp.so
 LOC = re.compile(r"<url>\s*<loc>([^<]+)</loc>(?:\s*<lastmod>([^<]+)</lastmod>)?", re.S)
-# The page's own server is in the router's data script (<script data-tsr-stream-part>), written as code:
-# server:$R[n]={id:"...",slug:"<page slug>",...,repoUrl:"...",...}. Text elsewhere in the page (a rendered example)
-# and text inside a string of that script (a quoted description) are never read as the server.
+# The page's data is in the router's script (<script data-tsr-stream-part>): a list of route matches, one of them
+# {i:"...#servers#<page slug>",...,l:{server:{id:"...",slug:"<page slug>",...,repoUrl:"...",...}}}. That match is
+# read with a strict parser for the literal syntax the router writes; anything else in it makes the page unread.
 TSR_SCRIPT = re.compile(r"<script data-tsr-stream-part[^>]*>(.*?)</script>", re.S)
-CODE = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|`(?:[^`\\]|\\.)*`|server:')  # strings, or the word server:
-SERVER_OBJ = re.compile(r'server:(?:\$R\[\d+\]=)?\{id:"[^"\\]*",slug:"([^"\\]*)"')
-REPO_KEY = re.compile(r"repoUrl\s*:")
-REPO_VAL = re.compile(r'repoUrl:"([^"\\]*)"')
+CODE = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|`(?:[^`\\]|\\.)*`|\{i:')  # strings, or a match's start
 STOP = "stop"  # the site asked us to slow down or refused: stop for today
 
 
@@ -149,51 +146,110 @@ def mcpso_page(url, deadline=None):
     return {"repo": repo_field(body.decode("utf-8", "ignore"), url.rstrip("/").rsplit("/", 1)[-1])}
 
 
-def _object_keys(text, at, key):
-    """Positions of `key` written directly in the object that opens at text[at] ("{"): never in an object or array
-    inside it, nor in a string. Strings and their escapes are followed; None when the brackets do not match."""
-    stack, i, out, n = [], at, [], len(text)
-    while i < n:
-        c = text[i]
-        if c in "\"'`":
-            i += 1
-            while i < n and text[i] != c:
-                i += 2 if text[i] == "\\" else 1
-        elif c in "{[":
-            stack.append("}" if c == "{" else "]")
-            if len(stack) == 1 and key.match(text, i + 1):
-                out.append(i + 1)
-        elif c in "}]":
-            if not stack or stack.pop() != c:
-                return None
-            if not stack:
-                return out
-        elif c == "," and len(stack) == 1 and key.match(text, i + 1):
-            out.append(i + 1)
-        i += 1
-    return None  # the object never closes
+_WS = re.compile(r"\s*")
+_REF = re.compile(r"\$R\[\d+\]")
+_KEY = re.compile(r"[A-Za-z_$][\w$]*")
+_STR = re.compile(r'"((?:[^"\\]|\\.)*)"')
+_LIT = re.compile(r'(?:null|undefined|void 0|true|false|!0|!1|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\$R\[\d+\]'
+                  r'|new Date\("[0-9TZ:.+-]*"\))(?![\w$])')
+
+
+class _Bad(Exception):
+    pass
+
+
+def _value(s, i, depth=0):
+    """(value, end) of one literal at s[i]: a string (str), an object (list of (key, value) in order), an array
+    (tuple), or any other literal (None). Raises _Bad for anything else, such as an operator or a call."""
+    if depth > 60:
+        raise _Bad
+    m = _REF.match(s, i)
+    if m and s.startswith("=", m.end()):  # $R[n]=value: the serializer naming a value
+        i = m.end() + 1
+    c = s[i:i + 1]
+    if c == '"':
+        m = _STR.match(s, i)
+        if not m:
+            raise _Bad
+        return m.group(1), m.end()
+    if c == "{":
+        fields, i = [], _WS.match(s, i + 1).end()
+        if s.startswith("}", i):
+            return fields, i + 1
+        while True:
+            m = _STR.match(s, i) or _KEY.match(s, i)
+            if not m:
+                raise _Bad
+            key = m.group(1) if m.re is _STR else m.group(0)
+            i = _WS.match(s, m.end()).end()
+            if not s.startswith(":", i):
+                raise _Bad
+            v, i = _value(s, _WS.match(s, i + 1).end(), depth + 1)
+            fields.append((key, v))
+            i = _WS.match(s, i).end()
+            if s.startswith(",", i):
+                i = _WS.match(s, i + 1).end()
+            elif s.startswith("}", i):
+                return fields, i + 1
+            else:
+                raise _Bad
+    if c == "[":
+        items, i = [], _WS.match(s, i + 1).end()
+        if s.startswith("]", i):
+            return tuple(items), i + 1
+        while True:
+            v, i = _value(s, i, depth + 1)
+            items.append(v)
+            i = _WS.match(s, i).end()
+            if s.startswith(",", i):
+                i = _WS.match(s, i + 1).end()
+            elif s.startswith("]", i):
+                return tuple(items), i + 1
+            else:
+                raise _Bad
+    m = _LIT.match(s, i)
+    if not m:
+        raise _Bad
+    return None, m.end()
+
+
+def _one(fields, key, kind):
+    """The value of `key` when the object names it exactly once and the value is of `kind`, else raises _Bad."""
+    vals = [v for k, v in fields if k == key]
+    if len(vals) != 1 or not isinstance(vals[0], kind):
+        raise _Bad
+    return vals[0]
 
 
 def repo_field(text, slug):
-    """The GitHub address in repoUrl of the page's own server, whole, or None. The server must be the one server
-    object, written as code in the page's data script, whose slug is the page's, and it must have exactly one
-    repoUrl of its own, a plain string."""
+    """The GitHub address in repoUrl of the page's own server, whole, or None. Read from the one route match of the
+    page (i ends with #servers#<slug>), written as code in the data script: its l.server object must name slug and
+    repoUrl exactly once each, both as plain strings."""
+    want = "#servers#" + (slug or "").lower()
     own = []
     for script in TSR_SCRIPT.findall(text):
         for m in CODE.finditer(script):
-            if m.group(0) == "server:":
-                o = SERVER_OBJ.match(script, m.start())
-                if o and o.group(1).lower() == (slug or "").lower():  # the sitemap's addresses are lower case
-                    own.append((script, m.start() + o.group(0).index("{")))
-    if len(own) != 1:
+            if m.group(0) == "{i:":
+                at = m.start()
+                try:
+                    match, _ = _value(script, at)
+                    if _one(match, "i", str).lower().endswith(want):
+                        own.append(match)
+                except _Bad:
+                    if (_STR.match(script, at + 3) or [None, ""])[1].lower().endswith(want):
+                        own.append(None)  # the page's match, but not readable: the page is not used
+    if len(own) != 1 or own[0] is None:
         return None
-    script, at = own[0]
-    keys = _object_keys(script, at, REPO_KEY)
-    if not keys or len(keys) != 1:
-        return None  # none, or more than one (whatever their values)
-    v = REPO_VAL.match(script, keys[0])
-    v = v.group(1) if v else None
-    return v if v and re.match(r"https?://(?:www\.)?github\.com/", v) and parse_repo(v) else None
+    try:
+        server = _one(_one(own[0], "l", list), "server", list)
+        if _one(server, "slug", str).lower() != (slug or "").lower():
+            return None
+        v = _one(server, "repoUrl", str)
+    except _Bad:
+        return None
+    if "\\" in v:
+        return None
+    return v if re.match(r"https?://(?:www\.)?github\.com/", v) and parse_repo(v) else None
 
 
 def _within(fn, arg, secs):
