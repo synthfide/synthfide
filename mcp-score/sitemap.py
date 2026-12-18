@@ -2,7 +2,7 @@
 
   python sitemap.py SITE
 
-writes SITE/sitemap.xml (a sitemap index) and SITE/sitemaps/N.xml, at most 45,000 pages each (the protocol allows
+writes SITE/sitemap.xml (a sitemap index) and SITE/sitemap-N.xml (at the site root, so each may list any page), at most 45,000 pages each (the protocol allows
 50,000). A page is listed at its canonical address when it declares one on this site, otherwise at its own path;
 pages marked noindex (the 404 page) are left out, and so is any page whose canonical address is another page.
 """
@@ -62,15 +62,14 @@ def pages(site):
 
 def write(site, urls, today=None):
     """The sitemap files; returns how many were written (index excluded)."""
-    os.makedirs(os.path.join(site, "sitemaps"), exist_ok=True)
     parts = [urls[i:i + PER_FILE] for i in range(0, len(urls), PER_FILE)] or [[]]
     for i, part in enumerate(parts, 1):
         body = "".join(f"<url><loc>{escape(loc(u))}</loc></url>\n" for u in part)
-        with open(os.path.join(site, "sitemaps", f"{i}.xml"), "w", encoding="utf-8") as f:
+        with open(os.path.join(site, f"sitemap-{i}.xml"), "w", encoding="utf-8") as f:
             f.write('<?xml version="1.0" encoding="UTF-8"?>\n'
                     f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{body}</urlset>\n')
     lm = f"<lastmod>{today}</lastmod>" if today else ""
-    idx = "".join(f"<sitemap><loc>{SITE}/sitemaps/{i}.xml</loc>{lm}</sitemap>\n" for i in range(1, len(parts) + 1))
+    idx = "".join(f"<sitemap><loc>{SITE}/sitemap-{i}.xml</loc>{lm}</sitemap>\n" for i in range(1, len(parts) + 1))
     with open(os.path.join(site, "sitemap.xml"), "w", encoding="utf-8") as f:
         f.write('<?xml version="1.0" encoding="UTF-8"?>\n'
                 f'<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{idx}</sitemapindex>\n')

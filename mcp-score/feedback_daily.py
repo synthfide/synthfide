@@ -135,7 +135,7 @@ def rates(agg):
     calls = err = nf = 0
     for k, n in (agg or {}).get("counts", {}).items():
         parts = k.split("|")
-        if len(parts) not in (4, 5):
+        if len(parts) not in (4, 5) or parts[0] == "mcp_initialize":  # connections are not tool calls
             continue
         calls += n
         err += n if parts[2] == "error" else 0
@@ -148,7 +148,7 @@ def digest(day, reports, agg, week_ago):
     intents, outcomes = Counter(), Counter()
     for k, n in (agg or {}).get("counts", {}).items():
         p = k.split("|")
-        if len(p) in (4, 5):
+        if len(p) in (4, 5) and p[0] != "mcp_initialize":
             intents[p[1]] += n
             outcomes[(p[0], p[2])] += n
     new = [r for r in reports if r.get("day") == day]
@@ -238,18 +238,9 @@ def run(kv, now=None, server_data=None, lookup=None, out=sys.stdout, show=False,
         if kv.get(f"agg:{day}") is None:
             vals = [kv.get(n) for n in names]
             agg = fold(vals)
-            # returning networks: today's keyed hashes against those of the 7 days before (kept 8 days, then gone)
-            seen = UB.fold_seen(vals)
-            d0 = datetime.strptime(day, "%Y-%m-%d")
-            before = []
-            for i in range(1, UB.RETURN_DAYS + 1):
-                try:
-                    before.append(set(json.loads(kv.get(f"seen:{(d0 - timedelta(days=i)).strftime('%Y-%m-%d')}") or "[]")))
-                except ValueError:
-                    pass
-            agg["networks"], agg["returning"] = len(seen), UB.returning(seen, before)
-            if seen:
-                kv.put(f"seen:{day}", json.dumps(sorted(seen)), ttl=UB.SEEN_TTL)
+            # returning networks: today's keyed hashes against those of the 7 days before. Every hash has a fixed end at
+            # most 9 days after its day (UB.hash_end), here as in the endpoint's batches.
+            agg.update(UB.networks(day, vals, kv, now))
             kv.put(f"agg:{day}", json.dumps(agg), ttl=400 * 86400)
         for n in names:
             kv.delete(n)
@@ -257,8 +248,12 @@ def run(kv, now=None, server_data=None, lookup=None, out=sys.stdout, show=False,
     week = (now - timedelta(days=8)).strftime("%Y-%m-%d")
     agg = json.loads(kv.get(f"agg:{yday}") or "{}")
     week_ago = json.loads(kv.get(f"agg:{week}") or "{}")
-    # the private usage page (mcp.synthfide.com/stats/<key>): never part of the public summary
-    kv.put("dash", json.dumps(UB.build(kv, now, board() if board else None), ensure_ascii=False))
+    # the private usage page (mcp.synthfide.com/stats/<key>): never part of the public summary. A failure here leaves
+    # the last page as it was and never stops the digest.
+    try:
+        kv.put("dash", json.dumps(UB.build(kv, now, board() if board else None), ensure_ascii=False))
+    except Exception as e:
+        print(f"::warning::usage page not updated: {type(e).__name__}", file=sys.stderr)
     text = digest(yday, reports, agg, week_ago)
     kv.put(f"digest:{yday}", text, ttl=30 * 86400)  # holds report text, so it lasts no longer than the reports
     out.write(public_summary(yday, reports, settled, agg))

@@ -50,16 +50,16 @@ class Sitemap(unittest.TestCase):
             SM.PER_FILE = old
         idx = ET.parse(os.path.join(d, "sitemap.xml")).getroot()
         locs = [e.text for e in idx.iter(NS + "loc")]
-        self.assertEqual(locs, [f"https://synthfide.com/sitemaps/{i}.xml" for i in (1, 2, 3)])
+        self.assertEqual(locs, [f"https://synthfide.com/sitemap-{i}.xml" for i in (1, 2, 3)])
         got = []
         for i in (1, 2, 3):
-            got += [e.text for e in ET.parse(os.path.join(d, "sitemaps", f"{i}.xml")).getroot().iter(NS + "loc")]
+            got += [e.text for e in ET.parse(os.path.join(d, f"sitemap-{i}.xml")).getroot().iter(NS + "loc")]
         self.assertEqual(got, urls)
 
     def test_escaped(self):
         d = self.site()
         SM.write(d, SM.pages(d))
-        locs = [e.text for e in ET.parse(os.path.join(d, "sitemaps", "1.xml")).getroot().iter(NS + "loc")]
+        locs = [e.text for e in ET.parse(os.path.join(d, "sitemap-1.xml")).getroot().iter(NS + "loc")]
         self.assertIn("https://synthfide.com/mcp/s/x&y/", locs)
         self.assertIn("https://synthfide.com/mcp/s/%E4%B8%AD%E6%96%87/", locs)
         self.assertTrue(all(u.isascii() for u in locs))

@@ -8,8 +8,8 @@ import { classify, clientInfoName, counted, visitor } from "../src/visits.js";
 import { allowed, dashboard, render } from "../src/stats.js";
 
 function memStore() {
-  const d = new Map<string, string>(), ttl = new Map<string, number | undefined>();
-  const s: Store & { d: typeof d; ttl: typeof ttl } = { d, ttl, get: async (k) => d.get(k) ?? null, put: async (k, v, o) => { d.set(k, v); ttl.set(k, o?.expirationTtl); } };
+  const d = new Map<string, string>(), ttl = new Map<string, number | undefined>(), exp = new Map<string, number | undefined>();
+  const s: Store & { d: typeof d; ttl: typeof ttl; exp: typeof exp } = { d, ttl, exp, get: async (k) => d.get(k) ?? null, put: async (k, v, o) => { d.set(k, v); ttl.set(k, o?.expirationTtl); exp.set(k, o?.expiration); } };
   return s;
 }
 const FIX = new URL("./fixtures/", import.meta.url);
@@ -58,43 +58,96 @@ describe("callers", () => {
 
 describe("remote endpoint counts", () => {
   vi.stubGlobal("fetch", fixtures);
-  const run = async (reqs: Request[], env: Record<string, unknown>) => {
+  const fresh = async () => {
     const w = await import("../src/worker.js"), waits: Promise<unknown>[] = [];
     const ctx = { waitUntil: (p: Promise<unknown>) => waits.push(p) };
     w.flush({ FEEDBACK: memStore() } as never, ctx, true); // start from an empty batch
+    await Promise.all(waits);
+    return { w, ctx, waits };
+  };
+  const run = async (reqs: Request[], env: Record<string, unknown>) => {
+    const { w, ctx, waits } = await fresh();
     for (const r of reqs) await w.handle(r, env as never, ctx);
     w.flush(env as never, ctx, true);
     await Promise.all(waits);
     const store = env.FEEDBACK as ReturnType<typeof memStore>;
-    const k = [...store.d.keys()].find((x) => x.startsWith("sig:"))!;
-    return { batch: JSON.parse(store.d.get(k)!), ttl: store.ttl.get(k) };
+    const k = [...store.d.keys()].find((x) => x.startsWith("sig:"));
+    const b = k ? JSON.parse(store.d.get(k)!) : null;
+    return { counts: b ? b.counts : {}, vis: b ? { seen: b.seen, net: b.net, fail: b.fail } : null, exp: k && store.exp.get(k), store };
   };
   const get = (q: string, ua: string, ip = "198.51.100.7") => new Request(`https://w.example/check?target=${q}`, { headers: { "user-agent": ua, "cf-connecting-ip": ip } });
+  const mcp = (body: unknown, ua = "node", ip = "198.51.100.7") => new Request("https://w.example/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": ua, "cf-connecting-ip": ip }, body: typeof body === "string" ? body : JSON.stringify(body) });
+  const INIT = (name: string) => ({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name, version: "1" } } });
+  const CALL = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "check_mcp", arguments: { target: "io.github.nobody/x" } } };
   it("labels each call with its kind of caller and keeps networks only for real use", async () => {
     const env = { FEEDBACK: memStore(), OUTCOME_SOURCE_SECRET: SECRET };
-    const { batch, ttl } = await run([
+    const { counts, vis, exp } = await run([
       get("io.github.nobody/a", "curl/8"), get("io.github.nobody/b", "curl/8", "198.51.100.200"), // same /24: one network
       get("io.github.nobody/c", "Googlebot/2.1", "192.0.2.1"), get("io.github.nobody/d", "Mozilla/5.0 Chrome", "192.0.2.2"),
     ], env);
-    const keys = Object.keys(batch.counts);
-    expect(keys.some((k) => k.endsWith("|script") && batch.counts[k] === 2)).toBe(true);
+    const keys = Object.keys(counts);
+    expect(keys.some((k) => k.endsWith("|script") && counts[k] === 2)).toBe(true);
     expect(keys.some((k) => k.endsWith("|bot"))).toBe(true);
     expect(keys.some((k) => k.endsWith("|browser"))).toBe(true);
-    expect(batch.seen).toEqual([await visitor(SECRET, "198.51.100.0/24")]); // crawler and browser not kept
-    expect(JSON.stringify(batch)).not.toMatch(/198\.51|192\.0|nobody/);
-    expect(ttl).toBe(14 * 86400);
+    expect(vis.seen).toEqual([await visitor(SECRET, "198.51.100.0/24")]); // crawler and browser not kept
+    expect(vis.net).toBe("on");
+    expect(JSON.stringify([counts, vis])).not.toMatch(/198\.51|192\.0|nobody/);
+    const day = new Date().toISOString().slice(0, 10);
+    expect(exp).toBe(Date.parse(day + "T00:00:00Z") / 1000 + 9 * 86400); // a fixed end, at most 9 days after the call
   });
-  it("keeps no network without the key", async () => {
-    const { batch } = await run([get("io.github.nobody/a", "curl/8")], { FEEDBACK: memStore() });
-    expect(batch.seen).toEqual([]);
+  it("says when networks could not be counted, instead of counting none", async () => {
+    const { vis } = await run([get("io.github.nobody/a", "curl/8")], { FEEDBACK: memStore() });
+    expect(vis).toEqual({ seen: [], net: "off", fail: 0 });
   });
-  it("counts an MCP connection by the client's own name", async () => {
+  it("counts an MCP connection by the client's own name, once the server accepted it, and keeps the name for later calls", async () => {
     const env = { FEEDBACK: memStore(), OUTCOME_SOURCE_SECRET: SECRET };
-    const init = new Request("https://w.example/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": "node", "cf-connecting-ip": "198.51.100.7" },
-      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name: "claude-ai", version: "1" } } }) });
-    const { batch } = await run([init], env);
-    expect(batch.counts["mcp_initialize|-|ok|<50ms|agent:claude"]).toBe(1);
-    expect(batch.seen).toHaveLength(1);
+    const { counts, vis } = await run([mcp(INIT("claude-ai")), mcp(CALL)], env);
+    expect(counts["mcp_initialize|-|ok|<50ms|agent:claude"]).toBe(1);
+    expect(Object.keys(counts).some((k) => k.startsWith("check_mcp|") && k.endsWith("|agent:claude"))).toBe(true);
+    expect(vis.seen).toHaveLength(1);
+  });
+  it("counts nothing for a request the server refused", async () => {
+    const env = { FEEDBACK: memStore(), OUTCOME_SOURCE_SECRET: SECRET };
+    const { counts, vis } = await run([mcp({}), mcp('{"method":"initialize"}'), mcp("initialize{")], env);
+    expect(counts).toEqual({});
+    expect(vis).toBeNull();
+  });
+  it("a crawler named at initialize stays a crawler on its later calls", async () => {
+    const env = { FEEDBACK: memStore(), OUTCOME_SOURCE_SECRET: SECRET };
+    const { counts, vis } = await run([mcp(INIT("glama-inspector"), "node", "203.0.113.9"), mcp(CALL, "node", "203.0.113.9")], env);
+    expect(Object.keys(counts).every((k) => k.endsWith("|bot"))).toBe(true);
+    expect(vis?.seen ?? []).toEqual([]);
+  });
+  it("a browser speaking MCP is not real use", async () => {
+    expect(classify("Mozilla/5.0 Chrome/130", true)).toBe("browser");
+  });
+  it("files each call under the day it arrived", async () => {
+    const { w, ctx, waits } = await fresh();
+    const FEEDBACK = memStore();
+    w.count({ tool: "check_mcp", outcome: "ok", ms: 1 }, { day: "2026-12-17", client: "script", hash: "00000000000000aa" });
+    w.count({ tool: "check_mcp", outcome: "ok", ms: 1 }, { day: "2026-12-18", client: "script", hash: "00000000000000aa" });
+    w.flush({ FEEDBACK } as never, ctx, true);
+    await Promise.all(waits);
+    const sig = [...FEEDBACK.d.keys()].filter((k) => k.startsWith("sig:")).sort();
+    expect(sig.map((k) => k.slice(4, 14))).toEqual(["2026-12-17", "2026-12-18"]);
+  });
+  it("a batch whose write failed is written again under the same keys", async () => {
+    const { w, ctx, waits } = await fresh();
+    const FEEDBACK = memStore();
+    let fail = true;
+    const flaky = { ...FEEDBACK, put: async (k: string, v: string, o?: { expirationTtl?: number; expiration?: number }) => { if (fail) throw new Error("down"); return FEEDBACK.put(k, v, o); } };
+    w.count({ tool: "check_mcp", outcome: "ok", ms: 1 }, "script");
+    w.flush({ FEEDBACK: flaky } as never, ctx, true);
+    await Promise.all(waits).catch(() => undefined);
+    expect(w._signals().failed).toBeTruthy();
+    fail = false;
+    w.count({ tool: "check_mcp", outcome: "ok", ms: 1 }, "script");
+    w.flush({ FEEDBACK: flaky } as never, ctx, true);
+    await Promise.all(waits);
+    const sig = [...FEEDBACK.d.keys()].filter((k) => k.startsWith("sig:"));
+    expect(sig).toHaveLength(1);
+    expect(Object.values(JSON.parse(FEEDBACK.d.get(sig[0])!).counts)).toEqual([2]);
+    expect(w._signals().failed).toBeUndefined();
   });
 });
 
@@ -133,6 +186,23 @@ describe("private page", () => {
     const t = render({ days: [{ day: "2026-12-18", uses: 1, agents: { "<img src=x onerror=alert(1)>": 1 }, by_kind: { "<b>x</b>": 1 } }] }, true, KEY);
     expect(t).not.toContain("<img");
     expect(t).not.toContain("<b>x");
+  });
+  it("yesterday without data says so, and never shows an older day as yesterday", () => {
+    const t = render({ days: [{ day: "2026-12-18", missing: true }, { day: "2026-12-17", uses: 120, networks: 10, returning: 4, found: 1, looked: 1 }] }, true, KEY);
+    const tiles = t.slice(0, t.indexOf("近 7 天谁在用"));
+    expect(tiles).toContain("没有数据");
+    expect(tiles).not.toContain("120");
+    expect(t).toContain("（7 天中有 1 天有数据）");
+  });
+  it("shows the share that came back, and an unknown as unknown", () => {
+    const t = render({ days: [{ day: "2026-12-18", uses: 5, networks: 20, returning: 5, networks_partial: true }] }, true, KEY);
+    expect(t).toContain("25%");
+    expect(t).toContain("（不完整）");
+    const tiles = t.slice(0, t.indexOf("近 7 天谁在用"));
+    expect(tiles).toMatch(/<div class="v">—<\/div><div class="l">近 7 天使用回报/); // reports that could not be read are not 0
+    const n = render({ days: [{ day: "2026-12-18", uses: 5, networks: null, returning: null }], reports_by_day: {} }, true, KEY);
+    expect(n).toMatch(/<div class="v">—<\/div><div class="l">昨天在用的网络/);
+    expect(n).toMatch(/<div class="v">0<\/div><div class="l">近 7 天使用回报/);
   });
   it("says plainly when there is nothing yet", () => {
     expect(render({}, true, KEY)).toContain("还没有数字");

@@ -24,6 +24,8 @@ class KV:
     def put(self, k, v, expiration=None, ttl=None):
         self.d[k] = v
         self.ttl[k] = ttl
+        self.exp = getattr(self, "exp", {})
+        self.exp[k] = expiration
 
     def delete(self, k):
         self.d.pop(k, None)
@@ -61,38 +63,75 @@ class Rows(unittest.TestCase):
 
 
 class Fold(unittest.TestCase):
+    def sig(self, counts=None, seen=(), net="on", fail=0):
+        return json.dumps({"counts": counts or {}, "seen": list(seen), "net": net, "fail": fail})
+
     def test_returning_networks_and_hashes_that_expire(self):
         kv = KV({
             "seen:2026-12-10": json.dumps([H(1)]),  # 7 days before the 17th: still counts
             "seen:2026-12-09": json.dumps([H(2)]),  # 8 days before: does not
-            "sig:2026-12-17:a": json.dumps({"counts": {"check_mcp|-|ok|<50ms|script": 2}, "seen": [H(1), H(3)]}),
-            "sig:2026-12-17:b": json.dumps({"counts": {"check_mcp|-|ok|<50ms|script": 1}, "seen": [H(2), H(3)]}),
+            "sig:2026-12-17:a": self.sig({"check_mcp|-|ok|<50ms|script": 2}, [H(1), H(3)]),
+            "sig:2026-12-17:b": self.sig({"check_mcp|-|ok|<50ms|script": 1}, [H(2), H(3)]),
         })
         run(kv)
         agg = json.loads(kv.d["agg:2026-12-17"])
-        self.assertEqual((agg["networks"], agg["returning"]), (3, 1))
+        self.assertEqual((agg["networks"], agg["returning"], agg["networks_partial"]), (3, 1, False))
         self.assertEqual(json.loads(kv.d["seen:2026-12-17"]), [H(1), H(2), H(3)])
-        self.assertEqual(kv.ttl["seen:2026-12-17"], 8 * 86400)
+        self.assertEqual(kv.exp["seen:2026-12-17"], UB.hash_end("2026-12-17"))
+        self.assertEqual(UB.hash_end("2026-12-17") - UB.hash_end("2026-12-16"), 86400)
+        self.assertEqual(datetime.fromtimestamp(UB.hash_end("2026-12-17"), timezone.utc).strftime("%Y-%m-%d %H:%M"), "2026-12-26 00:00")
         self.assertNotIn("seen", agg)  # the long-kept record holds counts only
 
+    def test_a_late_fold_never_extends_a_hash(self):
+        late = datetime(2026, 12, 27, 9, 0, tzinfo=timezone.utc)
+        kv = KV({"sig:2026-12-17:a": self.sig({}, [H(1)])})
+        F.run(kv, late, server_data=lambda n: {}, lookup=lambda t: None, out=io.StringIO())
+        self.assertNotIn("seen:2026-12-17", kv.d)
+
+    def test_networks_not_counted_are_unknown_not_zero(self):
+        kv = KV({"sig:2026-12-17:a": self.sig({"check_mcp|-|ok|<50ms|script": 5}, net="off"),
+                 "sig:2026-12-16:a": json.dumps({"counts": {"check_mcp|-|ok|<50ms": 5}})})  # from before networks were counted
+        run(kv)
+        for d in ("2026-12-16", "2026-12-17"):
+            agg = json.loads(kv.d[f"agg:{d}"])
+            self.assertIsNone(agg["networks"])
+            self.assertIsNone(agg["returning"])
+
+    def test_a_hash_that_failed_marks_the_day_partial(self):
+        kv = KV({"sig:2026-12-17:a": self.sig({}, [H(1)], fail=2)})
+        run(kv)
+        self.assertTrue(json.loads(kv.d["agg:2026-12-17"])["networks_partial"])
+
     def test_days_fold_in_order_so_yesterday_counts_today(self):
-        kv = KV({"sig:2026-12-16:a": json.dumps({"counts": {}, "seen": [H(5)]}),
-                 "sig:2026-12-17:a": json.dumps({"counts": {}, "seen": [H(5), H(6)]})})
+        kv = KV({"sig:2026-12-16:a": self.sig({}, [H(5)]), "sig:2026-12-17:a": self.sig({}, [H(5), H(6)])})
         run(kv)
         self.assertEqual(json.loads(kv.d["agg:2026-12-17"])["returning"], 1)
 
     def test_page_data_written_and_kept_out_of_the_public_summary(self):
-        kv = KV({"sig:2026-12-17:a": json.dumps({"counts": {"check_mcp|-|ok|<50ms|agent:claude": 4}, "seen": [H(1)]})})
+        kv = KV({"sig:2026-12-17:a": self.sig({"check_mcp|-|ok|<50ms|agent:claude": 4, "mcp_initialize|-|ok|<50ms|agent:claude": 2}, [H(1)])})
         public = run(kv, board=lambda: {"npm_week": 42})
         dash = json.loads(kv.d["dash"])
         self.assertEqual(dash["npm_week"], 42)
         self.assertEqual(dash["days"][0]["day"], "2026-12-17")
         self.assertEqual(dash["days"][0]["uses"], 4)
+        self.assertEqual(dash["days"][0]["connect_agents"], {"claude": 2})
         self.assertEqual(len(dash["days"]), UB.DAYS)
         self.assertTrue(dash["days"][1]["missing"])
         self.assertNotIn(H(1), kv.d["dash"])
         self.assertNotIn("claude", public)
         self.assertIsNone(kv.ttl["dash"])
+        self.assertIn("tool calls counted: 4 ", public)  # connections are not tool calls
+
+    def test_a_broken_page_never_stops_the_digest(self):
+        kv = KV({"sig:2026-12-17:a": self.sig({"check_mcp|-|ok|<50ms|script": 1}), "agg:2026-12-15": "{not json"})
+        def boom():
+            raise RuntimeError("db")
+        public = run(kv, board=boom)
+        self.assertIn("digest:2026-12-17", kv.d)
+        self.assertIn("tool calls counted: 1 ", public)
+        kv2 = KV({"sig:2026-12-17:a": self.sig({}), "agg:2026-12-15": "{not json"})
+        run(kv2)
+        self.assertIn("digest:2026-12-17", kv2.d)
 
     def test_a_board_that_fails_never_stops_the_run(self):
         def broken(url, timeout=None):
@@ -136,6 +175,11 @@ class Rules(unittest.TestCase):
         not_counted = set(re.findall(r'c !== "([a-z]+)"', re.search(r"export const counted = .*", ts).group(0)))
         self.assertEqual(not_counted | {"unknown"}, set(UB.NOT_USERS))
         self.assertTrue(set(UB.NOT_USERS) - {"unknown"} <= classes)
+
+    def test_hashes_end_on_the_same_day_on_both_sides(self):
+        import re
+        ts = open(os.path.join(self.ROOT, "mcp-server", "src", "worker.ts"), encoding="utf-8").read()
+        self.assertEqual(int(re.search(r"export const HASH_DAYS = (\d+);", ts).group(1)), UB.HASH_DAYS)
 
     def test_our_own_calls_to_the_endpoint_name_themselves(self):
         import re

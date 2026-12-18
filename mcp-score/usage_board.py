@@ -3,8 +3,9 @@ they come back. Written once a day by feedback_daily.py into the feedback store 
 shows it at a private address only (mcp-server/src/stats.ts). Nothing here is published on the site.
 
 A day's numbers come from the endpoint's usage batches (sig:<day>:*): counts of tool|intent|outcome|band|client,
-and keyed hashes of the networks that used the service. Hashes are kept as seen:<day> for 8 days (enough to tell a
-returning network within 7 days) and then expire; only counts are kept longer.
+and keyed hashes of the networks that made a counted call. Hashes are kept as seen:<day> until the end of the 8th day
+after their day (enough to tell a returning network within 7 days), the same fixed end the batches have; only counts
+are kept longer.
 """
 import json
 import urllib.request
@@ -13,7 +14,7 @@ from datetime import datetime, timedelta, timezone
 
 DAYS = 30           # rows on the page
 RETURN_DAYS = 7     # a network is "returning" when it was also seen in the 7 days before
-SEEN_TTL = 8 * 86400
+HASH_DAYS = 9       # a hash ends at 00:00 UTC 9 days after the start of its day (mcp-server/src/worker.ts HASH_DAYS)
 NOT_USERS = ("bot", "self", "browser", "unknown")  # crawlers, our own checks, web pages, counts from before clients were told apart
 FIND = ("ok", "unscored", "ambiguous", "not_found")  # outcomes of a lookup that ran (errors and bad input excluded)
 
@@ -47,6 +48,40 @@ def fold_seen(values):
     return out
 
 
+def hash_end(day):
+    """Epoch seconds at which a day's network hashes expire."""
+    return int(datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()) + HASH_DAYS * 86400
+
+
+def networks(day, values, kv, now):
+    """{networks, returning, networks_partial} for a finished day, from its batches; None where networks were not
+    counted (the endpoint had no hash key for some batch, or batches from before networks were counted)."""
+    batches = []
+    for v in values:
+        try:
+            b = json.loads(v)
+        except (TypeError, ValueError):
+            continue
+        if isinstance(b, dict):
+            batches.append(b)
+    on = bool(batches) and all(b.get("net") == "on" for b in batches)
+    if not on:
+        return {"networks": None, "returning": None, "networks_partial": False}
+    seen = fold_seen(values)
+    d0 = datetime.strptime(day, "%Y-%m-%d")
+    before = []
+    for i in range(1, RETURN_DAYS + 1):
+        try:
+            before.append(set(json.loads(kv.get(f"seen:{(d0 - timedelta(days=i)).strftime('%Y-%m-%d')}") or "[]")))
+        except (TypeError, ValueError):
+            pass
+    end = hash_end(day)
+    if seen and end - now.timestamp() > 120:  # never kept past the day's fixed end
+        kv.put(f"seen:{day}", json.dumps(sorted(seen)), expiration=end)
+    partial = any(isinstance(b.get("fail"), int) and b["fail"] > 0 for b in batches)
+    return {"networks": len(seen), "returning": returning(seen, before), "networks_partial": partial}
+
+
 def returning(today, before):
     """How many of today's networks were also seen on one of the days before."""
     prev = set().union(*before) if before else set()
@@ -55,7 +90,7 @@ def returning(today, before):
 
 def day_row(day, agg):
     """One row of the page from a day's folded record."""
-    by_kind, agents, outcomes = Counter(), Counter(), Counter()
+    by_kind, agents, outcomes, joined = Counter(), Counter(), Counter(), Counter()
     connects = 0
     for k, n in (agg or {}).get("counts", {}).items():
         p = parse(k)
@@ -63,7 +98,10 @@ def day_row(day, agg):
             continue
         tool, _, outcome, client = p
         if tool == "mcp_initialize":
-            connects += n if kind(client) not in NOT_USERS else 0
+            if kind(client) not in NOT_USERS:
+                connects += n
+                if client.startswith("agent:"):
+                    joined[client[6:]] += n
             continue
         by_kind[kind(client)] += n
         if kind(client) in NOT_USERS:
@@ -74,8 +112,9 @@ def day_row(day, agg):
     looked = sum(outcomes[o] for o in FIND)
     uses = sum(n for c, n in by_kind.items() if c not in NOT_USERS)
     return {"day": day, "uses": uses, "by_kind": dict(by_kind), "agents": dict(agents), "connects": connects,
-            "found": looked - outcomes["not_found"], "looked": looked,
-            "networks": (agg or {}).get("networks"), "returning": (agg or {}).get("returning")}
+            "connect_agents": dict(joined), "found": looked - outcomes["not_found"], "looked": looked,
+            "networks": (agg or {}).get("networks"), "returning": (agg or {}).get("returning"),
+            "networks_partial": bool((agg or {}).get("networks_partial"))}
 
 
 def build(kv, now, extras=None):
