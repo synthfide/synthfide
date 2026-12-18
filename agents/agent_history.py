@@ -87,7 +87,41 @@ def removed_ids(hdir):
     return gone
 
 
-def diff(prev, cur, date, gone=None):
+def removals(hdir):
+    """{id: UTC time of its removal} for every agent whose card is removed now. Events written before removals
+    carried a time count as removed at the end of their day (23:59:59Z)."""
+    out = {}
+    try:
+        with open(os.path.join(hdir, "events.jsonl"), encoding="utf-8") as f:
+            for l in f:
+                if l.strip():
+                    e = json.loads(l)
+                    if e["type"] == "card_removed":
+                        out[e["agent"]] = e["at"] if _utc(e.get("at")) else e["date"] + "T23:59:59Z"
+                    elif e["type"] in ("first_seen", "reappeared"):
+                        out.pop(e["agent"], None)
+    except FileNotFoundError:
+        pass
+    return out
+
+
+def data_as_of(signals):
+    """When the scan behind these signals ended: its newest reading or attempt (UTC), or None."""
+    ts = [t for x in (signals or {}).values() if isinstance(x, dict)
+          for t in (x.get("attempted_at"), x.get("checked_at")) if _utc(t)]
+    return max(ts, default=None)
+
+
+def still_removed(rec, removed_at):
+    """True when a record of a removed card was read no later than its removal: an old reading (a restored cache)
+    never brings a removed card back. Only a reading after the removal does."""
+    if not removed_at:
+        return False
+    t = rec.get("checked_at") if isinstance(rec, dict) else None
+    return not (_utc(t) and t > removed_at)
+
+
+def diff(prev, cur, date, gone=None, at=None):
     """Neutral change events. A value of None means "not determined this time" and is never a change.
     A card that comes back after removal is compared with its last record before removal."""
     gone = gone or {}
@@ -116,7 +150,8 @@ def diff(prev, cur, date, gone=None):
             ev.append({"date": date, "agent": n, "type": "reachable" if c["reachable"] else "unreachable"})
     for n, p in sorted(prev.items()):
         if n not in cur:
-            ev.append({"date": date, "agent": n, "type": "card_removed", "last": {k: last_value(p, k) for k in CARRIED}})
+            e = {"date": date, "agent": n, "type": "card_removed", "last": {k: last_value(p, k) for k in CARRIED}}
+            ev.append(dict(e, at=at[n]) if at and at.get(n) else e)
     return ev
 
 
@@ -128,7 +163,7 @@ def _utc(v):
 
 
 def removal_evidence(signals, rec):
-    """True only when today's signals show this card gone. Either its URL answered 404 (or 410) twice in a
+    """The time of the evidence (truthy) only when today's signals show this card gone, else False. Either its URL answered 404 (or 410) twice in a
     row, both times after the card's last successful reading in the history (agent_scan.merge records the
     URL as gone_url with the time of the first miss), or its target now serves a valid card at another URL,
     read after the card's last reading. Anything else, including a target missing from the signals, a damaged
@@ -145,11 +180,11 @@ def removal_evidence(signals, rec):
         # (an attempt recorded after it, with any answer, would sit between the two misses)
         if not other_url(s.get("gone_url"), url) and s.get("gone_url") and not s.get("card") and s.get("status") == 404 and \
                 _utc(s.get("first_miss_at")) and read < s["first_miss_at"] < at and last <= s["first_miss_at"]:
-            return True
+            return at
         if rec.get("target") and isinstance(s.get("target"), str) and R.hide(s["target"]) == R.hide(rec["target"]) and s.get("reachable") is True and \
                 _utc(s.get("checked_at")) and s["checked_at"] > last and _card_url(s.get("url")) and other_url(s["url"], url) and \
                 isinstance(s.get("card"), dict) and A.card_problem(s["card"]) is None:
-            return True  # another card read successfully after this one's last reading
+            return s["checked_at"]  # another card read successfully after this one's last reading
     return False
 
 
@@ -182,6 +217,9 @@ def update(hdir, signals, date=None, registrable=C.registrable):
     failed = []
     cur = snapshot(signals, registrable, failed)
     prev = H._read_gz(os.path.join(hdir, "latest.json.gz")) or {}
+    rm = removals(hdir)
+    for n in [n for n in cur if n not in prev and still_removed(cur[n], rm.get(n))]:
+        del cur[n]  # an old reading of a removed card (a restored cache): still removed
     for n in failed:  # a record we could not build today keeps yesterday's: no change, no removal
         if n in prev:
             cur[n] = prev[n]
@@ -190,7 +228,8 @@ def update(hdir, signals, date=None, registrable=C.registrable):
             cur[n] = _newest(cur[n], prev[n])
     if not cur:
         raise SystemExit("no agents in this scan: history not extended")
-    removed = [n for n in prev if n not in cur and removal_evidence(signals, prev[n])]
+    removed_at = {n: t for n in prev if n not in cur for t in [removal_evidence(signals, prev[n])] if t}
+    removed = list(removed_at)
     tried = {}  # targets checked today without a card (any answer): their last attempt, read from the signals
     for s in signals.values():
         if isinstance(s, dict) and not s.get("card") and isinstance(s.get("target"), str) and _utc(s.get("attempted_at")):
@@ -213,7 +252,7 @@ def update(hdir, signals, date=None, registrable=C.registrable):
             p = {}  # another card under this id: nothing is carried over from the old one
         kn = {k: (c[k] if c.get(k) is not None else last_value(p, k)) for k in CARRIED}
         c["known"] = {k: v for k, v in kn.items() if v is not None}
-    return H.commit(hdir, date, S.RULES_VERSION, cur, diff(prev, cur, date, gone), last)
+    return H.commit(hdir, date, S.RULES_VERSION, cur, diff(prev, cur, date, gone, at=removed_at), last)
 
 
 def context(hdir, today=None, days=30):

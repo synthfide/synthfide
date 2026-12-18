@@ -144,6 +144,11 @@ jobs:
           # a build that never went live can never lower the baseline; a host whose count cannot be read stops the
           # deploy (a host that answers 404 has not published any yet)
           for h in $HOSTS; do python mcp-score/sources.py check-pages _site "https://$h/mcp/directories.json" --strict; done
+      - name: Agent data is not older than the live data
+        if: steps.fresh.outputs.stale != 'true'
+        run: |
+          # an old build (a cache restored after a failed scan) never replaces newer agent profiles on the site
+          for h in $HOSTS; do python agents/site_check.py fresh _site "https://$h/agents/api/manifest.json"; done
       - name: Preview DNS record
         if: steps.fresh.outputs.stale != 'true' && (contains(env.HOSTS, 'preview.synthfide.com'))
         continue-on-error: true  # the record can also be added by hand (DNS edit is not in every API token)

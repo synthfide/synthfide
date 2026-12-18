@@ -1,5 +1,7 @@
 """Which contact addresses may be shown (agents/reach.py); mcp-server/src/reach.ts checks the same cases."""
 import json, os, random, sys, unittest
+sys.path.insert(1, os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..", "mcp-score"))
+sys.path.insert(2, os.path.dirname(os.path.abspath(__file__)))
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
@@ -110,3 +112,47 @@ class HistoryCompat(unittest.TestCase):
         raw = "https://a.com/connect/SECRET123abcXYZ456/card.json"
         self.assertFalse(self.AH.other_url(raw, R.hide(raw)))
         self.assertTrue(self.AH.other_url(raw, "https://a.com/other.json"))
+
+
+class NoRollback(unittest.TestCase):
+    def test_still_removed(self):
+        import agent_history as AH
+        self.assertTrue(AH.still_removed({"checked_at": "2026-12-01T00:00:00Z"}, "2026-12-02T00:00:00Z"))
+        self.assertTrue(AH.still_removed({"checked_at": None}, "2026-12-02T00:00:00Z"))
+        self.assertFalse(AH.still_removed({"checked_at": "2026-12-03T00:00:00Z"}, "2026-12-02T00:00:00Z"))
+        self.assertFalse(AH.still_removed({"checked_at": "2026-12-01T00:00:00Z"}, None))
+
+    def test_old_reading_of_removed_card_does_not_come_back(self):
+        import shutil, tempfile
+        import agent_history as AH
+        from test_agents import signals, v1_card, other, gone
+        d = tempfile.mkdtemp()
+        try:
+            AH.update(d, {"h": signals(v1_card(), attempted_at="2026-12-01T01:00:00Z"), "o": other()}, "2026-12-01")
+            AH.update(d, {"o": other(), "h": gone(at="2026-12-02T01:00:00Z")}, "2026-12-02")
+            ev = [json.loads(l) for l in open(os.path.join(d, "events.jsonl"))]
+            self.assertEqual([e.get("at") for e in ev if e["type"] == "card_removed"], ["2026-12-02T01:00:00Z"])
+            AH.update(d, {"h": signals(v1_card(), attempted_at="2026-12-01T01:00:00Z"), "o": other()}, "2026-12-03")
+            self.assertEqual(AH.removals(d), {"agent.example.com": "2026-12-02T01:00:00Z"})
+            AH.update(d, {"h": signals(v1_card(), attempted_at="2026-12-04T01:00:00Z"), "o": other()}, "2026-12-04")
+            self.assertEqual(AH.removals(d), {})
+        finally:
+            shutil.rmtree(d)
+
+    def test_legacy_removal_counts_as_end_of_day(self):
+        import tempfile, agent_history as AH
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "events.jsonl"), "w") as f:
+            f.write(json.dumps({"date": "2026-12-02", "agent": "a.com", "type": "card_removed"}) + "\n")
+        self.assertEqual(AH.removals(d), {"a.com": "2026-12-02T23:59:59Z"})
+
+    def test_older_build_is_not_deployed(self):
+        import tempfile, site_check
+        d = tempfile.mkdtemp()
+        os.makedirs(os.path.join(d, "agents", "api"))
+        with open(os.path.join(d, "agents", "api", "manifest.json"), "w") as f:
+            json.dump({"data_as_of": "2026-12-02T00:00:00Z"}, f)
+        live = lambda t: (lambda u: json.dumps({"data_as_of": t}).encode())  # noqa: E731
+        self.assertIsNotNone(site_check.older_than_live(d, "u", live("2026-12-03T00:00:00Z")))
+        self.assertIsNone(site_check.older_than_live(d, "u", live("2026-12-02T00:00:00Z")))
+        self.assertIsNotNone(site_check.older_than_live(d, "u", lambda u: b"<html>"))

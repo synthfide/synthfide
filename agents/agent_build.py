@@ -437,13 +437,17 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, out
     latest = AH.H._read_gz(os.path.join(history_dir, "latest.json.gz")) or {} if history_dir else {}
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     gone = AH.removed_ids(history_dir) if history_dir else {}
-    profiles = []
+    rm = AH.removals(history_dir) if history_dir else {}
+    profiles, kept_removed = [], 0
     usage = O.latest(outcomes_dir)
     sent = listed_by(delegations_dir)
     seen_ids = A.by_id(sigs)
     for i, s in seen_ids.items():
         if not ID_RE.match(i) or A.agent_id(s.get("url")) != i:
             print("skipped id", repr(i)[:120], file=sys.stderr)
+            continue
+        if i not in latest and AH.still_removed(s, rm.get(i)):
+            kept_removed += 1  # an old reading of a card removed since (a restored cache): not published
             continue
         try:
             profiles.append(profile(s, ctx.get(i), reg, latest.get(i), today, gone.get(i) if latest else None))
@@ -469,13 +473,15 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, out
         write(os.path.join(base, "a", p["id"], "index.html"), html)
         done.append(p)
     profiles = done
-    if len(profiles) < len(seen_ids) * 0.9:
-        raise SystemExit(f"only {len(profiles)} of {len(seen_ids)} profiles built: build stopped, nothing published")
+    if len(profiles) < (len(seen_ids) - kept_removed) * 0.9:
+        raise SystemExit(f"only {len(profiles)} of {len(seen_ids) - kept_removed} profiles built: build stopped, nothing published")
     idx = {"rules": S.RULES_VERSION, "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "fields": ["id", "name", "provider", "score", "domain_claim", "card_signature", "first_seen"],
            "agents": [[p["id"], p["name"], p["provider"], p["transparency"]["score"], p["identity"]["domain_claim"],
                        p["identity"]["card_signature"], p["continuity"]["first_seen"]] for p in profiles]}
     write(os.path.join(base, "api", "index.json"), json.dumps(idx, ensure_ascii=False))
+    write(os.path.join(base, "api", "manifest.json"), json.dumps(
+        {"rules": S.RULES_VERSION, "data_as_of": AH.data_as_of(sigs), "agents": len(profiles)}))
     write(os.path.join(base, "index.html"), index_page(profiles, "../", hosts_checked or len(sigs)))
     write(os.path.join(base, "verify", "index.html"), verify_page("../../"))
     write(os.path.join(base, "delegation", "index.html"), delegation_page("../../"))
