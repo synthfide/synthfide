@@ -89,23 +89,28 @@ describe("the place ledger", () => {
   it("a claim that ends loses its place for good, and the count never goes down", async () => {
     const d = deps();
     await settle(d, "io.github.a/x", "file", gh(1, 10), "web", true);
-    expect(await endClaim(d, "io.github.a/x", "file removed", "2999-01-01T00:00:00Z")).toBe(true);
+    expect(await endClaim(d, "io.github.a/x", "file removed", 1)).toBe(true);
     const again = await settle(d, "io.github.a/x", "file", gh(1, 10), "web", true);
     expect(again).toMatchObject({ claim_status: "verified", early_status: "lost", awarded_total: 1, remaining: EARLY_LIMIT - 1 });
   });
-  it("a scan older than the last live verification never ends the claim", async () => {
-    const d = deps({ now: () => Date.parse("2026-12-18T12:00:00Z") });
-    await settle(d, "io.github.a/x", "file", gh(1, 10), "web", true);
-    expect(await endClaim(d, "io.github.a/x", "file removed", "2026-12-18T03:00:00Z")).toBe(false);
-    expect((await status(d.db, "io.github.a/x")).claimed).toBe(true);
-  });
-  it("another identity ends the old claim and its place; the new owner gets none from it", async () => {
+  it("a check of an older version never ends a claim verified meanwhile", async () => {
     const d = deps();
     await settle(d, "io.github.a/x", "file", gh(1, 10), "web", true);
-    const r = await settle(d, "io.github.a/x", "file", gh(2, 20), "web", true);
-    expect(r).toMatchObject({ claim_status: "verified", early_status: "lost" });
-    expect((d.db.raw.prepare("SELECT 1 FROM claim_events WHERE result = 'verified'").all() as any[]).length).toBe(2);
-    expect((d.db.raw.prepare("SELECT lost_at FROM places WHERE name = 'io.github.a/x'").get() as any).lost_at).toBeTruthy();
+    await settle(d, "io.github.a/x", "github_login", gh(1, 10), "web", true); // version 2 now
+    expect(await endClaim(d, "io.github.a/x", "file removed", 1)).toBe(false);
+    expect(await status(d.db, "io.github.a/x")).toMatchObject({ claimed: true, early_no: 1, method: "github_login" }); // the last proof is kept
+  });
+  it("an active claim is never taken over by another identity", async () => {
+    const d = deps();
+    await settle(d, "io.github.a/x", "file", gh(1, 10), "web", true);
+    expect(await settle(d, "io.github.a/x", "file", gh(2, 20), "web", true)).toMatchObject({ claim_status: "not_verified" });
+    expect(await status(d.db, "io.github.a/x")).toMatchObject({ claimed: true, early_no: 1 });
+    expect((d.db.raw.prepare("SELECT lost_at FROM places WHERE name = 'io.github.a/x'").get() as any).lost_at).toBeNull();
+  });
+  it("signed results carry Chinese text (UTF-8)", async () => {
+    const { sign, unsign } = await import("../src/claim.js");
+    const t = await sign("k".repeat(32), "result", { note: "认领成功，早期认领第 1 号。", exp: 4e9 });
+    expect((await unsign("k".repeat(32), "result", t, Date.now()))?.note).toBe("认领成功，早期认领第 1 号。");
   });
   it("one live check per server at a time", async () => {
     const d = deps(), t = Date.parse("2026-12-18T00:00:00Z");
@@ -227,8 +232,7 @@ describe("daily re-check", () => {
     const d = deps({ now: () => t, routes: [reg(N0, R), (u) => repoApi("alice/tool", 7, owner)(u)] });
     await settle(d, N0, "github_login", gh(7, 70), "web", true);
     expect(await recheck(d, N0)).toBe("ok");
-    owner = 99; expect(await recheck(d, N0)).toBe("missing");
-    t += 21 * 3600_000; expect(await recheck(d, N0)).toBe("ended");
+    owner = 99; expect(await recheck(d, N0)).toBe("ended"); // changed hands: at once
   });
   it("a namespace-user claim follows the user id, and a Registry removal ends any claim", async () => {
     let t = Date.parse("2026-12-18T00:00:00Z"), uid = 70, gone = false;
@@ -238,6 +242,36 @@ describe("daily re-check", () => {
     expect(await recheck(d, N1)).toBe("ok");
     gone = true; expect(await recheck(d, N1)).toBe("missing");
     t += 21 * 3600_000; expect(await recheck(d, N1)).toBe("ended");
+  });
+});
+
+describe("one repository, one identity", () => {
+  const R = "https://github.com/acme/tool";
+  it("a server whose entry lists a repository cannot be claimed by DNS or its domain's file", async () => {
+    const e = entry("com.acme/tool", R);
+    expect(await checkDns(deps(), e)).toMatchObject({ ok: false, why: "ineligible" });
+    const d = deps({ routes: [repoApi("acme/tool", 7, 70), (u) => (u.includes("/.well-known/") ? J({ servers: ["com.acme/tool"] }) : undefined)] });
+    expect(await checkFile(d, e)).toMatchObject({ ok: false, why: "missing" }); // the repository's file only
+    const p = await start(deps({ routes: [reg("com.acme/tool", R)] }), "com.acme/tool", "https://mcp.example");
+    expect(p.methods).toEqual(["github_login", "file"]);
+  });
+  it("a gist binds the listed repository, refuses another owner's, and waits when GitHub does not answer", async () => {
+    const t0 = Date.parse("2026-12-18T00:00:00Z"), e = entry("io.github.alice/x", "https://github.com/alice/x");
+    const ch = (await gistChallenge(deps({ now: () => t0 }), e.name)).split(" ")[2];
+    const gist: Route = (u) => (u.startsWith("https://api.github.com/gists/") ? J({ owner: { login: "alice", id: 70, type: "User" }, files: { f: { content: `synthfide-claim ${e.name} ${ch}` } } }) : undefined);
+    expect(await checkGist(deps({ now: () => t0, routes: [gist, repoApi("alice/x", 7, 70)] }), e, "0123456789abcdef0123")).toMatchObject({ ok: true, id: { repo_key: "repo:7", owner_key: "github:70" } });
+    expect(await checkGist(deps({ now: () => t0, routes: [gist, repoApi("alice/x", 7, 99)] }), e, "0123456789abcdef0123")).toMatchObject({ ok: false, why: "ineligible" });
+    expect(await checkGist(deps({ now: () => t0, routes: [gist, (u) => (u.includes("/repos/") ? J({}, 502) : undefined)] }), e, "0123456789abcdef0123")).toMatchObject({ ok: false, why: "unknown" });
+  });
+  it("a withdrawn claim file ends the claim at once; a body cut off in transit changes nothing", async () => {
+    let doc: unknown = { servers: ["io.github.alice/tool"] };
+    const d = deps({ routes: [reg("io.github.alice/tool", "https://github.com/alice/tool"), repoApi("alice/tool", 7, 70), (u) => file("alice/tool", doc)(u)] });
+    await verifyClaim(d, "io.github.alice/tool", "file", "web");
+    doc = { servers: ["io.github.alice/other"] };
+    expect(await recheck(d, "io.github.alice/tool")).toBe("ended");
+    const cut = new Response(new ReadableStream({ start(c) { c.error(new Error("reset")); } }), { status: 200 });
+    const w = deps({ routes: [(u) => (u.endsWith("/.well-known/synthfide.json") ? cut : undefined)] });
+    expect(await checkFile(w, entry("com.example/x"))).toMatchObject({ ok: false, why: "unknown" });
   });
 });
 

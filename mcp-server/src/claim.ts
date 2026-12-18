@@ -16,6 +16,7 @@
 export const EARLY_LIMIT = 500;
 export const COOLDOWN_S = 30; // one live check per server at a time
 export const CHALLENGE_TTL_S = 3600;
+export const STALE_H = 72; // a claim not re-verified for this long is not shown (claims.py STALE_HOURS)
 export const REGISTRY = "https://registry.modelcontextprotocol.io/v0.1/servers";
 export type Method = "github_login" | "file" | "dns" | "gist";
 export const METHODS: readonly Method[] = ["github_login", "file", "dns", "gist"];
@@ -71,16 +72,20 @@ export function parseGithub(url: unknown): { owner: string; repo: string } | nul
 // ------------------------------------------------------------------ helpers
 const enc = new TextEncoder();
 const hex = (b: ArrayBuffer) => Array.from(new Uint8Array(b), (x) => x.toString(16).padStart(2, "0")).join("");
-const b64u = (s: string) => btoa(s).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
-const unb64u = (s: string) => atob(s.replace(/-/g, "+").replace(/_/g, "/"));
+// UTF-8 first: signed results carry Chinese notes, and btoa takes Latin-1 only
+const b64u = (s: string) => btoa(String.fromCharCode(...enc.encode(s))).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+const unb64u = (s: string) => new TextDecoder().decode(Uint8Array.from(atob(s.replace(/-/g, "+").replace(/_/g, "/")), (c) => c.charCodeAt(0)));
 async function hmac(secret: string, label: string, msg: string): Promise<string> {
   const k = await crypto.subtle.importKey("raw", enc.encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
   return hex(await crypto.subtle.sign("HMAC", k, enc.encode(label + "|" + msg)));
 }
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
+class ReadError extends Error {}
+/** A body that could not be read is a ReadError (the source did not answer); one that is not JSON is a SyntaxError. */
 async function readJson(r: Response, max = 20_000): Promise<unknown> {
-  const t = await r.text();
-  if (t.length > max) throw new Error("too large");
+  let t: string;
+  try { t = await r.text(); } catch { throw new ReadError("read"); }
+  if (t.length > max) throw new SyntaxError("too large");
   return JSON.parse(t);
 }
 
@@ -143,6 +148,9 @@ async function repoIds(d: Deps, o: string, r: string, token?: string): Promise<R
 export interface Identity { kind: "github" | "domain"; owner_key: string; repo_key: string; repo_id: number | null; owner_id: number | null; evidence: string; label: string }
 type Check = { ok: true; id: Identity } | { ok: false; why: "missing" | "withdrawn" | "unknown" | "ineligible"; note: Note };
 const fail = (why: "missing" | "withdrawn" | "unknown" | "ineligible", note: Note): Check => ({ ok: false, why, note });
+// A server whose Registry entry lists a GitHub repository is claimed through that repository only, so one repository
+// never holds two identities (and two places).
+const LISTED = N("This server's Registry entry lists a GitHub repository: claim it with GitHub sign-in or the claim file in that repository.", "这个服务器的 Registry 条目登记了 GitHub 仓库：请用 GitHub 登录或该仓库里的认领文件认领。");
 const BUSY = N("The check could not finish right now (the source did not answer). Nothing was changed; try again in a few minutes.", "暂时无法完成核验（来源没有响应）。没有做任何改动，请几分钟后再试。");
 
 function githubIdentity(ids: Exclude<RepoIds, "missing" | "unknown">, evidence: string): Identity {
@@ -158,9 +166,8 @@ export async function checkFile(d: Deps, e: Entry): Promise<Check> {
     if (ids === "missing") return fail("missing", N("The repository listed in the Registry entry was not found or is private.", "Registry 条目登记的仓库不存在或不是公开的。"));
     if (ids.fork) return fail("ineligible", N("The listed repository is a fork; forks cannot claim.", "登记的仓库是 fork，fork 不能认领。"));
     const f = await gh(d, `/repos/${encodeURIComponent(e.repo.owner)}/${encodeURIComponent(e.repo.repo)}/contents/.github/synthfide.json`);
-    if (f.status === 404) {
-      if (!e.domain) return fail("missing", N(`.github/synthfide.json was not found on the default branch of ${ids.full_name}.`, `在 ${ids.full_name} 的默认分支上没有找到 .github/synthfide.json。`));
-    } else if (f.status !== 200 || typeof f.body?.content !== "string" || f.body.encoding !== "base64" || (f.body.size ?? 0) > 20_000) return fail("unknown", BUSY);
+    if (f.status === 404) return fail("missing", N(`.github/synthfide.json was not found on the default branch of ${ids.full_name}.`, `在 ${ids.full_name} 的默认分支上没有找到 .github/synthfide.json。`));
+    else if (f.status !== 200 || typeof f.body?.content !== "string" || f.body.encoding !== "base64" || (f.body.size ?? 0) > 20_000) return fail("unknown", BUSY);
     else {
       let doc: unknown;
       try { doc = JSON.parse(new TextDecoder().decode(Uint8Array.from(atob(f.body.content.replace(/\s+/g, "")), (c) => c.charCodeAt(0)))); }
@@ -176,7 +183,7 @@ export async function checkFile(d: Deps, e: Entry): Promise<Check> {
   if (r.status === 404 || r.status === 410) return fail("missing", N(`${url} was not found.`, `没有找到 ${url}。`));
   if (r.status !== 200) return fail("unknown", N(`${url} answered ${r.status}; it must answer 200 with JSON, without a redirect.`, `${url} 返回 ${r.status}；需要直接返回 200 和 JSON，不能跳转。`));
   let doc: unknown;
-  try { doc = await readJson(r); } catch { return fail("missing", N(`${url} is not valid JSON (at most 20 KB).`, `${url} 不是有效的 JSON（最多 20 KB）。`)); }
+  try { doc = await readJson(r); } catch (x) { if (x instanceof ReadError) return fail("unknown", BUSY); return fail("missing", N(`${url} is not valid JSON (at most 20 KB).`, `${url} 不是有效的 JSON（最多 20 KB）。`)); }
   if (!namesIn(doc).has(e.name)) return fail("withdrawn", N(`${url} does not name ${e.name}.`, `${url} 里没有写 ${e.name}。`));
   return domainIdentity(d, e, url);
 }
@@ -190,6 +197,7 @@ async function domainIdentity(d: Deps, e: Entry, evidence: string): Promise<Chec
 /** dns: TXT "synthfide=<name>" at _synthfide.<namespace domain>, read through DNS over HTTPS. */
 export async function checkDns(d: Deps, e: Entry): Promise<Check> {
   if (!e.domain) return fail("ineligible", N("DNS records work only for servers under a domain namespace.", "DNS 记录只适用于域名命名空间下的服务器。"));
+  if (e.repo) return fail("ineligible", LISTED);
   const q = `_synthfide.${e.domain}`;
   let b: any;
   try {
@@ -235,10 +243,12 @@ export async function checkGist(d: Deps, e: Entry, gistId: unknown): Promise<Che
   }
   if (!ok) return fail("missing", N("The gist holds no valid challenge for this server (challenges last one hour). Ask for a new one.", "gist 里没有这个服务器的有效挑战码（挑战码一小时内有效）。请重新获取。"));
   // the namespace's user: the place is theirs; a listed repository of the same owner is bound too
-  const repo = e.repo && e.repo.owner.toLowerCase() === e.ghns.toLowerCase() ? await repoIds(d, e.repo.owner, e.repo.repo) : null;
-  const rk = repo && typeof repo === "object" && repo.owner_id === owner.id && !repo.fork ? `repo:${repo.repo_id}` : `server:${e.name}`;
-  return { ok: true, id: { kind: "github", owner_key: `github:${owner.id}`, repo_key: rk, repo_id: rk.startsWith("repo:") ? (repo as any).repo_id : null,
-    owner_id: owner.id, evidence: `https://gist.github.com/${owner.login}/${id}`, label: owner.login } };
+  const ev = `https://gist.github.com/${owner.login}/${id}`;
+  if (!e.repo) return { ok: true, id: { kind: "github", owner_key: `github:${owner.id}`, repo_key: `server:${e.name}`, repo_id: null, owner_id: owner.id, evidence: ev, label: owner.login } };
+  const repo = await repoIds(d, e.repo.owner, e.repo.repo);
+  if (repo === "unknown") return fail("unknown", BUSY);
+  if (repo === "missing" || repo.fork || repo.owner_id !== owner.id) return fail("ineligible", LISTED);
+  return { ok: true, id: githubIdentity(repo, ev) };
 }
 
 /** github_login: with the signed-in user's token. Admin of the listed repository, or the user of an io.github.<user> namespace. */
@@ -252,12 +262,12 @@ export async function checkLogin(d: Deps, e: Entry, token: string): Promise<Chec
     if (ids.fork) return fail("ineligible", N("The listed repository is a fork; forks cannot claim.", "登记的仓库是 fork，fork 不能认领。"));
     if (ids.admin === true) return { ok: true, id: githubIdentity(ids, `https://github.com/${ids.full_name}`) };
     if (ids.admin === undefined) return fail("unknown", N(`GitHub did not say whether ${me.body.login} administers ${ids.full_name} (an organisation may restrict this app). Use the claim file instead.`, `GitHub 没有返回 ${me.body.login} 是否是 ${ids.full_name} 的管理员（组织可能限制了这个应用）。请改用认领文件。`));
+    return fail("missing", N(`${me.body.login} is not an admin of ${ids.full_name}.`, `${me.body.login} 不是 ${ids.full_name} 的管理员。`));
   }
   if (e.ghns && String(me.body.login).toLowerCase() === e.ghns.toLowerCase() && (me.body.type ?? "User") === "User")
-    return { ok: true, id: { kind: "github", owner_key: `github:${me.body.id}`, repo_key: e.repo ? `server:${e.name}` : `server:${e.name}`, repo_id: null, owner_id: me.body.id,
+    return { ok: true, id: { kind: "github", owner_key: `github:${me.body.id}`, repo_key: `server:${e.name}`, repo_id: null, owner_id: me.body.id,
       evidence: `https://github.com/${me.body.login}`, label: me.body.login } };
-  return fail("missing", N(e.repo ? `${me.body.login} is not an admin of ${e.repo.owner}/${e.repo.repo}.` : `${me.body.login} is not the GitHub user of this namespace.`,
-    e.repo ? `${me.body.login} 不是 ${e.repo.owner}/${e.repo.repo} 的管理员。` : `${me.body.login} 不是这个命名空间对应的 GitHub 用户。`));
+  return fail("missing", N(`${me.body.login} is not the GitHub user of this namespace.`, `${me.body.login} 不是这个命名空间对应的 GitHub 用户。`));
 }
 
 // ------------------------------------------------------------------ the ledger
@@ -284,23 +294,19 @@ export async function takeSlot(db: DB, name: string, now: number): Promise<boole
 /** Records a verified claim and gives a place when one is due, in one transaction. */
 export async function settle(d: Deps, name: string, method: Method, id: Identity, source: string, eligible: boolean | null): Promise<Result> {
   const db = d.db, now = d.now?.() ?? Date.now(), at = iso(now);
-  const old = await db.prepare("SELECT owner_key, repo_key, status, version FROM claims WHERE name = ?1").bind(name).first<{ owner_key: string; repo_key: string; status: string; version: number }>();
-  const changed = !!old && old.status === "active" && (old.owner_key !== id.owner_key || old.repo_key !== id.repo_key);
   const had = await db.prepare("SELECT early_no FROM places WHERE name = ?1").bind(name).first<{ early_no: number }>();
   const stmts: Stmt[] = [];
-  if (changed) { // another identity now proves control: the old claim ends and its place, if any, is lost for good
-    stmts.push(db.prepare("UPDATE claims SET status = 'ended', ended_at = ?2, ended_why = 'identity changed', version = version + 1 WHERE name = ?1 AND version = ?3").bind(name, at, old!.version));
-    stmts.push(db.prepare("UPDATE places SET lost_at = ?2 WHERE name = ?1 AND lost_at IS NULL").bind(name, at));
-  }
-  // a stronger proof is never replaced by a weaker one for the same identity: the first method stays recorded
+  // The same identity takes the method it proved last; an active claim of another identity is never replaced (the
+  // daily re-check ends it first, when that identity no longer holds).
   stmts.push(db.prepare(
     "INSERT INTO claims (name, method, kind, owner_key, repo_key, repo_id, owner_id, evidence, first_verified, last_verified, status, version) " +
     "VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?9, 'active', 1) ON CONFLICT(name) DO UPDATE SET " +
-    "method = CASE WHEN claims.status = 'active' AND claims.owner_key = excluded.owner_key AND claims.repo_key = excluded.repo_key THEN claims.method ELSE excluded.method END, " +
+    "method = excluded.method, " +
     "kind = excluded.kind, owner_key = excluded.owner_key, repo_key = excluded.repo_key, repo_id = excluded.repo_id, owner_id = excluded.owner_id, " +
-    "evidence = CASE WHEN claims.status = 'active' AND claims.owner_key = excluded.owner_key AND claims.repo_key = excluded.repo_key THEN claims.evidence ELSE excluded.evidence END, " +
+    "evidence = excluded.evidence, " +
     "first_verified = CASE WHEN claims.status = 'active' AND claims.owner_key = excluded.owner_key THEN claims.first_verified ELSE excluded.first_verified END, " +
-    "last_verified = excluded.last_verified, status = 'active', ended_at = NULL, ended_why = NULL, missing = 0, first_missing = NULL, version = claims.version + 1")
+    "last_verified = excluded.last_verified, status = 'active', ended_at = NULL, ended_why = NULL, missing = 0, first_missing = NULL, version = claims.version + 1 " +
+    "WHERE claims.status <> 'active' OR (claims.owner_key = excluded.owner_key AND claims.repo_key = excluded.repo_key)")
     .bind(name, method, id.kind, id.owner_key, id.repo_key, id.repo_id, id.owner_id, id.evidence, at));
   if (eligible) {
     // the place: numbered in order, at most EARLY_LIMIT, one per server, owner and repository, never reopened
@@ -313,6 +319,8 @@ export async function settle(d: Deps, name: string, method: Method, id: Identity
   stmts.push(db.prepare("INSERT INTO claim_events (name, at, source, method, result, detail) VALUES (?1, ?2, ?3, ?4, 'verified', ?5)").bind(name, at, source, method, `${id.owner_key} ${id.repo_key}`));
   await db.batch(stmts);
   const c = await counts(db);
+  const now_ = await db.prepare("SELECT 1 AS x FROM claims WHERE name = ?1 AND status = 'active' AND owner_key = ?2 AND repo_key = ?3").bind(name, id.owner_key, id.repo_key).first();
+  if (!now_) return { name, claim_status: "not_verified", method, ...c, page: page(name), note: N("This server is already claimed by another owner.", "这个服务器已被另一位所有者认领。") };
   const base = { name, claim_status: "verified" as const, method, ...c, page: page(name) };
   const mine = await db.prepare("SELECT early_no, owner_key, repo_key, lost_at FROM places WHERE name = ?1").bind(name).first<{ early_no: number; owner_key: string; repo_key: string; lost_at: string | null }>();
   if (mine && !mine.lost_at && mine.owner_key === id.owner_key && mine.repo_key === id.repo_key) {
@@ -340,7 +348,7 @@ export interface Plan {
 export async function start(d: Deps, name: string, origin: string): Promise<Plan> {
   const c = await counts(d.db);
   const cl = await d.db.prepare("SELECT c.status, p.early_no, p.lost_at FROM claims c LEFT JOIN places p ON p.name = c.name WHERE c.name = ?1").bind(name).first<{ status: string; early_no: number | null; lost_at: string | null }>();
-  const base = { name, methods: [] as Method[], claimed: cl?.status === "active", early_no: cl && !cl.lost_at ? cl.early_no ?? null : null, ...c, page: page(name), steps: [] as Plan["steps"] };
+  const base = { name, methods: [] as Method[], claimed: cl?.status === "active" && (await status(d.db, name)).claimed === true, early_no: cl && !cl.lost_at ? cl.early_no ?? null : null, ...c, page: page(name), steps: [] as Plan["steps"] };
   const e = await registryEntry(d, name);
   if (e === "unknown") return { ...base, status: "unknown" };
   if (!e) return { ...base, status: "not_found" };
@@ -354,15 +362,15 @@ export async function start(d: Deps, name: string, origin: string): Promise<Plan
     zh: `在 ${e.repo.owner}/${e.repo.repo} 的默认分支添加 .github/synthfide.json（文件里已有的服务器名要保留），然后核验。`, file: { path: ".github/synthfide.json", content: doc },
     command: `gh api -X PUT repos/${e.repo.owner}/${e.repo.repo}/contents/.github/synthfide.json -f message="Claim ${name} on Synthfide" -f content="$(printf '%s\\n' '${doc}' | base64 | tr -d '\\n')"`,
     verify: verify("file") });
-  if (e.ghns) {
+  if (e.ghns && (!e.repo || e.repo.owner.toLowerCase() === e.ghns.toLowerCase())) {
     const ch = await gistChallenge(d, name);
     steps.push({ method: "gist", en: `Signed in to GitHub as ${e.ghns} (gh CLI)? Publish this one-time text as a secret gist, then verify with its id. Valid for one hour.`,
       zh: `本机 gh 已登录为 ${e.ghns}？把这段一次性文字发布为私密 gist，再用它的 id 核验。一小时内有效。`, command: `printf '%s\\n' '${ch}' | gh gist create -f synthfide-claim.txt -`, verify: verify("gist", { gist: "<gist id or URL>" }) });
   }
-  if (e.domain) {
+  if (e.domain && !e.repo) { // a listed repository decides the identity: no domain proofs then
     steps.push({ method: "dns", en: `Add a TXT record at _synthfide.${e.domain}, wait a minute, then verify.`, zh: `在 _synthfide.${e.domain} 添加一条 TXT 记录，等一分钟后核验。`,
       dns: { name: `_synthfide.${e.domain}`, type: "TXT", value: `synthfide=${name}` }, verify: verify("dns") });
-    if (!e.repo) steps.push({ method: "file", en: `Or serve https://${e.domain}/.well-known/synthfide.json (200, JSON, no redirect), then verify.`,
+    steps.push({ method: "file", en: `Or serve https://${e.domain}/.well-known/synthfide.json (200, JSON, no redirect), then verify.`,
       zh: `或者让 https://${e.domain}/.well-known/synthfide.json 直接返回 200 和 JSON（不能跳转），然后核验。`, file: { path: `https://${e.domain}/.well-known/synthfide.json`, content: doc }, verify: verify("file") });
   }
   const methods = steps.map((s) => s.method);
@@ -386,6 +394,10 @@ export async function verifyClaim(d: Deps, name: string, method: Method, source:
     await d.db.prepare("INSERT INTO claim_events (name, at, source, method, result, detail) VALUES (?1, ?2, ?3, ?4, ?5, ?6)").bind(name, iso(now), source, method, check.why, check.note.en.slice(0, 300)).run();
     return no(check.why === "unknown" ? "busy" : check.why === "ineligible" ? "ineligible" : "not_verified", check.note);
   }
+  const held = await d.db.prepare("SELECT owner_key, repo_key FROM claims WHERE name = ?1 AND status = 'active'").bind(name).first<{ owner_key: string; repo_key: string }>();
+  if (held && (held.owner_key !== check.id.owner_key || held.repo_key !== check.id.repo_key))
+    return no("not_verified", N("This server is already claimed by another owner. If it changed hands, the daily re-check ends that claim within a day; then claim it again.",
+      "这个服务器已被另一位所有者认领。如果它已经换了主人，每日复查会在一天内结束原认领，之后再来认领即可。"));
   return settle(d, name, method, check.id, source, await d.eligible(name));
 }
 
@@ -394,56 +406,56 @@ export async function status(db: DB, name: string): Promise<Record<string, unkno
   const c = await counts(db);
   const r = await db.prepare("SELECT c.status, c.method, c.evidence, c.first_verified, c.last_verified, p.early_no, p.lost_at FROM claims c LEFT JOIN places p ON p.name = c.name WHERE c.name = ?1")
     .bind(name).first<Record<string, any>>();
-  return { name, claimed: r?.status === "active", method: r?.method ?? null, evidence: r?.status === "active" ? r?.evidence : null, claimed_since: r?.first_verified ?? null,
-    early_no: r && !r.lost_at ? r.early_no ?? null : null, ...c, limit: EARLY_LIMIT, page: page(name) };
+  const shown = r?.status === "active" && Date.now() - Date.parse(r.last_verified) <= STALE_H * 3600_000;
+  return { name, claimed: shown, method: r?.method ?? null, evidence: shown ? r?.evidence : null, claimed_since: shown ? r?.first_verified : null,
+    early_no: shown && !r!.lost_at ? r!.early_no ?? null : null, ...c, limit: EARLY_LIMIT, page: page(name) };
 }
 
-/** The daily scan ends claims through here (file removed for two scans, withdrawn, identity changed, repository gone). */
-export async function endClaim(d: Deps, name: string, why: string, seen: string): Promise<boolean> {
-  const at = iso(d.now?.() ?? Date.now());
-  // a scan older than the claim's last live verification never ends it
-  const r = await d.db.prepare("UPDATE claims SET status = 'ended', ended_at = ?2, ended_why = ?3, version = version + 1 WHERE name = ?1 AND status = 'active' AND last_verified < ?4")
-    .bind(name, at, why.slice(0, 60), seen).run();
-  if (!r.meta.changes) return false;
+/** Ends one claim and loses its place in one transaction, only if the claim is still the version that was checked. */
+export async function endClaim(d: Deps, name: string, why: string, version: number): Promise<boolean> {
+  const at = iso(d.now?.() ?? Date.now()), w = why.slice(0, 60);
+  const ended = "EXISTS (SELECT 1 FROM claims WHERE name = ?1 AND status = 'ended' AND version = ?3 + 1 AND ended_at = ?2)";
   await d.db.batch([
-    d.db.prepare("UPDATE places SET lost_at = ?2 WHERE name = ?1 AND lost_at IS NULL").bind(name, at),
-    d.db.prepare("INSERT INTO claim_events (name, at, source, method, result, detail) VALUES (?1, ?2, 'scan', NULL, 'ended', ?3)").bind(name, at, why.slice(0, 60)),
+    d.db.prepare("UPDATE claims SET status = 'ended', ended_at = ?2, ended_why = ?4, version = version + 1 WHERE name = ?1 AND status = 'active' AND version = ?3").bind(name, at, version, w),
+    d.db.prepare(`UPDATE places SET lost_at = ?2 WHERE name = ?1 AND lost_at IS NULL AND ${ended}`).bind(name, at, version),
+    d.db.prepare(`INSERT INTO claim_events (name, at, source, method, result, detail) SELECT ?1, ?2, 'scan', NULL, 'ended', ?4 WHERE ${ended}`).bind(name, at, version, w),
   ]);
-  return true;
+  return !!(await d.db.prepare("SELECT 1 AS x FROM claims WHERE name = ?1 AND status = 'ended' AND version = ?2 + 1").bind(name, version).first());
 }
 
-/** The daily re-check of one active claim, by the method it was made with. Two misses at least 20 hours apart end it;
- * an unreadable source changes nothing. File claims are re-read here too, so every claim has one owner: this ledger. */
+/** The daily re-check of one active claim, by the method it was made with. A withdrawn claim or another owner ends it
+ * at once; a missing proof or Registry entry ends it after two misses at least 20 hours apart; an unreadable source
+ * changes nothing. Every write is tied to the version read, so a claim verified meanwhile is never touched. */
 export const LAPSE_MIN_H = 20;
 export async function recheck(d: Deps, name: string): Promise<"ok" | "missing" | "ended" | "unknown" | "none"> {
-  const c = await d.db.prepare("SELECT method, owner_key, repo_key, owner_id, missing, first_missing FROM claims WHERE name = ?1 AND status = 'active'")
-    .bind(name).first<{ method: Method; owner_key: string; repo_key: string; owner_id: number | null; missing: number; first_missing: string | null }>();
+  const c = await d.db.prepare("SELECT method, owner_key, repo_key, owner_id, evidence, missing, first_missing, version FROM claims WHERE name = ?1 AND status = 'active'")
+    .bind(name).first<{ method: Method; owner_key: string; repo_key: string; owner_id: number | null; evidence: string; missing: number; first_missing: string | null; version: number }>();
   if (!c) return "none";
   const t = d.now?.() ?? Date.now(), at = iso(t);
   const e = await registryEntry(d, name);
   if (e === "unknown") return "unknown";
-  let same: boolean | "unknown";
-  if (!e || e.status !== "active") same = false;
+  let r: { ok: true; id: Identity } | "gone" | "miss" | "unknown";
+  if (!e || e.status !== "active") r = "miss";
   else if (c.method === "file" || c.method === "dns") {
     const k = c.method === "file" ? await checkFile(d, e) : await checkDns(d, e);
-    same = k.ok ? k.id.owner_key === c.owner_key && k.id.repo_key === c.repo_key : k.why === "unknown" ? "unknown" : false;
-  } else if (c.repo_key.startsWith("repo:")) { // signed in or gist as the listed repository's owner: it must still be that repository and owner
+    r = k.ok ? { ok: true, id: { ...k.id, evidence: c.evidence } } : k.why === "unknown" ? "unknown" : k.why === "missing" ? "miss" : "gone";
+  } else if (c.repo_key.startsWith("repo:")) { // signed in or gist as the listed repository's admin: still that repository and owner
     const ids = e.repo ? await repoIds(d, e.repo.owner, e.repo.repo) : "missing";
-    same = ids === "unknown" ? "unknown" : ids !== "missing" && !ids.fork && `repo:${ids.repo_id}` === c.repo_key && `github:${ids.owner_id}` === c.owner_key;
-  } else { // the namespace's own user
-    const u = e.ghns ? await gh(d, `/users/${encodeURIComponent(e.ghns)}`) : { status: 404, body: null };
-    same = u.status === 404 ? false : u.status !== 200 || !posInt(u.body?.id) ? "unknown" : `github:${u.body.id}` === c.owner_key;
+    r = ids === "unknown" ? "unknown" : ids === "missing" ? "miss" : ids.fork ? "gone" : { ok: true, id: githubIdentity(ids, c.evidence) };
+  } else { // the namespace's own user, by id: a re-registered login is another user
+    const u = e.ghns && !e.repo ? await gh(d, `/users/${encodeURIComponent(e.ghns)}`) : { status: 404, body: null };
+    r = u.status === 404 ? "miss" : u.status !== 200 || !posInt(u.body?.id) ? "unknown"
+      : { ok: true, id: { kind: "github", owner_key: `github:${u.body.id}`, repo_key: `server:${name}`, repo_id: null, owner_id: u.body.id, evidence: c.evidence, label: String(u.body.login) } };
   }
-  if (same === "unknown") return "unknown";
-  if (same) {
-    await d.db.prepare("UPDATE claims SET last_verified = ?2, missing = 0, first_missing = NULL WHERE name = ?1 AND status = 'active'").bind(name, at).run();
+  if (r === "unknown") return "unknown";
+  if (typeof r === "object" && (r.id.owner_key !== c.owner_key || r.id.repo_key !== c.repo_key)) r = "gone"; // changed hands
+  if (typeof r === "object") { // still holds: refresh, and give a place now if one is due and was not given yet
+    await settle(d, name, c.method, r.id, "scan", await d.eligible(name));
     return "ok";
   }
   const first = c.first_missing ?? at;
-  if (c.missing + 1 >= 2 && t - Date.parse(first) >= LAPSE_MIN_H * 3600_000) {
-    await endClaim(d, name, !e || e.status !== "active" ? "registry" : "no longer verified", iso(t + 1000));
-    return "ended";
-  }
-  await d.db.prepare("UPDATE claims SET missing = missing + 1, first_missing = ?2 WHERE name = ?1 AND status = 'active'").bind(name, first).run();
+  if (r === "gone" || (c.missing + 1 >= 2 && t - Date.parse(first) >= LAPSE_MIN_H * 3600_000))
+    return (await endClaim(d, name, r === "gone" ? "withdrawn or changed hands" : !e || e.status !== "active" ? "registry" : "no longer verified", c.version)) ? "ended" : "unknown";
+  await d.db.prepare("UPDATE claims SET missing = missing + 1, first_missing = ?2, version = version + 1 WHERE name = ?1 AND status = 'active' AND version = ?3").bind(name, first, c.version).run();
   return "missing";
 }

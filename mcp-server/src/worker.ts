@@ -154,7 +154,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
   const from = originOf(request); // before /mcp rebuilds the request
   const url = new URL(req.url), path = url.pathname.replace(/\/+$/, "") || "/";
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
-  if (env.LIMITER && path !== "/" && path !== "/health") {
+  if (env.LIMITER && path !== "/" && path !== "/health" && path !== "/claim/internal") { // the scan's own calls carry a key
     const ok = await env.LIMITER.limit({ key: req.headers.get("cf-connecting-ip") ?? "unknown" }).then((r) => r.success, () => true); // a limiter fault never blocks
     if (!ok) return new Response(JSON.stringify({ error: "too many requests; try again in a minute" }), { status: 429, headers: { "content-type": "application/json; charset=utf-8", "retry-after": "60", ...CORS } });
   }

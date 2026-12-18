@@ -30,6 +30,13 @@ class Sync(unittest.TestCase):
         self.assertTrue(C.shown(L["com.ex/y"]))
         self.assertFalse(C.shown(L["io.github.b/z"]))
 
+    def test_a_place_of_an_earlier_owner_is_counted_but_not_shown(self):
+        exp = json.loads(json.dumps(EXP))
+        exp["claims"][0]["owner_key"] = "github:9"  # io.github.a/x changed hands after its place was given
+        L = Y.to_ledger(exp)
+        self.assertFalse(L["io.github.a/x"].get("early"))
+        self.assertEqual(C.early_status(L)["awarded_total"], 2)
+
     def test_scan_claims_are_sent_once_and_live_claims_rechecked_only_on_the_daily_run(self):
         d = tempfile.mkdtemp()
         led = {"io.github.c/new": {"active": True, "kind": "github", "owner": "github:3", "evidence": "e", "first_verified": NOW, "last_verified": NOW},

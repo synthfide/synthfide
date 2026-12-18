@@ -42,6 +42,10 @@ def to_ledger(exp):
         out[c["name"]] = {"active": c["status"] == "active", "kind": c["kind"], "owner": c["owner_key"], "method": c["method"],
                           "evidence": c.get("evidence") or "", "first_verified": c["first_verified"], "last_verified": c["last_verified"]}
     for p in exp["places"]:
+        if p["name"] in out and out[p["name"]]["owner"] != p["owner_key"]:
+            # the place belongs to an earlier owner of this server: counted, never shown on the new owner's claim
+            out["#place-%d" % p["early_no"]] = {"active": False, "early_awarded": True, "early_owner": p["owner_key"], "early_no": p["early_no"]}
+            continue
         r = out.setdefault(p["name"], {"active": False, "kind": "github", "owner": p["owner_key"], "evidence": "",
                                        "first_verified": p["awarded_at"], "last_verified": p["awarded_at"]})
         r.update({"early_awarded": True, "early_owner": p["owner_key"], "early_no": p["early_no"], "early_at": p["awarded_at"],
@@ -61,6 +65,7 @@ def main(ledger_path, out_path, last_path=None):
         print("claim sync: no CLAIM_KEY; site built from the last copy")
         json.dump(fallback, open(out_path, "w"))
         return
+    ok = False
     try:
         exp = call(key, {"action": "export"})
         if os.environ.get("MCP_OFFICIAL") == "1":
@@ -79,6 +84,7 @@ def main(ledger_path, out_path, last_path=None):
             print(f"claim sync: verified from scan {len(new)} {got}; re-checked {len(live)} {seen}")
             exp = call(key, {"action": "export"})
         out = to_ledger(exp)
+        ok = True
         if last_path:
             json.dump(out, open(last_path, "w"), sort_keys=True, indent=0)
     except RuntimeError as e:
@@ -86,6 +92,8 @@ def main(ledger_path, out_path, last_path=None):
         out = fallback
     json.dump(out, open(out_path, "w"))
     e = C.early_status(out)
+    if ok:
+        print("claim sync: ok")
     print(f"claim sync: {sum(1 for r in out.values() if r.get('active'))} active claims; early awarded {e['awarded_total']}/{e['limit']}")
 
 

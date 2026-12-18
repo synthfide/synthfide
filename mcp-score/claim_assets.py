@@ -8,16 +8,22 @@
 Both are checked before anything is written: the snapshot must hold its names (and its count must not change), the
 list must be the full list. A missing or short file stops the deploy; the Worker never guesses either.
 """
-import json, os, sys
+import hashlib, json, os, sys
 from lookup import shard
 import claims as C
+
+
+# The launch snapshot taken 2026-12-17T03:04:58Z: 94,181 names. It never changes; any other list stops the deploy.
+SNAPSHOT_NAMES = 94181
+SNAPSHOT_SHA256 = "15334a351151ecfb5e05139894e50782cbc96f0f3203b32f0c013ccc4a20ed19"  # of the sorted names joined by newlines
 
 
 def build(snap_path, psl_path, out):
     snap = json.load(open(snap_path))
     names = snap["names"]
-    if len(names) < 50_000 or len(set(names)) != len(names):
-        raise SystemExit(f"launch snapshot looks wrong: {len(names)} names")
+    digest = hashlib.sha256("\n".join(sorted(names)).encode()).hexdigest()
+    if len(names) != SNAPSHOT_NAMES or len(set(names)) != len(names) or digest != SNAPSHOT_SHA256:
+        raise SystemExit(f"launch snapshot is not the one taken at launch: {len(names)} names, sha256 {digest}")
     rules, wild, exc = C.load_psl(psl_path)
     if len(rules) < 5_000 or "com" not in rules or "github.io" not in rules:
         raise SystemExit(f"public suffix list looks incomplete: {len(rules)} rules")

@@ -1,6 +1,6 @@
 // HTTP side of instant claims (claim.ts): the claim box on synthfide.com, the claim_server tool and the daily scan.
 // 即时认领的 HTTP 入口：网站上的认领框、claim_server 工具和每日扫描。
-import { counts, EARLY_LIMIT, endClaim, METHODS, recheck, NAME, page, sign, start, status, unsign, verifyClaim, type DB, type Deps, type Method, type Result } from "./claim.js";
+import { counts, EARLY_LIMIT, METHODS, recheck, NAME, page, sign, start, status, unsign, verifyClaim, type DB, type Deps, type Method, type Result } from "./claim.js";
 import { shard } from "./lookup.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
@@ -99,10 +99,12 @@ async function callback(env: ClaimEnv, d: Deps, req: Request, url: URL, wait: (p
     token = typeof b.access_token === "string" ? b.access_token : "";
   } catch { token = ""; }
   if (!token) return res({ s: "busy" });
-  const r = await verifyClaim(d, name, "github_login", "web", { token });
-  // the token is used once and given back: nothing is stored
+  let r: Result;
+  try { r = await verifyClaim(d, name, "github_login", "web", { token }); }
+  finally { // the token is used once and given back, whatever happened: nothing is stored
   wait(fetch(`https://api.github.com/applications/${d.github.id}/token`, { method: "DELETE", headers: { authorization: "Basic " + btoa(`${d.github.id}:${d.github.secret}`),
     accept: "application/vnd.github+json", "content-type": "application/json", "user-agent": "synthfide-claim" }, body: JSON.stringify({ access_token: token }) }).catch(() => undefined));
+  }
   return res({ s: r.claim_status, early_status: r.early_status, early_no: r.early_no ?? null, note: r.note } as any);
 }
 
@@ -161,6 +163,5 @@ async function internal(env: ClaimEnv, d: Deps, req: Request): Promise<Response>
   if (!NAME.test(name)) return json({ error: "name" }, 400);
   if (b.action === "verify") return json(await verifyClaim(d, name, "file", "scan"));
   if (b.action === "recheck") return json({ result: await recheck(d, name) });
-  if (b.action === "end" && typeof b.why === "string" && typeof b.seen === "string") return json({ ended: await endClaim(d, name, b.why, b.seen) });
-  return json({ error: "action must be export, verify, recheck or end" }, 400);
+  return json({ error: "action must be export, verify or recheck" }, 400);
 }
