@@ -3,6 +3,7 @@ import os
 import random
 import tempfile
 import unittest
+from unittest import mock
 
 import split
 import verify
@@ -112,3 +113,35 @@ class Verify(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class VerifyRetries(unittest.TestCase):
+    """PR 25: the check failed when the runner's network dropped for 35 s; it now waits it out."""
+
+    def test_network_drop_is_retried(self):
+        import verify
+        calls = []
+
+        class Resp:
+            status = 200
+            headers = {}
+            def read(self): return b"ok"
+            def __enter__(self): return self
+            def __exit__(self, *a): return False
+
+        def open_(req, timeout):
+            calls.append(1)
+            if len(calls) < 5:
+                raise OSError(101, "Network is unreachable")
+            return Resp()
+
+        with mock.patch.object(verify.opener, "open", open_), mock.patch.object(verify.time, "sleep") as sleep:
+            self.assertEqual(verify.get("https://x/")[:2], (200, b"ok"))
+        self.assertEqual(len(calls), 5)
+        self.assertGreaterEqual(sum(c.args[0] for c in sleep.call_args_list), 40)
+
+    def test_gives_up_after_the_last_try(self):
+        import verify
+        def open_(req, timeout): raise OSError(101, "Network is unreachable")
+        with mock.patch.object(verify.opener, "open", open_), mock.patch.object(verify.time, "sleep"):
+            self.assertRaises(OSError, verify.get, "https://x/")

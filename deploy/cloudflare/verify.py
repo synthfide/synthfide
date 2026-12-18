@@ -27,20 +27,22 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 opener = urllib.request.build_opener(NoRedirect)
 
 
+TRIES = 7  # waits 3, 6, 12, 24, 48, 96 s: a runner's network can drop for a minute (PR 25: Errno 101 for 35 s)
+
+
 def get(url):
-    for attempt in range(4):
+    for attempt in range(TRIES):
+        last = attempt == TRIES - 1
         try:
             with opener.open(urllib.request.Request(url, headers={"User-Agent": "synthfide-deploy-check"}), timeout=30) as r:
                 return r.status, r.read(), dict(r.headers)
         except urllib.error.HTTPError as e:
-            if e.code >= 500 and attempt < 3:
-                time.sleep(3)
-                continue
-            return e.code, e.read(), dict(e.headers)
+            if e.code < 500 or last:
+                return e.code, e.read(), dict(e.headers)
         except OSError:
-            if attempt == 3:
+            if last:
                 raise
-            time.sleep(3)
+        time.sleep(3 * 2 ** attempt)
 
 
 # Cloudflare Web Analytics (turned on for the zone) adds its beacon before </body> of every HTML page it serves.
