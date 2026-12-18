@@ -354,9 +354,4 @@ class OneTopBar(unittest.TestCase):
         self.assertEqual(self.bar(open(os.path.join(root, "zh/index.html"), encoding="utf-8").read()), want_zh)
         self.assertEqual(self.bar(open(os.path.join(root, "404.html"), encoding="utf-8").read()), want_both)
         self.assertEqual(self.bar(MB.page("t", "d", "<p>x</p>", "../../", "https://synthfide.com/x/")), want_both)
-        import sys
-        sys.path.insert(0, os.path.join(root, "agents"))
-        import agent_build as AB
-        for html in (AB.verify_page("../../"), AB.delegation_page("../../")):
-            if '<nav id="mainnav"' in html:
-                self.assertEqual(self.bar(html), want_both)
+        # the agent pages are checked in agents/tests/test_gates.py, where their builder can run
