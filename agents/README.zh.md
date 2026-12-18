@@ -63,9 +63,9 @@ check_agent { agent: "example.com", action: "pay", expected_payee: "0x...", netw
 | `mismatch` | 你收到的收款地址（在你给出的网络上）不在该智能体域名声明的收款地址中 |
 | `unknown` | 这个卡片地址或域名没有档案，或最近 3 天没有检查记录 |
 
-## 委托声明
+## 谁派它来的
 
-当一个 AI 智能体自称代表某家公司时，查一下这家公司自己的域名公开列出了什么：[synthfide.com/agents/delegation](https://synthfide.com/agents/delegation/)、远程入口的 `check_delegation_statement` 工具，或
+当一个 AI 智能体自称代表某一方（公司、团队、项目或个人）时，查一下对方自己的网站公开列出了什么：[synthfide.com/agents](https://synthfide.com/agents/) 上每个智能体档案都有“谁派它来的”一栏，也可以用远程入口的 `check_delegation_statement` 工具，或
 
 ```
 GET https://mcp.synthfide.com/delegation?principal=example.com&agent=<智能体名片地址>&action=purchase
@@ -77,9 +77,9 @@ GET https://mcp.synthfide.com/delegation?principal=example.com&agent=<智能体�
 | `not_declared` | 列表中没有这个智能体或操作、声明已过期、文件中没有 `delegates` 列表，或没有这个文件（`reason` 会说明是哪种） |
 | `unknown` | 无法读取该域名，或文件格式不正确 |
 
-每个结果还包括 `first_observed_at`、Synthfide 最近检测到的变化 `change`（`first_observed`、`added`、`modified`、`removed`、`restored`，并附上一次观察的时间）、`monitoring_status` 和 `evidence`。结果始终写明 `request_identity_verified: false` 和 `authorization_verified: false`：这是域名单方面的公开声明。请使用你已掌握的该公司域名，不要使用请求方自己提供的域名。
+每个结果还包括 `first_observed_at`、Synthfide 最近检测到的变化 `change`（`first_observed`、`added`、`modified`、`removed`、`restored`，并附上一次观察的时间）、`monitoring_status` 和 `evidence`。结果始终写明 `request_identity_verified: false` 和 `authorization_verified: false`：这是域名单方面的公开声明。请使用你已掌握的、它所说代表的那一方的网站域名，不要使用请求方自己提供的域名。
 
-企业在认领用的同一个文件中列出自己的智能体：
+网站的主人在认领用的同一个文件中列出自己派出的智能体：
 
 ```json
 {"delegates": [{"agent": "https://agents.vendor.com/.well-known/agent-card.json", "declared_actions": ["quote", "purchase"], "expires_at": "2027-07-01T00:00:00Z"}]}

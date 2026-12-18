@@ -182,3 +182,8 @@ details.fold .lead{margin:14px 0}
 :where(main) :where(a:not([class])):hover{text-decoration:underline}
 section:has(>details.fold:only-child){padding-top:0}  /* a folded extra sits right under the section before it */
 section>:last-child{margin-bottom:0}  /* a section ends at its content; the spacing rule adds the rest */
+/* every tool, one step from any page */
+footer .tools{margin:0 0 10px;line-height:1.9}footer .tools a{color:var(--b1);text-decoration:none;white-space:nowrap}footer .tools a:hover{text-decoration:underline}
+/* three checks side by side on wide screens */
+@media(min-width:861px){.cta{gap:8px}.cta .btn{padding:13px 16px;font-size:14.5px}}
+@media(max-width:1239px){.cta .btn{flex:1 1 100%;justify-content:center}}  /* the three checks stack once they no longer fit in one row */
