@@ -54,7 +54,8 @@ const unpin = (t: ReturnType<typeof setup>) => execFileSync("rm", ["-f", join(t.
 const db = (t: ReturnType<typeof setup>) => readFileSync(join(t.S, "db"), "utf8").trim();
 const flag = (t: ReturnType<typeof setup>, f: string) => writeFileSync(join(t.S, f), "");
 
-describe("reviews database across deploys", () => {
+// The deploy step runs on ubuntu-latest only, so it is run here on Linux and macOS (the ubuntu "test" job runs it).
+describe.runIf(process.platform !== "win32")("reviews database across deploys", () => {
   it("ordinary deploys never make it; the run started by hand makes it once and binds nothing; saving its id opens reviews", () => {
     const t = setup();
     expect(deploy(t)).toBe(false);
