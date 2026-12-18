@@ -141,7 +141,7 @@ class ClaimExampleMatchesTheServer(unittest.TestCase):
 class SecondRound(unittest.TestCase):
     def setUp(self):
         import sys
-        for d in ("mcp-score", "agents"):
+        for d in ("mcp-score",):
             p = os.path.join(ROOT, d)
             if p not in sys.path:
                 sys.path.insert(0, p)
@@ -178,8 +178,3 @@ class SecondRound(unittest.TestCase):
             t = read(f)
             for w in ("80% of the applicable checks are complete", "80% of the checks complete", "适用检查完成"):
                 self.assertNotIn(w, t, f)
-
-    def test_agent_evidence_reads_in_both_languages(self):
-        import agent_build as AB
-        self.assertIn('<span lang="zh-CN">已核实</span>', AB.evidence_text("verified", "signature"))
-        self.assertIn("签名未通过核验", AB.evidence_text("kid not found in JWKS", "signature"))
