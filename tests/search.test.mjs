@@ -17,6 +17,9 @@ test("search: GitHub link patterns", () => {
   const part = new Function(url + ";return " + src.match(/function ghPart\(s\)\{[^\n]*\}/)[0].replace("function ghPart", "function"))();
   assert.deepEqual(repo("https://github.com:443/acme/tool"), ["acme", "tool"]);
   assert.deepEqual(repo("https://user:secret@github.com/acme/tool?token=x#f"), ["acme", "tool"]);
+  // an encoded host is still GitHub, so such input is read as a link and never reaches the "ask to add" form
+  assert.deepEqual(repo("https://user:secret@github%2Ecom/acme/tool?token=x#f"), ["acme", "tool"]);
+  assert.match(src, /isGh=ghURL\(raw\)!==null\|\|\/github\\\.com\/i\.test\(raw\)/);
   assert.deepEqual(repo("https://github.com/Stripe/agent-toolkit"), ["stripe", "agent-toolkit"]);
   assert.deepEqual(repo("github.com/acme/tool.git"), ["acme", "tool"]);
   assert.deepEqual(repo("https://github.com/github/github-mcp-server/tree/main"), ["github", "github-mcp-server"]);

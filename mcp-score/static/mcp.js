@@ -55,7 +55,7 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
         out.push([0,have[x.name]||[x.name,typeof x.title==="string"?x.title:"",typeof x.score==="number"?x.score:null,x.status==="unscored"?"unscored":"soon"]])});  // no page here yet
       return out})}
   var seq=0,API=window.SF_CLAIM||"https://mcp.synthfide.com";
-  function run(){var raw=q.value.trim(),v=raw.toLowerCase(),gh=ghRepo(raw),part=gh?null:ghPart(raw),isGh=/github\.com/i.test(raw),my=++seq;if(v.length<2){out.innerHTML="";qs.textContent="";return}
+  function run(){var raw=q.value.trim(),v=raw.toLowerCase(),gh=ghRepo(raw),part=gh?null:ghPart(raw),isGh=ghURL(raw)!==null||/github\.com/i.test(raw),my=++seq;if(v.length<2){out.innerHTML="";qs.textContent="";return}
     if(part===""||(isGh&&!gh&&part===null)){out.innerHTML="";qs.innerHTML=WHOLE;return}  // anything with github.com in it is read as a link, never as words
     load().then(function(d){var hits=[];for(var i=0;i<d.length;i++){var r=d[i],n=r[0].toLowerCase(),t=r[1].toLowerCase(),k=-1;
       if(part){if(n.indexOf("io.github."+part+"/")===0||n.indexOf("github.com/"+part+"/")===0)hits.push([1,r]);continue}
