@@ -61,7 +61,8 @@ def before(entry, sig, osv, day=None):
         if f.get("vulnerabilities"):
             rec["osv"], rec["osv_at"] = f["vulnerabilities"]["count"], f["vulnerabilities"]["checked_at"]
         if f.get("install_scripts"):
-            rec["scripts"], rec["scripts_at"] = f["install_scripts"]["status"], day
+            if f["install_scripts"].get("checked_at") == day:  # only a read made that day; an older one is carried
+                rec["scripts"], rec["scripts_at"] = f["install_scripts"]["status"], day
         out[f"{v['type']}:{v['id']}@{v['version']}"] = rec  # kept even empty: carry() fills it for a way still declared
     return out
 

@@ -25,7 +25,7 @@ def _required_key(d):
     """The name of a declared environment variable or header that is secret, required and left to you (no value, no
     default), or None. Only a real true counts as true."""
     if (isinstance(d, dict) and d.get("isSecret") is True and d.get("isRequired") is True and "value" not in d
-            and "default" not in d and isinstance(d.get("name"), str) and NAME.match(d["name"])):
+            and "default" not in d and isinstance(d.get("name"), str) and NAME.fullmatch(d["name"])):
         return d["name"]
     return None
 
@@ -60,12 +60,13 @@ def secrets_of(raw, kind):
 def ways(server):
     """[(via, kind, raw)]: every way to install a server, in the entry's order. Remote addresses are never kept."""
     out = []
-    for p in server.get("packages") or []:
+    lst = lambda x: x if isinstance(x, list) else []  # noqa: E731
+    for p in lst(server.get("packages")):
         if isinstance(p, dict) and isinstance(p.get("identifier"), str):
             t = p.get("registryType") if isinstance(p.get("registryType"), str) else "?"
             v = p.get("version") if isinstance(p.get("version"), str) and p["version"] else None
             out.append(({"type": t, "id": p["identifier"], "version": v}, "package", p))
-    for r in server.get("remotes") or []:
+    for r in lst(server.get("remotes")):
         if isinstance(r, dict):
             out.append(({"type": "remote"}, "remote", r))
     return out
@@ -76,6 +77,16 @@ def _post(url, body, opener):
     req = urllib.request.Request(url, data=json.dumps(body).encode(), headers=UA, method="POST")
     with opener(req, timeout=60) as r:
         return json.loads(r.read())
+
+
+def _readable(r):
+    """An OSV answer for one query: {} (no records), or vulns as a list of records each with an id, and a page token
+    that is a string when present."""
+    if not isinstance(r, dict) or ("vulns" in r and not isinstance(r["vulns"], list)):
+        return False
+    if "next_page_token" in r and not isinstance(r["next_page_token"], str):
+        return False
+    return all(isinstance(v, dict) and isinstance(v.get("id"), str) and v["id"] for v in r.get("vulns") or [])
 
 
 def osv_counts(pkgs, opener=urllib.request.urlopen, batch=1000, pages=20):
@@ -99,13 +110,11 @@ def osv_counts(pkgs, opener=urllib.request.urlopen, batch=1000, pages=20):
             if not isinstance(res, list) or len(res) != len(ask):
                 break
             for k, r in zip(ask, res):
-                vulns = r.get("vulns") if isinstance(r, dict) else None
-                if not isinstance(r, dict) or not isinstance(vulns if vulns is not None else [], list):
-                    todo.pop(k)  # unreadable answer: count not known
+                if not _readable(r):
+                    todo.pop(k)  # an answer of the wrong shape: count not known
                     continue
-                for v in vulns or []:
-                    if isinstance(v, dict) and isinstance(v.get("id"), str):
-                        ids[k].add(v["id"])
+                for v in r.get("vulns") or []:
+                    ids[k].add(v["id"])
                 if r.get("next_page_token"):
                     todo[k] = r["next_page_token"]
                 else:
@@ -143,7 +152,7 @@ def vulnerabilities(via, osv):
 
 
 # ------------------------------------------------------------------ 3. npm install scripts
-def install_scripts(via, pkg_sig):
+def install_scripts(via, pkg_sig, read=None):
     """npm only: "declared" (with the phases it names) or "none_declared", from that version's metadata; else None.
     A declaration, not a promise about what runs: npm may also build native code on its own."""
     if via["type"] != "npm" or not via["version"]:
@@ -152,26 +161,34 @@ def install_scripts(via, pkg_sig):
     if not isinstance(s, dict) or not isinstance(s.get("phases"), list):
         return None
     phases = [p for p in s["phases"] if p in ("preinstall", "install", "postinstall")]
-    if phases or s.get("marked") is True:
-        return {"status": "declared", "phases": phases}
-    return {"status": "none_declared"}
+    out = {"status": "declared", "phases": phases} if phases or s.get("marked") is True else {"status": "none_declared"}
+    if isinstance(read, str) and read:
+        out["checked_at"] = read[:10]  # the day the package's details were read
+    return out
 
 
 # ------------------------------------------------------------------ the facts for one server
 def facts(entry, sig, osv):
     """[{via, secrets?, vulnerabilities?, install_scripts?}] for each way to install. Each fact is read on its own: one
     that cannot be read is left out, and the others stay."""
-    s = entry.get("server") or {}
+    s = entry.get("server") if isinstance(entry.get("server"), dict) else {}
+    sig = sig if isinstance(sig, dict) else {}
     pkg_sigs = {}
-    for p in (sig or {}).get("packages") or []:
-        if isinstance(p, dict):
-            pkg_sigs[(p.get("type"), p.get("identifier"), p.get("version"))] = p
+    for p in sig.get("packages") if isinstance(sig.get("packages"), list) else []:
+        k = (p.get("type"), p.get("identifier"), p.get("version")) if isinstance(p, dict) else None
+        if k and all(isinstance(x, str) for x in k):
+            pkg_sigs[k] = p
+    read = sig.get("checked_at")
+    try:
+        all_ways = ways(s)
+    except Exception:
+        all_ways = []
     out = []
-    for via, kind, raw in ways(s):
+    for via, kind, raw in all_ways:
         f = {"via": via}
         for key, fn in (("secrets", lambda: secrets_of(raw, kind)),
                         ("vulnerabilities", lambda: vulnerabilities(via, osv) if kind == "package" else None),
-                        ("install_scripts", lambda: install_scripts(via, pkg_sigs.get((via["type"], via["id"], via["version"]))) if kind == "package" else None)):
+                        ("install_scripts", lambda: install_scripts(via, pkg_sigs.get((via["type"], via["id"], via["version"])), read) if kind == "package" else None)):
             try:
                 v = fn()
             except Exception:
@@ -183,7 +200,7 @@ def facts(entry, sig, osv):
 
 
 # ------------------------------------------------------------------ the server page card
-WHERE = {"env": ("an environment variable", "环境变量"), "header": ("a request header", "请求头")}
+WHERE = {"env": ("set when you install it", "安装时填写"), "header": ("sent when connecting", "连接时填写")}
 
 
 def _way(via, T, esc):
@@ -199,7 +216,7 @@ def _secrets_lines(s, T, esc):
     if s["keys"]:
         en = ", ".join(f'{esc(k["name"])} ({WHERE[k["where"]][0]})' for k in s["keys"])
         zh = "、".join(f'{esc(k["name"])}（{WHERE[k["where"]][1]}）' for k in s["keys"])
-        out.append(T(f"Keys you must provide: {en}.", f"需要你填写的密钥：{zh}。"))
+        out.append(T(f"Keys you must fill in: {en}.", f"需要你填写的密钥：{zh}。"))
     if s["other"]:
         out.append(T("See the server's instructions for other settings.", "其他设置请查看服务器说明。"))
     return out
@@ -208,16 +225,14 @@ def _secrets_lines(s, T, esc):
 def _osv_line(v, T, esc):
     n, day, url = v["count"], esc(v["checked_at"]), esc(v["url"])
     link = f'<a href="{url}" rel="nofollow noopener">{T("see the package on OSV", "查看这个包在 OSV 的公开记录")}</a>'
-    return T(f"Asked about this exact version on {day}, the public vulnerability database OSV returned {n} record{'' if n == 1 else 's'} ({link}).",
-             f"{day} 向公开漏洞库 OSV 查询这个版本，返回 {n} 条记录（{link}）。")
+    return T(f"Asked about this exact version on {day}, the public database of security issues OSV returned {n} record{'' if n == 1 else 's'} ({link}).",
+             f"{day} 向公开的安全问题记录库 OSV 查询这个版本，返回 {n} 条记录（{link}）。")
 
 
 def _scripts_line(i, T, esc):
     if i["status"] == "declared":
-        p = f' ({", ".join(esc(x) for x in i["phases"])})' if i["phases"] else ""
-        pz = f'（{"、".join(esc(x) for x in i["phases"])}）' if i["phases"] else ""
-        return T(f"This version declares install scripts{p}.", f"这个版本声明了安装脚本{pz}。")
-    return T("This version declares no install scripts.", "这个版本未声明安装脚本。")
+        return T("This version says it runs its own steps while installing.", "这个版本声明了安装时会运行它自带的步骤。")
+    return T("This version does not say it runs its own steps while installing.", "这个版本没有声明安装时运行它自带的步骤。")
 
 
 SHOWN = 4
@@ -232,8 +247,9 @@ def card_html(facts_, T, esc):
             lines.append(_osv_line(f["vulnerabilities"], T, esc))
         if f.get("install_scripts"):
             lines.append(_scripts_line(f["install_scripts"], T, esc))
-        if lines:
-            groups.append(f"<h4>{_way(f['via'], T, esc)}</h4><ul>{''.join(f'<li>{x}</li>' for x in lines)}</ul>")
+        if lines or f["via"]["type"] == "remote":  # a remote way always shows, even with nothing more to say
+            lis = "".join(f"<li>{x}</li>" for x in lines)
+            groups.append(f"<h4>{_way(f['via'], T, esc)}</h4>" + (f"<ul>{lis}</ul>" if lis else ""))
     if not groups:
         return ""
     more = len(groups) - SHOWN  # every way stays on the page; past the first few they fold away

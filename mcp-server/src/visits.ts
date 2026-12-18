@@ -35,6 +35,7 @@ export function classify(ua: string | null, mcp: boolean, info?: string | null):
   if (BOT.test(u) || (i && BOT.test(i))) return "bot";
   for (const [name, re] of AGENTS) if (re.test(i) || re.test(u)) return `agent:${name}`;
   if (/^mozilla\//.test(u)) return "browser"; // a web page, also when it speaks MCP
+  if (!u.trim() && !i.trim()) return "other"; // nothing to go by: cannot tell
   if (mcp) return "mcp"; // an MCP client that names no known product
   if (SCRIPT.test(u)) return "script";
   return "other";

@@ -86,8 +86,11 @@ class Osv(unittest.TestCase):
         self.assertEqual(BI.osv_counts([("npm", "a", "1.0.0"), ("npm", "b", "1.0.0")], op), {("npm", "b", "1.0.0"): 0})
         op, _ = self.opener(pages, fail_at=0)
         self.assertEqual(BI.osv_counts([("npm", "a", "1.0.0")], op), {})
-        op, _ = self.opener({}, results={"results": [{"vulns": "x"}]})  # an answer of the wrong shape: no count
-        self.assertEqual(BI.osv_counts([("npm", "a", "1.0.0")], op), {})
+        for bad in ({"vulns": "x"}, {"vulns": None}, {"vulns": [{}]}, {"vulns": [{"id": "A"}, None]}, {"vulns": [{"id": ""}]}, {"next_page_token": 5}, None):
+            op, _ = self.opener({}, results={"results": [bad]})  # an answer of the wrong shape: no count
+            self.assertEqual(BI.osv_counts([("npm", "a", "1.0.0")], op), {}, bad)
+        op, _ = self.opener({}, results={"results": [{}]})  # OSV's own empty answer: zero
+        self.assertEqual(BI.osv_counts([("npm", "a", "1.0.0")], op), {("npm", "a", "1.0.0"): 0})
         op, _ = self.opener({}, results={"results": []})  # fewer answers than questions
         self.assertEqual(BI.osv_counts([("npm", "a", "1.0.0")], op), {})
         op, _ = self.opener({("a", None): {"next_page_token": "again"}, ("a", "again"): {"next_page_token": "again"}})
@@ -135,10 +138,12 @@ class Card(unittest.TestCase):
     def test_card_says_only_what_is_known_in_both_languages(self):
         f = BI.facts(pkg([{"name": "API_KEY", "isSecret": True, "isRequired": True}]), self.SIG, self.OSV)
         zh, en = BI.card_html(f, T, esc), BI.card_html(f, E, esc)
-        for s in ("装之前要知道", "需要你填写的密钥：API_KEY（环境变量）", "2026-12-18 向公开漏洞库 OSV 查询这个版本，返回 3 条记录", "这个版本声明了安装脚本（postinstall）", "不计入透明度分"):
+        for s in ("装之前要知道", "需要你填写的密钥：API_KEY（安装时填写）", "2026-12-18 向公开的安全问题记录库 OSV 查询这个版本，返回 3 条记录", "这个版本声明了安装时会运行它自带的步骤", "不计入透明度分"):
             self.assertIn(s, zh)
-        for s in ("Before you install", "Keys you must provide: API_KEY (an environment variable)", "returned 3 records", "declares install scripts (postinstall)"):
+        for s in ("Before you install", "Keys you must fill in: API_KEY (set when you install it)", "returned 3 records", "says it runs its own steps while installing"):
             self.assertIn(s, en)
+        for word in ("环境变量", "请求头", "postinstall", "漏洞"):  # no technical words on the page
+            self.assertNotIn(word, zh)
         self.assertNotIn("其他设置", zh)
         self.assertIn('href="https://osv.dev/list?q=a&amp;ecosystem=npm"', zh)
 
@@ -156,6 +161,21 @@ class Card(unittest.TestCase):
         self.assertNotIn("vulnerabilities", f)
         self.assertEqual(f["install_scripts"]["status"], "declared")
         self.assertEqual(f["secrets"]["keys"][0]["name"], "API_KEY")
+
+    def test_names_must_match_in_full_and_bad_shapes_never_stop_the_page(self):
+        s = BI.facts(pkg([{"name": "API_KEY\n", "isSecret": True, "isRequired": True}]), None, None)[0]["secrets"]
+        self.assertEqual(s, {"keys": [], "other": True})
+        bad_sig = {"checked_at": "x", "packages": [{"type": "npm", "identifier": "a", "version": []}, "x", {"type": "npm", "identifier": "a", "version": "1.0.0", "install_scripts": {"phases": []}}]}
+        f = BI.facts(pkg([{"name": "K", "isSecret": True, "isRequired": True}]), bad_sig, None)
+        self.assertEqual((f[0]["secrets"]["keys"][0]["name"], f[0]["install_scripts"]["status"]), ("K", "none_declared"))
+        for server in ({"name": "a", "remotes": 123, "packages": "x"}, {"name": "a", "packages": [None, 1]}):
+            self.assertEqual(BI.facts({"server": server}, None, None), [])
+        self.assertEqual(BI.facts({"server": None}, None, None), [])
+
+    def test_a_remote_way_always_shows(self):
+        zh = BI.card_html(BI.facts({"server": {"name": "a", "remotes": [{"type": "streamable-http", "url": "https://x.example/mcp"}]}}, None, None), T, esc)
+        self.assertIn("<h4>通过网络地址连接</h4>", zh)
+        self.assertNotIn("x.example", zh)
 
     def test_many_ways_fold_away(self):
         e = {"server": {"name": "a", "packages": [{"registryType": "npm", "identifier": f"p{i}", "version": "1"} for i in range(6)]}}
@@ -195,10 +215,13 @@ class History(unittest.TestCase):
         self.assertEqual(H.diff(d1, d2, "2026-12-19"), [])
         self.assertNotIn("npm:qs@6.9.1", d2["s"]["before"])
 
-    def test_install_script_changes(self):
-        d1 = H.carry({}, self.snap(None, "2026-12-18", self.SIG))
-        sig = {"packages": [{**self.SIG["packages"][0], "install_scripts": {"phases": ["postinstall"], "marked": False}}]}
-        d2 = H.carry(d1, self.snap(None, "2026-12-19", sig))
+    def test_install_script_changes_only_from_a_read_made_that_day(self):
+        d1 = H.carry({}, self.snap(None, "2026-12-18", {**self.SIG, "checked_at": "2026-12-18T02:00:00Z"}))
+        sig = {"checked_at": "2026-12-18T02:00:00Z", "packages": [{**self.SIG["packages"][0], "install_scripts": {"phases": ["postinstall"], "marked": False}}]}
+        stale = H.carry(d1, self.snap(None, "2026-12-19", sig))  # details read on the 18th, not again: no news, old value kept
+        self.assertEqual(stale["s"]["before"]["npm:qs@6.9.1"], {"scripts": "none_declared", "scripts_at": "2026-12-18"})
+        self.assertEqual(H.diff(d1, stale, "2026-12-19"), [])
+        d2 = H.carry(d1, self.snap(None, "2026-12-19", {**sig, "checked_at": "2026-12-19T02:00:00Z"}))
         ev = H.diff(d1, d2, "2026-12-19")
         self.assertEqual([(e["type"], e["from"], e["to"]) for e in ev], [("scripts_changed", "none_declared", "declared")])
         import build as BD

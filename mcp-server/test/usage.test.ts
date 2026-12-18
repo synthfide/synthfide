@@ -137,6 +137,20 @@ describe("remote endpoint counts", () => {
     const { usage } = await run([mcp(CALL, "node", "198.51.100.7", "sf1.agent:nobody")]);
     expect(usage.map((u) => u.client)).toEqual(["mcp"]);
   });
+  it("a request that names nothing at all is 'cannot tell', not an MCP client", () => {
+    expect(classify(null, true, null)).toBe("other");
+    expect(classify("", true, "")).toBe("other");
+    expect(classify("node", true, "")).toBe("mcp");
+  });
+  it("counts only one-target lookups in the found share", async () => {
+    const db = sqlite(), at = Date.parse("2026-12-18T05:00:00Z");
+    await record(db, "script", "compare_servers", "ok", null, at); // nothing to say whether its targets were found
+    await record(db, "script", "check_delegation_statement", "ok", null, at);
+    await record(db, "script", "check_mcp", "not_found", null, at);
+    await record(db, "script", "http_check", "unscored", null, at);
+    const b = await board(db, Date.parse("2026-12-19T06:00:00Z"), async () => { throw new Error("offline"); });
+    expect(b.days[0]).toMatchObject({ uses: 4, looked: 2, found: 1 });
+  });
   it("a browser speaking MCP is not real use", async () => {
     expect(classify("Mozilla/5.0 (X11) Chrome/130", true)).toBe("browser");
   });
@@ -176,6 +190,16 @@ describe("usage store", () => {
     await record(db, "script", "check_mcp", "ok", await net("a"), D("2031-03-05"));
     expect(rows(db, "SELECT day FROM usage")).toEqual([{ day: "2031-03-05" }]);
   });
+  it("never goes over the budget: the last call that fits brings it to the limit exactly", async () => {
+    const db = sqlite();
+    db.raw.exec(`INSERT INTO usage_budget VALUES ('2031-03-04', ${ROWS_MAX - 8})`);
+    await record(db, "script", "check_mcp", "ok", await net("a"), D("2031-03-04")); // 6 fit
+    await record(db, "script", "check_mcp", "ok", await net("b"), D("2031-03-04")); // 2 left: refused
+    expect(rows(db, "SELECT rows FROM usage_budget")).toEqual([{ rows: ROWS_MAX - 2 }]);
+    expect(rows(db, "SELECT n FROM usage")).toEqual([{ n: 1 }]);
+    const b = await board(db, D("2031-03-05"), async () => { throw new Error("offline"); });
+    expect(b.days[0].full).toBe(true); // no room for one more call
+  });
   it("keeps networks only for real use, not for a bare connection or a crawler", async () => {
     const db = sqlite(), at = D("2031-03-04");
     await record(db, "bot", "check_mcp", "ok", await netOf(SECRET, "a", "bot"), at);
@@ -202,6 +226,7 @@ describe("usage store", () => {
     await rollup(db, D("2031-03-10", "00:07:00"));
     expect(days(db)).toEqual([{ day: "2031-03-01", networks: 4, back: 2 }, { day: "2031-03-02", networks: 1, back: 1 }]);
     expect(rows(db, "SELECT min(day) AS d FROM usage_nets")).toEqual([{ d: "2031-03-02" }]);
+    db.raw.exec("DELETE FROM usage_nets WHERE day = '2031-03-01'"); // already kept: never read or worked out again
     await rollup(db, D("2031-03-10", "01:07:00")); // every hour: nothing worked out twice
     expect(days(db)).toHaveLength(2);
     expect(JSON.stringify(days(db))).not.toMatch(/[0-9a-f]{16}/); // kept without any hash
@@ -250,6 +275,16 @@ describe("private page", () => {
       expect(await res.text()).not.toMatch(/只有你能打开|Only you can open/);
     }
     vi.stubGlobal("fetch", fixtures);
+  });
+  it("every answer under /stats is kept out of caches, also a refusal, a limit or an error", async () => {
+    const w = await import("../src/worker.js");
+    const busy = { limit: async () => ({ success: false }) };
+    for (const [req, env] of [[new Request("https://w.example/stats/data", { method: "OPTIONS" }), {}], [data(KEY), { LIMITER: busy }],
+      [data(KEY), { STATS_KEY_SHA256: HASH, OUTCOMES: { prepare: () => { throw new Error("x"); } } }]] as const) {
+      const r = await w.handle(req, env as never);
+      expect(r.headers.get("cache-control")).toBe("no-store, private");
+    }
+    expect((await w.handle(new Request("https://w.example/health"), {} as never)).headers.get("cache-control")).not.toBe("no-store, private");
   });
   it("the page itself holds no numbers and no key, and its script reads the key after # and sends it in a header", async () => {
     const env = { OUTCOMES: sqlite(), STATS_KEY_SHA256: HASH };
@@ -331,6 +366,7 @@ describe("private page", () => {
       { npm_week: 42, claimed: 3, early_held: 3, reports: true });
     const t = render(b, true);
     for (const s of ["昨天智能体和工具的调用", "至少 120", "90%", "至少 17", "爬虫和目录网站的自动检查", "无法判断", "Claude", "42", "3 / 500", "按已记录的数据计算", "尝试从在线数据库清理超过 8 个自然日"]) expect(t).toContain(s);
+    for (const word of ["IPv4", "IPv6", "哈希", "/24"]) expect(t).not.toContain(word);
     expect(t).not.toContain("至少 90%");
     const en = render(b, false);
     for (const s of ["Uses by agents and tools, yesterday", "at least 120", "Cannot tell", "try to clear network records older than 8 calendar days"]) expect(en).toContain(s);

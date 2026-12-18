@@ -15,7 +15,7 @@ import { start as claimStart, verifyClaim } from "./claim.js";
 import { INTENTS, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
 import { classify, clientInfoName, sessionClient, sessionToken, type Client } from "./visits.js";
 import { netOf, record as recordUse, rollup } from "./usage.js";
-import { stats } from "./stats.js";
+import { PRIVATE, stats } from "./stats.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
 type Env = { SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: Limiter; FEEDBACK_LIMITER?: Limiter; FEEDBACK?: Store;
@@ -102,7 +102,14 @@ function use(env: Env, ctx: Ctx | undefined, client: Client, from: Origin): (too
 }
 
 export function handle(request: Request, env: Env = {}, ctx?: Ctx): Promise<Response> {
-  return reads.run({ n: 0 }, async () => { try { return await answer(request, env, ctx); } finally { flush(env, ctx); } });
+  return reads.run({ n: 0 }, async () => { try { return privately(request, await answer(request, env, ctx)); } finally { flush(env, ctx); } });
+}
+/** Every answer under /stats, also a refusal, a limit or an error, is never stored by a cache. */
+function privately(req: Request, res: Response): Response {
+  if (!/^\/stats(\/|$)/.test(new URL(req.url).pathname)) return res;
+  const out = new Response(res.body, res);
+  for (const [k, v] of Object.entries(PRIVATE)) out.headers.set(k, v);
+  return out;
 }
 
 const keysOf = (env: Env): Keys | undefined => (env.OUTCOME_SECRET && env.OUTCOME_SECRET.length >= 32 && env.OUTCOME_SOURCE_SECRET && env.OUTCOME_SOURCE_SECRET.length >= 32

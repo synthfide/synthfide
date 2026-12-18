@@ -7,7 +7,7 @@ import { board, type Board, type Row } from "./usage.js";
 
 type Env = { OUTCOMES?: unknown; STATS_KEY_SHA256?: string };
 
-const PRIVATE = { "cache-control": "no-store, private", "x-robots-tag": "noindex, nofollow", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" };
+export const PRIVATE = { "cache-control": "no-store, private", "x-robots-tag": "noindex, nofollow", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" };
 const NOT_FOUND = () => new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json; charset=utf-8", ...PRIVATE } });
 
 async function sha256(s: string): Promise<string> {
@@ -120,5 +120,5 @@ ${Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr><td>${e
 ${Object.keys(agents).length || Object.keys(joined).length ? `<h2>${T("AI apps that name themselves, last 7 days", "自报名字的 AI 应用（近 7 天）")}</h2><ul>${[...new Set([...Object.keys(agents), ...Object.keys(joined)])].sort((a, b) => (agents[b] ?? 0) - (agents[a] ?? 0)).map((k) => `<li>${esc(AGENT_NAMES[k] ?? k)}: ${num(agents[k] ?? 0)} ${T("lookups", "次查询")}, ${num(joined[k] ?? 0)} ${T("connections", "次连接")}</li>`).join("")}</ul>` : ""}
 <h2>${T("Day by day", "每天")}</h2>
 <div class="w"><table><tr><th>${T("Day (UTC)", "日期（UTC）")}</th><th>${T("Uses", "调用")}</th><th>${T("Found", "查到率")}</th><th>${T("Networks", "网络数")}</th><th>${T("7-day return rate", "7 天回访率")}</th><th>${T("MCP connections", "MCP 连接")}</th><th>${T("Usage reports", "使用回报")}</th></tr>${table}</table></div>
-<p class="s">${T("A day marked (limit reached) used its share of records (kept well inside the database's free daily allowance); later calls that day were not counted. A network is an IPv4 /24 or IPv6 /48 block, recognised by a keyed hash; several people can share one network. Every hour we try to clear network records older than 8 calendar days from the live database (the database's own recovery copies can keep them up to 7 more days). No address or query text is kept. A day's return rate is worked out once its 7 days after have ended and kept as two numbers only.", "标着“达到记录上限”的日子用完了当天的记录份额（远低于数据库每天的免费额度），之后的调用没有计入。网络指同一个 IPv4 /24 或 IPv6 /48 网段，用加密哈希识别；多个人可能共用一个网络。每小时尝试从在线数据库清理超过 8 个自然日的网络记录（数据库自带的恢复副本最多再保留 7 天）。不保存任何地址或查询内容。某一天的回访率在之后 7 天过完时算出，只保存两个数字。")}</p>`;
+<p class="s">${T("A day marked (limit reached) used its share of records (kept well inside the database's free daily allowance); later calls that day were not counted. A network is one block of internet addresses, recognised by a scrambled code we cannot turn back into an address; several people can share one network. Every hour we try to clear network records older than 8 calendar days from the live database (the database's own recovery copies can keep them up to 7 more days). No address or query text is kept. A day's return rate is worked out once its 7 days after have ended and kept as two numbers only.", "标着“达到记录上限”的日子用完了当天的记录份额（远低于数据库每天的免费额度），之后的调用没有计入。网络指同一段上网地址，用无法还原成地址的编号识别；多个人可能共用一个网络。每小时尝试从在线数据库清理超过 8 个自然日的网络记录（数据库自带的恢复副本最多再保留 7 天）。不保存任何地址或查询内容。某一天的回访率在之后 7 天过完时算出，只保存两个数字。")}</p>`;
 }

@@ -14,7 +14,9 @@ export const KEEP_DAYS = 8;      // network hashes older than this many days are
 export const ROWS_MAX = 40_000;  // rows the usage page may write in a UTC day: 40% of the free plan's 100,000 daily D1
                                  // row writes, so claims, usage reports and the clean-up always have room
 export const DAYS = 30;          // days on the page
-export const FIND = ["ok", "unscored", "ambiguous", "not_found"]; // outcomes of a lookup that ran
+// "Found what they asked for": only the one-target lookups, whose outcome says whether the target was found
+export const LOOKUPS = ["check_mcp", "http_check", "get_mcp_transparency_score"];
+export const FOUND = ["ok", "unscored", "ambiguous"], FIND = [...FOUND, "not_found"];
 
 export const utcDay = (t = Date.now()) => new Date(t).toISOString().slice(0, 10);
 export const addDays = (day: string, n: number) => utcDay(Date.parse(day + "T00:00:00Z") + n * 86400_000);
@@ -36,7 +38,7 @@ export async function netOf(secret: string | undefined, net: string, client: Cli
 
 // Rows one call may write, indexes included: the count, the network and the budget line, two rows each.
 const COST = 6;
-const ROOM = `coalesce((SELECT rows FROM usage_budget WHERE day = ?9), 0) < ${ROWS_MAX}`; // ?9: the day of the write
+const ROOM = `coalesce((SELECT rows FROM usage_budget WHERE day = ?9), 0) + ${COST} <= ${ROWS_MAX}`; // ?9: the day of the write
 
 /** Records one answered call, in one batch. Never throws. Once the day's budget is used up nothing more is written
  * that day (the page says so); a network hash is not written while hashes older than KEEP_DAYS + 1 days remain. */
@@ -50,20 +52,22 @@ export async function record(db: DB | undefined, client: Client, tool: string, o
       AND NOT EXISTS (SELECT 1 FROM usage_nets WHERE day < ?3)`).bind(...b(net.kid, net.hash, addDays(day, -KEEP_DAYS - 1))));
   }
   s.push(db.prepare(`INSERT INTO usage_budget (day, rows) VALUES (?9, ${COST})
-    ON CONFLICT(day) DO UPDATE SET rows = rows + ${COST} WHERE rows < ${ROWS_MAX}`).bind(...b()));
+    ON CONFLICT(day) DO UPDATE SET rows = rows + ${COST} WHERE rows + ${COST} <= ${ROWS_MAX}`).bind(...b()));
   try { await db.batch(s); } catch { /* not counted */ }
 }
 
 /** The hourly run, one batch: first keeps each day's network count and returns (days whose 7 days after have ended),
  * then clears hashes older than KEEP_DAYS days. It writes outside the page's budget, so the clean-up is never held up
  * by it. A day counts its returns only with the same key (kid), so a new key never reads as fewer returns. */
+// the 7 days after d, each one looked up by the table's key (day, kid, hash), never as a range
+export const NEXT7 = [1, 2, 3, 4, 5, 6, 7].map((i) => `date(d.day, '+${i} days')`).join(", ");
+export const ROLLUP = `INSERT OR IGNORE INTO usage_days (day, networks, back, at)
+      SELECT d.day, count(*), sum(EXISTS (SELECT 1 FROM usage_nets l WHERE l.day IN (${NEXT7}) AND l.kid = d.kid AND l.hash = d.hash)), ?2
+      FROM usage_nets d WHERE d.day <= ?1 AND d.day NOT IN (SELECT day FROM usage_days) GROUP BY d.day`;
 export async function rollup(db: DB, now = Date.now()): Promise<void> {
   const today = utcDay(now);
   await db.batch([
-    db.prepare(`INSERT OR IGNORE INTO usage_days (day, networks, back, at)
-      SELECT d.day, count(*), sum(EXISTS (SELECT 1 FROM usage_nets l WHERE l.kid = d.kid AND l.hash = d.hash AND l.day > d.day AND l.day <= date(d.day, '+7 days'))),
-        ?2
-      FROM usage_nets d WHERE d.day <= ?1 GROUP BY d.day`).bind(addDays(today, -8), new Date(now).toISOString()),
+    db.prepare(ROLLUP).bind(addDays(today, -8), new Date(now).toISOString()),
     db.prepare("DELETE FROM usage_nets WHERE day < ?1").bind(addDays(today, -KEEP_DAYS)),
   ]);
 }
@@ -94,7 +98,7 @@ export async function board(db: DB | undefined, now = Date.now(), get: (u: strin
       q<{ day: string; n: number }>("SELECT day, count(*) AS n FROM usage_nets WHERE day >= ?1 AND day < ?2 GROUP BY day", start, today),
       q<{ day: string; networks: number; back: number }>("SELECT day, networks, back FROM usage_days WHERE day >= ?1", start),
       q<{ d: string | null }>("SELECT min(day) AS d FROM usage_nets"),
-      q<{ day: string }>("SELECT day FROM usage_budget WHERE day >= ?1 AND rows >= ?2", start, ROWS_MAX),
+      q<{ day: string }>("SELECT day FROM usage_budget WHERE day >= ?1 AND rows + ?2 > ?3", start, COST, ROWS_MAX), // no room for one more call
       q<{ d: string; n: number }>("SELECT substr(created, 1, 10) AS d, count(*) AS n FROM outcomes WHERE created >= ?1 GROUP BY d", start),
       q<N>("SELECT count(*) AS n FROM claims WHERE status = 'active'"),
       q<N>("SELECT count(*) AS n FROM places WHERE lost_at IS NULL"),
@@ -113,7 +117,7 @@ export async function board(db: DB | undefined, now = Date.now(), get: (u: strin
         if (!user) continue;
         r.uses! += c.n;
         if (agent) add(r.agents!, agent, c.n);
-        if (FIND.includes(c.outcome)) { r.looked! += c.n; if (c.outcome !== "not_found") r.found! += c.n; }
+        if (LOOKUPS.includes(c.tool) && FIND.includes(c.outcome)) { r.looked! += c.n; if (FOUND.includes(c.outcome)) r.found! += c.n; }
       }
     }
     if (live && kept) {

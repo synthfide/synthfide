@@ -331,7 +331,16 @@ class UsagePrune(unittest.TestCase):
                 cur = con.execute(sql, p)
                 cols = [c[0] for c in cur.description or []]
                 return [dict(zip(cols, r)) for r in cur.fetchall()]
+        con.execute("INSERT INTO usage_nets VALUES ('2031-03-02', 'k', 'a')")  # a came back the day after
         now = datetime(2031, 3, 11, 6, tzinfo=timezone.utc)  # 9 days before: 03-02, kept; older ones cleared
-        self.assertEqual(O.usage_prune(DB(), now), 1)
-        self.assertEqual(con.execute("SELECT day FROM usage_nets ORDER BY day").fetchall(), [("2031-03-02",), ("2031-03-03",)])
-        self.assertEqual(O.usage_prune(DB(), now), 0)
+        self.assertEqual(O.usage_prune(DB(), now), (1, True))
+        self.assertEqual(con.execute("SELECT day FROM usage_nets ORDER BY day").fetchall(), [("2031-03-02",), ("2031-03-02",), ("2031-03-03",)])
+        # the summaries were kept first, so clearing loses no day's numbers
+        self.assertEqual(con.execute("SELECT day, networks, back FROM usage_days ORDER BY day").fetchall(), [("2031-03-01", 1, 1), ("2031-03-02", 2, 0), ("2031-03-03", 1, 0)])
+        self.assertEqual(O.usage_prune(DB(), now), (0, True))
+
+    def test_the_summary_is_the_endpoints_own(self):
+        ts = open(os.path.join(os.path.dirname(__file__), "..", "..", "mcp-server", "src", "usage.ts"), encoding="utf-8").read()
+        norm = lambda x: " ".join(x.replace("${NEXT7}", O._NEXT7).split())  # noqa: E731
+        start = ts.index("export const ROLLUP = `") + len("export const ROLLUP = `")
+        self.assertEqual(norm(ts[start:ts.index("`;", start)]), norm(O.USAGE_ROLLUP.replace("({" + "_NEXT7})", "(" + O._NEXT7 + ")")))
