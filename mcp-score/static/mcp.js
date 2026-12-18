@@ -22,8 +22,9 @@
     load().then(function(d){var hits=[];for(var i=0;i<d.length;i++){var r=d[i],n=r[0].toLowerCase(),t=r[1].toLowerCase(),k=-1;if(r[0]===raw)k=0;else if(n===v||n.split("/").pop()===v)k=0.5;else if(t===v)k=1;else if(n.indexOf("/"+v)>=0||t.indexOf(v)===0)k=2;else if(n.indexOf(v)>=0||t.indexOf(v)>=0)k=3;if(k>=0)hits.push([k,r])}
       hits.sort(function(a,b){return a[0]-b[0]||(b[1][2]||0)-(a[1][2]||0)});var total=hits.length;hits=hits.slice(0,20).map(function(h){return h[1]});
       out.innerHTML=hits.map(function(r){return '<li><a href="s/'+r[0]+'/"><span>'+esc(r[1]||r[0].split("/").pop())+'<small>'+esc(r[0])+'</small></span><b class="sc" style="color:'+color(r[2])+'">'+(r[2]==null?"—":r[2])+'</b></a></li>'}).join("");
-      qs.textContent=total?(lang()==="zh-CN"?total+" 个结果":total+" results"):(lang()==="zh-CN"?"没有找到":"No match");if(!total&&window.SF_fbNoMatch)window.SF_fbNoMatch(raw,qs)})}
+      qs.textContent=total?(lang()==="zh-CN"?"找到 "+total+" 个"+(total>20?"，显示前 20 个":""):total+(total>20?" found, showing the first 20":" found")):(lang()==="zh-CN"?"没有找到":"No match");if(!total&&window.SF_fbNoMatch)window.SF_fbNoMatch(raw,qs)})}
   var t;q.addEventListener("input",function(){clearTimeout(t);t=setTimeout(run,120)});q.addEventListener("focus",load);
+  var pre=new URLSearchParams(location.search).get("q");if(pre){q.value=pre.slice(0,200);run()}  // from the search box on other pages
 })();
 (function(){
   var sec=document.querySelector(".srv");if(!sec)return;

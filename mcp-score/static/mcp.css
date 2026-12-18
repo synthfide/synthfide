@@ -18,10 +18,6 @@ html[data-lang="zh-CN"] .mhero h1{max-width:none}
 .results li a:hover{background:#fff}
 .results small{display:block;color:var(--mute);font:12.5px 'Geist Mono',monospace;overflow-wrap:anywhere}
 .results b.sc{font-size:20px;min-width:3ch;text-align:right}
-.examples{display:flex;flex-wrap:wrap;gap:12px;margin-top:28px}
-.excard{display:grid;grid-template-columns:1fr auto;gap:0 14px;padding:14px 18px;border-radius:16px;background:#FFFFFFB3;border:1px solid #fff;text-decoration:none;color:var(--ink);min-width:240px}
-.excard code{grid-column:1;background:none;padding:0;color:var(--mute);font-size:12px}
-.excard span{grid-row:1/3;grid-column:2;font-size:28px;font-weight:600;align-self:center}
 .grid3{display:grid;grid-template-columns:repeat(3,1fr);gap:16px;margin-bottom:28px}
 .rules{width:100%;border-collapse:collapse;background:#FFFFFFB3;border-radius:16px;overflow:hidden;font-size:14.5px}
 .rules th,.rules td{text-align:left;padding:10px 16px;border-bottom:1px solid var(--line)}
@@ -47,8 +43,8 @@ aside .copy{padding:7px 12px;font-size:12.5px}
 .early-tag{margin-left:8px;font-size:12.5px}
 .earlyline{margin-top:14px}
 .early-page h2{margin-top:28px}
-.earlycount{font-size:15px;margin:18px 0 8px}.earlycount b{font-size:34px;color:#2563EB;margin-right:4px}
-.earlybar{height:8px;border-radius:99px;background:#E3EAF6;overflow:hidden;max-width:520px}.earlybar i{display:block;height:100%;background:#2563EB}
+.earlycount{font-size:15px;margin:22px 0 8px}.earlycount b{font-size:40px;color:#9A6A00;margin-right:4px;font-weight:600}
+.earlybar{height:8px;border-radius:99px;background:#F3E8C8;overflow:hidden;max-width:520px}.earlybar i{display:block;height:100%;background:linear-gradient(90deg,#F7C948,#D99A06)}
 .earlyfull{margin:18px 0;padding:14px 16px;border-radius:12px;background:#EEF3FF;color:#1D4ED8;font-weight:600}
 .steps{padding-left:20px;line-height:1.7}.steps li{margin:6px 0}
 .scard{width:100%;height:auto;border-radius:12px;box-shadow:0 10px 30px rgba(15,40,120,.25)}
@@ -221,3 +217,29 @@ aside .sharebtn{color:var(--ink)}
   .rules td:empty{display:none}
   .rscroll{overflow:visible}
 }
+/* /mcp/: example servers, four of equal width, each with its tier medal */
+.examples{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:28px}
+.excard{display:grid;grid-template-columns:48px minmax(0,1fr) auto;align-items:center;gap:12px;padding:14px 16px;border-radius:16px;background:#FFFFFFB3;border:1px solid #fff;text-decoration:none;color:var(--ink)}
+.excard img{width:48px;height:48px;-webkit-mask:radial-gradient(circle,#000 62%,transparent 71%);mask:radial-gradient(circle,#000 62%,transparent 71%)}
+.excard .exid{min-width:0;display:flex;flex-direction:column}.excard .exid b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.excard code{background:none;padding:0;color:var(--mute);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.excard .exsc{display:flex;flex-direction:column;align-items:flex-end}.excard .exsc b{font-size:24px;font-weight:600;line-height:1}.excard .exsc small{font-size:12px;color:var(--mute)}
+.qhint{margin-top:10px;font-size:14px}
+@media(max-width:1000px){.examples{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media(max-width:560px){.examples{grid-template-columns:1fr}}
+/* Early Claim page: the gold mark leads */
+.ehero{display:flex;gap:22px;align-items:center;margin-top:8px}
+.emedal{flex:none;display:grid;place-items:center;width:84px;height:84px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#FFE9A8,#F7C948 45%,#C98A00);color:#fff;font-size:40px;box-shadow:0 14px 30px -12px #C98A00AA,inset 0 2px 0 #FFFFFF80}
+.ehero h1{margin:0}
+.elig{background:#FFF8E6;border:1px solid #F2DC9A;border-radius:12px;padding:12px 16px;color:#6B4A00;font-size:14.5px}
+.elist td.eno{font:600 15px 'Geist Mono',monospace;color:#9A6A00;width:72px;text-align:left!important}
+.elist td:last-child{text-align:left;font-weight:400}
+@media(max-width:640px){.ehero{gap:14px}.emedal{width:60px;height:60px;font-size:28px}}
+.nf{max-width:720px;padding:12vh 0 80px}.nf .search{margin:22px 0}
+/* report: one medal per tier with its count and share */
+.rmedals{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
+.rmedal{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;padding:14px 8px;border-radius:16px;background:#FFFFFFB3;border:1px solid #fff}
+.rmedal img{width:72px;height:72px;margin-bottom:4px;-webkit-mask:radial-gradient(circle,#000 62%,transparent 71%);mask:radial-gradient(circle,#000 62%,transparent 71%)}
+.rmedal b{font-size:15px}.rmedal .rr{font:12px 'Geist Mono',monospace;color:var(--mute)}.rmedal .rn{font-size:26px;font-weight:600;margin-top:6px}.rmedal .rp{font-size:12.5px;color:var(--mute)}
+@media(max-width:860px){.rmedals{grid-template-columns:repeat(3,minmax(0,1fr))}}
+@media(max-width:480px){.rmedals{grid-template-columns:repeat(2,minmax(0,1fr))}}

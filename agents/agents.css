@@ -1,12 +1,12 @@
 .pill2{display:inline-block;font:500 12px 'Geist Mono',monospace;border-radius:99px;padding:3px 10px;white-space:nowrap}
 .pill2.ok{background:#DCFCE7;color:#15803D}.pill2.no{background:#EEF2F7;color:#64748B}.pill2.na{background:#F1F5F9;color:#94A3B8}
-.grid5{display:grid;grid-template-columns:repeat(5,1fr);gap:14px;margin-bottom:28px}
+.grid5{display:grid;grid-template-columns:repeat(6,1fr);gap:14px;margin-bottom:28px}.grid5 .card{grid-column:span 2}.grid5 .c-score,.grid5 .c-id{grid-column:span 3}
 .grid5 .card p{margin:6px 0 0;font-size:14px;line-height:1.6}
 .grid5 .card p.bignum{font:600 40px/1 'Geist',sans-serif;margin:10px 0 4px!important}.grid5 .card p.bignum small{font-size:15px;color:var(--mute)}
-.rules td.ev{text-align:left;font:12.5px 'Geist Mono',monospace;color:var(--mute);word-break:break-all;max-width:360px}
+.rules td.ev{text-align:left;font-size:13.5px;color:var(--mute);overflow-wrap:anywhere;max-width:380px}
 .rules td.c{text-align:center}
 #alist td:not(:first-child){text-align:center}
-@media(max-width:900px){.grid5{grid-template-columns:1fr 1fr}}
+@media(max-width:900px){.grid5{grid-template-columns:1fr 1fr}.grid5 .card,.grid5 .c-score,.grid5 .c-id{grid-column:auto}.grid5 .c-score{grid-column:1/-1}}
 #alist tbody tr:nth-child(n+51){display:none}  /* 50 a page; the script pages through all of them and searches all of them */
 #alist.paged tbody tr{display:table-row}#alist.paged tbody tr[hidden]{display:none}
 .pager{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:14px;font-size:14px;color:var(--mute)}
@@ -15,3 +15,5 @@
 .pager button:disabled{opacity:.4;cursor:default}
 @media(max-width:640px){#alist.paged tbody tr{display:block}#alist.paged tbody tr[hidden]{display:none}}
 .tag.plain:before{display:none}
+#alist td:first-child{width:38%;min-width:220px}#alist td:first-child a{font-weight:600;text-decoration:none;color:var(--ink)}#alist td:first-child a:hover{color:var(--b1)}
+#alist td{white-space:nowrap}#alist td:first-child{white-space:normal}#alist code{font-size:12px;color:var(--mute);background:none;padding:0}

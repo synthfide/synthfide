@@ -146,10 +146,27 @@ def badge(st):
     return f'<span class="pill2 {cls}">{T(*STATUS[st])}</span>'
 
 
+def evidence_text(v):
+    """Evidence as a reader sees it: a value, or the first few items of a list; the raw data stays in the JSON."""
+    if v in (None, [], "", {}):
+        return ""
+    if isinstance(v, list):
+        items = [evidence_text(x) for x in v[:3]]
+        more = len(v) - 3
+        return ", ".join(items) + (T(f" and {more} more", f" 等 {len(v)} 项") if more > 0 else "")
+    if isinstance(v, dict):
+        return ", ".join(f"{escape(str(k))}: {evidence_text(x)}" for k, x in list(v.items())[:3])
+    v = str(v)
+    if v.startswith(("https://", "http://")):
+        short = v.split("://", 1)[1].rstrip("/")
+        return f'<a href="{escape(v)}" rel="nofollow noopener">{escape(short[:70])}</a>'
+    return escape(v[:120])
+
+
 def agent_page(p, root):
     t = p["transparency"]
     rows = "".join(f'<tr><td>{T(*S.LABELS[c["id"]])}</td><td class="c">{c["points"]}</td><td class="c">{badge(c["status"])}</td>'
-                   f'<td class="ev">{escape(json.dumps(c["evidence"], ensure_ascii=False)[:160]) if c["evidence"] not in (None, [], "") else ""}</td></tr>'
+                   f'<td class="ev">{evidence_text(c["evidence"])}</td></tr>'
                    for c in t["checks"])
     i, co, re_ = p["identity"], p["continuity"], p["reliability"]
     obs = re_["observed_days_30d"] or 0
@@ -166,16 +183,16 @@ def agent_page(p, root):
 <p class="sub">{escape(p["description"])}</p>
 <p class="muted">{T("Card", "卡片")}: <a href="{escape(p["url"])}" rel="nofollow noopener">{escape(p["url"])}</a> · {T("checked", "检查于")} {escape((p["checked_at"] or "")[:16].replace("T", " "))}{" UTC" if p["checked_at"] else ""}</p></section>
 <section><div class="grid5">
-<div class="card"><h3>{T("Transparency", "透明度")}</h3><p class="bignum">{score}<small> / 100</small></p><p>{T(f'{t["passed"]} of {t["total"]} checks verified', f'{t["total"]} 项中 {t["passed"]} 项已核实')}</p></div>
-<div class="card"><h3>{T("Identity", "身份")}</h3><p>{T("Card linked to its domain", "卡片与域名关联")}: <b>{W(i["domain_claim"])}</b><br>{T("Card signature", "卡片签名")}: <b>{W(i["card_signature"])}</b></p></div>
-<div class="card"><h3>{T("Continuity", "连续性")}</h3><p>{T("First seen", "首次观察")}: <b>{escape(co["first_seen"] or "—")}</b><br>{T("Changes found by daily checks, 30 days", "30 天内每日检查发现的变化")}: <b>{co["changes_30d"]}</b></p></div>
+<div class="card c-score"><h3>{T("Transparency", "透明度")}</h3><p class="bignum">{score}<small> / 100</small></p><p>{T(f'{t["passed"]} of {t["total"]} checks verified', f'{t["total"]} 项中 {t["passed"]} 项已核实')}</p></div>
+<div class="card c-id"><h3>{T("Identity", "身份")}</h3><p>{T("Card linked to its domain", "卡片与域名关联")}: <b>{W(i["domain_claim"])}</b><br>{T("Card signature", "卡片签名")}: <b>{W(i["card_signature"])}</b></p></div>
+<div class="card"><h3>{T("Continuity", "连续性")}</h3><p>{T("First seen", "首次观察")}: <b>{escape(co["first_seen"]) if co["first_seen"] else T("not yet", "暂无")}</b><br>{T("Changes found by daily checks, 30 days", "30 天内每日检查发现的变化")}: <b>{co["changes_30d"]}</b></p></div>
 <div class="card"><h3>{T("Reliability", "可用性")}</h3><p>{T("Reachable at the last check", "最近一次检查时可访问")}: <b>{T("yes", "是") if re_["reachable"] is True else T("no", "否") if re_["reachable"] is False else unk}</b><br>{T("Last 30 days", "近 30 天")}: <b>{av}</b></p></div>
 <div class="card"><h3>{T("Reputation", "口碑")}</h3><p>{T("Resolved disputes", "已裁决纠纷")}: <b>{unk}</b><br><small>{T(p["reputation"]["note"]["en"], p["reputation"]["note"]["zh"])}</small></p></div>
 </div>{O.card_html(p.get("usage_30d"), T, escape)}</section>
 <section><h2>{T("Checks", "检查项")}</h2><table class="rules"><thead><tr><th>{T("Check", "检查项")}</th><th>{T("Points", "分值")}</th><th>{T("Status", "状态")}</th><th>{T("Evidence", "证据")}</th></tr></thead><tbody>{rows}</tbody></table>
 {f'<h3>{T("How to improve", "怎样改进")}</h3><ul class="fine">{tips}</ul>' if tips else ''}</section>
 <section><h2>{T("Identity history", "身份变更记录")}</h2><ul class="fine">{evs}</ul>
-<p class="muted">{T("Data for agents", "给智能体的数据")}: <a href="{root}agents/api/{escape(p["id"])}.json">/agents/api/{escape(p["id"])}.json</a></p>
+<p class="muted">{T("Raw data, also for agents", "原始数据（也供智能体读取）")}: <a href="{root}agents/api/{escape(p["id"])}.json">/agents/api/{escape(p["id"])}.json</a></p>
 <p class="report-wrong">{T("Something on this page looks wrong?", "页面上的信息有误？")} <button type="button" class="fblink" data-fb-wrong-agent="{escape(p["id"])}">{T("Tell us", "告诉我们")}</button></p></section>'''
     return page(f'{p["name"] or p["id"]} · Agent profile · Synthfide', f'Public identity, continuity and transparency facts for the A2A agent {p["id"]}.', body, root, p["page"])
 
@@ -188,7 +205,7 @@ def index_page(profiles, root, n_hosts):
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     rows = "".join(
         f'<tr data-q="{escape((p["id"] + " " + (p["name"] or "") + " " + (p["provider"] or "")).lower())}"><td><a href="{root}agents/a/{escape(p["id"])}/">{escape(p["name"] or p["id"])}</a><br><code>{escape(p["id"])}</code></td>'
-        f'<td>{p["transparency"]["score"] if p["transparency"]["score"] is not None else "—"}</td><td>{W(p["identity"]["domain_claim"])}</td><td>{W(p["identity"]["card_signature"])}</td><td>{escape(p["continuity"]["first_seen"] or "—")}</td></tr>'
+        f'<td>{p["transparency"]["score"] if p["transparency"]["score"] is not None else T("pending", "待定")}</td><td>{W(p["identity"]["domain_claim"])}</td><td>{W(p["identity"]["card_signature"])}</td><td>{escape(p["continuity"]["first_seen"]) if p["continuity"]["first_seen"] else T("not yet", "暂无")}</td></tr>'
         for p in profiles)
     body = f'''
 <section class="mhero"><div class="tag">{T(f"{len(profiles):,} public A2A agents · {n_hosts:,} sites checked · updated {now}", f"公开 A2A 智能体 {len(profiles):,} 个 · 已检查站点 {n_hosts:,} 个 · 更新于 {now}")}</div>

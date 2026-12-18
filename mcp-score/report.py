@@ -199,9 +199,11 @@ def page_body(d, root):
         tile(f"{f(d['median'])}/100", "median transparency score", "透明度得分中位数"),
         tile(f"{d['gold_or_above_share']}%", "scored 90 or higher", "得分达到 90 分及以上"),
     ])
-    tier_rows = [(f"{TIER_NAME[t][0]} · {TIER_RANGE[t]}", f"{TIER_NAME[t][1]} · {TIER_RANGE[t]}", v, n,
-                  f"{f(v)} · {pct(v, n)}%") for t, v in d["tiers"].items() if v or t != "diamond"]
-    check_rows = [(LABEL[cid][0], LABEL[cid][1], c[cid]["pass_rate"], 100, f"{c[cid]['pass_rate']}%")
+    # one medal per tier, every tier shown (also at zero); each server counts in exactly one tier
+    medals = "".join(f'<div class="rmedal"><img src="{root}mcp/medals/{t}.jpg" alt="" width="72" height="72" loading="lazy">'
+                     f'<b>{T(*TIER_NAME[t])}</b><span class="rr">{TIER_RANGE[t]}</span><span class="rn">{f(v)}</span>'
+                     f'<span class="rp">{T(f"{f(pct(v, n))}% of {f(n)}", f"占 {f(n)} 个中的 {f(pct(v, n))}%")}</span></div>' for t, v in d["tiers"].items())
+    check_rows = [(LABEL[cid][0], LABEL[cid][1], c[cid]["pass_rate"], 100, f"{c[cid]['pass_rate']}% · {f(c[cid]['pass'])}/{f(c[cid]['checked'])}")
                   for cid in sorted(CHECK_IDS, key=lambda x: (-c[x]["pass_rate"], CHECK_IDS.index(x))) if c[cid]["checked"]]
     kind_rows = [(KIND_NAME[kd][0], KIND_NAME[kd][1], k[kd]["servers"], n, f"{f(k[kd]['servers'])} · {k[kd]['share']}%")
                  for kd in ("remote", "package", "other") if k[kd]["servers"]]
@@ -259,14 +261,14 @@ def page_body(d, root):
 <ol class="rfind">{"".join(f"<li>{x}</li>" for x in findings)}</ol>
 </section>
 <section id="tiers"><div class="eyebrow" aria-hidden="true">02</div><h2>{T("Score tiers", "分数等级")}</h2>
-<div class="rcard">{bars(tier_rows, "Scored MCP servers by tier")}
-<p class="muted">{T("Diamond needs 100 on every daily record for 30 days in a row.", "钻石级需要连续 30 天每日记录均为 100 分。")}</p></div>
+<div class="rcard"><div class="rmedals" role="list" aria-label="Scored MCP servers by tier">{medals}</div>
+<p class="muted">{T("Each scored server is in exactly one tier. Diamond needs 100 on every daily record for 30 days in a row.", "每个已评分的服务器只属于一个等级。钻石级需要连续 30 天每日记录均为 100 分。")}</p></div>
 <div class="rcard"><h3>{T("Score distribution", "分数分布")}</h3>{histogram(d["histogram"], "Scored MCP servers by score range")}</div>
 </section>
 <section id="checks"><div class="eyebrow" aria-hidden="true">03</div><h2>{T("Check by check", "逐项检查")}</h2>
 <p class="lead">{T("Share of servers that passed each check, among servers where the check applies and was completed.", "各项检查的通过比例，分母为该检查适用且已完成检查的服务器。")}</p>
 <div class="rcard">{bars(check_rows, "Pass rate of each check")}</div>
-<div class="rscroll"><table class="rules rtable"><thead><tr><th>{T("Check", "检查项")}</th><th>{T("Checked", "已检查")}</th><th>{T("Passed", "通过")}</th><th>{T("Partial credit", "部分得分")}</th><th>{T("Not passed", "未通过")}</th><th>{T("Pass rate", "通过率")}</th></tr></thead><tbody>{table}</tbody></table></div>
+<details class="fold"><summary>{T("See the full table", "查看完整统计表")}</summary><div class="rscroll"><table class="rules rtable"><thead><tr><th>{T("Check", "检查项")}</th><th>{T("Checked", "已检查")}</th><th>{T("Passed", "通过")}</th><th>{T("Partial credit", "部分得分")}</th><th>{T("Not passed", "未通过")}</th><th>{T("Pass rate", "通过率")}</th></tr></thead><tbody>{table}</tbody></table></div></details>
 <h3 class="rh3">{T("Most common transparency gaps", "最常见的透明度改进方向")}</h3><ol class="fine">{gaps}</ol>
 </section>
 <section id="kinds"><div class="eyebrow" aria-hidden="true">04</div><h2>{T("How servers are delivered", "服务器的交付方式")}</h2>
@@ -274,8 +276,8 @@ def page_body(d, root):
 <div class="rscroll"><table class="rules rtable"><thead><tr><th>{T("Package type", "软件包类型")}</th><th>{T("Servers", "服务器数")}</th></tr></thead><tbody>{pkg_rows}</tbody></table></div>
 <p class="muted">{T("A server that lists more than one package type is counted once under each.", "声明了多种软件包类型的服务器，在每种类型下各计一次。")}</p>
 </section>
-<section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Server owners: send this to your coding agent", "项目方：把这段话发给你的编程智能体")}</h2><p class="lead">{T("Use this prompt to ask your coding agent to review your repository for the most common items in this report and suggest improvements.", "将这段提示词发给编程智能体，请它对照本报告中最常见的项目检查仓库并提出改进建议。")}</p></div>
-<div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" data-copy-lang="report-agent">{T("Copy", "复制")}</button></div><blockquote id="report-agent-en" lang="en">{escape(AGENT_EN)}</blockquote><blockquote id="report-agent-zh-CN" lang="zh-CN">{escape(AGENT_ZH)}</blockquote></div></section>
+<section id="agent"><details class="fold"><summary>{T("Server owners: send this to your coding agent", "项目方：把这段话发给你的编程智能体")}</summary><p class="lead">{T("Use this prompt to ask your coding agent to review your repository for the most common items in this report and suggest improvements.", "将这段提示词发给编程智能体，请它对照本报告中最常见的项目检查仓库并提出改进建议。")}</p>
+<div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" data-copy-lang="report-agent">{T("Copy", "复制")}</button></div><blockquote id="report-agent-en" lang="en">{escape(AGENT_EN)}</blockquote><blockquote id="report-agent-zh-CN" lang="zh-CN">{escape(AGENT_ZH)}</blockquote></div></details></section>
 <section id="share"><div class="eyebrow" aria-hidden="true">05</div><h2>{T("Share and cite", "转发与引用")}</h2>
 <div class="prompt"><div class="bar"><b>{T("post", "帖子")}</b><button class="copy" type="button" data-copy-lang="report-share">{T("Copy", "复制")}</button></div><pre class="rpre" id="report-share-en" lang="en">{escape(share_text(d, "en"))}</pre><pre class="rpre" id="report-share-zh-CN" lang="zh-CN">{escape(share_text(d, "zh"))}</pre></div>
 <div class="prompt"><div class="bar"><b>{T("citation", "引用")}</b><button class="copy" type="button" data-copy-lang="report-cite">{T("Copy", "复制")}</button></div><pre class="rpre" id="report-cite-en" lang="en">Synthfide, "MCP Ecosystem Transparency Report", data as of {d['date']}, rules v{d['rules']}. {URL}</pre><pre class="rpre" id="report-cite-zh-CN" lang="zh-CN">Synthfide，《MCP 生态透明度报告》，数据截至 {d['date']}，规则 v{d['rules']}。{URL}</pre></div>
