@@ -958,6 +958,8 @@ class CheckAnAgent(unittest.TestCase):
         self.assertEqual(len(B.live_listings(far, datetime(2026, 12, 18, tzinfo=timezone.utc))), 2)  # the latest dates never end
         odd = self.prof([L("x.org", "+010000-99-99T00:00:00.000Z"), L("y.org", "+010000-01-01T.Z"), L("z.org", "+010000-02-30T00:00:00Z")])
         self.assertEqual(B.live_listings(odd, datetime(2026, 12, 18, tzinfo=timezone.utc)), [])  # not a real time: ended
+        huge = self.prof([L("x.org", "+" + "1" * 4301 + "-01-01T00:00:00Z")])
+        self.assertEqual(len(B.live_listings(huge, datetime(2026, 12, 18, tzinfo=timezone.utc))), 1)  # no error on any length
 
     def test_profile_has_both_parts_and_asks_only_for_the_website(self):
         html = B.agent_page(self.prof(), "../../../")

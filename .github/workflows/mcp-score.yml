@@ -1,6 +1,6 @@
 name: MCP Transparency Score
-# the title says whether a run scans (full) or only rebuilds (quick): site-cloudflare.yml reads it
-run-name: "MCP Transparency Score (${{ (github.event_name == 'push' || inputs.quick) && 'quick' || 'full' }})"
+# the title says whether a run scans (full), only rebuilds (quick) or publishes nothing (dry): site-cloudflare.yml reads it
+run-name: "MCP Transparency Score (${{ github.event_name == 'workflow_dispatch' && !inputs.deploy && 'dry' || (github.event_name == 'push' || inputs.quick) && 'quick' || 'full' }})"
 
 # Scans the official MCP Registry, plus servers found only in other directories (mcp-score/sources.py), and rebuilds
 # synthfide.com/mcp/.

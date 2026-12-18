@@ -95,6 +95,12 @@ class Pick(unittest.TestCase):
         code, _, _, summ = self.run_step(self.get, RUN_ID="12", GITHUB_EVENT_NAME="workflow_dispatch", RUNINFO=ok, HEAD="h2", ART_RUNS="12")
         self.assertEqual((code, summ), (0, "picked 12 912\n"))
 
+    def test_a_dry_run_never_leads_to_a_deploy(self):
+        wf = open(WF).read()
+        self.assertIn("!endsWith(github.event.workflow_run.display_title, '(dry)')", wf)
+        score = open(os.path.join(HERE, "..", "..", ".github", "workflows", "mcp-score.yml")).read()
+        self.assertIn("github.event_name == 'workflow_dispatch' && !inputs.deploy && 'dry'", score)
+
     def test_without_a_name_the_newest_build_with_a_site_is_used(self):
         code, _, _, summ = self.run_step(self.get, RUN_ID="", GITHUB_EVENT_NAME="pull_request", COMPLETED_IDS="30 29 28", ART_RUNS="29")
         self.assertEqual((code, summ), (0, "picked 29 929\n"))
