@@ -1,16 +1,11 @@
 // /agents/ search: a whole card address finds that card only; names and websites still match loosely.
+// Run by agents/tests/test_search_page.py (the builder needs the agents requirements).
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { readFileSync } from "node:fs";
 
-const html = execFileSync("python3", ["-c", `
-import sys; sys.path[:0] = ["agents", "mcp-score"]
-import agent_build as B
-P = lambda i, u, n: {"id": i, "url": u, "name": n, "provider": "", "transparency": {"score": 50}, "identity": {"domain_claim": "unknown", "card_signature": "unsigned"}, "continuity": {"first_seen": None}}
-print(B.index_page([P("alpha.example.org", "https://alpha.example.org/.well-known/agent-card.json", "Alpha"),
-                    P("notalpha.example.org", "https://notalpha.example.org/.well-known/agent-card.json", "Not Alpha"),
-                    P("alpha.example.org/b", "https://alpha.example.org/b/.well-known/agent-card.json", "Alpha B")], "../", 3))
-`], { encoding: "utf8", cwd: new URL("..", import.meta.url) });
+// the page comes from agents/tests/test_search_page.py, which builds it with the real builder and runs this file
+const html = readFileSync(process.env.AGENTS_PAGE, "utf8");
 const at = html.lastIndexOf("<script>") + 8, script = html.slice(at, html.indexOf("</script>", at));
 
 function page() {
