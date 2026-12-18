@@ -341,15 +341,21 @@ class McpSo(unittest.TestCase):
         self.assertEqual(X._within(lambda u: {"repo": u}, "x", 2), {"repo": "x"})
 
     def test_repo_field_of_the_pages_own_server(self):
+        def data(code):
+            return '<script data-tsr-stream-part="">$_TSR.router=($R=>$R[0]={' + code + '})($R["r"]=[])</script>'
+
         def page(fields, slug="Alice-Server", extra=""):
-            return ('l:$R[26]={server:$R[27]={id:"iss_1_a",slug:"' + slug + '",previousSlug:null,name:"A",'
-                    'description:"x",' + fields + '},' + extra + 'related:$R[30]=[]}')
+            return data('l:$R[26]={server:$R[27]={id:"iss_1_a",slug:"' + slug + '",previousSlug:null,name:"A",'
+                        'description:"x",' + fields + '},' + extra + 'related:$R[30]=[]}')
         real = 'iconUrl:"https://a/b.png",repoUrl:"https://github.com/alice/other",websiteUrl:""'
         self.assertEqual(X.repo_field(page(real), "alice-server"), "https://github.com/alice/other")  # URLs are lower case
-        self.assertEqual(X.repo_field('{server:{id:"srv_1",slug:"s",repoUrl:"https://github.com/o/r"}}', "s"),
+        self.assertEqual(X.repo_field(data('server:{id:"srv_1",slug:"s",repoUrl:"https://github.com/o/r"}'), "s"),
                          "https://github.com/o/r")
+        self.assertEqual(X.repo_field(page("note:\"it's [x\"," + real), "alice-server"), "https://github.com/alice/other")
         quoted = 'description:"{\\"repoUrl\\":\\"https://github.com/bob/thing\\"} and ,repoUrl:\\"https://github.com/bob/thing\\""'
         related = 'related:$R[29]=[{slug:"bob-server",repoUrl:"https://github.com/bob/thing"}],'
+        example = '<pre>server:{id:"srv_2",slug:"alice-server",repoUrl:"https://github.com/bob/thing"}</pre>'
+        in_string = 'summary:"server:{id:\\"srv_2\\",slug:\\"alice-server\\",repoUrl:\\"https://github.com/bob/thing\\"}",'
         for body in (
                 page(quoted.replace("description:", "summary:")),  # only quoted examples, no field of its own
                 page("repoUrl:null," + quoted.replace("description:", "summary:")),
@@ -358,8 +364,16 @@ class McpSo(unittest.TestCase):
                 page(real, slug="someone-else"),  # not the page's server
                 page(real) + page(real),  # two servers claim the page
                 page(real + ',repoUrl:"https://github.com/bob/thing"'),  # two fields
+                page(real + ",repoUrl:null"),  # two fields, the last one empty
+                page('repoUrl:"https://github.com/bob/thing",repoUrl:null'),
                 page('repoUrl:"https://github.com/bob/thing\\"/../../alice/other"'),  # an escaped quote in the value
-                page(real)[:-30]):  # the object never closes
+                page(real)[:-60] + "</script>",  # the object never closes
+                page(real + ",tools:[}"),  # brackets that do not match
+                # an example outside the data script, and the real server written in another order
+                example + data('server:{slug:"alice-server",id:"srv_1",repoUrl:null}'),
+                example + page("tools:[]"),
+                data(in_string + 'x:1'),  # the server written inside a string of the data script
+                real):  # no data script at all
             self.assertIsNone(X.repo_field(body, "alice-server"), body)
 
     def test_docker_project_is_read_whole(self):

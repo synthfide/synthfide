@@ -90,9 +90,14 @@ def parse_repo(url):
 
 # ---------------------------------------------------------------- mcp.so
 LOC = re.compile(r"<url>\s*<loc>([^<]+)</loc>(?:\s*<lastmod>([^<]+)</lastmod>)?", re.S)
-# The page's own server in its data: server:$R[n]={id:"...",slug:"<page slug>",...,repoUrl:"...",...}
+# The page's own server is in the router's data script (<script data-tsr-stream-part>), written as code:
+# server:$R[n]={id:"...",slug:"<page slug>",...,repoUrl:"...",...}. Text elsewhere in the page (a rendered example)
+# and text inside a string of that script (a quoted description) are never read as the server.
+TSR_SCRIPT = re.compile(r"<script data-tsr-stream-part[^>]*>(.*?)</script>", re.S)
+CODE = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|`(?:[^`\\]|\\.)*`|server:')  # strings, or the word server:
 SERVER_OBJ = re.compile(r'server:(?:\$R\[\d+\]=)?\{id:"[^"\\]*",slug:"([^"\\]*)"')
-REPO_KEY = re.compile(r',repoUrl:"([^"\\]*)"')
+REPO_KEY = re.compile(r"repoUrl\s*:")
+REPO_VAL = re.compile(r'repoUrl:"([^"\\]*)"')
 STOP = "stop"  # the site asked us to slow down or refused: stop for today
 
 
@@ -145,40 +150,50 @@ def mcpso_page(url, deadline=None):
 
 
 def _object_keys(text, at, key):
-    """Values of `key` written directly in the object that opens at text[at] ("{"), never in an object or array
-    inside it or in a string. Strings and their escapes are followed, so a quoted example is never read."""
-    depth, i, out = 0, at, []
-    while i < len(text):
+    """Positions of `key` written directly in the object that opens at text[at] ("{"): never in an object or array
+    inside it, nor in a string. Strings and their escapes are followed; None when the brackets do not match."""
+    stack, i, out, n = [], at, [], len(text)
+    while i < n:
         c = text[i]
-        if c == '"':
+        if c in "\"'`":
             i += 1
-            while i < len(text) and text[i] != '"':
+            while i < n and text[i] != c:
                 i += 2 if text[i] == "\\" else 1
         elif c in "{[":
-            depth += 1
+            stack.append("}" if c == "{" else "]")
+            if len(stack) == 1 and key.match(text, i + 1):
+                out.append(i + 1)
         elif c in "}]":
-            depth -= 1
-            if depth == 0:
+            if not stack or stack.pop() != c:
+                return None
+            if not stack:
                 return out
-        elif c == "," and depth == 1:
-            m = key.match(text, i)
-            if m:
-                out.append(m.group(1))
+        elif c == "," and len(stack) == 1 and key.match(text, i + 1):
+            out.append(i + 1)
         i += 1
     return None  # the object never closes
 
 
 def repo_field(text, slug):
-    """The GitHub address in repoUrl of the page's own server (the one server object whose slug is the page's),
-    whole, or None when that object, or a single repoUrl directly in it, cannot be found."""
-    own = [m for m in SERVER_OBJ.finditer(text) if m.group(1).lower() == (slug or "").lower()]  # URLs are lower case
+    """The GitHub address in repoUrl of the page's own server, whole, or None. The server must be the one server
+    object, written as code in the page's data script, whose slug is the page's, and it must have exactly one
+    repoUrl of its own, a plain string."""
+    own = []
+    for script in TSR_SCRIPT.findall(text):
+        for m in CODE.finditer(script):
+            if m.group(0) == "server:":
+                o = SERVER_OBJ.match(script, m.start())
+                if o and o.group(1).lower() == (slug or "").lower():  # the sitemap's addresses are lower case
+                    own.append((script, m.start() + o.group(0).index("{")))
     if len(own) != 1:
         return None
-    found = _object_keys(text, own[0].start() + own[0].group(0).index("{"), REPO_KEY)
-    if not found or len(found) != 1:
-        return None
-    v = found[0]
-    return v if re.match(r"https?://(?:www\.)?github\.com/", v) and parse_repo(v) else None
+    script, at = own[0]
+    keys = _object_keys(script, at, REPO_KEY)
+    if not keys or len(keys) != 1:
+        return None  # none, or more than one (whatever their values)
+    v = REPO_VAL.match(script, keys[0])
+    v = v.group(1) if v else None
+    return v if v and re.match(r"https?://(?:www\.)?github\.com/", v) and parse_repo(v) else None
 
 
 def _within(fn, arg, secs):
