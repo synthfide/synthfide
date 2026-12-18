@@ -161,6 +161,9 @@ jobs:
             get "$URL/check?target=io.github.github/github-mcp-server" | grep -q '"ticket":"t1\.'
             code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$URL/outcome" -H 'content-type: application/json' -d '{"ticket":"t1.00000000.e30.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","outcome":"worked"}')
             [ "$code" = 400 ] || { echo "a forged ticket answered $code"; exit 1; }
+            # delegation statements: a bad domain is refused before anything is read
+            code=$(curl -s -o /dev/null -w '%{http_code}' "$URL/delegation?principal=127.0.0.1&agent=https%3A%2F%2Fexample.com%2Fcard")
+            [ "$code" = 400 ] || { echo "a delegation query for an IP address answered $code"; exit 1; }
           fi
           echo "Remote MCP endpoint: $URL/mcp" >> "$GITHUB_STEP_SUMMARY"
       - name: Not deployed

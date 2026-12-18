@@ -188,3 +188,28 @@
     var s=document.createElement("span");s.className="fbwrap";a.after(s);s.insertAdjacentHTML("beforeend",'<span class="fblead">'+T("We'd genuinely love to hear from you. One sentence is enough, and we read feedback every day.","我们真心想听听你的想法。一句话就够，我们每天都会看。")+'</span>');
     var i=box(s,{kind:"other"},zh()?"哪里不好用？还想要什么？":"What could be better? What else would help?");i.focus()})});
 })();
+// Delegation statements (synthfide.com/agents/delegation/): what a domain publicly lists, never an authorization.
+(function(){
+  var f=document.getElementById("delegform");if(!f)return;
+  var API=window.SF_CLAIM||"https://mcp.synthfide.com",esc=window.SF_esc,out=document.getElementById("delegout"),seq=0,ctl=null;
+  function T(en,zh){return '<span lang="en">'+en+'</span><span lang="zh-CN">'+zh+'</span>'}
+  function N(n){return n&&n.en?T(esc(n.en),esc(n.zh||n.en)):""}
+  var ST={declared:["Declared","已声明"],not_declared:["Not declared","未声明"],unknown:["Unknown","无法确定"]};
+  var EV={first_observed:["first observed","首次观察到"],added:["added","新增"],modified:["changed","修改"],removed:["removed","移除"],restored:["listed again","重新列出"]};
+  function W(m,k){var v=m[k]||[k,k];return T(esc(v[0]),esc(v[1]))}
+  f.addEventListener("submit",function(e){e.preventDefault();
+    var p=f.principal.value.trim(),ag=f.agent.value.trim(),ac=f.action.value.trim(),me=++seq;  // only the latest query may draw
+    if(ctl)try{ctl.abort()}catch(x){}
+    ctl=window.AbortController?new AbortController():null;
+    var q="principal="+encodeURIComponent(p)+"&agent="+encodeURIComponent(ag)+(ac?"&action="+encodeURIComponent(ac):"");
+    out.innerHTML='<p class="muted">'+T("Reading the domain…","正在读取该域名……")+'</p>';
+    fetch(API+"/delegation?"+q,ctl?{signal:ctl.signal}:{}).then(function(r){return r.json()}).then(function(a){
+      if(me!==seq)return;
+      if(a.error){out.innerHTML='<p class="claimerr">'+(N(a.message)||esc(String(a.error)))+'</p>';return}
+      var h='<div class="card delegres '+esc(a.status)+'"><h3>'+W(ST,a.status)+'</h3><p>'+N(a.explanation)+'</p><p><b>'+esc(a.principal)+'</b> → <code>'+esc(a.agent_card_url)+'</code> · '+T("action","操作")+': <b>'+(a.action?esc(a.action):T("any","不限"))+'</b></p>';
+      if(a.declared_actions)h+='<p>'+T("Declared actions","声明的操作")+': <b>'+esc(a.declared_actions.join(", ")||"—")+'</b> · '+(a.expires_at?T("expires","到期")+' '+esc(a.expires_at):T("no expiry declared","未声明到期时间"))+'</p>';
+      if(a.first_observed_at)h+='<p>'+T("First observed by Synthfide","Synthfide 首次观察")+': '+esc(a.first_observed_at)+'</p>';
+      if(a.change)h+='<p>'+T("Last change detected","最近检测到的变化")+': '+W(EV,a.change.type)+' · '+esc(a.change.detected_at)+(a.change.previous_observed_at?' ('+T("it happened after","发生在此之后：")+' '+esc(a.change.previous_observed_at)+')':'')+'</p>';
+      h+='<p class="muted">'+T("Evidence","证据")+': <a href="'+esc(a.evidence)+'" rel="nofollow noopener">'+esc(a.evidence)+'</a></p><p class="muted">'+N(a.note)+'</p></div>';
+      out.innerHTML=h}).catch(function(x){if(me!==seq||(x&&x.name==="AbortError"))return;out.innerHTML='<p class="claimerr">'+T("The check could not run; try again.","查询没有完成，请重试。")+'</p>'})});
+})();
