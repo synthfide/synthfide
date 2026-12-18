@@ -23,7 +23,7 @@ TIER_NAME = {"diamond": ("Diamond", "钻石"), "platinum": ("Platinum", "铂金"
              "silver": ("Silver", "白银"), "bronze": ("Bronze", "青铜"), "starter": ("Starter", "起步")}
 TIER_RANGE = {"diamond": "100 × 30d", "platinum": "98–100", "gold": "90–97", "silver": "80–89", "bronze": "60–79",
               "starter": "0–59"}
-KIND_NAME = {"remote": ("Hosted endpoint", "远程服务"), "package": ("Package", "软件包"), "other": ("Other", "其他")}
+KIND_NAME = {"remote": ("Hosted endpoint only", "仅远程端点"), "package": ("Package listed", "已声明软件包"), "other": ("Other", "其他")}
 
 
 def T(en, zh):
@@ -149,15 +149,15 @@ def histogram(hist, aria):
 def share_text(d, lang):
     """A post that fits on X (280 weighted characters; see x_length)."""
     if lang == "en":
-        return (f"New: the MCP Ecosystem Transparency Report. We scored {f(d['scored'])} servers in the official MCP "
-                f"Registry on 12 public checks:\n"
-                f"• median {f(d['median'])}/100\n"
-                f"• {d['gold_or_above_share']}% at Gold (90+), {f(d['full_marks'])} at a perfect 100\n"
-                f"• {d['checks']['recent']['pass_rate']}% updated in the last 6 months\n"
-                f"Every number is checkable: {URL}")
+        return (f"The MCP Ecosystem Transparency Report: we scored {f(d['scored'])} servers in the official MCP "
+                f"Registry ({d['coverage_of_registry']}%) on 12 public checks:\n"
+                f"• median score {f(d['median'])}/100\n"
+                f"• {d['gold_or_above_share']}% scored 90+; {f(d['full_marks'])} earned 100\n"
+                f"• {d['checks']['recent']['pass_rate']}% had an update in the past 6 months\n"
+                f"Data and verification: {URL}")
     return (f"《MCP 生态透明度报告》发布：用 12 项公开检查为官方 MCP Registry 的 {f(d['scored'])} 个服务器评分。"
-            f"中位数 {f(d['median'])} 分；{d['gold_or_above_share']}% 达到黄金级（90+），{f(d['full_marks'])} 个满分；"
-            f"{d['checks']['recent']['pass_rate']}% 近 6 个月有更新。每个数字都可核对：{URL}")
+            f"透明度得分中位数 {f(d['median'])} 分；{d['gold_or_above_share']}% 得分达到 90 分及以上，{f(d['full_marks'])} 个获得满分；"
+            f"{d['checks']['recent']['pass_rate']}% 近 6 个月内有更新记录。数据公开可核对：{URL}")
 
 
 ONE = ((0, 4351), (8192, 8205), (8208, 8223), (8242, 8247))  # X's weight-1 ranges (twitter-text config v3)
@@ -184,7 +184,7 @@ AGENT_EN = ("Help me check my MCP server against the Synthfide MCP Ecosystem Tra
 AGENT_ZH = ("帮我对照 Synthfide《MCP 生态透明度报告》（https://synthfide.com/mcp/report/）检查我的 MCP 服务器。"
             "看看这个仓库里以下几项是否已经具备：写明如何报告安全问题的 SECURITY.md、CHANGELOG 或多个版本发布、许可证、"
             "包含安装或连接步骤的 README，以及 repository 地址指向本仓库的 server.json。对每个缺少的项目，只用本仓库里的事实"
-            "或我确认过的信息，起草最小的改动。不要编造联系方式、版本号或许可证条款。修改、提交或发布之前先问我。")
+            "或我确认过的信息，起草尽可能精简的修改方案。不要编造联系方式、版本号或许可证条款。修改、提交或发布之前先问我。")
 
 
 def page_body(d, root):
@@ -194,10 +194,10 @@ def page_body(d, root):
     sec, ver, own = c["security"], c["versions"], c["ownership"]
     tile = lambda big, en, zh: f'<div class="rtile"><b>{big}</b><span>{T(en, zh)}</span></div>'
     tiles = "".join([
-        tile(f(n), "MCP servers scored", "个 MCP 服务器已评分"),
-        tile(f(d["median"]), "median score (out of 100)", "分中位数（满分 100）"),
-        tile(f"{d['gold_or_above_share']}%", "reach Gold or above (90+)", "达到黄金级及以上（90 分以上）"),
-        tile(f"{c['recent']['pass_rate']}%", "updated in the last 6 months", "最近 6 个月内有更新"),
+        tile(f(n), "MCP servers scored", "已评分 MCP 服务器"),
+        tile(f"{d['coverage_of_registry']}%", "of the official MCP Registry covered", "官方 MCP Registry 覆盖率"),
+        tile(f"{f(d['median'])}/100", "median transparency score", "透明度得分中位数"),
+        tile(f"{d['gold_or_above_share']}%", "scored 90 or higher", "得分达到 90 分及以上"),
     ])
     tier_rows = [(f"{TIER_NAME[t][0]} · {TIER_RANGE[t]}", f"{TIER_NAME[t][1]} · {TIER_RANGE[t]}", v, n,
                   f"{f(v)} · {pct(v, n)}%") for t, v in d["tiers"].items() if v or t != "diamond"]
@@ -210,45 +210,52 @@ def page_body(d, root):
         f'<tr><td>{T(LABEL[cid][0], LABEL[cid][1])}</td><td>{f(c[cid]["checked"])}</td><td>{f(c[cid]["pass"])}</td>'
         f'<td>{f(c[cid]["partial"]) if cid == "recent" else "—"}</td><td>{f(c[cid]["miss"])}</td><td>{c[cid]["pass_rate"]}%</td></tr>'
         for cid in CHECK_IDS)
-    gaps = "".join("<li>" + T(LABEL[g][0] + ": " + f(c[g]["miss"]) + " servers can add it",
-                              LABEL[g][1] + "：" + f(c[g]["miss"]) + " 个服务器可以补上") + "</li>" for g in d["top_gaps"])
+    gaps = "".join("<li>" + T(LABEL[g][0] + ": " + f(c[g]["miss"]) + " servers: not detected",
+                              LABEL[g][1] + "：" + f(c[g]["miss"]) + " 个服务器未检测到") + "</li>" for g in d["top_gaps"])
     findings = [
-        T(f"<b>Most of the Registry is in good shape.</b> {d['gold_or_above_share']}% of scored servers reach Gold or above (90+), "
-          f"and {d['silver_or_above_share']}% reach Silver or above (80+). The median score is {f(d['median'])}.",
-          f"<b>Registry 中的大多数服务器状态良好。</b>{d['gold_or_above_share']}% 的已评分服务器达到黄金级及以上（90 分以上），"
-          f"{d['silver_or_above_share']}% 达到白银级及以上（80 分以上），中位数为 {f(d['median'])} 分。"),
-        T(f"<b>{f(d['full_marks'])} servers earn a perfect 100</b> ({d['full_marks_share']}%): every applicable check is verified.",
-          f"<b>{f(d['full_marks'])} 个服务器拿到满分 100</b>（{d['full_marks_share']}%）：所有适用检查全部核实通过。"),
-        T(f"<b>Hosted endpoints are the majority.</b> {k['remote']['share']}% of scored servers ({f(k['remote']['servers'])}) are "
-          f"hosted endpoints with no package, and {f(k['remote']['full_marks'])} of them earn 100. Packages make up "
-          f"{k['package']['share']}% ({f(k['package']['servers'])}).",
-          f"<b>远程服务占多数。</b>{k['remote']['share']}% 的已评分服务器（{f(k['remote']['servers'])} 个）是不带软件包的远程服务，"
-          f"其中 {f(k['remote']['full_marks'])} 个拿到满分。软件包形式占 {k['package']['share']}%（{f(k['package']['servers'])} 个）。"),
-        T(f"<b>The ecosystem is actively maintained.</b> {c['recent']['pass_rate']}% of scored servers show an update in the last 6 months, "
-          f"and {c['active']['pass_rate']}% are listed as active, not archived.",
-          f"<b>生态维护活跃。</b>{c['recent']['pass_rate']}% 的已评分服务器在最近 6 个月内有更新，"
+        T(f"<b>More than half of scored servers reach Gold or above.</b> {d['gold_or_above_share']}% score 90 or higher, "
+          f"and {d['silver_or_above_share']}% score 80 or higher. The median transparency score is {f(d['median'])} out of 100.",
+          f"<b>超过半数的已评分服务器达到黄金级及以上。</b>{d['gold_or_above_share']}% 的服务器得分达到 90 分及以上，"
+          f"{d['silver_or_above_share']}% 达到 80 分及以上。透明度得分中位数为 {f(d['median'])} 分（满分 100）。"),
+        T(f"<b>{f(d['full_marks'])} servers earn the maximum score of 100</b>, {d['full_marks_share']}% of all scored servers.",
+          f"<b>{f(d['full_marks'])} 个服务器获得满分 100 分</b>，占全部已评分服务器的 {d['full_marks_share']}%。"),
+        T(f"<b>Most servers are hosted endpoints.</b> {k['remote']['share']}% of scored servers ({f(k['remote']['servers'])}) "
+          f"declare a remote endpoint and no package, and {f(k['remote']['full_marks'])} of them earn 100. "
+          f"{k['package']['share']}% ({f(k['package']['servers'])}) list at least one package.",
+          f"<b>多数服务器以远程端点形式提供。</b>{k['remote']['share']}% 的已评分服务器（{f(k['remote']['servers'])} 个）"
+          f"只声明了远程端点、没有软件包，其中 {f(k['remote']['full_marks'])} 个获得满分。"
+          f"{k['package']['share']}% 的服务器（{f(k['package']['servers'])} 个）至少声明了一种软件包。"),
+        T(f"<b>{c['recent']['pass_rate']}% show an update within the past six months.</b> Among servers checked for active status, "
+          f"{c['active']['pass_rate']}% are listed as active and not archived.",
+          f"<b>{c['recent']['pass_rate']}% 的已评分服务器在近六个月内有更新记录。</b>在已完成活跃状态检查的服务器中，"
           f"{c['active']['pass_rate']}% 处于活跃状态、未归档。"),
-        T(f"<b>Source ownership is cross-checked for {own['pass_rate']}%.</b> For these servers the Registry namespace owns the repository, "
-          f"the repository declares the Registry name, or the endpoint is served from the namespace domain.",
-          f"<b>{own['pass_rate']}% 的服务器源码归属已交叉核对。</b>即 Registry 命名空间拥有该仓库、仓库中声明了该 Registry 名称，"
-          f"或服务地址位于命名空间域名下。"),
-        T(f"<b>The most common next step is a security contact.</b> A security reporting channel was found for {sec['pass_rate']}% of servers. "
-          f"Adding a SECURITY.md is a small change, and {f(sec['miss'])} servers can gain points with it. "
-          f"Version history ({ver['pass_rate']}%) is the next most common item to add.",
-          f"<b>最常见的下一步是提供安全问题报告渠道。</b>{sec['pass_rate']}% 的服务器已找到安全问题报告渠道。"
-          f"添加一个 SECURITY.md 改动很小，{f(sec['miss'])} 个服务器可以借此加分。"
-          f"其次是公开版本记录（目前 {ver['pass_rate']}%）。"),
+        T(f"<b>{own['pass_rate']}% link the publisher to the repository or domain.</b> For these servers checked, the repository "
+          f"owner matches the Registry namespace, the repository declares the server's Registry name, or the endpoint domain "
+          f"matches the namespace.",
+          f"<b>{own['pass_rate']}% 的服务器通过了发布者与仓库或服务域名的关联核对。</b>即仓库所有者与 Registry 命名空间匹配、"
+          f"仓库声明了该服务器的 Registry 名称，或服务域名与命名空间匹配。"),
+        T(f"<b>Security reporting is the most common opportunity to improve transparency.</b> We found a public reporting "
+          f"channel for {sec['pass_rate']}% of the {f(sec['checked'])} servers checked. A SECURITY.md that explains how to report "
+          f"a vulnerability makes this information easy to find. Version history ({ver['pass_rate']}% of servers checked) "
+          f"is the next most common item.",
+          f"<b>公开安全问题报告渠道，是最普遍的透明度改进方向。</b>在已完成检查的 {f(sec['checked'])} 个服务器中，"
+          f"{sec['pass_rate']}% 检测到了公开报告渠道。维护者可以在 SECURITY.md 中说明如何报告安全漏洞，让相关信息更容易找到。"
+          f"其次是版本记录（已检查服务器中通过率为 {ver['pass_rate']}%）。"),
     ]
+    scope = T(f"Score statistics cover all {f(n)} scored servers. Each check's rate includes only servers where that check "
+              f"applies and was completed.",
+              f"分数统计涵盖全部 {f(n)} 个已评分服务器。各单项通过率只统计该检查适用且已完成检查的服务器。")
     data_url = f"{root}mcp/report/data.json"
     return f'''
 <section class="rhero">
   <div class="tag">{T(f"Data as of {d['date']} · rules v{d['rules']} · updated daily", f"数据截至 {d['date']} · 规则 v{d['rules']} · 每日更新")}</div>
   <h1>{T("MCP Ecosystem <em>Transparency Report</em>", "MCP 生态<em>透明度报告</em>")}</h1>
-  <p class="sub">{T(f"We scored {f(n)} of the {f(d['registry_servers'])} servers in the official MCP Registry on 12 public checks: who publishes each server, where its source is, how it is documented and released, and whether it is maintained. Every number here is computed from public data you can download and check.",
-                   f"我们用 12 项公开检查，为官方 MCP Registry 中 {f(d['registry_servers'])} 个服务器里的 {f(n)} 个评分：谁发布、源码在哪、文档和发布是否完整、是否在维护。本页每个数字都由可下载、可核对的公开数据计算得出。")}</p>
+  <p class="sub">{T(f"We scored {f(n)} of the {f(d['registry_servers'])} servers in the official MCP Registry ({d['coverage_of_registry']}%). Our 12 public checks measure transparency across publisher information, source and homepage links, documentation, distribution and recent updates. The data and the verification tools are public.",
+                   f"我们对官方 MCP Registry 中 {f(d['registry_servers'])} 个服务器里的 {f(n)} 个进行了透明度评分，覆盖率 {d['coverage_of_registry']}%。12 项公开检查涵盖发布者信息、源码或主页链接、使用文档、交付方式和近期更新。报告数据和核对工具均公开提供。")}</p>
   <div class="rtiles">{tiles}</div>
 </section>
 <section id="findings"><div class="eyebrow" aria-hidden="true">01</div><h2>{T("Key findings", "主要发现")}</h2>
+<p class="lead">{scope}</p>
 <ol class="rfind">{"".join(f"<li>{x}</li>" for x in findings)}</ol>
 </section>
 <section id="tiers"><div class="eyebrow" aria-hidden="true">02</div><h2>{T("Score tiers", "分数等级")}</h2>
@@ -259,15 +266,15 @@ def page_body(d, root):
 <section id="checks"><div class="eyebrow" aria-hidden="true">03</div><h2>{T("Check by check", "逐项检查")}</h2>
 <p class="lead">{T("Share of servers that passed each check, among servers where the check applies and was completed.", "各项检查的通过比例，分母为该检查适用且已完成检查的服务器。")}</p>
 <div class="rcard">{bars(check_rows, "Pass rate of each check")}</div>
-<div class="rscroll"><table class="rules rtable"><thead><tr><th>{T("Check", "检查项")}</th><th>{T("Checked", "已检查")}</th><th>{T("Passed", "通过")}</th><th>{T("Partial", "部分")}</th><th>{T("Not yet", "尚未具备")}</th><th>{T("Pass rate", "通过率")}</th></tr></thead><tbody>{table}</tbody></table></div>
-<h3 class="rh3">{T("Most common items to add", "最常见的待补项目")}</h3><ol class="fine">{gaps}</ol>
+<div class="rscroll"><table class="rules rtable"><thead><tr><th>{T("Check", "检查项")}</th><th>{T("Checked", "已检查")}</th><th>{T("Passed", "通过")}</th><th>{T("Partial credit", "部分得分")}</th><th>{T("Not passed", "未通过")}</th><th>{T("Pass rate", "通过率")}</th></tr></thead><tbody>{table}</tbody></table></div>
+<h3 class="rh3">{T("Most common transparency gaps", "最常见的透明度改进方向")}</h3><ol class="fine">{gaps}</ol>
 </section>
 <section id="kinds"><div class="eyebrow" aria-hidden="true">04</div><h2>{T("How servers are delivered", "服务器的交付方式")}</h2>
 <div class="rcard">{bars(kind_rows, "Scored MCP servers by delivery")}</div>
-<div class="rscroll"><table class="rules rtable"><thead><tr><th>{T("Package registry", "包仓库")}</th><th>{T("Servers", "服务器数")}</th></tr></thead><tbody>{pkg_rows}</tbody></table></div>
-<p class="muted">{T("A server with packages on more than one registry is counted once under each.", "同时发布到多个包仓库的服务器，在每个仓库下各计一次。")}</p>
+<div class="rscroll"><table class="rules rtable"><thead><tr><th>{T("Package type", "软件包类型")}</th><th>{T("Servers", "服务器数")}</th></tr></thead><tbody>{pkg_rows}</tbody></table></div>
+<p class="muted">{T("A server that lists more than one package type is counted once under each.", "声明了多种软件包类型的服务器，在每种类型下各计一次。")}</p>
 </section>
-<section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Maintainers: send this to your coding agent", "维护者：把这段话发给你的编程智能体")}</h2><p class="lead">{T("It checks your repository for the most common items in this report and drafts the smallest changes.", "它会对照本报告中最常见的待补项目检查你的仓库，并起草最小的改动。")}</p></div>
+<section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Maintainers: send this to your coding agent", "维护者：把这段话发给你的编程智能体")}</h2><p class="lead">{T("Use this prompt to ask your coding agent to review your repository for the most common items in this report and suggest improvements.", "将这段提示词发给编程智能体，请它对照本报告中最常见的项目检查仓库并提出改进建议。")}</p></div>
 <div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" data-copy-lang="report-agent">{T("Copy", "复制")}</button></div><blockquote id="report-agent-en" lang="en">{escape(AGENT_EN)}</blockquote><blockquote id="report-agent-zh-CN" lang="zh-CN">{escape(AGENT_ZH)}</blockquote></div></section>
 <section id="share"><div class="eyebrow" aria-hidden="true">05</div><h2>{T("Share and cite", "转发与引用")}</h2>
 <div class="prompt"><div class="bar"><b>{T("post", "帖子")}</b><button class="copy" type="button" data-copy-lang="report-share">{T("Copy", "复制")}</button></div><pre class="rpre" id="report-share-en" lang="en">{escape(share_text(d, "en"))}</pre><pre class="rpre" id="report-share-zh-CN" lang="zh-CN">{escape(share_text(d, "zh"))}</pre></div>
@@ -278,11 +285,11 @@ def page_body(d, root):
 <ul class="fine">
 <li>{T(f"Population: the latest version of every server in the official MCP Registry ({f(d['registry_servers'])} servers). {f(n)} have a published score; a score is published once at least 80% of the applicable points are checked.", f"范围：官方 MCP Registry 中每个服务器的最新版本（共 {f(d['registry_servers'])} 个）。其中 {f(n)} 个已公布分数；已检查的分值达到适用总分值的 80% 后才公布分数。")}</li>
 <li>{T("The 12 checks, their points and the tiers are published on the scoring page. Checks that do not apply to a server (for example a package version for a hosted endpoint) are left out of its total.", "12 项检查、分值和等级标准见评分规则页。对某个服务器不适用的检查（例如远程服务的包版本）不计入其总分。")} <a href="{root}mcp/#how">{T("Scoring rules", "评分规则")}</a></li>
-<li>{T("The scan reads public metadata from the MCP Registry, GitHub, npm, PyPI and GHCR. It never installs packages or calls remote MCP endpoints. Stars, downloads and brand size never add points.", "扫描只读取 MCP Registry、GitHub、npm、PyPI、GHCR 上的公开元数据，不安装任何包，也不调用远程 MCP 端点。Stars、下载量、品牌大小都不加分。")}</li>
+<li>{T("The scan reads public metadata from the MCP Registry, GitHub, npm, PyPI and GHCR. It never installs packages or calls remote MCP endpoints. Stars, downloads and brand recognition never add points.", "扫描只读取 MCP Registry、GitHub、npm、PyPI、GHCR 上的公开元数据，不安装任何包，也不调用远程 MCP 端点。Stars、下载量、品牌知名度都不加分。")}</li>
 <li>{T("The score measures public, verifiable project information. It is not a security audit, endorsement or guarantee of reliability.", "透明度分衡量可公开核实的项目信息，不是安全审计、背书或可靠性保证。")}</li>
 </ul>
-<h3 class="rh3">{T("Check every number yourself", "自己核对每个数字")}</h3>
-<p class="lead">{T("This page is rebuilt every day from the same records as each server's JSON file. Download the report data, the score of every server, or run the check script from our repository:", "本页每天由与每个服务器 JSON 文件相同的记录重新生成。可以下载报告数据、全部服务器的分数，或运行仓库里的核对脚本：")}</p>
+<h3 class="rh3">{T("Data and verification", "数据与核对方法")}</h3>
+<p class="lead">{T("This page is rebuilt every day from the same records as each server's JSON file. Download the report data and independently verify this edition's statistics against the score files published the same day:", "本页每天由与每个服务器 JSON 文件相同的记录重新生成。可以下载报告数据，对照同一天发布的评分文件独立核对本期统计结果：")}</p>
 <p class="rlinks"><a class="btn s" href="{data_url}">{T("Report data (JSON)", "报告数据（JSON）")}</a><a class="btn s" href="{root}mcp/api/index.json">{T("Every score (JSON)", "全部分数（JSON）")}</a><a class="btn s" href="https://github.com/synthfide/synthfide/blob/main/mcp-score/report.py">{T("Source code", "源代码")}</a></p>
 <pre class="codeblk">git clone https://github.com/synthfide/synthfide && cd synthfide/mcp-score
 python3 report.py verify          # {T("headline numbers, from the public score index", "核对主要数字（读取公开分数索引）")}
