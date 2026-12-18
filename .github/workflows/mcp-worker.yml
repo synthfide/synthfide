@@ -54,6 +54,13 @@ jobs:
           python lookup.py data/registry.json data/index.json ../mcp-server/worker/assets/data data/signals.json
           test "$(ls ../mcp-server/worker/assets/data/find | wc -l)" -eq 1024
           test "$(ls ../mcp-server/worker/assets/data/words | wc -l)" -eq 1024
+          # instant claims: the Early Claim launch snapshot (from the mcp-data branch, never regenerated here) and the
+          # Public Suffix List, both checked by claim_assets.py; a missing one stops the deploy
+          git -C .. fetch -q origin mcp-data
+          git -C .. show origin/mcp-data:early-snapshot.json > data/early-snapshot.json
+          curl -sfL https://publicsuffix.org/list/public_suffix_list.dat -o data/psl.dat
+          python claim_assets.py data/early-snapshot.json data/psl.dat ../mcp-server/worker/assets/data
+          test "$(ls ../mcp-server/worker/assets/data/early | wc -l)" -eq 1024
           du -sh ../mcp-server/worker/assets/data
       - name: Deploy
         if: env.HAS_CF == 'true'
@@ -64,6 +71,8 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: "false"
+          GH_CLIENT_ID: ${{ secrets.SYNTHFIDE_GITHUB_CLIENT_ID }}
+          GH_CLIENT_SECRET: ${{ secrets.SYNTHFIDE_GITHUB_CLIENT_SECRET }}
         run: |
           set -o pipefail  # a failed deploy is never hidden by tee
           # the feedback store: created once through the Cloudflare API, found by its title afterwards
@@ -104,9 +113,21 @@ jobs:
               | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["success"]; print(" ".join(x["name"] for x in r["result"]) or "-")') || names=""
             if [ -z "$names" ]; then echo "::warning::could not list the Worker's secrets; the ticket key was left as it is"
             else
-              for k in OUTCOME_SECRET OUTCOME_SOURCE_SECRET; do
+              for k in OUTCOME_SECRET OUTCOME_SOURCE_SECRET CLAIM_SECRET; do
                 grep -qw "$k" <<< "$names" || python3 -c 'import secrets; print(secrets.token_hex(32), end="")' | npx --yes wrangler@4 secret put "$k"
               done
+            fi
+          fi
+          if [ -z "$NO_OUTCOMES" ]; then
+            # instant claims: the daily scan's key, derived from the deploy token in both workflows (nothing to copy by hand)
+            python3 -c 'import hmac,hashlib,os; print(hmac.new(os.environ["CLOUDFLARE_API_TOKEN"].encode(), b"synthfide-claim-internal", hashlib.sha256).hexdigest(), end="")' \
+              | npx --yes wrangler@4 secret put CLAIM_INTERNAL_KEY
+            # GitHub sign-in: the OAuth App's id and secret, when the repository has them
+            if [ -n "$GH_CLIENT_ID" ] && [ -n "$GH_CLIENT_SECRET" ]; then
+              printf '%s' "$GH_CLIENT_ID" | npx --yes wrangler@4 secret put GITHUB_CLIENT_ID
+              printf '%s' "$GH_CLIENT_SECRET" | npx --yes wrangler@4 secret put GITHUB_CLIENT_SECRET
+            else
+              echo "::warning::No SYNTHFIDE_GITHUB_CLIENT_ID / SYNTHFIDE_GITHUB_CLIENT_SECRET: GitHub sign-in shows as unavailable; files, gists and DNS still work."
             fi
           fi
           url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' /tmp/deploy.log | head -1)
@@ -133,6 +154,10 @@ jobs:
           [ -n "$NO_FEEDBACK" ] || get "$URL/feedback/status?ref=fb_aaaaaaaaaaaa" | grep -q '"status":"unknown"'
           # usage reports: a check returns a ticket, and a forged ticket is refused
           if [ -z "$NO_OUTCOMES" ]; then
+            # instant claims: the live count, a ready-to-run plan, and the eligibility list deployed with the Worker
+            get "$URL/early" | grep -q '"limit":500'
+            get "$URL/claim/start?name=io.github.synthfide%2Fsynthfide-mcp" | grep -q '"status":"ok"'
+            get "$URL/data/early/$(python3 -c 'import sys; sys.path.insert(0, "mcp-score"); from lookup import shard; print(shard("io.github.synthfide/synthfide-mcp"))').json" | grep -q 'io.github.synthfide/synthfide-mcp'
             get "$URL/check?target=io.github.github/github-mcp-server" | grep -q '"ticket":"t1\.'
             code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$URL/outcome" -H 'content-type: application/json' -d '{"ticket":"t1.00000000.e30.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","outcome":"worked"}')
             [ "$code" = 400 ] || { echo "a forged ticket answered $code"; exit 1; }

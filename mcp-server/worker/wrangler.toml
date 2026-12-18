@@ -42,6 +42,16 @@ namespace_id = "7303"
   limit = 20
   period = 60
 
+# Instant claims (/claim/*, claim_server): at most 10 checks a minute from one address; each server also has a
+# 30-second cooldown in D1. Claims and Early Claim places live in the same D1 database as usage reports.
+[[ratelimits]]
+name = "CLAIM_LIMITER"
+namespace_id = "7304"
+
+  [ratelimits.simple]
+  limit = 10
+  period = 60
+
 # [[d1_databases]] for OUTCOMES (usage reports, schema.sql) is appended by the same workflow with the database's id;
 # the OUTCOME_SECRET Worker secret (the ticket key) is made there once.
 # [[kv_namespaces]] for FEEDBACK is appended by .github/workflows/mcp-worker.yml with the namespace's id.
