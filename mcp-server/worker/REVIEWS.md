@@ -13,21 +13,12 @@ Reviews have a D1 database of their own, `synthfide-reviews`. Restoring `synthfi
 to an earlier time never touches reviews, so nothing needs to be done for reviews then.
 评价有自己的 D1 数据库 `synthfide-reviews`。把 `synthfide-outcomes`（认领、使用回报）恢复到之前的时间点，完全不会影响评价，这时评价不需要任何操作。
 
-`synthfide-reviews` itself is not restored to an earlier time with its content, because that would bring back reviews
-their authors deleted or that were hidden. If it is ever damaged and must be restored:
-`synthfide-reviews` 本身不带内容回退到之前的时间点，因为那会让作者删掉的或被隐藏的评价重新出现。如果它损坏、必须恢复：
-
-1. Add `REVIEWS_PAUSED = "1"` under `[vars]` in `wrangler.toml` and deploy: every review address answers 503 and the
-   card says reviews can't be shown right now. / 在 `wrangler.toml` 的 `[vars]` 加 `REVIEWS_PAUSED = "1"` 并部署。
-2. Restore: `npx wrangler d1 time-travel restore synthfide-reviews --timestamp=<time>`.
-3. Clear every restored review in one statement, which also raises each version so that no request made before can
-   change anything: `npx wrangler d1 execute synthfide-reviews --remote --command "UPDATE reviews SET login = '', rating = NULL, text = NULL, deleted = 1, version = version + 1"`.
-   一条语句清空所有恢复出来的评价，同时提升版本号，之前发出的任何请求都改不了它们。
-4. Remove `REVIEWS_PAUSED` and deploy. Authors can post again; no restored review is ever shown again.
-   去掉 `REVIEWS_PAUSED` 再部署。作者可以重新发布；恢复出来的评价不会再公开。
-
-No copy of the review tables is made outside D1 at any step.
-整个过程不在 D1 之外复制评价数据。
+`synthfide-reviews` itself is never restored to an earlier time and never rebuilt from a copy, because either could
+bring back reviews their authors deleted or that were hidden. If it is ever lost or damaged, reviews are turned off:
+add `REVIEWS_PAUSED = "1"` under `[vars]` in `wrangler.toml` and deploy. Every review address then answers 503, the card
+says "Reviews can't be shown right now", and everything else works as before. Bringing reviews back after that is a
+separate decision, made then.
+`synthfide-reviews` 本身从不恢复到之前的时间点，也从不从副本重建，因为这两种做法都可能让作者删掉的或被隐藏的评价重新出现。万一它丢失或损坏，就关闭评价：在 `wrangler.toml` 的 `[vars]` 加 `REVIEWS_PAUSED = "1"` 并部署。此后评价相关地址都返回 503，卡片显示"暂时看不到评价"，其他功能照常。之后是否以及如何重新开放评价，届时另行决定。
 
 **Hiding a review / 隐藏一条评价**
 

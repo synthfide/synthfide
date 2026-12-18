@@ -42,7 +42,7 @@ onReview(async (d: Deps, st, nonce, token, fail, env) => {
 export async function reviewRoutes(req: Request, env: ReviewEnv, path: string, url: URL): Promise<Response | null> {
   if (path !== "/reviews" && path !== "/review" && !path.startsWith("/review/")) return null;
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: path === "/reviews" ? { "access-control-allow-origin": "*", "access-control-allow-methods": "GET, OPTIONS" } : headers(req) });
-  const d = claimDeps(env), paused = env.REVIEWS_PAUSED === "1"; // paused while the reviews database is repaired (worker/REVIEWS.md)
+  const d = claimDeps(env), paused = env.REVIEWS_PAUSED === "1"; // the off switch (worker/REVIEWS.md): every review address answers 503
   const subject = url.searchParams.get("subject") ?? "";
   const rdb = env.REVIEWS; // reviews' own database (worker/reviews.sql); sign-in uses the claim database
   if (path === "/review/internal") return internal(env, rdb, req);
