@@ -151,7 +151,7 @@ def evidence_text(v, check=None):
     Status words are said in both languages; a signature that did not verify keeps its technical reason after a plain lead."""
     if v in (None, [], "", {}):
         return ""
-    if isinstance(v, str) and v in WORD:
+    if check == "signature" and isinstance(v, str) and v in WORD:  # only the signature check carries a status word
         return W(v)
     if check == "signature" and isinstance(v, str):
         return T(f"Signature did not verify: {escape(v[:120])}", f"签名未通过核验：{escape(v[:120])}")

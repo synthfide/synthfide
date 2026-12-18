@@ -92,28 +92,18 @@ class CurrentWording(unittest.TestCase):
 
 
 class ValidExamples(unittest.TestCase):
+    """Verify examples are valid JSON and never name a method on their own: the method is the one claim/start
+    lists for the step that was done (a GitHub namespace has no domain for DNS; a repository-less one has no file)."""
     def test_claim_verify_examples_are_json(self):
-        for f in ("llms.txt", os.path.join("mcp-server", "llms.txt")):
-            t = read(f)
-            m = re.search(r'claim/verify with JSON such as (\{.*?\})', t)
-            self.assertTrue(m, f)
-            body = json.loads(m.group(1))
-            self.assertEqual(set(body), {"name", "method"})
-            self.assertIn(body["method"], ("file", "dns", "gist"))
-            # a GitHub or GitLab namespace has no domain to put a DNS record on
-            if re.match(r"io\.(github|gitlab)\.", body["name"]):
-                self.assertNotEqual(body["method"], "dns")
-        for f in ("index.html", os.path.join("zh", "index.html")):
+        for f in ("llms.txt", os.path.join("mcp-server", "llms.txt"), "index.html", os.path.join("zh", "index.html")):
             t = read(f).replace("&quot;", '"').replace("&lt;", "<").replace("&gt;", ">")
-            m = re.search(r'claim/verify[^{]*(\{"name":"<[^>]+>","method":"file"\})', t)
+            m = re.search(r'claim/verify[^{]*(\{"name":"<[^>]+>","method":"<[^>]+>"\})', t)
             self.assertTrue(m, f)
             json.loads(m.group(1))
-        self.assertNotIn('{\\"name\\",\\"method\\",\\"gist\\"}', read("mcp-score", "static", "mcp.js"))
-
-
-if __name__ == "__main__":
-    unittest.main()
-
+        js = read("mcp-score", "static", "mcp.js")
+        self.assertNotIn('{\\"name\\",\\"method\\",\\"gist\\"}', js)
+        self.assertNotIn('"file":"dns"', js)
+        self.assertIn('\\"method\\":\\"<METHOD>\\"}', js)
 
 class FeedbackSendsOnce(unittest.TestCase):
     def test_home_box_ignores_a_second_send_while_one_is_on_its_way(self):
@@ -123,19 +113,7 @@ class FeedbackSendsOnce(unittest.TestCase):
     def test_inner_pages_open_one_box_per_link(self):
         js = read("mcp-score", "static", "mcp.js")
         self.assertNotIn('nextElementSibling.classList.contains("fbline")', js)
-        self.assertEqual(js.count('parentNode.querySelector(".fbline"))return;'), 2)
         self.assertIn('n.classList.contains("fbwrap")', js)
-
-
-class ClaimExampleMatchesTheServer(unittest.TestCase):
-    """The server page's verify example uses DNS only where the namespace is a domain, as claim.ts namespaceDomain."""
-    def test_rule(self):
-        js = read("mcp-score", "static", "mcp.js")
-        m = re.search(r'\(/(\^io.*?)/i\.test\(name\)\?"file":"dns"\)', js)
-        self.assertTrue(m)
-        rx = re.compile(m.group(1).replace("\\/", "/"), re.I)
-        for name, want in (("io.github.a/b", "file"), ("io.gitlab.a/b", "file"), ("solo/x", "file"), ("com.stripe/mcp", "dns")):
-            self.assertEqual("file" if rx.search(name) else "dns", want, name)
 
 
 class SecondRound(unittest.TestCase):
@@ -178,3 +156,20 @@ class SecondRound(unittest.TestCase):
             t = read(f)
             for w in ("80% of the applicable checks are complete", "80% of the checks complete", "适用检查完成"):
                 self.assertNotIn(w, t, f)
+
+
+class ThirdRound(unittest.TestCase):
+    def test_tool_summary_threshold_in_points(self):
+        t = read("mcp-server", "src", "tools.ts")
+        self.assertNotIn("80% of the checks", t)
+        self.assertNotIn("完成 80% 的检查", t)
+
+    def test_feedback_box_opens_again_after_a_send(self):
+        js = read("mcp-score", "static", "mcp.js")
+        self.assertIn("var line=el.lastElementChild", js)
+        self.assertEqual(js.count('.querySelector(".fbline input"))return;'), 3)
+
+    def test_noscript_note_shows_both_languages(self):
+        b = read("mcp-score", "build.py")
+        i = b.find("<noscript>")
+        self.assertNotIn("{T(", b[i:b.find("</noscript>", i)])
