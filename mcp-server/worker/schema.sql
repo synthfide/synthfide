@@ -102,6 +102,7 @@ CREATE TABLE IF NOT EXISTS delegation_events (
   after       TEXT
 );
 CREATE INDEX IF NOT EXISTS delegation_events_pair ON delegation_events (principal, agent, id);
--- the daily ledger reads by id (events are recorded in time order)
+-- each domain's last valid-list observation of each day (empty lists included): the daily ledger's list_seen_at
+CREATE TABLE IF NOT EXISTS delegation_seen (principal TEXT NOT NULL, day TEXT NOT NULL, seen_at TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY (principal, day));
 -- reads and event rows a day, by kind (fetch: any read; new: a domain read for the first time; events: event rows)
 CREATE TABLE IF NOT EXISTS delegation_budget (day TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, kind));

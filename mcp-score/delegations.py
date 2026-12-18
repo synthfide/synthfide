@@ -17,21 +17,32 @@ RULES = "delegation-1"
 
 
 def state(db, cutoff):
-    """{principal: {agent: entry}} as listed just before `cutoff`, rebuilt from the recorded changes (every change of a
-    valid list is an event), so a day's snapshot and its events share one cut-off. A page at a time, by id."""
-    out, after = {}, 0
+    """{principal: {"agents": {agent: entry}, "list_seen_at": time}} as of just before `cutoff` (the next day's start):
+    every domain with a valid list observed by then, empty lists included. The lists are rebuilt from the recorded
+    changes (every change of a valid list is an event) and list_seen_at is the last valid-list observation, so a day's
+    snapshot and its events share one cut-off. A page at a time."""
+    seen, after = {}, ""
+    while True:
+        page = db.query("SELECT principal, max(seen_at) AS seen_at FROM delegation_seen WHERE day < ?1 AND principal > ?2 "
+                        f"GROUP BY principal ORDER BY principal LIMIT {PAGE}", cutoff[:10], after)
+        seen.update((r["principal"], r["seen_at"]) for r in page)
+        if len(page) < PAGE:
+            break
+        after = page[-1]["principal"]
+    agents, after = {}, 0
     while True:
         page = db.query("SELECT id, principal, agent, type, after FROM delegation_events WHERE detected_at < ?1 AND id > ?2 "
                         f"ORDER BY id LIMIT {PAGE}", cutoff, after)
         for r in page:
-            listed = out.setdefault(r["principal"], {})
+            listed = agents.setdefault(r["principal"], {})
             if r["type"] == "removed":
                 listed.pop(r["agent"], None)
             else:
                 listed[r["agent"]] = json.loads(r["after"])
         if len(page) < PAGE:
-            return {p: a for p, a in out.items() if a}
+            break
         after = page[-1]["id"]
+    return {p: {"agents": agents.get(p, {}), "list_seen_at": seen.get(p)} for p in sorted(set(seen) | set(agents))}
 
 
 def events(db, day):
@@ -50,7 +61,7 @@ def events(db, day):
 
 
 def first_day(db):
-    r = db.query("SELECT min(detected_at) AS t FROM delegation_events")
+    r = db.query("SELECT min(day) AS t FROM delegation_seen")
     return r[0]["t"][:10] if r and r[0].get("t") else None
 
 

@@ -84,13 +84,15 @@ export function agentOf(input: string): string | null {
 export const ACTION = /^[a-z0-9][a-z0-9_.:-]{0,39}$/;
 export const actionOf = (s: string): string | null => (ACTION.test(s.trim()) ? s.trim() : null);
 
-const realDate = (y: number, m: number, d: number) => m >= 1 && m <= 12 && d >= 1 && d <= new Date(Date.UTC(y, m, 0)).getUTCDate();
+/** A UTC date by calendar fields (Date.UTC maps years 0-99 to 1900-1999; setUTCFullYear does not). */
+const utc = (y: number, m: number, d: number) => { const t = new Date(0); t.setUTCFullYear(y, m - 1, d); return t; };
+const realDate = (y: number, m: number, d: number) => m >= 1 && m <= 12 && d >= 1 && d <= utc(y, m + 1, 0).getUTCDate();
 /** RFC 3339 time with an offset (or a date, meaning the end of that UTC day) as an ISO instant; undefined if invalid. */
 export function expiresOf(v: unknown): string | null | undefined {
   if (v == null) return null;
   if (typeof v !== "string") return undefined;
   let m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(v);
-  if (m) return realDate(+m[1], +m[2], +m[3]) ? new Date(Date.UTC(+m[1], +m[2] - 1, +m[3] + 1)).toISOString() : undefined;
+  if (m) return realDate(+m[1], +m[2], +m[3]) ? utc(+m[1], +m[2], +m[3] + 1).toISOString() : undefined;
   m = /^(\d{4})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d{1,9})?(?:Z|([+-])(\d{2}):(\d{2}))$/i.exec(v);
   if (!m || !realDate(+m[1], +m[2], +m[3]) || +m[4] > 23 || +m[5] > 59 || +m[6] > 59 || (m[9] && (+m[9] > 23 || +m[10] > 59))) return undefined;
   const d = new Date(v);
@@ -221,7 +223,9 @@ async function take(db: DB, day: string, kind: "fetch" | "new" | "events", cap: 
   return r.meta.changes > 0;
 }
 
-export type Observation = { row: Row | null; read: Read | null; why?: "budget_exhausted" | "retry_later" };
+/** usable: row holds an observation fresh enough to answer from (this read's own write, or a fresh stored one). */
+export type Observation = { row: Row | null; read: Read | null; usable: boolean; why?: "budget_exhausted" | "retry_later" };
+const freshAt = (row: Row | null, t: number) => !!row && row.state !== "pending" && t - Date.parse(row.state_at) < FRESH_S * 1000;
 
 /** The wait before the next read after an attempt that ended as `kind`. */
 function nextTry(kind: Read["kind"], fails: number, now: number): string | null {
@@ -232,34 +236,47 @@ function nextTry(kind: Read["kind"], fails: number, now: number): string | null 
 /** Reads the domain unless an observation is fresh, a retry is not due, it is being read, or a budget is spent, and
  *  records what it saw. row is what is stored afterwards (another reader's write when this one lost a race). */
 export async function observe(d: Deps, principal: string, opts: { force?: boolean; row?: Row | null; reread?: boolean } = {}): Promise<Observation> {
-  const clock = d.now ?? Date.now, t0 = clock(), day = iso(t0).slice(0, 10);
+  const clock = d.now ?? Date.now, t0 = clock(), day = iso(t0).slice(0, 10), reread = opts.reread !== false;
   const row = opts.row !== undefined ? opts.row : await d.db.prepare(SELECT_ROW).bind(principal).first<Row>();
-  if (!opts.force && row && row.state !== "pending" && Date.parse(row.state_at) > t0 - FRESH_S * 1000) return { row, read: null };
-  if (!opts.force && row?.next_try_at && Date.parse(row.next_try_at) > t0) return { row, read: null, why: "retry_later" };
-  const lockUntil = iso(t0 + LOCK_S * 1000), tok = tokOf();
-  if (!row) { // a new domain: one row (and one new-domain place) whoever asks first
-    const ins = await d.db.prepare("INSERT INTO principals (principal, state, state_at, tok, reading_until, reads_day, reads_n) VALUES (?1, 'pending', ?2, ?3, ?4, ?5, 1) ON CONFLICT (principal) DO NOTHING")
-      .bind(principal, iso(t0), tok, lockUntil, day).run();
-    if (!ins.meta.changes) return { row: await d.db.prepare(SELECT_ROW).bind(principal).first<Row>(), read: null, why: "retry_later" };
-    if (!(await take(d.db, day, "new", DAILY_NEW))) {
-      await d.db.prepare("DELETE FROM principals WHERE principal = ?1 AND tok = ?2 AND state = 'pending'").bind(principal, tok).run();
-      return { row: null, read: null, why: "budget_exhausted" };
-    }
+  if (!opts.force && freshAt(row, t0)) return { row, read: null, usable: true };
+  if (!opts.force && row?.next_try_at && Date.parse(row.next_try_at) > t0) return { row, read: null, usable: false, why: "retry_later" };
+  const again = async (why: Observation["why"]): Promise<Observation> => {
+    const now = reread ? await d.db.prepare(SELECT_ROW).bind(principal).first<Row>() : null;
+    return { row: now, read: null, usable: freshAt(now, clock()), why };
+  };
+  const lockUntil = iso(t0 + LOCK_S * 1000), tok = tokOf(), scan0 = iso(t0 + SCAN_EVERY_S * 1000);
+  const first = !row || row.state === "pending"; // no read of this domain has been recorded yet: it takes a new-domain place
+  if (!row) { // a refused new domain writes nothing: both budgets are looked at first
+    const b = (await d.db.prepare("SELECT kind, n FROM delegation_budget WHERE day = ?1 AND kind IN ('new', 'fetch')").bind(day).all<{ kind: string; n: number }>()).results;
+    if (b.some((x) => (x.kind === "new" && x.n >= DAILY_NEW) || (x.kind === "fetch" && x.n >= DAILY_FETCHES))) return { row: null, read: null, usable: false, why: "budget_exhausted" };
+  }
+  if (!(await take(d.db, day, "fetch", DAILY_FETCHES))) return again("budget_exhausted"); // a refused take writes nothing
+  if (!row) {
+    // one row whoever asks first, and only while today's new-domain places last (checked in the same statement)
+    const ins = await d.db.prepare("INSERT INTO principals (principal, state, state_at, tok, reading_until, reads_day, reads_n) " +
+      "SELECT ?1, 'pending', ?2, ?3, ?4, ?5, 1 WHERE coalesce((SELECT n FROM delegation_budget WHERE day = ?5 AND kind = 'new'), 0) < ?6 ON CONFLICT (principal) DO NOTHING")
+      .bind(principal, iso(t0), tok, lockUntil, day, DAILY_NEW).run();
+    if (!ins.meta.changes) { const r = await again("retry_later"); return r.row || !reread ? r : { ...r, why: "budget_exhausted" }; }
   } else { // one read at a time, within this domain's own daily budget
     const lk = await d.db.prepare("UPDATE principals SET reading_until = ?2, reads_n = CASE WHEN reads_day = ?3 THEN reads_n + 1 ELSE 1 END, reads_day = ?3, tok = ?4 " +
       "WHERE principal = ?1 AND tok = ?5 AND (reading_until IS NULL OR reading_until < ?6) AND (reads_day IS NOT ?3 OR reads_n < ?7)")
       .bind(principal, lockUntil, day, tok, row.tok, iso(t0), READS_PER_DOMAIN).run();
     if (!lk.meta.changes) {
+      if (!reread) return { row: null, read: null, usable: false, why: "retry_later" };
       const now = await d.db.prepare(SELECT_ROW).bind(principal).first<Row>();
       const busy = now?.reading_until && Date.parse(now.reading_until) > t0;
-      return { row: now, read: null, why: busy || now?.tok !== row.tok ? "retry_later" : "budget_exhausted" };
+      return { row: now, read: null, usable: freshAt(now, clock()), why: busy || now?.tok !== row.tok ? "retry_later" : "budget_exhausted" };
     }
   }
+  // A read that cannot be recorded: a placeholder row goes away (it never counted as a first read); a monitored
+  // domain still moves to its next scan so the hourly queue keeps turning.
   const release = async (why: Observation["why"]): Promise<Observation> => {
-    await d.db.prepare("UPDATE principals SET reading_until = NULL WHERE principal = ?1 AND tok = ?2").bind(principal, tok).run();
-    return { row: await d.db.prepare(SELECT_ROW).bind(principal).first<Row>(), read: null, why };
+    await (first
+      ? d.db.prepare("DELETE FROM principals WHERE principal = ?1 AND tok = ?2 AND state = 'pending'").bind(principal, tok)
+      : d.db.prepare("UPDATE principals SET reading_until = NULL, next_scan_at = CASE WHEN monitored_since IS NULL THEN next_scan_at ELSE ?3 END WHERE principal = ?1 AND tok = ?2").bind(principal, tok, scan0)).run();
+    return again(why);
   };
-  if (!(await take(d.db, day, "fetch", DAILY_FETCHES))) return release("budget_exhausted");
+  if (first && !(await take(d.db, day, "new", DAILY_NEW))) return release("budget_exhausted");
   const got = await read(d.fetch, principal);
   const t1 = clock(), at = iso(t1); // the observation time: the whole file has been read
   const scan = iso(t1 + SCAN_EVERY_S * 1000), next = tokOf();
@@ -272,6 +289,10 @@ export async function observe(d: Deps, principal: string, opts: { force?: boolea
     if (evs.length && !(await take(d.db, at.slice(0, 10), "events", DAILY_EVENTS, evs.length))) return release("budget_exhausted"); // all or nothing
     stmts.push(d.db.prepare(`UPDATE principals SET entries = ?2, digest = ?3, list_first_at = coalesce(list_first_at, ?4), list_seen_at = ?4, state = 'list', state_at = ?4, fails = 0, next_try_at = NULL, monitored_since = ${monitor}, next_scan_at = ?5, reading_until = NULL, tok = ?6 WHERE principal = ?1 AND tok = ?7`)
       .bind(principal, JSON.stringify(got.entries), dg, at, scan, next, tok));
+    // the day's last valid-list observation of this domain (empty lists included), for the daily ledger
+    stmts.push(d.db.prepare("INSERT INTO delegation_seen (principal, day, seen_at, digest) SELECT ?1, ?2, ?3, ?4 WHERE (SELECT tok FROM principals WHERE principal = ?1) = ?5 " +
+      "ON CONFLICT (principal, day) DO UPDATE SET seen_at = excluded.seen_at, digest = excluded.digest")
+      .bind(principal, at.slice(0, 10), at, dg, next));
     for (const e of evs) // written only if this observation's own row write took effect (same transaction)
       stmts.push(d.db.prepare("INSERT INTO delegation_events (principal, agent, type, detected_at, previous_at, before, after) " +
         "SELECT ?1, ?2, CASE WHEN ?3 = 'added' AND EXISTS (SELECT 1 FROM delegation_events WHERE principal = ?1 AND agent = ?2 AND type = 'removed') THEN 'restored' ELSE ?3 END, ?4, ?5, ?6, ?7 " +
@@ -279,14 +300,16 @@ export async function observe(d: Deps, principal: string, opts: { force?: boolea
         .bind(e.principal, e.agent, e.type, e.detected_at, e.previous_at, e.before && JSON.stringify(e.before), e.after && JSON.stringify(e.after), next));
   } else {
     const fails = got.kind === "error" ? (row?.fails ?? 0) + 1 : 0;
+    const state = got.kind === "error" ? (got.invalid ? "invalid" : "error") : got.kind; // the kind of failure is kept with it
     stmts.push(d.db.prepare("UPDATE principals SET state = ?2, state_at = ?3, fails = ?4, next_try_at = ?5, next_scan_at = CASE WHEN monitored_since IS NULL THEN NULL ELSE ?6 END, reading_until = NULL, tok = ?7 WHERE principal = ?1 AND tok = ?8")
-      .bind(principal, got.kind, at, fails, nextTry(got.kind, fails, t1), scan, next, tok));
+      .bind(principal, state, at, fails, nextTry(got.kind, fails, t1), scan, next, tok));
   }
   const res = (await d.db.batch(stmts)) as { meta?: { changes?: number }; changes?: number }[];
   const applied = ((res[0]?.meta?.changes ?? res[0]?.changes) ?? 0) > 0;
-  if (opts.reread === false) return { row: null, read: applied ? got : null };
-  // only what was stored is answered: a read that lost a race answers from the write that won
-  return { row: await d.db.prepare(SELECT_ROW).bind(principal).first<Row>(), read: applied ? got : null, why: applied ? undefined : "retry_later" };
+  if (!reread) return { row: null, read: applied ? got : null, usable: false };
+  // only what was stored is answered: a read that lost a race answers from the write that won, if that is fresh
+  const now = await d.db.prepare(SELECT_ROW).bind(principal).first<Row>();
+  return { row: now, read: applied ? got : null, usable: applied || freshAt(now, clock()), why: applied ? undefined : "retry_later" };
 }
 
 // ------------------------------------------------------------------ answer
@@ -334,9 +357,10 @@ export async function check(d: Deps, principalIn: string, agentIn: string, actio
   if (actionIn && !action) return refuse("bad_action");
 
   const ob = await observe(d, principal);
-  const row = ob.row, now = (d.now ?? Date.now)(); // the answer's own time: expiry and age are judged now
+  const row = ob.row;
   const evs = (await d.db.prepare("SELECT type, detected_at, previous_at, before, after FROM delegation_events WHERE principal = ?1 AND agent = ?2 ORDER BY id")
     .bind(principal, agent).all<{ type: EventType; detected_at: string; previous_at: string | null; before: string | null; after: string | null }>()).results;
+  const now = (d.now ?? Date.now)(); // the answer's own time, after every read: expiry, age and served_at are judged now
   const base = {
     principal, agent_card_url: agent, action, declared_actions: null, expires_at: null,
     first_observed_at: evs.find((e) => e.type !== "removed")?.detected_at ?? null,
@@ -363,10 +387,9 @@ export async function check(d: Deps, principalIn: string, agentIn: string, actio
   const out = (status: Status, reason: Reason, extra: Partial<Answer> = {}): Answer => ({ ...base, status, reason, explanation: explain(reason, principal, action), ...extra });
 
   // Answer only from what is stored: the stored state when it is fresh (this read, or another reader's), else unknown.
-  const age = row ? Math.max(0, Math.round((now - Date.parse(row.state_at)) / 1000)) : null;
-  if (!row || row.state === "pending" || !(ob.read || (age != null && age < FRESH_S)))
-    return out("unknown", ob.why ?? "retry_later", { observed_at: row && row.state !== "pending" ? row.state_at : null });
-  const x = { observed_at: row.state_at, cache_age_seconds: age };
+  // whether the stored observation is fresh enough was decided once, by observe (in milliseconds)
+  if (!row || !ob.usable) return out("unknown", ob.why ?? "retry_later", { observed_at: row && row.state !== "pending" ? row.state_at : null });
+  const x = { observed_at: row.state_at, cache_age_seconds: Math.max(0, Math.floor((now - Date.parse(row.state_at)) / 1000)) };
   if (row.state === "list") {
     const e = (JSON.parse(row.entries!) as Entries)[agent];
     if (!e) return out("not_declared", "agent_not_listed", x);
@@ -378,7 +401,7 @@ export async function check(d: Deps, principalIn: string, agentIn: string, actio
   if (row.state === "none") return out("not_declared", "no_delegation_list", x);
   if (row.state === "missing") return out("not_declared", "no_file", x);
   const err = ob.read?.kind === "error" ? ob.read : null;
-  return out("unknown", err?.invalid ? "invalid_file" : "fetch_failed", { ...x, ...(err ? { detail: err.why } : {}) });
+  return out("unknown", row.state === "invalid" ? "invalid_file" : "fetch_failed", { ...x, ...(err ? { detail: err.why } : {}) });
 }
 
 function monitoring(row: Row | null, now: number): Answer["monitoring_status"] {

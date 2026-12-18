@@ -61,6 +61,8 @@ describe("input", () => {
     expect(expiresOf("2027-06-30")).toBe("2027-07-01T00:00:00.000Z");
     expect(expiresOf("2027-06-30T12:00:00+08:00")).toBe("2027-06-30T04:00:00.000Z");
     expect(expiresOf("2028-02-29T00:00:00Z")).toBe("2028-02-29T00:00:00.000Z");
+    expect(expiresOf("0001-02-28")).toBe("0001-03-01T00:00:00.000Z"); // years 0-99 stay where they are
+    expect(expiresOf("0099-12-31")).toBe("0100-01-01T00:00:00.000Z");
     expect(expiresOf(null)).toBeNull();
     for (const bad of ["2027-02-30", "2027-02-30T00:00:00Z", "2027-02-28T24:00:00Z", "2027-02-28T23:60:00Z", "2027-02-28T23:00:60Z", "2027-02-28T23:00:00+24:00", "2027-13-01", "2027-06-30T12:00:00", "tomorrow", 5])
       expect(expiresOf(bad), String(bad)).toBeUndefined();
@@ -226,7 +228,7 @@ describe("observations", () => {
     w.db.raw.prepare("INSERT INTO delegation_budget VALUES ('2026-12-01', 'events', ?)").run(DAILY_EVENTS);
     expect(await ask()).toMatchObject({ status: "unknown", reason: "budget_exhausted" });
     expect(events()).toEqual([]);
-    expect((w.db.raw.prepare("SELECT entries, reading_until FROM principals").get() as any)).toEqual({ entries: null, reading_until: null });
+    expect(w.db.raw.prepare("SELECT count(*) AS n FROM principals").get()).toEqual({ n: 0 }); // nothing recorded, not even a placeholder
   });
 
   it("a read that lost a race writes nothing and answers from the write that won", async () => {
@@ -279,6 +281,71 @@ describe("observations", () => {
     expect(SCHEDULED_BATCH * 24).toBeGreaterThanOrEqual(MONITOR_MAX);
   });
 
+  it("judges expiry after every read of the answer, the history included", async () => {
+    const { w, d } = world();
+    w.body = file([{ agent: AGENT, declared_actions: ["quote"], expires_at: "2026-12-01T08:00:02Z" }]);
+    const slow: Deps = { ...d, db: { ...w.db, prepare: (sql: string) => {
+      const st = w.db.prepare(sql);
+      if (!sql.includes("FROM delegation_events WHERE principal")) return st;
+      return { ...st, bind: (...v: unknown[]) => { const b = st.bind(...v); return { ...b, all: async <T,>() => { w.t += 3000; return b.all<T>(); } } as any; } } as any;
+    } } as any };
+    expect(await check(slow, "acme.com", AGENT)).toMatchObject({ status: "not_declared", reason: "expired", served_at: "2026-12-01T08:00:03.000Z" });
+  });
+
+  it("one freshness decision: just under the fresh window is served, never unknown", async () => {
+    const { w, ask } = world();
+    await ask();
+    w.t += FRESH_S * 1000 - 400;
+    expect(await ask()).toMatchObject({ status: "declared", cache_age_seconds: FRESH_S - 1 });
+    expect(w.urls).toHaveLength(1);
+  });
+
+  it("an invalid file stays invalid_file when served again from the store", async () => {
+    const { w, ask } = world();
+    w.body = "{bad";
+    expect((await ask()).reason).toBe("invalid_file");
+    w.t += 1000;
+    expect((await ask()).reason).toBe("invalid_file");
+    expect(w.urls).toHaveLength(1);
+  });
+
+  it("refused new domains write nothing, and a read that never happened leaves no row behind", async () => {
+    const { w, d } = world();
+    w.db.raw.prepare("INSERT INTO delegation_budget VALUES ('2026-12-01', 'new', ?)").run(DAILY_NEW);
+    const before = JSON.stringify(w.db.raw.prepare("SELECT * FROM delegation_budget").all());
+    for (let i = 0; i < 20; i++) expect((await check(d, "new.com", AGENT) as Answer).reason).toBe("budget_exhausted");
+    expect(JSON.stringify(w.db.raw.prepare("SELECT * FROM delegation_budget").all())).toBe(before);
+    expect(w.db.raw.prepare("SELECT count(*) AS n FROM principals").get()).toEqual({ n: 0 });
+    // the day's reads are spent: a new domain is refused with no placeholder left for tomorrow
+    const other = world();
+    other.w.db.raw.prepare("INSERT INTO delegation_budget VALUES ('2026-12-01', 'fetch', 2000)").run();
+    expect((await check(other.d, "new.com", AGENT) as Answer).reason).toBe("budget_exhausted");
+    expect(other.w.db.raw.prepare("SELECT count(*) AS n FROM principals").get()).toEqual({ n: 0 });
+    // a placeholder left by a reader that stopped takes a new-domain place when it is first read
+    other.w.t += DAY;
+    other.w.db.raw.prepare("INSERT INTO principals (principal, state, state_at, tok) VALUES ('left.com', 'pending', '2026-12-01T08:00:00.000Z', 'x')").run();
+    other.w.db.raw.prepare("INSERT INTO delegation_budget VALUES ('2026-12-02', 'new', ?)").run(DAILY_NEW);
+    expect((await check(other.d, "left.com", AGENT) as Answer).reason).toBe("budget_exhausted");
+    expect(other.w.urls).toHaveLength(0);
+    expect(other.w.db.raw.prepare("SELECT count(*) AS n FROM principals").get()).toEqual({ n: 0 });
+  });
+
+  it("when the event budget is spent the hourly queue still turns, within 50 D1 queries", async () => {
+    const { w, d } = world();
+    const ins = w.db.raw.prepare("INSERT INTO principals (principal, entries, digest, state, state_at, list_first_at, list_seen_at, tok, monitored_since, next_scan_at) VALUES (?, ?, 'old', 'list', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z', '2026-11-01T00:00:00.000Z', 'x', '2026-11-01T00:00:00.000Z', ?)");
+    for (let i = 0; i < SCHEDULED_BATCH + 1; i++) ins.run(`d${String(i).padStart(2, "0")}.com`, JSON.stringify({ [OTHER]: { declared_actions: [], expires_at: null } }), new Date(T0 - (100 - i) * 60_000).toISOString());
+    w.db.raw.prepare("INSERT INTO delegation_budget VALUES ('2026-12-01', 'events', ?)").run(DAILY_EVENTS); // every list changed, no room
+    const seen = new Set<string>();
+    for (let run = 0; run < 2; run++) {
+      w.db.calls = 0;
+      await rescan(d);
+      expect(w.db.calls).toBeLessThanOrEqual(50);
+      w.urls.splice(0).forEach((u) => seen.add(new URL(u).hostname));
+      w.t += 3_600_000;
+    }
+    expect(seen.size).toBe(SCHEDULED_BATCH + 1);
+  });
+
   it("diff names every kind of change", () => {
     const e = (a: string[]) => ({ declared_actions: a, expires_at: null });
     expect(diff("p", { a: e(["x"]), b: e(["y"]) }, { a: e(["x", "z"]), c: e([]) }, "t", "s").map((x) => `${x.agent}:${x.type}`))
@@ -313,5 +380,7 @@ describe("entry points", () => {
     const r = (await (await rpc(env(), { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "check_delegation_statement", arguments: { principal: "127.0.0.1", agent_card_url: AGENT, lang: "zh" } } })).json()) as any;
     expect(r.result.isError).toBe(true);
     expect(r.result.content[0].text).toContain("必须是公开域名");
+    const short = (await (await rpc(env(), { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "check_delegation_statement", arguments: { principal: "x", agent_card_url: "y", lang: "zh" } } })).json()) as any;
+    expect(short.result.content[0].text).toContain("必须是公开域名"); // no English-only schema error comes first
   });
 });
