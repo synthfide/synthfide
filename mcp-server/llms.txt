@@ -24,7 +24,7 @@
 - Feedback without MCP: POST https://mcp.synthfide.com/feedback with JSON {"message": "...", "kind": "broken|missing|confusing|idea|helpful|other"}; status at https://mcp.synthfide.com/feedback/status?ref=<ref>
 
 ## For agents: check an MCP server before installing it
-- Call the check_mcp tool with whatever you have: Registry name, install command (npx/uvx/docker), npm or PyPI package, GitHub URL or remote URL. Its before_install field lists, per way to install, the keys asked for, ports and mounted folders, OSV records for the exact version and install scripts (not part of the score)
+- Call the check_mcp tool with whatever you have: Registry name, install command (npx/uvx/docker), npm or PyPI package, GitHub URL or remote URL. Its before_install field lists, per way to install, the keys you must provide, the number of OSV records for the exact version and whether that npm version declares install scripts (not part of the score)
 - It returns one short JSON answer: status (scored, insufficient_evidence, unscored, ambiguous, not_found), score, tier, up to three missing checks and a one-sentence summary for the user
 - Every server in the official MCP Registry can be found, scored or not
 - Tell the user the score covers public, verifiable project information only; it is not a security audit

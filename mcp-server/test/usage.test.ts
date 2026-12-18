@@ -6,8 +6,8 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DB, Stmt } from "../src/claim.js";
 import { classify, clientInfoName, counted, sessionClient, sessionToken, visitor } from "../src/visits.js";
-import { allowed, dashboard, render } from "../src/stats.js";
-import { _lost, _reset, board, COST_MAX, KEEP_DAYS, netOf, record, ROWS_MAX, rollup, type Board, type Row } from "../src/usage.js";
+import { allowed, render, stats } from "../src/stats.js";
+import { board, KEEP_DAYS, netOf, record, ROWS_MAX, rollup, type Board, type Row } from "../src/usage.js";
 
 const SCHEMA = readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8");
 /** The endpoint's database, in memory (the same schema). `down` makes every statement fail. */
@@ -74,7 +74,6 @@ describe("callers", () => {
 
 describe("remote endpoint counts", () => {
   vi.stubGlobal("fetch", fixtures);
-  afterEach(() => { _reset(); });
   const run = async (reqs: Request[], extra: Record<string, unknown> = {}) => {
     const w = await import("../src/worker.js"), waits: Promise<unknown>[] = [];
     const ctx = { waitUntil: (p: Promise<unknown>) => waits.push(p) };
@@ -82,7 +81,7 @@ describe("remote endpoint counts", () => {
     const res: Response[] = [];
     for (const r of reqs) res.push(await w.handle(r, env as never, ctx));
     await Promise.all(waits);
-    return { db, res, usage: rows(db, "SELECT day, client, tool, outcome, n FROM usage ORDER BY client, tool"), nets: rows(db, "SELECT * FROM usage_nets"), gaps: rows(db, "SELECT * FROM usage_gaps") };
+    return { db, res, usage: rows(db, "SELECT day, client, tool, outcome, n FROM usage ORDER BY client, tool"), nets: rows(db, "SELECT * FROM usage_nets") };
   };
   const get = (q: string, ua: string, ip = "198.51.100.7") => new Request(`https://w.example/check?target=${q}`, { headers: { "user-agent": ua, "cf-connecting-ip": ip } });
   const mcp = (body: unknown, ua = "node", ip = "198.51.100.7", sid?: string) => new Request("https://w.example/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": ua, "cf-connecting-ip": ip, ...(sid ? { "mcp-session-id": sid } : {}) }, body: typeof body === "string" ? body : JSON.stringify(body) });
@@ -91,25 +90,23 @@ describe("remote endpoint counts", () => {
   const today = () => new Date().toISOString().slice(0, 10);
 
   it("labels each call with its kind of caller and keeps networks only for real use", async () => {
-    const { usage, nets, gaps } = await run([
+    const { usage, nets } = await run([
       get("io.github.nobody/a", "curl/8"), get("io.github.nobody/b", "curl/8", "198.51.100.200"), // same /24: one network
       get("io.github.nobody/c", "Googlebot/2.1", "192.0.2.1"), get("io.github.nobody/d", "Mozilla/5.0 Chrome", "192.0.2.2"),
     ]);
     expect(usage.map((u) => [u.client, u.tool, u.n])).toEqual([["bot", "http_check", 1], ["browser", "http_check", 1], ["script", "http_check", 2]]);
     expect(usage.every((u) => u.day === today())).toBe(true);
     expect(nets).toEqual([{ day: today(), kid: (await visitor(SECRET, "kid|v1")).slice(0, 8), hash: await visitor(SECRET, "198.51.100.0/24") }]); // crawler and browser not kept
-    expect(gaps).toEqual([]);
     expect(JSON.stringify([usage, nets])).not.toMatch(/198\.51|192\.0|nobody/);
   });
-  it("says when networks could not be counted, instead of counting none", async () => {
+  it("still counts the call when its network cannot be hashed", async () => {
     for (const extra of [{ OUTCOME_SOURCE_SECRET: undefined }, { OUTCOME_SOURCE_SECRET: "short" }]) {
-      const { nets, gaps, usage } = await run([get("io.github.nobody/a", "curl/8")], extra);
+      const { nets, usage } = await run([get("io.github.nobody/a", "curl/8")], extra);
       expect(usage).toHaveLength(1);
       expect(nets).toEqual([]);
-      expect(gaps).toEqual([{ day: today(), nets: 1, lost: 0 }]);
     }
     const r = await run([new Request("https://w.example/check?target=io.github.nobody/a", { headers: { "user-agent": "curl/8" } })]); // no address
-    expect(r.gaps).toEqual([{ day: today(), nets: 1, lost: 0 }]);
+    expect([r.usage.length, r.nets.length]).toEqual([1, 0]);
   });
   it("counts an MCP connection by the client's own name, once the server accepted it, and keeps the name for later calls", async () => {
     const first = await run([mcp(INIT("claude-ai"))]);
@@ -122,8 +119,8 @@ describe("remote endpoint counts", () => {
     expect(nets).toHaveLength(1);
   });
   it("counts nothing for a request the server refused", async () => {
-    const { usage, nets, gaps } = await run([mcp({}), mcp('{"method":"initialize"}'), mcp("initialize{")]);
-    expect([usage, nets, gaps]).toEqual([[], [], []]);
+    const { usage, nets } = await run([mcp({}), mcp('{"method":"initialize"}'), mcp("initialize{")]);
+    expect([usage, nets]).toEqual([[], []]);
   });
   it("a crawler named at initialize stays a crawler on its later calls, and another client on the same network does not", async () => {
     const { res } = await run([mcp(INIT("glama-inspector"))]);
@@ -153,165 +150,87 @@ describe("remote endpoint counts", () => {
 });
 
 describe("usage store", () => {
-  afterEach(() => { _reset(); vi.useRealTimers(); });
-  const D = (s: string) => Date.parse(s + "T12:00:00Z");
+  const D = (s: string, t = "12:00:00") => Date.parse(`${s}T${t}Z`);
   const net = async (n: string) => netOf(SECRET, n, "script");
-  it("files a call under the day it arrived, also when it is written after midnight", async () => {
-    const db = sqlite();
-    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2031-03-04T23:59:59.900Z"));
-    const w = await import("../src/worker.js"), waits: Promise<unknown>[] = [];
-    const slow = { ...db, batch: async (s: Stmt[]) => { vi.setSystemTime(new Date("2031-03-05T00:00:01Z")); return db.batch(s); } };
-    await w.handle(new Request("https://w.example/check?target=io.github.nobody/a", { headers: { "user-agent": "curl/8", "cf-connecting-ip": "198.51.100.7" } }), { OUTCOMES: slow, OUTCOME_SOURCE_SECRET: SECRET } as never, { waitUntil: (p) => waits.push(p) });
-    await Promise.all(waits);
-    expect(rows(db, "SELECT day FROM usage")).toEqual([{ day: "2031-03-04" }]);
-    expect(rows(db, "SELECT day FROM usage_nets")).toEqual([{ day: "2031-03-04" }]);
-  });
-  it("adds each call once, in one step with its network", async () => {
-    const db = sqlite(), n = await net("198.51.100.0/24");
-    await Promise.all(Array.from({ length: 50 }, () => record(db, "2031-03-04", "script", "check_mcp", "ok", n)));
-    expect(rows(db, "SELECT n FROM usage")).toEqual([{ n: 50 }]);
-    expect(rows(db, "SELECT count(*) AS c FROM usage_nets")).toEqual([{ c: 1 }]);
-  });
-  it("stops writing once the day's row budget, shared by every isolate, is used up; a late call counts on the day it is written", async () => {
-    const db = sqlite(), now = Date.parse("2031-03-05T00:00:30Z");
-    db.raw.exec(`INSERT INTO usage_budget VALUES ('2031-03-05', ${ROWS_MAX - 8})`); // written by other isolates
-    await record(db, "2031-03-05", "script", "check_mcp", "ok", await net("a"), now); // costs 6: fits
-    await record(db, "2031-03-04", "script", "check_mcp", "ok", await net("b"), now); // yesterday's call, written today: charged today, does not fit
-    await record(db, "2031-03-05", "bot", "check_mcp", "ok", null, now); // 3 more: does not fit
-    expect(rows(db, "SELECT day, n FROM usage")).toEqual([{ day: "2031-03-05", n: 1 }]);
-    expect(rows(db, "SELECT count(*) AS c FROM usage_nets")).toEqual([{ c: 1 }]);
-    expect(rows(db, "SELECT * FROM usage_budget")).toEqual([{ day: "2031-03-05", rows: ROWS_MAX - 2 }]);
-    const b = await board(db, Date.parse("2031-03-06T09:00:00Z"), async () => { throw new Error("offline"); });
-    expect(b.days[0]).toMatchObject({ day: "2031-03-05", full: true });
-    expect(render(b, true, KEY)).toContain("（达到记录上限）");
-    await rollup(db, Date.parse("2031-03-06T00:07:00Z"));
-    expect(rows(db, "SELECT partial FROM usage_days WHERE day = '2031-03-05'")).toEqual([{ partial: 1 }]); // a full day may be short
-    expect(COST_MAX).toBeGreaterThanOrEqual(3 + 3 + 3 * 2); // the most one call is charged, with two lost days to note
-  });
-  it("a lost write marks its day and the 7 days that count it, and only real use is noted as lost", async () => {
-    const db = sqlite();
-    for (const d of ["2031-03-09", "2031-03-10", "2031-03-16", "2031-03-17"]) await seed(db, d, "a");
-    await rollup(db, D("2031-03-18"));
-    db.down = true;
-    await record(db, "2031-03-09", "script", "check_mcp", "ok", await net("a"));
-    await record(db, "2031-03-09", "bot", "check_mcp", "ok", null); // not real use: not noted
-    await record(db, "2031-03-09", "script", "mcp_initialize", "ok", null); // a bare connection: not noted
-    expect(_lost()).toEqual({ "2031-03-09": 1 });
-    db.down = false;
-    await record(db, "2031-03-18", "bot", "check_mcp", "ok", null);
-    expect(rows(db, "SELECT day, partial FROM usage_days WHERE day >= '2031-03-11' ORDER BY day")).toEqual([
-      { day: "2031-03-11", partial: 1 }, { day: "2031-03-12", partial: 1 }, { day: "2031-03-13", partial: 1 }, { day: "2031-03-14", partial: 1 },
-      { day: "2031-03-15", partial: 1 }, { day: "2031-03-16", partial: 1 }, { day: "2031-03-17", partial: 0 }]); // the 17th's week starts on the 10th
-  });
-  it("a first day whose every write failed still shows, as unknown networks", async () => {
-    const db = sqlite();
-    db.down = true;
-    await record(db, "2031-03-08", "script", "check_mcp", "ok", await net("a"));
-    db.down = false;
-    await record(db, "2031-03-09", "bot", "check_mcp", "ok", null);
-    await rollup(db, D("2031-03-10"));
-    expect(rows(db, "SELECT day, networks, back, partial FROM usage_days ORDER BY day")).toEqual([
-      { day: "2031-03-08", networks: null, back: null, partial: 1 }, { day: "2031-03-09", networks: 0, back: 0, partial: 1 }]);
-    const b = await board(db, D("2031-03-10"), async () => { throw new Error("offline"); });
-    expect(b.first).toBe("2031-03-08");
-    expect(b.days[1]).toMatchObject({ day: "2031-03-08", missing: false, uses: 0, networks: null });
-  });
-  it("a gap on an earlier day does not make a later day's zero unknown", async () => {
-    const db = sqlite();
-    await record(db, "2031-03-07", "script", "check_mcp", "ok", "gap");
-    await record(db, "2031-03-08", "bot", "check_mcp", "ok", null);
-    await rollup(db, D("2031-03-09"));
-    expect(rows(db, "SELECT networks, partial FROM usage_days WHERE day = '2031-03-08'")).toEqual([{ networks: 0, partial: 1 }]);
-  });
-  it("never writes a hash for a day already cleaned up", async () => {
-    const db = sqlite();
-    await rollup(db, D("2031-03-20"));
-    await record(db, "2031-03-10", "script", "check_mcp", "ok", await net("a"), D("2031-03-20")); // before purged_before
-    await record(db, "2031-03-19", "script", "check_mcp", "ok", await net("a"), D("2031-03-20"));
-    expect(rows(db, "SELECT day FROM usage_nets")).toEqual([{ day: "2031-03-19" }]);
-    expect(rows(db, "SELECT count(*) AS c FROM usage")).toEqual([{ c: 2 }]); // the calls still count
-  });
-  it("a write that fails is noted with the next one that goes through, and marks its day incomplete", async () => {
+  const days = (db: ReturnType<typeof sqlite>) => rows(db, "SELECT day, networks, back FROM usage_days ORDER BY day");
+  it("adds each call once, under the day it is written, in one step with its network", async () => {
     const db = sqlite(), n = await net("a");
-    await seed(db, "2031-03-01", "a"); await seed(db, "2031-03-08", "a");
-    await rollup(db, D("2031-03-09"));
-    db.down = true;
-    await record(db, "2031-03-08", "script", "check_mcp", "ok", n);
-    await record(db, "2031-03-08", "script", "check_mcp", "ok", n);
-    expect(_lost()).toEqual({ "2031-03-08": 2 });
+    await Promise.all(Array.from({ length: 50 }, () => record(db, "script", "check_mcp", "ok", n, D("2031-03-04"))));
+    await record(db, "script", "check_mcp", "ok", n, D("2031-03-05", "00:00:01"));
+    expect(rows(db, "SELECT day, n FROM usage ORDER BY day")).toEqual([{ day: "2031-03-04", n: 50 }, { day: "2031-03-05", n: 1 }]);
+    expect(rows(db, "SELECT day FROM usage_nets ORDER BY day")).toEqual([{ day: "2031-03-04" }, { day: "2031-03-05" }]);
+    expect(rows(db, "SELECT day, rows FROM usage_budget ORDER BY day")).toEqual([{ day: "2031-03-04", rows: 300 }, { day: "2031-03-05", rows: 6 }]);
+  });
+  it("a write that fails is simply not counted, and never throws", async () => {
+    const db = sqlite(); db.down = true;
+    await expect(record(db, "script", "check_mcp", "ok", await net("a"), D("2031-03-04"))).resolves.toBeUndefined();
     db.down = false;
-    await record(db, "2031-03-09", "script", "check_mcp", "ok", n);
-    expect(_lost()).toEqual({});
-    expect(rows(db, "SELECT day, lost FROM usage_gaps")).toEqual([{ day: "2031-03-08", lost: 2 }]);
-    expect(rows(db, "SELECT partial FROM usage_days WHERE day = '2031-03-08'")).toEqual([{ partial: 1 }]);
+    expect(rows(db, "SELECT * FROM usage")).toEqual([]);
   });
-  it("a connection alone counts no network and no missing one", async () => {
+  it("stops writing once the day's budget is used up, and starts again the next day", async () => {
     const db = sqlite();
-    await record(db, "2031-03-04", "mcp", "mcp_initialize", "ok", "gap");
-    await record(db, "2031-03-04", "mcp", "mcp_initialize", "ok", await net("a"));
-    expect([rows(db, "SELECT * FROM usage_gaps"), rows(db, "SELECT * FROM usage_nets")]).toEqual([[], []]);
+    db.raw.exec(`INSERT INTO usage_budget VALUES ('2031-03-04', ${ROWS_MAX})`);
+    await record(db, "script", "check_mcp", "ok", await net("a"), D("2031-03-04"));
+    expect([rows(db, "SELECT * FROM usage"), rows(db, "SELECT * FROM usage_nets")]).toEqual([[], []]);
+    expect(rows(db, "SELECT rows FROM usage_budget")).toEqual([{ rows: ROWS_MAX }]); // the budget line stops too
+    await record(db, "script", "check_mcp", "ok", await net("a"), D("2031-03-05"));
+    expect(rows(db, "SELECT day FROM usage")).toEqual([{ day: "2031-03-05" }]);
   });
-  const seed = async (db: ReturnType<typeof sqlite>, day: string, ...ips: string[]) => {
-    await record(db, day, "bot", "check_mcp", "ok", null);
-    for (const ip of ips) await record(db, day, "script", "check_mcp", "ok", await net(ip));
-  };
-  it("works out each finished day once, with the networks that came back within 7 days", async () => {
+  it("keeps networks only for real use, not for a bare connection or a crawler", async () => {
+    const db = sqlite(), at = D("2031-03-04");
+    await record(db, "bot", "check_mcp", "ok", await netOf(SECRET, "a", "bot"), at);
+    await record(db, "mcp", "mcp_initialize", "ok", await netOf(SECRET, "a", "mcp"), at);
+    expect(await netOf(SECRET, "a", "bot")).toBeNull();
+    expect(rows(db, "SELECT * FROM usage_nets")).toEqual([]);
+    expect(rows(db, "SELECT count(*) AS c FROM usage")).toEqual([{ c: 2 }]);
+  });
+  it("pauses new network records while records older than 9 days are still there", async () => {
     const db = sqlite();
-    await seed(db, "2031-03-01", "a"); await seed(db, "2031-03-05", "a", "b"); await seed(db, "2031-03-08", "a", "b", "c");
+    db.raw.exec("INSERT INTO usage_nets VALUES ('2031-03-01', 'k', 'old')");
+    await record(db, "script", "check_mcp", "ok", await net("a"), D("2031-03-10")); // 9 days: still fine
+    await record(db, "script", "check_mcp", "ok", await net("b"), D("2031-03-11")); // 10 days: paused
+    expect(rows(db, "SELECT day FROM usage_nets ORDER BY day")).toEqual([{ day: "2031-03-01" }, { day: "2031-03-10" }]);
+    expect(rows(db, "SELECT day, n FROM usage ORDER BY day")).toEqual([{ day: "2031-03-10", n: 1 }, { day: "2031-03-11", n: 1 }]); // calls still counted
+  });
+  it("keeps each day's networks and returns in the 7 days after, then clears records older than 8 days, in one step", async () => {
+    const db = sqlite();
+    for (const [day, ips] of [["2031-03-01", ["a", "b", "c", "d"]], ["2031-03-03", ["a"]], ["2031-03-08", ["b"]], ["2031-03-09", ["c"]], ["2031-03-02", ["a"]]] as const)
+      for (const ip of ips) await record(db, "script", "check_mcp", "ok", await net(ip), D(day));
+    await rollup(db, D("2031-03-09", "00:07:00")); // the 1st: its 7 days after (2nd to 8th) have ended
+    expect(days(db)).toEqual([{ day: "2031-03-01", networks: 4, back: 2 }]); // a and b came back; c only on the 9th
+    expect(rows(db, "SELECT min(day) AS d FROM usage_nets")).toEqual([{ d: "2031-03-01" }]); // 8 days old: not cleared yet
+    await rollup(db, D("2031-03-10", "00:07:00"));
+    expect(days(db)).toEqual([{ day: "2031-03-01", networks: 4, back: 2 }, { day: "2031-03-02", networks: 1, back: 1 }]);
+    expect(rows(db, "SELECT min(day) AS d FROM usage_nets")).toEqual([{ d: "2031-03-02" }]);
+    await rollup(db, D("2031-03-10", "01:07:00")); // every hour: nothing worked out twice
+    expect(days(db)).toHaveLength(2);
+    expect(JSON.stringify(days(db))).not.toMatch(/[0-9a-f]{16}/); // kept without any hash
+  });
+  it("a failed hour changes nothing, and the next hour catches up", async () => {
+    const db = sqlite();
+    await record(db, "script", "check_mcp", "ok", await net("a"), D("2031-03-01"));
+    db.down = true;
+    await expect(rollup(db, D("2031-03-10"))).rejects.toThrow();
+    db.down = false;
+    expect(days(db)).toEqual([]);
+    await rollup(db, D("2031-03-10", "01:07:00"));
+    expect(days(db)).toEqual([{ day: "2031-03-01", networks: 1, back: 0 }]);
+    expect(rows(db, "SELECT * FROM usage_nets")).toEqual([]);
+  });
+  it("a network seen with another key is not taken for the same one", async () => {
+    const db = sqlite();
+    await record(db, "script", "check_mcp", "ok", await net("a"), D("2031-03-01"));
+    await record(db, "script", "check_mcp", "ok", await netOf("t".repeat(40), "a", "script"), D("2031-03-02"));
     await rollup(db, D("2031-03-09"));
-    const days = rows(db, "SELECT day, networks, back, partial FROM usage_days ORDER BY day");
-    expect(days.find((d) => d.day === "2031-03-05")).toEqual({ day: "2031-03-05", networks: 2, back: 1, partial: 1 }); // 7 days before reach past the first day
-    expect(days.find((d) => d.day === "2031-03-08")).toEqual({ day: "2031-03-08", networks: 3, back: 2, partial: 0 });
-    expect(days.some((d) => d.day === "2031-03-09")).toBe(false); // today is not finished
-    expect(days.some((d) => d.day < "2031-03-02")).toBe(false); // past the last week: never worked out from what is left
-    await seed(db, "2031-03-08", "a"); // a late call from a network already counted: nothing changes
-    expect(rows(db, "SELECT networks, partial FROM usage_days WHERE day = '2031-03-08'")).toEqual([{ networks: 3, partial: 0 }]);
-    await seed(db, "2031-03-08", "d"); // a late call from a new network
-    await rollup(db, D("2031-03-09"));
-    expect(rows(db, "SELECT networks, partial FROM usage_days WHERE day = '2031-03-08'")).toEqual([{ networks: 3, partial: 1 }]); // kept, marked incomplete
-  });
-  it("a day on which no network could be told apart has no network count, not 0", async () => {
-    const db = sqlite();
-    for (let i = 0; i < 3; i++) await record(db, "2031-03-08", "script", "check_mcp", "ok", "gap");
-    await rollup(db, D("2031-03-09"));
-    expect(rows(db, "SELECT networks, back, partial FROM usage_days")).toEqual([{ networks: null, back: null, partial: 1 }]);
-  });
-  it("after a failed hour, a day whose week was already cleaned up is incomplete", async () => {
-    const db = sqlite();
-    await seed(db, "2031-03-01", "a"); await seed(db, "2031-03-08", "a");
-    const broken = { ...db, prepare: (sql: string) => (sql.includes("INSERT OR IGNORE INTO usage_days") ? { bind: () => { throw new Error("x"); } } as never : db.prepare(sql)) };
-    await expect(rollup(broken, D("2031-03-09"))).rejects.toThrow(); // 00:07 fails, the 1st is cleaned up all the same
-    await rollup(db, Date.parse("2031-03-09T01:07:00Z"));
-    expect(rows(db, "SELECT networks, back, partial FROM usage_days WHERE day = '2031-03-08'")).toEqual([{ networks: 1, back: 0, partial: 1 }]);
-    expect(rows(db, "SELECT v FROM usage_meta")).toEqual([{ v: "2031-03-02" }]);
-  });
-  it("deletes a day's network hashes once the day is 8 days old, even when working out a day fails", async () => {
-    const db = sqlite();
-    for (const d of ["2031-03-01", "2031-03-02", "2031-03-03"]) await seed(db, d, "a");
-    await rollup(db, D(`2031-03-${String(1 + KEEP_DAYS).padStart(2, "0")}`));
-    expect(rows(db, "SELECT DISTINCT day FROM usage_nets ORDER BY day")).toEqual([{ day: "2031-03-02" }, { day: "2031-03-03" }]);
-    const broken = { ...db, prepare: (sql: string) => (sql.includes("INSERT OR IGNORE INTO usage_days") ? { bind: () => { throw new Error("x"); } } as never : db.prepare(sql)) };
-    await expect(rollup(broken, D("2031-03-10"))).rejects.toThrow();
-    expect(rows(db, "SELECT DISTINCT day FROM usage_nets")).toEqual([{ day: "2031-03-03" }]);
-    expect(rows(db, "SELECT count(*) AS c FROM usage")).toEqual([{ c: 6 }]); // counts stay
-    const b = await board(db, D("2031-03-20"), async () => { throw new Error("offline"); });
-    expect(b.stale_hashes).toBe("2031-03-03"); // the page says when old hashes were not deleted in time
-  });
-  it("a day with a network that could not be hashed, or a key change in its week, is incomplete", async () => {
-    const db = sqlite();
-    await seed(db, "2031-03-01", "a");
-    for (let d = 2; d <= 8; d++) await seed(db, `2031-03-0${d}`, "a");
-    await record(db, "2031-03-08", "script", "check_mcp", "ok", "gap");
-    await record(db, "2031-03-07", "script", "check_mcp", "ok", await netOf("t".repeat(40), "a", "script"));
-    await rollup(db, D("2031-03-09"));
-    expect(rows(db, "SELECT partial FROM usage_days WHERE day = '2031-03-08'")).toEqual([{ partial: 1 }]);
+    expect(days(db)).toEqual([{ day: "2031-03-01", networks: 1, back: 0 }]);
   });
 });
 
 describe("private page", () => {
   afterEach(() => { vi.useRealTimers(); });
   const noFetch = async () => { throw new Error("offline"); };
-  it("opens only with the configured key", async () => {
+  const data = (key?: string, q = "") => new Request(`https://w.example/stats/data${q}`, { headers: key ? { authorization: `Bearer ${key}` } : {} });
+  it("gives the numbers only for the configured key, sent in a header", async () => {
     expect(await allowed({ STATS_KEY_SHA256: HASH }, KEY)).toBe(true);
     expect(await allowed({ STATS_KEY_SHA256: HASH.toUpperCase() }, KEY)).toBe(true);
     expect(await allowed({ STATS_KEY_SHA256: HASH }, KEY + "x")).toBe(false);
@@ -321,112 +240,127 @@ describe("private page", () => {
     vi.stubGlobal("fetch", noFetch);
     const w = await import("../src/worker.js");
     const env = { OUTCOMES: sqlite(), STATS_KEY_SHA256: HASH };
-    expect((await w.handle(new Request(`https://w.example/stats/${KEY}`), env as never)).status).toBe(200);
-    for (const p of ["/stats/wrong-key-wrong-key-wrong-key", "/stats/", `/stats/${KEY}%00`, "/stats/%E0%A4%A"]) {
-      const r = await w.handle(new Request("https://w.example" + p), env as never);
-      expect(r.status).toBe(404);
-      expect(await r.text()).not.toMatch(/使用情况|How Synthfide is used/);
+    const ok = await w.handle(data(KEY), env as never);
+    expect(ok.status).toBe(200);
+    expect(await ok.text()).toContain("只有你能打开这个页面");
+    for (const r of [data(), data("wrong-key-wrong-key-wrong-key"), new Request(`https://w.example/stats/${KEY}`), new Request(`https://w.example/stats/data?key=${KEY}`),
+      new Request("https://w.example/stats/data", { method: "POST", headers: { authorization: `Bearer ${KEY}` } }), new Request("https://w.example/stats/%E0%A4%A")]) {
+      const res = await w.handle(r, env as never);
+      expect(res.status).toBe(404);
+      expect(await res.text()).not.toMatch(/只有你能打开|Only you can open/);
     }
     vi.stubGlobal("fetch", fixtures);
   });
+  it("the page itself holds no numbers and no key, and its script reads the key after # and sends it in a header", async () => {
+    const env = { OUTCOMES: sqlite(), STATS_KEY_SHA256: HASH };
+    for (const lang of [null, "en"]) {
+      const r = await stats(new Request("https://w.example/stats"), env, "/stats", lang);
+      const t = await r.text();
+      expect(r.headers.get("cache-control")).toBe("no-store, private");
+      expect(r.headers.get("x-robots-tag")).toContain("noindex");
+      expect(r.headers.get("content-security-policy")).toContain("script-src 'self'");
+      expect(t).toContain('<script src="/stats/app.js">');
+      expect(t).toContain(lang ? "How Synthfide is used" : "使用情况");
+      expect(t).not.toMatch(/至少|at least/);
+    }
+    const js = await (await stats(new Request("https://w.example/stats/app.js"), env, "/stats/app.js", null)).text();
+    expect(js).toContain("location.hash");
+    expect(js).toContain('authorization:"Bearer "+k');
+    expect(js).toContain('credentials:"omit"');
+  });
   it("reads the numbers from the database, by calendar day", async () => {
-    const db = sqlite(), n = await netOf(SECRET, "a", "agent:claude");
-    await record(db, "2026-12-18", "agent:claude", "check_mcp", "ok", n);
-    await record(db, "2026-12-18", "agent:claude", "check_mcp", "not_found", n);
-    await record(db, "2026-12-18", "agent:cursor", "mcp_initialize", "ok", null);
-    await record(db, "2026-12-18", "bot", "check_mcp", "ok", null);
-    await record(db, "2026-12-11", "script", "check_mcp", "ok", null); // 8 days before today: not in the last 7 days
-    db.raw.exec("INSERT INTO usage_days VALUES ('2026-12-18', 17, 5, 0, 'x')");
+    const db = sqlite(), n = await netOf(SECRET, "a", "agent:claude"), at = Date.parse("2026-12-18T05:00:00Z");
+    await record(db, "agent:claude", "check_mcp", "ok", n, at);
+    await record(db, "agent:claude", "check_mcp", "not_found", n, at);
+    await record(db, "agent:cursor", "mcp_initialize", "ok", null, at);
+    await record(db, "bot", "check_mcp", "ok", null, at);
+    await record(db, "script", "check_mcp", "ok", null, Date.parse("2026-12-11T05:00:00Z")); // 8 days before today: not in the last 7 days
+    db.raw.exec("INSERT INTO usage_days VALUES ('2026-12-10', 17, 5, 'x')");
     db.raw.exec("INSERT INTO outcomes (ticket_id, subject, source, outcome, evidence, created) VALUES ('t', 's', 'x', 'worked', 'e', '2026-12-18T05:00:00Z')");
     const b = await board(db, Date.parse("2026-12-19T06:00:00Z"), async (u) => (u.includes("npmjs") ? { downloads: 42 } : { stargazers_count: 7 }));
-    expect(b.days[0]).toMatchObject({ day: "2026-12-18", uses: 2, found: 1, looked: 2, connects: 1, networks: 17, returning: 5, partial: false, reports: 1,
+    expect(b.days[0]).toMatchObject({ day: "2026-12-18", uses: 2, found: 1, looked: 2, connects: 1, networks: 1, reports: 1,
       agents: { claude: 2 }, connect_agents: { cursor: 1 }, by_kind: { agent: 2, bot: 1 } });
     expect(b.days[1]).toMatchObject({ day: "2026-12-17", missing: false, uses: 0 }); // counting had begun: a real 0
     expect(b.days[7]).toMatchObject({ day: "2026-12-11", uses: 1 });
-    expect(b.days[8]).toEqual({ day: "2026-12-10", missing: true }); // before counting began
-    expect(b).toMatchObject({ npm_week: 42, github_stars: 7, claimed: 0, early_held: 0, reports: true });
-    const t = render(b, true, KEY);
-    expect(t).toContain("2026-12-12 到 2026-12-18");
-    expect(t).not.toContain("（7 天中有 1 天有数据）".replace("1", "2")); // the 11th is outside the week
+    expect(b.days[8]).toEqual({ day: "2026-12-10", missing: true, networks: 17, returning: 5 }); // before counting began
+    expect(b).toMatchObject({ npm_week: 42, github_stars: 7, claimed: 0, early_held: 0, reports: true, nets: true, usage: true });
+    const t = render(b, true);
+    expect(t).toContain("截至 2026-12-18");
+    expect(t).toContain("2026-12-10 的网络里，之后 7 天又用过的比例");
+    expect(t).toMatch(/<div class="v">29%<\/div><div class="l">7 天网络回访率/);
+    expect(t).toMatch(/<div class="v">至少 2<\/div><div class="l">昨天智能体和工具的调用/);
   });
-  it("keeps what was read when the counts cannot be read, and says so", async () => {
+  it("each part is read on its own: one that fails says so and leaves the others", async () => {
     const db = sqlite();
     db.raw.exec("INSERT INTO outcomes (ticket_id, subject, source, outcome, evidence, created) VALUES ('t', 's', 'x', 'worked', 'e', '2026-12-18T05:00:00Z')");
+    db.raw.exec("INSERT INTO usage_days VALUES ('2026-12-10', 100, 20, 'x')");
     const real = db.prepare.bind(db);
-    const half = { ...db, prepare: (sql: string) => (sql.includes("FROM usage") && !sql.includes("usage_") ? { bind: () => ({ first: async () => { throw new Error("x"); }, all: async () => { throw new Error("x"); } }) } as never : real(sql)) };
-    const b = await board(half, Date.parse("2026-12-19T06:00:00Z"), async () => ({ downloads: 9 }));
-    expect(b.usage).toBe(false);
-    expect(b.npm_week).toBe(9);
-    expect(b.days[0].reports).toBe(1);
-    const t = render(b, true, KEY);
+    const failing = (bad: RegExp) => ({ ...db, prepare: (sql: string) => (bad.test(sql) ? { bind: () => ({ all: async () => { throw new Error("x"); } }) } as never : real(sql)) });
+    const b = await board(failing(/FROM usage WHERE|FROM usage$/), Date.parse("2026-12-19T06:00:00Z"), async () => ({ downloads: 9 }));
+    expect([b.usage, b.nets, b.npm_week, b.days[0].reports]).toEqual([false, true, 9, 1]);
+    const t = render(b, true);
     expect(t).toContain("使用次数暂时读不到");
     expect(t).not.toContain("还没有数字");
-    expect(t).toMatch(/暂时读不到<\/td>(<td>[^<]*<\/td>){4}<td>1<\/td><\/tr>/); // that day's reports still show
-  });
-  it("shows the worked-out networks also when the counts cannot be read", async () => {
-    const t = render(page([{ day: "2026-12-18", missing: true, networks: 100, returning: 20 }], { usage: false }), true, KEY);
-    expect(t).toMatch(/<div class="v">100<\/div><div class="l">昨天在用的网络/);
     expect(t).toContain("20%");
+    const c = await board(failing(/usage_days/), Date.parse("2026-12-19T06:00:00Z"), noFetch);
+    expect([c.usage, c.nets]).toEqual([true, false]);
+    expect(render(c, true)).toContain("网络数暂时读不到");
   });
-  it("warns an hour after midnight when old network hashes were not deleted", async () => {
+  it("warns an hour after midnight when old network records were not cleared", async () => {
     const db = sqlite();
-    db.raw.exec("INSERT INTO usage_nets VALUES ('2031-03-02', 'k', 'h')");
+    db.raw.exec("INSERT INTO usage_nets VALUES ('2031-03-01', 'k', 'h')");
     const at = (iso: string) => board(db, Date.parse(iso), async () => { throw new Error("offline"); });
+    expect((await at("2031-03-09T23:00:00Z")).stale_hashes).toBeUndefined(); // 8 days old: kept until the 10th
     expect((await at("2031-03-10T00:30:00Z")).stale_hashes).toBeUndefined(); // the 00:07 run may still be going
-    expect((await at("2031-03-10T01:00:00Z")).stale_hashes).toBe("2031-03-02");
-    expect((await at("2031-03-09T23:00:00Z")).stale_hashes).toBeUndefined();
+    expect((await at("2031-03-10T01:00:00Z")).stale_hashes).toBe("2031-03-01");
+    expect(render(await at("2031-03-10T01:00:00Z"), true)).toContain("每小时的清理晚了");
   });
   it("leaves out what cannot be read, never shows it as zero", async () => {
     const db = sqlite(); db.down = true;
     const b = await board(db, Date.parse("2026-12-19T06:00:00Z"), noFetch);
-    expect(b.reports).toBeUndefined();
-    expect(b.npm_week).toBeUndefined();
-    expect(b.claimed).toBeUndefined();
+    expect([b.reports, b.npm_week, b.claimed, b.usage, b.nets]).toEqual([undefined, undefined, undefined, false, false]);
     expect(b.days.every((r) => r.missing)).toBe(true);
   });
   const page = (days: Row[], extra: Partial<Board> = {}): Board => {
     const all: Row[] = [];
     for (let i = 1; i <= 30; i++) { const day = new Date(Date.parse("2026-12-19") - i * 86400_000).toISOString().slice(0, 10); all.push(days.find((d) => d.day === day) ?? { day, missing: true }); }
-    return { today: "2026-12-19", days: all, ...extra };
+    return { today: "2026-12-19", days: all, usage: true, nets: true, first: "2026-12-01", ...extra };
   };
-  it("shows the numbers in Chinese or English, never caches, never indexes", async () => {
-    vi.stubGlobal("fetch", noFetch);
-    const zh = await dashboard({ OUTCOMES: sqlite(), STATS_KEY_SHA256: HASH }, KEY, null);
-    expect(zh.headers.get("cache-control")).toBe("no-store");
-    expect(zh.headers.get("x-robots-tag")).toContain("noindex");
-    vi.stubGlobal("fetch", fixtures);
-    const b = page([{ day: "2026-12-18", uses: 120, by_kind: { agent: 70, script: 50, bot: 900 }, agents: { claude: 60, cursor: 10 }, connects: 12, found: 90, looked: 100, networks: 17, returning: 5, reports: 2 }],
+  it("shows the numbers in Chinese or English: counts as lower bounds, shares from what was recorded", () => {
+    const b = page([{ day: "2026-12-18", uses: 120, by_kind: { agent: 70, script: 50, bot: 900, other: 3 }, agents: { claude: 60, cursor: 10 }, connects: 12, found: 90, looked: 100, networks: 17, reports: 2 }],
       { npm_week: 42, claimed: 3, early_held: 3, reports: true });
-    const t = render(b, true, KEY);
-    for (const s of ["昨天真实使用", "120", "90%", "17", "爬虫和目录网站的自动检查", "Claude", "还没开始记录", "42", "3 / 500"]) expect(t).toContain(s);
-    const en = render(b, false, KEY);
-    expect(en).toContain("Real uses yesterday");
-    expect(en).not.toContain("昨天真实使用");
+    const t = render(b, true);
+    for (const s of ["昨天智能体和工具的调用", "至少 120", "90%", "至少 17", "爬虫和目录网站的自动检查", "无法判断", "Claude", "42", "3 / 500", "按已记录的数据计算", "尝试从在线数据库清理超过 8 个自然日"]) expect(t).toContain(s);
+    expect(t).not.toContain("至少 90%");
+    const en = render(b, false);
+    for (const s of ["Uses by agents and tools, yesterday", "at least 120", "Cannot tell", "try to clear network records older than 8 calendar days"]) expect(en).toContain(s);
+    expect(en).not.toContain("昨天");
   });
   it("shows names from the data as text, never as markup", () => {
-    const t = render(page([{ day: "2026-12-18", uses: 1, agents: { "<img src=x onerror=alert(1)>": 1 }, by_kind: { "<b>x</b>": 1 } }]), true, KEY);
+    const t = render(page([{ day: "2026-12-18", uses: 1, agents: { "<img src=x onerror=alert(1)>": 1 }, by_kind: { "<b>x</b>": 1 } }]), true);
     expect(t).not.toContain("<img");
     expect(t).not.toContain("<b>x");
   });
   it("yesterday without data says so, and never shows an older day as yesterday", () => {
-    const t = render(page([{ day: "2026-12-17", uses: 120, networks: 10, returning: 4, found: 1, looked: 1 }]), true, KEY);
-    const tiles = t.slice(0, t.indexOf("近 7 天谁在用"));
-    expect(tiles).toContain("没有数据");
+    const t = render(page([{ day: "2026-12-17", uses: 120, networks: 10, found: 1, looked: 1 }]), true);
+    const tiles = t.slice(0, t.indexOf("近 7 天谁在调用"));
+    expect(tiles).toContain("暂无数据");
     expect(tiles).not.toContain("120");
     expect(t).toContain("（7 天中有 1 天有数据）");
   });
-  it("shows the share that came back, and an unknown as unknown", () => {
-    const t = render(page([{ day: "2026-12-18", uses: 5, networks: 20, returning: 5, partial: true }]), true, KEY);
-    expect(t).toContain("25%");
-    expect(t).toContain("（不完整）");
-    const tiles = t.slice(0, t.indexOf("近 7 天谁在用"));
-    expect(tiles).toMatch(/<div class="v">—<\/div><div class="l">近 7 天使用回报/); // reports that could not be read are not 0
-    const n = render(page([{ day: "2026-12-18", uses: 5 }], { reports: true }), true, KEY);
-    expect(n).toMatch(/<div class="v">—<\/div><div class="l">昨天在用的网络/); // not worked out yet
-    expect(n).toMatch(/<div class="v">0<\/div><div class="l">近 7 天使用回报/);
+  it("a share with nothing to divide by says no data; reports that could not be read are not 0", () => {
+    const t = render(page([{ day: "2026-12-18", uses: 5, found: 0, looked: 0, networks: 0 }]), true);
+    const tiles = t.slice(0, t.indexOf("近 7 天谁在调用"));
+    expect(tiles).toMatch(/<div class="v">暂无数据<\/div><div class="l">查到了的比例/);
+    expect(tiles).toMatch(/<div class="v">暂无数据<\/div><div class="l">7 天网络回访率/);
+    expect(tiles).toMatch(/<div class="v">—<\/div><div class="l">近 7 天使用回报/);
+    expect(render(page([{ day: "2026-12-18", uses: 5 }], { reports: true }), true)).toMatch(/<div class="v">至少 0<\/div><div class="l">近 7 天使用回报/);
+  });
+  it("a day that used up its records says so", () => {
+    expect(render(page([{ day: "2026-12-18", uses: 5, full: true }]), true)).toContain("至少 5（达到记录上限）");
   });
   it("says plainly when there is nothing yet", () => {
-    expect(render(page([], { usage: true, first: null }), true, KEY)).toContain("还没有数字");
+    expect(render(page([], { usage: true, first: null }), true)).toContain("还没有数字");
   });
 });
 
@@ -463,7 +397,7 @@ describe("hourly run", () => {
     const w = await import("../src/worker.js");
     expect(readFileSync(new URL("../worker/wrangler.toml", import.meta.url), "utf8")).toContain(`"${w.USAGE_CRON}"`);
     const db = sqlite();
-    db.raw.exec("INSERT INTO usage_nets VALUES ('2001-01-01', 'k', 'h')");
+    db.raw.exec("INSERT INTO usage_nets VALUES ('2001-01-01', 'k', 'h')"); // long past: worked out, then cleared
     await w.scheduled({ OUTCOMES: db } as never, "23 * * * *");
     expect(rows(db, "SELECT count(*) AS c FROM usage_nets")).toEqual([{ c: 1 }]);
     await w.scheduled({ OUTCOMES: db } as never, w.USAGE_CRON);

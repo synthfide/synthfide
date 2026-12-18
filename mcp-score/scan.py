@@ -462,10 +462,8 @@ def pypi_signals(name, version):
         for c in info.get("classifiers") or []:
             if c.startswith("License ::"):
                 lic = c.split("::")[-1].strip()
-    files = rel.get(version) if version in rel else None
-    kinds = sorted({f.get("packagetype") for f in files if isinstance(f, dict) and isinstance(f.get("packagetype"), str)}) if isinstance(files, list) else None
     return {"exists": True, "version_found": version in rel, "versions": len(rel), "license": lic,
-            "repository": urls, "last_release": last, "dists": kinds}
+            "repository": urls, "last_release": last}
 
 
 def ghcr_signals(ident):

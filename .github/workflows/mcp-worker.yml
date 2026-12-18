@@ -166,9 +166,10 @@ jobs:
             code=$(curl -s -A synthfide-deploy-check -o /dev/null -w '%{http_code}' "$URL/delegation?principal=127.0.0.1&agent=https%3A%2F%2Fexample.com%2Fcard")
             [ "$code" = 400 ] || { echo "a delegation query for an IP address answered $code"; exit 1; }
           fi
-          # the private usage page opens with its key only
-          code=$(curl -s -A synthfide-deploy-check -o /dev/null -w '%{http_code}' "$URL/stats/not-the-key-0123456789abcdef")
+          # the private usage page gives its numbers for its key only
+          code=$(curl -s -A synthfide-deploy-check -o /dev/null -w '%{http_code}' -H 'authorization: Bearer not-the-key-0123456789abcdef' "$URL/stats/data")
           [ "$code" = 404 ] || { echo "the usage page answered $code without its key"; exit 1; }
+          curl -s -A synthfide-deploy-check -D - -o /dev/null "$URL/stats" | grep -qi '^cache-control: no-store' || { echo "the usage page may be cached"; exit 1; }
           echo "Remote MCP endpoint: $URL/mcp" >> "$GITHUB_STEP_SUMMARY"
       - name: Not deployed
         if: env.HAS_CF != 'true'

@@ -144,7 +144,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: python mcp-score/outcomes.py prune
-      - name: Delete the private usage page's network hashes once a day is 8 days old (beside the endpoint's hourly clean-up)
+      - name: Clear the private usage page's network records older than 9 days (one day behind the endpoint's hourly clean-up)
         if: env.QUICK != 'true' && env.DRY != 'true'
         continue-on-error: true
         env:

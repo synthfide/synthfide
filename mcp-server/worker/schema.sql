@@ -110,15 +110,10 @@ CREATE TABLE IF NOT EXISTS delegation_budget (day TEXT NOT NULL, kind TEXT NOT N
 -- Private usage page (usage.ts, stats.ts). Calls per UTC day, kind of client, tool and outcome; no query text or address.
 CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, client TEXT NOT NULL, tool TEXT NOT NULL, outcome TEXT NOT NULL, n INTEGER NOT NULL,
   PRIMARY KEY (day, client, tool, outcome));
--- keyed hashes of the networks that made a counted call each day (kid: which key made them). The hourly run deletes a
--- day's rows once the day is 8 days old.
+-- keyed hashes of the networks that made a counted call each day (kid: which key made them). The hourly run clears
+-- rows older than 8 days.
 CREATE TABLE IF NOT EXISTS usage_nets (day TEXT NOT NULL, kid TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (day, kid, hash));
--- per day: counted calls whose network could not be hashed (nets), and counted calls whose write failed, noted later (lost)
-CREATE TABLE IF NOT EXISTS usage_gaps (day TEXT PRIMARY KEY, nets INTEGER NOT NULL DEFAULT 0, lost INTEGER NOT NULL DEFAULT 0);
--- a finished day's networks and returning networks, worked out once by the hourly run and never recounted (NULL: no
--- network could be told apart that day). partial is set when the day's numbers may be short, also by a later write.
-CREATE TABLE IF NOT EXISTS usage_days (day TEXT PRIMARY KEY, networks INTEGER, back INTEGER, partial INTEGER NOT NULL, at TEXT NOT NULL);
--- purged_before: network hashes of days before this day have been deleted
-CREATE TABLE IF NOT EXISTS usage_meta (k TEXT PRIMARY KEY, v TEXT NOT NULL);
--- rows the usage page wrote on each UTC day (by the day they were written): writes stop at usage.ts ROWS_MAX
+-- a day's networks and how many came back in the 7 days after, kept by the hourly run before the hashes are cleared
+CREATE TABLE IF NOT EXISTS usage_days (day TEXT PRIMARY KEY, networks INTEGER NOT NULL, back INTEGER NOT NULL, at TEXT NOT NULL);
+-- rows the usage page wrote on each UTC day: writes stop at usage.ts ROWS_MAX
 CREATE TABLE IF NOT EXISTS usage_budget (day TEXT PRIMARY KEY, rows INTEGER NOT NULL);

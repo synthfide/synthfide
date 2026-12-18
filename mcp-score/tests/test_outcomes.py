@@ -319,7 +319,7 @@ if __name__ == "__main__":
 class UsagePrune(unittest.TestCase):
     """The second clean-up of the private usage page's network hashes, on the real schema."""
 
-    def test_deletes_days_8_days_old_and_says_how_many_were_left(self):
+    def test_clears_records_older_than_9_days_in_one_statement_and_says_how_many(self):
         import sqlite3
         from datetime import datetime, timezone
         con = sqlite3.connect(":memory:")
@@ -331,8 +331,7 @@ class UsagePrune(unittest.TestCase):
                 cur = con.execute(sql, p)
                 cols = [c[0] for c in cur.description or []]
                 return [dict(zip(cols, r)) for r in cur.fetchall()]
-        now = datetime(2031, 3, 10, 6, tzinfo=timezone.utc)
-        self.assertEqual(O.usage_prune(DB(), now), 2)
-        self.assertEqual(con.execute("SELECT day FROM usage_nets").fetchall(), [("2031-03-03",)])
-        self.assertEqual(con.execute("SELECT v FROM usage_meta").fetchall(), [("2031-03-03",)])
+        now = datetime(2031, 3, 11, 6, tzinfo=timezone.utc)  # 9 days before: 03-02, kept; older ones cleared
+        self.assertEqual(O.usage_prune(DB(), now), 1)
+        self.assertEqual(con.execute("SELECT day FROM usage_nets ORDER BY day").fetchall(), [("2031-03-02",), ("2031-03-03",)])
         self.assertEqual(O.usage_prune(DB(), now), 0)

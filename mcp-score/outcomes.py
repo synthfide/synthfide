@@ -242,16 +242,11 @@ def prune(db, now=None):
 
 
 def usage_prune(db, now=None):
-    """A second clean-up of the private usage page's network hashes, beside the endpoint's hourly one
-    (mcp-server/src/usage.ts purge): deletes every day's hashes once the day is 8 days old. Returns how many rows
-    were still there (0 when the hourly clean-up is on time)."""
-    today = (now or datetime.now(timezone.utc)).date()
-    cut = (today - timedelta(days=7)).isoformat()
-    n = int(db.query("SELECT count(*) AS n FROM usage_nets WHERE day < ?1", cut)[0]["n"])
-    db.query("DELETE FROM usage_nets WHERE day < ?1", cut)
-    db.query("INSERT INTO usage_meta (k, v) VALUES ('purged_before', ?1) ON CONFLICT(k) DO UPDATE SET v = max(v, excluded.v)", cut)
-    return n
-
+    """A second, daily clean-up of the private usage page's network records, one day behind the endpoint's hourly one
+    (mcp-server/src/usage.ts rollup), in one statement: clears records older than 9 days. Returns how many it cleared
+    (0 when the hourly clean-up is on time)."""
+    cut = ((now or datetime.now(timezone.utc)).date() - timedelta(days=9)).isoformat()
+    return len(db.query("DELETE FROM usage_nets WHERE day < ?1 RETURNING day", cut) or [])
 
 if __name__ == "__main__":
     a = sys.argv[1:]
@@ -269,6 +264,6 @@ if __name__ == "__main__":
         prune(D1(tok, acc))
     elif a and a[0] == "usage-prune":
         n = usage_prune(D1(tok, acc))
-        print(f"::warning::{n} network hashes were older than 8 days and were deleted now" if n else "network hashes: none older than 8 days")
+        print(f"::warning::{n} network records were older than 9 days and were cleared now: the hourly clean-up is late" if n else "network records: none older than 9 days")
     else:
         run(D1(tok, acc), a[0])

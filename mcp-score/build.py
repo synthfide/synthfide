@@ -304,16 +304,14 @@ def _event(e):
              "registry_status_changed": ("Registry status", "Registry 状态")}
     if t in names:
         return T(f"{names[t][0]}: {f} → {to}", f"{names[t][1]}：{f} → {to}")
-    via, vid = escape(str(e.get("via") or "")), escape(str(e.get("id") or ""))
-    if t == "osv_record_listed":
-        return T(f"{via}: OSV returned record {vid} (not the day before)", f"{via}：OSV 本次新返回记录 {vid}（前一天没有）")
-    if t == "osv_record_unlisted":
-        return T(f"{via}: OSV no longer returns record {vid} (reason not confirmed)", f"{via}：OSV 本次不再返回记录 {vid}（原因未确认）")
-    if t == "osv_fix_listed":
-        fx = escape(", ".join(str(x) for x in e.get("fixed_in") or []))
-        return T(f"{via}: the fix listed for {vid} changed ({fx})", f"{via}：{vid} 列出的修复版本有变化（{fx}）")
-    if t == "install_scripts_changed":
-        return T(f"{via}: install-script declaration changed", f"{via}：安装脚本声明有变化")
+    via, since = escape(str(e.get("via") or "")), escape(str(e.get("since") or ""))
+    if t == "osv_changed":
+        return T(f"{via}: OSV records for this version, {f} on {since} → {to} now", f"{via}：OSV 里这个版本的记录，{since} 是 {f} 条，现在是 {to} 条")
+    if t == "scripts_changed":
+        w = {"declared": ("declares install scripts", "声明了安装脚本"), "none_declared": ("declares none", "未声明安装脚本")}
+        fe, fz = w.get(e.get("from"), ("?", "?"))
+        te, tz = w.get(e.get("to"), ("?", "?"))
+        return T(f"{via}: install scripts, {fe} on {since} → {te} now", f"{via}：安装脚本，{since} 时{fz}，现在{tz}")
     return ""
 
 

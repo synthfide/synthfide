@@ -14,8 +14,8 @@ import { claimRoutes, deps as claimDeps, type ClaimEnv } from "./claimhttp.js";
 import { start as claimStart, verifyClaim } from "./claim.js";
 import { INTENTS, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
 import { classify, clientInfoName, sessionClient, sessionToken, type Client } from "./visits.js";
-import { netOf, record as recordUse, rollup, utcDay } from "./usage.js";
-import { dashboard } from "./stats.js";
+import { netOf, record as recordUse, rollup } from "./usage.js";
+import { stats } from "./stats.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
 type Env = { SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: Limiter; FEEDBACK_LIMITER?: Limiter; FEEDBACK?: Store;
@@ -94,10 +94,10 @@ export function flush(env: Env, ctx: Ctx | undefined, force = false): void {
 export const _signals = () => ({ batch, pending }); // for tests
 
 /** Records an answered call on the private usage page (usage.ts), after the answer is sent. */
-function use(env: Env, ctx: Ctx | undefined, day: string, client: Client, from: Origin): (tool: string, outcome: string) => void {
+function use(env: Env, ctx: Ctx | undefined, client: Client, from: Origin): (tool: string, outcome: string) => void {
   return (tool, outcome) => {
     if (!env.OUTCOMES || !ctx) return;
-    ctx.waitUntil(netOf(env.OUTCOME_SOURCE_SECRET, from.net, client).then((n) => recordUse(env.OUTCOMES as unknown as DB, day, client, tool, outcome, n)).catch(() => undefined));
+    ctx.waitUntil(netOf(env.OUTCOME_SOURCE_SECRET, from.net, client).then((n) => recordUse(env.OUTCOMES as unknown as DB, client, tool, outcome, n)).catch(() => undefined));
   };
 }
 
@@ -177,7 +177,6 @@ async function readCapped(req: Request, max: number): Promise<string | null> {
 async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> {
   let req = request;
   const from = originOf(request); // before /mcp rebuilds the request
-  const day = utcDay(); // a call is filed under the day it arrived
   const url = new URL(req.url), path = url.pathname.replace(/\/+$/, "") || "/";
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (env.LIMITER && path !== "/" && path !== "/health" && path !== "/claim/internal") { // the scan's own calls carry a key
@@ -185,7 +184,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     if (!ok) return new Response(JSON.stringify({ error: "too many requests; try again in a minute" }), { status: 429, headers: { "content-type": "application/json; charset=utf-8", "retry-after": "60", ...CORS } });
   }
   try {
-    if (path.startsWith("/stats/")) return await dashboard(env, path.slice("/stats/".length), url.searchParams.get("lang"));
+    if (path === "/stats" || path.startsWith("/stats/")) return await stats(req, env, path, url.searchParams.get("lang"));
     const claimed = await claimRoutes(req, env, path, url, (p) => ctx?.waitUntil(p));
     if (claimed) return claimed;
     if (path === "/feedback" || path === "/feedback/status") return await feedback(req, env, path, url);
@@ -204,7 +203,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
         if (info != null) client = classify(ua, true, info);
       }
       // Stateless: every request gets its own server and transport, so any isolate can answer any request.
-      const used = use(env, ctx, day, client, from);
+      const used = use(env, ctx, client, from);
       const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       const store = env.FEEDBACK;
       await createServer(scores(env), {
@@ -254,7 +253,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       const out = (await withTicket(res, serverSubject(res.structuredContent), ticketer(env), lang)).structuredContent;
       const st = out.status === "not_found" || out.status === "ambiguous" || out.status === "unscored" ? out.status : "ok";
       count({ tool: "http_check", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: st, ms: Date.now() - t0 });
-      use(env, ctx, day, classify(req.headers.get("user-agent"), false), from)("http_check", st);
+      use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_check", st);
       return json(out);
     }
     if (path === "/delegation") {
@@ -271,7 +270,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       const t0 = Date.now();
       const hits = await s.searchWords(q, limit).catch(async (e) => { if (!(e instanceof NotFound)) throw e; return (await s.search(q, limit)).map((h) => ({ name: h.name, score: h.score ?? null })); });
       count({ tool: "http_search", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: hits.length ? "ok" : "not_found", ms: Date.now() - t0 });
-      use(env, ctx, day, classify(req.headers.get("user-agent"), false), from)("http_search", hits.length ? "ok" : "not_found");
+      use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_search", hits.length ? "ok" : "not_found");
       return json({ query: q, results: hits.map((h) => ({ name: h.name, score: h.score })), more: `${url.origin}/check?target=<name>` });
     }
     if (path === "/" || path === "/health") return json(about(url.origin));
