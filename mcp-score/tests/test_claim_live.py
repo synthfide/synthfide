@@ -73,6 +73,10 @@ CASES = {
                                        "/claim/status": [200, {"claimed": False, "early_no": None, "remaining": 16, "early_eligible": False}]}, "&claim=abc"),
     # the server's details do not load: a retry shows, and the claim card still works
     "api-down": ({}, {"/claim/status": [200, {"claimed": False, "early_no": None, "remaining": 16, "early_eligible": False}]}, "", "nodata"),
+    # details and live status both down: the Early Claim number already on the page stays
+    "api-down-status-down-early": ({"claim": True, "early_claim": True, "early_no": 7}, {"/claim/status": [503, {"error": "busy"}]}, "", "nodata"),
+    # details down, live status says claimed: the card never shows
+    "api-down-live-claimed": ({}, {"/claim/status": [200, {"claimed": True, "early_no": None}]}, "", "nodata"),
     # the verified result decides the number, whatever an older status says
     "verified-3-status-none": ({}, {"/claim/result": [200, {"n": NAME, "s": "verified", "early_no": 3}],
                                     "/claim/status": [200, {"claimed": True, "early_no": None}]}, "&claim=abc"),
@@ -145,6 +149,13 @@ class LiveClaim(unittest.TestCase):
         self.assertTrue(o["retry"])
         self.assertTrue(o["band"])
         self.assertTrue(o["form"])
+
+    def test_details_down_keep_what_the_page_shows(self):
+        o = self.out["api-down-status-down-early"]
+        self.assertTrue(o["mark"])
+        self.assertIn("早期认领 #7", o["srv"])
+        self.assertEqual(o["claims"], 0)
+        self.assertEqual(self.out["api-down-live-claimed"]["claims"], 0)
 
     def test_lost_place_removes_the_mark(self):
         o = self.out["place-lost"]

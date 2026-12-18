@@ -142,7 +142,7 @@ def early_badge(no, root):
     Only a server holding an Early Claim number gets it: no number, no mark and no words."""
     if not no:
         return ""
-    return (f'<a class="early" href="{root}mcp/early/"><span class="star" aria-hidden="true">★</span><span>'
+    return (f'<a class="early" data-no="{int(no)}" href="{root}mcp/early/"><span class="star" aria-hidden="true">★</span><span>'
             f'<b>{T(f"Early Claim #{int(no)}", f"早期认领 #{int(no)}")}</b>'
             f'<small>{T("One of the first 500 owners to claim their server", "最先认领的 500 位项目方之一")}</small></span></a>'
             f'<span class="early-note">{T("Numbered in the order claims were verified. It does not affect the score.", "按认领核验顺序编号，与评分无关。")}</span>')

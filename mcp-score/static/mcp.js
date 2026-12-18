@@ -6,8 +6,8 @@ function SF_rank(r,raw){var v=raw.trim().toLowerCase(),vn=v.replace(/[^a-z0-9\u4
   nn=n.replace(/[^a-z0-9]/g,""),tn=t.replace(/[^a-z0-9\u4e00-\u9fff]/g,""),ln=last.replace(/[^a-z0-9]/g,"");
   if(!vn)return -1;if(r[0]===raw.trim())return 0;
   var gen=/^(mcp|server|mcp-server)$/.test(last);
+  if(brand&&brand===vn)return 0.2;  // the brand's own servers, short brands too: com.stripe/mcp, com.stripe/payments, com.hp/x
   if(vn.length>=3&&brand){
-    if(brand===vn)return 0.2;  // the brand's own servers: com.stripe/mcp, com.stripe/payments
     // a near brand (io.github.getsentry/sentry-mcp) comes next, never level with an exact one: io.github.stripeabc/mcp stays below com.stripe/mcp
     if((vn.indexOf(brand)===0&&ln.indexOf(vn)>=0)||(brand.length-vn.length<=3&&(brand.slice(-vn.length)===vn||brand.indexOf(vn)===0)&&(gen||ln.indexOf(vn)>=0)))return 0.3}
   if(n===v||last===v||ln===vn)return 0.5;if(tn===vn)return 1;if(brand===vn)return 1.2;
@@ -47,11 +47,11 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
   // a full GitHub link that names no server here directly: the lookup service knows each server's repository
   // only the rebuilt address github.com/<account>/<project> is sent (nothing else that was pasted), and only servers whose
   // repository field matched come back; a lookup that does not answer is reported as such, never as "no match"
-  function byRepo(gh,d){return fetch(API+"/check?target="+encodeURIComponent("https://github.com/"+gh[0]+"/"+gh[1])).then(function(x){if(!x.ok)throw new Error(x.status);return x.json()}).then(function(c){
+  function byRepo(gh,d){return fetch(API+"/check?target="+encodeURIComponent("https://github.com/"+gh[0]+"/"+gh[1])).then(function(x){if(x.status!==200)throw new Error(x.status);return x.json()}).then(function(c){
       if(!c||c.matched_by!=="GitHub repository")return [];
       var have={},out=[];d.forEach(function(r){have[r[0]]=r});
-      [c.name?{name:c.name,title:c.title,score:c.score}:null].concat(c.candidates||[]).forEach(function(x){if(!x||typeof x.name!=="string"||out.some(function(o){return o[1][0]===x.name}))return;
-        out.push([0,have[x.name]||[x.name,typeof x.title==="string"?x.title:"",typeof x.score==="number"?x.score:null,1]])});  // 1: no page here yet
+      [c.name?{name:c.name,title:c.title,score:c.score,status:c.status}:null].concat(c.candidates||[]).forEach(function(x){if(!x||typeof x.name!=="string"||out.some(function(o){return o[1][0]===x.name}))return;
+        out.push([0,have[x.name]||[x.name,typeof x.title==="string"?x.title:"",typeof x.score==="number"?x.score:null,x.status==="unscored"?"unscored":"soon"]])});  // no page here yet
       return out})}
   var seq=0,API=window.SF_CLAIM||"https://mcp.synthfide.com";
   function run(){var raw=q.value.trim(),v=raw.toLowerCase(),gh=ghRepo(raw),part=gh?null:ghPart(raw),my=++seq;if(v.length<2){out.innerHTML="";qs.textContent="";return}
@@ -59,13 +59,13 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
     load().then(function(d){var hits=[];for(var i=0;i<d.length;i++){var r=d[i],n=r[0].toLowerCase(),t=r[1].toLowerCase(),k=-1;
       if(part){if(n.indexOf("io.github."+part+"/")===0||n.indexOf("github.com/"+part+"/")===0)hits.push([1,r]);continue}
       // a pasted link matches only servers of that same account, never another account's project with the same name
-      if(gh){if(n==="io.github."+gh[0]+"/"+gh[1]||n==="github.com/"+gh[0]+"/"+gh[1])k=0;else if((n.indexOf("io.github."+gh[0]+"/")===0||n.indexOf("github.com/"+gh[0]+"/")===0)&&n.split("/").pop()===gh[1])k=1;if(k>=0)hits.push([k,r]);continue}
+      if(gh)break;  // a full link is resolved by the repository field, not by names that look alike
       k=SF_rank(r,raw);if(k>=0)hits.push([k,r])}
-      return gh&&!hits.length?byRepo(gh,d):hits}).then(function(hits){if(my!==seq)return;  // an answer for what is no longer in the box is dropped
+      return gh?byRepo(gh,d):hits}).then(function(hits){if(my!==seq)return;  // an answer for what is no longer in the box is dropped
       hits.sort(function(a,b){return a[0]-b[0]||(b[1][2]||0)-(a[1][2]||0)});var total=hits.length;hits=hits.slice(0,20).map(function(h){return h[1]});
       out.innerHTML=hits.map(function(r){var inner='<span>'+esc(SF_short(r))+'<small>'+esc(r[0])+'</small></span><b class="sc" style="color:'+color(r[2])+'">'+(r[2]==null?"—":r[2])+'</b>';
-        return r[3]?'<li><div class="nopage">'+inner+'<em>'+TT("In the official Registry, not scored yet","已在官方 Registry 中，尚未评分")+'</em></div></li>':'<li><a href="s/'+r[0]+'/">'+inner+'</a></li>'}).join("");
-      qs.innerHTML=(total?TT(total+(total>20?" found, showing the first 20":" found"),"找到 "+total+" 个"+(total>20?"，显示前 20 个":"")):TT("No match","没有找到"))+(part?" · "+WHOLE:"");if(!total&&!part&&window.SF_fbNoMatch)window.SF_fbNoMatch(raw,qs)},
+        return r[3]?'<li><div class="nopage">'+inner+'<em>'+(r[3]==="unscored"?TT("In the official Registry, not scored yet","已在官方 Registry 中，尚未评分"):TT("Its page here is on the way","它在本站的分数页即将上线"))+'</em></div></li>':'<li><a href="s/'+r[0]+'/">'+inner+'</a></li>'}).join("");
+      qs.innerHTML=(total?TT(total+(total>20?" found, showing the first 20":" found"),"找到 "+total+" 个"+(total>20?"，显示前 20 个":"")):TT("No match","没有找到"))+(part?" · "+WHOLE:"");if(!total&&!part&&!gh&&window.SF_fbNoMatch)window.SF_fbNoMatch(raw,qs)},
     function(){if(my!==seq)return;out.innerHTML="";qs.innerHTML=TT("Search did not load. Type again to try once more.","搜索没有加载成功，再输入一次即可重试。")})}
   var t;q.addEventListener("input",function(){clearTimeout(t);++seq;t=setTimeout(run,120)});q.addEventListener("focus",function(){load().catch(function(){})});
   var pre=new URLSearchParams(location.search).get("q");if(pre){q.value=pre.slice(0,200);run()}
@@ -80,10 +80,11 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
     c.innerHTML='<div class="loadfail"><p>'+TL("The check details did not load.","检查详情没有加载出来。")+'</p><button type="button" class="sharebtn" data-retry>'+TL("Try again","重试")+'</button></div>';
     c.querySelector("[data-retry]").addEventListener("click",function(){c.innerHTML="";go()});
     // the live claim status still decides the card; the repository is read only from the link marked as the source
-    var host=sec.querySelector(".hrest"),gl=sec.querySelector(".links a[data-repo]"),was=!!sec.querySelector(".claimed-chip");
+    var host=sec.querySelector(".hrest"),gl=sec.querySelector(".links a[data-repo]"),was=!!sec.querySelector(".claimed-chip"),em=sec.querySelector(".hid .early[data-no]"),no=em?+em.getAttribute("data-no"):null;
     if(host&&!document.getElementById("claim")&&!sec.querySelector(".listed")&&window.SF_claim){
-      host.insertAdjacentHTML("beforeend",'<div class="card claimband" id="claim"'+(was?' hidden':'')+'><h3 id="claimh">'+TL("Is this your server? Claim it","这是你的服务器？认领它")+'</h3><div id="claimbox"></div></div>');
-      window.SF_claim(document.getElementById("claimbox"),{name:sec.getAttribute("data-name"),repository:gl?gl.href:"",claim:was})}}
+      host.insertAdjacentHTML("beforeend",'<div class="card claimband" id="claim" hidden><h3 id="claimh">'+TL("Is this your server? Claim it","这是你的服务器？认领它")+'</h3><div id="claimbox"></div></div>');
+      // what the page already shows stands until the live status says otherwise
+      window.SF_claim(document.getElementById("claimbox"),{name:sec.getAttribute("data-name"),repository:gl?gl.href:"",claim:was,early_claim:!!no,early_no:no})}}
   go();
   function render(r){var R=window.SF_RULES,root=sec.getAttribute("data-root");
   function T(en,zh){return '<span lang="en">'+en+'</span><span lang="zh-CN">'+zh+'</span>'}
@@ -151,7 +152,7 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
       var lk=document.querySelector(".srv .links"),chip=lk&&lk.querySelector(".claimed-chip");
       if(lk&&st.claimed&&!chip)lk.insertAdjacentHTML("beforeend",'<span class="claimed-chip">✓ '+T("Claimed by the project","已由项目方认领")+'</span>');
       else if(lk&&!st.claimed&&chip)chip.remove();
-      if(st.early_no){var html='<a class="early" href="'+sec_root()+'mcp/early/"><span class="star" aria-hidden="true">★</span><span><b>'+T("Early Claim #"+(+st.early_no),"早期认领 #"+(+st.early_no))+'</b><small>'+T("One of the first 500 owners to claim their server","最先认领的 500 位项目方之一")+'</small></span></a><span class="early-note">'+T("Numbered in the order claims were verified. It does not affect the score.","按认领核验顺序编号，与评分无关。")+'</span>';
+      if(st.early_no){var html='<a class="early" data-no="'+(+st.early_no)+'" href="'+sec_root()+'mcp/early/"><span class="star" aria-hidden="true">★</span><span><b>'+T("Early Claim #"+(+st.early_no),"早期认领 #"+(+st.early_no))+'</b><small>'+T("One of the first 500 owners to claim their server","最先认领的 500 位项目方之一")+'</small></span></a><span class="early-note">'+T("Numbered in the order claims were verified. It does not affect the score.","按认领核验顺序编号，与评分无关。")+'</span>';
         if(b){b.nextElementSibling&&b.nextElementSibling.classList.contains("early-note")&&b.nextElementSibling.remove();b.outerHTML=html}else hid.insertAdjacentHTML("beforeend",html)}
       else if(b){var n=b.nextElementSibling;if(n&&n.classList.contains("early-note"))n.remove();b.remove()}}
     function sec_root(){var s=document.querySelector(".srv");return s?s.getAttribute("data-root"):"/"}
@@ -194,6 +195,7 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
               o.innerHTML=v.note?N(v.note):esc(v.error||"")},function(){b.disabled=false;o.innerHTML=T("Not sent. Please try again in a minute.","没有发出，请过一分钟再试。")})})})
       },function(){out.innerHTML='<p>'+T("Not reachable right now. Please try again in a minute.","暂时连不上，请过一分钟再试。")+'</p>'})}
     var first=res?get("/claim/result?r="+encodeURIComponent(res)).then(function(x){
+        if(run!==runs)return;  // a newer card has taken over
         try{history.replaceState(null,"",location.pathname+location.hash)}catch(e){}
         var msgs={expired:T("That sign-in expired or was opened in another browser. Please try again.","这次登录已过期，或是在另一个浏览器里打开的。请再试一次。"),cancelled:T("Sign-in was cancelled.","登录已取消。"),unavailable:T("GitHub sign-in is not open yet. Please use another way below.","GitHub 登录暂未开放，请用下面的其他方式。"),busy:T("GitHub did not answer. Please try again in a minute.","GitHub 没有响应，请过一分钟再试。")};
         if(!x||x.n!==name)return;  // a result signed for another server says nothing about this one
