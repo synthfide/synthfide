@@ -16,7 +16,7 @@
 <meta property="og:url" content="https://synthfide.com/404">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@synthfide">
-<script>(function(){var q=new URLSearchParams(location.search).get("lang");var l=q||localStorage.getItem("sf-lang")||((navigator.language||"").toLowerCase().indexOf("zh")===0?"zh-CN":"en");if(l==="zh")l="zh-CN";document.documentElement.setAttribute("data-lang",l);document.documentElement.lang=l;})();</script>
+<script>document.documentElement.classList.add("js");(function(){var q=new URLSearchParams(location.search).get("lang"),s=null;try{s=localStorage.getItem("sf-lang")}catch(e){}var l=q||s||((navigator.language||"").toLowerCase().indexOf("zh")===0?"zh-CN":"en");if(l==="zh")l="zh-CN";document.documentElement.setAttribute("data-lang",l);document.documentElement.lang=l;})();</script>
 </head>
 <body>
 <div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
@@ -30,6 +30,7 @@
 <form class="search" role="search" action="/mcp/" method="get"><input name="q" type="search" autocomplete="off" placeholder="io.github.you/your-server" aria-label="Search MCP servers"></form>
 <div class="cta"><a class="btn p" href="/mcp/"><span lang="en">Check an MCP server</span><span lang="zh-CN">查一个 MCP 服务器</span></a><a class="btn s" href="/agents/"><span lang="en">Check an A2A agent</span><span lang="zh-CN">查一个 A2A 智能体</span></a><a class="btn s" href="/"><span lang="en">Home</span><span lang="zh-CN">首页</span></a></div>
 </section>
+
 </main>
 <footer class="mfoot"><span lang="en">Based on publicly verifiable project information from the official MCP Registry, GitHub, npm, PyPI and GHCR. Servers outside the Registry are discovered via mcp.so, the Docker MCP Registry and awesome-mcp-servers. This score is not a security audit, endorsement or guarantee of reliability.</span><span lang="zh-CN">依据官方 MCP Registry、GitHub、npm、PyPI、GHCR 上可公开核验的项目信息。官方 Registry 之外的服务器发现自 mcp.so、Docker MCP Registry 和 awesome-mcp-servers。本分数不是安全审计、背书或可靠性保证。</span> · <a href="/mcp/#how"><span lang="en">Rules</span><span lang="zh-CN">规则</span> v1.1</a> · <button type="button" class="fblink" data-fb-open><span lang="en">Feedback</span><span lang="zh-CN">反馈</span></button></footer>
 </div>

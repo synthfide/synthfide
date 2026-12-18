@@ -14,9 +14,20 @@ def read(*p):
 
 class WorksWithoutJavaScript(unittest.TestCase):
     def test_pages_mark_js_before_hiding_anything(self):
-        for p in (("index.html",), ("zh", "index.html")):
+        for p in (("index.html",), ("zh", "index.html"), ("404.html",)):
             self.assertIn('document.documentElement.classList.add("js")', read(*p))
-        self.assertIn('classList.add("js")', read("mcp-score", "build.py"))
+        # the mark comes first, so a blocked localStorage can never stop it
+        head = read("mcp-score", "build.py")
+        i = head.find('<script>document.documentElement.classList.add("js");')
+        self.assertGreater(i, 0)
+        self.assertLess(i, head.find("localStorage.getItem", i))
+        self.assertIn("try{{s=localStorage.getItem", head)
+
+    def test_404_is_built_from_the_page_frame(self):
+        import sys
+        sys.path.insert(0, os.path.join(ROOT, "mcp-score"))
+        import build
+        self.assertEqual(read("404.html"), build.not_found_page())
 
     def test_phone_menu_hides_links_only_with_js(self):
         css = read("assets", "site.css")
@@ -33,20 +44,21 @@ class WorksWithoutJavaScript(unittest.TestCase):
 
     def test_agent_list_hides_rows_only_with_js(self):
         css = read("agents", "agents.css")
-        self.assertIn(".js #alist tbody tr:nth-child(n+51){display:none}", css)
+        # before the script runs only; once paging starts the script decides (page 2 and search hits must show)
+        self.assertIn(".js #alist:not(.paged) tbody tr:nth-child(n+51){display:none}", css)
         self.assertNotRegex(css, r"(?m)^#alist tbody tr:nth-child\(n\+51\)")
         self.assertIn("overflow-wrap:anywhere", css)
 
 
 class CurrentWording(unittest.TestCase):
     FILES = ("README.md", "README.zh.md", "llms.txt", os.path.join("mcp-server", "llms.txt"),
-             os.path.join("mcp-server", "README.md"), os.path.join("mcp-score", "README.md"),
+             os.path.join("mcp-server", "README.md"), os.path.join("mcp-server", "README.zh-CN.md"), os.path.join("mcp-server", "src", "tools.ts"), os.path.join("mcp-score", "README.md"),
              os.path.join("mcp-score", "README.zh.md"), "index.html", os.path.join("zh", "index.html"))
 
     def test_no_old_names_or_badge(self):
         for f in self.FILES:
             t = read(f)
-            for w in ("First Projects", "首批项目", "README badge", "verified in the daily scan", "每日扫描核验"):
+            for w in ("First Projects", "首批项目", "README badge", "README 徽章", "verified in the daily scan", "每日扫描核验"):
                 self.assertNotIn(w, t, f)
 
     def test_tool_text_says_owner(self):
@@ -58,10 +70,16 @@ class CurrentWording(unittest.TestCase):
         for f in self.FILES:
             t = read(f)
             for w in ("Each scored server gets a shareable score card", "Every scored server also gets a shareable score card",
-                      "每个已出分的服务器还有一张可分享的分数卡", "with its tier medal and a score card."):
+                      "每个已出分的服务器还有一张可分享的分数卡", "with its tier medal and a score card.",
+                      "还有等级奖章和分数卡", "also show a tier medal and score card.", "as a score card image with a short summary"):
                 self.assertNotIn(w, t, f)
 
     def test_early_number_only_when_it_qualifies(self):
+        for f in self.FILES + (os.path.join("mcp-score", "build.py"),):
+            t = read(f)
+            for w in ("place number come back at once", "结果和早期认领编号当场返回", "and an Early Claim place while places last",
+                      "get an Early Claim label", "早期认领”标识"):
+                self.assertNotIn(w, t, f)
         for f in ("index.html", os.path.join("zh", "index.html")):
             t = read(f)
             self.assertNotIn("名额未满时，你的页面会立即显示", t)
@@ -82,9 +100,12 @@ class ValidExamples(unittest.TestCase):
             body = json.loads(m.group(1))
             self.assertEqual(set(body), {"name", "method"})
             self.assertIn(body["method"], ("file", "dns", "gist"))
+            # a GitHub or GitLab namespace has no domain to put a DNS record on
+            if re.match(r"io\.(github|gitlab)\.", body["name"]):
+                self.assertNotEqual(body["method"], "dns")
         for f in ("index.html", os.path.join("zh", "index.html")):
             t = read(f).replace("&quot;", '"').replace("&lt;", "<").replace("&gt;", ">")
-            m = re.search(r'claim/verify[^{]*(\{"name":"<[^>]+>","method":"dns"\})', t)
+            m = re.search(r'claim/verify[^{]*(\{"name":"<[^>]+>","method":"file"\})', t)
             self.assertTrue(m, f)
             json.loads(m.group(1))
         self.assertNotIn('{\\"name\\",\\"method\\",\\"gist\\"}', read("mcp-score", "static", "mcp.js"))
@@ -92,3 +113,26 @@ class ValidExamples(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class FeedbackSendsOnce(unittest.TestCase):
+    def test_home_box_ignores_a_second_send_while_one_is_on_its_way(self):
+        for f in ("index.html", os.path.join("zh", "index.html")):
+            self.assertIn("if(m.length<3||b.disabled)return;b.disabled=true;", read(f))
+
+    def test_inner_pages_open_one_box_per_link(self):
+        js = read("mcp-score", "static", "mcp.js")
+        self.assertNotIn('nextElementSibling.classList.contains("fbline")', js)
+        self.assertEqual(js.count('parentNode.querySelector(".fbline"))return;'), 2)
+        self.assertIn('n.classList.contains("fbwrap")', js)
+
+
+class ClaimExampleMatchesTheServer(unittest.TestCase):
+    """The server page's verify example uses DNS only where the namespace is a domain, as claim.ts namespaceDomain."""
+    def test_rule(self):
+        js = read("mcp-score", "static", "mcp.js")
+        m = re.search(r'\(/(\^io.*?)/i\.test\(name\)\?"file":"dns"\)', js)
+        self.assertTrue(m)
+        rx = re.compile(m.group(1).replace("\\/", "/"), re.I)
+        for name, want in (("io.github.a/b", "file"), ("io.gitlab.a/b", "file"), ("solo/x", "file"), ("com.stripe/mcp", "dns")):
+            self.assertEqual("file" if rx.search(name) else "dns", want, name)

@@ -41,15 +41,15 @@
 <section id="early" class="early-sec"><div class="eyebrow" aria-hidden="true">03</div><h2>早期认领 · 限 500 席</h2>
 <p class="emark" aria-hidden="true"><span class="star">★</span><b>早期认领 #1–500</b></p>
 <p class="lead2">最先在 Synthfide 认领 MCP 服务器的 500 位所有者（GitHub 账号、组织或域名），认领有效期间会在该服务器页面上获得带编号的早期认领徽记，并列入官网「早期认领名单」。每位所有者限一个服务，且该服务须在上线前已收录于官方 MCP Registry。认领当场核验，不影响透明度评分、常规排名或搜索排序。</p>
-<div class="counter" data-live="还剩 {left} / {limit} 席" data-full="{limit}/{limit} · 早期认领已领满。服务认领仍然开放，之后的认领不再获得早期认领标识。"><span class="st on">现已开放：限 500 席</span><div class="barw" hidden><i></i></div></div>
+<div class="counter" data-live="还剩 {left} / {limit} 席" data-full="{limit}/{limit} · 早期认领已领满。服务认领仍然开放，之后的认领不再获得早期认领徽记。"><span class="st on">现已开放：限 500 席</span><div class="barw" hidden><i></i></div></div>
 <ol class="steps"><li>在 synthfide.com/mcp 找到你的服务器，打开它的页面。</li><li>点<b>用 GitHub 认领</b>（只读登录），或者为域名添加一条 DNS 记录。页面上还列有其他认领方式。</li><li>认领当场核验。符合早期认领条件且仍有名额时，页面显示认领编号。</li></ol>
 <div class="prompt claim"><div class="bar"><b>或者把这段话发给你的编程智能体</b><button class="copy" type="button" aria-controls="claim-prompt" data-done="已复制">复制</button></div><blockquote id="claim-prompt">帮我在 Synthfide（synthfide.com）认领我的 MCP 服务器。
 
 1. 在这个仓库的 server.json 或 package.json 的 "mcpName" 里找到服务器名称，先和我确认。
 2. 调用 Synthfide MCP 服务器（https://mcp.synthfide.com/mcp）的 claim_server 工具，name 填这个名称。没有这个工具就读取 https://mcp.synthfide.com/claim/start?name=&lt;名称&gt;
 3. 从列出的步骤里选第一个你自己能完成的去做。提交或推送之前先把改动给我看，不要把任何 token、密钥或密码发给 Synthfide。
-4. 用 claim_server 核验（action 填 "verify"，method 和刚才一致，用 gist 时附上 gist 链接）。没有这个工具就 POST https://mcp.synthfide.com/claim/verify，JSON 例如 {"name":"&lt;名称&gt;","method":"dns"}（method 填 file、dns 或 gist；用 gist 时再加 "gist":"gist 链接"）。告诉我返回的结果。</blockquote></div>
-<div class="elinks"><a class="btn p" href="https://synthfide.com/mcp/early/">早期认领名单</a><a class="btn s" href="https://github.com/synthfide/synthfide/blob/main/mcp-score/README.zh.md">完整规则</a></div><p class="note">早期认领标识仅纪念早期参与，不代表 Synthfide 推荐、安全认证或更高的透明度评分。</p></section>
+4. 用 claim_server 核验（action 填 "verify"，method 和刚才一致，用 gist 时附上 gist 链接）。没有这个工具就 POST https://mcp.synthfide.com/claim/verify，JSON 例如 {"name":"&lt;名称&gt;","method":"file"}（method 填你用的方式：file、dns 或 gist；用 gist 时再加 "gist":"gist 链接"）。告诉我返回的结果。</blockquote></div>
+<div class="elinks"><a class="btn p" href="https://synthfide.com/mcp/early/">早期认领名单</a><a class="btn s" href="https://github.com/synthfide/synthfide/blob/main/mcp-score/README.zh.md">完整规则</a></div><p class="note">早期认领徽记仅纪念早期参与，不代表 Synthfide 推荐、安全认证或更高的透明度评分。</p></section>
 <section id="developers"><div class="eyebrow" aria-hidden="true">04</div><h2>开发者接入</h2><div class="grid3h"><div class="card"><h3>找到你的服务器</h3><p>搜索你的服务器，查看分数、每项检查的证据，以及接下来可以补什么。</p><a class="btn p" href="../mcp/">查找你的服务器</a></div><div class="card"><h3>让智能体先查一查</h3><p>接入 Synthfide MCP 服务器 https://mcp.synthfide.com/mcp，用 check_mcp 和 check_agent 工具一次调用就能查到。</p><a class="btn s" href="https://github.com/synthfide/synthfide/blob/main/README.zh.md">接入说明</a></div><div class="card"><h3>关注更新</h3><p>在 X 上关注 @synthfide，或在 GitHub 上关注仓库的 Releases。</p><a class="btn s" href="https://x.com/synthfide">关注 @synthfide</a></div></div>
 <details class="fold" id="agent"><summary>把这段话发给你的编程智能体，让 MCP 服务器准备好</summary><p class="lead">在你的 MCP 服务器仓库里，把这段话发给你的编程智能体。它会按 12 项检查逐项核对，并起草缺少的部分，改动任何东西之前都会先问你。</p>
 <div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" aria-controls="agent-prompt" data-done="已复制">复制</button></div><blockquote id="agent-prompt">帮我让我的 MCP 服务器为 Synthfide MCP 透明度分（synthfide.com）做好准备。这个分数用 12 项检查衡量公开、可核验的项目信息；GitHub stars、下载量和品牌大小都不计分，闭源的托管服务也能拿满分。
@@ -94,7 +94,7 @@ load();})();
 a.addEventListener('click',function(){if(a.nextElementSibling&&a.nextElementSibling.classList.contains('fbline'))return;
   var s=document.createElement('span');s.className='fbline';s.innerHTML='<span class="fblead"></span><input type="text" maxlength="2000"><button type="button"></button>';a.after(s);s.querySelector('.fblead').textContent="我们真心想听听你的想法。一句话就够，我们每天都会看。";
   var i=s.querySelector('input'),b=s.querySelector('button');i.placeholder="哪里不好用？还想要什么？";i.setAttribute('aria-label',"哪里不好用？还想要什么？");b.textContent="发送";
-  function go(){var m=i.value.trim();if(m.length<3)return;b.disabled=true;
+  function go(){var m=i.value.trim();if(m.length<3||b.disabled)return;b.disabled=true;
     fetch('https://mcp.synthfide.com/feedback',{method:'POST',keepalive:true,headers:{'content-type':'application/json'},body:JSON.stringify({message:m,kind:'other',source:'web',lang:'zh',page:location.origin+location.pathname})})
     .then(function(r){return r.json().then(function(d){if(!r.ok)throw 0;return d})})
     .then(function(d){try{var k='sf-fb',l=JSON.parse(localStorage.getItem(k)||'[]');l.push({ref:d.ref,kind:'other',server:null,t:Date.now()});localStorage.setItem(k,JSON.stringify(l.slice(-20)))}catch(e){}

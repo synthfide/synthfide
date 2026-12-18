@@ -7,7 +7,7 @@
 .rules td.c{text-align:center}
 #alist td:not(:first-child){text-align:center}
 @media(max-width:900px){.grid5{grid-template-columns:1fr 1fr}.grid5 .card,.grid5 .c-score,.grid5 .c-id{grid-column:auto}.grid5 .c-score{grid-column:1/-1}}
-.js #alist tbody tr:nth-child(n+51){display:none}
+.js #alist:not(.paged) tbody tr:nth-child(n+51){display:none}
 html:not(.js) .pager{display:none}  /* 50 a page; the script pages through all of them and searches all of them */
 #alist.paged tbody tr{display:table-row}#alist.paged tbody tr[hidden]{display:none}
 .pager{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:14px;font-size:14px;color:var(--mute)}

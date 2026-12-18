@@ -93,27 +93,32 @@ AI 智能体已经开始自己挑选和安装 MCP 服务器，很快还会互相
 
 ## 路线图
 
-- **已上线：**MCP 透明度分：为官方 MCP Registry 里的每个服务器提供公开页面和 JSON 数据，已出分的服务器还有等级奖章和分数卡。
+- **已上线：**MCP 透明度分：为官方 MCP Registry 里的每个服务器提供公开页面和 JSON 数据，已出分的服务器还显示等级奖章，已生成分数卡的可直接分享。
 - **计划中：**已核验购买评价：Synthfide 向支付平台独立核验付款之后，评价才计入。
 - **计划中：**退款承诺记录：公开记录每一项退款承诺，以及是否兑现。
 
 ## 早期认领：限 500 席
 
-最先在 Synthfide 认领 MCP 服务器的 500 位所有者（GitHub 账号、组织或域名），认领有效期间会在该服务器页面上获得带编号的「早期认领」徽记，并列入官网[「早期认领名单」](https://synthfide.com/mcp/early/)。每位所有者限一个服务，且该服务须在上线前已收录于官方 MCP Registry。认领当场核验，不影响透明度评分、常规排名或搜索排序。随透明度分上线开放。
+最先在 Synthfide 认领 MCP 服务器的 500 位所有者（GitHub 账号、组织或域名），认领有效期间会在该服务器页面上获得带编号的「早期认领」徽记，并列入官网[「早期认领名单」](https://synthfide.com/mcp/early/)。每位所有者限一个服务，且该服务须在上线前已收录于官方 MCP Registry。认领当场核验，不影响透明度评分、常规排名或搜索排序。现已开放。
 
 怎么领：
 
-1. 在 [synthfide.com/mcp](https://synthfide.com/mcp/) 找到你的服务器，复制完整的 Registry 名称。
-2. 在 Registry 条目所列的仓库里添加 `.github/synthfide.json`（自有域名可用 `https://<你的域名>/.well-known/synthfide.json`），内容为 `{"servers": ["<Registry 名称>"]}`。fork 不算。
-3. 下一次每日扫描会自动核验。之后你的页面显示“已核实认领声明”；如果名额还没领满，还会显示早期认领标识。
+1. 在 [synthfide.com/mcp](https://synthfide.com/mcp/) 找到你的服务器，打开它的页面。
+2. 点**用 GitHub 认领**（只读登录），或者为域名添加一条 DNS 记录。页面上还列有其他认领方式。
+3. 认领当场核验。符合早期认领条件且仍有名额时，页面显示认领编号。
 
 或者把这段话发给你的编程智能体：
 
 ```text
-帮我在 Synthfide（synthfide.com）认领我的 MCP 服务器。请在这个仓库里从 server.json 或 package.json 的 "mcpName" 找到服务器名称，先和我确认。然后创建 .github/synthfide.json，内容为 {"servers": ["<完全一致的 Registry 名称>"]}。只有官方 MCP Registry 条目所列的仓库有效，fork 不算。提交或推送之前，先把文件给我看并征求我同意。
+帮我在 Synthfide（synthfide.com）认领我的 MCP 服务器。
+
+1. 在这个仓库的 server.json 或 package.json 的 "mcpName" 里找到服务器名称，先和我确认。
+2. 调用 Synthfide MCP 服务器（https://mcp.synthfide.com/mcp）的 claim_server 工具，name 填这个名称。没有这个工具就读取 https://mcp.synthfide.com/claim/start?name=<名称>
+3. 从列出的步骤里选第一个你自己能完成的去做。提交或推送之前先把改动给我看，不要把任何 token、密钥或密码发给 Synthfide。
+4. 用 claim_server 核验（action 填 "verify"，method 和刚才一致，用 gist 时附上 gist 链接）。没有这个工具就 POST https://mcp.synthfide.com/claim/verify，JSON 例如 {"name":"<名称>","method":"file"}（method 填你用的方式：file、dns 或 gist；用 gist 时再加 "gist":"gist 链接"）。告诉我返回的结果。
 ```
 
-早期认领标识仅纪念早期参与，不代表 Synthfide 推荐、安全认证或更高的透明度评分。完整规则：[mcp-score/README.zh.md](mcp-score/README.zh.md)。
+早期认领徽记仅纪念早期参与，不代表 Synthfide 推荐、安全认证或更高的透明度评分。完整规则：[mcp-score/README.zh.md](mcp-score/README.zh.md)。
 
 Founding Seller 计划已于 2026 年 12 月 16 日正式结束，此前无符合条件的卖家加入该计划。
 

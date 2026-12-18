@@ -205,7 +205,7 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
 
   reg("get_mcp_transparency_score", {
     title: "MCP Transparency Score card",
-    description: "Show an MCP server's Synthfide Transparency Score as a score card image with a short summary, plus every check with its public evidence, what the project can improve, and how to claim the page (with its Early Claim number once claimed). `server` is the Registry name, an install command, package, GitHub URL, remote URL or a search word. Show the image to the person.",
+    description: "Show an MCP server's Synthfide Transparency Score and tier with a short summary and its score card image where one has been made, plus every check with its public evidence, what the project can improve, and how to claim the page (with its Early Claim number when it holds one). `server` is the Registry name, an install command, package, GitHub URL, remote URL or a search word. Show the image to the person when there is one.",
     inputSchema: { server: z.string().min(2).max(4096).describe("Registry name, install command, package, URL or a search word"), lang },
     annotations: ro,
   }, async ({ server: q, lang: l }) => g(l, async () => {
@@ -314,7 +314,7 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
     const api = opts.claim;
     server.registerTool("claim_server", {
       title: "Claim an MCP server's Synthfide page",
-      description: "For a server owner, or an agent working for one: prove control of a server in the official MCP Registry and get its claim (and an Early Claim place while places last) at once. action=start returns the ways that work for this server, each ready to run: a file to commit (.github/synthfide.json), a gh command that publishes a one-time gist, a DNS TXT record, or a GitHub sign-in link for the person. Do one, then call action=verify with that method (and the gist id for gist). Never send tokens or keys; nothing here needs them. Claiming never changes the score.",
+      description: "For a server owner, or an agent working for one: prove control of a server in the official MCP Registry and get its claim at once, with an Early Claim number when the server qualifies and places remain. action=start returns the ways that work for this server, each ready to run: a file to commit (.github/synthfide.json), a gh command that publishes a one-time gist, a DNS TXT record, or a GitHub sign-in link for the person. Do one, then call action=verify with that method (and the gist id for gist). Never send tokens or keys; nothing here needs them. Claiming never changes the score.",
       inputSchema: {
         name: z.string().min(3).max(330).describe("The server's name in the official MCP Registry, e.g. io.github.owner/repo"),
         action: z.enum(["start", "verify"]).default("start").describe("start: what to do; verify: check now"),

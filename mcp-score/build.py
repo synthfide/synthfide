@@ -60,7 +60,7 @@ def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None,
 <meta property="og:url" content="{escape(canonical)}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@synthfide">
-<script>(function(){{var q=new URLSearchParams(location.search).get("lang");var l=q||localStorage.getItem("sf-lang")||((navigator.language||"").toLowerCase().indexOf("zh")===0?"zh-CN":"en");if(l==="zh")l="zh-CN";document.documentElement.setAttribute("data-lang",l);document.documentElement.lang=l;document.documentElement.classList.add("js");}})();</script>
+<script>document.documentElement.classList.add("js");(function(){{var q=new URLSearchParams(location.search).get("lang"),s=null;try{{s=localStorage.getItem("sf-lang")}}catch(e){{}}var l=q||s||((navigator.language||"").toLowerCase().indexOf("zh")===0?"zh-CN":"en");if(l==="zh")l="zh-CN";document.documentElement.setAttribute("data-lang",l);document.documentElement.lang=l;}})();</script>
 </head>
 <body>
 <div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
@@ -79,6 +79,27 @@ def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None,
 
 TIER_ORDER = ("starter", "bronze", "silver", "gold", "platinum", "diamond")
 
+
+
+NOT_FOUND_BODY = """
+<section class="nf">
+<h1><span lang="en">Page not found</span><span lang="zh-CN">页面不存在</span></h1>
+<p class="sub"><span lang="en">This address has no page. An MCP server page is at <code>/mcp/s/&lt;registry-name&gt;/</code>, an A2A agent profile at <code>/agents/a/&lt;domain&gt;/</code>.</span><span lang="zh-CN">这个地址没有页面。MCP 服务器的页面地址是 <code>/mcp/s/&lt;Registry 名称&gt;/</code>，A2A 智能体档案在 <code>/agents/a/&lt;域名&gt;/</code>。</span></p>
+<form class="search" role="search" action="/mcp/" method="get"><input name="q" type="search" autocomplete="off" placeholder="io.github.you/your-server" aria-label="Search MCP servers"></form>
+<div class="cta"><a class="btn p" href="/mcp/"><span lang="en">Check an MCP server</span><span lang="zh-CN">查一个 MCP 服务器</span></a><a class="btn s" href="/agents/"><span lang="en">Check an A2A agent</span><span lang="zh-CN">查一个 A2A 智能体</span></a><a class="btn s" href="/"><span lang="en">Home</span><span lang="zh-CN">首页</span></a></div>
+</section>
+"""
+
+
+def not_found_page():
+    """404.html at the repository root, served by every site Worker: the visitor's language, a search box and the main entries.
+    tests/test_site_rules.py checks the committed file is this output; rebuild with: python3 -c 'import build; build.write_404()'."""
+    html = page("Page not found · 页面不存在 · Synthfide", "This address has no page.", NOT_FOUND_BODY, "/", "https://synthfide.com/404")
+    return html.replace('<link rel="canonical" href="https://synthfide.com/404">', '<meta name="robots" content="noindex">')
+
+
+def write_404(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "404.html")):
+    write(path, not_found_page())
 
 def medal_tile(r, root):
     """The tier medal (the score card's four-petal emblem in the tier's metal) with the tier's name under it."""
@@ -322,8 +343,8 @@ AGENT_PROMPT_ZH = """安装 MCP 服务器之前，先帮我查一下它的公开
 def early_line(e):
     if e["full"]:
         return T(f"Early Claim: all {e['limit']} places have been taken. Thank you.", f"早期认领：{e['limit']} 个名额已全部领完，谢谢大家。")
-    return T(f"Early Claim: the first {e['limit']} owners to claim get an Early Claim label on one of their servers. {e['remaining']} of {e['limit']} places left.",
-             f"早期认领：最先完成认领的 {e['limit']} 位所有者，可在自己的一个服务器页面上获得“早期认领”标识。还剩 {e['remaining']}/{e['limit']} 个名额。")
+    return T(f"Early Claim: the first {e['limit']} owners to claim can get a numbered Early Claim mark on one of their servers. {e['remaining']} of {e['limit']} places left.",
+             f"早期认领：最先完成认领的 {e['limit']} 位所有者，可在自己的一个服务器页面上获得带编号的早期认领徽记。还剩 {e['remaining']}/{e['limit']} 个名额。")
 
 
 def early_page(e, root):
