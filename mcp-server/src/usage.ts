@@ -1,0 +1,147 @@
+// Usage counts for the private usage page (stats.ts), kept in the endpoint's D1 database (schema.sql: usage,
+// usage_nets, usage_days, usage_budget). Each answered call is written once, as one batch, under the database's own
+// UTC day. A write that fails is simply not counted, so every count on the page is a lower bound.
+// - usage: calls per UTC day, kind of client (visits.ts), tool and outcome. No query text, name or address.
+// - usage_nets: a keyed hash of each network that made a counted call that day, to count networks and returning ones.
+//   The hourly run clears days older than 8 days; while older rows are still there, no new hash is written.
+// - usage_days: a day's networks and how many of them came back in the 7 days after, worked out by the hourly run
+//   before the day's hashes are cleared, and kept without any hash.
+// 私有使用看板的数据：每次调用写一次；写入失败就不计入，所以次数都是下限。网络哈希超过 8 天由每小时任务清理。
+import type { DB } from "./claim.js";
+import { counted, visitor, type Client } from "./visits.js";
+
+export const KEEP_DAYS = 8;      // network hashes older than this many days are cleared by the hourly run
+export const ROWS_MAX = 40_000;  // rows the usage page may write in a UTC day: 40% of the free plan's 100,000 daily D1
+                                 // row writes, so claims, usage reports and the clean-up always have room
+export const DAYS = 30;          // days on the page
+// "Found what they asked for": only the one-target lookups, whose outcome says whether the target was found
+export const LOOKUPS = ["check_mcp", "http_check", "get_mcp_transparency_score"];
+export const FOUND = ["ok", "unscored", "ambiguous"], FIND = [...FOUND, "not_found"];
+
+export const utcDay = (t = Date.now()) => new Date(t).toISOString().slice(0, 10);
+export const addDays = (day: string, n: number) => utcDay(Date.parse(day + "T00:00:00Z") + n * 86400_000);
+const kindOf = (c: string) => c.split(":", 1)[0];
+type N = { n: number };
+
+const minKey = 32;
+let kidOf: { secret: string; kid: string } | undefined;
+
+/** The network of a counted call: its keyed hash and the id of the key, or null (not counted, or no key). */
+export type Net = { kid: string; hash: string } | null;
+export async function netOf(secret: string | undefined, net: string, client: Client): Promise<Net> {
+  if (!counted(client) || !secret || secret.length < minKey || net === "unknown") return null;
+  try {
+    if (kidOf?.secret !== secret) kidOf = { secret, kid: (await visitor(secret, "kid|v1")).slice(0, 8) }; // once per key
+    return { kid: kidOf.kid, hash: await visitor(secret, net) };
+  } catch { return null; }
+}
+
+// Rows one call may write, indexes included: the count, the network and the budget line, two rows each.
+const COST = 6;
+const ROOM = `coalesce((SELECT rows FROM usage_budget WHERE day = ?9), 0) + ${COST} <= ${ROWS_MAX}`; // ?9: the day of the write
+
+/** Records one answered call, in one batch. Never throws. Once the day's budget is used up nothing more is written
+ * that day (the page says so); a network hash is not written while hashes older than KEEP_DAYS + 1 days remain. */
+export async function record(db: DB | undefined, client: Client, tool: string, outcome: string, net: Net, now = Date.now()): Promise<void> {
+  if (!db) return;
+  const day = utcDay(now), b = (...v: unknown[]) => [...v, ...Array(8 - v.length).fill(null), day]; // the day is taken at the write
+  const s = [db.prepare(`INSERT INTO usage (day, client, tool, outcome, n) SELECT ?9, ?1, ?2, ?3, 1 WHERE ${ROOM}
+    ON CONFLICT(day, client, tool, outcome) DO UPDATE SET n = n + 1`).bind(...b(client, tool.slice(0, 40), outcome.slice(0, 40)))];
+  if (net && counted(client) && tool !== "mcp_initialize") {
+    s.push(db.prepare(`INSERT OR IGNORE INTO usage_nets (day, kid, hash) SELECT ?9, ?1, ?2 WHERE ${ROOM}
+      AND NOT EXISTS (SELECT 1 FROM usage_nets WHERE day < ?3)`).bind(...b(net.kid, net.hash, addDays(day, -KEEP_DAYS - 1))));
+  }
+  s.push(db.prepare(`INSERT INTO usage_budget (day, rows) VALUES (?9, ${COST})
+    ON CONFLICT(day) DO UPDATE SET rows = rows + ${COST} WHERE rows + ${COST} <= ${ROWS_MAX}`).bind(...b()));
+  try { await db.batch(s); } catch { /* not counted */ }
+}
+
+/** The hourly run, one batch: first keeps each day's network count and returns (days whose 7 days after have ended),
+ * then clears hashes older than KEEP_DAYS days. It writes outside the page's budget, so the clean-up is never held up
+ * by it. A day counts its returns only with the same key (kid), so a new key never reads as fewer returns. */
+// the 7 days after d, each one looked up by the table's key (day, kid, hash), never as a range
+export const NEXT7 = [1, 2, 3, 4, 5, 6, 7].map((i) => `date(d.day, '+${i} days')`).join(", ");
+export const ROLLUP = `INSERT OR IGNORE INTO usage_days (day, networks, back, at)
+      SELECT d.day, count(*), sum(EXISTS (SELECT 1 FROM usage_nets l WHERE l.day IN (${NEXT7}) AND l.kid = d.kid AND l.hash = d.hash)), ?2
+      FROM usage_nets d WHERE d.day <= ?1 AND d.day NOT IN (SELECT day FROM usage_days) GROUP BY d.day`;
+export async function rollup(db: DB, now = Date.now()): Promise<void> {
+  const today = utcDay(now);
+  await db.batch([
+    db.prepare(ROLLUP).bind(addDays(today, -8), new Date(now).toISOString()),
+    db.prepare("DELETE FROM usage_nets WHERE day < ?1").bind(addDays(today, -KEEP_DAYS)),
+  ]);
+}
+
+export type Row = { day: string; missing?: boolean; uses?: number; by_kind?: Record<string, number>; agents?: Record<string, number>; connects?: number;
+  connect_agents?: Record<string, number>; found?: number; looked?: number; networks?: number; returning?: number; full?: boolean; reports?: number };
+/** Each part is read on its own and left out when it cannot be read: usage (the counts), nets (networks per day),
+ * reports, claims... stale_hashes: the oldest day whose hashes should have been cleared by now. */
+export type Board = { today: string; days: Row[]; usage?: boolean; nets?: boolean; first?: string | null; stale_hashes?: string; reports?: boolean;
+  claimed?: number; early_held?: number; npm_week?: number; github_stars?: number };
+
+const add = (o: Record<string, number>, k: string, n: number) => { o[k] = (o[k] ?? 0) + n; };
+async function tryAll<T>(p: Promise<T>): Promise<T | undefined> { try { return await p; } catch { return undefined; } }
+type Counts = { day: string; client: string; tool: string; outcome: string; n: number };
+
+/** The page's data: the last DAYS finished days (yesterday first) and totals from other places. */
+export async function board(db: DB | undefined, now = Date.now(), get: (u: string) => Promise<unknown> = fetchJson): Promise<Board> {
+  const today = utcDay(now), start = addDays(today, -DAYS);
+  const days: Row[] = [];
+  for (let i = 1; i <= DAYS; i++) days.push({ day: addDays(today, -i), missing: true });
+  const at = new Map(days.map((r) => [r.day, r]));
+  const out: Board = { today, days, usage: false, nets: false };
+  if (db) {
+    const q = <T>(sql: string, ...v: unknown[]) => tryAll(db.prepare(sql).bind(...v).all<T>()).then((r) => r?.results);
+    const [counts, first, live, kept, old, full, reps, a, b] = await Promise.all([
+      q<Counts>("SELECT day, client, tool, outcome, n FROM usage WHERE day >= ?1 AND day < ?2", start, today),
+      q<{ d: string | null }>("SELECT min(day) AS d FROM usage"),
+      q<{ day: string; n: number }>("SELECT day, count(*) AS n FROM usage_nets WHERE day >= ?1 AND day < ?2 GROUP BY day", start, today),
+      q<{ day: string; networks: number; back: number }>("SELECT day, networks, back FROM usage_days WHERE day >= ?1", start),
+      q<{ d: string | null }>("SELECT min(day) AS d FROM usage_nets"),
+      q<{ day: string }>("SELECT day FROM usage_budget WHERE day >= ?1 AND rows + ?2 > ?3", start, COST, ROWS_MAX), // no room for one more call
+      q<{ d: string; n: number }>("SELECT substr(created, 1, 10) AS d, count(*) AS n FROM outcomes WHERE created >= ?1 GROUP BY d", start),
+      q<N>("SELECT count(*) AS n FROM claims WHERE status = 'active'"),
+      q<N>("SELECT count(*) AS n FROM places WHERE lost_at IS NULL"),
+    ]);
+    if (counts && first) {
+      out.usage = true; out.first = first[0]?.d ?? null;
+      for (const r of days) if (out.first && r.day >= out.first) Object.assign(r, { missing: false, uses: 0, by_kind: {}, agents: {}, connects: 0, connect_agents: {}, found: 0, looked: 0 });
+      for (const c of counts) {
+        const r = at.get(c.day); if (!r || r.missing) continue;
+        const user = counted(c.client as Client), agent = c.client.startsWith("agent:") ? c.client.slice(6) : null;
+        if (c.tool === "mcp_initialize") {
+          if (user) { r.connects! += c.n; if (agent) add(r.connect_agents!, agent, c.n); }
+          continue;
+        }
+        add(r.by_kind!, kindOf(c.client), c.n);
+        if (!user) continue;
+        r.uses! += c.n;
+        if (agent) add(r.agents!, agent, c.n);
+        if (LOOKUPS.includes(c.tool) && FIND.includes(c.outcome)) { r.looked! += c.n; if (FOUND.includes(c.outcome)) r.found! += c.n; }
+      }
+    }
+    if (live && kept) {
+      out.nets = true;
+      for (const x of live) { const r = at.get(x.day); if (r) r.networks = x.n; }
+      for (const x of kept) { const r = at.get(x.day); if (r) Object.assign(r, { networks: x.networks, returning: x.back }); }
+    }
+    // the hourly run clears at :07; an hour later anything older than KEEP_DAYS days is late
+    const d = old?.[0]?.d, late = now - Date.parse(today + "T00:00:00Z") >= 3600_000 ? addDays(today, -KEEP_DAYS) : addDays(today, -KEEP_DAYS - 1);
+    if (d && d < late) out.stale_hashes = d;
+    for (const x of full ?? []) { const r = at.get(x.day); if (r) r.full = true; }
+    if (reps) { out.reports = true; for (const x of reps) { const r = at.get(x.d); if (r) r.reports = x.n; } }
+    if (a?.[0]) out.claimed = a[0].n;
+    if (b?.[0]) out.early_held = b[0].n;
+  }
+  const [npm, gh] = await Promise.all([tryAll(get("https://api.npmjs.org/downloads/point/last-week/synthfide-mcp")), tryAll(get("https://api.github.com/repos/synthfide/synthfide"))]);
+  const dl = (npm as { downloads?: unknown } | undefined)?.downloads, st = (gh as { stargazers_count?: unknown } | undefined)?.stargazers_count;
+  if (typeof dl === "number") out.npm_week = dl;
+  if (typeof st === "number") out.github_stars = st;
+  return out;
+}
+
+async function fetchJson(u: string): Promise<unknown> {
+  const r = await fetch(u, { headers: { "user-agent": "synthfide-usage-page", accept: "application/json" }, signal: AbortSignal.timeout(3000) });
+  if (!r.ok) throw new Error(String(r.status));
+  return r.json();
+}

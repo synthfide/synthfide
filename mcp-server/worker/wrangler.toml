@@ -9,6 +9,8 @@ workers_dev = true
 
 [vars]
 SYNTHFIDE_API_BASE = "https://synthfide.com/mcp"
+# SHA-256 of the private usage page key (opened as /stats#<key>, sent in a header); the key itself is not in the repository
+STATS_KEY_SHA256 = "591e31a37bd559b855ae2e73e00c3b290849cd5ed2a73e888364c786b59e8089"
 
 # Lookup files (mcp-score/lookup.py) are deployed with the Worker as static assets: /data/find/*.json, /data/words/*.json.
 # Per-client limit: 120 requests a minute for each address, at each Cloudflare location.
@@ -84,9 +86,10 @@ namespace_id = "7307"
   limit = 10
   period = 60
 
-# Monitored domains' delegation statements are re-read in batches of 40, hourly (about once a day each).
+# Monitored domains' delegation statements are re-read in batches of 40, hourly (about once a day each). At :07 each
+# hour the private usage page keeps finished days' numbers and clears network records older than 8 days (usage.ts).
 [triggers]
-crons = ["23 * * * *"]
+crons = ["23 * * * *", "7 * * * *"]
 
 # [[d1_databases]] for OUTCOMES (usage reports, schema.sql) is appended by the same workflow with the database's id;
 # the OUTCOME_SECRET Worker secret (the ticket key) is made there once.

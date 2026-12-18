@@ -16,7 +16,7 @@ const BASE = "https://synthfide.com/mcp";
 const FIX = new URL("./fixtures/", import.meta.url);
 const JPEG = new Uint8Array([0xff, 0xd8, 0xff, 0xe0, 1, 2, 3]);
 
-function makeFetch(opts: { cardStatus?: number; arrayIndex?: boolean; fail?: number; cardType?: string; cardBytes?: number; noIndex?: boolean; wrongName?: boolean } = {}) {
+function makeFetch(opts: { cardStatus?: number; arrayIndex?: boolean; fail?: number; cardType?: string; cardBytes?: number; noIndex?: boolean; wrongName?: boolean; report?: Record<string, unknown> } = {}) {
   const calls: string[] = [];
   let failures = opts.fail ?? 0;
   const f = async (url: string) => {
@@ -29,6 +29,7 @@ function makeFetch(opts: { cardStatus?: number; arrayIndex?: boolean; fail?: num
     if (!existsSync(file)) return new Response("", { status: 404 });
     let body = readFileSync(file, "utf8");
     if (opts.arrayIndex && p.endsWith("index.json")) { const j = JSON.parse(body); body = JSON.stringify(j.servers.map((r: unknown[]) => Object.fromEntries(j.fields.map((k: string, i: number) => [k, r[i]])))); }
+    if (opts.report && p.endsWith("github-mcp-server.json")) body = JSON.stringify({ ...JSON.parse(body), ...opts.report });
     if (opts.wrongName && !p.endsWith("index.json")) body = body.replace(/"name": ?"[^"]+"/, '"name": "io.github.someone/else"');
     return new Response(body, { headers: { "content-type": "application/json" } });
   };
@@ -108,6 +109,15 @@ describe("score card tool", () => {
     const scored = await call("check_mcp", { target: "io.github.github/github-mcp-server" });
     expect(scored.structuredContent.pending_checks).toBeUndefined();
     expect(scored.structuredContent.pending_note).toBeUndefined();
+  });
+
+  it("passes on what installing asks for, beside the score and never changing it", async () => {
+    const before_install = [{ via: { type: "oci", id: "ghcr.io/github/github-mcp-server", version: "0.20.0" }, secrets: { status: "declared", items: [{ name: "GITHUB_PERSONAL_ACCESS_TOKEN", where: "arg", required: false }] }, startup: { runtime: "docker", ports: [8085], mounts: false } }];
+    const plain = await (await connect()).call("check_mcp", { target: "io.github.github/github-mcp-server" });
+    const r = await (await connect({ report: { before_install } })).call("check_mcp", { target: "io.github.github/github-mcp-server" });
+    expect(r.structuredContent.before_install).toEqual(before_install);
+    expect(plain.structuredContent.before_install).toBeUndefined();
+    expect(r.structuredContent.score).toBe(plain.structuredContent.score);
   });
 
   it("never claims more points available than 100 minus the score (58 + tips of 43)", async () => {

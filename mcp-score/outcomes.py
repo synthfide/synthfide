@@ -241,6 +241,28 @@ def prune(db, now=None):
         db.query(f"DELETE FROM {t} WHERE {col} < ?1", start)
 
 
+# The same summary the endpoint's hourly run keeps (mcp-server/src/usage.ts ROLLUP): a day's networks and how many came
+# back in the 7 days after, for each day old enough that has none yet.
+_NEXT7 = ", ".join(f"date(d.day, '+{i} days')" for i in range(1, 8))
+USAGE_ROLLUP = f"""INSERT OR IGNORE INTO usage_days (day, networks, back, at)
+      SELECT d.day, count(*), sum(EXISTS (SELECT 1 FROM usage_nets l WHERE l.day IN ({_NEXT7}) AND l.kid = d.kid AND l.hash = d.hash)), ?2
+      FROM usage_nets d WHERE d.day <= ?1 AND d.day NOT IN (SELECT day FROM usage_days) GROUP BY d.day"""
+
+
+def usage_prune(db, now=None):
+    """A second, daily clean-up of the private usage page's network records, one day behind the endpoint's hourly one:
+    first keeps the summary of any day that has none yet, then clears records older than 9 days (also when the summary
+    fails: the page then shows no return rate for that day). Returns (records cleared, summary kept)."""
+    now = now or datetime.now(timezone.utc)
+    today = now.date()
+    try:
+        db.query(USAGE_ROLLUP, (today - timedelta(days=8)).isoformat(), now.strftime("%Y-%m-%dT%H:%M:%SZ"))
+        kept = True
+    except Exception:
+        kept = False
+    cut = (today - timedelta(days=9)).isoformat()
+    return len(db.query("DELETE FROM usage_nets WHERE day < ?1 RETURNING day", cut) or []), kept
+
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a and a[0] == "verify":
@@ -255,5 +277,10 @@ if __name__ == "__main__":
             print(r["n"], r["subject"])
     elif a and a[0] == "prune":
         prune(D1(tok, acc))
+    elif a and a[0] == "usage-prune":
+        n, kept = usage_prune(D1(tok, acc))
+        if not kept:
+            print("::warning::the usage page's daily summary could not be kept before the clean-up", file=sys.stderr)
+        print(f"::warning::{n} network records were older than 9 days and were cleared now: the hourly clean-up is late" if n else "network records: none older than 9 days")
     else:
         run(D1(tok, acc), a[0])

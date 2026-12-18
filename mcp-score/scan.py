@@ -423,7 +423,22 @@ def npm_signals(name, version):
     lic = meta.get("license") or d.get("license")
     lic = lic.get("type") if isinstance(lic, dict) else lic
     return {"exists": True, "version_found": version in vers, "versions": len(vers), "license": lic,
-            "repository": repo, "homepage": meta.get("homepage"), "last_release": times.get(latest) or times.get("modified")}
+            "repository": repo, "homepage": meta.get("homepage"), "last_release": times.get(latest) or times.get("modified"),
+            "install_scripts": npm_install_scripts(vers.get(version)) if version in vers else None}
+
+
+INSTALL_PHASES = ("preinstall", "install", "postinstall")
+
+
+def npm_install_scripts(meta):
+    """Install-time scripts a version of an npm package declares: {"phases": [...], "marked": bool}. phases are the
+    preinstall/install/postinstall scripts it names; marked says the metadata flags an install step without naming it
+    (gypfile, hasInstallScript). This is what is declared, not proof that a script runs (npm can be told to skip them)."""
+    if not isinstance(meta, dict):
+        return None
+    scripts = meta.get("scripts") if isinstance(meta.get("scripts"), dict) else {}
+    phases = [p for p in INSTALL_PHASES if isinstance(scripts.get(p), str) and scripts[p].strip()]
+    return {"phases": phases, "marked": meta.get("gypfile") is True or meta.get("hasInstallScript") is True}
 
 
 def pypi_signals(name, version):

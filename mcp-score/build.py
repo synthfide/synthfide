@@ -18,6 +18,7 @@ from tools_nav import TOOLS  # noqa: E402
 import claims as C
 import sources as SRC
 import outcomes as O
+import before_install as BI
 import report as RP
 
 SITE = "https://synthfide.com"
@@ -290,7 +291,7 @@ def server_page(r, root):
       <p class="links">{"".join(links)}</p>{found}
       {group_summary(r)}
     </div>
-    <div class="checkcol" id="checks"></div><div class="lower">{review_card(name)}{O.card_html(r.get("usage_30d"), T, escape)}{history_html(r)}</div>
+    <div class="checkcol" id="checks"></div><div class="lower">{review_card(name)}{BI.card_html(r.get("before_install"), T, escape)}{O.card_html(r.get("usage_30d"), T, escape)}{history_html(r)}</div>
   </div>
   <div class="srvr">
     <div class="hscore"><div class="scorebox">{medal_tile(r, root)}<div class="sbody">
@@ -336,6 +337,14 @@ def _event(e):
              "registry_status_changed": ("Registry status", "Registry 状态")}
     if t in names:
         return T(f"{names[t][0]}: {f} → {to}", f"{names[t][1]}：{f} → {to}")
+    via, since = escape(str(e.get("via") or "")), escape(str(e.get("since") or ""))
+    if t == "osv_changed":
+        return T(f"{via}: OSV records for this version, {f} on {since} → {to} now", f"{via}：OSV 里这个版本的记录，{since} 是 {f} 条，现在是 {to} 条")
+    if t == "scripts_changed":
+        w = {"declared": ("declares install scripts", "声明了安装脚本"), "none_declared": ("declares none", "未声明安装脚本")}
+        fe, fz = w.get(e.get("from"), ("?", "?"))
+        te, tz = w.get(e.get("to"), ("?", "?"))
+        return T(f"{via}: install scripts, {fe} on {since} → {te} now", f"{via}：安装脚本，{since} 时{fz}，现在{tz}")
     return ""
 
 
@@ -587,16 +596,21 @@ CARD_DESIGN = "3d-a1"
 
 
 def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None, history_dir=None, outcomes_dir=None,
-         sources_dir=None):
+         sources_dir=None, osv_path=None):
     ledger = json.load(open(ledger_path)) if ledger_path and os.path.exists(ledger_path) else {}
     reg = json.load(open(reg_path))
     sig = json.load(open(sig_path)) if os.path.exists(sig_path) else {}
+    try:  # public vulnerability records (before_install.py osv); without them the card says they could not be read
+        osv = json.load(open(osv_path)) if osv_path else None
+    except (OSError, ValueError):
+        osv = None
     results = []
     for e in reg:
         n = e["server"]["name"]
         if only_scanned and n not in sig:
             continue
         r = S.evaluate(e, sig.get(n))
+        r["before_install"] = BI.facts(e, sig.get(n), osv)  # beside the score, never part of it
         c = ledger.get(n)
         if C.shown(c):
             r["claim"], r["claim_evidence"], r["claimed_since"] = True, c.get("evidence"), c["first_verified"][:10]
@@ -680,4 +694,5 @@ if __name__ == "__main__":
     main(a[1], a[2], a[3], "--only-scanned" in a, a[a.index("--claims") + 1] if "--claims" in a else None,
          a[a.index("--cards") + 1] if "--cards" in a else None, a[a.index("--history") + 1] if "--history" in a else None,
          a[a.index("--outcomes") + 1] if "--outcomes" in a else None,
-         a[a.index("--sources") + 1] if "--sources" in a else None)
+         a[a.index("--sources") + 1] if "--sources" in a else None,
+         a[a.index("--osv") + 1] if "--osv" in a else None)

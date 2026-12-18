@@ -15,10 +15,13 @@ import { reviewRoutes, type ReviewEnv } from "./reviewhttp.js";
 import { purge as reviewPurge } from "./review.js";
 import { start as claimStart, verifyClaim } from "./claim.js";
 import { INTENTS, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
+import { classify, clientInfoName, sessionClient, sessionToken, type Client } from "./visits.js";
+import { netOf, record as recordUse, rollup } from "./usage.js";
+import { PRIVATE, stats } from "./stats.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
 type Env = { SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: Limiter; FEEDBACK_LIMITER?: Limiter; FEEDBACK?: Store;
-  OUTCOMES?: D1; OUTCOME_LIMITER?: Limiter; OUTCOME_SECRET?: string; OUTCOME_SECRET_PREVIOUS?: string; OUTCOME_SOURCE_SECRET?: string; DELEGATION_LIMITER?: Limiter; BURST_LIMITER?: Limiter } & ClaimEnv & ReviewEnv;
+  OUTCOMES?: D1; OUTCOME_LIMITER?: Limiter; OUTCOME_SECRET?: string; OUTCOME_SECRET_PREVIOUS?: string; OUTCOME_SOURCE_SECRET?: string; DELEGATION_LIMITER?: Limiter; BURST_LIMITER?: Limiter; STATS_KEY_SHA256?: string } & ClaimEnv & ReviewEnv;
 type Ctx = { waitUntil: (p: Promise<unknown>) => void };
 const LOOKUP = "https://lookup.assets/data"; // read from this Worker's own static assets (published as /data/...)
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, mcp-session-id, mcp-protocol-version, authorization", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS", "access-control-expose-headers": "mcp-session-id" };
@@ -109,8 +112,23 @@ export function flush(env: Env, ctx: Ctx | undefined, force = false): void {
 }
 export const _signals = () => ({ batch, pending }); // for tests
 
+/** Records an answered call on the private usage page (usage.ts), after the answer is sent. */
+function use(env: Env, ctx: Ctx | undefined, client: Client, from: Origin): (tool: string, outcome: string) => void {
+  return (tool, outcome) => {
+    if (!env.OUTCOMES || !ctx) return;
+    ctx.waitUntil(netOf(env.OUTCOME_SOURCE_SECRET, from.net, client).then((n) => recordUse(env.OUTCOMES as unknown as DB, client, tool, outcome, n)).catch(() => undefined));
+  };
+}
+
 export function handle(request: Request, env: Env = {}, ctx?: Ctx): Promise<Response> {
-  return reads.run({ n: 0 }, async () => { try { return await answer(request, env, ctx); } finally { flush(env, ctx); } });
+  return reads.run({ n: 0 }, async () => { try { return privately(request, await answer(request, env, ctx)); } finally { flush(env, ctx); } });
+}
+/** Every answer under /stats, also a refusal, a limit or an error, is never stored by a cache. */
+function privately(req: Request, res: Response): Response {
+  if (!/^\/stats(\/|$)/.test(new URL(req.url).pathname)) return res;
+  const out = new Response(res.body, res);
+  for (const [k, v] of Object.entries(PRIVATE)) out.headers.set(k, v);
+  return out;
 }
 
 const keysOf = (env: Env): Keys | undefined => (env.OUTCOME_SECRET && env.OUTCOME_SECRET.length >= 32 && env.OUTCOME_SOURCE_SECRET && env.OUTCOME_SOURCE_SECRET.length >= 32
@@ -201,6 +219,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     }
   }
   try {
+    if (path === "/stats" || path.startsWith("/stats/")) return await stats(req, env, path, url.searchParams.get("lang"));
     const reviewed = reviews ? await reviewRoutes(req, env, path, url) : null;
     if (reviewed) return reviewed;
     const claimed = await claimRoutes(req, env, path, url, (p) => ctx?.waitUntil(p));
@@ -208,16 +227,24 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     if (path === "/feedback" || path === "/feedback/status") return await feedback(req, env, path, url);
     if (path === "/outcome") return await outcome(req, env, from);
     if (path === "/mcp") {
+      const ua = req.headers.get("user-agent");
+      let client = classify(ua, true), info: string | null = null;
+      // named at initialize: a crawler or our own check stays one whatever it says later; a plain MCP client takes the name
+      const named = sessionClient(req.headers.get("mcp-session-id"));
+      if (named && (named === "bot" || named === "self" || client === "mcp")) client = named;
       if (req.method === "POST") { // refuse large bodies before the SDK parses them, and stop reading at the limit
         const body = await readCapped(req, MAX_BODY);
         if (body == null) return json({ error: "request too large" }, 413);
         req = new Request(req.url, { method: "POST", headers: req.headers, body });
+        info = clientInfoName(body);
+        if (info != null) client = classify(ua, true, info);
       }
       // Stateless: every request gets its own server and transport, so any isolate can answer any request.
+      const used = use(env, ctx, client, from);
       const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       const store = env.FEEDBACK;
       await createServer(scores(env), {
-        signals: count,
+        signals: (s: Signal) => { count(s); used(s.tool, s.outcome); },
         ...(claimDeps(env) ? { claim: {
           start: (name: string) => claimStart(claimDeps(env)!, name, url.origin),
           verify: async (name: string, method: "file" | "dns" | "gist", gist?: string) => {
@@ -246,7 +273,12 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
         } } : {}),
       }).connect(transport);
       const res = await transport.handleRequest(req);
-      const h = new Headers(res.headers); for (const [k, v] of Object.entries(CORS)) h.set(k, v);
+      const h = new Headers(res.headers);
+      if (info != null && res.ok && await initialized(res.clone())) { // counted only once the SDK accepted it
+        used("mcp_initialize", "ok");
+        if (!h.has("mcp-session-id")) h.set("mcp-session-id", sessionToken(client)); // the client sends it back with later calls
+      }
+      for (const [k, v] of Object.entries(CORS)) h.set(k, v);
       return new Response(res.body, { status: res.status, headers: h });
     }
     if (req.method !== "GET" && req.method !== "HEAD") return json({ error: "method not allowed" }, 405);
@@ -258,6 +290,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       const out = (await withTicket(res, serverSubject(res.structuredContent), ticketer(env), lang)).structuredContent;
       const st = out.status === "not_found" || out.status === "ambiguous" || out.status === "unscored" ? out.status : "ok";
       count({ tool: "http_check", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: st, ms: Date.now() - t0 });
+      use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_check", st);
       return json(out);
     }
     if (path === "/delegation") {
@@ -276,6 +309,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       const t0 = Date.now();
       const hits = await s.searchWords(q, limit).catch(async (e) => { if (!(e instanceof NotFound)) throw e; return (await s.search(q, limit)).map((h) => ({ name: h.name, score: h.score ?? null })); });
       count({ tool: "http_search", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: hits.length ? "ok" : "not_found", ms: Date.now() - t0 });
+      use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_search", hits.length ? "ok" : "not_found");
       return json({ query: q, results: hits.map((h) => ({ name: h.name, score: h.score })), more: `${url.origin}/check?target=<name>` });
     }
     if (path === "/" || path === "/health") return json(about(url.origin));
@@ -285,11 +319,21 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
   }
 }
 
+/** Whether an MCP answer accepted an initialize request (a result that names a protocol version). */
+async function initialized(res: Response): Promise<boolean> {
+  try {
+    const b = await res.json() as unknown;
+    return (Array.isArray(b) ? b : [b]).some((m) => !!m && typeof m === "object" && typeof (m as { result?: { protocolVersion?: unknown } }).result?.protocolVersion === "string");
+  } catch { return false; }
+}
+
 const intentOf = (url: URL) => { const i = url.searchParams.get("intent"); return i && (INTENTS as readonly string[]).includes(i) ? i : undefined; };
 
-export async function scheduled(env: Env): Promise<number> {
+export const USAGE_CRON = "7 * * * *"; // its own run, so each run keeps within the free plan's 50 database calls
+export async function scheduled(env: Env, cron = ""): Promise<number> {
+  if (cron === USAGE_CRON) { if (env.OUTCOMES) await rollup(env.OUTCOMES as unknown as DB); return 0; } // usage page: finished days, old hashes deleted
   const d = delegationDeps(env);
   if (env.REVIEWS && env.REVIEWS_PAUSED !== "1") await reviewPurge(env.REVIEWS).catch(() => 0); // deleted reviews' rows, 30 days on (review.ts)
   return d ? rescan(d) : 0; // monitored domains re-read about once a day, a batch an hour
 }
-export default { fetch: (req: Request, env: Env, ctx: Ctx) => handle(req, env, ctx), scheduled: (_e: unknown, env: Env, ctx: Ctx) => ctx.waitUntil(scheduled(env)) };
+export default { fetch: (req: Request, env: Env, ctx: Ctx) => handle(req, env, ctx), scheduled: (e: { cron?: string }, env: Env, ctx: Ctx) => ctx.waitUntil(scheduled(env, e?.cron)) };

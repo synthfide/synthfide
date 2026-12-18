@@ -24,7 +24,7 @@ jobs:
         run: |
           set -euo pipefail
           S=$GITHUB_STEP_SUMMARY
-          t() { curl -s -o /tmp/body -w '%{http_code} %{time_starttransfer}\n' "$@"; }
+          t() { curl -s -A synthfide-measure -o /tmp/body -w '%{http_code} %{time_starttransfer}\n' "$@"; }
           pct() { sort -n | awk '{a[NR]=$1} END {p50=a[int((NR+1)*0.5)]; p95=a[int(NR*0.95+0.999)]; printf "n=%d P50=%.0fms P95=%.0fms max=%.0fms\n", NR, p50*1000, p95*1000, a[NR]*1000}'; }
           fail=0
           # 1. first call of new targets, then the same target repeated (cached)
@@ -55,9 +55,9 @@ jobs:
           echo "- unknown name: HTTP ${r%% *}, $(grep -o '"status":"[a-z_]*"' /tmp/body | head -1)" >> $S
           grep -q '"status":"not_found"' /tmp/body || { echo "unknown name:"; head -c 500 /tmp/body; fail=1; }
           # 5. rate limit (120 a minute per address; Cloudflare counts per location and lets small overshoots through)
-          seq 400 | xargs -P 8 -I{} curl -s -o /dev/null -w '%{http_code}\n' "$URL/check?target=fetch" > /tmp/codes
+          seq 400 | xargs -P 8 -I{} curl -s -A synthfide-measure -o /dev/null -w '%{http_code}\n' "$URL/check?target=fetch" > /tmp/codes
           n429=$(grep -c '^429$' /tmp/codes || true)
-          echo "- rate limit: $n429 of 400 rapid calls answered 429 (Retry-After: $(curl -s -D - -o /dev/null "$URL/check?target=fetch" | grep -i '^retry-after' | tr -d '\r' | cut -d' ' -f2))" >> $S
+          echo "- rate limit: $n429 of 400 rapid calls answered 429 (Retry-After: $(curl -s -A synthfide-measure -D - -o /dev/null "$URL/check?target=fetch" | grep -i '^retry-after' | tr -d '\r' | cut -d' ' -f2))" >> $S
           [ "$n429" -gt 0 ] || echo "::warning::no 429 seen in 400 calls (the limiter counts per Cloudflare location and is approximate)"
           cat $S
           exit $fail

@@ -146,6 +146,13 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: python mcp-score/outcomes.py prune
+      - name: Clear the private usage page's network records older than 9 days (one day behind the endpoint's hourly clean-up)
+        if: env.QUICK != 'true' && env.DRY != 'true'
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python mcp-score/outcomes.py usage-prune
       - name: Record delegation statements
         # The day's domains with a valid "delegates" list and the changes detected that day (D1), hash-chained in a
         # copy of the ledger; published to mcp-data only once it verifies and is signed, as the usage reports above.
@@ -339,6 +346,24 @@ jobs:
         with:
           path: mcp-score/data/signals.json
           key: mcp-signals-${{ github.run_id }}
+      - name: Restore public vulnerability records (OSV) of the last run
+        uses: actions/cache/restore@v4
+        with:
+          path: mcp-score/data/osv.json
+          key: mcp-osv-${{ github.run_id }}
+          restore-keys: mcp-osv-
+      - name: Read public vulnerability records (OSV) for each declared npm and PyPI version
+        if: env.QUICK != 'true'
+        continue-on-error: true  # without them, server pages say the records could not be read
+        timeout-minutes: 20
+        working-directory: mcp-score
+        run: python before_install.py osv data/registry.json data/osv.json
+      - name: Save OSV records
+        if: always() && env.QUICK != 'true' && hashFiles('mcp-score/data/osv.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: mcp-score/data/osv.json
+          key: mcp-osv-${{ github.run_id }}
       - name: Can the runner reach websites? (reference sites for the Early Claim gate)
         if: env.QUICK != 'true'
         run: |
@@ -391,7 +416,7 @@ jobs:
         # A quick run must not write the day's record before the full daily run has scanned.
         if: env.QUICK != 'true'
         run: |
-          python mcp-score/history.py ledger/history mcp-score/data/registry.json mcp-score/data/signals.json
+          python mcp-score/history.py ledger/history mcp-score/data/registry.json mcp-score/data/signals.json --osv mcp-score/data/osv.json
           python mcp-score/history.py verify ledger/history
           cd ledger
           git add history
@@ -430,10 +455,11 @@ jobs:
         run: |
           mkdir -p _site
           rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' --exclude /agents ./ _site/
-          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims /tmp/claims-live.json --cards /tmp/cards --history ledger/history --outcomes ledger/outcomes/history --sources mcp-score/data/sources
+          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims /tmp/claims-live.json --cards /tmp/cards --history ledger/history --outcomes ledger/outcomes/history --sources mcp-score/data/sources --osv mcp-score/data/osv.json
           # stop before publishing if the site lost more than half its pages of servers from other directories
           python mcp-score/sources.py check-pages _site https://synthfide.com/mcp/directories.json
           python mcp-score/sources.py stamp _site
+          python mcp-score/sitemap.py _site  # after every page is written: lists them all for search engines
       - name: Render score cards
         run: |
           sudo apt-get install -y -q fonts-noto-cjk fonts-noto-core libraqm0 libfribidi0 >/dev/null
