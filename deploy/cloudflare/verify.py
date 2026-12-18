@@ -6,6 +6,7 @@ Fetches one file behind every route, N more chosen at random (default 400), ever
 slash (it must redirect), and a path that does not exist (it must be 404). Exits 1 on any difference.
 """
 import hashlib
+from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 import random
@@ -17,6 +18,7 @@ import urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import split  # noqa: E402
+import static  # noqa: E402
 
 
 class NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -65,7 +67,8 @@ def url_of(path):
 
 def main(site, plan_path, base, n=400):
     plan = json.load(open(plan_path))
-    paths = split.files(site)
+    # the files of static.py are served by their own Worker from the repository, which can be newer than this build
+    paths = [p for p in split.files(site) if p not in static.paths()]
     pats = sorted({r["pattern"].split("/", 1)[1][:-1] for r in plan["routes"]})
     pick = {}
     for p in paths:
@@ -73,23 +76,28 @@ def main(site, plan_path, base, n=400):
         pick.setdefault(r, p)
     rnd = random.Random(int(time.time()))
     sample = sorted(set(pick.values()) | set(rnd.sample(paths, min(n, len(paths)))))
-    bad = []
-    for p in sample:
+    def one(p):
         code, body, h = get(f"{base}/{url_of(p)}")
         if code in (307, 308) and p.endswith(".html") and h.get("Location", "").endswith("/" + p[:-5]):
             code, body, h = get(f"{base}/{p[:-5]}")  # Cloudflare serves x.html at /x and redirects /x.html there
         body = served_file(body)
         want = open(os.path.join(site, p), "rb").read()
         if code != 200 or hashlib.sha256(body).digest() != hashlib.sha256(want).digest():
-            bad.append(f"{code} {p}: {len(body)} bytes served, {len(want)} built, {h.get('CF-Cache-Status')} "
-                       f"{h.get('Content-Type')} added: {extra(want, body)!r}")
-        elif h.get("Access-Control-Allow-Origin") != "*":
-            bad.append(f"no CORS header {p}")
-    pages = [p for p in sample if p.endswith("/index.html") and p != "index.html"][:40]
-    for p in pages:
+            return (f"{code} {p}: {len(body)} bytes served, {len(want)} built, {h.get('CF-Cache-Status')} "
+                    f"{h.get('Content-Type')} added: {extra(want, body)!r}")
+        if h.get("Access-Control-Allow-Origin") != "*":
+            return f"no CORS header {p}"
+        return None
+
+    def slash(p):
         code, _, h = get(f"{base}/{url_of(p)[:-1]}")
         if code not in (301, 307, 308) or not h.get("Location", "").endswith("/" + url_of(p)):
-            bad.append(f"no redirect to the trailing slash: {code} {p}")
+            return f"no redirect to the trailing slash: {code} {p}"
+        return None
+
+    pages = [p for p in sample if p.endswith("/index.html") and p != "index.html"][:40]
+    with ThreadPoolExecutor(16) as ex:  # sixteen at a time: two minutes become about fifteen seconds
+        bad = [b for b in list(ex.map(one, sample)) + list(ex.map(slash, pages)) if b]
     for miss in (f"mcp/s/no.such/server-{int(time.time())}/", f"io.github.no-such-{int(time.time())}", "mcp/api/zzz-none.json"):
         code, body, _ = get(f"{base}/{miss}")
         if code != 404 or (os.path.exists(os.path.join(site, "404.html")) and b"Page not found" not in body):
