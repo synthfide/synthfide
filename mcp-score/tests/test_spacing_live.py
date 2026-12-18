@@ -10,7 +10,7 @@ from test_server_page import server  # noqa: E402
 from test_claim_live import has_node_playwright, Quiet  # noqa: E402
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-LIMIT = 140  # px; sections sit 112px apart on desktop, 80px on phones
+LIMIT = 72  # px; sections sit 64px apart on desktop, 48px on phones
 
 SCAN = r"""
 const {chromium} = require("playwright");

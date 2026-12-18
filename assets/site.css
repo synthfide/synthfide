@@ -19,7 +19,7 @@ header{display:flex;justify-content:space-between;align-items:center;padding:22p
 nav{display:flex;gap:6px;padding:6px;border-radius:99px;background:#FFFFFFA6;border:1px solid #FFFFFF;box-shadow:0 1px 2px #0B1A3A0D,0 8px 24px -12px #2563EB33;backdrop-filter:blur(12px)}
 nav a{color:var(--mute);text-decoration:none;font-size:14px;padding:6px 14px;border-radius:99px}
 nav a:hover{color:var(--ink);background:#EEF4FF}
-.hero{display:grid;grid-template-columns:1.15fr .85fr;gap:40px;align-items:center;padding:80px 0 40px}
+.hero{display:grid;grid-template-columns:1.15fr .85fr;gap:40px;align-items:center;padding:80px 0 24px}
 .tag{display:inline-flex;align-items:center;gap:8px;font-size:13px;color:#1E40AF;background:#FFFFFFB3;border:1px solid #DCE7FB;padding:6px 14px 6px 10px;border-radius:99px;margin-bottom:28px}
 .tag:before{content:"";width:8px;height:8px;border-radius:50%;background:#22C55E;box-shadow:0 0 0 4px #22C55E26}
 h1{font-size:clamp(44px,6.4vw,76px);line-height:1.02;letter-spacing:-.045em;font-weight:600;max-width:12ch}
@@ -43,8 +43,8 @@ h1 em{font-family:'Instrument Serif',serif;font-style:italic;font-weight:400;let
 .chip i{width:7px;height:7px;border-radius:50%;background:#22C55E}
 pre{padding:22px 24px;font:14.5px/1.75 'Geist Mono',ui-monospace,monospace;color:#1F2A44;overflow:auto}
 pre .c{color:#8A99B4}pre .k{color:var(--b1);font-weight:600}pre .s{color:#0E7490}
-section{padding:56px 0}  /* one spacing rule: 56px between sections, 40px on phones */
-@media(max-width:640px){section{padding:40px 0}}
+section{padding:32px 0}  /* one spacing rule: 64px between sections, 48px on phones */
+@media(max-width:640px){section{padding:24px 0}}
 .eyebrow{font:500 13px 'Geist Mono',monospace;color:var(--b1);letter-spacing:.06em;text-transform:uppercase;margin-bottom:14px}
 h2{font-size:clamp(32px,4vw,46px);letter-spacing:-.035em;line-height:1.1;font-weight:600;margin-bottom:44px;max-width:20ch}
 h2 em{font-family:'Instrument Serif',serif;font-style:italic;font-weight:400;color:var(--b1)}
@@ -59,7 +59,7 @@ h2 em{font-family:'Instrument Serif',serif;font-style:italic;font-weight:400;col
 footer{border-top:1px solid var(--line);padding:36px 0 56px;color:var(--mute);font-size:13.5px;display:flex;gap:16px;align-items:flex-start}
 footer .mark{width:22px;flex:none;margin-top:1px}
 footer a{color:var(--ink)}
-@media(max-width:860px){.hero{grid-template-columns:1fr;padding:40px 0 24px}.art{max-width:380px;margin:0 auto;width:100%}.grid{grid-template-columns:1fr 1fr}header{flex-wrap:wrap;gap:14px}nav{max-width:100%;overflow-x:auto}nav a{padding:6px 10px;white-space:nowrap}.chip.c1{left:0}.chip.c2{right:0}section{padding:48px 0}}
+@media(max-width:860px){.hero{grid-template-columns:1fr;padding:40px 0 24px}.art{max-width:380px;margin:0 auto;width:100%}.grid{grid-template-columns:1fr 1fr}header{flex-wrap:wrap;gap:14px}nav{max-width:100%;overflow-x:auto}nav a{padding:6px 10px;white-space:nowrap}.chip.c1{left:0}.chip.c2{right:0}section{padding:28px 0}}
 @media(max-width:560px){.grid{grid-template-columns:1fr}.wrap{padding:0 20px}}
 
 a:focus-visible{outline:3px solid var(--b1);outline-offset:4px;border-radius:8px}
@@ -181,3 +181,4 @@ details.fold .lead{margin:14px 0}
 :where(main) :where(a:not([class])){color:var(--b1);text-decoration:none}
 :where(main) :where(a:not([class])):hover{text-decoration:underline}
 section:has(>details.fold:only-child){padding-top:0}  /* a folded extra sits right under the section before it */
+section>:last-child{margin-bottom:0}  /* a section ends at its content; the spacing rule adds the rest */

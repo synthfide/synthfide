@@ -222,7 +222,7 @@ def server_page(r, root):
     render from the embedded JSON (mcp.js)."""
     name = r["name"]
     url = f"{SITE}/mcp/s/{name}/"
-    title = r["title"] or name.split("/")[-1]
+    title = short_title(r)  # "com.stripe/mcp" reads as "Stripe"; the full name stays on the line below
     links = []
     if web_url(r["repository"]):
         links.append(f'<a href="{escape(web_url(r["repository"]))}" rel="nofollow noopener">{T("Source", "源码")} ↗</a>')
@@ -245,12 +245,16 @@ def server_page(r, root):
                 if pct is not None and pct >= 50 and r.get("score") is not None else "")
     score = ("—" if r["score"] is None else str(r["score"]))
     words = ''.join(w[0] for w in title.replace("-", " ").replace("_", " ").replace(".", " ").split() if w[:1].isalnum())[:2].upper() or "M"
+    owner = gh_owner(r)
+    logo = (f'<img src="https://github.com/{escape(owner)}.png?size=128" alt="" width="64" height="64" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">'
+            if owner else "")
     body = f'''
 <section class="srv" data-root="{root}" data-name="{escape(name)}" data-api="{root}mcp/api/{escape(name)}.json">
   <div class="crumbs"><a href="{root}mcp/">{T("MCP Transparency Score", "MCP 透明度分")}</a><span>/</span><code>{escape(name)}</code></div>
-  <div class="hero2">
+  <div class="srvgrid">
+  <div class="srvl">
     <div class="hid">
-      <div class="idrow"><div class="ava" aria-hidden="true">{escape(words)}</div><div><h1>{escape(title)}</h1><div class="ns">{escape(name)}</div></div></div>
+      <div class="idrow"><div class="ava" aria-hidden="true">{escape(words)}{logo}</div><div><h1>{escape(title)}</h1><div class="ns">{escape(name)}</div></div></div>
       {early_badge(r.get("early_no") if r.get("early_claim") else None, root)}
     </div>
     <div class="hrest">
@@ -258,6 +262,9 @@ def server_page(r, root):
       <p class="links">{"".join(links)}</p>{found}
       {group_summary(r)}
     </div>
+    <div class="checkcol" id="checks"></div><div class="lower">{O.card_html(r.get("usage_30d"), T, escape)}{history_html(r)}</div>
+  </div>
+  <div class="srvr">
     <div class="hscore"><div class="scorebox">{medal_tile(r, root)}<div class="sbody">
       <div class="lbl">{T("MCP Transparency Score", "MCP 透明度分")}</div>
       <div class="big"><b>{score}</b><span>/ 100</span></div>
@@ -266,8 +273,9 @@ def server_page(r, root):
       {tier_ladder(r.get("tier"), root)}
       <p class="what">{T("Evidence checked", "证据核验于")} {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{escape(str(r["rules"]))}<br>{T("Measures how complete the publicly verifiable project information is. It does not audit code, install packages or call the server.", "衡量可公开核实的项目信息是否完整，不审计代码、不安装软件包、不调用服务。")}</p>
     </div></div></div>
+    <aside id="side"></aside>
   </div>
-  <div class="cols"><div class="maincol"><div class="checkcol" id="checks"></div><div class="lower">{O.card_html(r.get("usage_30d"), T, escape)}{history_html(r)}</div></div><aside id="side"></aside></div>
+  </div>
   <p class="muted stamp">{T("Score updated", "分数更新")}: {time.strftime("%Y-%m-%d", time.gmtime())} · {T("Evidence last read", "证据最近读取")}: {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{r["rules"]}{"" if r.get("listed_in") else " · " + T("Registry version", "Registry 版本") + " " + escape(r["version"] or "")}</p>
   <p class="report-wrong">{T("Something on this page looks wrong?", "页面上的信息有误？")} <button type="button" class="fblink" data-fb-wrong>{T("Tell us", "告诉我们")}</button></p>
 </section>
@@ -433,6 +441,12 @@ def discovery_note(synced):
 POPULAR = (("io.github.github/github-mcp-server", "GitHub"), ("com.stripe/mcp", "Stripe"), ("com.notion/mcp", "Notion"),
            ("com.supabase/mcp", "Supabase"), ("app.linear/linear", "Linear"), ("com.figma.mcp/mcp", "Figma"),
            ("com.cloudflare.mcp/mcp", "Cloudflare"), ("io.github.getsentry/sentry-mcp", "Sentry"))  # shown before anything is typed; the same list as site/build.py
+
+def gh_owner(r):
+    """The GitHub account behind a server, for its picture: the io.github namespace, else the owner in its GitHub repository link."""
+    m = re.match(r"io\.github\.([A-Za-z0-9-]{1,39})/", r["name"]) or re.match(r"https?://(?:www\.)?github\.com/([A-Za-z0-9-]{1,39})(?:/|$)", r.get("repository") or "")
+    return m.group(1) if m else None
+
 
 def short_title(r):
     """A card's bold line: the server's title, or the last part of its name when it has none or the title only repeats the name."""

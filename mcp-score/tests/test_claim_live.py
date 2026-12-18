@@ -42,6 +42,8 @@ const a = process.argv.slice(-2), url = a[0], cases = JSON.parse(a[1]);
       claims: document.querySelectorAll("#claim").length,
       // empty space between the last check and the cards below it, at 1280 wide
       gap: document.querySelector(".lower").getBoundingClientRect().top - document.querySelector("#checks").getBoundingClientRect().bottom,
+      // and between the claim card and the checks right under it
+      bandGap: document.querySelector(".hrest #claim") ? document.querySelector("#checks").getBoundingClientRect().top - document.querySelector(".hrest #claim").getBoundingClientRect().bottom : 0,
     }));
     await p.close();
   }
@@ -161,6 +163,7 @@ class LiveClaim(unittest.TestCase):
     def test_no_empty_band_between_checks_and_lower_cards(self):
         for cid, o in self.out.items():
             self.assertLess(o["gap"], 60, cid)
+            self.assertLess(o["bandGap"], 72, cid)
 
     def test_verified_claim_wins_when_status_is_down(self):
         o = self.out["github-ok-status-down"]
