@@ -59,26 +59,21 @@ jobs:
       day: ${{ steps.d.outputs.day }}
       started: ${{ steps.d.outputs.started }}
     steps:
+      - uses: actions/checkout@v5
+        with:
+          sparse-checkout: mcp-score/due.py
+          sparse-checkout-cone-mode: false
       - id: d
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           day=$(date -u +%F); echo "day=$day" >> "$GITHUB_OUTPUT"; echo "started=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
           if [ "${{ github.event_name }}" != "schedule" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          done_day=""
-          for i in 1 2 3; do
-            if out=$(gh api "repos/${{ github.repository }}/contents/last-full-success.json?ref=mcp-data" --jq '.content' 2>&1); then
-              done_day=$(echo "$out" | base64 -d | python3 -c "import json,sys; print(json.load(sys.stdin).get('day',''))"); break
-            fi
-            echo "$out" | grep -q "404" && break  # no marker yet
-            echo "::warning::could not read the completion marker (try $i)"; sleep 20
-          done
-          if [ "$done_day" = "$day" ]; then
+          res=$(python3 mcp-score/due.py "${{ github.repository }}" "$day" || echo run=true)
+          echo "$res" >> "$GITHUB_OUTPUT"
+          if [ "$res" = "run=false" ]; then
             echo "today's full run is done: cancelling this scheduled run"
-            echo "run=false" >> "$GITHUB_OUTPUT"
             gh run cancel ${{ github.run_id }} -R ${{ github.repository }} && sleep 60
-          else
-            echo "run=true" >> "$GITHUB_OUTPUT"
           fi
 
   agents:
@@ -211,7 +206,7 @@ jobs:
             curl -sfL -o /dev/null --max-time 15 "$u" && ok=$((ok+1)) || echo "not reachable: $u"
           done
           echo "reference websites reachable: $ok of 3"
-          [ "$ok" -ge 2 ] && echo "SITE_NET_OK=1" >> "$GITHUB_ENV" || true
+          if [ "$ok" -ge 2 ]; then echo "SITE_NET_OK=1" >> "$GITHUB_ENV"; fi
       - name: Update the claim ledger (kept on the mcp-data branch)
         id: claims
         if: env.QUICK != 'true'
@@ -310,10 +305,11 @@ jobs:
           path: _site
       - name: Mark today's full run as complete (scheduled runs later today are then cancelled)
         # Only after the ledger settled and the site was built and uploaded; otherwise a later scheduled run tries again.
+        # If writing the marker fails, the run still counts as published; a later scheduled run only repeats the scan.
         if: env.QUICK != 'true' && env.DRY != 'true' && steps.claims.outputs.settled == 'true'
+        continue-on-error: true
         run: |
           cd ledger
-          git fetch -q origin mcp-data && git merge -q --ff-only FETCH_HEAD || true
           printf '{"day": "%s", "run": %s, "finished_at": "%s"}\n' "${{ needs.due.outputs.day }}" "${{ github.run_id }}" "$(date -u +%FT%TZ)" > last-full-success.json
           git add last-full-success.json
           git commit -qm "Full run complete for ${{ needs.due.outputs.day }}"

@@ -1055,7 +1055,7 @@ class Round2(unittest.TestCase):
         return out.getvalue(), json.load(open(os.path.join(d, "c.json")))
 
     def _gh_claim(self, n, at, **g):
-        base = dict(owner=n.split("/")[0].split(".")[-1], repo=n.split("/")[1], claim={"server": n}, repo_id=1, owner_id=10, fork=False)
+        base = dict(owner=n.split("/")[0].split(".")[-1], repo=n.split("/")[1], claim={"server": n}, repo_id=1, owner_id=10, fork=False, meta_at=at)
         base.update(g)
         return {"checked_at": at, "packages": [], "github": gh(**base)}
 
@@ -1116,6 +1116,40 @@ class Round2(unittest.TestCase):
         self.assertTrue(L2[n]["active"])
         self.assertFalse(L2[n].get("early_awarded"))
         self.assertTrue(L2["io.github.bob/x"]["early_awarded"])
+
+    def test_new_place_needs_github_ids_read_in_this_run(self):
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 10 * 3600))
+        sigs = {"io.github.alice/tool": self._gh_claim("io.github.alice/tool", now, meta_at=old),
+                "io.github.bob/x": self._gh_claim("io.github.bob/x", now, repo_id=2, owner_id=20)}
+        out, L = self._official(sigs, {"SCAN_STARTED": now})
+        self.assertIn("settled: True", out)
+        self.assertTrue(L["io.github.alice/tool"]["active"])  # the claim stands; only the place waits for fresh ids
+        self.assertFalse(L["io.github.alice/tool"].get("early_awarded"))
+        self.assertTrue(L["io.github.bob/x"]["early_awarded"])
+
+    def test_unknown_ids_in_a_later_scan_keep_the_claim(self):
+        n = "io.github.alice/tool"
+        L = C.update({}, [n], {n: self._gh_claim(n, "2026-12-01T00:00:00Z")}, now="2026-12-01T00:00:00Z", settle=False)
+        C.update(L, [n], {n: self._gh_claim(n, "2026-12-02T00:00:00Z", owner_id="unknown")}, now="2026-12-02T00:00:00Z", settle=False)
+        self.assertTrue(L[n]["active"])
+        C.update(L, [n], {n: self._gh_claim(n, "2026-12-03T00:00:00Z", owner_id=11)}, now="2026-12-03T00:00:00Z", settle=False)
+        self.assertEqual(L[n]["ended_why"], "identity changed")  # a real change still ends it
+
+    def test_due_marker(self):
+        import due, base64
+        self.assertTrue(due.decide(None, "2026-12-18"))  # unreadable: go ahead
+        self.assertTrue(due.decide("", "2026-12-18"))  # no marker yet
+        self.assertTrue(due.decide("not json", "2026-12-18"))
+        self.assertTrue(due.decide('{"day": "2026-12-17"}', "2026-12-18"))
+        self.assertFalse(due.decide('{"day": "2026-12-18", "run": 1}', "2026-12-18"))
+        R = type("R", (), {})
+        def res(code, out="", err=""):
+            r = R(); r.returncode, r.stdout, r.stderr = code, out, err; return r
+        calls = iter([res(1, err="HTTP 502"), res(0, out="%%%not base64"), res(0, out=base64.b64encode(b'{"day": "2026-12-18"}').decode())])
+        self.assertEqual(due.done_day(due.read_marker("o/r", run=lambda *a, **k: next(calls), sleep=lambda s: None)), "2026-12-18")
+        self.assertEqual(due.read_marker("o/r", run=lambda *a, **k: res(1, err="gh: Not Found (HTTP 404)"), sleep=lambda s: None), "")
+        self.assertIsNone(due.read_marker("o/r", run=lambda *a, **k: res(1, err="HTTP 500"), sleep=lambda s: None))
 
     def test_new_repository_without_claim_file_suspends_at_once(self):  # P0-06
         n = "io.github.alice/tool"
@@ -1446,6 +1480,13 @@ class Incremental(unittest.TestCase):
                        "github": dict({"owner": "a", "repo": n.split("/")[-1], "commit": "c1", "claim": None}, **g)}
         return reg, sigs
 
+    def test_claims_waiting_for_a_place_are_read_in_every_run(self):
+        # a second full run on the same day must re-read claims still waiting for an Early Claim place, or a place
+        # could go to a later claim while an earlier one was not verified "in this run"
+        reg, sigs = self._base(["io.github.a/x", "io.github.a/y", "io.github.a/z"], hours=2)
+        ledger = {"io.github.a/x": {"active": True}, "io.github.a/y": {"active": True, "early_awarded": True}}
+        self.assertEqual(self._collect(reg, sigs, ledger), ["io.github.a/x"])
+
     def test_new_servers_named_on_our_pages_come_first(self):
         import scan
         reg = [entry(name="ai.zz/remote", repo=None, remotes=[{"type": "sse", "url": "https://zz.ai/sse"}]),
@@ -1560,7 +1601,7 @@ class Incremental(unittest.TestCase):
         d = tempfile.mkdtemp()
         reg = [entry(name="io.github.alice/tool")]
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
-        sigs = {"io.github.alice/tool": {"checked_at": now, "packages": [], "github": gh(claim={"server": "io.github.alice/tool"}, repo_id=1, owner_id=10, fork=False)}}
+        sigs = {"io.github.alice/tool": {"checked_at": now, "packages": [], "github": gh(claim={"server": "io.github.alice/tool"}, repo_id=1, owner_id=10, fork=False, meta_at=now)}}
         json.dump(reg, open(os.path.join(d, "r.json"), "w")); json.dump(sigs, open(os.path.join(d, "s.json"), "w"))
         old = os.environ.pop("MCP_OFFICIAL", None)
         try:

@@ -104,7 +104,7 @@ def _end(rec, now, why):
         rec["early"], rec["early_lost"] = False, True
 
 
-def update(ledger, registry_names, signals, now=None, eligible=None, active=None, psl=None, settle=True, fresh_since=None):
+def update(ledger, registry_names, signals, now=None, eligible=None, active=None, psl=None, settle=True, verified_now=None):
     """Consume each server's newest scan once. Times come from the scan itself (signal checked_at),
     so re-reading an old scan neither renews a claim nor counts another missing check."""
     now = now or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
@@ -117,7 +117,7 @@ def update(ledger, registry_names, signals, now=None, eligible=None, active=None
         if rec and rec.get("seen_scan") and seen <= rec["seen_scan"]:
             continue  # this scan was already counted
         g = sig.get("github") or {}
-        if rec and rec.get("active") and rec.get("kind") == "github" and g.get("repo_id") not in (None, "unknown") \
+        if rec and rec.get("active") and rec.get("kind") == "github" and _pos_int(g.get("repo_id")) and _pos_int(g.get("owner_id")) \
                 and (g.get("repo_id"), g.get("owner_id")) != (rec.get("repo_id"), rec.get("owner_id")):
             rec["seen_scan"] = seen  # the listed repository is now another one: suspend at once, claim file or not
             _end(rec, seen, "identity changed")
@@ -152,7 +152,7 @@ def update(ledger, registry_names, signals, now=None, eligible=None, active=None
             if rec["missing"] >= LAPSE_AFTER and _hours(rec["first_missing"], seen) >= LAPSE_MIN_HOURS:
                 _end(rec, seen, "file removed")
     if settle:
-        award_early(ledger, now, eligible, active, psl, fresh_since)
+        award_early(ledger, now, eligible, active, psl, verified_now)
     return ledger
 
 
@@ -206,7 +206,7 @@ def _order(owner):
     return hashlib.sha256(("synthfide-early-claim-v1|" + owner).encode()).hexdigest()
 
 
-def award_early(ledger, now, eligible=None, active=None, psl=None, fresh_since=None):
+def award_early(ledger, now, eligible=None, active=None, psl=None, verified_now=None):
     """Award places in scan batches. A batch is the run that first verified the claim; claims made
     before launch (eligible snapshot time) form one first batch. Inside a batch, owners are ordered by
     SHA256 of their key; an owner with several servers gets the alphabetically first one. Places are
@@ -219,8 +219,8 @@ def award_early(ledger, now, eligible=None, active=None, psl=None, fresh_since=N
     for n, r in ledger.items():
         if r.get("early_awarded") or not r.get("active") or not shown(r, _ts(now)):
             continue
-        if fresh_since and (r.get("last_verified") or "") < fresh_since:
-            continue  # a new place needs a claim verified in this run; its batch still comes from first_verified
+        if verified_now is not None and n not in verified_now:
+            continue  # a new place needs a claim (and, on GitHub, its ids) verified in this run; the batch still comes from first_verified
         if names_ok is not None and n not in names_ok:
             continue
         if active is not None and n not in active:
@@ -318,7 +318,13 @@ def main(ledger_path, reg_path, sig_path, psl_path=None):
     settle = (os.environ.get("MCP_OFFICIAL") == "1" and bool(repos) and gh_failed <= 0.05 * len(repos) and site_net)
     print(f"claim reads in this run: GitHub repositories {len(repos)} ({gh_failed} failed); servers checked {len(fresh)}, "
           f"website claim files unreadable {site_unread}; reference websites reachable: {site_net}")
-    update(ledger, names, signals, now, eligible, active, psl, settle, since)
+    # verified in this run: the claim file read now, and for GitHub claims the repository and owner ids read now too
+    verified_now = set()
+    for n in fresh:
+        state, ident = check(n, signals[n])
+        if state == "ok" and (ident["kind"] != "github" or (signals[n]["github"].get("meta_at") or "") >= since):
+            verified_now.add(n)
+    update(ledger, names, signals, now, eligible, active, psl, settle, verified_now)
     json.dump(ledger, open(ledger_path, "w"), indent=1, sort_keys=True)
     e = early_status(ledger)
     print(f"claims: {sum(1 for r in ledger.values() if r.get('active'))} active; early awarded {e['awarded_total']}/{e['limit']}, "
