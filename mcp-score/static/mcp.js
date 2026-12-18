@@ -20,14 +20,24 @@
   function load(){if(!loading){loading=fetch("api/index.json").then(function(r){if(!r.ok)throw new Error(r.status);return r.json()}).then(function(d){if(!d||!Array.isArray(d.servers))throw new Error("index");data=d.servers.filter(function(r){return Array.isArray(r)&&typeof r[0]==="string"}).map(function(r){return [r[0],typeof r[1]==="string"?r[1]:"",typeof r[2]==="number"?r[2]:null]});return data}).catch(function(e){loading=null;throw e})}return loading}
   function color(s){return s==null?"#8B9BB4":"#2563EB"}
   function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]})}
-  function run(){var raw=q.value.trim(),v=raw.toLowerCase();if(v.length<2){out.innerHTML="";qs.textContent="";return}
-    load().then(function(d){var hits=[];for(var i=0;i<d.length;i++){var r=d[i],n=r[0].toLowerCase(),t=r[1].toLowerCase(),k=-1;if(r[0]===raw)k=0;else if(n===v||n.split("/").pop()===v)k=0.5;else if(t===v)k=1;else if(n.indexOf("/"+v)>=0||t.indexOf(v)===0)k=2;else if(n.indexOf(v)>=0||t.indexOf(v)>=0)k=3;if(k>=0)hits.push([k,r])}
+  // a pasted GitHub link: github.com/<owner>/<repo>, with or without https://, .git or a path after it
+  function ghRepo(s){var m=/^(?:https?:\/\/)?(?:www\.)?github\.com\/([A-Za-z0-9-]+)\/([A-Za-z0-9._-]+?)(?:\.git)?(?:[\/#?].*)?$/i.exec(s);return m?[m[1].toLowerCase(),m[2].toLowerCase()]:null}
+  // only the GitHub address, or an account with no repository: ask for the whole link instead of reporting "no match"
+  function ghPart(s){var m=/^(?:https?:\/\/)?(?:www\.)?github\.com\/?([A-Za-z0-9-]*)\/?$/i.exec(s);return m?m[1].toLowerCase():null}
+  var WHOLE=TT("Paste the project's whole GitHub page address, for example https://github.com/github/github-mcp-server, or just type its name","请粘贴项目完整的 GitHub 网址，例如 https://github.com/github/github-mcp-server，或者直接输入名称");
+  function run(){var raw=q.value.trim(),v=raw.toLowerCase(),gh=ghRepo(raw),part=gh?null:ghPart(raw);if(v.length<2){out.innerHTML="";qs.textContent="";return}
+    if(part===""){out.innerHTML="";qs.innerHTML=WHOLE;return}
+    load().then(function(d){var hits=[];for(var i=0;i<d.length;i++){var r=d[i],n=r[0].toLowerCase(),t=r[1].toLowerCase(),k=-1;
+      if(part){if(n.indexOf("io.github."+part+"/")===0||n.indexOf("github.com/"+part+"/")===0)hits.push([1,r]);continue}
+      if(gh){if(n==="io.github."+gh[0]+"/"+gh[1]||n==="github.com/"+gh[0]+"/"+gh[1])k=0;else if(n.split("/").pop()===gh[1]&&n.indexOf(gh[0])>=0)k=1;else if(n.split("/").pop()===gh[1])k=2.5;if(k>=0)hits.push([k,r]);continue}
+      if(r[0]===raw)k=0;else if(n===v||n.split("/").pop()===v)k=0.5;else if(t===v)k=1;else if(n.indexOf("/"+v)>=0||t.indexOf(v)===0)k=2;else if(n.indexOf(v)>=0||t.indexOf(v)>=0)k=3;if(k>=0)hits.push([k,r])}
       hits.sort(function(a,b){return a[0]-b[0]||(b[1][2]||0)-(a[1][2]||0)});var total=hits.length;hits=hits.slice(0,20).map(function(h){return h[1]});
       out.innerHTML=hits.map(function(r){return '<li><a href="s/'+r[0]+'/"><span>'+esc(r[1]||r[0].split("/").pop())+'<small>'+esc(r[0])+'</small></span><b class="sc" style="color:'+color(r[2])+'">'+(r[2]==null?"—":r[2])+'</b></a></li>'}).join("");
-      qs.innerHTML=total?TT(total+(total>20?" found, showing the first 20":" found"),"找到 "+total+" 个"+(total>20?"，显示前 20 个":"")):TT("No match","没有找到");if(!total&&window.SF_fbNoMatch)window.SF_fbNoMatch(raw,qs)},
+      qs.innerHTML=(total?TT(total+(total>20?" found, showing the first 20":" found"),"找到 "+total+" 个"+(total>20?"，显示前 20 个":"")):TT("No match","没有找到"))+(part?" · "+WHOLE:"");if(!total&&!part&&window.SF_fbNoMatch)window.SF_fbNoMatch(raw,qs)},
     function(){out.innerHTML="";qs.innerHTML=TT("Search did not load. Type again to try once more.","搜索没有加载成功，再输入一次即可重试。")})}
   var t;q.addEventListener("input",function(){clearTimeout(t);t=setTimeout(run,120)});q.addEventListener("focus",function(){load().catch(function(){})});
-  var pre=new URLSearchParams(location.search).get("q");if(pre){q.value=pre.slice(0,200);run()}  // from the search box on other pages
+  var pre=new URLSearchParams(location.search).get("q");if(pre){q.value=pre.slice(0,200);run()}
+  document.querySelectorAll(".qtry a").forEach(function(a){a.addEventListener("click",function(e){var x=new URL(a.href).searchParams.get("q");if(!x)return;e.preventDefault();q.value=x;run();q.focus()})});  // from the search box on other pages
 })();
 (function(){
   var sec=document.querySelector(".srv");if(!sec)return;

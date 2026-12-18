@@ -14,7 +14,7 @@ T = {
   ogdesc='The reputation network for AI agents and services. First: a free transparency check for MCP servers.',
   locale='en_US', home='Synthfide home',
   nav=[('mcp/','MCP scores'),('agents/','A2A agents'),('mcp/report/','Report'),('mcp/early/','Early Claim'),('https://github.com/synthfide/synthfide#readme','Developers')], menu='Menu',
-  tag='MCP Transparency Score · Live', search='Search an MCP server, e.g. github',
+  tag='MCP Transparency Score · Live', search='e.g. Stripe, Notion, GitHub', slabel='Check an MCP server: type its name. You can also paste the project\'s GitHub page address.', stry='Try',
   mission='So AI agents everywhere can work together with confidence.',
   h1='Trust, <em>synthesized</em> for machines.',
   sub='Synthfide is building the reputation network for AI agents and the services they use. First up: a free transparency check for MCP servers, built only from public, verifiable information.',
@@ -60,7 +60,7 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
   ogdesc='面向 AI 智能体与服务的信誉网络。第一步：免费的 MCP 服务器透明度查询。',
   locale='zh_CN', home='Synthfide 首页',
   nav=[('mcp/','MCP 透明度分'),('agents/','A2A 智能体'),('mcp/report/','生态报告'),('mcp/early/','早期认领'),('https://github.com/synthfide/synthfide#readme','开发者接入')], menu='菜单',
-  tag='MCP 透明度分 · 已上线', search='搜索 MCP 服务器，例如 github',
+  tag='MCP 透明度分 · 已上线', search='例如 Stripe、Notion、GitHub', slabel='查一个 MCP 服务器：输入它的名称。也可以粘贴项目的 GitHub 网址。', stry='试试',
   mission='让全球的智能体都能够放心合作。',
   h1='信任，<br><em>为机器而生</em>。',
   sub='Synthfide 正在打造面向 AI 智能体与服务的信誉网络。第一步：免费的 MCP 服务器透明度查询，完全基于公开、可核验的信息。',
@@ -178,7 +178,7 @@ def page(k):
 <header><a class="logo" href="./" aria-label="{t['home']}">{mark}<span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">{t['menu']}</button><nav id="mainnav" aria-label="Main">{nav}</nav><div class="lang" role="group" aria-label="Language">{langsw}</div></div></header>
 <main id="main">
 <div class="hero">
-  <div><div class="tag">{t['tag']}</div><h1>{t['h1']}</h1><p class="mission">{t['mission']}</p><p class="sub">{t['sub']}</p><form class="hsearch" role="search" action="{r}mcp/" method="get"><input name="q" type="search" autocomplete="off" placeholder="{t['search']}" aria-label="{t['search']}"></form><div class="cta"><a class="btn p" href="{r}{t['b1'][0]}">{t['b1'][1]}</a><a class="btn s" href="{r}{t['b2'][0]}">{t['b2'][1]}</a></div><p class="rlink"><a href="{r}{t['report'][0]}">{t['report'][1]} →</a></p></div>
+  <div><div class="tag">{t['tag']}</div><h1>{t['h1']}</h1><p class="mission">{t['mission']}</p><p class="sub">{t['sub']}</p><form class="hsearch" role="search" action="{r}mcp/" method="get"><label for="hq">{t['slabel']}</label><input id="hq" name="q" type="search" autocomplete="off" placeholder="{t['search']}"><p class="qtry">{t['stry']}: <a href="{r}mcp/?q=github">GitHub</a><a href="{r}mcp/?q=stripe">Stripe</a><a href="{r}mcp/?q=notion">Notion</a></p></form><div class="cta"><a class="btn p" href="{r}{t['b1'][0]}">{t['b1'][1]}</a><a class="btn s" href="{r}{t['b2'][0]}">{t['b2'][1]}</a></div><p class="rlink"><a href="{r}{t['report'][0]}">{t['report'][1]} →</a></p></div>
   <div class="art" aria-hidden="true"><div class="ring r3"></div><div class="ring"></div><div class="ring r2"></div><div class="halo"></div>{big}
     <div class="chip c1"><i></i>{t['chips'][0]}</div><div class="chip c2">{t['chips'][1]}</div><div class="chip c3">{t['chips'][2]}</div></div>
 </div>

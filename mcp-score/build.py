@@ -85,7 +85,7 @@ NOT_FOUND_BODY = """
 <section class="nf">
 <h1><span lang="en">Page not found</span><span lang="zh-CN">页面不存在</span></h1>
 <p class="sub"><span lang="en">This address has no page. An MCP server page is at <code>/mcp/s/&lt;registry-name&gt;/</code>, an A2A agent profile at <code>/agents/a/&lt;domain&gt;/</code>.</span><span lang="zh-CN">这个地址没有页面。MCP 服务器的页面地址是 <code>/mcp/s/&lt;Registry 名称&gt;/</code>，A2A 智能体档案在 <code>/agents/a/&lt;域名&gt;/</code>。</span></p>
-<form class="search" role="search" action="/mcp/" method="get"><input name="q" type="search" autocomplete="off" placeholder="io.github.you/your-server" aria-label="Search MCP servers"></form>
+<form class="search" role="search" action="/mcp/" method="get"><label class="qlabel" for="nq"><span lang="en">Type a server's name, for example Stripe or Notion</span><span lang="zh-CN">输入服务器名称，例如 Stripe、Notion</span></label><input id="nq" name="q" type="search" autocomplete="off" placeholder="Stripe · Notion · GitHub"></form>
 <div class="cta"><a class="btn p" href="/mcp/"><span lang="en">Check an MCP server</span><span lang="zh-CN">查一个 MCP 服务器</span></a><a class="btn s" href="/agents/"><span lang="en">Check an A2A agent</span><span lang="zh-CN">查一个 A2A 智能体</span></a><a class="btn s" href="/"><span lang="en">Home</span><span lang="zh-CN">首页</span></a></div>
 </section>
 """
@@ -402,6 +402,16 @@ def discovery_note(synced):
             f'{T("From a directory we take only the GitHub repository it lists (and the one-line description from the MIT-licensed lists); every point comes from our own reading of GitHub, npm and PyPI. Such a server is named github.com/owner/repo, is scored apart from Registry servers, and its namespace check is met once it is published to the official MCP Registry. Ownership and declared version do not apply to it, and a package counts only when its npm or PyPI metadata points back to the same repository.", "我们只从目录里取它列出的 GitHub 仓库地址（以及 MIT 许可清单里的一句话简介），每一分都来自我们自己对 GitHub、npm、PyPI 的读取。这类服务器以 github.com/所有者/仓库 命名，与 Registry 服务器分开统计；发布到官方 MCP Registry 后即满足命名空间一项。归属核对和声明版本对它不适用；只有 npm 或 PyPI 上的包信息反过来指向同一个仓库时，才算找到包。")}</li>')
 
 
+
+def short_title(r):
+    """A card's bold line: the server's title, or the last part of its name when it has none or the title only repeats the name."""
+    t = (r.get("title") or "").strip()
+    if t and t != r["name"]:
+        return t
+    ns, _, last = r["name"].rpartition("/")
+    # "com.notion/mcp" -> "notion/mcp": a bare "mcp" or "server" says nothing on its own
+    return f'{ns.split(".")[-1]}/{last}' if ns and last.lower() in ("mcp", "server", "mcp-server") else last
+
 def index_page(results, root, total_registry, early=None, total_found=0, synced=None):
     early = early or C.early_status({})
     scored = [r for r in results if r["score"] is not None]
@@ -412,7 +422,7 @@ def index_page(results, root, total_registry, early=None, total_found=0, synced=
     examples = [r for r in scored if r["name"] in (
         "io.github.github/github-mcp-server", "com.stripe/mcp", "com.notion/mcp", "io.github.synthfide/synthfide-mcp")]
     ex = "".join(f'<a class="excard" href="{root}mcp/s/{r["name"]}/"><img src="{root}mcp/medals/{r.get("tier") or "starter"}.jpg" alt="" width="56" height="56" loading="lazy">'
-                 f'<span class="exid"><b>{escape(r["title"] or r["name"].split("/")[-1])}</b><code>{escape(r["name"])}</code></span>'
+                 f'<span class="exid"><b>{escape(short_title(r))}</b><code>{escape(r["name"])}</code></span>'
                  f'<span class="exsc"><b>{r["score"]}</b><small>{T(*CARD.TIER_NAME.get(r.get("tier") or "starter", ("", "")))}</small></span></a>' for r in examples)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     body = f'''
@@ -420,9 +430,11 @@ def index_page(results, root, total_registry, early=None, total_found=0, synced=
   <div class="tag">{T(f"{total_registry:,} servers in the official MCP Registry", f"官方 MCP Registry 共 {total_registry:,} 个服务器") + (T(f" + {total_found:,} repositories discovered in other directories", f" + 其他目录发现的 {total_found:,} 个仓库") if total_found else "")} · {T(f"{n_scored:,} scored so far · updated {now}", f"已评分 {n_scored:,} 个 · 更新于 {now}")}</div>
   <h1>{T("Check an MCP server <em>before you install it</em>", "安装 MCP 服务器之前，<em>先查一查</em>")}</h1>
   <p class="sub">{T("A free score for every server in the official MCP Registry, built from 12 public checks anyone can verify. Each page shows the evidence behind every check, and what the project can add next.", "为官方 MCP Registry 中的每个服务器免费评分，依据 12 项任何人都能核验的公开检查。每个页面列出每项检查的证据，以及项目还能补充什么。")}</p>
-  <form class="search" role="search" onsubmit="return false"><input id="q" type="search" autocomplete="off" placeholder="io.github.you/your-server" aria-label="Search MCP servers"><span id="qs" class="muted"></span></form>
+  <label class="qlabel" for="q">{T("Type a server's name, for example Stripe or Notion. You can also paste the project's GitHub page address.", "输入服务器名称，例如 Stripe、Notion。也可以粘贴项目的 GitHub 网址。")}</label>
+  <form class="search" role="search" onsubmit="return false"><input id="q" type="search" autocomplete="off" placeholder="Stripe · Notion · GitHub"><span id="qs" class="muted"></span></form>
   <noscript><p class="muted qhint">Search runs in the browser and needs JavaScript. Without it, open a server directly at <code>/mcp/s/&lt;registry-name&gt;/</code>, or read the full list in <a href="api/index.json">api/index.json</a>.<br>搜索在浏览器里运行，需要开启 JavaScript。不开启也可以直接打开 <code>/mcp/s/&lt;Registry 名称&gt;/</code>，或查看完整列表 <a href="api/index.json">api/index.json</a>。</p></noscript>
-  <p class="muted qhint">{T("Search by Registry name or project name, for example github or stripe. Your own server? Open its page and tap “Claim with GitHub”.", "可以搜 Registry 名称或项目名，例如 github、stripe。是你的服务器？打开它的页面，点“用 GitHub 认领”。")}</p>
+  <p class="qtry">{T("Try", "试试")}: <a href="?q=github">GitHub</a><a href="?q=stripe">Stripe</a><a href="?q=notion">Notion</a></p>
+  <p class="muted qhint">{T("Your own server? Open its page and tap “Claim with GitHub”.", "是你的服务器？打开它的页面，点“用 GitHub 认领”。")}</p>
   <ul id="results" class="results"></ul>
   <div class="examples">{ex}</div>
 </section>

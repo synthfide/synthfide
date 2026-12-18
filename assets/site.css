@@ -160,5 +160,9 @@ details.fold .lead{margin:14px 0}
 @media(max-width:860px){.grid3h{grid-template-columns:1fr}}
 @media(max-width:560px){.cta .btn{flex:1 1 100%;justify-content:center}}
 .hsearch{margin:0 0 16px;max-width:520px}
+.hsearch label{display:block;font-weight:600;color:var(--ink);margin:0 0 8px}
+.qtry{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;margin:10px 0 0;font-size:14px;color:var(--mute)}
+.qtry a{padding:4px 12px;border-radius:99px;background:#FFFFFFB3;border:1px solid #DCE7FB;color:var(--ink);text-decoration:none;font-size:13.5px;overflow-wrap:anywhere}
+.qtry a:hover{border-color:var(--b1);color:var(--b1)}
 .hsearch input{width:100%;font:16px 'Geist',sans-serif;padding:14px 20px;border-radius:99px;border:1px solid #DCE7FB;background:#FFFFFFE6;color:var(--ink);box-shadow:0 10px 30px -18px #2563EB66}
 .hsearch input:focus{outline:2px solid var(--b1);outline-offset:2px}

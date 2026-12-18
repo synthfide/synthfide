@@ -173,3 +173,23 @@ class ThirdRound(unittest.TestCase):
         b = read("mcp-score", "build.py")
         i = b.find("<noscript>")
         self.assertNotIn("{T(", b[i:b.find("</noscript>", i)])
+
+
+class ExampleCards(unittest.TestCase):
+    """The /mcp/ example cards: a readable bold line, and no two lines in the same grid cell."""
+    def test_short_title(self):
+        import sys
+        sys.path.insert(0, os.path.join(ROOT, "mcp-score"))
+        import build
+        st = build.short_title
+        self.assertEqual(st({"name": "com.notion/mcp", "title": "com.notion/mcp"}), "notion/mcp")
+        self.assertEqual(st({"name": "com.stripe/mcp", "title": ""}), "stripe/mcp")
+        self.assertEqual(st({"name": "io.github.github/github-mcp-server", "title": "GitHub"}), "GitHub")
+        self.assertEqual(st({"name": "io.github.synthfide/synthfide-mcp", "title": "io.github.synthfide/synthfide-mcp"}), "synthfide-mcp")
+
+    def test_cards_without_a_medal_keep_name_id_and_score_apart(self):
+        # pages built before the medal, served with a newer stylesheet, must not stack text in one cell
+        css = read("mcp-score", "static", "mcp.css")
+        self.assertIn(".excard:not(:has(img)){grid-template-columns:minmax(0,1fr) auto", css)
+        for sel, place in ((">b", "grid-column:1;grid-row:1"), (">code", "grid-column:1;grid-row:2"), (">span", "grid-column:2;grid-row:1/3")):
+            self.assertIn(f".excard:not(:has(img)){sel}{{{place}", css)
