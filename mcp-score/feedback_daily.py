@@ -233,15 +233,10 @@ def run(kv, now=None, server_data=None, lookup=None, out=sys.stdout, show=False,
         day = k["name"].split(":")[1]
         if day < today:
             by_day.setdefault(day, []).append(k["name"])
-    # a finished day is folded once; a run stopped half-way leaves agg written and only deletes what is left next time
+    # Each batch is kept by its id (parts:<day>), so a batch written late, or written again with more in it, replaces
+    # its own earlier part and is never counted twice; a run stopped half-way simply folds the same parts again.
     for day, names in sorted(by_day.items()):
-        if kv.get(f"agg:{day}") is None:
-            vals = [kv.get(n) for n in names]
-            agg = fold(vals)
-            # returning networks: today's keyed hashes against those of the 7 days before. Every hash has a fixed end at
-            # most 9 days after its day (UB.hash_end), here as in the endpoint's batches.
-            agg.update(UB.networks(day, vals, kv, now))
-            kv.put(f"agg:{day}", json.dumps(agg), ttl=400 * 86400)
+        UB.fold_day(day, names, kv, now)
         for n in names:
             kv.delete(n)
     yday = (now - timedelta(days=1)).strftime("%Y-%m-%d")

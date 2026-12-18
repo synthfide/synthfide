@@ -53,7 +53,7 @@ class Contract(unittest.TestCase):
     def test_scores_never_read_feedback(self):
         # feedback must never change a score: only the daily job and the worker touch it
         for p in list((ROOT / "mcp-score").glob("*.py")) + [ROOT / "mcp-server/src/data.ts"]:
-            if p.name not in ("feedback_daily.py", "build.py"):  # build.py only draws the footer link
+            if p.name not in ("feedback_daily.py", "build.py", "usage_board.py"):  # build.py only draws the footer link; usage_board.py is part of the daily feedback job and reads no score
                 self.assertNotIn("feedback", p.read_text(encoding="utf-8").lower(), p.name)
 
     def test_public_summary_has_counts_only(self):

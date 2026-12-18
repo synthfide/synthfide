@@ -99,9 +99,30 @@ describe("remote endpoint counts", () => {
     const { vis } = await run([get("io.github.nobody/a", "curl/8")], { FEEDBACK: memStore() });
     expect(vis).toEqual({ seen: [], net: "off", fail: 0 });
   });
+  it("a batch waiting to be written again never grows past the per-day limit", async () => {
+    const { w, ctx, waits } = await fresh();
+    const down = { get: async () => null, put: async () => { throw new Error("down"); } };
+    const day = w.utcDay();
+    for (let round = 0; round < 3; round++) {
+      for (let i = 0; i < 4000; i++) w.count({ tool: "check_mcp", outcome: "ok", ms: 1 }, { day, client: "script", hash: (round * 4000 + i).toString(16).padStart(16, "0") });
+      w.flush({ FEEDBACK: down } as never, ctx, true);
+      await Promise.all(waits).catch(() => undefined);
+    }
+    const f = w._signals().failed!;
+    expect(f.days[day].seen.size).toBe(5000);
+    expect(f.days[day].netFail).toBe(7000);
+    expect(f.writeFail).toBe(3);
+  });
+  const session = async (env: Record<string, unknown>, init: Request) => {
+    const w = await import("../src/worker.js");
+    return (await w.handle(init, env as never)).headers.get("mcp-session-id");
+  };
   it("counts an MCP connection by the client's own name, once the server accepted it, and keeps the name for later calls", async () => {
     const env = { FEEDBACK: memStore(), OUTCOME_SOURCE_SECRET: SECRET };
-    const { counts, vis } = await run([mcp(INIT("claude-ai")), mcp(CALL)], env);
+    const sid = await session({ OUTCOME_SOURCE_SECRET: SECRET }, mcp(INIT("claude-ai")));
+    expect(sid).toMatch(/^sf1\.agent:claude\.[0-9a-f]{16}$/);
+    const call = mcp(CALL); call.headers.set("mcp-session-id", sid!);
+    const { counts, vis } = await run([mcp(INIT("claude-ai")), call], env);
     expect(counts["mcp_initialize|-|ok|<50ms|agent:claude"]).toBe(1);
     expect(Object.keys(counts).some((k) => k.startsWith("check_mcp|") && k.endsWith("|agent:claude"))).toBe(true);
     expect(vis.seen).toHaveLength(1);
@@ -112,24 +133,63 @@ describe("remote endpoint counts", () => {
     expect(counts).toEqual({});
     expect(vis).toBeNull();
   });
-  it("a crawler named at initialize stays a crawler on its later calls", async () => {
+  it("a crawler named at initialize stays a crawler on its later calls, and another client on the same network does not", async () => {
     const env = { FEEDBACK: memStore(), OUTCOME_SOURCE_SECRET: SECRET };
-    const { counts, vis } = await run([mcp(INIT("glama-inspector"), "node", "203.0.113.9"), mcp(CALL, "node", "203.0.113.9")], env);
-    expect(Object.keys(counts).every((k) => k.endsWith("|bot"))).toBe(true);
-    expect(vis?.seen ?? []).toEqual([]);
+    const sid = await session({ OUTCOME_SOURCE_SECRET: SECRET }, mcp(INIT("glama-inspector"), "node", "203.0.113.9"));
+    const bot = mcp(CALL, "node", "203.0.113.9"); bot.headers.set("mcp-session-id", sid!);
+    const other = mcp(CALL, "node", "203.0.113.10"); // same network and User-Agent, no session id: its own kind
+    const { counts, vis } = await run([bot, other], env);
+    expect(Object.keys(counts).filter((k) => k.endsWith("|bot"))).toHaveLength(1);
+    expect(Object.keys(counts).filter((k) => k.endsWith("|mcp"))).toHaveLength(1);
+    expect(vis.seen).toHaveLength(1);
+  });
+  it("a session id that was made up or made with another key is ignored", async () => {
+    const { sessionClient, sessionToken } = await import("../src/visits.js");
+    const t = await sessionToken(SECRET, "bot");
+    expect(await sessionClient(SECRET, t)).toBe("bot");
+    expect(await sessionClient("u".repeat(40), t)).toBeNull();
+    expect(await sessionClient(SECRET, t.replace("bot", "self"))).toBeNull();
+    expect(await sessionClient(SECRET, "sf1.agent:claude.0000000000000000")).toBeNull();
+    expect(await sessionClient(SECRET, "sf1.agent:nobody." + t.slice(-16))).toBeNull();
+    expect(await sessionClient(SECRET, null)).toBeNull();
   });
   it("a browser speaking MCP is not real use", async () => {
     expect(classify("Mozilla/5.0 Chrome/130", true)).toBe("browser");
   });
-  it("files each call under the day it arrived", async () => {
+  it("files each call under the day it arrived, keeps misses with their own day, and drops days past their end", async () => {
     const { w, ctx, waits } = await fresh();
     const FEEDBACK = memStore();
-    w.count({ tool: "check_mcp", outcome: "ok", ms: 1 }, { day: "2026-12-17", client: "script", hash: "00000000000000aa" });
-    w.count({ tool: "check_mcp", outcome: "ok", ms: 1 }, { day: "2026-12-18", client: "script", hash: "00000000000000aa" });
+    const today = w.utcDay(), yday = w.utcDay(Date.now() - 86400_000), old = w.utcDay(Date.now() - 10 * 86400_000);
+    w.count({ tool: "check_mcp", outcome: "ok", ms: 1 }, { day: yday, client: "script", hash: "00000000000000aa", miss: false });
+    w.count({ tool: "check_mcp", outcome: "ok", ms: 1 }, { day: today, client: "script", hash: null, miss: true });
+    w.count({ tool: "check_mcp", outcome: "ok", ms: 1 }, { day: old, client: "script", hash: "00000000000000bb" });
     w.flush({ FEEDBACK } as never, ctx, true);
     await Promise.all(waits);
     const sig = [...FEEDBACK.d.keys()].filter((k) => k.startsWith("sig:")).sort();
-    expect(sig.map((k) => k.slice(4, 14))).toEqual(["2026-12-17", "2026-12-18"]);
+    expect(sig.map((k) => k.slice(4, 14))).toEqual([yday, today].sort());
+    const get = (day: string) => JSON.parse(FEEDBACK.d.get(sig.find((k) => k.includes(day))!)!);
+    expect([get(yday).fail, get(today).fail]).toEqual([0, 1]); // the miss belongs to today only
+    expect(JSON.stringify([...FEEDBACK.d.values()])).not.toContain("00000000000000bb");
+  });
+  it("a call that arrives just before midnight is filed under that day", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(new Date("2031-03-04T23:59:59.900Z"));
+      const env = { FEEDBACK: memStore(), OUTCOME_SOURCE_SECRET: SECRET };
+      const slow = new Request("https://w.example/check?target=io.github.nobody/x", { headers: { "user-agent": "curl/8", "cf-connecting-ip": "198.51.100.7" } });
+      const { w, ctx, waits } = await fresh();
+      const p = w.handle(slow, env as never, ctx);
+      vi.setSystemTime(new Date("2031-03-05T00:00:01Z"));
+      await p;
+      w.flush(env as never, ctx, true);
+      await Promise.all(waits);
+      expect([...env.FEEDBACK.d.keys()].filter((k) => k.startsWith("sig:")).map((k) => k.slice(4, 14))).toEqual(["2031-03-04"]);
+    } finally { vi.useRealTimers(); }
+  });
+  it("a network that cannot be told apart is counted as a miss, not as no network", async () => {
+    const env = { FEEDBACK: memStore(), OUTCOME_SOURCE_SECRET: SECRET };
+    const { vis } = await run([new Request("https://w.example/check?target=io.github.nobody/x", { headers: { "user-agent": "curl/8" } })], env);
+    expect(vis).toEqual({ seen: [], net: "on", fail: 1 });
   });
   it("a batch whose write failed is written again under the same keys", async () => {
     const { w, ctx, waits } = await fresh();
@@ -146,7 +206,9 @@ describe("remote endpoint counts", () => {
     await Promise.all(waits);
     const sig = [...FEEDBACK.d.keys()].filter((k) => k.startsWith("sig:"));
     expect(sig).toHaveLength(1);
-    expect(Object.values(JSON.parse(FEEDBACK.d.get(sig[0])!).counts)).toEqual([2]);
+    const b = JSON.parse(FEEDBACK.d.get(sig[0])!);
+    expect(Object.values(b.counts)).toEqual([2]);
+    expect(b.write_fail).toBe(1); // the page can say a write had to be repeated
     expect(w._signals().failed).toBeUndefined();
   });
 });
@@ -173,7 +235,9 @@ describe("private page", () => {
     await FEEDBACK.put("dash", JSON.stringify({ updated: "2026-12-19T01:00:00Z", npm_week: 42, claimed: 3, early_held: 3, reports_by_day: { "2026-12-18": 2 },
       days: [{ day: "2026-12-18", uses: 120, by_kind: { agent: 70, script: 50, bot: 900 }, agents: { claude: 60, cursor: 10 }, connects: 12, found: 90, looked: 100, networks: 17, returning: 5 },
         { day: "2026-12-17", missing: true }] }));
+    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-19T06:00:00Z"));
     const zh = await dashboard({ FEEDBACK, STATS_KEY_SHA256: HASH }, KEY, null);
+    vi.useRealTimers();
     expect(zh.headers.get("cache-control")).toBe("no-store");
     expect(zh.headers.get("x-robots-tag")).toContain("noindex");
     const t = await zh.text();
@@ -187,20 +251,28 @@ describe("private page", () => {
     expect(t).not.toContain("<img");
     expect(t).not.toContain("<b>x");
   });
+  const NOW = Date.parse("2026-12-19T06:00:00Z");
+  it("an update that did not run never shows an older day as yesterday", () => {
+    const t = render({ days: [{ day: "2026-12-17", uses: 120, networks: 10, returning: 4, found: 1, looked: 1 }] }, true, KEY, NOW);
+    const tiles = t.slice(0, t.indexOf("近 7 天谁在用"));
+    expect(tiles).toContain("每日更新从 2026-12-17 之后没有运行");
+    expect(tiles).toContain("没有数据");
+    expect(tiles).not.toContain(">120<");
+  });
   it("yesterday without data says so, and never shows an older day as yesterday", () => {
-    const t = render({ days: [{ day: "2026-12-18", missing: true }, { day: "2026-12-17", uses: 120, networks: 10, returning: 4, found: 1, looked: 1 }] }, true, KEY);
+    const t = render({ days: [{ day: "2026-12-18", missing: true }, { day: "2026-12-17", uses: 120, networks: 10, returning: 4, found: 1, looked: 1 }] }, true, KEY, NOW);
     const tiles = t.slice(0, t.indexOf("近 7 天谁在用"));
     expect(tiles).toContain("没有数据");
     expect(tiles).not.toContain("120");
     expect(t).toContain("（7 天中有 1 天有数据）");
   });
   it("shows the share that came back, and an unknown as unknown", () => {
-    const t = render({ days: [{ day: "2026-12-18", uses: 5, networks: 20, returning: 5, networks_partial: true }] }, true, KEY);
+    const t = render({ days: [{ day: "2026-12-18", uses: 5, networks: 20, returning: 5, networks_partial: true, returning_partial: true }] }, true, KEY, NOW);
     expect(t).toContain("25%");
     expect(t).toContain("（不完整）");
     const tiles = t.slice(0, t.indexOf("近 7 天谁在用"));
     expect(tiles).toMatch(/<div class="v">—<\/div><div class="l">近 7 天使用回报/); // reports that could not be read are not 0
-    const n = render({ days: [{ day: "2026-12-18", uses: 5, networks: null, returning: null }], reports_by_day: {} }, true, KEY);
+    const n = render({ days: [{ day: "2026-12-18", uses: 5, networks: null, returning: null }], reports_by_day: {} }, true, KEY, NOW);
     expect(n).toMatch(/<div class="v">—<\/div><div class="l">昨天在用的网络/);
     expect(n).toMatch(/<div class="v">0<\/div><div class="l">近 7 天使用回报/);
   });

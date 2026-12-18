@@ -13,7 +13,7 @@ import type { DB } from "./claim.js";
 import { claimRoutes, deps as claimDeps, type ClaimEnv } from "./claimhttp.js";
 import { start as claimStart, verifyClaim } from "./claim.js";
 import { INTENTS, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
-import { classify, clientInfoName, counted, visitor, type Client } from "./visits.js";
+import { classify, clientInfoName, counted, sessionClient, sessionToken, visitor, type Client } from "./visits.js";
 import { dashboard } from "./stats.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
@@ -77,64 +77,81 @@ function about(origin: string) {
 // Usage counts: kept in memory by each isolate and written as one small batch at most every 30 minutes, so the free
 // plan's daily write allowance is never at risk. Only tool, intent, outcome, a latency band and the kind of client
 // (visits.ts: a few fixed words from the User-Agent or the MCP client's name) are counted; no query text, name,
-// address or other client detail. For returning users each batch also holds keyed hashes of the networks that made a
-// counted call (visits.ts). A batch has a fixed end: the end of the 8th day after the day of its calls, so no hash is
-// kept longer than 9 days, whatever the daily run does (the daily run folds each day's counts the next day). Each call is filed under the UTC day it arrived.
-// Counts are approximate: a batch held by an isolate that is shut down is lost.
+// address or other client detail. For returning users each day of a batch also holds keyed hashes of the networks that
+// made a counted call (visits.ts). Every call is filed under the UTC day it arrived. A day's data has a fixed end, the
+// end of the 8th day after it: the store deletes it then, and this isolate drops it from memory (dropExpired), so no
+// hash is kept longer than 9 days, whatever happens. Counts are approximate: a batch held by an isolate that is shut
+// down is lost.
 const FLUSH_MS = 30 * 60_000;
-const SEEN_MAX = 5000; // hashes held by one isolate between writes, and networks remembered
+const SEEN_MAX = 5000; // network hashes held for one day by one isolate, and networks remembered between writes
 export const HASH_DAYS = 9;
-type DayCounts = { counts: Record<string, number>; seen: Set<string> };
-type Batch = { id: string; days: Record<string, DayCounts>; netFail: number };
-const newBatch = (): Batch => ({ id: crypto.randomUUID().slice(0, 12), days: {}, netFail: 0 });
+type DayCounts = { counts: Record<string, number>; seen: Set<string>; netFail: number };
+type Batch = { id?: string; days: Record<string, DayCounts>; writeFail: number };
+const newBatch = (): Batch => ({ days: {}, writeFail: 0 }); // the id is made at the first write (never at load time)
 let batch = newBatch(), failed: Batch | undefined, since = Date.now(), pending = 0;
-const netCache = new Map<string, string>(); // network -> its hash, in memory only, so a busy network is hashed once
-const clientMemo = new Map<string, Client>(); // network + User-Agent -> the client named at initialize, in memory only
+let netCache = new Map<string, string>(), cacheKey = ""; // network -> hash under one key, in memory, emptied at every write
 const band = (ms: number) => (ms < 50 ? "<50ms" : ms < 300 ? "<300ms" : ms < 1000 ? "<1s" : ">=1s");
-const utcDay = () => new Date().toISOString().slice(0, 10);
+export const utcDay = (t = Date.now()) => new Date(t).toISOString().slice(0, 10);
+const dayEnd = (day: string) => Date.parse(day + "T00:00:00Z") / 1000 + HASH_DAYS * 86400;
 const netsOn = (env: Env) => !!env.OUTCOME_SOURCE_SECRET && env.OUTCOME_SOURCE_SECRET.length >= 32;
-const remember = <K, V>(m: Map<K, V>, k: K, v: V) => { if (m.size >= SEEN_MAX) m.clear(); m.set(k, v); };
+const dayOf = (b: Batch, day: string) => (b.days[day] ??= { counts: {}, seen: new Set(), netFail: 0 });
 
-/** Everything one call needs to be counted, settled before the call runs: its day, its client and its network's hash.
- * Counting itself (count) is then synchronous, so a call's count and its network always land in the same batch. */
-export type Visit = { day: string; client: Client; hash: string | null };
-async function visit(env: Env, from: Origin, client: Client): Promise<Visit> {
-  const v: Visit = { day: utcDay(), client, hash: null };
-  if (!env.FEEDBACK || !netsOn(env) || !counted(client) || from.net === "unknown") return v;
+/** Everything one call needs to be counted, settled before the call runs: its day (when it arrived), its client, its
+ * network's hash, and whether that hash should have been there but could not be made (miss). Counting itself (count)
+ * is then synchronous, so a call's count, its network and any miss always land in the same batch and the same day. */
+export type Visit = { day: string; client: Client; hash: string | null; miss?: boolean };
+async function visit(env: Env, from: Origin, client: Client, day: string): Promise<Visit> {
+  const v: Visit = { day, client, hash: null };
+  if (!env.FEEDBACK || !netsOn(env) || !counted(client)) return v;
+  if (from.net === "unknown") return { ...v, miss: true };
+  const key = env.OUTCOME_SOURCE_SECRET!;
+  if (cacheKey !== key) { netCache = new Map(); cacheKey = key; } // a new key never meets a hash made with the old one
   v.hash = netCache.get(from.net) ?? null;
   if (!v.hash) {
-    v.hash = await visitor(env.OUTCOME_SOURCE_SECRET!, from.net).catch(() => null);
-    if (v.hash) remember(netCache, from.net, v.hash); else batch.netFail++;
+    v.hash = await visitor(key, from.net).catch(() => null);
+    if (!v.hash) return { ...v, miss: true };
+    if (netCache.size < SEEN_MAX) netCache.set(from.net, v.hash);
   }
   return v;
 }
 export function count(s: Signal, v: Visit | Client = "other"): void {
-  const { day, client, hash } = typeof v === "string" ? { day: utcDay(), client: v, hash: null } : v;
-  const d = (batch.days[day] ??= { counts: {}, seen: new Set() });
+  const { day, client, hash, miss } = typeof v === "string" ? { day: utcDay(), client: v, hash: null, miss: false } : v;
+  const d = dayOf(batch, day);
   const k = [s.tool, s.intent ?? "-", s.outcome, band(s.ms), client].join("|");
   d.counts[k] = (d.counts[k] ?? 0) + 1; pending++;
-  if (hash && s.tool !== "mcp_initialize") { // a network counts once it has made a call
-    if (d.seen.size < SEEN_MAX) d.seen.add(hash); else batch.netFail++;
-  }
+  if (s.tool === "mcp_initialize") return; // a network counts once it has made a call
+  if (miss) d.netFail++;
+  else if (hash) { if (d.seen.has(hash) || d.seen.size < SEEN_MAX) d.seen.add(hash); else d.netFail++; }
 }
+/** Adds one batch into another, within the same per-day limit; hashes past it are counted as misses. */
 function merge(into: Batch, from: Batch): void {
   for (const [day, d] of Object.entries(from.days)) {
-    const t = (into.days[day] ??= { counts: {}, seen: new Set() });
+    const t = dayOf(into, day);
     for (const [k, n] of Object.entries(d.counts)) t.counts[k] = (t.counts[k] ?? 0) + n;
-    for (const h of d.seen) t.seen.add(h);
+    for (const h of d.seen) { if (t.seen.has(h) || t.seen.size < SEEN_MAX) t.seen.add(h); else t.netFail++; }
+    t.netFail += d.netFail;
   }
-  into.netFail += from.netFail;
+  into.writeFail += from.writeFail;
+}
+/** Drops the days whose fixed end has come (or is two minutes away): nothing of them is kept or written. */
+function dropExpired(b: Batch, now = Date.now()): void {
+  for (const day of Object.keys(b.days)) if (dayEnd(day) - now / 1000 <= 120) delete b.days[day];
 }
 export function flush(env: Env, ctx: Ctx | undefined, force = false): void {
   if (!env.FEEDBACK || !ctx || (!pending && !failed) || (!force && Date.now() - since < FLUSH_MS)) return;
-  const out = batch; batch = newBatch(); since = Date.now(); pending = 0;
-  if (failed) { merge(failed, out); out.days = failed.days; out.netFail = failed.netFail; out.id = failed.id; failed = undefined; } // same keys: a write that did land is overwritten, never counted twice
+  let out = batch; batch = newBatch(); since = Date.now(); pending = 0; netCache = new Map();
+  if (failed) { merge(failed, out); out = failed; failed = undefined; } // same keys: a write that did land is overwritten, never counted twice
+  dropExpired(out);
+  out.id ??= crypto.randomUUID().slice(0, 12);
   const store = env.FEEDBACK, net = netsOn(env) ? "on" : "off", puts: Promise<void>[] = [];
   for (const [day, d] of Object.entries(out.days)) { // one write per day in the batch (two only around midnight)
-    const end = Date.parse(day + "T00:00:00Z") / 1000 + HASH_DAYS * 86400;
-    if (end - Date.now() / 1000 > 120) puts.push(store.put(`sig:${day}:${out.id}`, JSON.stringify({ counts: d.counts, seen: [...d.seen], net, fail: out.netFail }), { expiration: end }));
+    puts.push(store.put(`sig:${day}:${out.id}`, JSON.stringify({ counts: d.counts, seen: [...d.seen], net, fail: d.netFail, write_fail: out.writeFail }), { expiration: dayEnd(day) }));
   }
-  ctx.waitUntil(Promise.all(puts).catch(() => { if (failed) merge(failed, out); else failed = out; })); // tried again at the next write
+  if (!puts.length) return;
+  ctx.waitUntil(Promise.all(puts).catch(() => { // tried again at the next write, under the same keys, and said so
+    out.writeFail++;
+    if (failed) merge(failed, out); else failed = out;
+  }));
 }
 export const _signals = () => ({ batch, pending, failed }); // for tests
 
@@ -214,6 +231,7 @@ async function readCapped(req: Request, max: number): Promise<string | null> {
 async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> {
   let req = request;
   const from = originOf(request); // before /mcp rebuilds the request
+  const day = utcDay(); // a call is filed under the day it arrived
   const url = new URL(req.url), path = url.pathname.replace(/\/+$/, "") || "/";
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (env.LIMITER && path !== "/" && path !== "/health" && path !== "/claim/internal") { // the scan's own calls carry a key
@@ -227,9 +245,11 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     if (path === "/feedback" || path === "/feedback/status") return await feedback(req, env, path, url);
     if (path === "/outcome") return await outcome(req, env, from);
     if (path === "/mcp") {
-      const ua = req.headers.get("user-agent"), memoKey = from.net + "|" + (ua ?? "").slice(0, 200);
+      const ua = req.headers.get("user-agent");
       let client = classify(ua, true), info: string | null = null;
-      if (client === "mcp") client = clientMemo.get(memoKey) ?? client; // named at an earlier initialize from here
+      if (client === "mcp" && netsOn(env)) { // named at initialize, carried by the client in its session id
+        client = (await sessionClient(env.OUTCOME_SOURCE_SECRET!, req.headers.get("mcp-session-id"))) ?? client;
+      }
       if (req.method === "POST") { // refuse large bodies before the SDK parses them, and stop reading at the limit
         const body = await readCapped(req, MAX_BODY);
         if (body == null) return json({ error: "request too large" }, 413);
@@ -237,7 +257,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
         info = clientInfoName(body);
         if (info != null) client = classify(ua, true, info);
       }
-      const v = await visit(env, from, client);
+      const v = await visit(env, from, client, day);
       const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       const store = env.FEEDBACK;
       await createServer(scores(env), {
@@ -270,11 +290,13 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
         } } : {}),
       }).connect(transport);
       const res = await transport.handleRequest(req);
+      const h = new Headers(res.headers);
       if (info != null && res.ok && await initialized(res.clone())) { // counted only once the SDK accepted it
         count({ tool: "mcp_initialize", outcome: "ok", ms: 0 }, v);
-        if (client !== "mcp") remember(clientMemo, memoKey, client);
-      }
-      const h = new Headers(res.headers); for (const [k, v] of Object.entries(CORS)) h.set(k, v);
+        // the client's kind rides in its session id, which a client sends back with each later request (the server
+        // stays stateless: any isolate reads it, nothing is stored)
+        if (netsOn(env) && !h.has("mcp-session-id")) h.set("mcp-session-id", await sessionToken(env.OUTCOME_SOURCE_SECRET!, client));
+      } for (const [k, v] of Object.entries(CORS)) h.set(k, v);
       return new Response(res.body, { status: res.status, headers: h });
     }
     if (req.method !== "GET" && req.method !== "HEAD") return json({ error: "method not allowed" }, 405);
@@ -282,7 +304,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     if (path === "/check") {
       const target = trimWs(url.searchParams.get("target") ?? url.searchParams.get("q") ?? "");
       if (target.length < 2 || target.length > 4096) return json({ error: "target is required: a Registry name, install command, package, GitHub URL or remote URL (2 to 4096 characters)" }, 400);
-      const v = await visit(env, from, classify(req.headers.get("user-agent"), false));
+      const v = await visit(env, from, classify(req.headers.get("user-agent"), false), day);
       const t0 = Date.now(), res = checkResult(scores(env), await locateTarget(scores(env), target), lang);
       const out = (await withTicket(res, serverSubject(res.structuredContent), ticketer(env), lang)).structuredContent;
       const st = out.status === "not_found" || out.status === "ambiguous" || out.status === "unscored" ? out.status : "ok";
@@ -300,7 +322,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       const q = (url.searchParams.get("q") ?? "").trim(), limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit")) || 10));
       if (!q || q.length > 200) return json({ error: "q is required (1 to 200 characters)" }, 400);
       const s = scores(env); // until the lookup files are published, the index answers
-      const v = await visit(env, from, classify(req.headers.get("user-agent"), false));
+      const v = await visit(env, from, classify(req.headers.get("user-agent"), false), day);
       const t0 = Date.now();
       const hits = await s.searchWords(q, limit).catch(async (e) => { if (!(e instanceof NotFound)) throw e; return (await s.search(q, limit)).map((h) => ({ name: h.name, score: h.score ?? null })); });
       count({ tool: "http_search", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: hits.length ? "ok" : "not_found", ms: Date.now() - t0 }, v);

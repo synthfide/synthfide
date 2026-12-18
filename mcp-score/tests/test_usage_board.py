@@ -76,7 +76,7 @@ class Fold(unittest.TestCase):
         run(kv)
         agg = json.loads(kv.d["agg:2026-12-17"])
         self.assertEqual((agg["networks"], agg["returning"], agg["networks_partial"]), (3, 1, False))
-        self.assertEqual(json.loads(kv.d["seen:2026-12-17"]), [H(1), H(2), H(3)])
+        self.assertEqual(json.loads(kv.d["seen:2026-12-17"]), {"seen": [H(1), H(2), H(3)], "complete": True})
         self.assertEqual(kv.exp["seen:2026-12-17"], UB.hash_end("2026-12-17"))
         self.assertEqual(UB.hash_end("2026-12-17") - UB.hash_end("2026-12-16"), 86400)
         self.assertEqual(datetime.fromtimestamp(UB.hash_end("2026-12-17"), timezone.utc).strftime("%Y-%m-%d %H:%M"), "2026-12-26 00:00")
@@ -121,6 +121,42 @@ class Fold(unittest.TestCase):
         self.assertNotIn("claude", public)
         self.assertIsNone(kv.ttl["dash"])
         self.assertIn("tool calls counted: 4 ", public)  # connections are not tool calls
+
+    def test_a_batch_written_after_its_day_was_folded_still_counts_once(self):
+        kv = KV({"sig:2026-12-17:a": self.sig({"check_mcp|-|ok|<50ms|script": 2}, [H(1)])})
+        run(kv)
+        kv.d["sig:2026-12-17:b"] = self.sig({"check_mcp|-|ok|<50ms|script": 3}, [H(2)], fail=0)  # late
+        run(kv)
+        kv.d["sig:2026-12-17:b"] = self.sig({"check_mcp|-|ok|<50ms|script": 4}, [H(2), H(3)])  # written again, with more
+        run(kv)
+        run(kv)  # and a run with nothing new
+        agg = json.loads(kv.d["agg:2026-12-17"])
+        self.assertEqual(agg["counts"]["check_mcp|-|ok|<50ms|script"], 6)
+        self.assertEqual(agg["networks"], 3)
+
+    def test_returning_says_when_the_days_before_are_not_all_known(self):
+        kv = KV({f"seen:2026-12-{d:02d}": json.dumps({"seen": [], "complete": True}) for d in range(10, 17)})
+        kv.d["sig:2026-12-17:a"] = self.sig({}, [H(1)])
+        run(kv)
+        self.assertFalse(json.loads(kv.d["agg:2026-12-17"])["returning_partial"])
+        kv2 = KV({f"seen:2026-12-{d:02d}": json.dumps({"seen": [], "complete": True}) for d in range(11, 17)})  # the 10th unknown
+        kv2.d["sig:2026-12-17:a"] = self.sig({}, [H(1)])
+        run(kv2)
+        self.assertTrue(json.loads(kv2.d["agg:2026-12-17"])["returning_partial"])
+
+    def test_a_day_with_one_batch_without_networks_keeps_the_others(self):
+        kv = KV({"sig:2026-12-16:a": self.sig({}, [H(7)]), "sig:2026-12-16:b": self.sig({}, net="off"),
+                 "sig:2026-12-17:a": self.sig({}, [H(7)])})
+        run(kv)
+        a16, a17 = json.loads(kv.d["agg:2026-12-16"]), json.loads(kv.d["agg:2026-12-17"])
+        self.assertEqual((a16["networks"], a16["networks_partial"]), (1, True))
+        self.assertEqual(json.loads(kv.d["seen:2026-12-16"]), {"seen": [H(7)], "complete": False})
+        self.assertEqual((a17["returning"], a17["returning_partial"]), (1, True))
+
+    def test_write_failures_are_counted(self):
+        kv = KV({"sig:2026-12-17:a": json.dumps({"counts": {}, "seen": [], "net": "on", "fail": 0, "write_fail": 2})})
+        run(kv)
+        self.assertEqual(json.loads(kv.d["agg:2026-12-17"])["write_fail"], 2)
 
     def test_a_broken_page_never_stops_the_digest(self):
         kv = KV({"sig:2026-12-17:a": self.sig({"check_mcp|-|ok|<50ms|script": 1}), "agg:2026-12-15": "{not json"})

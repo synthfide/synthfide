@@ -53,33 +53,74 @@ def hash_end(day):
     return int(datetime.strptime(day, "%Y-%m-%d").replace(tzinfo=timezone.utc).timestamp()) + HASH_DAYS * 86400
 
 
-def networks(day, values, kv, now):
-    """{networks, returning, networks_partial} for a finished day, from its batches; None where networks were not
-    counted (the endpoint had no hash key for some batch, or batches from before networks were counted)."""
-    batches = []
-    for v in values:
+def _seen_of(raw):
+    """(hashes, complete) of a stored seen:<day>; a plain list (first version) counts as complete."""
+    try:
+        v = json.loads(raw)
+    except (TypeError, ValueError):
+        return None
+    if isinstance(v, list):
+        return set(h for h in v if isinstance(h, str)), True
+    if isinstance(v, dict) and isinstance(v.get("seen"), list):
+        return set(h for h in v["seen"] if isinstance(h, str)), v.get("complete") is True
+    return None
+
+
+def fold_day(day, names, kv, now):
+    """Folds a finished day's batches into agg:<day> and returns it.
+
+    parts:<day> holds each batch's counts by batch id: a batch seen again (written late, or written again with more in
+    it after a failed write) replaces its own part. Network hashes join seen:<day>, which keeps whether the day's
+    networks were all counted (complete) and ends at the day's fixed end."""
+    raw_parts = kv.get(f"parts:{day}")
+    if raw_parts is None and kv.get(f"agg:{day}") is not None:
+        return json.loads(kv.get(f"agg:{day}"))  # folded by the first version, which kept no parts: already counted
+    parts = {}
+    try:
+        parts = json.loads(raw_parts or "{}")
+    except (TypeError, ValueError):
+        parts = {}
+    new_seen = set()
+    for n in names:
+        raw = kv.get(n)
         try:
-            b = json.loads(v)
+            b = json.loads(raw)
         except (TypeError, ValueError):
             continue
-        if isinstance(b, dict):
-            batches.append(b)
-    on = bool(batches) and all(b.get("net") == "on" for b in batches)
-    if not on:
-        return {"networks": None, "returning": None, "networks_partial": False}
-    seen = fold_seen(values)
-    d0 = datetime.strptime(day, "%Y-%m-%d")
-    before = []
-    for i in range(1, RETURN_DAYS + 1):
-        try:
-            before.append(set(json.loads(kv.get(f"seen:{(d0 - timedelta(days=i)).strftime('%Y-%m-%d')}") or "[]")))
-        except (TypeError, ValueError):
-            pass
-    end = hash_end(day)
-    if seen and end - now.timestamp() > 120:  # never kept past the day's fixed end
-        kv.put(f"seen:{day}", json.dumps(sorted(seen)), expiration=end)
-    partial = any(isinstance(b.get("fail"), int) and b["fail"] > 0 for b in batches)
-    return {"networks": len(seen), "returning": returning(seen, before), "networks_partial": partial}
+        if not isinstance(b, dict):
+            continue
+        counts = {k: int(c) for k, c in (b.get("counts") or {}).items() if isinstance(c, (int, float))} if isinstance(b.get("counts"), dict) else {}
+        parts[n.split(":", 2)[-1]] = {"counts": counts, "net": b.get("net"), "fail": b.get("fail") if isinstance(b.get("fail"), int) else 0,
+                                      "write_fail": b.get("write_fail") if isinstance(b.get("write_fail"), int) else 0}
+        new_seen |= fold_seen([raw])
+    kv.put(f"parts:{day}", json.dumps(parts), ttl=30 * 86400)  # counts only, no hashes
+    total = Counter()
+    for p in parts.values():
+        total.update(p["counts"])
+    agg = {"counts": dict(total), "write_fail": sum(p["write_fail"] for p in parts.values())}
+    on = [p.get("net") == "on" for p in parts.values()]
+    if not any(on):  # networks were not counted at all that day
+        agg.update({"networks": None, "returning": None, "networks_partial": False, "returning_partial": False})
+    else:
+        old = _seen_of(kv.get(f"seen:{day}"))
+        seen = (old[0] if old else set()) | new_seen
+        complete = all(on) and not any(p["fail"] for p in parts.values())
+        end = hash_end(day)
+        if end - now.timestamp() > 120:  # never kept past the day's fixed end
+            kv.put(f"seen:{day}", json.dumps({"seen": sorted(seen), "complete": complete}), expiration=end)
+        d0 = datetime.strptime(day, "%Y-%m-%d")
+        before, window_complete = [], True
+        for i in range(1, RETURN_DAYS + 1):
+            prev = _seen_of(kv.get(f"seen:{(d0 - timedelta(days=i)).strftime('%Y-%m-%d')}"))
+            if prev is None:
+                window_complete = False  # a day before with no record: someone who came then is not known
+                continue
+            before.append(prev[0])
+            window_complete = window_complete and prev[1]
+        agg.update({"networks": len(seen), "returning": returning(seen, before), "networks_partial": not complete,
+                    "returning_partial": not (complete and window_complete)})
+    kv.put(f"agg:{day}", json.dumps(agg), ttl=400 * 86400)
+    return agg
 
 
 def returning(today, before):
@@ -114,7 +155,8 @@ def day_row(day, agg):
     return {"day": day, "uses": uses, "by_kind": dict(by_kind), "agents": dict(agents), "connects": connects,
             "connect_agents": dict(joined), "found": looked - outcomes["not_found"], "looked": looked,
             "networks": (agg or {}).get("networks"), "returning": (agg or {}).get("returning"),
-            "networks_partial": bool((agg or {}).get("networks_partial"))}
+            "networks_partial": bool((agg or {}).get("networks_partial")),
+            "returning_partial": bool((agg or {}).get("returning_partial")), "write_fail": (agg or {}).get("write_fail") or 0}
 
 
 def build(kv, now, extras=None):
