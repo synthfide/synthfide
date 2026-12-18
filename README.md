@@ -16,6 +16,8 @@ First up: the **MCP Transparency Score**, a free, public score for every server 
 [![synthfide/synthfide MCP server](https://glama.ai/mcp/servers/synthfide/synthfide/badges/score.svg)](https://glama.ai/mcp/servers/synthfide/synthfide)
 
 > **Status:** the MCP Transparency Score is live. [Find your server](https://synthfide.com/mcp/) to see its score and what to add next.
+>
+> **New:** the [MCP Ecosystem Transparency Report](https://synthfide.com/mcp/report/): what 95,000+ MCP servers in the official Registry look like on 12 public checks, updated daily, every number from public data.
 
 ## Get your MCP server ready: paste this to your coding agent
 

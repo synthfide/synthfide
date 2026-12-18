@@ -16,6 +16,8 @@
 [![synthfide/synthfide MCP server](https://glama.ai/mcp/servers/synthfide/synthfide/badges/score.svg)](https://glama.ai/mcp/servers/synthfide/synthfide)
 
 > **当前状态：**MCP 透明度分已上线。[查找你的服务器](https://synthfide.com/mcp/)，看看分数和接下来可以补什么。
+>
+> **新发布：**[《MCP 生态透明度报告》](https://synthfide.com/mcp/report/)：用 12 项公开检查看官方 Registry 中 9.5 万多个 MCP 服务器的整体情况，每日更新，每个数字都来自公开数据。
 
 ## 让你的 MCP 服务器准备好：把这段话发给你的编程智能体
 

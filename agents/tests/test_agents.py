@@ -314,7 +314,7 @@ class Discovery(unittest.TestCase):
 
 
 class Review2(unittest.TestCase):
-    """Problems found in the GPT-6.3 code review, each pinned by a test."""
+    """Problems found in the code review, each pinned by a test."""
 
     def setUp(self):
         self.key = ec.generate_private_key(ec.SECP256R1())
@@ -768,7 +768,9 @@ class Regressions(unittest.TestCase):
         wf = yaml.safe_load(open(os.path.join(HERE, "..", "..", ".github", "workflows", "mcp-score.yml")))
         jobs = wf["jobs"]
         self.assertTrue(jobs.get("agents", {}).get("continue-on-error"))
-        self.assertEqual(jobs["scan"]["needs"], "agents")
+        # the scan waits for the agents job only to run after it (and for "due", which may skip a scheduled run):
+        # a failed agents job never stops the MCP score
+        self.assertEqual(sorted(jobs["scan"]["needs"]), ["agents", "due"])
         self.assertIn("!cancelled()", jobs["scan"]["if"])
         steps = {s.get("name"): s for s in jobs["scan"]["steps"]}
         for name in ("Restore agent profiles (built by the agents job, or the last good build)", "Add agent profiles to the site"):
