@@ -45,7 +45,7 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
   cards=[
    ('Public evidence only','Every check links to the public record behind it: the MCP Registry, the source repository, the package registry or the service\'s own site.'),
    ('Fair to every project','Stars, downloads and brand size never add points. Closed-source hosted servers have their own checks and can earn full marks.'),
-   ('A number only with enough evidence','A score is published once 80% of the applicable checks are complete. Checks that do not apply are left out of the total.'),
+   ('A number only with enough evidence','A score is published once the completed checks cover 80% of the applicable points. Checks that do not apply are left out of the total.'),
    ('A clear path to improve','Each page lists the missing items and the points each one adds, with the tier medal once the server is scored, and a score card to share where one has been made.'),
   ],
   s4_eyebrow='04', s4_h='For developers', rules=('mcp/#how','See the full scoring rules v1.1 ›'),
@@ -91,7 +91,7 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
   cards=[
    ('只看公开证据','每一项检查都链接到背后的公开记录：MCP Registry、源码仓库、包管理平台或服务自己的网站。'),
    ('对每个项目都公平','stars、下载量和品牌大小一律不加分。闭源托管服务有自己的一套检查，同样可以拿满分。'),
-   ('证据够了才出分','适用检查完成 80% 后才公布分数。不适用的检查不计入总分。'),
+   ('证据够了才出分','已完成的检查覆盖适用总分的 80% 后才公布分数。不适用的检查不计入总分。'),
    ('清楚的提升路径','每个页面列出缺少的项目和每项能加多少分，已出分的服务器还附上等级奖章，已生成分数卡的可直接分享。'),
   ],
   s4_eyebrow='04', s4_h='开发者接入', rules=('mcp/#how','查看完整评分规则 v1.1 ›'),
@@ -123,7 +123,7 @@ def early(t):
       f'<div class="elinks">{links}</div><p class="note">{e["note"]}</p></section>')
 
 
-TIERS = {'en': {'h': 'Six tiers', 'p': 'Every scored server gets a tier and medal, and a shareable score card where one has been made. Diamond needs 100 on every daily record for 30 days in a row under the same rules version. With less than 80% of the checks complete there is no score and no tier yet; the card shows "Score pending".', 'tiers': [('Diamond', '100 for 30 days in a row'), ('Platinum', '98–100'), ('Gold', '90–97'), ('Silver', '80–89'), ('Bronze', '60–79'), ('Starter', '0–59')]}, 'zh': {'h': '六个等级', 'p': '每个已出分的服务器都有等级和奖章，已生成分数卡的可直接分享。钻石要求在同一规则版本下连续 30 天每天都是 100 分。适用检查完成不到 80% 时暂不出分、不定级，卡片显示“分数待定”。', 'tiers': [('钻石', '连续 30 天 100 分'), ('铂金', '98–100'), ('黄金', '90–97'), ('白银', '80–89'), ('青铜', '60–79'), ('起步', '0–59')]}}
+TIERS = {'en': {'h': 'Six tiers', 'p': 'Every scored server gets a tier and medal, and a shareable score card where one has been made. Diamond needs 100 on every daily record for 30 days in a row under the same rules version. Until the completed checks cover 80% of the applicable points there is no score and no tier yet; the card shows "Score pending".', 'tiers': [('Diamond', '100 for 30 days in a row'), ('Platinum', '98–100'), ('Gold', '90–97'), ('Silver', '80–89'), ('Bronze', '60–79'), ('Starter', '0–59')]}, 'zh': {'h': '六个等级', 'p': '每个已出分的服务器都有等级和奖章，已生成分数卡的可直接分享。钻石要求在同一规则版本下连续 30 天每天都是 100 分。已完成的检查覆盖适用总分不到 80% 时暂不出分、不定级，卡片显示“分数待定”。', 'tiers': [('钻石', '连续 30 天 100 分'), ('铂金', '98–100'), ('黄金', '90–97'), ('白银', '80–89'), ('青铜', '60–79'), ('起步', '0–59')]}}
 
 MEDALS = ('diamond', 'platinum', 'gold', 'silver', 'bronze', 'starter')  # the medal images the score pages use
 

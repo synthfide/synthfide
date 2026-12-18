@@ -136,3 +136,50 @@ class ClaimExampleMatchesTheServer(unittest.TestCase):
         rx = re.compile(m.group(1).replace("\\/", "/"), re.I)
         for name, want in (("io.github.a/b", "file"), ("io.gitlab.a/b", "file"), ("solo/x", "file"), ("com.stripe/mcp", "dns")):
             self.assertEqual("file" if rx.search(name) else "dns", want, name)
+
+
+class SecondRound(unittest.TestCase):
+    def setUp(self):
+        import sys
+        for d in ("mcp-score", "agents"):
+            p = os.path.join(ROOT, d)
+            if p not in sys.path:
+                sys.path.insert(0, p)
+
+    def test_early_list_holds_only_numbered_places(self):
+        import claims as C
+        import time
+        now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        base = {"active": True, "last_verified": now, "early": True, "early_awarded": True}
+        ledger = {"a/one": dict(base, early_no=2, early_owner="x", owner="github:x"),
+                  "b/two": dict(base, early_no=None, early_owner="y", owner="github:y")}
+        rows = C.early_status(ledger)["servers"]
+        self.assertEqual([r["name"] for r in rows], ["a/one"])
+        self.assertTrue(all(r["no"] for r in rows))
+
+    def test_language_is_always_one_the_css_knows(self):
+        self.assertIn('l=/^zh/i.test(l)?"zh-CN":"en";', read("mcp-score", "build.py"))
+        self.assertIn('l=/^zh/i.test(l)?"zh-CN":"en";', read("404.html"))
+
+    def test_search_recovers_and_follows_the_language_switch(self):
+        js = read("mcp-score", "static", "mcp.js")
+        self.assertIn(".catch(function(e){loading=null;throw e})", js)
+        self.assertIn('Search did not load', js)
+        self.assertNotIn('qs.textContent=total', js)
+
+    def test_search_promises_only_what_it_matches(self):
+        b = read("mcp-score", "build.py")
+        self.assertNotIn("project name or repository", b)
+        self.assertNotIn("项目名或仓库", b)
+        self.assertIn("<noscript>", b)
+
+    def test_score_threshold_is_in_points(self):
+        for f in ("README.md", "README.zh.md", "index.html", os.path.join("zh", "index.html")):
+            t = read(f)
+            for w in ("80% of the applicable checks are complete", "80% of the checks complete", "适用检查完成"):
+                self.assertNotIn(w, t, f)
+
+    def test_agent_evidence_reads_in_both_languages(self):
+        import agent_build as AB
+        self.assertIn('<span lang="zh-CN">已核实</span>', AB.evidence_text("verified", "signature"))
+        self.assertIn("签名未通过核验", AB.evidence_text("kid not found in JWKS", "signature"))

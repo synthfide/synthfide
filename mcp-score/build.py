@@ -60,7 +60,7 @@ def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None,
 <meta property="og:url" content="{escape(canonical)}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@synthfide">
-<script>document.documentElement.classList.add("js");(function(){{var q=new URLSearchParams(location.search).get("lang"),s=null;try{{s=localStorage.getItem("sf-lang")}}catch(e){{}}var l=q||s||((navigator.language||"").toLowerCase().indexOf("zh")===0?"zh-CN":"en");if(l==="zh")l="zh-CN";document.documentElement.setAttribute("data-lang",l);document.documentElement.lang=l;}})();</script>
+<script>document.documentElement.classList.add("js");(function(){{var q=new URLSearchParams(location.search).get("lang"),s=null;try{{s=localStorage.getItem("sf-lang")}}catch(e){{}}var l=q||s||((navigator.language||"").toLowerCase().indexOf("zh")===0?"zh-CN":"en");l=/^zh/i.test(l)?"zh-CN":"en";document.documentElement.setAttribute("data-lang",l);document.documentElement.lang=l;}})();</script>
 </head>
 <body>
 <div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
@@ -421,7 +421,8 @@ def index_page(results, root, total_registry, early=None, total_found=0, synced=
   <h1>{T("Check an MCP server <em>before you install it</em>", "安装 MCP 服务器之前，<em>先查一查</em>")}</h1>
   <p class="sub">{T("A free score for every server in the official MCP Registry, built from 12 public checks anyone can verify. Each page shows the evidence behind every check, and what the project can add next.", "为官方 MCP Registry 中的每个服务器免费评分，依据 12 项任何人都能核验的公开检查。每个页面列出每项检查的证据，以及项目还能补充什么。")}</p>
   <form class="search" role="search" onsubmit="return false"><input id="q" type="search" autocomplete="off" placeholder="io.github.you/your-server" aria-label="Search MCP servers"><span id="qs" class="muted"></span></form>
-  <p class="muted qhint">{T("Search by Registry name, project name or repository, for example github or stripe. Your own server? Open its page and tap “Claim with GitHub”.", "可以搜 Registry 名称、项目名或仓库，例如 github、stripe。是你的服务器？打开它的页面，点“用 GitHub 认领”。")}</p>
+  <noscript><p class="muted qhint">{T("Search runs in the browser and needs JavaScript. Without it, open a server directly at <code>/mcp/s/&lt;registry-name&gt;/</code>, or read the full list in <a href='api/index.json'>api/index.json</a>.", "搜索在浏览器里运行，需要开启 JavaScript。不开启也可以直接打开 <code>/mcp/s/&lt;Registry 名称&gt;/</code>，或查看完整列表 <a href='api/index.json'>api/index.json</a>。")}</p></noscript>
+  <p class="muted qhint">{T("Search by Registry name or project name, for example github or stripe. Your own server? Open its page and tap “Claim with GitHub”.", "可以搜 Registry 名称或项目名，例如 github、stripe。是你的服务器？打开它的页面，点“用 GitHub 认领”。")}</p>
   <ul id="results" class="results"></ul>
   <div class="examples">{ex}</div>
 </section>

@@ -51,7 +51,7 @@ AI agents now pick and install MCP servers, and soon they will buy services from
 
 - **Public evidence only.** Every check links to the public record behind it: the MCP Registry, the source repository, the package registry or the service's own site.
 - **Fair to every project.** Stars, downloads and brand size never add points. Closed-source hosted servers have their own checks and can earn full marks.
-- **A number only with enough evidence.** A score is published once 80% of the applicable checks are complete. Checks that do not apply are left out of the total.
+- **A number only with enough evidence.** A score is published once the completed checks cover 80% of the applicable points. Checks that do not apply are left out of the total.
 - **A clear path to improve.** Each page lists the missing items and the points each one adds, with the tier medal once the server is scored, and a score card to share where one has been made.
 - **Built for agents.** JSON data for every server and an MCP server (`synthfide-mcp`) that lets an agent search, compare and explain scores before it installs anything.
 
@@ -85,7 +85,7 @@ Score = points earned ÷ points of completed, applicable checks × 100. Checks t
 | Bronze | 60–79 |
 | Starter | 0–59 |
 
-Scored servers show a tier medal, and a shareable score card where one has been made. With less than 80% of the checks complete there is no score and no tier yet; the card shows "Score pending". Score cards say: transparency only, not a security certification.
+Scored servers show a tier medal, and a shareable score card where one has been made. Until the completed checks cover 80% of the applicable points there is no score and no tier yet; the card shows "Score pending". Score cards say: transparency only, not a security certification.
 
 ## For AI agents: the MCP server
 

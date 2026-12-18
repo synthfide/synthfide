@@ -16,7 +16,7 @@
 <meta property="og:url" content="https://synthfide.com/404">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@synthfide">
-<script>document.documentElement.classList.add("js");(function(){var q=new URLSearchParams(location.search).get("lang"),s=null;try{s=localStorage.getItem("sf-lang")}catch(e){}var l=q||s||((navigator.language||"").toLowerCase().indexOf("zh")===0?"zh-CN":"en");if(l==="zh")l="zh-CN";document.documentElement.setAttribute("data-lang",l);document.documentElement.lang=l;})();</script>
+<script>document.documentElement.classList.add("js");(function(){var q=new URLSearchParams(location.search).get("lang"),s=null;try{s=localStorage.getItem("sf-lang")}catch(e){}var l=q||s||((navigator.language||"").toLowerCase().indexOf("zh")===0?"zh-CN":"en");l=/^zh/i.test(l)?"zh-CN":"en";document.documentElement.setAttribute("data-lang",l);document.documentElement.lang=l;})();</script>
 </head>
 <body>
 <div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>

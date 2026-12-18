@@ -20,3 +20,5 @@ html:not(.js) .pager{display:none}  /* 50 a page; the script pages through all o
 #alist td{white-space:nowrap}#alist td:first-child{white-space:normal}#alist code{font-size:12px;color:var(--mute);background:none;padding:0}
 /* long agent names and ids wrap instead of pushing the page sideways */
 h1,.card,.card *,#alist td:first-child,#alist td:first-child a,.rules td{overflow-wrap:anywhere}
+/* phones: evidence is a sentence or a short list, so it reads on its own line under its label */
+@media(max-width:640px){.js .rules td.ev{display:block;text-align:left!important;max-width:none}.js .rules td.ev .tl{display:block;margin-bottom:4px}}

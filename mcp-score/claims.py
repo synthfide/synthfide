@@ -259,8 +259,8 @@ def early_status(ledger, now_ts=None, live=None):
     active_total counts labels shown now. The list is in Early Claim number order (the order claims were verified),
     the same number each server page shows."""
     awarded = min(len({r.get("early_owner") for r in ledger.values() if r.get("early_awarded")}), EARLY_LIMIT)
-    rows = sorted((n for n, r in ledger.items() if r.get("early") and shown(r, now_ts) and (live is None or n in live)),
-                  key=lambda n: (ledger[n].get("early_no") or EARLY_LIMIT + 1, n))
+    rows = sorted((n for n, r in ledger.items() if r.get("early") and r.get("early_no") and shown(r, now_ts) and (live is None or n in live)),
+                  key=lambda n: (ledger[n]["early_no"], n))  # only numbered places are listed
     return {"limit": EARLY_LIMIT, "awarded_total": awarded, "active_total": len(rows),
             "claimed": awarded, "remaining": EARLY_LIMIT - awarded, "full": awarded >= EARLY_LIMIT,
             "updated_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),

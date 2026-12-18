@@ -146,10 +146,15 @@ def badge(st):
     return f'<span class="pill2 {cls}">{T(*STATUS[st])}</span>'
 
 
-def evidence_text(v):
-    """Evidence as a reader sees it: a value, or the first few items of a list; the raw data stays in the JSON."""
+def evidence_text(v, check=None):
+    """Evidence as a reader sees it: a value, or the first few items of a list; the raw data stays in the JSON.
+    Status words are said in both languages; a signature that did not verify keeps its technical reason after a plain lead."""
     if v in (None, [], "", {}):
         return ""
+    if isinstance(v, str) and v in WORD:
+        return W(v)
+    if check == "signature" and isinstance(v, str):
+        return T(f"Signature did not verify: {escape(v[:120])}", f"签名未通过核验：{escape(v[:120])}")
     if isinstance(v, list):
         items = [evidence_text(x) for x in v[:3]]
         more = len(v) - 3
@@ -166,7 +171,7 @@ def evidence_text(v):
 def agent_page(p, root):
     t = p["transparency"]
     rows = "".join(f'<tr><td>{T(*S.LABELS[c["id"]])}</td><td class="c">{c["points"]}</td><td class="c">{badge(c["status"])}</td>'
-                   f'<td class="ev">{evidence_text(c["evidence"])}</td></tr>'
+                   f'<td class="ev">{evidence_text(c["evidence"], c["id"])}</td></tr>'
                    for c in t["checks"])
     i, co, re_ = p["identity"], p["continuity"], p["reliability"]
     obs = re_["observed_days_30d"] or 0
