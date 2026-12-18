@@ -1171,6 +1171,11 @@ class Round2(unittest.TestCase):
         self.assertEqual(due.done_day(due.read_marker("o/r", run=lambda *a, **k: next(calls), sleep=lambda s: None)), "2026-12-18")
         calls = iter([res(0, out=base64.b64encode(b'{"day": ').decode()), good])  # broken JSON, then a good read
         self.assertEqual(due.done_day(due.read_marker("o/r", run=lambda *a, **k: next(calls), sleep=lambda s: None)), "2026-12-18")
+        enc = base64.b64encode(b'{"day": "2026-12-18"}').decode()
+        calls = iter([res(0, out=enc[:8] + "!*" + enc[8:]), res(0, out=enc[:20] + "\n" + enc[20:])])  # junk, then wrapped lines
+        r = []
+        self.assertEqual(due.done_day(due.read_marker("o/r", run=lambda *a, **k: r.append(1) or next(calls), sleep=lambda s: None)), "2026-12-18")
+        self.assertEqual(len(r), 2)  # the corrupted answer was tried again
         bad = res(0, out=base64.b64encode(b'{"no": "day"}').decode())
         self.assertIsNone(due.read_marker("o/r", run=lambda *a, **k: bad, sleep=lambda s: None))
         self.assertEqual(due.read_marker("o/r", run=lambda *a, **k: res(1, err="gh: Not Found (HTTP 404)"), sleep=lambda s: None), "")

@@ -27,7 +27,7 @@ def read_marker(repo, tries=3, wait=20, run=subprocess.run, sleep=time.sleep):
                 capture_output=True, text=True)
         if r.returncode == 0:
             try:
-                text = base64.b64decode(r.stdout.strip()).decode("utf-8")
+                text = base64.b64decode("".join(r.stdout.split()), validate=True).decode("utf-8")  # GitHub wraps lines
             except Exception:
                 text = None
             if text is not None and done_day(text):
