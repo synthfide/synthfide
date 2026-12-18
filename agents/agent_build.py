@@ -22,8 +22,8 @@ SITE = "https://synthfide.com"
 import site_check  # noqa: E402
 from site_check import ID_RE  # noqa: E402
 STATUS = {"pass": ("verified", "已核实"), "fail": ("not met yet", "尚未满足"), "na": ("not applicable", "不适用"), "unknown": ("not checked yet", "尚未检查")}
-DISCLAIMER = ("Facts from public, verifiable sources: the agent's own card and site. This is not a security audit, endorsement or guarantee; unknown means no evidence either way.",
-              "依据可公开核验的事实：智能体自己的卡片和站点。这不是安全审计、背书或保证；“未知”表示既无正面证据也无负面证据。")
+DISCLAIMER = ("Facts from public, verifiable sources: the agent's own card and site. This is not a security audit, endorsement or guarantee; “no info yet” means no evidence either way.",
+              "依据可公开核验的事实：智能体自己的卡片和站点。这不是安全审计、背书或保证；“暂无信息”表示既无正面证据也无负面证据。")
 REPUTATION = {"status": "not_collected", "verified_payments": None, "resolved_disputes": None,
               "note": {"en": "No reputation evidence is collected for this agent yet.", "zh": "尚未收集到这个智能体的口碑证据。"}}
 
@@ -31,13 +31,13 @@ AGENT_PROMPT_EN = """Before you connect to or give data to any other AI agent, c
 1. Add the Synthfide MCP server (lookups are read-only, no key needed): claude mcp add synthfide -- npx -y synthfide-mcp
    (Codex: codex mcp add synthfide -- npx -y synthfide-mcp)
 2. Call check_agent with the other agent's card URL or domain. If you are about to share data, pass action "share_data".
-3. Tell me the status (no_known_issue, review, mismatch or unknown), the reasons and the profile link. On review, mismatch or unknown, ask me before you go on.
+3. Tell me in plain words whether it is fine to go on, why, and the profile link. Unless the check finds no known issue, ask me before you go on.
 Synthfide reports public facts. It is not a security audit or a guarantee; the decision stays with me."""
 AGENT_PROMPT_ZH = """在你连接任何其他 AI 智能体或向其提供数据之前，先用 Synthfide 查一下对方。
 1. 添加 Synthfide MCP 服务器（查询只读，不需要密钥）：claude mcp add synthfide -- npx -y synthfide-mcp
    （Codex：codex mcp add synthfide -- npx -y synthfide-mcp）
 2. 用对方的卡片地址或域名调用 check_agent。准备提供数据时传入 action "share_data"。
-3. 告诉我结果状态（no_known_issue、review、mismatch 或 unknown）、原因和档案链接。如果是 review、mismatch 或 unknown，先问我再继续。
+3. 用大白话告诉我能不能继续、原因和档案链接。只要结果不是“没发现问题”，就先问我再继续。
 Synthfide 报告的是公开事实，不是安全审计或保证；最终由我决定。"""
 CLAIM_PROMPT_EN = """Help me link my A2A agent card to my domain on Synthfide. Work locally and show me every change before it goes live.
 1. Find the public Agent Card of my agent (usually https://<my-domain>/.well-known/agent-card.json) and confirm with me that the domain is mine. If anything is unclear, stop and ask me.
@@ -127,7 +127,7 @@ def profile(sig, ctx, registrable, last=None, today=None, removed=None):
     }
 
 
-WORD = {"verified": ("verified", "已核实"), "unverified": ("not verified", "未核实"), "unknown": ("unknown", "未知"),
+WORD = {"verified": ("verified", "已核实"), "unverified": ("not verified", "未核实"), "unknown": ("no info yet", "暂无信息"),
         "unsigned": ("unsigned", "未签名"), "failed": ("not verified", "未通过"), "unverifiable": ("cannot check yet", "暂无法核验")}
 EVENT = {"first_seen": ("first seen", "首次观察到"), "name_changed": ("name changed", "名称变化"), "provider_changed": ("provider changed", "提供方变化"),
          "endpoints_changed": ("service endpoints changed", "服务端点变化"), "signing_keys_changed": ("signing keys changed", "签名密钥变化"),
@@ -178,7 +178,7 @@ def agent_page(p, root):
     up = round(re_["availability_30d"] * obs) if re_["availability_30d"] is not None else None
     av = (T(f"reachable on {up} of {obs} days checked", f"已检查 {obs} 天，其中 {up} 天可访问") if up is not None and obs
           else T("shown after a few days of checks", "检查几天后显示"))
-    unk = T("unknown", "未知")
+    unk = T("no info yet", "暂无信息")
     evs = "".join(f'<li><code>{escape(e["date"])}</code> {T(*EVENT.get(e["type"], (escape(e["type"]), escape(e["type"]))))}</li>' for e in co["events"]) or f'<li>{T("No changes recorded yet.", "还没有记录到变化。")}</li>'
     score = t["score"] if t["score"] is not None else "—"
     tips = "".join(f'<li>{T(escape(x["en"]), escape(x["zh"]))} {f"<b>+{x['gain']}</b>" if x["gain"] else ""}</li>' for x in t["tips"][:6])
@@ -209,36 +209,49 @@ def rules_table():
 def index_page(profiles, root, n_hosts):
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     rows = "".join(
-        f'<tr data-q="{escape((p["id"] + " " + (p["name"] or "") + " " + (p["provider"] or "")).lower())}"><td><a href="{root}agents/a/{escape(p["id"])}/">{escape(p["name"] or p["id"])}</a><br><code>{escape(p["id"])}</code></td>'
+        f'<tr data-q="{escape((p["id"] + " " + (p.get("url") or "") + " " + (p["name"] or "") + " " + (p["provider"] or "")).lower())}"><td><a href="{root}agents/a/{escape(p["id"])}/">{escape(p["name"] or p["id"])}</a><br><code>{escape(p["id"])}</code></td>'
         f'<td>{p["transparency"]["score"] if p["transparency"]["score"] is not None else T("pending", "待定")}</td><td>{W(p["identity"]["domain_claim"])}</td><td>{W(p["identity"]["card_signature"])}</td><td>{escape(p["continuity"]["first_seen"]) if p["continuity"]["first_seen"] else T("not yet", "暂无")}</td></tr>'
         for p in profiles)
+    top = [p for p in profiles if p["name"]][:6]  # highest scores first: the list is sorted before this page is built
+    ex = [p["name"] for p in top[:2]]
+    ph_en = ("e.g. " + ", ".join(ex)) if ex else "Name or website"
+    ph_zh = ("例如 " + "、".join(ex)) if ex else "名称或网站"
+    chips = "".join(f'<a href="{root}agents/a/{escape(p["id"])}/">{escape(p["name"])}</a>' for p in top)
     body = f'''
 <section class="mhero"><div class="tag">{T(f"{len(profiles):,} public A2A agents · {n_hosts:,} sites checked · updated {now}", f"公开 A2A 智能体 {len(profiles):,} 个 · 已检查站点 {n_hosts:,} 个 · 更新于 {now}")}</div>
 <h1>{T("Know your counterparty <em>before your agent acts</em>", "在你的智能体行动之前，<em>先看清对方</em>")}</h1>
-<p class="sub">{T("A public profile for every A2A agent we find: domain claim evidence, card signature, and the changes our daily checks found. Before it connects or shares data, an agent gets the public facts on file about the other agent with one call.", "为收录的每个 A2A 智能体建立公开档案：域名认领证据、卡片签名、每日检查发现的变化。智能体在连接或提供数据之前，一次调用就能查到已收录的公开信息。")}</p>
-<form class="search" role="search" onsubmit="return false"><input id="aq" type="search" autocomplete="off" placeholder="example.com" aria-label="Search agents"></form>
-<p class="muted">{T("Runs an A2A agent? ", "你运营 A2A 智能体？")}<a href="{root}agents/verify/">{T("Link its card to your domain ›", "把卡片和你的域名关联起来 ›")}</a> · {T("An agent says it acts for a company? ", "有智能体自称代表某家公司？")}<a href="{root}agents/delegation/">{T("Check the company's delegation statement ›", "查询这家公司的委托声明 ›")}</a></p></section>
+<p class="sub">{T("Every public AI agent we find (A2A agents: AI services that other agents can call) gets a public profile: who runs it, whether it really belongs to its website, and what changed recently. Before your agent connects or shares data, it can look the other one up first.", "我们找到的每个公开 AI 智能体（A2A 智能体，就是能被别的智能体调用的 AI 服务）都有一份公开档案：谁在运营、是否真属于它的网站、最近有没有变化。你的智能体在连接或交出数据之前，可以先查一查对方。")}</p>
+<form class="search asearch" role="search" onsubmit="return false"><label class="qlabel" for="aq">{T("Look up an agent: type its name or website", "查一个智能体：输入它的名称或网站")}</label><input id="aq" type="search" autocomplete="off" placeholder="{escape(ph_en)}" data-ph-en="{escape(ph_en)}" data-ph-zh="{escape(ph_zh)}" aria-label="Look up an agent"><ul class="asug" id="asug" hidden></ul></form>
+{f'<p class="qtry">{T("Top rated", "分数最高")}: {chips}</p>' if chips else ''}
+<p class="muted">{T("Run an agent yourself? ", "你自己运营智能体？")}<a href="{root}agents/verify/">{T("Show that it is yours ›", "证明它是你的 ›")}</a> · {T("An agent says it acts for a company? ", "有智能体说自己代表某家公司？")}<a href="{root}agents/delegation/">{T("Check whether the company really authorized it ›", "查这家公司是否真的授权了它 ›")}</a></p></section>
 <section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Send this to your agent", "发给你的智能体")}</h2><p class="lead">{T("Paste it into your agent's chat. It will check other agents before it connects or shares data.", "粘贴到智能体的对话框，它会在连接或提供数据前先查一查对方。")}</p></div>
-<div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" data-copy-lang="agent-prompt">{T("Copy", "复制")}</button></div><blockquote id="agent-prompt-en" lang="en">{escape(AGENT_PROMPT_EN)}</blockquote><blockquote id="agent-prompt-zh-CN" lang="zh-CN">{escape(AGENT_PROMPT_ZH)}</blockquote></div></section>
-<section><h2>{T("Agents", "智能体")}</h2><table class="rules" id="alist"><thead><tr><th>{T("Agent", "智能体")}</th><th>{T("Transparency", "透明度")}</th><th>{T("Linked to domain", "与域名关联")}</th><th>{T("Signature", "签名")}</th><th>{T("First seen", "首次观察")}</th></tr></thead><tbody>{rows}</tbody></table><div class="pager" id="apager" aria-live="polite"></div></section>
+<div class="prompt"><div class="bar"><b>{T("Text to send", "要发的话")}</b><button class="copy" type="button" data-copy-lang="agent-prompt">{T("Copy", "复制")}</button></div><blockquote id="agent-prompt-en" lang="en">{escape(AGENT_PROMPT_EN)}</blockquote><blockquote id="agent-prompt-zh-CN" lang="zh-CN">{escape(AGENT_PROMPT_ZH)}</blockquote></div></section>
+<section><h2>{T("Agents", "智能体")}</h2><table class="rules" id="alist"><thead><tr><th>{T("Agent", "智能体")}</th><th>{T("Transparency", "透明度")}</th><th>{T("Belongs to its website", "属于它的网站")}</th><th>{T("Signed card", "身份签名")}</th><th>{T("First seen", "首次观察")}</th></tr></thead><tbody>{rows}</tbody></table><div class="pager" id="apager" aria-live="polite"></div></section>
 <section id="how"><h2>{T("How it works", "规则说明")}</h2>
 <table class="rules"><thead><tr><th>{T("Check", "检查项")}</th><th>{T("Points", "分值")}</th></tr></thead><tbody>{rules_table()}</tbody></table>
 <ul class="fine">
 <li>{T("Transparency score = points earned ÷ points of completed, applicable checks × 100, shown once 80% of the applicable points are checked. A check we could not complete is shown as pending and never counts against an agent.", "透明度分 = 已获得分值 ÷ 已完成且适用的检查总分值 × 100，已检查分值达到 80% 后才公布。暂未完成的检查只标为待检查，不算作不足。")}</li>
-<li>{T("Identity, continuity, reliability and reputation are shown side by side and never added into one number. Unknown is shown as unknown.", "身份、连续性、可用性和口碑分栏展示，不合成一个总分。没有证据就写“未知”。")}</li>
+<li>{T("Identity, continuity, reliability and reputation are shown side by side and never added into one number. Where there is no evidence, it says “no info yet”.", "身份、连续性、可用性和口碑分栏展示，不合成一个总分。没有证据就写“暂无信息”。")}</li>
 <li>{T("A signature counts only when its key set (jku) is published on the card's own domain.", "只有密钥集（jku）发布在卡片自己域名下的签名才算数。")}</li>
 <li>{T("Every day we record each agent's name, provider, endpoints and signing keys, and whether its card is linked to its domain. Changes are listed on its profile; each day's record is hash-chained to the one before, so changing a past day breaks the chain that anyone can check.", "每天记录每个智能体的名称、提供方、服务端点、签名密钥，以及卡片是否与域名关联。变化列在档案页上；每天的记录用哈希链与前一天相连，改动过去某一天会使哈希链断开，任何人都能核对。")}</li>
 <li>{T("Where we look: hosts of the official MCP Registry entries and agents/seeds.txt (add yours by pull request). We read public metadata only: no A2A calls and no tasks.", "收录范围：官方 MCP Registry 条目涉及的站点，以及 agents/seeds.txt（可提 PR 加入）。只读取公开元数据，不调用 A2A 接口、不下任务。")}</li>
 <li>{T("Linking a card to its domain is one of the checks (8 points) and is free. Paying for any Synthfide service never adds points or changes the order.", "卡片与域名关联是检查项之一（8 分），免费完成。购买任何 Synthfide 服务都不会加分或改变排序。")}</li>
 </ul></section>
-<script>(function(){{var q=document.getElementById("aq"),rows=[].slice.call(document.querySelectorAll("#alist tbody tr")),pg=document.getElementById("apager"),N=50,page=0,hits=rows;
+<script>(function(){{var q=document.getElementById("aq"),sug=document.getElementById("asug"),rows=[].slice.call(document.querySelectorAll("#alist tbody tr")),pg=document.getElementById("apager"),N=50,page=0,hits=rows;
 function T(en,zh){{return '<span lang="en">'+en+'</span><span lang="zh-CN">'+zh+'</span>'}}
 function show(){{var pages=Math.max(1,Math.ceil(hits.length/N));page=Math.min(page,pages-1);rows.forEach(function(r){{r.hidden=true}});hits.slice(page*N,page*N+N).forEach(function(r){{r.hidden=false}});
   var n=hits.length.toLocaleString("en-US"),from=hits.length?page*N+1:0,to=Math.min(hits.length,page*N+N);
   pg.innerHTML='<span>'+T(from+"–"+to+" of "+n,"第 "+from+"–"+to+" 个，共 "+n+" 个")+'</span><span class="pbtn"><button type="button" data-p="-1"'+(page?'':' disabled')+'>'+T("Previous","上一页")+'</button><button type="button" data-p="1"'+(page<pages-1?'':' disabled')+'>'+T("Next","下一页")+'</button></span>'}}
 pg.addEventListener("click",function(e){{var b=e.target.closest("[data-p]");if(!b||b.disabled)return;var d=b.getAttribute("data-p");page+=+d;show();document.getElementById("alist").scrollIntoView({{block:"start"}});var nb=pg.querySelector('[data-p="'+d+'"]');if(nb&&nb.disabled)nb=pg.querySelector("[data-p]:not([disabled])");if(nb)nb.focus({{preventScroll:true}})}});
 document.getElementById("alist").classList.add("paged");
-q.addEventListener("input",function(){{var v=q.value.trim().toLowerCase();hits=v?rows.filter(function(r){{return r.getAttribute("data-q").indexOf(v)>=0}}):rows;page=0;show()}});show()}})();</script>'''
+// the box's hint follows the language switch
+function ph(){{var zh=document.documentElement.getAttribute("data-lang")==="zh-CN";q.placeholder=q.getAttribute(zh?"data-ph-zh":"data-ph-en");q.setAttribute("aria-label",zh?"查一个智能体":"Look up an agent")}}
+new MutationObserver(ph).observe(document.documentElement,{{attributes:true,attributeFilter:["data-lang"]}});ph();
+// typing shows up to 6 matches right under the box; the list below filters too
+q.addEventListener("input",function(){{var v=q.value.trim().toLowerCase().replace(/^https?:\\/\\//,"").replace(/^www\\./,"").replace(/:443(?=\\/|$)/,"").replace(/\\/\\.well-known\\/agent(-card)?\\.json$/,"").replace(/\\.json$/,"").replace(/\\/+$/,"");hits=v?rows.filter(function(r){{return r.getAttribute("data-q").indexOf(v)>=0}}):rows;page=0;show();
+  if(!v){{sug.hidden=true;sug.innerHTML="";return}}
+  sug.innerHTML=hits.length?hits.slice(0,6).map(function(r){{var a=r.querySelector("a"),c=r.querySelector("code");return '<li><a href="'+a.getAttribute("href")+'"><b>'+a.innerHTML+'</b><code>'+c.innerHTML+'</code></a></li>'}}).join(""):'<li class="none">'+T("No agent with that name or website yet.","还没有收录这个名称或网站的智能体。")+'</li>';sug.hidden=false}});
+document.addEventListener("click",function(e){{if(!e.target.closest(".asearch"))sug.hidden=true}});show()}})();</script>'''
     return page("Agent identity and transparency · Synthfide", "Public identity, continuity and transparency profiles for A2A agents, and a one-call check before your agent connects or shares data.", body, root, SITE + "/agents/")
 
 
@@ -283,7 +296,7 @@ def delegation_page(root):
 <p class="sub">{T("Check whether a domain publicly lists an AI agent and the actions it declares for it, and see when Synthfide first observed the statement and when it last detected a change. Synthfide keeps a dated, signed record of what each domain listed.", "查询某个域名是否公开列出了某个 AI 智能体及其声明的操作，并查看 Synthfide 首次观察到这条声明、以及最近检测到变化的时间。Synthfide 为每个域名列出的内容保留带日期的签名记录。")}</p></section>
 <section><h2>{T("Check", "查询")}</h2>
 <form id="delegform" class="delegform" autocomplete="off">
-<label>{T("Company domain (from your contract or customer record)", "公司域名（来自你的合同或客户档案）")}<input name="principal" required maxlength="253" placeholder="example.com"></label>
+<label>{T("Company domain (from your contract or customer record)", "公司域名（来自你的合同或客户档案）")}<input name="principal" required maxlength="253" placeholder="acme.com"></label>
 <label>{T("Agent Card URL", "智能体名片地址")}<input name="agent" required maxlength="512" placeholder="https://agents.vendor.com/.well-known/agent-card.json"></label>
 <label>{T("Action (optional)", "操作（可选）")}<input name="action" maxlength="40" placeholder="purchase"></label>
 <button class="btn" type="submit">{T("Check", "查询")}</button></form>

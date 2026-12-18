@@ -173,3 +173,132 @@ class ThirdRound(unittest.TestCase):
         b = read("mcp-score", "build.py")
         i = b.find("<noscript>")
         self.assertNotIn("{T(", b[i:b.find("</noscript>", i)])
+
+
+class ExampleCards(unittest.TestCase):
+    """The /mcp/ example cards: a readable bold line, and no two lines in the same grid cell."""
+    def test_short_title(self):
+        import sys
+        sys.path.insert(0, os.path.join(ROOT, "mcp-score"))
+        import build
+        st = build.short_title
+        self.assertEqual(st({"name": "com.notion/mcp", "title": "com.notion/mcp"}), "Notion")
+        self.assertEqual(st({"name": "com.stripe/mcp", "title": ""}), "Stripe")
+        self.assertEqual(st({"name": "io.github.github/github-mcp-server", "title": "GitHub"}), "GitHub")
+        self.assertEqual(st({"name": "com.cloudflare.mcp/mcp", "title": "com.cloudflare.mcp/mcp"}), "Cloudflare")
+        self.assertEqual(st({"name": "io.github.synthfide/synthfide-mcp", "title": "io.github.synthfide/synthfide-mcp"}), "synthfide-mcp")
+
+    def test_cards_without_a_medal_keep_name_id_and_score_apart(self):
+        # pages built before the medal, served with a newer stylesheet, must not stack text in one cell
+        css = read("mcp-score", "static", "mcp.css")
+        self.assertIn(".excard:not(:has(img)){grid-template-columns:minmax(0,1fr) auto", css)
+        for sel, place in ((">b", "grid-column:1;grid-row:1"), (">code", "grid-column:1;grid-row:2"), (">span", "grid-column:2;grid-row:1/3")):
+            self.assertIn(f".excard:not(:has(img)){sel}{{{place}", css)
+
+
+class NoLearningNeeded(unittest.TestCase):
+    """Search boxes ask for a name people know; terms like "Registry name" or "repository address" stay out of them."""
+    def test_search_labels_use_plain_words(self):
+        for f in ("index.html", os.path.join("zh", "index.html"), "404.html"):
+            t = read(f)
+            i = t.find('<form class="')
+            form = t[i:t.find("</form>", i)]
+            for w in ("Registry", "仓库", "repository", "io.github.you"):
+                self.assertNotIn(w, form, f)
+
+    def test_popular_servers_are_the_same_on_home_and_mcp(self):
+        import ast
+        def pop(path):
+            src = read(*path)
+            i = src.index("POPULAR = ")
+            return ast.literal_eval(src[i + 10:src.index("  #", i)].strip())
+        self.assertEqual(pop(("site", "build.py")), pop(("mcp-score", "build.py")))
+
+    def test_home_uses_the_same_ranking_as_mcp(self):
+        js = read("mcp-score", "static", "mcp.js")
+        block = js[js.index("/*rank:start*/"):js.index("/*rank:end*/")]
+        for f in ("index.html", os.path.join("zh", "index.html")):
+            self.assertIn(block, read(f))
+
+
+class PlainWordsForPeople(unittest.TestCase):
+    """What people read says what to do in everyday words; codes and technical names stay in data for agents."""
+    def test_nav_names_what_you_get(self):
+        for f in ("index.html", os.path.join("zh", "index.html"), "404.html"):
+            t = read(f)
+            nav = t[t.find('<nav'):t.find('</nav>')]
+            self.assertNotIn("Developers", nav, f)
+            self.assertNotIn("开发者接入", nav, f)
+            self.assertIn("mcp/use/", nav, f)
+
+    def test_claim_texts_skip_jargon(self):
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+        import build as BD
+        early = BD.early_page({"limit": 500, "remaining": 499, "full": False, "awarded_total": 1, "active_total": 1, "servers": []}, "../../")
+        for w in ("claim_server", "MCP Registry 中", "official MCP Registry when", "DNS"):
+            self.assertNotIn(w, early)
+        src = open(os.path.join(os.path.dirname(__file__), "..", "build.py"), encoding="utf-8").read()
+        sec = src[src.find('<section id="claim">'):src.find('</section>', src.find('<section id="claim">'))]
+        for w in ("DNS", "claim_server", "io.github", "TXT"):
+            self.assertNotIn(w, sec)
+
+    def test_use_page_puts_the_text_to_copy_first(self):
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+        import build as BD
+        t = BD.use_page("../../")
+        self.assertLess(t.find('data-copy-lang="use-prompt"'), t.find('<ol class="steps">'))
+        self.assertIn("use-prompt-zh-CN", t)
+
+    def test_agent_page_prompt_and_table_have_no_codes(self):
+        src = open(os.path.join(os.path.dirname(__file__), "..", "..", "agents", "agent_build.py"), encoding="utf-8").read()
+        prompts = src[src.find("AGENT_PROMPT_EN"):src.find("CLAIM_PROMPT_EN")]
+        for w in ("no_known_issue", "mismatch", "unknown)"):
+            self.assertNotIn(w, prompts)
+        self.assertNotIn('placeholder="example.com"', src)
+        self.assertNotIn('("unknown", "未知")', src)
+
+
+class FixedAfterReview(unittest.TestCase):
+    """Rules from bugs fixed on these pages; each one stays fixed."""
+    def setUp(self):
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+        import build as BD
+        self.BD = BD
+
+    def test_project_picture_only_from_an_owner_that_was_checked(self):
+        g = self.BD.gh_owner
+        self.assertEqual(g({"name": "io.github.acme/tool", "repository": ""}), "acme")
+        fake = {"name": "com.example/mcp", "repository": "https://github.com/stripe/agent-toolkit", "status": {"ownership": "miss"}}
+        self.assertIsNone(g(fake))
+        # an endpoint on the namespace's own domain passes the ownership check, but says nothing about the repository
+        ep = dict(fake, status={"ownership": "pass"}, evidence={"ownership": {"en": "The endpoint is served from the namespace domain example.com"}})
+        self.assertIsNone(g(ep))
+        decl = dict(fake, status={"ownership": "pass"}, evidence={"ownership": {"en": "The repository declares this Registry name (com.example/mcp)"}})
+        self.assertEqual(g(decl), "stripe")
+
+    def test_text_to_send_encodes_the_lookup_and_uses_the_full_card_address(self):
+        for p in (self.BD.USE_PROMPT_EN, self.BD.USE_PROMPT_ZH):
+            self.assertTrue("URL-encode" in p or "URL 编码" in p)
+            self.assertIn("check_agent", p)
+            self.assertNotIn("agents/api/<", p)
+
+    def test_style_and_script_addresses_change_with_the_files(self):
+        t = self.BD.page("t", "d", "", "/", "https://synthfide.com/")
+        self.assertRegex(t, r'href="/assets/site\.css\?v=[0-9a-f]{10}"')
+        self.assertRegex(t, r'href="/mcp/mcp\.css\?v=[0-9a-f]{10}"')
+        self.assertRegex(t, r'src="/mcp/mcp\.js\?v=[0-9a-f]{10}"')
+        for f in ("index.html", os.path.join("zh", "index.html")):
+            self.assertRegex(read(f), r'assets/site\.css\?v=[0-9a-f]{10}"', f)
+
+    def test_agent_search_hint_follows_the_language_switch(self):
+        src = open(os.path.join(os.path.dirname(__file__), "..", "..", "agents", "agent_build.py"), encoding="utf-8").read()
+        self.assertIn('data-ph-en=', src)
+        self.assertIn('MutationObserver(ph)', src)
+
+    def test_no_promise_beyond_what_the_text_asks(self):
+        t = self.BD.use_page("../../")
+        for w in ("会先告诉你分数", "it tells you the score first", "它会完成认领"):
+            self.assertNotIn(w, t)

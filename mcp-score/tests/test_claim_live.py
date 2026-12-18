@@ -21,14 +21,14 @@ const a = process.argv.slice(-2), url = a[0], cases = JSON.parse(a[1]);
   const b = await chromium.launch(), out = {};
   for (const [id, c] of Object.entries(cases)) {
     const p = await b.newPage(); p.on("pageerror", (e) => console.error(id, e.message));
-    await p.route("**/mcp/api/**", (rt) => rt.fulfill({status: 200, contentType: "application/json", body: JSON.stringify(c.data)}));
+    await p.route("**/mcp/api/**", (rt) => c.data === null ? rt.fulfill({status: 500, body: ""}) : rt.fulfill({status: 200, contentType: "application/json", body: JSON.stringify(c.data)}));
     await p.route("https://mcp.synthfide.com/**", (rt) => {
       const u = new URL(rt.request().url()), hit = Object.keys(c.api).find((k) => u.pathname.startsWith(k));
       if (!hit) return rt.fulfill({status: 404, headers: {"access-control-allow-origin": "*"}, body: "{}"});
       rt.fulfill({status: c.api[hit][0], contentType: "application/json", headers: {"access-control-allow-origin": "*"}, body: JSON.stringify(c.api[hit][1])});
     });
     await p.goto(url + id + "/index.html?lang=zh-CN" + (c.query || ""));
-    await p.waitForFunction(() => document.querySelector("#claimbox") && document.querySelector("#claimbox").children.length > 0);
+    await p.waitForFunction(() => document.querySelector(".srv[data-claim-ready]"));
     await p.waitForTimeout(150);
     out[id] = await p.evaluate(() => ({
       srv: document.querySelector(".srv").innerText,
@@ -36,7 +36,15 @@ const a = process.argv.slice(-2), url = a[0], cases = JSON.parse(a[1]);
       chip: !!document.querySelector(".srv .links .claimed-chip"),
       toclaim: !!document.querySelector(".srv .links .toclaim"),
       form: !!document.querySelector("#claimbox .btn"),
-      box: document.querySelector("#claimbox").innerText,
+      box: document.querySelector("#claimbox") ? document.querySelector("#claimbox").innerText : "",
+      band: !!document.querySelector(".srv .hrest #claim"),
+      inSide: !!document.querySelector("#side #claim"),
+      claims: document.querySelectorAll("#claim").length,
+      retry: !!document.querySelector("#checks [data-retry]"),
+      // empty space between the last check and the cards below it, at 1280 wide
+      gap: document.querySelector(".lower").getBoundingClientRect().top - document.querySelector("#checks").getBoundingClientRect().bottom,
+      // and between the claim card and the checks right under it
+      bandGap: document.querySelector(".hrest #claim") ? document.querySelector("#checks").getBoundingClientRect().top - document.querySelector(".hrest #claim").getBoundingClientRect().bottom : 0,
     }));
     await p.close();
   }
@@ -63,6 +71,12 @@ CASES = {
     # a result signed for another server: ignored, this server's own status decides
     "result-for-another-server": ({}, {"/claim/result": [200, {"n": "io.github.other/x", "s": "verified", "early_no": 3, "note": {"en": "x", "zh": "x"}}],
                                        "/claim/status": [200, {"claimed": False, "early_no": None, "remaining": 16, "early_eligible": False}]}, "&claim=abc"),
+    # the server's details do not load: a retry shows, and the claim card still works
+    "api-down": ({}, {"/claim/status": [200, {"claimed": False, "early_no": None, "remaining": 16, "early_eligible": False}]}, "", "nodata"),
+    # details and live status both down: the Early Claim number already on the page stays
+    "api-down-status-down-early": ({"claim": True, "early_claim": True, "early_no": 7}, {"/claim/status": [503, {"error": "busy"}]}, "", "nodata"),
+    # details down, live status says claimed: the card never shows
+    "api-down-live-claimed": ({}, {"/claim/status": [200, {"claimed": True, "early_no": None}]}, "", "nodata"),
     # the verified result decides the number, whatever an older status says
     "verified-3-status-none": ({}, {"/claim/result": [200, {"n": NAME, "s": "verified", "early_no": 3}],
                                     "/claim/status": [200, {"claimed": True, "early_no": None}]}, "&claim=abc"),
@@ -101,7 +115,7 @@ class LiveClaim(unittest.TestCase):
             r["summary"] = {"en": BD.one_line(r, "en"), "zh": BD.one_line(r, "zh")}
             # one page per case, at the depth a real server page has
             BD.write(os.path.join(cls.tmp, "c", "x", "y", cid, "index.html"), BD.server_page(r, "../../../../"))
-            cases[cid] = {"api": api, "data": r, "query": case[2] if len(case) > 2 else ""}
+            cases[cid] = {"api": api, "data": None if case[3:] == ("nodata",) else r, "query": case[2] if len(case) > 2 else ""}
         os.makedirs(os.path.join(cls.tmp, "c", "x", "y"), exist_ok=True)
         handler = functools.partial(Quiet, directory=cls.tmp)
         cls.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
@@ -130,24 +144,56 @@ class LiveClaim(unittest.TestCase):
         self.assertFalse(o["mark"])
         self.assertIn("早期认领名额还剩 16 / 500 个", o["box"])
 
+    def test_details_that_do_not_load_offer_a_retry_and_keep_the_claim_card(self):
+        o = self.out["api-down"]
+        self.assertTrue(o["retry"])
+        self.assertTrue(o["band"])
+        self.assertTrue(o["form"])
+
+    def test_details_down_keep_what_the_page_shows(self):
+        o = self.out["api-down-status-down-early"]
+        self.assertTrue(o["mark"])
+        self.assertIn("早期认领 #7", o["srv"])
+        self.assertEqual(o["claims"], 0)
+        self.assertEqual(self.out["api-down-live-claimed"]["claims"], 0)
+
     def test_lost_place_removes_the_mark(self):
         o = self.out["place-lost"]
         self.assertFalse(o["mark"])
         self.assertTrue(o["chip"])
         self.assertNotIn("早期认领", o["srv"])
 
-    def test_lost_claim_brings_back_the_claim_link(self):
+    def test_lost_claim_brings_back_the_claim_form(self):
         o = self.out["claim-lost"]
         self.assertFalse(o["mark"])
         self.assertFalse(o["chip"])
-        self.assertTrue(o["toclaim"])
         self.assertTrue(o["form"])
+
+    def test_no_jump_link_to_the_claim_card(self):
+        for cid, o in self.out.items():
+            self.assertFalse(o["toclaim"], cid)
+            self.assertLessEqual(o["claims"], 1, cid)
+
+    def test_card_follows_the_live_status(self):
+        # unclaimed now, whatever the daily data said: the card is under the group scores
+        for cid in ("unclaimed-ineligible", "unclaimed-eligible", "result-for-another-server", "claim-lost"):
+            self.assertTrue(self.out[cid]["band"], cid)
+            self.assertFalse(self.out[cid]["inSide"], cid)
+        # claimed, and not on this visit: no card at all
+        self.assertEqual(self.out["place-lost"]["claims"], 0)
+        # verified on this visit: the result stays where the owner clicked
+        for cid in ("github-ok-status-down", "github-ok-no-place", "verified-3-status-none", "verified-none-status-7"):
+            self.assertTrue(self.out[cid]["band"], cid)
+
+    def test_no_empty_band_between_checks_and_lower_cards(self):
+        for cid, o in self.out.items():
+            self.assertLess(o["gap"], 60, cid)
+            self.assertLess(o["bandGap"], 72, cid)
 
     def test_verified_claim_wins_when_status_is_down(self):
         o = self.out["github-ok-status-down"]
         self.assertTrue(o["mark"])
         self.assertTrue(o["chip"])
-        self.assertFalse(o["toclaim"])
         self.assertFalse(o["form"])
         self.assertIn("早期认领第 3 号", o["box"])
 
@@ -161,7 +207,6 @@ class LiveClaim(unittest.TestCase):
         o = self.out["result-for-another-server"]
         self.assertFalse(o["mark"])
         self.assertFalse(o["chip"])
-        self.assertTrue(o["toclaim"])
         self.assertTrue(o["form"])
 
     def test_the_verified_result_decides_the_number(self):
