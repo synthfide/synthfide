@@ -232,8 +232,10 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     }
     if (path === "/delegation") {
       const p = url.searchParams;
-      if (["principal", "agent", "action"].some((k) => p.getAll(k).length > 1)) return refused("repeated", 400);
-      const r = await delegation(env, from, p.get("principal") ?? "", p.get("agent") ?? "", p.get("action"));
+      // the agent's card URL is accepted as agent or as agent_card_url (the MCP argument and answer field), once
+      const agents = [...p.getAll("agent"), ...p.getAll("agent_card_url")];
+      if (agents.length > 1 || ["principal", "action"].some((k) => p.getAll(k).length > 1)) return refused("repeated", 400);
+      const r = await delegation(env, from, p.get("principal") ?? "", agents[0] ?? "", p.get("action"));
       if ("status" in r && typeof r.status === "number") return refused(r.error as ErrorCode, r.status);
       return json(r, "error" in r ? 400 : 200);
     }

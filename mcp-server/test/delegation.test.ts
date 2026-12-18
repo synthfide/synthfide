@@ -443,6 +443,11 @@ describe("entry points", () => {
     expect(bad.status).toBe(400);
     expect(bad.headers.get("cache-control")).toBe("no-store");
     expect(await bad.json()).toMatchObject({ error: "bad_principal", message: { en: expect.any(String), zh: expect.stringContaining("域名") } });
+    // the card URL is read as agent or as agent_card_url (the name the MCP tool and the answer use), but only once
+    const named = await get(env(), `principal=acme.com&agent_card_url=${encodeURIComponent(AGENT)}&action=Bad!`);
+    expect(await named.json()).toMatchObject({ error: "bad_action" }); // the agent was accepted; the next check refused
+    expect(await (await get(env(), `principal=acme.com&agent_card_url=${AGENT}&action=Bad!`)).json()).toMatchObject({ error: "bad_action" }); // unencoded too
+    expect(await (await get(env(), `${q}&agent_card_url=${encodeURIComponent(AGENT)}`)).json()).toMatchObject({ error: "repeated" });
   });
 
   it("lists check_delegation_statement only with the store, and answers errors in the caller's language", async () => {
