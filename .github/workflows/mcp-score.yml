@@ -60,6 +60,55 @@ jobs:
           pip install -q -r agents/requirements.txt
           (cd mcp-server && npm ci --ignore-scripts --no-audit --no-fund)  # the TypeScript parser the gate-3 tests read with
           python -m unittest discover -s agents/tests
+      - name: Summarize usage reports
+        # First, so agent profiles and server pages show the same day. Reports agents sent after using a server or
+        # agent (D1) become the day's public summaries, hash-chained like the histories, in a copy of the ledger.
+        # The ledger on mcp-data changes only when that copy verifies AND its day is signed (next two steps): the
+        # site only ever reads a signed day. A failure anywhere leaves the ledger as it was.
+        id: outcomes
+        if: env.QUICK != 'true' && env.DRY != 'true'
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -eo pipefail
+          if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then echo "no Cloudflare secrets: usage reports not read"; exit 0; fi
+          git fetch -q origin mcp-data
+          git worktree add -q --detach _ledger_o FETCH_HEAD
+          if [ -d _ledger_o/outcomes/history ]; then cp -a _ledger_o/outcomes/history _o_work; else mkdir -p _o_work; fi
+          python mcp-score/outcomes.py _o_work >> "$GITHUB_STEP_SUMMARY"
+          python mcp-score/outcomes.py verify _o_work
+          echo "ready=true" >> "$GITHUB_OUTPUT"
+      - name: Sign the day's usage-report chain (public Sigstore transparency log), before it is published
+        id: outcomes_signed
+        if: steps.outcomes.outputs.ready == 'true'
+        continue-on-error: true
+        uses: actions/attest-build-provenance@v2
+        with:
+          subject-path: _o_work/manifest.jsonl
+      - name: Publish the signed day to mcp-data
+        id: outcomes_pushed
+        if: steps.outcomes.outputs.ready == 'true' && steps.outcomes_signed.outcome == 'success'
+        continue-on-error: true
+        run: |
+          set -eo pipefail
+          mkdir -p _ledger_o/outcomes && rm -rf _ledger_o/outcomes/history && cp -a _o_work _ledger_o/outcomes/history
+          cd _ledger_o
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add outcomes
+          git diff --cached --quiet || git commit -qm "Usage reports $(date -u +%F)"
+          git push -q origin HEAD:mcp-data
+          echo "pushed=true" >> "$GITHUB_OUTPUT"
+      - name: Delete usage reports that have left the 30-day window
+        # only after the day is published: a report is deleted once nothing still needs it
+        if: steps.outcomes_pushed.outputs.pushed == 'true'
+        continue-on-error: true
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python mcp-score/outcomes.py prune
       - name: Restore agent signals
         uses: actions/cache/restore@v4
         with:
@@ -98,7 +147,7 @@ jobs:
           git diff --cached --quiet || git commit -qm "Agent history $(date -u +%F)"
           [ "$DRY" = "true" ] || git push -q origin mcp-data
       - name: Build agent profiles
-        run: python agents/agent_build.py agents/data/agents.json _agents --history ledger/agents/history --psl /tmp/psl.dat
+        run: python agents/agent_build.py agents/data/agents.json _agents --history ledger/agents/history --psl /tmp/psl.dat --outcomes ledger/outcomes/history
       - name: Save agent profiles for the site build
         uses: actions/cache/save@v4
         with:
@@ -221,7 +270,7 @@ jobs:
         run: |
           mkdir -p _site
           rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' --exclude /agents ./ _site/
-          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims ledger/claims.json --cards /tmp/cards --history ledger/history
+          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims ledger/claims.json --cards /tmp/cards --history ledger/history --outcomes ledger/outcomes/history
       - name: Render score cards
         run: |
           sudo apt-get install -y -q fonts-noto-cjk fonts-noto-core libraqm0 libfribidi0 >/dev/null

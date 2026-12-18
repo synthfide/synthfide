@@ -51,7 +51,19 @@ curl "https://mcp.synthfide.com/check?target=npx%20-y%20@playwright/mcp&lang=zh"
 | `search_servers` | 按用途查找服务器：匹配名称、发布者、标题和描述里的词。最相关的在前，分数不决定排序 |
 | `compare_servers` | 并排比较 2 到 5 个服务器的分数、等级和每项检查 |
 | `submit_feedback` | 用一句话告诉 Synthfide 哪里坏了、缺什么、哪里看不懂、有什么想法，或者哪里帮上了忙。返回编号和状态链接，处理有结果后会显示在那里。只发送你写的这句话，不会发送对话、文件或密钥。用 `npx -y synthfide-mcp --read-only` 可以去掉这个工具 |
+| `report_outcome` | 仅远程入口提供（`https://mcp.synthfide.com/mcp`）。用完一个查过的服务器或智能体后，用 `check_mcp` 或 `check_agent` 返回的 `ticket` 回报结果：`worked`（可用）、`partly`（部分可用）或 `failed`（失败），有问题时再填 `stage`（哪一步）和问题类别。一次调用、不用写字、不含个人信息，每个 ticket 只算一次。来自足够多独立网络的回报之后，查询结果会以 `usage_30d` 展示近 30 天的情况。回报永远不改变分数 |
 | `check_agent` | 在连接、向其提供数据或付款给另一个 AI 智能体之前，查看它的公开档案（卡片与域名关联、A2A 卡片签名、近 30 天每日检查发现的变化、域名声明的收款地址），给出一个结论：`no_known_issue`、`review`、`mismatch` 或 `unknown`，并附理由。传入 `action: "pay"`、`expected_payee` 和 CAIP-2 格式的 `network`，可把对方给的收款地址与其域名声明的收款地址比对 |
+
+### 使用回报
+
+在远程入口上，`check_mcp`、`check_agent` 和 `GET /check` 还会返回 `report.ticket`（24 小时内有效，查询 30 秒后可用）和 `usage_30d`。用完之后回报一次：
+
+```bash
+curl -X POST https://mcp.synthfide.com/outcome -H 'content-type: application/json' \
+  -d '{"ticket": "<report.ticket>", "outcome": "failed", "stage": "auth", "problem": "auth_error"}'
+```
+
+ticket 表明回报前先查询过这个对象，每个只算一次。同一网络（IPv4 /24、IPv6 /48）30 天内对同一对象只算一个来源，不保存任何 IP 地址。来自 10 个网络、跨 3 天的回报才公布，且只公布网络数（按 5 取整）和出现的问题类别（每类至少 5 个网络）；30 个网络以上公布多数回报是否可用，可用和不可用两边都至少 5 个网络时才公布比例（按 10% 取整），所以任何公开数字都至少代表 5 份回报；某一天突增、或单一网络运营商占比过高时暂不公布；"做了超出任务需要的事"（`unexpected_action`）类回报由人工查看，不计入公开统计。公布的每日汇总保存在 `mcp-data` 分支上带哈希链和签名的账本里（`outcomes/history`）。
 
 每个查询工具还接受一个可选的 `intent`（`discover`、`verify`、`compare`、`audit`、`monitor`、`integrate`、`other`），说明这次调用想做什么，帮助 Synthfide 了解智能体真正需要什么。远程端点只统计工具、用途和结果，不保存查询内容。所有工具都可以输入 Registry 名称、安装命令、包名或地址。`check_mcp`、`get_mcp_transparency_score` 和 `compare_servers` 传 `lang: "zh"` 返回中文。同一地址 10 分钟内只请求一次，重复提问会立即返回。
 

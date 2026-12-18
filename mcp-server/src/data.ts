@@ -30,6 +30,8 @@ export interface Report {
   coverage?: number; percentile?: number | null; weekly_change?: number | null; status?: Record<string, string>;
   evidence?: Record<string, unknown>; tips?: Tip[]; card?: { en: string; zh: string }; claim?: boolean; early_claim?: boolean;
   checked_at?: string; rules?: string;
+  /** Usage reports of the last 30 days, once enough independent networks have reported (mcp-score/outcomes.py); null until then. */
+  usage_30d?: Record<string, unknown> | null;
   /** Only while score is null: the checks still to complete, and why the score is not published yet. */
   pending_checks?: string[]; pending_note?: { en: string; zh: string } | null;
 }

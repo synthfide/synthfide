@@ -51,7 +51,19 @@ Then ask your agent: *"Compare the transparency of these three MCP servers befor
 | `search_servers` | Find servers by what they do: words in the name, publisher, title or description. Best match first; the score does not decide the order |
 | `compare_servers` | 2 to 5 servers side by side on score, tier and each check |
 | `submit_feedback` | Tell Synthfide about something broken, missing or confusing, an idea, or what helped, in one sentence. Returns a reference and a status link; the result appears there when the report is settled. Sends only the text you write: never the conversation, files or keys. Leave it out with `npx -y synthfide-mcp --read-only` |
+| `report_outcome` | Remote endpoint only (`https://mcp.synthfide.com/mcp`). After you have used a server or agent you checked, report how it went with the `ticket` from `check_mcp` or `check_agent`: `worked`, `partly` or `failed`, and for a problem the `stage` and kind. One call, no text, no personal data; one report per ticket. Once enough independent networks have reported, checks show the last 30 days as `usage_30d`. Reports never change a score |
 | `check_agent` | Before connecting to, sharing data with or paying another AI agent: its public profile (card linked to its domain, A2A card signature, changes found by daily checks in the last 30 days, payout addresses declared by its domain) and one status, `no_known_issue`, `review`, `mismatch` or `unknown`, with reasons. Pass `action: "pay"`, `expected_payee` and its CAIP-2 `network` to compare a payee with the addresses declared by the agent's domain |
+
+### Usage reports
+
+On the remote endpoint, `check_mcp`, `check_agent` and `GET /check` also return `report.ticket` (valid 24 hours, usable 30 seconds after the check) and `usage_30d`. After using the server or agent, report once:
+
+```bash
+curl -X POST https://mcp.synthfide.com/outcome -H 'content-type: application/json' \
+  -d '{"ticket": "<report.ticket>", "outcome": "failed", "stage": "auth", "problem": "auth_error"}'
+```
+
+A ticket shows that the subject was checked first; it counts once. Each network (IPv4 /24, IPv6 /48) counts as one source per subject for 30 days, and no address is stored. A summary is published only from 10 networks on 3 different days, and then only how many networks (in steps of 5) and which problems (each from 5 networks); from 30, whether most reports say it worked, and shares (in steps of 10%) only when at least 5 networks are on each side, so no published number stands for fewer than 5 reports; a burst day and a subject carried by one network operator are held back, and reports of a tool doing more than the task needed (`unexpected_action`) are read by a person, never counted in public. Published daily summaries are kept in a hash-chained, signed ledger on the `mcp-data` branch (`outcomes/history`).
 
 Every lookup tool also takes an optional `intent` (`discover`, `verify`, `compare`, `audit`, `monitor`, `integrate`, `other`): why you are calling, so Synthfide learns what agents need. The remote endpoint counts tool, intent and outcome only; it keeps no query text. Every tool accepts a Registry name, install command, package or URL. `check_mcp`, `get_mcp_transparency_score` and `compare_servers` accept `lang: "zh"` for Simplified Chinese. Each URL is fetched at most once every 10 minutes, so repeat questions answer instantly.
 

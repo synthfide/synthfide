@@ -14,6 +14,7 @@ import card as CARD
 import history as H
 import badge as B
 import claims as C
+import outcomes as O
 
 SITE = "https://synthfide.com"
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -98,6 +99,7 @@ def server_page(r, root):
     <div class="scorebox">{ring(r["score"])}<div class="lbl">{T("MCP Transparency Score", "MCP 透明度分")}</div><div class="muted">{T(f"{r['passed']} of {r['total']} checks passed", f"通过 {r['passed']}/{r['total']} 项检查")}{pend}</div><p class="muted what">{T("Measures how complete the publicly verifiable project information is. It does not audit code, install packages or call the server.", "衡量可公开核实的项目信息是否完整，不审计代码、不安装软件包、不调用服务。")}</p></div>
   </div>
   <div class="cols"><div class="checkcol" id="checks"></div><aside id="side"></aside></div>
+  {O.card_html(r.get("usage_30d"), T, escape)}
   {history_html(r)}
   <p class="muted stamp">{T("Score updated", "分数更新")}: {time.strftime("%Y-%m-%d", time.gmtime())} · {T("Evidence last read", "证据最近读取")}: {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{r["rules"]} · {T("Registry version", "Registry 版本")} {escape(r["version"] or "")}</p>
 </section>'''
@@ -299,7 +301,7 @@ def card_version(data):
 CARD_DESIGN = "3d-a1"
 
 
-def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None, history_dir=None):
+def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None, history_dir=None, outcomes_dir=None):
     ledger = json.load(open(ledger_path)) if ledger_path and os.path.exists(ledger_path) else {}
     reg = json.load(open(reg_path))
     sig = json.load(open(sig_path)) if os.path.exists(sig_path) else {}
@@ -317,6 +319,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     m = os.path.join(out, "mcp")
     hist = H.context(history_dir) if history_dir else {}
     events = H.events_by_server(history_dir) if history_dir else {}
+    usage = O.latest(outcomes_dir)  # usage reports sit beside the score; nothing here reads them into it
     scores = sorted(r["score"] for r in results if r.get("score") is not None)
     jobs, scenes = [], {}
     # Cards go to claimed servers first, then the highest scores, up to CARD_MAX servers. A server without a card
@@ -336,6 +339,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         r["percentile"] = CARD.percentile(r.get("score"), scores)
         r["weekly_change"] = delta
         r["history"] = [{k: v for k, v in e.items() if k != "server"} for e in events.get(r["name"], [])]
+        r["usage_30d"] = usage.get("server:" + r["name"])
         if cards_dir and r["name"] in with_card:  # score card images (rendered afterwards by render_cards.mjs)
             datas = {l: CARD.card_data(r, l, ctx) for l in ("en", "zh")}
             v = card_version(datas)
@@ -371,4 +375,5 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
 if __name__ == "__main__":
     a = sys.argv
     main(a[1], a[2], a[3], "--only-scanned" in a, a[a.index("--claims") + 1] if "--claims" in a else None,
-         a[a.index("--cards") + 1] if "--cards" in a else None, a[a.index("--history") + 1] if "--history" in a else None)
+         a[a.index("--cards") + 1] if "--cards" in a else None, a[a.index("--history") + 1] if "--history" in a else None,
+         a[a.index("--outcomes") + 1] if "--outcomes" in a else None)
