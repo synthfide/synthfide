@@ -57,6 +57,21 @@ const refused = (code: ErrorCode, status: number) => json({ error: code, message
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...CORS } });
 const MAX_BODY = 64_000;
 
+/** Per-address limits, in plain words, with the ways to do bulk work that no limit applies to. */
+export const LIMITS = {
+  per_address: "40 requests in 10 seconds and 120 a minute from one address, on every path except / and /health. Approximate: they are counted per Cloudflare location.",
+  when_limited: "HTTP 429 with Retry-After (10 or 60 seconds) and x-synthfide-limit (burst or minute). Wait that long and send the same request again; nothing is lost and nothing is held against you.",
+  bulk: "For many servers at once, read the static files instead: they have no limit. Every server's score and tier: https://synthfide.com/mcp/api/index.json; one server: https://synthfide.com/mcp/api/<registry-name>.json; lookup shards: /data/find/<shard>.json and /data/words/<shard>.json on this host. compare_servers takes up to 5 servers in one call.",
+};
+function limitedAnswer(name: "burst" | "minute", wait: number, origin: string) {
+  return {
+    error: `too many requests from your address; wait ${wait} seconds (Retry-After) and send the same request again`,
+    limit: name === "burst" ? "40 requests in 10 seconds" : "120 requests a minute",
+    retry_after_seconds: wait,
+    bulk: LIMITS.bulk.replace("/data/find/", `${origin}/data/find/`).replace("/data/words/", `${origin}/data/words/`),
+  };
+}
+
 function about(origin: string) {
   return {
     name: "Synthfide MCP Transparency Score", version: SERVER_VERSION,
@@ -68,6 +83,7 @@ function about(origin: string) {
     delegation: `${origin}/delegation?principal=<the company's domain you already know>&agent=<Agent Card URL>&action=<optional action>: whether the domain publicly lists that agent (a public statement, not an authorization)`,
     outcome: `POST ${origin}/outcome with JSON {"ticket": "<report.ticket from /check or check_mcp>", "outcome": "worked|partly|failed", "stage": "install|connect|auth|call|result", "problem": "..."}, after you have used the server or agent`,
     feedback: `POST ${origin}/feedback with JSON {"message": "...", "kind": "broken|missing|confusing|idea|helpful|other"}; status: ${origin}/feedback/status?ref=<ref>`,
+    limits: LIMITS,
     note: "Free, no sign-up. Lookups are read-only; /feedback and the submit_feedback tool accept optional product feedback. The score measures public, verifiable project information; it is not a security audit.",
   };
 }
@@ -174,7 +190,10 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     const key = req.headers.get("cf-connecting-ip") ?? "unknown";
     const check = (l: Limiter | undefined, name: string) => !l ? true : l.limit({ key }).then((r) => r.success, (e) => { console.error(`${name} failed`, e instanceof Error ? e.message : e); return true; });
     for (const [l, name, wait] of [[env.BURST_LIMITER, "burst", 10], [env.LIMITER, "minute", 60]] as const) {
-      if (!(await check(l, name))) return new Response(JSON.stringify({ error: `too many requests; try again in ${wait} seconds` }), { status: 429, headers: { "content-type": "application/json; charset=utf-8", "retry-after": String(wait), "x-synthfide-limit": name, ...CORS } });
+      if (!(await check(l, name))) {
+        count({ tool: `limited_${name}`, outcome: "error", ms: 0 }); // counted (no address kept) so the daily digest shows whether real use is held back
+        return new Response(JSON.stringify(limitedAnswer(name, wait, url.origin)), { status: 429, headers: { "content-type": "application/json; charset=utf-8", "retry-after": String(wait), "x-synthfide-limit": name, ...CORS } });
+      }
     }
   }
   try {
