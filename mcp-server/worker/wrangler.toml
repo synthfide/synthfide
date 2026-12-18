@@ -9,6 +9,8 @@ workers_dev = true
 
 [vars]
 SYNTHFIDE_API_BASE = "https://synthfide.com/mcp"
+# SHA-256 of the private usage page key (/stats/<key>); the key itself is not in the repository
+STATS_KEY_SHA256 = "591e31a37bd559b855ae2e73e00c3b290849cd5ed2a73e888364c786b59e8089"
 
 # Lookup files (mcp-score/lookup.py) are deployed with the Worker as static assets: /data/find/*.json, /data/words/*.json.
 # Per-client limit: 120 requests a minute for each address, at each Cloudflare location.

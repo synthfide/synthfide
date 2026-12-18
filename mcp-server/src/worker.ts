@@ -13,10 +13,12 @@ import type { DB } from "./claim.js";
 import { claimRoutes, deps as claimDeps, type ClaimEnv } from "./claimhttp.js";
 import { start as claimStart, verifyClaim } from "./claim.js";
 import { INTENTS, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
+import { classify, clientInfoName, counted, visitor, type Client } from "./visits.js";
+import { dashboard } from "./stats.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
 type Env = { SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: Limiter; FEEDBACK_LIMITER?: Limiter; FEEDBACK?: Store;
-  OUTCOMES?: D1; OUTCOME_LIMITER?: Limiter; OUTCOME_SECRET?: string; OUTCOME_SECRET_PREVIOUS?: string; OUTCOME_SOURCE_SECRET?: string; DELEGATION_LIMITER?: Limiter } & ClaimEnv;
+  OUTCOMES?: D1; OUTCOME_LIMITER?: Limiter; OUTCOME_SECRET?: string; OUTCOME_SECRET_PREVIOUS?: string; OUTCOME_SOURCE_SECRET?: string; DELEGATION_LIMITER?: Limiter; STATS_KEY_SHA256?: string } & ClaimEnv;
 type Ctx = { waitUntil: (p: Promise<unknown>) => void };
 const LOOKUP = "https://lookup.assets/data"; // read from this Worker's own static assets (published as /data/...)
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, mcp-session-id, mcp-protocol-version, authorization", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS", "access-control-expose-headers": "mcp-session-id" };
@@ -73,19 +75,30 @@ function about(origin: string) {
 }
 
 // Usage counts: kept in memory by each isolate and written as one small batch at most every 30 minutes, so the free
-// plan's daily write allowance is never at risk. Only tool, intent, outcome and a latency band are counted; no query
-// text, name, address or client detail. Counts are approximate: a batch held by an isolate that is shut down is lost.
+// plan's daily write allowance is never at risk. Only tool, intent, outcome, a latency band and the kind of client
+// (visits.ts: a few fixed words from the User-Agent) are counted; no query text, name, address or other client detail.
+// For returning users the batch also holds keyed hashes of the networks that used the service (visits.ts), which the
+// daily run keeps for 8 days and then deletes (14 at most, if the daily run stops). Counts are approximate: a batch held by an isolate that is shut down is lost.
 const FLUSH_MS = 30 * 60_000;
-let batch: { counts: Record<string, number> } = { counts: {} }, since = Date.now(), pending = 0;
+const SEEN_MAX = 5000; // hashes held by one isolate between writes
+let batch: { counts: Record<string, number>; seen: Set<string>; nets: Set<string> } = { counts: {}, seen: new Set(), nets: new Set() }, since = Date.now(), pending = 0;
 const band = (ms: number) => (ms < 50 ? "<50ms" : ms < 300 ? "<300ms" : ms < 1000 ? "<1s" : ">=1s");
-export function count(s: Signal): void {
-  const k = [s.tool, s.intent ?? "-", s.outcome, band(s.ms)].join("|");
+export function count(s: Signal, client: Client = "other"): void {
+  const k = [s.tool, s.intent ?? "-", s.outcome, band(s.ms), client].join("|");
   batch.counts[k] = (batch.counts[k] ?? 0) + 1; pending++;
+}
+/** Notes that a network used the service today (only traffic that can be a user: visits.ts counted). */
+async function seen(env: Env, from: Origin, client: Client): Promise<void> {
+  const key = env.OUTCOME_SOURCE_SECRET;
+  if (!env.FEEDBACK || !key || key.length < 32 || !counted(client) || from.net === "unknown" || batch.seen.size >= SEEN_MAX) return;
+  if (batch.nets.has(from.net)) return; // this network is already in the batch: no hash to compute
+  const h = await visitor(key, from.net).catch(() => null);
+  if (h) { batch.nets.add(from.net); if (!batch.seen.has(h)) { batch.seen.add(h); pending++; } }
 }
 export function flush(env: Env, ctx: Ctx | undefined, force = false): void {
   if (!env.FEEDBACK || !ctx || !pending || (!force && Date.now() - since < FLUSH_MS)) return;
-  const out = batch, day = new Date().toISOString().slice(0, 10), id = crypto.randomUUID().slice(0, 12);
-  batch = { counts: {} }; since = Date.now(); pending = 0;
+  const out = { counts: batch.counts, seen: [...batch.seen] }, day = new Date().toISOString().slice(0, 10), id = crypto.randomUUID().slice(0, 12);
+  batch = { counts: {}, seen: new Set(), nets: new Set() }; since = Date.now(); pending = 0;
   ctx.waitUntil(env.FEEDBACK.put(`sig:${day}:${id}`, JSON.stringify(out), { expirationTtl: 14 * 86400 }).catch(() => undefined)); // a lost batch only loses counts
 }
 export const _signals = () => ({ batch, pending }); // for tests
@@ -173,21 +186,26 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     if (!ok) return new Response(JSON.stringify({ error: "too many requests; try again in a minute" }), { status: 429, headers: { "content-type": "application/json; charset=utf-8", "retry-after": "60", ...CORS } });
   }
   try {
+    if (path.startsWith("/stats/")) return await dashboard(env, path.slice("/stats/".length), url.searchParams.get("lang"));
     const claimed = await claimRoutes(req, env, path, url, (p) => ctx?.waitUntil(p));
     if (claimed) return claimed;
     if (path === "/feedback" || path === "/feedback/status") return await feedback(req, env, path, url);
     if (path === "/outcome") return await outcome(req, env, from);
     if (path === "/mcp") {
+      let client = classify(req.headers.get("user-agent"), true);
       if (req.method === "POST") { // refuse large bodies before the SDK parses them, and stop reading at the limit
         const body = await readCapped(req, MAX_BODY);
         if (body == null) return json({ error: "request too large" }, 413);
         req = new Request(req.url, { method: "POST", headers: req.headers, body });
+        const info = clientInfoName(body);
+        if (info != null) { client = classify(req.headers.get("user-agent"), true, info); count({ tool: "mcp_initialize", outcome: "ok", ms: 0 }, client); }
+        await seen(env, from, client);
       }
       // Stateless: every request gets its own server and transport, so any isolate can answer any request.
       const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       const store = env.FEEDBACK;
       await createServer(scores(env), {
-        signals: count,
+        signals: (s: Signal) => count(s, client),
         ...(claimDeps(env) ? { claim: {
           start: (name: string) => claimStart(claimDeps(env)!, name, url.origin),
           verify: async (name: string, method: "file" | "dns" | "gist", gist?: string) => {
@@ -224,10 +242,12 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     if (path === "/check") {
       const target = trimWs(url.searchParams.get("target") ?? url.searchParams.get("q") ?? "");
       if (target.length < 2 || target.length > 4096) return json({ error: "target is required: a Registry name, install command, package, GitHub URL or remote URL (2 to 4096 characters)" }, 400);
+      const client = classify(req.headers.get("user-agent"), false);
+      await seen(env, from, client);
       const t0 = Date.now(), res = checkResult(scores(env), await locateTarget(scores(env), target), lang);
       const out = (await withTicket(res, serverSubject(res.structuredContent), ticketer(env), lang)).structuredContent;
       const st = out.status === "not_found" || out.status === "ambiguous" || out.status === "unscored" ? out.status : "ok";
-      count({ tool: "http_check", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: st, ms: Date.now() - t0 });
+      count({ tool: "http_check", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: st, ms: Date.now() - t0 }, client);
       return json(out);
     }
     if (path === "/delegation") {
@@ -241,9 +261,11 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       const q = (url.searchParams.get("q") ?? "").trim(), limit = Math.max(1, Math.min(50, Number(url.searchParams.get("limit")) || 10));
       if (!q || q.length > 200) return json({ error: "q is required (1 to 200 characters)" }, 400);
       const s = scores(env); // until the lookup files are published, the index answers
+      const client = classify(req.headers.get("user-agent"), false);
+      await seen(env, from, client);
       const t0 = Date.now();
       const hits = await s.searchWords(q, limit).catch(async (e) => { if (!(e instanceof NotFound)) throw e; return (await s.search(q, limit)).map((h) => ({ name: h.name, score: h.score ?? null })); });
-      count({ tool: "http_search", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: hits.length ? "ok" : "not_found", ms: Date.now() - t0 });
+      count({ tool: "http_search", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: hits.length ? "ok" : "not_found", ms: Date.now() - t0 }, client);
       return json({ query: q, results: hits.map((h) => ({ name: h.name, score: h.score })), more: `${url.origin}/check?target=<name>` });
     }
     if (path === "/" || path === "/health") return json(about(url.origin));

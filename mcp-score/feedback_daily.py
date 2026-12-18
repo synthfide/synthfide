@@ -16,6 +16,7 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 import score as S
+import usage_board as UB
 
 API = "https://api.cloudflare.com/client/v4/accounts/{acc}/storage/kv/namespaces"
 SITE = "https://synthfide.com/mcp"
@@ -134,7 +135,7 @@ def rates(agg):
     calls = err = nf = 0
     for k, n in (agg or {}).get("counts", {}).items():
         parts = k.split("|")
-        if len(parts) != 4:
+        if len(parts) not in (4, 5):
             continue
         calls += n
         err += n if parts[2] == "error" else 0
@@ -147,7 +148,7 @@ def digest(day, reports, agg, week_ago):
     intents, outcomes = Counter(), Counter()
     for k, n in (agg or {}).get("counts", {}).items():
         p = k.split("|")
-        if len(p) == 4:
+        if len(p) in (4, 5):
             intents[p[1]] += n
             outcomes[(p[0], p[2])] += n
     new = [r for r in reports if r.get("day") == day]
@@ -195,7 +196,7 @@ def public_summary(day, reports, settled, agg):
                       f"- answered automatically this run: {settled}", f"- tool calls counted: {calls} · error rate {e:.1%} · not-found rate {n:.1%}", ""])
 
 
-def run(kv, now=None, server_data=None, lookup=None, out=sys.stdout, show=False):
+def run(kv, now=None, server_data=None, lookup=None, out=sys.stdout, show=False, board=None):
     now = now or datetime.now(timezone.utc)
     today = now.strftime("%Y-%m-%d")
     cache = {}
@@ -235,13 +236,29 @@ def run(kv, now=None, server_data=None, lookup=None, out=sys.stdout, show=False)
     # a finished day is folded once; a run stopped half-way leaves agg written and only deletes what is left next time
     for day, names in sorted(by_day.items()):
         if kv.get(f"agg:{day}") is None:
-            kv.put(f"agg:{day}", json.dumps(fold([kv.get(n) for n in names])), ttl=400 * 86400)
+            vals = [kv.get(n) for n in names]
+            agg = fold(vals)
+            # returning networks: today's keyed hashes against those of the 7 days before (kept 8 days, then gone)
+            seen = UB.fold_seen(vals)
+            d0 = datetime.strptime(day, "%Y-%m-%d")
+            before = []
+            for i in range(1, UB.RETURN_DAYS + 1):
+                try:
+                    before.append(set(json.loads(kv.get(f"seen:{(d0 - timedelta(days=i)).strftime('%Y-%m-%d')}") or "[]")))
+                except ValueError:
+                    pass
+            agg["networks"], agg["returning"] = len(seen), UB.returning(seen, before)
+            if seen:
+                kv.put(f"seen:{day}", json.dumps(sorted(seen)), ttl=UB.SEEN_TTL)
+            kv.put(f"agg:{day}", json.dumps(agg), ttl=400 * 86400)
         for n in names:
             kv.delete(n)
     yday = (now - timedelta(days=1)).strftime("%Y-%m-%d")
     week = (now - timedelta(days=8)).strftime("%Y-%m-%d")
     agg = json.loads(kv.get(f"agg:{yday}") or "{}")
     week_ago = json.loads(kv.get(f"agg:{week}") or "{}")
+    # the private usage page (mcp.synthfide.com/stats/<key>): never part of the public summary
+    kv.put("dash", json.dumps(UB.build(kv, now, board() if board else None), ensure_ascii=False))
     text = digest(yday, reports, agg, week_ago)
     kv.put(f"digest:{yday}", text, ttl=30 * 86400)  # holds report text, so it lasts no longer than the reports
     out.write(public_summary(yday, reports, settled, agg))
@@ -277,4 +294,11 @@ if __name__ == "__main__":
         ref, state, en, zh = (sys.argv[i + 1:i + 5] + ["", "", "", ""])[:4]
         set_state(KV(tok, acc), ref, state, en, zh)
     else:
-        run(KV(tok, acc), show="--print" in sys.argv)
+        def board():
+            try:
+                import outcomes as O
+                db = O.D1(tok, acc)
+            except (Exception, SystemExit):
+                db = None
+            return UB.extras(db)
+        run(KV(tok, acc), show="--print" in sys.argv, board=board)

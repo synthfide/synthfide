@@ -140,7 +140,8 @@ jobs:
         run: |
           set -e
           sleep 10
-          get() { curl -sf --retry 3 --retry-delay 5 "$@"; }
+          # our own checks name themselves, so the private usage page leaves them out of real use
+          get() { curl -sf -A synthfide-deploy-check --retry 3 --retry-delay 5 "$@"; }
           get "$URL/" | grep -q '"mcp"'
           # every kind of input an agent may have, answered from today's files
           get "$URL/check?target=io.github.github/github-mcp-server" | grep -q '"name":"io.github.github/github-mcp-server"'
@@ -159,12 +160,15 @@ jobs:
             get "$URL/claim/start?name=io.github.synthfide%2Fsynthfide-mcp" | grep -q '"status":"ok"'
             get "$URL/data/early/$(python3 -c 'import sys; sys.path.insert(0, "mcp-score"); from lookup import shard; print(shard("io.github.synthfide/synthfide-mcp"))').json" | grep -q 'io.github.synthfide/synthfide-mcp'
             get "$URL/check?target=io.github.github/github-mcp-server" | grep -q '"ticket":"t1\.'
-            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$URL/outcome" -H 'content-type: application/json' -d '{"ticket":"t1.00000000.e30.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","outcome":"worked"}')
+            code=$(curl -s -A synthfide-deploy-check -o /dev/null -w '%{http_code}' -X POST "$URL/outcome" -H 'content-type: application/json' -d '{"ticket":"t1.00000000.e30.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","outcome":"worked"}')
             [ "$code" = 400 ] || { echo "a forged ticket answered $code"; exit 1; }
             # delegation statements: a bad domain is refused before anything is read
-            code=$(curl -s -o /dev/null -w '%{http_code}' "$URL/delegation?principal=127.0.0.1&agent=https%3A%2F%2Fexample.com%2Fcard")
+            code=$(curl -s -A synthfide-deploy-check -o /dev/null -w '%{http_code}' "$URL/delegation?principal=127.0.0.1&agent=https%3A%2F%2Fexample.com%2Fcard")
             [ "$code" = 400 ] || { echo "a delegation query for an IP address answered $code"; exit 1; }
           fi
+          # the private usage page opens with its key only
+          code=$(curl -s -A synthfide-deploy-check -o /dev/null -w '%{http_code}' "$URL/stats/not-the-key-0123456789abcdef")
+          [ "$code" = 404 ] || { echo "the usage page answered $code without its key"; exit 1; }
           echo "Remote MCP endpoint: $URL/mcp" >> "$GITHUB_STEP_SUMMARY"
       - name: Not deployed
         if: env.HAS_CF != 'true'
