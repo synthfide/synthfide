@@ -17,7 +17,7 @@ const CURL = `#!/bin/bash
 S="$FAKE"; url="\${@: -1}"; method=GET
 for ((i=1;i<=$#;i++)); do n=$((i+1)); [ "\${!i}" = "-X" ] && method="\${!n}"; done
 case "$url" in
-  *d1/database\\?name=synthfide-reviews) [ -f "$S/db" ] && echo "{\\"result\\":[{\\"name\\":\\"synthfide-reviews\\",\\"uuid\\":\\"$(cat "$S/db")\\"}]}" || echo '{"result":[]}';;
+  *d1/database\\?name=synthfide-reviews) [ -f "$S/cfdown" ] && exit 22; [ -f "$S/db" ] && echo "{\\"result\\":[{\\"name\\":\\"synthfide-reviews\\",\\"uuid\\":\\"$(cat "$S/db")\\"}]}" || echo '{"result":[]}';;
   */d1/database) [ "$method" = POST ] && { echo "uuid-$(date +%s%N)" > "$S/db"; echo x >> "$S/posts"; echo '{}'; };;
   https://api.github.com/repos/o/r/commits/main) [ -f "$S/ghdown" ] && exit 22; echo "{\\"sha\\":\\"$(cat "$S/tip")\\"}";;
   https://api.github.com/repos/o/r/commits\\?sha=main*) [ -f "$S/ghdown" ] && exit 22; [ -f "$S/pinnedonmain" ] && echo '[{"sha":"a"}]' || echo '[]';;
@@ -91,11 +91,13 @@ describe("reviews database across deploys", () => {
     expect(deploy(t, { sha: "tip1", make: true })).toBe(false);
     expect(posts(t)).toBe(1);
   });
-  it("if GitHub can't be asked, nothing is made", () => {
-    const t = setup();
-    flag(t, "ghdown");
-    expect(deploy(t, { make: true })).toBe(false);
-    expect(posts(t)).toBe(0);
+  it("if GitHub or the database list can't be read, nothing is made", () => {
+    for (const f of ["ghdown", "cfdown"]) {
+      const t = setup();
+      flag(t, f);
+      expect(deploy(t, { make: true })).toBe(false);
+      expect(posts(t)).toBe(0);
+    }
   });
   it("a database with the same name but another id is never used", () => {
     const t = setup();

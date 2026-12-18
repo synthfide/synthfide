@@ -123,9 +123,9 @@ jobs:
             tip=$(gh_api commits/main | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])') || return 1
             [ -n "$tip" ] && [ "$tip" = "$GITHUB_SHA" ] || return 1
             gh_api "commits?sha=main&path=mcp-server/worker/reviews-db-id&per_page=1" | python3 -c 'import json,sys; r=json.load(sys.stdin); assert isinstance(r,list) and not r'; }
-          rv=$(rv_id || true)
+          rv_ok=yes; rv=$(rv_id) || { rv=""; rv_ok=no; }  # a failed lookup never counts as "there is none"
           if [ "$MAKE_REVIEWS_DB" = "true" ]; then
-            if [ ! -f reviews-db-id ] && [ -z "$rv" ] && never_opened; then
+            if [ ! -f reviews-db-id ] && [ "$rv_ok" = yes ] && [ -z "$rv" ] && never_opened; then
               curl -sf -X POST -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' -d '{"name":"synthfide-reviews"}' "$d1" > /dev/null || true
               made=$(rv_id || true)
               if [ -n "$made" ]; then echo "::notice::Reviews database made: $made. Save this id in mcp-server/worker/reviews-db-id; reviews open on the deploy after that."; fi
