@@ -148,8 +148,8 @@ def mcpso_page(url, deadline=None):
 def repo_field(text):
     """The GitHub address in a page's repoUrl, whole, or None."""
     found = REPO_FIELD.findall(text)
-    if len(found) != 1:
-        return None  # a page has one repoUrl; a second one (say, quoted in a description) makes it unclear which
+    if len(found) != 1 or text.count("repoUrl") != 1:
+        return None  # a page names repoUrl once; any other mention (say, in a description) makes it unclear which
     esc, v = found[0]
     if esc:  # inside a string, the closing quote is written \"
         if not v.endswith("\\"):
@@ -291,26 +291,47 @@ def parse_list(text):
     return out
 
 
-def _yaml_value(block, key):
-    """The whole scalar value of an indented `key:` line: quotes around it removed, a trailing # comment dropped."""
-    m = re.search(rf"(?m)^([ \t]+){key}:[ \t]*(.*)$", block)
-    if not m:
-        return None
-    nxt = block[m.end():].lstrip("\n").split("\n", 1)[0]
-    if nxt.strip() and len(nxt) - len(nxt.lstrip()) > len(m.group(1)):
-        return None  # the value goes on over the next line: not one plain value
-    v = m.group(2).strip()
+def _scalar(v):
+    """A plain one-line YAML value: quotes around it removed, a trailing # comment dropped. None for anything else
+    (a block or flow value, an anchor, a tag, a quote that does not close)."""
+    v = v.strip()
     q = re.fullmatch(r"(['\"])([^'\"]*)\1(?:\s+#.*)?", v)
     if q:
         return q.group(2)
-    if v[:1] in ("'", '"', "|", ">"):
-        return None  # a quote that does not close on this line, or a block value
-    return re.sub(r"\s+#.*$", "", v) or None
+    if v[:1] in ("'", '"', "|", ">", "&", "*", "!", "[", "{"):
+        return None
+    return re.sub(r"\s+#.*$", "", v)
+
+
+def _source_fields(yaml_text):
+    """{key: value} of the top-level `source:` block of a server.yaml, or None unless every line of it is a plain
+    `key: value` at one indent (blank and comment lines allowed). Anything else, such as a value that goes on over
+    another line, is refused whole rather than read in part."""
+    lines = yaml_text.split("\n")
+    at = [i for i, l in enumerate(lines) if re.fullmatch(r"source:[ \t]*(?:#.*)?", l.rstrip())]
+    if len(at) != 1:
+        return None
+    out, indent = {}, None
+    for l in lines[at[0] + 1:]:
+        if not l.strip() or l.strip().startswith("#"):
+            continue
+        if not l[0].isspace():
+            break  # the next top-level key
+        m = re.fullmatch(r"([ \t]+)([A-Za-z_][\w-]*):(?:[ \t]+(.*))?", l.rstrip())
+        if not m or (indent is not None and m.group(1) != indent) or m.group(2) in out:
+            return None
+        indent = m.group(1)
+        v = _scalar(m.group(3) or "")
+        if v is None:
+            return None
+        out[m.group(2)] = v
+    return out
 
 
 def parse_docker(tar_bytes):
     """[(GitHub address, server directory name)] from an archive of docker/mcp-registry. A server in a subfolder of
-    its repository gets the address of that folder, so it is left out like any other monorepo package."""
+    its repository gets the address of that folder, so it is left out like any other monorepo package. When Docker
+    builds from its own fork, the original repository (upstream) is the one listed."""
     import io, tarfile
     out = []
     with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:gz") as t:
@@ -318,17 +339,18 @@ def parse_docker(tar_bytes):
             parts = m.name.split("/")
             if not m.isfile() or len(parts) != 4 or parts[1] != "servers" or parts[3] != "server.yaml" or m.size > 200_000:
                 continue
-            y = t.extractfile(m).read().decode("utf-8", "ignore")
-            src = re.search(r"(?m)^source:\s*\n((?:[ \t]+.*\n?)*)", y)
-            if not src:
+            f = _source_fields(t.extractfile(m).read().decode("utf-8", "ignore"))
+            if not f:
                 continue
-            proj, sub = _yaml_value(src.group(1), "project"), _yaml_value(src.group(1), "directory")
-            if proj and proj.startswith("https://github.com/") and not any(c in proj for c in "?#") \
-                    and parse_repo(proj) and not parse_repo(proj)[2]:  # the whole value, a repository root
-                url = proj.rstrip("/").removesuffix(".git")
-                if sub and (parse_repo(url + "/tree/HEAD/" + sub.strip("/")) is None):
-                    continue  # a folder that cannot be read as one plain path
-                out.append((url + ("/tree/HEAD/" + sub.strip("/") if sub and sub.strip("/") else ""), parts[2]))
+            proj = f.get("upstream") or f.get("project") or ""
+            r = parse_repo(proj)
+            if not proj.startswith("https://github.com/") or any(c in proj for c in "?#") or not r or r[2]:
+                continue  # one plain repository root, read whole
+            url = proj.rstrip("/").removesuffix(".git")
+            sub = f.get("directory", "").strip("/")
+            if sub and (parse_repo(url + "/tree/HEAD/" + sub) or ("", "", ""))[2] != sub:
+                continue  # a folder that cannot be read as one plain path
+            out.append((url + ("/tree/HEAD/" + sub if sub else ""), parts[2]))
     return out
 
 

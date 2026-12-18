@@ -358,6 +358,8 @@ class McpSo(unittest.TestCase):
         self.assertEqual(X.repo_field(real), "https://github.com/alice/other")
         self.assertIsNone(X.repo_field(quoted + real))
         self.assertIsNone(X.repo_field(real + quoted))
+        self.assertIsNone(X.repo_field(quoted + ',repoUrl:null'))  # the page's own field is empty
+        self.assertIsNone(X.repo_field(quoted + ',"repoUrl":null'))
 
     def test_docker_project_is_read_whole(self):
         def tar(yaml):
@@ -383,6 +385,16 @@ class McpSo(unittest.TestCase):
             self.assertEqual(X.parse_docker(tar(y)), [], y)
         self.assertEqual(X.parse_docker(tar('source:\n  project: "https://github.com/o/r" # main\n  branch: x\n')),
                          [("https://github.com/o/r", "x")])
+        for y in ("source:\n  project: https://github.com/bob/thing\n\n    /../../alice/other\n",  # after a blank line
+                  "source:\n  project: https://github.com/bob/thing\n  directory: |-\n    tools/mcp\n",  # a block value
+                  "source:\n  project: https://github.com/bob/thing\n  directory: [tools]\n",
+                  "source:\n  project: https://github.com/bob/thing\n   directory: tools\n",  # another indent
+                  "source:\n  project: https://github.com/bob/thing\n  project: https://github.com/alice/other\n",
+                  "source:\n  project: &p https://github.com/bob/thing\n"):
+            self.assertEqual(X.parse_docker(tar(y)), [], y)
+        self.assertEqual(X.parse_docker(tar("name: x\nsource:\n  # fork\n  project: https://github.com/docker/x\n\n"
+                                            "  upstream: https://github.com/Orig/x\n  commit: abc\nrun: y\n")),
+                         [("https://github.com/Orig/x", "x")])  # the original repository, not Docker's fork
 
 
 class Merge(unittest.TestCase):
