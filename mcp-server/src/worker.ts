@@ -16,7 +16,7 @@ import { INTENTS, status as feedbackStatus, submit, type Input, type Signal, typ
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
 type Env = { SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: Limiter; FEEDBACK_LIMITER?: Limiter; FEEDBACK?: Store;
-  OUTCOMES?: D1; OUTCOME_LIMITER?: Limiter; OUTCOME_SECRET?: string; OUTCOME_SECRET_PREVIOUS?: string; OUTCOME_SOURCE_SECRET?: string; DELEGATION_LIMITER?: Limiter } & ClaimEnv;
+  OUTCOMES?: D1; OUTCOME_LIMITER?: Limiter; OUTCOME_SECRET?: string; OUTCOME_SECRET_PREVIOUS?: string; OUTCOME_SOURCE_SECRET?: string; DELEGATION_LIMITER?: Limiter; BURST_LIMITER?: Limiter } & ClaimEnv;
 type Ctx = { waitUntil: (p: Promise<unknown>) => void };
 const LOOKUP = "https://lookup.assets/data"; // read from this Worker's own static assets (published as /data/...)
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, mcp-session-id, mcp-protocol-version, authorization", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS", "access-control-expose-headers": "mcp-session-id" };
@@ -168,9 +168,14 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
   const from = originOf(request); // before /mcp rebuilds the request
   const url = new URL(req.url), path = url.pathname.replace(/\/+$/, "") || "/";
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
-  if (env.LIMITER && path !== "/" && path !== "/health" && path !== "/claim/internal") { // the scan's own calls carry a key
-    const ok = await env.LIMITER.limit({ key: req.headers.get("cf-connecting-ip") ?? "unknown" }).then((r) => r.success, () => true); // a limiter fault never blocks
-    if (!ok) return new Response(JSON.stringify({ error: "too many requests; try again in a minute" }), { status: 429, headers: { "content-type": "application/json; charset=utf-8", "retry-after": "60", ...CORS } });
+  if (path !== "/" && path !== "/health" && path !== "/claim/internal") { // the scan's own calls carry a key
+    // Two approximate limits per address: a 10-second burst limit and a per-minute limit. A limiter fault never blocks,
+    // but is logged. The x-synthfide-limit header says which one answered, so the live check can tell them apart.
+    const key = req.headers.get("cf-connecting-ip") ?? "unknown";
+    const check = (l: Limiter | undefined, name: string) => !l ? true : l.limit({ key }).then((r) => r.success, (e) => { console.error(`${name} failed`, e instanceof Error ? e.message : e); return true; });
+    for (const [l, name, wait] of [[env.BURST_LIMITER, "burst", 10], [env.LIMITER, "minute", 60]] as const) {
+      if (!(await check(l, name))) return new Response(JSON.stringify({ error: `too many requests; try again in ${wait} seconds` }), { status: 429, headers: { "content-type": "application/json; charset=utf-8", "retry-after": String(wait), "x-synthfide-limit": name, ...CORS } });
+    }
   }
   try {
     const claimed = await claimRoutes(req, env, path, url, (p) => ctx?.waitUntil(p));
