@@ -170,8 +170,11 @@ class Static(unittest.TestCase):
         import static
         with tempfile.TemporaryDirectory() as d:
             static.build(d)
-            self.assertIn('name = "synthfide-static"', open(os.path.join(d, "wrangler.toml")).read())
-            h = open(os.path.join(d, "public", "_headers")).read()
+            with open(os.path.join(d, "wrangler.toml")) as fh:
+                self.assertIn(f'name = "{static.WORKER}"', fh.read())  # synthfide-static, or -pr in a pull request
+            self.assertTrue(static.WORKER.startswith(static.FAMILY))
+            with open(os.path.join(d, "public", "_headers")) as fh:
+                h = fh.read()
             self.assertIn("max-age=60\n", h)
             self.assertIn("Access-Control-Allow-Origin: *", h)
             self.assertTrue(os.path.exists(os.path.join(d, "public", "mcp", "mcp.js")))
@@ -181,7 +184,8 @@ class Static(unittest.TestCase):
         with tempfile.TemporaryDirectory() as d:
             for p in ("index.html", "assets/site.css", "mcp/s/a/index.html"):
                 os.makedirs(os.path.dirname(os.path.join(d, p)) or d, exist_ok=True)
-                open(os.path.join(d, p), "w").write("x")
+                with open(os.path.join(d, p), "w") as fh:
+                    fh.write("x")
             kept = [p for p in split.files(d) if p not in static.paths()]
             self.assertEqual(kept, ["mcp/s/a/index.html"])
 
