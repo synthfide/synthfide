@@ -277,6 +277,11 @@ class ContactRules(unittest.TestCase):
         r = A.by_id(recs)["x.com/a"]
         self.assertEqual((r["card"], r["reachable"]), ({"n": 1}, False))
 
+    def test_a_failed_attempt_with_no_card_in_another_spelling_counts(self):
+        recs = {"a": {"url": "https://x.com/a.json", "card": {"n": 1}, "checked_at": "2026-12-18T10:00:00Z", "attempted_at": "2026-12-18T10:00:00Z", "reachable": True},
+                "b": {"url": "https://x.com/%61.json", "status": 404, "attempted_at": "2026-12-18T11:00:00Z"}}
+        self.assertFalse(A.by_id(recs)["x.com/a"]["reachable"])
+
     def test_well_known_paths_in_several_spellings_keep_the_profile(self):
         recs = {u: {"url": u, "card": {"u": u}, "checked_at": "1"} for u in
                 ("https://x.com/.well-known/agent-card.json", "https://x.com/.well-known/%61gent-card.json", "https://x.com/.well-known/agent.json")}
@@ -299,7 +304,8 @@ class Queue(unittest.TestCase):
         # a reading older than the queue (a cached failure) is not this scan's answer: the address stays queued
         self.assertEqual(agent_queue.results(sig, ["https://y.com/b.json"], "2026-12-19T00:00:00Z"), [])
         kept = {"https://x.com/a.json": {"attempted_at": "2026-12-19T01:00:00Z", "card": {"name": "x"}, "reachable": False}}
-        self.assertEqual(agent_queue.results(kept, ["https://x.com/a.json"], "2026-12-19T00:00:00Z"), [])  # an old card kept: not read now
+        self.assertEqual(agent_queue.results(kept, ["https://x.com/a.json"], "2026-12-19T00:00:00Z"),
+                         [{"url": "https://x.com/a.json", "status": "retry"}])  # an old card kept: tried again later
 
     def test_the_cache_is_kept_sealed(self):
         import tempfile, cache_crypt

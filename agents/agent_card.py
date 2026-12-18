@@ -37,16 +37,21 @@ def by_id(signals):
     well-known paths, which all name the host: there agent-card.json wins, then agent.json, then the root.
     Any other shared id (never expected) drops every record that claims it."""
     rank = {WELL_KNOWN[0]: 0, WELL_KNOWN[1]: 1, "/": 2, "": 2}
-    groups = {}
+    groups, failed = {}, {}
     for s in signals.values():
-        i = agent_id(s.get("url")) if isinstance(s, dict) and s.get("card") else None
-        if i:  # the id always comes from the card URL under the current rule, never from a stored value
+        i = agent_id(s.get("url")) if isinstance(s, dict) and isinstance(s.get("url"), str) else None
+        if i and s.get("card"):  # the id always comes from the card URL under the current rule, never from a stored value
             groups.setdefault(i, []).append(dict(s, id=i))
+        elif i and s.get("attempted_at"):  # a failed attempt with no card left (first reading failed, or two 404s)
+            k = card_path(s["url"])[1]
+            f = failed.setdefault(i, {})
+            f[k] = max(f.get(k, ""), s["attempted_at"])
     out = {}
     # the newest reading wins; full ties are broken by the whole record, so the input order never matters
     newest = lambda s: (s.get("checked_at") or "", json.dumps(s.get("card"), sort_keys=True), json.dumps(s, sort_keys=True, default=str))  # noqa: E731
     for i, g in groups.items():
-        by_card, tries = {}, {}  # one card in any spelling: its newest reading, and its latest failed attempt
+        by_card = {}  # one card in any spelling: its newest reading, and its latest failed attempt
+        tries = dict(failed.get(i, {}))
         for s in g:
             k = card_path(s.get("url"))[1]
             by_card[k] = max([s] + ([by_card[k]] if k in by_card else []), key=newest)

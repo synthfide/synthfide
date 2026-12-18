@@ -122,7 +122,8 @@ CREATE TABLE IF NOT EXISTS usage_budget (day TEXT PRIMARY KEY, rows INTEGER NOT 
 
 -- Agent cards anyone submitted for the daily scan (spread.ts). One row per canonical card address, kept so an
 -- address is queued once; status: queued, done (a card was read) or failed (not a card).
-CREATE TABLE IF NOT EXISTS agent_queue (url TEXT PRIMARY KEY, id TEXT NOT NULL, site TEXT NOT NULL, first_at TEXT NOT NULL, status TEXT NOT NULL);
+-- tries and next_at: a card read before that cannot be read now is tried again after 1, 2 and 4 days, then failed.
+CREATE TABLE IF NOT EXISTS agent_queue (url TEXT PRIMARY KEY, id TEXT NOT NULL, site TEXT NOT NULL, first_at TEXT NOT NULL, status TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, next_at TEXT);
 CREATE INDEX IF NOT EXISTS agent_queue_id ON agent_queue (id);
 CREATE INDEX IF NOT EXISTS agent_queue_site ON agent_queue (site, first_at);
 -- Which networks asked for an address, by day: a keyed hash, never the network itself; deleted after 30 days.

@@ -92,6 +92,17 @@ describe("submit_agent", () => {
     expect(same.filter((r) => "status" in r && r.status === "queued")).toHaveLength(1);
     expect(same.filter((r) => "error" in r && r.error === "taken")).toHaveLength(1);
   });
+  it("a card that cannot be read again is tried after 1, 2 and 4 days, then leaves the queue", async () => {
+    const d = sd(), u = "https://r.one.org/a.json";
+    await submitAgent(d, u, "n1", T0);
+    for (const [wait, left] of [[1, true], [2, true], [4, false]] as const) {
+      const now = Date.now();
+      await queueDone(d.db, [{ url: u, status: "retry" }], now);
+      expect(await queueToScan(d.db, now)).toEqual([]);
+      expect(await queueToScan(d.db, now + wait * 86_400_000)).toEqual(left ? [u] : []);
+    }
+    expect((d.db.raw.prepare("SELECT status FROM agent_queue").get() as any).status).toBe("failed");
+  });
   it("a failed address can be queued again; without the site list nothing new is queued", async () => {
     const d = sd();
     await submitAgent(d, "https://a.one.org/a.json", "n1", T0);

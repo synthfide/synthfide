@@ -25,8 +25,15 @@ export async function findAgent(c: AgentReader, agent: string): Promise<Found | 
   const f = await findProfile(c, agent);
   // the build's running list decides with the profile's own flag, as the note does (spread.ts getNudge); unknown: no note
   if (f && f.id && !f.gone && c.agentAcknowledged) {
-    const s = agent.trim(), ids = [f.id, ...agentIds(/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : "https://" + s)];
-    f.acknowledged = await (async () => { for (const i of new Set(ids)) if (await c.agentAcknowledged!(i)) return true; return false; })().catch(() => true);
+    const s = agent.trim(), code = CODE_RE.test(s);
+    // by a lookup code, the ids come from the card the code was checked against; a card whose address is not shown
+    // cannot give its earlier ids, so it gets no note
+    const card = code ? (f.p && typeof f.p.url === "string" && f.p.url.startsWith("https://") ? f.p.url : null) : /^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : "https://" + s;
+    if (!card) f.acknowledged = true;
+    else {
+      const ids = new Set([f.id, ...agentIds(card)]);
+      f.acknowledged = await (async () => { for (const i of ids) if (await c.agentAcknowledged!(i)) return true; return false; })().catch(() => true);
+    }
   }
   return f;
 }

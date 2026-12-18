@@ -81,7 +81,7 @@ export async function submitAgent(d: SubmitDeps, url: string, net: string, now =
         WHERE NOT EXISTS (SELECT 1 FROM agent_queue WHERE id = ?2 AND url <> ?1 AND status <> 'failed')
         AND (SELECT COUNT(*) FROM agent_queue WHERE site = ?3 AND substr(first_at, 1, 10) = ?5) < ${SITE_PER_DAY}
         AND (SELECT COUNT(*) FROM agent_submissions WHERE net = ?6 AND day = ?5 AND first = 1) < ${NET_PER_DAY}
-        ON CONFLICT(url) DO UPDATE SET status = 'queued', site = excluded.site, first_at = excluded.first_at WHERE agent_queue.status = 'failed'`).bind(c, id, site, at, today, nh),
+        ON CONFLICT(url) DO UPDATE SET status = 'queued', site = excluded.site, first_at = excluded.first_at, tries = 0, next_at = NULL WHERE agent_queue.status = 'failed'`).bind(c, id, site, at, today, nh),
       // changes(): rows the statement above wrote, so only the request that queued the address counts it as its own
       d.db.prepare(`INSERT INTO agent_submissions (url, net, day, first) SELECT ?1, ?2, ?3, 1 WHERE changes() > 0
         ON CONFLICT(url, net, day) DO UPDATE SET first = 1`).bind(c, nh, today),
@@ -101,16 +101,23 @@ async function sha256(s: string): Promise<string> {
 }
 
 /** The queue for the daily scan: addresses still to check, most networks first, at most QUEUE_PER_DAY. */
-export async function queueToScan(db: DB): Promise<string[]> {
+export const RETRIES = 3;
+export async function queueToScan(db: DB, now = Date.now()): Promise<string[]> {
   const r = await db.prepare(`SELECT q.url AS url FROM agent_queue q LEFT JOIN agent_submissions s ON s.url = q.url
-    WHERE q.status = 'queued' GROUP BY q.url ORDER BY COUNT(DISTINCT s.net) DESC, q.first_at, q.url LIMIT ?1`).bind(QUEUE_PER_DAY).all<{ url: string }>();
+    WHERE q.status = 'queued' AND (q.next_at IS NULL OR q.next_at <= ?2) GROUP BY q.url
+    ORDER BY COUNT(DISTINCT s.net) DESC, q.first_at, q.url LIMIT ?1`).bind(QUEUE_PER_DAY, new Date(now).toISOString()).all<{ url: string }>();
   return r.results.map((x) => x.url);
 }
-/** What the scan found: "done" (a card was read) or "failed" (not a card); either way it leaves the queue. */
-export async function queueDone(db: DB, results: { url: string; status: string }[]): Promise<number> {
-  const ok = results.filter((r) => typeof r?.url === "string" && (r.status === "done" || r.status === "failed")).slice(0, QUEUE_PER_DAY);
+/** What the scan found: "done" (a card was read) or "failed" (not a card) leave the queue; "retry" (a card read before
+ *  that could not be read now) waits 1, 2 then 4 days, and after RETRIES of them fails. A requeued address starts again. */
+export async function queueDone(db: DB, results: { url: string; status: string }[], now = Date.now()): Promise<number> {
+  const ok = results.filter((r) => typeof r?.url === "string" && ["done", "failed", "retry"].includes(r.status)).slice(0, QUEUE_PER_DAY);
   if (!ok.length) return 0;
-  await db.batch(ok.map((r) => db.prepare("UPDATE agent_queue SET status = ?2 WHERE url = ?1 AND status = 'queued'").bind(r.url, r.status)));
+  const at = (days: number) => new Date(now + days * 86_400_000).toISOString();
+  await db.batch(ok.map((r) => r.status === "retry"
+    ? db.prepare(`UPDATE agent_queue SET tries = tries + 1, status = CASE WHEN tries + 1 >= ${RETRIES} THEN 'failed' ELSE 'queued' END,
+        next_at = CASE tries WHEN 0 THEN ?2 WHEN 1 THEN ?3 ELSE ?4 END WHERE url = ?1 AND status = 'queued'`).bind(r.url, at(1), at(2), at(4))
+    : db.prepare("UPDATE agent_queue SET status = ?2 WHERE url = ?1 AND status = 'queued'").bind(r.url, r.status)));
   return ok.length;
 }
 /** Hourly: network hashes of submissions are kept 30 days. */

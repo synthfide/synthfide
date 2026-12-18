@@ -106,3 +106,18 @@ describe("confirmations in the live check", () => {
     expect((await findAgent(r, "https://x.com/a.json"))!.acknowledged).toBe(true);
   });
 });
+
+describe("confirmations by lookup code", () => {
+  it("uses every id of the card the code names; a card whose address is not shown gets no note", async () => {
+    const { findAgent } = await import("../src/agentcheck.js");
+    const code = "0123456789abcdef";
+    const make = (url: string, list: string[]) => ({
+      async agentKey() { return "x.com/A"; },
+      async agent() { return { id: "x.com/A", url, url_hash: code + "0".repeat(48) } as any; },
+      async agentAcknowledged(id: string) { return list.includes(id); },
+    });
+    expect((await findAgent(make("https://x.com/A.json", ["x.com/card~e9d773ff35"]), `synthfide:${code}`))!.acknowledged).toBe(true);
+    expect((await findAgent(make("https://x.com/A.json", []), `synthfide:${code}`))!.acknowledged).toBe(false);
+    expect((await findAgent(make("x.com (address hidden 0123456789abcdef)", []), `synthfide:${code}`))!.acknowledged).toBe(true);
+  });
+});

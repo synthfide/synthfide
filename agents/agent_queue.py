@@ -1,8 +1,8 @@
 """The queue of submitted agent cards, kept by the live endpoint (mcp-server/src/spread.ts).
 
   python agent_queue.py fetch OUT/queue.json            the addresses to read in this scan (at most 2,000)
-  python agent_queue.py done  OUT/agents.json OUT/queue.json   report what the scan found: done (a card was read)
-                                                               or failed (not a card); unread ones stay queued
+  python agent_queue.py done  OUT/agents.json OUT/queue.json   report what the scan found: done (a card was read),
+                                                               failed (not a card) or retry (a card read before, not now)
 Needs CLAIM_KEY (derived from the deploy token, as for the claim service). Without it, or when the service cannot be
 reached, fetch writes an empty queue and done reports nothing: the scan goes on without submitted cards.
 """
@@ -28,9 +28,9 @@ def results(signals, urls, since=""):
         s = signals.get(u)
         if not isinstance(s, dict) or not s.get("attempted_at") or s["attempted_at"] < since:
             continue
-        if s.get("card") and s.get("reachable") is False:
-            continue  # read before, not this time (kept from the cache): tried again in the next scan
-        out.append({"url": u, "status": "done" if s.get("card") else "failed"})
+        # a card read before and not this time (kept from the cache): tried again after a wait, then failed
+        st = "retry" if s.get("card") and s.get("reachable") is False else "done" if s.get("card") else "failed"
+        out.append({"url": u, "status": st})
     return out
 
 
