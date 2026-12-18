@@ -1,0 +1,366 @@
+"""MCP Ecosystem Transparency Report: synthfide.com/mcp/report/ (English and Chinese on one page).
+
+Every number on the page is computed by stats() from the same records the build writes to mcp/api/<name>.json,
+and is published with the page as mcp/report/data.json, so the page, the data and the per-server files always agree.
+
+  python report.py verify [https://synthfide.com]          recompute the headline numbers from the live
+                                                          mcp/api/index.json and compare with data.json
+  python report.py verify [https://synthfide.com] --full   also fetch every server's JSON and recompute every number
+"""
+import json
+import statistics
+import sys
+from datetime import datetime, timezone
+from html import escape
+
+import score as S
+
+SITE = "https://synthfide.com"
+URL = SITE + "/mcp/report/"
+CHECK_IDS = [c[0] for c in S.CHECKS]
+LABEL = {c[0]: (c[3], c[4]) for c in S.CHECKS}
+TIER_NAME = {"diamond": ("Diamond", "钻石"), "platinum": ("Platinum", "铂金"), "gold": ("Gold", "黄金"),
+             "silver": ("Silver", "白银"), "bronze": ("Bronze", "青铜"), "starter": ("Starter", "起步")}
+TIER_RANGE = {"diamond": "100 × 30d", "platinum": "98–100", "gold": "90–97", "silver": "80–89", "bronze": "60–79",
+              "starter": "0–59"}
+KIND_NAME = {"remote": ("Hosted endpoint", "远程服务"), "package": ("Package", "软件包"), "other": ("Other", "其他")}
+
+
+def T(en, zh):
+    return f'<span lang="en">{en}</span><span lang="zh-CN">{zh}</span>'
+
+
+def pct(n, d):
+    """Percent with one decimal, as published (half away from zero, never banker's rounding)."""
+    if not d:
+        return 0.0
+    return int(n * 1000 / d + 0.5) / 10
+
+
+def median(xs):
+    return statistics.median(xs) if xs else None
+
+
+def stats(results, registry_total, date):
+    """The report's numbers. results: the build's per-server records (the content of mcp/api/<name>.json)."""
+    scored = [r for r in results if r.get("score") is not None]
+    sc = [r["score"] for r in scored]
+    n = len(scored)
+    tiers = {}
+    for r in scored:
+        t = r.get("tier") or S.tier(r["score"])
+        tiers[t] = tiers.get(t, 0) + 1
+    tiers = {t: tiers.get(t, 0) for t in ("diamond", "platinum", "gold", "silver", "bronze", "starter")}
+    checks = {}
+    for cid in CHECK_IDS:
+        c = {"pass": 0, "partial": 0, "miss": 0, "na": 0, "pending": 0}
+        for r in scored:
+            st = (r.get("status") or {}).get(cid)
+            if st == "pass":
+                c["pass"] += 1
+            elif isinstance(st, str) and st.startswith("partial"):
+                c["partial"] += 1
+            elif st == "miss":
+                c["miss"] += 1
+            elif st == "na":
+                c["na"] += 1
+            else:
+                c["pending"] += 1
+        done = c["pass"] + c["partial"] + c["miss"]
+        c["applies"] = done + c["pending"]
+        c["checked"] = done
+        c["pass_rate"] = pct(c["pass"], done)
+        checks[cid] = c
+    kinds = {}
+    for k in ("remote", "package", "other"):
+        ks = [r["score"] for r in scored if r.get("kind") == k]
+        kinds[k] = {"servers": len(ks), "share": pct(len(ks), n), "median": median(ks),
+                    "full_marks": sum(1 for s in ks if s == 100)}
+    pkg = {}
+    for r in scored:
+        for t in sorted({(p or {}).get("type") for p in (r.get("packages") or []) if (p or {}).get("type")}):
+            pkg[t] = pkg.get(t, 0) + 1
+    hist = [0] * 10  # 0-9, 10-19, ..., 90-100
+    for s in sc:
+        hist[min(s // 10, 9)] += 1
+    full = sum(1 for s in sc if s == 100)
+    gold_plus = tiers["diamond"] + tiers["platinum"] + tiers["gold"]
+    gaps = sorted((cid for cid in CHECK_IDS if checks[cid]["checked"]),
+                  key=lambda cid: (-checks[cid]["miss"], cid))[:3]
+    return {
+        "title": "MCP Ecosystem Transparency Report",
+        "date": date,
+        "rules": S.RULES_VERSION,
+        "registry_servers": registry_total,
+        "pages": len(results),
+        "scored": n,
+        "coverage_of_registry": pct(n, registry_total),
+        "median": median(sc),
+        "mean": round(sum(sc) / n, 1) if n else None,
+        "full_marks": full,
+        "full_marks_share": pct(full, n),
+        "gold_or_above": gold_plus,
+        "gold_or_above_share": pct(gold_plus, n),
+        "silver_or_above_share": pct(gold_plus + tiers["silver"], n),
+        "tiers": tiers,
+        "histogram": hist,
+        "checks": checks,
+        "kinds": kinds,
+        "package_types": dict(sorted(pkg.items(), key=lambda x: (-x[1], x[0]))),
+        "top_gaps": gaps,
+        "definitions": {
+            "pass_rate": "servers that passed the check / servers where the check applies and was completed",
+            "recent": "pass = an update within 6 months; partial = within 7 to 24 months or older",
+            "kinds": "remote = hosted endpoint with no package; package = at least one npm, PyPI, OCI or other package",
+            "source": "the same records as https://synthfide.com/mcp/api/<registry-name>.json, rules v" + S.RULES_VERSION,
+        },
+    }
+
+
+def f(n):
+    """Thousands separator; whole-number floats drop their .0."""
+    if isinstance(n, float) and n.is_integer():
+        n = int(n)
+    return f"{n:,}" if isinstance(n, int) else f"{n}"
+
+
+def bars(rows, aria, lw=None):
+    """Horizontal bar chart in HTML and CSS (readable on phones, switches language with the page).
+    rows: [(label_en, label_zh, value, max, right_text)]."""
+    out = [f'<div class="rbars" role="img" aria-label="{escape(aria)}">']
+    for en, zh, v, mx, right in rows:
+        w = 0 if not mx else max(0.4, 100 * v / mx)
+        out.append(f'<div class="rrow"><span class="rl">{T(escape(en), escape(zh))}</span>'
+                   f'<span class="rtrack"><i style="width:{w:.1f}%"></i></span><b class="rv">{escape(right)}</b></div>')
+    out.append("</div>")
+    return "".join(out)
+
+
+def histogram(hist, aria):
+    mx = max(hist) or 1
+    out = [f'<div class="rhist" role="img" aria-label="{escape(aria)}">']
+    for i, v in enumerate(hist):
+        out.append(f'<div class="rcol"><b class="rv">{f(v)}</b><span class="rbar" style="height:{100 * v / mx:.1f}%"></span>'
+                   f'<span class="rl">{i * 10}–{i * 10 + 9 if i < 9 else 100}</span></div>')
+    out.append("</div>")
+    return "".join(out)
+
+
+def share_text(d, lang):
+    g = d["checks"]["security"]
+    if lang == "en":
+        return (f"MCP Ecosystem Transparency Report ({d['date']}): we scored {f(d['scored'])} servers in the official "
+                f"MCP Registry on 12 public checks.\n\n"
+                f"• Median score {f(d['median'])}/100\n"
+                f"• {d['gold_or_above_share']}% reach Gold (90+); {f(d['full_marks'])} earn a perfect 100\n"
+                f"• {d['kinds']['remote']['share']}% are hosted endpoints\n"
+                f"• {d['checks']['recent']['pass_rate']}% were updated in the last 6 months\n"
+                f"• Most common next step: a security contact ({g['pass_rate']}% list one)\n\n"
+                f"Full report and data: {URL}")
+    return (f"《MCP 生态透明度报告》（{d['date']}）：我们用 12 项公开检查，为官方 MCP Registry 中的 "
+            f"{f(d['scored'])} 个服务器评分。\n\n"
+            f"• 中位数 {f(d['median'])} 分（满分 100）\n"
+            f"• {d['gold_or_above_share']}% 达到黄金级（90 分以上），{f(d['full_marks'])} 个拿到满分\n"
+            f"• {d['kinds']['remote']['share']}% 是远程服务\n"
+            f"• {d['checks']['recent']['pass_rate']}% 在最近 6 个月内有更新\n"
+            f"• 最常见的下一步：提供安全问题报告渠道（目前 {g['pass_rate']}% 已提供）\n\n"
+            f"完整报告和数据：{URL}")
+
+
+AGENT_EN = ("Help me check my MCP server against the Synthfide MCP Ecosystem Transparency Report "
+            "(https://synthfide.com/mcp/report/). Look at this repository and tell me which of these are already in place: "
+            "a SECURITY.md that says how to report a vulnerability, a CHANGELOG or more than one release, a license, a README "
+            "with install or connection steps, and a server.json whose repository URL points to this repository. For each "
+            "missing item, draft the smallest change using only facts from this repository or facts I confirm. Do not invent "
+            "contacts, versions or license terms. Ask me before you edit, commit or publish anything.")
+AGENT_ZH = ("帮我对照 Synthfide《MCP 生态透明度报告》（https://synthfide.com/mcp/report/）检查我的 MCP 服务器。"
+            "看看这个仓库里以下几项是否已经具备：写明如何报告安全问题的 SECURITY.md、CHANGELOG 或多个版本发布、许可证、"
+            "包含安装或连接步骤的 README，以及 repository 地址指向本仓库的 server.json。对每个缺少的项目，只用本仓库里的事实"
+            "或我确认过的信息，起草最小的改动。不要编造联系方式、版本号或许可证条款。修改、提交或发布之前先问我。")
+
+
+def page_body(d, root):
+    n = d["scored"]
+    c = d["checks"]
+    k = d["kinds"]
+    sec, ver, own = c["security"], c["versions"], c["ownership"]
+    tile = lambda big, en, zh: f'<div class="rtile"><b>{big}</b><span>{T(en, zh)}</span></div>'
+    tiles = "".join([
+        tile(f(n), "MCP servers scored", "个 MCP 服务器已评分"),
+        tile(f(d["median"]), "median score (out of 100)", "分中位数（满分 100）"),
+        tile(f"{d['gold_or_above_share']}%", "reach Gold or above (90+)", "达到黄金级及以上（90 分以上）"),
+        tile(f"{c['recent']['pass_rate']}%", "updated in the last 6 months", "最近 6 个月内有更新"),
+    ])
+    tier_rows = [(f"{TIER_NAME[t][0]} · {TIER_RANGE[t]}", f"{TIER_NAME[t][1]} · {TIER_RANGE[t]}", v, n,
+                  f"{f(v)} · {pct(v, n)}%") for t, v in d["tiers"].items() if v or t != "diamond"]
+    check_rows = [(LABEL[cid][0], LABEL[cid][1], c[cid]["pass_rate"], 100, f"{c[cid]['pass_rate']}%")
+                  for cid in sorted(CHECK_IDS, key=lambda x: (-c[x]["pass_rate"], CHECK_IDS.index(x))) if c[cid]["checked"]]
+    kind_rows = [(KIND_NAME[kd][0], KIND_NAME[kd][1], k[kd]["servers"], n, f"{f(k[kd]['servers'])} · {k[kd]['share']}%")
+                 for kd in ("remote", "package", "other") if k[kd]["servers"]]
+    pkg_rows = "".join(f"<tr><td><code>{escape(t)}</code></td><td>{f(v)}</td></tr>" for t, v in d["package_types"].items())
+    table = "".join(
+        f'<tr><td>{T(LABEL[cid][0], LABEL[cid][1])}</td><td>{f(c[cid]["checked"])}</td><td>{f(c[cid]["pass"])}</td>'
+        f'<td>{f(c[cid]["partial"]) if cid == "recent" else "—"}</td><td>{f(c[cid]["miss"])}</td><td>{c[cid]["pass_rate"]}%</td></tr>'
+        for cid in CHECK_IDS)
+    gaps = "".join("<li>" + T(LABEL[g][0] + ": " + f(c[g]["miss"]) + " servers can add it",
+                              LABEL[g][1] + "：" + f(c[g]["miss"]) + " 个服务器可以补上") + "</li>" for g in d["top_gaps"])
+    findings = [
+        T(f"<b>Most of the Registry is in good shape.</b> {d['gold_or_above_share']}% of scored servers reach Gold or above (90+), "
+          f"and {d['silver_or_above_share']}% reach Silver or above (80+). The median score is {f(d['median'])}.",
+          f"<b>Registry 中的大多数服务器状态良好。</b>{d['gold_or_above_share']}% 的已评分服务器达到黄金级及以上（90 分以上），"
+          f"{d['silver_or_above_share']}% 达到白银级及以上（80 分以上），中位数为 {f(d['median'])} 分。"),
+        T(f"<b>{f(d['full_marks'])} servers earn a perfect 100</b> ({d['full_marks_share']}%): every applicable check is verified.",
+          f"<b>{f(d['full_marks'])} 个服务器拿到满分 100</b>（{d['full_marks_share']}%）：所有适用检查全部核实通过。"),
+        T(f"<b>Hosted endpoints are the majority.</b> {k['remote']['share']}% of scored servers ({f(k['remote']['servers'])}) are "
+          f"hosted endpoints with no package, and {f(k['remote']['full_marks'])} of them earn 100. Packages make up "
+          f"{k['package']['share']}% ({f(k['package']['servers'])}).",
+          f"<b>远程服务占多数。</b>{k['remote']['share']}% 的已评分服务器（{f(k['remote']['servers'])} 个）是不带软件包的远程服务，"
+          f"其中 {f(k['remote']['full_marks'])} 个拿到满分。软件包形式占 {k['package']['share']}%（{f(k['package']['servers'])} 个）。"),
+        T(f"<b>The ecosystem is actively maintained.</b> {c['recent']['pass_rate']}% of scored servers show an update in the last 6 months, "
+          f"and {c['active']['pass_rate']}% are listed as active, not archived.",
+          f"<b>生态维护活跃。</b>{c['recent']['pass_rate']}% 的已评分服务器在最近 6 个月内有更新，"
+          f"{c['active']['pass_rate']}% 处于活跃状态、未归档。"),
+        T(f"<b>Source ownership is cross-checked for {own['pass_rate']}%.</b> For these servers the Registry namespace owns the repository, "
+          f"the repository declares the Registry name, or the endpoint is served from the namespace domain.",
+          f"<b>{own['pass_rate']}% 的服务器源码归属已交叉核对。</b>即 Registry 命名空间拥有该仓库、仓库中声明了该 Registry 名称，"
+          f"或服务地址位于命名空间域名下。"),
+        T(f"<b>The most common next step is a security contact.</b> {sec['pass_rate']}% of servers list a way to report a vulnerability. "
+          f"Adding a SECURITY.md is a small change, and {f(sec['miss'])} servers can gain points with it. "
+          f"Version history ({ver['pass_rate']}%) is the next most common item to add.",
+          f"<b>最常见的下一步是提供安全问题报告渠道。</b>{sec['pass_rate']}% 的服务器写明了如何报告安全问题。"
+          f"添加一个 SECURITY.md 改动很小，{f(sec['miss'])} 个服务器可以借此加分。"
+          f"其次是公开版本记录（目前 {ver['pass_rate']}%）。"),
+    ]
+    data_url = f"{root}mcp/report/data.json"
+    return f'''
+<section class="rhero">
+  <div class="tag">{T(f"Data as of {d['date']} · rules v{d['rules']} · updated daily", f"数据截至 {d['date']} · 规则 v{d['rules']} · 每日更新")}</div>
+  <h1>{T("MCP Ecosystem <em>Transparency Report</em>", "MCP 生态<em>透明度报告</em>")}</h1>
+  <p class="sub">{T(f"We scored {f(n)} of the {f(d['registry_servers'])} servers in the official MCP Registry on 12 public checks: who publishes each server, where its source is, how it is documented and released, and whether it is maintained. Every number here is computed from public data you can download and check.",
+                   f"我们用 12 项公开检查，为官方 MCP Registry 中 {f(d['registry_servers'])} 个服务器里的 {f(n)} 个评分：谁发布、源码在哪、文档和发布是否完整、是否在维护。本页每个数字都由可下载、可核对的公开数据计算得出。")}</p>
+  <div class="rtiles">{tiles}</div>
+</section>
+<section id="findings"><div class="eyebrow" aria-hidden="true">01</div><h2>{T("Key findings", "主要发现")}</h2>
+<ol class="rfind">{"".join(f"<li>{x}</li>" for x in findings)}</ol>
+</section>
+<section id="tiers"><div class="eyebrow" aria-hidden="true">02</div><h2>{T("Score tiers", "分数等级")}</h2>
+<div class="rcard">{bars(tier_rows, "Scored MCP servers by tier")}
+<p class="muted">{T("Diamond needs 100 on every daily record for 30 days in a row.", "钻石级需要连续 30 天每日记录均为 100 分。")}</p></div>
+<div class="rcard"><h3>{T("Score distribution", "分数分布")}</h3>{histogram(d["histogram"], "Scored MCP servers by score range")}</div>
+</section>
+<section id="checks"><div class="eyebrow" aria-hidden="true">03</div><h2>{T("Check by check", "逐项检查")}</h2>
+<p class="lead">{T("Share of servers that passed each check, among servers where the check applies and was completed.", "各项检查的通过比例，分母为该检查适用且已完成检查的服务器。")}</p>
+<div class="rcard">{bars(check_rows, "Pass rate of each check")}</div>
+<div class="rscroll"><table class="rules rtable"><thead><tr><th>{T("Check", "检查项")}</th><th>{T("Checked", "已检查")}</th><th>{T("Passed", "通过")}</th><th>{T("Partial", "部分")}</th><th>{T("Not yet", "尚未具备")}</th><th>{T("Pass rate", "通过率")}</th></tr></thead><tbody>{table}</tbody></table></div>
+<h3 class="rh3">{T("Most common items to add", "最常见的待补项目")}</h3><ol class="fine">{gaps}</ol>
+</section>
+<section id="kinds"><div class="eyebrow" aria-hidden="true">04</div><h2>{T("How servers are delivered", "服务器的交付方式")}</h2>
+<div class="rcard">{bars(kind_rows, "Scored MCP servers by delivery")}</div>
+<div class="rscroll"><table class="rules rtable"><thead><tr><th>{T("Package registry", "包仓库")}</th><th>{T("Servers", "服务器数")}</th></tr></thead><tbody>{pkg_rows}</tbody></table></div>
+<p class="muted">{T("A server with packages on more than one registry is counted once under each.", "同时发布到多个包仓库的服务器，在每个仓库下各计一次。")}</p>
+</section>
+<section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Maintainers: send this to your coding agent", "维护者：把这段话发给你的编程智能体")}</h2><p class="lead">{T("It checks your repository for the most common items in this report and drafts the smallest changes.", "它会对照本报告中最常见的待补项目检查你的仓库，并起草最小的改动。")}</p></div>
+<div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" data-copy-lang="report-agent">{T("Copy", "复制")}</button></div><blockquote id="report-agent-en" lang="en">{escape(AGENT_EN)}</blockquote><blockquote id="report-agent-zh-CN" lang="zh-CN">{escape(AGENT_ZH)}</blockquote></div></section>
+<section id="share"><div class="eyebrow" aria-hidden="true">05</div><h2>{T("Share and cite", "转发与引用")}</h2>
+<div class="prompt"><div class="bar"><b>{T("post", "帖子")}</b><button class="copy" type="button" data-copy-lang="report-share">{T("Copy", "复制")}</button></div><pre class="rpre" id="report-share-en" lang="en">{escape(share_text(d, "en"))}</pre><pre class="rpre" id="report-share-zh-CN" lang="zh-CN">{escape(share_text(d, "zh"))}</pre></div>
+<div class="prompt"><div class="bar"><b>{T("citation", "引用")}</b><button class="copy" type="button" data-copy-lang="report-cite">{T("Copy", "复制")}</button></div><pre class="rpre" id="report-cite-en" lang="en">Synthfide, "MCP Ecosystem Transparency Report", data as of {d['date']}, rules v{d['rules']}. {URL}</pre><pre class="rpre" id="report-cite-zh-CN" lang="zh-CN">Synthfide，《MCP 生态透明度报告》，数据截至 {d['date']}，规则 v{d['rules']}。{URL}</pre></div>
+<p class="muted">{T("The numbers on this page are free to quote with a link to this page.", "引用本页数字时请附上本页链接，无需另行授权。")}</p>
+</section>
+<section id="method"><div class="eyebrow" aria-hidden="true">06</div><h2>{T("Method and data", "方法与数据")}</h2>
+<ul class="fine">
+<li>{T(f"Population: the latest version of every server in the official MCP Registry ({f(d['registry_servers'])} servers). {f(n)} have a published score; a score is published once at least 80% of the applicable points are checked.", f"范围：官方 MCP Registry 中每个服务器的最新版本（共 {f(d['registry_servers'])} 个）。其中 {f(n)} 个已公布分数；已检查的分值达到适用总分值的 80% 后才公布分数。")}</li>
+<li>{T("The 12 checks, their points and the tiers are published on the scoring page. Checks that do not apply to a server (for example a package version for a hosted endpoint) are left out of its total.", "12 项检查、分值和等级标准见评分规则页。对某个服务器不适用的检查（例如远程服务的包版本）不计入其总分。")} <a href="{root}mcp/#how">{T("Scoring rules", "评分规则")}</a></li>
+<li>{T("The scan reads public metadata from the MCP Registry, GitHub, npm, PyPI and GHCR. It never installs packages or calls remote MCP endpoints. Stars, downloads and brand size never add points.", "扫描只读取 MCP Registry、GitHub、npm、PyPI、GHCR 上的公开元数据，不安装任何包，也不调用远程 MCP 端点。Stars、下载量、品牌大小都不加分。")}</li>
+<li>{T("The score measures public, verifiable project information. It is not a security audit, endorsement or guarantee of reliability.", "透明度分衡量可公开核实的项目信息，不是安全审计、背书或可靠性保证。")}</li>
+</ul>
+<h3 class="rh3">{T("Check every number yourself", "自己核对每个数字")}</h3>
+<p class="lead">{T("This page is rebuilt every day from the same records as each server's JSON file. Download the report data, the score of every server, or run the check script from our repository:", "本页每天由与每个服务器 JSON 文件相同的记录重新生成。可以下载报告数据、全部服务器的分数，或运行仓库里的核对脚本：")}</p>
+<p class="rlinks"><a class="btn s" href="{data_url}">{T("Report data (JSON)", "报告数据（JSON）")}</a><a class="btn s" href="{root}mcp/api/index.json">{T("Every score (JSON)", "全部分数（JSON）")}</a><a class="btn s" href="https://github.com/synthfide/synthfide/blob/main/mcp-score/report.py">{T("Source code", "源代码")}</a></p>
+<pre class="codeblk">git clone https://github.com/synthfide/synthfide && cd synthfide/mcp-score
+python3 report.py verify          # {T("headline numbers, from the public score index", "核对主要数字（读取公开分数索引）")}
+python3 report.py verify --full   # {T("every number, from every server's JSON", "核对全部数字（读取每个服务器的 JSON）")}</pre>
+</section>'''
+
+
+def write_report(results, registry_total, out_dir, page_fn, date=None):
+    """Writes OUT/mcp/report/{index.html,data.json}. page_fn is build.page (the site frame)."""
+    import os
+    date = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    d = stats(results, registry_total, date)
+    m = os.path.join(out_dir, "mcp", "report")
+    os.makedirs(m, exist_ok=True)
+    with open(os.path.join(m, "data.json"), "w", encoding="utf-8") as fh:
+        json.dump(d, fh, ensure_ascii=False, indent=1)
+    desc = (f"{d['scored']:,} MCP servers scored on 12 public checks: median {f(d['median'])}/100, "
+            f"{d['gold_or_above_share']}% at Gold or above, {d['full_marks']:,} with a perfect 100.")
+    html = page_fn(f"MCP Ecosystem Transparency Report · {d['date']} · Synthfide", desc, page_body(d, "../../"),
+                   "../../", URL)
+    with open(os.path.join(m, "index.html"), "w", encoding="utf-8") as fh:
+        fh.write(html)
+    return d
+
+
+# ---- verify: recompute from the live, public files ----
+
+def _get(url):
+    import urllib.request
+    req = urllib.request.Request(url, headers={"user-agent": "synthfide-report-verify"})
+    with urllib.request.urlopen(req, timeout=120) as r:
+        return json.loads(r.read().decode("utf-8"))
+
+
+def headline(index_rows):
+    """The numbers that mcp/api/index.json alone settles: [name, title, score, passed, total] rows."""
+    sc = [row[2] for row in index_rows if row[2] is not None]
+    n = len(sc)
+    full = sum(1 for s in sc if s == 100)
+    hist = [0] * 10
+    for s in sc:
+        hist[min(s // 10, 9)] += 1
+    by_tier = {}
+    for s in sc:
+        t = S.tier(s)
+        by_tier[t] = by_tier.get(t, 0) + 1
+    return {"pages": len(index_rows), "scored": n, "median": median(sc), "mean": round(sum(sc) / n, 1) if n else None,
+            "full_marks": full, "histogram": hist, "gold_or_above": by_tier.get("platinum", 0) + by_tier.get("gold", 0),
+            "platinum_incl_diamond": by_tier.get("platinum", 0), "gold": by_tier.get("gold", 0),
+            "silver": by_tier.get("silver", 0), "bronze": by_tier.get("bronze", 0), "starter": by_tier.get("starter", 0)}
+
+
+def compare(pub, idx_head):
+    """Differences between the published report data and the numbers recomputed from the index."""
+    want = dict(pub)
+    t = want.get("tiers", {})
+    want.update({"platinum_incl_diamond": t.get("platinum", 0) + t.get("diamond", 0), "gold": t.get("gold", 0),
+                 "silver": t.get("silver", 0), "bronze": t.get("bronze", 0), "starter": t.get("starter", 0)})
+    return [f"{k}: report {want.get(k)!r}, recomputed {v!r}" for k, v in idx_head.items() if want.get(k) != v]
+
+
+def verify(site=SITE, full=False):
+    pub = _get(site + "/mcp/report/data.json")
+    idx = _get(site + "/mcp/api/index.json")["servers"]
+    diffs = compare(pub, headline(idx))
+    if full:
+        import urllib.parse
+        from concurrent.futures import ThreadPoolExecutor
+        names = [row[0] for row in idx]
+        get = lambda n: _get(site + "/mcp/api/" + urllib.parse.quote(n, safe="/@.-_~") + ".json")
+        with ThreadPoolExecutor(32) as ex:
+            recs = list(ex.map(get, names))
+        again = stats(recs, pub["registry_servers"], pub["date"])
+        diffs += [f"{k}: report {pub.get(k)!r}, recomputed {again[k]!r}" for k in again
+                  if k != "definitions" and pub.get(k) != json.loads(json.dumps(again[k]))]
+    print(f"report data as of {pub['date']}: {pub['scored']:,} scored servers")
+    if diffs:
+        print("\n".join(diffs))
+        print("The published data and the public files differ. If the site was rebuilt during the check, run it again.")
+        return 1
+    print("every number checked matches" + (" (all server files read)" if full else " (score index; add --full for every number)"))
+    return 0
+
+
+if __name__ == "__main__":
+    a = [x for x in sys.argv[1:] if not x.startswith("--")]
+    if a and a[0] == "verify":
+        sys.exit(verify(a[1].rstrip("/") if len(a) > 1 else SITE, "--full" in sys.argv))
+    print(__doc__)
