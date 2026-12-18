@@ -90,14 +90,18 @@ def parse_repo(url):
 
 # ---------------------------------------------------------------- mcp.so
 LOC = re.compile(r"<url>\s*<loc>([^<]+)</loc>(?:\s*<lastmod>([^<]+)</lastmod>)?", re.S)
-# The page's data is the router state in its data scripts (<script data-tsr-stream-part>), written once as
-# $_TSR.router=($R=>$R[0]={...,matches:[...],...})($R["tsr"]). The whole state is read with a strict parser for the
-# literal syntax the router writes; its matches list must hold exactly one match for the page
-# ({i:"...#servers#<page slug>",l:{server:{slug:"<page slug>",repoUrl:"...",...}}}). Anything else: page not read.
+# The page's data is the router state, in a data script (<script data-tsr-stream-part>) of exactly one of the two
+# forms mcp.so pages have: the assignment alone, or with the router's start-up code around it (both below, as seen on
+# real pages). The whole state is read with a strict parser for the literal syntax the router writes; its matches
+# list must hold exactly one match for the page ({i:"...#servers#<page slug>",l:{server:{slug:"<page slug>",
+# repoUrl:"...",...}}}). Anything else, including a second mention of the router anywhere: the page is not read.
 TSR_SCRIPT = re.compile(r"<script data-tsr-stream-part[^>]*>(.*?)</script>", re.S)
-ROUTER = "$_TSR.router=($R=>"
-# strings and comments (skipped), statement ends, or the router assignment
-CODE = re.compile(r'"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\'|`(?:[^`\\]|\\.)*`|//[^\n]*|/\*.*?\*/|;|\$_TSR\.router=\(\$R=>', re.S)
+ROUTER, CALL = "$_TSR.router=($R=>", ')($R["tsr"])'
+TSR_BEFORE = ('(self.$R=self.$R||{})["tsr"]=[];self.$_TSR={h(){this.hydrated=!0,this.c()},e(){this.streamEnded=!0,'
+              'this.c()},c(){this.hydrated&&this.streamEnded&&(delete self.$_TSR,delete self.$R.tsr)},p(e){this.'
+              'initialized?e():this.buffer.push(e)},buffer:[]};')
+TSR_AFTER = (";$_TSR.e();{let s=document.currentScript,p;while((p=s.previousElementSibling)&&p.hasAttribute("
+             "'data-tsr-stream-part'))p.remove();s.remove()}")
 STOP = "stop"  # the site asked us to slow down or refused: stop for today
 
 
@@ -151,7 +155,6 @@ def mcpso_page(url, deadline=None):
 
 
 _WS = re.compile(r"\s*")
-_SPACE = re.compile(r"(?:\s+|//[^\n]*|/\*.*?\*/)*", re.S)  # space and comments
 _REF = re.compile(r"\$R\[\d+\]")
 _KEY = re.compile(r"[A-Za-z_$][\w$]*")
 _STR = re.compile(r'"((?:[^"\\]|\\.)*)"')
@@ -235,29 +238,18 @@ def _one(fields, key, kind):
 def page_repo(text, slug):
     """(read, address) for the page of `slug`: read is False when the page's data cannot be read as expected (then
     the page is tried again another day); address is the GitHub address of its repoUrl, or None when it has none."""
-    states = []
-    for script in TSR_SCRIPT.findall(text):
-        start, last = True, 0  # at the start of a statement (the script's start, or after a ;) up to `last`
-        for m in CODE.finditer(script):
-            tok, gap = m.group(0), script[last:m.start()].strip()
-            if tok.startswith(("//", "/*")):
-                if not gap:
-                    last = m.end()  # a comment counts as space
-                continue
-            if tok == ROUTER and start and not gap:
-                states.append((script, m.end()))
-            start, last = tok == ";", m.end()
+    if text.count("$_TSR.router") != 1:
+        return False, None
+    states = [(sc, len(pre + ROUTER)) for sc in TSR_SCRIPT.findall(text) for pre in ("", TSR_BEFORE)
+              if sc.startswith(pre + ROUTER)]
     if len(states) != 1:
         return False, None
     script, at = states[0]
     want = "#servers#" + (slug or "").lower()
     try:
         state, end = _value(script, at)
-        if not script.startswith(')($R["tsr"])', end) or not isinstance(state, list):
-            raise _Bad
-        rest = _SPACE.match(script, end + len(')($R["tsr"])')).end()
-        if rest < len(script) and script[rest] != ";":
-            raise _Bad  # the statement must end here: nothing may be done with the router's value
+        if script[end:] not in (CALL, CALL + TSR_AFTER) or not isinstance(state, list):
+            raise _Bad  # the script must end as the router writes it: nothing else is done with the state
         matches = _one(state, "matches", tuple)
         if not all(isinstance(x, list) for x in matches):
             raise _Bad

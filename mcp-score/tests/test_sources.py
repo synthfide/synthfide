@@ -343,10 +343,10 @@ class McpSo(unittest.TestCase):
     def test_repo_field_of_the_pages_own_server(self):
         ROOT = '$R[12]={i:"__root__#",s:"success",l:$R[13]={colorMode:"x"}}'
 
-        def data(*matches, tail=')($R["tsr"])'):
-            return ('<script data-tsr-stream-part="">(self.$R=self.$R||{})["tsr"]=[];$_TSR.router=($R=>$R[0]={manifest:'
+        def data(*matches, tail=')($R["tsr"])', before=""):
+            return ('<script data-tsr-stream-part="">' + before + '$_TSR.router=($R=>$R[0]={manifest:'
                     '$R[1]={routes:{}},matches:$R[11]=[' + ",".join((ROOT,) + matches) + '],lastMatchId:"x"}' + tail
-                    + ';$_TSR.e();</script>')
+                    + '</script>')
 
         def match(fields, slug="Alice-Server", extra="", i="alice-server"):
             return ('$R[25]={i:"#servers#$name#servers#' + i + '",u:1797573474662,s:"success",l:$R[26]={server:$R[27]='
@@ -358,6 +358,8 @@ class McpSo(unittest.TestCase):
             return data(match(*a, **k))
         real = 'iconUrl:"https://a/b.png",repoUrl:"https://github.com/alice/other",websiteUrl:""'
         self.assertEqual(X.page_repo(page(real), "alice-server"), (True, "https://github.com/alice/other"))  # lower case
+        both = data(match(real), before=X.TSR_BEFORE, tail=X.CALL + X.TSR_AFTER)  # the other form real pages have
+        self.assertEqual(X.page_repo(both, "alice-server"), (True, "https://github.com/alice/other"))
         self.assertEqual(X.repo_field(page("note:\"it's [x {\"," + real), "alice-server"), "https://github.com/alice/other")
         self.assertEqual(X.repo_field(page('"repoUrl" : "https://github.com/alice/other"'), "alice-server"),
                          "https://github.com/alice/other")
@@ -368,7 +370,7 @@ class McpSo(unittest.TestCase):
         example = '<pre>$_TSR.router=($R=>{matches:[' + nested + ']})($R["tsr"])</pre>'
         router = '$_TSR.router=($R=>$R[0]={matches:[' + nested + ']})($R["tsr"])'
         # the page names no repository: read, nothing to add
-        for body in (page("repoUrl:null," + quoted), page('repoUrl:""'), example + page("repoUrl:null")):
+        for body in (page("repoUrl:null," + quoted), page('repoUrl:""')):
             self.assertEqual(X.page_repo(body, "alice-server"), (True, None), body)
         # the page's data is not as expected: not read now, tried again another day
         for body in (
@@ -387,7 +389,11 @@ class McpSo(unittest.TestCase):
                 data(match(real) + " && null"),  # not a plain list element
                 data(match(real), tail=')($R["tsr"]) && null'),  # something done with the router's value
                 data(match(real), tail=')($R["tsr"])x'),
-                page(real).replace("$_TSR.router=", "x=1,$_TSR.router="),  # not the start of a statement
+                page(real).replace("$_TSR.router=", "x=1,$_TSR.router="),  # not one of the two forms
+                data(match(real), tail=')($R["tsr"]) // c\u2028&& null;'), data(match(real), tail=')($R["tsr"]);'),
+                data(match(real), before=";"), data(match(real), before="if(false){x=1;", tail=')($R["tsr"]);}'),
+                data(match("repoUrl:null"), tail=')($R["tsr"]);x=1,' + router + ';'),  # a second assignment
+                data(match(real), before=X.TSR_BEFORE.replace("[]};", "[]};x();"), tail=X.CALL + X.TSR_AFTER),
                 page(real + "," + bob), page(real + ",repoUrl:null"), page("repoUrl:null," + real),  # two fields
                 page(real + ", repoUrl:null"), page(real + ',"repoUrl":null'), page(real + ',"repo\\u0055rl":null'),
                 page("repoUrl:false"), page("repoUrl:123"), page("repoUrl:undefined"), page("repoUrl:$R[12]"),
@@ -401,13 +407,14 @@ class McpSo(unittest.TestCase):
                 page(real) + page(real),  # the router state written twice
                 '<script data-tsr-stream-part="">/* ' + router + ' */</script>',  # only in a comment
                 '<script data-tsr-stream-part="">// ' + router + '\n</script>',
-                example,  # an example outside the data script
+                example, example + page("repoUrl:null"),  # an example outside the data script names the router again
                 data('{i:"x",l:{s:"' + router.replace('"', '\\"') + '"}}'),  # written inside a string
                 real):  # no data script at all
             self.assertEqual(X.page_repo(body, "alice-server"), (False, None), body)
-        # a comment where a statement starts is only space
-        self.assertEqual(X.page_repo('<script data-tsr-stream-part="">x=1;/* c */ ' + router + ';y()</script>',
-                                     "alice-server"), (True, "https://github.com/bob/thing"))
+        self.assertEqual(X.page_repo('<script data-tsr-stream-part="">' + router + '</script>', "alice-server"),
+                         (True, "https://github.com/bob/thing"))
+        self.assertEqual(X.page_repo('<script data-tsr-stream-part="">' + router + '</script><p>$_TSR.router</p>',
+                                     "alice-server"), (False, None))  # the router named twice in the page
 
     def test_docker_project_is_read_whole(self):
         def tar(yaml):
