@@ -387,7 +387,7 @@ describe("observations", () => {
       w.t = Date.parse("2026-12-01T23:59:59.999Z");
       w.db.raw.prepare("INSERT INTO principals (principal, state, state_at, tok, reads_day, reads_n) VALUES ('acme.com', 'pending', '2026-12-02T00:00:00.100Z', 'b', '2026-12-02', 1)").run();
       if (spent) w.db.raw.prepare("INSERT INTO delegation_budget VALUES ('2026-12-01', 'fetch', 2000)").run();
-      await check(d, "acme.com", AGENT);
+      expect((await check(d, "acme.com", AGENT)).reason).toBe("retry_later"); // the domain belongs to a later day now
       expect(w.urls).toHaveLength(0);
       expect(w.db.raw.prepare("SELECT tok, reads_day, reads_n FROM principals").get()).toEqual({ tok: "b", reads_day: "2026-12-02", reads_n: 1 });
     }

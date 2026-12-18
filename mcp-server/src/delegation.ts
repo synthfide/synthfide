@@ -263,7 +263,8 @@ export async function observe(d: Deps, principal: string, opts: { force?: boolea
     const now = await d.db.prepare(SELECT_ROW).bind(principal).first<Row>();
     // another reader may have just recorded a fresh observation: that answers this request
     if (freshAt(now, clock())) return { row: now, read: null, usable: true };
-    const busy = !!now && ((now.reading_until != null && Date.parse(now.reading_until) > t0) || (!!row && now.tok !== row.tok) || (!row && now.state === "pending"));
+    const busy = !!now && ((now.reading_until != null && Date.parse(now.reading_until) > t0) || (!!row && now.tok !== row.tok) || (!row && now.state === "pending") ||
+      (now.reads_day != null && now.reads_day > day)); // a request still on an earlier day's clock
     if (busy) return { row: now, read: null, usable: false, why: "retry_later" };
     // a placeholder left from an earlier day that cannot be read today goes away (it holds no observation); the SQL
     // itself checks that it is still that placeholder, unlocked and from before today
