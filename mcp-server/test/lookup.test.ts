@@ -62,7 +62,7 @@ describe("reading what an agent has", () => {
   it("tries owner/repo as a GitHub repository after the Registry name", () => expect(all("github/github-mcp-server")).toContain("gh:github/github-mcp-server"));
   it("never reads a Registry name as a GitHub repository", () => expect(all("io.github.alice/pg")).not.toContain("gh:io.github.alice/pg"));
   it.each([
-    // from the review: option values are never the package or image
+    // option values are never the package or image
     ["docker run -v dir/file:/x org/real cat dir/file", "oci:org/real"],
     ["docker run -e TOKEN=secret --name x org/real", "oci:org/real"],
     ["uvx --python 3.12 real-pkg", "pypi:real-pkg"],
@@ -145,7 +145,7 @@ describe("check_mcp", () => {
   });
 });
 
-describe("fixes from the code review", () => {
+describe("regressions", () => {
   it("a look-alike GitHub host never gets the official repository's score", async () => {
     const { call } = await connect();
     const r = await call("check_mcp", { target: "https://evilgithub.com/github/github-mcp-server" });

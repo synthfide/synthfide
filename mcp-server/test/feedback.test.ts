@@ -30,7 +30,7 @@ describe("scrub", () => {
     expect(scrub("key sk-abcdefghijklmnopqrstuv and ghp_abcdefghijklmnopqrstuvwxyz0123 fail\nmail me a.b@example.com or +86 138 0013 8000 / 13800138000\nsee https://u:p@x.io/a?q=1 now"))
       .toBe("key [redacted] and [redacted] fail\nmail me [email] or [number] / [number]\nsee https://x.io/a now");
   });
-  it("removes a whole line that carries a credential, whatever its form (review cases)", () => {
+  it("removes a whole line that carries a credential, whatever its form", () => {
     const R = "[removed: it looked like a credential]";
     const leaks = [
       '{"password":"one\\" twoXYZ"}', "pwd='one'' twoXYZ'", 'token: Bearer "one twoXYZ"', 'Bearer "abcdef1 twoXYZ"', "password=abc'defXYZ",
@@ -62,7 +62,7 @@ describe("scrub", () => {
     expect(scrub(`before\npassword: x\n  more: "open\nsecretPart"\n\nafter`)).toBe(`before\n${R}\n\nafter`);
     expect(scrub(`before\npassword="a" b="c\nsecretPart"\n\nafter`)).toBe(`before\n${R}\n\nafter`);
     expect(scrub(`before\npassword="x\\\\"\n\nafter`)).toBe(`before\n${R}\n\nafter`);
-    // a credential takes the rest of its paragraph with it (review, round 15)
+    // a credential takes the rest of its paragraph with it
     for (const c of ["password=%22abc\nDemo123%22", "password=\nDemo123", "password=abc\\\nDemo123", "password=`abc\nDemo123`", "password=“abc\nDemo123”",
       "password:\n \u00a0Demo123", `users' password="ab' cd\nDemo123"`, "pin=1234", "PASSWORD IS Demo123"])
       expect(scrub(`before\n\n${c}\n\nafter`), c).toBe(`before\n\n${R}\n\nafter`);
@@ -309,7 +309,7 @@ describe("agent report of a wrong check", () => {
   });
 });
 
-describe("review fixes (before launch)", () => {
+describe("regressions (before launch)", () => {
   it("never keeps a lone surrogate, even after cutting to the limit", async () => {
     expect(fit("a\uD83D")).toBe("a");
     expect(fit("\uDE00b")).toBe("\uFFFDb");
