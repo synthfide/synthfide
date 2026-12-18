@@ -112,6 +112,10 @@ describe("plain HTTP", () => {
     expect([burst.status, burst.headers.get("retry-after"), burst.headers.get("x-synthfide-limit")]).toEqual([429, "10", "burst"]);
     const minute = await handle(new Request(`${H}/check?target=com.notion/mcp`), { BURST_LIMITER: yes, LIMITER: no });
     expect([minute.status, minute.headers.get("retry-after"), minute.headers.get("x-synthfide-limit")]).toEqual([429, "60", "minute"]);
+    const body = await minute.json();
+    expect(body.retry_after_seconds).toBe(60);
+    expect(body.bulk).toContain("https://synthfide.com/mcp/api/index.json");
+    expect((await (await handle(new Request(`${H}/`))).json()).limits.when_limited).toMatch(/Retry-After/);
     expect((await handle(new Request(`${H}/health`), { BURST_LIMITER: no, LIMITER: no })).status).toBe(200);
     const err = console.error; const seen: unknown[] = []; console.error = (...a: unknown[]) => { seen.push(a[0]); };
     try {
