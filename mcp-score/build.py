@@ -237,6 +237,14 @@ def web_url(u):
     return u if re.match(r"^https?://[^\s\"'<>]+$", u, re.I) else ""
 
 
+def review_card(name):
+    """User reviews: a static shell that mcp.js fills from the remote endpoint. Kept apart from the score: nothing that
+    scores reads reviews (mcp-server/src/review.ts)."""
+    return (f'<section class="card urv" id="reviews" data-subject="server:{escape(name)}"><h3>{T("User reviews", "用户评价")}</h3>'
+            f'<p class="muted"><small>{T("Each GitHub account can leave one review. Reviews do not affect the Transparency Score.", "每个 GitHub 账号可留一条评价，不计入透明度分。")}</small></p>'
+            f'<div class="rvbody"><p class="muted">…</p></div></section>')
+
+
 def server_page(r, root):
     """Static shell: identity, Early Claim, medal and score are in the HTML; the checks table and the side panels
     render from the embedded JSON (mcp.js)."""
@@ -282,7 +290,7 @@ def server_page(r, root):
       <p class="links">{"".join(links)}</p>{found}
       {group_summary(r)}
     </div>
-    <div class="checkcol" id="checks"></div><div class="lower">{O.card_html(r.get("usage_30d"), T, escape)}{history_html(r)}</div>
+    <div class="checkcol" id="checks"></div><div class="lower">{review_card(name)}{O.card_html(r.get("usage_30d"), T, escape)}{history_html(r)}</div>
   </div>
   <div class="srvr">
     <div class="hscore"><div class="scorebox">{medal_tile(r, root)}<div class="sbody">

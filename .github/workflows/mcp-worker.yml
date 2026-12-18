@@ -5,6 +5,11 @@ name: MCP remote endpoint
 # Runs after every daily score build, on code changes and by hand. Skipped until the two Cloudflare secrets exist.
 on:
   workflow_dispatch:
+    inputs:
+      make_reviews_database:
+        description: "Make the reviews database (only before reviews first open) / 新建评价数据库（只在评价首次开放前可用）"
+        type: boolean
+        default: false
   workflow_run:
     workflows: ["MCP Transparency Score"]
     types: [completed]
@@ -73,6 +78,8 @@ jobs:
           WRANGLER_SEND_METRICS: "false"
           GH_CLIENT_ID: ${{ secrets.SYNTHFIDE_GITHUB_CLIENT_ID }}
           GH_CLIENT_SECRET: ${{ secrets.SYNTHFIDE_GITHUB_CLIENT_SECRET }}
+          MAKE_REVIEWS_DB: ${{ github.event_name == 'workflow_dispatch' && inputs.make_reviews_database == true }}
+          GITHUB_TOKEN: ${{ github.token }}
         run: |
           set -o pipefail  # a failed deploy is never hidden by tee
           # the feedback store: created once through the Cloudflare API, found by its title afterwards
@@ -102,6 +109,39 @@ jobs:
           else # lookups keep working; /outcome answers 503 and no ticket is given until the token may use D1
             echo "::warning::No synthfide-outcomes D1 database (does the Cloudflare token include D1: Edit?). Deployed without usage reports."
             NO_OUTCOMES=1; echo "NO_OUTCOMES=1" >> "$GITHUB_ENV"  # this step and the live check
+          fi
+          # people's reviews (D1): a database of their own, so a restore of synthfide-outcomes never touches them.
+          # Only the database whose id is saved in mcp-server/worker/reviews-db-id is ever bound; without that file, or
+          # if that exact database is gone, every deploy goes out without reviews and every review address answers 503.
+          # A database is made only before reviews first open: by a run started by hand with make_reviews_database, on
+          # main's latest commit, when main has never had reviews-db-id and none exists yet. That run binds nothing; it
+          # prints the id to save. A lost one is never made again (that would be a rebuild, worker/REVIEWS.md).
+          # Nothing is bound while wrangler.toml sets REVIEWS_PAUSED = "1".
+          rv_id() { curl -sf -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" "$d1?name=synthfide-reviews" | python3 -c 'import json,sys; print(next((d["uuid"] for d in json.load(sys.stdin)["result"] if d["name"]=="synthfide-reviews"),""))'; }
+          # "yes" only when this run is on main's latest commit and main's history never had reviews-db-id
+          never_opened() { gh_api() { curl -sf -H "authorization: Bearer $GITHUB_TOKEN" "https://api.github.com/repos/$GITHUB_REPOSITORY/$1"; }
+            tip=$(gh_api commits/main | python3 -c 'import json,sys; print(json.load(sys.stdin)["sha"])') || return 1
+            [ -n "$tip" ] && [ "$tip" = "$GITHUB_SHA" ] || return 1
+            gh_api "commits?sha=main&path=mcp-server/worker/reviews-db-id&per_page=1" | python3 -c 'import json,sys; r=json.load(sys.stdin); assert isinstance(r,list) and not r'; }
+          rv_ok=yes; rv=$(rv_id) || { rv=""; rv_ok=no; }  # a failed lookup never counts as "there is none"
+          if [ "$MAKE_REVIEWS_DB" = "true" ]; then
+            if [ ! -f reviews-db-id ] && [ "$rv_ok" = yes ] && [ -z "$rv" ] && never_opened; then
+              curl -sf -X POST -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' -d '{"name":"synthfide-reviews"}' "$d1" > /dev/null || true
+              made=$(rv_id || true)
+              if [ -n "$made" ]; then echo "::notice::Reviews database made: $made. Save this id in mcp-server/worker/reviews-db-id; reviews open on the deploy after that."; fi
+            else
+              echo "::warning::Not making a reviews database: reviews have been opened before, one exists, this run is not on main's latest commit, or that could not be checked. See mcp-server/worker/REVIEWS.md."
+            fi
+          fi
+          if grep -qE '^REVIEWS_PAUSED *= *"1"' wrangler.toml; then
+            echo "::notice::Reviews are turned off (REVIEWS_PAUSED); deployed without the reviews database."
+          elif [ -f reviews-db-id ]; then
+            pinned=$(tr -d '[:space:]' < reviews-db-id)
+            if [ -n "$pinned" ] && [ "$rv" = "$pinned" ] && python3 ../../deploy/cloudflare/d1_schema.py "$d1/$rv/query" reviews.sql; then
+              printf '\n[[d1_databases]]\nbinding = "REVIEWS"\ndatabase_name = "synthfide-reviews"\ndatabase_id = "%s"\n' "$rv" >> wrangler.toml
+            else # everything else keeps working; the review card says reviews can't be shown right now
+              echo "::warning::The reviews database in reviews-db-id is not there. Deployed without reviews: see mcp-server/worker/REVIEWS.md."
+            fi
           fi
           npx --yes wrangler@4 deploy 2>&1 | tee /tmp/deploy.log
           # The ticket key and the source key: each made once, here, and never seen by anyone (a Worker secret cannot be

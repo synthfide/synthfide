@@ -284,4 +284,23 @@ aside .sharebtn{color:var(--ink)}
 #claim[hidden]{display:none}
 .loadfail{padding:20px 22px;border:1px solid #F2DC9A;background:#FFF8E6;border-radius:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.loadfail p{margin:0}
 .results li .nopage{display:flex;flex-wrap:wrap;justify-content:space-between;gap:4px 16px;align-items:center;padding:11px 16px;border-radius:12px;color:var(--ink);background:#FFFFFF80;margin-bottom:6px}.results li .nopage em{flex-basis:100%;font-style:normal;font-size:12.5px;color:var(--mute)}
+/* user reviews (.urv: .rv is the score column's class) */
+.urv{text-align:left}.urv h3{margin:0}
+.lower .urv{grid-column:1/-1}
+.urv .rvpick{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
+.urv .rvpick button{font:inherit;padding:10px 16px;border:1px solid #D5DEEB;border-radius:10px;background:#fff;cursor:pointer;min-height:44px}
+.urv .rvpick button[aria-pressed="true"]{border-color:#2563EB;background:#EFF5FF;color:#1D4ED8;font-weight:600}
+.urv .rvtext{width:100%;box-sizing:border-box;font:inherit;padding:10px 12px;border:1px solid #D5DEEB;border-radius:10px;min-height:44px}
+.urv .rvact{display:flex;flex-wrap:wrap;align-items:center;gap:12px;margin-top:12px}
+.urv .rvact small{color:#64748B}
+.urv .rvmsg{margin:10px 0 0}.urv .rvmsg.err{color:#B42318}.urv .rvmsg.ok{color:#067647}
+.urv .rvsum{margin:16px 0 4px;font-size:14px;color:#334155}
+.urv ul.rvlist{list-style:none;padding:0;margin:8px 0 0}
+.urv ul.rvlist li{display:flex;gap:10px;padding:12px 0;border-top:1px solid #EEF2F8}
+.urv ul.rvlist img{width:28px;height:28px;border-radius:50%;flex:none}
+.urv .rvwho{font-weight:600}.urv .rvtag{font-size:13px;margin-left:6px;color:#334155}.urv .rvdate{font-size:12px;color:#94A3B8;margin-left:6px}
+.urv .rvsay{margin:2px 0 0;overflow-wrap:anywhere}
+.urv .linkbtn{font:inherit;font-size:12px;background:none;border:0;color:#64748B;cursor:pointer;padding:0;margin-left:6px;text-decoration:underline}
+.urv .mine{background:#F8FAFC;border-radius:10px;padding:12px;margin-top:12px}
+@media(max-width:900px){.urv .rvpick button{flex:1 1 30%}.urv .rvact .btn{width:100%;text-align:center}}
 .mfoot .tools{margin:0 0 12px;line-height:1.9;font-size:13.5px}.mfoot .tools a{white-space:nowrap}

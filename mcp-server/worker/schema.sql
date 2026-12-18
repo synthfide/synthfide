@@ -106,3 +106,5 @@ CREATE INDEX IF NOT EXISTS delegation_events_pair ON delegation_events (principa
 CREATE TABLE IF NOT EXISTS delegation_seen (principal TEXT NOT NULL, day TEXT NOT NULL, seen_at TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY (principal, day));
 -- reads and event rows a day, by kind (fetch: any read; new: a domain read for the first time; events: event rows)
 CREATE TABLE IF NOT EXISTS delegation_budget (day TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, kind));
+
+-- Reviews by people live in their own database (synthfide-reviews, worker/reviews.sql), so a restore of this one never touches them.
