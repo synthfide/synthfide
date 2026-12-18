@@ -891,10 +891,91 @@ class Interrupted(unittest.TestCase):
 class DelegationPage(unittest.TestCase):
     def test_the_copyable_file_is_valid_json_with_a_delegates_list(self):
         from html import unescape
-        html = B.delegation_page("../../")
+        html = B.verify_page("../../")  # owners list the agents they send where they prove an agent is theirs
         block = unescape(re.search(r'<pre class="codeblk" id="delegfile">(.*?)</pre>', html, re.S).group(1))
         doc = json.loads(block)
         self.assertEqual(sorted(doc["delegates"][0]), ["agent", "declared_actions", "expires_at"])
+
+
+class CheckAnAgent(unittest.TestCase):
+    """One page answers who an agent is and who sent it."""
+
+    def prof(self, listed=(), domain_claim="verified", changes=0):
+        return {"id": "a.example.com", "url": "https://a.example.com/.well-known/agent-card.json", "name": "A", "description": "",
+                "checked_at": None, "transparency": {"score": 80, "passed": 1, "total": 2, "checks": [], "tips": []},
+                "identity": {"domain_claim": domain_claim, "card_signature": "unsigned"},
+                "continuity": {"first_seen": "2026-12-01", "changes_30d": changes, "events": []},
+                "reliability": {"reachable": True, "observed_days_30d": 0, "availability_30d": None},
+                "reputation": B.REPUTATION, "listed_by": list(listed), "page": "https://synthfide.com/agents/a/a.example.com/", "usage_30d": None}
+
+    def test_listed_by_reads_the_newest_verified_day(self):
+        import history as H
+        d = tempfile.mkdtemp()
+        try:
+            card = "https://a.example.com/.well-known/agent-card.json"
+            os.makedirs(os.path.join(d, "snapshots"))
+            H.commit(d, "2026-12-17", "delegation-1", {"acme.com": {"agents": {card: {"declared_actions": ["quote"], "expires_at": None}},
+                                                                  "list_seen_at": "2026-12-17T10:00:00Z"},
+                                                     "empty.org": {"agents": {}, "list_seen_at": "2026-12-17T11:00:00Z"}}, [], None)
+            got = B.listed_by(d)
+            self.assertEqual(list(got), [card])
+            self.assertEqual(got[card][0]["website"], "acme.com")
+            self.assertEqual(got[card][0]["actions"], ["quote"])
+            with open(os.path.join(d, "events.jsonl"), "a") as f:  # a record that no longer verifies is not shown
+                f.write("{}\n")
+            self.assertIsNone(B.listed_by(d))
+            os.remove(os.path.join(d, "manifest.jsonl"))  # files without a manifest are damage, not an empty record
+            self.assertIsNone(B.listed_by(d))
+        finally:
+            shutil.rmtree(d)
+        self.assertEqual(B.listed_by(None), {})  # nothing recorded yet: nothing known, not an error
+
+    def test_summary_is_one_sentence_on_whose_card_and_who_lists_it(self):
+        from datetime import datetime, timezone
+        now = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
+        x = {"website": "acme.com", "actions": ["quote"], "expires_at": None, "observed_at": "2026-12-17T10:00:00Z", "evidence": "https://acme.com/.well-known/synthfide.json"}
+        s = B.summary(self.prof([x]), now)
+        self.assertIn("Its card is publicly claimed by a.example.com; acme.com publicly listed it as their agent when last read (dates below).", s)
+        p = self.prof([x]); p["url"] = "https://bot.a.example.com/.well-known/agent-card.json"
+        p["identity"]["claim_url"] = "https://a.example.com/.well-known/synthfide.json"
+        self.assertIn("claimed by a.example.com;", B.summary(p, now))  # the domain that claimed it, not the card's host
+        self.assertNotIn("really belongs", s)  # a listing is a public statement, not proof
+        s = B.summary(self.prof([dict(x, expires_at="2026-12-17")], domain_claim="unverified"), now)
+        self.assertIn("has not claimed it", s)
+        self.assertIn("no website we know of", s)  # a listing that ended with 2026-12-17 (UTC) no longer counts on the 18th
+        s = B.summary(dict(self.prof(), listed_by=None), now)
+        self.assertIn("who sent it cannot be checked right now", s)
+
+    def test_a_listing_ends_at_its_exact_time(self):
+        from datetime import datetime, timezone
+        L = lambda w, e: {"website": w, "actions": [], "expires_at": e, "observed_at": None, "evidence": "e"}  # noqa: E731
+        p = self.prof([L("acme.com", "2026-12-18T08:00:00Z"), L("b.org", "2026-12-18"), L("c.net", "garbage"), L("d.io", ""),
+                       L("e.dev", "2026-12-19T00:00:00"), L("f.app", 0), L("g.ai", "2026-12-19T01:00:00+02:00"), L("h.co", None)])
+        got = [x["website"] for x in B.live_listings(p, datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc))]
+        # a date holds to the end of that UTC day; a time needs its zone; anything unreadable, empty or not text has ended
+        self.assertEqual(got, ["b.org", "g.ai", "h.co"])
+        far = self.prof([L("x.org", "9999-12-31"), L("y.org", "+010000-01-01T00:00:00.000Z")])
+        self.assertEqual(len(B.live_listings(far, datetime(2026, 12, 18, tzinfo=timezone.utc))), 2)  # the latest dates never end
+        odd = self.prof([L("x.org", "+010000-99-99T00:00:00.000Z"), L("y.org", "+010000-01-01T.Z"), L("z.org", "+010000-02-30T00:00:00Z")])
+        self.assertEqual(B.live_listings(odd, datetime(2026, 12, 18, tzinfo=timezone.utc)), [])  # not a real time: ended
+        huge = self.prof([L("x.org", "+" + "1" * 4301 + "-01-01T00:00:00Z")])
+        self.assertEqual(len(B.live_listings(huge, datetime(2026, 12, 18, tzinfo=timezone.utc))), 1)  # no error on any length
+
+    def test_profile_has_both_parts_and_asks_only_for_the_website(self):
+        html = B.agent_page(self.prof(), "../../../")
+        self.assertIn('<section id="is">', html)
+        self.assertIn('<section id="who">', html)
+        self.assertIn('<input type="hidden" name="agent" value="https://a.example.com/.well-known/agent-card.json">', html)
+        self.assertNotIn("公司", html)
+        self.assertLess(html.index('class="verdict"'), html.index('class="sub"'))  # the answer comes first
+        self.assertEqual(re.findall(r'<section id="(\w+)"><h2>', html), ["is", "who"])  # two parts
+
+    def test_old_address_moves_to_the_check(self):
+        html = B.delegation_page("../../")
+        self.assertIn('http-equiv="refresh" content="0; url=../../agents/#who"', html)
+        idx = B.index_page([], "../", 1)
+        self.assertIn('<details class="fold" id="who">', idx)
+        self.assertIn('id="delegform"', idx)
 
 
 if __name__ == "__main__":

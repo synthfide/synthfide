@@ -302,3 +302,31 @@ class FixedAfterReview(unittest.TestCase):
         t = self.BD.use_page("../../")
         for w in ("会先告诉你分数", "it tells you the score first", "它会完成认领"):
             self.assertNotIn(w, t)
+
+
+class EveryToolIsReachable(unittest.TestCase):
+    """Any tool page is one step from the home pages and from every page's footer."""
+
+    def test_home_pages_link_every_tool(self):
+        from tools_nav import TOOLS
+        root = os.path.join(os.path.dirname(__file__), "..", "..")
+        for f, r in (("index.html", "./"), ("zh/index.html", "../")):
+            html = open(os.path.join(root, f), encoding="utf-8").read()
+            for u, _, _ in TOOLS:
+                self.assertIn(f'href="{r}{u}"', html, (f, u))
+
+    def test_home_offers_both_checks(self):
+        root = os.path.join(os.path.dirname(__file__), "..", "..")
+        html = open(os.path.join(root, "index.html"), encoding="utf-8").read()
+        cta = html[html.index('<div class="cta">'):]
+        cta = cta[:cta.index("</div>")]
+        for u in ("mcp/", "agents/"):
+            self.assertIn(f'href="./{u}"', cta)
+
+    def test_page_frame_footer_links_every_tool(self):
+        import build as MB
+        from tools_nav import TOOLS
+        html = MB.page("t", "d", "<p>x</p>", "../../", "https://synthfide.com/x/")
+        foot = html[html.index('<footer class="mfoot">'):]
+        for u, _, _ in TOOLS:
+            self.assertIn(f'href="../../{u}"', foot, u)

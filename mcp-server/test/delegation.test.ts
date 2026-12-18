@@ -453,7 +453,7 @@ describe("entry points", () => {
   it("lists check_delegation_statement only with the store, and answers errors in the caller's language", async () => {
     const list = async (e: object) => ((await (await rpc(e, { jsonrpc: "2.0", id: 1, method: "tools/list" })).json()) as any).result.tools;
     const t = (await list(env())).find((x: any) => x.name === "check_delegation_statement");
-    expect(t.description).toContain("当一个 AI 智能体自称代表某家公司时");
+    expect(t.description).toContain("当一个 AI 智能体自称代表某一方");
     expect((await list({})).map((x: any) => x.name)).not.toContain("check_delegation_statement");
     const r = (await (await rpc(env(), { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "check_delegation_statement", arguments: { principal: "127.0.0.1", agent_card_url: AGENT, lang: "zh" } } })).json()) as any;
     expect(r.result.isError).toBe(true);

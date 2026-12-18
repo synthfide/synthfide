@@ -82,7 +82,7 @@ function about(origin: string) {
     search: `${origin}/search?q=<words>&limit=10`,
     data: `${origin}/data/find/<shard>.json, ${origin}/data/words/<shard>.json (static lookup files)`,
     docs: SITE, npm: "synthfide-mcp",
-    delegation: `${origin}/delegation?principal=<the company's domain you already know>&agent=<Agent Card URL>&action=<optional action>: whether the domain publicly lists that agent (a public statement, not an authorization)`,
+    delegation: `${origin}/delegation?principal=<that party's website domain you already know>&agent=<Agent Card URL>&action=<optional action>: whether the domain publicly lists that agent (a public statement, not an authorization)`,
     outcome: `POST ${origin}/outcome with JSON {"ticket": "<report.ticket from /check or check_mcp>", "outcome": "worked|partly|failed", "stage": "install|connect|auth|call|result", "problem": "..."}, after you have used the server or agent`,
     reviews: `${origin}/reviews?subject=server:<Registry name>: reviews people left with a GitHub sign-in on the server's page (one per account; not part of the score)`,
     feedback: `POST ${origin}/feedback with JSON {"message": "...", "kind": "broken|missing|confusing|idea|helpful|other"}; status: ${origin}/feedback/status?ref=<ref>`,
