@@ -69,14 +69,13 @@ export async function visitor(secret: string, net: string): Promise<string> {
   return [...s.slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 
-/** A session id that carries the client's kind, signed so it cannot be made up: "sf1.<kind>.<16 hex>". */
-export async function sessionToken(secret: string, client: Client): Promise<string> {
-  return `sf1.${client}.${await visitor(secret, "session|" + client)}`;
-}
-/** The client kind in a session id this endpoint gave out, or null (absent, unsigned, made with another key). */
-export async function sessionClient(secret: string, id: string | null): Promise<Client | null> {
-  const m = /^sf1\.([a-z]+(?::[a-z]+)?)\.([0-9a-f]{16})$/.exec(id ?? "");
+/** A session id that carries the client's kind ("sf1.<kind>"): a client sends it back with each later request, so
+ * calls after initialize keep the kind named there. Nothing is stored; a made-up id can only pick a known kind. */
+export const sessionToken = (client: Client) => `sf1.${client}`;
+/** The client kind in a session id this endpoint gave out, or null. */
+export function sessionClient(id: string | null): Client | null {
+  const m = /^sf1\.([a-z]+(?::[a-z]+)?)$/.exec(id ?? "");
   if (!m) return null;
-  const c = m[1] as Client, known = (CLASSES as readonly string[]).includes(c) || AGENTS.some(([n]) => c === `agent:${n}`);
-  return known && (await visitor(secret, "session|" + c)) === m[2] ? c : null;
+  const c = m[1] as Client;
+  return (CLASSES as readonly string[]).includes(c) || AGENTS.some(([n]) => c === `agent:${n}`) ? c : null;
 }

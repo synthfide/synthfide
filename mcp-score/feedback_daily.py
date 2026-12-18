@@ -16,7 +16,6 @@ from collections import Counter
 from datetime import datetime, timedelta, timezone
 
 import score as S
-import usage_board as UB
 
 API = "https://api.cloudflare.com/client/v4/accounts/{acc}/storage/kv/namespaces"
 SITE = "https://synthfide.com/mcp"
@@ -135,7 +134,7 @@ def rates(agg):
     calls = err = nf = 0
     for k, n in (agg or {}).get("counts", {}).items():
         parts = k.split("|")
-        if len(parts) not in (4, 5) or parts[0] == "mcp_initialize":  # connections are not tool calls
+        if len(parts) != 4:
             continue
         calls += n
         err += n if parts[2] == "error" else 0
@@ -148,7 +147,7 @@ def digest(day, reports, agg, week_ago):
     intents, outcomes = Counter(), Counter()
     for k, n in (agg or {}).get("counts", {}).items():
         p = k.split("|")
-        if len(p) in (4, 5) and p[0] != "mcp_initialize":
+        if len(p) == 4:
             intents[p[1]] += n
             outcomes[(p[0], p[2])] += n
     new = [r for r in reports if r.get("day") == day]
@@ -196,7 +195,7 @@ def public_summary(day, reports, settled, agg):
                       f"- answered automatically this run: {settled}", f"- tool calls counted: {calls} · error rate {e:.1%} · not-found rate {n:.1%}", ""])
 
 
-def run(kv, now=None, server_data=None, lookup=None, out=sys.stdout, show=False, board=None):
+def run(kv, now=None, server_data=None, lookup=None, out=sys.stdout, show=False):
     now = now or datetime.now(timezone.utc)
     today = now.strftime("%Y-%m-%d")
     cache = {}
@@ -233,22 +232,16 @@ def run(kv, now=None, server_data=None, lookup=None, out=sys.stdout, show=False,
         day = k["name"].split(":")[1]
         if day < today:
             by_day.setdefault(day, []).append(k["name"])
-    # Each batch is kept by its id (parts:<day>), so a batch written late, or written again with more in it, replaces
-    # its own earlier part and is never counted twice; a run stopped half-way simply folds the same parts again.
+    # a finished day is folded once; a run stopped half-way leaves agg written and only deletes what is left next time
     for day, names in sorted(by_day.items()):
-        UB.fold_day(day, names, kv, now)
+        if kv.get(f"agg:{day}") is None:
+            kv.put(f"agg:{day}", json.dumps(fold([kv.get(n) for n in names])), ttl=400 * 86400)
         for n in names:
             kv.delete(n)
     yday = (now - timedelta(days=1)).strftime("%Y-%m-%d")
     week = (now - timedelta(days=8)).strftime("%Y-%m-%d")
     agg = json.loads(kv.get(f"agg:{yday}") or "{}")
     week_ago = json.loads(kv.get(f"agg:{week}") or "{}")
-    # the private usage page (mcp.synthfide.com/stats/<key>): never part of the public summary. A failure here leaves
-    # the last page as it was and never stops the digest.
-    try:
-        kv.put("dash", json.dumps(UB.build(kv, now, board() if board else None), ensure_ascii=False))
-    except Exception as e:
-        print(f"::warning::usage page not updated: {type(e).__name__}", file=sys.stderr)
     text = digest(yday, reports, agg, week_ago)
     kv.put(f"digest:{yday}", text, ttl=30 * 86400)  # holds report text, so it lasts no longer than the reports
     out.write(public_summary(yday, reports, settled, agg))
@@ -284,11 +277,4 @@ if __name__ == "__main__":
         ref, state, en, zh = (sys.argv[i + 1:i + 5] + ["", "", "", ""])[:4]
         set_state(KV(tok, acc), ref, state, en, zh)
     else:
-        def board():
-            try:
-                import outcomes as O
-                db = O.D1(tok, acc)
-            except (Exception, SystemExit):
-                db = None
-            return UB.extras(db)
-        run(KV(tok, acc), show="--print" in sys.argv, board=board)
+        run(KV(tok, acc), show="--print" in sys.argv)

@@ -22,7 +22,7 @@ export const STATUS_PAGE = "https://mcp.synthfide.com/feedback/status?ref=";
 
 export interface Store {
   get(key: string): Promise<string | null>;
-  put(key: string, value: string, opts?: { expirationTtl?: number; expiration?: number }): Promise<void>;
+  put(key: string, value: string, opts?: { expirationTtl?: number }): Promise<void>;
 }
 
 export type Note = { en: string; zh: string };

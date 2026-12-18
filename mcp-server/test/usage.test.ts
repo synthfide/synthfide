@@ -2,16 +2,32 @@
 // without the key.
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
-import { describe, expect, it, vi } from "vitest";
-import type { Store } from "../src/feedback.js";
-import { classify, clientInfoName, counted, visitor } from "../src/visits.js";
+import { DatabaseSync } from "node:sqlite";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { DB, Stmt } from "../src/claim.js";
+import { classify, clientInfoName, counted, sessionClient, sessionToken, visitor } from "../src/visits.js";
 import { allowed, dashboard, render } from "../src/stats.js";
+import { _resetWrites, board, KEEP_DAYS, netOf, record, rollup, WRITE_MAX, type Board, type Row } from "../src/usage.js";
 
-function memStore() {
-  const d = new Map<string, string>(), ttl = new Map<string, number | undefined>(), exp = new Map<string, number | undefined>();
-  const s: Store & { d: typeof d; ttl: typeof ttl; exp: typeof exp } = { d, ttl, exp, get: async (k) => d.get(k) ?? null, put: async (k, v, o) => { d.set(k, v); ttl.set(k, o?.expirationTtl); exp.set(k, o?.expiration); } };
-  return s;
+const SCHEMA = readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8");
+/** The endpoint's database, in memory (the same schema). `down` makes every statement fail. */
+function sqlite(): DB & { raw: DatabaseSync; down: boolean } {
+  const raw = new DatabaseSync(":memory:");
+  raw.exec(SCHEMA);
+  const db = { raw, down: false } as DB & { raw: DatabaseSync; down: boolean };
+  const ok = () => { if (db.down) throw new Error("down"); };
+  const stmt = (sql: string, args: unknown[] = []): Stmt & { exec: () => void } => ({
+    bind: (...v: unknown[]) => stmt(sql, v),
+    first: async <T,>() => (ok(), (raw.prepare(sql).get(...(args as never[])) as T) ?? null),
+    all: async <T,>() => (ok(), { results: raw.prepare(sql).all(...(args as never[])) as T[] }),
+    run: async () => (ok(), { meta: { changes: Number(raw.prepare(sql).run(...(args as never[])).changes) } }),
+    exec: () => { raw.prepare(sql).run(...(args as never[])); },
+  });
+  db.prepare = (sql) => stmt(sql);
+  db.batch = async (s: Stmt[]) => { ok(); raw.exec("BEGIN"); try { s.forEach((x) => (x as never as { exec: () => void }).exec()); raw.exec("COMMIT"); } catch (e) { raw.exec("ROLLBACK"); throw e; } return []; };
+  return db;
 }
+const rows = (db: ReturnType<typeof sqlite>, sql: string) => db.raw.prepare(sql).all() as Record<string, unknown>[];
 const FIX = new URL("./fixtures/", import.meta.url);
 const fixtures = async (url: string) => {
   const p = new URL(url).pathname.replace(/^\/mcp\//, ""), file = new URL(decodeURIComponent(p), FIX);
@@ -58,162 +74,151 @@ describe("callers", () => {
 
 describe("remote endpoint counts", () => {
   vi.stubGlobal("fetch", fixtures);
-  const fresh = async () => {
+  afterEach(() => { _resetWrites(); });
+  const run = async (reqs: Request[], extra: Record<string, unknown> = {}) => {
     const w = await import("../src/worker.js"), waits: Promise<unknown>[] = [];
     const ctx = { waitUntil: (p: Promise<unknown>) => waits.push(p) };
-    w.flush({ FEEDBACK: memStore() } as never, ctx, true); // start from an empty batch
+    const db = sqlite(), env = { OUTCOMES: db, OUTCOME_SOURCE_SECRET: SECRET, ...extra };
+    const res: Response[] = [];
+    for (const r of reqs) res.push(await w.handle(r, env as never, ctx));
     await Promise.all(waits);
-    return { w, ctx, waits };
-  };
-  const run = async (reqs: Request[], env: Record<string, unknown>) => {
-    const { w, ctx, waits } = await fresh();
-    for (const r of reqs) await w.handle(r, env as never, ctx);
-    w.flush(env as never, ctx, true);
-    await Promise.all(waits);
-    const store = env.FEEDBACK as ReturnType<typeof memStore>;
-    const k = [...store.d.keys()].find((x) => x.startsWith("sig:"));
-    const b = k ? JSON.parse(store.d.get(k)!) : null;
-    return { counts: b ? b.counts : {}, vis: b ? { seen: b.seen, net: b.net, fail: b.fail } : null, exp: k && store.exp.get(k), store };
+    return { db, res, usage: rows(db, "SELECT day, client, tool, outcome, n FROM usage ORDER BY client, tool"), nets: rows(db, "SELECT * FROM usage_nets"), gaps: rows(db, "SELECT * FROM usage_gaps") };
   };
   const get = (q: string, ua: string, ip = "198.51.100.7") => new Request(`https://w.example/check?target=${q}`, { headers: { "user-agent": ua, "cf-connecting-ip": ip } });
-  const mcp = (body: unknown, ua = "node", ip = "198.51.100.7") => new Request("https://w.example/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": ua, "cf-connecting-ip": ip }, body: typeof body === "string" ? body : JSON.stringify(body) });
+  const mcp = (body: unknown, ua = "node", ip = "198.51.100.7", sid?: string) => new Request("https://w.example/mcp", { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream", "user-agent": ua, "cf-connecting-ip": ip, ...(sid ? { "mcp-session-id": sid } : {}) }, body: typeof body === "string" ? body : JSON.stringify(body) });
   const INIT = (name: string) => ({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-06-18", capabilities: {}, clientInfo: { name, version: "1" } } });
   const CALL = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "check_mcp", arguments: { target: "io.github.nobody/x" } } };
+  const today = () => new Date().toISOString().slice(0, 10);
+
   it("labels each call with its kind of caller and keeps networks only for real use", async () => {
-    const env = { FEEDBACK: memStore(), OUTCOME_SOURCE_SECRET: SECRET };
-    const { counts, vis, exp } = await run([
+    const { usage, nets, gaps } = await run([
       get("io.github.nobody/a", "curl/8"), get("io.github.nobody/b", "curl/8", "198.51.100.200"), // same /24: one network
       get("io.github.nobody/c", "Googlebot/2.1", "192.0.2.1"), get("io.github.nobody/d", "Mozilla/5.0 Chrome", "192.0.2.2"),
-    ], env);
-    const keys = Object.keys(counts);
-    expect(keys.some((k) => k.endsWith("|script") && counts[k] === 2)).toBe(true);
-    expect(keys.some((k) => k.endsWith("|bot"))).toBe(true);
-    expect(keys.some((k) => k.endsWith("|browser"))).toBe(true);
-    expect(vis.seen).toEqual([await visitor(SECRET, "198.51.100.0/24")]); // crawler and browser not kept
-    expect(vis.net).toBe("on");
-    expect(JSON.stringify([counts, vis])).not.toMatch(/198\.51|192\.0|nobody/);
-    const day = new Date().toISOString().slice(0, 10);
-    expect(exp).toBe(Date.parse(day + "T00:00:00Z") / 1000 + 9 * 86400); // a fixed end, at most 9 days after the call
+    ]);
+    expect(usage.map((u) => [u.client, u.tool, u.n])).toEqual([["bot", "http_check", 1], ["browser", "http_check", 1], ["script", "http_check", 2]]);
+    expect(usage.every((u) => u.day === today())).toBe(true);
+    expect(nets).toEqual([{ day: today(), kid: (await visitor(SECRET, "kid|v1")).slice(0, 8), hash: await visitor(SECRET, "198.51.100.0/24") }]); // crawler and browser not kept
+    expect(gaps).toEqual([]);
+    expect(JSON.stringify([usage, nets])).not.toMatch(/198\.51|192\.0|nobody/);
   });
   it("says when networks could not be counted, instead of counting none", async () => {
-    const { vis } = await run([get("io.github.nobody/a", "curl/8")], { FEEDBACK: memStore() });
-    expect(vis).toEqual({ seen: [], net: "off", fail: 0 });
-  });
-  it("a batch waiting to be written again never grows past the per-day limit", async () => {
-    const { w, ctx, waits } = await fresh();
-    const down = { get: async () => null, put: async () => { throw new Error("down"); } };
-    const day = w.utcDay();
-    for (let round = 0; round < 3; round++) {
-      for (let i = 0; i < 4000; i++) w.count({ tool: "check_mcp", outcome: "ok", ms: 1 }, { day, client: "script", hash: (round * 4000 + i).toString(16).padStart(16, "0") });
-      w.flush({ FEEDBACK: down } as never, ctx, true);
-      await Promise.all(waits).catch(() => undefined);
+    for (const extra of [{ OUTCOME_SOURCE_SECRET: undefined }, { OUTCOME_SOURCE_SECRET: "short" }]) {
+      const { nets, gaps, usage } = await run([get("io.github.nobody/a", "curl/8")], extra);
+      expect(usage).toHaveLength(1);
+      expect(nets).toEqual([]);
+      expect(gaps).toEqual([{ day: today(), nets: 1 }]);
     }
-    const f = w._signals().failed!;
-    expect(f.days[day].seen.size).toBe(5000);
-    expect(f.days[day].netFail).toBe(7000);
-    expect(f.writeFail).toBe(3);
+    const r = await run([new Request("https://w.example/check?target=io.github.nobody/a", { headers: { "user-agent": "curl/8" } })]); // no address
+    expect(r.gaps).toEqual([{ day: today(), nets: 1 }]);
   });
-  const session = async (env: Record<string, unknown>, init: Request) => {
-    const w = await import("../src/worker.js");
-    return (await w.handle(init, env as never)).headers.get("mcp-session-id");
-  };
   it("counts an MCP connection by the client's own name, once the server accepted it, and keeps the name for later calls", async () => {
-    const env = { FEEDBACK: memStore(), OUTCOME_SOURCE_SECRET: SECRET };
-    const sid = await session({ OUTCOME_SOURCE_SECRET: SECRET }, mcp(INIT("claude-ai")));
-    expect(sid).toMatch(/^sf1\.agent:claude\.[0-9a-f]{16}$/);
-    const call = mcp(CALL); call.headers.set("mcp-session-id", sid!);
-    const { counts, vis } = await run([mcp(INIT("claude-ai")), call], env);
-    expect(counts["mcp_initialize|-|ok|<50ms|agent:claude"]).toBe(1);
-    expect(Object.keys(counts).some((k) => k.startsWith("check_mcp|") && k.endsWith("|agent:claude"))).toBe(true);
-    expect(vis.seen).toHaveLength(1);
+    const first = await run([mcp(INIT("claude-ai"))]);
+    const sid = first.res[0].headers.get("mcp-session-id");
+    expect(sid).toBe("sf1.agent:claude");
+    expect(first.usage.map((u) => [u.client, u.tool])).toEqual([["agent:claude", "mcp_initialize"]]);
+    expect(first.nets).toEqual([]); // a network counts once it has made a call
+    const { usage, nets } = await run([mcp(CALL, "node", "198.51.100.7", sid!)]);
+    expect(usage.map((u) => [u.client, u.tool])).toEqual([["agent:claude", "check_mcp"]]);
+    expect(nets).toHaveLength(1);
   });
   it("counts nothing for a request the server refused", async () => {
-    const env = { FEEDBACK: memStore(), OUTCOME_SOURCE_SECRET: SECRET };
-    const { counts, vis } = await run([mcp({}), mcp('{"method":"initialize"}'), mcp("initialize{")], env);
-    expect(counts).toEqual({});
-    expect(vis).toBeNull();
+    const { usage, nets, gaps } = await run([mcp({}), mcp('{"method":"initialize"}'), mcp("initialize{")]);
+    expect([usage, nets, gaps]).toEqual([[], [], []]);
   });
   it("a crawler named at initialize stays a crawler on its later calls, and another client on the same network does not", async () => {
-    const env = { FEEDBACK: memStore(), OUTCOME_SOURCE_SECRET: SECRET };
-    const sid = await session({ OUTCOME_SOURCE_SECRET: SECRET }, mcp(INIT("glama-inspector"), "node", "203.0.113.9"));
-    const bot = mcp(CALL, "node", "203.0.113.9"); bot.headers.set("mcp-session-id", sid!);
-    const other = mcp(CALL, "node", "203.0.113.10"); // same network and User-Agent, no session id: its own kind
-    const { counts, vis } = await run([bot, other], env);
-    expect(Object.keys(counts).filter((k) => k.endsWith("|bot"))).toHaveLength(1);
-    expect(Object.keys(counts).filter((k) => k.endsWith("|mcp"))).toHaveLength(1);
-    expect(vis.seen).toHaveLength(1);
+    const { res } = await run([mcp(INIT("glama-inspector"))]);
+    const sid = res[0].headers.get("mcp-session-id")!;
+    expect(sid).toBe("sf1.bot");
+    const { usage, nets } = await run([mcp(CALL, "node", "198.51.100.7", sid), mcp(CALL, "node", "198.51.100.8")]);
+    expect(usage.map((u) => u.client)).toEqual(["bot", "mcp"]);
+    expect(nets).toHaveLength(1);
   });
-  it("a session id that was made up or made with another key is ignored", async () => {
-    const { sessionClient, sessionToken } = await import("../src/visits.js");
-    const t = await sessionToken(SECRET, "bot");
-    expect(await sessionClient(SECRET, t)).toBe("bot");
-    expect(await sessionClient("u".repeat(40), t)).toBeNull();
-    expect(await sessionClient(SECRET, t.replace("bot", "self"))).toBeNull();
-    expect(await sessionClient(SECRET, "sf1.agent:claude.0000000000000000")).toBeNull();
-    expect(await sessionClient(SECRET, "sf1.agent:nobody." + t.slice(-16))).toBeNull();
-    expect(await sessionClient(SECRET, null)).toBeNull();
+  it("a session id names only a known kind; anything else is ignored", async () => {
+    expect(sessionToken("agent:cursor")).toBe("sf1.agent:cursor");
+    expect(sessionClient("sf1.agent:cursor")).toBe("agent:cursor");
+    for (const bad of ["sf1.agent:nobody", "sf1.root", "sf1.bot.0123456789abcdef", "x", "", null]) expect(sessionClient(bad)).toBeNull();
+    const { usage } = await run([mcp(CALL, "node", "198.51.100.7", "sf1.agent:nobody")]);
+    expect(usage.map((u) => u.client)).toEqual(["mcp"]);
   });
   it("a browser speaking MCP is not real use", async () => {
-    expect(classify("Mozilla/5.0 Chrome/130", true)).toBe("browser");
+    expect(classify("Mozilla/5.0 (X11) Chrome/130", true)).toBe("browser");
   });
-  it("files each call under the day it arrived, keeps misses with their own day, and drops days past their end", async () => {
-    const { w, ctx, waits } = await fresh();
-    const FEEDBACK = memStore();
-    const today = w.utcDay(), yday = w.utcDay(Date.now() - 86400_000), old = w.utcDay(Date.now() - 10 * 86400_000);
-    w.count({ tool: "check_mcp", outcome: "ok", ms: 1 }, { day: yday, client: "script", hash: "00000000000000aa", miss: false });
-    w.count({ tool: "check_mcp", outcome: "ok", ms: 1 }, { day: today, client: "script", hash: null, miss: true });
-    w.count({ tool: "check_mcp", outcome: "ok", ms: 1 }, { day: old, client: "script", hash: "00000000000000bb" });
-    w.flush({ FEEDBACK } as never, ctx, true);
+  it("a failed write never stops the answer", async () => {
+    const w = await import("../src/worker.js"), waits: Promise<unknown>[] = [];
+    const db = sqlite(); db.down = true;
+    const r = await w.handle(get("io.github.nobody/a", "curl/8"), { OUTCOMES: db, OUTCOME_SOURCE_SECRET: SECRET } as never, { waitUntil: (p) => waits.push(p) });
     await Promise.all(waits);
-    const sig = [...FEEDBACK.d.keys()].filter((k) => k.startsWith("sig:")).sort();
-    expect(sig.map((k) => k.slice(4, 14))).toEqual([yday, today].sort());
-    const get = (day: string) => JSON.parse(FEEDBACK.d.get(sig.find((k) => k.includes(day))!)!);
-    expect([get(yday).fail, get(today).fail]).toEqual([0, 1]); // the miss belongs to today only
-    expect(JSON.stringify([...FEEDBACK.d.values()])).not.toContain("00000000000000bb");
+    expect(r.status).toBe(200);
   });
-  it("a call that arrives just before midnight is filed under that day", async () => {
-    vi.useFakeTimers({ toFake: ["Date"] });
-    try {
-      vi.setSystemTime(new Date("2031-03-04T23:59:59.900Z"));
-      const env = { FEEDBACK: memStore(), OUTCOME_SOURCE_SECRET: SECRET };
-      const slow = new Request("https://w.example/check?target=io.github.nobody/x", { headers: { "user-agent": "curl/8", "cf-connecting-ip": "198.51.100.7" } });
-      const { w, ctx, waits } = await fresh();
-      const p = w.handle(slow, env as never, ctx);
-      vi.setSystemTime(new Date("2031-03-05T00:00:01Z"));
-      await p;
-      w.flush(env as never, ctx, true);
-      await Promise.all(waits);
-      expect([...env.FEEDBACK.d.keys()].filter((k) => k.startsWith("sig:")).map((k) => k.slice(4, 14))).toEqual(["2031-03-04"]);
-    } finally { vi.useRealTimers(); }
-  });
-  it("a network that cannot be told apart is counted as a miss, not as no network", async () => {
-    const env = { FEEDBACK: memStore(), OUTCOME_SOURCE_SECRET: SECRET };
-    const { vis } = await run([new Request("https://w.example/check?target=io.github.nobody/x", { headers: { "user-agent": "curl/8" } })], env);
-    expect(vis).toEqual({ seen: [], net: "on", fail: 1 });
-  });
-  it("a batch whose write failed is written again under the same keys", async () => {
-    const { w, ctx, waits } = await fresh();
-    const FEEDBACK = memStore();
-    let fail = true;
-    const flaky = { ...FEEDBACK, put: async (k: string, v: string, o?: { expirationTtl?: number; expiration?: number }) => { if (fail) throw new Error("down"); return FEEDBACK.put(k, v, o); } };
-    w.count({ tool: "check_mcp", outcome: "ok", ms: 1 }, "script");
-    w.flush({ FEEDBACK: flaky } as never, ctx, true);
-    await Promise.all(waits).catch(() => undefined);
-    expect(w._signals().failed).toBeTruthy();
-    fail = false;
-    w.count({ tool: "check_mcp", outcome: "ok", ms: 1 }, "script");
-    w.flush({ FEEDBACK: flaky } as never, ctx, true);
+});
+
+describe("usage store", () => {
+  afterEach(() => { _resetWrites(); vi.useRealTimers(); });
+  const D = (s: string) => Date.parse(s + "T12:00:00Z");
+  const net = async (n: string) => netOf(SECRET, n, "script");
+  it("files a call under the day it arrived, also when it is written after midnight", async () => {
+    const db = sqlite();
+    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2031-03-04T23:59:59.900Z"));
+    const w = await import("../src/worker.js"), waits: Promise<unknown>[] = [];
+    const slow = { ...db, batch: async (s: Stmt[]) => { vi.setSystemTime(new Date("2031-03-05T00:00:01Z")); return db.batch(s); } };
+    await w.handle(new Request("https://w.example/check?target=io.github.nobody/a", { headers: { "user-agent": "curl/8", "cf-connecting-ip": "198.51.100.7" } }), { OUTCOMES: slow, OUTCOME_SOURCE_SECRET: SECRET } as never, { waitUntil: (p) => waits.push(p) });
     await Promise.all(waits);
-    const sig = [...FEEDBACK.d.keys()].filter((k) => k.startsWith("sig:"));
-    expect(sig).toHaveLength(1);
-    const b = JSON.parse(FEEDBACK.d.get(sig[0])!);
-    expect(Object.values(b.counts)).toEqual([2]);
-    expect(b.write_fail).toBe(1); // the page can say a write had to be repeated
-    expect(w._signals().failed).toBeUndefined();
+    expect(rows(db, "SELECT day FROM usage")).toEqual([{ day: "2031-03-04" }]);
+    expect(rows(db, "SELECT day FROM usage_nets")).toEqual([{ day: "2031-03-04" }]);
+  });
+  it("adds each call once, in one step with its network", async () => {
+    const db = sqlite(), n = await net("198.51.100.0/24");
+    await Promise.all(Array.from({ length: 50 }, () => record(db, "2031-03-04", "script", "check_mcp", "ok", n)));
+    expect(rows(db, "SELECT n FROM usage")).toEqual([{ n: 50 }]);
+    expect(rows(db, "SELECT count(*) AS c FROM usage_nets")).toEqual([{ c: 1 }]);
+  });
+  it("stops writing after the daily limit of one isolate, and starts again the next day", async () => {
+    const db = sqlite();
+    for (let i = 0; i < WRITE_MAX + 5; i++) await record(db, "2031-03-04", "bot", "check_mcp", "ok", null);
+    await record(db, "2031-03-05", "bot", "check_mcp", "ok", null);
+    expect(rows(db, "SELECT day, n FROM usage ORDER BY day")).toEqual([{ day: "2031-03-04", n: WRITE_MAX }, { day: "2031-03-05", n: 1 }]);
+  });
+  const seed = async (db: ReturnType<typeof sqlite>, day: string, ...ips: string[]) => {
+    await record(db, day, "bot", "check_mcp", "ok", null);
+    for (const ip of ips) await record(db, day, "script", "check_mcp", "ok", await net(ip));
+  };
+  it("works out each finished day once, with the networks that came back within 7 days", async () => {
+    const db = sqlite();
+    await seed(db, "2031-03-01", "a"); await seed(db, "2031-03-05", "a", "b"); await seed(db, "2031-03-08", "a", "b", "c");
+    await rollup(db, D("2031-03-09"));
+    const days = rows(db, "SELECT day, networks, back, partial FROM usage_days ORDER BY day");
+    expect(days.find((d) => d.day === "2031-03-05")).toEqual({ day: "2031-03-05", networks: 2, back: 1, partial: 1 }); // 7 days before reach past the first day
+    expect(days.find((d) => d.day === "2031-03-08")).toEqual({ day: "2031-03-08", networks: 3, back: 2, partial: 0 });
+    expect(days.some((d) => d.day === "2031-03-09")).toBe(false); // today is not finished
+    expect(days.some((d) => d.day < "2031-03-02")).toBe(false); // past the last week: never worked out from what is left
+    await seed(db, "2031-03-08", "d"); // a late call
+    await rollup(db, D("2031-03-09"));
+    expect(rows(db, "SELECT networks FROM usage_days WHERE day = '2031-03-08'")).toEqual([{ networks: 3 }]); // never rewritten
+  });
+  it("deletes a day's network hashes once the day is 8 days old, even when working out a day fails", async () => {
+    const db = sqlite();
+    for (const d of ["2031-03-01", "2031-03-02", "2031-03-03"]) await seed(db, d, "a");
+    await rollup(db, D(`2031-03-${String(1 + KEEP_DAYS).padStart(2, "0")}`));
+    expect(rows(db, "SELECT DISTINCT day FROM usage_nets ORDER BY day")).toEqual([{ day: "2031-03-02" }, { day: "2031-03-03" }]);
+    const broken = { ...db, prepare: (sql: string) => (sql.startsWith("SELECT count(DISTINCT") ? { bind: () => { throw new Error("x"); } } as never : db.prepare(sql)) };
+    await expect(rollup(broken, D("2031-03-10"))).rejects.toThrow();
+    expect(rows(db, "SELECT DISTINCT day FROM usage_nets")).toEqual([{ day: "2031-03-03" }]);
+    expect(rows(db, "SELECT count(*) AS c FROM usage")).toEqual([{ c: 6 }]); // counts stay
+  });
+  it("a day with a network that could not be hashed, or a key change in its week, is incomplete", async () => {
+    const db = sqlite();
+    await seed(db, "2031-03-01", "a");
+    for (let d = 2; d <= 8; d++) await seed(db, `2031-03-0${d}`, "a");
+    await record(db, "2031-03-08", "script", "check_mcp", "ok", "gap");
+    await record(db, "2031-03-07", "script", "check_mcp", "ok", await netOf("t".repeat(40), "a", "script"));
+    await rollup(db, D("2031-03-09"));
+    expect(rows(db, "SELECT partial FROM usage_days WHERE day = '2031-03-08'")).toEqual([{ partial: 1 }]);
   });
 });
 
 describe("private page", () => {
+  afterEach(() => { vi.useRealTimers(); });
+  const noFetch = async () => { throw new Error("offline"); };
   it("opens only with the configured key", async () => {
     expect(await allowed({ STATS_KEY_SHA256: HASH }, KEY)).toBe(true);
     expect(await allowed({ STATS_KEY_SHA256: HASH.toUpperCase() }, KEY)).toBe(true);
@@ -221,63 +226,87 @@ describe("private page", () => {
     expect(await allowed({}, KEY)).toBe(false);
     expect(await allowed({ STATS_KEY_SHA256: "" }, "")).toBe(false);
     expect(await allowed({ STATS_KEY_SHA256: createHash("sha256").update("short").digest("hex") }, "short")).toBe(false); // too short to be a key
+    vi.stubGlobal("fetch", noFetch);
     const w = await import("../src/worker.js");
-    const env = { FEEDBACK: memStore(), STATS_KEY_SHA256: HASH };
+    const env = { OUTCOMES: sqlite(), STATS_KEY_SHA256: HASH };
     expect((await w.handle(new Request(`https://w.example/stats/${KEY}`), env as never)).status).toBe(200);
     for (const p of ["/stats/wrong-key-wrong-key-wrong-key", "/stats/", `/stats/${KEY}%00`, "/stats/%E0%A4%A"]) {
       const r = await w.handle(new Request("https://w.example" + p), env as never);
       expect(r.status).toBe(404);
       expect(await r.text()).not.toMatch(/使用情况|How Synthfide is used/);
     }
+    vi.stubGlobal("fetch", fixtures);
   });
+  it("reads the numbers from the database, by calendar day", async () => {
+    const db = sqlite(), n = await netOf(SECRET, "a", "agent:claude");
+    await record(db, "2026-12-18", "agent:claude", "check_mcp", "ok", n);
+    await record(db, "2026-12-18", "agent:claude", "check_mcp", "not_found", n);
+    await record(db, "2026-12-18", "agent:cursor", "mcp_initialize", "ok", null);
+    await record(db, "2026-12-18", "bot", "check_mcp", "ok", null);
+    await record(db, "2026-12-11", "script", "check_mcp", "ok", null); // 8 days before today: not in the last 7 days
+    db.raw.exec("INSERT INTO usage_days VALUES ('2026-12-18', 17, 5, 0, 'x')");
+    db.raw.exec("INSERT INTO outcomes (ticket_id, subject, source, outcome, evidence, created) VALUES ('t', 's', 'x', 'worked', 'e', '2026-12-18T05:00:00Z')");
+    const b = await board(db, Date.parse("2026-12-19T06:00:00Z"), async (u) => (u.includes("npmjs") ? { downloads: 42 } : { stargazers_count: 7 }));
+    expect(b.days[0]).toMatchObject({ day: "2026-12-18", uses: 2, found: 1, looked: 2, connects: 1, networks: 17, returning: 5, partial: false, reports: 1,
+      agents: { claude: 2 }, connect_agents: { cursor: 1 }, by_kind: { agent: 2, bot: 1 } });
+    expect(b.days[1]).toEqual({ day: "2026-12-17", missing: true });
+    expect(b.days[7]).toMatchObject({ day: "2026-12-11", uses: 1 });
+    expect(b).toMatchObject({ npm_week: 42, github_stars: 7, claimed: 0, early_held: 0, reports: true });
+    const t = render(b, true, KEY);
+    expect(t).toContain("2026-12-12 到 2026-12-18");
+    expect(t).not.toContain("（7 天中有 1 天有数据）".replace("1", "2")); // the 11th is outside the week
+  });
+  it("leaves out what cannot be read, never shows it as zero", async () => {
+    const db = sqlite(); db.down = true;
+    const b = await board(db, Date.parse("2026-12-19T06:00:00Z"), noFetch);
+    expect(b.reports).toBeUndefined();
+    expect(b.npm_week).toBeUndefined();
+    expect(b.claimed).toBeUndefined();
+    expect(b.days.every((r) => r.missing)).toBe(true);
+  });
+  const page = (days: Row[], extra: Partial<Board> = {}): Board => {
+    const all: Row[] = [];
+    for (let i = 1; i <= 30; i++) { const day = new Date(Date.parse("2026-12-19") - i * 86400_000).toISOString().slice(0, 10); all.push(days.find((d) => d.day === day) ?? { day, missing: true }); }
+    return { today: "2026-12-19", days: all, ...extra };
+  };
   it("shows the numbers in Chinese or English, never caches, never indexes", async () => {
-    const FEEDBACK = memStore();
-    await FEEDBACK.put("dash", JSON.stringify({ updated: "2026-12-19T01:00:00Z", npm_week: 42, claimed: 3, early_held: 3, reports_by_day: { "2026-12-18": 2 },
-      days: [{ day: "2026-12-18", uses: 120, by_kind: { agent: 70, script: 50, bot: 900 }, agents: { claude: 60, cursor: 10 }, connects: 12, found: 90, looked: 100, networks: 17, returning: 5 },
-        { day: "2026-12-17", missing: true }] }));
-    vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(new Date("2026-12-19T06:00:00Z"));
-    const zh = await dashboard({ FEEDBACK, STATS_KEY_SHA256: HASH }, KEY, null);
-    vi.useRealTimers();
+    vi.stubGlobal("fetch", noFetch);
+    const zh = await dashboard({ OUTCOMES: sqlite(), STATS_KEY_SHA256: HASH }, KEY, null);
     expect(zh.headers.get("cache-control")).toBe("no-store");
     expect(zh.headers.get("x-robots-tag")).toContain("noindex");
-    const t = await zh.text();
+    vi.stubGlobal("fetch", fixtures);
+    const b = page([{ day: "2026-12-18", uses: 120, by_kind: { agent: 70, script: 50, bot: 900 }, agents: { claude: 60, cursor: 10 }, connects: 12, found: 90, looked: 100, networks: 17, returning: 5, reports: 2 }],
+      { npm_week: 42, claimed: 3, early_held: 3, reports: true });
+    const t = render(b, true, KEY);
     for (const s of ["昨天真实使用", "120", "90%", "17", "爬虫和目录网站的自动检查", "Claude", "没有数据", "42", "3 / 500"]) expect(t).toContain(s);
-    const en = await (await dashboard({ FEEDBACK, STATS_KEY_SHA256: HASH }, KEY, "en")).text();
+    const en = render(b, false, KEY);
     expect(en).toContain("Real uses yesterday");
     expect(en).not.toContain("昨天真实使用");
   });
   it("shows names from the data as text, never as markup", () => {
-    const t = render({ days: [{ day: "2026-12-18", uses: 1, agents: { "<img src=x onerror=alert(1)>": 1 }, by_kind: { "<b>x</b>": 1 } }] }, true, KEY);
+    const t = render(page([{ day: "2026-12-18", uses: 1, agents: { "<img src=x onerror=alert(1)>": 1 }, by_kind: { "<b>x</b>": 1 } }]), true, KEY);
     expect(t).not.toContain("<img");
     expect(t).not.toContain("<b>x");
   });
-  const NOW = Date.parse("2026-12-19T06:00:00Z");
-  it("an update that did not run never shows an older day as yesterday", () => {
-    const t = render({ days: [{ day: "2026-12-17", uses: 120, networks: 10, returning: 4, found: 1, looked: 1 }] }, true, KEY, NOW);
-    const tiles = t.slice(0, t.indexOf("近 7 天谁在用"));
-    expect(tiles).toContain("每日更新从 2026-12-17 之后没有运行");
-    expect(tiles).toContain("没有数据");
-    expect(tiles).not.toContain(">120<");
-  });
   it("yesterday without data says so, and never shows an older day as yesterday", () => {
-    const t = render({ days: [{ day: "2026-12-18", missing: true }, { day: "2026-12-17", uses: 120, networks: 10, returning: 4, found: 1, looked: 1 }] }, true, KEY, NOW);
+    const t = render(page([{ day: "2026-12-17", uses: 120, networks: 10, returning: 4, found: 1, looked: 1 }]), true, KEY);
     const tiles = t.slice(0, t.indexOf("近 7 天谁在用"));
     expect(tiles).toContain("没有数据");
     expect(tiles).not.toContain("120");
     expect(t).toContain("（7 天中有 1 天有数据）");
   });
   it("shows the share that came back, and an unknown as unknown", () => {
-    const t = render({ days: [{ day: "2026-12-18", uses: 5, networks: 20, returning: 5, networks_partial: true, returning_partial: true }] }, true, KEY, NOW);
+    const t = render(page([{ day: "2026-12-18", uses: 5, networks: 20, returning: 5, partial: true }]), true, KEY);
     expect(t).toContain("25%");
     expect(t).toContain("（不完整）");
     const tiles = t.slice(0, t.indexOf("近 7 天谁在用"));
     expect(tiles).toMatch(/<div class="v">—<\/div><div class="l">近 7 天使用回报/); // reports that could not be read are not 0
-    const n = render({ days: [{ day: "2026-12-18", uses: 5, networks: null, returning: null }], reports_by_day: {} }, true, KEY, NOW);
-    expect(n).toMatch(/<div class="v">—<\/div><div class="l">昨天在用的网络/);
+    const n = render(page([{ day: "2026-12-18", uses: 5 }], { reports: true }), true, KEY);
+    expect(n).toMatch(/<div class="v">—<\/div><div class="l">昨天在用的网络/); // not worked out yet
     expect(n).toMatch(/<div class="v">0<\/div><div class="l">近 7 天使用回报/);
   });
   it("says plainly when there is nothing yet", () => {
-    expect(render({}, true, KEY)).toContain("还没有数字");
+    expect(render(page([]), true, KEY)).toContain("还没有数字");
   });
 });
 
@@ -294,5 +323,30 @@ describe("rules", () => {
       expect((CLASSES as readonly string[]).includes(c) || names.has(c)).toBe(true);
       expect(c).not.toContain("|"); // a label never breaks the count key
     }
+  });
+  it("our own calls to the endpoint from the workflows name themselves, so they are never counted as real use", async () => {
+    const { readdirSync } = await import("node:fs");
+    const dir = new URL("../../.github/workflows/", import.meta.url);
+    for (const f of readdirSync(dir)) {
+      const text = readFileSync(new URL(f, dir), "utf8");
+      if (!text.includes("mcp.synthfide.com") && !text.includes("workers.dev")) continue;
+      for (const line of text.split("\n")) {
+        if (/\bcurl\b/.test(line) && (line.includes("$URL") || line.includes("mcp.synthfide.com")) && !line.includes("-A synthfide") && !line.trim().startsWith("get "))
+          throw new Error(`${f}: a call to the endpoint without a synthfide User-Agent: ${line.trim()}`);
+      }
+    }
+  });
+});
+
+describe("hourly run", () => {
+  it("the usage run has its own schedule, and the schedule is in the deploy settings", async () => {
+    const w = await import("../src/worker.js");
+    expect(readFileSync(new URL("../worker/wrangler.toml", import.meta.url), "utf8")).toContain(`"${w.USAGE_CRON}"`);
+    const db = sqlite();
+    await record(db, "2001-01-01", "script", "check_mcp", "ok", await netOf(SECRET, "a", "script"));
+    await w.scheduled({ OUTCOMES: db } as never, "23 * * * *");
+    expect(rows(db, "SELECT count(*) AS c FROM usage_nets")).toEqual([{ c: 1 }]);
+    await w.scheduled({ OUTCOMES: db } as never, w.USAGE_CRON);
+    expect(rows(db, "SELECT count(*) AS c FROM usage_nets")).toEqual([{ c: 0 }]);
   });
 });

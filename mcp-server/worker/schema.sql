@@ -106,3 +106,14 @@ CREATE INDEX IF NOT EXISTS delegation_events_pair ON delegation_events (principa
 CREATE TABLE IF NOT EXISTS delegation_seen (principal TEXT NOT NULL, day TEXT NOT NULL, seen_at TEXT NOT NULL, digest TEXT NOT NULL, PRIMARY KEY (principal, day));
 -- reads and event rows a day, by kind (fetch: any read; new: a domain read for the first time; events: event rows)
 CREATE TABLE IF NOT EXISTS delegation_budget (day TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, kind));
+
+-- Private usage page (usage.ts, stats.ts). Calls per UTC day, kind of client, tool and outcome; no query text or address.
+CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, client TEXT NOT NULL, tool TEXT NOT NULL, outcome TEXT NOT NULL, n INTEGER NOT NULL,
+  PRIMARY KEY (day, client, tool, outcome));
+-- keyed hashes of the networks that made a counted call each day (kid: which key made them). The hourly run deletes a
+-- day's rows once the day is 8 days old.
+CREATE TABLE IF NOT EXISTS usage_nets (day TEXT NOT NULL, kid TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (day, kid, hash));
+-- counted calls whose network could not be hashed, per day
+CREATE TABLE IF NOT EXISTS usage_gaps (day TEXT PRIMARY KEY, nets INTEGER NOT NULL);
+-- a finished day's networks and returning networks, worked out once by the hourly run and never rewritten
+CREATE TABLE IF NOT EXISTS usage_days (day TEXT PRIMARY KEY, networks INTEGER NOT NULL, back INTEGER NOT NULL, partial INTEGER NOT NULL, at TEXT NOT NULL);
