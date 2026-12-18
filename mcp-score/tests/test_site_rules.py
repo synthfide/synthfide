@@ -219,3 +219,42 @@ class NoLearningNeeded(unittest.TestCase):
         block = js[js.index("/*rank:start*/"):js.index("/*rank:end*/")]
         for f in ("index.html", os.path.join("zh", "index.html")):
             self.assertIn(block, read(f))
+
+
+class PlainWordsForPeople(unittest.TestCase):
+    """What people read says what to do in everyday words; codes and technical names stay in data for agents."""
+    def test_nav_names_what_you_get(self):
+        for f in ("index.html", os.path.join("zh", "index.html"), "404.html"):
+            t = read(f)
+            nav = t[t.find('<nav'):t.find('</nav>')]
+            self.assertNotIn("Developers", nav, f)
+            self.assertNotIn("开发者接入", nav, f)
+            self.assertIn("mcp/use/", nav, f)
+
+    def test_claim_texts_skip_jargon(self):
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+        import build as BD
+        early = BD.early_page({"limit": 500, "remaining": 499, "full": False, "awarded_total": 1, "active_total": 1, "servers": []}, "../../")
+        for w in ("claim_server", "MCP Registry 中", "official MCP Registry when", "DNS"):
+            self.assertNotIn(w, early)
+        src = open(os.path.join(os.path.dirname(__file__), "..", "build.py"), encoding="utf-8").read()
+        sec = src[src.find('<section id="claim">'):src.find('</section>', src.find('<section id="claim">'))]
+        for w in ("DNS", "claim_server", "io.github", "TXT"):
+            self.assertNotIn(w, sec)
+
+    def test_use_page_puts_the_text_to_copy_first(self):
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+        import build as BD
+        t = BD.use_page("../../")
+        self.assertLess(t.find('data-copy-lang="use-prompt"'), t.find('<ol class="steps">'))
+        self.assertIn("use-prompt-zh-CN", t)
+
+    def test_agent_page_prompt_and_table_have_no_codes(self):
+        src = open(os.path.join(os.path.dirname(__file__), "..", "..", "agents", "agent_build.py"), encoding="utf-8").read()
+        prompts = src[src.find("AGENT_PROMPT_EN"):src.find("CLAIM_PROMPT_EN")]
+        for w in ("no_known_issue", "mismatch", "unknown)"):
+            self.assertNotIn(w, prompts)
+        self.assertNotIn('placeholder="example.com"', src)
+        self.assertNotIn('("unknown", "未知")', src)

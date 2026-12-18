@@ -22,3 +22,12 @@ html:not(.js) .pager{display:none}  /* 50 a page; the script pages through all o
 h1,.card,.card *,#alist td:first-child,#alist td:first-child a,.rules td{overflow-wrap:anywhere}
 /* phones: evidence is a sentence or a short list, so it reads on its own line under its label */
 @media(max-width:640px){.js .rules td.ev{display:block;text-align:left!important;max-width:none}.js .rules td.ev .tl{display:block;margin-bottom:4px}}
+
+.asearch{position:relative;flex-direction:column;align-items:stretch}
+.asug{position:absolute;left:0;right:0;top:100%;z-index:5;margin:6px 0 0;padding:6px;list-style:none;background:#fff;border:1px solid #DCE7FB;border-radius:14px;box-shadow:0 12px 32px #0B1A3A1F}
+.asug a{display:flex;justify-content:space-between;gap:12px;padding:9px 12px;border-radius:10px;color:var(--ink);text-decoration:none;min-width:0}
+.asug a:hover,.asug a:focus{background:#F1F5FD}.asug b{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.asug code{color:var(--mute);font-size:12.5px;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:45%}
+.asug .none{padding:9px 12px;color:var(--mute)}
+/* sections follow each other closely; no empty band between the prompt card and the list */
+main>section.mhero{padding-bottom:24px}

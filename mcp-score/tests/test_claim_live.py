@@ -37,6 +37,11 @@ const a = process.argv.slice(-2), url = a[0], cases = JSON.parse(a[1]);
       toclaim: !!document.querySelector(".srv .links .toclaim"),
       form: !!document.querySelector("#claimbox .btn"),
       box: document.querySelector("#claimbox").innerText,
+      band: !!document.querySelector(".srv .hrest #claim"),
+      inSide: !!document.querySelector("#side #claim"),
+      claims: document.querySelectorAll("#claim").length,
+      // empty space between the last check and the cards below it, at 1280 wide
+      gap: document.querySelector(".lower").getBoundingClientRect().top - document.querySelector("#checks").getBoundingClientRect().bottom,
     }));
     await p.close();
   }
@@ -136,18 +141,31 @@ class LiveClaim(unittest.TestCase):
         self.assertTrue(o["chip"])
         self.assertNotIn("早期认领", o["srv"])
 
-    def test_lost_claim_brings_back_the_claim_link(self):
+    def test_lost_claim_brings_back_the_claim_form(self):
         o = self.out["claim-lost"]
         self.assertFalse(o["mark"])
         self.assertFalse(o["chip"])
-        self.assertTrue(o["toclaim"])
         self.assertTrue(o["form"])
+
+    def test_no_jump_link_to_the_claim_card(self):
+        for cid, o in self.out.items():
+            self.assertFalse(o["toclaim"], cid)
+            self.assertEqual(o["claims"], 1, cid)
+
+    def test_unclaimed_card_sits_under_the_group_scores(self):
+        for cid in ("unclaimed-ineligible", "unclaimed-eligible", "result-for-another-server"):
+            self.assertTrue(self.out[cid]["band"], cid)
+            self.assertFalse(self.out[cid]["inSide"], cid)
+        self.assertTrue(self.out["place-lost"]["inSide"])
+
+    def test_no_empty_band_between_checks_and_lower_cards(self):
+        for cid, o in self.out.items():
+            self.assertLess(o["gap"], 60, cid)
 
     def test_verified_claim_wins_when_status_is_down(self):
         o = self.out["github-ok-status-down"]
         self.assertTrue(o["mark"])
         self.assertTrue(o["chip"])
-        self.assertFalse(o["toclaim"])
         self.assertFalse(o["form"])
         self.assertIn("早期认领第 3 号", o["box"])
 
@@ -161,7 +179,6 @@ class LiveClaim(unittest.TestCase):
         o = self.out["result-for-another-server"]
         self.assertFalse(o["mark"])
         self.assertFalse(o["chip"])
-        self.assertTrue(o["toclaim"])
         self.assertTrue(o["form"])
 
     def test_the_verified_result_decides_the_number(self):
