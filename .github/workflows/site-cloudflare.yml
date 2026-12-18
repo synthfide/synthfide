@@ -92,6 +92,13 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$art/zip" > /tmp/pages.zip
           mkdir -p /tmp/a _site && unzip -q /tmp/pages.zip -d /tmp/a && tar -xf /tmp/a/artifact.tar -C _site
           echo "$(find _site -type f | wc -l) files, $(du -sh _site | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Servers from other directories are not lost
+        if: steps.fresh.outputs.stale != 'true'
+        run: |
+          # the build has at least half the directory server pages each host serves now (mcp-score/sources.py), so
+          # a build that never went live can never lower the baseline; a host whose count cannot be read stops the
+          # deploy (a host that answers 404 has not published any yet)
+          for h in $HOSTS; do python mcp-score/sources.py check-pages _site "https://$h/mcp/directories.json" --strict; done
       - name: Preview DNS record
         if: steps.fresh.outputs.stale != 'true' && (contains(env.HOSTS, 'preview.synthfide.com'))
         continue-on-error: true  # the record can also be added by hand (DNS edit is not in every API token)

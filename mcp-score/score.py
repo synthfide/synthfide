@@ -23,10 +23,12 @@ BANNED = re.compile(r"\b(unsafe|insecure|untrusted|untrustworthy|abandoned|dead|
                     r"bad|poor|failed|fails|failure|warning|suspicious|fake|broken)\b|不安全|不可信|已废弃|废弃|失败|危险|风险高|"
                     r"可疑|虚假|骗|差劲|劣质", re.I)
 U = "unknown"
+LISTING = "com.synthfide/listing"  # _meta key of a server listed in another directory (sources.py)
 
 # id, group, points, English label, Chinese label, English tip, Chinese tip
 CHECKS = [
-    ("namespace", "identity", 10, "Publisher namespace verified by the MCP Registry", "发布命名空间已由 MCP Registry 验证", "", ""),
+    ("namespace", "identity", 10, "Publisher namespace verified by the MCP Registry", "发布命名空间已由 MCP Registry 验证",
+     "Publish this server to the official MCP Registry", "把这个服务器发布到官方 MCP Registry"),
     ("source_link", "identity", 5, "Source or homepage link listed", "已提供源码或主页链接",
      "Add repository.url (or websiteUrl for hosted servers) to server.json", "在 server.json 中填写 repository.url（远程服务可填 websiteUrl）"),
     ("ownership", "identity", 15, "Source ownership cross-checked", "源码归属已交叉核对",
@@ -92,7 +94,8 @@ def evaluate(entry, sig, now=None):
     now = now or datetime.now(timezone.utc)
     if sig and sig.get("entry_fp") and sig["entry_fp"] != entry_fingerprint(entry):
         sig = None  # the entry changed since the last scan: every check is pending until it is re-checked
-    s, meta = entry["server"], entry["_meta"].get("io.modelcontextprotocol.registry/official", {})
+    s, meta = entry["server"], (entry.get("_meta") or {}).get("io.modelcontextprotocol.registry/official", {})
+    listed = (entry.get("_meta") or {}).get(LISTING)  # listed in another directory, not in the Registry
     name = s["name"]
     ns = name.split("/")[0]
     gh = (sig or {}).get("github")
@@ -107,8 +110,12 @@ def evaluate(entry, sig, now=None):
         repo_url = f"https://github.com/{gh['owner']}/{gh['repo']}"
     st, ev = {}, {}
 
-    st["namespace"] = "pass"
-    ev["namespace"] = ns
+    if listed:
+        st["namespace"] = "miss"  # no Registry entry: the namespace has not been verified by anyone
+        ev["namespace"] = {"en": "Not yet published to the official MCP Registry", "zh": "尚未发布到官方 MCP Registry"}
+    else:
+        st["namespace"] = "pass"
+        ev["namespace"] = ns
 
     public = gh.get("public", True) if gh else None
     if repo_url and gh and public is False:
@@ -145,7 +152,11 @@ def evaluate(entry, sig, now=None):
         if any(h == domain or h.endswith("." + domain) for h in hosts if h):
             own = {"en": f"The endpoint is served from the namespace domain {domain}", "zh": f"服务地址位于命名空间域名 {domain} 下"}
     pending_own = readable and gh.get("declares") == U
-    if own:
+    if listed:
+        # the name was made from the repository itself, so there is no second identity to cross-check
+        own = None
+        st["ownership"] = "na"
+    elif own:
         st["ownership"] = "pass"
     elif not repo and not remotes and not s.get("websiteUrl"):
         st["ownership"] = "miss"
@@ -194,8 +205,8 @@ def evaluate(entry, sig, now=None):
         ev["license"] = lic_pkg or lf
     elif remote_only and not gh:
         st["license"] = "na"
-    elif sig is None or lf == U:
-        st["license"] = U
+    elif sig is None or lf == U or (listed and any(p.get("exists") == U for p in pkgs)):
+        st["license"] = U  # a package not read yet may still declare it
     else:
         st["license"] = "miss"
 
@@ -213,7 +224,7 @@ def evaluate(entry, sig, now=None):
             ev["versions"] = {"en": f"{gh.get('releases')} GitHub releases", "zh": f"{gh.get('releases')} 个 GitHub Release"}
     elif remote_only and not gh:
         st["versions"] = "na"
-    elif sig is None or cl == U or (gh and gh.get("releases") == U):
+    elif sig is None or cl == U or (gh and gh.get("releases") == U) or (listed and any(p.get("exists") == U for p in pkgs)):
         st["versions"] = U  # not yet known (changelog check or GitHub release count did not complete)
     else:
         st["versions"] = "miss"
@@ -236,7 +247,12 @@ def evaluate(entry, sig, now=None):
         st["security"] = U
 
     # distribution and version match
-    if s.get("packages"):
+    if listed:  # packages found through the repository (scan.detect_packages): each points back to it
+        ok = [p for p in checked_pkgs if p.get("exists")]
+        st["distribution"] = "pass" if ok else (U if sig is None or any(p.get("exists") == U for p in pkgs) else "miss")
+        ev["distribution"] = ", ".join(f"{p['type']}:{p['identifier']}" for p in ok) or None
+        st["version_match"] = "na"  # nothing declares a version
+    elif s.get("packages"):
         if not pkgs:
             st["distribution"] = st["version_match"] = U
         elif checked_pkgs and (any(p.get("exists") for p in checked_pkgs) or len(checked_pkgs) == len(pkgs)):
@@ -266,7 +282,7 @@ def evaluate(entry, sig, now=None):
         st["active"] = U  # listed as active, but whether the repository is archived is not known yet
     else:
         st["active"] = "pass"
-    ev["active"] = status
+    ev["active"] = status if not listed else ({"en": "Repository not archived", "zh": "仓库未归档"} if st["active"] == "pass" else None)
     dates = [_date(meta.get("updatedAt") or meta.get("publishedAt") or "")]
     dates += [_date(p.get("last_release") or "") for p in checked_pkgs]
     if gh and gh.get("pushed_at") not in (None, U):
@@ -278,6 +294,8 @@ def evaluate(entry, sig, now=None):
         ev["recent"] = last.date().isoformat()
         pts = 10 if days <= 183 else 7 if days <= 365 else 4 if days <= 730 else 2
         st["recent"] = "pass" if pts == 10 else ("partial:%d" % pts)
+        if pts < 10 and listed and any(p.get("exists") == U for p in pkgs):
+            st["recent"] = U  # a package not read yet may carry a newer release
     else:
         st["recent"] = U
 
@@ -307,24 +325,36 @@ def evaluate(entry, sig, now=None):
     for cid, grp, pts, en, zh, tip_en, tip_zh in CHECKS:
         v = st[cid]
         gain = pts if v == "miss" else (pts - int(v.split(":")[1]) if v.startswith("partial:") else 0)
+        if listed and cid in LISTED_TIPS:
+            tip_en, tip_zh = LISTED_TIPS[cid]
         if gain and tip_en and applicable:
             tips.append({"id": cid, "gain": round(100 * gain / applicable), "en": tip_en, "zh": tip_zh})
     tips.sort(key=lambda t: -t["gain"])
     return {
         "name": name, "title": s.get("title") or (name if name.split("/")[-1].lower() in ("mcp", "server", "mcp-server", "remote") else None), "description": s.get("description"), "version": s.get("version"),
         "websiteUrl": s.get("websiteUrl"), "repository": repo_url, "subfolder": (s.get("repository") or {}).get("subfolder"),
-        "kind": "remote" if remote_only else ("package" if s.get("packages") else "other"),
-        "packages": [{"type": p.get("registryType"), "id": p.get("identifier")} for p in s.get("packages") or []],
+        "kind": "remote" if remote_only else ("package" if s.get("packages") or (listed and any(p.get("exists") is True for p in pkgs)) else "other"),
+        "packages": [{"type": p.get("registryType"), "id": p.get("identifier")} for p in s.get("packages") or []]
+                    or [{"type": p.get("type"), "id": p.get("identifier")} for p in (pkgs if listed else []) if p.get("exists") is True],
+        "listed_in": [dict(x) for x in listed.get("sources") or []] if listed else None,
         "remotes": [r.get("url") for r in remotes],
         "status": st, "evidence": ev, "score": score if published else None, "raw_score": score,
         "coverage": round(coverage, 3), "pending": round(100 * (applicable - done) / applicable) if applicable else 0, "capped": capped, "passed": passed, "total": total, "tips": tips,
         "claim": False, "early_claim": False,
         "stars": gh.get("stars") if gh else None,
-        "registry_status": status, "published_at": meta.get("publishedAt"), "updated_at": meta.get("updatedAt"),
+        "registry_status": None if listed else status, "published_at": meta.get("publishedAt"), "updated_at": meta.get("updatedAt"),
         "checked_at": (sig or {}).get("checked_at"), "rules": RULES_VERSION,
         "pending_checks": [c[0] for c in CHECKS if st.get(c[0]) == U],
         "pending_note": None if published else PENDING_NOTE,
     }
+
+
+# Tips that read differently for a server listed in another directory, which has no server.json yet.
+LISTED_TIPS = {
+    "distribution": ("Publish the package to npm or PyPI with its repository field set to this repository",
+                     "把包发布到 npm 或 PyPI，并在包信息的 repository 字段填写这个仓库"),
+    "source_link": ("Keep the repository public", "保持仓库公开"),
+}
 
 
 # Shown (pages, JSON, MCP tools) while a score is not published yet.

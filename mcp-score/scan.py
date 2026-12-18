@@ -538,6 +538,95 @@ def site_signals(s):
     return out
 
 
+# ---------------------------------------------------------------- servers from other directories
+LISTING = "com.synthfide/listing"  # same key as sources.LISTING
+EXT_NEW_PER_DAY = 4000
+
+
+def _points_back(repo_field, owner, repo):
+    """True when a package's own metadata names exactly this GitHub repository: an address whose host is
+    github.com itself (git+https, ssh, git@github.com:owner/repo or github:owner/repo), never a page elsewhere
+    that merely contains "github.com/owner/repo" in its path."""
+    want = (owner.lower(), repo.lower())
+    field = str(repo_field or "").strip()
+    if any(ord(c) < 32 or ord(c) == 127 or c.isspace() for c in field):
+        return False  # one address only: browsers drop tabs and line breaks, and read "x/ /../../y" as y
+    for t in (field,):
+        t = t.strip("<>()\"'")
+        if t.startswith("git+"):
+            t = t[4:]
+        for pre in ("ssh://git@github.com:", "git@github.com:"):  # scp-style addresses
+            if t.startswith(pre):
+                t = "https://github.com/" + t[len(pre):]
+        if t.startswith("github:"):
+            t = "https://github.com/" + t[len("github:"):]
+        if "\\" in t or "%5c" in t.lower():
+            continue  # browsers read a backslash as "/", so ..\..\ climbs out of the repository too
+        try:
+            u = urllib.parse.urlparse(t)
+        except ValueError:
+            continue
+        if u.scheme not in ("https", "http", "git", "ssh") or (u.hostname or "").lower() not in ("github.com", "www.github.com"):
+            continue
+        parts = [x for x in u.path.split("/") if x]
+        if any(x in (".", "..") or "%2e" in x.lower() for x in parts):
+            continue  # a path that climbs out of the repository names another one
+        if len(parts) >= 2 and (parts[0].lower(), re.sub(r"\.git$", "", parts[1]).lower()) == want:
+            return True
+    return False
+
+
+def _pyproject_name(text):
+    """[project] name of a pyproject.toml, or None."""
+    try:
+        import tomllib
+        name = (tomllib.loads(text).get("project") or {}).get("name")
+        return name if isinstance(name, str) else None
+    except ImportError:  # Python 3.10
+        m = re.search(r'(?ms)^\[project\]\s*$(.*?)(?=^\[|\Z)', text)
+        n = re.search(r'(?m)^name\s*=\s*["\']([^"\']+)["\']', m.group(1)) if m else None
+        return n.group(1) if n else None
+    except Exception:
+        return None
+
+
+def detect_packages(owner, repo, npm=None, pypi=None):
+    """npm and PyPI packages named in the repository's root package.json and pyproject.toml whose own metadata
+    points back to this repository. Each is returned in the same shape as package_signals().
+    A check that could not complete (GitHub, npm or PyPI did not answer) is returned with exists UNKNOWN, so the
+    score shows it as pending and the next run reads it again: a network problem is never taken as "no package"."""
+    npm, pypi = npm or npm_signals, pypi or pypi_signals
+    tree = repo_tree(owner, repo)
+    if tree == UNKNOWN:
+        return [{"type": "repository", "identifier": None, "version": None, "exists": UNKNOWN}]
+    if not isinstance(tree, tuple):
+        return []
+    out = []
+
+    def found(kind, name, sig):
+        if sig.get("exists") == UNKNOWN:
+            out.append({"type": kind, "identifier": name, "version": None, "exists": UNKNOWN})
+        elif sig.get("exists") is True and _points_back(sig.get("repository"), owner, repo):
+            out.append(dict({"type": kind, "identifier": name, "version": None}, **sig))
+
+    if "package.json" in tree[1]:
+        d = get_json(raw(owner, repo, "package.json"), limit=500_000)
+        if d == UNKNOWN:
+            out.append({"type": "npm", "identifier": None, "version": None, "exists": UNKNOWN})
+        name = d.get("name") if isinstance(d, dict) and not d.get("private") else None
+        if isinstance(name, str) and re.fullmatch(r"(@[a-z0-9][\w.-]*/)?[a-z0-9][\w.-]*", name):
+            found("npm", name, npm(name, None))
+    if "pyproject.toml" in tree[1]:
+        st, body = http(raw(owner, repo, "pyproject.toml"), limit=200_000)
+        if st == 200:
+            name = _pyproject_name(body.decode("utf-8", "ignore"))
+            if name and re.fullmatch(r"[A-Za-z0-9._-]+", name):
+                found("pypi", name, pypi(name, None))
+        elif st != 404:
+            out.append({"type": "pypi", "identifier": None, "version": None, "exists": UNKNOWN})
+    return out
+
+
 # ---------------------------------------------------------------- driver
 def server_signals(entry, use_api):
     s = entry["server"]
@@ -564,10 +653,13 @@ def server_signals(entry, use_api):
                 g = None
         if g:
             sig["github"] = g
+    if sig.get("github") and LISTING in (entry.get("_meta") or {}):
+        # listed in another directory, with no server.json: the package counts only when it points back to this repository
+        sig["packages"] = detect_packages(sig["github"]["owner"], sig["github"]["repo"])
     if (not s.get("packages") and s.get("remotes")) or (not sig.get("github") and s.get("websiteUrl")):
         sig["site"] = site_signals(s)
     ns = s["name"].split("/")[0]
-    if not ns.startswith("io.github.") and "." in ns:
+    if not ns.startswith("io.github.") and "." in ns and LISTING not in (entry.get("_meta") or {}):
         domain = ".".join(reversed(ns.split(".")))
         url = f"https://{domain}/.well-known/synthfide.json"
         doc = get_json(url, limit=20_000)
@@ -671,7 +763,10 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
         reg = [e for e in reg if e["server"]["name"] in names]
     old = json.load(open(out)) if os.path.exists(out) else {}
     live = {e["server"]["name"] for e in json.load(open(reg_path))}
-    old = {k: v for k, v in old.items() if k in live}  # drop servers removed from the Registry
+    day0 = time.strftime("%Y-%m-%d", time.gmtime())
+    # drop servers no longer listed; a directory server first checked today is kept until tomorrow, so the daily
+    # limit on new directory servers still counts it after it leaves its directory
+    old = {k: v for k, v in old.items() if k in live or (v.get("first_checked") or "")[:10] == day0}
     cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - max_age_days * 86400))
     claim_cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 20 * 3600))
     retry_cutoff = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 6 * 3600))
@@ -683,13 +778,19 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
     now_s = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
     def prio(e):
+        p = _prio(e)
+        if p is not None and LISTING in (e.get("_meta") or {}):
+            return (10 + p[0], p[1])  # servers from other directories: after all of the Registry's own work
+        return p
+
+    def _prio(e):
         n = e["server"]["name"]
         if n not in old:  # new servers: the ones our own pages name first, then those with a source to read
             s = e["server"]
             return (0, "0" if n in FIRST else "1" if parse_github((s.get("repository") or {}).get("url")) else
                     "2" if s.get("remotes") else "3")
         c = old[n].get("checked_at", "")
-        upd = e["_meta"].get("io.modelcontextprotocol.registry/official", {}).get("updatedAt", "")
+        upd = (e.get("_meta") or {}).get("io.modelcontextprotocol.registry/official", {}).get("updatedAt", "")
         if refresh or upd > c or old[n].get("entry_fp") != S.entry_fingerprint(e):
             return (1, c)
         if _incomplete(old[n]) and c < retry_cutoff:
@@ -701,8 +802,18 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
             return (2, c)
         return (3, c) if _bucket(n) == today and c < claim_cutoff else None
 
+    by_name = {e["server"]["name"]: e for e in reg}
     ranked = [(p, i, e) for i, (p, e) in enumerate((prio(e), e) for e in reg) if p is not None]
     todo = [e for p, i, e in sorted(ranked, key=lambda t: (t[0], t[1]))]
+    # servers new from other directories: at most EXT_NEW_PER_DAY a day (counted from the first_checked dates kept
+    # in the signals, so a second run on the same day adds no more); the rest follow on the next days
+    day = now_s[:10]
+    room = max(0, EXT_NEW_PER_DAY - sum(1 for v in old.values() if (v.get("first_checked") or "")[:10] == day))
+    new_ext = [e for e in todo if e["server"]["name"] not in old and LISTING in (e.get("_meta") or {})]
+    if len(new_ext) > room:
+        later = {id(e) for e in new_ext[room:]}
+        todo = [e for e in todo if id(e) not in later]
+        print("new servers from other directories:", len(new_ext), "- today's room:", room, flush=True)
     print("to scan:", len(todo), flush=True)
     start, done = time.time(), 0
     last_save = start
@@ -727,6 +838,8 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
                     for k in META + ("repo_missing", "meta_at"):  # keep last run's metadata until github_meta refreshes it
                         if g.get(k) == UNKNOWN and k in prev:
                             g[k] = prev[k]
+                if LISTING in (by_name[sig["name"]].get("_meta") or {}):
+                    sig["first_checked"] = (old.get(sig["name"]) or {}).get("first_checked") or sig["checked_at"]
                 old[sig["name"]] = sig
                 done += 1
             if time.time() - last_save > 300:  # checkpoint every 5 minutes, not after every batch

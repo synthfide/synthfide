@@ -283,16 +283,18 @@ def main(ledger_path, reg_path, sig_path, psl_path=None):
     active = {n for n, s in status.items() if s == "active"}
     signals = json.load(open(sig_path))
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    registry = {e["server"]["name"] for e in reg if "com.synthfide/listing" not in (e.get("_meta") or {})}
     snap_path = os.path.join(os.path.dirname(ledger_path) or ".", "early-snapshot.json")
     if not os.path.exists(snap_path):  # first run after launch: freeze who is eligible
-        json.dump({"taken_at": now, "names": sorted(active)}, open(snap_path, "w"))  # active entries at launch
+        json.dump({"taken_at": now, "names": sorted(active & registry)}, open(snap_path, "w"))  # active Registry entries at launch
     eligible = json.load(open(snap_path))
     psl = load_psl(psl_path) if psl_path and os.path.exists(psl_path) else None
     # Settle places only when this run's claim checks are complete enough: at most 5% of the scanned
     # servers may have an unreadable claim file (network trouble), and at least one check must have run.
     # Only this run's checks count (signals checked in the last RUN_HOURS), never older cached results.
     since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - RUN_HOURS * 3600))
-    checked = [check(n, signals[n])[0] for n in names if n in signals and (signals[n].get("checked_at") or "") >= since]
+    # Registry servers only: servers from other directories can never hold a place, so they must not dilute the rate
+    checked = [check(n, signals[n])[0] for n in names if n in registry and n in signals and (signals[n].get("checked_at") or "") >= since]
     # Places are settled only by the full daily run (MCP_OFFICIAL=1), never by a short run after a push.
     settle = os.environ.get("MCP_OFFICIAL") == "1" and bool(checked) and sum(1 for s in checked if s == "unknown") <= 0.05 * len(checked)
     update(ledger, names, signals, now, eligible, active, psl, settle)
