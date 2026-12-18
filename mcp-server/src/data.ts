@@ -28,7 +28,7 @@ export interface Tip { id?: string; gain: number; en: string; zh: string }
 export interface Report {
   name: string; title?: string; score: number | null; tier?: string | null; passed?: number; total?: number; pending?: number;
   coverage?: number; percentile?: number | null; weekly_change?: number | null; status?: Record<string, string>;
-  evidence?: Record<string, unknown>; tips?: Tip[]; card?: { en: string; zh: string }; claim?: boolean; early_claim?: boolean;
+  evidence?: Record<string, unknown>; tips?: Tip[]; card?: { en: string; zh: string }; claim?: boolean; early_claim?: boolean; early_no?: number | null; summary?: { en: string; zh: string };
   checked_at?: string; rules?: string;
   /** Usage reports of the last 30 days, once enough independent networks have reported (mcp-score/outcomes.py); null until then. */
   usage_30d?: Record<string, unknown> | null;
@@ -107,7 +107,6 @@ export class ScoreClient {
   }
 
   page(name: string) { return `${this.base}/s/${namePath(name)}/`; }
-  badge(name: string) { return `[![Synthfide MCP Transparency Score](${this.base}/badge/${namePath(name)}.svg)](${this.page(name)})`; }
 
   /** A card URL is used (downloaded, linked or returned) only if it is on the same site as the score data. */
   cardUrl(url: unknown): string | undefined {

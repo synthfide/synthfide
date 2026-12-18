@@ -298,8 +298,9 @@ class Copy(unittest.TestCase):
     def test_card_is_bilingual_and_escapes(self):
         T = lambda en, zh: f'<span lang="en">{en}</span><span lang="zh">{zh}</span>'  # noqa: E731
         empty = O.card_html(None, T, escape)
-        self.assertIn("report_outcome", empty)
-        self.assertIn("回报还不够", empty)
+        # people read the page; tool names stay in the tool descriptions agents read
+        self.assertNotIn("report_outcome", empty)
+        self.assertIn("暂无足够样本", empty)
         full = O.card_html({"sources_at_least": 30, "mostly": "worked", "shares": {"worked": 0.8, "did_not_work": 0.2},
                             "problems": ["<b>"], "window": ["2026-11-18", DAY]}, T, escape)
         self.assertIn("80%", full)

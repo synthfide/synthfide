@@ -117,7 +117,9 @@ export async function claimRoutes(req: Request, env: ClaimEnv, path: string, url
   if (path === "/early") return json({ limit: EARLY_LIMIT, ...(await counts(d.db)), page: "https://synthfide.com/mcp/early/" });
   if (path === "/claim/status") {
     const name = url.searchParams.get("name") ?? "";
-    return NAME.test(name) ? json(await status(d.db, name)) : json({ error: "name must be a Registry server name" }, 400);
+    if (!NAME.test(name)) return json({ error: "name must be a Registry server name" }, 400);
+    // early_eligible lets the page invite a claim with the places left only where a place can still be won
+    return json({ ...(await status(d.db, name)), early_eligible: await eligible(env, name).catch(() => null) });
   }
   if (path === "/claim/result") { // the outcome of a GitHub sign-in, shown on the server's page (signed: never text from the address bar)
     const r = await unsign(d.secret, "result", url.searchParams.get("r"), Date.now());

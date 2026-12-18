@@ -129,11 +129,13 @@ describe("score card tool", () => {
     expect(r.structuredContent.checks.find((k: any) => k.id === "ownership").evidence).toContain("仓库所有者一致");
   });
 
-  it("gives the current claim file format and the badge markdown", async () => {
+  it("gives the current claim file format and no badge markdown", async () => {
     const { call } = await connect();
     const r = await call("get_mcp_transparency_score", { server: "io.github.EmeroAI/emero" });
     expect(r.structuredContent.claim).toContain('{"servers": ["io.github.EmeroAI/emero"]}');
-    expect(r.structuredContent.badge_markdown).toBe("[![Synthfide MCP Transparency Score](https://synthfide.com/mcp/badge/io.github.EmeroAI/emero.svg)](https://synthfide.com/mcp/s/io.github.EmeroAI/emero/)");
+    expect(r.structuredContent.claim).toContain("claim_server");
+    expect(r.structuredContent.badge_markdown).toBeUndefined(); // the page no longer offers a badge; old badge URLs keep working
+    expect(r.structuredContent.early_no).toBeNull();
   });
 
   it("answers unknown names with a clear error, not a crash", async () => {
