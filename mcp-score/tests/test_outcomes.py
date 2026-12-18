@@ -314,3 +314,25 @@ class Copy(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class UsagePrune(unittest.TestCase):
+    """The second clean-up of the private usage page's network hashes, on the real schema."""
+
+    def test_deletes_days_8_days_old_and_says_how_many_were_left(self):
+        import sqlite3
+        from datetime import datetime, timezone
+        con = sqlite3.connect(":memory:")
+        con.executescript(open(os.path.join(os.path.dirname(__file__), "..", "..", "mcp-server", "worker", "schema.sql"), encoding="utf-8").read())
+        con.executemany("INSERT INTO usage_nets VALUES (?, 'k', ?)", [("2031-03-01", "a"), ("2031-03-02", "b"), ("2031-03-03", "c")])
+
+        class DB:
+            def query(s, sql, *p):
+                cur = con.execute(sql, p)
+                cols = [c[0] for c in cur.description or []]
+                return [dict(zip(cols, r)) for r in cur.fetchall()]
+        now = datetime(2031, 3, 10, 6, tzinfo=timezone.utc)
+        self.assertEqual(O.usage_prune(DB(), now), 2)
+        self.assertEqual(con.execute("SELECT day FROM usage_nets").fetchall(), [("2031-03-03",)])
+        self.assertEqual(con.execute("SELECT v FROM usage_meta").fetchall(), [("2031-03-03",)])
+        self.assertEqual(O.usage_prune(DB(), now), 0)

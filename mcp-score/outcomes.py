@@ -241,6 +241,18 @@ def prune(db, now=None):
         db.query(f"DELETE FROM {t} WHERE {col} < ?1", start)
 
 
+def usage_prune(db, now=None):
+    """A second clean-up of the private usage page's network hashes, beside the endpoint's hourly one
+    (mcp-server/src/usage.ts purge): deletes every day's hashes once the day is 8 days old. Returns how many rows
+    were still there (0 when the hourly clean-up is on time)."""
+    today = (now or datetime.now(timezone.utc)).date()
+    cut = (today - timedelta(days=7)).isoformat()
+    n = int(db.query("SELECT count(*) AS n FROM usage_nets WHERE day < ?1", cut)[0]["n"])
+    db.query("DELETE FROM usage_nets WHERE day < ?1", cut)
+    db.query("INSERT INTO usage_meta (k, v) VALUES ('purged_before', ?1) ON CONFLICT(k) DO UPDATE SET v = max(v, excluded.v)", cut)
+    return n
+
+
 if __name__ == "__main__":
     a = sys.argv[1:]
     if a and a[0] == "verify":
@@ -255,5 +267,8 @@ if __name__ == "__main__":
             print(r["n"], r["subject"])
     elif a and a[0] == "prune":
         prune(D1(tok, acc))
+    elif a and a[0] == "usage-prune":
+        n = usage_prune(D1(tok, acc))
+        print(f"::warning::{n} network hashes were older than 8 days and were deleted now" if n else "network hashes: none older than 8 days")
     else:
         run(D1(tok, acc), a[0])

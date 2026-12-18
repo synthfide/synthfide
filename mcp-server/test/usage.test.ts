@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DB, Stmt } from "../src/claim.js";
 import { classify, clientInfoName, counted, sessionClient, sessionToken, visitor } from "../src/visits.js";
 import { allowed, dashboard, render } from "../src/stats.js";
-import { _lost, _reset, board, CHECK_EVERY, DAY_MAX, KEEP_DAYS, netOf, record, rollup, type Board, type Row } from "../src/usage.js";
+import { _lost, _reset, board, COST_MAX, KEEP_DAYS, netOf, record, ROWS_MAX, rollup, type Board, type Row } from "../src/usage.js";
 
 const SCHEMA = readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8");
 /** The endpoint's database, in memory (the same schema). `down` makes every statement fail. */
@@ -16,15 +16,15 @@ function sqlite(): DB & { raw: DatabaseSync; down: boolean } {
   raw.exec(SCHEMA);
   const db = { raw, down: false } as DB & { raw: DatabaseSync; down: boolean };
   const ok = () => { if (db.down) throw new Error("down"); };
-  const stmt = (sql: string, args: unknown[] = []): Stmt & { exec: () => void } => ({
+  const stmt = (sql: string, args: unknown[] = []): Stmt & { exec: () => unknown } => ({
     bind: (...v: unknown[]) => stmt(sql, v),
     first: async <T,>() => (ok(), (raw.prepare(sql).get(...(args as never[])) as T) ?? null),
     all: async <T,>() => (ok(), { results: raw.prepare(sql).all(...(args as never[])) as T[] }),
     run: async () => (ok(), { meta: { changes: Number(raw.prepare(sql).run(...(args as never[])).changes) } }),
-    exec: () => { raw.prepare(sql).run(...(args as never[])); },
+    exec: () => (/^\s*SELECT/i.test(sql) ? { results: raw.prepare(sql).all(...(args as never[])) } : (raw.prepare(sql).run(...(args as never[])), { results: [] })),
   });
   db.prepare = (sql) => stmt(sql);
-  db.batch = async (s: Stmt[]) => { ok(); raw.exec("BEGIN"); try { s.forEach((x) => (x as never as { exec: () => void }).exec()); raw.exec("COMMIT"); } catch (e) { raw.exec("ROLLBACK"); throw e; } return []; };
+  db.batch = async (s: Stmt[]) => { ok(); raw.exec("BEGIN"); try { const out = s.map((x) => (x as never as { exec: () => unknown }).exec()); raw.exec("COMMIT"); return out; } catch (e) { raw.exec("ROLLBACK"); throw e; } };
   return db;
 }
 const rows = (db: ReturnType<typeof sqlite>, sql: string) => db.raw.prepare(sql).all() as Record<string, unknown>[];
@@ -172,16 +172,64 @@ describe("usage store", () => {
     expect(rows(db, "SELECT n FROM usage")).toEqual([{ n: 50 }]);
     expect(rows(db, "SELECT count(*) AS c FROM usage_nets")).toEqual([{ c: 1 }]);
   });
-  it("stops writing once the day's total, from every isolate, reaches the limit; a late call never resets it", async () => {
-    const db = sqlite(), today = new Date().toISOString().slice(0, 10);
-    db.raw.exec(`INSERT INTO usage VALUES ('${today}', 'bot', 'x', 'ok', ${DAY_MAX - 3})`); // written by other isolates
-    for (let i = 0; i < CHECK_EVERY + 10; i++) await record(db, today, "bot", "check_mcp", "ok", null);
-    const n = () => (rows(db, `SELECT sum(n) AS n FROM usage WHERE day = '${today}'`)[0].n as number);
-    expect(n()).toBe(DAY_MAX - 3 + CHECK_EVERY); // checked again after CHECK_EVERY writes, then stopped
-    await record(db, "2001-01-01", "bot", "check_mcp", "ok", null); // a call from an older day: same budget, still full
-    await record(db, today, "bot", "check_mcp", "ok", null);
-    expect(n()).toBe(DAY_MAX - 3 + CHECK_EVERY);
-    expect(rows(db, "SELECT count(*) AS c FROM usage WHERE day = '2001-01-01'")).toEqual([{ c: 0 }]);
+  it("stops writing once the day's row budget, shared by every isolate, is used up; a late call counts on the day it is written", async () => {
+    const db = sqlite(), now = Date.parse("2031-03-05T00:00:30Z");
+    db.raw.exec(`INSERT INTO usage_budget VALUES ('2031-03-05', ${ROWS_MAX - 8})`); // written by other isolates
+    await record(db, "2031-03-05", "script", "check_mcp", "ok", await net("a"), now); // costs 6: fits
+    await record(db, "2031-03-04", "script", "check_mcp", "ok", await net("b"), now); // yesterday's call, written today: charged today, does not fit
+    await record(db, "2031-03-05", "bot", "check_mcp", "ok", null, now); // 3 more: does not fit
+    expect(rows(db, "SELECT day, n FROM usage")).toEqual([{ day: "2031-03-05", n: 1 }]);
+    expect(rows(db, "SELECT count(*) AS c FROM usage_nets")).toEqual([{ c: 1 }]);
+    expect(rows(db, "SELECT * FROM usage_budget")).toEqual([{ day: "2031-03-05", rows: ROWS_MAX - 2 }]);
+    const b = await board(db, Date.parse("2031-03-06T09:00:00Z"), async () => { throw new Error("offline"); });
+    expect(b.days[0]).toMatchObject({ day: "2031-03-05", full: true });
+    expect(render(b, true, KEY)).toContain("（达到记录上限）");
+    await rollup(db, Date.parse("2031-03-06T00:07:00Z"));
+    expect(rows(db, "SELECT partial FROM usage_days WHERE day = '2031-03-05'")).toEqual([{ partial: 1 }]); // a full day may be short
+    expect(COST_MAX).toBeGreaterThanOrEqual(3 + 3 + 3 * 2); // the most one call is charged, with two lost days to note
+  });
+  it("a lost write marks its day and the 7 days that count it, and only real use is noted as lost", async () => {
+    const db = sqlite();
+    for (const d of ["2031-03-09", "2031-03-10", "2031-03-16", "2031-03-17"]) await seed(db, d, "a");
+    await rollup(db, D("2031-03-18"));
+    db.down = true;
+    await record(db, "2031-03-09", "script", "check_mcp", "ok", await net("a"));
+    await record(db, "2031-03-09", "bot", "check_mcp", "ok", null); // not real use: not noted
+    await record(db, "2031-03-09", "script", "mcp_initialize", "ok", null); // a bare connection: not noted
+    expect(_lost()).toEqual({ "2031-03-09": 1 });
+    db.down = false;
+    await record(db, "2031-03-18", "bot", "check_mcp", "ok", null);
+    expect(rows(db, "SELECT day, partial FROM usage_days WHERE day >= '2031-03-11' ORDER BY day")).toEqual([
+      { day: "2031-03-11", partial: 1 }, { day: "2031-03-12", partial: 1 }, { day: "2031-03-13", partial: 1 }, { day: "2031-03-14", partial: 1 },
+      { day: "2031-03-15", partial: 1 }, { day: "2031-03-16", partial: 1 }, { day: "2031-03-17", partial: 0 }]); // the 17th's week starts on the 10th
+  });
+  it("a first day whose every write failed still shows, as unknown networks", async () => {
+    const db = sqlite();
+    db.down = true;
+    await record(db, "2031-03-08", "script", "check_mcp", "ok", await net("a"));
+    db.down = false;
+    await record(db, "2031-03-09", "bot", "check_mcp", "ok", null);
+    await rollup(db, D("2031-03-10"));
+    expect(rows(db, "SELECT day, networks, back, partial FROM usage_days ORDER BY day")).toEqual([
+      { day: "2031-03-08", networks: null, back: null, partial: 1 }, { day: "2031-03-09", networks: 0, back: 0, partial: 1 }]);
+    const b = await board(db, D("2031-03-10"), async () => { throw new Error("offline"); });
+    expect(b.first).toBe("2031-03-08");
+    expect(b.days[1]).toMatchObject({ day: "2031-03-08", missing: false, uses: 0, networks: null });
+  });
+  it("a gap on an earlier day does not make a later day's zero unknown", async () => {
+    const db = sqlite();
+    await record(db, "2031-03-07", "script", "check_mcp", "ok", "gap");
+    await record(db, "2031-03-08", "bot", "check_mcp", "ok", null);
+    await rollup(db, D("2031-03-09"));
+    expect(rows(db, "SELECT networks, partial FROM usage_days WHERE day = '2031-03-08'")).toEqual([{ networks: 0, partial: 1 }]);
+  });
+  it("never writes a hash for a day already cleaned up", async () => {
+    const db = sqlite();
+    await rollup(db, D("2031-03-20"));
+    await record(db, "2031-03-10", "script", "check_mcp", "ok", await net("a"), D("2031-03-20")); // before purged_before
+    await record(db, "2031-03-19", "script", "check_mcp", "ok", await net("a"), D("2031-03-20"));
+    expect(rows(db, "SELECT day FROM usage_nets")).toEqual([{ day: "2031-03-19" }]);
+    expect(rows(db, "SELECT count(*) AS c FROM usage")).toEqual([{ c: 2 }]); // the calls still count
   });
   it("a write that fails is noted with the next one that goes through, and marks its day incomplete", async () => {
     const db = sqlite(), n = await net("a");
@@ -313,7 +361,20 @@ describe("private page", () => {
     const t = render(b, true, KEY);
     expect(t).toContain("使用次数暂时读不到");
     expect(t).not.toContain("还没有数字");
-    expect(t).toMatch(/暂时读不到<\/td><td>1<\/td>/); // that day's reports still show
+    expect(t).toMatch(/暂时读不到<\/td>(<td>[^<]*<\/td>){4}<td>1<\/td><\/tr>/); // that day's reports still show
+  });
+  it("shows the worked-out networks also when the counts cannot be read", async () => {
+    const t = render(page([{ day: "2026-12-18", missing: true, networks: 100, returning: 20 }], { usage: false }), true, KEY);
+    expect(t).toMatch(/<div class="v">100<\/div><div class="l">昨天在用的网络/);
+    expect(t).toContain("20%");
+  });
+  it("warns an hour after midnight when old network hashes were not deleted", async () => {
+    const db = sqlite();
+    db.raw.exec("INSERT INTO usage_nets VALUES ('2031-03-02', 'k', 'h')");
+    const at = (iso: string) => board(db, Date.parse(iso), async () => { throw new Error("offline"); });
+    expect((await at("2031-03-10T00:30:00Z")).stale_hashes).toBeUndefined(); // the 00:07 run may still be going
+    expect((await at("2031-03-10T01:00:00Z")).stale_hashes).toBe("2031-03-02");
+    expect((await at("2031-03-09T23:00:00Z")).stale_hashes).toBeUndefined();
   });
   it("leaves out what cannot be read, never shows it as zero", async () => {
     const db = sqlite(); db.down = true;
@@ -402,7 +463,7 @@ describe("hourly run", () => {
     const w = await import("../src/worker.js");
     expect(readFileSync(new URL("../worker/wrangler.toml", import.meta.url), "utf8")).toContain(`"${w.USAGE_CRON}"`);
     const db = sqlite();
-    await record(db, "2001-01-01", "script", "check_mcp", "ok", await netOf(SECRET, "a", "script"));
+    db.raw.exec("INSERT INTO usage_nets VALUES ('2001-01-01', 'k', 'h')");
     await w.scheduled({ OUTCOMES: db } as never, "23 * * * *");
     expect(rows(db, "SELECT count(*) AS c FROM usage_nets")).toEqual([{ c: 1 }]);
     await w.scheduled({ OUTCOMES: db } as never, w.USAGE_CRON);
