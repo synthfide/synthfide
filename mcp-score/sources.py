@@ -90,7 +90,10 @@ def parse_repo(url):
 
 # ---------------------------------------------------------------- mcp.so
 LOC = re.compile(r"<url>\s*<loc>([^<]+)</loc>(?:\s*<lastmod>([^<]+)</lastmod>)?", re.S)
-REPO_FIELD = re.compile(r'\\?"?repoUrl\\?"?\s*:\s*\\?"(https?://(?:www\.)?github\.com/[^"\\]+)\\?"')
+# repoUrl in the page's data: a JavaScript object (repoUrl:"..."), JSON ("repoUrl":"...") or JSON inside a string
+# (\"repoUrl\":\"...\"). The whole value up to its closing quote is kept, so an escaped quote inside it is never
+# taken for the end of the address (parse_repo then refuses the backslash).
+REPO_FIELD = re.compile(r'(\\?)"?repoUrl\\?"?\s*:\s*\\?"([^"]*)"')
 STOP = "stop"  # the site asked us to slow down or refused: stop for today
 
 
@@ -139,8 +142,20 @@ def mcpso_page(url, deadline=None):
         return {"gone": True}
     if st != 200:
         return None
-    m = REPO_FIELD.search(body.decode("utf-8", "ignore"))
-    return {"repo": m.group(1) if m else None}
+    return {"repo": repo_field(body.decode("utf-8", "ignore"))}
+
+
+def repo_field(text):
+    """The GitHub address in a page's repoUrl, whole, or None."""
+    m = REPO_FIELD.search(text)
+    if not m:
+        return None
+    v = m.group(2)
+    if m.group(1):  # inside a string, the closing quote is written \"
+        if not v.endswith("\\"):
+            return None
+        v = v[:-1]
+    return v if re.match(r"https?://(?:www\.)?github\.com/", v) and parse_repo(v) else None
 
 
 def _within(fn, arg, secs):
@@ -190,9 +205,10 @@ def fetch_mcpso(path, budget_s=3600, pause=1.0, sitemap=None, page=None, now=Non
         print("mcp.so: today's reading is done (time budget used or the site asked to slow down)", flush=True)
         return 0, None
     start = clock()
+    end = time.time() + left_s  # fixed once: no request of today's reading starts after it
     pages = dict(old.get("pages") or {})
-    secs = min(600, left_s)
-    sm = _within(sitemap, time.time() + secs, secs)
+    dl = min(end, time.time() + 600)
+    sm = _within(sitemap, dl, max(0, dl - time.time()))
     if sm == STOP:
         state.update(stopped=True, spent_s=state["spent_s"] + clock() - start)
         save(dict(old, attempted_at=stamp))
@@ -216,8 +232,8 @@ def fetch_mcpso(path, budget_s=3600, pause=1.0, sitemap=None, page=None, now=Non
         rest = left_s - (clock() - start)  # checked again after the pause, so no request starts past the budget
         if rest <= 0:
             break
-        secs = min(90, rest)
-        r = _within(lambda a: page(*a), (u, time.time() + secs), secs)
+        dl = min(end, time.time() + 90)
+        r = _within(lambda a: page(*a), (u, dl), max(0, dl - time.time()))
         if r is None and not _within.finished:
             # the request is still running in the background: stop for today rather than start a second one
             state["stopped"] = True
@@ -273,6 +289,17 @@ def parse_list(text):
     return out
 
 
+def _yaml_value(block, key):
+    """The whole scalar value of an indented `key:` line: quotes around it removed, a trailing # comment dropped."""
+    m = re.search(rf"(?m)^[ \t]+{key}:[ \t]*(.*)$", block)
+    if not m:
+        return None
+    v = m.group(1).strip()
+    if len(v) >= 2 and v[0] in "'\"" and v[-1] == v[0]:
+        return v[1:-1]
+    return re.sub(r"\s+#.*$", "", v) or None
+
+
 def parse_docker(tar_bytes):
     """[(GitHub address, server directory name)] from an archive of docker/mcp-registry. A server in a subfolder of
     its repository gets the address of that folder, so it is left out like any other monorepo package."""
@@ -287,11 +314,12 @@ def parse_docker(tar_bytes):
             src = re.search(r"(?m)^source:\s*\n((?:[ \t]+.*\n?)*)", y)
             if not src:
                 continue
-            proj = re.search(r"(?m)^[ \t]+project:\s*['\"]?(https://github\.com/[^\s'\"]+)", src.group(1))
-            sub = re.search(r"(?m)^[ \t]+directory:\s*['\"]?([^\s'\"]+)", src.group(1))
-            if proj:
-                url = proj.group(1).rstrip("/").removesuffix(".git")
-                out.append((url + ("/tree/HEAD/" + sub.group(1).strip("/") if sub and sub.group(1).strip("/") else ""), parts[2]))
+            proj, sub = _yaml_value(src.group(1), "project"), _yaml_value(src.group(1), "directory")
+            if proj and proj.startswith("https://github.com/") and parse_repo(proj):  # the whole value, never a prefix
+                url = proj.rstrip("/").removesuffix(".git")
+                if sub and (parse_repo(url + "/tree/HEAD/" + sub.strip("/")) is None):
+                    continue  # a folder that cannot be read as one plain path
+                out.append((url + ("/tree/HEAD/" + sub.strip("/") if sub and sub.strip("/") else ""), parts[2]))
     return out
 
 

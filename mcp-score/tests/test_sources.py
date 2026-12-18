@@ -320,6 +320,15 @@ class McpSo(unittest.TestCase):
                           page=lambda u, deadline: seen.append(deadline - time.time()) or {"repo": None},
                           sleep=lambda s: None, budget_s=3600, now="2026-12-18T00:00:00Z")
         self.assertTrue(0 < seen[0] <= 90, seen)
+        # every deadline is capped by the day's end, fixed when the reading starts
+        got = []
+        with tempfile.TemporaryDirectory() as d:
+            t0 = time.time()
+            X.fetch_mcpso(os.path.join(d, "m.json"), sitemap=lambda dl: got.append(dl) or {"https://mcp.so/servers/a": "1"},
+                          page=lambda u, dl: got.append(dl) or {"repo": None},
+                          sleep=lambda s: None, budget_s=2, now="2026-12-18T00:00:00Z")
+        self.assertEqual(len(got), 2)
+        self.assertTrue(all(dl <= t0 + 2 + 0.05 for dl in got), [dl - t0 for dl in got])
 
     def test_a_page_that_never_finishes_is_given_up(self):
         t = time.time()
@@ -329,9 +338,31 @@ class McpSo(unittest.TestCase):
 
     def test_repo_field_in_page_payload(self):
         body = 'x,iconUrl:"https://a/b.png",repoUrl:"https://github.com/kirtiapte/bitcoin-mcp-server",websiteUrl:""'
-        self.assertEqual(X.REPO_FIELD.search(body).group(1), "https://github.com/kirtiapte/bitcoin-mcp-server")
+        self.assertEqual(X.repo_field(body), "https://github.com/kirtiapte/bitcoin-mcp-server")
         body = '\\"repoUrl\\":\\"https://github.com/o/r\\"'
-        self.assertEqual(X.REPO_FIELD.search(body).group(1), "https://github.com/o/r")
+        self.assertEqual(X.repo_field(body), "https://github.com/o/r")
+        self.assertEqual(X.repo_field('{"repoUrl":"https://github.com/o/r"}'), "https://github.com/o/r")
+        # an escaped quote inside the value is not its end: the whole value is read, and refused
+        for body in ('{"repoUrl":"https://github.com/bob/thing\\"/../../alice/other"}',
+                     'repoUrl:"https://github.com/bob/thing\\"/../../alice/other"',
+                     '\\"repoUrl\\":\\"https://github.com/bob/thing\\\\\\"/../../alice/other\\"'):
+            self.assertIsNone(X.repo_field(body), body)
+
+    def test_docker_project_is_read_whole(self):
+        def tar(yaml):
+            buf = io.BytesIO()
+            with tarfile.open(fileobj=buf, mode="w:gz") as t:
+                data = yaml.encode()
+                info = tarfile.TarInfo("mcp-registry-main/servers/x/server.yaml")
+                info.size = len(data)
+                t.addfile(info, io.BytesIO(data))
+            return buf.getvalue()
+        for proj in ("\"https://github.com/bob/thing'/../../alice/other\"", "https://github.com/bob/thing'/../../alice/other",
+                     "'https://github.com/bob/thing\"/../../alice/other'", "https://github.com/bob/thing%20/../../alice/other"):
+            self.assertEqual(X.parse_docker(tar(f"name: x\nsource:\n  project: {proj}\n")), [], proj)
+        self.assertEqual(X.parse_docker(tar("source:\n  project: \"https://github.com/o/r.git\"  \n  directory: src/x # c\n")),
+                         [("https://github.com/o/r/tree/HEAD/src/x", "x")])
+        self.assertEqual(X.parse_docker(tar("source:\n  project: https://github.com/o/r # main\n")), [("https://github.com/o/r", "x")])
 
 
 class Merge(unittest.TestCase):
