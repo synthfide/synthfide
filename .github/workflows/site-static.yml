@@ -1,0 +1,70 @@
+name: Site static files on Cloudflare
+# The home pages, llms.txt, assets/, mcp.css, mcp.js and agents.css go live in about a minute after a merge:
+# they have their own small Worker with an exact route per file (deploy/cloudflare/static.py), so no site build
+# and no upload of the big Workers is needed. A merge that changes only these files starts no site build at all
+# (see paths-ignore in mcp-score.yml).
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "index.html"
+      - "zh/index.html"
+      - "llms.txt"
+      - "assets/**"
+      - "mcp-score/static/**"
+      - "mcp-score/build.py"
+      - "mcp-score/score.py"
+      - "agents/agents.css"
+      - "deploy/cloudflare/static.py"
+      - "deploy/cloudflare/split.py"
+      - ".github/workflows/site-static.yml"
+  pull_request:  # published to preview.synthfide.com only, from its own Worker; synthfide.com changes only from main
+    paths:
+      - "index.html"
+      - "zh/index.html"
+      - "llms.txt"
+      - "assets/**"
+      - "mcp-score/static/**"
+      - "mcp-score/build.py"
+      - "mcp-score/score.py"
+      - "agents/agents.css"
+      - "deploy/cloudflare/static.py"
+      - "deploy/cloudflare/split.py"
+      - ".github/workflows/site-static.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-static
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  static:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      WRANGLER_SEND_METRICS: "false"
+      HOSTS: ${{ github.event_name == 'pull_request' && 'preview.synthfide.com' || 'preview.synthfide.com synthfide.com' }}
+      STATIC_WORKER: ${{ github.event_name == 'pull_request' && 'synthfide-static-pr' || 'synthfide-static' }}
+    steps:
+      - uses: actions/checkout@v5
+      - name: Build
+        run: python3 deploy/cloudflare/static.py build _st
+      - name: Tests
+        run: python3 -m unittest discover -s deploy/cloudflare
+      - name: Deploy
+        run: |
+          cd _st
+          for i in 1 2 3; do npx --yes wrangler@4 deploy && exit 0; echo "attempt $i failed"; sleep $((i * 10)); done; exit 1
+      - name: Routes
+        run: python3 deploy/cloudflare/static.py routes $HOSTS
+      - name: Check every file, byte for byte
+        run: python3 deploy/cloudflare/static.py check $(for h in $HOSTS; do echo "https://$h"; done) | tee -a "$GITHUB_STEP_SUMMARY"

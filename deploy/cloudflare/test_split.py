@@ -145,3 +145,57 @@ class VerifyRetries(unittest.TestCase):
         def open_(req, timeout): raise OSError(101, "Network is unreachable")
         with mock.patch.object(verify.opener, "open", open_), mock.patch.object(verify.time, "sleep"):
             self.assertRaises(OSError, verify.get, "https://x/")
+
+
+class Static(unittest.TestCase):
+    """The small Worker for the often edited files (static.py)."""
+
+    def test_serves_the_home_pages_styles_and_scripts(self):
+        import static
+        fs = static.files()
+        for p in ("index.html", "zh/index.html", "llms.txt", "assets/site.css", "mcp/mcp.css", "mcp/mcp.js",
+                  "agents/agents.css"):
+            self.assertIn(p, fs)
+        self.assertTrue(fs["mcp/mcp.js"].startswith(b"window.SF_RULES="))
+
+    def test_every_route_is_exact_so_it_wins_over_the_big_workers(self):
+        import static
+        pats = static.patterns(["synthfide.com"])
+        self.assertIn("synthfide.com/", pats)
+        self.assertIn("synthfide.com/zh/", pats)
+        self.assertFalse([p for p in pats if "*" in p])
+        self.assertLess(len(pats) * 2 + 2 * 120, 1000)  # routes per zone: both hosts, beside the big Workers
+
+    def test_build_writes_a_worker_with_short_browser_cache(self):
+        import static
+        with tempfile.TemporaryDirectory() as d:
+            static.build(d)
+            with open(os.path.join(d, "wrangler.toml")) as fh:
+                self.assertIn(f'name = "{static.WORKER}"', fh.read())  # synthfide-static, or -pr in a pull request
+            self.assertTrue(static.WORKER.startswith(static.FAMILY))
+            with open(os.path.join(d, "public", "_headers")) as fh:
+                h = fh.read()
+            self.assertIn("max-age=60\n", h)
+            self.assertIn("Access-Control-Allow-Origin: *", h)
+            self.assertTrue(os.path.exists(os.path.join(d, "public", "mcp", "mcp.js")))
+
+    def test_verify_leaves_these_files_to_the_static_check(self):
+        import static
+        with tempfile.TemporaryDirectory() as d:
+            for p in ("index.html", "assets/site.css", "mcp/s/a/index.html"):
+                os.makedirs(os.path.dirname(os.path.join(d, p)) or d, exist_ok=True)
+                with open(os.path.join(d, p), "w") as fh:
+                    fh.write("x")
+            kept = [p for p in split.files(d) if p not in static.paths()]
+            self.assertEqual(kept, ["mcp/s/a/index.html"])
+
+    def test_a_merge_skips_the_site_build_only_for_files_the_static_worker_publishes(self):
+        import re
+        root = os.path.join(os.path.dirname(__file__), "..", "..", ".github", "workflows")
+        score = open(os.path.join(root, "mcp-score.yml")).read()
+        ignored = re.search(r"paths-ignore: \[(.*?)\]", score, re.S).group(1)
+        ignored = [x.strip().strip('"') for x in ignored.replace("\n", " ").split(",")]
+        published = open(os.path.join(root, "site-static.yml")).read()
+        for p in ignored:
+            if p != "mcp-server/**":
+                self.assertIn(f'- "{p}"', published, p)

@@ -20,7 +20,7 @@ upload() {
   fi
 }
 export -f upload try
-ls -d "$out"/synthfide-site-* | xargs -P 4 -I{} bash -c 'upload "$@"' _ {} || { echo "an upload failed: nothing was made live"; exit 1; }
+ls -d "$out"/synthfide-site-* | xargs -P 8 -I{} bash -c 'upload "$@"' _ {} || { echo "an upload failed: nothing was made live"; exit 1; }
 fail=0
 for d in "$out"/synthfide-site-*; do
   [ -f "$d/version.txt" ] || continue
