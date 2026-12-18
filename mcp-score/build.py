@@ -14,6 +14,7 @@ import score as S
 import card as CARD
 import history as H
 import badge as B
+from tools_nav import TOOLS  # noqa: E402
 import claims as C
 import sources as SRC
 import outcomes as O
@@ -29,7 +30,7 @@ def T(en, zh):
 
 
 # One navigation for every page of the site (the home pages build theirs from site/build.py with the same entries)
-NAV = (("mcp/", "MCP scores", "MCP 透明度分"), ("agents/", "A2A agents", "A2A 智能体"), ("mcp/report/", "Report", "生态报告"),
+NAV = (("mcp/", "MCP scores", "MCP 透明度分"), ("agents/", "Check an agent", "调查智能体"), ("mcp/report/", "Report", "生态报告"),
        ("mcp/early/", "Early Claim", "早期认领"), ("mcp/use/", "Use with your AI", "让你的 AI 来查"))
 
 
@@ -89,7 +90,7 @@ def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None,
 <main id="main">
 {body}
 </main>
-<footer class="mfoot">{foot} · <button type="button" class="fblink" data-fb-open>{T("Feedback", "反馈")}</button></footer>
+<footer class="mfoot"><p class="tools">{" · ".join(f'<a href="{root}{u}">{T(e, z)}</a>' for u, e, z in TOOLS)}</p>{foot} · <button type="button" class="fblink" data-fb-open>{T("Feedback", "反馈")}</button></footer>
 </div>
 <script src="{root}{ver("mcp/mcp.js")}"></script>
 </body>
@@ -106,7 +107,7 @@ NOT_FOUND_BODY = """
 <h1><span lang="en">Page not found</span><span lang="zh-CN">页面不存在</span></h1>
 <p class="sub"><span lang="en">This address has no page. An MCP server page is at <code>/mcp/s/&lt;registry-name&gt;/</code>, an A2A agent profile at <code>/agents/a/&lt;domain&gt;/</code>.</span><span lang="zh-CN">这个地址没有页面。MCP 服务器的页面地址是 <code>/mcp/s/&lt;Registry 名称&gt;/</code>，A2A 智能体档案在 <code>/agents/a/&lt;域名&gt;/</code>。</span></p>
 <form class="search" role="search" action="/mcp/" method="get"><label class="qlabel" for="nq"><span lang="en">Type a server's name, for example Stripe or Notion</span><span lang="zh-CN">输入服务器名称，例如 Stripe、Notion</span></label><input id="nq" name="q" type="search" autocomplete="off" placeholder="Stripe · Notion · GitHub"></form>
-<div class="cta"><a class="btn p" href="/mcp/"><span lang="en">Check an MCP server</span><span lang="zh-CN">查一个 MCP 服务器</span></a><a class="btn s" href="/agents/"><span lang="en">Check an A2A agent</span><span lang="zh-CN">查一个 A2A 智能体</span></a><a class="btn s" href="/"><span lang="en">Home</span><span lang="zh-CN">首页</span></a></div>
+<div class="cta"><a class="btn p" href="/mcp/"><span lang="en">Check an MCP server</span><span lang="zh-CN">查一个 MCP 服务器</span></a><a class="btn s" href="/agents/"><span lang="en">Check an agent</span><span lang="zh-CN">调查智能体</span></a><a class="btn s" href="/"><span lang="en">Home</span><span lang="zh-CN">首页</span></a></div>
 </section>
 """
 

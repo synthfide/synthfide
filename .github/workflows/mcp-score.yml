@@ -225,7 +225,7 @@ jobs:
           git diff --cached --quiet || git commit -qm "Agent history $(date -u +%F)"
           [ "$DRY" = "true" ] || git push -q origin mcp-data
       - name: Build agent profiles
-        run: python agents/agent_build.py agents/data/agents.json _agents --history ledger/agents/history --psl /tmp/psl.dat --outcomes ledger/outcomes/history
+        run: python agents/agent_build.py agents/data/agents.json _agents --history ledger/agents/history --psl /tmp/psl.dat --outcomes ledger/outcomes/history --delegations ledger/delegations/history
       - name: Save agent profiles for the site build
         uses: actions/cache/save@v4
         with:

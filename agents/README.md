@@ -63,9 +63,9 @@ check_agent { agent: "example.com", action: "pay", expected_payee: "0x...", netw
 | `mismatch` | The payee you were given, on the network you gave, is not among the payout addresses declared by the agent's domain |
 | `unknown` | No profile for that exact card URL or domain, or no check in the last 3 days |
 
-## Delegation statements
+## Who sent an agent
 
-When an AI agent says it acts for a company, check what the company's own domain publicly lists: [synthfide.com/agents/delegation](https://synthfide.com/agents/delegation/), the `check_delegation_statement` tool on the remote endpoint, or
+When an AI agent says it acts for someone (a company, a team, a project or a person), check what that party's own website publicly lists: every profile on [synthfide.com/agents](https://synthfide.com/agents/) has a "Who sent it" section, the `check_delegation_statement` tool on the remote endpoint, or
 
 ```
 GET https://mcp.synthfide.com/delegation?principal=example.com&agent=<Agent Card URL>&action=purchase

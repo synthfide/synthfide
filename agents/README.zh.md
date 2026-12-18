@@ -63,9 +63,9 @@ check_agent { agent: "example.com", action: "pay", expected_payee: "0x...", netw
 | `mismatch` | 你收到的收款地址（在你给出的网络上）不在该智能体域名声明的收款地址中 |
 | `unknown` | 这个卡片地址或域名没有档案，或最近 3 天没有检查记录 |
 
-## 委托声明
+## 谁派它来的
 
-当一个 AI 智能体自称代表某家公司时，查一下这家公司自己的域名公开列出了什么：[synthfide.com/agents/delegation](https://synthfide.com/agents/delegation/)、远程入口的 `check_delegation_statement` 工具，或
+当一个 AI 智能体自称代表某一方（公司、团队、项目或个人）时，查一下对方自己的网站公开列出了什么：[synthfide.com/agents](https://synthfide.com/agents/) 上每个智能体档案都有“谁派它来的”一栏，也可以用远程入口的 `check_delegation_statement` 工具，或
 
 ```
 GET https://mcp.synthfide.com/delegation?principal=example.com&agent=<智能体名片地址>&action=purchase

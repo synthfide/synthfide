@@ -5,6 +5,13 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 mark = open(os.path.join(HERE,'parts/mark.svg')).read()
 big = open(os.path.join(HERE,'parts/big.svg')).read()
 foot = open(os.path.join(HERE,'parts/foot.svg')).read()
+sys.path.insert(0, os.path.join(HERE, '..', 'mcp-score'))
+from tools_nav import TOOLS  # every tool page, linked from every footer
+
+
+def tools(lang, r):
+    zh = lang.startswith('zh')
+    return '<p class="tools">' + ' · '.join(f'<a href="{r}{u}">{z if zh else e}</a>' for u, e, z in TOOLS) + '</p>'
 out = sys.argv[1] if len(sys.argv) > 1 else os.path.join(HERE, '..')
 
 T = {
@@ -13,12 +20,12 @@ T = {
   desc='Synthfide is building the reputation network for AI agents and services. First: a free MCP Transparency Score built only from public, verifiable information.',
   ogdesc='The reputation network for AI agents and services. First: a free transparency check for MCP servers.',
   locale='en_US', home='Synthfide home',
-  nav=[('mcp/','MCP scores'),('agents/','A2A agents'),('mcp/report/','Report'),('mcp/early/','Early Claim'),('mcp/use/','Use with your AI')], menu='Menu',
+  nav=[('mcp/','MCP scores'),('agents/','Check an agent'),('mcp/report/','Report'),('mcp/early/','Early Claim'),('mcp/use/','Use with your AI')], menu='Menu',
   tag='MCP Transparency Score · Live', search='e.g. Stripe, Notion, GitHub', slabel='Check an MCP server: type its name', stry='Popular', sgh='Press Enter to look up this GitHub address', snone='No match yet. Press Enter to see all results.',
   mission='So AI agents everywhere can work together with confidence.',
   h1='Trust, <em>synthesized</em> for machines.',
   sub='Synthfide is building the reputation network for AI agents and the services they use. First up: a free transparency check for MCP servers, built only from public, verifiable information.',
-  b1=('mcp/','Check an MCP server'), b2=('agents/','Check an A2A agent'),
+  b1=('mcp/','Check an MCP server'), b2=('agents/','Check an agent'),
   report=('mcp/report/','New: MCP Ecosystem Transparency Report'),
   chips=('public <b>evidence</b>','<b>12</b> checks','<b>6</b> tiers'),
   ag_h='Send this to your coding agent to get your MCP server ready', ag_lead="Paste this into your coding agent's chat inside your MCP server's repository. It checks your project against the 12 checks and drafts the missing pieces, asking you before it changes anything.",
@@ -51,7 +58,7 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
   s4_eyebrow='04', s4_h='Get started', rules=('mcp/#how','See the full scoring rules v1.1 ›'),
   m_cards=[('Find your server','Search for your server to see its score, the evidence behind each check and what to add next.','mcp/','Find your server'),
            ('Let your AI check first','Send one text to your AI assistant. It asks the assistant to look up the score here before it installs a tool or connects to another agent.','mcp/use/','Get the text to send'),
-           ('Follow updates','Follow @synthfide on X or watch the GitHub repository for releases.','https://x.com/synthfide','Follow @synthfide')],
+           ('Check an agent',"Type an agent's name, website or card address: see who it is, and which websites say they sent it.",'agents/','Check an agent')],
   foot='The Transparency Score measures public, verifiable project information. It is not a security audit, endorsement or guarantee of reliability.',
  ),
  'zh': dict(
@@ -59,12 +66,12 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
   desc='Synthfide 正在打造面向 AI 智能体与服务的信誉网络。第一步：完全基于公开、可核验信息的免费 MCP 透明度分。',
   ogdesc='面向 AI 智能体与服务的信誉网络。第一步：免费的 MCP 服务器透明度查询。',
   locale='zh_CN', home='Synthfide 首页',
-  nav=[('mcp/','MCP 透明度分'),('agents/','A2A 智能体'),('mcp/report/','生态报告'),('mcp/early/','早期认领'),('mcp/use/','让你的 AI 来查')], menu='菜单',
+  nav=[('mcp/','MCP 透明度分'),('agents/','调查智能体'),('mcp/report/','生态报告'),('mcp/early/','早期认领'),('mcp/use/','让你的 AI 来查')], menu='菜单',
   tag='MCP 透明度分 · 已上线', search='例如 Stripe、Notion、GitHub', slabel='查一个 MCP 服务器：输入它的名称', stry='热门', sgh='按回车键查找这个 GitHub 网址', snone='没有找到。按回车查看全部结果。',
   mission='让全球的智能体都能够放心合作。',
   h1='信任，<br><em>为机器而生</em>。',
   sub='Synthfide 正在打造面向 AI 智能体与服务的信誉网络。第一步：免费的 MCP 服务器透明度查询，完全基于公开、可核验的信息。',
-  b1=('mcp/','查一个 MCP 服务器'), b2=('agents/','查一个 A2A 智能体'),
+  b1=('mcp/','查一个 MCP 服务器'), b2=('agents/','调查智能体'),
   report=('mcp/report/','新发布：MCP 生态透明度报告'),
   chips=('公开<b>证据</b>','<b>12</b> 项检查','<b>6</b> 个等级'),
   ag_h='把这段话发给你的编程智能体，让 MCP 服务器准备好', ag_lead='在你的 MCP 服务器仓库里，把这段话发给你的编程智能体。它会按 12 项检查逐项核对，并起草缺少的部分，改动任何东西之前都会先问你。',
@@ -97,7 +104,7 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
   s4_eyebrow='04', s4_h='开始使用', rules=('mcp/#how','查看完整评分规则 v1.1 ›'),
   m_cards=[('找到你的服务器','搜索你的服务器，查看分数、每项检查的证据，以及接下来可以补什么。','mcp/','查找你的服务器'),
            ('让你的 AI 先查一查','给你的 AI 助手发一段话，请它在装工具或连接别的智能体之前，先来这里查分数。','mcp/use/','拿到要发的话'),
-           ('关注更新','在 X 上关注 @synthfide，或在 GitHub 上关注仓库的 Releases。','https://x.com/synthfide','关注 @synthfide')],
+           ('调查智能体','输入智能体的名称、网站或名片地址，查清它是谁、哪些网站说派了它。','agents/','去调查')],
   foot='透明度分衡量的是公开、可核验的项目信息，不是安全审计、背书或可靠性保证。',
  ),
 }
@@ -199,7 +206,7 @@ def page(k):
 <details class="fold" id="agent"><summary>{t['ag_h']}</summary><p class="lead">{t['ag_lead']}</p>
 <div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" aria-controls="agent-prompt" data-done="{t['copied']}">{t['copy']}</button></div><blockquote id="agent-prompt">{html.escape(t['prompt'], quote=False)}</blockquote></div></details></section>
 </main>
-<footer>{foot}<div>© 2026 Synthfide · {t['foot']} · <a href="https://github.com/synthfide/synthfide">GitHub</a> · <a href="https://x.com/synthfide">X (@synthfide)</a> · <button type="button" class="fblink" data-fb-open>{t['fb']}</button></div></footer>
+<footer>{foot}<div>{tools(t['lang'], r)}© 2026 Synthfide · {t['foot']} · <a href="https://github.com/synthfide/synthfide">GitHub</a> · <a href="https://x.com/synthfide">X (@synthfide)</a> · <button type="button" class="fblink" data-fb-open>{t['fb']}</button></div></footer>
 </div>
 <script>
 document.querySelectorAll('.lang a[hreflang]').forEach(function(a){{a.addEventListener('click',function(){{try{{localStorage.setItem('sf-lang',a.getAttribute('hreflang'))}}catch(e){{}}}})}});

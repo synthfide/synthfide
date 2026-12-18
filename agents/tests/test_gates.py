@@ -891,10 +891,66 @@ class Interrupted(unittest.TestCase):
 class DelegationPage(unittest.TestCase):
     def test_the_copyable_file_is_valid_json_with_a_delegates_list(self):
         from html import unescape
-        html = B.delegation_page("../../")
+        html = B.verify_page("../../")  # owners list the agents they send where they prove an agent is theirs
         block = unescape(re.search(r'<pre class="codeblk" id="delegfile">(.*?)</pre>', html, re.S).group(1))
         doc = json.loads(block)
         self.assertEqual(sorted(doc["delegates"][0]), ["agent", "declared_actions", "expires_at"])
+
+
+class CheckAnAgent(unittest.TestCase):
+    """One page answers who an agent is and who sent it."""
+
+    def prof(self, listed=(), domain_claim="verified", changes=0):
+        return {"id": "a.example.com", "url": "https://a.example.com/.well-known/agent-card.json", "name": "A", "description": "",
+                "checked_at": None, "transparency": {"score": 80, "passed": 1, "total": 2, "checks": [], "tips": []},
+                "identity": {"domain_claim": domain_claim, "card_signature": "unsigned"},
+                "continuity": {"first_seen": "2026-12-01", "changes_30d": changes, "events": []},
+                "reliability": {"reachable": True, "observed_days_30d": 0, "availability_30d": None},
+                "reputation": B.REPUTATION, "listed_by": list(listed), "page": "https://synthfide.com/agents/a/a.example.com/", "usage_30d": None}
+
+    def test_listed_by_reads_the_newest_verified_day(self):
+        import history as H
+        d = tempfile.mkdtemp()
+        try:
+            card = "https://a.example.com/.well-known/agent-card.json"
+            os.makedirs(os.path.join(d, "snapshots"))
+            H.commit(d, "2026-12-17", "delegation-1", {"acme.com": {"agents": {card: {"declared_actions": ["quote"], "expires_at": None}},
+                                                                  "list_seen_at": "2026-12-17T10:00:00Z"},
+                                                     "empty.org": {"agents": {}, "list_seen_at": "2026-12-17T11:00:00Z"}}, [], None)
+            got = B.listed_by(d)
+            self.assertEqual(list(got), [card])
+            self.assertEqual(got[card][0]["website"], "acme.com")
+            self.assertEqual(got[card][0]["actions"], ["quote"])
+            with open(os.path.join(d, "events.jsonl"), "a") as f:  # a record that no longer verifies is not shown
+                f.write("{}\n")
+            self.assertEqual(B.listed_by(d), {})
+        finally:
+            shutil.rmtree(d)
+        self.assertEqual(B.listed_by(None), {})
+
+    def test_summary_says_who_it_is_and_who_sent_it(self):
+        x = {"website": "acme.com", "actions": ["quote"], "expires_at": None, "observed_at": None, "evidence": "https://acme.com/.well-known/synthfide.json"}
+        s = B.summary(self.prof([x]), "2026-12-18")
+        self.assertIn("It really belongs to a.example.com", s)
+        self.assertIn("acme.com publicly lists it", s)
+        s = B.summary(self.prof([dict(x, expires_at="2026-12-17")], domain_claim="unverified", changes=2), "2026-12-18")
+        self.assertIn("not yet confirmed whose it is", s)
+        self.assertIn("No website we know of", s)  # a listing that has ended does not count
+        self.assertIn("changed 2 times", s)
+
+    def test_profile_has_both_parts_and_asks_only_for_the_website(self):
+        html = B.agent_page(self.prof(), "../../../")
+        self.assertIn('<section id="is">', html)
+        self.assertIn('<section id="who">', html)
+        self.assertIn('<input type="hidden" name="agent" value="https://a.example.com/.well-known/agent-card.json">', html)
+        self.assertNotIn("公司", html)
+
+    def test_old_address_moves_to_the_check(self):
+        html = B.delegation_page("../../")
+        self.assertIn('http-equiv="refresh" content="0; url=../../agents/#who"', html)
+        idx = B.index_page([], "../", 1)
+        self.assertIn('<details class="fold" id="who">', idx)
+        self.assertIn('id="delegform"', idx)
 
 
 if __name__ == "__main__":
