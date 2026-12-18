@@ -322,8 +322,15 @@ def main(ledger_path, reg_path, sig_path, psl_path=None):
     verified_now = set()
     for n in fresh:
         state, ident = check(n, signals[n])
-        if state == "ok" and (ident["kind"] != "github" or (signals[n]["github"].get("meta_at") or "") >= since):
+        g = signals[n].get("github") or {}
+        if state == "ok" and (ident["kind"] != "github" or ((g.get("meta_at") or "") >= since and g.get("repo_missing") is False)):
             verified_now.add(n)
+    # every claim still waiting for a place must have been read in this run (the scanner reads them first)
+    listed, read_now = set(names), set(fresh)
+    unread = sorted(n for n, r in ledger.items() if r.get("active") and not r.get("early_awarded") and n in listed and n not in read_now)
+    if unread:
+        print(f"claims waiting for a place but not read in this run: {len(unread)} (e.g. {unread[0]}): places not settled")
+        settle = False
     update(ledger, names, signals, now, eligible, active, psl, settle, verified_now)
     json.dump(ledger, open(ledger_path, "w"), indent=1, sort_keys=True)
     e = early_status(ledger)

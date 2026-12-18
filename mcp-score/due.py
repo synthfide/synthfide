@@ -27,9 +27,11 @@ def read_marker(repo, tries=3, wait=20, run=subprocess.run, sleep=time.sleep):
                 capture_output=True, text=True)
         if r.returncode == 0:
             try:
-                return base64.b64decode(r.stdout).decode("utf-8")
+                text = base64.b64decode(r.stdout.strip()).decode("utf-8")
             except Exception:
-                pass
+                text = None
+            if text is not None and done_day(text):
+                return text  # read, decoded and a valid marker; anything less is tried again
         elif "404" in (r.stderr or "") + (r.stdout or ""):
             return ""
         print(f"::warning::could not read the completion marker (try {i + 1})", file=sys.stderr)

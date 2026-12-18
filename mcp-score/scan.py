@@ -687,13 +687,13 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
 
     def prio(e):
         n = e["server"]["name"]
+        if n in pending:
+            return (0, "")  # before everything else, so no time budget can leave them unread
         if n not in old:  # new servers: the ones our own pages name first, then those with a source to read
             s = e["server"]
             return (0, "0" if n in FIRST else "1" if parse_github((s.get("repository") or {}).get("url")) else
                     "2" if s.get("remotes") else "3")
         c = old[n].get("checked_at", "")
-        if n in pending:
-            return (1, "")
         upd = e["_meta"].get("io.modelcontextprotocol.registry/official", {}).get("updatedAt", "")
         if refresh or upd > c or old[n].get("entry_fp") != S.entry_fingerprint(e):
             return (1, c)
