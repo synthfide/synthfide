@@ -174,3 +174,14 @@ test("index.html and zh/index.html are exactly what site/build.py generates", as
   assert.equal(readFileSync(`${out}/index.html`, "utf8"), en, "run python3 site/build.py");
   assert.equal(readFileSync(`${out}/zh/index.html`, "utf8"), zh, "run python3 site/build.py");
 });
+
+test("home: the Early Claim mark reads as a limit, not a number, and keeps its spacing", () => {
+  for (const f of ["../index.html", "../zh/index.html"]) {
+    const html = readFileSync(new URL(f, import.meta.url), "utf8");
+    const mark = html.match(/<p class="emark"[^>]*>.*?<b>([^<]+)<\/b>/)[1];
+    assert.ok(!/#\d/.test(mark), mark);
+    assert.match(mark, /500/);
+  }
+  const css = readFileSync(new URL("../assets/site.css", import.meta.url), "utf8");
+  assert.match(css, /\.emark\+\.lead2\{margin-top:0\}/);
+});
