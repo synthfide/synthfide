@@ -1,12 +1,16 @@
-"""Delegation statements ledger: D1 state and the day's changes, hash-chained and verifiable."""
-import io, json, os, sqlite3, sys, tempfile, unittest
+"""Delegation statements ledger: each day's lists as of the end of that day and that day's changes, hash-chained,
+every missing day filled in order; and the page's copyable file is valid JSON."""
+import io, json, os, re, sqlite3, sys, tempfile, unittest
 from datetime import datetime, timezone
+from html import unescape
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "..", "agents"))
 import delegations as G  # noqa: E402
 import history as H  # noqa: E402
 
 SCHEMA = os.path.join(os.path.dirname(__file__), "..", "..", "mcp-server", "worker", "schema.sql")
+A, B = "https://a.com/card", "https://b.com/card"
 
 
 class SqliteD1:
@@ -19,36 +23,49 @@ class SqliteD1:
     def query(self, sql, *p):
         return [dict(r) for r in self.c.execute(sql, p).fetchall()]
 
+    def ev(self, principal, agent, typ, at, actions=("quote",)):
+        self.c.execute("INSERT INTO delegation_events (principal, agent, type, detected_at, previous_at, before, after) VALUES (?, ?, ?, ?, NULL, NULL, ?)",
+                       (principal, agent, typ, at, None if typ == "removed" else json.dumps({"declared_actions": list(actions), "expires_at": None})))
+
 
 def seeded():
     db = SqliteD1()
-    e = json.dumps({"https://a.com/card": {"declared_actions": ["quote"], "expires_at": None}})
-    for i in range(7):
-        db.c.execute("INSERT INTO principals (principal, entries, digest, list_first_at, list_seen_at, state, state_at, tok) VALUES (?, ?, 'd', 't', ?, 'list', 't', 'x')",
-                     (f"p{i}.com", e, "2026-12-17T08:00:00.000Z"))
-    db.c.execute("INSERT INTO principals (principal, state, state_at, tok) VALUES ('gone.com', 'missing', 't', 'x')")
-    for day, typ in (("2026-12-16T23:59:59.000Z", "first_observed"), ("2026-12-17T00:00:00.000Z", "added"), ("2026-12-17T10:00:00.000Z", "removed"), ("2026-12-18T00:00:00.000Z", "modified")):
-        db.c.execute("INSERT INTO delegation_events (principal, agent, type, detected_at, previous_at, before, after) VALUES ('p0.com', 'https://a.com/card', ?, ?, NULL, NULL, ?)",
-                     (typ, day, json.dumps({"declared_actions": [], "expires_at": None})))
+    db.ev("p.com", A, "first_observed", "2026-12-15T10:00:00.000Z")
+    db.ev("p.com", B, "first_observed", "2026-12-15T10:00:00.000Z")
+    db.ev("p.com", A, "modified", "2026-12-16T09:00:00.000Z", ("quote", "purchase"))
+    db.ev("p.com", B, "removed", "2026-12-17T10:00:00.000Z")
+    db.ev("p.com", A, "removed", "2026-12-18T00:20:00.000Z")  # after the 17th: never in its snapshot
     return db
 
 
+def snap(d, day):
+    return json.loads(H.gzip.open(os.path.join(d, "snapshots", f"{day}.json.gz")).read())["servers"]
+
+
 class Ledger(unittest.TestCase):
-    def test_day_holds_state_and_only_that_days_changes_and_verifies(self):
-        db, d, out = seeded(), tempfile.mkdtemp(), io.StringIO()
-        old, G.PAGE = G.PAGE, 3  # many pages
+    def test_every_day_is_written_in_order_with_the_lists_as_of_its_end(self):
+        db, d = seeded(), tempfile.mkdtemp()
+        old, G.PAGE = G.PAGE, 2  # many pages
         try:
-            line = G.run(db, d, now=datetime(2026, 12, 18, 3, tzinfo=timezone.utc), out=out)
-            again = G.run(db, d, now=datetime(2026, 12, 18, 3, tzinfo=timezone.utc), out=out)
+            lines = G.run(db, d, now=datetime(2026, 12, 18, 3, tzinfo=timezone.utc), out=io.StringIO())
         finally:
             G.PAGE = old
-        self.assertEqual((line["date"], line["servers"], line["events"]), ("2026-12-17", 7, 2))
-        self.assertTrue(again["skipped"])
+        self.assertEqual([x["date"] for x in lines], ["2026-12-15", "2026-12-16", "2026-12-17"])  # from the first event
         self.assertEqual(H.verify(d), [])
+        self.assertEqual(snap(d, "2026-12-15"), {"p.com": {A: {"declared_actions": ["quote"], "expires_at": None}, B: {"declared_actions": ["quote"], "expires_at": None}}})
+        self.assertEqual(snap(d, "2026-12-17"), {"p.com": {A: {"declared_actions": ["quote", "purchase"], "expires_at": None}}})  # the 18th's removal is not in it
         ev = [json.loads(x) for x in open(os.path.join(d, "events.jsonl"), encoding="utf-8")]
-        self.assertEqual([e["event"] for e in ev], ["added", "removed"])
-        self.assertNotIn("gone.com", json.dumps(H._read_gz(os.path.join(d, "latest.json.gz"))))
-        self.assertFalse(any(c.isdigit() for c in out.getvalue().replace("2026-12-17", "")))
+        self.assertEqual([(e["date"], e["event"]) for e in ev], [("2026-12-15", "first_observed"), ("2026-12-15", "first_observed"), ("2026-12-16", "modified"), ("2026-12-17", "removed")])
+
+    def test_a_missed_day_is_filled_by_the_next_run(self):
+        db, d = seeded(), tempfile.mkdtemp()
+        G.run(db, d, now=datetime(2026, 12, 16, 3, tzinfo=timezone.utc), out=io.StringIO())  # writes the 15th
+        out = io.StringIO()
+        lines = G.run(db, d, now=datetime(2026, 12, 18, 3, tzinfo=timezone.utc), out=out)  # the run of the 17th failed
+        self.assertEqual([x["date"] for x in lines], ["2026-12-16", "2026-12-17"])
+        self.assertEqual(G.run(db, d, now=datetime(2026, 12, 18, 3, tzinfo=timezone.utc), out=io.StringIO()), [])
+        self.assertEqual(H.verify(d), [])
+        self.assertFalse(any(c.isdigit() for c in out.getvalue().replace("2026-12-17", "")))  # the public log has no counts
 
     def test_a_changed_ledger_does_not_verify(self):
         d = tempfile.mkdtemp()
@@ -56,6 +73,15 @@ class Ledger(unittest.TestCase):
         with open(os.path.join(d, "events.jsonl"), "a", encoding="utf-8") as f:
             f.write('{"event": "added"}\n')
         self.assertTrue(H.verify(d))
+
+
+class Page(unittest.TestCase):
+    def test_the_copyable_file_is_valid_json_with_a_delegates_list(self):
+        import agent_build as AB
+        html = AB.delegation_page("../../")
+        block = unescape(re.search(r'<pre class="codeblk" id="delegfile">(.*?)</pre>', html, re.S).group(1))
+        doc = json.loads(block)
+        self.assertEqual(sorted(doc["delegates"][0]), ["agent", "declared_actions", "expires_at"])
 
 
 if __name__ == "__main__":

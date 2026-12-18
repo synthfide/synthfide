@@ -262,8 +262,8 @@ def delegation_page(root):
 <li>{T("Domains with a valid list are re-read about once a day, and every day's record is hash-chained and signed.", "有有效列表的域名大约每天复查一次，每天的记录都用哈希链连接并签名。")}</li>
 </ul></section>
 <section><h2>{T("For companies: list your agents", "企业：列出你的智能体")}</h2>
-<pre class="codeblk" id="delegfile">// https://your-domain/.well-known/synthfide.json
-{{
+<p class="muted">{T("Serve this JSON at", "把下面的 JSON 放在")} <code>https://your-domain/.well-known/synthfide.json</code></p>
+<pre class="codeblk" id="delegfile">{{
   "delegates": [
     {{
       "agent": "https://agents.vendor.com/.well-known/agent-card.json",

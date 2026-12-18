@@ -5,7 +5,7 @@
 
 Each day's entry holds every domain's last valid "delegates" list (as observed, with when it was last observed) and the
 changes detected that day, hash-chained like mcp-score/history.py and signed by the workflow. It records observations:
-what a domain publicly listed when Synthfide read it. It is not a record of authorization.
+what a domain publicly listed when Synthfide read it (each snapshot is the lists as of the end of that day). It is not a record of authorization.
 """
 import json, os, sys
 from datetime import date as D, datetime, timedelta, timezone
@@ -16,17 +16,22 @@ from outcomes import D1, PAGE
 RULES = "delegation-1"
 
 
-def state(db):
-    """{principal: {"entries", "digest", "list_seen_at"}} for every domain with a valid list, a page at a time."""
-    out, after = {}, ""
+def state(db, cutoff):
+    """{principal: {agent: entry}} as listed just before `cutoff`, rebuilt from the recorded changes (every change of a
+    valid list is an event), so a day's snapshot and its events share one cut-off. A page at a time, by id."""
+    out, after = {}, 0
     while True:
-        page = db.query("SELECT principal, entries, digest, list_seen_at FROM principals WHERE entries IS NOT NULL AND principal > ?1 "
-                        f"ORDER BY principal LIMIT {PAGE}", after)
+        page = db.query("SELECT id, principal, agent, type, after FROM delegation_events WHERE detected_at < ?1 AND id > ?2 "
+                        f"ORDER BY id LIMIT {PAGE}", cutoff, after)
         for r in page:
-            out[r["principal"]] = {"entries": json.loads(r["entries"]), "digest": r["digest"], "list_seen_at": r["list_seen_at"]}
+            listed = out.setdefault(r["principal"], {})
+            if r["type"] == "removed":
+                listed.pop(r["agent"], None)
+            else:
+                listed[r["agent"]] = json.loads(r["after"])
         if len(page) < PAGE:
-            return out
-        after = page[-1]["principal"]
+            return {p: a for p, a in out.items() if a}
+        after = page[-1]["id"]
 
 
 def events(db, day):
@@ -44,17 +49,27 @@ def events(db, day):
         after = page[-1]["id"]
 
 
+def first_day(db):
+    r = db.query("SELECT min(detected_at) AS t FROM delegation_events")
+    return r[0]["t"][:10] if r and r[0].get("t") else None
+
+
 def run(db, hdir, now=None, out=sys.stdout):
-    """Appends the last complete UTC day (skipped when it is already there). Reads D1 only."""
-    day = ((now or datetime.now(timezone.utc)) - timedelta(days=1)).strftime("%Y-%m-%d")
+    """Appends every complete UTC day after the ledger's last one, up to yesterday, in order: a day missed by a failed
+    run is filled by the next one. Reads D1 only. Returns the manifest lines written."""
+    yesterday = ((now or datetime.now(timezone.utc)) - timedelta(days=1)).date()
     os.makedirs(os.path.join(hdir, "snapshots"), exist_ok=True)
     last = H.prepare(hdir)
-    if last and last["date"] >= day:
-        line = {"date": day, "skipped": True}
-    else:
-        line = H.commit(hdir, day, RULES, state(db), events(db, day), last)
-    out.write("\n".join([f"### Delegation statements {day}", "", "- " + ("already in the ledger" if line.get("skipped") else "written to the ledger"), ""]))
-    return line
+    start = D.fromisoformat(last["date"]) + timedelta(days=1) if last else (D.fromisoformat(first_day(db)) if first_day(db) else yesterday)
+    lines, day = [], start
+    while day <= yesterday:
+        d, nxt = day.isoformat(), (day + timedelta(days=1)).isoformat()
+        last = H.commit(hdir, d, RULES, state(db, nxt), events(db, d), last)
+        lines.append(last)
+        day += timedelta(days=1)
+    out.write("\n".join([f"### Delegation statements {yesterday.isoformat()}", "",
+                         "- " + ("written to the ledger" if lines else "already in the ledger"), ""]))
+    return lines
 
 
 if __name__ == "__main__":

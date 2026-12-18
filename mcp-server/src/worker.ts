@@ -8,7 +8,7 @@ import { createServer } from "./server.js";
 import { checkResult, locateTarget, serverSubject, SERVER_VERSION, withTicket } from "./tools.js";
 import { d1Store, issue, network, record, type D1, type Input as OutcomeInput, type Keys } from "./outcome.js";
 import { trimWs } from "./lookup.js";
-import { check as delegationCheck, rescan, type Deps as DelegationDeps } from "./delegation.js";
+import { check as delegationCheck, ERRORS as DELEGATION_ERRORS, rescan, type Deps as DelegationDeps, type ErrorCode } from "./delegation.js";
 import type { DB } from "./claim.js";
 import { claimRoutes, deps as claimDeps, type ClaimEnv } from "./claimhttp.js";
 import { start as claimStart, verifyClaim } from "./claim.js";
@@ -44,13 +44,14 @@ function scores(env: Env) {
 
 // Delegation statements live in the same D1 database as usage reports and claims (schema.sql).
 const delegationDeps = (env: Env): DelegationDeps | null => (env.OUTCOMES ? { db: env.OUTCOMES as unknown as DB, fetch: (u, i) => fetch(u, i) } : null);
-async function delegation(env: Env, from: Origin, principal: string, agent: string, action?: string | null) {
+async function delegation(env: Env, from: Origin, principal: string, agent: string, action?: string | null): Promise<Awaited<ReturnType<typeof delegationCheck>> | { error: ErrorCode; status: number }> {
   const d = delegationDeps(env);
-  if (!d || !env.DELEGATION_LIMITER) return { error: "delegation statements are not available right now", status: 503 } as const;
+  if (!d || !env.DELEGATION_LIMITER) return { error: "unavailable", status: 503 };
   const ok = await env.DELEGATION_LIMITER.limit({ key: from.net }).then((r) => r.success, () => false); // fails closed: each call may read another site
-  if (!ok) return { error: "too many requests; try again in a minute", status: 429 } as const;
+  if (!ok) return { error: "too_many", status: 429 };
   return delegationCheck(d, principal, agent, action);
 }
+const refused = (code: ErrorCode, status: number) => json({ error: code, message: DELEGATION_ERRORS[code] }, status);
 
 // no-store: an answer echoes the (redacted) query, which no shared cache should keep
 const json = (data: unknown, status = 200) => new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...CORS } });
@@ -198,7 +199,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
         ticket: ticketer(env),
         ...(delegationDeps(env) ? { delegation: async (pr: string, ag: string, ac?: string) => {
           const r = await delegation(env, from, pr, ag, ac);
-          if ("status" in r && typeof r.status === "number") throw new Error(r.error);
+          if ("status" in r && typeof r.status === "number") throw new Error(r.error); // the tool turns the code into the caller's language
           return r as Awaited<ReturnType<typeof delegationCheck>>;
         } } : {}),
         ...(env.OUTCOMES && keysOf(env) ? { outcome: async (i: OutcomeInput) => {
@@ -231,9 +232,9 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     }
     if (path === "/delegation") {
       const p = url.searchParams;
-      if (["principal", "agent", "action"].some((k) => p.getAll(k).length > 1)) return json({ error: "give each of principal, agent and action at most once" }, 400);
+      if (["principal", "agent", "action"].some((k) => p.getAll(k).length > 1)) return refused("repeated", 400);
       const r = await delegation(env, from, p.get("principal") ?? "", p.get("agent") ?? "", p.get("action"));
-      if ("status" in r && typeof r.status === "number") return json({ error: r.error }, r.status);
+      if ("status" in r && typeof r.status === "number") return refused(r.error as ErrorCode, r.status);
       return json(r, "error" in r ? 400 : 200);
     }
     if (path === "/search") {

@@ -170,6 +170,7 @@ jobs:
         with:
           subject-path: _g_work/manifest.jsonl
       - name: Publish the signed delegation day to mcp-data
+        id: delegations_pushed
         if: steps.delegations.outputs.ready == 'true' && steps.delegations_signed.outcome == 'success'
         continue-on-error: true
         run: |
@@ -182,6 +183,10 @@ jobs:
           git add delegations
           git diff --cached --quiet || git commit -qm "Delegation statements $(date -u +%F)"
           git push -q origin HEAD:mcp-data
+      - name: Report a delegation day that was not published
+        # the site build goes on; the next run starts again from the last published day, so no day is skipped
+        if: steps.delegations.outcome == 'failure' || steps.delegations_signed.outcome == 'failure' || steps.delegations_pushed.outcome == 'failure'
+        run: echo "::error::The delegation ledger was not published today; the next run fills in every missing day."
       - name: Restore agent signals
         uses: actions/cache/restore@v4
         with:
