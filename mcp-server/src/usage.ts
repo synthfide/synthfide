@@ -27,6 +27,7 @@ type N = { n: number };
 let budget = { day: "", n: 0, full: false };
 let lost: Record<string, number> = {};
 const minKey = 32;
+let kidOf: { secret: string; kid: string } | undefined;
 
 /** The network part of a counted call: its hash and the key id it was made with, or a gap when it cannot be made. */
 export type Net = { kid: string; hash: string } | "gap" | null;
@@ -34,8 +35,8 @@ export async function netOf(secret: string | undefined, net: string, client: Cli
   if (!counted(client)) return null;
   if (!secret || secret.length < minKey || net === "unknown") return "gap";
   try {
-    const [kid, hash] = await Promise.all([visitor(secret, "kid|v1"), visitor(secret, net)]);
-    return { kid: kid.slice(0, 8), hash };
+    if (kidOf?.secret !== secret) kidOf = { secret, kid: (await visitor(secret, "kid|v1")).slice(0, 8) }; // the key's id, once per key
+    return { kid: kidOf.kid, hash: await visitor(secret, net) };
   } catch { return "gap"; }
 }
 
