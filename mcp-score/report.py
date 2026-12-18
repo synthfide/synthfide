@@ -147,24 +147,32 @@ def histogram(hist, aria):
 
 
 def share_text(d, lang):
-    g = d["checks"]["security"]
+    """A post that fits on X (280 weighted characters; see x_length)."""
     if lang == "en":
-        return (f"MCP Ecosystem Transparency Report ({d['date']}): we scored {f(d['scored'])} servers in the official "
-                f"MCP Registry on 12 public checks.\n\n"
-                f"• Median score {f(d['median'])}/100\n"
-                f"• {d['gold_or_above_share']}% reach Gold (90+); {f(d['full_marks'])} earn a perfect 100\n"
-                f"• {d['kinds']['remote']['share']}% are hosted endpoints\n"
-                f"• {d['checks']['recent']['pass_rate']}% were updated in the last 6 months\n"
-                f"• Most common next step: a security contact ({g['pass_rate']}% list one)\n\n"
-                f"Full report and data: {URL}")
-    return (f"《MCP 生态透明度报告》（{d['date']}）：我们用 12 项公开检查，为官方 MCP Registry 中的 "
-            f"{f(d['scored'])} 个服务器评分。\n\n"
-            f"• 中位数 {f(d['median'])} 分（满分 100）\n"
-            f"• {d['gold_or_above_share']}% 达到黄金级（90 分以上），{f(d['full_marks'])} 个拿到满分\n"
-            f"• {d['kinds']['remote']['share']}% 是远程服务\n"
-            f"• {d['checks']['recent']['pass_rate']}% 在最近 6 个月内有更新\n"
-            f"• 最常见的下一步：提供安全问题报告渠道（目前 {g['pass_rate']}% 已提供）\n\n"
-            f"完整报告和数据：{URL}")
+        return (f"New: the MCP Ecosystem Transparency Report. We scored {f(d['scored'])} servers in the official MCP "
+                f"Registry on 12 public checks:\n"
+                f"• median {f(d['median'])}/100\n"
+                f"• {d['gold_or_above_share']}% at Gold (90+), {f(d['full_marks'])} at a perfect 100\n"
+                f"• {d['checks']['recent']['pass_rate']}% updated in the last 6 months\n"
+                f"Every number is checkable: {URL}")
+    return (f"《MCP 生态透明度报告》发布：用 12 项公开检查为官方 MCP Registry 的 {f(d['scored'])} 个服务器评分。"
+            f"中位数 {f(d['median'])} 分；{d['gold_or_above_share']}% 达到黄金级（90+），{f(d['full_marks'])} 个满分；"
+            f"{d['checks']['recent']['pass_rate']}% 近 6 个月有更新。每个数字都可核对：{URL}")
+
+
+ONE = ((0, 4351), (8192, 8205), (8208, 8223), (8242, 8247))  # X's weight-1 ranges (twitter-text config v3)
+
+
+def x_length(text):
+    """Length as X counts it: a link is 23, a character in ONE is 1, any other (CJK, •, emoji) 2."""
+    import re
+    n = 0
+    for part in re.split(r"(https?://\S+)", text):
+        if part.startswith("http"):
+            n += 23
+        else:
+            n += sum(1 if any(lo <= ord(ch) <= hi for lo, hi in ONE) else 2 for ch in part)
+    return n
 
 
 AGENT_EN = ("Help me check my MCP server against the Synthfide MCP Ecosystem Transparency Report "
@@ -224,10 +232,10 @@ def page_body(d, root):
           f"the repository declares the Registry name, or the endpoint is served from the namespace domain.",
           f"<b>{own['pass_rate']}% 的服务器源码归属已交叉核对。</b>即 Registry 命名空间拥有该仓库、仓库中声明了该 Registry 名称，"
           f"或服务地址位于命名空间域名下。"),
-        T(f"<b>The most common next step is a security contact.</b> {sec['pass_rate']}% of servers list a way to report a vulnerability. "
+        T(f"<b>The most common next step is a security contact.</b> A security reporting channel was found for {sec['pass_rate']}% of servers. "
           f"Adding a SECURITY.md is a small change, and {f(sec['miss'])} servers can gain points with it. "
           f"Version history ({ver['pass_rate']}%) is the next most common item to add.",
-          f"<b>最常见的下一步是提供安全问题报告渠道。</b>{sec['pass_rate']}% 的服务器写明了如何报告安全问题。"
+          f"<b>最常见的下一步是提供安全问题报告渠道。</b>{sec['pass_rate']}% 的服务器已找到安全问题报告渠道。"
           f"添加一个 SECURITY.md 改动很小，{f(sec['miss'])} 个服务器可以借此加分。"
           f"其次是公开版本记录（目前 {ver['pass_rate']}%）。"),
     ]

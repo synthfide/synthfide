@@ -139,11 +139,18 @@ class Page(unittest.TestCase):
         for n in re.findall(r"\d+(?:,\d{3})*(?:\.\d+)?", text):
             self.assertTrue(n in allowed or n in fixed, n)
 
+    def test_share_text_fits_on_x_at_real_scale(self):
+        big = json.loads(json.dumps(self.data))
+        big.update(scored=999999, median=99.5, gold_or_above_share=99.9, full_marks=999999)
+        big["checks"]["recent"]["pass_rate"] = 99.9
+        for lang in ("en", "zh"):
+            self.assertLessEqual(RP.x_length(RP.share_text(big, lang)), 280, lang)
+
     def test_share_text_fits_a_post_and_links_the_report(self):
         for lang in ("en", "zh"):
             t = RP.share_text(self.data, lang)
             self.assertIn(RP.URL, t)
-            self.assertLess(len(t), 600)
+            self.assertLessEqual(RP.x_length(t), 280, t)
 
     def test_copy_blocks_exist_in_both_languages(self):
         for base in ("report-agent", "report-share", "report-cite"):
