@@ -19,6 +19,7 @@
 - JSON index: https://synthfide.com/mcp/api/index.json
 - MCP Ecosystem Transparency Report (updated daily; every number from public data): https://synthfide.com/mcp/report/ · data: https://synthfide.com/mcp/report/data.json
 - MCP server: synthfide-mcp on npm (`npx -y synthfide-mcp`; read-only lookup tools: check_mcp, get_mcp_transparency_score, search_servers, compare_servers, check_agent; optional submit_feedback for one-sentence product feedback, left out with --read-only)
+- Usage reports: on the remote endpoint (https://mcp.synthfide.com/mcp), check_mcp and check_agent return report.ticket; after using the server or agent, call report_outcome once (worked, partly or failed; no text) or POST https://mcp.synthfide.com/outcome. Checks show usage_30d once enough independent networks have reported. Reports never change a score.
 - Feedback without MCP: POST https://mcp.synthfide.com/feedback with JSON {"message": "...", "kind": "broken|missing|confusing|idea|helpful|other"}; status at https://mcp.synthfide.com/feedback/status?ref=<ref>
 
 ## For agents: check an MCP server before installing it

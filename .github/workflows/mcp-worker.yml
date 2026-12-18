@@ -38,6 +38,7 @@ jobs:
         run: |
           (cd mcp-server && npm ci && npm test)
           (cd mcp-score && python -m unittest tests.test_lookup)
+          python -m unittest discover -s deploy/cloudflare -p 'test_d1_schema.py'
       - name: Repository stars from the last scan (optional, only orders ties)
         uses: actions/cache/restore@v4
         with:
@@ -58,11 +59,13 @@ jobs:
         if: env.HAS_CF == 'true'
         id: deploy
         working-directory: mcp-server/worker
+        shell: bash
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           WRANGLER_SEND_METRICS: "false"
         run: |
+          set -o pipefail  # a failed deploy is never hidden by tee
           # the feedback store: created once through the Cloudflare API, found by its title afterwards
           api="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/storage/kv/namespaces"
           kv_id() { curl -sf -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" "$api?per_page=100" | python3 -c 'import json,sys; print(next((n["id"] for n in json.load(sys.stdin)["result"] if n["title"]=="synthfide-feedback"),""))'; }
@@ -77,7 +80,35 @@ jobs:
             echo "::warning::No synthfide-feedback KV namespace (does the Cloudflare token include Workers KV Storage: Edit?). Deployed without feedback."
             echo "NO_FEEDBACK=1" >> "$GITHUB_ENV"
           fi
+          # the usage-report store (D1): created once, found by its name afterwards; the schema is safe to re-apply
+          d1="https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/d1/database"
+          d1_id() { curl -sf -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" "$d1?name=synthfide-outcomes" | python3 -c 'import json,sys; print(next((d["uuid"] for d in json.load(sys.stdin)["result"] if d["name"]=="synthfide-outcomes"),""))'; }
+          db=$(d1_id || true)
+          if [ -z "$db" ]; then
+            curl -sf -X POST -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' -d '{"name":"synthfide-outcomes"}' "$d1" > /dev/null || true
+            db=$(d1_id || true)
+          fi
+          if [ -n "$db" ] && python3 ../../deploy/cloudflare/d1_schema.py "$d1/$db/query" schema.sql; then
+            printf '\n[[d1_databases]]\nbinding = "OUTCOMES"\ndatabase_name = "synthfide-outcomes"\ndatabase_id = "%s"\n' "$db" >> wrangler.toml
+          else # lookups keep working; /outcome answers 503 and no ticket is given until the token may use D1
+            echo "::warning::No synthfide-outcomes D1 database (does the Cloudflare token include D1: Edit?). Deployed without usage reports."
+            NO_OUTCOMES=1; echo "NO_OUTCOMES=1" >> "$GITHUB_ENV"  # this step and the live check
+          fi
           npx --yes wrangler@4 deploy 2>&1 | tee /tmp/deploy.log
+          # The ticket key and the source key: each made once, here, and never seen by anyone (a Worker secret cannot be
+          # read back). Read through the API: only a clear "not there" makes a new one, so a failed read never replaces
+          # a key. To rotate the ticket key: put the old value in OUTCOME_SECRET_PREVIOUS for a day. The source key is
+          # never rotated inside a 30-day window (one network must stay one source).
+          if [ -z "$NO_OUTCOMES" ]; then
+            names=$(curl -sf -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" "https://api.cloudflare.com/client/v4/accounts/$CLOUDFLARE_ACCOUNT_ID/workers/scripts/synthfide-mcp/secrets" \
+              | python3 -c 'import json,sys; r=json.load(sys.stdin); assert r["success"]; print(" ".join(x["name"] for x in r["result"]) or "-")') || names=""
+            if [ -z "$names" ]; then echo "::warning::could not list the Worker's secrets; the ticket key was left as it is"
+            else
+              for k in OUTCOME_SECRET OUTCOME_SOURCE_SECRET; do
+                grep -qw "$k" <<< "$names" || python3 -c 'import secrets; print(secrets.token_hex(32), end="")' | npx --yes wrangler@4 secret put "$k"
+              done
+            fi
+          fi
           url=$(grep -oE 'https://[a-z0-9.-]+\.workers\.dev' /tmp/deploy.log | head -1)
           [ -n "$url" ] || { echo "no workers.dev URL in the deploy output"; exit 1; }
           echo "url=$url" >> "$GITHUB_OUTPUT"
@@ -100,6 +131,12 @@ jobs:
           get -X POST "$URL/mcp" -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \
             -d '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' | grep -q "\"$tool\""
           [ -n "$NO_FEEDBACK" ] || get "$URL/feedback/status?ref=fb_aaaaaaaaaaaa" | grep -q '"status":"unknown"'
+          # usage reports: a check returns a ticket, and a forged ticket is refused
+          if [ -z "$NO_OUTCOMES" ]; then
+            get "$URL/check?target=io.github.github/github-mcp-server" | grep -q '"ticket":"t1\.'
+            code=$(curl -s -o /dev/null -w '%{http_code}' -X POST "$URL/outcome" -H 'content-type: application/json' -d '{"ticket":"t1.00000000.e30.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","outcome":"worked"}')
+            [ "$code" = 400 ] || { echo "a forged ticket answered $code"; exit 1; }
+          fi
           echo "Remote MCP endpoint: $URL/mcp" >> "$GITHUB_STEP_SUMMARY"
       - name: Not deployed
         if: env.HAS_CF != 'true'

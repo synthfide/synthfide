@@ -5,12 +5,14 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { NotFound, ScoreClient } from "./data.js";
 import { createServer } from "./server.js";
-import { checkResult, locateTarget, SERVER_VERSION } from "./tools.js";
+import { checkResult, locateTarget, serverSubject, SERVER_VERSION, withTicket } from "./tools.js";
+import { d1Store, issue, network, record, type D1, type Input as OutcomeInput, type Keys } from "./outcome.js";
 import { trimWs } from "./lookup.js";
 import { INTENTS, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
-type Env = { SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: Limiter; FEEDBACK_LIMITER?: Limiter; FEEDBACK?: Store };
+type Env = { SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: Limiter; FEEDBACK_LIMITER?: Limiter; FEEDBACK?: Store;
+  OUTCOMES?: D1; OUTCOME_LIMITER?: Limiter; OUTCOME_SECRET?: string; OUTCOME_SECRET_PREVIOUS?: string; OUTCOME_SOURCE_SECRET?: string };
 type Ctx = { waitUntil: (p: Promise<unknown>) => void };
 const LOOKUP = "https://lookup.assets/data"; // read from this Worker's own static assets (published as /data/...)
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, mcp-session-id, mcp-protocol-version, authorization", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS", "access-control-expose-headers": "mcp-session-id" };
@@ -48,6 +50,7 @@ function about(origin: string) {
     search: `${origin}/search?q=<words>&limit=10`,
     data: `${origin}/data/find/<shard>.json, ${origin}/data/words/<shard>.json (static lookup files)`,
     docs: SITE, npm: "synthfide-mcp",
+    outcome: `POST ${origin}/outcome with JSON {"ticket": "<report.ticket from /check or check_mcp>", "outcome": "worked|partly|failed", "stage": "install|connect|auth|call|result", "problem": "..."}, after you have used the server or agent`,
     feedback: `POST ${origin}/feedback with JSON {"message": "...", "kind": "broken|missing|confusing|idea|helpful|other"}; status: ${origin}/feedback/status?ref=<ref>`,
     note: "Free, no sign-up. Lookups are read-only; /feedback and the submit_feedback tool accept optional product feedback. The score measures public, verifiable project information; it is not a security audit.",
   };
@@ -73,6 +76,38 @@ export const _signals = () => ({ batch, pending }); // for tests
 
 export function handle(request: Request, env: Env = {}, ctx?: Ctx): Promise<Response> {
   return reads.run({ n: 0 }, async () => { try { return await answer(request, env); } finally { flush(env, ctx); } });
+}
+
+const keysOf = (env: Env): Keys | undefined => (env.OUTCOME_SECRET && env.OUTCOME_SECRET.length >= 32 && env.OUTCOME_SOURCE_SECRET && env.OUTCOME_SOURCE_SECRET.length >= 32
+  ? { current: env.OUTCOME_SECRET, previous: env.OUTCOME_SECRET_PREVIOUS || undefined, source: env.OUTCOME_SOURCE_SECRET } : undefined);
+/** Where a request came from, read once from the request as it arrived (a rebuilt Request has no cf). */
+type Origin = { net: string; asn: number | null };
+const originOf = (req: Request): Origin => {
+  const asn = (req as unknown as { cf?: { asn?: unknown } }).cf?.asn;
+  return { net: network(req.headers.get("cf-connecting-ip")), asn: typeof asn === "number" && Number.isInteger(asn) ? asn : null };
+};
+const ticketer = (env: Env) => { const k = keysOf(env); return k && env.OUTCOMES ? (subject: string) => issue(k, subject) : undefined; };
+
+/** One way in for usage reports (HTTP and the MCP tool). Stricter than feedback: a report counts toward a public
+ * summary of someone else's project, so without the store, the key or a working limiter nothing is taken. */
+async function takeOutcome(env: Env, from: Origin, body: OutcomeInput): Promise<{ ok: true; receipt: { en: string; zh: string } } | { ok: false; error: string; status: number }> {
+  const keys = keysOf(env);
+  if (!env.OUTCOMES || !keys || !env.OUTCOME_LIMITER) return { ok: false, error: "reports are not available right now; lookups still work", status: 503 };
+  const ok = await env.OUTCOME_LIMITER.limit({ key: from.net }).then((r) => r.success, () => null);
+  if (ok === null) return { ok: false, error: "reports are not available right now; lookups still work", status: 503 }; // a limiter fault never lets reports through
+  if (!ok) return { ok: false, error: "too many reports from this network; try again in a minute", status: 429 };
+  const r = await record(d1Store(env.OUTCOMES), keys, body, from.net, from.asn).catch(() => null);
+  return r ?? { ok: false, error: "reports are not available right now; lookups still work", status: 503 };
+}
+
+async function outcome(req: Request, env: Env, from: Origin): Promise<Response> {
+  if (req.method !== "POST") return json({ error: "send POST with a JSON body" }, 405);
+  const text = await readCapped(req, 4_000);
+  if (text == null) return json({ error: "request too large" }, 413);
+  let body: OutcomeInput;
+  try { body = JSON.parse(text); } catch { return json({ error: "send a JSON object" }, 400); }
+  const r = await takeOutcome(env, from, body);
+  return r.ok ? json({ recorded: true, receipt: r.receipt }, 201) : json({ error: r.error }, r.status);
 }
 
 async function feedback(req: Request, env: Env, path: string, url: URL): Promise<Response> {
@@ -114,6 +149,7 @@ async function readCapped(req: Request, max: number): Promise<string | null> {
 
 async function answer(request: Request, env: Env): Promise<Response> {
   let req = request;
+  const from = originOf(request); // before /mcp rebuilds the request
   const url = new URL(req.url), path = url.pathname.replace(/\/+$/, "") || "/";
   if (req.method === "OPTIONS") return new Response(null, { status: 204, headers: CORS });
   if (env.LIMITER && path !== "/" && path !== "/health") {
@@ -122,6 +158,7 @@ async function answer(request: Request, env: Env): Promise<Response> {
   }
   try {
     if (path === "/feedback" || path === "/feedback/status") return await feedback(req, env, path, url);
+    if (path === "/outcome") return await outcome(req, env, from);
     if (path === "/mcp") {
       if (req.method === "POST") { // refuse large bodies before the SDK parses them, and stop reading at the limit
         const body = await readCapped(req, MAX_BODY);
@@ -133,6 +170,12 @@ async function answer(request: Request, env: Env): Promise<Response> {
       const store = env.FEEDBACK;
       await createServer(scores(env), {
         signals: count,
+        ticket: ticketer(env),
+        ...(env.OUTCOMES && keysOf(env) ? { outcome: async (i: OutcomeInput) => {
+          const r = await takeOutcome(env, from, i);
+          if (!r.ok) throw new Error(r.error);
+          return r;
+        } } : {}),
         ...(store ? { feedback: async (i: Input) => {
           if (!(await reportAllowed(env, req))) throw new Error(TOO_MANY);
           const r = await submit(store, i, "agent").catch(() => null);
@@ -150,7 +193,8 @@ async function answer(request: Request, env: Env): Promise<Response> {
     if (path === "/check") {
       const target = trimWs(url.searchParams.get("target") ?? url.searchParams.get("q") ?? "");
       if (target.length < 2 || target.length > 4096) return json({ error: "target is required: a Registry name, install command, package, GitHub URL or remote URL (2 to 4096 characters)" }, 400);
-      const t0 = Date.now(), out = checkResult(scores(env), await locateTarget(scores(env), target), lang).structuredContent;
+      const t0 = Date.now(), res = checkResult(scores(env), await locateTarget(scores(env), target), lang);
+      const out = (await withTicket(res, serverSubject(res.structuredContent), ticketer(env), lang)).structuredContent;
       const st = out.status === "not_found" || out.status === "ambiguous" || out.status === "unscored" ? out.status : "ok";
       count({ tool: "http_check", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: st, ms: Date.now() - t0 });
       return json(out);

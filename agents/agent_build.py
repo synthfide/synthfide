@@ -16,6 +16,7 @@ import build as MB  # noqa: E402  the site's page frame
 import agent_card as A  # noqa: E402
 import agent_score as S  # noqa: E402
 import agent_history as AH  # noqa: E402
+import outcomes as O  # noqa: E402  usage reports, shown beside the facts
 
 SITE = "https://synthfide.com"
 import site_check  # noqa: E402
@@ -122,6 +123,7 @@ def profile(sig, ctx, registrable, last=None, today=None, removed=None):
             "observed_days_30d": obs, "availability_30d": round(c["reachable_days"] / obs, 3) if obs else None,
         },
         "reputation": REPUTATION,
+        "usage_30d": None,  # filled by main() from the usage-report ledger; never read by any check or status
         "payees": idr["payees"], "endpoints": idr["endpoints"],
         "related_mcp": {"relation": "same_host_unverified", "servers": sig.get("mcp", [])[:20]},
     }
@@ -168,7 +170,7 @@ def agent_page(p, root):
 <div class="card"><h3>{T("Continuity", "连续性")}</h3><p>{T("First seen", "首次观察")}: <b>{escape(co["first_seen"] or "—")}</b><br>{T("Changes found by daily checks, 30 days", "30 天内每日检查发现的变化")}: <b>{co["changes_30d"]}</b></p></div>
 <div class="card"><h3>{T("Reliability", "可用性")}</h3><p>{T("Reachable at the last check", "最近一次检查时可访问")}: <b>{T("yes", "是") if re_["reachable"] is True else T("no", "否") if re_["reachable"] is False else unk}</b><br>{T("Card availability", "卡片可访问率")}: <b>{av}</b></p></div>
 <div class="card"><h3>{T("Reputation", "口碑")}</h3><p>{T("Resolved disputes", "已裁决纠纷")}: <b>{unk}</b><br><small>{T(p["reputation"]["note"]["en"], p["reputation"]["note"]["zh"])}</small></p></div>
-</div></section>
+</div>{O.card_html(p.get("usage_30d"), T, escape)}</section>
 <section><h2>{T("Checks", "检查项")}</h2><table class="rules"><thead><tr><th>{T("Check", "检查项")}</th><th>{T("Points", "分值")}</th><th>{T("Status", "状态")}</th><th>{T("Evidence", "证据")}</th></tr></thead><tbody>{rows}</tbody></table>
 {f'<h3>{T("How to improve", "怎样改进")}</h3><ul class="fine">{tips}</ul>' if tips else ''}</section>
 <section><h2>{T("Identity history", "身份变更记录")}</h2><ul class="fine">{evs}</ul>
@@ -228,7 +230,7 @@ def verify_page(root):
     return page("Verify your agent · Synthfide", "Link your A2A agent card to your domain with one file.", body, root, SITE + "/agents/verify/")
 
 
-def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None):
+def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, outcomes_dir=None):
     psl = C.load_psl(psl_path) if psl_path and os.path.exists(psl_path) else None
     reg = (lambda h: C.registrable(h, psl)) if psl else (lambda h: h)  # noqa: E731  no list: no cross-host trust
     sigs = json.load(open(sig_path))
@@ -241,6 +243,7 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None):
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     gone = AH.removed_ids(history_dir) if history_dir else {}
     profiles = []
+    usage = O.latest(outcomes_dir)
     seen_ids = A.by_id(sigs)
     for i, s in seen_ids.items():
         if not ID_RE.match(i) or A.agent_id(s.get("url")) != i:
@@ -248,6 +251,7 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None):
             continue
         try:
             profiles.append(profile(s, ctx.get(i), reg, latest.get(i), today, gone.get(i) if latest else None))
+            profiles[-1]["usage_30d"] = usage.get("agent:" + i)
         except Exception as e:  # one bad record never stops the build
             print("skipped", i, type(e).__name__, file=sys.stderr)
     profiles.sort(key=lambda p: (-(p["transparency"]["score"] or -1), p["id"]))
@@ -289,4 +293,4 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None):
 if __name__ == "__main__":
     a = sys.argv
     opt = lambda k: a[a.index(k) + 1] if k in a else None  # noqa: E731
-    main(a[1], a[2], opt("--history"), opt("--psl"))
+    main(a[1], a[2], opt("--history"), opt("--psl"), outcomes_dir=opt("--outcomes"))

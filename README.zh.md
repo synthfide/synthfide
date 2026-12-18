@@ -89,7 +89,7 @@ AI 智能体已经开始自己挑选和安装 MCP 服务器，很快还会互相
 
 ## 给 AI 智能体：MCP 服务器
 
-[`mcp-server/`](mcp-server/) 里是 `synthfide-mcp`，有五个只读的查询工具：`check_mcp`（安装前一次拿到结论）、`get_mcp_transparency_score`（分数卡、证据和改进建议）、`search_servers`、`compare_servers` 和 `check_agent`。另有一个可选工具 `submit_feedback`，智能体可以用一句话告诉我们哪里坏了、缺什么、哪里有用；加 `--read-only` 即可去掉。免安装地址：`https://mcp.synthfide.com/mcp`。
+[`mcp-server/`](mcp-server/) 里是 `synthfide-mcp`，有五个只读的查询工具：`check_mcp`（安装前一次拿到结论）、`get_mcp_transparency_score`（分数卡、证据和改进建议）、`search_servers`、`compare_servers` 和 `check_agent`。在远程入口上，查询结果还会附带一个 `report_outcome` 用的 ticket：智能体用完一个服务器或智能体后回报一次是否可用（不用写字）；来自足够多独立网络的回报之后，查询结果会展示近 30 天的情况。回报永远不改变分数。另有一个可选工具 `submit_feedback`，智能体可以用一句话告诉我们哪里坏了、缺什么、哪里有用；加 `--read-only` 即可去掉。免安装地址：`https://mcp.synthfide.com/mcp`。
 
 ## 路线图
 

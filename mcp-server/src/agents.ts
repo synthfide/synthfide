@@ -14,6 +14,7 @@ export interface AgentProfile {
   reliability?: { reachable?: boolean; availability_30d?: number | null };
   reputation?: { status?: string; verified_payments?: number | null };
   payees?: string[] | null;
+  usage_30d?: Record<string, unknown> | null; // shown beside the facts; never read by assess()
 }
 export interface CheckInput { action?: Action; expected_payee?: string; network?: string }
 
