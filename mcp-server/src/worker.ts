@@ -289,7 +289,7 @@ const intentOf = (url: URL) => { const i = url.searchParams.get("intent"); retur
 
 export async function scheduled(env: Env): Promise<number> {
   const d = delegationDeps(env);
-  if (env.OUTCOMES && env.REVIEWS_PAUSED !== "1") await reviewPurge(env.OUTCOMES as unknown as DB).catch(() => 0); // deleted reviews' rows, 30 days on (review.ts)
+  if (env.REVIEWS && env.REVIEWS_PAUSED !== "1") await reviewPurge(env.REVIEWS).catch(() => 0); // deleted reviews' rows, 30 days on (review.ts)
   return d ? rescan(d) : 0; // monitored domains re-read about once a day, a batch an hour
 }
 export default { fetch: (req: Request, env: Env, ctx: Ctx) => handle(req, env, ctx), scheduled: (_e: unknown, env: Env, ctx: Ctx) => ctx.waitUntil(scheduled(env)) };

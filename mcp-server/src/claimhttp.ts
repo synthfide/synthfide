@@ -2,7 +2,6 @@
 // 即时认领的 HTTP 入口：网站上的认领框、claim_server 工具和每日扫描。
 import { counts, EARLY_LIMIT, METHODS, recheck, NAME, page, sign, start, status, unsign, verifyClaim, type DB, type Deps, type Method, type Result } from "./claim.js";
 import { shard } from "./lookup.js";
-import { isSubject, pageOf } from "./review.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
 export type ClaimEnv = {
@@ -77,11 +76,8 @@ export async function githubLogin(d: Deps, origin: string, state: Record<string,
   const challenge = b64u(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(verifier))));
   const st = await sign(d.secret, "login", { ...state, nonce, exp: now() + 600 });
   const q = new URLSearchParams({ client_id: d.github!.id, redirect_uri: `${origin}/claim/github/callback`, state: st, code_challenge: challenge, code_challenge_method: "S256", allow_signup: "false", scope: "" });
-  // the cookie also carries, signed, the page this sign-in started from: used only if GitHub's answer comes back with a
-  // state that cannot be read and this is the only sign-in under way in this browser
-  const backTo = await sign(d.secret, "login-back", { t: String(state.s ?? state.n ?? ""), exp: now() + 600 });
   return new Response(null, { status: 302, headers: { location: `https://github.com/login/oauth/authorize?${q}`, "cache-control": "no-store",
-    "set-cookie": `${LOGIN}${nonce}=${verifier}~${backTo}; Path=/claim/github; Max-Age=600; HttpOnly; Secure; SameSite=Lax` } });
+    "set-cookie": `${LOGIN}${nonce}=${verifier}; Path=/claim/github; Max-Age=600; HttpOnly; Secure; SameSite=Lax` } });
 }
 
 async function login(env: ClaimEnv, d: Deps, url: URL): Promise<Response> {
@@ -105,17 +101,7 @@ export async function revoke(d: Deps, token: string): Promise<boolean> {
   return false;
 }
 
-/** A sign-in whose state cannot be read: back to the server page it started from when exactly one sign-in is under way
- * in this browser and its signed target checks out (always an address of ours), or else a fixed page in both languages.
- * Nothing is exchanged and no session is set. */
-async function lostOrBack(d: Deps, req: Request): Promise<Response> {
-  const mine = (req.headers.get("cookie") ?? "").split(/;\s*/).filter((c) => c.startsWith(LOGIN));
-  const b = mine.length === 1 ? await unsign(d.secret, "login-back", mine[0].slice(mine[0].indexOf("~") + 1), Date.now()) : null;
-  const last = typeof b?.t === "string" ? b.t : "";
-  if (isSubject(last) && last.startsWith("server:")) return new Response(null, { status: 303, headers: { location: `${pageOf(last)}?review=expired#reviews`, "cache-control": "no-store", "referrer-policy": "no-referrer" } });
-  if (NAME.test(last)) return back(last, await sign(d.secret, "result", { n: last, s: "expired", exp: now() + 900 }));
-  return lost();
-}
+/** A sign-in whose state cannot be read: a fixed page of ours, in both languages; nothing is exchanged and no session is set. */
 const lost = () => new Response(`<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Synthfide</title>
 <body style="font:16px/1.6 system-ui,sans-serif;max-width:32rem;margin:4rem auto;padding:0 1rem"><p>This sign-in link has expired. Please go back to the server's page and try again.</p>
 <p lang="zh-CN">这个登录链接已过期，请回到服务器页面再试一次。</p><p><a href="https://synthfide.com/mcp/">Synthfide ›</a></p></body></html>`,
@@ -126,7 +112,7 @@ type Exchange = { st: Record<string, unknown>; nonce: string; token: string } | 
 async function exchange(d: Deps, req: Request, url: URL): Promise<Exchange | null> {
   const st = await unsign(d.secret, "login", url.searchParams.get("state"), Date.now());
   if (!st || typeof st.nonce !== "string" || !/^[A-Za-z0-9_-]{8,64}$/.test(st.nonce)) return null;
-  const nonce = st.nonce, verifier = cookieOf(req, LOGIN + nonce).split("~")[0];
+  const nonce = st.nonce, verifier = cookieOf(req, LOGIN + nonce);
   if (!verifier) return { st, nonce, fail: "expired" }; // started in another browser, or replayed
   const used = await d.db.prepare("INSERT INTO claim_nonce (nonce, exp) VALUES (?1, ?2) ON CONFLICT(nonce) DO NOTHING").bind(nonce, Number(st.exp)).run();
   if (!used.meta.changes) return { st, nonce, fail: "expired" };
@@ -143,17 +129,17 @@ async function exchange(d: Deps, req: Request, url: URL): Promise<Exchange | nul
 }
 
 /** A review sign-in, once the exchange is done: set by reviewhttp.ts (token null when the exchange failed). */
-export type ReviewDone = (d: Deps, st: Record<string, unknown>, nonce: string, token: string | null, fail: string | null) => Promise<Response>;
+export type ReviewDone = (d: Deps, st: Record<string, unknown>, nonce: string, token: string | null, fail: string | null, env: ClaimEnv) => Promise<Response>;
 let reviewDone: ReviewDone | null = null;
 export const onReview = (f: ReviewDone) => { reviewDone = f; };
 
 async function callback(env: ClaimEnv, d: Deps, req: Request, url: URL, wait: (p: Promise<unknown>) => void): Promise<Response> {
   const x = await exchange(d, req, url);
-  if (!x) return lostOrBack(d, req);
+  if (!x) return lost();
   if (x.st.p === "review") {
     if (!reviewDone) return lost();
-    if ("fail" in x) return reviewDone(d, x.st, x.nonce, null, x.fail);
-    try { return await reviewDone(d, x.st, x.nonce, x.token, null); } finally { wait(revoke(d, x.token)); } // used once, given back, never stored
+    if ("fail" in x) return reviewDone(d, x.st, x.nonce, null, x.fail, env);
+    try { return await reviewDone(d, x.st, x.nonce, x.token, null, env); } finally { wait(revoke(d, x.token)); } // used once, given back, never stored
   }
   const name = typeof x.st.n === "string" && NAME.test(x.st.n) ? x.st.n : null;
   if (!name) return lost();

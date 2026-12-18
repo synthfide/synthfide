@@ -9,10 +9,8 @@
 // hidden. Limits: an account posts or edits at most ACCOUNT_DAY times a day and the site SITE_DAY times, both counted in
 // D1 in the same statement as the write; the per-address limiter in front of it is approximate (Cloudflare counts per
 // location). Deletes are never held back by either daily limit.
-// D1 is the only record. A point-in-time restore of D1 never brings back a deleted or hidden review: the review
-// tables are exported before and put back after, and reviews stay paused (REVIEWS_PAUSED) until then (worker/REVIEWS.md).
-// Every statement that changes a review also checks the freeze row in the same statement, so once the freeze is set
-// no request already under way can change anything (FREE below).
+// Reviews have their own D1 database (worker/reviews.sql), so a restore of the other one never touches them. This one
+// is never restored to an earlier time with its content: see worker/REVIEWS.md.
 import { gh, githubNamespace, registryEntry, sign, unsign, NAME, type DB, type Deps } from "./claim.js";
 
 export const RATINGS = ["good", "ok", "low"] as const;
@@ -44,7 +42,6 @@ export const NOTES = {
   busy: N("Reviews can't be saved right now. Please try again in a minute.", "评价暂时保存不了，请过一分钟再试。"),
   many: N("Too many tries. Please wait a minute.", "操作太频繁，请过一分钟再试。"),
   repo: N("We couldn't verify this server's listed repository, so reviews can't be added or edited right now.", "暂时无法核验这个服务器登记的代码仓库，因此不能新增或修改评价。"),
-  frozen: N("Reviews are paused for a few minutes. Please try again later.", "评价暂停几分钟，请稍后再试。"),
   unsure: N("We couldn't check your connection to this server just now. Please sign in again in a minute.", "暂时无法核对你和这个服务器的关系，请过一分钟再登录一次。"),
 };
 
@@ -112,9 +109,6 @@ export async function maintains(d: Deps, subject: string, id: number, login: str
 // ------------------------------------------------------------------ the table
 export interface Row { subject: string; gh_id: number; login: string; rating: Rating | null; text: string | null; created: string; updated: string; version: number; deleted: number; hidden: number; rid: string | null }
 const iso = (ms: number) => new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
-/** Part of every statement that changes reviews: nothing changes while review_state holds 'frozen'. */
-const FREE = "NOT EXISTS (SELECT 1 FROM review_state WHERE k = 'frozen')";
-export const frozen = async (db: DB) => !!(await db.prepare("SELECT 1 AS x FROM review_state WHERE k = 'frozen'").bind().first());
 
 export async function mine(db: DB, subject: string, id: number): Promise<Row | null> {
   return db.prepare("SELECT * FROM reviews WHERE subject = ?1 AND gh_id = ?2").bind(subject, id).first<Row>();
@@ -141,12 +135,11 @@ export async function write(db: DB, s: Session, input: WriteInput, now = Date.no
   if (typeof v !== "number" || !Number.isInteger(v) || v < 0) return refuse(409, "conflict", await mine(db, s.s, s.u));
   const at = iso(now), day = at.slice(0, 10), rid = typeof input.rid === "string" && RID.test(input.rid) ? input.rid : null;
   if (input.delete === true) {
-    const r = await db.prepare(`UPDATE reviews SET login = '', rating = NULL, text = NULL, deleted = 1, version = version + 1, updated = ?4, rid = ?5 WHERE subject = ?1 AND gh_id = ?2 AND version = ?3 AND deleted = 0 AND ${FREE}`)
+    const r = await db.prepare("UPDATE reviews SET login = '', rating = NULL, text = NULL, deleted = 1, version = version + 1, updated = ?4, rid = ?5 WHERE subject = ?1 AND gh_id = ?2 AND version = ?3 AND deleted = 0")
       .bind(s.s, s.u, v, at, rid).run();
     const row = await mine(db, s.s, s.u);
     if (r.meta.changes) return { ok: true, review: row, changed: true };
-    if (row?.deleted && row.version === v) return { ok: true, review: row, changed: false };
-    return (row?.version ?? 0) === v && await frozen(db) ? refuse(503, "frozen", row) : refuse(409, "conflict", row);
+    return row?.deleted && row.version === v ? { ok: true, review: row, changed: false } : refuse(409, "conflict", row);
   }
   if (s.m === 1) return refuse(403, "maintainer");
   if (s.m === 3) return refuse(403, "repo");
@@ -160,7 +153,7 @@ export async function write(db: DB, s: Session, input: WriteInput, now = Date.no
   if ((cur?.version ?? 0) !== v) return refuse(409, "conflict", cur);
   if (cur && !cur.deleted && cur.rating === rating && cur.text === t.text) return { ok: true, review: cur, changed: false }; // nothing to write, nothing counted (the page compares content)
   // the write goes in only while both daily counts are under their caps; triggers raise them on that write alone
-  const under = FREE + " AND coalesce((SELECT n FROM review_budget WHERE day = ?6 AND key = 'site'), 0) < ?7 AND coalesce((SELECT n FROM review_budget WHERE day = ?6 AND key = ?11), 0) < ?8"; // the key is built here: a bound number may arrive as REAL ("gh:7.0")
+  const under = "coalesce((SELECT n FROM review_budget WHERE day = ?6 AND key = 'site'), 0) < ?7 AND coalesce((SELECT n FROM review_budget WHERE day = ?6 AND key = ?11), 0) < ?8"; // the key is built here: a bound number may arrive as REAL ("gh:7.0")
   const r = v === 0
     ? await db.prepare(`INSERT INTO reviews (subject, gh_id, login, rating, text, created, updated, version, deleted, hidden, rid) SELECT ?1, ?2, ?3, ?4, ?5, ?9, ?9, 1, 0, 0, ?10 WHERE ${under} ON CONFLICT(subject, gh_id) DO NOTHING`)
       .bind(s.s, s.u, s.l, rating, t.text, day, SITE_DAY, ACCOUNT_DAY, at, rid, `gh:${s.u}`).run()
@@ -169,24 +162,18 @@ export async function write(db: DB, s: Session, input: WriteInput, now = Date.no
   const row = await mine(db, s.s, s.u);
   if (r.meta.changes) return { ok: true, review: row, changed: true };
   if ((row?.version ?? 0) !== v) return refuse(409, "conflict", row);
-  if (await frozen(db)) return refuse(503, "frozen", row);
   const site = await db.prepare("SELECT n FROM review_budget WHERE day = ?1 AND key = 'site'").bind(day).first<{ n: number }>();
   return refuse(429, (site?.n ?? 0) >= SITE_DAY ? "full" : "limit", row);
 }
 
 /** The account's current login, on every review it has (identity is always the numeric id). */
 export async function relabel(db: DB, id: number, login: string): Promise<void> {
-  await db.prepare(`UPDATE reviews SET login = ?2 WHERE gh_id = ?1 AND deleted = 0 AND login <> ?2 AND ${FREE}`).bind(id, login).run();
-}
-
-/** Freeze or thaw every review write (internal entry only; worker/REVIEWS.md). */
-export async function setFrozen(db: DB, on: boolean): Promise<void> {
-  await db.prepare(on ? "INSERT INTO review_state (k, v) VALUES ('frozen', ?1) ON CONFLICT(k) DO NOTHING" : "DELETE FROM review_state WHERE k = 'frozen'").bind(...(on ? [iso(Date.now())] : [])).run();
+  await db.prepare("UPDATE reviews SET login = ?2 WHERE gh_id = ?1 AND deleted = 0 AND login <> ?2").bind(id, login).run();
 }
 
 /** Hide or show one review (internal entry only). The flag stays through deletes and later edits. */
 export async function setHidden(db: DB, subject: string, id: number, hidden: boolean): Promise<boolean> {
-  return !!(await db.prepare(`UPDATE reviews SET hidden = ?3 WHERE subject = ?1 AND gh_id = ?2 AND ${FREE}`).bind(subject, id, hidden ? 1 : 0).run()).meta.changes;
+  return !!(await db.prepare("UPDATE reviews SET hidden = ?3 WHERE subject = ?1 AND gh_id = ?2").bind(subject, id, hidden ? 1 : 0).run()).meta.changes;
 }
 
 /** Deleted rows go 30 days after the delete; a hidden one 180 days after its last change. A request can be at most SESSION_S old, so
@@ -194,7 +181,7 @@ export async function setHidden(db: DB, subject: string, id: number, hidden: boo
 export const KEEP_DELETED_DAYS = 30, KEEP_HIDDEN_DAYS = 180;
 export async function purge(db: DB, now = Date.now()): Promise<number> {
   const a = iso(now - KEEP_DELETED_DAYS * 86400_000), b = iso(now - KEEP_HIDDEN_DAYS * 86400_000);
-  return (await db.prepare(`DELETE FROM reviews WHERE deleted = 1 AND ((hidden = 0 AND updated < ?1) OR (hidden = 1 AND updated < ?2)) AND ${FREE}`).bind(a, b).run()).meta.changes;
+  return (await db.prepare("DELETE FROM reviews WHERE deleted = 1 AND ((hidden = 0 AND updated < ?1) OR (hidden = 1 AND updated < ?2))").bind(a, b).run()).meta.changes;
 }
 
 /** The review as its author sees it. */

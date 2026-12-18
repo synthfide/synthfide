@@ -5,14 +5,15 @@ import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
 import type { DB, Stmt } from "../src/claim.js";
-import { ACCOUNT_DAY, cleanText, frozen, list, maintains, mine, purge, relabel, setFrozen, setHidden, SITE_DAY, TEXT_MAX, write, type Session } from "../src/review.js";
+import { ACCOUNT_DAY, cleanText, list, maintains, mine, purge, relabel, setHidden, SITE_DAY, TEXT_MAX, write, type Session } from "../src/review.js";
 import { reviewRoutes } from "../src/reviewhttp.js";
 import { claimRoutes } from "../src/claimhttp.js";
 
 const SCHEMA = readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8");
+const REVIEWS = readFileSync(new URL("../worker/reviews.sql", import.meta.url), "utf8");
 function db(): DB & { raw: DatabaseSync } {
   const raw = new DatabaseSync(":memory:");
-  raw.exec(SCHEMA);
+  raw.exec(SCHEMA); raw.exec(REVIEWS); // in tests one database plays both; deployed, reviews have their own
   const stmt = (sql: string, args: unknown[] = []): Stmt => ({
     bind: (...v: unknown[]) => stmt(sql, v),
     first: async <T,>() => (raw.prepare(sql).get(...(args as any[])) as T) ?? null,
@@ -137,7 +138,7 @@ describe("maintainers", () => {
 
 describe("HTTP", () => {
   const SITE = { origin: "https://synthfide.com" };
-  const env = (d = db(), over: Record<string, unknown> = {}) => ({ CLAIMS: d, CLAIM_SECRET: "s".repeat(32), CLAIM_INTERNAL_KEY: "k".repeat(40), GITHUB_CLIENT_ID: "cid", GITHUB_CLIENT_SECRET: "cs",
+  const env = (d = db(), over: Record<string, unknown> = {}) => ({ CLAIMS: d, REVIEWS: d, CLAIM_SECRET: "s".repeat(32), CLAIM_INTERNAL_KEY: "k".repeat(40), GITHUB_CLIENT_ID: "cid", GITHUB_CLIENT_SECRET: "cs",
     REVIEW_LIMITER: { limit: async () => ({ success: true }) }, ...over }) as any;
   const call = (e: any, url: string, init?: RequestInit) => { const u = new URL(url); return reviewRoutes(new Request(url, init), e, u.pathname, u); };
   const cookie = (res: Response) => res.headers.getSetCookie?.() ?? [res.headers.get("set-cookie") ?? ""];
@@ -213,14 +214,6 @@ describe("HTTP", () => {
     const html = await r.text();
     expect(html).toContain("This sign-in link has expired");
     expect(html).toContain("这个登录链接已过期");
-    // back to the page it started from only when it is the one sign-in under way here and its signed target checks out
-    const start = (await call(e, `https://mcp.example/review/login?subject=${encodeURIComponent(S)}`))!;
-    const one = cookie(start)[0].split(";")[0], u = "https://mcp.example/claim/github/callback?code=c&state=junk";
-    const cb = (c: string) => claimRoutes(new Request(u, { headers: { cookie: c } }), e, "/claim/github/callback", new URL(u), () => undefined);
-    expect((await cb(one))!.headers.get("location")).toBe("https://synthfide.com/mcp/s/io.github.alice/tool/?review=expired#reviews");
-    const two = cookie((await call(e, "https://mcp.example/review/login?subject=server:io.github.bob/x"))!)[0].split(";")[0];
-    expect((await cb(`${one}; ${two}`))!.status).toBe(400); // two sign-ins under way: which one is unknown
-    expect((await cb(one.replace(/~.*/, "~" + Buffer.from(JSON.stringify({ t: "server:io.github.eve/x", exp: 9e9 })).toString("base64url") + ".00")))!.status).toBe(400); // not signed by us
   });
   it("internal: hide needs the derived key", async () => {
     const d = db();
@@ -232,22 +225,13 @@ describe("HTTP", () => {
   });
 });
 
-describe("freeze", () => {
-  it("while frozen nothing changes reviews: posts, edits, deletes, hides, renames and purges", async () => {
-    const d = db();
-    await write(d, ses(), { rating: "good", version: 0 }, T0);
-    await write(d, ses(2), { rating: "good", version: 0 }, T0); await write(d, ses(2), { delete: true, version: 1 }, T0);
-    await setFrozen(d, true);
-    expect(await frozen(d)).toBe(true);
-    expect(await write(d, ses(3), { rating: "good", version: 0 }, T0)).toMatchObject({ ok: false, status: 503, code: "frozen" });
-    expect(await write(d, ses(), { rating: "low", version: 1 }, T0)).toMatchObject({ ok: false, code: "frozen" });
-    expect(await write(d, ses(), { delete: true, version: 1 }, T0)).toMatchObject({ ok: false, code: "frozen" });
-    expect(await setHidden(d, S, 7, true)).toBe(false);
-    await relabel(d, 7, "other");
-    expect(await purge(d, T0 + 400 * 86400_000)).toBe(0);
-    expect(await mine(d, S, 7)).toMatchObject({ rating: "good", hidden: 0, login: "user7", version: 1 });
-    await setFrozen(d, false);
-    expect(await write(d, ses(), { rating: "low", version: 1 }, T0)).toMatchObject({ ok: true });
+describe("own database", () => {
+  it("reviews live only in reviews.sql, so restoring the claims and usage database never touches them", () => {
+    expect(SCHEMA).not.toMatch(/CREATE TABLE IF NOT EXISTS review/);
+    for (const t of ["reviews", "review_budget"]) expect(REVIEWS).toContain(`CREATE TABLE IF NOT EXISTS ${t} `);
+    const wf = readFileSync(new URL("../../.github/workflows/mcp-worker.yml", import.meta.url), "utf8");
+    expect(wf).toContain('binding = "REVIEWS"');
+    expect(wf).toContain("synthfide-reviews");
   });
 });
 

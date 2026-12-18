@@ -43,7 +43,7 @@ class ReviewCard(unittest.TestCase):
         js = read("mcp-score", "static", "mcp.js")
         block = js[js.index("// User reviews:"):]
         self.assertEqual(re.findall(r'"(\w+)"', worker), re.findall(r'"(\w+)"', re.search(r'\["good","ok","\w+"\]', block).group(0)))
-        sql = read("mcp-server", "worker", "schema.sql")
+        sql = read("mcp-server", "worker", "reviews.sql")
         self.assertIn("rating IN (" + ", ".join("'%s'" % r for r in re.findall(r'"(\w+)"', worker)) + ")", sql)
 
 

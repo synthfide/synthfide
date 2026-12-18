@@ -103,6 +103,18 @@ jobs:
             echo "::warning::No synthfide-outcomes D1 database (does the Cloudflare token include D1: Edit?). Deployed without usage reports."
             NO_OUTCOMES=1; echo "NO_OUTCOMES=1" >> "$GITHUB_ENV"  # this step and the live check
           fi
+          # people's reviews (D1): a database of their own, so a restore of synthfide-outcomes never touches them
+          rv_id() { curl -sf -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" "$d1?name=synthfide-reviews" | python3 -c 'import json,sys; print(next((d["uuid"] for d in json.load(sys.stdin)["result"] if d["name"]=="synthfide-reviews"),""))'; }
+          rv=$(rv_id || true)
+          if [ -z "$rv" ]; then
+            curl -sf -X POST -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' -d '{"name":"synthfide-reviews"}' "$d1" > /dev/null || true
+            rv=$(rv_id || true)
+          fi
+          if [ -n "$rv" ] && python3 ../../deploy/cloudflare/d1_schema.py "$d1/$rv/query" reviews.sql; then
+            printf '\n[[d1_databases]]\nbinding = "REVIEWS"\ndatabase_name = "synthfide-reviews"\ndatabase_id = "%s"\n' "$rv" >> wrangler.toml
+          else # everything else keeps working; the review card says reviews can't be shown right now
+            echo "::warning::No synthfide-reviews D1 database. Deployed without reviews."
+          fi
           npx --yes wrangler@4 deploy 2>&1 | tee /tmp/deploy.log
           # The ticket key and the source key: each made once, here, and never seen by anyone (a Worker secret cannot be
           # read back). Read through the API: only a clear "not there" makes a new one, so a failed read never replaces

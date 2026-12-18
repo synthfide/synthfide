@@ -73,7 +73,8 @@ namespace_id = "7305"
   limit = 10
   period = 60
 
-# Reviews (/review): at most 10 posts, edits or deletes a minute from one address. Approximate, like every limiter here;
+# Reviews (/review) live in their own D1 database, synthfide-reviews (binding REVIEWS, worker/reviews.sql), appended by the
+# deploy workflow like OUTCOMES. At most 10 posts, edits or deletes a minute from one address. Approximate, like every limiter here;
 # the strict limits are the daily counts kept in D1 (review.ts).
 [[ratelimits]]
 name = "REVIEW_LIMITER"
