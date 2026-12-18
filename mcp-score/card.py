@@ -2,7 +2,7 @@
 and the page's share image (og:image). card_data() gives the numbers for one card; card3d.html draws
 it (Three.js) and render_cards.mjs saves it as a JPEG of at most 100 KB.
 
-Rules for the picture (GPT-6.3 review): one language per card; a pending score is never drawn as a
+Rules for the picture: one language per card; a pending score is never drawn as a
 number; "points available" is the sum of real tips, not 100 - score; tiers use the public fixed
 thresholds in score.py; the percentile is shown only when it is 50% or more (same score does not
 count as higher); the weekly change only when a comparable record from 7 days earlier exists; the

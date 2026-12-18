@@ -1,4 +1,4 @@
-"""Pre-launch gates, second round: the cases GPT-6.3's review asked for. Signatures for every supported
+"""Pre-launch gates, second round: the cases the review asked for. Signatures for every supported
 algorithm against an independent verifier, every odd shape a stored card can have, JCS integer limits, tip
 gains, removal on 404 or 410, and a history write stopped at every step."""
 import copy, gzip, hashlib, json, os, random, re, shutil, sys, tempfile, unittest
