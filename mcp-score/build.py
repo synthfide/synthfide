@@ -361,7 +361,7 @@ def early_page(e, root):
     how = "" if e["full"] else f'''
 <h2>{T("How to claim", "怎么领")}</h2>
 <ol class="steps">
-<li>{T("Find your server: search its Registry name on the", "找到你的服务器：在")} <a href="{root}mcp/">{T("MCP Transparency Score page", "MCP 透明度分页面")}</a>{T(".", "搜索它的 Registry 名称。")}</li>
+<li>{T("Find your server: type its name on the", "找到你的服务器：在")} <a href="{root}mcp/">{T("MCP Transparency Score page", "MCP 透明度分页面")}</a>{T(".", "输入它的名称。")}</li>
 <li>{T("On the server's page, tap “Claim with GitHub” and sign in. Servers on their own domain add one DNS record instead.", "在服务器页面上点“用 GitHub 认领”并登录。用自己域名的服务，改为添加一条 DNS 记录。")}</li>
 <li>{T("It is checked on the spot. When the server qualifies for Early Claim and places remain, the gold mark and its number appear.", "当场核验。符合早期认领条件且仍有名额时，页面显示金色标识和认领编号。")}</li>
 </ol>
@@ -403,19 +403,27 @@ def discovery_note(synced):
 
 
 
+
+POPULAR = (("io.github.github/github-mcp-server", "GitHub"), ("com.stripe/mcp", "Stripe"), ("com.notion/mcp", "Notion"),
+           ("com.supabase/mcp", "Supabase"), ("app.linear/linear", "Linear"), ("com.figma.mcp/mcp", "Figma"),
+           ("com.cloudflare.mcp/mcp", "Cloudflare"), ("io.github.getsentry/sentry-mcp", "Sentry"))  # shown before anything is typed; the same list as site/build.py
+
 def short_title(r):
     """A card's bold line: the server's title, or the last part of its name when it has none or the title only repeats the name."""
     t = (r.get("title") or "").strip()
     if t and t != r["name"]:
         return t
     ns, _, last = r["name"].rpartition("/")
-    # "com.notion/mcp" -> "notion/mcp": a bare "mcp" or "server" says nothing on its own
-    return f'{ns.split(".")[-1]}/{last}' if ns and last.lower() in ("mcp", "server", "mcp-server") else last
+    # "com.notion/mcp" -> "Notion": a bare "mcp" or "server" says nothing on its own; mcp.js SF_short does the same
+    p = ns.split(".")
+    brand = p[2] if ns.startswith("io.github.") and len(p) > 2 else (p[1] if len(p) > 1 else p[0])
+    return brand[:1].upper() + brand[1:] if ns and brand and last.lower() in ("mcp", "server", "mcp-server") else last
 
 def index_page(results, root, total_registry, early=None, total_found=0, synced=None):
     early = early or C.early_status({})
     scored = [r for r in results if r["score"] is not None]
     n_scored = len(scored)
+    names = {r["name"] for r in results}
     rules = "".join(
         f'<tr><td>{T(gen, gzh)}</td><td>{T(en, zh)}</td><td>{pts}</td></tr>'
         for gid, gen, gzh in S.GROUPS for cid, grp, pts, en, zh, *_ in S.CHECKS if grp == gid)
@@ -430,10 +438,10 @@ def index_page(results, root, total_registry, early=None, total_found=0, synced=
   <div class="tag">{T(f"{total_registry:,} servers in the official MCP Registry", f"官方 MCP Registry 共 {total_registry:,} 个服务器") + (T(f" + {total_found:,} repositories discovered in other directories", f" + 其他目录发现的 {total_found:,} 个仓库") if total_found else "")} · {T(f"{n_scored:,} scored so far · updated {now}", f"已评分 {n_scored:,} 个 · 更新于 {now}")}</div>
   <h1>{T("Check an MCP server <em>before you install it</em>", "安装 MCP 服务器之前，<em>先查一查</em>")}</h1>
   <p class="sub">{T("A free score for every server in the official MCP Registry, built from 12 public checks anyone can verify. Each page shows the evidence behind every check, and what the project can add next.", "为官方 MCP Registry 中的每个服务器免费评分，依据 12 项任何人都能核验的公开检查。每个页面列出每项检查的证据，以及项目还能补充什么。")}</p>
-  <label class="qlabel" for="q">{T("Type a server's name, for example Stripe or Notion. You can also paste the project's GitHub page address.", "输入服务器名称，例如 Stripe、Notion。也可以粘贴项目的 GitHub 网址。")}</label>
+  <label class="qlabel" for="q">{T("Type a server's name, for example Stripe or Notion", "输入服务器名称，例如 Stripe、Notion")}</label>
   <form class="search" role="search" onsubmit="return false"><input id="q" type="search" autocomplete="off" placeholder="Stripe · Notion · GitHub"><span id="qs" class="muted"></span></form>
   <noscript><p class="muted qhint">Search runs in the browser and needs JavaScript. Without it, open a server directly at <code>/mcp/s/&lt;registry-name&gt;/</code>, or read the full list in <a href="api/index.json">api/index.json</a>.<br>搜索在浏览器里运行，需要开启 JavaScript。不开启也可以直接打开 <code>/mcp/s/&lt;Registry 名称&gt;/</code>，或查看完整列表 <a href="api/index.json">api/index.json</a>。</p></noscript>
-  <p class="qtry">{T("Try", "试试")}: <a href="?q=github">GitHub</a><a href="?q=stripe">Stripe</a><a href="?q=notion">Notion</a></p>
+  <p class="qtry">{T("Popular", "热门")}: {"".join(f'<a href="s/{n}/">{escape(label)}</a>' for n, label in POPULAR if n in names)}</p>
   <p class="muted qhint">{T("Your own server? Open its page and tap “Claim with GitHub”.", "是你的服务器？打开它的页面，点“用 GitHub 认领”。")}</p>
   <ul id="results" class="results"></ul>
   <div class="examples">{ex}</div>

@@ -14,7 +14,7 @@ T = {
   ogdesc='The reputation network for AI agents and services. First: a free transparency check for MCP servers.',
   locale='en_US', home='Synthfide home',
   nav=[('mcp/','MCP scores'),('agents/','A2A agents'),('mcp/report/','Report'),('mcp/early/','Early Claim'),('https://github.com/synthfide/synthfide#readme','Developers')], menu='Menu',
-  tag='MCP Transparency Score · Live', search='e.g. Stripe, Notion, GitHub', slabel='Check an MCP server: type its name. You can also paste the project\'s GitHub page address.', stry='Try',
+  tag='MCP Transparency Score · Live', search='e.g. Stripe, Notion, GitHub', slabel='Check an MCP server: type its name', stry='Popular', snone='No match yet. Press Enter to see all results.',
   mission='So AI agents everywhere can work together with confidence.',
   h1='Trust, <em>synthesized</em> for machines.',
   sub='Synthfide is building the reputation network for AI agents and the services they use. First up: a free transparency check for MCP servers, built only from public, verifiable information.',
@@ -60,7 +60,7 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
   ogdesc='面向 AI 智能体与服务的信誉网络。第一步：免费的 MCP 服务器透明度查询。',
   locale='zh_CN', home='Synthfide 首页',
   nav=[('mcp/','MCP 透明度分'),('agents/','A2A 智能体'),('mcp/report/','生态报告'),('mcp/early/','早期认领'),('https://github.com/synthfide/synthfide#readme','开发者接入')], menu='菜单',
-  tag='MCP 透明度分 · 已上线', search='例如 Stripe、Notion、GitHub', slabel='查一个 MCP 服务器：输入它的名称。也可以粘贴项目的 GitHub 网址。', stry='试试',
+  tag='MCP 透明度分 · 已上线', search='例如 Stripe、Notion、GitHub', slabel='查一个 MCP 服务器：输入它的名称', stry='热门', snone='没有找到。按回车查看全部结果。',
   mission='让全球的智能体都能够放心合作。',
   h1='信任，<br><em>为机器而生</em>。',
   sub='Synthfide 正在打造面向 AI 智能体与服务的信誉网络。第一步：免费的 MCP 服务器透明度查询，完全基于公开、可核验的信息。',
@@ -125,6 +125,13 @@ def early(t):
 
 TIERS = {'en': {'h': 'Six tiers', 'p': 'Every scored server gets a tier and medal, and a shareable score card where one has been made. Diamond needs 100 on every daily record for 30 days in a row under the same rules version. Until the completed checks cover 80% of the applicable points there is no score and no tier yet; the card shows "Score pending".', 'tiers': [('Diamond', '100 for 30 days in a row'), ('Platinum', '98–100'), ('Gold', '90–97'), ('Silver', '80–89'), ('Bronze', '60–79'), ('Starter', '0–59')]}, 'zh': {'h': '六个等级', 'p': '每个已出分的服务器都有等级和奖章，已生成分数卡的可直接分享。钻石要求在同一规则版本下连续 30 天每天都是 100 分。已完成的检查覆盖适用总分不到 80% 时暂不出分、不定级，卡片显示“分数待定”。', 'tiers': [('钻石', '连续 30 天 100 分'), ('铂金', '98–100'), ('黄金', '90–97'), ('白银', '80–89'), ('青铜', '60–79'), ('起步', '0–59')]}}
 
+_JS = open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mcp-score", "static", "mcp.js"), encoding="utf-8").read()
+RANK = _JS[_JS.index("/*rank:start*/"):_JS.index("/*rank:end*/")]  # one ranking for both search boxes
+
+POPULAR = (("io.github.github/github-mcp-server", "GitHub"), ("com.stripe/mcp", "Stripe"), ("com.notion/mcp", "Notion"),
+           ("com.supabase/mcp", "Supabase"), ("app.linear/linear", "Linear"), ("com.figma.mcp/mcp", "Figma"),
+           ("com.cloudflare.mcp/mcp", "Cloudflare"), ("io.github.getsentry/sentry-mcp", "Sentry"))  # shown before anything is typed; the same list as site/build.py
+
 MEDALS = ('diamond', 'platinum', 'gold', 'silver', 'bronze', 'starter')  # the medal images the score pages use
 
 def tiers(t):
@@ -178,7 +185,7 @@ def page(k):
 <header><a class="logo" href="./" aria-label="{t['home']}">{mark}<span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">{t['menu']}</button><nav id="mainnav" aria-label="Main">{nav}</nav><div class="lang" role="group" aria-label="Language">{langsw}</div></div></header>
 <main id="main">
 <div class="hero">
-  <div><div class="tag">{t['tag']}</div><h1>{t['h1']}</h1><p class="mission">{t['mission']}</p><p class="sub">{t['sub']}</p><form class="hsearch" role="search" action="{r}mcp/" method="get"><label for="hq">{t['slabel']}</label><input id="hq" name="q" type="search" autocomplete="off" placeholder="{t['search']}"><p class="qtry">{t['stry']}: <a href="{r}mcp/?q=github">GitHub</a><a href="{r}mcp/?q=stripe">Stripe</a><a href="{r}mcp/?q=notion">Notion</a></p></form><div class="cta"><a class="btn p" href="{r}{t['b1'][0]}">{t['b1'][1]}</a><a class="btn s" href="{r}{t['b2'][0]}">{t['b2'][1]}</a></div><p class="rlink"><a href="{r}{t['report'][0]}">{t['report'][1]} →</a></p></div>
+  <div><div class="tag">{t['tag']}</div><h1>{t['h1']}</h1><p class="mission">{t['mission']}</p><p class="sub">{t['sub']}</p><form class="hsearch" role="search" action="{r}mcp/" method="get"><label for="hq">{t['slabel']}</label><input id="hq" name="q" type="search" autocomplete="off" placeholder="{t['search']}"><ul class="hsug" id="hsug" hidden></ul><p class="qtry">{t['stry']}: {''.join(f'<a href="{r}mcp/s/{n}/">{l}</a>' for n, l in POPULAR)}</p></form><div class="cta"><a class="btn p" href="{r}{t['b1'][0]}">{t['b1'][1]}</a><a class="btn s" href="{r}{t['b2'][0]}">{t['b2'][1]}</a></div><p class="rlink"><a href="{r}{t['report'][0]}">{t['report'][1]} →</a></p></div>
   <div class="art" aria-hidden="true"><div class="ring r3"></div><div class="ring"></div><div class="ring r2"></div><div class="halo"></div>{big}
     <div class="chip c1"><i></i>{t['chips'][0]}</div><div class="chip c2">{t['chips'][1]}</div><div class="chip c3">{t['chips'][2]}</div></div>
 </div>
@@ -220,6 +227,19 @@ a.addEventListener('click',function(){{if(a.nextElementSibling&&a.nextElementSib
       var o=document.createElement('span');o.className='fbok';o.textContent='✓ '+d.receipt['{lang}'];s.replaceWith(o)}},
       function(){{b.disabled=false;var e=s.querySelector('.fberr')||s.appendChild(document.createElement('span'));e.className='fberr';e.textContent={fberr}}})}}
   b.addEventListener('click',go);i.addEventListener('keydown',function(e){{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){{e.preventDefault();go()}}if(e.key==='Escape')s.remove()}});i.focus()}})}})();
+</script>
+<script data-part="search">
+{RANK}
+// home search: candidates appear while typing (the full list loads on first use); Enter opens all results on /mcp/
+(function(){{var q=document.getElementById('hq'),ul=document.getElementById('hsug');if(!q||!ul)return;var data=null,busy=null,root='{r}';
+  function load(){{if(!busy)busy=fetch(root+'mcp/api/index.json').then(function(x){{if(!x.ok)throw 0;return x.json()}}).then(function(d){{data=(d.servers||[]).filter(function(r){{return Array.isArray(r)&&typeof r[0]==='string'}});return data}}).catch(function(e){{busy=null;throw e}});return busy}}
+  function esc(x){{return String(x).replace(/[&<>"]/g,function(c){{return{{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}}[c]}})}}
+  function show(){{var v=q.value.trim();if(v.length<2){{ul.hidden=true;ul.innerHTML='';return}}
+    load().then(function(d){{if(q.value.trim()!==v)return;var h=[];for(var i=0;i<d.length;i++){{var k=SF_rank(d[i],v);if(k>=0)h.push([k,d[i]])}}
+      h.sort(function(a,b){{return a[0]-b[0]||(b[1][2]||0)-(a[1][2]||0)}});
+      ul.innerHTML=h.slice(0,6).map(function(x){{var r=x[1];return '<li><a href="'+root+'mcp/s/'+esc(r[0])+'/"><b>'+esc(SF_short(r))+'</b><small>'+esc(r[0])+'</small><span>'+(r[2]==null?'—':r[2])+'</span></a></li>'}}).join('')||'<li class="none">{t['snone']}</li>';ul.hidden=false}},function(){{ul.hidden=true}})}}
+  var tm;q.addEventListener('input',function(){{clearTimeout(tm);tm=setTimeout(show,120)}});q.addEventListener('focus',function(){{load().catch(function(){{}})}});
+  document.addEventListener('click',function(e){{if(!e.target.closest('.hsearch'))ul.hidden=true}});q.addEventListener('keydown',function(e){{if(e.key==='Escape')ul.hidden=true}})}})();
 </script>
 </body>
 </html>

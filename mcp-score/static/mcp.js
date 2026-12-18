@@ -1,3 +1,20 @@
+/*rank:start*/
+// Search ranking, shared with the home page's search box (site/build.py copies this block): the brand's own server first,
+// then exact names, then names and titles that start with or contain what was typed, ignoring case, spaces and punctuation.
+function SF_rank(r,raw){var v=raw.trim().toLowerCase(),vn=v.replace(/[^a-z0-9\u4e00-\u9fff]/g,""),n=r[0].toLowerCase(),t=(r[1]||"").toLowerCase(),
+  ns=n.split("/")[0],last=n.split("/").pop(),p=ns.split("."),brand=ns.indexOf("io.github.")===0?p[2]:(p[1]||p[0]),
+  nn=n.replace(/[^a-z0-9]/g,""),tn=t.replace(/[^a-z0-9\u4e00-\u9fff]/g,""),ln=last.replace(/[^a-z0-9]/g,"");
+  if(!vn)return -1;if(r[0]===raw.trim())return 0;
+  var gen=/^(mcp|server|mcp-server)$/.test(last);
+  if(vn.length>=3&&brand&&((brand===vn&&(gen||ln.indexOf(vn)>=0))||(vn.indexOf(brand)===0&&ln.indexOf(vn)>=0)||
+     (brand!==vn&&brand.length-vn.length<=3&&(brand.slice(-vn.length)===vn||brand.indexOf(vn)===0)&&(gen||ln.indexOf(vn)>=0))))return 0.2;  // the brand's own server: com.stripe/mcp, io.github.getsentry/sentry-mcp
+  if(n===v||last===v||ln===vn)return 0.5;if(tn===vn)return 1;if(brand===vn)return 1.2;
+  if(ln.indexOf(vn)===0||tn.indexOf(vn)===0)return 2;if(nn.indexOf(vn)>=0||tn.indexOf(vn)>=0)return 3;return -1}
+// The bold line of a result: the title, or a short name when there is no title or it only repeats the name
+function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],i=n.lastIndexOf("/"),ns=n.slice(0,i),last=n.slice(i+1),p=ns.split("."),
+  brand=ns.indexOf("io.github.")===0?p[2]:(p[1]||p[0]);  // com.cloudflare.mcp/mcp -> Cloudflare
+  return ns&&brand&&/^(mcp|server|mcp-server)$/i.test(last)?brand.charAt(0).toUpperCase()+brand.slice(1):last}
+/*rank:end*/
 // tables on phones: every cell also carries its column name, shown only when the row turns into a card
 (function(){document.querySelectorAll("table.rules").forEach(function(t){var th=[].map.call(t.querySelectorAll("thead th"),function(h){return h.innerHTML});
   t.querySelectorAll("tbody tr").forEach(function(tr){[].forEach.call(tr.children,function(td,i){if(th[i]&&!td.hasAttribute("colspan"))td.insertAdjacentHTML("afterbegin",'<span class="tl" aria-hidden="true">'+th[i]+'</span>')})})})})();
@@ -30,9 +47,9 @@
     load().then(function(d){var hits=[];for(var i=0;i<d.length;i++){var r=d[i],n=r[0].toLowerCase(),t=r[1].toLowerCase(),k=-1;
       if(part){if(n.indexOf("io.github."+part+"/")===0||n.indexOf("github.com/"+part+"/")===0)hits.push([1,r]);continue}
       if(gh){if(n==="io.github."+gh[0]+"/"+gh[1]||n==="github.com/"+gh[0]+"/"+gh[1])k=0;else if(n.split("/").pop()===gh[1]&&n.indexOf(gh[0])>=0)k=1;else if(n.split("/").pop()===gh[1])k=2.5;if(k>=0)hits.push([k,r]);continue}
-      if(r[0]===raw)k=0;else if(n===v||n.split("/").pop()===v)k=0.5;else if(t===v)k=1;else if(n.indexOf("/"+v)>=0||t.indexOf(v)===0)k=2;else if(n.indexOf(v)>=0||t.indexOf(v)>=0)k=3;if(k>=0)hits.push([k,r])}
+      k=SF_rank(r,raw);if(k>=0)hits.push([k,r])}
       hits.sort(function(a,b){return a[0]-b[0]||(b[1][2]||0)-(a[1][2]||0)});var total=hits.length;hits=hits.slice(0,20).map(function(h){return h[1]});
-      out.innerHTML=hits.map(function(r){return '<li><a href="s/'+r[0]+'/"><span>'+esc(r[1]||r[0].split("/").pop())+'<small>'+esc(r[0])+'</small></span><b class="sc" style="color:'+color(r[2])+'">'+(r[2]==null?"—":r[2])+'</b></a></li>'}).join("");
+      out.innerHTML=hits.map(function(r){return '<li><a href="s/'+r[0]+'/"><span>'+esc(SF_short(r))+'<small>'+esc(r[0])+'</small></span><b class="sc" style="color:'+color(r[2])+'">'+(r[2]==null?"—":r[2])+'</b></a></li>'}).join("");
       qs.innerHTML=(total?TT(total+(total>20?" found, showing the first 20":" found"),"找到 "+total+" 个"+(total>20?"，显示前 20 个":"")):TT("No match","没有找到"))+(part?" · "+WHOLE:"");if(!total&&!part&&window.SF_fbNoMatch)window.SF_fbNoMatch(raw,qs)},
     function(){out.innerHTML="";qs.innerHTML=TT("Search did not load. Type again to try once more.","搜索没有加载成功，再输入一次即可重试。")})}
   var t;q.addEventListener("input",function(){clearTimeout(t);t=setTimeout(run,120)});q.addEventListener("focus",function(){load().catch(function(){})});

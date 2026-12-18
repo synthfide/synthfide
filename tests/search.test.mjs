@@ -31,3 +31,20 @@ test("search: placeholders suggest names people know, not addresses", () => {
     assert.doesNotMatch(html, /仓库地址/, f);
   }
 });
+
+test("search: a brand's own server comes first; spaces and case do not matter", () => {
+  const blk = src.slice(src.indexOf("/*rank:start*/"), src.indexOf("/*rank:end*/"));
+  const { SF_rank, SF_short } = new Function(blk + ";return {SF_rank,SF_short}")();
+  const data = [["app.universalmcp/stripe", "Stripe (Universal MCP)", 100], ["com.stripe/mcp", "com.stripe/mcp", 94],
+    ["io.usefulapi/sentry", "Sentry MCP by usefulapi", 100], ["io.github.getsentry/sentry-mcp", "Sentry", 100],
+    ["ai.collinearity/collinearity", "Collinearity", 99], ["app.linear/linear", "Linear", 100],
+    ["lc.context/context", "Context", 100], ["io.github.upstash/context7", "Context7", 100]];
+  const top = (q) => data.map((r) => [SF_rank(r, q), r]).filter((x) => x[0] >= 0).sort((a, b) => a[0] - b[0] || b[1][2] - a[1][2])[0][1][0];
+  assert.equal(top("stripe"), "com.stripe/mcp");
+  assert.equal(top("STRIPE "), "com.stripe/mcp");
+  assert.equal(top("sentry"), "io.github.getsentry/sentry-mcp");
+  assert.equal(top("linear"), "app.linear/linear");
+  assert.equal(top("context 7"), "io.github.upstash/context7");
+  assert.equal(SF_short(["com.cloudflare.mcp/mcp", "com.cloudflare.mcp/mcp"]), "Cloudflare");
+  assert.equal(SF_short(["io.github.github/github-mcp-server", "GitHub"]), "GitHub");
+});

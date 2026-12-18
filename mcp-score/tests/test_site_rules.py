@@ -182,9 +182,10 @@ class ExampleCards(unittest.TestCase):
         sys.path.insert(0, os.path.join(ROOT, "mcp-score"))
         import build
         st = build.short_title
-        self.assertEqual(st({"name": "com.notion/mcp", "title": "com.notion/mcp"}), "notion/mcp")
-        self.assertEqual(st({"name": "com.stripe/mcp", "title": ""}), "stripe/mcp")
+        self.assertEqual(st({"name": "com.notion/mcp", "title": "com.notion/mcp"}), "Notion")
+        self.assertEqual(st({"name": "com.stripe/mcp", "title": ""}), "Stripe")
         self.assertEqual(st({"name": "io.github.github/github-mcp-server", "title": "GitHub"}), "GitHub")
+        self.assertEqual(st({"name": "com.cloudflare.mcp/mcp", "title": "com.cloudflare.mcp/mcp"}), "Cloudflare")
         self.assertEqual(st({"name": "io.github.synthfide/synthfide-mcp", "title": "io.github.synthfide/synthfide-mcp"}), "synthfide-mcp")
 
     def test_cards_without_a_medal_keep_name_id_and_score_apart(self):
@@ -193,3 +194,28 @@ class ExampleCards(unittest.TestCase):
         self.assertIn(".excard:not(:has(img)){grid-template-columns:minmax(0,1fr) auto", css)
         for sel, place in ((">b", "grid-column:1;grid-row:1"), (">code", "grid-column:1;grid-row:2"), (">span", "grid-column:2;grid-row:1/3")):
             self.assertIn(f".excard:not(:has(img)){sel}{{{place}", css)
+
+
+class NoLearningNeeded(unittest.TestCase):
+    """Search boxes ask for a name people know; terms like "Registry name" or "repository address" stay out of them."""
+    def test_search_labels_use_plain_words(self):
+        for f in ("index.html", os.path.join("zh", "index.html"), "404.html"):
+            t = read(f)
+            i = t.find('<form class="')
+            form = t[i:t.find("</form>", i)]
+            for w in ("Registry", "仓库", "repository", "io.github.you"):
+                self.assertNotIn(w, form, f)
+
+    def test_popular_servers_are_the_same_on_home_and_mcp(self):
+        import ast
+        def pop(path):
+            src = read(*path)
+            i = src.index("POPULAR = ")
+            return ast.literal_eval(src[i + 10:src.index("  #", i)].strip())
+        self.assertEqual(pop(("site", "build.py")), pop(("mcp-score", "build.py")))
+
+    def test_home_uses_the_same_ranking_as_mcp(self):
+        js = read("mcp-score", "static", "mcp.js")
+        block = js[js.index("/*rank:start*/"):js.index("/*rank:end*/")]
+        for f in ("index.html", os.path.join("zh", "index.html")):
+            self.assertIn(block, read(f))
