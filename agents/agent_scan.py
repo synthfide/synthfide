@@ -222,6 +222,10 @@ def merge(prev, s):
     prev = prev or {}
     if s.get("card") or not prev.get("card"):
         return s
+    held = A.card_path(prev.get("url"))
+    if "tried" in s and held and held[1] not in s["tried"]:
+        # this attempt never requested the kept card (it stopped at an earlier path): it says nothing about that card
+        return dict(prev, attempted_at=s["attempted_at"], sources=s["sources"], mcp=s["mcp"])
     miss = s["status"] == 404  # an invalid card or an error never counts toward removal
     if miss and prev.get("misses", 0) + 1 >= GONE_AFTER and prev.get("first_miss_at"):
         # confirmed gone: the history records the removal of exactly this card, and checks that both misses

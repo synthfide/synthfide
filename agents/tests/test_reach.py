@@ -308,6 +308,23 @@ class ContactRules(unittest.TestCase):
             s = SC.card_signals("x.com", {})
         self.assertEqual(s["tried"], list(A.WELL_KNOWN))
 
+    def test_a_host_scan_that_stopped_early_keeps_the_older_well_known_card(self):
+        import agent_scan as SC
+        from unittest import mock
+        good = {"target": "x.com", "url": "https://x.com/.well-known/agent.json", "card": {"n": 1}, "reachable": True,
+                "checked_at": "2026-12-18T10:00:00Z", "attempted_at": "2026-12-18T10:00:00Z", "sources": [], "mcp": []}
+        with mock.patch.object(SC, "timed", return_value=(0, b"")):
+            s = SC.card_signals("x.com", {})  # no answer at the first path: the scan stops there
+        kept = SC.merge(good, s)
+        self.assertTrue(kept["reachable"])
+        self.assertEqual(kept["checked_at"], good["checked_at"])
+        self.assertTrue(A.by_id({"x.com": kept})["x.com"]["reachable"])
+        with mock.patch.object(SC, "timed", return_value=(404, b"")):
+            s = SC.card_signals("x.com", {})  # both paths requested and missing: the kept card counts a miss
+        kept = SC.merge(good, s)
+        self.assertFalse(kept["reachable"])
+        self.assertEqual(kept["misses"], 1)
+
     def test_well_known_paths_in_several_spellings_keep_the_profile(self):
         recs = {u: {"url": u, "card": {"u": u}, "checked_at": "1"} for u in
                 ("https://x.com/.well-known/agent-card.json", "https://x.com/.well-known/%61gent-card.json", "https://x.com/.well-known/agent.json")}
