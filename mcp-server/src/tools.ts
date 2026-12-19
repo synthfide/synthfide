@@ -167,11 +167,55 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
     for_the_server_owner: ownerNote(c, k, l),
   };
   const lines = [line];
+  for (const t of toolLines(out.before_install, l)) lines.push(t);
   if (out.page) lines.push((zh ? "详情：" : "Details: ") + out.page);
   const shown = { scored: "", insufficient_evidence: zh ? "证据不足，暂无分数" : "not enough evidence for a score", unscored: zh ? "尚未评分" : "not scored yet" };
   for (const x of out.candidates ?? []) lines.push(`- ${x.name}${x.title ? ` (${x.title})` : ""}: ${x.status === "scored" ? `${x.score}/100` : shown[x.status as keyof typeof shown]}`);
   lines.push(LIMIT_NOTE[l]);
   return reply([{ type: "text", text: lines.join("\n") }], JSON.parse(JSON.stringify(out)));
+}
+
+const MARKS: [string, string, string][] = [["deletes", "may delete or overwrite", "可能删除或覆盖内容"], ["writes", "may write", "可能写入"],
+  ["writes_not_delete", "may write and say they do not delete", "可能写入，并标注不会删除"], ["unmarked", "carry no mark", "没有标注"], ["reads", "only read", "标注只读取"]];
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null);
+const day = (v: unknown): string => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
+
+const CHANGE_WORDS: [string, string, string][] = [["added", "added", "新增"], ["removed", "removed", "去掉"], ["described", "with a changed description", "说明变了"],
+  ["inputs", "with changed inputs", "输入项变了"], ["marks", "with changed marks", "标注变了"]];
+
+/** One sentence per remote address whose tool list was read (mcp-score/tool_list.py), in fixed words: counts, dates and
+ * the server's own marks only. No tool name or any text the server wrote goes into the sentence. With more than one
+ * remote address, each sentence names it by its place among the ways to install ("way 2"). */
+export function toolLines(before: Record<string, unknown>[] | undefined, l: Lang): string[] {
+  const zh = l === "zh", out: string[] = [], ways = before ?? [];
+  const remotes = ways.filter((w) => (w?.via as any)?.type === "remote").length;
+  ways.forEach((w, i) => {
+    const t = w?.tools as Record<string, any> | undefined;
+    if (!t || typeof t !== "object") return;
+    const who = remotes > 1 ? (zh ? `第 ${i + 1} 种安装方式（网络地址）：` : `Way to install ${i + 1} (network address): `) : "";
+    if (t.status === "auth") {
+      const at = day(t.checked_at);
+      out.push(who + (zh ? `${at ? at + " " : ""}读取工具清单时，服务器要求先验证身份。` : `When asked for its list of tools${at ? " on " + at : ""}, the server first required the caller to prove who they are.`));
+      return;
+    }
+    const n = num(t.count), at = day(t.checked_at);
+    if (t.status !== "listed" || n === null || !at) return;
+    const parts = MARKS.map(([k, en, z]) => [num(t.marks?.[k]), en, z] as const).filter(([c]) => c);
+    let s = zh ? `${at} 读到它的 ${n} 个工具${parts.length ? `，服务器自己标注：${parts.map(([c, , z]) => `${c} 个${z}`).join("，")}` : ""}。`
+      : `On ${at} it listed ${n} tool${n === 1 ? "" : "s"}${parts.length ? `; the server's own marks: ${parts.map(([c, en]) => `${c} ${en}`).join("; ")}` : ""}.`;
+    const c = t.last_change, a = day(c?.between?.[0]), b = day(c?.between?.[1]);
+    const same = c?.same_registry_version === true ? true : c?.same_registry_version === false ? false : null;
+    const bits = CHANGE_WORDS.map(([k, en, z]) => [num(c?.counts?.[k]), en, z] as const).filter(([k]) => k);
+    if (c && a && b && same !== null && bits.length) {
+      s += zh ? ` ${a} 和 ${b} 两次读到的工具不一样：${bits.map(([k, , z]) => `${k} 个工具${z}`).join("，")}；两次读取时 Registry 里登记的版本号${same ? "相同" : "不同"}。`
+        : ` Between the reads of ${a} and ${b}: ${bits.map(([k, en]) => `${k} tool${k === 1 ? "" : "s"} ${en}`).join(", ")}; the version listed in the Registry was ${same ? "the same" : "different"} at the two reads.`;
+    } else {
+      const since = day(t.same_since), k = num(t.same_reads);
+      if (since && k && k >= 2 && since < at) s += zh ? ` 从 ${since} 到 ${at} 读了 ${k} 次，每次读到的工具和说明都一样。` : ` The ${k} reads from ${since} to ${at} all found the same tools and descriptions.`;
+    }
+    out.push(who + s);
+  });
+  return out;
 }
 
 /** check() needs the lookup files; until they are published, fall back to exact names and the index. */

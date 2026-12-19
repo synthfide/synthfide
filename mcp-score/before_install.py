@@ -14,6 +14,8 @@ import time
 import urllib.parse
 import urllib.request
 
+import tool_list as TL
+
 OSV = "https://api.osv.dev/v1"
 UA = {"User-Agent": "synthfide-mcp-score/1 (+https://synthfide.com/mcp/)", "Content-Type": "application/json"}
 NAME = re.compile(r"^[A-Za-z_][A-Za-z0-9_.\-]{0,63}$")
@@ -168,8 +170,9 @@ def install_scripts(via, pkg_sig, read=None):
 
 
 # ------------------------------------------------------------------ the facts for one server
-def facts(entry, sig, osv):
-    """[{via, secrets?, vulnerabilities?, install_scripts?}] for each way to install. Each fact is read on its own: one
+def facts(entry, sig, osv, tools=None):
+    """[{via, secrets?, vulnerabilities?, install_scripts?, tools?}] for each way to install. tools: TOOLS.json
+    (tool_list.py), read for remote ways only. Each fact is read on its own: one
     that cannot be read is left out, and the others stay."""
     s = entry.get("server") if isinstance(entry.get("server"), dict) else {}
     sig = sig if isinstance(sig, dict) else {}
@@ -188,7 +191,8 @@ def facts(entry, sig, osv):
         f = {"via": via}
         for key, fn in (("secrets", lambda: secrets_of(raw, kind)),
                         ("vulnerabilities", lambda: vulnerabilities(via, osv) if kind == "package" else None),
-                        ("install_scripts", lambda: install_scripts(via, pkg_sigs.get((via["type"], via["id"], via["version"])), read) if kind == "package" else None)):
+                        ("install_scripts", lambda: install_scripts(via, pkg_sigs.get((via["type"], via["id"], via["version"])), read) if kind == "package" else None),
+                        ("tools", lambda: TL.fact(raw, tools, s.get("name")) if kind == "remote" else None)):
             try:
                 v = fn()
             except Exception:
@@ -235,6 +239,66 @@ def _scripts_line(i, T, esc):
     return T("This version does not say it runs its own steps while installing.", "这个版本没有声明安装时运行它自带的步骤。")
 
 
+KINDS = (("deletes", "may delete or overwrite", "可能删除或覆盖内容"), ("writes", "may write", "可能写入"),
+         ("writes_not_delete", "may write and say they do not delete", "可能写入，并标注不会删除"),
+         ("unmarked", "carry no mark", "没有标注"), ("reads", "only read", "标注只读取"))
+CHANGES = (("added", "added", "新增"), ("removed", "removed", "去掉"), ("described", "description changed", "说明变了"),
+           ("inputs", "inputs changed", "输入项变了"), ("marks", "marks changed", "标注变了"))
+
+
+def _names(xs, esc, zh, cap=5):
+    shown = [esc(x) for x in xs[:cap]]
+    more = len(xs) - cap
+    if zh:
+        return "、".join(shown) + (f" 等 {len(xs)} 个" if more > 0 else "")
+    return ", ".join(shown) + (f" and {more} more" if more > 0 else "")
+
+
+def _tools_lines(t, T, esc):
+    if t.get("status") == "auth":
+        return [T(f"When asked for its list of tools on {esc(t.get('checked_at') or '')}, the server first required the caller to prove who they are.",
+                  f"{esc(t.get('checked_at') or '')} 读取工具清单时，服务器要求先验证身份。")]
+    if t.get("status") != "listed":
+        return []
+    day, n, m = esc(t.get("checked_at") or ""), t["count"], t["marks"]
+    parts = [(m[k], en, zh) for k, en, zh in KINDS if m.get(k)]
+    head = T(f"On {day} it listed {n} tool{'' if n == 1 else 's'}.", f"{day} 读到它的 {n} 个工具。")
+    if n:
+        head += T(" The server's own marks: " + "; ".join(f"{c} {en}" for c, en, _ in parts) + ".",
+                  "服务器自己标注：" + "，".join(f"{c} 个{zh}" for c, _, zh in parts) + "。")
+    out = [head]
+    text = t.get("server_text") or {}
+    groups = []
+    for k, en, zh in KINDS:
+        names = [x["name"] for x in text.get("tools") or [] if x.get("marked") == k]
+        if names:
+            groups.append(f"<li>{T(f'{en.capitalize()}: ' + ', '.join(esc(x) for x in names), f'{zh}：' + '、'.join(esc(x) for x in names))}</li>")
+    if t.get("names_not_shown"):
+        k = t["names_not_shown"]
+        groups.append(f"<li>{T(f'{k} more whose names are too long or use other characters (not listed)', f'另有 {k} 个工具的名字太长或含特殊字符，未列出')}</li>")
+    if groups:
+        note = text.get("note") if isinstance(text.get("note"), dict) else {}
+        out.append(f'<details><summary>{T("See every tool", "看全部工具")}</summary>'
+                   f'<p class="muted">{T(esc(note.get("en", "")), esc(note.get("zh", "")))}</p><ul class="tnames">{"".join(groups)}</ul></details>')
+    c = t.get("last_change")
+    if c:
+        a, b = (esc(x or "") for x in c["between"])
+        names = text.get("last_change") or {}
+        bits = [(k, en, zh) for k, en, zh in CHANGES if (c.get("counts") or {}).get(k)]
+        nm = lambda k, zh: f"（{_names(names[k], esc, True)}）" if zh and names.get(k) else f" ({_names(names[k], esc, False)})" if names.get(k) else ""  # noqa: E731
+        en = "; ".join(f"{c['counts'][k]} {w}{nm(k, False)}" for k, w, _ in bits)
+        zh = "；".join(f"{c['counts'][k]} 个工具{w}{nm(k, True)}" for k, _, w in bits)
+        ver = T(" The version listed in the Registry was the same at both reads.", "两次读取时，Registry 里登记的版本号相同。") if c.get("same_registry_version") \
+            else T(" The version listed in the Registry was different at the two reads.", "两次读取时，Registry 里登记的版本号不同。")
+        out.append(T(f"Between the reads of {a} and {b} the tools changed: {en}." if en else f"Between the reads of {a} and {b} the tools changed.",
+                     f"{a} 和 {b} 两次读到的工具不一样：{zh}。" if zh else f"{a} 和 {b} 两次读到的工具不一样。") + ver)
+    elif t.get("same_since") and t.get("same_reads"):
+        s, k = esc(t["same_since"]), int(t["same_reads"])
+        out.append(T(f"The {k} reads from {s} to {day} all found the same tools and descriptions.",
+                     f"从 {s} 到 {day} 读了 {k} 次，每次读到的工具和说明都一样。"))
+    return out
+
+
 SHOWN = 4
 
 
@@ -247,6 +311,8 @@ def card_html(facts_, T, esc):
             lines.append(_osv_line(f["vulnerabilities"], T, esc))
         if f.get("install_scripts"):
             lines.append(_scripts_line(f["install_scripts"], T, esc))
+        if f.get("tools"):
+            lines += _tools_lines(f["tools"], T, esc)
         if lines or f["via"]["type"] == "remote":  # a remote way always shows, even with nothing more to say
             lis = "".join(f"<li>{x}</li>" for x in lines)
             groups.append(f"<h4>{_way(f['via'], T, esc)}</h4>" + (f"<ul>{lis}</ul>" if lis else ""))
@@ -255,7 +321,7 @@ def card_html(facts_, T, esc):
     more = len(groups) - SHOWN  # every way stays on the page; past the first few they fold away
     body = "".join(groups[:SHOWN]) + (f'<details><summary>{T(f"{more} more ways to install", f"另外 {more} 种安装方式")}</summary>{"".join(groups[SHOWN:])}</details>' if more > 0 else "")
     return (f'<div class="card before"><h3>{T("Before you install", "装之前要知道")}</h3>{body}'
-            f'<p class="muted">{T("From public declarations and public records, read daily. Not part of the score.", "以上都来自公开声明和公开记录，每天读取一次，不计入透明度分。")}</p></div>')
+            f'<p class="muted">{T("From public declarations, public records and the tool list each server gives anyone who asks. Not part of the score.", "以上来自公开声明、公开记录和服务器对外公布的工具清单，不计入透明度分。")}</p></div>')
 
 
 if __name__ == "__main__":

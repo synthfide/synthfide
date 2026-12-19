@@ -401,6 +401,24 @@ jobs:
         with:
           path: mcp-score/data/osv.json
           key: mcp-osv-${{ github.run_id }}
+      - name: Restore remote tool lists of the last run
+        uses: actions/cache/restore@v4
+        with:
+          path: mcp-score/data/tools.json
+          key: mcp-tools-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mcp-tools-  # the newest saved state; a re-run of an old run never brings back an older one
+      - name: Read the tool lists remote servers give anyone who asks (tools/list only, no tool is called)
+        if: env.QUICK != 'true'
+        continue-on-error: true  # without them, server pages keep the last lists read, each with its own date
+        timeout-minutes: 50
+        working-directory: mcp-score
+        run: python tool_list.py read data/registry.json data/tools.json --budget-minutes 40
+      - name: Save remote tool lists
+        if: always() && env.QUICK != 'true' && hashFiles('mcp-score/data/tools.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: mcp-score/data/tools.json
+          key: mcp-tools-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Can the runner reach websites? (reference sites for the Early Claim gate)
         if: env.QUICK != 'true'
         run: |
@@ -453,7 +471,7 @@ jobs:
         # A quick run must not write the day's record before the full daily run has scanned.
         if: env.QUICK != 'true'
         run: |
-          python mcp-score/history.py ledger/history mcp-score/data/registry.json mcp-score/data/signals.json --osv mcp-score/data/osv.json
+          python mcp-score/history.py ledger/history mcp-score/data/registry.json mcp-score/data/signals.json --osv mcp-score/data/osv.json --tools mcp-score/data/tools.json
           python mcp-score/history.py verify ledger/history
           cd ledger
           git add history
@@ -492,7 +510,7 @@ jobs:
         run: |
           mkdir -p _site
           rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' --exclude /agents ./ _site/
-          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims /tmp/claims-live.json --cards /tmp/cards --history ledger/history --outcomes ledger/outcomes/history --sources mcp-score/data/sources --osv mcp-score/data/osv.json
+          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims /tmp/claims-live.json --cards /tmp/cards --history ledger/history --outcomes ledger/outcomes/history --sources mcp-score/data/sources --osv mcp-score/data/osv.json --tools mcp-score/data/tools.json
           # stop before publishing if the site lost more than half its pages of servers from other directories
           python mcp-score/sources.py check-pages _site https://synthfide.com/mcp/directories.json
           python mcp-score/sources.py stamp _site

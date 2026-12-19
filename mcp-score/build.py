@@ -300,7 +300,7 @@ def server_page(r, root):
       <div class="sline">{status_line(r)}</div>{pct_html}
       <a class="thint" href="{root}mcp/#how">{T("How tiers work: score plus days held at 100 ›", "等级怎么定：看分数和连续满分天数 ›")}</a>
       {tier_ladder(r.get("tier"), root)}
-      <p class="what">{T("Evidence checked", "证据核验于")} {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{escape(str(r["rules"]))}<br>{T("Measures how complete the publicly verifiable project information is. It does not audit code, install packages or call the server.", "衡量可公开核实的项目信息是否完整，不审计代码、不安装软件包、不调用服务。")}</p>
+      <p class="what">{T("Evidence checked", "证据核验于")} {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{escape(str(r["rules"]))}<br>{T("Measures how complete the publicly verifiable project information is. It does not audit code, install packages or call any of the server's tools.", "衡量可公开核实的项目信息是否完整，不审计代码、不安装软件包、不调用服务器的任何工具。")}</p>
     </div></div></div>
     <aside id="side"></aside>
   </div>
@@ -340,6 +340,8 @@ def _event(e):
     via, since = escape(str(e.get("via") or "")), escape(str(e.get("since") or ""))
     if t == "osv_changed":
         return T(f"{via}: OSV records for this version, {f} on {since} → {to} now", f"{via}：OSV 里这个版本的记录，{since} 是 {f} 条，现在是 {to} 条")
+    if t == "tools_changed":
+        return T(f"Tool list or a tool's description changed (read on {since}, read again now)", f"工具清单或工具说明有变化（{since} 读到一次，这次再读到时已不同）")
     if t == "scripts_changed":
         w = {"declared": ("declares install scripts", "声明了安装脚本"), "none_declared": ("declares none", "未声明安装脚本")}
         fe, fz = w.get(e.get("from"), ("?", "?"))
@@ -596,7 +598,7 @@ CARD_DESIGN = "3d-a1"
 
 
 def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None, history_dir=None, outcomes_dir=None,
-         sources_dir=None, osv_path=None):
+         sources_dir=None, osv_path=None, tools_path=None):
     ledger = json.load(open(ledger_path)) if ledger_path and os.path.exists(ledger_path) else {}
     reg = json.load(open(reg_path))
     sig = json.load(open(sig_path)) if os.path.exists(sig_path) else {}
@@ -604,13 +606,17 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         osv = json.load(open(osv_path)) if osv_path else None
     except (OSError, ValueError):
         osv = None
+    try:  # tool lists of remote servers (tool_list.py read); without them the card has no tools line
+        tools = json.load(open(tools_path, encoding="utf-8")) if tools_path else None
+    except (OSError, ValueError):
+        tools = None
     results = []
     for e in reg:
         n = e["server"]["name"]
         if only_scanned and n not in sig:
             continue
         r = S.evaluate(e, sig.get(n))
-        r["before_install"] = BI.facts(e, sig.get(n), osv)  # beside the score, never part of it
+        r["before_install"] = BI.facts(e, sig.get(n), osv, tools)  # beside the score, never part of it
         c = ledger.get(n)
         if C.shown(c):
             r["claim"], r["claim_evidence"], r["claimed_since"] = True, c.get("evidence"), c["first_verified"][:10]
@@ -695,4 +701,5 @@ if __name__ == "__main__":
          a[a.index("--cards") + 1] if "--cards" in a else None, a[a.index("--history") + 1] if "--history" in a else None,
          a[a.index("--outcomes") + 1] if "--outcomes" in a else None,
          a[a.index("--sources") + 1] if "--sources" in a else None,
-         a[a.index("--osv") + 1] if "--osv" in a else None)
+         a[a.index("--osv") + 1] if "--osv" in a else None,
+         a[a.index("--tools") + 1] if "--tools" in a else None)
