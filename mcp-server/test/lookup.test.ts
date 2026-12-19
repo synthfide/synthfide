@@ -12,7 +12,8 @@ const FIX = new URL("./fixtures/", import.meta.url);
 const V = JSON.parse(readFileSync(new URL("lookup_vectors.json", FIX), "utf8"));
 const SMALL = JSON.parse(readFileSync(new URL("lookup_small.json", FIX), "utf8"));
 
-function fetcher(opts: { noLookup?: boolean } = {}) {
+type Options = { noLookup?: boolean; report?: Record<string, unknown> };
+function fetcher(opts: Options = {}) {
   const calls: string[] = [];
   const f = async (url: string) => {
     calls.push(url);
@@ -23,12 +24,15 @@ function fetcher(opts: { noLookup?: boolean } = {}) {
       return Response.json(SMALL[m[1]][m[2]] ?? (m[1] === "find" ? { k: {}, s: {} } : {}));
     }
     const file = new URL(decodeURIComponent(p), FIX);
+    if (opts.report && p === "api/io.github.github/github-mcp-server.json") {
+      return Response.json({ ...JSON.parse(readFileSync(file, "utf8")), ...opts.report });
+    }
     return existsSync(file) ? new Response(readFileSync(file, "utf8"), { headers: { "content-type": "application/json" } }) : new Response("", { status: 404 });
   };
   return { f, calls };
 }
 
-async function connect(opts?: { noLookup?: boolean }) {
+async function connect(opts?: Options) {
   const { f, calls } = fetcher(opts);
   const server = createServer(new ScoreClient("https://synthfide.com/mcp", f));
   const [a, b] = InMemoryTransport.createLinkedPair();
@@ -92,6 +96,51 @@ describe("reading what an agent has", () => {
 });
 
 describe("check_mcp", () => {
+  it("returns the dated list and one localized line without putting server text into the summary", async () => {
+    const changes = [
+      { date: "2026-12-09", field: "readOnlyHint", from: true, to: false, server_text: { tool: "write_one" }, via: "https://example.com/mcp" },
+      { date: "2026-12-08", field: "npm", from: ["old"], to: ["new"] },
+      { date: "2026-12-07", field: "owner", from: null, to: "example" },
+    ];
+    const { call } = await connect({ report: { changes } });
+    for (const [lang, line] of [["en", "3 changes in the last 30 days involving read-only flags, npm package names, repository owner."],
+      ["zh", "最近 30 天有 3 项变化，涉及只读标记、npm 包名、仓库所有者。"]]) {
+      const r = await call("check_mcp", { target: "io.github.github/github-mcp-server", lang });
+      expect(r.structuredContent.changes).toEqual(changes);
+      expect(r.structuredContent.summary.split("\n")).toEqual([expect.stringContaining("95/100"), line]);
+      expect(r.content[0].text.split("\n")).toContain(line);
+      expect(r.content[0].text).not.toContain("write_one");
+    }
+  });
+
+  it.each([["pypi", "PyPI package names", "PyPI 包名"], ["oci", "container image names", "镜像名"],
+    ["remotes", "remote addresses", "远程地址"], ["transport", "connection methods", "连接方式"],
+    ["namespace", "Registry publisher", "Registry 发布方"], ["repository", "repository address", "仓库地址"],
+    ["tools", "listed tools", "工具清单"], ["destructiveHint", "delete or overwrite flags", "删除或覆盖标记"]])
+  ("names the changed field %s in both languages", async (field, en, zh) => {
+    const { call } = await connect({ report: { changes: [{ field, date: "2026-12-09", from: "one", to: "two" }] } });
+    const target = "io.github.github/github-mcp-server";
+    expect((await call("check_mcp", { target })).structuredContent.summary).toContain("1 change in the last 30 days involving " + en);
+    expect((await call("check_mcp", { target, lang: "zh" })).structuredContent.summary).toContain("最近 30 天有 1 项变化，涉及" + zh);
+  });
+
+  it("returns changes even before the first evidence scan has a timestamp", async () => {
+    const changes = [{ field: "npm", date: "2026-12-09", from: ["alpha"], to: ["beta"] }];
+    const { call } = await connect({ report: { score: null, tier: null, checked_at: null, changes } });
+    const r = await call("check_mcp", { target: "io.github.github/github-mcp-server" });
+    expect(r.structuredContent).toMatchObject({ status: "insufficient_evidence", changes });
+    expect(r.structuredContent).not.toHaveProperty("checked_at");
+  });
+
+  it("omits the notice on empty and older reports", async () => {
+    for (const changes of [undefined, []]) {
+      const { call } = await connect({ report: { changes } });
+      const r = await call("check_mcp", { target: "io.github.github/github-mcp-server" });
+      expect(r.structuredContent).not.toHaveProperty("changes");
+      expect(r.content[0].text).not.toContain("in the last 30 days");
+    }
+  });
+
   it("is listed, read-only, with an output schema", async () => {
     const { c } = await connect();
     const t = (await c.listTools()).tools.find((x) => x.name === "check_mcp")!;

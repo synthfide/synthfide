@@ -3,6 +3,7 @@
 Layout under the history directory:
   snapshots/YYYY-MM-DD.json.gz   full daily record of every scored server
   latest.json.gz                 copy of the newest snapshot (for diffing)
+  changes.json.gz                Registry baseline and 90 days of changes, separate from the score chain
   events.jsonl                   one line per observed change, append only
   manifest.jsonl                 one line per day: file hash, event count, and a
                                  hash chain over all earlier days, so a rewritten
@@ -24,6 +25,7 @@ import sys
 from datetime import date as date_cls, datetime, timezone
 
 import before_install as BI
+import changes as CH
 import tool_list as TL
 import score as S
 
@@ -204,12 +206,22 @@ def _last_line(path):
         return None
 
 
+def recent_changes(hdir, today=None):
+    doc = _read_gz(os.path.join(hdir, "changes.json.gz")) or {}
+    return CH.recent(doc, today or datetime.now(timezone.utc).date().isoformat())
+
+
 def update(hdir, reg, sig, date=None, now=None, osv=None, tools=None):
     if date and now is None:  # a back-dated record is scored as of that date, not today
         now = datetime.fromisoformat(date).replace(tzinfo=timezone.utc)
     date = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     os.makedirs(os.path.join(hdir, "snapshots"), exist_ok=True)
     last = prepare(hdir)
+    path = os.path.join(hdir, "changes.json.gz")
+    staged = path + ".next"
+    # A stop after the manifest was written leaves a complete, promotable file.
+    if last and os.path.exists(staged) and _read_gz(staged)["date"] == last["date"]:
+        os.replace(staged, path)
     if last and last["date"] >= date:
         return {"date": date, "skipped": True}
     prev = _read_gz(os.path.join(hdir, "latest.json.gz")) or {}
@@ -218,7 +230,11 @@ def update(hdir, reg, sig, date=None, now=None, osv=None, tools=None):
     for c in cur.values():  # the changes became events; the record keeps the newest list and its time
         for b in (c.get("before") or {}).values():
             b.pop("changes", None)
-    return commit(hdir, date, S.RULES_VERSION, cur, ev, last)
+    doc = CH.advance(_read_gz(path) or {}, reg, sig, tools, date)
+    _write_atomic(staged, gzip.compress(_canon(doc), compresslevel=6, mtime=0))
+    line = commit(hdir, date, S.RULES_VERSION, cur, ev, last)
+    os.replace(staged, path)
+    return line
 
 
 def _step(name):
