@@ -9,7 +9,7 @@
 "evidence": "https://botsafezone.com/.well-known/synthfide.json",
 "first_verified": "2026-12-18T07:18:22Z",
 "kind": "domain",
-"last_verified": "2026-12-18T12:41:37Z",
+"last_verified": "2026-12-19T13:29:13Z",
 "method": "file",
 "owner": "domain:botsafezone.com",
 "owner_label": "botsafezone.com"
@@ -24,7 +24,7 @@
 "evidence": "https://uk-drops-feed.8bitbudgets.workers.dev/.well-known/synthfide.json",
 "first_verified": "2026-12-18T12:41:36Z",
 "kind": "domain",
-"last_verified": "2026-12-18T12:41:36Z",
+"last_verified": "2026-12-19T13:29:14Z",
 "method": "file",
 "owner": "domain:8bitbudgets.workers.dev",
 "owner_label": "8bitbudgets.workers.dev"
@@ -39,7 +39,7 @@
 "evidence": "https://github.com/synthfide/synthfide",
 "first_verified": "2026-12-18T07:30:49Z",
 "kind": "github",
-"last_verified": "2026-12-18T12:41:38Z",
+"last_verified": "2026-12-19T13:29:16Z",
 "method": "github_login",
 "owner": "github:369496811",
 "owner_label": "synthfide"
@@ -54,7 +54,7 @@
 "evidence": "https://api.leanupjs.org/.well-known/synthfide.json",
 "first_verified": "2026-12-18T07:18:18Z",
 "kind": "domain",
-"last_verified": "2026-12-18T12:41:57Z",
+"last_verified": "2026-12-19T13:29:17Z",
 "method": "file",
 "owner": "domain:leanupjs.org",
 "owner_label": "leanupjs.org"
