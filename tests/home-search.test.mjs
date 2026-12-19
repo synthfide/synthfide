@@ -1,4 +1,5 @@
 // Exercise the generated scripts with a small DOM and controlled response order.
+import {home,tick,knownQueries} from "./home-fixture.mjs";
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
@@ -7,73 +8,6 @@ import {execFileSync} from "node:child_process";
 const bundle=execFileSync(process.env.PYTHON||(process.platform==="win32"?"python":"python3"),
   ["-X","utf8","-c","import build,sys;sys.stdout.buffer.write(build.mcp_js().encode())"],
   {cwd:new URL("../mcp-score/",import.meta.url),encoding:"utf8"});
-
-const tick=()=>new Promise(resolve=>setImmediate(resolve));
-function home(data={},lang="en",search=""){
-  const html=readFileSync(new URL(lang==="en"?"../index.html":"../zh/index.html",import.meta.url),"utf8");
-  const inline=html.match(/<script data-part="search">([\s\S]*?)<\/script>/)[1];
-  function element(tag){
-    return {tag,children:[],listeners:{},value:"",hidden:true,
-      setAttribute(k,v){this[k]=v},
-      addEventListener(k,fn){this.listeners[k]=fn},
-      emit(k,props={}){this.listeners[k]({preventDefault(){},...props})},
-      set textContent(s){this.text=s;this.children=[]},
-      get textContent(){return (this.text||"")+this.children.map(c=>c.textContent).join("")},
-      get firstChild(){return this.children[0]},
-      appendChild(c){this.children.push(c);return c},
-      querySelectorAll(){return []},focus(){}};
-  }
-  const form=element("form"), ids={hq:element("input"),hsug:element("ul"),hv:element("div"),examples:element("div")};
-  form.dataset={root:html.match(/data-root="([^"]+)"/)[1]};
-  ids.hq.dataset={en:html.match(/data-en="([^"]+)"/)[1],zh:html.match(/data-zh="([^"]+)"/)[1]};
-  const toggle=element("button"),link=element("a");
-  const doc={...element("document"),documentElement:{lang:lang==="zh"?"zh-CN":"en"},
-    querySelectorAll:s=>s==="[data-set-lang]"?[toggle]:s===".lang a[hreflang]"?[link]:[],querySelector:s=>s===".hsearch"?form:null,getElementById:id=>ids[id],createElement:element};
-  const calls=[],jumps=[],copied=[],writes=[],history=[],feedback=[];
-  function storage(area){
-    const record=(k,v)=>{
-      writes.push([area,k,v]);
-    };
-    return new Proxy({setItem:record,getItem:()=>null,removeItem(){}},
-      {set(obj,k,v){record(k,v);return true}});
-  }
-  const session=storage("session"),local=storage("local");
-  const location={search,pathname:"/",hash:"",assign:path=>jumps.push(path)};
-  const navigation={replaceState:(_,title,path)=>history.push(path),pushState:(_,title,path)=>history.push(path)};
-  const fetch=async(url,init)=>{
-    calls.push([url,init]);
-    const key=url.includes("suggest.json")?"agents":url.includes("index.json")?"servers":url.includes("/agent?")?"agent":"check";
-    const value=await data[key];
-    if(value instanceof Error)throw value;
-    if(value===404)return {ok:false,status:404};
-    return {ok:true,json:async()=>["agents","servers"].includes(key)?{[key]:value||[]}:value};
-  };
-  let timer;
-  if(data.legacy){
-    Object.assign(ids,{q:ids.hq,results:ids.hsug,qs:ids.hv});
-    delete ids.hq;delete ids.hsug;delete ids.hv;
-    form.classList=ids.results.classList={add(){}};
-    ids.q.form=form;
-    doc.documentElement.getAttribute=()=>doc.documentElement.lang;
-    doc.querySelector=s=>s===".qtry"?ids.examples:null;
-  }
-  new Function("document","window","fetch","location","setTimeout","clearTimeout","navigator","sessionStorage","localStorage","history",data.legacy?bundle:inline)(
-    doc,{fetch,location,history:navigation,sessionStorage:session,localStorage:local,SF_fbNoMatch:value=>feedback.push(value)},
-    fetch,location,fn=>timer=fn,()=>timer=null,
-    {clipboard:{writeText:async text=>copied.push(text)}},session,local,navigation);
-  function type(v,submit=false){
-    const input=ids.hq||ids.q;
-    input.value=v;
-    input.emit("input");
-    if(submit)form.emit("submit");
-    else if(timer)timer();
-    return tick()
-  }
-  return {...ids,calls,jumps,type,copied,writes,history,feedback,location,followLanguageLink(){link.listeners.click?.({})},switchLang(l){
-    doc.documentElement.lang=l;
-    doc.emit("click",{target:{closest:s=>s.includes("[data-set-lang]")?toggle:null}});
-  }};
-}
 
 test("only the second meaningful character starts both downloads, once per page, outside IME composition",async()=>{
   const h=home();
@@ -245,6 +179,16 @@ test("private addresses never reach requests, language transfer or fallback link
   }
 });
 
+test("an embedded second URL follows the same host and path rules as a standalone URL",async()=>{
+  const vectors=JSON.parse(readFileSync(new URL("../agents/tests/reach_vectors.json",import.meta.url)));
+  for(const [url,reason] of vectors){
+    if(reason==="invalid"||!/^https:\/\/[a-z0-9.-]+(?::\d+)?\//i.test(url)||/\s/.test(url))continue;
+    const h=home(), command="npx demo --urls=https://example.org/mcp,"+url;
+    await h.type(command,true);
+    assert.deepEqual(h.calls,reason==="unsafe"?[]:[checkRequest(command,"en")],url);
+  }
+});
+
 test("brand conflicts and self-declared titles, hosts and card names only suggest choices",async()=>{
   const own=["com.acme/payments","Acme Payments",94,10,12,true,[]];
   const other=["io.github.other/tool","Acme",30,1,12,true,["acme.com"]];
@@ -271,6 +215,11 @@ test("www and bare agent hosts each open only their own exact profile",async()=>
 });
 
 const publicQueries=[
+  ...knownQueries.map(([value])=>value),
+  'npx @alice/pg --password=""',"npx demo --secret='' --passwd= --token=",
+  'npx demo --urls="https://one.example/mcp,https://two.example/mcp"',
+  "npx demo https://github.com/modelcontextprotocol/servers#installation",
+  "https://github.com/org/repo/?tab=license-1-ov-file#license",
   "npx -y @modelcontextprotocol/server-filesystem /tmp",
   "npx @playwright/mcp",
   "npx --package=@modelcontextprotocol/server-brave-search -- mcp-server-brave-search",
@@ -295,7 +244,6 @@ const publicQueries=[
   "docker container run -e LANG --user=1000:1000 org/img",
   "podman run --name my-container -u name:group org/img",
   "docker run -u "+"u".repeat(45)+":staff org/container-with-a-long-descriptive-image-name",
-  "docker run -i --rm ghcr.io/github/github-mcp-server",
   "https://github.com/modelcontextprotocol/servers",
   "ssh://git@github.com/modelcontextprotocol/servers.git",
   ...["server-sequential-thinking","server-brave-search"].flatMap(name=>{
@@ -311,7 +259,7 @@ const publicQueries=[
   "npx -y @playwright/mcp --browser chromium","uv tool run demo","npm exec foo","pnpm dlx foo","pipx run foo",
   "docker container run -i --rm x/y","@scope/pkg","mcp-server-git","pkg==1.0","@demo/Foo@latest",
   "github.com/github/github-mcp-server","https://www.github.com/a/b.git/tree/main","git@github.com:Acme/Repo.git",
-  "https://example.com/mcp?utm=x","http://example.com:8080/Api/","com.demo/Foo","com.demo/foo","com.demo/FOO",
+  "https://example.com/mcp?utm=x","http://example.com:8080/Api/","com.demo/FOO",
   "io.github.abelfeed/bidnetdirect-solicitations","com.demo/Tool.json","https://github.com/modelcontextprotocol/servers/tree/main",
   "docker run -v /srv/db-a:/data postgres","docker run --volume=/srv/store-a:/data org/img","docker run -v /mnt/c:/data org/img",
   'docker run --mount "type=bind,src=/my files,dst=/data" -u 1000:1000 org/img',
@@ -337,7 +285,9 @@ for(const value of publicQueries)test("tool POST: "+value,async()=>{
     await h.type("  "+value+"  ",true);
     const target=value.startsWith("github.com/")?"https://"+value:value;
     h.followLanguageLink();
-    assert.deepEqual(h.calls,[checkRequest(target,lang)]);
+    const root=lang==="en"?"./":"../";
+    const lists=["fetch[cli]","fetch>1"].includes(value)?[[root+"mcp/api/index.json",undefined],[root+"agents/api/suggest.json",undefined]]:[];
+    assert.deepEqual(h.calls,[...lists,checkRequest(target,lang)]);
     assert.deepEqual(h.writes,[]);
     assert.deepEqual(h.history,[]);
     assert.deepEqual(h.jumps,[]);
@@ -347,7 +297,7 @@ for(const value of publicQueries)test("tool POST: "+value,async()=>{
 test("brands and ordinary authentication terms still search both lists",async()=>{
   for(const value of ["Stripe","Notion","Basic Auth","Basic tool","Basic search","token limits","Basic dXNlcjpwYXNz"]){
     for(const lang of ["en","zh"]){
-      const h=home({servers:[["com.stripe/mcp","Stripe"],["com.notion/mcp","Notion"]]},lang);
+      const h=home({servers:[["com.stripe/mcp","Stripe"],["com.notion/mcp","Notion"],["com.example/tool",value]]},lang);
       const root=lang==="en"?"./":"../";
       await h.type(value,true);
       assert.deepEqual(h.calls.map(([url])=>url),[root+"mcp/api/index.json",root+"agents/api/suggest.json"],value);
@@ -356,14 +306,22 @@ test("brands and ordinary authentication terms still search both lists",async()=
   }
 });
 
-test("unlisted bare package names reach the service on submit only",async()=>{
-  for(const lang of ["en","zh"])for(const value of ["postgres","some-package","My_Package"]){
+test("unlisted names and package requirements reach the service on submit only",async()=>{
+  for(const lang of ["en","zh"])for(const value of ["postgres","some-package","My_Package","fetch[cli]","fetch>1","Basic Auth","Basic tool"]){
     const h=home({},lang);
     await h.type(value);
     assert.equal(h.calls.length,2);
     await h.type(value,true);
     assert.deepEqual(h.calls.slice(2),[checkRequest(value,lang)]);
   }
+});
+
+test("a short identifier still needs an explicit submission before checking",async()=>{
+  const h=home();
+  await h.type("x_");
+  assert.deepEqual(h.calls,[]);
+  await h.type("x_",true);
+  assert.deepEqual(h.calls,[checkRequest("x_","en")]);
 });
 
 test("a suggestion or verdict pick checks its exact Registry name, including on resubmit",async()=>{
@@ -412,7 +370,7 @@ test("missing agent suggestions leave only tool candidates, with no error, wait 
 });
 
 test("legacy #q with the new directory script still searches a six-column index",async()=>{
-  const h=home({legacy:true,agents:404,servers:[["com.acme/mcp","Acme",98,11,12,true]]});
+  const h=home({legacy:bundle,agents:404,servers:[["com.acme/mcp","Acme",98,11,12,true]]});
   await h.type("Acme");
   assert.equal(h.results.children[1].firstChild.href,"../mcp/s/com.acme/mcp/");
   await h.type("npx demo",true);
@@ -478,7 +436,7 @@ for(const kind of ["tool","agent"])test("language switch keeps the chosen "+kind
 
 test("legacy keyboard hint only offers Enter in either language",async()=>{
   for(const lang of ["en","zh"]){
-    const h=home({legacy:true},lang);await h.type("npx example");
+    const h=home({legacy:bundle},lang);await h.type("npx example");
     assert.match(h.results.textContent,lang==="en"?/Enter/:/回车/);
     assert.doesNotMatch(h.results.textContent,/tap|点/);
   }
@@ -514,6 +472,9 @@ const tokens=[
 ];
 const credentials=[
   ...tokens,
+  'npx demo --password="unfinished',"npx demo --token='unfinished",
+  'npx @alice/pg --password="&test"','npx @alice/pg --token=" demo"','docker run --env PASSWORD="&demo" org/img',
+  "npx demo --passwd='&demo'","npx demo --api_key=' demo & x'","npx demo --apikey=' '",'npx demo --secret="&"',
   ...tokens.map(token=>"npx @org/tool "+token),
   ...tokens.map(token=>"https://github.com/org/"+token),
   "user:pass@example.com","https://user:pass@example.com/mcp","npx demo //user:pass@example.com","pip install --index-url https://u:p@example.test pkg",
@@ -521,8 +482,24 @@ const credentials=[
   "npx demo --password=x","PASSWD=value","TOKEN=x","api_key=demo","apikey=123","--secret=\"value\"",
   "https://github.com/Org/Repo?token=abc","https://example.test/Team/card.json?token=x"
 ];
-test("explicit credentials produce a bilingual hint with zero requests or storage writes",async()=>{
-  for(const value of credentials)for(const lang of ["en","zh"]){
+const sensitiveLinks=[
+  "npx @alice/pg --urls=https://example.org/mcp,https://hooks.slack.com/services/T0/B0/x",
+  "npx @alice/pg --urls=https://example.org/mcp,https://discord.com/api/webhooks/1/x",
+  "npx @alice/pg https://example.org/apikey/DEMO/card.json",
+  "https://example.org/mcp,https://hooks.zapier.com/path",
+  'npx demo --urls="https://one.example/mcp,https://two.example/mcp,https://example.org/secret/x"',
+  "npx demo https://one.example/a/https://foo.webhook.office.com/demo",
+  "npx demo https://hooks.slack.com;https://example.org/mcp",
+  "npx demo https://example.org/a'b/apikey/x",
+  "npx demo https://example.org/abcdefghijklmnop","npx demo https://example.org/abc123def456",
+  "npx demo https://example.org/x%20y","npx demo https://example.org/abc?x=y",
+  ...["?tab=readme-ov-file&token=x","?tab=readme&other=1","?other=value","#token=demo",
+      "#ghp_"+letters,"?tab=ghp_"+letters,"/apikey/demo#readme"].map(s=>"https://github.com/org/repo"+s),
+  "https://github.com.example/org/repo#readme","https://example.com/org/repo?tab=readme-ov-file"
+];
+for(const [label,values] of [["explicit credentials",credentials],["sensitive links",sensitiveLinks]])
+test(label+" produce a bilingual hint with zero requests or storage writes",async()=>{
+  for(const value of values)for(const lang of ["en","zh"]){
     const h=home({},lang);
     await h.type(value);
     assert.equal(h.hsug.textContent,credentialHint[lang],value);

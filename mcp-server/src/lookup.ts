@@ -85,7 +85,7 @@ export function redact(input: string): string {
 export function echoOf(raw: string, t: Target): string {
   if (!/[ \t\n]/.test(raw)) return echoWord(raw);
   const parts = raw.split(/[ \t\n]+/);
-  const launcher = /^(?:npx|bunx|pnpx|pnpm|npm|uvx|uv|pipx|docker|podman)$/i.test(parts[0]);
+  const launcher = /^(?:npx|bunx|pnpx|pnpm|npm|yarn|uvx|uv|pipx|pip3?|docker|podman)$/i.test(parts[0]);
   if (!launcher && parts.every((w) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(w))) // plain words: a search; the word after "bearer" is a key
     return parts.map((w, i) => (i > 0 && /^bearer$/i.test(parts[i - 1]) ? "…" : w)).join(" ");
   const exact = t.groups[0]?.filter((k) => !t.host.has(k));
@@ -142,6 +142,44 @@ function shellWords(line: string) {
   return { words, complete: !quote };
 }
 
+const GLOBAL = new Set(["-g", "--global"]);
+const ADD_FLAGS = new Set([...GLOBAL, "-D", "--save-dev", "--dev", "-S", "--save", "-E", "--save-exact", "--exact"]);
+const ADD_VALUES = new Set(["--registry", "--cache", "--userconfig", "--prefix", "-w", "--workspace"]);
+const PIP_FLAGS = new Set(["-U", "--upgrade", "--user", "--no-deps", "-q", "--quiet", "-v", "--verbose"]);
+const PIP_VALUES = new Set(["-i", "--index-url", "--extra-index-url", "-f", "--find-links", "-r", "--requirement",
+  "-c", "--constraint", "-t", "--target", "--prefix", "--root", "--proxy", "--trusted-host", "--cache-dir"]);
+
+// Installers can take several packages, with flags before or after them. Count all
+// operands before normalization so even an unrecognized second target prevents an exact match.
+function installArgs(cmd: string, tok: string[]) {
+  const pip = cmd === "pip" || cmd === "pip3";
+  let i = 1;
+  if ((cmd === "npm" || cmd === "pnpm") && GLOBAL.has(tok[i])) i++;
+  if (cmd === "yarn" && tok[i] === "global") i++;
+  const action = tok[i++];
+  const npm = cmd === "npm" && ["install", "i", "add"].includes(action);
+  const add = (cmd === "pnpm" || cmd === "yarn") && action === "add";
+  if (!npm && !add && !(pip && action === "install")) return;
+
+  const flags = pip ? PIP_FLAGS : ADD_FLAGS, values = pip ? PIP_VALUES : ADD_VALUES;
+  const packages: string[] = [];
+  let options = true, unsure = false;
+  for (; i < tok.length; i++) {
+    const t = tok[i];
+    if (options && t === "--") { options = false; continue; }
+    if (options && t.startsWith("-")) {
+      if (flags.has(t)) continue;
+      unsure = true;
+      if (values.has(t)) i++;
+      continue;
+    }
+    // PyPI normalization accepts a name prefix even when the remainder is not a requirement.
+    if (pip && !/^[\w.-]+(?:(?:===?|~=)[\w.+-]+)?$/.test(t)) unsure = true;
+    packages.push(t);
+  }
+  return { pip, packages, unsure: unsure || packages.length !== 1 };
+}
+
 export function parseTarget(input: string): Target {
   const s = trimWs(input).replace(/^["'`]+|["'`]+$/g, "");
   const groups: string[][] = [], how: Record<string, string> = {}, host = new Set<string>();
@@ -161,7 +199,12 @@ export function parseTarget(input: string): Target {
   // (npx --package=@playwright/mcp -- mcp may start another server): such a command is only a candidate.
   // npm and uv also read options written after the package name (npm exec fetch --package=other): those make it a candidate
   const optionAfter = (at: number) => { const end = tok.indexOf("--", at); return tok.slice(at + 1, end < 0 ? tok.length : end).some((t) => t.startsWith("-")); };
-  if (["npx", "bunx", "pnpx"].includes(cmd) || (cmd === "pnpm" && tok[1] === "dlx") || (cmd === "npm" && ["exec", "x"].includes(tok[1]))) {
+  const install = installArgs(cmd, tok);
+  if (install) {
+    const { pip, packages, unsure } = install;
+    // Bound parallel shard reads for a pasted list. The response offers up to five candidates.
+    group(packages.slice(0, 5).map(pkg => pip ? ["pypi", pkg, "PyPI package"] : ["npm", pkg, "npm package"]), unsure || !plain);
+  } else if (["npx", "bunx", "pnpx"].includes(cmd) || (cmd === "pnpm" && tok[1] === "dlx") || (cmd === "npm" && ["exec", "x"].includes(tok[1]))) {
     const { value, at, opts, unsure } = positional(tok, ["npx", "bunx", "pnpx"].includes(cmd) ? 1 : 2, NPX_VAL, NPX_SURE);
     const pkg = opts.get("--package") ?? opts.get("-p");
     group([["npm", pkg ?? value, "npm package"]], unsure || !plain || optionAfter(at) || pkg !== undefined);

@@ -1,6 +1,7 @@
 // The remote endpoint: MCP over Streamable HTTP and plain GET, answered by the same code as the npm package.
 // 远程入口：Streamable HTTP 上的 MCP 和普通 GET，与 npm 包同一套代码。
 import { readFileSync, existsSync } from "node:fs";
+import { home, knownQueries, tick } from "../../tests/home-fixture.mjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const FIX = new URL("./fixtures/", import.meta.url);
@@ -47,6 +48,51 @@ describe("lookup files from the Worker's own static assets", () => {
     expect(r).toMatchObject({ status: "unscored", name: "io.github.bob/old" });
     expect(asked.every((p) => p.startsWith("/data/"))).toBe(true);
     expect(seen.filter((x) => x === undefined)).toHaveLength(0);
+  });
+});
+
+describe("home form through POST /check", () => {
+  const servers = Object.values(SMALL.find).flatMap((shard: any) =>
+    Object.entries(shard.s).map(([name, facts]: [string, any]) => [name, facts[0]]));
+  it.each(knownQueries)("%s resolves to %s", async (target, name, matched_by) => {
+    for (const lang of ["en", "zh"]) {
+      let reply!: (data: unknown) => void;
+      const check = new Promise(resolve => { reply = resolve; });
+      const page = home({ servers, check }, lang);
+      await page.type(target, true);
+      const posts = page.calls.filter(([url]: [string]) => url.endsWith("/check"));
+      expect(posts).toHaveLength(1);
+      const [url, init] = posts[0];
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(init.body)).toEqual({ target, lang, intent: "verify" });
+      const response = await handle(new Request(url, init));
+      expect(response.status).toBe(200);
+      const data = await response.json();
+      expect(data).toMatchObject({ status: matched_by === "GitHub repository" || matched_by === "container image" ? "scored" : "unscored", name, matched_by });
+      reply(data);
+      await tick();
+      expect(page.hv.textContent).toContain(name);
+    }
+  });
+  it.each([
+    ["npm install fetch @alice/pg", ["io.github.npmside/fetch", "io.github.alice/pg"]],
+    ["pnpm add missing @alice/pg", ["io.github.alice/pg"]],
+    ["pip install bob-old fetch", ["io.github.bob/old", "io.github.pyside/fetch"]],
+    ["yarn global add fetch --unknown=demo", ["io.github.npmside/fetch"]],
+    ["npm i --unknown value @alice/pg", ["io.github.alice/pg"]],
+    ["pip3 install --index-url https://example.test bob-old", ["io.github.bob/old"]],
+    ["pip install fetch --unknown value", ["io.github.pyside/fetch"]],
+    ['pip install "fetch bob-old"', ["io.github.pyside/fetch"]],
+    ["pip3 install --proxy fetch bob-old", ["io.github.bob/old"]],
+    ["npm install --prefix fetch @alice/pg", ["io.github.alice/pg"]],
+    ["npm i --unknown fetch", ["io.github.npmside/fetch"]],
+    ["npm i -- fetch missing", ["io.github.npmside/fetch"]],
+  ])("%s requires confirmation", async (target, names) => {
+    const response = await handle(new Request(H + "/check", { method: "POST", body: JSON.stringify({ target }) }));
+    const data = await response.json();
+    expect(data.status).toBe("ambiguous");
+    expect(data.name).toBeUndefined();
+    expect(data.candidates.map((c: {name: string}) => c.name)).toEqual(names);
   });
 });
 

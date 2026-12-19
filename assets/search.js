@@ -104,7 +104,7 @@
     /\/\/[^\s/:@?#]+:[^\s/@?#]+@[^\s/]+/,
     /(?:^|[\s=])[^\s/:@?#]+:[^\s/@?#]+@[\w.-]+\.[a-z]{2,}\b/i,
     /\b(?:authorization:\s*(?:basic\s+)?|bearer\s+)["']?[^\s"']{12,}/i,
-    /(?:^|[^a-z0-9])(?:password|passwd|token|api_key|apikey|secret)=["']?[^\s"'&]/i
+    /(?:^|[^a-z0-9])(?:password|passwd|token|api_key|apikey|secret)=(?:"[^"]|'[^']|[^\s"'&])/i
   ];
   function sensitive(v){
     return credentials.some(function(pattern){return pattern.test(v)})
@@ -116,15 +116,21 @@
     if(/^(discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)$/.test(host)&&/^\/api\/(v\d+\/)?webhooks\//i.test(path))return true;
     return false
   }
+  var cardPath=/\.json\/*(?:$|[?#])|\/(?:\.well-known\/agent(?:-card)?|agent-card)\/*(?:$|[?#])/i;
   function privateAddress(v){
+    if(!cardPath.test(v))v=v.replace(/\?utm(?:_\w+)?=[\w.-]+(?:&utm_\w+=[\w.-]+)*$/i,'');
     var parts=/^(?:https?:\/\/)?([^/?#\s]+)(.*)$/is.exec(v);
     if(!parts)return true;
-    var host=parts[1].split(':')[0].toLowerCase().replace(/\.$/,''),path=parts[2]||'/';
+    var host=parts[1].split(/[^a-z0-9.-]/i,1)[0].toLowerCase().replace(/\.$/,''),path=parts[2]||'/';
+    var project=/^https?:\/\/(?:www\.)?github\.com(?::443)?\/[a-z0-9][a-z0-9-]{0,38}\/[\w.-]{1,100}(?=[/?#]|$)/i.exec(v);
+    // Only a repository root can carry a public tab or a plain section anchor.
+    if(project&&/^\/?(?:\?tab=[\w.-]+)?(?:#[\w.-]+)?$/.test(v.slice(project[0].length))){
+      path=path.split(/[?#]/,1)[0]
+    }
     if(Array.from(v).length>512||/[?#%\\]/.test(path)||parts[1].includes('@'))return true;
     if(webhook(host,path))return true;
     // A namespace/name pair may be a tool identifier, even with a long name.
     if(!/^https?:\/\//i.test(v)&&/^\/[\w.-]+$/.test(path))return false;
-    var project=/^https?:\/\/(?:www\.)?github\.com(?::443)?\/[a-z0-9][a-z0-9-]{0,38}\/[\w.-]{1,100}(?:\/|$)/i.test(v);
     return path.split('/').some(function(seg,i){
       var identifier=project&&i<=2;
       return (!identifier&&(Array.from(seg).length>24||/[a-z0-9]{16}/i.test(seg)))||/[;=]/.test(seg)
@@ -137,22 +143,21 @@
     if(sensitive(v))return {error:W.secret};
     if(/^synthfide:/i.test(v))return /^synthfide:[0-9a-f]{16}$/i.test(v)?{agent:v.toLowerCase()}:{error:W.invalid};
 
+    // Stop at the next scheme even when addresses share a single argument.
+    for(var match of v.matchAll(/https?:\/\/(?:(?!https?:\/\/)\S)*/ig)){
+      if(match[0]!==v&&privateAddress(match[0].replace(/[,"'\x60)\]]+$/,'')))return {error:W.secret}
+    }
     // A whole address may be an agent card. Keep the original text for tool lookups.
     var url=/^https?:\/\//i.test(v);
     if(!url&&!/^(?:[a-z0-9-]+\.)+[a-z0-9-]+\.?(?::\d*)?(?:\/|$)/i.test(v)){
-      // A webhook can also appear inside pasted text.
-      for(var match of v.matchAll(/https?:\/\/([a-z0-9.-]+)(?::\d+)?(\/[^\s]*)?/ig)){
-        if(webhook(match[1].toLowerCase().replace(/\.$/,''),match[2]||'/'))return {error:W.secret}
-      }
       // Only route commands and identifiers. Arguments belong to /check.
       if(/^(?:npx|bunx|pnpx|npm|pnpm|yarn|uvx?|pipx?|pip3|docker|podman)\s/i.test(v)
           ||/[\/@=]/.test(v)||/^(?:mcp-|[\w-]+-mcp(?:-|$))/i.test(v))return {tool:v};
       return {word:v.toLowerCase()}
     }
-    var card=/\.json\/*(?:$|[?#])|\/(?:\.well-known\/agent(?:-card)?|agent-card)\/*(?:$|[?#])/i.test(v);
+    var card=cardPath.test(v);
     var target=/^(www\.)?github\.com\//i.test(v)?'https://'+v:v;
-    var addressToCheck=card?target:target.replace(/\?utm(?:_\w+)?=[\w.-]+(?:&utm_\w+=[\w.-]+)*$/i,'');
-    if(privateAddress(addressToCheck))return {error:W.secret};
+    if(privateAddress(target))return {error:W.secret};
     if(/^(?:https?:\/\/)?(?:www\.)?github\.com(?:[:/?#]|$)/i.test(v))return {tool:target};
     var web=/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z0-9-]+\.?)(?::(\d*))?(\/[^\s?#\\]*)?$/i.exec(v);
     var canBeCard=web&&/^https:\/\//i.test(v)&&(!web[2]||+web[2]===443)
@@ -279,7 +284,8 @@
       return
     }
     if(!/[\p{L}\p{N}].*[\p{L}\p{N}]/u.test(input.word)){
-      if(submit)noMatch(message(W.none));
+      if(submit&&v.length>=2)send({value:v,kind:'tool'});
+      else if(submit)noMatch(message(W.none));
       return
     }
     var tools=[],agents=[],pending=2,listError=false,missing=false;
@@ -297,8 +303,8 @@
       group(tools,false);group(agents,true);
       if(pending||listError)ul.appendChild(el('li','none',listError?W.incomplete:W.busy));
       else if(!all.length&&!missing){
-        // A bare package name may have no entry in the suggestion lists.
-        if(submit&&!input.domain&&/^[\w.-]+$/.test(v)){send({value:v,kind:'tool'});return}
+        // The service can resolve identifiers absent from both suggestion lists.
+        if(submit&&!input.domain){send({value:v,kind:'tool'});return}
         var empty=message(W.none);
         noMatch(empty);
         if(window.SF_fbNoMatch&&/^[\w.-]+$/.test(v))window.SF_fbNoMatch(v,empty)
