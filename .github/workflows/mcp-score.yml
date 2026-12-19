@@ -531,7 +531,26 @@ jobs:
           cd ledger
           git add history
           git diff --cached --quiet || git commit -qm "Daily history $(date -u +%F)"
-          [ "$DRY" = "true" ] || git push -q origin mcp-data
+      - name: Install daily record dependencies
+        run: pip install -q "cryptography==50.*"
+      - name: Seal the verified daily record
+        if: env.QUICK != 'true' && env.DRY != 'true'
+        env:
+          SYNTHFIDE_SIGNING_KEY: ${{ secrets.SYNTHFIDE_SIGNING_KEY }}
+        run: python mcp-score/daily_archive.py append ledger "$(git -C ledger rev-parse HEAD)"
+      - name: Stamp new records and complete pending proofs
+        if: env.QUICK != 'true' && env.DRY != 'true'
+        continue-on-error: true
+        run: |
+          pip install -q opentimestamps==0.5.0 opentimestamps-client==0.8.0
+          python mcp-score/daily_archive.py timestamps ledger
+      - name: Publish history and archive together
+        if: env.QUICK != 'true' && env.DRY != 'true'
+        run: |
+          cd ledger
+          git add archive
+          git diff --cached --quiet || git commit -qm "Daily record and time proofs"
+          git push -q origin mcp-data
       - name: Sign the day's history chain (public Sigstore transparency log, no key to keep)
         # manifest.jsonl ends with a hash chain over every earlier day; signing it each day gives a public, independent
         # timestamp, so no past day can be rewritten unnoticed. Check: gh attestation verify manifest.jsonl -R synthfide/synthfide
@@ -566,6 +585,7 @@ jobs:
           mkdir -p _site
           rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' --exclude /agents ./ _site/
           python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims /tmp/claims-live.json --cards /tmp/cards --history ledger/history --outcomes ledger/outcomes/history --sources mcp-score/data/sources --osv mcp-score/data/osv.json --tools mcp-score/data/tools-kept.json.gz
+          python mcp-score/daily_archive.py publish ledger _site
           # stop before publishing if the site lost more than half its pages of servers from other directories
           python mcp-score/sources.py check-pages _site https://synthfide.com/mcp/directories.json
           python mcp-score/sources.py stamp _site
