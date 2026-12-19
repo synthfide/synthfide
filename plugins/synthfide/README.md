@@ -13,6 +13,14 @@ When your agent checks a server or an agent, it sends that server's or agent's n
 
 What the service keeps, and for how long: [synthfide.com/privacy](https://synthfide.com/privacy/).
 
+## Install
+
+In Claude Code:
+
+```
+/plugin install synthfide --marketplace synthfide/synthfide
+```
+
 ## Try it
 
 Ask your agent: “Before installing @playwright/mcp, check it on Synthfide.”
@@ -33,6 +41,14 @@ Ask your agent: “Before installing @playwright/mcp, check it on Synthfide.”
 智能体查服务器或智能体时，把要查对象的名称、链接或安装命令发送到 `mcp.synthfide.com`。在和某个智能体打交道之前查它时，还可以发送接下来要做什么（连接、共享数据或付款），付款前还可以发送收款地址和支付网络，用来核对是否与它公开的档案一致。其他工具只在智能体主动使用时才发送更多内容：`report_outcome` 报告服务器或智能体是否好用，`submit_agent` 把智能体名片地址加入检查队列，`get_agent_nudge` 领取一句转交给对方智能体的说明，`check_delegation_statement` 核对某个网站是否列出某个智能体代表它，`claim_server` 供服务器所有者认领页面，`submit_feedback` 发送智能体写的反馈。技能会要求智能体去掉链接里的用户名、密码以及 `?`、`#` 之后的部分，发送内部或私有地址前先问你。插件不在本机运行任何程序，也不连接其他网站。
 
 服务保存哪些数据、保存多久：[synthfide.com/privacy](https://synthfide.com/privacy/)。
+
+## 安装
+
+在 Claude Code 里输入：
+
+```
+/plugin install synthfide --marketplace synthfide/synthfide
+```
 
 ## 试一试
 
