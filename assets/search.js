@@ -95,12 +95,13 @@
   /*credentials:start*/
 const PEM = /-----BEGIN [A-Z ]*PRIVATE KEY-----[^]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
 const URL_CREDENTIALS = /((?:\w+:)?\/\/)[^\s/]*@/g;
-const SECRET = [
+const EXPLICIT = [
   /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}/g, /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}/g, /\b(?:glpat|glptt|gldt)-[A-Za-z0-9_-]{20,}/g, /\b(?:npm|hf|dop_v1|shpat|shpss)_[A-Za-z0-9]{20,}/g, /\bgh[pousr]_[A-Za-z0-9]{20,}/g, /\bgithub_pat_[A-Za-z0-9_]{20,}/g, /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
   /\bAKIA[0-9A-Z]{16}\b/g, /\bAIza[0-9A-Za-z_-]{30,}/g, /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g, // JWT
   /\b(?:0x)?[0-9a-fA-F]{64}\b/g, // raw private keys
-  /\b[A-Za-z0-9+/_-]{40,}={0,2}/g, // any other long opaque string
 ];
+const OPAQUE = /\b[A-Za-z0-9+/_-]{40,}={0,2}/g;
+const SECRET = [...EXPLICIT, OPAQUE];
 
 const credentialText = (text) => text.normalize("NFC").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "");
 
@@ -126,57 +127,175 @@ const USER_PASSWORD = /(?:^|\s)(?:-u|--user)[\s=]*[^\s:]+:\S/;
 const CONTAINER_FLAGS = "-i -t -it -ti -d --rm --init --interactive --tty --detach".split(" ");
 const CONTAINER_VALUES = "-e --env --env-file -v --volume -p --publish --name --network --net -w --workdir -u --user --pull --platform -m --memory --cpus --restart -l --label --add-host".split(" ");
 
-// Only the runtime's own user option denotes UID:GID or user:group.
-// Keep checking the command after the image (e.g. curl -u), and all other rules see the original line.
-function userPassword(line) {
-  if (!USER_PASSWORD.test(line)) return false;
-  const run = /^(?:docker|podman)\s+(?:container\s+)?run\s+(.+)$/i.exec(line);
-  if (!run) return true;
-  const args = run[1].match(/"[^"]*"|'[^']*'|\S+/g) || [];
-  for (let i = 0; i < args.length; i++) {
-    const option = args[i], key = option.split("=")[0];
-    if (CONTAINER_FLAGS.includes(option)) continue;
-    if (!CONTAINER_VALUES.includes(key)) break;
-    const start = i;
-    const value = option.includes("=") ? option.slice(key.length + 1) : args[++i];
-    if (!value || value.startsWith("-")) break;
-    if ((key === "-u" || key === "--user") && /^(["']?)\w[\w.-]*:\w[\w.-]*\1$/.test(value)) {
-      args[start] = "";
+// Keep adjacent quoted and unquoted fragments in one argument, including --option="value".
+function shellWords(line) {
+  const words = [];
+  let word = "", quote = "", started = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (!quote && /[ \t\n]/.test(c)) {
+      if (started) words.push(word);
+      word = ""; started = false;
+      continue;
     }
+    started = true;
+    if (c === "\\" && quote !== "'") {
+      if (++i === line.length) return { words: [...words, word], complete: false };
+      if (quote === '"' && !/["\\$\x60\n]/.test(line[i])) word += "\\";
+      word += line[i];
+    } else if (c === quote) quote = "";
+    else if (!quote && (c === '"' || c === "'")) quote = c;
+    else word += c;
   }
-  return USER_PASSWORD.test(args.join(" "));
+  if (started) words.push(word);
+  return { words, complete: !quote };
+}
+
+// validate-npm-package-name (validForNewPackages), for registry names without a version.
+const RESERVED_NAMES = new Set([
+  "node_modules", "favicon.ico", "assert", "async_hooks", "buffer", "child_process", "cluster", "console", "constants",
+  "\x63rypto", "dgram", "diagnostics_channel", "dns", "domain", "events", "fs", "http", "http2", "https", "inspector",
+  "module", "net", "os", "path", "perf_hooks", "process", "punycode", "querystring", "readline", "repl", "stream",
+  "string_decoder", "sys", "timers", "tls", "trace_events", "tty", "url", "util", "v8", "vm", "wasi", "worker_threads", "zlib",
+]);
+function npmPackage(spec) {
+  const match = /^((?:@[a-z0-9._~!'()*-]+\/[a-z0-9_-]|[a-z0-9])[a-z0-9._-]*)(?:@([\w.^~-]+))?$/.exec(spec);
+  if (!match || match[1].length > 214 || RESERVED_NAMES.has(match[1])) return false;
+  const archive = /\.(?:tgz|tar\.gz|tar)$/i;
+  return (spec.startsWith("@") || !archive.test(match[1])) && !archive.test(match[2] || "");
+}
+
+const INSTALLERS = new Set([
+  "npx", "bunx", "pnpx", "npm x", "npm exec", "npm i", "npm install", "pnpm dlx", "pnpm add", "yarn dlx", "yarn add",
+  "uvx", "uv tool run", "pipx run", "pip install", "pip3 install", "docker run", "docker container run", "podman run", "podman container run",
+]);
+
+// Keep argument positions until the whole command has been validated. Only the selected
+// package/image and the runtime's own user values can skip the generic heuristics.
+function installCommand(line, words, complete) {
+  let cmd = "", start = 0;
+  while (start < 3 && start < words.length && !INSTALLERS.has(cmd)) {
+    if (/\s/.test(words[start])) return null;
+    cmd += (start ? " " : "") + words[start++].toLowerCase();
+  }
+  if (!INSTALLERS.has(cmd) || (complete && start === words.length)) return null;
+  if (!complete || /[^\x20-\x7e\t]|[$\x60;|&<>(){}*?!\[\]#]/.test(line)) return { target: "" };
+  const docker = /^(docker|podman)/.test(cmd), python = /^(uv|pip)/.test(cmd);
+  let flags, values = [], selector;
+  if (docker) {
+    flags = CONTAINER_FLAGS;
+    values = CONTAINER_VALUES;
+  } else if (/^uv/.test(cmd)) {
+    flags = "-q --quiet --offline --isolated --no-cache --refresh".split(" ");
+    values = ["--python", "-p"]; selector = "--from";
+  } else if (cmd === "pipx run") {
+    flags = "-q --quiet -v --verbose".split(" "); values = ["--python"]; selector = "--spec";
+  } else if (python) {
+    flags = "-U --upgrade -q --quiet -v --verbose --user --no-cache-dir --no-deps".split(" ");
+  } else if (/ (i|install|add)$/.test(cmd)) {
+    flags = "-g --global -D --save-dev -S --save -E --save-exact --no-save --silent".split(" ");
+  } else {
+    flags = ["-y", "--yes", "-q", "--quiet"]; selector = "--package";
+  }
+  const exempt = new Set();
+  let positional = -1, explicit = -1, spec = "", end = false;
+  for (let i = start; i < words.length; i++) {
+    const t = words[i];
+    if (!end && t === "--") { end = true; continue; }
+    if (!end && t.startsWith("-")) {
+      if (flags.includes(t)) continue;
+      if (t === "--browser" && cmd === "npx" && positional >= 0) {
+        if (!/^(chromium|firefox|webkit|chrome|msedge)$/.test(words[++i])) return { target: "" };
+        continue;
+      }
+      const eq = t.indexOf("="), key = eq < 0 ? t : t.slice(0, eq);
+      const pick = selector && (key === selector || (key === "-p" && cmd === "npx"));
+      if (!pick && !values.includes(key)) return { target: "" };
+      const value = eq < 0 ? words[++i] : t.slice(eq + 1);
+      if (!value || value.startsWith("-")) return { target: "" };
+      if (pick) {
+        if (explicit >= 0 || positional >= 0) return { target: "" };
+        explicit = i; spec = value;
+      } else if (docker && (key === "-u" || key === "--user") && /^\w[\w.-]*(?::\w[\w.-]*)?$/.test(value)) {
+        exempt.add(i);
+      }
+      continue;
+    }
+    if (cmd === "npx" && positional >= 0) continue;
+    if (positional >= 0 || !t || t.startsWith("-")) return { target: "" };
+    positional = i;
+    if (explicit < 0) spec = t;
+    if (docker) break;
+  }
+  const valid = docker ? /^[\w][\w.-]*(?:\/[\w.-]+)*(?::[\w.-]+)?$/.test(spec)
+    : python ? /^[\w][\w.-]*(?:==[\w.+-]+)?$/.test(spec) : npmPackage(spec);
+  if (!valid) return { target: "" };
+  if (!python) exempt.add(explicit >= 0 ? explicit : positional);
+  const launcher = docker ? "docker run " : cmd === "pipx run" && explicit >= 0 ? "pipx run " : python ? "uvx " : "npx ";
+  return { target: launcher + (explicit >= 0 ? selector + "=" + spec : spec), exempt };
+}
+
+function parseInput(line) {
+  const { words, complete } = shellWords(line);
+  const command = installCommand(line, words, complete);
+  const joined = words.join(" ");
+  const ordinary = command?.exempt ? words.map((w, i) => command.exempt.has(i) ? "…" : w).join(" ") : joined;
+  return { line, joined, ordinary, target: command?.target ?? null };
 }
 
 const decode1 = (line) => line.replace(/%([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
 const decoded = (line) => decode1(decode1(line)); // also double-encoded text
-const credentialLine = (line) => [line, decoded(line)].some((l) => KEY_LINE.test(l) || SCHEME_LINE.test(l) || OTHER_LINES.some((re) => re.test(l)) || userPassword(l));
+function markedLine(v) {
+  return KEY_LINE.test(v) || SCHEME_LINE.test(v) || OTHER_LINES.some(re => re.test(v));
+}
+
+function userPassword(input) {
+  return USER_PASSWORD.test(input.ordinary) || (!input.target && USER_PASSWORD.test(input.line));
+}
+
+function credentialLine(line) {
+  const check = (v) => {
+    const input = parseInput(v);
+    return markedLine(v) || markedLine(input.joined) || userPassword(input);
+  };
+  return check(line) || (line.includes("%") && check(decoded(line)));
+}
 
 const githubSSH = /^ssh:\/\/git@github\.com\/[\w-]+\/[\w.-]+$/i;
 
-// Split only complete scoped npm specs. A slash in an arbitrary opaque key is still part of the key.
-const scopedPackage = /(^|\s)(?:--package=|-p=)?(["']?)@[a-z0-9~-][a-z0-9._~-]*\/[a-z0-9~][a-z0-9._~-]*(?:@[\w.^~-]+)?\2(?=\s|$)/g;
-
-// Search also refuses incomplete keys and command options before dropping any arguments.
-function lookupCredential(v) {
-  // A public GitHub address has separate host, owner and project names.
-  const parts = v.replace(/^((?:(?:https?:\/\/)?(?:www\.)?github\.com(?::443)?\/|(?:ssh:\/\/)?git@github\.com[:/])[\w-]+\/)/i,
-    prefix => prefix.replace(/\//g, " ")).replace(scopedPackage, spec => spec.replace("/", " "));
-  const lower = parts.toLowerCase();
-  return credentialLine(v) || v.search(PEM) >= 0
+// Explicit formats are checked even inside a selected target or container user value.
+function explicitCredential(v) {
+  const lower = v.toLowerCase();
+  return markedLine(v) || v.search(PEM) >= 0
     || (v.search(URL_CREDENTIALS) >= 0 && !githubSSH.test(v))
-    || SECRET.some(re => parts.search(re) >= 0 || lower.search(re) >= 0)
+    || /(?:^|[\s=])(?=[a-f\d]*[a-f])(?=[a-f\d]*\d)(?:[a-f\d]{2}){20,}(?=\s|$)/i.test(v) // standalone hex-encoded tokens
+    || EXPLICIT.some(re => v.search(re) >= 0 || lower.search(re) >= 0)
     || /(?:^|[^a-z0-9])(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AKIA[A-Z0-9]{12}|\bBearer\s+|Basic\s+[a-z\d+/]+=|-----BEGIN .*PRIVATE KEY)/i.test(v)
     || /(?:^|[^a-z0-9])[\w-]*(?:key|token|password|passwd|pwd|secret|auth(?:orization)?|cookie|credential)[\w-]*["']?\s*[:=]/i.test(v)
     || /(?:^|\s|["'])--?[\w-]*(?:key|token|password|passwd|pwd|secret|auth|cookie|credential|header)[\w-]*(?:[=\s"']|$)/i.test(v)
     || /(?:^|\s|["'])[a-z_]\w*=(?!=)|\/(?:tokens?|keys?|secrets?|auth|password)\/|(?:^|\s)-H\s*["']?\S+:/i.test(v);
 }
 
-function sensitive(value) {
-  const v = credentialText(value);
-  if (lookupCredential(v)) return true;
+function lookupCredential(input) {
+  const { line, joined, ordinary } = input;
+  if (userPassword(input) || explicitCredential(line) || (line !== joined && explicitCredential(joined))) return true;
+  // Bare scoped names and public GitHub addresses still have separate path components.
+  const parts = line.startsWith("@") && npmPackage(line) ? line.replace("/", " ") :
+    ordinary.replace(/^((?:(?:https?:\/\/)?(?:www\.)?github\.com(?::443)?\/|(?:ssh:\/\/)?git@github\.com[:/])[\w-]+\/)/i,
+      prefix => prefix.replace(/\//g, " "));
+  return parts.search(OPAQUE) >= 0;
+}
+
+function sensitiveInput(input) {
+  const v = credentialText(input.line);
+  if (lookupCredential(input) || (v !== input.line && lookupCredential(parseInput(v)))) return true;
   if (!v.includes("%")) return false;
-  if (lookupCredential(decoded(v))) return true;
-  try { return lookupCredential(credentialText(decodeURIComponent(v))); } catch { return false; }
+  if (lookupCredential(parseInput(decoded(v)))) return true;
+  try { return lookupCredential(parseInput(credentialText(decodeURIComponent(v)))); } catch { return false; }
+}
+
+function sensitive(value) {
+  return sensitiveInput(parseInput(value));
 }
 
   /*credentials:end*/
@@ -198,74 +317,14 @@ function sensitive(value) {
     })
   }
 
-  // Only discard options whose meaning is known for this installer. Never send option values.
-  function command(v){
-    var m=/^(npx|bunx|pnpx|npm\s+(?:x|exec|i|install)|pnpm\s+(?:dlx|add)|yarn\s+(?:dlx|add)|uvx|uv\s+tool\s+run|pipx\s+run|pip3?\s+install|(?:docker|podman)\s+(?:container\s+)?run)\s+(.+)$/is.exec(v);
-    if(!m)return null;
-    if(/[^\x20-\x7e\t]|[\\$\x60;|&<>(){}*?!\[\]#]/.test(v))return '';
-    var cmd=m[1].toLowerCase().replace(/\s+/g,' '),docker=/^(docker|podman)/.test(cmd),python=/^(uv|pip)/.test(cmd);
-    var flags,values=[],selector;
-    if(docker){
-      flags=CONTAINER_FLAGS;
-      values=CONTAINER_VALUES
-    }else if(/^uv/.test(cmd)){
-      flags='-q --quiet --offline --isolated --no-cache --refresh';
-      values=['--python','-p'];selector='--from'
-    }else if(cmd==='pipx run'){
-      flags='-q --quiet -v --verbose';values=['--python'];selector='--spec'
-    }else if(python){
-      flags='-U --upgrade -q --quiet -v --verbose --user --no-cache-dir --no-deps'
-    }else if(/ (i|install|add)$/.test(cmd)){
-      flags='-g --global -D --save-dev -S --save -E --save-exact --no-save --silent'
-    }else{
-      flags='-y --yes -q --quiet';selector='--package'
-    }
-    var switches=docker?flags:flags.split(' ');
-    var tokens=m[2].match(/"[^"]*"|'[^']*'|[^\s"']+/g)||[];
-    if(tokens.join(' ')!==m[2].trim().replace(/[ \t]+/g,' '))return '';
-    tokens=tokens.map(function(t){return t.replace(/^["']|["']$/g,'')});
-    var target='',explicit='',end=false;
-    while(tokens.length){
-      var t=tokens.shift(),key=t.split('=')[0];
-      if(!end&&t==='--'){end=true;continue}
-      if(!end&&t.startsWith('-')){
-        if(switches.includes(t))continue;
-        if(t==='--browser'&&cmd==='npx'&&target){
-          if(!/^(chromium|firefox|webkit|chrome|msedge)$/.test(tokens.shift()))return '';
-          continue
-        }
-        var pick=selector&&(key===selector||(key==='-p'&&cmd==='npx'));
-        if(!pick&&!values.includes(key))return '';
-        var val=t.includes('=')?t.slice(key.length+1):tokens.shift();
-        if(!val||val.startsWith('-'))return '';
-        if(pick){if(explicit||target)return '';explicit=val}
-        continue
-      }
-      // npx has one program. Later positional arguments belong to it, never to the lookup.
-      if(cmd==='npx'&&target&&(end||!t.startsWith('-')))continue;
-      if(target||!t||t.startsWith('-'))return '';
-      target=t;
-      if(docker)break
-    }
-    var valid=docker ? /^[\w][\w.-]*(?:\/[\w.-]+)*(?::[\w.-]+)?$/ :
-      python ? /^[\w][\w.-]*(?:==[\w.+-]+)?$/ : /^(?:@[\w.-]+\/)?[\w~][\w.~-]*(?:@[\w.^~-]+)?$/;
-    var spec=explicit||target;
-    if(!docker&&!python){
-      var at=spec.indexOf('@',1), archive=/\.(?:tgz|tar\.gz|tar)$/i;
-      if((!spec.startsWith('@')&&archive.test(spec.split('@')[0]))||(at>0&&archive.test(spec.slice(at+1))))return ''
-    }
-    if(!valid.test(spec))return '';
-    var launcher=docker?'docker run ':cmd==='pipx run'&&explicit?'pipx run ':python?'uvx ':'npx ';
-    return launcher+(explicit?selector+'='+spec:spec)
-  }
-
   function classify(v){
     if(v.length>4096)return {error:W.package};
     if(/@npm:/i.test(v))return {error:W.package};
-    if(sensitive(v))return {error:W.secret};
+    var input=parseInput(v);
+    if(sensitiveInput(input))return {error:W.secret};
     if(githubSSH.test(v))v=v.slice(6);
     if(/^synthfide:/i.test(v))return /^synthfide:[0-9a-f]{16}$/i.test(v)?{agent:v.toLowerCase()}:{error:W.invalid};
-    var cmd=command(v);
+    var cmd=input.target;
     if(cmd!==null)return cmd?{tool:cmd}:{error:W.package};
     v=v.replace(/^(https?:\/\/)?(www\.)?github%2ecom(?=[:/]|$)/i,'$1$2github.com');
     var gh=/^(?:(?:https?:\/\/)?(?:www\.)?github\.com(?::443)?\/|git@github\.com[:/])([\w-]+)\/([\w.-]+)(?:[/?#]|$)/i.exec(v);

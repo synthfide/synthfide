@@ -322,10 +322,26 @@ test("www and bare agent hosts each open only their own exact profile",async()=>
 const publicQueries=[
   ["npx -y @modelcontextprotocol/server-filesystem /tmp","npx @modelcontextprotocol/server-filesystem"],
   ["npx @playwright/mcp","npx @playwright/mcp"],
+  ['npx "--package=@modelcontextprotocol/server-brave-search" -- mcp-server-brave-search',"npx --package=@modelcontextprotocol/server-brave-search"],
+  ["npx @modelcontextprotocol/_server-brave-search","npx @modelcontextprotocol/_server-brave-search"],
+  ["npx '--package=@modelcontextprotocol/_server-brave-search@latest' -- app","npx --package=@modelcontextprotocol/_server-brave-search@latest"],
+  ['npx --package="@modelcontextprotocol/server-brave-search" -- app',"npx --package=@modelcontextprotocol/server-brave-search"],
+  ["npx '-p' '@modelcontextprotocol/_server-brave-search' -- app","npx --package=@modelcontextprotocol/_server-brave-search"],
+  ["npx public-server-with-a-long-descriptive-package-name","npx public-server-with-a-long-descriptive-package-name"],
+  ["npx @org/"+"x".repeat(50),"npx @org/"+"x".repeat(50)],
+  ["npx @s/"+"a".repeat(211)+"@latest","npx @s/"+"a".repeat(211)+"@latest"],
+  ["npx @org/_server-"+"a1".repeat(22),"npx @org/_server-"+"a1".repeat(22)],
   ["uvx mcp-server-git","uvx mcp-server-git"],
   ["pip install -U mcp-server-git","uvx mcp-server-git"],
   ["npm install -g synthfide-mcp","npx synthfide-mcp"],
   ["docker run --user 1000:1000 org/img","docker run org/img"],
+  ['docker run "--rm" --user 1000:1000 org/img',"docker run org/img"],
+  ['podman run "--rm" -u name:group org/img',"docker run org/img"],
+  ["docker run '--rm' --user=1000:1000 org/img","docker run org/img"],
+  ["podman run -e 'LANG' '--rm' '--user=name:group' org/img","docker run org/img"],
+  ['docker container run "-e" LANG --user="1000:1000" "org/img"',"docker run org/img"],
+  ["podman run --name my\\ container '-u' 'name:group' org/img","docker run org/img"],
+  ["docker run -u "+"u".repeat(45)+":staff org/container-with-a-long-descriptive-image-name","docker run org/container-with-a-long-descriptive-image-name"],
   ["docker run -i --rm ghcr.io/github/github-mcp-server","docker run ghcr.io/github/github-mcp-server"],
   ["https://github.com/modelcontextprotocol/servers","https://github.com/modelcontextprotocol/servers"],
   ["ssh://git@github.com/modelcontextprotocol/servers.git","https://github.com/modelcontextprotocol/servers"],
@@ -342,6 +358,8 @@ const publicQueries=[
   ["podman container run --rm --user 1000:1000 org/img","docker run org/img"],
 ];
 for(const [value,target] of publicQueries)test("public query: "+value,async()=>{
+  assert.equal(sensitive(value),false,value);
+  assert.equal(credentialLine(value),false,value);
   for(const lang of ["en","zh"]){
     const h=home({},lang);
     await h.type(value,true);
@@ -597,11 +615,35 @@ test("URL sign-ins and long keys containing slashes stay local",async()=>{
   }
 });
 
+test("invalid package names and unfinished quotes cannot select a target",async()=>{
+  for(const value of ["npx _tool","npx @org/.tool","npx @org/Tool","npx @org/tool~name","npx node_modules",
+    "npx fs","npx @s/"+"a".repeat(212),'npx "--package=@org/_tool',"docker run --rm 'org/img","npx demo\\"]){
+    const h=home();
+    await h.type(value,true);h.link.emit("click");
+    assert.deepEqual(h.calls,[],value);
+    assert.deepEqual(h.saved,[],value);
+  }
+});
+
 test("user credentials outside container options stay local",async()=>{
   for(const value of ["curl -u user:pass","curl --user 1000:1000","wget --user=name:group",
+    'curl -u "user:pass"', "curl '-u' 'user:pass'", 'curl "--user=demo:example"',
+    'docker run "--rm" --user 1000:1000 org/img curl "-u" "user:pass"',
+    "podman run '--rm' -u name:group org/img curl '--user=name:group'",
+    'docker run "--rm" --user=1000:1000 org/img "--token=ghp_example"',
+    'npx "--package=@modelcontextprotocol/server-brave-search" -- app "--token=ghp_example"',
+    'docker run -e "TOKEN=demo" --user name:group org/img',
+    'docker run "--user=ghp_example:group" org/img', "docker run org/ghp_example",
+    "npx '--package=@org/ghp_example' -- app", 'npx demo "--to"ken=example',
+    "docker run --name "+"x".repeat(45)+" --user name:group org/img",
+    "npx --package=demo -- "+"x".repeat(45), "npx demo @modelcontextprotocol/server-brave-search",
+    "npx @org/"+"x".repeat(45)+" "+"x".repeat(45),
+    'npx demo "--token=ghp_example"', "docker run --user 1000:1000 org/img curl -u user\\:pass",
+    "docker run --user 1000:1000", "podman run --rm --user name:group 'org/img",
     "docker run org/img curl -u user:pass","docker run -u 1000:1000 org/img curl -u user:'pass'",
     "podman run -u name:group org/img curl --user demo:example",
     "docker run -u 1000:1000 --token abc org/img","docker run --user sk-demo:group org/img"]){
+    assert.equal(sensitive(value),true,value);
     await blocked(value,"Remove any passwords, keys or tokens before checking. Your input stayed in this browser.",
       "请先删掉密码、密钥或令牌再查。输入内容未发出。");
   }

@@ -68,6 +68,12 @@ describe("reading what an agent has", () => {
     ["uvx --python 3.12 real-pkg", "pypi:real-pkg"],
     ["uvx --from git-pkg git-cmd", "pypi:git-pkg"],
     ["npx --package @a/b@1 run-b", "npm:@a/b"],
+    ['npx "--package=@modelcontextprotocol/server-brave-search" -- mcp-server-brave-search', "npm:@modelcontextprotocol/server-brave-search"],
+    ["npx @modelcontextprotocol/_server-brave-search", "npm:@modelcontextprotocol/_server-brave-search"],
+    ["npx --package='@org/_tool@latest'", "npm:@org/_tool"],
+    ['docker run "--rm" --user 1000:1000 org/img', "oci:org/img"],
+    ['podman run "--rm" -u name:group org/img', "oci:org/img"],
+    ["podman run -e 'LANG' '--user=name:group' 'org/img'", "oci:org/img"],
     ["npm exec -- @a/b", "npm:@a/b"],
     ["pipx run --spec real-pkg cmd", "pypi:real-pkg"],
   ])("%s", (input, key) => expect(all(input)).toEqual([key]));

@@ -95,7 +95,7 @@ def norm(kind, raw):
     raise ValueError(kind)
 
 
-NPM_NAME = re.compile(r"^(?:@[a-z0-9~-][a-z0-9._~-]*/)?[a-z0-9~][a-z0-9._~-]*\Z")  # npm's own rules for a package name
+NPM_NAME = re.compile(r"^(?:@[a-z0-9._~!'()*-]+/[a-z0-9_~-]|[a-z0-9~])[a-z0-9._~-]*\Z")  # npm's own rules for a package name
 NPM_ARCHIVE = re.compile(r"\.(?:tgz|tar\.gz|tar)\Z")
 NPM_VERSION = re.compile(r"^(?:@[a-z0-9._^~<>=*+-]*)?\Z")  # a version, range or tag; not a URL, path or git spec
 PYPI_NAME = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?\Z")  # PEP 508 project name

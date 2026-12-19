@@ -2,6 +2,7 @@
 // into lookup keys. Same rules as mcp-score/lookup.py; both are tested against test/fixtures/lookup_vectors.json.
 // 把智能体手里的任何标识（名称、安装命令、包名、仓库地址、远程地址）转换成查找键；规则与 lookup.py 相同，共用测试向量。
 
+import { shellWords } from "./credentials.js";
 export const SHARDS = 1024;
 /** Only space, tab, CR and LF are trimmed, as in lookup.py (String.trim() also removes U+FEFF and others; str.strip() does not). */
 export const trimWs = (s: string) => s.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "");
@@ -17,7 +18,7 @@ export function shard(key: string): string {
   return (h & (SHARDS - 1)).toString(16).padStart(3, "0");
 }
 
-const NPM_NAME = /^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*$/; // npm's own rules for a package name
+const NPM_NAME = /^(?:@[a-z0-9._~!'()*-]+\/[a-z0-9_~-]|[a-z0-9~])[a-z0-9._~-]*$/; // npm's own rules for a package name
 const NPM_ALIAS = /@npm:/i;
 const NPM_ARCHIVE = /\.(?:tgz|tar\.gz|tar)$/i;
 const NPM_VERSION = /^(?:@[a-z0-9._^~<>=*+-]*)?$/; // a version, range or tag; not a URL, path or git spec
@@ -199,12 +200,12 @@ export function parseTarget(input: string): Target {
     for (const [kind, raw, label] of items) { const k = norm(kind, raw); if (k && !how[k]) { g.push(k); how[k] = label; if (kind === "host" || unsure) host.add(k); } }
     if (g.length) groups.push(g);
   };
-  // shell-like words: quotes keep spaces inside one word (-e TOKEN="a b"), then the quotes are dropped
-  // a backslash escapes the next character (a\ b is one word), and makes the command uncertain: its parts are then only candidates
-  const tok = (s.match(/(?:\\[^]|[^ \t\n"'\\]+|"[^"]*"|'[^']*')+/g) ?? []).map((t) => t.replace(/\\([^])|"([^"]*)"|'([^']*)'/g, "$1$2$3")), cmd = tok[0]?.toLowerCase() ?? "";
+  // Preserve quotes on the last argument when reading a command.
+  const { words: tok, complete } = shellWords(trimWs(input).replace(/^\x60+|\x60+$/g, ""));
+  const cmd = tok[0]?.toLowerCase() ?? "";
   // Only a plain command is read exactly. An escape, a line break (several commands), a control or non-ASCII character, or any shell syntax ($( ), `, ;, |, &, <, >,
   // globs and brackets, braces, comments) can change what actually runs, so whatever is read from such a command is only a candidate.
-  const plain = !s.includes("\\") && !/[^\x20-\x7e\t]/.test(s) && !/[$`;|&<>(){}*?!\[\]#]/.test(s);
+  const plain = complete && !s.includes("\\") && !/[^\x20-\x7e\t]/.test(s) && !/[$`;|&<>(){}*?!\[\]#]/.test(s);
   // With --package, --from or --spec the word that runs is a program name, which any package on PATH may provide
   // (npx --package=@playwright/mcp -- mcp may start another server): such a command is only a candidate.
   // npm and uv also read options written after the package name (npm exec fetch --package=other): those make it a candidate
