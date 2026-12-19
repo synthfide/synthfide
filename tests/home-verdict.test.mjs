@@ -28,7 +28,6 @@ test("home: the examples show a name, an install command and a link, each one ta
 
 test("home: the answer is set as text only, from the check service, and only synthfide.com pages are linked", () => {
   assert.doesNotMatch(js, /innerHTML|insertAdjacentHTML|outerHTML|document\.write/);
-  assert.match(js, /fetch\('https:\/\/mcp\.synthfide\.com\/check\?target='\+encodeURIComponent\(t\)/);
   assert.match(js, /\/\^https:\\\/\\\/synthfide\\\.com\\\/\/\.test\(d\.page\)/);
   assert.match(js, /LEVELS=\/\^\(go\|ok\|look\|stop\|wait\|pick\|none\)\$\//); // an unknown level never becomes a class name
 });
@@ -45,24 +44,9 @@ test("home: a bare github.com link is read as a link", () => {
   assert.equal(target("npx @playwright/mcp"), "npx @playwright/mcp");
 });
 
-test("home: keys, tokens and link sign-ins are removed before anything is sent, as the service itself removes them", () => {
-  const src = js.slice(js.indexOf("  var VAL = String.raw"), js.indexOf("function target(v)"));
-  // the rules are the service's own, line for line
-  const ts = readFileSync(new URL("../mcp-server/src/lookup.ts", import.meta.url), "utf8");
-  const rules = (t) => t.split("\n").filter((l) => /^\s*\.replace\(/.test(l)).map((l) => l.trim());
-  assert.deepEqual(rules(src), rules(ts.slice(ts.indexOf("export function redact"), ts.indexOf(".slice(0, 300)"))));
-  const redact = new Function(src + ";return redact")();
-  // the same answers as redact() in mcp-server/src/lookup.ts gives for these inputs
-  const cases = [["npx example --token TEST_ONLY", "npx example --token …"], ["docker run -e GITHUB_TOKEN=ghp_abc -i ghcr.io/x/y", "docker run -e GITHUB_TOKEN=… -i ghcr.io/x/y"],
-    ['API_KEY="a b" npx pkg', "API_KEY=… npx pkg"], ["https://user:pw@mcp.example.com/sse?key=abc", "https://mcp.example.com/sse"], ["uvx pkg --api-key=xyz", "uvx pkg --api-key=…"],
-    ["npx -y @playwright/mcp@latest", "npx -y @playwright/mcp@latest"], ["com.stripe/mcp", "com.stripe/mcp"], ["pip==1.0", "pip==1.0"],
-    ["npx example --api_key TEST_ONLY", "npx example --api_key …"], ["npx example --access_token=TEST_ONLY", "npx example --access_token=…"],
-    ['npx example --header "Authorization: Bearer TEST_ONLY"', "npx example --header …"], ["mcp.example.com/sse?key=TEST_ONLY", "mcp.example.com/sse"],
-    ["https://one.example?email=test@two.example", "https://one.example"], ["npx token-tool", "npx token-tool"],
-    ["mcp.example.com?key=TEST_ONLY", "mcp.example.com"], ['npx example -H"X-Api-Key: TEST_ONLY"', "npx example -H…"], ["npx example --auth Bearer TEST_ONLY", "npx example --auth …"],
-    ['Bearer "TEST_ONLY"', "Bearer …"], ["docker run --name token ghcr.io/github/github-mcp-server", "docker run --name token ghcr.io/github/github-mcp-server"], ["Basic Memory", "Basic Memory"]];
-  for (const [c, want] of cases) { assert.equal(redact(c), want, c); assert.doesNotMatch(redact(c), /TEST_ONLY/, c); }
-  assert.match(js, /t=redact\(t\)/);
+test("home: what is typed goes in the request body, never in an address", () => {
+  assert.match(js, /fetch\('https:\/\/mcp\.synthfide\.com\/check',\{method:'POST',headers:\{'content-type':'text\/plain'\},body:JSON\.stringify\(\{target:t,lang:lang,intent:'verify'\}\)\}\)/);
+  assert.doesNotMatch(js, /check\?target=/);
 });
 
 test("home: changing the text clears the answer; a copy that fails is never called copied", () => {

@@ -332,10 +332,16 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       return json(r);
     }
     if (path === "/agents/internal") return await agentsInternal(req, env);
-    if (req.method !== "GET" && req.method !== "HEAD") return json({ error: "method not allowed" }, 405);
+    // POST /check takes {target, lang?, intent?} in the body, so a pasted command (which may hold keys) is never part of an address
+    let posted: { target?: unknown; lang?: unknown; intent?: unknown } | null = null;
+    if (path === "/check" && req.method === "POST") {
+      try { posted = JSON.parse((await readCapped(req, 8192)) ?? ""); } catch { posted = null; }
+      if (!posted || typeof posted !== "object") return json({ error: "body must be JSON: {\"target\": \"...\"}" }, 400);
+      for (const k of ["lang", "intent"] as const) if (typeof posted[k] === "string") url.searchParams.set(k, posted[k] as string);
+    } else if (req.method !== "GET" && req.method !== "HEAD") return json({ error: "method not allowed" }, 405);
     const lang = url.searchParams.get("lang") === "zh" ? "zh" : "en";
     if (path === "/check") {
-      const target = trimWs(url.searchParams.get("target") ?? url.searchParams.get("q") ?? "");
+      const target = trimWs(posted ? (typeof posted.target === "string" ? posted.target : "") : url.searchParams.get("target") ?? url.searchParams.get("q") ?? "");
       if (target.length < 2 || target.length > 4096) return json({ error: "target is required: a Registry name, install command, package, GitHub URL or remote URL (2 to 4096 characters)" }, 400);
       const t0 = Date.now(), res = checkResult(scores(env), await locateTarget(scores(env), target), lang);
       const out = (await withTicket(res, serverSubject(res.structuredContent), ticketer(env), lang)).structuredContent;

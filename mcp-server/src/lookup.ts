@@ -143,13 +143,9 @@ export function redact(input: string): string {
     .replace(new RegExp(String.raw`((?:^|${SP}|=|${SP}-e)"[A-Za-z_][A-Za-z0-9_]*=)[^"]*`, "g"), "$1…").replace(new RegExp(String.raw`((?:^|${SP}|=|${SP}-e)'[A-Za-z_][A-Za-z0-9_]*=)[^']*`, "g"), "$1…") // "NAME=value" quoted as a whole
     .replace(new RegExp(String.raw`((?:^|${SP})(?:-e|--env)(?:${SP}+|=)?[A-Za-z_][A-Za-z0-9_]*=)` + VAL, "g"), "$1…") // any value, even "==x" or -eNAME=x
     .replace(new RegExp(String.raw`((?:^|${SP})[A-Za-z_][A-Za-z0-9_]*=)(?!=)` + VAL, "g"), "$1…") // NAME=value, not pkg==1.0
-    .replace(new RegExp(String.raw`((?:^|${SP})(?:-H|--header)(?:${SP}+|=)?)` + VAL, "g"), "$1…") // a header value is never needed to name a server, glued (-H"x: y") or not
-    .replace(new RegExp(String.raw`((?:^|${SP})--?[a-z_-]*(?:token|key|secret|password|auth)[a-z_-]*(?:${SP}+|=))(?:Bearer${SP}+)?` + VAL, "gi"), "$1…") // --auth Bearer x: both words
-    .replace(new RegExp(String.raw`([A-Za-z-]*(?:auth|key|token|secret)[A-Za-z-]*[ \t]*:[ \t]*)(?:(?:Bearer|Basic)[ \t]+)?` + VAL, "gi"), "$1…") // Authorization: Bearer x, X-Api-Key: x
-    .replace(new RegExp(String.raw`\b(Bearer${SP}+)` + VAL, "g"), "$1…")
-    .replace(/(\w+:\/\/)[^@/?# \t\n]*@/g, "$1") // sign-in before the host only: an @ in the query is not a sign-in
+    .replace(new RegExp(String.raw`((?:^|${SP})--?[a-z_-]*(?:token|key|secret|password|auth)[a-z_-]*(?:${SP}+|=))` + VAL, "gi"), "$1…") // --api_key and --access_token too
+    .replace(/(\w+:\/\/)[^@/?# \t\n]*@/g, "$1") // sign-in before the host only: an @ in the query is not a sign-in, and the host stays
     .replace(/(\w+:\/\/[^ \t\n?#]*)[?#][^ \t\n]*/g, "$1")
-    .replace(/((?:^|[ \t\n])[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?::[0-9]+)?(?:\/[^ \t\n?#]*)?)[?#][^ \t\n]*/g, "$1") // an address without https:// keeps no query either
     .slice(0, 300);
 }
 

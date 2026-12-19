@@ -131,21 +131,6 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
   function load(){if(!busy)busy=fetch(root+'mcp/api/index.json').then(function(x){if(!x.ok)throw 0;return x.json()}).then(function(d){data=(d.servers||[]).filter(function(r){return Array.isArray(r)&&typeof r[0]==='string'});return data}).catch(function(e){busy=null;throw e});return busy}
   function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
   function looksTyped(v){return /^((npx|bunx|pnpx|uvx)\s|pnpm\s+dlx\s|npm\s+(exec|x)\s|uv\s+tool\s+run\s|pipx\s+run\s|(docker|podman)\s+(container\s+)?run\s)/i.test(v)||/:\/\/|^git@|^(www\.)?github\.com\//i.test(v)}  // a command or a link: answered on Enter, not matched against names
-  // Keys, tokens, passwords and link sign-ins never leave the page: the same rules as redact() in mcp-server/src/lookup.ts (copied from it; tests/home-verdict.test.mjs checks they match)
-  var VAL = String.raw`(?:"[^"]*"|'[^']*'|(?:\\[^]|[^ \t\n])+)`; // a value: quoted (spaces allowed) or one shell word
-  var SP = String.raw`[ \t\n]`;
-  function redact(input){return input
-      .replace(new RegExp(String.raw`((?:^|${SP}|=|${SP}-e)"[A-Za-z_][A-Za-z0-9_]*=)[^"]*`, "g"), "$1…").replace(new RegExp(String.raw`((?:^|${SP}|=|${SP}-e)'[A-Za-z_][A-Za-z0-9_]*=)[^']*`, "g"), "$1…") // "NAME=value" quoted as a whole
-      .replace(new RegExp(String.raw`((?:^|${SP})(?:-e|--env)(?:${SP}+|=)?[A-Za-z_][A-Za-z0-9_]*=)` + VAL, "g"), "$1…") // any value, even "==x" or -eNAME=x
-      .replace(new RegExp(String.raw`((?:^|${SP})[A-Za-z_][A-Za-z0-9_]*=)(?!=)` + VAL, "g"), "$1…") // NAME=value, not pkg==1.0
-      .replace(new RegExp(String.raw`((?:^|${SP})(?:-H|--header)(?:${SP}+|=)?)` + VAL, "g"), "$1…") // a header value is never needed to name a server, glued (-H"x: y") or not
-      .replace(new RegExp(String.raw`((?:^|${SP})--?[a-z_-]*(?:token|key|secret|password|auth)[a-z_-]*(?:${SP}+|=))(?:Bearer${SP}+)?` + VAL, "gi"), "$1…") // --auth Bearer x: both words
-      .replace(new RegExp(String.raw`([A-Za-z-]*(?:auth|key|token|secret)[A-Za-z-]*[ \t]*:[ \t]*)(?:(?:Bearer|Basic)[ \t]+)?` + VAL, "gi"), "$1…") // Authorization: Bearer x, X-Api-Key: x
-      .replace(new RegExp(String.raw`\b(Bearer${SP}+)` + VAL, "g"), "$1…")
-      .replace(/(\w+:\/\/)[^@/?# \t\n]*@/g, "$1") // sign-in before the host only: an @ in the query is not a sign-in
-      .replace(/(\w+:\/\/[^ \t\n?#]*)[?#][^ \t\n]*/g, "$1")
-      .replace(/((?:^|[ \t\n])[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?::[0-9]+)?(?:\/[^ \t\n?#]*)?)[?#][^ \t\n]*/g, "$1") // an address without https:// keeps no query either
-  }
   function target(v){if(pick&&v===pick[0])return pick[1];return /^(www\.)?github\.com\//i.test(v)?'https://'+v:v}
   function hide(){clearTimeout(tm);sug++;ul.hidden=true;ul.textContent=''}  // a list still loading never comes back over an answer
   function show(){var v=q.value.trim();if(pick&&v!==pick[0])pick=null;if(v.length<2||pick){hide();return}var mine=++sug;
@@ -172,8 +157,9 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
     if(page){var a=el('a',null,W.why+' →');a.href=page;row.appendChild(a)}
     if(lv!=='pick'){var b=el('button','vcopy',W.copy);b.type='button';b.addEventListener('click',function(){copy(W.src+v+(name?W.o+name+W.c:'')+(page?W.more+page:''),b)});row.appendChild(b)}
     if(row.firstChild)out.appendChild(row)}
-  function check(t){var my=++seq;asked=q.value.trim();t=redact(t);hide();out.hidden=false;out.className='verdict wait';out.textContent='';out.appendChild(el('p','vt',W.busy));
-    fetch('https://mcp.synthfide.com/check?target='+encodeURIComponent(t)+'&lang='+lang+'&intent=verify').then(function(r){if(!r.ok)throw 0;return r.json()})
+  function check(t){var my=++seq;asked=q.value.trim();hide();out.hidden=false;out.className='verdict wait';out.textContent='';out.appendChild(el('p','vt',W.busy));
+    fetch('https://mcp.synthfide.com/check',{method:'POST',headers:{'content-type':'text/plain'},body:JSON.stringify({target:t,lang:lang,intent:'verify'})})  // in the body, never in an address: a pasted command may hold keys
+      .then(function(r){if(!r.ok)throw 0;return r.json()})
       .then(function(d){if(my===seq)render(d&&typeof d==='object'?d:{})},function(){if(my!==seq)return;out.className='verdict none';out.textContent='';out.appendChild(el('p','vt',W.err))})}
   function choose(shown,name){pick=[shown,name];q.value=shown;check(name)}
   q.addEventListener('input',function(){clearTimeout(tm);if(asked!==null&&q.value.trim()!==asked){seq++;asked=null;out.hidden=true;out.textContent=''}tm=setTimeout(show,120)});  // an answer never stays under different textq.addEventListener('focus',function(){load().catch(function(){})});
