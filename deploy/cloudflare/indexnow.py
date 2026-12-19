@@ -14,6 +14,8 @@ once a day, until one answer confirms the key; only then are they counted as sen
 engines answer: announcing is best effort and never fails a deploy.
 """
 import glob
+import hashlib
+import math
 import json
 import os
 import re
@@ -24,7 +26,8 @@ import urllib.request
 
 ENDPOINT = "https://api.indexnow.org/indexnow"
 PER_REQUEST = 10_000  # the protocol's limit for one request
-ALWAYS = ["/", "/zh/", "/mcp/", "/agents/"]  # rebuilt every run: sent every run when listed
+ALWAYS = ["/", "/zh/", "/mcp/", "/agents/", "/llms.txt"]  # rebuilt every run: sent every run (llms.txt is not in the sitemaps)
+UNLISTED = {"/llms.txt"}  # sent although no sitemap lists it
 RETRY_PENDING = 24 * 3600  # seconds between two sends of pages whose key check is pending
 KEY = re.compile(r"^[0-9a-f]{32}$")
 SHARD = re.compile(r"^sitemap-(\d+)\.xml$")
@@ -55,21 +58,29 @@ def site_urls(site):
 
 
 def pick(urls, skip, host, limit):
-    """What to send: the always-rebuilt pages of HOST, then listed pages not in SKIP, at most LIMIT, and at least one
-    place left for a new page whenever there is one."""
+    """What to send, at most LIMIT: the always-rebuilt pages of HOST that were sent before (sent again), then every page
+    not in SKIP. Pages never sent come first in line for at least one place, so every page is sent at least once."""
     base = "https://" + host
     listed = set(urls)
-    first = [base + p for p in ALWAYS if base + p in listed]
-    rest = [u for u in urls if u not in skip and u not in first and u.startswith(base + "/")]
-    if rest:
-        first = first[:max(0, limit - 1)]
-    return (first + rest)[:limit]
+    always = [base + p for p in ALWAYS if base + p in listed or p in UNLISTED]
+    pages = always + [u for u in urls if u not in always]
+    new = [u for u in pages if u not in skip and u.startswith(base + "/")]
+    again = [u for u in always if u in skip]
+    if new:
+        again = again[:max(0, limit - 1)]
+    return (again + new)[:limit]
 
 
-def load(state, host):
-    """{'sent': set, 'pending': list, 'pending_at': float, 'confirmed': bool}; anything malformed starts over."""
+def key_id(key):
+    """A fingerprint of the key, so a confirmation is never carried over to another key."""
+    return hashlib.sha256(key.encode()).hexdigest()[:16]
+
+
+def load(state, host, key, now):
+    """{'sent': set, 'pending': list, 'pending_at': float, 'confirmed': bool, 'key': str}; anything malformed is
+    dropped. A key other than the one that was confirmed starts unconfirmed again (pages already sent stay sent)."""
     base = "https://" + host + "/"
-    empty = {"sent": set(), "pending": [], "pending_at": 0.0, "confirmed": False}
+    empty = {"sent": set(), "pending": [], "pending_at": 0.0, "confirmed": False, "key": key_id(key)}
     try:
         with open(state, encoding="utf-8") as f:
             data = json.load(f)
@@ -79,16 +90,22 @@ def load(state, host):
         return empty
     ok = lambda xs: [u for u in xs if isinstance(u, str) and u.startswith(base)] if isinstance(xs, list) else []
     at = data.get("pending_at")
-    return {"sent": set(ok(data.get("sent"))), "pending": ok(data.get("pending")),
-            "pending_at": float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else 0.0,
-            "confirmed": data.get("confirmed") is True}
+    try:
+        at = float(at) if isinstance(at, (int, float)) and not isinstance(at, bool) else 0.0
+    except OverflowError:
+        at = 0.0
+    if not math.isfinite(at) or not 0 <= at <= now:
+        at = 0.0
+    same = data.get("key") == key_id(key)
+    return {"sent": set(ok(data.get("sent"))), "pending": ok(data.get("pending")) if same else [],
+            "pending_at": at if same else 0.0, "confirmed": same and data.get("confirmed") is True, "key": key_id(key)}
 
 
 def save(state, st):
     tmp = state + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
         json.dump({"sent": sorted(st["sent"]), "pending": st["pending"], "pending_at": st["pending_at"],
-                   "confirmed": st["confirmed"]}, f, separators=(",", ":"))
+                   "confirmed": st["confirmed"], "key": st["key"]}, f, separators=(",", ":"))
     os.replace(tmp, state)
 
 
@@ -121,7 +138,7 @@ def run(site, state, host_url, limit=PER_REQUEST, dry_run=False, key=None, http=
     if status != 200 or body.decode("utf-8", "replace").strip() != key:
         print(f"{host} does not serve the IndexNow key yet (HTTP {status}): nothing sent")
         return 0
-    st, urls = load(state, host), site_urls(site)
+    st, urls = load(state, host, key, now), site_urls(site)
     if st["confirmed"]:
         todo = pick(urls, st["sent"], host, limit)
     elif st["pending"]:
@@ -129,6 +146,9 @@ def run(site, state, host_url, limit=PER_REQUEST, dry_run=False, key=None, http=
             print(f"{len(st['pending'])} pages wait for the search engines to check the key: nothing sent")
             return 0
         todo = st["pending"][:limit]
+        st["pending_at"] = now  # whatever the answer, pending pages wait another day
+        if not dry_run:
+            save(state, st)
     else:
         todo = pick(urls, st["sent"], host, limit)
     if not todo:

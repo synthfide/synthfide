@@ -33,8 +33,9 @@ class Http:
 
 
 H = "https://synthfide.com"
-ALWAYS = [H + "/", H + "/mcp/", H + "/agents/"]
-PAGES = ALWAYS + [H + "/mcp/s/a/", H + "/mcp/s/b/", H + "/agents/a/x.com/", H + "/q?a=1&b=2"]
+LISTED_ALWAYS = [H + "/", H + "/mcp/", H + "/agents/"]
+ALWAYS = LISTED_ALWAYS + [H + "/llms.txt"]  # llms.txt is in no sitemap
+PAGES = LISTED_ALWAYS + [H + "/mcp/s/a/", H + "/mcp/s/b/", H + "/agents/a/x.com/", H + "/q?a=1&b=2"]
 
 
 class IndexNow(unittest.TestCase):
@@ -72,25 +73,29 @@ class IndexNow(unittest.TestCase):
 
     def test_each_page_is_sent_once_with_the_key_and_its_location(self):
         http = Http()
-        self.assertEqual(self.go(site(PAGES), http), len(PAGES))
+        self.assertEqual(self.go(site(PAGES), http), len(PAGES) + 1)
         url, body = http.posts[0]
         self.assertEqual(url, I.ENDPOINT)
         self.assertEqual((body["host"], body["key"], body["keyLocation"]), ("synthfide.com", KEY, f"{H}/{KEY}.txt"))
-        self.assertEqual(body["urlList"][:3], ALWAYS)
+        self.assertEqual(body["urlList"][:4], ALWAYS)
         http2 = Http()
         self.go(site(PAGES + [H + "/mcp/s/new/"]), http2)
         self.assertEqual(http2.sent(), ALWAYS + [H + "/mcp/s/new/"])
 
     def test_a_backlog_moves_on_even_with_a_tiny_limit(self):
-        urls = ALWAYS + [H + f"/p{i}/" for i in range(20)]
+        urls = LISTED_ALWAYS + [H + f"/p{i}/" for i in range(20)]
         s, seen = site(urls), []
-        for _ in range(25):
+        for _ in range(40):
             http = Http()
             self.go(s, http, limit=2)
             if http.posts:
                 self.assertLessEqual(len(http.sent()), 2)
                 seen += http.sent()
-        self.assertTrue(set(urls) - set(ALWAYS) <= set(seen))
+        self.assertTrue(set(urls) | set(ALWAYS) <= set(seen))  # every page, the always-rebuilt ones included
+        for _ in range(3):  # backlog done: the rebuilt pages keep going out, within the limit
+            http = Http()
+            self.go(s, http, limit=2)
+            self.assertEqual(len(http.sent()), 2)
 
     def test_limit_must_be_positive(self):
         for bad in (0, -1):
@@ -118,13 +123,13 @@ class IndexNow(unittest.TestCase):
         h = Http(post_status=200)
         self.go(s, h, now=1000 + 2 * I.RETRY_PENDING)
         self.assertEqual(h.sent(), first)  # confirmed now
-        st = I.load(self.state, "synthfide.com")
+        st = I.load(self.state, "synthfide.com", KEY, 10**10)
         self.assertTrue(st["confirmed"])
         self.assertEqual(st["pending"], [])
         self.assertTrue(set(first) <= st["sent"])
         h = Http(post_status=202)  # after confirmation a 202 counts as accepted
         self.go(site(PAGES + [H + "/n/"]), h, now=1000 + 2 * I.RETRY_PENDING + 1)
-        self.assertIn(H + "/n/", I.load(self.state, "synthfide.com")["sent"])
+        self.assertIn(H + "/n/", I.load(self.state, "synthfide.com", KEY, 10**10)["sent"])
 
     def test_a_refusal_records_nothing_so_the_next_run_retries(self):
         for code in (400, 403, 422, 429, 0):
@@ -133,7 +138,7 @@ class IndexNow(unittest.TestCase):
             self.assertFalse(os.path.exists(self.state))
         http = Http()
         self.go(site(PAGES), http)
-        self.assertEqual(len(http.sent()), len(PAGES))
+        self.assertEqual(len(http.sent()), len(PAGES) + 1)
 
     def test_pages_of_another_host_are_never_sent(self):
         http = Http()
@@ -141,12 +146,37 @@ class IndexNow(unittest.TestCase):
         self.assertTrue(all(u.startswith(H + "/") for u in http.sent()))
 
     def test_a_damaged_state_file_starts_over(self):
-        for bad in ("{not json", "[{}]", "[null]", '{"sent":[null,1,"https://evil.example/x"],"pending":"x","pending_at":"y","confirmed":"yes"}'):
+        for bad in ("{not json", "[{}]", "[null]", '{"sent":[null,1,"https://evil.example/x"],"pending":"x","pending_at":"y","confirmed":"yes"}',
+                    '{"sent":[],"pending":["https://synthfide.com/x/"],"pending_at":1e309,"key":"%s"}' % I.key_id(KEY),
+                    '{"sent":[],"pending":["https://synthfide.com/x/"],"pending_at":%d,"key":"%s"}' % (10**400, I.key_id(KEY))):
             open(self.state, "w").write(bad)
             http = Http()
             self.go(site(PAGES), http)
-            self.assertEqual(len(http.sent()), len(PAGES), bad)
+            self.assertTrue(http.posts, bad)  # never stuck: a time that cannot be real counts as long ago
             json.load(open(self.state))  # saved again, readable
+
+
+    def test_a_failed_retry_of_pending_pages_still_waits_a_day(self):
+        s = site(PAGES)
+        self.go(s, Http(post_status=202), now=1000)
+        self.go(s, Http(post_status=429), now=1000 + I.RETRY_PENDING)
+        h = Http()
+        self.go(s, h, now=1000 + I.RETRY_PENDING + 3600)
+        self.assertEqual(h.posts, [])
+        self.go(s, h, now=1000 + 2 * I.RETRY_PENDING)
+        self.assertEqual(len(h.posts), 1)
+
+    def test_a_new_key_must_be_confirmed_again(self):
+        s = site(PAGES)
+        self.go(s, Http(post_status=200), now=1000)  # key A confirmed
+        other = "f" * 32
+        h = Http(key_body=other, post_status=202)
+        self.go(site(PAGES + [H + "/n/"]), h, key=other, now=2000)
+        st = I.load(self.state, "synthfide.com", other, 3000)
+        self.assertFalse(st["confirmed"])
+        self.assertIn(H + "/n/", st["pending"])
+        self.assertNotIn(H + "/n/", st["sent"])
+        self.assertTrue(set(PAGES) <= st["sent"])  # pages sent under key A stay sent
 
 
 if __name__ == "__main__":

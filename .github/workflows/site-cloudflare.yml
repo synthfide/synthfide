@@ -157,11 +157,14 @@ jobs:
         # the key is derived from the Cloudflare token (never stored in the repository) and served at the site root,
         # where search engines check it; without the token (a fork's pull request) there is no key and no file
         if: steps.fresh.outputs.stale != 'true'
+        continue-on-error: true  # without the file and the key, the announce step sends nothing
         run: |
           [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "no deploy token: no IndexNow key"; exit 0; }
           key=$(printf 'synthfide-indexnow-v1' | openssl dgst -sha256 -hmac "$CLOUDFLARE_API_TOKEN" -r | cut -c1-32)
+          echo "::add-mask::$key"
+          [[ "$key" =~ ^[0-9a-f]{32}$ ]] || { echo "could not derive an IndexNow key"; exit 0; }
           printf '%s' "$key" > "_site/$key.txt"
-          echo "INDEXNOW_KEY=$key" >> "$GITHUB_ENV"
+          echo "INDEXNOW_KEY=$key" >> "$GITHUB_ENV""
       - name: Split into Workers
         if: steps.fresh.outputs.stale != 'true'
         run: |
