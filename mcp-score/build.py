@@ -13,6 +13,7 @@ from datetime import datetime, timezone
 import score as S
 import card as CARD
 import history as H
+import changes as CH
 import badge as B
 from tools_nav import TOOLS  # noqa: E402
 import claims as C
@@ -56,7 +57,7 @@ def ver(served):
     src = _SERVED.get(served)
     try:
         with open(os.path.join(_REPO, src), "rb") as f:
-            data = f.read()
+            data = f.read().replace(b"\r\n", b"\n")  # match the published files on Windows checkouts
         if served == "mcp/mcp.js":  # the published script starts with the rule labels: fingerprint what is served
             data = js_labels().encode("utf-8") + data
         return served + "?v=" + hashlib.sha256(data).hexdigest()[:10]
@@ -308,6 +309,7 @@ def server_page(r, root):
     <div class="hrest">
       <p class="sub">{escape(r["description"] or "")}</p>
       <p class="links">{"".join(links)}</p>{found}
+      {changes_html(r.get("changes"))}
       {group_summary(r)}
     </div>
     <div class="checkcol" id="checks"></div><div class="lower">{review_card(name)}{BI.card_html(r.get("before_install"), T, escape)}{O.card_html(r.get("usage_30d"), T, escape)}{history_html(r)}</div>
@@ -331,6 +333,34 @@ def server_page(r, root):
     desc = one_line(r, "en")
     head = f'<link rel="alternate" type="application/json" href="{root}mcp/api/{escape(name)}.json">'
     return page(f"{title} · MCP Transparency Score · Synthfide", desc, body, root, url, (r.get("card") or {}).get("en"), head=head)
+
+
+def changes_html(rows):
+    if not rows:
+        return ""
+
+    def value(v):
+        if v is None:
+            return T("Not listed", "未声明")
+        if isinstance(v, bool):
+            return T("Yes", "是") if v else T("No", "否")
+        return "<code>" + escape(", ".join(v) if isinstance(v, list) else v) + "</code>"
+
+    items = []
+    for e in rows:
+        label = T(*CH.FIELDS[e["field"]])
+        if e.get("via"):
+            label += " " + value(e["via"])
+        if e.get("server_text"):
+            label += " " + value(e["server_text"]["tool"])
+        if e["field"] == "tools":
+            change = T("Added", "新增") if e["to"] else T("Removed", "移除")
+        else:
+            change = f'{value(e["from"])} → {value(e["to"])}'
+        items.append(f'<li><time>{escape(e["date"])}</time> {label} · {change}</li>')
+    n = len(rows)
+    title = T(f"{n} change{'s' if n != 1 else ''} in the last 30 days", f"最近 30 天有 {n} 项变化")
+    return f'<details class="card hist" open><summary>{title}</summary><ul>{"".join(items)}</ul></details>'
 
 
 def _event(e):
@@ -777,12 +807,15 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         tools = TL.load_state(tools_path, TL.now_ts()) if tools_path else None
     except (TL.BadState, FileNotFoundError):
         tools = None
+    changes = H.recent_changes(history_dir) if history_dir else {}
     results = []
     for e in reg:
         n = e["server"]["name"]
-        if only_scanned and n not in sig:
+        rows = CH.visible(changes.get(n, []), e, tools) if not SRC.listing(e) else []
+        if only_scanned and n not in sig and not rows:
             continue
         r = S.evaluate(e, sig.get(n))
+        r["changes"] = rows
         r["before_install"] = BI.facts(e, sig.get(n), osv, tools)  # beside the score, never part of it
         r["fixes"] = FX.fixes(e, sig.get(n), r)  # ready-made files for the checks not met yet; suggestions only
         if r["fixes"]:

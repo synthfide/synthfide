@@ -132,6 +132,28 @@ function ownerNote(c: ScoreClient, k: Check, l: Lang): string | undefined {
   return l === "zh" ? `这个服务器在 Synthfide 上的公开页面：${page}。所有者可以在这里认领：${page}#claim` : `This server's public page on Synthfide: ${page}. Its owner can claim it there: ${page}#claim`;
 }
 
+function changeNote(rows: { field: string }[], l: Lang): string {
+  const zh = l === "zh", n = rows.length;
+  const topics = new Set(rows.map(({ field }) => {
+    switch (field) {
+      case "npm": return zh ? "npm 包名" : "npm package names";
+      case "pypi": return zh ? "PyPI 包名" : "PyPI package names";
+      case "oci": return zh ? "镜像名" : "container image names";
+      case "remotes": return zh ? "远程地址" : "remote addresses";
+      case "transport": return zh ? "连接方式" : "connection methods";
+      case "repository": return zh ? "仓库地址" : "repository address";
+      case "owner": return zh ? "仓库所有者" : "repository owner";
+      case "namespace": return zh ? "Registry 发布方" : "Registry publisher";
+      case "tools": return zh ? "工具清单" : "listed tools";
+      case "readOnlyHint": return zh ? "只读标记" : "read-only flags";
+      case "destructiveHint": return zh ? "删除或覆盖标记" : "delete or overwrite flags";
+      default: return zh ? "登记信息" : "listing details";
+    }
+  }));
+  return zh ? `最近 30 天有 ${n} 项变化，涉及${[...topics].join("、")}。`
+    : `${n} change${n === 1 ? "" : "s"} in the last 30 days involving ${[...topics].join(", ")}.`;
+}
+
 /** The one-call answer an agent needs before installing: status, score, the main gaps and one sentence. */
 export function checkResult(c: ScoreClient, k: Check, l: Lang) {
   const zh = l === "zh", r = k.report, f = k.facts, i = zh ? 1 : 0;
@@ -160,11 +182,14 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
   if (f?.registry_status && f.registry_status !== "active") line += zh ? ` Registry 状态：${f.registry_status}。` : ` Registry status: ${f.registry_status}.`;
   const v = verdict(k, l);
   line = `${v.text} ${line}`; // the plain answer first, so an agent that passes on the summary passes on the answer
+  const changes = r?.changes?.length ? r.changes : undefined;
+  if (changes) line += "\n" + changeNote(changes, l);
   const out = {
     status, verdict: v.text, verdict_level: v.level, query: k.query, matched_by: k.matched_by, name, title: f?.title || r?.title || undefined, description: f?.description || undefined,
     registry_status: f?.registry_status, score: r?.score ?? null, tier: r?.tier ?? null, passed: r?.passed, total: r?.total, coverage: r?.coverage,
-    weekly_change: r?.weekly_change ?? null, checked_at: r?.checked_at, concerns, ...pendingOf(r), usage_30d: r ? r.usage_30d ?? null : undefined,
+    weekly_change: r?.weekly_change ?? null, checked_at: r?.checked_at ?? undefined, concerns, ...pendingOf(r), usage_30d: r ? r.usage_30d ?? null : undefined,
     before_install: r?.before_install?.length ? inLanguage(r.before_install, l) : undefined,
+    changes,
     summary: line, page: f?.scored ? c.page(f.name) : undefined, card: r ? c.cardUrl(r.card?.[l]) : undefined,
     candidates: k.candidates.length ? k.candidates.map((x) => candidate(c, x)) : undefined, note: LIMIT_NOTE[l],
     for_the_server_owner: ownerNote(c, k, l),
@@ -257,6 +282,7 @@ export async function locateTarget(c: ScoreClient, q: string, opts: { oneWord?: 
   return { status: hits.length ? "ambiguous" : "not_found", limited: true, partial: hits.length > 0, query: q, candidates: hits.map((h) => fact(h.name, h.title ?? "", h.score ?? null)) };
 }
 
+const changeValue = z.union([z.string(), z.array(z.string()), z.boolean(), z.null()]);
 const CHECK_OUT = {
   status: z.enum(["scored", "insufficient_evidence", "unscored", "ambiguous", "not_found"]),
   verdict: z.string(), verdict_level: z.enum(["go", "ok", "look", "stop", "wait", "pick", "none"]),
@@ -269,6 +295,8 @@ const CHECK_OUT = {
   pending_checks: z.array(z.string()).optional(), pending_note: z.object({ en: z.string(), zh: z.string() }).optional(),
   usage_30d: z.record(z.string(), z.unknown()).nullable().optional(),
   before_install: z.array(z.record(z.string(), z.unknown())).optional(),
+  changes: z.array(z.object({ date: z.string(), field: z.string(), from: changeValue, to: changeValue,
+    via: z.string().optional(), server_text: z.object({ tool: z.string() }).optional() })).optional(),
   report: z.object({ ticket: z.string(), expires_in: z.number(), tool: z.string(), how: z.string() }).optional(),
   for_the_server_owner: z.string().optional(),
 };
