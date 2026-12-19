@@ -23,6 +23,7 @@ html[data-lang="zh-CN"] .mhero h1{max-width:none}
 .rules th,.rules td{text-align:left;padding:10px 16px;border-bottom:1px solid var(--line)}
 .rules th{font:500 12px 'Geist Mono',monospace;text-transform:uppercase;letter-spacing:.06em;color:var(--b1)}
 .rules td:last-child{text-align:right;font-weight:600}
+.rules th:last-child{text-align:right}.rules th.c{text-align:center}.rules th.ev{text-align:left}
 .fine{margin:22px 0 0 18px;color:var(--mute);font-size:14.5px;display:grid;gap:6px}
 .codeblk{background:#0B1A3A;color:#DBEAFE;border-radius:16px;padding:20px 22px;font:14px/1.6 'Geist Mono',monospace;max-width:640px;margin-top:8px;white-space:pre-wrap}
 #claim .lead,#how .lead{color:var(--mute);font-size:17px;max-width:60ch;margin:-28px 0 18px}
@@ -245,7 +246,7 @@ aside .sharebtn{color:var(--ink)}
 .ehero h1{margin:0}
 .elig{margin:20px 0;background:#FFF8E6;border:1px solid #F2DC9A;border-radius:12px;padding:12px 16px;color:#6B4A00;font-size:14.5px}
 .elist td.eno{font:600 15px 'Geist Mono',monospace;color:#9A6A00;width:72px;text-align:left!important}
-.elist td:last-child{text-align:left;font-weight:400}
+.elist td:last-child,.elist th:last-child{text-align:left}.elist td:last-child{font-weight:400}
 @media(max-width:640px){.ehero{gap:14px}.emedal{width:60px;height:60px;font-size:28px}}
 .nf{max-width:720px;padding:12vh 0 48px}.nf .search{margin:22px 0}
 /* report: one medal per tier with its count and share */
