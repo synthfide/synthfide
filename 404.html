@@ -129,8 +129,87 @@
     return e
   }
 
-  // Generated from mcp-server/src/credentials.js by mcp-score/site_search.py.
+  // Generated from mcp-server/src/normalize.js and credentials.js by mcp-score/site_search.py.
   /*credentials:start*/
+/** Only space, tab, CR and LF are trimmed, as in lookup.py (String.trim() also removes U+FEFF and others; str.strip() does not).
+ * @param {string} s */
+const trimWs = (s) => s.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "");
+const NPM_NAME = /^(?:@[a-z0-9._~!'()*-]+\/[a-z0-9_~-]|[a-z0-9~])[a-z0-9._~-]*$/; // npm's own rules for a package name
+const NPM_ALIAS = /@npm:/i;
+const NPM_ARCHIVE = /\.(?:tgz|tar\.gz|tar)$/i;
+const NPM_VERSION = /^(?:@[a-z0-9._^~<>=*+-]*)?$/; // a version, range or tag; not a URL, path or git spec
+const PYPI_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/; // PEP 508 project name
+const OCI_NAME = /^[a-z0-9][a-z0-9._-]*(?::[0-9]+)?(?:\/[a-z0-9][a-z0-9._-]*)*$/; // registry host[:port] and path, after tag and digest are removed
+const URL_RE = /^(?:([a-z][a-z0-9+.-]*):\/\/)?(?:[^@/?#\s]*@)?([a-z0-9.-]+)(?::([0-9]{1,5}))?(\/[^?#\s]*)?(?:[?#]\S*)?$/i;
+const PATH_OK = /^[A-Za-z0-9\-._~/%!$&'()*+,;=:@]*$/;
+const DOT_SEG = /\/(?:\.|%2e){1,2}(?:\/|$)/i; // /./ and /../ change which path a URL means: such URLs are not read
+
+/** [scheme, host, port, path] for an ASCII http(s) URL, with or without the scheme. No URL library, so lookup.py gives the same answer.
+ * @param {string} raw @returns {[string, string, string, string] | undefined} */
+function splitUrl(raw) {
+  const s = trimWs(raw);
+  if (!/^[\x20-\x7e]*$/.test(s) || s.includes("\\")) return undefined; // printable ASCII only, as in lookup.py; // a backslash is a path separator to browsers: http://evil.test\@github.com is evil.test
+  const m = URL_RE.exec(s);
+  if (!m) return undefined;
+  const scheme = (m[1] || "https").toLowerCase(), host = m[2].toLowerCase(), port = m[3] || "", path = m[4] || "";
+  if ((scheme !== "http" && scheme !== "https") || !host.includes(".") || host.startsWith(".") || host.endsWith(".") || host.includes("..") || !PATH_OK.test(path) || DOT_SEG.test(path)) return undefined;
+  return [scheme, host, port, path];
+}
+
+/** Canonical key for one kind of identifier, or undefined.
+ * @param {"name"|"npm"|"pypi"|"oci"|"gh"|"url"|"host"} kind
+ * @param {string | null | undefined} raw */
+function norm(kind, raw) {
+  let s = trimWs(raw ?? "");
+  if (!s) return undefined;
+  switch (kind) {
+    case "name": return "name:" + s.toLowerCase();
+    case "npm": { // not \s: see lookup.py
+      if (NPM_ALIAS.test(s)) return undefined;
+      const m = /^(@[^/@ \t\r\n]+\/[^@ \t\r\n]+|[^@ \t\r\n/][^@ \t\r\n]*)(@.*)?$/s.exec(s.toLowerCase());
+      // npm treats an unscoped archive name or an archive after @ as a local file.
+      if (m && ((!m[1].startsWith("@") && NPM_ARCHIVE.test(m[1])) || NPM_ARCHIVE.test(m[2] ?? ""))) return undefined;
+      return m && NPM_NAME.test(m[1]) && NPM_VERSION.test(m[2] ?? "") ? "npm:" + m[1] : undefined; // a URL, path or git spec (also after @) is not a registry package
+    }
+    case "pypi": {
+      const name = s.split(/[=<>!~[ ;@]/, 1)[0], rest = s.slice(name.length);
+      if (!PYPI_NAME.test(name) || rest.includes("@") || rest.includes("://")) return undefined; // name @ URL installs from that URL, not from PyPI
+      return "pypi:" + name.replace(/[-_.]+/g, "-").toLowerCase();
+    }
+    case "oci": {
+      s = s.toLowerCase().split("@", 1)[0];
+      const last = s.slice(s.lastIndexOf("/") + 1);
+      if (last.includes(":")) s = s.slice(0, s.length - last.length) + last.split(":", 1)[0];
+      for (const p of ["docker.io/library/", "docker.io/", "index.docker.io/library/", "index.docker.io/"]) if (s.startsWith(p)) {
+        const rest = s.slice(p.length), first = rest.split("/", 1)[0];
+        if (!(rest.includes("/") && (first.includes(".") || first.includes(":") || first === "localhost"))) s = rest; // docker.io/ghcr.io/x is on Docker Hub, not ghcr.io
+        break;
+      }
+      return OCI_NAME.test(s) ? "oci:" + s : undefined;
+    }
+    case "gh": {
+      const low = s.toLowerCase();
+      let m = /^(?:ssh:\/\/)?git@github\.com[:/]([a-z0-9][a-z0-9-]*)\/([a-z0-9._-]+?)(?:\.git)?\/?$/s.exec(low);
+      if (!m) {
+        const u = splitUrl(s);
+        if (u && (u[1] === "github.com" || u[1] === "www.github.com") && !u[2]) // github.com:8443 is not GitHub
+           m = /^\/([a-z0-9][a-z0-9-]*)\/([a-z0-9._-]+?)(?:\.git)?(?:\/.*)?$/s.exec(u[3].toLowerCase());
+        else if (!u || !s.includes("://")) m = /^([a-z0-9][a-z0-9-]*)\/([a-z0-9._-]+)$/.exec(low);
+      }
+      return m ? `gh:${m[1]}/${m[2]}` : undefined;
+    }
+    case "url": case "host": {
+      const u = splitUrl(s);
+      if (!u) return undefined;
+      const [scheme, host, port, path] = u;
+      if (kind === "host") return "host:" + (host.startsWith("www.") ? host.slice(4) : host);
+      const def = scheme === "https" ? "443" : "80";
+      return `url:${scheme === "https" ? "" : scheme + "://"}${host}${port && port !== def ? ":" + port : ""}${path.replace(/\/+$/, "")}`;
+    }
+  }
+}
+
+
 const PEM = /-----BEGIN [A-Z ]*PRIVATE KEY-----[^]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
 const URL_CREDENTIALS = /((?:\w+:)?\/\/)[^\s/]*@/g;
 const EXPLICIT = [
@@ -161,33 +240,9 @@ const OTHER_LINES = [
   /\b(?:my|our)\s+(?:password|passcode|passphrase|pin)\s+(?:is|was)\s+(?!(?:not|never|no|rejected|refused|wrong|incorrect|invalid|correct|right|ok|fine|expired|reset|changed|lost|forgotten|missing|empty|blank|too|being|still|accepted|saved|stored|shown|visible|hidden|required|the|a|an|in|on|at|from|for|set|sent)\b)\S/i,
   /\b(?:mysql|mariadb|mongo\w*|psql|redis-cli)\b.*\s-(?:p\S|a\s+\S)/i,                                 // mysql -pX, redis-cli -a X
 ];
-const USER_PASSWORD = /(?:^|\s)(?:-u|--user)[\s=]*[^\s:]+:\S/;
+const USER_OPTION = /(?:^|[\s"'\\\x60;|&,:(])(?:-u|--user(?=[\s="'\\\x60]|$))/;
 const CONTAINER_FLAGS = "-i -t -it -ti -d --rm --init --interactive --tty --detach".split(" ");
 const CONTAINER_VALUES = "-e --env --env-file -v --volume -p --publish --name --network --net -w --workdir -u --user --pull --platform -m --memory --cpus --restart -l --label --add-host".split(" ");
-
-// Keep adjacent quoted and unquoted fragments in one argument, including --option="value".
-function shellWords(line) {
-  const words = [];
-  let word = "", quote = "", started = false;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    if (!quote && /[ \t\n]/.test(c)) {
-      if (started) words.push(word);
-      word = ""; started = false;
-      continue;
-    }
-    started = true;
-    if (c === "\\" && quote !== "'") {
-      if (++i === line.length) return { words: [...words, word], complete: false };
-      if (quote === '"' && !/["\\$\x60\n]/.test(line[i])) word += "\\";
-      word += line[i];
-    } else if (c === quote) quote = "";
-    else if (!quote && (c === '"' || c === "'")) quote = c;
-    else word += c;
-  }
-  if (started) words.push(word);
-  return { words, complete: !quote };
-}
 
 // validate-npm-package-name (validForNewPackages), for registry names without a version.
 const RESERVED_NAMES = new Set([
@@ -197,10 +252,8 @@ const RESERVED_NAMES = new Set([
   "string_decoder", "sys", "timers", "tls", "trace_events", "tty", "url", "util", "v8", "vm", "wasi", "worker_threads", "zlib",
 ]);
 function npmPackage(spec) {
-  const match = /^((?:@[a-z0-9._~!'()*-]+\/[a-z0-9_-]|[a-z0-9])[a-z0-9._-]*)(?:@([\w.^~-]+))?$/.exec(spec);
-  if (!match || match[1].length > 214 || RESERVED_NAMES.has(match[1])) return false;
-  const archive = /\.(?:tgz|tar\.gz|tar)$/i;
-  return (spec.startsWith("@") || !archive.test(match[1])) && !archive.test(match[2] || "");
+  const match = /^((?:@[a-z0-9._~-]+\/[a-z0-9_-]|[a-z0-9])[a-z0-9._-]*)(?:@[\w.~-]+)?$/.exec(spec);
+  return match && match[1].length <= 214 && !RESERVED_NAMES.has(match[1]) && norm("npm", spec);
 }
 
 const INSTALLERS = new Set([
@@ -210,14 +263,12 @@ const INSTALLERS = new Set([
 
 // Keep argument positions until the whole command has been validated. Only the selected
 // package/image and the runtime's own user values can skip the generic heuristics.
-function installCommand(line, words, complete) {
+function installCommand(words) {
   let cmd = "", start = 0;
   while (start < 3 && start < words.length && !INSTALLERS.has(cmd)) {
-    if (/\s/.test(words[start])) return null;
     cmd += (start ? " " : "") + words[start++].toLowerCase();
   }
-  if (!INSTALLERS.has(cmd) || (complete && start === words.length)) return null;
-  if (!complete || /[^\x20-\x7e\t]|[$\x60;|&<>(){}*?!\[\]#]/.test(line)) return { target: "" };
+  if (!INSTALLERS.has(cmd) || start === words.length) return null;
   const docker = /^(docker|podman)/.test(cmd), python = /^(uv|pip)/.test(cmd);
   let flags, values = [], selector;
   if (docker) {
@@ -235,7 +286,7 @@ function installCommand(line, words, complete) {
   } else {
     flags = ["-y", "--yes", "-q", "--quiet"]; selector = "--package";
   }
-  const exempt = new Set();
+  const users = new Set();
   let positional = -1, explicit = -1, spec = "", end = false;
   for (let i = start; i < words.length; i++) {
     const t = words[i];
@@ -255,7 +306,8 @@ function installCommand(line, words, complete) {
         if (explicit >= 0 || positional >= 0) return { target: "" };
         explicit = i; spec = value;
       } else if (docker && (key === "-u" || key === "--user") && /^\w[\w.-]*(?::\w[\w.-]*)?$/.test(value)) {
-        exempt.add(i);
+        users.add(i);
+        if (eq < 0) users.add(i - 1);
       }
       continue;
     }
@@ -265,20 +317,26 @@ function installCommand(line, words, complete) {
     if (explicit < 0) spec = t;
     if (docker) break;
   }
-  const valid = docker ? /^[\w][\w.-]*(?:\/[\w.-]+)*(?::[\w.-]+)?$/.test(spec)
-    : python ? /^[\w][\w.-]*(?:==[\w.+-]+)?$/.test(spec) : npmPackage(spec);
-  if (!valid) return { target: "" };
-  if (!python) exempt.add(explicit >= 0 ? explicit : positional);
+  const key = docker ? /^[\w][\w.-]*(?:\/[\w.-]+)*(?::[\w.-]+)?$/.test(spec) && norm("oci", spec)
+    : python ? /^[\w][\w.-]*(?:==[\w.+-]+)?$/.test(spec) && norm("pypi", spec) : npmPackage(spec);
+  if (!key) return { target: "" };
   const launcher = docker ? "docker run " : cmd === "pipx run" && explicit >= 0 ? "pipx run " : python ? "uvx " : "npx ";
-  return { target: launcher + (explicit >= 0 ? selector + "=" + spec : spec), exempt };
+  const target = launcher + (explicit >= 0 ? selector + "=" + spec : spec);
+  return { target, key, users, at: explicit >= 0 ? explicit : positional };
 }
 
+const SINGLE_URL = /^(?:https?:\/\/|ssh:\/\/git@github\.com\/)\S*$/i;
 function parseInput(line) {
-  const { words, complete } = shellWords(line);
-  const command = installCommand(line, words, complete);
-  const joined = words.join(" ");
-  const ordinary = command?.exempt ? words.map((w, i) => command.exempt.has(i) ? "…" : w).join(" ") : joined;
-  return { line, joined, ordinary, target: command?.target ?? null };
+  line = line.trim();
+  if (SINGLE_URL.test(line)) return { line, ordinary: line, target: null };
+  const words = line.split(/ +/);
+  if (words.some(w => !/^[A-Za-z0-9@/._:=+~-]+$/.test(w) || /^[a-z]:\//i.test(w)))
+    return { line, dirty: true, target: "" };
+  const command = installCommand(words);
+  const ordinary = command?.key
+    ? words.filter((_, i) => i !== command.at && !command.users.has(i)).join(" ")
+    : line;
+  return { line, ordinary, target: command?.target ?? null, key: command?.key };
 }
 
 const decode1 = (line) => line.replace(/%([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
@@ -287,14 +345,26 @@ function markedLine(v) {
   return KEY_LINE.test(v) || SCHEME_LINE.test(v) || OTHER_LINES.some(re => re.test(v));
 }
 
+// A user option is sensitive regardless of where its value ends. Only the
+// runtime's own options before a validated image can be omitted from this scan.
 function userPassword(input) {
-  return USER_PASSWORD.test(input.ordinary) || (!input.target && USER_PASSWORD.test(input.line));
+  if (!input.dirty) return USER_OPTION.test(input.ordinary);
+  const v = input.line.replace(/["'\\]/g, "");
+  if (!USER_OPTION.test(input.line) && !USER_OPTION.test(v)) return false;
+  // This check only chooses the message for quoted container options. The input stays blocked.
+  if (!/^(docker|podman) +(?:container +)?run /i.test(v)) return true;
+  const words = input.line.replace(/\\ /g, "_").replace(/(["'])([^\s"']+)\1/g, "$2").split(/ +/);
+  const users = installCommand(words)?.users;
+  return !users?.size || words.some((w, i) => !users.has(i) && USER_OPTION.test(w.replace(/["'\\]/g, "")));
 }
 
 function credentialLine(line) {
   const check = (v) => {
+    const plain = v.replace(/["'\\]/g, "");
+    if (markedLine(v) || markedLine(plain)) return true;
+    if (!USER_OPTION.test(v) && !USER_OPTION.test(plain)) return false;
     const input = parseInput(v);
-    return markedLine(v) || markedLine(input.joined) || userPassword(input);
+    return input.dirty || USER_OPTION.test(input.ordinary) || explicitCredential(v);
   };
   return check(line) || (line.includes("%") && check(decoded(line)));
 }
@@ -314,22 +384,24 @@ function explicitCredential(v) {
     || /(?:^|\s|["'])[a-z_]\w*=(?!=)|\/(?:tokens?|keys?|secrets?|auth|password)\/|(?:^|\s)-H\s*["']?\S+:/i.test(v);
 }
 
-function lookupCredential(input) {
-  const { line, joined, ordinary } = input;
-  if (userPassword(input) || explicitCredential(line) || (line !== joined && explicitCredential(joined))) return true;
+function lookupCredential(input, checkLength) {
+  const { line, ordinary, dirty } = input;
+  if (explicitCredential(line) || userPassword(input)) return true;
+  if (dirty || !checkLength) return explicitCredential(line.replace(/["'\\]/g, ""));
   // Bare scoped names and public GitHub addresses still have separate path components.
   const parts = line.startsWith("@") && npmPackage(line) ? line.replace("/", " ") :
-    ordinary.replace(/^((?:(?:https?:\/\/)?(?:www\.)?github\.com(?::443)?\/|(?:ssh:\/\/)?git@github\.com[:/])[\w-]+\/)/i,
-      prefix => prefix.replace(/\//g, " "));
+    norm("gh", line) ? ordinary.replace(/^((?:(?:https?:\/\/)?(?:www\.)?github\.com(?::443)?\/|(?:ssh:\/\/)?git@github\.com[:/])[\w-]+\/)/i,
+      prefix => prefix.replace(/\//g, " ")) : ordinary;
   return parts.search(OPAQUE) >= 0;
 }
 
 function sensitiveInput(input) {
+  const check = candidate => lookupCredential(candidate, !input.dirty);
   const v = credentialText(input.line);
-  if (lookupCredential(input) || (v !== input.line && lookupCredential(parseInput(v)))) return true;
+  if (check(input) || (v !== input.line && check(parseInput(v)))) return true;
   if (!v.includes("%")) return false;
-  if (lookupCredential(parseInput(decoded(v)))) return true;
-  try { return lookupCredential(parseInput(credentialText(decodeURIComponent(v)))); } catch { return false; }
+  if (check(parseInput(decoded(v)))) return true;
+  try { return check(parseInput(credentialText(decodeURIComponent(v)))); } catch { return false; }
 }
 
 function sensitive(value) {
@@ -357,9 +429,9 @@ function sensitive(value) {
 
   function classify(v){
     if(v.length>4096)return {error:W.package};
-    if(/@npm:/i.test(v))return {error:W.package};
     var input=parseInput(v);
     if(sensitiveInput(input))return {error:W.secret};
+    if(input.dirty||NPM_ALIAS.test(v))return {error:W.package};
     if(githubSSH.test(v))v=v.slice(6);
     if(/^synthfide:/i.test(v))return /^synthfide:[0-9a-f]{16}$/i.test(v)?{agent:v.toLowerCase()}:{error:W.invalid};
     var cmd=input.target;
@@ -369,6 +441,8 @@ function sensitive(value) {
     if(gh){
       var repo='https://github.com/'+gh[1]+'/'+gh[2].replace(/\.git$/i,'');
       if(privateAddress(repo))return {error:W.secret};
+      var projectKey=norm("gh",gh[1]+"/"+gh[2].replace(/\.git$/i,''));
+      if(!projectKey||projectKey!==norm("gh",repo))return {error:W.github};
       var unclear=[gh[1],gh[2]].some(function(part){
         return (part.match(/[a-z0-9]{12,}/ig)||[]).some(function(run){return /\d/.test(run)})
       });
@@ -387,9 +461,13 @@ function sensitive(value) {
     var canBeCard=web&&/^https:\/\//i.test(v)&&(!web[2]||+web[2]===443)
       &&/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\.?$/i.test(web[1]);
     if(card)return canBeCard?{agent:v,card:true}:{error:W.invalid};
-    if(/^(?:@[\w.-]+\/[\w.-]+(?:@[\w.^~-]+)?|[\w.-]+(?:@|==)[\w.^~-]+|[\w.-]+\/[\w.-]+(?:[:@][\w.-]+)?|(?:mcp-|[\w-]+-mcp(?:-|$))[\w-]*)$/i.test(v))return {tool:v};
+    if(/^(?:@[\w.-]+\/[\w.-]+(?:@[\w.~-]+)?|[\w.-]+@[\w.~-]+|(?:mcp-|[\w-]+-mcp(?:-|$))[\w-]*)$/i.test(v))
+      return norm("npm",v)?{tool:v}:{error:W.package};
+    if(/^[\w.-]+==[\w.~-]+$/.test(v))return norm("pypi",v)?{tool:v}:{error:W.package};
+    if(/^[\w.-]+\/[\w.-]+(?:[:@][\w.-]+)?$/.test(v))return {tool:v};
     if(web){
       if(web[3]&&web[3]!=='/'){
+        if(!norm("url",v)||v.endsWith("'"))return {error:W.invalid};
         if(canBeCard&&!hasQuery)return {both:v};
         return {tool:v}
       }
@@ -606,6 +684,15 @@ function sensitive(value) {
   }
   q.addEventListener('compositionstart',function(){composing=true;hide()});
   q.addEventListener('compositionend',function(){composing=false;changed({})});
+  // Single-line inputs silently join lines. Keep the boundary as a tab so only outer whitespace trims away.
+  function singleLine(text){return text.replace(/\r\n?|\n/g,'\t')}
+  q.addEventListener('paste',function(e){
+    var text=e.clipboardData&&e.clipboardData.getData('text/plain');
+    if(!text||!/[\r\n]/.test(text))return;
+    e.preventDefault();
+    q.setRangeText(singleLine(text),q.selectionStart,q.selectionEnd,'end');
+    changed(e)
+  });
   q.addEventListener('input',changed);
   f.addEventListener('submit',function(e){
     e.preventDefault();
@@ -620,7 +707,7 @@ function sensitive(value) {
   });
   // A link can prefill the box. Only user interaction starts loading lists.
   var pre=new URLSearchParams(location.search).get('q');
-  if(pre&&(!legacy||!q.value)){q.value=pre.slice(0,4097);examples.hidden=true;message(W.enter)}
+  if(pre&&(!legacy||!q.value)){q.value=singleLine(pre.slice(0,4097));examples.hidden=true;message(classify(q.value.trim()).error||W.enter)}
   if(legacy&&q.value)search(false);
   // Transfer a public query once, within this tab. Never store pasted command options or URL parameters.
   var stateKey='sf-home-query';
@@ -668,6 +755,6 @@ function sensitive(value) {
 </main>
 <footer class="mfoot"><p class="tools"><a href="/mcp/"><span lang="en">MCP scores</span><span lang="zh-CN">MCP透明分</span></a> · <a href="/agents/"><span lang="en">Check an agent</span><span lang="zh-CN">调查智能体</span></a> · <a href="/mcp/use/"><span lang="en">Let your AI check</span><span lang="zh-CN">让AI去查</span></a> · <a href="/mcp/report/"><span lang="en">Ecosystem report</span><span lang="zh-CN">生态报告</span></a> · <a href="/mcp/early/"><span lang="en">Early Claim</span><span lang="zh-CN">早期认领</span></a> · <a href="/mcp/improved/"><span lang="en">Most improved this week</span><span lang="zh-CN">本周进步榜</span></a> · <a href="/agents/verify/"><span lang="en">Show an agent is yours</span><span lang="zh-CN">证明智能体是你的</span></a></p><span lang="en">Based on publicly verifiable project information from the official MCP Registry, GitHub, npm, PyPI and GHCR. Servers outside the Registry are discovered via mcp.so, the Docker MCP Registry and awesome-mcp-servers. This score is not a security audit, endorsement or guarantee of reliability.</span><span lang="zh-CN">依据官方 MCP Registry、GitHub、npm、PyPI、GHCR 上可公开核验的项目信息。官方 Registry 之外的服务器发现自 mcp.so、Docker MCP Registry 和 awesome-mcp-servers。本分数不是安全审计、背书或可靠性保证。</span> · <a href="/mcp/#how"><span lang="en">Rules</span><span lang="zh-CN">规则</span> v1.1</a> · <a href="/privacy/"><span lang="en">Privacy</span><span lang="zh-CN">隐私</span></a> · <button type="button" class="fblink" data-fb-open><span lang="en">Feedback</span><span lang="zh-CN">反馈</span></button></footer>
 </div>
-<script src="/mcp/mcp.js?v=e7037b0494"></script>
+<script src="/mcp/mcp.js?v=dab64a7031"></script>
 </body>
 </html>

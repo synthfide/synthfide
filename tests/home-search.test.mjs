@@ -3,6 +3,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {execFileSync} from "node:child_process";
+import {parseTarget} from "../mcp-server/src/lookup.ts";
 import {credentialLine,credentialText,sensitive} from "../mcp-server/src/credentials.js";
 
 const bundle=execFileSync(process.env.PYTHON||(process.platform==="win32"?"python":"python3"),
@@ -322,11 +323,11 @@ test("www and bare agent hosts each open only their own exact profile",async()=>
 const publicQueries=[
   ["npx -y @modelcontextprotocol/server-filesystem /tmp","npx @modelcontextprotocol/server-filesystem"],
   ["npx @playwright/mcp","npx @playwright/mcp"],
-  ['npx "--package=@modelcontextprotocol/server-brave-search" -- mcp-server-brave-search',"npx --package=@modelcontextprotocol/server-brave-search"],
+  ["npx --package=@modelcontextprotocol/server-brave-search -- mcp-server-brave-search","npx --package=@modelcontextprotocol/server-brave-search"],
   ["npx @modelcontextprotocol/_server-brave-search","npx @modelcontextprotocol/_server-brave-search"],
-  ["npx '--package=@modelcontextprotocol/_server-brave-search@latest' -- app","npx --package=@modelcontextprotocol/_server-brave-search@latest"],
-  ['npx --package="@modelcontextprotocol/server-brave-search" -- app',"npx --package=@modelcontextprotocol/server-brave-search"],
-  ["npx '-p' '@modelcontextprotocol/_server-brave-search' -- app","npx --package=@modelcontextprotocol/_server-brave-search"],
+  ["npx --package=@modelcontextprotocol/_server-brave-search@latest -- app","npx --package=@modelcontextprotocol/_server-brave-search@latest"],
+  ["npx --package=@modelcontextprotocol/server-brave-search -- app","npx --package=@modelcontextprotocol/server-brave-search"],
+  ["npx -p @modelcontextprotocol/_server-brave-search -- app","npx --package=@modelcontextprotocol/_server-brave-search"],
   ["npx public-server-with-a-long-descriptive-package-name","npx public-server-with-a-long-descriptive-package-name"],
   ["npx @org/"+"x".repeat(50),"npx @org/"+"x".repeat(50)],
   ["npx @s/"+"a".repeat(211)+"@latest","npx @s/"+"a".repeat(211)+"@latest"],
@@ -335,12 +336,12 @@ const publicQueries=[
   ["pip install -U mcp-server-git","uvx mcp-server-git"],
   ["npm install -g synthfide-mcp","npx synthfide-mcp"],
   ["docker run --user 1000:1000 org/img","docker run org/img"],
-  ['docker run "--rm" --user 1000:1000 org/img',"docker run org/img"],
-  ['podman run "--rm" -u name:group org/img',"docker run org/img"],
-  ["docker run '--rm' --user=1000:1000 org/img","docker run org/img"],
-  ["podman run -e 'LANG' '--rm' '--user=name:group' org/img","docker run org/img"],
-  ['docker container run "-e" LANG --user="1000:1000" "org/img"',"docker run org/img"],
-  ["podman run --name my\\ container '-u' 'name:group' org/img","docker run org/img"],
+  ["docker run --rm --user 1000:1000 org/img","docker run org/img"],
+  ["podman run --rm -u name:group org/img","docker run org/img"],
+  ["docker run --rm --user=1000:1000 org/img","docker run org/img"],
+  ["podman run -e LANG --rm --user=name:group org/img","docker run org/img"],
+  ["docker container run -e LANG --user=1000:1000 org/img","docker run org/img"],
+  ["podman run --name my-container -u name:group org/img","docker run org/img"],
   ["docker run -u "+"u".repeat(45)+":staff org/container-with-a-long-descriptive-image-name","docker run org/container-with-a-long-descriptive-image-name"],
   ["docker run -i --rm ghcr.io/github/github-mcp-server","docker run ghcr.io/github/github-mcp-server"],
   ["https://github.com/modelcontextprotocol/servers","https://github.com/modelcontextprotocol/servers"],
@@ -353,7 +354,7 @@ const publicQueries=[
   ["docker run -u 1000:1000 org/img","docker run org/img"],
   ["docker run --user=name:group org/img","docker run org/img"],
   ["docker run -p 80:80 --user name:group org/img","docker run org/img"],
-  ["podman run --user 'name:group' org/img","docker run org/img"],
+  ["podman run --user name:group org/img","docker run org/img"],
   ["podman run -u name:group org/img","docker run org/img"],
   ["podman container run --rm --user 1000:1000 org/img","docker run org/img"],
 ];
@@ -488,7 +489,7 @@ test("public card paths in the shared ID vectors keep their original spelling",a
 
 test("npx discards runtime paths but keeps installer source and package checks",async()=>{
   const pkg="@modelcontextprotocol/server-filesystem";
-  for(const args of ["/tmp","/tmp '/my files'","-- /private","-- --folder /tmp"]){
+  for(const args of ["/tmp","-- /private","-- --folder /tmp"]){
     const h=home();await h.type("npx -y "+pkg+" "+args,true);h.link.emit("click");
     assert.deepEqual(h.calls.map(([,init])=>JSON.parse(init.body).target),["npx "+pkg],args);
     assert.equal(JSON.parse(h.saved[0]).value,"npx "+pkg);
@@ -572,13 +573,70 @@ async function blocked(value,en,zh){
   assert.deepEqual(next.calls,[],value);
 }
 
+const packageHint=["Paste just the package name or a public link.","请只粘贴包名或公开链接。"];
+const credentialHint=["Remove any passwords, keys or tokens before checking. Your input stayed in this browser.",
+  "请先删掉密码、密钥或令牌再查。输入内容未发出。"];
+
+for(const value of [
+  'npx "--package=@modelcontextprotocol/server-brave-search" -- mcp-server-brave-search',
+  "npx '--package=@modelcontextprotocol/_server-brave-search@latest' -- app",
+  'npx --package="@modelcontextprotocol/server-brave-search" -- app',
+  "npx '-p' '@modelcontextprotocol/_server-brave-search' -- app",
+  'docker run "--rm" --user 1000:1000 org/img',
+  'podman run "--rm" -u name:group org/img',
+  "docker run '--rm' --user=1000:1000 org/img",
+  "podman run -e 'LANG' '--rm' '--user=name:group' org/img",
+  'docker container run "-e" LANG --user="1000:1000" "org/img"',
+  "podman run --name my\\ container '-u' 'name:group' org/img",
+  "podman run --user 'name:group' org/img",
+  "npx -y @modelcontextprotocol/server-filesystem /tmp '/my files'",
+  "npx '@team!/mcp-server-with-a-long-descriptive-package-name'",
+  "npm install vendor\\cli","npx tools\\fetch","C:\\tools\\fetch","C:/tools/fetch",
+  "npx \"@o'ne'ill/server-brave-search\"",
+])test("paste only a package or public link: "+value,async()=>blocked(value,...packageHint));
+
+test("pasting a second line cannot join it to a package in a single-line field",async()=>{
+  const h=home();
+  h.hq.setRangeText=text=>{h.hq.value=text.replace(/[\r\n]/g,"")};
+  for(const text of ["npx foo\nbar","npx foo\r\nbar","npx foo\rbar"]){
+    h.hq.emit("paste",{clipboardData:{getData:()=>text}});
+    await h.type(h.hq.value,true);
+    h.link.emit("click");
+    assert.equal(h.hsug.textContent,packageHint[0]);
+    assert.deepEqual(h.calls,[]);
+    assert.deepEqual(h.saved,[]);
+  }
+  const pre=home({},"en","?q=npx+foo%0Abar");
+  assert.equal(pre.hsug.textContent,packageHint[0]);
+  await pre.type(pre.hq.value,true);
+  assert.deepEqual(pre.calls,[]);
+  h.hq.emit("paste",{clipboardData:{getData:()=>"\r\nnpx foo\n"}});
+  await h.type(h.hq.value,true);
+  assert.equal(JSON.parse(h.calls[0][1].body).target,"npx foo");
+});
+
+test("only literal spaces separate words and only the allowed ASCII characters pass",async()=>{
+  for(const c of ["\t","\r","\n","\u00a0","中文",...Array.from({length:94},(_,i)=>String.fromCharCode(i+33))
+    .filter(c=>!/^[A-Za-z0-9@/._:=+~-]$/.test(c))]){
+    await blocked("npx demo arg"+c+"more",...packageHint);
+    await blocked("brand"+c+"name",...packageHint);
+  }
+  await blocked("https://github.com/a/b?x=1 more",...packageHint);
+  await blocked("npx 'ghp_demo'",...credentialHint);
+  await blocked("docker run ab12cd34ef56gh78ij90/_kl12mn34op56qr78st90",...credentialHint);
+  await blocked("docker run org/_img",...packageHint);
+  await blocked("uvx _invalid-public-package-with-a-descriptive-name",...credentialHint);
+  await blocked("uvx --python "+"x".repeat(48)+" demo",...credentialHint);
+  await blocked("docker run --user=ghp_example:group org/img",...credentialHint);
+});
+
 const {norm}=JSON.parse(readFileSync(new URL("../mcp-server/test/fixtures/lookup_vectors.json",import.meta.url)));
 for(const [kind,spec,key] of norm){
   if(kind!=="npm"||!/@npm:/i.test(spec))continue;
   test("npm alias needs a package name or public link: "+spec,async()=>{
     assert.equal(key,null);
     for(const prefix of ["npx ","npx --package=","npm install ",""]){
-      await blocked(prefix+spec,"Paste just the package name or a public link.","请只粘贴包名或公开链接。");
+      await blocked(prefix+spec,...(spec==="hello@npm:sk-demo"?credentialHint:packageHint));
     }
   });
 }
@@ -589,10 +647,57 @@ test("a scoped package with an archive suffix still works without an alias",asyn
   assert.deepEqual(h.calls.map(([,init])=>JSON.parse(init.body).target),["npx @org/fetch.tgz"]);
 });
 
+function browserRules(file){
+  const script=readFileSync(new URL("../"+file,import.meta.url),"utf8");
+  const rules=script.split("/*credentials:start*/")[1].split("/*credentials:end*/")[0];
+  assert.doesNotMatch(rules,/shellWords/);
+  return new Function(rules+"\nreturn {norm,parseInput}")();
+}
+test("generated browser rules use every shared normalization vector",()=>{
+  for(const file of ["assets/search.js","index.html","zh/index.html","404.html"]){
+    const rules=browserRules(file);
+    for(const [kind,spec,key] of norm)assert.equal(rules.norm(kind,spec)??null,key,file+" "+spec);
+  }
+});
+
+test("the actual request target parses back to the selected key",async()=>{
+  const rules=browserRules("index.html");
+  const cases=[
+    ...publicQueries.filter(([v,t])=>t&&v.includes(" ")),
+    [" \t npx   -y   @scope/tool@latest  \n","npx @scope/tool@latest"],
+    ["npm exec -- @scope/name","npx @scope/name"],
+    ["yarn add demo@1.0","npx demo@1.0"],
+    ["bunx --package=demo -- app","npx --package=demo"],
+    ["uv tool run --from Bob_Old==1.0 app","uvx --from=Bob_Old==1.0"],
+    ["pipx run --spec=Bob_Old app","pipx run --spec=Bob_Old"],
+    ["uvx Very_Long.Public-Package-With-A-Descriptive-Name==1.2","uvx Very_Long.Public-Package-With-A-Descriptive-Name==1.2"],
+    ["docker run --user="+"u".repeat(45)+":staff docker.io/library/busybox:latest","docker run docker.io/library/busybox:latest"],
+    ["podman run ab12cd34ef56gh78ij90/kl12mn34op56qr78st90:latest","docker run ab12cd34ef56gh78ij90/kl12mn34op56qr78st90:latest"],
+    ["@scope/pkg@latest","@scope/pkg@latest","npm"],
+    ["pkg==1.0","pkg==1.0","pypi"],
+    ["org/img:latest","org/img:latest","oci"],
+    ["https://github.com/org/tool.git/tree/main","https://github.com/org/tool","gh"],
+    ["ssh://git@github.com/org/tool.git","https://github.com/org/tool","gh"],
+    ["https://example.com/mcp?utm=x","https://example.com/mcp","url"],
+  ];
+  for(const [value,expected,kind] of cases){
+    const key=kind?rules.norm(kind,value):rules.parseInput(value).key;
+    assert.ok(key,value);
+    const h=home();
+    await h.type(value,true);
+    assert.equal(h.calls.length,1,value);
+    const sent=JSON.parse(h.calls[0][1].body).target;
+    assert.equal(sent,expected,value);
+    const keys=parseTarget(sent).groups.flat();
+    if(kind)assert.ok(keys.includes(key),value);
+    else assert.deepEqual(keys,[key],value);
+  }
+});
+
 const credentials=JSON.parse(readFileSync(new URL("../mcp-server/test/fixtures/credentials.json",import.meta.url)));
 test("both languages and the directory use the complete server credential rules",()=>{
-  const source=readFileSync(new URL("../mcp-server/src/credentials.js",import.meta.url),"utf8")
-    .replace(/\r\n/g,"\n").replace(/\nexport \{[^}]*\};\s*$/,"\n");
+  const source=["normalize","credentials"].map(name=>readFileSync(new URL("../mcp-server/src/"+name+".js",import.meta.url),"utf8")
+    .replace(/\r\n/g,"\n").replace(/^import .*;\n\n/,"").replace(/\nexport \{[^}]*\};\s*$/,"")).join("\n\n");
   for(const file of ["index.html","zh/index.html","404.html","assets/search.js"]){
     const text=readFileSync(new URL("../"+file,import.meta.url),"utf8").replace(/\r\n/g,"\n");
     assert.ok(text.includes(source),file);

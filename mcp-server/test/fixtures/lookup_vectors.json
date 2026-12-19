@@ -1,5 +1,12 @@
 {
  "norm": [
+  ["npm", "@team!/mcp-server-with-a-long-descriptive-package-name", "npm:@team!/mcp-server-with-a-long-descriptive-package-name"],
+  ["npm", "@o'ne'ill/server-brave-search", "npm:@o'ne'ill/server-brave-search"],
+  ["npm", "vendor\\cli", null],
+  ["oci", "ab12cd34ef56gh78ij90/_kl12mn34op56qr78st90", null],
+  ["oci", "ab12cd34ef56gh78ij90/kl12mn34op56qr78st90:latest", "oci:ab12cd34ef56gh78ij90/kl12mn34op56qr78st90"],
+  ["pypi", "Very_Long.Public-Package-With-A-Descriptive-Name==1.2", "pypi:very-long-public-package-with-a-descriptive-name"],
+  ["pypi", "_invalid-public-package-with-a-descriptive-name", null],
   ["npm", "fetch.tgz", null],
   ["npm", "fetch-1.0.0.tar.gz", null],
   ["npm", "FETCH.TAR", null],

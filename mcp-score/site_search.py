@@ -12,12 +12,17 @@ from site_check import ID_RE
 SEARCH_PATH = ROOT / 'assets/search.js'
 
 
-def search_script():
-    # Inline the shared rules without the final ES module export.
-    module = (ROOT / 'mcp-server/src/credentials.js').read_text(encoding='utf-8')
+def inline_rules(name):
+    module = (ROOT / 'mcp-server/src' / name).read_text(encoding='utf-8')
     rules, _, export = module.rstrip().rpartition('\n')
-    if not export.startswith('export {') or '</script' in rules.lower():
-        raise ValueError('Cannot inline credential rules')
+    rules = rules.removeprefix('import { norm } from "./normalize.js";\n\n')
+    if not export.startswith('export {') or '</script' in rules.lower() or 'import ' in rules:
+        raise ValueError(f'Cannot inline {name}')
+    return rules
+
+
+def search_script():
+    rules = inline_rules('normalize.js') + '\n\n' + inline_rules('credentials.js')
     before, rest = SEARCH_PATH.read_text(encoding='utf-8').split('/*credentials:start*/')
     _, after = rest.split('/*credentials:end*/')
     return before + '/*credentials:start*/\n' + rules + '\n  /*credentials:end*/' + after

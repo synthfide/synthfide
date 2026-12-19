@@ -1,3 +1,5 @@
+import { norm } from "./normalize.js";
+
 const PEM = /-----BEGIN [A-Z ]*PRIVATE KEY-----[^]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
 const URL_CREDENTIALS = /((?:\w+:)?\/\/)[^\s/]*@/g;
 const EXPLICIT = [
@@ -28,33 +30,9 @@ const OTHER_LINES = [
   /\b(?:my|our)\s+(?:password|passcode|passphrase|pin)\s+(?:is|was)\s+(?!(?:not|never|no|rejected|refused|wrong|incorrect|invalid|correct|right|ok|fine|expired|reset|changed|lost|forgotten|missing|empty|blank|too|being|still|accepted|saved|stored|shown|visible|hidden|required|the|a|an|in|on|at|from|for|set|sent)\b)\S/i,
   /\b(?:mysql|mariadb|mongo\w*|psql|redis-cli)\b.*\s-(?:p\S|a\s+\S)/i,                                 // mysql -pX, redis-cli -a X
 ];
-const USER_PASSWORD = /(?:^|\s)(?:-u|--user)[\s=]*[^\s:]+:\S/;
+const USER_OPTION = /(?:^|[\s"'\\\x60;|&,:(])(?:-u|--user(?=[\s="'\\\x60]|$))/;
 const CONTAINER_FLAGS = "-i -t -it -ti -d --rm --init --interactive --tty --detach".split(" ");
 const CONTAINER_VALUES = "-e --env --env-file -v --volume -p --publish --name --network --net -w --workdir -u --user --pull --platform -m --memory --cpus --restart -l --label --add-host".split(" ");
-
-// Keep adjacent quoted and unquoted fragments in one argument, including --option="value".
-function shellWords(line) {
-  const words = [];
-  let word = "", quote = "", started = false;
-  for (let i = 0; i < line.length; i++) {
-    const c = line[i];
-    if (!quote && /[ \t\n]/.test(c)) {
-      if (started) words.push(word);
-      word = ""; started = false;
-      continue;
-    }
-    started = true;
-    if (c === "\\" && quote !== "'") {
-      if (++i === line.length) return { words: [...words, word], complete: false };
-      if (quote === '"' && !/["\\$\x60\n]/.test(line[i])) word += "\\";
-      word += line[i];
-    } else if (c === quote) quote = "";
-    else if (!quote && (c === '"' || c === "'")) quote = c;
-    else word += c;
-  }
-  if (started) words.push(word);
-  return { words, complete: !quote };
-}
 
 // validate-npm-package-name (validForNewPackages), for registry names without a version.
 const RESERVED_NAMES = new Set([
@@ -64,10 +42,8 @@ const RESERVED_NAMES = new Set([
   "string_decoder", "sys", "timers", "tls", "trace_events", "tty", "url", "util", "v8", "vm", "wasi", "worker_threads", "zlib",
 ]);
 function npmPackage(spec) {
-  const match = /^((?:@[a-z0-9._~!'()*-]+\/[a-z0-9_-]|[a-z0-9])[a-z0-9._-]*)(?:@([\w.^~-]+))?$/.exec(spec);
-  if (!match || match[1].length > 214 || RESERVED_NAMES.has(match[1])) return false;
-  const archive = /\.(?:tgz|tar\.gz|tar)$/i;
-  return (spec.startsWith("@") || !archive.test(match[1])) && !archive.test(match[2] || "");
+  const match = /^((?:@[a-z0-9._~-]+\/[a-z0-9_-]|[a-z0-9])[a-z0-9._-]*)(?:@[\w.~-]+)?$/.exec(spec);
+  return match && match[1].length <= 214 && !RESERVED_NAMES.has(match[1]) && norm("npm", spec);
 }
 
 const INSTALLERS = new Set([
@@ -77,14 +53,12 @@ const INSTALLERS = new Set([
 
 // Keep argument positions until the whole command has been validated. Only the selected
 // package/image and the runtime's own user values can skip the generic heuristics.
-function installCommand(line, words, complete) {
+function installCommand(words) {
   let cmd = "", start = 0;
   while (start < 3 && start < words.length && !INSTALLERS.has(cmd)) {
-    if (/\s/.test(words[start])) return null;
     cmd += (start ? " " : "") + words[start++].toLowerCase();
   }
-  if (!INSTALLERS.has(cmd) || (complete && start === words.length)) return null;
-  if (!complete || /[^\x20-\x7e\t]|[$\x60;|&<>(){}*?!\[\]#]/.test(line)) return { target: "" };
+  if (!INSTALLERS.has(cmd) || start === words.length) return null;
   const docker = /^(docker|podman)/.test(cmd), python = /^(uv|pip)/.test(cmd);
   let flags, values = [], selector;
   if (docker) {
@@ -102,7 +76,7 @@ function installCommand(line, words, complete) {
   } else {
     flags = ["-y", "--yes", "-q", "--quiet"]; selector = "--package";
   }
-  const exempt = new Set();
+  const users = new Set();
   let positional = -1, explicit = -1, spec = "", end = false;
   for (let i = start; i < words.length; i++) {
     const t = words[i];
@@ -122,7 +96,8 @@ function installCommand(line, words, complete) {
         if (explicit >= 0 || positional >= 0) return { target: "" };
         explicit = i; spec = value;
       } else if (docker && (key === "-u" || key === "--user") && /^\w[\w.-]*(?::\w[\w.-]*)?$/.test(value)) {
-        exempt.add(i);
+        users.add(i);
+        if (eq < 0) users.add(i - 1);
       }
       continue;
     }
@@ -132,20 +107,26 @@ function installCommand(line, words, complete) {
     if (explicit < 0) spec = t;
     if (docker) break;
   }
-  const valid = docker ? /^[\w][\w.-]*(?:\/[\w.-]+)*(?::[\w.-]+)?$/.test(spec)
-    : python ? /^[\w][\w.-]*(?:==[\w.+-]+)?$/.test(spec) : npmPackage(spec);
-  if (!valid) return { target: "" };
-  if (!python) exempt.add(explicit >= 0 ? explicit : positional);
+  const key = docker ? /^[\w][\w.-]*(?:\/[\w.-]+)*(?::[\w.-]+)?$/.test(spec) && norm("oci", spec)
+    : python ? /^[\w][\w.-]*(?:==[\w.+-]+)?$/.test(spec) && norm("pypi", spec) : npmPackage(spec);
+  if (!key) return { target: "" };
   const launcher = docker ? "docker run " : cmd === "pipx run" && explicit >= 0 ? "pipx run " : python ? "uvx " : "npx ";
-  return { target: launcher + (explicit >= 0 ? selector + "=" + spec : spec), exempt };
+  const target = launcher + (explicit >= 0 ? selector + "=" + spec : spec);
+  return { target, key, users, at: explicit >= 0 ? explicit : positional };
 }
 
+const SINGLE_URL = /^(?:https?:\/\/|ssh:\/\/git@github\.com\/)\S*$/i;
 function parseInput(line) {
-  const { words, complete } = shellWords(line);
-  const command = installCommand(line, words, complete);
-  const joined = words.join(" ");
-  const ordinary = command?.exempt ? words.map((w, i) => command.exempt.has(i) ? "…" : w).join(" ") : joined;
-  return { line, joined, ordinary, target: command?.target ?? null };
+  line = line.trim();
+  if (SINGLE_URL.test(line)) return { line, ordinary: line, target: null };
+  const words = line.split(/ +/);
+  if (words.some(w => !/^[A-Za-z0-9@/._:=+~-]+$/.test(w) || /^[a-z]:\//i.test(w)))
+    return { line, dirty: true, target: "" };
+  const command = installCommand(words);
+  const ordinary = command?.key
+    ? words.filter((_, i) => i !== command.at && !command.users.has(i)).join(" ")
+    : line;
+  return { line, ordinary, target: command?.target ?? null, key: command?.key };
 }
 
 const decode1 = (line) => line.replace(/%([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
@@ -154,14 +135,26 @@ function markedLine(v) {
   return KEY_LINE.test(v) || SCHEME_LINE.test(v) || OTHER_LINES.some(re => re.test(v));
 }
 
+// A user option is sensitive regardless of where its value ends. Only the
+// runtime's own options before a validated image can be omitted from this scan.
 function userPassword(input) {
-  return USER_PASSWORD.test(input.ordinary) || (!input.target && USER_PASSWORD.test(input.line));
+  if (!input.dirty) return USER_OPTION.test(input.ordinary);
+  const v = input.line.replace(/["'\\]/g, "");
+  if (!USER_OPTION.test(input.line) && !USER_OPTION.test(v)) return false;
+  // This check only chooses the message for quoted container options. The input stays blocked.
+  if (!/^(docker|podman) +(?:container +)?run /i.test(v)) return true;
+  const words = input.line.replace(/\\ /g, "_").replace(/(["'])([^\s"']+)\1/g, "$2").split(/ +/);
+  const users = installCommand(words)?.users;
+  return !users?.size || words.some((w, i) => !users.has(i) && USER_OPTION.test(w.replace(/["'\\]/g, "")));
 }
 
 function credentialLine(line) {
   const check = (v) => {
+    const plain = v.replace(/["'\\]/g, "");
+    if (markedLine(v) || markedLine(plain)) return true;
+    if (!USER_OPTION.test(v) && !USER_OPTION.test(plain)) return false;
     const input = parseInput(v);
-    return markedLine(v) || markedLine(input.joined) || userPassword(input);
+    return input.dirty || USER_OPTION.test(input.ordinary) || explicitCredential(v);
   };
   return check(line) || (line.includes("%") && check(decoded(line)));
 }
@@ -181,26 +174,28 @@ function explicitCredential(v) {
     || /(?:^|\s|["'])[a-z_]\w*=(?!=)|\/(?:tokens?|keys?|secrets?|auth|password)\/|(?:^|\s)-H\s*["']?\S+:/i.test(v);
 }
 
-function lookupCredential(input) {
-  const { line, joined, ordinary } = input;
-  if (userPassword(input) || explicitCredential(line) || (line !== joined && explicitCredential(joined))) return true;
+function lookupCredential(input, checkLength) {
+  const { line, ordinary, dirty } = input;
+  if (explicitCredential(line) || userPassword(input)) return true;
+  if (dirty || !checkLength) return explicitCredential(line.replace(/["'\\]/g, ""));
   // Bare scoped names and public GitHub addresses still have separate path components.
   const parts = line.startsWith("@") && npmPackage(line) ? line.replace("/", " ") :
-    ordinary.replace(/^((?:(?:https?:\/\/)?(?:www\.)?github\.com(?::443)?\/|(?:ssh:\/\/)?git@github\.com[:/])[\w-]+\/)/i,
-      prefix => prefix.replace(/\//g, " "));
+    norm("gh", line) ? ordinary.replace(/^((?:(?:https?:\/\/)?(?:www\.)?github\.com(?::443)?\/|(?:ssh:\/\/)?git@github\.com[:/])[\w-]+\/)/i,
+      prefix => prefix.replace(/\//g, " ")) : ordinary;
   return parts.search(OPAQUE) >= 0;
 }
 
 function sensitiveInput(input) {
+  const check = candidate => lookupCredential(candidate, !input.dirty);
   const v = credentialText(input.line);
-  if (lookupCredential(input) || (v !== input.line && lookupCredential(parseInput(v)))) return true;
+  if (check(input) || (v !== input.line && check(parseInput(v)))) return true;
   if (!v.includes("%")) return false;
-  if (lookupCredential(parseInput(decoded(v)))) return true;
-  try { return lookupCredential(parseInput(credentialText(decodeURIComponent(v)))); } catch { return false; }
+  if (check(parseInput(decoded(v)))) return true;
+  try { return check(parseInput(credentialText(decodeURIComponent(v)))); } catch { return false; }
 }
 
 function sensitive(value) {
   return sensitiveInput(parseInput(value));
 }
 
-export { PEM, URL_CREDENTIALS, SECRET, credentialText, decoded, credentialLine, sensitive, shellWords };
+export { PEM, URL_CREDENTIALS, SECRET, credentialText, decoded, credentialLine, sensitive };

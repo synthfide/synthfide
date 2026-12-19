@@ -96,7 +96,8 @@ export function fit(text: string, n = Infinity): string {
 export function scrub(text: string): string {
   let s = credentialText(fit(text));
   s = s.replace(PEM, REMOVED);                                                // whole PEM blocks first
-  s = dropCredentialLines(s);
+  // Keep line boundaries intact when credentials include whitespace or a pasted carriage return.
+  s = dropCredentialLines(s.replace(/\r\n?/g, "\n"));
   s = s.replace(/%40/gi, "@").replace(/%2e/gi, ".").replace(/%2b/gi, "+");        // encoded e-mail addresses, URL credentials, phones
   s = s.replace(URL_CREDENTIALS, "$1");                                            // URL credentials, also without a scheme
   s = s.replace(/(\S*?)[?#][^\s<>]*=[^\s<>]*/g, "$1").replace(/(\/[^\s?#"'<>]*)[?#][^\s"'<>]+/g, "$1"); // query strings and fragments

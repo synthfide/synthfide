@@ -30,6 +30,16 @@ describe("scrub", () => {
     const examples = JSON.parse(readFileSync(new URL("credentials.json", FIX), "utf8"));
     for (const value of examples) expect(scrub(value), value).toBe("[removed: it looked like a credential]");
   });
+  it("drops the entire user credential line, including spaces in the value", () => {
+    const examples: string[] = JSON.parse(readFileSync(new URL("credentials.json", FIX), "utf8"));
+    for (const line of examples.filter(v => / -u| --user/.test(v))) {
+      const r = clean({ message: 'Search failed\n' + line + '\n\nPlease retry' }, "web");
+      expect(r.ok && r.fields.message, line).toBe("Search failed\n[removed: it looked like a credential]\n\nPlease retry");
+    }
+    expect(scrub("Before\rcurl --user alice: demo\r\rDone")).toBe("Before\n[removed: it looked like a credential]\n\nDone");
+    expect(scrub("docker run --user name:group org/img")).toBe("docker run --user name:group org/img");
+    expect(scrub("curl --user 'alice: first\nsecond'\n\nDone")).toBe("[removed: it looked like a credential]\n\nDone");
+  });
   it("removes keys, tokens, e-mail, phone numbers, URL credentials and query strings, and keeps the rest", () => {
     expect(scrub("key sk-abcdefghijklmnopqrstuv and ghp_abcdefghijklmnopqrstuvwxyz0123 fail\nmail me a.b@example.com or +86 138 0013 8000 / 13800138000\nsee https://u:p@x.io/a?q=1 now"))
       .toBe("key [redacted] and [redacted] fail\nmail me [email] or [number] / [number]\nsee https://x.io/a now");
