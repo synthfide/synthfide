@@ -108,8 +108,8 @@ class WhoIsListed(unittest.TestCase):
         for a, z in (({"recent": "partial:4"}, {"recent": "partial:7"}), ({"recent": "partial:7"}, {})):
             b = self.board({"x": rec(93, **a)}, {"x": rec(97, **z)})
             self.assertEqual(b["servers"], [], a)
-        # active rests on the Registry status and the archive flag, which the project sets
-        self.assertEqual(self.board({"x": rec(95, active="miss")}, {"x": rec(100)})["servers"][0]["checks"], ["active"])
+        # active also turns met when an archived repository disappears
+        self.assertEqual(self.board({"x": rec(95, active="miss")}, {"x": rec(100)})["servers"], [])
 
     def test_an_earlier_record_with_a_check_still_pending_is_not_compared(self):
         b = self.board({"x": rec(81, ownership="miss", docs="unknown", setup="unknown")}, {"x": rec(100)})

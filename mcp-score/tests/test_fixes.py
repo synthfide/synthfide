@@ -235,6 +235,11 @@ class NoHiddenAddress(unittest.TestCase):
             return c and c["mcpServers"]["b"]["args"]
         self.assertEqual(args("a" * 300), ["-y", "x@1", "a" * 300])
         self.assertIsNone(args("a\n"))
+        self.assertIsNone(args("abc\u0085"))
+        c = FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "x", "version": "1",
+                                                     "packageArguments": [{"type": "named", "name": "--port", "isRequired": True,
+                                                                           "variables": {"port": {"value": "8080"}}}]}]})
+        self.assertIsNone(c)
         self.assertIsNone(args("{port}", variables={"port": {"value": "8080"}}))
         self.assertIsNone(args("8080", variables={"port": {"value": "8080"}}))
 

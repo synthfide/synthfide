@@ -34,10 +34,11 @@ def _pts(v):
     return None  # na / unknown: not a step the project took
 
 
-# The recent-maintenance check is left out: its points follow dates (the last push or release), and a date read
-# again after a failed read raises it without any step by the project. A server is also compared only when its
-# earlier record had every check read (none pending), so a check that finishes reading cannot count as a step.
-DATED = ("recent",)
+# The two maintenance checks are left out: "recent" follows dates (the last push or release), and "active" also
+# turns met when a repository can no longer be found at all, so either can rise without any step by the project.
+# A server is also compared only when its earlier record had every check read (none pending), so a check that
+# finishes reading cannot count as a step.
+DATED = ("recent", "active")
 
 
 def better(a, b):
