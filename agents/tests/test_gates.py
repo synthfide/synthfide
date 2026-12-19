@@ -1098,5 +1098,5 @@ class OneTopBar(unittest.TestCase):
             i = html.index('<nav id="mainnav"')
             nav = html[i:html.index("</nav>", i)]
             got = [(re.sub(r"^(\.\./)+", "", h), re.sub(r"\|+", "|", re.sub(r"<[^>]+>", "|", t)).strip("|"))
-                   for h, t in re.findall(r'<a href="([^"]+)">(.*?)</a>', nav)]
+                   for h, t in re.findall(r'<a href="([^"]+)"[^>]*>(.*?)</a>', nav)]
             self.assertEqual(got, want)

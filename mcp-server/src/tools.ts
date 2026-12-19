@@ -3,6 +3,7 @@ import { z } from "zod";
 import { echoOf, parseTarget, trimWs, words } from "./lookup.js";
 import { LABELS, MAX_WORDS, NotFound, text, type Check, type Facts, type Lang, type Report, type ScoreClient } from "./data.js";
 import { payeeKey } from "./agents.js";
+import { complete, verdict } from "./verdict.js";
 import { agentResult, findAgent } from "./agentcheck.js";
 import type { NudgeResult, SubmitResult } from "./spread.js";
 import { AGENT_KINDS, FEEDBACK_HINT, IMPACTS, INTENTS, MAX_MESSAGE, type Outcome, type Signals, type Sink } from "./feedback.js";
@@ -12,7 +13,7 @@ import { OUTCOMES, PROBLEMS, REPORT_HOW, STAGES, TICKET_TTL, type Input as Outco
 export const SERVER_NAME = "synthfide-mcp";
 export const SERVER_VERSION = "0.8.0";
 export const SERVER_INSTRUCTIONS = `Synthfide MCP Transparency Score: a free, public 0-100 score and tier (Diamond, Platinum, Gold, Silver, Bronze, Starter) for servers in the official MCP Registry, from 12 checks of public, verifiable project information. Stars, downloads and brand size do not count.
-Before installing or upgrading an MCP server, call check_mcp with whatever you have: its Registry name, install command (npx/uvx/docker), package name, GitHub URL or remote URL (leave out env values, tokens and keys). It answers in one short result. search_servers finds candidates by words, compare_servers compares them, get_mcp_transparency_score shows one server's score card, evidence and what its owner can improve.
+Before installing or upgrading an MCP server, call check_mcp with whatever you have: its Registry name, install command (npx/uvx/docker), package name, GitHub URL or remote URL (leave out env values, tokens and keys). It answers in one short result; its verdict is one plain sentence (can it be installed, and what is missing) to pass on to the user as it is. search_servers finds candidates by words, compare_servers compares them, get_mcp_transparency_score shows one server's score card, evidence and what its owner can improve.
 The score measures public project information. It is not a security audit, endorsement or guarantee of reliability; say so when you present it and let the user decide. score and tier are null until the completed checks cover 80% of the applicable points.
 Before connecting to another AI agent call check_agent with its Agent Card URL, domain or synthfide: lookup code (action "connect"); before giving it data, action "share_data"; before paying it, action "pay" with the payee address and network you were given. Check again when the action changes. It returns no_known_issue, review, mismatch or unknown with reasons, a profile link and, while the check is recent, the contact addresses its card gives; use only those. On anything but no_known_issue, ask the user before going on. It reports public facts, not a guarantee.
 No profile yet: submit_agent adds its card address to the check queue. When you were already going to message an agent whose record is incomplete (nudge_available), get_agent_nudge gives one short note for it; follow forward_rules.
@@ -139,8 +140,8 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
   const name = f?.name, status = k.status;
   let line: string;
   switch (k.status) {
-    case "scored": line = zh ? `${name}：透明度 ${r!.score}/100（${tier}），通过 ${r!.passed}/${r!.total} 项检查。${concerns.length ? `缺少：${concerns.join("、")}。` : "所有适用检查均已通过。"}`
-      : `${name}: transparency ${r!.score}/100 (${tier}), ${r!.passed} of ${r!.total} checks passed.${concerns.length ? ` Missing: ${concerns.join("; ")}.` : " Every applicable check passed."}`; break;
+    case "scored": line = zh ? `${name}：透明度 ${r!.score}/100（${tier}），通过 ${r!.passed}/${r!.total} 项检查。${concerns.length ? `缺少：${concerns.join("、")}。` : complete(r) ? "所有适用检查均已通过。" : ""}`
+      : `${name}: transparency ${r!.score}/100 (${tier}), ${r!.passed} of ${r!.total} checks passed.${concerns.length ? ` Missing: ${concerns.join("; ")}.` : complete(r) ? " Every applicable check passed." : ""}`; break;
     case "insufficient_evidence": line = (zh ? `${name}：已检查，但可核验的证据不足 80%，暂不出分。` : `${name}: checked, but less than 80% of the evidence could be verified, so there is no score yet.`)
       + (pendingOf(r).pending_note ? " " + pendingOf(r).pending_note![l] : ""); break;
     case "unscored": line = zh ? `${name}：在官方 Registry 中，尚未评分。` : `${name}: listed in the official Registry, not scored yet.`; break;
@@ -157,16 +158,19 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
       : zh ? `按官方 Registry 的名称、包名、仓库、地址，以及名称、标题、描述里的词查找，没有匹配到 "${k.query}"。查不到不代表安全，也不代表不安全。` : `Nothing matched "${k.query}" among the official Registry's names, packages, repositories and URLs, or the words of names, titles and descriptions. No match says nothing either way about safety.`;
   }
   if (f?.registry_status && f.registry_status !== "active") line += zh ? ` Registry 状态：${f.registry_status}。` : ` Registry status: ${f.registry_status}.`;
+  const v = verdict(k, l);
+  line = `${v.text} ${line}`; // the plain answer first, so an agent that passes on the summary passes on the answer
   const out = {
-    status, query: k.query, matched_by: k.matched_by, name, title: f?.title || r?.title || undefined, description: f?.description || undefined,
+    status, verdict: v.text, verdict_level: v.level, query: k.query, matched_by: k.matched_by, name, title: f?.title || r?.title || undefined, description: f?.description || undefined,
     registry_status: f?.registry_status, score: r?.score ?? null, tier: r?.tier ?? null, passed: r?.passed, total: r?.total, coverage: r?.coverage,
     weekly_change: r?.weekly_change ?? null, checked_at: r?.checked_at, concerns, ...pendingOf(r), usage_30d: r ? r.usage_30d ?? null : undefined,
-    before_install: r?.before_install?.length ? r.before_install : undefined,
+    before_install: r?.before_install?.length ? inLanguage(r.before_install, l) : undefined,
     summary: line, page: f?.scored ? c.page(f.name) : undefined, card: r ? c.cardUrl(r.card?.[l]) : undefined,
     candidates: k.candidates.length ? k.candidates.map((x) => candidate(c, x)) : undefined, note: LIMIT_NOTE[l],
     for_the_server_owner: ownerNote(c, k, l),
   };
   const lines = [line];
+  for (const t of toolLines(out.before_install, l)) lines.push(t);
   if (out.page) lines.push((zh ? "详情：" : "Details: ") + out.page);
   const shown = { scored: "", insufficient_evidence: zh ? "证据不足，暂无分数" : "not enough evidence for a score", unscored: zh ? "尚未评分" : "not scored yet" };
   for (const x of out.candidates ?? []) lines.push(`- ${x.name}${x.title ? ` (${x.title})` : ""}: ${x.status === "scored" ? `${x.score}/100` : shown[x.status as keyof typeof shown]}`);
@@ -174,21 +178,88 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
   return reply([{ type: "text", text: lines.join("\n") }], JSON.parse(JSON.stringify(out)));
 }
 
+const MARKS: [string, string, string][] = [["deletes", "may delete or overwrite", "可能删除或覆盖内容"], ["writes", "may write", "可能写入"],
+  ["writes_not_delete", "may write and say they do not delete", "可能写入，并标注不会删除"], ["unmarked", "carry no mark", "没有标注"], ["reads", "only read", "标注只读取"]];
+const num = (v: unknown): number | null => (typeof v === "number" && Number.isInteger(v) && v >= 0 ? v : null);
+const day = (v: unknown): string => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
+
+const CHANGE_WORDS: [string, string, string][] = [["added", "added", "新增"], ["removed", "removed", "去掉"], ["described", "with a changed description", "说明变了"],
+  ["inputs", "with a changed input definition", "的输入定义有变化"], ["marks", "with changed marks", "标注变了"]];
+
+/** The facts before installing, with the note that stands beside the server's own tool names in the asker's language
+ * only (a string, as every other note), never both languages in one object. */
+export function inLanguage(before: Record<string, unknown>[], l: Lang): Record<string, unknown>[] {
+  return before.map((w) => {
+    const t = w?.tools as Record<string, any> | undefined, st = t?.server_text;
+    if (!st || typeof st !== "object" || !st.note || typeof st.note !== "object") return w;
+    const note = typeof st.note[l] === "string" ? st.note[l] : undefined;
+    return { ...w, tools: { ...t, server_text: { ...st, note } } };
+  });
+}
+
+/** One sentence per remote address whose tool list was read (mcp-score/tool_list.py), in fixed words: counts, dates and
+ * the server's own marks only. No tool name or any text the server wrote goes into the sentence. With more than one
+ * remote address, each sentence names it by its place among the ways to install ("way 2"). */
+export function toolLines(before: Record<string, unknown>[] | undefined, l: Lang): string[] {
+  const zh = l === "zh", out: string[] = [], ways = before ?? [];
+  const remotes = ways.filter((w) => (w?.via as any)?.type === "remote").length;
+  ways.forEach((w, i) => {
+    const t = w?.tools as Record<string, any> | undefined;
+    if (!t || typeof t !== "object") return;
+    const who = remotes > 1 ? (zh ? `第 ${i + 1} 种安装方式（网络地址）：` : `Way to install ${i + 1} (network address): `) : "";
+    if (t.status === "auth") {
+      const at = day(t.checked_at);
+      out.push(who + (zh ? `${at ? at + " " : ""}向这个网络地址读取工具清单时，它要求先验证身份。` : `When asked for its list of tools${at ? " on " + at : ""}, this network address first required the caller to prove who they are.`));
+      return;
+    }
+    const n = num(t.count), at = day(t.checked_at);
+    if (t.status !== "listed" || n === null || !at) return;
+    const parts = MARKS.map(([k, en, z]) => [num(t.marks?.[k]), en, z] as const).filter(([c]) => c);
+    let s = zh ? `这个网络地址 ${at} 列出了 ${n} 个工具${parts.length ? `，服务器自己标注：${parts.map(([c, , z]) => `${c} 个${z}`).join("，")}` : ""}。`
+      : `On ${at} this network address listed ${n} tool${n === 1 ? "" : "s"}${parts.length ? `; the server's own marks: ${parts.map(([c, en]) => `${c} ${en}`).join("; ")}` : ""}.`;
+    const c = t.last_change, a = day(c?.between?.[0]), b = day(c?.between?.[1]);
+    const same = c?.same_registry_version === true ? true : c?.same_registry_version === false ? false : null;
+    const bits = CHANGE_WORDS.map(([k, en, z]) => [num(c?.counts?.[k]), en, z] as const).filter(([k]) => k);
+    if (c && a && b && bits.length) { // the version part only when this server listed the address at both reads
+      s += zh ? ` ${a} 和 ${b} 两次读到的工具不一样：${bits.map(([k, , z]) => `${k} 个工具${z}`).join("，")}${same === null ? "" : `；两次读取时 Registry 里登记的版本号${same ? "相同" : "不同"}`}。`
+        : ` Between the reads of ${a} and ${b}: ${bits.map(([k, en]) => `${k} tool${k === 1 ? "" : "s"} ${en}`).join(", ")}${same === null ? "" : `; the version listed in the Registry was ${same ? "the same" : "different"} at the two reads`}.`;
+    } else {
+      const since = day(t.same_since), k = num(t.same_reads);
+      if (since && k && k >= 2 && since < at) s += zh ? ` 从 ${since} 到 ${at} 读了 ${k} 次，每次读到的工具和说明都一样。` : ` The ${k} reads from ${since} to ${at} all found the same tools and descriptions.`;
+    }
+    out.push(who + s);
+  });
+  return out;
+}
+
 /** check() needs the lookup files; until they are published, fall back to exact names and the index. */
-export async function locateTarget(c: ScoreClient, q: string): Promise<Check> {
+export async function locateTarget(c: ScoreClient, q: string, opts: { oneWord?: boolean } = {}): Promise<Check> {
   try { return await c.check(q); } catch (e) { if (!(e instanceof NotFound)) throw e; }
-  const raw = trimWs(q), command = /[ \t\n]/.test(raw); // a command is never scored from the fallback: its package source is not known for sure
-  q = echoOf(raw, parseTarget(raw));
-  const { report, matches } = await c.resolve(q);
+  const raw = trimWs(q); // a command, a link or a word is never scored from the fallback: which server it names is not known for sure
+  q = echoOf(raw, parseTarget(raw)); // only what the answer repeats back; it never decides which server is meant
   const fact = (name: string, title = "", score: number | null = null): Facts => ({ name, title, score, scored: true, kind: "", registry_status: "", stars: null, description: "" });
-  if (report && command) return { status: "ambiguous", limited: true, partial: true, query: q, candidates: [fact(report.name, report.title ?? "", report.score)] };
-  if (report) return { status: report.score == null ? "insufficient_evidence" : "scored", query: q, report, candidates: [], facts: fact(report.name, report.title ?? "", report.score) };
-  const rows = new Map((await c.search(q, 10)).map((e) => [e.name, e]));
-  return { status: matches.length ? "ambiguous" : "not_found", limited: true, query: q, candidates: matches.map((n) => fact(n, rows.get(n)?.title ?? "", rows.get(n)?.score ?? null)) };
+  // Without the lookup files, only text that is itself a full Registry name can give one server's answer (and only such
+  // text is read from a file address). Anything else, a link, a host or a word, gives candidates to pick from, never a verdict.
+  if (/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+$/.test(raw)) { // a name is first confirmed in the index; only the index's own spelling is read from a file address
+    const same = (await c.index()).byName.get(raw.toLowerCase()) ?? [], hits = await c.search(raw, 10);
+    const exact = same.find((h) => h.name === raw) ?? (same.length === 1 ? same[0] : undefined); // names that differ only by case, in the whole index: the user picks
+    const report = exact && await c.report(exact.name).catch((e) => { if (e instanceof NotFound) return undefined; throw e; });
+    if (report) { return { status: report.score == null ? "insufficient_evidence" : "scored", query: exact.name, report, candidates: [], facts: fact(report.name, report.title ?? "", report.score) }; }
+    const others = hits.filter((h) => h.name !== exact?.name); // a name whose own page could not be read is never listed with a score
+    return { status: others.length ? "ambiguous" : "not_found", limited: true, partial: others.length > 0, query: q, candidates: others.map((h) => fact(h.name, h.title ?? "", h.score ?? null)) };
+  }
+  if (opts.oneWord && /^[A-Za-z0-9_-]+$/.test(raw)) { // one word only: a command (npx foo) is never read as a search // a score card, not an install answer: plain words that match one server show it (named in the answer)
+    const { report, matches } = await c.resolve(raw);
+    if (report) return { status: report.score == null ? "insufficient_evidence" : "scored", query: q, report, candidates: [], facts: fact(report.name, report.title ?? "", report.score), matched_by: "search" };
+    if (matches.length) return { status: "ambiguous", limited: true, query: q, candidates: matches.map((n) => fact(n)) };
+  }
+  const hits = await c.search(q, 10);
+  return { status: hits.length ? "ambiguous" : "not_found", limited: true, partial: hits.length > 0, query: q, candidates: hits.map((h) => fact(h.name, h.title ?? "", h.score ?? null)) };
 }
 
 const CHECK_OUT = {
   status: z.enum(["scored", "insufficient_evidence", "unscored", "ambiguous", "not_found"]),
+  verdict: z.string(), verdict_level: z.enum(["go", "ok", "look", "stop", "wait", "pick", "none"]),
   query: z.string(), matched_by: z.string().optional(), name: z.string().optional(), title: z.string().optional(), description: z.string().optional(),
   registry_status: z.string().optional(), score: z.number().nullable(), tier: z.string().nullable(), passed: z.number().optional(), total: z.number().optional(),
   coverage: z.number().optional(), weekly_change: z.number().nullable(), checked_at: z.string().optional(), concerns: z.array(z.string()),
@@ -232,7 +303,7 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
     inputSchema: { server: z.string().min(2).max(4096).describe("Registry name, install command, package, URL or a search word"), lang },
     annotations: ro,
   }, async ({ server: q, lang: l }) => g(l, async () => {
-    const k = await locateTarget(c, q), r = k.report;
+    const k = await locateTarget(c, q, { oneWord: true }), r = k.report;
     if (!r) return checkResult(c, k, l);
     const content: Content[] = [];
     const url = c.cardUrl(r.card?.[l]); // a card from another site is neither fetched nor linked
@@ -267,7 +338,7 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
     annotations: ro,
   }, async ({ names, lang: l }) => g(l, async () => {
     const servers = await Promise.all(names.map(async (n) => {
-      const k = await locateTarget(c, n), r = k.report;
+      const k = await locateTarget(c, n, { oneWord: true }), r = k.report;
       if (r) return { name: r.name, title: r.title, score: r.score, tier: r.tier ?? null, passed: r.passed, total: r.total, checks: r.status ?? {}, page: c.page(r.name) };
       return { name: k.facts?.name ?? k.query, status: k.status, candidates: k.candidates.length ? k.candidates.map((x) => x.name) : undefined }; // k.query has secrets removed
     }));

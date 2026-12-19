@@ -15,6 +15,7 @@ changed", "check now met"), never judgements.
 Usage: python history.py HISTORY_DIR registry.json signals.json [--date YYYY-MM-DD]
 """
 import gzip, shutil
+import zlib
 import hashlib
 import json
 import os
@@ -23,12 +24,13 @@ import sys
 from datetime import date as date_cls, datetime, timezone
 
 import before_install as BI
+import tool_list as TL
 import score as S
 
 TRACKED = ("score", "version", "repository", "owner", "registry_status", "rules")
 
 
-def record(entry, sig, now=None, osv=None, day=None):
+def record(entry, sig, now=None, osv=None, day=None, tools=None):
     r = S.evaluate(entry, sig, now)
     if r.get("score") is None:
         return None
@@ -44,14 +46,17 @@ def record(entry, sig, now=None, osv=None, day=None):
         "owner": gh.get("owner"),
         "registry_status": meta.get("status"),
         "checked_at": (sig or {}).get("checked_at"),
-        "before": before(entry, sig, osv, day),
+        "before": before(entry, sig, osv, day, tools),
     }
 
 
-def before(entry, sig, osv, day=None):
+def before(entry, sig, osv, day=None, tools=None):
     """Per package way to install (type:name@version), the values read for it: the OSV record count of that exact version
     and whether that npm version declares install scripts, each with the day it was read. osv is only the read made
-    for this day (the caller leaves out an older one), so an old read never counts as today's."""
+    for this day (the caller leaves out an older one), so an old read never counts as today's. Per readable remote address
+    (remote:<hash of the address>), the fingerprint of the address's newest complete tool list and the UTC time it was
+    read, with the changes the state holds (tool_list.ledger_record); diff() turns the new ones into events and they are
+    not kept."""
     out = {}
     for f in BI.facts(entry, sig, osv):
         v = f["via"]
@@ -64,6 +69,14 @@ def before(entry, sig, osv, day=None):
             if f["install_scripts"].get("checked_at") == day:  # only a read made that day; an older one is carried
                 rec["scripts"], rec["scripts_at"] = f["install_scripts"]["status"], day
         out[f"{v['type']}:{v['id']}@{v['version']}"] = rec  # kept even empty: carry() fills it for a way still declared
+    s = entry.get("server") if isinstance(entry.get("server"), dict) else {}
+    for r in s.get("remotes") if isinstance(s.get("remotes"), list) else []:
+        u = TL.readable(r, s.get("name"))
+        if not u:
+            continue
+        done = (((tools or {}).get("recorded") or {}).get(TL.key_of(u)) or {}).get(s.get("name"), "")
+        rec = TL.ledger_record(TL.entry_of(r, tools, s.get("name")), s.get("name"), done)
+        out["remote:" + TL.key_of(u)] = rec
     return out
 
 
@@ -76,7 +89,9 @@ def carry(prev, cur):
             continue
         for via, b in cb.items():
             a = pb.get(via) or {}
-            for k in ("osv", "scripts"):
+            if "tools" in a and "tools" in b and str(a.get("tools_at") or "") > str(b.get("tools_at") or ""):
+                b["tools"], b["tools_at"] = a["tools"], a["tools_at"]  # an older read never replaces a newer one
+            for k in ("osv", "scripts", "tools"):
                 if k in a and k not in b:
                     b[k], b[k + "_at"] = a[k], a.get(k + "_at")
     for c in cur.values():
@@ -91,21 +106,53 @@ def osv_of_day(osv, day):
     return osv if isinstance(osv, dict) and str(osv.get("checked_at") or "")[:10] == day else None
 
 
-def snapshot(reg, sig, now=None, osv=None, day=None):
+def snapshot(reg, sig, now=None, osv=None, day=None, tools=None):
     out = {}
     for e in reg:
         n = e["server"]["name"]
         if n in sig:
-            rec = record(e, sig[n], now, osv, day)
+            rec = record(e, sig[n], now, osv, day, tools)
             if rec:
                 out[n] = rec
     return out
 
 
-def diff(prev, cur, date):
+def tools_recorded(hdir):
+    """{(server, via): time of the newest tool-list change already in the history's events}: what the history itself
+    has committed, whatever happened to any other copy of that progress."""
+    out = {}
+    for line in _read(os.path.join(hdir, "events.jsonl")).split(b"\n"):
+        if b'"tools_changed"' in line:
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(e, dict) and e.get("type") == "tools_changed":
+                k = (e.get("server"), e.get("via"))
+                out[k] = max(out.get(k, ""), str(e.get("at") or ""))
+    return out
+
+
+def tool_events(n, pb, cb, date, done=None):
+    """Every change of a remote tool list the history has not recorded yet, each with its own two complete reads: the
+    changes the state still holds that end after the newest list this record has (all of them while it has none) and
+    after the newest change of this server and way already in the events (done: tools_recorded())."""
+    ev = []
+    for via, b in sorted((cb or {}).items()) if isinstance(cb, dict) else []:
+        a = (pb or {}).get(via) if isinstance(pb, dict) else None
+        since = str((a or {}).get("tools_at") or "") if "tools" in (a or {}) else ""
+        since = max(since, (done or {}).get((n, via), ""))
+        for ch in b.get("changes") or [] if isinstance(b, dict) else []:
+            if isinstance(ch, list) and len(ch) == 4 and str(ch[1] or "") > since:
+                ev.append({"date": date, "server": n, "type": "tools_changed", "via": via, "from": ch[2], "to": ch[3], "since": ch[0], "at": ch[1]})
+    return ev
+
+
+def diff(prev, cur, date, done=None):
     ev = []
     for n, c in cur.items():
         p = prev.get(n)
+        ev += tool_events(n, (p or {}).get("before"), c.get("before"), date, done)
         if p is None:
             ev.append({"date": date, "server": n, "type": "first_seen", "score": c["score"]})
             continue
@@ -157,7 +204,7 @@ def _last_line(path):
         return None
 
 
-def update(hdir, reg, sig, date=None, now=None, osv=None):
+def update(hdir, reg, sig, date=None, now=None, osv=None, tools=None):
     if date and now is None:  # a back-dated record is scored as of that date, not today
         now = datetime.fromisoformat(date).replace(tzinfo=timezone.utc)
     date = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -166,8 +213,12 @@ def update(hdir, reg, sig, date=None, now=None, osv=None):
     if last and last["date"] >= date:
         return {"date": date, "skipped": True}
     prev = _read_gz(os.path.join(hdir, "latest.json.gz")) or {}
-    cur = carry(prev, snapshot(reg, sig, now, osv, date))
-    return commit(hdir, date, S.RULES_VERSION, cur, diff(prev, cur, date), last)
+    cur = carry(prev, snapshot(reg, sig, now, osv, date, tools))
+    ev = diff(prev, cur, date, tools_recorded(hdir))
+    for c in cur.values():  # the changes became events; the record keeps the newest list and its time
+        for b in (c.get("before") or {}).values():
+            b.pop("changes", None)
+    return commit(hdir, date, S.RULES_VERSION, cur, ev, last)
 
 
 def _step(name):
@@ -512,7 +563,10 @@ def context(hdir, today=None, days=None):
     for k in range(days + 1):
         dd = (t - timedelta(days=k)).isoformat()
         if dd in snaps:
-            by_date[dd] = (_read_gz(os.path.join(hdir, "snapshots", f"{dd}.json.gz")) or {}).get("servers", {})
+            try:  # a day whose file cannot be read is left out, like a day not recorded
+                by_date[dd] = (_read_gz(os.path.join(hdir, "snapshots", f"{dd}.json.gz")) or {}).get("servers", {})
+            except (OSError, ValueError, EOFError, zlib.error):
+                continue
     cur = by_date.get(t.isoformat()) or {}
     week = by_date.get((t - timedelta(days=7)).isoformat())
     out = {}
@@ -558,6 +612,14 @@ if __name__ == "__main__":
         except (OSError, ValueError):
             osv = None
         del a[i:i + 2]
+    tools = None
+    if "--tools" in a:  # the state of remote tool lists (tool_list.py read); none when it is missing or not valid
+        i = a.index("--tools")
+        try:
+            tools = TL.load_state(a[i + 1], TL.now_ts())
+        except (TL.BadState, FileNotFoundError):
+            tools = None
+        del a[i:i + 2]
     if "--date" in a:
         i = a.index("--date"); date = a[i + 1]; del a[i:i + 2]
     hdir, regp, sigp = a
@@ -565,4 +627,4 @@ if __name__ == "__main__":
     reg = reg if isinstance(reg, list) else reg.get("servers", reg)
     sig = json.load(open(sigp, encoding="utf-8"))
     osv = osv_of_day(osv, date or datetime.now(timezone.utc).strftime("%Y-%m-%d"))
-    print(json.dumps(update(hdir, reg, sig, date, osv=osv)))
+    print(json.dumps(update(hdir, reg, sig, date, osv=osv, tools=tools)))

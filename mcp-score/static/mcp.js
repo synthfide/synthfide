@@ -32,6 +32,11 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
   function copy(text,btn){var done=function(){var s=btn.innerHTML;btn.textContent=lang()==="zh-CN"?"已复制":"Copied";setTimeout(function(){btn.innerHTML=s},1500)};var fallback=function(){var t=document.createElement("textarea");t.value=text;document.body.appendChild(t);t.select();var ok=false;try{ok=document.execCommand("copy")}catch(e){}t.remove();if(ok)done()};if(navigator.clipboard){navigator.clipboard.writeText(text).then(done,fallback)}else fallback()}
   document.querySelectorAll("[data-copy]").forEach(function(b){b.addEventListener("click",function(){copy(document.getElementById(b.getAttribute("data-copy")).textContent,b)})});
   document.querySelectorAll("[data-copy-lang]").forEach(function(b){b.addEventListener("click",function(){copy(document.getElementById(b.getAttribute("data-copy-lang")+"-"+lang()).textContent,b)})});
+  // the bar's "Home" opens the home page in the language shown
+  function home(){document.querySelectorAll("a[data-home]").forEach(function(a){a.setAttribute("href",a.getAttribute("data-home")+(lang()==="zh-CN"?"zh/":""))})}
+  home();document.querySelectorAll("[data-set-lang]").forEach(function(b){b.addEventListener("click",home)});
+  // install card: one app at a time; after a click on Cursor or VS Code, a hint in case nothing opened
+  (function(){document.querySelectorAll("[data-inst]").forEach(function(c){var tabs=c.querySelectorAll("[data-tab]"),panes=c.querySelectorAll("[data-pane]");tabs.forEach(function(b){b.addEventListener("click",function(){var open=b.getAttribute("aria-expanded")!=="true",k=b.getAttribute("data-tab");tabs.forEach(function(x){x.setAttribute("aria-expanded",String(open&&x===b))});panes.forEach(function(p){p.classList.toggle("on",open&&p.getAttribute("data-pane")===k)})})});c.querySelectorAll("a[data-deep]").forEach(function(a){a.addEventListener("click",function(){var h=a.closest(".pane").querySelector(".nohint");setTimeout(function(){if(h)h.hidden=false},1500)})})})})();
   var q=document.getElementById("q");if(!q)return;
   var data=null,loading=null,out=document.getElementById("results"),qs=document.getElementById("qs");
   function TT(en,zh){return '<span lang="en">'+en+'</span><span lang="zh-CN">'+zh+'</span>'}  // both languages; the language switch shows one
@@ -113,8 +118,21 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
     tips='<div class="card tips"><h3>'+T("Score coming soon","分数即将公布")+'</h3><p>'+T("A score is published once checks worth at least 80% of the applicable points are complete. So far "+Math.round((r.coverage||0)*100)+"% are complete.","适用检查完成的分值达到 80% 后公布分数，目前已完成 "+Math.round((r.coverage||0)*100)+"%。")+'</p>'+
       (left.length?'<p>'+T("Still to complete:","尚待完成：")+'</p><ul class="todo">'+left.map(function(c){return '<li>'+T(c[3],c[4])+'</li>'}).join("")+'</ul>':'')+
       '<p>'+T("These checks run again automatically in the next daily scan, and the score appears as soon as they finish.","这些检查会在下一次每日扫描时自动重新进行，完成后立即显示分数。")+'</p></div>'}
-  else if(r.tips.length){var pot=Math.min(100,r.score+r.tips.reduce(function(a,t){return a+t.gain},0));
+  else if(r.tips.length){var pot=r.reachable!=null?r.reachable:Math.min(100,r.score+r.tips.reduce(function(a,t){return a+t.gain},0));
     tips='<div class="card tips"><h3>'+T("Raise the score","提高分数")+'</h3><ul>'+r.tips.slice(0,5).map(function(t){return '<li><b>+'+t.gain+'</b><span>'+T(esc(t.en),esc(t.zh))+'</span></li>'}).join("")+'</ul><p class="pot"><span>'+T("Reachable score","可达分数")+'</span><b>'+pot+'</b></p><p class="muted">'+T("After you publish a new version to the MCP Registry, the next daily scan re-checks your server first.","在 MCP Registry 发布新版本后，下一次每日扫描会优先重新检查你的服务器。")+'</p></div>'}
+  // one-step fixes: each missing file filled in from the Registry entry, to add on GitHub, copy, download or hand to an agent
+  var fx=r.fixes||[],fixes="";
+  if(fx.length){
+    fixes='<div class="card fixes" id="fixes"><h3>'+T("Add the missing files in one step","一键补齐缺少的文件")+'</h3><p class="muted">'+T("Each file is filled in from this server's Registry entry. Read it, change anything that does not fit, then save it.","每个文件都按这个服务器的登记信息填好了。看一眼，有不对的地方改一下，再保存。")+'</p><ul class="fixlist">'+
+      fx.map(function(f,i){var gh=/^https:\/\/github\.com\//.test(f.github||""),lab=f.mode==="section"?T("Open the README on GitHub","在 GitHub 上打开 README"):f.mode==="edit"?T("Open the file on GitHub","在 GitHub 上打开这个文件"):f.mode==="picker"?(gh?T("Choose a license on GitHub","在 GitHub 上选许可证"):T("Choose a license","选一个许可证")):T("Add it on GitHub","在 GitHub 上添加");
+        var has=f.content!=null;
+        return '<li data-fix="'+esc(f.id)+'"><div class="fx-h">'+(f.gain?'<b>'+(f.estimate?'≈':'')+'+'+(+f.gain)+'</b>':'')+'<code>'+esc(f.path)+'</code></div><p>'+T(esc(f.en),esc(f.zh))+'</p><div class="fx-b">'+
+          (f.first&&/^https:\/\/github\.com\//.test(f.first)?'<a class="sharebtn" href="'+esc(f.first)+'" rel="nofollow noopener" target="_blank">'+T("1. Open the settings page","1. 打开设置页")+' ↗</a>':'')+
+          (gh||f.github==="https://choosealicense.com/"?'<a class="sharebtn go" href="'+esc(f.github)+'" rel="nofollow noopener" target="_blank">'+lab+' ↗</a>':'')+
+          (has?'<button type="button" class="sharebtn" data-fx-copy="'+i+'">'+T("Copy","复制")+'</button><button type="button" class="sharebtn" data-fx-dl="'+i+'">'+T("Download","下载")+'</button>':'')+'</div>'+
+          (has?'<details><summary>'+T("Preview","预览")+'</summary><pre>'+esc(f.content)+'</pre></details>':'')+'</li>'}).join("")+'</ul>'+
+      '<p class="muted"><small>'+T("“Add it on GitHub” opens the new file already filled in: press the green button to save it. Not a maintainer? GitHub sends it to the project as a suggested change."+(fx.some(function(f){return f.estimate})?" ≈ marks an estimate while some checks are still being read.":""),"点“在 GitHub 上添加”会打开已填好内容的新文件，点绿色按钮保存即可。不是项目成员也能用：GitHub 会把它作为修改建议发给项目方。"+(fx.some(function(f){return f.estimate})?"≈ 表示还有检查没读完，加分是估算。":""))+'</small></p>'+
+      (r.fix_prompt?'<details class="fx-agent"><summary>'+T("Let your agent add them all","让智能体一次加好")+'</summary><p class="muted">'+T("Send this to your coding agent (Claude Code, Cursor, Codex…). It adds the files and sends you the link to the change.","发给你的编程智能体（Claude Code、Cursor、Codex 等）。它会加好这些文件，并把改动链接发给你。")+'</p><pre id="fx-en" lang="en">'+esc(r.fix_prompt.en)+'</pre><pre id="fx-zh-CN" lang="zh-CN">'+esc(r.fix_prompt.zh)+'</pre><button class="copy" type="button" data-fx-prompt>'+T("Copy","复制")+'</button></details>':'')+'</div>'}
   var report=R.issues+"?title="+encodeURIComponent("Claim: "+r.name)+"&labels=mcp-score&body="+encodeURIComponent("Server: "+r.name+"\nWhat looks wrong: ");
   // unclaimed: the claim card sits right under the four group scores, nothing to scroll to
   // the live claim status then decides: unclaimed keeps it here, claimed removes it (the chip and the mark say so)
@@ -125,8 +143,13 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
   var share=r.score==null?"":'<div class="card share"><h3>'+T("Share this score","分享这个分数")+'</h3>'+(r.card?'<p>'+T("The preview is the score card with the tier medal.","分享时的预览图是带等级奖章的分数卡片。")+'</p><img class="scard" lang="en" src="'+esc(r.card.en)+'" alt="Score card" width="1200" height="630" loading="lazy"><img class="scard" lang="zh-CN" src="'+esc(r.card.zh)+'" alt="分数卡片" width="1200" height="630" loading="lazy">':'')+'<div class="row3"><button type="button" class="sharebtn" data-share-copy>'+T("Copy link","复制链接")+'</button><a class="sharebtn" href="'+esc(tw)+'" rel="noopener" target="_blank">X</a><a class="sharebtn" href="'+esc(li)+'" rel="noopener" target="_blank">LinkedIn</a></div></div>';
   // an owner who has claimed comes back for what to improve; a visitor sees the claim entry first
   document.querySelectorAll(".srv .toclaim").forEach(function(a){a.remove()});
-  if(band){var old=document.getElementById("claim");if(old)old.remove();band.insertAdjacentHTML("beforeend",claim);document.getElementById("side").innerHTML=tips+share}
-  else document.getElementById("side").innerHTML=claim+tips+share;
+  if(band){var old=document.getElementById("claim");if(old)old.remove();band.insertAdjacentHTML("beforeend",claim);document.getElementById("side").innerHTML=tips+fixes+share}
+  else document.getElementById("side").innerHTML=claim+tips+fixes+share;
+  document.querySelectorAll("[data-fx-copy]").forEach(function(b){b.addEventListener("click",function(){copy(fx[+b.getAttribute("data-fx-copy")].content,b)})});
+  document.querySelectorAll("[data-fx-dl]").forEach(function(b){b.addEventListener("click",function(){var f=fx[+b.getAttribute("data-fx-dl")],a=document.createElement("a");
+    a.href=URL.createObjectURL(new Blob([f.content],{type:"text/plain;charset=utf-8"}));a.download=String(f.path).split("/").pop();document.body.appendChild(a);a.click();
+    setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},1000)})});
+  var fp=document.querySelector("[data-fx-prompt]");if(fp)fp.addEventListener("click",function(){copy(document.getElementById("fx-"+document.documentElement.getAttribute("data-lang")).textContent,fp)});
   var sc=document.querySelector("[data-share-copy]");if(sc)sc.addEventListener("click",function(){copy(url,sc)});
   if(r.listed_in){var cb=document.getElementById("claimbox");if(cb)cb.innerHTML='<p>'+T("Claiming opens once this server is published to the official MCP Registry. It then shows here right away.","这个服务器发布到官方 MCP Registry 后即可认领，认领当场生效。")+'</p>'}
   else if(window.SF_claim)window.SF_claim(document.getElementById("claimbox"),r);

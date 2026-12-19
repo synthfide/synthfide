@@ -93,6 +93,25 @@ def entry_fingerprint(entry):
     return hashlib.sha256(json.dumps(key, default=str).encode()).hexdigest()[:16]
 
 
+def score_of(st, override=None):
+    """The score formula below for a set of check statuses, with some replaced (override): earned / points of
+    completed, applicable checks, at most 99 while anything is pending. None when nothing is complete."""
+    earned = done = applicable = 0
+    for cid, _, pts, *_ in CHECKS:
+        v = (override or {}).get(cid, st.get(cid, U))
+        if v == "na":
+            continue
+        applicable += pts
+        if v == U:
+            continue
+        done += pts
+        earned += pts if v == "pass" else (int(v.split(":")[1]) if v.startswith("partial:") else 0)
+    if not done:
+        return None
+    s = round(100 * earned / done)
+    return min(s, 99) if done < applicable else s
+
+
 def evaluate(entry, sig, now=None):
     now = now or datetime.now(timezone.utc)
     if sig and sig.get("entry_fp") and sig["entry_fp"] != entry_fingerprint(entry):
@@ -210,7 +229,7 @@ def evaluate(entry, sig, now=None):
         ev["license"] = lic_pkg or lf
     elif remote_only and not gh:
         st["license"] = "na"
-    elif sig is None or lf == U or (listed and any(p.get("exists") == U for p in pkgs)):
+    elif sig is None or lf == U or any(p.get("exists") == U for p in pkgs):
         st["license"] = U  # a package not read yet may still declare it
     else:
         st["license"] = "miss"
@@ -229,7 +248,7 @@ def evaluate(entry, sig, now=None):
             ev["versions"] = {"en": f"{gh.get('releases')} GitHub releases", "zh": f"{gh.get('releases')} 个 GitHub Release"}
     elif remote_only and not gh:
         st["versions"] = "na"
-    elif sig is None or cl == U or (gh and gh.get("releases") == U) or (listed and any(p.get("exists") == U for p in pkgs)):
+    elif sig is None or cl == U or (gh and gh.get("releases") == U) or any(p.get("exists") == U for p in pkgs):
         st["versions"] = U  # not yet known (changelog check or GitHub release count did not complete)
     else:
         st["versions"] = "miss"
@@ -299,7 +318,7 @@ def evaluate(entry, sig, now=None):
         ev["recent"] = last.date().isoformat()
         pts = 10 if days <= 183 else 7 if days <= 365 else 4 if days <= 730 else 2
         st["recent"] = "pass" if pts == 10 else ("partial:%d" % pts)
-        if pts < 10 and listed and any(p.get("exists") == U for p in pkgs):
+        if pts < 10 and any(p.get("exists") == U for p in pkgs):
             st["recent"] = U  # a package not read yet may carry a newer release
     else:
         st["recent"] = U
@@ -332,9 +351,12 @@ def evaluate(entry, sig, now=None):
         gain = pts if v == "miss" else (pts - int(v.split(":")[1]) if v.startswith("partial:") else 0)
         if listed and cid in LISTED_TIPS:
             tip_en, tip_zh = LISTED_TIPS[cid]
-        if gain and tip_en and applicable:
-            tips.append({"id": cid, "gain": round(100 * gain / applicable), "en": tip_en, "zh": tip_zh})
+        if gain and tip_en and applicable:  # how far the score itself rises once this check is met
+            up = score_of(st, {cid: "pass"}) - score if score is not None else round(100 * gain / applicable)
+            tips.append({"id": cid, "gain": up, "en": tip_en, "zh": tip_zh})
     tips.sort(key=lambda t: -t["gain"])
+    # the score once every tip is followed, by the same formula (adding rounded steps would drift)
+    reachable = score_of(st, {t["id"]: "pass" for t in tips}) if tips and score is not None else score
     return {
         "name": name, "title": s.get("title") or (name if name.split("/")[-1].lower() in ("mcp", "server", "mcp-server", "remote") else None), "description": s.get("description"), "version": s.get("version"),
         "websiteUrl": link(s.get("websiteUrl")), "repository": link(repo_url), "subfolder": (s.get("repository") or {}).get("subfolder"),
@@ -344,7 +366,7 @@ def evaluate(entry, sig, now=None):
         "listed_in": [dict(x) for x in listed.get("sources") or []] if listed else None,
         "remotes": [R.hide_all(r.get("url")) for r in remotes],
         "status": st, "evidence": {k: R.hide_all(v, link) for k, v in ev.items()}, "score": score if published else None, "raw_score": score,
-        "coverage": round(coverage, 3), "pending": round(100 * (applicable - done) / applicable) if applicable else 0, "capped": capped, "passed": passed, "total": total, "tips": tips,
+        "coverage": round(coverage, 3), "pending": round(100 * (applicable - done) / applicable) if applicable else 0, "capped": capped, "passed": passed, "total": total, "tips": tips, "reachable": reachable,
         "claim": False, "early_claim": False,
         "stars": gh.get("stars") if gh else None,
         "registry_status": None if listed else status, "published_at": meta.get("publishedAt"), "updated_at": meta.get("updatedAt"),

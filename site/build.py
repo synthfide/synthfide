@@ -1,12 +1,13 @@
 # Builds index.html and zh/index.html from one source so EN and ZH never drift.
 # 用同一份源文件生成中英文首页，避免两边不一致。用法：python3 site/build.py
-import html, os, sys
+import html, json, os, sys, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__))
 mark = open(os.path.join(HERE,'parts/mark.svg')).read()
 big = open(os.path.join(HERE,'parts/big.svg')).read()
 foot = open(os.path.join(HERE,'parts/foot.svg')).read()
 sys.path.insert(0, os.path.join(HERE, '..', 'mcp-score'))
 from tools_nav import TOOLS, NAV  # every tool page, linked from every footer; the top bar
+from install import SELF_INSTALL, card_html, INSTALL_JS  # the same card and script as the server pages
 
 
 def tools(lang, r):
@@ -21,7 +22,8 @@ T = {
   ogdesc='Help agents tell, fast, if they can work together. Free checks for MCP servers and A2A agents.',
   locale='en_US', home='Synthfide home',
   nav=[(u, en) for u, en, _ in NAV], menu='Menu',
-  tag='MCP Transparency Score · Live', search='e.g. Stripe, Notion, GitHub', slabel='Check an MCP server: type its name', stry='Popular', sgh='Press Enter to look up this GitHub address', snone='No match yet. Press Enter to see all results.',
+  tag='MCP Transparency Score · Live', search='e.g. Stripe, Notion, npx @playwright/mcp', slabel='Can I install it? Paste its name, link or install command', stry='Try', sgh='Press Enter for the answer', snone='No close match in the list. Press Enter for the answer.',
+  v=dict(busy='Checking…', err='Could not check right now. Please try again in a minute.', why='See why', copy='Copy for your AI', copied='Copied', cfail='Copy this text', src='Synthfide check: ', more=' Details: ', o=' (', c=')'),
   mission='So AI agents everywhere can work together with confidence.',
   h1='Help agents tell, <em>fast</em>, if they can work together.',
   sub='Any two agents can see who the other is, who stands behind it and how open it is, before they work together. Free scores for MCP servers and profiles for A2A agents, built only from public, verifiable information.',
@@ -67,7 +69,8 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
   ogdesc='让智能体之间，快速分清能不能合作。免费查 MCP 服务器和 A2A 智能体。',
   locale='zh_CN', home='Synthfide 首页',
   nav=[(u, zh) for u, _, zh in NAV], menu='菜单',
-  tag='MCP 透明度分 · 已上线', search='例如 Stripe、Notion、GitHub', slabel='查一个 MCP 服务器：输入它的名称', stry='热门', sgh='按回车键查找这个 GitHub 网址', snone='没有找到。按回车查看全部结果。',
+  tag='MCP 透明度分 · 已上线', search='例如 Stripe、Notion、npx @playwright/mcp', slabel='能不能装？贴上它的名字、链接或安装命令', stry='试试', sgh='按回车出结论', snone='列表里没有很像的。按回车出结论。',
+  v=dict(busy='正在查…', err='暂时查不了，请过一分钟再试。', why='看依据', copy='复制给你的 AI', copied='已复制', cfail='请手动复制这段话', src='Synthfide 查询：', more=' 详情：', o='（', c='）'),
   mission='让全球的智能体都能够放心合作。',
   h1='让智能体之间，<br><em>快速分清能不能合作</em>',
   sub='合作之前，任意两个智能体都能看清对方是谁、谁站在它背后、有多透明。MCP 服务器有透明度分，A2A 智能体有档案，都免费查，完全基于公开、可核验的信息。',
@@ -142,6 +145,10 @@ POPULAR = (("io.github.github/github-mcp-server", "GitHub"), ("com.stripe/mcp", 
            ("com.supabase/mcp", "Supabase"), ("app.linear/linear", "Linear"), ("com.figma.mcp/mcp", "Figma"),
            ("com.cloudflare.mcp/mcp", "Cloudflare"), ("io.github.getsentry/sentry-mcp", "Sentry"))  # shown before anything is typed; the same list as site/build.py
 
+# Tried with one tap before anything is typed: a name, an install command and a link, so people see all three work
+EXAMPLES = (("com.stripe/mcp", "Stripe"), ("com.notion/mcp", "Notion"), ("app.linear/linear", "Linear"),
+            ("npx @playwright/mcp", "npx @playwright/mcp"), ("https://github.com/github/github-mcp-server", "github.com/github/github-mcp-server"))
+
 MEDALS = ('diamond', 'platinum', 'gold', 'silver', 'bronze', 'starter')  # the medal images the score pages use
 
 def tiers(t):
@@ -165,10 +172,27 @@ def ld_json(t, canon, lang):
     return json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('<', '\\u003c')
 
 
+HOME_JS = open(os.path.join(HERE, 'parts', 'home.js'), encoding='utf-8').read()
+
+def home_js(t, r):
+    """The home box: candidates while typing; Enter, a candidate or an example gets the plain answer in place."""
+    words = dict(t['v'], enter=t['sgh'], none=t['snone'])
+    return (HOME_JS.replace('__ROOT__', json.dumps(r)).replace('__LANG__', json.dumps('zh' if t['lang'].startswith('zh') else 'en'))
+            .replace('__WORDS__', json.dumps(words, ensure_ascii=False)))
+ADD = {'en': dict(h='Let your AI check MCP servers before installing them'), 'zh': dict(h='让你的 AI 装 MCP 服务器前，先查一查')}
+
+
+def addai(t):
+    """The same install card as /mcp/use/, in the page's one language: the text for one's AI, then one app at a time."""
+    en = t['lang'] == 'en'
+    return card_html(SELF_INSTALL, lambda e, z: e if en else z, html.escape, is_self=True, title=ADD['en' if en else 'zh']['h'],
+                     lang='en' if en else 'zh', cls='addai install', id_='add')
+
+
 def page(k):
     t = T[k]; r = t['root']
     en = k == 'en'
-    nav = ''.join(f'<a href="{h if h.startswith("http") else r + h}">{n}</a>' for h, n in t['nav'])
+    nav = ''.join(f'<a href="{h if h.startswith("http") else (r + h if h else "./")}">{n}</a>' for h, n in t['nav'])  # "Home": this page
     cards = ''.join(f'<div class="card"><div class="ic"><svg viewBox="0 0 24 24">{ICONS[i]}</svg></div><h3>{a}</h3><p>{b}</p></div>' for i, (a, b) in enumerate(t['cards']))
     mc = ''.join(f'<div class="card"><h3>{a}</h3><p>{b}</p><a class="btn {"p" if i==0 else "s"}" href="{u if u.startswith("http") else r + u}">{l}</a></div>' for i, (a, b, u, l) in enumerate(t['m_cards']))
     langsw = (f'<a href="./" hreflang="en" lang="en" aria-current="true">EN</a><a href="./zh/" hreflang="zh-CN" lang="zh-CN">中文</a>' if en
@@ -212,7 +236,7 @@ def page(k):
 <header><a class="logo" href="./" aria-label="{t['home']}">{mark}<span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">{t['menu']}</button><nav id="mainnav" aria-label="Main">{nav}</nav><div class="lang" role="group" aria-label="Language">{langsw}</div></div></header>
 <main id="main">
 <div class="hero">
-  <div><div class="tag">{t['tag']}</div><h1 class="hl">{t['h1']}</h1><p class="mission">{t['mission']}</p><p class="sub">{t['sub']}</p><form class="hsearch" role="search" action="{r}mcp/" method="get"><label for="hq">{t['slabel']}</label><input id="hq" name="q" type="search" autocomplete="off" placeholder="{t['search']}"><ul class="hsug" id="hsug" hidden></ul><p class="qtry">{t['stry']}: {''.join(f'<a href="{r}mcp/s/{n}/">{l}</a>' for n, l in POPULAR)}</p></form><div class="cta"><a class="btn p" href="{r}{t['b1'][0]}">{t['b1'][1]}</a><a class="btn s" href="{r}{t['b2'][0]}">{t['b2'][1]}</a></div><p class="rlink"><a href="{r}{t['report'][0]}">{t['report'][1]} →</a></p></div>
+  <div><div class="tag">{t['tag']}</div><h1 class="hl">{t['h1']}</h1><p class="mission">{t['mission']}</p><p class="sub">{t['sub']}</p><form class="hsearch" role="search" action="{r}mcp/" method="get"><label for="hq">{t['slabel']}</label><input id="hq" type="search" autocomplete="off" placeholder="{t['search']}"><ul class="hsug" id="hsug" hidden></ul><div class="verdict" id="hv" role="status" aria-live="polite" hidden></div><p class="qtry">{t['stry']}: {''.join(f'<a href="{r}mcp/{"s/" + n + "/" if "/" in n and " " not in n and ":" not in n else "?q=" + urllib.parse.quote(n, safe="")}" data-n="{html.escape(n)}">{html.escape(l)}</a>' for n, l in EXAMPLES)}</p></form><div class="cta"><a class="btn p" href="{r}{t['b1'][0]}">{t['b1'][1]}</a><a class="btn s" href="{r}{t['b2'][0]}">{t['b2'][1]}</a></div><p class="rlink"><a href="{r}{t['report'][0]}">{t['report'][1]} →</a></p>{addai(t)}</div>
   <div class="art" aria-hidden="true"><div class="ring r3"></div><div class="ring"></div><div class="ring r2"></div><div class="halo"></div>{big}
     <div class="chip c1"><i></i>{t['chips'][0]}</div><div class="chip c2">{t['chips'][1]}</div><div class="chip c3">{t['chips'][2]}</div></div>
 </div>
@@ -226,6 +250,7 @@ def page(k):
 <footer>{foot}<div>{tools(t['lang'], r)}© 2026 Synthfide · {t['foot']} · <a href="https://github.com/synthfide/synthfide">GitHub</a> · <a href="https://x.com/synthfide">X (@synthfide)</a> · <button type="button" class="fblink" data-fb-open>{t['fb']}</button></div></footer>
 </div>
 <script>
+{INSTALL_JS}
 document.querySelectorAll('.lang a[hreflang]').forEach(function(a){{a.addEventListener('click',function(){{try{{localStorage.setItem('sf-lang',a.getAttribute('hreflang'))}}catch(e){{}}}})}});
 (function(){{var b=document.querySelector('header .menu');if(!b)return;var h=b.closest('header');b.addEventListener('click',function(){{b.setAttribute('aria-expanded',h.classList.toggle('open'))}});
 document.addEventListener('keydown',function(e){{if(e.key==='Escape'&&h.classList.contains('open')){{h.classList.remove('open');b.setAttribute('aria-expanded','false');b.focus()}}}})}})();
@@ -257,17 +282,7 @@ a.addEventListener('click',function(){{if(a.nextElementSibling&&a.nextElementSib
 </script>
 <script data-part="search">
 {RANK}
-// home search: candidates appear while typing (the full list loads on first use); Enter opens all results on /mcp/
-(function(){{var q=document.getElementById('hq'),ul=document.getElementById('hsug');if(!q||!ul)return;var data=null,busy=null,root='{r}';
-  function load(){{if(!busy)busy=fetch(root+'mcp/api/index.json').then(function(x){{if(!x.ok)throw 0;return x.json()}}).then(function(d){{data=(d.servers||[]).filter(function(r){{return Array.isArray(r)&&typeof r[0]==='string'}});return data}}).catch(function(e){{busy=null;throw e}});return busy}}
-  function esc(x){{return String(x).replace(/[&<>"]/g,function(c){{return{{'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}}[c]}})}}
-  function show(){{var v=q.value.trim();if(v.length<2){{ul.hidden=true;ul.innerHTML='';return}}
-    if(/github\\.com/i.test(v)){{ul.innerHTML='<li class="none">{t['sgh']}</li>';ul.hidden=false;return}}  // a pasted link is matched by its repository on /mcp/
-    load().then(function(d){{if(q.value.trim()!==v)return;var h=[];for(var i=0;i<d.length;i++){{var k=SF_rank(d[i],v);if(k>=0)h.push([k,d[i]])}}
-      h.sort(function(a,b){{return a[0]-b[0]||(b[1][2]||0)-(a[1][2]||0)}});
-      ul.innerHTML=h.slice(0,6).map(function(x){{var r=x[1];return '<li><a href="'+root+'mcp/s/'+esc(r[0])+'/"><b>'+esc(SF_short(r))+'</b><small>'+esc(r[0])+'</small><span>'+(r[2]==null?'—':r[2])+'</span></a></li>'}}).join('')||'<li class="none">{t['snone']}</li>';ul.hidden=false}},function(){{ul.hidden=true}})}}
-  var tm;q.addEventListener('input',function(){{clearTimeout(tm);tm=setTimeout(show,120)}});q.addEventListener('focus',function(){{load().catch(function(){{}})}});
-  document.addEventListener('click',function(e){{if(!e.target.closest('.hsearch'))ul.hidden=true}});q.addEventListener('keydown',function(e){{if(e.key==='Escape')ul.hidden=true}})}})();
+{home_js(t, r)}
 </script>
 </body>
 </html>
