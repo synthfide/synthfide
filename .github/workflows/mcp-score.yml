@@ -22,6 +22,10 @@ on:
         description: "Quick: rebuild the site from the last scan's data, without scanning"
         type: boolean
         default: false
+      release_held:
+        description: "Read tool lists again from hosts held after a run whose end was lost"
+        type: boolean
+        default: false
   schedule:
     # GitHub often starts scheduled runs hours late or drops them (2026-12-17: the 03:17 run started at 10:02;
     # 2026-12-18: none by 04:30). Three chances a day; the "due" job lets a scheduled run go ahead only while the
@@ -401,6 +405,75 @@ jobs:
         with:
           path: mcp-score/data/osv.json
           key: mcp-osv-${{ github.run_id }}
+      - name: Get the state of remote tool lists (kept on the mcp-tools branch, one commit)
+        id: tstate
+        continue-on-error: true  # without it, nothing is read or kept today and pages have no tools line
+        run: |
+          set +e; git ls-remote --exit-code --heads origin mcp-tools > /tmp/tools-head; rc=$?; set -e
+          if [ "$rc" -eq 0 ]; then
+            base=$(cut -f1 /tmp/tools-head)
+            git fetch -q origin "+refs/heads/mcp-tools:refs/remotes/origin/mcp-tools"
+            [ "$(git rev-parse refs/remotes/origin/mcp-tools)" = "$base" ] || { echo "mcp-tools moved while being read"; exit 1; }
+            git show "$base:tools.json.gz" > mcp-score/data/tools.json.gz
+          elif [ "$rc" -eq 2 ]; then
+            base=""  # no state yet: tool_list.py starts one only before the first state was ever kept
+          else
+            echo "cannot read the mcp-tools branch (exit $rc)"; exit 1
+          fi
+          echo "TOOLS_BASE=$base" >> "$GITHUB_ENV"
+      - name: Open today's reading of remote tool lists
+        # Before anything is read, the run is written down as open on the branch, and again before each batch of hosts
+        # with the hosts it is about to read: if this run never closes it (killed, or its last push lost), the next run
+        # hides the lists of the batch it was reading until a public list is read again, and holds those hosts until
+        # someone ticks "release_held". A missing branch starts a new state only before the first state was ever kept
+        # (ledger/tools-enabled on mcp-data, written once that first state is on the branch).
+        id: topen
+        if: env.QUICK != 'true' && env.DRY != 'true' && steps.tstate.outcome == 'success'
+        continue-on-error: true
+        working-directory: mcp-score
+        run: |
+          set -eo pipefail
+          pip install -q "jsonschema[format-nongpl]==4.26.0"  # checks each input schema against its own meta-schema, offline
+          out=$(python tool_list.py begin data/registry.json data/tools.json.gz --run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --ledger ../ledger/history/latest.json.gz --enabled ../ledger/tools-enabled ${{ inputs.release_held && '--release-held' || '' }})
+          echo "$out"
+          held=$(python -c 'import json,sys; print(json.loads(sys.argv[1])["held"])' "$out")
+          [ "$held" -eq 0 ] || echo "::warning::$held hosts are held: a run that was reading them ended unseen, so a request of theirs to wait may be lost. Run this workflow by hand with \"release_held\" ticked once that is no longer a concern."
+          ./keep_tool_state.sh data/tools.json.gz "$TOOLS_BASE" > data/tools-base
+          if [ ! -f ../ledger/tools-enabled ]; then
+            cd ../ledger
+            date -u +%FT%TZ > tools-enabled
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -f -- tools-enabled
+            git commit -qm "Tool list state kept from now on"
+            for i in 1 2 3 4; do git push -q origin mcp-data && break; [ "$i" -lt 4 ] || exit 1; sleep $((i * 10)); git pull -q --rebase origin mcp-data; done
+            git fetch -q origin mcp-data
+            git cat-file -e FETCH_HEAD:tools-enabled  # nothing is read until the mark is on the branch
+          fi
+      - name: Read the tool lists remote servers give anyone who asks (no tool is called)
+        id: tread
+        if: steps.topen.outcome == 'success'
+        continue-on-error: true  # the state saved so far is whole and is kept below; the run stays open in it
+        timeout-minutes: 50
+        working-directory: mcp-score
+        # the state is kept on the branch before each batch of hosts is read (data/tools-base follows the branch)
+        run: python tool_list.py read data/registry.json data/tools.json.gz --run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --keep ./keep_tool_state.sh --base-file data/tools-base --budget-minutes 40
+      - name: Keep the state of remote tool lists
+        # Each save of the reading step is a whole state, so one that stopped part way is kept too (still open: the
+        # next run treats what it was to read as unknown). Only a state whose reading finished closes the run.
+        if: always() && steps.topen.outcome == 'success'
+        continue-on-error: true
+        run: mcp-score/keep_tool_state.sh mcp-score/data/tools.json.gz "$(cat mcp-score/data/tools-base)"
+      - name: Use the kept state of remote tool lists (pages and history show only what the branch holds)
+        if: always() && steps.tstate.outcome == 'success'
+        continue-on-error: true
+        run: |
+          rm -f mcp-score/data/tools-kept.json.gz
+          if git ls-remote --exit-code --heads origin mcp-tools > /tmp/tools-head; then
+            git fetch -q origin "+refs/heads/mcp-tools:refs/remotes/origin/mcp-tools"
+            git show "$(cut -f1 /tmp/tools-head):tools.json.gz" > mcp-score/data/tools-kept.json.gz
+            python mcp-score/tool_list.py check mcp-score/data/tools-kept.json.gz || rm -f mcp-score/data/tools-kept.json.gz
+          fi
       - name: Can the runner reach websites? (reference sites for the Early Claim gate)
         if: env.QUICK != 'true'
         run: |
@@ -453,7 +526,7 @@ jobs:
         # A quick run must not write the day's record before the full daily run has scanned.
         if: env.QUICK != 'true'
         run: |
-          python mcp-score/history.py ledger/history mcp-score/data/registry.json mcp-score/data/signals.json --osv mcp-score/data/osv.json
+          python mcp-score/history.py ledger/history mcp-score/data/registry.json mcp-score/data/signals.json --osv mcp-score/data/osv.json --tools mcp-score/data/tools-kept.json.gz
           python mcp-score/history.py verify ledger/history
           cd ledger
           git add history
@@ -492,7 +565,7 @@ jobs:
         run: |
           mkdir -p _site
           rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' --exclude /agents ./ _site/
-          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims /tmp/claims-live.json --cards /tmp/cards --history ledger/history --outcomes ledger/outcomes/history --sources mcp-score/data/sources --osv mcp-score/data/osv.json
+          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims /tmp/claims-live.json --cards /tmp/cards --history ledger/history --outcomes ledger/outcomes/history --sources mcp-score/data/sources --osv mcp-score/data/osv.json --tools mcp-score/data/tools-kept.json.gz
           # stop before publishing if the site lost more than half its pages of servers from other directories
           python mcp-score/sources.py check-pages _site https://synthfide.com/mcp/directories.json
           python mcp-score/sources.py stamp _site
