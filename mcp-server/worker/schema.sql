@@ -1,6 +1,7 @@
 -- Usage reports (mcp-server/src/outcome.ts). Applied by .github/workflows/mcp-worker.yml on every deploy; safe to re-run.
 -- One row per ticket (a ticket counts once). source is a keyed hash of the network and subject, never an address.
 -- Rows older than 30 days are deleted by mcp-score/outcomes.py each day; only published daily totals are kept, in the signed ledger.
+-- Private experiment, same insert, budget and deletion as the report. Older rows have no experiment source.
 CREATE TABLE IF NOT EXISTS outcomes (
   ticket_id TEXT PRIMARY KEY,
   subject   TEXT NOT NULL,
@@ -10,7 +11,10 @@ CREATE TABLE IF NOT EXISTS outcomes (
   stage     TEXT,
   problem   TEXT,
   evidence  TEXT NOT NULL,
-  created   TEXT NOT NULL
+  created   TEXT NOT NULL,
+  experience_source TEXT,
+  instead_of TEXT,
+  used_with TEXT
 );
 CREATE INDEX IF NOT EXISTS outcomes_page ON outcomes (created, ticket_id);
 -- reports accepted each day: the daily cap on writes. Raised only by a row that really went in.

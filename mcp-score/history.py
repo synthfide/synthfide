@@ -237,7 +237,8 @@ def _sha(path):
 
 
 def _fsync(path):
-    fd = os.open(path, os.O_RDONLY)
+    # Windows needs a writable handle to flush a file.
+    fd = os.open(path, os.O_RDWR if os.name == "nt" else os.O_RDONLY)
     try:
         os.fsync(fd)
     finally:

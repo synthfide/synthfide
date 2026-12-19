@@ -669,9 +669,16 @@ class Regressions(unittest.TestCase):
 
     def test_due_reads_times_as_utc(self):
         old = os.environ.get("TZ")
-        os.environ["TZ"] = "Asia/Shanghai"
-        time.tzset()
+        if os.name == "nt":
+            import ctypes
+            tzset = ctypes.CDLL("ucrtbase")._tzset
+            os.environ["TZ"] = "CST-8"
+        else:
+            tzset = time.tzset
+            os.environ["TZ"] = "Asia/Shanghai"
         try:
+            tzset()
+            self.assertEqual(time.localtime(1796083200).tm_hour, 8)  # 2026-12-01 00:00 UTC
             info = {"sources": ["x"]}
             prev = {"inputs": SC.fingerprint(info), "card": {"name": "A"}, "attempted_at": "2026-12-01T00:00:00Z"}
             t0 = __import__("calendar").timegm((2026, 12, 1, 0, 0, 0))
@@ -683,7 +690,7 @@ class Regressions(unittest.TestCase):
                 os.environ.pop("TZ", None)
             else:
                 os.environ["TZ"] = old
-            time.tzset()
+            tzset()
 
     def test_agent_modules_never_shadow_mcp_modules(self):
         import importlib

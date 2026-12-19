@@ -5,6 +5,7 @@ import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it, vi } from "vitest";
 import { d1Store, issue, network, record, sourceOf, verify, DAILY_CAP, PROBLEMS, STAGES, OUTCOMES, SUBJECT, TICKET_TTL, TICKET_WAIT, type D1 } from "../src/outcome.js";
 import { assess, type AgentProfile } from "../src/agents.js";
+import { addDays, experience, utcDay } from "../src/usage.js";
 
 const KEYS = { current: "k".repeat(40), source: "s".repeat(40) };
 const T0 = Date.parse("2026-12-18T00:00:00Z");
@@ -160,6 +161,115 @@ describe("remote endpoint", () => {
   const post = (e: object, body: unknown, ip = "203.0.113.9") => handle(new Request(`${H}/outcome`, { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": ip }, body: JSON.stringify(body) }), e as any);
   const rpc = (e: object, body: unknown) => handle(new Request(`${H}/mcp`, { method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(body) }), e as any);
 
+  it("only accepts exact indexed names, without using up a ticket on a refusal", async () => {
+    const e = env(), ticket = await issue(KEYS, "server:com.demo/foo", Date.now() - 60_000);
+    const other = "com.notion/mcp", companions = ["com.demo/Foo", "io.github.alice/pg", "ai.condux/mcp"];
+    for (const fields of [
+      ...["https://com.notion/mcp", "note", null, 1, [other], "", "com.demo/foo", "com.unknown/tool", "Com.notion/mcp", " " + other].map(instead_of => ({ instead_of })),
+      ...[null, other, [], [1], [other, null], ["other/tool"], ["free text"], [other, "https://example.org"], [...companions, other]].map(used_with => ({ used_with })),
+    ]) {
+      const r = await post(e, { ticket, outcome: "worked", ...fields });
+      expect(r.status).toBe(400);
+      expect((await r.json()).error).toMatch(/Registry.*名称/);
+    }
+    expect(e.OUTCOMES.db.prepare("SELECT * FROM budget").all()).toEqual([]);
+    const data = { ticket, outcome: "worked", instead_of: other, used_with: companions };
+    const r = await post(e, data);
+    expect(r.status).toBe(201);
+    expect(await r.text()).not.toMatch(/experience|instead_of|used_with|reproduced|com.notion/);
+    expect((await post(e, { ...data, instead_of: companions[0] }, "198.51.100.9")).status).toBe(409);
+    expect(e.OUTCOMES.db.prepare("SELECT instead_of, used_with FROM outcomes").all()).toEqual([{ instead_of: other, used_with: JSON.stringify(companions) }]);
+    expect(e.OUTCOMES.db.prepare("SELECT n FROM budget").get()).toEqual({ n: 1 });
+    e.OUTCOMES.db.exec(`UPDATE budget SET n = ${DAILY_CAP}`);
+    expect((await post(e, { ...data, ticket: await issue(KEYS, "agent:example.org", Date.now() - 60_000) })).status).toBe(503);
+    expect(e.OUTCOMES.db.prepare("SELECT count(*) AS n FROM outcomes").get()).toEqual({ n: 1 });
+  });
+  it("keeps plain reports independent of lookup availability and refuses unchecked experience", async () => {
+    const d = sqliteD1(), facts = vi.fn(async () => { throw new Error("offline"); });
+    const send = (extra: object) => record(d1Store(d), KEYS, { ticket, outcome: "worked", ...extra }, "192.0.2.0/24", null, later(60), { client: "mcp", scores: { facts } });
+    const ticket = await issue(KEYS, "agent:example.org", T0);
+    expect(await send({ instead_of: "com.example/tool" })).toMatchObject({ ok: false, status: 503, error: expect.stringContaining("稍后") });
+    expect(await send({})).toMatchObject({ ok: true });
+    expect(facts).toHaveBeenCalledTimes(1);
+    expect(d.db.prepare("SELECT instead_of, used_with, experience_source FROM outcomes").get()).toEqual({
+      instead_of: null, used_with: null, experience_source: expect.stringMatching(/^[a-f0-9]{32}$/) });
+  });
+  it("describes the optional fields and sends the same checked experience over MCP for an agent ticket", async () => {
+    const e = env(), ticket = await issue(KEYS, "agent:example.org", Date.now() - 60_000);
+    const list = await (await rpc(e, { jsonrpc: "2.0", id: 1, method: "tools/list" })).json();
+    const tool = list.result.tools.find((t: any) => t.name === "report_outcome");
+    expect(tool.description).toMatch(/Optional.*少走弯路/);
+    const api = await (await handle(new Request(H + "/openapi.json"), e as any)).json();
+    const http = api.paths["/outcome"].post.requestBody.content["application/json"].schema;
+    for (const schema of [tool.inputSchema, http]) {
+      expect(schema.required).toEqual(["ticket", "outcome"]);
+      expect(schema.properties.instead_of.description).toMatch(/Optional.*可选/);
+      expect(schema.properties.used_with).toMatchObject({ maxItems: 3, type: "array" });
+    }
+    const call = async (fields: object) => (await (await rpc(e, { jsonrpc: "2.0", id: 2, method: "tools/call",
+      params: { name: "report_outcome", arguments: { ticket, outcome: "partly", ...fields } } })).json()).result;
+    for (const bad of [{ instead_of: "com.unknown/foo" }, { instead_of: null }, { used_with: [1] }, { used_with: ["a","b","c","d"] }]) {
+      const r = await call(bad);
+      expect(r.isError).toBe(true);
+      expect(r.content[0].text).toMatch(/Registry.*名称/);
+    }
+    const fields = { instead_of: "com.notion/mcp", used_with: ["com.demo/Foo"] };
+    expect((await call(fields)).structuredContent.recorded).toBe(true);
+    expect(e.OUTCOMES.db.prepare("SELECT subject, instead_of, used_with FROM outcomes").get()).toEqual({
+      subject: "agent:example.org", instead_of: fields.instead_of, used_with: JSON.stringify(fields.used_with) });
+  });
+  it.each(["sf1.self", "sf1.bot"])("excludes %s from HTTP experience totals even with a curl user agent", async (session) => {
+    const e = env();
+    const report = async (ip: string, id?: string) => {
+      const ticket = await issue(KEYS, "server:com.demo/foo", Date.now() - 60_000);
+      const headers = new Headers({ "content-type": "application/json", "cf-connecting-ip": ip, "user-agent": "curl" });
+      if (id) headers.set("mcp-session-id", id);
+      const body = JSON.stringify({ ticket, outcome: "worked", instead_of: "com.notion/mcp" });
+      const res = await handle(new Request(H + "/outcome", { method: "POST", headers, body }), e as any);
+      expect(res.status).toBe(201);
+    };
+    const totals = () => experience(e.OUTCOMES as any, addDays(utcDay(), 1));
+    await report("192.0.2.1", session);
+    expect(await totals()).toEqual({ sources: 0, reports: 0, with_experience: 0, reproduced: 0, reached: false });
+    await report("203.0.113.9");
+    expect(await totals()).toEqual({ sources: 1, reports: 1, with_experience: 1, reproduced: 0, reached: false });
+  });
+  it("counts only external report networks, once across subjects and clients, and a successful direction once", async () => {
+    const e = env(), old = "com.notion/mcp", current = "com.demo/foo", other = "com.demo/Foo";
+    const send = async (ip: string, ua: string, target = current, instead_of = old, outcome = "worked", session?: string) => {
+      const args = { ticket: await issue(KEYS, "server:" + target, Date.now() - 60_000), outcome, instead_of };
+      const headers = { "cf-connecting-ip": ip, "user-agent": ua, "content-type": "application/json" };
+      if (session) {
+        const res = await handle(new Request(H + "/mcp", { method: "POST", headers: { ...headers, "mcp-session-id": session, accept: "application/json, text/event-stream" },
+          body: JSON.stringify({ jsonrpc: "2.0", method: "tools/call", id: 1, params: { name: "report_outcome", arguments: args } }) }), e as any);
+        expect((await res.json()).result.structuredContent.recorded).toBe(true);
+      } else {
+        const res = await handle(new Request(H + "/outcome", { method: "POST", headers, body: JSON.stringify(args) }), e as any);
+        expect(res.status).toBe(201);
+      }
+      return args;
+    };
+    const totals = () => experience(e.OUTCOMES as any, addDays(utcDay(), 1));
+    for (const ua of ["synthfide-deploy-check", "crawler", "Mozilla/5.0"]) await send("192.0.2.1", ua);
+    await send("192.0.2.1", "Cursor", current, old, "worked", "sf1.self");
+    await send("", "curl");
+    expect(await totals()).toEqual({ sources: 0, reports: 0, with_experience: 0, reproduced: 0, reached: false });
+    const first = await send("203.0.113.9", "curl");
+    expect((await post(e, first, "198.51.100.8")).status).toBe(409);
+    await send("203.0.113.7", "Cursor", current, old, "worked", "sf1.agent:cursor");
+    await send("203.0.113.2", "curl", other);
+    expect(await totals()).toMatchObject({ sources: 1, reports: 3, with_experience: 3, reproduced: 0 });
+    await send("198.51.100.9", "curl", current, old, "failed");
+    await send("198.51.100.9", "curl", current, old, "partly");
+    await send("198.51.100.9", "curl", old, current);
+    expect(await totals()).toMatchObject({ sources: 2, reports: 6, reproduced: 0 });
+    await send("198.51.100.9", "curl");
+    await send("2001:db8:1::1", "curl");
+    expect(await totals()).toMatchObject({ sources: 3, reports: 8, with_experience: 8, reproduced: 1 });
+    await send("2001:db8:1:2::1", "curl", other);
+    expect(await totals()).toMatchObject({ sources: 3, reports: 9, reproduced: 2 });
+    expect(JSON.stringify(e.OUTCOMES.db.prepare("SELECT * FROM outcomes").all())).not.toMatch(/curl|Cursor|synthfide|203\.0\.113|2001:db8/);
+  });
   it("GET /check returns a ticket for an exact server; the report is stored once", async () => {
     vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(T0);
     try {

@@ -167,14 +167,21 @@ const ticketer = (env: Env) => { const k = keysOf(env); return k && env.OUTCOMES
 
 /** One way in for usage reports (HTTP and the MCP tool). Stricter than feedback: a report counts toward a public
  * summary of someone else's project, so without the store, the key or a working limiter nothing is taken. */
-async function takeOutcome(env: Env, from: Origin, body: OutcomeInput): Promise<{ ok: true; receipt: { en: string; zh: string } } | { ok: false; error: string; status: number }> {
+async function takeOutcome(env: Env, from: Origin, body: OutcomeInput, client: Client): Promise<{ ok: true; receipt: { en: string; zh: string } } | { ok: false; error: string; status: number }> {
   const keys = keysOf(env);
   if (!env.OUTCOMES || !keys || !env.OUTCOME_LIMITER) return { ok: false, error: "reports are not available right now; lookups still work", status: 503 };
   const ok = await env.OUTCOME_LIMITER.limit({ key: from.net }).then((r) => r.success, () => null);
   if (ok === null) return { ok: false, error: "reports are not available right now; lookups still work", status: 503 }; // a limiter fault never lets reports through
   if (!ok) return { ok: false, error: "too many reports from this network; try again in a minute", status: 429 };
-  const r = await record(d1Store(env.OUTCOMES), keys, body, from.net, from.asn).catch(() => null);
+  const r = await record(d1Store(env.OUTCOMES), keys, body, from.net, from.asn, Date.now(), { client, scores: scores(env) }).catch(() => null);
   return r ?? { ok: false, error: "reports are not available right now; lookups still work", status: 503 };
+}
+
+function requestClient(req: Request, mcp: boolean): Client {
+  const client = classify(req.headers.get("user-agent"), mcp);
+  const named = sessionClient(req.headers.get("mcp-session-id"));
+  // Keep self and bot sessions excluded even when the user agent changes.
+  return named && (named === "bot" || named === "self" || client === "mcp") ? named : client;
 }
 
 async function outcome(req: Request, env: Env, from: Origin): Promise<Response> {
@@ -183,7 +190,7 @@ async function outcome(req: Request, env: Env, from: Origin): Promise<Response> 
   if (text == null) return json({ error: "request too large" }, 413);
   let body: OutcomeInput;
   try { body = JSON.parse(text); } catch { return json({ error: "send a JSON object" }, 400); }
-  const r = await takeOutcome(env, from, body);
+  const r = await takeOutcome(env, from, body, requestClient(req, false));
   return r.ok ? json({ recorded: true, receipt: r.receipt }, 201) : json({ error: r.error }, r.status);
 }
 
@@ -251,17 +258,13 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     if (path === "/feedback" || path === "/feedback/status") return await feedback(req, env, path, url);
     if (path === "/outcome") return await outcome(req, env, from);
     if (path === "/mcp") {
-      const ua = req.headers.get("user-agent");
-      let client = classify(ua, true), info: string | null = null;
-      // named at initialize: a crawler or our own check stays one whatever it says later; a plain MCP client takes the name
-      const named = sessionClient(req.headers.get("mcp-session-id"));
-      if (named && (named === "bot" || named === "self" || client === "mcp")) client = named;
+      let client = requestClient(req, true), info: string | null = null;
       if (req.method === "POST") { // refuse large bodies before the SDK parses them, and stop reading at the limit
         const body = await readCapped(req, MAX_BODY);
         if (body == null) return json({ error: "request too large" }, 413);
         req = new Request(req.url, { method: "POST", headers: req.headers, body });
         info = clientInfoName(body);
-        if (info != null) client = classify(ua, true, info);
+        if (info != null) client = classify(req.headers.get("user-agent"), true, info);
       }
       // Stateless: every request gets its own server and transport, so any isolate can answer any request.
       const used = use(env, ctx, client, from);
@@ -286,7 +289,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
           return r as Awaited<ReturnType<typeof delegationCheck>>;
         } } : {}),
         ...(env.OUTCOMES && keysOf(env) ? { outcome: async (i: OutcomeInput) => {
-          const r = await takeOutcome(env, from, i);
+          const r = await takeOutcome(env, from, i, client);
           if (!r.ok) throw new Error(r.error);
           return r;
         } } : {}),

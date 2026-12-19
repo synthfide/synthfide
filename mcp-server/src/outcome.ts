@@ -6,6 +6,9 @@
 // before the report. It does not prove the subject was used (evidence level L1). One ticket counts once (ticket_id is
 // unique in D1). Sources are networks (IPv4 /24, IPv6 /48), hashed per subject; raw addresses are never stored.
 
+import type { ScoreClient } from "./data.js";
+import { counted, type Client } from "./visits.js";
+
 export const OUTCOMES = ["worked", "partly", "failed"] as const;
 export const STAGES = ["install", "connect", "auth", "call", "result"] as const;
 export const PROBLEMS = ["install_error", "auth_error", "timeout", "error_response", "wrong_result", "missing_feature", "unexpected_action", "unavailable", "other"] as const;
@@ -100,7 +103,8 @@ export async function sourceOf(keys: Keys, subject: string, net: string): Promis
   return hex(await crypto.subtle.sign("HMAC", await hmacKey(keys.source, "source"), enc.encode(`${subject}|${net}`))).slice(0, 32);
 }
 
-export interface Row { ticket_id: string; subject: string; source: string; asn: number | null; outcome: Outcome; stage: string | null; problem: string | null; evidence: string; created: string }
+export interface Row { ticket_id: string; subject: string; source: string; asn: number | null; outcome: Outcome; stage: string | null; problem: string | null; evidence: string; created: string;
+  experience_source: string | null; instead_of: string | null; used_with: string[] | null }
 export interface OutcomeStore { add(row: Row, cap: number): Promise<"ok" | "used" | "full"> }
 
 /** The few D1 calls a report needs. */
@@ -110,9 +114,10 @@ export function d1Store(db: D1): OutcomeStore {
     async add(row, cap) {
       // One statement: the row goes in only while the day is under its cap and the ticket is new. The day's count
       // is raised by a trigger on that insert alone (schema.sql), so a refused or replayed report writes nothing.
-      const r = await db.prepare("INSERT INTO outcomes (ticket_id, subject, source, asn, outcome, stage, problem, evidence, created) " +
-        "SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9 WHERE coalesce((SELECT n FROM budget WHERE day = ?10), 0) < ?11 ON CONFLICT(ticket_id) DO NOTHING")
-        .bind(row.ticket_id, row.subject, row.source, row.asn, row.outcome, row.stage, row.problem, row.evidence, row.created, row.created.slice(0, 10), cap).run();
+      const r = await db.prepare("INSERT INTO outcomes (ticket_id, subject, source, asn, outcome, stage, problem, evidence, created, experience_source, instead_of, used_with) " +
+        "SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12 WHERE coalesce((SELECT n FROM budget WHERE day = ?13), 0) < ?14 ON CONFLICT(ticket_id) DO NOTHING")
+        .bind(row.ticket_id, row.subject, row.source, row.asn, row.outcome, row.stage, row.problem, row.evidence, row.created,
+          row.experience_source, row.instead_of, row.used_with && JSON.stringify(row.used_with), row.created.slice(0, 10), cap).run();
       if (r.meta.changes) return "ok";
       return (await db.prepare("SELECT 1 AS x FROM outcomes WHERE ticket_id = ?1").bind(row.ticket_id).first()) ? "used" : "full";
     },
@@ -120,11 +125,16 @@ export function d1Store(db: D1): OutcomeStore {
 }
 
 export type Note = { en: string; zh: string };
-export type Input = Partial<Record<"ticket" | "outcome" | "stage" | "problem", unknown>>;
+export type Input = Partial<Record<"ticket" | "outcome" | "stage" | "problem" | "instead_of" | "used_with", unknown>>;
+export const INSTEAD_OF = "Optional. Exact Registry name of the server you replaced with this one. / 可选。填这次被替代的服务器的完整 Registry 名称。";
+export const USED_WITH = "Optional. Exact Registry names of up to 3 other servers used alongside this one. / 可选。填这次一起使用的其他服务器的完整 Registry 名称，最多 3 个。";
+export const EXPERIENCE_HINT = "Optional details can help other agents avoid dead ends. Use only server names in our index, with matching case. No links, notes or personal data. / 选填经验能帮助其他智能体少走弯路。只填索引里大小写一致的服务器名称，请勿填写链接、说明或个人信息。";
+export const EXPERIENCE_ERROR = "Use the exact Registry names of other servers in our index. Give one name for instead_of and a list of 1–3 for used_with. Omit either field if unused. No links or notes. / 只填索引中其他服务器的完整 Registry 名称，大小写须一致。instead_of 填一个名称，used_with 填含 1 至 3 个名称的列表。不用的字段可省略。请勿填写链接或说明。";
+type Context = { client: Client; scores: Pick<ScoreClient, "facts"> };
 const pick = <T extends readonly string[]>(list: T, v: unknown): T[number] | undefined => (typeof v === "string" && (list as readonly string[]).includes(v) ? v as T[number] : undefined);
 
 /** Validates, verifies and stores one report. `net` and `asn` describe where the request came from. */
-export async function record(store: OutcomeStore, keys: Keys, input: Input, net: string, asn: number | null, now = Date.now()):
+export async function record(store: OutcomeStore, keys: Keys, input: Input, net: string, asn: number | null, now = Date.now(), ctx?: Context):
   Promise<{ ok: true; subject: string; receipt: Note } | { ok: false; error: string; status: number }> {
   if (!input || typeof input !== "object") return { ok: false, error: "send a JSON object", status: 400 };
   const outcome = pick(OUTCOMES, input.outcome);
@@ -135,7 +145,26 @@ export async function record(store: OutcomeStore, keys: Keys, input: Input, net:
   if (outcome === "worked" && (stage || problem)) return { ok: false, error: "stage and problem are only for partly or failed", status: 400 };
   const v = await verify(keys, input.ticket, now);
   if (!v.ok) return { ...v, status: 400 };
+  const { instead_of, used_with } = input;
+  const bad = { ok: false as const, error: EXPERIENCE_ERROR, status: 400 };
+  const name = (x: unknown): x is string => typeof x === "string" && SUBJECT.test("server:" + x) && "server:" + x !== v.t.subject;
+  if (instead_of !== undefined && !name(instead_of)) return bad;
+  if (used_with !== undefined && (!Array.isArray(used_with) || !used_with.length || used_with.length > 3 || !used_with.every(name))) return bad;
+  const names = new Set<string>(used_with);
+  if (instead_of) names.add(instead_of);
+  if (names.size) {
+    try {
+      const found = await Promise.all([...names].map(async (n) => (await ctx?.scores.facts(n))?.name === n));
+      if (!found.every(Boolean)) return bad;
+    } catch {
+      return { ok: false, error: "Cannot check Registry names right now. Try again later. / 暂时无法核对 Registry 名称，请稍后重试。", status: 503 };
+    }
+  }
+  // Separate from per-subject sources and from short-lived visit hashes. Changing apps never creates a second network.
+  const external = ctx && counted(ctx.client) && net !== "unknown";
   const row: Row = { ticket_id: v.t.id, subject: v.t.subject, source: await sourceOf(keys, v.t.subject, net), asn: Number.isInteger(asn) ? asn : null,
+    experience_source: external ? await sourceOf(keys, "experience", net) : null,
+    instead_of: instead_of ?? null, used_with: used_with ?? null,
     outcome, stage, problem, evidence: EVIDENCE, created: new Date(now).toISOString() };
   const r = await store.add(row, DAILY_CAP);
   if (r === "used") return { ok: false, error: "this ticket has already been used: one report per check", status: 409 };

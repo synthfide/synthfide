@@ -224,6 +224,28 @@ class Ledger(unittest.TestCase):
         finally:
             O.RULES = old
 
+    def test_experience_stays_out_of_public_input_and_expires_with_its_ticket(self):
+        import sqlite3
+        con = sqlite3.connect(":memory:")
+        con.row_factory = sqlite3.Row
+        with open(os.path.join(os.path.dirname(__file__), "..", "..", "mcp-server", "worker", "schema.sql"), encoding="utf-8") as f:
+            con.executescript(f.read())
+        con.execute("""INSERT INTO outcomes (ticket_id, subject, source, outcome, evidence, created, experience_source, instead_of, used_with)
+            VALUES ('t', 'server:com.demo/new', 'subject-hash', 'worked', 'L1', '2026-11-17T23:59:59Z',
+                    'private-hash', 'com.demo/old', '["com.demo/other"]')""")
+
+        class DB:
+            @staticmethod
+            def query(sql, *args):
+                return [dict(r) for r in con.execute(sql, args)]
+
+        row, = O.read(DB, "2026-11-17", "2026-11-18")
+        self.assertEqual(row["source"], "subject-hash")
+        self.assertTrue({"experience_source", "instead_of", "used_with"}.isdisjoint(row))
+        O.prune(DB, now=datetime(2026, 12, 18, 3, tzinfo=timezone.utc))
+        self.assertEqual(DB.query("SELECT * FROM outcomes"), [])
+        con.close()
+
     def test_prune_deletes_only_what_left_the_window(self):
         class FakeD1:
             sql = []

@@ -2,6 +2,7 @@
 // and an OpenAPI description of the plain HTTP calls. All three are built from the same few values, so they agree.
 // Every sentence is in English and Chinese ("English / 中文"); field names and values stay as they are.
 import { INTENTS } from "./feedback.js";
+import { EXPERIENCE_HINT, INSTEAD_OF, USED_WITH } from "./outcome.js";
 import { SERVER_VERSION } from "./tools.js";
 
 export const SERVER_NAME = "io.github.synthfide/synthfide-mcp";
@@ -78,7 +79,10 @@ export function openapi(origin: string) {
         requestBody: body({ agent: { type: "string", description: both("The other agent's Agent Card URL or website", "对方的名片地址或网站") }, lang: langProp }, ["agent"]),
         responses: answers(["for_the_other_agent (or null with a reason) and forward_rules", "for_the_other_agent（或 null 加原因）和 forward_rules"]) } },
       "/outcome": { post: { operationId: "reportOutcome", summary: both("After using a server or agent, say whether it worked", "用过服务器或智能体之后，回报结果"),
+        description: EXPERIENCE_HINT,
         requestBody: body({ ticket: { type: "string" }, outcome: { type: "string", enum: ["worked", "partly", "failed"] },
+          instead_of: { type: "string", description: INSTEAD_OF },
+          used_with: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 3, description: USED_WITH },
           stage: { type: "string", enum: ["install", "connect", "auth", "call", "result"] } }, ["ticket", "outcome"]),
         responses: answers(["recorded", "已记录"], "201") } },
     },
