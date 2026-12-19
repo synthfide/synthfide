@@ -1,4 +1,19 @@
 {
+"com.blockvectra/docs": {
+"active": true,
+"early": true,
+"early_at": "2026-12-19T16:17:47Z",
+"early_awarded": true,
+"early_no": 5,
+"early_owner": "github:337237387",
+"evidence": "https://github.com/blockvectra/mcp/blob/HEAD/.github/synthfide.json",
+"first_verified": "2026-12-19T16:17:47Z",
+"kind": "github",
+"last_verified": "2026-12-19T18:10:38Z",
+"method": "file",
+"owner": "github:337237387",
+"owner_label": "blockvectra"
+},
 "com.botsafezone/botsafezone": {
 "active": true,
 "early": true,
@@ -9,7 +24,7 @@
 "evidence": "https://botsafezone.com/.well-known/synthfide.json",
 "first_verified": "2026-12-18T07:18:22Z",
 "kind": "domain",
-"last_verified": "2026-12-19T13:29:13Z",
+"last_verified": "2026-12-19T18:10:39Z",
 "method": "file",
 "owner": "domain:botsafezone.com",
 "owner_label": "botsafezone.com"
@@ -24,7 +39,7 @@
 "evidence": "https://uk-drops-feed.8bitbudgets.workers.dev/.well-known/synthfide.json",
 "first_verified": "2026-12-18T12:41:36Z",
 "kind": "domain",
-"last_verified": "2026-12-19T13:29:14Z",
+"last_verified": "2026-12-19T18:10:41Z",
 "method": "file",
 "owner": "domain:8bitbudgets.workers.dev",
 "owner_label": "8bitbudgets.workers.dev"
@@ -39,7 +54,7 @@
 "evidence": "https://github.com/synthfide/synthfide",
 "first_verified": "2026-12-18T07:30:49Z",
 "kind": "github",
-"last_verified": "2026-12-19T13:29:16Z",
+"last_verified": "2026-12-19T18:10:42Z",
 "method": "github_login",
 "owner": "github:369496811",
 "owner_label": "synthfide"
@@ -54,7 +69,7 @@
 "evidence": "https://api.leanupjs.org/.well-known/synthfide.json",
 "first_verified": "2026-12-18T07:18:18Z",
 "kind": "domain",
-"last_verified": "2026-12-19T13:29:17Z",
+"last_verified": "2026-12-19T18:10:43Z",
 "method": "file",
 "owner": "domain:leanupjs.org",
 "owner_label": "leanupjs.org"
