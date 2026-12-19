@@ -42,9 +42,26 @@
       <button type="submit" disabled>查询</button></div>
     <ul class="hsug" id="hsug" aria-live="polite" hidden></ul>
     <div class="verdict" id="hv" role="status" aria-live="polite" hidden></div>
+    <p id="search-help" role="status" hidden>Search couldn’t load. Open an example below or refresh the page.<br>查询暂时无法使用。请点下面的示例，或刷新页面再试。</p>
     <div id="examples"><p class="qtry"><b>工具</b><a href="../mcp/s/com.stripe/mcp/" data-n="com.stripe/mcp">Stripe</a><a href="../mcp/s/com.notion/mcp/" data-n="com.notion/mcp">Notion</a><a href="../mcp/?q=npx%20%40playwright%2Fmcp" data-n="npx @playwright/mcp">Playwright</a></p><p class="qtry"><b>智能体</b><a href="../agents/a/looloomi.ai/">CometCloud AI</a><a href="../agents/a/looloomi.ai/">looloomi.ai</a></p></div>
   </form>
-  <script defer src="../assets/search.js?v=d5c7f23dbf"></script>
+  <script data-part="search-fallback">
+  document.addEventListener("DOMContentLoaded",function(){
+    var q=document.getElementById("hq");
+    if(q.dataset.searchReady)return;
+    // A full site can go live while the static route still serves the older directory script.
+    q.disabled=false;
+    var script=document.createElement("script");
+    script.src="../assets/search.js?v=6a9e25774a";
+    script.onerror=script.onload=function(){
+      if(q.dataset.searchReady)return;
+      document.getElementById("examples").hidden=false;
+      document.getElementById("search-help").hidden=false
+    };
+    document.head.appendChild(script)
+  });
+  </script>
+  <script defer src="../mcp/mcp.js?v=274109c7c7" data-search-only></script>
   <p class="free">免费查询 · 无需注册 · 证据可查</p>
 </section>
 <section id="daily">

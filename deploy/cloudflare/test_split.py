@@ -158,6 +158,46 @@ class Static(unittest.TestCase):
             self.assertIn(p, fs)
         self.assertTrue(fs["mcp/mcp.js"].startswith(b"window.SF_RULES="))
 
+    def test_first_static_deploy_with_only_existing_routes(self):
+        import re
+        import static
+        from pathlib import Path
+        from urllib.parse import urljoin, urlsplit
+        files = static.files()
+        old_routes = {"/": "index.html", "/zh/": "zh/index.html", "/mcp/mcp.js": "mcp/mcp.js"}
+        # The previous site has no standalone search file. Only pre-existing routes can serve new bytes.
+        served = {route: files[key] for route, key in old_routes.items()}
+        search = (Path(static.REPO) / "assets/search.js").read_text(encoding="utf-8")
+        for route in ("/", "/zh/"):
+            scripts = re.findall(r'<script [^>]*src="([^"]+)"', served[route].decode())
+            urls = [urlsplit(urljoin(route, src)).path for src in scripts]
+            self.assertIn("/mcp/mcp.js", urls)
+            self.assertNotIn("/assets/search.js", urls)
+        # The old directory also asks for mcp.js, with its own old cache key.
+        self.assertIn(search, served["/mcp/mcp.js"].decode())
+        self.assertNotIn('script.src="../assets/search.js"', served["/mcp/mcp.js"].decode())
+
+    def test_switching_static_workers_keeps_search_available_after_each_route(self):
+        import routes
+        import static
+        host = "example.com"
+        old = {host + suffix: {"pattern": host + suffix, "id": suffix, "script": "synthfide-static-old"}
+               for suffix in ("/", "/zh/", "/mcp/mcp.js")}
+        moved = set()
+
+        def update(method, path, payload):
+            self.assertEqual(method, "PUT")
+            moved.add(payload["pattern"])
+            if moved.intersection({host + "/", host + "/zh/"}):
+                self.assertIn(host + "/mcp/mcp.js", moved)
+
+        with mock.patch.object(routes, "zone_id", return_value="z"), \
+                mock.patch.object(routes, "routes", return_value=list(old.values())), \
+                mock.patch.object(routes, "call", side_effect=update), \
+                mock.patch.object(static, "patterns", return_value=set(old)):
+            static.routes([host])
+        self.assertEqual(moved, set(old))
+
     def test_every_route_is_exact_so_it_wins_over_the_big_workers(self):
         import static
         pats = static.patterns(["synthfide.com"])

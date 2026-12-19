@@ -1,5 +1,11 @@
 {
  "norm": [
+  ["npm", "fetch.tgz", null],
+  ["npm", "fetch-1.0.0.tar.gz", null],
+  ["npm", "FETCH.TAR", null],
+  ["npm", "fetch@local.tgz", null],
+  ["npm", "@org/fetch.tgz", "npm:@org/fetch.tgz"],
+  ["npm", "fetch-tgz@1", "npm:fetch-tgz"],
   [
    "name",
    "io.github.GitHub/github-mcp-server",

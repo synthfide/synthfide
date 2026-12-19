@@ -2,12 +2,16 @@
 import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
+import {execFileSync} from "node:child_process";
+
+const bundle=execFileSync(process.env.PYTHON||(process.platform==="win32"?"python":"python3"),
+  ["-X","utf8","-c","import build,sys;sys.stdout.buffer.write(build.mcp_js().encode())"],
+  {cwd:new URL("../mcp-score/",import.meta.url),encoding:"utf8"});
 
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function home(data={},lang="en",search=""){
   const html=readFileSync(new URL(lang==="en"?"../index.html":"../zh/index.html",import.meta.url),"utf8");
-  const script=readFileSync(new URL("../assets/search.js",import.meta.url),"utf8");
-  assert.match(html,/src="[^"]*assets\/search\.js\?v=/);
+  assert.match(html,/<script defer src="[^"]*mcp\/mcp\.js\?v=[a-f0-9]+" data-search-only/);
   function element(tag){
     return {tag,children:[],listeners:{},value:"",hidden:true,
       setAttribute(k,v){this[k]=v},
@@ -35,22 +39,18 @@ function home(data={},lang="en",search=""){
     return {ok:true,json:async()=>["agents","servers"].includes(key)?{[key]:value||[]}:value};
   };
   let timer;
-  let loaded=script;
+  doc.currentScript={hasAttribute:k=>!data.legacy&&k==="data-search-only"};
   if(data.legacy){
     Object.assign(ids,{q:ids.hq,results:ids.hsug,qs:ids.hv});
     delete ids.hq;delete ids.hsug;delete ids.hv;
     form.classList=ids.results.classList={add(){}};
     ids.q.form=form;
+    doc.documentElement.getAttribute=()=>doc.documentElement.lang;
     doc.querySelector=s=>s===".qtry"?ids.examples:null;
-    loaded="";
-    doc.head={appendChild(e){assert.equal(e.src,"../assets/search.js");loaded=script}};
-    const mcp=readFileSync(new URL("../mcp-score/static/mcp.js",import.meta.url),"utf8");
-    new Function("document","window",mcp.split('  var sec=document.querySelector(".srv")')[0]+'})();')(doc,{});
-    assert.ok(loaded,"old #q loads shared search");
   }
-  new Function("document","window","fetch","location","setTimeout","clearTimeout","navigator","sessionStorage",loaded)(
+  new Function("document","window","fetch","location","setTimeout","clearTimeout","navigator","sessionStorage",bundle)(
     doc,{fetch},fetch,{search,assign:path=>jumps.push(path)},fn=>timer=fn,()=>timer=null,
-    {clipboard:{writeText:async text=>copied.push(text)}},{setItem:(k,v)=>saved.push(v),getItem:()=>null,removeItem(){}});
+    {clipboard:{writeText:async text=>copied.push(text)}},{setItem:(k,v)=>saved.push(v),getItem:()=>data.state,removeItem(){}});
   function type(v,submit=false){
     const input=ids.hq||ids.q;
     input.value=v;
@@ -375,4 +375,124 @@ test("invalid aliases release the loading state and a new input retries the brok
   await h.type("acme.com");
   assert.equal(h.calls.filter(([url])=>url.includes("index.json")).length,2);
   assert.match(h.hsug.textContent,/Tools.*Test/);
+});
+
+test("local npm archives never become public lookups or language transfers",async()=>{
+  for(const v of ["npm install -g fetch.tgz","npm install fetch-1.0.0.tar.gz","npm i 'fetch.TAR'",
+    "npx -y demo.TGZ","npx -p demo.tar.gz -- run","npm exec demo@local.tgz"]){
+    const h=home();await h.type(v,true);h.link.emit("click");
+    assert.deepEqual(h.calls,[],v);assert.deepEqual(h.saved,[],v);
+    assert.match(h.hsug.textContent,/public.*link|package name/i);
+  }
+});
+
+test("long public GitHub names work in HTTPS and SSH without relaxing private paths",async()=>{
+  for(const project of ["modelcontextprotocol/servers","org/modelcontextprotocol","org/long-public-modelcontextprotocol-server"]){
+    for(const url of ["https://github.com/"+project,"ssh://git@github.com/"+project+".git"]){
+      const h=home();await h.type(url,true);
+      assert.deepEqual(h.calls.map(([,init])=>JSON.parse(init.body).target),["https://github.com/"+project],url);
+    }
+  }
+  for(const url of ["https://github.com/ghp_abc/servers","https://github.com/owner/github_pat_demo",
+    "https://github.com/modelcontextprotocol/servers?token=abc","https://a:b@github.com/modelcontextprotocol/servers",
+    "https://other.example/modelcontextprotocol/servers","https://github.com/owner/secret"]){
+    const h=home();await h.type(url,true);h.link.emit("click");
+    assert.deepEqual(h.calls,[],url);assert.deepEqual(h.saved,[],url);
+  }
+});
+
+test("uncertain GitHub names need confirmation and only the project is sent",async()=>{
+  const project="org/abc123456789def",h=home();
+  await h.type("https://github.com/"+project+"/tree/main?ref=docs",true);
+  h.link.emit("click");assert.deepEqual(h.calls,[]);assert.deepEqual(h.saved,[]);
+  h.switchLang("zh-CN");
+  const confirm=h.hsug.firstChild.firstChild;
+  assert.match(h.hsug.textContent,/公开项目/);assert.equal(confirm.textContent,project);
+  confirm.emit("click");await tick();
+  assert.deepEqual(h.calls.map(([,init])=>JSON.parse(init.body).target),["https://github.com/"+project]);
+});
+
+test("public card paths in the shared ID vectors keep their original spelling",async()=>{
+  const {unsafeReason}=await import("../mcp-server/src/reach.ts");
+  const vectors=JSON.parse(readFileSync(new URL("../agents/tests/id_vectors.json",import.meta.url)));
+  const cards=vectors.filter(([url,id])=>id&&!unsafeReason(url));
+  assert.ok(cards.some(([url])=>url==="https://x.com:/a.json"));
+  for(const [url] of cards){
+    const h=home({agent:{agent:null}});await h.type(url,true);
+    if(new URL(url).pathname==="/"){
+      assert.deepEqual(h.calls.map(([u])=>u),["./mcp/api/index.json","./agents/api/suggest.json"],url);
+      continue
+    }
+    if(!/\.json\/*$/i.test(url))h.hsug.firstChild.children[1].emit("click");
+    assert.deepEqual(h.calls.map(([u])=>u),["https://mcp.synthfide.com/agent?agent="+encodeURIComponent(url)+"&lang=en"],url);
+  }
+  for(const url of ["https://x.com:444/a.json","https://x.com:0/a.json","https://x.com:x/a.json","https://x.com:/token/a.json"]){
+    const h=home();await h.type(url,true);assert.deepEqual(h.calls,[],url);
+  }
+});
+
+test("npx discards runtime paths but keeps installer source and package checks",async()=>{
+  const pkg="@modelcontextprotocol/server-filesystem";
+  for(const args of ["/tmp","/tmp '/my files'","-- /private","-- --folder /tmp"]){
+    const h=home();await h.type("npx -y "+pkg+" "+args,true);h.link.emit("click");
+    assert.deepEqual(h.calls.map(([,init])=>JSON.parse(init.body).target),["npx "+pkg],args);
+    assert.equal(JSON.parse(h.saved[0]).value,"npx "+pkg);
+  }
+  for(const v of ["npx --registry=other foo /tmp","npx foo /tmp --registry=other",
+    "npx foo --package=other","npx --package=a --package=b app","npm install foo /tmp"]){
+    const h=home();await h.type(v,true);assert.deepEqual(h.calls,[],v);
+  }
+});
+
+for(const kind of ["tool","agent"])test("language switch keeps the chosen "+kind+" and ignores late answers",async()=>{
+  const url="https://example.com/mcp", tool=kind==="tool";
+  for(const late of [false,true]){
+    let release;
+    const en={agent:null,verdict_level:"ok",verdict:"Complete."};
+    const data={check:en,agent:en};
+    if(late)data[tool?"check":"agent"]=new Promise(r=>release=r);
+    const h=home(data);await h.type(url,true);
+    h.hsug.firstChild.children[tool?0:1].emit("click");await tick();
+    if(!late)assert.match(h.hv.textContent,tool?/Complete.*Copy/:/No public profile/);
+    data.check={verdict_level:"ok",verdict:"已完成。"};data.agent={agent:null};
+    h.switchLang("zh-CN");
+    assert.equal(h.hsug.hidden,true);
+    assert.doesNotMatch(h.hv.textContent,/Complete|Copy|No public/);
+    await tick();
+    assert.equal(h.calls.length,2);
+    if(tool)assert.deepEqual(JSON.parse(h.calls[1][1].body),{target:url,lang:"zh",intent:"verify"});
+    else assert.equal(h.calls[1][0],"https://mcp.synthfide.com/agent?agent="+encodeURIComponent(url)+"&lang=zh");
+    if(late){release({...en,agent:{id:"old.example"}});await tick()}
+    assert.deepEqual(h.jumps,[]);
+    assert.match(h.hv.textContent,tool?/已完成.*复制/:/暂时没找到.*名片地址/);
+    h.link.emit("click");
+    const next=home({state:h.saved[0],agent:en,check:en});
+    await tick();assert.deepEqual(next.calls,[h.calls[0]]);
+    await h.type(url+"/other",true);assert.match(h.hsug.textContent,/你想查什么/);
+  }
+});
+
+test("legacy keyboard hint only offers Enter in either language",async()=>{
+  for(const lang of ["en","zh"]){
+    const h=home({legacy:true},lang);await h.type("npx example");
+    assert.match(h.results.textContent,lang==="en"?/Enter/:/回车/);
+    assert.doesNotMatch(h.results.textContent,/tap|点/);
+  }
+});
+
+test("script failure unlocks the input and offers bilingual help and real example links",()=>{
+  for(const file of ["index.html","zh/index.html","404.html"]){
+    const html=readFileSync(new URL("../"+file,import.meta.url),"utf8");
+    const boot=html.match(/<script data-part="search-fallback">([\s\S]*?)<\/script>/);
+    assert.ok(boot,file);
+    const q={disabled:true,dataset:{}},help={hidden:true},examples={hidden:false};
+    const listeners={};
+    const doc={getElementById:id=>({hq:q,"search-help":help,examples})[id],
+      addEventListener:(k,fn)=>listeners[k]=fn,head:{appendChild:s=>s.onerror()},createElement:()=>({})};
+    new Function("document",boot[1])(doc);
+    listeners.DOMContentLoaded();
+    assert.equal(q.disabled,false);assert.equal(help.hidden,false);assert.equal(examples.hidden,false);
+    assert.match(html,/id="search-help"[^>]*>.*example.*示例/);
+    assert.match(html,/href="[^"]*mcp\/s\/com.stripe\/mcp\/"/);
+  }
 });

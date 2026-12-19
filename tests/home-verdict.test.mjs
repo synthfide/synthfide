@@ -11,7 +11,7 @@ test("home: both languages have the answer box and the built script, with no pla
   for (const [k, html] of Object.entries(pages)) {
     assert.match(html, /<div class="verdict" id="hv" role="status" aria-live="polite" hidden><\/div>/, k);
     assert.doesNotMatch(html, /__(ROOT|LANG|WORDS)__/, k);
-    assert.match(html, /<script defer src="(?:\.\/|\.\.\/)assets\/search\.js\?v=[0-9a-f]{10}"><\/script>/);
+    assert.match(html, /<script defer src="(?:\.\/|\.\.\/)mcp\/mcp\.js\?v=[0-9a-f]{10}" data-search-only><\/script>/);
     assert.ok(html.includes('data-root="' + (k === "en" ? "./" : "../") + '"'));
   }
   assert.match(pages.zh, /输入名称、网址、安装命令或查询码/);

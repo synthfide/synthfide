@@ -630,8 +630,9 @@ class SiteCopy(unittest.TestCase):
                           'data-en="Enter a name, URL, install command or lookup code"', 'data-zh="输入名称、网址、安装命令或查询码"'):
                 self.assertIn(token, form)
             self.assertEqual(form.count("agents/a/"), 2)
-            urls = re.findall(r'<script defer src="[^"]*(assets/search[.]js[?]v=[0-9a-f]{10})"', page)
+            urls = re.findall(r'<script (?:defer )?src="[^"]*(mcp/mcp[.]js[?]v=[0-9a-f]{10})"', page)
             self.assertEqual(len(urls), 1)
+            self.assertIn("assets/search.js?v=", page)
             scripts.update(urls)
             self.assertNotIn("function classify(", page)
         self.assertEqual(len(scripts), 1)

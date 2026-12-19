@@ -29,14 +29,6 @@
   function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]})}
 })();
 (function(){
-  // Older directory HTML has #q, #qs and #results. Bind the same search implementation.
-  var q=document.getElementById("q");
-  if(!q||!q.form||document.getElementById("hq"))return;
-  var script=document.createElement("script");
-  script.src="../assets/search.js";
-  document.head.appendChild(script)
-})();
-(function(){
   var sec=document.querySelector(".srv");if(!sec)return;
   // the details come from the JSON; if it does not load, say so, offer a retry, and keep the claim card usable
   function TL(en,zh){return '<span lang="en">'+en+'</span><span lang="zh-CN">'+zh+'</span>'}

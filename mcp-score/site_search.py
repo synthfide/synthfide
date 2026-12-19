@@ -64,6 +64,22 @@ def search_box(r, tr, agent=None):
       <button type="submit" disabled>{tr("Check", "查询")}</button></div>
     <ul class="hsug" id="hsug" aria-live="polite" hidden></ul>
     <div class="verdict" id="hv" role="status" aria-live="polite" hidden></div>
+    <p id="search-help" role="status" hidden>Search couldn’t load. Open an example below or refresh the page.<br>查询暂时无法使用。请点下面的示例，或刷新页面再试。</p>
     {examples(r, agent, labels)}
   </form>
-  <script defer src="{r}assets/search.js?v={VERSION}"></script>'''
+  <script data-part="search-fallback">
+  document.addEventListener("DOMContentLoaded",function(){{
+    var q=document.getElementById("hq");
+    if(q.dataset.searchReady)return;
+    // A full site can go live while the static route still serves the older directory script.
+    q.disabled=false;
+    var script=document.createElement("script");
+    script.src="{r}assets/search.js?v={VERSION}";
+    script.onerror=script.onload=function(){{
+      if(q.dataset.searchReady)return;
+      document.getElementById("examples").hidden=false;
+      document.getElementById("search-help").hidden=false
+    }};
+    document.head.appendChild(script)
+  }});
+  </script>'''

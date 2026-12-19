@@ -47,6 +47,8 @@ def norm(kind, raw):
         s = s.lower()
         # [ \t\r\n], not \s: the two languages disagree on what \s matches (JavaScript includes U+FEFF)
         m = re.match(r"^(@[^/@ \t\r\n]+/[^@ \t\r\n]+|[^@ \t\r\n/][^@ \t\r\n]*)(@.*)?\Z", s, re.S)  # drop a version or tag
+        if m and ((not m.group(1).startswith("@") and NPM_ARCHIVE.search(m.group(1))) or NPM_ARCHIVE.search(m.group(2) or "")):
+            return None
         if m and (m.group(2) or "").startswith("@npm:"):  # name@npm:real-package installs real-package
             return norm("npm", m.group(2)[5:])
         if not m or not NPM_NAME.match(m.group(1)) or not NPM_VERSION.match(m.group(2) or ""):  # fetch@https://... installs from that URL
@@ -94,6 +96,7 @@ def norm(kind, raw):
 
 
 NPM_NAME = re.compile(r"^(?:@[a-z0-9~-][a-z0-9._~-]*/)?[a-z0-9~][a-z0-9._~-]*\Z")  # npm's own rules for a package name
+NPM_ARCHIVE = re.compile(r"\.(?:tgz|tar\.gz|tar)\Z")
 NPM_VERSION = re.compile(r"^(?:@[a-z0-9._^~<>=*+-]*)?\Z")  # a version, range or tag; not a URL, path or git spec
 PYPI_NAME = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?\Z")  # PEP 508 project name
 OCI_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]*(?::[0-9]+)?(?:/[a-z0-9][a-z0-9._-]*)*\Z")  # registry host[:port] and path, after tag and digest are removed

@@ -6,6 +6,7 @@ Writes OUT_DIR/mcp/{index.html, s/<name>/index.html, badge/<name>.svg,
 badge/<name>/checks.svg, api/<name>.json, api/index.json, mcp.css, mcp.js}.
 """
 import time, functools
+from pathlib import Path
 import json, os, re, sys, shutil
 from urllib.parse import quote
 from html import escape
@@ -40,7 +41,7 @@ def T(en, zh):
 
 
 _REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-_SERVED = {"assets/site.css": "assets/site.css", "mcp/mcp.css": "mcp-score/static/mcp.css", "mcp/mcp.js": "mcp-score/static/mcp.js",
+_SERVED = {"assets/site.css": "assets/site.css", "mcp/mcp.css": "mcp-score/static/mcp.css",
            "agents/agents.css": "agents/agents.css"}
 
 
@@ -50,10 +51,10 @@ def ver(served):
     import hashlib
     src = _SERVED.get(served)
     try:
-        with open(os.path.join(_REPO, src), "rb") as f:
-            data = f.read()
-        if served == "mcp/mcp.js":  # the published script starts with the rule labels: fingerprint what is served
-            data = js_labels().encode("utf-8") + data
+        if served == "mcp/mcp.js":
+            data = mcp_js().encode("utf-8")
+        else:
+            data = Path(_REPO, src).read_bytes()
         return served + "?v=" + hashlib.sha256(data).hexdigest()[:10]
     except (TypeError, OSError):
         return served
@@ -371,6 +372,15 @@ def history_html(r):
     lis = "".join(f"<li><time>{escape(d)}</time> {t}</li>" for d, t in reversed(rows))
     return (f'<div class="card hist"><h3>{T("Change history", "变化记录")}</h3><ul>{lis}</ul>'
             f'<p class="muted">{T("Recorded by the daily check. Changes are normal; this list only shows what was observed.", "由每日检查记录。项目有变化很正常，这里只列出观察到的事实。")}</p></div>')
+
+
+def mcp_js():
+    """Both publishers serve the same script on the existing /mcp/mcp.js route."""
+    directory = Path(HERE, "static/mcp.js").read_text(encoding="utf-8")
+    search = Path(_REPO, "assets/search.js").read_text(encoding="utf-8")
+    # Home pages already handle their own menu, language links and feedback.
+    return (js_labels() + 'if (!document.currentScript?.hasAttribute("data-search-only")) {\n'
+            + directory + "\n}\n" + search)
 
 
 def js_labels():
@@ -875,7 +885,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     write(os.path.join(m, "api", "early.json"), json.dumps(early, ensure_ascii=False, separators=(",", ":")))
     shutil.copy(os.path.join(HERE, "static", "mcp.css"), os.path.join(m, "mcp.css"))
     shutil.copytree(os.path.join(HERE, "static", "medals"), os.path.join(m, "medals"), dirs_exist_ok=True)
-    write(os.path.join(m, "mcp.js"), js_labels() + open(os.path.join(HERE, "static", "mcp.js"), encoding="utf-8").read())
+    write(os.path.join(m, "mcp.js"), mcp_js())
     if cards_dir:
         write(os.path.join(cards_dir, "scenes.json"), json.dumps([[d, p] for p, d in scenes.items() if not os.path.exists(p)]))
         write(os.path.join(cards_dir, "cards.json"), json.dumps(jobs, ensure_ascii=False))

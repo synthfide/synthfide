@@ -24,6 +24,7 @@
       out=document.getElementById('hv'), examples=document.getElementById('examples');
   var legacy=!q&&document.getElementById('q');
   if(legacy){
+    if(!legacy.form)return;
     q=legacy;f=q.form;ul=document.getElementById('results');out=document.getElementById('qs');
     examples=document.querySelector('.qtry')||document.createElement('div');
     f.dataset.root='../';
@@ -33,10 +34,10 @@
     f.appendChild(ul);
     ul.hidden=true
   }
-  if(!f||!q||!ul||!out||!window.fetch)return;
+  if(!f||!q||!ul||!out||!window.fetch||q.dataset.searchReady)return;
   q.disabled=false;
   f.querySelectorAll('button[type="submit"]').forEach(function(b){b.disabled=false});
-  var tm,root=f.dataset.root,lang,W,seq=0,sug=0,asked=null,selected=null,composing=false;
+  var tm,root=f.dataset.root,lang,W,seq=0,sug=0,asked=null,selected=null,choice=null,composing=false;
   var LEVELS=/^(go|ok|look|stop|wait|pick|none)$/;
   var indexes={};
 
@@ -52,10 +53,11 @@
       tool:tr("Tool","工具"),agent:tr("AI agent card","智能体名片"),
       busy:tr("Checking…","正在查…"),err:tr("Could not check right now. Please try again later.","暂时查不了，请稍后再试。"),
       incomplete:tr("One list could not load. Type again to retry.","有一份名单暂时无法加载，请重新输入。"),
-      enter:tr("Press Enter or tap Check.","按回车或点“查询”。"),
+      enter:legacy?tr("Press Enter to check.","按回车查询。"):tr("Press Enter or tap Check.","按回车或点“查询”。"),
       none:tr("No match yet. Try a full name, website or install command.","暂时没找到。可以试试完整名称、官网地址或安装命令。"),
       card:tr("No public profile found for this card.","暂时没找到这张名片的公开档案。"),
       invalid:tr("Check the code or paste the full https card address without extra parameters.","请核对查询码，或粘贴不带额外参数的完整 https 名片地址。"),
+      confirm:tr("Check this public project?","查询这个公开项目吗？"),
       github:tr("Paste the full GitHub project link or type the tool name.","请粘贴完整的 GitHub 项目链接，或输入工具名称。"),
       secret:tr("Remove any passwords, keys or tokens before checking. Your input stayed in this browser.","请先删掉密码、密钥或令牌再查。输入内容未发出。"),
       package:tr("Paste just the package name or a public link.","请只粘贴包名或公开链接。"),
@@ -72,8 +74,9 @@
       if(previous===lang)return;
       if(asked!==null)search(true);
       else if(!ul.hidden){
-        if(indexes.servers||indexes.agents)search(false);
-        else message(classify(q.value.trim()).error||W.enter)
+        var current=classify(q.value.trim());
+        if(indexes.servers||indexes.agents||current.both||current.confirm)search(false);
+        else message(current.error||W.enter)
       }
     })
   });
@@ -101,10 +104,12 @@
     if(Array.from(v).length>512||/[?#%\\]/.test(path)||parts[1].includes('@'))return true;
     if(/^(hooks\.slack\.com|hooks\.zapier\.com)$|(^|\.)webhook\.office\.com$/.test(host))return true;
     if(/^(discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)$/.test(host)&&/^\/api\/(v\d+\/)?webhooks\//i.test(path))return true;
+    // Only the canonical owner/project pair is public by shape. Keep secret words blocked.
+    var project=/^https:\/\/github\.com\/[a-z0-9][a-z0-9-]{0,38}\/[\w.-]{1,100}$/i.test(v);
     return path.split('/').some(function(seg){
-      return Array.from(seg).length>24||/[;=]|[a-z0-9]{16}/i.test(seg)
+      return (!project&&(Array.from(seg).length>24||/[a-z0-9]{16}/i.test(seg)))||/[;=]/.test(seg)
         ||/(?:^|[^a-z0-9])(?:tokens?|secrets?|keys?|apikey|sig|signature|auth|jwt|hooks?|webhooks?|password|passwd|credentials?)(?:$|[^a-z0-9])/i.test(seg)
-        ||(seg.match(/[a-z0-9]{12,}/ig)||[]).some(function(run){return /\d/.test(run)&&/[a-z]/i.test(run)})
+        ||!project&&(seg.match(/[a-z0-9]{12,}/ig)||[]).some(function(run){return /\d/.test(run)&&/[a-z]/i.test(run)})
     })
   }
 
@@ -151,13 +156,20 @@
         if(pick){if(explicit||target)return '';explicit=val}
         continue
       }
+      // npx has one program. Later positional arguments belong to it, never to the lookup.
+      if(cmd==='npx'&&target&&(end||!t.startsWith('-')))continue;
       if(target||!t||t.startsWith('-'))return '';
       target=t;
       if(docker)break
     }
     var valid=docker ? /^[\w][\w.-]*(?:\/[\w.-]+)*(?::[\w.-]+)?$/ :
       python ? /^[\w][\w.-]*(?:==[\w.+-]+)?$/ : /^(?:@[\w.-]+\/)?[\w~][\w.~-]*(?:@[\w.^~-]+)?$/;
-    if(!valid.test(explicit||target))return '';
+    var spec=explicit||target;
+    if(!valid.test(spec))return '';
+    if(!docker&&!python){
+      var at=spec.indexOf('@',1), archive=/\.(?:tgz|tar\.gz|tar)$/i;
+      if((!spec.startsWith('@')&&archive.test(spec.split('@')[0]))||(at>0&&archive.test(spec.slice(at+1))))return ''
+    }
     var launcher=docker?'docker run ':cmd==='pipx run'&&explicit?'pipx run ':python?'uvx ':'npx ';
     return launcher+(explicit?selector+'='+explicit:target)
   }
@@ -174,17 +186,22 @@
     var gh=/^(?:(?:https?:\/\/)?(?:www\.)?github\.com(?::443)?\/|git@github\.com[:/])([\w-]+)\/([\w.-]+)(?:[/?#]|$)/i.exec(v);
     if(gh){
       var repo='https://github.com/'+gh[1]+'/'+gh[2].replace(/\.git$/i,'');
-      return privateAddress(repo)?{error:W.secret}:{tool:repo}
+      if(privateAddress(repo))return {error:W.secret};
+      var unclear=[gh[1],gh[2]].some(function(part){
+        return (part.match(/[a-z0-9]{12,}/ig)||[]).some(function(run){return /\d/.test(run)})
+      });
+      return unclear?{confirm:repo}:{tool:repo}
     }
     if(/^(?:https?:\/\/)?(?:www\.)?github\.com(?:[:/?#]|$)/i.test(v))return {error:W.github};
     var hasQuery=v.includes('?');
     var url=/^https?:\/\//i.test(v),card=/\.json\/*(?:$|[?#])|\/(?:\.well-known\/agent(?:-card)?|agent-card)\/*(?:$|[?#])/i.test(v);
-    if(url||/^(?:[a-z0-9-]+\.)+[a-z0-9-]+\.?(?::\d+)?(?:\/|$)/i.test(v)){
+    if(url||/^(?:[a-z0-9-]+\.)+[a-z0-9-]+\.?(?::\d*)?(?:\/|$)/i.test(v)){
       // Strip public campaign tags on tool links before checking or retaining the target.
       if(!card)v=v.replace(/\?utm(?:_\w+)?=[\w.-]+(?:&utm_\w+=[\w.-]+)*$/i,'');
       if(privateAddress(v))return {error:W.secret}
     }
-    var web=/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z0-9-]+\.?)(?::(\d+))?(\/[^\s?#\\]*)?$/i.exec(v);
+    var web=/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z0-9-]+\.?)(?::(\d*))?(\/[^\s?#\\]*)?$/i.exec(v);
+    if(web&&web[2]===''&&!/^https:\/\//i.test(v))return {error:W.invalid};
     var canBeCard=web&&/^https:\/\//i.test(v)&&(!web[2]||+web[2]===443)
       &&/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\.?$/i.test(web[1]);
     if(card)return canBeCard?{agent:v,card:true}:{error:W.invalid};
@@ -283,16 +300,22 @@
     var input=classify(v);
     if(input.error){message(input.error);return}
     if(submit&&selected&&selected.shown===v){check(selected.name);return}
-    if(input.both){
-      var row=message(W.kind);
+    if(input.both||input.confirm){
+      function run(kind){
+        choice={value:v,kind:kind};
+        if(kind==='agent')agentCheck({agent:input.both,card:true});
+        else check(input.both||input.confirm)
+      }
+      if(submit&&choice&&choice.value===v){run(choice.kind);return}
+      var row=message(input.confirm?W.confirm:W.kind);
       function option(label,run){
         var b=el('button','inline-check',label);
         b.type='button';
         b.addEventListener('click',function(){if(mine===sug&&q.value.trim()===v)run()});
         row.appendChild(b)
       }
-      option(W.tool,function(){check(input.both)});
-      option(W.agent,function(){agentCheck({agent:input.both,card:true})});
+      option(input.confirm?input.confirm.slice('https://github.com/'.length):W.tool,function(){run('tool')});
+      if(input.both)option(W.agent,function(){run('agent')});
       return
     }
     if(input.tool||input.agent){
@@ -304,20 +327,20 @@
       if(submit)noMatch(message(W.none));
       return
     }
-    var tools=[],agents=[],pending=2,failed=false,missing=false;
+    var tools=[],agents=[],pending=2,listError=false,missing=false;
     message(W.busy);
     function draw(){
       if(mine!==sug||q.value.trim()!==v)return;
       pending--;
       var all=tools.concat(agents), exact=all.filter(function(x){return x.exact});
       var conflict=tools.some(function(hit){return hit.claimed&&!hit.exact});
-      if(submit&&!pending&&!failed&&!missing&&!conflict&&!(tools.length&&agents.length)&&exact.length===1){
+      if(submit&&!pending&&!listError&&!missing&&!conflict&&!(tools.length&&agents.length)&&exact.length===1){
         location.assign(root+(agents.length?'agents/a/':'mcp/s/')+exact[0].id+'/');
         return
       }
       ul.textContent='';
       group(tools,false);group(agents,true);
-      if(pending||failed)ul.appendChild(el('li','none',failed?W.incomplete:W.busy));
+      if(pending||listError)ul.appendChild(el('li','none',listError?W.incomplete:W.busy));
       else if(!all.length&&!missing){
         var empty=message(W.none);
         noMatch(empty);
@@ -333,7 +356,7 @@
         else tools=matches(rows,input,false)
       }).catch(function(){
         if(indexes[key]===request)delete indexes[key];
-        failed=true
+        listError=true
       }).then(draw)
     }
     collect('servers');collect('agents')
@@ -389,9 +412,9 @@
       }).catch(function(){if(my===seq)out.textContent=W.err})
   }
 
-  function choose(shown,name){selected={shown:shown,name:name};q.value=shown;examples.hidden=true;check(name)}
+  function choose(shown,name){choice=null;selected={shown:shown,name:name};q.value=shown;examples.hidden=true;check(name)}
   function changed(e){
-    selected=null;
+    selected=null;choice=null;
     hide();
     examples.hidden=!!q.value.trim();
     if(asked!==null&&q.value.trim()!==asked){seq++;asked=null;out.hidden=true;out.textContent=''}
@@ -421,10 +444,11 @@
     a.addEventListener('click',function(e){
       if(composing||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button)return;
       var v=q.value.trim(), input=classify(v);
-      if(!v||input.error||input.both)return;
+      var kind=choice&&choice.value===v&&input.both?choice.kind:null;
+      if(!v||input.error||input.confirm||(input.both&&!kind))return;
       var safe=input.tool||input.agent||(input.domain?input.word:v);
       if(input.word&&!input.domain&&!/^[\p{L}\p{N} ._-]+$/u.test(v))return;
-      try{sessionStorage.setItem(stateKey,JSON.stringify({value:safe,pick:selected&&selected.name,
+      try{sessionStorage.setItem(stateKey,JSON.stringify({value:safe,kind:kind,pick:selected&&selected.name,
         checked:asked===v&&!!input.tool,time:Date.now()}))}catch(err){}
     })
   });
@@ -433,11 +457,15 @@
     sessionStorage.removeItem(stateKey);
     if(!pre&&state&&Date.now()-state.time<30000&&typeof state.value==='string'&&!classify(state.value).error){
       q.value=state.value;examples.hidden=true;
-      if(state.pick&&typeof state.pick==='string'&&/^[\w.-]+\/[\w.-]+$/.test(state.pick)&&!sensitive(state.pick))choose(state.value,state.pick);
+      if((state.kind==='tool'||state.kind==='agent')&&classify(state.value).both){
+        choice={value:state.value,kind:state.kind};search(true)
+      }
+      else if(state.pick&&typeof state.pick==='string'&&/^[\w.-]+\/[\w.-]+$/.test(state.pick)&&!sensitive(state.pick))choose(state.value,state.pick);
       else if(state.checked&&classify(state.value).tool)search(true);
       else message(W.enter)
     }
   }catch(err){}
   document.addEventListener('click',function(e){if(!e.target.closest('.hsearch, [data-set-lang]'))hide()});
-  q.addEventListener('keydown',function(e){if(e.key==='Escape')hide()})
+  q.addEventListener('keydown',function(e){if(e.key==='Escape')hide()});
+  q.dataset.searchReady='1'
 })();

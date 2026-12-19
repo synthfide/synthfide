@@ -15,6 +15,7 @@ from tools_nav import TOOLS, nav_links
 from daily import daily_card
 from score import RULES_VERSION
 from site_search import agent_example, search_box
+from build import ver
 
 mark = (HERE / 'parts/mark.svg').read_text(encoding='utf-8')
 CSSV = hashlib.sha256((ROOT / 'assets/site.css').read_bytes()).hexdigest()[:10]
@@ -135,6 +136,7 @@ def page(k, agent):
   <h1>{title}</h1>
   <p class="sub">{t['desc']}</p>
   {search_box(r, tr, agent)}
+  <script defer src="{r}{ver('mcp/mcp.js')}" data-search-only></script>
   <p class="free">{tr("Free to check · No sign-up · See the evidence", "免费查询 · 无需注册 · 证据可查")}</p>
 </section>
 <section id="daily">

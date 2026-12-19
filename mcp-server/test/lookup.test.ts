@@ -394,6 +394,13 @@ describe("fixes from the ninth review: only a plain command is read exactly", ()
     expect(exact("npx -y fetch -- --package=other")).toEqual(["npm:fetch"]); // after -- it belongs to the tool
     expect(exact("npx -y @modelcontextprotocol/server-filesystem /tmp")).toEqual(["npm:@modelcontextprotocol/server-filesystem"]);
   });
+  it("local archives cannot identify a public npm package", () => {
+    for (const file of ["fetch.tgz", "fetch-1.0.0.tar.gz", "fetch.TAR", "fetch@local.tgz"]) {
+      for (const command of ["npx -y ", "npm exec ", "npm install -g "])
+        expect(exact(command + file), command + file).toEqual([]);
+      expect(parseTarget("npx --package=" + file + " app").groups).toEqual([]);
+    }
+  });
   it("a version that is a URL or git spec is not the registry package", () => {
     expect(norm("npm", "fetch@https://alt.test/x.tgz")).toBeUndefined();
     expect(norm("npm", "fetch@^1.2.3")).toBe("npm:fetch");
