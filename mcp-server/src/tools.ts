@@ -186,11 +186,11 @@ export async function locateTarget(c: ScoreClient, q: string, opts: { oneWord?: 
   // Without the lookup files, only text that is itself a full Registry name can give one server's answer (and only such
   // text is read from a file address). Anything else, a link, a host or a word, gives candidates to pick from, never a verdict.
   if (/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+$/.test(raw)) { // a name is first confirmed in the index; only the index's own spelling is read from a file address
-    const hits = await c.search(raw, 10), folded = hits.filter((h) => h.name.toLowerCase() === raw.toLowerCase());
-    const exact = hits.find((h) => h.name === raw) ?? (folded.length === 1 ? folded[0] : undefined); // names that differ only by case: the user picks
+    const same = (await c.index()).byName.get(raw.toLowerCase()) ?? [], hits = await c.search(raw, 10);
+    const exact = same.find((h) => h.name === raw) ?? (same.length === 1 ? same[0] : undefined); // names that differ only by case, in the whole index: the user picks
     const report = exact && await c.report(exact.name).catch((e) => { if (e instanceof NotFound) return undefined; throw e; });
     if (report) { return { status: report.score == null ? "insufficient_evidence" : "scored", query: exact.name, report, candidates: [], facts: fact(report.name, report.title ?? "", report.score) }; }
-    const others = hits.filter((h) => h !== exact); // a name whose own page could not be read is never listed with a score
+    const others = hits.filter((h) => h.name !== exact?.name); // a name whose own page could not be read is never listed with a score
     return { status: others.length ? "ambiguous" : "not_found", limited: true, partial: others.length > 0, query: q, candidates: others.map((h) => fact(h.name, h.title ?? "", h.score ?? null)) };
   }
   if (opts.oneWord && /^[A-Za-z0-9_-]+$/.test(raw)) { // one word only: a command (npx foo) is never read as a search // a score card, not an install answer: plain words that match one server show it (named in the answer)

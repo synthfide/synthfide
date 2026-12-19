@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { PLAIN, complete, verdict } from "../src/verdict.js";
 import { LABELS, NotFound, type Check, type Report, type ScoreClient } from "../src/data.js";
-import { echoOf, parseTarget, redact } from "../src/lookup.js";
+import { echoOf, parseTarget } from "../src/lookup.js";
 import { checkResult, locateTarget } from "../src/tools.js";
 
 const ALL = Object.keys(LABELS);
@@ -108,16 +108,19 @@ describe("what an answer repeats back never holds a key", () => {
     '"mcp.example.com?key=TEST_ONLY"', "npx example --auth Bearer TEST_ONLY", "npx example --api_key TEST_ONLY", "https://u:TEST_ONLY@x.example/mcp",
     "--oauth2-token=TEST_ONLY", "u:TEST_ONLY@x.example/mcp", '"TOKEN=abc"TEST_ONLY', '--token="TEST_ONLY',
     "mcp.example.com/token/TEST_ONLY?client=example", "https://mcp.example.com/token/TEST_ONLY", "u:TEST_ONLY@127.0.0.1:8080/mcp", "u:TEST_ONLY@localhost:8080/mcp", "mcp.example.com/token/TEST_ONLY",
-    "https://mcp.example.com/o'brien/TEST_ONLY", "//u:TEST_ONLY@localhost:8080/mcp", "//u:TEST_ONLY@mcp.example.com/mcp"];
+    "https://mcp.example.com/o'brien/TEST_ONLY", "//u:TEST_ONLY@localhost:8080/mcp", "//u:TEST_ONLY@mcp.example.com/mcp",
+    "mcp.example.com/o'brien/TEST_ONLY", "//mcp.example.com/o'brien/TEST_ONLY", "https://github.com/owner/repo/o'brien/TEST_ONLY", "https://github.com:8443/token/TEST_ONLY",
+    "PASSWORD=p:a@test.only", "--token=p:a@test.only"];
   it("in the echo and in the cleaned text", () => {
-    for (const c of leaks) { expect(echoOf(c, parseTarget(c)), c).not.toContain("TEST_ONLY"); expect(redact(c), c).not.toContain("TEST_ONLY"); }
+    for (const c of leaks) { const e = echoOf(c, parseTarget(c)); expect(e, c).not.toContain("TEST_ONLY"); expect(e, c).not.toContain("test.only"); }
     expect(echoOf("Basic Memory", parseTarget("Basic Memory"))).toBe("Basic Memory"); // a name stays a name
-    expect(redact("https://one.example?email=test@two.example")).toBe("https://one.example"); // the host is never swapped
+    expect(echoOf("https://one.example?email=test@two.example", parseTarget("x"))).toBe("https://one.example"); // the host is never swapped
+    for (const ok of ["com.stripe/mcp", "@playwright/mcp@1.0", "https://github.com/github/github-mcp-server", "pip==1.0", "stripe"]) expect(echoOf(ok, parseTarget(ok))).toBe(ok);
   });
   it("when the lookup files are missing: no key in the answer, and only a Registry-name shape is read as a file address", async () => {
     const asked: string[] = [];
     const c = { check: async () => { throw new NotFound("lookup"); }, page: (n: string) => `https://synthfide.com/mcp/s/${n}/`, cardUrl: () => undefined,
-      report: async (q: string) => { asked.push(q); throw new NotFound(q); }, search: async () => [] } as unknown as ScoreClient;
+      report: async (q: string) => { asked.push(q); throw new NotFound(q); }, search: async () => [], index: async () => ({ rows: [], byName: new Map() }) } as unknown as ScoreClient;
     for (const t of leaks) {
       const out = checkResult(c, await locateTarget(c, t), "en").structuredContent;
       expect(JSON.stringify(out), t).not.toContain("TEST_ONLY");
@@ -134,7 +137,7 @@ describe("without the lookup files, a link, host or word never gets one server's
     const one = { name: "io.example/different", title: "Importer for mcp.example.com", score: 96, passed: 12, total: 12 };
     const c = { check: async () => { throw new NotFound("lookup"); }, page: (n: string) => `https://synthfide.com/mcp/s/${n}/`, cardUrl: () => undefined,
       report: async () => ({ name: one.name, score: 96, status: {} }), resolve: async () => ({ report: { name: one.name, score: 96, status: {} }, matches: [] }),
-      search: async () => [one] } as unknown as ScoreClient;
+      search: async () => [one], index: async () => ({ rows: [], byName: new Map([[one.name, [one]]]) }) } as unknown as ScoreClient;
     for (const t of ["mcp.example.com?key=TEST_ONLY", "mcp.example.com", "importer", "mcp.example.com/x"]) {
       const out = checkResult(c, await locateTarget(c, t), "zh").structuredContent as { status: string; verdict_level: string };
       expect([out.status, out.verdict_level], t).toEqual(["ambiguous", "pick"]);
@@ -142,7 +145,9 @@ describe("without the lookup files, a link, host or word never gets one server's
     expect((await locateTarget(c, "io.example/different")).status).toBe("scored"); // the exact name, confirmed in the index
     const twins = [{ name: "io.github.ddter/roamdial", title: "", score: 50 }, { name: "io.github.DDTER/roamdial", title: "", score: 90 }];
     const read: string[] = [];
-    const c2 = { ...c, check: c.check, report: async (n: string) => { read.push(n); return { name: n, score: 90, status: {} }; }, search: async () => twins } as unknown as ScoreClient;
+    const many = [...twins, ...Array.from({ length: 9 }, (_, i) => ({ name: `io.github.ddter/roamdial-${i}`, title: "", score: 70 }))];
+    const c2 = { ...c, check: c.check, report: async (n: string) => { read.push(n); return { name: n, score: 90, status: {} }; }, search: async () => many.slice(0, 10),
+      index: async () => ({ rows: [], byName: new Map([["io.github.ddter/roamdial", twins]]) }) } as unknown as ScoreClient; // the second twin is past the first 10 search results
     expect((await locateTarget(c2, "io.github.Ddter/roamdial")).status).toBe("ambiguous"); // names that differ only by case: the user picks
     expect(read).toEqual([]);
     expect((await locateTarget(c2, "io.github.DDTER/roamdial")).status).toBe("scored");

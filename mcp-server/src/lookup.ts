@@ -136,58 +136,52 @@ function positional(tok: string[], start: number, withValue: Set<string>, sure: 
 
 /** Removes secrets an agent might paste with a command or URL (env values, tokens, URL credentials and query strings).
  * Words are split as a shell splits them: on space, tab, CR and LF only (a no-break space is part of a word). */
-const VAL = String.raw`(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|\\[^]|[^ \t\n"'\\])+`; // a value: one shell word, quoted and plain pieces joined (a"b c"d); an unclosed quote runs to the end
+const VAL = String.raw`(?:"[^"]*"|'[^']*'|(?:\\[^]|[^ \t\n])+)`; // a value: quoted (spaces allowed) or one shell word
 const SP = String.raw`[ \t\n]`;
-/** Only for what an answer repeats back: the target itself is read from the raw input, so nothing here changes which server is found. */
 export function redact(input: string): string {
   return input
-    .replace(new RegExp(String.raw`((?:^|${SP}|=|${SP}-e)(["'])[A-Za-z_][A-Za-z0-9_]*=)[^]*?(?:\2|$)(?:` + VAL + ")?", "g"), "$1…") // "NAME=value" quoted as a whole, and whatever is glued after it
+    .replace(new RegExp(String.raw`((?:^|${SP}|=|${SP}-e)"[A-Za-z_][A-Za-z0-9_]*=)[^"]*`, "g"), "$1…").replace(new RegExp(String.raw`((?:^|${SP}|=|${SP}-e)'[A-Za-z_][A-Za-z0-9_]*=)[^']*`, "g"), "$1…") // "NAME=value" quoted as a whole
     .replace(new RegExp(String.raw`((?:^|${SP})(?:-e|--env)(?:${SP}+|=)?[A-Za-z_][A-Za-z0-9_]*=)` + VAL, "g"), "$1…") // any value, even "==x" or -eNAME=x
     .replace(new RegExp(String.raw`((?:^|${SP})[A-Za-z_][A-Za-z0-9_]*=)(?!=)` + VAL, "g"), "$1…") // NAME=value, not pkg==1.0
-    .replace(new RegExp(String.raw`((?:^|${SP})--?[a-z0-9_-]*(?:token|key|secret|password|auth)[a-z0-9_-]*(?:${SP}+|=))(?:(?:bearer|basic|token|digest)${SP}+)?` + VAL, "gi"), "$1…") // --api_key x, --auth Bearer x
-    .replace(new RegExp(String.raw`((?:^|${SP})(?:-H|--header(?![A-Za-z0-9_-])))(?:${SP}+|=)?` + VAL, "g"), "$1 …") // a header value, glued (-H"x: y") or not
-    .replace(new RegExp(String.raw`((?:authorization|[a-z-]*api[-_]?key|[a-z-]*token)[ \t]*:[ \t]*)(?:(?:bearer|basic|token|digest)[ \t]+)?` + VAL, "gi"), "$1…") // Authorization: Bearer x, X-Api-Key: x
-    .replace(new RegExp(String.raw`\b(bearer${SP}+)` + VAL, "gi"), "$1…")
-    .replace(/((?:\w+:)?\/\/)[^@/?# \t\n]*@/g, "$1") // sign-in before the host only: an @ in the query is not a sign-in, and the host stays
-    .replace(/(^|[ \t\n"'])[^ \t\n@/:"']+:[^ \t\n@/]*@/g, "$1") // user:pass@ without https://, before any host (localhost, 127.0.0.1:8080, a name)
-    .replace(/[?#][^ \t\n]*/g, "") // no query or fragment is repeated, with or without https://
-    .replace(/((?:^|[ \t\n"'])[a-z][a-z0-9+.-]*:\/\/(?!(?:www\.)?(?:github|gitlab)\.com\/)[^/ \t\n"']+)\/[^ \t\n]+/gi, "$1/…") // after https://host, any path (quotes and all)
-    // an address's path is not repeated past what names a server: a host with https://, a port, localhost or an IP keeps
-    // only host and port (GitHub and GitLab keep owner/repo); any other a/b/c keeps a/b, the shape of a Registry name
-    .replace(/(^|[ \t\n"'])((?:[a-z][a-z0-9+.-]*:\/\/)?)((?:www\.)?(?:github|gitlab)\.com\/[^ \t\n/"']+\/[^ \t\n/"']+|[^ \t\n/"']+)(\/[^ \t\n"']*)?/gi,
-      (m, pre: string, scheme: string, head: string, path?: string) => {
-        if (!path || path === "/") return m;
-        const hosty = !!scheme || /:[0-9]+$/.test(head) || /^(localhost|[0-9]+(\.[0-9]+){3})(:|$)/i.test(head);
-        if (/^(?:www\.)?(?:github|gitlab)\.com\//i.test(head)) return pre + scheme + head + (path.length > 1 ? "/…" : "");
-        if (hosty) return pre + scheme + head + "/…";
-        const seg = path.split("/"); // ["", "b", "c", ...]
-        return seg.length > 2 ? pre + head + "/" + seg[1] + "/…" : m;
-      })
+    .replace(new RegExp(String.raw`((?:^|${SP})--?[a-z0-9_-]*(?:token|key|secret|password|auth)[a-z0-9_-]*(?:${SP}+|=))` + VAL, "gi"), "$1…")
+    .replace(/(\w+:\/\/)[^@/?# \t\n]*@/g, "$1") // sign-in before the host only: an @ in a query is not one
+    .replace(/(\w+:\/\/[^ \t\n?#]*)[?#][^ \t\n]*/g, "$1")
     .slice(0, 300);
 }
 
 /** What an answer says it looked up. A pasted command is never echoed: only the package, image or URL read from it. */
 export function echoOf(raw: string, t: Target): string {
-  if (!/[ \t\n]/.test(raw)) {
-    const s = raw.replace(/^["'`]+|["'`]+$/g, "");
-    // a link (with a scheme, starting with //, or with a sign-in) is rebuilt from its parts: scheme, host and port, plus
-    // owner/repo on GitHub and GitLab; nothing else of it is repeated, whatever characters its path holds
-    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s) || s.startsWith("//") || /^[^/@]*:[^/]*@/.test(s)) {
-      const u = splitUrl(s.startsWith("//") ? "https:" + s : s);
-      if (!u) return "…";
-      const [scheme, host, port, path] = u, base = `${s.startsWith("//") ? "" : scheme + ":"}//${host}${port ? ":" + port : ""}`;
-      const gh = /^(?:www\.)?(?:github|gitlab)\.com$/.test(host) && /^\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+/.exec(path)?.[0];
-      return base + (gh ? gh + (path.length > gh.length && path !== gh + "/" ? "/…" : "") : path && path !== "/" ? "/…" : path);
-    }
-    return redact(raw);
-  }
+  if (!/[ \t\n]/.test(raw)) return echoWord(raw);
   const parts = raw.split(/[ \t\n]+/);
   const launcher = /^(?:npx|bunx|pnpx|pnpm|npm|uvx|uv|pipx|docker|podman)$/i.test(parts[0]);
-  if (!launcher && parts.every((w) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(w))) return redact(parts.join(" ")); // plain words: a search (Bearer x is still a key)
+  if (!launcher && parts.every((w) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(w))) // plain words: a search; the word after "bearer" is a key
+    return parts.map((w, i) => (i > 0 && /^bearer$/i.test(parts[i - 1]) ? "…" : w)).join(" ");
   const exact = t.groups[0]?.filter((k) => !t.host.has(k));
   if (exact?.length) return exact.map((k) => k.slice(k.indexOf(":") + 1)).join(" / "); // validated names read for sure from a plain command
   const cmd = /^[A-Za-z0-9._-]+$/.test(parts[0]) ? parts[0] + " " : "";
   return `${cmd}…`; // anything else from a command may be a secret: nothing is echoed
+}
+
+/** One pasted word, repeated back only in shapes that name a server; anything else is "…". Nothing of the input is
+ * passed through as it is unless every character is one a name, package or Registry name uses. */
+function echoWord(raw: string): string {
+  const s = raw.replace(/^["'`]+|["'`]+$/g, "");
+  const SAFE = "[A-Za-z0-9@][A-Za-z0-9._@-]*";
+  if (new RegExp(`^${SAFE}(?:/${SAFE})?$`).test(s)) return s; // a name, a package, a Registry name (one slash)
+  if (new RegExp(`^${SAFE}(?:/${SAFE}){2,}$`).test(s)) return s.split("/").slice(0, 2).join("/") + "/…"; // more than a Registry name: the rest is not repeated
+  if (/^[A-Za-z0-9][A-Za-z0-9._-]*(?:===?|[<>!~]=?)[A-Za-z0-9.*+!_-]+$/.test(s)) return s; // a Python requirement: pkg==1.0
+  if (/^git@github\.com:[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(s)) return s;
+  // a link: rebuilt from its parts (scheme, host, port), owner/repo kept only on github.com or gitlab.com without a port
+  if (/^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(s) || /^[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?::[0-9]+)?(?:\/|$)/.test(s)) {
+    const u = splitUrl(s.startsWith("//") ? "https:" + s : s);
+    if (!u) return "…";
+    const [scheme, host, port, path] = u;
+    const base = (/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? scheme + "://" : s.startsWith("//") ? "//" : "") + host + (port ? ":" + port : "");
+    const repo = !port && /^(?:www\.)?(?:github|gitlab)\.com$/.test(host) ? /^\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+(?=\/|$)/.exec(path)?.[0] : undefined;
+    if (repo) return base + repo + (path.length > repo.length + 1 ? "/…" : "");
+    return base + (path && path !== "/" ? "/…" : path);
+  }
+  return "…";
 }
 
 export function parseTarget(input: string): Target {
