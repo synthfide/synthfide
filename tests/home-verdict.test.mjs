@@ -44,3 +44,26 @@ test("home: a bare github.com link is read as a link", () => {
   assert.equal(target("www.github.com/a/b"), "https://www.github.com/a/b");
   assert.equal(target("npx @playwright/mcp"), "npx @playwright/mcp");
 });
+
+test("home: keys, tokens and link sign-ins are removed before anything is sent, as the service itself removes them", () => {
+  const src = js.slice(js.indexOf("function redact(x)"), js.indexOf("function target(v)"));
+  const redact = new Function(src + ";return redact")();
+  // the same answers as redact() in mcp-server/src/lookup.ts gives for these inputs
+  const cases = [["npx example --token TEST_ONLY", "npx example --token …"], ["docker run -e GITHUB_TOKEN=ghp_abc -i ghcr.io/x/y", "docker run -e GITHUB_TOKEN=… -i ghcr.io/x/y"],
+    ['API_KEY="a b" npx pkg', "API_KEY=… npx pkg"], ["https://user:pw@mcp.example.com/sse?key=abc", "https://mcp.example.com/sse"], ["uvx pkg --api-key=xyz", "uvx pkg --api-key=…"],
+    ["npx -y @playwright/mcp@latest", "npx -y @playwright/mcp@latest"], ["com.stripe/mcp", "com.stripe/mcp"], ["pip==1.0", "pip==1.0"]];
+  for (const [c, want] of cases) assert.equal(redact(c), want, c);
+  assert.match(js, /t=redact\(t\)/);
+});
+
+test("home: changing the text clears the answer; a copy that fails is never called copied", () => {
+  assert.match(js, /if\(asked!==null&&q\.value\.trim\(\)!==asked\)\{seq\+\+;asked=null;out\.hidden=true/);
+  assert.match(js, /ok=document\.execCommand\('copy'\)\}catch\(e\)\{\}t\.remove\(\);if\(ok\)\{done\(\);return\}/);
+  assert.match(js, /if\(mine!==sug\|\|q\.value\.trim\(\)!==v\)return/);
+});
+
+test("home: a name with spaces still gets candidates; commands and links go straight to the answer", () => {
+  const looksTyped = new Function(js.match(/function looksTyped\(v\)\{[^\n]*?\}(?=  \/\/)/)[0] + ";return looksTyped")();
+  assert.equal(looksTyped("GitHub MCP"), false);
+  for (const t of ["npx -y @playwright/mcp", "uvx mcp-server-git", "docker run -i x/y", "https://example.com/mcp", "github.com/a/b"]) assert.equal(looksTyped(t), true, t);
+});

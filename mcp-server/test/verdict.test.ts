@@ -17,7 +17,7 @@ describe("verdict: one plain sentence", () => {
   });
 
   it("every check has everyday words, in both languages, with no check id left over", () => {
-    expect(PLAIN.map((p) => p[0]).sort()).toEqual(ALL.filter((id) => id !== "active").sort());
+    expect(PLAIN.map((p) => p[0]).sort()).toEqual(ALL.filter((id) => !["active", "distribution", "version_match"].includes(id)).sort()); // those three have a sentence of their own
     for (const [, en, zh] of PLAIN) { expect(en).toMatch(/^[a-z]/); expect(zh).toMatch(/[\u4e00-\u9fff]/); }
   });
 
@@ -35,12 +35,26 @@ describe("verdict: one plain sentence", () => {
     expect(verdict(scored(59, ["docs"]), "zh")).toEqual({ level: "look", text: "装之前多看一眼：公开信息偏少，缺使用说明。" });
   });
 
-  it("public vulnerability records and archived projects come before the score", () => {
+  it("public vulnerability records, no longer maintained, no package or an unpublished version come before the score", () => {
     const bi = [{ via: { type: "npm" }, vulnerabilities: { count: 0 } }, { via: { type: "pypi" }, vulnerabilities: { count: 3 } }];
-    expect(verdict(scored(100, [], { before_install: bi }), "zh")).toEqual({ level: "look", text: "装之前多看一眼：它要装的版本有 3 条公开的漏洞记录。" });
-    expect(verdict(scored(100, [], { before_install: [{ vulnerabilities: { count: 1 } }] }), "en").text).toContain("1 public vulnerability record.");
+    expect(verdict(scored(100, [], { before_install: bi }), "zh")).toEqual({ level: "look", text: "装之前多看一眼：它的一种安装方式所写的版本有 3 条公开的漏洞记录。" });
+    expect(verdict(scored(100, [], { before_install: [{ vulnerabilities: { count: 1 } }] }), "en").text).toBe("Take a closer look before installing: the version it lists has 1 public vulnerability record.");
     expect(verdict(scored(100, [], { before_install: [{ vulnerabilities: { count: "9" } }, { vulnerabilities: null }] as never }), "zh").level).toBe("go"); // unreadable counts are not counted
-    expect(verdict(scored(95, ["active"]), "zh").text).toBe("装之前多看一眼：这个项目已经归档，不再更新。");
+    expect(verdict(scored(95, ["active"]), "zh").text).toBe("装之前多看一眼：它已被标为不再维护。");
+    expect(verdict(scored(90, ["version_match"]), "zh")).toEqual({ level: "look", text: "装之前多看一眼：它所写的版本还没有正式发布。" });
+    expect(verdict(scored(90, ["distribution"]), "en").level).toBe("look");
+  });
+
+  it("known facts are said even before there is a score", () => {
+    expect(verdict(scored(null, [], { before_install: [{ vulnerabilities: { count: 3 } }] }), "zh").level).toBe("look");
+    expect(verdict(scored(null, ["active"]), "en").level).toBe("look");
+  });
+
+  it("says 'complete' only when every check that applies has passed", () => {
+    const k = scored(99); k.report!.status!.security = "pending";
+    expect(verdict(k, "zh").text).toBe("可以放心装，还有几项在核对。");
+    k.report!.status!.security = "na";
+    expect(verdict(k, "zh").text).toBe("可以放心装，公开信息都齐了。");
   });
 
   it("a withdrawn server is never 'good to install', whatever its score", () => {
@@ -52,13 +66,17 @@ describe("verdict: one plain sentence", () => {
     const base = { query: "q", candidates: [] };
     for (const v of both({ ...base, status: "unscored", facts: scored(1).facts })) expect(v.level).toBe("wait");
     for (const v of both({ ...base, status: "ambiguous" })) expect(v.level).toBe("pick");
-    expect(verdict({ ...base, status: "not_found" }, "zh").text).toBe("官方 MCP 名录里没有它，装之前自己多看一眼。");
+    const one = { ...base, status: "ambiguous" as const, partial: true, candidates: [scored(1).facts!] };
+    expect(verdict(one, "zh").text).toBe("没有完全对上的，可能是下面这个，点一下就出结论。");
+    expect(verdict({ ...one, candidates: [scored(1).facts!, scored(2).facts!] }, "en").text).toContain("one of these");
+    expect(verdict({ ...base, status: "not_found" }, "zh").text).toBe("这次没查到它，可以换成完整名字或链接再试；装之前自己多看一眼。");
+    for (const reg of ["deprecated", "deleted"]) expect(verdict({ ...base, status: "unscored", facts: { ...scored(1).facts!, registry_status: reg } }, "zh").level).toBe("stop");
     expect(verdict({ ...base, status: "not_found", tooLong: true }, "zh").text).toContain("太长");
     expect(verdict({ ...base, status: "not_found", limited: true }, "en").text).toContain("try again");
   });
 
   it("never uses a scoring term a first-time reader would not know", () => {
-    const cases: Check[] = [scored(100), scored(94, ["security"]), scored(70, ["ownership", "namespace", "version_match"]), scored(40, ["distribution", "setup"]),
+    const cases: Check[] = [scored(100), scored(94, ["security"]), scored(70, ["ownership", "namespace", "version_match"]), scored(40, ["distribution", "setup"]), scored(40, ["docs", "setup"]),
       scored(null), scored(95, ["active"]), scored(100, [], {}, "deprecated")];
     for (const k of cases) for (const v of both(k)) expect(v.text).not.toMatch(/Registry|namespace|OSV|tier|score|transparency|命名空间|透明度|分/);
   });

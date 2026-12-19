@@ -209,3 +209,4 @@ footer .tools{margin:0 0 10px;line-height:1.9}footer .tools a{color:var(--b1);te
 .hl{max-width:15ch}.hl em{white-space:normal}
 :lang(zh) .hl{font-size:clamp(32px,5.6vw,68px)}:lang(zh) .hl em{white-space:nowrap}
 @media(max-width:380px){:lang(zh) .hl em{white-space:normal}}
+.verdict .vman{display:block;width:100%;margin:10px 0 0;padding:8px 10px;border-radius:10px;border:1px solid #DCE7FB;font:13px 'Geist Mono',monospace;color:var(--ink);resize:vertical}
