@@ -1,0 +1,12 @@
+{
+  "name": "synthfide",
+  "displayName": "Synthfide",
+  "version": "0.8.0",
+  "description": "Before your agent installs an MCP server, or connects to, shares data with or pays another AI agent, it checks it on Synthfide first: public, verifiable checks with evidence links. Free, no key. 安装 MCP 服务器、和别的智能体打交道或付款之前，先在 Synthfide 上查一下：公开、可核验的检查，每项附证据链接，免费、不需要密钥。",
+  "author": { "name": "Synthfide", "url": "https://synthfide.com" },
+  "homepage": "https://synthfide.com/mcp/use/",
+  "repository": "https://github.com/synthfide/synthfide",
+  "license": "MIT",
+  "keywords": ["mcp", "mcp-server", "security", "trust", "ai-agents", "a2a", "registry"],
+  "network": { "hosts": ["mcp.synthfide.com"] }
+}

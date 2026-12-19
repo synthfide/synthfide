@@ -185,3 +185,22 @@ test("home: the Early Claim mark reads as a limit, not a number, and keeps its s
   const css = readFileSync(new URL("../assets/site.css", import.meta.url), "utf8");
   assert.match(css, /\.emark\+\.lead2\{margin-top:0\}/);
 });
+
+test("home: search engines learn the brand from structured data, one organization on both languages", () => {
+  const orgs = [];
+  for (const [k, html] of Object.entries(pages)) {
+    const blocks = [...html.matchAll(/<script type="application\/ld\+json">(.*?)<\/script>/gs)];
+    assert.equal(blocks.length, 1, k);
+    const g = JSON.parse(blocks[0][1])["@graph"];
+    const org = g.find((x) => x["@type"] === "Organization"), site = g.find((x) => x["@type"] === "WebSite");
+    assert.equal(org.name, "Synthfide");
+    for (const u of ["https://github.com/synthfide/synthfide", "https://x.com/synthfide", "https://www.npmjs.com/package/synthfide-mcp"]) assert.ok(org.sameAs.includes(u), u);
+    const canon = html.match(/<link rel="canonical" href="([^"]+)"/)[1];
+    assert.equal(site.url, canon, k);
+    assert.equal(site.publisher["@id"], org["@id"]);
+    assert.equal(site.inLanguage, html.match(/<html lang="([^"]+)"/)[1]);
+    assert.ok(existsSync(new URL(`..${new URL(org.logo).pathname}`, import.meta.url)), org.logo);
+    orgs.push(JSON.stringify(org));
+  }
+  assert.equal(orgs[0], orgs[1]);
+});

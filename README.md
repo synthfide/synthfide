@@ -91,6 +91,13 @@ Scored servers show a tier medal, and a shareable score card where one has been 
 
 [`mcp-server/`](mcp-server/) contains `synthfide-mcp`, an MCP server with five read-only lookup tools: `check_mcp` (one-call answer before installing), `get_mcp_transparency_score` (score card, evidence and what to improve), `search_servers`, `compare_servers` and `check_agent`. On the remote endpoint, checks also return a ticket for `report_outcome`: after using a server or agent, the agent reports once whether it worked (no text), and checks show the last 30 days once enough independent networks have reported; reports never change a score. One optional tool, `submit_feedback`, lets an agent tell us in one sentence what is broken, missing or helpful; `--read-only` leaves it out. No install needed: `https://mcp.synthfide.com/mcp`.
 
+Add it with the check-before-install habit included, in one line:
+
+- Claude Code (MCP server + skill): `/plugin install synthfide --marketplace synthfide/synthfide`
+- Gemini CLI (MCP server + skill): `gemini extensions install https://github.com/synthfide/synthfide`
+- Any agent that reads skills: `npx skills add synthfide/synthfide`
+- Cline: ask Cline to install it from this repository; it follows [`mcp-server/llms-install.md`](mcp-server/llms-install.md)
+
 ## Roadmap
 
 - **Live:** MCP Transparency Score: a public page and JSON data for every server in the official MCP Registry; scored servers also show a tier medal, and a shareable score card where one has been made.

@@ -91,6 +91,13 @@ AI 智能体已经开始自己挑选和安装 MCP 服务器，很快还会互相
 
 [`mcp-server/`](mcp-server/) 里是 `synthfide-mcp`，有五个只读的查询工具：`check_mcp`（安装前一次拿到结论）、`get_mcp_transparency_score`（分数卡、证据和改进建议）、`search_servers`、`compare_servers` 和 `check_agent`。在远程入口上，查询结果还会附带一个 `report_outcome` 用的 ticket：智能体用完一个服务器或智能体后回报一次是否可用（不用写字）；来自足够多独立网络的回报之后，查询结果会展示近 30 天的情况。回报永远不改变分数。另有一个可选工具 `submit_feedback`，智能体可以用一句话告诉我们哪里坏了、缺什么、哪里有用；加 `--read-only` 即可去掉。免安装地址：`https://mcp.synthfide.com/mcp`。
 
+一行命令装上，同时带上"装 MCP 前先查一下"的习惯：
+
+- Claude Code（MCP 服务器 + 技能）：`/plugin install synthfide --marketplace synthfide/synthfide`
+- Gemini CLI（MCP 服务器 + 技能）：`gemini extensions install https://github.com/synthfide/synthfide`
+- 任何能读技能的智能体：`npx skills add synthfide/synthfide`
+- Cline：让 Cline 从这个仓库安装，它会按 [`mcp-server/llms-install.md`](mcp-server/llms-install.md) 的步骤做
+
 ## 路线图
 
 - **已上线：**MCP 透明度分：为官方 MCP Registry 里的每个服务器提供公开页面和 JSON 数据，已出分的服务器还显示等级奖章，已生成分数卡的可直接分享。
