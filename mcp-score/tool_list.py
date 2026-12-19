@@ -3,7 +3,8 @@ list or a tool's description changed between two complete reads. No tool is call
 tools/list, only what the protocol needs to ask for it is sent (the handshake of versions before 2026-07-28, and the
 request that ends the session it opened). No credentials, no cookies.
 
-  python tool_list.py read REGISTRY.json STATE.json.gz --ledger LATEST.json.gz [--budget-minutes N]
+  python tool_list.py begin REGISTRY.json STATE.json.gz --run ID --ledger LATEST.json.gz --enabled MARKER
+  python tool_list.py read REGISTRY.json STATE.json.gz --run ID [--budget-minutes N]
   python tool_list.py check STATE.json.gz
 
 Which addresses: a streamable-http address of a Registry entry whose name is a domain namespace (com.example/...) and
@@ -201,10 +202,35 @@ def _resolve(host, port, wait):
     return box["r"]
 
 
+class _Whole(http.client.HTTPResponse):
+    """An answer whose chunked body counts only with its whole ending: every chunk-size line and the closing empty line
+    must end in a line break (http.client alone takes a bare "0" before the connection closes as the end)."""
+
+    def _read_next_chunk_size(self):
+        line = self.fp.readline(http.client._MAXLINE + 1)
+        if len(line) > http.client._MAXLINE or not line.endswith(b"\n"):
+            raise http.client.IncompleteRead(b"")
+        i = line.find(b";")
+        try:
+            return int((line[:i] if i >= 0 else line).strip(), 16)
+        except ValueError:
+            self._close_conn()
+            raise
+
+    def _read_and_discard_trailer(self):
+        while True:
+            line = self.fp.readline(http.client._MAXLINE + 1)
+            if len(line) > http.client._MAXLINE or not line.endswith(b"\n"):
+                raise http.client.IncompleteRead(b"")
+            if line in (b"\r\n", b"\n"):
+                return
+
+
 class _Conn(_Cut, http.client.HTTPSConnection):
     """scan.py's rule (resolve once, refuse any non-public address, connect to exactly the address checked; TLS still
     verifies the host name). The TLS socket is in place before its handshake starts, so kill() reaches every step."""
     deadline = None
+    response_class = _Whole
 
     def allowed(self, ip):
         return M._global_ip(ip)
@@ -337,14 +363,16 @@ def retry_until(v, now=None):
     when it says neither. Never cut short."""
     now = time.time() if now is None else now
     try:
-        if isinstance(v, str) and v.strip().isdigit():
-            t = math.ceil(now + int(v.strip()))  # whole seconds, rounded up: never a moment early
+        if isinstance(v, str) and v.strip().isascii() and v.strip().isdigit():
+            digits = v.strip().lstrip("0") or "0"
+            t = math.ceil(now + int(digits)) if len(digits) <= 12 else float("inf")  # whole seconds, rounded up; beyond any date: the latest one
+
         else:
             t = email.utils.parsedate_to_datetime(v).timestamp()
     except Exception:
         t = now + 86400
     try:
-        return now_ts(max(t, now))
+        return now_ts(max(t, now)) if t < 253402300800 else "9999-12-31T23:59:59Z"
     except (OverflowError, OSError, ValueError):
         return "9999-12-31T23:59:59Z"
 
@@ -408,19 +436,19 @@ def _list_once(send, era, ids, first=None):
     raise Stop("incomplete")
 
 
-def _list(send, era, first=None, start=2):
+def _list(send, era, first=None, start=2, deadline=None):
     """The whole list. A list of several pages is read a second time from the start: pages carry no promise to be one
     moment's list, so only two identical reads count."""
     ids = itertools.count(start)
     tools, pages = _list_once(send, era, ids, first)
-    checked = compact(tools, era)
+    checked = compact(tools, era, deadline)
     if checked is None:
         raise Stop("unreadable")
     if pages > 1:
-        again = compact(_list_once(send, era, ids)[0], era)
+        again = compact(_list_once(send, era, ids)[0], era, deadline)
         if again is None or fingerprint(again) != fingerprint(checked):
             raise Stop("incomplete")
-    return tools
+    return tools, checked
 
 
 def _meta():
@@ -447,7 +475,7 @@ def read(url, send=post, limit=None, budget=None, clock=None, end_by=None):
         return send(u, h, b, method)
 
     try:
-        got = _read(url, gate, clock or now_ts)
+        got = _read(url, gate, clock or now_ts, end)
     except Stop as s:
         got = {"status": "unreadable" if s.status == "late" else s.status}
         if s.status == "busy" or s.busy:
@@ -455,7 +483,7 @@ def read(url, send=post, limit=None, budget=None, clock=None, end_by=None):
     return got
 
 
-def _read(url, send, clock=now_ts):
+def _read(url, send, clock=now_ts, end=None):
     def modern(rid, params):
         body = {"jsonrpc": "2.0", "id": rid, "method": "tools/list", "params": dict(params, _meta=_meta())}
         return send(url, {"MCP-Protocol-Version": MODERN, "Mcp-Method": "tools/list"}, json.dumps(body).encode())
@@ -466,8 +494,8 @@ def _read(url, send, clock=now_ts):
     if _private(m):  # whatever shape the rest has, a list for this caller only ends the reading here
         raise Stop("private")
     if a.status == 200 and m and isinstance(m.get("result"), dict) and "resultType" in m["result"]:
-        tools = _list(modern, "modern", first=a)  # only a 2026-07-28 result carries resultType
-        return {"era": "modern", "tools": tools, "at": clock()}
+        tools, kept = _list(modern, "modern", first=a, deadline=end)  # only a 2026-07-28 result carries resultType
+        return {"era": "modern", "tools": tools, "kept": kept, "at": clock()}
     if a.status not in (200, 400, 404, 405):
         raise Stop("unreadable")  # a server error or anything else says nothing about the protocol
     if m is not None and "jsonrpc" in m:
@@ -488,9 +516,9 @@ def _read(url, send, clock=now_ts):
             versions = [v for v in LEGACY if v in sup]
             if not versions:
                 raise Stop("unreadable")
-            return _legacy(url, send, versions[0], clock)
+            return _legacy(url, send, versions[0], clock, end)
     if a.status != 200 or m is not None:
-        return _legacy(url, send, LEGACY[0], clock)  # an earlier server: read it the earlier way, from the handshake
+        return _legacy(url, send, LEGACY[0], clock, end)  # an earlier server: read it the earlier way, from the handshake
     raise Stop("unreadable")
 
 
@@ -498,7 +526,7 @@ class _Expired(Exception):
     pass
 
 
-def _legacy(url, send, version, clock=now_ts, again=True):
+def _legacy(url, send, version, clock=now_ts, end=None, again=True):
     init = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
             "params": {"protocolVersion": version, "capabilities": {}, "clientInfo": CLIENT}}
     a = send(url, {}, json.dumps(init).encode())
@@ -537,11 +565,11 @@ def _legacy(url, send, version, clock=now_ts, again=True):
         _refuse(n)
         if n.status != 202 or n.body != b"":
             raise Stop("unreadable")  # accepted means 202 with a body read to its end and empty
-        tools = _list(lambda rid, p: in_session(json.dumps({"jsonrpc": "2.0", "id": rid, "method": "tools/list", "params": p}).encode()), "legacy")
+        tools, kept = _list(lambda rid, p: in_session(json.dumps({"jsonrpc": "2.0", "id": rid, "method": "tools/list", "params": p}).encode()), "legacy", deadline=end)
         at = clock()  # the list is complete now, whatever ending the session takes
     except _Expired:
         if again:  # start once more from the handshake, every page again
-            return _legacy(url, send, version, clock, again=False)
+            return _legacy(url, send, version, clock, end, again=False)
         raise Stop("unreadable")
     except Stop as s:
         # the session we leave behind is ended too, unless the host asked for a pause, this run's requests for it are
@@ -551,7 +579,7 @@ def _legacy(url, send, version, clock=now_ts, again=True):
             if until:
                 raise Stop(s.status, until, busy=True)
         raise
-    result = {"era": "legacy", "tools": tools, "at": at}
+    result = {"era": "legacy", "tools": tools, "kept": kept, "at": at}
     if sid:
         until = end_session()
         if until:  # the list stands; the host only asks for a pause from now on
@@ -613,7 +641,7 @@ def ident(t):
     return ["n", t["name"]] if "name" in t else ["h", t["long"]]
 
 
-def compact(tools, era="legacy"):
+def compact(tools, era="legacy", deadline=None):
     """[{name | long, d, s, ro?, de?}] sorted by identity, or None when the list is not one we can stand behind: a tool
     that is not an object, without a name, with an input schema that is not a valid object schema or a description that
     is not text, two tools with one name, text that is not valid Unicode, or (2026-07-28) a tool a client must drop. Only
@@ -622,6 +650,8 @@ def compact(tools, era="legacy"):
     try:
         out, names = [], set()
         for t in tools:
+            if deadline is not None and time.time() > deadline:
+                raise Stop("late")  # checking takes its share of the address's time too
             if not isinstance(t, dict) or not isinstance(t.get("name"), str) or not t["name"] or t["name"] in names:
                 return None
             sch = t.get("inputSchema")
@@ -673,9 +703,9 @@ def changes(old, new):
             "marks": [list(i) for i in both if (a[i].get("ro"), a[i].get("de")) != (b[i].get("ro"), b[i].get("de"))]}
 
 
-KEEP_CHANGES = 20
 HIDE = ("auth", "refused", "private")  # answers after which no list is shown until a public list is read again
-FORMAT = 2  # TOOLS state format
+FORMAT = 2  # state format
+STOP_EARLY = 600  # no address starts in the last ten minutes of the UTC day
 
 
 def merge(prev, got, ts, day, names):
@@ -683,13 +713,13 @@ def merge(prev, got, ts, day, names):
     Registry version} naming the address in this run.
 
     A read that is not complete keeps the last complete list as the baseline, with its own time, so a failed read never
-    looks like a change: the next complete list is compared with the last complete one, and every change is kept
-    (KEEP_CHANGES), so none is lost between two records of the history. A request for credentials, a refusal or a
-    private answer sets hidden; only a complete public list clears it, never an ordinary failure. seen: the time of the
-    first and the number of complete reads of the current list."""
+    looks like a change: the next complete list is compared with the last complete one. Every change is kept until the
+    history has recorded it (prune()). A request for credentials, a refusal or a private answer sets hidden; only a
+    complete public list clears it, never an ordinary failure. seen: the time of the first and the number of complete
+    reads of the current list."""
     e = dict(prev or {})
     e["tried_at"] = day
-    tools = compact(got["tools"], got.get("era", "legacy")) if "tools" in got else None
+    tools = (got["kept"] if "kept" in got else compact(got["tools"], got.get("era", "legacy"))) if "tools" in got else None
     if tools is None:
         st = got.get("status", "unreadable") if "tools" not in got else "unreadable"
         e["status"] = st
@@ -700,57 +730,169 @@ def merge(prev, got, ts, day, names):
     e.pop("status", None)
     e.pop("hidden", None)
     if e.get("fp") and e["fp"] != fp and isinstance(e.get("tools"), list):
-        e["changes"] = (list(e.get("changes") or []) + [{"from_at": e.get("at"), "to_at": ts, "from_fp": e["fp"], "to_fp": fp,
-                        "versions_from": e.get("versions") or {}, "versions_to": dict(names), **changes(e["tools"], tools)}])[-KEEP_CHANGES:]
+        e["changes"] = list(e.get("changes") or []) + [{"from_at": e.get("at"), "to_at": ts, "from_fp": e["fp"], "to_fp": fp,
+                                                        "versions_from": e.get("versions") or {}, "versions_to": dict(names), **changes(e["tools"], tools)}]
     s = e.get("seen")
     e["seen"] = [s[0], s[1] + 1] if (isinstance(s, list) and e.get("fp") == fp) else [ts, 1]
     e.update({"tools": tools, "fp": fp, "at": ts, "era": got["era"], "versions": dict(names)})
     return e
 
 
+# ------------------------------------------------------------------ the state, kept on its own branch
 class BadState(Exception):
     """The state cannot be used as it is: nothing is read, pushed or shown from it."""
 
 
-_TS = re.compile(r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z")
+def _is_ts(v):
+    if not isinstance(v, str) or len(v) != 20 or not v.endswith("Z"):
+        return False
+    try:
+        return now_ts(calendar.timegm(time.strptime(v, "%Y-%m-%dT%H:%M:%SZ"))) == v  # a real moment, written our way
+    except (ValueError, OverflowError):
+        return False
+
+
+def _ids(xs):
+    return isinstance(xs, list) and all(isinstance(x, list) and len(x) == 2 and x[0] in ("n", "h") and isinstance(x[1], str) for x in xs)
+
+
+def _versions(v):
+    return isinstance(v, dict) and all(isinstance(k, str) and (x is None or isinstance(x, str)) for k, x in v.items())
+
+
+def _entry_ok(e, written):
+    """One address's state, every field a reader uses of the shape merge() writes, and no time after `written`."""
+    if not isinstance(e, dict) or set(e) - {"tried_at", "status", "hidden", "tools", "fp", "at", "era", "versions", "seen", "changes"}:
+        return False
+    if "tried_at" in e and not (isinstance(e["tried_at"], str) and _is_ts(e["tried_at"] + "T00:00:00Z")):
+        return False
+    if "status" in e and not isinstance(e["status"], str):
+        return False
+    h = e.get("hidden")
+    if h is not None and not (isinstance(h, dict) and set(h) == {"why", "at"} and h["why"] in HIDE + ("unfinished",) and _is_ts(h["at"]) and h["at"] <= written):
+        return False
+    listed = ("tools", "fp", "at", "era", "versions", "seen")
+    if any(k in e for k in listed):
+        if not all(k in e for k in listed):
+            return False
+        if not (isinstance(e["tools"], list) and isinstance(e["fp"], str) and _is_ts(e["at"]) and e["at"] <= written
+                and e["era"] in ("modern", "legacy") and _versions(e["versions"])):
+            return False
+        for t in e["tools"]:
+            if not isinstance(t, dict) or set(t) - {"name", "long", "d", "s", "ro", "de"} or (("name" in t) == ("long" in t)) \
+                    or not isinstance(t.get("name", t.get("long")), str) or not isinstance(t.get("d"), str) or not isinstance(t.get("s"), str) \
+                    or any(k in t and not isinstance(t[k], bool) for k in ("ro", "de")):
+                return False
+        s = e["seen"]
+        if not (isinstance(s, list) and len(s) == 2 and _is_ts(s[0]) and s[0] <= e["at"] and type(s[1]) is int and s[1] >= 1):
+            return False
+    for c in e.get("changes", []) if isinstance(e.get("changes", []), list) else [None]:
+        if not (isinstance(c, dict) and _is_ts(c.get("from_at")) and _is_ts(c.get("to_at")) and c["from_at"] <= c["to_at"] <= written
+                and isinstance(c.get("from_fp"), str) and isinstance(c.get("to_fp"), str) and _versions(c.get("versions_from"))
+                and _versions(c.get("versions_to")) and all(_ids(c.get(k)) for k in ("added", "removed", "described", "inputs", "marks"))):
+            return False
+    return True
 
 
 def check_state(doc, now=None):
-    """doc itself when it is a whole state of FORMAT written no later than now, else raises BadState. Only the shape
-    every reader relies on is checked; one odd address entry is dropped by the readers, never trusted."""
+    """doc itself when it is a whole state of FORMAT written no later than now (a UTC time string), else raises
+    BadState. Every address entry is checked as a whole: one that is not of the shape merge() writes spoils the state,
+    so nothing hidden can come back as shown by being misread."""
     if not isinstance(doc, dict):
         raise BadState("not an object")
     if doc.get("v") != FORMAT:
         raise BadState(f"format {doc.get('v')!r}, not {FORMAT}")
-    if not isinstance(doc.get("checked_at"), str) or not _TS.fullmatch(doc["checked_at"]):
+    if set(doc) - {"v", "checked_at", "servers", "hosts", "open"}:
+        raise BadState("unknown fields")
+    w = doc.get("checked_at")
+    if not _is_ts(w):
         raise BadState("no time written")
-    if now and doc["checked_at"] > now:
+    if now and w > now:
         raise BadState("written in the future")
     if not isinstance(doc.get("servers"), dict) or not isinstance(doc.get("hosts"), dict):
         raise BadState("servers or hosts missing")
-    if not all(isinstance(v, dict) for v in doc["servers"].values()) or not all(isinstance(t, str) and _TS.fullmatch(t) for t in doc["hosts"].values()):
-        raise BadState("an entry of the wrong shape")
+    if not all(isinstance(k, str) and re.fullmatch(r"[0-9a-f]{16}", k) and _entry_ok(v, w) for k, v in doc["servers"].items()):
+        raise BadState("an address entry of the wrong shape")
+    if not all(isinstance(h, str) and _is_ts(t) for h, t in doc["hosts"].items()):
+        raise BadState("a host wait of the wrong shape")
+    o = doc.get("open")
+    if o is not None and not (isinstance(o, dict) and set(o) == {"run", "at", "pending"} and isinstance(o["run"], str) and _is_ts(o["at"])
+                              and isinstance(o["pending"], list) and all(isinstance(k, str) for k in o["pending"])):
+        raise BadState("an open run of the wrong shape")
     return doc
 
 
 def load_state(path, now=None):
-    """The state in path (gzip JSON), checked; raises BadState for anything else, FileNotFoundError when there is none."""
+    """The state in path (gzip JSON), checked; raises BadState for anything else, FileNotFoundError when there is none.
+    doc["_pending"]: the addresses an unfinished run was to read (a set; never saved)."""
     import gzip
+    import zlib
     try:
         with gzip.open(path, "rt", encoding="utf-8") as f:
             doc = json.load(f)
     except FileNotFoundError:
         raise
-    except (OSError, ValueError, EOFError) as ex:
+    except (OSError, ValueError, EOFError, zlib.error, RecursionError) as ex:
         raise BadState(f"unreadable: {type(ex).__name__}")
-    return check_state(doc, now)
+    check_state(doc, now)
+    doc["_pending"] = set((doc.get("open") or {}).get("pending") or [])
+    return doc
 
 
 def save_state(path, doc):
     import gzip
     with gzip.open(path + ".tmp", "wt", encoding="utf-8") as f:
-        json.dump(doc, f, separators=(",", ":"), sort_keys=True)
+        json.dump({k: v for k, v in doc.items() if not k.startswith("_")}, f, separators=(",", ":"), sort_keys=True)
     os.replace(path + ".tmp", path)
+
+
+def recorded(latest):
+    """{address key: the newest change time every history record of it has passed} from the history's latest snapshot;
+    "" while any record of the address has no list yet."""
+    out = {}
+    for rec in (latest or {}).values() if isinstance(latest, dict) else []:
+        bef = rec.get("before") if isinstance(rec, dict) else None
+        for via, b in bef.items() if isinstance(bef, dict) else []:
+            if via.startswith("remote:") and isinstance(b, dict):
+                k, t = via[len("remote:"):], str(b.get("tools_at") or "") if "tools" in b else ""
+                out[k] = min(out.get(k, t), t)
+    return out
+
+
+def begin(registry, path, run, latest=None, first=False, clock=time.time):
+    """Open the run `run` on the state in path, before anything is read: an earlier run left open (it never closed: its
+    end was lost) hides every address it was to read until a public list is read again, and keeps their hosts waiting a
+    day; changes the history has recorded are let go; the addresses due now are written down as pending. The state is
+    then saved, to be kept (on its branch) before the reading starts. A missing state starts empty only on the first
+    run (first): once there has been a state, a missing one is a lost one."""
+    now = now_ts(clock())
+    try:
+        doc = load_state(path, now)
+    except FileNotFoundError:
+        if not first:
+            raise BadState("no state, and this is not the first run")
+        doc = {"v": FORMAT, "checked_at": now, "servers": {}, "hosts": {}}
+    tg = targets(registry)
+    o = doc.get("open")
+    if o and o["run"] != run:
+        for k in o["pending"]:
+            if isinstance(doc["servers"].get(k), dict):
+                doc["servers"][k]["hidden"] = {"why": "unfinished", "at": now}
+            if k in tg:
+                h = tg[k]["host"]
+                doc["hosts"][h] = max(doc["hosts"].get(h, ""), now_ts(clock() + 86400))
+    seen = recorded(latest)
+    for k, e in doc["servers"].items():
+        if e.get("changes") and seen.get(k):
+            e["changes"] = [c for c in e["changes"] if c["to_at"] > seen[k]]
+            if not e["changes"]:
+                del e["changes"]
+    servers = {k: v for k, v in doc["servers"].items() if k in tg}
+    hosts = {h: t for h, t in doc["hosts"].items() if t > now}
+    pending = due(tg, servers, now[:10], hosts, now)
+    out = {"v": FORMAT, "checked_at": now, "servers": servers, "hosts": hosts, "open": {"run": run, "at": now, "pending": pending}}
+    save_state(path, out)
+    return {"addresses": len(tg), "due": len(pending), "recovered": bool(o and o["run"] != run)}
 
 
 def due(targets_, db, day, hosts=None, now=None):
@@ -760,43 +902,41 @@ def due(targets_, db, day, hosts=None, now=None):
                   key=lambda k: ((db.get(k) or {}).get("tried_at") or "", k))
 
 
-def _midnight(ts):
-    """The UTC midnight that ends the day of ts, in seconds."""
-    return calendar.timegm(time.strptime(ts[:10], "%Y-%m-%d")) + 86400
+def _midnight(t):
+    """The UTC midnight that ends the day of the moment t (seconds)."""
+    return calendar.timegm(time.strptime(now_ts(t)[:10], "%Y-%m-%d")) + 86400
 
 
-def refresh(registry, path, budget_s=2400, workers=64, send=post, pause=1.0, save_every=60, clock=now_ts, start_fresh=False):
-    """Read the due addresses (one request at a time per host, a short random pause between addresses of one host, at
-    most HOST_REQUESTS requests per host and DOMAIN_REQUESTS per owner domain) and save the state to path every
-    save_every seconds, from a thread of its own, and at the end. Each save is a whole state (addresses not yet read
-    keep theirs), so a run that stops part way leaves a state that may be kept. Entries of addresses no longer listed
-    are dropped.
+def refresh(registry, path, run, budget_s=2400, workers=64, send=post, pause=1.0, save_every=60, clock=time.time):
+    """Read the addresses the open run `run` has pending (begin()), one request at a time per host, a short random pause
+    between addresses of one host, at most HOST_REQUESTS requests per host and DOMAIN_REQUESTS per owner domain, and save
+    the state every save_every seconds, from a thread of its own. Each save is a whole state and keeps the run open; only
+    the save after every address was done with closes it. A run whose end is lost is found open by the next one.
 
-    A run stays within its UTC day: no address starts in its last STOP_EARLY seconds, and every request ends by
-    midnight. path must hold a valid state (load_state), or not exist with start_fresh: a missing or bad state is never
-    taken for an empty one."""
+    clock: the run's own clock (seconds), for its day, its stops and every time written; requests keep their own
+    deadlines in real time. A run stays within its UTC day: no address starts in its last STOP_EARLY seconds, and every
+    request ends by midnight."""
     import random
     start = clock()
-    day = start[:10]
-    try:
-        old = load_state(path, start)
-    except FileNotFoundError:
-        if not start_fresh:
-            raise BadState("no state, and this is not the first run")
-        old = {"servers": {}, "hosts": {}}
-    hosts = {h: t for h, t in old["hosts"].items() if t > start}
+    doc = load_state(path, now_ts(start))
+    if (doc.get("open") or {}).get("run") != run:
+        raise BadState("this run was not opened on the state")
+    day, db, hosts = now_ts(start)[:10], doc["servers"], doc["hosts"]
     tg = targets(registry)
-    db = {k: v for k, v in old["servers"].items() if k in tg}
-    todo = due(tg, db, day, hosts, start)
     by_host = {}
-    for k in todo:
-        by_host.setdefault(tg[k]["host"], []).append(k)
+    for k in doc["open"]["pending"]:
+        if k in tg and hosts.get(tg[k]["host"], "") <= now_ts(start):
+            by_host.setdefault(tg[k]["host"], []).append(k)
     end_of_day = _midnight(start)
-    stop = min(time.time() + budget_s, end_of_day - STOP_EARLY)
+    stop = min(start + budget_s, end_of_day - STOP_EARLY)
     lock, done, used, quit_ = threading.Lock(), [0], {}, threading.Event()
+    stamp = lambda: now_ts(clock())  # noqa: E731
 
-    def save():
-        save_state(path, {"v": FORMAT, "checked_at": clock(), "servers": db, "hosts": hosts})
+    def save(close=False):
+        out = {"v": FORMAT, "checked_at": stamp(), "servers": db, "hosts": hosts}
+        if not close:
+            out["open"] = doc["open"]
+        save_state(path, out)
 
     def saver():
         while not quit_.wait(save_every):
@@ -810,28 +950,29 @@ def refresh(registry, path, budget_s=2400, workers=64, send=post, pause=1.0, sav
                     return False
                 used[("d", dom)] = used.get(("d", dom), 0) + 1
                 used[("h", host)] = used.get(("h", host), 0) + 1
-                return True
+            return clock() <= stop  # a request granted after the run's stop is not sent
         return take
 
     def host_run(keys):
         for i, k in enumerate(keys):
-            if time.time() > stop:
-                return
             if i and pause:
                 time.sleep(random.uniform(0, pause))
+            if clock() > stop:  # checked after the pause: nothing starts past the stop
+                return
             host = tg[k]["host"]
             try:
-                got = read(tg[k]["url"], send, budget=budget_of(host, tg[k]["domain"]), clock=clock, end_by=end_of_day)
+                got = read(tg[k]["url"], send, budget=budget_of(host, tg[k]["domain"]), clock=stamp,
+                           end_by=time.time() + max(0.0, end_of_day - clock()))
             except Exception as ex:  # one address never stops the run
                 print(f"tool list: {type(ex).__name__}", file=sys.stderr)
                 continue
             if got.get("busy"):  # recorded first: nothing after it can lose the host's request to wait
                 with lock:
-                    hosts[host] = max(hosts.get(host, ""), got.get("until") or retry_until(None))
-            if got.get("status") != "budget":  # out of requests for this run: the address keeps its turn
+                    hosts[host] = max(hosts.get(host, ""), got.get("until") or retry_until(None, clock()))
+            if got.get("status") != "budget":  # out of requests for this run (or past its stop): the address keeps its turn
                 try:
                     with lock:
-                        db[k] = merge(db.get(k), got, got.get("at") or clock(), day, tg[k]["names"])
+                        db[k] = merge(db.get(k), got, got.get("at") or stamp(), day, tg[k]["names"])
                         done[0] += 1
                 except Exception as ex:
                     print(f"tool list: {type(ex).__name__}", file=sys.stderr)
@@ -840,19 +981,18 @@ def refresh(registry, path, budget_s=2400, workers=64, send=post, pause=1.0, sav
 
     t = threading.Thread(target=saver, daemon=True)
     t.start()
+    finished = False
     try:
         with ThreadPoolExecutor(workers) as ex:
             list(ex.map(host_run, by_host.values()))
+        finished = True
     finally:
         quit_.set()
         t.join()
         with lock:
-            save()
-    return {"addresses": len(tg), "due": len(todo), "read": done[0],
-            "with_tools": sum(1 for v in db.values() if str(v.get("at") or "") >= start)}
-
-
-STOP_EARLY = 600  # no address starts in the last ten minutes of the UTC day
+            save(close=finished)
+    return {"addresses": len(tg), "due": sum(len(v) for v in by_host.values()), "read": done[0],
+            "with_tools": sum(1 for v in db.values() if str(v.get("at") or "") >= now_ts(start))}
 
 
 # ------------------------------------------------------------------ what a server page and check_mcp show
@@ -865,25 +1005,35 @@ def _shown(ids):
 
 
 def entry_of(remote, state, name):
-    """The state of the address a remote way to install of entry `name` points to, or None."""
+    """The state of the address a remote way to install of entry `name` points to, or None, also while a run that was
+    to read it is open (its outcome is not known)."""
     u = readable(remote, name)
-    e = ((state or {}).get("servers") or {}).get(key_of(u)) if u and isinstance(state, dict) else None
+    if not u or not isinstance(state, dict):
+        return None
+    k = key_of(u)
+    if k in (state.get("_pending") or set((state.get("open") or {}).get("pending") or [])):
+        return None
+    e = (state.get("servers") or {}).get(k)
     return e if isinstance(e, dict) else None
+
+
+def _version(v):
+    return isinstance(v, str) and v.strip() != ""
 
 
 def fact(remote, state, name):
     """The tools fact for one remote way to install of the entry `name`: what its network address listed, from the
     state, or None (not read, not readable, hidden). The fact is the address's: entries naming the same address show the
-    same fact; the Registry version is compared only for this entry, and only when it named the address at both reads.
-    Counts, dates and marks are ours; tool names sit apart under server_text. Dates are UTC days."""
+    same fact; the Registry version is compared only for this entry, and only when it listed a version for the address
+    at both reads. Counts, dates and marks are ours; tool names sit apart under server_text. Dates are UTC days."""
     e = entry_of(remote, state, name)
     if e is None:
         return None
-    hid = e.get("hidden")
-    if isinstance(hid, dict):
-        return {"status": "auth", "checked_at": str(hid.get("at"))[:10]} if hid.get("why") == "auth" else None
+    if "hidden" in e:
+        hid = e["hidden"]
+        return {"status": "auth", "checked_at": str(hid.get("at"))[:10]} if isinstance(hid, dict) and hid.get("why") == "auth" else None
     tools, s, at = e.get("tools"), e.get("seen"), str(e.get("at") or "")
-    if not isinstance(tools, list) or not _TS.fullmatch(at):
+    if not isinstance(tools, list) or not _is_ts(at):
         return None
     counts = {k: 0 for k in ("reads", "deletes", "writes_not_delete", "writes", "unmarked")}
     shown, odd = [], 0
@@ -903,57 +1053,51 @@ def fact(remote, state, name):
     if isinstance(c, dict) and c.get("to_fp") == e.get("fp") and c.get("to_at") == at:
         out["last_change"] = {"between": [str(c.get("from_at"))[:10], at[:10]],
                               "counts": {k: len(c.get(k) or []) for k in ("added", "removed", "described", "inputs", "marks")}}
-        vf, vt = c.get("versions_from") or {}, c.get("versions_to") or {}
-        if name in vf and name in vt:
-            out["last_change"]["same_registry_version"] = vf[name] == vt[name]
+        a, b = (c.get("versions_from") or {}).get(name), (c.get("versions_to") or {}).get(name)
+        if _version(a) and _version(b):
+            out["last_change"]["same_registry_version"] = a == b
         out["server_text"]["last_change"] = {k: _shown(c.get(k) or []) for k in ("added", "removed", "described", "inputs", "marks")}
     return out
 
 
-def ledger_record(e):
-    """What the history ledger keeps for one remote way to install: the fingerprint and time of the address's newest
-    complete list, and the changes the state still holds (history.py turns those newer than its last record into
-    events, then keeps only the fingerprint and time)."""
-    if not isinstance(e, dict) or not isinstance(e.get("fp"), str) or not _TS.fullmatch(str(e.get("at") or "")):
+def ledger_record(e, name):
+    """What the history ledger keeps for one remote way to install of entry `name`: the fingerprint and time of the
+    address's newest complete list, and the changes the state still holds that `name` listed the address at both ends
+    of (history.py turns those newer than its last record into events, then keeps only the fingerprint and time)."""
+    if not isinstance(e, dict) or not isinstance(e.get("fp"), str) or not _is_ts(str(e.get("at") or "")):
         return {}
     rec = {"tools": e["fp"], "tools_at": e["at"]}
-    ch = [[c.get("from_at"), c.get("to_at"), c.get("from_fp"), c.get("to_fp")] for c in e.get("changes") or [] if isinstance(c, dict)]
+    ch = [[c["from_at"], c["to_at"], c["from_fp"], c["to_fp"]] for c in e.get("changes") or []
+          if isinstance(c, dict) and name in (c.get("versions_from") or {}) and name in (c.get("versions_to") or {})]
     if ch:
         rec["changes"] = ch
     return rec
 
 
-def ledger_has_lists(path):
-    """Whether the history (its latest snapshot, gzip JSON) has recorded any tool list. A state may start empty only
-    when it has not: once lists were recorded, a missing state is a lost one. A history that cannot be read counts as
-    having lists."""
+def _ledger(path):
     import gzip
     try:
         with gzip.open(path, "rt", encoding="utf-8") as f:
-            latest = json.load(f)
+            return json.load(f)
     except FileNotFoundError:
-        return False
-    except (OSError, ValueError, EOFError):
-        return True
-    if not isinstance(latest, dict):
-        return True
-    return any(isinstance(b, dict) and "tools" in b for rec in latest.values() if isinstance(rec, dict)
-               for v, b in ((rec.get("before") or {}).items() if isinstance(rec.get("before"), dict) else []) if v.startswith("remote:"))
+        return None
 
 
 if __name__ == "__main__":
     a = sys.argv[1:]
-    if a[:1] == ["read"]:
-        budget = int(a[a.index("--budget-minutes") + 1]) * 60 if "--budget-minutes" in a else 2400
-        r = json.load(open(a[1], encoding="utf-8"))
-        r = r if isinstance(r, list) else r.get("servers", r)
-        led = a[a.index("--ledger") + 1]  # the history's latest snapshot: has a list ever been recorded?
-        try:
-            print(json.dumps(refresh(r, a[2], budget_s=budget, start_fresh=not ledger_has_lists(led))))
-        except BadState as ex:
-            raise SystemExit(f"tool list state {a[2]}: {ex}; nothing read")
-    elif a[:1] == ["check"]:  # exit 0 only for a valid state: the workflow publishes nothing else
-        try:
+    opt = lambda k: a[a.index(k) + 1] if k in a else None  # noqa: E731
+    try:
+        if a[:1] == ["begin"]:  # REGISTRY STATE --run ID --ledger LATEST --enabled MARKER
+            r = json.load(open(a[1], encoding="utf-8"))
+            r = r if isinstance(r, list) else r.get("servers", r)
+            print(json.dumps(begin(r, a[2], opt("--run"), _ledger(opt("--ledger")), first=not os.path.exists(opt("--enabled")))))
+        elif a[:1] == ["read"]:  # REGISTRY STATE --run ID [--budget-minutes N]
+            r = json.load(open(a[1], encoding="utf-8"))
+            r = r if isinstance(r, list) else r.get("servers", r)
+            print(json.dumps(refresh(r, a[2], opt("--run"), budget_s=int(opt("--budget-minutes") or 40) * 60)))
+        elif a[:1] == ["check"]:  # STATE: exit 0 only for a valid state
             load_state(a[1], now_ts())
-        except (BadState, FileNotFoundError) as ex:
-            raise SystemExit(f"tool list state {a[1]}: {ex}")
+        else:
+            raise SystemExit("usage: tool_list.py begin|read|check ...")
+    except (BadState, FileNotFoundError) as ex:
+        raise SystemExit(f"tool list state: {ex}")

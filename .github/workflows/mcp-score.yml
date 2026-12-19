@@ -412,32 +412,47 @@ jobs:
             [ "$(git rev-parse refs/remotes/origin/mcp-tools)" = "$base" ] || { echo "mcp-tools moved while being read"; exit 1; }
             git show "$base:tools.json.gz" > mcp-score/data/tools.json.gz
           elif [ "$rc" -eq 2 ]; then
-            base=""  # no state yet: tool_list.py starts one only if the history has never recorded a list
+            base=""  # no state yet: tool_list.py starts one only before the first state was ever kept
           else
             echo "cannot read the mcp-tools branch (exit $rc)"; exit 1
           fi
           echo "TOOLS_BASE=$base" >> "$GITHUB_ENV"
-      - name: Read the tool lists remote servers give anyone who asks (no tool is called)
-        id: tread
-        if: env.QUICK != 'true' && steps.tstate.outcome == 'success'
-        continue-on-error: true  # the state saved so far is whole and is kept below
-        timeout-minutes: 50
+      - name: Open today's reading of remote tool lists
+        # Before anything is read, the run is written down as open on the branch: if this run never closes it (killed,
+        # or its last push lost), the next run hides every list it was to read until a public list is read again, and
+        # keeps their hosts waiting a day. A missing branch starts a new state only before the first state was ever
+        # kept (ledger/tools-enabled on mcp-data, written once that first state is on the branch).
+        id: topen
+        if: env.QUICK != 'true' && env.DRY != 'true' && steps.tstate.outcome == 'success'
+        continue-on-error: true
         working-directory: mcp-score
         run: |
+          set -eo pipefail
           pip install -q "jsonschema[format-nongpl]==4.26.0"  # checks each input schema against its own meta-schema, offline
-          python tool_list.py read data/registry.json data/tools.json.gz --ledger ../ledger/history/latest.json.gz --budget-minutes 40
+          python tool_list.py begin data/registry.json data/tools.json.gz --run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --ledger ../ledger/history/latest.json.gz --enabled ../ledger/tools-enabled
+          base=$(./keep_tool_state.sh data/tools.json.gz "$TOOLS_BASE")
+          echo "TOOLS_BASE=$base" >> "$GITHUB_ENV"
+          if [ ! -f ../ledger/tools-enabled ]; then
+            cd ../ledger
+            date -u +%FT%TZ > tools-enabled
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add tools-enabled && git commit -qm "Tool list state kept from now on"
+            for i in 1 2 3 4; do git push -q origin mcp-data && break; [ "$i" -lt 4 ] || exit 1; sleep $((i * 10)); git pull -q --rebase origin mcp-data; done
+          fi
+      - name: Read the tool lists remote servers give anyone who asks (no tool is called)
+        id: tread
+        if: steps.topen.outcome == 'success'
+        continue-on-error: true  # the state saved so far is whole and is kept below; the run stays open in it
+        timeout-minutes: 50
+        working-directory: mcp-score
+        run: python tool_list.py read data/registry.json data/tools.json.gz --run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --budget-minutes 40
       - name: Keep the state of remote tool lists
-        # Each save of the reading step is a whole state, so one that stopped part way is kept too. The push replaces
-        # the branch only if it still points where this run started (or, for the first state, does not exist yet).
-        if: always() && env.QUICK != 'true' && env.DRY != 'true' && steps.tstate.outcome == 'success' && steps.tread.outcome != 'skipped'
+        # Each save of the reading step is a whole state, so one that stopped part way is kept too (still open: the
+        # next run treats what it was to read as unknown). Only a state whose reading finished closes the run.
+        if: always() && steps.topen.outcome == 'success'
         continue-on-error: true
-        run: |
-          [ -f mcp-score/data/tools.json.gz ] || { echo "no state written"; exit 0; }
-          python mcp-score/tool_list.py check mcp-score/data/tools.json.gz  # only a valid state is ever kept
-          blob=$(git hash-object -w mcp-score/data/tools.json.gz)
-          tree=$(printf '100644 blob %s\ttools.json.gz\n' "$blob" | git mktree)
-          commit=$(git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit-tree "$tree" -m "Tool list state $(date -u +%FT%TZ)")
-          git push -q --force-with-lease="refs/heads/mcp-tools:$TOOLS_BASE" origin "$commit:refs/heads/mcp-tools"
+        run: mcp-score/keep_tool_state.sh mcp-score/data/tools.json.gz "$TOOLS_BASE"
       - name: Use the kept state of remote tool lists (pages and history show only what the branch holds)
         if: always() && steps.tstate.outcome == 'success'
         continue-on-error: true

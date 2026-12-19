@@ -29,6 +29,14 @@ def ts(day):
     return day + "T12:00:00Z"
 
 
+def day_run(reg, p, send, when="2026-12-19T12:00:00Z", first=True, rid=None, **kw):
+    """One whole run at the moment `when` (its own clock stands still): opened on the state, then read."""
+    clk = lambda: _t(when)  # noqa: E731
+    rid = rid or "run " + when
+    TL.begin(reg, p, rid, None, first=first, clock=clk)
+    return TL.refresh(reg, p, rid, send=send, pause=0, clock=clk, **kw)
+
+
 def merge(prev, got, day, names):
     """One read in the run of `day`, ending at noon."""
     return TL.merge(prev, got, ts(day), day, names)
@@ -384,7 +392,7 @@ class Addresses(unittest.TestCase):
 class Run(unittest.TestCase):
     def run_with(self, reg, send, d, day="2026-12-19", at="T12:00:00Z", **kw):
         p = os.path.join(d, "t.json.gz")
-        out = TL.refresh(reg, p, send=send, pause=0, clock=lambda: day + at, start_fresh=True, **kw)
+        out = day_run(reg, p, send, day + at, **kw)
         return out, TL.load_state(p)
 
     def test_a_busy_host_gets_no_more_for_the_days_it_asks(self):
@@ -646,7 +654,7 @@ class Round(unittest.TestCase):
         TL.HOST_REQUESTS = 1
         try:
             with tempfile.TemporaryDirectory() as d:
-                TL.refresh(reg, os.path.join(d, "t.json.gz"), send=send, pause=0, start_fresh=True)
+                day_run(reg, os.path.join(d, "t.json.gz"), send)
         finally:
             TL.HOST_REQUESTS = old
         self.assertEqual(n[0], 1)
@@ -837,7 +845,7 @@ class Round5(unittest.TestCase):
                 with gzip.open(p, "wt") as f:
                     f.write(junk)
                 with self.assertRaises(TL.BadState, msg=junk):
-                    TL.refresh([ENTRY], p, send=send, pause=0, clock=lambda: ts("2026-12-19"), start_fresh=True)
+                    day_run([ENTRY], p, send)
                 with gzip.open(p, "rt") as f:
                     self.assertEqual(f.read(), junk)  # left as it was
         with tempfile.TemporaryDirectory() as d:
@@ -846,12 +854,11 @@ class Round5(unittest.TestCase):
             with self.assertRaises(TL.BadState):
                 TL.load_state(p)
             os.remove(p)
-            with self.assertRaises(TL.BadState):  # a missing state, once lists were recorded, is a lost one
-                TL.refresh([ENTRY], p, send=send, pause=0, clock=lambda: ts("2026-12-19"))
-            self.assertEqual(asked, [])
-            TL.refresh([ENTRY], p, send=send, pause=0, clock=lambda: ts("2026-12-19"), start_fresh=True)
+            with self.assertRaises(TL.BadState):  # a missing state, once a state was kept, is a lost one
+                day_run([ENTRY], p, send, first=False)
+            self.assertEqual((asked, os.path.exists(p)), ([], False))
+            day_run([ENTRY], p, send)
             self.assertEqual(len(TL.load_state(p)["servers"]), 1)
-        self.assertFalse(TL.ledger_has_lists("/nonexistent/latest.json.gz"))
 
     def test_references_must_be_well_formed_and_are_never_fetched(self):
         from jsonschema import Draft202012Validator as V
@@ -877,14 +884,8 @@ class Day(unittest.TestCase):
             return ok(json.loads(body)["id"], {"resultType": "complete", "cacheScope": "public", "tools": [tool("a")]})
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "t.json.gz")
-            now = time.time()
-            late = TL.now_ts(TL._midnight(TL.now_ts(now)) - 60)  # a minute before midnight, by the run's own clock
-            real = time.time
-            try:  # the run's wall clock agrees with its clock()
-                time.time = lambda: real() - now + TL._midnight(TL.now_ts(now)) - 60
-                TL.refresh([ENTRY], p, send=send, pause=0, clock=lambda: late, start_fresh=True)
-            finally:
-                time.time = real
+            for when in ("2026-12-19T23:50:01Z", "2026-12-19T23:59:00Z"):  # inside the last ten minutes of the day
+                day_run([ENTRY], p, send, when)
         self.assertEqual(calls, [])
 
     def test_every_change_reaches_the_history_even_between_two_of_its_days(self):
@@ -921,6 +922,144 @@ class Day(unittest.TestCase):
             self.assertTrue(TL._dns.acquire(timeout=1))
         for _ in range(TL.DNS_THREADS):
             TL._dns.release()
+
+
+def _public(*names):
+    def send(url, h, body, method="POST"):
+        return ok(json.loads(body)["id"], {"resultType": "complete", "cacheScope": "public", "tools": [tool(n) for n in names]})
+    return send
+
+
+class Unfinished(unittest.TestCase):
+    """A run whose end is lost, a state that is not whole, and changes the history has not recorded yet."""
+    R = {"type": "streamable-http", "url": URL}
+
+    def test_a_run_that_never_closed_hides_what_it_was_to_read(self):
+        import shutil
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "t.json.gz")
+            day_run([ENTRY], p, _public("a"), "2026-12-18T12:00:00Z")
+            self.assertEqual(TL.fact(self.R, TL.load_state(p), "com.example/x")["count"], 1)
+            clk = lambda: _t("2026-12-19T12:00:00Z")  # noqa: E731
+            TL.begin([ENTRY], p, "killed", clock=clk)
+            kept = os.path.join(d, "kept.json.gz")
+            shutil.copy(p, kept)  # what the branch holds once the run is opened
+            self.assertIsNone(TL.fact(self.R, TL.load_state(kept), "com.example/x"))  # its outcome is not known yet
+
+            def killed(url, h, body, method="POST"):
+                raise SystemExit("killed")  # nothing the run catches: it stops where it is
+            with self.assertRaises(SystemExit):
+                TL.refresh([ENTRY], p, "killed", send=killed, pause=0, clock=clk)
+            self.assertEqual(TL.load_state(p)["open"]["run"], "killed")  # its last save keeps it open
+            for state in (p, kept):  # the run was killed, or it finished but its state never reached the branch
+                with tempfile.TemporaryDirectory() as d2:
+                    q = os.path.join(d2, "t.json.gz")
+                    shutil.copy(state, q)
+                    asked = []
+                    later = lambda: _t("2026-12-20T12:00:00Z")  # noqa: E731
+                    out = TL.begin([ENTRY], q, "next", clock=later)
+                    doc = TL.load_state(q)
+                    self.assertTrue(out["recovered"])
+                    self.assertEqual(doc["servers"][TL.key_of(URL)]["hidden"]["why"], "unfinished")
+                    self.assertEqual(doc["hosts"], {"mcp.example.com": "2026-12-21T12:00:00Z"})
+                    TL.refresh([ENTRY], q, "next", send=lambda *a, **k: asked.append(1), pause=0, clock=later)
+                    doc = TL.load_state(q)
+                    self.assertEqual((asked, "open" in doc), ([], False))
+                    self.assertIsNone(TL.fact(self.R, doc, "com.example/x"))  # hidden until a public list is read again
+                    day_run([ENTRY], q, _public("a"), "2026-12-21T12:00:00Z")
+                    self.assertEqual(TL.fact(self.R, TL.load_state(q), "com.example/x")["checked_at"], "2026-12-21")
+
+    def test_a_run_is_read_only_after_it_was_opened(self):
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "t.json.gz")
+            clk = lambda: _t("2026-12-19T12:00:00Z")  # noqa: E731
+            TL.begin([ENTRY], p, "one", first=True, clock=clk)
+            with self.assertRaises(TL.BadState):
+                TL.refresh([ENTRY], p, "two", send=_public("a"), pause=0, clock=clk)
+
+    def test_only_states_of_the_shape_written_are_used(self):
+        import gzip
+        k = TL.key_of(URL)
+        good = db_with(("2026-12-17", [tool("a")], "1.0"))
+        e = good["servers"][k]
+        bad = [dict(good, checked_at="2026-02-31T12:00:00Z"), dict(good, checked_at="2026-12-17T25:70:90Z"),
+               dict(good, hosts={"h": "2026-02-30T00:00:00Z"}),
+               dict(good, servers={k: dict(e, at="2026-12-18T00:00:00Z")}),  # read after the state was written
+               dict(good, servers={k: dict(e, tools=[None])}), dict(good, servers={k: dict(e, hidden=True)}),
+               dict(good, servers={k: dict(e, hidden={"why": "odd", "at": e["at"]})}),
+               dict(good, servers={k: dict(e, seen=[e["at"], 0])}), dict(good, servers={k: dict(e, versions={"x": 1})}),
+               dict(good, servers={k: dict(e, tried_at="2026-13-01")}), dict(good, servers={k: dict(e, extra=1)}),
+               dict(good, servers={k: dict(e, changes=[{"to_at": e["at"]}])}),
+               dict(good, open={"run": "r", "at": e["at"], "pending": [1]})]
+        for b in bad:
+            with self.assertRaises(TL.BadState, msg=json.dumps(b)[:200]):
+                TL.check_state(b, "2026-12-19T00:00:00Z")
+        self.assertIs(TL.check_state(good, "2026-12-19T00:00:00Z"), good)
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "t.json.gz")
+            raw = gzip.compress(json.dumps(good).encode())
+            open(p, "wb").write(raw[:12] + bytes(b ^ 0x55 for b in raw[12:-8]) + raw[-8:])  # a whole header, the data spoiled
+            with self.assertRaises(TL.BadState):
+                TL.load_state(p)
+            with gzip.open(p, "wt") as f:
+                f.write("[" * 100000 + "]" * 100000)
+            with self.assertRaises(TL.BadState):
+                TL.load_state(p)
+
+    def test_a_change_reaches_the_history_whatever_day_it_is_recorded_on(self):
+        V = {"com.example/x": "1.0"}
+        sig = {"com.example/x": {"checked_at": "2026-12-17T00:00:00Z"}}
+
+        def events(d):
+            with open(os.path.join(d, "events.jsonl"), encoding="utf-8") as f:
+                return [(x["since"], x["at"]) for x in map(json.loads, f) if x["type"] == "tools_changed"]
+        a = merge(None, {"era": "modern", "tools": [tool("a")]}, "2026-12-17", V)
+        b = TL.merge(a, {"era": "modern", "tools": [tool("a", "B")]}, "2026-12-19T00:00:01Z", "2026-12-19", V)
+        with tempfile.TemporaryDirectory() as d:  # the history of the 18th is written after a read of the 19th
+            H.update(d, [ENTRY], sig, "2026-12-17", tools={"servers": {TL.key_of(URL): a}})
+            H.update(d, [ENTRY], sig, "2026-12-18", tools={"servers": {TL.key_of(URL): b}})
+            H.update(d, [ENTRY], sig, "2026-12-19", tools={"servers": {TL.key_of(URL): b}})
+            self.assertEqual(events(d), [(ts("2026-12-17"), "2026-12-19T00:00:01Z")])
+        with tempfile.TemporaryDirectory() as d:  # the first list never reached the history
+            H.update(d, [ENTRY], sig, "2026-12-16", tools={"servers": {}})
+            H.update(d, [ENTRY], sig, "2026-12-19", tools={"servers": {TL.key_of(URL): b}})
+            self.assertEqual(events(d), [(ts("2026-12-17"), "2026-12-19T00:00:01Z")])
+
+    def test_changes_are_let_go_only_once_the_history_has_them(self):
+        V = {"com.example/x": "1.0"}
+        e = None
+        for i in range(25):  # more changes than a page shows, none of them recorded yet
+            e = TL.merge(e, {"era": "modern", "tools": [tool("a", str(i % 2))]}, f"2026-12-{i + 1:02d}T12:00:00Z", f"2026-12-{i + 1:02d}", V)
+        self.assertEqual(len(e["changes"]), 24)
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "t.json.gz")
+            TL.save_state(p, {"v": TL.FORMAT, "checked_at": "2026-12-25T12:00:00Z", "servers": {TL.key_of(URL): e}, "hosts": {}})
+            clk = lambda: _t("2026-12-26T12:00:00Z")  # noqa: E731
+            TL.begin([ENTRY], p, "r1", {}, clock=clk)
+            self.assertEqual(len(TL.load_state(p)["servers"][TL.key_of(URL)]["changes"]), 24)
+            latest = {"com.example/x": {"before": {"remote:" + TL.key_of(URL): {"tools": "x", "tools_at": "2026-12-10T12:00:00Z"}}}}
+            TL.begin([ENTRY], p, "r2", latest, clock=clk)
+            self.assertEqual(len(TL.load_state(p)["servers"][TL.key_of(URL)]["changes"]), 15)
+
+    def test_a_version_is_compared_only_when_both_reads_name_one(self):
+        e = merge(None, {"era": "modern", "tools": [tool("a")]}, "2026-12-17", {"com.example/x": ""})
+        e = merge(e, {"era": "modern", "tools": [tool("a", "x")]}, "2026-12-18", {"com.example/x": ""})
+        f = TL.fact(self.R, {"servers": {TL.key_of(URL): e}}, "com.example/x")
+        self.assertNotIn("same_registry_version", f["last_change"])
+
+    def test_a_wait_of_many_digits_is_kept_as_long_as_it_says(self):
+        self.assertEqual(TL.retry_until("0000000000000000000000000000060", now=1797681600), TL.now_ts(1797681660))
+        self.assertEqual(TL.retry_until("9" * 5000, now=1797681600), "9999-12-31T23:59:59Z")
+        self.assertEqual(TL.retry_until("-5", now=1797681600), TL.now_ts(1797681600 + 86400))
+
+    def test_checking_a_list_counts_toward_the_time_of_its_address(self):
+        real = TL._schema_ok
+        TL._schema_ok = lambda sch: (time.sleep(0.3), True)[1]
+        try:
+            got = TL.read(URL, _public("a", "b"), limit=0.1)
+        finally:
+            TL._schema_ok = real
+        self.assertNotIn("tools", got)
 
 
 class Exchange(unittest.TestCase):
@@ -968,7 +1107,11 @@ class Exchange(unittest.TestCase):
                             break
                         c.sendall(bytes([b]))
                         time.sleep(0.2)
-                    if close:
+                    if close:  # a clean end of the connection, as a well-behaved server closes it
+                        try:
+                            c = c.unwrap()
+                        except OSError:
+                            pass
                         c.close()
                 stop.wait(10)
                 c.close()
@@ -1018,6 +1161,14 @@ class Exchange(unittest.TestCase):
             self.assertEqual(got.status, code)
             self.assertEqual(got.headers.get("retry-after"), "86400")
             self.assertLess(took, 1)
+
+    def test_a_chunked_body_counts_only_with_its_whole_last_chunk(self):
+        h = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n"
+        got, _ = self.ask(self.serve(head=h + b"0\r\n\r\n"))
+        self.assertEqual((got.status, got.body), (200, b"{}"))
+        for tail in (b"0", b"0\r\n", b"0\r\nX-Trailer: 1", b"5\r\nab"):  # then the connection closes
+            got, _ = self.ask(self.serve(head=h + tail, close=True))
+            self.assertIsNone(got, tail)
 
 
 if __name__ == "__main__":

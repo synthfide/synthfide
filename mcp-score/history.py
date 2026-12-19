@@ -73,7 +73,7 @@ def before(entry, sig, osv, day=None, tools=None):
         u = TL.readable(r, s.get("name"))
         if not u:
             continue
-        rec = TL.ledger_record(TL.entry_of(r, tools, s.get("name")))
+        rec = TL.ledger_record(TL.entry_of(r, tools, s.get("name")), s.get("name"))
         out["remote:" + TL.key_of(u)] = rec
     return out
 
@@ -115,10 +115,24 @@ def snapshot(reg, sig, now=None, osv=None, day=None, tools=None):
     return out
 
 
+def tool_events(n, pb, cb, date):
+    """Every change of a remote tool list the history has not recorded yet, each with its own two complete reads: the
+    changes the state still holds that end after the newest list this record has (all of them while it has none)."""
+    ev = []
+    for via, b in sorted((cb or {}).items()) if isinstance(cb, dict) else []:
+        a = (pb or {}).get(via) if isinstance(pb, dict) else None
+        since = str((a or {}).get("tools_at") or "") if "tools" in (a or {}) else ""
+        for ch in b.get("changes") or [] if isinstance(b, dict) else []:
+            if isinstance(ch, list) and len(ch) == 4 and str(ch[1] or "") > since:
+                ev.append({"date": date, "server": n, "type": "tools_changed", "via": via, "from": ch[2], "to": ch[3], "since": ch[0], "at": ch[1]})
+    return ev
+
+
 def diff(prev, cur, date):
     ev = []
     for n, c in cur.items():
         p = prev.get(n)
+        ev += tool_events(n, (p or {}).get("before"), c.get("before"), date)
         if p is None:
             ev.append({"date": date, "server": n, "type": "first_seen", "score": c["score"]})
             continue
@@ -132,10 +146,6 @@ def diff(prev, cur, date):
                 for k in ("osv", "scripts"):
                     if k in a and k in b and b.get(k + "_at") == date and a[k] != b[k]:
                         ev.append({"date": date, "server": n, "type": f"{k}_changed", "via": via, "from": a[k], "to": b[k], "since": a.get(k + "_at")})
-                if "tools" in a:  # every change of the list after the last one recorded, each with its own two reads
-                    for ch in b.get("changes") or []:
-                        if isinstance(ch, list) and len(ch) == 4 and str(ch[1] or "") > str(a.get("tools_at") or "") and str(ch[1])[:10] <= date:
-                            ev.append({"date": date, "server": n, "type": "tools_changed", "via": via, "from": ch[2], "to": ch[3], "since": ch[0], "at": ch[1]})
         if p.get("rules") == c.get("rules"):
             for chk, st in c["status"].items():
                 was = p["status"].get(chk)
