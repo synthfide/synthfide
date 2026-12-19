@@ -305,3 +305,10 @@ aside .sharebtn{color:var(--ink)}
 .urv .mine{background:#F8FAFC;border-radius:10px;padding:12px;margin-top:12px}
 @media(max-width:900px){.urv .rvpick button{flex:1 1 30%}.urv .rvact .btn{width:100%;text-align:center}}
 .mfoot .tools{margin:0 0 12px;line-height:1.9;font-size:13.5px}.mfoot .tools a{white-space:nowrap}
+
+/* server page: one-click install, under the score */
+.card.install{margin-top:16px;padding:20px}.card.install h3{margin:0 0 4px}.card.install .apps{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 8px}
+.card.install .btn{text-align:center}.card.install details.claude{margin-top:8px}.card.install details.claude summary{cursor:pointer;font-weight:600;color:#2563EB}
+.card.install .cmd{display:flex;gap:8px;align-items:flex-start;margin:6px 0 10px}.card.install .cmd code{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12.5px;background:#F1F5FB;border-radius:8px;padding:8px 10px}
+.card.install .also{margin-top:14px;padding-top:12px;border-top:1px solid #EEF2F8}.card.install .also .btn{margin-top:6px}
+.card.install [hidden]{display:none}
