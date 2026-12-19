@@ -131,7 +131,8 @@ def config(server, found=None):
             continue
         # arguments for the runner (npx, uvx, docker) can change what runs or what it may touch: such a package is
         # left to its own documentation; only optional ones without a value are left out
-        if any(isinstance(a, dict) and (a.get("value") is not None or a.get("isRequired")) for a in p.get("runtimeArguments") or []):
+        if any(not isinstance(a, dict) or a.get("value") is not None or a.get("isRequired") or a.get("variables")
+               for a in p.get("runtimeArguments") or []):
             continue
         env, pargs = _env(p), _args(p.get("packageArguments"))
         if env is None or pargs is None:

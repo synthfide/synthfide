@@ -244,7 +244,8 @@ class NoHiddenAddress(unittest.TestCase):
         self.assertIsNone(args("8080", variables={"port": {"value": "8080"}}))
 
     def test_runner_arguments_leave_the_package_to_its_own_guide(self):
-        for ra in ([{"type": "positional", "value": "other-package"}], [{"type": "named", "name": "-v", "isRequired": True}]):
+        for ra in ([{"type": "positional", "value": "other-package"}], [{"type": "named", "name": "-v", "isRequired": True}],
+                   [{"type": "named", "name": "--port", "variables": {"port": {"value": "8080"}}}]):
             self.assertIsNone(FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "demo", "version": "1.0.0",
                                                                        "runtimeArguments": ra}]}), ra)
         c = FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "demo", "version": "1.0.0",
