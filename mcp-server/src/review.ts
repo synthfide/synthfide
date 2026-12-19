@@ -176,11 +176,13 @@ export async function setHidden(db: DB, subject: string, id: number, hidden: boo
   return !!(await db.prepare("UPDATE reviews SET hidden = ?3 WHERE subject = ?1 AND gh_id = ?2").bind(subject, id, hidden ? 1 : 0).run()).meta.changes;
 }
 
-/** Deleted rows go 30 days after the delete; a hidden one 180 days after its last change. A request can be at most SESSION_S old, so
+/** Deleted rows go 30 days after the delete; a hidden one 180 days after its last change; daily post counts once their UTC day is over. A request can be at most SESSION_S old, so
  * nothing can bring a purged review back. Rows still shown are never purged. */
 export const KEEP_DELETED_DAYS = 30, KEEP_HIDDEN_DAYS = 180;
 export async function purge(db: DB, now = Date.now()): Promise<number> {
   const a = iso(now - KEEP_DELETED_DAYS * 86400_000), b = iso(now - KEEP_HIDDEN_DAYS * 86400_000);
+  // daily post counts (they name the account) are needed only for today's (UTC) limit: earlier days go
+  await db.prepare("DELETE FROM review_budget WHERE day < ?1").bind(iso(now).slice(0, 10)).run();
   return (await db.prepare("DELETE FROM reviews WHERE deleted = 1 AND ((hidden = 0 AND updated < ?1) OR (hidden = 1 AND updated < ?2))").bind(a, b).run()).meta.changes;
 }
 

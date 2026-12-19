@@ -1,0 +1,21 @@
+{
+  "name": "synthfide",
+  "description": "Adds the Synthfide tools and a skill your agent can use to check an MCP server before installing it, or another AI agent before connecting to, sharing data with or paying it: public, verifiable checks with evidence links. Free, no key. 加入 Synthfide 查询工具和一个技能：智能体在安装 MCP 服务器、和别的智能体打交道或付款之前，可以用它先查一下；公开、可核验的检查，每项附证据链接，免费、不需要密钥。",
+  "version": "0.8.0",
+  "author": {
+    "name": "Synthfide"
+  },
+  "homepage": "https://synthfide.com/mcp/use/",
+  "repository": "https://github.com/synthfide/synthfide",
+  "license": "MIT",
+  "keywords": [
+    "mcp",
+    "mcp-server",
+    "security",
+    "trust",
+    "ai-agents",
+    "a2a",
+    "registry"
+  ],
+  "logo": ".claude-plugin/icon.png"
+}

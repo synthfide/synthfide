@@ -54,6 +54,7 @@
 - Planned: refund commitment history
 
 ## Documentation
-- [README](https://github.com/synthfide/synthfide/blob/main/README.md) ([中文](https://github.com/synthfide/synthfide/blob/main/README.zh.md))
-- [MCP server](https://github.com/synthfide/synthfide/tree/main/mcp-server)
-- [X (@synthfide)](https://x.com/synthfide)
+- [README](https://raw.githubusercontent.com/synthfide/synthfide/main/README.md) ([中文](https://raw.githubusercontent.com/synthfide/synthfide/main/README.zh.md))
+- [MCP server](https://raw.githubusercontent.com/synthfide/synthfide/main/mcp-server/README.md)
+- [Install guide for agents](https://raw.githubusercontent.com/synthfide/synthfide/main/mcp-server/llms-install.md)
+- Source: https://github.com/synthfide/synthfide · X: @synthfide

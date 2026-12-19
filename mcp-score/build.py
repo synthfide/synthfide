@@ -96,7 +96,7 @@ def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None,
 <main id="main">
 {body}
 </main>
-<footer class="mfoot"><p class="tools">{" · ".join(f'<a href="{root}{u}">{T(e, z)}</a>' for u, e, z in TOOLS)}</p>{foot} · <button type="button" class="fblink" data-fb-open>{T("Feedback", "反馈")}</button></footer>
+<footer class="mfoot"><p class="tools">{" · ".join(f'<a href="{root}{u}">{T(e, z)}</a>' for u, e, z in TOOLS)}</p>{foot} · <a href="{root}privacy/">{T("Privacy", "隐私")}</a> · <button type="button" class="fblink" data-fb-open>{T("Feedback", "反馈")}</button></footer>
 </div>
 <script src="{root}{ver("mcp/mcp.js")}"></script>
 </body>
@@ -413,6 +413,96 @@ USE_PROMPT_ZH = """从现在开始，你每次安装、添加或升级 MCP 服�
 - AI 智能体：把 Synthfide MCP 服务器（https://mcp.synthfide.com/mcp）加到你的工具里，再用 check_agent 工具，传入对方完整的卡片网址。
 只发名称或网址，不要带任何密钥、令牌或密码。分数低、结果不清楚或者查不了时，先问我再继续。
 请把这条记下来，以后一直照做。"""
+
+
+PRIVACY_UPDATED = "2026-12-19"
+
+
+def _rows(items):
+    return "".join(f"<li>{T(en, zh)}</li>" for en, zh in items)
+
+
+PRIVACY_SECTIONS = (
+    (("In short", "简要说明"), (
+        ("Checking a server or an agent needs no account and no sign-up. Lookups only read public information.",
+         "查服务器、查智能体都不需要账号，也不用注册。查询只读取公开信息。"),
+        ("An ordinary check keeps no record of what you looked up, and we do not store your IP address.",
+         "普通查询不会留下你查了什么的记录，我们也不保存你的 IP 地址。"),
+        ("We do not sell data, show ads or use third-party trackers.", "我们不出售数据，不放广告，也不用第三方追踪工具。"),
+    )),
+    (("When you check a server or an agent", "查服务器或智能体时"), (
+        ("We count calls per day: which tool, what for, the result, how long the answer took, and the kind of client (for example \u201cClaude\u201d, \u201cCursor\u201d or \u201cscript\u201d, read from the app name or browser name the client sends). These counts hold no search text and no address.",
+         "我们按天统计调用：用了哪个工具、用途、结果、回答用时，以及是哪类客户端（例如“Claude”“Cursor”“脚本”，取自客户端自报的应用名或浏览器名）。这些统计里没有查询内容，也没有地址。"),
+        ("To count how many different networks use the service and how many come back, we keep an identifier made from part of the network address (the first three parts of an IPv4 address, the first three groups of an IPv6 address), which cannot be turned back into the address. These identifiers are deleted after about 8 days.",
+         "为了统计有多少个不同的网络在使用、有多少会回来，我们保存由网络地址的一部分（IPv4 地址前三段、IPv6 地址前三组）生成的标识，无法还原成地址。这些标识约 8 天后删除。"),
+        ("To keep the service available to everyone, each address can make a limited number of calls per minute. Cloudflare counts these calls for us; we do not store the addresses.",
+         "为了让每个人都能用上，每个地址每分钟的调用次数有上限。这项计数由 Cloudflare 完成，我们不保存这些地址。"),
+    )),
+    (("When an agent reports how a server worked", "智能体报告服务器好不好用时"), (
+        ("We keep the report (worked, partly worked or failed, and the stage and kind of problem chosen from a fixed list), the number of the network provider, and an identifier made from part of the network address together with the server, so one network counts once. Single reports are deleted after about 30 days.",
+         "我们保存这条报告（好用、部分好用或不好用，以及从固定选项中选的出问题环节和问题类型）、网络服务商的编号，以及由网络地址的一部分和服务器一起生成的标识，让同一个网络只算一次。单条报告约 30 天后删除。"),
+        ("For each server or agent we publish totals of the last 30 days, such as how many networks reported and how often it worked, once enough networks have reported. These totals hold no address and no identifier.",
+         "对每个服务器或智能体，在报告的网络足够多之后，我们公布最近 30 天的汇总，例如有多少个网络报告过、成功的比例。这些汇总里没有地址，也没有标识。"),
+    )),
+    (("When you send feedback or ask us to add a server", "发送反馈或请求收录时"), (
+        ("We keep what you write and the page, tool or server it is about, so we can act on it and show you its status. We remove keys, tokens and passwords we can recognise. Feedback is deleted about 30 days after it was last sent. Please leave out personal details.",
+         "我们保存你写的内容，以及它针对的页面、工具或服务器，用来处理并让你查看进度。我们会去掉能识别出的密钥、令牌和密码。反馈在最后一次发送约 30 天后删除。请不要写入个人信息。"),
+    )),
+    (("When an agent is submitted or checked for whom it acts", "提交智能体或核对它代表谁时"), (
+        ("We keep a submitted agent's address, so it can be checked and listed. To apply the daily limit per network, we keep an identifier made from part of the submitting network's address for about 30 days.",
+         "我们保存提交的智能体地址，用来检查并收录它。为了执行每个网络每天的提交上限，我们保存由提交方网络地址的一部分生成的标识，约 30 天。"),
+        ("When someone checks whom an agent acts for, we read the public list on that organisation's website and keep the list and its changes, so the agent's page can show them.",
+         "有人核对某个智能体代表谁时，我们读取对方网站上公开的名单，并保存名单及其变化，用来在智能体页面上显示。"),
+        ("When an agent takes a short note to pass on to another agent, we keep an identifier of the receiving agent and when notes were taken, to limit how often it gets one. Who took the note is not kept. This is deleted 180 days after the last note.",
+         "智能体领取一句转交给另一个智能体的说明时，我们保存接收方智能体的标识和领取时间，用来限制它收到说明的频率，不记录是谁领取的。这条记录在最后一次领取 180 天后删除。"),
+    )),
+    (("When you sign in with GitHub", "用 GitHub 登录时"), (
+        ("You sign in only to claim a server or to write a review. We ask GitHub for no permissions. GitHub gives us your public account number and user name, and we read your account's creation date and whether you maintain the server's repository. The temporary sign-in key is used for these checks and then given back to GitHub.",
+         "只有认领服务器或写评价时才需要登录。我们不向 GitHub 申请任何权限。GitHub 会告诉我们你公开的账号编号和用户名；我们会读取账号的创建日期，以及你是否维护这个服务器的仓库。临时登录凭证只用于这些核对，用完就交还给 GitHub。"),
+        ("A review is public: its page shows your GitHub user name and picture, your rating, your text and the date, and the review data also includes your GitHub account number. You can edit it, within a daily limit, or delete it at any time.",
+         "评价是公开的：页面会显示你的 GitHub 用户名和头像、评分、文字和日期，评价数据里还包括你的 GitHub 账号编号。你可以修改（每天有次数上限），也可以随时删除。"),
+        ("Deleting a review removes your user name, rating and text at once. What remains (the server, your account number and dates, kept so an old request cannot bring the review back) is removed about 30 days later, or about 180 days later if we had hidden the review. Database backups are kept for up to 30 days. If someone reported the review, the report keeps the server and your GitHub account number until it is deleted, about 30 days later.",
+         "删除评价会立即清除你的用户名、评分和文字。剩下的部分（服务器、账号编号和日期，用来防止旧请求让评价重新出现）约 30 天后清除；如果这条评价曾被我们隐藏，则约 180 天后清除。数据库备份最多保留 30 天。如果有人举报过这条评价，举报记录会保留服务器和你的 GitHub 账号编号，约 30 天后删除。"),
+        ("A claim is public: the server's page shows that it is claimed and any Early Claim number; our public data for the server gives how and since when it was claimed and the link that proves it; the Early Claim list shows the owner's name.",
+         "认领是公开的：服务器页面显示它已被认领以及早期认领编号（如有）；服务器的公开数据里有认领方式、日期和证明链接；早期认领名单显示所有者名称。"),
+    )),
+    (("Cookies and storage in your browser", "Cookie 和浏览器存储"), (
+        ("For visitors, the site sets cookies only while you sign in with GitHub: a sign-in cookie that lasts 10 minutes, and a review session that lasts 30 minutes.",
+         "对访客，网站只在你用 GitHub 登录时设置 Cookie：登录用的 Cookie 10 分钟有效，写评价的会话 30 分钟有效。"),
+        ("Your browser keeps your language choice, the feedback you sent (its reference number, kind, the server it is about and when), and a review you are writing. To show your feedback's status, the page sends its reference number to our service.",
+         "你的浏览器会记住你选的语言、你发过的反馈（编号、类型、针对的服务器和时间），以及你正在写的评价。为了显示反馈的处理进度，页面会把反馈编号发给我们的服务查询。"),
+    )),
+    (("Who else handles data", "还有谁会处理数据"), (
+        ("Cloudflare hosts the website and the service and handles each request to deliver it, under its own privacy policy.",
+         "Cloudflare 托管网站和服务，负责处理和送达每个请求，并遵循它自己的隐私政策。"),
+        ("GitHub handles sign-in when you choose to sign in. Review pictures load from GitHub, so GitHub receives those requests from your browser.",
+         "你选择登录时，由 GitHub 处理登录。评价旁的头像从 GitHub 加载，所以 GitHub 会收到你的浏览器发出的这些请求。"),
+        ("To check a claim, we look the server up in the official MCP Registry and on GitHub, and look up the domain's DNS record through Google Public DNS.",
+         "核验认领时，我们会在官方 MCP Registry 和 GitHub 上查询这个服务器，并通过 Google 公共 DNS 查询域名的 DNS 记录。"),
+    )),
+    (("Contact", "联系我们"), (
+        ('Questions, or a request to see or delete data about you: write to <a href="mailto:hello@synthfide.com">hello@synthfide.com</a>.',
+         '有疑问，或想查看、删除与你有关的数据，请发邮件到 <a href="mailto:hello@synthfide.com">hello@synthfide.com</a>。'),
+    )),
+)
+
+
+def privacy_page():
+    """/privacy/ at the repository root (copied into every site build): what the website and the service keep, and for how long.
+    tests/test_site_rules.py checks the committed file is this output; rebuild with: python3 -c 'import build; build.write_privacy()'."""
+    secs = "".join(f"<h2>{T(*h)}</h2><ul>{_rows(items)}</ul>" for h, items in PRIVACY_SECTIONS)
+    body = f"""
+<section class="usepage privacy">
+<h1>{T("Privacy", "隐私政策")}</h1>
+<p class="lead2">{T("This page covers synthfide.com, the MCP service at mcp.synthfide.com and the synthfide-mcp package.", "本页适用于 synthfide.com 网站、mcp.synthfide.com 上的 MCP 服务，以及 synthfide-mcp 软件包。")}</p>
+{secs}
+<p class="muted">{T("Last updated", "最后更新")} {PRIVACY_UPDATED}</p>
+</section>"""
+    return page("Privacy · 隐私政策 · Synthfide", "What Synthfide keeps when you use the website or the MCP service, and for how long.", body, "/", SITE + "/privacy/")
+
+
+def write_privacy(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "privacy", "index.html")):
+    write(path, privacy_page())
 
 
 def use_page(root):

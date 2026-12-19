@@ -409,7 +409,7 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
     post({delete:true,version:me.review.version,rid:d.rid}).then(function(b){if(b.__status===200&&b.saved)return done(b.review);sent=false;if(b.review)me.review=b.review;
       if(b.__status===401){me.signed_in=false;say("expired")}else say("notdeleted");draw()},function(){check(d,true)})}
   function report(it,btn){if(!window.SF_feedback)return;btn.disabled=true;
-    window.SF_feedback({kind:"other",message:"Review report: "+subject+" by GitHub user "+it.gh_id+" ("+it.login+")",server:subject.replace(/^server:/,"")}).then(function(){btn.outerHTML='<span class="rvdate">'+T(M.reported[0],M.reported[1])+'</span>'},function(){btn.disabled=false})}
+    window.SF_feedback({kind:"other",message:"Review report: "+subject+" by GitHub user "+it.gh_id,server:subject.replace(/^server:/,"")}).then(function(){btn.outerHTML='<span class="rvdate">'+T(M.reported[0],M.reported[1])+'</span>'},function(){btn.disabled=false})}
   function form(){var d=draft()||{},r=me&&me.review,h="";
     if(pick==null)pick=d.rating||(r&&!r.deleted?r.rating:null);
     var text=d.text!=null?d.text:(r&&!r.deleted&&r.text)||"";

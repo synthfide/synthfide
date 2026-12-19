@@ -247,7 +247,7 @@ def page(k):
 <details class="fold" id="agent"><summary>{t['ag_h']}</summary><p class="lead">{t['ag_lead']}</p>
 <div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" aria-controls="agent-prompt" data-done="{t['copied']}">{t['copy']}</button></div><blockquote id="agent-prompt">{html.escape(t['prompt'], quote=False)}</blockquote></div></details></section>
 </main>
-<footer>{foot}<div>{tools(t['lang'], r)}© 2026 Synthfide · {t['foot']} · <a href="https://github.com/synthfide/synthfide">GitHub</a> · <a href="https://x.com/synthfide">X (@synthfide)</a> · <button type="button" class="fblink" data-fb-open>{t['fb']}</button></div></footer>
+<footer>{foot}<div>{tools(t['lang'], r)}© 2026 Synthfide · {t['foot']} · <a href="https://github.com/synthfide/synthfide">GitHub</a> · <a href="https://x.com/synthfide">X (@synthfide)</a> · <a href="{r}privacy/{'?lang=zh-CN' if t['lang'].startswith('zh') else ''}">{'隐私' if t['lang'].startswith('zh') else 'Privacy'}</a> · <button type="button" class="fblink" data-fb-open>{t['fb']}</button></div></footer>
 </div>
 <script>
 {INSTALL_JS}

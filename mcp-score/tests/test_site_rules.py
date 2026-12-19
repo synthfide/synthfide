@@ -29,6 +29,14 @@ class WorksWithoutJavaScript(unittest.TestCase):
         import build
         self.assertEqual(read("404.html"), build.not_found_page())
 
+    def test_privacy_page_is_built_from_the_page_frame(self):
+        import sys
+        sys.path.insert(0, os.path.join(ROOT, "mcp-score"))
+        import build
+        self.assertEqual(read("privacy", "index.html"), build.privacy_page())
+        for p in (("index.html",), ("zh", "index.html"), ("404.html",)):
+            self.assertIn('privacy/', read(*p))
+
     def test_phone_menu_hides_links_only_with_js(self):
         css = read("assets", "site.css")
         self.assertNotRegex(css, r"(?m)^\s*header nav\{display:none\}")

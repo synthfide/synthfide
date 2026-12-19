@@ -232,6 +232,8 @@ export async function checkGist(d: Deps, e: Entry, gistId: unknown): Promise<Che
   const owner = g.body.owner;
   if (!owner || String(owner.login).toLowerCase() !== e.ghns.toLowerCase() || !posInt(owner.id))
     return fail("missing", N(`The gist must be created by the GitHub account ${e.ghns}.`, `gist 必须由 GitHub 账号 ${e.ghns} 创建。`));
+  // the gist's link becomes the claim's public proof: a secret gist would be published without its owner meaning to
+  if (g.body.public !== true) return fail("missing", N("The gist must be public, because its link is published as the claim's proof. Create it with gh gist create --public.", "gist 必须是公开的，因为它的链接会作为认领证明公开。请用 gh gist create --public 创建。"));
   if (owner.type && owner.type !== "User") return fail("ineligible", N("Organisation namespaces use GitHub sign-in or a claim file.", "组织命名空间请用 GitHub 登录或认领文件。"));
   const now = d.now?.() ?? Date.now();
   let ok = false;
@@ -364,8 +366,8 @@ export async function start(d: Deps, name: string, origin: string): Promise<Plan
     verify: verify("file") });
   if (e.ghns && (!e.repo || e.repo.owner.toLowerCase() === e.ghns.toLowerCase())) {
     const ch = await gistChallenge(d, name);
-    steps.push({ method: "gist", en: `Signed in to GitHub as ${e.ghns} (gh CLI)? Publish this one-time text as a secret gist, then verify with its id. Valid for one hour.`,
-      zh: `本机 gh 已登录为 ${e.ghns}？把这段一次性文字发布为私密 gist，再用它的 id 核验。一小时内有效。`, command: `printf '%s\\n' '${ch}' | gh gist create -f synthfide-claim.txt -`, verify: verify("gist", { gist: "<gist id or URL>" }) });
+    steps.push({ method: "gist", en: `Signed in to GitHub as ${e.ghns} (gh CLI)? Publish this one-time text as a public gist, then verify with its id. The gist's link is published as the claim's proof. Valid for one hour.`,
+      zh: `本机 gh 已登录为 ${e.ghns}？把这段一次性文字发布为公开 gist，再用它的 id 核验。这个 gist 的链接会作为认领证明公开。一小时内有效。`, command: `printf '%s\\n' '${ch}' | gh gist create --public -f synthfide-claim.txt -`, verify: verify("gist", { gist: "<gist id or URL>" }) });
   }
   if (e.domain && !e.repo) { // a listed repository decides the identity: no domain proofs then
     steps.push({ method: "dns", en: `Add a TXT record at _synthfide.${e.domain}, wait a minute, then verify.`, zh: `在 _synthfide.${e.domain} 添加一条 TXT 记录，等一分钟后核验。`,
