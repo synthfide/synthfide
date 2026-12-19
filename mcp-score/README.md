@@ -79,6 +79,10 @@ Scores are recomputed every day. Evidence for a server is read again on the same
 
 ## Daily history
 
+[Check one day's files](https://synthfide.com/mcp/archive/) or run `python verify_daily.py YYYY-MM-DD` with Python 3.12, `cryptography` and `opentimestamps-client`. A saved daily JSON file also works in place of the date. For a local copy of the full `mcp-data` branch, add `--ledger PATH` and keep the original line endings. Use `--key ed25519.pub` with a public key you saved earlier to require a matching signature.
+
+Under `/mcp/archive/`, `YYYY-MM-DD.json` lists the rules, the Git version of the data, SHA-256 values for that day's compressed snapshot, latest.json.gz, events.jsonl and manifest.jsonl, the previous list's SHA-256 (null on day one) and the public key's SHA-256 (null if unsigned). The paths are relative to `history/`. Each line of `chain.jsonl` is the exact daily file, compact UTF-8 JSON with sorted keys and one final LF. The optional `.json.sig` is the Ed25519 signature over these bytes. `ed25519.pub` holds the raw public key in Base64. The optional `.json.ots` is retried and updated on full runs. Add `--time` with a synced Bitcoin Core node to verify when the file was known to exist. A late proof cannot establish the scan date.
+
 Every day the scanner saves a full record of every scored server (rules version, all 12 check results, score, version, repository) and a list of what changed since the day before. Each day's file is linked to all earlier days by a SHA-256 hash chain, so past records cannot be rewritten unnoticed. Check it yourself with `python history.py verify <dir>`. Each day the head of the chain (`history/manifest.jsonl` on the `mcp-data` branch) is also signed through GitHub artifact attestations and recorded in the public Sigstore transparency log, which gives every day an independent timestamp: `gh attestation verify manifest.jsonl -R synthfide/synthfide`. Week-over-week score changes are shown only when a comparable record from 7 days earlier exists under the same rules.
 
 ## Add the missing files in one step
