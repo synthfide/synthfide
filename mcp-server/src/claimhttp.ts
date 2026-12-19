@@ -128,18 +128,20 @@ async function exchange(d: Deps, req: Request, url: URL): Promise<Exchange | nul
   return token ? { st, nonce, token } : { st, nonce, fail: "busy" };
 }
 
-/** A review sign-in, once the exchange is done: set by reviewhttp.ts (token null when the exchange failed). */
-export type ReviewDone = (d: Deps, st: Record<string, unknown>, nonce: string, token: string | null, fail: string | null, env: ClaimEnv) => Promise<Response>;
-let reviewDone: ReviewDone | null = null;
-export const onReview = (f: ReviewDone) => { reviewDone = f; };
+/** A sign-in that is not a claim, once the exchange is done: each page registers its own (reviewhttp.ts: "review",
+ * stats.ts: "stats"); token is null when the exchange failed. The token is given back after it, whatever happened. */
+export type SignInDone = (d: Deps, st: Record<string, unknown>, nonce: string, token: string | null, fail: string | null, env: ClaimEnv) => Promise<Response>;
+const signIns = new Map<string, SignInDone>();
+export const onSignIn = (p: string, f: SignInDone) => { signIns.set(p, f); };
 
 async function callback(env: ClaimEnv, d: Deps, req: Request, url: URL, wait: (p: Promise<unknown>) => void): Promise<Response> {
   const x = await exchange(d, req, url);
   if (!x) return lost();
-  if (x.st.p === "review") {
-    if (!reviewDone) return lost();
-    if ("fail" in x) return reviewDone(d, x.st, x.nonce, null, x.fail, env);
-    try { return await reviewDone(d, x.st, x.nonce, x.token, null, env); } finally { wait(revoke(d, x.token)); } // used once, given back, never stored
+  if (x.st.p !== undefined) {
+    const done = typeof x.st.p === "string" ? signIns.get(x.st.p) : undefined;
+    if (!done) return lost();
+    if ("fail" in x) return done(d, x.st, x.nonce, null, x.fail, env);
+    try { return await done(d, x.st, x.nonce, x.token, null, env); } finally { wait(revoke(d, x.token)); } // used once, given back, never stored
   }
   const name = typeof x.st.n === "string" && NAME.test(x.st.n) ? x.st.n : null;
   if (!name) return lost();
