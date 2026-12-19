@@ -96,7 +96,7 @@ Add it with the check-before-install habit included, in one line:
 - Claude Code (MCP server + skill): `/plugin install synthfide --marketplace synthfide/synthfide`
 - Gemini CLI (MCP server + skill): `gemini extensions install https://github.com/synthfide/synthfide`
 - Any agent that reads skills: `npx skills add synthfide/synthfide`
-- Cline: ask Cline to install it from this repository; it follows [`mcp-server/llms-install.md`](mcp-server/llms-install.md)
+- Cline: ask Cline to install it from this repository; [`mcp-server/llms-install.md`](mcp-server/llms-install.md) sets up the server and the skill
 
 ## Roadmap
 

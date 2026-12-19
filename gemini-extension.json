@@ -1,7 +1,7 @@
 {
   "name": "synthfide",
   "version": "0.8.0",
-  "description": "Check an MCP server before installing it, or an AI agent before connecting to, sharing data with or paying it. Public, verifiable checks with evidence links. Free, no key.",
+  "description": "Check an MCP server before installing it, or an AI agent before connecting to, sharing data with or paying it. Public, verifiable checks with evidence links. Free, no key. 安装 MCP 服务器、和别的 AI 智能体打交道或付款之前先查一下：公开、可核验的检查，每项附证据链接，免费、不需要密钥。",
   "mcpServers": {
     "synthfide": {
       "httpUrl": "https://mcp.synthfide.com/mcp"

@@ -153,6 +153,15 @@ jobs:
         if: steps.fresh.outputs.stale != 'true' && (contains(env.HOSTS, 'preview.synthfide.com'))
         continue-on-error: true  # the record can also be added by hand (DNS edit is not in every API token)
         run: python deploy/cloudflare/routes.py dns preview.synthfide.com
+      - name: IndexNow key file
+        # the key is derived from the Cloudflare token (never stored in the repository) and served at the site root,
+        # where search engines check it; without the token (a fork's pull request) there is no key and no file
+        if: steps.fresh.outputs.stale != 'true'
+        run: |
+          [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "no deploy token: no IndexNow key"; exit 0; }
+          key=$(printf 'synthfide-indexnow-v1' | openssl dgst -sha256 -hmac "$CLOUDFLARE_API_TOKEN" -r | cut -c1-32)
+          printf '%s' "$key" > "_site/$key.txt"
+          echo "INDEXNOW_KEY=$key" >> "$GITHUB_ENV"
       - name: Split into Workers
         if: steps.fresh.outputs.stale != 'true'
         run: |
@@ -180,16 +189,17 @@ jobs:
         run: |
           [ -f _site/mcp/report/data.json ] || { echo "this build has no ecosystem report: nothing to check" | tee -a "$GITHUB_STEP_SUMMARY"; exit 0; }
           cd mcp-score && python report.py verify https://preview.synthfide.com | tee -a "$GITHUB_STEP_SUMMARY"
-      # Search engines that share IndexNow (Bing, which ChatGPT search and Copilot use, Yandex and others) hear about
-      # new pages right after they go live: each listed page once (STATE remembers which), at most 10,000 a run, plus
-      # the few pages rebuilt every time. Only for the live host, never from a pull request, and it never fails a deploy.
+      # Search engines that share IndexNow (Bing, Yandex and others) hear about new pages right after they go live:
+      # each listed page once (the cached state remembers which), at most 10,000 a run, plus the few pages rebuilt
+      # every time. Only for the live host, never from a pull request; none of these steps can fail a deploy.
       - name: Pages already announced
         id: announced
         if: steps.fresh.outputs.stale != 'true' && github.event_name != 'pull_request' && contains(env.HOSTS, 'synthfide.com')
+        continue-on-error: true  # a cache that cannot be read only means pages may be announced again
         uses: actions/cache/restore@v4
         with:
           path: _indexnow/state.json
-          key: indexnow-${{ github.run_id }}
+          key: indexnow-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: indexnow-
       - name: Announce new pages to search engines
         if: steps.announced.outcome == 'success'
@@ -201,7 +211,8 @@ jobs:
           done
       - name: Remember announced pages
         if: steps.announced.outcome == 'success' && hashFiles('_indexnow/state.json') != ''
+        continue-on-error: true
         uses: actions/cache/save@v4
         with:
           path: _indexnow/state.json
-          key: indexnow-${{ github.run_id }}
+          key: indexnow-${{ github.run_id }}-${{ github.run_attempt }}

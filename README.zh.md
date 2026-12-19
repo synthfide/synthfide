@@ -96,7 +96,7 @@ AI 智能体已经开始自己挑选和安装 MCP 服务器，很快还会互相
 - Claude Code（MCP 服务器 + 技能）：`/plugin install synthfide --marketplace synthfide/synthfide`
 - Gemini CLI（MCP 服务器 + 技能）：`gemini extensions install https://github.com/synthfide/synthfide`
 - 任何能读技能的智能体：`npx skills add synthfide/synthfide`
-- Cline：让 Cline 从这个仓库安装，它会按 [`mcp-server/llms-install.md`](mcp-server/llms-install.md) 的步骤做
+- Cline：让 Cline 从这个仓库安装，[`mcp-server/llms-install.md`](mcp-server/llms-install.md) 会同时装好服务器和技能
 
 ## 路线图
 

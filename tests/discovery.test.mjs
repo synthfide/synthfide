@@ -4,7 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync, readdirSync } from "node:fs";
 
-const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
+const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8").replace(/\r\n/g, "\n");  // a Windows checkout may use CRLF
 const json = (p) => JSON.parse(read(p));
 const pkg = json("mcp-server/package.json"), server = json("mcp-server/server.json");
 const remote = server.remotes.find((r) => r.type === "streamable-http").url;
@@ -50,4 +50,23 @@ test("Cline install guide uses the live server and a transport Cline reads as St
   assert.deepEqual(blocks[0], { type: "streamableHttp", url: remote });
   assert.deepEqual(blocks[1], { command: "npx", args: ["-y", pkg.name] });
   assert.match(md, /## 中文/);
+  assert.match(md, /raw\.githubusercontent\.com\/synthfide\/synthfide\/main\/skills\/check-mcp-before-install\/SKILL\.md/);
+  assert.ok(existsSync(new URL("../skills/check-mcp-before-install/SKILL.md", import.meta.url)));
+});
+
+test("every description a directory shows is in English and Chinese", () => {
+  const han = /[\u4e00-\u9fff]/, latin = /[A-Za-z]{4}/;
+  const mk = json(".claude-plugin/marketplace.json");
+  const texts = { marketplace: mk.description, entry: mk.plugins[0].description,
+    plugin: json("plugins/synthfide/.claude-plugin/plugin.json").description, gemini: json("gemini-extension.json").description,
+    skill: read("skills/check-mcp-before-install/SKILL.md").match(/^description: (.+)$/m)[1] };
+  for (const [k, t] of Object.entries(texts)) { assert.match(t, han, k); assert.match(t, latin, k); }
+});
+
+test("the agent instructions never send URL secrets and promise no response time", () => {
+  for (const p of ["skills/check-mcp-before-install/SKILL.md", "GEMINI.md", "agents/AGENTS-snippet.md"]) {
+    const t = read(p);
+    assert.match(t, /`#`/, p); assert.match(t, /password/, p); assert.match(t, /密码/, p);
+    assert.doesNotMatch(t, /within a second|一秒/, p);
+  }
 });

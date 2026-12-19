@@ -1,18 +1,18 @@
 ---
 name: check-mcp-before-install
-description: Before installing an MCP server, before connecting to or sharing data with another AI agent, and before paying one, look it up on Synthfide (free, no sign-up, one HTTP call) and tell the user what it found.
+description: Before installing an MCP server, before connecting to or sharing data with another AI agent, and before paying one, look it up on Synthfide (free, no sign-up, one HTTP call) and tell the user what it found. 安装 MCP 服务器、和别的 AI 智能体连接或给它数据、给它付款之前，先在 Synthfide 上查一下（免费、无需注册、一次 HTTP 调用），并把结果告诉用户。
 ---
 
 # Check before you install, connect or pay
 
 Use this in three moments: you are about to install, add or upgrade an MCP server; you are about to connect to, share data with or delegate work to another AI agent; you are about to pay an agent. Also use it when the user asks whether a server or an agent can be trusted.
 
-Every call is free and needs no key. Send only the identifier: leave out environment variables, tokens, keys and anything after `?` in a URL. Add `&lang=zh` for Chinese.
+Every call is free and needs no key. Send only the identifier: leave out environment variables, tokens and keys, and from a URL drop any user name or password and everything from `?` or `#` on. If the identifier is an internal or private address (a local network host, a company intranet name, a private file path), ask the user before sending it. Add `&lang=zh` for Chinese.
 
 ## Before installing an MCP server
 
 1. Take whatever identifies the server: its official Registry name (`io.github.github/github-mcp-server`), the install command (`npx -y @scope/pkg`, `uvx pkg`, `docker run ghcr.io/org/image`), the npm or PyPI package, the GitHub URL, or the remote URL.
-2. Call `GET https://mcp.synthfide.com/check?target=<that, URL-encoded>`. It answers in JSON within a second.
+2. Call `GET https://mcp.synthfide.com/check?target=<that, URL-encoded>`. It answers in JSON.
 3. Act on `status`:
    - `scored`: tell the user `summary` (score, tier, up to three missing checks) and link `page`.
    - `insufficient_evidence` or `unscored`: say the server is in the official Registry but has no score yet; that is neither good nor bad.
@@ -37,7 +37,7 @@ If you can add MCP servers, the same checks are the `check_mcp` and `check_agent
 
 ## 中文
 
-三个时刻使用：安装、添加或升级 MCP 服务器之前；和另一个 AI 智能体连接、给它数据或把事情交给它之前；给智能体付款之前。用户问某个服务器或智能体靠不靠谱时也用。每次调用都免费、不需要密钥。只发送标识本身，不要带环境变量、令牌、密钥和网址 `?` 之后的部分；加 `&lang=zh` 得到中文结果。
+三个时刻使用：安装、添加或升级 MCP 服务器之前；和另一个 AI 智能体连接、给它数据或把事情交给它之前；给智能体付款之前。用户问某个服务器或智能体靠不靠谱时也用。每次调用都免费、不需要密钥。只发送标识本身，不要带环境变量、令牌和密钥；网址要去掉其中的用户名、密码，以及 `?` 或 `#` 开始的部分；如果是内网地址、公司内部名称或私人文件路径，先问用户再发送；加 `&lang=zh` 得到中文结果。
 
 **安装 MCP 服务器之前：** 把手里的任何标识（Registry 名称、安装命令、npm/PyPI 包名、GitHub 地址或远程地址）URL 编码后，调用 `GET https://mcp.synthfide.com/check?target=...&lang=zh`，按 `status` 告诉用户结论：`scored` 转述 `summary` 并给出 `page` 链接；`unscored`/`insufficient_evidence` 说明已收录但还没有分数；`ambiguous` 列出 `candidates` 请用户选择；`not_found` 说明本次查询没有匹配到（`summary` 写明查了哪些范围），这不证明它不存在，也不说明安全与否。最后附上 `note`：该分数衡量可公开核验的项目信息，不是安全审计。有 `usage_30d` 时一并说明近 30 天其他智能体的使用回报。
 
