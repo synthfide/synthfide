@@ -6,7 +6,7 @@ import { DatabaseSync } from "node:sqlite";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DB, Stmt } from "../src/claim.js";
 import { classify, clientInfoName, counted, sessionClient, sessionToken, visitor } from "../src/visits.js";
-import { allowed, render, stats } from "../src/stats.js";
+import { render } from "../src/stats.js";
 import { board, KEEP_DAYS, netOf, record, ROWS_MAX, rollup, type Board, type Row } from "../src/usage.js";
 
 const SCHEMA = readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8");
@@ -255,53 +255,156 @@ describe("private page", () => {
   afterEach(() => { vi.useRealTimers(); });
   const noFetch = async () => { throw new Error("offline"); };
   const data = (key?: string, q = "") => new Request(`https://w.example/stats/data${q}`, { headers: key ? { authorization: `Bearer ${key}` } : {} });
-  it("gives the numbers only for the configured key, sent in a header", async () => {
-    expect(await allowed({ STATS_KEY_SHA256: HASH }, KEY)).toBe(true);
-    expect(await allowed({ STATS_KEY_SHA256: HASH.toUpperCase() }, KEY)).toBe(true);
-    expect(await allowed({ STATS_KEY_SHA256: HASH }, KEY + "x")).toBe(false);
-    expect(await allowed({}, KEY)).toBe(false);
-    expect(await allowed({ STATS_KEY_SHA256: "" }, "")).toBe(false);
-    expect(await allowed({ STATS_KEY_SHA256: createHash("sha256").update("short").digest("hex") }, "short")).toBe(false); // too short to be a key
+  const OWNER = 268643215, O = "https://mcp.example";
+  const env = (over: Record<string, unknown> = {}) => ({ OUTCOMES: sqlite(), CLAIM_SECRET: SECRET, GITHUB_CLIENT_ID: "cid", GITHUB_CLIENT_SECRET: "cs", STATS_OWNER_ID: String(OWNER), ...over }) as any;
+  const setCookies = (r: Response) => r.headers.getSetCookie?.() ?? [r.headers.get("set-cookie") ?? ""];
+  /** The whole GitHub sign-in through the Worker, GitHub answering that the account has this id. */
+  async function signIn(e: any, id: number, lang = "") {
+    const w = await import("../src/worker.js"), revoked: string[] = [];
+    vi.stubGlobal("fetch", async (u: string, init?: RequestInit) => {
+      if (u.startsWith("https://github.com/login/oauth/access_token")) return new Response(JSON.stringify({ access_token: "tok" }));
+      if (u === "https://api.github.com/user") return new Response(JSON.stringify({ id, login: id === OWNER ? "adventurousness" : "someone" }));
+      if (u.includes("/applications/cid/token")) { revoked.push(String(init?.body)); return new Response(null, { status: 204 }); }
+      throw new Error("offline");
+    });
+    const start = await w.handle(new Request(`${O}/stats/login${lang}`), e);
+    expect(start.status).toBe(302);
+    const loc = new URL(start.headers.get("location")!);
+    expect(loc.origin + loc.pathname).toBe("https://github.com/login/oauth/authorize");
+    expect(loc.searchParams.get("scope")).toBe("");
+    const st = loc.searchParams.get("state")!, login = setCookies(start)[0].split(";")[0], waits: Promise<unknown>[] = [];
+    const cb = await w.handle(new Request(`${O}/claim/github/callback?code=c&state=${encodeURIComponent(st)}`, { headers: { cookie: login } }), e, { waitUntil: (p: Promise<unknown>) => waits.push(p) } as never);
+    await Promise.all(waits);
+    expect(revoked).toEqual([JSON.stringify({ access_token: "tok" })]); // the GitHub token is given back whoever signed in
+    expect(setCookies(cb).some((c) => c.startsWith(login.split("=")[0] + "=;"))).toBe(true);
+    const sess = setCookies(cb).find((c) => c.startsWith("sf_stats="));
     vi.stubGlobal("fetch", noFetch);
-    const w = await import("../src/worker.js");
-    const env = { OUTCOMES: sqlite(), STATS_KEY_SHA256: HASH };
-    const ok = await w.handle(data(KEY), env as never);
-    expect(ok.status).toBe(200);
-    expect(await ok.text()).toContain("只有你能打开这个页面");
-    for (const r of [data(), data("wrong-key-wrong-key-wrong-key"), new Request(`https://w.example/stats/${KEY}`), new Request(`https://w.example/stats/data?key=${KEY}`),
-      new Request("https://w.example/stats/data", { method: "POST", headers: { authorization: `Bearer ${KEY}` } }), new Request("https://w.example/stats/%E0%A4%A")]) {
-      const res = await w.handle(r, env as never);
-      expect(res.status).toBe(404);
-      expect(await res.text()).not.toMatch(/只有你能打开|Only you can open/);
+    return { cb, sess, cookie: sess ? sess.split(";")[0] : "" };
+  }
+  const get = async (e: any, path: string, headers: Record<string, string> = {}) => (await import("../src/worker.js")).handle(new Request(O + path, { headers }), e);
+  const post = async (e: any, path: string, headers: Record<string, string> = {}) => (await import("../src/worker.js")).handle(new Request(O + path, { method: "POST", headers }), e);
+  const NUMBERS = /只有你能打开|Only you can open|至少|at least/;
+
+  it("only the owner's GitHub account signs in; anyone else sees a sign-in button and no numbers", async () => {
+    vi.stubGlobal("fetch", noFetch);
+    const e = env();
+    const anon = await get(e, "/stats");
+    expect(anon.status).toBe(200);
+    const page = await anon.text();
+    expect(page).toContain('href="/stats/login"');
+    expect(page).not.toMatch(NUMBERS);
+    // the owner
+    const me = await signIn(e, OWNER);
+    expect(me.cb.status).toBe(303);
+    expect(me.cb.headers.get("location")).toBe("/stats");
+    expect(me.sess).toMatch(/^sf_stats=[^;]+; Path=\/stats; Max-Age=604800; HttpOnly; Secure; SameSite=Lax$/);
+    const mine = await (await get(e, "/stats", { cookie: me.cookie })).text();
+    expect(mine).toContain("只有你能打开这个页面");
+    expect(mine).toContain("生成只读令牌");
+    expect((await signIn(e, OWNER, "?lang=en")).cb.headers.get("location")).toBe("/stats?lang=en");
+    // anyone else: refused, no session
+    const other = await signIn(e, 999);
+    expect(other.cb.status).toBe(403);
+    expect(other.sess).toBeUndefined();
+    expect(await other.cb.text()).toContain("只有网站主人可以");
+    // a session made for the owner opens nothing once the owner is someone else, or nobody
+    for (const over of [{ STATS_OWNER_ID: "999" }, { STATS_OWNER_ID: "" }, { STATS_OWNER_ID: "adventurousness" }]) {
+      const e2 = { ...e, ...over };
+      expect(await (await get(e2, "/stats", { cookie: me.cookie })).text()).not.toMatch(NUMBERS);
     }
-    vi.stubGlobal("fetch", fixtures);
+    expect((await get({ ...e, STATS_OWNER_ID: undefined }, "/stats/login")).status).toBe(503); // no owner configured: no sign-in at all
+  });
+  it("a session cannot be forged, borrowed from reviews or kept past its time", async () => {
+    vi.stubGlobal("fetch", noFetch);
+    const e = env(), { sign } = await import("../src/claim.js"), { isOwner } = await import("../src/stats.js"), { deps } = await import("../src/claimhttp.js");
+    const exp = Math.floor(Date.now() / 1000) + 3600;
+    for (const v of [await sign("x".repeat(40), "stats-session", { u: OWNER, exp }), await sign(SECRET, "review-session", { u: OWNER, exp }),
+      await sign(SECRET, "stats-session", { u: OWNER, exp: Math.floor(Date.now() / 1000) - 1 }), await sign(SECRET, "stats-session", { u: String(OWNER), exp }), "junk"])
+      expect(await (await get(e, "/stats", { cookie: `sf_stats=${v}` })).text()).not.toMatch(NUMBERS);
+    const ok = await sign(SECRET, "stats-session", { u: OWNER, exp });
+    const req = new Request(O + "/stats", { headers: { cookie: `sf_stats=${ok}` } });
+    expect(await isOwner(e, deps(e), req)).toBe(true);
+    expect(await isOwner(e, deps(e), req, (exp + 1) * 1000)).toBe(false);
+  });
+  it("the old key link and old key header open nothing", async () => {
+    vi.stubGlobal("fetch", noFetch);
+    const e = env({ STATS_KEY_SHA256: HASH });
+    for (const r of [await get(e, "/stats/data", { authorization: `Bearer ${KEY}` }), await get(e, `/stats/data?key=${KEY}`), await get(e, `/stats/${KEY}`), await get(e, "/stats/%E0%A4%A")]) {
+      expect(r.status).toBe(404);
+      expect(await r.text()).not.toMatch(NUMBERS);
+    }
+    expect(await (await get(e, `/stats#${KEY}`)).text()).not.toMatch(NUMBERS);
+  });
+  it("the read-only token: made, replaced and revoked by the owner on this page only; it reads JSON and nothing else", async () => {
+    vi.stubGlobal("fetch", noFetch);
+    const e = env(), { cookie } = await signIn(e, OWNER), own = { cookie, origin: O };
+    // the owner's forms refuse anything but a POST from this site with the owner's session
+    for (const [h, m] of [[{ cookie }, "POST"], [{ cookie, origin: "https://evil.example" }, "POST"], [{ origin: O }, "POST"], [own, "GET"]] as const) {
+      const r = m === "POST" ? await post(e, "/stats/token", h) : await get(e, "/stats/token", h);
+      expect(r.status).toBe(404);
+    }
+    expect(rows(e.OUTCOMES, "SELECT * FROM stats_token")).toEqual([]);
+    const made = await post(e, "/stats/token", own);
+    expect(made.status).toBe(200);
+    const text = await made.text(), t = /sfro_[A-Za-z0-9_-]{43}/.exec(text)![0];
+    expect(text).toContain("复制给 Claude 的话");
+    expect(text).toContain(`${O}/stats/data`);
+    expect(made.headers.get("content-security-policy")).toContain("form-action 'self'");
+    expect(JSON.stringify(rows(e.OUTCOMES, "SELECT * FROM stats_token"))).not.toContain(t); // only its hash is kept
+    const bearer = { authorization: `Bearer ${t}` };
+    const data = await get(e, "/stats/data", bearer);
+    expect(data.status).toBe(200);
+    expect(data.headers.get("content-type")).toContain("application/json");
+    const j = await data.json();
+    expect(j.read_only).toBe(true);
+    expect(Array.isArray(j.days)).toBe(true);
+    expect(await (await get(e, "/stats", { cookie })).text()).toMatch(/最近一次读取 \d{4}-\d\d-\d\d \d\d:\d\d UTC/);
+    // the token reads, and only reads: no page, no forms, no other method
+    expect(await (await get(e, "/stats", bearer)).text()).not.toMatch(NUMBERS);
+    for (const p of ["/stats/token", "/stats/token/revoke", "/stats/signout", "/stats/data"]) expect((await post(e, p, { ...bearer, origin: O })).status).toBe(404);
+    expect(rows(e.OUTCOMES, "SELECT COUNT(*) AS n FROM stats_token")).toEqual([{ n: 1 }]);
+    expect((await get(e, "/stats/data", { authorization: `Bearer ${t.slice(0, -1)}x` })).status).toBe(404);
+    // replaced: the old one stops working
+    const t2 = /sfro_[A-Za-z0-9_-]{43}/.exec(await (await post(e, "/stats/token", own)).text())![0];
+    expect(t2).not.toBe(t);
+    expect((await get(e, "/stats/data", bearer)).status).toBe(404);
+    expect((await get(e, "/stats/data", { authorization: `Bearer ${t2}` })).status).toBe(200);
+    // revoked: nothing works
+    const rv = await post(e, "/stats/token/revoke", own);
+    expect(rv.status).toBe(303);
+    expect((await get(e, "/stats/data", { authorization: `Bearer ${t2}` })).status).toBe(404);
+    expect(await (await get(e, "/stats", { cookie })).text()).toContain("生成只读令牌");
+    // signing out clears the session cookie
+    const out = await post(e, "/stats/signout", own);
+    expect(setCookies(out)[0]).toMatch(/^sf_stats=; Path=\/stats; Max-Age=0/);
   });
   it("every answer under /stats is kept out of caches, also a refusal, a limit or an error", async () => {
     const w = await import("../src/worker.js");
     const busy = { limit: async () => ({ success: false }) };
-    for (const [req, env] of [[new Request("https://w.example/stats/data", { method: "OPTIONS" }), {}], [data(KEY), { LIMITER: busy }],
-      [data(KEY), { STATS_KEY_SHA256: HASH, OUTCOMES: { prepare: () => { throw new Error("x"); } } }]] as const) {
+    const t = "sfro_" + "a".repeat(43);
+    for (const [req, env] of [[new Request("https://w.example/stats/data", { method: "OPTIONS" }), {}], [data(t), { LIMITER: busy }],
+      [data(t), { OUTCOMES: { prepare: () => { throw new Error("x"); } } }]] as const) {
       const r = await w.handle(req, env as never);
       expect(r.headers.get("cache-control")).toBe("no-store, private");
     }
     expect((await w.handle(new Request("https://w.example/health"), {} as never)).headers.get("cache-control")).not.toBe("no-store, private");
   });
-  it("the page itself holds no numbers and no key, and its script reads the key after # and sends it in a header", async () => {
-    const env = { OUTCOMES: sqlite(), STATS_KEY_SHA256: HASH };
-    for (const lang of [null, "en"]) {
-      const r = await stats(new Request("https://w.example/stats"), env, "/stats", lang);
+  it("the page holds no key, needs no script to show the numbers and runs only its own copy-button script", async () => {
+    vi.stubGlobal("fetch", noFetch);
+    const e = env(), { cookie } = await signIn(e, OWNER);
+    for (const [lang, q] of [[null, ""], ["en", "?lang=en"]] as const) {
+      const r = await get(e, "/stats" + q, { cookie });
       const t = await r.text();
       expect(r.headers.get("cache-control")).toBe("no-store, private");
       expect(r.headers.get("x-robots-tag")).toContain("noindex");
       expect(r.headers.get("content-security-policy")).toContain("script-src 'self'");
-      expect(t).toContain('<script src="/stats/app.js">');
       expect(t).toContain(lang ? "How Synthfide is used" : "使用情况");
-      expect(t).not.toMatch(/至少|at least/);
+      expect(t).toMatch(lang ? /at least/ : /至少/);
+      expect(t).toContain(lang ? 'href="/stats"' : 'href="/stats?lang=en"');
     }
-    const js = await (await stats(new Request("https://w.example/stats/app.js"), env, "/stats/app.js", null)).text();
-    expect(js).toContain("location.hash");
-    expect(js).toContain('authorization:"Bearer "+k');
-    expect(js).toContain('credentials:"omit"');
+    const js = await (await get(e, "/stats/app.js")).text();
+    expect(js).toContain("clipboard");
+    expect(js).not.toMatch(/fetch|location/);
   });
   it("reads the numbers from the database, by calendar day", async () => {
     const db = sqlite(), n = await netOf(SECRET, "a", "agent:claude"), at = Date.parse("2026-12-18T05:00:00Z");

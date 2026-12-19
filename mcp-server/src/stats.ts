@@ -1,54 +1,144 @@
-// Private usage page: https://mcp.synthfide.com/stats#<key>. The key stays after the # so it never reaches the server
-// in an address (or any request log): the page's script sends it in a header to /stats/data, which answers only the one
-// key whose SHA-256 is configured (STATS_KEY_SHA256 in wrangler.toml). The repository never holds the key itself.
-// 私有使用看板：密钥放在 # 后面，不会出现在任何请求地址或日志里；页面脚本用请求头发送密钥。仓库里只有密钥的 SHA-256。
-import type { DB } from "./claim.js";
+// Private usage page: https://mcp.synthfide.com/stats. Only the site owner's GitHub account (STATS_OWNER_ID in
+// wrangler.toml, the numeric id, so a renamed or re-registered login changes nothing) can sign in and see it. The owner
+// can make one read-only token for an agent: it reads the numbers as JSON at GET /stats/data and nothing else, and the
+// owner can replace or revoke it on the page at any time. Only its SHA-256 is stored.
+// 私有使用看板：只有网站主人的 GitHub 账号（按数字 id）登录后能看；主人可生成一个只读令牌给智能体，只能 GET /stats/data
+// 读数字，随时可在页面上换掉或撤销。数据库里只存令牌的 SHA-256。
+import { gh, sign, unsign, type DB, type Deps } from "./claim.js";
+import { clearLogin, cookieOf, deps, githubLogin, onSignIn, rand, type ClaimEnv } from "./claimhttp.js";
 import { board, type Board, type Row } from "./usage.js";
 
-type Env = { OUTCOMES?: unknown; STATS_KEY_SHA256?: string };
+type Env = ClaimEnv & { STATS_OWNER_ID?: string };
 
 export const PRIVATE = { "cache-control": "no-store, private", "x-robots-tag": "noindex, nofollow", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" };
+const CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 const NOT_FOUND = () => new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json; charset=utf-8", ...PRIVATE } });
+const html = (body: string, status = 200, extra: [string, string][] = []) => {
+  const h = new Headers({ "content-type": "text/html; charset=utf-8", ...PRIVATE, "content-security-policy": CSP });
+  for (const [k, v] of extra) h.append(k, v);
+  return new Response(body, { status, headers: h });
+};
+const go = (to: string, extra: [string, string][] = []) => {
+  const h = new Headers({ location: to, ...PRIVATE });
+  for (const [k, v] of extra) h.append(k, v);
+  return new Response(null, { status: 303, headers: h });
+};
+
+export const COOKIE = "sf_stats", SESSION_S = 7 * 86400, TOKEN = /^sfro_[A-Za-z0-9_-]{43}$/;
+const sessionCookie = (v: string, age: number) => `${COOKIE}=${v}; Path=/stats; Max-Age=${age}; HttpOnly; Secure; SameSite=Lax`;
+
+/** The owner's GitHub id, or null: with none configured nobody can sign in. */
+export const ownerId = (env: Env): number | null => (/^[1-9]\d{0,11}$/.test(env.STATS_OWNER_ID ?? "") ? Number(env.STATS_OWNER_ID) : null);
+
+/** Signed in as the owner in this browser: a signed cookie that names the owner's id and has not expired. */
+export async function isOwner(env: Env, d: Deps | null, req: Request, now = Date.now()): Promise<boolean> {
+  const id = ownerId(env);
+  if (!id || !d) return false;
+  const b = await unsign(d.secret, "stats-session", cookieOf(req, COOKIE), now);
+  return !!b && b.u === id;
+}
 
 async function sha256(s: string): Promise<string> {
   const d = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(s)));
   return [...d].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
-
-/** True only for the one key whose hash is configured; every other key, and a missing hash, is refused alike. */
-export async function allowed(env: Env, key: string): Promise<boolean> {
-  const want = (env.STATS_KEY_SHA256 ?? "").toLowerCase();
-  if (!/^[0-9a-f]{64}$/.test(want) || !/^[A-Za-z0-9_-]{24,200}$/.test(key)) return false;
-  const got = await sha256(key);
-  let diff = 0;
-  for (let i = 0; i < 64; i++) diff |= got.charCodeAt(i) ^ want.charCodeAt(i);
-  return diff === 0;
+type Token = { created: string; used: string | null };
+const tokenOf = (db: DB) => db.prepare("SELECT created, used FROM stats_token WHERE id = 1").bind().first<Token>();
+/** The read-only token, checked against the one stored hash; a read is noted so the owner sees when it was last used. */
+export async function readerOk(db: DB | undefined, header: string | null, now = Date.now()): Promise<boolean> {
+  const m = /^Bearer (\S+)$/.exec(header ?? "");
+  if (!db || !m || !TOKEN.test(m[1])) return false;
+  const r = await db.prepare("UPDATE stats_token SET used = ?1 WHERE id = 1 AND hash = ?2").bind(new Date(now).toISOString(), await sha256(m[1])).run();
+  return r.meta.changes === 1;
 }
 
-/** /stats (the page, no data in it), /stats/app.js (its script) and /stats/data (the numbers, with the key header). */
-export async function stats(req: Request, env: Env, path: string, lang: string | null): Promise<Response> {
-  const zh = lang !== "en";
-  if (req.method !== "GET") return NOT_FOUND();
-  if (path === "/stats") return new Response(shell(zh), { headers: { "content-type": "text/html; charset=utf-8", ...PRIVATE,
-    "content-security-policy": "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'" } });
-  if (path === "/stats/app.js") return new Response(APP, { headers: { "content-type": "text/javascript; charset=utf-8", ...PRIVATE } });
+// GitHub sign-in ends here (the callback is shared with claims and reviews, claimhttp.ts). Only the owner's id gets a session.
+onSignIn("stats", async (d, st, nonce, token, fail, env) => {
+  const zh = st.z === 1, clear: [string, string] = ["set-cookie", clearLogin(nonce)];
+  if (!token) return html(shell(zh, notice(zh, fail === "cancelled" ? "cancelled" : "busy")), 200, [clear]);
+  const me = await gh(d, "/user", token);
+  if (me.status !== 200 || !Number.isInteger(me.body?.id)) return html(shell(zh, notice(zh, "busy")), 200, [clear]);
+  const id = ownerId(env as Env);
+  if (!id || me.body.id !== id) return html(shell(zh, notice(zh, "other")), 403, [clear]);
+  const s = await sign(d.secret, "stats-session", { u: id, exp: Math.floor(Date.now() / 1000) + SESSION_S });
+  return go(`/stats${zh ? "" : "?lang=en"}`, [clear, ["set-cookie", sessionCookie(s, SESSION_S)]]);
+});
+
+/** /stats (sign-in, or the numbers for the owner), /stats/login, /stats/token, /stats/token/revoke, /stats/signout
+ * (the owner's forms, from this page only), /stats/app.js (the copy button) and /stats/data (JSON, read-only token). */
+export async function stats(req: Request, env: Env, path: string, url: URL): Promise<Response> {
+  const zh = url.searchParams.get("lang") !== "en", q = zh ? "" : "?lang=en", db = env.OUTCOMES as DB | undefined;
   if (path === "/stats/data") {
-    const m = /^Bearer ([A-Za-z0-9_-]{24,200})$/.exec(req.headers.get("authorization") ?? "");
-    if (!m || !(await allowed(env, m[1]))) return NOT_FOUND();
-    return new Response(render(await board(env.OUTCOMES as DB | undefined), zh), { headers: { "content-type": "text/html; charset=utf-8", ...PRIVATE } });
+    if (req.method !== "GET" || !(await readerOk(db, req.headers.get("authorization")))) return NOT_FOUND();
+    return new Response(JSON.stringify({ read_only: true, ...(await board(db)) }), { headers: { "content-type": "application/json; charset=utf-8", ...PRIVATE } });
+  }
+  if (path === "/stats/app.js" && req.method === "GET") return new Response(APP, { headers: { "content-type": "text/javascript; charset=utf-8", ...PRIVATE } });
+  const d = deps(env);
+  if (path === "/stats/login" && req.method === "GET") {
+    if (!d?.github || !ownerId(env)) return html(shell(zh, notice(zh, "busy")), 503);
+    return githubLogin(d, url.origin, { p: "stats", z: zh ? 1 : 0 });
+  }
+  const owner = await isOwner(env, d, req);
+  if (path === "/stats" && req.method === "GET") {
+    if (!owner) return html(shell(zh, signIn(zh)));
+    return html(shell(zh, render(await board(db), zh) + await reader(zh, db, q), true));
+  }
+  // the owner's forms: a POST from this site's own page with the owner's session; anything else is not found
+  if (req.method !== "POST" || !owner || req.headers.get("origin") !== url.origin || !db) return NOT_FOUND();
+  if (path === "/stats/signout") return go(`/stats${q}`, [["set-cookie", sessionCookie("", 0)]]);
+  if (path === "/stats/token/revoke") { await db.prepare("DELETE FROM stats_token WHERE id = 1").bind().run(); return go(`/stats${q}#reader`); }
+  if (path === "/stats/token") {
+    const t = "sfro_" + rand(32);
+    await db.prepare("INSERT INTO stats_token (id, hash, created, used) VALUES (1, ?1, ?2, NULL) ON CONFLICT(id) DO UPDATE SET hash = ?1, created = ?2, used = NULL")
+      .bind(await sha256(t), new Date().toISOString()).run();
+    return html(shell(zh, made(zh, t, url.origin, q), true));
   }
   return NOT_FOUND();
 }
 
-// Reads the key after #, asks for the numbers with it in a header and shows them; the language link keeps the #.
-const APP = `(function(){var k=location.hash.slice(1),m=document.getElementById("m"),l=document.getElementById("lang");
-l.setAttribute("href",l.getAttribute("href")+location.hash);
-if(!/^[A-Za-z0-9_-]{24,200}$/.test(k)){m.textContent=m.getAttribute("data-nokey");return}
-fetch("/stats/data"+location.search,{headers:{authorization:"Bearer "+k},cache:"no-store",credentials:"omit"})
-.then(function(r){if(!r.ok)throw r.status;return r.text()}).then(function(h){m.innerHTML=h})
-.catch(function(){m.textContent=m.getAttribute("data-fail")})})();`;
+// The copy buttons: copies the text of the element named by data-copy and says so on the button.
+const APP = `document.addEventListener("click",function(e){var b=e.target.closest&&e.target.closest("[data-copy]");if(!b)return;
+var t=document.getElementById(b.getAttribute("data-copy")).textContent;navigator.clipboard.writeText(t).then(function(){b.textContent=b.getAttribute("data-done")})});`;
 
-function shell(zh: boolean): string {
+const NOTICE = {
+  cancelled: ["Sign-in was cancelled.", "已取消登录。"],
+  busy: ["Sign-in is not available right now. Please try again in a minute.", "登录暂时不可用，请过一分钟再试。"],
+  other: ["This GitHub account cannot open this page. Only the site owner can.", "这个 GitHub 账号不能打开这个页面，只有网站主人可以。"],
+} as const;
+function notice(zh: boolean, k: keyof typeof NOTICE): string {
+  return `<p class="warn">${esc(NOTICE[k][zh ? 1 : 0])}</p>${signIn(zh)}`;
+}
+function signIn(zh: boolean): string {
+  const T = (en: string, z: string) => (zh ? z : en);
+  return `<p>${T("Only the site owner can see this page. Sign in with GitHub to open it.", "这个页面只有网站主人能看。用 GitHub 登录后打开。")}</p>
+<p><a class="b" href="/stats/login${zh ? "" : "?lang=en"}">${T("Sign in with GitHub", "用 GitHub 登录")}</a></p>`;
+}
+const when = (iso: string | null | undefined, zh: boolean) => (iso ? `${iso.slice(0, 16).replace("T", " ")} UTC` : zh ? "还没有" : "not yet");
+/** The owner's controls for the read-only token: make one, replace it, revoke it. */
+async function reader(zh: boolean, db: DB | undefined, q: string): Promise<string> {
+  const T = (en: string, z: string) => (zh ? z : en);
+  const t = db ? await tokenOf(db).catch(() => null) : null;
+  const btn = (to: string, label: string) => `<form method="post" action="${to}${q}"><button>${esc(label)}</button></form>`;
+  return `<h2 id="reader">${T("Let Claude read it (read-only)", "让 Claude 只读查看")}</h2>
+<p>${T("Make a read-only token and give it to Claude: it can read these numbers and change nothing. You can revoke it at any time.", "生成一个只读令牌发给 Claude：它能读这些数字，改不了任何东西。随时可以撤销。")}</p>
+${t ? `<p>${T("A token is active.", "有一个令牌在用。")} ${T("Made", "生成于")} ${esc(when(t.created, zh))}${T(", last read", "，最近一次读取")} ${esc(when(t.used, zh))}.</p>
+<div class="row">${btn("/stats/token", T("Replace with a new token", "换一个新令牌"))}${btn("/stats/token/revoke", T("Revoke", "撤销"))}</div>`
+    : `<div class="row">${btn("/stats/token", T("Make a read-only token", "生成只读令牌"))}</div>`}
+<div class="row" style="margin-top:28px">${btn("/stats/signout", T("Sign out", "退出登录"))}</div>`;
+}
+/** A new token, shown this once, inside a message ready to paste to Claude. */
+function made(zh: boolean, t: string, origin: string, q: string): string {
+  const T = (en: string, z: string) => (zh ? z : en);
+  const msg = T(`Please read my Synthfide usage dashboard (read-only): send GET ${origin}/stats/data with the header "Authorization: Bearer ${t}". It answers JSON. This token can only read, and I can revoke it at any time; do not share it.`,
+    `请只读查看我的 Synthfide 使用看板：向 ${origin}/stats/data 发 GET 请求，带请求头 "Authorization: Bearer ${t}"，返回的是 JSON。这个令牌只能读，我随时可以撤销，请不要外传。`);
+  return `<h2>${T("Your new read-only token", "新的只读令牌")}</h2>
+<p>${T("Copy this message and send it to Claude. The token is shown only this once; any earlier token no longer works.", "复制下面这段话发给 Claude。令牌只显示这一次；之前的令牌已经失效。")}</p>
+<pre id="msg" class="t">${esc(msg)}</pre>
+<p><button data-copy="msg" data-done="${T("Copied", "已复制")}">${T("Copy message for Claude", "复制给 Claude 的话")}</button></p>
+<p><a href="/stats${q}">${T("Back to the numbers", "回到看板")}</a></p>`;
+}
+
+function shell(zh: boolean, inner: string, signedIn = false): string {
   const T = (en: string, z: string) => (zh ? z : en);
   return `<!DOCTYPE html><html lang="${zh ? "zh-CN" : "en"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow"><title>${T("Usage · Synthfide", "使用情况 · Synthfide")}</title>
@@ -58,11 +148,13 @@ main{max-width:960px;margin:0 auto;padding:20px}h1{font-size:22px;margin:0 0 4px
 .t{background:#fff;border:1px solid #e3e6ea;border-radius:12px;padding:14px}.v{font-size:28px;font-weight:700}.l{font-weight:600}.n{color:#5b6470;font-size:13px}
 table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e3e6ea;border-radius:12px;overflow:hidden;font-size:14px}
 th,td{padding:8px 10px;text-align:right;border-bottom:1px solid #eef0f2}th:first-child,td:first-child{text-align:left}th{background:#fafbfc;font-weight:600}
-.m{color:#8a929c;text-align:left}.warn{background:#fff4e5;border:1px solid #f5c98b;border-radius:10px;padding:10px 12px}.w{overflow-x:auto}a{color:#2456d6}ul{padding-left:18px}</style></head><body><main>
-<p style="float:right"><a id="lang" href="?lang=${zh ? "en" : "zh"}">${zh ? "English" : "中文"}</a></p>
+.m{color:#8a929c;text-align:left}.warn{background:#fff4e5;border:1px solid #f5c98b;border-radius:10px;padding:10px 12px}.w{overflow-x:auto}a{color:#2456d6}ul{padding-left:18px}
+pre.t{white-space:pre-wrap;word-break:break-all;font-size:14px}.row{display:flex;gap:10px;flex-wrap:wrap}
+button,a.b{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid #c9ced6;background:#fff;color:#1b1f24;cursor:pointer;text-decoration:none;display:inline-block}a.b{background:#1b1f24;color:#fff;border-color:#1b1f24}</style></head><body><main>
+<p style="float:right"><a href="/stats${zh ? "?lang=en" : ""}">${zh ? "English" : "中文"}</a></p>
 <h1>${T("How Synthfide is used", "Synthfide 使用情况")}</h1>
-<div id="m" data-nokey="${T("Open this page with the full link you were given (it ends with # and the key).", "请用拿到的完整链接打开这个页面（链接末尾是 # 和密钥）。")}" data-fail="${T("The numbers could not be loaded. Check the link, or reload in a minute.", "数字没能读出来。请检查链接，或过一分钟刷新。")}">${T("Loading…", "正在读取……")}</div>
-</main><script src="/stats/app.js"></script></body></html>`;
+${inner}
+</main>${signedIn ? `<script src="/stats/app.js"></script>` : ""}</body></html>`;
 }
 
 const esc = (s: unknown) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]!);

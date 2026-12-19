@@ -25,7 +25,7 @@ import { PRIVATE, stats } from "./stats.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
 type Env = { SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: Limiter; FEEDBACK_LIMITER?: Limiter; FEEDBACK?: Store;
-  OUTCOMES?: D1; OUTCOME_LIMITER?: Limiter; OUTCOME_SECRET?: string; OUTCOME_SECRET_PREVIOUS?: string; OUTCOME_SOURCE_SECRET?: string; DELEGATION_LIMITER?: Limiter; BURST_LIMITER?: Limiter; STATS_KEY_SHA256?: string; NUDGE_CAP?: string } & ClaimEnv & ReviewEnv;
+  OUTCOMES?: D1; OUTCOME_LIMITER?: Limiter; OUTCOME_SECRET?: string; OUTCOME_SECRET_PREVIOUS?: string; OUTCOME_SOURCE_SECRET?: string; DELEGATION_LIMITER?: Limiter; BURST_LIMITER?: Limiter; STATS_OWNER_ID?: string; NUDGE_CAP?: string } & ClaimEnv & ReviewEnv;
 type Ctx = { waitUntil: (p: Promise<unknown>) => void };
 const LOOKUP = "https://lookup.assets/data"; // read from this Worker's own static assets (published as /data/...)
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, mcp-session-id, mcp-protocol-version, authorization", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS", "access-control-expose-headers": "mcp-session-id" };
@@ -243,7 +243,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     }
   }
   try {
-    if (path === "/stats" || path.startsWith("/stats/")) return await stats(req, env, path, url.searchParams.get("lang"));
+    if (path === "/stats" || path.startsWith("/stats/")) return await stats(req, env, path, url);
     const reviewed = reviews ? await reviewRoutes(req, env, path, url) : null;
     if (reviewed) return reviewed;
     const claimed = await claimRoutes(req, env, path, url, (p) => ctx?.waitUntil(p));

@@ -1,7 +1,7 @@
 // HTTP side of reviews (review.ts): the review card on synthfide.com. Reading is open to anyone; writing needs the
 // session cookie set by the GitHub sign-in and a request from synthfide.com itself.
 // 评价的 HTTP 入口：任何人可读；写入需要 GitHub 登录设置的会话 cookie，且请求必须来自 synthfide.com。
-import { clearLogin, deps as claimDeps, githubLogin, onReview, rand, type ClaimEnv } from "./claimhttp.js";
+import { clearLogin, deps as claimDeps, githubLogin, onSignIn, rand, type ClaimEnv } from "./claimhttp.js";
 import type { DB, Deps } from "./claim.js";
 import { account, COOKIE, isSubject, list, mine, NOTES, openSession, ORIGINS, own, pageOf, relabel, sessionCookie, setHidden, SID, sign, write } from "./review.js";
 
@@ -28,7 +28,7 @@ const back = (subject: string, code: string, nonce: string | null, sid?: string,
 
 // The OAuth callback lives in claimhttp.ts (one registered callback address); a review sign-in ends here. A maintainer
 // gets a session too: they can see and delete their own review, only posting is refused.
-onReview(async (d: Deps, st, nonce, token, fail, env) => {
+onSignIn("review", async (d: Deps, st, nonce, token, fail, env) => {
   const reviewsDb = (env as ReviewEnv).REVIEWS;
   const subject = isSubject(st.s) ? st.s : "", sid = typeof st.i === "string" && SID.test(st.i) ? st.i : "";
   if (!subject || !sid) return back(subject, "expired", nonce);
