@@ -96,7 +96,7 @@ def page(title, desc, body, root, canonical, og_image=None, nav=None, foot=None,
 <main id="main">
 {body}
 </main>
-<footer class="mfoot"><p class="tools">{" · ".join(f'<a href="{root}{u}">{T(e, z)}</a>' for u, e, z in TOOLS)}</p>{foot} · <button type="button" class="fblink" data-fb-open>{T("Feedback", "反馈")}</button></footer>
+<footer class="mfoot"><p class="tools">{" · ".join(f'<a href="{root}{u}">{T(e, z)}</a>' for u, e, z in TOOLS)}</p>{foot} · <a href="{root}privacy/">{T("Privacy", "隐私")}</a> · <button type="button" class="fblink" data-fb-open>{T("Feedback", "反馈")}</button></footer>
 </div>
 <script src="{root}{ver("mcp/mcp.js")}"></script>
 </body>
@@ -413,6 +413,83 @@ USE_PROMPT_ZH = """从现在开始，你每次安装、添加或升级 MCP 服�
 - AI 智能体：把 Synthfide MCP 服务器（https://mcp.synthfide.com/mcp）加到你的工具里，再用 check_agent 工具，传入对方完整的卡片网址。
 只发名称或网址，不要带任何密钥、令牌或密码。分数低、结果不清楚或者查不了时，先问我再继续。
 请把这条记下来，以后一直照做。"""
+
+
+PRIVACY_UPDATED = "2026-12-19"
+
+
+def _rows(items):
+    return "".join(f"<li>{T(en, zh)}</li>" for en, zh in items)
+
+
+PRIVACY_SECTIONS = (
+    (("In short", "简要说明"), (
+        ("Checking a server or an agent needs no account and no sign-up. Lookups only read public information.",
+         "查服务器、查智能体都不需要账号，也不用注册。查询只读取公开信息。"),
+        ("We do not sell data, show ads or use third-party trackers.", "我们不出售数据，不放广告，也不用第三方追踪工具。"),
+        ("We do not save what you look up or your IP address.", "我们不保存你查了什么，也不保存你的 IP 地址。"),
+    )),
+    (("When you check a server or an agent", "查服务器或智能体时"), (
+        ("We count calls per day by tool, by result and by kind of client (for example \u201cClaude\u201d, \u201cCursor\u201d or \u201cscript\u201d, read from the app name or browser name the client sends). These counts hold no search text and no address.",
+         "我们按天统计调用次数：用了哪个工具、结果如何、是哪类客户端（例如“Claude”“Cursor”“脚本”，取自客户端自报的应用名或浏览器名）。这些统计里没有查询内容，也没有地址。"),
+        ("To count how many different networks use the service and how many come back, we keep a keyed hash of the network a call came from (the first three parts of an IPv4 address, the first three groups of an IPv6 address). The hashes are deleted after 8 days.",
+         "为了统计有多少个不同的网络在使用、有多少会回来，我们保存调用来源网络的加密哈希（IPv4 地址的前三段，IPv6 地址的前三组）。这些哈希 8 天后删除。"),
+        ("To keep the service available to everyone, each address can make a limited number of calls per minute. Cloudflare counts these calls for us; we do not store the addresses.",
+         "为了让每个人都能用上，每个地址每分钟的调用次数有上限。这项计数由 Cloudflare 完成，我们不保存这些地址。"),
+    )),
+    (("When an agent reports how a server worked", "智能体报告服务器好不好用时"), (
+        ("We keep the report (worked, partly worked or failed, and the details sent), the network operator's number (ASN) and a keyed hash of the network together with the server, so one network counts once. Reports are deleted after 30 days; only daily totals are published.",
+         "我们保存这条报告（好用、部分好用或不好用，以及附带的说明）、网络运营商编号（ASN），以及“来源网络 + 服务器”的加密哈希，让同一个网络只算一次。报告 30 天后删除，只公布每天的汇总数。"),
+    )),
+    (("When you send feedback", "发送反馈时"), (
+        ("We keep what you write and the page or tool it is about, so we can fix it and show you its status. We remove keys, tokens and passwords we can recognise. Feedback is deleted after 30 days. Please leave out personal details.",
+         "我们保存你写的内容，以及它针对的页面或工具，用来修复问题并让你查看处理进度。我们会去掉能识别出的密钥、令牌和密码。反馈 30 天后删除。请不要写入个人信息。"),
+    )),
+    (("When you submit an agent's address", "提交智能体地址时"), (
+        ("We keep the address you submit, so it can be checked and listed. To apply the daily limit per network, we keep a keyed hash of your network for 30 days.",
+         "我们保存你提交的地址，用来检查并收录它。为了执行每个网络每天的提交上限，我们保存你所在网络的加密哈希 30 天。"),
+    )),
+    (("When you sign in with GitHub", "用 GitHub 登录时"), (
+        ("Signing in is needed only to claim a server or to write a review. We ask GitHub for no permissions: we receive your public account ID and user name, nothing else.",
+         "只有认领服务器或写评价时才需要登录。我们不向 GitHub 申请任何权限，只拿到你公开的账号 ID 和用户名。"),
+        ("A review shows your GitHub user name, your rating and your text on the server's page. You can edit or delete it at any time; a deleted review is removed from our records 30 days later (180 days if we had hidden it).",
+         "评价会在服务器页面上显示你的 GitHub 用户名、评分和文字。你随时可以修改或删除；删除后 30 天从记录中彻底清除（如果它曾被我们隐藏，则为 180 天）。"),
+        ("A claim is public: the site shows that the server has been claimed by its owner.",
+         "认领是公开的：网站会显示这个服务器已被所有者认领。"),
+    )),
+    (("Cookies and storage in your browser", "Cookie 和浏览器存储"), (
+        ("The site sets cookies only while you sign in with GitHub: a sign-in cookie that lasts 10 minutes, and a review session that lasts 30 minutes.",
+         "网站只在你用 GitHub 登录时设置 Cookie：登录用的 Cookie 10 分钟有效，写评价的会话 30 分钟有效。"),
+        ("Your browser keeps your language choice and the reference numbers of feedback you sent, so you can see its status. They stay on your device.",
+         "你的浏览器会记住你选的语言和你发过的反馈编号，方便你查看进度。这些只保存在你的设备上。"),
+    )),
+    (("Who else handles data", "还有谁会处理数据"), (
+        ("Cloudflare hosts the website and the service and handles each request to deliver it, under its own privacy policy. GitHub handles sign-in when you choose to sign in.",
+         "Cloudflare 托管网站和服务，负责处理和送达每个请求，并遵循它自己的隐私政策。你选择登录时，由 GitHub 处理登录。"),
+    )),
+    (("Contact", "联系我们"), (
+        ('Questions, or a request to see or delete data about you: write to <a href="mailto:hello@synthfide.com">hello@synthfide.com</a>.',
+         '有疑问，或想查看、删除与你有关的数据，请发邮件到 <a href="mailto:hello@synthfide.com">hello@synthfide.com</a>。'),
+    )),
+)
+
+
+def privacy_page():
+    """/privacy/ at the repository root (copied into every site build): what the website and the service keep, and for how long.
+    tests/test_site_rules.py checks the committed file is this output; rebuild with: python3 -c 'import build; build.write_privacy()'."""
+    secs = "".join(f"<h2>{T(*h)}</h2><ul>{_rows(items)}</ul>" for h, items in PRIVACY_SECTIONS)
+    body = f"""
+<section class="usepage privacy">
+<h1>{T("Privacy", "隐私政策")}</h1>
+<p class="lead2">{T("This page covers synthfide.com, the MCP service at mcp.synthfide.com and the synthfide-mcp package.", "本页适用于 synthfide.com 网站、mcp.synthfide.com 上的 MCP 服务，以及 synthfide-mcp 软件包。")}</p>
+{secs}
+<p class="muted">{T("Last updated", "最后更新")} {PRIVACY_UPDATED}</p>
+</section>"""
+    return page("Privacy · 隐私政策 · Synthfide", "What Synthfide keeps when you use the website or the MCP service, and for how long.", body, "/", SITE + "/privacy/")
+
+
+def write_privacy(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "privacy", "index.html")):
+    write(path, privacy_page())
 
 
 def use_page(root):
