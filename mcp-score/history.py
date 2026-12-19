@@ -15,6 +15,7 @@ changed", "check now met"), never judgements.
 Usage: python history.py HISTORY_DIR registry.json signals.json [--date YYYY-MM-DD]
 """
 import gzip, shutil
+import zlib
 import hashlib
 import json
 import os
@@ -514,7 +515,7 @@ def context(hdir, today=None, days=None):
         if dd in snaps:
             try:  # a day whose file cannot be read is left out, like a day not recorded
                 by_date[dd] = (_read_gz(os.path.join(hdir, "snapshots", f"{dd}.json.gz")) or {}).get("servers", {})
-            except (OSError, ValueError, EOFError):
+            except (OSError, ValueError, EOFError, zlib.error):
                 continue
     cur = by_date.get(t.isoformat()) or {}
     week = by_date.get((t - timedelta(days=7)).isoformat())

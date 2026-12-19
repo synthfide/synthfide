@@ -87,7 +87,7 @@ Each server page lists the files that would settle the checks it has not met yet
 
 ## Most improved this week
 
-[synthfide.com/mcp/improved](https://synthfide.com/mcp/improved/) thanks the official Registry servers whose score rose most over the last full week (Monday to Sunday, UTC): the daily records of the two Sundays are compared, under the same rules. A server is listed only when at least one check went from not met to met (or to more points); a check that was only waiting to be read does not count, and neither do the maintenance checks, whose points follow dates. Renewed every Monday; data in `/mcp/api/improved.json`. It does not change the score, ranking or search order.
+[synthfide.com/mcp/improved](https://synthfide.com/mcp/improved/) thanks the official Registry servers whose score rose most over the last full week (Monday to Sunday, UTC): the daily records of the two Sundays are compared, under the same rules. A server is listed only when at least one check went from not met to met (or to more points); a check that was only waiting to be read does not count, and neither does the recent-maintenance check, whose points follow dates. A server is compared only when every check of its earlier record had been read. Renewed every Monday; data in `/mcp/api/improved.json`. It does not change the score, ranking or search order.
 
 ## Data for agents
 

@@ -463,7 +463,7 @@ def improved_page(b, root):
 <li>{T("The daily check picks up the new files, and the list is renewed every Monday.", "每日检查会读到新文件，榜单每周一更新。")}</li>
 </ol>
 <ul class="fine">
-<li>{T("Servers in the official MCP Registry, ranked by how many points the score rose. Only checks the project itself newly met count: a check that was only waiting to be read does not, and neither do the maintenance checks, whose points follow dates.", "收录的是官方 MCP Registry 里的服务器，按分数涨了多少排名。只算项目自己新补上的检查项，之前只是还没读到的不算，按日期计分的维护类检查也不算。")}</li>
+<li>{T("Servers in the official MCP Registry, ranked by how many points the score rose. Only checks the project itself newly met count: a check that was only waiting to be read does not, and neither does the recent-maintenance check, whose points follow dates. A server is compared only when every check of its earlier record had been read.", "收录的是官方 MCP Registry 里的服务器，按分数涨了多少排名。只算项目自己新补上的检查项，之前只是还没读到的不算，按日期计分的“近期有维护记录”也不算。只比较之前记录里每项检查都已读完的服务器。")}</li>
 <li>{T("Both scores are under the same rules. The list does not change the Transparency Score, regular ranking or search order.", "前后两个分数按同一版规则计算。上榜不改变透明度分、常规排名或搜索排序。")}</li>
 <li>{T("Data", "数据")}: <a href="{root}mcp/api/improved.json">improved.json</a></li>
 </ul>

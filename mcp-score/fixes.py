@@ -67,7 +67,7 @@ def _env(p):
     return out
 
 
-VALUE = re.compile(r"^[^\x00-\x1f\x7f]{1,200}$")  # one array element: spaces are fine, control characters are not
+VALUE = re.compile(r"[^\x00-\x1f\x7f{}]+")  # one array element (fullmatch): spaces are fine; control characters and templates are not
 
 
 def _args(items):
@@ -85,8 +85,9 @@ def _args(items):
                 return None  # a secret is never written, and without it the server would not start
             continue  # an optional secret: left out
         if fixed is not None:
-            if not isinstance(fixed, str) or not VALUE.match(fixed) or R.hide_all(fixed) != fixed:
-                return None
+            if (not isinstance(fixed, str) or not VALUE.fullmatch(fixed) or R.hide_all(fixed) != fixed
+                    or a.get("variables")):
+                return None  # a value built from variables is left to the server's own guide
             if a.get("type") == "named":
                 n = a.get("name")
                 if not isinstance(n, str) or not re.match(r"^-{1,2}[A-Za-z0-9][A-Za-z0-9_.-]*$", n):

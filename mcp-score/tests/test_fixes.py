@@ -228,6 +228,16 @@ class NoHiddenAddress(unittest.TestCase):
         self.assertIsNone(FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "x", "version": "1",
                                                                    "packageArguments": [{"type": "named", "name": "--token", "isSecret": True, "isRequired": True}]}]}))
 
+    def test_fixed_values_long_ok_newline_and_templates_not(self):
+        def args(v, **kw):
+            c = FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "x", "version": "1",
+                                                         "packageArguments": [dict({"type": "positional", "value": v}, **kw)]}]})
+            return c and c["mcpServers"]["b"]["args"]
+        self.assertEqual(args("a" * 300), ["-y", "x@1", "a" * 300])
+        self.assertIsNone(args("a\n"))
+        self.assertIsNone(args("{port}", variables={"port": {"value": "8080"}}))
+        self.assertIsNone(args("8080", variables={"port": {"value": "8080"}}))
+
     def test_runner_arguments_leave_the_package_to_its_own_guide(self):
         for ra in ([{"type": "positional", "value": "other-package"}], [{"type": "named", "name": "-v", "isRequired": True}]):
             self.assertIsNone(FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "demo", "version": "1.0.0",
@@ -347,3 +357,13 @@ class DefaultBranch(unittest.TestCase):
         self.assertIn("defaultBranchRef { name target", seen[0])
         self.assertEqual(sigs["a/b"]["github"]["default_branch"], "trunk")
         self.assertIn("default_branch", SC.META)  # unknown until read, kept between runs like the rest
+
+
+class ReadmeNotRead(unittest.TestCase):
+    def test_ownership_waits_while_the_readme_could_not_be_read(self):
+        from unittest import mock
+        with mock.patch.object(SC, "repo_tree", lambda o, r: ("c1", {"README.md"})), \
+             mock.patch.object(SC, "http", lambda *a, **k: (0, b"")), \
+             mock.patch.object(SC, "get_json", lambda *a, **k: None):
+            g = SC.github_signals("o", "r", None, False, "com.example/demo")
+        self.assertEqual((g["readme_has_setup"], g["declares"]), (SC.UNKNOWN, SC.UNKNOWN))

@@ -70,6 +70,16 @@ class WhichWeek(unittest.TestCase):
             b = json.load(open(os.path.join(t, "out", "mcp", "api", "improved.json")))
         self.assertEqual((b["missing"], b["servers"]), (["2026-12-20"], []))
 
+    def test_a_sunday_with_damaged_compressed_data_is_missing(self):
+        import gzip
+        d = hdir({"2026-12-13": {"x": rec(90, security="miss")}, "2026-12-20": {"x": rec(95)}})
+        p = os.path.join(d, "snapshots", "2026-12-20.json.gz")
+        raw = bytearray(gzip.compress(b'{"servers": {}}' * 50))
+        raw[12:30] = b"\xff" * 18  # header intact, data damaged
+        open(p, "wb").write(bytes(raw))
+        self.assertEqual(IM.board(d, today="2026-12-22")["missing"], ["2026-12-20"])
+        H.context(d, today="2026-12-20")  # the build's other reader skips the day too
+
     def test_a_listed_day_whose_file_is_gone_counts_as_missing(self):
         d = hdir({"2026-12-13": {"x": rec(90, security="miss")}, "2026-12-20": {"x": rec(95)}})
         os.remove(os.path.join(d, "snapshots", "2026-12-20.json.gz"))
@@ -95,9 +105,15 @@ class WhoIsListed(unittest.TestCase):
 
     def test_dated_maintenance_checks_do_not_count(self):
         # a push date read again after a failed read raises "recent" with no step by the project
-        for a, z in (({"recent": "partial:4"}, {"recent": "partial:7"}), ({"recent": "partial:7"}, {}), ({"active": "miss"}, {})):
+        for a, z in (({"recent": "partial:4"}, {"recent": "partial:7"}), ({"recent": "partial:7"}, {})):
             b = self.board({"x": rec(93, **a)}, {"x": rec(97, **z)})
             self.assertEqual(b["servers"], [], a)
+        # active rests on the Registry status and the archive flag, which the project sets
+        self.assertEqual(self.board({"x": rec(95, active="miss")}, {"x": rec(100)})["servers"][0]["checks"], ["active"])
+
+    def test_an_earlier_record_with_a_check_still_pending_is_not_compared(self):
+        b = self.board({"x": rec(81, ownership="miss", docs="unknown", setup="unknown")}, {"x": rec(100)})
+        self.assertEqual(b["servers"], [])
 
     def test_more_points_reads_as_such(self):
         a, b = IM.better({"license": "partial:2"}, {"license": "partial:4"})

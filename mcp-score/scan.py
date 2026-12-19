@@ -400,6 +400,8 @@ def github_signals(owner, repo, sub, use_api, name=""):
             s["security_file"] = UNKNOWN
     s["changelog_file"] = first_present(owner, repo, ([pre + "CHANGELOG.md"] if sub else []) + ["CHANGELOG.md", "CHANGELOG", "changelog.md", "CHANGES.md", "CHANGES.rst", "HISTORY.md", "RELEASES.md", "NEWS.md", "CHANGELOG.rst"])
     s["declares"] = declares_name(owner, repo, pre, name, readme_text)
+    if s["declares"] is None and s["readme_has_setup"] == UNKNOWN:
+        s["declares"] = UNKNOWN  # the README could still declare the name: pending until its text is read
     # where a server.json already sits: a ready-made one is then offered as an edit, never as a second new file
     s["server_json"] = [p for p in dict.fromkeys((pre + "server.json", "server.json")) if p in tree[1]] if isinstance(tree, tuple) else UNKNOWN
     tree = repo_tree(owner, repo)

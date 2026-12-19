@@ -12,6 +12,7 @@ Only the two records decide who is listed; today's data is used for the name sho
 """
 import json
 import os
+import zlib
 from datetime import date as D, datetime, timedelta, timezone
 
 import history as H
@@ -33,10 +34,10 @@ def _pts(v):
     return None  # na / unknown: not a step the project took
 
 
-# Maintenance checks are left out: their points follow dates (the last push or release), and a date read again
-# after a failed read raises them without any step by the project. Every other check is settled by what the
-# project publishes, and a check that could not be read is pending, never "not met".
-DATED = ("recent", "active")
+# The recent-maintenance check is left out: its points follow dates (the last push or release), and a date read
+# again after a failed read raises it without any step by the project. A server is also compared only when its
+# earlier record had every check read (none pending), so a check that finishes reading cannot count as a step.
+DATED = ("recent",)
 
 
 def better(a, b):
@@ -62,7 +63,7 @@ def recorded_days(hdir):
 def _read(hdir, day):
     try:
         return H._read_gz(os.path.join(hdir, "snapshots", f"{day}.json.gz"))
-    except (OSError, ValueError, EOFError):
+    except (OSError, ValueError, EOFError, zlib.error):
         return None  # unreadable counts as missing
 
 
@@ -101,7 +102,7 @@ def board(hdir, pages=None, today=None, top=TOP):
             continue
         up = y["score"] - x["score"]
         met, more = better(x.get("status"), y.get("status"))
-        if up <= 0 or not (met or more):
+        if up <= 0 or not (met or more) or S.U in (x.get("status") or {}).values():
             continue
         rows.append({"name": n, "title": (pages or {}).get(n) or "", "from": x["score"], "to": y["score"], "gain": up,
                      "checks": met, "improved": more})
