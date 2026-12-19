@@ -3,8 +3,8 @@ list or a tool's description changed between two complete reads. No tool is call
 tools/list, only what the protocol needs to ask for it is sent (the handshake of versions before 2026-07-28, and the
 request that ends the session it opened). No credentials, no cookies.
 
-  python tool_list.py begin REGISTRY.json STATE.json.gz --run ID --ledger LATEST.json.gz --enabled MARKER
-  python tool_list.py read REGISTRY.json STATE.json.gz --run ID [--budget-minutes N]
+  python tool_list.py begin REGISTRY.json STATE.json.gz --run ID --ledger LATEST.json.gz --enabled MARKER [--release-held]
+  python tool_list.py read REGISTRY.json STATE.json.gz --run ID --keep keep_tool_state.sh --base-file BASE [--budget-minutes N]
   python tool_list.py check STATE.json.gz
 
 Which addresses: a streamable-http address of a Registry entry whose name is a domain namespace (com.example/...) and
@@ -210,8 +210,10 @@ class _Whole(http.client.HTTPResponse):
         line = self.fp.readline(http.client._MAXLINE + 1)
         if len(line) > http.client._MAXLINE or not line.endswith(b"\n"):
             raise http.client.IncompleteRead(b"")
-        size = line.rstrip(b"\r\n").split(b";", 1)[0].strip(b" \t")
-        if not re.fullmatch(rb"[0-9a-fA-F]+", size):  # hex digits only: no sign, no 0x, nothing int() would also take
+        size, ext, _ = line.rstrip(b"\r\n").partition(b";")
+        if ext:
+            size = size.rstrip(b" \t")  # the only room for blanks: before an extension
+        if not re.fullmatch(rb"[0-9a-fA-F]+", size):  # hex digits only: no blank before them, no sign, no 0x
             self._close_conn()
             raise http.client.IncompleteRead(b"")
         return int(size, 16)
@@ -823,7 +825,7 @@ def check_state(doc, now=None):
         raise BadState("not an object")
     if doc.get("v") != FORMAT:
         raise BadState(f"format {doc.get('v')!r}, not {FORMAT}")
-    if set(doc) - {"v", "checked_at", "servers", "hosts", "open"}:
+    if set(doc) - {"v", "checked_at", "servers", "hosts", "open", "recorded", "held"}:
         raise BadState("unknown fields")
     w = doc.get("checked_at")
     if not _is_ts(w):
@@ -836,10 +838,16 @@ def check_state(doc, now=None):
         raise BadState("an address entry of the wrong shape")
     if not all(isinstance(h, str) and _is_ts(t) for h, t in doc["hosts"].items()):
         raise BadState("a host wait of the wrong shape")
+    r = doc.get("recorded", {})
+    if not (isinstance(r, dict) and all(isinstance(k, str) and isinstance(v, dict) and all(isinstance(n, str) and _is_ts(t) for n, t in v.items())
+                                        for k, v in r.items())):
+        raise BadState("history progress of the wrong shape")
+    if not (isinstance(doc.get("held", {}), dict) and all(isinstance(h, str) and _is_ts(t) and t <= w for h, t in doc.get("held", {}).items())):
+        raise BadState("held hosts of the wrong shape")
     o = doc.get("open")
-    if "open" in doc and not (isinstance(o, dict) and set(o) == {"run", "at", "pending", "hosts"} and isinstance(o["run"], str)
+    if "open" in doc and not (isinstance(o, dict) and set(o) == {"run", "at", "pending", "hosts", "reading"} and isinstance(o["run"], str)
                               and _is_ts(o["at"]) and o["at"] <= w and all(isinstance(o[x], list) and all(isinstance(k, str) for k in o[x])
-                                                                          for x in ("pending", "hosts"))):
+                                                                          for x in ("pending", "hosts", "reading"))):
         raise BadState("an open run of the wrong shape")
     return doc
 
@@ -884,16 +892,14 @@ def _recorded_by_all(c, k, seen):
     """Whether every entry the change can be recorded for (it listed the address at both reads; ledger_record) has a
     history record of the address at or after the change."""
     names = set(c.get("versions_from") or {}) & set(c.get("versions_to") or {})
-    return all(seen.get((n, k), "") >= c["to_at"] for n in names)
+    return all((seen.get(k) or {}).get(n, "") >= c["to_at"] for n in names)
 
 
-RECOVER_WAIT = 7 * 86400  # a host an unfinished run was reading, whose own request to wait (if any) is lost
-
-
-def begin(registry, path, run, latest=None, first=False, clock=time.time):
+def begin(registry, path, run, latest=None, first=False, clock=time.time, release=False):
     """Open the run `run` on the state in path, before anything is read: an earlier run left open (it never closed: its
-    end was lost) hides every address it was to read until a public list is read again, and keeps the hosts it was to
-    read waiting RECOVER_WAIT; a change is let go once every entry it can be recorded for has recorded it (the newest
+    end was lost) hides every address it was reading until a public list is read again, and holds the hosts it was
+    reading: any of them may have asked us to wait, for a time nobody kept, so none is read again until the hold is
+    released by hand (release: the workflow's "release held hosts"); a change is let go once every entry it can be recorded for has recorded it (the newest
     stays, for the page); the addresses due now are written down as pending, with their hosts. The state is then
     saved, to be kept (on its branch) before the reading starts. A missing state starts empty only on the first run
     (first): once there has been a state, a missing one is a lost one."""
@@ -906,13 +912,19 @@ def begin(registry, path, run, latest=None, first=False, clock=time.time):
         doc = {"v": FORMAT, "checked_at": now, "servers": {}, "hosts": {}}
     tg = targets(registry)
     o = doc.get("open")
+    held = doc.setdefault("held", {})
     if o and o["run"] != run:
-        for k in o["pending"]:
+        for k in o["reading"]:
             if isinstance(doc["servers"].get(k), dict):
                 doc["servers"][k]["hidden"] = {"why": "unfinished", "at": now}
-        for h in o["hosts"]:  # as the run wrote them down: an address that moved since keeps its host's wait
-            doc["hosts"][h] = max(doc["hosts"].get(h, ""), now_ts(clock() + RECOVER_WAIT))
-    seen = recorded(latest)
+        for h in o["hosts"]:  # as the run wrote them down: an address that moved since stays with its host
+            held.setdefault(h, now)
+    if release:
+        held.clear()
+    seen = doc.setdefault("recorded", {})
+    for (n, k), t in recorded(latest).items():  # what the history has committed, kept even while an entry is away from it
+        if t > seen.setdefault(k, {}).get(n, ""):
+            seen[k][n] = t
     for k, e in doc["servers"].items():
         ch = e.get("changes") or []
         keep = [c for i, c in enumerate(ch) if i == len(ch) - 1 or not _recorded_by_all(c, k, seen)]
@@ -920,11 +932,11 @@ def begin(registry, path, run, latest=None, first=False, clock=time.time):
             e["changes"] = keep
     servers = {k: v for k, v in doc["servers"].items() if k in tg}
     hosts = {h: t for h, t in doc["hosts"].items() if t > now}
-    pending = due(tg, servers, now[:10], hosts, now)
-    out = {"v": FORMAT, "checked_at": now, "servers": servers, "hosts": hosts,
-           "open": {"run": run, "at": now, "pending": pending, "hosts": sorted({tg[k]["host"] for k in pending})}}
+    pending = [k for k in due(tg, servers, now[:10], hosts, now) if tg[k]["host"] not in held]
+    out = {"v": FORMAT, "checked_at": now, "servers": servers, "hosts": hosts, "recorded": {k: v for k, v in seen.items() if k in servers},
+           "held": held, "open": {"run": run, "at": now, "pending": pending, "hosts": [], "reading": []}}
     save_state(path, out)
-    return {"addresses": len(tg), "due": len(pending), "recovered": bool(o and o["run"] != run)}
+    return {"addresses": len(tg), "due": len(pending), "recovered": bool(o and o["run"] != run), "held": len(held)}
 
 
 def due(targets_, db, day, hosts=None, now=None):
@@ -939,11 +951,19 @@ def _midnight(t):
     return calendar.timegm(time.strptime(now_ts(t)[:10], "%Y-%m-%d")) + 86400
 
 
-def refresh(registry, path, run, budget_s=2400, workers=64, send=post, pause=1.0, save_every=60, clock=time.time):
+BATCH_HOSTS = 100  # hosts read between two keeps of the state
+
+
+def refresh(registry, path, run, budget_s=2400, workers=64, send=post, pause=1.0, save_every=60, clock=time.time, keep=None,
+            batch=BATCH_HOSTS):
     """Read the addresses the open run `run` has pending (begin()), one request at a time per host, a short random pause
-    between addresses of one host, at most HOST_REQUESTS requests per host and DOMAIN_REQUESTS per owner domain, and save
-    the state every save_every seconds, from a thread of its own. Each save is a whole state and keeps the run open; only
-    the save after every address was done with closes it. A run whose end is lost is found open by the next one.
+    between addresses of one host, at most HOST_REQUESTS requests per host and DOMAIN_REQUESTS per owner domain.
+
+    Hosts are read in batches. Before a batch starts, the state names its hosts and addresses as being read and is kept
+    (keep(path): True once the state is on its branch; a state that cannot be kept stops the run before the batch). So
+    whatever is lost with a run, the kept state says which hosts may have answered unseen: the next run holds those
+    (begin()). Within a batch the state is saved every save_every seconds and at once after a host asks us to wait;
+    only the save after the last batch closes the run.
 
     clock: the run's own clock (seconds), for its day, its stops and every time written; requests keep their own
     deadlines in real time. A run stays within its UTC day: no address starts in its last STOP_EARLY seconds, and every
@@ -955,19 +975,22 @@ def refresh(registry, path, run, budget_s=2400, workers=64, send=post, pause=1.0
         raise BadState("this run was not opened on the state")
     day, db, hosts = now_ts(start)[:10], doc["servers"], doc["hosts"]
     tg = targets(registry)
-    by_host = {}
+    by_host, remaining = {}, set(doc["open"]["pending"])
     for k in doc["open"]["pending"]:
-        if k in tg and hosts.get(tg[k]["host"], "") <= now_ts(start):
+        if k in tg and hosts.get(tg[k]["host"], "") <= now_ts(start) and tg[k]["host"] not in doc.get("held", {}):
             by_host.setdefault(tg[k]["host"], []).append(k)
     end_of_day = _midnight(start)
     stop = min(start + budget_s, end_of_day - STOP_EARLY)
     lock, done, used, quit_ = threading.Lock(), [0], {}, threading.Event()
     stamp = lambda: now_ts(clock())  # noqa: E731
+    reading = []
 
     def save(close=False):
-        out = {"v": FORMAT, "checked_at": stamp(), "servers": db, "hosts": hosts}
+        out = {"v": FORMAT, "checked_at": stamp(), "servers": db, "hosts": hosts, "recorded": doc.get("recorded", {}),
+               "held": doc.get("held", {})}
         if not close:
-            out["open"] = doc["open"]
+            out["open"] = {"run": run, "at": doc["open"]["at"], "pending": sorted(remaining),
+                           "hosts": sorted(reading), "reading": sorted(k for h in reading for k in by_host[h])}
         save_state(path, out)
 
     def saver():
@@ -1015,9 +1038,22 @@ def refresh(registry, path, run, budget_s=2400, workers=64, send=post, pause=1.0
     t = threading.Thread(target=saver, daemon=True)
     t.start()
     finished = False
+    order = list(by_host)
     try:
         with ThreadPoolExecutor(workers) as ex:
-            list(ex.map(host_run, by_host.values()))
+            for i in range(0, len(order), batch):
+                if clock() > stop:
+                    break
+                with lock:
+                    reading[:] = order[i:i + batch]
+                    save()
+                if keep is not None and not keep(path):
+                    raise BadState("the state could not be kept: nothing more is read")
+                list(ex.map(host_run, [by_host[h] for h in reading]))
+                with lock:  # every address of the batch is done with: read, or left for a later run
+                    for h in reading:
+                        remaining.difference_update(by_host[h])
+                    reading.clear()
         finished = True
     finally:
         quit_.set()
@@ -1093,7 +1129,7 @@ def fact(remote, state, name):
     return out
 
 
-def ledger_record(e, name):
+def ledger_record(e, name, done=""):
     """What the history ledger keeps for one remote way to install of entry `name`: the fingerprint and time of the
     address's newest complete list, and the changes the state still holds that `name` listed the address at both ends
     of (history.py turns those newer than its last record into events, then keeps only the fingerprint and time)."""
@@ -1101,7 +1137,8 @@ def ledger_record(e, name):
         return {}
     rec = {"tools": e["fp"], "tools_at": e["at"]}
     ch = [[c["from_at"], c["to_at"], c["from_fp"], c["to_fp"]] for c in e.get("changes") or []
-          if isinstance(c, dict) and name in (c.get("versions_from") or {}) and name in (c.get("versions_to") or {})]
+          if isinstance(c, dict) and name in (c.get("versions_from") or {}) and name in (c.get("versions_to") or {})
+          and str(c.get("to_at")) > done]  # done: the newest list the history committed for this entry and address
     if ch:
         rec["changes"] = ch
     return rec
@@ -1120,14 +1157,28 @@ if __name__ == "__main__":
     a = sys.argv[1:]
     opt = lambda k: a[a.index(k) + 1] if k in a else None  # noqa: E731
     try:
-        if a[:1] == ["begin"]:  # REGISTRY STATE --run ID --ledger LATEST --enabled MARKER
+        if a[:1] == ["begin"]:  # REGISTRY STATE --run ID --ledger LATEST --enabled MARKER [--release-held]
             r = json.load(open(a[1], encoding="utf-8"))
             r = r if isinstance(r, list) else r.get("servers", r)
-            print(json.dumps(begin(r, a[2], opt("--run"), _ledger(opt("--ledger")), first=not os.path.exists(opt("--enabled")))))
-        elif a[:1] == ["read"]:  # REGISTRY STATE --run ID [--budget-minutes N]
+            print(json.dumps(begin(r, a[2], opt("--run"), _ledger(opt("--ledger")), first=not os.path.exists(opt("--enabled")),
+                                   release="--release-held" in a)))
+        elif a[:1] == ["read"]:  # REGISTRY STATE --run ID --keep SCRIPT --base-file FILE [--budget-minutes N]
+            import subprocess
             r = json.load(open(a[1], encoding="utf-8"))
             r = r if isinstance(r, list) else r.get("servers", r)
-            print(json.dumps(refresh(r, a[2], opt("--run"), budget_s=int(opt("--budget-minutes") or 40) * 60)))
+
+            def keep(path):
+                """Keep the state on its branch (SCRIPT STATE BASE prints the new commit); the base moves with it."""
+                with open(opt("--base-file"), encoding="utf-8") as f:
+                    base = f.read().strip()
+                k = subprocess.run([opt("--keep"), path, base], capture_output=True, text=True)
+                if k.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", k.stdout.strip()):
+                    print(k.stderr, file=sys.stderr)
+                    return False
+                with open(opt("--base-file"), "w", encoding="utf-8") as f:
+                    f.write(k.stdout.strip())
+                return True
+            print(json.dumps(refresh(r, a[2], opt("--run"), budget_s=int(opt("--budget-minutes") or 40) * 60, keep=keep)))
         elif a[:1] == ["check"]:  # STATE: exit 0 only for a valid state
             load_state(a[1], now_ts())
         else:

@@ -73,7 +73,8 @@ def before(entry, sig, osv, day=None, tools=None):
         u = TL.readable(r, s.get("name"))
         if not u:
             continue
-        rec = TL.ledger_record(TL.entry_of(r, tools, s.get("name")), s.get("name"))
+        done = (((tools or {}).get("recorded") or {}).get(TL.key_of(u)) or {}).get(s.get("name"), "")
+        rec = TL.ledger_record(TL.entry_of(r, tools, s.get("name")), s.get("name"), done)
         out["remote:" + TL.key_of(u)] = rec
     return out
 

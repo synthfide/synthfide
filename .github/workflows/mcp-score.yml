@@ -22,6 +22,10 @@ on:
         description: "Quick: rebuild the site from the last scan's data, without scanning"
         type: boolean
         default: false
+      release_held:
+        description: "Read tool lists again from hosts held after a run whose end was lost"
+        type: boolean
+        default: false
   schedule:
     # GitHub often starts scheduled runs hours late or drops them (2026-12-17: the 03:17 run started at 10:02;
     # 2026-12-18: none by 04:30). Three chances a day; the "due" job lets a scheduled run go ahead only while the
@@ -418,10 +422,11 @@ jobs:
           fi
           echo "TOOLS_BASE=$base" >> "$GITHUB_ENV"
       - name: Open today's reading of remote tool lists
-        # Before anything is read, the run is written down as open on the branch: if this run never closes it (killed,
-        # or its last push lost), the next run hides every list it was to read until a public list is read again, and
-        # keeps their hosts waiting a day. A missing branch starts a new state only before the first state was ever
-        # kept (ledger/tools-enabled on mcp-data, written once that first state is on the branch).
+        # Before anything is read, the run is written down as open on the branch, and again before each batch of hosts
+        # with the hosts it is about to read: if this run never closes it (killed, or its last push lost), the next run
+        # hides the lists of the batch it was reading until a public list is read again, and holds those hosts until
+        # someone ticks "release_held". A missing branch starts a new state only before the first state was ever kept
+        # (ledger/tools-enabled on mcp-data, written once that first state is on the branch).
         id: topen
         if: env.QUICK != 'true' && env.DRY != 'true' && steps.tstate.outcome == 'success'
         continue-on-error: true
@@ -429,9 +434,11 @@ jobs:
         run: |
           set -eo pipefail
           pip install -q "jsonschema[format-nongpl]==4.26.0"  # checks each input schema against its own meta-schema, offline
-          python tool_list.py begin data/registry.json data/tools.json.gz --run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --ledger ../ledger/history/latest.json.gz --enabled ../ledger/tools-enabled
-          base=$(./keep_tool_state.sh data/tools.json.gz "$TOOLS_BASE")
-          echo "TOOLS_BASE=$base" >> "$GITHUB_ENV"
+          out=$(python tool_list.py begin data/registry.json data/tools.json.gz --run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --ledger ../ledger/history/latest.json.gz --enabled ../ledger/tools-enabled ${{ inputs.release_held && '--release-held' || '' }})
+          echo "$out"
+          held=$(python -c 'import json,sys; print(json.loads(sys.argv[1])["held"])' "$out")
+          [ "$held" -eq 0 ] || echo "::warning::$held hosts are held: a run that was reading them ended unseen, so a request of theirs to wait may be lost. Run this workflow by hand with \"release_held\" ticked once that is no longer a concern."
+          ./keep_tool_state.sh data/tools.json.gz "$TOOLS_BASE" > data/tools-base
           if [ ! -f ../ledger/tools-enabled ]; then
             cd ../ledger
             date -u +%FT%TZ > tools-enabled
@@ -449,13 +456,14 @@ jobs:
         continue-on-error: true  # the state saved so far is whole and is kept below; the run stays open in it
         timeout-minutes: 50
         working-directory: mcp-score
-        run: python tool_list.py read data/registry.json data/tools.json.gz --run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --budget-minutes 40
+        # the state is kept on the branch before each batch of hosts is read (data/tools-base follows the branch)
+        run: python tool_list.py read data/registry.json data/tools.json.gz --run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --keep ./keep_tool_state.sh --base-file data/tools-base --budget-minutes 40
       - name: Keep the state of remote tool lists
         # Each save of the reading step is a whole state, so one that stopped part way is kept too (still open: the
         # next run treats what it was to read as unknown). Only a state whose reading finished closes the run.
         if: always() && steps.topen.outcome == 'success'
         continue-on-error: true
-        run: mcp-score/keep_tool_state.sh mcp-score/data/tools.json.gz "$TOOLS_BASE"
+        run: mcp-score/keep_tool_state.sh mcp-score/data/tools.json.gz "$(cat mcp-score/data/tools-base)"
       - name: Use the kept state of remote tool lists (pages and history show only what the branch holds)
         if: always() && steps.tstate.outcome == 'success'
         continue-on-error: true

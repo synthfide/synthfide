@@ -934,42 +934,75 @@ class Unfinished(unittest.TestCase):
     """A run whose end is lost, a state that is not whole, and changes the history has not recorded yet."""
     R = {"type": "streamable-http", "url": URL}
 
-    def test_a_run_that_never_closed_hides_what_it_was_to_read(self):
+    def test_a_run_that_never_closed_hides_what_it_was_reading_and_holds_its_hosts(self):
         import shutil
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "t.json.gz")
             day_run([ENTRY], p, _public("a"), "2026-12-18T12:00:00Z")
-            self.assertEqual(TL.fact(self.R, TL.load_state(p), "com.example/x")["count"], 1)
             clk = lambda: _t("2026-12-19T12:00:00Z")  # noqa: E731
             TL.begin([ENTRY], p, "killed", clock=clk)
+            opened = os.path.join(d, "opened.json.gz")
+            shutil.copy(p, opened)  # on the branch once the run is opened: nothing asked yet
+            self.assertIsNone(TL.fact(self.R, TL.load_state(opened), "com.example/x"))  # its outcome is not known yet
             kept = os.path.join(d, "kept.json.gz")
-            shutil.copy(p, kept)  # what the branch holds once the run is opened
-            self.assertIsNone(TL.fact(self.R, TL.load_state(kept), "com.example/x"))  # its outcome is not known yet
+
+            def keep(path):
+                shutil.copy(path, kept)  # what the branch holds before the batch starts
+                return True
 
             def killed(url, h, body, method="POST"):
                 raise SystemExit("killed")  # nothing the run catches: it stops where it is
             with self.assertRaises(SystemExit):
-                TL.refresh([ENTRY], p, "killed", send=killed, pause=0, clock=clk)
-            self.assertEqual(TL.load_state(p)["open"]["run"], "killed")  # its last save keeps it open
-            for state in (p, kept):  # the run was killed, or it finished but its state never reached the branch
+                TL.refresh([ENTRY], p, "killed", send=killed, pause=0, clock=clk, keep=keep)
+            self.assertEqual(TL.load_state(kept)["open"]["hosts"], ["mcp.example.com"])
+            later = lambda: _t("2026-12-20T12:00:00Z")  # noqa: E731
+            for state in (p, kept):  # the run was killed, or the branch kept only what it had before the batch
                 with tempfile.TemporaryDirectory() as d2:
                     q = os.path.join(d2, "t.json.gz")
                     shutil.copy(state, q)
                     asked = []
-                    later = lambda: _t("2026-12-20T12:00:00Z")  # noqa: E731
                     out = TL.begin([ENTRY], q, "next", clock=later)
                     doc = TL.load_state(q)
-                    self.assertTrue(out["recovered"])
+                    self.assertEqual((out["recovered"], out["held"]), (True, 1))
                     self.assertEqual(doc["servers"][TL.key_of(URL)]["hidden"]["why"], "unfinished")
-                    self.assertEqual(doc["hosts"], {"mcp.example.com": "2026-12-27T12:00:00Z"})  # its own wait, if any, is unknown
+                    self.assertEqual((doc["held"], doc["open"]["pending"]), ({"mcp.example.com": "2026-12-20T12:00:00Z"}, []))
                     TL.refresh([ENTRY], q, "next", send=lambda *a, **k: asked.append(1), pause=0, clock=later)
                     doc = TL.load_state(q)
                     self.assertEqual((asked, "open" in doc), ([], False))
                     self.assertIsNone(TL.fact(self.R, doc, "com.example/x"))  # hidden until a public list is read again
-                    day_run([ENTRY], q, _public("a"), "2026-12-27T12:00:00Z")
-                    self.assertEqual(TL.fact(self.R, TL.load_state(q), "com.example/x")["checked_at"], "2026-12-27")
+                    day_run([ENTRY], q, _public("a"), "2026-12-30T12:00:00Z")  # held, however long
+                    self.assertIsNone(TL.fact(self.R, TL.load_state(q), "com.example/x"))
+                    TL.begin([ENTRY], q, "released", clock=lambda: _t("2026-12-31T12:00:00Z"), release=True)
+                    TL.refresh([ENTRY], q, "released", send=_public("a"), pause=0, clock=lambda: _t("2026-12-31T12:00:00Z"))
+                    self.assertEqual(TL.fact(self.R, TL.load_state(q), "com.example/x")["checked_at"], "2026-12-31")
+            out = TL.begin([ENTRY], opened, "next", clock=later)  # opened, but no batch started: nothing to hold
+            self.assertEqual((out["recovered"], out["held"], "hidden" in TL.load_state(opened)["servers"][TL.key_of(URL)]), (True, 0, False))
 
-    def test_a_wait_is_kept_at_once_and_a_host_keeps_it_when_its_address_moves(self):
+    def test_hosts_are_read_in_batches_each_kept_before_it_starts(self):
+        reg = [{"server": {"name": f"com.example/s{i}", "version": "1", "remotes": [{"type": "streamable-http", "url": f"https://h{i}.example.com/mcp"}]}}
+               for i in range(3)]
+        with tempfile.TemporaryDirectory() as d:
+            p, kept, sent = os.path.join(d, "t.json.gz"), [], []
+            clk = lambda: _t("2026-12-19T12:00:00Z")  # noqa: E731
+            TL.begin(reg, p, "r", first=True, clock=clk)
+
+            def send(url, h, body, method="POST"):
+                sent.append(url)
+                return _public("a")(url, h, body, method)
+            TL.refresh(reg, p, "r", send=send, pause=0, clock=clk, batch=1, keep=lambda path: kept.append(TL.load_state(path)) or True)
+            self.assertEqual([len(k["open"]["hosts"]) for k in kept], [1, 1, 1])
+            self.assertEqual([len(k["open"]["pending"]) for k in kept], [3, 2, 1])  # what was read is known, and kept
+            self.assertEqual([len([v for v in k["servers"].values() if "tools" in v]) for k in kept], [0, 1, 2])
+            TL.save_state(p, kept[1])
+            TL.begin(reg, p, "r2", clock=clk)
+            self.assertEqual(TL.load_state(p)["held"], {kept[1]["open"]["hosts"][0]: "2026-12-19T12:00:00Z"})  # only the batch it was reading
+            sent.clear()
+            TL.begin(reg, p, "r3", first=True, clock=clk)
+            with self.assertRaises(TL.BadState):  # a state that cannot be kept: no batch starts
+                TL.refresh(reg, p, "r3", send=send, pause=0, clock=lambda: _t("2026-12-20T12:00:00Z"), keep=lambda path: False)
+            self.assertEqual(sent, [])
+
+    def test_a_wait_is_kept_at_once_and_a_held_host_stays_held_when_its_address_moves(self):
         moved = {"server": dict(ENTRY["server"], remotes=[{"type": "streamable-http", "url": "https://mcp.example.com/api/mcp"}])}
         other = {"server": {"name": "com.example/y", "version": "1", "remotes": [{"type": "streamable-http", "url": "https://other.example.com/mcp"}]}}
         with tempfile.TemporaryDirectory() as d:
@@ -987,10 +1020,10 @@ class Unfinished(unittest.TestCase):
             with self.assertRaises(SystemExit):
                 TL.refresh([ENTRY, other], p, "killed", send=send, pause=0, clock=clk)
             self.assertEqual(seen, [{"mcp.example.com": "2026-12-25T12:00:00Z"}])  # saved before the run ended
-            TL.begin([moved, other], p, "next", clock=lambda: _t("2026-12-19T12:00:00Z"))
+            TL.begin([moved, other], p, "next", clock=lambda: _t("2026-12-26T12:00:00Z"))
             doc = TL.load_state(p)
-            self.assertEqual(doc["hosts"]["mcp.example.com"], "2026-12-26T12:00:00Z")
-            self.assertEqual(doc["open"]["pending"], [])  # the moved address waits with its host
+            self.assertIn("mcp.example.com", doc["held"])
+            self.assertEqual(doc["open"]["pending"], [])  # the moved address stays with its held host
 
     def test_a_wait_is_counted_from_the_run_s_own_clock(self):
         with tempfile.TemporaryDirectory() as d:
@@ -1100,6 +1133,29 @@ class Unfinished(unittest.TestCase):
             self.assertEqual(tc, [(X, "2026-12-18"), (X, "2026-12-19"), (Y, "2026-12-18"), (Y, "2026-12-19")])
             TL.begin([ENTRY, ey], p, "r2", H._read_gz(os.path.join(h, "latest.json.gz")), clock=lambda: _t("2026-12-21T01:00:00Z"))
             self.assertEqual(len(TL.load_state(p)["servers"][k]["changes"]), 1)  # both recorded: only the newest stays, for the page
+
+    def test_an_entry_away_from_the_history_for_a_day_records_each_change_once(self):
+        X, Y = "com.example/x", "com.example/y"
+        V = {X: "1.0", Y: "2.0"}
+        ey = {"server": {"name": Y, "version": "2.0", "remotes": [{"type": "streamable-http", "url": URL}]}}
+        k = TL.key_of(URL)
+        e = merge(None, {"era": "modern", "tools": [tool("a")]}, "2026-12-17", V)
+        e = merge(e, {"era": "modern", "tools": [tool("a", "B")]}, "2026-12-18", V)
+        e = merge(e, {"era": "modern", "tools": [tool("a", "C")]}, "2026-12-19", V)
+        with tempfile.TemporaryDirectory() as d:
+            p, h = os.path.join(d, "t.json.gz"), os.path.join(d, "h")
+            TL.save_state(p, {"v": TL.FORMAT, "checked_at": ts("2026-12-19"), "servers": {k: e}, "hosts": {}})
+            for day, names in (("2026-12-19", [X]), ("2026-12-20", [Y]), ("2026-12-21", [X, Y]), ("2026-12-22", [X, Y])):
+                TL.begin([ENTRY, ey], p, day, H._read_gz(os.path.join(h, "latest.json.gz")), clock=lambda: _t(day + "T13:00:00Z"))
+                st = TL.load_state(p)
+                st.pop("open")
+                st["_pending"] = set()  # the run closed without reading the address again
+                TL.save_state(p, st)
+                H.update(h, [ENTRY, ey], {n: {"checked_at": "2026-12-19T00:00:00Z"} for n in names}, day, tools=st)
+            with open(os.path.join(h, "events.jsonl"), encoding="utf-8") as f:
+                tc = sorted((x["server"], x["at"][:10]) for x in map(json.loads, f) if x["type"] == "tools_changed")
+            self.assertEqual(tc, [(X, "2026-12-18"), (X, "2026-12-19"), (Y, "2026-12-18"), (Y, "2026-12-19")])
+            self.assertEqual(len(TL.load_state(p)["servers"][k]["changes"]), 1)
 
     def test_a_version_is_compared_only_when_both_reads_name_one(self):
         e = merge(None, {"era": "modern", "tools": [tool("a")]}, "2026-12-17", {"com.example/x": ""})
@@ -1240,7 +1296,10 @@ class Exchange(unittest.TestCase):
         h = b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n2\r\n{}\r\n"
         got, _ = self.ask(self.serve(head=h + b"0\r\n\r\n"))
         self.assertEqual((got.status, got.body), (200, b"{}"))
-        for tail in (b"0", b"0\r\n", b"0\r\nX-Trailer: 1", b"5\r\nab", b"+0\r\n\r\n", b"-0\r\n\r\n", b"0x0\r\n\r\n", b" \r\n\r\n"):  # then the connection closes
+        got, _ = self.ask(self.serve(head=h + b"0 ;ext=1\r\n\r\n"))  # blanks before an extension are allowed
+        self.assertEqual((got.status, got.body), (200, b"{}"))
+        for tail in (b"0", b"0\r\n", b"0\r\nX-Trailer: 1", b"5\r\nab", b"+0\r\n\r\n", b"-0\r\n\r\n", b"0x0\r\n\r\n", b" \r\n\r\n",
+                     b" 0\r\n\r\n", b"\t0\r\n\r\n", b" \t00\r\n\r\n", b"0 \r\n\r\n"):  # then the connection closes
             got, _ = self.ask(self.serve(head=h + tail, close=True))
             self.assertIsNone(got, tail)
 
