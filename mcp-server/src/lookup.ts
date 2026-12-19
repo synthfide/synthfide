@@ -136,16 +136,20 @@ function positional(tok: string[], start: number, withValue: Set<string>, sure: 
 
 /** Removes secrets an agent might paste with a command or URL (env values, tokens, URL credentials and query strings).
  * Words are split as a shell splits them: on space, tab, CR and LF only (a no-break space is part of a word). */
-const VAL = String.raw`(?:"[^"]*"|'[^']*'|(?:\\[^]|[^ \t\n])+)`; // a value: quoted (spaces allowed) or one shell word
+const VAL = String.raw`(?:"[^"]*"|'[^']*'|\\[^]|[^ \t\n"'\\])+`; // a value: one shell word, quoted pieces and plain pieces joined (a"b c"d)
 const SP = String.raw`[ \t\n]`;
+/** Only for what an answer repeats back: the target itself is read from the raw input, so nothing here changes which server is found. */
 export function redact(input: string): string {
   return input
     .replace(new RegExp(String.raw`((?:^|${SP}|=|${SP}-e)"[A-Za-z_][A-Za-z0-9_]*=)[^"]*`, "g"), "$1…").replace(new RegExp(String.raw`((?:^|${SP}|=|${SP}-e)'[A-Za-z_][A-Za-z0-9_]*=)[^']*`, "g"), "$1…") // "NAME=value" quoted as a whole
     .replace(new RegExp(String.raw`((?:^|${SP})(?:-e|--env)(?:${SP}+|=)?[A-Za-z_][A-Za-z0-9_]*=)` + VAL, "g"), "$1…") // any value, even "==x" or -eNAME=x
     .replace(new RegExp(String.raw`((?:^|${SP})[A-Za-z_][A-Za-z0-9_]*=)(?!=)` + VAL, "g"), "$1…") // NAME=value, not pkg==1.0
-    .replace(new RegExp(String.raw`((?:^|${SP})--?[a-z_-]*(?:token|key|secret|password|auth)[a-z_-]*(?:${SP}+|=))` + VAL, "gi"), "$1…") // --api_key and --access_token too
+    .replace(new RegExp(String.raw`((?:^|${SP})--?[a-z_-]*(?:token|key|secret|password|auth)[a-z_-]*(?:${SP}+|=))(?:(?:bearer|basic|token|digest)${SP}+)?` + VAL, "gi"), "$1…") // --api_key x, --auth Bearer x
+    .replace(new RegExp(String.raw`((?:^|${SP})(?:-H|--header(?![A-Za-z0-9_-])))(?:${SP}+|=)?` + VAL, "g"), "$1 …") // a header value, glued (-H"x: y") or not
+    .replace(new RegExp(String.raw`((?:authorization|[a-z-]*api[-_]?key|[a-z-]*token)[ \t]*:[ \t]*)(?:(?:bearer|basic|token|digest)[ \t]+)?` + VAL, "gi"), "$1…") // Authorization: Bearer x, X-Api-Key: x
+    .replace(new RegExp(String.raw`\b(bearer${SP}+)` + VAL, "gi"), "$1…")
     .replace(/(\w+:\/\/)[^@/?# \t\n]*@/g, "$1") // sign-in before the host only: an @ in the query is not a sign-in, and the host stays
-    .replace(/(\w+:\/\/[^ \t\n?#]*)[?#][^ \t\n]*/g, "$1")
+    .replace(/[?#][^ \t\n]*/g, "") // no query or fragment is repeated, with or without https://
     .slice(0, 300);
 }
 
@@ -154,7 +158,7 @@ export function echoOf(raw: string, t: Target): string {
   if (!/[ \t\n]/.test(raw)) return redact(raw);
   const parts = raw.split(/[ \t\n]+/);
   const launcher = /^(?:npx|bunx|pnpx|pnpm|npm|uvx|uv|pipx|docker|podman)$/i.test(parts[0]);
-  if (!launcher && parts.every((w) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(w))) return parts.join(" "); // plain words: a search
+  if (!launcher && parts.every((w) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(w))) return redact(parts.join(" ")); // plain words: a search (Bearer x is still a key)
   const exact = t.groups[0]?.filter((k) => !t.host.has(k));
   if (exact?.length) return exact.map((k) => k.slice(k.indexOf(":") + 1)).join(" / "); // validated names read for sure from a plain command
   const cmd = /^[A-Za-z0-9._-]+$/.test(parts[0]) ? parts[0] + " " : "";

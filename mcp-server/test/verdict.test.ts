@@ -1,6 +1,8 @@
 import { describe, expect, it } from "vitest";
 import { PLAIN, complete, verdict } from "../src/verdict.js";
-import { LABELS, type Check, type Report } from "../src/data.js";
+import { LABELS, NotFound, type Check, type Report, type ScoreClient } from "../src/data.js";
+import { echoOf, parseTarget, redact } from "../src/lookup.js";
+import { checkResult, locateTarget } from "../src/tools.js";
 
 const ALL = Object.keys(LABELS);
 const report = (score: number | null, miss: string[] = [], more: Partial<Report> = {}): Report =>
@@ -97,5 +99,26 @@ describe("verdict: one plain sentence", () => {
     const cases: Check[] = [scored(100), scored(94, ["security"]), scored(70, ["ownership", "namespace", "version_match"]), scored(40, ["distribution", "setup"]), scored(40, ["docs", "setup"]),
       scored(null), scored(95, ["active"]), scored(100, [], {}, "deprecated")];
     for (const k of cases) for (const v of both(k)) expect(v.text).not.toMatch(/Registry|namespace|OSV|tier|score|transparency|命名空间|透明度|分/);
+  });
+});
+
+describe("what an answer repeats back never holds a key", () => {
+  const leaks = ["mcp.example.com/sse?key=TEST_ONLY", "Authorization:TEST_ONLY", "--header=Authorization:TEST_ONLY", "Bearer TEST_ONLY", "bearer TEST_ONLY",
+    'npx example -HAuthorization:"Bearer TEST_ONLY"', "npx example --header-token TEST_ONLY", '"Authorization: token TEST_ONLY"', "127.0.0.1:8080?key=TEST_ONLY",
+    '"mcp.example.com?key=TEST_ONLY"', "npx example --auth Bearer TEST_ONLY", "npx example --api_key TEST_ONLY", "https://u:TEST_ONLY@x.example/mcp"];
+  it("in the echo and in the cleaned text", () => {
+    for (const c of leaks) { expect(echoOf(c, parseTarget(c)), c).not.toContain("TEST_ONLY"); expect(redact(c), c).not.toContain("TEST_ONLY"); }
+    expect(echoOf("Basic Memory", parseTarget("Basic Memory"))).toBe("Basic Memory"); // a name stays a name
+    expect(redact("https://one.example?email=test@two.example")).toBe("https://one.example"); // the host is never swapped
+  });
+  it("when the lookup files are missing: no key in the answer, and only a Registry-name shape is read as a file address", async () => {
+    const asked: string[] = [];
+    const c = { check: async () => { throw new NotFound("lookup"); }, page: (n: string) => `https://synthfide.com/mcp/s/${n}/`, cardUrl: () => undefined,
+      resolve: async (q: string) => { asked.push(q); return { matches: [] }; }, search: async () => [] } as unknown as ScoreClient;
+    for (const t of leaks) {
+      const out = checkResult(c, await locateTarget(c, t), "en").structuredContent;
+      expect(JSON.stringify(out), t).not.toContain("TEST_ONLY");
+    }
+    for (const q of asked) expect(q, q).toMatch(/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)+$|^[^/]*$/);
   });
 });

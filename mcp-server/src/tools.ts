@@ -182,7 +182,9 @@ export async function locateTarget(c: ScoreClient, q: string): Promise<Check> {
   try { return await c.check(q); } catch (e) { if (!(e instanceof NotFound)) throw e; }
   const raw = trimWs(q), command = /[ \t\n]/.test(raw); // a command is never scored from the fallback: its package source is not known for sure
   q = echoOf(raw, parseTarget(raw));
-  const { report, matches } = await c.resolve(q);
+  // only a Registry-name shape is read as a file address; anything else (a link with a query, a key) is only searched in the index
+  const nameLike = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+$/.test(q);
+  const { report, matches } = q.includes("/") && !nameLike ? { report: undefined, matches: (await c.search(q, 10)).map((h) => h.name) } : await c.resolve(q);
   const fact = (name: string, title = "", score: number | null = null): Facts => ({ name, title, score, scored: true, kind: "", registry_status: "", stars: null, description: "" });
   if (report && command) return { status: "ambiguous", limited: true, partial: true, query: q, candidates: [fact(report.name, report.title ?? "", report.score)] };
   if (report) return { status: report.score == null ? "insufficient_evidence" : "scored", query: q, report, candidates: [], facts: fact(report.name, report.title ?? "", report.score) };
