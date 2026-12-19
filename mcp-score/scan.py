@@ -18,7 +18,7 @@ UNKNOWN = "unknown"
 _cache, _lock = {}, threading.Lock()
 # Repository metadata (archived, last push, releases, fork, stable ids). It comes from one GraphQL query
 # per 100 repositories for every server alike, so no server's evidence depends on a budget or on claiming.
-META = ("archived", "pushed_at", "stars", "releases", "fork", "repo_id", "owner_id", "full_name", "head_oid")
+META = ("archived", "pushed_at", "stars", "releases", "fork", "repo_id", "owner_id", "full_name", "head_oid", "default_branch")
 # Servers named on our own pages and prompts: scanned first when they are new.
 FIRST = {"io.github.github/github-mcp-server", "io.github.synthfide/synthfide-mcp"}
 GQL_BATCH = 50  # one rate-limit point per request; 100 per request timed out on GitHub's side about one time in four
@@ -28,7 +28,7 @@ def _gql_query(repos):
     parts = []
     for i, (o, r) in enumerate(repos):
         parts.append(f'r{i}: repository(owner: {json.dumps(o)}, name: {json.dumps(r)}) {{ databaseId nameWithOwner isArchived '
-                     f'isFork pushedAt stargazerCount releases(first: 1) {{ totalCount }} defaultBranchRef {{ target {{ oid }} }} owner {{ __typename '
+                     f'isFork pushedAt stargazerCount releases(first: 1) {{ totalCount }} defaultBranchRef {{ name target {{ oid }} }} owner {{ __typename '
                      f'... on User {{ databaseId }} ... on Organization {{ databaseId }} }} }}')
     return "query { rateLimit { cost remaining } " + " ".join(parts) + " }"
 
@@ -74,7 +74,8 @@ def github_meta(signals, token=None, post=None, limit_s=1800, workers=4, fresh_h
                      "releases": (j.get("releases") or {}).get("totalCount"), "fork": bool(j.get("isFork")),
                      "repo_id": j.get("databaseId"), "owner_id": (j.get("owner") or {}).get("databaseId"),
                      "full_name": j.get("nameWithOwner"), "repo_missing": False, "meta_at": now,
-                     "head_oid": ((j.get("defaultBranchRef") or {}).get("target") or {}).get("oid") or ""}
+                     "head_oid": ((j.get("defaultBranchRef") or {}).get("target") or {}).get("oid") or "",
+                     "default_branch": (j.get("defaultBranchRef") or {}).get("name") or None}
             elif f"r{i}" in missing:
                 v = {"archived": None, "pushed_at": None, "repo_missing": True, "meta_at": now}
             else:

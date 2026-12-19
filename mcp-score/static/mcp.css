@@ -305,3 +305,27 @@ aside .sharebtn{color:var(--ink)}
 .urv .mine{background:#F8FAFC;border-radius:10px;padding:12px;margin-top:12px}
 @media(max-width:900px){.urv .rvpick button{flex:1 1 30%}.urv .rvact .btn{width:100%;text-align:center}}
 .mfoot .tools{margin:0 0 12px;line-height:1.9;font-size:13.5px}.mfoot .tools a{white-space:nowrap}
+/* one-step fixes on the server page, and the weekly most improved list */
+.fixlist{list-style:none;display:grid;gap:14px;margin:8px 0 12px;padding:0}
+.fixlist li{border-top:1px solid #EEF2F8;padding-top:12px}
+.fixlist .fx-h{display:flex;gap:8px;align-items:center}
+.fixlist .fx-h b{font:600 13px 'Geist Mono',monospace;color:var(--ok);background:#ECFDF3;border-radius:6px;padding:0 7px;height:22px;line-height:22px}
+.fixlist .fx-h code{font:500 13.5px 'Geist Mono',monospace;color:var(--ink);overflow-wrap:anywhere}
+.fixlist p{margin:4px 0 8px}
+.fixlist .fx-b{display:flex;flex-wrap:wrap;gap:8px}
+.fixlist .fx-b .sharebtn{padding:8px 12px}
+.fixlist .fx-b .go{border-color:var(--b1);background:var(--b1);color:#fff!important}
+.fixes pre{max-height:240px;overflow:auto;font:12px/1.5 'Geist Mono',monospace;background:#F6F9FF;border:1px solid var(--line);border-radius:10px;padding:10px;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:8px}
+.fixes details summary{cursor:pointer;font-size:13.5px;color:var(--b1);margin-top:6px}
+.fixes .fx-agent{margin-top:12px;border-top:1px solid #EEF2F8;padding-top:10px}
+.impchip{display:inline-block;padding:3px 10px;border-radius:99px;background:#ECFDF3;color:var(--ok)!important;font-size:13.5px;text-decoration:none}
+.improved ol.board{list-style:none;display:grid;gap:10px;margin:18px 0;padding:0}
+.improved ol.board>li{display:grid;grid-template-columns:44px minmax(0,1fr) auto;gap:12px;align-items:center;padding:14px 18px;border:1px solid var(--line);border-radius:14px;background:#fff}
+.improved .rk{font:600 18px 'Geist Mono',monospace;color:var(--b1);text-align:center}
+.improved .nm a{font-weight:600;color:var(--ink);text-decoration:none}
+.improved .nm small{display:block;color:var(--mute);font:12.5px 'Geist Mono',monospace;overflow-wrap:anywhere}
+.improved .nm .met{display:block;color:var(--mute);font-size:13px;margin-top:4px}
+.improved .up{text-align:right;font:500 14px 'Geist Mono',monospace;color:var(--ink);white-space:nowrap}
+.improved .up b{display:block;color:var(--ok);font-size:18px}
+@media(max-width:600px){.improved ol.board>li{grid-template-columns:32px minmax(0,1fr);}.improved .up{grid-column:2;text-align:left}}
+.improved h2{margin-top:28px}
