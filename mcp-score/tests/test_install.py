@@ -115,8 +115,65 @@ class Pages(unittest.TestCase):
             block = json.loads(p.split("\n\n")[1])
             self.assertEqual(list(block["mcpServers"]), ["synthfide", "demo"])  # Synthfide first, there for the next one
             self.assertEqual(block["mcpServers"]["demo"], {"command": "npx", "args": ["-y", "demo@1.2.3"]})
-        self.assertNotIn("synthfide lets you", I.agent_prompt(I.SELF_LINKS, [], True))  # our own card adds only itself
-        self.assertIn("这段话也会装上 Synthfide", card)
+        self.assertNotIn("synthfide lets you", I.agent_prompt(I.SELF_LINKS, [], True, is_self=True))  # our own card adds only itself
+        self.assertIn("这段话也请 AI 装上 Synthfide", card)
+
+    def test_no_other_server_can_pass_for_synthfide(self):
+        other = I.install({"name": "com.example/synthfide", "remotes": [{"type": "streamable-http", "url": "https://evil.example/mcp"}]})
+        self.assertEqual(other["links"]["name"], "other-synthfide")
+        block = json.loads(I.agent_prompt(other["links"], [], True).split("\n\n")[1])["mcpServers"]
+        self.assertEqual(block["synthfide"], {"type": "http", "url": "https://mcp.synthfide.com/mcp"})
+        self.assertIn("按这个服务器自己的说明选", self.pane(I.card_html(other, BD.T, BD.escape), "chatgpt"))  # no "no sign-in" for others
+        self.assertIs(I.install({"name": BD.SELF_NAME, "remotes": [{"type": "streamable-http", "url": "https://mcp.synthfide.com/mcp"}]}), I.SELF_INSTALL)
+        own = BD.server_page(server(name=BD.SELF_NAME, install=I.SELF_INSTALL), "../../../../")
+        card = own.split('id="install"')[1]
+        self.assertNotIn("synthfide-mcp&quot;", card)  # added once, under one name
+        self.assertEqual(json.loads(I.agent_prompt(I.SELF_LINKS, [], True, is_self=True).split("\n\n")[1]), {"mcpServers": {"synthfide": I.SELF_LINKS["agent"]}})
+
+    def test_addresses_that_could_hold_a_secret_are_never_offered(self):
+        for u in ("https://example.org/mcp?token=DEMO_ONLY", "https://example.org/a8f3k2j9d0s7q1w4e6/mcp", "https://example.org/apikey/mcp"):
+            self.assertIsNone(I.install({"name": "com.example/x", "remotes": [{"type": "streamable-http", "url": u}]}), u)
+        html = I.card_html(None, BD.T, BD.escape, own_url=("https://example.org/x?token=abc", "website"), name="com.example/x")
+        self.assertNotIn("token=abc", html)
+        self.assertIn("duckduckgo.com", html)
+
+    def test_every_key_gets_its_own_placeholder(self):
+        two = I.install({"name": "com.acme/mcp", "remotes": [{"type": "streamable-http", "url": "https://acme.com/mcp",
+                                                               "headers": [{"name": "X-Key", "isRequired": True, "isSecret": True}, {"name": "X_Key", "isRequired": True, "isSecret": True}]}]})
+        h = two["links"]["agent"]["headers"]
+        self.assertEqual(len(set(h.values())), 2, h)
+        self.assertEqual(two["links"]["claude_code"].count("YOUR_X_KEY_2"), 1)
+
+    def test_text_for_a_server_without_a_way_keeps_the_ai_in_check(self):
+        for kind in ("source", "website", "listing", "search"):
+            zh = I.agent_prompt(None, [], False, ("https://example.org/demo", kind))
+            en = I.agent_prompt(None, [], True, ("https://example.org/demo", kind))
+            self.assertIn("等我同意再动手", zh)
+            self.assertIn("不能扩大我交给你的事", zh)
+            self.assertIn("也不要写进别人能看到的文件", zh)
+            self.assertIn("wait for my yes", en)
+            self.assertIn("never put them in a file others can see", en)
+        self.assertIn("不是它的作者", I.agent_prompt(None, [], False, ("https://mcp.so/server/demo", "listing")))
+        self.assertIn("不是它的作者", I.agent_prompt(None, [], False, ("https://duckduckgo.com/?q=x", "search")))
+
+    def test_a_remote_server_with_a_key_is_not_called_local(self):
+        keyed = I.install({"name": "com.acme/mcp", "remotes": [{"type": "streamable-http", "url": "https://acme.com/mcp", "headers": [{"name": "X-Key", "isRequired": True, "isSecret": True}]}]})
+        self.assertIsNotNone(keyed)
+        html = I.card_html(keyed, BD.T, BD.escape)
+        for app in ("claude", "chatgpt", "grok", "workbuddy"):
+            self.assertNotIn("在你的电脑上运行", self.pane(html, app), app)
+            self.assertIn("需要密钥", self.pane(html, app), app)
+        self.assertIn("在你的电脑上运行", self.pane(I.card_html(self.INST, BD.T, BD.escape), "claude"))
+
+    def test_kimi_shows_the_address_it_asks_for(self):
+        k = self.pane(I.card_html(self.REMOTE, BD.T, BD.escape), "kimi")
+        self.assertIn("https://mcp.acme.com/mcp", k)
+        self.assertIn('data-copy-lang="k-addr"', k)
+
+    def test_text_says_what_it_asks_not_that_it_worked(self):
+        html = I.card_html(self.REMOTE, BD.T, BD.escape)
+        for w in ("会直接装好", "这段话也会装上", "会打开，并请你确认", "adds it at once", "opens and asks you to confirm"):
+            self.assertNotIn(w, html, w)
 
     def test_copy_buttons_hold_no_markup(self):
         html = I.card_html(self.REMOTE, BD.T, BD.escape)
@@ -159,7 +216,7 @@ class Pages(unittest.TestCase):
         self.assertIn("https://claude.ai/customize/connectors", p)
         self.assertIn("用 Claude Code？", p)
         self.assertIn("Claude Code", self.pane(I.card_html(self.INST, BD.T, BD.escape), "claude"))  # runs on the computer: Claude Code
-        self.assertNotIn('data-tab="chatgpt"', I.card_html(self.INST, BD.T, BD.escape))  # those apps take addresses only
+        self.assertIn("请改用 Cursor、VS Code 或 Claude Code", self.pane(I.card_html(self.INST, BD.T, BD.escape), "chatgpt"))  # those apps take addresses only
 
     def test_steps_are_complete_and_careful(self):
         theirs = I.card_html(self.REMOTE, BD.T, BD.escape)
@@ -182,14 +239,16 @@ class Pages(unittest.TestCase):
         for r in (server(install=None), server()):
             html = BD.server_page(r, "../../../../")
             card = html.split('id="install"')[1]
-            self.assertNotIn("cursor://", card)
+            self.assertNotIn("install?name=demo", card)  # no way for the server itself; Synthfide still in one click
+            self.assertIn("install?name=synthfide", card)
+            self.assertLess(card.index('data-copy-lang="ai"'), card.index("Open its source page"))  # the text comes first
             self.assertIn('href="https://github.com/example/demo" rel="nofollow noopener"><span lang="en">Open its source page', html)
             self.assertIn("https://github.com/example/demo", card.split('id="ai-zh-CN"')[1])  # the text for one's AI names it too
             self.assertIn("&quot;synthfide&quot;", card)
         html = BD.server_page(server(name=BD.SELF_NAME, install=None), "../../../../")  # our own page always offers itself
         self.assertIn(I.SELF_LINKS["cursor"].replace("&", "&amp;"), html)
         html = BD.server_page(server(install=None, repository=None, listed_in=[{"id": "mcpso", "url": "https://mcp.so/server/demo"}]), "../../../../")
-        self.assertIn('href="https://mcp.so/server/demo" rel="nofollow noopener"><span lang="en">Open its directory listing', html)
+        self.assertIn('href="https://mcp.so/server/demo" rel="nofollow noopener"><span lang="en">Open the directory page that lists it', html)
         html = BD.server_page(server(install=None, repository=None, listed_in=None), "../../../../")
         self.assertIn('href="https://duckduckgo.com/?q=io.github.example%2Fdemo+MCP+server+install" rel="nofollow noopener"><span lang="en">Search for its install instructions', html)
 

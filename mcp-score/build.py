@@ -26,7 +26,7 @@ import fixes as FX
 import improved as IM
 
 SITE = "https://synthfide.com"
-SELF_NAME = "io.github.synthfide/synthfide-mcp"  # our own server: its install card skips "add Synthfide too"
+SELF_NAME = INS.SELF_REGISTRY_NAME  # our own server: its install card skips "add Synthfide too"
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ISSUES = "https://github.com/synthfide/synthfide/issues/new"
 
