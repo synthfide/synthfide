@@ -607,12 +607,10 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         osv = json.load(open(osv_path)) if osv_path else None
     except (OSError, ValueError):
         osv = None
-    try:  # tool lists of remote servers (tool_list.py read); without them the card has no tools line
-        tools = json.load(open(tools_path, encoding="utf-8")) if tools_path else None
-    except (OSError, ValueError):
+    try:  # the state of remote tool lists (tool_list.py read); without a valid one the card has no tools line
+        tools = TL.load_state(tools_path, TL.now_ts()) if tools_path else None
+    except (TL.BadState, FileNotFoundError):
         tools = None
-    if isinstance(tools, dict) and isinstance(tools.get("servers"), dict) and history_dir:  # a cache older than the ledger shows nothing
-        tools = dict(tools, servers=TL.against_ledger(tools["servers"], H._read_gz(os.path.join(history_dir, "latest.json.gz"))))
     results = []
     for e in reg:
         n = e["server"]["name"]

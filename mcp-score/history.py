@@ -53,8 +53,9 @@ def before(entry, sig, osv, day=None, tools=None):
     """Per package way to install (type:name@version), the values read for it: the OSV record count of that exact version
     and whether that npm version declares install scripts, each with the day it was read. osv is only the read made
     for this day (the caller leaves out an older one), so an old read never counts as today's. Per readable remote address
-    (remote:<hash of the address>), the fingerprint of the newest complete tool list the entry may show and the UTC time
-    it was read, and whether the address is shown, with the time that was decided (tool_list.ledger_record)."""
+    (remote:<hash of the address>), the fingerprint of the address's newest complete tool list and the UTC time it was
+    read, with the changes the state holds (tool_list.ledger_record); diff() turns the new ones into events and they are
+    not kept."""
     out = {}
     for f in BI.facts(entry, sig, osv):
         v = f["via"]
@@ -68,17 +69,11 @@ def before(entry, sig, osv, day=None, tools=None):
                 rec["scripts"], rec["scripts_at"] = f["install_scripts"]["status"], day
         out[f"{v['type']}:{v['id']}@{v['version']}"] = rec  # kept even empty: carry() fills it for a way still declared
     s = entry.get("server") if isinstance(entry.get("server"), dict) else {}
-    db = (tools or {}).get("servers") if isinstance((tools or {}).get("servers"), dict) else {}
     for r in s.get("remotes") if isinstance(s.get("remotes"), list) else []:
         u = TL.readable(r, s.get("name"))
         if not u:
             continue
-        rec = TL.ledger_record(db.get(TL.key_of(u)), s.get("name"))
-        if day is not None:  # nothing observed after the day being recorded (a read that ran past midnight keeps its time)
-            if str(rec.get("tools_at") or "")[:10] > day:
-                rec.pop("tools", None), rec.pop("tools_at", None)
-            if str(rec.get("shown_at") or "")[:10] > day:
-                rec.pop("shown", None), rec.pop("shown_at", None)
+        rec = TL.ledger_record(TL.entry_of(r, tools, s.get("name")))
         out["remote:" + TL.key_of(u)] = rec
     return out
 
@@ -92,10 +87,9 @@ def carry(prev, cur):
             continue
         for via, b in cb.items():
             a = pb.get(via) or {}
-            for k in ("tools", "shown"):  # an older observation (an old cache) never replaces a newer one
-                if k in a and k in b and str(a.get(k + "_at") or "") > str(b.get(k + "_at") or ""):
-                    b[k], b[k + "_at"] = a[k], a[k + "_at"]
-            for k in ("osv", "scripts", "tools", "shown"):
+            if "tools" in a and "tools" in b and str(a.get("tools_at") or "") > str(b.get("tools_at") or ""):
+                b["tools"], b["tools_at"] = a["tools"], a["tools_at"]  # an older read never replaces a newer one
+            for k in ("osv", "scripts", "tools"):
                 if k in a and k not in b:
                     b[k], b[k + "_at"] = a[k], a.get(k + "_at")
     for c in cur.values():
@@ -135,10 +129,13 @@ def diff(prev, cur, date):
         if isinstance(pb, dict) and isinstance(cb, dict):  # same way to install, both values read; a carried one is no news
             for via in sorted(set(pb) & set(cb)):
                 a, b = pb[via], cb[via]
-                for k in ("osv", "scripts", "tools"):
-                    new = str(b.get(k + "_at") or "") > str(a.get(k + "_at") or "") if k == "tools" else b.get(k + "_at") == date  # a list read not yet recorded
-                    if k in a and k in b and new and a[k] != b[k]:
+                for k in ("osv", "scripts"):
+                    if k in a and k in b and b.get(k + "_at") == date and a[k] != b[k]:
                         ev.append({"date": date, "server": n, "type": f"{k}_changed", "via": via, "from": a[k], "to": b[k], "since": a.get(k + "_at")})
+                if "tools" in a:  # every change of the list after the last one recorded, each with its own two reads
+                    for ch in b.get("changes") or []:
+                        if isinstance(ch, list) and len(ch) == 4 and str(ch[1] or "") > str(a.get("tools_at") or "") and str(ch[1])[:10] <= date:
+                            ev.append({"date": date, "server": n, "type": "tools_changed", "via": via, "from": ch[2], "to": ch[3], "since": ch[0], "at": ch[1]})
         if p.get("rules") == c.get("rules"):
             for chk, st in c["status"].items():
                 was = p["status"].get(chk)
@@ -187,7 +184,11 @@ def update(hdir, reg, sig, date=None, now=None, osv=None, tools=None):
         return {"date": date, "skipped": True}
     prev = _read_gz(os.path.join(hdir, "latest.json.gz")) or {}
     cur = carry(prev, snapshot(reg, sig, now, osv, date, tools))
-    return commit(hdir, date, S.RULES_VERSION, cur, diff(prev, cur, date), last)
+    ev = diff(prev, cur, date)
+    for c in cur.values():  # the changes became events; the record keeps the newest list and its time
+        for b in (c.get("before") or {}).values():
+            b.pop("changes", None)
+    return commit(hdir, date, S.RULES_VERSION, cur, ev, last)
 
 
 def _step(name):
@@ -579,11 +580,11 @@ if __name__ == "__main__":
             osv = None
         del a[i:i + 2]
     tools = None
-    if "--tools" in a:  # remote tool lists (tool_list.py read); only lists read on the day count (see before())
+    if "--tools" in a:  # the state of remote tool lists (tool_list.py read); none when it is missing or not valid
         i = a.index("--tools")
         try:
-            tools = json.load(open(a[i + 1], encoding="utf-8"))
-        except (OSError, ValueError):
+            tools = TL.load_state(a[i + 1], TL.now_ts())
+        except (TL.BadState, FileNotFoundError):
             tools = None
         del a[i:i + 2]
     if "--date" in a:

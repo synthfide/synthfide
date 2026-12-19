@@ -242,8 +242,8 @@ def _scripts_line(i, T, esc):
 KINDS = (("deletes", "may delete or overwrite", "可能删除或覆盖内容"), ("writes", "may write", "可能写入"),
          ("writes_not_delete", "may write and say they do not delete", "可能写入，并标注不会删除"),
          ("unmarked", "carry no mark", "没有标注"), ("reads", "only read", "标注只读取"))
-CHANGES = (("added", "added", "新增"), ("removed", "removed", "去掉"), ("described", "description changed", "说明变了"),
-           ("inputs", "input settings or their descriptions changed", "输入项的设置或说明有变化"), ("marks", "marks changed", "标注变了"))
+CHANGES = (("added", "added", "新增"), ("removed", "removed", "去掉"), ("described", "with a changed description", "说明变了"),
+           ("inputs", "with a changed input definition", "的输入定义有变化"), ("marks", "with changed marks", "标注变了"))
 
 
 def _names(xs, esc, zh, cap=5):
@@ -256,13 +256,13 @@ def _names(xs, esc, zh, cap=5):
 
 def _tools_lines(t, T, esc):
     if t.get("status") == "auth":
-        return [T(f"When asked for its list of tools on {esc(t.get('checked_at') or '')}, the server first required the caller to prove who they are.",
-                  f"{esc(t.get('checked_at') or '')} 读取工具清单时，服务器要求先验证身份。")]
+        return [T(f"When asked for its list of tools on {esc(t.get('checked_at') or '')}, this network address first required the caller to prove who they are.",
+                  f"{esc(t.get('checked_at') or '')} 向这个网络地址读取工具清单时，它要求先验证身份。")]
     if t.get("status") != "listed":
         return []
     day, n, m = esc(t.get("checked_at") or ""), t["count"], t["marks"]
     parts = [(m[k], en, zh) for k, en, zh in KINDS if m.get(k)]
-    head = T(f"On {day} it listed {n} tool{'' if n == 1 else 's'}.", f"{day} 读到它的 {n} 个工具。")
+    head = T(f"On {day} this network address listed {n} tool{'' if n == 1 else 's'}.", f"这个网络地址 {day} 列出了 {n} 个工具。")
     if n:
         head += T(" The server's own marks: " + "; ".join(f"{c} {en}" for c, en, _ in parts) + ".",
                   "服务器自己标注：" + "，".join(f"{c} 个{zh}" for c, _, zh in parts) + "。")
@@ -286,9 +286,10 @@ def _tools_lines(t, T, esc):
         names = text.get("last_change") or {}
         bits = [(k, en, zh) for k, en, zh in CHANGES if (c.get("counts") or {}).get(k)]
         nm = lambda k, zh: f"（{_names(names[k], esc, True)}）" if zh and names.get(k) else f" ({_names(names[k], esc, False)})" if names.get(k) else ""  # noqa: E731
-        en = "; ".join(f"{c['counts'][k]} {w}{nm(k, False)}" for k, w, _ in bits)
+        en = "; ".join(f"{c['counts'][k]} tool{'' if c['counts'][k] == 1 else 's'} {w}{nm(k, False)}" for k, w, _ in bits)
         zh = "；".join(f"{c['counts'][k]} 个工具{w}{nm(k, True)}" for k, _, w in bits)
-        ver = T(" The version listed in the Registry was the same at both reads.", "两次读取时，Registry 里登记的版本号相同。") if c.get("same_registry_version") \
+        same = c.get("same_registry_version")  # absent when this server did not list the address at both reads
+        ver = "" if same is None else T(" The version listed in the Registry was the same at both reads.", "两次读取时，Registry 里登记的版本号相同。") if same \
             else T(" The version listed in the Registry was different at the two reads.", "两次读取时，Registry 里登记的版本号不同。")
         out.append(T(f"Between the reads of {a} and {b} the tools changed: {en}." if en else f"Between the reads of {a} and {b} the tools changed.",
                      f"{a} 和 {b} 两次读到的工具不一样：{zh}。" if zh else f"{a} 和 {b} 两次读到的工具不一样。") + ver)

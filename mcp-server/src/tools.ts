@@ -181,7 +181,7 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isIn
 const day = (v: unknown): string => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
 
 const CHANGE_WORDS: [string, string, string][] = [["added", "added", "新增"], ["removed", "removed", "去掉"], ["described", "with a changed description", "说明变了"],
-  ["inputs", "with changed input settings or input descriptions", "输入项的设置或说明有变化"], ["marks", "with changed marks", "标注变了"]];
+  ["inputs", "with a changed input definition", "的输入定义有变化"], ["marks", "with changed marks", "标注变了"]];
 
 /** The facts before installing, with the note that stands beside the server's own tool names in the asker's language
  * only (a string, as every other note), never both languages in one object. */
@@ -206,20 +206,20 @@ export function toolLines(before: Record<string, unknown>[] | undefined, l: Lang
     const who = remotes > 1 ? (zh ? `第 ${i + 1} 种安装方式（网络地址）：` : `Way to install ${i + 1} (network address): `) : "";
     if (t.status === "auth") {
       const at = day(t.checked_at);
-      out.push(who + (zh ? `${at ? at + " " : ""}读取工具清单时，服务器要求先验证身份。` : `When asked for its list of tools${at ? " on " + at : ""}, the server first required the caller to prove who they are.`));
+      out.push(who + (zh ? `${at ? at + " " : ""}向这个网络地址读取工具清单时，它要求先验证身份。` : `When asked for its list of tools${at ? " on " + at : ""}, this network address first required the caller to prove who they are.`));
       return;
     }
     const n = num(t.count), at = day(t.checked_at);
     if (t.status !== "listed" || n === null || !at) return;
     const parts = MARKS.map(([k, en, z]) => [num(t.marks?.[k]), en, z] as const).filter(([c]) => c);
-    let s = zh ? `${at} 读到它的 ${n} 个工具${parts.length ? `，服务器自己标注：${parts.map(([c, , z]) => `${c} 个${z}`).join("，")}` : ""}。`
-      : `On ${at} it listed ${n} tool${n === 1 ? "" : "s"}${parts.length ? `; the server's own marks: ${parts.map(([c, en]) => `${c} ${en}`).join("; ")}` : ""}.`;
+    let s = zh ? `这个网络地址 ${at} 列出了 ${n} 个工具${parts.length ? `，服务器自己标注：${parts.map(([c, , z]) => `${c} 个${z}`).join("，")}` : ""}。`
+      : `On ${at} this network address listed ${n} tool${n === 1 ? "" : "s"}${parts.length ? `; the server's own marks: ${parts.map(([c, en]) => `${c} ${en}`).join("; ")}` : ""}.`;
     const c = t.last_change, a = day(c?.between?.[0]), b = day(c?.between?.[1]);
     const same = c?.same_registry_version === true ? true : c?.same_registry_version === false ? false : null;
     const bits = CHANGE_WORDS.map(([k, en, z]) => [num(c?.counts?.[k]), en, z] as const).filter(([k]) => k);
-    if (c && a && b && same !== null && bits.length) {
-      s += zh ? ` ${a} 和 ${b} 两次读到的工具不一样：${bits.map(([k, , z]) => `${k} 个工具${z}`).join("，")}；两次读取时 Registry 里登记的版本号${same ? "相同" : "不同"}。`
-        : ` Between the reads of ${a} and ${b}: ${bits.map(([k, en]) => `${k} tool${k === 1 ? "" : "s"} ${en}`).join(", ")}; the version listed in the Registry was ${same ? "the same" : "different"} at the two reads.`;
+    if (c && a && b && bits.length) { // the version part only when this server listed the address at both reads
+      s += zh ? ` ${a} 和 ${b} 两次读到的工具不一样：${bits.map(([k, , z]) => `${k} 个工具${z}`).join("，")}${same === null ? "" : `；两次读取时 Registry 里登记的版本号${same ? "相同" : "不同"}`}。`
+        : ` Between the reads of ${a} and ${b}: ${bits.map(([k, en]) => `${k} tool${k === 1 ? "" : "s"} ${en}`).join(", ")}${same === null ? "" : `; the version listed in the Registry was ${same ? "the same" : "different"} at the two reads`}.`;
     } else {
       const since = day(t.same_since), k = num(t.same_reads);
       if (since && k && k >= 2 && since < at) s += zh ? ` 从 ${since} 到 ${at} 读了 ${k} 次，每次读到的工具和说明都一样。` : ` The ${k} reads from ${since} to ${at} all found the same tools and descriptions.`;
