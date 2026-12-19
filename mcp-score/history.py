@@ -116,24 +116,42 @@ def snapshot(reg, sig, now=None, osv=None, day=None, tools=None):
     return out
 
 
-def tool_events(n, pb, cb, date):
+def tools_recorded(hdir):
+    """{(server, via): time of the newest tool-list change already in the history's events}: what the history itself
+    has committed, whatever happened to any other copy of that progress."""
+    out = {}
+    for line in _read(os.path.join(hdir, "events.jsonl")).split(b"\n"):
+        if b'"tools_changed"' in line:
+            try:
+                e = json.loads(line)
+            except ValueError:
+                continue
+            if isinstance(e, dict) and e.get("type") == "tools_changed":
+                k = (e.get("server"), e.get("via"))
+                out[k] = max(out.get(k, ""), str(e.get("at") or ""))
+    return out
+
+
+def tool_events(n, pb, cb, date, done=None):
     """Every change of a remote tool list the history has not recorded yet, each with its own two complete reads: the
-    changes the state still holds that end after the newest list this record has (all of them while it has none)."""
+    changes the state still holds that end after the newest list this record has (all of them while it has none) and
+    after the newest change of this server and way already in the events (done: tools_recorded())."""
     ev = []
     for via, b in sorted((cb or {}).items()) if isinstance(cb, dict) else []:
         a = (pb or {}).get(via) if isinstance(pb, dict) else None
         since = str((a or {}).get("tools_at") or "") if "tools" in (a or {}) else ""
+        since = max(since, (done or {}).get((n, via), ""))
         for ch in b.get("changes") or [] if isinstance(b, dict) else []:
             if isinstance(ch, list) and len(ch) == 4 and str(ch[1] or "") > since:
                 ev.append({"date": date, "server": n, "type": "tools_changed", "via": via, "from": ch[2], "to": ch[3], "since": ch[0], "at": ch[1]})
     return ev
 
 
-def diff(prev, cur, date):
+def diff(prev, cur, date, done=None):
     ev = []
     for n, c in cur.items():
         p = prev.get(n)
-        ev += tool_events(n, (p or {}).get("before"), c.get("before"), date)
+        ev += tool_events(n, (p or {}).get("before"), c.get("before"), date, done)
         if p is None:
             ev.append({"date": date, "server": n, "type": "first_seen", "score": c["score"]})
             continue
@@ -195,7 +213,7 @@ def update(hdir, reg, sig, date=None, now=None, osv=None, tools=None):
         return {"date": date, "skipped": True}
     prev = _read_gz(os.path.join(hdir, "latest.json.gz")) or {}
     cur = carry(prev, snapshot(reg, sig, now, osv, date, tools))
-    ev = diff(prev, cur, date)
+    ev = diff(prev, cur, date, tools_recorded(hdir))
     for c in cur.values():  # the changes became events; the record keeps the newest list and its time
         for b in (c.get("before") or {}).values():
             b.pop("changes", None)

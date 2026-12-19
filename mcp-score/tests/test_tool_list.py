@@ -1001,6 +1001,10 @@ class Unfinished(unittest.TestCase):
             with self.assertRaises(TL.BadState):  # a state that cannot be kept: no batch starts
                 TL.refresh(reg, p, "r3", send=send, pause=0, clock=lambda: _t("2026-12-20T12:00:00Z"), keep=lambda path: False)
             self.assertEqual(sent, [])
+            doc = TL.load_state(p)  # the state kept at the end of the run (its last push may well work)
+            self.assertEqual((doc["open"]["hosts"], doc["open"]["reading"]), ([], []))
+            TL.begin(reg, p, "r4", clock=lambda: _t("2026-12-21T12:00:00Z"))
+            self.assertEqual(TL.load_state(p)["held"], {kept[1]["open"]["hosts"][0]: "2026-12-19T12:00:00Z"})  # nothing more held
 
     def test_a_wait_is_kept_at_once_and_a_held_host_stays_held_when_its_address_moves(self):
         moved = {"server": dict(ENTRY["server"], remotes=[{"type": "streamable-http", "url": "https://mcp.example.com/api/mcp"}])}
@@ -1146,9 +1150,10 @@ class Unfinished(unittest.TestCase):
             p, h = os.path.join(d, "t.json.gz"), os.path.join(d, "h")
             TL.save_state(p, {"v": TL.FORMAT, "checked_at": ts("2026-12-19"), "servers": {k: e}, "hosts": {}})
             for day, names in (("2026-12-19", [X]), ("2026-12-20", [Y]), ("2026-12-21", [X, Y]), ("2026-12-22", [X, Y])):
+                before_begin = TL.load_state(p)
                 TL.begin([ENTRY, ey], p, day, H._read_gz(os.path.join(h, "latest.json.gz")), clock=lambda: _t(day + "T13:00:00Z"))
-                st = TL.load_state(p)
-                st.pop("open")
+                st = TL.load_state(p) if day != "2026-12-20" else before_begin  # the 20th: what begin wrote never reached the branch
+                st.pop("open", None)
                 st["_pending"] = set()  # the run closed without reading the address again
                 TL.save_state(p, st)
                 H.update(h, [ENTRY, ey], {n: {"checked_at": "2026-12-19T00:00:00Z"} for n in names}, day, tools=st)

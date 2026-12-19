@@ -1047,7 +1047,14 @@ def refresh(registry, path, run, budget_s=2400, workers=64, send=post, pause=1.0
                 with lock:
                     reading[:] = order[i:i + batch]
                     save()
-                if keep is not None and not keep(path):
+                kept = False
+                try:
+                    kept = keep is None or keep(path)
+                finally:
+                    if not kept:
+                        with lock:  # no request of this batch was sent: nothing of it is unknown
+                            reading.clear()
+                if not kept:
                     raise BadState("the state could not be kept: nothing more is read")
                 list(ex.map(host_run, [by_host[h] for h in reading]))
                 with lock:  # every address of the batch is done with: read, or left for a later run
