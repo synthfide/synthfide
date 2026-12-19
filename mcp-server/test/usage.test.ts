@@ -252,7 +252,7 @@ describe("usage store", () => {
 });
 
 describe("private page", () => {
-  afterEach(() => { vi.useRealTimers(); });
+  afterEach(async () => { vi.useRealTimers(); (await import("../src/stats.js")).forgetKept(); });
   const noFetch = async () => { throw new Error("offline"); };
   const data = (key?: string, q = "") => new Request(`https://w.example/stats/data${q}`, { headers: key ? { authorization: `Bearer ${key}` } : {} });
   const OWNER = 268643215, O = "https://mcp.example";
@@ -374,6 +374,17 @@ describe("private page", () => {
     expect(rv.status).toBe(303);
     expect((await get(e, "/stats/data", { authorization: `Bearer ${t2}` })).status).toBe(404);
     expect(await (await get(e, "/stats", { cookie })).text()).toContain("生成只读令牌");
+    // a token reads only while the owner who made it is the configured owner
+    const t3 = /sfro_[A-Za-z0-9_-]{43}/.exec(await (await post(e, "/stats/token", own)).text())![0], b3 = { authorization: `Bearer ${t3}` };
+    expect((await get(e, "/stats/data", b3)).status).toBe(200);
+    for (const o of ["999", "", undefined]) expect((await get({ ...e, STATS_OWNER_ID: o }, "/stats/data", b3)).status).toBe(404);
+    // when the token cannot be read, the page says so and still offers to revoke (never "no token")
+    e.OUTCOMES.down = true;
+    const blind = await (await get(e, "/stats", { cookie })).text();
+    e.OUTCOMES.down = false;
+    expect(blind).toContain("暂时读不到是否有令牌在用");
+    expect(blind).toContain('action="/stats/token/revoke"');
+    expect(blind).not.toContain("生成只读令牌");
     // signing out clears the session cookie
     const out = await post(e, "/stats/signout", own);
     expect(setCookies(out)[0]).toMatch(/^sf_stats=; Path=\/stats; Max-Age=0/);
@@ -389,6 +400,18 @@ describe("private page", () => {
     }
     expect((await w.handle(new Request("https://w.example/health"), {} as never)).headers.get("cache-control")).not.toBe("no-store, private");
   });
+  it("a token read writes its time at most every 10 minutes", async () => {
+    const { readerOk, USED_EVERY_MS } = await import("../src/stats.js");
+    const e = env(), t = "sfro_" + "b".repeat(43), at = Date.parse("2026-12-19T06:00:00Z");
+    e.OUTCOMES.raw.prepare("INSERT INTO stats_token (id, hash, owner, created) VALUES (1, ?, ?, 'x')").run(createHash("sha256").update(t).digest("hex"), OWNER);
+    const used = () => rows(e.OUTCOMES, "SELECT used FROM stats_token")[0].used;
+    expect(await readerOk(e, e.OUTCOMES, `Bearer ${t}`, at)).toBe(true);
+    expect(used()).toBe("2026-12-19T06:00:00.000Z");
+    expect(await readerOk(e, e.OUTCOMES, `Bearer ${t}`, at + USED_EVERY_MS - 1)).toBe(true);
+    expect(used()).toBe("2026-12-19T06:00:00.000Z");
+    expect(await readerOk(e, e.OUTCOMES, `Bearer ${t}`, at + USED_EVERY_MS + 1)).toBe(true);
+    expect(used()).not.toBe("2026-12-19T06:00:00.000Z");
+  });
   it("the page holds no key, needs no script to show the numbers and runs only its own copy-button script", async () => {
     vi.stubGlobal("fetch", noFetch);
     const e = env(), { cookie } = await signIn(e, OWNER);
@@ -397,6 +420,8 @@ describe("private page", () => {
       const t = await r.text();
       expect(r.headers.get("cache-control")).toBe("no-store, private");
       expect(r.headers.get("x-robots-tag")).toContain("noindex");
+      // its own forms POST with the page's origin: "no-referrer" would make the browser send "Origin: null" and refuse them
+      expect(r.headers.get("referrer-policy")).toBe("same-origin");
       expect(r.headers.get("content-security-policy")).toContain("script-src 'self'");
       expect(t).toContain(lang ? "How Synthfide is used" : "使用情况");
       expect(t).toMatch(lang ? /at least/ : /至少/);

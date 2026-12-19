@@ -10,7 +10,7 @@ import { board, type Board, type Row } from "./usage.js";
 
 type Env = ClaimEnv & { STATS_OWNER_ID?: string };
 
-export const PRIVATE = { "cache-control": "no-store, private", "x-robots-tag": "noindex, nofollow", "referrer-policy": "no-referrer", "x-content-type-options": "nosniff" };
+export const PRIVATE = { "cache-control": "no-store, private", "x-robots-tag": "noindex, nofollow", "referrer-policy": "same-origin", "x-content-type-options": "nosniff" };
 const CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
 const NOT_FOUND = () => new Response(JSON.stringify({ error: "not found" }), { status: 404, headers: { "content-type": "application/json; charset=utf-8", ...PRIVATE } });
 const html = (body: string, status = 200, extra: [string, string][] = []) => {
@@ -43,14 +43,26 @@ async function sha256(s: string): Promise<string> {
   return [...d].map((b) => b.toString(16).padStart(2, "0")).join("");
 }
 type Token = { created: string; used: string | null };
-const tokenOf = (db: DB) => db.prepare("SELECT created, used FROM stats_token WHERE id = 1").bind().first<Token>();
-/** The read-only token, checked against the one stored hash; a read is noted so the owner sees when it was last used. */
-export async function readerOk(db: DB | undefined, header: string | null, now = Date.now()): Promise<boolean> {
-  const m = /^Bearer (\S+)$/.exec(header ?? "");
-  if (!db || !m || !TOKEN.test(m[1])) return false;
-  const r = await db.prepare("UPDATE stats_token SET used = ?1 WHERE id = 1 AND hash = ?2").bind(new Date(now).toISOString(), await sha256(m[1])).run();
-  return r.meta.changes === 1;
+export const USED_EVERY_MS = 10 * 60_000, BOARD_KEEP_MS = 60_000;
+/** The read-only token: the one stored hash, made by the owner configured now (a token outlives no change of owner).
+ * When it was last read is written at most every 10 minutes, so reads cost the shared database almost no writes. */
+export async function readerOk(env: Env, db: DB | undefined, header: string | null, now = Date.now()): Promise<boolean> {
+  const m = /^Bearer (\S+)$/.exec(header ?? ""), owner = ownerId(env);
+  if (!db || !owner || !m || !TOKEN.test(m[1])) return false;
+  const hash = await sha256(m[1]);
+  const t = await db.prepare("SELECT used FROM stats_token WHERE id = 1 AND hash = ?1 AND owner = ?2").bind(hash, owner).first<{ used: string | null }>();
+  if (!t) return false;
+  if (!t.used || Date.parse(t.used) < now - USED_EVERY_MS)
+    await db.prepare("UPDATE stats_token SET used = ?1 WHERE id = 1 AND hash = ?2").bind(new Date(now).toISOString(), hash).run().catch(() => undefined);
+  return true;
 }
+/** The numbers for token reads, kept a minute in this Worker instance: repeated reads do not repeat the queries. */
+let kept: { at: number; b: Board } | null = null;
+async function boardForReader(db: DB, now = Date.now()): Promise<Board> {
+  if (!kept || now - kept.at > BOARD_KEEP_MS || now < kept.at) kept = { at: now, b: await board(db, now) };
+  return kept.b;
+}
+export const forgetKept = () => { kept = null; };
 
 // GitHub sign-in ends here (the callback is shared with claims and reviews, claimhttp.ts). Only the owner's id gets a session.
 onSignIn("stats", async (d, st, nonce, token, fail, env) => {
@@ -69,8 +81,8 @@ onSignIn("stats", async (d, st, nonce, token, fail, env) => {
 export async function stats(req: Request, env: Env, path: string, url: URL): Promise<Response> {
   const zh = url.searchParams.get("lang") !== "en", q = zh ? "" : "?lang=en", db = env.OUTCOMES as DB | undefined;
   if (path === "/stats/data") {
-    if (req.method !== "GET" || !(await readerOk(db, req.headers.get("authorization")))) return NOT_FOUND();
-    return new Response(JSON.stringify({ read_only: true, ...(await board(db)) }), { headers: { "content-type": "application/json; charset=utf-8", ...PRIVATE } });
+    if (req.method !== "GET" || !db || !(await readerOk(env, db, req.headers.get("authorization")))) return NOT_FOUND();
+    return new Response(JSON.stringify({ read_only: true, ...(await boardForReader(db)) }), { headers: { "content-type": "application/json; charset=utf-8", ...PRIVATE } });
   }
   if (path === "/stats/app.js" && req.method === "GET") return new Response(APP, { headers: { "content-type": "text/javascript; charset=utf-8", ...PRIVATE } });
   const d = deps(env);
@@ -81,7 +93,7 @@ export async function stats(req: Request, env: Env, path: string, url: URL): Pro
   const owner = await isOwner(env, d, req);
   if (path === "/stats" && req.method === "GET") {
     if (!owner) return html(shell(zh, signIn(zh)));
-    return html(shell(zh, render(await board(db), zh) + await reader(zh, db, q), true));
+    return html(shell(zh, render(await board(db), zh) + await reader(zh, db, q, ownerId(env)!), true));
   }
   // the owner's forms: a POST from this site's own page with the owner's session; anything else is not found
   if (req.method !== "POST" || !owner || req.headers.get("origin") !== url.origin || !db) return NOT_FOUND();
@@ -89,8 +101,8 @@ export async function stats(req: Request, env: Env, path: string, url: URL): Pro
   if (path === "/stats/token/revoke") { await db.prepare("DELETE FROM stats_token WHERE id = 1").bind().run(); return go(`/stats${q}#reader`); }
   if (path === "/stats/token") {
     const t = "sfro_" + rand(32);
-    await db.prepare("INSERT INTO stats_token (id, hash, created, used) VALUES (1, ?1, ?2, NULL) ON CONFLICT(id) DO UPDATE SET hash = ?1, created = ?2, used = NULL")
-      .bind(await sha256(t), new Date().toISOString()).run();
+    await db.prepare("INSERT INTO stats_token (id, hash, owner, created, used) VALUES (1, ?1, ?3, ?2, NULL) ON CONFLICT(id) DO UPDATE SET hash = ?1, owner = ?3, created = ?2, used = NULL")
+      .bind(await sha256(t), new Date().toISOString(), ownerId(env)).run();
     return html(shell(zh, made(zh, t, url.origin, q), true));
   }
   return NOT_FOUND();
@@ -115,13 +127,16 @@ function signIn(zh: boolean): string {
 }
 const when = (iso: string | null | undefined, zh: boolean) => (iso ? `${iso.slice(0, 16).replace("T", " ")} UTC` : zh ? "还没有" : "not yet");
 /** The owner's controls for the read-only token: make one, replace it, revoke it. */
-async function reader(zh: boolean, db: DB | undefined, q: string): Promise<string> {
+async function reader(zh: boolean, db: DB | undefined, q: string, owner: number): Promise<string> {
   const T = (en: string, z: string) => (zh ? z : en);
-  const t = db ? await tokenOf(db).catch(() => null) : null;
+  // "unknown" when the token could not be read: the page then says so and still offers to revoke, never "no token"
+  const t: Token | null | "unknown" = db ? await db.prepare("SELECT created, used FROM stats_token WHERE id = 1 AND owner = ?1").bind(owner).first<Token>().catch(() => "unknown" as const) : "unknown";
   const btn = (to: string, label: string) => `<form method="post" action="${to}${q}"><button>${esc(label)}</button></form>`;
   return `<h2 id="reader">${T("Let Claude read it (read-only)", "让 Claude 只读查看")}</h2>
 <p>${T("Make a read-only token and give it to Claude: it can read these numbers and change nothing. You can revoke it at any time.", "生成一个只读令牌发给 Claude：它能读这些数字，改不了任何东西。随时可以撤销。")}</p>
-${t ? `<p>${T("A token is active.", "有一个令牌在用。")} ${T("Made", "生成于")} ${esc(when(t.created, zh))}${T(", last read", "，最近一次读取")} ${esc(when(t.used, zh))}.</p>
+${t === "unknown" ? `<p class="warn">${T("Whether a token is active could not be read just now. Reload in a minute; you can revoke any token below.", "暂时读不到是否有令牌在用。请过一分钟刷新；下面可以直接撤销任何令牌。")}</p>
+<div class="row">${btn("/stats/token/revoke", T("Revoke", "撤销"))}</div>`
+    : t ? `<p>${T("A token is active.", "有一个令牌在用。")} ${T("Made", "生成于")} ${esc(when(t.created, zh))}${T(", last read", "，最近一次读取")} ${esc(when(t.used, zh))}.</p>
 <div class="row">${btn("/stats/token", T("Replace with a new token", "换一个新令牌"))}${btn("/stats/token/revoke", T("Revoke", "撤销"))}</div>`
     : `<div class="row">${btn("/stats/token", T("Make a read-only token", "生成只读令牌"))}</div>`}
 <div class="row" style="margin-top:28px">${btn("/stats/signout", T("Sign out", "退出登录"))}</div>`;

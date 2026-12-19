@@ -119,9 +119,10 @@ CREATE TABLE IF NOT EXISTS usage_nets (day TEXT NOT NULL, kid TEXT NOT NULL, has
 CREATE TABLE IF NOT EXISTS usage_days (day TEXT PRIMARY KEY, networks INTEGER NOT NULL, back INTEGER NOT NULL, at TEXT NOT NULL);
 -- rows the usage page wrote on each UTC day: writes stop at usage.ts ROWS_MAX
 CREATE TABLE IF NOT EXISTS usage_budget (day TEXT PRIMARY KEY, rows INTEGER NOT NULL);
--- the one read-only token the owner made for an agent on the usage page (stats.ts): its SHA-256 only, when it was made
--- and last read. Replaced by a new one, deleted when revoked.
-CREATE TABLE IF NOT EXISTS stats_token (id INTEGER PRIMARY KEY CHECK (id = 1), hash TEXT NOT NULL, created TEXT NOT NULL, used TEXT);
+-- the one read-only token the owner made for an agent on the usage page (stats.ts): its SHA-256 only, the owner's GitHub
+-- id that made it (it reads only while that id is the configured owner), when it was made and last read (at most every
+-- 10 minutes). Replaced by a new one, deleted when revoked.
+CREATE TABLE IF NOT EXISTS stats_token (id INTEGER PRIMARY KEY CHECK (id = 1), hash TEXT NOT NULL, owner INTEGER NOT NULL, created TEXT NOT NULL, used TEXT);
 
 -- Agent cards anyone submitted for the daily scan (spread.ts). One row per canonical card address, kept so an
 -- address is queued once; status: queued, done (a card was read) or failed (not a card).
