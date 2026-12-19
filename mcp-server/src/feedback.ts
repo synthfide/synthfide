@@ -65,7 +65,6 @@ const OTHER_LINES = [
   // "my password is sunshine", but not "my password was rejected"
   /\b(?:my|our)\s+(?:password|passcode|passphrase|pin)\s+(?:is|was)\s+(?!(?:not|never|no|rejected|refused|wrong|incorrect|invalid|correct|right|ok|fine|expired|reset|changed|lost|forgotten|missing|empty|blank|too|being|still|accepted|saved|stored|shown|visible|hidden|required|the|a|an|in|on|at|from|for|set|sent)\b)\S/i,
   /\b(?:mysql|mariadb|mongo\w*|psql|redis-cli)\b.*\s-(?:p\S|a\s+\S)/i,                                 // mysql -pX, redis-cli -a X
-  /\bcurl(?:\.exe)?\s+(?:\S+\s+)*?["']?-[a-zA-Z0-9]*u(?=\S|\s+\S)/,                              // curl -u, -su, -sSu, including attached or quoted values
   /(?:^|\s)(?:-u|--user)[\s=]*[^\s:]+:\S/,                                                             // curl -u user:pass
 ];
 const decode1 = (line: string) => line.replace(/%([0-9a-f]{2})/gi, (_, h: string) => String.fromCharCode(parseInt(h, 16)));

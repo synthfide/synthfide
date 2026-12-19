@@ -9,29 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT / 'agents'))
 from site_check import ID_RE
 
-SEARCH_PATH = ROOT / 'assets/search.js'
-
-
-def inline_rules(name):
-    module = (ROOT / 'mcp-server/src' / name).read_text(encoding='utf-8')
-    rules, _, export = module.rstrip().rpartition('\n')
-    rules = rules.removeprefix('import { norm } from "./normalize.js";\n\n')
-    if not export.startswith('export {') or '</script' in rules.lower() or 'import ' in rules:
-        raise ValueError(f'Cannot inline {name}')
-    return rules
-
-
-def search_script():
-    rules = inline_rules('normalize.js') + '\n\n' + inline_rules('credentials.js')
-    before, rest = SEARCH_PATH.read_text(encoding='utf-8').split('/*credentials:start*/')
-    _, after = rest.split('/*credentials:end*/')
-    return before + '/*credentials:start*/\n' + rules + '\n  /*credentials:end*/' + after
-
-
-SEARCH_JS = search_script()
-if __name__ == '__main__':
-    SEARCH_PATH.write_text(SEARCH_JS, encoding='utf-8', newline='\n')
-
+SEARCH_JS = (ROOT / 'assets/search.js').read_text(encoding='utf-8')
 
 HINT = ("Enter a name, URL, install command or lookup code", "输入名称、网址、安装命令或查询码")
 EXAMPLES = (("com.stripe/mcp", "Stripe"), ("com.notion/mcp", "Notion"), ("npx @playwright/mcp", "Playwright"))

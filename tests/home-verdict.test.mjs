@@ -50,8 +50,11 @@ test("home: changing the text clears the answer; a copy that fails is never call
   assert.match(js, /if\(mine!==sug\|\|q\.value\.trim\(\)!==v\)return/);
 });
 
-test("home: the typed text is never sent as it is, even without scripts; closing the list stops a late one", () => {
-  for (const [k, html] of Object.entries(pages)) assert.match(html, /<input id="hq" type="search"/, k);
+test("home: the form has no query parameter without scripts; closing the list stops a late one", () => {
+  for (const [k, html] of Object.entries(pages)) {
+    assert.match(html, /<input id="hq" type="search"/, k);
+    assert.doesNotMatch(html, /<input id="hq"[^>]*\sname=/, k);
+  }
   assert.match(js, /function hide\(\)\{clearTimeout\(tm\);sug\+\+;/);
   assert.match(js, /if\(e\.key==='Escape'\)hide\(\)/);
   assert.match(js, /function copy\(s,b\)\{var my=seq;/);
