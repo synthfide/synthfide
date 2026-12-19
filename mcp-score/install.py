@@ -151,6 +151,7 @@ def links(w, scope=""):
         out["claude_code"] = f"claude mcp add{' ' + scope if scope else ''} --transport {w['transport']}{hdr} {w['name']} '{w['url']}'"
         if not w["keys"]:
             out["connector"] = w["url"]  # Claude's "Add custom connector" takes the address alone (so do ChatGPT and Grok)
+            out["workbuddy"] = json.dumps({"mcpServers": {w["name"]: {"url": w["url"]}}}, indent=2)  # pasted into "Add MCP"
             out["qwen_code"] = f"qwen mcp add --transport {w['transport']} {w['name']} '{w['url']}'"  # user scope by default
     else:
         env = "".join(f" --env {k}=YOUR_{_upper(k)}" for k in w["keys"])
@@ -204,12 +205,14 @@ def _more_html(L, T, esc, pre):
     for app, url, en, zh in MORE:
         a = f'<a href="{url}" rel="noopener" target="_blank">{app} ↗</a>' if url else f"<b>{app}</b>"
         out += f'<li>{a}{T(": " + en, "：" + zh)}</li>'
-    out += (f'</ul><p>{T("Qwen Code: paste this into your terminal.", "Qwen Code（通义千问）：把这一行粘贴到终端运行。")}</p>'
+    out += (f'</ul><p>{T("WorkBuddy (desktop app): open “Experts · Skills · Connectors”, choose “Custom connector”, then “Add MCP”, paste this in place of what is there, save and tap “Trust”.", "WorkBuddy（电脑版）：打开“专家 · 技能 · 连接器”，点“自定义连接器”，再点“添加 MCP”，用下面这段替换编辑框里的内容，保存后点“信任”。")}</p>'
+            f'<div class="cmd"><code id="{pre}-wb">{esc(L["workbuddy"])}</code><button class="copy" type="button" data-copy="{pre}-wb">{T("Copy", "复制")}</button></div>'
+            f'<p>{T("Qwen Code: paste this into your terminal.", "Qwen Code（通义千问）：把这一行粘贴到终端运行。")}</p>'
             f'<div class="cmd"><code id="{pre}-qw">{esc(L["qwen_code"])}</code><button class="copy" type="button" data-copy="{pre}-qw">{T("Copy", "复制")}</button></div>')
     return out
 
 
-MORE_SUMMARY = ("More apps: ChatGPT, Grok, Qwen, Kimi", "更多应用：ChatGPT、Grok、通义千问、Kimi")
+MORE_SUMMARY = ("More apps: ChatGPT, Grok, WorkBuddy, Qwen, Kimi", "更多应用：ChatGPT、Grok、WorkBuddy、通义千问、Kimi")
 
 
 def _self_buttons(T, esc, gated):

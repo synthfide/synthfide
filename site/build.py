@@ -167,11 +167,11 @@ ADD = {
  'en': dict(h='Let your AI check MCP servers before installing them', add='Add to', claude='Add to Claude',
   note='Adds Synthfide to your app. Your app shows what will be added and asks you to confirm. Free, no sign-up.',
   app='Claude app or claude.ai: open Connectors, choose “Add custom connector” and paste this address.', open='Open Claude connectors',
-  code='Claude Code: paste this into your terminal.', addr='Address', more='More apps: ChatGPT, Grok, Qwen, Kimi', qw='Qwen Code: paste this into your terminal.'),
+  code='Claude Code: paste this into your terminal.', addr='Address', more='More apps: ChatGPT, Grok, WorkBuddy, Qwen, Kimi', wb='WorkBuddy (desktop app): open “Experts · Skills · Connectors”, choose “Custom connector”, then “Add MCP”, paste this in place of what is there, save and tap “Trust”.', qw='Qwen Code: paste this into your terminal.'),
  'zh': dict(h='让你的 AI 装 MCP 服务器前，先查一查', add='装进', claude='装进 Claude',
   note='把 Synthfide 装进你的应用。应用会先显示要添加的内容，由你确认。免费，不用注册。',
   app='Claude 桌面版或网页版：打开“连接器”，选“添加自定义连接器”，粘贴这个地址。', open='打开 Claude 连接器',
-  code='Claude Code：把这一行粘贴到终端运行。', addr='地址', more='更多应用：ChatGPT、Grok、通义千问、Kimi', qw='Qwen Code（通义千问）：把这一行粘贴到终端运行。'),
+  code='Claude Code：把这一行粘贴到终端运行。', addr='地址', more='更多应用：ChatGPT、Grok、WorkBuddy、通义千问、Kimi', wb='WorkBuddy（电脑版）：打开“专家 · 技能 · 连接器”，点“自定义连接器”，再点“添加 MCP”，用下面这段替换编辑框里的内容，保存后点“信任”。', qw='Qwen Code（通义千问）：把这一行粘贴到终端运行。'),
 }
 
 
@@ -188,7 +188,8 @@ def addai(t):
             f'<details><summary>{a["more"]}</summary>'
             f'<div class="prompt"><div class="bar"><b>{a["addr"]}</b><button class="copy" type="button" aria-controls="add-url2" data-done="{t["copied"]}">{t["copy"]}</button></div><blockquote id="add-url2">{esc(SELF_LINKS["connector"])}</blockquote></div><ul>'
             + ''.join(f'<li>{f"""<a href="{u}" rel="noopener" target="_blank">{n} ↗</a>""" if u else f"<b>{n}</b>"}{(": " + e) if t["lang"] == "en" else ("：" + z)}</li>' for n, u, e, z in MORE)
-            + f'</ul><p>{a["qw"]}</p><div class="prompt"><div class="bar"><b>Qwen Code</b><button class="copy" type="button" aria-controls="add-qw" data-done="{t["copied"]}">{t["copy"]}</button></div><blockquote id="add-qw">{esc(SELF_LINKS["qwen_code"])}</blockquote></div></details>'
+            + f'</ul><p>{a["wb"]}</p><div class="prompt"><div class="bar"><b>WorkBuddy</b><button class="copy" type="button" aria-controls="add-wb" data-done="{t["copied"]}">{t["copy"]}</button></div><blockquote id="add-wb">{esc(SELF_LINKS["workbuddy"])}</blockquote></div>'
+            + f'<p>{a["qw"]}</p><div class="prompt"><div class="bar"><b>Qwen Code</b><button class="copy" type="button" aria-controls="add-qw" data-done="{t["copied"]}">{t["copy"]}</button></div><blockquote id="add-qw">{esc(SELF_LINKS["qwen_code"])}</blockquote></div></details>'
             f'<p class="anote">{a["note"]}</p></div>')
 
 
