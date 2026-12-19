@@ -249,10 +249,11 @@ def review_card(name):
 
 
 def own_steps(r):
-    """Where a server's own install steps are: its source, its website, or the directory that lists it."""
-    for u in [r.get("repository"), r.get("websiteUrl")] + [x.get("url") for x in r.get("listed_in") or [] if isinstance(x, dict)]:
+    """(address, kind) of a server's own page: its source, its website, or the directory that lists it; else None."""
+    for u, kind in [(r.get("repository"), "source"), (r.get("websiteUrl"), "website")] + \
+            [(x.get("url"), "listing") for x in r.get("listed_in") or [] if isinstance(x, dict)]:
         if web_url(u):
-            return web_url(u)
+            return web_url(u), kind
     return None
 
 
@@ -311,7 +312,7 @@ def server_page(r, root):
       <a class="thint" href="{root}mcp/#how">{T("How tiers work: score plus days held at 100 ›", "等级怎么定：看分数和连续满分天数 ›")}</a>
       {tier_ladder(r.get("tier"), root)}
       <p class="what">{T("Evidence checked", "证据核验于")} {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{escape(str(r["rules"]))}<br>{T("Measures how complete the publicly verifiable project information is. It does not audit code, install packages or call the server.", "衡量可公开核实的项目信息是否完整，不审计代码、不安装软件包、不调用服务。")}</p>
-    </div></div></div>{INS.card_html(r.get("install"), T, escape, is_self=name == SELF_NAME, own_url=own_steps(r))}
+    </div></div></div>{INS.card_html(r.get("install"), T, escape, is_self=name == SELF_NAME, own_url=own_steps(r), name=name)}
     <aside id="side"></aside>
   </div>
   </div>

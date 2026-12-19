@@ -114,14 +114,16 @@ class Pages(unittest.TestCase):
             html = BD.server_page(r, "../../../../")
             self.assertIn('class="card install"', html)
             self.assertNotIn('data-app="cursor" href="cursor://anysphere.cursor-deeplink/mcp/install?name=demo', html)
-            self.assertIn('href="https://github.com/example/demo" rel="nofollow noopener">', html)  # its own install steps
+            self.assertIn('href="https://github.com/example/demo" rel="nofollow noopener"><span lang="en">Open its source page', html)
             self.assertIn(I.SELF_LINKS["cursor"].replace("&", "&amp;"), html)
             self.assertNotIn('class="also"', html)  # shown at once, not after a click
         html = BD.server_page(server(name=BD.SELF_NAME, install=None), "../../../../")  # our own page always offers itself
         self.assertIn(I.SELF_LINKS["cursor"].replace("&", "&amp;"), html)
         self.assertNotIn('class="also"', html)
         html = BD.server_page(server(install=None, repository=None, listed_in=[{"id": "mcpso", "url": "https://mcp.so/server/demo"}]), "../../../../")
-        self.assertIn('href="https://mcp.so/server/demo" rel="nofollow noopener">', html)  # the directory that lists it
+        self.assertIn('href="https://mcp.so/server/demo" rel="nofollow noopener"><span lang="en">Open its directory listing', html)
+        html = BD.server_page(server(install=None, repository=None, listed_in=None), "../../../../")
+        self.assertIn('href="https://duckduckgo.com/?q=io.github.example%2Fdemo+MCP+server+install" rel="nofollow noopener"><span lang="en">Search for its install instructions', html)
 
     def test_claude_part_also_adds_synthfide(self):
         html = I.card_html(self.INST, BD.T, BD.escape)

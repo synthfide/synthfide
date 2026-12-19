@@ -196,16 +196,22 @@ def _self_buttons(T, esc, gated):
 ALSO = ("add Synthfide too, so your AI can check MCP servers before installing them.", "把 Synthfide 也装上，以后安装 MCP 服务器前，你的 AI 可以先查一查。")
 
 
-def card_html(inst, T, esc, is_self=False, title=None, own_url=None):
+def card_html(inst, T, esc, is_self=False, title=None, own_url=None, name=""):
     """'Install' card of a page. With a way to install: one button per app, then Synthfide for the same app (mcp.js),
     so the next install is checked too. Without one: the server's own instructions, and Synthfide in one click."""
     head = f'<div class="card install" id="install"><h3>{title or (T("Install in one click", "一键安装") if inst else T("Install", "安装"))}</h3>'
     if is_self and not inst:
         return card_html(SELF_INSTALL, T, esc, True, title)
     if not inst:
-        own = (f'<p>{T("This server needs a few settings of its own. Follow the install steps on its own page:", "这个服务器需要填几项它自己的设置，请按它自己页面上的安装步骤来：")} '
-               f'<a href="{esc(own_url)}" rel="nofollow noopener">{T("Open its install steps", "打开它的安装步骤")} ↗</a></p>' if own_url
-               else f'<p>{T("This server needs a few settings of its own. Search for its name above to find its install steps.", "这个服务器需要填几项它自己的设置。用上面的名称搜索，就能找到它的安装步骤。")}</p>')
+        label = {"source": ("Open its source page", "打开它的源码页"), "website": ("Open its website", "打开它的官网"),
+                 "listing": ("Open its directory listing", "打开收录它的目录页")}
+        if own_url:
+            u, kind = own_url
+            go = f'<a href="{esc(u)}" rel="nofollow noopener">{T(*label[kind])} ↗</a>'
+        else:
+            q = urllib.parse.quote_plus(f"{name} MCP server install")
+            go = f'<a href="https://duckduckgo.com/?q={esc(q)}" rel="nofollow noopener">{T("Search for its install instructions", "搜索它的安装说明")} ↗</a>'
+        own = f'<p>{T("This server needs a few settings of its own, so it is set up by hand. Start here:", "这个服务器需要填几项它自己的设置，要手动安装。从这里开始：")} {go}</p>'
         return (head + own + f'<p><b>{T("Before you install it:", "装它之前：")}</b> {T(*ALSO)}</p>'
                 f'<div class="apps">{_self_buttons(T, esc, False)}</div>'
                 f'<details class="claude"><summary>{T("Add Synthfide to Claude", "把 Synthfide 装进 Claude")}</summary>{_claude_html(SELF_LINKS, [], T, esc, "self")}</details></div>')
