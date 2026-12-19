@@ -107,7 +107,8 @@ describe("what an answer repeats back never holds a key", () => {
     'npx example -HAuthorization:"Bearer TEST_ONLY"', "npx example --header-token TEST_ONLY", '"Authorization: token TEST_ONLY"', "127.0.0.1:8080?key=TEST_ONLY",
     '"mcp.example.com?key=TEST_ONLY"', "npx example --auth Bearer TEST_ONLY", "npx example --api_key TEST_ONLY", "https://u:TEST_ONLY@x.example/mcp",
     "--oauth2-token=TEST_ONLY", "u:TEST_ONLY@x.example/mcp", '"TOKEN=abc"TEST_ONLY', '--token="TEST_ONLY',
-    "mcp.example.com/token/TEST_ONLY?client=example", "https://mcp.example.com/token/TEST_ONLY", "u:TEST_ONLY@127.0.0.1:8080/mcp", "u:TEST_ONLY@localhost:8080/mcp", "mcp.example.com/token/TEST_ONLY"];
+    "mcp.example.com/token/TEST_ONLY?client=example", "https://mcp.example.com/token/TEST_ONLY", "u:TEST_ONLY@127.0.0.1:8080/mcp", "u:TEST_ONLY@localhost:8080/mcp", "mcp.example.com/token/TEST_ONLY",
+    "https://mcp.example.com/o'brien/TEST_ONLY", "//u:TEST_ONLY@localhost:8080/mcp", "//u:TEST_ONLY@mcp.example.com/mcp"];
   it("in the echo and in the cleaned text", () => {
     for (const c of leaks) { expect(echoOf(c, parseTarget(c)), c).not.toContain("TEST_ONLY"); expect(redact(c), c).not.toContain("TEST_ONLY"); }
     expect(echoOf("Basic Memory", parseTarget("Basic Memory"))).toBe("Basic Memory"); // a name stays a name
@@ -139,6 +140,12 @@ describe("without the lookup files, a link, host or word never gets one server's
       expect([out.status, out.verdict_level], t).toEqual(["ambiguous", "pick"]);
     }
     expect((await locateTarget(c, "io.example/different")).status).toBe("scored"); // the exact name, confirmed in the index
+    const twins = [{ name: "io.github.ddter/roamdial", title: "", score: 50 }, { name: "io.github.DDTER/roamdial", title: "", score: 90 }];
+    const read: string[] = [];
+    const c2 = { ...c, check: c.check, report: async (n: string) => { read.push(n); return { name: n, score: 90, status: {} }; }, search: async () => twins } as unknown as ScoreClient;
+    expect((await locateTarget(c2, "io.github.Ddter/roamdial")).status).toBe("ambiguous"); // names that differ only by case: the user picks
+    expect(read).toEqual([]);
+    expect((await locateTarget(c2, "io.github.DDTER/roamdial")).status).toBe("scored");
     expect((await locateTarget(c, "npx foo", { oneWord: true })).status).toBe("ambiguous"); // a command is never a search word, on the score card either
   });
 });

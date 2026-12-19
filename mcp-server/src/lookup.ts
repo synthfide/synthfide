@@ -148,9 +148,10 @@ export function redact(input: string): string {
     .replace(new RegExp(String.raw`((?:^|${SP})(?:-H|--header(?![A-Za-z0-9_-])))(?:${SP}+|=)?` + VAL, "g"), "$1 …") // a header value, glued (-H"x: y") or not
     .replace(new RegExp(String.raw`((?:authorization|[a-z-]*api[-_]?key|[a-z-]*token)[ \t]*:[ \t]*)(?:(?:bearer|basic|token|digest)[ \t]+)?` + VAL, "gi"), "$1…") // Authorization: Bearer x, X-Api-Key: x
     .replace(new RegExp(String.raw`\b(bearer${SP}+)` + VAL, "gi"), "$1…")
-    .replace(/(\w+:\/\/)[^@/?# \t\n]*@/g, "$1") // sign-in before the host only: an @ in the query is not a sign-in, and the host stays
+    .replace(/((?:\w+:)?\/\/)[^@/?# \t\n]*@/g, "$1") // sign-in before the host only: an @ in the query is not a sign-in, and the host stays
     .replace(/(^|[ \t\n"'])[^ \t\n@/:"']+:[^ \t\n@/]*@/g, "$1") // user:pass@ without https://, before any host (localhost, 127.0.0.1:8080, a name)
     .replace(/[?#][^ \t\n]*/g, "") // no query or fragment is repeated, with or without https://
+    .replace(/((?:^|[ \t\n"'])[a-z][a-z0-9+.-]*:\/\/(?!(?:www\.)?(?:github|gitlab)\.com\/)[^/ \t\n"']+)\/[^ \t\n]+/gi, "$1/…") // after https://host, any path (quotes and all)
     // an address's path is not repeated past what names a server: a host with https://, a port, localhost or an IP keeps
     // only host and port (GitHub and GitLab keep owner/repo); any other a/b/c keeps a/b, the shape of a Registry name
     .replace(/(^|[ \t\n"'])((?:[a-z][a-z0-9+.-]*:\/\/)?)((?:www\.)?(?:github|gitlab)\.com\/[^ \t\n/"']+\/[^ \t\n/"']+|[^ \t\n/"']+)(\/[^ \t\n"']*)?/gi,
@@ -167,7 +168,19 @@ export function redact(input: string): string {
 
 /** What an answer says it looked up. A pasted command is never echoed: only the package, image or URL read from it. */
 export function echoOf(raw: string, t: Target): string {
-  if (!/[ \t\n]/.test(raw)) return redact(raw);
+  if (!/[ \t\n]/.test(raw)) {
+    const s = raw.replace(/^["'`]+|["'`]+$/g, "");
+    // a link (with a scheme, starting with //, or with a sign-in) is rebuilt from its parts: scheme, host and port, plus
+    // owner/repo on GitHub and GitLab; nothing else of it is repeated, whatever characters its path holds
+    if (/^[a-z][a-z0-9+.-]*:\/\//i.test(s) || s.startsWith("//") || /^[^/@]*:[^/]*@/.test(s)) {
+      const u = splitUrl(s.startsWith("//") ? "https:" + s : s);
+      if (!u) return "…";
+      const [scheme, host, port, path] = u, base = `${s.startsWith("//") ? "" : scheme + ":"}//${host}${port ? ":" + port : ""}`;
+      const gh = /^(?:www\.)?(?:github|gitlab)\.com$/.test(host) && /^\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+/.exec(path)?.[0];
+      return base + (gh ? gh + (path.length > gh.length && path !== gh + "/" ? "/…" : "") : path && path !== "/" ? "/…" : path);
+    }
+    return redact(raw);
+  }
   const parts = raw.split(/[ \t\n]+/);
   const launcher = /^(?:npx|bunx|pnpx|pnpm|npm|uvx|uv|pipx|docker|podman)$/i.test(parts[0]);
   if (!launcher && parts.every((w) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(w))) return redact(parts.join(" ")); // plain words: a search (Bearer x is still a key)
