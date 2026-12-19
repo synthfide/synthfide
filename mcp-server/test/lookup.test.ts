@@ -97,6 +97,33 @@ describe("reading what an agent has", () => {
   });
 });
 
+describe("install targets", () => {
+  it.each([
+    ["npm i -w fetch @alice/pg", ["npm:@alice/pg"]],
+    ["npm install @alice/pg --workspace fetch", ["npm:@alice/pg"]],
+    ["pnpm add --workspace fetch @alice/pg", ["npm:fetch", "npm:@alice/pg"]],
+    ["pnpm add --filter fetch @alice/pg", ["npm:@alice/pg"]],
+    ["yarn add -w fetch @alice/pg", ["npm:fetch", "npm:@alice/pg"]],
+    ["yarn add --cwd fetch @alice/pg", ["npm:@alice/pg"]],
+    ["pip install --target fetch bob-old --user", ["pypi:bob-old"]],
+  ])("%s separates option values from packages", (command, keys) => {
+    expect(parseTarget(command).groups).toEqual([keys]);
+  });
+
+  it("reads all batches with at most five concurrent lookups", async () => {
+    const { f } = fetcher();
+    let active = 0, peak = 0;
+    const client = new ScoreClient("https://synthfide.com/mcp", async url => {
+      peak = Math.max(peak, ++active);
+      try { return await f(url); } finally { active--; }
+    });
+    const result = await client.check("npm install fetch a b c d e f g h i @alice/pg");
+    expect(result.status).toBe("ambiguous");
+    expect(result.candidates.map(c => c.name)).toEqual(["io.github.npmside/fetch", "io.github.alice/pg"]);
+    expect(peak).toBeLessThanOrEqual(5);
+  });
+});
+
 describe("check_mcp", () => {
   it("is listed, read-only, with an output schema", async () => {
     const { c } = await connect();

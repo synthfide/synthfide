@@ -276,16 +276,21 @@ export class ScoreClient {
     if (t.npmAlias) return { status: "not_found", query: q, candidates: [], npmAlias: true };
     for (const g of groups) {
       const found = new Map<string, string>(); let total = 0, cut = false;
-      const shards: Shard[] = await Promise.all(g.map((k) => this.shard("find", k))); // one group's files in parallel
-      for (const [i, k] of g.entries()) {
-        const hit = shards[i].k[k];
-        if (!Array.isArray(hit) || !hit.length) continue;
-        let names = hit.filter((n): n is string => typeof n === "string");
-        if (k.startsWith("name:") && names.includes(raw)) names = [raw]; // exact spelling wins over a case-only twin
-        const n = typeof hit[hit.length - 1] === "number" ? (hit[hit.length - 1] as number) : names.length;
-        if (n > names.length) cut = true;
-        total += n;
-        for (const x of names) if (!found.has(x)) found.set(x, how[k]);
+      // Keep one match group across batches, even if an earlier batch already found a package.
+      const batchSize = 5;
+      for (let start = 0; start < g.length; start += batchSize) {
+        const keys = g.slice(start, start + batchSize);
+        const shards: Shard[] = await Promise.all(keys.map((k) => this.shard("find", k)));
+        for (const [i, k] of keys.entries()) {
+          const hit = shards[i].k[k];
+          if (!Array.isArray(hit) || !hit.length) continue;
+          let names = hit.filter((n): n is string => typeof n === "string");
+          if (k.startsWith("name:") && names.includes(raw)) names = [raw]; // exact spelling wins over a case-only twin
+          const n = typeof hit[hit.length - 1] === "number" ? (hit[hit.length - 1] as number) : names.length;
+          if (n > names.length) cut = true;
+          total += n;
+          for (const x of names) if (!found.has(x)) found.set(x, how[k]);
+        }
       }
       if (!found.size) continue;
       const names = [...found.keys()], by = [...new Set(found.values())].join(", ");

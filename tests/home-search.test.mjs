@@ -189,6 +189,62 @@ test("an embedded second URL follows the same host and path rules as a standalon
   }
 });
 
+test("bare addresses in arguments use the standalone host and path checks",async()=>{
+  for(const lang of ["en","zh"])for(const url of [
+    "hooks.slack.com/services/T0/B0/x","discord.com/api/webhooks/1/x","example.org/apikey/DEMO/card.json",
+    "Hooks.Zapier.com","team.webhook.office.com.:443/path","example.org:8080/a/abc123def456"
+  ]){
+    for(const value of [url,'npx @alice/pg --url="'+url+'"',"npx demo --url "+url,
+        "npx demo --urls=https://safe.example/mcp,"+url]){
+      const h=home({},lang);
+      await h.type(value,true);
+      assert.deepEqual(h.calls,[],value);
+      assert.deepEqual(h.writes,[],value);
+      assert.equal(h.hsug.textContent,credentialHint[lang],value);
+    }
+  }
+});
+
+test("only matched outer delimiters are removed from a URL at the path length boundary",async()=>{
+  const {unsafeReason}=await import("../mcp-server/src/reach.ts");
+  const base="https://example.org/abcd-efgh-ijkl-mnop-qrst";
+  assert.equal(unsafeReason(base),null);
+  for(const lang of ["en","zh"]){
+    for(const end of [")",",","]","'","\x60","()", "(a)"]){
+      const url=base+end;
+      assert.equal(unsafeReason(url),"unsafe");
+      for(const arg of [url,'"'+url+'"',"("+url+")","["+url+"]"]){
+        const h=home({},lang),value="npx @alice/pg --url="+arg;
+        await h.type(value,true);
+        assert.deepEqual(h.calls,[],value);
+        assert.deepEqual(h.writes,[],value);
+        assert.equal(h.hsug.textContent,credentialHint[lang],value);
+      }
+    }
+    for(const arg of ['"'+base+'"',"'"+base+"'","\x60"+base+"\x60","("+base+")","["+base+"]",
+        '("'+base+'")',"example.org/public/card.json","github.com/github/github-mcp-server#readme"]){
+      const h=home({},lang),value="npx @alice/pg --url="+arg;
+      await h.type(value,true);
+      assert.deepEqual(h.calls,[checkRequest(value,lang)],value);
+    }
+  }
+});
+
+test("a wrapper already closed inside the path cannot shorten its last segment",async()=>{
+  const {unsafeReason}=await import("../mcp-server/src/reach.ts");
+  for(const [open,close] of [["(",")"],["[","]"],["'","'"],['"','"'],["\x60","\x60"]]){
+    const url="https://example.org/a"+close+"/abcd-efgh-ijkl-mnop-qrst"+close;
+    assert.equal(unsafeReason(url),"unsafe");
+    for(const lang of ["en","zh"]){
+      const h=home({},lang);
+      await h.type("npx demo --url="+open+url,true);
+      assert.deepEqual(h.calls,[],url);
+      assert.deepEqual(h.writes,[],url);
+      assert.equal(h.hsug.textContent,credentialHint[lang],url);
+    }
+  }
+});
+
 test("brand conflicts and self-declared titles, hosts and card names only suggest choices",async()=>{
   const own=["com.acme/payments","Acme Payments",94,10,12,true,[]];
   const other=["io.github.other/tool","Acme",30,1,12,true,["acme.com"]];
@@ -316,6 +372,26 @@ test("unlisted names and package requirements reach the service on submit only",
   }
 });
 
+test("a dotted name needs an explicit submit and two complete lists with no choices",async()=>{
+  for(const lang of ["en","zh"]){
+    for(const data of [{agents:404},{agents:new Error("offline")},{servers:404},
+        {agents:[["bob.old/team","Bob"]]}, {servers:[["old.bob/tool","Bob"]]}]){
+      const h=home(data,lang);
+      await h.type("bob.old",true);
+      assert.equal(h.calls.length,2);
+      assert.ok(h.calls.every(([,init])=>!init));
+    }
+    let release;
+    const h=home({agents:new Promise(r=>release=r)},lang);
+    await h.type("Bob.Old");
+    assert.equal(h.calls.length,2);
+    await h.type("Bob.Old",true);
+    assert.equal(h.calls.length,2);
+    release([]);await tick();
+    assert.deepEqual(h.calls.slice(2),[checkRequest("Bob.Old",lang)]);
+  }
+});
+
 test("a short identifier still needs an explicit submission before checking",async()=>{
   const h=home();
   await h.type("x_");
@@ -396,7 +472,7 @@ test("public card paths keep their original spelling with canonical HTTPS hosts"
   for(const [url] of cards){
     const h=home({agent:{agent:null}});await h.type(url,true);
     if(new URL(url).pathname==="/"){
-      assert.deepEqual(h.calls.map(([u])=>u),["./mcp/api/index.json","./agents/api/suggest.json"],url);
+      assert.deepEqual(h.calls,[["./mcp/api/index.json",undefined],["./agents/api/suggest.json",undefined],checkRequest(url,"en")],url);
       continue
     }
     if(!/\.json\/*$/i.test(url))h.hsug.firstChild.children[1].emit("click");

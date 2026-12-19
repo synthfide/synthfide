@@ -3,7 +3,9 @@ import {readFileSync} from "node:fs";
 // Raw form input, expected Registry name and lookup method in lookup_small.json.
 export const knownQueries=[
   ...["npm install @alice/pg","npm i -g @alice/pg@latest","npm add @alice/pg -g",
-      "pnpm add @alice/pg","yarn add @alice/pg","yarn global add @alice/pg"]
+      "pnpm add @alice/pg","pnpm add -w @alice/pg","pnpm add @alice/pg -w","pnpm -w add @alice/pg",
+      "pnpm add --workspace-root @alice/pg","pnpm add @alice/pg --workspace-root","pnpm add --workspace @alice/pg",
+      "yarn add -W @alice/pg","yarn add @alice/pg","yarn global add @alice/pg"]
     .map(q=>[q,"io.github.alice/pg","npm package"]),
   ...["npm install -g fetch","npm -g i fetch","pnpm add --global fetch","yarn add -D fetch"]
     .map(q=>[q,"io.github.npmside/fetch","npm package"]),

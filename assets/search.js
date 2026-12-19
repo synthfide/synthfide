@@ -139,13 +139,46 @@
     })
   }
 
+  function toolAddress(v){
+    return /^(www\.)?github\.com\//i.test(v)?'https://'+v:v
+  }
+
+  // Only peel paired wrappers immediately around the address. A closing bracket
+  // balanced within the path belongs to the URL, as does any trailing comma.
+  var wrappers={'"':'"',"'":"'","\x60":"\x60","(":")","[":"]","{":"}"};
+  function unwrapAddress(v,start,address){
+    var i=start;
+    while(i&&wrappers[v[i-1]])i--;
+    for(;i<start;i++){
+      var open=v[i],close=wrappers[open];
+      if(!address.endsWith(close))break;
+      var inner=address.slice(0,-1);
+      if(open===close){
+        if(inner.includes(close))break
+      }else{
+        var depth=0;
+        for(var c of inner){
+          if(c===open)depth++;
+          if(c===close&&--depth<0)break
+        }
+        if(depth!==0)break
+      }
+      address=inner
+    }
+    return address
+  }
+
   function classify(v){
     if(sensitive(v))return {error:W.secret};
     if(/^synthfide:/i.test(v))return /^synthfide:[0-9a-f]{16}$/i.test(v)?{agent:v.toLowerCase()}:{error:W.invalid};
 
-    // Stop at the next scheme even when addresses share a single argument.
-    for(var match of v.matchAll(/https?:\/\/(?:(?!https?:\/\/)\S)*/ig)){
-      if(match[0]!==v&&privateAddress(match[0].replace(/[,"'\x60)\]]+$/,'')))return {error:W.secret}
+    // Scan starts independently so a second address in the same argument is checked too.
+    var starts=/https?:\/\/|(^|[\s=,;|("'\x60\[{]|\/\/)(?:[a-z0-9-]+\.)+[a-z0-9-]+\.?(?::\d*)?(?=[/?#\s,;|)"'\x60\]}]|$)/ig;
+    for(var match of v.matchAll(starts)){
+      var start=match.index+(match[1]||'').length, end=match.index+match[0].length;
+      var rest=/^(?:(?!https?:\/\/)\S)*/i.exec(v.slice(end))[0];
+      var embedded=v.slice(start,end)+rest;
+      if(embedded!==v&&privateAddress(toolAddress(unwrapAddress(v,start,embedded))))return {error:W.secret}
     }
     // A whole address may be an agent card. Keep the original text for tool lookups.
     var url=/^https?:\/\//i.test(v);
@@ -156,7 +189,7 @@
       return {word:v.toLowerCase()}
     }
     var card=cardPath.test(v);
-    var target=/^(www\.)?github\.com\//i.test(v)?'https://'+v:v;
+    var target=toolAddress(v);
     if(privateAddress(target))return {error:W.secret};
     if(/^(?:https?:\/\/)?(?:www\.)?github\.com(?:[:/?#]|$)/i.test(v))return {tool:target};
     var web=/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z0-9-]+\.?)(?::(\d*))?(\/[^\s?#\\]*)?$/i.exec(v);
@@ -304,7 +337,7 @@
       if(pending||listError)ul.appendChild(el('li','none',listError?W.incomplete:W.busy));
       else if(!all.length&&!missing){
         // The service can resolve identifiers absent from both suggestion lists.
-        if(submit&&!input.domain){send({value:v,kind:'tool'});return}
+        if(submit){send({value:v,kind:'tool'});return}
         var empty=message(W.none);
         noMatch(empty);
         if(window.SF_fbNoMatch&&/^[\w.-]+$/.test(v))window.SF_fbNoMatch(v,empty)

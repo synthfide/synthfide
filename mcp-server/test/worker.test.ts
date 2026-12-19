@@ -54,11 +54,12 @@ describe("lookup files from the Worker's own static assets", () => {
 describe("home form through POST /check", () => {
   const servers = Object.values(SMALL.find).flatMap((shard: any) =>
     Object.entries(shard.s).map(([name, facts]: [string, any]) => [name, facts[0]]));
-  it.each(knownQueries)("%s resolves to %s", async (target, name, matched_by) => {
+  const index = JSON.parse(readFileSync(new URL("api/index.json", FIX), "utf8"));
+  it.each([...knownQueries, ["bob.old", "io.github.bob/old", "PyPI package"]])("%s resolves to %s", async (target, name, matched_by) => {
     for (const lang of ["en", "zh"]) {
       let reply!: (data: unknown) => void;
       const check = new Promise(resolve => { reply = resolve; });
-      const page = home({ servers, check }, lang);
+      const page = home({ servers: target === "bob.old" ? index.servers : servers, check }, lang);
       await page.type(target, true);
       const posts = page.calls.filter(([url]: [string]) => url.endsWith("/check"));
       expect(posts).toHaveLength(1);
@@ -72,6 +73,30 @@ describe("home form through POST /check", () => {
       reply(data);
       await tick();
       expect(page.hv.textContent).toContain(name);
+      if (target === "bob.old") {
+        expect(data).toMatchObject({ registry_status: "deprecated", verdict_level: "stop" });
+        expect(page.hv.textContent).toContain(lang === "en" ? "Better not to install" : "不建议装");
+      }
+    }
+  });
+  it.each([
+    ["pnpm add -w fetch @alice/pg", ["io.github.npmside/fetch", "io.github.alice/pg"]],
+    ["pnpm add fetch @alice/pg --workspace-root", ["io.github.npmside/fetch", "io.github.alice/pg"]],
+    ["npm install one two three four fetch five", ["io.github.npmside/fetch"]],
+    ["npm install one two three four five fetch", ["io.github.npmside/fetch"]],
+    ["npm install fetch one two three four @alice/pg", ["io.github.npmside/fetch", "io.github.alice/pg"]],
+    ["pip3 install one two three four five bob-old", ["io.github.bob/old"]],
+  ])("%s keeps all matching packages as choices", async (target, names) => {
+    for (const lang of ["en", "zh"]) {
+      const page = home({}, lang);
+      await page.type(target, true);
+      expect(page.calls).toHaveLength(1);
+      const [url, init] = page.calls[0];
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(init.body)).toEqual({ target, lang, intent: "verify" });
+      const data = await (await handle(new Request(url, init))).json();
+      expect(data.status).toBe("ambiguous");
+      expect(data.candidates.map((c: {name: string}) => c.name)).toEqual(names);
     }
   });
   it.each([

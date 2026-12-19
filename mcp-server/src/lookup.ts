@@ -142,26 +142,43 @@ function shellWords(line: string) {
   return { words, complete: !quote };
 }
 
-const GLOBAL = new Set(["-g", "--global"]);
-const ADD_FLAGS = new Set([...GLOBAL, "-D", "--save-dev", "--dev", "-S", "--save", "-E", "--save-exact", "--exact"]);
-const ADD_VALUES = new Set(["--registry", "--cache", "--userconfig", "--prefix", "-w", "--workspace"]);
-const PIP_FLAGS = new Set(["-U", "--upgrade", "--user", "--no-deps", "-q", "--quiet", "-v", "--verbose"]);
-const PIP_VALUES = new Set(["-i", "--index-url", "--extra-index-url", "-f", "--find-links", "-r", "--requirement",
-  "-c", "--constraint", "-t", "--target", "--prefix", "--root", "--proxy", "--trusted-host", "--cache-dir"]);
+const GLOBAL = ["-g", "--global"];
+const PNPM_ROOT = ["-w", "--workspace-root"];
+const INSTALL_OPTIONS = {
+  npm: {
+    flags: new Set([...GLOBAL, "-D", "--save-dev", "-S", "--save", "-E", "--save-exact", "--workspaces"]),
+    values: new Set(["--registry", "--cache", "--userconfig", "--prefix", "-w", "--workspace"]),
+  },
+  pnpm: {
+    flags: new Set([...GLOBAL, ...PNPM_ROOT, "--workspace", "-D", "--save-dev", "-E", "--save-exact"]),
+    values: new Set(["--registry", "--cache", "--userconfig", "--prefix", "--filter", "-C", "--dir"]),
+  },
+  yarn: {
+    flags: new Set(["-D", "--dev", "-E", "--exact", "-W", "--ignore-workspace-root-check"]),
+    values: new Set(["--registry", "--cache-folder", "--cwd", "--prefix"]),
+  },
+  pip: {
+    flags: new Set(["-U", "--upgrade", "--user", "--no-deps", "-q", "--quiet", "-v", "--verbose"]),
+    values: new Set(["-i", "--index-url", "--extra-index-url", "-f", "--find-links", "-r", "--requirement",
+      "-c", "--constraint", "-t", "--target", "--prefix", "--root", "--proxy", "--trusted-host", "--cache-dir"]),
+  },
+};
 
 // Installers can take several packages, with flags before or after them. Count all
 // operands before normalization so even an unrecognized second target prevents an exact match.
 function installArgs(cmd: string, tok: string[]) {
-  const pip = cmd === "pip" || cmd === "pip3";
+  if (cmd === "pip3") cmd = "pip";
+  if (cmd !== "npm" && cmd !== "pnpm" && cmd !== "yarn" && cmd !== "pip") return;
+  const { flags, values } = INSTALL_OPTIONS[cmd];
+  const pip = cmd === "pip";
   let i = 1;
-  if ((cmd === "npm" || cmd === "pnpm") && GLOBAL.has(tok[i])) i++;
+  if (cmd === "npm" || cmd === "pnpm") {
+    while (GLOBAL.includes(tok[i]) || (cmd === "pnpm" && PNPM_ROOT.includes(tok[i]))) i++;
+  }
   if (cmd === "yarn" && tok[i] === "global") i++;
   const action = tok[i++];
-  const npm = cmd === "npm" && ["install", "i", "add"].includes(action);
-  const add = (cmd === "pnpm" || cmd === "yarn") && action === "add";
-  if (!npm && !add && !(pip && action === "install")) return;
+  if (cmd === "npm" ? !["install", "i", "add"].includes(action) : action !== (pip ? "install" : "add")) return;
 
-  const flags = pip ? PIP_FLAGS : ADD_FLAGS, values = pip ? PIP_VALUES : ADD_VALUES;
   const packages: string[] = [];
   let options = true, unsure = false;
   for (; i < tok.length; i++) {
@@ -202,8 +219,7 @@ export function parseTarget(input: string): Target {
   const install = installArgs(cmd, tok);
   if (install) {
     const { pip, packages, unsure } = install;
-    // Bound parallel shard reads for a pasted list. The response offers up to five candidates.
-    group(packages.slice(0, 5).map(pkg => pip ? ["pypi", pkg, "PyPI package"] : ["npm", pkg, "npm package"]), unsure || !plain);
+    group(packages.map(pkg => pip ? ["pypi", pkg, "PyPI package"] : ["npm", pkg, "npm package"]), unsure || !plain);
   } else if (["npx", "bunx", "pnpx"].includes(cmd) || (cmd === "pnpm" && tok[1] === "dlx") || (cmd === "npm" && ["exec", "x"].includes(tok[1]))) {
     const { value, at, opts, unsure } = positional(tok, ["npx", "bunx", "pnpx"].includes(cmd) ? 1 : 2, NPX_VAL, NPX_SURE);
     const pkg = opts.get("--package") ?? opts.get("-p");
