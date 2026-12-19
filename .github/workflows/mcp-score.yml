@@ -437,8 +437,11 @@ jobs:
             date -u +%FT%TZ > tools-enabled
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add tools-enabled && git commit -qm "Tool list state kept from now on"
+            git add -f -- tools-enabled
+            git commit -qm "Tool list state kept from now on"
             for i in 1 2 3 4; do git push -q origin mcp-data && break; [ "$i" -lt 4 ] || exit 1; sleep $((i * 10)); git pull -q --rebase origin mcp-data; done
+            git fetch -q origin mcp-data
+            git cat-file -e FETCH_HEAD:tools-enabled  # nothing is read until the mark is on the branch
           fi
       - name: Read the tool lists remote servers give anyone who asks (no tool is called)
         id: tread

@@ -210,12 +210,11 @@ class _Whole(http.client.HTTPResponse):
         line = self.fp.readline(http.client._MAXLINE + 1)
         if len(line) > http.client._MAXLINE or not line.endswith(b"\n"):
             raise http.client.IncompleteRead(b"")
-        i = line.find(b";")
-        try:
-            return int((line[:i] if i >= 0 else line).strip(), 16)
-        except ValueError:
+        size = line.rstrip(b"\r\n").split(b";", 1)[0].strip(b" \t")
+        if not re.fullmatch(rb"[0-9a-fA-F]+", size):  # hex digits only: no sign, no 0x, nothing int() would also take
             self._close_conn()
-            raise
+            raise http.client.IncompleteRead(b"")
+        return int(size, 16)
 
     def _read_and_discard_trailer(self):
         while True:
@@ -336,6 +335,14 @@ def post(url, headers, body, method="POST", deadline=None, connect=_connect):
 
 
 # ------------------------------------------------------------------ the protocol
+class Wait:
+    """A host's request to wait, as its Retry-After header said it (or None); read() turns it into a time by the run's
+    own clock."""
+
+    def __init__(self, header):
+        self.header = header
+
+
 class Stop(Exception):
     """A reading ends here with this status (busy, auth, refused, private, unreadable, incomplete, budget, late)."""
 
@@ -383,7 +390,7 @@ def _refuse(a):
     if a is None:
         raise Stop("unreadable")
     if a.status == 429:
-        raise Stop("busy", retry_until(a.headers.get("retry-after")))
+        raise Stop("busy", Wait(a.headers.get("retry-after")))
     if a.status == 401:
         raise Stop("auth")
     if a.status == 403:
@@ -448,6 +455,8 @@ def _list(send, era, first=None, start=2, deadline=None):
         again = compact(_list_once(send, era, ids)[0], era, deadline)
         if again is None or fingerprint(again) != fingerprint(checked):
             raise Stop("incomplete")
+    if deadline is not None and time.time() > deadline:
+        raise Stop("late")  # a list whose checks ended after the address's time does not count
     return tools, checked
 
 
@@ -456,13 +465,14 @@ def _meta():
             "io.modelcontextprotocol/clientCapabilities": {}}
 
 
-def read(url, send=post, limit=None, budget=None, clock=None, end_by=None):
+def read(url, send=post, limit=None, budget=None, clock=None, end_by=None, now=time.time):
     """{"era": "modern"|"legacy", "tools": [...], "at": UTC time the list was complete, "busy"?, "until"?} or
     {"status": ..., "busy"?, "until"?: UTC time}. busy: the host asked us to wait until `until` (a list or another
     status may come with it). at is taken from clock() (now_ts) the moment the list passed its checks, before any
     request that ends a session. Every request goes through one
     gate: it must start before the address's own deadline and, when given, take one unit from budget() (False: the
-    requests this run allows for the host or the owner domain are used up)."""
+    requests this run allows for the host or the owner domain are used up). now: the run's own clock in seconds, from
+    which a wait the host asks for is counted."""
     end = min(time.time() + (limit or ADDRESS_S), end_by or float("inf"))  # end_by: the run's own end (its UTC midnight)
 
     def gate(u, h, b, method="POST"):
@@ -481,7 +491,10 @@ def read(url, send=post, limit=None, budget=None, clock=None, end_by=None):
     except Stop as s:
         got = {"status": "unreadable" if s.status == "late" else s.status}
         if s.status == "busy" or s.busy:
-            got.update(busy=True, until=s.until or retry_until(None))
+            got.update(busy=True, until=s.until)
+    if got.get("busy"):
+        w = got.get("until")
+        got["until"] = retry_until(w.header if isinstance(w, Wait) else None, now())
     return got
 
 
@@ -550,12 +563,12 @@ def _legacy(url, send, version, clock=now_ts, end=None, again=True):
         return r
 
     def end_session():
-        """End the session we were given; the UTC time to wait until when the host answers 429, else None."""
+        """End the session we were given; the host's Wait when it answers 429, else None."""
         try:
             d = send(url, h, b"", "DELETE")
         except Stop:
             return None
-        return retry_until(d.headers.get("retry-after")) if d is not None and d.status == 429 else None
+        return Wait(d.headers.get("retry-after")) if d is not None and d.status == 429 else None
 
     try:  # from here on a session may be open: whatever happens, it is ended (see below)
         info = res.get("serverInfo")
@@ -675,9 +688,10 @@ def compact(tools, era="legacy", deadline=None):
             out.append(rec)
         if len({tuple(ident(r)) for r in out}) != len(out):
             return None
+        out.sort(key=ident)
         if deadline is not None and time.time() > deadline:
             raise Stop("late")
-        return sorted(out, key=ident)
+        return out
     except (UnicodeError, ValueError, RecursionError, TypeError):
         return None  # a lone surrogate or a schema nested beyond reason: no reading
 
@@ -708,6 +722,7 @@ def changes(old, new):
 
 
 HIDE = ("auth", "refused", "private")  # answers after which no list is shown until a public list is read again
+STATUSES = HIDE + ("busy", "unreadable", "incomplete")  # what merge() writes after a read that gave no list
 FORMAT = 2  # state format
 STOP_EARLY = 600  # no address starts in the last ten minutes of the UTC day
 
@@ -770,10 +785,12 @@ def _entry_ok(e, written):
         return False
     if "tried_at" in e and not (isinstance(e["tried_at"], str) and _is_ts(e["tried_at"] + "T00:00:00Z")):
         return False
-    if "status" in e and not isinstance(e["status"], str):
+    if "status" in e and e["status"] not in STATUSES:
         return False
+    if e.get("status") in HIDE and "hidden" not in e:
+        return False  # a list hidden for this reason stays hidden until a public list is read
     h = e.get("hidden")
-    if h is not None and not (isinstance(h, dict) and set(h) == {"why", "at"} and h["why"] in HIDE + ("unfinished",) and _is_ts(h["at"]) and h["at"] <= written):
+    if "hidden" in e and not (isinstance(h, dict) and set(h) == {"why", "at"} and h["why"] in HIDE + ("unfinished",) and _is_ts(h["at"]) and h["at"] <= written):
         return False
     listed = ("tools", "fp", "at", "era", "versions", "seen")
     if any(k in e for k in listed):
@@ -820,8 +837,9 @@ def check_state(doc, now=None):
     if not all(isinstance(h, str) and _is_ts(t) for h, t in doc["hosts"].items()):
         raise BadState("a host wait of the wrong shape")
     o = doc.get("open")
-    if o is not None and not (isinstance(o, dict) and set(o) == {"run", "at", "pending"} and isinstance(o["run"], str) and _is_ts(o["at"])
-                              and isinstance(o["pending"], list) and all(isinstance(k, str) for k in o["pending"])):
+    if "open" in doc and not (isinstance(o, dict) and set(o) == {"run", "at", "pending", "hosts"} and isinstance(o["run"], str)
+                              and _is_ts(o["at"]) and o["at"] <= w and all(isinstance(o[x], list) and all(isinstance(k, str) for k in o[x])
+                                                                          for x in ("pending", "hosts"))):
         raise BadState("an open run of the wrong shape")
     return doc
 
@@ -851,24 +869,34 @@ def save_state(path, doc):
 
 
 def recorded(latest):
-    """{address key: the newest change time every history record of it has passed} from the history's latest snapshot;
-    "" while any record of the address has no list yet."""
+    """{(entry name, address key): time of the newest list its history record holds} from the history's latest
+    snapshot. An entry with no record of the address, or a record without a list, has recorded nothing of it."""
     out = {}
-    for rec in (latest or {}).values() if isinstance(latest, dict) else []:
+    for n, rec in latest.items() if isinstance(latest, dict) else []:
         bef = rec.get("before") if isinstance(rec, dict) else None
         for via, b in bef.items() if isinstance(bef, dict) else []:
-            if via.startswith("remote:") and isinstance(b, dict):
-                k, t = via[len("remote:"):], str(b.get("tools_at") or "") if "tools" in b else ""
-                out[k] = min(out.get(k, t), t)
+            if via.startswith("remote:") and isinstance(b, dict) and "tools" in b and isinstance(b.get("tools_at"), str):
+                out[(n, via[len("remote:"):])] = b["tools_at"]
     return out
+
+
+def _recorded_by_all(c, k, seen):
+    """Whether every entry the change can be recorded for (it listed the address at both reads; ledger_record) has a
+    history record of the address at or after the change."""
+    names = set(c.get("versions_from") or {}) & set(c.get("versions_to") or {})
+    return all(seen.get((n, k), "") >= c["to_at"] for n in names)
+
+
+RECOVER_WAIT = 7 * 86400  # a host an unfinished run was reading, whose own request to wait (if any) is lost
 
 
 def begin(registry, path, run, latest=None, first=False, clock=time.time):
     """Open the run `run` on the state in path, before anything is read: an earlier run left open (it never closed: its
-    end was lost) hides every address it was to read until a public list is read again, and keeps their hosts waiting a
-    day; changes the history has recorded are let go; the addresses due now are written down as pending. The state is
-    then saved, to be kept (on its branch) before the reading starts. A missing state starts empty only on the first
-    run (first): once there has been a state, a missing one is a lost one."""
+    end was lost) hides every address it was to read until a public list is read again, and keeps the hosts it was to
+    read waiting RECOVER_WAIT; a change is let go once every entry it can be recorded for has recorded it (the newest
+    stays, for the page); the addresses due now are written down as pending, with their hosts. The state is then
+    saved, to be kept (on its branch) before the reading starts. A missing state starts empty only on the first run
+    (first): once there has been a state, a missing one is a lost one."""
     now = now_ts(clock())
     try:
         doc = load_state(path, now)
@@ -882,19 +910,19 @@ def begin(registry, path, run, latest=None, first=False, clock=time.time):
         for k in o["pending"]:
             if isinstance(doc["servers"].get(k), dict):
                 doc["servers"][k]["hidden"] = {"why": "unfinished", "at": now}
-            if k in tg:
-                h = tg[k]["host"]
-                doc["hosts"][h] = max(doc["hosts"].get(h, ""), now_ts(clock() + 86400))
+        for h in o["hosts"]:  # as the run wrote them down: an address that moved since keeps its host's wait
+            doc["hosts"][h] = max(doc["hosts"].get(h, ""), now_ts(clock() + RECOVER_WAIT))
     seen = recorded(latest)
     for k, e in doc["servers"].items():
-        if e.get("changes") and seen.get(k):
-            e["changes"] = [c for c in e["changes"] if c["to_at"] > seen[k]]
-            if not e["changes"]:
-                del e["changes"]
+        ch = e.get("changes") or []
+        keep = [c for i, c in enumerate(ch) if i == len(ch) - 1 or not _recorded_by_all(c, k, seen)]
+        if len(keep) < len(ch):
+            e["changes"] = keep
     servers = {k: v for k, v in doc["servers"].items() if k in tg}
     hosts = {h: t for h, t in doc["hosts"].items() if t > now}
     pending = due(tg, servers, now[:10], hosts, now)
-    out = {"v": FORMAT, "checked_at": now, "servers": servers, "hosts": hosts, "open": {"run": run, "at": now, "pending": pending}}
+    out = {"v": FORMAT, "checked_at": now, "servers": servers, "hosts": hosts,
+           "open": {"run": run, "at": now, "pending": pending, "hosts": sorted({tg[k]["host"] for k in pending})}}
     save_state(path, out)
     return {"addresses": len(tg), "due": len(pending), "recovered": bool(o and o["run"] != run)}
 
@@ -966,13 +994,14 @@ def refresh(registry, path, run, budget_s=2400, workers=64, send=post, pause=1.0
             host = tg[k]["host"]
             try:
                 got = read(tg[k]["url"], send, budget=budget_of(host, tg[k]["domain"]), clock=stamp,
-                           end_by=time.time() + max(0.0, end_of_day - clock()))
+                           end_by=time.time() + max(0.0, end_of_day - clock()), now=clock)
             except Exception as ex:  # one address never stops the run
                 print(f"tool list: {type(ex).__name__}", file=sys.stderr)
                 continue
             if got.get("busy"):  # recorded first: nothing after it can lose the host's request to wait
                 with lock:
                     hosts[host] = max(hosts.get(host, ""), got.get("until") or retry_until(None, clock()))
+                    save()  # at once: a run killed from here on still leaves the wait in the state it keeps
             if got.get("status") != "budget":  # out of requests for this run (or past its stop): the address keeps its turn
                 try:
                     with lock:
