@@ -35,6 +35,22 @@ test("Claude Code marketplace and plugin point at the live server, same version 
   assert.ok(existsSync(new URL("../plugins/synthfide/.claude-plugin/icon.png", import.meta.url)));
 });
 
+test("Cursor (Grok Build) marketplace and plugin match the Claude Code plugin", () => {
+  const mk = json(".cursor-plugin/marketplace.json"), cur = json("plugins/synthfide/.cursor-plugin/plugin.json");
+  const claude = json("plugins/synthfide/.claude-plugin/plugin.json");
+  assert.deepEqual(mk.plugins.map((p) => [p.name, p.source]), [[cur.name, "plugins/synthfide"]]);
+  for (const k of ["name", "version", "description", "homepage", "repository", "license"]) assert.equal(cur[k], claude[k], k);
+  assert.ok(existsSync(new URL(`../plugins/synthfide/${cur.logo}`, import.meta.url)));
+  assert.deepEqual(json("plugins/synthfide/mcp.json"), { mcpServers: { synthfide: { url: remote } } });
+});
+
+test("the plugin folder has the README a directory listing shows", () => {
+  const md = read("plugins/synthfide/README.md").replace(/```.*?```/gs, "");
+  assert.ok(md.split(/\s+/).filter((w) => /[A-Za-z]/.test(w)).length >= 40);
+  assert.match(md, /## 中文|（中文）/);
+  assert.ok(md.includes(remote) && md.includes("https://synthfide.com/privacy/"));
+});
+
 test("Gemini CLI extension sits at the repository root and points at the live server", () => {
   const g = json("gemini-extension.json");
   assert.equal(g.name, "synthfide");
