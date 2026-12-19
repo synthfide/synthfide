@@ -336,3 +336,10 @@ aside .sharebtn{color:var(--ink)}
 .card.install .cmd{display:flex;gap:8px;align-items:flex-start;margin:6px 0 10px}.card.install .cmd code{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12.5px;background:#F1F5FB;border-radius:8px;padding:8px 10px}
 .card.install .also{margin-top:14px;padding-top:12px;border-top:1px solid #EEF2F8}.card.install .also .btn{margin-top:6px}
 .card.install [hidden]{display:none}
+.install .box,.addai .box{margin:8px 0 12px;border:1px solid #E3EAF5;border-radius:12px;background:#fff;overflow:hidden}
+.install .box .bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px 6px 12px;border-bottom:1px solid #EEF2F8;font-size:12.5px;color:#5B6B84}
+.install .box pre{margin:0;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px;max-height:260px;overflow:auto}
+.install .picks{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.install .pick{border:1px solid #D6E0EF;background:#fff;border-radius:999px;padding:6px 12px;font:inherit;font-size:14px;cursor:pointer}
+.install .pick[aria-expanded=true]{border-color:#2563EB;background:#2563EB;color:#fff}
+.install .pane{margin-top:10px;padding:12px 14px;border:1px solid #E3EAF5;border-radius:12px;background:#F8FAFE}.js .install .pane{display:none}.js .install .pane.on{display:block}
+.install .pane .pt{margin:0 0 6px}.install ol{padding-left:20px;margin:6px 0}.install ol li{margin:4px 0}.install .nohint{font-size:13.5px}

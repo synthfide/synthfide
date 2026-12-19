@@ -26,7 +26,7 @@ import fixes as FX
 import improved as IM
 
 SITE = "https://synthfide.com"
-SELF_NAME = "io.github.synthfide/synthfide-mcp"  # our own server: its install card skips "add Synthfide too"
+SELF_NAME = INS.SELF_REGISTRY_NAME  # our own server: its install card skips "add Synthfide too"
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ISSUES = "https://github.com/synthfide/synthfide/issues/new"
 
@@ -40,7 +40,8 @@ from tools_nav import NAV  # noqa: E402  the same top bar as the home page
 
 
 def main_nav(root):
-    return "".join(f'<a href="{u if u.startswith("http") else root + u}">{T(en, zh)}</a>' for u, en, zh in NAV)
+    # the home link opens the Chinese home page when the page is shown in Chinese (mcp.js)
+    return "".join(f'<a href="{u if u.startswith("http") else root + u}"{f""" data-home="{root}" """.rstrip() if not u else ""}>{T(en, zh)}</a>' for u, en, zh in NAV)
 
 
 _REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
@@ -426,7 +427,7 @@ def use_page(root):
 <li>{T("Paste it into a chat with your AI assistant and send it.", "粘贴到 AI 助手的对话框，发出去。")}</li>
 <li>{T("When it is about to install something, the text reminds it to check the score first and tell you. If it says it cannot check, it most likely has no internet access.", "之后它要装东西时，这段话会提醒它先查分数、告诉你结果。如果它说查不了，通常是它不能上网。")}</li>
 </ol>
-{INS.card_html(INS.SELF_INSTALL, T, escape, is_self=True, title=T("Use Cursor, VS Code or Claude? Add Synthfide in one click", "用 Cursor、VS Code 或 Claude？一键装上 Synthfide"))}
+{INS.card_html(INS.SELF_INSTALL, T, escape, is_self=True, title=T("Add Synthfide to your AI", "把 Synthfide 装进你的 AI"))}
 <p class="muted">{T("Building your own tools? ", "自己做开发？")}<a href="https://github.com/synthfide/synthfide#readme" rel="noopener">{T("API and MCP server details ›", "接口和 MCP 服务器说明 ›")}</a></p>
 </section>'''
     return page("Let your AI check first · Synthfide", "Send one text to your AI assistant and it checks the score before it installs a tool or connects to another agent.", body, root, SITE + "/mcp/use/")

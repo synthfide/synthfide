@@ -7,7 +7,7 @@ big = open(os.path.join(HERE,'parts/big.svg')).read()
 foot = open(os.path.join(HERE,'parts/foot.svg')).read()
 sys.path.insert(0, os.path.join(HERE, '..', 'mcp-score'))
 from tools_nav import TOOLS, NAV  # every tool page, linked from every footer; the top bar
-from install import SELF_LINKS, more_steps, WB_STEP, QW_STEP  # the same links and steps as the server pages
+from install import SELF_INSTALL, card_html, INSTALL_JS  # the same card and script as the server pages
 
 
 def tools(lang, r):
@@ -163,40 +163,20 @@ def home_js(t, r):
     words = dict(t['v'], enter=t['sgh'], none=t['snone'])
     return (HOME_JS.replace('__ROOT__', json.dumps(r)).replace('__LANG__', json.dumps('zh' if t['lang'].startswith('zh') else 'en'))
             .replace('__WORDS__', json.dumps(words, ensure_ascii=False)))
-ADD = {
- 'en': dict(h='Let your AI check MCP servers before installing them', add='Add to', claude='Add to Claude',
-  note='Adds Synthfide to your app. Cursor and VS Code show what will be added and ask you to confirm. Free, no sign-up.',
-  app='Claude app or claude.ai: open Connectors, choose “Add custom connector” and paste this address.', open='Open Claude connectors',
-  code='Claude Code: paste this into your terminal.', addr='Address', more='More apps: ChatGPT, Grok, WorkBuddy, Qwen, Kimi', wb='WorkBuddy (desktop app): open “Experts · Skills · Connectors”, choose “Custom connector”, then “Add MCP”, paste this in place of what is there, save and tap “Trust”.', qw='Qwen Code: paste this into your terminal.'),
- 'zh': dict(h='让你的 AI 装 MCP 服务器前，先查一查', add='装进', claude='装进 Claude',
-  note='把 Synthfide 装进你的应用。Cursor 和 VS Code 会先显示要添加的内容，由你确认。免费，不用注册。',
-  app='Claude 桌面版或网页版：打开“连接器”，选“添加自定义连接器”，粘贴这个地址。', open='打开 Claude 连接器',
-  code='Claude Code：把这一行粘贴到终端运行。', addr='地址', more='更多应用：ChatGPT、Grok、WorkBuddy、通义千问、Kimi', wb='WorkBuddy（电脑版）：打开“专家 · 技能 · 连接器”，点“自定义连接器”，再点“添加 MCP”，用下面这段替换编辑框里的内容，保存后点“信任”。', qw='Qwen Code（通义千问）：把这一行粘贴到终端运行。'),
-}
+ADD = {'en': dict(h='Let your AI check MCP servers before installing them'), 'zh': dict(h='让你的 AI 装 MCP 服务器前，先查一查')}
 
 
 def addai(t):
-    """One click puts Synthfide into Cursor, VS Code or Claude, so the AI checks before it installs anything."""
-    a = ADD['en' if t['lang'] == 'en' else 'zh']
-    esc = html.escape
-    return (f'<div class="addai" id="add"><p class="ah">{a["h"]}</p><div class="apps">'
-            f'<a class="btn p" href="{esc(SELF_LINKS["cursor"])}">{a["add"]} Cursor</a><a class="btn p" href="{esc(SELF_LINKS["vscode"])}">{a["add"]} VS Code</a></div>'
-            f'<details><summary>{a["claude"]}</summary><p>{a["app"]}</p>'
-            f'<div class="prompt"><div class="bar"><b>{a["addr"]}</b><button class="copy" type="button" aria-controls="add-url" data-done="{t["copied"]}">{t["copy"]}</button></div><blockquote id="add-url">{esc(SELF_LINKS["connector"])}</blockquote></div>'
-            f'<p><a href="https://claude.ai/customize/connectors" rel="noopener" target="_blank">{a["open"]} ↗</a></p><p>{a["code"]}</p>'
-            f'<div class="prompt"><div class="bar"><b>Claude Code</b><button class="copy" type="button" aria-controls="add-cc" data-done="{t["copied"]}">{t["copy"]}</button></div><blockquote id="add-cc">{esc(SELF_LINKS["claude_code"])}</blockquote></div></details>'
-            f'<details><summary>{a["more"]}</summary>'
-            f'<div class="prompt"><div class="bar"><b>{a["addr"]}</b><button class="copy" type="button" aria-controls="add-url2" data-done="{t["copied"]}">{t["copy"]}</button></div><blockquote id="add-url2">{esc(SELF_LINKS["connector"])}</blockquote></div><ul>'
-            + ''.join(f'<li>{f"""<a href="{u}" rel="noopener" target="_blank">{n} ↗</a>""" if u else f"<b>{n}</b>"}{(": " + e) if t["lang"] == "en" else ("：" + z)}</li>' for n, u, e, z in more_steps(SELF_LINKS, True))
-            + f'</ul><p>{WB_STEP[0] if t["lang"] == "en" else WB_STEP[1]}</p><div class="prompt"><div class="bar"><b>WorkBuddy</b><button class="copy" type="button" aria-controls="add-wb" data-done="{t["copied"]}">{t["copy"]}</button></div><blockquote id="add-wb">{esc(SELF_LINKS["workbuddy"])}</blockquote></div>'
-            + f'<p>{QW_STEP[0] if t["lang"] == "en" else QW_STEP[1]}</p><div class="prompt"><div class="bar"><b>Qwen Code</b><button class="copy" type="button" aria-controls="add-qw" data-done="{t["copied"]}">{t["copy"]}</button></div><blockquote id="add-qw">{esc(SELF_LINKS["qwen_code"])}</blockquote></div></details>'
-            f'<p class="anote">{a["note"]}</p></div>')
+    """The same install card as /mcp/use/, in the page's one language: the text for one's AI, then one app at a time."""
+    en = t['lang'] == 'en'
+    return card_html(SELF_INSTALL, lambda e, z: e if en else z, html.escape, is_self=True, title=ADD['en' if en else 'zh']['h'],
+                     lang='en' if en else 'zh', cls='addai install', id_='add')
 
 
 def page(k):
     t = T[k]; r = t['root']
     en = k == 'en'
-    nav = ''.join(f'<a href="{h if h.startswith("http") else r + h}">{n}</a>' for h, n in t['nav'])
+    nav = ''.join(f'<a href="{h if h.startswith("http") else (r + h if h else "./")}">{n}</a>' for h, n in t['nav'])  # "Home": this page
     cards = ''.join(f'<div class="card"><div class="ic"><svg viewBox="0 0 24 24">{ICONS[i]}</svg></div><h3>{a}</h3><p>{b}</p></div>' for i, (a, b) in enumerate(t['cards']))
     mc = ''.join(f'<div class="card"><h3>{a}</h3><p>{b}</p><a class="btn {"p" if i==0 else "s"}" href="{u if u.startswith("http") else r + u}">{l}</a></div>' for i, (a, b, u, l) in enumerate(t['m_cards']))
     langsw = (f'<a href="./" hreflang="en" lang="en" aria-current="true">EN</a><a href="./zh/" hreflang="zh-CN" lang="zh-CN">中文</a>' if en
@@ -253,6 +233,7 @@ def page(k):
 <footer>{foot}<div>{tools(t['lang'], r)}© 2026 Synthfide · {t['foot']} · <a href="https://github.com/synthfide/synthfide">GitHub</a> · <a href="https://x.com/synthfide">X (@synthfide)</a> · <button type="button" class="fblink" data-fb-open>{t['fb']}</button></div></footer>
 </div>
 <script>
+{INSTALL_JS}
 document.querySelectorAll('.lang a[hreflang]').forEach(function(a){{a.addEventListener('click',function(){{try{{localStorage.setItem('sf-lang',a.getAttribute('hreflang'))}}catch(e){{}}}})}});
 (function(){{var b=document.querySelector('header .menu');if(!b)return;var h=b.closest('header');b.addEventListener('click',function(){{b.setAttribute('aria-expanded',h.classList.toggle('open'))}});
 document.addEventListener('keydown',function(e){{if(e.key==='Escape'&&h.classList.contains('open')){{h.classList.remove('open');b.setAttribute('aria-expanded','false');b.focus()}}}})}})();
