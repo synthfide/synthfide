@@ -191,3 +191,7 @@ footer .tools{margin:0 0 10px;line-height:1.9}footer .tools a{color:var(--b1);te
 .hl{max-width:15ch}.hl em{white-space:normal}
 :lang(zh) .hl{font-size:clamp(32px,5.6vw,68px)}:lang(zh) .hl em{white-space:nowrap}
 @media(max-width:380px){:lang(zh) .hl em{white-space:normal}}
+
+/* home: add Synthfide to an AI app in one click */
+.addai{margin-top:22px;padding:16px 18px;border:1px solid #E3EAF5;border-radius:16px;background:rgba(255,255,255,.7)}.addai .ah{margin:0 0 10px;font-weight:600}
+.addai .apps{display:flex;flex-wrap:wrap;gap:8px}.addai details{margin-top:10px}.addai summary{cursor:pointer;font-weight:600;color:#2563EB}.addai blockquote{overflow-wrap:anywhere}.addai .anote{margin:10px 0 0;font-size:13px;color:#5B6B84}

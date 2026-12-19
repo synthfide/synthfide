@@ -1,0 +1,202 @@
+"""One-click install links for a server page, built only from the server's own official Registry entry.
+
+For one way to install (a network address first, then an npm package, then a PyPI package) it gives:
+  cursor  - a Cursor install link (cursor://anysphere.cursor-deeplink/mcp/install?name=...&config=<base64 JSON>)
+  vscode  - a VS Code install link (vscode:mcp/install?<URL-encoded JSON>); keys are asked for in VS Code, hidden
+  claude  - a Claude Code command to copy, and for a network address the address to add as a Claude connector
+Every link opens the app's own confirmation first; nothing installs without the person's click there.
+
+A way is offered only when everything it needs is in the entry and every part passes a strict pattern: no arguments,
+no address templates, no setting that is required but not a key. Anything else gets no button (the page keeps the
+server's own instructions). Synthfide's own server is offered the same way, from SELF below.
+"""
+import base64
+import json
+import re
+import urllib.parse
+
+NPM = re.compile(r"^(@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]{0,213}$")
+PYPI = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9._-]{0,98}[A-Za-z0-9])?$")
+VERSION = re.compile(r"^[0-9][0-9A-Za-z.+_-]{0,63}$")  # one exact version, never a range or a tag word like "latest"
+KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_.\-]{0,63}$")
+# a plain https address: no spaces, quotes, braces (address templates), backslashes, backticks, $ or ;
+URL = re.compile(r"^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~!*+,=:@%/&?-]*)?$")
+TRANSPORT = {"streamable-http": "http", "sse": "sse"}
+
+SELF_URL = "https://mcp.synthfide.com/mcp"
+SELF = {"name": "synthfide", "kind": "remote", "transport": "http", "url": SELF_URL, "keys": []}
+
+
+def _list(x):
+    return x if isinstance(x, list) else []
+
+
+def _keys(decls):
+    """The names of required secret keys, or None when anything else is required (or unreadable)."""
+    out = []
+    if decls is None:
+        return out
+    if not isinstance(decls, list):
+        return None
+    for d in decls:
+        if not isinstance(d, dict) or not isinstance(d.get("name"), str) or not KEY.fullmatch(d["name"]):
+            return None
+        if d.get("isRequired") is not True:
+            continue  # optional: left out, the server works without it
+        if d.get("isSecret") is True and "value" not in d and "default" not in d:
+            out.append(d["name"])
+        else:
+            return None  # a required setting with a fixed or suggested value: follow the server's own instructions
+    return sorted(set(out))
+
+
+def slug(name):
+    """A short, safe name for the config entry: com.stripe/mcp -> stripe, io.github.github/github-mcp-server -> github-mcp-server."""
+    ns, _, last = name.rpartition("/")
+    p = ns.split(".")
+    brand = p[2] if ns.startswith("io.github.") and len(p) > 2 else (p[1] if len(p) > 1 else p[0])
+    s = brand if re.fullmatch(r"(mcp|server|mcp-server)", last, re.I) and brand else last
+    s = re.sub(r"[^a-z0-9-]+", "-", s.lower()).strip("-")[:40]
+    return s or "mcp-server"
+
+
+def _remote(r):
+    if not isinstance(r, dict) or r.get("type") not in TRANSPORT or not isinstance(r.get("url"), str):
+        return None
+    if not URL.fullmatch(r["url"]) or r.get("variables"):
+        return None
+    keys = _keys(r.get("headers"))
+    if keys is None:
+        return None
+    return {"kind": "remote", "transport": TRANSPORT[r["type"]], "url": r["url"], "keys": keys}
+
+
+def _package(p):
+    if not isinstance(p, dict) or p.get("runtimeArguments") or p.get("packageArguments") or p.get("runtimeHint") not in (None, "npx", "uvx"):
+        return None
+    t = p.get("transport")
+    if not isinstance(t, dict) or t.get("type") != "stdio":
+        return None
+    rt, ident, ver = p.get("registryType"), p.get("identifier"), p.get("version")
+    if not isinstance(ident, str) or not isinstance(ver, str) or not VERSION.fullmatch(ver):
+        return None
+    if rt == "npm" and NPM.fullmatch(ident):
+        cmd, args = "npx", ["-y", f"{ident}@{ver}"]
+    elif rt == "pypi" and PYPI.fullmatch(ident):
+        cmd, args = "uvx", [f"{ident}=={ver}"]
+    else:
+        return None
+    keys = _keys(p.get("environmentVariables"))
+    if keys is None:
+        return None
+    return {"kind": "package", "command": cmd, "args": args, "keys": keys}
+
+
+def plan(server):
+    """The one way to install that gets buttons, or None. A network address first: nothing runs on the computer."""
+    if not isinstance(server, dict) or not isinstance(server.get("name"), str):
+        return None
+    for fn, xs in ((_remote, server.get("remotes")), (_package, server.get("packages"))):
+        for x in _list(xs):
+            try:
+                w = fn(x)
+            except Exception:
+                w = None
+            if w:
+                w["name"] = slug(server["name"])
+                return w
+    return None
+
+
+# ------------------------------------------------------------------ the links
+def cursor_config(w):
+    if w["kind"] == "remote":
+        c = {"url": w["url"]}
+        if w["keys"]:
+            c["headers"] = {k: "" for k in w["keys"]}
+        return c
+    c = {"command": w["command"], "args": w["args"]}
+    if w["keys"]:
+        c["env"] = {k: "" for k in w["keys"]}
+    return c
+
+
+def vscode_config(w):
+    ids = {k: f"key{i + 1}" for i, k in enumerate(w["keys"])}  # simple ids: two names never meet as one
+    if w["kind"] == "remote":
+        c = {"name": w["name"], "type": w["transport"], "url": w["url"]}
+        if w["keys"]:
+            c["headers"] = {k: "${input:" + ids[k] + "}" for k in w["keys"]}
+    else:
+        c = {"name": w["name"], "type": "stdio", "command": w["command"], "args": w["args"]}
+        if w["keys"]:
+            c["env"] = {k: "${input:" + ids[k] + "}" for k in w["keys"]}
+    if w["keys"]:
+        c["inputs"] = [{"type": "promptString", "id": ids[k], "description": k, "password": True} for k in w["keys"]]
+    return c
+
+
+def _json(x):
+    return json.dumps(x, separators=(",", ":"), ensure_ascii=True)
+
+
+def links(w):
+    """{cursor, vscode, claude_code, connector?} for one way to install."""
+    cur = base64.b64encode(_json(cursor_config(w)).encode()).decode()
+    out = {"cursor": "cursor://anysphere.cursor-deeplink/mcp/install?" + urllib.parse.urlencode({"name": w["name"], "config": cur}),
+           "vscode": "vscode:mcp/install?" + urllib.parse.quote(_json(vscode_config(w)), safe="")}
+    if w["kind"] == "remote":
+        hdr = "".join(f' --header "{k}: YOUR_{_upper(k)}"' for k in w["keys"])
+        out["claude_code"] = f"claude mcp add --transport {w['transport']}{hdr} {w['name']} '{w['url']}'"
+        if not w["keys"]:
+            out["connector"] = w["url"]  # Claude's "Add custom connector" takes the address alone
+    else:
+        env = "".join(f" --env {k}=YOUR_{_upper(k)}" for k in w["keys"])
+        out["claude_code"] = f"claude mcp add{env} {w['name']} -- {w['command']} {' '.join(w['args'])}"
+    return out
+
+
+def _upper(k):
+    return re.sub(r"[^A-Z0-9]+", "_", k.upper()).strip("_") or "KEY"
+
+
+def install(server):
+    """{way, links, keys} for the server page and its JSON, or None when no way can be offered in one click."""
+    w = plan(server)
+    if not w:
+        return None
+    return {"kind": w["kind"], "keys": w["keys"], "links": links(w)}
+
+
+SELF_LINKS = links(SELF)
+SELF_INSTALL = {"kind": "remote", "keys": [], "links": SELF_LINKS}
+
+
+# ------------------------------------------------------------------ the server page card
+def card_html(inst, T, esc, is_self=False, title=None):
+    """'Install' card: one button per app. After a click on a server's page, the same app's button for Synthfide shows
+    (mcp.js), so the next install is checked too."""
+    if not inst:
+        return ""
+    L = inst["links"]
+    keys = inst["keys"]
+    keyline = ""
+    if keys:
+        ks = ", ".join(esc(k) for k in keys)
+        keyline = f'<p class="muted">{T(f"You will need: {ks}. Cursor: fill it in after adding. VS Code asks for it and keeps it hidden.", f"需要准备：{ks}。Cursor 添加后再填写；VS Code 会弹框让你输入，并隐藏保存。")}</p>'
+    conn = ""
+    if L.get("connector"):
+        conn = (f'<p>{T("Claude app or claude.ai: open Connectors, choose “Add custom connector” and paste this address.", "Claude 桌面版或网页版：打开“连接器”，选“添加自定义连接器”，粘贴这个地址。")}</p>'
+                f'<div class="cmd"><code id="ins-url">{esc(L["connector"])}</code><button class="copy" type="button" data-copy="ins-url">{T("Copy", "复制")}</button></div>'
+                f'<p><a class="btn s" href="https://claude.ai/customize/connectors" rel="noopener" target="_blank">{T("Open Claude connectors", "打开 Claude 连接器")} ↗</a></p>')
+    code = (f'<p>{T("Claude Code: paste this into your terminal.", "Claude Code：把这一行粘贴到终端运行。")}{"" if not keys else " " + T("Replace YOUR_… with your key first.", "先把 YOUR_… 换成你的密钥。")}</p>'
+            f'<div class="cmd"><code id="ins-cc">{esc(L["claude_code"])}</code><button class="copy" type="button" data-copy="ins-cc">{T("Copy", "复制")}</button></div>')
+    step2 = "" if is_self else (
+        f'<div class="also" hidden><p><b>{T("One more click:", "再点一下：")}</b> {T("add Synthfide too, so your AI checks every MCP server before installing it.", "把 Synthfide 也装上，以后你的 AI 每次装 MCP 服务器前都会先查一查。")}</p>'
+        f'<a class="btn p" data-app="cursor" href="{esc(SELF_LINKS["cursor"])}" hidden>{T("Add Synthfide to Cursor", "把 Synthfide 装进 Cursor")}</a>'
+        f'<a class="btn p" data-app="vscode" href="{esc(SELF_LINKS["vscode"])}" hidden>{T("Add Synthfide to VS Code", "把 Synthfide 装进 VS Code")}</a></div>')
+    return (f'<div class="card install" id="install"><h3>{title or T("Install in one click", "一键安装")}</h3>'
+            f'<p class="muted">{T("Your app shows what will be added and asks you to confirm.", "你的应用会先显示要添加的内容，由你确认。")}</p>'
+            f'<div class="apps"><a class="btn p" data-app="cursor" href="{esc(L["cursor"])}">{T("Add to Cursor", "装进 Cursor")}</a>'
+            f'<a class="btn p" data-app="vscode" href="{esc(L["vscode"])}">{T("Add to VS Code", "装进 VS Code")}</a></div>{keyline}'
+            f'<details class="claude"><summary>{T("Add to Claude", "装进 Claude")}</summary>{conn}{code}</details>{step2}</div>')

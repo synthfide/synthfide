@@ -32,6 +32,13 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
   function copy(text,btn){var done=function(){var s=btn.innerHTML;btn.textContent=lang()==="zh-CN"?"已复制":"Copied";setTimeout(function(){btn.innerHTML=s},1500)};var fallback=function(){var t=document.createElement("textarea");t.value=text;document.body.appendChild(t);t.select();var ok=false;try{ok=document.execCommand("copy")}catch(e){}t.remove();if(ok)done()};if(navigator.clipboard){navigator.clipboard.writeText(text).then(done,fallback)}else fallback()}
   document.querySelectorAll("[data-copy]").forEach(function(b){b.addEventListener("click",function(){copy(document.getElementById(b.getAttribute("data-copy")).textContent,b)})});
   document.querySelectorAll("[data-copy-lang]").forEach(function(b){b.addEventListener("click",function(){copy(document.getElementById(b.getAttribute("data-copy-lang")+"-"+lang()).textContent,b)})});
+  // server page "Install in one click": after a click on Cursor or VS Code, offer Synthfide for that same app, once
+  (function(){var c=document.querySelector(".card.install");if(!c)return;var also=c.querySelector(".also");
+    function seen(a){try{return localStorage.getItem("sf-self-"+a)==="1"}catch(e){return false}}
+    function mark(a){try{localStorage.setItem("sf-self-"+a,"1")}catch(e){}}
+    c.querySelectorAll(".apps [data-app]").forEach(function(b){b.addEventListener("click",function(){var a=b.getAttribute("data-app");
+      if(!also||seen(a))return;also.querySelectorAll("[data-app]").forEach(function(x){x.hidden=x.getAttribute("data-app")!==a});also.hidden=false})});
+    if(also)also.querySelectorAll("[data-app]").forEach(function(x){x.addEventListener("click",function(){mark(x.getAttribute("data-app"))})})})();
   var q=document.getElementById("q");if(!q)return;
   var data=null,loading=null,out=document.getElementById("results"),qs=document.getElementById("qs");
   function TT(en,zh){return '<span lang="en">'+en+'</span><span lang="zh-CN">'+zh+'</span>'}  // both languages; the language switch shows one
