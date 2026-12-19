@@ -156,6 +156,22 @@ def tiers(t):
     chips = ''.join(f'<div class="tier t{i}"><img src="{t["root"]}mcp/medals/{MEDALS[i]}.jpg" alt="" width="96" height="96" loading="lazy"><b>{n}</b><span>{r}</span></div>' for i,(n,r) in enumerate(e['tiers']))
     return f'<section id="tiers"><div class="eyebrow" aria-hidden="true">02</div><h2>{e["h"]}</h2><p class="lead2">{e["p"]}</p><div class="tiers">{chips}</div></section>'
 
+SAME_AS = ['https://github.com/synthfide/synthfide', 'https://x.com/synthfide', 'https://www.npmjs.com/package/synthfide-mcp']
+
+
+def ld_json(t, canon, lang):
+    """Who the site is, for search engines: the organization (one id on both languages, with its other official
+    profiles) and this language's site. '<' is escaped so no text can close the script element."""
+    import json
+    org = 'https://synthfide.com/#org'
+    data = {'@context': 'https://schema.org', '@graph': [
+        {'@type': 'Organization', '@id': org, 'name': 'Synthfide', 'url': 'https://synthfide.com/',
+         'logo': 'https://synthfide.com/assets/apple-touch-icon.png', 'sameAs': SAME_AS},
+        {'@type': 'WebSite', '@id': canon + '#site', 'name': 'Synthfide', 'url': canon, 'inLanguage': lang,
+         'description': html.unescape(t['desc']), 'publisher': {'@id': org}}]}
+    return json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('<', '\\u003c')
+
+
 HOME_JS = open(os.path.join(HERE, 'parts', 'home.js'), encoding='utf-8').read()
 
 def home_js(t, r):
@@ -212,6 +228,7 @@ def page(k):
 <meta name="twitter:site" content="@synthfide">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://synthfide.com/assets/og-image.png">
+<script type="application/ld+json">{ld_json(t, canon, t['lang'])}</script>
 </head>
 <body>
 <div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>

@@ -1,0 +1,15 @@
+{
+  "name": "synthfide",
+  "description": "Synthfide: check an MCP server before installing it, or an AI agent before working with it. Free, no sign-up. Synthfide：安装 MCP 服务器、和 AI 智能体打交道之前先查一下，免费、无需注册。",
+  "owner": {
+    "name": "Synthfide",
+    "url": "https://synthfide.com"
+  },
+  "plugins": [
+    {
+      "name": "synthfide",
+      "source": "./plugins/synthfide",
+      "description": "Adds the Synthfide tools and a skill your agent can use to check an MCP server before installing it, or another AI agent before connecting to, sharing data with or paying it. 加入 Synthfide 查询工具和一个技能：智能体在安装 MCP 服务器、和别的智能体连接、给它数据或付款之前，可以用它先查一下。"
+    }
+  ]
+}
