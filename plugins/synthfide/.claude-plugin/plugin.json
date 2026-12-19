@@ -19,5 +19,7 @@
     "a2a",
     "registry"
   ],
-  "privacyPolicyUrl": "https://synthfide.com/privacy/"
+  "privacyPolicyUrl": "https://synthfide.com/privacy/",
+  "supportUrl": "https://github.com/synthfide/synthfide/issues",
+  "documentationUrl": "https://github.com/synthfide/synthfide/blob/main/plugins/synthfide/README.md"
 }
