@@ -167,6 +167,8 @@ export function echoOf(raw: string, t: Target): string {
 function echoWord(raw: string): string {
   const s = raw.replace(/^["'`]+|["'`]+$/g, "");
   const SAFE = "[A-Za-z0-9@][A-Za-z0-9._@-]*";
+  const local = /^(localhost|[0-9]{1,3}(?:\.[0-9]{1,3}){3})(:[0-9]+)?(\/|$)/i.exec(s); // a local or numeric address: host and port only
+  if (local) return local[1] + (local[2] ?? "") + (s.length > local[0].length ? "/…" : local[3] ?? "");
   if (new RegExp(`^${SAFE}(?:/${SAFE})?$`).test(s)) return s; // a name, a package, a Registry name (one slash)
   if (new RegExp(`^${SAFE}(?:/${SAFE}){2,}$`).test(s)) return s.split("/").slice(0, 2).join("/") + "/…"; // more than a Registry name: the rest is not repeated
   if (/^[A-Za-z0-9][A-Za-z0-9._-]*(?:===?|[<>!~]=?)[A-Za-z0-9.*+!_-]+$/.test(s)) return s; // a Python requirement: pkg==1.0

@@ -110,7 +110,7 @@ describe("what an answer repeats back never holds a key", () => {
     "mcp.example.com/token/TEST_ONLY?client=example", "https://mcp.example.com/token/TEST_ONLY", "u:TEST_ONLY@127.0.0.1:8080/mcp", "u:TEST_ONLY@localhost:8080/mcp", "mcp.example.com/token/TEST_ONLY",
     "https://mcp.example.com/o'brien/TEST_ONLY", "//u:TEST_ONLY@localhost:8080/mcp", "//u:TEST_ONLY@mcp.example.com/mcp",
     "mcp.example.com/o'brien/TEST_ONLY", "//mcp.example.com/o'brien/TEST_ONLY", "https://github.com/owner/repo/o'brien/TEST_ONLY", "https://github.com:8443/token/TEST_ONLY",
-    "PASSWORD=p:a@test.only", "--token=p:a@test.only"];
+    "PASSWORD=p:a@test.only", "--token=p:a@test.only", "localhost/TEST_ONLY", "127.0.0.1/TEST_ONLY/sse", "localhost:8080/TEST_ONLY"];
   it("in the echo and in the cleaned text", () => {
     for (const c of leaks) { const e = echoOf(c, parseTarget(c)); expect(e, c).not.toContain("TEST_ONLY"); expect(e, c).not.toContain("test.only"); }
     expect(echoOf("Basic Memory", parseTarget("Basic Memory"))).toBe("Basic Memory"); // a name stays a name
@@ -145,7 +145,8 @@ describe("without the lookup files, a link, host or word never gets one server's
     expect((await locateTarget(c, "io.example/different")).status).toBe("scored"); // the exact name, confirmed in the index
     const twins = [{ name: "io.github.ddter/roamdial", title: "", score: 50 }, { name: "io.github.DDTER/roamdial", title: "", score: 90 }];
     const read: string[] = [];
-    const many = [...twins, ...Array.from({ length: 9 }, (_, i) => ({ name: `io.github.ddter/roamdial-${i}`, title: "", score: 70 }))];
+    const many = [twins[0], ...Array.from({ length: 9 }, (_, i) => ({ name: `io.github.ddter/roamdial-${i}`, title: "", score: 70 })), twins[1]];
+    expect(many.slice(0, 10).filter((h) => h.name.toLowerCase() === "io.github.ddter/roamdial")).toHaveLength(1); // only one twin in the first ten
     const c2 = { ...c, check: c.check, report: async (n: string) => { read.push(n); return { name: n, score: 90, status: {} }; }, search: async () => many.slice(0, 10),
       index: async () => ({ rows: [], byName: new Map([["io.github.ddter/roamdial", twins]]) }) } as unknown as ScoreClient; // the second twin is past the first 10 search results
     expect((await locateTarget(c2, "io.github.Ddter/roamdial")).status).toBe("ambiguous"); // names that differ only by case: the user picks
