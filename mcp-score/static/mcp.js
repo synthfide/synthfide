@@ -113,7 +113,7 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
     tips='<div class="card tips"><h3>'+T("Score coming soon","分数即将公布")+'</h3><p>'+T("A score is published once checks worth at least 80% of the applicable points are complete. So far "+Math.round((r.coverage||0)*100)+"% are complete.","适用检查完成的分值达到 80% 后公布分数，目前已完成 "+Math.round((r.coverage||0)*100)+"%。")+'</p>'+
       (left.length?'<p>'+T("Still to complete:","尚待完成：")+'</p><ul class="todo">'+left.map(function(c){return '<li>'+T(c[3],c[4])+'</li>'}).join("")+'</ul>':'')+
       '<p>'+T("These checks run again automatically in the next daily scan, and the score appears as soon as they finish.","这些检查会在下一次每日扫描时自动重新进行，完成后立即显示分数。")+'</p></div>'}
-  else if(r.tips.length){var pot=Math.min(100,r.score+r.tips.reduce(function(a,t){return a+t.gain},0));
+  else if(r.tips.length){var pot=r.reachable!=null?r.reachable:Math.min(100,r.score+r.tips.reduce(function(a,t){return a+t.gain},0));
     tips='<div class="card tips"><h3>'+T("Raise the score","提高分数")+'</h3><ul>'+r.tips.slice(0,5).map(function(t){return '<li><b>+'+t.gain+'</b><span>'+T(esc(t.en),esc(t.zh))+'</span></li>'}).join("")+'</ul><p class="pot"><span>'+T("Reachable score","可达分数")+'</span><b>'+pot+'</b></p><p class="muted">'+T("After you publish a new version to the MCP Registry, the next daily scan re-checks your server first.","在 MCP Registry 发布新版本后，下一次每日扫描会优先重新检查你的服务器。")+'</p></div>'}
   // one-step fixes: each missing file filled in from the Registry entry, to add on GitHub, copy, download or hand to an agent
   var fx=r.fixes||[],fixes="";

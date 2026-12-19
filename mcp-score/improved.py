@@ -33,10 +33,18 @@ def _pts(v):
     return None  # na / unknown: not a step the project took
 
 
+# Maintenance checks are left out: their points follow dates (the last push or release), and a date read again
+# after a failed read raises them without any step by the project. Every other check is settled by what the
+# project publishes, and a check that could not be read is pending, never "not met".
+DATED = ("recent", "active")
+
+
 def better(a, b):
     """(checks now met, checks with more points but still partly met), from record a to record b."""
     met, more = [], []
     for c in S.CHECKS:
+        if c[0] in DATED:
+            continue
         x, y = _pts((a or {}).get(c[0])), _pts((b or {}).get(c[0]))
         if x is not None and y is not None and y > x:
             (met if (b or {}).get(c[0]) == "pass" else more).append(c[0])

@@ -25,7 +25,7 @@ def sig(**gh):
          "readme_has_setup": None, "license_file": None, "security_file": None, "changelog_file": None, "declares": None,
          "releases": 0, "archived": False, "pushed_at": "2026-11-01T00:00:00Z", "server_json": []}
     g.update(gh)
-    return {"github": g, "packages": [{"type": "npm", "identifier": "@example/demo", "exists": True, "version_found": True,
+    return {"github": g, "packages": [{"type": "npm", "identifier": "@example/demo", "version": "1.2.0", "exists": True, "version_found": True,
                                        "versions": 1, "license": None, "last_release": "2026-11-01T00:00:00Z"}],
             "checked_at": "2026-12-18T00:00:00Z"}
 
@@ -151,7 +151,7 @@ class OpensOnGitHub(unittest.TestCase):
         self.assertEqual(value(x["github"]), {"filename": ["LICENSE"]})
 
     def test_unknown_branch_still_offers_the_text(self):
-        for br in ("unknown", None, "", "a b", "../x", "a..b", "-x", "x.lock", "a:b"):
+        for br in ("unknown", None, "", "a b", "../x", "a..b", "-x", "x.lock", "a:b", "HEAD"):
             _, f = run(s=sig(default_branch=br))
             self.assertIsNone(f["security"]["github"], br)
             self.assertTrue(f["security"]["content"])
@@ -211,7 +211,7 @@ class NoHiddenAddress(unittest.TestCase):
                                                                   "packageArguments": [{"type": "positional", "valueHint": "dir", "isRequired": True},
                                                                                        {"type": "named", "name": "--port", "isRequired": True},
                                                                                        {"type": "named", "name": "--opt"}]}]}),
-                         {"mcpServers": {"b": {"command": "docker", "args": ["run", "-i", "--rm", "-e", "KEY", "ghcr.io/a/b:2.1", "<dir>", "--port", "<port>"],
+                         {"mcpServers": {"b": {"command": "docker", "args": ["run", "-i", "--rm", "-e", "KEY", "ghcr.io/a/b", "<dir>", "--port", "<port>"],
                                                "env": {"KEY": "<your KEY>"}}}})
         self.assertEqual(FX.config({"name": "a/b", "remotes": [{"type": "streamable-http", "url": "https://api.example.com/mcp",
                                                                  "headers": [{"name": "Authorization", "isRequired": True}]}]}),
@@ -221,8 +221,27 @@ class NoHiddenAddress(unittest.TestCase):
         c = FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "@m/workiq", "version": "1.0.0",
                                                      "packageArguments": [{"type": "positional", "value": "mcp"}, {"type": "named", "name": "--opt"}]}]})
         self.assertEqual(c["mcpServers"]["b"]["args"], ["-y", "@m/workiq@1.0.0", "mcp"])
+        c = FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "x", "version": "1",
+                                                     "packageArguments": [{"type": "positional", "value": "a b"},
+                                                                          {"type": "named", "name": "--token", "isSecret": True}]}]})
+        self.assertEqual(c["mcpServers"]["b"]["args"], ["-y", "x@1", "a b"])  # one element; the optional secret is left out
         self.assertIsNone(FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "x", "version": "1",
-                                                                   "packageArguments": [{"type": "positional", "value": "a b"}]}]}))
+                                                                   "packageArguments": [{"type": "named", "name": "--token", "isSecret": True, "isRequired": True}]}]}))
+
+    def test_runner_arguments_leave_the_package_to_its_own_guide(self):
+        for ra in ([{"type": "positional", "value": "other-package"}], [{"type": "named", "name": "-v", "isRequired": True}]):
+            self.assertIsNone(FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "demo", "version": "1.0.0",
+                                                                       "runtimeArguments": ra}]}), ra)
+        c = FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "demo", "version": "1.0.0",
+                                                     "runtimeArguments": [{"type": "named", "name": "--quiet"}]}]})
+        self.assertEqual(c["mcpServers"]["b"]["args"], ["-y", "demo@1.0.0"])
+
+    def test_only_the_version_the_scan_found(self):
+        srv = {"name": "a/b", "packages": [{"registryType": "npm", "identifier": "demo", "version": "2.0.0"},
+                                           {"registryType": "npm", "identifier": "demo", "version": "1.0.0"}]}
+        c = FX.config(srv, {("npm", "demo", "1.0.0")})
+        self.assertEqual(c["mcpServers"]["b"]["args"], ["-y", "demo@1.0.0"])
+        self.assertIsNone(FX.config(srv, {("npm", "demo", "3.0.0")}))
 
     def test_a_package_not_found_at_its_version_gives_no_install_steps(self):
         s = sig()
@@ -251,6 +270,19 @@ class NoHiddenAddress(unittest.TestCase):
         self.assertEqual((S.score_of(st), FX.gain(st, ["security"])), (89, 5))
         st["recent"] = "unknown"
         self.assertEqual(S.score_of(st), min(round(100 * 70 / 80), 99))
+
+    def test_reachable_score_is_computed_once_for_all_tips(self):
+        # hosted server, license and security missing: 89 now, 94 with either, 100 with both (adding +5 +5 gives 99)
+        e = entry(packages=[], remotes=[{"type": "streamable-http", "url": "https://api.example.com/mcp"}], websiteUrl="https://example.com")
+        s = {"site": {"docs_ok": True, "security_txt": None}, "checked_at": "2026-12-18T00:00:00Z"}
+        r = S.evaluate(e, s)
+        st = dict(r["status"])
+        self.assertEqual(r["reachable"], S.score_of(st, {t["id"]: "pass" for t in r["tips"]}))
+        js = open(os.path.join(os.path.dirname(__file__), "..", "static", "mcp.js"), encoding="utf-8").read()
+        self.assertIn("r.reachable!=null?r.reachable", js)
+        st2 = {c[0]: "pass" for c in S.CHECKS}
+        st2.update(version_match="na", license="miss", security="miss")
+        self.assertEqual((S.score_of(st2), S.score_of(st2, {"license": "pass", "security": "pass"})), (89, 100))
 
     def test_config_uses_a_package_or_a_shown_endpoint(self):
         self.assertIsNone(FX.config({"name": "a/b", "packages": [{"registryType": "pypi", "identifier": "demo-mcp"}]}))  # not pinned

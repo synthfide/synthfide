@@ -512,7 +512,10 @@ def context(hdir, today=None, days=None):
     for k in range(days + 1):
         dd = (t - timedelta(days=k)).isoformat()
         if dd in snaps:
-            by_date[dd] = (_read_gz(os.path.join(hdir, "snapshots", f"{dd}.json.gz")) or {}).get("servers", {})
+            try:  # a day whose file cannot be read is left out, like a day not recorded
+                by_date[dd] = (_read_gz(os.path.join(hdir, "snapshots", f"{dd}.json.gz")) or {}).get("servers", {})
+            except (OSError, ValueError, EOFError):
+                continue
     cur = by_date.get(t.isoformat()) or {}
     week = by_date.get((t - timedelta(days=7)).isoformat())
     out = {}

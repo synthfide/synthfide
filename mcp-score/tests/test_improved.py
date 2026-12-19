@@ -54,6 +54,22 @@ class WhichWeek(unittest.TestCase):
         b = IM.board(hdir({}), today="2026-12-22")
         self.assertEqual((b["week"], b["missing"]), ("2026-12-14", ["2026-12-13", "2026-12-20"]))
 
+    def test_an_unreadable_sunday_does_not_stop_the_build(self):
+        import tempfile
+        sys.path.insert(0, os.path.dirname(__file__))
+        import test_fixes as TF
+        from unittest import mock
+        d = hdir({"2026-12-13": {"com.example/demo": rec(80, security="miss")}, "2026-12-20": {"com.example/demo": rec(95)}})
+        open(os.path.join(d, "snapshots", "2026-12-20.json.gz"), "wb").write(b"not gzip")
+        with tempfile.TemporaryDirectory() as t:
+            json.dump([TF.entry()], open(os.path.join(t, "r.json"), "w"))
+            json.dump({"com.example/demo": TF.sig()}, open(os.path.join(t, "s.json"), "w"))
+            real = IM.board
+            with mock.patch.object(IM, "board", lambda h, p: real(h, p, today="2026-12-22")):
+                BD.main(os.path.join(t, "r.json"), os.path.join(t, "s.json"), os.path.join(t, "out"), True, history_dir=d)
+            b = json.load(open(os.path.join(t, "out", "mcp", "api", "improved.json")))
+        self.assertEqual((b["missing"], b["servers"]), (["2026-12-20"], []))
+
     def test_a_listed_day_whose_file_is_gone_counts_as_missing(self):
         d = hdir({"2026-12-13": {"x": rec(90, security="miss")}, "2026-12-20": {"x": rec(95)}})
         os.remove(os.path.join(d, "snapshots", "2026-12-20.json.gz"))
@@ -77,9 +93,15 @@ class WhoIsListed(unittest.TestCase):
         b = self.board({"x": rec(90, security="unknown")}, {"x": rec(95)})
         self.assertEqual(b["servers"], [])
 
-    def test_more_points_on_a_partly_met_check_counts(self):
-        b = self.board({"x": rec(93, recent="partial:4")}, {"x": rec(96, recent="partial:7")})
-        self.assertEqual((b["servers"][0]["checks"], b["servers"][0]["improved"]), ([], ["recent"]))
+    def test_dated_maintenance_checks_do_not_count(self):
+        # a push date read again after a failed read raises "recent" with no step by the project
+        for a, z in (({"recent": "partial:4"}, {"recent": "partial:7"}), ({"recent": "partial:7"}, {}), ({"active": "miss"}, {})):
+            b = self.board({"x": rec(93, **a)}, {"x": rec(97, **z)})
+            self.assertEqual(b["servers"], [], a)
+
+    def test_more_points_reads_as_such(self):
+        a, b = IM.better({"license": "partial:2"}, {"license": "partial:4"})
+        self.assertEqual((a, b), ([], ["license"]))
 
     def test_no_rise_no_listing(self):
         b = self.board({"x": rec(95, security="miss"), "y": rec(95)}, {"x": rec(95), "y": rec(90, license="miss")})

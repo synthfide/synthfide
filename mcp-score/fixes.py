@@ -27,8 +27,8 @@ SECRET_KEYS = ("value", "default")
 
 def branch_ok(br):
     """A branch name as git allows it (git check-ref-format): no control characters or spaces, none of ~^:?*[\\,
-    no "..", "@{", "//", a part starting with "." or ending with ".lock"."""
-    return (isinstance(br, str) and 0 < len(br) <= 200 and br != U and not re.search(r"[\x00-\x20\x7f]", br)
+    no "..", "@{", "//", a part starting with "." or ending with ".lock"; and not "HEAD", which git refuses as a branch."""
+    return (isinstance(br, str) and br and br not in (U, "HEAD") and not re.search(r"[\x00-\x20\x7f]", br)
             and not re.search(r"[~^:?*\[\\]|\.\.|@\{|//|/\.|\.lock(/|$)", br)
             and not br.startswith(("-", "/", ".")) and not br.endswith(("/", ".")) and br != "@")
 
@@ -67,7 +67,7 @@ def _env(p):
     return out
 
 
-VALUE = re.compile(r"^[A-Za-z0-9@._/:+=,-]{1,100}$")
+VALUE = re.compile(r"^[^\x00-\x1f\x7f]{1,200}$")  # one array element: spaces are fine, control characters are not
 
 
 def _args(items):
@@ -79,9 +79,11 @@ def _args(items):
     for a in items or []:
         if not isinstance(a, dict):
             return None
-        if a.get("isSecret"):
-            return None
         fixed = a.get("value")
+        if a.get("isSecret"):
+            if fixed is not None or a.get("isRequired"):
+                return None  # a secret is never written, and without it the server would not start
+            continue  # an optional secret: left out
         if fixed is not None:
             if not isinstance(fixed, str) or not VALUE.match(fixed) or R.hide_all(fixed) != fixed:
                 return None
@@ -123,21 +125,24 @@ def config(server, found=None):
         t, ident, ver = p.get("registryType"), p.get("identifier"), p.get("version")
         if not isinstance(ident, str) or not re.match(r"^[A-Za-z0-9@._/:+-]+$", ident):
             continue
-        if found is not None and (t, ident) not in found:
-            continue
         if not (isinstance(ver, str) and re.match(r"^[A-Za-z0-9._+-]{1,40}$", ver)):
             continue  # only a pinned version
-        env, rargs, pargs = _env(p), _args(p.get("runtimeArguments")), _args(p.get("packageArguments"))
-        if env is None or rargs is None or pargs is None:
+        if found is not None and (t, ident, ver) not in found:
+            continue
+        # arguments for the runner (npx, uvx, docker) can change what runs or what it may touch: such a package is
+        # left to its own documentation; only optional ones without a value are left out
+        if any(isinstance(a, dict) and (a.get("value") is not None or a.get("isRequired")) for a in p.get("runtimeArguments") or []):
+            continue
+        env, pargs = _env(p), _args(p.get("packageArguments"))
+        if env is None or pargs is None:
             continue
         if t == "npm":
-            c = {"command": "npx", "args": ["-y", *rargs, f"{ident}@{ver}", *pargs]}
+            c = {"command": "npx", "args": ["-y", f"{ident}@{ver}", *pargs]}
         elif t == "pypi":
-            c = {"command": "uvx", "args": [*rargs, f"{ident}=={ver}", *pargs]}
+            c = {"command": "uvx", "args": [f"{ident}=={ver}", *pargs]}
         elif t == "oci":
-            if ":" not in ident.split("/")[-1] and "@" not in ident:
-                ident = f"{ident}:{ver}"
-            c = {"command": "docker", "args": ["run", "-i", "--rm", *[x for n in env for x in ("-e", n)], *rargs, ident, *pargs]}
+            # the image exactly as the scan checked it (its tag, or latest when it names none)
+            c = {"command": "docker", "args": ["run", "-i", "--rm", *[x for n in env for x in ("-e", n)], ident, *pargs]}
         else:
             continue
         if env:
@@ -294,7 +299,7 @@ def fixes(entry, sig, r):
         else:
             add("license", ["license"], "LICENSE", None, mode="picker", what="license_help", link=LICENSE_HELP)
     docs, setup = st.get("docs") == "miss", st.get("setup") == "miss"
-    found = {(p.get("type"), p.get("identifier")) for p in (sig or {}).get("packages") or []
+    found = {(p.get("type"), p.get("identifier"), p.get("version")) for p in (sig or {}).get("packages") or []
              if p.get("exists") is True and p.get("version_found") is True}
     rd, cfg = g.get("readme"), config(server, found)
     if (docs or setup) and cfg:  # only with a command or address that starts the server

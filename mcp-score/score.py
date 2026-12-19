@@ -355,6 +355,8 @@ def evaluate(entry, sig, now=None):
             up = score_of(st, {cid: "pass"}) - score if score is not None else round(100 * gain / applicable)
             tips.append({"id": cid, "gain": up, "en": tip_en, "zh": tip_zh})
     tips.sort(key=lambda t: -t["gain"])
+    # the score once every tip is followed, by the same formula (adding rounded steps would drift)
+    reachable = score_of(st, {t["id"]: "pass" for t in tips}) if tips and score is not None else score
     return {
         "name": name, "title": s.get("title") or (name if name.split("/")[-1].lower() in ("mcp", "server", "mcp-server", "remote") else None), "description": s.get("description"), "version": s.get("version"),
         "websiteUrl": link(s.get("websiteUrl")), "repository": link(repo_url), "subfolder": (s.get("repository") or {}).get("subfolder"),
@@ -364,7 +366,7 @@ def evaluate(entry, sig, now=None):
         "listed_in": [dict(x) for x in listed.get("sources") or []] if listed else None,
         "remotes": [R.hide_all(r.get("url")) for r in remotes],
         "status": st, "evidence": {k: R.hide_all(v, link) for k, v in ev.items()}, "score": score if published else None, "raw_score": score,
-        "coverage": round(coverage, 3), "pending": round(100 * (applicable - done) / applicable) if applicable else 0, "capped": capped, "passed": passed, "total": total, "tips": tips,
+        "coverage": round(coverage, 3), "pending": round(100 * (applicable - done) / applicable) if applicable else 0, "capped": capped, "passed": passed, "total": total, "tips": tips, "reachable": reachable,
         "claim": False, "early_claim": False,
         "stars": gh.get("stars") if gh else None,
         "registry_status": None if listed else status, "published_at": meta.get("publishedAt"), "updated_at": meta.get("updatedAt"),
