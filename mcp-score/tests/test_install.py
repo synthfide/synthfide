@@ -168,6 +168,7 @@ class Pages(unittest.TestCase):
         self.assertIn("再安装这个新插件", theirs)
         self.assertIn("按这个服务器自己的说明选", theirs)  # another server may ask to sign in
         self.assertNotIn("OAuth or no authentication", html)
+        self.assertNotIn("要登录选“OAuth”", html)  # a server may mix both: its own instructions decide
         self.assertIn("认证方式选“No authentication”", ours)  # Synthfide needs no sign-in
         self.assertIn("确认信任这个服务器的提供方后，勾选“I understand", theirs)
         self.assertIn("确认信任这个服务器的提供方后", theirs)

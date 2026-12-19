@@ -196,8 +196,7 @@ def more_steps(L, own):
     if own:
         auth = ("choose “No authentication”", "认证方式选“No authentication”")
     else:
-        auth = ("choose the sign-in the server's own instructions name (“No authentication” if none, “OAuth” if it asks you to sign in)",
-                "认证方式按这个服务器自己的说明选（不用登录选“No authentication”，要登录选“OAuth”）")
+        auth = ("choose the authentication its own instructions name", "认证方式按这个服务器自己的说明选")
     out = [("ChatGPT", "https://chatgpt.com/plugins",
             f"open Plugins, tap “+”, choose “Add custom MCP server”, type a name ({'synthfide' if own else 'the server’s short name'}), paste the address, {auth[0]}. "
             "Read the notice it shows; if you trust who runs the server, tick “I understand and want to continue”, tap “Create as a plugin”, then install the new plugin.",
