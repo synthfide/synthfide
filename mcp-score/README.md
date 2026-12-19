@@ -81,6 +81,14 @@ Scores are recomputed every day. Evidence for a server is read again on the same
 
 Every day the scanner saves a full record of every scored server (rules version, all 12 check results, score, version, repository) and a list of what changed since the day before. Each day's file is linked to all earlier days by a SHA-256 hash chain, so past records cannot be rewritten unnoticed. Check it yourself with `python history.py verify <dir>`. Each day the head of the chain (`history/manifest.jsonl` on the `mcp-data` branch) is also signed through GitHub artifact attestations and recorded in the public Sigstore transparency log, which gives every day an independent timestamp: `gh attestation verify manifest.jsonl -R synthfide/synthfide`. Week-over-week score changes are shown only when a comparable record from 7 days earlier exists under the same rules.
 
+## Add the missing files in one step
+
+Each server page lists the files that would settle the checks it has not met yet, filled in from its Registry entry: `SECURITY.md` (where to report privately), `CHANGELOG.md`, a `README.md` or install steps for an existing README (only when the entry names a package found at its declared version, or an endpoint, that starts the server), `server.json` (the published entry), and `LICENSE` (GitHub's license picker). When the default branch is known and the file is short enough for a GitHub address, a new file opens on GitHub already filled in, ready to save (otherwise copy or download it); install steps for an existing README and a `server.json` under another name open the file to edit; the license opens GitHub's license picker (or choosealicense.com when the branch is not known). Every file with text can also be copied or downloaded, and one copyable text asks a coding agent to add them all. The number beside each file is how far the score rises by the published formula; ≈ marks an estimate while some checks are still being read. The same list is in each server's JSON as `fixes`. Nothing is written to any repository by Synthfide.
+
+## Most improved this week
+
+[synthfide.com/mcp/improved](https://synthfide.com/mcp/improved/) thanks the official Registry servers whose score rose most over the last full week (Monday to Sunday, UTC): the daily records of the two Sundays are compared, under the same rules. A server is listed only when at least one check went from not met to met (or to more points); a check that was only waiting to be read does not count, and neither do the two maintenance checks (recent maintenance, and active and not archived), which can change without the project doing anything. A server is compared only when every check of its earlier record had been read. Renewed every Monday; data in `/mcp/api/improved.json`. It does not change the score, ranking or search order.
+
 ## Data for agents
 
 - One server: `https://synthfide.com/mcp/api/<name>.json`
