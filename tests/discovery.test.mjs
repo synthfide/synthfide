@@ -33,6 +33,8 @@ test("Claude Code marketplace and plugin point at the live server, same version 
   assert.deepEqual(mcp, { type: "http", url: remote });
   assert.equal(plugin.network, undefined, "the directory accepts network only from Verified organizations");
   assert.equal(plugin.privacyPolicyUrl, "https://synthfide.com/privacy/");
+  assert.equal(plugin.supportUrl, "https://github.com/synthfide/synthfide/issues");
+  assert.equal(plugin.documentationUrl, "https://github.com/synthfide/synthfide/blob/main/plugins/synthfide/README.md");
   assert.ok(existsSync(new URL("../plugins/synthfide/.claude-plugin/icon.png", import.meta.url)));
 });
 
