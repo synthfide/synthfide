@@ -59,8 +59,9 @@ def search_box(r, tr, agent=None):
     placeholder = hint if hint in HINT else HINT[0]
     labels = tr("Tools", "工具"), tr("AI agents", "智能体")
     return f'''<form class="hsearch" role="search" data-root="{r}" action="{r}mcp/" method="get">
-    <div class="query"><input id="hq" type="search" autocomplete="off" spellcheck="false" aria-label="{placeholder}" placeholder="{placeholder}" data-en="{HINT[0]}" data-zh="{HINT[1]}" enterkeyhint="search"><label for="hq">{hint}</label>
-      <button type="submit">{tr("Check", "查询")}</button></div>
+    <noscript><p>Turn on JavaScript to search, or open an example below.<br>开启 JavaScript 即可查询，也可以直接点下面的示例。</p></noscript>
+    <div class="query"><input id="hq" type="search" disabled autocomplete="off" spellcheck="false" aria-label="{placeholder}" placeholder="{placeholder}" data-en="{HINT[0]}" data-zh="{HINT[1]}" enterkeyhint="search"><label for="hq">{hint}</label>
+      <button type="submit" disabled>{tr("Check", "查询")}</button></div>
     <ul class="hsug" id="hsug" aria-live="polite" hidden></ul>
     <div class="verdict" id="hv" role="status" aria-live="polite" hidden></div>
     {examples(r, agent, labels)}

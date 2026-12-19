@@ -1568,5 +1568,39 @@
 ]
 ]
 }
+},
+{
+"id": "SEARCH-01",
+"found": "site build",
+"bug": "Replay copies omitted the script needed to build the shared search.",
+"tests": [
+"SiteCopy.test_replay_tree_builds_the_shared_search"
+],
+"replay": {
+"mutate": [
+[
+"agents/tests/replay.py",
+"\".github\", \"assets\")",
+"\".github\")"
+]
+]
+}
+},
+{
+"id": "SEARCH-02",
+"found": "site build",
+"bug": "A previous site cache could hide oversized agent suggestions.",
+"tests": [
+"SiteCopy.test_oversize_blocks_site_before_cache_build_and_upload"
+],
+"replay": {
+"mutate": [
+[
+".github/workflows/mcp-score.yml",
+"export SUGGEST_OUTPUT=\"$GITHUB_OUTPUT\"",
+"true"
+]
+]
+}
 }
 ]

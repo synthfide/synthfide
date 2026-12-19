@@ -5,7 +5,7 @@
 Writes OUT_DIR/agents/{index.html, verify/index.html, a/<id>/index.html, api/<id>.json, api/index.json, api/suggest.json}.
 Run after mcp-score/build.py (it reuses /assets and /mcp/mcp.css, /mcp/mcp.js).
 """
-import gzip, json, os, re, sys
+import json, os, re, sys
 from datetime import datetime, timedelta, timezone
 from html import escape
 
@@ -547,10 +547,7 @@ def shadowed(i, ids):
 def suggestions(rows):
     """Use the same order and complete profile IDs as the published directory."""
     data = json.dumps({"agents": [[row[0], row[1]] for row in rows]}, ensure_ascii=False, separators=(",", ":"))
-    raw = data.encode("utf-8")
-    compressed = len(gzip.compress(raw, mtime=0))
-    if len(raw) > 600_000 or compressed > 150_000:
-        raise SystemExit(f"suggest.json too large: {len(raw)} bytes raw, {compressed} bytes gzip")
+    site_check.check_suggestion_size(data.encode("utf-8"))
     return data
 
 

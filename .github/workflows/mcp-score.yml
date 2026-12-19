@@ -85,6 +85,8 @@ jobs:
 
   agents:
     needs: due
+    outputs:
+      oversize: ${{ steps.agent_build.outputs.oversize }}
     if: ${{ needs.due.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     continue-on-error: true
@@ -273,6 +275,7 @@ jobs:
         run: |
           # no readings (a quick run with no cached readings that open): the site keeps the last good build
           [ -s agents/data/agents.json ] || { echo "no agent readings: profiles not rebuilt"; exit 0; }
+          export SUGGEST_OUTPUT="$GITHUB_OUTPUT"
           python agents/agent_build.py agents/data/agents.json _agents --history ledger/agents/history --psl /tmp/psl.dat --outcomes ledger/outcomes/history --delegations ledger/delegations/history
           echo "built=true" >> "$GITHUB_OUTPUT"
       - name: Save agent profiles for the site build
@@ -321,6 +324,9 @@ jobs:
       DRY: ${{ github.event_name == 'workflow_dispatch' && !inputs.deploy }}
     timeout-minutes: 330
     steps:
+      - name: Stop if the new agent list exceeds its size limit
+        if: needs.agents.outputs.oversize == 'true'
+        run: exit 1
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
@@ -554,6 +560,8 @@ jobs:
           path: _agents
           key: agents-site-${{ github.run_id }}
           restore-keys: agents-site-
+      - name: Check the size of restored agent suggestions
+        run: python agents/site_check.py size _agents
       - name: Add agent profiles to the site
         continue-on-error: true
         run: |

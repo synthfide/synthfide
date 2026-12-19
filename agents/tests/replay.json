@@ -1666,5 +1666,35 @@
    "Review5.test_another_card_under_the_same_id_inherits_nothing": "AssertionError: Tuples differ: ('2026-12-17', 3, [{'date': '2026-11-01', 'type': 'name_changed'}], 20, 1.0) != ('2026-12-17', 0, [], 0, None)",
    "Review5.test_back_under_a_new_url_keeps_the_reappeared_mark": "AssertionError: Tuples differ: ('202[14 chars]6-12-03', {'url': '2026-12-03'}, 4) != ('202[14 chars]6-12-03', {'reappeared': '2026-12-03', 'url': '2026-12-03'}, 1)"
   }
+ },
+ "SEARCH-01": {
+  "before": {
+   "SiteCopy.test_replay_tree_builds_the_shared_search": "fail"
+  },
+  "caught": true,
+  "now": {
+   "SiteCopy.test_replay_tree_builds_the_shared_search": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "SiteCopy.test_replay_tree_builds_the_shared_search": "AssertionError: 1 != 0 : Traceback (most recent call last):"
+  }
+ },
+ "SEARCH-02": {
+  "before": {
+   "SiteCopy.test_oversize_blocks_site_before_cache_build_and_upload": "fail"
+  },
+  "caught": true,
+  "now": {
+   "SiteCopy.test_oversize_blocks_site_before_cache_build_and_upload": "pass"
+  },
+  "replay": {
+   "bug put back": true
+  },
+  "why": {
+   "SiteCopy.test_oversize_blocks_site_before_cache_build_and_upload": "AssertionError: 'export SUGGEST_OUTPUT=\"$GITHUB_OUTPUT\"' not found in '# no readings (a quick run with no cached readings that open): the site keeps the last good build\\n[ -s a"
+  }
  }
 }

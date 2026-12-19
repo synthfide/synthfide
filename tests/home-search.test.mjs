@@ -22,29 +22,44 @@ function home(data={},lang="en",search=""){
   const form=element("form"), ids={hq:element("input"),hsug:element("ul"),hv:element("div"),examples:element("div")};
   form.dataset={root:html.match(/data-root="([^"]+)"/)[1]};
   ids.hq.dataset={en:html.match(/data-en="([^"]+)"/)[1],zh:html.match(/data-zh="([^"]+)"/)[1]};
-  const toggle=element("button");
+  const toggle=element("button"),link=element("a"),saved=[];
   const doc={...element("document"),documentElement:{lang:lang==="zh"?"zh-CN":"en"},
-    querySelectorAll:s=>s==="[data-set-lang]"?[toggle]:[],querySelector:()=>form,getElementById:id=>ids[id],createElement:element};
+    querySelectorAll:s=>s==="[data-set-lang]"?[toggle]:s===".lang a[hreflang]"?[link]:[],querySelector:s=>s===".hsearch"?form:null,getElementById:id=>ids[id],createElement:element};
   const calls=[],jumps=[],copied=[];
   const fetch=async(url,init)=>{
     calls.push([url,init]);
     const key=url.includes("suggest.json")?"agents":url.includes("index.json")?"servers":url.includes("/agent?")?"agent":"check";
     const value=await data[key];
     if(value instanceof Error)throw value;
+    if(value===404)return {ok:false,status:404};
     return {ok:true,json:async()=>["agents","servers"].includes(key)?{[key]:value||[]}:value};
   };
   let timer;
-  new Function("document","window","fetch","location","setTimeout","clearTimeout","navigator",script)(
+  let loaded=script;
+  if(data.legacy){
+    Object.assign(ids,{q:ids.hq,results:ids.hsug,qs:ids.hv});
+    delete ids.hq;delete ids.hsug;delete ids.hv;
+    form.classList=ids.results.classList={add(){}};
+    ids.q.form=form;
+    doc.querySelector=s=>s===".qtry"?ids.examples:null;
+    loaded="";
+    doc.head={appendChild(e){assert.equal(e.src,"../assets/search.js");loaded=script}};
+    const mcp=readFileSync(new URL("../mcp-score/static/mcp.js",import.meta.url),"utf8");
+    new Function("document","window",mcp.split('  var sec=document.querySelector(".srv")')[0]+'})();')(doc,{});
+    assert.ok(loaded,"old #q loads shared search");
+  }
+  new Function("document","window","fetch","location","setTimeout","clearTimeout","navigator","sessionStorage",loaded)(
     doc,{fetch},fetch,{search,assign:path=>jumps.push(path)},fn=>timer=fn,()=>timer=null,
-    {clipboard:{writeText:async text=>copied.push(text)}});
+    {clipboard:{writeText:async text=>copied.push(text)}},{setItem:(k,v)=>saved.push(v),getItem:()=>null,removeItem(){}});
   function type(v,submit=false){
-    ids.hq.value=v;
-    ids.hq.emit("input");
+    const input=ids.hq||ids.q;
+    input.value=v;
+    input.emit("input");
     if(submit)form.emit("submit");
     else if(timer)timer();
     return tick()
   }
-  return {...ids,calls,jumps,type,copied,switchLang(l){
+  return {...ids,calls,jumps,type,copied,link,saved,switchLang(l){
     doc.documentElement.lang=l;
     toggle.emit("click");
     doc.emit("click",{target:{closest:s=>s.includes("[data-set-lang]")?toggle:null}});
@@ -85,8 +100,11 @@ test("only a unique exact result opens, never a fuzzy name, a shared host or a f
   const h=home({agents,servers:[["com.stripe/mcp","Stripe",94]]},"zh");
   await h.type("Only",true);await h.type("one.example",true);
   assert.deepEqual(h.jumps,[]);
-  await h.type("Only One",true);await h.type("Stripe",true);
-  assert.deepEqual(h.jumps,["../agents/a/one.example/Mixed/","../mcp/s/com.stripe/mcp/"]);
+  await h.type("Only One",true);
+  assert.deepEqual(h.jumps,[]);
+  assert.equal(h.hsug.children[1].firstChild.href,"../agents/a/one.example/Mixed/");
+  await h.type("Stripe",true);
+  assert.deepEqual(h.jumps,["../mcp/s/com.stripe/mcp/"]);
   const malformed=home({agents,servers:[null]});
   await malformed.type("Only One",true);
   assert.deepEqual(malformed.jumps,[]);
@@ -172,7 +190,8 @@ test("a declared host can differ from the tool name and a bare package matches a
   assert.deepEqual(h.jumps,[]);
   assert.equal(h.hsug.children.filter(x=>x.className==="group").length,2);
   await h.type("search-cli",true);
-  assert.deepEqual(h.jumps,["./mcp/s/org.example/remote/"]);
+  assert.deepEqual(h.jumps,[]);
+  assert.equal(h.hsug.children[1].firstChild.href,"./mcp/s/org.example/remote/");
 });
 
 test("late answers for a replaced card or tool never render or redirect",async()=>{
@@ -248,4 +267,112 @@ test("switching language with a mixed list open preserves choices and reuses bot
   assert.deepEqual(h.hsug.children.filter(x=>x.className==="group").map(x=>x.textContent),["工具","智能体"]);
   assert.equal(h.calls.length,2);
   assert.deepEqual(h.jumps,[]);
+});
+
+test("private addresses never reach requests, language transfer or fallback links",async()=>{
+  const vectors=JSON.parse(readFileSync(new URL("../agents/tests/reach_vectors.json",import.meta.url)));
+  const urls=vectors.filter(([url,why])=>why==="unsafe"&&/^https:\/\/[a-z0-9.-]+\//i.test(url)&&!/\s/.test(url)).map(([url])=>url);
+  for(const v of new Set([...urls,"https://example.org/apikey/DEMO/card.json","hooks.slack.com/services/T0/B0/x",
+      "https://discord.com/api/webhooks/1/x","https://x.com:443/jwt/abc/card.json"])){
+    const h=home({agent:{agent:null}});
+    await h.type(v,true);h.link.emit("click");
+    assert.deepEqual(h.calls,[],v);assert.deepEqual(h.saved,[],v);
+    assert.deepEqual(h.jumps,[],v);assert.equal(h.hv.children.length,0,v);
+    assert.match(h.hsug.textContent,/Remove|Check the code/,v);
+  }
+  const h=home();await h.type("https://x.com/agent-card");h.link.emit("click");
+  assert.equal(h.saved.length,1);
+});
+
+test("alternate sources, unknown flags and multiple targets cannot turn into exact commands",async()=>{
+  for(const v of ["npm exec fetch --registry=https://alt.test","uvx fetch --index-url https://alt.test",
+    "uvx -i other real-package","pip install --extra-index-url other pkg","npm install a b",
+    "pip install a b","npm exec foo --package=bar","npx --reg other foo","uvx --other foo",
+    "npx -i other real-package","npm exec foo -- --registry=other","uvx foo; echo bar"]){
+    const h=home();await h.type(v,true);h.link.emit("click");
+    assert.deepEqual(h.calls,[],v);assert.deepEqual(h.saved,[],v);
+    assert.match(h.hsug.textContent,/package name/,v);
+  }
+});
+
+test("brand conflicts and self-declared titles, hosts and card names only suggest choices",async()=>{
+  const own=["com.acme/payments","Acme Payments",94,10,12,true,[]];
+  const other=["io.github.other/tool","Acme",30,1,12,true,["acme.com"]];
+  for(const servers of [[other],[other,own]]){
+    const h=home({servers});
+    for(const v of ["Acme","acme.com"]){
+      await h.type(v,true);
+      assert.deepEqual(h.jumps,[],v);
+      assert.match(h.hsug.textContent,/io.github.other\/tool/);
+      if(servers.length===2)assert.match(h.hsug.children[1].firstChild.href,/com.acme\/payments/);
+    }
+  }
+  const h=home({agents:[["other.example","Acme"]]});await h.type("Acme",true);
+  assert.deepEqual(h.jumps,[]);
+});
+
+test("www and bare agent hosts each open only their own exact profile",async()=>{
+  const agents=[["demo.test","One"],["www.demo.test","Two"]];
+  const h=home({agents});
+  await h.type("https://www.demo.test/",true);await h.type("demo.test",true);
+  assert.deepEqual(h.jumps,["./agents/a/www.demo.test/","./agents/a/demo.test/"]);
+  const bare=home({agents:agents.slice(0,1)});await bare.type("www.demo.test",true);
+  assert.deepEqual(bare.jumps,[]);assert.match(bare.hsug.textContent,/demo.test/);
+});
+
+test("installer flags consume the right values and SSH only sends the public GitHub project",async()=>{
+  for(const [v,target] of [["npm install -g synthfide-mcp","npx synthfide-mcp"],
+    ["pip install -U mcp-server-git","uvx mcp-server-git"],["docker run --env-file .env org/app","docker run org/app"],
+    ["docker run --env-file=.env -p 80:80 org/app","docker run org/app"],["uvx -p 3.12 fetch","uvx fetch"],
+    ["npx -p example -- app","npx --package=example"],["uvx --from example app","uvx --from=example"],
+    ["ssh://git@github.com/owner/repo.git","https://github.com/owner/repo"]]){
+    const h=home();await h.type(v,true);
+    assert.deepEqual(h.calls.map(([,init])=>JSON.parse(init.body).target),[target],v);
+  }
+});
+
+test("card paths preserve trailing slash and case, other HTTPS paths offer a choice first",async()=>{
+  for(const url of ["https://x.com/a.json/","https://example.com/agent-card","https://example.com/Team/Card.JSON/"]){
+    const h=home({agent:{agent:null}});await h.type(url,true);
+    assert.deepEqual(h.calls.map(([u])=>u),["https://mcp.synthfide.com/agent?agent="+encodeURIComponent(url)+"&lang=en"]);
+  }
+  for(const path of ["/custom/path","/mcp"])for(const kind of [0,1]){
+    const h=home({agent:{agent:null}});
+    await h.type("https://example.com"+path,true);
+    assert.deepEqual(h.calls,[]);
+    const buttons=h.hsug.firstChild.children;
+    assert.deepEqual(buttons.map(b=>b.textContent),["Tool","AI agent card"]);
+    buttons[kind].emit("click");await tick();
+    assert.match(h.calls[0][0],kind?/\/agent\?/:/\/check$/);
+  }
+});
+
+test("missing agent suggestions leave only tool candidates, with no error, wait or redirect",async()=>{
+  const h=home({agents:404,servers:[["com.acme/mcp","Acme",98,11,12,true]]});
+  for(const query of ["Acme","absent","Acme"]){
+    await h.type(query,true);
+    assert.deepEqual(h.jumps,[]);
+    assert.doesNotMatch(h.hsug.textContent,/Checking|could not load|AI agents/i);
+    if(query==="Acme")assert.match(h.hsug.textContent,/Tools.*Acme/);
+  }
+  assert.equal(h.calls.length,2);
+});
+
+test("legacy #q with the new directory script still searches a six-column index",async()=>{
+  const h=home({legacy:true,agents:404,servers:[["com.acme/mcp","Acme",98,11,12,true]]});
+  await h.type("Acme");
+  assert.equal(h.results.children[1].firstChild.href,"../mcp/s/com.acme/mcp/");
+  await h.type("npx demo",true);
+  assert.equal(JSON.parse(h.calls.at(-1)[1].body).target,"npx demo");
+});
+
+test("invalid aliases release the loading state and a new input retries the broken index",async()=>{
+  const data={servers:[["com.acme/tool","Test",87,8,10,true,[null]]]};
+  const h=home(data);await h.type("acme.com",true);
+  assert.match(h.hsug.textContent,/could not load/);
+  assert.doesNotMatch(h.hsug.textContent,/Checking/);
+  data.servers=[["com.acme/tool","Test",87,8,10,true,["acme.com"]]];
+  await h.type("acme.com");
+  assert.equal(h.calls.filter(([url])=>url.includes("index.json")).length,2);
+  assert.match(h.hsug.textContent,/Tools.*Test/);
 });

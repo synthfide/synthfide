@@ -541,6 +541,62 @@ class Order(unittest.TestCase):
 
 
 class SiteCopy(unittest.TestCase):
+    def test_replay_tree_builds_the_shared_search(self):
+        import replay
+        import subprocess
+        from unittest.mock import patch
+        # Import in a fresh process so modules from the checkout cannot satisfy a missing file.
+        with patch.object(os, "symlink"):
+            tree = replay.tree()
+        self.addCleanup(shutil.rmtree, tree)
+        run = subprocess.run([sys.executable, "-c",
+                              "import agent_build as b; print(b.index_page([], '../', 0))"],
+                             cwd=os.path.join(tree, "agents"), capture_output=True, text=True, encoding="utf-8",
+                             env=dict(os.environ, PYTHONUTF8="1"))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn("assets/search.js?v=", run.stdout)
+
+    def test_oversize_blocks_site_before_cache_build_and_upload(self):
+        import yaml
+        import subprocess
+        from pathlib import Path
+        from unittest.mock import patch
+        root = Path(HERE).parents[1]
+        jobs = yaml.safe_load((root / ".github/workflows/mcp-score.yml").read_text(encoding="utf-8"))["jobs"]
+        agent = jobs["agents"]
+        build = next(s for s in agent["steps"] if s.get("id") == "agent_build")
+        steps = jobs["scan"]["steps"]
+        with tempfile.TemporaryDirectory() as d:
+            output = Path(d, "outputs")
+            cache = Path(d, "agents/api/suggest.json")
+            cache.parent.mkdir(parents=True)
+            for name in ("查" * 200000, random.Random(42).randbytes(180000).hex()):
+                output.write_text("")
+                with patch.dict(os.environ, SUGGEST_OUTPUT=str(output)):
+                    with self.assertRaisesRegex(SystemExit, "too large"):
+                        B.suggestions([["example.org", name]])
+                self.assertEqual(output.read_text().strip(), "oversize=true")
+                cache.write_text(json.dumps({"agents": [["example.org", name]]}, ensure_ascii=False), encoding="utf-8")
+                run = subprocess.run([sys.executable, str(root / "agents/site_check.py"), "size", d], capture_output=True)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn(b"suggest.json too large", run.stderr)
+            with patch.dict(os.environ, SUGGEST_OUTPUT=str(output)):
+                output.write_text("")
+                B.suggestions([["example.org", "Demo"]])
+                self.assertEqual(output.read_text(), "")
+        self.assertIn('export SUGGEST_OUTPUT="$GITHUB_OUTPUT"', build["run"])
+        self.assertEqual(agent["outputs"]["oversize"], "${{ steps.agent_build.outputs.oversize }}")
+        self.assertIn("agents", jobs["scan"]["needs"])
+        self.assertEqual(steps[0]["if"], "needs.agents.outputs.oversize == 'true'")
+        self.assertEqual(steps[0]["run"], "exit 1")
+        self.assertFalse(steps[0].get("continue-on-error"))
+        size = next(i for i, step in enumerate(steps) if step.get("run") == "python agents/site_check.py size _agents")
+        self.assertFalse(steps[size].get("continue-on-error"))
+        self.assertEqual(steps[size - 1]["with"]["path"], "_agents")
+        self.assertLess(size, next(i for i, step in enumerate(steps) if step.get("name") == "Build site"))
+        upload = next(step for step in steps if "upload-pages-artifact" in step.get("uses", ""))
+        self.assertNotRegex(upload.get("if", ""), r"always\(|!cancelled\(|failure\(")
+
     def test_suggestions_have_only_full_ids_and_names_and_both_byte_limits(self):
         row = ["a.example/team/One", "小助手", "company", 100]
         self.assertEqual(json.loads(B.suggestions([row])), {"agents": [row[:2]]})
@@ -624,7 +680,7 @@ class SiteCopy(unittest.TestCase):
         wf = open(os.path.join(HERE, "..", "..", ".github", "workflows", "mcp-score.yml"), encoding="utf-8").read()
         self.assertIn("python agents/site_check.py _agents; then cp -r _agents/agents _site/", wf)
         src = open(os.path.join(HERE, "..", "site_check.py"), encoding="utf-8").read()
-        self.assertEqual(re.findall(r"^import (.*)$", src, re.M), ["json, os, re, sys, urllib.error, urllib.request"])  # runs without the agents job's packages
+        self.assertEqual(re.findall(r"^import (.*)$", src, re.M), ["gzip, json, os, re, sys, urllib.error, urllib.request"])  # runs without the agents job's packages
 
 
 def files(d):

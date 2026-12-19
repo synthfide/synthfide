@@ -16,5 +16,5 @@ TOOLS = NAV[1:] + (
 )
 
 
-def nav_links(root, tr):
-    return "".join(f'<a href="{root}{url}">{tr(en, zh)}</a>' for url, en, zh in NAV)
+def nav_links(root, tr, home=None):
+    return "".join(f'<a href="{root + url if url else home or root}">{tr(en, zh)}</a>' for url, en, zh in NAV)

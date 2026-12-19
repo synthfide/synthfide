@@ -88,7 +88,7 @@ def page(k, agent):
     ]
     info = ''.join(f'<div><h3>{label}</h3><ul>{"".join(f"<li>{line}</li>" for line in lines)}</ul>'
                    f'<a href="{r}{url}">{link} →</a></div>' for label, url, link, lines in columns)
-    nav = nav_links(r, tr)
+    nav = nav_links(r, tr, home="./")
     fbph, fbsend, fberr, fblead = (json.dumps(tr(e, z), ensure_ascii=False) for e, z in [
         ("What could be better? What else would help?", "哪里不好用？还想要什么？"), ("Send", "发送"),
         ("Not sent. Please try again in a minute.", "没有发出，请过一分钟再试。"),
@@ -138,7 +138,7 @@ def page(k, agent):
   <p class="free">{tr("Free to check · No sign-up · See the evidence", "免费查询 · 无需注册 · 证据可查")}</p>
 </section>
 <section id="daily">
-  <h2>{tr("Let your AI check", "让你的 AI 来查")}</h2>
+  <h2>{tr("Let your AI check", "让AI去查")}</h2>
   {daily_card(tr, t['lang'])}
   <a href="{r}mcp/use/#install">{tr("Add Synthfide to your AI", "把 Synthfide 装进你的 AI")} →</a>
 </section>

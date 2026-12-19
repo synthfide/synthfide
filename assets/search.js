@@ -22,7 +22,20 @@
 
   var f=document.querySelector('.hsearch'), q=document.getElementById('hq'), ul=document.getElementById('hsug'),
       out=document.getElementById('hv'), examples=document.getElementById('examples');
+  var legacy=!q&&document.getElementById('q');
+  if(legacy){
+    q=legacy;f=q.form;ul=document.getElementById('results');out=document.getElementById('qs');
+    examples=document.querySelector('.qtry')||document.createElement('div');
+    f.dataset.root='../';
+    q.dataset.en=q.dataset.zh=q.placeholder;
+    f.classList.add('hsearch');
+    ul.classList.add('hsug');
+    f.appendChild(ul);
+    ul.hidden=true
+  }
   if(!f||!q||!ul||!out||!window.fetch)return;
+  q.disabled=false;
+  f.querySelectorAll('button[type="submit"]').forEach(function(b){b.disabled=false});
   var tm,root=f.dataset.root,lang,W,seq=0,sug=0,asked=null,selected=null,composing=false;
   var LEVELS=/^(go|ok|look|stop|wait|pick|none)$/;
   var indexes={};
@@ -35,6 +48,8 @@
     W={
       enterButton:tr("Check here","在此查询"),tools:tr("Tools","工具"),agents:tr("AI agents","智能体"),
       who:tr("Use a card address to check who sent an agent","用名片地址查谁派它来的"),
+      kind:tr("What would you like to check?","你想查什么？"),
+      tool:tr("Tool","工具"),agent:tr("AI agent card","智能体名片"),
       busy:tr("Checking…","正在查…"),err:tr("Could not check right now. Please try again later.","暂时查不了，请稍后再试。"),
       incomplete:tr("One list could not load. Type again to retry.","有一份名单暂时无法加载，请重新输入。"),
       enter:tr("Press Enter or tap Check.","按回车或点“查询”。"),
@@ -78,68 +93,127 @@
       || /(?:^|\s|["'])[a-z_]\w*=(?!=)|:\/\/[^/?#\s]*@|\/(?:tokens?|keys?|secrets?|auth|password)\/|(?:^|\s)-H\s*["']?\S+:/i.test(v)
   }
 
-  // Rebuild the command with just the package and its ecosystem. Never forward arbitrary options.
+  // Same secret hosts and path rules as reach.ts. Inspect the raw path before any URL normalization.
+  function privateAddress(v){
+    var parts=/^(?:https?:\/\/)?([^/?#\s]+)(.*)$/is.exec(v);
+    if(!parts)return true;
+    var host=parts[1].split(':')[0].toLowerCase().replace(/\.$/,''),path=parts[2]||'/';
+    if(Array.from(v).length>512||/[?#%\\]/.test(path)||parts[1].includes('@'))return true;
+    if(/^(hooks\.slack\.com|hooks\.zapier\.com)$|(^|\.)webhook\.office\.com$/.test(host))return true;
+    if(/^(discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)$/.test(host)&&/^\/api\/(v\d+\/)?webhooks\//i.test(path))return true;
+    return path.split('/').some(function(seg){
+      return Array.from(seg).length>24||/[;=]|[a-z0-9]{16}/i.test(seg)
+        ||/(?:^|[^a-z0-9])(?:tokens?|secrets?|keys?|apikey|sig|signature|auth|jwt|hooks?|webhooks?|password|passwd|credentials?)(?:$|[^a-z0-9])/i.test(seg)
+        ||(seg.match(/[a-z0-9]{12,}/ig)||[]).some(function(run){return /\d/.test(run)&&/[a-z]/i.test(run)})
+    })
+  }
+
+  // Only discard options whose meaning is known for this installer. Never send option values.
   function command(v){
-    var m=/^(npx|bunx|pnpx|npm\s+(?:x|exec|i|install)|pnpm\s+(?:dlx|add)|yarn\s+(?:dlx|add)|uvx|uv\s+tool\s+run|pipx\s+run|pip3?\s+install|(?:docker|podman)\s+(?:container\s+)?run)\s+(.+)$/i.exec(v);
+    var m=/^(npx|bunx|pnpx|npm\s+(?:x|exec|i|install)|pnpm\s+(?:dlx|add)|yarn\s+(?:dlx|add)|uvx|uv\s+tool\s+run|pipx\s+run|pip3?\s+install|(?:docker|podman)\s+(?:container\s+)?run)\s+(.+)$/is.exec(v);
     if(!m)return null;
-    var docker=/^(docker|podman)/i.test(m[1]), python=/^(uv|pip)/i.test(m[1]);
-    var tokens=m[2].match(/"[^"]*"|'[^']*'|\S+/g);
-    while(tokens&&tokens.length){
-      var t=tokens.shift().replace(/^["']|["']$/g,'');
-      if(t==='--'||/^(?:-y|--yes|-q|--quiet|--offline|--isolated|--no-cache|--refresh|-it?|-ti?|-d|--rm|--init|--tty|--interactive|--detach)$/.test(t))continue;
-      if(docker&&/^(?:-e|--env|-v|--volume|-p|--publish|--name|--network|--platform|--pull|--user|-u|--workdir|-w)(=|$)/.test(t)){
-        if(!t.includes('='))tokens.shift();
+    if(/[^\x20-\x7e\t]|[\\$\x60;|&<>(){}*?!\[\]#]/.test(v))return '';
+    var cmd=m[1].toLowerCase().replace(/\s+/g,' '),docker=/^(docker|podman)/.test(cmd),python=/^(uv|pip)/.test(cmd);
+    var flags,values=[],selector;
+    if(docker){
+      flags='-i -t -it -ti -d --rm --init --interactive --tty --detach';
+      values='-e --env --env-file -v --volume -p --publish --name --network --net -w --workdir -u --user --pull --platform -m --memory --cpus --restart -l --label --add-host'.split(' ')
+    }else if(/^uv/.test(cmd)){
+      flags='-q --quiet --offline --isolated --no-cache --refresh';
+      values=['--python','-p'];selector='--from'
+    }else if(cmd==='pipx run'){
+      flags='-q --quiet -v --verbose';values=['--python'];selector='--spec'
+    }else if(python){
+      flags='-U --upgrade -q --quiet -v --verbose --user --no-cache-dir --no-deps'
+    }else if(/ (i|install|add)$/.test(cmd)){
+      flags='-g --global -D --save-dev -S --save -E --save-exact --no-save --silent'
+    }else{
+      flags='-y --yes -q --quiet';selector='--package'
+    }
+    var switches=flags.split(' ');
+    var tokens=m[2].match(/"[^"]*"|'[^']*'|[^\s"']+/g)||[];
+    if(tokens.join(' ')!==m[2].trim().replace(/[ \t]+/g,' '))return '';
+    tokens=tokens.map(function(t){return t.replace(/^["']|["']$/g,'')});
+    var target='',explicit='',end=false;
+    while(tokens.length){
+      var t=tokens.shift(),key=t.split('=')[0];
+      if(!end&&t==='--'){end=true;continue}
+      if(!end&&t.startsWith('-')){
+        if(switches.includes(t))continue;
+        if(t==='--browser'&&cmd==='npx'&&target){
+          if(!/^(chromium|firefox|webkit|chrome|msedge)$/.test(tokens.shift()))return '';
+          continue
+        }
+        var pick=selector&&(key===selector||(key==='-p'&&cmd==='npx'));
+        if(!pick&&!values.includes(key))return '';
+        var val=t.includes('=')?t.slice(key.length+1):tokens.shift();
+        if(!val||val.startsWith('-'))return '';
+        if(pick){if(explicit||target)return '';explicit=val}
         continue
       }
-      if(python&&/^(--python|-p)(=|$)/.test(t)){if(!t.includes('='))tokens.shift();continue}
-      var option=/^(--package|--spec|--from|-p)(?:=(.+))?$/.exec(t);
-      if(option)t=option[2]||tokens.shift()||'';
-      var valid=docker ? /^[\w][\w.-]*(?:\/[\w.-]+)*(?::[\w.-]+)?$/ :
-        python ? /^[\w][\w.-]*(?:==[\w.+-]+)?$/ : /^(?:@[\w.-]+\/)?[\w~][\w.~-]*(?:@[\w.^~-]+)?$/;
-      if(!valid.test(t)||tokens.some(function(x){return /^(--package|--from|--spec|-p)(=|$)/.test(x)}))return '';
-      if(option){
-        if(option[1]==='--spec')return 'pipx run --spec='+t;
-        if(option[1]==='--from')return 'uvx --from='+t;
-        return 'npx --package='+t
-      }
-      return (docker?'docker run ':python?'uvx ':'npx ')+t
+      if(target||!t||t.startsWith('-'))return '';
+      target=t;
+      if(docker)break
     }
-    return ''
+    var valid=docker ? /^[\w][\w.-]*(?:\/[\w.-]+)*(?::[\w.-]+)?$/ :
+      python ? /^[\w][\w.-]*(?:==[\w.+-]+)?$/ : /^(?:@[\w.-]+\/)?[\w~][\w.~-]*(?:@[\w.^~-]+)?$/;
+    if(!valid.test(explicit||target))return '';
+    var launcher=docker?'docker run ':cmd==='pipx run'&&explicit?'pipx run ':python?'uvx ':'npx ';
+    return launcher+(explicit?selector+'='+explicit:target)
   }
 
   function classify(v){
     if(v.length>4096)return {error:W.package};
+    // The literal git user on github.com is part of the public SSH spelling.
+    if(/^ssh:\/\/git@github\.com\/[\w-]+\/[\w.-]+$/i.test(v))v=v.slice(6);
     if(sensitive(v))return {error:W.secret};
     if(/^synthfide:/i.test(v))return /^synthfide:[0-9a-f]{16}$/i.test(v)?{agent:v.toLowerCase()}:{error:W.invalid};
     var cmd=command(v);
     if(cmd!==null)return cmd?{tool:cmd}:{error:W.package};
     v=v.replace(/^(https?:\/\/)?(www\.)?github%2ecom(?=[:/]|$)/i,'$1$2github.com');
-    var gh=/^(?:(?:https?:\/\/)?(?:www\.)?github\.com(?::443)?\/|(?:ssh:\/\/)?git@github\.com[:/])([\w-]+)\/([\w.-]+)(?:[/?#]|$)/i.exec(v);
-    if(gh)return {tool:'https://github.com/'+gh[1]+'/'+gh[2].replace(/\.git$/i,'')};
+    var gh=/^(?:(?:https?:\/\/)?(?:www\.)?github\.com(?::443)?\/|git@github\.com[:/])([\w-]+)\/([\w.-]+)(?:[/?#]|$)/i.exec(v);
+    if(gh){
+      var repo='https://github.com/'+gh[1]+'/'+gh[2].replace(/\.git$/i,'');
+      return privateAddress(repo)?{error:W.secret}:{tool:repo}
+    }
     if(/^(?:https?:\/\/)?(?:www\.)?github\.com(?:[:/?#]|$)/i.test(v))return {error:W.github};
-    if(/\.json(?:$|[?#])|\/\.well-known\/agent/i.test(v)){
-      return /^https:\/\/[a-z0-9.-]+(?::443)?\/[^?#\\\s]+\.json$/i.test(v)?{agent:v,card:true}:{error:W.invalid}
+    var hasQuery=v.includes('?');
+    var url=/^https?:\/\//i.test(v),card=/\.json\/*(?:$|[?#])|\/(?:\.well-known\/agent(?:-card)?|agent-card)\/*(?:$|[?#])/i.test(v);
+    if(url||/^(?:[a-z0-9-]+\.)+[a-z0-9-]+\.?(?::\d+)?(?:\/|$)/i.test(v)){
+      // Strip public campaign tags on tool links before checking or retaining the target.
+      if(!card)v=v.replace(/\?utm(?:_\w+)?=[\w.-]+(?:&utm_\w+=[\w.-]+)*$/i,'');
+      if(privateAddress(v))return {error:W.secret}
     }
+    var web=/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z0-9-]+\.?)(?::(\d+))?(\/[^\s?#\\]*)?$/i.exec(v);
+    var canBeCard=web&&/^https:\/\//i.test(v)&&(!web[2]||+web[2]===443)
+      &&/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\.?$/i.test(web[1]);
+    if(card)return canBeCard?{agent:v,card:true}:{error:W.invalid};
     if(/^(?:@[\w.-]+\/[\w.-]+(?:@[\w.^~-]+)?|[\w.-]+(?:@|==)[\w.^~-]+|[\w.-]+\/[\w.-]+(?:[:@][\w.-]+)?|(?:mcp-|[\w-]+-mcp(?:-|$))[\w-]*)$/i.test(v))return {tool:v};
-    var web=/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z0-9-]+)(?::\d+)?(\/[^\s?#]*)?(?:[?#]\S*)?$/i.exec(v);
     if(web){
-      if(web[2]&&web[2]!=='/')return {tool:v.split(/[?#]/)[0]};
-      return {word:web[1].replace(/^www\./i,'').toLowerCase(),domain:true}
+      if(web[3]&&web[3]!=='/'){
+        if(canBeCard&&!hasQuery)return {both:v};
+        return {tool:v}
+      }
+      return {word:web[1].replace(/\.$/,'').toLowerCase(),domain:true}
     }
-    return {word:v.toLowerCase()}
+    return url?{error:W.invalid}:{word:v.toLowerCase()}
   }
 
   function load(key){
     if(!indexes[key]){
       var path=key==='agents'?'agents/api/suggest.json':'mcp/api/index.json';
       indexes[key]=fetch(root+path).then(function(r){
+        if(key==='agents'&&r.status===404)return undefined;
         if(!r.ok)throw Error();
         return r.json()
       }).then(function(d){
-        if(!Array.isArray(d[key]))throw Error();
+        if(key==='agents'&&d===undefined)return null;
+        if(!d||!Array.isArray(d[key]))throw Error();
+        var hasAliases=Array.isArray(d.fields)&&d.fields[6]==='aliases';
         if(d[key].some(function(r){
           return !Array.isArray(r)||!r[0]||typeof r[0]!=='string'||(r[1]!=null&&typeof r[1]!=='string')
             ||(key==='agents'&&r.length!==2)
+            ||(key==='servers'&&(r.length>6||hasAliases)&&(!Array.isArray(r[6])||r[6].some(function(x){return typeof x!=='string'})))
         }))throw Error();
         return d[key]
       }).catch(function(e){delete indexes[key];throw e})
@@ -151,14 +225,23 @@
     var hits=[], word=query.word;
     rows.forEach(function(r){
       var id=r[0], name=agents?(r[1]||id):SF_short(r);
-      var host=id.split('/')[0].toLowerCase();
-      if(!agents&&query.domain)host=host.split('.').reverse().join('.');
+      var ns=id.split('/')[0].toLowerCase(),parts=ns.split('.');
+      var brand=parts[ns.startsWith('io.github.')?2:1];
+      var host=agents||!query.domain?ns:parts.reverse().join('.');
       var aliases=!agents&&Array.isArray(r[6])?r[6]:[];
-      var exact=aliases.includes(word)||name.toLowerCase()===word||(!agents&&id.toLowerCase()===word)||(agents&&host===word);
       var rank=agents?(id.toLowerCase().includes(word)||name.toLowerCase().includes(word)?1:-1):SF_rank(r,word);
-      if(query.domain&&(host===word||host.endsWith('.'+word)||aliases.some(function(x){return x.endsWith('.'+word)})))rank=0;
-      if(exact&&rank<0)rank=0;
-      if(exact||rank>=0)hits.push({id:id,name:name,exact:exact,rank:rank,score:r[2]||0})
+      // Names on cards, tool titles and aliases are search hints, never proof of ownership.
+      var exact=agents?query.domain&&host===word:
+        id.toLowerCase()===word||(r[5]!==false&&(query.domain?host===word:brand===word));
+      var claimed=aliases.includes(word)||name.toLowerCase()===word;
+      if(query.domain){
+        var bare=word.replace(/^www\./,'');
+        function related(x){return x===bare||x.endsWith('.'+bare)}
+        if(related(host)||aliases.some(related))rank=0;
+        claimed=claimed||aliases.includes(bare)
+      }
+      if(claimed&&rank<0)rank=1;
+      if(exact||rank>=0)hits.push({id:id,name:name,exact:!!exact,claimed:claimed,rank:rank,score:r[2]||0})
     });
     return hits.sort(function(a,b){return b.exact-a.exact||a.rank-b.rank||b.score-a.score})
   }
@@ -200,6 +283,18 @@
     var input=classify(v);
     if(input.error){message(input.error);return}
     if(submit&&selected&&selected.shown===v){check(selected.name);return}
+    if(input.both){
+      var row=message(W.kind);
+      function option(label,run){
+        var b=el('button','inline-check',label);
+        b.type='button';
+        b.addEventListener('click',function(){if(mine===sug&&q.value.trim()===v)run()});
+        row.appendChild(b)
+      }
+      option(W.tool,function(){check(input.both)});
+      option(W.agent,function(){agentCheck({agent:input.both,card:true})});
+      return
+    }
     if(input.tool||input.agent){
       if(!submit){message(W.enter);return}
       if(input.agent)agentCheck(input);else check(input.tool);
@@ -209,28 +304,39 @@
       if(submit)noMatch(message(W.none));
       return
     }
-    var tools=[],agents=[],pending=2,failed=false;
+    var tools=[],agents=[],pending=2,failed=false,missing=false;
     message(W.busy);
     function draw(){
       if(mine!==sug||q.value.trim()!==v)return;
       pending--;
       var all=tools.concat(agents), exact=all.filter(function(x){return x.exact});
-      if(submit&&!pending&&!failed&&!(tools.length&&agents.length)&&exact.length===1){
+      var conflict=tools.some(function(hit){return hit.claimed&&!hit.exact});
+      if(submit&&!pending&&!failed&&!missing&&!conflict&&!(tools.length&&agents.length)&&exact.length===1){
         location.assign(root+(agents.length?'agents/a/':'mcp/s/')+exact[0].id+'/');
         return
       }
       ul.textContent='';
       group(tools,false);group(agents,true);
       if(pending||failed)ul.appendChild(el('li','none',failed?W.incomplete:W.busy));
-      else if(!all.length){
+      else if(!all.length&&!missing){
         var empty=message(W.none);
         noMatch(empty);
         if(window.SF_fbNoMatch&&/^[\p{L}\p{N} ._-]+$/u.test(v))window.SF_fbNoMatch(v,empty)
       }
+      else if(!all.length){ul.hidden=true;examples.hidden=false}
     }
-    function fail(){failed=true;draw()}
-    load('servers').then(function(rows){tools=matches(rows,input,false);draw()},fail);
-    load('agents').then(function(rows){agents=matches(rows,input,true);draw()},fail)
+    function collect(key){
+      var request=load(key);
+      request.then(function(rows){
+        if(rows===null){missing=true;return}
+        if(key==='agents')agents=matches(rows,input,true);
+        else tools=matches(rows,input,false)
+      }).catch(function(){
+        if(indexes[key]===request)delete indexes[key];
+        failed=true
+      }).then(draw)
+    }
+    collect('servers');collect('agents')
   }
 
   function copy(s,b){var my=seq;function done(){if(my!==seq)return;b.textContent=W.copied;setTimeout(function(){b.textContent=W.copy},1800)}
@@ -251,7 +357,9 @@
     if(lv!=='pick'){var b=el('button','vcopy',W.copy);b.type='button';b.addEventListener('click',function(){copy(W.src+v+(name?W.o+name+W.c:'')+(page?W.more+page:''),b)});row.appendChild(b)}
     if(lv==='none')noMatch(row);
     if(row.firstChild)out.appendChild(row)}
-  function check(t){var my=++seq;asked=q.value.trim();hide();out.hidden=false;out.className='verdict wait';out.textContent='';out.appendChild(el('p','vt',W.busy));
+  function check(t){
+    if(sensitive(t)||(/^https?:\/\//i.test(t)&&privateAddress(t))){message(W.secret);return}
+    var my=++seq;asked=q.value.trim();hide();out.hidden=false;out.className='verdict wait';out.textContent='';out.appendChild(el('p','vt',W.busy));
     fetch('https://mcp.synthfide.com/check',{method:'POST',headers:{'content-type':'text/plain'},body:JSON.stringify({target:t,lang:lang,intent:'verify'})})
       .then(function(r){if(!r.ok)throw 0;return r.json()})
       .then(function(d){
@@ -305,14 +413,15 @@
   });
   // A link can prefill the box. Only user interaction starts loading lists.
   var pre=new URLSearchParams(location.search).get('q');
-  if(pre){q.value=pre.slice(0,4097);examples.hidden=true;message(W.enter)}
+  if(pre&&(!legacy||!q.value)){q.value=pre.slice(0,4097);examples.hidden=true;message(W.enter)}
+  if(legacy&&q.value)search(false);
   // Transfer a public query once, within this tab. Never store pasted command options or URL parameters.
   var stateKey='sf-home-query';
   document.querySelectorAll('.lang a[hreflang]').forEach(function(a){
     a.addEventListener('click',function(e){
       if(composing||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button)return;
       var v=q.value.trim(), input=classify(v);
-      if(!v||input.error)return;
+      if(!v||input.error||input.both)return;
       var safe=input.tool||input.agent||(input.domain?input.word:v);
       if(input.word&&!input.domain&&!/^[\p{L}\p{N} ._-]+$/u.test(v))return;
       try{sessionStorage.setItem(stateKey,JSON.stringify({value:safe,pick:selected&&selected.name,
@@ -324,7 +433,7 @@
     sessionStorage.removeItem(stateKey);
     if(!pre&&state&&Date.now()-state.time<30000&&typeof state.value==='string'&&!classify(state.value).error){
       q.value=state.value;examples.hidden=true;
-      if(state.pick&&typeof state.pick==='string'&&!sensitive(state.pick))choose(state.value,state.pick);
+      if(state.pick&&typeof state.pick==='string'&&/^[\w.-]+\/[\w.-]+$/.test(state.pick)&&!sensitive(state.pick))choose(state.value,state.pick);
       else if(state.checked&&classify(state.value).tool)search(true);
       else message(W.enter)
     }

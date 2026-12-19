@@ -3,9 +3,19 @@ agents job's dependencies:  python agents/site_check.py BUILD_DIR   (exit 1 and 
   python agents/site_check.py fresh SITE_DIR URL   exit 1 when the build's agent data is older than the data
                                                    live at URL (agents/api/manifest.json), so an old build
                                                    never replaces newer data; a host with no manifest yet passes."""
-import json, os, re, sys, urllib.error, urllib.request
+import gzip, json, os, re, sys, urllib.error, urllib.request
 
 ID_RE = re.compile(r"^(?!.*(^|/)\.\.?(/|$))[a-z0-9-]+(\.[a-z0-9-]+)+(/[A-Za-z0-9._~-]+)*$")  # host[/path], no "." or ".." segment
+
+
+def check_suggestion_size(raw):
+    compressed = len(gzip.compress(raw, mtime=0))
+    if len(raw) > 600_000 or compressed > 150_000:
+        # The site job can reuse old profiles after a scan outage, never after a size violation.
+        if output := os.environ.get("SUGGEST_OUTPUT"):
+            with open(output, "a", encoding="utf-8") as f:
+                print("oversize=true", file=f)
+        raise SystemExit(f"suggest.json too large: {len(raw)} bytes raw, {compressed} bytes gzip")
 
 
 def check(out):
@@ -75,7 +85,12 @@ def older_than_live(site, url, fetch=None):
     return None
 
 
-if __name__ == "__main__" and len(sys.argv) == 4 and sys.argv[1] == "fresh":
+if __name__ == "__main__" and sys.argv[1:2] == ["size"]:
+    path = os.path.join(sys.argv[2], "agents", "api", "suggest.json")
+    if os.path.isfile(path):
+        with open(path, "rb") as f:
+            check_suggestion_size(f.read())
+elif __name__ == "__main__" and len(sys.argv) == 4 and sys.argv[1] == "fresh":
     why = older_than_live(sys.argv[2], sys.argv[3])
     print(why or "agent data is not older than the live data")
     sys.exit(1 if why else 0)

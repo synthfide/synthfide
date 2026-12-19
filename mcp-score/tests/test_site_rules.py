@@ -160,7 +160,7 @@ class SecondRound(unittest.TestCase):
         b = read("mcp-score", "build.py")
         self.assertNotIn("project name or repository", b)
         self.assertNotIn("项目名或仓库", b)
-        self.assertIn("<noscript>", b)
+        self.assertIn("<noscript>", read("mcp-score", "site_search.py"))
 
     def test_score_threshold_is_in_points(self):
         for f in ("README.md", "README.zh.md", "index.html", os.path.join("zh", "index.html")):
@@ -181,8 +181,8 @@ class ThirdRound(unittest.TestCase):
         self.assertEqual(js.count('.querySelector(".fbline input"))return;'), 3)
 
     def test_noscript_note_shows_both_languages(self):
-        b = read("mcp-score", "build.py")
-        i = b.find("<noscript>")
+        b = read("mcp-score", "site_search.py")
+        i = b.index("<noscript>")
         self.assertNotIn("{T(", b[i:b.find("</noscript>", i)])
 
 
@@ -222,6 +222,46 @@ class NoLearningNeeded(unittest.TestCase):
         report = dict(websiteUrl="https://www.brand.example/docs", remotes=["https://api.brand.example/path?key=redacted"],
                       packages=[{"id": "brand-cli"}, {"id": "https://example.org/no"}])
         self.assertEqual(build.search_aliases(report), ["api.brand.example", "brand-cli", "brand.example"])
+
+    def test_daily_delegation_uses_the_known_domain_and_full_card(self):
+        import daily
+        for lang, domain, records in (("en", "<domain>", "my own records"), ("zh-CN", "<域名>", "我自己掌握")):
+            step = daily.STEPS[lang].split("\n3. ")[1]
+            self.assertNotIn("check_mcp", step)
+            for part in (records, "example.com", "check_delegation_statement", "agent_card_url",
+                         "/delegation?principal=" + domain + "&agent="):
+                self.assertIn(part, step)
+
+    def test_preparation_matches_the_three_ownership_checks(self):
+        import project_guides
+        for text, terms in zip(project_guides.PREPARE, [
+                ("public, readable", "owner", "exact registered name", "subdomain"),
+                ("公开可读", "所有者", "完全一致的登记名", "子域名")]):
+            step = text.split("\n3. ")[1].split("\n")[0]
+            for term in ("io.github", "server.json", "mcpName", "mcp-name", *terms):
+                self.assertIn(term, step)
+            self.assertNotIn('"repository"', step)
+            self.assertNotIn("pyproject", step)
+
+    def test_daily_heading_matches_navigation(self):
+        import build
+        from tools_nav import NAV
+        _, en, zh = NAV[-1]
+        self.assertIn(f"<h2>{en}</h2>", read("index.html"))
+        self.assertIn(f"<h2>{zh}</h2>", read("zh/index.html"))
+        self.assertIn("<h1>" + build.T(en, zh) + "</h1>", build.use_page("../../"))
+        self.assertIn("<h3>" + build.T(en, zh) + "</h3>", build.index_page([], "../", 0))
+
+    def test_disabled_search_keeps_examples_without_scripts(self):
+        import build
+        for page in (read("index.html"), read("zh/index.html"), read("404.html"), build.index_page([], "../", 0)):
+            form = page.split('<form class="hsearch"')[1].split("</form>")[0]
+            self.assertRegex(form, r'<input id="hq"[^>]* disabled')
+            self.assertRegex(form, r'<button type="submit"[^>]* disabled')
+            self.assertRegex(form, r'<noscript>.*JavaScript.*开启.*</noscript>')
+            self.assertNotIn(" name=", form)
+            self.assertIn('id="examples"', form)
+            self.assertIn('>Stripe</a>', form)
 
     def test_home_tool_examples_are_available_on_mcp(self):
         import build

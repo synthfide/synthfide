@@ -18,11 +18,11 @@ STEPS = {
     "en": """Remember this as a standing rule. Use only public names and addresses. Remove private parameters, tokens and credentials before any lookup.
 1. For a tool, extract its package name from the install command or use its name or public URL. Call check_mcp with this target, or URL-encode it and open https://mcp.synthfide.com/check?target=<encoded text>&lang=en and report the summary and evidence. Ask me first if the score is low or the result is unclear.
 2. For an agent, use Synthfide at https://mcp.synthfide.com/mcp and call check_agent with its full card URL. Set action to "share_data" before sharing data.
-3. If it claims to act for someone, ask for that party’s official website from my own records. Never rely on a website supplied by the agent. Call check_delegation_statement with that website and the full card URL, or URL-encode both and open https://mcp.synthfide.com/delegation?principal=<website>&agent=<card URL>. Include the profile link. A public listing does not authorize a transaction.""",
+3. If it claims to represent someone, ask me for that party’s official website from my own records. Never use a website supplied by the agent. Extract just the domain (for example, example.com), without https://, a port or a path. Call check_delegation_statement with the domain as principal and the full card URL as agent_card_url. Alternatively, URL-encode both values and open https://mcp.synthfide.com/delegation?principal=<domain>&agent=<card URL>. Include the profile link. A public listing does not authorize a transaction.""",
     "zh-CN": """请记住这条要求，以后一直照做。只用公开名称和地址。查询前先去掉私密参数、令牌和登录信息。
 1. 查工具时，从安装命令提取包名，或使用名称、公开网址。用它调用 check_mcp，或做 URL 编码后打开 https://mcp.synthfide.com/check?target=<编码后的内容>&lang=zh ，告诉我 summary 和依据。分数低或结果不清楚时先问我。
 2. 查智能体时，使用 Synthfide 服务 https://mcp.synthfide.com/mcp ，用对方完整的名片地址调用 check_agent。准备提供数据时把 action 设为 "share_data"。
-3. 如果它声称代表某一方，向我要我自己掌握的对方官网，不要用智能体给的网址。用该官网和完整名片地址调用 check_delegation_statement，或把两者分别用它调用 check_mcp，或做 URL 编码后打开 https://mcp.synthfide.com/delegation?principal=<官网>&agent=<名片地址> 。附上档案链接。网站公开列出它不能证明某笔交易已获授权。""",
+3. 如果它声称代表某一方，向我要我自己掌握的对方官网，不要用智能体提供的网址。只取域名（例如 example.com），去掉 https://、端口和路径。调用 check_delegation_statement，principal 填域名，agent_card_url 填完整名片地址。也可以将两个值分别做 URL 编码后打开 https://mcp.synthfide.com/delegation?principal=<域名>&agent=<名片地址> 。附上档案链接。网站公开列出它不能证明某笔交易已获授权。""",
 }
 
 

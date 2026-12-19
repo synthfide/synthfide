@@ -496,7 +496,7 @@ def use_page(root):
     """/mcp/use/: one sentence, the text to copy, three plain steps. Details for developers stay on GitHub."""
     body = f'''
 <section class="usepage">
-<h1>{T("Let your AI check", "让你的 AI 来查")}</h1>
+<h1>{T("Let your AI check", "让AI去查")}</h1>
 <p class="lead2">{T("Send this message to your AI assistant before using a tool or connecting to an agent.", "使用工具、连接智能体前，把这段话发给你的 AI 助手。")}</p>
 {daily.daily_card(T)}
 <ol class="steps">
@@ -653,7 +653,7 @@ def short_title(r):
     return brand[:1].upper() + brand[1:] if ns and brand and last.lower() in ("mcp", "server", "mcp-server") else last
 
 def search_aliases(report):
-    """Only public hosts and bare package names. No URL paths, query strings or credentials."""
+    """Candidate hints only. A declared host or package cannot establish ownership."""
     aliases = set()
     for url in [report.get("websiteUrl"), *report.get("remotes", [])]:
         key = lookup.norm("host", url) if isinstance(url, str) else None
@@ -696,7 +696,6 @@ def index_page(results, root, total_registry, early=None, total_found=0, synced=
   <h1>{T("MCP scores", "MCP透明分")}</h1>
   <p class="sub">{T("See what a tool makes public and how it earned its score across 12 checks.", "查看工具公开了哪些信息，以及 12 项检查的得分依据。")}</p>
   {search_box(root, T, agent)}
-  <noscript><p class="muted qhint">Search runs in the browser and needs JavaScript. Without it, open a server directly at <code>/mcp/s/&lt;registry-name&gt;/</code>, or read the full list in <a href="api/index.json">api/index.json</a>.<br>搜索在浏览器里运行，需要开启 JavaScript。不开启也可以直接打开 <code>/mcp/s/&lt;Registry 名称&gt;/</code>，或查看完整列表 <a href="api/index.json">api/index.json</a>。</p></noscript>
   <p class="muted qhint">{T("Your own tool? Open its page and tap “Claim with GitHub”.", "是你的工具？打开它的页面，点“用 GitHub 认领”。")}</p>
   {f'<div class="examples">{ex}</div>' if ex else ''}
 </section>

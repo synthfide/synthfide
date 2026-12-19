@@ -7,7 +7,7 @@ PREPARE = (
 Look at this repository and tell me which items are already in place and which are missing:
 1. Published to the official MCP Registry (registry.modelcontextprotocol.io).
 2. The Registry entry links to the source repository or homepage.
-3. Ownership matches: the Registry namespace owns the repository, or the package metadata (package.json "repository", pyproject URLs) points back to it.
+3. Check for any of these ownership signals. The io.github account matches the owner of the public, readable repository. Or that repository declares the exact registered name in server.json (name), package.json (mcpName) or the README (mcp-name). Or, for a domain-based name, the service runs on that domain or a subdomain.
 4. A README that says what the server does and how to use it.
 5. A license (LICENSE file or package license field).
 6. Version history: at least 2 releases or a CHANGELOG.
@@ -24,7 +24,7 @@ For each missing item, suggest the smallest change and draft it. Use only facts 
 请查看这个仓库，告诉我下面哪些已经具备、哪些还缺：
 1. 已发布到官方 MCP Registry（registry.modelcontextprotocol.io）。
 2. Registry 条目链接到了源码仓库或主页。
-3. 归属一致：Registry 命名空间拥有这个仓库，或者包的元数据（package.json 的 "repository"、pyproject 里的 URL）指回这个仓库。
+3. 核对归属，满足一项即可。登记名中 io.github 后的账号与公开可读的仓库所有者一致。或该仓库在 server.json 的 name、package.json 的 mcpName 或 README 的 mcp-name 中写明完全一致的登记名。或使用域名登记，服务地址位于该域名或其子域名下。
 4. README 说明了这个服务器做什么、怎么用。
 5. 有许可证（LICENSE 文件或包里的 license 字段）。
 6. 有版本记录：至少 2 个 release，或者有 CHANGELOG。
@@ -64,7 +64,7 @@ def developers(T, root):
     return f'''<section id="developers"><h2>{T("Get started", "开始使用")}</h2>
 <div class="grid3">
 <div class="card"><h3>{T("Find your server", "找到你的服务器")}</h3><p>{T("Search for your server to see its score, the evidence behind each check and what to add next.", "搜索你的服务器，查看分数、每项检查的证据，以及接下来可以补什么。")}</p><a href="{root}mcp/">{T("Find your server", "查找你的服务器")} →</a></div>
-<div class="card"><h3>{T("Let your AI check first", "让你的 AI 先查一查")}</h3><p>{T("Send one text to your AI assistant. Ask it to check tools and agents with Synthfide before proceeding.", "给你的 AI 助手发一段话，请它在装工具或连接智能体前先用 Synthfide 查一下。")}</p><a href="{root}mcp/use/">{T("Get the text to send", "拿到要发的话")} →</a></div>
+<div class="card"><h3>{T("Let your AI check", "让AI去查")}</h3><p>{T("Send one text to your AI assistant. Ask it to check tools and agents with Synthfide before proceeding.", "给你的 AI 助手发一段话，请它在装工具或连接智能体前先用 Synthfide 查一下。")}</p><a href="{root}mcp/use/">{T("Get the text to send", "拿到要发的话")} →</a></div>
 <div class="card"><h3>{T("Check an agent", "调查智能体")}</h3><p>{T("Type an agent's name, website or card address: see who it is, and which websites say they sent it.", "输入智能体的名称、网站或名片地址，查清它是谁、哪些网站说派了它。")}</p><a href="{root}agents/">{T("Check an agent", "去调查")} →</a></div>
 </div></section>
 <section id="prepare"><h2>{T("Send this to your coding agent to get your MCP server ready", "把这段话发给你的编程智能体，让 MCP 服务器准备好")}</h2>

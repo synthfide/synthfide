@@ -14,7 +14,7 @@ import json, os, re, shutil, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 SOURCE = ("agents", "mcp-score", "mcp-server/src", ".github/workflows")  # replaced as a whole by an old version
-COPY = ("agents", "mcp-score", "mcp-server", ".github")
+COPY = ("agents", "mcp-score", "mcp-server", ".github", "assets")
 RUNNER = r'''
 import json, os, sys, traceback, unittest
 sys.path[:0] = [os.getcwd()]
@@ -78,7 +78,6 @@ def tree(before=None, mutate=(), add=()):
         if os.path.exists(os.path.join(ROOT, top)):
             shutil.copytree(os.path.join(ROOT, top), os.path.join(d, top), symlinks=True,
                             ignore=shutil.ignore_patterns("node_modules", "__pycache__", "dist", "data"))
-    os.symlink(os.path.join(ROOT, "mcp-server", "node_modules"), os.path.join(d, "mcp-server", "node_modules"))
     if before:
         for top in SOURCE:
             for root, dirs, fs in os.walk(os.path.join(d, top)):
@@ -167,7 +166,14 @@ def caught(before, now):
 def run(d, name, crash=None):
     """(result, summary): pass, fail, crash (the named exception inside the code under test), skipped or error."""
     if name.startswith("ts:"):
-        r = subprocess.run(["npx", "vitest", "run", "test/agents.test.ts", "-t", name[3:], "--reporter=json"],
+        modules = os.path.join(d, "mcp-server", "node_modules")
+        if not os.path.isdir(modules):
+            source = os.path.join(ROOT, "mcp-server", "node_modules")
+            if os.name == "nt":  # standard Windows accounts cannot create symbolic links
+                shutil.copytree(source, modules)
+            else:
+                os.symlink(source, modules)
+        r = subprocess.run(["node", os.path.join(modules, "vitest", "vitest.mjs"), "run", "test/agents.test.ts", "-t", name[3:], "--reporter=json"],
                            cwd=os.path.join(d, "mcp-server"), capture_output=True, text=True)
         try:
             rep = json.loads(r.stdout[r.stdout.index("{"):])

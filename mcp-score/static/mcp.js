@@ -10,6 +10,16 @@
   window.SF_copy=copy;window.SF_esc=esc;  // shared with the server page script below
   document.querySelectorAll("[data-set-lang]").forEach(function(b){b.addEventListener("click",function(){var l=b.getAttribute("data-set-lang");html.setAttribute("data-lang",l);html.lang=l;try{localStorage.setItem("sf-lang",l)}catch(e){}})});
   function lang(){return html.getAttribute("data-lang")==="zh-CN"?"zh-CN":"en"}
+  function homeLinks(){
+    document.querySelectorAll("header .logo, #mainnav a:first-child").forEach(function(a){
+      var root=a.getAttribute("data-home")||a.getAttribute("href");
+      a.setAttribute("data-home",root);
+      a.setAttribute("href",root+(lang()==="zh-CN"?"zh/":""));
+      a.setAttribute("aria-label",lang()==="zh-CN"?"首页":"Home")
+    })
+  }
+  homeLinks();
+  document.querySelectorAll("[data-set-lang]").forEach(function(b){b.addEventListener("click",homeLinks)});
   function copy(text,btn){var done=function(){var s=btn.dataset.copyLabel||(btn.dataset.copyLabel=btn.innerHTML);btn.textContent=lang()==="zh-CN"?"已复制":"Copied";setTimeout(function(){btn.innerHTML=s},1500)};var fallback=function(){var t=document.createElement("textarea");t.value=text;document.body.appendChild(t);t.select();var ok=false;try{ok=document.execCommand("copy")}catch(e){}t.remove();if(ok)done()};if(navigator.clipboard){navigator.clipboard.writeText(text).then(done,fallback)}else fallback()}
   document.querySelectorAll("[data-copy]").forEach(function(b){b.addEventListener("click",function(){copy(document.getElementById(b.getAttribute("data-copy")).textContent,b)})});
   document.querySelectorAll("[data-copy-lang]").forEach(function(b){b.addEventListener("click",function(){var id=b.getAttribute("data-copy-lang")+"-"+lang(),steps=document.getElementById(id+"-steps");
@@ -17,6 +27,14 @@
   // install card: one app at a time; after a click on Cursor or VS Code, a hint in case nothing opened
   (function(){document.querySelectorAll("[data-inst]").forEach(function(c){var tabs=c.querySelectorAll("[data-tab]"),panes=c.querySelectorAll("[data-pane]");tabs.forEach(function(b){b.addEventListener("click",function(){var open=b.getAttribute("aria-expanded")!=="true",k=b.getAttribute("data-tab");tabs.forEach(function(x){x.setAttribute("aria-expanded",String(open&&x===b))});panes.forEach(function(p){p.classList.toggle("on",open&&p.getAttribute("data-pane")===k)})})});c.querySelectorAll("a[data-deep]").forEach(function(a){a.addEventListener("click",function(){var h=a.closest(".pane").querySelector(".nohint");setTimeout(function(){if(h)h.hidden=false},1500)})})})})();
   function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]})}
+})();
+(function(){
+  // Older directory HTML has #q, #qs and #results. Bind the same search implementation.
+  var q=document.getElementById("q");
+  if(!q||!q.form||document.getElementById("hq"))return;
+  var script=document.createElement("script");
+  script.src="../assets/search.js";
+  document.head.appendChild(script)
 })();
 (function(){
   var sec=document.querySelector(".srv");if(!sec)return;

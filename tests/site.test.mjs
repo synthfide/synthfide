@@ -169,3 +169,24 @@ test("home: search engines learn the brand from structured data, one organizatio
   }
   assert.equal(orgs[0], orgs[1]);
 });
+
+test("home link and logo follow the initial and switched languages, including nested pages",()=>{
+  const src=read("mcp-score/static/mcp.js").split('  var sec=document.querySelector(".srv")')[0]+'})();';
+  for(const root of ["/","../","../../../"]){
+    function element(attrs){
+      const handlers=[];
+      return {getAttribute:k=>attrs[k],setAttribute:(k,v)=>attrs[k]=v,
+        addEventListener:(k,fn)=>handlers.push(fn),click:()=>handlers.forEach(fn=>fn())};
+    }
+    const html=element({"data-lang":"zh-CN"}),logo=element({href:root}),home=element({href:root});
+    const toggles=["en","zh-CN"].map(l=>element({"data-set-lang":l}));
+    const document={documentElement:html,getElementById:()=>null,querySelector:()=>null,
+      querySelectorAll:s=>s==="[data-set-lang]"?toggles:s.includes(".logo")?[logo,home]:[]};
+    new Function("document","window",src)(document,{});
+    for(const [button,suffix] of [[null,"zh/"],[toggles[0],""],[toggles[1],"zh/"],[toggles[1],"zh/"]]){
+      button?.click();
+      for(const link of [logo,home])assert.equal(link.getAttribute("href"),root+suffix);
+    }
+  }
+  assert.match(zh,/<nav id="mainnav"[^>]*><a href="\.\/">首页<\/a>/);
+});
