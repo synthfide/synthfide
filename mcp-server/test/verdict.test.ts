@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { PLAIN, verdict } from "../src/verdict.js";
+import { PLAIN, complete, verdict } from "../src/verdict.js";
 import { LABELS, type Check, type Report } from "../src/data.js";
 
 const ALL = Object.keys(LABELS);
@@ -41,7 +41,7 @@ describe("verdict: one plain sentence", () => {
     expect(verdict(scored(100, [], { before_install: [{ vulnerabilities: { count: 1 } }] }), "en").text).toBe("Take a closer look before installing: the version it lists has 1 public vulnerability record.");
     expect(verdict(scored(100, [], { before_install: [{ vulnerabilities: { count: "9" } }, { vulnerabilities: null }] as never }), "zh").level).toBe("go"); // unreadable counts are not counted
     expect(verdict(scored(95, ["active"]), "zh").text).toBe("装之前多看一眼：它已被标为不再维护。");
-    expect(verdict(scored(90, ["version_match"]), "zh")).toEqual({ level: "look", text: "装之前多看一眼：它所写的版本还没有正式发布。" });
+    expect(verdict(scored(90, ["version_match"]), "zh")).toEqual({ level: "look", text: "装之前多看一眼：没能核实它所写的版本已经正式发布。" });
     expect(verdict(scored(90, ["distribution"]), "en").level).toBe("look");
   });
 
@@ -50,11 +50,26 @@ describe("verdict: one plain sentence", () => {
     expect(verdict(scored(null, ["active"]), "en").level).toBe("look");
   });
 
+  it("a partly met check is named as missing, never 'still being checked'", () => {
+    const k = scored(97); k.report!.status!.recent = "partial:7";
+    expect(verdict(k, "zh").text).toBe("可以放心装，只是缺最近半年的更新。");
+  });
+
+  it("a withdrawn listing is still said when only the score file is at hand", () => {
+    for (const reg of ["deleted", "deprecated"]) {
+      const k = scored(95, ["active"], { registry_status: reg } as never); k.facts!.registry_status = "";
+      expect(verdict(k, "zh").level).toBe("stop");
+    }
+  });
+
   it("says 'complete' only when every check that applies has passed", () => {
     const k = scored(99); k.report!.status!.security = "pending";
     expect(verdict(k, "zh").text).toBe("可以放心装，还有几项在核对。");
     k.report!.status!.security = "na";
     expect(verdict(k, "zh").text).toBe("可以放心装，公开信息都齐了。");
+    k.report!.pending = 5;
+    expect(complete(k.report)).toBe(false);
+    expect(verdict(k, "zh").text).toBe("可以放心装，还有几项在核对。");
   });
 
   it("a withdrawn server is never 'good to install', whatever its score", () => {

@@ -11,7 +11,7 @@ test("home: both languages have the answer box and the built script, with no pla
   for (const [k, html] of Object.entries(pages)) {
     assert.match(html, /<div class="verdict" id="hv" role="status" aria-live="polite" hidden><\/div>/, k);
     assert.doesNotMatch(html, /__(ROOT|LANG|WORDS)__/, k);
-    assert.match(html, new RegExp(`var root=${k === "en" ? '"\\./"' : '"\\.\\./"'},lang="${k}"`), k);
+    assert.match(html, new RegExp(`var tm,root=${k === "en" ? '"\\./"' : '"\\.\\./"'},lang="${k}"`), k);
   }
   assert.match(pages.zh, /能不能装？贴上它的名字、链接或安装命令/);
   assert.match(pages.en, /Can I install it\? Paste its name, link or install command/);
@@ -51,19 +51,31 @@ test("home: keys, tokens and link sign-ins are removed before anything is sent, 
   // the same answers as redact() in mcp-server/src/lookup.ts gives for these inputs
   const cases = [["npx example --token TEST_ONLY", "npx example --token …"], ["docker run -e GITHUB_TOKEN=ghp_abc -i ghcr.io/x/y", "docker run -e GITHUB_TOKEN=… -i ghcr.io/x/y"],
     ['API_KEY="a b" npx pkg', "API_KEY=… npx pkg"], ["https://user:pw@mcp.example.com/sse?key=abc", "https://mcp.example.com/sse"], ["uvx pkg --api-key=xyz", "uvx pkg --api-key=…"],
-    ["npx -y @playwright/mcp@latest", "npx -y @playwright/mcp@latest"], ["com.stripe/mcp", "com.stripe/mcp"], ["pip==1.0", "pip==1.0"]];
+    ["npx -y @playwright/mcp@latest", "npx -y @playwright/mcp@latest"], ["com.stripe/mcp", "com.stripe/mcp"], ["pip==1.0", "pip==1.0"],
+    ["npx example --api_key TEST_ONLY", "npx example --api_key …"], ["npx example --access_token=TEST_ONLY", "npx example --access_token=…"],
+    ['npx example --header "Authorization: Bearer TEST_ONLY"', "npx example --header …"], ["mcp.example.com/sse?key=TEST_ONLY", "mcp.example.com/sse"],
+    ["https://one.example?email=test@two.example", "https://one.example"], ["npx token-tool", "npx token-tool"]];
   for (const [c, want] of cases) assert.equal(redact(c), want, c);
   assert.match(js, /t=redact\(t\)/);
 });
 
 test("home: changing the text clears the answer; a copy that fails is never called copied", () => {
   assert.match(js, /if\(asked!==null&&q\.value\.trim\(\)!==asked\)\{seq\+\+;asked=null;out\.hidden=true/);
-  assert.match(js, /ok=document\.execCommand\('copy'\)\}catch\(e\)\{\}t\.remove\(\);if\(ok\)\{done\(\);return\}/);
+  assert.match(js, /ok=document\.execCommand\('copy'\)\}catch\(e\)\{\}t\.remove\(\);if\(my!==seq\)return;if\(ok\)\{done\(\);return\}/);
   assert.match(js, /if\(mine!==sug\|\|q\.value\.trim\(\)!==v\)return/);
 });
 
 test("home: a name with spaces still gets candidates; commands and links go straight to the answer", () => {
   const looksTyped = new Function(js.match(/function looksTyped\(v\)\{[^\n]*?\}(?=  \/\/)/)[0] + ";return looksTyped")();
   assert.equal(looksTyped("GitHub MCP"), false);
-  for (const t of ["npx -y @playwright/mcp", "uvx mcp-server-git", "docker run -i x/y", "https://example.com/mcp", "github.com/a/b"]) assert.equal(looksTyped(t), true, t);
+  assert.equal(looksTyped("Docker Hub"), false);
+  assert.equal(looksTyped("uv tool run mcp-x"), true);
+  for (const t of ["npx -y @playwright/mcp", "uvx mcp-server-git", "docker run -i x/y", "docker container run x/y", "npm exec foo", "pnpm dlx foo", "pipx run foo", "https://example.com/mcp", "github.com/a/b"]) assert.equal(looksTyped(t), true, t);
+});
+
+test("home: the typed text is never sent as it is, even without scripts; closing the list stops a late one", () => {
+  for (const [k, html] of Object.entries(pages)) assert.match(html, /<input id="hq" type="search"/, k);
+  assert.match(js, /function hide\(\)\{clearTimeout\(tm\);sug\+\+;/);
+  assert.match(js, /if\(e\.key==='Escape'\)hide\(\)/);
+  assert.match(js, /function copy\(s,b\)\{var my=seq;/);
 });

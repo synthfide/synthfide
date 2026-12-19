@@ -82,6 +82,14 @@ describe("reading what an agent has", () => {
     for (const secret of ["ghp_abc", "oth_1", "sk-1", "u:p@", "key=k"]) expect(r).not.toContain(secret);
     expect(r).toContain("org/img");
   });
+
+  it("redacts keys with underscores, header values and query strings, and never swaps the host for one after an @ in the query", () => {
+    const cases: [string, string][] = [["npx example --api_key TEST_ONLY", "npx example --api_key …"], ["npx example --access_token=TEST_ONLY", "npx example --access_token=…"],
+      ['npx example --header "Authorization: Bearer TEST_ONLY"', "npx example --header …"], ["npx example -H Authorization:TEST_ONLY", "npx example -H …"],
+      ["mcp.example.com/sse?key=TEST_ONLY", "mcp.example.com/sse"], ["https://one.example?email=test@two.example", "https://one.example"],
+      ["npx -y @playwright/mcp@latest", "npx -y @playwright/mcp@latest"], ["npx token-tool", "npx token-tool"]];
+    for (const [i, o] of cases) expect(redact(i), i).toBe(o);
+  });
 });
 
 describe("check_mcp", () => {
