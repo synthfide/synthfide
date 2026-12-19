@@ -167,6 +167,28 @@ export class ScoreClient {
     } catch (e) { if (e instanceof NotFound) return null; throw e; }
   }
 
+  /** The profile id a lookup code (16 hex digits) stands for, or null when no profile carries it. */
+  async agentKey(code: string): Promise<string | null> {
+    if (!/^[0-9a-f]{16}$/.test(code)) return null;
+    try {
+      return await this.get(`${this.agentsBase}/api/k/${code}.json`, "json", (r) => {
+        if (!r || typeof r !== "object" || typeof r.id !== "string") throw new Error("lookup code data unreadable");
+        return r.id as string;
+      });
+    } catch (e) { if (e instanceof NotFound) return null; throw e; }
+  }
+
+  /** Whether this agent ever confirmed its record (a domain link verified or a correct profile citation), also after
+   *  its profile was removed: agents/api/acknowledged.json, written by the profile build. */
+  async agentAcknowledged(id: string): Promise<boolean> {
+    // a missing list is not "never confirmed": it throws, and no note is given until it can be read
+    const ids = await this.get(`${this.agentsBase}/api/acknowledged.json`, "json", (r) => {
+      if (!r || !Array.isArray(r.ids)) throw new Error("acknowledged list unreadable");
+      return new Set(r.ids as string[]);
+    });
+    return ids.has(id);
+  }
+
   /** A server's report. The JSON must be about the server that was asked for. */
   report(name: string): Promise<Report> {
     const want = name.trim();

@@ -1,6 +1,6 @@
 """Find public A2A Agent Cards and collect the public facts the agent score and check_agent use.
 
-  python agent_scan.py hosts   REGISTRY.json SEEDS.txt OUT/hosts.json
+  python agent_scan.py hosts   REGISTRY.json SEEDS.txt OUT/hosts.json [--queue QUEUE.json]
   python agent_scan.py signals OUT/hosts.json OUT/agents.json [--budget-minutes N]
 
 Where cards are looked for: the hosts of MCP Registry entries (remote endpoints, websites and the
@@ -51,8 +51,9 @@ def _host(u):
         return None
 
 
-def hosts_from(registry, seeds_text=""):
-    """{target: {"sources": [...], "mcp": [server names]}}. A target is a host, or an exact card URL from seeds."""
+def hosts_from(registry, seeds_text="", queued=()):
+    """{target: {"sources": [...], "mcp": [server names]}}. A target is a host, or an exact card URL from seeds or
+    from the queue of submitted cards (each read once; agent_queue.py reports what was found)."""
     out = {}
 
     def add(key, src, name=None):
@@ -84,17 +85,23 @@ def hosts_from(registry, seeds_text=""):
             add(line, "seed")
         elif line and not line.startswith("http"):
             add_host(line.strip("/"), "seed")
+    for u in queued:
+        c = A.card_path(u) if isinstance(u, str) else None
+        if c and u.startswith("https://") and A.agent_id(u):
+            add(f"https://{c[0]}{c[1]}", "submitted")
     for r in out.values():
         r["mcp"].sort()
     return out
 
 
-def fetch_card(target):
+def fetch_card(target, tried=None):
     """(card_url, status, card). status 200 with a card, 404 when every path answered 404 or 410 (Gone), 0 unknown (network,
-    rate limit, server error: never read as "no card")."""
+    rate limit, server error: never read as "no card"). Each address actually requested is appended to tried."""
     urls = [target] if target.startswith("https://") else [f"https://{target}{p}" for p in A.WELL_KNOWN]
     unknown = odd = False
     for u in urls:
+        if tried is not None:
+            tried.append(u)
         st, body = timed("card", M.http, u, limit=CARD_LIMIT, headers={"Accept": "application/json"}, retries=1, timeout=CARD_TIMEOUT, raw=True)
         if st == 200:
             try:
@@ -160,8 +167,9 @@ def claim_docs(host):
 
 def card_signals(target, info):
     sig = {"target": target, "attempted_at": now(), "sources": info.get("sources", []), "mcp": info.get("mcp", [])}
+    tried = []
     try:
-        url, st, card = fetch_card(target)
+        url, st, card = fetch_card(target, tried)
         sig["status"] = st
         if not card:
             return sig
@@ -189,6 +197,9 @@ def card_signals(target, info):
         sig["claims"] = claim_docs(ch)
     except Exception as e:  # one strange site never stops the scan
         sig.update(status=0, error=type(e).__name__)
+    finally:
+        if not sig.get("card"):  # the card paths a failure can speak for: only those actually requested
+            sig["tried"] = [A.card_path(u)[1] for u in tried if A.card_path(u)]
     return sig
 
 
@@ -200,7 +211,7 @@ def due(prev, info, t):
     """None when the target is fresh enough; else a sort key (new or changed inputs first, then oldest)."""
     if not prev or prev.get("inputs") != fingerprint(info):
         return (0, "")
-    at = prev.get("attempted_at") or prev.get("checked_at") or "1970-01-01T00:00:00Z"
+    at = max(prev.get(k) or "" for k in ("scanned_at", "attempted_at", "checked_at")) or "1970-01-01T00:00:00Z"
     age = t - calendar.timegm(time.strptime(at, "%Y-%m-%dT%H:%M:%SZ"))
     limit = HIT_AGE if prev.get("card") or prev.get("status") == 0 else MISS_AGE
     return (1, at) if age > limit else None
@@ -211,6 +222,11 @@ def merge(prev, s):
     prev = prev or {}
     if s.get("card") or not prev.get("card"):
         return s
+    held = A.card_path(prev.get("url"))
+    if "tried" in s and held and held[1] not in s["tried"]:
+        # this attempt never requested the kept card (it stopped at an earlier path): it says nothing about that card,
+        # so the card keeps its own attempt time; the scan time only schedules the next scan
+        return dict(prev, scanned_at=s["attempted_at"], sources=s["sources"], mcp=s["mcp"])
     miss = s["status"] == 404  # an invalid card or an error never counts toward removal
     if miss and prev.get("misses", 0) + 1 >= GONE_AFTER and prev.get("first_miss_at"):
         # confirmed gone: the history records the removal of exactly this card, and checks that both misses
@@ -228,10 +244,12 @@ def collect(hosts_path, out, workers=48, budget_min=None):
     old = json.load(open(out)) if os.path.exists(out) else {}
     for h, v in old.items():  # a card whose source list dropped it is still checked: only two misses remove it
         if h not in hosts and v.get("card"):
-            hosts[h] = {"sources": v.get("sources") or [], "mcp": v.get("mcp") or []}
+            # "submitted" belongs to the queue of this scan only: a card kept from an earlier one is read when due
+            hosts[h] = {"sources": [x for x in v.get("sources") or [] if x != "submitted"], "mcp": v.get("mcp") or []}
     old = {h: v for h, v in old.items() if h in hosts}
     t = time.time()
-    todo = sorted((p, h) for h in hosts for p in [due(old.get(h), hosts[h], t)] if p is not None)
+    # a submitted card is read in this scan whatever was cached: it was queued (again) because it is wanted now
+    todo = sorted((p, h) for h in hosts for p in [(0, "") if "submitted" in hosts[h]["sources"] else due(old.get(h), hosts[h], t)] if p is not None)
     print("targets:", len(hosts), "to check:", len(todo), flush=True)
     start, done, last = time.time(), 0, time.time()
     with ThreadPoolExecutor(workers) as ex:
@@ -269,7 +287,9 @@ if __name__ == "__main__":
     if cmd == "hosts":
         reg = json.load(open(sys.argv[2]))
         seeds = open(sys.argv[3], encoding="utf-8").read() if os.path.exists(sys.argv[3]) else ""
-        h = hosts_from(reg, seeds)
+        qf = sys.argv[sys.argv.index("--queue") + 1] if "--queue" in sys.argv else ""
+        queued = (json.load(open(qf)).get("urls") or []) if qf and os.path.exists(qf) else []
+        h = hosts_from(reg, seeds, queued)
         json.dump(h, open(sys.argv[4], "w"))
         print("targets:", len(h))
     elif cmd == "signals":

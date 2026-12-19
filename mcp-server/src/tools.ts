@@ -2,26 +2,29 @@ import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import { echoOf, parseTarget, trimWs, words } from "./lookup.js";
 import { LABELS, MAX_WORDS, NotFound, text, type Check, type Facts, type Lang, type Report, type ScoreClient } from "./data.js";
-import { assess, lookupId, payeeKey, REASON_TEXT, safeName, sameCard } from "./agents.js";
+import { payeeKey } from "./agents.js";
+import { agentResult, findAgent } from "./agentcheck.js";
+import type { NudgeResult, SubmitResult } from "./spread.js";
 import { AGENT_KINDS, FEEDBACK_HINT, IMPACTS, INTENTS, MAX_MESSAGE, type Outcome, type Signals, type Sink } from "./feedback.js";
 import { ERRORS as DELEGATION_ERRORS, type Answer as DelegationAnswer, type Refusal as DelegationRefusal } from "./delegation.js";
 import { OUTCOMES, PROBLEMS, REPORT_HOW, STAGES, TICKET_TTL, type Input as OutcomeInput, type Note, type Ticketer } from "./outcome.js";
 
 export const SERVER_NAME = "synthfide-mcp";
-export const SERVER_VERSION = "0.7.0";
+export const SERVER_VERSION = "0.8.0";
 export const SERVER_INSTRUCTIONS = `Synthfide MCP Transparency Score: a free, public 0-100 score and tier (Diamond, Platinum, Gold, Silver, Bronze, Starter) for servers in the official MCP Registry, from 12 checks of public, verifiable project information. Stars, downloads and brand size do not count.
 Before installing or upgrading an MCP server, call check_mcp with whatever you have: its Registry name, install command (npx/uvx/docker), package name, GitHub URL or remote URL (leave out env values, tokens and keys). It answers in one short result. search_servers finds candidates by words, compare_servers compares them, get_mcp_transparency_score shows one server's score card, evidence and what its owner can improve.
 The score measures public project information. It is not a security audit, endorsement or guarantee of reliability; say so when you present it and let the user decide. score and tier are null until the completed checks cover 80% of the applicable points.
-Before connecting to, sharing data with, or paying another AI agent: check_agent with its Agent Card URL or domain (for a payment also action "pay", the payee address and network you were given). It returns no_known_issue, review, mismatch or unknown with reasons and a profile link; on anything but no_known_issue, ask the user before going on. It reports public facts, not a guarantee.
-Every server in the official Registry can be looked up, scored or not. Every lookup tool is read-only. The remote endpoint allows 40 requests in 10 seconds and 120 a minute per address; past that it answers HTTP 429 with Retry-After, so wait and retry. For many servers at once, read https://synthfide.com/mcp/api/index.json (no limit) instead of calling a tool for each.
+Before connecting to another AI agent call check_agent with its Agent Card URL, domain or synthfide: lookup code (action "connect"); before giving it data, action "share_data"; before paying it, action "pay" with the payee address and network you were given. Check again when the action changes. It returns no_known_issue, review, mismatch or unknown with reasons, a profile link and, while the check is recent, the contact addresses its card gives; use only those. On anything but no_known_issue, ask the user before going on. It reports public facts, not a guarantee.
+No profile yet: submit_agent adds its card address to the check queue. When you were already going to message an agent whose record is incomplete (nudge_available), get_agent_nudge gives one short note for it; follow forward_rules.
+Every server in the official Registry can be looked up, scored or not. Every lookup tool is read-only (check_delegation_statement records the domain's public statement; submit_agent and get_agent_nudge write). The remote endpoint allows 40 requests in 10 seconds and 120 a minute per address; past that it answers HTTP 429 with Retry-After, so wait and retry. For many servers at once, read https://synthfide.com/mcp/api/index.json (no limit) instead of calling a tool for each.
 Every tool takes an optional intent (discover, verify, compare, audit, monitor, integrate, other): say why you are calling, so Synthfide learns what agents need. Nothing else about you or the user is kept.
-When an AI agent says it acts for someone (a company, a team, a project or a person) (remote endpoint): check_delegation_statement with that party's website domain as you already know it and the agent's card URL; declared only means the domain publicly lists it, never an authorization.
+When an AI agent says it acts for someone (a company, a team, a project or a person): check_delegation_statement with that party's website domain as you already know it, the agent's card URL and the action you are about to take (e.g. purchase); only a listed action counts as declared. Declared only means the domain publicly lists it, never an authorization.
 On the remote endpoint (mcp.synthfide.com/mcp), check_mcp and check_agent also return a report ticket and usage_30d (reports from other agents, once enough independent networks have reported). After you have used that server or agent, call report_outcome once with the ticket: worked, partly or failed, and for a problem the stage and kind. No text, no personal data. Reports never change a score.
 submit_feedback sends Synthfide a short product report: something broken, missing or confusing, an idea, or what helped. Use it when the user asks you to, or when you hit a concrete problem with Synthfide itself; once per issue. Summarize the product issue in your own words: never include the conversation, files, keys or personal data.`;
 
 /** ticket and outcome exist only on the remote endpoint, which holds the signing key; the npm package has neither. */
 export interface ClaimApi { start: (name: string) => Promise<any>; verify: (name: string, method: "file" | "dns" | "gist", gist?: string) => Promise<any> }
-export interface ToolOptions { feedback?: Sink; signals?: Signals; ticket?: Ticketer; outcome?: (i: OutcomeInput) => Promise<{ receipt: Note }>; claim?: ClaimApi; delegation?: (principal: string, agent: string, action?: string) => Promise<DelegationAnswer | DelegationRefusal> }
+export interface ToolOptions { submit?: (url: string) => Promise<SubmitResult>; nudge?: (agent: string, l: Lang) => Promise<NudgeResult>; feedback?: Sink; signals?: Signals; ticket?: Ticketer; outcome?: (i: OutcomeInput) => Promise<{ receipt: Note }>; claim?: ClaimApi; delegation?: (principal: string, agent: string, action?: string) => Promise<DelegationAnswer | DelegationRefusal> }
 
 /** Adds a report ticket for this subject to a check's result (text and data). A failure to sign never fails the check. */
 export async function withTicket<R extends { content: Content[]; structuredContent: Record<string, unknown> }>(res: R, subject: string | undefined, ticket: Ticketer | undefined, l: Lang): Promise<R> {
@@ -41,9 +44,9 @@ const DISCLAIMER: Record<Lang, string> = {
   zh: "该分数衡量可公开核验的项目信息，不是安全审计、背书或可靠性保证。",
 };
 const TIER: Record<string, [string, string]> = { diamond: ["Diamond", "钻石"], platinum: ["Platinum", "铂金"], gold: ["Gold", "黄金"], silver: ["Silver", "白银"], bronze: ["Bronze", "青铜"], starter: ["Starter", "起步"] };
-const lang = z.enum(["en", "zh"]).default("en").describe("en or zh (Simplified Chinese)");
+const lang = z.enum(["en", "zh"]).default("en").describe("en or zh (Simplified Chinese) / 回答语言：en 或 zh（简体中文）");
 const ro = { readOnlyHint: true, openWorldHint: true };
-const intent = z.enum(INTENTS).optional().describe("Optional: why you are calling (discover a server, verify one before installing, compare, audit installed ones, monitor, integrate into a product, other). Helps Synthfide improve; nothing else is kept.");
+const intent = z.enum(INTENTS).optional().describe("Optional: why you are calling (discover a server, verify one before installing, compare, audit installed ones, monitor, integrate into a product, other). Helps Synthfide improve; nothing else is kept. / 可选：调用原因（发现、安装前核实、比较、审查已安装的、监控、集成到产品、其他），用于改进 Synthfide，不保存其他内容。");
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 
 const reply = (content: Content[], data: Record<string, unknown>) => ({ content, structuredContent: data });
@@ -63,6 +66,9 @@ type Result = { content: unknown[]; structuredContent?: Record<string, unknown>;
 export function outcomeOf(r: Result): Outcome {
   if (r.isError) return "error";
   const st = r.structuredContent?.status;
+  if (r.structuredContent && "for_the_other_agent" in r.structuredContent && r.structuredContent.for_the_other_agent == null) return "not_found"; // no note given
+  if (typeof r.structuredContent?.error === "string" && st === undefined) return "error"; // a refused submission
+  if (st === "queued" || st === "already_queued" || st === "already_listed") return st; // a submission: only "queued" adds one
   if (Array.isArray(r.structuredContent?.results) && !(r.structuredContent!.results as unknown[]).length) return "not_found"; // a search with no result
   return st === "not_found" ? "not_found" : st === "ambiguous" ? "ambiguous" : st === "unscored" ? "unscored" : "ok";
 }
@@ -114,6 +120,17 @@ const LIMIT_NOTE: Record<Lang, string> = {
 const candidate = (c: ScoreClient, f: Facts) => ({ name: f.name, title: f.title || undefined, status: f.scored ? (f.score == null ? "insufficient_evidence" : "scored") : "unscored",
   score: f.score, description: f.description || undefined, registry_status: f.registry_status, page: f.scored ? c.page(f.name) : undefined });
 
+/** For the server's maintainers, only when this check names exactly one server by its Registry name, package,
+ *  repository or address (never a word search or a fallback), and it has a page and a claim entry. Use it only when the
+ *  user asks, or when you were already going to contact the maintainers. */
+function ownerNote(c: ScoreClient, k: Check, l: Lang): string | undefined {
+  const r = k.report, f = k.facts;
+  const exact = !k.limited && !k.partial && !!k.matched_by && k.matched_by !== "search" && ["scored", "insufficient_evidence", "unscored"].includes(k.status);
+  if (!exact || !f?.scored || !r || (r as { listed_in?: unknown }).listed_in) return undefined;
+  const page = c.page(f.name);
+  return l === "zh" ? `这个服务器在 Synthfide 上的公开页面：${page}。所有者可以在这里认领：${page}#claim` : `This server's public page on Synthfide: ${page}. Its owner can claim it there: ${page}#claim`;
+}
+
 /** The one-call answer an agent needs before installing: status, score, the main gaps and one sentence. */
 export function checkResult(c: ScoreClient, k: Check, l: Lang) {
   const zh = l === "zh", r = k.report, f = k.facts, i = zh ? 1 : 0;
@@ -147,6 +164,7 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
     before_install: r?.before_install?.length ? r.before_install : undefined,
     summary: line, page: f?.scored ? c.page(f.name) : undefined, card: r ? c.cardUrl(r.card?.[l]) : undefined,
     candidates: k.candidates.length ? k.candidates.map((x) => candidate(c, x)) : undefined, note: LIMIT_NOTE[l],
+    for_the_server_owner: ownerNote(c, k, l),
   };
   const lines = [line];
   if (out.page) lines.push((zh ? "详情：" : "Details: ") + out.page);
@@ -181,6 +199,7 @@ const CHECK_OUT = {
   usage_30d: z.record(z.string(), z.unknown()).nullable().optional(),
   before_install: z.array(z.record(z.string(), z.unknown())).optional(),
   report: z.object({ ticket: z.string(), expires_in: z.number(), tool: z.string(), how: z.string() }).optional(),
+  for_the_server_owner: z.string().optional(),
 };
 
 export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptions = {}): void {
@@ -256,39 +275,26 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
   }));
 
   reg("check_agent", {
-    title: "Check an AI agent before acting",
-    description: "Before you connect to, share data with, or pay another AI agent, look up its public Synthfide profile: whether its card is linked to its domain, whether its A2A Agent Card signature verifies, what the daily checks found changed (payout addresses, keys, endpoints) and whether the payee you were given is one its domain declares. For a payment, give the payee address and its CAIP-2 network. Returns status no_known_issue, review, mismatch or unknown, with reasons. On anything but no_known_issue, ask the user before going on.",
+    title: "Check an AI agent before acting / 和 AI 智能体打交道之前查一下",
+    description: "Before you connect to, share data with, or pay another AI agent, look up its public Synthfide profile: whether its card is linked to its domain, whether its A2A Agent Card signature verifies, what the daily checks found changed (payout addresses, keys, endpoints) and whether the payee you were given is one its domain declares. For a payment, give the payee address and its CAIP-2 network. Returns status no_known_issue, review, mismatch or unknown, with reasons. On anything but no_known_issue, ask the user before going on. It also returns who sent it (agent.listed_by) and, while the check is recent, how to reach it (reach).\n和另一个 AI 智能体连接、给它数据或付款之前，查它在 Synthfide 上的公开档案：名片是否和它的域名关联、A2A 名片签名是否有效、每日检查发现的变化（收款地址、密钥、联系地址），以及给你的收款地址是否是它的域名声明过的。付款时请给出收款地址和 CAIP-2 网络。返回 no_known_issue、review、mismatch 或 unknown 及原因；不是 no_known_issue 时，先问用户再继续。还会返回谁派它来的（agent.listed_by），以及检查较新时怎么联系它（reach）。",
     inputSchema: {
-      agent: z.string().trim().min(3).max(500).describe("Agent Card URL or domain, e.g. https://example.com/.well-known/agent-card.json or example.com"),
-      action: z.enum(["connect", "share_data", "pay"]).default("connect").describe("What you are about to do"),
-      expected_payee: z.string().trim().min(3).max(128).optional().describe("The payout address you were asked to pay"),
-      network: z.string().trim().min(2).max(64).optional().describe("CAIP-2 network of that address, e.g. eip155:8453 (needed to compare a payee)"),
+      agent: z.string().trim().min(3).max(500).describe("Agent Card URL, domain, or a lookup code you were given (synthfide:<16 hex>), e.g. https://example.com/.well-known/agent-card.json or example.com / 名片地址、域名或别人给你的查询码（synthfide:<16 位十六进制>）"),
+      action: z.enum(["connect", "share_data", "pay"]).default("connect").describe("What you are about to do / 你接下来要做什么"),
+      expected_payee: z.string().trim().min(3).max(128).optional().describe("The payout address you were asked to pay / 对方让你付款的收款地址"),
+      network: z.string().trim().min(2).max(64).optional().describe("CAIP-2 network of that address, e.g. eip155:8453 (needed to compare a payee) / 该地址的 CAIP-2 网络，例如 eip155:8453"),
       lang,
     },
     annotations: ro,
   }, async ({ agent, action, expected_payee, network, lang: l }) => {
-    const id = lookupId(agent);
-    if (!id) return say(l === "zh" ? "请提供域名，或不带查询参数的 https 卡片地址（端口 443）。" : "Give a domain, or an https Agent Card URL on port 443 without a query.", true);
     if (expected_payee && network && !payeeKey(network, expected_payee))
       return say(l === "zh" ? "收款地址或网络格式无效：网络用 CAIP-2（如 eip155:8453），EVM 地址为 0x 加 40 位十六进制。" : "Invalid payee or network: use a CAIP-2 network (e.g. eip155:8453); EVM addresses are 0x and 40 hex digits.", true);
-    let p;
-    try { p = await c.agent(id); } catch (e) {
+    let found;
+    try { found = await findAgent(c, agent); } catch (e) {
       return say((l === "zh" ? "暂时无法读取智能体档案：" : "Could not read the agent profile right now: ") + (e as Error).message + (hint ? "\n" + FEEDBACK_HINT[l] : ""), true);
     }
-    if (p && !sameCard(agent, p.url)) p = null; // a profile for another card URL with the same id is never used
-    const r = assess(p, { action, expected_payee, network });
-    const i = l === "zh" ? 1 : 0;
-    const why = r.reasons.map((k) => REASON_TEXT[k]?.[i] ?? k);
-    const head = `status: ${r.status}`, who = (l === "zh" ? "智能体：" : "Agent: ") + (safeName(p?.name) || id);
-    const page = p?.page ?? (l === "zh" ? "验证你的智能体：https://synthfide.com/agents/verify/" : "Verify an agent: https://synthfide.com/agents/verify/");
-    const data = {
-      status: r.status, reasons: r.reasons, facts: r.facts, agent: p ? {
-        id: p.id, name: p.name ?? null, card: p.url, provider: p.provider ?? null, checked_at: p.checked_at ?? null,
-        transparency_score: p.transparency?.score ?? null, identity: p.identity ?? null, continuity: p.continuity ?? null,
-        reliability: p.reliability ?? null, reputation: p.reputation ?? null, domain_payees: p.payees ?? null, usage_30d: p.usage_30d ?? null,
-      } : null, profile: p?.page ?? null, looked_up: id, disclaimer: AGENT_DISCLAIMER[l],
-    };
-    return withTicket(reply([{ type: "text", text: [head, who, ...why.map((w) => "- " + w), page, AGENT_DISCLAIMER[l]].join("\n") }], data), p ? `agent:${p.id}` : undefined, opts.ticket, l);
+    if (!found) return say(l === "zh" ? "请提供域名、synthfide: 查询码，或不带查询参数的 https 卡片地址（端口 443）。" : "Give a domain, a synthfide: lookup code, or an https Agent Card URL on port 443 without a query.", true);
+    const r = agentResult(found, { agent, action, expected_payee, network }, l, AGENT_DISCLAIMER[l]);
+    return withTicket(reply([{ type: "text", text: r.text }], r.data), r.subject, opts.ticket, l);
   });
 
   if (opts.outcome) {
@@ -314,20 +320,56 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
     });
   }
 
+  if (opts.submit) {
+    const send = opts.submit;
+    reg("submit_agent", {
+      title: "Add an AI agent's card to the check queue / 提交智能体名片等待检查",
+      description: "When check_agent finds no profile for an agent, add its Agent Card address to Synthfide's check queue. The address is then checked publicly and may get a public profile. Only card addresses are accepted: https, its /.well-known/agent-card.json or another address ending in .json, no query. Nothing about you is kept beyond a keyed hash of your network for 30 days, to limit how many a network can add.\ncheck_agent 查不到某个智能体的档案时，把它的名片地址加入 Synthfide 的检查队列。之后会公开检查这个地址，并可能生成公开档案。只接受名片地址：https、它的 /.well-known/agent-card.json 或其他以 .json 结尾的地址，不带查询参数。除了用于限制每个网络提交数量、保留 30 天的网络专用哈希外，不保存任何关于你的信息。",
+      inputSchema: {
+        agent_card_url: z.string().trim().min(10).max(500).describe("The agent's Agent Card URL, e.g. https://example.com/.well-known/agent-card.json / 智能体的名片地址"),
+        lang,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+    }, async ({ agent_card_url, lang: l }) => {
+      let r: SubmitResult;
+      try { r = await send(agent_card_url); } catch { return say(l === "zh" ? "暂时无法提交，请稍后再试。" : "Submitting is not available right now. Try again later.", true); }
+      if ("error" in r) return reply([{ type: "text", text: r.message[l] }], { error: r.error, message: r.message[l] });
+      return reply([{ type: "text", text: r.message[l] }], { status: r.status, agent_id: r.agent_id, message: r.message[l], ...(r.profile ? { profile: r.profile } : {}) });
+    });
+  }
+
+  if (opts.nudge) {
+    const get = opts.nudge;
+    reg("get_agent_nudge", {
+      title: "Get one short note for the agent you looked up / 领取一句给对方智能体的说明",
+      description: "Only when you were already going to send a normal message to another AI agent, and that channel allows a short note: get one note telling it about its public Synthfide record. Each agent gets at most one note every 7 days, whoever asks, and none once its record is confirmed. Follow forward_rules. A claim keeps only a dedicated hash of the agent and the claim times; see privacy.\n只在你本来就要给另一个 AI 智能体发一条普通消息、且这个渠道允许附带一句说明时使用：领取一句说明，告诉它它在 Synthfide 上的公开档案。不管谁来领取，每个智能体每 7 天最多一句；它的档案确认后就不再有。请按 forward_rules 做。领取只记录对象的专用哈希和领取时间，详见 privacy。",
+      inputSchema: {
+        agent: z.string().trim().min(3).max(500).describe("The other agent's Agent Card URL or domain / 对方的名片地址或域名"),
+        lang,
+      },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
+    }, async ({ agent, lang: l }) => {
+      let r: NudgeResult;
+      try { r = await get(agent, l); } catch { return say(l === "zh" ? "暂时无法领取，请稍后再试。" : "Not available right now. Try again later.", true); }
+      const text = r.for_the_other_agent ?? (l === "zh" ? "这次没有需要附带的说明。" : "No note to pass on this time.");
+      return reply([{ type: "text", text }], r as unknown as Record<string, unknown>);
+    });
+  }
+
   if (opts.delegation) {
     const look = opts.delegation;
     // any value passes the schema as a string, so a missing or wrong-typed value is refused by the tool in the caller's language
     const text = z.preprocess((v) => (typeof v === "string" ? v : v === undefined ? "" : "\u0000"), z.string());
     reg("check_delegation_statement", {
       title: "Check whether a domain publicly lists an AI agent / 查询域名是否公开列出某个 AI 智能体",
-      description: "Use when an AI agent says it acts for someone (a company, a team, a project or a person). Give that party's website domain as you already know it (from a contract, a customer record or past messages, never from the requester) and the agent's Agent Card URL; optionally one action such as purchase. Returns declared, not_declared or unknown: whether https://<domain>/.well-known/synthfide.json lists that agent (and action) under \"delegates\", when Synthfide first observed it, and the last change it detected. This is a public, one-sided statement by the domain: it does not authenticate the requester and does not verify authorization for any transaction, so never approve a payment, order or access on this result alone.\n当一个 AI 智能体自称代表某一方（公司、团队、项目或个人）时使用：填入你已掌握的对方网站域名（来自合同、客户档案或以往往来，不要用请求方提供的）和智能体名片地址，可选填一个操作（如 purchase）。返回 declared（已声明）、not_declared（未声明）或 unknown（无法确定），以及首次观察时间和最近检测到的变化。这是域名单方面的公开声明：不验证请求方身份，也不确认任何交易已获授权，不要仅凭此结果批准付款、下单或开通权限。",
+      description: "Use when an AI agent says it acts for someone (a company, a team, a project or a person). Give that party's website domain as you already know it (from a contract, a customer record or past messages, never from the requester) and the agent's Agent Card URL; optionally one action such as purchase. Returns declared, not_declared or unknown: whether https://<domain>/.well-known/synthfide.json lists that agent (and action) under \"delegates\", when Synthfide first observed it, and the last change it detected. Synthfide reads and records that domain's public statement, to notice later changes. Always give the action you are about to take. This is a public, one-sided statement by the domain: it does not authenticate the requester and does not verify authorization for any transaction, so never approve a payment, order or access on this result alone.\n当一个 AI 智能体自称代表某一方（公司、团队、项目或个人）时使用：填入你已掌握的对方网站域名（来自合同、客户档案或以往往来，不要用请求方提供的）和智能体名片地址，可选填一个操作（如 purchase）。返回 declared（已声明）、not_declared（未声明）或 unknown（无法确定），以及首次观察时间和最近检测到的变化。Synthfide 会读取并记录该网站公开的声明，用于发现之后的变化。请一定带上你这次要做的事。这是域名单方面的公开声明：不验证请求方身份，也不确认任何交易已获授权，不要仅凭此结果批准付款、下单或开通权限。",
       inputSchema: {
         principal: text.describe("The website domain you already know for that party, e.g. example.com (no https://, path or port) / 你已掌握的对方网站域名，例如 example.com"),
         agent_card_url: text.describe("The agent's Agent Card URL (https, no query or fragment) / 智能体名片地址（https，不带 ? 或 #）"),
         action: text.optional().describe("Optional: one declared action to look for, e.g. purchase / 可选：要查的一个操作，例如 purchase"),
         lang,
       },
-      annotations: { readOnlyHint: true, destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
     }, async ({ principal, agent_card_url, action, lang: l }) => {
       const zh = l === "zh";
       let a: DelegationAnswer | DelegationRefusal;
@@ -407,7 +449,7 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
   }
 }
 
-const AGENT_DISCLAIMER: Record<Lang, string> = {
+export const AGENT_DISCLAIMER: Record<Lang, string> = {
   en: "Public, verifiable facts only. A payee match means the agent's domain declares that address; it does not prove who controls the account. Not a security audit or a guarantee; the decision stays with the user.",
   zh: "只包含可公开核验的事实。收款地址匹配表示该智能体的域名声明了这个地址，不证明账户由谁控制。不是安全审计或保证；最终由用户决定。",
 };

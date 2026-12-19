@@ -9,7 +9,7 @@ const seen: unknown[] = [];
 let noLookup = false; // as before the lookup files are published
 vi.stubGlobal("fetch", async (url: string, init?: RequestInit) => {
   seen.push((init as any)?.cf);
-  const p = new URL(url).pathname.replace(/^\/mcp\//, "");
+  const p = new URL(url).pathname.replace(/^\/(mcp\/)?/, "");
   const m = /^\/?(?:api|data)\/(find|words)\/([0-9a-f]{3})\.json$/.exec(p);
   if (m && noLookup) return new Response("", { status: 404 });
   if (m) return Response.json(SMALL[m[1]][m[2]] ?? (m[1] === "find" ? { k: {}, s: {} } : {}));
@@ -55,6 +55,52 @@ describe("plain HTTP", () => {
     const r = await handle(new Request(`${H}/check?target=${encodeURIComponent("npx -y @alice/pg")}`));
     expect(r.status).toBe(200);
     expect(await r.json()).toMatchObject({ status: "unscored", name: "io.github.alice/pg" });
+  });
+  it("an agent finds the server with no setup: Server Card, AI Catalog and OpenAPI agree with server.json", async () => {
+    const reg = JSON.parse(readFileSync(new URL("../server.json", import.meta.url), "utf8"));
+    const card = await (await handle(new Request("https://mcp.synthfide.com/mcp/server-card"))).json();
+    expect(card).toMatchObject({ name: reg.name, version: reg.version, websiteUrl: reg.websiteUrl });
+    expect(card.description.startsWith(reg.description + " / ")).toBe(true); // the same sentence, then in Chinese
+    expect(card.remotes).toEqual(reg.remotes);
+    expect(reg.description.length).toBeLessThanOrEqual(100);
+    const cat = await (await handle(new Request("https://mcp.synthfide.com/.well-known/ai-catalog.json"))).json();
+    expect(cat.entries[0].url).toBe("https://mcp.synthfide.com/mcp/server-card");
+    const site = JSON.parse(readFileSync(new URL("../../.well-known/ai-catalog.json", import.meta.url), "utf8"));
+    expect(site).toEqual(cat); // the copy on synthfide.com points to the same card
+    const api = await (await handle(new Request(`${H}/openapi.json`))).json();
+    expect(api.servers[0].url).toBe(H);
+    const src = readFileSync(new URL("../src/worker.ts", import.meta.url), "utf8");
+    for (const [path, ops] of Object.entries(api.paths as Record<string, Record<string, unknown>>)) {
+      expect(src).toContain(`"${path}"`); // every documented path is a route
+      for (const m of Object.keys(ops)) expect(["get", "post"]).toContain(m);
+    }
+    for (const op of Object.values(api.paths as Record<string, Record<string, any>>).flatMap((o) => Object.values(o)))
+      expect(op.summary).toMatch(/ \/ .*[\u4e00-\u9fff]/); // every summary in both languages
+    const zh = await (await handle(new Request(`${H}/agent/nudge?lang=zh`, { method: "POST", body: "{}" }))).json();
+    expect(zh.message ?? zh.error).toMatch(/[\u4e00-\u9fff]/);
+    const about = await (await handle(new Request(`${H}/`))).json();
+    expect(about.server_card).toBe(`${H}/mcp/server-card`);
+  });
+  it("a note for the server's maintainers only on an exact match", async () => {
+    const exact = await (await handle(new Request(`${H}/check?target=https://github.com/github/github-mcp-server`))).json();
+    expect(exact.for_the_server_owner).toContain("#claim");
+    const words = await (await handle(new Request(`${H}/check?target=postgres%20database`))).json();
+    expect(words.for_the_server_owner).toBeUndefined();
+    const none = await (await handle(new Request(`${H}/check?target=zzzz-nothing-matches-this`))).json();
+    expect(none.for_the_server_owner).toBeUndefined();
+  });
+  it("GET /agent finds an agent by website or lookup code", async () => {
+    vi.useFakeTimers({ now: Date.parse("2026-12-17T12:00:00Z"), toFake: ["Date"] });
+    try {
+      const a = await (await handle(new Request(`${H}/agent?agent=agent.example.com`))).json();
+      expect(a.reach.items.map((x: any) => x.url)).toEqual(["https://agent.example.com/a2a"]);
+      expect(a.agent.listed_by.map((x: any) => x.website)).toEqual(["example.com"]); // who sent it, an expired listing left out
+      const b = await (await handle(new Request(`${H}/agent?agent=${encodeURIComponent(a.agent.lookup_code)}&lang=zh`))).json();
+      expect([b.agent.id, b.connect_prompt.includes(a.agent.lookup_code)]).toEqual(["agent.example.com", true]);
+      expect((await (await handle(new Request(`${H}/agent?agent=nothing.example.org`))).json()).reasons).toEqual(["NOT_FOUND"]);
+      expect((await handle(new Request(`${H}/agent`))).status).toBe(400);
+      expect((await handle(new Request(`${H}/agent?agent=a.com&action=steal`))).status).toBe(400);
+    } finally { vi.useRealTimers(); }
   });
   it("GET /search ranks by match, not by score", async () => {
     expect((await (await handle(new Request(`${H}/search?q=postgres%20database`))).json()).results[0].name).toBe("io.github.alice/pg");

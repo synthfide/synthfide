@@ -10,9 +10,6 @@ import posixpath
 import re
 import urllib.parse
 
-import rfc8785
-from joserfc import jws
-from joserfc.jwk import JWKRegistry as JWK
 
 WELL_KNOWN = ("/.well-known/agent-card.json", "/.well-known/agent.json")  # v1.0, then the older name
 
@@ -40,23 +37,47 @@ def by_id(signals):
     well-known paths, which all name the host: there agent-card.json wins, then agent.json, then the root.
     Any other shared id (never expected) drops every record that claims it."""
     rank = {WELL_KNOWN[0]: 0, WELL_KNOWN[1]: 1, "/": 2, "": 2}
-    groups = {}
+    groups, failed = {}, {}
+
+    def fail(i, k, at):
+        f = failed.setdefault(i, {})
+        f[k] = max(f.get(k, ""), at)
+
     for s in signals.values():
-        i = agent_id(s.get("url")) if isinstance(s, dict) and s.get("card") else None
-        if i:  # the id always comes from the card URL under the current rule, never from a stored value
+        if not isinstance(s, dict):
+            continue
+        i = agent_id(s.get("url")) if isinstance(s.get("url"), str) else None
+        if i and s.get("card"):  # the id always comes from the card URL under the current rule, never from a stored value
             groups.setdefault(i, []).append(dict(s, id=i))
+        elif not s.get("card") and s.get("attempted_at"):
+            # a failed attempt with no card left: at the card it names (url, gone_url after two 404s, or an exact
+            # card address as the target), or, for a host target, only at the card paths the scan actually requested
+            u = next((x for x in (s.get("url"), s.get("gone_url"), s.get("target")) if isinstance(x, str) and x[:8].lower() == "https://"), None)
+            j = agent_id(u) if u else None
+            if j:
+                fail(j, card_path(u)[1], s["attempted_at"])
+            elif isinstance(s.get("target"), str) and "/" not in s["target"] and clean_host(s["target"]):
+                for k in s.get("tried") or ():
+                    if k in rank:
+                        fail(clean_host(s["target"]), k, s["attempted_at"])
     out = {}
     # the newest reading wins; full ties are broken by the whole record, so the input order never matters
     newest = lambda s: (s.get("checked_at") or "", json.dumps(s.get("card"), sort_keys=True), json.dumps(s, sort_keys=True, default=str))  # noqa: E731
     for i, g in groups.items():
-        if len({s.get("url") for s in g}) == 1:  # one card found through several targets: the newest reading
-            out[i] = max(g, key=newest)
-            continue
-        paths = [urllib.parse.urlsplit(s.get("url") or "").path for s in g]
-        if all(p in rank for p in paths):
-            best = min(rank[p] for p in paths)
-            out[i] = max((s for p, s in zip(paths, g) if rank[p] == best and s.get("url") == min(
-                x.get("url") or "" for q, x in zip(paths, g) if rank[q] == best)), key=newest)
+        by_card = {}  # one card in any spelling: its newest reading, and its latest failed attempt
+        tries = dict(failed.get(i, {}))
+        for s in g:
+            k = card_path(s.get("url"))[1]
+            by_card[k] = max([s] + ([by_card[k]] if k in by_card else []), key=newest)
+            if s.get("reachable") is False:
+                tries[k] = max(tries.get(k, ""), s.get("attempted_at") or "")
+        for k, s in list(by_card.items()):  # an attempt at this card that failed after its newest reading: not reachable now
+            if tries.get(k, "") > (s.get("attempted_at") or s.get("checked_at") or ""):
+                by_card[k] = dict(s, reachable=False, attempted_at=tries[k])
+        if len(by_card) == 1:
+            out[i] = next(iter(by_card.values()))
+        elif all(p in rank for p in by_card):  # a site's root and well-known paths: the best ranked one
+            out[i] = by_card[min(by_card, key=lambda p: (rank[p], p))]
     return out
 
 
@@ -158,7 +179,9 @@ def agent_id(card_url):
     path. Otherwise host/path with ".json" dropped, when that is exact: the path is only A-Z a-z 0-9 . _ - and
     "/" segments and ends in ".json". Any other path gets a readable form ("-" for other characters) plus "~"
     and the first 10 hex digits of the SHA-256 of the canonical path, so two different card URLs share an id
-    only if those hashes collide ("~" appears in no other id); by_id drops every record of a shared id. https only, port 443 only, ASCII host with no "%", no query, fragment,
+    only if those hashes collide ("~" appears in no other id); by_id drops every record of a shared id. A card
+    URL whose path may not be shown (agents/reach.py: it could carry a secret) gets host/card~<hash>, with
+    nothing of its path. https only, port 443 only, ASCII host with no "%", no query, fragment,
     user info or control characters, no encoded "/" "\\" or "." in the path.
     mcp-server/src/agents.ts implements the same rule; agents/tests/id_vectors.json holds the shared cases.
     """
@@ -168,6 +191,9 @@ def agent_id(card_url):
     host, raw = c
     if raw in ("", "/") or raw in WELL_KNOWN:
         return host
+    import reach  # a card URL that may not be shown (reach.safe_url) gives an id without its path
+    if reach.unsafe_reason("https://" + host + raw) == "unsafe":  # judged in its one spelling: /%61.json is /a.json
+        return host + "/card~" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:10]
     path = posixpath.normpath("/" + raw.lstrip("/"))
     stem = re.sub(r"\.json$", "", re.sub(r"(%[0-9A-F]{2})+", "-", path.strip("/")))
     parts = [p for p in re.sub(r"[^A-Za-z0-9._/-]", "-", stem).split("/") if p]
@@ -269,6 +295,7 @@ def _doubles(v):
 def jcs(v):
     """Canonical JSON text (RFC 8785) by the rfc8785 package. ValueError for what has no canonical form
     (lone surrogates, NaN, infinities, non-JSON types)."""
+    import rfc8785  # imported here, so the address rules (reach.py) need only the standard library
     try:
         return rfc8785.dumps(_doubles(v)).decode("utf-8")
     except (rfc8785.CanonicalizationError, OverflowError) as e:  # OverflowError: an integer beyond any double
@@ -359,6 +386,7 @@ def headers(card):
 def thumbprint(jwk):
     """RFC 7638 key thumbprint: a stable name for a public key, used to see key changes over time."""
     try:
+        from joserfc.jwk import JWKRegistry as JWK
         return JWK.import_key(jwk).thumbprint()
     except Exception:
         return None
@@ -393,6 +421,8 @@ def verify_one(alg, jwk, protected, payload, sig):
     """One compact JWS (protected header, payload, signature) checked with joserfc for exactly this alg."""
     try:
         token = f"{protected}.{b64e(payload)}.{sig}"
+        from joserfc import jws
+        from joserfc.jwk import JWKRegistry as JWK
         jws.deserialize_compact(token, JWK.import_key(jwk), algorithms=[alg])
         return True
     except Exception:

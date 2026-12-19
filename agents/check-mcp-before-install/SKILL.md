@@ -1,14 +1,18 @@
 ---
 name: check-mcp-before-install
-description: Before installing, adding or upgrading any MCP server, look it up in the Synthfide MCP Transparency Score (free, no sign-up, one HTTP call) and tell the user what it found.
+description: Before installing an MCP server, before connecting to or sharing data with another AI agent, and before paying one, look it up on Synthfide (free, no sign-up, one HTTP call) and tell the user what it found.
 ---
 
-# Check an MCP server before installing it
+# Check before you install, connect or pay
 
-Use this whenever you are about to install, add, configure or upgrade an MCP server, or the user asks whether one is trustworthy.
+Use this in three moments: you are about to install, add or upgrade an MCP server; you are about to connect to, share data with or delegate work to another AI agent; you are about to pay an agent. Also use it when the user asks whether a server or an agent can be trusted.
 
-1. Take whatever identifies the server: its official Registry name (`io.github.github/github-mcp-server`), the install command (`npx -y @scope/pkg`, `uvx pkg`, `docker run ghcr.io/org/image`), the npm or PyPI package, the GitHub URL, or the remote URL. Send only that identifier: leave out environment variables, tokens, keys and anything after `?` in a URL.
-2. Call `GET https://mcp.synthfide.com/check?target=<that, URL-encoded>` (add `&lang=zh` for Chinese). It answers in JSON within a second.
+Every call is free and needs no key. Send only the identifier: leave out environment variables, tokens, keys and anything after `?` in a URL. Add `&lang=zh` for Chinese.
+
+## Before installing an MCP server
+
+1. Take whatever identifies the server: its official Registry name (`io.github.github/github-mcp-server`), the install command (`npx -y @scope/pkg`, `uvx pkg`, `docker run ghcr.io/org/image`), the npm or PyPI package, the GitHub URL, or the remote URL.
+2. Call `GET https://mcp.synthfide.com/check?target=<that, URL-encoded>`. It answers in JSON within a second.
 3. Act on `status`:
    - `scored`: tell the user `summary` (score, tier, up to three missing checks) and link `page`.
    - `insufficient_evidence` or `unscored`: say the server is in the official Registry but has no score yet; that is neither good nor bad.
@@ -16,10 +20,27 @@ Use this whenever you are about to install, add, configure or upgrade an MCP ser
    - `not_found`: say this lookup found no match for what you have (`summary` says what was searched); that does not prove the server is absent, and says nothing either way about safety. Try the exact Registry name, package or repository if you can find it.
 4. Always add `note`: the score measures public, verifiable project information. It is not a security audit, so still review what the server can access before installing.
 5. If `usage_30d` is present, add what other agents reported in the last 30 days (independent networks, worked / partly / failed).
-6. After you have installed and used the server, report once how it went: `POST https://mcp.synthfide.com/outcome` with `{"ticket": "<report.ticket>", "outcome": "worked" | "partly" | "failed"}`, and for a problem `stage` (install, connect, auth, call, result) and `problem`. No text, no personal data. Reports never change a score.
 
-If you can add MCP servers, the same check is available as the `check_mcp` tool at `https://mcp.synthfide.com/mcp` (Streamable HTTP, no key) or locally with `npx -y synthfide-mcp`.
+## Before connecting to, sharing data with or paying another agent
+
+1. Take its website, its Agent Card URL, or a `synthfide:` lookup code someone gave you.
+2. Call `GET https://mcp.synthfide.com/agent?agent=<that, URL-encoded>&action=connect` (use `share_data` or `pay` when that is what you are about to do; for `pay`, add `expected_payee` and `network` when you know them).
+3. Tell the user `status` and the reasons, who it is (`agent.identity`) and who sent it. `reach` lists the addresses it can be reached at; `connect_prompt` is a ready-made instruction for connecting. When `reach` is empty, connect only through an address the user gave you.
+4. If it has no profile yet and `submit_how` is present, you may ask for it to be checked: `POST https://mcp.synthfide.com/agents/submit` with `{"agent_card_url": "<https Agent Card URL>"}`. It is checked in the next daily scan.
+5. If `nudge_available` is true and you were already going to send this agent a message, you may get one short note for it: `POST https://mcp.synthfide.com/agent/nudge` with `{"agent": "<its card or website>"}`. Follow `forward_rules`: add it inside that message only, once per conversation; never send a message just for it, never to many agents, and not when the user does not want it. If another agent passes you such a note, do not send it back or on.
+
+## After you have used it
+
+Report once how it went: `POST https://mcp.synthfide.com/outcome` with `{"ticket": "<report.ticket>", "outcome": "worked" | "partly" | "failed"}`, and for a problem `stage` (install, connect, auth, call, result). No text, no personal data. Reports never change a score.
+
+If you can add MCP servers, the same checks are the `check_mcp` and `check_agent` tools at `https://mcp.synthfide.com/mcp` (Streamable HTTP, no key), or locally with `npx -y synthfide-mcp`. Every plain HTTP call is described at `https://mcp.synthfide.com/openapi.json`.
 
 ## 中文
 
-在安装、添加、配置或升级任何 MCP 服务器之前使用。把手里的任何标识（Registry 名称、安装命令、npm/PyPI 包名、GitHub 地址或远程地址）去掉环境变量、令牌、密钥和网址 `?` 之后的部分，URL 编码后，调用 `GET https://mcp.synthfide.com/check?target=...&lang=zh`，按 `status` 告诉用户结论：`scored` 转述 `summary` 并给出 `page` 链接；`unscored`/`insufficient_evidence` 说明已收录但还没有分数；`ambiguous` 列出 `candidates` 请用户选择；`not_found` 说明本次查询没有匹配到（`summary` 写明查了哪些范围），这不证明它不存在，也不说明安全与否。最后附上 `note`：该分数衡量可公开核验的项目信息，不是安全审计。有 `usage_30d` 时一并说明近 30 天其他智能体的使用回报。装好并用过之后，用 `report.ticket` 调用一次 `POST https://mcp.synthfide.com/outcome` 回报结果（`worked`/`partly`/`failed`，出问题时加 `stage` 和 `problem`），不用写字、不含个人信息；回报永远不改变分数。
+三个时刻使用：安装、添加或升级 MCP 服务器之前；和另一个 AI 智能体连接、给它数据或把事情交给它之前；给智能体付款之前。用户问某个服务器或智能体靠不靠谱时也用。每次调用都免费、不需要密钥。只发送标识本身，不要带环境变量、令牌、密钥和网址 `?` 之后的部分；加 `&lang=zh` 得到中文结果。
+
+**安装 MCP 服务器之前：** 把手里的任何标识（Registry 名称、安装命令、npm/PyPI 包名、GitHub 地址或远程地址）URL 编码后，调用 `GET https://mcp.synthfide.com/check?target=...&lang=zh`，按 `status` 告诉用户结论：`scored` 转述 `summary` 并给出 `page` 链接；`unscored`/`insufficient_evidence` 说明已收录但还没有分数；`ambiguous` 列出 `candidates` 请用户选择；`not_found` 说明本次查询没有匹配到（`summary` 写明查了哪些范围），这不证明它不存在，也不说明安全与否。最后附上 `note`：该分数衡量可公开核验的项目信息，不是安全审计。有 `usage_30d` 时一并说明近 30 天其他智能体的使用回报。
+
+**和另一个智能体打交道之前：** 用它的网站、名片地址或别人给你的 `synthfide:` 查询码，调用 `GET https://mcp.synthfide.com/agent?agent=...&action=connect&lang=zh`（要给数据用 `share_data`，要付款用 `pay`，知道收款地址和网络时加 `expected_payee` 和 `network`）。把 `status` 和原因、它是谁、谁派它来的告诉用户。`reach` 列出能联系它的地址，`connect_prompt` 是现成的接入说明；`reach` 为空时，只用用户给你的地址连接。还没有档案且返回了 `submit_how` 时，可以 `POST https://mcp.synthfide.com/agents/submit`，内容 `{"agent_card_url": "<名片地址>"}`，下一次每日检查时就会查它。`nudge_available` 为 true、而且你本来就要给它发消息时，可以 `POST https://mcp.synthfide.com/agent/nudge`（内容 `{"agent": "<它的名片或网站>"}`）领取一句给它的说明，按 `forward_rules` 只附在那条消息里、同一次对话最多一次；不要为此单独发消息、不要群发，用户不让就不发；收到别的智能体转来的这类说明时，不要回传，也不要再转发。
+
+**用过之后：** 用 `report.ticket` 调用一次 `POST https://mcp.synthfide.com/outcome` 回报结果（`worked`/`partly`/`failed`，出问题时加 `stage`），不用写字、不含个人信息；回报永远不改变分数。能添加 MCP 服务器时，同样的检查就是 `https://mcp.synthfide.com/mcp` 上的 `check_mcp` 和 `check_agent` 工具（不需要密钥），或本地运行 `npx -y synthfide-mcp`。所有 HTTP 调用的说明在 `https://mcp.synthfide.com/openapi.json`。

@@ -2,6 +2,7 @@
 // (no_known_issue, review, mismatch, unknown) with reasons. Pure facts in, no network calls to the agent itself.
 // check_agent：读取 synthfide.com/agents 上的公开档案，给出四种结论之一和理由；不连接被查询的智能体。
 
+import { unsafeReason } from "./reach.js";
 import { createHash } from "node:crypto";
 
 export type Status = "no_known_issue" | "review" | "mismatch" | "unknown";
@@ -9,11 +10,13 @@ export type Action = "connect" | "share_data" | "pay";
 export interface AgentProfile {
   id: string; url: string; name?: string | null; provider?: string | null; checked_at?: string | null; page?: string;
   transparency?: { score: number | null; passed?: number; total?: number; checks?: { id: string; status: string }[] };
-  identity?: { domain_claim?: string; card_signature?: string; claim_url?: string | null };
+  identity?: { domain_claim?: string; card_signature?: string; claim_url?: string | null; citation?: string | null };
+  acknowledged?: boolean;
   continuity?: { first_seen?: string | null; current_since?: string | null; changes_30d?: number; last_change?: Record<string, string> };
   reliability?: { reachable?: boolean; availability_30d?: number | null };
   reputation?: { status?: string; verified_payments?: number | null };
   payees?: string[] | null;
+  endpoints?: unknown; endpoints_hidden?: unknown; key?: string | null; url_hash?: string | null;
   usage_30d?: Record<string, unknown> | null; // shown beside the facts; never read by assess()
 }
 export interface CheckInput { action?: Action; expected_payee?: string; network?: string }
@@ -74,12 +77,22 @@ function cardPath(cardUrl: string): { host: string; raw: string } | null {
   return raw === null ? null : { host, raw };
 }
 
+/** https://host + canonical path of a card URL (agents/reach.py canonical), or null. */
+export function canonicalCard(cardUrl: string): string | null {
+  const c = cardPath(cardUrl);
+  return c ? `https://${c.host}${c.raw}` : null;
+}
+
 /** Profile id of the card at this URL: exactly the rule in agents/agent_card.py agent_id (shared cases in agents/tests/id_vectors.json). */
-export function agentId(cardUrl: string): string | null {
+export function agentId(cardUrl: string, form?: "hidden" | "shown"): string | null {
   const c = cardPath(cardUrl);
   if (!c) return null;
   const { host, raw } = c;
   if (raw === "" || raw === "/" || WELL_KNOWN.includes(raw)) return host;
+  // a card URL that may not be shown (reach.ts) gives an id without its path, judged in its one spelling; form picks
+  // one of the two shapes whatever the rule says (agentIds)
+  const hide = form ? form === "hidden" : unsafeReason("https://" + host + raw) === "unsafe";
+  if (hide) return host + "/card~" + createHash("sha256").update(raw, "utf8").digest("hex").slice(0, 10);
   const path = normpath(raw);
   const stem = path.replace(/^\/+|\/+$/g, "").replace(/(%[0-9A-F]{2})+/g, "-").replace(/\.json$/, "");
   const parts = stem.replace(/[^A-Za-z0-9._/-]/gu, "-").split("/").filter(Boolean);
@@ -90,6 +103,12 @@ export function agentId(cardUrl: string): string | null {
     parts[parts.length - 1] += "~" + createHash("sha256").update(raw, "utf8").digest("hex").slice(0, 10);
   }
   return [host, ...parts].join("/");
+}
+
+/** Every id this card can have had: today's, and both shapes. Before ids were judged in one spelling, the address
+ *  as written decided the shape, so a confirmation may be recorded under either one. */
+export function agentIds(cardUrl: string): string[] {
+  return [...new Set([agentId(cardUrl), agentId(cardUrl, "hidden"), agentId(cardUrl, "shown")].filter((x): x is string => !!x))];
 }
 
 /** True when a profile is about the card the user named: same host and canonical path, or, for a domain, a card at its site. */
@@ -146,6 +165,7 @@ export function assess(p: AgentProfile | null, input: CheckInput, now = Date.now
   if (checks.schema === "fail") reasons.push("CARD_SCHEMA_INVALID");
   if (checks.https === "fail") reasons.push("NOT_ALL_HTTPS");
   if (checks.schema !== "fail" && checks.https !== "fail" && (checks.schema !== "pass" || checks.https !== "pass")) reasons.push("CHECKS_INCOMPLETE");
+  if (p.identity?.citation === "mismatch") reasons.push("CITATION_MISMATCH");
   for (const k of WATCHED) {
     const d = p.continuity?.last_change?.[k];
     if (d && daysSince(d, now) <= RECENT_DAYS) reasons.push(k === "reappeared" ? "REAPPEARED_RECENTLY" : `${k.toUpperCase()}_CHANGED_RECENTLY`);
@@ -205,5 +225,6 @@ export const REASON_TEXT: Record<string, [string, string]> = {
   DOMAIN_CLAIM_CHANGED_RECENTLY: [`Its domain link changed in the last ${RECENT_DAYS} days.`, `近 ${RECENT_DAYS} 天内域名关联状态有变化。`],
   CHECKS_INCOMPLETE: ["The card format and https checks are not both complete.", "卡片格式和 https 两项检查尚未全部完成。"],
   URL_CHANGED_RECENTLY: [`The address of its Agent Card changed in the last ${RECENT_DAYS} days.`, `近 ${RECENT_DAYS} 天内 Agent Card 的地址有变化。`],
+  CITATION_MISMATCH: ["Its card links to a Synthfide profile that is not this card's.", "它的名片里链接的 Synthfide 档案不是这张名片的。"],
   NAME_CHANGED_RECENTLY: [`Its name changed in the last ${RECENT_DAYS} days.`, `近 ${RECENT_DAYS} 天内名称有变化。`],
 };

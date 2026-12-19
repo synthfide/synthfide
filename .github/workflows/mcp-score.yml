@@ -33,7 +33,7 @@ on:
     branches: [main]
     # files published by site-static.yml in about a minute need no site build (a merge that also changes
     # anything else still builds)
-    paths-ignore: ["mcp-server/**", "index.html", "zh/index.html", "llms.txt", "assets/**", "mcp-score/static/**",
+    paths-ignore: ["mcp-server/**", "index.html", "zh/index.html", "llms.txt", ".well-known/**", "assets/**", "mcp-score/static/**",
                    "agents/agents.css", "deploy/cloudflare/static.py", ".github/workflows/site-static.yml"]
 
 permissions:
@@ -196,28 +196,59 @@ jobs:
         # the site build goes on; the next run starts again from the last published day, so no day is skipped
         if: steps.delegations.outcome == 'failure' || steps.delegations_signed.outcome == 'failure' || steps.delegations_pushed.outcome == 'failure'
         run: echo "::error::The delegation ledger was not published today; the next run fills in every missing day."
+      - name: Deploy key present
+        id: haskey
+        env:
+          T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: '[ -z "$T" ] || echo "ok=true" >> "$GITHUB_OUTPUT"'
       - name: Restore agent signals
+        if: steps.haskey.outputs.ok == 'true'  # sealed with the deploy key: without it nothing is fetched
         uses: actions/cache/restore@v4
         with:
-          path: agents/data/agents.json
-          key: agent-signals-${{ github.run_id }}
-          restore-keys: agent-signals-
+          path: agents/data/agents.json.sealed
+          key: agent-signals-sealed-${{ github.run_id }}
+          restore-keys: agent-signals-sealed-
+      - name: Open the cached agent signals
+        if: steps.haskey.outputs.ok == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          mkdir -p agents/data
+          python agents/cache_crypt.py open agents/data/agents.json.sealed agents/data/agents.json
       - name: Public suffix list
         run: curl -sfL https://publicsuffix.org/list/public_suffix_list.dat -o /tmp/psl.dat || rm -f /tmp/psl.dat
       - name: Scan public agent cards (time-boxed)
         if: env.QUICK != 'true'
         working-directory: agents
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DRY_RUN: ${{ env.DRY }}
         run: |
           mkdir -p data ../mcp-score/data
+          # submitted cards (agent_queue.py): the same internal key as the claim service; it never leaves the runner
+          if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+            export CLAIM_KEY=$(python3 -c 'import hmac,hashlib,os; print(hmac.new(os.environ["CLOUDFLARE_API_TOKEN"].encode(), b"synthfide-claim-internal", hashlib.sha256).hexdigest())')
+            echo "::add-mask::$CLAIM_KEY"
+          fi
+          python agent_queue.py fetch data/queue.json
           (cd ../mcp-score && python scan.py registry data/registry.json)
-          python agent_scan.py hosts ../mcp-score/data/registry.json seeds.txt data/hosts.json --psl /tmp/psl.dat
+          python agent_scan.py hosts ../mcp-score/data/registry.json seeds.txt data/hosts.json --psl /tmp/psl.dat --queue data/queue.json
           python agent_scan.py signals data/hosts.json data/agents.json --budget-minutes 45 --psl /tmp/psl.dat
-      - name: Save agent signals
+          if [ "$DRY_RUN" != "true" ]; then python agent_queue.py done data/agents.json data/queue.json; fi
+      - name: Seal agent signals
+        id: sealed
         if: always() && env.QUICK != 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          [ -s agents/data/agents.json ] && [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "nothing to keep"; exit 0; }
+          python agents/cache_crypt.py seal agents/data/agents.json agents/data/agents.json.sealed && echo "ok=true" >> "$GITHUB_OUTPUT"
+      - name: Save agent signals
+        if: always() && steps.sealed.outputs.ok == 'true'
         uses: actions/cache/save@v4
         with:
-          path: agents/data/agents.json
-          key: agent-signals-${{ github.run_id }}
+          path: agents/data/agents.json.sealed
+          key: agent-signals-sealed-${{ github.run_id }}
       - name: Record agent identity history (kept on the mcp-data branch)
         run: |
           git ls-remote --exit-code --heads origin mcp-data >/dev/null || { echo "no mcp-data branch yet"; exit 1; }
@@ -234,8 +265,14 @@ jobs:
           git diff --cached --quiet || git commit -qm "Agent history $(date -u +%F)"
           [ "$DRY" = "true" ] || git push -q origin mcp-data
       - name: Build agent profiles
-        run: python agents/agent_build.py agents/data/agents.json _agents --history ledger/agents/history --psl /tmp/psl.dat --outcomes ledger/outcomes/history --delegations ledger/delegations/history
+        id: agent_build
+        run: |
+          # no readings (a quick run with no cached readings that open): the site keeps the last good build
+          [ -s agents/data/agents.json ] || { echo "no agent readings: profiles not rebuilt"; exit 0; }
+          python agents/agent_build.py agents/data/agents.json _agents --history ledger/agents/history --psl /tmp/psl.dat --outcomes ledger/outcomes/history --delegations ledger/delegations/history
+          echo "built=true" >> "$GITHUB_OUTPUT"
       - name: Save agent profiles for the site build
+        if: steps.agent_build.outputs.built == 'true'
         uses: actions/cache/save@v4
         with:
           path: _agents
@@ -463,7 +500,7 @@ jobs:
       - name: Render score cards
         run: |
           sudo apt-get install -y -q fonts-noto-cjk fonts-noto-core libraqm0 libfribidi0 >/dev/null
-          pip install -q pillow fonttools brotli numpy
+          pip install -q pillow fonttools brotli numpy rfc8785==0.1.4
           python -m unittest discover -s mcp-score/tests  # every test passes before anything is drawn or published
           npm install --no-save --prefix /tmp/pw playwright@1 three@0.187.0 >/dev/null
           npx --prefix /tmp/pw playwright install --with-deps chromium >/dev/null

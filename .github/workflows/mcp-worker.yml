@@ -188,6 +188,11 @@ jobs:
           get "$URL/check?target=https%3A%2F%2Fgithub.com%2Fgithub%2Fgithub-mcp-server" | grep -q '"name":"io.github.github/github-mcp-server"'
           get "$URL/check?target=https%3A%2F%2Fmcp.notion.com%2Fmcp" | grep -q '"name":"com.notion/mcp"'
           get "$URL/check?target=npx%20-y%20synthfide-mcp" | grep -q '"name":"io.github.synthfide/synthfide-mcp"'
+          # found with no setup, and an agent check that writes nothing
+          get "$URL/mcp/server-card" | grep -q '"url":"'"$URL"'/mcp"'
+          get "$URL/.well-known/ai-catalog.json" | grep -q '"url":"'"$URL"'/mcp/server-card"'
+          get "$URL/openapi.json" | grep -q '"/agent/nudge"'
+          get "$URL/agent?agent=https%3A%2F%2Fexample.com%2F.well-known%2Fagent-card.json&action=connect" | grep -q '"looked_up"'
           get "$URL/search?q=postgres" | grep -q '"results":\[{'
           tool=submit_feedback; [ -z "$NO_FEEDBACK" ] || tool=check_mcp
           get -X POST "$URL/mcp" -H 'content-type: application/json' -H 'accept: application/json, text/event-stream' \

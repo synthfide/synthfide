@@ -16,6 +16,7 @@ import build as MB  # noqa: E402  the site's page frame
 import agent_card as A  # noqa: E402
 import agent_score as S  # noqa: E402
 import agent_history as AH  # noqa: E402
+import reach as R  # noqa: E402
 import outcomes as O  # noqa: E402  usage reports, shown beside the facts
 
 SITE = "https://synthfide.com"
@@ -70,9 +71,15 @@ def unrecorded(idr, last, today):
     change is never shown as old just because the history has not recorded it yet. None means unknown."""
     if not last:
         return {}
-    known = last.get("known") or {}
-    old = {k: last.get(k) if last.get(k) is not None else known.get(k) for k in AH.TRACKED}
-    return {k: today for k in AH.TRACKED if idr.get(k) is not None and old[k] is not None and idr[k] != old[k]}
+    return {k: today for k in AH.TRACKED if AH.change(k, last, dict(idr, known={}))}
+
+
+def contact(card, card_url, registrable):
+    """How to reach it, as the profile keeps it: the addresses that may be shown (agents/reach.py), how many were
+    left out and why, the lookup code a copied note carries and the full hash it is checked against."""
+    r = R.reach(card, card_url, registrable)
+    return {"endpoints": r["items"], "endpoints_hidden": r["hidden"],
+            "key": R.lookup_code(card_url), "url_hash": R.url_hash(card_url)}
 
 
 def profile(sig, ctx, registrable, last=None, today=None, removed=None):
@@ -85,20 +92,20 @@ def profile(sig, ctx, registrable, last=None, today=None, removed=None):
     today = today or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     since = c.get("current_since")
     if last is None and removed is not None:  # back after removal, not yet in the history: a new period starts today
-        if removed.get("url") and idr.get("url") and removed["url"] != idr["url"]:
+        if AH.other_url(removed.get("url"), idr.get("url")):
             lc, c = {"url": today}, dict(c, first_seen=today, changes_30d=0, events=[], observed=0, reachable_days=0)
         else:
             lc.update(unrecorded(idr, removed, today))
         lc["reappeared"] = today
         since = today
-    elif last and last.get("url") and idr.get("url") and last["url"] != idr["url"]:  # another card under this id
+    elif last and AH.other_url(last.get("url"), idr.get("url")):  # another card under this id
         lc, c = {"url": today}, dict(c, first_seen=today, changes_30d=0, events=[], observed=0, reachable_days=0)
         since = today
     else:
         lc.update(unrecorded(idr, last, today))
     obs = c.get("observed") or 0
     return {
-        "id": sig["id"], "url": sig["url"], "name": idr["name"], "description": (A.text(card.get("description")) or "")[:500],
+        "id": sig["id"], "url": idr["url"], "name": idr["name"], "description": (A.text(card.get("description")) or "")[:500],
         "provider": idr["provider"], "checked_at": sig.get("checked_at"), "rules": S.RULES_VERSION,
         "page": f"{SITE}/agents/a/{sig['id']}/",
         "transparency": {
@@ -113,7 +120,9 @@ def profile(sig, ctx, registrable, last=None, today=None, removed=None):
             "card_signature": ev["signature"]["status"],
             "signing_keys": idr["signing_keys"],
             "provider_site": ev["status"]["provider_site"],
+            "citation": idr["citation"],
         },
+        "acknowledged": bool((last or removed or {}).get("acknowledged") or idr["domain_claim"] is True or idr["citation"] == "cited"),
         "continuity": {
             "first_seen": c.get("first_seen"), "current_since": since, "changes_30d": c.get("changes_30d", 0),
             "last_change": lc, "events": c.get("events", []),
@@ -124,7 +133,7 @@ def profile(sig, ctx, registrable, last=None, today=None, removed=None):
         },
         "reputation": REPUTATION,
         "usage_30d": None,  # filled by main() from the usage-report ledger; never read by any check or status
-        "payees": idr["payees"], "endpoints": idr["endpoints"],
+        "payees": idr["payees"], **contact(card, sig["url"], registrable),
         "related_mcp": {"relation": "same_host_unverified", "servers": sig.get("mcp", [])[:20]},
     }
 
@@ -148,11 +157,33 @@ def badge(st):
     return f'<span class="pill2 {cls}">{T(*STATUS[st])}</span>'
 
 
+PLAIN = {  # the check names as the profile page says them: no specification terms
+    "card": ("Its card can be read at a public https address", "名片放在公开的 https 地址上，可以读取"),
+    "schema": ("Its card has every required field", "名片该填的都填了"),
+    "interfaces": ("Each contact address says how to talk to it", "每个联系地址都写明了沟通方式"),
+    "https": ("Every contact address is encrypted (https)", "所有联系地址都加密（https）"),
+    "skills": ("What it can do is described", "写清了它能做什么"),
+    "auth": ("It says how callers sign in", "写明了怎么登录使用"),
+    "provider": ("It names who runs it, with a website", "写明了运营方和运营方网站"),
+    "docs": ("Its instructions page opens", "使用说明页面可以打开"),
+    "security": ("It publishes a contact for security problems", "公开了安全问题联系方式"),
+    "provider_site": ("Its operator's website is on the same site as its card", "运营方网站和名片在同一个网站"),
+    "signature": ("Its card is signed, and the signature checks out", "名片有签名，并且核对无误"),
+    "domain_claim": ("Its website confirms the card is theirs", "它的网站确认了这张名片是自己的"),
+}
+
+
 def evidence_text(v, check=None):
     """Evidence as a reader sees it: a value, or the first few items of a list; the raw data stays in the JSON.
     Status words are said in both languages; a signature that did not verify keeps its technical reason after a plain lead."""
     if v in (None, [], "", {}):
         return ""
+    if check == "schema" and isinstance(v, str) and v.startswith("A2A "):
+        return T("complete", "完整")
+    if check == "interfaces":
+        return ""  # protocol names say nothing to a reader; the status says whether each address declares one
+    if isinstance(v, str) and R.HIDDEN_RE.match(v):
+        return T("address not shown (it may hold private information)", "地址不显示（可能带有私密信息）")
     if check == "signature" and isinstance(v, str) and v in WORD:  # only the signature check carries a status word
         return W(v)
     if check == "signature" and isinstance(v, str):
@@ -210,7 +241,7 @@ def live_listings(p, now=None):
 
 def summary(p, now=None):
     """One plain sentence right under the name: whose card it is, and which websites list it, with the date read."""
-    host = (p.get("url") or "").split("://", 1)[-1].split("/", 1)[0] or p["id"]
+    host = p["id"].split("/", 1)[0] if R.HIDDEN_RE.match(p.get("url") or "") else (p.get("url") or "").split("://", 1)[-1].split("/", 1)[0] or p["id"]
     h = escape(host)
     dc = p["identity"]["domain_claim"]
     by = (p["identity"].get("claim_url") or "").split("://", 1)[-1].split("/", 1)[0]  # the card's host or its registrable domain
@@ -243,8 +274,41 @@ def sent_section(p, root):
              f'<p class="muted">{T("No website we know of lists it yet. Websites are read when someone checks them, so this list grows over time.", "目前还没有发现哪个网站列出它。网站在有人查询时才会被读取，所以这份名单会越来越全。")}</p>')
     return f'''<section id="who"><h2>{T("Who sent it", "谁派它来的")}</h2>{known}
 <h3>{T("It says it acts for someone? Check that website", "它说代表某个网站的主人？查一下那个网站")}</h3>
-{deleg_form(p["url"])}
+{deleg_form(None if R.HIDDEN_RE.match(p["url"] or "") else p["url"])}
 <p class="muted">{T("Being listed only means the website publicly names this agent in its own file. It does not prove a request really came from this agent, or that a particular deal is approved.", "被列出只表示那个网站在自己的文件里公开点名了这个智能体，不能证明某个请求确实来自它，也不能证明某笔交易已获批准。")}</p></section>'''
+
+
+def cite_block(agent_id):
+    """What an agent adds to its card's capabilities.extensions to link its own profile (agent_score.citation)."""
+    return {"uri": S.EXT_URI, "description": "Public profile on Synthfide / Synthfide 上的公开档案", "required": False,
+            "params": {"profile": f"{S.PROFILE_PREFIX}{agent_id}/"}}
+
+
+def cite_section(p):
+    """For the agent's owner: the block with this profile's link filled in, and a copy button."""
+    if p["identity"].get("citation") == "cited":
+        return f'<p class="muted">{T("Its card links this profile.", "它的名片已经链接了这个档案。")}</p>'
+    return (f'<details class="cite"><summary>{T("Is this your agent? Link this profile from its card", "这是你的智能体？在名片里链接这个档案")}</summary>'
+            f'<p class="muted">{T("Put this in the card\'s capabilities.extensions. Agents that read the card then find this profile. A signed card has to be signed again after you add it; if you cannot sign it again, leave it out for now.", "放进名片的 capabilities.extensions，读到名片的智能体就能找到这个档案。已签名的名片加上后需要重新签名再发布；不能重新签名就先不要加。")}</p>'
+            f'<pre class="codeblk" id="citeblock">{escape(json.dumps(cite_block(p["id"]), ensure_ascii=False, indent=2))}</pre>'
+            f'<button class="copy" type="button" data-copy="citeblock">{T("Copy", "复制")}</button></details>')
+
+
+def card_link(url):
+    if R.HIDDEN_RE.match(url or ""):
+        return T("address not shown (it may hold private information)", "地址不显示（可能带有私密信息）")
+    return f'<a href="{escape(url)}" rel="nofollow noopener">{escape(url)}</a>'
+
+
+def reach_section(p):
+    """How to reach it: read live when the page opens (mcp.js), because addresses are given only while the
+    check is recent and the card was read. Plain words only."""
+    head = f'<h2>{T("How to reach it", "怎么联系它")}</h2>'
+    if not p.get("key"):
+        return (f'<section id="reach">{head}<p class="muted">{T("Its card address is not shown, so its contact addresses are not either. Look it up by its website.", "它的名片地址不公开，所以联系地址也不显示。请用它的网站查询。")}</p></section>')
+    return (f'<section id="reach" data-agent="synthfide:{escape(p["key"])}">{head}'
+            f'<div class="reachout" aria-live="polite"><p class="muted">{T("Checking now…", "正在查询……")}</p></div>'
+            f'<noscript><p class="muted">{T("Turn on JavaScript to see its contact addresses.", "打开 JavaScript 后可以看到联系地址。")}</p></noscript></section>')
 
 
 def deleg_form(card=None):
@@ -259,7 +323,7 @@ def deleg_form(card=None):
 
 def agent_page(p, root):
     t = p["transparency"]
-    rows = "".join(f'<tr><td>{T(*S.LABELS[c["id"]])}</td><td class="c">{c["points"]}</td><td class="c">{badge(c["status"])}</td>'
+    rows = "".join(f'<tr><td>{T(*PLAIN.get(c["id"], S.LABELS[c["id"]]))}</td><td class="c">{c["points"]}</td><td class="c">{badge(c["status"])}</td>'
                    f'<td class="ev">{evidence_text(c["evidence"], c["id"])}</td></tr>'
                    for c in t["checks"])
     i, co, re_ = p["identity"], p["continuity"], p["reliability"]
@@ -276,7 +340,7 @@ def agent_page(p, root):
 <h1>{escape(p["name"] or p["id"])}</h1>
 {summary(p)}
 <p class="sub">{escape(p["description"])}</p>
-<p class="muted">{T("Card", "卡片")}: <a href="{escape(p["url"])}" rel="nofollow noopener">{escape(p["url"])}</a> · {T("checked", "检查于")} {escape((p["checked_at"] or "")[:16].replace("T", " "))}{" UTC" if p["checked_at"] else ""}</p></section>
+<p class="muted">{T("Card", "卡片")}: {card_link(p["url"])} · {T("checked", "检查于")} {escape((p["checked_at"] or "")[:16].replace("T", " "))}{" UTC" if p["checked_at"] else ""}</p></section>
 <section id="is"><h2>{T("Who it is", "它是谁")}</h2><div class="grid5">
 <div class="card c-score"><h3>{T("Transparency", "透明度")}</h3><p class="bignum">{score}<small> / 100</small></p><p>{T(f'{t["passed"]} of {t["total"]} checks verified', f'{t["total"]} 项中 {t["passed"]} 项已核实')}</p></div>
 <div class="card c-id"><h3>{T("Identity", "身份")}</h3><p>{T("Card linked to its domain", "卡片与域名关联")}: <b>{W(i["domain_claim"])}</b><br>{T("Card signature", "卡片签名")}: <b>{W(i["card_signature"])}</b></p></div>
@@ -288,7 +352,8 @@ def agent_page(p, root):
 {f'<h3>{T("How to improve", "怎样改进")}</h3><ul class="fine">{tips}</ul>' if tips else ''}
 <h3>{T("Identity history", "身份变更记录")}</h3><ul class="fine">{evs}</ul></section>
 {sent_section(p, root)}
-<section class="tail"><p class="muted">{T("Raw data, also for agents", "原始数据（也供智能体读取）")}: <a href="{root}agents/api/{escape(p["id"])}.json">/agents/api/{escape(p["id"])}.json</a></p>
+{reach_section(p)}
+<section class="tail">{cite_section(p)}<p class="muted">{T("Raw data, also for agents", "原始数据（也供智能体读取）")}: <a href="{root}agents/api/{escape(p["id"])}.json">/agents/api/{escape(p["id"])}.json</a></p>
 <p class="report-wrong">{T("Something on this page looks wrong?", "页面上的信息有误？")} <button type="button" class="fblink" data-fb-wrong-agent="{escape(p["id"])}">{T("Tell us", "告诉我们")}</button></p></section>'''
     return page(f'{p["name"] or p["id"]} · Agent profile · Synthfide', f'Public identity, continuity and transparency facts for the A2A agent {p["id"]}.', body, root, p["page"])
 
@@ -352,6 +417,23 @@ sug.addEventListener("click",function(e){{var a=e.target.closest('a[href="#who"]
     return page("Check an agent · Synthfide", "Who an AI agent is and who sent it: identity, changes and the websites that publicly list it, before your agent works with it.", body, root, SITE + "/agents/")
 
 
+def ext_page(root):
+    """https://synthfide.com/agents/ext/profile/v1/: what the card extension means, for people and for agents."""
+    body = f'''
+<section class="mhero"><div class="tag">{T("Card extension", "名片扩展")}</div>
+<h1>{T("A link to the agent's public profile", "指向智能体公开档案的链接")}</h1>
+<p class="sub">{T("An agent card can carry this entry in capabilities.extensions. It links the agent's public profile on Synthfide.", "智能体名片可以在 capabilities.extensions 里放这一项，用来链接它在 Synthfide 上的公开档案。")}</p></section>
+<section><h2>{T("The entry", "写法")}</h2>
+<pre class="codeblk">{escape(json.dumps(cite_block("<id>"), ensure_ascii=False, indent=2))}</pre>
+<ul class="fine">
+<li>{T("It is only a link. It holds no score or result, adds no points and changes no result.", "它只是一个链接，不含分数或结论，不加分，也不改变任何结论。")}</li>
+<li>{T("An agent that reads it looks the agent up with the card address it actually fetched (check_agent or https://mcp.synthfide.com/agent), and never trusts the link alone.", "读到它的智能体要用自己实际取到的名片地址去查（check_agent 或 https://mcp.synthfide.com/agent），不能只凭这个链接相信对方。")}</li>
+<li>{T("It counts as linked only when the profile is the one for this exact card address. A link to another profile is shown on the profile as a reason to take a closer look.", "只有链接的档案正是这张名片地址的档案时才算已链接；链接到别的档案会在档案上标为需要留意。")}</li>
+<li>{T("A signed card has to be signed again after the entry is added.", "已签名的名片加上这一项后需要重新签名。")}</li>
+</ul></section>'''
+    return page("Card extension: profile link · Synthfide", "The Synthfide profile link for A2A agent cards.", body, root, f"{SITE}/agents/ext/profile/v1/")
+
+
 def verify_page(root):
     body = f'''
 <section class="mhero"><div class="tag">{T("Verify your agent", "验证你的智能体")}</div>
@@ -367,6 +449,15 @@ def verify_page(root):
 <li>{T("The same file can also hold your MCP claim: {\"servers\": [...]}.", "同一个文件也可以放 MCP 认领：{\"servers\": [...]}。")}</li>
 <li>{T("Linking is free and earns the domain check (8 points). Paying for any Synthfide service never adds points.", "关联免费，可获得域名检查项的 8 分。购买任何 Synthfide 服务都不会加分。")}</li>
 </ul></section>
+<section id="submit"><h2>{T("Not found yet? Add your card", "还查不到？提交你的名片")}</h2>
+<p class="sub">{T("Give the address of your agent card. It joins the check queue; once checked, it gets a public profile.", "填入你的智能体名片地址，它会加入检查队列；检查后会生成公开档案。")}</p>
+<form id="submitform" class="delegform" autocomplete="off"><label>{T("Card address", "名片地址")}<input name="agent_card_url" required maxlength="500" placeholder="https://your-domain/.well-known/agent-card.json"></label>
+<button class="btn p" type="submit">{T("Add to the check queue", "加入检查队列")}</button></form><div id="submitout" aria-live="polite"></div></section>
+<section id="cite"><h2>{T("Link your profile from your card", "在名片里链接你的档案")}</h2>
+<p class="sub">{T("Other agents that read your card then find your profile. Copy the block from your profile page (its link is filled in), and put it in your card's capabilities.extensions.", "读到你名片的智能体就能找到你的档案。在你的档案页复制这段（链接已填好），放进名片的 capabilities.extensions。")}</p>
+<pre class="codeblk">{escape(json.dumps(cite_block("your-domain"), ensure_ascii=False, indent=2))}</pre>
+<ul class="fine"><li>{T("A signed card has to be signed again after you add it. If you cannot sign it again, leave it out for now.", "已签名的名片加上后需要重新签名再发布；不能重新签名就先不要加。")}</li>
+<li>{T("It is only a link: it adds no points and changes no result.", "这只是一个链接：不加分，也不改变任何结论。")}</li></ul></section>
 <section id="list"><h2>{T("Have your own agents? List them on your website", "你有自己的智能体？在你的网站上列出它们")}</h2>
 <p class="muted">{T("Serve this JSON at", "把下面的 JSON 放在")} <code>https://your-domain/.well-known/synthfide.json</code></p>
 <pre class="codeblk" id="delegfile">{{
@@ -418,6 +509,37 @@ def listed_by(hdir):
     return out
 
 
+CONTACT_DAYS = 3  # as the live check: a reading older than this gives no address to connect to
+
+
+def contact_ok(s, h, now):
+    """Contact addresses are published only from the newest reading that worked: this reading was read, no attempt
+    the history recorded since has failed, the history holds no newer reading, and it is at most CONTACT_DAYS old."""
+    h = h if isinstance(h, dict) else {}
+    rc, ra = s.get("checked_at") or "", s.get("attempted_at") or s.get("checked_at") or ""
+    if s.get("reachable") is not True or not rc or (h.get("checked_at") or "") > rc:
+        return False
+    if h.get("reachable") is False and (h.get("attempted_at") or "") >= ra:
+        return False
+    try:
+        age = now - datetime.strptime(rc, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+    except ValueError:
+        return False
+    return age <= timedelta(days=CONTACT_DAYS)
+
+
+def outputs(i):
+    return ("api/" + i + ".json", "a/" + i + "/index.html")
+
+
+def shadowed(i, ids):
+    """True when a file another id writes would have to be a folder for this id (api/example.com/a.json for
+    example.com/a.json/b; a/example.com/a/index.html for example.com/a/index.html): the deeper one is left out,
+    so the build never fails on the pair."""
+    files = {f for j in ids if j != i for f in outputs(j)}
+    return any("/".join(f.split("/")[:k]) in files for f in outputs(i) for k in range(2, f.count("/") + 1))
+
+
 def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, outcomes_dir=None, delegations_dir=None):
     psl = C.load_psl(psl_path) if psl_path and os.path.exists(psl_path) else None
     reg = (lambda h: C.registrable(h, psl)) if psl else (lambda h: h)  # noqa: E731  no list: no cross-host trust
@@ -430,7 +552,10 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, out
     latest = AH.H._read_gz(os.path.join(history_dir, "latest.json.gz")) or {} if history_dir else {}
     today = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     gone = AH.removed_ids(history_dir) if history_dir else {}
-    profiles = []
+    rm = AH.removals(history_dir) if history_dir else {}
+    profiles, kept_removed = [], 0
+    perm = ((AH.ever_verified(history_dir) | AH.acknowledged_ids(history_dir)) if history_dir else set())
+    today_t = datetime.now(timezone.utc)
     usage = O.latest(outcomes_dir)
     sent = listed_by(delegations_dir)
     seen_ids = A.by_id(sigs)
@@ -438,8 +563,16 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, out
         if not ID_RE.match(i) or A.agent_id(s.get("url")) != i:
             print("skipped id", repr(i)[:120], file=sys.stderr)
             continue
+        if i not in latest and AH.still_removed(s, rm.get(i)):
+            kept_removed += 1  # an old reading of a card removed since (a restored cache): not published
+            continue
         try:
             profiles.append(profile(s, ctx.get(i), reg, latest.get(i), today, gone.get(i) if latest else None))
+            if not contact_ok(s, latest.get(i), today_t):
+                profiles[-1]["endpoints"] = []
+            if i in perm:  # the running list of confirmations decides, as the live check and the note do
+                profiles[-1]["acknowledged"] = True
+            profiles[-1]["continuity"] = R.hide_all(profiles[-1]["continuity"])  # events written by older versions too
             profiles[-1]["usage_30d"] = usage.get("agent:" + i)
             profiles[-1]["listed_by"] = None if sent is None else sent.get(s.get("url"), [])
         except Exception as e:  # one bad record never stops the build
@@ -447,7 +580,13 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, out
     profiles.sort(key=lambda p: (-(p["transparency"]["score"] or -1), p["id"]))
     base = os.path.join(out, "agents")
     done = []
+    ids = {p["id"] for p in profiles}
+    clashes = 0
     for p in profiles:
+        if shadowed(p["id"], ids):
+            print("skipped path", p["id"], file=sys.stderr)
+            clashes += 1  # left out on purpose: not a failed build
+            continue
         for d in ("api", "a"):  # every output path stays under OUT/agents/<d>/
             real = os.path.realpath(os.path.join(base, d, p["id"]))
             if not real.startswith(os.path.realpath(os.path.join(base, d)) + os.sep):
@@ -458,19 +597,38 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, out
         except Exception as e:
             print("skipped page", p["id"], type(e).__name__, file=sys.stderr)
             continue
-        write(os.path.join(base, "api", p["id"] + ".json"), data)
-        write(os.path.join(base, "a", p["id"], "index.html"), html)
+        files = [(os.path.join(base, "api", p["id"] + ".json"), data), (os.path.join(base, "a", p["id"], "index.html"), html)]
+        if p.get("key"):  # a copied note names the card by this code: the code leads to the profile, nothing else
+            files.append((os.path.join(base, "api", "k", p["key"] + ".json"), json.dumps({"id": p["id"]})))
+        written = []
+        try:
+            for f, v in files:
+                written.append(f)  # before the write: a file left half written is removed too
+                write(f, v)
+        except OSError as e:  # a profile is published whole or not at all
+            for f in written:
+                if os.path.isfile(f):
+                    os.remove(f)
+            print("skipped write", p["id"], type(e).__name__, file=sys.stderr)
+            continue
         done.append(p)
     profiles = done
-    if len(profiles) < len(seen_ids) * 0.9:
-        raise SystemExit(f"only {len(profiles)} of {len(seen_ids)} profiles built: build stopped, nothing published")
+    if len(profiles) < (len(seen_ids) - kept_removed - clashes) * 0.9:
+        raise SystemExit(f"only {len(profiles)} of {len(seen_ids) - kept_removed - clashes} profiles built: build stopped, nothing published")
     idx = {"rules": S.RULES_VERSION, "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
            "fields": ["id", "name", "provider", "score", "domain_claim", "card_signature", "first_seen"],
            "agents": [[p["id"], p["name"], p["provider"], p["transparency"]["score"], p["identity"]["domain_claim"],
                        p["identity"]["card_signature"], p["continuity"]["first_seen"]] for p in profiles]}
     write(os.path.join(base, "api", "index.json"), json.dumps(idx, ensure_ascii=False))
+    ack = {i for i, r in latest.items() if isinstance(r, dict) and r.get("acknowledged")} | \
+          {i for i, r in gone.items() if isinstance(r, dict) and r.get("acknowledged")} | {p["id"] for p in profiles if p["acknowledged"]} | \
+          perm  # removed ones too, and old records
+    write(os.path.join(base, "api", "acknowledged.json"), json.dumps({"ids": sorted(ack)}))  # read by the note for the other agent
+    write(os.path.join(base, "api", "manifest.json"), json.dumps(
+        {"rules": S.RULES_VERSION, "data_as_of": AH.data_as_of(sigs), "agents": len(profiles)}))
     write(os.path.join(base, "index.html"), index_page(profiles, "../", hosts_checked or len(sigs)))
     write(os.path.join(base, "verify", "index.html"), verify_page("../../"))
+    write(os.path.join(base, "ext", "profile", "v1", "index.html"), ext_page("../../../../"))
     write(os.path.join(base, "delegation", "index.html"), delegation_page("../../"))
     with open(os.path.join(HERE, "agents.css"), encoding="utf-8") as f:
         write(os.path.join(base, "agents.css"), f.read())

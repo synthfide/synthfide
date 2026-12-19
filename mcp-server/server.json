@@ -1,22 +1,28 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.synthfide/synthfide-mcp",
-  "description": "Look up and compare the Synthfide MCP Transparency Score of any MCP Registry server.",
+  "description": "Check an MCP server before installing it, or an AI agent before working with it. Free, no sign-up.",
   "repository": {
     "url": "https://github.com/synthfide/synthfide",
     "source": "github",
     "subfolder": "mcp-server"
   },
   "websiteUrl": "https://synthfide.com",
-  "version": "0.7.0",
+  "version": "0.8.0",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "synthfide-mcp",
-      "version": "0.7.0",
+      "version": "0.8.0",
       "transport": {
         "type": "stdio"
       }
+    }
+  ],
+  "remotes": [
+    {
+      "type": "streamable-http",
+      "url": "https://mcp.synthfide.com/mcp"
     }
   ]
 }

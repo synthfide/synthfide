@@ -99,7 +99,7 @@ jobs:
       - name: Render score cards
         run: |
           sudo apt-get install -y -q fonts-noto-cjk fonts-noto-core libraqm0 libfribidi0 >/dev/null
-          pip install -q pillow fonttools brotli numpy
+          pip install -q pillow fonttools brotli numpy rfc8785==0.1.4
           python -m unittest discover -s mcp-score/tests  # every test passes before anything is drawn or published
           npm install --no-save --prefix /tmp/pw playwright@1 three@0.187.0 >/dev/null
           npx --prefix /tmp/pw playwright install --with-deps chromium >/dev/null

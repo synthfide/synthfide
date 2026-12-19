@@ -231,8 +231,8 @@
 "mutate": [
 [
 "agents/agent_card.py",
-"i = agent_id(s.get(\"url\")) if isinstance(s, dict) and s.get(\"card\") else None",
-"i = (s.get(\"id\") or agent_id(s.get(\"url\"))) if isinstance(s, dict) and s.get(\"card\") else None"
+"i = agent_id(s.get(\"url\")) if isinstance(s.get(\"url\"), str) else None",
+"i = s.get(\"id\") or (agent_id(s.get(\"url\")) if isinstance(s.get(\"url\"), str) else None)"
 ],
 [
 "mcp-server/src/agents.ts",
