@@ -357,7 +357,7 @@ async function tools(c: ScoreClient) {
 
 describe("round two fixes", () => {
   it("structured tips carry the same capped gain as the text", async () => {
-    const { f } = routed({ "a/b.json": { name: "a/b", score: 97, tier: "platinum", passed: 10, total: 11, tips: [{ gain: 5, en: "x", zh: "x" }] } });
+    const { f } = routed({ "index.json": IDX([["a/b", "", 97, 10, 11]]), "a/b.json": { name: "a/b", score: 97, tier: "platinum", passed: 10, total: 11, tips: [{ gain: 5, en: "x", zh: "x" }] } });
     const r = await (await tools(new ScoreClient(BASE, f)))("get_mcp_transparency_score", { server: "a/b" });
     expect(r.structuredContent.improve[0].gain).toBe(3);
   });
@@ -457,7 +457,7 @@ describe("round two fixes", () => {
   });
 
   it("a card from another site is neither fetched, linked nor returned", async () => {
-    const { f, calls } = routed({ "a/b.json": { name: "a/b", score: 90, tier: "gold", passed: 9, total: 10, card: { en: "https://other.example/card.jpg?v=1", zh: "https://other.example/card.jpg?v=1" } } });
+    const { f, calls } = routed({ "index.json": IDX([["a/b", "", 90, 9, 10]]), "a/b.json": { name: "a/b", score: 90, tier: "gold", passed: 9, total: 10, card: { en: "https://other.example/card.jpg?v=1", zh: "https://other.example/card.jpg?v=1" } } });
     const call = await tools(new ScoreClient(BASE, f));
     const r = await call("get_mcp_transparency_score", { server: "a/b" });
     expect(textOf(r)).not.toContain("other.example");

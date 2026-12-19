@@ -106,7 +106,8 @@ describe("what an answer repeats back never holds a key", () => {
   const leaks = ["mcp.example.com/sse?key=TEST_ONLY", "Authorization:TEST_ONLY", "--header=Authorization:TEST_ONLY", "Bearer TEST_ONLY", "bearer TEST_ONLY",
     'npx example -HAuthorization:"Bearer TEST_ONLY"', "npx example --header-token TEST_ONLY", '"Authorization: token TEST_ONLY"', "127.0.0.1:8080?key=TEST_ONLY",
     '"mcp.example.com?key=TEST_ONLY"', "npx example --auth Bearer TEST_ONLY", "npx example --api_key TEST_ONLY", "https://u:TEST_ONLY@x.example/mcp",
-    "--oauth2-token=TEST_ONLY", "u:TEST_ONLY@x.example/mcp", '"TOKEN=abc"TEST_ONLY', '--token="TEST_ONLY'];
+    "--oauth2-token=TEST_ONLY", "u:TEST_ONLY@x.example/mcp", '"TOKEN=abc"TEST_ONLY', '--token="TEST_ONLY',
+    "mcp.example.com/token/TEST_ONLY?client=example", "https://mcp.example.com/token/TEST_ONLY", "u:TEST_ONLY@127.0.0.1:8080/mcp", "u:TEST_ONLY@localhost:8080/mcp", "mcp.example.com/token/TEST_ONLY"];
   it("in the echo and in the cleaned text", () => {
     for (const c of leaks) { expect(echoOf(c, parseTarget(c)), c).not.toContain("TEST_ONLY"); expect(redact(c), c).not.toContain("TEST_ONLY"); }
     expect(echoOf("Basic Memory", parseTarget("Basic Memory"))).toBe("Basic Memory"); // a name stays a name
@@ -115,13 +116,15 @@ describe("what an answer repeats back never holds a key", () => {
   it("when the lookup files are missing: no key in the answer, and only a Registry-name shape is read as a file address", async () => {
     const asked: string[] = [];
     const c = { check: async () => { throw new NotFound("lookup"); }, page: (n: string) => `https://synthfide.com/mcp/s/${n}/`, cardUrl: () => undefined,
-      resolve: async (q: string) => { asked.push(q); return { matches: [] }; }, search: async () => [] } as unknown as ScoreClient;
+      report: async (q: string) => { asked.push(q); throw new NotFound(q); }, search: async () => [] } as unknown as ScoreClient;
     for (const t of leaks) {
       const out = checkResult(c, await locateTarget(c, t), "en").structuredContent;
       expect(JSON.stringify(out), t).not.toContain("TEST_ONLY");
     }
-    await locateTarget(c, "mcp.example.com/token/TEST_ONLY?client=example"); // a key in a link's path: never sent on as a file address
-    for (const q of asked) expect(q, q).not.toContain("TEST_ONLY"); // nothing that was pasted around a name reaches a file address
+    expect(echoOf("https://github.com/github/github-mcp-server", parseTarget("https://github.com/github/github-mcp-server"))).toBe("https://github.com/github/github-mcp-server");
+    expect(echoOf("io.github.github/github-mcp-server", parseTarget("io.github.github/github-mcp-server"))).toBe("io.github.github/github-mcp-server");
+    for (const t of ["mcp.example.com/token/TEST_ONLY", "a.example/TEST_ONLY"]) await locateTarget(c, t); // name-shaped, but not in the index
+    expect(asked).toEqual([]); // nothing unconfirmed reaches a file address
   });
 });
 
@@ -129,10 +132,13 @@ describe("without the lookup files, a link, host or word never gets one server's
   it("a single loose match is offered to pick, not answered", async () => {
     const one = { name: "io.example/different", title: "Importer for mcp.example.com", score: 96, passed: 12, total: 12 };
     const c = { check: async () => { throw new NotFound("lookup"); }, page: (n: string) => `https://synthfide.com/mcp/s/${n}/`, cardUrl: () => undefined,
-      resolve: async () => ({ report: { name: one.name, score: 96, status: {} }, matches: [] }), search: async () => [one] } as unknown as ScoreClient;
-    for (const t of ["mcp.example.com?key=TEST_ONLY", "mcp.example.com", "importer"]) {
+      report: async () => ({ name: one.name, score: 96, status: {} }), resolve: async () => ({ report: { name: one.name, score: 96, status: {} }, matches: [] }),
+      search: async () => [one] } as unknown as ScoreClient;
+    for (const t of ["mcp.example.com?key=TEST_ONLY", "mcp.example.com", "importer", "mcp.example.com/x"]) {
       const out = checkResult(c, await locateTarget(c, t), "zh").structuredContent as { status: string; verdict_level: string };
       expect([out.status, out.verdict_level], t).toEqual(["ambiguous", "pick"]);
     }
+    expect((await locateTarget(c, "io.example/different")).status).toBe("scored"); // the exact name, confirmed in the index
+    expect((await locateTarget(c, "npx foo", { oneWord: true })).status).toBe("ambiguous"); // a command is never a search word, on the score card either
   });
 });

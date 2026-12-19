@@ -149,8 +149,19 @@ export function redact(input: string): string {
     .replace(new RegExp(String.raw`((?:authorization|[a-z-]*api[-_]?key|[a-z-]*token)[ \t]*:[ \t]*)(?:(?:bearer|basic|token|digest)[ \t]+)?` + VAL, "gi"), "$1…") // Authorization: Bearer x, X-Api-Key: x
     .replace(new RegExp(String.raw`\b(bearer${SP}+)` + VAL, "gi"), "$1…")
     .replace(/(\w+:\/\/)[^@/?# \t\n]*@/g, "$1") // sign-in before the host only: an @ in the query is not a sign-in, and the host stays
-    .replace(/(^|[ \t\n"'])[^ \t\n@/:"']+:[^ \t\n@/]*@(?=[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g, "$1") // user:pass@host without https://
+    .replace(/(^|[ \t\n"'])[^ \t\n@/:"']+:[^ \t\n@/]*@/g, "$1") // user:pass@ without https://, before any host (localhost, 127.0.0.1:8080, a name)
     .replace(/[?#][^ \t\n]*/g, "") // no query or fragment is repeated, with or without https://
+    // an address's path is not repeated past what names a server: a host with https://, a port, localhost or an IP keeps
+    // only host and port (GitHub and GitLab keep owner/repo); any other a/b/c keeps a/b, the shape of a Registry name
+    .replace(/(^|[ \t\n"'])((?:[a-z][a-z0-9+.-]*:\/\/)?)((?:www\.)?(?:github|gitlab)\.com\/[^ \t\n/"']+\/[^ \t\n/"']+|[^ \t\n/"']+)(\/[^ \t\n"']*)?/gi,
+      (m, pre: string, scheme: string, head: string, path?: string) => {
+        if (!path || path === "/") return m;
+        const hosty = !!scheme || /:[0-9]+$/.test(head) || /^(localhost|[0-9]+(\.[0-9]+){3})(:|$)/i.test(head);
+        if (/^(?:www\.)?(?:github|gitlab)\.com\//i.test(head)) return pre + scheme + head + (path.length > 1 ? "/…" : "");
+        if (hosty) return pre + scheme + head + "/…";
+        const seg = path.split("/"); // ["", "b", "c", ...]
+        return seg.length > 2 ? pre + head + "/" + seg[1] + "/…" : m;
+      })
     .slice(0, 300);
 }
 
