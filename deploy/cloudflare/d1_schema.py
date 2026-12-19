@@ -28,12 +28,25 @@ def statements(sql):
 
 def main(url, path):
     h = {"authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"], "content-type": "application/json"}
-    for s in statements(open(path, encoding="utf-8").read()):
+
+    def query(s):
         req = urllib.request.Request(url, data=json.dumps({"sql": s}).encode(), headers=h, method="POST")
         with urllib.request.urlopen(req, timeout=60) as r:
             body = json.loads(r.read())
             if not body.get("success") or not all(x.get("success") for x in body.get("result") or [{}]):
                 raise SystemExit("schema statement failed: " + s[:80])
+            return body["result"][0]
+
+    with open(path, encoding="utf-8") as f:
+        schema = statements(f.read())
+    for s in schema:
+        query(s)
+        if s.startswith("CREATE TABLE IF NOT EXISTS outcomes ("):
+            # Existing databases keep their rows. A retry after a partial migration adds only missing columns.
+            columns = {row["name"] for row in query("PRAGMA table_info(outcomes)")["results"]}
+            for name in ("experience_source", "instead_of", "used_with"):
+                if name not in columns:
+                    query("ALTER TABLE outcomes ADD COLUMN " + name + " TEXT")
 
 
 if __name__ == "__main__":

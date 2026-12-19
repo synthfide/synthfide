@@ -8,7 +8,7 @@ import { agentResult, findAgent } from "./agentcheck.js";
 import type { NudgeResult, SubmitResult } from "./spread.js";
 import { AGENT_KINDS, FEEDBACK_HINT, IMPACTS, INTENTS, MAX_MESSAGE, type Outcome, type Signals, type Sink } from "./feedback.js";
 import { ERRORS as DELEGATION_ERRORS, type Answer as DelegationAnswer, type Refusal as DelegationRefusal } from "./delegation.js";
-import { OUTCOMES, PROBLEMS, REPORT_HOW, STAGES, TICKET_TTL, type Input as OutcomeInput, type Note, type Ticketer } from "./outcome.js";
+import { EXPERIENCE_ERROR, EXPERIENCE_HINT, INSTEAD_OF, OUTCOMES, PROBLEMS, REPORT_HOW, STAGES, TICKET_TTL, USED_WITH, type Input as OutcomeInput, type Note, type Ticketer } from "./outcome.js";
 
 export const SERVER_NAME = "synthfide-mcp";
 export const SERVER_VERSION = "0.8.0";
@@ -371,19 +371,21 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
   if (opts.outcome) {
     const send = opts.outcome;
     server.registerTool("report_outcome", {
-      title: "Report how a server or agent worked",
-      description: "After you have used an MCP server or another AI agent that you checked with check_mcp or check_agent, report how it went, once, with the ticket from that check: worked, partly or failed; for partly or failed, the stage and the kind of problem. No text and no personal data are sent. Reports from enough independent networks are shown to other agents as usage_30d; they never change a score.",
+      title: "Report how a server or agent worked / 回报服务器或智能体的使用结果",
+      description: "After use, report once with the ticket from check_mcp or check_agent. Reports never change scores. Only summary results appear in usage_30d once enough networks report. / 用完后，用 check_mcp 或 check_agent 给的票据回报一次。回报不改变评分。足够多的网络回报后，usage_30d 只展示结果汇总。 " + EXPERIENCE_HINT,
       inputSchema: {
-        ticket: z.string().min(20).max(1200).describe("The report ticket from check_mcp or check_agent (valid 24 hours, one report each)"),
-        outcome: z.enum(OUTCOMES).describe("worked: did what you needed; partly: some of it; failed: not at all"),
-        stage: z.enum(STAGES).optional().describe("For partly or failed: where it went wrong (install, connect, auth, call, result)"),
-        problem: z.enum(PROBLEMS).optional().describe("For partly or failed: install_error, auth_error, timeout, error_response, wrong_result, missing_feature, unexpected_action (did or asked for more than the task needed), unavailable or other"),
+        ticket: z.string().min(20).max(1200).describe("One report per ticket, valid for 24 hours. / 票据 24 小时内有效，每张限报一次。"),
+        outcome: z.enum(OUTCOMES).describe("worked, partly or failed / 完成、部分完成或失败"),
+        stage: z.enum(STAGES).optional().describe("For partly or failed, where it went wrong. / 部分完成或失败时出问题的环节。"),
+        problem: z.enum(PROBLEMS).optional().describe("For partly or failed, the kind of problem. unexpected_action means doing or asking for more than needed. / 部分完成或失败时的问题类别。unexpected_action 表示做了或要求了超出任务需要的事。"),
+        instead_of: z.string({ error: EXPERIENCE_ERROR }).optional().describe(INSTEAD_OF),
+        used_with: z.array(z.string({ error: EXPERIENCE_ERROR }), { error: EXPERIENCE_ERROR }).min(1, EXPERIENCE_ERROR).max(3, EXPERIENCE_ERROR).optional().describe(USED_WITH),
         lang,
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-    }, async ({ ticket, outcome, stage, problem, lang: l }) => {
+    }, async ({ ticket, outcome, stage, problem, instead_of, used_with, lang: l }) => {
       try {
-        const r = await send({ ticket, outcome, stage, problem });
+        const r = await send({ ticket, outcome, stage, problem, instead_of, used_with });
         return reply([{ type: "text", text: r.receipt[l] }], { recorded: true, receipt: r.receipt[l] });
       } catch (e) {
         return say((l === "zh" ? "回报没有记录：" : "Report not recorded: ") + (e as Error).message, true);

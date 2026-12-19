@@ -85,6 +85,27 @@ const add = (o: Record<string, number>, k: string, n: number) => { o[k] = (o[k] 
 async function tryAll<T>(p: Promise<T>): Promise<T | undefined> { try { return await p; } catch { return undefined; } }
 type Counts = { day: string; client: string; tool: string; outcome: string; n: number };
 
+export const TARGETS = { sources: 10, reports: 30, reproduced: 3 };
+type Totals = { sources: number; reports: number; with_experience: number; reproduced: number };
+export type Experience = Totals & { reached: boolean };
+
+/** Only the signed-in owner requests these totals. Count each successful direction once, across finished UTC days. */
+export async function experience(db: DB | undefined, today: string): Promise<Experience | undefined> {
+  if (!db) return;
+  const totals = await tryAll(db.prepare(`WITH eligible AS (
+      SELECT experience_source, subject, outcome, instead_of, used_with FROM outcomes
+      WHERE created >= ?1 AND created < ?2 AND experience_source IS NOT NULL
+    )
+    SELECT count(DISTINCT experience_source) AS sources, count(*) AS reports,
+      count(coalesce(instead_of, used_with)) AS with_experience,
+      (SELECT count(*) FROM (
+        SELECT instead_of, subject FROM eligible WHERE outcome = 'worked' AND instead_of IS NOT NULL
+        GROUP BY instead_of, subject HAVING count(DISTINCT experience_source) >= 2
+      )) AS reproduced
+    FROM eligible`).bind(addDays(today, -DAYS), today).first<Totals>());
+  if (totals) return { ...totals, reached: totals.sources >= TARGETS.sources && totals.reports >= TARGETS.reports && totals.reproduced >= TARGETS.reproduced };
+}
+
 /** The page's data: the last DAYS finished days (yesterday first) and totals from other places. */
 export async function board(db: DB | undefined, now = Date.now(), get: (u: string) => Promise<unknown> = fetchJson): Promise<Board> {
   const today = utcDay(now), start = addDays(today, -DAYS);

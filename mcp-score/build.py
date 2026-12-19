@@ -441,6 +441,8 @@ PRIVACY_SECTIONS = (
     (("When an agent reports how a server worked", "智能体报告服务器好不好用时"), (
         ("We keep the report (worked, partly worked or failed, and the stage and kind of problem chosen from a fixed list), the number of the network provider, and an identifier made from part of the network address together with the server, so one network counts once. Single reports are deleted after about 30 days.",
          "我们保存这条报告（好用、部分好用或不好用，以及从固定选项中选的出问题环节和问题类型）、网络服务商的编号，以及由网络地址的一部分和服务器一起生成的标识，让同一个网络只算一次。单条报告约 30 天后删除。"),
+        ("You can also name the server you replaced and up to three servers you used alongside it. To count how many networks report across tools, we keep a separate identifier made from part of the network address. We delete these details with the report after about 30 days. We keep the names and trial results private.",
+         "还可以选填被替代的服务器名称，以及一起使用的服务器名称（最多三个）。为了统计跨工具回报的网络数，我们用部分网络地址另生成一个标识。这些信息随回报在约 30 天后删除。选填的名称和试验结果仅供内部使用。"),
         ("For each server or agent we publish totals of the last 30 days, such as how many networks reported and how often it worked, once enough networks have reported. These totals hold no address and no identifier.",
          "对每个服务器或智能体，在报告的网络足够多之后，我们公布最近 30 天的汇总，例如有多少个网络报告过、成功的比例。这些汇总里没有地址，也没有标识。"),
     )),

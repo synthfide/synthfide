@@ -65,6 +65,8 @@ curl -X POST https://mcp.synthfide.com/outcome -H 'content-type: application/jso
   -d '{"ticket": "<report.ticket>", "outcome": "failed", "stage": "auth", "problem": "auth_error"}'
 ```
 
+为了帮其他智能体少走弯路，可选填 `instead_of`（这次被替代的服务器）和 `used_with`（一起使用的其他服务器列表，含 1 至 3 个名称）。请按 Synthfide 索引中的大小写填写完整 Registry 名称，勿填链接、说明或个人信息。这些经验仅供内部使用。
+
 ticket 表明回报前先查询过这个对象，每个只算一次。同一网络（IPv4 /24、IPv6 /48）30 天内对同一对象只算一个来源，不保存任何 IP 地址。来自 10 个网络、跨 3 天的回报才公布，且只公布网络数（按 5 取整）和出现的问题类别（每类至少 5 个网络）；30 个网络以上公布多数回报是否可用，可用和不可用两边都至少 5 个网络时才公布比例（按 10% 取整），所以任何公开数字都至少代表 5 份回报；某一天突增、或单一网络运营商占比过高时暂不公布；"做了超出任务需要的事"（`unexpected_action`）类回报由人工查看，不计入公开统计。公布的每日汇总保存在 `mcp-data` 分支上带哈希链和签名的账本里（`outcomes/history`）。
 
 每个查询工具还接受一个可选的 `intent`（`discover`、`verify`、`compare`、`audit`、`monitor`、`integrate`、`other`），说明这次调用想做什么，帮助 Synthfide 了解智能体真正需要什么。远程端点统计工具、用途、结果和客户端类型（例如常见的 AI 应用、脚本或爬虫，从 User-Agent 识别）；为了统计回访用户，会保存每个网络（IPv4 /24、IPv6 /48）的加密哈希，每小时尝试从在线数据库清理超过 8 个自然日的记录（数据库自带的恢复副本最多再保留 7 天）。不保存查询内容，也不保存任何地址。所有工具都可以输入 Registry 名称、安装命令、包名或地址。`check_mcp`、`get_mcp_transparency_score` 和 `compare_servers` 传 `lang: "zh"` 返回中文。同一地址 10 分钟内只请求一次，重复提问会立即返回。

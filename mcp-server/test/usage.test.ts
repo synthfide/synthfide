@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DB, Stmt } from "../src/claim.js";
 import { classify, clientInfoName, counted, sessionClient, sessionToken, visitor } from "../src/visits.js";
 import { render } from "../src/stats.js";
-import { board, KEEP_DAYS, netOf, record, ROWS_MAX, rollup, type Board, type Row } from "../src/usage.js";
+import { board, experience, KEEP_DAYS, netOf, record, ROWS_MAX, rollup, type Board, type Row } from "../src/usage.js";
 
 const SCHEMA = readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8");
 /** The endpoint's database, in memory (the same schema). `down` makes every statement fail. */
@@ -283,7 +283,7 @@ describe("private page", () => {
   }
   const get = async (e: any, path: string, headers: Record<string, string> = {}) => (await import("../src/worker.js")).handle(new Request(O + path, { headers }), e);
   const post = async (e: any, path: string, headers: Record<string, string> = {}) => (await import("../src/worker.js")).handle(new Request(O + path, { method: "POST", headers }), e);
-  const NUMBERS = /只有你能打开|Only you can open|至少|at least/;
+  const NUMBERS = /只有你能打开|Only you can open|至少|at least|经验试验|Experience trial/;
 
   it("only the owner's GitHub account signs in; anyone else sees a sign-in button and no numbers", async () => {
     vi.stubGlobal("fetch", noFetch);
@@ -300,6 +300,8 @@ describe("private page", () => {
     expect(me.sess).toMatch(/^sf_stats=[^;]+; Path=\/stats; Max-Age=604800; HttpOnly; Secure; SameSite=Lax$/);
     const mine = await (await get(e, "/stats", { cookie: me.cookie })).text();
     expect(mine).toContain("只有你能打开这个页面");
+    expect(mine).toContain("经验试验");
+    expect(mine).toContain("整体 · 未达标");
     expect(mine).toContain("生成只读令牌");
     expect((await signIn(e, OWNER, "?lang=en")).cb.headers.get("location")).toBe("/stats?lang=en");
     // anyone else: refused, no session
@@ -357,6 +359,7 @@ describe("private page", () => {
     expect(data.headers.get("content-type")).toContain("application/json");
     const j = await data.json();
     expect(j.read_only).toBe(true);
+    expect(JSON.stringify(j)).not.toMatch(/experience|reproduced|instead_of|used_with/);
     expect(Array.isArray(j.days)).toBe(true);
     expect(await (await get(e, "/stats", { cookie })).text()).toMatch(/最近一次读取 \d{4}-\d\d-\d\d \d\d:\d\d UTC/);
     // the token reads, and only reads: no page, no forms, no other method
@@ -449,6 +452,44 @@ describe("private page", () => {
     const js = await (await get(e, "/stats/app.js")).text();
     expect(js).toContain("clipboard");
     expect(js).not.toMatch(/fetch|location/);
+  });
+  it("shows the four trial counts and all three inclusive targets over the last 30 finished days", async () => {
+    const db = sqlite(), today = "2026-12-19", data = await board(db, Date.parse(today), noFetch);
+    const insert = db.raw.prepare(`INSERT INTO outcomes (ticket_id, subject, source, outcome, evidence, created, experience_source, instead_of, used_with)
+      VALUES (?, 'server:com.demo/current', 'subject-hash', 'worked', 'L1', ?, ?, ?, ?)`);
+    let i = 0;
+    const add = (source: string | null, old: string | null = null, withOthers = false, day = "2026-12-18") =>
+      insert.run(String(++i), day + "T00:00:00Z", source, old, withOthers ? '["com.demo/other"]' : null);
+    add(null); // before migration
+    add("future", "com.demo/c", false, today);
+    add("past", "com.demo/c", false, "2026-11-18");
+    for (const s of ["0", "1"]) {
+      add(s, "com.demo/a", true, "2026-11-19");
+      add(s, "com.demo/b");
+    }
+    add("0", "com.demo/c");
+    add("1", null, true);
+    for (let n = 0; n < 23; n++) add(String(n % 9));
+    const before = await experience(db, today);
+    expect(before).toEqual({ sources: 9, reports: 29, with_experience: 6, reproduced: 2, reached: false });
+    expect(render(data, true, before).match(/未达标/g)).toHaveLength(4);
+    add("9", "com.demo/c");
+    const after = await experience(db, today);
+    expect(after).toEqual({ sources: 10, reports: 30, with_experience: 7, reproduced: 3, reached: true });
+    const zh = render(data, true, after);
+    for (const [n, label] of [[10, "外部可区分来源数"], [30, "有效回报数"], [7, "带经验字段的回报数"], [3, "被其他来源复现的经验条数"]])
+      expect(zh).toContain(`<div class="v">${n}</div><div class="l">${label}</div>`);
+    expect(zh.match(/已达标/g)).toHaveLength(4);
+    expect(render(data, false, after)).toContain("Overall · Target met");
+    for (const change of ["experience_source = '1'", "experience_source = NULL", "outcome = 'partly'"]) {
+      db.raw.exec(`SAVEPOINT less; UPDATE outcomes SET ${change} WHERE ticket_id = '${i}'`);
+      expect((await experience(db, today))?.reached).toBe(false);
+      db.raw.exec("ROLLBACK TO less; RELEASE less");
+    }
+    db.down = true;
+    const unavailable = render(data, true, await experience(db, today));
+    expect(unavailable).toContain("试验数字暂时读不到");
+    expect(unavailable).not.toContain("未达标");
   });
   it("reads the numbers from the database, by calendar day", async () => {
     const db = sqlite(), n = await netOf(SECRET, "a", "agent:claude"), at = Date.parse("2026-12-18T05:00:00Z");

@@ -6,7 +6,7 @@
 // 读数字，随时可在页面上换掉或撤销。数据库里只存令牌的 SHA-256。
 import { gh, sign, unsign, type DB, type Deps } from "./claim.js";
 import { clearLogin, cookieOf, deps, githubLogin, onSignIn, rand, type ClaimEnv } from "./claimhttp.js";
-import { board, type Board, type Row } from "./usage.js";
+import { board, DAYS, experience, TARGETS, type Board, type Experience, type Row } from "./usage.js";
 
 type Env = ClaimEnv & { STATS_OWNER_ID?: string };
 
@@ -99,7 +99,8 @@ export async function stats(req: Request, env: Env, path: string, url: URL): Pro
   const owner = await isOwner(env, d, req);
   if (path === "/stats" && req.method === "GET") {
     if (!owner) return html(shell(zh, signIn(zh)));
-    return html(shell(zh, render(await board(db), zh) + await reader(zh, db, q, ownerId(env)!), true));
+    const data = await board(db);
+    return html(shell(zh, render(data, zh, await experience(db, data.today)) + await reader(zh, db, q, ownerId(env)!), true));
   }
   // the owner's forms: a POST from this site's own page with the owner's session; anything else is not found
   if (req.method !== "POST" || !owner || req.headers.get("origin") !== url.origin || !db) return NOT_FOUND();
@@ -186,7 +187,7 @@ const AGENT_NAMES: Record<string, string> = { claude: "Claude", chatgpt: "ChatGP
 
 /** The numbers, as the inside of the page. Counts are lower bounds (a call whose write failed is not counted); shares
  * are worked out from what was recorded, and show "no data" when there is nothing to divide by. */
-export function render(d: Board, zh: boolean): string {
+export function render(d: Board, zh: boolean, trial?: Experience): string {
   const T = (en: string, z: string) => (zh ? z : en);
   const nodata = T("no data", "暂无数据");
   const pct = (a?: number, b?: number) => (typeof a === "number" && typeof b === "number" && b > 0 ? `${Math.round((a / b) * 100)}%` : nodata);
@@ -199,6 +200,8 @@ export function render(d: Board, zh: boolean): string {
   const sum7 = (k: "agent_checks" | "submits" | "nudges") => week.reduce((s, r) => s + (r[k] ?? 0), 0);
   const days7 = week.length < 7 ? T(` (${week.length} of 7 days with data)`, `（7 天中有 ${week.length} 天有数据）`) : "";
   const tile = (label: string, value: string, note: string) => `<div class="t"><div class="v">${esc(value)}</div><div class="l">${esc(label)}</div><div class="n">${esc(note)}</div></div>`;
+  const status = (met: boolean) => met ? T("Target met", "已达标") : T("Below target", "未达标");
+  const goal = (n: number, target: number) => `≥ ${target} · ${status(n >= target)}`;
   const agents: Record<string, number> = {}, joined: Record<string, number> = {}, kinds: Record<string, number> = {};
   const tally = (into: Record<string, number>, o?: Record<string, number>) => { for (const [k, v] of Object.entries(o ?? {})) into[k] = (into[k] ?? 0) + (typeof v === "number" ? v : 0); };
   for (const r of week) { tally(agents, r.agents); tally(joined, r.connect_agents); tally(kinds, r.by_kind); }
@@ -230,6 +233,15 @@ ${tile(T("Servers claimed", "已认领的服务器"), num(d.claimed), `${T("Earl
 ${tile(T("npm downloads, 7 days", "npm 近 7 天下载"), num(d.npm_week), T("The local package synthfide-mcp", "本地安装包 synthfide-mcp"))}
 ${tile(T("GitHub stars", "GitHub 星标"), num(d.github_stars), "synthfide/synthfide")}
 </div>
+<h2>${T(`Experience trial, last ${DAYS} days`, `经验试验（近 ${DAYS} 天）`)}</h2>
+${trial ? `<p>${T("Overall", "整体")} · ${status(trial.reached)} · ${T("Only reports from identifiable external networks count. A network counts once across tools and apps.", "只统计能区分来源的外部回报。同一网络换工具或客户端仍算一个来源。")}</p>
+<div class="g">
+${tile(T("Distinct external networks", "外部可区分来源数"), num(trial.sources), goal(trial.sources, TARGETS.sources))}
+${tile(T("Valid reports", "有效回报数"), num(trial.reports), goal(trial.reports, TARGETS.reports))}
+${tile(T("Reports with experience", "带经验字段的回报数"), num(trial.with_experience), T("Named a replaced server or a server used alongside", "填写了被替代或一起使用的服务器"))}
+${tile(T("Reproduced replacements", "被其他来源复现的经验条数"), num(trial.reproduced), goal(trial.reproduced, TARGETS.reproduced))}
+</div><p>${T("Each switch counts once when at least two networks report that the same replacement worked.", "至少两个网络回报从同一个工具换到同一个新工具后可用，这种替换算一条。")}</p>` :
+  `<p class="warn">${T("Trial counts are unavailable. Reload in a minute.", "试验数字暂时读不到，请过一分钟刷新。")}</p>`}
 <h2>${T("Who called it, last 7 days", "近 7 天谁在调用")}${esc(days7)}</h2>
 <div class="w"><table><tr><th>${T("Caller, as it describes itself", "调用方（按自报身份）")}</th><th>${T("Calls", "次数")}</th><th>${T("Counted above", "计入上面的使用")}</th></tr>
 ${Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr><td>${esc((KIND[k] ?? [k, k])[zh ? 1 : 0])}</td><td>${num(v)}</td><td>${counted.has(k) ? T("yes", "是") : T("no", "否")}</td></tr>`).join("") || `<tr><td colspan="3" class="m">${T("none yet", "暂无")}</td></tr>`}
