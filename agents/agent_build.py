@@ -348,7 +348,7 @@ def agent_page(p, root):
 <div class="card"><h3>{T("Reliability", "可用性")}</h3><p>{T("Reachable at the last check", "最近一次检查时可访问")}: <b>{T("yes", "是") if re_["reachable"] is True else T("no", "否") if re_["reachable"] is False else unk}</b><br>{T("Last 30 days", "近 30 天")}: <b>{av}</b></p></div>
 <div class="card"><h3>{T("Reputation", "口碑")}</h3><p>{T("Resolved disputes", "已裁决纠纷")}: <b>{unk}</b><br><small>{T(p["reputation"]["note"]["en"], p["reputation"]["note"]["zh"])}</small></p></div>
 </div>{O.card_html(p.get("usage_30d"), T, escape)}
-<h3>{T("Checks", "检查项")}</h3><table class="rules"><thead><tr><th>{T("Check", "检查项")}</th><th>{T("Points", "分值")}</th><th>{T("Status", "状态")}</th><th>{T("Evidence", "证据")}</th></tr></thead><tbody>{rows}</tbody></table>
+<h3>{T("Checks", "检查项")}</h3><table class="rules"><thead><tr><th>{T("Check", "检查项")}</th><th class="c">{T("Points", "分值")}</th><th class="c">{T("Status", "状态")}</th><th class="ev">{T("Evidence", "证据")}</th></tr></thead><tbody>{rows}</tbody></table>
 {f'<h3>{T("How to improve", "怎样改进")}</h3><ul class="fine">{tips}</ul>' if tips else ''}
 <h3>{T("Identity history", "身份变更记录")}</h3><ul class="fine">{evs}</ul></section>
 {sent_section(p, root)}
