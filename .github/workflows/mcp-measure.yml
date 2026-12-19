@@ -24,7 +24,16 @@ jobs:
         run: |
           set -euo pipefail
           S=$GITHUB_STEP_SUMMARY
-          t() { curl -s -A synthfide-measure -o /tmp/body -w '%{http_code} %{time_starttransfer}\n' "$@"; }
+          # one call; a 429 from our own limiter (this job makes about 95 calls before the rate-limit test, near its 120 a
+          # minute, and the limiter counts per Cloudflare location, other traffic included) waits Retry-After and is tried once more
+          t() { local r w l; r=$(curl -s -A synthfide-measure -D /tmp/hdr -o /tmp/body -w '%{http_code} %{time_starttransfer}\n' "$@") || return $?
+                if [ "${r%% *}" = 429 ]; then
+                  w=$(grep -i '^retry-after:' /tmp/hdr | tr -dc '0-9' | head -c 3); w=${w:-10}; [ "$w" -le 65 ] || w=65
+                  l=$(grep -i '^x-synthfide-limit:' /tmp/hdr | cut -d: -f2 | tr -dc 'a-z')
+                  sleep "$w"; r=$(curl -s -A synthfide-measure -D /tmp/hdr -o /tmp/body -w '%{http_code} %{time_starttransfer}\n' "$@") || return $?
+                  echo "rate limit ${l:-?}: waited ${w}s, retry -> ${r%% *}" >&2
+                fi
+                echo "$r"; }
           pct() { sort -n | awk '{a[NR]=$1} END {p50=a[int((NR+1)*0.5)]; p95=a[int(NR*0.95+0.999)]; printf "n=%d P50=%.0fms P95=%.0fms max=%.0fms\n", NR, p50*1000, p95*1000, a[NR]*1000}'; }
           fail=0
           # 1. first call of new targets, then the same target repeated (cached)
@@ -37,7 +46,8 @@ jobs:
           echo "### Remote endpoint ($URL)" >> $S
           echo "- /check, first call of 10 targets: $(pct < /tmp/cold)" >> $S
           echo "- /check, same target 30 times: $(pct < /tmp/warm)" >> $S
-          # 2. 50 different searches
+          # 2. 50 different searches, in a fresh rate-limit minute
+          sleep 61
           : > /tmp/search
           for w in postgres github notion slack browser playwright fetch file git docker kubernetes aws azure google calendar email sql mysql redis mongo \
                    search web scrape pdf image video audio memory weather map stripe shopify jira linear figma excel sheets drive dropbox s3 \
