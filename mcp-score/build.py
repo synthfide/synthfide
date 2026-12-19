@@ -21,6 +21,8 @@ import outcomes as O
 import before_install as BI
 import install as INS
 import report as RP
+import fixes as FX
+import improved as IM
 
 SITE = "https://synthfide.com"
 SELF_NAME = "io.github.synthfide/synthfide-mcp"  # our own server: its install card skips "add Synthfide too"
@@ -271,6 +273,10 @@ def server_page(r, root):
     for p in (r.get("packages") or [])[:2]:
         links.append(f'<span class="pk">{escape(p.get("type", ""))}:{escape(p.get("id", ""))}</span>')
     links.append(f'<a href="{root}mcp/api/{escape(quote(name, safe="/@:+"))}.json">JSON</a>')
+    imp = r.get("improved")
+    if imp:
+        rk, gn = int(imp["rank"]), int(imp["gain"])
+        links.append(f'<a class="impchip" href="{root}mcp/improved/">★ {T(f"Most improved this week: No. {rk}, +{gn}", f"本周进步榜第 {rk} 名，+{gn} 分")}</a>')
     if r["claim"]:
         links.append(f'<span class="claimed-chip">✓ {T("Claimed by the project", "已由项目方认领")}</span>')
     found = ""
@@ -421,6 +427,61 @@ def use_page(root):
 <p class="muted">{T("Building your own tools? ", "自己做开发？")}<a href="https://github.com/synthfide/synthfide#readme" rel="noopener">{T("API and MCP server details ›", "接口和 MCP 服务器说明 ›")}</a></p>
 </section>'''
     return page("Let your AI check first · Synthfide", "Send one text to your AI assistant and it checks the score before it installs a tool or connects to another agent.", body, root, SITE + "/mcp/use/")
+
+
+def improved_page(b, root):
+    """This week's most improved servers, with thanks, and how to get on the list."""
+    lab = {c[0]: (c[3], c[4]) for c in S.CHECKS}
+    rows = []
+    for x in b.get("servers") or []:
+        n = x["name"]
+        what = []
+        if x.get("checks"):
+            what.append(T("Newly met: " + escape("; ".join(lab.get(c, (c, c))[0] for c in x["checks"])),
+                          "新通过：" + escape("、".join(lab.get(c, (c, c))[1] for c in x["checks"]))))
+        if x.get("improved"):
+            what.append(T("More points: " + escape("; ".join(lab.get(c, (c, c))[0] for c in x["improved"])),
+                          "得分提高：" + escape("、".join(lab.get(c, (c, c))[1] for c in x["improved"]))))
+        rows.append(f'<li><span class="rk">{int(x["rank"])}</span><span class="nm"><a href="{root}mcp/s/{escape(n)}/">{escape(x.get("title") or n)}</a>'
+                    f'<small>{escape(n)}</small>{"".join('<span class="met">' + w + '</span>' for w in what)}</span>'
+                    f'<span class="up"><b>+{int(x["gain"])}</b>{int(x["from"])} → {int(x["to"])}</span></li>')
+    if b.get("week") is None:
+        lst = f'<p class="muted">{T("The first list appears once two full weeks of daily records are in.", "有了两整周的每日记录后，这里会出现第一期榜单。")}</p>'
+        when = ""
+    else:
+        wk, d0, d1 = escape(b["week"]), escape(b["from"]), escape(b["to"])
+        when = T(f"Week of {wk}: the score on Sunday {d1} compared with Sunday {d0}.", f"{wk} 这一周：{d1}（周日）的分数和 {d0}（周日）相比。")
+        if b.get("missing"):
+            m = escape(", ".join(b["missing"]))
+            lst = f'<p class="muted">{T(f"This list needs the daily record of {m}, which is not in yet. The next list comes out on Monday.", f"这一期需要 {m} 的每日记录，目前还没有。下周一出新一期。")}</p>'
+        elif rows:
+            lst = f'<ol class="board">{"".join(rows)}</ol>'
+        else:
+            lst = f'<p class="muted">{T("No server qualified for the list last week. The next list comes out on Monday.", "上一周没有服务器符合上榜条件。下周一出新一期。")}</p>'
+        cnt, shown = int(b.get("count") or 0), len(rows)
+        if cnt > shown:
+            lst += f'<p class="muted">{T(f"{cnt} servers qualified last week; the top {shown} are listed.", f"上一周共有 {cnt} 个服务器符合上榜条件，这里列出前 {shown} 名。")}</p>'
+    body = f'''
+<section class="improved">
+<div class="crumbs"><a href="{root}mcp/">{T("MCP Transparency Score", "MCP 透明度分")}</a> / {T("Most improved this week", "本周进步榜")}</div>
+<h1>{T("Most improved this week", "本周进步榜")}</h1>
+<p class="sub">{T("Thank you to the maintainers who made their MCP servers more open last week. These servers raised their Transparency Score the most.", "感谢这些项目方上一周让自己的 MCP 服务器更公开透明。下面是透明度分涨得最多的服务器。")}</p>
+<p class="muted">{when}</p>
+{lst}
+<h2>{T("Get on next week's list", "登上下周的榜单")}</h2>
+<ol class="steps">
+<li>{T("Find your server on the", "在")} <a href="{root}mcp/">{T("MCP Transparency Score page", "MCP 透明度分页面")}</a>{T(".", "找到你的服务器。")}</li>
+<li>{T("Under “Add the missing files in one step”, tap “Add it on GitHub” for each file, or send the ready text to your coding agent.", "在“一键补齐缺少的文件”里，逐个点“在 GitHub 上添加”，或者把写好的那段话发给你的编程智能体。")}</li>
+<li>{T("The daily check picks up the new files, and the list is renewed every Monday.", "每日检查会读到新文件，榜单每周一更新。")}</li>
+</ol>
+<ul class="fine">
+<li>{T("Servers in the official MCP Registry, ranked by how many points the score rose. Only checks the project itself newly met count: a check that was only waiting to be read does not, and neither do the two maintenance checks (recent maintenance, and active and not archived), which can change without the project doing anything. A server is compared only when every check of its earlier record had been read.", "收录的是官方 MCP Registry 里的服务器，按分数涨了多少排名。只算项目自己新补上的检查项，之前只是还没读到的不算，两项维护类检查（“近期有维护记录”和“状态为活跃、未归档”）也不算，它们可能在项目没有改动时变化。只比较之前记录里每项检查都已读完的服务器。")}</li>
+<li>{T("Both scores are under the same rules. The list does not change the Transparency Score, regular ranking or search order.", "前后两个分数按同一版规则计算。上榜不改变透明度分、常规排名或搜索排序。")}</li>
+<li>{T("Data", "数据")}: <a href="{root}mcp/api/improved.json">improved.json</a></li>
+</ul>
+</section>'''
+    desc = "The MCP servers whose Transparency Score rose the most last week, with thanks to their maintainers."
+    return page("Most improved this week · MCP Transparency Score · Synthfide", desc, body, root, SITE + "/mcp/improved/")
 
 
 def early_line(e):
@@ -623,6 +684,10 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
             continue
         r = S.evaluate(e, sig.get(n))
         r["before_install"] = BI.facts(e, sig.get(n), osv)  # beside the score, never part of it
+        r["fixes"] = FX.fixes(e, sig.get(n), r)  # ready-made files for the checks not met yet; suggestions only
+        if r["fixes"]:
+            api, repo = f"{SITE}/mcp/api/{n}.json", r.get("repository") or ""
+            r["fix_prompt"] = {"en": FX.prompt(n, repo, api, "en"), "zh": FX.prompt(n, repo, api, "zh")}
         # one-click install, from the official Registry entry only (never from another directory's listing)
         r["install"] = None if SRC.listing(e) else INS.install(e.get("server"))
         c = ledger.get(n)
@@ -634,6 +699,11 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     m = os.path.join(out, "mcp")
     hist = H.context(history_dir) if history_dir else {}
     events = H.events_by_server(history_dir) if history_dir else {}
+    # most improved over the last full week: listed on its own page and marked on each listed server's page
+    weekly = IM.board(history_dir, {r["name"]: short_title(r) for r in results if not r.get("listed_in")})  # Registry servers with a page
+    for r in results:
+        row = IM.place(weekly, r["name"])
+        r["improved"] = {"week": weekly["week"], "rank": row["rank"], "gain": row["gain"]} if row else None
     usage = O.latest(outcomes_dir)  # usage reports sit beside the score; nothing here reads them into it
     # Registry servers and servers from other directories are ranked apart: their evidence differs (no Registry entry)
     pools = {}
@@ -691,6 +761,8 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     write(os.path.join(m, "index.html"), index_page(results, "../", len(reg) - n_found, early, n_found, synced))
     write(os.path.join(m, "early", "index.html"), early_page(early, "../../"))
     write(os.path.join(m, "use", "index.html"), use_page("../../"))
+    write(os.path.join(m, "improved", "index.html"), improved_page(weekly, "../../"))
+    write(os.path.join(m, "api", "improved.json"), json.dumps(weekly, ensure_ascii=False, separators=(",", ":")))
     # synthfide.com/mcp/report/: the official Registry's numbers, from these same records
     RP.write_report([r for r in results if not r.get("listed_in")], len(reg) - n_found, out, page)
     write(os.path.join(m, "api", "early.json"), json.dumps(early, ensure_ascii=False, separators=(",", ":")))

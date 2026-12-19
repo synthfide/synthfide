@@ -9,6 +9,7 @@ TOOLS = (
     ("agents/", "Check an agent", "调查智能体"),
     ("mcp/use/", "Let your AI check first", "让你的 AI 来查"),
     ("mcp/early/", "Early Claim", "早期认领"),
+    ("mcp/improved/", "Most improved this week", "本周进步榜"),
     ("agents/verify/", "Show an agent is yours", "证明智能体是你的"),
     ("mcp/report/", "Ecosystem report", "生态报告"),
 )
