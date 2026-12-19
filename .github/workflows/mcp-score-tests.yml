@@ -23,4 +23,4 @@ jobs:
           python-version: "3.12"
       - name: Unit tests and wording checks
         working-directory: mcp-score
-        run: pip install -q pillow fonttools brotli numpy rfc8785==0.1.4 && python -m unittest discover -s tests -v
+        run: pip install -q pillow fonttools brotli numpy rfc8785==0.1.4 jsonschema==4.26.0 && python -m unittest discover -s tests -v

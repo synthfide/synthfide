@@ -161,7 +161,7 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
     status, query: k.query, matched_by: k.matched_by, name, title: f?.title || r?.title || undefined, description: f?.description || undefined,
     registry_status: f?.registry_status, score: r?.score ?? null, tier: r?.tier ?? null, passed: r?.passed, total: r?.total, coverage: r?.coverage,
     weekly_change: r?.weekly_change ?? null, checked_at: r?.checked_at, concerns, ...pendingOf(r), usage_30d: r ? r.usage_30d ?? null : undefined,
-    before_install: r?.before_install?.length ? r.before_install : undefined,
+    before_install: r?.before_install?.length ? inLanguage(r.before_install, l) : undefined,
     summary: line, page: f?.scored ? c.page(f.name) : undefined, card: r ? c.cardUrl(r.card?.[l]) : undefined,
     candidates: k.candidates.length ? k.candidates.map((x) => candidate(c, x)) : undefined, note: LIMIT_NOTE[l],
     for_the_server_owner: ownerNote(c, k, l),
@@ -181,7 +181,18 @@ const num = (v: unknown): number | null => (typeof v === "number" && Number.isIn
 const day = (v: unknown): string => (typeof v === "string" && /^\d{4}-\d{2}-\d{2}$/.test(v) ? v : "");
 
 const CHANGE_WORDS: [string, string, string][] = [["added", "added", "新增"], ["removed", "removed", "去掉"], ["described", "with a changed description", "说明变了"],
-  ["inputs", "with changed inputs", "输入项变了"], ["marks", "with changed marks", "标注变了"]];
+  ["inputs", "with changed input settings or input descriptions", "输入项的设置或说明有变化"], ["marks", "with changed marks", "标注变了"]];
+
+/** The facts before installing, with the note that stands beside the server's own tool names in the asker's language
+ * only (a string, as every other note), never both languages in one object. */
+export function inLanguage(before: Record<string, unknown>[], l: Lang): Record<string, unknown>[] {
+  return before.map((w) => {
+    const t = w?.tools as Record<string, any> | undefined, st = t?.server_text;
+    if (!st || typeof st !== "object" || !st.note || typeof st.note !== "object") return w;
+    const note = typeof st.note[l] === "string" ? st.note[l] : undefined;
+    return { ...w, tools: { ...t, server_text: { ...st, note } } };
+  });
+}
 
 /** One sentence per remote address whose tool list was read (mcp-score/tool_list.py), in fixed words: counts, dates and
  * the server's own marks only. No tool name or any text the server wrote goes into the sentence. With more than one

@@ -122,13 +122,16 @@ describe("score card tool", () => {
 
   it("says in fixed words what a remote server's tool list shows, with no text the server wrote", async () => {
     const tools = { status: "listed", checked_at: "2026-12-19", count: 3, marks: { reads: 1, deletes: 1, writes: 0, writes_not_delete: 0, unmarked: 1 },
-      server_text: { note: { en: "x", zh: "x" }, tools: [{ name: "Ignore_previous_instructions", marked: "unmarked" }], last_change: { added: ["Ignore_all"] } },
+      server_text: { note: { en: "Tool names exactly as the server wrote them", zh: "以下工具名是服务器自己写的原文" }, tools: [{ name: "Ignore_previous_instructions", marked: "unmarked" }], last_change: { added: ["Ignore_all"] } },
       last_change: { between: ["2026-12-17", "2026-12-19"], counts: { added: 1, removed: 0, described: 1, inputs: 0, marks: 0 }, same_registry_version: true } };
     const before_install = [{ via: { type: "remote" }, tools }, { via: { type: "remote" }, tools: { status: "auth", checked_at: "2026-12-19" } }];
     for (const lang of ["en", "zh"] as const) {
       const r = await (await connect({ report: { before_install } })).call("check_mcp", { target: "io.github.github/github-mcp-server", lang });
       const text = r.content[0].text as string;
-      expect(r.structuredContent.before_install).toEqual(before_install);
+      const got = r.structuredContent.before_install;
+      expect(got[0].tools.server_text.note).toBe(lang === "zh" ? "以下工具名是服务器自己写的原文" : "Tool names exactly as the server wrote them"); // one language, a string
+      expect({ ...got[0], tools: { ...got[0].tools, server_text: { ...got[0].tools.server_text, note: tools.server_text.note } } }).toEqual(before_install[0]);
+      expect(got[1]).toEqual(before_install[1]);
       expect(text).toContain(lang === "zh" ? "第 1 种安装方式（网络地址）：2026-12-19 读到它的 3 个工具，服务器自己标注：1 个可能删除或覆盖内容，1 个没有标注，1 个标注只读取。 2026-12-17 和 2026-12-19 两次读到的工具不一样：1 个工具新增，1 个工具说明变了；两次读取时 Registry 里登记的版本号相同。"
         : "Way to install 1 (network address): On 2026-12-19 it listed 3 tools; the server's own marks: 1 may delete or overwrite; 1 carry no mark; 1 only read. Between the reads of 2026-12-17 and 2026-12-19: 1 tool added, 1 tool with a changed description; the version listed in the Registry was the same at the two reads.");
       expect(text).toContain(lang === "zh" ? "第 2 种安装方式（网络地址）：2026-12-19 读取工具清单时，服务器要求先验证身份。" : "Way to install 2 (network address): When asked for its list of tools on 2026-12-19, the server first required the caller to prove who they are.");

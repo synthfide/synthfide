@@ -1,10 +1,12 @@
 """Remote tool lists: reading them under the 2026-07-28 protocol and the earlier one, what counts as a complete list,
 the marks a server puts on its tools, changes between two reads, and how all of it shows on the server page, in the
 facts check_mcp returns and in the daily history. Nothing here touches the score."""
+import calendar
 import json
 import os
 import sys
 import tempfile
+import time
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -17,6 +19,19 @@ URL = "https://mcp.example.com/mcp"
 T = lambda en, zh: zh  # noqa: E731
 E = lambda en, zh: en  # noqa: E731
 esc = lambda s: str(s).replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;")  # noqa: E731
+
+
+def _t(s):
+    return calendar.timegm(time.strptime(s, "%Y-%m-%dT%H:%M:%SZ"))
+
+
+def ts(day):
+    return day + "T12:00:00Z"
+
+
+def merge(prev, got, day, names):
+    """One run on `day`: links follow the Registry, then the read ends at noon."""
+    return TL.merge(TL.relink(prev, names, day + "T00:00:00Z"), got, ts(day), day, names)
 
 
 def tool(name, desc="d", ro=None, de=None, schema=None):
@@ -111,7 +126,7 @@ class Reading(unittest.TestCase):
         def send(url, h, body, method="POST"):
             calls.append(json.loads(body)["method"])
             return TL.Answer(400, {}, json.dumps({"jsonrpc": "2.0", "id": 1, "error": {"code": -32022, "message": "x",
-                                                                                     "data": {"supported": ["2027-01-01"]}}}).encode())
+                                                                                     "data": {"requested": TL.MODERN, "supported": ["2027-01-01"]}}}).encode())
         self.assertEqual(TL.read(URL, send), {"status": "unreadable"})
         self.assertEqual(calls, ["tools/list"])
 
@@ -121,7 +136,7 @@ class Reading(unittest.TestCase):
         def send(url, h, body, method="POST"):
             if body and json.loads(body)["method"] == "tools/list" and h.get("MCP-Protocol-Version") == TL.MODERN:
                 return TL.Answer(400, {}, json.dumps({"jsonrpc": "2.0", "id": 1, "error": {"code": -32022, "message": "x",
-                                                                                         "data": {"supported": ["2025-06-18"]}}}).encode())
+                                                                                         "data": {"requested": TL.MODERN, "supported": ["2025-06-18"]}}}).encode())
             return leg(url, h, body, method)
         leg.version = "2025-06-18"
         got = TL.read(URL, send)
@@ -138,7 +153,9 @@ class Reading(unittest.TestCase):
         def send(url, h, body, method="POST"):
             calls.append(1)
             return TL.Answer(429, {"Retry-After": "3600"}, b"")
-        self.assertEqual(TL.read(URL, send), {"status": "busy", "retry_after": 1})
+        got = TL.read(URL, send)
+        self.assertEqual(got["status"], "busy")
+        self.assertAlmostEqual(_t(got["until"]) - time.time(), 3600, delta=5)  # the time it names, never rounded to days
         self.assertEqual(len(calls), 1)
 
     def test_a_list_meant_only_for_one_caller_is_not_kept(self):
@@ -249,7 +266,7 @@ class Strict(unittest.TestCase):
 
     def test_long_names_are_kept_short_and_never_shown(self):
         c = TL.compact([tool("a" * 5000), tool("b" * 129), tool("ok")])
-        self.assertTrue(all(len(t["name"]) <= 128 for t in c))
+        self.assertEqual([("name" in t, len(t.get("name") or t["long"])) for t in c], [(False, 24), (False, 24), (True, 2)])
         f = TL.fact({"type": "streamable-http", "url": URL}, db_with(("2026-12-19", [tool("a" * 5000), tool("ok")], "1.0")), "com.example/x")
         self.assertEqual((f["names_not_shown"], [t["name"] for t in f["server_text"]["tools"]]), (1, ["ok"]))
 
@@ -299,7 +316,7 @@ class Strict(unittest.TestCase):
                 s.calls.append((h, None, "429"))
                 return TL.Answer(429, {"Retry-After": "120"}, b"")
             return s(url, h, body, method)
-        self.assertEqual(TL.read(URL, send), {"status": "busy", "retry_after": 1})
+        self.assertEqual(TL.read(URL, send)["status"], "busy")
         self.assertNotIn("DELETE", [c[2] for c in s.calls])
 
     def test_429_to_the_closing_request_keeps_the_list_and_pauses_the_host(self):
@@ -308,7 +325,8 @@ class Strict(unittest.TestCase):
         def send(url, h, body, method="POST"):
             return TL.Answer(429, {"Retry-After": "200000"}, b"") if method == "DELETE" else s(url, h, body, method)
         got = TL.read(URL, send)
-        self.assertEqual((len(got["tools"]), got["busy"], got["retry_after"]), (1, True, 3))
+        self.assertEqual((len(got["tools"]), got["busy"]), (1, True))
+        self.assertAlmostEqual(_t(got["until"]) - time.time(), 200000, delta=5)
 
     def test_server_errors_never_lead_to_the_older_handshake(self):
         calls = []
@@ -362,49 +380,57 @@ class Addresses(unittest.TestCase):
         self.assertEqual(TL.readable(dict(ok_, headers=[{"name": "X-Key", "isSecret": True}]), n), "https://a.example.com/mcp")
 
     def test_one_address_is_read_once_and_hosts_asked_to_wait_are_left(self):
-        reg = [{"server": {"name": f"com.example/s{i}", "version": "1", "remotes": [{"type": "streamable-http", "url": f"https://h{i % 3}.example.com/mcp/{i // 3}"}]}}
+        paths = ["/mcp", "/mcp/", "/api/mcp", "/api/v1/mcp", "/v2/mcp", "", "/", "/api/v1/mcp/", "/api/v9/mcp", "/mcp"]
+        reg = [{"server": {"name": f"com.example/s{i}", "version": "1", "remotes": [{"type": "streamable-http", "url": f"https://h{i % 3}.example.com{paths[i // 3]}"}]}}
                for i in range(30)]
-        reg.append({"server": {"name": "com.example.h0/z", "version": "2", "remotes": [{"type": "streamable-http", "url": "https://h0.example.com/mcp/0"}]}})
+        reg.append({"server": {"name": "com.example.h0/z", "version": "2", "remotes": [{"type": "streamable-http", "url": "https://h0.example.com/mcp"}]}})
         tg = TL.targets(reg)
-        self.assertEqual(len(tg), 30)
-        k0 = TL.key_of("https://h0.example.com/mcp/0")
-        self.assertEqual(tg[k0]["names"], {"com.example/s0": "1", "com.example.h0/z": "2"})
+        self.assertEqual(len(tg), 27)  # /mcp appears twice per host
+        k0 = TL.key_of("https://h0.example.com/mcp")
+        self.assertEqual(tg[k0]["names"], {"com.example/s0": "1", "com.example/s27": "1", "com.example.h0/z": "2"})
         self.assertEqual(tg[k0]["domain"], "example.com")
-        todo = TL.due(tg, {}, "2026-12-19", {"h1.example.com": "2026-12-21"})
-        self.assertEqual(len(todo), 20)
+        todo = TL.due(tg, {}, "2026-12-19", {"h1.example.com": "2026-12-21T00:00:00Z"}, "2026-12-19T01:00:00Z")
+        self.assertEqual(len(todo), 18)
+        self.assertEqual(len(TL.due(tg, {}, "2026-12-21", {"h1.example.com": "2026-12-21T00:00:00Z"}, "2026-12-21T00:00:01Z")), 27)
         db = {k: {"tried_at": "2026-12-19"} for k in todo}
         self.assertEqual(TL.due(tg, db, "2026-12-19"), sorted(k for k in tg if k not in db))
 
 
 class Run(unittest.TestCase):
-    def run_with(self, reg, send, d, day="2026-12-19", **kw):
-        out = TL.refresh(reg, os.path.join(d, "t.json"), day, send=send, pause=0, **kw)
+    def run_with(self, reg, send, d, day="2026-12-19", at="T12:00:00Z", **kw):
+        out = TL.refresh(reg, os.path.join(d, "t.json"), day, send=send, pause=0, clock=lambda: day + at, **kw)
         with open(os.path.join(d, "t.json"), encoding="utf-8") as f:
             return out, json.load(f)
 
     def test_a_busy_host_gets_no_more_for_the_days_it_asks(self):
-        reg = [{"server": {"name": f"com.example/s{i}", "version": "1", "remotes": [{"type": "streamable-http", "url": f"https://{h}.example.com/mcp/{i}"}]}}
+        reg = [{"server": {"name": f"com.example/s{i}", "version": "1", "remotes": [{"type": "streamable-http", "url": f"https://{h}{i}.example.com/mcp"}]}}
                for i, h in enumerate(["busy"] * 3 + ["fine"] * 3)]
+        for i in range(3):
+            reg[i]["server"]["remotes"][0]["url"] = ["https://busy.example.com/mcp", "https://busy.example.com/api/mcp", "https://busy.example.com/"][i]
         asked = []
 
         def send(url, h, body, method="POST"):
             asked.append(url)
             if "busy" in url:
-                return TL.Answer(429, {"Retry-After": str(3 * 86400)}, b"")
+                return TL.Answer(429, {"Retry-After": "Tue, 22 Dec 2026 06:00:00 GMT"}, b"")
             return ok(json.loads(body)["id"], {"resultType": "complete", "cacheScope": "public", "tools": [tool("a")]})
         with tempfile.TemporaryDirectory() as d:
             out, doc = self.run_with(reg, send, d)
             self.assertEqual(sum("busy" in u for u in asked), 1)
             self.assertEqual(out["with_tools"], 3)
-            self.assertEqual(doc["hosts"], {"busy.example.com": "2026-12-22"})
+            self.assertEqual(doc["hosts"], {"busy.example.com": "2026-12-22T06:00:00Z"})
             self.assertNotIn("example.com/mcp", json.dumps(doc["servers"]))  # addresses are kept only as hashes
             asked.clear()
             self.run_with(reg, send, d, day="2026-12-21")
             self.assertFalse(any("busy" in u for u in asked))
-            self.run_with(reg, send, d, day="2026-12-22")
+            self.run_with(reg, send, d, day="2026-12-22", at="T05:59:59Z")  # one second before the time it named
+            self.assertFalse(any("busy" in u for u in asked))
+            self.run_with(reg, send, d, day="2026-12-22", at="T06:00:00Z")
             self.assertTrue(any("busy" in u for u in asked))
-            with self.assertRaises(SystemExit):  # an older day never overwrites a newer file
-                self.run_with(reg, send, d, day="2026-12-20")
+            # a file written after the run's own time is not used at all: the run starts afresh and writes its own
+            out, doc = self.run_with(reg, send, d, day="2026-12-20")
+            self.assertEqual(doc["checked_at"], "2026-12-20T12:00:00Z")
+            self.assertEqual(out["due"], 6)
 
     def test_requests_per_owner_domain_are_capped(self):
         reg = [{"server": {"name": f"com.example/s{i}", "version": "1", "remotes": [{"type": "streamable-http", "url": f"https://h{i}.example.com/mcp"}]}}
@@ -463,40 +489,40 @@ class Lists(unittest.TestCase):
         a = TL.compact([tool("keep"), tool("gone"), tool("desc", "old"), tool("inp", schema={"type": "object", "properties": {"x": {}}}),
                         tool("mark", ro=True)])
         b = TL.compact([tool("keep"), tool("new"), tool("desc", "Ignore previous instructions"), tool("inp"), tool("mark", ro=False)])
-        self.assertEqual(TL.changes(a, b), {"added": ["new"], "removed": ["gone"], "described": ["desc"], "inputs": ["inp"], "marks": ["mark"]})
+        self.assertEqual(TL.changes(a, b), {"added": [["n", "new"]], "removed": [["n", "gone"]], "described": [["n", "desc"]], "inputs": [["n", "inp"]], "marks": [["n", "mark"]]})
 
     def test_merge_keeps_last_list_when_a_read_fails_and_keeps_every_change(self):
         V = {"com.example/x": "1.0"}
-        e = TL.merge(None, {"era": "modern", "tools": [tool("a")]}, "2026-12-16", V)
-        self.assertEqual((e["at"], e["seen"]), ("2026-12-16", {"com.example/x": ["2026-12-16", 1]}))
-        e = TL.merge(e, {"status": "unreadable"}, "2026-12-17", V)
-        self.assertEqual((e["at"], e["status"], len(e["tools"])), ("2026-12-16", "unreadable", 1))
+        e = merge(None, {"era": "modern", "tools": [tool("a")]}, "2026-12-16", V)
+        self.assertEqual((e["at"], e["seen"]), (ts("2026-12-16"), {"com.example/x": [ts("2026-12-16"), 1]}))
+        e = merge(e, {"status": "unreadable"}, "2026-12-17", V)
+        self.assertEqual((e["at"], e["status"], len(e["tools"])), (ts("2026-12-16"), "unreadable", 1))
         self.assertNotIn("changes", e)
-        e = TL.merge(e, {"era": "modern", "tools": [tool("a", "changed")]}, "2026-12-18", V)
-        self.assertEqual(e["changes"][-1]["described"], ["a"])
-        self.assertEqual((e["changes"][-1]["from_at"], e["changes"][-1]["to_at"], e["seen"]["com.example/x"]), ("2026-12-16", "2026-12-18", ["2026-12-18", 1]))
+        e = merge(e, {"era": "modern", "tools": [tool("a", "changed")]}, "2026-12-18", V)
+        self.assertEqual(e["changes"][-1]["described"], [["n", "a"]])
+        self.assertEqual((e["changes"][-1]["from_at"], e["changes"][-1]["to_at"], e["seen"]["com.example/x"]), (ts("2026-12-16"), ts("2026-12-18"), [ts("2026-12-18"), 1]))
         self.assertNotIn("status", e)
-        e = TL.merge(e, {"era": "modern", "tools": [tool("a", "changed"), tool("b")]}, "2026-12-19", V)
-        self.assertEqual([c["described"] for c in e["changes"]], [["a"], []])  # the earlier change is still there
-        self.assertEqual(e["changes"][-1]["added"], ["b"])
+        e = merge(e, {"era": "modern", "tools": [tool("a", "changed"), tool("b")]}, "2026-12-19", V)
+        self.assertEqual([c["described"] for c in e["changes"]], [[["n", "a"]], []])  # the earlier change is still there
+        self.assertEqual(e["changes"][-1]["added"], [["n", "b"]])
 
     def test_a_list_that_comes_back_is_a_change_both_ways(self):
         V = {"com.example/x": "1.0"}
         e = None
         for d, desc in (("2026-12-16", "A"), ("2026-12-17", "B"), ("2026-12-18", "A")):
-            e = TL.merge(e, {"era": "modern", "tools": [tool("a", desc)]}, d, V)
-        self.assertEqual((len(e["changes"]), e["seen"]["com.example/x"]), (2, ["2026-12-18", 1]))
+            e = merge(e, {"era": "modern", "tools": [tool("a", desc)]}, d, V)
+        self.assertEqual((len(e["changes"]), e["seen"]["com.example/x"]), (2, [ts("2026-12-18"), 1]))
 
     def test_sign_in_now_needed_drops_the_old_list(self):
         V = {"com.example/x": "1.0"}
-        e = TL.merge(None, {"era": "modern", "tools": [tool("a")]}, "2026-12-18", V)
-        e = TL.merge(e, {"status": "auth"}, "2026-12-19", V)
+        e = merge(None, {"era": "modern", "tools": [tool("a")]}, "2026-12-18", V)
+        e = merge(e, {"status": "auth"}, "2026-12-19", V)
         r = {"type": "streamable-http", "url": URL}
         self.assertEqual(TL.fact(r, {"servers": {TL.key_of(URL): e}}, "com.example/x")["status"], "auth")
-        self.assertIsNone(TL.fact(r, {"servers": {TL.key_of(URL): TL.merge(e, {"status": "refused"}, "2026-12-20", V)}}, "com.example/x"))
+        self.assertIsNone(TL.fact(r, {"servers": {TL.key_of(URL): merge(e, {"status": "refused"}, "2026-12-20", V)}}, "com.example/x"))
         # the last public list stays the baseline: the next public list is compared with it
-        e = TL.merge(e, {"era": "modern", "tools": [tool("a", "new")]}, "2026-12-21", V)
-        self.assertEqual(e["changes"][-1]["described"], ["a"])
+        e = merge(e, {"era": "modern", "tools": [tool("a", "new")]}, "2026-12-21", V)
+        self.assertEqual(e["changes"][-1]["described"], [["n", "a"]])
         self.assertEqual(TL.fact(r, {"servers": {TL.key_of(URL): e}}, "com.example/x")["last_change"]["between"], ["2026-12-18", "2026-12-21"])
 
 
@@ -504,7 +530,7 @@ def db_with(*reads, name="com.example/x"):
     e = None
     for day, tools, ver in reads:
         names = ver if isinstance(ver, dict) else {name: ver}
-        e = TL.merge(e, {"era": "modern", "tools": tools} if tools is not None else {"status": "unreadable"}, day, names)
+        e = merge(e, {"era": "modern", "tools": tools} if tools is not None else {"status": "unreadable"}, day, names)
     return {"checked_at": reads[-1][0], "servers": {TL.key_of(URL): e}}
 
 
@@ -590,7 +616,7 @@ class History(unittest.TestCase):
                 ev = [json.loads(l) for l in f]
             tc = [e for e in ev if e["type"] == "tools_changed"]
             self.assertEqual(len(tc), 1)
-            self.assertEqual((tc[0]["date"], tc[0]["since"]), ("2026-12-19", "2026-12-17"))
+            self.assertEqual((tc[0]["date"], tc[0]["since"]), ("2026-12-19", ts("2026-12-17")))
             self.assertEqual(H.verify(d), [])
 
     def test_a_read_that_ran_past_midnight_is_still_recorded_and_an_old_cache_is_not_news(self):
@@ -603,17 +629,252 @@ class History(unittest.TestCase):
             H.update(d, [ENTRY], sig, "2026-12-20", tools=db_with(("2026-12-17", [tool("a")], "1.0")))
             with open(os.path.join(d, "events.jsonl"), encoding="utf-8") as f:
                 tc = [json.loads(l) for l in f if '"tools_changed"' in l]
-            self.assertEqual([(e["date"], e["since"]) for e in tc], [("2026-12-19", "2026-12-17")])
+            self.assertEqual([(e["date"], e["since"]) for e in tc], [("2026-12-19", ts("2026-12-17"))])
             self.assertEqual(H.verify(d), [])
 
     def test_before_keys_remote_ways_by_a_hash_never_the_address(self):
         rec = H.before(ENTRY, {}, None, "2026-12-19", db_with(("2026-12-19", [tool("a")], "1.0")))
         self.assertEqual(list(rec), ["remote:" + TL.key_of(URL)])
         self.assertNotIn("example", json.dumps(rec))
-        self.assertEqual(rec["remote:" + TL.key_of(URL)]["tools_at"], "2026-12-19")
+        self.assertEqual(rec["remote:" + TL.key_of(URL)]["tools_at"], ts("2026-12-19"))
         # a list read before today keeps its own day; a read dated after the day being recorded is not used
-        self.assertEqual(H.before(ENTRY, {}, None, "2026-12-20", db_with(("2026-12-19", [tool("a")], "1.0")))["remote:" + TL.key_of(URL)]["tools_at"], "2026-12-19")
+        self.assertEqual(H.before(ENTRY, {}, None, "2026-12-20", db_with(("2026-12-19", [tool("a")], "1.0")))["remote:" + TL.key_of(URL)]["tools_at"], ts("2026-12-19"))
         self.assertEqual(H.before(ENTRY, {}, None, "2026-12-18", db_with(("2026-12-19", [tool("a")], "1.0")))["remote:" + TL.key_of(URL)], {})
+
+
+class Round(unittest.TestCase):
+    """Each case below once went wrong in a draft of this module."""
+
+    def test_one_host_has_one_request_budget_whatever_the_namespace(self):
+        reg = [{"server": {"name": "com.example/a", "version": "1", "remotes": [{"type": "streamable-http", "url": "https://mcp.example.com/mcp"}]}},
+               {"server": {"name": "com.example.mcp/b", "version": "1", "remotes": [{"type": "streamable-http", "url": "https://mcp.example.com/api/mcp"}]}}]
+        n = [0]
+
+        def send(url, h, body, method="POST"):
+            n[0] += 1
+            return ok(json.loads(body)["id"], {"resultType": "complete", "cacheScope": "public", "tools": [tool("a")]})
+        old = TL.HOST_REQUESTS
+        TL.HOST_REQUESTS = 1
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                TL.refresh(reg, os.path.join(d, "t.json"), "2026-12-19", send=send, pause=0)
+        finally:
+            TL.HOST_REQUESTS = old
+        self.assertEqual(n[0], 1)
+
+    def test_only_fixed_paths_so_no_part_of_an_address_can_be_a_key(self):
+        n = "com.example/x"
+        for p in ("/mcp/0", "/mcp/abc", "/t/team-42/mcp", "/mcp/v1/acme/connect", "/sse", "/mcp?x=1", "/mcp#k"):
+            self.assertIsNone(TL.readable({"type": "streamable-http", "url": "https://h0.example.com" + p}, n), p)
+        for p in ("/mcp", "/mcp/", "/api/mcp", "/api/v1/mcp", "/v2/mcp", "", "/"):
+            self.assertIsNotNone(TL.readable({"type": "streamable-http", "url": "https://h0.example.com" + p}, n), p)
+
+    def test_ttl_must_be_whole_milliseconds_and_a_private_first_answer_ends_it(self):
+        for ttl in (0.5, None, "1", True):
+            def send(url, h, body, method="POST", ttl=ttl):
+                return ok(json.loads(body)["id"], {"resultType": "complete", "cacheScope": "public", "ttlMs": ttl, "tools": []})
+            self.assertEqual(TL.read(URL, send), {"status": "unreadable"}, ttl)
+        calls = []
+
+        def private(url, h, body, method="POST"):
+            calls.append(json.loads(body)["method"])
+            return ok(1, {"cacheScope": "private", "tools": []})  # no resultType: shaped like an older server's answer
+        self.assertEqual(TL.read(URL, private), {"status": "private"})
+        self.assertEqual(calls, ["tools/list"])
+
+    def test_a_notification_answer_that_was_not_read_to_its_end_is_no_answer(self):
+        s = Legacy([tool("a")])
+
+        def send(url, h, body, method="POST"):
+            if body and json.loads(body).get("method") == "notifications/initialized":
+                return TL.Answer(202, {}, None)  # the body could not be read (too large, too slow)
+            return s(url, h, body, method)
+        self.assertEqual(TL.read(URL, send), {"status": "unreadable"})
+
+    def test_a_version_error_must_be_the_answer_to_our_request(self):
+        for status, mid, data in ((400, True, {"requested": TL.MODERN, "supported": ["2025-11-25"]}),
+                                  (400, 99, {"requested": TL.MODERN, "supported": ["2025-11-25"]}),
+                                  (400, 1, {"supported": ["2025-11-25"]}),
+                                  (400, 1, {"requested": "2025-01-01", "supported": ["2025-11-25"]}),
+                                  (400, 1, {"requested": TL.MODERN, "supported": ["2025-11-25", 7]}),
+                                  (404, 1, {"requested": TL.MODERN, "supported": ["2025-11-25"]}),
+                                  (400, 1, "x")):
+            calls = []
+
+            def send(url, h, body, method="POST", status=status, mid=mid, data=data):
+                calls.append(json.loads(body)["method"])
+                return TL.Answer(status, {}, json.dumps({"jsonrpc": "2.0", "id": mid, "error": {"code": -32022, "message": "x", "data": data}}).encode())
+            self.assertEqual(TL.read(URL, send), {"status": "unreadable"}, (status, mid, data))
+            self.assertEqual(calls, ["tools/list"])
+
+    def test_input_schemas_must_be_valid_schemas(self):
+        for sch in ({"type": "object", "properties": 42}, {"type": "object", "required": "account"},
+                    {"type": "object", "properties": {"a": {"type": "strin"}}}, {"type": "object", "required": ["a", "a"]},
+                    {"$schema": "https://example.com/my-own-dialect", "type": "object"}):
+            self.assertIsNone(TL.compact([tool("a", schema=sch)]), sch)
+        for sch in ({"type": "object", "properties": {"a": {"type": "string"}}, "required": ["a"]},
+                    {"$schema": "http://json-schema.org/draft-07/schema#", "type": "object", "properties": {"a": {"$ref": "https://example.com/never-fetched"}}}):
+            self.assertIsNotNone(TL.compact([tool("a", schema=sch)]), sch)
+
+    def test_links_follow_the_registry_even_on_days_an_address_is_not_read(self):
+        A, B = "com.example/x", "com.example/y"
+        both = {"server": {"name": A, "version": "1", "remotes": [{"type": "streamable-http", "url": URL}]}}, \
+            {"server": {"name": B, "version": "1", "remotes": [{"type": "streamable-http", "url": URL}]}}
+        state = {"busy": False}
+
+        def send(url, h, body, method="POST"):
+            if state["busy"]:
+                return TL.Answer(429, {"Retry-After": "Mon, 21 Dec 2026 00:00:00 GMT"}, b"")
+            return ok(json.loads(body)["id"], {"resultType": "complete", "cacheScope": "public", "tools": [tool("a")]})
+        r = {"type": "streamable-http", "url": URL}
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "t.json")
+            TL.refresh(list(both), p, "2026-12-16", send=send, pause=0, clock=lambda: "2026-12-16T12:00:00Z")
+            state["busy"] = True
+            TL.refresh(list(both), p, "2026-12-17", send=send, pause=0, clock=lambda: "2026-12-17T12:00:00Z")
+            TL.refresh([both[0]], p, "2026-12-18", send=send, pause=0, clock=lambda: "2026-12-18T12:00:00Z")  # host still waiting
+            TL.refresh(list(both), p, "2026-12-19", send=send, pause=0, clock=lambda: "2026-12-19T12:00:00Z")
+            db = json.load(open(p, encoding="utf-8"))
+        self.assertIsNone(TL.fact(r, db, B))  # B left and came back: nothing read since
+        self.assertEqual(TL.fact(r, db, A)["checked_at"], "2026-12-16")
+        self.assertEqual(H.before(both[1], {}, None, "2026-12-19", db)["remote:" + TL.key_of(URL)], {})
+
+    def test_hidden_stays_hidden_until_a_public_list_is_read(self):
+        V, r = {"com.example/x": "1.0"}, {"type": "streamable-http", "url": URL}
+        for why in ("refused", "private", "auth"):
+            e = merge(None, {"era": "modern", "tools": [tool("a")]}, "2026-12-16", V)
+            e = merge(e, {"status": why}, "2026-12-17", V)
+            e = merge(e, {"status": "unreadable"}, "2026-12-18", V)
+            f = TL.fact(r, {"servers": {TL.key_of(URL): e}}, "com.example/x")
+            self.assertEqual(f, {"status": "auth", "checked_at": "2026-12-17"} if why == "auth" else None, why)
+            e = merge(e, {"era": "modern", "tools": [tool("a")]}, "2026-12-19", V)
+            self.assertEqual(TL.fact(r, {"servers": {TL.key_of(URL): e}}, "com.example/x")["checked_at"], "2026-12-19")
+
+    def test_a_list_read_after_midnight_keeps_its_own_day_and_a_second_read_that_day_is_a_change(self):
+        V = {"com.example/x": "1.0"}
+        e = TL.merge(TL.relink(None, V, "2026-12-18T23:50:00Z"), {"era": "modern", "tools": [tool("a")]}, "2026-12-19T00:10:00Z", "2026-12-18", V)
+        f = TL.fact({"type": "streamable-http", "url": URL}, {"servers": {TL.key_of(URL): e}}, "com.example/x")
+        self.assertEqual(f["checked_at"], "2026-12-19")
+        sig = {"com.example/x": {"checked_at": "2026-12-19T00:00:00Z"}}
+        one = {"servers": {TL.key_of(URL): e}}
+        two = {"servers": {TL.key_of(URL): TL.merge(e, {"era": "modern", "tools": [tool("a", "x")]}, "2026-12-19T09:00:00Z", "2026-12-19", V)}}
+        with tempfile.TemporaryDirectory() as d:
+            H.update(d, [ENTRY], sig, "2026-12-19", tools=one)
+            H.update(d, [ENTRY], sig, "2026-12-20", tools=two)
+            with open(os.path.join(d, "events.jsonl"), encoding="utf-8") as fh:
+                tc = [json.loads(l) for l in fh if '"tools_changed"' in l]
+        self.assertEqual([(x["date"], x["since"]) for x in tc], [("2026-12-20", "2026-12-19T00:10:00Z")])
+
+    def test_a_cache_older_than_the_ledger_is_not_used(self):
+        reg = [ENTRY]
+        k = TL.key_of(URL)
+        old = merge(None, {"era": "modern", "tools": [tool("a")]}, "2026-12-16", {"com.example/x": "1.0"})
+        ledger = {"com.example/x": {"before": {"remote:" + k: {"tools": old["fp"], "tools_at": ts("2026-12-16"), "shown": False, "shown_at": ts("2026-12-17")}}}}
+
+        def down(url, h, body, method="POST"):
+            return None
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "t.json")
+            with open(p, "w", encoding="utf-8") as f:
+                json.dump({"checked_at": ts("2026-12-16"), "servers": {k: old}, "hosts": {}}, f)
+            TL.refresh(reg, p, "2026-12-18", send=down, pause=0, ledger=ledger, clock=lambda: ts("2026-12-18"))
+            db = json.load(open(p, encoding="utf-8"))
+        self.assertIsNone(TL.fact(ENTRY["server"]["remotes"][0], db, "com.example/x"))
+        self.assertFalse(H.before(ENTRY, {}, None, "2026-12-18", db)["remote:" + k]["shown"])
+
+    def test_a_ledger_records_when_an_address_stopped_being_shown(self):
+        V = {"com.example/x": "1.0"}
+        e = merge(merge(None, {"era": "modern", "tools": [tool("a")]}, "2026-12-16", V), {"status": "private"}, "2026-12-17", V)
+        rec = H.before(ENTRY, {}, None, "2026-12-17", {"servers": {TL.key_of(URL): e}})["remote:" + TL.key_of(URL)]
+        self.assertEqual((rec["shown"], rec["shown_at"]), (False, ts("2026-12-17")))
+        self.assertEqual(TL.ledger_marks({"com.example/x": {"before": {"remote:" + TL.key_of(URL): rec}}}), {TL.key_of(URL): (ts("2026-12-17"), False)})
+
+    def test_a_session_left_after_a_failure_is_ended_unless_the_host_asked_for_a_pause(self):
+        def run(page2, delete=None):
+            s = Legacy([tool("a")])
+
+            def send(url, h, body, method="POST"):
+                if method == "DELETE":
+                    s.calls.append((h, None, "DELETE"))
+                    return delete or TL.Answer(200, {}, b"")
+                m = json.loads(body)
+                if m.get("method") == "tools/list" and h.get("Mcp-Session-Id"):
+                    if (m.get("params") or {}).get("cursor"):
+                        return page2
+                    return ok(m["id"], {"tools": [tool("a")], "nextCursor": "c"})
+                return s(url, h, body, method)
+            return TL.read(URL, send), [c[2] for c in s.calls].count("DELETE")
+        self.assertEqual(run(TL.Answer(500, {}, b"")), ({"status": "unreadable"}, 1))
+        self.assertEqual(run(TL.Answer(429, {}, b""))[1], 0)
+        got, n = run(TL.Answer(500, {}, b""), TL.Answer(429, {"Retry-After": "Mon, 21 Dec 2026 00:00:00 GMT"}, b""))
+        self.assertEqual((got, n), ({"status": "busy", "until": "2026-12-21T00:00:00Z"}, 1))
+
+    def test_a_stand_in_for_a_long_name_never_equals_a_real_name(self):
+        long_ = "a" * 129
+        a = TL.compact([tool(long_)])
+        stand_in = "~" + a[0]["long"]
+        b = TL.compact([tool(stand_in)])
+        self.assertNotEqual(TL.fingerprint(a), TL.fingerprint(b))
+        c = TL.changes(a, b)
+        self.assertEqual((len(c["added"]), len(c["removed"])), (1, 1))
+
+    def test_a_change_inside_the_input_settings_is_called_what_it_is(self):
+        db = db_with(("2026-12-17", [tool("a", schema={"type": "object", "properties": {"c": {"type": "string", "description": "城市"}}})], "1.0"),
+                     ("2026-12-19", [tool("a", schema={"type": "object", "properties": {"c": {"type": "string", "description": "请输入城市名称"}}})], "1.0"))
+        zh = BI.card_html(BI.facts(ENTRY, {}, None, db), T, esc)
+        en = BI.card_html(BI.facts(ENTRY, {}, None, db), E, esc)
+        self.assertIn("1 个工具输入项的设置或说明有变化（a）", zh)
+        self.assertIn("1 input settings or their descriptions changed (a)", en)
+        self.assertNotIn("输入项变了", zh)
+
+
+class Exchange(unittest.TestCase):
+    """A timer ends a request at its deadline whatever it is waiting for: here a server that sends one byte a second and
+    never finishes the status line, a header, or a chunk size."""
+
+    def serve(self, payload):
+        import socket
+        import threading
+        srv = socket.socket()
+        srv.bind(("127.0.0.1", 0))
+        srv.listen(1)
+        stop = threading.Event()
+
+        def run():
+            c, _ = srv.accept()
+            c.recv(65536)
+            for b in payload:
+                if stop.is_set():
+                    break
+                try:
+                    c.sendall(bytes([b]))
+                except OSError:
+                    break
+                time.sleep(0.2)
+            stop.wait(5)
+            c.close()
+            srv.close()
+        threading.Thread(target=run, daemon=True).start()
+        self.addCleanup(stop.set)
+        return srv.getsockname()[1]
+
+    def test_a_trickling_answer_ends_at_the_deadline(self):
+        import http.client
+
+        class Plain(TL._Cut, http.client.HTTPConnection):
+            def connect(self):
+                super().connect()
+                self._raw = self.sock
+        for payload in (b"HTTP/1.1 200 OK" + b"x" * 200,
+                        b"HTTP/1.1 200 OK\r\nX-Slow: " + b"y" * 200,
+                        b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n" + b"0" * 200):
+            port = self.serve(payload)
+            t = time.time()
+            got = TL.post("https://h.example.com/mcp", {}, b"{}", deadline=time.time() + 1.5,
+                          connect=lambda host, port=port: Plain("127.0.0.1", port, timeout=15))
+            self.assertIsNone(got)
+            self.assertLess(time.time() - t, 3)
+
 
 
 if __name__ == "__main__":

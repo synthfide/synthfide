@@ -243,7 +243,7 @@ KINDS = (("deletes", "may delete or overwrite", "可能删除或覆盖内容"), 
          ("writes_not_delete", "may write and say they do not delete", "可能写入，并标注不会删除"),
          ("unmarked", "carry no mark", "没有标注"), ("reads", "only read", "标注只读取"))
 CHANGES = (("added", "added", "新增"), ("removed", "removed", "去掉"), ("described", "description changed", "说明变了"),
-           ("inputs", "inputs changed", "输入项变了"), ("marks", "marks changed", "标注变了"))
+           ("inputs", "input settings or their descriptions changed", "输入项的设置或说明有变化"), ("marks", "marks changed", "标注变了"))
 
 
 def _names(xs, esc, zh, cap=5):

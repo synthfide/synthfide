@@ -412,7 +412,9 @@ jobs:
         continue-on-error: true  # without them, server pages keep the last lists read, each with its own date
         timeout-minutes: 50
         working-directory: mcp-score
-        run: python tool_list.py read data/registry.json data/tools.json --budget-minutes 40
+        run: |
+          pip install -q jsonschema==4.26.0  # checks each input schema against its own meta-schema, offline
+          python tool_list.py read data/registry.json data/tools.json --budget-minutes 40 --ledger ../ledger/history/latest.json.gz
       - name: Save remote tool lists
         if: always() && env.QUICK != 'true' && hashFiles('mcp-score/data/tools.json') != ''
         uses: actions/cache/save@v4

@@ -19,6 +19,7 @@ import claims as C
 import sources as SRC
 import outcomes as O
 import before_install as BI
+import tool_list as TL
 import report as RP
 
 SITE = "https://synthfide.com"
@@ -610,6 +611,8 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         tools = json.load(open(tools_path, encoding="utf-8")) if tools_path else None
     except (OSError, ValueError):
         tools = None
+    if isinstance(tools, dict) and isinstance(tools.get("servers"), dict) and history_dir:  # a cache older than the ledger shows nothing
+        tools = dict(tools, servers=TL.against_ledger(tools["servers"], H._read_gz(os.path.join(history_dir, "latest.json.gz"))))
     results = []
     for e in reg:
         n = e["server"]["name"]

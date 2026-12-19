@@ -53,7 +53,8 @@ def before(entry, sig, osv, day=None, tools=None):
     """Per package way to install (type:name@version), the values read for it: the OSV record count of that exact version
     and whether that npm version declares install scripts, each with the day it was read. osv is only the read made
     for this day (the caller leaves out an older one), so an old read never counts as today's. Per readable remote address
-    (remote:<hash of the address>), the fingerprint of its newest complete tool list and the day it was read."""
+    (remote:<hash of the address>), the fingerprint of the newest complete tool list the entry may show and the UTC time
+    it was read, and whether the address is shown, with the time that was decided (tool_list.ledger_record)."""
     out = {}
     for f in BI.facts(entry, sig, osv):
         v = f["via"]
@@ -72,11 +73,12 @@ def before(entry, sig, osv, day=None, tools=None):
         u = TL.readable(r, s.get("name"))
         if not u:
             continue
-        e, rec = db.get(TL.key_of(u)), {}
-        at = e.get("at") if isinstance(e, dict) else None
-        if isinstance(at, str) and (day is None or at <= day) and isinstance(e.get("fp"), str) and s.get("name") in (e.get("versions") or {}):
-            # the newest complete list, with the day it was read (a read that ran past midnight keeps its own day)
-            rec = {"tools": e["fp"], "tools_at": at}
+        rec = TL.ledger_record(db.get(TL.key_of(u)), s.get("name"))
+        if day is not None:  # nothing observed after the day being recorded (a read that ran past midnight keeps its time)
+            if str(rec.get("tools_at") or "")[:10] > day:
+                rec.pop("tools", None), rec.pop("tools_at", None)
+            if str(rec.get("shown_at") or "")[:10] > day:
+                rec.pop("shown", None), rec.pop("shown_at", None)
         out["remote:" + TL.key_of(u)] = rec
     return out
 
@@ -90,9 +92,10 @@ def carry(prev, cur):
             continue
         for via, b in cb.items():
             a = pb.get(via) or {}
-            if "tools" in a and "tools" in b and str(a.get("tools_at") or "") > str(b.get("tools_at") or ""):
-                b["tools"], b["tools_at"] = a["tools"], a["tools_at"]  # an older read (an old cache) never replaces a newer one
-            for k in ("osv", "scripts", "tools"):
+            for k in ("tools", "shown"):  # an older observation (an old cache) never replaces a newer one
+                if k in a and k in b and str(a.get(k + "_at") or "") > str(b.get(k + "_at") or ""):
+                    b[k], b[k + "_at"] = a[k], a[k + "_at"]
+            for k in ("osv", "scripts", "tools", "shown"):
                 if k in a and k not in b:
                     b[k], b[k + "_at"] = a[k], a.get(k + "_at")
     for c in cur.values():
