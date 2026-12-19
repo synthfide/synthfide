@@ -120,6 +120,19 @@ describe("score card tool", () => {
     expect(r.structuredContent.score).toBe(plain.structuredContent.score);
   });
 
+  it("puts one plain sentence first: in verdict, at the start of summary and of the text", async () => {
+    const { call } = await connect();
+    for (const lang of ["en", "zh"] as const) {
+      const r = await call("check_mcp", { target: "io.github.github/github-mcp-server", lang });
+      expect(r.structuredContent.verdict).toMatch(lang === "zh" ? /[\u4e00-\u9fff]/ : /^[A-Z]/);
+      expect(["go", "ok", "look"]).toContain(r.structuredContent.verdict_level);
+      expect(r.structuredContent.summary.startsWith(r.structuredContent.verdict + " ")).toBe(true);
+      expect(textOf(r).startsWith(r.structuredContent.verdict)).toBe(true);
+      const none = await call("check_mcp", { target: "zzzz-no-such-server-qqqq", lang });
+      expect(none.structuredContent.verdict_level).toBe("none");
+    }
+  });
+
   it("never claims more points available than 100 minus the score (58 + tips of 43)", async () => {
     const { call } = await connect();
     const r = await call("get_mcp_transparency_score", { server: "ai.nullary/nullary" });

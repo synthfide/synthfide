@@ -52,7 +52,7 @@ export function openapi(origin: string) {
     paths: {
       "/check": { get: { operationId: "checkMcpServer", summary: both("Check an MCP server before installing or connecting it", "安装或连接 MCP 服务器之前查一下"),
         parameters: [q("target", ["Whatever you have: Registry name, install command, npm or PyPI package, GitHub URL or remote URL.", "手里有什么就填什么：Registry 名称、安装命令、npm 或 PyPI 包名、GitHub 地址或远程地址。"], true), intent, lang],
-        responses: answers(["status, score, tier, what is missing, and a one-sentence summary for the user", "状态、分数、等级、缺少的项目，以及一句给用户的总结"]) } },
+        responses: answers(["status, score, tier, what is missing, and verdict: one plain sentence to pass on to the user as it is", "状态、分数、等级、缺少的项目，以及 verdict：一句可以原样转告用户的大白话结论"]) } },
       "/agent": { get: { operationId: "checkAgent", summary: both("Check an AI agent before connecting to it, sharing data with it or paying it", "和 AI 智能体连接、给它数据或付款之前查一下"),
         parameters: [q("agent", ["Its website, its Agent Card URL, or a synthfide: lookup code.", "它的网站、名片地址，或 synthfide: 查询码。"], true),
           q("action", ["What you are about to do.", "你接下来要做什么。"], false, { type: "string", enum: ["connect", "share_data", "pay"] }),

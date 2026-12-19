@@ -36,7 +36,7 @@
 
 ## For agents: check an MCP server before installing it
 - Call the check_mcp tool with whatever you have: Registry name, install command (npx/uvx/docker), npm or PyPI package, GitHub URL or remote URL
-- It returns one short JSON answer: status (scored, insufficient_evidence, unscored, ambiguous, not_found), score, tier, up to three missing checks and a one-sentence summary for the user
+- It returns one short JSON answer: status (scored, insufficient_evidence, unscored, ambiguous, not_found), score, tier, up to three missing checks, verdict (one plain sentence to pass on to the user as it is: can it be installed, and what is missing) and a summary that starts with that sentence
 - Every server in the official MCP Registry can be found, scored or not
 - Tell the user the score covers public, verifiable project information only; it is not a security audit
 
