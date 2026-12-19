@@ -164,7 +164,7 @@ jobs:
           echo "::add-mask::$key"
           [[ "$key" =~ ^[0-9a-f]{32}$ ]] || { echo "could not derive an IndexNow key"; exit 0; }
           printf '%s' "$key" > "_site/$key.txt"
-          echo "INDEXNOW_KEY=$key" >> "$GITHUB_ENV""
+          echo "INDEXNOW_KEY=$key" >> "$GITHUB_ENV"
       - name: Split into Workers
         if: steps.fresh.outputs.stale != 'true'
         run: |

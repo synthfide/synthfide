@@ -181,3 +181,34 @@ class IndexNow(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class KeyStep(unittest.TestCase):
+    """The workflow step that derives the key, run as written: it writes the file and the variable, or nothing."""
+
+    def run_step(self, token):
+        import subprocess
+        from test_deploy_pick import run_block
+        d = tempfile.mkdtemp()
+        os.mkdir(os.path.join(d, "_site"))
+        env_file = os.path.join(d, "env")
+        open(env_file, "w").close()
+        env = {"PATH": os.environ["PATH"], "GITHUB_ENV": env_file, "CLOUDFLARE_API_TOKEN": token}
+        p = subprocess.run(["bash", "-eo", "pipefail", "-c", run_block("IndexNow key file")], cwd=d, env=env,
+                           capture_output=True, text=True)
+        return p, d, open(env_file).read()
+
+    def test_writes_a_key_file_and_the_variable(self):
+        p, d, env = self.run_step("token-1")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertRegex(env, r"^INDEXNOW_KEY=[0-9a-f]{32}\n$")
+        key = env.strip().split("=", 1)[1]
+        self.assertEqual(open(os.path.join(d, "_site", key + ".txt")).read(), key)
+        self.assertIn("::add-mask::" + key, p.stdout)
+        self.assertEqual(self.run_step("token-1")[2], env)  # the same token, the same key
+        self.assertNotEqual(self.run_step("token-2")[2], env)
+
+    def test_without_a_token_nothing_is_written(self):
+        p, d, env = self.run_step("")
+        self.assertEqual(p.returncode, 0, p.stderr)
+        self.assertEqual((env, os.listdir(os.path.join(d, "_site"))), ("", []))
