@@ -114,14 +114,17 @@ describe("keeping and restoring", () => {
     expect(await mine(d, S, 1)).not.toBeNull();
   });
 
-  it("purge: a day's post counts, which name the account, go once the day is over", async () => {
+  it("purge: a day's post counts, which name the account, go at the first run of the next UTC day", async () => {
     const d = db();
     await write(d, ses(7), { rating: "good", version: 0 }, T0);
     const n = () => (d.raw.prepare("SELECT COUNT(*) AS n FROM review_budget").get() as any).n;
     expect(n()).toBeGreaterThan(0);
     await purge(d, T0);
     expect(n()).toBeGreaterThan(0); // today's limit still needs them
-    await purge(d, T0 + 2 * 86400_000);
+    const today = new Date(T0).toISOString().slice(0, 10), next = Date.parse(today + "T00:00:00Z") + 86400_000;
+    await purge(d, next - 1); // the same UTC day, its last millisecond
+    expect(n()).toBeGreaterThan(0);
+    await purge(d, next); // the first run of the next UTC day
     expect(n()).toBe(0);
   });
 });

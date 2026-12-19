@@ -153,10 +153,13 @@ describe("live checks", () => {
     const t0 = Date.parse("2026-12-18T00:00:00Z");
     const d0 = deps({ now: () => t0 });
     const ch = await gistChallenge(d0, "io.github.alice/x");
-    const gist = (login: string, content: string, type = "User"): Route => (u) => (u === "https://api.github.com/gists/0123456789abcdef0123" ? J({ owner: { login, id: 70, type }, files: { "a.txt": { content } } }) : undefined);
+    const gist = (login: string, content: string, type = "User", pub: unknown = true): Route => (u) => (u === "https://api.github.com/gists/0123456789abcdef0123" ? J({ owner: { login, id: 70, type }, ...(pub === "absent" ? {} : { public: pub }), files: { "a.txt": { content } } }) : undefined);
     const e = entry("io.github.alice/x");
     expect(await checkGist(deps({ now: () => t0 + 60_000, routes: [gist("alice", ch + "\n")] }), e, "0123456789abcdef0123")).toMatchObject({ ok: true, id: { owner_key: "github:70", repo_key: "server:io.github.alice/x" } });
     expect(await checkGist(deps({ now: () => t0 + 60_000, routes: [gist("mallory", ch)] }), e, "0123456789abcdef0123")).toMatchObject({ ok: false, why: "missing" });
+    // its link is published as the proof: a secret gist, or one whose visibility GitHub did not say, is refused
+    expect(await checkGist(deps({ now: () => t0 + 60_000, routes: [gist("alice", ch, "User", false)] }), e, "0123456789abcdef0123")).toMatchObject({ ok: false, why: "missing" });
+    expect(await checkGist(deps({ now: () => t0 + 60_000, routes: [gist("alice", ch, "User", "absent")] }), e, "0123456789abcdef0123")).toMatchObject({ ok: false, why: "missing" });
     expect(await checkGist(deps({ now: () => t0 + 2 * 3600_000, routes: [gist("alice", ch)] }), e, "0123456789abcdef0123")).toMatchObject({ ok: false, why: "missing" }); // expired
     const other = await gistChallenge(d0, "io.github.alice/y");
     expect(await checkGist(deps({ now: () => t0, routes: [gist("alice", other)] }), e, "0123456789abcdef0123")).toMatchObject({ ok: false, why: "missing" });
@@ -258,7 +261,7 @@ describe("one repository, one identity", () => {
   it("a gist binds the listed repository, refuses another owner's, and waits when GitHub does not answer", async () => {
     const t0 = Date.parse("2026-12-18T00:00:00Z"), e = entry("io.github.alice/x", "https://github.com/alice/x");
     const ch = (await gistChallenge(deps({ now: () => t0 }), e.name)).split(" ")[2];
-    const gist: Route = (u) => (u.startsWith("https://api.github.com/gists/") ? J({ owner: { login: "alice", id: 70, type: "User" }, files: { f: { content: `synthfide-claim ${e.name} ${ch}` } } }) : undefined);
+    const gist: Route = (u) => (u.startsWith("https://api.github.com/gists/") ? J({ owner: { login: "alice", id: 70, type: "User" }, public: true, files: { f: { content: `synthfide-claim ${e.name} ${ch}` } } }) : undefined);
     expect(await checkGist(deps({ now: () => t0, routes: [gist, repoApi("alice/x", 7, 70)] }), e, "0123456789abcdef0123")).toMatchObject({ ok: true, id: { repo_key: "repo:7", owner_key: "github:70" } });
     expect(await checkGist(deps({ now: () => t0, routes: [gist, repoApi("alice/x", 7, 99)] }), e, "0123456789abcdef0123")).toMatchObject({ ok: false, why: "ineligible" });
     expect(await checkGist(deps({ now: () => t0, routes: [gist, (u) => (u.includes("/repos/") ? J({}, 502) : undefined)] }), e, "0123456789abcdef0123")).toMatchObject({ ok: false, why: "unknown" });
