@@ -165,6 +165,16 @@ class Pages(unittest.TestCase):
             self.assertIn("需要密钥", self.pane(html, app), app)
         self.assertIn("在你的电脑上运行", self.pane(I.card_html(self.INST, BD.T, BD.escape), "claude"))
 
+    def test_synthfide_alone_has_its_own_text(self):
+        card = BD.server_page(server(install=None), "../../../../").split('id="install"')[1]
+        own = card.split('id="ai-self-zh-CN"')[1].split("</pre>")[0]
+        self.assertNotIn("另一个 MCP 服务器", own)  # only Synthfide
+        self.assertIn("&quot;synthfide&quot;", own)
+        picks = card.split('class="picks"')[1]
+        for app in ("claude", "qwen", "kimi", "cursor"):
+            self.assertIn("上面那段只装 Synthfide 的话", self.pane(picks, app), app)
+            self.assertNotIn("把上面那段话", self.pane(picks, app), app)
+
     def test_kimi_shows_the_address_it_asks_for(self):
         k = self.pane(I.card_html(self.REMOTE, BD.T, BD.escape), "kimi")
         self.assertIn("https://mcp.acme.com/mcp", k)
@@ -172,8 +182,10 @@ class Pages(unittest.TestCase):
 
     def test_text_says_what_it_asks_not_that_it_worked(self):
         html = I.card_html(self.REMOTE, BD.T, BD.escape)
-        for w in ("会直接装好", "这段话也会装上", "会打开，并请你确认", "adds it at once", "opens and asks you to confirm"):
-            self.assertNotIn(w, html, w)
+        keyed = I.install({"name": "com.acme/mcp", "remotes": [{"type": "streamable-http", "url": "https://acme.com/mcp", "headers": [{"name": "X-Key", "isRequired": True, "isSecret": True}]}]})
+        for h in (html, I.card_html(keyed, BD.T, BD.escape), I.card_html(self.INST, BD.T, BD.escape)):
+            for w in ("会直接装好", "这段话也会装上", "会打开，并请你确认", "它会向你要", "adds it at once", "opens and asks you to confirm", "which asks you for it"):
+                self.assertNotIn(w, h, w)
 
     def test_copy_buttons_hold_no_markup(self):
         html = I.card_html(self.REMOTE, BD.T, BD.escape)

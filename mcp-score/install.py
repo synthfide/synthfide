@@ -275,28 +275,32 @@ def _steps(*items):
     return "<ol>" + "".join(f"<li>{x}</li>" for x in items if x) + "</ol>"
 
 
-def _deep(app, href, T, esc, download):
+ABOVE = ("the text above", "上面那段话")
+ABOVE_SELF = ("the Synthfide-only text above", "上面那段只装 Synthfide 的话")
+
+
+def _deep(app, href, T, esc, download, ref=ABOVE):
     return (f'<p><a class="btn p" data-deep href="{esc(href)}">{T("Add to " + app, "装进 " + app)}</a></p>'
             f'<p class="muted">{T(f"The button asks {app} on this computer to open its add screen, where you confirm.", f"这个按钮会请这台电脑上的 {app} 打开添加页面，由你确认。")}</p>'
             f'<p class="nohint" hidden>{T(f"Nothing opened? {app} may not be on this computer yet: ", f"没有打开？这台电脑可能还没装 {app}：")}'
-            f'<a href="{download}" rel="noopener" target="_blank">{T("download " + app, "下载 " + app)} ↗</a>{T(". Or send the text above to your AI.", "。也可以把上面那段话发给你的 AI。")}</p>')
+            f'<a href="{download}" rel="noopener" target="_blank">{T("download " + app, "下载 " + app)} ↗</a>{T(f". Or send {ref[0]} to your AI.", f"。也可以把{ref[1]}发给你的 AI。")}</p>')
 
 
 APPS = [("cursor", "Cursor", "Cursor"), ("vscode", "VS Code", "VS Code"), ("claude", "Claude", "Claude"), ("chatgpt", "ChatGPT", "ChatGPT"),
         ("grok", "Grok", "Grok"), ("workbuddy", "WorkBuddy", "WorkBuddy"), ("qwen", "Qwen Code", "通义千问 Qwen Code"), ("kimi", "Kimi Code", "Kimi Code")]
 
 
-def _panes(L, keys, kind, T, esc, lang, own):
+def _panes(L, keys, kind, T, esc, lang, own, ref=ABOVE):
     """{app: html} for the apps that can take this server. own: Synthfide itself (no sign-in)."""
-    send = T("send the text above to it.", "把上面那段话发给它。")
+    send = T(f"send {ref[0]} to it.", f"把{ref[1]}发给它。")
     addr = L.get("connector")
     copy_addr = (lambda p: T("Copy the address:", "复制地址：") + _box(p, addr if lang else (addr, addr), T("Address", "地址"), T, esc, lang)) if addr else None
     keyline = ""
     if keys:
         ks = ", ".join(esc(k) for k in keys)
         keyline = f'<p class="muted">{T(f"You will need: {ks}. Cursor: fill it in after adding. VS Code asks for it and keeps it hidden.", f"需要准备：{ks}。Cursor 添加后再填写；VS Code 会弹框让你输入，并隐藏保存。")}</p>'
-    out = {"cursor": _deep("Cursor", L["cursor"], T, esc, "https://cursor.com/download") + keyline,
-           "vscode": _deep("VS Code", L["vscode"], T, esc, "https://code.visualstudio.com/download") + keyline}
+    out = {"cursor": _deep("Cursor", L["cursor"], T, esc, "https://cursor.com/download", ref) + keyline,
+           "vscode": _deep("VS Code", L["vscode"], T, esc, "https://code.visualstudio.com/download", ref) + keyline}
     if not addr:  # these apps take an address alone
         why = (T("This server runs on your computer, and these apps take a web address only. ", "这个服务器在你的电脑上运行，而这个应用只能添加网址。") if kind != "remote"
                else T("This server needs a key, and here it can be added only in an app that asks for it. ", "这个服务器需要密钥，这里只能在会向你要密钥的应用里添加。"))
@@ -330,7 +334,7 @@ def _panes(L, keys, kind, T, esc, lang, own):
     elif kind != "remote":
         out["claude"] = f'<p>{T("This server runs on your computer, so add it with Claude Code: ", "这个服务器在你的电脑上运行，要用 Claude Code 添加：")}{send}</p>'
     else:
-        out["claude"] = f'<p>{T("This server needs a key, so add it with Claude Code, which asks you for it: ", "这个服务器需要密钥，要用 Claude Code 添加，它会向你要：")}{send}</p>'
+        out["claude"] = f'<p>{T("This server needs a key, so add it with Claude Code. The text asks Claude Code to ask you for the key: ", "这个服务器需要密钥，要用 Claude Code 添加。这段话会请 Claude Code 向你要密钥：")}{send}</p>'
     qw = ""
     if L.get("qwen_code"):
         q = L["qwen_code"]
@@ -349,10 +353,10 @@ def card_html(inst, T, esc, is_self=False, title=None, own_url=None, name="", la
     if is_self:
         inst = SELF_INSTALL
     head = f'<div class="{cls}" id="{id_}" data-inst><h3>{title or T("Add it to your AI", "装进你的 AI")}</h3>'
-    pick = lambda L, keys, kind, own: (f'<div class="picks">' + "".join(f'<button type="button" class="pick" data-tab="{k}" aria-expanded="false">{T(e, z)}</button>' for k, e, z in APPS)
+    pick = lambda L, keys, kind, own, ref=ABOVE: (f'<div class="picks">' + "".join(f'<button type="button" class="pick" data-tab="{k}" aria-expanded="false">{T(e, z)}</button>' for k, e, z in APPS)
                                        + "</div>" + "".join(f'<div class="pane" data-pane="{k}"><p class="pt"><b>{T(e, z)}</b></p>{p}</div>'
-                                                             for (k, e, z), p in ((a, _panes(L, keys, kind, T, esc, lang, own)[a[0]]) for a in APPS)))
-    box = lambda p: _box("ai", p if lang is None else p[0 if lang == "en" else 1], T("Text for your AI", "发给 AI 的话"), T, esc, lang)
+                                                             for (k, e, z), p in ((a, _panes(L, keys, kind, T, esc, lang, own, ref)[a[0]]) for a in APPS)))
+    box = lambda p, id_="ai", label=("Text for your AI", "发给 AI 的话"): _box(id_, p if lang is None else p[0 if lang == "en" else 1], T(*label), T, esc, lang)
     if not inst:
         label = {"source": ("Open its source page", "打开它的源码页"), "website": ("Open its website", "打开它的官网"),
                  "listing": ("Open the directory page that lists it", "打开收录它的目录页"), "search": ("Search for its install instructions", "搜索它的安装说明")}
@@ -367,7 +371,8 @@ def card_html(inst, T, esc, is_self=False, title=None, own_url=None, name="", la
                 + f'<p class="or"><b>{T("Or install it by hand:", "或者自己手动装：")}</b> {T("this server needs a few settings of its own. Start here:", "这个服务器需要填几项它自己的设置。从这里开始：")} '
                 f'<a href="{esc(u)}" rel="nofollow noopener">{T(*label[kind])} ↗</a></p>'
                 + f'<p class="or"><b>{T("Add Synthfide to your app first, so your AI can check it:", "先把 Synthfide 装进你的应用，让你的 AI 能先查一查：")}</b></p>'
-                + pick(SELF_LINKS, [], "remote", True) + "</div>")
+                + box((agent_prompt(SELF_LINKS, [], True, is_self=True), agent_prompt(SELF_LINKS, [], False, is_self=True)), "ai-self", ("Synthfide only", "只装 Synthfide"))
+                + pick(SELF_LINKS, [], "remote", True, ABOVE_SELF) + "</div>")
     L, keys = inst["links"], inst["keys"]
     own = is_self
     p = (agent_prompt(L, keys, True, is_self=own), agent_prompt(L, keys, False, is_self=own))
