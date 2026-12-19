@@ -192,7 +192,7 @@ describe("verify end to end", () => {
     const p = await start(deps({ routes: [reg("io.github.alice/tool", "https://github.com/alice/tool")] }), "io.github.alice/tool", "https://mcp.example");
     expect(p.methods).toEqual(["github_login", "file", "gist"]);
     expect(p.steps[1].file).toEqual({ path: ".github/synthfide.json", content: '{"servers":["io.github.alice/tool"]}' });
-    expect(p.steps[2].command).toContain("gh gist create");
+    expect(p.steps[2].command).toContain("gh gist create --public");
     const q = await start(deps({ routes: [reg("com.example/x")] }), "com.example/x", "https://mcp.example");
     expect(q.methods).toEqual(["dns", "file"]);
     expect(q.steps[0].dns).toEqual({ name: "_synthfide.example.com", type: "TXT", value: "synthfide=com.example/x" });

@@ -113,6 +113,17 @@ describe("keeping and restoring", () => {
     expect(await purge(d, T0 + 181 * 86400_000)).toBe(1);
     expect(await mine(d, S, 1)).not.toBeNull();
   });
+
+  it("purge: a day's post counts, which name the account, go once the day is over", async () => {
+    const d = db();
+    await write(d, ses(7), { rating: "good", version: 0 }, T0);
+    const n = () => (d.raw.prepare("SELECT COUNT(*) AS n FROM review_budget").get() as any).n;
+    expect(n()).toBeGreaterThan(0);
+    await purge(d, T0);
+    expect(n()).toBeGreaterThan(0); // today's limit still needs them
+    await purge(d, T0 + 2 * 86400_000);
+    expect(n()).toBe(0);
+  });
 });
 
 describe("maintainers", () => {
