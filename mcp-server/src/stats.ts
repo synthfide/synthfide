@@ -52,17 +52,23 @@ export async function readerOk(env: Env, db: DB | undefined, header: string | nu
   const hash = await sha256(m[1]);
   const t = await db.prepare("SELECT used FROM stats_token WHERE id = 1 AND hash = ?1 AND owner = ?2").bind(hash, owner).first<{ used: string | null }>();
   if (!t) return false;
-  if (!t.used || Date.parse(t.used) < now - USED_EVERY_MS)
-    await db.prepare("UPDATE stats_token SET used = ?1 WHERE id = 1 AND hash = ?2").bind(new Date(now).toISOString(), hash).run().catch(() => undefined);
+  const since = new Date(now - USED_EVERY_MS).toISOString(); // in the statement itself, so reads at the same moment write once
+  if (!t.used || t.used < since)
+    await db.prepare("UPDATE stats_token SET used = ?1 WHERE id = 1 AND hash = ?2 AND owner = ?3 AND (used IS NULL OR used < ?4)")
+      .bind(new Date(now).toISOString(), hash, owner, since).run().catch(() => undefined);
   return true;
 }
-/** The numbers for token reads, kept a minute in this Worker instance: repeated reads do not repeat the queries. */
-let kept: { at: number; b: Board } | null = null;
-async function boardForReader(db: DB, now = Date.now()): Promise<Board> {
-  if (!kept || now - kept.at > BOARD_KEEP_MS || now < kept.at) kept = { at: now, b: await board(db, now) };
-  return kept.b;
+/** The numbers for token reads, kept a minute in this Worker instance for each database: repeated reads do not repeat
+ * the queries, and a read never gets another database's numbers. */
+let kept = new WeakMap<DB, { at: number; b: Board }>();
+export async function boardForReader(db: DB, now = Date.now(), make: (db: DB, now: number) => Promise<Board> = board): Promise<Board> {
+  const k = kept.get(db);
+  if (k && now - k.at <= BOARD_KEEP_MS && now >= k.at) return k.b;
+  const b = await make(db, now);
+  kept.set(db, { at: now, b });
+  return b;
 }
-export const forgetKept = () => { kept = null; };
+export const forgetKept = () => { kept = new WeakMap(); };
 
 // GitHub sign-in ends here (the callback is shared with claims and reviews, claimhttp.ts). Only the owner's id gets a session.
 onSignIn("stats", async (d, st, nonce, token, fail, env) => {

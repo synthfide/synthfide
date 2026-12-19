@@ -412,6 +412,25 @@ describe("private page", () => {
     expect(await readerOk(e, e.OUTCOMES, `Bearer ${t}`, at + USED_EVERY_MS + 1)).toBe(true);
     expect(used()).not.toBe("2026-12-19T06:00:00.000Z");
   });
+  it("reads at the same moment write the time once, and kept numbers never cross databases", async () => {
+    const { readerOk, boardForReader } = await import("../src/stats.js");
+    const e = env(), t = "sfro_" + "c".repeat(43), at = Date.parse("2026-12-19T06:00:00Z");
+    e.OUTCOMES.raw.prepare("INSERT INTO stats_token (id, hash, owner, created) VALUES (1, ?, ?, 'x')").run(createHash("sha256").update(t).digest("hex"), OWNER);
+    let writes = 0;
+    const prep = e.OUTCOMES.prepare;
+    e.OUTCOMES.prepare = (sql: string) => { const st = prep(sql); if (!/^UPDATE/.test(sql)) return st;
+      return { ...st, bind: (...v: unknown[]) => { const b = st.bind(...v); return { ...b, run: async () => { const r = await b.run(); writes += r.meta.changes; return r; } }; } } as never; };
+    expect(await Promise.all([1, 2, 3].map(() => readerOk(e, e.OUTCOMES, `Bearer ${t}`, at)))).toEqual([true, true, true]);
+    expect(writes).toBe(1);
+    const a = sqlite(), b = sqlite(), made: unknown[] = [];
+    const make = async (db: DB) => { made.push(db); return { today: db === a ? "A" : "B" } as never as Board; };
+    expect((await boardForReader(a, at, make)).today).toBe("A");
+    expect((await boardForReader(b, at + 1, make)).today).toBe("B");
+    expect((await boardForReader(a, at + 2, make)).today).toBe("A");
+    expect(made).toEqual([a, b]); // a's numbers were kept, and b got its own
+    expect((await boardForReader(a, at + 61_000, make)).today).toBe("A");
+    expect(made.length).toBe(3); // after a minute they are read again
+  });
   it("the page holds no key, needs no script to show the numbers and runs only its own copy-button script", async () => {
     vi.stubGlobal("fetch", noFetch);
     const e = env(), { cookie } = await signIn(e, OWNER);
