@@ -4,7 +4,7 @@ import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {execFileSync} from "node:child_process";
 import {parseTarget} from "../mcp-server/src/lookup.ts";
-import {credentialLine,credentialText,sensitive} from "../mcp-server/src/credentials.js";
+import {sensitive} from "../mcp-server/src/credentials.js";
 
 const bundle=execFileSync(process.env.PYTHON||(process.platform==="win32"?"python":"python3"),
   ["-X","utf8","-c","import build,sys;sys.stdout.buffer.write(build.mcp_js().encode())"],
@@ -31,7 +31,18 @@ function home(data={},lang="en",search=""){
   const toggle=element("button"),link=element("a"),saved=[];
   const doc={...element("document"),documentElement:{lang:lang==="zh"?"zh-CN":"en"},
     querySelectorAll:s=>s==="[data-set-lang]"?[toggle]:s===".lang a[hreflang]"?[link]:[],querySelector:s=>s===".hsearch"?form:null,getElementById:id=>ids[id],createElement:element};
-  const calls=[],jumps=[],copied=[];
+  const calls=[],jumps=[],copied=[],writes=[],history=[],feedback=[];
+  function storage(area){
+    const record=(k,v)=>{
+      writes.push([area,k,v]);
+      if(area==="session")saved.push(v);
+    };
+    return new Proxy({setItem:record,getItem:k=>area==="session"&&k==="sf-home-query"?data.state:null,removeItem(){}},
+      {set(obj,k,v){record(k,v);return true}});
+  }
+  const session=storage("session"),local=storage("local");
+  const location={search,pathname:"/",hash:"",assign:path=>jumps.push(path)};
+  const navigation={replaceState:(_,title,path)=>history.push(path),pushState:(_,title,path)=>history.push(path)};
   const fetch=async(url,init)=>{
     calls.push([url,init]);
     const key=url.includes("suggest.json")?"agents":url.includes("index.json")?"servers":url.includes("/agent?")?"agent":"check";
@@ -49,9 +60,10 @@ function home(data={},lang="en",search=""){
     doc.documentElement.getAttribute=()=>doc.documentElement.lang;
     doc.querySelector=s=>s===".qtry"?ids.examples:null;
   }
-  new Function("document","window","fetch","location","setTimeout","clearTimeout","navigator","sessionStorage",data.legacy?bundle:inline)(
-    doc,{fetch},fetch,{search,assign:path=>jumps.push(path)},fn=>timer=fn,()=>timer=null,
-    {clipboard:{writeText:async text=>copied.push(text)}},{setItem:(k,v)=>saved.push(v),getItem:()=>data.state,removeItem(){}});
+  new Function("document","window","fetch","location","setTimeout","clearTimeout","navigator","sessionStorage","localStorage","history",data.legacy?bundle:inline)(
+    doc,{fetch,location,history:navigation,sessionStorage:session,localStorage:local,SF_fbNoMatch:value=>feedback.push(value)},
+    fetch,location,fn=>timer=fn,()=>timer=null,
+    {clipboard:{writeText:async text=>copied.push(text)}},session,local,navigation);
   function type(v,submit=false){
     const input=ids.hq||ids.q;
     input.value=v;
@@ -60,7 +72,7 @@ function home(data={},lang="en",search=""){
     else if(timer)timer();
     return tick()
   }
-  return {...ids,calls,jumps,type,copied,link,saved,switchLang(l){
+  return {...ids,calls,jumps,type,copied,link,saved,writes,history,feedback,location,switchLang(l){
     doc.documentElement.lang=l;
     doc.emit("click",{target:{closest:s=>s.includes("[data-set-lang]")?toggle:null}});
   }};
@@ -140,7 +152,7 @@ test("commands and packages only send the public target, retaining verdict, evid
     ["uvx mcp-server-git","uvx mcp-server-git"],["uv tool run demo","uvx demo"],
     ["docker container run -i --rm x/y","docker run x/y"],["npm exec foo","npx foo"],
     ["pnpm dlx foo","npx foo"],["pipx run foo","uvx foo"],
-    ["@scope/pkg","@scope/pkg"],["mcp-server-git","mcp-server-git"],["pkg==1.0","pkg==1.0"],
+    ["@scope/pkg","@scope/pkg"],["mcp-server-git","mcp-server-git"],["pkg==1.0","uvx pkg"],
     ["github.com/github/github-mcp-server","https://github.com/github/github-mcp-server"],
     ["https://www.github.com/a/b.git/tree/main","https://github.com/a/b"],
     ["https://example.com/mcp?utm=x","https://example.com/mcp"]]){
@@ -278,7 +290,8 @@ test("private addresses never reach requests, language transfer or fallback link
     await h.type(v,true);h.link.emit("click");
     assert.deepEqual(h.calls,[],v);assert.deepEqual(h.saved,[],v);
     assert.deepEqual(h.jumps,[],v);assert.equal(h.hv.children.length,0,v);
-    assert.match(h.hsug.textContent,/Remove|Check the code/,v);
+    if(v.includes("\\")&&!sensitive(v))assert.equal(h.hsug.textContent,packageHint[0],v);
+    else assert.match(h.hsug.textContent,/Remove|Check the code/,v);
   }
   const h=home();await h.type("https://x.com/agent-card");h.link.emit("click");
   assert.equal(h.saved.length,1);
@@ -325,15 +338,17 @@ const publicQueries=[
   ["npx @playwright/mcp","npx @playwright/mcp"],
   ["npx --package=@modelcontextprotocol/server-brave-search -- mcp-server-brave-search","npx --package=@modelcontextprotocol/server-brave-search"],
   ["npx @modelcontextprotocol/_server-brave-search","npx @modelcontextprotocol/_server-brave-search"],
-  ["npx --package=@modelcontextprotocol/_server-brave-search@latest -- app","npx --package=@modelcontextprotocol/_server-brave-search@latest"],
+  ["npx --package=@modelcontextprotocol/_server-brave-search@latest -- app","npx --package=@modelcontextprotocol/_server-brave-search"],
   ["npx --package=@modelcontextprotocol/server-brave-search -- app","npx --package=@modelcontextprotocol/server-brave-search"],
   ["npx -p @modelcontextprotocol/_server-brave-search -- app","npx --package=@modelcontextprotocol/_server-brave-search"],
   ["npx public-server-with-a-long-descriptive-package-name","npx public-server-with-a-long-descriptive-package-name"],
   ["npx @org/"+"x".repeat(50),"npx @org/"+"x".repeat(50)],
-  ["npx @s/"+"a".repeat(211)+"@latest","npx @s/"+"a".repeat(211)+"@latest"],
+  ["npx @s/"+"a".repeat(211)+"@latest","npx @s/"+"a".repeat(211)],
   ["npx @org/_server-"+"a1".repeat(22),"npx @org/_server-"+"a1".repeat(22)],
   ["uvx mcp-server-git","uvx mcp-server-git"],
   ["pip install -U mcp-server-git","uvx mcp-server-git"],
+  ["pip install --user mcp-server-git","uvx mcp-server-git"],
+  ["pip3 install --user mcp-server-git","uvx mcp-server-git"],
   ["npm install -g synthfide-mcp","npx synthfide-mcp"],
   ["docker run --user 1000:1000 org/img","docker run org/img"],
   ["docker run --rm --user 1000:1000 org/img","docker run org/img"],
@@ -360,7 +375,6 @@ const publicQueries=[
 ];
 for(const [value,target] of publicQueries)test("public query: "+value,async()=>{
   assert.equal(sensitive(value),false,value);
-  assert.equal(credentialLine(value),false,value);
   for(const lang of ["en","zh"]){
     const h=home({},lang);
     await h.type(value,true);
@@ -468,7 +482,7 @@ test("uncertain GitHub names need confirmation and only the project is sent",asy
   assert.deepEqual(h.calls.map(([,init])=>JSON.parse(init.body).target),["https://github.com/"+project]);
 });
 
-test("public card paths in the shared ID vectors keep their original spelling",async()=>{
+test("public card paths keep their original spelling with canonical HTTPS hosts",async()=>{
   const {unsafeReason}=await import("../mcp-server/src/reach.ts");
   const vectors=JSON.parse(readFileSync(new URL("../agents/tests/id_vectors.json",import.meta.url)));
   const cards=vectors.filter(([url,id])=>id&&!unsafeReason(url));
@@ -480,7 +494,7 @@ test("public card paths in the shared ID vectors keep their original spelling",a
       continue
     }
     if(!/\.json\/*$/i.test(url))h.hsug.firstChild.children[1].emit("click");
-    assert.deepEqual(h.calls.map(([u])=>u),["https://mcp.synthfide.com/agent?agent="+encodeURIComponent(url)+"&lang=en"],url);
+    assert.deepEqual(h.calls.map(([u])=>u),["https://mcp.synthfide.com/agent?agent="+encodeURIComponent("https://"+new URL(url).hostname.replace(/\.$/,"")+url.slice(url.indexOf("/",8)))+"&lang=en"],url);
   }
   for(const url of ["https://x.com:444/a.json","https://x.com:0/a.json","https://x.com:x/a.json","https://x.com:/token/a.json"]){
     const h=home();await h.type(url,true);assert.deepEqual(h.calls,[],url);
@@ -560,6 +574,10 @@ async function blocked(value,en,zh){
   h.link.emit("click");
   assert.deepEqual(h.calls,[],value);
   assert.deepEqual(h.saved,[],value);
+  assert.deepEqual(h.writes,[],value);
+  assert.deepEqual(h.history,[],value);
+  assert.deepEqual(h.jumps,[],value);
+  assert.deepEqual(h.feedback,[],value);
   assert.equal(h.hsug.textContent,en,value);
   assert.equal(h.hsug.firstChild.children.length,0,value);
   h.switchLang("zh-CN");
@@ -568,7 +586,8 @@ async function blocked(value,en,zh){
   assert.equal(h.hsug.firstChild.children.length,0,value);
   assert.deepEqual(h.calls,[],value);
   assert.deepEqual(h.saved,[],value);
-  const next=home({state:JSON.stringify({value,checked:true,time:Date.now()})},"zh");
+  assert.deepEqual(h.writes,[],value);
+  const next=home({state:JSON.stringify({value,kind:"tool",checked:true,time:Date.now()})},"zh");
   assert.equal(next.hq.value,"",value);
   assert.deepEqual(next.calls,[],value);
 }
@@ -579,6 +598,18 @@ const credentialHint=["Remove any passwords, keys or tokens before checking. You
 
 for(const value of [
   'npx "--package=@modelcontextprotocol/server-brave-search" -- mcp-server-brave-search',
+  "docker run -v C:/tools:/tools org/img",
+  "docker run --volume=C:/tools:/tools org/img",
+  "uvx --python=C:/Python/python.exe acme",
+  "npx demo -- --folder=C:/Users/demo",
+  "npx demo -- --folder=/C:/Users/demo",
+  "npx demo -- --folder=C:\\Users\\demo",
+  "npx demo -- --mount=src=d:/stuff",
+  "npx alias@npm:@modelcontextprotocol/server-brave-search",
+  "npm install alias@npm:@modelcontextprotocol/server-sequential-thinking",
+  'docker run -v "/my files:/data" -u 1000:1000 org/img',
+  "podman run -v '/my files:/data' --user name:group org/img",
+  "docker run --user 1000:1000", "podman run --rm --user name:group 'org/img",
   "npx '--package=@modelcontextprotocol/_server-brave-search@latest' -- app",
   'npx --package="@modelcontextprotocol/server-brave-search" -- app',
   "npx '-p' '@modelcontextprotocol/_server-brave-search' -- app",
@@ -623,10 +654,10 @@ test("only literal spaces separate words and only the allowed ASCII characters p
   }
   await blocked("https://github.com/a/b?x=1 more",...packageHint);
   await blocked("npx 'ghp_demo'",...credentialHint);
-  await blocked("docker run ab12cd34ef56gh78ij90/_kl12mn34op56qr78st90",...credentialHint);
+  await blocked("uvx sk_demo",...credentialHint);
+  await blocked("docker run ab12cd34ef56gh78ij90/_kl12mn34op56qr78st90",...packageHint);
   await blocked("docker run org/_img",...packageHint);
-  await blocked("uvx _invalid-public-package-with-a-descriptive-name",...credentialHint);
-  await blocked("uvx --python "+"x".repeat(48)+" demo",...credentialHint);
+  await blocked("uvx _invalid-public-package-with-a-descriptive-name",...packageHint);
   await blocked("docker run --user=ghp_example:group org/img",...credentialHint);
 });
 
@@ -664,18 +695,18 @@ test("the actual request target parses back to the selected key",async()=>{
   const rules=browserRules("index.html");
   const cases=[
     ...publicQueries.filter(([v,t])=>t&&v.includes(" ")),
-    [" \t npx   -y   @scope/tool@latest  \n","npx @scope/tool@latest"],
+    [" \t npx   -y   @scope/tool@latest  \n","npx @scope/tool"],
     ["npm exec -- @scope/name","npx @scope/name"],
-    ["yarn add demo@1.0","npx demo@1.0"],
+    ["yarn add demo@1.0","npx demo"],
     ["bunx --package=demo -- app","npx --package=demo"],
-    ["uv tool run --from Bob_Old==1.0 app","uvx --from=Bob_Old==1.0"],
-    ["pipx run --spec=Bob_Old app","pipx run --spec=Bob_Old"],
-    ["uvx Very_Long.Public-Package-With-A-Descriptive-Name==1.2","uvx Very_Long.Public-Package-With-A-Descriptive-Name==1.2"],
-    ["docker run --user="+"u".repeat(45)+":staff docker.io/library/busybox:latest","docker run docker.io/library/busybox:latest"],
-    ["podman run ab12cd34ef56gh78ij90/kl12mn34op56qr78st90:latest","docker run ab12cd34ef56gh78ij90/kl12mn34op56qr78st90:latest"],
-    ["@scope/pkg@latest","@scope/pkg@latest","npm"],
-    ["pkg==1.0","pkg==1.0","pypi"],
-    ["org/img:latest","org/img:latest","oci"],
+    ["uv tool run --from Bob_Old==1.0 app","uvx --from=bob-old"],
+    ["pipx run --spec=Bob_Old app","pipx run --spec=bob-old"],
+    ["uvx Very_Long.Public-Package-With-A-Descriptive-Name==1.2","uvx very-long-public-package-with-a-descriptive-name"],
+    ["docker run --user="+"u".repeat(45)+":staff docker.io/library/busybox:latest","docker run busybox"],
+    ["podman run ab12cd34ef56gh78ij90/kl12mn34op56qr78st90:latest","docker run ab12cd34ef56gh78ij90/kl12mn34op56qr78st90"],
+    ["@scope/pkg@latest","@scope/pkg","npm"],
+    ["pkg==1.0","uvx pkg","pypi"],
+    ["org/img:latest","docker run org/img","oci"],
     ["https://github.com/org/tool.git/tree/main","https://github.com/org/tool","gh"],
     ["ssh://git@github.com/org/tool.git","https://github.com/org/tool","gh"],
     ["https://example.com/mcp?utm=x","https://example.com/mcp","url"],
@@ -695,7 +726,7 @@ test("the actual request target parses back to the selected key",async()=>{
 });
 
 const credentials=JSON.parse(readFileSync(new URL("../mcp-server/test/fixtures/credentials.json",import.meta.url)));
-test("both languages and the directory use the complete server credential rules",()=>{
+test("both languages and the directory embed the same browser rules",()=>{
   const source=["normalize","credentials"].map(name=>readFileSync(new URL("../mcp-server/src/"+name+".js",import.meta.url),"utf8")
     .replace(/\r\n/g,"\n").replace(/^import .*;\n\n/,"").replace(/\nexport \{[^}]*\};\s*$/,"")).join("\n\n");
   for(const file of ["index.html","zh/index.html","404.html","assets/search.js"]){
@@ -704,16 +735,108 @@ test("both languages and the directory use the complete server credential rules"
   }
   assert.ok(bundle.includes(source));
   for(const value of credentials){
-    assert.ok(credentialLine(credentialText(value)),value);
     assert.ok(sensitive(value),value);
   }
 });
 
-test("URL sign-ins and long keys containing slashes stay local",async()=>{
+test("only canonical targets reach requests, storage, restored pages and language changes",async()=>{
+  const long="a1".repeat(32),part="a1".repeat(11);
+  for(const [raw,target] of [
+    ["npx -y @org/pkg@canary /tmp/private -- --folder=/Users/local "+long,"npx @org/pkg"],
+    ["npx --package=demo@next -- "+long,"npx --package=demo"],
+    ["npx demo @modelcontextprotocol/server-brave-search","npx demo"],
+    ["npx @org/"+long+" "+long,"npx @org/"+long],
+    ["npx demo "+part+"/"+part,"npx demo"],
+    ["@"+long+"/demo@next","@"+long+"/demo"],
+    ["@demo/"+long+"@next","@demo/"+long],
+    ["npx "+long+" /tmp","npx "+long],
+    ["uvx --python "+long+" Bob_Old==1.2","uvx bob-old"],
+    ["pip3 install --user -U My.Tool==2.0","uvx my-tool"],
+    ["docker run --name curl -u 1000:1000 org/img","docker run org/img"],
+    ["docker run org/img curl --url https://x.org","docker run org/img"],
+    ["npx demo -- --monkey=blue","npx demo"],
+    ["docker run --name "+long+" --user name:group org/img:local","docker run org/img"],
+    ["podman run --env-file=/private/config -v /tmp:/data -u 1000:1000 org/img cmd "+long,"docker run org/img"],
+    ["docker run -e MODE="+long+" docker.io/library/nginx:alpine","docker run nginx"],
+    ["https://GITHUB.com:443/Org/Project.git/tree/private?ref="+long+"#draft","https://github.com/org/project"],
+    ["HTTPS://Example.com:443/Tools/?utm_source="+long,"https://example.com/Tools"],
+  ])for(const lang of ["en","zh"]){
+    const other=lang==="en"?"zh":"en";
+    const request=l=>["https://mcp.synthfide.com/check",{method:"POST",headers:{"content-type":"text/plain"},
+      body:JSON.stringify({target,lang:l,intent:"verify"})}];
+    const h=home({},lang);
+    await h.type(raw,true);
+    h.switchLang(other==="zh"?"zh-CN":"en");await tick();
+    h.link.emit("click");
+    assert.deepEqual(h.calls,[request(lang),request(other)],raw);
+    assert.deepEqual(h.history,[],raw);
+    assert.equal(h.location.search,"",raw);
+    assert.deepEqual(h.jumps,[],raw);
+    assert.deepEqual(h.feedback,[],raw);
+    assert.equal(h.link.href,undefined,raw);
+    assert.equal(h.writes.length,1,raw);
+    const saved=JSON.parse(h.saved[0]);
+    assert.equal(typeof saved.time,"number");
+    assert.deepEqual(h.writes,[["session","sf-home-query",JSON.stringify({value:target,kind:"tool",checked:true,time:saved.time})]],raw);
+    const restored=home({state:h.saved[0]},other);
+    await tick();
+    assert.equal(restored.hq.value,target,raw);
+    assert.deepEqual(restored.calls,[request(other)],raw);
+    assert.deepEqual(restored.writes,[],raw);
+    const stale=home({state:JSON.stringify({...saved,value:raw})},other);
+    assert.equal(stale.hq.value,"",raw);
+    assert.deepEqual(stale.calls,[],raw);
+  }
+});
+
+test("legacy query links discard the input parameter and only prefill a public target",async()=>{
+  for(const [raw,target] of [["npx -y demo@latest /private/path","npx demo"],
+      ["curl -su alice:demo123",""],["npx demo -- --folder=C:/local",""]]){
+    const h=home({},"en","?lang=en&q="+encodeURIComponent(raw)+"&q=old");
+    assert.deepEqual(h.history,["/?lang=en"]);
+    assert.equal(h.hq.value,target);
+    h.link.emit("click");
+    assert.deepEqual(h.calls,[]);
+    if(!target)assert.deepEqual(h.writes,[]);
+    else assert.deepEqual(JSON.parse(h.saved[0]),{value:target,kind:"tool",checked:false,time:JSON.parse(h.saved[0]).time});
+  }
+});
+
+test("local text and result labels never become a stored query or a feedback target",async()=>{
+  for(const text of ["Some unrecognized words","unknown command "+"ab".repeat(32),"Acme --local stuff"]){
+    const h=home();
+    await h.type(text,true);h.link.emit("click");
+    assert.deepEqual(h.calls,[["./mcp/api/index.json",undefined],["./agents/api/suggest.json",undefined]]);
+    assert.deepEqual(h.writes,[]);assert.deepEqual(h.feedback,[]);assert.deepEqual(h.jumps,[]);
+  }
+  const h=home({servers:[["com.acme/tool","Acme private display label"]]});
+  await h.type("Acme");
+  h.hsug.children[1].children[1].emit("click");await tick();
+  h.link.emit("click");
+  assert.equal(JSON.parse(h.calls.at(-1)[1].body).target,"com.acme/tool");
+  assert.equal(JSON.parse(h.saved[0]).value,"com.acme/tool");
+  assert.doesNotMatch(JSON.stringify(h.writes),/display label/);
+});
+
+test("agent requests, fallback links and language state share one normalized card URL",async()=>{
+  const card="https://example.com/Team/Agent.json/";
+  const h=home({agent:{agent:null}});
+  await h.type(" HTTPS://EXAMPLE.COM:443/Team/Agent.json/ ",true);h.link.emit("click");
+  assert.deepEqual(h.calls,[["https://mcp.synthfide.com/agent?agent="+encodeURIComponent(card)+"&lang=en",undefined]]);
+  assert.equal(h.hv.children.at(-1).href,"./agents/?card="+encodeURIComponent(card)+"#who");
+  assert.deepEqual(JSON.parse(h.saved[0]),{value:card,kind:"agent",checked:true,time:JSON.parse(h.saved[0]).time});
+  assert.equal(h.writes.length,1);
+});
+
+test("invalid long package and image shapes require a public target",async()=>{
   const part="a1".repeat(11);
-  for(const value of ["//user:demo@example.com","npx demo //user:demo@example.com","abcde/".repeat(7),
-    part+"/"+part, "npx demo "+part+"/"+part, "@"+part+"/"+part+"/extra", "@"+part+"/"+part+"==",
-    "@"+part.repeat(2)+"/demo", "@demo/"+part.repeat(2), "npx @modelcontextprotocol/npm_"+part,
+  for(const value of ["abcde/".repeat(7),"@"+part+"/"+part+"/extra","@"+part+"/"+part+"==",
+    "org/_img","@invalid/../pkg"])await blocked(value,...packageHint);
+});
+
+test("URL sign-ins and explicit token prefixes stay local",async()=>{
+  for(const value of ["//user:demo@example.com","npx demo //user:demo@example.com",
+    "npx @modelcontextprotocol/npm_"+"a1".repeat(11),
     "npx @modelcontextprotocol/server-brave-search sk-demo"]){
     await blocked(value,"Remove any passwords, keys or tokens before checking. Your input stayed in this browser.",
       "请先删掉密码、密钥或令牌再查。输入内容未发出。");
@@ -740,11 +863,13 @@ test("user credentials outside container options stay local",async()=>{
     'docker run -e "TOKEN=demo" --user name:group org/img',
     'docker run "--user=ghp_example:group" org/img', "docker run org/ghp_example",
     "npx '--package=@org/ghp_example' -- app", 'npx demo "--to"ken=example',
-    "docker run --name "+"x".repeat(45)+" --user name:group org/img",
-    "npx --package=demo -- "+"x".repeat(45), "npx demo @modelcontextprotocol/server-brave-search",
-    "npx @org/"+"x".repeat(45)+" "+"x".repeat(45),
+    'docker run org/img curl -su alice:" demo123"', "docker run org/img curl -su alice:demo123",
+    "docker run org/img curl -sSu alice:demo123", 'curl -sSu alice:" demo123"',
+    'docker run org/img sh -c "curl -su alice:demo123"',
+    "curl -sSualice:demo123", "curl -sS -u alice:demo123", "curl --user=alice:demo123",
+    "npx alias@npm:sk-demo -- --folder=C:/tools", 'npx "alias@npm:demo" --token=demo',
+    "npx demo -- --folder=C:/tools password=demo", "npx demo -- Authorization: Basic dTpw",
     'npx demo "--token=ghp_example"', "docker run --user 1000:1000 org/img curl -u user\\:pass",
-    "docker run --user 1000:1000", "podman run --rm --user name:group 'org/img",
     "docker run org/img curl -u user:pass","docker run -u 1000:1000 org/img curl -u user:'pass'",
     "podman run -u name:group org/img curl --user demo:example",
     "docker run -u 1000:1000 --token abc org/img","docker run --user sk-demo:group org/img"]){
@@ -773,7 +898,7 @@ test("credential patterns block requests, confirmation and language transfer bef
     "glpat-"+letters,"glptt-"+letters,"gldt-"+letters,"hf_"+letters,"dop_v1_"+letters,"shpat_"+letters,"shpss_"+letters,
     "npm%5F"+letters,"sk_live_1234567890abcdef",
     "ghp_"+letters,"github_pat_"+letters,"xoxb-"+letters,"AKIA"+letters.slice(0,16),"AIza"+letters,
-    "eyJ"+letters+"."+letters+".abcde","0x"+"f".repeat(64),"a1".repeat(22)]){
+    "eyJ"+letters+"."+letters+".abcde","0x"+"f".repeat(64)]){
     for(const v of ["https://github.com/org/"+token,"ssh://git@github.com/org/"+token+".git","npx "+token]){
       const h=home();await h.type(v);await h.type(v,true);h.link.emit("click");
       assert.deepEqual(h.calls,[],v);

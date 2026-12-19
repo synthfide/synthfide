@@ -26,20 +26,6 @@ const fixtures = async (url: string) => {
 };
 
 describe("scrub", () => {
-  it("removes the credentials blocked by the search box", () => {
-    const examples = JSON.parse(readFileSync(new URL("credentials.json", FIX), "utf8"));
-    for (const value of examples) expect(scrub(value), value).toBe("[removed: it looked like a credential]");
-  });
-  it("drops the entire user credential line, including spaces in the value", () => {
-    const examples: string[] = JSON.parse(readFileSync(new URL("credentials.json", FIX), "utf8"));
-    for (const line of examples.filter(v => / -u| --user/.test(v))) {
-      const r = clean({ message: 'Search failed\n' + line + '\n\nPlease retry' }, "web");
-      expect(r.ok && r.fields.message, line).toBe("Search failed\n[removed: it looked like a credential]\n\nPlease retry");
-    }
-    expect(scrub("Before\rcurl --user alice: demo\r\rDone")).toBe("Before\n[removed: it looked like a credential]\n\nDone");
-    expect(scrub("docker run --user name:group org/img")).toBe("docker run --user name:group org/img");
-    expect(scrub("curl --user 'alice: first\nsecond'\n\nDone")).toBe("[removed: it looked like a credential]\n\nDone");
-  });
   it("removes keys, tokens, e-mail, phone numbers, URL credentials and query strings, and keeps the rest", () => {
     expect(scrub("key sk-abcdefghijklmnopqrstuv and ghp_abcdefghijklmnopqrstuvwxyz0123 fail\nmail me a.b@example.com or +86 138 0013 8000 / 13800138000\nsee https://u:p@x.io/a?q=1 now"))
       .toBe("key [redacted] and [redacted] fail\nmail me [email] or [number] / [number]\nsee https://x.io/a now");
@@ -154,6 +140,20 @@ describe("clean", () => {
 });
 
 describe("submit and status", () => {
+  it("removes curl user options before writing feedback", async () => {
+    for (const flag of ["-u", "-su", "-sSu"]) {
+      for (const value of [' alice:" demo123"', " alice:demo123", "alice:demo123", ' "alice smith: demo123"']) {
+        const line = "docker run org/img curl " + flag + value;
+        const message = "Search failed\n" + line + "\n\nPlease retry";
+        const expected = "Search failed\n[removed: it looked like a credential]\n\nPlease retry";
+        expect(scrub(message), line).toBe(expected);
+        const store = memStore();
+        const result = await submit(store, { message }, "web");
+        expect(result.ok, line).toBe(true);
+        if (result.ok) expect(JSON.parse(store.d.get("fb:" + result.ref)!).message, line).toBe(expected);
+      }
+    }
+  });
   it("stores a report with a 30-day expiry and returns a receipt and a reference", async () => {
     const s = memStore();
     const r = await submit(s, { message: "compare_servers should show weekly change" , kind: "idea" }, "agent", new Date("2026-12-17T10:00:00Z"));

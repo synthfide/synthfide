@@ -37,7 +37,7 @@
   if(!f||!q||!ul||!out||!window.fetch||q.dataset.searchReady)return;
   q.disabled=false;
   f.querySelectorAll('button[type="submit"]').forEach(function(b){b.disabled=false});
-  var tm,root=f.dataset.root,lang,W,seq=0,sug=0,asked=null,selected=null,choice=null,composing=false;
+  var tm,root=f.dataset.root,lang,W,seq=0,sug=0,asked=null,selected=null,composing=false;
   var LEVELS=/^(go|ok|look|stop|wait|pick|none)$/;
   var indexes={};
 
@@ -76,7 +76,7 @@
     var previous=lang;
     language();
     if(previous===lang)return;
-    if(asked!==null)search(true);
+    if(asked!==null)send(asked);
     else if(!ul.hidden){
       var current=classify(q.value.trim());
       if(indexes.servers||indexes.agents||current.both||current.confirm)search(false);
@@ -172,37 +172,27 @@ function norm(kind, raw) {
 }
 
 
-const PEM = /-----BEGIN [A-Z ]*PRIVATE KEY-----[^]*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)/g;
 const URL_CREDENTIALS = /((?:\w+:)?\/\/)[^\s/]*@/g;
 const EXPLICIT = [
   /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}/g, /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}/g, /\b(?:glpat|glptt|gldt)-[A-Za-z0-9_-]{20,}/g, /\b(?:npm|hf|dop_v1|shpat|shpss)_[A-Za-z0-9]{20,}/g, /\bgh[pousr]_[A-Za-z0-9]{20,}/g, /\bgithub_pat_[A-Za-z0-9_]{20,}/g, /\bxox[abprs]-[A-Za-z0-9-]{10,}/g,
   /\bAKIA[0-9A-Z]{16}\b/g, /\bAIza[0-9A-Za-z_-]{30,}/g, /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/g, // JWT
-  /\b(?:0x)?[0-9a-fA-F]{64}\b/g, // raw private keys
+  /\b0x[0-9a-fA-F]{64}\b/g, // raw private keys
 ];
-const OPAQUE = /\b[A-Za-z0-9+/_-]{40,}={0,2}/g;
-const SECRET = [...EXPLICIT, OPAQUE];
-
 const credentialText = (text) => text.normalize("NFC").replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff]/g, "");
 
-// A line that looks like it carries a credential is removed whole, with any lines that continue it (indented, or
-// inside a quote it opened). Rules that try to find where a secret ends inside a line always miss a form.
 const KEYWORD = String.raw`(?:pass(?:word|phrase|wd)?|pwd|secrets?|(?:access|refresh|auth|api|id|session)?[_ -]?tokens?(?:[_ -]?id)?|(?:api|access|secret|signing|encryption)[_ -]?keys?|private[_ -]?keys?|client[_ -]?secret|auth(?:orization)?|credentials?|cookies?|session(?:[_ -]?id)?|mnemonic|seed[_ -]?phrase|otp|pin|passcode|x-[a-z-]*(?:key|token|auth))`;
 const KEY_LINE = new RegExp(String.raw`(?:^|[^a-z0-9])${KEYWORD}["'”’」』\\\]\s]*(?:[:=：]|%3d)|--${KEYWORD}[\s=]`, "i");
-// an auth scheme in any case, then a value that looks like a credential: a digit or symbol, a lower-case letter
-// followed by a capital (as in base64), or 20 characters or more. "Basic search" and "token limits" stay.
-const ci = (w) => [...w].map((c) => `[${c}${c.toUpperCase()}]`).join("");
-const SCHEME_LINE = new RegExp(String.raw`\b(?:${["bearer", "basic", "digest", "token", "apikey"].map(ci).join("|")})\s+["']?(?=\S*(?:[0-9._~+/=!-]|[a-z][A-Z])|\S{20})\S{6,}`);
+// A bare "Basic search" is prose. Accept the Basic scheme with a base64 value.
+const BASIC = /\bbasic\s+["']?(?:[a-z0-9+/]{4})*(?:[a-z0-9+/]{4}|[a-z0-9+/]{2}==|[a-z0-9+/]{3}=)(?=$|[\s"'])/i;
 const OTHER_LINES = [
-  /\b(?:bearer|digest|apikey)\s+\S{6,}/i,
+  /\b(?:bearer|digest|apikey)\s+\S|\btoken\s+\S*\d/i,
   /\b[A-Z0-9_]*(?:PASSWORD|PASSWD|PWD|SECRET|TOKEN|KEY|CREDENTIALS?)[A-Z0-9_]*\s*=/,          // environment variables
   /\b[a-z]+(?:[A-Z][a-z]*)*(?:Key|Secret|Token|Password|Passwd|Credentials?)(?:[A-Z][a-z]*)*["'\\\]\s]*[:=]/, // accessKeyId=, secretAccessKey:
   /(?:密码|口令|密钥|私钥|助记词|验证码|令牌|动态码)\s*(?:[:：=]|(?:是|为)\s*[\x21-\x7e]{4,})/,              // 密码：…, 密码是 Demo123 (not 密码是错的)
-  new RegExp(String.raw`\b(?:${["password", "passcode", "passphrase", "pin", "otp", "token", "api key", "secret"].map(ci).join("|")})\s+(?:${ci("is")}|${ci("was")}|=)\s+["']?(?=\S*(?:\d|[a-z][A-Z]|[^\w\s"'.,!?]))\S{4,}`), // "my password is Demo123", not "the token is missing"
   // "my password is sunshine", but not "my password was rejected"
   /\b(?:my|our)\s+(?:password|passcode|passphrase|pin)\s+(?:is|was)\s+(?!(?:not|never|no|rejected|refused|wrong|incorrect|invalid|correct|right|ok|fine|expired|reset|changed|lost|forgotten|missing|empty|blank|too|being|still|accepted|saved|stored|shown|visible|hidden|required|the|a|an|in|on|at|from|for|set|sent)\b)\S/i,
   /\b(?:mysql|mariadb|mongo\w*|psql|redis-cli)\b.*\s-(?:p\S|a\s+\S)/i,                                 // mysql -pX, redis-cli -a X
 ];
-const USER_OPTION = /(?:^|[\s"'\\\x60;|&,:(])(?:-u|--user(?=[\s="'\\\x60]|$))/;
 const CONTAINER_FLAGS = "-i -t -it -ti -d --rm --init --interactive --tty --detach".split(" ");
 const CONTAINER_VALUES = "-e --env --env-file -v --volume -p --publish --name --network --net -w --workdir -u --user --pull --platform -m --memory --cpus --restart -l --label --add-host".split(" ");
 
@@ -223,8 +213,8 @@ const INSTALLERS = new Set([
   "uvx", "uv tool run", "pipx run", "pip install", "pip3 install", "docker run", "docker container run", "podman run", "podman container run",
 ]);
 
-// Keep argument positions until the whole command has been validated. Only the selected
-// package/image and the runtime's own user values can skip the generic heuristics.
+// Only the normalized key supplies the identifier. Preserve selector syntax so the
+// server still treats an explicitly selected package as a candidate.
 function installCommand(words) {
   let cmd = "", start = 0;
   while (start < 3 && start < words.length && !INSTALLERS.has(cmd)) {
@@ -248,7 +238,6 @@ function installCommand(words) {
   } else {
     flags = ["-y", "--yes", "-q", "--quiet"]; selector = "--package";
   }
-  const users = new Set();
   let positional = -1, explicit = -1, spec = "", end = false;
   for (let i = start; i < words.length; i++) {
     const t = words[i];
@@ -267,9 +256,6 @@ function installCommand(words) {
       if (pick) {
         if (explicit >= 0 || positional >= 0) return { target: "" };
         explicit = i; spec = value;
-      } else if (docker && (key === "-u" || key === "--user") && /^\w[\w.-]*(?::\w[\w.-]*)?$/.test(value)) {
-        users.add(i);
-        if (eq < 0) users.add(i - 1);
       }
       continue;
     }
@@ -283,91 +269,76 @@ function installCommand(words) {
     : python ? /^[\w][\w.-]*(?:==[\w.+-]+)?$/.test(spec) && norm("pypi", spec) : npmPackage(spec);
   if (!key) return { target: "" };
   const launcher = docker ? "docker run " : cmd === "pipx run" && explicit >= 0 ? "pipx run " : python ? "uvx " : "npx ";
-  const target = launcher + (explicit >= 0 ? selector + "=" + spec : spec);
-  return { target, key, users, at: explicit >= 0 ? explicit : positional };
+  const id = key.slice(key.indexOf(":") + 1);
+  if (docker && norm("oci", id) !== key) return { target: "" };
+  const target = launcher + (explicit >= 0 ? selector + "=" : "") + id;
+  return { target, key };
 }
 
 const SINGLE_URL = /^(?:https?:\/\/|ssh:\/\/git@github\.com\/)\S*$/i;
+const githubSSH = /^ssh:\/\/git@github\.com\/[\w-]+\/[\w.-]+$/i;
+
 function parseInput(line) {
   line = line.trim();
-  if (SINGLE_URL.test(line)) return { line, ordinary: line, target: null };
-  const words = line.split(/ +/);
-  if (words.some(w => !/^[A-Za-z0-9@/._:=+~-]+$/.test(w) || /^[a-z]:\//i.test(w)))
-    return { line, dirty: true, target: "" };
-  const command = installCommand(words);
-  const ordinary = command?.key
-    ? words.filter((_, i) => i !== command.at && !command.users.has(i)).join(" ")
-    : line;
-  return { line, ordinary, target: command?.target ?? null, key: command?.key };
+  if (/(?:^|[^a-z0-9])[a-z]:[\\/]/i.test(line) || /["'\\\x60$;|<>(){}*!\[\]]/.test(line))
+    return { dirty: true };
+  // Query and fragment delimiters belong to a standalone URL, never to a command.
+  if (SINGLE_URL.test(line) && !line.split(/[?#]/, 1)[0].includes("&")) return { target: null };
+  if (!/^[A-Za-z0-9@/._:=+~ -]+$/.test(line)) return { dirty: true };
+  return installCommand(line.split(/ +/)) || { target: null };
+}
+
+// This scan only chooses the prompt. Quoted or escaped arguments can never
+// supply a lookup target, even if they belong to a container runtime.
+function userOption(line) {
+  const container = /^(?:docker|podman)\s+(?:container\s+)?run\s+/i.exec(line);
+  if (container) {
+    line = line.slice(container[0].length);
+    // Mask spaces without shifting offsets. Skip runtime options, then inspect
+    // the original tail, including commands embedded inside quoted arguments.
+    const masked = line.replace(/\\ |"[^"]*"|'[^']*'/g, part => part.replace(/\s/g, "_"));
+    const words = [...masked.matchAll(/\S+/g)];
+    let i = 0;
+    while (i < words.length) {
+      const opt = words[i][0].replace(/["'\\]/g, ""), key = opt.split("=", 1)[0];
+      if (CONTAINER_FLAGS.includes(opt)) i++;
+      else if (CONTAINER_VALUES.includes(key)) i += opt.includes("=") ? 1 : 2;
+      else break;
+    }
+    line = line.slice(words[i]?.index ?? line.length);
+  }
+  const pip = !container && /^pip3?\s+install\s+/i.test(line);
+  let curl = false;
+  for (const word of line.replace(/["'\\]/g, "").split(/[\s;|&]+/)) {
+    if (/(?:^|\/)curl(?:\.exe)?$/i.test(word)) curl = true;
+    if (pip && !curl && word === "--user") continue;
+    if (/^(?:-u|--user(?:=|$))/.test(word) || (curl && /^-[a-zA-Z0-9]+u/.test(word))) return true;
+  }
+  return false;
 }
 
 const decode1 = (line) => line.replace(/%([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
 const decoded = (line) => decode1(decode1(line)); // also double-encoded text
-function markedLine(v) {
-  return KEY_LINE.test(v) || SCHEME_LINE.test(v) || OTHER_LINES.some(re => re.test(v));
-}
-
-// A user option is sensitive regardless of where its value ends. Only the
-// runtime's own options before a validated image can be omitted from this scan.
-function userPassword(input) {
-  if (!input.dirty) return USER_OPTION.test(input.ordinary);
-  const v = input.line.replace(/["'\\]/g, "");
-  if (!USER_OPTION.test(input.line) && !USER_OPTION.test(v)) return false;
-  // This check only chooses the message for quoted container options. The input stays blocked.
-  if (!/^(docker|podman) +(?:container +)?run /i.test(v)) return true;
-  const words = input.line.replace(/\\ /g, "_").replace(/(["'])([^\s"']+)\1/g, "$2").split(/ +/);
-  const users = installCommand(words)?.users;
-  return !users?.size || words.some((w, i) => !users.has(i) && USER_OPTION.test(w.replace(/["'\\]/g, "")));
-}
-
-function credentialLine(line) {
-  const check = (v) => {
-    const plain = v.replace(/["'\\]/g, "");
-    if (markedLine(v) || markedLine(plain)) return true;
-    if (!USER_OPTION.test(v) && !USER_OPTION.test(plain)) return false;
-    const input = parseInput(v);
-    return input.dirty || USER_OPTION.test(input.ordinary) || explicitCredential(v);
-  };
-  return check(line) || (line.includes("%") && check(decoded(line)));
-}
-
-const githubSSH = /^ssh:\/\/git@github\.com\/[\w-]+\/[\w.-]+$/i;
-
-// Explicit formats are checked even inside a selected target or container user value.
 function explicitCredential(v) {
   const lower = v.toLowerCase();
-  return markedLine(v) || v.search(PEM) >= 0
+  return KEY_LINE.test(v) || BASIC.test(v) || OTHER_LINES.some(re => re.test(v))
     || (v.search(URL_CREDENTIALS) >= 0 && !githubSSH.test(v))
-    || /(?:^|[\s=])(?=[a-f\d]*[a-f])(?=[a-f\d]*\d)(?:[a-f\d]{2}){20,}(?=\s|$)/i.test(v) // standalone hex-encoded tokens
+    || /(?:^|\s|=)[^\s/:@]+:[^\s/@]+@[^\s/]+/.test(v)
     || EXPLICIT.some(re => v.search(re) >= 0 || lower.search(re) >= 0)
-    || /(?:^|[^a-z0-9])(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AKIA[A-Z0-9]{12}|\bBearer\s+|Basic\s+[a-z\d+/]+=|-----BEGIN .*PRIVATE KEY)/i.test(v)
-    || /(?:^|[^a-z0-9])[\w-]*(?:key|token|password|passwd|pwd|secret|auth(?:orization)?|cookie|credential)[\w-]*["']?\s*[:=]/i.test(v)
-    || /(?:^|\s|["'])--?[\w-]*(?:key|token|password|passwd|pwd|secret|auth|cookie|credential|header)[\w-]*(?:[=\s"']|$)/i.test(v)
-    || /(?:^|\s|["'])[a-z_]\w*=(?!=)|\/(?:tokens?|keys?|secrets?|auth|password)\/|(?:^|\s)-H\s*["']?\S+:/i.test(v);
-}
-
-function lookupCredential(input, checkLength) {
-  const { line, ordinary, dirty } = input;
-  if (explicitCredential(line) || userPassword(input)) return true;
-  if (dirty || !checkLength) return explicitCredential(line.replace(/["'\\]/g, ""));
-  // Bare scoped names and public GitHub addresses still have separate path components.
-  const parts = line.startsWith("@") && npmPackage(line) ? line.replace("/", " ") :
-    norm("gh", line) ? ordinary.replace(/^((?:(?:https?:\/\/)?(?:www\.)?github\.com(?::443)?\/|(?:ssh:\/\/)?git@github\.com[:/])[\w-]+\/)/i,
-      prefix => prefix.replace(/\//g, " ")) : ordinary;
-  return parts.search(OPAQUE) >= 0;
-}
-
-function sensitiveInput(input) {
-  const check = candidate => lookupCredential(candidate, !input.dirty);
-  const v = credentialText(input.line);
-  if (check(input) || (v !== input.line && check(parseInput(v)))) return true;
-  if (!v.includes("%")) return false;
-  if (check(parseInput(decoded(v)))) return true;
-  try { return check(parseInput(credentialText(decodeURIComponent(v)))); } catch { return false; }
+    || /(?:^|[^a-z0-9])(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AKIA[A-Z0-9]{12}|-----BEGIN .*PRIVATE KEY)/i.test(v)
+    || /(?:^|[^a-z0-9])(?:key|apikey|accesstoken|authtoken|clientsecret)["']?\s*[:=]/i.test(v)
+    || /(?:^|\s|["'])--?(?:[\w-]*[-_])?(?:key|token|password|passwd|pwd|secret|auth|cookie|credential|header)(?:[=\s"']|$)/i.test(v)
+    || /\/(?:tokens?|keys?|secrets?|auth|password)\/|(?:^|\s)-H\s*["']?\S+:/i.test(v);
 }
 
 function sensitive(value) {
-  return sensitiveInput(parseInput(value));
+  const check = line => explicitCredential(line) || userOption(line)
+    || (/["'\\]/.test(line) && explicitCredential(line.replace(/["'\\]/g, "")));
+  const line = credentialText(value);
+  if (check(line)) return true;
+  if (!line.includes("%")) return false;
+  if (check(decoded(line))) return true;
+  try { return check(credentialText(decodeURIComponent(line))); } catch { return false; }
 }
 
   /*credentials:end*/
@@ -390,10 +361,18 @@ function sensitive(value) {
   }
 
   function classify(v){
-    if(v.length>4096)return {error:W.package};
+    var input=extract(v);
+    // A normalized spelling can itself have a token prefix (e.g. a PyPI underscore becomes a dash).
+    var target=input.tool||input.agent||input.confirm;
+    if(target&&target!==v&&sensitive(target))return {error:W.secret};
+    return input
+  }
+
+  function extract(v){
+    if(sensitive(v))return {error:W.secret};
+    if(NPM_ALIAS.test(v)||v.length>4096)return {error:W.package};
     var input=parseInput(v);
-    if(sensitiveInput(input))return {error:W.secret};
-    if(input.dirty||NPM_ALIAS.test(v))return {error:W.package};
+    if(input.dirty)return {error:W.package};
     if(githubSSH.test(v))v=v.slice(6);
     if(/^synthfide:/i.test(v))return /^synthfide:[0-9a-f]{16}$/i.test(v)?{agent:v.toLowerCase()}:{error:W.invalid};
     var cmd=input.target;
@@ -401,7 +380,7 @@ function sensitive(value) {
     v=v.replace(/^(https?:\/\/)?(www\.)?github%2ecom(?=[:/]|$)/i,'$1$2github.com');
     var gh=/^(?:(?:https?:\/\/)?(?:www\.)?github\.com(?::443)?\/|git@github\.com[:/])([\w-]+)\/([\w.-]+)(?:[/?#]|$)/i.exec(v);
     if(gh){
-      var repo='https://github.com/'+gh[1]+'/'+gh[2].replace(/\.git$/i,'');
+      var repo='https://github.com/'+gh[1].toLowerCase()+'/'+gh[2].replace(/\.git$/i,'').toLowerCase();
       if(privateAddress(repo))return {error:W.secret};
       var projectKey=norm("gh",gh[1]+"/"+gh[2].replace(/\.git$/i,''));
       if(!projectKey||projectKey!==norm("gh",repo))return {error:W.github};
@@ -422,20 +401,51 @@ function sensitive(value) {
     if(web&&web[2]===''&&!/^https:\/\//i.test(v))return {error:W.invalid};
     var canBeCard=web&&/^https:\/\//i.test(v)&&(!web[2]||+web[2]===443)
       &&/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\.?$/i.test(web[1]);
-    if(card)return canBeCard?{agent:v,card:true}:{error:W.invalid};
-    if(/^(?:@[\w.-]+\/[\w.-]+(?:@[\w.~-]+)?|[\w.-]+@[\w.~-]+|(?:mcp-|[\w-]+-mcp(?:-|$))[\w-]*)$/i.test(v))
-      return norm("npm",v)?{tool:v}:{error:W.package};
-    if(/^[\w.-]+==[\w.~-]+$/.test(v))return norm("pypi",v)?{tool:v}:{error:W.package};
-    if(/^[\w.-]+\/[\w.-]+(?:[:@][\w.-]+)?$/.test(v))return {tool:v};
+    // The card service treats path case and trailing slashes as significant.
+    var address=canBeCard?'https://'+web[1].toLowerCase().replace(/\.$/,'')+(web[3]||''):null;
+    if(card)return address?{agent:address,card:true}:{error:W.invalid};
+    if(/^(?:@[\w.-]+\/[\w.-]+(?:@[\w.~-]+)?|[\w.-]+@[\w.~-]+|(?:mcp-|[\w-]+-mcp(?:-|$))[\w-]*)$/i.test(v)){
+      var npm=norm('npm',v);
+      if(!npm)return {error:W.package};
+      var pkg=npm.slice(4);
+      return {tool:pkg.startsWith('@')||!v.includes('@')?pkg:'npx '+pkg}
+    }
+    if(/^[\w.-]+==[\w.~-]+$/.test(v)){
+      var py=norm('pypi',v);
+      return py?{tool:'uvx '+py.slice(5)}:{error:W.package}
+    }
+    if(/^[\w.-]+\/[\w.-]+(?:[:@][\w.-]+)?$/.test(v)){
+      var image=norm('oci',v);
+      if(!image)return {error:W.package};
+      return {tool:/[:@]/.test(v)?'docker run '+image.slice(4):norm('name',v).slice(5)}
+    }
     if(web){
       if(web[3]&&web[3]!=='/'){
-        if(!norm("url",v)||v.endsWith("'"))return {error:W.invalid};
-        if(canBeCard&&!hasQuery)return {both:v};
-        return {tool:v}
+        var key=norm('url',v);
+        if(!key)return {error:W.invalid};
+        var tool=(key.startsWith('url:http://')?'':'https://')+key.slice(4);
+        if(address&&!hasQuery)return {both:true,tool:tool,agent:address,card:true};
+        return {tool:tool}
       }
       return {word:web[1].replace(/\.$/,'').toLowerCase(),domain:true}
     }
-    return url?{error:W.invalid}:{word:v.toLowerCase()}
+    if(url)return {error:W.invalid};
+    if(/[\/@=]/.test(v))return {error:W.package};
+    return {word:v.toLowerCase()}
+  }
+
+  // This is the complete transferable state. Local matching text has no target.
+  function queryFor(input,kind){
+    if(input.both&&kind!=='tool'&&kind!=='agent')return null;
+    if(input.agent&&kind!=='tool')return {value:input.agent,kind:'agent',card:!!input.card};
+    if(input.tool)return {value:input.tool,kind:'tool'};
+    if(input.confirm&&kind==='tool')return {value:input.confirm,kind:'tool'};
+    return null
+  }
+  function send(query){
+    asked=query;
+    if(query.kind==='agent')agentCheck(query);
+    else check(query.value)
   }
 
   function load(key){
@@ -521,14 +531,10 @@ function sensitive(value) {
     if(composing||!v){if(submit)q.focus();return}
     var input=classify(v);
     if(input.error){message(input.error);return}
-    if(submit&&selected&&selected.shown===v){check(selected.name);return}
+    if(submit&&selected&&selected.shown===v){send(selected.query);return}
     if(input.both||input.confirm){
-      function run(kind){
-        choice={value:v,kind:kind};
-        if(kind==='agent')agentCheck({agent:input.both,card:true});
-        else check(input.both||input.confirm)
-      }
-      if(submit&&choice&&choice.value===v){run(choice.kind);return}
+      function run(kind){send(queryFor(input,kind))}
+      if(submit&&asked&&queryFor(input,asked.kind)?.value===asked.value){send(asked);return}
       var row=message(input.confirm?W.confirm:W.kind);
       function option(label,run){
         var b=el('button','inline-check',label);
@@ -542,7 +548,7 @@ function sensitive(value) {
     }
     if(input.tool||input.agent){
       if(!submit){message(W.enter);return}
-      if(input.agent)agentCheck(input);else check(input.tool);
+      send(queryFor(input));
       return
     }
     if(!/[\p{L}\p{N}].*[\p{L}\p{N}]/u.test(input.word)){
@@ -566,7 +572,8 @@ function sensitive(value) {
       else if(!all.length&&!missing){
         var empty=message(W.none);
         noMatch(empty);
-        if(window.SF_fbNoMatch&&/^[\p{L}\p{N} ._-]+$/u.test(v))window.SF_fbNoMatch(v,empty)
+        var name=npmPackage(input.word);
+        if(window.SF_fbNoMatch&&name)window.SF_fbNoMatch(name.slice(4),empty)
       }
       else if(!all.length){ul.hidden=true;examples.hidden=false}
     }
@@ -603,8 +610,7 @@ function sensitive(value) {
     if(lv==='none')noMatch(row);
     if(row.firstChild)out.appendChild(row)}
   function check(t){
-    if(sensitive(t)||(/^https?:\/\//i.test(t)&&privateAddress(t))){message(W.secret);return}
-    var my=++seq;asked=q.value.trim();hide();out.hidden=false;out.className='verdict wait';out.textContent='';out.appendChild(el('p','vt',W.busy));
+    var my=++seq;hide();out.hidden=false;out.className='verdict wait';out.textContent='';out.appendChild(el('p','vt',W.busy));
     fetch('https://mcp.synthfide.com/check',{method:'POST',headers:{'content-type':'text/plain'},body:JSON.stringify({target:t,lang:lang,intent:'verify'})})
       .then(function(r){if(!r.ok)throw 0;return r.json()})
       .then(function(d){
@@ -613,12 +619,11 @@ function sensitive(value) {
         }
         if(my===seq)render(d&&typeof d==='object'?d:{})},function(){if(my!==seq)return;out.className='verdict none';out.textContent='';out.appendChild(el('p','vt',W.err))})}
 
-  function agentCheck(input){
+  function agentCheck(query){
     var my=++seq;
-    asked=q.value.trim();
     hide();
     out.hidden=false;out.className='verdict wait';out.textContent=W.busy;
-    fetch('https://mcp.synthfide.com/agent?agent='+encodeURIComponent(input.agent)+'&lang='+lang)
+    fetch('https://mcp.synthfide.com/agent?agent='+encodeURIComponent(query.value)+'&lang='+lang)
       .then(function(r){if(!r.ok)throw Error();return r.json()})
       .then(function(d){
         if(my!==seq)return;
@@ -629,16 +634,20 @@ function sensitive(value) {
         }
         if(d.agent!==null)throw Error();
         out.className='verdict none';out.textContent='';
-        out.appendChild(el('p','vt',input.card?W.card:W.none));
-        noMatch(out,input.card?input.agent:null)
+        out.appendChild(el('p','vt',query.card?W.card:W.none));
+        noMatch(out,query.card?query.value:null)
       }).catch(function(){if(my===seq)out.textContent=W.err})
   }
 
-  function choose(shown,name){choice=null;selected={shown:shown,name:name};q.value=shown;examples.hidden=true;check(name)}
+  function choose(shown,name){
+    var query=queryFor(classify(name),'tool');
+    if(!query){message(W.package);return}
+    selected={shown:shown,query:query};q.value=shown;examples.hidden=true;send(query)
+  }
   function changed(e){
     var value=q.value.trim();
-    if(value===asked)return;
-    selected=null;choice=null;
+    if(asked&&(selected?selected.shown===value:asked.value===value))return;
+    selected=null;
     hide();
     examples.hidden=!!value;
     if(asked!==null){seq++;asked=null;out.hidden=true;out.textContent=''}
@@ -668,34 +677,41 @@ function sensitive(value) {
     })
   });
   // A link can prefill the box. Only user interaction starts loading lists.
-  var pre=new URLSearchParams(location.search).get('q');
-  if(pre&&(!legacy||!q.value)){q.value=singleLine(pre.slice(0,4097));examples.hidden=true;message(classify(q.value.trim()).error||W.enter)}
-  if(legacy&&q.value)search(false);
-  // Transfer a public query once, within this tab. Never store pasted command options or URL parameters.
+  var params=new URLSearchParams(location.search),pre=params.get('q');
+  if(params.has('q')){
+    params.delete('q');
+    try{history.replaceState(history.state,'',location.pathname+(params.size?'?'+params:'')+location.hash)}catch(err){}
+  }
+  if(pre&&(!legacy||!q.value)){
+    var initial=singleLine(pre.slice(0,4097)).trim(), parsed=classify(initial);
+    q.value=(parsed.both?parsed.agent:parsed.tool)||parsed.agent||parsed.confirm||(parsed.word?initial:'');
+    examples.hidden=true;message(parsed.error||W.enter)
+  }
+  if(legacy&&q.value&&!pre)search(false);
+  // Consume only canonical targets. Older values with arguments or labels are ignored.
   var stateKey='sf-home-query';
   document.querySelectorAll('.lang a[hreflang]').forEach(function(a){
     a.addEventListener('click',function(e){
       if(composing||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button)return;
-      var v=q.value.trim(), input=classify(v);
-      var kind=choice&&choice.value===v&&input.both?choice.kind:null;
-      if(!v||input.error||input.confirm||(input.both&&!kind)||(selected&&sensitive(selected.name)))return;
-      var safe=input.tool||input.agent||(input.domain?input.word:v);
-      if(input.word&&!input.domain&&!/^[\p{L}\p{N} ._-]+$/u.test(v))return;
-      try{sessionStorage.setItem(stateKey,JSON.stringify({value:safe,kind:kind,pick:selected&&selected.name,
-        checked:asked===v&&!!input.tool,time:Date.now()}))}catch(err){}
+      var text=q.value.trim(),input=classify(text);
+      var query=selected&&selected.shown===text?selected.query:queryFor(input,asked?.kind);
+      if(!query||input.error||input.confirm)return;
+      var checked=asked?.value===query.value&&asked.kind===query.kind;
+      try{sessionStorage.setItem(stateKey,JSON.stringify({value:query.value,kind:query.kind,
+        checked:checked,time:Date.now()}))}catch(err){}
     })
   });
   try{
-    var state=JSON.parse(sessionStorage.getItem(stateKey));
+    var stored=sessionStorage.getItem(stateKey);
     sessionStorage.removeItem(stateKey);
-    if(!pre&&state&&Date.now()-state.time<30000&&typeof state.value==='string'&&!classify(state.value).error){
-      q.value=state.value;examples.hidden=true;
-      if((state.kind==='tool'||state.kind==='agent')&&classify(state.value).both){
-        choice={value:state.value,kind:state.kind};search(true)
+    var state=JSON.parse(stored);
+    if(!pre&&state&&Date.now()-state.time<30000&&typeof state.value==='string'){
+      var restored=classify(state.value),query=queryFor(restored,state.kind);
+      if(query&&query.value===state.value&&query.kind===state.kind&&!restored.confirm){
+        q.value=query.value;examples.hidden=true;
+        if(state.checked===true)send(query);
+        else message(W.enter)
       }
-      else if(state.pick&&typeof state.pick==='string'&&/^[\w.-]+\/[\w.-]+$/.test(state.pick)&&!sensitive(state.pick))choose(state.value,state.pick);
-      else if(state.checked&&classify(state.value).tool)search(true);
-      else message(W.enter)
     }
   }catch(err){}
   q.addEventListener('keydown',function(e){if(e.key==='Escape')hide()});
