@@ -1,0 +1,251 @@
+// Exercise the generated scripts with a small DOM and controlled response order.
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {readFileSync} from "node:fs";
+
+const tick=()=>new Promise(resolve=>setImmediate(resolve));
+function home(data={},lang="en",search=""){
+  const html=readFileSync(new URL(lang==="en"?"../index.html":"../zh/index.html",import.meta.url),"utf8");
+  const script=readFileSync(new URL("../assets/search.js",import.meta.url),"utf8");
+  assert.match(html,/src="[^"]*assets\/search\.js\?v=/);
+  function element(tag){
+    return {tag,children:[],listeners:{},value:"",hidden:true,
+      setAttribute(k,v){this[k]=v},
+      addEventListener(k,fn){this.listeners[k]=fn},
+      emit(k,props={}){this.listeners[k]({preventDefault(){},...props})},
+      set textContent(s){this.text=s;this.children=[]},
+      get textContent(){return (this.text||"")+this.children.map(c=>c.textContent).join("")},
+      get firstChild(){return this.children[0]},
+      appendChild(c){this.children.push(c);return c},
+      querySelectorAll(){return []},focus(){}};
+  }
+  const form=element("form"), ids={hq:element("input"),hsug:element("ul"),hv:element("div"),examples:element("div")};
+  form.dataset={root:html.match(/data-root="([^"]+)"/)[1]};
+  ids.hq.dataset={en:html.match(/data-en="([^"]+)"/)[1],zh:html.match(/data-zh="([^"]+)"/)[1]};
+  const toggle=element("button");
+  const doc={...element("document"),documentElement:{lang:lang==="zh"?"zh-CN":"en"},
+    querySelectorAll:s=>s==="[data-set-lang]"?[toggle]:[],querySelector:()=>form,getElementById:id=>ids[id],createElement:element};
+  const calls=[],jumps=[],copied=[];
+  const fetch=async(url,init)=>{
+    calls.push([url,init]);
+    const key=url.includes("suggest.json")?"agents":url.includes("index.json")?"servers":url.includes("/agent?")?"agent":"check";
+    const value=await data[key];
+    if(value instanceof Error)throw value;
+    return {ok:true,json:async()=>["agents","servers"].includes(key)?{[key]:value||[]}:value};
+  };
+  let timer;
+  new Function("document","window","fetch","location","setTimeout","clearTimeout","navigator",script)(
+    doc,{fetch},fetch,{search,assign:path=>jumps.push(path)},fn=>timer=fn,()=>timer=null,
+    {clipboard:{writeText:async text=>copied.push(text)}});
+  function type(v,submit=false){
+    ids.hq.value=v;
+    ids.hq.emit("input");
+    if(submit)form.emit("submit");
+    else if(timer)timer();
+    return tick()
+  }
+  return {...ids,calls,jumps,type,copied,switchLang(l){
+    doc.documentElement.lang=l;
+    toggle.emit("click");
+    doc.emit("click",{target:{closest:s=>s.includes("[data-set-lang]")?toggle:null}});
+  }};
+}
+
+test("only the second meaningful character starts both downloads, once per page, outside IME composition",async()=>{
+  const h=home();
+  assert.equal(h.calls.length,0);
+  await h.type(" - a. ");
+  h.hq.emit("compositionstart");
+  await h.type("zhong");
+  await h.type("中文",true);
+  assert.equal(h.calls.length,0);
+  h.hq.emit("compositionend");
+  await h.type("中文");await h.type("Another name");await h.type("");
+  assert.deepEqual(h.calls.map(([u])=>u),["./mcp/api/index.json","./agents/api/suggest.json"]);
+  assert.equal(h.examples.hidden,false);
+  assert.equal(h.hsug.hidden,true);
+});
+
+test("mixed names, domains and brands stay grouped with three choices per side",async()=>{
+  const h=home({servers:[0,1,2,3].map(i=>["com.acme/tool"+i,i?"Acme "+i:"Acme",94]),
+                agents:[0,1,2,3].map(i=>["acme.com/team/"+i,"Acme "+i])});
+  for(const v of ["Acme","acme.com","https://acme.com/"]){
+    await h.type(v,true);
+    assert.deepEqual(h.jumps,[]);
+    assert.deepEqual(h.hsug.children.filter(x=>x.className==="group").map(x=>x.textContent),["Tools","AI agents"]);
+    const links=h.hsug.children.flatMap(x=>x.children.filter(a=>a.tag==="a"));
+    assert.equal(links.length,6);
+    assert.match(links[0].href,/mcp\/s\/com.acme/);
+    assert.equal(links[3].href,"./agents/a/acme.com/team/0/");
+  }
+});
+
+test("only a unique exact result opens, never a fuzzy name, a shared host or a failed list",async()=>{
+  const agents=[["one.example/Mixed","Only One"],["one.example/Two","Two"]];
+  const h=home({agents,servers:[["com.stripe/mcp","Stripe",94]]},"zh");
+  await h.type("Only",true);await h.type("one.example",true);
+  assert.deepEqual(h.jumps,[]);
+  await h.type("Only One",true);await h.type("Stripe",true);
+  assert.deepEqual(h.jumps,["../agents/a/one.example/Mixed/","../mcp/s/com.stripe/mcp/"]);
+  const malformed=home({agents,servers:[null]});
+  await malformed.type("Only One",true);
+  assert.deepEqual(malformed.jumps,[]);
+  const bad=home({agents,servers:new Error("offline")});
+  await bad.type("Only One",true);
+  assert.deepEqual(bad.jumps,[]);
+  assert.match(bad.hsug.textContent,/could not load/);
+});
+
+test("late indexes cannot redirect, replace newer matches or reopen a closed list",async()=>{
+  for(const action of ["escape","changed","mixed"]){
+    let respond;
+    const h=home({servers:[["com.acme/mcp","Acme"]],agents:new Promise(r=>respond=r)});
+    await h.type("Acme",true);
+    assert.deepEqual(h.jumps,[]);
+    assert.match(h.hsug.textContent,/Acme/);
+    if(action==="escape")h.hq.emit("keydown",{key:"Escape"});
+    if(action==="changed")await h.type("unrelated");
+    respond([["acme.com","Acme AI"]]);await tick();
+    assert.deepEqual(h.jumps,[]);
+    if(action==="escape")assert.equal(h.hsug.hidden,true);
+    if(action==="changed"){
+      assert.doesNotMatch(h.hsug.textContent,/Acme/);
+      assert.match(h.hsug.textContent,/card address/);
+      assert.equal(h.examples.hidden,false);
+    }
+  }
+});
+
+test("commands and packages only send the public target, retaining verdict, evidence and copy",async()=>{
+  for(const [v,target] of [
+    ["npx -y @playwright/mcp --browser chromium","npx @playwright/mcp"],
+    ["uvx mcp-server-git","uvx mcp-server-git"],["uv tool run demo","uvx demo"],
+    ["docker container run -i --rm x/y","docker run x/y"],["npm exec foo","npx foo"],
+    ["pnpm dlx foo","npx foo"],["pipx run foo","uvx foo"],
+    ["@scope/pkg","@scope/pkg"],["mcp-server-git","mcp-server-git"],["pkg==1.0","pkg==1.0"],
+    ["github.com/github/github-mcp-server","https://github.com/github/github-mcp-server"],
+    ["https://www.github.com/a/b.git/tree/main","https://github.com/a/b"],
+    ["https://example.com/mcp?utm=x","https://example.com/mcp"]]){
+    const page="https://synthfide.com/mcp/s/com.example/demo/";
+    const h=home({check:{verdict_level:"go",verdict:"Complete.",page}});
+    await h.type(v,true);
+    assert.equal(h.calls.length,1,v);
+    assert.equal(h.calls[0][0],"https://mcp.synthfide.com/check",v);
+    assert.equal(JSON.parse(h.calls[0][1].body).target,target);
+    const row=h.hv.children.at(-1);
+    assert.equal(row.firstChild.href,page);
+    row.children[1].emit("click");
+    assert.match(h.copied[0],/Complete.*synthfide.com/);
+  }
+});
+
+test("sensitive input never leaves the browser",async()=>{
+  for(const s of ["KEY=x","TOKEN=x","MY_API_KEY=x","password=aaa","--api-key x","--password=x","Bearer x","sk-abc","ghp_abc","--api_token x","https://u:p@example.com","https://foo.com?%74oken=x"]){
+    const h=home();
+    await h.type("npx -y @scope/pkg "+s);
+    await h.type("npx -y @scope/pkg "+s,true);
+    assert.deepEqual(h.calls,[],s);
+    assert.match(h.hsug.textContent,/Remove/,s);
+  }
+});
+
+test("lookup codes and full card URLs use the exact endpoint, including case-sensitive paths",async()=>{
+  const card="https://a.example/Team/Agent.json";
+  for(const v of [card,"synthfide:0123456789abcdef"]){
+    const h=home({agent:{agent:{id:"a.example/Team/Agent"}}});
+    await h.type(v,true);
+    assert.deepEqual(h.calls.map(([u])=>u),["https://mcp.synthfide.com/agent?agent="+encodeURIComponent(v)+"&lang=en"]);
+    assert.deepEqual(h.jumps,["./agents/a/a.example/Team/Agent/"]);
+  }
+  const h=home({agent:{agent:null}});
+  await h.type("synthfide:123",true);await h.type(card+"?bad=1",true);
+  assert.equal(h.calls.length,0);
+  await h.type(card,true);
+  assert.equal(h.hv.children.at(-1).href,"./agents/?card="+encodeURIComponent(card)+"#who");
+  assert.deepEqual(h.jumps,[]);
+});
+
+test("a declared host can differ from the tool name and a bare package matches an alias",async()=>{
+  const h=home({servers:[["org.example/remote","Search",95,10,12,true,["shared.test","search-cli"]]],
+                agents:[["shared.test/path","Assistant"]]});
+  await h.type("shared.test",true);
+  assert.deepEqual(h.jumps,[]);
+  assert.equal(h.hsug.children.filter(x=>x.className==="group").length,2);
+  await h.type("search-cli",true);
+  assert.deepEqual(h.jumps,["./mcp/s/org.example/remote/"]);
+});
+
+test("late answers for a replaced card or tool never render or redirect",async()=>{
+  for(const query of ["npx example","synthfide:0123456789abcdef"]){
+    let respond;
+    const pending=new Promise(r=>respond=r);
+    const h=home({agent:pending,check:pending});
+    await h.type(query,true);
+    await h.type("New query");
+    respond({agent:{id:"old.example"},verdict:"Old answer",verdict_level:"ok"});
+    await tick();
+    assert.deepEqual(h.jumps,[]);
+    assert.equal(h.hv.hidden,true);
+    assert.equal(h.hv.textContent,"");
+  }
+});
+
+test("opening an old query link or switching language never starts a list download",async()=>{
+  const h=home({},"en","?q=Acme");
+  assert.equal(h.hq.value,"Acme");
+  assert.deepEqual(h.calls,[]);
+  assert.match(h.hq.placeholder,/lookup code/);
+  h.switchLang("zh-CN");
+  assert.deepEqual(h.calls,[]);
+  const other=home();
+  other.switchLang("zh-CN");
+  assert.equal(other.hq.placeholder,"输入名称、网址、安装命令或查询码");
+  assert.deepEqual(other.calls,[]);
+  await other.type("npx demo",true);
+  assert.equal(JSON.parse(other.calls[0][1].body).lang,"zh");
+});
+
+test("incomplete GitHub addresses request the project link locally",async()=>{
+  for(const v of ["github.com","https://github.com/","https://github.com/stripe"]){
+    const h=home();
+    await h.type(v,true);
+    assert.match(h.hsug.textContent,/full GitHub/);
+    assert.deepEqual(h.calls,[]);
+  }
+});
+
+test("GitHub URLs forward only the project, with no credentials, options or fragments",async()=>{
+  for(const v of ["https://github.com:443/acme/tool","github.com/acme/tool.git","https://github%2Ecom/acme/tool/tree/main?ref=abc#f"]){
+    const h=home({check:{matched_by:"GitHub repository",verdict_level:"ok",verdict:"Matched"}});
+    await h.type(v,true);
+    assert.equal(h.calls.length,1);
+    assert.equal(JSON.parse(h.calls[0][1].body).target,"https://github.com/acme/tool");
+    assert.match(h.hv.textContent,/Matched/);
+  }
+  for(const host of ["github.com","github%2Ecom"]){
+    const h=home();
+    await h.type("https://user:secret@"+host+"/acme/tool?token=x#f",true);
+    assert.deepEqual(h.calls,[]);
+  }
+});
+
+test("a project link never shows a name match, and failures stay distinct from no match",async()=>{
+  for(const check of [{matched_by:"search",verdict:"Wrong project",verdict_level:"ok"},new Error("offline")]){
+    const h=home({check});
+    await h.type("github.com/acme/tool",true);
+    assert.doesNotMatch(h.hv.textContent,/Wrong project/);
+    assert.match(h.hv.textContent,check instanceof Error?/Could not check/:/No match/);
+    assert.deepEqual(h.jumps,[]);
+  }
+});
+
+test("switching language with a mixed list open preserves choices and reuses both indexes",async()=>{
+  const h=home({servers:[["com.acme/tool","Acme"]],agents:[["acme.com","Acme AI"]]});
+  await h.type("Acme");
+  h.switchLang("zh-CN");
+  await tick();
+  assert.equal(h.hsug.hidden,false);
+  assert.deepEqual(h.hsug.children.filter(x=>x.className==="group").map(x=>x.textContent),["工具","智能体"]);
+  assert.equal(h.calls.length,2);
+  assert.deepEqual(h.jumps,[]);
+});

@@ -1,0 +1,20 @@
+{
+  "generated_at": "2026-12-19T14:08:46Z",
+  "fields": [
+    "id",
+    "name",
+    "score"
+  ],
+  "agents": [
+    [
+      "looloomi.ai",
+      "CometCloud AI",
+      93
+    ],
+    [
+      "room.trydemigod.com",
+      "Uuriko Project Room",
+      93
+    ]
+  ]
+}

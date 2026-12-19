@@ -59,7 +59,14 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - name: Build
-        run: python3 deploy/cloudflare/static.py build _st
+        run: |
+          # Standalone builds use the published directory, with the checked-in snapshot for offline builds.
+          if curl -fsS --max-time 20 https://synthfide.com/agents/api/index.json -o "$RUNNER_TEMP/agents.json"; then
+            python3 site/build.py --agents "$RUNNER_TEMP/agents.json"
+          else
+            python3 site/build.py
+          fi
+          python3 deploy/cloudflare/static.py build _st
       - name: Tests
         run: python3 -m unittest discover -s deploy/cloudflare
       - name: Deploy

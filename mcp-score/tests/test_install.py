@@ -206,9 +206,7 @@ class Pages(unittest.TestCase):
             self.assertIn(f'data-tab="{app}"', html, app)
             self.assertIn(f'data-pane="{app}"', html, app)
         js = open(os.path.join(ROOT, "mcp-score/static/mcp.js"), encoding="utf-8").read()
-        self.assertIn(I.INSTALL_JS, js)  # the same script as the home pages
-        for f in ("index.html", "zh/index.html"):
-            self.assertIn(I.INSTALL_JS, open(os.path.join(ROOT, f), encoding="utf-8").read(), f)
+        self.assertIn(I.INSTALL_JS, js)
         css = open(os.path.join(ROOT, "mcp-score/static/mcp.css"), encoding="utf-8").read()
         self.assertIn(".js .install .pane{display:none}", css)  # without scripts every app shows
 
@@ -273,21 +271,23 @@ class Pages(unittest.TestCase):
             self.assertNotIn("every time", t)
             self.assertNotIn("每次", t)
 
-    def test_home_pages_and_use_page_add_synthfide(self):
+    def test_home_pages_link_to_the_single_install_guide(self):
         for f in ("index.html", "zh/index.html"):
             h = open(os.path.join(ROOT, f), encoding="utf-8").read()
-            self.assertIn(I.SELF_LINKS["cursor"].replace("&", "&amp;"), h, f)
-            self.assertIn(I.SELF_LINKS["vscode"], h, f)
-            self.assertIn("https://claude.ai/customize/connectors", h, f)
-            self.assertIn('id="add" data-inst', h, f)
-        self.assertIn("这台电脑可能还没装 Cursor", open(os.path.join(ROOT, "zh/index.html"), encoding="utf-8").read())
-        self.assertIn('class="card install"', BD.use_page("../../"))
+            self.assertIn("mcp/use/#install", h, f)
+            self.assertNotIn("data-inst", h, f)
+        use = BD.use_page("../../")
+        for link in ("cursor", "vscode"):
+            self.assertIn(I.SELF_LINKS[link].replace("&", "&amp;"), use)
+        self.assertIn("https://claude.ai/customize/connectors", use)
+        self.assertEqual(use.count('id="install" data-inst'), 1)
+        self.assertIn("这台电脑可能还没装 Cursor", use)
+        self.assertIn('class="card install"', use)
 
     def test_page_text_has_no_jargon(self):
-        with open(os.path.join(ROOT, "zh/index.html"), encoding="utf-8") as f:
-            rest = f.read().split('id="add"')[1].split('data-pane="kimi"')
-            home = rest[0] + rest[1].split("</div>")[0]
-        for html in (I.card_html(self.INST, BD.T, BD.escape), I.card_html(self.REMOTE, BD.T, BD.escape), home):
+        guide = BD.use_page("../../").split('id="install"')[1].split('data-pane="kimi"')
+        install = guide[0] + guide[1].split("</div>")[0]
+        for html in (I.card_html(self.INST, BD.T, BD.escape), I.card_html(self.REMOTE, BD.T, BD.escape), install):
             seen = re.sub(r"<[^>]+>", " ", re.sub(r"<(code|blockquote|pre)[^>]*>.*?</\1>", " ", html, flags=re.S))  # what people read
             for w in ("deeplink", "深度链接", "Registry", "stdio", "JSON", "配置文件", "仓库"):
                 self.assertNotIn(w, seen, w)

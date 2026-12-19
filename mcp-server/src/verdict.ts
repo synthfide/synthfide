@@ -73,13 +73,13 @@ export function verdict(k: Check, l: Lang): Verdict {
   const done = complete(r), pend = Object.values(st).some((x) => x === "unknown" || x === "pending") || Number(r.pending) > 0;
   const named = missing.slice(0, 2).map((m) => (zh ? m[2] : m[1])), more = missing.length > 2, gaps = list(named, zh, more);
   const [pe, pz] = pend ? ["; a few items are still being checked", "，还有几项在核对"] : ["", ""]; // never "only" while something is unchecked
-  if (r.score >= 90) return missing.length
-    ? (pend ? v("go", `Good to install, but it lacks ${gaps}${pe}.`, `可以放心装，不过缺${gaps}${pz}。`) : v("go", `Good to install; it only lacks ${gaps}.`, `可以放心装，只是缺${gaps}。`))
-    : done ? v("go", "Good to install: its public record is complete.", "可以放心装，公开信息都齐了。")
-    : v("go", `Good to install${pe}.`, `可以放心装${pz}。`);
-  if (r.score >= 60) return missing.length
-    ? v("ok", `OK to install, but it lacks ${gaps}${pe}.`, `可以装，不过缺${gaps}${pz}。`)
-    : v("ok", `OK to install${pe}.`, `可以装${pz}。`);
+  if (r.score >= 60) {
+    const level = r.score >= 90 ? "go" : "ok";
+    if (missing.length) return v(level, `Public information is missing ${gaps}${pe}.`, `公开信息缺少${gaps}${pz}。`);
+    if (level === "go" && done) return v(level, "Its public information is complete. All applicable transparency checks passed.", "公开信息完整，适用的透明度检查都已通过。");
+    return pend ? v(level, "Some checks are still in progress.", "还有几项在核对。")
+      : v(level, "Public information is available. See the checks for details.", "已查到公开信息，详情见各项检查。");
+  }
   return v("look", missing.length ? `Take a closer look before installing: little about it is public; it lacks ${gaps}${pe}.` : `Take a closer look before installing: little about it is public${pe}.`,
     missing.length ? `装之前多看一眼：公开信息偏少，缺${gaps}${pz}。` : `装之前多看一眼：公开信息偏少${pz}。`);
 }

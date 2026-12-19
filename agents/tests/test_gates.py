@@ -541,6 +541,49 @@ class Order(unittest.TestCase):
 
 
 class SiteCopy(unittest.TestCase):
+    def test_suggestions_have_only_full_ids_and_names_and_both_byte_limits(self):
+        row = ["a.example/team/One", "小助手", "company", 100]
+        self.assertEqual(json.loads(B.suggestions([row])), {"agents": [row[:2]]})
+        with self.assertRaisesRegex(SystemExit, "too large"):
+            B.suggestions([["a.example", "查" * 200000]])
+        noisy = random.Random(42).randbytes(180000).hex()
+        with self.assertRaisesRegex(SystemExit, "too large"):
+            B.suggestions([["a.example", noisy]])
+
+    def test_directory_search_and_who_anchor(self):
+        page = B.index_page([], "../", 0)
+        for text in ("Check an agent", "调查智能体", "Filter this list", "在名单里筛选", 'id="who"', 'id="how"',
+                     'addEventListener("hashchange",openWho);openWho()', "w.open=true"):
+            self.assertIn(text, page)
+
+    def test_one_shared_search_on_both_homes_directories_and_404(self):
+        import build
+        from pathlib import Path
+        root = Path(B.HERE).parent
+        pages = [(root / f).read_text(encoding="utf-8") for f in ("index.html", "zh/index.html", "404.html")]
+        pages += [build.index_page([], "../", 0), B.index_page([], "../", 0)]
+        self.assertIn('<h1>' + B.T("Check an agent", "调查智能体") + '</h1>', pages[-1])
+        forms, scripts = [], set()
+        for page in pages:
+            self.assertEqual(page.count('role="search"'), 1)
+            self.assertEqual(page.count('id="hq"'), 1)
+            self.assertNotRegex(page, r'id="(?:aq|nq|q|results|asug)"')
+            form = re.search(r'<form class="hsearch".*?</form>', page, re.S)[0]
+            forms.append(form)
+            for token in ('type="submit"', 'id="hsug"', 'id="hv"', 'id="examples"', 'data-n="npx @playwright/mcp"',
+                          'data-en="Enter a name, URL, install command or lookup code"', 'data-zh="输入名称、网址、安装命令或查询码"'):
+                self.assertIn(token, form)
+            self.assertEqual(form.count("agents/a/"), 2)
+            urls = re.findall(r'<script defer src="[^"]*(assets/search[.]js[?]v=[0-9a-f]{10})"', page)
+            self.assertEqual(len(urls), 1)
+            scripts.update(urls)
+            self.assertNotIn("function classify(", page)
+        self.assertEqual(len(scripts), 1)
+        self.assertEqual(forms[-1], forms[-2])
+        for page in (build.privacy_page(), build.use_page("../../"), B.verify_page("../../")):
+            self.assertNotIn('role="search"', page)
+            self.assertNotIn("assets/search.js", page)
+
     def test_only_a_complete_build_reaches_the_site(self):
         import site_check
         d = tempfile.mkdtemp()
@@ -548,7 +591,16 @@ class SiteCopy(unittest.TestCase):
             json.dump({"h": signals(v1_card()), "o": other()}, open(os.path.join(d, "s.json"), "w"))
             B.main(os.path.join(d, "s.json"), os.path.join(d, "out"))
             self.assertEqual(site_check.check(os.path.join(d, "out")), [])
-            for f in ("agents/api/o.example.org.json", "agents/a/agent.example.com/index.html", "agents/index.html", "agents/api/index.json"):
+            from pathlib import Path
+            for path in Path(d, "out", "agents", "a").rglob("index.html"):
+                html = path.read_text(encoding="utf-8")
+                self.assertIn(B.MB.nav_links("../" * (len(path.relative_to(Path(d, "out")).parts) - 1), B.T), html)
+                self.assertNotIn('role="search"', html)
+            with open(os.path.join(d, "out", "agents/api/suggest.json"), encoding="utf-8") as f:
+                rows = json.load(f)["agents"]
+            self.assertEqual({a[0] for a in rows}, {"agent.example.com", "o.example.org"})
+            self.assertTrue(all(len(a) == 2 for a in rows))
+            for f in ("agents/api/suggest.json", "agents/api/o.example.org.json", "agents/a/agent.example.com/index.html", "agents/index.html", "agents/api/index.json"):
                 p = os.path.join(d, "out", f)
                 raw = open(p, "rb").read()
                 os.remove(p)
@@ -1094,9 +1146,13 @@ class OneTopBar(unittest.TestCase):
     def test_agent_pages_have_the_site_bar(self):
         from tools_nav import NAV
         want = [(u, f"{en}|{zh}") for u, en, zh in NAV]
-        for html in (B.verify_page("../../"), B.index_page([], "../", 0)):
+        for html in (B.verify_page("../../"), B.index_page([], "../", 0), B.delegation_page("../../"),
+                     B.ext_page("../../../../")):
             i = html.index('<nav id="mainnav"')
             nav = html[i:html.index("</nav>", i)]
             got = [(re.sub(r"^(\.\./)+", "", h), re.sub(r"\|+", "|", re.sub(r"<[^>]+>", "|", t)).strip("|"))
                    for h, t in re.findall(r'<a href="([^"]+)"[^>]*>(.*?)</a>', nav)]
             self.assertEqual(got, want)
+            footer = html.split("<footer")[1].split("</footer>")[0]
+            for path in ("mcp/report/", "mcp/early/"):
+                self.assertIn(path, footer)

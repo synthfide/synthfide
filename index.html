@@ -4,110 +4,97 @@
 <meta charset="utf-8">
 <script data-flag="js">document.documentElement.classList.add("js")</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Synthfide · Transparency and reputation for AI services</title>
-<meta name="description" content="Synthfide helps AI agents tell, fast, if they can work together: who the other side is, who stands behind it, and how open it is, from public, verifiable information only. Free to check.">
+<title>Synthfide · Check tools and AI agents</title>
+<meta name="description" content="See what a tool discloses and which websites say an AI agent acts for them.">
 <link rel="canonical" href="https://synthfide.com/">
 <link rel="alternate" hreflang="en" href="https://synthfide.com/">
 <link rel="alternate" hreflang="zh-CN" href="https://synthfide.com/zh/">
 <link rel="alternate" hreflang="x-default" href="https://synthfide.com/">
 <link rel="alternate" type="text/plain" href="./llms.txt" title="llms.txt">
 <link rel="preload" href="./assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="./assets/site.css?v=626cc23eca">
+<link rel="stylesheet" href="./assets/site.css?v=e686ff2a63">
 <meta name="theme-color" content="#F6F9FF">
 <link rel="icon" type="image/svg+xml" href="./assets/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="./assets/favicon-32.png">
 <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
-<meta property="og:title" content="Synthfide · Transparency and reputation for AI services">
-<meta property="og:description" content="Help agents tell, fast, if they can work together. Free checks for MCP servers and A2A agents.">
+<meta property="og:title" content="Synthfide · Check tools and AI agents">
+<meta property="og:description" content="See what a tool discloses and which websites say an AI agent acts for them.">
 <meta property="og:image" content="https://synthfide.com/assets/og-image.png">
 <meta property="og:url" content="https://synthfide.com/">
 <meta property="og:locale" content="en_US">
 <meta name="twitter:site" content="@synthfide">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://synthfide.com/assets/og-image.png">
-<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://synthfide.com/#org","name":"Synthfide","url":"https://synthfide.com/","logo":"https://synthfide.com/assets/apple-touch-icon.png","sameAs":["https://github.com/synthfide/synthfide","https://x.com/synthfide","https://www.npmjs.com/package/synthfide-mcp"]},{"@type":"WebSite","@id":"https://synthfide.com/#site","name":"Synthfide","url":"https://synthfide.com/","inLanguage":"en","description":"Synthfide helps AI agents tell, fast, if they can work together: who the other side is, who stands behind it, and how open it is, from public, verifiable information only. Free to check.","publisher":{"@id":"https://synthfide.com/#org"}}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://synthfide.com/#org","name":"Synthfide","url":"https://synthfide.com/","logo":"https://synthfide.com/assets/apple-touch-icon.png","sameAs":["https://github.com/synthfide/synthfide","https://x.com/synthfide","https://www.npmjs.com/package/synthfide-mcp"]},{"@type":"WebSite","@id":"https://synthfide.com/#site","name":"Synthfide","url":"https://synthfide.com/","inLanguage":"en","description":"See what a tool discloses and which websites say an AI agent acts for them.","publisher":{"@id":"https://synthfide.com/#org"}}]}</script>
 </head>
 <body>
 <div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 <div class="wrap">
-<header><a class="logo" href="./" aria-label="Synthfide home"><svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="ga1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#38BDF8"/></linearGradient></defs><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga1)" transform="rotate(0 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga1)" transform="rotate(90 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga1)" transform="rotate(180 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga1)" transform="rotate(270 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga1)" opacity=".55" transform="rotate(45 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga1)" opacity=".55" transform="rotate(135 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga1)" opacity=".55" transform="rotate(225 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga1)" opacity=".55" transform="rotate(315 50 50)"/><circle cx="50" cy="50" r="4" fill="url(#ga1)"/></svg><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">Menu</button><nav id="mainnav" aria-label="Main"><a href="./">Home</a><a href="./mcp/">MCP scores</a><a href="./agents/">Check an agent</a><a href="./mcp/report/">Report</a><a href="./mcp/early/">Early Claim</a><a href="./mcp/use/">Use with your AI</a></nav><div class="lang" role="group" aria-label="Language"><a href="./" hreflang="en" lang="en" aria-current="true">EN</a><a href="./zh/" hreflang="zh-CN" lang="zh-CN">中文</a></div></div></header>
-<main id="main">
-<div class="hero">
-  <div><div class="tag">MCP Transparency Score · Live</div><h1 class="hl">Help agents tell, <em>fast</em>, if they can work together.</h1><p class="mission">So AI agents everywhere can work together with confidence.</p><p class="sub">Any two agents can see who the other is, who stands behind it and how open it is, before they work together. Free scores for MCP servers and profiles for A2A agents, built only from public, verifiable information.</p><form class="hsearch" role="search" action="./mcp/" method="get"><label for="hq">Can I install it? Paste its name, link or install command</label><input id="hq" type="search" autocomplete="off" placeholder="e.g. Stripe, Notion, npx @playwright/mcp"><ul class="hsug" id="hsug" hidden></ul><div class="verdict" id="hv" role="status" aria-live="polite" hidden></div><p class="qtry">Try: <a href="./mcp/s/com.stripe/mcp/" data-n="com.stripe/mcp">Stripe</a><a href="./mcp/s/com.notion/mcp/" data-n="com.notion/mcp">Notion</a><a href="./mcp/s/app.linear/linear/" data-n="app.linear/linear">Linear</a><a href="./mcp/?q=npx%20%40playwright%2Fmcp" data-n="npx @playwright/mcp">npx @playwright/mcp</a><a href="./mcp/?q=https%3A%2F%2Fgithub.com%2Fgithub%2Fgithub-mcp-server" data-n="https://github.com/github/github-mcp-server">github.com/github/github-mcp-server</a></p></form><div class="cta"><a class="btn p" href="./mcp/">Check an MCP server</a><a class="btn s" href="./agents/">Check an agent</a></div><p class="rlink"><a href="./mcp/report/">New: MCP Ecosystem Transparency Report →</a></p><div class="addai install" id="add" data-inst><h3>Let your AI check MCP servers before installing them</h3><p><b>Easiest: send this to your AI.</b> It asks your AI to add it by itself, or, if it can’t, to show you how step by step.</p><div class="box"><div class="bar"><b>Text for your AI</b><button class="copy" type="button" data-copy="ai" aria-controls="ai" data-done="Copied">Copy</button></div><pre id="ai">Please add this MCP server to your own settings, so you can use it from now on:
+<header><a class="logo" href="./" aria-label="Synthfide home"><svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="ga1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#38BDF8"/></linearGradient></defs><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga1)" transform="rotate(0 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga1)" transform="rotate(90 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga1)" transform="rotate(180 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga1)" transform="rotate(270 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga1)" opacity=".55" transform="rotate(45 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga1)" opacity=".55" transform="rotate(135 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga1)" opacity=".55" transform="rotate(225 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga1)" opacity=".55" transform="rotate(315 50 50)"/><circle cx="50" cy="50" r="4" fill="url(#ga1)"/></svg><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">Menu</button><nav id="mainnav" aria-label="Main"><a href="./">Home</a><a href="./mcp/">MCP scores</a><a href="./agents/">Check an agent</a><a href="./mcp/use/">Let your AI check</a></nav><div class="lang" role="group" aria-label="Language"><a href="./" hreflang="en" lang="en" aria-current="true">EN</a><a href="./zh/" hreflang="zh-CN" lang="zh-CN">中文</a></div></div></header>
+<main id="main" class="home">
+<section id="lookup">
+  <p class="mission">So AI agents everywhere can work together with confidence.</p>
+  <h1>Check before you install a tool or connect to an AI agent.</h1>
+  <p class="sub">See what a tool discloses and which websites say an AI agent acts for them.</p>
+  <form class="hsearch" role="search" data-root="./" action="./mcp/" method="get">
+    <div class="query"><input id="hq" type="search" autocomplete="off" spellcheck="false" aria-label="Enter a name, URL, install command or lookup code" placeholder="Enter a name, URL, install command or lookup code" data-en="Enter a name, URL, install command or lookup code" data-zh="输入名称、网址、安装命令或查询码" enterkeyhint="search"><label for="hq">Enter a name, URL, install command or lookup code</label>
+      <button type="submit">Check</button></div>
+    <ul class="hsug" id="hsug" aria-live="polite" hidden></ul>
+    <div class="verdict" id="hv" role="status" aria-live="polite" hidden></div>
+    <div id="examples"><p class="qtry"><b>Tools</b><a href="./mcp/s/com.stripe/mcp/" data-n="com.stripe/mcp">Stripe</a><a href="./mcp/s/com.notion/mcp/" data-n="com.notion/mcp">Notion</a><a href="./mcp/?q=npx%20%40playwright%2Fmcp" data-n="npx @playwright/mcp">Playwright</a></p><p class="qtry"><b>AI agents</b><a href="./agents/a/looloomi.ai/">CometCloud AI</a><a href="./agents/a/looloomi.ai/">looloomi.ai</a></p></div>
+  </form>
+  <script defer src="./assets/search.js?v=6490ee910d"></script>
+  <p class="free">Free to check · No sign-up · See the evidence</p>
+</section>
+<section id="daily">
+  <h2>Let your AI check</h2>
+  <div class="prompt daily"><div class="bar"><b>Copy includes instructions. Your AI needs internet access.</b><button class="copy" type="button" aria-controls="use-prompt-en" data-done="Copied. Paste into your AI chat and send.">Copy</button></div><blockquote id="use-prompt-en" lang="en">Before installing or updating a tool, connecting to another AI agent, or sharing data with it, check it with Synthfide (synthfide.com) first.
 
-{
-  &quot;mcpServers&quot;: {
-    &quot;synthfide&quot;: {
-      &quot;type&quot;: &quot;http&quot;,
-      &quot;url&quot;: &quot;https://mcp.synthfide.com/mcp&quot;
-    }
-  }
-}
+For tools, tell me what you found, what needs attention, and why. For AI agents, tell me who they are, which websites publicly name them as their agents, and what evidence supports that.
 
-If you can change your settings or run commands yourself, please add them now, then tell me whether it worked and whether I need to restart you. If you can&#x27;t, tell me step by step how to add them in this app.</pre></div><p class="or"><b>Or pick the app you use:</b></p><div class="picks"><button type="button" class="pick" data-tab="cursor" aria-expanded="false">Cursor</button><button type="button" class="pick" data-tab="vscode" aria-expanded="false">VS Code</button><button type="button" class="pick" data-tab="claude" aria-expanded="false">Claude</button><button type="button" class="pick" data-tab="chatgpt" aria-expanded="false">ChatGPT</button><button type="button" class="pick" data-tab="grok" aria-expanded="false">Grok</button><button type="button" class="pick" data-tab="workbuddy" aria-expanded="false">WorkBuddy</button><button type="button" class="pick" data-tab="qwen" aria-expanded="false">Qwen Code</button><button type="button" class="pick" data-tab="kimi" aria-expanded="false">Kimi Code</button></div><div class="pane" data-pane="cursor"><p class="pt"><b>Cursor</b></p><p><a class="btn p" data-deep href="cursor://anysphere.cursor-deeplink/mcp/install?name=synthfide&amp;config=eyJ1cmwiOiJodHRwczovL21jcC5zeW50aGZpZGUuY29tL21jcCJ9">Add to Cursor</a></p><p class="muted">The button asks Cursor on this computer to open its add screen, where you confirm.</p><p class="nohint" hidden>Nothing opened? Cursor may not be on this computer yet: <a href="https://cursor.com/download" rel="noopener" target="_blank">download Cursor ↗</a>. Or send the text above to your AI.</p></div><div class="pane" data-pane="vscode"><p class="pt"><b>VS Code</b></p><p><a class="btn p" data-deep href="vscode:mcp/install?%7B%22name%22%3A%22synthfide%22%2C%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fmcp.synthfide.com%2Fmcp%22%7D">Add to VS Code</a></p><p class="muted">The button asks VS Code on this computer to open its add screen, where you confirm.</p><p class="nohint" hidden>Nothing opened? VS Code may not be on this computer yet: <a href="https://code.visualstudio.com/download" rel="noopener" target="_blank">download VS Code ↗</a>. Or send the text above to your AI.</p></div><div class="pane" data-pane="claude"><p class="pt"><b>Claude</b></p><p>Claude app or claude.ai:</p><ol><li>Copy the address:<div class="box"><div class="bar"><b>Address</b><button class="copy" type="button" data-copy="c-addr" aria-controls="c-addr" data-done="Copied">Copy</button></div><pre id="c-addr">https://mcp.synthfide.com/mcp</pre></div></li><li>Open <a href="https://claude.ai/customize/connectors" rel="noopener" target="_blank">Claude connectors ↗</a>.</li><li>Choose “Add custom connector”, paste the address and add it.</li></ol><p>Using Claude Code? Just send the text above to it.</p></div><div class="pane" data-pane="chatgpt"><p class="pt"><b>ChatGPT</b></p><ol><li>Copy the address:<div class="box"><div class="bar"><b>Address</b><button class="copy" type="button" data-copy="g-addr" aria-controls="g-addr" data-done="Copied">Copy</button></div><pre id="g-addr">https://mcp.synthfide.com/mcp</pre></div></li><li>Open <a href="https://chatgpt.com/plugins" rel="noopener" target="_blank">ChatGPT Plugins ↗</a>, tap “+” and choose “Add custom MCP server”.</li><li>Type the name synthfide, paste the address and choose “No authentication”.</li><li>Read the notice it shows. If you trust who runs the server, tick “I understand and want to continue”, tap “Create as a plugin”, then install the new plugin.</li></ol></div><div class="pane" data-pane="grok"><p class="pt"><b>Grok</b></p><ol><li>Copy the address:<div class="box"><div class="bar"><b>Address</b><button class="copy" type="button" data-copy="x-addr" aria-controls="x-addr" data-done="Copied">Copy</button></div><pre id="x-addr">https://mcp.synthfide.com/mcp</pre></div></li><li>Open <a href="https://grok.com/connectors" rel="noopener" target="_blank">Grok connectors ↗</a>.</li><li>Tap “New Connector”, choose “Custom” and paste the address.</li></ol></div><div class="pane" data-pane="workbuddy"><p class="pt"><b>WorkBuddy</b></p><ol><li>Copy this:<div class="box"><div class="bar"><b>WorkBuddy</b><button class="copy" type="button" data-copy="w-cfg" aria-controls="w-cfg" data-done="Copied">Copy</button></div><pre id="w-cfg">{
-  &quot;mcpServers&quot;: {
-    &quot;synthfide&quot;: {
-      &quot;url&quot;: &quot;https://mcp.synthfide.com/mcp&quot;
-    }
-  }
-}</pre></div></li><li>In the WorkBuddy desktop app, open “Experts · Skills · Connectors”, choose “Custom connector”, then “Add MCP”.</li><li>Paste it in place of what is there and save. Check the name and address; if you trust who runs the server, tap “Trust”.</li></ol></div><div class="pane" data-pane="qwen"><p class="pt"><b>Qwen Code</b></p><p>In Qwen Code, send the text above to it.</p><p>Or paste this into your terminal (on Windows, use PowerShell). It is added for all your projects; one already added under the same name is replaced.</p><div class="box"><div class="bar"><b>Qwen Code</b><button class="copy" type="button" data-copy="q-cmd" aria-controls="q-cmd" data-done="Copied">Copy</button></div><pre id="q-cmd">qwen mcp add --transport http synthfide &quot;https://mcp.synthfide.com/mcp&quot;</pre></div></div><div class="pane" data-pane="kimi"><p class="pt"><b>Kimi Code</b></p><p>In Kimi Code, send the text above to it.</p><p>Or type /mcp-config, choose to add a server and paste this address:</p><div class="box"><div class="bar"><b>Address</b><button class="copy" type="button" data-copy="k-addr" aria-controls="k-addr" data-done="Copied">Copy</button></div><pre id="k-addr">https://mcp.synthfide.com/mcp</pre></div></div></div></div>
-  <div class="art" aria-hidden="true"><div class="ring r3"></div><div class="ring"></div><div class="ring r2"></div><div class="halo"></div><svg class="big" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="ga2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#38BDF8"/></linearGradient></defs><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga2)" transform="rotate(0 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga2)" transform="rotate(90 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga2)" transform="rotate(180 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga2)" transform="rotate(270 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga2)" opacity=".55" transform="rotate(45 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga2)" opacity=".55" transform="rotate(135 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga2)" opacity=".55" transform="rotate(225 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga2)" opacity=".55" transform="rotate(315 50 50)"/><circle cx="50" cy="50" r="4" fill="url(#ga2)"/></svg>
-    <div class="chip c1"><i></i>public <b>evidence</b></div><div class="chip c2"><b>12</b> checks</div><div class="chip c3"><b>6</b> tiers</div></div>
-</div>
-<section id="score"><div class="eyebrow" aria-hidden="true">01</div><h2>How the Transparency Score works</h2><div class="grid"><div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M6 3h9l3 3v15H6z"/><path d="M9 12l2 2 4-4"/></svg></div><h3>Public evidence only</h3><p>Every check links to the public record behind it: the MCP Registry, the source repository, the package registry or the service's own site.</p></div><div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M5 7h14"/><path d="M5 7l-3 7h6z"/><path d="M19 7l-3 7h6z"/></svg></div><h3>Fair to every project</h3><p>Stars, downloads and brand size never add points. Closed-source hosted servers have their own checks and can earn full marks.</p></div><div class="card"><div class="ic"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></div><h3>A number only with enough evidence</h3><p>A score is published once the completed checks cover 80% of the applicable points. Checks that do not apply are left out of the total.</p></div><div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M4 18l6-6 4 4 6-8"/><path d="M14 8h6v6"/></svg></div><h3>A clear path to improve</h3><p>Each page lists the missing items and the points each one adds, with the tier medal once the server is scored, and a score card to share where one has been made.</p></div></div><p class="rlink"><a href="./mcp/#how">See the full scoring rules v1.1 ›</a></p></section>
-<section id="tiers"><div class="eyebrow" aria-hidden="true">02</div><h2>Six tiers</h2><p class="lead2">Every scored server gets a tier and medal, and a shareable score card where one has been made. Diamond needs 100 on every daily record for 30 days in a row under the same rules version. Until the completed checks cover 80% of the applicable points there is no score and no tier yet; the card shows "Score pending".</p><div class="tiers"><div class="tier t0"><img src="./mcp/medals/diamond.jpg" alt="" width="96" height="96" loading="lazy"><b>Diamond</b><span>100 for 30 days in a row</span></div><div class="tier t1"><img src="./mcp/medals/platinum.jpg" alt="" width="96" height="96" loading="lazy"><b>Platinum</b><span>98–100</span></div><div class="tier t2"><img src="./mcp/medals/gold.jpg" alt="" width="96" height="96" loading="lazy"><b>Gold</b><span>90–97</span></div><div class="tier t3"><img src="./mcp/medals/silver.jpg" alt="" width="96" height="96" loading="lazy"><b>Silver</b><span>80–89</span></div><div class="tier t4"><img src="./mcp/medals/bronze.jpg" alt="" width="96" height="96" loading="lazy"><b>Bronze</b><span>60–79</span></div><div class="tier t5"><img src="./mcp/medals/starter.jpg" alt="" width="96" height="96" loading="lazy"><b>Starter</b><span>0–59</span></div></div></section>
-<section id="early" class="early-sec"><div class="eyebrow" aria-hidden="true">03</div><h2>Early Claim · 500 places</h2>
-<p class="emark" aria-hidden="true"><span class="star">★</span><b>Early Claim · first 500 owners</b></p>
-<p class="lead2">The first 500 owners (GitHub accounts, organizations or domains) to claim an MCP server on Synthfide get a numbered Early Claim mark on that server's page and a place on the Early Claim list while the claim stays active. One server per owner, and the server must be listed in the official MCP Registry before launch. A claim is verified on the spot and never changes transparency scores, regular ranking or search order.</p>
-<div class="counter" data-live="{left} of {limit} places left" data-full="{limit}/{limit} · Early Claim closed. You can still claim your server; new claims no longer get the mark."><span class="st on">Open now: 500 places</span><div class="barw" hidden><i></i></div></div>
-<ol class="steps"><li>Find your server at synthfide.com/mcp and open its page.</li><li>Tap <b>Claim with GitHub</b> (a read-only sign-in), or add one DNS record for a domain. Other ways are listed on the page too.</li><li>The claim is verified on the spot. When the server qualifies for Early Claim and places remain, your page shows its Early Claim number.</li></ol>
-<div class="prompt claim"><div class="bar"><b>Or send this to your coding agent</b><button class="copy" type="button" aria-controls="claim-prompt" data-done="Copied">Copy</button></div><blockquote id="claim-prompt">Claim my MCP server on Synthfide (synthfide.com) for me.
-
-1. Find the server name in server.json or package.json "mcpName" in this repository and confirm it with me.
-2. Call the claim_server tool of the Synthfide MCP server (https://mcp.synthfide.com/mcp) with that name. Without the tool, read https://mcp.synthfide.com/claim/start?name=&lt;name&gt;
-3. Do the first listed step you can finish yourself. Show me any change before you commit or push, and never send any token, key or password to Synthfide.
-4. Verify with claim_server (action "verify", with the same method, plus the gist URL for a gist). Without the tool, POST https://mcp.synthfide.com/claim/verify with JSON such as {"name":"&lt;name&gt;","method":"&lt;method&gt;"} (&lt;method&gt; is the method of the step you did, as step 2 lists it: file, dns or gist; add "gist":"&lt;gist URL&gt;" for a gist). Tell me the result it returns.</blockquote></div>
-<div class="elinks"><a class="btn p" href="https://synthfide.com/mcp/early/">Early Claim list</a><a class="btn s" href="https://github.com/synthfide/synthfide/blob/main/mcp-score/README.md#claim-your-page">Full rules</a></div><p class="note">Early Claim recognizes early participation only and does not indicate endorsement, security certification, or a higher Transparency Score.</p></section>
-<section id="developers"><div class="eyebrow" aria-hidden="true">04</div><h2>Get started</h2><div class="grid3h"><div class="card"><h3>Find your server</h3><p>Search for your server to see its score, the evidence behind each check and what to add next.</p><a class="btn p" href="./mcp/">Find your server</a></div><div class="card"><h3>Let your AI check first</h3><p>Send one text to your AI assistant. It asks the assistant to look up the score here before it installs a tool or connects to another agent.</p><a class="btn s" href="./mcp/use/">Get the text to send</a></div><div class="card"><h3>Check an agent</h3><p>Type an agent's name, website or card address: see who it is, and which websites say they sent it.</p><a class="btn s" href="./agents/">Check an agent</a></div></div>
-<details class="fold" id="agent"><summary>Send this to your coding agent to get your MCP server ready</summary><p class="lead">Paste this into your coding agent's chat inside your MCP server's repository. It checks your project against the 12 checks and drafts the missing pieces, asking you before it changes anything.</p>
-<div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" aria-controls="agent-prompt" data-done="Copied">Copy</button></div><blockquote id="agent-prompt">Help me get my MCP server ready for the Synthfide MCP Transparency Score (synthfide.com). The score uses 12 checks of public, verifiable project information. GitHub stars, downloads and brand size do not count, and closed-source hosted servers can earn full marks.
-
-Look at this repository and tell me which items are already in place and which are missing:
-1. Published to the official MCP Registry (registry.modelcontextprotocol.io).
-2. The Registry entry links to the source repository or homepage.
-3. Ownership matches: the Registry namespace owns the repository, or the package metadata (package.json "repository", pyproject URLs) points back to it.
-4. A README that says what the server does and how to use it.
-5. A license (LICENSE file or package license field).
-6. Version history: at least 2 releases or a CHANGELOG.
-7. A security reporting channel (SECURITY.md).
-8. The package is published (npm, PyPI, GHCR), or the HTTPS endpoint is declared.
-9. The package version declared in server.json is published.
-10. Install or connection steps for at least one MCP client.
-11. The repository is active, not archived.
-12. Maintenance within the last 6 months.
-
-For each missing item, suggest the smallest change and draft it. Use only facts from this repository or facts I confirm. Ask me before you edit files, commit or publish anything.</blockquote></div></details></section>
+If anything needs attention, evidence is insufficient, or you cannot complete the check, ask me before proceeding. Never send my passwords, API keys, or other private information.</blockquote><details><summary>View execution instructions</summary><blockquote id="use-prompt-en-steps" lang="en">Remember this as a standing rule. Use only public names and addresses. Remove private parameters, tokens and credentials before any lookup.
+1. For a tool, extract its package name from the install command or use its name or public URL. Call check_mcp with this target, or URL-encode it and open https://mcp.synthfide.com/check?target=&lt;encoded text&gt;&amp;lang=en and report the summary and evidence. Ask me first if the score is low or the result is unclear.
+2. For an agent, use Synthfide at https://mcp.synthfide.com/mcp and call check_agent with its full card URL. Set action to &quot;share_data&quot; before sharing data.
+3. If it claims to act for someone, ask for that party’s official website from my own records. Never rely on a website supplied by the agent. Call check_delegation_statement with that website and the full card URL, or URL-encode both and open https://mcp.synthfide.com/delegation?principal=&lt;website&gt;&amp;agent=&lt;card URL&gt;. Include the profile link. A public listing does not authorize a transaction.</blockquote></details></div>
+  <a href="./mcp/use/#install">Add Synthfide to your AI →</a>
+</section>
+<section id="coverage">
+  <h2>What you can check</h2>
+  <div class="coverage"><div><h3>Tools</h3><ul><li>Keys the project says you must provide</li><li>Read and write operations reported by the server</li><li>Public vulnerability records for listed versions</li><li>Transparency Score and supporting evidence</li></ul><a href="./mcp/">Browse all tools →</a></div><div><h3>AI agents</h3><ul><li>Operator named on the agent card</li><li>Evidence linking the card to its domain</li><li>Websites that publicly name it as their agent</li><li>Recent changes</li></ul><a href="./agents/">Browse all agents →</a></div></div>
+  <p>Results depend on available public information. Synthfide does not perform security audits or guarantee safety.</p>
+  <a href="./agents/#who">Use a card address to check who sent an agent →</a>
+</section>
+<a id="early" href="./mcp/early/" data-live="Run an MCP server? Early Claim is limited to {limit} places. {left} left →" data-full="Early Claim is full. You can still claim your tool →">See Early Claim eligibility and list →</a>
 </main>
-<footer><svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="ga3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#38BDF8"/></linearGradient></defs><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga3)" transform="rotate(0 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga3)" transform="rotate(90 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga3)" transform="rotate(180 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga3)" transform="rotate(270 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga3)" opacity=".55" transform="rotate(45 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga3)" opacity=".55" transform="rotate(135 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga3)" opacity=".55" transform="rotate(225 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga3)" opacity=".55" transform="rotate(315 50 50)"/><circle cx="50" cy="50" r="4" fill="url(#ga3)"/></svg><div><p class="tools"><a href="./mcp/">Check an MCP server</a> · <a href="./agents/">Check an agent</a> · <a href="./mcp/use/">Let your AI check first</a> · <a href="./mcp/early/">Early Claim</a> · <a href="./mcp/improved/">Most improved this week</a> · <a href="./agents/verify/">Show an agent is yours</a> · <a href="./mcp/report/">Ecosystem report</a></p>© 2026 Synthfide · The Transparency Score measures public, verifiable project information. It is not a security audit, endorsement or guarantee of reliability. · <a href="https://github.com/synthfide/synthfide">GitHub</a> · <a href="https://x.com/synthfide">X (@synthfide)</a> · <a href="./privacy/">Privacy</a> · <button type="button" class="fblink" data-fb-open>Feedback</button></div></footer>
+<footer class="homefoot"><div><b>Look up</b><a href="./mcp/">MCP scores</a><a href="./agents/">Check an agent</a><a href="./mcp/report/">Ecosystem report</a><a href="./mcp/improved/">Most improved this week</a></div><div><b>Help</b><a href="./mcp/use/">Let your AI check</a><a href="./mcp/use/#install" id="add">Install Synthfide</a><a href="./mcp/#how" id="score">Scoring rules v1.1</a><a href="./mcp/#tiers" id="tiers">Six tiers</a><a href="./agents/#how">Agent checks</a></div><div><b>For owners</b><a href="./mcp/early/">Early Claim</a><a href="./mcp/#claim">Claim a tool</a><a href="./agents/verify/">Show an agent is yours</a><a href="./mcp/#developers" id="developers">Get started</a><a href="./mcp/#prepare" id="agent">Prepare your tool</a></div><div><b>About</b><a href="https://github.com/synthfide/synthfide">GitHub</a><a href="https://x.com/synthfide">X (@synthfide)</a><a href="./privacy/">Privacy</a><button type="button" class="fblink" data-fb-open>Feedback</button></div><small>© 2026 Synthfide</small></footer>
 </div>
 <script>
-(function(){document.querySelectorAll("[data-inst]").forEach(function(c){var tabs=c.querySelectorAll("[data-tab]"),panes=c.querySelectorAll("[data-pane]");tabs.forEach(function(b){b.addEventListener("click",function(){var open=b.getAttribute("aria-expanded")!=="true",k=b.getAttribute("data-tab");tabs.forEach(function(x){x.setAttribute("aria-expanded",String(open&&x===b))});panes.forEach(function(p){p.classList.toggle("on",open&&p.getAttribute("data-pane")===k)})})});c.querySelectorAll("a[data-deep]").forEach(function(a){a.addEventListener("click",function(){var h=a.closest(".pane").querySelector(".nohint");setTimeout(function(){if(h)h.hidden=false},1500)})})})})();
 document.querySelectorAll('.lang a[hreflang]').forEach(function(a){a.addEventListener('click',function(){try{localStorage.setItem('sf-lang',a.getAttribute('hreflang'))}catch(e){}})});
 (function(){var b=document.querySelector('header .menu');if(!b)return;var h=b.closest('header');b.addEventListener('click',function(){b.setAttribute('aria-expanded',h.classList.toggle('open'))});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&h.classList.contains('open')){h.classList.remove('open');b.setAttribute('aria-expanded','false');b.focus()}})})();
 document.querySelectorAll('.copy').forEach(function(b){b.addEventListener('click',function(){
-  var t=document.getElementById(b.getAttribute('aria-controls')).innerText,d=b.dataset.label||(b.dataset.label=b.textContent);
+  var id=b.getAttribute('aria-controls'),steps=document.getElementById(id+'-steps');
+  var t=document.getElementById(id).textContent+'\n\n'+steps.textContent,d=b.dataset.label||(b.dataset.label=b.textContent);
   (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){b.textContent=b.dataset.done;setTimeout(function(){b.textContent=d},1800)},function(){
-    var r=document.createRange();r.selectNodeContents(document.getElementById(b.getAttribute('aria-controls')));var s=getSelection();s.removeAllRanges();s.addRange(r);});
+    var m=b.closest('.prompt').querySelector('textarea')||b.closest('.prompt').appendChild(document.createElement('textarea'));
+    m.readOnly=true;m.value=t;m.focus();m.select();
+  });
 });});
-(function(){var c=document.querySelector('.counter');if(!c||!window.fetch)return;
-var st=c.querySelector('.st'),bw=c.querySelector('.barw'),num=function(x){return typeof x==='number'&&isFinite(x)&&x>=0?Math.floor(x):null};
-function load(){fetch('https://synthfide.com/mcp/api/early.json',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){
-var lim=num(d.limit)||500,n=[d.awarded_total,d.taken,d.claimed].map(num).filter(function(x){return x!==null})[0];
-if(d.full===true||(n!=null&&n>=lim)){st.textContent=c.dataset.full.split('{limit}').join(lim);st.classList.remove('on');c.classList.add('full');bw.hidden=true;document.querySelectorAll('.steps,.prompt.claim').forEach(function(x){x.hidden=true});return true}
-if(n==null)return;
-st.textContent=c.dataset.live.replace('{left}',lim-n).replace('{limit}',lim);bw.hidden=false;bw.querySelector('i').style.width=((lim-n)/lim*100)+'%';}).catch(function(){}).then(function(full){if(!full)setTimeout(load,60000)})}
-load();})();
+(function(){
+  var banner=document.getElementById('early');
+  if(!banner||!window.fetch)return;
+  var fallback=banner.textContent;
+  function load(){
+    fetch('https://mcp.synthfide.com/early',{cache:'no-store'}).then(function(r){
+      if(!r.ok)throw Error();return r.json()
+    }).then(function(d){
+      if(!Number.isSafeInteger(d.limit)||d.limit<=0||!Number.isSafeInteger(d.remaining)||d.remaining<0||d.remaining>d.limit)throw Error();
+      banner.textContent=d.remaining===0?banner.dataset.full:banner.dataset.live.replace('{left}',d.remaining).replace('{limit}',d.limit);
+      return d.remaining===0
+    }).catch(function(){banner.textContent=fallback}).then(function(full){if(!full)setTimeout(load,60000)})
+  }
+  load()
+})();
 // footer "Feedback": a one-line box in place; Enter sends (never while an input method is composing), Esc closes
 (function(){var a=document.querySelector('[data-fb-open]');if(!a||!window.fetch)return;
 a.addEventListener('click',function(){if(a.nextElementSibling&&a.nextElementSibling.classList.contains('fbline'))return;
@@ -121,73 +108,15 @@ a.addEventListener('click',function(){if(a.nextElementSibling&&a.nextElementSibl
       function(){b.disabled=false;var e=s.querySelector('.fberr')||s.appendChild(document.createElement('span'));e.className='fberr';e.textContent="Not sent. Please try again in a minute."})}
   b.addEventListener('click',go);i.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();go()}if(e.key==='Escape')s.remove()});i.focus()})})();
 </script>
-<script data-part="search">
-/*rank:start*/
-// Search ranking, shared with the home page's search box (site/build.py copies this block): the brand's own server first,
-// then exact names, then names and titles that start with or contain what was typed, ignoring case, spaces and punctuation.
-function SF_rank(r,raw){var v=raw.trim().toLowerCase(),vn=v.replace(/[^a-z0-9\u4e00-\u9fff]/g,""),n=r[0].toLowerCase(),t=(r[1]||"").toLowerCase(),
-  ns=n.split("/")[0],last=n.split("/").pop(),p=ns.split("."),brand=ns.indexOf("io.github.")===0?p[2]:(p[1]||p[0]),
-  nn=n.replace(/[^a-z0-9]/g,""),tn=t.replace(/[^a-z0-9\u4e00-\u9fff]/g,""),ln=last.replace(/[^a-z0-9]/g,"");
-  if(!vn)return -1;if(r[0]===raw.trim())return 0;
-  var gen=/^(mcp|server|mcp-server)$/.test(last);
-  if(brand&&brand.replace(/[^a-z0-9]/g,"")===vn)return 0.2;  // the brand's own servers, short brands too: com.stripe/mcp, com.stripe/payments, com.hp/x
-  if(vn.length>=3&&brand){
-    // a near brand (io.github.getsentry/sentry-mcp) comes next, never level with an exact one: io.github.stripeabc/mcp stays below com.stripe/mcp
-    if((vn.indexOf(brand)===0&&ln.indexOf(vn)>=0)||(brand.length-vn.length<=3&&(brand.slice(-vn.length)===vn||brand.indexOf(vn)===0)&&(gen||ln.indexOf(vn)>=0)))return 0.3}
-  if(n===v||last===v||ln===vn)return 0.5;if(tn===vn)return 1;if(brand===vn)return 1.2;
-  if(ln.indexOf(vn)===0||tn.indexOf(vn)===0)return 2;if(nn.indexOf(vn)>=0||tn.indexOf(vn)>=0)return 3;return -1}
-// The bold line of a result: the title, or a short name when there is no title or it only repeats the name
-function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],i=n.lastIndexOf("/"),ns=n.slice(0,i),last=n.slice(i+1),p=ns.split("."),
-  brand=ns.indexOf("io.github.")===0?p[2]:(p[1]||p[0]);  // com.cloudflare.mcp/mcp -> Cloudflare
-  return ns&&brand&&/^(mcp|server|mcp-server)$/i.test(last)?brand.charAt(0).toUpperCase()+brand.slice(1):last}
-
-// home box: candidates appear while typing (the full list loads on first use). Enter, a candidate or an example asks
-// mcp.synthfide.com/check and shows its one plain sentence in place, with "see why" and "copy for your AI".
-// Without scripts the form still opens all results on /mcp/. Everything from the answer is set as text, never as HTML.
-(function(){var f=document.querySelector('.hsearch'),q=document.getElementById('hq'),ul=document.getElementById('hsug'),out=document.getElementById('hv');if(!f||!q||!ul||!out||!window.fetch)return;
-  var tm,root="./",lang="en",W={"busy": "Checking…", "err": "Could not check right now. Please try again in a minute.", "why": "See why", "copy": "Copy for your AI", "copied": "Copied", "cfail": "Copy this text", "src": "Synthfide check: ", "more": " Details: ", "o": " (", "c": ")", "enter": "Press Enter for the answer", "none": "No close match in the list. Press Enter for the answer."},data=null,busy=null,seq=0,sug=0,asked=null,pick=null;  // asked: the box text the answer shown is for  // pick: [what the box shows, the exact name it stands for]
-  var LEVELS=/^(go|ok|look|stop|wait|pick|none)$/;
-  function load(){if(!busy)busy=fetch(root+'mcp/api/index.json').then(function(x){if(!x.ok)throw 0;return x.json()}).then(function(d){data=(d.servers||[]).filter(function(r){return Array.isArray(r)&&typeof r[0]==='string'});return data}).catch(function(e){busy=null;throw e});return busy}
-  function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
-  function looksTyped(v){return /^((npx|bunx|pnpx|uvx)\s|pnpm\s+dlx\s|npm\s+(exec|x)\s|uv\s+tool\s+run\s|pipx\s+run\s|(docker|podman)\s+(container\s+)?run\s)/i.test(v)||/:\/\/|^git@|^(www\.)?github\.com\//i.test(v)}  // a command or a link: answered on Enter, not matched against names
-  function target(v){if(pick&&v===pick[0])return pick[1];return /^(www\.)?github\.com\//i.test(v)?'https://'+v:v}
-  function hide(){clearTimeout(tm);sug++;ul.hidden=true;ul.textContent=''}  // a list still loading never comes back over an answer
-  function show(){var v=q.value.trim();if(pick&&v!==pick[0])pick=null;if(v.length<2||pick){hide();return}var mine=++sug;
-    if(looksTyped(v)){ul.textContent='';ul.appendChild(el('li','none',W.enter));ul.hidden=false;return}
-    load().then(function(d){if(mine!==sug||q.value.trim()!==v)return;var h=[];for(var i=0;i<d.length;i++){var k=SF_rank(d[i],v);if(k>=0)h.push([k,d[i]])}
-      h.sort(function(a,b){return a[0]-b[0]||(b[1][2]||0)-(a[1][2]||0)});ul.textContent='';
-      h.slice(0,6).forEach(function(x){var r=x[1],li=el('li'),a=el('a');a.href=root+'mcp/s/'+r[0]+'/';a.dataset.n=r[0];a.dataset.s=SF_short(r);
-        a.appendChild(el('b',null,SF_short(r)));a.appendChild(el('small',null,r[0]));a.appendChild(el('span',null,r[2]==null?'—':String(r[2])));li.appendChild(a);ul.appendChild(li)});
-      if(!h.length)ul.appendChild(el('li','none',W.none));ul.hidden=false},function(){if(mine===sug&&q.value.trim()===v){ul.hidden=true;ul.textContent=''}})}  // a failed old request leaves a newer one alone
-  function copy(s,b){var my=seq;function done(){if(my!==seq)return;b.textContent=W.copied;setTimeout(function(){b.textContent=W.copy},1800)}
-    function old(){if(my!==seq)return;var t=el('textarea'),ok=false;t.value=s;t.setAttribute('readonly','');t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.select();try{ok=document.execCommand('copy')}catch(e){}t.remove();if(my!==seq)return;if(ok){done();return}  // an answer that was replaced meanwhile is left alone
-     
-      var m=out.querySelector('.vman')||out.appendChild(el('textarea','vman'));m.value=s;m.readOnly=true;m.setAttribute('aria-label',W.cfail);b.textContent=W.cfail;m.focus();m.select()}  // not copied: the text is shown, selected, to copy by hand
-    if(navigator.clipboard)navigator.clipboard.writeText(s).then(done,old);else old()}
-  function render(d){var lv=LEVELS.test(d.verdict_level)?d.verdict_level:'none',v=typeof d.verdict==='string'&&d.verdict?d.verdict:W.err,
-      name=typeof d.name==='string'?d.name:'',page=typeof d.page==='string'&&/^https:\/\/synthfide\.com\//.test(d.page)?d.page:'';
-    out.className='verdict '+lv;out.textContent='';out.appendChild(el('p','vt',v));
-    if(name)out.appendChild(el('p','vn',name));
-    if(lv==='pick'&&Array.isArray(d.candidates)){var c=el('div','vc');
-      d.candidates.slice(0,6).forEach(function(x){if(!x||typeof x.name!=='string')return;var s=SF_short([x.name,typeof x.title==='string'?x.title:'']),b=el('button');b.type='button';
-        b.appendChild(el('b',null,s));b.appendChild(el('small',null,x.name));b.addEventListener('click',function(){choose(s,x.name)});c.appendChild(b)});
-      out.appendChild(c)}
-    var row=el('div','va');
-    if(page){var a=el('a',null,W.why+' →');a.href=page;row.appendChild(a)}
-    if(lv!=='pick'){var b=el('button','vcopy',W.copy);b.type='button';b.addEventListener('click',function(){copy(W.src+v+(name?W.o+name+W.c:'')+(page?W.more+page:''),b)});row.appendChild(b)}
-    if(row.firstChild)out.appendChild(row)}
-  function check(t){var my=++seq;asked=q.value.trim();hide();out.hidden=false;out.className='verdict wait';out.textContent='';out.appendChild(el('p','vt',W.busy));
-    fetch('https://mcp.synthfide.com/check',{method:'POST',headers:{'content-type':'text/plain'},body:JSON.stringify({target:t,lang:lang,intent:'verify'})})  // in the body, never in an address: a pasted command may hold keys
-      .then(function(r){if(!r.ok)throw 0;return r.json()})
-      .then(function(d){if(my===seq)render(d&&typeof d==='object'?d:{})},function(){if(my!==seq)return;out.className='verdict none';out.textContent='';out.appendChild(el('p','vt',W.err))})}
-  function choose(shown,name){pick=[shown,name];q.value=shown;check(name)}
-  q.addEventListener('input',function(){clearTimeout(tm);if(asked!==null&&q.value.trim()!==asked){seq++;asked=null;out.hidden=true;out.textContent=''}tm=setTimeout(show,120)});  // an answer never stays under different textq.addEventListener('focus',function(){load().catch(function(){})});
-  f.addEventListener('submit',function(e){e.preventDefault();clearTimeout(tm);var v=q.value.trim();if(v.length<2){q.focus();return}check(target(v))});
-  function plainClick(e){return !(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button)}  // a new tab or window still opens the full page
-  ul.addEventListener('click',function(e){var a=e.target.closest('a[data-n]');if(!a||!plainClick(e))return;e.preventDefault();choose(a.dataset.s,a.dataset.n)});
-  f.querySelectorAll('.qtry a[data-n]').forEach(function(a){a.addEventListener('click',function(e){if(!plainClick(e))return;e.preventDefault();choose(a.textContent,a.dataset.n)})});
-  document.addEventListener('click',function(e){if(!e.target.closest('.hsearch'))hide()});q.addEventListener('keydown',function(e){if(e.key==='Escape')hide()})})();
-
+<script data-part="anchors">
+(function(){
+  function redirect(){
+    if(!/^#(add|score|tiers|developers|agent)$/.test(location.hash))return;
+    var link=document.getElementById(location.hash.slice(1));
+    if(link)location.replace(link.href)
+  }
+  window.addEventListener('hashchange',redirect);redirect()
+})();
 </script>
 </body>
 </html>

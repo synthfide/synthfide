@@ -15,7 +15,11 @@ def check(out):
     base = os.path.join(out, "agents")
     try:
         with open(os.path.join(base, "api", "index.json"), encoding="utf-8") as f:
-            ids = [a[0] for a in json.load(f)["agents"]]
+            rows = json.load(f)["agents"]
+            ids = [a[0] for a in rows]
+        with open(os.path.join(base, "api", "suggest.json"), encoding="utf-8") as f:
+            if json.load(f) != {"agents": [row[:2] for row in rows]}:
+                return ["suggestions differ from the directory"]
     except Exception as e:
         return [f"index unreadable ({type(e).__name__})"]
     bad = [] if ids else ["index lists no agents"]

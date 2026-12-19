@@ -1,4 +1,4 @@
-"""The /agents/ search box, run in node against the page the real builder writes (search_page.test.mjs)."""
+"""The /agents/ list filter, run in node against the page the real builder writes (search_page.test.mjs)."""
 import os, shutil, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -14,11 +14,14 @@ def P(i, u, n):
 
 class SearchPage(unittest.TestCase):
     @unittest.skipUnless(shutil.which("node"), "node is needed to run the page script")
-    def test_search_box(self):
+    def test_list_filter_and_who(self):
         html = B.index_page([P("alpha.example.org", "https://alpha.example.org/.well-known/agent-card.json", "Alpha"),
                              P("notalpha.example.org", "https://notalpha.example.org/.well-known/agent-card.json", "Not Alpha"),
                              P("alpha.example.org/b", "https://alpha.example.org/b/.well-known/agent-card.json", "Alpha B")], "../", 3)
-        with tempfile.NamedTemporaryFile("w", suffix=".html", delete=False) as f:
+        examples = html.split('id="examples"')[1].split("</div>")[0]
+        self.assertIn('agents/a/alpha.example.org/">Alpha</a>', examples)
+        self.assertIn('agents/a/alpha.example.org/">alpha.example.org</a>', examples)
+        with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".html", delete=False) as f:
             f.write(html)
         try:
             r = subprocess.run(["node", "--test", os.path.join(HERE, "search_page.test.mjs")], capture_output=True, text=True,

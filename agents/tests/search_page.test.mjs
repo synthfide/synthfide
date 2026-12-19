@@ -8,44 +8,72 @@ import { readFileSync } from "node:fs";
 const html = readFileSync(process.env.AGENTS_PAGE, "utf8");
 const at = html.lastIndexOf("<script>") + 8, script = html.slice(at, html.indexOf("</script>", at));
 
-function page() {
+function page(hash = "", search = "") {
   const rows = [...html.matchAll(/<tr data-q="([^"]*)" data-url="([^"]*)"><td><a href="([^"]*)">([^<]*)<\/a><br><code>([^<]*)<\/code>/g)].map((m) => ({
-    hidden: false, attrs: { "data-q": m[1], "data-url": m[2] },
+    name: m[4], hidden: false, attrs: { "data-q": m[1], "data-url": m[2] },
     getAttribute(k) { return this.attrs[k]; },
     querySelector(s) { return s === "a" ? { getAttribute: () => m[3], innerHTML: m[4] } : { innerHTML: m[5] }; },
   }));
   const el = (extra = {}) => ({ listeners: {}, addEventListener(k, f) { this.listeners[k] = f; }, classList: { add() {} }, setAttribute() {}, getAttribute: () => "", querySelector: () => null, scrollIntoView() {}, ...extra });
-  const q = el({ value: "" }), sug = el({ hidden: true, innerHTML: "" }), pg = el({ innerHTML: "" }), list = el(), who = el({ open: false });
-  const ids = { aq: q, asug: sug, apager: pg, alist: list, who };
+  const q = el({ value: "", dataset: { en: "Filter this list", zh: "在名单里筛选" } }), pg = el({ innerHTML: "" }), list = el(), card = {}, who = el({ open: false, querySelector: () => card });
+  const ids = { "agent-filter": q, apager: pg, alist: list, who };
   const document = { getElementById: (id) => ids[id], querySelectorAll: () => rows, documentElement: { getAttribute: () => "en" }, addEventListener() {} };
   class MutationObserver { observe() {} }
-  new Function("document", "MutationObserver", "location", script)(document, MutationObserver, { hash: "" });
-  return { q, sug };
+  const location = { hash, search }, window = el();
+  new Function("document", "MutationObserver", "location", "window", script)(document, MutationObserver, location, window);
+  return { q, visible: () => rows.filter(r => !r.hidden).map(r => r.name), who, card, window, location };
 }
 
+test("who opens at arrival and after a hash change, filling only the card", () => {
+  const url = "https://alpha.example.org/Team/A.json";
+  const p = page("#who", "?card="+encodeURIComponent(url));
+  assert.equal(p.who.open, true);
+  assert.equal(p.card.value, url);
+  const r = page("#how");
+  assert.equal(r.who.open, false);
+  r.location.hash="#who";
+  r.window.listeners.hashchange();
+  assert.equal(r.who.open,true);
+});
+
 test("a pasted card address matches only that card", () => {
-  const { q, sug } = page();
+  const { q, visible } = page();
   q.value = "https://ALPHA.example.org:443/.well-known/agent-card.json"; q.listeners.input();
-  assert.match(sug.innerHTML, /Alpha<\/b>/);
-  assert.doesNotMatch(sug.innerHTML, /Not Alpha|Alpha B/);
+  assert.deepEqual(visible(), ["Alpha"]);
   q.value = "https://alpha.example.org/missing/.well-known/agent-card.json"; q.listeners.input();
-  assert.match(sug.innerHTML, /Not on the list yet/);
+  assert.deepEqual(visible(), []);
   for (const bad of ["http://alpha.example.org/.well-known/agent-card.json", "https://alpha.example.org/.well-known/agent-card.json?tenant=x",
                      "https://alpha.example.org/.well-known/agent-card.json#f", "https://u@alpha.example.org/.well-known/agent-card.json",
                      "alpha.example.org/.well-known/agent-card.json", "//alpha.example.org/.well-known/agent-card.json",
                      "alpha/.well-known/agent-card.json", "alpha.example.org/card.json", "https://alpha.example.org//", "http://alpha.example.org//"]) {
     q.value = bad; q.listeners.input();
-    assert.match(sug.innerHTML, /Not on the list yet/, bad); // not a valid card address, so never another card
-    assert.doesNotMatch(sug.innerHTML, /Alpha<\/b>/, bad);
+    assert.deepEqual(visible(), [], bad);
   }
   q.value = "alpha"; q.listeners.input();
-  assert.match(sug.innerHTML, /Not Alpha/); // a name still matches loosely
+  assert.ok(visible().includes("Not Alpha")); // a name still matches loosely
   for (const site of ["https://alpha.example.org", "https://alpha.example.org/"]) {
     q.value = site; q.listeners.input();
-    assert.match(sug.innerHTML, /Alpha B/, site); // a website, not a card: its agents are listed
+    assert.ok(visible().includes("Alpha B"), site); // a website, not a card: its agents are listed
   }
   q.value = "https://alpha.example.org/b"; q.listeners.input();
-  assert.match(sug.innerHTML, /Not on the list yet/); // a path that is no card
+  assert.deepEqual(visible(), []); // a path that is no card
   q.value = "alpha.example.org/b"; q.listeners.input();
-  assert.match(sug.innerHTML, /Alpha B/); // so does an id with a path
+  assert.ok(visible().includes("Alpha B")); // so does an id with a path
+});
+
+test("the list filter only changes rows, never navigates or submits a search", () => {
+  const { q, visible, location, who } = page("#how");
+  const filter = html.match(/<input class="list-filter"[^>]+>/)[0];
+  assert.ok(filter.includes('aria-controls="alist"'));
+  assert.match(html.split(filter)[1], /^\s*<table class="rules" id="alist">/);
+  assert.ok(![...html.matchAll(/<form\b[\s\S]*?<\/form>/g)].some(m => m[0].includes(filter)));
+  assert.doesNotMatch(html, /id="asug"|class="asearch"/);
+  assert.deepEqual(Object.keys(q.listeners), ["input"]);
+  for (const [value, names] of [["alpha b", ["Alpha B"]], ["missing", []], ["", ["Alpha", "Not Alpha", "Alpha B"]]]) {
+    q.value = value;
+    q.listeners.input();
+    assert.deepEqual(visible(), names);
+    assert.deepEqual(location, {hash:"#how", search:""});
+    assert.equal(who.open, false);
+  }
 });
