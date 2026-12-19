@@ -341,7 +341,7 @@ class OneTopBar(unittest.TestCase):
         i = html.index('<nav id="mainnav"')
         nav = html[i:html.index("</nav>", i)]
         return [(re.sub(r"^(\.\./)+|^\./|^/", "", h), re.sub(r"\|+", "|", re.sub(r"<[^>]+>", "|", t)).strip("|"))
-                for h, t in re.findall(r'<a href="([^"]+)">(.*?)</a>', nav)]
+                for h, t in re.findall(r'<a href="([^"]+)"[^>]*>(.*?)</a>', nav)]
 
     def test_every_page_has_the_same_bar(self):
         import build as MB

@@ -212,5 +212,11 @@ footer .tools{margin:0 0 10px;line-height:1.9}footer .tools a{color:var(--b1);te
 .verdict .vman{display:block;width:100%;margin:10px 0 0;padding:8px 10px;border-radius:10px;border:1px solid #DCE7FB;font:13px 'Geist Mono',monospace;color:var(--ink);resize:vertical}
 
 /* home: add Synthfide to an AI app in one click */
-.addai{margin-top:22px;padding:16px 18px;border:1px solid #E3EAF5;border-radius:16px;background:rgba(255,255,255,.7)}.addai .ah{margin:0 0 10px;font-weight:600}
-.addai .apps{display:flex;flex-wrap:wrap;gap:8px}.addai details{margin-top:10px}.addai summary{cursor:pointer;font-weight:600;color:#2563EB}.addai blockquote{overflow-wrap:anywhere}.addai ul{padding-left:18px;margin:8px 0}.addai .anote{margin:10px 0 0;font-size:13px;color:#5B6B84}
+.addai{margin-top:22px;padding:16px 18px;border:1px solid #E3EAF5;border-radius:16px;background:rgba(255,255,255,.7)}.addai h3{margin:0 0 8px;font-size:16px}.addai .muted{font-size:13px;color:#5B6B84}
+.install .box{margin:8px 0 12px;border:1px solid #E3EAF5;border-radius:12px;background:#fff;overflow:hidden}
+.install .box .bar{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:6px 8px 6px 12px;border-bottom:1px solid #EEF2F8;font-size:12.5px;color:#5B6B84}
+.install .box pre{margin:0;padding:10px 12px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:12.5px;max-height:260px;overflow:auto}
+.install .picks{display:flex;flex-wrap:wrap;gap:8px;margin:8px 0}.install .pick{border:1px solid #D6E0EF;background:#fff;border-radius:999px;padding:6px 12px;font:inherit;font-size:14px;cursor:pointer}
+.install .pick[aria-expanded=true]{border-color:#2563EB;background:#2563EB;color:#fff}
+.install .pane{margin-top:10px;padding:12px 14px;border:1px solid #E3EAF5;border-radius:12px;background:#F8FAFE}.js .install .pane{display:none}.js .install .pane.on{display:block}
+.install .pane .pt{margin:0 0 6px}.install ol{padding-left:20px;margin:6px 0}.install ol li{margin:4px 0}.install .nohint{font-size:13.5px}
