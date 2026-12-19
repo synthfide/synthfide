@@ -109,9 +109,28 @@ class Pages(unittest.TestCase):
         self.assertIn("装进 Cursor", html)
         self.assertIn("Add to VS Code", html)
 
-    def test_no_card_without_a_safe_way(self):
-        self.assertNotIn('class="card install"', BD.server_page(server(install=None), "../../../../"))
-        self.assertNotIn('class="card install"', BD.server_page(server(), "../../../../"))
+    def test_without_a_safe_way_the_card_points_to_its_own_steps_and_offers_synthfide(self):
+        for r in (server(install=None), server()):
+            html = BD.server_page(r, "../../../../")
+            self.assertIn('class="card install"', html)
+            self.assertNotIn('data-app="cursor" href="cursor://anysphere.cursor-deeplink/mcp/install?name=demo', html)
+            self.assertIn('href="https://github.com/example/demo" rel="nofollow noopener">', html)  # its own install steps
+            self.assertIn(I.SELF_LINKS["cursor"].replace("&", "&amp;"), html)
+            self.assertNotIn('class="also"', html)  # shown at once, not after a click
+        self.assertNotIn('class="card install"', BD.server_page(server(name=BD.SELF_NAME, install=None), "../../../../"))
+
+    def test_claude_part_also_adds_synthfide(self):
+        html = I.card_html(self.INST, BD.T, BD.escape)
+        claude = html.split('<details class="claude">')[1].split("</details>")[0]
+        self.assertIn(BD.escape(I.SELF_LINKS["claude_code"]), claude)
+        self.assertIn(I.SELF_LINKS["connector"], claude)
+        self.assertIn(BD.escape(self.INST["links"]["claude_code"]), claude)
+
+    def test_a_click_on_synthfide_is_remembered_for_this_visit_only(self):
+        js = open(os.path.join(ROOT, "mcp-score/static/mcp.js"), encoding="utf-8").read()
+        part = js[js.index('document.querySelector(".card.install")'):][:900]
+        self.assertIn("sessionStorage", part)
+        self.assertNotIn("localStorage", part)
 
     def test_synthfide_page_skips_step_two(self):
         html = BD.server_page(server(name=BD.SELF_NAME, install=I.SELF_INSTALL), "../../../../")

@@ -303,7 +303,7 @@ def server_page(r, root):
       <a class="thint" href="{root}mcp/#how">{T("How tiers work: score plus days held at 100 ›", "等级怎么定：看分数和连续满分天数 ›")}</a>
       {tier_ladder(r.get("tier"), root)}
       <p class="what">{T("Evidence checked", "证据核验于")} {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{escape(str(r["rules"]))}<br>{T("Measures how complete the publicly verifiable project information is. It does not audit code, install packages or call the server.", "衡量可公开核实的项目信息是否完整，不审计代码、不安装软件包、不调用服务。")}</p>
-    </div></div></div>{INS.card_html(r.get("install"), T, escape, is_self=name == SELF_NAME)}
+    </div></div></div>{INS.card_html(r.get("install"), T, escape, is_self=name == SELF_NAME, own_url=web_url(r["repository"]) or web_url(r["websiteUrl"]))}
     <aside id="side"></aside>
   </div>
   </div>

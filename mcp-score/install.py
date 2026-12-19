@@ -173,30 +173,50 @@ SELF_INSTALL = {"kind": "remote", "keys": [], "links": SELF_LINKS}
 
 
 # ------------------------------------------------------------------ the server page card
-def card_html(inst, T, esc, is_self=False, title=None):
-    """'Install' card: one button per app. After a click on a server's page, the same app's button for Synthfide shows
-    (mcp.js), so the next install is checked too."""
+def _claude_html(L, keys, T, esc, pre):
+    """The Claude part: the connector address (network address, no key) and the Claude Code command, each with Copy."""
+    out = ""
+    if L.get("connector"):
+        out += (f'<p>{T("Claude app or claude.ai: open Connectors, choose “Add custom connector” and paste this address.", "Claude 桌面版或网页版：打开“连接器”，选“添加自定义连接器”，粘贴这个地址。")}</p>'
+                f'<div class="cmd"><code id="{pre}-url">{esc(L["connector"])}</code><button class="copy" type="button" data-copy="{pre}-url">{T("Copy", "复制")}</button></div>'
+                f'<p><a href="https://claude.ai/customize/connectors" rel="noopener" target="_blank">{T("Open Claude connectors", "打开 Claude 连接器")} ↗</a></p>')
+    out += (f'<p>{T("Claude Code: paste this into your terminal.", "Claude Code：把这一行粘贴到终端运行。")}{"" if not keys else " " + T("Replace YOUR_… with your key first.", "先把 YOUR_… 换成你的密钥。")}</p>'
+            f'<div class="cmd"><code id="{pre}-cc">{esc(L["claude_code"])}</code><button class="copy" type="button" data-copy="{pre}-cc">{T("Copy", "复制")}</button></div>')
+    return out
+
+
+def _self_buttons(T, esc, gated):
+    """Synthfide for Cursor and VS Code. gated: hidden until the same app's button for the server is clicked (mcp.js)."""
+    h = " hidden" if gated else ""
+    return (f'<a class="btn p" data-app="cursor" href="{esc(SELF_LINKS["cursor"])}"{h}>{T("Add Synthfide to Cursor", "把 Synthfide 装进 Cursor")}</a>'
+            f'<a class="btn p" data-app="vscode" href="{esc(SELF_LINKS["vscode"])}"{h}>{T("Add Synthfide to VS Code", "把 Synthfide 装进 VS Code")}</a>')
+
+
+ALSO = ("add Synthfide too, so your AI checks every MCP server before installing it.", "把 Synthfide 也装上，以后你的 AI 每次装 MCP 服务器前都会先查一查。")
+
+
+def card_html(inst, T, esc, is_self=False, title=None, own_url=None):
+    """'Install' card of a page. With a way to install: one button per app, then Synthfide for the same app (mcp.js),
+    so the next install is checked too. Without one: the server's own instructions, and Synthfide in one click."""
+    head = f'<div class="card install" id="install"><h3>{title or (T("Install in one click", "一键安装") if inst else T("Install", "安装"))}</h3>'
     if not inst:
-        return ""
-    L = inst["links"]
-    keys = inst["keys"]
+        if is_self:
+            return ""
+        own = (f'<p>{T("This server needs a few settings of its own. Follow the install steps on its own page:", "这个服务器需要填几项它自己的设置，请按它自己页面上的安装步骤来：")} '
+               f'<a href="{esc(own_url)}" rel="nofollow noopener">{T("Open its install steps", "打开它的安装步骤")} ↗</a></p>' if own_url else "")
+        return (head + own + f'<p><b>{T("Before you install it:", "装它之前：")}</b> {T(*ALSO)}</p>'
+                f'<div class="apps">{_self_buttons(T, esc, False)}</div>'
+                f'<details class="claude"><summary>{T("Add Synthfide to Claude", "把 Synthfide 装进 Claude")}</summary>{_claude_html(SELF_LINKS, [], T, esc, "self")}</details></div>')
+    L, keys = inst["links"], inst["keys"]
     keyline = ""
     if keys:
         ks = ", ".join(esc(k) for k in keys)
         keyline = f'<p class="muted">{T(f"You will need: {ks}. Cursor: fill it in after adding. VS Code asks for it and keeps it hidden.", f"需要准备：{ks}。Cursor 添加后再填写；VS Code 会弹框让你输入，并隐藏保存。")}</p>'
-    conn = ""
-    if L.get("connector"):
-        conn = (f'<p>{T("Claude app or claude.ai: open Connectors, choose “Add custom connector” and paste this address.", "Claude 桌面版或网页版：打开“连接器”，选“添加自定义连接器”，粘贴这个地址。")}</p>'
-                f'<div class="cmd"><code id="ins-url">{esc(L["connector"])}</code><button class="copy" type="button" data-copy="ins-url">{T("Copy", "复制")}</button></div>'
-                f'<p><a class="btn s" href="https://claude.ai/customize/connectors" rel="noopener" target="_blank">{T("Open Claude connectors", "打开 Claude 连接器")} ↗</a></p>')
-    code = (f'<p>{T("Claude Code: paste this into your terminal.", "Claude Code：把这一行粘贴到终端运行。")}{"" if not keys else " " + T("Replace YOUR_… with your key first.", "先把 YOUR_… 换成你的密钥。")}</p>'
-            f'<div class="cmd"><code id="ins-cc">{esc(L["claude_code"])}</code><button class="copy" type="button" data-copy="ins-cc">{T("Copy", "复制")}</button></div>')
-    step2 = "" if is_self else (
-        f'<div class="also" hidden><p><b>{T("One more click:", "再点一下：")}</b> {T("add Synthfide too, so your AI checks every MCP server before installing it.", "把 Synthfide 也装上，以后你的 AI 每次装 MCP 服务器前都会先查一查。")}</p>'
-        f'<a class="btn p" data-app="cursor" href="{esc(SELF_LINKS["cursor"])}" hidden>{T("Add Synthfide to Cursor", "把 Synthfide 装进 Cursor")}</a>'
-        f'<a class="btn p" data-app="vscode" href="{esc(SELF_LINKS["vscode"])}" hidden>{T("Add Synthfide to VS Code", "把 Synthfide 装进 VS Code")}</a></div>')
-    return (f'<div class="card install" id="install"><h3>{title or T("Install in one click", "一键安装")}</h3>'
-            f'<p class="muted">{T("Your app shows what will be added and asks you to confirm.", "你的应用会先显示要添加的内容，由你确认。")}</p>'
+    claude = _claude_html(L, keys, T, esc, "ins")
+    if not is_self:
+        claude += f'<p><b>{T("One more step:", "再加一步：")}</b> {T(*ALSO)}</p>' + _claude_html(SELF_LINKS, [], T, esc, "self")
+    step2 = "" if is_self else (f'<div class="also" hidden><p><b>{T("One more click:", "再点一下：")}</b> {T(*ALSO)}</p>{_self_buttons(T, esc, True)}</div>')
+    return (head + f'<p class="muted">{T("Your app shows what will be added and asks you to confirm.", "你的应用会先显示要添加的内容，由你确认。")}</p>'
             f'<div class="apps"><a class="btn p" data-app="cursor" href="{esc(L["cursor"])}">{T("Add to Cursor", "装进 Cursor")}</a>'
             f'<a class="btn p" data-app="vscode" href="{esc(L["vscode"])}">{T("Add to VS Code", "装进 VS Code")}</a></div>{keyline}'
-            f'<details class="claude"><summary>{T("Add to Claude", "装进 Claude")}</summary>{conn}{code}</details>{step2}</div>')
+            f'<details class="claude"><summary>{T("Add to Claude", "装进 Claude")}</summary>{claude}</details>{step2}</div>')
