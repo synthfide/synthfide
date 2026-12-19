@@ -32,33 +32,36 @@ def hdir(days):
 
 
 class WhichWeek(unittest.TestCase):
-    def test_sunday_closes_the_week(self):
-        # 2026-12-13 and 2026-12-20 are Sundays
-        self.assertEqual(IM.pick(["2026-12-13", "2026-12-20"]), ("2026-12-13", "2026-12-20", "2026-12-14"))
+    # 2026-12-13 and 2026-12-20 are Sundays
+    def test_the_two_sundays_before_the_build_day(self):
+        for today in ("2026-12-21", "2026-12-23", "2026-12-27"):  # Monday, Wednesday, and Sunday (its own week is not over)
+            self.assertEqual(IM.sundays(today), ("2026-12-13", "2026-12-20", "2026-12-14"), today)
+        self.assertEqual(IM.sundays("2026-12-20"), ("2026-12-06", "2026-12-13", "2026-12-07"))
 
-    def test_week_not_over_uses_the_one_before(self):
-        self.assertEqual(IM.pick(["2026-12-06", "2026-12-13", "2026-12-16"]), ("2026-12-06", "2026-12-13", "2026-12-07"))
+    def test_a_missing_sunday_means_no_list_and_no_stand_in(self):
+        d = hdir({"2026-12-12": {"x": rec(90, security="miss")}, "2026-12-13": {"x": rec(90, security="miss")}, "2026-12-19": {"x": rec(99)}})
+        b = IM.board(d, today="2026-12-22")
+        self.assertEqual((b["week"], b["missing"], b["servers"]), ("2026-12-14", ["2026-12-20"], []))
 
-    def test_a_missed_day_uses_the_last_recorded_day_of_that_week(self):
-        self.assertEqual(IM.pick(["2026-12-05", "2026-12-12", "2026-12-15"]), ("2026-12-05", "2026-12-12", "2026-12-07"))
+    def test_old_history_is_not_shown_as_this_week(self):
+        d = hdir({"2026-12-06": {"x": rec(90, security="miss")}, "2026-12-13": {"x": rec(95)}})
+        self.assertEqual(IM.board(d, today="2026-12-15")["servers"][0]["name"], "x")
+        self.assertEqual(IM.board(d, today="2026-12-29")["servers"], [])
+        self.assertEqual(IM.board(d, today="2026-12-29")["missing"], ["2026-12-20", "2026-12-27"])
 
-    def test_no_list_without_two_weeks(self):
-        self.assertIsNone(IM.pick([]))
-        self.assertIsNone(IM.pick(["2026-12-13"]))
-        self.assertIsNone(IM.pick(["2026-12-01", "2026-12-16"]))  # the week before 12-07 has no record
-
-    def test_no_history_directory(self):
-        self.assertEqual(IM.board(None)["servers"], [])
+    def test_no_history(self):
+        self.assertEqual(IM.board(None)["week"], None)
+        self.assertEqual(IM.board(hdir({}))["week"], None)
 
 
 class WhoIsListed(unittest.TestCase):
     def board(self, a, b, titles=None):
-        return IM.board(hdir({"2026-12-13": a, "2026-12-20": b}), titles)
+        return IM.board(hdir({"2026-12-13": a, "2026-12-20": b}), titles, today="2026-12-22")
 
     def test_a_rise_from_a_newly_met_check_is_listed(self):
         b = self.board({"x": rec(90, security="miss")}, {"x": rec(95)})
         self.assertEqual(b["week"], "2026-12-14")
-        self.assertEqual(b["servers"], [{"name": "x", "title": "", "from": 90, "to": 95, "gain": 5, "checks": ["security"], "rank": 1}])
+        self.assertEqual(b["servers"], [{"name": "x", "title": "", "from": 90, "to": 95, "gain": 5, "checks": ["security"], "improved": [], "rank": 1}])
 
     def test_a_check_that_only_finished_reading_does_not_count(self):
         b = self.board({"x": rec(90, security="unknown")}, {"x": rec(95)})
@@ -66,7 +69,7 @@ class WhoIsListed(unittest.TestCase):
 
     def test_more_points_on_a_partly_met_check_counts(self):
         b = self.board({"x": rec(93, recent="partial:4")}, {"x": rec(96, recent="partial:7")})
-        self.assertEqual(b["servers"][0]["checks"], ["recent"])
+        self.assertEqual((b["servers"][0]["checks"], b["servers"][0]["improved"]), ([], ["recent"]))
 
     def test_no_rise_no_listing(self):
         b = self.board({"x": rec(95, security="miss"), "y": rec(95)}, {"x": rec(95), "y": rec(90, license="miss")})
@@ -93,8 +96,11 @@ class WhoIsListed(unittest.TestCase):
 
 
 class Pages(unittest.TestCase):
+    def board(self, a, b, titles=None):
+        return IM.board(hdir({"2026-12-13": a, "2026-12-20": b}), titles, today="2026-12-22")
+
     def sample(self):
-        return {"week": "2026-12-14", "from": "2026-12-13", "to": "2026-12-20", "count": 1,
+        return {"week": "2026-12-14", "from": "2026-12-13", "to": "2026-12-20", "count": 1, "missing": [],
                 "servers": [{"name": "io.github.a/<b>", "title": "B<i>", "from": 90, "to": 95, "gain": 5, "checks": ["security"], "rank": 1}]}
 
     def test_list_page_in_both_languages_with_thanks(self):
@@ -105,9 +111,22 @@ class Pages(unittest.TestCase):
         self.assertNotIn("<i>", html.split("<main", 1)[1])
         self.assertFalse(S.BANNED.search(html.split("<main", 1)[1].split("</main>", 1)[0]))
 
+    def test_today_has_no_say_in_who_is_listed(self):
+        # a server whose score is not published today stays listed when it has a page
+        b = self.board({"x": rec(80, security="miss")}, {"x": rec(95)}, {"x": "X"})
+        self.assertEqual(b["servers"][0]["title"], "X")
+
+    def test_partly_met_reads_as_more_points(self):
+        html = BD.improved_page({"week": "2026-12-14", "from": "a", "to": "b", "count": 1, "missing": [],
+                                 "servers": [{"name": "n", "title": "", "from": 93, "to": 96, "gain": 3, "checks": [], "improved": ["recent"], "rank": 1}]}, "../../")
+        self.assertIn("得分提高：近期有维护记录", html)
+        self.assertNotIn("新通过", html.split("<main", 1)[1].split("登上下周", 1)[0])
+
     def test_empty_and_not_yet(self):
-        e = BD.improved_page({"week": "2026-12-14", "from": "a", "to": "b", "count": 0, "servers": []}, "../../")
-        self.assertIn("下周一出新一期", e)
+        e = BD.improved_page({"week": "2026-12-14", "from": "a", "to": "b", "count": 0, "missing": [], "servers": []}, "../../")
+        self.assertIn("没有服务器符合上榜条件", e)
+        m = BD.improved_page(IM.empty("2026-12-14", "2026-12-13", "2026-12-20", ["2026-12-20"]), "../../")
+        self.assertIn("这一期需要 2026-12-20 的每日记录", m)
         n = BD.improved_page(IM.board(None), "../../")
         self.assertIn("两整周", n)
         self.assertIn("two full weeks", n)
@@ -124,3 +143,14 @@ class Pages(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class ReadingAloneListsNobody(unittest.TestCase):
+    def test_a_package_not_read_leaves_its_checks_pending(self):
+        # npm could declare the license and carry releases; while it is not read those checks wait, they are not "not met"
+        sys.path.insert(0, os.path.dirname(__file__))
+        import test_fixes as TF
+        s = TF.sig()
+        s["packages"][0]["exists"] = "unknown"
+        st = S.evaluate(TF.entry(), s)["status"]
+        self.assertEqual((st["license"], st["versions"]), ("unknown", "unknown"))

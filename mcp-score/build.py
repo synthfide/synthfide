@@ -423,22 +423,32 @@ def improved_page(b, root):
     rows = []
     for x in b.get("servers") or []:
         n = x["name"]
-        met = "、".join(lab.get(c, (c, c))[1] for c in x["checks"])
-        met_en = "; ".join(lab.get(c, (c, c))[0] for c in x["checks"])
+        what = []
+        if x.get("checks"):
+            what.append(T("Newly met: " + escape("; ".join(lab.get(c, (c, c))[0] for c in x["checks"])),
+                          "新通过：" + escape("、".join(lab.get(c, (c, c))[1] for c in x["checks"]))))
+        if x.get("improved"):
+            what.append(T("More points: " + escape("; ".join(lab.get(c, (c, c))[0] for c in x["improved"])),
+                          "得分提高：" + escape("、".join(lab.get(c, (c, c))[1] for c in x["improved"]))))
         rows.append(f'<li><span class="rk">{int(x["rank"])}</span><span class="nm"><a href="{root}mcp/s/{escape(n)}/">{escape(x.get("title") or n)}</a>'
-                    f'<small>{escape(n)}</small><span class="met">{T("Newly met: " + escape(met_en), "新通过：" + escape(met))}</span></span>'
+                    f'<small>{escape(n)}</small>{"".join('<span class="met">' + w + '</span>' for w in what)}</span>'
                     f'<span class="up"><b>+{int(x["gain"])}</b>{int(x["from"])} → {int(x["to"])}</span></li>')
     if b.get("week") is None:
         lst = f'<p class="muted">{T("The first list appears once two full weeks of daily records are in.", "有了两整周的每日记录后，这里会出现第一期榜单。")}</p>'
         when = ""
     else:
         wk, d0, d1 = escape(b["week"]), escape(b["from"]), escape(b["to"])
-        when = T(f"Week of {wk}: score on {d1} compared with {d0}.", f"{wk} 这一周：{d1} 的分数和 {d0} 相比。")
-        lst = (f'<ol class="board">{"".join(rows)}</ol>' if rows else
-               f'<p class="muted">{T("No server raised its score last week. The next list comes out on Monday.", "上一周没有服务器提分，下周一出新一期。")}</p>')
+        when = T(f"Week of {wk}: the score on Sunday {d1} compared with Sunday {d0}.", f"{wk} 这一周：{d1}（周日）的分数和 {d0}（周日）相比。")
+        if b.get("missing"):
+            m = escape(", ".join(b["missing"]))
+            lst = f'<p class="muted">{T(f"This list needs the daily record of {m}, which is not in yet. The next list comes out on Monday.", f"这一期需要 {m} 的每日记录，目前还没有。下周一出新一期。")}</p>'
+        elif rows:
+            lst = f'<ol class="board">{"".join(rows)}</ol>'
+        else:
+            lst = f'<p class="muted">{T("No server qualified for the list last week. The next list comes out on Monday.", "上一周没有服务器符合上榜条件。下周一出新一期。")}</p>'
         cnt, shown = int(b.get("count") or 0), len(rows)
         if cnt > shown:
-            lst += f'<p class="muted">{T(f"{cnt} servers raised their score last week; the top {shown} are listed.", f"上一周共有 {cnt} 个服务器提分，这里列出前 {shown} 名。")}</p>'
+            lst += f'<p class="muted">{T(f"{cnt} servers qualified last week; the top {shown} are listed.", f"上一周共有 {cnt} 个服务器符合上榜条件，这里列出前 {shown} 名。")}</p>'
     body = f'''
 <section class="improved">
 <div class="crumbs"><a href="{root}mcp/">{T("MCP Transparency Score", "MCP 透明度分")}</a> / {T("Most improved this week", "本周进步榜")}</div>
@@ -676,8 +686,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     hist = H.context(history_dir) if history_dir else {}
     events = H.events_by_server(history_dir) if history_dir else {}
     # most improved over the last full week: listed on its own page and marked on each listed server's page
-    weekly = IM.board(history_dir, {r["name"]: short_title(r) for r in results if r.get("score") is not None}) if history_dir \
-        else IM.board(None)
+    weekly = IM.board(history_dir, {r["name"]: short_title(r) for r in results})  # every server with a page
     for r in results:
         row = IM.place(weekly, r["name"])
         r["improved"] = {"week": weekly["week"], "rank": row["rank"], "gain": row["gain"]} if row else None

@@ -17,7 +17,7 @@ def entry(**kw):
          "packages": [{"registryType": "npm", "identifier": "@example/demo", "version": "1.2.0", "transport": {"type": "stdio"},
                        "environmentVariables": [{"name": "DEMO_TOKEN", "isRequired": True, "isSecret": True}]}]}
     s.update(kw)
-    return {"server": s, "_meta": {"io.modelcontextprotocol.registry/official": {"status": "active", "updatedAt": "2026-11-02T10:00:00Z"}}}
+    return {"server": s, "_meta": {"io.modelcontextprotocol.registry/official": {"status": "active", "publishedAt": "2026-11-02T10:00:00Z", "updatedAt": "2026-11-20T10:00:00Z"}}}
 
 
 def sig(**gh):
@@ -67,9 +67,8 @@ class WhatIsOffered(unittest.TestCase):
         r = S.evaluate(e, s)
         out = FX.fixes(e, s, r)
         self.assertEqual([x["gain"] for x in out], sorted((x["gain"] for x in out), reverse=True))
-        tips = {t["id"]: t["gain"] for t in r["tips"]}
         for x in out:
-            self.assertEqual(x["gain"], sum(tips.get(c, 0) for c in x["checks"]))
+            self.assertEqual(x["gain"], FX._score(dict(r["status"], **{c: "pass" for c in x["checks"]})) - r["raw_score"])
 
 
 class FilesPassTheirChecks(unittest.TestCase):
@@ -81,7 +80,7 @@ class FilesPassTheirChecks(unittest.TestCase):
         self.assertGreaterEqual(len(text.encode()), 300)
         self.assertTrue(SC.DOC_HINTS.search(text))
         cfg = json.loads(text.split("```json\n", 1)[1].split("\n```", 1)[0])
-        self.assertEqual(cfg, {"mcpServers": {"demo": {"command": "npx", "args": ["-y", "@example/demo"], "env": {"DEMO_TOKEN": "<your DEMO_TOKEN>"}}}})
+        self.assertEqual(cfg, {"mcpServers": {"demo": {"command": "npx", "args": ["-y", "@example/demo@1.2.0"], "env": {"DEMO_TOKEN": "<your DEMO_TOKEN>"}}}})
 
     def test_install_section_for_a_readme_without_steps(self):
         _, f = run(s=sig(readme="docs/README.md", readme_bytes=500, readme_has_setup=False))
@@ -105,15 +104,27 @@ class FilesPassTheirChecks(unittest.TestCase):
         self.assertEqual(f["security"]["path"], "SECURITY.md")  # read at the root as well
         self.assertEqual(f["license"]["path"], "LICENSE")
 
-    def test_security_points_to_private_reporting(self):
+    def test_security_points_to_private_reporting_and_promises_nothing_else(self):
         _, f = run()
-        self.assertIn("https://github.com/example/demo/security/advisories/new", f["security"]["content"])
+        t = f["security"]["content"]
+        self.assertIn("https://github.com/example/demo/security/advisories/new", t)
+        for w in ("reply", "within", "fix", "support"):
+            self.assertNotIn(w, t.lower())
+        self.assertIn("Private vulnerability reporting", f["security"]["zh"])  # turn it on before saving
 
     def test_changelog_starts_at_the_current_version(self):
         _, f = run()
         self.assertIn("## [1.2.0] - 2026-11-02", f["versions"]["content"])
         _, f = run(e=entry(version="1.0<script>"))
         self.assertNotIn("<script>", f["versions"]["content"])
+        self.assertIn("## Unreleased", f["versions"]["content"])  # no release line without a release behind it
+
+    def test_changelog_for_a_server_outside_the_registry_has_no_release_line(self):
+        e = entry()
+        r = S.evaluate(e, sig())
+        r["listed_in"] = [{"id": "mcpso", "url": "https://mcp.so/x"}]
+        x = {f["id"]: f for f in FX.fixes(e, sig(), r)}["versions"]
+        self.assertNotIn("Published", x["content"])
 
 
 class OpensOnGitHub(unittest.TestCase):
@@ -125,6 +136,11 @@ class OpensOnGitHub(unittest.TestCase):
         self.assertEqual(q["filename"], ["SECURITY.md"])
         self.assertEqual(q["value"], [f["security"]["content"]])
 
+    def test_license_without_a_known_branch_still_has_a_way(self):
+        _, f = run(s=sig(default_branch="unknown"))
+        self.assertEqual(f["license"]["github"], "https://choosealicense.com/")
+        self.assertIn("LICENSE", f["license"]["en"])
+
     def test_license_opens_the_picker_without_text(self):
         _, f = run()
         x = f["license"]
@@ -133,10 +149,15 @@ class OpensOnGitHub(unittest.TestCase):
         self.assertEqual(value(x["github"]), {"filename": ["LICENSE"]})
 
     def test_unknown_branch_still_offers_the_text(self):
-        for br in ("unknown", None, "", "a b", "../x"):
+        for br in ("unknown", None, "", "a b", "../x", "a..b", "-x", "x.lock", "a:b"):
             _, f = run(s=sig(default_branch=br))
             self.assertIsNone(f["security"]["github"], br)
             self.assertTrue(f["security"]["content"])
+
+    def test_branch_names_git_allows(self):
+        for br in ("release+1", "v2.0", "feat/x_y", "MAIN"):
+            _, f = run(s=sig(default_branch=br))
+            self.assertIsNotNone(f["security"]["github"], br)
 
     def test_branch_with_a_slash(self):
         _, f = run(s=sig(default_branch="release/v2"))
@@ -155,9 +176,53 @@ class NoHiddenAddress(unittest.TestCase):
         self.assertNotIn("ownership", f)
         self.assertNotIn("api_key", json.dumps(list(f.values())))
 
+    def test_a_value_marked_secret_never_leaves(self):
+        pk = dict(entry()["server"]["packages"][0], environmentVariables=[{"name": "API_TOKEN", "isSecret": True, "value": "DEMO_PRIVATE_VALUE"}])
+        e = entry(packages=[pk])
+        r, f = run(e=e)
+        self.assertNotIn("ownership", f)
+        self.assertNotIn("DEMO_PRIVATE_VALUE", json.dumps(FX.fixes(e, sig(), r)))
+
+    def test_existing_server_json_is_edited_not_added_again(self):
+        _, f = run(s=sig(server_json=["server.json"]))
+        x = f["ownership"]
+        self.assertEqual((x["mode"], x["path"]), ("edit", "server.json"))
+        self.assertEqual(x["github"], "https://github.com/example/demo/edit/main/server.json")
+        _, f = run(s=sig(server_json="unknown"))
+        self.assertNotIn("ownership", f)
+
+    def test_config_carries_what_the_server_needs_to_start(self):
+        self.assertEqual(FX.config({"name": "a/b", "packages": [{"registryType": "oci", "identifier": "ghcr.io/a/b", "version": "2.1",
+                                                                  "environmentVariables": [{"name": "KEY", "isRequired": True}],
+                                                                  "packageArguments": [{"type": "positional", "valueHint": "dir", "isRequired": True},
+                                                                                       {"type": "named", "name": "--port", "isRequired": True},
+                                                                                       {"type": "named", "name": "--opt"}]}]}),
+                         {"mcpServers": {"b": {"command": "docker", "args": ["run", "-i", "--rm", "-e", "KEY", "ghcr.io/a/b:2.1", "<dir>", "--port", "<port>"],
+                                               "env": {"KEY": "<your KEY>"}}}})
+        self.assertEqual(FX.config({"name": "a/b", "remotes": [{"type": "streamable-http", "url": "https://api.example.com/mcp",
+                                                                 "headers": [{"name": "Authorization", "isRequired": True}]}]}),
+                         {"mcpServers": {"b": {"type": "http", "url": "https://api.example.com/mcp", "headers": {"Authorization": "<your Authorization>"}}}})
+
+    def test_no_install_file_without_a_way_to_start_the_server(self):
+        e = entry(packages=[{"registryType": "nuget", "identifier": "Demo.Mcp", "version": "1.0.0"}])
+        _, f = run(e=e)
+        self.assertNotIn("readme", f)
+        _, f = run(e=e, s=sig(readme="README.md", readme_bytes=500, readme_has_setup=False))
+        self.assertNotIn("install", f)
+
+    def test_gain_is_the_real_score_difference(self):
+        # a hosted server: 90 applicable points, license and security missing: 80/90 -> 89, with security 85/90 -> 94
+        st = {c[0]: "pass" for c in S.CHECKS}
+        st.update(version_match="na", license="miss", security="miss")
+        self.assertEqual((FX._score(st), FX.gain(st, ["security"])), (89, 5))
+        st["recent"] = "unknown"
+        self.assertEqual(FX._score(st), min(round(100 * 70 / 80), 99))
+
     def test_config_uses_a_package_or_a_shown_endpoint(self):
         self.assertEqual(FX.config({"name": "a/b", "packages": [{"registryType": "pypi", "identifier": "demo-mcp"}]}),
                          {"mcpServers": {"b": {"command": "uvx", "args": ["demo-mcp"]}}})
+        self.assertEqual(FX.config({"name": "a/b", "packages": [{"registryType": "pypi", "identifier": "demo-mcp", "version": "0.3.1"}]}),
+                         {"mcpServers": {"b": {"command": "uvx", "args": ["demo-mcp==0.3.1"]}}})
         self.assertEqual(FX.config({"name": "a/b", "packages": [{"registryType": "oci", "identifier": "ghcr.io/a/b:1"}]}),
                          {"mcpServers": {"b": {"command": "docker", "args": ["run", "-i", "--rm", "ghcr.io/a/b:1"]}}})
         self.assertEqual(FX.config({"name": "a/b", "remotes": [{"type": "streamable-http", "url": "https://api.example.com/mcp"}]}),
@@ -176,6 +241,8 @@ class Words(unittest.TestCase):
             p = FX.prompt("com.example/demo", "https://github.com/example/demo", "https://synthfide.com/mcp/api/com.example/demo.json", l)
             self.assertFalse(S.BANNED.search(p))
             self.assertIn("https://synthfide.com/mcp/api/com.example/demo.json", p)
+            for w in ("pull request", "mode", "picker", "section", "path", "content"):  # plain words only
+                self.assertNotIn(w, p.lower())
 
     def test_page_script_offers_every_way(self):
         js = open(os.path.join(os.path.dirname(__file__), "..", "static", "mcp.js"), encoding="utf-8").read()
@@ -201,3 +268,17 @@ class InTheBuild(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class DefaultBranch(unittest.TestCase):
+    def test_scan_records_the_default_branch_name(self):
+        sigs = {"a/b": {"github": {"owner": "o", "repo": "r"}}}
+        seen = []
+
+        def post(q):
+            seen.append(q)
+            return {"data": {"r0": {"databaseId": 1, "nameWithOwner": "o/r", "defaultBranchRef": {"name": "trunk", "target": {"oid": "c1"}}}}}
+        self.assertEqual(SC.github_meta(sigs, post=post), 1)
+        self.assertIn("defaultBranchRef { name target", seen[0])
+        self.assertEqual(sigs["a/b"]["github"]["default_branch"], "trunk")
+        self.assertIn("default_branch", SC.META)  # unknown until read, kept between runs like the rest

@@ -210,7 +210,7 @@ def evaluate(entry, sig, now=None):
         ev["license"] = lic_pkg or lf
     elif remote_only and not gh:
         st["license"] = "na"
-    elif sig is None or lf == U or (listed and any(p.get("exists") == U for p in pkgs)):
+    elif sig is None or lf == U or any(p.get("exists") == U for p in pkgs):
         st["license"] = U  # a package not read yet may still declare it
     else:
         st["license"] = "miss"
@@ -229,7 +229,7 @@ def evaluate(entry, sig, now=None):
             ev["versions"] = {"en": f"{gh.get('releases')} GitHub releases", "zh": f"{gh.get('releases')} 个 GitHub Release"}
     elif remote_only and not gh:
         st["versions"] = "na"
-    elif sig is None or cl == U or (gh and gh.get("releases") == U) or (listed and any(p.get("exists") == U for p in pkgs)):
+    elif sig is None or cl == U or (gh and gh.get("releases") == U) or any(p.get("exists") == U for p in pkgs):
         st["versions"] = U  # not yet known (changelog check or GitHub release count did not complete)
     else:
         st["versions"] = "miss"
@@ -299,7 +299,7 @@ def evaluate(entry, sig, now=None):
         ev["recent"] = last.date().isoformat()
         pts = 10 if days <= 183 else 7 if days <= 365 else 4 if days <= 730 else 2
         st["recent"] = "pass" if pts == 10 else ("partial:%d" % pts)
-        if pts < 10 and listed and any(p.get("exists") == U for p in pkgs):
+        if pts < 10 and any(p.get("exists") == U for p in pkgs):
             st["recent"] = U  # a package not read yet may carry a newer release
     else:
         st["recent"] = U

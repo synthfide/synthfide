@@ -400,6 +400,8 @@ def github_signals(owner, repo, sub, use_api, name=""):
             s["security_file"] = UNKNOWN
     s["changelog_file"] = first_present(owner, repo, ([pre + "CHANGELOG.md"] if sub else []) + ["CHANGELOG.md", "CHANGELOG", "changelog.md", "CHANGES.md", "CHANGES.rst", "HISTORY.md", "RELEASES.md", "NEWS.md", "CHANGELOG.rst"])
     s["declares"] = declares_name(owner, repo, pre, name, readme_text)
+    # where a server.json already sits: a ready-made one is then offered as an edit, never as a second new file
+    s["server_json"] = [p for p in dict.fromkeys((pre + "server.json", "server.json")) if p in tree[1]] if isinstance(tree, tuple) else UNKNOWN
     tree = repo_tree(owner, repo)
     has_claim = isinstance(tree, tuple) and ".github/synthfide.json" in tree[1]
     claim = get_json(raw(owner, repo, ".github/synthfide.json"), limit=20_000) if has_claim else (UNKNOWN if tree == UNKNOWN else None)
