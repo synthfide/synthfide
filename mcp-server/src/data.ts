@@ -48,7 +48,7 @@ export const MAX_WORDS = 8;
 /** Basic Registry facts for any server, scored or not (from api/find/). */
 export interface Facts { name: string; title: string; score: number | null; scored: boolean; kind: string; registry_status: string; stars: number | null; description: string }
 export type Status = "scored" | "insufficient_evidence" | "unscored" | "ambiguous" | "not_found";
-export interface Check { status: Status; query: string; matched_by?: string; facts?: Facts; report?: Report; candidates: Facts[]; shared_total?: number; partial?: boolean; limited?: boolean; tooLong?: boolean; npmAlias?: boolean }
+export interface Check { status: Status; query: string; matched_by?: string; facts?: Facts; report?: Report; candidates: Facts[]; shared_total?: number; partial?: boolean; limited?: boolean; tooLong?: boolean; npmAlias?: boolean; targetLimit?: number }
 // every key is prefixed ("npm:", "w:" + letters and digits), so no key can name an object property; values are still checked to be arrays
 
 type Shard = { k: Record<string, (string | number)[]>; s: Record<string, [string, number | null, boolean, string, string, number | null, string]> };
@@ -273,6 +273,7 @@ export class ScoreClient {
    * score for another: a name that differs only by case, a shared host or two ecosystems naming different servers are ambiguous. */
   async check(query: string): Promise<Check> {
     const raw = trimWs(query), t = parseTarget(raw), q = echoOf(raw, t), { groups, how, host } = t;
+    if (t.targetLimit) return { status: "ambiguous", query: q, candidates: [], targetLimit: t.targetLimit };
     if (t.npmAlias) return { status: "not_found", query: q, candidates: [], npmAlias: true };
     for (const g of groups) {
       const found = new Map<string, string>(); let total = 0, cut = false;

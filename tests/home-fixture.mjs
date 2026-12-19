@@ -3,6 +3,7 @@ import {readFileSync} from "node:fs";
 // Raw form input, expected Registry name and lookup method in lookup_small.json.
 export const knownQueries=[
   ...["npm install @alice/pg","npm i -g @alice/pg@latest","npm add @alice/pg -g",
+      "npm install --dev @alice/pg","npm install @alice/pg --dev","npm install --save-dev @alice/pg",
       "pnpm add @alice/pg","pnpm add -w @alice/pg","pnpm add @alice/pg -w","pnpm -w add @alice/pg",
       "pnpm add --workspace-root @alice/pg","pnpm add @alice/pg --workspace-root","pnpm add --workspace @alice/pg",
       "yarn add -W @alice/pg","yarn add @alice/pg","yarn global add @alice/pg"]
@@ -15,7 +16,8 @@ export const knownQueries=[
     .map(q=>[q,"io.github.pyside/fetch","PyPI package"]),
   ...["#readme","?tab=readme-ov-file","?tab=readme-ov-file#installation"]
     .map(s=>["https://github.com/github/github-mcp-server"+s,"io.github.github/github-mcp-server","GitHub repository"]),
-  ["docker run -i --rm ghcr.io/github/github-mcp-server","io.github.github/github-mcp-server","container image"],
+  ...["",":latest",":2.3.0",":v0.10.0",":v0.10.0-rc.1","@sha256:"+"ab".repeat(32),":v0.10.0@sha256:"+"12".repeat(32)]
+    .map(tag=>["docker run -i --rm ghcr.io/github/github-mcp-server"+tag,"io.github.github/github-mcp-server","container image"]),
   ["com.demo/Foo","com.demo/Foo","Registry name"],
   ["com.demo/foo","com.demo/foo","Registry name"]
 ];

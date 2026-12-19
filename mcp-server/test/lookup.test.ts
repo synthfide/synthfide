@@ -98,6 +98,15 @@ describe("reading what an agent has", () => {
 });
 
 describe("install targets", () => {
+  it.each(["-g", "--global", "-D", "--save-dev", "--dev", "-S", "--save", "-E", "--save-exact", "--exact", "--workspaces"])(
+    "npm treats %s as a flag without a value", flag => {
+      for (const args of [flag + " @alice/pg", "@alice/pg " + flag]) {
+        const target = parseTarget("npm install " + args);
+        expect(target.groups).toEqual([["npm:@alice/pg"]]);
+        expect(target.host.size).toBe(0);
+      }
+    });
+
   it.each([
     ["npm i -w fetch @alice/pg", ["npm:@alice/pg"]],
     ["npm install @alice/pg --workspace fetch", ["npm:@alice/pg"]],
@@ -117,7 +126,7 @@ describe("install targets", () => {
       peak = Math.max(peak, ++active);
       try { return await f(url); } finally { active--; }
     });
-    const result = await client.check("npm install fetch a b c d e f g h i @alice/pg");
+    const result = await client.check("npm install fetch a b c d e f @alice/pg");
     expect(result.status).toBe("ambiguous");
     expect(result.candidates.map(c => c.name)).toEqual(["io.github.npmside/fetch", "io.github.alice/pg"]);
     expect(peak).toBeLessThanOrEqual(5);

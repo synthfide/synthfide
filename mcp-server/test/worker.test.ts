@@ -51,6 +51,40 @@ describe("lookup files from the Worker's own static assets", () => {
   });
 });
 
+describe("cold install lookups", () => {
+  it.each([46, 9, 11])("asks for fewer packages before reading any data for %i targets", async count => {
+    const target = "npm install fetch " + Array.from({ length: count - 1 }, (_, i) => "pkg" + i).join(" ");
+    for (const lang of ["en", "zh"]) {
+      vi.resetModules();
+      const worker = await import("../src/worker.js");
+      seen.length = 0;
+      const response = await worker.handle(new Request(H + "/check", { method: "POST", body: JSON.stringify({ target, lang }) }));
+      expect(response.status).toBe(200);
+      expect(seen).toHaveLength(0);
+      const data = await response.json();
+      expect(data).toMatchObject({ status: "ambiguous", verdict_level: "pick" });
+      expect(data.verdict).toMatch(lang === "zh" ? /一次.*8 个包/ : /8 packages at a time/);
+      expect(data.summary).toBe(data.verdict);
+      const page = home({ check: data }, lang);
+      await page.type(target, true);
+      expect(page.hv.textContent).toBe(data.verdict);
+    }
+  });
+
+  it("matches the first and eighth packages with room for candidate details", async () => {
+    vi.resetModules();
+    const worker = await import("../src/worker.js");
+    seen.length = 0;
+    const target = "npm install fetch a b c d e f @alice/pg";
+    const response = await worker.handle(new Request(H + "/check", { method: "POST", body: JSON.stringify({ target }) }));
+    expect(response.status).toBe(200);
+    const data = await response.json();
+    expect(data.candidates.map((c: {name: string}) => c.name)).toEqual(["io.github.npmside/fetch", "io.github.alice/pg"]);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.length).toBeLessThanOrEqual(worker.MAX_READS);
+  });
+});
+
 describe("home form through POST /check", () => {
   const servers = Object.values(SMALL.find).flatMap((shard: any) =>
     Object.entries(shard.s).map(([name, facts]: [string, any]) => [name, facts[0]]));
@@ -80,6 +114,8 @@ describe("home form through POST /check", () => {
     }
   });
   it.each([
+    ['npx @alice/pg --urls="https://example.org/mcp,https://example.org/abcd-efgh-ijkl-mnop-qrst"', ["io.github.alice/pg"]],
+    ['npx @alice/pg --urls="https://example.org/mcp,https://github.com/github/github-mcp-server#readme"', ["io.github.alice/pg"]],
     ["pnpm add -w fetch @alice/pg", ["io.github.npmside/fetch", "io.github.alice/pg"]],
     ["pnpm add fetch @alice/pg --workspace-root", ["io.github.npmside/fetch", "io.github.alice/pg"]],
     ["npm install one two three four fetch five", ["io.github.npmside/fetch"]],
@@ -100,6 +136,8 @@ describe("home form through POST /check", () => {
     }
   });
   it.each([
+    ["npm install --dev fetch @alice/pg", ["io.github.npmside/fetch", "io.github.alice/pg"]],
+    ["npm install fetch @alice/pg --dev", ["io.github.npmside/fetch", "io.github.alice/pg"]],
     ["npm install fetch @alice/pg", ["io.github.npmside/fetch", "io.github.alice/pg"]],
     ["pnpm add missing @alice/pg", ["io.github.alice/pg"]],
     ["pip install bob-old fetch", ["io.github.bob/old", "io.github.pyside/fetch"]],

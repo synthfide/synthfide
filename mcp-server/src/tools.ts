@@ -146,6 +146,7 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
       + (pendingOf(r).pending_note ? " " + pendingOf(r).pending_note![l] : ""); break;
     case "unscored": line = zh ? `${name}：在官方 Registry 中，尚未评分。` : `${name}: listed in the official Registry, not scored yet.`; break;
     case "ambiguous": {
+      if (k.targetLimit) { line = ""; break; }
       const more = k.shared_total && k.shared_total > k.candidates.length;
       line = k.partial
         ? (zh ? `"${k.query}" 没有精确对应的服务器，可能是下面${k.candidates.length > 1 ? "之一" : "这个"}${more ? `（共 ${k.shared_total} 个，列出前 ${k.candidates.length} 个）` : ""}。请先和用户确认再查。` : `No exact match for "${k.query}". It may be ${k.candidates.length > 1 ? "one of these" : "this one"}${more ? ` (${k.shared_total}; the first ${k.candidates.length} are listed)` : ""}. Confirm with the user, then check it.`)

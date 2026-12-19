@@ -181,43 +181,51 @@
     return /^(www\.)?github\.com\//i.test(v)?'https://'+v:v
   }
 
-  // Only peel paired wrappers immediately around the address. A closing bracket
-  // balanced within the path belongs to the URL, as does any trailing comma.
-  var wrappers={'"':'"',"'":"'","\x60":"\x60","(":")","[":"]","{":"}"};
-  function unwrapAddress(v,start,address){
-    var i=start;
-    while(i&&wrappers[v[i-1]])i--;
+  // Keep brackets belonging to the path, including an unmatched closing bracket.
+  var brackets={"(":")","[":"]","{":"}"};
+  function unwrapAddress(field,start){
+    var address=field.slice(start),i=start;
+    while(i&&brackets[field[i-1]])i--;
     for(;i<start;i++){
-      var open=v[i],close=wrappers[open];
+      var open=field[i],close=brackets[open];
       if(!address.endsWith(close))break;
-      var inner=address.slice(0,-1);
-      if(open===close){
-        if(inner.includes(close))break
-      }else{
-        var depth=0;
-        for(var c of inner){
-          if(c===open)depth++;
-          if(c===close&&--depth<0)break
-        }
-        if(depth!==0)break
+      var inner=address.slice(0,-1),depth=0;
+      for(var c of inner){
+        if(c===open)depth++;
+        if(c===close&&--depth<0)break
       }
+      if(depth!==0)break;
       address=inner
     }
     return address
+  }
+
+  function privateArgument(v){
+    // Bare hosts only need the webhook list. A registry image can have a long tag or digest.
+    for(var m of v.matchAll(/([a-z0-9.-]+)(?::\d*)?/ig)){
+      if(!m[1].includes('.'))continue;
+      var host=m[1].toLowerCase().replace(/\.$/,'');
+      if(webhook(host,v.slice(m.index+m[0].length)))return true
+    }
+    // Quotes can enclose a whole list. Keep literal punctuation such as a final comma in the path.
+    var text=v.replace(/(["'\x60])(.*?)\1/gs,function(pair,quote,body,at){
+      if(!/https?:\/\//i.test(body))return pair;
+      return /[\s,)\]}]/.test(v[at+pair.length]||' ')?' '+body+' ':pair
+    });
+    var fields=text.split(/\s+|,(?=\s*[(\[{]*(?:https?:\/\/|[a-z0-9-]+\.))/i);
+    for(var field of fields){
+      for(var url of field.matchAll(/https?:\/\//ig)){
+        if(privateAddress(unwrapAddress(field,url.index)))return true
+      }
+    }
+    return false
   }
 
   function classify(v){
     if(sensitive(v))return {error:W.secret};
     if(/^synthfide:/i.test(v))return /^synthfide:[0-9a-f]{16}$/i.test(v)?{agent:v.toLowerCase()}:{error:W.invalid};
 
-    // Scan starts independently so a second address in the same argument is checked too.
-    var starts=/https?:\/\/|(^|[\s=,;|("'\x60\[{]|\/\/)(?:[a-z0-9-]+\.)+[a-z0-9-]+\.?(?::\d*)?(?=[/?#\s,;|)"'\x60\]}]|$)/ig;
-    for(var match of v.matchAll(starts)){
-      var start=match.index+(match[1]||'').length, end=match.index+match[0].length;
-      var rest=/^(?:(?!https?:\/\/)\S)*/i.exec(v.slice(end))[0];
-      var embedded=v.slice(start,end)+rest;
-      if(embedded!==v&&privateAddress(toolAddress(unwrapAddress(v,start,embedded))))return {error:W.secret}
-    }
+    if(privateArgument(v))return {error:W.secret};
     // A whole address may be an agent card. Keep the original text for tool lookups.
     var url=/^https?:\/\//i.test(v);
     if(!url&&!/^(?:[a-z0-9-]+\.)+[a-z0-9-]+\.?(?::\d*)?(?:\/|$)/i.test(v)){
@@ -499,6 +507,6 @@
 </main>
 <footer class="mfoot"><p class="tools"><a href="/mcp/"><span lang="en">MCP scores</span><span lang="zh-CN">MCP透明分</span></a> · <a href="/agents/"><span lang="en">Check an agent</span><span lang="zh-CN">调查智能体</span></a> · <a href="/mcp/use/"><span lang="en">Let your AI check</span><span lang="zh-CN">让AI去查</span></a> · <a href="/mcp/report/"><span lang="en">Ecosystem report</span><span lang="zh-CN">生态报告</span></a> · <a href="/mcp/early/"><span lang="en">Early Claim</span><span lang="zh-CN">早期认领</span></a> · <a href="/mcp/improved/"><span lang="en">Most improved this week</span><span lang="zh-CN">本周进步榜</span></a> · <a href="/agents/verify/"><span lang="en">Show an agent is yours</span><span lang="zh-CN">证明智能体是你的</span></a></p><span lang="en">Based on publicly verifiable project information from the official MCP Registry, GitHub, npm, PyPI and GHCR. Servers outside the Registry are discovered via mcp.so, the Docker MCP Registry and awesome-mcp-servers. This score is not a security audit, endorsement or guarantee of reliability.</span><span lang="zh-CN">依据官方 MCP Registry、GitHub、npm、PyPI、GHCR 上可公开核验的项目信息。官方 Registry 之外的服务器发现自 mcp.so、Docker MCP Registry 和 awesome-mcp-servers。本分数不是安全审计、背书或可靠性保证。</span> · <a href="/mcp/#how"><span lang="en">Rules</span><span lang="zh-CN">规则</span> v1.1</a> · <a href="/privacy/"><span lang="en">Privacy</span><span lang="zh-CN">隐私</span></a> · <button type="button" class="fblink" data-fb-open><span lang="en">Feedback</span><span lang="zh-CN">反馈</span></button></footer>
 </div>
-<script src="/mcp/mcp.js?v=7c87f1e917"></script>
+<script src="/mcp/mcp.js?v=2ecca4effb"></script>
 </body>
 </html>

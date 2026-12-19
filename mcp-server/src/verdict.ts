@@ -43,6 +43,7 @@ export function verdict(k: Check, l: Lang): Verdict {
   const zh = l === "zh", r = k.report, reg = k.facts?.registry_status || (r as { registry_status?: unknown } | undefined)?.registry_status;
   const v = (level: Level, en: string, z: string): Verdict => ({ level, text: zh ? z : en });
   if (k.status === "ambiguous") {
+    if (k.targetLimit) return v("pick", `Please check up to ${k.targetLimit} packages at a time.`, `请一次最多查 ${k.targetLimit} 个包。`);
     const one = k.candidates.length === 1;
     if (k.partial) return one ? v("pick", "No exact match. It may be the one below: tap it to get the answer.", "没有完全对上的，可能是下面这个，点一下就出结论。")
       : v("pick", "No exact match. It may be one of these: pick one to get the answer.", "没有完全对上的，可能是下面几个之一，选一个就出结论。");

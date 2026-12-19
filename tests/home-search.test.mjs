@@ -189,13 +189,27 @@ test("an embedded second URL follows the same host and path rules as a standalon
   }
 });
 
-test("bare addresses in arguments use the standalone host and path checks",async()=>{
+test("webhook hosts are blocked alone and after argument delimiters",async()=>{
   for(const lang of ["en","zh"])for(const url of [
-    "hooks.slack.com/services/T0/B0/x","discord.com/api/webhooks/1/x","example.org/apikey/DEMO/card.json",
-    "Hooks.Zapier.com","team.webhook.office.com.:443/path","example.org:8080/a/abc123def456"
+    "hooks.slack.com/services/T0/B0/x","discord.com/api/webhooks/1/x","canary.discord.com/api/v10/webhooks/1/x",
+    "Hooks.Zapier.com","team.webhook.office.com.:443/path"
   ]){
     for(const value of [url,'npx @alice/pg --url="'+url+'"',"npx demo --url "+url,
+        'npx @alice/pg --header "X-Webhook: '+url+'"','npx @alice/pg --header "X-Webhook:'+url+'"',
+        "npx demo --url="+url,"npx demo --url=\x60"+url+"\x60",
         "npx demo --urls=https://safe.example/mcp,"+url]){
+      const h=home({},lang);
+      await h.type(value,true);
+      assert.deepEqual(h.calls,[],value);
+      assert.deepEqual(h.writes,[],value);
+      assert.equal(h.hsug.textContent,credentialHint[lang],value);
+    }
+  }
+});
+
+test("only standalone addresses and embedded HTTP URLs apply sensitive path checks",async()=>{
+  for(const lang of ["en","zh"])for(const url of ["example.org/apikey/DEMO/card.json","example.org:8080/a/abc123def456"]){
+    for(const value of [url,"npx demo --url=http://"+url,'npx @alice/pg --header "X-Webhook:https://'+url+'"']){
       const h=home({},lang);
       await h.type(value,true);
       assert.deepEqual(h.calls,[],value);
@@ -272,6 +286,15 @@ test("www and bare agent hosts each open only their own exact profile",async()=>
 
 const publicQueries=[
   ...knownQueries.map(([value])=>value),
+  'npx @alice/pg --header "X-Webhook:example.org/apikey/DEMO/card.json"',
+  "npx demo --url example.org:8080/a/abc123def456","npx demo --url=discord.com/api/users/1",
+  "npx demo --url=hooks.slack.com.example/services/T0/B0/x",
+  'npx @alice/pg --url="https://example.org/abcd-efgh-ijkl-mnop-qrst"',
+  ...['"',"'","\x60"].flatMap(q=>[
+    "npx @alice/pg --urls="+q+"https://example.org/mcp,https://example.org/abcd-efgh-ijkl-mnop-qrst"+q,
+    "npx @alice/pg --urls="+q+"https://example.org/mcp,https://github.com/github/github-mcp-server#readme"+q,
+    "npx @alice/pg --urls="+q+"https://github.com/github/github-mcp-server#readme https://example.org/mcp"+q
+  ]),
   'npx @alice/pg --password=""',"npx demo --secret='' --passwd= --token=",
   'npx demo --urls="https://one.example/mcp,https://two.example/mcp"',
   "npx demo https://github.com/modelcontextprotocol/servers#installation",
@@ -559,6 +582,8 @@ const credentials=[
   "https://github.com/Org/Repo?token=abc","https://example.test/Team/card.json?token=x"
 ];
 const sensitiveLinks=[
+  'npx @alice/pg --urls="https://example.org/mcp,https://example.org/abcd-efgh-ijkl-mnop-qrstu"',
+  'npx @alice/pg --urls="https://example.org/mcp,hooks.slack.com/services/T0/B0/x"',
   "npx @alice/pg --urls=https://example.org/mcp,https://hooks.slack.com/services/T0/B0/x",
   "npx @alice/pg --urls=https://example.org/mcp,https://discord.com/api/webhooks/1/x",
   "npx @alice/pg https://example.org/apikey/DEMO/card.json",
@@ -567,6 +592,7 @@ const sensitiveLinks=[
   "npx demo https://one.example/a/https://foo.webhook.office.com/demo",
   "npx demo https://hooks.slack.com;https://example.org/mcp",
   "npx demo https://example.org/a'b/apikey/x",
+  "npx demo https://example.org/abcd-efgh-ijkl-mnop-qr'st'",
   "npx demo https://example.org/abcdefghijklmnop","npx demo https://example.org/abc123def456",
   "npx demo https://example.org/x%20y","npx demo https://example.org/abc?x=y",
   ...["?tab=readme-ov-file&token=x","?tab=readme&other=1","?other=value","#token=demo",

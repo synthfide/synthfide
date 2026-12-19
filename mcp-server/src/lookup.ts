@@ -23,7 +23,7 @@ export function words(text: string): string[] {
 
 /** Keys in groups, most specific group first. Within a group, matches of different servers are ambiguous (e.g. a bare
  * word that is both an npm and a PyPI package); the first group with any match decides. `how` says what each key was read as. */
-export interface Target { groups: string[][]; how: Record<string, string>; host: Set<string>; npmAlias?: boolean }
+export interface Target { groups: string[][]; how: Record<string, string>; host: Set<string>; npmAlias?: boolean; targetLimit?: number }
 // keys in `host` only ever give candidates to confirm: a shared host, or a command whose package could not be read for sure
 
 // options that take a value, per command (a value never counts as the package or image)
@@ -142,11 +142,13 @@ function shellWords(line: string) {
   return { words, complete: !quote };
 }
 
+// Even a cold lookup fits the Worker's 45 reads: 8 package shards, up to 8 word shards and 5 candidate details.
+const MAX_INSTALL_TARGETS = 8;
 const GLOBAL = ["-g", "--global"];
 const PNPM_ROOT = ["-w", "--workspace-root"];
 const INSTALL_OPTIONS = {
   npm: {
-    flags: new Set([...GLOBAL, "-D", "--save-dev", "-S", "--save", "-E", "--save-exact", "--workspaces"]),
+    flags: new Set([...GLOBAL, "-D", "--save-dev", "--dev", "-S", "--save", "-E", "--save-exact", "--exact", "--workspaces"]),
     values: new Set(["--registry", "--cache", "--userconfig", "--prefix", "-w", "--workspace"]),
   },
   pnpm: {
@@ -200,7 +202,6 @@ function installArgs(cmd: string, tok: string[]) {
 export function parseTarget(input: string): Target {
   const s = trimWs(input).replace(/^["'`]+|["'`]+$/g, "");
   const groups: string[][] = [], how: Record<string, string> = {}, host = new Set<string>();
-  if (NPM_ALIAS.test(s)) return { groups, how, host, npmAlias: true };
   const group = (items: [Kind, string | undefined, string][], unsure = false) => {
     const g: string[] = [];
     for (const [kind, raw, label] of items) { const k = norm(kind, raw); if (k && !how[k]) { g.push(k); how[k] = label; if (kind === "host" || unsure) host.add(k); } }
@@ -217,6 +218,8 @@ export function parseTarget(input: string): Target {
   // npm and uv also read options written after the package name (npm exec fetch --package=other): those make it a candidate
   const optionAfter = (at: number) => { const end = tok.indexOf("--", at); return tok.slice(at + 1, end < 0 ? tok.length : end).some((t) => t.startsWith("-")); };
   const install = installArgs(cmd, tok);
+  if (install && install.packages.length > MAX_INSTALL_TARGETS) return { groups, how, host, targetLimit: MAX_INSTALL_TARGETS };
+  if (NPM_ALIAS.test(s)) return { groups, how, host, npmAlias: true };
   if (install) {
     const { pip, packages, unsure } = install;
     group(packages.map(pkg => pip ? ["pypi", pkg, "PyPI package"] : ["npm", pkg, "npm package"]), unsure || !plain);
