@@ -34,7 +34,7 @@ class Plan(unittest.TestCase):
         self.assertEqual(cursor_config(i["links"]["cursor"]), ("acme", {"url": "https://mcp.acme.com/mcp"}))
         self.assertEqual(vscode_config(i["links"]["vscode"]), {"name": "acme", "type": "http", "url": "https://mcp.acme.com/mcp"})
         self.assertEqual(i["links"]["connector"], "https://mcp.acme.com/mcp")
-        self.assertEqual(i["links"]["claude_code"], "claude mcp add --transport http acme 'https://mcp.acme.com/mcp'")
+        self.assertEqual(i["links"]["claude_code"], 'claude mcp add --transport http acme "https://mcp.acme.com/mcp"')
 
     def test_npm_and_pypi_pin_the_declared_version(self):
         i = I.install({"name": "io.github.acme/demo-mcp", "packages": [npm()]})
@@ -138,6 +138,48 @@ class Pages(unittest.TestCase):
         part = js[js.index('document.querySelector(".card.install")'):][:600]
         self.assertNotIn("Storage", part)
         self.assertIn('x.hidden=x.getAttribute("data-app")!==a', part)
+
+    def test_more_apps_take_the_address_of_a_server_without_keys(self):
+        remote = I.install({"name": "com.acme/mcp", "remotes": [{"type": "streamable-http", "url": "https://mcp.acme.com/mcp"}]})
+        self.assertEqual(remote["links"]["qwen_code"], 'qwen mcp add --transport http acme "https://mcp.acme.com/mcp"')
+        self.assertEqual(json.loads(remote["links"]["workbuddy"]), {"mcpServers": {"acme": {"url": "https://mcp.acme.com/mcp"}}})
+        html = I.card_html(remote, BD.T, BD.escape)
+        more = html.split("更多应用")[1]
+        for x in ("https://chatgpt.com/plugins", "https://grok.com/connectors", "/mcp-config", "qwen mcp add --transport http acme",
+                  BD.escape(I.SELF_LINKS["qwen_code"])):  # the server, then Synthfide
+            self.assertIn(x, more, x)
+        self.assertNotIn("更多应用", I.card_html(self.INST, BD.T, BD.escape))  # a package runs on the computer: those apps take addresses only
+        keyed = I.install({"name": "com.acme/mcp", "remotes": [{"type": "sse", "url": "https://acme.com/sse", "headers": [{"name": "X-Key", "isRequired": True, "isSecret": True}]}]})
+        self.assertNotIn("qwen_code", keyed["links"])
+        self.assertNotIn("workbuddy", keyed["links"])
+        for f in ("index.html", "zh/index.html"):
+            with open(os.path.join(ROOT, f), encoding="utf-8") as fh:
+                h = fh.read()
+            self.assertIn("https://chatgpt.com/plugins", h, f)
+            self.assertIn("https://grok.com/connectors", h, f)
+            self.assertIn(BD.escape(I.SELF_LINKS["qwen_code"]), h, f)
+            self.assertIn(BD.escape(I.SELF_LINKS["workbuddy"]), h, f)
+
+    def test_more_apps_steps_are_complete_and_careful(self):
+        remote = I.install({"name": "com.acme/mcp", "remotes": [{"type": "streamable-http", "url": "https://mcp.acme.com/mcp"}]})
+        html = I.card_html(remote, BD.T, BD.escape)
+        theirs, ours = html.split("更多应用")[1].split("再加一步")
+        self.assertIn("Create as a plugin", theirs)
+        self.assertIn("再安装这个新插件", theirs)
+        self.assertIn("按这个服务器自己的说明选", theirs)  # another server may ask to sign in
+        self.assertNotIn("OAuth or no authentication", html)
+        self.assertNotIn("要登录选“OAuth”", html)  # a server may mix both: its own instructions decide
+        self.assertIn("认证方式选“No authentication”", ours)  # Synthfide needs no sign-in
+        self.assertIn("确认信任这个服务器的提供方后，勾选“I understand", theirs)
+        self.assertIn("确认信任这个服务器的提供方后", theirs)
+        self.assertIn("已有同名的会被替换", theirs)
+        self.assertIn("Cursor 和 VS Code 会先显示", html)
+        sse = I.install({"name": "com.acme/mcp", "remotes": [{"type": "sse", "url": "https://acme.com/sse"}]})
+        more = I.card_html(sse, BD.T, BD.escape).split("<summary><span lang=\"en\">More apps")[1]
+        theirs, ours = more.split("再加一步")
+        self.assertNotIn("Kimi", theirs)  # the older kind needs another choice there: neither the title nor the steps name it
+        self.assertIn("Kimi Code", ours)  # Synthfide itself is the newer kind
+        self.assertIsNone(I.install({"name": "com.acme/mcp", "remotes": [{"type": "streamable-http", "url": "https://acme.com/mcp!x"}]}))
 
     def test_synthfide_works_in_every_claude_code_project(self):
         self.assertTrue(I.SELF_LINKS["claude_code"].startswith("claude mcp add --scope user --transport http synthfide "))
