@@ -19,9 +19,5 @@
     "a2a",
     "registry"
   ],
-  "network": {
-    "hosts": [
-      "mcp.synthfide.com"
-    ]
-  }
+  "privacyPolicyUrl": "https://synthfide.com/privacy/"
 }
