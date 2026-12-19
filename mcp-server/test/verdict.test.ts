@@ -105,7 +105,8 @@ describe("verdict: one plain sentence", () => {
 describe("what an answer repeats back never holds a key", () => {
   const leaks = ["mcp.example.com/sse?key=TEST_ONLY", "Authorization:TEST_ONLY", "--header=Authorization:TEST_ONLY", "Bearer TEST_ONLY", "bearer TEST_ONLY",
     'npx example -HAuthorization:"Bearer TEST_ONLY"', "npx example --header-token TEST_ONLY", '"Authorization: token TEST_ONLY"', "127.0.0.1:8080?key=TEST_ONLY",
-    '"mcp.example.com?key=TEST_ONLY"', "npx example --auth Bearer TEST_ONLY", "npx example --api_key TEST_ONLY", "https://u:TEST_ONLY@x.example/mcp"];
+    '"mcp.example.com?key=TEST_ONLY"', "npx example --auth Bearer TEST_ONLY", "npx example --api_key TEST_ONLY", "https://u:TEST_ONLY@x.example/mcp",
+    "--oauth2-token=TEST_ONLY", "u:TEST_ONLY@x.example/mcp", '"TOKEN=abc"TEST_ONLY', '--token="TEST_ONLY'];
   it("in the echo and in the cleaned text", () => {
     for (const c of leaks) { expect(echoOf(c, parseTarget(c)), c).not.toContain("TEST_ONLY"); expect(redact(c), c).not.toContain("TEST_ONLY"); }
     expect(echoOf("Basic Memory", parseTarget("Basic Memory"))).toBe("Basic Memory"); // a name stays a name
@@ -119,6 +120,19 @@ describe("what an answer repeats back never holds a key", () => {
       const out = checkResult(c, await locateTarget(c, t), "en").structuredContent;
       expect(JSON.stringify(out), t).not.toContain("TEST_ONLY");
     }
-    for (const q of asked) expect(q, q).toMatch(/^[A-Za-z0-9._-]+(\/[A-Za-z0-9._-]+)+$|^[^/]*$/);
+    await locateTarget(c, "mcp.example.com/token/TEST_ONLY?client=example"); // a key in a link's path: never sent on as a file address
+    for (const q of asked) expect(q, q).not.toContain("TEST_ONLY"); // nothing that was pasted around a name reaches a file address
+  });
+});
+
+describe("without the lookup files, a link, host or word never gets one server's install answer", () => {
+  it("a single loose match is offered to pick, not answered", async () => {
+    const one = { name: "io.example/different", title: "Importer for mcp.example.com", score: 96, passed: 12, total: 12 };
+    const c = { check: async () => { throw new NotFound("lookup"); }, page: (n: string) => `https://synthfide.com/mcp/s/${n}/`, cardUrl: () => undefined,
+      resolve: async () => ({ report: { name: one.name, score: 96, status: {} }, matches: [] }), search: async () => [one] } as unknown as ScoreClient;
+    for (const t of ["mcp.example.com?key=TEST_ONLY", "mcp.example.com", "importer"]) {
+      const out = checkResult(c, await locateTarget(c, t), "zh").structuredContent as { status: string; verdict_level: string };
+      expect([out.status, out.verdict_level], t).toEqual(["ambiguous", "pick"]);
+    }
   });
 });

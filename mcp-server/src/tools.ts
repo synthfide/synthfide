@@ -178,18 +178,26 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
 }
 
 /** check() needs the lookup files; until they are published, fall back to exact names and the index. */
-export async function locateTarget(c: ScoreClient, q: string): Promise<Check> {
+export async function locateTarget(c: ScoreClient, q: string, opts: { oneWord?: boolean } = {}): Promise<Check> {
   try { return await c.check(q); } catch (e) { if (!(e instanceof NotFound)) throw e; }
-  const raw = trimWs(q), command = /[ \t\n]/.test(raw); // a command is never scored from the fallback: its package source is not known for sure
-  q = echoOf(raw, parseTarget(raw));
-  // only a Registry-name shape is read as a file address; anything else (a link with a query, a key) is only searched in the index
-  const nameLike = /^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+$/.test(q);
-  const { report, matches } = q.includes("/") && !nameLike ? { report: undefined, matches: (await c.search(q, 10)).map((h) => h.name) } : await c.resolve(q);
+  const raw = trimWs(q); // a command, a link or a word is never scored from the fallback: which server it names is not known for sure
+  q = echoOf(raw, parseTarget(raw)); // only what the answer repeats back; it never decides which server is meant
   const fact = (name: string, title = "", score: number | null = null): Facts => ({ name, title, score, scored: true, kind: "", registry_status: "", stars: null, description: "" });
-  if (report && command) return { status: "ambiguous", limited: true, partial: true, query: q, candidates: [fact(report.name, report.title ?? "", report.score)] };
-  if (report) return { status: report.score == null ? "insufficient_evidence" : "scored", query: q, report, candidates: [], facts: fact(report.name, report.title ?? "", report.score) };
-  const rows = new Map((await c.search(q, 10)).map((e) => [e.name, e]));
-  return { status: matches.length ? "ambiguous" : "not_found", limited: true, query: q, candidates: matches.map((n) => fact(n, rows.get(n)?.title ?? "", rows.get(n)?.score ?? null)) };
+  // Without the lookup files, only text that is itself a full Registry name can give one server's answer (and only such
+  // text is read from a file address). Anything else, a link, a host or a word, gives candidates to pick from, never a verdict.
+  if (/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+$/.test(raw)) {
+    const { report, matches } = await c.resolve(raw);
+    if (report) return { status: report.score == null ? "insufficient_evidence" : "scored", query: q, report, candidates: [], facts: fact(report.name, report.title ?? "", report.score) };
+    const rows = new Map((await c.search(raw, 10)).map((e) => [e.name, e]));
+    return { status: matches.length ? "ambiguous" : "not_found", limited: true, query: q, candidates: matches.map((n) => fact(n, rows.get(n)?.title ?? "", rows.get(n)?.score ?? null)) };
+  }
+  if (opts.oneWord && /^[A-Za-z0-9_-]+(?: [A-Za-z0-9_-]+)*$/.test(raw)) { // a score card, not an install answer: plain words that match one server show it (named in the answer)
+    const { report, matches } = await c.resolve(raw);
+    if (report) return { status: report.score == null ? "insufficient_evidence" : "scored", query: q, report, candidates: [], facts: fact(report.name, report.title ?? "", report.score), matched_by: "search" };
+    if (matches.length) return { status: "ambiguous", limited: true, query: q, candidates: matches.map((n) => fact(n)) };
+  }
+  const hits = await c.search(q, 10);
+  return { status: hits.length ? "ambiguous" : "not_found", limited: true, partial: hits.length > 0, query: q, candidates: hits.map((h) => fact(h.name, h.title ?? "", h.score ?? null)) };
 }
 
 const CHECK_OUT = {
@@ -238,7 +246,7 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
     inputSchema: { server: z.string().min(2).max(4096).describe("Registry name, install command, package, URL or a search word"), lang },
     annotations: ro,
   }, async ({ server: q, lang: l }) => g(l, async () => {
-    const k = await locateTarget(c, q), r = k.report;
+    const k = await locateTarget(c, q, { oneWord: true }), r = k.report;
     if (!r) return checkResult(c, k, l);
     const content: Content[] = [];
     const url = c.cardUrl(r.card?.[l]); // a card from another site is neither fetched nor linked
@@ -273,7 +281,7 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
     annotations: ro,
   }, async ({ names, lang: l }) => g(l, async () => {
     const servers = await Promise.all(names.map(async (n) => {
-      const k = await locateTarget(c, n), r = k.report;
+      const k = await locateTarget(c, n, { oneWord: true }), r = k.report;
       if (r) return { name: r.name, title: r.title, score: r.score, tier: r.tier ?? null, passed: r.passed, total: r.total, checks: r.status ?? {}, page: c.page(r.name) };
       return { name: k.facts?.name ?? k.query, status: k.status, candidates: k.candidates.length ? k.candidates.map((x) => x.name) : undefined }; // k.query has secrets removed
     }));

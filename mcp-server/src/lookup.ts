@@ -136,19 +136,20 @@ function positional(tok: string[], start: number, withValue: Set<string>, sure: 
 
 /** Removes secrets an agent might paste with a command or URL (env values, tokens, URL credentials and query strings).
  * Words are split as a shell splits them: on space, tab, CR and LF only (a no-break space is part of a word). */
-const VAL = String.raw`(?:"[^"]*"|'[^']*'|\\[^]|[^ \t\n"'\\])+`; // a value: one shell word, quoted pieces and plain pieces joined (a"b c"d)
+const VAL = String.raw`(?:"[^"]*(?:"|$)|'[^']*(?:'|$)|\\[^]|[^ \t\n"'\\])+`; // a value: one shell word, quoted and plain pieces joined (a"b c"d); an unclosed quote runs to the end
 const SP = String.raw`[ \t\n]`;
 /** Only for what an answer repeats back: the target itself is read from the raw input, so nothing here changes which server is found. */
 export function redact(input: string): string {
   return input
-    .replace(new RegExp(String.raw`((?:^|${SP}|=|${SP}-e)"[A-Za-z_][A-Za-z0-9_]*=)[^"]*`, "g"), "$1…").replace(new RegExp(String.raw`((?:^|${SP}|=|${SP}-e)'[A-Za-z_][A-Za-z0-9_]*=)[^']*`, "g"), "$1…") // "NAME=value" quoted as a whole
+    .replace(new RegExp(String.raw`((?:^|${SP}|=|${SP}-e)(["'])[A-Za-z_][A-Za-z0-9_]*=)[^]*?(?:\2|$)(?:` + VAL + ")?", "g"), "$1…") // "NAME=value" quoted as a whole, and whatever is glued after it
     .replace(new RegExp(String.raw`((?:^|${SP})(?:-e|--env)(?:${SP}+|=)?[A-Za-z_][A-Za-z0-9_]*=)` + VAL, "g"), "$1…") // any value, even "==x" or -eNAME=x
     .replace(new RegExp(String.raw`((?:^|${SP})[A-Za-z_][A-Za-z0-9_]*=)(?!=)` + VAL, "g"), "$1…") // NAME=value, not pkg==1.0
-    .replace(new RegExp(String.raw`((?:^|${SP})--?[a-z_-]*(?:token|key|secret|password|auth)[a-z_-]*(?:${SP}+|=))(?:(?:bearer|basic|token|digest)${SP}+)?` + VAL, "gi"), "$1…") // --api_key x, --auth Bearer x
+    .replace(new RegExp(String.raw`((?:^|${SP})--?[a-z0-9_-]*(?:token|key|secret|password|auth)[a-z0-9_-]*(?:${SP}+|=))(?:(?:bearer|basic|token|digest)${SP}+)?` + VAL, "gi"), "$1…") // --api_key x, --auth Bearer x
     .replace(new RegExp(String.raw`((?:^|${SP})(?:-H|--header(?![A-Za-z0-9_-])))(?:${SP}+|=)?` + VAL, "g"), "$1 …") // a header value, glued (-H"x: y") or not
     .replace(new RegExp(String.raw`((?:authorization|[a-z-]*api[-_]?key|[a-z-]*token)[ \t]*:[ \t]*)(?:(?:bearer|basic|token|digest)[ \t]+)?` + VAL, "gi"), "$1…") // Authorization: Bearer x, X-Api-Key: x
     .replace(new RegExp(String.raw`\b(bearer${SP}+)` + VAL, "gi"), "$1…")
     .replace(/(\w+:\/\/)[^@/?# \t\n]*@/g, "$1") // sign-in before the host only: an @ in the query is not a sign-in, and the host stays
+    .replace(/(^|[ \t\n"'])[^ \t\n@/:"']+:[^ \t\n@/]*@(?=[A-Za-z0-9.-]+\.[A-Za-z]{2,})/g, "$1") // user:pass@host without https://
     .replace(/[?#][^ \t\n]*/g, "") // no query or fragment is repeated, with or without https://
     .slice(0, 300);
 }
