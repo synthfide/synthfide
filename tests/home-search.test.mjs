@@ -3,6 +3,7 @@ import {test} from "node:test";
 import assert from "node:assert/strict";
 import {readFileSync} from "node:fs";
 import {execFileSync} from "node:child_process";
+import {credentialLine,credentialText,sensitive} from "../mcp-server/src/credentials.js";
 
 const bundle=execFileSync(process.env.PYTHON||(process.platform==="win32"?"python":"python3"),
   ["-X","utf8","-c","import build,sys;sys.stdout.buffer.write(build.mcp_js().encode())"],
@@ -495,18 +496,75 @@ test("script failure unlocks the input and offers bilingual help and real exampl
   }
 });
 
-test("npm aliases check the installed package before rejecting local archives",async()=>{
-  const {norm}=JSON.parse(readFileSync(new URL("../mcp-server/test/fixtures/lookup_vectors.json",import.meta.url)));
-  for(const [kind,spec,key] of norm){
-    if(kind!=="npm"||!spec.includes("@npm:"))continue;
-    const target=spec.split("@npm:")[1];
-    for(const prefix of ["npx ","npx --package="]){
-      const h=home();
-      await h.type(prefix+spec,true);h.link.emit("click");
-      const expected=key?[prefix+target]:[];
-      assert.deepEqual(h.calls.map(([,init])=>JSON.parse(init.body).target),expected,spec);
-      assert.deepEqual(h.saved.map(v=>JSON.parse(v).value),expected,spec);
+async function blocked(value,en,zh){
+  const h=home();
+  await h.type(value);
+  await h.type(value,true);
+  h.link.emit("click");
+  assert.deepEqual(h.calls,[],value);
+  assert.deepEqual(h.saved,[],value);
+  assert.equal(h.hsug.textContent,en,value);
+  assert.equal(h.hsug.firstChild.children.length,0,value);
+  h.switchLang("zh-CN");
+  h.link.emit("click");
+  assert.equal(h.hsug.textContent,zh,value);
+  assert.equal(h.hsug.firstChild.children.length,0,value);
+  assert.deepEqual(h.calls,[],value);
+  assert.deepEqual(h.saved,[],value);
+  const next=home({state:JSON.stringify({value,checked:true,time:Date.now()})},"zh");
+  assert.equal(next.hq.value,"",value);
+  assert.deepEqual(next.calls,[],value);
+}
+
+const {norm}=JSON.parse(readFileSync(new URL("../mcp-server/test/fixtures/lookup_vectors.json",import.meta.url)));
+for(const [kind,spec,key] of norm){
+  if(kind!=="npm"||!/@npm:/i.test(spec))continue;
+  test("npm alias needs a package name or public link: "+spec,async()=>{
+    assert.equal(key,null);
+    for(const prefix of ["npx ","npx --package=","npm install ",""]){
+      await blocked(prefix+spec,"Paste just the package name or a public link.","请只粘贴包名或公开链接。");
     }
+  });
+}
+
+test("a scoped package with an archive suffix still works without an alias",async()=>{
+  const h=home();
+  await h.type("npx @org/fetch.tgz",true);
+  assert.deepEqual(h.calls.map(([,init])=>JSON.parse(init.body).target),["npx @org/fetch.tgz"]);
+});
+
+const credentials=JSON.parse(readFileSync(new URL("../mcp-server/test/fixtures/credentials.json",import.meta.url)));
+test("both languages and the directory use the complete server credential rules",()=>{
+  const source=readFileSync(new URL("../mcp-server/src/credentials.js",import.meta.url),"utf8")
+    .replace(/\r\n/g,"\n").replace(/\nexport \{[^}]*\};\s*$/,"\n");
+  for(const file of ["index.html","zh/index.html","404.html","assets/search.js"]){
+    const text=readFileSync(new URL("../"+file,import.meta.url),"utf8").replace(/\r\n/g,"\n");
+    assert.ok(text.includes(source),file);
+  }
+  assert.ok(bundle.includes(source));
+  for(const value of credentials){
+    assert.ok(credentialLine(credentialText(value)),value);
+    assert.ok(sensitive(value),value);
+  }
+});
+
+test("URL sign-ins and long keys containing slashes stay local",async()=>{
+  for(const value of ["//user:demo@example.com","npx demo //user:demo@example.com","abcde/".repeat(7)]){
+    await blocked(value,"Remove any passwords, keys or tokens before checking. Your input stayed in this browser.",
+      "请先删掉密码、密钥或令牌再查。输入内容未发出。");
+  }
+});
+
+for(const value of credentials)test("credential stays local with no confirmation or transfer: "+value,async()=>{
+  await blocked(value,"Remove any passwords, keys or tokens before checking. Your input stayed in this browser.",
+    "请先删掉密码、密钥或令牌再查。输入内容未发出。");
+});
+
+test("ordinary text about authentication can still be searched",async()=>{
+  for(const value of ["Basic search","token limits"]){
+    const h=home();
+    await h.type(value,true);
+    assert.equal(h.calls.length,2);
   }
 });
 

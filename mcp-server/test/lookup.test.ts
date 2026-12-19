@@ -272,17 +272,27 @@ describe("fixes from the fourth review", () => {
     }
     expect(norm("gh", "https://github.com/a/b/tree/main/x..y")).toBe("gh:a/b");
   });
-  it("an npm alias is read as the package it installs", () => {
-    expect(parseTarget("npx fetch@npm:@alice/pg").groups).toEqual([["npm:@alice/pg"]]);
-    expect(norm("npm", "fetch@npm:@alice/pg@1.2")).toBe("npm:@alice/pg");
-  });
-  it("npx checks the alias destination for local archives", () => {
-    for (const [kind, raw, key] of V.norm) {
-      if (kind === "npm" && raw.includes("@npm:")) {
-        expect(parseTarget("npx " + raw).groups.flat(), raw).toEqual(key ? [key] : []);
+  it("an npm alias asks for a package name or public link without searching", async () => {
+    const { call, calls } = await connect();
+    for (const [lang, message] of [["en", "Paste just the package name or a public link."], ["zh", "请只粘贴包名或公开链接。"]]) {
+      for (const target of ["npx fetch@npm:@alice/pg", "demo.tgz@npm:@org/fetch.tgz", "npm install hello@npm:demo"]) {
+        const result = (await call("check_mcp", { target, lang })).structuredContent;
+        expect(result).toMatchObject({ status: "not_found", verdict_level: "none", verdict: message, summary: message });
+        expect(result.name).toBeUndefined();
+        expect(result.candidates).toBeUndefined();
       }
     }
+    expect(calls).toEqual([]);
   });
+  it.each(V.norm.filter(([kind, raw]: string[]) => kind === "npm" && /@npm:/i.test(raw)))(
+    "%s alias has no lookup keys: %s", (_, raw, key) => {
+      expect(key).toBeNull();
+      expect(norm("npm", raw)).toBeUndefined();
+      for (const prefix of ["npx ", "npx --package=", "npm install ", ""]) {
+        expect(parseTarget(prefix + raw).groups, prefix + raw).toEqual([]);
+      }
+    }
+  );
   it("-eNAME=value is hidden", () => {
     expect(redact("docker run -eDB_PASS=abc org/img")).not.toContain("abc");
   });

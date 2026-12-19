@@ -18,6 +18,7 @@ export function shard(key: string): string {
 }
 
 const NPM_NAME = /^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*$/; // npm's own rules for a package name
+const NPM_ALIAS = /@npm:/i;
 const NPM_ARCHIVE = /\.(?:tgz|tar\.gz|tar)$/i;
 const NPM_VERSION = /^(?:@[a-z0-9._^~<>=*+-]*)?$/; // a version, range or tag; not a URL, path or git spec
 const PYPI_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/; // PEP 508 project name
@@ -44,8 +45,8 @@ export function norm(kind: Kind, raw: string | null | undefined): string | undef
   switch (kind) {
     case "name": return "name:" + s.toLowerCase();
     case "npm": { // not \s: see lookup.py
+      if (NPM_ALIAS.test(s)) return undefined;
       const m = /^(@[^/@ \t\r\n]+\/[^@ \t\r\n]+|[^@ \t\r\n/][^@ \t\r\n]*)(@.*)?$/s.exec(s.toLowerCase());
-      if (m?.[2]?.startsWith("@npm:")) return norm("npm", m[2].slice(5)); // name@npm:real-package installs real-package
       // npm treats an unscoped archive name or an archive after @ as a local file.
       if (m && ((!m[1].startsWith("@") && NPM_ARCHIVE.test(m[1])) || NPM_ARCHIVE.test(m[2] ?? ""))) return undefined;
       return m && NPM_NAME.test(m[1]) && NPM_VERSION.test(m[2] ?? "") ? "npm:" + m[1] : undefined; // a URL, path or git spec (also after @) is not a registry package
@@ -94,7 +95,7 @@ export function words(text: string): string[] {
 
 /** Keys in groups, most specific group first. Within a group, matches of different servers are ambiguous (e.g. a bare
  * word that is both an npm and a PyPI package); the first group with any match decides. `how` says what each key was read as. */
-export interface Target { groups: string[][]; how: Record<string, string>; host: Set<string> }
+export interface Target { groups: string[][]; how: Record<string, string>; host: Set<string>; npmAlias?: boolean }
 // keys in `host` only ever give candidates to confirm: a shared host, or a command whose package could not be read for sure
 
 // options that take a value, per command (a value never counts as the package or image)
@@ -192,6 +193,7 @@ function echoWord(raw: string): string {
 export function parseTarget(input: string): Target {
   const s = trimWs(input).replace(/^["'`]+|["'`]+$/g, "");
   const groups: string[][] = [], how: Record<string, string> = {}, host = new Set<string>();
+  if (NPM_ALIAS.test(s)) return { groups, how, host, npmAlias: true };
   const group = (items: [Kind, string | undefined, string][], unsure = false) => {
     const g: string[] = [];
     for (const [kind, raw, label] of items) { const k = norm(kind, raw); if (k && !how[k]) { g.push(k); how[k] = label; if (kind === "host" || unsure) host.add(k); } }

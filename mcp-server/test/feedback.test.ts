@@ -26,6 +26,10 @@ const fixtures = async (url: string) => {
 };
 
 describe("scrub", () => {
+  it("removes the credentials blocked by the search box", () => {
+    const examples = JSON.parse(readFileSync(new URL("credentials.json", FIX), "utf8"));
+    for (const value of examples) expect(scrub(value), value).toBe("[removed: it looked like a credential]");
+  });
   it("removes keys, tokens, e-mail, phone numbers, URL credentials and query strings, and keeps the rest", () => {
     expect(scrub("key sk-abcdefghijklmnopqrstuv and ghp_abcdefghijklmnopqrstuvwxyz0123 fail\nmail me a.b@example.com or +86 138 0013 8000 / 13800138000\nsee https://u:p@x.io/a?q=1 now"))
       .toBe("key [redacted] and [redacted] fail\nmail me [email] or [number] / [number]\nsee https://x.io/a now");

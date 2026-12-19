@@ -49,6 +49,7 @@ export function verdict(k: Check, l: Lang): Verdict {
     return v("pick", "Several servers match. Pick one to get the answer.", "有几个都对得上，选一个就出结论。");
   }
   if (k.status === "not_found") {
+    if (k.npmAlias) return v("none", "Paste just the package name or a public link.", "请只粘贴包名或公开链接。");
     if (k.tooLong) return v("none", "That is too long. Paste just a name, a link or an install command.", "内容太长了，只贴名字、链接或安装命令就行。");
     if (k.limited) return v("none", "Can't look this up fully right now. Please try again in a minute.", "现在查不全，请过一分钟再试。");
     return v("none", "Nothing found this time. Try its full name or link, and take a closer look before installing.", "这次没查到它，可以换成完整名字或链接再试；装之前自己多看一眼。");

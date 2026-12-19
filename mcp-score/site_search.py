@@ -9,7 +9,25 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT / 'agents'))
 from site_check import ID_RE
 
-SEARCH_JS = (ROOT / 'assets/search.js').read_text(encoding='utf-8')
+SEARCH_PATH = ROOT / 'assets/search.js'
+
+
+def search_script():
+    # Inline the shared rules without the final ES module export.
+    module = (ROOT / 'mcp-server/src/credentials.js').read_text(encoding='utf-8')
+    rules, _, export = module.rstrip().rpartition('\n')
+    if not export.startswith('export {') or '</script' in rules.lower():
+        raise ValueError('Cannot inline credential rules')
+    before, rest = SEARCH_PATH.read_text(encoding='utf-8').split('/*credentials:start*/')
+    _, after = rest.split('/*credentials:end*/')
+    return before + '/*credentials:start*/\n' + rules + '\n  /*credentials:end*/' + after
+
+
+SEARCH_JS = search_script()
+if __name__ == '__main__':
+    SEARCH_PATH.write_text(SEARCH_JS, encoding='utf-8', newline='\n')
+
+
 HINT = ("Enter a name, URL, install command or lookup code", "输入名称、网址、安装命令或查询码")
 EXAMPLES = (("com.stripe/mcp", "Stripe"), ("com.notion/mcp", "Notion"), ("npx @playwright/mcp", "Playwright"))
 SNAPSHOT = ROOT / 'agents/home-examples.json'
