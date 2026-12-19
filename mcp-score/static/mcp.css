@@ -329,3 +329,10 @@ aside .sharebtn{color:var(--ink)}
 .improved .up b{display:block;color:var(--ok);font-size:18px}
 @media(max-width:600px){.improved ol.board>li{grid-template-columns:32px minmax(0,1fr);}.improved .up{grid-column:2;text-align:left}}
 .improved h2{margin-top:28px}
+
+/* server page: one-click install, under the score */
+.card.install{margin-top:16px;padding:20px}.card.install h3{margin:0 0 4px}.card.install .apps{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 8px}
+.card.install .btn{text-align:center}.card.install details.claude{margin-top:8px}.card.install details.claude summary{cursor:pointer;font-weight:600;color:#2563EB}
+.card.install .cmd{display:flex;gap:8px;align-items:flex-start;margin:6px 0 10px}.card.install .cmd code{flex:1;min-width:0;overflow-wrap:anywhere;font-size:12.5px;background:#F1F5FB;border-radius:8px;padding:8px 10px}
+.card.install .also{margin-top:14px;padding-top:12px;border-top:1px solid #EEF2F8}.card.install .also .btn{margin-top:6px}
+.card.install [hidden]{display:none}

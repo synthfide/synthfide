@@ -7,6 +7,7 @@ big = open(os.path.join(HERE,'parts/big.svg')).read()
 foot = open(os.path.join(HERE,'parts/foot.svg')).read()
 sys.path.insert(0, os.path.join(HERE, '..', 'mcp-score'))
 from tools_nav import TOOLS, NAV  # every tool page, linked from every footer; the top bar
+from install import SELF_LINKS  # the same one-click links as the server pages
 
 
 def tools(lang, r):
@@ -149,6 +150,31 @@ def tiers(t):
     chips = ''.join(f'<div class="tier t{i}"><img src="{t["root"]}mcp/medals/{MEDALS[i]}.jpg" alt="" width="96" height="96" loading="lazy"><b>{n}</b><span>{r}</span></div>' for i,(n,r) in enumerate(e['tiers']))
     return f'<section id="tiers"><div class="eyebrow" aria-hidden="true">02</div><h2>{e["h"]}</h2><p class="lead2">{e["p"]}</p><div class="tiers">{chips}</div></section>'
 
+ADD = {
+ 'en': dict(h='Let your AI check MCP servers before installing them', add='Add to', claude='Add to Claude',
+  note='Adds Synthfide to your app. Your app shows what will be added and asks you to confirm. Free, no sign-up.',
+  app='Claude app or claude.ai: open Connectors, choose “Add custom connector” and paste this address.', open='Open Claude connectors',
+  code='Claude Code: paste this into your terminal.', addr='Address'),
+ 'zh': dict(h='让你的 AI 装 MCP 服务器前，先查一查', add='装进', claude='装进 Claude',
+  note='把 Synthfide 装进你的应用。应用会先显示要添加的内容，由你确认。免费，不用注册。',
+  app='Claude 桌面版或网页版：打开“连接器”，选“添加自定义连接器”，粘贴这个地址。', open='打开 Claude 连接器',
+  code='Claude Code：把这一行粘贴到终端运行。', addr='地址'),
+}
+
+
+def addai(t):
+    """One click puts Synthfide into Cursor, VS Code or Claude, so the AI checks before it installs anything."""
+    a = ADD['en' if t['lang'] == 'en' else 'zh']
+    esc = html.escape
+    return (f'<div class="addai" id="add"><p class="ah">{a["h"]}</p><div class="apps">'
+            f'<a class="btn p" href="{esc(SELF_LINKS["cursor"])}">{a["add"]} Cursor</a><a class="btn p" href="{esc(SELF_LINKS["vscode"])}">{a["add"]} VS Code</a></div>'
+            f'<details><summary>{a["claude"]}</summary><p>{a["app"]}</p>'
+            f'<div class="prompt"><div class="bar"><b>{a["addr"]}</b><button class="copy" type="button" aria-controls="add-url" data-done="{t["copied"]}">{t["copy"]}</button></div><blockquote id="add-url">{esc(SELF_LINKS["connector"])}</blockquote></div>'
+            f'<p><a href="https://claude.ai/customize/connectors" rel="noopener" target="_blank">{a["open"]} ↗</a></p><p>{a["code"]}</p>'
+            f'<div class="prompt"><div class="bar"><b>Claude Code</b><button class="copy" type="button" aria-controls="add-cc" data-done="{t["copied"]}">{t["copy"]}</button></div><blockquote id="add-cc">{esc(SELF_LINKS["claude_code"])}</blockquote></div></details>'
+            f'<p class="anote">{a["note"]}</p></div>')
+
+
 def page(k):
     t = T[k]; r = t['root']
     en = k == 'en'
@@ -195,7 +221,7 @@ def page(k):
 <header><a class="logo" href="./" aria-label="{t['home']}">{mark}<span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">{t['menu']}</button><nav id="mainnav" aria-label="Main">{nav}</nav><div class="lang" role="group" aria-label="Language">{langsw}</div></div></header>
 <main id="main">
 <div class="hero">
-  <div><div class="tag">{t['tag']}</div><h1 class="hl">{t['h1']}</h1><p class="mission">{t['mission']}</p><p class="sub">{t['sub']}</p><form class="hsearch" role="search" action="{r}mcp/" method="get"><label for="hq">{t['slabel']}</label><input id="hq" name="q" type="search" autocomplete="off" placeholder="{t['search']}"><ul class="hsug" id="hsug" hidden></ul><p class="qtry">{t['stry']}: {''.join(f'<a href="{r}mcp/s/{n}/">{l}</a>' for n, l in POPULAR)}</p></form><div class="cta"><a class="btn p" href="{r}{t['b1'][0]}">{t['b1'][1]}</a><a class="btn s" href="{r}{t['b2'][0]}">{t['b2'][1]}</a></div><p class="rlink"><a href="{r}{t['report'][0]}">{t['report'][1]} →</a></p></div>
+  <div><div class="tag">{t['tag']}</div><h1 class="hl">{t['h1']}</h1><p class="mission">{t['mission']}</p><p class="sub">{t['sub']}</p><form class="hsearch" role="search" action="{r}mcp/" method="get"><label for="hq">{t['slabel']}</label><input id="hq" name="q" type="search" autocomplete="off" placeholder="{t['search']}"><ul class="hsug" id="hsug" hidden></ul><p class="qtry">{t['stry']}: {''.join(f'<a href="{r}mcp/s/{n}/">{l}</a>' for n, l in POPULAR)}</p></form><div class="cta"><a class="btn p" href="{r}{t['b1'][0]}">{t['b1'][1]}</a><a class="btn s" href="{r}{t['b2'][0]}">{t['b2'][1]}</a></div><p class="rlink"><a href="{r}{t['report'][0]}">{t['report'][1]} →</a></p>{addai(t)}</div>
   <div class="art" aria-hidden="true"><div class="ring r3"></div><div class="ring"></div><div class="ring r2"></div><div class="halo"></div>{big}
     <div class="chip c1"><i></i>{t['chips'][0]}</div><div class="chip c2">{t['chips'][1]}</div><div class="chip c3">{t['chips'][2]}</div></div>
 </div>

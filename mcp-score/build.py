@@ -19,11 +19,13 @@ import claims as C
 import sources as SRC
 import outcomes as O
 import before_install as BI
+import install as INS
 import report as RP
 import fixes as FX
 import improved as IM
 
 SITE = "https://synthfide.com"
+SELF_NAME = "io.github.synthfide/synthfide-mcp"  # our own server: its install card skips "add Synthfide too"
 HERE = os.path.dirname(os.path.abspath(__file__))
 REPO_ISSUES = "https://github.com/synthfide/synthfide/issues/new"
 
@@ -248,6 +250,15 @@ def review_card(name):
             f'<div class="rvbody"><p class="muted">…</p></div></section>')
 
 
+def own_steps(r):
+    """(address, kind) of a server's own page: its source, its website, or the directory that lists it; else None."""
+    for u, kind in [(r.get("repository"), "source"), (r.get("websiteUrl"), "website")] + \
+            [(x.get("url"), "listing") for x in r.get("listed_in") or [] if isinstance(x, dict)]:
+        if web_url(u):
+            return web_url(u), kind
+    return None
+
+
 def server_page(r, root):
     """Static shell: identity, Early Claim, medal and score are in the HTML; the checks table and the side panels
     render from the embedded JSON (mcp.js)."""
@@ -307,7 +318,7 @@ def server_page(r, root):
       <a class="thint" href="{root}mcp/#how">{T("How tiers work: score plus days held at 100 ›", "等级怎么定：看分数和连续满分天数 ›")}</a>
       {tier_ladder(r.get("tier"), root)}
       <p class="what">{T("Evidence checked", "证据核验于")} {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{escape(str(r["rules"]))}<br>{T("Measures how complete the publicly verifiable project information is. It does not audit code, install packages or call the server.", "衡量可公开核实的项目信息是否完整，不审计代码、不安装软件包、不调用服务。")}</p>
-    </div></div></div>
+    </div></div></div>{INS.card_html(r.get("install"), T, escape, is_self=name == SELF_NAME, own_url=own_steps(r), name=name)}
     <aside id="side"></aside>
   </div>
   </div>
@@ -412,6 +423,7 @@ def use_page(root):
 <li>{T("Paste it into a chat with your AI assistant and send it.", "粘贴到 AI 助手的对话框，发出去。")}</li>
 <li>{T("When it is about to install something, the text reminds it to check the score first and tell you. If it says it cannot check, it most likely has no internet access.", "之后它要装东西时，这段话会提醒它先查分数、告诉你结果。如果它说查不了，通常是它不能上网。")}</li>
 </ol>
+{INS.card_html(INS.SELF_INSTALL, T, escape, is_self=True, title=T("Use Cursor, VS Code or Claude? Add Synthfide in one click", "用 Cursor、VS Code 或 Claude？一键装上 Synthfide"))}
 <p class="muted">{T("Building your own tools? ", "自己做开发？")}<a href="https://github.com/synthfide/synthfide#readme" rel="noopener">{T("API and MCP server details ›", "接口和 MCP 服务器说明 ›")}</a></p>
 </section>'''
     return page("Let your AI check first · Synthfide", "Send one text to your AI assistant and it checks the score before it installs a tool or connects to another agent.", body, root, SITE + "/mcp/use/")
@@ -676,6 +688,8 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         if r["fixes"]:
             api, repo = f"{SITE}/mcp/api/{n}.json", r.get("repository") or ""
             r["fix_prompt"] = {"en": FX.prompt(n, repo, api, "en"), "zh": FX.prompt(n, repo, api, "zh")}
+        # one-click install, from the official Registry entry only (never from another directory's listing)
+        r["install"] = None if SRC.listing(e) else INS.install(e.get("server"))
         c = ledger.get(n)
         if C.shown(c):
             r["claim"], r["claim_evidence"], r["claimed_since"] = True, c.get("evidence"), c["first_verified"][:10]
