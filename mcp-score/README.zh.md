@@ -81,6 +81,14 @@
 
 扫描程序每天为每个已评分的服务器保存一份完整记录（规则版本、12 项检查结果、分数、版本、仓库），并列出与前一天相比的变化。每天的文件通过 SHA-256 哈希链与之前所有日期相连，过去的记录无法被悄悄改写。你可以用 `python history.py verify <目录>` 自己核验。此外，哈希链的最新一行（`mcp-data` 分支上的 `history/manifest.jsonl`）每天都会通过 GitHub 构件证明签名，并写入公开的 Sigstore 透明日志，给每一天一个独立的时间证据：`gh attestation verify manifest.jsonl -R synthfide/synthfide`。只有在 7 天前存在同一规则下的可比记录时，才显示一周内的分数变化。
 
+## 一键补齐缺少的文件
+
+每个服务器页面都会列出能补上未通过检查的文件，内容按它在 Registry 的登记信息填好：`SECURITY.md`（写明在哪里私下报告）、`CHANGELOG.md`、`README.md` 或给已有 README 加的安装步骤（只在登记信息里有按声明版本查到的包、或登记了服务地址时提供）、`server.json`（发布时的条目），以及 `LICENSE`（GitHub 的许可证选择页）。知道默认分支、且文件不太长（能放进 GitHub 链接）时，新文件会在 GitHub 上打开已填好的内容，直接保存即可（否则可复制或下载）；给已有 README 加的安装步骤、以及写着别的名称的 server.json，会在 GitHub 上打开那个文件供修改；许可证会打开 GitHub 的许可证选择页（不知道分支时打开 choosealicense.com）。有内容的文件都能复制或下载，还有一段可复制的话，让编程智能体一次全部加好。每个文件旁的数字是按公开公式算出的提分；还有检查没读完时标 ≈，表示估算。同样的列表在每个服务器 JSON 的 `fixes` 字段里。Synthfide 不会往任何仓库写入内容。
+
+## 本周进步榜
+
+[synthfide.com/mcp/improved](https://synthfide.com/mcp/improved/) 感谢上一个完整周（周一到周日，UTC）分数涨得最多的官方 Registry 服务器：比较两个周日的每日记录，规则版本相同。至少有一项检查从未满足变成满足（或得分提高）才会上榜；之前只是还没读到的检查不算，两项维护类检查（“近期有维护记录”和“状态为活跃、未归档”）也不算，它们可能在项目没有改动时变化。只比较之前记录里每项检查都已读完的服务器。每周一更新，数据在 `/mcp/api/improved.json`。上榜不改变分数、排名或搜索排序。
+
 ## 给智能体的数据接口
 
 - 单个服务器：`https://synthfide.com/mcp/api/<名字>.json`

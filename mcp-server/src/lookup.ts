@@ -143,22 +143,47 @@ export function redact(input: string): string {
     .replace(new RegExp(String.raw`((?:^|${SP}|=|${SP}-e)"[A-Za-z_][A-Za-z0-9_]*=)[^"]*`, "g"), "$1…").replace(new RegExp(String.raw`((?:^|${SP}|=|${SP}-e)'[A-Za-z_][A-Za-z0-9_]*=)[^']*`, "g"), "$1…") // "NAME=value" quoted as a whole
     .replace(new RegExp(String.raw`((?:^|${SP})(?:-e|--env)(?:${SP}+|=)?[A-Za-z_][A-Za-z0-9_]*=)` + VAL, "g"), "$1…") // any value, even "==x" or -eNAME=x
     .replace(new RegExp(String.raw`((?:^|${SP})[A-Za-z_][A-Za-z0-9_]*=)(?!=)` + VAL, "g"), "$1…") // NAME=value, not pkg==1.0
-    .replace(new RegExp(String.raw`((?:^|${SP})--?[a-z-]*(?:token|key|secret|password|auth)[a-z-]*(?:${SP}+|=))` + VAL, "gi"), "$1…")
-    .replace(/(\w+:\/\/)[^@/ \t\n]*@/g, "$1")
+    .replace(new RegExp(String.raw`((?:^|${SP})--?[a-z0-9_-]*(?:token|key|secret|password|auth)[a-z0-9_-]*(?:${SP}+|=))` + VAL, "gi"), "$1…")
+    .replace(/(\w+:\/\/)[^@/?# \t\n]*@/g, "$1") // sign-in before the host only: an @ in a query is not one
     .replace(/(\w+:\/\/[^ \t\n?#]*)[?#][^ \t\n]*/g, "$1")
     .slice(0, 300);
 }
 
 /** What an answer says it looked up. A pasted command is never echoed: only the package, image or URL read from it. */
 export function echoOf(raw: string, t: Target): string {
-  if (!/[ \t\n]/.test(raw)) return redact(raw);
+  if (!/[ \t\n]/.test(raw)) return echoWord(raw);
   const parts = raw.split(/[ \t\n]+/);
   const launcher = /^(?:npx|bunx|pnpx|pnpm|npm|uvx|uv|pipx|docker|podman)$/i.test(parts[0]);
-  if (!launcher && parts.every((w) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(w))) return parts.join(" "); // plain words: a search
+  if (!launcher && parts.every((w) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(w))) // plain words: a search; the word after "bearer" is a key
+    return parts.map((w, i) => (i > 0 && /^bearer$/i.test(parts[i - 1]) ? "…" : w)).join(" ");
   const exact = t.groups[0]?.filter((k) => !t.host.has(k));
   if (exact?.length) return exact.map((k) => k.slice(k.indexOf(":") + 1)).join(" / "); // validated names read for sure from a plain command
   const cmd = /^[A-Za-z0-9._-]+$/.test(parts[0]) ? parts[0] + " " : "";
   return `${cmd}…`; // anything else from a command may be a secret: nothing is echoed
+}
+
+/** One pasted word, repeated back only in shapes that name a server; anything else is "…". Nothing of the input is
+ * passed through as it is unless every character is one a name, package or Registry name uses. */
+function echoWord(raw: string): string {
+  const s = raw.replace(/^["'`]+|["'`]+$/g, "");
+  const SAFE = "[A-Za-z0-9@][A-Za-z0-9._@-]*";
+  const local = /^(localhost|[0-9]{1,3}(?:\.[0-9]{1,3}){3})(:[0-9]+)?(\/|$)/i.exec(s); // a local or numeric address: host and port only
+  if (local) return local[1] + (local[2] ?? "") + (s.length > local[0].length ? "/…" : local[3] ?? "");
+  if (new RegExp(`^${SAFE}(?:/${SAFE})?$`).test(s)) return s; // a name, a package, a Registry name (one slash)
+  if (new RegExp(`^${SAFE}(?:/${SAFE}){2,}$`).test(s)) return s.split("/").slice(0, 2).join("/") + "/…"; // more than a Registry name: the rest is not repeated
+  if (/^[A-Za-z0-9][A-Za-z0-9._-]*(?:===?|[<>!~]=?)[A-Za-z0-9.*+!_-]+$/.test(s)) return s; // a Python requirement: pkg==1.0
+  if (/^git@github\.com:[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/.test(s)) return s;
+  // a link: rebuilt from its parts (scheme, host, port), owner/repo kept only on github.com or gitlab.com without a port
+  if (/^(?:[a-z][a-z0-9+.-]*:)?\/\//i.test(s) || /^[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?::[0-9]+)?(?:\/|$)/.test(s)) {
+    const u = splitUrl(s.startsWith("//") ? "https:" + s : s);
+    if (!u) return "…";
+    const [scheme, host, port, path] = u;
+    const base = (/^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? scheme + "://" : s.startsWith("//") ? "//" : "") + host + (port ? ":" + port : "");
+    const repo = !port && /^(?:www\.)?(?:github|gitlab)\.com$/.test(host) ? /^\/[A-Za-z0-9._-]+\/[A-Za-z0-9._-]+(?=\/|$)/.exec(path)?.[0] : undefined;
+    if (repo) return base + repo + (path.length > repo.length + 1 ? "/…" : "");
+    return base + (path && path !== "/" ? "/…" : path);
+  }
+  return "…";
 }
 
 export function parseTarget(input: string): Target {
