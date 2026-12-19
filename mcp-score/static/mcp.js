@@ -122,6 +122,7 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
       fx.map(function(f,i){var gh=/^https:\/\/github\.com\//.test(f.github||""),lab=f.mode==="section"?T("Open the README on GitHub","在 GitHub 上打开 README"):f.mode==="edit"?T("Open the file on GitHub","在 GitHub 上打开这个文件"):f.mode==="picker"?(gh?T("Choose a license on GitHub","在 GitHub 上选许可证"):T("Choose a license","选一个许可证")):T("Add it on GitHub","在 GitHub 上添加");
         var has=f.content!=null;
         return '<li data-fix="'+esc(f.id)+'"><div class="fx-h">'+(f.gain?'<b>'+(f.estimate?'≈':'')+'+'+(+f.gain)+'</b>':'')+'<code>'+esc(f.path)+'</code></div><p>'+T(esc(f.en),esc(f.zh))+'</p><div class="fx-b">'+
+          (f.first&&/^https:\/\/github\.com\//.test(f.first)?'<a class="sharebtn" href="'+esc(f.first)+'" rel="nofollow noopener" target="_blank">'+T("1. Open the settings page","1. 打开设置页")+' ↗</a>':'')+
           (gh||f.github==="https://choosealicense.com/"?'<a class="sharebtn go" href="'+esc(f.github)+'" rel="nofollow noopener" target="_blank">'+lab+' ↗</a>':'')+
           (has?'<button type="button" class="sharebtn" data-fx-copy="'+i+'">'+T("Copy","复制")+'</button><button type="button" class="sharebtn" data-fx-dl="'+i+'">'+T("Download","下载")+'</button>':'')+'</div>'+
           (has?'<details><summary>'+T("Preview","预览")+'</summary><pre>'+esc(f.content)+'</pre></details>':'')+'</li>'}).join("")+'</ul>'+

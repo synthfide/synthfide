@@ -51,7 +51,17 @@ class WhichWeek(unittest.TestCase):
 
     def test_no_history(self):
         self.assertEqual(IM.board(None)["week"], None)
-        self.assertEqual(IM.board(hdir({}))["week"], None)
+        b = IM.board(hdir({}), today="2026-12-22")
+        self.assertEqual((b["week"], b["missing"]), ("2026-12-14", ["2026-12-13", "2026-12-20"]))
+
+    def test_a_listed_day_whose_file_is_gone_counts_as_missing(self):
+        d = hdir({"2026-12-13": {"x": rec(90, security="miss")}, "2026-12-20": {"x": rec(95)}})
+        os.remove(os.path.join(d, "snapshots", "2026-12-20.json.gz"))
+        b = IM.board(d, today="2026-12-22")
+        self.assertEqual((b["missing"], b["servers"]), (["2026-12-20"], []))
+        html = BD.improved_page(b, "../../")
+        self.assertIn("这一期需要 2026-12-20 的每日记录", html)
+        self.assertNotIn("没有服务器符合上榜条件", html)
 
 
 class WhoIsListed(unittest.TestCase):
@@ -146,6 +156,24 @@ if __name__ == "__main__":
 
 
 class ReadingAloneListsNobody(unittest.TestCase):
+    def test_only_registry_servers_are_on_the_list(self):
+        import tempfile
+        sys.path.insert(0, os.path.dirname(__file__))
+        import test_fixes as TF
+        d = hdir({"2026-12-13": {"com.example/demo": rec(80, security="miss"), "github.com/a/b": rec(50, security="miss")},
+                  "2026-12-20": {"com.example/demo": rec(95), "github.com/a/b": rec(95)}})
+        listed = TF.entry(name="github.com/a/b")
+        listed["_meta"]["com.synthfide/listing"] = {"sources": [{"id": "mcpso", "url": "https://mcp.so/x"}]}
+        with tempfile.TemporaryDirectory() as t:
+            json.dump([TF.entry(), listed], open(os.path.join(t, "r.json"), "w"))
+            json.dump({"com.example/demo": TF.sig(), "github.com/a/b": TF.sig()}, open(os.path.join(t, "s.json"), "w"))
+            from unittest import mock
+            real = IM.board
+            with mock.patch.object(IM, "board", lambda h, p: real(h, p, today="2026-12-22")):
+                BD.main(os.path.join(t, "r.json"), os.path.join(t, "s.json"), os.path.join(t, "out"), True, history_dir=d)
+            b = json.load(open(os.path.join(t, "out", "mcp", "api", "improved.json")))
+        self.assertEqual([x["name"] for x in b["servers"]], ["com.example/demo"])
+
     def test_a_package_not_read_leaves_its_checks_pending(self):
         # npm could declare the license and carry releases; while it is not read those checks wait, they are not "not met"
         sys.path.insert(0, os.path.dirname(__file__))

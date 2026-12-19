@@ -463,7 +463,7 @@ def improved_page(b, root):
 <li>{T("The daily check picks up the new files, and the list is renewed every Monday.", "每日检查会读到新文件，榜单每周一更新。")}</li>
 </ol>
 <ul class="fine">
-<li>{T("Ranked by how many points the score rose. Only checks the project itself newly met count: a check that was only waiting to be read does not.", "按分数涨了多少排名。只算项目自己新补上的检查项，之前只是还没读到的不算。")}</li>
+<li>{T("Servers in the official MCP Registry, ranked by how many points the score rose. Only checks the project itself newly met count: a check that was only waiting to be read does not.", "收录的是官方 MCP Registry 里的服务器，按分数涨了多少排名。只算项目自己新补上的检查项，之前只是还没读到的不算。")}</li>
 <li>{T("Both scores are under the same rules. The list does not change the Transparency Score, regular ranking or search order.", "前后两个分数按同一版规则计算。上榜不改变透明度分、常规排名或搜索排序。")}</li>
 <li>{T("Data", "数据")}: <a href="{root}mcp/api/improved.json">improved.json</a></li>
 </ul>
@@ -686,7 +686,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     hist = H.context(history_dir) if history_dir else {}
     events = H.events_by_server(history_dir) if history_dir else {}
     # most improved over the last full week: listed on its own page and marked on each listed server's page
-    weekly = IM.board(history_dir, {r["name"]: short_title(r) for r in results})  # every server with a page
+    weekly = IM.board(history_dir, {r["name"]: short_title(r) for r in results if not r.get("listed_in")})  # Registry servers with a page
     for r in results:
         row = IM.place(weekly, r["name"])
         r["improved"] = {"week": weekly["week"], "rank": row["rank"], "gain": row["gain"]} if row else None

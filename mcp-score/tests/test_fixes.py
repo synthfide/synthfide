@@ -23,7 +23,7 @@ def entry(**kw):
 def sig(**gh):
     g = {"owner": "example", "repo": "demo", "public": True, "subfolder": None, "default_branch": "main", "readme": None,
          "readme_has_setup": None, "license_file": None, "security_file": None, "changelog_file": None, "declares": None,
-         "releases": 0, "archived": False, "pushed_at": "2026-11-01T00:00:00Z"}
+         "releases": 0, "archived": False, "pushed_at": "2026-11-01T00:00:00Z", "server_json": []}
     g.update(gh)
     return {"github": g, "packages": [{"type": "npm", "identifier": "@example/demo", "exists": True, "version_found": True,
                                        "versions": 1, "license": None, "last_release": "2026-11-01T00:00:00Z"}],
@@ -68,7 +68,9 @@ class WhatIsOffered(unittest.TestCase):
         out = FX.fixes(e, s, r)
         self.assertEqual([x["gain"] for x in out], sorted((x["gain"] for x in out), reverse=True))
         for x in out:
-            self.assertEqual(x["gain"], FX._score(dict(r["status"], **{c: "pass" for c in x["checks"]})) - r["raw_score"])
+            self.assertEqual(x["gain"], S.score_of(dict(r["status"], **{c: "pass" for c in x["checks"]})) - r["raw_score"])
+        for t in r["tips"]:  # the side panel's tips use the same numbers
+            self.assertEqual(t["gain"], S.score_of(dict(r["status"], **{t["id"]: "pass"})) - r["raw_score"])
 
 
 class FilesPassTheirChecks(unittest.TestCase):
@@ -155,7 +157,7 @@ class OpensOnGitHub(unittest.TestCase):
             self.assertTrue(f["security"]["content"])
 
     def test_branch_names_git_allows(self):
-        for br in ("release+1", "v2.0", "feat/x_y", "MAIN"):
+        for br in ("release+1", "v2.0", "feat/x_y", "MAIN", "发布/正式版"):
             _, f = run(s=sig(default_branch=br))
             self.assertIsNotNone(f["security"]["github"], br)
 
@@ -188,7 +190,19 @@ class NoHiddenAddress(unittest.TestCase):
         x = f["ownership"]
         self.assertEqual((x["mode"], x["path"]), ("edit", "server.json"))
         self.assertEqual(x["github"], "https://github.com/example/demo/edit/main/server.json")
-        _, f = run(s=sig(server_json="unknown"))
+        for have in ("unknown", None):  # not looked yet, or a record from before the scan looked
+            _, f = run(s=sig(server_json=have))
+            self.assertNotIn("ownership", f)
+
+    def test_a_root_server_json_of_another_server_is_never_edited(self):
+        _, f = run(s=sig(subfolder="servers/b", server_json=["server.json"]))
+        self.assertEqual((f["ownership"]["mode"], f["ownership"]["path"]), ("new", "servers/b/server.json"))
+        _, f = run(s=sig(subfolder="servers/b", server_json=["servers/b/server.json", "server.json"]))
+        self.assertEqual((f["ownership"]["mode"], f["ownership"]["path"]), ("edit", "servers/b/server.json"))
+
+    def test_an_empty_secret_value_also_keeps_server_json_out(self):
+        pk = dict(entry()["server"]["packages"][0], environmentVariables=[{"name": "API_TOKEN", "isSecret": True, "default": ""}])
+        _, f = run(e=entry(packages=[pk]))
         self.assertNotIn("ownership", f)
 
     def test_config_carries_what_the_server_needs_to_start(self):
@@ -203,6 +217,26 @@ class NoHiddenAddress(unittest.TestCase):
                                                                  "headers": [{"name": "Authorization", "isRequired": True}]}]}),
                          {"mcpServers": {"b": {"type": "http", "url": "https://api.example.com/mcp", "headers": {"Authorization": "<your Authorization>"}}}})
 
+    def test_fixed_arguments_are_kept(self):
+        c = FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "@m/workiq", "version": "1.0.0",
+                                                     "packageArguments": [{"type": "positional", "value": "mcp"}, {"type": "named", "name": "--opt"}]}]})
+        self.assertEqual(c["mcpServers"]["b"]["args"], ["-y", "@m/workiq@1.0.0", "mcp"])
+        self.assertIsNone(FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "x", "version": "1",
+                                                                   "packageArguments": [{"type": "positional", "value": "a b"}]}]}))
+
+    def test_a_package_not_found_at_its_version_gives_no_install_steps(self):
+        s = sig()
+        s["packages"][0]["version_found"] = False
+        _, f = run(s=s)
+        self.assertNotIn("readme", f)
+        s["packages"][0].update(version_found=True, exists=False)
+        _, f = run(s=s)
+        self.assertNotIn("readme", f)
+
+    def test_security_asks_to_turn_reporting_on_first(self):
+        _, f = run()
+        self.assertEqual(f["security"]["first"], "https://github.com/example/demo/settings/security_analysis")
+
     def test_no_install_file_without_a_way_to_start_the_server(self):
         e = entry(packages=[{"registryType": "nuget", "identifier": "Demo.Mcp", "version": "1.0.0"}])
         _, f = run(e=e)
@@ -214,16 +248,15 @@ class NoHiddenAddress(unittest.TestCase):
         # a hosted server: 90 applicable points, license and security missing: 80/90 -> 89, with security 85/90 -> 94
         st = {c[0]: "pass" for c in S.CHECKS}
         st.update(version_match="na", license="miss", security="miss")
-        self.assertEqual((FX._score(st), FX.gain(st, ["security"])), (89, 5))
+        self.assertEqual((S.score_of(st), FX.gain(st, ["security"])), (89, 5))
         st["recent"] = "unknown"
-        self.assertEqual(FX._score(st), min(round(100 * 70 / 80), 99))
+        self.assertEqual(S.score_of(st), min(round(100 * 70 / 80), 99))
 
     def test_config_uses_a_package_or_a_shown_endpoint(self):
-        self.assertEqual(FX.config({"name": "a/b", "packages": [{"registryType": "pypi", "identifier": "demo-mcp"}]}),
-                         {"mcpServers": {"b": {"command": "uvx", "args": ["demo-mcp"]}}})
+        self.assertIsNone(FX.config({"name": "a/b", "packages": [{"registryType": "pypi", "identifier": "demo-mcp"}]}))  # not pinned
         self.assertEqual(FX.config({"name": "a/b", "packages": [{"registryType": "pypi", "identifier": "demo-mcp", "version": "0.3.1"}]}),
                          {"mcpServers": {"b": {"command": "uvx", "args": ["demo-mcp==0.3.1"]}}})
-        self.assertEqual(FX.config({"name": "a/b", "packages": [{"registryType": "oci", "identifier": "ghcr.io/a/b:1"}]}),
+        self.assertEqual(FX.config({"name": "a/b", "packages": [{"registryType": "oci", "identifier": "ghcr.io/a/b:1", "version": "1"}]}),
                          {"mcpServers": {"b": {"command": "docker", "args": ["run", "-i", "--rm", "ghcr.io/a/b:1"]}}})
         self.assertEqual(FX.config({"name": "a/b", "remotes": [{"type": "streamable-http", "url": "https://api.example.com/mcp"}]}),
                          {"mcpServers": {"b": {"type": "http", "url": "https://api.example.com/mcp"}}})
@@ -241,7 +274,7 @@ class Words(unittest.TestCase):
             p = FX.prompt("com.example/demo", "https://github.com/example/demo", "https://synthfide.com/mcp/api/com.example/demo.json", l)
             self.assertFalse(S.BANNED.search(p))
             self.assertIn("https://synthfide.com/mcp/api/com.example/demo.json", p)
-            for w in ("pull request", "mode", "picker", "section", "path", "content"):  # plain words only
+            for w in ("pull request", "mode", "picker", "section", "path", "content", "fixes"):  # plain words only
                 self.assertNotIn(w, p.lower())
 
     def test_page_script_offers_every_way(self):

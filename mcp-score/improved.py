@@ -51,6 +51,13 @@ def recorded_days(hdir):
         return []
 
 
+def _read(hdir, day):
+    try:
+        return H._read_gz(os.path.join(hdir, "snapshots", f"{day}.json.gz"))
+    except (OSError, ValueError, EOFError):
+        return None  # unreadable counts as missing
+
+
 def sundays(today):
     """(Sunday before the newest full week, Sunday that closes it, its Monday) for a build on `today`."""
     t = D.fromisoformat(today) if isinstance(today, str) else today
@@ -64,19 +71,19 @@ def empty(week=None, start=None, end=None, missing=None):
 
 def board(hdir, pages=None, today=None, top=TOP):
     """{"week": Monday, "from": Sunday, "to": Sunday, "missing": [days without a record], "count": servers that
-    qualify, "servers": the top ones}. pages: {name: title} of servers that have a page; only those are listed."""
+    qualify, "servers": the top ones}. pages: {name: title} of the official Registry's servers that have a page; only
+    those are listed (a server found in another directory gets its packages from its repository, so a package read
+    that comes back can change several checks at once without the project doing anything)."""
     today = today or datetime.now(timezone.utc).date().isoformat()
     start, end, mon = sundays(today)
     if not hdir:
         return empty()
     days = set(recorded_days(hdir))
-    if not days:
-        return empty()
-    missing = [d for d in (start, end) if d not in days]
-    if missing:
+    snap = {d: _read(hdir, d) if d in days else None for d in (start, end)}
+    missing = [d for d in (start, end) if not isinstance(snap[d], dict) or not isinstance(snap[d].get("servers"), dict)]
+    if missing:  # a day not recorded, or recorded with its file not there: no list, and no other day stands in
         return empty(mon, start, end, missing)
-    a = (H._read_gz(os.path.join(hdir, "snapshots", f"{start}.json.gz")) or {}).get("servers", {})
-    b = (H._read_gz(os.path.join(hdir, "snapshots", f"{end}.json.gz")) or {}).get("servers", {})
+    a, b = snap[start]["servers"], snap[end]["servers"]
     rows = []
     for n, y in b.items():
         x = a.get(n)

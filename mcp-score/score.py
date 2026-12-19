@@ -93,6 +93,25 @@ def entry_fingerprint(entry):
     return hashlib.sha256(json.dumps(key, default=str).encode()).hexdigest()[:16]
 
 
+def score_of(st, override=None):
+    """The score formula below for a set of check statuses, with some replaced (override): earned / points of
+    completed, applicable checks, at most 99 while anything is pending. None when nothing is complete."""
+    earned = done = applicable = 0
+    for cid, _, pts, *_ in CHECKS:
+        v = (override or {}).get(cid, st.get(cid, U))
+        if v == "na":
+            continue
+        applicable += pts
+        if v == U:
+            continue
+        done += pts
+        earned += pts if v == "pass" else (int(v.split(":")[1]) if v.startswith("partial:") else 0)
+    if not done:
+        return None
+    s = round(100 * earned / done)
+    return min(s, 99) if done < applicable else s
+
+
 def evaluate(entry, sig, now=None):
     now = now or datetime.now(timezone.utc)
     if sig and sig.get("entry_fp") and sig["entry_fp"] != entry_fingerprint(entry):
@@ -332,8 +351,9 @@ def evaluate(entry, sig, now=None):
         gain = pts if v == "miss" else (pts - int(v.split(":")[1]) if v.startswith("partial:") else 0)
         if listed and cid in LISTED_TIPS:
             tip_en, tip_zh = LISTED_TIPS[cid]
-        if gain and tip_en and applicable:
-            tips.append({"id": cid, "gain": round(100 * gain / applicable), "en": tip_en, "zh": tip_zh})
+        if gain and tip_en and applicable:  # how far the score itself rises once this check is met
+            up = score_of(st, {cid: "pass"}) - score if score is not None else round(100 * gain / applicable)
+            tips.append({"id": cid, "gain": up, "en": tip_en, "zh": tip_zh})
     tips.sort(key=lambda t: -t["gain"])
     return {
         "name": name, "title": s.get("title") or (name if name.split("/")[-1].lower() in ("mcp", "server", "mcp-server", "remote") else None), "description": s.get("description"), "version": s.get("version"),
