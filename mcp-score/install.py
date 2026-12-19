@@ -140,14 +140,15 @@ def _json(x):
     return json.dumps(x, separators=(",", ":"), ensure_ascii=True)
 
 
-def links(w):
-    """{cursor, vscode, claude_code, connector?} for one way to install."""
+def links(w, scope=""):
+    """{cursor, vscode, claude_code, connector?} for one way to install. scope: a Claude Code option ("--scope user"
+    makes it work in every project, not only the one it was added in)."""
     cur = base64.b64encode(_json(cursor_config(w)).encode()).decode()
     out = {"cursor": "cursor://anysphere.cursor-deeplink/mcp/install?" + urllib.parse.urlencode({"name": w["name"], "config": cur}),
            "vscode": "vscode:mcp/install?" + urllib.parse.quote(_json(vscode_config(w)), safe="")}
     if w["kind"] == "remote":
         hdr = "".join(f' --header "{k}: YOUR_{_upper(k)}"' for k in w["keys"])
-        out["claude_code"] = f"claude mcp add --transport {w['transport']}{hdr} {w['name']} '{w['url']}'"
+        out["claude_code"] = f"claude mcp add{' ' + scope if scope else ''} --transport {w['transport']}{hdr} {w['name']} '{w['url']}'"
         if not w["keys"]:
             out["connector"] = w["url"]  # Claude's "Add custom connector" takes the address alone
     else:
@@ -168,7 +169,7 @@ def install(server):
     return {"kind": w["kind"], "keys": w["keys"], "links": links(w)}
 
 
-SELF_LINKS = links(SELF)
+SELF_LINKS = links(SELF, "--scope user")  # Synthfide should answer in every project
 SELF_INSTALL = {"kind": "remote", "keys": [], "links": SELF_LINKS}
 
 
@@ -192,18 +193,19 @@ def _self_buttons(T, esc, gated):
             f'<a class="btn p" data-app="vscode" href="{esc(SELF_LINKS["vscode"])}"{h}>{T("Add Synthfide to VS Code", "把 Synthfide 装进 VS Code")}</a>')
 
 
-ALSO = ("add Synthfide too, so your AI checks every MCP server before installing it.", "把 Synthfide 也装上，以后你的 AI 每次装 MCP 服务器前都会先查一查。")
+ALSO = ("add Synthfide too, so your AI can check MCP servers before installing them.", "把 Synthfide 也装上，以后安装 MCP 服务器前，你的 AI 可以先查一查。")
 
 
 def card_html(inst, T, esc, is_self=False, title=None, own_url=None):
     """'Install' card of a page. With a way to install: one button per app, then Synthfide for the same app (mcp.js),
     so the next install is checked too. Without one: the server's own instructions, and Synthfide in one click."""
     head = f'<div class="card install" id="install"><h3>{title or (T("Install in one click", "一键安装") if inst else T("Install", "安装"))}</h3>'
+    if is_self and not inst:
+        return card_html(SELF_INSTALL, T, esc, True, title)
     if not inst:
-        if is_self:
-            return ""
         own = (f'<p>{T("This server needs a few settings of its own. Follow the install steps on its own page:", "这个服务器需要填几项它自己的设置，请按它自己页面上的安装步骤来：")} '
-               f'<a href="{esc(own_url)}" rel="nofollow noopener">{T("Open its install steps", "打开它的安装步骤")} ↗</a></p>' if own_url else "")
+               f'<a href="{esc(own_url)}" rel="nofollow noopener">{T("Open its install steps", "打开它的安装步骤")} ↗</a></p>' if own_url
+               else f'<p>{T("This server needs a few settings of its own. Search for its name above to find its install steps.", "这个服务器需要填几项它自己的设置。用上面的名称搜索，就能找到它的安装步骤。")}</p>')
         return (head + own + f'<p><b>{T("Before you install it:", "装它之前：")}</b> {T(*ALSO)}</p>'
                 f'<div class="apps">{_self_buttons(T, esc, False)}</div>'
                 f'<details class="claude"><summary>{T("Add Synthfide to Claude", "把 Synthfide 装进 Claude")}</summary>{_claude_html(SELF_LINKS, [], T, esc, "self")}</details></div>')

@@ -151,11 +151,11 @@ def tiers(t):
     return f'<section id="tiers"><div class="eyebrow" aria-hidden="true">02</div><h2>{e["h"]}</h2><p class="lead2">{e["p"]}</p><div class="tiers">{chips}</div></section>'
 
 ADD = {
- 'en': dict(h='Let your AI check every MCP server before installing it', add='Add to', claude='Add to Claude',
+ 'en': dict(h='Let your AI check MCP servers before installing them', add='Add to', claude='Add to Claude',
   note='Adds Synthfide to your app. Your app shows what will be added and asks you to confirm. Free, no sign-up.',
   app='Claude app or claude.ai: open Connectors, choose “Add custom connector” and paste this address.', open='Open Claude connectors',
   code='Claude Code: paste this into your terminal.', addr='Address'),
- 'zh': dict(h='让你的 AI 每次装 MCP 服务器前，先自动查一查', add='装进', claude='装进 Claude',
+ 'zh': dict(h='让你的 AI 装 MCP 服务器前，先查一查', add='装进', claude='装进 Claude',
   note='把 Synthfide 装进你的应用。应用会先显示要添加的内容，由你确认。免费，不用注册。',
   app='Claude 桌面版或网页版：打开“连接器”，选“添加自定义连接器”，粘贴这个地址。', open='打开 Claude 连接器',
   code='Claude Code：把这一行粘贴到终端运行。', addr='地址'),

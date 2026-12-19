@@ -117,7 +117,11 @@ class Pages(unittest.TestCase):
             self.assertIn('href="https://github.com/example/demo" rel="nofollow noopener">', html)  # its own install steps
             self.assertIn(I.SELF_LINKS["cursor"].replace("&", "&amp;"), html)
             self.assertNotIn('class="also"', html)  # shown at once, not after a click
-        self.assertNotIn('class="card install"', BD.server_page(server(name=BD.SELF_NAME, install=None), "../../../../"))
+        html = BD.server_page(server(name=BD.SELF_NAME, install=None), "../../../../")  # our own page always offers itself
+        self.assertIn(I.SELF_LINKS["cursor"].replace("&", "&amp;"), html)
+        self.assertNotIn('class="also"', html)
+        html = BD.server_page(server(install=None, repository=None, listed_in=[{"id": "mcpso", "url": "https://mcp.so/server/demo"}]), "../../../../")
+        self.assertIn('href="https://mcp.so/server/demo" rel="nofollow noopener">', html)  # the directory that lists it
 
     def test_claude_part_also_adds_synthfide(self):
         html = I.card_html(self.INST, BD.T, BD.escape)
@@ -126,11 +130,20 @@ class Pages(unittest.TestCase):
         self.assertIn(I.SELF_LINKS["connector"], claude)
         self.assertIn(BD.escape(self.INST["links"]["claude_code"]), claude)
 
-    def test_a_click_on_synthfide_is_remembered_for_this_visit_only(self):
+    def test_synthfide_shows_after_every_click_for_that_app(self):
+        # the page cannot know whether the app finished installing, so a click never hides anything for later
         js = open(os.path.join(ROOT, "mcp-score/static/mcp.js"), encoding="utf-8").read()
-        part = js[js.index('document.querySelector(".card.install")'):][:900]
-        self.assertIn("sessionStorage", part)
-        self.assertNotIn("localStorage", part)
+        part = js[js.index('document.querySelector(".card.install")'):][:600]
+        self.assertNotIn("Storage", part)
+        self.assertIn('x.hidden=x.getAttribute("data-app")!==a', part)
+
+    def test_synthfide_works_in_every_claude_code_project(self):
+        self.assertTrue(I.SELF_LINKS["claude_code"].startswith("claude mcp add --scope user --transport http synthfide "))
+
+    def test_no_promise_that_it_always_checks(self):
+        for t in I.ALSO:
+            self.assertNotIn("every", t)
+            self.assertNotIn("每次", t)
 
     def test_synthfide_page_skips_step_two(self):
         html = BD.server_page(server(name=BD.SELF_NAME, install=I.SELF_INSTALL), "../../../../")
