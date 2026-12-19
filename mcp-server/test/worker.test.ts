@@ -56,6 +56,19 @@ describe("plain HTTP", () => {
     expect(r.status).toBe(200);
     expect(await r.json()).toMatchObject({ status: "unscored", name: "io.github.alice/pg" });
   });
+  it("POST /check takes the target in the body (a pasted command never sits in an address) and answers in the asked language", async () => {
+    const post = (body: string) => handle(new Request(`${H}/check`, { method: "POST", headers: { "content-type": "text/plain" }, body }));
+    const r = await post(JSON.stringify({ target: "npx -y @alice/pg", lang: "zh", intent: "verify" }));
+    expect(r.status).toBe(200);
+    const d = await r.json();
+    expect(d).toMatchObject({ status: "unscored", name: "io.github.alice/pg" });
+    expect(d.verdict).toMatch(/[\u4e00-\u9fff]/);
+    const k = await (await post(JSON.stringify({ target: "npx -y @alice/pg --token TEST_ONLY" }))).json();
+    expect(k.candidates.map((c: { name: string }) => c.name)).toContain("io.github.alice/pg");
+    expect(JSON.stringify(k)).not.toContain("TEST_ONLY"); // the answer never repeats what was pasted around the package
+    for (const bad of ["not json", "[]", "null", JSON.stringify({ target: "x" })]) expect((await post(bad)).status).toBe(400);
+    expect((await handle(new Request(`${H}/search?q=x`, { method: "POST", body: "{}" }))).status).toBe(405);
+  });
   it("an agent finds the server with no setup: Server Card, AI Catalog and OpenAPI agree with server.json", async () => {
     const reg = JSON.parse(readFileSync(new URL("../server.json", import.meta.url), "utf8"));
     const card = await (await handle(new Request("https://mcp.synthfide.com/mcp/server-card"))).json();

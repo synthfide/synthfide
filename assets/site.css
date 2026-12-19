@@ -177,6 +177,24 @@ details.fold .lead{margin:14px 0}
 .hsug small{grid-column:1;font:12px 'Geist Mono',monospace;color:var(--mute);overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hsug span{grid-column:2;grid-row:1/3;align-self:center;font-weight:600;color:var(--b1)}
 .hsug .none{padding:10px 12px;color:var(--mute);font-size:14px}
+.verdict{margin:12px 0 0;padding:16px 20px;border-radius:20px;background:#FFFFFFF2;border:1px solid #DCE7FB;box-shadow:0 10px 30px -18px #2563EB66}
+.verdict[hidden]{display:none}
+.verdict .vt{margin:0;font-size:19px;font-weight:600;line-height:1.45;color:var(--ink)}
+.verdict.go{background:#F0FDF4;border-color:#86EFAC}.verdict.go .vt::before{content:"✓ ";color:#16A34A}
+.verdict.ok{background:#EFF6FF;border-color:#BFDBFE}
+.verdict.look{background:#FFFBEB;border-color:#FCD34D}
+.verdict.stop{background:#FEF2F2;border-color:#FCA5A5}
+.verdict.wait .vt,.verdict.none .vt,.verdict.pick .vt{font-size:17px}
+.verdict .vn{margin:4px 0 0;font:13px 'Geist Mono',monospace;color:var(--mute);overflow-wrap:anywhere}
+.verdict .va{display:flex;flex-wrap:wrap;align-items:center;gap:8px 16px;margin:12px 0 0}
+.verdict .va a{color:var(--b1);font-weight:600;text-decoration:none}
+.verdict .va a:hover{text-decoration:underline}
+.vcopy{font:600 14px Geist,sans-serif;padding:7px 16px;border-radius:99px;border:1px solid var(--b1);background:#fff;color:var(--b1);cursor:pointer}
+.vcopy:hover{background:#EEF4FF}
+.vc{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0 0}
+.vc button{display:flex;flex-direction:column;align-items:flex-start;max-width:100%;padding:7px 14px;border-radius:14px;border:1px solid #DCE7FB;background:#fff;color:var(--ink);font:inherit;text-align:left;cursor:pointer}
+.vc button:hover,.vc button:focus{border-color:var(--b1)}
+.vc b{font-weight:600;font-size:14.5px}.vc small{font:12px 'Geist Mono',monospace;color:var(--mute);overflow-wrap:anywhere}
 /* plain text links look the same everywhere: brand blue, no underline until hover */
 :where(main) :where(a:not([class])){color:var(--b1);text-decoration:none}
 :where(main) :where(a:not([class])):hover{text-decoration:underline}
@@ -191,6 +209,7 @@ footer .tools{margin:0 0 10px;line-height:1.9}footer .tools a{color:var(--b1);te
 .hl{max-width:15ch}.hl em{white-space:normal}
 :lang(zh) .hl{font-size:clamp(32px,5.6vw,68px)}:lang(zh) .hl em{white-space:nowrap}
 @media(max-width:380px){:lang(zh) .hl em{white-space:normal}}
+.verdict .vman{display:block;width:100%;margin:10px 0 0;padding:8px 10px;border-radius:10px;border:1px solid #DCE7FB;font:13px 'Geist Mono',monospace;color:var(--ink);resize:vertical}
 
 /* home: add Synthfide to an AI app in one click */
 .addai{margin-top:22px;padding:16px 18px;border:1px solid #E3EAF5;border-radius:16px;background:rgba(255,255,255,.7)}.addai .ah{margin:0 0 10px;font-weight:600}
