@@ -121,19 +121,46 @@ const OTHER_LINES = [
   // "my password is sunshine", but not "my password was rejected"
   /\b(?:my|our)\s+(?:password|passcode|passphrase|pin)\s+(?:is|was)\s+(?!(?:not|never|no|rejected|refused|wrong|incorrect|invalid|correct|right|ok|fine|expired|reset|changed|lost|forgotten|missing|empty|blank|too|being|still|accepted|saved|stored|shown|visible|hidden|required|the|a|an|in|on|at|from|for|set|sent)\b)\S/i,
   /\b(?:mysql|mariadb|mongo\w*|psql|redis-cli)\b.*\s-(?:p\S|a\s+\S)/i,                                 // mysql -pX, redis-cli -a X
-  /(?:^|\s)(?:-u|--user)[\s=]*[^\s:]+:\S/,                                                             // curl -u user:pass
 ];
+const USER_PASSWORD = /(?:^|\s)(?:-u|--user)[\s=]*[^\s:]+:\S/;
+const CONTAINER_FLAGS = "-i -t -it -ti -d --rm --init --interactive --tty --detach".split(" ");
+const CONTAINER_VALUES = "-e --env --env-file -v --volume -p --publish --name --network --net -w --workdir -u --user --pull --platform -m --memory --cpus --restart -l --label --add-host".split(" ");
+
+// Only the runtime's own user option denotes UID:GID or user:group.
+// Keep checking the command after the image (e.g. curl -u), and all other rules see the original line.
+function userPassword(line) {
+  if (!USER_PASSWORD.test(line)) return false;
+  const run = /^(?:docker|podman)\s+(?:container\s+)?run\s+(.+)$/i.exec(line);
+  if (!run) return true;
+  const args = run[1].match(/"[^"]*"|'[^']*'|\S+/g) || [];
+  for (let i = 0; i < args.length; i++) {
+    const option = args[i], key = option.split("=")[0];
+    if (CONTAINER_FLAGS.includes(option)) continue;
+    if (!CONTAINER_VALUES.includes(key)) break;
+    const start = i;
+    const value = option.includes("=") ? option.slice(key.length + 1) : args[++i];
+    if (!value || value.startsWith("-")) break;
+    if ((key === "-u" || key === "--user") && /^(["']?)\w[\w.-]*:\w[\w.-]*\1$/.test(value)) {
+      args[start] = "";
+    }
+  }
+  return USER_PASSWORD.test(args.join(" "));
+}
+
 const decode1 = (line) => line.replace(/%([0-9a-f]{2})/gi, (_, h) => String.fromCharCode(parseInt(h, 16)));
 const decoded = (line) => decode1(decode1(line)); // also double-encoded text
-const credentialLine = (line) => [line, decoded(line)].some((l) => KEY_LINE.test(l) || SCHEME_LINE.test(l) || OTHER_LINES.some((re) => re.test(l)));
+const credentialLine = (line) => [line, decoded(line)].some((l) => KEY_LINE.test(l) || SCHEME_LINE.test(l) || OTHER_LINES.some((re) => re.test(l)) || userPassword(l));
 
 const githubSSH = /^ssh:\/\/git@github\.com\/[\w-]+\/[\w.-]+$/i;
+
+// Split only complete scoped npm specs. A slash in an arbitrary opaque key is still part of the key.
+const scopedPackage = /(^|\s)(?:--package=|-p=)?(["']?)@[a-z0-9~-][a-z0-9._~-]*\/[a-z0-9~][a-z0-9._~-]*(?:@[\w.^~-]+)?\2(?=\s|$)/g;
 
 // Search also refuses incomplete keys and command options before dropping any arguments.
 function lookupCredential(v) {
   // A public GitHub address has separate host, owner and project names.
   const parts = v.replace(/^((?:(?:https?:\/\/)?(?:www\.)?github\.com(?::443)?\/|(?:ssh:\/\/)?git@github\.com[:/])[\w-]+\/)/i,
-    prefix => prefix.replace(/\//g, " "));
+    prefix => prefix.replace(/\//g, " ")).replace(scopedPackage, spec => spec.replace("/", " "));
   const lower = parts.toLowerCase();
   return credentialLine(v) || v.search(PEM) >= 0
     || (v.search(URL_CREDENTIALS) >= 0 && !githubSSH.test(v))
@@ -179,8 +206,8 @@ function sensitive(value) {
     var cmd=m[1].toLowerCase().replace(/\s+/g,' '),docker=/^(docker|podman)/.test(cmd),python=/^(uv|pip)/.test(cmd);
     var flags,values=[],selector;
     if(docker){
-      flags='-i -t -it -ti -d --rm --init --interactive --tty --detach';
-      values='-e --env --env-file -v --volume -p --publish --name --network --net -w --workdir -u --user --pull --platform -m --memory --cpus --restart -l --label --add-host'.split(' ')
+      flags=CONTAINER_FLAGS;
+      values=CONTAINER_VALUES
     }else if(/^uv/.test(cmd)){
       flags='-q --quiet --offline --isolated --no-cache --refresh';
       values=['--python','-p'];selector='--from'
@@ -193,7 +220,7 @@ function sensitive(value) {
     }else{
       flags='-y --yes -q --quiet';selector='--package'
     }
-    var switches=flags.split(' ');
+    var switches=docker?flags:flags.split(' ');
     var tokens=m[2].match(/"[^"]*"|'[^']*'|[^\s"']+/g)||[];
     if(tokens.join(' ')!==m[2].trim().replace(/[ \t]+/g,' '))return '';
     tokens=tokens.map(function(t){return t.replace(/^["']|["']$/g,'')});
@@ -234,8 +261,8 @@ function sensitive(value) {
 
   function classify(v){
     if(v.length>4096)return {error:W.package};
-    if(sensitive(v))return {error:W.secret};
     if(/@npm:/i.test(v))return {error:W.package};
+    if(sensitive(v))return {error:W.secret};
     if(githubSSH.test(v))v=v.slice(6);
     if(/^synthfide:/i.test(v))return /^synthfide:[0-9a-f]{16}$/i.test(v)?{agent:v.toLowerCase()}:{error:W.invalid};
     var cmd=command(v);

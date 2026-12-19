@@ -16,6 +16,7 @@
   ["npm", "@team/hello@npm:@org/fetch.tar@2", null],
   ["npm", "fetch@npm:@alice/pg@1.2", null],
   ["npm", "hello@NPM:demo", null],
+  ["npm", "hello@npm:sk-demo", null],
   ["npm", "hello@npm:fetch.tgz", null],
   ["npm", "hello@npm:fetch.tar.gz", null],
   ["npm", "hello@npm:fetch.tar", null],

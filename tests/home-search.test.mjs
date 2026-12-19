@@ -319,6 +319,44 @@ test("www and bare agent hosts each open only their own exact profile",async()=>
   assert.deepEqual(bare.jumps,[]);assert.match(bare.hsug.textContent,/demo.test/);
 });
 
+const publicQueries=[
+  ["npx -y @modelcontextprotocol/server-filesystem /tmp","npx @modelcontextprotocol/server-filesystem"],
+  ["npx @playwright/mcp","npx @playwright/mcp"],
+  ["uvx mcp-server-git","uvx mcp-server-git"],
+  ["pip install -U mcp-server-git","uvx mcp-server-git"],
+  ["npm install -g synthfide-mcp","npx synthfide-mcp"],
+  ["docker run --user 1000:1000 org/img","docker run org/img"],
+  ["docker run -i --rm ghcr.io/github/github-mcp-server","docker run ghcr.io/github/github-mcp-server"],
+  ["https://github.com/modelcontextprotocol/servers","https://github.com/modelcontextprotocol/servers"],
+  ["ssh://git@github.com/modelcontextprotocol/servers.git","https://github.com/modelcontextprotocol/servers"],
+  ["Stripe",null],["Notion",null],
+  ...["server-sequential-thinking","server-brave-search"].flatMap(name=>{
+    const pkg="@modelcontextprotocol/"+name;
+    return [[pkg,pkg],["npx "+pkg,"npx "+pkg]];
+  }),
+  ["docker run -u 1000:1000 org/img","docker run org/img"],
+  ["docker run --user=name:group org/img","docker run org/img"],
+  ["docker run -p 80:80 --user name:group org/img","docker run org/img"],
+  ["podman run --user 'name:group' org/img","docker run org/img"],
+  ["podman run -u name:group org/img","docker run org/img"],
+  ["podman container run --rm --user 1000:1000 org/img","docker run org/img"],
+];
+for(const [value,target] of publicQueries)test("public query: "+value,async()=>{
+  for(const lang of ["en","zh"]){
+    const h=home({},lang);
+    await h.type(value,true);
+    if(target===null){
+      const root=lang==="en"?"./":"../";
+      assert.deepEqual(h.calls.map(([url])=>url),[root+"mcp/api/index.json",root+"agents/api/suggest.json"],lang);
+    }else{
+      assert.deepEqual(h.calls.map(([url])=>url),["https://mcp.synthfide.com/check"],lang);
+      assert.deepEqual(JSON.parse(h.calls[0][1].body),{target,lang,intent:"verify"});
+      h.link.emit("click");
+      assert.equal(JSON.parse(h.saved[0]).value,target);
+    }
+  }
+});
+
 test("installer flags consume the right values and SSH only sends the public GitHub project",async()=>{
   for(const [v,target] of [["npm install -g synthfide-mcp","npx synthfide-mcp"],
     ["pip install -U mcp-server-git","uvx mcp-server-git"],["docker run --env-file .env org/app","docker run org/app"],
@@ -549,7 +587,21 @@ test("both languages and the directory use the complete server credential rules"
 });
 
 test("URL sign-ins and long keys containing slashes stay local",async()=>{
-  for(const value of ["//user:demo@example.com","npx demo //user:demo@example.com","abcde/".repeat(7)]){
+  const part="a1".repeat(11);
+  for(const value of ["//user:demo@example.com","npx demo //user:demo@example.com","abcde/".repeat(7),
+    part+"/"+part, "npx demo "+part+"/"+part, "@"+part+"/"+part+"/extra", "@"+part+"/"+part+"==",
+    "@"+part.repeat(2)+"/demo", "@demo/"+part.repeat(2), "npx @modelcontextprotocol/npm_"+part,
+    "npx @modelcontextprotocol/server-brave-search sk-demo"]){
+    await blocked(value,"Remove any passwords, keys or tokens before checking. Your input stayed in this browser.",
+      "请先删掉密码、密钥或令牌再查。输入内容未发出。");
+  }
+});
+
+test("user credentials outside container options stay local",async()=>{
+  for(const value of ["curl -u user:pass","curl --user 1000:1000","wget --user=name:group",
+    "docker run org/img curl -u user:pass","docker run -u 1000:1000 org/img curl -u user:'pass'",
+    "podman run -u name:group org/img curl --user demo:example",
+    "docker run -u 1000:1000 --token abc org/img","docker run --user sk-demo:group org/img"]){
     await blocked(value,"Remove any passwords, keys or tokens before checking. Your input stayed in this browser.",
       "请先删掉密码、密钥或令牌再查。输入内容未发出。");
   }
