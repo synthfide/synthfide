@@ -1060,6 +1060,13 @@ class Unfinished(unittest.TestCase):
         finally:
             TL._schema_ok = real
         self.assertNotIn("tools", got)
+        calls = []
+
+        def slow_budget():  # the unit is granted only after the address's time is up
+            time.sleep(0.2)
+            return True
+        got = TL.read(URL, lambda *a, **k: calls.append(1), limit=0.1, budget=slow_budget)
+        self.assertEqual((got, calls), ({"status": "unreadable"}, []))
 
 
 class Exchange(unittest.TestCase):

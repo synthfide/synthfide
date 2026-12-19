@@ -470,6 +470,8 @@ def read(url, send=post, limit=None, budget=None, clock=None, end_by=None):
             raise Stop("late")
         if budget is not None and not budget():
             raise Stop("budget")
+        if time.time() > end:  # again: taking a unit may have waited for the run's lock
+            raise Stop("late")
         if send is post:
             return post(u, h, b, method, deadline=end)
         return send(u, h, b, method)
@@ -673,6 +675,8 @@ def compact(tools, era="legacy", deadline=None):
             out.append(rec)
         if len({tuple(ident(r)) for r in out}) != len(out):
             return None
+        if deadline is not None and time.time() > deadline:
+            raise Stop("late")
         return sorted(out, key=ident)
     except (UnicodeError, ValueError, RecursionError, TypeError):
         return None  # a lone surrogate or a schema nested beyond reason: no reading
