@@ -158,24 +158,40 @@ class Static(unittest.TestCase):
             self.assertIn(p, fs)
         self.assertTrue(fs["mcp/mcp.js"].startswith(b"window.SF_RULES="))
 
-    def test_first_static_deploy_with_only_existing_routes(self):
-        import re
-        import static
+    def home_during_deploy(self, static_first):
         from pathlib import Path
-        from urllib.parse import urljoin, urlsplit
+        import subprocess
+        import static
+        host = "example.com"
         files = static.files()
-        old_routes = {"/": "index.html", "/zh/": "zh/index.html", "/mcp/mcp.js": "mcp/mcp.js"}
-        # The previous site has no standalone search file. Only pre-existing routes can serve new bytes.
-        served = {route: files[key] for route, key in old_routes.items()}
-        search = (Path(static.REPO) / "assets/search.js").read_text(encoding="utf-8")
-        for route in ("/", "/zh/"):
-            scripts = re.findall(r'<script [^>]*src="([^"]+)"', served[route].decode())
-            urls = [urlsplit(urljoin(route, src)).path for src in scripts]
-            self.assertIn("/mcp/mcp.js", urls)
-            self.assertNotIn("/assets/search.js", urls)
-        # The old directory also asks for mcp.js, with its own old cache key.
-        self.assertIn(search, served["/mcp/mcp.js"].decode())
-        self.assertNotIn('script.src="../assets/search.js"', served["/mcp/mcp.js"].decode())
+        payload = dict(host=host, patterns=sorted(static.patterns([host])), staticFirst=static_first,
+                       pages={static.url(p): files[p].decode() for p in ("index.html", "zh/index.html")},
+                       directory=files["mcp/mcp.js"].decode(), search=files["assets/search.js"].decode())
+        run = subprocess.run(["node", str(Path(__file__).with_name("home_deploy.mjs"))],
+                             input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        results = json.loads(run.stdout)
+        self.assertEqual([r["path"] for r in results], ["", "zh/"])
+        return results
+
+    def test_new_home_with_old_site_search(self):
+        for result in self.home_during_deploy(True):
+            self.assertTrue(result["enabled"], result)
+            self.assertEqual(result["targets"], ["npx demo"], result)
+            self.assertEqual(result["scripts"], [], result)
+
+    def test_new_home_with_old_site_menu_and_feedback(self):
+        for result in self.home_during_deploy(True):
+            self.assertEqual(result["menu"], ["true", "false"], result)
+            self.assertEqual(result["feedback"], 1, result)
+
+    def test_old_home_with_new_site_search_and_menu(self):
+        for result in self.home_during_deploy(False):
+            self.assertEqual(result["scripts"], [["https://example.com/mcp/mcp.js?v=274109c7c7", "site"]])
+            self.assertTrue(result["enabled"], result)
+            self.assertEqual(result["targets"], ["npx demo"], result)
+            self.assertEqual(result["menu"], ["true", "false"], result)
+            self.assertEqual(result["feedback"], 1, result)
 
     def test_switching_static_workers_keeps_search_available_after_each_route(self):
         import routes
@@ -184,12 +200,16 @@ class Static(unittest.TestCase):
         old = {host + suffix: {"pattern": host + suffix, "id": suffix, "script": "synthfide-static-old"}
                for suffix in ("/", "/zh/", "/mcp/mcp.js")}
         moved = set()
+        homes = {host + "/" + r["path"]: r for r in self.home_during_deploy(True)}
 
         def update(method, path, payload):
             self.assertEqual(method, "PUT")
             moved.add(payload["pattern"])
-            if moved.intersection({host + "/", host + "/zh/"}):
-                self.assertIn(host + "/mcp/mcp.js", moved)
+            if payload["pattern"] in homes:
+                result = homes[payload["pattern"]]
+                self.assertEqual(result["scripts"], [])
+                self.assertEqual(result["targets"], ["npx demo"])
+                self.assertEqual(result["menu"], ["true", "false"])
 
         with mock.patch.object(routes, "zone_id", return_value="z"), \
                 mock.patch.object(routes, "routes", return_value=list(old.values())), \

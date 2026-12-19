@@ -67,18 +67,21 @@
     }
   }
   language();
-  document.querySelectorAll('[data-set-lang]').forEach(function(b){
-    b.addEventListener('click',function(){
-      var previous=lang;
-      language();
-      if(previous===lang)return;
-      if(asked!==null)search(true);
-      else if(!ul.hidden){
-        var current=classify(q.value.trim());
-        if(indexes.servers||indexes.agents||current.both||current.confirm)search(false);
-        else message(current.error||W.enter)
-      }
-    })
+  // The directory sets the page language on the button. Read it as the click bubbles up.
+  document.addEventListener('click',function(e){
+    if(!e.target.closest('[data-set-lang]')){
+      if(!e.target.closest('.hsearch'))hide();
+      return
+    }
+    var previous=lang;
+    language();
+    if(previous===lang)return;
+    if(asked!==null)search(true);
+    else if(!ul.hidden){
+      var current=classify(q.value.trim());
+      if(indexes.servers||indexes.agents||current.both||current.confirm)search(false);
+      else message(current.error||W.enter)
+    }
   });
 
   function el(tag,cls,txt){
@@ -88,12 +91,24 @@
     return e
   }
 
-  function sensitive(v){
-    try{v=decodeURIComponent(v)}catch(e){}
-    return /(?:^|[^a-z0-9])(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AKIA[A-Z0-9]{12}|\bBearer\s+|Basic\s+[a-z\d+/]+=|-----BEGIN .*PRIVATE KEY)/i.test(v)
+  var githubSSH=/^ssh:\/\/git@github\.com\/[\w-]+\/[\w.-]+$/i;
+
+  // Credential formats from feedback.ts. A slash separates public path components.
+  function credential(v){
+    return /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}|\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}/i.test(v)
+      || /\b(?:glpat|glptt|gldt)-[A-Za-z0-9_-]{20,}|\b(?:npm|hf|dop_v1|shpat|shpss)_[A-Za-z0-9]{20,}/i.test(v)
+      || /\bAIza[0-9A-Za-z_-]{30,}|\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/.test(v)
+      || /\b(?:0x)?[0-9a-f]{64}\b|\b[a-z0-9+_-]{40,}={0,2}/i.test(v)
+      || /(?:^|[^a-z0-9])(?:sk-|gh[pousr]_|github_pat_|xox[baprs]-|AKIA[A-Z0-9]{12}|\bBearer\s+|Basic\s+[a-z\d+/]+=|-----BEGIN .*PRIVATE KEY)/i.test(v)
       || /(?:^|[^a-z0-9])[\w-]*(?:key|token|password|passwd|pwd|secret|auth(?:orization)?|cookie|credential)[\w-]*["']?\s*[:=]/i.test(v)
       || /(?:^|\s|["'])--?[\w-]*(?:key|token|password|passwd|pwd|secret|auth|cookie|credential|header)[\w-]*(?:[=\s"']|$)/i.test(v)
-      || /(?:^|\s|["'])[a-z_]\w*=(?!=)|:\/\/[^/?#\s]*@|\/(?:tokens?|keys?|secrets?|auth|password)\/|(?:^|\s)-H\s*["']?\S+:/i.test(v)
+      || /(?:^|\s|["'])[a-z_]\w*=(?!=)|\/(?:tokens?|keys?|secrets?|auth|password)\/|(?:^|\s)-H\s*["']?\S+:/i.test(v)
+      || (/:\/\/[^/?#\s]*@/.test(v)&&!githubSSH.test(v))
+  }
+
+  function sensitive(v){
+    if(credential(v))return true;
+    try{return v.includes('%')&&credential(decodeURIComponent(v))}catch(e){return false}
   }
 
   // Same secret hosts and path rules as reach.ts. Inspect the raw path before any URL normalization.
@@ -165,20 +180,21 @@
     var valid=docker ? /^[\w][\w.-]*(?:\/[\w.-]+)*(?::[\w.-]+)?$/ :
       python ? /^[\w][\w.-]*(?:==[\w.+-]+)?$/ : /^(?:@[\w.-]+\/)?[\w~][\w.~-]*(?:@[\w.^~-]+)?$/;
     var spec=explicit||target;
-    if(!valid.test(spec))return '';
     if(!docker&&!python){
+      var alias=/^(?:@[a-z0-9~-][\w.~-]*\/)?[a-z0-9~][\w.~-]*@npm:/i.exec(spec);
+      if(alias)spec=spec.slice(alias[0].length);
       var at=spec.indexOf('@',1), archive=/\.(?:tgz|tar\.gz|tar)$/i;
       if((!spec.startsWith('@')&&archive.test(spec.split('@')[0]))||(at>0&&archive.test(spec.slice(at+1))))return ''
     }
+    if(!valid.test(spec))return '';
     var launcher=docker?'docker run ':cmd==='pipx run'&&explicit?'pipx run ':python?'uvx ':'npx ';
-    return launcher+(explicit?selector+'='+explicit:target)
+    return launcher+(explicit?selector+'='+spec:spec)
   }
 
   function classify(v){
     if(v.length>4096)return {error:W.package};
-    // The literal git user on github.com is part of the public SSH spelling.
-    if(/^ssh:\/\/git@github\.com\/[\w-]+\/[\w.-]+$/i.test(v))v=v.slice(6);
     if(sensitive(v))return {error:W.secret};
+    if(githubSSH.test(v))v=v.slice(6);
     if(/^synthfide:/i.test(v))return /^synthfide:[0-9a-f]{16}$/i.test(v)?{agent:v.toLowerCase()}:{error:W.invalid};
     var cmd=command(v);
     if(cmd!==null)return cmd?{tool:cmd}:{error:W.package};
@@ -414,10 +430,12 @@
 
   function choose(shown,name){choice=null;selected={shown:shown,name:name};q.value=shown;examples.hidden=true;check(name)}
   function changed(e){
+    var value=q.value.trim();
+    if(value===asked)return;
     selected=null;choice=null;
     hide();
-    examples.hidden=!!q.value.trim();
-    if(asked!==null&&q.value.trim()!==asked){seq++;asked=null;out.hidden=true;out.textContent=''}
+    examples.hidden=!!value;
+    if(asked!==null){seq++;asked=null;out.hidden=true;out.textContent=''}
     if(!composing&&!e.isComposing)tm=setTimeout(function(){search(false)},120)
   }
   q.addEventListener('compositionstart',function(){composing=true;hide()});
@@ -445,7 +463,7 @@
       if(composing||e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button)return;
       var v=q.value.trim(), input=classify(v);
       var kind=choice&&choice.value===v&&input.both?choice.kind:null;
-      if(!v||input.error||input.confirm||(input.both&&!kind))return;
+      if(!v||input.error||input.confirm||(input.both&&!kind)||(selected&&sensitive(selected.name)))return;
       var safe=input.tool||input.agent||(input.domain?input.word:v);
       if(input.word&&!input.domain&&!/^[\p{L}\p{N} ._-]+$/u.test(v))return;
       try{sessionStorage.setItem(stateKey,JSON.stringify({value:safe,kind:kind,pick:selected&&selected.name,
@@ -465,7 +483,6 @@
       else message(W.enter)
     }
   }catch(err){}
-  document.addEventListener('click',function(e){if(!e.target.closest('.hsearch, [data-set-lang]'))hide()});
   q.addEventListener('keydown',function(e){if(e.key==='Escape')hide()});
   q.dataset.searchReady='1'
 })();

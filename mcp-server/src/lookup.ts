@@ -45,9 +45,9 @@ export function norm(kind: Kind, raw: string | null | undefined): string | undef
     case "name": return "name:" + s.toLowerCase();
     case "npm": { // not \s: see lookup.py
       const m = /^(@[^/@ \t\r\n]+\/[^@ \t\r\n]+|[^@ \t\r\n/][^@ \t\r\n]*)(@.*)?$/s.exec(s.toLowerCase());
+      if (m?.[2]?.startsWith("@npm:")) return norm("npm", m[2].slice(5)); // name@npm:real-package installs real-package
       // npm treats an unscoped archive name or an archive after @ as a local file.
       if (m && ((!m[1].startsWith("@") && NPM_ARCHIVE.test(m[1])) || NPM_ARCHIVE.test(m[2] ?? ""))) return undefined;
-      if (m?.[2]?.startsWith("@npm:")) return norm("npm", m[2].slice(5)); // name@npm:real-package installs real-package
       return m && NPM_NAME.test(m[1]) && NPM_VERSION.test(m[2] ?? "") ? "npm:" + m[1] : undefined; // a URL, path or git spec (also after @) is not a registry package
     }
     case "pypi": {

@@ -554,7 +554,8 @@ class SiteCopy(unittest.TestCase):
                              cwd=os.path.join(tree, "agents"), capture_output=True, text=True, encoding="utf-8",
                              env=dict(os.environ, PYTHONUTF8="1"))
         self.assertEqual(run.returncode, 0, run.stderr)
-        self.assertIn("assets/search.js?v=", run.stdout)
+        self.assertIn('<script data-part="search">', run.stdout)
+        self.assertIn("function classify(", run.stdout)
 
     def test_oversize_blocks_site_before_cache_build_and_upload(self):
         import yaml
@@ -620,7 +621,8 @@ class SiteCopy(unittest.TestCase):
         pages += [build.index_page([], "../", 0), B.index_page([], "../", 0)]
         self.assertIn('<h1>' + B.T("Check an agent", "调查智能体") + '</h1>', pages[-1])
         forms, scripts = [], set()
-        for page in pages:
+        search = (root / "assets/search.js").read_text(encoding="utf-8")
+        for i, page in enumerate(pages):
             self.assertEqual(page.count('role="search"'), 1)
             self.assertEqual(page.count('id="hq"'), 1)
             self.assertNotRegex(page, r'id="(?:aq|nq|q|results|asug)"')
@@ -631,15 +633,16 @@ class SiteCopy(unittest.TestCase):
                 self.assertIn(token, form)
             self.assertEqual(form.count("agents/a/"), 2)
             urls = re.findall(r'<script (?:defer )?src="[^"]*(mcp/mcp[.]js[?]v=[0-9a-f]{10})"', page)
-            self.assertEqual(len(urls), 1)
-            self.assertIn("assets/search.js?v=", page)
+            self.assertEqual(len(urls), 0 if i < 2 else 1)
+            self.assertNotIn("assets/search.js", page)
             scripts.update(urls)
-            self.assertNotIn("function classify(", page)
+            self.assertEqual(page.count(search), 1)
         self.assertEqual(len(scripts), 1)
         self.assertEqual(forms[-1], forms[-2])
         for page in (build.privacy_page(), build.use_page("../../"), B.verify_page("../../")):
             self.assertNotIn('role="search"', page)
             self.assertNotIn("assets/search.js", page)
+            self.assertNotIn(search, page)
 
     def test_only_a_complete_build_reaches_the_site(self):
         import site_check

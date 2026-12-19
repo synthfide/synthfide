@@ -95,8 +95,7 @@ def routes(hosts):
     want = patterns(hosts)
     have = {r["pattern"]: r for r in R.routes(z)}
     made = removed = 0
-    # When moving between Workers, serve the compatible directory script before either home page.
-    for pat in sorted(want, key=lambda p: (not p.endswith("/mcp/mcp.js"), p)):
+    for pat in sorted(want):
         r = have.get(pat)
         if r is None:
             R.call("POST", f"/zones/{z}/workers/routes", {"pattern": pat, "script": WORKER})

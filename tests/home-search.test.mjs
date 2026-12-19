@@ -11,7 +11,7 @@ const bundle=execFileSync(process.env.PYTHON||(process.platform==="win32"?"pytho
 const tick=()=>new Promise(resolve=>setImmediate(resolve));
 function home(data={},lang="en",search=""){
   const html=readFileSync(new URL(lang==="en"?"../index.html":"../zh/index.html",import.meta.url),"utf8");
-  assert.match(html,/<script defer src="[^"]*mcp\/mcp\.js\?v=[a-f0-9]+" data-search-only/);
+  const inline=html.match(/<script data-part="search">([\s\S]*?)<\/script>/)[1];
   function element(tag){
     return {tag,children:[],listeners:{},value:"",hidden:true,
       setAttribute(k,v){this[k]=v},
@@ -39,7 +39,6 @@ function home(data={},lang="en",search=""){
     return {ok:true,json:async()=>["agents","servers"].includes(key)?{[key]:value||[]}:value};
   };
   let timer;
-  doc.currentScript={hasAttribute:k=>!data.legacy&&k==="data-search-only"};
   if(data.legacy){
     Object.assign(ids,{q:ids.hq,results:ids.hsug,qs:ids.hv});
     delete ids.hq;delete ids.hsug;delete ids.hv;
@@ -48,7 +47,7 @@ function home(data={},lang="en",search=""){
     doc.documentElement.getAttribute=()=>doc.documentElement.lang;
     doc.querySelector=s=>s===".qtry"?ids.examples:null;
   }
-  new Function("document","window","fetch","location","setTimeout","clearTimeout","navigator","sessionStorage",bundle)(
+  new Function("document","window","fetch","location","setTimeout","clearTimeout","navigator","sessionStorage",data.legacy?bundle:inline)(
     doc,{fetch},fetch,{search,assign:path=>jumps.push(path)},fn=>timer=fn,()=>timer=null,
     {clipboard:{writeText:async text=>copied.push(text)}},{setItem:(k,v)=>saved.push(v),getItem:()=>data.state,removeItem(){}});
   function type(v,submit=false){
@@ -61,7 +60,6 @@ function home(data={},lang="en",search=""){
   }
   return {...ids,calls,jumps,type,copied,link,saved,switchLang(l){
     doc.documentElement.lang=l;
-    toggle.emit("click");
     doc.emit("click",{target:{closest:s=>s.includes("[data-set-lang]")?toggle:null}});
   }};
 }
@@ -488,11 +486,64 @@ test("script failure unlocks the input and offers bilingual help and real exampl
     const q={disabled:true,dataset:{}},help={hidden:true},examples={hidden:false};
     const listeners={};
     const doc={getElementById:id=>({hq:q,"search-help":help,examples})[id],
-      addEventListener:(k,fn)=>listeners[k]=fn,head:{appendChild:s=>s.onerror()},createElement:()=>({})};
+      addEventListener:(k,fn)=>listeners[k]=fn};
     new Function("document",boot[1])(doc);
     listeners.DOMContentLoaded();
     assert.equal(q.disabled,false);assert.equal(help.hidden,false);assert.equal(examples.hidden,false);
     assert.match(html,/id="search-help"[^>]*>.*example.*示例/);
     assert.match(html,/href="[^"]*mcp\/s\/com.stripe\/mcp\/"/);
   }
+});
+
+test("npm aliases check the installed package before rejecting local archives",async()=>{
+  const {norm}=JSON.parse(readFileSync(new URL("../mcp-server/test/fixtures/lookup_vectors.json",import.meta.url)));
+  for(const [kind,spec,key] of norm){
+    if(kind!=="npm"||!spec.includes("@npm:"))continue;
+    const target=spec.split("@npm:")[1];
+    for(const prefix of ["npx ","npx --package="]){
+      const h=home();
+      await h.type(prefix+spec,true);h.link.emit("click");
+      const expected=key?[prefix+target]:[];
+      assert.deepEqual(h.calls.map(([,init])=>JSON.parse(init.body).target),expected,spec);
+      assert.deepEqual(h.saved.map(v=>JSON.parse(v).value),expected,spec);
+    }
+  }
+});
+
+test("credential patterns block requests, confirmation and language transfer before public exceptions",async()=>{
+  const letters="ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghij";
+  for(const token of ["npm_"+letters,"sk_live_"+letters.slice(0,24),"pk_test_1234567890","rk-"+letters,
+    "glpat-"+letters,"glptt-"+letters,"gldt-"+letters,"hf_"+letters,"dop_v1_"+letters,"shpat_"+letters,"shpss_"+letters,
+    "npm%5F"+letters,"sk_live_1234567890abcdef",
+    "ghp_"+letters,"github_pat_"+letters,"xoxb-"+letters,"AKIA"+letters.slice(0,16),"AIza"+letters,
+    "eyJ"+letters+"."+letters+".abcde","0x"+"f".repeat(64),"a1".repeat(22)]){
+    for(const v of ["https://github.com/org/"+token,"ssh://git@github.com/org/"+token+".git","npx "+token]){
+      const h=home();await h.type(v);await h.type(v,true);h.link.emit("click");
+      assert.deepEqual(h.calls,[],v);
+      assert.deepEqual(h.saved,[],v);
+      assert.match(h.hsug.textContent,/Remove/,v);
+      assert.equal(h.hsug.firstChild.children.length,0,v);
+      h.switchLang("zh-CN");
+      assert.match(h.hsug.textContent,/未发出/,v);
+      assert.deepEqual(h.calls,[],v);
+    }
+  }
+});
+
+for(const kind of ["tool","agent"])test("surrounding spaces preserve the selected "+kind+" across languages",async()=>{
+  const url="https://example.com/mcp",tool=kind==="tool";
+  const data={check:{verdict:"Complete."},agent:{agent:null}};
+  const h=home(data);await h.type(url,true);
+  h.hsug.firstChild.children[tool?0:1].emit("click");await tick();
+  await h.type(url+" ");await h.type("  "+url+" ");
+  h.link.emit("click");
+  data.check={verdict:"已完成。"};
+  h.switchLang("zh-CN");await tick();
+  assert.equal(h.calls.length,2);
+  assert.equal(h.hsug.hidden,true);
+  assert.match(h.hv.textContent,tool?/已完成.*复制/:/暂时没找到.*名片地址/);
+  assert.equal(JSON.parse(h.saved[0]).kind,kind);
+  await h.type(url+"/new");
+  assert.equal(h.hv.hidden,true);
+  assert.match(h.hsug.textContent,/你想查什么/);
 });

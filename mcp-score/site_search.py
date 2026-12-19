@@ -1,5 +1,4 @@
 """The lookup form and its examples, shared by the home, directory and missing-page builders."""
-import hashlib
 import html
 import json
 from pathlib import Path
@@ -10,7 +9,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.append(str(ROOT / 'agents'))
 from site_check import ID_RE
 
-VERSION = hashlib.sha256((ROOT / 'assets/search.js').read_bytes()).hexdigest()[:10]
+SEARCH_JS = (ROOT / 'assets/search.js').read_text(encoding='utf-8')
 HINT = ("Enter a name, URL, install command or lookup code", "输入名称、网址、安装命令或查询码")
 EXAMPLES = (("com.stripe/mcp", "Stripe"), ("com.notion/mcp", "Notion"), ("npx @playwright/mcp", "Playwright"))
 SNAPSHOT = ROOT / 'agents/home-examples.json'
@@ -67,19 +66,13 @@ def search_box(r, tr, agent=None):
     <p id="search-help" role="status" hidden>Search couldn’t load. Open an example below or refresh the page.<br>查询暂时无法使用。请点下面的示例，或刷新页面再试。</p>
     {examples(r, agent, labels)}
   </form>
+  <script data-part="search">{SEARCH_JS}</script>
   <script data-part="search-fallback">
   document.addEventListener("DOMContentLoaded",function(){{
     var q=document.getElementById("hq");
     if(q.dataset.searchReady)return;
-    // A full site can go live while the static route still serves the older directory script.
     q.disabled=false;
-    var script=document.createElement("script");
-    script.src="{r}assets/search.js?v={VERSION}";
-    script.onerror=script.onload=function(){{
-      if(q.dataset.searchReady)return;
-      document.getElementById("examples").hidden=false;
-      document.getElementById("search-help").hidden=false
-    }};
-    document.head.appendChild(script)
+    document.getElementById("examples").hidden=false;
+    document.getElementById("search-help").hidden=false
   }});
   </script>'''

@@ -47,10 +47,10 @@ def norm(kind, raw):
         s = s.lower()
         # [ \t\r\n], not \s: the two languages disagree on what \s matches (JavaScript includes U+FEFF)
         m = re.match(r"^(@[^/@ \t\r\n]+/[^@ \t\r\n]+|[^@ \t\r\n/][^@ \t\r\n]*)(@.*)?\Z", s, re.S)  # drop a version or tag
-        if m and ((not m.group(1).startswith("@") and NPM_ARCHIVE.search(m.group(1))) or NPM_ARCHIVE.search(m.group(2) or "")):
-            return None
         if m and (m.group(2) or "").startswith("@npm:"):  # name@npm:real-package installs real-package
             return norm("npm", m.group(2)[5:])
+        if m and ((not m.group(1).startswith("@") and NPM_ARCHIVE.search(m.group(1))) or NPM_ARCHIVE.search(m.group(2) or "")):
+            return None
         if not m or not NPM_NAME.match(m.group(1)) or not NPM_VERSION.match(m.group(2) or ""):  # fetch@https://... installs from that URL
             return None
         return "npm:" + m.group(1)  # a URL, path or git spec is not a registry package

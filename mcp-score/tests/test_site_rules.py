@@ -299,14 +299,16 @@ class NoLearningNeeded(unittest.TestCase):
         import hashlib
         from pathlib import Path
         search = Path(ROOT, "assets/search.js").read_bytes()
-        version = hashlib.sha256(search).hexdigest()[:10]
         bundle = build.mcp_js().encode()
         self.assertEqual(bundle.count(search.replace(b"\r\n", b"\n")), 1)
         self.assertEqual(build.ver("mcp/mcp.js"), "mcp/mcp.js?v=" + hashlib.sha256(bundle).hexdigest()[:10])
-        for html in (read("index.html"), read("zh/index.html"), read("404.html"), build.index_page([], "../", 0)):
+        for html in (read("index.html"), read("zh/index.html")):
+            self.assertNotIn("mcp/mcp.js", html)
+        for html in (read("404.html"), build.index_page([], "../", 0)):
             self.assertEqual(html.count(build.ver("mcp/mcp.js")), 1)
-            self.assertEqual(html.count("assets/search.js?v=" + version), 1)
-            self.assertNotIn("function SF_rank(", html)
+        for html in (read("index.html"), read("zh/index.html"), read("404.html"), build.index_page([], "../", 0)):
+            self.assertNotIn("assets/search.js", html)
+            self.assertEqual(html.count(search.decode().replace("\r\n", "\n")), 1)
         self.assertNotIn("function SF_rank(", read("mcp-score", "static", "mcp.js"))
 
 

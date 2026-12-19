@@ -15,7 +15,7 @@ import score as S
 import card as CARD
 import history as H
 import badge as B
-from site_search import agent_example, search_box
+from site_search import SEARCH_JS, agent_example, search_box
 from tools_nav import NAV, TOOLS, nav_links  # noqa: E402
 import claims as C
 import sources as SRC
@@ -377,10 +377,10 @@ def history_html(r):
 def mcp_js():
     """Both publishers serve the same script on the existing /mcp/mcp.js route."""
     directory = Path(HERE, "static/mcp.js").read_text(encoding="utf-8")
-    search = Path(_REPO, "assets/search.js").read_text(encoding="utf-8")
-    # Home pages already handle their own menu, language links and feedback.
+    # Only cached homes and older directory forms need the external copy.
     return (js_labels() + 'if (!document.currentScript?.hasAttribute("data-search-only")) {\n'
-            + directory + "\n}\n" + search)
+            + directory + '\n}\nif (document.getElementById("q") || document.currentScript?.hasAttribute("data-search-only")) {\n'
+            + SEARCH_JS + "\n}\n")
 
 
 def js_labels():

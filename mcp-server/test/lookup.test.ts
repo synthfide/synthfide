@@ -276,6 +276,13 @@ describe("fixes from the fourth review", () => {
     expect(parseTarget("npx fetch@npm:@alice/pg").groups).toEqual([["npm:@alice/pg"]]);
     expect(norm("npm", "fetch@npm:@alice/pg@1.2")).toBe("npm:@alice/pg");
   });
+  it("npx checks the alias destination for local archives", () => {
+    for (const [kind, raw, key] of V.norm) {
+      if (kind === "npm" && raw.includes("@npm:")) {
+        expect(parseTarget("npx " + raw).groups.flat(), raw).toEqual(key ? [key] : []);
+      }
+    }
+  });
   it("-eNAME=value is hidden", () => {
     expect(redact("docker run -eDB_PASS=abc org/img")).not.toContain("abc");
   });

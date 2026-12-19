@@ -4,14 +4,15 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
 const read = (f) => readFileSync(new URL("../" + f, import.meta.url), "utf8");
-const js = read("assets/search.js");
+const js = read("assets/search.js").replace(/\r\n/g,"\n");
 const pages = { en: read("index.html"), zh: read("zh/index.html") };
 
 test("home: both languages have the answer box and the built script, with no placeholder left", () => {
   for (const [k, html] of Object.entries(pages)) {
     assert.match(html, /<div class="verdict" id="hv" role="status" aria-live="polite" hidden><\/div>/, k);
     assert.doesNotMatch(html, /__(ROOT|LANG|WORDS)__/, k);
-    assert.match(html, /<script defer src="(?:\.\/|\.\.\/)mcp\/mcp\.js\?v=[0-9a-f]{10}" data-search-only><\/script>/);
+    assert.doesNotMatch(html, /<script[^>]*src="[^"]*(?:mcp|search)\.js/);
+    assert.equal(html.match(/<script data-part="search">([\s\S]*?)<\/script>/)[1].replace(/\r\n/g,"\n"),js);
     assert.ok(html.includes('data-root="' + (k === "en" ? "./" : "../") + '"'));
   }
   assert.match(pages.zh, /输入名称、网址、安装命令或查询码/);
@@ -44,7 +45,7 @@ test("home: what is typed goes in the request body, never in an address", () => 
 });
 
 test("home: changing the text clears the answer; a copy that fails is never called copied", () => {
-  assert.match(js, /if\(asked!==null&&q\.value\.trim\(\)!==asked\)\{seq\+\+;asked=null;out\.hidden=true/);
+  assert.match(js, /if\(asked!==null\)\{seq\+\+;asked=null;out\.hidden=true/);
   assert.match(js, /ok=document\.execCommand\('copy'\)\}catch\(e\)\{\}t\.remove\(\);if\(my!==seq\)return;if\(ok\)\{done\(\);return\}/);
   assert.match(js, /if\(mine!==sug\|\|q\.value\.trim\(\)!==v\)return/);
 });
