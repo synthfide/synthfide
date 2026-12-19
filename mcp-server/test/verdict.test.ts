@@ -53,6 +53,9 @@ describe("verdict: one plain sentence", () => {
   it("a partly met check is named as missing, never 'still being checked'", () => {
     const k = scored(97); k.report!.status!.recent = "partial:7";
     expect(verdict(k, "zh").text).toBe("可以放心装，只是缺最近半年的更新。");
+    k.report!.status!.security = "unknown"; k.report!.pending = 5;
+    expect(verdict(k, "zh").text).toBe("可以放心装，不过缺最近半年的更新，还有几项在核对。");
+    expect(verdict(k, "en").text).not.toContain("only");
   });
 
   it("a withdrawn listing is still said when only the score file is at hand", () => {

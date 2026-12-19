@@ -87,7 +87,10 @@ describe("reading what an agent has", () => {
     const cases: [string, string][] = [["npx example --api_key TEST_ONLY", "npx example --api_key …"], ["npx example --access_token=TEST_ONLY", "npx example --access_token=…"],
       ['npx example --header "Authorization: Bearer TEST_ONLY"', "npx example --header …"], ["npx example -H Authorization:TEST_ONLY", "npx example -H …"],
       ["mcp.example.com/sse?key=TEST_ONLY", "mcp.example.com/sse"], ["https://one.example?email=test@two.example", "https://one.example"],
-      ["npx -y @playwright/mcp@latest", "npx -y @playwright/mcp@latest"], ["npx token-tool", "npx token-tool"]];
+      ["npx -y @playwright/mcp@latest", "npx -y @playwright/mcp@latest"], ["npx token-tool", "npx token-tool"],
+      ["mcp.example.com?key=TEST_ONLY", "mcp.example.com"], ['npx example -H"X-Api-Key: TEST_ONLY"', "npx example -H…"], ["npx example --auth Bearer TEST_ONLY", "npx example --auth …"],
+      ['Bearer "TEST_ONLY"', "Bearer …"], ["Basic Memory", "Basic Memory"]];
+    expect(parseTarget(redact("docker run --name token ghcr.io/github/github-mcp-server")).groups[0]).toEqual(["oci:ghcr.io/github/github-mcp-server"]);
     for (const [i, o] of cases) expect(redact(i), i).toBe(o);
   });
 });

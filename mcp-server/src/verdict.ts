@@ -70,15 +70,16 @@ export function verdict(k: Check, l: Lang): Verdict {
   if (k.status === "insufficient_evidence" || !r || r.score == null)
     return v("wait", "Its public information is still being checked, so there is no answer yet.", "它的公开信息还在核对，暂时给不出结论。");
   const missing = PLAIN.filter(([id]) => st[id] === "miss" || String(st[id]).startsWith("partial:")); // partial: some points lost (recent: no update in the last 6 months)
-  const done = complete(r);
+  const done = complete(r), pend = Object.values(st).some((x) => x === "unknown" || x === "pending") || Number(r.pending) > 0;
   const named = missing.slice(0, 2).map((m) => (zh ? m[2] : m[1])), more = missing.length > 2, gaps = list(named, zh, more);
+  const [pe, pz] = pend ? ["; a few items are still being checked", "，还有几项在核对"] : ["", ""]; // never "only" while something is unchecked
   if (r.score >= 90) return missing.length
-    ? v("go", `Good to install; it only lacks ${gaps}.`, `可以放心装，只是缺${gaps}。`)
+    ? (pend ? v("go", `Good to install, but it lacks ${gaps}${pe}.`, `可以放心装，不过缺${gaps}${pz}。`) : v("go", `Good to install; it only lacks ${gaps}.`, `可以放心装，只是缺${gaps}。`))
     : done ? v("go", "Good to install: its public record is complete.", "可以放心装，公开信息都齐了。")
-    : v("go", "Good to install; a few items are still being checked.", "可以放心装，还有几项在核对。");
+    : v("go", `Good to install${pe}.`, `可以放心装${pz}。`);
   if (r.score >= 60) return missing.length
-    ? v("ok", `OK to install, but it lacks ${gaps}.`, `可以装，不过缺${gaps}。`)
-    : v("ok", "OK to install.", "可以装。");
-  return v("look", missing.length ? `Take a closer look before installing: little about it is public; it lacks ${gaps}.` : "Take a closer look before installing: little about it is public.",
-    missing.length ? `装之前多看一眼：公开信息偏少，缺${gaps}。` : "装之前多看一眼：公开信息偏少。");
+    ? v("ok", `OK to install, but it lacks ${gaps}${pe}.`, `可以装，不过缺${gaps}${pz}。`)
+    : v("ok", `OK to install${pe}.`, `可以装${pz}。`);
+  return v("look", missing.length ? `Take a closer look before installing: little about it is public; it lacks ${gaps}${pe}.` : `Take a closer look before installing: little about it is public${pe}.`,
+    missing.length ? `装之前多看一眼：公开信息偏少，缺${gaps}${pz}。` : `装之前多看一眼：公开信息偏少${pz}。`);
 }

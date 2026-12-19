@@ -46,7 +46,11 @@ test("home: a bare github.com link is read as a link", () => {
 });
 
 test("home: keys, tokens and link sign-ins are removed before anything is sent, as the service itself removes them", () => {
-  const src = js.slice(js.indexOf("function redact(x)"), js.indexOf("function target(v)"));
+  const src = js.slice(js.indexOf("  var VAL = String.raw"), js.indexOf("function target(v)"));
+  // the rules are the service's own, line for line
+  const ts = readFileSync(new URL("../mcp-server/src/lookup.ts", import.meta.url), "utf8");
+  const rules = (t) => t.split("\n").filter((l) => /^\s*\.replace\(/.test(l)).map((l) => l.trim());
+  assert.deepEqual(rules(src), rules(ts.slice(ts.indexOf("export function redact"), ts.indexOf(".slice(0, 300)"))));
   const redact = new Function(src + ";return redact")();
   // the same answers as redact() in mcp-server/src/lookup.ts gives for these inputs
   const cases = [["npx example --token TEST_ONLY", "npx example --token …"], ["docker run -e GITHUB_TOKEN=ghp_abc -i ghcr.io/x/y", "docker run -e GITHUB_TOKEN=… -i ghcr.io/x/y"],
@@ -54,8 +58,10 @@ test("home: keys, tokens and link sign-ins are removed before anything is sent, 
     ["npx -y @playwright/mcp@latest", "npx -y @playwright/mcp@latest"], ["com.stripe/mcp", "com.stripe/mcp"], ["pip==1.0", "pip==1.0"],
     ["npx example --api_key TEST_ONLY", "npx example --api_key …"], ["npx example --access_token=TEST_ONLY", "npx example --access_token=…"],
     ['npx example --header "Authorization: Bearer TEST_ONLY"', "npx example --header …"], ["mcp.example.com/sse?key=TEST_ONLY", "mcp.example.com/sse"],
-    ["https://one.example?email=test@two.example", "https://one.example"], ["npx token-tool", "npx token-tool"]];
-  for (const [c, want] of cases) assert.equal(redact(c), want, c);
+    ["https://one.example?email=test@two.example", "https://one.example"], ["npx token-tool", "npx token-tool"],
+    ["mcp.example.com?key=TEST_ONLY", "mcp.example.com"], ['npx example -H"X-Api-Key: TEST_ONLY"', "npx example -H…"], ["npx example --auth Bearer TEST_ONLY", "npx example --auth …"],
+    ['Bearer "TEST_ONLY"', "Bearer …"], ["docker run --name token ghcr.io/github/github-mcp-server", "docker run --name token ghcr.io/github/github-mcp-server"], ["Basic Memory", "Basic Memory"]];
+  for (const [c, want] of cases) { assert.equal(redact(c), want, c); assert.doesNotMatch(redact(c), /TEST_ONLY/, c); }
   assert.match(js, /t=redact\(t\)/);
 });
 
@@ -78,4 +84,6 @@ test("home: the typed text is never sent as it is, even without scripts; closing
   assert.match(js, /function hide\(\)\{clearTimeout\(tm\);sug\+\+;/);
   assert.match(js, /if\(e\.key==='Escape'\)hide\(\)/);
   assert.match(js, /function copy\(s,b\)\{var my=seq;/);
+  assert.match(js, /function old\(\)\{if\(my!==seq\)return;/); // nothing is copied for an answer that was replaced
+  assert.match(js, /function\(\)\{if\(mine===sug&&q\.value\.trim\(\)===v\)\{ul\.hidden=true;ul\.textContent=''\}\}\)/); // a failed old list leaves a newer one alone
 });

@@ -7,15 +7,21 @@
   function load(){if(!busy)busy=fetch(root+'mcp/api/index.json').then(function(x){if(!x.ok)throw 0;return x.json()}).then(function(d){data=(d.servers||[]).filter(function(r){return Array.isArray(r)&&typeof r[0]==='string'});return data}).catch(function(e){busy=null;throw e});return busy}
   function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
   function looksTyped(v){return /^((npx|bunx|pnpx|uvx)\s|pnpm\s+dlx\s|npm\s+(exec|x)\s|uv\s+tool\s+run\s|pipx\s+run\s|(docker|podman)\s+(container\s+)?run\s)/i.test(v)||/:\/\/|^git@|^(www\.)?github\.com\//i.test(v)}  // a command or a link: answered on Enter, not matched against names
-  // Keys, tokens, passwords and link sign-ins never leave the page: only what names the server is sent (as in lookup.ts redact)
-  function redact(x){var V='(?:"[^"]*"|\'[^\']*\'|(?:\\\\[^]|[^ \\t\\n])+)',S='[ \\t\\n]';return x
-    .replace(new RegExp('((?:^|'+S+'|=|'+S+'-e)"[A-Za-z_][A-Za-z0-9_]*=)[^"]*','g'),'$1…').replace(new RegExp('((?:^|'+S+'|=|'+S+'-e)\'[A-Za-z_][A-Za-z0-9_]*=)[^\']*','g'),'$1…')
-    .replace(new RegExp('((?:^|'+S+')(?:-e|--env)(?:'+S+'+|=)?[A-Za-z_][A-Za-z0-9_]*=)'+V,'g'),'$1…')
-    .replace(new RegExp('((?:^|'+S+')[A-Za-z_][A-Za-z0-9_]*=)(?!=)'+V,'g'),'$1…')
-    .replace(new RegExp('((?:^|'+S+')--?[a-z_-]*(?:token|key|secret|password|auth)[a-z_-]*(?:'+S+'+|=))'+V,'gi'),'$1…')
-    .replace(new RegExp('((?:^|'+S+')(?:-H|--header)(?:'+S+'+|=))'+V,'g'),'$1…').replace(/\b(Bearer|Basic|token)([ \t]+)[^ \t\n"']+/gi,'$1$2…')
-    .replace(/(\w+:\/\/)[^@\/?# \t\n]*@/g,'$1').replace(/(\w+:\/\/[^ \t\n?#]*)[?#][^ \t\n]*/g,'$1')
-    .replace(/((?:^|[ \t\n])[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?::[0-9]+)?\/[^ \t\n?#]*)[?#][^ \t\n]*/g,'$1')}
+  // Keys, tokens, passwords and link sign-ins never leave the page: the same rules as redact() in mcp-server/src/lookup.ts (copied from it; tests/home-verdict.test.mjs checks they match)
+  var VAL = String.raw`(?:"[^"]*"|'[^']*'|(?:\\[^]|[^ \t\n])+)`; // a value: quoted (spaces allowed) or one shell word
+  var SP = String.raw`[ \t\n]`;
+  function redact(input){return input
+      .replace(new RegExp(String.raw`((?:^|${SP}|=|${SP}-e)"[A-Za-z_][A-Za-z0-9_]*=)[^"]*`, "g"), "$1…").replace(new RegExp(String.raw`((?:^|${SP}|=|${SP}-e)'[A-Za-z_][A-Za-z0-9_]*=)[^']*`, "g"), "$1…") // "NAME=value" quoted as a whole
+      .replace(new RegExp(String.raw`((?:^|${SP})(?:-e|--env)(?:${SP}+|=)?[A-Za-z_][A-Za-z0-9_]*=)` + VAL, "g"), "$1…") // any value, even "==x" or -eNAME=x
+      .replace(new RegExp(String.raw`((?:^|${SP})[A-Za-z_][A-Za-z0-9_]*=)(?!=)` + VAL, "g"), "$1…") // NAME=value, not pkg==1.0
+      .replace(new RegExp(String.raw`((?:^|${SP})(?:-H|--header)(?:${SP}+|=)?)` + VAL, "g"), "$1…") // a header value is never needed to name a server, glued (-H"x: y") or not
+      .replace(new RegExp(String.raw`((?:^|${SP})--?[a-z_-]*(?:token|key|secret|password|auth)[a-z_-]*(?:${SP}+|=))(?:Bearer${SP}+)?` + VAL, "gi"), "$1…") // --auth Bearer x: both words
+      .replace(new RegExp(String.raw`([A-Za-z-]*(?:auth|key|token|secret)[A-Za-z-]*[ \t]*:[ \t]*)(?:(?:Bearer|Basic)[ \t]+)?` + VAL, "gi"), "$1…") // Authorization: Bearer x, X-Api-Key: x
+      .replace(new RegExp(String.raw`\b(Bearer${SP}+)` + VAL, "g"), "$1…")
+      .replace(/(\w+:\/\/)[^@/?# \t\n]*@/g, "$1") // sign-in before the host only: an @ in the query is not a sign-in
+      .replace(/(\w+:\/\/[^ \t\n?#]*)[?#][^ \t\n]*/g, "$1")
+      .replace(/((?:^|[ \t\n])[A-Za-z0-9.-]+\.[A-Za-z]{2,}(?::[0-9]+)?(?:\/[^ \t\n?#]*)?)[?#][^ \t\n]*/g, "$1") // an address without https:// keeps no query either
+  }
   function target(v){if(pick&&v===pick[0])return pick[1];return /^(www\.)?github\.com\//i.test(v)?'https://'+v:v}
   function hide(){clearTimeout(tm);sug++;ul.hidden=true;ul.textContent=''}  // a list still loading never comes back over an answer
   function show(){var v=q.value.trim();if(pick&&v!==pick[0])pick=null;if(v.length<2||pick){hide();return}var mine=++sug;
@@ -24,9 +30,9 @@
       h.sort(function(a,b){return a[0]-b[0]||(b[1][2]||0)-(a[1][2]||0)});ul.textContent='';
       h.slice(0,6).forEach(function(x){var r=x[1],li=el('li'),a=el('a');a.href=root+'mcp/s/'+r[0]+'/';a.dataset.n=r[0];a.dataset.s=SF_short(r);
         a.appendChild(el('b',null,SF_short(r)));a.appendChild(el('small',null,r[0]));a.appendChild(el('span',null,r[2]==null?'—':String(r[2])));li.appendChild(a);ul.appendChild(li)});
-      if(!h.length)ul.appendChild(el('li','none',W.none));ul.hidden=false},function(){hide()})}
+      if(!h.length)ul.appendChild(el('li','none',W.none));ul.hidden=false},function(){if(mine===sug&&q.value.trim()===v){ul.hidden=true;ul.textContent=''}})}  // a failed old request leaves a newer one alone
   function copy(s,b){var my=seq;function done(){if(my!==seq)return;b.textContent=W.copied;setTimeout(function(){b.textContent=W.copy},1800)}
-    function old(){var t=el('textarea'),ok=false;t.value=s;t.setAttribute('readonly','');t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.select();try{ok=document.execCommand('copy')}catch(e){}t.remove();if(my!==seq)return;if(ok){done();return}  // an answer that was replaced meanwhile is left alone
+    function old(){if(my!==seq)return;var t=el('textarea'),ok=false;t.value=s;t.setAttribute('readonly','');t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.select();try{ok=document.execCommand('copy')}catch(e){}t.remove();if(my!==seq)return;if(ok){done();return}  // an answer that was replaced meanwhile is left alone
      
       var m=out.querySelector('.vman')||out.appendChild(el('textarea','vman'));m.value=s;m.readOnly=true;m.setAttribute('aria-label',W.cfail);b.textContent=W.cfail;m.focus();m.select()}  // not copied: the text is shown, selected, to copy by hand
     if(navigator.clipboard)navigator.clipboard.writeText(s).then(done,old);else old()}
