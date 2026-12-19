@@ -20,7 +20,7 @@ PYPI = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9._-]{0,98}[A-Za-z0-9])?$")
 VERSION = re.compile(r"^[0-9][0-9A-Za-z.+_-]{0,63}$")  # one exact version, never a range or a tag word like "latest"
 KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_.\-]{0,63}$")
 # a plain https address: no spaces, quotes, braces (address templates), backslashes, backticks, $ or ;
-URL = re.compile(r"^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~!*+,=:@%/&?-]*)?$")
+URL = re.compile(r"^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~*+,=:@%/&?-]*)?$")  # no "!": a terminal could read it
 TRANSPORT = {"streamable-http": "http", "sse": "sse"}
 
 SELF_URL = "https://mcp.synthfide.com/mcp"
@@ -148,11 +148,13 @@ def links(w, scope=""):
            "vscode": "vscode:mcp/install?" + urllib.parse.quote(_json(vscode_config(w)), safe="")}
     if w["kind"] == "remote":
         hdr = "".join(f' --header "{k}: YOUR_{_upper(k)}"' for k in w["keys"])
-        out["claude_code"] = f"claude mcp add{' ' + scope if scope else ''} --transport {w['transport']}{hdr} {w['name']} '{w['url']}'"
+        out["claude_code"] = f'claude mcp add{" " + scope if scope else ""} --transport {w["transport"]}{hdr} {w["name"]} "{w["url"]}"'
         if not w["keys"]:
             out["connector"] = w["url"]  # Claude's "Add custom connector" takes the address alone (so do ChatGPT and Grok)
             out["workbuddy"] = json.dumps({"mcpServers": {w["name"]: {"url": w["url"]}}}, indent=2)  # pasted into "Add MCP"
-            out["qwen_code"] = f"qwen mcp add --transport {w['transport']} {w['name']} '{w['url']}'"  # user scope by default
+            out["qwen_code"] = f'qwen mcp add --transport {w["transport"]} {w["name"]} "{w["url"]}"'  # user scope by default
+            if w["transport"] == "http":
+                out["kimi"] = True  # Kimi Code takes an address alone as the newer kind; the older kind needs one more choice
     else:
         env = "".join(f" --env {k}=YOUR_{_upper(k)}" for k in w["keys"])
         out["claude_code"] = f"claude mcp add{env} {w['name']} -- {w['command']} {' '.join(w['args'])}"
@@ -188,28 +190,44 @@ def _claude_html(L, keys, T, esc, pre):
     return out
 
 
-MORE = (  # apps that add a server by its address, as their own help pages describe; none has an install link
-    ("ChatGPT", "https://chatgpt.com/plugins", "open Plugins, tap “+”, choose “Add custom MCP server”, paste the address, choose “No authentication”.",
-     "打开“插件”，点“+”，选“Add custom MCP server”，粘贴地址，认证方式选“No authentication”。"),
-    ("Grok", "https://grok.com/connectors", "open Connectors, tap “New Connector”, choose “Custom” and paste the address.",
-     "打开“连接器”，点“New Connector”，选“Custom”，粘贴地址。"),
-    ("Kimi Code", None, "type /mcp-config, choose to add a server and paste the address.", "输入 /mcp-config，选择添加，粘贴地址。"),
-)
+def more_steps(L, own):
+    """[(app, link, en, zh)] for the apps that add a server by its address, as their own help pages describe; none has
+    an install link. own: Synthfide itself, which needs no sign-in; another server may ask for one."""
+    auth = ("“No authentication”", "“No authentication”") if own else ("“OAuth or no authentication”", "“OAuth or no authentication”")
+    name = "synthfide" if own else "the server's short name"
+    out = [("ChatGPT", "https://chatgpt.com/plugins",
+            f"open Plugins, tap “+”, choose “Add custom MCP server”, type a name ({name}), paste the address, choose {auth[0]}, "
+            "tick “I understand and want to continue”, tap “Create as a plugin”, then install the new plugin.",
+            f"打开“插件”，点“+”，选“Add custom MCP server”，填一个名字（{'synthfide' if own else '服务器的简称'}），粘贴地址，认证方式选{auth[1]}，"
+            "勾选“I understand and want to continue”，点“Create as a plugin”，再安装这个新插件。"),
+           ("Grok", "https://grok.com/connectors", "open Connectors, tap “New Connector”, choose “Custom” and paste the address.",
+            "打开“连接器”，点“New Connector”，选“Custom”，粘贴地址。")]
+    if L.get("kimi"):
+        out.append(("Kimi Code", None, "type /mcp-config, choose to add a server and paste the address.", "输入 /mcp-config，选择添加，粘贴地址。"))
+    return out
 
 
-def _more_html(L, T, esc, pre):
-    """ChatGPT, Grok, Kimi Code and Qwen Code: copy the address (or the Qwen Code line), then paste it in the app."""
+def _more_html(L, T, esc, pre, own=False):
+    """ChatGPT, Grok, Kimi Code, WorkBuddy and Qwen Code: copy the address (or the block, or the line), then paste it."""
     if not L.get("connector"):
         return ""
     out = (f'<div class="cmd"><code id="{pre}-addr">{esc(L["connector"])}</code><button class="copy" type="button" data-copy="{pre}-addr">{T("Copy", "复制")}</button></div><ul>')
-    for app, url, en, zh in MORE:
+    for app, url, en, zh in more_steps(L, own):
         a = f'<a href="{url}" rel="noopener" target="_blank">{app} ↗</a>' if url else f"<b>{app}</b>"
         out += f'<li>{a}{T(": " + en, "：" + zh)}</li>'
-    out += (f'</ul><p>{T("WorkBuddy (desktop app): open “Experts · Skills · Connectors”, choose “Custom connector”, then “Add MCP”, paste this in place of what is there, save and tap “Trust”.", "WorkBuddy（电脑版）：打开“专家 · 技能 · 连接器”，点“自定义连接器”，再点“添加 MCP”，用下面这段替换编辑框里的内容，保存后点“信任”。")}</p>'
+    out += (f'</ul><p>{T(*WB_STEP)}</p>'
             f'<div class="cmd"><code id="{pre}-wb">{esc(L["workbuddy"])}</code><button class="copy" type="button" data-copy="{pre}-wb">{T("Copy", "复制")}</button></div>'
-            f'<p>{T("Qwen Code: paste this into your terminal.", "Qwen Code（通义千问）：把这一行粘贴到终端运行。")}</p>'
+            f'<p>{T(*QW_STEP)}</p>'
             f'<div class="cmd"><code id="{pre}-qw">{esc(L["qwen_code"])}</code><button class="copy" type="button" data-copy="{pre}-qw">{T("Copy", "复制")}</button></div>')
     return out
+
+
+WB_STEP = ("WorkBuddy (desktop app): open “Experts · Skills · Connectors”, choose “Custom connector”, then “Add MCP”, and paste this in place of what is there. "
+           "Check the name and address; if you trust who runs the server, save and tap “Trust”.",
+           "WorkBuddy（电脑版）：打开“专家 · 技能 · 连接器”，点“自定义连接器”，再点“添加 MCP”，用下面这段替换编辑框里的内容。"
+           "核对名字和地址，确认信任这个服务器的提供方后，保存并点“信任”。")
+QW_STEP = ("Qwen Code: paste this into your terminal (on Windows, use PowerShell). It is added for all your projects; one already added under the same name is replaced.",
+           "Qwen Code（通义千问）：把这一行粘贴到终端运行（Windows 请用 PowerShell）。添加后在你所有项目里都能用；已有同名的会被替换。")
 
 
 MORE_SUMMARY = ("More apps: ChatGPT, Grok, WorkBuddy, Qwen, Kimi", "更多应用：ChatGPT、Grok、WorkBuddy、通义千问、Kimi")
@@ -244,7 +262,7 @@ def card_html(inst, T, esc, is_self=False, title=None, own_url=None, name=""):
         return (head + own + f'<p><b>{T("Before you install it:", "装它之前：")}</b> {T(*ALSO)}</p>'
                 f'<div class="apps">{_self_buttons(T, esc, False)}</div>'
                 f'<details class="claude"><summary>{T("Add Synthfide to Claude", "把 Synthfide 装进 Claude")}</summary>{_claude_html(SELF_LINKS, [], T, esc, "self")}</details>'
-                f'<details class="claude"><summary>{T(*MORE_SUMMARY)}</summary>{_more_html(SELF_LINKS, T, esc, "selfm")}</details></div>')
+                f'<details class="claude"><summary>{T(*MORE_SUMMARY)}</summary>{_more_html(SELF_LINKS, T, esc, "selfm", own=True)}</details></div>')
     L, keys = inst["links"], inst["keys"]
     keyline = ""
     if keys:
@@ -253,12 +271,12 @@ def card_html(inst, T, esc, is_self=False, title=None, own_url=None, name=""):
     claude = _claude_html(L, keys, T, esc, "ins")
     if not is_self:
         claude += f'<p><b>{T("One more step:", "再加一步：")}</b> {T(*ALSO)}</p>' + _claude_html(SELF_LINKS, [], T, esc, "self")
-    more = _more_html(L, T, esc, "insm")
+    more = _more_html(L, T, esc, "insm", own=is_self)
     if more and not is_self:
-        more += f'<p><b>{T("One more step:", "再加一步：")}</b> {T(*ALSO)}</p>' + _more_html(SELF_LINKS, T, esc, "selfm")
+        more += f'<p><b>{T("One more step:", "再加一步：")}</b> {T(*ALSO)}</p>' + _more_html(SELF_LINKS, T, esc, "selfm", own=True)
     more = f'<details class="claude"><summary>{T(*MORE_SUMMARY)}</summary>{more}</details>' if more else ""
     step2 = "" if is_self else (f'<div class="also" hidden><p><b>{T("One more click:", "再点一下：")}</b> {T(*ALSO)}</p>{_self_buttons(T, esc, True)}</div>')
-    return (head + f'<p class="muted">{T("Your app shows what will be added and asks you to confirm.", "你的应用会先显示要添加的内容，由你确认。")}</p>'
+    return (head + f'<p class="muted">{T("Cursor and VS Code show what will be added and ask you to confirm.", "Cursor 和 VS Code 会先显示要添加的内容，由你确认。")}</p>'
             f'<div class="apps"><a class="btn p" data-app="cursor" href="{esc(L["cursor"])}">{T("Add to Cursor", "装进 Cursor")}</a>'
             f'<a class="btn p" data-app="vscode" href="{esc(L["vscode"])}">{T("Add to VS Code", "装进 VS Code")}</a></div>{keyline}'
             f'<details class="claude"><summary>{T("Add to Claude", "装进 Claude")}</summary>{claude}</details>{more}{step2}</div>')

@@ -34,7 +34,7 @@ class Plan(unittest.TestCase):
         self.assertEqual(cursor_config(i["links"]["cursor"]), ("acme", {"url": "https://mcp.acme.com/mcp"}))
         self.assertEqual(vscode_config(i["links"]["vscode"]), {"name": "acme", "type": "http", "url": "https://mcp.acme.com/mcp"})
         self.assertEqual(i["links"]["connector"], "https://mcp.acme.com/mcp")
-        self.assertEqual(i["links"]["claude_code"], "claude mcp add --transport http acme 'https://mcp.acme.com/mcp'")
+        self.assertEqual(i["links"]["claude_code"], 'claude mcp add --transport http acme "https://mcp.acme.com/mcp"')
 
     def test_npm_and_pypi_pin_the_declared_version(self):
         i = I.install({"name": "io.github.acme/demo-mcp", "packages": [npm()]})
@@ -141,7 +141,7 @@ class Pages(unittest.TestCase):
 
     def test_more_apps_take_the_address_of_a_server_without_keys(self):
         remote = I.install({"name": "com.acme/mcp", "remotes": [{"type": "streamable-http", "url": "https://mcp.acme.com/mcp"}]})
-        self.assertEqual(remote["links"]["qwen_code"], "qwen mcp add --transport http acme 'https://mcp.acme.com/mcp'")
+        self.assertEqual(remote["links"]["qwen_code"], 'qwen mcp add --transport http acme "https://mcp.acme.com/mcp"')
         self.assertEqual(json.loads(remote["links"]["workbuddy"]), {"mcpServers": {"acme": {"url": "https://mcp.acme.com/mcp"}}})
         html = I.card_html(remote, BD.T, BD.escape)
         more = html.split("更多应用")[1]
@@ -159,6 +159,22 @@ class Pages(unittest.TestCase):
             self.assertIn("https://grok.com/connectors", h, f)
             self.assertIn(BD.escape(I.SELF_LINKS["qwen_code"]), h, f)
             self.assertIn(BD.escape(I.SELF_LINKS["workbuddy"]), h, f)
+
+    def test_more_apps_steps_are_complete_and_careful(self):
+        remote = I.install({"name": "com.acme/mcp", "remotes": [{"type": "streamable-http", "url": "https://mcp.acme.com/mcp"}]})
+        html = I.card_html(remote, BD.T, BD.escape)
+        theirs, ours = html.split("更多应用")[1].split("再加一步")
+        self.assertIn("Create as a plugin", theirs)
+        self.assertIn("再安装这个新插件", theirs)
+        self.assertIn("OAuth or no authentication", theirs)  # another server may ask to sign in
+        self.assertNotIn("“No authentication”", theirs)
+        self.assertIn("“No authentication”", ours)  # Synthfide needs no sign-in
+        self.assertIn("确认信任这个服务器的提供方后", theirs)
+        self.assertIn("已有同名的会被替换", theirs)
+        self.assertIn("Cursor 和 VS Code 会先显示", html)
+        sse = I.install({"name": "com.acme/mcp", "remotes": [{"type": "sse", "url": "https://acme.com/sse"}]})
+        self.assertNotIn("Kimi Code", I.card_html(sse, BD.T, BD.escape).split("再加一步")[0])  # the older kind needs another choice there
+        self.assertIsNone(I.install({"name": "com.acme/mcp", "remotes": [{"type": "streamable-http", "url": "https://acme.com/mcp!x"}]}))
 
     def test_synthfide_works_in_every_claude_code_project(self):
         self.assertTrue(I.SELF_LINKS["claude_code"].startswith("claude mcp add --scope user --transport http synthfide "))
