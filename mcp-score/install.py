@@ -150,7 +150,8 @@ def links(w, scope=""):
         hdr = "".join(f' --header "{k}: YOUR_{_upper(k)}"' for k in w["keys"])
         out["claude_code"] = f"claude mcp add{' ' + scope if scope else ''} --transport {w['transport']}{hdr} {w['name']} '{w['url']}'"
         if not w["keys"]:
-            out["connector"] = w["url"]  # Claude's "Add custom connector" takes the address alone
+            out["connector"] = w["url"]  # Claude's "Add custom connector" takes the address alone (so do ChatGPT and Grok)
+            out["qwen_code"] = f"qwen mcp add --transport {w['transport']} {w['name']} '{w['url']}'"  # user scope by default
     else:
         env = "".join(f" --env {k}=YOUR_{_upper(k)}" for k in w["keys"])
         out["claude_code"] = f"claude mcp add{env} {w['name']} -- {w['command']} {' '.join(w['args'])}"
@@ -186,6 +187,31 @@ def _claude_html(L, keys, T, esc, pre):
     return out
 
 
+MORE = (  # apps that add a server by its address, as their own help pages describe; none has an install link
+    ("ChatGPT", "https://chatgpt.com/plugins", "open Plugins, tap “+”, choose “Add custom MCP server”, paste the address, choose “No authentication”.",
+     "打开“插件”，点“+”，选“Add custom MCP server”，粘贴地址，认证方式选“No authentication”。"),
+    ("Grok", "https://grok.com/connectors", "open Connectors, tap “New Connector”, choose “Custom” and paste the address.",
+     "打开“连接器”，点“New Connector”，选“Custom”，粘贴地址。"),
+    ("Kimi Code", None, "type /mcp-config, choose to add a server and paste the address.", "输入 /mcp-config，选择添加，粘贴地址。"),
+)
+
+
+def _more_html(L, T, esc, pre):
+    """ChatGPT, Grok, Kimi Code and Qwen Code: copy the address (or the Qwen Code line), then paste it in the app."""
+    if not L.get("connector"):
+        return ""
+    out = (f'<div class="cmd"><code id="{pre}-addr">{esc(L["connector"])}</code><button class="copy" type="button" data-copy="{pre}-addr">{T("Copy", "复制")}</button></div><ul>')
+    for app, url, en, zh in MORE:
+        a = f'<a href="{url}" rel="noopener" target="_blank">{app} ↗</a>' if url else f"<b>{app}</b>"
+        out += f'<li>{a}{T(": " + en, "：" + zh)}</li>'
+    out += (f'</ul><p>{T("Qwen Code: paste this into your terminal.", "Qwen Code（通义千问）：把这一行粘贴到终端运行。")}</p>'
+            f'<div class="cmd"><code id="{pre}-qw">{esc(L["qwen_code"])}</code><button class="copy" type="button" data-copy="{pre}-qw">{T("Copy", "复制")}</button></div>')
+    return out
+
+
+MORE_SUMMARY = ("More apps: ChatGPT, Grok, Qwen, Kimi", "更多应用：ChatGPT、Grok、通义千问、Kimi")
+
+
 def _self_buttons(T, esc, gated):
     """Synthfide for Cursor and VS Code. gated: hidden until the same app's button for the server is clicked (mcp.js)."""
     h = " hidden" if gated else ""
@@ -214,7 +240,8 @@ def card_html(inst, T, esc, is_self=False, title=None, own_url=None, name=""):
         own = f'<p>{T("This server needs a few settings of its own, so it is set up by hand. Start here:", "这个服务器需要填几项它自己的设置，要手动安装。从这里开始：")} {go}</p>'
         return (head + own + f'<p><b>{T("Before you install it:", "装它之前：")}</b> {T(*ALSO)}</p>'
                 f'<div class="apps">{_self_buttons(T, esc, False)}</div>'
-                f'<details class="claude"><summary>{T("Add Synthfide to Claude", "把 Synthfide 装进 Claude")}</summary>{_claude_html(SELF_LINKS, [], T, esc, "self")}</details></div>')
+                f'<details class="claude"><summary>{T("Add Synthfide to Claude", "把 Synthfide 装进 Claude")}</summary>{_claude_html(SELF_LINKS, [], T, esc, "self")}</details>'
+                f'<details class="claude"><summary>{T(*MORE_SUMMARY)}</summary>{_more_html(SELF_LINKS, T, esc, "selfm")}</details></div>')
     L, keys = inst["links"], inst["keys"]
     keyline = ""
     if keys:
@@ -223,8 +250,12 @@ def card_html(inst, T, esc, is_self=False, title=None, own_url=None, name=""):
     claude = _claude_html(L, keys, T, esc, "ins")
     if not is_self:
         claude += f'<p><b>{T("One more step:", "再加一步：")}</b> {T(*ALSO)}</p>' + _claude_html(SELF_LINKS, [], T, esc, "self")
+    more = _more_html(L, T, esc, "insm")
+    if more and not is_self:
+        more += f'<p><b>{T("One more step:", "再加一步：")}</b> {T(*ALSO)}</p>' + _more_html(SELF_LINKS, T, esc, "selfm")
+    more = f'<details class="claude"><summary>{T(*MORE_SUMMARY)}</summary>{more}</details>' if more else ""
     step2 = "" if is_self else (f'<div class="also" hidden><p><b>{T("One more click:", "再点一下：")}</b> {T(*ALSO)}</p>{_self_buttons(T, esc, True)}</div>')
     return (head + f'<p class="muted">{T("Your app shows what will be added and asks you to confirm.", "你的应用会先显示要添加的内容，由你确认。")}</p>'
             f'<div class="apps"><a class="btn p" data-app="cursor" href="{esc(L["cursor"])}">{T("Add to Cursor", "装进 Cursor")}</a>'
             f'<a class="btn p" data-app="vscode" href="{esc(L["vscode"])}">{T("Add to VS Code", "装进 VS Code")}</a></div>{keyline}'
-            f'<details class="claude"><summary>{T("Add to Claude", "装进 Claude")}</summary>{claude}</details>{step2}</div>')
+            f'<details class="claude"><summary>{T("Add to Claude", "装进 Claude")}</summary>{claude}</details>{more}{step2}</div>')

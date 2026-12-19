@@ -7,7 +7,7 @@ big = open(os.path.join(HERE,'parts/big.svg')).read()
 foot = open(os.path.join(HERE,'parts/foot.svg')).read()
 sys.path.insert(0, os.path.join(HERE, '..', 'mcp-score'))
 from tools_nav import TOOLS, NAV  # every tool page, linked from every footer; the top bar
-from install import SELF_LINKS  # the same one-click links as the server pages
+from install import SELF_LINKS, MORE  # the same one-click links as the server pages
 
 
 def tools(lang, r):
@@ -167,11 +167,11 @@ ADD = {
  'en': dict(h='Let your AI check MCP servers before installing them', add='Add to', claude='Add to Claude',
   note='Adds Synthfide to your app. Your app shows what will be added and asks you to confirm. Free, no sign-up.',
   app='Claude app or claude.ai: open Connectors, choose “Add custom connector” and paste this address.', open='Open Claude connectors',
-  code='Claude Code: paste this into your terminal.', addr='Address'),
+  code='Claude Code: paste this into your terminal.', addr='Address', more='More apps: ChatGPT, Grok, Qwen, Kimi', qw='Qwen Code: paste this into your terminal.'),
  'zh': dict(h='让你的 AI 装 MCP 服务器前，先查一查', add='装进', claude='装进 Claude',
   note='把 Synthfide 装进你的应用。应用会先显示要添加的内容，由你确认。免费，不用注册。',
   app='Claude 桌面版或网页版：打开“连接器”，选“添加自定义连接器”，粘贴这个地址。', open='打开 Claude 连接器',
-  code='Claude Code：把这一行粘贴到终端运行。', addr='地址'),
+  code='Claude Code：把这一行粘贴到终端运行。', addr='地址', more='更多应用：ChatGPT、Grok、通义千问、Kimi', qw='Qwen Code（通义千问）：把这一行粘贴到终端运行。'),
 }
 
 
@@ -185,6 +185,10 @@ def addai(t):
             f'<div class="prompt"><div class="bar"><b>{a["addr"]}</b><button class="copy" type="button" aria-controls="add-url" data-done="{t["copied"]}">{t["copy"]}</button></div><blockquote id="add-url">{esc(SELF_LINKS["connector"])}</blockquote></div>'
             f'<p><a href="https://claude.ai/customize/connectors" rel="noopener" target="_blank">{a["open"]} ↗</a></p><p>{a["code"]}</p>'
             f'<div class="prompt"><div class="bar"><b>Claude Code</b><button class="copy" type="button" aria-controls="add-cc" data-done="{t["copied"]}">{t["copy"]}</button></div><blockquote id="add-cc">{esc(SELF_LINKS["claude_code"])}</blockquote></div></details>'
+            f'<details><summary>{a["more"]}</summary>'
+            f'<div class="prompt"><div class="bar"><b>{a["addr"]}</b><button class="copy" type="button" aria-controls="add-url2" data-done="{t["copied"]}">{t["copy"]}</button></div><blockquote id="add-url2">{esc(SELF_LINKS["connector"])}</blockquote></div><ul>'
+            + ''.join(f'<li>{f"""<a href="{u}" rel="noopener" target="_blank">{n} ↗</a>""" if u else f"<b>{n}</b>"}{(": " + e) if t["lang"] == "en" else ("：" + z)}</li>' for n, u, e, z in MORE)
+            + f'</ul><p>{a["qw"]}</p><div class="prompt"><div class="bar"><b>Qwen Code</b><button class="copy" type="button" aria-controls="add-qw" data-done="{t["copied"]}">{t["copy"]}</button></div><blockquote id="add-qw">{esc(SELF_LINKS["qwen_code"])}</blockquote></div></details>'
             f'<p class="anote">{a["note"]}</p></div>')
 
 
