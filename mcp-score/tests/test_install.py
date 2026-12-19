@@ -166,14 +166,18 @@ class Pages(unittest.TestCase):
         theirs, ours = html.split("更多应用")[1].split("再加一步")
         self.assertIn("Create as a plugin", theirs)
         self.assertIn("再安装这个新插件", theirs)
-        self.assertIn("OAuth or no authentication", theirs)  # another server may ask to sign in
-        self.assertNotIn("“No authentication”", theirs)
-        self.assertIn("“No authentication”", ours)  # Synthfide needs no sign-in
+        self.assertIn("按这个服务器自己的说明选", theirs)  # another server may ask to sign in
+        self.assertNotIn("OAuth or no authentication", html)
+        self.assertIn("认证方式选“No authentication”", ours)  # Synthfide needs no sign-in
+        self.assertIn("确认信任这个服务器的提供方后，勾选“I understand", theirs)
         self.assertIn("确认信任这个服务器的提供方后", theirs)
         self.assertIn("已有同名的会被替换", theirs)
         self.assertIn("Cursor 和 VS Code 会先显示", html)
         sse = I.install({"name": "com.acme/mcp", "remotes": [{"type": "sse", "url": "https://acme.com/sse"}]})
-        self.assertNotIn("Kimi Code", I.card_html(sse, BD.T, BD.escape).split("再加一步")[0])  # the older kind needs another choice there
+        more = I.card_html(sse, BD.T, BD.escape).split("<summary><span lang=\"en\">More apps")[1]
+        theirs, ours = more.split("再加一步")
+        self.assertNotIn("Kimi", theirs)  # the older kind needs another choice there: neither the title nor the steps name it
+        self.assertIn("Kimi Code", ours)  # Synthfide itself is the newer kind
         self.assertIsNone(I.install({"name": "com.acme/mcp", "remotes": [{"type": "streamable-http", "url": "https://acme.com/mcp!x"}]}))
 
     def test_synthfide_works_in_every_claude_code_project(self):

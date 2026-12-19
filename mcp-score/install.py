@@ -193,13 +193,16 @@ def _claude_html(L, keys, T, esc, pre):
 def more_steps(L, own):
     """[(app, link, en, zh)] for the apps that add a server by its address, as their own help pages describe; none has
     an install link. own: Synthfide itself, which needs no sign-in; another server may ask for one."""
-    auth = ("“No authentication”", "“No authentication”") if own else ("“OAuth or no authentication”", "“OAuth or no authentication”")
-    name = "synthfide" if own else "the server's short name"
+    if own:
+        auth = ("choose “No authentication”", "认证方式选“No authentication”")
+    else:
+        auth = ("choose the sign-in the server's own instructions name (“No authentication” if none, “OAuth” if it asks you to sign in)",
+                "认证方式按这个服务器自己的说明选（不用登录选“No authentication”，要登录选“OAuth”）")
     out = [("ChatGPT", "https://chatgpt.com/plugins",
-            f"open Plugins, tap “+”, choose “Add custom MCP server”, type a name ({name}), paste the address, choose {auth[0]}, "
-            "tick “I understand and want to continue”, tap “Create as a plugin”, then install the new plugin.",
-            f"打开“插件”，点“+”，选“Add custom MCP server”，填一个名字（{'synthfide' if own else '服务器的简称'}），粘贴地址，认证方式选{auth[1]}，"
-            "勾选“I understand and want to continue”，点“Create as a plugin”，再安装这个新插件。"),
+            f"open Plugins, tap “+”, choose “Add custom MCP server”, type a name ({'synthfide' if own else 'the server’s short name'}), paste the address, {auth[0]}. "
+            "Read the notice it shows; if you trust who runs the server, tick “I understand and want to continue”, tap “Create as a plugin”, then install the new plugin.",
+            f"打开“插件”，点“+”，选“Add custom MCP server”，填一个名字（{'synthfide' if own else '服务器的简称'}），粘贴地址，{auth[1]}。"
+            "阅读它显示的提示，确认信任这个服务器的提供方后，勾选“I understand and want to continue”，点“Create as a plugin”，再安装这个新插件。"),
            ("Grok", "https://grok.com/connectors", "open Connectors, tap “New Connector”, choose “Custom” and paste the address.",
             "打开“连接器”，点“New Connector”，选“Custom”，粘贴地址。")]
     if L.get("kimi"):
@@ -230,7 +233,10 @@ QW_STEP = ("Qwen Code: paste this into your terminal (on Windows, use PowerShell
            "Qwen Code（通义千问）：把这一行粘贴到终端运行（Windows 请用 PowerShell）。添加后在你所有项目里都能用；已有同名的会被替换。")
 
 
-MORE_SUMMARY = ("More apps: ChatGPT, Grok, WorkBuddy, Qwen, Kimi", "更多应用：ChatGPT、Grok、WorkBuddy、通义千问、Kimi")
+def more_summary(L):
+    """The fold's title names only the apps it lists."""
+    k = L.get("kimi")
+    return ("More apps: ChatGPT, Grok, WorkBuddy, Qwen" + (", Kimi" if k else ""), "更多应用：ChatGPT、Grok、WorkBuddy、通义千问" + ("、Kimi" if k else ""))
 
 
 def _self_buttons(T, esc, gated):
@@ -262,7 +268,7 @@ def card_html(inst, T, esc, is_self=False, title=None, own_url=None, name=""):
         return (head + own + f'<p><b>{T("Before you install it:", "装它之前：")}</b> {T(*ALSO)}</p>'
                 f'<div class="apps">{_self_buttons(T, esc, False)}</div>'
                 f'<details class="claude"><summary>{T("Add Synthfide to Claude", "把 Synthfide 装进 Claude")}</summary>{_claude_html(SELF_LINKS, [], T, esc, "self")}</details>'
-                f'<details class="claude"><summary>{T(*MORE_SUMMARY)}</summary>{_more_html(SELF_LINKS, T, esc, "selfm", own=True)}</details></div>')
+                f'<details class="claude"><summary>{T(*more_summary(SELF_LINKS))}</summary>{_more_html(SELF_LINKS, T, esc, "selfm", own=True)}</details></div>')
     L, keys = inst["links"], inst["keys"]
     keyline = ""
     if keys:
@@ -274,7 +280,7 @@ def card_html(inst, T, esc, is_self=False, title=None, own_url=None, name=""):
     more = _more_html(L, T, esc, "insm", own=is_self)
     if more and not is_self:
         more += f'<p><b>{T("One more step:", "再加一步：")}</b> {T(*ALSO)}</p>' + _more_html(SELF_LINKS, T, esc, "selfm", own=True)
-    more = f'<details class="claude"><summary>{T(*MORE_SUMMARY)}</summary>{more}</details>' if more else ""
+    more = f'<details class="claude"><summary>{T(*more_summary(L))}</summary>{more}</details>' if more else ""
     step2 = "" if is_self else (f'<div class="also" hidden><p><b>{T("One more click:", "再点一下：")}</b> {T(*ALSO)}</p>{_self_buttons(T, esc, True)}</div>')
     return (head + f'<p class="muted">{T("Cursor and VS Code show what will be added and ask you to confirm.", "Cursor 和 VS Code 会先显示要添加的内容，由你确认。")}</p>'
             f'<div class="apps"><a class="btn p" data-app="cursor" href="{esc(L["cursor"])}">{T("Add to Cursor", "装进 Cursor")}</a>'
