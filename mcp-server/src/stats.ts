@@ -199,16 +199,18 @@ export function channelSection(c: Channels | undefined, T: (en: string, zh: stri
   if (!c) return head + `<p class="warn">${T("Channel numbers could not be read just now. Reload in a minute.", "渠道数字暂时读不到，请过一分钟刷新。")}</p>`;
   const zh = T("en", "zh") === "zh", name = (m: Record<string, [string, string]>, k: string) => (m[k] ?? [k, k])[zh ? 1 : 0];
   const total = (w?: Week) => w?.rows?.find((r) => r.via === "*")?.networks;
-  const label = (w: Week) => `${esc(w.week)}${w.live ? T(" (so far)", "（本周至今）") : ""}${w.full ? T(" · record limit reached, may be low", " · 有一天记录已满，可能偏少") : ""}`;
+  const low = (w?: Week) => !!w && (w.full || w.paused);
+  const label = (w: Week) => `${esc(w.week)}${w.live ? T(" (so far)", "（本周至今）") : ""}${w.full ? T(" · record limit reached, may be low", " · 有一天记录已满，可能偏少") : ""}${w.paused ? T(" · records paused while the clean-up was late, may be low", " · 清理晚了时暂停过记录，可能偏少") : ""}`;
   const none = T("not counted", "没有统计到");
   const main = c.weeks.map((w, i) => {
     const a = total(w), p = c.weeks[i + 1], b = total(p);
-    const change = w.live || a === undefined || b === undefined || w.full || p?.full ? "—" : b === 0 ? (a > 0 ? T("new", "新出现") : "0") : `${a >= b ? "+" : ""}${Math.round(((a - b) / b) * 100)}%`;
+    const change = w.live || a === undefined || b === undefined || low(w) || low(p) ? "—" : b === 0 ? (a > 0 ? T("new", "新出现") : "0") : `${a >= b ? "+" : ""}${Math.round(((a - b) / b) * 100)}%`;
     return `<tr><td>${label(w)}</td><td>${a === undefined ? none : num(a)}</td><td>${esc(change)}</td></tr>`;
   }).join("");
   const rows = c.weeks.flatMap((w) => (w.rows ?? []).filter((r) => r.via !== "*").map((r) => `<tr><td>${label(w)}</td><td>${esc(name(VIA, r.via))}</td><td>${esc(name(WAY, r.m))}</td><td>${num(r.networks)}</td></tr>`)).join("");
   return head + `<p class="s">${T("Networks of AI apps that ran check_mcp or check_agent, each network once a week. The source is what the address says, so these numbers point the way; look at real repositories before putting more into a channel.", "运行 check_mcp 或 check_agent 的 AI 应用网络数，每个网络每周只算一次。来源取自接入地址，这些数字用来看方向；加大投入前请先看几个真实的仓库。")}</p>
-${c.stale ? `<p class="warn">${T(`Channel records from ${esc(c.stale)} are still stored: the clean-up is late.`, `${esc(c.stale)} 的渠道记录还在：清理晚了。`)}</p>` : ""}
+${c.since ? `<p class="s">${T(`Counting began on ${esc(c.since)}; weeks before the first full week show no number.`, `从 ${esc(c.since)} 开始统计；第一个完整周之前的周不显示数字。`)}</p>` : `<p class="s">${T("Counting has not begun yet: it starts with the next hourly run.", "还没开始统计：下一次每小时任务运行后开始。")}</p>`}
+${c.stale ? `<p class="warn">${T(`Network records from ${esc(c.stale)} are still stored: the clean-up is late. New channel records pause until it catches up, and those weeks are marked.`, `${esc(c.stale)} 的网络记录还在：清理晚了。清理完成前暂停记录新的渠道数据，这些周会标出来。`)}</p>` : ""}
 <div class="w"><table><tr><th>${T("Week (Monday, UTC)", "周（周一，UTC）")}</th><th>${T("AI app networks", "AI 应用网络数")}</th><th>${T("Change on the week before", "比上一周")}</th></tr>${main}</table></div>
 <div class="w"><table><tr><th>${T("Week (Monday, UTC)", "周（周一，UTC）")}</th><th>${T("Came from", "来源")}</th><th>${T("How", "接入方式")}</th><th>${T("Networks", "网络数")}</th></tr>${rows || `<tr><td colspan="4" class="m">${T("none yet", "暂无")}</td></tr>`}</table></div>`;
 }

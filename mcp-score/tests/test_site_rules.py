@@ -368,7 +368,7 @@ class PlainWordsForPeople(unittest.TestCase):
         self.assertRegex(read("integrations", "claude-code/synthfide-check/SKILL.md"), r"^---\nname: synthfide-check\ndescription: .+\n---\n")
         self.assertRegex(read("integrations", "cursor/synthfide-check.mdc"), r"^---\ndescription: .+\nalwaysApply: true\n---\n")
         reports = read("integrations", "reports.md")
-        for word in ("report_outcome", "report.ticket", "outcome", "decision", "30", "24", "stage and kind of problem", "identifier made from part of the network address", "出错环节和问题类型", "用网络地址的一部分生成的标识"):
+        for word in ("report_outcome", "report.ticket", "outcome", "decision", "30", "24", "stage and kind of problem", "one shared by all reports from your network", "出错环节和问题类型", "由你这个网络的所有回报共用"):
             self.assertIn(word, reports)
 
     def test_setup_commands_pass_the_same_address_in_every_shell(self):

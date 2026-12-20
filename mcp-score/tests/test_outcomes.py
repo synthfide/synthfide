@@ -394,6 +394,7 @@ class ChanPrune(unittest.TestCase):
     def test_keeps_last_week_each_network_once_then_clears_old_days(self):
         from datetime import datetime, timezone
         con, db = self.db()
+        con.execute("INSERT INTO chan_start VALUES (1, '2031-02-01')")
         con.executemany("INSERT INTO chan_nets VALUES (?, ?, 'prompt', 'k', ?)",
                         [("2031-03-03", "badge", "a"), ("2031-03-09", "badge", "a"), ("2031-03-05", "share", "a"), ("2031-03-04", "badge", "b")])
         O.usage_prune(db, datetime(2031, 3, 10, 6, tzinfo=timezone.utc))  # Monday: last week is kept, nothing old enough to clear
@@ -406,6 +407,7 @@ class ChanPrune(unittest.TestCase):
     def test_a_week_already_partly_cleared_is_not_kept(self):
         from datetime import datetime, timezone
         con, db = self.db()
+        con.execute("INSERT INTO chan_start VALUES (1, '2031-02-01')")
         con.execute("INSERT INTO chan_nets VALUES ('2031-03-08', 'badge', 'prompt', 'k', 'a')")
         O.usage_prune(db, datetime(2031, 3, 12, 6, tzinfo=timezone.utc))  # Wednesday: 03-03 already gone on the endpoint
         self.assertEqual(con.execute("SELECT count(*) FROM chan_weeks").fetchone(), (0,))
@@ -414,11 +416,12 @@ class ChanPrune(unittest.TestCase):
         from datetime import datetime, timezone
         con, db = self.db()
         con.execute("INSERT INTO chan_nets VALUES ('2031-03-01', 'badge', 'prompt', 'k', 'a')")
-        db.fail = "INSERT OR IGNORE INTO chan_weeks"
+        db.fail = "INSERT INTO chan_weeks"
         O.usage_prune(db, datetime(2031, 3, 11, 6, tzinfo=timezone.utc))
         self.assertEqual(con.execute("SELECT count(*) FROM chan_nets").fetchone(), (0,))
 
     def test_the_statement_is_the_endpoints_own(self):
         ts = open(os.path.join(os.path.dirname(__file__), "..", "..", "mcp-server", "src", "usage.ts"), encoding="utf-8").read()
         start = ts.index("export const CHAN_ROLLUP = `") + len("export const CHAN_ROLLUP = `")
-        self.assertEqual(" ".join(ts[start:ts.index("`;", start)].split()), " ".join(O.CHAN_ROLLUP.split()))
+        keep = re.search(r'const KEEP = "(.+?)";', ts).group(1)
+        self.assertEqual(" ".join(ts[start:ts.index("`;", start)].replace("${KEEP}", keep).split()), " ".join(O.CHAN_ROLLUP.split()))

@@ -250,9 +250,10 @@ USAGE_ROLLUP = f"""INSERT OR IGNORE INTO usage_days (day, networks, back, at)
 
 
 # Same statement as mcp-server/src/usage.ts CHAN_ROLLUP (a test keeps them equal).
-CHAN_ROLLUP = """INSERT OR IGNORE INTO chan_weeks (week, via, m, networks)
-      SELECT ?1, via, m, count(DISTINCT kid || ' ' || hash) FROM chan_nets WHERE day >= ?1 AND day < ?2 GROUP BY via, m
-      UNION ALL SELECT ?1, '*', '*', count(DISTINCT kid || ' ' || hash) FROM chan_nets WHERE day >= ?1 AND day < ?2"""
+_KEEP = "NOT EXISTS (SELECT 1 FROM chan_weeks WHERE week = ?1) AND EXISTS (SELECT 1 FROM chan_start WHERE day < ?1)"
+CHAN_ROLLUP = f"""INSERT INTO chan_weeks (week, via, m, networks)
+      SELECT ?1, via, m, count(DISTINCT kid || ' ' || hash) FROM chan_nets WHERE day >= ?1 AND day < ?2 AND {_KEEP} GROUP BY via, m
+      UNION ALL SELECT ?1, '*', '*', (SELECT count(DISTINCT kid || ' ' || hash) FROM chan_nets WHERE day >= ?1 AND day < ?2) WHERE {_KEEP}"""
 
 
 def week_of(d):

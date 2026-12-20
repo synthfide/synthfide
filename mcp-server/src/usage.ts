@@ -75,8 +75,11 @@ export async function record(db: DB | undefined, client: Client, tool: string, o
         AND NOT EXISTS (SELECT 1 FROM usage_nets WHERE day < ?3)`).bind(...b(net.kid, net.hash, addDays(day, -KEEP_DAYS - 1))));
     }
     if (ch && net) {
-      s.push(db.prepare(`INSERT OR IGNORE INTO chan_nets (day, via, m, kid, hash) SELECT ?9, ?1, ?2, ?3, ?4 WHERE ${room(cost)}`)
-        .bind(...b(ch.via, ch.m, net.kid, net.hash)));
+      // like usage_nets: no new hash while any is older than KEEP_DAYS + 1 days; such a day is noted, so its week shows it
+      const old = "(EXISTS (SELECT 1 FROM usage_nets WHERE day < ?5) OR EXISTS (SELECT 1 FROM chan_nets WHERE day < ?5))", cut = addDays(day, -KEEP_DAYS - 1);
+      s.push(db.prepare(`INSERT OR IGNORE INTO chan_nets (day, via, m, kid, hash) SELECT ?9, ?1, ?2, ?3, ?4 WHERE ${room(cost)} AND NOT ${old}`)
+        .bind(...b(ch.via, ch.m, net.kid, net.hash, cut)));
+      s.push(db.prepare(`INSERT OR IGNORE INTO chan_paused (day) SELECT ?9 WHERE ${old}`).bind(...b(null, null, null, null, cut)));
     }
     s.push(db.prepare(`INSERT INTO usage_budget (day, rows) VALUES (?9, ${cost})
       ON CONFLICT(day) DO UPDATE SET rows = rows + ${cost} WHERE rows + ${cost} <= ${ROWS_MAX}`).bind(...b()));
@@ -93,19 +96,23 @@ export const ROLLUP = `INSERT OR IGNORE INTO usage_days (day, networks, back, at
       SELECT d.day, count(*), sum(EXISTS (SELECT 1 FROM usage_nets l WHERE l.day IN (${NEXT7}) AND l.kid = d.kid AND l.hash = d.hash)), ?2
       FROM usage_nets d WHERE d.day <= ?1 AND d.day NOT IN (SELECT day FROM usage_days) GROUP BY d.day`;
 /** A finished week's networks (?1: its Monday, ?2: the next Monday), per channel and in all, each network once. Kept
- * once: a week already kept is never counted again. */
-export const CHAN_ROLLUP = `INSERT OR IGNORE INTO chan_weeks (week, via, m, networks)
-      SELECT ?1, via, m, count(DISTINCT kid || ' ' || hash) FROM chan_nets WHERE day >= ?1 AND day < ?2 GROUP BY via, m
-      UNION ALL SELECT ?1, '*', '*', count(DISTINCT kid || ' ' || hash) FROM chan_nets WHERE day >= ?1 AND day < ?2`;
+ * once as a whole: nothing is added to a week already kept. Only weeks that began after counting started (chan_start),
+ * so a week before it is never shown as zero. */
+const KEEP = "NOT EXISTS (SELECT 1 FROM chan_weeks WHERE week = ?1) AND EXISTS (SELECT 1 FROM chan_start WHERE day < ?1)";
+export const CHAN_ROLLUP = `INSERT INTO chan_weeks (week, via, m, networks)
+      SELECT ?1, via, m, count(DISTINCT kid || ' ' || hash) FROM chan_nets WHERE day >= ?1 AND day < ?2 AND ${KEEP} GROUP BY via, m
+      UNION ALL SELECT ?1, '*', '*', (SELECT count(DISTINCT kid || ' ' || hash) FROM chan_nets WHERE day >= ?1 AND day < ?2) WHERE ${KEEP}`;
 export async function rollup(db: DB, now = Date.now()): Promise<void> {
   const today = utcDay(now), week = addDays(weekOf(today), -7), cut = addDays(today, -KEEP_DAYS);
   // last week, while all its days are still kept; in the same batch as the clean-up, so its hashes never go first
   const chan = week >= cut ? [db.prepare(CHAN_ROLLUP).bind(week, weekOf(today))] : [];
   await db.batch([
+    db.prepare("INSERT OR IGNORE INTO chan_start (k, day) VALUES (1, ?1)").bind(today), // the first run: counting starts
     db.prepare(ROLLUP).bind(addDays(today, -8), new Date(now).toISOString()),
     ...chan,
     db.prepare("DELETE FROM usage_nets WHERE day < ?1").bind(cut),
     db.prepare("DELETE FROM chan_nets WHERE day < ?1").bind(cut),
+    db.prepare("DELETE FROM chan_paused WHERE day < ?1").bind(addDays(today, -7 * WEEKS - 7)),
   ]);
 }
 
@@ -230,28 +237,31 @@ export async function board(db: DB | undefined, now = Date.now(), get: (u: strin
  * limit. Counts are lower bounds, like every count on the page. */
 export const WEEKS = 6;
 export type ChanRow = { via: string; m: string; networks: number };
-export type Week = { week: string; live: boolean; full: boolean; rows: ChanRow[] | null };
-export type Channels = { weeks: Week[]; stale?: string };
+export type Week = { week: string; live: boolean; full: boolean; paused: boolean; rows: ChanRow[] | null };
+export type Channels = { weeks: Week[]; since: string | null; stale?: string };
 export async function channels(db: DB | undefined, today: string): Promise<Channels | undefined> {
   if (!db) return;
   const now = weekOf(today), from = addDays(now, -7 * (WEEKS - 1));
   const q = <T>(sql: string, ...v: unknown[]) => tryAll(Promise.resolve().then(() => db.prepare(sql).bind(...v).all<T>())).then((r) => r?.results);
-  const [done, live, full, old] = await Promise.all([
+  const [done, live, full, old, paused, start] = await Promise.all([
     q<ChanRow & { week: string }>("SELECT week, via, m, networks FROM chan_weeks WHERE week >= ?1", from),
     q<ChanRow>(`SELECT via, m, count(DISTINCT kid || ' ' || hash) AS networks FROM chan_nets WHERE day >= ?1 GROUP BY via, m
       UNION ALL SELECT '*', '*', count(DISTINCT kid || ' ' || hash) FROM chan_nets WHERE day >= ?1`, now),
     q<{ day: string }>("SELECT day FROM usage_budget WHERE day >= ?1 AND rows + ?2 > ?3", from, MOST, ROWS_MAX),
-    q<{ d: string | null }>("SELECT min(day) AS d FROM chan_nets WHERE day < ?1", addDays(today, -KEEP_DAYS - 1)),
+    q<{ d: string | null }>("SELECT min(day) AS d FROM (SELECT day FROM chan_nets WHERE day < ?1 UNION ALL SELECT day FROM usage_nets WHERE day < ?1)", addDays(today, -KEEP_DAYS - 1)),
+    q<{ day: string }>("SELECT day FROM chan_paused WHERE day >= ?1", from),
+    q<{ day: string }>("SELECT day FROM chan_start"),
   ]);
-  if (!done || !live || !full) return;
+  if (!done || !live || !full || !old || !paused || !start) return; // never a page that looks fine with a part missing
+  const since = start[0]?.day ?? null;
   const weeks: Week[] = [];
   for (let k = 0; k < WEEKS; k++) {
     const w = addDays(now, -7 * k), next = addDays(w, 7), kept = done.filter((r) => r.week === w);
-    const rows = k === 0 ? live : kept.some((r) => r.via === "*") ? kept : null;
-    weeks.push({ week: w, live: k === 0, full: full.some((x) => x.day >= w && x.day < next),
+    const rows = k === 0 ? (since ? live : null) : kept.some((r) => r.via === "*") ? kept : null;
+    weeks.push({ week: w, live: k === 0, full: full.some((x) => x.day >= w && x.day < next), paused: paused.some((x) => x.day >= w && x.day < next),
       rows: rows && rows.map((r) => ({ via: r.via, m: r.m, networks: Number(r.networks) })) });
   }
-  return { weeks, ...(old?.[0]?.d ? { stale: old[0].d } : {}) };
+  return { weeks, since, ...(old[0]?.d ? { stale: old[0].d } : {}) };
 }
 
 async function fetchJson(u: string): Promise<unknown> {

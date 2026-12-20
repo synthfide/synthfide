@@ -11,9 +11,10 @@ import { SERVER_INSTRUCTIONS as INSTRUCTIONS } from "../src/tools.js";
 
 const SCHEMA = readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8");
 /** The endpoint's database, in memory (the same schema). `down` makes every statement fail. */
-function sqlite(): DB & { raw: DatabaseSync; down: boolean } {
+function sqlite(started = true): DB & { raw: DatabaseSync; down: boolean } {
   const raw = new DatabaseSync(":memory:");
   raw.exec(SCHEMA);
+  if (started) raw.exec("INSERT INTO chan_start VALUES (1, '2031-01-01')"); // counting began long before
   const db = { raw, down: false } as DB & { raw: DatabaseSync; down: boolean };
   const ok = () => { if (db.down) throw new Error("down"); };
   const stmt = (sql: string, args: unknown[] = []): Stmt & { exec: () => unknown } => ({
@@ -88,9 +89,10 @@ describe("channel counts", () => {
     await rollup(db, D("2031-03-10", "00:07:00"));
     expect(rows(db, "SELECT via, m, networks FROM chan_weeks ORDER BY via")).toEqual([
       { via: "*", m: "*", networks: 2 }, { via: "badge", m: "prompt", networks: 2 }, { via: "none", m: "none", networks: 1 }]);
-    await record(db, "agent:claude", "check_mcp", "ok", await net("e"), D("2031-03-08"), CH); // a late write is not counted twice
+    await record(db, "agent:claude", "check_mcp", "ok", await net("e"), D("2031-03-08"), CH); // a late write changes nothing kept
+    await record(db, "agent:claude", "check_mcp", "ok", await net("f"), D("2031-03-08"), { via: "share", m: "package" }); // nor a new channel
     await rollup(db, D("2031-03-10", "01:07:00"));
-    expect(rows(db, "SELECT sum(networks) AS n FROM chan_weeks")).toEqual([{ n: 5 }]);
+    expect(rows(db, "SELECT via, networks FROM chan_weeks ORDER BY via")).toEqual([{ via: "*", networks: 2 }, { via: "badge", networks: 2 }, { via: "none", networks: 1 }]);
     await rollup(db, D("2031-03-12", "00:07:00"));
     expect(rows(db, "SELECT min(day) AS d FROM chan_nets")).toEqual([{ d: "2031-03-08" }]);
   });
@@ -102,6 +104,32 @@ describe("channel counts", () => {
     late.raw.exec("INSERT INTO chan_nets VALUES ('2031-03-08', 'badge', 'prompt', 'k', 'a')");
     await rollup(late, D("2031-03-12", "00:07:00")); // Wednesday: 03-03 is past the 8 days
     expect(rows(late, "SELECT * FROM chan_weeks")).toEqual([]);
+  });
+  it("never shows a week before counting began as zero, nor a week it only partly covered", async () => {
+    const db = sqlite(false);
+    await rollup(db, D("2031-03-10", "00:07:00")); // first run, on a Monday
+    await rollup(db, D("2031-03-17", "00:07:00")); // the week of the first run began before it: not kept
+    expect(rows(db, "SELECT * FROM chan_weeks")).toEqual([]);
+    await rollup(db, D("2031-03-24", "00:07:00")); // the first full week
+    expect(rows(db, "SELECT week, via, networks FROM chan_weeks")).toEqual([{ week: "2031-03-17", via: "*", networks: 0 }]);
+    const c = (await channels(db, "2031-03-24"))!;
+    expect(c.since).toBe("2031-03-10");
+    expect(c.weeks.map((w) => w.rows?.length ?? null)).toEqual([1, 1, null, null, null, null]);
+    const fresh = sqlite(false);
+    expect((await channels(fresh, "2031-03-11"))!.weeks.every((w) => w.rows === null)).toBe(true); // nothing at all before the first run
+  });
+  it("holds back channel records while an old network record is still there, and marks those days", async () => {
+    const db = sqlite();
+    db.raw.exec("INSERT INTO usage_nets VALUES ('2031-03-01', 'k', 'old')");
+    await record(db, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-11"), CH);
+    expect(chanRows(db)).toEqual([]);
+    expect(rows(db, "SELECT day FROM chan_paused")).toEqual([{ day: "2031-03-11" }]);
+    const c = (await channels(db, "2031-03-12"))!;
+    expect(c.stale).toBe("2031-03-01");
+    expect(c.weeks[0]).toMatchObject({ week: "2031-03-10", paused: true });
+    db.raw.exec("DELETE FROM usage_nets");
+    await record(db, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-11"), CH);
+    expect(chanRows(db).length).toBe(1);
   });
   it("clears no hash when last week cannot be kept, so the next run can still keep it", async () => {
     const db = sqlite();
@@ -125,23 +153,30 @@ describe("channel counts", () => {
     const db = sqlite();
     db.prepare = () => { throw new Error("no table"); };
     await expect(channels(db, "2031-03-11")).resolves.toBeUndefined();
+    for (const table of ["chan_weeks", "chan_nets", "usage_budget", "chan_paused", "chan_start", "usage_nets"]) { // any one part
+      const one = sqlite();
+      one.raw.exec(`DROP TABLE ${table}`);
+      await expect(channels(one, "2031-03-11"), table).resolves.toBeUndefined();
+    }
   });
   it("the page shows no number for a week that was not kept, and no change next to a week whose day was full", () => {
     const T = (en: string) => en, Z = (_: string, zh: string) => zh;
     const r = (networks: number, via = "*", m = "*") => ({ via, m, networks });
     const c = { weeks: [
-      { week: "2031-03-10", live: true, full: false, rows: [r(9), r(3, "badge", "prompt")] },
-      { week: "2031-03-03", live: false, full: false, rows: null },
-      { week: "2031-02-24", live: false, full: false, rows: [r(4)] },
-      { week: "2031-02-17", live: false, full: true, rows: [r(2)] },
-      { week: "2031-02-10", live: false, full: false, rows: [r(1)] }] };
+      { week: "2031-03-10", live: true, full: false, paused: false, rows: [r(9), r(3, "badge", "prompt")] },
+      { week: "2031-03-03", live: false, full: false, paused: false, rows: null },
+      { week: "2031-02-24", live: false, full: false, paused: false, rows: [r(4)] },
+      { week: "2031-02-17", live: false, full: true, paused: false, rows: [r(2)] },
+      { week: "2031-02-10", live: false, full: false, paused: true, rows: [r(1)] }], since: "2031-01-01" };
     const en = channelSection(c, T), zh = channelSection(c, Z);
     expect(en).toMatch(/2031-03-03<\/td><td>not counted<\/td><td>—/);
     expect(en).toMatch(/2031-02-24<\/td><td>4<\/td><td>—/); // the week before was full
     expect(en).toMatch(/2031-02-17 · record limit reached, may be low<\/td><td>2<\/td><td>—/);
     expect(zh).toContain("本周至今");
     expect(zh).toMatch(/2031-03-03<\/td><td>没有统计到/);
-    expect(channelSection({ weeks: [c.weeks[2], { ...c.weeks[4], week: "2031-02-17" }] }, T)).toMatch(/<td>4<\/td><td>\+300%/);
+    expect(channelSection({ since: "2031-01-01", weeks: [c.weeks[2], { ...c.weeks[4], paused: false, week: "2031-02-17" }] }, T)).toMatch(/<td>4<\/td><td>\+300%/);
+    expect(en).toMatch(/2031-02-10 · records paused while the clean-up was late, may be low<\/td><td>1<\/td><td>—/);
+    expect(channelSection({ since: null, weeks: [] }, Z)).toContain("还没开始统计");
     expect(channelSection(undefined, Z)).toContain("暂时读不到");
   });
 });
