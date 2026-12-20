@@ -1,0 +1,33 @@
+name: Try it compatibility
+on:
+  schedule:
+    - cron: "41 20 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lookup:
+    runs-on: ubuntu-latest
+    timeout-minutes: 8
+    defaults:
+      run:
+        working-directory: mcp-server
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: npm ci && npm run build
+      - run: pip install -q mcp==1.30.0
+      - name: Compare all three servers across public results, web lookup and both MCP connections
+        run: SYNTHFIDE_LIVE=1 npx vitest run test/trial.test.ts
+      - name: Check the published service with Python
+        if: ${{ !cancelled() }}
+        run: python scripts/compat.py --live
+      - if: failure()
+        run: echo "::error::Try it compatibility failed. Check the server card, exercise IDs and dates. / 试一试兼容性检查失败，请核对服务器名片、练习编号和日期。"

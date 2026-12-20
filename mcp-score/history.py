@@ -15,6 +15,7 @@ owner/repository and Registry status. Events are neutral facts ("version
 changed", "check now met"), never judgements.
 
 Usage: python history.py HISTORY_DIR registry.json signals.json [--date YYYY-MM-DD] [--score-at YYYY-MM-DDTHH:MM:SSZ]
+                         [--trials-file PATH | --trials]
 """
 import gzip, shutil
 import zlib
@@ -235,8 +236,68 @@ def recent_changes(hdir, today=None):
     return CH.recent(doc, today or datetime.now(timezone.utc).date().isoformat())
 
 
-def update(hdir, reg, sig, date=None, now=None, osv=None, tools=None):
-    if date and now is None:  # date-only backfills keep their historical scoring time
+def _today():
+    return datetime.now(timezone.utc).date().isoformat()
+
+
+def _trial_day(exercises):
+    stamps = []
+    for group in exercises.values():
+        needs_list = (group.get("connected") or group.get("listed") is not None
+                      or group.get("list_ms") is not None or group.get("list_at") is not None)
+        previous_stop = None
+        for row in group["results"]:
+            stop = row.get("stopped_at")
+            # A list can fail before any bytes are sent, leaving no duration.
+            if row["attempted"] or "completed_at" in row or stop not in ("initialize", "notifications/initialized"):
+                needs_list = True
+            stamps.append(row.get("at"))
+            # Only the first connection failure ran the call. Later questions inherit its stop.
+            if (row["attempted"] or "completed_at" in row or stop == "answer"
+                    or (stop in ("connect", "tools/call") and stop != previous_stop)):
+                stamps.append(row.get("completed_at"))
+            previous_stop = stop
+        if needs_list:
+            stamps.append(group.get("list_at"))
+    if not stamps or not all(TL._is_ts(t) for t in stamps) or len({t[:10] for t in stamps}) != 1:
+        raise ValueError("Exercises must share one UTC date. / 练习须在同一个 UTC 日期内完成。")
+    return stamps[0][:10]
+
+
+DATE_ERROR = "--trials only allows today's UTC date. / --trials 只允许使用 UTC 当天日期。"
+
+
+def _trials_for_day(data, day):
+    """The scan date is fixed. Missing or mixed-day evidence leaves just the exercises unverified."""
+    import trials
+    try:
+        if _trial_day(data) == day and trials.complete_run(data):
+            return data
+    except (ValueError, KeyError, TypeError, AttributeError):
+        pass
+    print(f"{day}: Exercises not verified. / 练习未验证。", file=sys.stderr)
+    return None
+
+
+def _file_trials(path, day):
+    try:
+        with open(path, encoding="utf-8") as f:
+            data = json.load(f)
+    except (OSError, ValueError):
+        data = {}
+    return _trials_for_day(data, day)
+
+
+def update(hdir, reg, sig, date=None, now=None, osv=None, tools=None, run_trials=False, trials_file=None):
+    if run_trials:
+        if trials_file is not None:
+            raise ValueError("Choose --trials or --trials-file. / 请选择 --trials 或 --trials-file。")
+        today = _today()
+        pinned = date is not None or now is not None
+        date = date or (now.date().isoformat() if now else today)
+        if date != today:
+            raise ValueError(DATE_ERROR)
+    elif date and now is None:  # date-only backfills keep their historical scoring time
         now = datetime.fromisoformat(date).replace(tzinfo=timezone.utc)
     now = now or datetime.now(timezone.utc)
     date = date or now.strftime("%Y-%m-%d")
@@ -249,6 +310,19 @@ def update(hdir, reg, sig, date=None, now=None, osv=None, tools=None):
         os.replace(staged, path)
     if last and last["date"] >= date:
         return {"date": date, "skipped": True}
+    exercises = _file_trials(trials_file, date) if trials_file is not None else None
+    if run_trials:
+        import trials
+        exercises = trials.run(day=date if pinned else None) or None
+        if exercises and pinned:
+            exercises = _trials_for_day(exercises, date)
+        elif exercises:
+            actual = _trial_day(exercises)
+            if not today <= actual <= _today():
+                raise ValueError(DATE_ERROR)
+            if actual != date:  # An unpinned live run may have waited for midnight.
+                date, now = actual, datetime.now(timezone.utc)
+        osv = osv_of_day(osv, date)
     prev = _read_gz(os.path.join(hdir, "latest.json.gz")) or {}
     cur = carry(prev, snapshot(reg, sig, now, osv, date, tools))
     ev = diff(prev, cur, date, tools_recorded(hdir))
@@ -257,7 +331,7 @@ def update(hdir, reg, sig, date=None, now=None, osv=None, tools=None):
             b.pop("changes", None)
     doc = CH.advance(_read_gz(path) or {}, reg, sig, tools, date)
     _write_atomic(staged, gzip.compress(_canon(doc), compresslevel=6, mtime=0))
-    line = commit(hdir, date, S.RULES_VERSION, cur, ev, last)
+    line = commit(hdir, date, S.RULES_VERSION, cur, ev, last, exercises)
     os.replace(staged, path)
     return line
 
@@ -286,11 +360,13 @@ def _fsync(path):
         os.close(fd)
 
 
-def commit(hdir, date, rules, cur, ev, last):
+def commit(hdir, date, rules, cur, ev, last, exercises=None):
     """Write one day: snapshot, latest, events and the hash-chained manifest line (shared with agents/).
     A pending record is written first and removed last: the day, the chain and the byte sizes of manifest
     and events before the write, and the hash of the previous latest (kept as latest.json.gz.prev). recover()
     uses it to undo exactly this write if it stops partway, and nothing else."""
+    if exercises is not None and _trial_day(exercises) != date:
+        raise ValueError("Exercise and snapshot dates differ. / 练习日期与快照日期不一致。")
     man, evp, lat = (os.path.join(hdir, f) for f in ("manifest.jsonl", "events.jsonl", "latest.json.gz"))
     size = lambda p: os.path.getsize(p) if os.path.exists(p) else 0  # noqa: E731
     pend = {"date": date, "prev_chain": last["chain"] if last else "0" * 64, "manifest_size": size(man),
@@ -300,7 +376,10 @@ def commit(hdir, date, rules, cur, ev, last):
         _fsync(lat + ".prev")
     _write_atomic(os.path.join(hdir, PENDING), json.dumps(pend, sort_keys=True).encode())
     _step("pending")
-    body = _canon({"date": date, "rules": rules, "servers": cur})
+    doc = {"date": date, "rules": rules, "servers": cur}
+    if exercises is not None:
+        doc["trials"] = exercises
+    body = _canon(doc)
     snap = os.path.join(hdir, "snapshots", f"{date}.json.gz")
     _write_gz(snap, body)
     _fsync(snap)
@@ -592,7 +671,7 @@ def _check(hdir, man_raw, ev_raw, latest, skip=()):
     return bad
 
 
-def context(hdir, today=None, days=None):
+def context(hdir, today=None, days=None, trial_days=None):
     """For every server in the newest snapshot: weekly score change (or None) and the number of
     consecutive daily records at 100 under the current rules (or None when there is no history).
     The streak is counted up to `days` + 1 records (31 by default), which is all the Diamond rule needs."""
@@ -611,7 +690,11 @@ def context(hdir, today=None, days=None):
         dd = (t - timedelta(days=k)).isoformat()
         if dd in snaps:
             try:  # a day whose file cannot be read is left out, like a day not recorded
-                by_date[dd] = (_read_gz(os.path.join(hdir, "snapshots", f"{dd}.json.gz")) or {}).get("servers", {})
+                doc = _read_gz(os.path.join(hdir, "snapshots", f"{dd}.json.gz")) or {}
+                by_date[dd] = doc.get("servers", {})
+                # Earlier exercises give context to a verified run. They cannot stand in for a missing one.
+                if trial_days is not None and doc.get("trials") and (k == 0 or t.isoformat() in trial_days):
+                    trial_days[dd] = doc["trials"]
             except (OSError, ValueError, EOFError, zlib.error):
                 continue
     cur = by_date.get(t.isoformat()) or {}
@@ -652,6 +735,15 @@ if __name__ == "__main__":
         print("\n".join(probs) or "ok")
         sys.exit(1 if probs else 0)
     date, osv = None, None
+    run_trials = "--trials" in a
+    if run_trials:
+        a.remove("--trials")
+    if "--date" in a:
+        i = a.index("--date")
+        if i + 1 == len(a) or (run_trials and a[i + 1] != _today()):
+            raise SystemExit(DATE_ERROR if run_trials else "--date YYYY-MM-DD")
+        date = a[i + 1]
+        del a[i:i + 2]
     if "--osv" in a:  # public vulnerability records (before_install.py osv); a file that cannot be read records none
         i = a.index("--osv")
         try:
@@ -667,8 +759,13 @@ if __name__ == "__main__":
         except (TL.BadState, FileNotFoundError):
             tools = None
         del a[i:i + 2]
-    if "--date" in a:
-        i = a.index("--date"); date = a[i + 1]; del a[i:i + 2]
+    trials_file = None
+    if "--trials-file" in a:
+        i = a.index("--trials-file")
+        if run_trials or i + 1 == len(a):
+            raise SystemExit("Choose --trials or --trials-file PATH. / 请选择 --trials 或 --trials-file 路径。")
+        trials_file = a[i + 1]
+        del a[i:i + 2]
     now = None
     if "--score-at" in a:
         i = a.index("--score-at")
@@ -678,8 +775,10 @@ if __name__ == "__main__":
     reg = json.load(open(regp, encoding="utf-8"))
     reg = reg if isinstance(reg, list) else reg.get("servers", reg)
     sig = json.load(open(sigp, encoding="utf-8"))
-    if not date:
-        now = now or datetime.now(timezone.utc)
-        date = now.date().isoformat()
-    osv = osv_of_day(osv, date)
-    print(json.dumps(update(hdir, reg, sig, date, now=now, osv=osv, tools=tools)))
+    if not run_trials:
+        if not date:
+            now = now or datetime.now(timezone.utc)
+            date = now.date().isoformat()
+        osv = osv_of_day(osv, date)
+    print(json.dumps(update(hdir, reg, sig, date, now=now, osv=osv, tools=tools,
+                            run_trials=run_trials, trials_file=trials_file)))

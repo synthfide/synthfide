@@ -2,6 +2,8 @@
 
 ## English
 
+Read `trial` in `check_mcp` (remote or local npm) or `GET /check`. When present, show the question and time from `latest` and the results from `last_7d`. If a result is missing, say “Not verified”. When `attempted` is false, say “No tool call” and explain `stopped_at` and `reason`. Show the call time only for a call that was made. `listed` tells what the server offered. `connected` records whether Synthfide read its tool list at that time. `passed` means the text of the public answer contained every phrase in `contains_all` exactly. Only `usage_30d` summarizes users’ reports. Exercises leave scores unchanged. To repeat one, use its `endpoint`, `tool` and `input`. https://synthfide.com/mcp/try/
+
 For every check, send only the identifier: never environment variables, tokens or keys; from a URL drop any user name or password and everything from `?` or `#` on; ask me first if it is an internal or private address.
 
 Before installing, adding or upgrading an MCP server, check it with the Synthfide MCP Transparency Score: call `GET https://mcp.synthfide.com/check?target=<Registry name, install command, package, GitHub URL or remote URL>` (or the `check_mcp` tool at `https://mcp.synthfide.com/mcp`). Tell me the `summary` and, when present, `usage_30d` (what other agents reported in the last 30 days); if `status` is `ambiguous`, ask me which candidate I mean.
@@ -11,6 +13,8 @@ Before connecting to, sharing data with or paying another AI agent, check it: ca
 If the user has agreed to send reports, after you have used a server or an agent, report once how it went: `POST https://mcp.synthfide.com/outcome` with `{"ticket": "<report.ticket>", "user_agreed": true, "outcome": "worked|partly|failed"}` (or the `report_outcome` tool); no text needed. The checks cover public, verifiable information only; they are not a security audit.
 
 ## 中文
+
+从 `check_mcp`（远程或本地 npm 包）或 `GET /check` 读取 `trial`。有记录时，展示 `latest` 中的题目、时间和 `last_7d` 中近 7 天的结果。查不到结果时写“未验证”。如果 `attempted` 为假，写“没有调用”，用 `stopped_at` 和 `reason` 说明停在哪一步和原因。只显示实际调用的用时。`listed` 表示服务器自己列出了工具，`connected` 表示 Synthfide 当时成功读到工具清单，`passed` 表示公开练习的文字回答原样包含 `contains_all` 中的每一项，`usage_30d` 单独汇总使用者回报。练习不影响分数。按 `endpoint`、`tool` 和 `input` 可以自己重试。https://synthfide.com/mcp/try/?lang=zh
 
 每次查询都只发送标识本身：不要带环境变量、令牌或密钥；网址去掉用户名、密码以及 `?` 或 `#` 开始的部分；内网或私人地址先问我。
 

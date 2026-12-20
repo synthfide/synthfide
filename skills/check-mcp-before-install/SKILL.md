@@ -20,6 +20,7 @@ Every call is free and needs no key. Send only the identifier: leave out environ
    - `not_found`: say this lookup found no match for what you have (`summary` says what was searched); that does not prove the server is absent, and says nothing either way about safety. Try the exact Registry name, package or repository if you can find it.
 4. Always add `note`: the score measures public, verifiable project information. It is not a security audit, so still review what the server can access before installing.
 5. If `usage_30d` is present, add what other agents reported in the last 30 days (independent networks, worked / partly / failed).
+6. Read `trial` in `check_mcp` (remote or local npm) or `GET /check`. When present, show the question and time from `latest` and the results from `last_7d`. If a result is missing, say “Not verified”. When `attempted` is false, say “No tool call” and explain `stopped_at` and `reason`. Show the call time only for a call that was made. `listed` tells what the server offered. `connected` records whether Synthfide read its tool list at that time. `passed` means the text of the public answer contained every phrase in `contains_all` exactly. Only `usage_30d` summarizes users’ reports. Exercises leave scores unchanged. To repeat one, use its `endpoint`, `tool` and `input`. https://synthfide.com/mcp/try/
 
 ## Before connecting to, sharing data with or paying another agent
 
@@ -36,6 +37,8 @@ If the user has agreed to send reports, report once how it went: `POST https://m
 If you can add MCP servers, the same checks are the `check_mcp` and `check_agent` tools at `https://mcp.synthfide.com/mcp` (Streamable HTTP, no key), or locally with `npx -y synthfide-mcp`. Every plain HTTP call is described at `https://mcp.synthfide.com/openapi.json`.
 
 ## 中文
+
+从 `check_mcp`（远程或本地 npm 包）或 `GET /check` 读取 `trial`。有记录时，展示 `latest` 中的题目、时间和 `last_7d` 中近 7 天的结果。查不到结果时写“未验证”。如果 `attempted` 为假，写“没有调用”，用 `stopped_at` 和 `reason` 说明停在哪一步和原因。只显示实际调用的用时。`listed` 表示服务器自己列出了工具，`connected` 表示 Synthfide 当时成功读到工具清单，`passed` 表示公开练习的文字回答原样包含 `contains_all` 中的每一项，`usage_30d` 单独汇总使用者回报。练习不影响分数。按 `endpoint`、`tool` 和 `input` 可以自己重试。https://synthfide.com/mcp/try/?lang=zh
 
 三个时刻使用：安装、添加或升级 MCP 服务器之前；和另一个 AI 智能体连接、给它数据或把事情交给它之前；给智能体付款之前。用户问某个服务器或智能体靠不靠谱时也用。每次调用都免费、不需要密钥。只发送标识本身，不要带环境变量、令牌和密钥；网址要去掉其中的用户名、密码，以及 `?` 或 `#` 开始的部分；如果是内网地址、公司内部名称或私人文件路径，先问用户再发送；加 `&lang=zh` 得到中文结果。
 

@@ -247,6 +247,19 @@ class _Whole(http.client.HTTPResponse):
                 return
 
 
+class NonPublicAddress(OSError):
+    """The destination check stopped the request before opening a socket."""
+
+
+class RequestError(OSError):
+    """Whether the complete HTTP request was written before the exchange failed."""
+
+    def __init__(self, error, *, sent):
+        super().__init__(str(error))
+        self.error = error
+        self.sent = sent
+
+
 class _Conn(_Cut, http.client.HTTPSConnection):
     """scan.py's rule (resolve once, refuse any non-public address, connect to exactly the address checked; TLS still
     verifies the host name). The TLS socket is in place before its handshake starts, so kill() reaches every step."""
@@ -259,13 +272,16 @@ class _Conn(_Cut, http.client.HTTPSConnection):
     def connect(self):
         infos = _resolve(self.host, self.port or 443, (self.deadline or time.time() + TIMEOUT) - time.time())
         if not infos or not all(self.allowed(i[4][0]) for i in infos):
-            raise OSError("refused non-public address")
+            raise NonPublicAddress("refused non-public address")
         fam, _, _, _, addr = infos[0]
         raw = self.track(_socket.socket(fam, _socket.SOCK_STREAM))
         raw.settimeout(TIMEOUT)
         raw.connect(addr)
         self.sock = self.track(self._context.wrap_socket(raw, server_hostname=self.host, do_handshake_on_connect=False))
         self.sock.do_handshake()
+        # DNS and TLS can consume the remaining time before the timer thread runs.
+        if self.deadline is not None and time.time() >= self.deadline:
+            raise TimeoutError
 
 
 def _connect(host):
@@ -319,9 +335,10 @@ def _same_id(got, want):
     return type(got) is int and type(want) is int and got == want
 
 
-def post(url, headers, body, method="POST", deadline=None, connect=_connect):
+def post(url, headers, body, method="POST", deadline=None, connect=_connect, *, raise_errors=False):
     """One request, no redirects (a 3xx is just an answer), public address only. A timer shuts the socket at `deadline`
-    (EXCHANGE_S at most), whatever the request is waiting for. Answer, or None when no whole answer came in time."""
+    (EXCHANGE_S at most), whatever the request is waiting for. Answer, or None when no whole answer came in time.
+    With raise_errors, report the send phase even for timer cuts and incomplete responses."""
     h = dict(headers, **{"User-Agent": UA})
     if method == "POST":
         h.setdefault("Content-Type", "application/json")
@@ -334,13 +351,22 @@ def post(url, headers, body, method="POST", deadline=None, connect=_connect):
             pass
     deadline = min(deadline or float("inf"), time.time() + EXCHANGE_S)
     p = urllib.parse.urlsplit(url)
-    conn = connect(p.hostname)
+    sent = False
+    try:
+        conn = connect(p.hostname)
+    except OSError as exc:
+        if raise_errors:
+            raise RequestError(exc, sent=False) from exc
+        raise
     conn.deadline = deadline
     timer = threading.Timer(max(0.0, deadline - time.time()), conn.kill)
     timer.daemon = True
     timer.start()
     try:
+        if time.time() >= deadline:
+            raise TimeoutError
         conn.request(method, p.path or "/", body=body if method == "POST" else None, headers=h)
+        sent = True
         r = conn.getresponse()
         hd = dict(r.getheaders())
         if r.status in (401, 403, 429):  # the status says it all: the body is not read, so it cannot hide the status
@@ -349,7 +375,10 @@ def post(url, headers, body, method="POST", deadline=None, connect=_connect):
             msg = sse(_chunks(r, deadline), want)
             return Answer(r.status, hd, json.dumps(msg).encode() if msg is not None else None)
         return Answer(r.status, hd, b"".join(_chunks(r, deadline)))
-    except Exception:
+    except Exception as exc:
+        if raise_errors:
+            error = TimeoutError() if time.time() >= deadline else exc
+            raise RequestError(error, sent=sent) from exc
         return None
     finally:
         timer.cancel()
@@ -559,6 +588,10 @@ def _read(url, send, clock=now_ts, end=None):
     raise Stop("unreadable")
 
 
+def valid_session_id(sid):
+    return isinstance(sid, str) and bool(re.fullmatch(r"[\x21-\x7e]{1,256}", sid))
+
+
 class _Expired(Exception):
     pass
 
@@ -573,7 +606,7 @@ def _legacy(url, send, version, clock=now_ts, end=None, again=True):
     if not isinstance(res, dict):
         raise Stop("unreadable")
     sid = a.headers.get("mcp-session-id")
-    if sid is not None and not re.fullmatch(r"[\x21-\x7e]{1,256}", sid):
+    if sid is not None and not valid_session_id(sid):
         raise Stop("unreadable")  # not a session id we could send back
     pv = res.get("protocolVersion")
     h = {"MCP-Protocol-Version": pv if isinstance(pv, str) and pv in AGREED else version, **({"Mcp-Session-Id": sid} if sid else {})}

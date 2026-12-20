@@ -19,8 +19,9 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "test": "tsc -p tsconfig.json && vitest run",
+    "build": "node scripts/trial-catalog.mjs && tsc -p tsconfig.json",
+    "discovery": "npm run build && node scripts/discovery.mjs",
+    "test": "npm run build && vitest run",
     "start": "node dist/index.js",
     "bench": "npm run build && node scripts/bench.mjs",
     "check-data": "npm run build && node scripts/check-data.mjs",

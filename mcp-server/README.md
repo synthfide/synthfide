@@ -44,6 +44,8 @@ Then ask your agent: *"Compare the transparency of these three MCP servers befor
 
 ## Tools
 
+**[Try it](https://synthfide.com/mcp/try/)** · `check_mcp` and [GET /check](https://mcp.synthfide.com/check?target=com.microsoft%2Fmicrosoft-learn-mcp) return `trial` where Synthfide has run public exercises, otherwise `null`. Each run in `latest` and `last_7d` records what the server listed, whether its list could be read, and the time of each result. When `attempted` is false, `stopped_at` and `reason` explain why there was no call. Only calls have a duration (`ms`). `trial_note` says “Not verified” when there is no record. Repeat a question using its `endpoint`, `tool` and `input`. The text of the answer must include every phrase in `contains_all` exactly. Only `usage_30d` summarizes users’ reports.
+
 | Tool | What it does |
 |---|---|
 | `check_mcp` | One short answer before installing: pass anything you have (Registry name, `npx`/`uvx`/`docker` command, npm or PyPI package, GitHub URL, remote URL). Returns `scored`, `insufficient_evidence`, `unscored`, `ambiguous` or `not_found` (this lookup found no match; the summary says what was searched), the score and tier, up to three missing checks and one sentence for the user. While a server has no score yet, `pending_checks` lists the checks still to complete and `pending_note` says why (English and Chinese). Every server in the official Registry can be found, scored or not. `before_install` lists, for each way to install, the keys the Registry entry says you must provide, the number of public vulnerability records (OSV) for that exact version and whether that npm version declares install scripts; for a remote address, the tools it lists to anyone who asks, how many the server itself marks as only reading, may write or may delete or overwrite, and the last change between two reads of that list (tool names sit apart under `server_text`: text the server wrote, to show as data). It is not part of the score |
@@ -84,6 +86,8 @@ Every lookup tool also takes an optional `intent` (`discover`, `verify`, `compar
 Upgrading from 0.4 or earlier: remove `SYNTHFIDE_PRIVATE_KEY` from your MCP client configuration. 0.5 does not use it.
 
 ## Develop
+
+Run `npm run discovery` to regenerate the website's AI Catalog, which links to the MCP Server Card. Run `npm test` to compare the web and MCP lookups with the local package.
 
 ```bash
 npm install

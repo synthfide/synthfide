@@ -1376,7 +1376,7 @@ class Exchange(unittest.TestCase):
         self.addCleanup(stop.set)
         return srv.getsockname()[1]
 
-    def ask(self, port, wait=1.5):
+    def ask(self, port, wait=1.5, *, raise_errors=False):
         import ssl
 
         class Local(TL._Conn):
@@ -1385,8 +1385,17 @@ class Exchange(unittest.TestCase):
         ctx = ssl.create_default_context(cafile=self.cert)
         t = time.time()
         got = TL.post("https://127.0.0.1/mcp", {}, b"{}", deadline=time.time() + wait,
+                      raise_errors=raise_errors,
                       connect=lambda host: Local("127.0.0.1", port, timeout=15, context=ctx))
         return got, time.time() - t
+
+    def test_deadline_during_tls_and_after_sending(self):
+        for tls in (False, True):
+            with self.subTest(tls=tls):
+                with self.assertRaises(TL.RequestError) as caught:
+                    self.ask(self.serve(tls=tls, slow=b"HTTP/1.1 200 OK"), wait=1, raise_errors=True)
+                self.assertIsInstance(caught.exception.error, TimeoutError)
+                self.assertEqual(caught.exception.sent, tls)
 
     def test_every_step_ends_at_the_deadline(self):
         for kw in ({"tls": False},  # the handshake

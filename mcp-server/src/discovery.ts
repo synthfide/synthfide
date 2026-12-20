@@ -4,6 +4,8 @@
 import { INTENTS } from "./feedback.js";
 import { CONSENT_FIELD, DECISIONS, DECISION_FIELD, DECISION_HINT, EXPERIENCE_HINT, INSTEAD_OF, OUTCOMES, PROBLEMS, REPORT_RULES, STAGES, USED_WITH } from "./outcome.js";
 import { SERVER_VERSION } from "./tools.js";
+import { z } from "zod";
+import { trial } from "./trial.js";
 
 export const SERVER_NAME = "io.github.synthfide/synthfide-mcp";
 export const DESCRIPTION = "Check an MCP server before installing it, or an AI agent before working with it. Free, no sign-up.";
@@ -25,7 +27,9 @@ export function serverCard(origin: string) {
 }
 
 export function aiCatalog(origin: string) {
-  return { specVersion: "1.0", entries: [{ identifier: CATALOG_ID, type: "application/mcp-server-card+json", url: `${origin}/mcp/server-card` }] };
+  return { specVersion: "1.0", entries: [
+    { identifier: CATALOG_ID, type: "application/mcp-server-card+json", url: `${origin}/mcp/server-card` },
+  ] };
 }
 
 type T = [string, string];
@@ -34,8 +38,8 @@ const q = (name: string, d: T, required = false, schema: Record<string, unknown>
 const lang = q("lang", ["Language of the sentences in the answer.", "回答里句子的语言。"], false, { type: "string", enum: ["en", "zh"] });
 const intent = q("intent", ["Why you are calling (optional); only the reason is counted, never the query.", "调用原因（可选）；只统计原因，不保存查询内容。"],
   false, { type: "string", enum: [...INTENTS] });
-const answers = (d: T, ok = "200") => ({
-  [ok]: { description: both(...d), content: { "application/json": { schema: { type: "object" } } } },
+const answers = (d: T, ok = "200", schema: Record<string, unknown> = { type: "object" }) => ({
+  [ok]: { description: both(...d), content: { "application/json": { schema } } },
   "400": { description: both("The request is missing something; the answer says what.", "请求缺少内容；回答里会说明缺什么。") },
   "429": { description: both("Too many requests from one address. Wait for Retry-After seconds and send the same request again.", "同一地址请求太多。等 Retry-After 秒后再发同样的请求。") },
 });
@@ -53,7 +57,8 @@ export function openapi(origin: string) {
     paths: {
       "/check": { get: { operationId: "checkMcpServer", summary: both("Check an MCP server before installing or connecting it", "安装或连接 MCP 服务器之前查一下"),
         parameters: [q("target", ["Whatever you have: Registry name, install command, npm or PyPI package, GitHub URL or remote URL.", "手里有什么就填什么：Registry 名称、安装命令、npm 或 PyPI 包名、GitHub 地址或远程地址。"], true), intent, lang],
-        responses: answers(["status, score, tier, what is missing, and verdict: one plain sentence to pass on to the user as it is", "状态、分数、等级、缺少的项目，以及 verdict：一句可以原样转告用户的大白话结论"]) } },
+        responses: answers(["status, score, tier, what is missing, and verdict: one plain sentence to pass on to the user as it is", "状态、分数、等级、缺少的项目，以及 verdict：一句可以原样转告用户的大白话结论"],
+          "200", { type: "object", required: ["trial"], properties: { trial: z.toJSONSchema(trial), trial_note: { type: "string" } } }) } },
       "/agent": { get: { operationId: "checkAgent", summary: both("Check an AI agent before connecting to it, sharing data with it or paying it", "和 AI 智能体连接、给它数据或付款之前查一下"),
         parameters: [q("agent", ["Its website, its Agent Card URL, or a synthfide: lookup code.", "它的网站、名片地址，或 synthfide: 查询码。"], true),
           q("action", ["What you are about to do.", "你接下来要做什么。"], false, { type: "string", enum: ["connect", "share_data", "pay"] }),

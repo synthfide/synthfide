@@ -4,6 +4,7 @@
 import { echoOf, parseTarget, shard, trimWs, words } from "./lookup.js";
 
 import type { AgentProfile } from "./agents.js";
+import type { Trial } from "./trial.js";
 
 export const DEFAULT_BASE = "https://synthfide.com/mcp";
 /** The remote endpoint's lookup files (static assets of mcp.synthfide.com). */
@@ -32,6 +33,7 @@ export interface Report {
   checked_at?: string | null; rules?: string;
   /** Usage reports of the last 30 days, once enough independent networks have reported (mcp-score/outcomes.py); null until then. */
   usage_30d?: Record<string, unknown> | null;
+  trial?: Trial;
   /** For each way to install: keys the Registry entry says you must provide, the OSV record count for the exact version
    * and npm install-script declarations (mcp-score/before_install.py), and for a remote address the tools it lists with
    * the server's own marks and the last change between two reads (mcp-score/tool_list.py). Never part of the score. */
