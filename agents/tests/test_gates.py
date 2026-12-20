@@ -651,16 +651,7 @@ class SiteCopy(unittest.TestCase):
             json.dump({"h": signals(v1_card()), "o": other()}, open(os.path.join(d, "s.json"), "w"))
             B.main(os.path.join(d, "s.json"), os.path.join(d, "out"))
             self.assertEqual(site_check.check(os.path.join(d, "out")), [])
-            from pathlib import Path
-            for path in Path(d, "out", "agents", "a").rglob("index.html"):
-                html = path.read_text(encoding="utf-8")
-                self.assertIn(B.MB.nav_links("../" * (len(path.relative_to(Path(d, "out")).parts) - 1), B.T), html)
-                self.assertNotIn('role="search"', html)
-            with open(os.path.join(d, "out", "agents/api/suggest.json"), encoding="utf-8") as f:
-                rows = json.load(f)["agents"]
-            self.assertEqual({a[0] for a in rows}, {"agent.example.com", "o.example.org"})
-            self.assertTrue(all(len(a) == 2 for a in rows))
-            for f in ("agents/api/suggest.json", "agents/api/o.example.org.json", "agents/a/agent.example.com/index.html", "agents/index.html", "agents/api/index.json"):
+            for f in ("agents/api/o.example.org.json", "agents/a/agent.example.com/index.html", "agents/index.html", "agents/api/index.json"):
                 p = os.path.join(d, "out", f)
                 raw = open(p, "rb").read()
                 os.remove(p)
@@ -679,6 +670,20 @@ class SiteCopy(unittest.TestCase):
             self.assertNotEqual(site_check.check(os.path.join(d, "out")), [])
             open(p, "wb").write(raw)
             self.assertEqual(site_check.check(os.path.join(d, "out")), [])
+            with open(os.path.join(d, "out", "agents/api/suggest.json"), encoding="utf-8") as f:
+                rows = json.load(f)["agents"]
+            self.assertEqual({a[0] for a in rows}, {"agent.example.com", "o.example.org"})
+            self.assertTrue(all(len(a) == 2 for a in rows))
+            p = os.path.join(d, "out", "agents/api/suggest.json")
+            raw = open(p, "rb").read()
+            os.remove(p)
+            self.assertNotEqual(site_check.check(os.path.join(d, "out")), [], "suggest.json")
+            open(p, "wb").write(raw)
+            from pathlib import Path
+            for path in Path(d, "out", "agents", "a").rglob("index.html"):
+                html = path.read_text(encoding="utf-8")
+                self.assertIn(B.MB.nav_links("../" * (len(path.relative_to(Path(d, "out")).parts) - 1), B.T), html)
+                self.assertNotIn('role="search"', html)
         finally:
             shutil.rmtree(d)
         wf = open(os.path.join(HERE, "..", "..", ".github", "workflows", "mcp-score.yml"), encoding="utf-8").read()
