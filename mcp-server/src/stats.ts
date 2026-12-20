@@ -268,14 +268,18 @@ function change(w: Week | undefined, p: Week | undefined, T: Translate, brief = 
   if (!w || w.live || a === undefined || !p || p.live || b === undefined || w.full || w.paused || p.full || p.paused)
     return brief ? T("There are not two complete weeks to compare.", "两周记录不全，暂时不能比较。") : "—";
 
-  if (brief) {
-    const n = num(Math.abs(a - b));
-    return a === b ? T("That matches the week before.", "和前一周持平。")
-      : a > b ? T(`That is ${n} more than the week before.`, `比前一周多 ${n} 组。`)
-      : T(`That is ${n} fewer than the week before.`, `比前一周少 ${n} 组。`);
-  }
-  if (b === 0) return a > 0 ? T("Up from zero", "从零开始增长") : "0%";
-  return `${a >= b ? "+" : ""}${Math.round(((a - b) / b) * 100)}%`;
+  if (a === b) return brief ? T("That matches the week before (0% change).", "和前一周持平（0%）。") : "0%";
+
+  const up = a > b, diff = Math.abs(a - b);
+  const pct = b === 0 ? null : Math.round(diff * 100 / b);
+  const rate = pct === null ? T(brief ? "up from zero" : "Up from zero", "从零开始增长")
+    : pct === 0 ? (up ? T("up less than 1%", "增长不足 1%") : T("down less than 1%", "下降不足 1%"))
+    : `${up ? "+" : "-"}${pct}%`;
+  if (!brief) return rate;
+
+  const n = num(diff);
+  return up ? T(`That is ${n} more than the week before (${rate}).`, `比前一周多 ${n} 组（${rate}）。`)
+    : T(`That is ${n} fewer than the week before (${rate}).`, `比前一周少 ${n} 组（${rate}）。`);
 }
 
 /** Compare consecutive finished calendar weeks. Daily counts cannot establish weekly unique users. */
@@ -352,8 +356,8 @@ export function channelSection(c: Channels | undefined, T: Translate): string {
       T("Change from previous week", "比前一周增减"),
     ], main, T("No weekly totals yet", "暂无每周总数"))
     + explanation(T(
-      "Change is the difference divided by the previous week’s count. A plus means growth. A dash means the week is still in progress or the two weeks cannot be compared reliably.",
-      "增减比例用两周相差的组数除以前一周的组数。加号表示增长，减号表示减少。“—”表示本周还没结束，或两周记录不全，暂时不能比较。"))
+      "We divide the change in groups by the previous week’s count and round to the nearest whole percent. A plus means growth and a minus means a drop. Only equal counts show 0%. A dash means the week is still in progress or the records are incomplete.",
+      "用两周相差的组数除以前一周的组数，再把百分比四舍五入到整数。加号表示增长，减号表示下降。只有两周组数相同才显示 0%。“—”表示本周还没结束，或两周记录不全，暂时不能比较。"))
     + `<h3>${T("Which sources brought people in?", "哪些渠道带来了使用者？")}</h3>`
     + explanation(T(
       "The source and setup method come from the link used to get started. A larger count means more groups checked through that route. One group can appear under several routes, so these numbers cannot be added together.",
@@ -425,7 +429,7 @@ function decisionSection(choices: Decisions | undefined, T: Translate): string {
       "这里只统计使用者主动反馈的决定。每种决定中，同一组只算一次。同一组在不同时候可能做过不同选择。要结合具体情况判断哪种选择更好。"))
     + `<div class="g">
 ${tile(T("Abandoned or switched after checking", "查后放弃或换用的比例"), share,
-    base + T(" A higher share means more groups reported stopping or switching.", "比例越高，说明反馈放弃或换用的组占比越大。"))}
+    base + T(" A higher percentage means a larger share of these groups stopped or switched.", "比例越高，说明反馈放弃或换用的组占比越大。"))}
 ${tile(T("Installed or kept using it", "继续安装或使用"), num(choices.installed),
     T("Groups that said they installed or used the tool. More means more groups went ahead.",
       "反馈继续安装或使用原工具的组数。越多，说明继续使用的组越多。"))}
@@ -539,9 +543,9 @@ export function render(d: Board, zh: boolean, trial?: Experience, choices?: Deci
   ].join("");
 
   const returnNote = back
-    ? T(`Of the groups that used Synthfide on ${back.day}, this is the share that came back in the following 7 days. Higher means more came back.`,
+    ? T(`This shows what percentage of groups that used Synthfide on ${back.day} came back in the next 7 days. A higher percentage means a larger share of those groups returned.`,
         `${back.day} 使用过的组中，之后 7 天又来使用的比例。越高，说明回来使用的组占比越大。`)
-    : T("We need a full 7 days after a day of use to calculate this share. A higher share means more people come back.",
+    : T("We need 7 full days after a day of use to calculate this percentage. A higher percentage means a larger share of that day’s groups returned.",
         "要等使用当天之后的 7 天全部结束，才能计算回访比例。比例越高，回来的使用者占比越大。");
 
   const activityHead = `<h2>${T("How many groups used it, and did they come back?", "有多少组在用，用完还会回来吗？")}</h2>`;
@@ -666,8 +670,8 @@ ${explanation(T(
     "A group is recognised using a temporary code that cannot be turned back into the original address. We do not save the address or the text of a query.",
     "系统用临时编号区分使用者，无法从编号还原上网地址。不保存上网地址或查询内容。"))}
 ${explanation(T(
-    "Every hour we try to clear temporary records older than 8 calendar days. Recovery copies may retain them for up to 7 more days. Once the return rate is calculated, only the total number of groups and the number that returned are kept for that day.",
-    "每小时尝试清理超过 8 个自然日的临时记录。恢复用的备份最多再保留 7 天。算完回访比例后，当天只留下使用组数和回访组数。"))}
+    "For the daily return rate, we save only the number of groups that used Synthfide that day and the number that came back within 7 days. Every hour we try to clear temporary codes older than 8 calendar days. Recovery copies may retain them for up to 7 more days.",
+    "回访结果只保存当天使用的组数和随后 7 天内回访的组数。每小时尝试清理超过 8 个自然日的临时编号。恢复用的备份最多再保留 7 天。"))}
 ${explanation(T(
     "Usage totals exclude browser visits, automatic website checks and checks identified as our own. A use that could not be recorded is missing from the totals. Counts are lower bounds and percentages use recorded data.",
     "使用总次数不包含浏览器访问、网站自动巡查和标明来自本站的检查。没有成功记录的使用不会计入，所以实际次数可能更多，比例按已记录的数据计算。"))}

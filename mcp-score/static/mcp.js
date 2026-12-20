@@ -27,7 +27,39 @@
     if(kept==="badge"||kept==="share"||kept==="unknown"||kept==="direct")return kept; // the first page of the visit decides
     var v=q==null?"direct":ok.indexOf(q)>=0?q:"unknown";try{sessionStorage.setItem("sf-from",v)}catch(e){}return v})();
   window.SF_via=function(t){return String(t).replace(/(https:\/\/mcp\.synthfide\.com\/mcp\?via=)direct(?=&m=(?:package|prompt)\b)/g,"$1"+FROM)};
-  function copy(text,btn){text=window.SF_via(text);var done=function(){var s=btn.dataset.copyLabel||(btn.dataset.copyLabel=btn.innerHTML);btn.textContent=lang()==="zh-CN"?"已复制":"Copied";setTimeout(function(){btn.innerHTML=s},1500)};var fallback=function(){var t=document.createElement("textarea");t.value=text;document.body.appendChild(t);t.select();var ok=false;try{ok=document.execCommand("copy")}catch(e){}t.remove();if(ok)done()};if(navigator.clipboard){navigator.clipboard.writeText(text).then(done,fallback)}else fallback()}
+  var copies=new WeakMap();
+  function copy(text,btn){
+    text=window.SF_via(text);
+    var prev=copies.get(btn),job={};
+    if(prev&&prev.manual)prev.manual.remove();
+    if(prev&&prev.timer){clearTimeout(prev.timer);btn.innerHTML=btn.dataset.copyLabel}
+    copies.set(btn,job);
+    function done(){
+      if(copies.get(btn)!==job)return;
+      var s=btn.dataset.copyLabel||(btn.dataset.copyLabel=btn.innerHTML);
+      btn.textContent=lang()==="zh-CN"?"已复制":"Copied";
+      job.timer=setTimeout(function(){btn.innerHTML=s;copies.delete(btn)},1500)
+    }
+    function fallback(){
+      if(copies.get(btn)!==job||btn.isConnected===false)return;
+      var t=document.createElement("textarea"),ok=false;
+      t.value=text;t.readOnly=true;
+      document.body.appendChild(t);
+      try{t.select();ok=document.execCommand("copy")}catch(e){}
+      t.remove();
+      if(ok)return done();
+      var label=document.createElement("label");
+      label.textContent=lang()==="zh-CN"?"请手动复制这段文字":"Copy this text manually";
+      label.appendChild(t);
+      (btn.closest(".bar")||btn).after(label);
+      job.manual=label;
+      t.focus();t.select()
+    }
+    try{
+      if(navigator.clipboard)return navigator.clipboard.writeText(text).then(done,fallback)
+    }catch(e){}
+    fallback()
+  }
   document.querySelectorAll("[data-copy]").forEach(function(b){b.addEventListener("click",function(){copy(document.getElementById(b.getAttribute("data-copy")).textContent,b)})});
   document.querySelectorAll("[data-copy-lang]").forEach(function(b){b.addEventListener("click",function(){var id=b.getAttribute("data-copy-lang")+"-"+lang(),steps=document.getElementById(id+"-steps");
     copy(document.getElementById(id).textContent+(steps?"\n\n"+steps.textContent:""),b)})});

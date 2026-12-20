@@ -659,7 +659,21 @@ describe("private page", () => {
     expect(show(3, 7)).toContain("比前一周少 4 组");
     expect(show(3, 7, false)).toContain("4 fewer than the week before");
     expect(show(5, 5)).toContain("和前一周持平");
-    expect(show(5, 5, false)).toContain("That matches the week before.");
+    expect(show(5, 5, false)).toContain("That matches the week before (0% change).");
+    for (const [n, zh, en] of [
+      [999, "下降不足 1%", "down less than 1%"],
+      [1000, "0%", "0%"],
+      [1001, "增长不足 1%", "up less than 1%"],
+      [995, "-1%", "-1%"],
+      [1005, "+1%", "+1%"],
+    ] as const) {
+      for (const chinese of [true, false]) {
+        const html = show(n, 1000, chinese);
+        const rate = chinese ? zh : en;
+        expect(html.split("</p>")[0]).toContain(chinese ? `（${rate}）` : `(${rate}`);
+        expect(html).toContain(`<td>${rate}</td>`);
+      }
+    }
     expect(show(0, 0)).toContain("和前一周持平");
     expect(show(0, 0)).toContain("<td>0%</td>");
     expect(show(4, 0)).toContain("比前一周多 4 组");
@@ -725,13 +739,29 @@ describe("private page", () => {
     for (const word of ["IPv4", "IPv6", "哈希", "/24", "check_mcp", "check_agent", "UTC", "MCP", "npm", "网络数", "调用方", "客户端"]) expect(t).not.toContain(word);
     expect(t).not.toContain("至少 90%");
     const en = render(b, false);
-    for (const s of ["Uses yesterday", "at least 120", "Cannot tell", "try to clear temporary records older than 8 calendar days", "497 remain"]) expect(en).toContain(s);
+    for (const s of ["Uses yesterday", "at least 120", "Cannot tell", "try to clear temporary codes older than 8 calendar days", "497 remain"]) expect(en).toContain(s);
+    expect(t).toContain("回访结果只保存当天使用的组数和随后 7 天内回访的组数");
+    expect(t).toContain("超过 8 个自然日的临时编号");
+    expect(en).toContain("For the daily return rate, we save only the number of groups");
+    expect(en).toContain("and the number that came back within 7 days");
     for (const s of [t, en]) {
       const visible = s.replace(/<[^>]*>/g, " ");
       expect(visible).not.toMatch(/\b(?:check_mcp|check_agent|networks?|hash(?:es)?|UTC|kid|via|ticket|ROWS|MCP|npm)\b/i);
       expect(visible).not.toMatch(/NaN|Infinity|undefined/);
     }
     expect(en).not.toContain("昨天");
+  });
+  it("describes decisions and returns as shares of groups with and without return data", () => {
+    const choices = { installed: 1, abandoned: 1, switched: 0, checking: 0, sources: 2, abandoned_or_switched: 1 };
+    for (const ready of [true, false]) {
+      const b = page(ready ? [{ day: "2026-12-11", networks: 10, returning: 3 }] : []);
+      const en = render(b, false, undefined, choices);
+      const zh = render(b, true, undefined, choices);
+      expect(en).toContain("a larger share of these groups stopped or switched");
+      expect(en).toContain(ready ? "a larger share of those groups returned" : "a larger share of that day’s groups returned");
+      expect(zh).toContain("反馈放弃或换用的组占比越大");
+      expect(zh).toContain(ready ? "回来使用的组占比越大" : "回来的使用者占比越大");
+    }
   });
   it("shows names from the data as text, never as markup", () => {
     const t = render(page([{ day: "2026-12-18", uses: 1, agents: { "<img src=x onerror=alert(1)>": 1 }, by_kind: { "<b>x</b>": 1 } }]), true);

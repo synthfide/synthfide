@@ -36,8 +36,44 @@ async function render(overrides={}){
   new Function("document","window","fetch","navigator","setTimeout",js.slice(0,js.indexOf("// Claim:")))(doc,win,fetch,nav,()=>{});
   await new Promise(resolve=>setImmediate(resolve));
   assert.ok(side.innerHTML);
-  return {html,side,buttons,copied,images}
+  return {html,side,buttons,copied,images,doc,nav,win}
 }
+
+test("failed copies leave the full text selected for manual copying",async()=>{
+  const {html,doc,nav,win}=await render();
+  const btn={dataset:{},innerHTML:"Copy",closest(){return null},after(node){this.nextElementSibling=node}};
+  let temp,focused,selected,attempts=0;
+  doc.body={appendChild(node){temp=node}};
+  doc.createElement=tag=>({
+    tag,appendChild(child){this.child=child},
+    focus(){focused=this},select(){selected=this},
+    remove(){if(temp===this)temp=null;if(btn.nextElementSibling===this)btn.nextElementSibling=null}
+  });
+  nav.clipboard.writeText=async()=>{throw Error("denied")};
+  for(const [lang,hint] of [["en","Copy this text manually"],["zh-CN","请手动复制这段文字"]]){
+    html.lang=lang;
+    doc.execCommand=()=>{attempts++;if(lang==="zh-CN")throw Error("denied");return false};
+    const value=lang+"\n<example> & "+share;
+    await win.SF_copy(value,btn);
+    const label=btn.nextElementSibling;
+    assert.ok(label);
+    assert.equal(label.tag,"label");
+    assert.equal(label.textContent,hint);
+    assert.equal(label.child.tag,"textarea");
+    assert.equal(label.child.value,value);
+    assert.equal(label.child.readOnly,true);
+    assert.equal(focused,label.child);
+    assert.equal(selected,label.child);
+    assert.equal(temp,null);
+    assert.notEqual(btn.textContent,lang==="en"?"Copied":"已复制");
+  }
+  assert.equal(attempts,2);
+  doc.execCommand=()=>true;
+  await win.SF_copy(share,btn);
+  assert.equal(btn.textContent,"已复制");
+  assert.equal(btn.nextElementSibling,null);
+  assert.equal(temp,null);
+});
 
 test("any visitor can copy a localized README badge and score, including zero",async()=>{
   for(const claim of [false,true]){

@@ -928,7 +928,7 @@ class Regressions(unittest.TestCase):
     def test_copy_button_says_copied_only_after_copying(self):  # the server page said "Copied" even when copying failed
         js = open(os.path.join(os.path.dirname(HERE), "static", "mcp.js"), encoding="utf-8").read()
         self.assertIn("writeText(text).then(done,fallback)", js)
-        self.assertIn("if(ok)done()", js)
+        self.assertIn("if(ok)return done()", js)
         self.assertEqual(js.count("function esc("), 1)  # one escaping helper for the whole page
         self.assertEqual(js.count("function copy("), 1)
 
