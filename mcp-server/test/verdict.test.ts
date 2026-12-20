@@ -13,6 +13,43 @@ const scored = (score: number | null, miss: string[] = [], more: Partial<Report>
 const both = (k: Check) => [verdict(k, "en"), verdict(k, "zh")];
 
 describe("verdict: one plain sentence", () => {
+  it.each(["parameters", "npm", "pypi", "oci", "package", "registry", "remotes", "repository", "owner"])
+  ("dates a change to %s without overriding a stop or a pending result", (field) => {
+    const date = "2026-12-09";
+    const changes = [{ field, date, from: ["old"], to: field === "parameters" ? [] : ["new"] }];
+    for (const [k, level] of [[scored(100, [], { changes }), "look"], [scored(null, [], { changes }), "wait"],
+      [scored(95, [], { changes }, "deleted"), "stop"]] as const) {
+      const [en, zh] = both(k);
+      expect(zh.text).toContain("最近有变化，建议重新确认");
+      expect(en.text).toContain("check again");
+      for (const v of [en, zh]) {
+        expect(v.level).toBe(level);
+        expect(v.text).toContain(date);
+        expect(v.text).not.toMatch(/放心装|Good to install/);
+      }
+    }
+  });
+
+  it("does not treat an unrelated change, a missing owner or an extra install option as a replacement", () => {
+    const changes = [
+      { field: "tools", from: false, to: true }, { field: "owner", from: null, to: "abc" },
+      { field: "remotes", from: ["a"], to: ["a", "b"] }, { field: "npm", from: ["one"], to: null },
+    ].map(e => ({ ...e, date: "2026-12-09" }));
+    expect(both(scored(100, [], { changes }))).toEqual(both(scored(100)));
+  });
+
+  it("keeps the disclosure gap alongside a dated change reminder", () => {
+    const date = "2026-12-09";
+    const changes = [{ field: "owner", date, from: "a", to: "b" }];
+    const [en, zh] = both(scored(94, ["security"], { changes }));
+    expect(en.text).toContain("Public information is missing a security contact.");
+    expect(zh.text).toContain("公开信息缺少安全问题联系方式。");
+    for (const v of [en, zh]) {
+      expect(v.level).toBe("look");
+      expect(v.text).toContain(date);
+    }
+  });
+
   it("reports the gap even at a high score", () => {
     expect(verdict(scored(94, ["security"]), "zh")).toEqual({ level: "go", text: "公开信息缺少安全问题联系方式。" });
     expect(verdict(scored(94, ["security"]), "en")).toEqual({ level: "go", text: "Public information is missing a security contact." });

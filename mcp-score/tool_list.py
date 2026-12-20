@@ -25,7 +25,7 @@ Anything else is no reading. After a request for credentials, a refusal or a pri
 public list is read again.
 
 What leaves this module: counts, dates, the server's own true/false marks, short hashes, the Registry versions, and
-tool names that pass NAME, kept apart under server_text as text the server wrote. Never an address, never a description.
+tool names that pass NAME, parameter identifiers and fixed input categories. Never an address, never a description.
 """
 import calendar
 import email.utils
@@ -60,6 +60,26 @@ DOMAIN_REQUESTS = HOST_REQUESTS = 300  # HTTP requests per owner domain, and per
 PATH = re.compile(r"(/api)?(/v[1-9])?/mcp/?|/?")  # fixed paths only: nothing in them can be chosen per caller
 NAME = re.compile(r"^[A-Za-z0-9_.\-/]{1,128}$")
 MAX_NAME = 128  # a longer name is kept only as a hash
+PARAM_NAME = re.compile(r"[A-Za-z0-9_.-]{1,128}")
+PARAM_HASH = re.compile(r"#[0-9a-f]{16}")
+# Match whole identifier words, including camelCase. A code for a country or an error is not executable code.
+INPUT_NAMES = {
+    "path": re.compile(r"(?:^| )(?:paths?|filepath|dirpath|directory|folder)$"),
+    "url": re.compile(r"(?:^| )(?:urls?|uris?)$"),
+    "command": re.compile(r"(?:^| )(?:commands?|cmd|cmdline|command line)(?: to (?:run|execute))?$"),
+    "code": re.compile(r"^(?:(?:arbitrary|any|source|python|javascript|js|shell|sql|raw|exec) )?"
+                       r"(?:code|script)(?: to (?:run|execute|evaluate))?$"),
+}
+INPUT_DESCRIPTIONS = {
+    "path": re.compile(r"\bpaths?\b|路径"),
+    "url": re.compile(r"\b(?:urls?|uris?)\b|网址|链接地址"),
+    "command": re.compile(r"\b(?:commands?|cmd)\b|命令"),
+    "code": re.compile(r"\b(?:arbitrary|any|source|python|javascript|js|shell|sql|execute|run|eval) (?:code|script)\b"
+                       r"|\b(?:code|script) to (?:execute|run|evaluate)\b|^(?:code|script|代码|脚本)$"
+                       r"|(?:执行|运行|求值)\s*(?:(?:用户|调用方)\s*)?(?:提供|输入|提交|指定)的\s*(?:代码|脚本)"
+                       r"|(?:执行|运行|求值|任意|python|javascript|js|shell|bash|sql)\s*(?:的\s*)?(?:代码|脚本)"
+                       r"|源代码|脚本内容"),
+}
 MODERN_CODES = {-32020, -32021, -32022, -32601}  # errors only a 2026-07-28 server sends for these requests
 
 
@@ -658,8 +678,80 @@ def ident(t):
     return ["n", t["name"]] if "name" in t else ["h", t["long"]]
 
 
+def _valid_count(value):
+    # JSON Schema also accepts integer-valued numbers such as 1.0.
+    return (type(value) is int or (isinstance(value, float) and value.is_integer())) and value >= 0
+
+
+def _open_array_string(spec):
+    """Check reachable prefix positions before applying items to the remaining slots."""
+    prefix = spec.get("prefixItems", [])
+    items = spec.get("items", True)
+    limit = spec.get("maxItems", float("inf"))
+    if not isinstance(prefix, list) or ("maxItems" in spec and not _valid_count(limit)):
+        return False
+    if items is False:
+        limit = min(limit, len(prefix))
+    if "contains" in spec:
+        required = spec.get("minContains", 1)
+        if not _valid_count(required):
+            return False
+        # A forbidden prefix position also makes all later positions unreachable.
+        limit = min(limit, next((i for i, item in enumerate(prefix) if item is False), limit))
+        if required > limit:
+            return False
+        # When every slot must match, an open string must satisfy both schemas.
+        if required == limit and not _open_string(spec["contains"], allow_array=False):
+            return False
+    for i, item in enumerate(prefix):
+        if i >= limit or item is False:
+            return False
+        if _open_string(item, allow_array=False):
+            return True
+    return len(prefix) < limit and _open_string(items, allow_array=False)
+
+
+def _open_string(spec, *, allow_array=True, allow_string=True):
+    if spec is False:
+        return False
+    spec = spec if isinstance(spec, dict) else {}
+    if "enum" in spec or "const" in spec:
+        return False
+    typ = spec.get("type")
+    types = typ if isinstance(typ, list) else [typ]
+    allow_string = allow_string and (typ is None or "string" in types)
+    allow_array = allow_array and (typ is None or "array" in types) and _open_array_string(spec)
+    if not (allow_string or allow_array):
+        return False
+    if "anyOf" in spec:
+        if not isinstance(spec["anyOf"], list):
+            return False
+        return any(_open_string(branch, allow_array=allow_array, allow_string=allow_string)
+                   for branch in spec["anyOf"])
+    return True
+
+
+def input_kinds(name, spec):
+    """Hints from a parameter's own definition. Never retain descriptions, examples or default values."""
+    if not _open_string(spec):
+        return []
+    spec = spec if isinstance(spec, dict) else {}
+    words = re.sub(r"[_.-]+", " ", re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", name)).lower()
+    desc = spec.get("description")
+    desc = desc.strip().lower() if isinstance(desc, str) else ""
+    return [k for k, pattern in INPUT_NAMES.items() if pattern.search(words) or INPUT_DESCRIPTIONS[k].search(desc)
+            or (not name.isascii() and INPUT_DESCRIPTIONS[k].search(name))]
+
+
+def _params_ok(params):
+    return isinstance(params, dict) and all(
+        isinstance(n, str) and (PARAM_NAME.fullmatch(n) or PARAM_HASH.fullmatch(n))
+        and isinstance(kinds, list) and kinds == [k for k in INPUT_NAMES if k in kinds]
+        for n, kinds in params.items())
+
+
 def compact(tools, era="legacy", deadline=None):
-    """[{name | long, d, s, ro?, de?}] sorted by identity, or None when the list is not one we can stand behind: a tool
+    """[{name | long, d, s, params, ro?, de?}] sorted by identity, or None when the list is not one we can stand behind: a tool
     that is not an object, without a name, with an input schema that is not a valid object schema or a description that
     is not text, two tools with one name, text that is not valid Unicode, or (2026-07-28) a tool a client must drop. Only
     marks the server wrote as true or false are kept; an absent mark stays absent (the protocol's defaults are not the
@@ -684,6 +776,8 @@ def compact(tools, era="legacy", deadline=None):
             n.encode("utf-8")  # a lone surrogate is no name
             rec = {"name": n} if len(n) <= MAX_NAME else {"long": hashlib.sha256(n.encode()).hexdigest()[:24]}
             rec.update(d=_h(t.get("description")), s=_h(sch))
+            rec["params"] = {key if PARAM_NAME.fullmatch(key) else "#" + R.digest(key): input_kinds(key, spec)
+                             for key, spec in sch.get("properties", {}).items()}
             for k, short in (("readOnlyHint", "ro"), ("destructiveHint", "de")):
                 if isinstance((ann or {}).get(k), bool):
                     rec[short] = ann[k]
@@ -802,7 +896,8 @@ def _entry_ok(e, written):
                 and e["era"] in ("modern", "legacy") and _versions(e["versions"])):
             return False
         for t in e["tools"]:
-            if not isinstance(t, dict) or set(t) - {"name", "long", "d", "s", "ro", "de"} or (("name" in t) == ("long" in t)) \
+            if not isinstance(t, dict) or set(t) - {"name", "long", "d", "s", "ro", "de", "params"} or (("name" in t) == ("long" in t)) \
+                    or ("params" in t and not _params_ok(t["params"])) \
                     or not isinstance(t.get("name", t.get("long")), str) or not isinstance(t.get("d"), str) or not isinstance(t.get("s"), str) \
                     or any(k in t and not isinstance(t[k], bool) for k in ("ro", "de")):
                 return False

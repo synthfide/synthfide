@@ -79,6 +79,10 @@ Scores are recomputed every day. Evidence for a server is read again on the same
 
 ## Daily history
 
+For each Registry server, the first observation sets a starting point. The server page and `check_mcp` show changes from the last 30 days, with before and after values. Change records are kept for 90 days. When an installation source or a known repository owner changes, or a remote tool adds or removes a named input, `check_mcp` recommends checking again and gives the latest date such a change was seen. A version update alone does not trigger this reminder.
+
+We compare the top-level input names in complete public tool lists. A new input is highlighted if its name or description suggests it may accept a path, URL, command or code. This is a clue from the wording. We do not run the tool or save the description. A name outside the allowed format appears as a short identifier starting with `#`.
+
 [Check one day's files](https://synthfide.com/mcp/archive/) or run `python verify_daily.py YYYY-MM-DD` with Python 3.12 and `cryptography` 50 or later. A saved daily JSON file also works in place of the date. For a local copy of the full `mcp-data` branch, add `--ledger PATH` and keep the original line endings. Use `--key ed25519.pub` with a public key you saved earlier to require a matching signature.
 
 After publication, Synthfide asks the [Internet Archive](https://help.archive.org/help/save-pages-in-the-wayback-machine/) to save the signed list, its signature, the daily list and the public key. Each attempt goes into `archive/mirrors.jsonl` on `mcp-data`. The archive page links to copies that matched the published files when read back. When all four links are available, run `python verify_daily.py YYYY-MM-DD --mirror URL` with the Wayback link to that day's manifest. The script looks up the three other links in the log. The page command supplies all four links directly. Each copy must match its exact capture time. The script checks earlier records, history and time proofs using GitHub. Newer branch records are compared with the saved daily list, without checking the live site.
