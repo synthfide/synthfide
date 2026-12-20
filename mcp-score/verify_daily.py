@@ -31,23 +31,44 @@ def capture_time(url, name):
     return match[1]
 
 
+def first_versions(catalog):
+    first = {}
+    for item in catalog:
+        first.setdefault(item["date"], item["version"])
+    return first
+
+
 def mirror_stamps(day, urls):
     names = (day + ".json", day + ".json.sig", "chain.jsonl", PUBLIC)
     if isinstance(urls, str):
         urls = [urls]
     if len(urls) == 1:
-        stamp = capture_time(urls[0], names[0])
-        copies = {}
-        for line in download(DATA + "mcp-data/archive/mirrors.jsonl").splitlines():
-            row = json.loads(line)
-            if row.get("date") == day and row.get("file") in names and row.get("url"):
-                copies[row["file"]] = row["url"]
-        if not all(name in copies for name in names) or capture_time(copies[names[0]], names[0]) != stamp:
+        rows = [json.loads(line) for line in download(DATA + "mcp-data/archive/mirrors.jsonl").splitlines()]
+        rows = [r for r in rows if r.get("date") == day and r.get("url") and r.get("file") in names]
+        if any("version" not in r for r in rows):
+            catalog = download(DATA + "mcp-data/archive/versions.jsonl", True) or b""
+            first = first_versions(map(json.loads, catalog.splitlines())).get(day)
+            if first is None:
+                first = digest(download(DATA + "mcp-data/archive/" + names[0]))
+            for row in rows:
+                row.setdefault("version", first)
+        versions = {r.get("version") for r in rows if r["file"] == names[0] and r["url"] == urls[0]}
+        if len(versions) != 1:
+            raise ValueError("no matching set of copies / 找不到与清单对应的完整副本")
+        copies = {r["file"]: r["url"] for r in rows if r.get("version") in versions}
+        copies[names[0]] = urls[0]
+        if not all(name in copies for name in names):
             raise ValueError("no matching set of copies / 找不到与清单对应的完整副本")
         urls = [copies[name] for name in names]
     if len(urls) != len(names):
         raise ValueError("expected one or four Wayback links / 请提供一个或四个副本地址")
-    return {name: capture_time(url, name) for name, url in zip(names, urls)}
+    stamps = {}
+    for name, url in zip(names, urls):
+        path = url.partition(ARCHIVE)[2]
+        if path != name and not re.fullmatch(r"versions/[0-9a-f]{64}/" + re.escape(name), path):
+            raise ValueError("invalid Wayback link for this file / 第三方副本地址与文件不符")
+        stamps[name] = (capture_time(url, path), path)
+    return stamps
 
 
 def replay(stamp, name):
@@ -628,14 +649,14 @@ def check_early(day, anchor, published, cuts, ledger, private, base):
             "public snapshot and events match / 公开快照与当天变化一致")
 
 
-def verify(target, ledger=None, pinned=None, check_time=False, report=None, private=None, mirror=None):
+def verify(target, ledger=None, pinned=None, check_time=False, report=None, private=None, mirror=None, version=None):
     """Retry the entire read when either boundary of the public data changes."""
     for _ in range(3):
         observed = {}
         messages = []
         try:
             result = verify_once(target, ledger, pinned, check_time, messages.append if report else None,
-                                 private, mirror, observed)
+                                 private, mirror, observed, version)
         except (ValueError, FileNotFoundError) as exc:
             error = exc
         else:
@@ -650,7 +671,7 @@ def verify(target, ledger=None, pinned=None, check_time=False, report=None, priv
     raise OSError("mcp-data kept changing / 核实期间分支持续变化")
 
 
-def verify_once(target, ledger, pinned, check_time, report, private, mirror, observed):
+def verify_once(target, ledger, pinned, check_time, report, private, mirror, observed, version):
     supplied = Path(target)
     if supplied.is_file():
         content = supplied.read_bytes()
@@ -663,6 +684,9 @@ def verify_once(target, ledger, pinned, check_time, report, private, mirror, obs
         valid_day(target)
         day, content = target, None
 
+    if version is not None and not re.fullmatch("[0-9a-f]{64}", version):
+        raise ValueError("Invalid version / 版本有误")
+    prefix = f"versions/{version}/" if version else ""
     if mirror is not None:
         if ledger:
             raise ValueError("choose --ledger or --mirror / 本地目录和第三方副本请选一项")
@@ -674,12 +698,13 @@ def verify_once(target, ledger, pinned, check_time, report, private, mirror, obs
         if mirror is not None:
             if name == PUBLIC:
                 if public is None:
-                    public = replay(stamps[PUBLIC], PUBLIC)
+                    public = replay(*stamps[PUBLIC])
                 return public
             if name in stamps:
-                return replay(stamps[name], name)
+                return replay(*stamps[name])
             # Older records may predate mirroring. Time proofs can be upgraded later.
-            return download(DATA + "mcp-data/archive/" + name, optional)
+            return download(DATA + "mcp-data/archive/" + prefix + name, optional)
+        name = prefix + name
         if ledger:
             path = ledger / "archive" / name
             try:
@@ -715,6 +740,23 @@ def verify_once(target, ledger, pinned, check_time, report, private, mirror, obs
         raise ValueError("public key differs / 第三方副本与留存的公钥不符")
     signed = signature(record, read, pinned)
     head = next(reversed(records))
+    if mirror is not None:
+        for _, path in stamps.values():
+            if "/" in path and path.split("/")[1] != digest(raw):
+                raise ValueError("Copies differ / 副本版本不符")
+        if not version:
+            saved = f"versions/{digest(raw)}/"
+            if download(DATA + "mcp-data/archive/" + saved + day + ".json", True) == raw:
+                version, prefix = digest(raw), saved
+    if version:
+        if day != head or digest(raw) != version or not record["key_sha256"]:
+            raise ValueError("Signed version differs / 签名版本不符")
+        proof = time_proofs(raw, read, check_time, pinned)
+        scope = "Earlier signed list / 早前签名清单"
+        if private:
+            check_original(private, record)
+            scope += " · all four original files match / 四份原始文件一致"
+        return f"{day} {scope} · {signed} · {proof}"
     base = DATA + "mcp-data/history/"
     marker = ledger / "history/window.json" if ledger else None
     data = (marker.read_bytes() if marker.exists() else None) if ledger else download(base + "window.json", True)
@@ -803,6 +845,7 @@ def verify_once(target, ledger, pinned, check_time, report, private, mirror, obs
 def main(args=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", help="YYYY-MM-DD or manifest file / 日期或清单文件")
+    parser.add_argument("--version", help="Check an earlier signed list / 核实早前签名清单")
     parser.add_argument("--ledger", type=Path, help="local mcp-data checkout / 本地 mcp-data 分支目录")
     parser.add_argument("--private", type=Path, help="full private Git clone / 完整私有 Git 副本目录")
     parser.add_argument("--mirror", metavar="URL", nargs="+",
@@ -812,7 +855,7 @@ def main(args=None):
     opts = parser.parse_args(args)
     try:
         print("一致 / MATCH", verify(opts.target, opts.ledger, opts.key, opts.time, report=print,
-                                     private=opts.private, mirror=opts.mirror))
+                                     private=opts.private, mirror=opts.mirror, version=opts.version))
         return 0
     except (FileNotFoundError, ValueError) as exc:
         print("不一致 / MISMATCH", exc)

@@ -1,4 +1,4 @@
-"""Append the verified MCP history head once. 每天只存一份已核实的 MCP 历史记录。"""
+"""Keep verified daily records. 保存已核实的每日记录。"""
 import base64
 import hashlib
 import json
@@ -81,12 +81,14 @@ def append(ledger, revision):
     index.write_bytes(before + raw)
 
 
-def timestamps(archive):
+def timestamps(archive, *, head_only=False):
     manifests = sorted(archive.glob("*.json"), reverse=True)
     if not manifests:
         return
     start = time.monotonic()
     try_timestamp(manifests[0], start + 35)
+    if head_only:
+        return
     # Resume toward older dates even as a new head arrives each day.
     cursor = archive / "timestamp-cursor.txt"
     last = cursor.read_text(encoding="ascii").strip() if cursor.exists() else ""
@@ -102,6 +104,19 @@ def timestamps(archive):
         cursor.write_text(last + "\n", encoding="ascii")
 
 
+def editions(archive):
+    index = archive / "chain.jsonl"
+    rows = []
+    if index.exists():
+        for day, record in reversed(chain(index.read_bytes()).items()):
+            rows.append({"date": day, "version": digest(encode(record)), "signed": bool(record["key_sha256"])})
+    catalog = archive / "versions.jsonl"
+    if catalog.is_file():
+        for line in reversed(catalog.read_bytes().splitlines()):
+            rows.append({**json.loads(line), "earlier": True, "signed": True})
+    return rows
+
+
 def publish(ledger, site):
     dest = site / "mcp" / "archive"
     dest.mkdir(parents=True, exist_ok=True)
@@ -109,6 +124,10 @@ def publish(ledger, site):
     shutil.copyfile(here / "archive.html", dest / "index.html")
     shutil.copyfile(here / "verify_daily.py", dest / "verify_daily.py")
     archive = ledger / "archive"
+    if (archive / "versions.jsonl").is_file():
+        shutil.copyfile(archive / "versions.jsonl", dest / "versions.jsonl")
+        shutil.copytree(archive / "versions", dest / "versions", dirs_exist_ok=True)
+    (dest / "editions.json").write_bytes(encode(editions(archive)))
     for pattern in ("*.json", "*.json.sig", "*.json.ots", "*.json" + TSR, "*.json" + CERTS,
                     "*.json" + REKOR, "chain.jsonl", PUBLIC):
         for path in archive.glob(pattern):
@@ -120,7 +139,7 @@ if __name__ == "__main__":
     if action == "append":
         append(Path(root), *args)
     elif action == "timestamps":
-        timestamps(Path(root) / "archive")
+        timestamps(Path(root) / "archive", head_only="--head-only" in args)
     elif action == "publish":
         publish(Path(root), Path(*args))
     else:

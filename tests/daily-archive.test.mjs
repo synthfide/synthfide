@@ -26,8 +26,10 @@ async function open(rows, { allowCopy = true, copies = [], proofs = {} } = {}) {
       if (!copies) throw Error();
       return { text: () => copies.map(row => JSON.stringify(row)).join("\n") };
     }
-    assert.equal(url, "chain.jsonl");
-    return { text: () => rows.map(row => JSON.stringify(row)).join("\n") };
+    assert.equal(url, "editions.json");
+    return { json: () => rows.map((row, i) => ({
+      version: String(i + 1).padStart(64, "0"), signed: Boolean(row.key_sha256), ...row
+    })) };
   };
   class Option {
     constructor(name, value) { this.value = value; this.dataset = {}; }
@@ -55,7 +57,7 @@ test("show only confirmed Wayback files for the selected day and offer a command
   assert.deepEqual([e.mList, e.mSig, e.mChain, e.mKey].map(a => a.href), copies.map(c => c.url));
   assert.equal(e.mirrorCmd.textContent, "python verify_daily.py " + date + " --mirror " + copies.map(c => c.url).join(" "));
   assert.ok(!e.rekor.hidden && e.ots.hidden);
-  e.day.value = older;
+  e.day.value = "1".padStart(64, "0");
   await e.day.onchange();
   assert.ok(e.rekor.hidden && !e.ots.hidden);
   assert.equal(e.mList.href, prefix + older + ".json");
@@ -67,6 +69,24 @@ test("show only confirmed Wayback files for the selected day and offer a command
     assert.ok(missing.mirrors.hidden);
     assert.equal(missing.cmd.textContent, "python verify_daily.py " + date);
   }
+});
+
+test("unversioned copies belong only to the earliest edition of the day", async () => {
+  const date = "2026-12-18", first = "a".repeat(64), current = "b".repeat(64);
+  const files = [date + ".json", date + ".json.sig", "chain.jsonl", "ed25519.pub"];
+  const copies = files.map((file, i) => ({
+    date, file, ...(i ? { version: first } : {}),
+    url: "https://web.archive.org/web/20261218122011/https://synthfide.com/mcp/archive/" + file
+  }));
+  const initial = await open([{ date, version: first, signed: true }], { copies });
+  assert.equal(initial.mirrorCheck.hidden, false);
+  const later = await open([{ date, version: current, signed: true },
+    { date, version: first, signed: true, earlier: true }], { copies });
+  assert.ok(later.mirrors.hidden);
+  later.day.value = first;
+  await later.day.onchange();
+  assert.equal(later.mirrorCheck.hidden, false);
+  assert.ok(later.mirrorCmd.textContent.includes("--version " + first));
 });
 
 test("each capture time changes the command for the four saved copies", async () => {
@@ -91,7 +111,7 @@ test("copy the selected UTC day and show only the relevant signing links", async
   assert.equal(e.ots.href, "2026-12-18.json.ots");
   await e.copy.onclick();
   assert.equal(e.clip, "python verify_daily.py 2026-12-18");
-  e.day.value = "2026-12-17";
+  e.day.value = "1".padStart(64, "0");
   await e.day.onchange();
   assert.equal(e.list.href, "2026-12-17.json");
   assert.ok(e.sig.hidden && e.key.hidden);
@@ -121,7 +141,7 @@ test("proof links follow the selected date and distinguish missing files from er
   } });
   assert.ok(!e.tsr.hidden && !e.certs.hidden && !e.rekor.hidden && e.ots.hidden);
   assert.equal(e.proofs.textContent, "");
-  e.day.value = "2026-12-17";
+  e.day.value = "1".padStart(64, "0");
   await e.day.onchange();
   assert.ok(e.tsr.hidden && e.certs.hidden && e.rekor.hidden && !e.ots.hidden);
   assert.match(e.proofs.textContent, /暂时无法查询/);

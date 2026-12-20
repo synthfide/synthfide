@@ -4,10 +4,10 @@ name: MCP Transparency Score tests
 # are started by hand: mcp-score-audit.yml and mcp-score-dryrun.yml.
 on:
   pull_request:
-    paths: ["mcp-score/**", "integrations/**", ".github/workflows/mcp-score*.yml"]
+    paths: ["mcp-score/**", "integrations/**", ".github/workflows/mcp-score*.yml", ".github/workflows/mcp-directories.yml", "agents/tests/test_score_workflow.py"]
   push:
     branches: ["claude/**"]
-    paths: ["mcp-score/**", "integrations/**", ".github/workflows/mcp-score*.yml"]
+    paths: ["mcp-score/**", "integrations/**", ".github/workflows/mcp-score*.yml", ".github/workflows/mcp-directories.yml", "agents/tests/test_score_workflow.py"]
 
 permissions:
   contents: read
@@ -23,6 +23,10 @@ jobs:
           python-version: "3.12"
       - name: Shells for the setup command test (bash and pwsh are on the runner)
         run: sudo apt-get install -y -q zsh
+      - name: Check score workflow dependencies and publish conditions
+        run: |
+          pip install -q pyyaml==6.0.3
+          python -m unittest discover -s agents/tests -p test_score_workflow.py
       - name: Unit tests and wording checks
         working-directory: mcp-score
         env:

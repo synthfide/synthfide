@@ -235,8 +235,8 @@ def update(hdir, signals, date=None, registrable=C.registrable):
     os.makedirs(os.path.join(hdir, "snapshots"), exist_ok=True)
     failed = []
     cur = snapshot(signals, registrable, failed)
-    record_acknowledged(hdir, cur)  # every scan, before anything else can stop it
     if last and last["date"] >= date:
+        record_acknowledged(hdir, cur)
         return {"date": date, "skipped": True}
     prev = H._read_gz(os.path.join(hdir, "latest.json.gz")) or {}
     rm = removals(hdir)
@@ -245,18 +245,22 @@ def update(hdir, signals, date=None, registrable=C.registrable):
     for n in failed:  # a record we could not build today keeps yesterday's: no change, no removal
         if n in prev:
             cur[n] = prev[n]
+    if not cur:
+        raise InvalidScan(f"No current cards to record for {date} / {date} 没有可记录的现有卡片")
+    removed_at = {n: t for n in prev if n not in cur for t in [removal_evidence(signals, prev[n])] if t}
+    removed = len(removed_at)
+    if removed > 5 and len(prev) - removed < len(prev) * MIN_KEPT:
+        raise InvalidScan(f"This scan found {removed} of {len(prev)} cards missing. The previous record was kept. / "
+                          f"本次扫描发现原有的 {len(prev)} 张卡片中有 {removed} 张消失，已保留原记录。")
+    record_acknowledged(hdir, cur)
     for n in list(cur):  # the history never goes back in time (see _newest)
         if n in prev:
             cur[n] = _newest(cur[n], prev[n])
-    if not cur:
-        raise SystemExit("no agents in this scan: history not extended")
-    removed_at = {n: t for n in prev if n not in cur for t in [removal_evidence(signals, prev[n])] if t}
-    removed = list(removed_at)
     tried = {}  # targets checked today without a card (any answer): their last attempt, read from the signals
     for s in signals.values():
         if isinstance(s, dict) and not s.get("card") and isinstance(s.get("target"), str) and _utc(s.get("attempted_at")):
             tried[R.hide(s["target"])] = max(tried.get(R.hide(s["target"]), ""), s["attempted_at"])
-    for n in set(prev) - set(cur) - set(removed):  # no reading today shows it gone: kept as it was
+    for n in set(prev) - set(cur) - set(removed_at):  # no reading today shows it gone: kept as it was
         cur[n] = prev[n]
     for n in sorted(cur):  # any target of this card checked today without a card, after its last reading and
         c = cur[n]  # its last attempt, is recorded as the newest attempt (whichever record was kept for the id)
@@ -264,9 +268,6 @@ def update(hdir, signals, date=None, registrable=C.registrable):
         t = max((tried.get(R.hide(x), "") for x in {c.get("target"), p.get("target"), c.get("url"), p.get("url")} if isinstance(x, str)), default="")
         if t and t > (c.get("attempted_at") or "") and t > (c.get("checked_at") or ""):
             cur[n] = dict(c, attempted_at=t, reachable=False)
-    if len(removed) > 5 and len(prev) - len(removed) < len(prev) * MIN_KEPT:
-        # removal needs two misses in a row per card, so losing this many in one day means the scan failed
-        raise SystemExit(f"{len(removed)} of {len(prev)} agents gone in one scan: history not extended")
     gone = removed_ids(hdir)
     legacy = ever_verified(hdir) if any("acknowledged" not in r for r in list(prev.values()) + list(gone.values())) else set()
     for n, c in cur.items():  # remember the last value that was determined, so unknown-then-new is still a change
@@ -330,9 +331,17 @@ def context(hdir, today=None, days=30):
     return dict(out)
 
 
+class InvalidScan(SystemExit):
+    """A readable scan that cannot supply a daily record."""
+
+
 def require_scan(sigs, day):
-    if not any(max(s.get(k) or "" for k in ("scanned_at", "attempted_at", "checked_at"))[:10] == day for s in sigs.values() if isinstance(s, dict)):
-        raise SystemExit("no agent was checked on " + day + ": history not extended")
+    if not isinstance(sigs, dict) or not any(
+            max(s.get(k) or "" for k in ("scanned_at", "attempted_at", "checked_at"))[:10] == day
+            for s in sigs.values() if isinstance(s, dict)):
+        raise InvalidScan("no agent was checked on " + day + ": history not extended")
+    if not snapshot(sigs, lambda host: host):
+        raise InvalidScan("no usable agent cards on " + day + ": history not extended")
 
 
 if __name__ == "__main__":

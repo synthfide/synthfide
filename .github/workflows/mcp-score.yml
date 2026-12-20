@@ -1,10 +1,11 @@
 name: MCP Transparency Score
-# the title says whether a run scans (full), only rebuilds (quick) or publishes nothing (dry): site-cloudflare.yml reads it
-run-name: "MCP Transparency Score (${{ github.event_name == 'workflow_dispatch' && !inputs.deploy && 'dry' || (github.event_name == 'push' || inputs.quick) && 'quick' || 'full' }})"
+# site-cloudflare.yml uses this title to distinguish data changes, rebuilds and dry runs.
+run-name: "MCP Transparency Score (${{ github.event_name == 'workflow_dispatch' && !inputs.deploy && 'dry' || inputs.trials_only && 'trials_only' || (github.event_name == 'push' || inputs.quick) && 'quick' || 'full' }})"
 
 # Scans the official MCP Registry, plus servers found only in other directories (mcp-score/sources.py), and rebuilds
 # synthfide.com/mcp/.
 # Full run (daily, or by hand): scans servers and agent cards, updates the ledgers on mcp-data, builds the site.
+# trials_only shares the full writer queue and uses the completed day's rebuild inputs.
 # Quick run (every push to main, or by hand with "quick"): no scanning and nothing written to mcp-data; the site is
 # rebuilt from the last full run's data with the current code, in about 5 minutes. Quick and full runs queue apart,
 # so a push never waits behind the daily scan. site-cloudflare.yml publishes the result to Cloudflare.
@@ -22,6 +23,14 @@ on:
         description: "Quick: rebuild the site from the last scan's data, without scanning"
         type: boolean
         default: false
+      target_chain:
+        description: "SHA-256 of the daily list to rebuild"
+        type: string
+        default: ""
+      trials_only:
+        description: "Run public exercises on today's completed full record, sign again and publish"
+        type: boolean
+        default: false
       release_held:
         description: "Read tool lists again from hosts held after a run whose end was lost"
         type: boolean
@@ -30,6 +39,7 @@ on:
     # GitHub often starts scheduled runs hours late or drops them (2026-12-17: the 03:17 run started at 10:02;
     # 2026-12-18: none by 04:30). Three chances a day; the "due" job lets a scheduled run go ahead only while the
     # day has no completed full run (last-full-success.json on mcp-data), and cancels the run otherwise.
+    # site-cloudflare.yml retries pending publications independently of this marker.
     - cron: "17 3 * * *"
     - cron: "17 9 * * *"
     - cron: "17 15 * * *"
@@ -52,7 +62,11 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  QUICK: ${{ github.event_name == 'push' || inputs.quick == true }}
+  QUICK: ${{ github.event_name == 'push' || inputs.quick == true || inputs.trials_only == true }}
+  TRIALS_ONLY: ${{ inputs.trials_only == true }}
+  TARGET_CHAIN: ${{ inputs.target_chain || '' }}
+  DRY: ${{ github.event_name == 'workflow_dispatch' && !inputs.deploy }}
+  BASH_ENV: ${{ github.workspace }}/mcp-score/metrics/step.sh
   LEDGER_REPOSITORY: ${{ vars.LEDGER_REPOSITORY }}
 
 jobs:
@@ -69,8 +83,16 @@ jobs:
     steps:
       - uses: actions/checkout@v5
         with:
-          sparse-checkout: mcp-score/due.py
+          sparse-checkout: |
+            mcp-score/due.py
+            mcp-score/metrics
           sparse-checkout-cone-mode: false
+      - name: Check exercise mode
+        id: check_inputs
+        if: (inputs.target_chain && (!inputs.quick || !inputs.deploy || github.ref != 'refs/heads/main')) || (inputs.trials_only && (inputs.quick || !inputs.deploy || inputs.release_held)) || (github.ref != 'refs/heads/main' && inputs.deploy && !inputs.quick)
+        run: |
+          echo "::error::Use main to publish daily records. For exercises, enable publishing only. / 请从 main 发布每日记录。重做练习时请只开启发布。"
+          exit 1
       - id: d
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -84,29 +106,467 @@ jobs:
             gh run cancel ${{ github.run_id }} -R ${{ github.repository }} && sleep 60
           fi
 
-  agents:
+  registry:
     needs: due
-    outputs:
-      complete: ${{ steps.agent_day.outcome == 'success' && steps.outcomes_pushed.outputs.pushed == 'true' && steps.delegations_pushed.outcome == 'success' }}
-      oversize: ${{ steps.agent_build.outputs.oversize }}
-    if: ${{ needs.due.outputs.run == 'true' }}
+    if: ${{ needs.due.outputs.run == 'true' && !inputs.trials_only && !inputs.target_chain }}
     runs-on: ubuntu-latest
+    timeout-minutes: 35
+    outputs:
+      artifact: ${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Restore the Registry of the last full run (a quick run builds from it; a full run keeps its directory servers)
+        id: reg
+        uses: actions/cache/restore@v4
+        with:
+          path: mcp-score/data/registry.json
+          key: mcp-registry-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mcp-registry-
+      - name: Fetch the Registry
+        id: fetch_registry
+        if: env.QUICK != 'true' || steps.reg.outputs.cache-matched-key == ''
+        working-directory: mcp-score
+        run: |
+          mkdir -p data
+          [ ! -f data/registry.json ] || cp data/registry.json data/prev-registry.json
+          python scan.py registry data/registry.json
+          cp data/registry.json data/official.json
+      - name: Restore directory lists
+        uses: actions/cache/restore@v4
+        with:
+          path: mcp-score/data/sources
+          key: mcp-sources-${{ github.run_id }}
+          restore-keys: mcp-sources-
+      - name: Read the last validated directory snapshot
+        id: snapshot
+        working-directory: mcp-score
+        run: |
+          if ! bash directories.sh restore; then
+            echo "::warning::Directory snapshot unavailable, using cached lists or previous Registry" | tee -a "$GITHUB_STEP_SUMMARY"
+          fi
+      - name: Add servers found only in other directories
+        id: merge_directories
+        # idempotent: a Registry restored for a quick run already has them, and merging again gives the same file
+        working-directory: mcp-score
+        # A lost cache keeps the last run's directory servers (prev-registry.json); ending with less than half of the
+        # count live on synthfide.com stops the run, so pages are never removed by accident.
+        run: |
+          mkdir -p data/sources
+          python sources.py merge data/registry.json data/sources --previous data/prev-registry.json --expect https://synthfide.com/mcp/directories.json
+      - name: Save the Registry for quick runs
+        if: env.QUICK != 'true' || steps.reg.outputs.cache-matched-key == ''  # the next quick run skips the fetch
+        uses: actions/cache/save@v4
+        with:
+          path: mcp-score/data/registry.json
+          key: mcp-registry-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: registry-${{ github.run_attempt }}
+          path: |
+            mcp-score/data/registry.json
+            mcp-score/data/official.json
+            mcp-score/data/sources/
+          retention-days: 2
+          if-no-files-found: error
+
+  scan:
+    needs: [due, registry]
+    if: ${{ needs.due.outputs.run == 'true' && github.event_name != 'push' && !inputs.quick && !inputs.trials_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 330
+    outputs:
+      site_net_ok: ${{ steps.reference_sites.outputs.ok }}
+      artifact: ${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: registry-${{ needs.registry.outputs.artifact }}
+          path: mcp-score/data
+      - name: Read scan inputs from mcp-data
+        id: baseline
+        run: |
+          if git ls-remote --exit-code --heads origin mcp-data >/dev/null; then
+            git fetch -q --depth=1 origin mcp-data
+            git worktree add -q --detach ledger FETCH_HEAD
+          else
+            rc=$?; [ "$rc" -eq 2 ] || exit 1
+            mkdir ledger
+          fi
+      - name: Restore previous signals
+        uses: actions/cache/restore@v4
+        with:
+          path: mcp-score/data/signals.json
+          key: mcp-signals-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mcp-signals-
+      - name: Scan (incremental, time-boxed)
+        id: scan_signals
+        if: env.QUICK != 'true'
+        working-directory: mcp-score
+        env:
+          BUDGET: ${{ inputs.budget || '240' }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python scan.py signals data/registry.json data/signals.json --github-api --claims ../ledger/claims.json --budget-minutes "$BUDGET"
+      - name: Can the runner reach websites? (reference sites for the Early Claim gate)
+        id: reference_sites
+        if: env.QUICK != 'true'
+        run: |
+          ok=0
+          for u in https://www.wikipedia.org/ https://www.python.org/ https://www.mozilla.org/; do
+            curl -sfL -o /dev/null --max-time 15 "$u" && ok=$((ok+1)) || echo "not reachable: $u"
+          done
+          echo "reference websites reachable: $ok of 3"
+          if [ "$ok" -ge 2 ]; then echo "ok=1" >> "$GITHUB_OUTPUT"; fi
+      - name: Save signals
+        if: steps.scan_signals.outcome == 'success'
+        uses: actions/cache/save@v4
+        with:
+          path: mcp-score/data/signals.json
+          key: mcp-signals-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        with:
+          name: scan-${{ github.run_attempt }}
+          path: mcp-score/data/signals.json
+          retention-days: 2
+          if-no-files-found: error
+
+  tools:
+    needs: [due, registry]
+    if: ${{ needs.due.outputs.run == 'true' && github.event_name != 'push' && !inputs.quick && !inputs.trials_only && !(github.event_name == 'workflow_dispatch' && !inputs.deploy) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
     continue-on-error: true
+    outputs:
+      bootstrap: ${{ steps.topen.outputs.bootstrap }}
+      run: ${{ steps.topen.outputs.run }}
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: registry-${{ needs.registry.outputs.artifact }}
+          path: mcp-score/data
+      - name: Read scan inputs from mcp-data
+        id: baseline
+        run: |
+          if git ls-remote --exit-code --heads origin mcp-data >/dev/null; then
+            git fetch -q --depth=1 origin mcp-data
+            git worktree add -q --detach ledger FETCH_HEAD
+          else
+            rc=$?; [ "$rc" -eq 2 ] || exit 1
+            mkdir ledger
+          fi
+      - name: Get the state of remote tool lists (kept on the mcp-tools branch, one commit)
+        id: tstate
+        continue-on-error: true  # without it, nothing is read or kept today and pages have no tools line
+        run: |
+          set +e; git ls-remote --exit-code --heads origin mcp-tools > /tmp/tools-head; rc=$?; set -e
+          if [ "$rc" -eq 0 ]; then
+            base=$(cut -f1 /tmp/tools-head)
+            git fetch -q origin "+refs/heads/mcp-tools:refs/remotes/origin/mcp-tools"
+            [ "$(git rev-parse refs/remotes/origin/mcp-tools)" = "$base" ] || { echo "mcp-tools moved while being read"; exit 1; }
+            git show "$base:tools.json.gz" > mcp-score/data/tools.json.gz
+          elif [ "$rc" -eq 2 ]; then
+            base=""  # no state yet: tool_list.py starts one only before the first state was ever kept
+          else
+            echo "cannot read the mcp-tools branch (exit $rc)"; exit 1
+          fi
+          echo "TOOLS_BASE=$base" >> "$GITHUB_ENV"
+      - name: Open today's reading of remote tool lists
+        # Before anything is read, the run is written down as open on the branch, and again before each batch of hosts
+        # with the hosts it is about to read: if this run never closes it (killed, or its last push lost), the next run
+        # hides the lists of the batch it was reading until a public list is read again, and holds those hosts until
+        # someone ticks "release_held". A missing branch starts a new state only before the first state was ever kept
+        # (ledger/tools-enabled on mcp-data, written once that first state is on the branch).
+        id: topen
+        if: env.QUICK != 'true' && env.DRY != 'true' && steps.tstate.outcome == 'success'
+        continue-on-error: true
+        working-directory: mcp-score
+        run: |
+          set -eo pipefail
+          pip install -q "jsonschema[format-nongpl]==4.26.0"  # checks each input schema against its own meta-schema, offline
+          out=$(python tool_list.py begin data/registry.json data/tools.json.gz --run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --ledger ../ledger/history/latest.json.gz --enabled ../ledger/tools-enabled ${{ inputs.release_held && '--release-held' || '' }})
+          echo "$out"
+          held=$(python -c 'import json,sys; print(json.loads(sys.argv[1])["held"])' "$out")
+          [ "$held" -eq 0 ] || echo "::warning::$held hosts are held: a run that was reading them ended unseen, so a request of theirs to wait may be lost. Run this workflow by hand with \"release_held\" ticked once that is no longer a concern."
+          ./keep_tool_state.sh data/tools.json.gz "$TOOLS_BASE" > data/tools-base
+          if [ ! -f ../ledger/tools-enabled ]; then
+            echo "bootstrap=$(cat data/tools-base)" >> "$GITHUB_OUTPUT"
+            echo "run=$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Read the tool lists remote servers give anyone who asks (no tool is called)
+        id: tread
+        if: steps.topen.outcome == 'success' && steps.topen.outputs.bootstrap == ''
+        continue-on-error: true  # the state saved so far is whole and is kept below; the run stays open in it
+        timeout-minutes: 50
+        working-directory: mcp-score
+        # the state is kept on the branch before each batch of hosts is read (data/tools-base follows the branch)
+        run: python tool_list.py read data/registry.json data/tools.json.gz --run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --keep ./keep_tool_state.sh --base-file data/tools-base --budget-minutes 40
+      - name: Keep the state of remote tool lists
+        id: keep_tools
+        # Each save of the reading step is a whole state, so one that stopped part way is kept too (still open: the
+        # next run treats what it was to read as unknown). Only a state whose reading finished closes the run.
+        if: always() && steps.topen.outcome == 'success' && steps.topen.outputs.bootstrap == ''
+        continue-on-error: true
+        run: mcp-score/keep_tool_state.sh mcp-score/data/tools.json.gz "$(cat mcp-score/data/tools-base)"
+
+  agents:
+    needs: [due, registry]
+    if: ${{ needs.due.outputs.run == 'true' && github.event_name != 'push' && !inputs.quick && !inputs.trials_only }}
+    runs-on: ubuntu-latest
     timeout-minutes: 90
+    outputs:
+      artifact: ${{ steps.pending.outputs.attempt }}
+      digest: ${{ steps.pending.outputs.digest }}
+      run: ${{ steps.pending.outputs.run }}
+    continue-on-error: true
     env:
-      DRY: ${{ github.event_name == 'workflow_dispatch' && !inputs.deploy }}
       SCAN_DAY: ${{ needs.due.outputs.day }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: registry-${{ needs.registry.outputs.artifact }}
+          path: mcp-score/data
       - name: Test
+        id: test_agents
         run: |
           pip install -q -r agents/requirements.txt
           (cd mcp-server && npm ci --ignore-scripts --no-audit --no-fund)  # the TypeScript parser the gate-3 tests read with
           python -m unittest discover -s agents/tests
+      - name: Deploy key present
+        id: haskey
+        env:
+          T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: '[ -z "$T" ] || echo "ok=true" >> "$GITHUB_OUTPUT"'
+      - name: Restore agent signals
+        if: steps.haskey.outputs.ok == 'true'  # sealed with the deploy key: without it nothing is fetched
+        uses: actions/cache/restore@v4
+        with:
+          path: agents/data/agents.json.sealed
+          key: agent-signals-sealed-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: agent-signals-sealed-
+      - name: Open the cached agent signals
+        id: decrypt_agents
+        if: steps.haskey.outputs.ok == 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          mkdir -p agents/data
+          python agents/cache_crypt.py open agents/data/agents.json.sealed agents/data/agents.json
+      - name: Public suffix list
+        id: suffixes
+        run: curl -sfL https://publicsuffix.org/list/public_suffix_list.dat -o /tmp/psl.dat || rm -f /tmp/psl.dat
+      - name: Scan public agent cards (time-boxed)
+        id: scan_cards
+        if: env.QUICK != 'true'
+        working-directory: agents
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          DRY_RUN: ${{ env.DRY }}
+        run: |
+          mkdir -p data ../mcp-score/data
+          # submitted cards (agent_queue.py): the same internal key as the claim service; it never leaves the runner
+          if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
+            export CLAIM_KEY=$(python3 -c 'import hmac,hashlib,os; print(hmac.new(os.environ["CLOUDFLARE_API_TOKEN"].encode(), b"synthfide-claim-internal", hashlib.sha256).hexdigest())')
+            echo "::add-mask::$CLAIM_KEY"
+          fi
+          python agent_queue.py fetch data/queue.json
+          python agent_scan.py hosts ../mcp-score/data/official.json seeds.txt data/hosts.json --psl /tmp/psl.dat --queue data/queue.json
+          python agent_scan.py signals data/hosts.json data/agents.json --budget-minutes 45 --psl /tmp/psl.dat
+          if [ "$DRY_RUN" != "true" ]; then python agent_queue.py done data/agents.json data/queue.json; fi
+      - name: Seal agent signals
+        id: sealed
+        if: always() && env.QUICK != 'true'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          [ -s agents/data/agents.json ] && [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "nothing to keep"; exit 0; }
+          python agents/cache_crypt.py seal agents/data/agents.json agents/data/agents.json.sealed && echo "ok=true" >> "$GITHUB_OUTPUT"
+      - name: Check the date and usable cards before recording a scan
+        id: original
+        if: always() && steps.sealed.outputs.ok == 'true' && steps.scan_cards.outcome == 'success'
+        working-directory: agents
+        run: |
+          python agent_pending.py check data/agents.json "$SCAN_DAY"
+          echo "digest=$(sha256sum data/agents.json.sealed | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - name: Keep encrypted evidence of an invalid scan
+        if: always() && steps.original.outcome == 'failure'
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-invalid-${{ github.run_attempt }}
+          path: agents/data/agents.json.sealed
+          retention-days: 90
+          if-no-files-found: error
+      - uses: actions/upload-artifact@v4
+        id: saved_scan
+        if: always() && steps.original.outputs.digest != ''
+        with:
+          name: agent-pending-${{ github.run_attempt }}
+          path: agents/data/agents.json.sealed
+          retention-days: 90
+          if-no-files-found: error
+      - id: pending
+        if: always() && steps.saved_scan.outcome == 'success'
+        run: |
+          echo "attempt=$GITHUB_RUN_ATTEMPT" >> "$GITHUB_OUTPUT"
+          echo "run=$GITHUB_RUN_ID" >> "$GITHUB_OUTPUT"
+          echo "digest=${{ steps.original.outputs.digest }}" >> "$GITHUB_OUTPUT"
+      - name: Save agent signals
+        if: always() && steps.original.outputs.digest != ''
+        uses: actions/cache/save@v4
+        with:
+          path: agents/data/agents.json.sealed
+          key: agent-signals-sealed-${{ github.run_id }}-${{ github.run_attempt }}
+
+  osv:
+    needs: [due, registry]
+    if: ${{ needs.due.outputs.run == 'true' && github.event_name != 'push' && !inputs.quick && !inputs.trials_only }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 28
+    outputs:
+      artifact: ${{ github.run_attempt }}
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: registry-${{ needs.registry.outputs.artifact }}
+          path: mcp-score/data
+      - name: Restore public vulnerability records (OSV) of the last run
+        uses: actions/cache/restore@v4
+        with:
+          path: mcp-score/data/osv.json
+          key: mcp-osv-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mcp-osv-
+      - name: Read public vulnerability records (OSV) for each declared npm and PyPI version
+        id: read_osv
+        if: env.QUICK != 'true'
+        continue-on-error: true  # without them, server pages say the records could not be read
+        timeout-minutes: 20
+        working-directory: mcp-score
+        run: python before_install.py osv data/registry.json data/osv.json
+      - name: Save OSV records
+        if: always() && env.QUICK != 'true' && hashFiles('mcp-score/data/osv.json') != ''
+        uses: actions/cache/save@v4
+        with:
+          path: mcp-score/data/osv.json
+          key: mcp-osv-${{ github.run_id }}-${{ github.run_attempt }}
+      - uses: actions/upload-artifact@v4
+        if: hashFiles('mcp-score/data/osv.json') != ''
+        with:
+          name: osv-${{ github.run_attempt }}
+          path: mcp-score/data/osv.json
+          retention-days: 2
+          if-no-files-found: error
+
+  settle:
+    needs: [due, registry, scan, agents, osv, tools]
+    if: ${{ !cancelled() && needs.due.outputs.run == 'true' && (inputs.trials_only || inputs.target_chain || (needs.registry.result == 'success' && (github.event_name == 'push' || inputs.quick || needs.scan.result == 'success' || needs.agents.outputs.digest != ''))) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 180
+    env:
+      SCAN_DAY: ${{ needs.due.outputs.day }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Install daily record dependencies
+        id: signing_dependencies
+        run: pip install -q "cryptography==50.*"
+      - name: Record incomplete agent dates / 记录待补智能体日期
+        id: defer_agents
+        if: env.QUICK != 'true' && env.DRY != 'true' && needs.agents.outputs.digest != ''
+        env:
+          SOURCE_RUN: ${{ needs.agents.outputs.run }}
+          SOURCE_ATTEMPT: ${{ needs.agents.outputs.artifact }}
+          SOURCE_DIGEST: ${{ needs.agents.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: |
+          if git ls-remote --exit-code --heads origin mcp-data >/dev/null; then
+            git fetch -q origin mcp-data
+            git worktree add -q --detach _agent_pending FETCH_HEAD
+          else
+            rc=$?; [ "$rc" -eq 2 ] || exit 1
+            git worktree add -q --detach _agent_pending
+            (cd _agent_pending && git checkout --orphan first-scan && git rm -rqf .)
+          fi
+          python agents/agent_pending.py remember _agent_pending/agents/waiting.json "$SCAN_DAY" "$SOURCE_RUN" "$SOURCE_ATTEMPT" "$SOURCE_DIGEST"
+          cd _agent_pending
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add agents/waiting.json
+          if [ -f agents/invalid-scans.jsonl ]; then git add agents/invalid-scans.jsonl; fi
+          git diff --cached --quiet || git commit -qm "Pending agent dates"
+          bash ../mcp-score/push_ledger.sh
+      - name: Stop the build when the server scan failed
+        if: env.QUICK != 'true' && needs.scan.result != 'success'
+        run: exit 1
+      - name: Check today's completed record before any exercises
+        id: check_trials
+        env:
+          GH_TOKEN: ${{ github.token }}
+          LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
+        if: env.TRIALS_ONLY == 'true'
+        run: |
+          git fetch -q origin mcp-data:mcp-data || { echo "::error::trials_only needs a completed full run on mcp-data"; exit 1; }
+          git worktree add -q ledger mcp-data
+          python mcp-score/trial_refresh.py ledger "$SCAN_DAY"
+          python mcp-score/publication.py restore >> "$GITHUB_ENV"
+      - uses: actions/download-artifact@v4
+        if: env.TRIALS_ONLY != 'true' && env.TARGET_CHAIN == ''
+        with:
+          name: registry-${{ needs.registry.outputs.artifact }}
+          path: mcp-score/data
+      - uses: actions/download-artifact@v4
+        if: env.QUICK != 'true'
+        with:
+          name: scan-${{ needs.scan.outputs.artifact }}
+          path: mcp-score/data
+      - uses: actions/download-artifact@v4
+        if: env.QUICK != 'true' && needs.osv.outputs.artifact != ''
+        continue-on-error: true
+        with:
+          name: osv-${{ needs.osv.outputs.artifact }}
+          path: mcp-score/data
+      - name: Restore previous signals
+        if: env.QUICK == 'true' && env.TRIALS_ONLY != 'true' && env.TARGET_CHAIN == ''
+        uses: actions/cache/restore@v4
+        with:
+          path: mcp-score/data/signals.json
+          key: mcp-signals-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mcp-signals-
+      - name: Restore public vulnerability records (OSV) of the last run
+        if: env.QUICK == 'true' && env.TRIALS_ONLY != 'true' && env.TARGET_CHAIN == ''
+        uses: actions/cache/restore@v4
+        with:
+          path: mcp-score/data/osv.json
+          key: mcp-osv-${{ github.run_id }}-${{ github.run_attempt }}
+          restore-keys: mcp-osv-
+      - name: Install profile dependencies
+        id: profile_dependencies
+        continue-on-error: true
+        run: pip install -q -r agents/requirements.txt
       - name: Read usage history / 读取使用记录
+        id: read_usage
         if: env.QUICK != 'true' && env.DRY != 'true'
         continue-on-error: true
         env:
@@ -158,6 +618,7 @@ jobs:
           bash ../mcp-score/push_ledger.sh
           echo "pushed=true" >> "$GITHUB_OUTPUT"
       - name: Delete usage reports that have left the 30-day window
+        id: prune_usage
         # only after the day is published: a report is deleted once nothing still needs it
         if: steps.outcomes_pushed.outputs.pushed == 'true'
         continue-on-error: true
@@ -166,6 +627,8 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: python mcp-score/outcomes.py prune "$SCAN_DAY"
       - name: Keep incomplete usage dates / 保留待补使用日期
+        id: defer_usage
+        continue-on-error: true
         if: env.QUICK != 'true' && env.DRY != 'true' && steps.outcomes_pushed.outputs.pushed != 'true'
         run: |
           git fetch -q origin mcp-data
@@ -178,6 +641,7 @@ jobs:
           git diff --cached --quiet || git commit -qm "Pending usage dates"
           bash ../mcp-score/push_ledger.sh
       - name: Clear the private usage page's network records older than 9 days (one day behind the endpoint's hourly clean-up)
+        id: prune_network
         if: env.QUICK != 'true' && env.DRY != 'true'
         continue-on-error: true
         env:
@@ -185,6 +649,7 @@ jobs:
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: python mcp-score/outcomes.py usage-prune
       - name: Read delegation history / 读取授权记录
+        id: read_delegations
         if: env.QUICK != 'true' && env.DRY != 'true'
         continue-on-error: true
         env:
@@ -233,69 +698,66 @@ jobs:
           git diff --cached --quiet || git commit -qm "Delegation statements $(date -u +%F)"
           bash ../mcp-score/push_ledger.sh
       - name: Report a delegation day that was not published
+        id: report_delegations
         # the site build goes on; the next run starts again from the last published day, so no day is skipped
         if: steps.delegations.outcome == 'failure' || steps.delegations_signed.outcome == 'failure' || steps.delegations_pushed.outcome == 'failure'
         run: echo "::error::The delegation ledger was not published today; the next run fills in every missing day."
+      - uses: actions/download-artifact@v4
+        if: env.QUICK != 'true' && needs.agents.outputs.artifact != ''
+        continue-on-error: true
+        with:
+          name: agent-pending-${{ needs.agents.outputs.artifact }}
+          path: agents/data
+      - name: Retry the saved scan if the transfer failed
+        if: steps.defer_agents.outcome == 'success'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          digest=$(jq -er --arg day "$SCAN_DAY" '.[$day].sha256' _agent_pending/agents/waiting.json)
+          if ! echo "$digest  agents/data/agents.json.sealed" | sha256sum --check --status -; then
+            python agents/agent_pending.py recover _agent_pending/agents/waiting.json "$SCAN_DAY" agents/data/agents.json.sealed
+          fi
       - name: Deploy key present
         id: haskey
         env:
           T: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: '[ -z "$T" ] || echo "ok=true" >> "$GITHUB_OUTPUT"'
       - name: Restore agent signals
-        if: steps.haskey.outputs.ok == 'true'  # sealed with the deploy key: without it nothing is fetched
+        if: env.QUICK == 'true' && steps.haskey.outputs.ok == 'true'
         uses: actions/cache/restore@v4
         with:
           path: agents/data/agents.json.sealed
-          key: agent-signals-sealed-${{ github.run_id }}
+          key: agent-signals-sealed-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: agent-signals-sealed-
       - name: Open the cached agent signals
+        id: decrypt_agents
+        continue-on-error: true
         if: steps.haskey.outputs.ok == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: |
           mkdir -p agents/data
+          if [ "$QUICK" != true ]; then
+            digest="${{ needs.agents.outputs.digest }}"
+            if [ -s _agent_pending/agents/waiting.json ]; then
+              digest=$(jq -er --arg day "$SCAN_DAY" '.[$day].sha256' _agent_pending/agents/waiting.json)
+            fi
+            echo "$digest  agents/data/agents.json.sealed" | sha256sum --check -
+          fi
           python agents/cache_crypt.py open agents/data/agents.json.sealed agents/data/agents.json
       - name: Public suffix list
+        id: suffixes
         run: curl -sfL https://publicsuffix.org/list/public_suffix_list.dat -o /tmp/psl.dat || rm -f /tmp/psl.dat
-      - name: Scan public agent cards (time-boxed)
-        if: env.QUICK != 'true'
-        working-directory: agents
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-          DRY_RUN: ${{ env.DRY }}
-        run: |
-          mkdir -p data ../mcp-score/data
-          # submitted cards (agent_queue.py): the same internal key as the claim service; it never leaves the runner
-          if [ -n "$CLOUDFLARE_API_TOKEN" ]; then
-            export CLAIM_KEY=$(python3 -c 'import hmac,hashlib,os; print(hmac.new(os.environ["CLOUDFLARE_API_TOKEN"].encode(), b"synthfide-claim-internal", hashlib.sha256).hexdigest())')
-            echo "::add-mask::$CLAIM_KEY"
-          fi
-          python agent_queue.py fetch data/queue.json
-          (cd ../mcp-score && python scan.py registry data/registry.json)
-          python agent_scan.py hosts ../mcp-score/data/registry.json seeds.txt data/hosts.json --psl /tmp/psl.dat --queue data/queue.json
-          python agent_scan.py signals data/hosts.json data/agents.json --budget-minutes 45 --psl /tmp/psl.dat
-          if [ "$DRY_RUN" != "true" ]; then python agent_queue.py done data/agents.json data/queue.json; fi
-      - name: Seal agent signals
-        id: sealed
-        if: always() && env.QUICK != 'true'
-        env:
-          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: |
-          [ -s agents/data/agents.json ] && [ -n "$CLOUDFLARE_API_TOKEN" ] || { echo "nothing to keep"; exit 0; }
-          python agents/cache_crypt.py seal agents/data/agents.json agents/data/agents.json.sealed && echo "ok=true" >> "$GITHUB_OUTPUT"
-      - name: Save agent signals
-        if: always() && steps.sealed.outputs.ok == 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: agents/data/agents.json.sealed
-          key: agent-signals-sealed-${{ github.run_id }}
       - name: Read agent history / 读取智能体记录
+        id: profile_history
+        continue-on-error: true
         env:
           LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
         run: |
           git ls-remote --exit-code --heads origin mcp-data >/dev/null || { echo "no mcp-data branch yet"; exit 1; }
-          git fetch origin mcp-data:mcp-data && git worktree add ledger mcp-data
-          python mcp-score/retention.py view ledger "$RUNNER_TEMP/profiles" agents/history outcomes/history delegations/history
+          git fetch origin mcp-data && git worktree add --detach _profiles FETCH_HEAD
+          python mcp-score/retention.py view _profiles "$RUNNER_TEMP/profiles" agents/history outcomes/history delegations/history
       - name: Record agent identity history (kept on the mcp-data branch)
         id: agent_day
         continue-on-error: true
@@ -305,129 +767,47 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           [ "$QUICK" != "true" ] || { echo "quick run: history read, not extended"; exit 0; }
-          cards=$(python -c "import json;print(sum(1 for s in json.load(open('agents/data/agents.json')).values() if s.get('card')))")
-          [ "$cards" -gt 0 ] || { echo "no agent cards in this scan: history not extended"; exit 1; }
+          [ "${{ steps.profile_dependencies.outcome }}" = "success" ]
+          [ "${{ steps.profile_history.outcome }}" = "success" ]
           work="$RUNNER_TEMP/profiles/agents/history"
-          python agents/agent_pending.py replay ledger/agents/waiting.json "$SCAN_DAY" "$work" /tmp/psl.dat
-          python agents/agent_history.py "$work" agents/data/agents.json --date "$SCAN_DAY" --psl /tmp/psl.dat
-          python mcp-score/retention.py project ledger/agents/history "$work" "$SCAN_DAY"
-          python agents/agent_history.py verify ledger/agents/history
-          cd ledger
+          python agents/agent_pending.py record _profiles/agents/waiting.json "$SCAN_DAY" "$work" agents/data/agents.json --psl /tmp/psl.dat
+          python agents/agent_pending.py check agents/data/agents.json "$SCAN_DAY"
+          python mcp-score/retention.py project _profiles/agents/history "$work" "$SCAN_DAY"
+          python agents/agent_history.py verify _profiles/agents/history
+          cd _profiles
           git rm -q --ignore-unmatch agents/waiting.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add agents
           git diff --cached --quiet || git commit -qm "Agent history $(date -u +%F)"
           [ "$DRY" = "true" ] || bash ../mcp-score/push_ledger.sh
-      - name: Keep the encrypted scan for replay / 保存待补的加密扫描
-        id: saved_scan
-        if: steps.agent_day.outcome == 'failure' && env.DRY != 'true' && steps.sealed.outputs.ok == 'true'
-        continue-on-error: true
-        uses: actions/upload-artifact@v4
-        with:
-          name: agent-pending-${{ github.run_attempt }}
-          path: agents/data/agents.json.sealed
-          if-no-files-found: error
-      - name: Record incomplete agent dates / 记录待补智能体日期
-        if: steps.agent_day.outcome == 'failure' && env.DRY != 'true'
-        run: |
-          git fetch -q origin mcp-data
-          git worktree add -q --detach _agent_pending FETCH_HEAD
-          sealed=agents/data/agents.json.sealed
-          if [ "${{ steps.saved_scan.outcome }}" != success ]; then sealed="$RUNNER_TEMP/unavailable"; fi
-          python agents/agent_pending.py defer _agent_pending/agents/waiting.json "$SCAN_DAY" "$sealed"
-          cd _agent_pending
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add agents/waiting.json
-          git diff --cached --quiet || git commit -qm "Pending agent dates"
-          bash ../mcp-score/push_ledger.sh
       - name: Build agent profiles
         id: agent_build
+        if: steps.profile_history.outcome == 'success' && steps.profile_dependencies.outcome == 'success'
+        continue-on-error: true
         run: |
           # no readings (a quick run with no cached readings that open): the site keeps the last good build
           [ -s agents/data/agents.json ] || { echo "no agent readings: profiles not rebuilt"; exit 0; }
           export SUGGEST_OUTPUT="$GITHUB_OUTPUT"
-          python mcp-score/retention.py for-build ledger "$RUNNER_TEMP/profiles" "$SCAN_DAY"
-          python agents/agent_build.py agents/data/agents.json _agents --history "$RUNNER_TEMP/profiles/agents/history" --psl /tmp/psl.dat --outcomes "$RUNNER_TEMP/profiles/outcomes/history" --delegations "$RUNNER_TEMP/profiles/delegations/history"
+          python mcp-score/retention.py for-build _profiles "$RUNNER_TEMP/profiles" "$SCAN_DAY"
+          python agents/agent_build.py agents/data/agents.json "$RUNNER_TEMP/new-agents" --history "$RUNNER_TEMP/profiles/agents/history" --psl /tmp/psl.dat --outcomes "$RUNNER_TEMP/profiles/outcomes/history" --delegations "$RUNNER_TEMP/profiles/delegations/history"
+          python agents/site_check.py "$RUNNER_TEMP/new-agents"
+          mv "$RUNNER_TEMP/new-agents" _agents
           echo "built=true" >> "$GITHUB_OUTPUT"
       - name: Save agent profiles for the site build
+        continue-on-error: true
         if: steps.agent_build.outputs.built == 'true'
         uses: actions/cache/save@v4
         with:
           path: _agents
-          key: agents-site-${{ github.run_id }}
-
-  # Servers listed in other directories (mcp.so, Docker MCP Registry, awesome-mcp-servers) and not in the Registry.
-  # A job of its own, beside the agents job: mcp.so is read one page a second within an hour, so the first full read
-  # takes several days. If this job fails, the scan uses the last lists read in full.
-  directories:
-    needs: due
-    if: ${{ needs.due.outputs.run == 'true' && !(github.event_name == 'push' || inputs.quick) }}
-    runs-on: ubuntu-latest
-    continue-on-error: true
-    timeout-minutes: 80
-    steps:
-      - uses: actions/checkout@v5
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - name: Restore directory lists
-        uses: actions/cache/restore@v4
-        with:
-          path: mcp-score/data/sources
-          key: mcp-sources-${{ github.run_id }}
-          restore-keys: mcp-sources-
-      - name: Read the directories (time-boxed)
-        working-directory: mcp-score
-        run: python sources.py fetch data/sources --budget-minutes 60
-      - name: Save directory lists
-        if: always()
-        uses: actions/cache/save@v4
-        with:
-          path: mcp-score/data/sources
-          key: mcp-sources-${{ github.run_id }}
-
-  scan:
-    needs: [due, agents, directories]  # directories is skipped on quick runs and may fail: !cancelled() goes on
-    if: ${{ !cancelled() && needs.due.outputs.run == 'true' }}
-    runs-on: ubuntu-latest
-    env:
-      # A manual run with deploy unticked is a dry run: nothing is published or written to mcp-data.
-      DRY: ${{ github.event_name == 'workflow_dispatch' && !inputs.deploy }}
-      SCAN_DAY: ${{ needs.due.outputs.day }}
-    timeout-minutes: 330
-    steps:
+          key: agents-site-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Stop if the new agent list exceeds its size limit
-        if: needs.agents.outputs.oversize == 'true'
+        id: check_suggestions
+        if: steps.agent_build.outputs.oversize == 'true'
         run: exit 1
-      - uses: actions/checkout@v5
-        with:
-          fetch-depth: 0
-      - uses: actions/setup-python@v6
-        with:
-          python-version: "3.12"
-      - name: Restore previous signals
-        uses: actions/cache/restore@v4
-        with:
-          path: mcp-score/data/signals.json
-          key: mcp-signals-${{ github.run_id }}
-          restore-keys: mcp-signals-
-      - name: Restore the Registry of the last full run (a quick run builds from it; a full run keeps its directory servers)
-        id: reg
-        uses: actions/cache/restore@v4
-        with:
-          path: mcp-score/data/registry.json
-          key: mcp-registry-${{ github.run_id }}
-          restore-keys: mcp-registry-
-      - name: Fetch the Registry
-        if: env.QUICK != 'true' || steps.reg.outputs.cache-matched-key == ''
-        working-directory: mcp-score
-        run: |
-          mkdir -p data
-          [ ! -f data/registry.json ] || cp data/registry.json data/prev-registry.json
-          python scan.py registry data/registry.json
       - name: Get the claim ledger (kept on the mcp-data branch)
+        id: ledger
+        if: env.TRIALS_ONLY != 'true'
         run: |
           # A new, empty ledger only when the branch does not exist (exit code 2); any other failure stops the run,
           # so a network problem can never restart the Early Claim count or the history.
@@ -437,92 +817,20 @@ jobs:
             rc=$?; [ "$rc" -eq 2 ] || { echo "cannot read the mcp-data branch (exit $rc)"; exit 1; }
             git worktree add --detach ledger && (cd ledger && git checkout --orphan mcp-data && git rm -rqf . )
           fi
-      - name: Restore directory lists
-        uses: actions/cache/restore@v4
-        with:
-          path: mcp-score/data/sources
-          key: mcp-sources-${{ github.run_id }}
-          restore-keys: mcp-sources-
-      - name: Add servers found only in other directories
-        # idempotent: a Registry restored for a quick run already has them, and merging again gives the same file
-        working-directory: mcp-score
-        # A lost cache keeps the last run's directory servers (prev-registry.json); ending with less than half of the
-        # count live on synthfide.com stops the run, so pages are never removed by accident.
-        run: |
-          mkdir -p data/sources
-          python sources.py merge data/registry.json data/sources --previous data/prev-registry.json --expect https://synthfide.com/mcp/directories.json
-      - name: Save the Registry for quick runs
-        if: env.QUICK != 'true' || steps.reg.outputs.cache-matched-key == ''  # the next quick run skips the fetch
-        uses: actions/cache/save@v4
-        with:
-          path: mcp-score/data/registry.json
-          key: mcp-registry-${{ github.run_id }}
-      - name: Scan (incremental, time-boxed)
-        if: env.QUICK != 'true'
-        working-directory: mcp-score
+      - name: Enable the first persisted tool state before contacting hosts
+        id: enable
+        if: env.QUICK != 'true' && env.DRY != 'true' && needs.tools.outputs.bootstrap != ''
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python scan.py signals data/registry.json data/signals.json --github-api --claims ../ledger/claims.json --budget-minutes ${{ inputs.budget || '240' }}
-      - name: Save signals
-        if: always() && env.QUICK != 'true'
-        uses: actions/cache/save@v4
-        with:
-          path: mcp-score/data/signals.json
-          key: mcp-signals-${{ github.run_id }}
-      - name: Restore public vulnerability records (OSV) of the last run
-        uses: actions/cache/restore@v4
-        with:
-          path: mcp-score/data/osv.json
-          key: mcp-osv-${{ github.run_id }}
-          restore-keys: mcp-osv-
-      - name: Read public vulnerability records (OSV) for each declared npm and PyPI version
-        if: env.QUICK != 'true'
-        continue-on-error: true  # without them, server pages say the records could not be read
-        timeout-minutes: 20
-        working-directory: mcp-score
-        run: python before_install.py osv data/registry.json data/osv.json
-      - name: Save OSV records
-        if: always() && env.QUICK != 'true' && hashFiles('mcp-score/data/osv.json') != ''
-        uses: actions/cache/save@v4
-        with:
-          path: mcp-score/data/osv.json
-          key: mcp-osv-${{ github.run_id }}
-      - name: Get the state of remote tool lists (kept on the mcp-tools branch, one commit)
-        id: tstate
-        continue-on-error: true  # without it, nothing is read or kept today and pages have no tools line
+          OPENED: ${{ needs.tools.outputs.bootstrap }}
         run: |
-          set +e; git ls-remote --exit-code --heads origin mcp-tools > /tmp/tools-head; rc=$?; set -e
-          if [ "$rc" -eq 0 ]; then
-            base=$(cut -f1 /tmp/tools-head)
-            git fetch -q origin "+refs/heads/mcp-tools:refs/remotes/origin/mcp-tools"
-            [ "$(git rev-parse refs/remotes/origin/mcp-tools)" = "$base" ] || { echo "mcp-tools moved while being read"; exit 1; }
-            git show "$base:tools.json.gz" > mcp-score/data/tools.json.gz
-          elif [ "$rc" -eq 2 ]; then
-            base=""  # no state yet: tool_list.py starts one only before the first state was ever kept
-          else
-            echo "cannot read the mcp-tools branch (exit $rc)"; exit 1
-          fi
-          echo "TOOLS_BASE=$base" >> "$GITHUB_ENV"
-      - name: Open today's reading of remote tool lists
-        # Before anything is read, the run is written down as open on the branch, and again before each batch of hosts
-        # with the hosts it is about to read: if this run never closes it (killed, or its last push lost), the next run
-        # hides the lists of the batch it was reading until a public list is read again, and holds those hosts until
-        # someone ticks "release_held". A missing branch starts a new state only before the first state was ever kept
-        # (ledger/tools-enabled on mcp-data, written once that first state is on the branch).
-        id: topen
-        if: env.QUICK != 'true' && env.DRY != 'true' && steps.tstate.outcome == 'success'
-        continue-on-error: true
-        working-directory: mcp-score
-        run: |
-          set -eo pipefail
-          pip install -q "jsonschema[format-nongpl]==4.26.0"  # checks each input schema against its own meta-schema, offline
-          out=$(python tool_list.py begin data/registry.json data/tools.json.gz --run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --ledger ../ledger/history/latest.json.gz --enabled ../ledger/tools-enabled ${{ inputs.release_held && '--release-held' || '' }})
-          echo "$out"
-          held=$(python -c 'import json,sys; print(json.loads(sys.argv[1])["held"])' "$out")
-          [ "$held" -eq 0 ] || echo "::warning::$held hosts are held: a run that was reading them ended unseen, so a request of theirs to wait may be lost. Run this workflow by hand with \"release_held\" ticked once that is no longer a concern."
-          ./keep_tool_state.sh data/tools.json.gz "$TOOLS_BASE" > data/tools-base
-          if [ ! -f ../ledger/tools-enabled ]; then
-            cd ../ledger
+          pip install -q "jsonschema[format-nongpl]==4.26.0"
+          git fetch -q origin mcp-tools
+          git show FETCH_HEAD:tools.json.gz > mcp-score/data/tools.json.gz
+          current=$(git rev-parse FETCH_HEAD)
+          first=$(python mcp-score/tool_list.py initial mcp-score/data/tools.json.gz ledger/tools-enabled "$OPENED" "$current")
+          if [ "$first" = yes ]; then
+            echo "$OPENED" > mcp-score/data/tools-base
+            cd ledger
             date -u +%FT%TZ > tools-enabled
             git config user.name "github-actions[bot]"
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -531,23 +839,28 @@ jobs:
             bash ../mcp-score/push_ledger.sh
             git fetch -q origin mcp-data
             git cat-file -e FETCH_HEAD:tools-enabled  # nothing is read until the mark is on the branch
+            echo "first=true" >> "$GITHUB_OUTPUT"
           fi
       - name: Read the tool lists remote servers give anyone who asks (no tool is called)
-        id: tread
-        if: steps.topen.outcome == 'success'
+        id: initial_read
+        if: steps.enable.outputs.first == 'true'
+        env:
+          OPEN_RUN: ${{ needs.tools.outputs.run }}
         continue-on-error: true  # the state saved so far is whole and is kept below; the run stays open in it
         timeout-minutes: 50
         working-directory: mcp-score
         # the state is kept on the branch before each batch of hosts is read (data/tools-base follows the branch)
-        run: python tool_list.py read data/registry.json data/tools.json.gz --run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --keep ./keep_tool_state.sh --base-file data/tools-base --budget-minutes 40
+        run: python tool_list.py read data/registry.json data/tools.json.gz --run "$OPEN_RUN" --keep ./keep_tool_state.sh --base-file data/tools-base --budget-minutes 40
       - name: Keep the state of remote tool lists
+        id: keep_tools
         # Each save of the reading step is a whole state, so one that stopped part way is kept too (still open: the
         # next run treats what it was to read as unknown). Only a state whose reading finished closes the run.
-        if: always() && steps.topen.outcome == 'success'
+        if: always() && steps.enable.outputs.first == 'true'
         continue-on-error: true
         run: mcp-score/keep_tool_state.sh mcp-score/data/tools.json.gz "$(cat mcp-score/data/tools-base)"
       - name: Use the kept state of remote tool lists (pages and history show only what the branch holds)
-        if: always() && steps.tstate.outcome == 'success'
+        id: read_kept_tools
+        if: success() && env.TRIALS_ONLY != 'true' && env.TARGET_CHAIN == ''
         continue-on-error: true
         run: |
           rm -f mcp-score/data/tools-kept.json.gz
@@ -556,25 +869,16 @@ jobs:
             git show "$(cut -f1 /tmp/tools-head):tools.json.gz" > mcp-score/data/tools-kept.json.gz
             python mcp-score/tool_list.py check mcp-score/data/tools-kept.json.gz || rm -f mcp-score/data/tools-kept.json.gz
           fi
-      - name: Can the runner reach websites? (reference sites for the Early Claim gate)
-        if: env.QUICK != 'true'
-        run: |
-          ok=0
-          for u in https://www.wikipedia.org/ https://www.python.org/ https://www.mozilla.org/; do
-            curl -sfL -o /dev/null --max-time 15 "$u" && ok=$((ok+1)) || echo "not reachable: $u"
-          done
-          echo "reference websites reachable: $ok of 3"
-          if [ "$ok" -ge 2 ]; then echo "SITE_NET_OK=1" >> "$GITHUB_ENV"; fi
       - name: Update the claim ledger (kept on the mcp-data branch)
         id: claims
         if: env.QUICK != 'true'
         env:
           # Early Claim places are settled only by the full daily run (or a deliberate manual deploy), never after a push.
           MCP_OFFICIAL: ${{ (github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.deploy)) && '1' || '0' }}
+          SITE_NET_OK: ${{ needs.scan.outputs.site_net_ok }}
           SCAN_STARTED: ${{ needs.due.outputs.started }}  # only checks made by this run count for the gate
           CLAIM_PLACES: worker  # places come from the live claim service (next step), never from this ledger
         run: |
-          curl -sfL https://publicsuffix.org/list/public_suffix_list.dat -o /tmp/psl.dat || rm -f /tmp/psl.dat
           set -o pipefail
           python mcp-score/claims.py ledger/claims.json mcp-score/data/registry.json mcp-score/data/signals.json /tmp/psl.dat | tee /tmp/claims.out
           grep -q "settled: True" /tmp/claims.out && echo "settled=true" >> "$GITHUB_OUTPUT" || echo "settled=false" >> "$GITHUB_OUTPUT"
@@ -605,53 +909,120 @@ jobs:
             bash ../mcp-score/push_ledger.sh
           fi
       - name: Read daily history / 读取每日记录
+        id: read_history
         env:
+          GH_TOKEN: ${{ github.token }}
           LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
         run: |
           python mcp-score/retention.py view ledger "$RUNNER_TEMP/scores" history outcomes/history
+          if [ "$TRIALS_ONLY" = true ]; then exit 0; fi
+          if [ -n "$TARGET_CHAIN" ] || { [ "$DRY" != true ] && [ -s ledger/rebuild.json ]; }; then
+            original=$(jq -er .day ledger/rebuild.json)
+            if [ "$QUICK" = true ] || [ "$original" = "$SCAN_DAY" ]; then
+              python mcp-score/publication.py restore "$original" >> "$GITHUB_ENV"
+              echo "SCAN_DAY=$original" >> "$GITHUB_ENV"
+              exit 0
+            fi
+          fi
           echo "SCORE_AT=$(date -u +%FT%TZ)" >> "$GITHUB_ENV"
+          if [ "$QUICK" != true ] && [ "$DRY" != true ]; then
+            if [ -s ledger/history/manifest.jsonl ]; then
+              last=$(tail -n 1 ledger/history/manifest.jsonl | jq -er .date)
+              [[ "$last" < "$SCAN_DAY" ]] || { echo "Original scan unavailable / 无法取得原始扫描"; exit 1; }
+            fi
+            echo "new=true" >> "$GITHUB_OUTPUT"
+            echo "CHECK_SCORES=1" >> "$GITHUB_ENV"
+          fi
       - name: Run today's public exercises / 运行当天的公开练习
-        if: env.QUICK != 'true' && env.DRY != 'true'
+        id: exercises
+        env:
+          TRIAL_WAIT_FILE: ${{ github.workspace }}/ledger/trial-waits.json
+          TRIAL_KEEP: ${{ github.workspace }}/mcp-score/keep_trial_waits.sh
+          TRIAL_RECEIPTS: ${{ runner.temp }}/trial-receipts
+          GH_TOKEN: ${{ github.token }}
+        if: env.DRY != 'true' && (env.QUICK != 'true' || env.TRIALS_ONLY == 'true')
         working-directory: mcp-score
-        continue-on-error: true
-        run: python -m trials "$RUNNER_TEMP/scores/history" "$SCAN_DAY" > "$RUNNER_TEMP/trials.json"
+        continue-on-error: ${{ !inputs.trials_only }}
+        run: |
+          git -C ../ledger config user.name "github-actions[bot]"
+          git -C ../ledger config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          options=()
+          if [ "$TRIALS_ONLY" = true ]; then options=(--replace); fi
+          python -m trials "$RUNNER_TEMP/scores/history" "$SCAN_DAY" "${options[@]}" > "$RUNNER_TEMP/trials.json"
+      - name: Keep the original waiting times after an interrupted save
+        if: always() && (steps.exercises.outcome == 'failure' || steps.exercises.outcome == 'cancelled')
+        uses: actions/upload-artifact@v4
+        with:
+          name: trial-waits-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/trial-receipts/*.json
+          if-no-files-found: ignore
+      - name: Refresh only today's exercises in the signed history
+        id: replace_trials
+        if: env.TRIALS_ONLY == 'true'
+        run: |
+          python mcp-score/trial_refresh.py ledger "$SCAN_DAY" "$RUNNER_TEMP/scores/history" "$RUNNER_TEMP/trials.json"
+          python mcp-score/history.py verify ledger/history
+          cd ledger
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add history
+          git diff --cached --quiet || git commit -qm "Public exercises $SCAN_DAY"
+      - name: Bind the original scan to the signed day
+        if: steps.read_history.outputs.new == 'true'
+        run: python mcp-score/publication.py bind "${{ needs.registry.outputs.artifact }}" "${{ needs.scan.outputs.artifact }}" "${{ needs.osv.outputs.artifact }}"
+      - uses: actions/upload-artifact@v4
+        if: steps.read_history.outputs.new == 'true'
+        with:
+          name: rebuild-${{ github.run_attempt }}
+          path: |
+            mcp-score/data/registry.json
+            mcp-score/data/signals.json
+            mcp-score/data/osv.json
+            mcp-score/data/tools-kept.json.gz
+            mcp-score/data/sources/lists.json
+            mcp-score/data/sources/mcpso.json
+          retention-days: 3
+          if-no-files-found: error
       - name: Record daily history (kept on the mcp-data branch)
+        id: record_history
         # A quick run must not write the day's record before the full daily run has scanned.
         if: env.QUICK != 'true'
         run: |
           trials=()
           if [ "$DRY" != "true" ]; then trials=(--trials-file "$RUNNER_TEMP/trials.json"); fi
+          if [ "$DRY" != true ]; then trials+=(--scan-inputs ledger/rebuild.json); fi
           python mcp-score/history.py "$RUNNER_TEMP/scores/history" mcp-score/data/registry.json mcp-score/data/signals.json --date "$SCAN_DAY" --score-at "$SCORE_AT" --osv mcp-score/data/osv.json --tools mcp-score/data/tools-kept.json.gz "${trials[@]}"
           python mcp-score/retention.py project ledger/history "$RUNNER_TEMP/scores/history"
           python mcp-score/history.py verify ledger/history
           cd ledger
           git add history
           git diff --cached --quiet || git commit -qm "Daily history $(date -u +%F)"
-      - name: Install daily record dependencies
-        run: pip install -q "cryptography==50.*"
       - name: Seal the verified daily record
-        if: env.QUICK != 'true' && env.DRY != 'true'
+        id: sign_history
+        if: github.ref == 'refs/heads/main' && env.DRY != 'true' && (env.QUICK != 'true' || env.TRIALS_ONLY == 'true')
         env:
           SYNTHFIDE_SIGNING_KEY: ${{ secrets.SYNTHFIDE_SIGNING_KEY }}
-        run: python mcp-score/daily_archive.py append ledger "$(git -C ledger rev-parse HEAD)"
+        run: |
+          if [ "$TRIALS_ONLY" = true ]; then
+            : "${SYNTHFIDE_SIGNING_KEY:?trials_only requires a signing key}"
+          fi
+          python mcp-score/daily_archive.py append ledger "$(git -C ledger rev-parse HEAD)"
+          if [ "$TRIALS_ONLY" = true ]; then python mcp-score/trial_refresh.py ledger "$SCAN_DAY"; fi
       - name: Stamp new records and complete pending proofs
-        if: env.QUICK != 'true' && env.DRY != 'true'
+        id: timestamps
+        if: env.DRY != 'true' && (env.QUICK != 'true' || env.TRIALS_ONLY == 'true')
         continue-on-error: true
         timeout-minutes: 4
         env:
           SYNTHFIDE_TSA_URLS: ${{ vars.SYNTHFIDE_TSA_URLS }}
-        run: python mcp-score/daily_archive.py timestamps ledger
-      - name: Publish history and archive together
-        if: env.QUICK != 'true' && env.DRY != 'true'
         run: |
-          cd ledger
-          git add archive
-          git diff --cached --quiet || git commit -qm "Daily record and time proofs"
-          bash ../mcp-score/push_ledger.sh
+          options=()
+          if [ "$TRIALS_ONLY" = true ]; then options=(--head-only); fi
+          python mcp-score/daily_archive.py timestamps ledger "${options[@]}"
       - name: Sign the day's history chain (public Sigstore transparency log, no key to keep)
         # manifest.jsonl ends with a hash chain over every earlier day; signing it each day gives a public, independent
         # timestamp, so no past day can be rewritten unnoticed. Check: gh attestation verify manifest.jsonl -R synthfide/synthfide
-        if: env.QUICK != 'true' && env.DRY != 'true'
+        if: env.DRY != 'true' && (env.QUICK != 'true' || env.TRIALS_ONLY == 'true')
         uses: actions/attest-build-provenance@v2
         with:
           subject-path: ledger/history/manifest.jsonl
@@ -661,29 +1032,33 @@ jobs:
           path: |
             /tmp/cards/cache
             /tmp/cards/scenes
-          key: mcp-cards-${{ github.run_id }}
+          key: mcp-cards-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: mcp-cards-
-      - name: Restore agent profiles (built by the agents job, or the last good build)
+      - name: Restore the last good agent profiles
         continue-on-error: true
         uses: actions/cache/restore@v4
+        if: steps.agent_build.outputs.built != 'true'
         with:
           path: _agents
-          key: agents-site-${{ github.run_id }}
+          key: agents-site-${{ github.run_id }}-${{ github.run_attempt }}
           restore-keys: agents-site-
       - name: Check the size of restored agent suggestions
+        id: check_profiles
         run: python agents/site_check.py size _agents
       - name: Add agent profiles to the site
+        id: add_profiles
         continue-on-error: true
         run: |
           # a restored build is copied only when it is complete; a partial one never reaches the site
           mkdir -p _site
           if [ -d _agents/agents ] && python agents/site_check.py _agents; then cp -r _agents/agents _site/; else echo "no complete agent profiles: none added"; fi
       - name: Build site
+        id: build_site
         # after the agent profiles, so the score-card budget counts them and the site stays under the size limit
         run: |
           mkdir -p _site
           # the restored _agents build is already copied into _site/agents above; a second copy only fills the site
-          rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' --exclude /agents --exclude /_agents --exclude __pycache__ ./ _site/
+          rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' --exclude /agents --exclude /_agents --exclude /_profiles --exclude /_ledger_o --exclude /_ledger_g --exclude /_o_work --exclude /_g_work --exclude /_usage_pending --exclude /_agent_pending --exclude __pycache__ ./ _site/
           if [ -s _site/agents/api/index.json ]; then python site/build.py _site; fi
           python mcp-score/retention.py for-build ledger "$RUNNER_TEMP/scores" "$SCAN_DAY"
           python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --score-at "$SCORE_AT" --only-scanned --claims /tmp/claims-live.json --cards /tmp/cards --history "$RUNNER_TEMP/scores/history" --outcomes "$RUNNER_TEMP/scores/outcomes/history" --sources mcp-score/data/sources --osv mcp-score/data/osv.json --tools mcp-score/data/tools-kept.json.gz
@@ -693,6 +1068,7 @@ jobs:
           python mcp-score/sources.py stamp _site
           python mcp-score/sitemap.py _site  # after every page is written: lists them all for search engines
       - name: Render score cards
+        id: render_cards
         run: |
           sudo apt-get install -y -q fonts-noto-cjk fonts-noto-core libraqm0 libfribidi0 >/dev/null
           pip install -q pillow fonttools brotli numpy rfc8785==0.1.4 "jsonschema[format-nongpl]==4.26.0"  # the tool-list tests need it, and a quick run skips the step that installs it
@@ -713,8 +1089,9 @@ jobs:
           path: |
             /tmp/cards/cache
             /tmp/cards/scenes
-          key: mcp-cards-${{ github.run_id }}
+          key: mcp-cards-${{ github.run_id }}-${{ github.run_attempt }}
       - name: Keep sample cards from a dry run
+        id: sample_cards
         if: env.DRY == 'true'
         run: mkdir -p /tmp/sample && find _site/mcp/card -name '*.jpg' | head -40 | xargs -I{} cp --parents {} /tmp/sample/
       - uses: actions/upload-artifact@v4
@@ -722,11 +1099,31 @@ jobs:
         with:
           name: sample-cards
           path: /tmp/sample
+      - name: Check the daily files and scores in the finished site
+        if: env.DRY != 'true'
+        run: python mcp-score/publication.py stamp
       - uses: actions/upload-pages-artifact@v4
         if: ${{ github.event_name != 'workflow_dispatch' || inputs.deploy }}
         with:
           path: _site
+      - name: Prepare the publication reference
+        if: env.DRY != 'true' && (env.QUICK != 'true' || env.TRIALS_ONLY == 'true')
+        env:
+          LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
+        run: |
+          python mcp-score/publication.py stage
+          git -C ledger add rebuild.json
+          if [ -f ledger/publication.json ]; then git -C ledger add publication.json; fi
+      - name: Publish history and archive together
+        id: push_history
+        if: env.DRY != 'true' && (env.QUICK != 'true' || env.TRIALS_ONLY == 'true')
+        run: |
+          cd ledger
+          git add archive
+          git diff --cached --quiet || git commit -qm "Daily record and time proofs"
+          bash ../mcp-score/push_ledger.sh
       - name: Publish a rebuild started by the site deploy
+        id: deploy
         # A run started with the workflow token does not start site-cloudflare.yml when it ends, so ask for it here.
         if: github.event_name == 'workflow_dispatch' && inputs.deploy && github.triggering_actor == 'github-actions[bot]'
         env:
@@ -734,15 +1131,17 @@ jobs:
         run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/site-cloudflare.yml/dispatches" -f ref=main -f "inputs[run]=${{ github.run_id }}"
       - name: Save and verify daily originals / 保存并核对每日原件
         id: originals
-        if: env.QUICK != 'true' && env.DRY != 'true'
+        if: env.DRY != 'true' && (env.QUICK != 'true' || env.TRIALS_ONLY == 'true')
         continue-on-error: true
         env:
           LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
         run: python mcp-score/retention.py move ledger
       - name: Record an incomplete backup / 提示私有保存未完成
+        id: backup_notice
         if: steps.originals.outcome == 'failure'
         run: echo "Private copy unconfirmed, public records retained / 私有副本未核实，公开记录已保留" >> "$GITHUB_STEP_SUMMARY"
       - name: Publish the verified window / 更新已核实的公开范围
+        id: publish_window
         if: steps.originals.outputs.verified == 'true'
         run: |
           cd ledger
@@ -756,13 +1155,15 @@ jobs:
             bash ../mcp-score/push_ledger.sh
           fi
       - name: Mark today's full run as complete (scheduled runs later today are then cancelled)
+        id: mark_complete
         # Only after the ledger settled and the site was built and uploaded; otherwise a later scheduled run tries again.
         # If writing the marker fails, the run still counts as published; a later scheduled run only repeats the scan.
-        if: env.QUICK != 'true' && env.DRY != 'true' && needs.agents.outputs.complete == 'true' && steps.claims.outputs.settled == 'true' && steps.sync.outputs.synced == 'true'
+        if: env.QUICK != 'true' && env.DRY != 'true' && steps.profile_dependencies.outcome == 'success' && steps.agent_day.outcome == 'success' && steps.outcomes_pushed.outputs.pushed == 'true' && steps.delegations_pushed.outcome == 'success' && steps.claims.outputs.settled == 'true' && steps.sync.outputs.synced == 'true'
         continue-on-error: true
         run: |
           cd ledger
-          printf '{"day": "%s", "run": %s, "finished_at": "%s"}\n' "${{ needs.due.outputs.day }}" "${{ github.run_id }}" "$(date -u +%FT%TZ)" > last-full-success.json
+          (cd .. && python mcp-score/publication.py marker) > "$RUNNER_TEMP/marker"
+          mv "$RUNNER_TEMP/marker" last-full-success.json
           git add last-full-success.json
           git commit -qm "Full run complete for ${{ needs.due.outputs.day }}"
           bash ../mcp-score/push_ledger.sh

@@ -947,6 +947,33 @@ class Round5(unittest.TestCase):
         finally:
             del os.environ["SYNTHFIDE_PROXY_RESOLVES"]
 
+    def test_first_read_is_not_repeated_after_the_saved_state_advances(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state = os.path.join(folder, "tools.gz")
+            marker = os.path.join(folder, "tools-enabled")
+            clock = lambda: _t("2025-12-19T12:00:00Z")
+            TL.begin([ENTRY], state, "run-1", first=True, clock=clock)
+            with self.assertRaises(TL.BadState):
+                TL.initial_read(state, marker, "A", "B")
+            sent = []
+            def send(*args):
+                sent.append(args[0])
+                return _public("a")(*args)
+            def settle(current):
+                if TL.initial_read(state, marker, "A", current):
+                    with open(marker, "x") as out:
+                        out.write("enabled")
+                    TL.refresh([ENTRY], state, "run-1", send=send, pause=0, clock=clock)
+            settle("A")
+            self.assertTrue(sent)
+            sent.clear()
+            settle("B")
+            self.assertFalse(sent)
+            with open(state, "wb") as out:
+                out.write(b"damaged")
+            with self.assertRaises(TL.BadState):
+                settle("C")
+
     def test_a_state_that_is_missing_or_not_whole_is_never_taken_for_an_empty_one(self):
         import gzip
         asked = []
