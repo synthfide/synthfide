@@ -150,8 +150,8 @@ async function reader(zh: boolean, db: DB | undefined, q: string, owner: number)
     .catch(() => "unknown" as const) : "unknown";
   const btn = (to: string, label: string) => `<form method="post" action="${to}${q}"><button>${esc(label)}</button></form>`;
   return `<h2 id="reader">${T("Let Claude read the numbers", "让 Claude 帮你看数据")}</h2>
-<p>${T("Create a private access code and send it to Claude. Anyone with the code can read the shared figures but cannot change them. You can cancel access at any time.",
-    "生成专用口令发给 Claude。拿到口令的人可以查看允许分享的数字，无法修改数据。你随时可以取消授权。")}</p>
+<p>${T("Create a private access code and send it to Claude. Anyone with the code can read the shared figures and the recent report details, but cannot change anything. You can cancel access at any time.",
+    "生成专用口令发给 Claude。拿到口令的人可以查看允许分享的数字和最近反馈的内容，无法修改数据。你随时可以取消授权。")}</p>
 ${t === "unknown" ? `<p class="warn">${T("We could not check whether an access code is active. Try again in a minute, or cancel any existing code below.", "暂时读不到是否有口令在用。请过一分钟刷新，也可以直接取消已有授权。")}</p>
 <div class="row">${btn("/stats/token/revoke", T("Cancel access", "取消授权"))}</div>`
     : t ? `<p>${T("An access code is active.", "已有一个可用的口令。")} ${T("Created", "生成于")} ${esc(when(t.created, zh))}${T(", last read", "，最近一次读取")} ${esc(when(t.used, zh))}${T(".", "。")}</p>
@@ -494,13 +494,14 @@ function recentSection(reports: RecentReport[] | undefined, zh: boolean, T: Tran
     `近 ${DAYS} 天还没有收到反馈。`));
 
   const label = (labels: Labels, key: string | null) => key ? translated(labels, key, T) : "—";
+  const kindOf = (subject: string) => subject.startsWith("agent:") ? T("Agent:", "智能体：") : T("Server:", "服务器：");
   const body = reports.map(r => {
     const names = usedWith(r.used_with);
     const replaced = r.instead_of ? explanation(T(`Replaced ${r.instead_of}`, `替代了 ${r.instead_of}`)) : "";
     const together = names.length ? explanation(T(`Used with ${names.join(", ")}`, `一起使用的服务器有 ${names.join("、")}`)) : "";
     const result = r.outcome === null ? T("No result reported", "没说结果") : label(RESULTS, r.outcome);
     return `<tr><td>${esc(when(r.created, zh))}</td>
-<td class="m">${esc(r.subject.replace(/^(server|agent):/, ""))}${replaced}${together}</td>
+<td class="m">${esc(kindOf(r.subject))} ${esc(r.subject.replace(/^(server|agent):/, ""))}${replaced}${together}</td>
 <td>${esc(result)}</td><td>${esc(label(STAGES, r.stage))}</td>
 <td>${esc(label(PROBLEMS, r.problem))}</td><td>${esc(label(CHOICES, r.decision))}</td></tr>`;
   }).join("");
@@ -510,7 +511,7 @@ function recentSection(reports: RecentReport[] | undefined, zh: boolean, T: Tran
     `近 ${DAYS} 天最多显示 50 条，最新的排在前面。只有写了使用结果的反馈才计入反馈份数。`))
     + table([
       T("Received", "收到时间"),
-      T("Server", "服务器"),
+      T("Server or agent", "服务器或智能体"),
       T("Result", "使用结果"),
       T("When it went wrong", "出错环节"),
       T("What went wrong", "问题类型"),

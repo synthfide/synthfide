@@ -516,6 +516,25 @@ describe("private page", () => {
     expect(prepare.mock.calls.length).toBeGreaterThan(0);
   });
 
+  it("says whether each report is about a server or an agent with the same name", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] }).setSystemTime(new Date("2026-12-20T12:00:00Z"));
+    const db = sqlite(), e = env({ OUTCOMES: db }), { cookie } = await signIn(e, OWNER);
+    db.raw.exec(`
+      INSERT INTO outcomes (ticket_id, subject, source, evidence, created, outcome)
+      VALUES ('a1', 'agent:demo.test/tool', 's', 'L1', '2026-12-19T10:00:00.000Z', 'worked'),
+        ('s1', 'server:demo.test/tool', 's', 'L1', '2026-12-18T10:00:00.000Z', 'failed');
+    `);
+    const zh = await (await get(e, "/stats", { cookie })).text();
+    const en = await (await get(e, "/stats?lang=en", { cookie })).text();
+    expect(zh).toContain("服务器或智能体");
+    expect(zh).toContain("智能体： demo.test/tool");
+    expect(zh).toContain("服务器： demo.test/tool");
+    expect(en).toContain("Server or agent");
+    expect(en).toContain("Agent: demo.test/tool");
+    expect(en).toContain("Server: demo.test/tool");
+    expect(zh.indexOf("智能体： demo.test/tool")).toBeLessThan(zh.indexOf("服务器： demo.test/tool"));
+  });
+
   it("distinguishes an empty list from failed reads, including synchronous errors", async () => {
     const db = sqlite(), e = env({ OUTCOMES: db }), { cookie } = await signIn(e, OWNER);
     const page = async (q = "") => {
