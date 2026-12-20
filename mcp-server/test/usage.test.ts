@@ -89,6 +89,44 @@ describe("remote endpoint counts", () => {
   const CALL = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "check_mcp", arguments: { target: "io.github.nobody/x" } } };
   const today = () => new Date().toISOString().slice(0, 10);
 
+  it("keeps only resolved public names across HTTP and MCP calls", async () => {
+    const known = "io.github.github/github-mcp-server";
+    const { db } = await run([
+      get(known + "&via=badge&m=prompt", "curl/8"),
+      get("io.github.private/never-published&via=private-token&m=secret", "curl/8"),
+      mcp({ ...CALL, params: { name: "check_mcp", arguments: { target: known } } }),
+      mcp({ ...CALL, params: { name: "get_mcp_transparency_score", arguments: { server: known } } }),
+      mcp({ ...CALL, params: { name: "compare_servers", arguments: { names: [known, "io.github.private/no-such-server"] } } }),
+      mcp({ ...CALL, params: { name: "search_servers", arguments: { query: "private-search-text" } } }),
+    ]);
+    const events = rows(db, "SELECT * FROM usage_events ORDER BY rowid");
+    expect(events).toHaveLength(6);
+    expect(Object.keys(events[0]).sort()).toEqual(["client","m","outcome","subject","tool","ts","via"]);
+    // Writes finish in any order, so match each call by its tool rather than by position.
+    const by = (tool: string) => events.filter((e) => e.tool === tool);
+    expect(by("http_check")).toEqual(expect.arrayContaining([
+      expect.objectContaining({ subject: known, via: "badge", m: "prompt" }),
+      expect.objectContaining({ subject: null, via: "unknown", m: "unknown" }),
+    ]));
+    for (const tool of ["check_mcp", "get_mcp_transparency_score", "compare_servers"]) expect(by(tool).map((e) => e.subject)).toEqual([known]);
+    expect(by("search_servers").map((e) => e.subject)).toEqual([null]);
+    expect(JSON.stringify(events)).not.toMatch(/private|secret|198\.51|no-such|never-published|search-text/);
+  });
+
+  it("takes an agent domain exclusively from its public card", async () => {
+    const { publicAgent, publicServer } = await import("../src/tools.js");
+    expect(publicAgent({ url: "https://agent.example.com/.well-known/agent-card.json" })).toBe("agent.example.com");
+    expect(publicAgent({ url: "https://example.com:443/cards/public.json" })).toBe("example.com");
+    expect(publicAgent({ url: "https://example.com/card.json?token=secret" })).toBeUndefined();
+    expect(publicAgent({ url: "https://198.51.100.7/card.json" })).toBeUndefined();
+    expect(publicAgent({ url: "https://user:secret@example.com/card.json" })).toBeUndefined();
+    expect(publicAgent({ url: "(address hidden 0123456789abcdef)" })).toBeUndefined();
+    expect(publicAgent(null)).toBeUndefined();
+    for (const status of ["ambiguous", "not_found"] as const) {
+      expect(publicServer({ status, query: "private-query", candidates: [] })).toBeUndefined();
+    }
+  });
+
   it("labels each call with its kind of caller and keeps networks only for real use", async () => {
     const { usage, nets } = await run([
       get("io.github.nobody/a", "curl/8"), get("io.github.nobody/b", "curl/8", "198.51.100.200"), // same /24: one network
@@ -173,7 +211,8 @@ describe("usage store", () => {
     await record(db, "script", "check_mcp", "ok", n, D("2031-03-05", "00:00:01"));
     expect(rows(db, "SELECT day, n FROM usage ORDER BY day")).toEqual([{ day: "2031-03-04", n: 50 }, { day: "2031-03-05", n: 1 }]);
     expect(rows(db, "SELECT day FROM usage_nets ORDER BY day")).toEqual([{ day: "2031-03-04" }, { day: "2031-03-05" }]);
-    expect(rows(db, "SELECT day, rows FROM usage_budget ORDER BY day")).toEqual([{ day: "2031-03-04", rows: 300 }, { day: "2031-03-05", rows: 6 }]);
+    expect(rows(db, "SELECT day, rows FROM usage_budget ORDER BY day")).toEqual([{ day: "2031-03-04", rows: 400 }, { day: "2031-03-05", rows: 8 }]);
+    expect(rows(db, "SELECT count(*) AS n FROM usage_events")).toEqual([{ n: 51 }]);
   });
   it("a write that fails is simply not counted, and never throws", async () => {
     const db = sqlite(); db.down = true;
@@ -193,13 +232,80 @@ describe("usage store", () => {
   it("never goes over the budget: the last call that fits brings it to the limit exactly", async () => {
     const db = sqlite();
     db.raw.exec(`INSERT INTO usage_budget VALUES ('2031-03-04', ${ROWS_MAX - 10})`);
-    await record(db, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-04")); // an AI app's check with its channel row: 8 fit
-    await record(db, "agent:claude", "check_mcp", "ok", await net("b"), D("2031-03-04")); // 2 left: refused
-    expect(rows(db, "SELECT rows FROM usage_budget")).toEqual([{ rows: ROWS_MAX - 2 }]);
+    await record(db, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-04")); // ten rows fit
+    await record(db, "agent:claude", "check_mcp", "ok", await net("b"), D("2031-03-04")); // no room
+    expect(rows(db, "SELECT rows FROM usage_budget")).toEqual([{ rows: ROWS_MAX }]);
+    expect(rows(db, "SELECT count(*) AS n FROM usage_events")).toEqual([{ n: 1 }]);
     expect(rows(db, "SELECT n FROM usage")).toEqual([{ n: 1 }]);
     const b = await board(db, D("2031-03-05"), async () => { throw new Error("offline"); });
     expect(b.days[0].full).toBe(true); // no room for one more call
   });
+  it("rolls back the daily count and budget if the event insert fails", async () => {
+    const db = sqlite();
+    db.raw.exec("DROP TABLE usage_events");
+    await expect(record(db, "script", "check_mcp", "ok", await net("a"), D("2031-03-04"))).resolves.toBeUndefined();
+    for (const table of ["usage", "usage_budget", "usage_nets"])
+      expect(rows(db, `SELECT * FROM ${table}`)).toEqual([]);
+  });
+
+  it("expires events at the 30-day second boundary without deleting daily totals", async () => {
+    const db = sqlite(), now = D("2031-03-11"), cut = now - 30 * 86400_000;
+    for (const at of [cut - 1000, cut, cut + 1000])
+      await record(db, "script", "http_check", "ok", null, at);
+    await rollup(db, now);
+    expect(rows(db, "SELECT ts FROM usage_events ORDER BY ts")).toEqual([
+      { ts: cut / 1000 }, { ts: cut / 1000 + 1 },
+    ]);
+    expect(rows(db, "SELECT sum(n) AS n FROM usage")).toEqual([{ n: 3 }]);
+  });
+
+  it("uses the same filters for calls, matches, submissions and feedback", async () => {
+    const { readRecords } = await import("../src/records.js");
+    const db = sqlite(), now = D("2031-03-11"), at = D("2031-03-10");
+    const add = (tool: string, outcome: string) =>
+      record(db, "agent:claude", tool, outcome, null, at, { via: "badge", m: "prompt" });
+    await add("check_mcp", "ok");
+    await add("http_check", "not_found");
+    await add("check_mcp", "ambiguous");
+    await add("check_mcp", "error");
+    await add("mcp_initialize", "ok");
+    await add("check_agent", "not_found");
+    await add("submit_agent", "queued");
+    await add("submit_agent", "already_queued");
+    await add("get_agent_nudge", "ok");
+    await record(db, "bot", "check_mcp", "ok", null, at);
+    const list = async (query: string) =>
+      (await readRecords(db, new URLSearchParams(query), now))!.records;
+    expect(await list("metric=uses")).toHaveLength(8);
+    expect(await list("metric=kind&kind=bot")).toHaveLength(1);
+    expect(await list("metric=uses&tool=check_mcp")).toHaveLength(3);
+    expect(await list("metric=uses&client=agent%3Aclaude")).toHaveLength(8);
+    expect(await list("metric=looked")).toHaveLength(3);
+    expect(await list("metric=found")).toHaveLength(2);
+    expect(await list("metric=connects")).toHaveLength(1);
+    expect(await list("metric=agent_checks")).toHaveLength(1);
+    expect(await list("metric=submits")).toHaveLength(1);
+    expect(await list("metric=nudges")).toHaveLength(1);
+    expect(await list("metric=channel&week=2031-03-10&via=badge&m=prompt")).toHaveLength(4);
+    expect(await list("metric=channel&week=2031-03-10&via=none&m=none")).toHaveLength(0);
+    db.raw.exec(`
+      INSERT INTO outcomes(ticket_id,subject,source,evidence,created,outcome,stage,problem,experience_source,decision)
+      VALUES('private-id','server:example/tool','private-net','L1','2031-03-10T12:00:00.000Z','failed','auth','timeout','private-group','abandoned');
+      INSERT INTO decisions(ticket_id,subject,created,experience_source,decision)
+      VALUES('private-choice','agent:demo.example','2031-03-10T11:00:00.000Z','private-group','switched');
+    `);
+    expect(await list("metric=reports")).toHaveLength(1);
+    expect(await list("metric=recent")).toHaveLength(2);
+    expect(await list("metric=decisions")).toHaveLength(2);
+    expect(await list("metric=switched")).toHaveLength(1);
+    const reports = await list("metric=reports&day=2031-03-10");
+    expect(reports[0]).toMatchObject({ stage: "auth", problem: "timeout" });
+    expect(Object.keys(reports[0]).sort()).toEqual([
+      "created","decision","external","instead_of","outcome","problem","stage","subject","used_with",
+    ]);
+    expect(JSON.stringify(reports)).not.toMatch(/private-|experience_source|ticket_id|asn/);
+  });
+
   it("keeps networks only for real use, not for a bare connection or a crawler", async () => {
     const db = sqlite(), at = D("2031-03-04");
     await record(db, "bot", "check_mcp", "ok", await netOf(SECRET, "a", "bot"), at);
@@ -331,6 +437,89 @@ describe("private page", () => {
     expect(await isOwner(e, deps(e), req)).toBe(true);
     expect(await isOwner(e, deps(e), req, (exp + 1) * 1000)).toBe(false);
   });
+  it("protects both record routes, validates parameters, paginates and escapes output", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] }).setSystemTime(new Date("2031-03-11T12:00:00Z"));
+    const e = env(), db = e.OUTCOMES as ReturnType<typeof sqlite>;
+    const { cookie } = await signIn(e, OWNER);
+    const token = "sfro_" + "a".repeat(43);
+    db.raw.prepare("INSERT INTO stats_token (id,hash,owner,created) VALUES (1,?,?,'x')")
+      .run(createHash("sha256").update(token).digest("hex"), OWNER);
+    const bearer = { authorization: `Bearer ${token}` };
+    const page = "/stats/records", api = "/stats/data/records";
+    for (const path of [page, api]) {
+      expect((await get(e, path)).status).toBe(404);
+      expect((await get(e, path, { authorization: `Bearer sfro_${"b".repeat(43)}` })).status).toBe(404);
+      expect((await post(e, path, { cookie, ...bearer })).status).toBe(404);
+    }
+    expect((await get(e, page, bearer)).status).toBe(404);
+    expect((await get(e, api, { cookie })).status).toBe(404);
+    expect((await get(e, api + "?token=" + token)).status).toBe(404);
+
+    for (const q of [
+      "metric=unknown", "metric=uses&metric=all", "metric=uses&limit=201",
+      "metric=uses&page=0", "metric=uses&page=-1", "metric=uses&limit=1.5",
+      "metric=uses&day=2031-02-29", "metric=uses&tool=unknown",
+      "metric=uses&client=agent%3Aprivate", "metric=reports&tool=check_mcp",
+      "metric=channel&week=2031-03-10&via=badge&m=evil",
+      "metric=channel&week=2031-03-11", "metric=uses&source=private",
+      "metric=uses&day=2031-03-10%27%20OR%201%3D1",
+    ]) {
+      expect((await get(e, api + "?" + q, bearer)).status).toBe(404);
+      expect((await get(e, page + "?" + q, { cookie })).status).toBe(404);
+    }
+
+    const ts = Date.parse("2031-03-10T10:00:00Z") / 1000;
+    db.raw.prepare("UPDATE usage_event_start SET ts = ? WHERE k = 1").run(ts);
+    const insert = db.raw.prepare("INSERT INTO usage_events(ts,client,tool,outcome,subject) VALUES (?,'script','http_check','ok',?)");
+    for (let i = 0; i <= 200; i++) insert.run(ts, i === 200 ? "<img src=x onerror=alert(1)>&" : "demo/" + i);
+    const q = "?metric=uses&day=2031-03-10&limit=200";
+    const json = await get(e, api + q, bearer);
+    expect(json.status).toBe(200);
+    expect(json.headers.get("cache-control")).toBe("no-store, private");
+    const text = await json.text(), first = JSON.parse(text);
+    expect(text).not.toContain("<img");
+    expect(first.records).toHaveLength(200);
+    expect(first.more).toBe(true);
+    expect(first.records[0].subject).toContain("<img");
+    expect(first.records[199].subject).toBe("demo/1");
+    const second = await (await get(e, api + q + "&page=2", bearer)).json();
+    expect(second.records).toHaveLength(1);
+    expect(second.records[0].subject).toBe("demo/0");
+    expect(second.more).toBe(false);
+
+    const response = await get(e, page + q, { cookie });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
+    const markup = await response.text();
+    expect(markup).toContain("&lt;img src=x onerror=alert(1)&gt;&amp;");
+    expect(markup).not.toContain("<img");
+    expect(markup).toContain("下一页");
+    expect(markup).toContain("2031-03-10 10:00:00");
+
+    const old = await get(e, page + "?metric=uses&day=2031-03-09", { cookie });
+    expect(await old.text()).toContain("这一天之前只存了合计数");
+    const expired = await (await get(e, api + "?metric=uses&day=2031-01-01", bearer)).json();
+    expect(expired.records).toEqual([]);
+    expect(expired.history).toContain("30 天");
+
+    db.raw.exec("DELETE FROM stats_token");
+    expect((await get(e, api + q, bearer)).status).toBe(404);
+  });
+
+  it("links each dashboard metric to its corresponding records", async () => {
+    const db = sqlite(), at = Date.parse("2031-03-10T06:00:00Z");
+    await record(db, "agent:claude", "check_mcp", "ok", null, at);
+    const b = await board(db, Date.parse("2031-03-11T06:00:00Z"), noFetch);
+    const markup = render(b, true);
+    for (const metric of ["uses", "kind", "looked", "found", "reports", "agent_checks", "submits", "nudges", "connects", "recent"])
+      expect(markup).toContain(`/stats/records?metric=${metric}`);
+    expect(markup).toContain("tool=check_mcp");
+    expect(markup).toContain("client=agent%3Aclaude");
+    expect(markup).toContain("day=2031-03-10");
+    expect(markup).toContain("查看记录");
+    expect(render(b, false)).toContain("View records");
+  });
+
   it("the old key link and old key header open nothing", async () => {
     vi.stubGlobal("fetch", noFetch);
     const e = env({ STATS_KEY_SHA256: HASH });
@@ -514,6 +703,18 @@ describe("private page", () => {
     expect(j.recent_reports.map((r: { subject: string }) => r.subject)).toEqual(["agent:demo.latest", "server:demo/<img>&", "server:demo/ok", "server:demo/bad"]);
     expect(j.recent_reports[1]).toMatchObject({ outcome: "partly", stage: "auth", problem: "timeout", decision: "checking", instead_of: "old/<b>" });
     expect(prepare.mock.calls.length).toBeGreaterThan(0);
+    const detail = await get(e, "/stats/data/records?metric=reports&day=2026-12-19", { authorization: `Bearer ${token}` });
+    const detailText = await detail.text();
+    expect(detail.status).toBe(200);
+    expect(detailText).not.toMatch(/private-|6451234|experience_source|ticket_id|"source"|"asn"|<img>|<script>/);
+    const details = JSON.parse(detailText);
+    expect(details.records).toHaveLength(1);
+    expect(details.records[0]).toEqual(j.recent_reports[1]);
+    const ownerDetail = await (await get(e, "/stats/records?metric=reports&day=2026-12-19", { cookie })).text();
+    expect(ownerDetail).toContain("登录或授权时");
+    expect(ownerDetail).toContain("等了太久也没收到回复");
+    expect(ownerDetail).toContain("demo/&lt;img&gt;&amp;");
+    expect(ownerDetail).not.toMatch(/private-|6451234|<img>|<script>|<b>/);
   });
 
   it("says whether each report is about a server or an agent with the same name", async () => {
@@ -589,7 +790,7 @@ describe("private page", () => {
     expect(list).toHaveLength(50);
     expect(list?.[0]).toEqual({
       subject: "server:demo/new", created: new Date(now).toISOString(), outcome: "worked",
-      stage: null, problem: null, decision: null, instead_of: null, used_with: null,
+      stage: null, problem: null, decision: null, instead_of: null, used_with: null, external: 0,
     });
     expect(list?.[49].subject).toBe("server:demo/49");
     expect(await recentReports(undefined, now)).toBeUndefined();

@@ -6,7 +6,7 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { NotFound, ScoreClient } from "./data.js";
 import { createServer } from "./server.js";
-import { AGENT_DISCLAIMER, checkResult, locateTarget, serverSubject, SERVER_VERSION, withTicket } from "./tools.js";
+import { AGENT_DISCLAIMER, checkResult, locateTarget, publicAgent, publicServer, serverSubject, SERVER_VERSION, withTicket } from "./tools.js";
 import { agentResult, findAgent } from "./agentcheck.js";
 import { configOf, getNudge, purgeNudges, purgeSubmissions, queueDone, queueToScan, submitAgent, switchConfig, type NudgeDeps, type SubmitDeps } from "./spread.js";
 import { payeeKey } from "./agents.js";
@@ -135,12 +135,15 @@ export function flush(env: Env, ctx: Ctx | undefined, force = false): void {
 export const _signals = () => ({ batch, pending }); // for tests
 
 /** Records an answered call on the private usage page (usage.ts), after the answer is sent. */
-function use(env: Env, ctx: Ctx | undefined, client: Client, from: Origin, chan: Channel = null): (tool: string, outcome: string) => void {
-  return (tool, outcome) => {
+function use(env: Env, ctx: Ctx | undefined, client: Client, from: Origin, chan: Channel = null): (tool: string, outcome: string, subject?: string) => void {
+  return (tool, outcome, subject) => {
     if (!env.OUTCOMES || !ctx) return;
     // a note for another agent is counted without the caller's network: who claimed it is never kept
     const net = NUDGES.includes(tool) ? Promise.resolve(null) : netOf(env.OUTCOME_SOURCE_SECRET, from.net, client);
-    ctx.waitUntil(net.then((n) => recordUse(env.OUTCOMES as unknown as DB, client, tool, outcome, n, Date.now(), chan)).catch(() => undefined));
+    const at = Date.now();
+    try {
+      ctx.waitUntil(net.then(n => recordUse(env.OUTCOMES as unknown as DB, client, tool, outcome, n, at, chan, subject)).catch(() => undefined));
+    } catch { /* an unavailable execution context cannot affect the answer */ }
   };
 }
 
@@ -256,8 +259,17 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     if (reviewed) return reviewed;
     const claimed = await claimRoutes(req, env, path, url, (p) => ctx?.waitUntil(p));
     if (claimed) return claimed;
-    if (path === "/feedback" || path === "/feedback/status") return await feedback(req, env, path, url);
-    if (path === "/outcome") return await outcome(req, env, from);
+    const httpUse = use(env, ctx, classify(req.headers.get("user-agent"), false), from, channelOf(url));
+    if (path === "/feedback" || path === "/feedback/status") {
+      const response = await feedback(req, env, path, url);
+      if (path === "/feedback" && req.method === "POST") httpUse("http_feedback", response.ok ? "ok" : "error");
+      return response;
+    }
+    if (path === "/outcome") {
+      const response = await outcome(req, env, from);
+      if (req.method === "POST") httpUse("http_outcome", response.ok ? "ok" : "error");
+      return response;
+    }
     if (path === "/mcp") {
       let client = requestClient(req, true), info: string | null = null;
       if (req.method === "POST") { // refuse large bodies before the SDK parses them, and stop reading at the limit
@@ -272,7 +284,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       const store = env.FEEDBACK;
       await createServer(scores(env), {
-        signals: (s: Signal) => { count(s); used(s.tool, s.outcome); },
+        signals: (s: Signal, subject?: string) => { count(s); used(s.tool, s.outcome, subject); },
         ...(claimDeps(env) ? { claim: {
           start: (name: string) => claimStart(claimDeps(env)!, name, url.origin),
           verify: async (name: string, method: "file" | "dns" | "gist", gist?: string) => {
@@ -318,7 +330,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
         const u = typeof b?.agent_card_url === "string" ? b.agent_card_url : typeof b?.agent === "string" ? b.agent : "";
         const r = await submitted(env, from, u);
         count({ tool: "http_submit", outcome: "error" in r ? "error" : r.status, ms: 0 });
-        use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_submit", "error" in r ? "error" : r.status);
+        httpUse("http_submit", "error" in r ? "error" : r.status);
         return "error" in r ? json({ error: r.error, message: r.message[l], messages: r.message }, r.error === "too_many" ? 429 : r.error === "unavailable" ? 503 : 400)
           : json({ status: r.status, agent_id: r.agent_id, message: r.message[l], messages: r.message, ...(r.profile ? { profile: r.profile } : {}) });
       }
@@ -328,7 +340,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       if (a.length < 3 || a.length > 500) return json({ error: l === "zh" ? "请填写 agent：对方的名片地址或网站" : "agent is required: the other agent's card address or website" }, 400);
       const r = await getNudge(d, a, l);
       count({ tool: "http_nudge", outcome: r.for_the_other_agent ? "ok" : "not_found", ms: 0 });
-      use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_nudge", r.for_the_other_agent ? "ok" : "not_found");
+      httpUse("http_nudge", r.for_the_other_agent ? "ok" : "not_found");
       return json(r);
     }
     if (path === "/agents/internal") return await agentsInternal(req, env);
@@ -343,11 +355,12 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     if (path === "/check") {
       const target = trimWs(posted ? (typeof posted.target === "string" ? posted.target : "") : url.searchParams.get("target") ?? url.searchParams.get("q") ?? "");
       if (target.length < 2 || target.length > 4096) return json({ error: "target is required: a Registry name, install command, package, GitHub URL or remote URL (2 to 4096 characters)" }, 400);
-      const t0 = Date.now(), res = checkResult(scores(env), await locateTarget(scores(env), target), lang);
+      const t0 = Date.now(), match = await locateTarget(scores(env), target);
+      const res = checkResult(scores(env), match, lang);
       const out = (await withTicket(res, serverSubject(res.structuredContent), ticketer(env), lang)).structuredContent;
       const st = out.status === "not_found" || out.status === "ambiguous" || out.status === "unscored" ? out.status : "ok";
       count({ tool: "http_check", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: st, ms: Date.now() - t0 });
-      use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_check", st);
+      httpUse("http_check", st, publicServer(match));
       return json(out);
     }
     if (path === "/agent") {
@@ -361,7 +374,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       const r = agentResult(found, { agent, action: action as "connect" | "share_data" | "pay" | undefined, expected_payee, network }, lang, AGENT_DISCLAIMER[lang]);
       const out = (await withTicket({ content: [], structuredContent: r.data as Record<string, unknown> }, r.subject, ticketer(env), lang)).structuredContent;
       count({ tool: "http_agent", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: found.p ? "ok" : "not_found", ms: Date.now() - t0 });
-      use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_agent", found.p ? "ok" : "not_found");
+      httpUse("http_agent", found.p ? "ok" : "not_found", publicAgent(found.p));
       return json(out);
     }
     if (path === "/delegation") {
@@ -370,6 +383,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       const agents = [...p.getAll("agent"), ...p.getAll("agent_card_url")];
       if (agents.length > 1 || ["principal", "action"].some((k) => p.getAll(k).length > 1)) return refused("repeated", 400);
       const r = await delegation(env, from, p.get("principal") ?? "", agents[0] ?? "", p.get("action"));
+      httpUse("http_delegation", "error" in r ? "error" : "ok");
       if ("status" in r && typeof r.status === "number") return refused(r.error as ErrorCode, r.status);
       return json(r, "error" in r ? 400 : 200);
     }
@@ -380,7 +394,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       const t0 = Date.now();
       const hits = await s.searchWords(q, limit).catch(async (e) => { if (!(e instanceof NotFound)) throw e; return (await s.search(q, limit)).map((h) => ({ name: h.name, score: h.score ?? null })); });
       count({ tool: "http_search", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: hits.length ? "ok" : "not_found", ms: Date.now() - t0 });
-      use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_search", hits.length ? "ok" : "not_found");
+      httpUse("http_search", hits.length ? "ok" : "not_found");
       return json({ query: q, results: hits.map((h) => ({ name: h.name, score: h.score })), more: `${url.origin}/check?target=<name>` });
     }
     if (path === "/mcp/server-card") return json(serverCard(url.origin));

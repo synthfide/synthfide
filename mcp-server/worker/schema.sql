@@ -127,9 +127,27 @@ CREATE TABLE IF NOT EXISTS delegation_budget (day TEXT NOT NULL, kind TEXT NOT N
 
 -- Reviews by people live in their own database (synthfide-reviews, worker/reviews.sql), so a restore of this one never touches them.
 
--- Private usage page (usage.ts, stats.ts). Calls per UTC day, kind of client, tool and outcome; no query text or address.
+-- Private usage page. Daily totals and individual calls have different retention periods.
 CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, client TEXT NOT NULL, tool TEXT NOT NULL, outcome TEXT NOT NULL, n INTEGER NOT NULL,
   PRIMARY KEY (day, client, tool, outcome));
+-- One answered call. UTC seconds. Only names resolved from public records may enter subject.
+-- No request text, network identifiers, credentials or links to individual feedback tickets.
+CREATE TABLE IF NOT EXISTS usage_events (
+  ts INTEGER NOT NULL,
+  client TEXT NOT NULL,
+  tool TEXT NOT NULL,
+  outcome TEXT NOT NULL,
+  subject TEXT,
+  via TEXT CHECK (via IS NULL OR via IN ('direct','badge','share','unknown')),
+  m TEXT CHECK (m IS NULL OR m IN ('package','prompt','unknown'))
+);
+CREATE INDEX IF NOT EXISTS usage_events_time ON usage_events (ts);
+-- Keep the deployment boundary independently of the rolling event retention window.
+CREATE TABLE IF NOT EXISTS usage_event_start (
+  k INTEGER PRIMARY KEY CHECK (k = 1),
+  ts INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO usage_event_start (k, ts) VALUES (1, CAST(strftime('%s','now') AS INTEGER));
 -- keyed hashes of the networks that made a counted call each day (kid: which key made them). The hourly run clears
 -- rows older than 8 days.
 CREATE TABLE IF NOT EXISTS usage_nets (day TEXT NOT NULL, kid TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (day, kid, hash));

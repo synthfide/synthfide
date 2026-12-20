@@ -42,9 +42,9 @@ export async function netOf(secret: string | undefined, net: string, client: Cli
   } catch { return null; }
 }
 
-// Rows one call may write, indexes included: the count, the network and the budget line, two rows each, and a
-// check's channel row (two more).
-const COST = 6, CHAN_COST = 2;
+// Count, network, budget and event, including their indexes. Channel checks cost two more rows.
+// Reserve the maximum even when a network is unavailable or already counted.
+const COST = 8, CHAN_COST = 2;
 export const MOST = COST + CHAN_COST; // a day with less room than this may have turned a call away
 const room = (cost: number) => `coalesce((SELECT rows FROM usage_budget WHERE day = ?9), 0) + ${cost} <= ${ROWS_MAX}`; // ?9: the day of the write
 
@@ -63,13 +63,22 @@ export const weekOf = (day: string) => addDays(day, -((new Date(day + "T00:00:00
 
 /** Records one answered call, in one batch. Never throws. Once the day's budget is used up nothing more is written
  * that day (the page says so); a network hash is not written while hashes older than KEEP_DAYS + 1 days remain. */
-export async function record(db: DB | undefined, client: Client, tool: string, outcome: string, net: Net, now = Date.now(), chan: Channel = null): Promise<void> {
+export async function record(db: DB | undefined, client: Client, tool: string, outcome: string, net: Net, now = Date.now(), chan: Channel = null, subject?: string): Promise<void> {
   if (!db) return;
   const day = utcDay(now), b = (...v: unknown[]) => [...v, ...Array(8 - v.length).fill(null), day]; // the day is taken at the write
   const ch = net && client.startsWith("agent:") && CHAN_TOOLS.includes(tool) ? (chan ?? { via: "none", m: "none" }) : null, cost = COST + (ch ? CHAN_COST : 0);
   try {
     const s = [db.prepare(`INSERT INTO usage (day, client, tool, outcome, n) SELECT ?9, ?1, ?2, ?3, 1 WHERE ${room(cost)}
       ON CONFLICT(day, client, tool, outcome) DO UPDATE SET n = n + 1`).bind(...b(client, tool.slice(0, 40), outcome.slice(0, 40)))];
+    // The event and its daily count share the same budget check and transaction.
+    const via = chan ? ((VIAS as readonly string[]).includes(chan.via) ? chan.via : "unknown") : null;
+    const method = chan ? ((WAYS as readonly string[]).includes(chan.m) ? chan.m : "unknown") : null;
+    const resolved = subject && !["not_found", "ambiguous", "error", "bad_input"].includes(outcome)
+      && (LOOKUPS.includes(tool) || AGENT_CHECKS.includes(tool) || tool === "compare_servers")
+      ? subject : null;
+    s.push(db.prepare(`INSERT INTO usage_events (ts, client, tool, outcome, subject, via, m)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE ${room(cost)}`)
+      .bind(...b(Math.floor(now / 1000), client, tool.slice(0, 40), outcome.slice(0, 40), resolved, via, method)));
     if (net && counted(client) && tool !== "mcp_initialize") {
       s.push(db.prepare(`INSERT OR IGNORE INTO usage_nets (day, kid, hash) SELECT ?9, ?1, ?2 WHERE ${room(cost)}
         AND NOT EXISTS (SELECT 1 FROM usage_nets WHERE day < ?3)`).bind(...b(net.kid, net.hash, addDays(day, -KEEP_DAYS - 1))));
@@ -104,7 +113,15 @@ const KEEP = "NOT EXISTS (SELECT 1 FROM chan_weeks WHERE week = ?1) AND EXISTS (
 export const CHAN_ROLLUP = `INSERT INTO chan_weeks (week, via, m, networks)
       SELECT ?1, via, m, count(DISTINCT kid || ' ' || hash) FROM chan_nets WHERE day >= ?1 AND day < ?2 AND ${KEEP} GROUP BY via, m
       UNION ALL SELECT ?1, '*', '*', (SELECT count(DISTINCT kid || ' ' || hash) FROM chan_nets WHERE day >= ?1 AND day < ?2) WHERE ${KEEP}`;
+export const EVENT_PRUNE = "DELETE FROM usage_events WHERE ts < ?1";
+export const eventCutoff = (now: number) => Math.floor(now / 1000) - DAYS * 86400;
+
 export async function rollup(db: DB, now = Date.now()): Promise<void> {
+  // Event retention is independent of the network and channel summaries.
+  let pruneFailed = false;
+  try {
+    await db.prepare(EVENT_PRUNE).bind(eventCutoff(now)).run();
+  } catch { pruneFailed = true; }
   const today = utcDay(now), week = addDays(weekOf(today), -7), cut = addDays(today, -KEEP_DAYS);
   // last week, while all its days are still kept; in the same batch as the clean-up, so its hashes never go first
   const chan = week >= cut ? [db.prepare(CHAN_ROLLUP).bind(week, weekOf(today))] : [];
@@ -116,9 +133,10 @@ export async function rollup(db: DB, now = Date.now()): Promise<void> {
     db.prepare("DELETE FROM chan_nets WHERE day < ?1").bind(cut),
     db.prepare("DELETE FROM chan_paused WHERE day < ?1").bind(addDays(today, -7 * WEEKS - 7)),
   ]);
+  if (pruneFailed) throw new Error("usage event cleanup failed");
 }
 
-export type Row = { day: string; missing?: boolean; uses?: number; by_kind?: Record<string, number>; agents?: Record<string, number>; connects?: number;
+export type Row = { day: string; missing?: boolean; uses?: number; by_kind?: Record<string, number>; by_tool?: Record<string, number>; agents?: Record<string, number>; connects?: number;
   connect_agents?: Record<string, number>; found?: number; looked?: number; agent_checks?: number; submits?: number; nudges?: number; networks?: number; returning?: number; full?: boolean; reports?: number };
 /** Each part is read on its own and left out when it cannot be read: usage (the counts), nets (networks per day),
  * reports, claims... stale_hashes: the oldest day whose hashes should have been cleared by now. */
@@ -133,6 +151,8 @@ async function tryAll<T>(read: () => Promise<T>): Promise<T | undefined> {
 export type RecentReport = {
   created: string; subject: string; outcome: string | null; stage: string | null; problem: string | null;
   decision: string | null; instead_of: string | null; used_with: string | null;
+  /** 1 when the report counts toward the outside-feedback goals (a known app on a known network), else 0. */
+  external: number;
 };
 
 /** The owner's page and the read-only token's JSON. Kept out of Board and its shared cache. */
@@ -141,10 +161,10 @@ export async function recentReports(db: DB | undefined, now = Date.now()): Promi
   return tryAll(async () => {
     const start = new Date(now - DAYS * 86400_000).toISOString();
     const { results } = await db.prepare(`
-      SELECT created, subject, outcome, stage, problem, decision, instead_of, used_with
+      SELECT created, subject, outcome, stage, problem, decision, instead_of, used_with, experience_source IS NOT NULL AS external
       FROM outcomes WHERE created BETWEEN ?1 AND ?2
       UNION ALL
-      SELECT created, subject, NULL, NULL, NULL, decision, instead_of, NULL
+      SELECT created, subject, NULL, NULL, NULL, decision, instead_of, NULL, experience_source IS NOT NULL
       FROM decisions WHERE created BETWEEN ?1 AND ?2
       ORDER BY created DESC LIMIT 50`).bind(start, new Date(now).toISOString()).all<RecentReport>();
     return results;
@@ -228,6 +248,7 @@ export async function board(db: DB | undefined, now = Date.now(), get: (u: strin
         add(r.by_kind!, kindOf(c.client), c.n);
         if (!user) continue;
         r.uses! += c.n;
+        add(r.by_tool ??= Object.create(null), c.tool, c.n);
         if (agent) add(r.agents!, agent, c.n);
         if (AGENT_CHECKS.includes(c.tool)) r.agent_checks! += c.n;
         if (SUBMITS.includes(c.tool) && c.outcome === "queued") r.submits! += c.n; // new in the queue; repeats are not counted
@@ -290,7 +311,7 @@ export async function channels(db: DB | undefined, today: string): Promise<Chann
   return { weeks, since, ...(old[0]?.d ? { stale: old[0].d } : {}) };
 }
 
-async function fetchJson(u: string): Promise<unknown> {
+export async function fetchJson(u: string): Promise<unknown> {
   const r = await fetch(u, { headers: { "user-agent": "synthfide-usage-page", accept: "application/json" }, signal: AbortSignal.timeout(3000) });
   if (!r.ok) throw new Error(String(r.status));
   return r.json();

@@ -71,9 +71,9 @@ describe("channel counts", () => {
     const db = sqlite();
     await record(db, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-04"), CH);
     await record(db, "agent:claude", "search_servers", "ok", await net("a"), D("2031-03-04"));
-    expect(rows(db, "SELECT rows FROM usage_budget")).toEqual([{ rows: 14 }]);
+    expect(rows(db, "SELECT rows FROM usage_budget")).toEqual([{ rows: 18 }]);
     const full = sqlite();
-    full.raw.exec(`INSERT INTO usage_budget VALUES ('2031-03-04', ${ROWS_MAX - 6})`); // room for a plain call, not for a check
+    full.raw.exec(`INSERT INTO usage_budget VALUES ('2031-03-04', ${ROWS_MAX - 8})`); // room for a plain call, not for a check
     await record(full, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-04"), CH);
     expect([rows(full, "SELECT * FROM usage"), chanRows(full)]).toEqual([[], []]);
     expect((await channels(full, "2031-03-05"))?.weeks[0]).toMatchObject({ week: "2031-03-03", full: true, live: true });

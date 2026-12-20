@@ -41,6 +41,41 @@ class WorksWithoutJavaScript(unittest.TestCase):
         for p in (("404.html",), ("privacy", "index.html")):  # every page frame links the signed daily records
             self.assertIn('mcp/archive/', read(*p))
 
+    def test_privacy_explains_individual_calls_in_both_languages(self):
+        import build
+        page = build.privacy_page()
+        self.assertGreater(build.PRIVACY_UPDATED, "2026-12-20")
+        for phrase in (
+            "individual call records for 30 days",
+            "the time to the second",
+            "the domain of the agent's public card",
+            "the setup channel",
+            "no query text or network address",
+            "read-only access code",
+            "每次调用的明细保留 30 天",
+            "精确到秒",
+            "智能体公开名片的域名",
+            "接入渠道",
+            "不保存查询原文和网络地址",
+            "只读口令",
+            "对象留空",
+        ):
+            self.assertIn(phrase, page)
+        self.assertNotIn("keeps no record of what you looked up", page)
+        self.assertNotIn("普通查询不会留下你查了什么的记录", page)
+
+        for filename, words in (
+            ("README.md", ("30 days", "query text", "network address", "public card")),
+            ("README.zh-CN.md", ("30 天", "查询原文", "网络地址", "公开名片")),
+        ):
+            doc = read("mcp-server", filename)
+            for word in words:
+                self.assertIn(word, doc)
+        tools = read("mcp-server", "src", "tools.ts")
+        self.assertNotIn("The intent is counted with nothing about you or the user", tools)
+        self.assertNotIn("nothing else is kept", tools)
+        self.assertIn("调用明细不保存查询原文和网络地址", tools)
+
     def test_phone_menu_hides_links_only_with_js(self):
         css = read("assets", "site.css")
         self.assertNotRegex(css, r"(?m)^\s*header nav\{display:none\}")
