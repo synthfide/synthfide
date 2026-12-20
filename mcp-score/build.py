@@ -337,6 +337,8 @@ def changes_html(rows):
     def value(v):
         if v is None:
             return T("Not listed", "未声明")
+        if v == []:
+            return T("No parameters", "无参数")
         if isinstance(v, bool):
             return T("Yes", "是") if v else T("No", "否")
         return "<code>" + escape(", ".join(v) if isinstance(v, list) else v) + "</code>"
@@ -352,6 +354,10 @@ def changes_html(rows):
             change = T("Added", "新增") if e["to"] else T("Removed", "移除")
         else:
             change = f'{value(e["from"])} → {value(e["to"])}'
+        for param in e.get("server_text", {}).get("flagged", []):
+            kinds = " / ".join(T(*CH.INPUT_LABELS[k]) for k in param["kinds"])
+            change += " · <strong>" + T("New parameter", "新增参数") + " " + value(param["name"])
+            change += " " + T("may accept", "可能接收") + " " + kinds + "</strong>"
         items.append(f'<li><time>{escape(e["date"])}</time> {label} · {change}</li>')
     n = len(rows)
     title = T(f"{n} change{'s' if n != 1 else ''} in the last 30 days", f"最近 30 天有 {n} 项变化")

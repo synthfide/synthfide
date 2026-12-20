@@ -39,7 +39,36 @@ export function complete(r: Report | undefined): boolean {
   return !!r && Object.keys(st).length > 0 && Object.values(st).every((x) => x === "pass" || x === "na") && !(Number(r.pending) > 0);
 }
 
+const SOURCES = new Set(["npm", "pypi", "oci", "package", "registry", "remotes", "repository", "owner"]);
+
+function latestChange(r?: Report): string {
+  let latest = "";
+  for (const { field, from, to, date } of r?.changes ?? []) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(date) || date <= latest) continue;
+    if (field !== "parameters") {
+      if (!SOURCES.has(field) || !from || !to) continue;
+      if (Array.isArray(from) && Array.isArray(to) &&
+          (!from.some(x => !to.includes(x)) || !to.some(x => !from.includes(x)))) continue;
+    }
+    latest = date;
+  }
+  return latest;
+}
+
 export function verdict(k: Check, l: Lang): Verdict {
+  const base = installVerdict(k, l);
+  if (base.level === "pick" || base.level === "none") return base;
+  const date = latestChange(k.report);
+  if (!date) return base;
+  const note = l === "zh" ? `最近有变化，建议重新确认（发现于 ${date}）。`
+    : `Recent changes detected on ${date}. Please check again before installing.`;
+  if (base.level === "go" || base.level === "ok") {
+    return { level: "look", text: complete(k.report) ? note : note + " " + base.text };
+  }
+  return { level: base.level, text: base.text + " " + note };
+}
+
+function installVerdict(k: Check, l: Lang): Verdict {
   const zh = l === "zh", r = k.report, reg = k.facts?.registry_status || (r as { registry_status?: unknown } | undefined)?.registry_status;
   const v = (level: Level, en: string, z: string): Verdict => ({ level, text: zh ? z : en });
   if (k.status === "ambiguous") {

@@ -134,26 +134,35 @@ function ownerNote(c: ScoreClient, k: Check, l: Lang): string | undefined {
   return l === "zh" ? `这个服务器在 Synthfide 上的公开页面：${page}。所有者可以在这里认领：${page}#claim` : `This server's public page on Synthfide: ${page}. Its owner can claim it there: ${page}#claim`;
 }
 
-function changeNote(rows: { field: string }[], l: Lang): string {
+function changeNote(rows: NonNullable<Report["changes"]>, l: Lang): string {
   const zh = l === "zh", n = rows.length;
   const topics = new Set(rows.map(({ field }) => {
     switch (field) {
       case "npm": return zh ? "npm 包名" : "npm package names";
       case "pypi": return zh ? "PyPI 包名" : "PyPI package names";
       case "oci": return zh ? "镜像名" : "container image names";
+      case "package": return zh ? "其他安装包" : "other packages";
+      case "registry": return zh ? "安装包来源" : "package sources";
       case "remotes": return zh ? "远程地址" : "remote addresses";
       case "transport": return zh ? "连接方式" : "connection methods";
       case "repository": return zh ? "仓库地址" : "repository address";
       case "owner": return zh ? "仓库所有者" : "repository owner";
       case "namespace": return zh ? "Registry 发布方" : "Registry publisher";
       case "tools": return zh ? "工具清单" : "listed tools";
+      case "parameters": return zh ? "工具参数" : "tool parameters";
       case "readOnlyHint": return zh ? "只读标记" : "read-only flags";
       case "destructiveHint": return zh ? "删除或覆盖标记" : "delete or overwrite flags";
       default: return zh ? "登记信息" : "listing details";
     }
   }));
-  return zh ? `最近 30 天有 ${n} 项变化，涉及${[...topics].join("、")}。`
+  const note = zh ? `最近 30 天有 ${n} 项变化，涉及${[...topics].join("、")}。`
     : `${n} change${n === 1 ? "" : "s"} in the last 30 days involving ${[...topics].join(", ")}.`;
+  const found = new Set(rows.flatMap(e => e.server_text?.flagged?.flatMap(p => p.kinds) ?? []));
+  const labels = { path: ["paths", "路径"], url: ["URLs", "网址"], command: ["commands", "命令"], code: ["code", "代码"] };
+  const kinds = (Object.keys(labels) as (keyof typeof labels)[]).filter(k => found.has(k)).map(k => labels[k][zh ? 1 : 0]);
+  if (!kinds.length) return note;
+  const list = new Intl.ListFormat(l, { type: "disjunction" }).format(kinds);
+  return note + (zh ? `新增参数可能接收${list}。` : ` New parameters may accept ${list}.`);
 }
 
 /** The one-call answer an agent needs before installing: status, score, the main gaps and one sentence. */
@@ -299,7 +308,8 @@ const CHECK_OUT = {
   usage_30d: z.record(z.string(), z.unknown()).nullable().optional(),
   before_install: z.array(z.record(z.string(), z.unknown())).optional(),
   changes: z.array(z.object({ date: z.string(), field: z.string(), from: changeValue, to: changeValue,
-    via: z.string().optional(), server_text: z.object({ tool: z.string() }).optional() })).optional(),
+    via: z.string().optional(), server_text: z.object({ tool: z.string(),
+      flagged: z.array(z.object({ name: z.string(), kinds: z.array(z.enum(["path", "url", "command", "code"])) })).optional() }).optional() })).optional(),
   report: z.object({ ticket: z.string(), expires_in: z.number(), tool: z.string(), how: z.string() }).optional(),
   for_the_server_owner: z.string().optional(),
 };

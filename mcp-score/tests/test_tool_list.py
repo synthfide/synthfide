@@ -457,6 +457,124 @@ class Run(unittest.TestCase):
 
 
 class Lists(unittest.TestCase):
+    def test_array_hints_require_open_string_items(self):
+        urls = {"type": "array", "items": {"type": "string"}, "description": "Any URLs to fetch"}
+        self.assertEqual(TL.input_kinds("urls", urls), ["url"])
+        self.assertEqual(TL.input_kinds("targets", urls), ["url"])
+        self.assertEqual(TL.input_kinds("paths", {"type": ["array", "null"],
+                                                "items": {"type": ["string", "null"]}}), ["path"])
+        for items in (False, {"type": "integer"}, {"type": "string", "enum": ["a", "b"]}, {"const": "a"}):
+            self.assertEqual(TL.input_kinds("urls", dict(urls, items=items)), [])
+
+    def test_array_anyof_needs_an_open_string_branch(self):
+        choices = [{"enum": ["https://a.example", "https://b.example"]}, {"type": "null"}]
+        urls = {"type": "array", "items": {"anyOf": choices}}
+        self.assertEqual(TL.input_kinds("urls", urls), [])
+        choices.append({"type": "array", "items": {"type": "string"}})
+        self.assertEqual(TL.input_kinds("urls", urls), [])
+        choices.append({"type": "string"})
+        self.assertEqual(TL.input_kinds("urls", urls), ["url"])
+        self.assertEqual(TL.input_kinds("urls", {"type": "array", "anyOf": [{"type": "string"}]}), [])
+
+    def test_anyof_array_with_prefix_items(self):
+        fixed = {"type": "string", "enum": ["https://a.example"]}
+        text = {"type": "string"}
+        for prefix, items, limit, expected in [
+                ([text], False, None, ["url"]),
+                ([fixed], False, None, []),
+                ([fixed, text], False, 2, ["url"]),
+                ([fixed, text], False, 1, []),
+                ([fixed], text, 1, []),
+                ([fixed], text, 2, ["url"])]:
+            array = {"type": "array", "prefixItems": prefix, "items": items}
+            if limit is not None:
+                array["maxItems"] = limit
+            with self.subTest(array=array):
+                self.assertEqual(TL.input_kinds("urls", {"anyOf": [array, {"type": "null"}]}), expected)
+
+    def test_malformed_array_keywords_do_not_raise(self):
+        for key, values in [("prefixItems", [None, 1, {}, "text"]),
+                            ("maxItems", [None, "1", [], True, -1, 1.5])]:
+            for value in values:
+                with self.subTest(key=key, value=value):
+                    array = {"type": "array", key: value}
+                    self.assertEqual(TL.input_kinds("urls", array), [])
+                    self.assertEqual(TL.input_kinds("urls", {"anyOf": [array, {"type": "string"}]}), ["url"])
+        single = {"type": "array", "maxItems": 1, "contains": {"anyOf": None}}
+        self.assertEqual(TL.input_kinds("urls", single), [])
+        self.assertEqual(TL.input_kinds("urls", dict(single, contains=True, minContains=None)), [])
+
+    def test_single_array_slot_must_also_satisfy_contains(self):
+        text = {"type": "string"}
+        fixed = {"enum": ["https://a.example"]}
+        single = {"type": "array", "prefixItems": [text], "items": False, "contains": fixed}
+        for array, expected in [
+                (single, []),
+                ({"type": "array", "items": text, "maxItems": 1, "contains": fixed}, []),
+                (dict(single, prefixItems=[text, text], maxItems=1), []),
+                (dict(single, prefixItems=[text, False]), []),
+                (dict(single, prefixItems=[fixed], contains=text), []),
+                (dict(single, contains=text, minContains=2), []),
+                (dict(single, contains=text), ["url"]),
+                (dict(single, minContains=0), ["url"]),
+                (dict(single, prefixItems=[text, text], minContains=2), []),
+                (dict(single, prefixItems=[text, text]), ["url"])]:
+            with self.subTest(array=array):
+                self.assertEqual(TL.input_kinds("urls", {"anyOf": [array, {"type": "null"}]}), expected)
+
+    def test_chinese_executable_inputs_with_modifiers(self):
+        for name, desc in [("body", "在沙箱中执行用户提供的代码"), ("payload", "待执行的 Bash 脚本")]:
+            with self.subTest(description=desc):
+                self.assertEqual(TL.input_kinds(name, {"type": "string", "description": desc}), ["code"])
+        for desc in ("执行后返回错误代码", "运行状态代码", "执行用户提供的国家代码查询"):
+            self.assertEqual(TL.input_kinds("body", {"type": "string", "description": desc}), [], desc)
+
+    def test_chinese_identifier_codes_are_not_executable_inputs(self):
+        for name, desc in [("country", "两个大写字母组成的国家代码"), ("error", "错误代码"), ("status", "状态代码")]:
+            spec = {"type": "string", "description": desc}
+            if name == "country":
+                spec["pattern"] = "^[A-Z]{2}$"
+            self.assertEqual(TL.input_kinds(name, spec), [], desc)
+            self.assertEqual(TL.input_kinds(desc, {"type": "string"}), [], desc)
+        for desc in ("待执行的代码", "任意代码", "运行脚本", "可执行代码", "Python 代码"):
+            self.assertEqual(TL.input_kinds("body", {"type": "string", "description": desc}), ["code"], desc)
+
+    def test_parameter_hints_use_explicit_words_and_open_inputs(self):
+        for name, desc, kind in [
+                ("filePath", "", "path"), ("target_url", "", "url"), ("shellCommand", "", "command"),
+                ("python_code", "", "code"), ("cmd", "", "command"), ("script", "", "code"),
+                ("commandToRun", "", "command"), ("code_to_execute", "", "code"),
+                ("target", "Any file path", "path"), ("target", "Fetch this URL", "url"),
+                ("input", "Run a shell command", "command"), ("body", "Arbitrary code", "code"),
+                ("input", "Path to the output file", "path"), ("body", "Script to run", "code"),
+                ("文件路径", "", "path"), ("网址", "", "url"), ("命令", "", "command"), ("代码", "", "code"),
+                ("target", "任意路径", "path"), ("target", "目标网址", "url"),
+                ("input", "系统命令", "command"), ("body", "执行代码", "code")]:
+            self.assertEqual(TL.input_kinds(name, {"type": "string", "description": desc}), [kind], name)
+        for name in ("description", "postcode", "statusCode", "error_code", "curl", "pathology", "commander"):
+            self.assertEqual(TL.input_kinds(name, {"description": "result status code"}), [], name)
+        for spec in (False, {"type": "boolean"}, {"const": "fixed"}, {"enum": ["first", "second"]}):
+            self.assertEqual(TL.input_kinds("command", spec), [])
+
+    def test_parameter_state_keeps_only_identifiers_and_known_categories(self):
+        sch = {"type": "object", "properties": {"target": {"description": "Any URL to load", "default": "private"},
+                                                "free text": {}, "x" * 200: {}, "a@b.example": {}}}
+        db = db_with(("2026-12-17", [tool("a", schema=sch)], "1.0"))
+        kept = db["servers"][TL.key_of(URL)]["tools"][0]
+        self.assertEqual(kept["params"]["target"], ["url"])
+        self.assertEqual(len(kept["params"]), 4)
+        for word in ("Any URL", "private", "free text", "x" * 200, "a@b.example"):
+            self.assertNotIn(word, json.dumps(db))
+        TL.check_state(db)
+        fp = TL.fingerprint([kept])
+        del kept["params"]
+        TL.check_state(db)
+        self.assertEqual(TL.fingerprint([kept]), fp)
+        for bad in (None, [], {"a": "url"}, {"a": ["unknown"]}, {"a": ["path", "path"]}, {"bad name": []}):
+            kept["params"] = bad
+            with self.assertRaises(TL.BadState):
+                TL.check_state(db)
+
     def test_only_marks_the_server_wrote_count(self):
         c = TL.compact([tool("r", ro=True), tool("d", ro=False, de=True), tool("w", ro=False, de=False), tool("x", ro=False),
                         tool("u"), tool("dz", de=True), dict(tool("s"), annotations={"readOnlyHint": "true"}), tool("rd", ro=True, de=True)])
