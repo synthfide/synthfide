@@ -173,7 +173,7 @@ describe("usage store", () => {
     await record(db, "script", "check_mcp", "ok", n, D("2031-03-05", "00:00:01"));
     expect(rows(db, "SELECT day, n FROM usage ORDER BY day")).toEqual([{ day: "2031-03-04", n: 50 }, { day: "2031-03-05", n: 1 }]);
     expect(rows(db, "SELECT day FROM usage_nets ORDER BY day")).toEqual([{ day: "2031-03-04" }, { day: "2031-03-05" }]);
-    expect(rows(db, "SELECT day, rows FROM usage_budget ORDER BY day")).toEqual([{ day: "2031-03-04", rows: 400 }, { day: "2031-03-05", rows: 8 }]);
+    expect(rows(db, "SELECT day, rows FROM usage_budget ORDER BY day")).toEqual([{ day: "2031-03-04", rows: 300 }, { day: "2031-03-05", rows: 6 }]);
   });
   it("a write that fails is simply not counted, and never throws", async () => {
     const db = sqlite(); db.down = true;
@@ -193,8 +193,8 @@ describe("usage store", () => {
   it("never goes over the budget: the last call that fits brings it to the limit exactly", async () => {
     const db = sqlite();
     db.raw.exec(`INSERT INTO usage_budget VALUES ('2031-03-04', ${ROWS_MAX - 10})`);
-    await record(db, "script", "check_mcp", "ok", await net("a"), D("2031-03-04")); // a check with its channel row: 8 fit
-    await record(db, "script", "check_mcp", "ok", await net("b"), D("2031-03-04")); // 2 left: refused
+    await record(db, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-04")); // an AI app's check with its channel row: 8 fit
+    await record(db, "agent:claude", "check_mcp", "ok", await net("b"), D("2031-03-04")); // 2 left: refused
     expect(rows(db, "SELECT rows FROM usage_budget")).toEqual([{ rows: ROWS_MAX - 2 }]);
     expect(rows(db, "SELECT n FROM usage")).toEqual([{ n: 1 }]);
     const b = await board(db, D("2031-03-05"), async () => { throw new Error("offline"); });

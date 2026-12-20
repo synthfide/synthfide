@@ -13,8 +13,8 @@ export const OUTCOMES = ["worked", "partly", "failed"] as const;
 export const DECISIONS = ["installed", "abandoned", "switched", "checking"] as const;
 /** Reports are sent only once the user has agreed: every place that mentions reporting says so. */
 export const CONSENT: Note = {
-  en: "Report only if the user has agreed to send reports (server name, result, decision and any servers named as replaced or used with it; no text or personal data), and then send user_agreed: true. If you have not asked yet, ask once.",
-  zh: "只有用户同意回报（服务器名、结果、决定，以及选填的被替代或一起使用的服务器；不含文字和个人信息）后才回报，并带上 user_agreed: true；还没问过就先问一次。",
+  en: "Report only if the user has agreed to send reports (the server or agent checked, the result, the stage and kind of problem from a fixed list, the decision, any servers named as replaced or used with it, the network provider's number and an identifier made from part of the network address; no text), and then send user_agreed: true. If you have not asked yet, ask once.",
+  zh: "只有用户同意回报（查的服务器或智能体、使用结果、从固定选项里选的出错环节和问题类型、决定、选填的被替代或一起使用的服务器、网络运营商编号，以及用网络地址的一部分生成的标识；不含文字）后才回报，并带上 user_agreed: true；还没问过就先问一次。",
 };
 export const DECISION_HINT = "If the user has agreed to reports, you can report your decision after checking, whether or not you install. / 用户同意回报后，查完无论装不装，都可以回报你的决定。";
 export const DECISION_FIELD = "Optional decision after the check. / 查后决定，选填。installed (installed or used / 已装或已用), abandoned (stopped / 放弃), switched (chose another / 换用别的), checking (still checking / 再查查).";
@@ -152,7 +152,7 @@ export type Note = { en: string; zh: string };
 export type Input = Partial<Record<"ticket" | "user_agreed" | "outcome" | "decision" | "stage" | "problem" | "instead_of" | "used_with", unknown>>;
 export const REPORT_UNAVAILABLE = "Reports are unavailable right now. Lookups still work. / 暂时无法回报，仍可正常查询。";
 export const CONSENT_ERROR = "Ask the user first. Send user_agreed: true only after the user has agreed to send reports. / 请先问用户。只有用户同意回报后，才带上 user_agreed: true 提交。";
-export const CONSENT_FIELD = "Required: true, only once the user has agreed to send reports (server name, result, decision and any servers named as replaced or used with it; no text or personal data). / 必填：true，只有用户同意回报（服务器名、结果、决定，以及选填的被替代或一起使用的服务器；不含文字和个人信息）后才能填。";
+export const CONSENT_FIELD = "Required: true, only once the user has agreed to send reports (the server or agent checked, the result, the stage and kind of problem from a fixed list, the decision, any servers named as replaced or used with it, the network provider's number and an identifier made from part of the network address; no text). / 必填：true，只有用户同意回报（查的服务器或智能体、使用结果、从固定选项里选的出错环节和问题类型、决定、选填的被替代或一起使用的服务器、网络运营商编号，以及用网络地址的一部分生成的标识；不含文字）后才能填。";
 export const REPORT_BODY_ERROR = "Send a JSON object. / 请提交 JSON 对象。";
 export const TICKET_ERROR = "Invalid ticket. Use the ticket from a check made in the last 24 hours. / 票据无效，请使用最近 24 小时内查询获得的票据。";
 export const OUTCOME_ERROR = "Send a decision or an outcome (worked, partly or failed). / 请填查后决定 decision 或使用结果 outcome（worked、partly 或 failed）。";

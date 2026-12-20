@@ -17,4 +17,4 @@ When a config file already exists, add only the `synthfide` entry and keep every
 
 The packages only ask the assistant to call `check_mcp` and quote the verdict verbatim. Without MCP, open [Synthfide search](https://synthfide.com/mcp/) and search by public name.
 
-Reports are off by default. If you agree to send them, add [the reporting section](reports.md): a report holds the server name, the result and your decision, with no text or personal data. See [usage reports](../mcp-server/README.md#usage-reports).
+Reports are off by default. If you agree to send them, add [the reporting section](reports.md): it lists what a report holds, and a report never holds text. See [usage reports](../mcp-server/README.md#usage-reports).

@@ -368,7 +368,7 @@ class PlainWordsForPeople(unittest.TestCase):
         self.assertRegex(read("integrations", "claude-code/synthfide-check/SKILL.md"), r"^---\nname: synthfide-check\ndescription: .+\n---\n")
         self.assertRegex(read("integrations", "cursor/synthfide-check.mdc"), r"^---\ndescription: .+\nalwaysApply: true\n---\n")
         reports = read("integrations", "reports.md")
-        for word in ("report_outcome", "report.ticket", "outcome", "decision", "30", "24", "no text and no personal data", "不含文字和个人信息"):
+        for word in ("report_outcome", "report.ticket", "outcome", "decision", "30", "24", "stage and kind of problem", "identifier made from part of the network address", "出错环节和问题类型", "用网络地址的一部分生成的标识"):
             self.assertIn(word, reports)
 
     def test_setup_commands_pass_the_same_address_in_every_shell(self):
@@ -393,8 +393,16 @@ class PlainWordsForPeople(unittest.TestCase):
         import build as BD
         page = BD.use_page("../../")
         self.assertEqual(page.count('data-copy-lang="team-prompt"'), 1)
-        for lang, words in (("en", ("only the synthfide entry", "keys, tokens or login headers", "not committed", "wait for my yes", "Do not call report_outcome unless I agree")),
-                            ("zh-CN", ("只加入 synthfide 这一项", "密钥、令牌或登录用的请求头", "还没提交的改动", "等我同意再提交", "我同意回报之前，不要调用 report_outcome"))):
+        # each safety rule word for word, so dropping or turning one round fails here
+        for lang, words in (("en", ("2. If a config file already exists, add only the synthfide entry and leave everything else as it is. "
+                                    "If it already has a different synthfide entry, do not change it; tell me the difference.\n",
+                                    "3. If one of these files holds keys, tokens or login headers, or already has changes I have not committed, do not commit; show me what you would add instead.\n",
+                                    "5. Show me the change, with only the lines you added, and wait for my yes before committing.\n",
+                                    "\nDo not call report_outcome unless I agree to send reports.\n")),
+                            ("zh-CN", ("2. 配置文件已经存在时，只加入 synthfide 这一项，其他内容保持不变。如果里面已经有一个不一样的 synthfide 项，不要改，告诉我差别。\n",
+                                       "3. 如果这些文件里有密钥、令牌或登录用的请求头，或者有我还没提交的改动，就不要提交，把你要加的内容给我看。\n",
+                                       "5. 把改动给我看，只包含你新加的内容，等我同意再提交。\n",
+                                       "\n我同意回报之前，不要调用 report_outcome。\n"))):
             text = unescape(re.findall(f'id="team-prompt-{lang}" lang="{lang}">(.*?)</pre>', page, re.S)[0])
             for w in words:
                 self.assertIn(w, text)
@@ -405,6 +413,15 @@ class PlainWordsForPeople(unittest.TestCase):
         for key, _, files in BD.PACKAGES:
             for i in range(len(files)):
                 self.assertEqual(page.count(f'data-copy="pkg-{key}-{i}"'), 1)
+        for rule in ("If a file already exists, add only the synthfide part and keep the rest. If it already has a different synthfide entry, keep it and compare. "
+                     "Do not commit if any of these files holds keys, tokens or login headers, or has changes you have not committed yet.",
+                     "文件已经存在时，只加入 synthfide 那部分，其他内容保持不变；里面已经有一个不一样的 synthfide 项时，保留原样，自己对比。"
+                     "如果这些文件里有密钥、令牌或登录用的请求头，或者有还没提交的改动，先不要提交。"):
+            self.assertIn(rule, page)
+        self.assertIn("When a config file already exists, add only the `synthfide` entry and keep everything else. If it already has a different `synthfide` entry, keep it and compare the two yourself. "
+                      "Do not commit if any of these files holds keys, tokens or login headers, or already has changes you have not committed.", read("integrations", "README.md"))
+        self.assertIn("配置文件已经存在时，只加入 `synthfide` 这一项，其他内容保持不变。如果里面已经有一个不一样的 `synthfide` 项，保留原样，自己对比一下。"
+                      "如果这些文件里有密钥、令牌或登录用的请求头，或者有还没提交的改动，先不要提交。", read("integrations", "README.zh.md"))
 
     def test_copied_setup_names_where_the_visit_came_from(self):
         import shutil, subprocess

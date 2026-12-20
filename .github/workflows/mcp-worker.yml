@@ -205,8 +205,10 @@ jobs:
             get "$URL/claim/start?name=io.github.synthfide%2Fsynthfide-mcp" | grep -q '"status":"ok"'
             get "$URL/data/early/$(python3 -c 'import sys; sys.path.insert(0, "mcp-score"); from lookup import shard; print(shard("io.github.synthfide/synthfide-mcp"))').json" | grep -q 'io.github.synthfide/synthfide-mcp'
             get "$URL/check?target=io.github.github/github-mcp-server" | grep -q '"ticket":"t1\.'
-            code=$(curl -s -A synthfide-deploy-check -o /dev/null -w '%{http_code}' -X POST "$URL/outcome" -H 'content-type: application/json' -d '{"ticket":"t1.00000000.e30.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","outcome":"worked"}')
-            [ "$code" = 400 ] || { echo "a forged ticket answered $code"; exit 1; }
+            # with the user's agreement, so the refusal is the ticket's own
+            forged=$(curl -s -A synthfide-deploy-check -w '\n%{http_code}' -X POST "$URL/outcome" -H 'content-type: application/json' -d '{"ticket":"t1.00000000.e30.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA","user_agreed":true,"outcome":"worked"}')
+            [ "$(printf '%s' "$forged" | tail -n1)" = 400 ] || { echo "a forged ticket answered $(printf '%s' "$forged" | tail -n1)"; exit 1; }
+            printf '%s' "$forged" | grep -q 'Invalid ticket' || { echo "a forged ticket was refused for another reason"; exit 1; }
             # delegation statements: a bad domain is refused before anything is read
             code=$(curl -s -A synthfide-deploy-check -o /dev/null -w '%{http_code}' "$URL/delegation?principal=127.0.0.1&agent=https%3A%2F%2Fexample.com%2Fcard")
             [ "$code" = 400 ] || { echo "a delegation query for an IP address answered $code"; exit 1; }

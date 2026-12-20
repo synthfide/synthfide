@@ -135,17 +135,12 @@ CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, client TEXT NOT NULL, tool 
 CREATE TABLE IF NOT EXISTS usage_nets (day TEXT NOT NULL, kid TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (day, kid, hash));
 -- a day's networks and how many came back in the 7 days after, kept by the hourly run before the hashes are cleared
 CREATE TABLE IF NOT EXISTS usage_days (day TEXT PRIMARY KEY, networks INTEGER NOT NULL, back INTEGER NOT NULL, at TEXT NOT NULL);
--- each check (check_mcp, check_agent) with a network: a keyed hash of the network per UTC week (Monday), where its setup
--- was copied from (via, m; "none" when the address named nothing), whether the client is a known AI client (ai) and how
--- many such checks it made (n). Cleared by the hourly run once the week has ended.
-CREATE TABLE IF NOT EXISTS usage_chan (week TEXT NOT NULL, via TEXT NOT NULL, m TEXT NOT NULL, ai INTEGER NOT NULL, kid TEXT NOT NULL,
-  hash TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (week, via, m, ai, kid, hash));
--- a finished week's networks for each channel and over all channels (via = m = '*'), kept by the hourly run before the
--- hashes are cleared; heavy: networks above usage.ts HEAVY checks that week, counted apart
-CREATE TABLE IF NOT EXISTS usage_chan_weeks (week TEXT NOT NULL, via TEXT NOT NULL, m TEXT NOT NULL, ai INTEGER NOT NULL, networks INTEGER NOT NULL,
-  heavy INTEGER NOT NULL, PRIMARY KEY (week, via, m, ai));
--- days with a known gap in the counts (why: week_not_kept, a week cleared without its counts)
-CREATE TABLE IF NOT EXISTS usage_gaps (day TEXT NOT NULL, why TEXT NOT NULL, PRIMARY KEY (day, why));
+-- each check (check_mcp, check_agent) by an AI app with a network: a keyed hash of the network per UTC day and where its
+-- setup was copied from (via, m; "none" when the address named nothing). Cleared with usage_nets.
+CREATE TABLE IF NOT EXISTS chan_nets (day TEXT NOT NULL, via TEXT NOT NULL, m TEXT NOT NULL, kid TEXT NOT NULL, hash TEXT NOT NULL,
+  PRIMARY KEY (day, via, m, kid, hash));
+-- a finished week's (Monday, UTC) networks for each channel and in all (via = m = '*'), kept before the hashes are cleared
+CREATE TABLE IF NOT EXISTS chan_weeks (week TEXT NOT NULL, via TEXT NOT NULL, m TEXT NOT NULL, networks INTEGER NOT NULL, PRIMARY KEY (week, via, m));
 -- rows the usage page wrote on each UTC day: writes stop at usage.ts ROWS_MAX
 CREATE TABLE IF NOT EXISTS usage_budget (day TEXT PRIMARY KEY, rows INTEGER NOT NULL);
 -- the one read-only token the owner made for an agent on the usage page (stats.ts): its SHA-256 only, the owner's GitHub

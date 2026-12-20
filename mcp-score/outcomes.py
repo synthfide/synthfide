@@ -249,17 +249,10 @@ USAGE_ROLLUP = f"""INSERT OR IGNORE INTO usage_days (day, networks, back, at)
       FROM usage_nets d WHERE d.day <= ?1 AND d.day NOT IN (SELECT day FROM usage_days) GROUP BY d.day"""
 
 
-# Same statements as mcp-server/src/usage.ts CHAN_ROLLUP and CHAN_LOST (a test keeps them equal).
-CHAN_HEAVY = 3000
-_FINISHED = "week < ?1 AND week NOT IN (SELECT week FROM usage_chan_weeks)"
-CHAN_ROLLUP = f"""INSERT OR IGNORE INTO usage_chan_weeks (week, via, m, ai, networks, heavy)
-      SELECT week, via, m, ai, sum(n <= {CHAN_HEAVY}), sum(n > {CHAN_HEAVY}) FROM usage_chan WHERE {_FINISHED} GROUP BY week, via, m, ai
-      UNION ALL
-      SELECT week, '*', '*', ai, sum(t <= {CHAN_HEAVY}), sum(t > {CHAN_HEAVY})
-        FROM (SELECT week, ai, sum(n) AS t FROM usage_chan WHERE {_FINISHED} GROUP BY week, ai, kid, hash) GROUP BY week, ai"""
-CHAN_LOST = f"""INSERT OR IGNORE INTO usage_gaps (day, why)
-      SELECT date(w.week, '+' || d.i || ' days'), 'week_not_kept' FROM (SELECT DISTINCT week FROM usage_chan WHERE week < ?1) w,
-        (SELECT 0 AS i UNION ALL SELECT 1 UNION ALL SELECT 2 UNION ALL SELECT 3 UNION ALL SELECT 4 UNION ALL SELECT 5 UNION ALL SELECT 6) d"""
+# Same statement as mcp-server/src/usage.ts CHAN_ROLLUP (a test keeps them equal).
+CHAN_ROLLUP = """INSERT OR IGNORE INTO chan_weeks (week, via, m, networks)
+      SELECT ?1, via, m, count(DISTINCT kid || ' ' || hash) FROM chan_nets WHERE day >= ?1 AND day < ?2 GROUP BY via, m
+      UNION ALL SELECT ?1, '*', '*', count(DISTINCT kid || ' ' || hash) FROM chan_nets WHERE day >= ?1 AND day < ?2"""
 
 
 def week_of(d):
@@ -280,17 +273,14 @@ def usage_prune(db, now=None):
         kept = False
     cut = (today - timedelta(days=9)).isoformat()
     cleared = len(db.query("DELETE FROM usage_nets WHERE day < ?1 RETURNING day", cut) or [])
-    # channel records (usage_chan): a week's rows go once the day after its last day is over, as on the endpoint;
-    # one day behind the hourly run. Counts first; if they cannot be kept, the week is marked as a known gap.
-    week = week_of(today - timedelta(days=1)).isoformat()
-    try:
-        db.query(CHAN_ROLLUP, week)
-    except Exception:
+    # channel records (chan_nets): last week's networks while the endpoint still keeps all its days (8), then the clean-up
+    week, nxt = (week_of(today) - timedelta(days=7)).isoformat(), week_of(today).isoformat()
+    if week >= (today - timedelta(days=8)).isoformat():
         try:
-            db.query(CHAN_LOST, week)
+            db.query(CHAN_ROLLUP, week, nxt)
         except Exception:
             pass
-    cleared += len(db.query("DELETE FROM usage_chan WHERE week < ?1 RETURNING week", week) or [])
+    cleared += len(db.query("DELETE FROM chan_nets WHERE day < ?1 RETURNING day", cut) or [])
     return cleared, kept
 
 if __name__ == "__main__":

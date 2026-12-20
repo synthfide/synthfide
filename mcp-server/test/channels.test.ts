@@ -1,13 +1,11 @@
-// Channels: where a copied setup came from (via) and how (m), counted per network and week without keeping networks
-// longer than 8 days; failed writes noted; reports only with the user's agreement.
-import { createHash } from "node:crypto";
+// Channels: where a copied setup came from (via) and how (m), counted per AI-app network and week without keeping
+// networks longer than 8 days; reports only with the user's agreement.
 import { existsSync, readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { DB, Stmt } from "../src/claim.js";
-import { classify, clientInfoName, counted, sessionClient, sessionToken, visitor } from "../src/visits.js";
 import { channelSection } from "../src/stats.js";
-import { channelOf, channels, FAIL_PREFIX, failedDays, HEAVY, netOf, noteFail, record, ROWS_MAX, rollup, weekOf } from "../src/usage.js";
+import { board, channelOf, channels, netOf, record, ROWS_MAX, rollup, weekOf } from "../src/usage.js";
 import { DECISION_HINT, REPORT_HOW } from "../src/outcome.js";
 import { SERVER_INSTRUCTIONS as INSTRUCTIONS } from "../src/tools.js";
 
@@ -36,16 +34,8 @@ const fixtures = async (url: string) => {
   return existsSync(file) ? new Response(readFileSync(file, "utf8"), { headers: { "content-type": "application/json" } }) : new Response("", { status: 404 });
 };
 const SECRET = "s".repeat(40);
-const KEY = "k3y-for-tests_0123456789abcdefXYZ";
-const HASH = createHash("sha256").update(KEY).digest("hex");
-
-
-const kv = () => { const m = new Map<string, string>(); return { m, down: false,
-  async put(k: string, v: string) { if (this.down) throw new Error("down"); m.set(k, v); },
-  async get(k: string) { if (this.down) throw new Error("down"); return m.get(k) ?? null; },
-  async list(o: { prefix: string }) { if (this.down) throw new Error("down"); return { keys: [...m.keys()].filter((k) => k.startsWith(o.prefix)).map((name) => ({ name })), list_complete: true }; } }; };
 const D = (s: string, t = "12:00:00") => Date.parse(`${s}T${t}Z`);
-const chanRows = (db: ReturnType<typeof sqlite>) => rows(db, "SELECT week, via, m, ai, n FROM usage_chan ORDER BY via, m, ai");
+const chanRows = (db: ReturnType<typeof sqlite>) => rows(db, "SELECT day, via, m FROM chan_nets ORDER BY day, via, m");
 
 describe("channel of a setup", () => {
   it("takes only the fixed words; anything else is unknown, and no words at all is no channel", () => {
@@ -65,19 +55,18 @@ describe("channel of a setup", () => {
 describe("channel counts", () => {
   const net = (n: string) => netOf(SECRET, n, "agent:claude");
   const CH = { via: "badge", m: "prompt" };
-  it("keeps each checking network once per week and channel with its number of checks, also without a channel", async () => {
+  it("keeps each AI-app network that checks once a day and channel, also without a channel", async () => {
     const db = sqlite(), a = await net("a"), b = await netOf(SECRET, "b", "script");
-    for (const t of ["2031-03-04", "2031-03-05"]) await record(db, "agent:claude", "check_mcp", "ok", a, D(t), CH);
+    for (let i = 0; i < 3; i++) await record(db, "agent:claude", "check_mcp", "ok", a, D("2031-03-04"), CH);
     await record(db, "agent:claude", "check_agent", "ok", a, D("2031-03-05"), CH);
     await record(db, "agent:claude", "check_mcp", "ok", a, D("2031-03-05")); // the same network, set up another way
     await record(db, "agent:claude", "search_servers", "ok", a, D("2031-03-05"), { via: "share", m: "package" }); // not a check
-    await record(db, "script", "check_mcp", "ok", b, D("2031-03-05"), CH);
-    await record(db, "bot", "check_mcp", "ok", a, D("2031-03-05"), CH); // crawlers are never counted
+    await record(db, "script", "check_mcp", "ok", b, D("2031-03-05"), CH); // not an AI app
+    await record(db, "bot", "check_mcp", "ok", a, D("2031-03-05"), CH);
     await record(db, "agent:claude", "check_mcp", "ok", null, D("2031-03-05"), CH); // no network, no channel row
-    expect(chanRows(db)).toEqual([{ week: "2031-03-03", via: "badge", m: "prompt", ai: 0, n: 1 }, { week: "2031-03-03", via: "badge", m: "prompt", ai: 1, n: 3 },
-      { week: "2031-03-03", via: "none", m: "none", ai: 1, n: 1 }]);
+    expect(chanRows(db)).toEqual([{ day: "2031-03-04", via: "badge", m: "prompt" }, { day: "2031-03-05", via: "badge", m: "prompt" }, { day: "2031-03-05", via: "none", m: "none" }]);
   });
-  it("costs two more rows for a check, and marks a day where a call may not have fit as a gap", async () => {
+  it("costs two more rows for a check, and the page marks a day where a check may not have fit", async () => {
     const db = sqlite();
     await record(db, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-04"), CH);
     await record(db, "agent:claude", "search_servers", "ok", await net("a"), D("2031-03-04"));
@@ -86,93 +75,73 @@ describe("channel counts", () => {
     full.raw.exec(`INSERT INTO usage_budget VALUES ('2031-03-04', ${ROWS_MAX - 6})`); // room for a plain call, not for a check
     await record(full, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-04"), CH);
     expect([rows(full, "SELECT * FROM usage"), chanRows(full)]).toEqual([[], []]);
-    const c = await channels(full, "2031-03-05", kv());
-    expect(c?.gap_days).toEqual(["2031-03-04"]);
-    expect(c?.weeks[0]).toMatchObject({ week: "2031-03-03", state: "gap", live: true });
+    expect((await channels(full, "2031-03-05"))?.weeks[0]).toMatchObject({ week: "2031-03-03", full: true, live: true });
+    expect((await board(full, D("2031-03-05"), async () => ({}))).days.find((d) => d.day === "2031-03-04")?.full).toBe(true); // the daily table too
   });
-  it("keeps a finished week's counts once, each network once in the total, very frequent ones apart, and no hash", async () => {
+  it("keeps last week once, each network once per channel and once in all, and clears old hashes in the same step", async () => {
     const db = sqlite();
-    for (const n of ["a", "b", "c"]) await record(db, "agent:claude", "check_mcp", "ok", await net(n), D("2031-03-03", "00:00:05"), CH);
-    await record(db, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-04")); // a again, another way
-    db.raw.exec(`UPDATE usage_chan SET n = ${HEAVY + 1} WHERE hash = '${(await net("c"))!.hash}'`);
+    for (const n of ["a", "b"]) await record(db, "agent:claude", "check_mcp", "ok", await net(n), D("2031-03-03", "00:00:05"), CH);
+    await record(db, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-09")); // a again, another way
     await record(db, "agent:claude", "check_mcp", "ok", await net("d"), D("2031-03-10"), CH); // the next week
     await rollup(db, D("2031-03-09", "23:07:00")); // still the same week
-    expect(rows(db, "SELECT * FROM usage_chan_weeks")).toEqual([]);
+    expect(rows(db, "SELECT * FROM chan_weeks")).toEqual([]);
     await rollup(db, D("2031-03-10", "00:07:00"));
-    expect(rows(db, "SELECT via, m, ai, networks, heavy FROM usage_chan_weeks ORDER BY via")).toEqual([
-      { via: "*", m: "*", ai: 1, networks: 2, heavy: 1 }, { via: "badge", m: "prompt", ai: 1, networks: 2, heavy: 1 }, { via: "none", m: "none", ai: 1, networks: 1, heavy: 0 }]);
-    expect(chanRows(db).map((r) => r.week)).toEqual(["2031-03-10"]);
-    await rollup(db, D("2031-03-10", "01:07:00")); // runs again: nothing doubled
-    expect(rows(db, "SELECT sum(networks) AS n FROM usage_chan_weeks")).toEqual([{ n: 5 }]);
+    expect(rows(db, "SELECT via, m, networks FROM chan_weeks ORDER BY via")).toEqual([
+      { via: "*", m: "*", networks: 2 }, { via: "badge", m: "prompt", networks: 2 }, { via: "none", m: "none", networks: 1 }]);
+    await record(db, "agent:claude", "check_mcp", "ok", await net("e"), D("2031-03-08"), CH); // a late write is not counted twice
+    await rollup(db, D("2031-03-10", "01:07:00"));
+    expect(rows(db, "SELECT sum(networks) AS n FROM chan_weeks")).toEqual([{ n: 5 }]);
+    await rollup(db, D("2031-03-12", "00:07:00"));
+    expect(rows(db, "SELECT min(day) AS d FROM chan_nets")).toEqual([{ d: "2031-03-08" }]);
   });
-  it("clears the hashes and marks the week as a gap when its counts cannot be kept", async () => {
+  it("keeps a week with no checks as zero, and never keeps a week whose first days are gone", async () => {
     const db = sqlite();
-    await record(db, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-04"), CH);
-    db.raw.exec("DROP TABLE usage_chan_weeks"); // the counts cannot be written
-    await rollup(db, D("2031-03-10", "00:07:00")).catch(() => undefined);
-    expect(chanRows(db)).toEqual([]);
-    expect(rows(db, "SELECT count(*) AS n, min(day) AS a, max(day) AS b FROM usage_gaps")).toEqual([{ n: 7, a: "2031-03-03", b: "2031-03-09" }]);
+    await rollup(db, D("2031-03-10", "00:07:00"));
+    expect(rows(db, "SELECT week, via, networks FROM chan_weeks")).toEqual([{ week: "2031-03-03", via: "*", networks: 0 }]);
+    const late = sqlite();
+    late.raw.exec("INSERT INTO chan_nets VALUES ('2031-03-08', 'badge', 'prompt', 'k', 'a')");
+    await rollup(late, D("2031-03-12", "00:07:00")); // Wednesday: 03-03 is past the 8 days
+    expect(rows(late, "SELECT * FROM chan_weeks")).toEqual([]);
   });
-  it("writes no new channel row while an earlier week's rows are still there after its Monday", async () => {
+  it("clears no hash when last week cannot be kept, so the next run can still keep it", async () => {
     const db = sqlite();
-    db.raw.exec("INSERT INTO usage_chan VALUES ('2031-03-03', 'badge', 'prompt', 1, 'k', 'old', 1)");
-    await record(db, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-10"), CH); // Monday: last week may still be there
-    await record(db, "agent:claude", "check_mcp", "ok", await net("b"), D("2031-03-11"), CH); // Tuesday: the clean-up is late
-    expect(chanRows(db).map((r) => r.week)).toEqual(["2031-03-03", "2031-03-10"]);
-    expect((await channels(db, "2031-03-11", kv()))?.stale).toBe("2031-03-03");
+    await record(db, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-01"), CH);
+    db.raw.exec("DROP TABLE chan_weeks");
+    await expect(rollup(db, D("2031-03-10", "00:07:00"))).rejects.toThrow();
+    expect(chanRows(db).length).toBe(1);
   });
-});
-
-describe("gaps", () => {
-  it("notes each failed write under its own key, so ten failures are not one", async () => {
-    const db = sqlite(), store = kv(); db.down = true;
-    for (let i = 0; i < 3; i++) await expect(record(db, "agent:claude", "check_mcp", "ok", await netOf(SECRET, "a", "agent:claude"), D("2031-03-04"), null, store)).resolves.toBeUndefined();
-    expect([...store.m.keys()].length).toBe(3);
-    expect([...store.m.keys()].every((k) => k.startsWith(FAIL_PREFIX + "2031-03-04:"))).toBe(true);
-    expect(await failedDays(store)).toEqual(new Set(["2031-03-04"]));
+  it("lists every week of the page; a finished week that was not kept has no rows, not zero", async () => {
+    const db = sqlite();
+    db.raw.exec("INSERT INTO chan_weeks VALUES ('2031-02-24', '*', '*', 4), ('2031-03-03', '*', '*', 0), ('2031-02-17', 'badge', 'prompt', 3)");
+    db.raw.exec("INSERT INTO chan_nets VALUES ('2031-03-10', 'badge', 'prompt', 'k', 'a'), ('2031-03-11', 'badge', 'prompt', 'k', 'a')");
+    const c = (await channels(db, "2031-03-11"))!;
+    expect(c.weeks.map((w) => [w.week, w.rows?.find((r) => r.via === "*")?.networks ?? null])).toEqual([["2031-03-10", 1], ["2031-03-03", 0], ["2031-02-24", 4],
+      ["2031-02-17", null], ["2031-02-10", null], ["2031-02-03", null]]);
+    expect(c.stale).toBeUndefined();
+    db.raw.exec("INSERT INTO chan_nets VALUES ('2031-03-01', 'badge', 'prompt', 'k', 'z')");
+    expect((await channels(db, "2031-03-11"))?.stale).toBe("2031-03-01");
   });
-  it("a statement that cannot even be prepared is noted too", async () => {
-    const db = sqlite(), store = kv();
-    db.prepare = () => { throw new Error("broken"); };
-    await record(db, "agent:claude", "check_mcp", "ok", await netOf(SECRET, "a", "agent:claude"), D("2031-03-04"), null, store);
-    expect(store.m.size).toBe(1);
+  it("returns nothing rather than a wrong number when a read fails, even before it starts", async () => {
+    const db = sqlite();
+    db.prepare = () => { throw new Error("no table"); };
+    await expect(channels(db, "2031-03-11")).resolves.toBeUndefined();
   });
-  it("writes a fixed log line when the note itself cannot be written", async () => {
-    const store = kv(); store.down = true;
-    const log = vi.spyOn(console, "error").mockImplementation(() => undefined);
-    await noteFail(store, "2031-03-04");
-    await noteFail(undefined, "2031-03-05");
-    expect(log.mock.calls.map((c) => c[0])).toEqual(["usage_write_failed 2031-03-04", "usage_write_failed 2031-03-05"]);
-    log.mockRestore();
-  });
-  it("lists every week of the page; a week is a gap, unknown or no known gap, never complete", async () => {
-    const db = sqlite(), store = kv();
-    store.m.set(FAIL_PREFIX + "2031-03-05:x", "1");
-    db.raw.exec("INSERT INTO usage_chan_weeks VALUES ('2031-02-24', '*', '*', 1, 4, 0), ('2031-03-03', '*', '*', 1, 22, 0)");
-    const c = (await channels(db, "2031-03-11", store))!;
-    expect(c.weeks.map((w) => [w.week, w.state])).toEqual([["2031-03-10", "no_known_gap"], ["2031-03-03", "gap"], ["2031-02-24", "no_known_gap"],
-      ["2031-02-17", "no_known_gap"], ["2031-02-10", "no_known_gap"], ["2031-02-03", "no_known_gap"]]);
-    store.down = true;
-    expect((await channels(db, "2031-03-11", store))!.weeks.map((w) => w.state)).toEqual(Array(6).fill("unknown"));
-    expect((await channels(db, "2031-03-11"))!.weeks[0].state).toBe("unknown"); // no store: nothing is known
-  });
-  it("the page shows no number for a gap week, never calls a week complete and never suggests stopping", async () => {
+  it("the page shows no number for a week that was not kept, and no change next to a week whose day was full", () => {
     const T = (en: string) => en, Z = (_: string, zh: string) => zh;
-    const row = (week: string, networks: number, via = "*", m = "*") => ({ week, via, m, ai: 1, networks, heavy: 0 });
-    const c = { gap_days: ["2031-03-05"], weeks: [
-      { week: "2031-03-10", live: true, state: "no_known_gap" as const, rows: [row("2031-03-10", 9), row("2031-03-10", 3, "badge", "prompt")] },
-      { week: "2031-03-03", live: false, state: "gap" as const, rows: [row("2031-03-03", 22), row("2031-03-03", 5, "badge", "prompt")] },
-      { week: "2031-02-24", live: false, state: "no_known_gap" as const, rows: [row("2031-02-24", 4)] },
-      { week: "2031-02-17", live: false, state: "no_known_gap" as const, rows: [row("2031-02-17", 2)] }] };
+    const r = (networks: number, via = "*", m = "*") => ({ via, m, networks });
+    const c = { weeks: [
+      { week: "2031-03-10", live: true, full: false, rows: [r(9), r(3, "badge", "prompt")] },
+      { week: "2031-03-03", live: false, full: false, rows: null },
+      { week: "2031-02-24", live: false, full: false, rows: [r(4)] },
+      { week: "2031-02-17", live: false, full: true, rows: [r(2)] },
+      { week: "2031-02-10", live: false, full: false, rows: [r(1)] }] };
     const en = channelSection(c, T), zh = channelSection(c, Z);
-    expect(en).not.toMatch(/>22<|>5</);
-    expect(en).toMatch(/2031-03-03 · known gap<\/td><td>unknown</);
-    expect(en).toMatch(/2031-02-24 · no known gap<\/td><td>4<\/td><td>\+100%/);
+    expect(en).toMatch(/2031-03-03<\/td><td>not counted<\/td><td>—/);
+    expect(en).toMatch(/2031-02-24<\/td><td>4<\/td><td>—/); // the week before was full
+    expect(en).toMatch(/2031-02-17 · record limit reached, may be low<\/td><td>2<\/td><td>—/);
     expect(zh).toContain("本周至今");
-    expect(zh).toMatch(/2031-03-03 · 发现缺失<\/td><td>未知/);
-    expect(en.replace("No week is known to be complete", "")).not.toMatch(/\bcomplete\b|\bstop\b/i);
-    expect(zh).not.toMatch(/已完整|停掉/);
-    expect(zh).toContain("看到零也不代表没人用");
+    expect(zh).toMatch(/2031-03-03<\/td><td>没有统计到/);
+    expect(channelSection({ weeks: [c.weeks[2], { ...c.weeks[4], week: "2031-02-17" }] }, T)).toMatch(/<td>4<\/td><td>\+300%/);
     expect(channelSection(undefined, Z)).toContain("暂时读不到");
   });
 });
@@ -197,7 +166,7 @@ describe("remote endpoint", () => {
       expect(r.status).toBe(200);
     }
     await Promise.all(waits);
-    expect(rows(db, "SELECT via, m, ai, n FROM usage_chan ORDER BY via")).toEqual([{ via: "badge", m: "prompt", ai: 1, n: 2 }, { via: "none", m: "none", ai: 1, n: 1 }, { via: "unknown", m: "unknown", ai: 1, n: 1 }]);
+    expect(rows(db, "SELECT via, m FROM chan_nets ORDER BY via")).toEqual([{ via: "badge", m: "prompt" }, { via: "none", m: "none" }, { via: "unknown", m: "unknown" }]);
     expect(rows(db, "SELECT sum(n) AS n FROM usage")).toEqual([{ n: 4 }]);
   });
 });
@@ -219,18 +188,15 @@ describe("a report without the user's agreement", () => {
     }
     expect(rows(db, "SELECT count(*) AS n FROM outcomes")).toEqual([{ n: 0 }]);
   });
-});
-
-describe("a network that should have been hashed", () => {
-  vi.stubGlobal("fetch", fixtures);
-  it("is noted as a gap when hashing fails", async () => {
-    const usage = await import("../src/usage.js"), w = await import("../src/worker.js"), visits = await import("../src/visits.js");
-    const spy = vi.spyOn(visits, "visitor").mockRejectedValue(new Error("no crypto"));
-    const store = kv(), db = sqlite(), waits: Promise<unknown>[] = [];
-    await w.handle(new Request("https://w.example/check?target=io.github.nobody/a", { headers: { "user-agent": "curl/8", "cf-connecting-ip": "198.51.100.9" } }),
-      { OUTCOMES: db, OUTCOME_SOURCE_SECRET: "q".repeat(40), FEEDBACK: store } as never, { waitUntil: (p: Promise<unknown>) => waits.push(p) });
-    await Promise.all(waits);
-    spy.mockRestore();
-    expect(await usage.failedDays(store)).toEqual(new Set([new Date().toISOString().slice(0, 10)]));
+  it("with the agreement, a forged ticket is refused for the ticket itself (the deploy check relies on this)", async () => {
+    const w = await import("../src/worker.js");
+    const e = { OUTCOMES: sqlite(), OUTCOME_SECRET: "c".repeat(40), OUTCOME_SOURCE_SECRET: "s".repeat(40), OUTCOME_LIMITER: { limit: async () => ({ success: true }) } };
+    const r = await w.handle(new Request("https://w.example/outcome", { method: "POST", headers: { "content-type": "application/json", "cf-connecting-ip": "203.0.113.9" },
+      body: JSON.stringify({ ticket: "t1.00000000.e30.AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA", user_agreed: true, outcome: "worked" }) }), e as never);
+    expect(r.status).toBe(400);
+    expect(await r.text()).toContain("Invalid ticket");
+    const yml = readFileSync(new URL("../../.github/workflows/mcp-worker.yml", import.meta.url), "utf8");
+    expect(yml).toContain('"user_agreed":true,"outcome":"worked"');
+    expect(yml).toContain("grep -q 'Invalid ticket'");
   });
 });

@@ -1,8 +1,8 @@
 ## Synthfide reports / Synthfide 回报
 
-Add this only if you agree to send reports. A report holds the server name, the result, your decision and any servers you name as replaced or used with it. It holds no text and no personal data, and it never changes a score.
+Add this only if you agree to send reports. A report holds the server or agent checked, the result, the stage and kind of problem chosen from a fixed list, your decision, any servers you name as replaced or used with it, the network provider's number and an identifier made from part of the network address, so one network counts once. It holds no text, and it never changes a score.
 
-只有你同意回报时才加这一段。回报只含服务器名、使用结果、你的决定，以及你选填的被替代或一起使用的服务器，不含文字和个人信息，也不会改变分数。
+只有你同意回报时才加这一段。回报只含查的服务器或智能体、使用结果、从固定选项里选的出错环节和问题类型、你的决定、你选填的被替代或一起使用的服务器、网络运营商编号，以及用网络地址的一部分生成的标识（让同一个网络只算一次），不含文字，也不会改变分数。
 
 ### English
 

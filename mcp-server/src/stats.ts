@@ -6,9 +6,9 @@
 // 读数字，随时可在页面上换掉或撤销。数据库里只存令牌的 SHA-256。
 import { gh, sign, unsign, type DB, type Deps } from "./claim.js";
 import { clearLogin, cookieOf, deps, githubLogin, onSignIn, rand, type ClaimEnv } from "./claimhttp.js";
-import { board, channels, HEAVY, DAYS, decisions, experience, TARGETS, type Board, type Channels, type Decisions, type Week, type Experience, type FailNote, type Row } from "./usage.js";
+import { board, channels, DAYS, decisions, experience, TARGETS, type Board, type Channels, type Decisions, type Week, type Experience, type Row } from "./usage.js";
 
-type Env = ClaimEnv & { STATS_OWNER_ID?: string; FEEDBACK?: FailNote };
+type Env = ClaimEnv & { STATS_OWNER_ID?: string };
 
 export const PRIVATE = { "cache-control": "no-store, private", "x-robots-tag": "noindex, nofollow", "referrer-policy": "same-origin", "x-content-type-options": "nosniff" };
 const CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
@@ -89,7 +89,7 @@ export async function stats(req: Request, env: Env, path: string, url: URL): Pro
   if (path === "/stats/data") {
     if (req.method !== "GET" || !db || !(await readerOk(env, db, req.headers.get("authorization")))) return NOT_FOUND();
     const b = await boardForReader(db);
-    return new Response(JSON.stringify({ read_only: true, ...b, channels: await channels(db, b.today, env.FEEDBACK) ?? null }), { headers: { "content-type": "application/json; charset=utf-8", ...PRIVATE } });
+    return new Response(JSON.stringify({ read_only: true, ...b, channels: await channels(db, b.today) ?? null }), { headers: { "content-type": "application/json; charset=utf-8", ...PRIVATE } });
   }
   if (path === "/stats/app.js" && req.method === "GET") return new Response(APP, { headers: { "content-type": "text/javascript; charset=utf-8", ...PRIVATE } });
   const d = deps(env);
@@ -101,7 +101,7 @@ export async function stats(req: Request, env: Env, path: string, url: URL): Pro
   if (path === "/stats" && req.method === "GET") {
     if (!owner) return html(shell(zh, signIn(zh)));
     const data = await board(db);
-    const [trial, choices, chans] = await Promise.all([experience(db, data.today), decisions(db, data.today), channels(db, data.today, env.FEEDBACK)]);
+    const [trial, choices, chans] = await Promise.all([experience(db, data.today), decisions(db, data.today), channels(db, data.today)]);
     return html(shell(zh, render(data, zh, trial, choices, chans) + await reader(zh, db, q, ownerId(env)!), true));
   }
   // the owner's forms: a POST from this site's own page with the owner's session; anything else is not found
@@ -192,26 +192,25 @@ const AGENT_NAMES: Record<string, string> = { claude: "Claude", chatgpt: "ChatGP
 const VIA: Record<string, [string, string]> = { direct: ["Opened the site directly", "直接打开网站"], badge: ["From a README badge", "从 README 徽章进来"],
   share: ["From a shared link", "从分享的链接进来"], none: ["Set up another way (no source in the address)", "用别的方式接入（地址里没有来源）"], unknown: ["Unknown", "无法判断"] };
 const WAY: Record<string, [string, string]> = { package: ["copied the files", "复制了文件"], prompt: ["sent the text to their agent", "把那段话发给了智能体"], none: ["—", "—"], unknown: ["unknown", "无法判断"] };
-/** Networks that checked, per week: the total over channels (main number) and each channel. Observed values only; a
- * week with a known gap shows no number. */
+/** AI-app networks that checked, per week: in all (main number) and per channel. A week that was not kept shows no
+ * number; a week with a day at its record limit says its numbers may be low. */
 export function channelSection(c: Channels | undefined, T: (en: string, zh: string) => string): string {
-  const head = `<h2>${T("Networks checking each week, and where their setup came from", "每周在查的网络，以及接入从哪里来")}</h2>`;
+  const head = `<h2>${T("AI apps checking each week, and where their setup came from", "每周在查的 AI 应用，以及接入从哪里来")}</h2>`;
   if (!c) return head + `<p class="warn">${T("Channel numbers could not be read just now. Reload in a minute.", "渠道数字暂时读不到，请过一分钟刷新。")}</p>`;
   const zh = T("en", "zh") === "zh", name = (m: Record<string, [string, string]>, k: string) => (m[k] ?? [k, k])[zh ? 1 : 0];
-  const unknown = T("unknown", "未知");
-  const shown = (w: Week, n: number | undefined) => (w.state === "gap" ? unknown : num(n ?? 0));
-  const total = (w: Week) => w.rows.find((r) => r.via === "*" && r.ai === 1);
-  const label = (w: Week) => `${esc(w.week)}${w.live ? T(" (so far)", "（本周至今）") : ""}${w.state === "gap" ? T(" · known gap", " · 发现缺失") : w.state === "unknown" ? T(" · gaps not readable", " · 缺失情况读不到") : T(" · no known gap", " · 未发现缺失")}`;
+  const total = (w?: Week) => w?.rows?.find((r) => r.via === "*")?.networks;
+  const label = (w: Week) => `${esc(w.week)}${w.live ? T(" (so far)", "（本周至今）") : ""}${w.full ? T(" · record limit reached, may be low", " · 有一天记录已满，可能偏少") : ""}`;
+  const none = T("not counted", "没有统计到");
   const main = c.weeks.map((w, i) => {
-    const prev = c.weeks[i + 1], a = total(w)?.networks ?? 0, b = prev ? total(prev)?.networks ?? 0 : undefined;
-    const change = w.live || !prev || w.state === "gap" || prev.state === "gap" || b === undefined ? "—" : b === 0 ? (a > 0 ? T("new", "新出现") : "0") : `${a >= b ? "+" : ""}${Math.round(((a - b) / b) * 100)}%`;
-    return `<tr><td>${label(w)}</td><td>${shown(w, a)}</td><td>${esc(change)}</td><td>${w.state === "gap" ? unknown : num(total(w)?.heavy ?? 0)}</td></tr>`;
+    const a = total(w), p = c.weeks[i + 1], b = total(p);
+    const change = w.live || a === undefined || b === undefined || w.full || p?.full ? "—" : b === 0 ? (a > 0 ? T("new", "新出现") : "0") : `${a >= b ? "+" : ""}${Math.round(((a - b) / b) * 100)}%`;
+    return `<tr><td>${label(w)}</td><td>${a === undefined ? none : num(a)}</td><td>${esc(change)}</td></tr>`;
   }).join("");
-  const rows = c.weeks.flatMap((w) => w.rows.filter((r) => r.via !== "*").map((r) => `<tr><td>${label(w)}</td><td>${esc(name(VIA, r.via))}</td><td>${esc(name(WAY, r.m))}</td><td>${r.ai ? T("AI app", "AI 应用") : T("script or unknown", "脚本或无法判断")}</td><td>${shown(w, r.networks)}</td></tr>`)).join("");
-  return head + `<p class="s">${T("Observed values, for check_mcp and check_agent. The source and the app are what the caller says, so these numbers point the way but prove nothing; look at real repositories before putting more into a channel. A week with a known gap lost some records and shows no number. No week is known to be complete, and a zero does not mean nobody uses a channel. A network with more than " + HEAVY + " checks in a week is counted apart.", "观测值，统计 check_mcp 和 check_agent。来源和应用都是调用方自报的，这些数字只作参考，不能证明什么；加大投入前请先看几个真实的仓库。发现缺失的周有记录丢失，不显示数字。没有哪一周能确认完整，看到零也不代表没人用这个渠道。一周内查询超过 " + HEAVY + " 次的网络单独计数。")}</p>
-${c.stale ? `<p class="warn">${T(`Channel records from the week of ${esc(c.stale)} are still stored: the hourly clean-up is late. New channel records pause until it catches up.`, `${esc(c.stale)} 那一周的渠道记录还在：每小时的清理晚了。清理完成前暂停记录新的渠道数据。`)}</p>` : ""}
-<div class="w"><table><tr><th>${T("Week (Monday, UTC)", "周（周一，UTC）")}</th><th>${T("AI app networks", "AI 应用网络数")}</th><th>${T("Change on the week before", "比上一周")}</th><th>${T("Counted apart (very frequent)", "单独计数（异常频繁）")}</th></tr>${main}</table></div>
-<div class="w"><table><tr><th>${T("Week (Monday, UTC)", "周（周一，UTC）")}</th><th>${T("Came from", "来源")}</th><th>${T("How", "接入方式")}</th><th>${T("Client", "客户端")}</th><th>${T("Networks", "网络数")}</th></tr>${rows || `<tr><td colspan="5" class="m">${T("none observed yet", "还没有观测到")}</td></tr>`}</table></div>`;
+  const rows = c.weeks.flatMap((w) => (w.rows ?? []).filter((r) => r.via !== "*").map((r) => `<tr><td>${label(w)}</td><td>${esc(name(VIA, r.via))}</td><td>${esc(name(WAY, r.m))}</td><td>${num(r.networks)}</td></tr>`)).join("");
+  return head + `<p class="s">${T("Networks of AI apps that ran check_mcp or check_agent, each network once a week. The source is what the address says, so these numbers point the way; look at real repositories before putting more into a channel.", "运行 check_mcp 或 check_agent 的 AI 应用网络数，每个网络每周只算一次。来源取自接入地址，这些数字用来看方向；加大投入前请先看几个真实的仓库。")}</p>
+${c.stale ? `<p class="warn">${T(`Channel records from ${esc(c.stale)} are still stored: the clean-up is late.`, `${esc(c.stale)} 的渠道记录还在：清理晚了。`)}</p>` : ""}
+<div class="w"><table><tr><th>${T("Week (Monday, UTC)", "周（周一，UTC）")}</th><th>${T("AI app networks", "AI 应用网络数")}</th><th>${T("Change on the week before", "比上一周")}</th></tr>${main}</table></div>
+<div class="w"><table><tr><th>${T("Week (Monday, UTC)", "周（周一，UTC）")}</th><th>${T("Came from", "来源")}</th><th>${T("How", "接入方式")}</th><th>${T("Networks", "网络数")}</th></tr>${rows || `<tr><td colspan="4" class="m">${T("none yet", "暂无")}</td></tr>`}</table></div>`;
 }
 
 export function render(d: Board, zh: boolean, trial?: Experience, choices?: Decisions, chans?: Channels): string {

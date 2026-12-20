@@ -373,7 +373,7 @@ class UsagePrune(unittest.TestCase):
 
 
 class ChanPrune(unittest.TestCase):
-    """The second clean-up of channel records (usage_chan): counts kept first, hashes gone within 8 days either way."""
+    """The second clean-up of channel records (chan_nets): last week kept while all its days are there, hashes gone."""
 
     def db(self):
         import sqlite3
@@ -391,33 +391,34 @@ class ChanPrune(unittest.TestCase):
                 return [dict(zip(cols, r)) for r in cur.fetchall()]
         return con, DB()
 
-    def test_keeps_the_week_then_clears_it_the_day_after_it_ended(self):
+    def test_keeps_last_week_each_network_once_then_clears_old_days(self):
         from datetime import datetime, timezone
         con, db = self.db()
-        con.executemany("INSERT INTO usage_chan VALUES ('2031-03-03', ?, 'prompt', 1, 'k', ?, ?)", [("badge", "a", 2), ("badge", "b", 5000), ("share", "a", 1)])
-        con.execute("INSERT INTO usage_chan VALUES ('2031-03-10', 'badge', 'prompt', 1, 'k', 'c', 1)")
-        O.usage_prune(db, datetime(2031, 3, 10, 6, tzinfo=timezone.utc))  # Monday: one day behind, last week stays
-        self.assertEqual(con.execute("SELECT count(*) FROM usage_chan").fetchone(), (4,))
-        O.usage_prune(db, datetime(2031, 3, 11, 6, tzinfo=timezone.utc))  # Tuesday: last week's hashes go
-        self.assertEqual(con.execute("SELECT week FROM usage_chan").fetchall(), [("2031-03-10",)])
-        self.assertEqual(con.execute("SELECT via, m, networks, heavy FROM usage_chan_weeks ORDER BY via").fetchall(),
-                         [("*", "*", 1, 1), ("badge", "prompt", 1, 1), ("share", "prompt", 1, 0)])
+        con.executemany("INSERT INTO chan_nets VALUES (?, ?, 'prompt', 'k', ?)",
+                        [("2031-03-03", "badge", "a"), ("2031-03-09", "badge", "a"), ("2031-03-05", "share", "a"), ("2031-03-04", "badge", "b")])
+        O.usage_prune(db, datetime(2031, 3, 10, 6, tzinfo=timezone.utc))  # Monday: last week is kept, nothing old enough to clear
+        self.assertEqual(con.execute("SELECT via, m, networks FROM chan_weeks WHERE week = '2031-03-03' ORDER BY via").fetchall(),
+                         [("*", "*", 2), ("badge", "prompt", 2), ("share", "prompt", 1)])
+        self.assertEqual(con.execute("SELECT count(*) FROM chan_nets").fetchone(), (4,))
+        O.usage_prune(db, datetime(2031, 3, 13, 6, tzinfo=timezone.utc))  # days before 03-04 go
+        self.assertEqual(con.execute("SELECT min(day) FROM chan_nets").fetchone(), ("2031-03-04",))
 
-    def test_clears_the_hashes_and_marks_a_gap_when_the_counts_cannot_be_kept(self):
+    def test_a_week_already_partly_cleared_is_not_kept(self):
         from datetime import datetime, timezone
         con, db = self.db()
-        con.execute("INSERT INTO usage_chan VALUES ('2031-03-03', 'badge', 'prompt', 1, 'k', 'a', 1)")
-        db.fail = "INSERT OR IGNORE INTO usage_chan_weeks"
+        con.execute("INSERT INTO chan_nets VALUES ('2031-03-08', 'badge', 'prompt', 'k', 'a')")
+        O.usage_prune(db, datetime(2031, 3, 12, 6, tzinfo=timezone.utc))  # Wednesday: 03-03 already gone on the endpoint
+        self.assertEqual(con.execute("SELECT count(*) FROM chan_weeks").fetchone(), (0,))
+
+    def test_clears_the_hashes_when_the_week_cannot_be_kept(self):
+        from datetime import datetime, timezone
+        con, db = self.db()
+        con.execute("INSERT INTO chan_nets VALUES ('2031-03-01', 'badge', 'prompt', 'k', 'a')")
+        db.fail = "INSERT OR IGNORE INTO chan_weeks"
         O.usage_prune(db, datetime(2031, 3, 11, 6, tzinfo=timezone.utc))
-        self.assertEqual(con.execute("SELECT count(*) FROM usage_chan").fetchone(), (0,))
-        self.assertEqual(con.execute("SELECT count(*), min(day), max(day) FROM usage_gaps").fetchone(), (7, "2031-03-03", "2031-03-09"))
+        self.assertEqual(con.execute("SELECT count(*) FROM chan_nets").fetchone(), (0,))
 
-    def test_the_statements_are_the_endpoints_own(self):
+    def test_the_statement_is_the_endpoints_own(self):
         ts = open(os.path.join(os.path.dirname(__file__), "..", "..", "mcp-server", "src", "usage.ts"), encoding="utf-8").read()
-        finished = re.search(r'const FINISHED = "(.+?)";', ts).group(1)
-        heavy = re.search(r"export const HEAVY = (\d+);", ts).group(1)
-        self.assertEqual(int(heavy), O.CHAN_HEAVY)
-        for name, py in (("CHAN_ROLLUP", O.CHAN_ROLLUP), ("CHAN_LOST", O.CHAN_LOST)):
-            start = ts.index(f"export const {name} = `") + len(f"export const {name} = `")
-            got = ts[start:ts.index("`;", start)].replace("${FINISHED}", finished).replace("${HEAVY}", heavy)
-            self.assertEqual(" ".join(got.split()), " ".join(py.split()), name)
+        start = ts.index("export const CHAN_ROLLUP = `") + len("export const CHAN_ROLLUP = `")
+        self.assertEqual(" ".join(ts[start:ts.index("`;", start)].split()), " ".join(O.CHAN_ROLLUP.split()))

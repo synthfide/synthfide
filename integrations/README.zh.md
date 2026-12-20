@@ -17,4 +17,4 @@
 
 接入包只请助手调用 `check_mcp`，把结论原样告诉用户。没装 MCP 时，直接打开 [Synthfide 搜索页](https://synthfide.com/mcp/)，用公开名称搜索。
 
-回报默认关闭。如果你同意回报，加上[回报段落](reports.md)：回报只含服务器名、使用结果和你的决定，不含文字和个人信息。详见[使用回报](../mcp-server/README.zh-CN.md#使用回报)。
+回报默认关闭。如果你同意回报，加上[回报段落](reports.md)：里面列出回报包含的内容，回报不含文字。详见[使用回报](../mcp-server/README.zh-CN.md#使用回报)。
