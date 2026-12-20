@@ -149,7 +149,18 @@ const PNPM_ROOT = ["-w", "--workspace-root"];
 const INSTALL_OPTIONS = {
   npm: {
     flags: new Set([...GLOBAL, "-D", "--save-dev", "--dev", "-S", "--save", "-E", "--save-exact", "--exact", "--workspaces"]),
-    values: new Set(["--registry", "--cache", "--userconfig", "--prefix", "-w", "--workspace"]),
+    values: new Set([
+      "--registry", "--reg", "--tag", "--scope", "--prefix", "-C", "--cache", "--userconfig", "--globalconfig",
+      "--workspace", "-w", "--omit", "--include", "--only", "--also", "--install-strategy", "--save-prefix",
+      "--before", "--enjoy-by", "--lockfile-version", "--location", "-L", "--audit-level", "--access",
+      "--loglevel", "--logs-dir", "--logs-max", "--heading", "--user-agent", "--os", "--cpu", "--libc",
+      "--script-shell", "--node-options", "--node-gyp", "--git", "--umask", "--depth", "--package", "--call", "-c",
+      "--allow-git", "--allow-directory", "--allow-file", "--allow-remote", "--allow-scripts",
+      "--min-release-age", "--min-release-age-exclude",
+      "--proxy", "--https-proxy", "--noproxy", "--local-address", "--ca", "--cafile", "--cert", "--key",
+      "--auth-type", "--otp", "--replace-registry-host", "--maxsockets", "--fetch-timeout", "--fetch-retries",
+      "--fetch-retry-factor", "--fetch-retry-mintimeout", "--fetch-retry-maxtimeout",
+    ]),
   },
   pnpm: {
     flags: new Set([...GLOBAL, ...PNPM_ROOT, "--workspace", "-D", "--save-dev", "-E", "--save-exact"]),

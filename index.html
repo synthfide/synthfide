@@ -190,41 +190,49 @@
     return /^(www\.)?github\.com\//i.test(v)?'https://'+v:v
   }
 
-  // Keep brackets belonging to the path, including an unmatched closing bracket.
-  var brackets={"(":")","[":"]","{":"}"};
-  function unwrapAddress(field,start){
-    var address=field.slice(start),i=start;
-    while(i&&brackets[field[i-1]])i--;
-    for(;i<start;i++){
-      var open=field[i],close=brackets[open];
-      if(!address.endsWith(close))break;
-      var inner=address.slice(0,-1),depth=0;
-      for(var c of inner){
-        if(c===open)depth++;
-        if(c===close&&--depth<0)break
-      }
-      if(depth!==0)break;
-      address=inner
+  // A list may share delimiters. Record where each closing bracket or end quote was opened.
+  function closingPairs(text){
+    var pending={"(":[],"[":[],"{":[]},open={")":"(","]":"[","}":"{"};
+    var quotes={},pairs=new Map();
+    for(var m of text.matchAll(/[()[\]{}"'`]/g)){
+      var c=m[0],i=m.index;
+      if(pending[c])pending[c].push(i);
+      else if(open[c]){
+        var stack=pending[open[c]];
+        if(stack.length)pairs.set(i,stack.pop())
+      }else if(c in quotes){
+        if(/[\s,)\]}<>]/.test(text[i+1]||' '))pairs.set(i,quotes[c]);
+        delete quotes[c]
+      }else quotes[c]=i
     }
-    return address
+    return pairs
   }
 
   function privateArgument(v){
-    // Bare hosts only need the webhook list. A registry image can have a long tag or digest.
-    for(var m of v.matchAll(/([a-z0-9.-]+)(?::\d*)?/ig)){
-      if(!m[1].includes('.'))continue;
-      var host=m[1].toLowerCase().replace(/\.$/,'');
-      if(webhook(host,v.slice(m.index+m[0].length)))return true
+    var pairs=closingPairs(v);
+    // Bare names need only the webhook check. Match whole hosts at argument boundaries.
+    var hosts=/(?:^|[\s:=,"'`(\[{])((?:[a-z0-9-]+\.)+[a-z0-9-]+\.?)(?::\d+\b|(?=\/|$|["'`]))/ig;
+    for(var m of v.matchAll(hosts)){
+      var end=m.index+m[0].length;
+      if(/["'`]/.test(v[end])&&!pairs.has(end))continue;
+      if(webhook(m[1].toLowerCase().replace(/\.$/,''),v.slice(end)))return true
     }
-    // Quotes can enclose a whole list. Keep literal punctuation such as a final comma in the path.
-    var text=v.replace(/(["'\x60])(.*?)\1/gs,function(pair,quote,body,at){
-      if(!/https?:\/\//i.test(body))return pair;
-      return /[\s,)\]}]/.test(v[at+pair.length]||' ')?' '+body+' ':pair
-    });
-    var fields=text.split(/\s+|,(?=\s*[(\[{]*(?:https?:\/\/|[a-z0-9-]+\.))/i);
-    for(var field of fields){
-      for(var url of field.matchAll(/https?:\/\//ig)){
-        if(privateAddress(unwrapAddress(field,url.index)))return true
+
+    var urls=/https?:\/\/[^\s"'`<>]+/ig,hit;
+    while((hit=urls.exec(v))){
+      var start=hit.index,text=hit[0];
+      // A literal quote inside a shell word cannot hide the rest of its path.
+      if(/["'`]/.test(v[urls.lastIndex])&&!pairs.has(urls.lastIndex)){
+        text+=v.slice(urls.lastIndex).match(/^[^\s<>]+/)[0];
+        urls.lastIndex=start+text.length
+      }
+      // Every scheme starts a URL. Only a comma immediately before the next scheme separates them.
+      for(var address of text.split(/(?=https?:\/\/)/i)){
+        var next=start+address.length,stop=next;
+        if(next<urls.lastIndex&&address.endsWith(','))stop--;
+        while(pairs.get(stop-1)<start)stop--;
+        if(privateAddress(v.slice(start,stop)))return true;
+        start=next
       }
     }
     return false

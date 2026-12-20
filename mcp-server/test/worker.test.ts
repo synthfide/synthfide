@@ -71,6 +71,40 @@ describe("cold install lookups", () => {
     }
   });
 
+  for (const lang of ["en", "zh"]) {
+    for (const option of ["--loglevel warn", "--loglevel=warn"]) {
+      it.each([8, 9])(`${lang} counts packages with ${option} for %i targets`, async count => {
+        const target = "npm install " + option + " fetch a b c d e f @alice/pg" + (count === 9 ? " extra" : "");
+        vi.resetModules();
+        const worker = await import("../src/worker.js");
+        seen.length = 0;
+        let reply!: (data: unknown) => void;
+        const check = new Promise(resolve => { reply = resolve; });
+        const page = home({ check }, lang);
+        await page.type(target, true);
+        expect(page.calls).toHaveLength(1);
+        const [url, init] = page.calls[0];
+        expect(JSON.parse(init.body)).toEqual({ target, lang, intent: "verify" });
+        const response = await worker.handle(new Request(url, init));
+        expect(response.status).toBe(200);
+        const data = await response.json();
+        expect(data.status).toBe("ambiguous");
+        reply(data);
+        await tick();
+        if (count === 8) {
+          expect(data.candidates?.map((c: {name: string}) => c.name)).toEqual(["io.github.npmside/fetch", "io.github.alice/pg"]);
+          for (const candidate of data.candidates) expect(page.hv.textContent).toContain(candidate.name);
+          expect(seen.length).toBeGreaterThan(0);
+          expect(seen.length).toBeLessThanOrEqual(worker.MAX_READS);
+        } else {
+          expect(page.hv.textContent).toBe(data.verdict);
+          expect(seen).toHaveLength(0);
+          expect(data.verdict).toMatch(lang === "zh" ? /一次.*8 个包/ : /8 packages at a time/);
+        }
+      });
+    }
+  }
+
   it("matches the first and eighth packages with room for candidate details", async () => {
     vi.resetModules();
     const worker = await import("../src/worker.js");
@@ -116,6 +150,8 @@ describe("home form through POST /check", () => {
   it.each([
     ['npx @alice/pg --urls="https://example.org/mcp,https://example.org/abcd-efgh-ijkl-mnop-qrst"', ["io.github.alice/pg"]],
     ['npx @alice/pg --urls="https://example.org/mcp,https://github.com/github/github-mcp-server#readme"', ["io.github.alice/pg"]],
+    ['npx @alice/pg --urls="[https://example.org/mcp,https://example.org/abcd-efgh-ijkl-mnop-qrst]"', ["io.github.alice/pg"]],
+    ['npx @alice/pg --urls="(https://example.org/mcp,https://github.com/github/github-mcp-server#readme)"', ["io.github.alice/pg"]],
     ["pnpm add -w fetch @alice/pg", ["io.github.npmside/fetch", "io.github.alice/pg"]],
     ["pnpm add fetch @alice/pg --workspace-root", ["io.github.npmside/fetch", "io.github.alice/pg"]],
     ["npm install one two three four fetch five", ["io.github.npmside/fetch"]],

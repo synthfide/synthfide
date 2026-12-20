@@ -207,6 +207,45 @@ test("webhook hosts are blocked alone and after argument delimiters",async()=>{
   }
 });
 
+for(const lang of ["en","zh"]){
+  const first="https://example.org/mcp", last="https://example.org/abcd-efgh-ijkl-mnop-qrst";
+  const repo="https://github.com/github/github-mcp-server#readme";
+  const privatePath="https://example.org/v1.0,v2.0/apikey/DEMO/card.json";
+  for(const value of [
+    ...[first+","+last,"["+first+","+last+"]","("+first+","+repo+")","{["+first+","+last+"]}",
+      last+",HTTP://example.org/mcp",first+",https://example.org/a(b)[c]{d}"].map(list=>'npx @alice/pg --urls="'+list+'"'),
+    "npx @alice/pg --urls='"+JSON.stringify([first,last,repo])+"'",
+    'npx @alice/pg --url="https://example.org/v1.0,v2.0/public/card.json"',
+    "docker run --name test-hooks.slack.com-mock ghcr.io/github/github-mcp-server:2.3.0",
+    "npm install @alice/test_hooks.slack.com_mock","@alice/test_hooks.slack.com_mock","com.demo/test_hooks.slack.com_mock",
+    ...["a","9","_","-",".","/","@"].map(prefix=>"npx demo --name="+prefix+"hooks.slack.com/path"),
+    'npx demo --name=hooks.slack.com"mock"',"npx demo --name=hooks.slack.com:443_mock",
+    "npx demo --name=hooks.slack.com_mock","npx demo --name=hooks.slack.com-mock",
+    "npx demo --name=hooks.slack.com.example/path"
+  ])test(lang+" sends public command unchanged: "+value,async()=>{
+    const h=home({},lang);
+    await h.type(value,true);
+    assert.deepEqual(h.calls,[checkRequest(value,lang)]);
+  });
+  for(const value of [
+    privatePath,'npx @alice/pg --url="'+privatePath+'"','npx @alice/pg --url="'+privatePath.replace(",","-")+'"',
+    "npx demo --urls=["+first+","+privatePath+"]","npx demo --urls="+privatePath+","+first,
+    "npx demo --urls="+first+"HTTPS://hooks.slack.com/path",
+    "npx demo --urls="+last+",,https://example.org/mcp",
+    "npx demo --urls=["+first+","+last+"u]","npx demo --urls=("+first+","+last+"())",
+    "npx demo --urls="+JSON.stringify([first,privatePath]),
+    ...[" ",":","=",",",'"',"'","\x60","(","[","{"].map(sep=>"npx demo --value"+sep+"hooks.slack.com:443/path"),
+    'npx demo --url="https://example.org/a"b/apikey/x',"npx demo --url=hooks.slack.com:443 --other x",
+    "npx demo --url=discord.com:443/api/v10/webhooks/1/x"
+  ])test(lang+" keeps sensitive address local: "+value,async()=>{
+    const h=home({},lang);
+    await h.type(value,true);
+    assert.deepEqual(h.calls,[]);
+    assert.deepEqual(h.writes,[]);
+    assert.equal(h.hsug.textContent,credentialHint[lang]);
+  });
+}
+
 test("only standalone addresses and embedded HTTP URLs apply sensitive path checks",async()=>{
   for(const lang of ["en","zh"])for(const url of ["example.org/apikey/DEMO/card.json","example.org:8080/a/abc123def456"]){
     for(const value of [url,"npx demo --url=http://"+url,'npx @alice/pg --header "X-Webhook:https://'+url+'"']){

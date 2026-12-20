@@ -18,6 +18,7 @@ export const knownQueries=[
     .map(s=>["https://github.com/github/github-mcp-server"+s,"io.github.github/github-mcp-server","GitHub repository"]),
   ...["",":latest",":2.3.0",":v0.10.0",":v0.10.0-rc.1","@sha256:"+"ab".repeat(32),":v0.10.0@sha256:"+"12".repeat(32)]
     .map(tag=>["docker run -i --rm ghcr.io/github/github-mcp-server"+tag,"io.github.github/github-mcp-server","container image"]),
+  ["docker run --name test_hooks.slack.com_mock ghcr.io/github/github-mcp-server:2.3.0","io.github.github/github-mcp-server","container image"],
   ["com.demo/Foo","com.demo/Foo","Registry name"],
   ["com.demo/foo","com.demo/foo","Registry name"]
 ];

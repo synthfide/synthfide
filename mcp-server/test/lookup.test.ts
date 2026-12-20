@@ -123,6 +123,22 @@ describe("install targets", () => {
     expect(parseTarget(command).groups).toEqual([keys]);
   });
 
+  it.each([
+    ["--loglevel", "warn"], ["--registry", "https://registry.npmjs.org"], ["--prefix", "fetch"], ["--tag", "next"],
+    ["--cache", "cache"], ["--userconfig", ".npmrc"], ["--omit", "dev"], ["--include", "optional"],
+    ["--workspace", "fetch"], ["-w", "fetch"], ["--install-strategy", "nested"], ["--save-prefix", "~"],
+    ["--location", "project"], ["--before", "2025-01-01"], ["--fetch-retries", "2"], ["--cpu", "x64"],
+    ["--allow-scripts", "fetch"], ["--min-release-age", "2"], ["--globalconfig", ".npmrc"], ["-C", "fetch"],
+  ])("excludes %s and its value from the eight package limit", (option, value) => {
+    const packages = "fetch a b c d e f @alice/pg";
+    const expected = parseTarget("npm install " + packages).groups;
+    for (const sep of [" ", "="]) {
+      const command = "npm install " + packages + " " + option + sep + value;
+      expect(parseTarget(command).groups).toEqual(expected);
+      expect(parseTarget(command + " extra").targetLimit).toBe(8);
+    }
+  });
+
   it("reads all batches with at most five concurrent lookups", async () => {
     const { f } = fetcher();
     let active = 0, peak = 0;
