@@ -31,7 +31,7 @@ Every call is free and needs no key. Send only the identifier: leave out environ
 
 ## After you have used it
 
-Report once how it went: `POST https://mcp.synthfide.com/outcome` with `{"ticket": "<report.ticket>", "outcome": "worked" | "partly" | "failed"}`, and for a problem `stage` (install, connect, auth, call, result). No text, no personal data. Reports never change a score.
+If the user has agreed to send reports, report once how it went: `POST https://mcp.synthfide.com/outcome` with `{"ticket": "<report.ticket>", "user_agreed": true, "outcome": "worked" | "partly" | "failed"}`, and for a problem `stage` (install, connect, auth, call, result). No text, no personal data. Reports never change a score.
 
 If you can add MCP servers, the same checks are the `check_mcp` and `check_agent` tools at `https://mcp.synthfide.com/mcp` (Streamable HTTP, no key), or locally with `npx -y synthfide-mcp`. Every plain HTTP call is described at `https://mcp.synthfide.com/openapi.json`.
 

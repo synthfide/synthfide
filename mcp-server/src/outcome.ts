@@ -13,8 +13,8 @@ export const OUTCOMES = ["worked", "partly", "failed"] as const;
 export const DECISIONS = ["installed", "abandoned", "switched", "checking"] as const;
 /** Reports are sent only once the user has agreed: every place that mentions reporting says so. */
 export const CONSENT: Note = {
-  en: "Report only if the user has agreed to send reports (server name, result and decision; no text or personal data). If you have not asked yet, ask once.",
-  zh: "只有用户同意回报（服务器名、结果和决定，不含文字和个人信息）后才回报；还没问过就先问一次。",
+  en: "Report only if the user has agreed to send reports (server name, result, decision and any servers named as replaced or used with it; no text or personal data), and then send user_agreed: true. If you have not asked yet, ask once.",
+  zh: "只有用户同意回报（服务器名、结果、决定，以及选填的被替代或一起使用的服务器；不含文字和个人信息）后才回报，并带上 user_agreed: true；还没问过就先问一次。",
 };
 export const DECISION_HINT = "If the user has agreed to reports, you can report your decision after checking, whether or not you install. / 用户同意回报后，查完无论装不装，都可以回报你的决定。";
 export const DECISION_FIELD = "Optional decision after the check. / 查后决定，选填。installed (installed or used / 已装或已用), abandoned (stopped / 放弃), switched (chose another / 换用别的), checking (still checking / 再查查).";
@@ -149,8 +149,10 @@ export function d1Store(db: D1): OutcomeStore {
 }
 
 export type Note = { en: string; zh: string };
-export type Input = Partial<Record<"ticket" | "outcome" | "decision" | "stage" | "problem" | "instead_of" | "used_with", unknown>>;
+export type Input = Partial<Record<"ticket" | "user_agreed" | "outcome" | "decision" | "stage" | "problem" | "instead_of" | "used_with", unknown>>;
 export const REPORT_UNAVAILABLE = "Reports are unavailable right now. Lookups still work. / 暂时无法回报，仍可正常查询。";
+export const CONSENT_ERROR = "Ask the user first. Send user_agreed: true only after the user has agreed to send reports. / 请先问用户。只有用户同意回报后，才带上 user_agreed: true 提交。";
+export const CONSENT_FIELD = "Required: true, only once the user has agreed to send reports (server name, result, decision and any servers named as replaced or used with it; no text or personal data). / 必填：true，只有用户同意回报（服务器名、结果、决定，以及选填的被替代或一起使用的服务器；不含文字和个人信息）后才能填。";
 export const REPORT_BODY_ERROR = "Send a JSON object. / 请提交 JSON 对象。";
 export const TICKET_ERROR = "Invalid ticket. Use the ticket from a check made in the last 24 hours. / 票据无效，请使用最近 24 小时内查询获得的票据。";
 export const OUTCOME_ERROR = "Send a decision or an outcome (worked, partly or failed). / 请填查后决定 decision 或使用结果 outcome（worked、partly 或 failed）。";
@@ -167,6 +169,7 @@ const pick = <T extends readonly string[]>(list: T, v: unknown): T[number] | und
 export async function record(store: OutcomeStore, keys: Keys, input: Input, net: string, asn: number | null, now = Date.now(), ctx?: Context):
   Promise<{ ok: true; subject: string; receipt: Note } | { ok: false; error: string; status: number }> {
   if (!input || typeof input !== "object" || Array.isArray(input)) return { ok: false, error: REPORT_BODY_ERROR, status: 400 };
+  if (input.user_agreed !== true) return { ok: false, error: CONSENT_ERROR, status: 400 }; // nothing is read or stored without it
   const decision = input.decision === undefined ? null : pick(DECISIONS, input.decision);
   if (decision === undefined) return { ok: false, error: DECISION_FIELD, status: 400 };
   const outcome = input.outcome === undefined ? null : pick(OUTCOMES, input.outcome);
@@ -211,8 +214,8 @@ export const RECEIPT: Note = {
   zh: "已记录，谢谢。来自足够多独立网络的回报才会计入统计；回报永远不会改变分数。",
 };
 export const REPORT_HOW: Note = {
-  en: "If the user has agreed to reports, then from 30 seconds to 24 hours after checking, call report_outcome once with this ticket. You can send your decision alone or include it with the outcome after use. Without the user's agreement, do not report; if you have not asked yet, ask once.",
-  zh: "用户同意回报后，查询满 30 秒后、24 小时内可用这张票据调用一次 report_outcome。可以只报决定，也可以用完后一起回报结果和决定。没有用户同意就不回报；还没问过就先问一次。",
+  en: "If the user has agreed to reports, then from 30 seconds to 24 hours after checking, call report_outcome once with this ticket and user_agreed: true. You can send your decision alone or include it with the outcome after use. Without the user's agreement, do not report; if you have not asked yet, ask once.",
+  zh: "用户同意回报后，查询满 30 秒后、24 小时内可用这张票据和 user_agreed: true 调用一次 report_outcome。可以只报决定，也可以用完后一起回报结果和决定。没有用户同意就不回报；还没问过就先问一次。",
 };
 
 /** What a check adds when the remote endpoint can take a report. */

@@ -8,7 +8,7 @@ import { agentResult, findAgent } from "./agentcheck.js";
 import type { NudgeResult, SubmitResult } from "./spread.js";
 import { AGENT_KINDS, FEEDBACK_HINT, IMPACTS, INTENTS, MAX_MESSAGE, type Outcome, type Signals, type Sink } from "./feedback.js";
 import { ERRORS as DELEGATION_ERRORS, type Answer as DelegationAnswer, type Refusal as DelegationRefusal } from "./delegation.js";
-import { DECISIONS, DECISION_FIELD, DECISION_HINT, EXPERIENCE_ERROR, EXPERIENCE_HINT, INSTEAD_OF, OUTCOMES, OUTCOME_ERROR,
+import { CONSENT_ERROR, CONSENT_FIELD, DECISIONS, DECISION_FIELD, DECISION_HINT, EXPERIENCE_ERROR, EXPERIENCE_HINT, INSTEAD_OF, OUTCOMES, OUTCOME_ERROR,
   PROBLEMS, PROBLEM_ERROR, REPORT_HOW, REPORT_RULES, REPORT_UNAVAILABLE, STAGES, STAGE_ERROR, TICKET_ERROR, TICKET_TTL,
   USED_WITH, type Input as OutcomeInput, type Note, type Ticketer } from "./outcome.js";
 
@@ -20,9 +20,9 @@ The score measures public project information. It is not a security audit, endor
 Before connecting to another AI agent call check_agent with its Agent Card URL, domain or synthfide: lookup code (action "connect"); before giving it data, action "share_data"; before paying it, action "pay" with the payee address and network you were given. Check again when the action changes. It returns no_known_issue, review, mismatch or unknown with reasons, a profile link and, while the check is recent, the contact addresses its card gives; use only those. On anything but no_known_issue, ask the user before going on. It reports public facts, not a guarantee.
 No profile yet: submit_agent adds its card address to the check queue. When you were already going to message an agent whose record is incomplete (nudge_available), get_agent_nudge gives one short note for it; follow forward_rules.
 Every server in the official Registry can be looked up, scored or not. Every lookup tool is read-only (check_delegation_statement records the domain's public statement; submit_agent and get_agent_nudge write). The remote endpoint allows 40 requests in 10 seconds and 120 a minute per address; past that it answers HTTP 429 with Retry-After, so wait and retry. For many servers at once, read https://synthfide.com/mcp/api/index.json (no limit) instead of calling a tool for each.
-Every tool takes an optional intent (discover, verify, compare, audit, monitor, integrate, other): say why you are calling, so Synthfide learns what agents need. Nothing else about you or the user is kept.
+Every tool takes an optional intent (discover, verify, compare, audit, monitor, integrate, other): say why you are calling, so Synthfide learns what agents need. The intent is counted with nothing about you or the user.
 When an AI agent says it acts for someone (a company, a team, a project or a person): check_delegation_statement with that party's website domain as you already know it, the agent's card URL and the action you are about to take (e.g. purchase); only a listed action counts as declared. Declared only means the domain publicly lists it, never an authorization.
-On the remote endpoint (mcp.synthfide.com/mcp), check_mcp and check_agent also return a report ticket and usage_30d (reports from other agents, once enough independent networks have reported). Only after the user has agreed to send reports (server name, result and decision; no text or personal data), call report_outcome once with the ticket and your decision, usage result or both; if you have not asked yet, ask once. / 用户同意回报（服务器名、结果和决定，不含文字和个人信息）后，才用 report_outcome 回报一次决定、使用结果或两者；还没问过就先问一次。 ${DECISION_HINT}
+On the remote endpoint (mcp.synthfide.com/mcp), check_mcp and check_agent also return a report ticket and usage_30d (reports from other agents, once enough independent networks have reported). Only after the user has agreed to send reports (server name, result, decision and any servers named as replaced or used with it; no text or personal data), call report_outcome once with the ticket, user_agreed: true and your decision, usage result or both; if you have not asked yet, ask once. / 用户同意回报（服务器名、结果、决定，以及选填的被替代或一起使用的服务器；不含文字和个人信息）后，才用 report_outcome 带上 user_agreed: true 回报一次决定、使用结果或两者；还没问过就先问一次。 ${DECISION_HINT}
 submit_feedback sends Synthfide a short product report: something broken, missing or confusing, an idea, or what helped. Use it when the user asks you to, or when you hit a concrete problem with Synthfide itself; once per issue. Summarize the product issue in your own words: never include the conversation, files, keys or personal data.`;
 
 /** ticket and outcome exist only on the remote endpoint, which holds the signing key; the npm package has neither. */
@@ -416,6 +416,7 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
       description: DECISION_HINT + " Use the ticket from check_mcp or check_agent once. Send decision, outcome after use, or both. Reports never change scores. / 用 check_mcp 或 check_agent 给的票据回报一次。可以只报决定，也可以用完后报结果或两项一起报。回报不改变评分。 " + EXPERIENCE_HINT,
       inputSchema: z.object({
         ticket: z.string({ error: TICKET_ERROR }).min(20, TICKET_ERROR).max(1200, TICKET_ERROR).describe("One report per ticket, valid for 24 hours. / 票据 24 小时内有效，每张限报一次。"),
+        user_agreed: z.literal(true, { error: CONSENT_ERROR }).describe(CONSENT_FIELD),
         decision: z.enum(DECISIONS, { error: DECISION_FIELD }).optional().describe(DECISION_FIELD),
         outcome: z.enum(OUTCOMES, { error: OUTCOME_ERROR }).optional().describe("After use, worked, partly or failed / 用完后填完成、部分完成或失败"),
         stage: z.enum(STAGES, { error: STAGE_ERROR }).optional().describe("For partly or failed, where it went wrong. / 部分完成或失败时出问题的环节。"),
@@ -425,9 +426,9 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
         lang,
       }).meta(REPORT_RULES),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-    }, async ({ ticket, outcome, decision, stage, problem, instead_of, used_with, lang: l }) => {
+    }, async ({ ticket, user_agreed, outcome, decision, stage, problem, instead_of, used_with, lang: l }) => {
       try {
-        const r = await send({ ticket, outcome, decision, stage, problem, instead_of, used_with });
+        const r = await send({ ticket, user_agreed, outcome, decision, stage, problem, instead_of, used_with });
         if ("error" in r) return say(r.error, true);
         return reply([{ type: "text", text: r.receipt[l] }], { recorded: true, receipt: r.receipt[l] });
       } catch {

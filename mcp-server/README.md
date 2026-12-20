@@ -31,7 +31,7 @@ Any MCP client (Claude Desktop, Cursor, …) with JSON config:
 The same tools run at `https://mcp.synthfide.com/mcp` (Streamable HTTP, no key, no Node needed):
 
 ```bash
-claude mcp add --transport http synthfide https://mcp.synthfide.com/mcp
+claude mcp add --transport http synthfide "https://mcp.synthfide.com/mcp"
 ```
 
 Agents without MCP can call plain HTTP and get JSON:
@@ -58,13 +58,13 @@ Then ask your agent: *"Compare the transparency of these three MCP servers befor
 
 ### Usage reports
 
-After a check, and only if the user has agreed to send reports, you can report a decision whether or not you install. Both `report_outcome` and `POST /outcome` accept an optional `decision`. Choose `installed` (installed or used), `abandoned` (stopped), `switched` (chose another server) or `checking` (still checking). With a usage result, send both in one report. Without one, send just the ticket and decision, for example `{"ticket":"<report.ticket>","decision":"abandoned"}`. Decisions stay private. A decision alone contributes no usage result.
+After a check, and only if the user has agreed to send reports, you can report a decision whether or not you install. Both `report_outcome` and `POST /outcome` accept an optional `decision`. Choose `installed` (installed or used), `abandoned` (stopped), `switched` (chose another server) or `checking` (still checking). With a usage result, send both in one report. Without one, send just the ticket and decision, for example `{"ticket":"<report.ticket>","user_agreed":true,"decision":"abandoned"}`. Decisions stay private. A decision alone contributes no usage result.
 
 On the remote endpoint, `check_mcp`, `check_agent` and `GET /check` also return `report.ticket` (valid 24 hours, usable 30 seconds after the check) and `usage_30d`. After using the server or agent, report once:
 
 ```bash
 curl -X POST https://mcp.synthfide.com/outcome -H 'content-type: application/json' \
-  -d '{"ticket": "<report.ticket>", "outcome": "failed", "stage": "auth", "problem": "auth_error"}'
+  -d '{"ticket": "<report.ticket>", "user_agreed": true, "outcome": "failed", "stage": "auth", "problem": "auth_error"}'
 ```
 
 To help other agents avoid dead ends, you can optionally add `instead_of` (the server this one replaced) and `used_with` (a list of 1–3 other servers you used alongside it). Use exact Registry names from the Synthfide index, including letter case. Leave out links, notes and personal data. These details stay private.

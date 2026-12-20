@@ -500,8 +500,8 @@ PRIVACY_SECTIONS = (
          "我们按天统计调用：用了哪个工具、用途、结果、回答用时，以及是哪类客户端（例如“Claude”“Cursor”“脚本”，取自客户端自报的应用名或浏览器名）。这些统计里没有查询内容，也没有地址。"),
         ("To count how many different networks use the service and how many come back, we keep an identifier made from part of the network address (the first three parts of an IPv4 address, the first three groups of an IPv6 address), which cannot be turned back into the address. These identifiers are deleted after about 8 days.",
          "为了统计有多少个不同的网络在使用、有多少会回来，我们保存由网络地址的一部分（IPv4 地址前三段、IPv6 地址前三组）生成的标识，无法还原成地址。这些标识约 8 天后删除。"),
-        ("If you set Synthfide up with text copied from synthfide.com, the address carries two fixed words: where you came from (directly, a README badge or a shared link) and how you set it up (copied files, or text sent to your agent). For checks made that way we keep, once a week, the same network identifier with those two words, and delete it after about 8 days; after that only weekly totals remain.",
-         "如果你用从 synthfide.com 复制的内容接入 Synthfide，接入地址里会带两个固定的词：你从哪里来（直接打开、README 徽章或分享的链接）和怎么接入的（复制文件，或把那段话发给智能体）。通过这种方式做的查询，我们每周保存一次同样的网络标识和这两个词，约 8 天后删除，之后只剩每周的总数。"),
+        ("If you set Synthfide up with text copied from synthfide.com, the address carries two fixed words: where you came from (directly, a README badge or a shared link) and how you set it up (copied files, or text sent to your agent). For each week we keep the same network identifier with those two words (or none) and how many checks it made, and delete it after about 8 days; after that only weekly totals remain.",
+         "如果你用从 synthfide.com 复制的内容接入 Synthfide，接入地址里会带两个固定的词：你从哪里来（直接打开、README 徽章或分享的链接）和怎么接入的（复制文件，或把那段话发给智能体）。我们每周保存同样的网络标识、这两个词（没有就记为无）和这一周查了几次，约 8 天后删除，之后只剩每周的总数。"),
         ("To keep the service available to everyone, each address can make a limited number of calls per minute. Cloudflare counts these calls for us; we do not store the addresses.",
          "为了让每个人都能用上，每个地址每分钟的调用次数有上限。这项计数由 Cloudflare 完成，我们不保存这些地址。"),
     )),
@@ -635,6 +635,7 @@ def integration_templates():
 <details><summary>{T("View text", "查看全文")}</summary>
 <pre class="rpre" id="team-prompt-en" lang="en">{escape(team_prompt(True))}</pre>
 <pre class="rpre" id="team-prompt-zh-CN" lang="zh-CN">{escape(team_prompt(False))}</pre></details></div>''']
+    cards.append(f'''<p class="muted" id="pkg-rules">{T("Copying the files yourself? If a file already exists, add only the synthfide part and keep the rest. If it already has a different synthfide entry, keep it and compare. Do not commit if any of these files holds keys, tokens or login headers, or has changes you have not committed yet.", "自己复制文件？文件已经存在时，只加入 synthfide 那部分，其他内容保持不变；里面已经有一个不一样的 synthfide 项时，保留原样，自己对比。如果这些文件里有密钥、令牌或登录用的请求头，或者有还没提交的改动，先不要提交。")}</p>''')
     for key, label, files in PACKAGES:
         rows = []
         for i, ((path, dest, append), (_, text)) in enumerate(zip(files, _package_files(key))):

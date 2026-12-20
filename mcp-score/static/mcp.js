@@ -22,8 +22,10 @@
   document.querySelectorAll("[data-set-lang]").forEach(function(b){b.addEventListener("click",homeLinks)});
   // Where this visit came from (a README badge, a shared link), from a fixed list; kept for this tab only. Copied
   // setup text then names it in the Synthfide address (via=...), so a later check can be counted under that source.
-  var FROM=(function(){var ok=["badge","share"],q=null;try{q=new URLSearchParams(location.search).get("from")}catch(e){}
-    try{if(ok.indexOf(q)>=0)sessionStorage.setItem("sf-from",q);q=sessionStorage.getItem("sf-from")}catch(e){}return ok.indexOf(q)>=0?q:"direct"})();
+  var FROM=(function(){var ok=["badge","share"],q=null,kept=null;try{q=new URLSearchParams(location.search).get("from")}catch(e){}
+    try{kept=sessionStorage.getItem("sf-from")}catch(e){}
+    if(kept==="badge"||kept==="share"||kept==="unknown"||kept==="direct")return kept; // the first page of the visit decides
+    var v=q==null?"direct":ok.indexOf(q)>=0?q:"unknown";try{sessionStorage.setItem("sf-from",v)}catch(e){}return v})();
   window.SF_via=function(t){return String(t).replace(/(https:\/\/mcp\.synthfide\.com\/mcp\?via=)direct(?=&m=(?:package|prompt)\b)/g,"$1"+FROM)};
   function copy(text,btn){text=window.SF_via(text);var done=function(){var s=btn.dataset.copyLabel||(btn.dataset.copyLabel=btn.innerHTML);btn.textContent=lang()==="zh-CN"?"已复制":"Copied";setTimeout(function(){btn.innerHTML=s},1500)};var fallback=function(){var t=document.createElement("textarea");t.value=text;document.body.appendChild(t);t.select();var ok=false;try{ok=document.execCommand("copy")}catch(e){}t.remove();if(ok)done()};if(navigator.clipboard){navigator.clipboard.writeText(text).then(done,fallback)}else fallback()}
   document.querySelectorAll("[data-copy]").forEach(function(b){b.addEventListener("click",function(){copy(document.getElementById(b.getAttribute("data-copy")).textContent,b)})});

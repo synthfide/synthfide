@@ -6,14 +6,14 @@
 
 最简单的办法：打开 [synthfide.com/mcp/use](https://synthfide.com/mcp/use/)，复制"让整个团队都用上"下面那段话，发给你的编程智能体。它会加好下面的文件，提交前先把改动给你看。
 
+配置文件已经存在时，只加入 `synthfide` 这一项，其他内容保持不变。如果里面已经有一个不一样的 `synthfide` 项，保留原样，自己对比一下。如果这些文件里有密钥、令牌或登录用的请求头，或者有还没提交的改动，先不要提交。
+
 | 工具 | 要提交的文件 |
 | --- | --- |
 | Claude Code | [SKILL.md](claude-code/synthfide-check/SKILL.md) 保存为 `.claude/skills/synthfide-check/SKILL.md`；[mcp.json](claude-code/mcp.json) 保存为 `.mcp.json`；[这一行](claude-code/CLAUDE-snippet.md)追加到 `CLAUDE.md` |
 | Cursor | [synthfide-check.mdc](cursor/synthfide-check.mdc) 保存为 `.cursor/rules/synthfide-check.mdc`；[mcp.json](cursor/mcp.json) 保存为 `.cursor/mcp.json` |
 | Codex | [通用片段](agents-md/snippet.md)追加到 `AGENTS.md`；[config.toml](codex/config.toml) 保存为 `.codex/config.toml` |
 | 其他助手 | [通用片段](agents-md/snippet.md)追加到 `AGENTS.md`，并在工具的远程服务器设置里填写 `https://mcp.synthfide.com/mcp?via=direct&m=package` |
-
-配置文件已经存在时，只加入 `synthfide` 这一项，其他内容保持不变。如果里面已经有一个不一样的 `synthfide` 项，保留原样，自己对比一下。含有密钥、令牌等敏感信息的文件不要提交。
 
 接入包只请助手调用 `check_mcp`，把结论原样告诉用户。没装 MCP 时，直接打开 [Synthfide 搜索页](https://synthfide.com/mcp/)，用公开名称搜索。
 

@@ -2,7 +2,7 @@
 // and an OpenAPI description of the plain HTTP calls. All three are built from the same few values, so they agree.
 // Every sentence is in English and Chinese ("English / 中文"); field names and values stay as they are.
 import { INTENTS } from "./feedback.js";
-import { DECISIONS, DECISION_FIELD, DECISION_HINT, EXPERIENCE_HINT, INSTEAD_OF, OUTCOMES, PROBLEMS, REPORT_RULES, STAGES, USED_WITH } from "./outcome.js";
+import { CONSENT_FIELD, DECISIONS, DECISION_FIELD, DECISION_HINT, EXPERIENCE_HINT, INSTEAD_OF, OUTCOMES, PROBLEMS, REPORT_RULES, STAGES, USED_WITH } from "./outcome.js";
 import { SERVER_VERSION } from "./tools.js";
 
 export const SERVER_NAME = "io.github.synthfide/synthfide-mcp";
@@ -80,12 +80,12 @@ export function openapi(origin: string) {
         responses: answers(["for_the_other_agent (or null with a reason) and forward_rules", "for_the_other_agent（或 null 加原因）和 forward_rules"]) } },
       "/outcome": { post: { operationId: "reportOutcome", summary: both("Report a decision or usage result", "回报查后决定或使用结果"),
         description: DECISION_HINT + " " + EXPERIENCE_HINT,
-        requestBody: body({ ticket: { type: "string" }, outcome: { type: "string", enum: OUTCOMES },
+        requestBody: body({ ticket: { type: "string" }, user_agreed: { type: "boolean", const: true, description: CONSENT_FIELD }, outcome: { type: "string", enum: OUTCOMES },
           decision: { type: "string", enum: DECISIONS, description: DECISION_FIELD },
           problem: { type: "string", enum: PROBLEMS },
           instead_of: { type: "string", description: INSTEAD_OF },
           used_with: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 3, description: USED_WITH },
-          stage: { type: "string", enum: STAGES } }, ["ticket"], REPORT_RULES),
+          stage: { type: "string", enum: STAGES } }, ["ticket", "user_agreed"], REPORT_RULES),
         responses: answers(["recorded", "已记录"], "201") } },
     },
   };

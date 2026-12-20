@@ -19,8 +19,8 @@ import { reviewRoutes, type ReviewEnv } from "./reviewhttp.js";
 import { purge as reviewPurge } from "./review.js";
 import { start as claimStart, verifyClaim } from "./claim.js";
 import { INTENTS, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
-import { classify, clientInfoName, sessionClient, sessionToken, type Client } from "./visits.js";
-import { channelOf, NUDGES, netOf, record as recordUse, rollup, type Channel } from "./usage.js";
+import { classify, clientInfoName, counted, sessionClient, sessionToken, type Client } from "./visits.js";
+import { channelOf, NUDGES, netOf, noteFail, record as recordUse, rollup, utcDay, type Channel, type Net } from "./usage.js";
 import { PRIVATE, stats } from "./stats.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
@@ -108,7 +108,7 @@ function about(origin: string) {
     data: `${origin}/data/find/<shard>.json, ${origin}/data/words/<shard>.json (static lookup files)`,
     docs: SITE, npm: "synthfide-mcp",
     delegation: `${origin}/delegation?principal=<that party's website domain you already know>&agent=<Agent Card URL>&action=<optional action>: whether the domain publicly lists that agent (a public statement, not an authorization)`,
-    outcome: `POST ${origin}/outcome with report.ticket as ticket and either or both fields / 用 report.ticket 填写 ticket，另填以下一项或两项。decision (installed|abandoned|switched|checking), outcome after use / 用后结果 (worked|partly|failed)`,
+    outcome: `Only after the user has agreed to send reports: POST ${origin}/outcome with report.ticket as ticket, user_agreed: true and either or both fields / 用户同意回报后才可提交：用 report.ticket 填写 ticket，带上 user_agreed: true，另填以下一项或两项。decision (installed|abandoned|switched|checking), outcome after use / 用后结果 (worked|partly|failed)`,
     reviews: `${origin}/reviews?subject=server:<Registry name>: reviews people left with a GitHub sign-in on the server's page (one per account; not part of the score)`,
     feedback: `POST ${origin}/feedback with JSON {"message": "...", "kind": "broken|missing|confusing|idea|helpful|other"}; status: ${origin}/feedback/status?ref=<ref>`,
     limits: LIMITS,
@@ -140,7 +140,12 @@ function use(env: Env, ctx: Ctx | undefined, client: Client, from: Origin, chan:
     if (!env.OUTCOMES || !ctx) return;
     // a note for another agent is counted without the caller's network: who claimed it is never kept
     const net = NUDGES.includes(tool) ? Promise.resolve(null) : netOf(env.OUTCOME_SOURCE_SECRET, from.net, client);
-    ctx.waitUntil(net.then((n) => recordUse(env.OUTCOMES as unknown as DB, client, tool, outcome, n, Date.now(), chan, env.FEEDBACK)).catch(() => undefined));
+    // a network that should have been hashed but was not is a known gap, not a call without a network
+    const missed = (n: Net) => !n && !NUDGES.includes(tool) && counted(client) && from.net !== "unknown" && (env.OUTCOME_SOURCE_SECRET?.length ?? 0) >= 32;
+    ctx.waitUntil(net.then(async (n) => {
+      if (missed(n)) await noteFail(env.FEEDBACK, utcDay());
+      await recordUse(env.OUTCOMES as unknown as DB, client, tool, outcome, n, Date.now(), chan, env.FEEDBACK);
+    }).catch(() => noteFail(env.FEEDBACK, utcDay())));
   };
 }
 

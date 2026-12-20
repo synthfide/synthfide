@@ -44,8 +44,8 @@ describe("tickets", () => {
     const t = await issue(KEYS, "agent:example.com", T0), rotated = { ...KEYS, current: "n".repeat(40), previous: KEYS.current };
     expect((await verify(rotated, t, later(60))).ok).toBe(true);
     const d = sqliteD1(), net = "203.0.113.0/24";
-    await record(d1Store(d), KEYS, { ticket: t, outcome: "worked" }, net, 1, later(60));
-    await record(d1Store(d), rotated, { ticket: await issue(rotated, "agent:example.com", T0), outcome: "failed" }, net, 1, later(60));
+    await record(d1Store(d), KEYS, { user_agreed: true, ticket: t, outcome: "worked" }, net, 1, later(60));
+    await record(d1Store(d), rotated, { user_agreed: true, ticket: await issue(rotated, "agent:example.com", T0), outcome: "failed" }, net, 1, later(60));
     expect(d.db.prepare("SELECT count(DISTINCT source) AS n, count(*) AS rows FROM outcomes").get()).toEqual({ n: 1, rows: 2 });
   });
   it("waits the full 30 seconds, to the millisecond", async () => {
@@ -93,9 +93,9 @@ describe("recording a report (real SQL)", () => {
   const ok = async (d: ReturnType<typeof sqliteD1>, input: Record<string, unknown>, net = "203.0.113.0/24", at = later(60)) => record(d1Store(d), KEYS, input, net, 13335, at);
   it("stores one row per ticket: a replayed ticket, also on a later day or at the same moment, counts once", async () => {
     const d = sqliteD1(), t = await issue(KEYS, "server:io.github.a/b", later(36_000)); // 10:00
-    const [x, y] = await Promise.all([ok(d, { ticket: t, outcome: "worked" }, undefined, later(36_060)), ok(d, { ticket: t, outcome: "failed", stage: "auth", problem: "auth_error" }, undefined, later(36_060))]);
+    const [x, y] = await Promise.all([ok(d, { user_agreed: true, ticket: t, outcome: "worked" }, undefined, later(36_060)), ok(d, { user_agreed: true, ticket: t, outcome: "failed", stage: "auth", problem: "auth_error" }, undefined, later(36_060))]);
     expect([x.ok, y.ok].sort()).toEqual([false, true]);
-    expect(await ok(d, { ticket: t, outcome: "worked" }, "198.51.100.0/24", later(90_000))).toMatchObject({ ok: false, status: 409 }); // the next UTC day
+    expect(await ok(d, { user_agreed: true, ticket: t, outcome: "worked" }, "198.51.100.0/24", later(90_000))).toMatchObject({ ok: false, status: 409 }); // the next UTC day
     expect(d.db.prepare("SELECT day, n FROM budget").all()).toEqual([{ day: "2026-12-18", n: 1 }]); // replays used no budget
     const rows = d.db.prepare("SELECT * FROM outcomes").all() as any[];
     expect(rows).toHaveLength(1);
@@ -104,19 +104,19 @@ describe("recording a report (real SQL)", () => {
   });
   it("takes the subject from the ticket only", async () => {
     const d = sqliteD1(), t = await issue(KEYS, "agent:example.com", T0);
-    expect(await ok(d, { ticket: t, outcome: "worked", subject: "server:io.github.evil/x", server: "io.github.evil/x" } as any)).toMatchObject({ ok: true, subject: "agent:example.com" });
+    expect(await ok(d, { user_agreed: true, ticket: t, outcome: "worked", subject: "server:io.github.evil/x", server: "io.github.evil/x" } as any)).toMatchObject({ ok: true, subject: "agent:example.com" });
   });
   it("validates every field", async () => {
     const d = sqliteD1(), t = await issue(KEYS, "server:io.github.a/b", T0);
-    for (const bad of [{ ticket: t }, { ticket: t, outcome: "great" }, { ticket: t, outcome: "failed", stage: "deploy" }, { ticket: t, outcome: "failed", problem: "slow" },
-      { ticket: t, outcome: "worked", problem: "timeout" }, { outcome: "worked" }, null]) expect((await ok(d, bad as any)).ok).toBe(false);
+    for (const bad of [{ user_agreed: true, ticket: t }, { user_agreed: true, ticket: t, outcome: "great" }, { user_agreed: true, ticket: t, outcome: "failed", stage: "deploy" }, { user_agreed: true, ticket: t, outcome: "failed", problem: "slow" },
+      { user_agreed: true, ticket: t, outcome: "worked", problem: "timeout" }, { outcome: "worked" }, null]) expect((await ok(d, bad as any)).ok).toBe(false);
     expect(d.db.prepare("SELECT count(*) AS n FROM outcomes").get()).toEqual({ n: 0 });
   });
   it("stops at the daily cap, and a refused report writes nothing", async () => {
     const d = sqliteD1();
     d.db.prepare("INSERT INTO budget(day, n) VALUES (?, ?)").run("2026-12-18", DAILY_CAP - 1);
-    expect((await ok(d, { ticket: await issue(KEYS, "server:io.github.a/b", T0), outcome: "worked" })).ok).toBe(true);
-    for (let i = 0; i < 3; i++) expect(await ok(d, { ticket: await issue(KEYS, "server:io.github.a/b", T0), outcome: "worked" })).toMatchObject({ ok: false, status: 503 });
+    expect((await ok(d, { user_agreed: true, ticket: await issue(KEYS, "server:io.github.a/b", T0), outcome: "worked" })).ok).toBe(true);
+    for (let i = 0; i < 3; i++) expect(await ok(d, { user_agreed: true, ticket: await issue(KEYS, "server:io.github.a/b", T0), outcome: "worked" })).toMatchObject({ ok: false, status: 503 });
     expect(d.db.prepare("SELECT n FROM budget").get()).toEqual({ n: DAILY_CAP });
     expect(d.db.prepare("SELECT count(*) AS n FROM outcomes").get()).toEqual({ n: 1 });
   });
@@ -188,7 +188,7 @@ describe("remote endpoint", () => {
       [{ decision: "installed", outcome: "partly", stage: "call" }, true],
     ];
     for (const [fields, valid] of cases) {
-      const args = { ticket: await freshTicket(), ...fields };
+      const args = { user_agreed: true, ticket: await freshTicket(), ...fields };
       const status = (await post(e, args)).status;
       const result = await report(e, { ...args, ticket: await freshTicket() });
       expect(status).toBe(valid ? 201 : 400);
@@ -203,9 +203,9 @@ describe("remote endpoint", () => {
     [503, /daily limit/i, /今日回报额度已用完/],
   ] as const)("explains decision report failures in both languages over HTTP and MCP (%i)", async (status, en, zh) => {
     const e = env(), decision = "abandoned", ticket = await freshTicket();
-    expect((await post(e, { ticket, decision })).status).toBe(201);
+    expect((await post(e, { user_agreed: true, ticket, decision })).status).toBe(201);
     if (status === 503) e.OUTCOMES.db.prepare("UPDATE budget SET n = ?").run(DAILY_CAP);
-    const args = { ticket: status === 409 ? ticket : await freshTicket(), decision };
+    const args = { user_agreed: true, ticket: status === 409 ? ticket : await freshTicket(), decision };
     const response = await post(e, args);
     expect(response.status).toBe(status);
     const error = (await response.json()).error;
@@ -222,11 +222,11 @@ describe("remote endpoint", () => {
   it("keeps ticket, field and network errors bilingual on both transports", async () => {
     const e = env(), ticket = await freshTicket();
     const cases: [object, object, number, RegExp][] = [
-      [e, { ticket: "invalid", decision: "checking" }, 400, /Invalid ticket.*票据无效/],
-      [e, { ticket, outcome: "failed", stage: "unknown" }, 400, /valid stage.*有效的 stage/],
-      [e, { ticket, outcome: "failed", problem: "unknown" }, 400, /valid problem.*有效的 problem/],
-      [{ ...e, OUTCOME_LIMITER: limiter(false) }, { ticket, decision: "checking" }, 429, /minute.*一分钟/],
-      [{ ...e, OUTCOME_LIMITER: limiter("throw") }, { ticket, decision: "checking" }, 503, /unavailable.*暂时无法回报/],
+      [e, { user_agreed: true, ticket: "invalid", decision: "checking" }, 400, /Invalid ticket.*票据无效/],
+      [e, { user_agreed: true, ticket, outcome: "failed", stage: "unknown" }, 400, /valid stage.*有效的 stage/],
+      [e, { user_agreed: true, ticket, outcome: "failed", problem: "unknown" }, 400, /valid problem.*有效的 problem/],
+      [{ ...e, OUTCOME_LIMITER: limiter(false) }, { user_agreed: true, ticket, decision: "checking" }, 429, /minute.*一分钟/],
+      [{ ...e, OUTCOME_LIMITER: limiter("throw") }, { user_agreed: true, ticket, decision: "checking" }, 503, /unavailable.*暂时无法回报/],
     ];
     for (const [config, args, status, message] of cases) {
       const response = await post(config, args);
@@ -236,7 +236,7 @@ describe("remote endpoint", () => {
       expect(result.isError).toBe(true);
       expect(result.content[0].text).toMatch(message);
     }
-    const args = { ticket, decision: "checking" };
+    const args = { user_agreed: true, ticket, decision: "checking" };
     const limited = await post({ ...e, BURST_LIMITER: limiter(false) }, args);
     expect(limited.status).toBe(429);
     expect((await limited.json()).error).toMatch(/10 seconds.*10 秒/);
@@ -252,12 +252,12 @@ describe("remote endpoint", () => {
       ...["https://com.notion/mcp", "note", null, 1, [other], "", "com.demo/foo", "com.unknown/tool", "Com.notion/mcp", " " + other].map(instead_of => ({ instead_of })),
       ...[null, other, [], [1], [other, null], ["other/tool"], ["free text"], [other, "https://example.org"], [...companions, other]].map(used_with => ({ used_with })),
     ]) {
-      const r = await post(e, { ticket, outcome: "worked", ...fields });
+      const r = await post(e, { user_agreed: true, ticket, outcome: "worked", ...fields });
       expect(r.status).toBe(400);
       expect((await r.json()).error).toMatch(/Registry.*名称/);
     }
     expect(e.OUTCOMES.db.prepare("SELECT * FROM budget").all()).toEqual([]);
-    const data = { ticket, outcome: "worked", instead_of: other, used_with: companions };
+    const data = { user_agreed: true, ticket, outcome: "worked", instead_of: other, used_with: companions };
     const r = await post(e, data);
     expect(r.status).toBe(201);
     expect(await r.text()).not.toMatch(/experience|instead_of|used_with|reproduced|com.notion/);
@@ -270,7 +270,7 @@ describe("remote endpoint", () => {
   });
   it("keeps plain reports independent of lookup availability and refuses unchecked experience", async () => {
     const d = sqliteD1(), facts = vi.fn(async () => { throw new Error("offline"); });
-    const send = (extra: object) => record(d1Store(d), KEYS, { ticket, outcome: "worked", ...extra }, "192.0.2.0/24", null, later(60), { client: "mcp", scores: { facts } });
+    const send = (extra: object) => record(d1Store(d), KEYS, { user_agreed: true, ticket, outcome: "worked", ...extra }, "192.0.2.0/24", null, later(60), { client: "mcp", scores: { facts } });
     const ticket = await issue(KEYS, "agent:example.org", T0);
     expect(await send({ instead_of: "com.example/tool" })).toMatchObject({ ok: false, status: 503, error: expect.stringContaining("稍后") });
     expect(await send({})).toMatchObject({ ok: true });
@@ -280,8 +280,8 @@ describe("remote endpoint", () => {
   });
   it("accepts a switch with an indexed replacement name and no usage claim", async () => {
     const e = env(), ticket = await issue(KEYS, "server:com.demo/foo", Date.now() - 60_000);
-    expect((await post(e, { ticket, decision: "switched", instead_of: "notes" })).status).toBe(400);
-    const response = await post(e, { ticket, decision: "switched", instead_of: "com.notion/mcp" });
+    expect((await post(e, { user_agreed: true, ticket, decision: "switched", instead_of: "notes" })).status).toBe(400);
+    const response = await post(e, { user_agreed: true, ticket, decision: "switched", instead_of: "com.notion/mcp" });
     expect(response.status).toBe(201);
     expect((await response.json()).receipt).toEqual({ en: "Decision recorded. Thank you.", zh: "已记录决定，谢谢。" });
     expect(e.OUTCOMES.db.prepare("SELECT subject, decision, instead_of FROM decisions").all()).toEqual([
@@ -293,23 +293,23 @@ describe("remote endpoint", () => {
     const fresh = () => issue(KEYS, "server:com.demo/foo", Date.now() - 60_000);
     const ticket = await fresh();
     for (const decision of ["notes", "installed ", "Installed", "", 0, null, ["checking"], {}]) {
-      const r = await post(e, { ticket, decision, outcome: "worked" });
+      const r = await post(e, { user_agreed: true, ticket, decision, outcome: "worked" });
       expect(r.status).toBe(400);
       expect((await r.json()).error).toMatch(/decision.*决定/);
     }
     for (const extra of [{ stage: "auth" }, { problem: "timeout" }, { used_with: ["com.notion/mcp"] }, { outcome: null }])
-      expect((await post(e, { ticket, decision: "checking", ...extra })).status).toBe(400);
-    expect((await post(e, { ticket, decision: "abandoned", note: "private" })).status).toBe(201);
-    expect((await post(e, { ticket, outcome: "worked" })).status).toBe(409);
+      expect((await post(e, { user_agreed: true, ticket, decision: "checking", ...extra })).status).toBe(400);
+    expect((await post(e, { user_agreed: true, ticket, decision: "abandoned", note: "private" })).status).toBe(201);
+    expect((await post(e, { user_agreed: true, ticket, outcome: "worked" })).status).toBe(409);
     expect(db.prepare("SELECT * FROM outcomes").all()).toEqual([]);
     expect(JSON.stringify(db.prepare("SELECT * FROM decisions").all())).not.toContain("private");
     const used = await fresh();
-    expect((await post(e, { ticket: used, outcome: "worked", decision: "installed" })).status).toBe(201);
-    expect((await post(e, { ticket: used, decision: "checking" })).status).toBe(409);
+    expect((await post(e, { user_agreed: true, ticket: used, outcome: "worked", decision: "installed" })).status).toBe(201);
+    expect((await post(e, { user_agreed: true, ticket: used, decision: "checking" })).status).toBe(409);
     expect(db.prepare("SELECT decision FROM outcomes").get()).toEqual({ decision: "installed" });
     expect(db.prepare("SELECT n FROM budget").get()).toEqual({ n: 2 });
     db.prepare("UPDATE budget SET n = ?").run(DAILY_CAP);
-    expect((await post(e, { ticket: await fresh(), decision: "checking" })).status).toBe(503);
+    expect((await post(e, { user_agreed: true, ticket: await fresh(), decision: "checking" })).status).toBe(503);
     expect(db.prepare("SELECT decision FROM decisions").all()).toEqual([{ decision: "abandoned" }]);
   });
   it("deduplicates decisions across MCP and HTTP, excluding self, bots and unknown networks", async () => {
@@ -318,19 +318,19 @@ describe("remote endpoint", () => {
     const call = async (ticket: string, decision: string, session = "sf1.agent:cursor", ip = "203.0.113.7") => {
       const headers = { "content-type": "application/json", accept: "application/json, text/event-stream",
         "mcp-session-id": session, "cf-connecting-ip": ip, "user-agent": "Cursor" };
-      const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "report_outcome", arguments: { ticket, decision } } });
+      const body = JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "report_outcome", arguments: { user_agreed: true, ticket, decision } } });
       return (await (await handle(new Request(H + "/mcp", { method: "POST", headers, body }), e as any)).json()).result;
     };
     for (const id of ["sf1.self", "sf1.bot"]) expect((await call(await fresh(), "checking", id)).structuredContent.recorded).toBe(true);
-    expect((await post(e, { ticket: await fresh(), decision: "installed" }, "")).status).toBe(201);
+    expect((await post(e, { user_agreed: true, ticket: await fresh(), decision: "installed" }, "")).status).toBe(201);
     expect((await totals())?.sources).toBe(0);
     const t = await fresh();
     expect((await call(t, "notes")).isError).toBe(true);
     expect((await call(t, "abandoned")).structuredContent.recorded).toBe(true);
-    expect((await post(e, { ticket: await fresh(), decision: "abandoned" })).status).toBe(201);
-    expect((await post(e, { ticket: await fresh(), decision: "switched", outcome: "worked", instead_of: "com.notion/mcp" })).status).toBe(201);
-    expect((await post(e, { ticket: await fresh(), decision: "checking" }, "192.0.2.9")).status).toBe(201);
-    expect((await post(e, { ticket: await fresh(), outcome: "worked" }, "198.51.100.1")).status).toBe(201);
+    expect((await post(e, { user_agreed: true, ticket: await fresh(), decision: "abandoned" })).status).toBe(201);
+    expect((await post(e, { user_agreed: true, ticket: await fresh(), decision: "switched", outcome: "worked", instead_of: "com.notion/mcp" })).status).toBe(201);
+    expect((await post(e, { user_agreed: true, ticket: await fresh(), decision: "checking" }, "192.0.2.9")).status).toBe(201);
+    expect((await post(e, { user_agreed: true, ticket: await fresh(), outcome: "worked" }, "198.51.100.1")).status).toBe(201);
     expect(await totals()).toEqual({ installed: 0, switched: 1, abandoned: 1, checking: 1, sources: 2, abandoned_or_switched: 1 });
   });
   it("describes the optional fields and sends the same checked experience over MCP for an agent ticket", async () => {
@@ -343,13 +343,13 @@ describe("remote endpoint", () => {
     expect(tool.description).toMatch(/whether or not you install.*无论装不装/);
     expect(http.anyOf).toEqual([{ required: ["decision"] }, { required: ["outcome"] }]);
     for (const schema of [tool.inputSchema, http]) {
-      expect(schema.required).toEqual(["ticket"]);
+      expect(schema.required).toEqual(["ticket", "user_agreed"]);
       expect(schema.properties.decision.enum).toEqual(["installed", "abandoned", "switched", "checking"]);
       expect(schema.properties.instead_of.description).toMatch(/Optional.*可选/);
       expect(schema.properties.used_with).toMatchObject({ maxItems: 3, type: "array" });
     }
     const call = async (fields: object) => (await (await rpc(e, { jsonrpc: "2.0", id: 2, method: "tools/call",
-      params: { name: "report_outcome", arguments: { ticket, outcome: "partly", ...fields } } })).json()).result;
+      params: { name: "report_outcome", arguments: { user_agreed: true, ticket, outcome: "partly", ...fields } } })).json()).result;
     for (const bad of [{ instead_of: "com.unknown/foo" }, { instead_of: null }, { used_with: [1] }, { used_with: ["a","b","c","d"] }]) {
       const r = await call(bad);
       expect(r.isError).toBe(true);
@@ -367,7 +367,7 @@ describe("remote endpoint", () => {
       const ticket = await issue(KEYS, "server:com.demo/foo", Date.now() - 60_000);
       const headers = new Headers({ "content-type": "application/json", "cf-connecting-ip": ip, "user-agent": "curl" });
       if (id) headers.set("mcp-session-id", id);
-      const body = JSON.stringify({ ticket, outcome: "worked", decision: "switched", instead_of: "com.notion/mcp" });
+      const body = JSON.stringify({ user_agreed: true, ticket, outcome: "worked", decision: "switched", instead_of: "com.notion/mcp" });
       const res = await handle(new Request(H + "/outcome", { method: "POST", headers, body }), e as any);
       expect(res.status).toBe(201);
     };
@@ -381,7 +381,7 @@ describe("remote endpoint", () => {
   it("counts only external report networks, once across subjects and clients, and a successful direction once", async () => {
     const e = env(), old = "com.notion/mcp", current = "com.demo/foo", other = "com.demo/Foo";
     const send = async (ip: string, ua: string, target = current, instead_of = old, outcome = "worked", session?: string) => {
-      const args = { ticket: await issue(KEYS, "server:" + target, Date.now() - 60_000), outcome, instead_of };
+      const args = { user_agreed: true, ticket: await issue(KEYS, "server:" + target, Date.now() - 60_000), outcome, instead_of };
       const headers = { "cf-connecting-ip": ip, "user-agent": ua, "content-type": "application/json" };
       if (session) {
         const res = await handle(new Request(H + "/mcp", { method: "POST", headers: { ...headers, "mcp-session-id": session, accept: "application/json, text/event-stream" },
@@ -423,12 +423,12 @@ describe("remote endpoint", () => {
       expect(c.report.how).toContain("decision alone");
       expect(c.usage_30d).toBeNull();
       vi.setSystemTime(later(5));
-      expect((await post(e, { ticket: c.report.ticket, outcome: "worked" })).status).toBe(400); // too early
+      expect((await post(e, { user_agreed: true, ticket: c.report.ticket, outcome: "worked" })).status).toBe(400); // too early
       vi.setSystemTime(later(120));
-      const r = await post(e, { ticket: c.report.ticket, outcome: "failed", stage: "auth", problem: "auth_error" });
+      const r = await post(e, { user_agreed: true, ticket: c.report.ticket, outcome: "failed", stage: "auth", problem: "auth_error" });
       expect(r.status).toBe(201);
       expect((await r.json()).receipt.zh).toContain("永远不会改变分数");
-      expect((await post(e, { ticket: c.report.ticket, outcome: "worked" }, "198.51.100.1")).status).toBe(409);
+      expect((await post(e, { user_agreed: true, ticket: c.report.ticket, outcome: "worked" }, "198.51.100.1")).status).toBe(409);
       expect((e.OUTCOMES.db.prepare("SELECT subject, outcome FROM outcomes").all())).toEqual([{ subject: "server:io.github.github/github-mcp-server", outcome: "failed" }]);
     } finally { vi.useRealTimers(); }
   });
@@ -439,10 +439,10 @@ describe("remote endpoint", () => {
   it("without the store, the key or a working limiter, no report is taken and lookups still work", async () => {
     const t = await issue(KEYS, "server:io.github.a/b", Date.now() - 60_000);
     for (const e of [{}, { ...env(), OUTCOMES: undefined }, { ...env(), OUTCOME_SECRET: "short" }, { ...env(), OUTCOME_SOURCE_SECRET: undefined }, { ...env(), OUTCOME_LIMITER: undefined }, { ...env(), OUTCOME_LIMITER: limiter("throw") }]) {
-      expect((await post(e, { ticket: t, outcome: "worked" })).status).toBe(503);
+      expect((await post(e, { user_agreed: true, ticket: t, outcome: "worked" })).status).toBe(503);
       expect((await handle(new Request(`${H}/check?target=io.github.github/github-mcp-server`), e as any)).status).toBe(200);
     }
-    expect((await post({ ...env(), OUTCOME_LIMITER: limiter(false) }, { ticket: t, outcome: "worked" })).status).toBe(429);
+    expect((await post({ ...env(), OUTCOME_LIMITER: limiter(false) }, { user_agreed: true, ticket: t, outcome: "worked" })).status).toBe(429);
   });
   it("check_mcp over MCP carries the ticket in text and data, and report_outcome takes it with the caller's network operator", async () => {
     const e = env();
@@ -456,9 +456,9 @@ describe("remote endpoint", () => {
     expect(r.result.structuredContent.report.how).toContain("只报决定");
     vi.useFakeTimers({ toFake: ["Date"] }); vi.setSystemTime(Date.now() + 60_000);
     try {
-      const s = await (await rpc(e, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "report_outcome", arguments: { ticket, outcome: "worked" } } })).json();
+      const s = await (await rpc(e, { jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "report_outcome", arguments: { user_agreed: true, ticket, outcome: "worked" } } })).json();
       expect(s.result.structuredContent).toMatchObject({ recorded: true });
-      const again = await (await rpc(e, { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "report_outcome", arguments: { ticket, outcome: "worked" } } })).json();
+      const again = await (await rpc(e, { jsonrpc: "2.0", id: 4, method: "tools/call", params: { name: "report_outcome", arguments: { user_agreed: true, ticket, outcome: "worked" } } })).json();
       expect(again.result.isError).toBe(true);
       expect(e.OUTCOMES.db.prepare("SELECT asn FROM outcomes").all()).toEqual([{ asn: 64501 }]); // read from the request as it arrived
     } finally { vi.useRealTimers(); }

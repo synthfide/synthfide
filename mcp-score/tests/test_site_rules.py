@@ -376,9 +376,10 @@ class PlainWordsForPeople(unittest.TestCase):
         address = "https://mcp.synthfide.com/mcp?via=direct&m=package"
         cmd = re.search(r"^claude mcp add .+$", read("integrations", "claude-code/synthfide-check/SKILL.md"), re.M).group(0)
         self.assertIn(f'"{address}"', cmd)  # quoted: zsh would read "?" as a file pattern
-        last = cmd.replace("claude mcp add", "", 1)
-        shells = {"bash": ["bash", "-c", f"printf '%s\\n' {last} | tail -n 1"], "zsh": ["zsh", "-c", f"printf '%s\\n' {last} | tail -n 1"],
-                  "pwsh": ["pwsh", "-NoProfile", "-Command", f"$a = @({last}); $a[-1]"]}
+        # run the command exactly as copied, with "claude" standing in as a function that prints its last argument
+        sh = "claude() { for a in \"$@\"; do :; done; printf '%s\\n' \"$a\"; }; " + cmd
+        shells = {"bash": ["bash", "-c", sh], "zsh": ["zsh", "-c", sh],
+                  "pwsh": ["pwsh", "-NoProfile", "-Command", "function claude { $args[-1] }; " + cmd]}
         for name, argv in shells.items():
             if not shutil.which(argv[0]):
                 if os.environ.get("CI"):
@@ -419,7 +420,8 @@ class PlainWordsForPeople(unittest.TestCase):
                   "console.log(JSON.stringify(out))")
         got = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
         u = lambda v: f"a https://mcp.synthfide.com/mcp?via={v}&m=package b https://mcp.synthfide.com/mcp?via={v}&m=prompt c https://mcp.synthfide.com/mcp"
-        self.assertEqual(got, [u("badge"), u("direct"), u("direct"), u("share"), u("share")])
+        # first page decides; later pages never overwrite it; a word not on the list is "unknown"
+        self.assertEqual(got, [u("badge"), u("unknown"), u("direct"), u("share"), u("badge")])
 
     def test_agent_page_prompt_and_table_have_no_codes(self):
         src = open(os.path.join(os.path.dirname(__file__), "..", "..", "agents", "agent_build.py"), encoding="utf-8").read()

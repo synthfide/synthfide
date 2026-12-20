@@ -370,3 +370,54 @@ class UsagePrune(unittest.TestCase):
         norm = lambda x: " ".join(x.replace("${NEXT7}", O._NEXT7).split())  # noqa: E731
         start = ts.index("export const ROLLUP = `") + len("export const ROLLUP = `")
         self.assertEqual(norm(ts[start:ts.index("`;", start)]), norm(O.USAGE_ROLLUP.replace("({" + "_NEXT7})", "(" + O._NEXT7 + ")")))
+
+
+class ChanPrune(unittest.TestCase):
+    """The second clean-up of channel records (usage_chan): counts kept first, hashes gone within 8 days either way."""
+
+    def db(self):
+        import sqlite3
+        con = sqlite3.connect(":memory:")
+        con.executescript(open(os.path.join(os.path.dirname(__file__), "..", "..", "mcp-server", "worker", "schema.sql"), encoding="utf-8").read())
+
+        class DB:
+            fail = None
+
+            def query(s, sql, *p):
+                if s.fail and s.fail in sql:
+                    raise RuntimeError("down")
+                cur = con.execute(sql, p)
+                cols = [c[0] for c in cur.description or []]
+                return [dict(zip(cols, r)) for r in cur.fetchall()]
+        return con, DB()
+
+    def test_keeps_the_week_then_clears_it_the_day_after_it_ended(self):
+        from datetime import datetime, timezone
+        con, db = self.db()
+        con.executemany("INSERT INTO usage_chan VALUES ('2031-03-03', ?, 'prompt', 1, 'k', ?, ?)", [("badge", "a", 2), ("badge", "b", 5000), ("share", "a", 1)])
+        con.execute("INSERT INTO usage_chan VALUES ('2031-03-10', 'badge', 'prompt', 1, 'k', 'c', 1)")
+        O.usage_prune(db, datetime(2031, 3, 10, 6, tzinfo=timezone.utc))  # Monday: one day behind, last week stays
+        self.assertEqual(con.execute("SELECT count(*) FROM usage_chan").fetchone(), (4,))
+        O.usage_prune(db, datetime(2031, 3, 11, 6, tzinfo=timezone.utc))  # Tuesday: last week's hashes go
+        self.assertEqual(con.execute("SELECT week FROM usage_chan").fetchall(), [("2031-03-10",)])
+        self.assertEqual(con.execute("SELECT via, m, networks, heavy FROM usage_chan_weeks ORDER BY via").fetchall(),
+                         [("*", "*", 1, 1), ("badge", "prompt", 1, 1), ("share", "prompt", 1, 0)])
+
+    def test_clears_the_hashes_and_marks_a_gap_when_the_counts_cannot_be_kept(self):
+        from datetime import datetime, timezone
+        con, db = self.db()
+        con.execute("INSERT INTO usage_chan VALUES ('2031-03-03', 'badge', 'prompt', 1, 'k', 'a', 1)")
+        db.fail = "INSERT OR IGNORE INTO usage_chan_weeks"
+        O.usage_prune(db, datetime(2031, 3, 11, 6, tzinfo=timezone.utc))
+        self.assertEqual(con.execute("SELECT count(*) FROM usage_chan").fetchone(), (0,))
+        self.assertEqual(con.execute("SELECT count(*), min(day), max(day) FROM usage_gaps").fetchone(), (7, "2031-03-03", "2031-03-09"))
+
+    def test_the_statements_are_the_endpoints_own(self):
+        ts = open(os.path.join(os.path.dirname(__file__), "..", "..", "mcp-server", "src", "usage.ts"), encoding="utf-8").read()
+        finished = re.search(r'const FINISHED = "(.+?)";', ts).group(1)
+        heavy = re.search(r"export const HEAVY = (\d+);", ts).group(1)
+        self.assertEqual(int(heavy), O.CHAN_HEAVY)
+        for name, py in (("CHAN_ROLLUP", O.CHAN_ROLLUP), ("CHAN_LOST", O.CHAN_LOST)):
+            start = ts.index(f"export const {name} = `") + len(f"export const {name} = `")
+            got = ts[start:ts.index("`;", start)].replace("${FINISHED}", finished).replace("${HEAVY}", heavy)
+            self.assertEqual(" ".join(got.split()), " ".join(py.split()), name)

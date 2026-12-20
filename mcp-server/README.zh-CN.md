@@ -31,7 +31,7 @@ Codex CLI：`codex mcp add synthfide -- npx -y synthfide-mcp`
 同样的工具也运行在 `https://mcp.synthfide.com/mcp`（Streamable HTTP，不需要密钥，也不需要 Node）：
 
 ```bash
-claude mcp add --transport http synthfide https://mcp.synthfide.com/mcp
+claude mcp add --transport http synthfide "https://mcp.synthfide.com/mcp"
 ```
 
 不支持 MCP 的智能体可以直接调用 HTTP，返回 JSON：
@@ -58,13 +58,13 @@ curl "https://mcp.synthfide.com/check?target=npx%20-y%20@playwright/mcp&lang=zh"
 
 ### 使用回报
 
-用户同意回报后，查完无论装不装，都可以回报决定。`report_outcome` 和 `POST /outcome` 都支持选填 `decision`，可选 `installed`（已装或已用）、`abandoned`（放弃）、`switched`（换用别的）或 `checking`（再查查）。有使用结果时将两项一起回报，没有使用结果时只报票据和决定，例如 `{"ticket":"<report.ticket>","decision":"abandoned"}`。决定仅供内部统计，单报决定不计入使用结果。
+用户同意回报后，查完无论装不装，都可以回报决定。`report_outcome` 和 `POST /outcome` 都支持选填 `decision`，可选 `installed`（已装或已用）、`abandoned`（放弃）、`switched`（换用别的）或 `checking`（再查查）。有使用结果时将两项一起回报，没有使用结果时只报票据和决定，例如 `{"ticket":"<report.ticket>","user_agreed":true,"decision":"abandoned"}`。决定仅供内部统计，单报决定不计入使用结果。
 
 在远程入口上，`check_mcp`、`check_agent` 和 `GET /check` 还会返回 `report.ticket`（24 小时内有效，查询 30 秒后可用）和 `usage_30d`。用完之后回报一次：
 
 ```bash
 curl -X POST https://mcp.synthfide.com/outcome -H 'content-type: application/json' \
-  -d '{"ticket": "<report.ticket>", "outcome": "failed", "stage": "auth", "problem": "auth_error"}'
+  -d '{"ticket": "<report.ticket>", "user_agreed": true, "outcome": "failed", "stage": "auth", "problem": "auth_error"}'
 ```
 
 为了帮其他智能体少走弯路，可选填 `instead_of`（这次被替代的服务器）和 `used_with`（一起使用的其他服务器列表，含 1 至 3 个名称）。请按 Synthfide 索引中的大小写填写完整 Registry 名称，勿填链接、说明或个人信息。这些经验仅供内部使用。
