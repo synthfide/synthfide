@@ -89,6 +89,27 @@ export const TARGETS = { sources: 10, reports: 30, reproduced: 3 };
 type Totals = { sources: number; reports: number; with_experience: number; reproduced: number };
 export type Experience = Totals & { reached: boolean };
 
+export type Decisions = { installed: number; abandoned: number; switched: number; checking: number; sources: number; abandoned_or_switched: number };
+
+/** A network can report several choices. Count it once per choice and once in each side of the share. */
+export async function decisions(db: DB | undefined, today: string): Promise<Decisions | undefined> {
+  if (!db) return;
+  const totals = await tryAll(db.prepare(`WITH choices AS (
+      SELECT experience_source, decision FROM outcomes WHERE created >= ?1 AND created < ?2 AND decision IS NOT NULL
+      UNION ALL
+      SELECT experience_source, decision FROM decisions WHERE created >= ?1 AND created < ?2
+    ), networks AS (
+      SELECT experience_source, max(decision = 'installed') AS installed, max(decision = 'abandoned') AS abandoned,
+        max(decision = 'switched') AS switched, max(decision = 'checking') AS checking
+      FROM choices WHERE experience_source IS NOT NULL GROUP BY experience_source
+    )
+    SELECT count(*) AS sources, count(*) FILTER (WHERE abandoned OR switched) AS abandoned_or_switched,
+      count(*) FILTER (WHERE installed) AS installed, count(*) FILTER (WHERE abandoned) AS abandoned,
+      count(*) FILTER (WHERE switched) AS switched, count(*) FILTER (WHERE checking) AS checking
+    FROM networks`).bind(addDays(today, -DAYS), today).first<Decisions>());
+  return totals ?? undefined;
+}
+
 /** Only the signed-in owner requests these totals. Count each successful direction once, across finished UTC days. */
 export async function experience(db: DB | undefined, today: string): Promise<Experience | undefined> {
   if (!db) return;

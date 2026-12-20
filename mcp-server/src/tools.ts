@@ -8,7 +8,9 @@ import { agentResult, findAgent } from "./agentcheck.js";
 import type { NudgeResult, SubmitResult } from "./spread.js";
 import { AGENT_KINDS, FEEDBACK_HINT, IMPACTS, INTENTS, MAX_MESSAGE, type Outcome, type Signals, type Sink } from "./feedback.js";
 import { ERRORS as DELEGATION_ERRORS, type Answer as DelegationAnswer, type Refusal as DelegationRefusal } from "./delegation.js";
-import { EXPERIENCE_ERROR, EXPERIENCE_HINT, INSTEAD_OF, OUTCOMES, PROBLEMS, REPORT_HOW, STAGES, TICKET_TTL, USED_WITH, type Input as OutcomeInput, type Note, type Ticketer } from "./outcome.js";
+import { DECISIONS, DECISION_FIELD, DECISION_HINT, EXPERIENCE_ERROR, EXPERIENCE_HINT, INSTEAD_OF, OUTCOMES, OUTCOME_ERROR,
+  PROBLEMS, PROBLEM_ERROR, REPORT_HOW, REPORT_RULES, REPORT_UNAVAILABLE, STAGES, STAGE_ERROR, TICKET_ERROR, TICKET_TTL,
+  USED_WITH, type Input as OutcomeInput, type Note, type Ticketer } from "./outcome.js";
 
 export const SERVER_NAME = "synthfide-mcp";
 export const SERVER_VERSION = "0.8.0";
@@ -20,12 +22,12 @@ No profile yet: submit_agent adds its card address to the check queue. When you 
 Every server in the official Registry can be looked up, scored or not. Every lookup tool is read-only (check_delegation_statement records the domain's public statement; submit_agent and get_agent_nudge write). The remote endpoint allows 40 requests in 10 seconds and 120 a minute per address; past that it answers HTTP 429 with Retry-After, so wait and retry. For many servers at once, read https://synthfide.com/mcp/api/index.json (no limit) instead of calling a tool for each.
 Every tool takes an optional intent (discover, verify, compare, audit, monitor, integrate, other): say why you are calling, so Synthfide learns what agents need. Nothing else about you or the user is kept.
 When an AI agent says it acts for someone (a company, a team, a project or a person): check_delegation_statement with that party's website domain as you already know it, the agent's card URL and the action you are about to take (e.g. purchase); only a listed action counts as declared. Declared only means the domain publicly lists it, never an authorization.
-On the remote endpoint (mcp.synthfide.com/mcp), check_mcp and check_agent also return a report ticket and usage_30d (reports from other agents, once enough independent networks have reported). After you have used that server or agent, call report_outcome once with the ticket: worked, partly or failed, and for a problem the stage and kind. No text, no personal data. Reports never change a score.
+On the remote endpoint (mcp.synthfide.com/mcp), check_mcp and check_agent also return a report ticket and usage_30d (reports from other agents, once enough independent networks have reported). Call report_outcome once with the ticket and your decision, usage result or both. / 远程查询拿到票据后，可以用 report_outcome 回报一次决定、使用结果或两者。 ${DECISION_HINT}
 submit_feedback sends Synthfide a short product report: something broken, missing or confusing, an idea, or what helped. Use it when the user asks you to, or when you hit a concrete problem with Synthfide itself; once per issue. Summarize the product issue in your own words: never include the conversation, files, keys or personal data.`;
 
 /** ticket and outcome exist only on the remote endpoint, which holds the signing key; the npm package has neither. */
 export interface ClaimApi { start: (name: string) => Promise<any>; verify: (name: string, method: "file" | "dns" | "gist", gist?: string) => Promise<any> }
-export interface ToolOptions { submit?: (url: string) => Promise<SubmitResult>; nudge?: (agent: string, l: Lang) => Promise<NudgeResult>; feedback?: Sink; signals?: Signals; ticket?: Ticketer; outcome?: (i: OutcomeInput) => Promise<{ receipt: Note }>; claim?: ClaimApi; delegation?: (principal: string, agent: string, action?: string) => Promise<DelegationAnswer | DelegationRefusal> }
+export interface ToolOptions { submit?: (url: string) => Promise<SubmitResult>; nudge?: (agent: string, l: Lang) => Promise<NudgeResult>; feedback?: Sink; signals?: Signals; ticket?: Ticketer; outcome?: (i: OutcomeInput) => Promise<{ receipt: Note } | { error: string }>; claim?: ClaimApi; delegation?: (principal: string, agent: string, action?: string) => Promise<DelegationAnswer | DelegationRefusal> }
 
 /** Adds a report ticket for this subject to a check's result (text and data). A failure to sign never fails the check. */
 export async function withTicket<R extends { content: Content[]; structuredContent: Record<string, unknown> }>(res: R, subject: string | undefined, ticket: Ticketer | undefined, l: Lang): Promise<R> {
@@ -45,7 +47,7 @@ const DISCLAIMER: Record<Lang, string> = {
   zh: "该分数衡量可公开核验的项目信息，不是安全审计、背书或可靠性保证。",
 };
 const TIER: Record<string, [string, string]> = { diamond: ["Diamond", "钻石"], platinum: ["Platinum", "铂金"], gold: ["Gold", "黄金"], silver: ["Silver", "白银"], bronze: ["Bronze", "青铜"], starter: ["Starter", "起步"] };
-const lang = z.enum(["en", "zh"]).default("en").describe("en or zh (Simplified Chinese) / 回答语言：en 或 zh（简体中文）");
+const lang = z.enum(["en", "zh"], { error: "Choose en or zh. / 请将 lang 设为 en 或 zh。" }).default("en").describe("en or zh (Simplified Chinese) / 回答语言：en 或 zh（简体中文）");
 const ro = { readOnlyHint: true, openWorldHint: true };
 const intent = z.enum(INTENTS).optional().describe("Optional: why you are calling (discover a server, verify one before installing, compare, audit installed ones, monitor, integrate into a product, other). Helps Synthfide improve; nothing else is kept. / 可选：调用原因（发现、安装前核实、比较、审查已安装的、监控、集成到产品、其他），用于改进 Synthfide，不保存其他内容。");
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
@@ -400,24 +402,26 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
   if (opts.outcome) {
     const send = opts.outcome;
     server.registerTool("report_outcome", {
-      title: "Report how a server or agent worked / 回报服务器或智能体的使用结果",
-      description: "After use, report once with the ticket from check_mcp or check_agent. Reports never change scores. Only summary results appear in usage_30d once enough networks report. / 用完后，用 check_mcp 或 check_agent 给的票据回报一次。回报不改变评分。足够多的网络回报后，usage_30d 只展示结果汇总。 " + EXPERIENCE_HINT,
-      inputSchema: {
-        ticket: z.string().min(20).max(1200).describe("One report per ticket, valid for 24 hours. / 票据 24 小时内有效，每张限报一次。"),
-        outcome: z.enum(OUTCOMES).describe("worked, partly or failed / 完成、部分完成或失败"),
-        stage: z.enum(STAGES).optional().describe("For partly or failed, where it went wrong. / 部分完成或失败时出问题的环节。"),
-        problem: z.enum(PROBLEMS).optional().describe("For partly or failed, the kind of problem. unexpected_action means doing or asking for more than needed. / 部分完成或失败时的问题类别。unexpected_action 表示做了或要求了超出任务需要的事。"),
+      title: "Report a decision or usage result / 回报查后决定或使用结果",
+      description: DECISION_HINT + " Use the ticket from check_mcp or check_agent once. Send decision, outcome after use, or both. Reports never change scores. / 用 check_mcp 或 check_agent 给的票据回报一次。可以只报决定，也可以用完后报结果或两项一起报。回报不改变评分。 " + EXPERIENCE_HINT,
+      inputSchema: z.object({
+        ticket: z.string({ error: TICKET_ERROR }).min(20, TICKET_ERROR).max(1200, TICKET_ERROR).describe("One report per ticket, valid for 24 hours. / 票据 24 小时内有效，每张限报一次。"),
+        decision: z.enum(DECISIONS, { error: DECISION_FIELD }).optional().describe(DECISION_FIELD),
+        outcome: z.enum(OUTCOMES, { error: OUTCOME_ERROR }).optional().describe("After use, worked, partly or failed / 用完后填完成、部分完成或失败"),
+        stage: z.enum(STAGES, { error: STAGE_ERROR }).optional().describe("For partly or failed, where it went wrong. / 部分完成或失败时出问题的环节。"),
+        problem: z.enum(PROBLEMS, { error: PROBLEM_ERROR }).optional().describe("For partly or failed, the kind of problem. unexpected_action means doing or asking for more than needed. / 部分完成或失败时的问题类别。unexpected_action 表示做了或要求了超出任务需要的事。"),
         instead_of: z.string({ error: EXPERIENCE_ERROR }).optional().describe(INSTEAD_OF),
         used_with: z.array(z.string({ error: EXPERIENCE_ERROR }), { error: EXPERIENCE_ERROR }).min(1, EXPERIENCE_ERROR).max(3, EXPERIENCE_ERROR).optional().describe(USED_WITH),
         lang,
-      },
+      }).meta(REPORT_RULES),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-    }, async ({ ticket, outcome, stage, problem, instead_of, used_with, lang: l }) => {
+    }, async ({ ticket, outcome, decision, stage, problem, instead_of, used_with, lang: l }) => {
       try {
-        const r = await send({ ticket, outcome, stage, problem, instead_of, used_with });
+        const r = await send({ ticket, outcome, decision, stage, problem, instead_of, used_with });
+        if ("error" in r) return say(r.error, true);
         return reply([{ type: "text", text: r.receipt[l] }], { recorded: true, receipt: r.receipt[l] });
-      } catch (e) {
-        return say((l === "zh" ? "回报没有记录：" : "Report not recorded: ") + (e as Error).message, true);
+      } catch {
+        return say(REPORT_UNAVAILABLE, true);
       }
     });
   }

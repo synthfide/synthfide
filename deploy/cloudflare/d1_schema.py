@@ -47,6 +47,8 @@ def main(url, path):
             for name in ("experience_source", "instead_of", "used_with"):
                 if name not in columns:
                     query("ALTER TABLE outcomes ADD COLUMN " + name + " TEXT")
+            if "decision" not in columns:
+                query("ALTER TABLE outcomes ADD COLUMN decision TEXT CHECK (decision IN ('installed', 'abandoned', 'switched', 'checking'))")
 
 
 if __name__ == "__main__":

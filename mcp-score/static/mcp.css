@@ -265,6 +265,7 @@ aside .sharebtn{color:var(--ink)}
 @media(max-width:900px){.maincol{display:contents}#checks{order:1}.cols>aside{order:2}.maincol .lower{order:3;margin-top:0}.claimband{padding:18px}.cl-act{width:100%}.cl-act .btn{width:100%;text-align:center}}
 .usepage{max-width:820px;padding:56px 0 64px}.usepage h1{margin-bottom:14px}.usepage .lead2{font-size:18px;margin:0 0 24px}
 .usepage .prompt{margin-bottom:24px}.usepage blockquote{white-space:pre-wrap}.usepage .steps{margin-bottom:20px}
+.usepage .prompt>p{padding:16px 20px 6px;overflow-wrap:anywhere}.usepage .prompt details{padding:0 20px 16px}.usepage .prompt summary{cursor:pointer;color:var(--b1)}.usepage .rpre{padding:14px 0 0}
 .privacy h2{font-size:20px;margin:28px 0 8px;max-width:none}.privacy ul{margin:0 0 8px;padding-left:22px}.privacy li{margin:6px 0;line-height:1.6}
 /* server page: two columns that each flow on their own, so a tall score card never leaves a gap on the left */
 .srvgrid{display:grid;grid-template-columns:minmax(0,1fr) 340px;column-gap:56px;align-items:start}

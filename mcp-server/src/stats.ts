@@ -6,7 +6,7 @@
 // 读数字，随时可在页面上换掉或撤销。数据库里只存令牌的 SHA-256。
 import { gh, sign, unsign, type DB, type Deps } from "./claim.js";
 import { clearLogin, cookieOf, deps, githubLogin, onSignIn, rand, type ClaimEnv } from "./claimhttp.js";
-import { board, DAYS, experience, TARGETS, type Board, type Experience, type Row } from "./usage.js";
+import { board, DAYS, decisions, experience, TARGETS, type Board, type Decisions, type Experience, type Row } from "./usage.js";
 
 type Env = ClaimEnv & { STATS_OWNER_ID?: string };
 
@@ -100,7 +100,8 @@ export async function stats(req: Request, env: Env, path: string, url: URL): Pro
   if (path === "/stats" && req.method === "GET") {
     if (!owner) return html(shell(zh, signIn(zh)));
     const data = await board(db);
-    return html(shell(zh, render(data, zh, await experience(db, data.today)) + await reader(zh, db, q, ownerId(env)!), true));
+    const [trial, choices] = await Promise.all([experience(db, data.today), decisions(db, data.today)]);
+    return html(shell(zh, render(data, zh, trial, choices) + await reader(zh, db, q, ownerId(env)!), true));
   }
   // the owner's forms: a POST from this site's own page with the owner's session; anything else is not found
   if (req.method !== "POST" || !owner || req.headers.get("origin") !== url.origin || !db) return NOT_FOUND();
@@ -187,7 +188,7 @@ const AGENT_NAMES: Record<string, string> = { claude: "Claude", chatgpt: "ChatGP
 
 /** The numbers, as the inside of the page. Counts are lower bounds (a call whose write failed is not counted); shares
  * are worked out from what was recorded, and show "no data" when there is nothing to divide by. */
-export function render(d: Board, zh: boolean, trial?: Experience): string {
+export function render(d: Board, zh: boolean, trial?: Experience, choices?: Decisions): string {
   const T = (en: string, z: string) => (zh ? z : en);
   const nodata = T("no data", "暂无数据");
   const pct = (a?: number, b?: number) => (typeof a === "number" && typeof b === "number" && b > 0 ? `${Math.round((a / b) * 100)}%` : nodata);
@@ -242,6 +243,15 @@ ${tile(T("Reports with experience", "带经验字段的回报数"), num(trial.wi
 ${tile(T("Reproduced replacements", "被其他来源复现的经验条数"), num(trial.reproduced), goal(trial.reproduced, TARGETS.reproduced))}
 </div><p>${T("Each switch counts once when at least two networks report that the same replacement worked.", "至少两个网络回报从同一个工具换到同一个新工具后可用，这种替换算一条。")}</p>` :
   `<p class="warn">${T("Trial counts are unavailable. Reload in a minute.", "试验数字暂时读不到，请过一分钟刷新。")}</p>`}
+<h2>${T(`Decisions after checking, last ${DAYS} days`, `查后决定（近 ${DAYS} 天）`)}</h2>
+${choices ? `<p>${T("Each external network counts once per choice across apps. The share counts networks that stopped or switched once, even if they did both, out of all networks that reported a decision.", "每个外部网络在每项决定中只算一次，换客户端也一样。比例按回报过决定的网络计算，既放弃过又换用过的网络只算一次。")}</p>
+<div class="g">
+${tile(T("Abandoned or switched after checking", "查后放弃或换用的比例"), pct(choices.abandoned_or_switched, choices.sources), `${num(choices.abandoned_or_switched)} / ${num(choices.sources)} ${T("networks", "个网络")}`)}
+${tile(T("Installed or used", "继续安装或使用"), num(choices.installed), T("Networks", "网络数"))}
+${tile(T("Abandoned", "放弃"), num(choices.abandoned), T("Networks", "网络数"))}
+${tile(T("Switched", "换用别的"), num(choices.switched), T("Networks", "网络数"))}
+${tile(T("Still checking", "再查查"), num(choices.checking), T("Networks", "网络数"))}
+</div>` : `<p class="warn">${T("Decision counts are unavailable. Reload in a minute.", "暂时读不到决定数量，请过一分钟刷新。")}</p>`}
 <h2>${T("Who called it, last 7 days", "近 7 天谁在调用")}${esc(days7)}</h2>
 <div class="w"><table><tr><th>${T("Caller, as it describes itself", "调用方（按自报身份）")}</th><th>${T("Calls", "次数")}</th><th>${T("Counted above", "计入上面的使用")}</th></tr>
 ${Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr><td>${esc((KIND[k] ?? [k, k])[zh ? 1 : 0])}</td><td>${num(v)}</td><td>${counted.has(k) ? T("yes", "是") : T("no", "否")}</td></tr>`).join("") || `<tr><td colspan="3" class="m">${T("none yet", "暂无")}</td></tr>`}

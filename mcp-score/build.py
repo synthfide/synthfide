@@ -566,8 +566,27 @@ def write_privacy(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), 
     write(path, privacy_page())
 
 
+def integration_templates():
+    cards = []
+    for key, label, path, destination in (
+        ("claude", "Claude Code", "claude-code/synthfide-check/SKILL.md", ".claude/skills/synthfide-check/SKILL.md"),
+        ("cursor", "Cursor", "cursor/synthfide-check.mdc", ".cursor/rules/synthfide-check.mdc"),
+        ("agents", "AGENTS.md", "agents-md/snippet.md", "AGENTS.md"),
+    ):
+        with open(os.path.join(HERE, "..", "integrations", path), encoding="utf-8") as f:
+            # Keep the file's setup and front matter intact in both languages.
+            setup, en, zh = re.split(r"^#{2,3} (?:English|中文)\n\n", f.read(), flags=re.M)
+        where = T("Append to", "追加到") if key == "agents" else T("Save as", "保存为")
+        cards.append(f'''<div class="prompt"><div class="bar"><b>{label}</b>
+<button class="copy" type="button" data-copy-lang="template-{key}">{T("Copy", "复制")}</button></div>
+<p>{where} <code>{destination}</code></p>
+<details><summary>{T("View template", "查看模板")}</summary>
+<pre class="rpre" id="template-{key}-en" lang="en">{escape(setup + en.rstrip())}</pre>
+<pre class="rpre" id="template-{key}-zh-CN" lang="zh-CN">{escape(setup + zh.rstrip())}</pre></details></div>''')
+    return "".join(cards)
+
+
 def use_page(root):
-    """/mcp/use/: one sentence, the text to copy, three plain steps. Details for developers stay on GitHub."""
     body = f'''
 <section class="usepage">
 <h1>{T("Let your AI check", "让AI去查")}</h1>
@@ -579,6 +598,9 @@ def use_page(root):
 <li>{T("Check its reply for evidence. If it cannot look things up, check its internet access or follow the setup below.", "查看回复中的依据。如果查不了，检查 AI 能否上网，或按下方步骤安装。")}</li>
 </ol>
 {INS.card_html(INS.SELF_INSTALL, T, escape, is_self=True, id_="install", title=T("Add Synthfide to your AI", "把 Synthfide 装进你的 AI"))}
+<h2>{T("Save a template in your project", "把模板放进项目")}</h2>
+<p>{T("Choose one template. It asks your assistant to check before installing an MCP server, quote the verdict, then report your decision and any usage result. Each template includes a setup example.", "选一个模板，复制到对应的文件里。模板请助手在安装 MCP 服务器前先查一下，原样转述结论，之后回报决定和实际使用结果。每个模板都附有接入示例。")}</p>
+{integration_templates()}
 <p class="muted">{T("Building your own tools? ", "自己做开发？")}<a href="https://github.com/synthfide/synthfide#readme" rel="noopener">{T("API and MCP server details ›", "接口和 MCP 服务器说明 ›")}</a></p>
 </section>'''
     return page("Let your AI check · Synthfide", "Ask your AI to check tools and agents with Synthfide.", body, root, SITE + "/mcp/use/")

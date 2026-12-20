@@ -10,7 +10,7 @@ import { AGENT_DISCLAIMER, checkResult, locateTarget, serverSubject, SERVER_VERS
 import { agentResult, findAgent } from "./agentcheck.js";
 import { configOf, getNudge, purgeNudges, purgeSubmissions, queueDone, queueToScan, submitAgent, switchConfig, type NudgeDeps, type SubmitDeps } from "./spread.js";
 import { payeeKey } from "./agents.js";
-import { d1Store, issue, network, record, type D1, type Input as OutcomeInput, type Keys } from "./outcome.js";
+import { d1Store, issue, network, record, REPORT_BODY_ERROR, REPORT_UNAVAILABLE, type D1, type Input as OutcomeInput, type Keys } from "./outcome.js";
 import { trimWs } from "./lookup.js";
 import { check as delegationCheck, ERRORS as DELEGATION_ERRORS, rescan, type Deps as DelegationDeps, type ErrorCode } from "./delegation.js";
 import type { DB } from "./claim.js";
@@ -89,7 +89,7 @@ export const LIMITS = {
 };
 function limitedAnswer(name: "burst" | "minute", wait: number, origin: string) {
   return {
-    error: `too many requests from your address; wait ${wait} seconds (Retry-After) and send the same request again`,
+    error: `Too many requests from your address. Wait ${wait} seconds (Retry-After) and retry. / 当前地址请求过于频繁，请等待 ${wait} 秒后重试。`,
     limit: name === "burst" ? "40 requests in 10 seconds" : "120 requests a minute",
     retry_after_seconds: wait,
     bulk: LIMITS.bulk.replace("/data/find/", `${origin}/data/find/`).replace("/data/words/", `${origin}/data/words/`),
@@ -108,7 +108,7 @@ function about(origin: string) {
     data: `${origin}/data/find/<shard>.json, ${origin}/data/words/<shard>.json (static lookup files)`,
     docs: SITE, npm: "synthfide-mcp",
     delegation: `${origin}/delegation?principal=<that party's website domain you already know>&agent=<Agent Card URL>&action=<optional action>: whether the domain publicly lists that agent (a public statement, not an authorization)`,
-    outcome: `POST ${origin}/outcome with JSON {"ticket": "<report.ticket from /check or check_mcp>", "outcome": "worked|partly|failed", "stage": "install|connect|auth|call|result", "problem": "..."}, after you have used the server or agent`,
+    outcome: `POST ${origin}/outcome with report.ticket as ticket and either or both fields / 用 report.ticket 填写 ticket，另填以下一项或两项。decision (installed|abandoned|switched|checking), outcome after use / 用后结果 (worked|partly|failed)`,
     reviews: `${origin}/reviews?subject=server:<Registry name>: reviews people left with a GitHub sign-in on the server's page (one per account; not part of the score)`,
     feedback: `POST ${origin}/feedback with JSON {"message": "...", "kind": "broken|missing|confusing|idea|helpful|other"}; status: ${origin}/feedback/status?ref=<ref>`,
     limits: LIMITS,
@@ -169,12 +169,13 @@ const ticketer = (env: Env) => { const k = keysOf(env); return k && env.OUTCOMES
  * summary of someone else's project, so without the store, the key or a working limiter nothing is taken. */
 async function takeOutcome(env: Env, from: Origin, body: OutcomeInput, client: Client): Promise<{ ok: true; receipt: { en: string; zh: string } } | { ok: false; error: string; status: number }> {
   const keys = keysOf(env);
-  if (!env.OUTCOMES || !keys || !env.OUTCOME_LIMITER) return { ok: false, error: "reports are not available right now; lookups still work", status: 503 };
+  const unavailable = { ok: false as const, error: REPORT_UNAVAILABLE, status: 503 };
+  if (!env.OUTCOMES || !keys || !env.OUTCOME_LIMITER) return unavailable;
   const ok = await env.OUTCOME_LIMITER.limit({ key: from.net }).then((r) => r.success, () => null);
-  if (ok === null) return { ok: false, error: "reports are not available right now; lookups still work", status: 503 }; // a limiter fault never lets reports through
-  if (!ok) return { ok: false, error: "too many reports from this network; try again in a minute", status: 429 };
+  if (ok === null) return unavailable; // a limiter fault never lets reports through
+  if (!ok) return { ok: false, error: "Too many reports from this network. Try again in a minute. / 当前网络回报过于频繁，请一分钟后再试。", status: 429 };
   const r = await record(d1Store(env.OUTCOMES), keys, body, from.net, from.asn, Date.now(), { client, scores: scores(env) }).catch(() => null);
-  return r ?? { ok: false, error: "reports are not available right now; lookups still work", status: 503 };
+  return r ?? unavailable;
 }
 
 function requestClient(req: Request, mcp: boolean): Client {
@@ -185,11 +186,11 @@ function requestClient(req: Request, mcp: boolean): Client {
 }
 
 async function outcome(req: Request, env: Env, from: Origin): Promise<Response> {
-  if (req.method !== "POST") return json({ error: "send POST with a JSON body" }, 405);
+  if (req.method !== "POST") return json({ error: "Send a POST request with a JSON body. / 请用 POST 请求提交 JSON 数据。" }, 405);
   const text = await readCapped(req, 4_000);
-  if (text == null) return json({ error: "request too large" }, 413);
+  if (text == null) return json({ error: "Request too large. / 请求内容过大。" }, 413);
   let body: OutcomeInput;
-  try { body = JSON.parse(text); } catch { return json({ error: "send a JSON object" }, 400); }
+  try { body = JSON.parse(text); } catch { return json({ error: REPORT_BODY_ERROR }, 400); }
   const r = await takeOutcome(env, from, body, requestClient(req, false));
   return r.ok ? json({ recorded: true, receipt: r.receipt }, 201) : json({ error: r.error }, r.status);
 }
@@ -288,11 +289,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
           if ("status" in r && typeof r.status === "number") throw new Error(r.error); // the tool turns the code into the caller's language
           return r as Awaited<ReturnType<typeof delegationCheck>>;
         } } : {}),
-        ...(env.OUTCOMES && keysOf(env) ? { outcome: async (i: OutcomeInput) => {
-          const r = await takeOutcome(env, from, i, client);
-          if (!r.ok) throw new Error(r.error);
-          return r;
-        } } : {}),
+        ...(env.OUTCOMES && keysOf(env) ? { outcome: (i: OutcomeInput) => takeOutcome(env, from, i, client) } : {}),
         ...(store ? { feedback: async (i: Input) => {
           if (!(await reportAllowed(env, req))) throw new Error(TOO_MANY);
           const r = await submit(store, i, "agent").catch(() => null);

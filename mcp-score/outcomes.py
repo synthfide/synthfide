@@ -237,7 +237,7 @@ def run(db, hdir, now=None, out=sys.stdout):
 def prune(db, now=None):
     """Deletes what has left the window: reports, held days and day counts. Run after the ledger is pushed."""
     _, start, _ = window(now or datetime.now(timezone.utc))
-    for t, col in (("outcomes", "created"), ("judged", "day"), ("budget", "day")):
+    for t, col in (("outcomes", "created"), ("judged", "day"), ("budget", "day"), ("decisions", "created")):
         db.query(f"DELETE FROM {t} WHERE {col} < ?1", start)
 
 

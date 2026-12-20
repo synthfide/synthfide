@@ -14,12 +14,26 @@ CREATE TABLE IF NOT EXISTS outcomes (
   created   TEXT NOT NULL,
   experience_source TEXT,
   instead_of TEXT,
-  used_with TEXT
+  used_with TEXT,
+  decision TEXT CHECK (decision IN ('installed', 'abandoned', 'switched', 'checking'))
 );
 CREATE INDEX IF NOT EXISTS outcomes_page ON outcomes (created, ticket_id);
+-- A check without a usage result stays outside the public report stream. Same ticket, budget and retention.
+CREATE TABLE IF NOT EXISTS decisions (
+  ticket_id TEXT PRIMARY KEY,
+  subject TEXT NOT NULL,
+  created TEXT NOT NULL,
+  experience_source TEXT,
+  decision TEXT NOT NULL CHECK (decision IN ('installed', 'abandoned', 'switched', 'checking')),
+  instead_of TEXT
+);
+CREATE INDEX IF NOT EXISTS decisions_created ON decisions (created);
 -- reports accepted each day: the daily cap on writes. Raised only by a row that really went in.
 CREATE TABLE IF NOT EXISTS budget (day TEXT PRIMARY KEY, n INTEGER NOT NULL);
 CREATE TRIGGER IF NOT EXISTS outcomes_budget AFTER INSERT ON outcomes BEGIN
+  INSERT INTO budget (day, n) VALUES (substr(NEW.created, 1, 10), 1) ON CONFLICT(day) DO UPDATE SET n = n + 1;
+END;
+CREATE TRIGGER IF NOT EXISTS decisions_budget AFTER INSERT ON decisions BEGIN
   INSERT INTO budget (day, n) VALUES (substr(NEW.created, 1, 10), 1) ON CONFLICT(day) DO UPDATE SET n = n + 1;
 END;
 -- each subject's days as the daily run judged them (held = 1: a burst, kept out of public counts). A day is judged

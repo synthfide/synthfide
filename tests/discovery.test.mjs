@@ -20,7 +20,9 @@ test("one skill text everywhere it is published", () => {
     if (e.isDirectory()) walk(`${p}/`); else if (e.name === "SKILL.md") all.push(p);
   } };
   walk("");
-  assert.deepEqual(all.sort(), ["plugins/synthfide/skills/check-mcp-before-install/SKILL.md", "skills/check-mcp-before-install/SKILL.md"]);
+  const template = "integrations/claude-code/synthfide-check/SKILL.md";
+  assert.match(read(template), /^---\nname: synthfide-check\ndescription: .+\n---\n/);
+  assert.deepEqual(all.sort(), [template, "plugins/synthfide/skills/check-mcp-before-install/SKILL.md", "skills/check-mcp-before-install/SKILL.md"]);
 });
 
 test("Claude Code marketplace and plugin point at the live server, same version as npm", () => {
