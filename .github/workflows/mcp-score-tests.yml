@@ -25,4 +25,6 @@ jobs:
         run: sudo apt-get install -y -q zsh
       - name: Unit tests and wording checks
         working-directory: mcp-score
+        env:
+          SHELL_TESTS: "1"
         run: pip install -q pillow fonttools brotli numpy rfc8785==0.1.4 "jsonschema[format-nongpl]==4.26.0" "cryptography==50.*" && python -m unittest discover -s tests -v

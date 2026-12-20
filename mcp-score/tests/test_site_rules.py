@@ -403,8 +403,8 @@ class PlainWordsForPeople(unittest.TestCase):
                   "pwsh": ["pwsh", "-NoProfile", "-Command", "function claude { $args[-1] }; " + cmd]}
         for name, argv in shells.items():
             if not shutil.which(argv[0]):
-                if os.environ.get("CI"):
-                    self.fail(f"{name} is needed for this test in CI")
+                if os.environ.get("SHELL_TESTS"):  # set where the shells are installed (mcp-score-tests.yml)
+                    self.fail(f"{name} is needed for this test")
                 continue
             out = subprocess.run(argv, capture_output=True, text=True, timeout=60)
             self.assertEqual(out.stdout.strip(), address, (name, out.stderr))
