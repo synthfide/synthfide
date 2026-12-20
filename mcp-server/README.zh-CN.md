@@ -58,6 +58,8 @@ curl "https://mcp.synthfide.com/check?target=npx%20-y%20@playwright/mcp&lang=zh"
 
 ### 使用回报
 
+查完后，无论装不装，都可以回报决定。`report_outcome` 和 `POST /outcome` 都支持选填 `decision`，可选 `installed`（已装或已用）、`abandoned`（放弃）、`switched`（换用别的）或 `checking`（再查查）。有使用结果时将两项一起回报，没有使用结果时只报票据和决定，例如 `{"ticket":"<report.ticket>","decision":"abandoned"}`。决定仅供内部统计，单报决定不计入使用结果。
+
 在远程入口上，`check_mcp`、`check_agent` 和 `GET /check` 还会返回 `report.ticket`（24 小时内有效，查询 30 秒后可用）和 `usage_30d`。用完之后回报一次：
 
 ```bash

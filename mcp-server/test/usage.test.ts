@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DB, Stmt } from "../src/claim.js";
 import { classify, clientInfoName, counted, sessionClient, sessionToken, visitor } from "../src/visits.js";
 import { render } from "../src/stats.js";
-import { board, experience, KEEP_DAYS, netOf, record, ROWS_MAX, rollup, type Board, type Row } from "../src/usage.js";
+import { board, decisions, experience, KEEP_DAYS, netOf, record, ROWS_MAX, rollup, type Board, type Row } from "../src/usage.js";
 
 const SCHEMA = readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8");
 /** The endpoint's database, in memory (the same schema). `down` makes every statement fail. */
@@ -301,6 +301,7 @@ describe("private page", () => {
     const mine = await (await get(e, "/stats", { cookie: me.cookie })).text();
     expect(mine).toContain("只有你能打开这个页面");
     expect(mine).toContain("经验试验");
+    expect(mine).toContain("查后放弃或换用的比例");
     expect(mine).toContain("整体 · 未达标");
     expect(mine).toContain("生成只读令牌");
     expect((await signIn(e, OWNER, "?lang=en")).cb.headers.get("location")).toBe("/stats?lang=en");
@@ -359,7 +360,7 @@ describe("private page", () => {
     expect(data.headers.get("content-type")).toContain("application/json");
     const j = await data.json();
     expect(j.read_only).toBe(true);
-    expect(JSON.stringify(j)).not.toMatch(/experience|reproduced|instead_of|used_with/);
+    expect(JSON.stringify(j)).not.toMatch(/experience|reproduced|instead_of|used_with|decision|abandoned|switched/);
     expect(Array.isArray(j.days)).toBe(true);
     expect(await (await get(e, "/stats", { cookie })).text()).toMatch(/最近一次读取 \d{4}-\d\d-\d\d \d\d:\d\d UTC/);
     // the token reads, and only reads: no page, no forms, no other method
@@ -452,6 +453,26 @@ describe("private page", () => {
     const js = await (await get(e, "/stats/app.js")).text();
     expect(js).toContain("clipboard");
     expect(js).not.toMatch(/fetch|location/);
+  });
+  it("shows distinct decision counts and the union share over 30 finished days only", async () => {
+    const db = sqlite(), today = "2026-12-19", data = await board(db, Date.parse(today), noFetch);
+    const page = async (zh: boolean) => render(data, zh, undefined, await decisions(db, today));
+    expect(await page(false)).toContain('no data</div><div class="l">Abandoned or switched after checking');
+    const insert = db.raw.prepare(`INSERT INTO decisions (ticket_id, subject, created, experience_source, decision)
+      VALUES (?, 'server:com.demo/current', ?, ?, ?)`);
+    insert.run("1", "2026-11-19", "a", "installed");
+    insert.run("2", "2026-12-18", "b", "abandoned");
+    insert.run("3", "2026-12-18", "b", "switched");
+    insert.run("4", "2026-12-18", "c", "checking");
+    insert.run("5", "2026-11-18", "d", "abandoned");
+    insert.run("6", today, "e", "switched");
+    expect(await decisions(db, today)).toEqual({ installed: 1, abandoned: 1, switched: 1, checking: 1, sources: 3, abandoned_or_switched: 1 });
+    const zh = await page(true);
+    expect(zh).toContain('33%</div><div class="l">查后放弃或换用的比例');
+    expect(zh).toContain("1 / 3 个网络");
+    expect(await page(false)).toContain("1 / 3 networks");
+    db.down = true;
+    expect(await page(true)).toContain("暂时读不到决定数量");
   });
   it("shows the four trial counts and all three inclusive targets over the last 30 finished days", async () => {
     const db = sqlite(), today = "2026-12-19", data = await board(db, Date.parse(today), noFetch);

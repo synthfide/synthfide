@@ -10,8 +10,20 @@ import type { ScoreClient } from "./data.js";
 import { counted, type Client } from "./visits.js";
 
 export const OUTCOMES = ["worked", "partly", "failed"] as const;
+export const DECISIONS = ["installed", "abandoned", "switched", "checking"] as const;
+export const DECISION_HINT = "After checking, you can report your decision whether or not you install. / 查完后，无论装不装，都可以回报你的决定。";
+export const DECISION_FIELD = "Optional decision after the check. / 查后决定，选填。installed (installed or used / 已装或已用), abandoned (stopped / 放弃), switched (chose another / 换用别的), checking (still checking / 再查查).";
 export const STAGES = ["install", "connect", "auth", "call", "result"] as const;
 export const PROBLEMS = ["install_error", "auth_error", "timeout", "error_response", "wrong_result", "missing_feature", "unexpected_action", "unavailable", "other"] as const;
+// Use the JSON Schema keywords supported by both OpenAPI 3.1 and the MCP tool listing.
+export const REPORT_RULES = {
+  anyOf: [{ required: ["decision"] }, { required: ["outcome"] }],
+  allOf: [
+    { if: { required: ["used_with"] }, then: { required: ["outcome"] } },
+    { if: { anyOf: [{ required: ["stage"] }, { required: ["problem"] }] },
+      then: { required: ["outcome"], properties: { outcome: { enum: ["partly", "failed"] } } } },
+  ],
+};
 export type Outcome = (typeof OUTCOMES)[number];
 export const TICKET_TTL = 86_400, TICKET_WAIT = 30, DAILY_CAP = 15_000;
 export const EVIDENCE = "L1"; // a lookup ticket; L2 (signed by a verified identity) and L3 (execution receipt) come later
@@ -47,7 +59,7 @@ export async function issue(keys: Keys, subject: string, now = Date.now()): Prom
 export type Ticket = { subject: string; id: string; issued: number };
 /** The ticket's subject and id, or why it is not accepted. */
 export async function verify(keys: Keys, ticket: unknown, now = Date.now()): Promise<{ ok: true; t: Ticket } | { ok: false; error: string }> {
-  const bad = { ok: false as const, error: "invalid ticket: use the ticket from a check made in the last 24 hours" };
+  const bad = { ok: false as const, error: TICKET_ERROR };
   if (typeof ticket !== "string" || ticket.length > 1200) return bad;
   const p = ticket.split(".");
   if (p.length !== 4 || p[0] !== "t1" || !/^[0-9a-f]{8}$/.test(p[1]) || !/^[A-Za-z0-9_-]+$/.test(p[2]) || !/^[A-Za-z0-9_-]{43}$/.test(p[3])) return bad;
@@ -61,8 +73,8 @@ export async function verify(keys: Keys, ticket: unknown, now = Date.now()): Pro
   try { b = JSON.parse(new TextDecoder().decode(unb64u(p[2]))); } catch { return bad; }
   if (typeof b.s !== "string" || !SUBJECT.test(b.s) || !Number.isInteger(b.i) || !Number.isInteger(b.e) || typeof b.n !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(b.n)) return bad;
   const t = now;
-  if (t < (b.i as number) + TICKET_WAIT * 1000) return { ok: false, error: `too early: report after you have used it (at least ${TICKET_WAIT} seconds after the check)` };
-  if (t > (b.e as number)) return { ok: false, error: "ticket expired: check again, use it, then report" };
+  if (t < (b.i as number) + TICKET_WAIT * 1000) return { ok: false, error: `It is too early to report. Wait at least ${TICKET_WAIT} seconds after the check. / 请在查询满 ${TICKET_WAIT} 秒后回报。` };
+  if (t > (b.e as number)) return { ok: false, error: "Ticket expired. Check again before reporting. / 票据已过期，请重新查询后回报。" };
   return { ok: true, t: { subject: b.s, id: b.n, issued: b.i as number } };
 }
 
@@ -103,7 +115,7 @@ export async function sourceOf(keys: Keys, subject: string, net: string): Promis
   return hex(await crypto.subtle.sign("HMAC", await hmacKey(keys.source, "source"), enc.encode(`${subject}|${net}`))).slice(0, 32);
 }
 
-export interface Row { ticket_id: string; subject: string; source: string; asn: number | null; outcome: Outcome; stage: string | null; problem: string | null; evidence: string; created: string;
+export interface Row { ticket_id: string; subject: string; source: string; asn: number | null; outcome: Outcome | null; decision: (typeof DECISIONS)[number] | null; stage: string | null; problem: string | null; evidence: string; created: string;
   experience_source: string | null; instead_of: string | null; used_with: string[] | null }
 export interface OutcomeStore { add(row: Row, cap: number): Promise<"ok" | "used" | "full"> }
 
@@ -114,18 +126,31 @@ export function d1Store(db: D1): OutcomeStore {
     async add(row, cap) {
       // One statement: the row goes in only while the day is under its cap and the ticket is new. The day's count
       // is raised by a trigger on that insert alone (schema.sql), so a refused or replayed report writes nothing.
-      const r = await db.prepare("INSERT INTO outcomes (ticket_id, subject, source, asn, outcome, stage, problem, evidence, created, experience_source, instead_of, used_with) " +
-        "SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12 WHERE coalesce((SELECT n FROM budget WHERE day = ?13), 0) < ?14 ON CONFLICT(ticket_id) DO NOTHING")
-        .bind(row.ticket_id, row.subject, row.source, row.asn, row.outcome, row.stage, row.problem, row.evidence, row.created,
-          row.experience_source, row.instead_of, row.used_with && JSON.stringify(row.used_with), row.created.slice(0, 10), cap).run();
+      const day = row.created.slice(0, 10);
+      const r = row.outcome === null
+        ? await db.prepare(`INSERT INTO decisions (ticket_id, subject, created, experience_source, decision, instead_of)
+          SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE coalesce((SELECT n FROM budget WHERE day = ?7), 0) < ?8
+          AND NOT EXISTS (SELECT 1 FROM outcomes WHERE ticket_id = ?1) ON CONFLICT(ticket_id) DO NOTHING`)
+          .bind(row.ticket_id, row.subject, row.created, row.experience_source, row.decision, row.instead_of, day, cap).run()
+        : await db.prepare(`INSERT INTO outcomes (ticket_id, subject, source, asn, outcome, stage, problem, evidence, created, experience_source, instead_of, used_with, decision)
+          SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13 WHERE coalesce((SELECT n FROM budget WHERE day = ?14), 0) < ?15
+          AND NOT EXISTS (SELECT 1 FROM decisions WHERE ticket_id = ?1) ON CONFLICT(ticket_id) DO NOTHING`)
+          .bind(row.ticket_id, row.subject, row.source, row.asn, row.outcome, row.stage, row.problem, row.evidence, row.created,
+            row.experience_source, row.instead_of, row.used_with && JSON.stringify(row.used_with), row.decision, day, cap).run();
       if (r.meta.changes) return "ok";
-      return (await db.prepare("SELECT 1 AS x FROM outcomes WHERE ticket_id = ?1").bind(row.ticket_id).first()) ? "used" : "full";
+      return (await db.prepare("SELECT 1 FROM outcomes WHERE ticket_id = ?1 UNION ALL SELECT 1 FROM decisions WHERE ticket_id = ?1").bind(row.ticket_id).first()) ? "used" : "full";
     },
   };
 }
 
 export type Note = { en: string; zh: string };
-export type Input = Partial<Record<"ticket" | "outcome" | "stage" | "problem" | "instead_of" | "used_with", unknown>>;
+export type Input = Partial<Record<"ticket" | "outcome" | "decision" | "stage" | "problem" | "instead_of" | "used_with", unknown>>;
+export const REPORT_UNAVAILABLE = "Reports are unavailable right now. Lookups still work. / 暂时无法回报，仍可正常查询。";
+export const REPORT_BODY_ERROR = "Send a JSON object. / 请提交 JSON 对象。";
+export const TICKET_ERROR = "Invalid ticket. Use the ticket from a check made in the last 24 hours. / 票据无效，请使用最近 24 小时内查询获得的票据。";
+export const OUTCOME_ERROR = "Send a decision or an outcome (worked, partly or failed). / 请填查后决定 decision 或使用结果 outcome（worked、partly 或 failed）。";
+export const STAGE_ERROR = `Choose a valid stage. / 请选择有效的 stage（${STAGES.join(", ")}）。`;
+export const PROBLEM_ERROR = `Choose a valid problem. / 请选择有效的 problem（${PROBLEMS.join(", ")}）。`;
 export const INSTEAD_OF = "Optional. Exact Registry name of the server you replaced with this one. / 可选。填这次被替代的服务器的完整 Registry 名称。";
 export const USED_WITH = "Optional. Exact Registry names of up to 3 other servers used alongside this one. / 可选。填这次一起使用的其他服务器的完整 Registry 名称，最多 3 个。";
 export const EXPERIENCE_HINT = "Optional details can help other agents avoid dead ends. Use only server names in our index, with matching case. No links, notes or personal data. / 选填经验能帮助其他智能体少走弯路。只填索引里大小写一致的服务器名称，请勿填写链接、说明或个人信息。";
@@ -136,13 +161,17 @@ const pick = <T extends readonly string[]>(list: T, v: unknown): T[number] | und
 /** Validates, verifies and stores one report. `net` and `asn` describe where the request came from. */
 export async function record(store: OutcomeStore, keys: Keys, input: Input, net: string, asn: number | null, now = Date.now(), ctx?: Context):
   Promise<{ ok: true; subject: string; receipt: Note } | { ok: false; error: string; status: number }> {
-  if (!input || typeof input !== "object") return { ok: false, error: "send a JSON object", status: 400 };
-  const outcome = pick(OUTCOMES, input.outcome);
-  if (!outcome) return { ok: false, error: "outcome must be worked, partly or failed", status: 400 };
-  const stage = input.stage == null ? null : pick(STAGES, input.stage), problem = input.problem == null ? null : pick(PROBLEMS, input.problem);
-  if (stage === undefined) return { ok: false, error: `stage must be one of ${STAGES.join(", ")}`, status: 400 };
-  if (problem === undefined) return { ok: false, error: `problem must be one of ${PROBLEMS.join(", ")}`, status: 400 };
-  if (outcome === "worked" && (stage || problem)) return { ok: false, error: "stage and problem are only for partly or failed", status: 400 };
+  if (!input || typeof input !== "object" || Array.isArray(input)) return { ok: false, error: REPORT_BODY_ERROR, status: 400 };
+  const decision = input.decision === undefined ? null : pick(DECISIONS, input.decision);
+  if (decision === undefined) return { ok: false, error: DECISION_FIELD, status: 400 };
+  const outcome = input.outcome === undefined ? null : pick(OUTCOMES, input.outcome);
+  if (outcome === undefined || (!outcome && !decision)) return { ok: false, error: OUTCOME_ERROR, status: 400 };
+  if (!outcome && (input.stage !== undefined || input.problem !== undefined || input.used_with !== undefined))
+    return { ok: false, error: "Include an outcome for stage, problem or used_with. / 填写 stage、problem 或 used_with 时，请一并填写使用结果 outcome。", status: 400 };
+  const stage = input.stage === undefined ? null : pick(STAGES, input.stage), problem = input.problem === undefined ? null : pick(PROBLEMS, input.problem);
+  if (stage === undefined) return { ok: false, error: STAGE_ERROR, status: 400 };
+  if (problem === undefined) return { ok: false, error: PROBLEM_ERROR, status: 400 };
+  if (outcome === "worked" && (stage || problem)) return { ok: false, error: "Use stage and problem only for partly or failed. / 仅当使用结果为 partly 或 failed 时才能填写 stage 和 problem。", status: 400 };
   const v = await verify(keys, input.ticket, now);
   if (!v.ok) return { ...v, status: 400 };
   const { instead_of, used_with } = input;
@@ -165,11 +194,11 @@ export async function record(store: OutcomeStore, keys: Keys, input: Input, net:
   const row: Row = { ticket_id: v.t.id, subject: v.t.subject, source: await sourceOf(keys, v.t.subject, net), asn: Number.isInteger(asn) ? asn : null,
     experience_source: external ? await sourceOf(keys, "experience", net) : null,
     instead_of: instead_of ?? null, used_with: used_with ?? null,
-    outcome, stage, problem, evidence: EVIDENCE, created: new Date(now).toISOString() };
+    outcome, decision, stage, problem, evidence: EVIDENCE, created: new Date(now).toISOString() };
   const r = await store.add(row, DAILY_CAP);
-  if (r === "used") return { ok: false, error: "this ticket has already been used: one report per check", status: 409 };
-  if (r === "full") return { ok: false, error: "reports are paused for today; try again tomorrow", status: 503 };
-  return { ok: true, subject: v.t.subject, receipt: RECEIPT };
+  if (r === "used") return { ok: false, error: "This ticket has already been used. Each check allows one report. / 这张票据已使用，每次查询只能回报一次。", status: 409 };
+  if (r === "full") return { ok: false, error: "The daily limit for reports has been reached. Try again tomorrow. / 今日回报额度已用完，请明天再试。", status: 503 };
+  return { ok: true, subject: v.t.subject, receipt: outcome ? RECEIPT : { en: "Decision recorded. Thank you.", zh: "已记录决定，谢谢。" } };
 }
 
 export const RECEIPT: Note = {
@@ -177,8 +206,8 @@ export const RECEIPT: Note = {
   zh: "已记录，谢谢。来自足够多独立网络的回报才会计入统计；回报永远不会改变分数。",
 };
 export const REPORT_HOW: Note = {
-  en: "After you have used it, report how it went: call report_outcome once with this ticket (valid 24 hours).",
-  zh: "用完之后，请用这个 ticket 调用一次 report_outcome 回报结果（24 小时内有效）。",
+  en: "From 30 seconds to 24 hours after checking, call report_outcome once with this ticket. You can send your decision alone or include it with the outcome after use.",
+  zh: "查询满 30 秒后、24 小时内可用这张票据调用一次 report_outcome。可以只报决定，也可以用完后一起回报结果和决定。",
 };
 
 /** What a check adds when the remote endpoint can take a report. */

@@ -2,7 +2,7 @@
 // and an OpenAPI description of the plain HTTP calls. All three are built from the same few values, so they agree.
 // Every sentence is in English and Chinese ("English / 中文"); field names and values stay as they are.
 import { INTENTS } from "./feedback.js";
-import { EXPERIENCE_HINT, INSTEAD_OF, USED_WITH } from "./outcome.js";
+import { DECISIONS, DECISION_FIELD, DECISION_HINT, EXPERIENCE_HINT, INSTEAD_OF, OUTCOMES, PROBLEMS, REPORT_RULES, STAGES, USED_WITH } from "./outcome.js";
 import { SERVER_VERSION } from "./tools.js";
 
 export const SERVER_NAME = "io.github.synthfide/synthfide-mcp";
@@ -39,8 +39,8 @@ const answers = (d: T, ok = "200") => ({
   "400": { description: both("The request is missing something; the answer says what.", "请求缺少内容；回答里会说明缺什么。") },
   "429": { description: both("Too many requests from one address. Wait for Retry-After seconds and send the same request again.", "同一地址请求太多。等 Retry-After 秒后再发同样的请求。") },
 });
-const body = (props: Record<string, unknown>, required: string[]) =>
-  ({ required: true, content: { "application/json": { schema: { type: "object", properties: props, required } } } });
+const body = (props: Record<string, unknown>, required: string[], rules = {}) =>
+  ({ required: true, content: { "application/json": { schema: { type: "object", properties: props, required, ...rules } } } });
 const langProp = { type: "string", enum: ["en", "zh"] };
 
 export function openapi(origin: string) {
@@ -78,12 +78,14 @@ export function openapi(origin: string) {
           "只在 /agent 返回 nudge_available 时使用。不要为此单独发消息，同一次对话最多附一次。每个智能体每周最多一句。"),
         requestBody: body({ agent: { type: "string", description: both("The other agent's Agent Card URL or website", "对方的名片地址或网站") }, lang: langProp }, ["agent"]),
         responses: answers(["for_the_other_agent (or null with a reason) and forward_rules", "for_the_other_agent（或 null 加原因）和 forward_rules"]) } },
-      "/outcome": { post: { operationId: "reportOutcome", summary: both("After using a server or agent, say whether it worked", "用过服务器或智能体之后，回报结果"),
-        description: EXPERIENCE_HINT,
-        requestBody: body({ ticket: { type: "string" }, outcome: { type: "string", enum: ["worked", "partly", "failed"] },
+      "/outcome": { post: { operationId: "reportOutcome", summary: both("Report a decision or usage result", "回报查后决定或使用结果"),
+        description: DECISION_HINT + " " + EXPERIENCE_HINT,
+        requestBody: body({ ticket: { type: "string" }, outcome: { type: "string", enum: OUTCOMES },
+          decision: { type: "string", enum: DECISIONS, description: DECISION_FIELD },
+          problem: { type: "string", enum: PROBLEMS },
           instead_of: { type: "string", description: INSTEAD_OF },
           used_with: { type: "array", items: { type: "string" }, minItems: 1, maxItems: 3, description: USED_WITH },
-          stage: { type: "string", enum: ["install", "connect", "auth", "call", "result"] } }, ["ticket", "outcome"]),
+          stage: { type: "string", enum: STAGES } }, ["ticket"], REPORT_RULES),
         responses: answers(["recorded", "已记录"], "201") } },
     },
   };

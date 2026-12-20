@@ -58,6 +58,8 @@ Then ask your agent: *"Compare the transparency of these three MCP servers befor
 
 ### Usage reports
 
+After a check you can report a decision whether or not you install. Both `report_outcome` and `POST /outcome` accept an optional `decision`. Choose `installed` (installed or used), `abandoned` (stopped), `switched` (chose another server) or `checking` (still checking). With a usage result, send both in one report. Without one, send just the ticket and decision, for example `{"ticket":"<report.ticket>","decision":"abandoned"}`. Decisions stay private. A decision alone contributes no usage result.
+
 On the remote endpoint, `check_mcp`, `check_agent` and `GET /check` also return `report.ticket` (valid 24 hours, usable 30 seconds after the check) and `usage_30d`. After using the server or agent, report once:
 
 ```bash

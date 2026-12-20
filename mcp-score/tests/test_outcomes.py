@@ -233,6 +233,9 @@ class Ledger(unittest.TestCase):
         con.execute("""INSERT INTO outcomes (ticket_id, subject, source, outcome, evidence, created, experience_source, instead_of, used_with)
             VALUES ('t', 'server:com.demo/new', 'subject-hash', 'worked', 'L1', '2026-11-17T23:59:59Z',
                     'private-hash', 'com.demo/old', '["com.demo/other"]')""")
+        con.execute("UPDATE outcomes SET decision = 'switched'")
+        con.execute("""INSERT INTO decisions (ticket_id, subject, created, experience_source, decision)
+            VALUES ('d', 'server:com.demo/new', '2026-11-17T23:59:59Z', 'private-hash', 'abandoned')""")
 
         class DB:
             @staticmethod
@@ -241,9 +244,10 @@ class Ledger(unittest.TestCase):
 
         row, = O.read(DB, "2026-11-17", "2026-11-18")
         self.assertEqual(row["source"], "subject-hash")
-        self.assertTrue({"experience_source", "instead_of", "used_with"}.isdisjoint(row))
+        self.assertTrue({"experience_source", "instead_of", "used_with", "decision"}.isdisjoint(row))
         O.prune(DB, now=datetime(2026, 12, 18, 3, tzinfo=timezone.utc))
         self.assertEqual(DB.query("SELECT * FROM outcomes"), [])
+        self.assertEqual(DB.query("SELECT * FROM decisions"), [])
         con.close()
 
     def test_prune_deletes_only_what_left_the_window(self):
@@ -255,7 +259,7 @@ class Ledger(unittest.TestCase):
                 return []
         db = FakeD1()
         O.prune(db, now=datetime(2026, 12, 18, 3, tzinfo=timezone.utc))
-        self.assertEqual(db.sql, [(f"DELETE FROM {t} WHERE {c} < ?1", ("2026-11-18",)) for t, c in (("outcomes", "created"), ("judged", "day"), ("budget", "day"))])
+        self.assertEqual(db.sql, [(f"DELETE FROM {t} WHERE {c} < ?1", ("2026-11-18",)) for t, c in (("outcomes", "created"), ("judged", "day"), ("budget", "day"), ("decisions", "created"))])
 
     def test_a_failed_d1_answer_is_never_read_as_no_reports(self):
         class R:

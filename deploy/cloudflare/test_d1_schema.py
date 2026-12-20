@@ -24,8 +24,11 @@ class Schema(unittest.TestCase):
         with patch.dict(os.environ, CLOUDFLARE_API_TOKEN="test"), patch.object(D.urllib.request, "urlopen", send):
             for _ in range(2):
                 D.main("https://example.org/query", SCHEMA)
-        self.assertEqual(tuple(db.execute("SELECT ticket_id, outcome, experience_source, instead_of, used_with FROM outcomes").fetchone()),
-                         ("old", "worked", None, None, None))
+        self.assertEqual(tuple(db.execute("SELECT ticket_id, outcome, experience_source, instead_of, used_with, decision FROM outcomes").fetchone()),
+                         ("old", "worked", None, None, None, None))
+        db.execute("UPDATE outcomes SET decision = 'installed'")
+        with self.assertRaises(sqlite3.IntegrityError):
+            db.execute("UPDATE outcomes SET decision = 'notes'")
         self.assertEqual(db.execute("SELECT count(*) FROM budget").fetchone()[0], 0)
 
     def test_split_statements_build_the_same_database_as_the_file(self):

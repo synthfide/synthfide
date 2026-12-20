@@ -344,6 +344,35 @@ class PlainWordsForPeople(unittest.TestCase):
         self.assertLess(t.find('data-copy-lang="use-prompt"'), t.find('<ol class="steps">'))
         self.assertIn("use-prompt-zh-CN", t)
 
+    def test_use_page_copies_each_template_in_the_selected_language(self):
+        from html import unescape
+        import build as BD
+        page = BD.use_page("../../")
+        endpoint = "https://mcp.synthfide.com/mcp"
+        for key, path in (("claude", "claude-code/synthfide-check/SKILL.md"),
+                          ("cursor", "cursor/synthfide-check.mdc"), ("agents", "agents-md/snippet.md")):
+            source = read("integrations", path)
+            for doc in ("README.md", "README.zh.md"):
+                self.assertIn("(" + path + ")", read("integrations", doc))
+            if key == "claude":
+                self.assertRegex(source, r"^---\nname: synthfide-check\ndescription: .+\n---\n")
+                self.assertIn("claude mcp add --transport http synthfide " + endpoint, source)
+            else:
+                config = re.search(r"```json\n(.+)\n```", source).group(1)
+                self.assertEqual(json.loads(config), {"mcpServers": {"synthfide": {"url": endpoint}}})
+            if key == "cursor":
+                self.assertRegex(source, r"^---\ndescription: .+\nalwaysApply: true\n---\n")
+            self.assertEqual(page.count(f'data-copy-lang="template-{key}"'), 1)
+            for lang, phrase in (("en", "verbatim"), ("zh-CN", "原样")):
+                copies = re.findall(f'id="template-{key}-{lang}" lang="{lang}">(.*?)</pre>', page, re.S)
+                self.assertEqual(len(copies), 1)
+                text = unescape(copies[0])
+                self.assertTrue(text.startswith(re.split(r"^#{2,3} English$", source, flags=re.M)[0]))
+                self.assertIn("switching to another server" if lang == "en" else "换用别的", text)
+                for word in (phrase, endpoint, "https://synthfide.com/mcp/", "check_mcp", "verdict", "report_outcome",
+                             "report.ticket", "outcome", "decision", "30", "24"):
+                    self.assertIn(word, text)
+
     def test_agent_page_prompt_and_table_have_no_codes(self):
         src = open(os.path.join(os.path.dirname(__file__), "..", "..", "agents", "agent_build.py"), encoding="utf-8").read()
         prompts = src[src.find("AGENT_PROMPT_EN"):src.find("CLAIM_PROMPT_EN")]
