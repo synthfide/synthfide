@@ -46,6 +46,32 @@ def footer(r, tr):
     return ''.join(f'<div><b>{title}</b>{"".join(items)}</div>' for title, items in groups)
 
 
+HOW_CARDS = (
+    (("Public evidence only", "只看公开证据"),
+     ("Every check links to the public record behind it: the MCP Registry, the source repository, the package registry or the service's own site.",
+      "每一项检查都链接到背后的公开记录：MCP Registry、源码仓库、包管理平台或服务自己的网站。")),
+    (("Fair to every project", "对每个项目都公平"),
+     ("Stars, downloads and brand size never add points. Closed-source hosted servers have their own checks and can earn full marks.",
+      "stars、下载量和品牌大小一律不加分。闭源托管服务有自己的一套检查，同样可以拿满分。")),
+    (("A number only with enough evidence", "证据够了才出分"),
+     ("A score is published once the completed checks cover 80% of the applicable points. Checks that do not apply are left out of the total.",
+      "已完成的检查覆盖适用总分的 80% 后才公布分数。不适用的检查不计入总分。")),
+    (("A clear path to improve", "清楚的提升路径"),
+     ("Each page lists the missing items and the points each one adds, with the tier medal once the server is scored, and a score card to share where one has been made.",
+      "每个页面列出缺少的项目和每项能加多少分，已出分的服务器还附上等级奖章，已生成分数卡的可直接分享。")),
+)
+
+
+def how_cards(r, tr):
+    """How the score works, in four plain points, with the full rules and the ecosystem report one tap away."""
+    cards = "".join(f'<div><h3>{tr(*h)}</h3><p>{tr(*b)}</p></div>' for h, b in HOW_CARDS)
+    stats = "".join(f'<span><b>{n}</b>{tr(*t)}</span>' for n, t in ((tr("Public", "公开"), ("evidence only", "证据")), ("12", ("checks", "项检查")), ("6", ("tiers", "个等级"))))
+    return (f'<section id="how"><h2>{tr("How the Transparency Score works", "透明度分怎么算")}</h2>'
+            f'<div class="stats">{stats}</div><div class="howcards">{cards}</div>'
+            f'<p class="howlinks"><a href="{r}mcp/#how">{tr("See the full scoring rules", "查看完整评分规则")} v{RULES_VERSION} ›</a>'
+            f'<a href="{r}mcp/report/">{tr("Read the MCP Ecosystem Transparency Report", "阅读 MCP 生态透明度报告")} →</a></p></section>')
+
+
 TIER_RANGES = (("diamond", ("100 for 30 days", "连续 30 天满分")), ("platinum", "98–100"), ("gold", "90–97"),
                ("silver", "80–89"), ("bronze", "60–79"), ("starter", "0–59"))
 
@@ -159,13 +185,14 @@ def page(k, agent):
   {daily_card(tr, t['lang'])}
   <a href="{r}mcp/use/#install">{tr("Add Synthfide to your AI", "把 Synthfide 装进你的 AI")} →</a>
 </section>
+{how_cards(r, tr)}
+{tier_row(r, tr)}
 <section id="coverage">
   <h2>{tr("What you can check", "能查到什么")}</h2>
   <div class="coverage">{info}</div>
   <p>{tr("Results depend on available public information. Synthfide does not perform security audits or guarantee safety.", "查询结果取决于可获得的公开信息。Synthfide 不提供安全审计或安全保证。")}</p>
   <a href="{r}agents/#who">{who} →</a>
 </section>
-{tier_row(r, tr)}
 </main>
 <footer class="homefoot">{footer(r, tr)}<small>© 2026 Synthfide</small></footer>
 </div>

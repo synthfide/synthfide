@@ -30,6 +30,13 @@ class SearchPage(unittest.TestCase):
         finally:
             os.remove(f.name)
 
+    def test_top_rated_agents_under_the_search_box(self):
+        html = B.index_page([P("a.example.org", "https://a.example.org/c.json", "A"), P("b.example.org", "https://b.example.org/c.json", "B")], "../", 2)
+        top = html.split("Top rated:")[1].split("</p>")[0]
+        self.assertIn("分数最高：", top)
+        self.assertIn('agents/a/a.example.org/">A</a>', top)
+        self.assertLess(html.index('class="hsearch"'), html.index("Top rated:"))
+
 
 if __name__ == "__main__":
     unittest.main()

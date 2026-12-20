@@ -366,6 +366,8 @@ def rules_table():
 def index_page(profiles, root, n_hosts):
     agent = top_agent((p["id"], p["name"], p["transparency"]["score"]) for p in profiles)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    top = [p for p in profiles if p["name"]][:6]  # highest scores first: the list is sorted before this page is built
+    chips = "".join(f'<a href="{root}agents/a/{escape(p["id"])}/">{escape(p["name"])}</a>' for p in top)
     rows = "".join(
         f'<tr data-q="{escape((p["id"] + " " + (p.get("url") or "") + " " + (p["name"] or "") + " " + (p["provider"] or "")).lower())}" data-url="{escape(p.get("url") or "")}"><td><a href="{root}agents/a/{escape(p["id"])}/">{escape(p["name"] or p["id"])}</a><br><code>{escape(p["id"])}</code></td>'
         f'<td>{p["transparency"]["score"] if p["transparency"]["score"] is not None else T("pending", "待定")}</td><td>{W(p["identity"]["domain_claim"])}</td><td>{W(p["identity"]["card_signature"])}</td><td>{escape(p["continuity"]["first_seen"]) if p["continuity"]["first_seen"] else T("not yet", "暂无")}</td></tr>'
@@ -373,8 +375,9 @@ def index_page(profiles, root, n_hosts):
     body = f'''
 <section class="mhero"><div class="tag">{T(f"{len(profiles):,} public agents · {n_hosts:,} sites checked · updated {now}", f"公开智能体 {len(profiles):,} 个 · 已检查站点 {n_hosts:,} 个 · 更新于 {now}")}</div>
 <h1>{T("Check an agent", "调查智能体")}</h1>
-<p class="sub">{T("See who runs an agent, which websites say it acts for them, and what changed recently.", "查看谁在运营这个智能体、哪些网站说派了它，以及最近有哪些变化。")}</p>
+<p class="sub">{T("See who runs an agent, whether it really belongs to its website, which websites say it acts for them, and what changed recently.", "查看谁在运营这个智能体、它是否真属于它的网站、哪些网站说派了它，以及最近有哪些变化。")}</p>
 {search_box(root, T, agent)}
+{f'<p class="qtry">{T("Top rated:", "分数最高：")} {chips}</p>' if chips else ''}
 <details class="fold" id="who"><summary>{T("Not on the list? Check who sent it by its card address", "名单里没有？用名片地址查谁派它来的")}</summary>{deleg_form()}<p class="muted">{T("Being listed only means the website publicly names the agent. It does not prove a request really came from it, or that a particular deal is approved.", "被列出只表示那个网站公开点名了这个智能体，不能证明某个请求确实来自它，也不能证明某笔交易已获批准。")}</p></details>
 <p class="muted">{T("Run an agent yourself? ", "你自己运营智能体？")}<a href="{root}agents/verify/">{T("Show that it is yours, and list the agents you send ›", "证明它是你的，并列出你派出的智能体 ›")}</a></p></section>
 <section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Send this to your agent", "发给你的智能体")}</h2><p class="lead">{T("Paste it into your agent's chat. It will check other agents before it connects or shares data.", "粘贴到智能体的对话框，它会在连接或提供数据前先查一查对方。")}</p></div>
