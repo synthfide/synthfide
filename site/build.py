@@ -152,6 +152,7 @@ def page(k, agent):
   <p class="sub">{t['desc']}</p>
   {search_box(r, tr, agent)}
   <p class="free">{tr("Free to check · No sign-up · See the evidence", "免费查询 · 无需注册 · 证据可查")}</p>
+  <a id="early" href="{r}mcp/early/" data-live="{tr('Run a tool? Early Claim is limited to {limit} places. {left} left →', '你是工具的项目方？早期认领限 {limit} 席，还剩 {left} 席 →')}" data-full="{tr('Early Claim is full. You can still claim your tool →', '早期认领已满，仍可认领你的工具 →')}">{tr("See Early Claim eligibility and list →", "查看早期认领资格与名单 →")}</a>
 </section>
 <section id="daily">
   <h2>{tr("Let your AI check", "让AI去查")}</h2>
@@ -165,7 +166,6 @@ def page(k, agent):
   <a href="{r}agents/#who">{who} →</a>
 </section>
 {tier_row(r, tr)}
-<a id="early" href="{r}mcp/early/" data-live="{tr('Run an MCP server? Early Claim is limited to {limit} places. {left} left →', '你是工具的项目方？早期认领限 {limit} 席，还剩 {left} 席 →')}" data-full="{tr('Early Claim is full. You can still claim your tool →', '早期认领已满，仍可认领你的工具 →')}">{tr("See Early Claim eligibility and list →", "查看早期认领资格与名单 →")}</a>
 </main>
 <footer class="homefoot">{footer(r, tr)}<small>© 2026 Synthfide</small></footer>
 </div>

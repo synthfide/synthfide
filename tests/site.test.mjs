@@ -25,7 +25,8 @@ test("EN and ZH have the same sections, nav and copy buttons", () => {
     assert.match(hero, /class="mission".*<h1>.*class="sub".*class="hsearch".*type="submit".*id="examples".*class="free"/s);
     assert.doesNotMatch(hero.replace(/<[^>]+>/g,""), /MCP|A2A|Registry|仓库地址/);
     assert.equal((h.split('<section id="coverage">')[1].split("</section>")[0].match(/<li>/g)||[]).length,8);
-    assert.ok(h.indexOf('id="early"')>h.indexOf('id="coverage"'));
+    assert.match(hero, /class="free".*id="early"/s);  // owners see Early Claim on the first screen
+    assert.doesNotMatch(hero.match(/data-live="([^"]*)"/)[1], /MCP|A2A|Registry/);
     assert.equal(copies(h),1);
   }
   assert.deepEqual(nav(zh), nav(en));

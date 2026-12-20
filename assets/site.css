@@ -225,7 +225,7 @@ footer .tools{margin:0 0 10px;line-height:1.9}footer .tools a{color:var(--b1);te
 .coverage li{margin:4px 0}
 .coverage li::marker{color:var(--b1)}
 #coverage p{margin-top:18px}
-#early{display:block;text-align:center;padding:14px 18px;margin:28px auto 36px;background:#fff6dc;border:1px solid #edd39a;border-radius:16px;font-weight:500;color:#704c05;text-decoration:none}
+#early{display:block;text-align:center;padding:12px 18px;margin:18px auto 0;max-width:640px;background:#fff6dc;border:1px solid #edd39a;border-radius:16px;font-weight:500;color:#704c05;text-decoration:none}
 #early:before{content:"★ ";color:#b47a08}
 #early:hover{text-decoration:underline}
 .homefoot{display:grid;grid-template-columns:repeat(4,1fr);gap:20px 12px;font-size:14px}
