@@ -17,4 +17,11 @@ When a config file already exists, add only the `synthfide` entry and keep every
 
 The packages only ask the assistant to call `check_mcp` and quote the verdict verbatim. Without MCP, open [Synthfide search](https://synthfide.com/mcp/) and search by public name.
 
+To check one server from a terminal, use [MCPorter](https://github.com/openclaw/mcporter) with no setup. Put a Registry name or an install command after `target=`:
+
+```sh
+npx mcporter call https://mcp.synthfide.com/mcp.check_mcp target=io.github.github/github-mcp-server
+npx mcporter call https://mcp.synthfide.com/mcp.check_mcp "target=npx -y @modelcontextprotocol/server-filesystem"
+```
+
 Reports are off by default. If you agree to send them, add [the reporting section](reports.md): it lists what a report holds, and a report never holds text. See [usage reports](../mcp-server/README.md#usage-reports).
