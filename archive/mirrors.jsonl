@@ -1,1 +1,8 @@
 {"date":"2026-12-19","status":"queued"}
+{"attempt":1,"checked_at":"2026-12-20T04:45:49.108268+00:00","date":"2026-12-19","error":"timeout","file":"2026-12-19.json"}
+{"attempt":2,"checked_at":"2026-12-20T04:46:34.186608+00:00","date":"2026-12-19","error":"network","file":"2026-12-19.json"}
+{"attempt":1,"checked_at":"2026-12-20T04:47:19.228184+00:00","date":"2026-12-19","error":"network","file":"2026-12-19.json.sig"}
+{"attempt":2,"checked_at":"2026-12-20T04:48:04.351565+00:00","date":"2026-12-19","error":"network","file":"2026-12-19.json.sig"}
+{"attempt":1,"checked_at":"2026-12-20T04:48:48.824239+00:00","date":"2026-12-19","file":"chain.jsonl","url":"https://web.archive.org/web/20261220044827/https://synthfide.com/mcp/archive/chain.jsonl"}
+{"attempt":1,"checked_at":"2026-12-20T04:49:33.879128+00:00","date":"2026-12-19","error":"network","file":"ed25519.pub"}
+{"attempt":2,"checked_at":"2026-12-20T04:50:18.939887+00:00","date":"2026-12-19","error":"network","file":"ed25519.pub"}
