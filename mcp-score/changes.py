@@ -306,12 +306,17 @@ def advance(doc, reg, sig, tools, day):
     cur = {e["server"]["name"]: observe(e, sig.get(e["server"]["name"]), tools)
            for e in reg if S.LISTING not in (e.get("_meta") or {})}
     events = recent(doc, day, RETENTION_DAYS)
+    moves = [m for m in doc.get("moves", []) if cutoff < m["date"] <= day]
     for prior, name in matches(prev, cur, events):
         rows = diff(prev[prior], cur[name], day) + events.pop(prior, [])
         if prior != name:
+            moves.append({"date": day, "from": prior, "to": name})
             del prev[prior]
         if rows:
             events[name] = rows
     for rec in cur.values():
         rec["last_seen"] = day
-    return {"date": day, "servers": {**prev, **cur}, "events": events}
+    result = {"date": day, "servers": {**prev, **cur}, "events": events}
+    if moves:
+        result["moves"] = moves
+    return result

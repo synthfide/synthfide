@@ -1,6 +1,7 @@
 """Standalone daily record check. 独立核实每日记录。"""
 import argparse
 import base64
+import gzip
 import hashlib
 import io
 import json
@@ -162,9 +163,9 @@ def check_branch(published, latest):
     """Only a complete, linked suffix can account for a publication delay."""
     if latest == published:
         return []
-    if not published.endswith(b"\n") or not latest.startswith(published) or not latest.endswith(b"\n"):
+    if (published and not published.endswith(b"\n")) or not latest.startswith(published) or not latest.endswith(b"\n"):
         raise ValueError("manifest.jsonl truncated or rewritten / 分支历史被截断或改写")
-    previous = json.loads(published.splitlines()[-1])
+    previous = json.loads(published.splitlines()[-1]) if published else {"date": "0001-01-01", "chain": "0" * 64}
     added = []
     for line in latest[len(published):].splitlines():
         row = json.loads(line)
@@ -555,12 +556,101 @@ def check_branch_files(published, files, check_latest, mirrored=False):
     else:
         raise OSError("mcp-data kept changing / 核实期间分支持续变化")
     check_event_tail(added, tail)
+    return branch_status(added, mirrored)
+
+
+def branch_status(added, mirrored):
     if added and mirrored:
         return f" · mcp-data has newer records / 当前分支已有更新日期的记录，最新日期为 {added[-1]['date']}"
     return f" · mcp-data ahead / 发布尚未同步，分支已到 {added[-1]['date']}" if added else ""
 
 
-def verify(target, ledger=None, pinned=None, check_time=False, report=None, mirror=None):
+def window(data, head=None):
+    """Each entry identifies the exact tree saved before retiring a prefix."""
+    cuts = json.loads(data)
+    if not isinstance(cuts, list) or not cuts:
+        raise ValueError("invalid public window / 公开日期范围无效")
+    previous = ""
+    for cut in cuts:
+        if (not isinstance(cut, dict) or set(cut) != {"before", "revision"}
+                or not isinstance(cut["revision"], str) or not re.fullmatch("[0-9a-f]{40}", cut["revision"])
+                or valid_day(cut["before"]).isoformat() <= previous
+                or head and valid_day(cut["before"]) > valid_day(head) - timedelta(days=2)):
+            raise ValueError("invalid public window / 公开日期范围无效")
+        previous = cut["before"]
+    return cuts
+
+
+def original(repo, revision, name):
+    try:
+        return subprocess.run(["git", "-C", str(repo), "show", f"{revision}:{name}"],
+                              check=True, stdout=subprocess.PIPE).stdout
+    except FileNotFoundError as exc:
+        raise ImportError("cannot run git / 无法运行 git") from exc
+
+
+def check_original(repo, record):
+    for name, expected in record["files"].items():
+        if digest(original(repo, record["revision"], "history/" + name)) != expected:
+            raise ValueError(f"{record['date']} {name} differs / 文件内容不符")
+
+
+def check_early(day, anchor, published, cuts, ledger, private, base):
+    """Only the later signature authenticates this row, not a same-day archive."""
+    lines = published.splitlines(keepends=True)
+    rows = [json.loads(line) for line in lines]
+    prefix = b"".join(line for line, row in zip(lines, rows) if row["date"] <= anchor["date"])
+    if digest(prefix) != anchor["files"]["manifest.jsonl"]:
+        raise ValueError("signed manifest.jsonl differs / 后续签名覆盖的清单不符")
+    if not any(row["date"] == day for row in rows):
+        raise ValueError(f"{day} absent from archive / 存档中没有这一天")
+    check_branch(b"", prefix)
+    row = next(r for r in rows if r["date"] == day)
+    cut = next((c for c in cuts if day < c["before"]), None)
+    if cut and not private:
+        return "private record, fingerprint verified / 完整记录不公开，指纹已核实"
+
+    def read(name):
+        if private:
+            revision = cut["revision"] if cut else anchor["revision"]
+            return original(private, revision, "history/" + name)
+        return (ledger / "history" / name).read_bytes() if ledger else download(base + name)
+
+    try:
+        body = gzip.decompress(read(f"snapshots/{day}.json.gz"))
+    except (gzip.BadGzipFile, EOFError) as exc:
+        raise ValueError(f"{day} invalid snapshot / 快照损坏") from exc
+    if digest(body) != row["snapshot_sha256"]:
+        raise ValueError(f"{day} snapshot differs / 快照不符")
+    lines = read("events.jsonl").splitlines(keepends=True)
+    check_event_tail([row], [line for line in lines if json.loads(line).get("date") == day])
+    return ("private snapshot and events match / 私有快照与当天变化一致" if private else
+            "public snapshot and events match / 公开快照与当天变化一致")
+
+
+def verify(target, ledger=None, pinned=None, check_time=False, report=None, private=None, mirror=None):
+    """Retry the entire read when either boundary of the public data changes."""
+    for _ in range(3):
+        observed = {}
+        messages = []
+        try:
+            result = verify_once(target, ledger, pinned, check_time, messages.append if report else None,
+                                 private, mirror, observed)
+        except (ValueError, FileNotFoundError) as exc:
+            error = exc
+        else:
+            error = None
+        if any(download(url, optional=True) != data for url, data in observed.items()):
+            continue
+        for message in messages:
+            report(message)
+        if error:
+            raise error
+        return result
+    raise OSError("mcp-data kept changing / 核实期间分支持续变化")
+
+
+def verify_once(target, ledger, pinned, check_time, report, private, mirror, observed):
     supplied = Path(target)
     if supplied.is_file():
         content = supplied.read_bytes()
@@ -606,55 +696,106 @@ def verify(target, ledger=None, pinned=None, check_time=False, report=None, mirr
     dates = continuity(records)
     if report:
         report(dates)
-    if day not in records:
+    early = day < next(iter(records)) and content is None
+    if early:
+        record = next((r for r in records.values() if r["key_sha256"]), None)
+        if not record:
+            raise OSError(f"{day} no covering signature / 没有后续签名覆盖")
+    elif day not in records:
         raise ValueError(f"{day} absent from archive / 存档中没有这一天")
-    record = records[day]
+    else:
+        record = records[day]
+    anchor = record["date"]
     if mirror is not None and record["key_sha256"] is None:
         raise ValueError("signature expected / 第三方副本缺少签名声明")
     raw = encode(record)
-    if raw != read(day + ".json") or content is not None and content != raw:
-        raise ValueError(f"{day} manifest differs / 清单不符")
+    if raw != read(anchor + ".json") or content is not None and content != raw:
+        raise ValueError(f"{anchor} manifest differs / 清单不符")
     if mirror is not None and pinned and read(PUBLIC).strip() != pinned.read_bytes().strip():
         raise ValueError("public key differs / 第三方副本与留存的公钥不符")
     signed = signature(record, read, pinned)
     head = next(reversed(records))
-    if ledger:
+    base = DATA + "mcp-data/history/"
+    marker = ledger / "history/window.json" if ledger else None
+    data = (marker.read_bytes() if marker.exists() else None) if ledger else download(base + "window.json", True)
+    if not ledger:
+        observed[base + "window.json"] = data
+    cutoff = ""
+    cuts = []
+    if data is not None:
+        # The old Git revision may no longer be public. The signed digest
+        # authenticates the exact manifest prefix even while the site catches up.
+        current = (ledger / "history/manifest.jsonl").read_bytes() if ledger else download(base + "manifest.jsonl")
+        if not ledger:
+            observed[base + "manifest.jsonl"] = current
+        lines = current.splitlines(keepends=True)
+        rows = [json.loads(line) for line in lines]
+        if not rows or not all(isinstance(r, dict) and isinstance(r.get("date"), str) for r in rows):
+            raise ValueError("invalid manifest.jsonl / 历史清单无效")
+        cuts = window(data, rows[-1]["date"])
+        cutoff = cuts[-1]["before"]
+        published = b"".join(line for line, row in zip(lines, rows) if row["date"] <= head)
+    elif ledger:
         published = (ledger / "history" / "manifest.jsonl").read_bytes()
     else:
         published = download(f"{DATA}{records[head]['revision']}/history/manifest.jsonl")
     check_history(records, published)
 
-    # Snapshots are immutable and must still exist in the current history.
     for d, entry in records.items():
-        if d != day:
+        if d != anchor:
             if read(d + ".json") != encode(entry):
                 raise ValueError(f"{d} manifest differs / 清单不符")
             signature(entry, read, pinned if entry["key_sha256"] else None)
+        if d < cutoff:
+            continue
         name = f"snapshots/{d}.json.gz"
         source = (ledger / "history" / name).open("rb") if ledger else fetch(f"{DATA}mcp-data/history/{name}")
         if file_digest(source) != entry["files"][name]:
             raise ValueError(f"{name} differs / 快照不符")
 
+    proof = time_proofs(raw, read, check_time, pinned)
+    if early:
+        status = check_early(day, record, published, cuts, ledger, private, base)
+        result = (f"{day} {status} · covered by later signature / 后续签名覆盖 {anchor} ({signed})"
+                  f" · no independent signature or time proof for this day / 当天没有独立签名或时间证明"
+                  f" · {anchor} {proof}")
+        return result if report else f"{result}\n{dates}"
+    if cutoff:
+        added = check_branch(published, current)
+        visible = [r for r in rows if r["date"] >= cutoff]
+        events = (ledger / "history/events.jsonl").read_bytes() if ledger else download(base + "events.jsonl")
+        check_event_tail(visible, events.splitlines(keepends=True))
+        if not added:
+            latest = (ledger / "history/latest.json.gz").open("rb") if ledger else fetch(base + "latest.json.gz")
+            if file_digest(latest) != records[head]["files"]["latest.json.gz"]:
+                raise ValueError("latest.json.gz differs / 分支文件内容不符")
+        sync = branch_status(added, mirror is not None)
+        if private:
+            check_original(private, record)
+            status = "all four original files match / 四份原始文件一致"
+        elif day < cutoff:
+            status = "Full record is private, fingerprint verified / 完整记录不公开，指纹已核实"
+        else:
+            status = "public snapshot and daily events match / 公开快照与当天变化一致"
+        result = f"{day} {status} · {signed} · {proof}{sync}"
+        return result if report else f"{result}\n{dates}"
+
     for name, expected in record["files"].items():
-        if name.startswith("snapshots/") or (name == "manifest.jsonl" and day == head):
+        if private or name.startswith("snapshots/") or (name == "manifest.jsonl" and day == head):
             continue
         revision = record["revision"]
         if not ledger:
             source = fetch(f"{DATA}{revision}/history/{name}")
         elif day != head:
             # Retrieve the version before later appends or replacement of latest.json.gz.
-            try:
-                result = subprocess.run(["git", "-C", str(ledger), "show", f"{revision}:history/{name}"],
-                                        check=True, stdout=subprocess.PIPE)
-            except FileNotFoundError as exc:
-                raise ImportError("cannot run git / 无法运行 git") from exc
-            source = io.BytesIO(result.stdout)
+            source = io.BytesIO(original(ledger, revision, "history/" + name))
         else:
             source = (ledger / "history" / name).open("rb")
         if file_digest(source) != expected:
             raise ValueError(f"{name} differs / 文件内容不符")
     sync = "" if ledger else check_branch_files(published, records[head]["files"], day == head, mirrored=mirror is not None)
-    proof = time_proofs(raw, read, check_time, pinned)
+    if private:
+        check_original(private, record)
     result = f"{day} files and links match / 文件和清单顺序一致 · {signed} · {proof}{sync}"
     return result if report else f"{result}\n{dates}"
 
@@ -663,13 +804,15 @@ def main(args=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", help="YYYY-MM-DD or manifest file / 日期或清单文件")
     parser.add_argument("--ledger", type=Path, help="local mcp-data checkout / 本地 mcp-data 分支目录")
+    parser.add_argument("--private", type=Path, help="full private Git clone / 完整私有 Git 副本目录")
     parser.add_argument("--mirror", metavar="URL", nargs="+",
                         help="Wayback manifest URL, optionally followed by signature, daily list and key URLs / 清单副本地址，可依次附上签名、汇总和公钥副本地址")
     parser.add_argument("--key", type=Path, help="require a saved public key / 必须匹配留存的公钥")
     parser.add_argument("--time", action="store_true", help="require a verified time proof / 要求至少一份时间证明通过核实")
     opts = parser.parse_args(args)
     try:
-        print("一致 / MATCH", verify(opts.target, opts.ledger, opts.key, opts.time, report=print, mirror=opts.mirror))
+        print("一致 / MATCH", verify(opts.target, opts.ledger, opts.key, opts.time, report=print,
+                                     private=opts.private, mirror=opts.mirror))
         return 0
     except (FileNotFoundError, ValueError) as exc:
         print("不一致 / MISMATCH", exc)

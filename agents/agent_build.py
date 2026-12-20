@@ -503,6 +503,8 @@ def listed_by(hdir):
         return {}  # no day recorded yet: no website is known to list any agent
     if not os.path.exists(os.path.join(hdir, "manifest.jsonl")):
         return None if AH.H.leftovers(hdir) else {}  # files without a manifest are damage, never an empty record
+    if not os.path.isfile(os.path.join(hdir, "latest.json.gz")):
+        return None
     if AH.H.verify(hdir):
         print("delegation record does not verify: not shown", file=sys.stderr)
         return None
@@ -581,7 +583,7 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, out
             kept_removed += 1  # an old reading of a card removed since (a restored cache): not published
             continue
         try:
-            profiles.append(profile(s, ctx.get(i), reg, latest.get(i), today, gone.get(i) if latest else None))
+            profiles.append(profile(s, ctx.get(i), reg, latest.get(i), today, gone.get(i)))
             if not contact_ok(s, latest.get(i), today_t):
                 profiles[-1]["endpoints"] = []
             if i in perm:  # the running list of confirmations decides, as the live check and the note do

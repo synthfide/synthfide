@@ -85,7 +85,7 @@ GET https://mcp.synthfide.com/delegation?principal=example.com&agent=<智能体�
 {"delegates": [{"agent": "https://agents.vendor.com/.well-known/agent-card.json", "declared_actions": ["quote", "purchase"], "expires_at": "2027-07-01T00:00:00Z"}]}
 ```
 
-有有效列表的域名大约每天复查一次；每天的列表和变化都用哈希链连接、签名，并发布在 `mcp-data` 分支（`delegations/history`）。
+有有效列表的域名大约每天复查一次，每天的列表和变化都与前一天相连并签名。智能体、授权和使用记录在 `mcp-data` 分支公开最近 3 个 UTC 自然日。[更早的记录在备份核对通过后移走。](../mcp-score/RETENTION.md)
 
 ## 收录范围
 

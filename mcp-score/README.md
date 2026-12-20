@@ -79,7 +79,11 @@ Scores are recomputed every day. Evidence for a server is read again on the same
 
 ## Daily history
 
-[Check one day's files](https://synthfide.com/mcp/archive/) or run `python verify_daily.py YYYY-MM-DD` with Python 3.12 and `cryptography` 50 or later. A saved daily JSON file also works in place of the date. For a local copy of the full `mcp-data` branch, add `--ledger PATH` and keep the original line endings. Use `--key ed25519.pub` with a public key you saved earlier to require a matching signature.
+Full daily records are public for the latest three UTC dates, ending on the newest full scan. Earlier fingerprints, signatures and time proofs stay public. A date moves only after its private copy checks out. A delayed backup leaves the public files in place. [Storage and manual cleanup](RETENTION.md)
+
+完整记录公开最近 3 个 UTC 自然日，以最新一次完整扫描日为准。早期指纹、签名和时间证明永久公开。私有副本核对通过后才移走记录，备份延迟时保留公开文件。[保存与手动清理](RETENTION.md)
+
+[Check one day's files](https://synthfide.com/mcp/archive/) or run `python verify_daily.py YYYY-MM-DD` with Python 3.12 and `cryptography` 50 or later. A saved daily JSON file also works in place of the date. For a local copy of the full `mcp-data` branch, add `--ledger PATH` and keep the original line endings. Use `--private PATH` with a full Git clone of the private ledger to check all four original files. Use `--key ed25519.pub` with a public key you saved earlier to require a matching signature.
 
 After publication, Synthfide asks the [Internet Archive](https://help.archive.org/help/save-pages-in-the-wayback-machine/) to save the signed list, its signature, the daily list and the public key. Each attempt goes into `archive/mirrors.jsonl` on `mcp-data`. The archive page links to copies that matched the published files when read back. When all four links are available, run `python verify_daily.py YYYY-MM-DD --mirror URL` with the Wayback link to that day's manifest. The script looks up the three other links in the log. The page command supplies all four links directly. Each copy must match its exact capture time. The script checks earlier records, history and time proofs using GitHub. Newer branch records are compared with the saved daily list, without checking the live site.
 

@@ -79,7 +79,11 @@
 
 ## 每日历史记录
 
-[核实某一天的文件](https://synthfide.com/mcp/archive/)，也可以用 Python 3.12 安装 `cryptography` 50 或更高版本后运行 `python verify_daily.py YYYY-MM-DD`。日期可以换成留存的清单文件名。已有完整的 `mcp-data` 分支时，保留文件原有换行符，加上 `--ledger 目录` 即可查本地文件。加上 `--key ed25519.pub` 可要求签名必须与之前留存的公钥匹配。
+完整记录公开最近 3 个 UTC 自然日，以最新一次完整扫描日为准。早期指纹、签名和时间证明永久公开。私有副本核对通过后才移走记录，备份延迟时保留公开文件。[保存与手动清理](RETENTION.md)
+
+Full daily records are public for the latest three UTC dates, ending on the newest full scan. Earlier fingerprints, signatures and time proofs stay public. A date moves only after its private copy checks out. A delayed backup leaves the public files in place. [Storage and manual cleanup](RETENTION.md)
+
+[核实某一天的文件](https://synthfide.com/mcp/archive/)，也可以用 Python 3.12 安装 `cryptography` 50 或更高版本后运行 `python verify_daily.py YYYY-MM-DD`。日期可以换成留存的清单文件名。已有完整的 `mcp-data` 分支时，保留文件原有换行符，加上 `--ledger 目录` 即可查本地文件。有私有仓库的完整 Git 副本时，加上 `--private 目录` 可核实当天四份原件。加上 `--key ed25519.pub` 可要求签名必须与之前留存的公钥匹配。
 
 发布后，Synthfide 会请求[互联网档案馆](https://help.archive.org/help/save-pages-in-the-wayback-machine/)保存当天已签名的清单、签名、每日清单汇总和公钥。每次尝试的结果都记在 `mcp-data` 分支的 `archive/mirrors.jsonl`。存档页只展示回读时与发布文件一致的副本链接。四个链接齐全时，运行 `python verify_daily.py YYYY-MM-DD --mirror URL`，把 URL 换成当天清单的第三方副本地址。脚本会从保存记录中查找另外三个地址。页面命令直接带上四个地址，逐份按实际保存时间读取。脚本从 GitHub 读取更早的记录、历史文件和时间证明。分支新增记录只与副本汇总比较，脚本不检查网站同步状态。
 
