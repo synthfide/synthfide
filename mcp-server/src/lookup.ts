@@ -2,9 +2,9 @@
 // into lookup keys. Same rules as mcp-score/lookup.py; both are tested against test/fixtures/lookup_vectors.json.
 // 把智能体手里的任何标识（名称、安装命令、包名、仓库地址、远程地址）转换成查找键；规则与 lookup.py 相同，共用测试向量。
 
+import { trimWs, splitUrl, norm, NPM_ALIAS } from "./normalize.js";
+export { trimWs, splitUrl, norm };
 export const SHARDS = 1024;
-/** Only space, tab, CR and LF are trimmed, as in lookup.py (String.trim() also removes U+FEFF and others; str.strip() does not). */
-export const trimWs = (s: string) => s.replace(/^[ \t\r\n]+|[ \t\r\n]+$/g, "");
 export const STOP = new Set(["mcp", "server", "servers", "the", "and", "for", "with", "to", "of", "a", "an", "your", "via", "model", "context",
   "protocol", "in", "on", "by", "from", "using", "use", "is", "it", "that", "this", "or", "as", "at", "be", "you"]);
 export type Kind = "name" | "npm" | "pypi" | "oci" | "gh" | "url" | "host";
@@ -17,81 +17,13 @@ export function shard(key: string): string {
   return (h & (SHARDS - 1)).toString(16).padStart(3, "0");
 }
 
-const NPM_NAME = /^(?:@[a-z0-9~-][a-z0-9._~-]*\/)?[a-z0-9~][a-z0-9._~-]*$/; // npm's own rules for a package name
-const NPM_VERSION = /^(?:@[a-z0-9._^~<>=*+-]*)?$/; // a version, range or tag; not a URL, path or git spec
-const PYPI_NAME = /^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?$/; // PEP 508 project name
-const OCI_NAME = /^[a-z0-9][a-z0-9._-]*(?::[0-9]+)?(?:\/[a-z0-9][a-z0-9._-]*)*$/; // registry host[:port] and path, after tag and digest are removed
-const URL_RE = /^(?:([a-z][a-z0-9+.-]*):\/\/)?(?:[^@/?#\s]*@)?([a-z0-9.-]+)(?::([0-9]{1,5}))?(\/[^?#\s]*)?(?:[?#]\S*)?$/i;
-const PATH_OK = /^[A-Za-z0-9\-._~/%!$&'()*+,;=:@]*$/;
-const DOT_SEG = /\/(?:\.|%2e){1,2}(?:\/|$)/i; // /./ and /../ change which path a URL means: such URLs are not read
-
-/** [scheme, host, port, path] for an ASCII http(s) URL, with or without the scheme. No URL library, so lookup.py gives the same answer. */
-export function splitUrl(raw: string): [string, string, string, string] | undefined {
-  const s = trimWs(raw);
-  if (!/^[\x20-\x7e]*$/.test(s) || s.includes("\\")) return undefined; // printable ASCII only, as in lookup.py; // a backslash is a path separator to browsers: http://evil.test\@github.com is evil.test
-  const m = URL_RE.exec(s);
-  if (!m) return undefined;
-  const scheme = (m[1] || "https").toLowerCase(), host = m[2].toLowerCase(), port = m[3] || "", path = m[4] || "";
-  if ((scheme !== "http" && scheme !== "https") || !host.includes(".") || host.startsWith(".") || host.endsWith(".") || host.includes("..") || !PATH_OK.test(path) || DOT_SEG.test(path)) return undefined;
-  return [scheme, host, port, path];
-}
-
-/** Canonical key for one kind of identifier, or undefined. */
-export function norm(kind: Kind, raw: string | null | undefined): string | undefined {
-  let s = trimWs(raw ?? "");
-  if (!s) return undefined;
-  switch (kind) {
-    case "name": return "name:" + s.toLowerCase();
-    case "npm": { // not \s: see lookup.py
-      const m = /^(@[^/@ \t\r\n]+\/[^@ \t\r\n]+|[^@ \t\r\n/][^@ \t\r\n]*)(@.*)?$/s.exec(s.toLowerCase());
-      if (m?.[2]?.startsWith("@npm:")) return norm("npm", m[2].slice(5)); // name@npm:real-package installs real-package
-      return m && NPM_NAME.test(m[1]) && NPM_VERSION.test(m[2] ?? "") ? "npm:" + m[1] : undefined; // a URL, path or git spec (also after @) is not a registry package
-    }
-    case "pypi": {
-      const name = s.split(/[=<>!~[ ;@]/, 1)[0], rest = s.slice(name.length);
-      if (!PYPI_NAME.test(name) || rest.includes("@") || rest.includes("://")) return undefined; // name @ URL installs from that URL, not from PyPI
-      return "pypi:" + name.replace(/[-_.]+/g, "-").toLowerCase();
-    }
-    case "oci": {
-      s = s.toLowerCase().split("@", 1)[0];
-      const last = s.slice(s.lastIndexOf("/") + 1);
-      if (last.includes(":")) s = s.slice(0, s.length - last.length) + last.split(":", 1)[0];
-      for (const p of ["docker.io/library/", "docker.io/", "index.docker.io/library/", "index.docker.io/"]) if (s.startsWith(p)) {
-        const rest = s.slice(p.length), first = rest.split("/", 1)[0];
-        if (!(rest.includes("/") && (first.includes(".") || first.includes(":") || first === "localhost"))) s = rest; // docker.io/ghcr.io/x is on Docker Hub, not ghcr.io
-        break;
-      }
-      return OCI_NAME.test(s) ? "oci:" + s : undefined;
-    }
-    case "gh": {
-      const low = s.toLowerCase();
-      let m = /^(?:ssh:\/\/)?git@github\.com[:/]([a-z0-9][a-z0-9-]*)\/([a-z0-9._-]+?)(?:\.git)?\/?$/s.exec(low);
-      if (!m) {
-        const u = splitUrl(s);
-        if (u && (u[1] === "github.com" || u[1] === "www.github.com") && !u[2]) // github.com:8443 is not GitHub
-           m = /^\/([a-z0-9][a-z0-9-]*)\/([a-z0-9._-]+?)(?:\.git)?(?:\/.*)?$/s.exec(u[3].toLowerCase());
-        else if (!u || !s.includes("://")) m = /^([a-z0-9][a-z0-9-]*)\/([a-z0-9._-]+)$/.exec(low);
-      }
-      return m ? `gh:${m[1]}/${m[2]}` : undefined;
-    }
-    case "url": case "host": {
-      const u = splitUrl(s);
-      if (!u) return undefined;
-      const [scheme, host, port, path] = u;
-      if (kind === "host") return "host:" + (host.startsWith("www.") ? host.slice(4) : host);
-      const def = scheme === "https" ? "443" : "80";
-      return `url:${scheme === "https" ? "" : scheme + "://"}${host}${port && port !== def ? ":" + port : ""}${path.replace(/\/+$/, "")}`;
-    }
-  }
-}
-
 export function words(text: string): string[] {
   return (text.toLowerCase().match(/[a-z0-9]+/g) ?? []).filter((w) => w.length > 1 && !STOP.has(w));
 }
 
 /** Keys in groups, most specific group first. Within a group, matches of different servers are ambiguous (e.g. a bare
  * word that is both an npm and a PyPI package); the first group with any match decides. `how` says what each key was read as. */
-export interface Target { groups: string[][]; how: Record<string, string>; host: Set<string> }
+export interface Target { groups: string[][]; how: Record<string, string>; host: Set<string>; npmAlias?: boolean; targetLimit?: number }
 // keys in `host` only ever give candidates to confirm: a shared host, or a command whose package could not be read for sure
 
 // options that take a value, per command (a value never counts as the package or image)
@@ -153,7 +85,7 @@ export function redact(input: string): string {
 export function echoOf(raw: string, t: Target): string {
   if (!/[ \t\n]/.test(raw)) return echoWord(raw);
   const parts = raw.split(/[ \t\n]+/);
-  const launcher = /^(?:npx|bunx|pnpx|pnpm|npm|uvx|uv|pipx|docker|podman)$/i.test(parts[0]);
+  const launcher = /^(?:npx|bunx|pnpx|pnpm|npm|yarn|uvx|uv|pipx|pip3?|docker|podman)$/i.test(parts[0]);
   if (!launcher && parts.every((w) => /^[A-Za-z0-9][A-Za-z0-9._-]*$/.test(w))) // plain words: a search; the word after "bearer" is a key
     return parts.map((w, i) => (i > 0 && /^bearer$/i.test(parts[i - 1]) ? "…" : w)).join(" ");
   const exact = t.groups[0]?.filter((k) => !t.host.has(k));
@@ -186,6 +118,98 @@ function echoWord(raw: string): string {
   return "…";
 }
 
+// Keep adjacent quoted and unquoted fragments in one argument, including --option="value".
+function shellWords(line: string) {
+  const words = [];
+  let word = "", quote = "", started = false;
+  for (let i = 0; i < line.length; i++) {
+    const c = line[i];
+    if (!quote && /[ \t\n]/.test(c)) {
+      if (started) words.push(word);
+      word = ""; started = false;
+      continue;
+    }
+    started = true;
+    if (c === "\\" && quote !== "'") {
+      if (++i === line.length) return { words: [...words, word], complete: false };
+      if (quote === '"' && !/["\\$\x60\n]/.test(line[i])) word += "\\";
+      word += line[i];
+    } else if (c === quote) quote = "";
+    else if (!quote && (c === '"' || c === "'")) quote = c;
+    else word += c;
+  }
+  if (started) words.push(word);
+  return { words, complete: !quote };
+}
+
+// Even a cold lookup fits the Worker's 45 reads: 8 package shards, up to 8 word shards and 5 candidate details.
+const MAX_INSTALL_TARGETS = 8;
+const GLOBAL = ["-g", "--global"];
+const PNPM_ROOT = ["-w", "--workspace-root"];
+const INSTALL_OPTIONS = {
+  npm: {
+    flags: new Set([...GLOBAL, "-D", "--save-dev", "--dev", "-S", "--save", "-E", "--save-exact", "--exact", "--workspaces"]),
+    values: new Set([
+      "--registry", "--reg", "--tag", "--scope", "--prefix", "-C", "--cache", "--userconfig", "--globalconfig",
+      "--workspace", "-w", "--omit", "--include", "--only", "--also", "--install-strategy", "--save-prefix",
+      "--before", "--enjoy-by", "--lockfile-version", "--location", "-L", "--audit-level", "--access",
+      "--loglevel", "--logs-dir", "--logs-max", "--heading", "--user-agent", "--os", "--cpu", "--libc",
+      "--script-shell", "--node-options", "--node-gyp", "--git", "--umask", "--depth", "--package", "--call", "-c",
+      "--allow-git", "--allow-directory", "--allow-file", "--allow-remote", "--allow-scripts",
+      "--min-release-age", "--min-release-age-exclude",
+      "--proxy", "--https-proxy", "--noproxy", "--local-address", "--ca", "--cafile", "--cert", "--key",
+      "--auth-type", "--otp", "--replace-registry-host", "--maxsockets", "--fetch-timeout", "--fetch-retries",
+      "--fetch-retry-factor", "--fetch-retry-mintimeout", "--fetch-retry-maxtimeout",
+    ]),
+  },
+  pnpm: {
+    flags: new Set([...GLOBAL, ...PNPM_ROOT, "--workspace", "-D", "--save-dev", "-E", "--save-exact"]),
+    values: new Set(["--registry", "--cache", "--userconfig", "--prefix", "--filter", "-C", "--dir"]),
+  },
+  yarn: {
+    flags: new Set(["-D", "--dev", "-E", "--exact", "-W", "--ignore-workspace-root-check"]),
+    values: new Set(["--registry", "--cache-folder", "--cwd", "--prefix"]),
+  },
+  pip: {
+    flags: new Set(["-U", "--upgrade", "--user", "--no-deps", "-q", "--quiet", "-v", "--verbose"]),
+    values: new Set(["-i", "--index-url", "--extra-index-url", "-f", "--find-links", "-r", "--requirement",
+      "-c", "--constraint", "-t", "--target", "--prefix", "--root", "--proxy", "--trusted-host", "--cache-dir"]),
+  },
+};
+
+// Installers can take several packages, with flags before or after them. Count all
+// operands before normalization so even an unrecognized second target prevents an exact match.
+function installArgs(cmd: string, tok: string[]) {
+  if (cmd === "pip3") cmd = "pip";
+  if (cmd !== "npm" && cmd !== "pnpm" && cmd !== "yarn" && cmd !== "pip") return;
+  const { flags, values } = INSTALL_OPTIONS[cmd];
+  const pip = cmd === "pip";
+  let i = 1;
+  if (cmd === "npm" || cmd === "pnpm") {
+    while (GLOBAL.includes(tok[i]) || (cmd === "pnpm" && PNPM_ROOT.includes(tok[i]))) i++;
+  }
+  if (cmd === "yarn" && tok[i] === "global") i++;
+  const action = tok[i++];
+  if (cmd === "npm" ? !["install", "i", "add"].includes(action) : action !== (pip ? "install" : "add")) return;
+
+  const packages: string[] = [];
+  let options = true, unsure = false;
+  for (; i < tok.length; i++) {
+    const t = tok[i];
+    if (options && t === "--") { options = false; continue; }
+    if (options && t.startsWith("-")) {
+      if (flags.has(t)) continue;
+      unsure = true;
+      if (values.has(t)) i++;
+      continue;
+    }
+    // PyPI normalization accepts a name prefix even when the remainder is not a requirement.
+    if (pip && !/^[\w.-]+(?:(?:===?|~=)[\w.+-]+)?$/.test(t)) unsure = true;
+    packages.push(t);
+  }
+  return { pip, packages, unsure: unsure || packages.length !== 1 };
+}
+
 export function parseTarget(input: string): Target {
   const s = trimWs(input).replace(/^["'`]+|["'`]+$/g, "");
   const groups: string[][] = [], how: Record<string, string> = {}, host = new Set<string>();
@@ -194,17 +218,23 @@ export function parseTarget(input: string): Target {
     for (const [kind, raw, label] of items) { const k = norm(kind, raw); if (k && !how[k]) { g.push(k); how[k] = label; if (kind === "host" || unsure) host.add(k); } }
     if (g.length) groups.push(g);
   };
-  // shell-like words: quotes keep spaces inside one word (-e TOKEN="a b"), then the quotes are dropped
-  // a backslash escapes the next character (a\ b is one word), and makes the command uncertain: its parts are then only candidates
-  const tok = (s.match(/(?:\\[^]|[^ \t\n"'\\]+|"[^"]*"|'[^']*')+/g) ?? []).map((t) => t.replace(/\\([^])|"([^"]*)"|'([^']*)'/g, "$1$2$3")), cmd = tok[0]?.toLowerCase() ?? "";
+  // Preserve quotes on the last argument when reading a command.
+  const { words: tok, complete } = shellWords(trimWs(input).replace(/^\x60+|\x60+$/g, ""));
+  const cmd = tok[0]?.toLowerCase() ?? "";
   // Only a plain command is read exactly. An escape, a line break (several commands), a control or non-ASCII character, or any shell syntax ($( ), `, ;, |, &, <, >,
   // globs and brackets, braces, comments) can change what actually runs, so whatever is read from such a command is only a candidate.
-  const plain = !s.includes("\\") && !/[^\x20-\x7e\t]/.test(s) && !/[$`;|&<>(){}*?!\[\]#]/.test(s);
+  const plain = complete && !s.includes("\\") && !/[^\x20-\x7e\t]/.test(s) && !/[$`;|&<>(){}*?!\[\]#]/.test(s);
   // With --package, --from or --spec the word that runs is a program name, which any package on PATH may provide
   // (npx --package=@playwright/mcp -- mcp may start another server): such a command is only a candidate.
   // npm and uv also read options written after the package name (npm exec fetch --package=other): those make it a candidate
   const optionAfter = (at: number) => { const end = tok.indexOf("--", at); return tok.slice(at + 1, end < 0 ? tok.length : end).some((t) => t.startsWith("-")); };
-  if (["npx", "bunx", "pnpx"].includes(cmd) || (cmd === "pnpm" && tok[1] === "dlx") || (cmd === "npm" && ["exec", "x"].includes(tok[1]))) {
+  const install = installArgs(cmd, tok);
+  if (install && install.packages.length > MAX_INSTALL_TARGETS) return { groups, how, host, targetLimit: MAX_INSTALL_TARGETS };
+  if (NPM_ALIAS.test(s)) return { groups, how, host, npmAlias: true };
+  if (install) {
+    const { pip, packages, unsure } = install;
+    group(packages.map(pkg => pip ? ["pypi", pkg, "PyPI package"] : ["npm", pkg, "npm package"]), unsure || !plain);
+  } else if (["npx", "bunx", "pnpx"].includes(cmd) || (cmd === "pnpm" && tok[1] === "dlx") || (cmd === "npm" && ["exec", "x"].includes(tok[1]))) {
     const { value, at, opts, unsure } = positional(tok, ["npx", "bunx", "pnpx"].includes(cmd) ? 1 : 2, NPX_VAL, NPX_SURE);
     const pkg = opts.get("--package") ?? opts.get("-p");
     group([["npm", pkg ?? value, "npm package"]], unsure || !plain || optionAfter(at) || pkg !== undefined);

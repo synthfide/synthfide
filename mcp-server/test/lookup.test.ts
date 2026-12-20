@@ -72,6 +72,12 @@ describe("reading what an agent has", () => {
     ["uvx --python 3.12 real-pkg", "pypi:real-pkg"],
     ["uvx --from git-pkg git-cmd", "pypi:git-pkg"],
     ["npx --package @a/b@1 run-b", "npm:@a/b"],
+    ['npx "--package=@modelcontextprotocol/server-brave-search" -- mcp-server-brave-search', "npm:@modelcontextprotocol/server-brave-search"],
+    ["npx @modelcontextprotocol/_server-brave-search", "npm:@modelcontextprotocol/_server-brave-search"],
+    ["npx --package='@org/_tool@latest'", "npm:@org/_tool"],
+    ['docker run "--rm" --user 1000:1000 org/img', "oci:org/img"],
+    ['podman run "--rm" -u name:group org/img', "oci:org/img"],
+    ["podman run -e 'LANG' '--user=name:group' 'org/img'", "oci:org/img"],
     ["npm exec -- @a/b", "npm:@a/b"],
     ["pipx run --spec real-pkg cmd", "pypi:real-pkg"],
   ])("%s", (input, key) => expect(all(input)).toEqual([key]));
@@ -92,6 +98,58 @@ describe("reading what an agent has", () => {
       ["https://one.example?email=test@two.example", "https://one.example"], ["https://user:pw@mcp.example.com/sse?key=abc", "https://mcp.example.com/sse"],
       ["npx -y @playwright/mcp@latest", "npx -y @playwright/mcp@latest"], ["npx token-tool", "npx token-tool"], ["Basic Memory", "Basic Memory"]];
     for (const [i, o] of cases) expect(redact(i), i).toBe(o);
+  });
+});
+
+describe("install targets", () => {
+  it.each(["-g", "--global", "-D", "--save-dev", "--dev", "-S", "--save", "-E", "--save-exact", "--exact", "--workspaces"])(
+    "npm treats %s as a flag without a value", flag => {
+      for (const args of [flag + " @alice/pg", "@alice/pg " + flag]) {
+        const target = parseTarget("npm install " + args);
+        expect(target.groups).toEqual([["npm:@alice/pg"]]);
+        expect(target.host.size).toBe(0);
+      }
+    });
+
+  it.each([
+    ["npm i -w fetch @alice/pg", ["npm:@alice/pg"]],
+    ["npm install @alice/pg --workspace fetch", ["npm:@alice/pg"]],
+    ["pnpm add --workspace fetch @alice/pg", ["npm:fetch", "npm:@alice/pg"]],
+    ["pnpm add --filter fetch @alice/pg", ["npm:@alice/pg"]],
+    ["yarn add -w fetch @alice/pg", ["npm:fetch", "npm:@alice/pg"]],
+    ["yarn add --cwd fetch @alice/pg", ["npm:@alice/pg"]],
+    ["pip install --target fetch bob-old --user", ["pypi:bob-old"]],
+  ])("%s separates option values from packages", (command, keys) => {
+    expect(parseTarget(command).groups).toEqual([keys]);
+  });
+
+  it.each([
+    ["--loglevel", "warn"], ["--registry", "https://registry.npmjs.org"], ["--prefix", "fetch"], ["--tag", "next"],
+    ["--cache", "cache"], ["--userconfig", ".npmrc"], ["--omit", "dev"], ["--include", "optional"],
+    ["--workspace", "fetch"], ["-w", "fetch"], ["--install-strategy", "nested"], ["--save-prefix", "~"],
+    ["--location", "project"], ["--before", "2025-01-01"], ["--fetch-retries", "2"], ["--cpu", "x64"],
+    ["--allow-scripts", "fetch"], ["--min-release-age", "2"], ["--globalconfig", ".npmrc"], ["-C", "fetch"],
+  ])("excludes %s and its value from the eight package limit", (option, value) => {
+    const packages = "fetch a b c d e f @alice/pg";
+    const expected = parseTarget("npm install " + packages).groups;
+    for (const sep of [" ", "="]) {
+      const command = "npm install " + packages + " " + option + sep + value;
+      expect(parseTarget(command).groups).toEqual(expected);
+      expect(parseTarget(command + " extra").targetLimit).toBe(8);
+    }
+  });
+
+  it("reads all batches with at most five concurrent lookups", async () => {
+    const { f } = fetcher();
+    let active = 0, peak = 0;
+    const client = new ScoreClient("https://synthfide.com/mcp", async url => {
+      peak = Math.max(peak, ++active);
+      try { return await f(url); } finally { active--; }
+    });
+    const result = await client.check("npm install fetch a b c d e f @alice/pg");
+    expect(result.status).toBe("ambiguous");
+    expect(result.candidates.map(c => c.name)).toEqual(["io.github.npmside/fetch", "io.github.alice/pg"]);
+    expect(peak).toBeLessThanOrEqual(5);
   });
 });
 
@@ -321,10 +379,27 @@ describe("fixes from the fourth review", () => {
     }
     expect(norm("gh", "https://github.com/a/b/tree/main/x..y")).toBe("gh:a/b");
   });
-  it("an npm alias is read as the package it installs", () => {
-    expect(parseTarget("npx fetch@npm:@alice/pg").groups).toEqual([["npm:@alice/pg"]]);
-    expect(norm("npm", "fetch@npm:@alice/pg@1.2")).toBe("npm:@alice/pg");
+  it("an npm alias asks for a package name or public link without searching", async () => {
+    const { call, calls } = await connect();
+    for (const [lang, message] of [["en", "Paste just the package name or a public link."], ["zh", "请只粘贴包名或公开链接。"]]) {
+      for (const target of ["npx fetch@npm:@alice/pg", "demo.tgz@npm:@org/fetch.tgz", "npm install hello@npm:demo"]) {
+        const result = (await call("check_mcp", { target, lang })).structuredContent;
+        expect(result).toMatchObject({ status: "not_found", verdict_level: "none", verdict: message, summary: message });
+        expect(result.name).toBeUndefined();
+        expect(result.candidates).toBeUndefined();
+      }
+    }
+    expect(calls).toEqual([]);
   });
+  it.each(V.norm.filter(([kind, raw]: string[]) => kind === "npm" && /@npm:/i.test(raw)))(
+    "%s alias has no lookup keys: %s", (_, raw, key) => {
+      expect(key).toBeNull();
+      expect(norm("npm", raw)).toBeUndefined();
+      for (const prefix of ["npx ", "npx --package=", "npm install ", ""]) {
+        expect(parseTarget(prefix + raw).groups, prefix + raw).toEqual([]);
+      }
+    }
+  );
   it("-eNAME=value is hidden", () => {
     expect(redact("docker run -eDB_PASS=abc org/img")).not.toContain("abc");
   });
@@ -442,6 +517,13 @@ describe("fixes from the ninth review: only a plain command is read exactly", ()
     expect(exact("npm exec fetch --package=other")).toEqual([]);
     expect(exact("npx -y fetch -- --package=other")).toEqual(["npm:fetch"]); // after -- it belongs to the tool
     expect(exact("npx -y @modelcontextprotocol/server-filesystem /tmp")).toEqual(["npm:@modelcontextprotocol/server-filesystem"]);
+  });
+  it("local archives cannot identify a public npm package", () => {
+    for (const file of ["fetch.tgz", "fetch-1.0.0.tar.gz", "fetch.TAR", "fetch@local.tgz"]) {
+      for (const command of ["npx -y ", "npm exec ", "npm install -g "])
+        expect(exact(command + file), command + file).toEqual([]);
+      expect(parseTarget("npx --package=" + file + " app").groups).toEqual([]);
+    }
   });
   it("a version that is a URL or git spec is not the registry package", () => {
     expect(norm("npm", "fetch@https://alt.test/x.tgz")).toBeUndefined();

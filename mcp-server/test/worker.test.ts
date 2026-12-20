@@ -1,6 +1,7 @@
 // The remote endpoint: MCP over Streamable HTTP and plain GET, answered by the same code as the npm package.
 // 远程入口：Streamable HTTP 上的 MCP 和普通 GET，与 npm 包同一套代码。
 import { readFileSync, existsSync } from "node:fs";
+import { home, knownQueries, tick } from "../../tests/home-fixture.mjs";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const FIX = new URL("./fixtures/", import.meta.url);
@@ -47,6 +48,150 @@ describe("lookup files from the Worker's own static assets", () => {
     expect(r).toMatchObject({ status: "unscored", name: "io.github.bob/old" });
     expect(asked.every((p) => p.startsWith("/data/"))).toBe(true);
     expect(seen.filter((x) => x === undefined)).toHaveLength(0);
+  });
+});
+
+describe("cold install lookups", () => {
+  it.each([46, 9, 11])("asks for fewer packages before reading any data for %i targets", async count => {
+    const target = "npm install fetch " + Array.from({ length: count - 1 }, (_, i) => "pkg" + i).join(" ");
+    for (const lang of ["en", "zh"]) {
+      vi.resetModules();
+      const worker = await import("../src/worker.js");
+      seen.length = 0;
+      const response = await worker.handle(new Request(H + "/check", { method: "POST", body: JSON.stringify({ target, lang }) }));
+      expect(response.status).toBe(200);
+      expect(seen).toHaveLength(0);
+      const data = await response.json();
+      expect(data).toMatchObject({ status: "ambiguous", verdict_level: "pick" });
+      expect(data.verdict).toMatch(lang === "zh" ? /一次.*8 个包/ : /8 packages at a time/);
+      expect(data.summary).toBe(data.verdict);
+      const page = home({ check: data }, lang);
+      await page.type(target, true);
+      expect(page.hv.textContent).toBe(data.verdict);
+    }
+  });
+
+  for (const lang of ["en", "zh"]) {
+    for (const option of ["--loglevel warn", "--loglevel=warn"]) {
+      it.each([8, 9])(`${lang} counts packages with ${option} for %i targets`, async count => {
+        const target = "npm install " + option + " fetch a b c d e f @alice/pg" + (count === 9 ? " extra" : "");
+        vi.resetModules();
+        const worker = await import("../src/worker.js");
+        seen.length = 0;
+        let reply!: (data: unknown) => void;
+        const check = new Promise(resolve => { reply = resolve; });
+        const page = home({ check }, lang);
+        await page.type(target, true);
+        expect(page.calls).toHaveLength(1);
+        const [url, init] = page.calls[0];
+        expect(JSON.parse(init.body)).toEqual({ target, lang, intent: "verify" });
+        const response = await worker.handle(new Request(url, init));
+        expect(response.status).toBe(200);
+        const data = await response.json();
+        expect(data.status).toBe("ambiguous");
+        reply(data);
+        await tick();
+        if (count === 8) {
+          expect(data.candidates?.map((c: {name: string}) => c.name)).toEqual(["io.github.npmside/fetch", "io.github.alice/pg"]);
+          for (const candidate of data.candidates) expect(page.hv.textContent).toContain(candidate.name);
+          expect(seen.length).toBeGreaterThan(0);
+          expect(seen.length).toBeLessThanOrEqual(worker.MAX_READS);
+        } else {
+          expect(page.hv.textContent).toBe(data.verdict);
+          expect(seen).toHaveLength(0);
+          expect(data.verdict).toMatch(lang === "zh" ? /一次.*8 个包/ : /8 packages at a time/);
+        }
+      });
+    }
+  }
+
+  it("matches the first and eighth packages with room for candidate details", async () => {
+    vi.resetModules();
+    const worker = await import("../src/worker.js");
+    seen.length = 0;
+    const target = "npm install fetch a b c d e f @alice/pg";
+    const response = await worker.handle(new Request(H + "/check", { method: "POST", body: JSON.stringify({ target }) }));
+    expect(response.status).toBe(200);
+    const data = await response.json();
+    expect(data.candidates.map((c: {name: string}) => c.name)).toEqual(["io.github.npmside/fetch", "io.github.alice/pg"]);
+    expect(seen.length).toBeGreaterThan(0);
+    expect(seen.length).toBeLessThanOrEqual(worker.MAX_READS);
+  });
+});
+
+describe("home form through POST /check", () => {
+  const servers = Object.values(SMALL.find).flatMap((shard: any) =>
+    Object.entries(shard.s).map(([name, facts]: [string, any]) => [name, facts[0]]));
+  const index = JSON.parse(readFileSync(new URL("api/index.json", FIX), "utf8"));
+  it.each([...knownQueries, ["bob.old", "io.github.bob/old", "PyPI package"]])("%s resolves to %s", async (target, name, matched_by) => {
+    for (const lang of ["en", "zh"]) {
+      let reply!: (data: unknown) => void;
+      const check = new Promise(resolve => { reply = resolve; });
+      const page = home({ servers: target === "bob.old" ? index.servers : servers, check }, lang);
+      await page.type(target, true);
+      const posts = page.calls.filter(([url]: [string]) => url.endsWith("/check"));
+      expect(posts).toHaveLength(1);
+      const [url, init] = posts[0];
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(init.body)).toEqual({ target, lang, intent: "verify" });
+      const response = await handle(new Request(url, init));
+      expect(response.status).toBe(200);
+      const data = await response.json();
+      expect(data).toMatchObject({ status: matched_by === "GitHub repository" || matched_by === "container image" ? "scored" : "unscored", name, matched_by });
+      reply(data);
+      await tick();
+      expect(page.hv.textContent).toContain(name);
+      if (target === "bob.old") {
+        expect(data).toMatchObject({ registry_status: "deprecated", verdict_level: "stop" });
+        expect(page.hv.textContent).toContain(lang === "en" ? "Better not to install" : "不建议装");
+      }
+    }
+  });
+  it.each([
+    ['npx @alice/pg --urls="https://example.org/mcp,https://example.org/abcd-efgh-ijkl-mnop-qrst"', ["io.github.alice/pg"]],
+    ['npx @alice/pg --urls="https://example.org/mcp,https://github.com/github/github-mcp-server#readme"', ["io.github.alice/pg"]],
+    ['npx @alice/pg --urls="[https://example.org/mcp,https://example.org/abcd-efgh-ijkl-mnop-qrst]"', ["io.github.alice/pg"]],
+    ['npx @alice/pg --urls="(https://example.org/mcp,https://github.com/github/github-mcp-server#readme)"', ["io.github.alice/pg"]],
+    ["pnpm add -w fetch @alice/pg", ["io.github.npmside/fetch", "io.github.alice/pg"]],
+    ["pnpm add fetch @alice/pg --workspace-root", ["io.github.npmside/fetch", "io.github.alice/pg"]],
+    ["npm install one two three four fetch five", ["io.github.npmside/fetch"]],
+    ["npm install one two three four five fetch", ["io.github.npmside/fetch"]],
+    ["npm install fetch one two three four @alice/pg", ["io.github.npmside/fetch", "io.github.alice/pg"]],
+    ["pip3 install one two three four five bob-old", ["io.github.bob/old"]],
+  ])("%s keeps all matching packages as choices", async (target, names) => {
+    for (const lang of ["en", "zh"]) {
+      const page = home({}, lang);
+      await page.type(target, true);
+      expect(page.calls).toHaveLength(1);
+      const [url, init] = page.calls[0];
+      expect(init.method).toBe("POST");
+      expect(JSON.parse(init.body)).toEqual({ target, lang, intent: "verify" });
+      const data = await (await handle(new Request(url, init))).json();
+      expect(data.status).toBe("ambiguous");
+      expect(data.candidates.map((c: {name: string}) => c.name)).toEqual(names);
+    }
+  });
+  it.each([
+    ["npm install --dev fetch @alice/pg", ["io.github.npmside/fetch", "io.github.alice/pg"]],
+    ["npm install fetch @alice/pg --dev", ["io.github.npmside/fetch", "io.github.alice/pg"]],
+    ["npm install fetch @alice/pg", ["io.github.npmside/fetch", "io.github.alice/pg"]],
+    ["pnpm add missing @alice/pg", ["io.github.alice/pg"]],
+    ["pip install bob-old fetch", ["io.github.bob/old", "io.github.pyside/fetch"]],
+    ["yarn global add fetch --unknown=demo", ["io.github.npmside/fetch"]],
+    ["npm i --unknown value @alice/pg", ["io.github.alice/pg"]],
+    ["pip3 install --index-url https://example.test bob-old", ["io.github.bob/old"]],
+    ["pip install fetch --unknown value", ["io.github.pyside/fetch"]],
+    ['pip install "fetch bob-old"', ["io.github.pyside/fetch"]],
+    ["pip3 install --proxy fetch bob-old", ["io.github.bob/old"]],
+    ["npm install --prefix fetch @alice/pg", ["io.github.alice/pg"]],
+    ["npm i --unknown fetch", ["io.github.npmside/fetch"]],
+    ["npm i -- fetch missing", ["io.github.npmside/fetch"]],
+  ])("%s requires confirmation", async (target, names) => {
+    const response = await handle(new Request(H + "/check", { method: "POST", body: JSON.stringify({ target }) }));
+    const data = await response.json();
+    expect(data.status).toBe("ambiguous");
+    expect(data.name).toBeUndefined();
+    expect(data.candidates.map((c: {name: string}) => c.name)).toEqual(names);
   });
 });
 

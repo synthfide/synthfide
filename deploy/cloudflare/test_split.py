@@ -165,6 +165,66 @@ class Static(unittest.TestCase):
             self.assertIn(p, fs)
         self.assertTrue(fs["mcp/mcp.js"].startswith(b"window.SF_RULES="))
 
+    def home_during_deploy(self, static_first):
+        from pathlib import Path
+        import subprocess
+        import static
+        host = "example.com"
+        files = static.files()
+        payload = dict(host=host, patterns=sorted(static.patterns([host])), staticFirst=static_first,
+                       pages={static.url(p): files[p].decode() for p in ("index.html", "zh/index.html")},
+                       directory=files["mcp/mcp.js"].decode(), search=files["assets/search.js"].decode())
+        run = subprocess.run(["node", str(Path(__file__).with_name("home_deploy.mjs"))],
+                             input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8")
+        self.assertEqual(run.returncode, 0, run.stderr)
+        results = json.loads(run.stdout)
+        self.assertEqual([r["path"] for r in results], ["", "zh/"])
+        return results
+
+    def test_new_home_with_old_site_search(self):
+        for result in self.home_during_deploy(True):
+            self.assertTrue(result["enabled"], result)
+            self.assertEqual(result["targets"], ["npx demo"], result)
+            self.assertEqual(result["scripts"], [], result)
+
+    def test_new_home_with_old_site_menu_and_feedback(self):
+        for result in self.home_during_deploy(True):
+            self.assertEqual(result["menu"], ["true", "false"], result)
+            self.assertEqual(result["feedback"], 1, result)
+
+    def test_old_home_with_new_site_search_and_menu(self):
+        for result in self.home_during_deploy(False):
+            self.assertEqual(result["scripts"], [["https://example.com/mcp/mcp.js?v=274109c7c7", "site"]])
+            self.assertTrue(result["enabled"], result)
+            self.assertEqual(result["targets"], ["npx demo"], result)
+            self.assertEqual(result["menu"], ["true", "false"], result)
+            self.assertEqual(result["feedback"], 1, result)
+
+    def test_switching_static_workers_keeps_search_available_after_each_route(self):
+        import routes
+        import static
+        host = "example.com"
+        old = {host + suffix: {"pattern": host + suffix, "id": suffix, "script": "synthfide-static-old"}
+               for suffix in ("/", "/zh/", "/mcp/mcp.js")}
+        moved = set()
+        homes = {host + "/" + r["path"]: r for r in self.home_during_deploy(True)}
+
+        def update(method, path, payload):
+            self.assertEqual(method, "PUT")
+            moved.add(payload["pattern"])
+            if payload["pattern"] in homes:
+                result = homes[payload["pattern"]]
+                self.assertEqual(result["scripts"], [])
+                self.assertEqual(result["targets"], ["npx demo"])
+                self.assertEqual(result["menu"], ["true", "false"])
+
+        with mock.patch.object(routes, "zone_id", return_value="z"), \
+                mock.patch.object(routes, "routes", return_value=list(old.values())), \
+                mock.patch.object(routes, "call", side_effect=update), \
+                mock.patch.object(static, "patterns", return_value=set(old)):
+            static.routes([host])
+        self.assertEqual(moved, set(old))
+
     def test_every_route_is_exact_so_it_wins_over_the_big_workers(self):
         import static
         pats = static.patterns(["synthfide.com"])

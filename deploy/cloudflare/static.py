@@ -31,13 +31,13 @@ DIRS = ("assets",)
 
 
 def mcp_js():
-    """mcp.js as mcp-score/build.py writes it: the check labels, then mcp-score/static/mcp.js."""
+    """Use the full site builder so either publisher can serve the same pages."""
     d = os.path.join(REPO, "mcp-score")
     sys.path.insert(0, d)
     spec = importlib.util.spec_from_file_location("mcp_build", os.path.join(d, "build.py"))
     b = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(b)
-    return (b.js_labels() + open(os.path.join(d, "static", "mcp.js"), encoding="utf-8").read()).encode()
+    return b.mcp_js().encode("utf-8")
 
 
 def files(repo=REPO):

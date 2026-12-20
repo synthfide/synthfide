@@ -541,6 +541,109 @@ class Order(unittest.TestCase):
 
 
 class SiteCopy(unittest.TestCase):
+    def test_replay_tree_builds_the_shared_search(self):
+        import replay
+        import subprocess
+        from unittest.mock import patch
+        # Import in a fresh process so modules from the checkout cannot satisfy a missing file.
+        with patch.object(os, "symlink"):
+            tree = replay.tree()
+        self.addCleanup(shutil.rmtree, tree)
+        run = subprocess.run([sys.executable, "-c",
+                              "import agent_build as b; print(b.index_page([], '../', 0))"],
+                             cwd=os.path.join(tree, "agents"), capture_output=True, text=True, encoding="utf-8",
+                             env=dict(os.environ, PYTHONUTF8="1"))
+        self.assertEqual(run.returncode, 0, run.stderr)
+        self.assertIn('<script data-part="search">', run.stdout)
+        self.assertIn("function classify(", run.stdout)
+
+    def test_oversize_blocks_site_before_cache_build_and_upload(self):
+        import yaml
+        import subprocess
+        from pathlib import Path
+        from unittest.mock import patch
+        root = Path(HERE).parents[1]
+        jobs = yaml.safe_load((root / ".github/workflows/mcp-score.yml").read_text(encoding="utf-8"))["jobs"]
+        agent = jobs["agents"]
+        build = next(s for s in agent["steps"] if s.get("id") == "agent_build")
+        steps = jobs["scan"]["steps"]
+        with tempfile.TemporaryDirectory() as d:
+            output = Path(d, "outputs")
+            cache = Path(d, "agents/api/suggest.json")
+            cache.parent.mkdir(parents=True)
+            for name in ("查" * 200000, random.Random(42).randbytes(180000).hex()):
+                output.write_text("")
+                with patch.dict(os.environ, SUGGEST_OUTPUT=str(output)):
+                    with self.assertRaisesRegex(SystemExit, "too large"):
+                        B.suggestions([["example.org", name]])
+                self.assertEqual(output.read_text().strip(), "oversize=true")
+                cache.write_text(json.dumps({"agents": [["example.org", name]]}, ensure_ascii=False), encoding="utf-8")
+                run = subprocess.run([sys.executable, str(root / "agents/site_check.py"), "size", d], capture_output=True)
+                self.assertNotEqual(run.returncode, 0)
+                self.assertIn(b"suggest.json too large", run.stderr)
+            with patch.dict(os.environ, SUGGEST_OUTPUT=str(output)):
+                output.write_text("")
+                B.suggestions([["example.org", "Demo"]])
+                self.assertEqual(output.read_text(), "")
+        self.assertIn('export SUGGEST_OUTPUT="$GITHUB_OUTPUT"', build["run"])
+        self.assertEqual(agent["outputs"]["oversize"], "${{ steps.agent_build.outputs.oversize }}")
+        self.assertIn("agents", jobs["scan"]["needs"])
+        self.assertEqual(steps[0]["if"], "needs.agents.outputs.oversize == 'true'")
+        self.assertEqual(steps[0]["run"], "exit 1")
+        self.assertFalse(steps[0].get("continue-on-error"))
+        size = next(i for i, step in enumerate(steps) if step.get("run") == "python agents/site_check.py size _agents")
+        self.assertFalse(steps[size].get("continue-on-error"))
+        self.assertEqual(steps[size - 1]["with"]["path"], "_agents")
+        self.assertLess(size, next(i for i, step in enumerate(steps) if step.get("name") == "Build site"))
+        upload = next(step for step in steps if "upload-pages-artifact" in step.get("uses", ""))
+        self.assertNotRegex(upload.get("if", ""), r"always\(|!cancelled\(|failure\(")
+
+    def test_suggestions_have_only_full_ids_and_names_and_both_byte_limits(self):
+        row = ["a.example/team/One", "小助手", "company", 100]
+        self.assertEqual(json.loads(B.suggestions([row])), {"agents": [row[:2]]})
+        with self.assertRaisesRegex(SystemExit, "too large"):
+            B.suggestions([["a.example", "查" * 200000]])
+        noisy = random.Random(42).randbytes(180000).hex()
+        with self.assertRaisesRegex(SystemExit, "too large"):
+            B.suggestions([["a.example", noisy]])
+
+    def test_directory_search_and_who_anchor(self):
+        page = B.index_page([], "../", 0)
+        for text in ("Check an agent", "调查智能体", "Filter this list", "在名单里筛选", 'id="who"', 'id="how"',
+                     'addEventListener("hashchange",openWho);openWho()', "w.open=true"):
+            self.assertIn(text, page)
+
+    def test_one_shared_search_on_both_homes_directories_and_404(self):
+        import build
+        from pathlib import Path
+        root = Path(B.HERE).parent
+        pages = [(root / f).read_text(encoding="utf-8") for f in ("index.html", "zh/index.html", "404.html")]
+        pages += [build.index_page([], "../", 0), B.index_page([], "../", 0)]
+        self.assertIn('<h1>' + B.T("Check an agent", "调查智能体") + '</h1>', pages[-1])
+        forms, scripts = [], set()
+        search = (root / "assets/search.js").read_text(encoding="utf-8")
+        for i, page in enumerate(pages):
+            self.assertEqual(page.count('role="search"'), 1)
+            self.assertEqual(page.count('id="hq"'), 1)
+            self.assertNotRegex(page, r'id="(?:aq|nq|q|results|asug)"')
+            form = re.search(r'<form class="hsearch".*?</form>', page, re.S)[0]
+            forms.append(form)
+            for token in ('type="submit"', 'id="hsug"', 'id="hv"', 'id="examples"', 'data-n="npx @playwright/mcp"',
+                          'data-en="Enter a name, URL, install command or lookup code"', 'data-zh="输入名称、网址、安装命令或查询码"'):
+                self.assertIn(token, form)
+            self.assertEqual(form.count("agents/a/"), 2)
+            urls = re.findall(r'<script (?:defer )?src="[^"]*(mcp/mcp[.]js[?]v=[0-9a-f]{10})"', page)
+            self.assertEqual(len(urls), 0 if i < 2 else 1)
+            self.assertNotIn("assets/search.js", page)
+            scripts.update(urls)
+            self.assertEqual(page.count(search), 1)
+        self.assertEqual(len(scripts), 1)
+        self.assertEqual(forms[-1], forms[-2])
+        for page in (build.privacy_page(), build.use_page("../../"), B.verify_page("../../")):
+            self.assertNotIn('role="search"', page)
+            self.assertNotIn("assets/search.js", page)
+            self.assertNotIn(search, page)
+
     def test_only_a_complete_build_reaches_the_site(self):
         import site_check
         d = tempfile.mkdtemp()
@@ -567,12 +670,26 @@ class SiteCopy(unittest.TestCase):
             self.assertNotEqual(site_check.check(os.path.join(d, "out")), [])
             open(p, "wb").write(raw)
             self.assertEqual(site_check.check(os.path.join(d, "out")), [])
+            with open(os.path.join(d, "out", "agents/api/suggest.json"), encoding="utf-8") as f:
+                rows = json.load(f)["agents"]
+            self.assertEqual({a[0] for a in rows}, {"agent.example.com", "o.example.org"})
+            self.assertTrue(all(len(a) == 2 for a in rows))
+            p = os.path.join(d, "out", "agents/api/suggest.json")
+            raw = open(p, "rb").read()
+            os.remove(p)
+            self.assertNotEqual(site_check.check(os.path.join(d, "out")), [], "suggest.json")
+            open(p, "wb").write(raw)
+            from pathlib import Path
+            for path in Path(d, "out", "agents", "a").rglob("index.html"):
+                html = path.read_text(encoding="utf-8")
+                self.assertIn(B.MB.nav_links("../" * (len(path.relative_to(Path(d, "out")).parts) - 1), B.T), html)
+                self.assertNotIn('role="search"', html)
         finally:
             shutil.rmtree(d)
         wf = open(os.path.join(HERE, "..", "..", ".github", "workflows", "mcp-score.yml"), encoding="utf-8").read()
         self.assertIn("python agents/site_check.py _agents; then cp -r _agents/agents _site/", wf)
         src = open(os.path.join(HERE, "..", "site_check.py"), encoding="utf-8").read()
-        self.assertEqual(re.findall(r"^import (.*)$", src, re.M), ["json, os, re, sys, urllib.error, urllib.request"])  # runs without the agents job's packages
+        self.assertEqual(re.findall(r"^import (.*)$", src, re.M), ["gzip, json, os, re, sys, urllib.error, urllib.request"])  # runs without the agents job's packages
 
 
 def files(d):
@@ -1094,9 +1211,13 @@ class OneTopBar(unittest.TestCase):
     def test_agent_pages_have_the_site_bar(self):
         from tools_nav import NAV
         want = [(u, f"{en}|{zh}") for u, en, zh in NAV]
-        for html in (B.verify_page("../../"), B.index_page([], "../", 0)):
+        for html in (B.verify_page("../../"), B.index_page([], "../", 0), B.delegation_page("../../"),
+                     B.ext_page("../../../../")):
             i = html.index('<nav id="mainnav"')
             nav = html[i:html.index("</nav>", i)]
             got = [(re.sub(r"^(\.\./)+", "", h), re.sub(r"\|+", "|", re.sub(r"<[^>]+>", "|", t)).strip("|"))
                    for h, t in re.findall(r'<a href="([^"]+)"[^>]*>(.*?)</a>', nav)]
             self.assertEqual(got, want)
+            footer = html.split("<footer")[1].split("</footer>")[0]
+            for path in ("mcp/report/", "mcp/early/"):
+                self.assertIn(path, footer)

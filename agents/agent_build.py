@@ -2,7 +2,7 @@
 
   python agent_build.py agents.json OUT_DIR [--history DIR] [--psl FILE]
 
-Writes OUT_DIR/agents/{index.html, verify/index.html, a/<id>/index.html, api/<id>.json, api/index.json}.
+Writes OUT_DIR/agents/{index.html, verify/index.html, a/<id>/index.html, api/<id>.json, api/index.json, api/suggest.json}.
 Run after mcp-score/build.py (it reuses /assets and /mcp/mcp.css, /mcp/mcp.js).
 """
 import json, os, re, sys
@@ -12,6 +12,7 @@ from html import escape
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "mcp-score"))
 import claims as C  # noqa: E402
+from site_search import search_box, top_agent
 import build as MB  # noqa: E402  the site's page frame
 import agent_card as A  # noqa: E402
 import agent_score as S  # noqa: E402
@@ -363,27 +364,24 @@ def rules_table():
 
 
 def index_page(profiles, root, n_hosts):
+    agent = top_agent((p["id"], p["name"], p["transparency"]["score"]) for p in profiles)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     rows = "".join(
         f'<tr data-q="{escape((p["id"] + " " + (p.get("url") or "") + " " + (p["name"] or "") + " " + (p["provider"] or "")).lower())}" data-url="{escape(p.get("url") or "")}"><td><a href="{root}agents/a/{escape(p["id"])}/">{escape(p["name"] or p["id"])}</a><br><code>{escape(p["id"])}</code></td>'
         f'<td>{p["transparency"]["score"] if p["transparency"]["score"] is not None else T("pending", "待定")}</td><td>{W(p["identity"]["domain_claim"])}</td><td>{W(p["identity"]["card_signature"])}</td><td>{escape(p["continuity"]["first_seen"]) if p["continuity"]["first_seen"] else T("not yet", "暂无")}</td></tr>'
         for p in profiles)
-    top = [p for p in profiles if p["name"]][:6]  # highest scores first: the list is sorted before this page is built
-    ex = [p["name"] for p in top[:2]]
-    ph_en = ("e.g. " + ", ".join(ex)) if ex else "Name or website"
-    ph_zh = ("例如 " + "、".join(ex)) if ex else "名称或网站"
-    chips = "".join(f'<a href="{root}agents/a/{escape(p["id"])}/">{escape(p["name"])}</a>' for p in top)
     body = f'''
-<section class="mhero"><div class="tag">{T(f"{len(profiles):,} public A2A agents · {n_hosts:,} sites checked · updated {now}", f"公开 A2A 智能体 {len(profiles):,} 个 · 已检查站点 {n_hosts:,} 个 · 更新于 {now}")}</div>
-<h1>{T("Check an agent: <em>who it is, who sent it</em>", "调查智能体：<em>它是谁，谁派它来的</em>")}</h1>
-<p class="sub">{T("Before your agent works with another AI agent, see who runs it, whether it really belongs to its website, what changed lately, and which websites publicly say they sent it.", "在你的智能体和别的 AI 智能体打交道之前，先看清：谁在运营它、它是否真属于它的网站、最近有没有变化，以及哪些网站公开说派了它。")}</p>
-<form class="search asearch" role="search" onsubmit="return false"><label class="qlabel" for="aq">{T("Type its name, website or card address", "输入它的名称、网站或名片地址")}</label><input id="aq" type="search" autocomplete="off" placeholder="{escape(ph_en)}" data-ph-en="{escape(ph_en)}" data-ph-zh="{escape(ph_zh)}" aria-label="Look up an agent"><ul class="asug" id="asug" hidden></ul></form>
-{f'<p class="qtry">{T("Top rated:", "分数最高：")} {chips}</p>' if chips else ''}
+<section class="mhero"><div class="tag">{T(f"{len(profiles):,} public agents · {n_hosts:,} sites checked · updated {now}", f"公开智能体 {len(profiles):,} 个 · 已检查站点 {n_hosts:,} 个 · 更新于 {now}")}</div>
+<h1>{T("Check an agent", "调查智能体")}</h1>
+<p class="sub">{T("See who runs an agent, which websites say it acts for them, and what changed recently.", "查看谁在运营这个智能体、哪些网站说派了它，以及最近有哪些变化。")}</p>
+{search_box(root, T, agent)}
 <details class="fold" id="who"><summary>{T("Not on the list? Check who sent it by its card address", "名单里没有？用名片地址查谁派它来的")}</summary>{deleg_form()}<p class="muted">{T("Being listed only means the website publicly names the agent. It does not prove a request really came from it, or that a particular deal is approved.", "被列出只表示那个网站公开点名了这个智能体，不能证明某个请求确实来自它，也不能证明某笔交易已获批准。")}</p></details>
 <p class="muted">{T("Run an agent yourself? ", "你自己运营智能体？")}<a href="{root}agents/verify/">{T("Show that it is yours, and list the agents you send ›", "证明它是你的，并列出你派出的智能体 ›")}</a></p></section>
 <section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Send this to your agent", "发给你的智能体")}</h2><p class="lead">{T("Paste it into your agent's chat. It will check other agents before it connects or shares data.", "粘贴到智能体的对话框，它会在连接或提供数据前先查一查对方。")}</p></div>
 <div class="prompt"><div class="bar"><b>{T("Text to send", "要发的话")}</b><button class="copy" type="button" data-copy-lang="agent-prompt">{T("Copy", "复制")}</button></div><blockquote id="agent-prompt-en" lang="en">{escape(AGENT_PROMPT_EN)}</blockquote><blockquote id="agent-prompt-zh-CN" lang="zh-CN">{escape(AGENT_PROMPT_ZH)}</blockquote></div></section>
-<section><h2>{T("Agents", "智能体")}</h2><table class="rules" id="alist"><thead><tr><th>{T("Agent", "智能体")}</th><th>{T("Transparency", "透明度")}</th><th>{T("Belongs to its website", "属于它的网站")}</th><th>{T("Signed card", "身份签名")}</th><th>{T("First seen", "首次观察")}</th></tr></thead><tbody>{rows}</tbody></table><div class="pager" id="apager" aria-live="polite"></div></section>
+<section><h2>{T("Agents", "智能体")}</h2>
+<input class="list-filter" type="search" id="agent-filter" aria-controls="alist" autocomplete="off" aria-label="Filter this list" placeholder="Filter this list" data-en="Filter this list" data-zh="在名单里筛选">
+<table class="rules" id="alist"><thead><tr><th>{T("Agent", "智能体")}</th><th>{T("Transparency", "透明度")}</th><th>{T("Belongs to its website", "属于它的网站")}</th><th>{T("Signed card", "身份签名")}</th><th>{T("First seen", "首次观察")}</th></tr></thead><tbody>{rows}</tbody></table><div class="pager" id="apager" aria-live="polite"></div></section>
 <section id="how"><h2>{T("How it works", "规则说明")}</h2>
 <table class="rules"><thead><tr><th>{T("Check", "检查项")}</th><th>{T("Points", "分值")}</th></tr></thead><tbody>{rules_table()}</tbody></table>
 <ul class="fine">
@@ -394,27 +392,33 @@ def index_page(profiles, root, n_hosts):
 <li>{T("Where we look: hosts of the official MCP Registry entries and agents/seeds.txt (add yours by pull request). We read public metadata only: no A2A calls and no tasks.", "收录范围：官方 MCP Registry 条目涉及的站点，以及 agents/seeds.txt（可提 PR 加入）。只读取公开元数据，不调用 A2A 接口、不下任务。")}</li>
 <li>{T("Linking a card to its domain is one of the checks (8 points) and is free. Paying for any Synthfide service never adds points or changes the order.", "卡片与域名关联是检查项之一（8 分），免费完成。购买任何 Synthfide 服务都不会加分或改变排序。")}</li>
 </ul></section>
-<script>(function(){{var q=document.getElementById("aq"),sug=document.getElementById("asug"),rows=[].slice.call(document.querySelectorAll("#alist tbody tr")),pg=document.getElementById("apager"),N=50,page=0,hits=rows;
+<script>(function(){{var q=document.getElementById("agent-filter"),rows=[].slice.call(document.querySelectorAll("#alist tbody tr")),pg=document.getElementById("apager"),N=50,page=0,hits=rows;
 function T(en,zh){{return '<span lang="en">'+en+'</span><span lang="zh-CN">'+zh+'</span>'}}
 function show(){{var pages=Math.max(1,Math.ceil(hits.length/N));page=Math.min(page,pages-1);rows.forEach(function(r){{r.hidden=true}});hits.slice(page*N,page*N+N).forEach(function(r){{r.hidden=false}});
   var n=hits.length.toLocaleString("en-US"),from=hits.length?page*N+1:0,to=Math.min(hits.length,page*N+N);
   pg.innerHTML='<span>'+T(from+"–"+to+" of "+n,"第 "+from+"–"+to+" 个，共 "+n+" 个")+'</span><span class="pbtn"><button type="button" data-p="-1"'+(page?'':' disabled')+'>'+T("Previous","上一页")+'</button><button type="button" data-p="1"'+(page<pages-1?'':' disabled')+'>'+T("Next","下一页")+'</button></span>'}}
 pg.addEventListener("click",function(e){{var b=e.target.closest("[data-p]");if(!b||b.disabled)return;var d=b.getAttribute("data-p");page+=+d;show();document.getElementById("alist").scrollIntoView({{block:"start"}});var nb=pg.querySelector('[data-p="'+d+'"]');if(nb&&nb.disabled)nb=pg.querySelector("[data-p]:not([disabled])");if(nb)nb.focus({{preventScroll:true}})}});
 document.getElementById("alist").classList.add("paged");
-// the box's hint follows the language switch
-function ph(){{var zh=document.documentElement.getAttribute("data-lang")==="zh-CN";q.placeholder=q.getAttribute(zh?"data-ph-zh":"data-ph-en");q.setAttribute("aria-label",zh?"查一个智能体":"Look up an agent")}}
-new MutationObserver(ph).observe(document.documentElement,{{attributes:true,attributeFilter:["data-lang"]}});ph();
-// typing shows up to 6 matches right under the box; the list below filters too
+function ph(){{
+  q.placeholder=q.dataset[document.documentElement.lang==="zh-CN"?"zh":"en"];
+  q.setAttribute("aria-label",q.placeholder)
+}}
+new MutationObserver(ph).observe(document.documentElement,{{attributes:true,attributeFilter:["lang"]}});ph();
 // a whole card address finds that card only (host in any case, path exact); names and websites match loosely
 function nu(u){{var m=/^https?:\\/\\/([^\\/?#]+)([^?#]*)/i.exec(u||"");return m?"https://"+m[1].toLowerCase().replace(/:443$/,"")+(m[2]||"/"):""}}
 q.addEventListener("input",function(){{var raw=q.value.trim(),rest=(/^(?:[a-z][a-z0-9+.-]*:)?\\/\\/[^\\/?#]*([\\s\\S]*)$/i.exec(raw)||[])[1],card=(rest!==undefined&&rest!==""&&rest!=="/")||/\\.well-known|\\.json(?:$|[?#])/i.test(raw)?(/^https:\\/\\/[^\\/?#@]+\\/[^?#]*$/i.test(raw)?nu(raw):"-"):"";var v=q.value.trim().toLowerCase().replace(/^https?:\\/\\//,"").replace(/^www\\./,"").replace(/:443(?=\\/|$)/,"").replace(/\\/\\.well-known\\/agent(-card)?\\.json$/,"").replace(/\\.json$/,"").replace(/\\/+$/,"");hits=card?rows.filter(function(r){{return nu(r.getAttribute("data-url"))===card}}):v?rows.filter(function(r){{return r.getAttribute("data-q").indexOf(v)>=0}}):rows;page=0;show();
-  if(!v){{sug.hidden=true;sug.innerHTML="";return}}
-  sug.innerHTML=hits.length?hits.slice(0,6).map(function(r){{var a=r.querySelector("a"),c=r.querySelector("code");return '<li><a href="'+a.getAttribute("href")+'"><b>'+a.innerHTML+'</b><code>'+c.innerHTML+'</code></a></li>'}}).join(""):'<li class="none">'+T("Not on the list yet.","名单里还没有它。")+' <a href="#who">'+T("Check who sent it by its card address ›","用名片地址查谁派它来的 ›")+'</a></li>';sug.hidden=false}});
-document.addEventListener("click",function(e){{if(!e.target.closest(".asearch"))sug.hidden=true}});show();
-var w=document.getElementById("who");if(location.hash==="#who"&&w)w.open=true;
-// "not on the list": open the card-address check, with a pasted card address already filled in
-sug.addEventListener("click",function(e){{var a=e.target.closest('a[href="#who"]');if(!a||!w)return;w.open=true;sug.hidden=true;var v=q.value.trim(),f=w.querySelector('[name=agent]');if(f&&/^https:\\/\\//i.test(v))f.value=v}})}})();</script>'''
-    return page("Check an agent · Synthfide", "Who an AI agent is and who sent it: identity, changes and the websites that publicly list it, before your agent works with it.", body, root, SITE + "/agents/")
+}});
+show();
+var w=document.getElementById("who");
+function openWho(){{
+  if(location.hash!=="#who"||!w)return;
+  w.open=true;
+  var card=new URLSearchParams(location.search).get("card");
+  if(card&&/^https:\\/\\/[^\\s@?#]+\\/[^?#]*\\.json$/i.test(card))w.querySelector('[name=agent]').value=card;
+}}
+window.addEventListener("hashchange",openWho);openWho();
+}})();</script>'''
+    return page("Check an agent · 调查智能体 · Synthfide", "Who an AI agent is and who sent it: identity, changes and the websites that publicly list it, before your agent works with it.", body, root, SITE + "/agents/")
 
 
 def ext_page(root):
@@ -485,7 +489,7 @@ def delegation_page(root):
     to = root + "agents/#who"
     body = f'''<section class="mhero"><h1>{T("This check moved", "这个查询搬家了")}</h1>
 <p class="sub">{T("Who sent an agent is now part of Check an agent.", "“谁派它来的”现在是“调查智能体”的一部分。")} <a href="{to}">{T("Go there ›", "去那里 ›")}</a></p></section>'''
-    return page("Check an agent · Synthfide", "Who sent an agent is now part of Check an agent.", body, root, SITE + "/agents/",
+    return page("Check an agent · 调查智能体 · Synthfide", "Who sent an agent is now part of Check an agent.", body, root, SITE + "/agents/",
                 head=f'<meta http-equiv="refresh" content="0; url={to}">')
 
 
@@ -538,6 +542,13 @@ def shadowed(i, ids):
     so the build never fails on the pair."""
     files = {f for j in ids if j != i for f in outputs(j)}
     return any("/".join(f.split("/")[:k]) in files for f in outputs(i) for k in range(2, f.count("/") + 1))
+
+
+def suggestions(rows):
+    """Use the same order and complete profile IDs as the published directory."""
+    data = json.dumps({"agents": [[row[0], row[1]] for row in rows]}, ensure_ascii=False, separators=(",", ":"))
+    site_check.check_suggestion_size(data.encode("utf-8"))
+    return data
 
 
 def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, outcomes_dir=None, delegations_dir=None):
@@ -619,6 +630,7 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, out
            "fields": ["id", "name", "provider", "score", "domain_claim", "card_signature", "first_seen"],
            "agents": [[p["id"], p["name"], p["provider"], p["transparency"]["score"], p["identity"]["domain_claim"],
                        p["identity"]["card_signature"], p["continuity"]["first_seen"]] for p in profiles]}
+    write(os.path.join(base, "api", "suggest.json"), suggestions(idx["agents"]))
     write(os.path.join(base, "api", "index.json"), json.dumps(idx, ensure_ascii=False))
     ack = {i for i, r in latest.items() if isinstance(r, dict) and r.get("acknowledged")} | \
           {i for i, r in gone.items() if isinstance(r, dict) and r.get("acknowledged")} | {p["id"] for p in profiles if p["acknowledged"]} | \

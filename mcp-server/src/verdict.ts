@@ -43,12 +43,14 @@ export function verdict(k: Check, l: Lang): Verdict {
   const zh = l === "zh", r = k.report, reg = k.facts?.registry_status || (r as { registry_status?: unknown } | undefined)?.registry_status;
   const v = (level: Level, en: string, z: string): Verdict => ({ level, text: zh ? z : en });
   if (k.status === "ambiguous") {
+    if (k.targetLimit) return v("pick", `Please check up to ${k.targetLimit} packages at a time.`, `请一次最多查 ${k.targetLimit} 个包。`);
     const one = k.candidates.length === 1;
     if (k.partial) return one ? v("pick", "No exact match. It may be the one below: tap it to get the answer.", "没有完全对上的，可能是下面这个，点一下就出结论。")
       : v("pick", "No exact match. It may be one of these: pick one to get the answer.", "没有完全对上的，可能是下面几个之一，选一个就出结论。");
     return v("pick", "Several servers match. Pick one to get the answer.", "有几个都对得上，选一个就出结论。");
   }
   if (k.status === "not_found") {
+    if (k.npmAlias) return v("none", "Paste just the package name or a public link.", "请只粘贴包名或公开链接。");
     if (k.tooLong) return v("none", "That is too long. Paste just a name, a link or an install command.", "内容太长了，只贴名字、链接或安装命令就行。");
     if (k.limited) return v("none", "Can't look this up fully right now. Please try again in a minute.", "现在查不全，请过一分钟再试。");
     return v("none", "Nothing found this time. Try its full name or link, and take a closer look before installing.", "这次没查到它，可以换成完整名字或链接再试；装之前自己多看一眼。");
@@ -73,13 +75,13 @@ export function verdict(k: Check, l: Lang): Verdict {
   const done = complete(r), pend = Object.values(st).some((x) => x === "unknown" || x === "pending") || Number(r.pending) > 0;
   const named = missing.slice(0, 2).map((m) => (zh ? m[2] : m[1])), more = missing.length > 2, gaps = list(named, zh, more);
   const [pe, pz] = pend ? ["; a few items are still being checked", "，还有几项在核对"] : ["", ""]; // never "only" while something is unchecked
-  if (r.score >= 90) return missing.length
-    ? (pend ? v("go", `Good to install, but it lacks ${gaps}${pe}.`, `可以放心装，不过缺${gaps}${pz}。`) : v("go", `Good to install; it only lacks ${gaps}.`, `可以放心装，只是缺${gaps}。`))
-    : done ? v("go", "Good to install: its public record is complete.", "可以放心装，公开信息都齐了。")
-    : v("go", `Good to install${pe}.`, `可以放心装${pz}。`);
-  if (r.score >= 60) return missing.length
-    ? v("ok", `OK to install, but it lacks ${gaps}${pe}.`, `可以装，不过缺${gaps}${pz}。`)
-    : v("ok", `OK to install${pe}.`, `可以装${pz}。`);
+  if (r.score >= 60) {
+    const level = r.score >= 90 ? "go" : "ok";
+    if (missing.length) return v(level, `Public information is missing ${gaps}${pe}.`, `公开信息缺少${gaps}${pz}。`);
+    if (level === "go" && done) return v(level, "Its public information is complete. All applicable transparency checks passed.", "公开信息完整，适用的透明度检查都已通过。");
+    return pend ? v(level, "Some checks are still in progress.", "还有几项在核对。")
+      : v(level, "Public information is available. See the checks for details.", "已查到公开信息，详情见各项检查。");
+  }
   return v("look", missing.length ? `Take a closer look before installing: little about it is public; it lacks ${gaps}${pe}.` : `Take a closer look before installing: little about it is public${pe}.`,
     missing.length ? `装之前多看一眼：公开信息偏少，缺${gaps}${pz}。` : `装之前多看一眼：公开信息偏少${pz}。`);
 }
