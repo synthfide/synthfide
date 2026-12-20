@@ -53,6 +53,7 @@ concurrency:
 
 env:
   QUICK: ${{ github.event_name == 'push' || inputs.quick == true }}
+  LEDGER_REPOSITORY: ${{ vars.LEDGER_REPOSITORY }}
 
 jobs:
   # A scheduled run goes ahead only if no full run has completed for today (UTC date the run started) yet: the
@@ -86,6 +87,7 @@ jobs:
   agents:
     needs: due
     outputs:
+      complete: ${{ steps.agent_day.outcome == 'success' && steps.outcomes_pushed.outputs.pushed == 'true' && steps.delegations_pushed.outcome == 'success' }}
       oversize: ${{ steps.agent_build.outputs.oversize }}
     if: ${{ needs.due.outputs.run == 'true' }}
     runs-on: ubuntu-latest
@@ -93,6 +95,7 @@ jobs:
     timeout-minutes: 90
     env:
       DRY: ${{ github.event_name == 'workflow_dispatch' && !inputs.deploy }}
+      SCAN_DAY: ${{ needs.due.outputs.day }}
     steps:
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
@@ -103,6 +106,15 @@ jobs:
           pip install -q -r agents/requirements.txt
           (cd mcp-server && npm ci --ignore-scripts --no-audit --no-fund)  # the TypeScript parser the gate-3 tests read with
           python -m unittest discover -s agents/tests
+      - name: Read usage history / 读取使用记录
+        if: env.QUICK != 'true' && env.DRY != 'true'
+        continue-on-error: true
+        env:
+          LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
+        run: |
+          git fetch -q origin mcp-data
+          git worktree add -q --detach _ledger_o FETCH_HEAD
+          python mcp-score/retention.py view _ledger_o "$RUNNER_TEMP/usage" outcomes/history
       - name: Summarize usage reports
         # First, so agent profiles and server pages show the same day. Reports agents sent after using a server or
         # agent (D1) become the day's public summaries, hash-chained like the histories, in a copy of the ledger.
@@ -117,10 +129,8 @@ jobs:
         run: |
           set -eo pipefail
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then echo "no Cloudflare secrets: usage reports not read"; exit 0; fi
-          git fetch -q origin mcp-data
-          git worktree add -q --detach _ledger_o FETCH_HEAD
-          if [ -d _ledger_o/outcomes/history ]; then cp -a _ledger_o/outcomes/history _o_work; else mkdir -p _o_work; fi
-          python mcp-score/outcomes.py _o_work >> "$GITHUB_STEP_SUMMARY"
+          cp -a "$RUNNER_TEMP/usage/outcomes/history" _o_work
+          python mcp-score/outcomes.py _o_work "$SCAN_DAY" _ledger_o/outcomes/waiting.json >> "$GITHUB_STEP_SUMMARY"
           python mcp-score/outcomes.py verify _o_work
           echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: Sign the day's usage-report chain (public Sigstore transparency log), before it is published
@@ -132,12 +142,15 @@ jobs:
           subject-path: _o_work/manifest.jsonl
       - name: Publish the signed day to mcp-data
         id: outcomes_pushed
+        env:
+          LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
         if: steps.outcomes.outputs.ready == 'true' && steps.outcomes_signed.outcome == 'success'
         continue-on-error: true
         run: |
           set -eo pipefail
-          mkdir -p _ledger_o/outcomes && rm -rf _ledger_o/outcomes/history && cp -a _o_work _ledger_o/outcomes/history
+          python mcp-score/retention.py project _ledger_o/outcomes/history _o_work "$SCAN_DAY"
           cd _ledger_o
+          git rm -q --ignore-unmatch outcomes/waiting.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add outcomes
@@ -151,7 +164,19 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: python mcp-score/outcomes.py prune
+        run: python mcp-score/outcomes.py prune "$SCAN_DAY"
+      - name: Keep incomplete usage dates / 保留待补使用日期
+        if: env.QUICK != 'true' && env.DRY != 'true' && steps.outcomes_pushed.outputs.pushed != 'true'
+        run: |
+          git fetch -q origin mcp-data
+          git worktree add -q --detach _usage_pending FETCH_HEAD
+          python agents/agent_pending.py defer _usage_pending/outcomes/waiting.json "$SCAN_DAY"
+          cd _usage_pending
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add outcomes/waiting.json
+          git diff --cached --quiet || git commit -qm "Pending usage dates"
+          bash ../mcp-score/push_ledger.sh
       - name: Clear the private usage page's network records older than 9 days (one day behind the endpoint's hourly clean-up)
         if: env.QUICK != 'true' && env.DRY != 'true'
         continue-on-error: true
@@ -159,6 +184,15 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: python mcp-score/outcomes.py usage-prune
+      - name: Read delegation history / 读取授权记录
+        if: env.QUICK != 'true' && env.DRY != 'true'
+        continue-on-error: true
+        env:
+          LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
+        run: |
+          git fetch -q origin mcp-data
+          git worktree add -q --detach _ledger_g FETCH_HEAD
+          python mcp-score/retention.py view _ledger_g "$RUNNER_TEMP/grants" delegations/history
       - name: Record delegation statements
         # The day's domains with a valid "delegates" list and the changes detected that day (D1), hash-chained in a
         # copy of the ledger; published to mcp-data only once it verifies and is signed, as the usage reports above.
@@ -171,10 +205,8 @@ jobs:
         run: |
           set -eo pipefail
           if [ -z "$CLOUDFLARE_API_TOKEN" ] || [ -z "$CLOUDFLARE_ACCOUNT_ID" ]; then echo "no Cloudflare secrets: delegation statements not read"; exit 0; fi
-          git fetch -q origin mcp-data
-          git worktree add -q --detach _ledger_g FETCH_HEAD
-          if [ -d _ledger_g/delegations/history ]; then cp -a _ledger_g/delegations/history _g_work; else mkdir -p _g_work; fi
-          python mcp-score/delegations.py _g_work >> "$GITHUB_STEP_SUMMARY"
+          cp -a "$RUNNER_TEMP/grants/delegations/history" _g_work
+          python mcp-score/delegations.py _g_work "$SCAN_DAY" >> "$GITHUB_STEP_SUMMARY"
           python mcp-score/delegations.py verify _g_work
           echo "ready=true" >> "$GITHUB_OUTPUT"
       - name: Sign the day's delegation chain (public Sigstore transparency log), before it is published
@@ -186,11 +218,13 @@ jobs:
           subject-path: _g_work/manifest.jsonl
       - name: Publish the signed delegation day to mcp-data
         id: delegations_pushed
+        env:
+          LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
         if: steps.delegations.outputs.ready == 'true' && steps.delegations_signed.outcome == 'success'
         continue-on-error: true
         run: |
           set -eo pipefail
-          mkdir -p _ledger_g/delegations && rm -rf _ledger_g/delegations/history && cp -a _g_work _ledger_g/delegations/history
+          python mcp-score/retention.py project _ledger_g/delegations/history _g_work "$SCAN_DAY"
           cd _ledger_g
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
@@ -255,28 +289,67 @@ jobs:
         with:
           path: agents/data/agents.json.sealed
           key: agent-signals-sealed-${{ github.run_id }}
-      - name: Record agent identity history (kept on the mcp-data branch)
+      - name: Read agent history / 读取智能体记录
+        env:
+          LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
         run: |
           git ls-remote --exit-code --heads origin mcp-data >/dev/null || { echo "no mcp-data branch yet"; exit 1; }
           git fetch origin mcp-data:mcp-data && git worktree add ledger mcp-data
+          python mcp-score/retention.py view ledger "$RUNNER_TEMP/profiles" agents/history outcomes/history delegations/history
+      - name: Record agent identity history (kept on the mcp-data branch)
+        id: agent_day
+        continue-on-error: true
+        env:
+          LEDGER_PRIVATE_KEY: ${{ env.DRY != 'true' && secrets.LEDGER_PRIVATE_KEY || '' }}
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
           [ "$QUICK" != "true" ] || { echo "quick run: history read, not extended"; exit 0; }
           cards=$(python -c "import json;print(sum(1 for s in json.load(open('agents/data/agents.json')).values() if s.get('card')))")
           [ "$cards" -gt 0 ] || { echo "no agent cards in this scan: history not extended"; exit 1; }
-          python agents/agent_history.py ledger/agents/history agents/data/agents.json --psl /tmp/psl.dat
+          work="$RUNNER_TEMP/profiles/agents/history"
+          python agents/agent_pending.py replay ledger/agents/waiting.json "$SCAN_DAY" "$work" /tmp/psl.dat
+          python agents/agent_history.py "$work" agents/data/agents.json --date "$SCAN_DAY" --psl /tmp/psl.dat
+          python mcp-score/retention.py project ledger/agents/history "$work" "$SCAN_DAY"
           python agents/agent_history.py verify ledger/agents/history
           cd ledger
+          git rm -q --ignore-unmatch agents/waiting.json
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add agents
           git diff --cached --quiet || git commit -qm "Agent history $(date -u +%F)"
           [ "$DRY" = "true" ] || bash ../mcp-score/push_ledger.sh
+      - name: Keep the encrypted scan for replay / 保存待补的加密扫描
+        id: saved_scan
+        if: steps.agent_day.outcome == 'failure' && env.DRY != 'true' && steps.sealed.outputs.ok == 'true'
+        continue-on-error: true
+        uses: actions/upload-artifact@v4
+        with:
+          name: agent-pending-${{ github.run_attempt }}
+          path: agents/data/agents.json.sealed
+          if-no-files-found: error
+      - name: Record incomplete agent dates / 记录待补智能体日期
+        if: steps.agent_day.outcome == 'failure' && env.DRY != 'true'
+        run: |
+          git fetch -q origin mcp-data
+          git worktree add -q --detach _agent_pending FETCH_HEAD
+          sealed=agents/data/agents.json.sealed
+          if [ "${{ steps.saved_scan.outcome }}" != success ]; then sealed="$RUNNER_TEMP/unavailable"; fi
+          python agents/agent_pending.py defer _agent_pending/agents/waiting.json "$SCAN_DAY" "$sealed"
+          cd _agent_pending
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add agents/waiting.json
+          git diff --cached --quiet || git commit -qm "Pending agent dates"
+          bash ../mcp-score/push_ledger.sh
       - name: Build agent profiles
         id: agent_build
         run: |
           # no readings (a quick run with no cached readings that open): the site keeps the last good build
           [ -s agents/data/agents.json ] || { echo "no agent readings: profiles not rebuilt"; exit 0; }
           export SUGGEST_OUTPUT="$GITHUB_OUTPUT"
-          python agents/agent_build.py agents/data/agents.json _agents --history ledger/agents/history --psl /tmp/psl.dat --outcomes ledger/outcomes/history --delegations ledger/delegations/history
+          python mcp-score/retention.py for-build ledger "$RUNNER_TEMP/profiles" "$SCAN_DAY"
+          python agents/agent_build.py agents/data/agents.json _agents --history "$RUNNER_TEMP/profiles/agents/history" --psl /tmp/psl.dat --outcomes "$RUNNER_TEMP/profiles/outcomes/history" --delegations "$RUNNER_TEMP/profiles/delegations/history"
           echo "built=true" >> "$GITHUB_OUTPUT"
       - name: Save agent profiles for the site build
         if: steps.agent_build.outputs.built == 'true'
@@ -322,12 +395,15 @@ jobs:
     env:
       # A manual run with deploy unticked is a dry run: nothing is published or written to mcp-data.
       DRY: ${{ github.event_name == 'workflow_dispatch' && !inputs.deploy }}
+      SCAN_DAY: ${{ needs.due.outputs.day }}
     timeout-minutes: 330
     steps:
       - name: Stop if the new agent list exceeds its size limit
         if: needs.agents.outputs.oversize == 'true'
         run: exit 1
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -528,11 +604,18 @@ jobs:
             git diff --cached --quiet || git commit -qm "Copy of the live claim ledger"
             bash ../mcp-score/push_ledger.sh
           fi
+      - name: Read daily history / 读取每日记录
+        env:
+          LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
+        run: |
+          python mcp-score/retention.py view ledger "$RUNNER_TEMP/scores" history outcomes/history
+          echo "SCORE_AT=$(date -u +%FT%TZ)" >> "$GITHUB_ENV"
       - name: Record daily history (kept on the mcp-data branch)
         # A quick run must not write the day's record before the full daily run has scanned.
         if: env.QUICK != 'true'
         run: |
-          python mcp-score/history.py ledger/history mcp-score/data/registry.json mcp-score/data/signals.json --osv mcp-score/data/osv.json --tools mcp-score/data/tools-kept.json.gz
+          python mcp-score/history.py "$RUNNER_TEMP/scores/history" mcp-score/data/registry.json mcp-score/data/signals.json --date "$SCAN_DAY" --score-at "$SCORE_AT" --osv mcp-score/data/osv.json --tools mcp-score/data/tools-kept.json.gz
+          python mcp-score/retention.py project ledger/history "$RUNNER_TEMP/scores/history"
           python mcp-score/history.py verify ledger/history
           cd ledger
           git add history
@@ -595,7 +678,8 @@ jobs:
           # the restored _agents build is already copied into _site/agents above; a second copy only fills the site
           rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' --exclude /agents --exclude /_agents --exclude __pycache__ ./ _site/
           if [ -s _site/agents/api/index.json ]; then python site/build.py _site; fi
-          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims /tmp/claims-live.json --cards /tmp/cards --history ledger/history --outcomes ledger/outcomes/history --sources mcp-score/data/sources --osv mcp-score/data/osv.json --tools mcp-score/data/tools-kept.json.gz
+          python mcp-score/retention.py for-build ledger "$RUNNER_TEMP/scores" "$SCAN_DAY"
+          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --score-at "$SCORE_AT" --only-scanned --claims /tmp/claims-live.json --cards /tmp/cards --history "$RUNNER_TEMP/scores/history" --outcomes "$RUNNER_TEMP/scores/outcomes/history" --sources mcp-score/data/sources --osv mcp-score/data/osv.json --tools mcp-score/data/tools-kept.json.gz
           python mcp-score/daily_archive.py publish ledger _site
           # stop before publishing if the site lost more than half its pages of servers from other directories
           python mcp-score/sources.py check-pages _site https://synthfide.com/mcp/directories.json
@@ -641,10 +725,33 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/site-cloudflare.yml/dispatches" -f ref=main -f "inputs[run]=${{ github.run_id }}"
+      - name: Save and verify daily originals / 保存并核对每日原件
+        id: originals
+        if: env.QUICK != 'true' && env.DRY != 'true'
+        continue-on-error: true
+        env:
+          LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
+        run: python mcp-score/retention.py move ledger
+      - name: Record an incomplete backup / 提示私有保存未完成
+        if: steps.originals.outcome == 'failure'
+        run: echo "Private copy unconfirmed, public records retained / 私有副本未核实，公开记录已保留" >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish the verified window / 更新已核实的公开范围
+        if: steps.originals.outputs.verified == 'true'
+        run: |
+          cd ledger
+          git add -u
+          if [ -f agents/history/removed.json ]; then git add agents/history/removed.json; fi
+          for dir in history agents/history outcomes/history delegations/history; do
+            if [ -f "$dir/window.json" ]; then git add "$dir/window.json"; fi
+          done
+          if ! git diff --cached --quiet; then
+            git commit -qm "Keep three public days"
+            bash ../mcp-score/push_ledger.sh
+          fi
       - name: Mark today's full run as complete (scheduled runs later today are then cancelled)
         # Only after the ledger settled and the site was built and uploaded; otherwise a later scheduled run tries again.
         # If writing the marker fails, the run still counts as published; a later scheduled run only repeats the scan.
-        if: env.QUICK != 'true' && env.DRY != 'true' && steps.claims.outputs.settled == 'true' && steps.sync.outputs.synced == 'true'
+        if: env.QUICK != 'true' && env.DRY != 'true' && needs.agents.outputs.complete == 'true' && steps.claims.outputs.settled == 'true' && steps.sync.outputs.synced == 'true'
         continue-on-error: true
         run: |
           cd ledger

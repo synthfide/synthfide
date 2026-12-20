@@ -109,6 +109,7 @@ def update(hdir, rows, day, judged=None):
     """Appends `day` to the ledger (skipped when it is already there). Returns (manifest line or skip note, why, newly judged days)."""
     os.makedirs(os.path.join(hdir, "snapshots"), exist_ok=True)
     last = H.prepare(hdir)
+    H.require_baseline(hdir, last, day)
     cur, why, new = summarize(rows, day, judged)
     if last and last["date"] >= day:
         return {"date": day, "skipped": True}, why, new
@@ -218,9 +219,24 @@ def window(now):
     return day, (D.fromisoformat(day) - timedelta(days=WINDOW - 1)).isoformat(), (D.fromisoformat(day) + timedelta(days=1)).isoformat()
 
 
-def run(db, hdir, now=None, out=sys.stdout):
-    """Summarizes the last complete day into the ledger at hdir. Reads D1 and records the days judged; deletes nothing."""
-    day, start, stop = window(now or datetime.now(timezone.utc))
+def run(db, hdir, now=None, out=sys.stdout, pending=()):
+    """Replay each complete UTC day with its own rolling window before allowing pruning."""
+    now = now or datetime.now(timezone.utc)
+    target = window(now)[0]
+    last = H.prepare(hdir)
+    H.require_baseline(hdir, last, target)
+    if any(not H._is_date(day) or day > target for day in pending):
+        raise SystemExit("usage dates still pending / 待补日期超出范围")
+    first = D.fromisoformat(last["date"]) + timedelta(days=1) if last else D.fromisoformat(min(pending, default=target))
+    cursor = first + timedelta(days=1)
+    while cursor < now.date():
+        write_day(db, hdir, cursor, out)
+        cursor += timedelta(days=1)
+    return write_day(db, hdir, now, out)
+
+
+def write_day(db, hdir, now, out):
+    day, start, stop = window(now)
     rows = read(db, start, stop)
     judged = read_judged(db, start)
     line, why, new = update(hdir, rows, day, judged)
@@ -265,6 +281,7 @@ def usage_prune(db, now=None):
 
 if __name__ == "__main__":
     a = sys.argv[1:]
+    scan = datetime.fromisoformat(a[1]).replace(tzinfo=timezone.utc) if len(a) >= 2 and a[0] != "verify" else None
     if a and a[0] == "verify":
         probs = H.verify(a[1])
         print("\n".join(probs) or "ok")
@@ -276,11 +293,12 @@ if __name__ == "__main__":
         for r in D1(tok, acc).query("SELECT subject, count(*) AS n FROM outcomes WHERE problem IN ('unexpected_action') GROUP BY subject ORDER BY n DESC"):
             print(r["n"], r["subject"])
     elif a and a[0] == "prune":
-        prune(D1(tok, acc))
+        prune(D1(tok, acc), scan)
     elif a and a[0] == "usage-prune":
         n, kept = usage_prune(D1(tok, acc))
         if not kept:
             print("::warning::the usage page's daily summary could not be kept before the clean-up", file=sys.stderr)
         print(f"::warning::{n} network records were older than 9 days and were cleared now: the hourly clean-up is late" if n else "network records: none older than 9 days")
     else:
-        run(D1(tok, acc), a[0])
+        pending = json.loads(H._read(a[2]) or b"{}") if len(a) > 2 else {}
+        run(D1(tok, acc), a[0], scan, pending=pending)

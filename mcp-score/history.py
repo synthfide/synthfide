@@ -4,7 +4,8 @@ Layout under the history directory:
   snapshots/YYYY-MM-DD.json.gz   full daily record of every scored server
   latest.json.gz                 copy of the newest snapshot (for diffing)
   changes.json.gz                Registry baseline and 90 days of changes, separate from the score chain
-  events.jsonl                   one line per observed change, append only
+  events.jsonl                   one line per change in the available days
+  window.json                    verified private checkpoints, when a prefix has moved
   manifest.jsonl                 one line per day: file hash, event count, and a
                                  hash chain over all earlier days, so a rewritten
                                  past day breaks every later link.
@@ -13,7 +14,7 @@ A record holds the rules version, the 12 raw check results, score, version,
 owner/repository and Registry status. Events are neutral facts ("version
 changed", "check now met"), never judgements.
 
-Usage: python history.py HISTORY_DIR registry.json signals.json [--date YYYY-MM-DD]
+Usage: python history.py HISTORY_DIR registry.json signals.json [--date YYYY-MM-DD] [--score-at YYYY-MM-DDTHH:MM:SSZ]
 """
 import gzip, shutil
 import zlib
@@ -28,6 +29,7 @@ import before_install as BI
 import changes as CH
 import tool_list as TL
 import score as S
+from verify_daily import window
 
 TRACKED = ("score", "version", "repository", "owner", "registry_status", "rules")
 
@@ -206,15 +208,38 @@ def _last_line(path):
         return None
 
 
+def removal_state(hdir, before=None):
+    """Replay only identity transitions, starting at the retired prefix if present."""
+    state = json.loads(_read(os.path.join(hdir, "removed.json")) or b"{}")
+    for line in _read(os.path.join(hdir, "events.jsonl")).splitlines():
+        if not line.strip():
+            continue
+        e = json.loads(line)
+        if not e.get("agent") or (before and e["date"] >= before):
+            continue
+        if e.get("type") == "card_removed":
+            last = e.get("last") or {}
+            state[e["agent"]] = {"date": e["date"], "at": e.get("at"), "last": last}
+        elif e.get("type") in ("first_seen", "reappeared"):
+            state.pop(e["agent"], None)
+    return state
+
+
+def require_baseline(hdir, last, day):
+    if last and last["date"] < day and not os.path.isfile(os.path.join(hdir, "latest.json.gz")):
+        raise SystemExit(f"{day} pending / 缺少 {last['date']} 基线，尚未完成 {day}")
+
+
 def recent_changes(hdir, today=None):
     doc = _read_gz(os.path.join(hdir, "changes.json.gz")) or {}
     return CH.recent(doc, today or datetime.now(timezone.utc).date().isoformat())
 
 
 def update(hdir, reg, sig, date=None, now=None, osv=None, tools=None):
-    if date and now is None:  # a back-dated record is scored as of that date, not today
+    if date and now is None:  # date-only backfills keep their historical scoring time
         now = datetime.fromisoformat(date).replace(tzinfo=timezone.utc)
-    date = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    now = now or datetime.now(timezone.utc)
+    date = date or now.strftime("%Y-%m-%d")
     os.makedirs(os.path.join(hdir, "snapshots"), exist_ok=True)
     last = prepare(hdir)
     path = os.path.join(hdir, "changes.json.gz")
@@ -525,10 +550,20 @@ def _check(hdir, man_raw, ev_raw, latest, skip=()):
         if l.strip():
             e = json.loads(l)
             events[e.get("date")].append(e)
-    dates = {m["date"] for m in lines}
+    marker = os.path.join(hdir, "window.json")
+    cutoff = window(_read(marker))[-1]["before"] if os.path.exists(marker) else ""
+    dates = {m["date"] for m in lines if m["date"] >= cutoff}
     for d in sorted(set(events) - dates):
         bad.append(f"{d}: events without a manifest entry")
     for m in lines:
+        if m["prev"] != prev:
+            bad.append(f"{m['date']}: chain broken")
+        want = hashlib.sha256(f"{m['prev']}|{m['date']}|{m['snapshot_sha256']}|{m['events_sha256']}".encode()).hexdigest()
+        if want != m["chain"]:
+            bad.append(f"{m['date']}: chain hash differs")
+        prev = m["chain"]
+        if m["date"] < cutoff:
+            continue
         p = os.path.join(hdir, "snapshots", f"{m['date']}.json.gz")
         try:
             with gzip.open(p, "rb") as f:
@@ -547,17 +582,12 @@ def _check(hdir, man_raw, ev_raw, latest, skip=()):
         ev = events.get(m["date"], [])
         if len(ev) != m.get("events") or hashlib.sha256(b"".join(_canon(e) for e in ev)).hexdigest() != m["events_sha256"]:
             bad.append(f"{m['date']}: events differ")
-        if m["prev"] != prev:
-            bad.append(f"{m['date']}: chain broken")
-        want = hashlib.sha256(f"{m['prev']}|{m['date']}|{m['snapshot_sha256']}|{m['events_sha256']}".encode()).hexdigest()
-        if want != m["chain"]:
-            bad.append(f"{m['date']}: chain hash differs")
-        prev = m["chain"]
     last = lines[-1]["date"]
     snap = _read_gz(os.path.join(hdir, "snapshots", f"{last}.json.gz")) or {}
     if latest != snap.get("servers"):
         bad.append(f"latest.json.gz differs from the {last} snapshot")
-    extra = sorted(set(f[:-8] for f in os.listdir(os.path.join(hdir, "snapshots")) if f.endswith(".json.gz")) - dates - set(skip))
+    directory = os.path.join(hdir, "snapshots")
+    extra = sorted({f[:-8] for f in (os.listdir(directory) if os.path.isdir(directory) else []) if f.endswith(".json.gz")} - dates - set(skip))
     bad += [f"{d}: snapshot not in the manifest" for d in extra]
     return bad
 
@@ -639,9 +669,17 @@ if __name__ == "__main__":
         del a[i:i + 2]
     if "--date" in a:
         i = a.index("--date"); date = a[i + 1]; del a[i:i + 2]
+    now = None
+    if "--score-at" in a:
+        i = a.index("--score-at")
+        now = S.scoring_time(a[i + 1])
+        del a[i:i + 2]
     hdir, regp, sigp = a
     reg = json.load(open(regp, encoding="utf-8"))
     reg = reg if isinstance(reg, list) else reg.get("servers", reg)
     sig = json.load(open(sigp, encoding="utf-8"))
-    osv = osv_of_day(osv, date or datetime.now(timezone.utc).strftime("%Y-%m-%d"))
-    print(json.dumps(update(hdir, reg, sig, date, osv=osv, tools=tools)))
+    if not date:
+        now = now or datetime.now(timezone.utc)
+        date = now.date().isoformat()
+    osv = osv_of_day(osv, date)
+    print(json.dumps(update(hdir, reg, sig, date, now=now, osv=osv, tools=tools)))

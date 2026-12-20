@@ -872,7 +872,7 @@ CARD_DESIGN = "3d-a1"
 
 
 def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None, history_dir=None, outcomes_dir=None,
-         sources_dir=None, osv_path=None, tools_path=None):
+         sources_dir=None, osv_path=None, tools_path=None, now=None):
     ledger = json.load(open(ledger_path)) if ledger_path and os.path.exists(ledger_path) else {}
     reg = json.load(open(reg_path))
     sig = json.load(open(sig_path)) if os.path.exists(sig_path) else {}
@@ -885,13 +885,14 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     except (TL.BadState, FileNotFoundError):
         tools = None
     changes = H.recent_changes(history_dir) if history_dir else {}
+    now = now or datetime.now(timezone.utc)
     results = []
     for e in reg:
         n = e["server"]["name"]
         rows = CH.visible(changes.get(n, []), e, tools) if not SRC.listing(e) else []
         if only_scanned and n not in sig and not rows:
             continue
-        r = S.evaluate(e, sig.get(n))
+        r = S.evaluate(e, sig.get(n), now)
         r["changes"] = rows
         r["before_install"] = BI.facts(e, sig.get(n), osv, tools)  # beside the score, never part of it
         r["fixes"] = FX.fixes(e, sig.get(n), r)  # ready-made files for the checks not met yet; suggestions only
@@ -997,4 +998,5 @@ if __name__ == "__main__":
          a[a.index("--outcomes") + 1] if "--outcomes" in a else None,
          a[a.index("--sources") + 1] if "--sources" in a else None,
          a[a.index("--osv") + 1] if "--osv" in a else None,
-         a[a.index("--tools") + 1] if "--tools" in a else None)
+         a[a.index("--tools") + 1] if "--tools" in a else None,
+         now=S.scoring_time(a[a.index("--score-at") + 1]) if "--score-at" in a else None)

@@ -85,7 +85,7 @@ A website owner lists the agents they send in the same file they use for claims:
 {"delegates": [{"agent": "https://agents.vendor.com/.well-known/agent-card.json", "declared_actions": ["quote", "purchase"], "expires_at": "2027-07-01T00:00:00Z"}]}
 ```
 
-Domains with a valid list are re-read about once a day; every day's lists and changes are hash-chained, signed and published on the `mcp-data` branch (`delegations/history`).
+Domains with a valid list are re-read about once a day. Daily lists and changes are linked and signed. The latest three UTC days of agent, delegation and usage records are public on `mcp-data`. [Earlier records move after a verified backup.](../mcp-score/RETENTION.md)
 
 ## Where cards are found
 

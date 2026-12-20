@@ -230,6 +230,14 @@ jobs:
             [ "$h" = synthfide.com ] || continue
             sha256sum _site/mcp/archive/chain.jsonl | awk '{print "archive=" $1}' >> "$GITHUB_OUTPUT"
           done
+      - name: Save the fingerprint list for an unsigned day / 未签名时仅保存指纹汇总
+        if: steps.live.outputs.archive != '' && github.event_name == 'workflow_run' && endsWith(github.event.workflow_run.display_title, '(full)')
+        continue-on-error: true
+        run: |
+          # Signed days already include this file in the mirror queue.
+          tail -n 1 _site/mcp/archive/chain.jsonl | grep -q '"key_sha256":null' || exit 0
+          curl --fail --silent --show-error --max-time 45 --output /dev/null \
+            https://web.archive.org/save/https://synthfide.com/mcp/archive/chain.jsonl
 
   # A newer mirror can replace a pending one. Record every deployment outside that group.
   queue:

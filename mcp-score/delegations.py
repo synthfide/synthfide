@@ -92,4 +92,5 @@ if __name__ == "__main__":
     tok, acc = os.environ.get("CLOUDFLARE_API_TOKEN"), os.environ.get("CLOUDFLARE_ACCOUNT_ID")
     if not tok or not acc:
         raise SystemExit("CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required")
-    run(D1(tok, acc), a[0])
+    scan = datetime.fromisoformat(a[1]).replace(tzinfo=timezone.utc) if len(a) > 1 else None
+    run(D1(tok, acc), a[0], scan)

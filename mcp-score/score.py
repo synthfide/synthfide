@@ -65,6 +65,11 @@ def _norm_repo(u):
     return (m.group(1).lower(), re.sub(r"\.git$", "", m.group(2)).lower()) if m else None
 
 
+def scoring_time(value):
+    """UTC instant shared by the daily history and the site built from the same scan."""
+    return datetime.strptime(value, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+
+
 def _date(s):
     """Timezone-aware datetime (naive values are taken as UTC), or None."""
     try:

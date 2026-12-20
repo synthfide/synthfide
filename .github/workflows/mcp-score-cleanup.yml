@@ -1,0 +1,36 @@
+name: Clean mcp-data history / 清理公开分支旧历史
+
+on:
+  workflow_dispatch:
+    inputs:
+      confirm:
+        description: "Replace mcp-data history with its current tree / 用当前文件重建 mcp-data 历史"
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+concurrency:
+  group: mcp-score-full
+  cancel-in-progress: false
+
+jobs:
+  cleanup:
+    if: inputs.confirm && github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: |
+          pip install -q "cryptography==50.*"
+          git worktree add --detach ledger origin/mcp-data
+      - name: Verify private copies and replace history / 核对私有原件后重建历史
+        env:
+          LEDGER_REPOSITORY: ${{ vars.LEDGER_REPOSITORY }}
+          LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
+        run: python mcp-score/retention.py cleanup ledger

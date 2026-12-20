@@ -19,6 +19,8 @@ pre{background:#edf3fb;padding:.8rem;white-space:pre-wrap;overflow-wrap:anywhere
 <h1>Has a daily record changed?<br><span lang="zh">某一天的记录变过吗？</span></h1>
 <p>Compare the saved MCP scores and change log with the list published for that date. Each list also identifies the previous one.</p>
 <p lang="zh">把当天保存的 MCP 评分和变化记录与当天清单逐一比对。每份清单还记着上一份的文件指纹。</p>
+<p>Full daily records are public for the latest 3 days. Earlier fingerprints stay public permanently and can be checked at any time.</p>
+<p lang="zh">完整记录公开最近 3 天，更早的指纹永久公开，可随时核实。</p>
 <section>
 <h2>1 · Prepare once / 首次使用</h2>
 <p>Save <a href="verify_daily.py" download>verify_daily.py</a> and open a terminal in its folder. With Python 3.12 installed, run the following command.</p>
@@ -51,8 +53,8 @@ pre{background:#edf3fb;padding:.8rem;white-space:pre-wrap;overflow-wrap:anywhere
 </section>
 <section>
 <h2>3 · Read the result / 看懂结果</h2>
-<p><b>MATCH</b> means the four files match the selected list and the archive links are intact. The script also checks each day's list, signature status and snapshot. It reports missing dates separately. For a website check, <b>mcp-data ahead</b> means the branch has newer records than the website. For third-party copies, <b>mcp-data has newer records</b> compares the branch with the saved daily list. The live website is unchecked.</p>
-<p lang="zh"><b>一致</b>表示当天四个文件与清单相符，前后清单能接上。脚本也会逐日核实清单、签名状态和快照，单独列出存档中缺少的日期。核实网站时，<b>发布尚未同步</b>表示分支已有比网站更新的记录。核实第三方副本时，<b>当前分支已有更新日期的记录</b>只表示分支比副本更新，脚本未检查网站的同步状态。</p>
+<p><b>MATCH</b> covers the items named in the result. The script checks the linked lists, signature status and available public records. For a private day, “fingerprint verified” covers the list alone. Add <code>--private PATH</code> with a full private Git copy to compare all four original files. Missing dates are listed separately. For a website check, <b>mcp-data ahead</b> means the branch has newer records than the website. For third-party copies, <b>mcp-data has newer records</b> compares the branch with the saved daily list. The live website is unchecked.</p>
+<p lang="zh"><b>一致</b>的范围以结果中列出的项目为准。脚本检查每日清单的顺序、签名状态和公开记录。看到“完整记录不公开，指纹已核实”时，只核实了那天的清单。有完整私有 Git 副本时，加上 <code>--private 目录</code> 可比对当天四份原件。缺少的日期会单独列出。核实网站时，<b>发布尚未同步</b>表示分支已有比网站更新的记录。核实第三方副本时，<b>当前分支已有更新日期的记录</b>只表示分支比副本更新，脚本未检查网站的同步状态。</p>
 <p>A valid signature ties the list to the public key. An unsigned list only lets you compare contents. For <b>MISMATCH</b>, the message identifies the difference. <b>CHECK FAILED</b> means the check could not finish.</p>
 <p lang="zh">签名有效表示清单与公钥匹配。未签名时只能比对内容。<b>不一致</b>时请看提示的差异。<b>无法核实</b>表示检查未完成。</p>
 <p>The links show available files. The script checks the public timestamp service (with OpenSSL) and the public log. Add <code>--time</code> to require at least one verified proof. The timestamp shows when the service recorded the list. If the service signs an accuracy range, the script adds that margin to show when the list was known to exist at the latest. A later run may add a proof after the scan date.</p>

@@ -1,5 +1,7 @@
 import json, os, re, sys, tempfile, time, unittest
+import subprocess
 from datetime import datetime, timezone, timedelta
+from pathlib import Path
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
@@ -858,6 +860,50 @@ class Regressions(unittest.TestCase):
         self.assertEqual(Hs.diff(prev, cur, "2026-12-03"), [])
         self.assertEqual(build._event({"type": "check_changed", "check": "docs", "to": S.U}), "")
         self.assertIn("partly met", build._event({"type": "check_changed", "check": "recent", "to": "partial:7"}))
+
+    def test_history_and_site_score_at_the_same_instant_on_the_scan_day_and_after_midnight(self):
+        root = Path(HERE).parent
+        name, remote = "io.github.alice/tool", "com.example/mcp"
+        old = "2023-01-01T00:00:00Z"
+        reg = [entry(packages=NPM, updated=old),
+               entry(name=remote, repo=None, packages=[], website="https://docs.example.com/mcp",
+                     remotes=[{"type": "streamable-http", "url": "https://mcp.example.com/mcp"}])]
+        sig = {name: {"github": gh(pushed_at="2026-12-16T10:00:00Z"), "packages": [npm_sig(last_release=old)]},
+               remote: {"packages": [], "site": {"docs_ok": True, "security_txt": "https://example.com/security.txt",
+                                                  "security_txt_expires": "2026-12-16T16:00:00Z"}}}
+        for instant, security in [("2026-12-16T15:00:00Z", "pass"), ("2026-12-17T00:05:00Z", "miss")]:
+            with self.subTest(instant=instant), tempfile.TemporaryDirectory() as tmp:
+                work = Path(tmp)
+                history, site = work / "history", work / "site"
+                inputs = [work / "registry.json", work / "signals.json"]
+                for path, data in zip(inputs, (reg, sig)):
+                    path.write_text(json.dumps(data), encoding="utf-8")
+                subprocess.run([sys.executable, root / "history.py", history, *inputs, "--date", "2026-12-16",
+                                "--score-at", instant], check=True)
+                subprocess.run([sys.executable, root / "build.py", *inputs, site, "--history", history,
+                                "--score-at", instant], check=True)
+                snap = Hs._read_gz(history / "snapshots/2026-12-16.json.gz")
+                self.assertEqual(snap["date"], "2026-12-16")
+                self.assertEqual(snap["servers"][name]["status"]["recent"], "pass")
+                self.assertEqual(snap["servers"][remote]["status"]["security"], security)
+                for n in (name, remote):
+                    page = json.loads((site / "mcp/api" / (n + ".json")).read_bytes())
+                    for field in ("score", "status"):
+                        self.assertEqual(page[field], snap["servers"][n][field])
+                self.assertEqual(Hs.verify(history), [])
+
+    def test_workflows_share_one_post_scan_scoring_time(self):
+        for filename in ("mcp-score.yml", "mcp-score-dryrun.yml"):
+            wf = (Path(HERE).parents[1] / ".github/workflows" / filename).read_text(encoding="utf-8")
+            self.assertEqual(wf.count('SCORE_AT=$(date -u '), 1)
+            self.assertLess(wf.index("scan.py signals"), wf.index("SCORE_AT="))
+            for script in ("history", "build"):
+                line, = [s for s in wf.splitlines() if f"python mcp-score/{script}.py " in s and "registry.json" in s]
+                self.assertLess(wf.index("SCORE_AT="), wf.index(line))
+                self.assertIn('--score-at "$SCORE_AT"', line)
+                if script == "history":
+                    self.assertIn('--date "$SCAN_DAY"', line)
+            self.assertIn('for-build ledger "$RUNNER_TEMP/scores" "$SCAN_DAY"', wf)
 
     def test_backdated_history_is_scored_as_of_that_date(self):
         d = tempfile.mkdtemp()

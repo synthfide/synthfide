@@ -20,6 +20,8 @@ jobs:
       DRY: "true"
     timeout-minutes: 330
     steps:
+      - name: Set the UTC scan date
+        run: echo "SCAN_DAY=$(date -u +%F)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
@@ -75,9 +77,17 @@ jobs:
           git add claims.json early-snapshot.json
           git diff --cached --quiet || git commit -qm "Update claim ledger"
           [ "$DRY" = "true" ] || git push -q origin mcp-data  # a failed push stops the run before anything is published
+      - name: Read history for this build / 读取试运行所需历史
+        env:
+          LEDGER_REPOSITORY: ${{ vars.LEDGER_REPOSITORY }}
+          LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
+        run: |
+          python mcp-score/retention.py view ledger "$RUNNER_TEMP/scores" history
+          echo "SCORE_AT=$(date -u +%FT%TZ)" >> "$GITHUB_ENV"
       - name: Record daily history (kept on the mcp-data branch)
         run: |
-          python mcp-score/history.py ledger/history mcp-score/data/registry.json mcp-score/data/signals.json
+          python mcp-score/history.py "$RUNNER_TEMP/scores/history" mcp-score/data/registry.json mcp-score/data/signals.json --date "$SCAN_DAY" --score-at "$SCORE_AT"
+          python mcp-score/retention.py project ledger/history "$RUNNER_TEMP/scores/history"
           python mcp-score/history.py verify ledger/history
           cd ledger
           git add history
@@ -95,7 +105,8 @@ jobs:
         run: |
           mkdir -p _site
           rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' ./ _site/
-          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims ledger/claims.json --cards /tmp/cards --history ledger/history --sources mcp-score/data/sources
+          python mcp-score/retention.py for-build ledger "$RUNNER_TEMP/scores" "$SCAN_DAY"
+          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --score-at "$SCORE_AT" --only-scanned --claims ledger/claims.json --cards /tmp/cards --history "$RUNNER_TEMP/scores/history" --sources mcp-score/data/sources
       - name: Render score cards
         run: |
           sudo apt-get install -y -q fonts-noto-cjk fonts-noto-core libraqm0 libfribidi0 >/dev/null

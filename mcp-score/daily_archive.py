@@ -50,6 +50,15 @@ def append(ledger, revision):
             files[name] = hashlib.file_digest(source, "sha256").hexdigest()
     previous = next(reversed(records), None)
     if previous == day:
+        marker = history / "window.json"
+        if marker.exists():
+            # The saved revision includes the events that have since moved.
+            from verify_daily import check_event_tail, window
+            cutoff = window(marker.read_bytes(), day)[-1]["before"]
+            rows = [json.loads(line) for line in latest.splitlines()]
+            check_event_tail([r for r in rows if r["date"] >= cutoff],
+                             (history / "events.jsonl").read_bytes().splitlines(keepends=True))
+            files["events.jsonl"] = records[day]["files"]["events.jsonl"]
         if records[day]["files"] != files:
             raise ValueError(f"{day} already archived with different files / 当天文件与存档不符")
         return

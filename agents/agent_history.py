@@ -71,38 +71,15 @@ def snapshot(signals, registrable=C.registrable, failed=None):
 
 
 def removed_ids(hdir):
-    """Last known record of every agent whose card was removed, from the events log."""
-    gone = {}
-    try:
-        with open(os.path.join(hdir, "events.jsonl"), encoding="utf-8") as f:
-            for l in f:
-                if l.strip():
-                    e = json.loads(l)
-                    if e["type"] == "card_removed":
-                        gone[e["agent"]] = e.get("last") or {}
-                    elif e["type"] in ("first_seen", "reappeared"):
-                        gone.pop(e["agent"], None)
-    except FileNotFoundError:
-        pass
-    return gone
+    """A retired removal carries only the identity's acknowledgement flag."""
+    return {n: e["last"] for n, e in H.removal_state(hdir).items()}
 
 
 def removals(hdir):
     """{id: UTC time of its removal} for every agent whose card is removed now. Events written before removals
     carried a time count as removed at the end of their day (23:59:59Z)."""
-    out = {}
-    try:
-        with open(os.path.join(hdir, "events.jsonl"), encoding="utf-8") as f:
-            for l in f:
-                if l.strip():
-                    e = json.loads(l)
-                    if e["type"] == "card_removed":
-                        out[e["agent"]] = e["at"] if _utc(e.get("at")) else e["date"] + "T23:59:59Z"
-                    elif e["type"] in ("first_seen", "reappeared"):
-                        out.pop(e["agent"], None)
-    except FileNotFoundError:
-        pass
-    return out
+    return {n: e["at"] if _utc(e.get("at")) else e["date"] + "T23:59:59Z"
+            for n, e in H.removal_state(hdir).items()}
 
 
 def ever_verified(hdir):
@@ -254,6 +231,7 @@ def record_acknowledged(hdir, cur):
 def update(hdir, signals, date=None, registrable=C.registrable):
     date = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
     last = H.prepare(hdir)  # an unfinished write is rolled back, then the whole history must verify
+    H.require_baseline(hdir, last, date)
     os.makedirs(os.path.join(hdir, "snapshots"), exist_ok=True)
     failed = []
     cur = snapshot(signals, registrable, failed)
@@ -352,6 +330,11 @@ def context(hdir, today=None, days=30):
     return dict(out)
 
 
+def require_scan(sigs, day):
+    if not any(max(s.get(k) or "" for k in ("scanned_at", "attempted_at", "checked_at"))[:10] == day for s in sigs.values() if isinstance(s, dict)):
+        raise SystemExit("no agent was checked on " + day + ": history not extended")
+
+
 if __name__ == "__main__":
     if sys.argv[1] == "verify":
         bad = H.verify(sys.argv[2])
@@ -362,6 +345,5 @@ if __name__ == "__main__":
     psl = C.load_psl(psl) if psl and os.path.exists(psl) else None
     sigs = json.load(open(sys.argv[2]))
     day = date or datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    if not any(max(s.get(k) or "" for k in ("scanned_at", "attempted_at", "checked_at"))[:10] == day for s in sigs.values() if isinstance(s, dict)):
-        raise SystemExit("no agent was checked on " + day + ": history not extended")
+    require_scan(sigs, day)
     print(update(sys.argv[1], sigs, date, (lambda h: C.registrable(h, psl)) if psl else (lambda h: h)))
