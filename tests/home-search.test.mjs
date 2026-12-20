@@ -246,6 +246,84 @@ for(const lang of ["en","zh"]){
   });
 }
 
+const boundaryPath="https://example.org/abcd-efgh-ijkl-mnop-qrst";
+const publicRepo="https://github.com/github/github-mcp-server#readme";
+const apostrophePath="https://example.org/O',x/apikey/DEMO/card.json";
+for(const lang of ["en","zh"]){
+  for(const value of [
+    'npx @alice/pg --label="(" --url="'+boundaryPath+')"',
+    'npx @alice/pg --url="'+boundaryPath+')"',
+    `npx @alice/pg --name="O'Brien" --url="${apostrophePath}"`,
+    `npx @alice/pg --name="OBrien" --url="${apostrophePath}"`,
+    'npx demo --urls="[https://example.org/mcp,test_hooks.slack.com_mock]"',
+    "//hooks.slack.com/services/T0/B0/x",
+    "npx @alice/pg --url=//discord.com/api/webhooks/1/x",
+    "npx @alice/pg --url=discord.com:/api/webhooks/1/x",
+    "npx @alice/pg --url=hooks.zapier.com --verbose"
+  ])test(lang+" blocks the complete URL in its own argument: "+value,async()=>{
+    const h=home({},lang);
+    await h.type(value);
+    await h.type(value,true);
+    assert.deepEqual(h.calls,[]);
+    assert.deepEqual(h.writes,[]);
+    assert.equal(h.hsug.textContent,credentialHint[lang]);
+  });
+  for(const value of [
+    `npx @alice/pg --name="O'Brien" --url='${publicRepo}'`,
+    `npx @alice/pg --name="OBrien" --url='${publicRepo}'`,
+    "npx @alice/pg --name=test_hooks.slack.com_mock --verbose",
+    "npm install @alice/test_hooks.slack.com_mock --verbose"
+  ])test(lang+" leaves other argument punctuation alone: "+value,async()=>{
+    const h=home({},lang);
+    await h.type(value,true);
+    assert.deepEqual(h.calls,[checkRequest(value,lang)]);
+  });
+}
+
+test("seeded command variants keep private URLs local and POST public inputs unchanged",async()=>{
+  let seed=0x51a253;
+  function pick(items){
+    seed=(Math.imul(seed,1664525)+1013904223)>>>0;
+    return items[Math.floor(seed/2**32*items.length)];
+  }
+  const blocked=[apostrophePath,'https://example.org/a"b/apikey/demo',"https://example.org/v1,v2/apikey/demo",
+    ...["u","uvwx",")","]","}","'",",","()"].map(end=>boundaryPath+end)];
+  for(const scheme of ["","//","https://","http://"])for(const port of ["",":",":443"]){
+    blocked.push(scheme+"hooks.slack.com"+port+"/services/T0/B0/x",
+      scheme+"discord.com"+port+"/api/webhooks/1/x",scheme+"canary.discord.com"+port+"/api/v10/webhooks/1/x",
+      scheme+"hooks.zapier.com"+port,scheme+"hooks.zapier.com"+port+"/hooks/catch/1/x");
+    if(scheme.startsWith("http"))blocked.push(scheme+"example.org"+port+"/apikey/demo",scheme+"example.org"+port+"/abcd-efgh-ijkl-mnop-qrstu");
+  }
+  const allowed=[publicRepo,boundaryPath,"https://example.org/O'Brien/v1,v2/a(b)",
+    "test_hooks.slack.com_mock","@alice/test_hooks.slack.com_mock",
+    "npm install --dev @alice/pg","pip install --user bob-old",
+    ...knownQueries.filter(([q])=>q.startsWith("docker run")).map(([q])=>q)];
+  const extras=['--label="("',"--tag=[",'--end=")"',`--name="O'Brien"`,"--list=x,y","--attr='a,b'",
+    '--label="[,]"',"--id=foo'bar",`--text="x,y'z"`,"--note={","--verbose"];
+  const wrappers=[v=>v,v=>"'"+v+"'",v=>'"'+v+'"',v=>"("+v+")",v=>"["+v+"]",v=>"{["+v+"]}",
+    v=>JSON.stringify([v]),v=>JSON.stringify(["https://example.org/mcp",v]),
+    v=>"'"+JSON.stringify([v,publicRepo])+"'",v=>'"['+v+',https://example.org/mcp]"'];
+  const pages={en:home(),zh:home({},"zh")};
+  for(let i=0;i<2048;i++){
+    const prefix=pick(["npx @alice/pg","docker run org/img","uvx demo","npm exec demo"])+
+      " "+pick(extras)+pick([" ","\t"])+pick(["--url=","--urls=","--url ",""]);
+    const suffix=" "+pick(extras)+" "+pick(extras);
+    const wrap=pick(wrappers);
+    for(const [input,secret] of [[pick(blocked),true],[pick(allowed),false]]){
+      const value=prefix+wrap(input)+suffix;
+      for(const [lang,h] of Object.entries(pages)){
+        const label=lang+" case "+i+": "+value;
+        await h.type(value);
+        assert.deepEqual(h.calls,[],label);
+        await h.type(value,true);
+        assert.deepEqual(h.calls.splice(0),secret?[]:[checkRequest(value,lang)],label);
+        if(secret)assert.equal(h.hsug.textContent,credentialHint[lang],label);
+        assert.deepEqual(h.writes,[],label);
+      }
+    }
+  }
+});
+
 test("only standalone addresses and embedded HTTP URLs apply sensitive path checks",async()=>{
   for(const lang of ["en","zh"])for(const url of ["example.org/apikey/DEMO/card.json","example.org:8080/a/abc123def456"]){
     for(const value of [url,"npx demo --url=http://"+url,'npx @alice/pg --header "X-Webhook:https://'+url+'"']){

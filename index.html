@@ -190,49 +190,53 @@
     return /^(www\.)?github\.com\//i.test(v)?'https://'+v:v
   }
 
-  // A list may share delimiters. Record where each closing bracket or end quote was opened.
-  function closingPairs(text){
-    var pending={"(":[],"[":[],"{":[]},open={")":"(","]":"[","}":"{"};
-    var quotes={},pairs=new Map();
-    for(var m of text.matchAll(/[()[\]{}"'`]/g)){
-      var c=m[0],i=m.index;
-      if(pending[c])pending[c].push(i);
-      else if(open[c]){
-        var stack=pending[open[c]];
-        if(stack.length)pairs.set(i,stack.pop())
-      }else if(c in quotes){
-        if(/[\s,)\]}<>]/.test(text[i+1]||' '))pairs.set(i,quotes[c]);
-        delete quotes[c]
-      }else quotes[c]=i
+  // Only the beginning of this value can introduce a wrapper. An earlier
+  // matching close leaves any trailing punctuation in the URL itself.
+  var delimiters={"(":")","[":"]","{":"}",'"':'"',"'":"'","\x60":"\x60"};
+  function argumentValues(part){
+    var value=part.replace(/^[\w.-]+=/,'');
+    // Read complete JSON string items locally. After a space in a previous
+    // item, keep its tail for inspection too. Never split inside a URL.
+    var array=/^(?:['"`]?\[|([^"]*)",)(".*")\]['"`]?$/i.exec(value);
+    if(array&&!/https?:\/\//i.test(array[1])){
+      try{
+        var list=JSON.parse('['+array[2]+']');
+        if(list.every(function(item){return typeof item==='string'})){
+          if(array[1])list.unshift(array[1]);
+          return list
+        }
+      }catch(e){} // A bracketed list need not be JSON.
     }
-    return pairs
+    while(value.length>1){
+      var open=value[0],close=delimiters[open],end=value.length-1;
+      if(!close||value[end]!==close)break;
+      if(open===close){
+        if(value.indexOf(close,1)!==end)break
+      }else{
+        var depth=1;
+        for(var i=1;i<end&&depth;i++){
+          if(value[i]===open)depth++;
+          if(value[i]===close)depth--
+        }
+        if(depth!==1)break
+      }
+      value=value.slice(1,-1)
+    }
+    return [value]
   }
 
   function privateArgument(v){
-    var pairs=closingPairs(v);
-    // Bare names need only the webhook check. Match whole hosts at argument boundaries.
-    var hosts=/(?:^|[\s:=,"'`(\[{])((?:[a-z0-9-]+\.)+[a-z0-9-]+\.?)(?::\d+\b|(?=\/|$|["'`]))/ig;
-    for(var m of v.matchAll(hosts)){
-      var end=m.index+m[0].length;
-      if(/["'`]/.test(v[end])&&!pairs.has(end))continue;
-      if(webhook(m[1].toLowerCase().replace(/\.$/,''),v.slice(end)))return true
-    }
-
-    var urls=/https?:\/\/[^\s"'`<>]+/ig,hit;
-    while((hit=urls.exec(v))){
-      var start=hit.index,text=hit[0];
-      // A literal quote inside a shell word cannot hide the rest of its path.
-      if(/["'`]/.test(v[urls.lastIndex])&&!pairs.has(urls.lastIndex)){
-        text+=v.slice(urls.lastIndex).match(/^[^\s<>]+/)[0];
-        urls.lastIndex=start+text.length
+    // Only check whole webhook hosts in bare names, including scheme-relative URLs.
+    var hosts=/(?:^|[:=,"'`(\[{])(?:\/\/)?((?:[a-z0-9-]+\.)+[a-z0-9-]+\.?)(?::\d*)?(?=\/|,|$|["'`]$)/ig;
+    for(var part of v.split(/\s+/))for(var value of argumentValues(part)){
+      for(var m of value.matchAll(hosts)){
+        if(webhook(m[1].toLowerCase().replace(/\.$/,''),value.slice(m.index+m[0].length)))return true
       }
-      // Every scheme starts a URL. Only a comma immediately before the next scheme separates them.
-      for(var address of text.split(/(?=https?:\/\/)/i)){
-        var next=start+address.length,stop=next;
-        if(next<urls.lastIndex&&address.endsWith(','))stop--;
-        while(pairs.get(stop-1)<start)stop--;
-        if(privateAddress(v.slice(start,stop)))return true;
-        start=next
+      // Only a comma immediately before another scheme separates URLs.
+      for(var hit of value.matchAll(/https?:\/\/[^\s<>]+/ig)){
+        for(var address of hit[0].split(/,?(?=https?:\/\/)/i)){
+          if(privateAddress(address))return true
+        }
       }
     }
     return false
