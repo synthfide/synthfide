@@ -4,7 +4,7 @@
 // owner can replace or revoke it on the page at any time. Only its SHA-256 is stored.
 import { gh, sign, unsign, type DB, type Deps } from "./claim.js";
 import { clearLogin, cookieOf, deps, githubLogin, onSignIn, rand, type ClaimEnv } from "./claimhttp.js";
-import { board, channels, DAYS, decisions, experience, TARGETS, type Board, type Channels, type Decisions, type Week, type Experience, type Row } from "./usage.js";
+import { board, channels, DAYS, decisions, experience, recentReports, TARGETS, type Board, type Channels, type Decisions, type Week, type Experience, type RecentReport, type Row } from "./usage.js";
 
 type Env = ClaimEnv & { STATS_OWNER_ID?: string };
 
@@ -87,7 +87,8 @@ export async function stats(req: Request, env: Env, path: string, url: URL): Pro
   if (path === "/stats/data") {
     if (req.method !== "GET" || !db || !(await readerOk(env, db, req.headers.get("authorization")))) return NOT_FOUND();
     const b = await boardForReader(db);
-    return new Response(JSON.stringify({ read_only: true, ...b, channels: await channels(db, b.today) ?? null }), { headers: { "content-type": "application/json; charset=utf-8", ...PRIVATE } });
+    const [chans, recent] = await Promise.all([channels(db, b.today), recentReports(db)]); // recent: the same fields as the owner's page, no network or ticket ids
+    return new Response(JSON.stringify({ read_only: true, ...b, channels: chans ?? null, recent_reports: recent ?? null }), { headers: { "content-type": "application/json; charset=utf-8", ...PRIVATE } });
   }
   if (path === "/stats/app.js" && req.method === "GET") return new Response(APP, { headers: { "content-type": "text/javascript; charset=utf-8", ...PRIVATE } });
   const d = deps(env);
@@ -99,8 +100,10 @@ export async function stats(req: Request, env: Env, path: string, url: URL): Pro
   if (path === "/stats" && req.method === "GET") {
     if (!owner) return html(shell(zh, signIn(zh)));
     const data = await board(db);
-    const [trial, choices, chans] = await Promise.all([experience(db, data.today), decisions(db, data.today), channels(db, data.today)]);
-    return html(shell(zh, render(data, zh, trial, choices, chans) + await reader(zh, db, q, ownerId(env)!), true));
+    const [trial, choices, chans, recent] = await Promise.all([
+      experience(db, data.today), decisions(db, data.today), channels(db, data.today), recentReports(db),
+    ]);
+    return html(shell(zh, render(data, zh, trial, choices, chans, recent) + await reader(zh, db, q, ownerId(env)!), true));
   }
   // the owner's forms: a POST from this site's own page with the owner's session; anything else is not found
   if (req.method !== "POST" || !owner || req.headers.get("origin") !== url.origin || !db) return NOT_FOUND();
@@ -142,7 +145,9 @@ const when = (iso: string | null | undefined, zh: boolean) =>
 async function reader(zh: boolean, db: DB | undefined, q: string, owner: number): Promise<string> {
   const T: Translate = (en, z) => (zh ? z : en);
   // An unreadable token must still be revocable.
-  const t: Token | null | "unknown" = db ? await db.prepare("SELECT created, used FROM stats_token WHERE id = 1 AND owner = ?1").bind(owner).first<Token>().catch(() => "unknown" as const) : "unknown";
+  const t: Token | null | "unknown" = db ? await Promise.resolve()
+    .then(() => db.prepare("SELECT created, used FROM stats_token WHERE id = 1 AND owner = ?1").bind(owner).first<Token>())
+    .catch(() => "unknown" as const) : "unknown";
   const btn = (to: string, label: string) => `<form method="post" action="${to}${q}"><button>${esc(label)}</button></form>`;
   return `<h2 id="reader">${T("Let Claude read the numbers", "让 Claude 帮你看数据")}</h2>
 <p>${T("Create a private access code and send it to Claude. Anyone with the code can read the shared figures but cannot change them. You can cancel access at any time.",
@@ -445,7 +450,75 @@ ${tile(T("Still looking into it", "还在考虑"), num(choices.checking),
 </div>`;
 }
 
-export function render(d: Board, zh: boolean, trial?: Experience, choices?: Decisions, chans?: Channels): string {
+const RESULTS: Labels = {
+  worked: ["worked", "能用"], partly: ["partly worked", "部分能用"], failed: ["failed", "不能用"],
+};
+const STAGES: Labels = {
+  install: ["Installing", "安装时"],
+  connect: ["Connecting", "连接时"],
+  auth: ["Signing in or granting access", "登录或授权时"],
+  call: ["Using the tool", "使用工具时"],
+  result: ["Getting the result", "获取结果时"],
+};
+const PROBLEMS: Labels = {
+  install_error: ["Could not install it", "安装失败"],
+  auth_error: ["Could not sign in or get access", "登录失败或没有权限"],
+  timeout: ["Waited too long for a reply", "等了太久也没收到回复"],
+  error_response: ["The server reported an error", "服务器提示出错"],
+  wrong_result: ["The result was wrong", "结果不对"],
+  missing_feature: ["A needed feature was missing", "缺少需要的功能"],
+  unexpected_action: ["The tool did something unexpected", "工具做了意料之外的操作"],
+  unavailable: ["The service was unavailable", "服务暂时用不了"],
+  other: ["Another problem", "其他问题"],
+};
+const CHOICES: Labels = {
+  installed: ["Installed or used it", "已安装或使用"],
+  abandoned: ["Decided against it", "决定放弃"],
+  switched: ["Chose another tool", "换用其他工具"],
+  checking: ["Still looking into it", "还在考虑"],
+};
+
+function usedWith(raw: string | null): string[] {
+  if (!raw) return [];
+  try {
+    const names: unknown = JSON.parse(raw);
+    return Array.isArray(names) ? names.filter(n => typeof n === "string" && n.trim()) : [];
+  } catch { return []; }
+}
+
+function recentSection(reports: RecentReport[] | undefined, zh: boolean, T: Translate): string {
+  const head = `<h2>${T("Recent reports", "最近收到的反馈")}</h2>`;
+  if (!reports) return head + warning(T("We can’t read recent reports right now.", "暂时读不到最近的反馈。"));
+  if (!reports.length) return head + explanation(T(
+    `No reports received in the last ${DAYS} days.`,
+    `近 ${DAYS} 天还没有收到反馈。`));
+
+  const label = (labels: Labels, key: string | null) => key ? translated(labels, key, T) : "—";
+  const body = reports.map(r => {
+    const names = usedWith(r.used_with);
+    const replaced = r.instead_of ? explanation(T(`Replaced ${r.instead_of}`, `替代了 ${r.instead_of}`)) : "";
+    const together = names.length ? explanation(T(`Used with ${names.join(", ")}`, `一起使用的服务器有 ${names.join("、")}`)) : "";
+    const result = r.outcome === null ? T("No result reported", "没说结果") : label(RESULTS, r.outcome);
+    return `<tr><td>${esc(when(r.created, zh))}</td>
+<td class="m">${esc(r.subject.replace(/^(server|agent):/, ""))}${replaced}${together}</td>
+<td>${esc(result)}</td><td>${esc(label(STAGES, r.stage))}</td>
+<td>${esc(label(PROBLEMS, r.problem))}</td><td>${esc(label(CHOICES, r.decision))}</td></tr>`;
+  }).join("");
+
+  return head + explanation(T(
+    `Up to 50 reports from the last ${DAYS} days, newest first. Only reports with a result count toward the feedback totals.`,
+    `近 ${DAYS} 天最多显示 50 条，最新的排在前面。只有写了使用结果的反馈才计入反馈份数。`))
+    + table([
+      T("Received", "收到时间"),
+      T("Server", "服务器"),
+      T("Result", "使用结果"),
+      T("When it went wrong", "出错环节"),
+      T("What went wrong", "问题类型"),
+      T("Decision", "决定"),
+    ], body, "");
+}
+
+export function render(d: Board, zh: boolean, trial?: Experience, choices?: Decisions, chans?: Channels, recent?: RecentReport[]): string {
   const T: Translate = (en, z) => (zh ? z : en);
   const nodata = T("no data", "暂无数据");
   const unreadable = T("could not be read", "暂时读不到");
@@ -575,7 +648,7 @@ ${explanation(T(
     "上面的天数表示工具使用记录覆盖的天数。使用反馈单独统计完整的 7 天。"))}
 <div class="g">
 ${tile(T("Usage feedback in 7 days", "近 7 天收到的使用反馈"),
-    weekReports === undefined ? unreadable : atLeast(weekReports),
+    available(weekReports),
     T("Each report about how a tool worked counts once. More reports give us more real experiences to learn from.",
       "每收到一份工具使用结果就算一份。越多，可参考的使用经历越多。"))}
 ${tile(T("AI assistant checks in 7 days", "近 7 天查询 AI 助手的次数"),
@@ -673,21 +746,22 @@ ${explanation(T(
     "For the daily return rate, we save only the number of groups that used Synthfide that day and the number that came back within 7 days. Every hour we try to clear temporary codes older than 8 calendar days. Recovery copies may retain them for up to 7 more days.",
     "回访结果只保存当天使用的组数和随后 7 天内回访的组数。每小时尝试清理超过 8 个自然日的临时编号。恢复用的备份最多再保留 7 天。"))}
 ${explanation(T(
-    "Usage totals exclude browser visits, automatic website checks and checks identified as our own. A use that could not be recorded is missing from the totals. Counts are lower bounds and percentages use recorded data.",
+    "Usage totals exclude browser visits, automatic website checks and checks identified as our own. A use that could not be recorded is missing from the totals. Tool use counts are lower bounds and percentages use recorded data.",
     "使用总次数不包含浏览器访问、网站自动巡查和标明来自本站的检查。没有成功记录的使用不会计入，所以实际次数可能更多，比例按已记录的数据计算。"))}
 </details>`;
 
   return summary(d, chans, T)
     + explanation(groupNote)
     + explanation(T(
-      "Only you can open this page. " + dateNote + " Counts show at least what was recorded. Ratios use the recorded figures.",
-      "只有你能打开这个页面。" + dateNote + "次数是至少记录到的数量，比例按已记录的数据计算。"))
+      "Only you can open this page. " + dateNote + " Tool use counts show at least what was recorded. Each usage report counts once. Ratios use the recorded figures.",
+      "只有你能打开这个页面。" + dateNote + "工具至少使用了页面显示的次数。使用反馈按实际收到的份数统计，比例按已记录的数据计算。"))
     + notices
     + activityHead
     + activity
     + channelSection(chans, T)
     + experienceSection(trial, T)
     + decisionSection(choices, T)
+    + recentSection(recent, zh, T)
     + participation
     + callers
     + history
