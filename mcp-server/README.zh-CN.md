@@ -44,6 +44,8 @@ curl "https://mcp.synthfide.com/check?target=npx%20-y%20@playwright/mcp&lang=zh"
 
 ## 工具
 
+**[试一试](https://synthfide.com/mcp/try/?lang=zh)** · `check_mcp` 和 [GET /check](https://mcp.synthfide.com/check?target=com.microsoft%2Fmicrosoft-learn-mcp&lang=zh) 返回 `trial`，没有练习记录时为 `null`。最近一次（`latest`）和近 7 天（`last_7d`）的每次练习都分别记录服务器是否列出了工具、当时能否读取清单、每题结果和时间。如果 `attempted` 为假，`stopped_at` 和 `reason` 说明没有调用的原因和停止步骤。只有实际调用才记录用时（`ms`）。查不到记录时，`trial_note` 显示“未验证”。用 `endpoint`、`tool` 和 `input` 可以自己重试。回答的文字要原样包含 `contains_all` 中的每一项。使用者回报单独汇总在 `usage_30d`。
+
 | 工具 | 作用 |
 |---|---|
 | `check_mcp` | 安装前一次拿到简短结论：手里有什么就传什么（Registry 名称、`npx`/`uvx`/`docker` 命令、npm 或 PyPI 包名、GitHub 地址、远程地址）。返回状态（`scored` 已评分、`insufficient_evidence` 证据不足、`unscored` 尚未评分、`ambiguous` 有多个候选、`not_found` 本次查询没有匹配到，摘要会写明查了哪些范围）、分数和等级、最多三项缺失的检查，以及一句可以直接转告用户的话。暂无分数时，`pending_checks` 列出还没完成的检查，`pending_note` 用中英文说明原因。官方 Registry 里的每个服务器都能查到，不论是否已评分。`before_install` 按每种安装方式列出：Registry 声明里需要你填写的密钥、这个确切版本在公开漏洞库 OSV 里的记录数，以及 npm 包这个版本是否声明了安装脚本；远程地址还会列出它对外公布的工具，服务器自己标注为只读取、可能写入、可能删除或覆盖的各有几个，以及两次读取之间工具清单有没有变（工具名单独放在 `server_text` 下，是服务器自己写的文字，只作数据展示）。它不计入分数 |
@@ -84,6 +86,8 @@ ticket 表明回报前先查询过这个对象，每个只算一次。同一网�
 从 0.4 或更早版本升级：请从 MCP 客户端配置里删除 `SYNTHFIDE_PRIVATE_KEY`，0.5 不再使用它。
 
 ## 开发
+
+运行 `npm run discovery` 生成网站的 AI 目录，目录链接到 MCP 服务器名片。运行 `npm test` 核对网址查询、远程 MCP 和本地包的结果。
 
 ```bash
 npm install

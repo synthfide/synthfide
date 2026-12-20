@@ -23,6 +23,7 @@ import sources as SRC
 import outcomes as O
 import before_install as BI
 import tool_list as TL
+import trials
 import install as INS
 import lookup
 import daily
@@ -307,7 +308,7 @@ def server_page(r, root):
       {changes_html(r.get("changes"))}
       {group_summary(r)}
     </div>
-    <div class="checkcol" id="checks"></div><div class="lower">{improvements_html(r)}{review_card(name)}{BI.card_html(r.get("before_install"), T, escape)}{O.card_html(r.get("usage_30d"), T, escape)}{history_html(r)}</div>
+    <div class="checkcol" id="checks"></div><div class="lower">{improvements_html(r)}{review_card(name)}{BI.card_html(r.get("before_install"), T, escape)}{trials.card_html(r.get("trial"), T, f'<a href="{root}mcp/try/">{T("Try it", "试一试")}</a>')}{O.card_html(r.get("usage_30d"), T, escape)}{history_html(r)}</div>
   </div>
   <div class="srvr">
     <div class="hscore"><div class="scorebox">{medal_tile(r, root)}<div class="sbody">
@@ -879,6 +880,7 @@ def index_page(results, root, total_registry, early=None, total_found=0, synced=
   <noscript><p class="muted qhint">Search runs in the browser and needs JavaScript. Without it, open a server directly at <code>/mcp/s/&lt;registry-name&gt;/</code>, or read the full list in <a href="api/index.json">api/index.json</a>.<br>搜索在浏览器里运行，需要开启 JavaScript。不开启也可以直接打开 <code>/mcp/s/&lt;Registry 名称&gt;/</code>，或查看完整列表 <a href="api/index.json">api/index.json</a>。</p></noscript>
   <p class="muted qhint">{T("Your own tool? Open its page and tap “Claim with GitHub”.", "是你的工具？打开它的页面，点“用 GitHub 认领”。")}</p>
   {f'<div class="examples">{ex}</div>' if ex else ''}
+  <p><a href="{root}mcp/try/">{T("Try it · See how tools answered public questions", "试一试 · 看工具如何回答公开问题")} →</a></p>
 </section>
 <section id="claim"><div class="eyebrow" aria-hidden="true">01</div><h2>{T("Claim your server", "认领你的服务器")}</h2>
 <p class="lead">{T("Open your server's page and tap “Claim with GitHub”. It is checked on the spot and shows right away. No GitHub? Your website's domain works too, and the page walks you through it.", "打开你的服务器页面，点“用 GitHub 认领”，当场核验、马上生效。没有 GitHub？用你的网站域名也能认领，页面上会一步步告诉你。")}</p>
@@ -904,7 +906,7 @@ def index_page(results, root, total_registry, early=None, total_found=0, synced=
 <li>{T(f"{total_registry:,} servers in the official MCP Registry", f"官方 MCP Registry 共 {total_registry:,} 个服务器") + (T(f" + {total_found:,} repositories discovered in other directories", f" + 其他目录发现的 {total_found:,} 个仓库") if total_found else "")}</li>
 {discovery_note(synced or {}) if total_found else ""}
 <li>{T("Maintenance: an update within 6 months earns 10 points, 12 months 7, 24 months 4, older 2.", "维护：6 个月内有更新得 10 分，12 个月内 7 分，24 个月内 4 分，更早 2 分。")}</li>
-<li>{T("The scan reads public metadata only. It never installs packages or calls remote MCP endpoints.", "扫描只读取公开元数据，不安装任何包，也不调用远程 MCP 端点。")}</li>
+<li>{T("The score uses public project information. Try it checks public documents separately.", "评分只使用公开项目信息。试一试单独查阅公开文档。")}</li>
 <li>{T("Claiming a page and paying for any Synthfide service do not affect the Transparency Score, regular ranking or search order.", "认领页面、购买任何 Synthfide 服务都不影响透明度评分、常规排名或搜索排序。")}</li>
 </ul>
 </section>
@@ -986,7 +988,9 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
             r["early_no"] = c.get("early_no")
         results.append(r)
     m = os.path.join(out, "mcp")
-    hist = H.context(history_dir) if history_dir else {}
+    trial_days = {}
+    hist = H.context(history_dir, trial_days=trial_days) if history_dir else {}
+    exercises = trials.reports(trial_days)
     events = H.events_by_server(history_dir) if history_dir else {}
     improvements = IM.records(history_dir) if history_dir else {}
     # most improved over the last full week: listed on its own page and marked on each listed server's page
@@ -1022,6 +1026,9 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         r["history"] = [{k: v for k, v in e.items() if k != "server"} for e in events.get(r["name"], [])]
         r["improvements"] = improvements.get(r["name"], [])
         r["usage_30d"] = usage.get("server:" + r["name"])
+        r["trial"] = exercises.get(r["name"])
+        if r["trial"] is None:
+            r["trial_note"] = {"en": "Not verified", "zh": "未验证"}
         if cards_dir and r["name"] in with_card:  # score card images (rendered afterwards by render_cards.mjs)
             datas = {l: CARD.card_data(r, l, ctx) for l in ("en", "zh")}
             v = card_version(datas)
@@ -1057,6 +1064,9 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     write(os.path.join(m, "index.html"), index_page(results, "../", len(reg) - n_found, early, n_found, synced, agent))
     write(os.path.join(m, "early", "index.html"), early_page(early, "../../"))
     write(os.path.join(m, "use", "index.html"), use_page("../../"))
+    body = trials.overview(exercises, {r["name"] for r in results}, T)
+    write(os.path.join(m, "try", "index.html"), page("Try it · 试一试 · Synthfide",
+          "Public exercises by Synthfide · Synthfide 的公开练习", body, "../../", SITE + "/mcp/try/"))
     write(os.path.join(m, "improved", "index.html"), improved_page(weekly, "../../"))
     write(os.path.join(m, "api", "improved.json"), json.dumps(weekly, ensure_ascii=False, separators=(",", ":")))
     # synthfide.com/mcp/report/: the official Registry's numbers, from these same records

@@ -1,5 +1,6 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
+import { trial, trialFor, trialLine } from "./trial.js";
 import { echoOf, parseTarget, trimWs, words } from "./lookup.js";
 import { LABELS, MAX_WORDS, NotFound, text, type Check, type Facts, type Lang, type Report, type ScoreClient } from "./data.js";
 import { payeeKey } from "./agents.js";
@@ -196,10 +197,12 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
   line = line ? v.text + " " + line : v.text; // the plain answer first, so an agent that passes on the summary passes on the answer
   const changes = r?.changes?.length ? r.changes : undefined;
   if (changes) line += "\n" + changeNote(changes, l);
+  const exercises = trialFor(name, r?.trial);
   const out = {
     status, verdict: v.text, verdict_level: v.level, query: k.query, matched_by: k.matched_by, name, title: f?.title || r?.title || undefined, description: f?.description || undefined,
     registry_status: f?.registry_status, score: r?.score ?? null, tier: r?.tier ?? null, passed: r?.passed, total: r?.total, coverage: r?.coverage,
     weekly_change: r?.weekly_change ?? null, checked_at: r?.checked_at ?? undefined, concerns, ...pendingOf(r), usage_30d: r ? r.usage_30d ?? null : undefined,
+    trial: exercises, trial_note: trialLine(exercises, zh),
     before_install: r?.before_install?.length ? inLanguage(r.before_install, l) : undefined,
     changes,
     summary: line, page: f?.scored ? c.page(f.name) : undefined, card: r ? c.cardUrl(r.card?.[l]) : undefined,
@@ -208,6 +211,7 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
   };
   const lines = [line];
   for (const t of toolLines(out.before_install, l)) lines.push(t);
+  lines.push(out.trial_note);
   if (out.page) lines.push((zh ? "详情：" : "Details: ") + out.page);
   const shown = { scored: "", insufficient_evidence: zh ? "证据不足，暂无分数" : "not enough evidence for a score", unscored: zh ? "尚未评分" : "not scored yet" };
   for (const x of out.candidates ?? []) lines.push(`- ${x.name}${x.title ? ` (${x.title})` : ""}: ${x.status === "scored" ? `${x.score}/100` : shown[x.status as keyof typeof shown]}`);
@@ -306,6 +310,7 @@ const CHECK_OUT = {
   note: z.string(),
   pending_checks: z.array(z.string()).optional(), pending_note: z.object({ en: z.string(), zh: z.string() }).optional(),
   usage_30d: z.record(z.string(), z.unknown()).nullable().optional(),
+  trial, trial_note: z.string(),
   before_install: z.array(z.record(z.string(), z.unknown())).optional(),
   changes: z.array(z.object({ date: z.string(), field: z.string(), from: changeValue, to: changeValue,
     via: z.string().optional(), server_text: z.object({ tool: z.string(),

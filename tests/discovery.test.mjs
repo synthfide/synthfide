@@ -9,6 +9,13 @@ const json = (p) => JSON.parse(read(p));
 const pkg = json("mcp-server/package.json"), server = json("mcp-server/server.json");
 const remote = server.remotes.find((r) => r.type === "streamable-http").url;
 
+test("agent instructions distinguish published exercises from user reports", () => {
+  for (const path of ["llms.txt", "mcp-server/llms.txt", "agents/AGENTS-snippet.md", "skills/check-mcp-before-install/SKILL.md"]) {
+    for (const term of ["trial", "latest", "last_7d", "listed", "connected", "attempted", "stopped_at", "reason", "Not verified", "未验证", "contains_all", "usage_30d", "公开练习", "/mcp/try/"])
+      assert.ok(read(path).includes(term), path + " " + term);
+  }
+});
+
 test("one skill text everywhere it is published", () => {
   const skill = read("skills/check-mcp-before-install/SKILL.md");
   assert.equal(read("plugins/synthfide/skills/check-mcp-before-install/SKILL.md"), skill, "copy skills/ into plugins/synthfide/skills/");

@@ -1,1 +1,10 @@
-{"specVersion": "1.0", "entries": [{"identifier": "urn:air:synthfide.com:mcp:synthfide-mcp", "type": "application/mcp-server-card+json", "url": "https://mcp.synthfide.com/mcp/server-card"}]}
+{
+  "specVersion": "1.0",
+  "entries": [
+    {
+      "identifier": "urn:air:synthfide.com:mcp:synthfide-mcp",
+      "type": "application/mcp-server-card+json",
+      "url": "https://mcp.synthfide.com/mcp/server-card"
+    }
+  ]
+}

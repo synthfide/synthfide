@@ -1,3 +1,4 @@
 node_modules/
 dist/
+src/trial-catalog.generated.ts
 *.tgz

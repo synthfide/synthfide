@@ -610,11 +610,18 @@ jobs:
         run: |
           python mcp-score/retention.py view ledger "$RUNNER_TEMP/scores" history outcomes/history
           echo "SCORE_AT=$(date -u +%FT%TZ)" >> "$GITHUB_ENV"
+      - name: Run today's public exercises / 运行当天的公开练习
+        if: env.QUICK != 'true' && env.DRY != 'true'
+        working-directory: mcp-score
+        continue-on-error: true
+        run: python -m trials "$RUNNER_TEMP/scores/history" "$SCAN_DAY" > "$RUNNER_TEMP/trials.json"
       - name: Record daily history (kept on the mcp-data branch)
         # A quick run must not write the day's record before the full daily run has scanned.
         if: env.QUICK != 'true'
         run: |
-          python mcp-score/history.py "$RUNNER_TEMP/scores/history" mcp-score/data/registry.json mcp-score/data/signals.json --date "$SCAN_DAY" --score-at "$SCORE_AT" --osv mcp-score/data/osv.json --tools mcp-score/data/tools-kept.json.gz
+          trials=()
+          if [ "$DRY" != "true" ]; then trials=(--trials-file "$RUNNER_TEMP/trials.json"); fi
+          python mcp-score/history.py "$RUNNER_TEMP/scores/history" mcp-score/data/registry.json mcp-score/data/signals.json --date "$SCAN_DAY" --score-at "$SCORE_AT" --osv mcp-score/data/osv.json --tools mcp-score/data/tools-kept.json.gz "${trials[@]}"
           python mcp-score/retention.py project ledger/history "$RUNNER_TEMP/scores/history"
           python mcp-score/history.py verify ledger/history
           cd ledger
