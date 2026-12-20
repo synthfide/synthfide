@@ -94,6 +94,13 @@ class Split(unittest.TestCase):
         self.assertTrue(all(n <= split.CAP + 1 for n in plan["held"].values()))
         self.assertTrue(any(r["pattern"].startswith("a.test/agents/a/") for r in plan["routes"]))
 
+    def test_site_copies_only_the_checked_agent_profiles(self):
+        root = os.path.join(os.path.dirname(__file__), "..", "..", ".github", "workflows")
+        with open(os.path.join(root, "mcp-score.yml"), encoding="utf-8") as f:
+            rsync = next(line for line in f if "rsync -a" in line and "./ _site/" in line)
+        self.assertIn("--exclude /_agents ", rsync)
+        self.assertIn("--exclude __pycache__ ", rsync)
+
     def test_plan_is_the_same_for_the_same_site(self):
         names = self.names(600, 6)
         _, a = self.build(names)
