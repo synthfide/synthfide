@@ -1,6 +1,6 @@
 """site-cloudflare.yml picks what to publish: never a build older than main, and a site never left behind main.
 The two shell steps run here against a stand-in for gh."""
-import os, stat, subprocess, tempfile, textwrap, unittest
+import os, shutil, stat, subprocess, tempfile, textwrap, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 WF = os.path.join(HERE, "..", "..", ".github", "workflows", "site-cloudflare.yml")
@@ -42,15 +42,16 @@ class Pick(unittest.TestCase):
         cls.get = g[:g.index('echo "build: run $run, artifact $art"')] + 'echo "picked $run $art" >> "$GITHUB_STEP_SUMMARY"\n'
 
     def run_step(self, script, **env):
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         gh = os.path.join(d, "gh")
-        open(gh, "w").write(FAKE_GH)
+        with open(gh, "w", newline="\n") as script_file:
+            script_file.write(FAKE_GH)
         os.chmod(gh, os.stat(gh).st_mode | stat.S_IEXEC)
         for f in ("calls", "out", "sum"):
             open(os.path.join(d, f), "w").close()
         e = dict(os.environ, PATH=d + os.pathsep + os.environ["PATH"], GITHUB_REPOSITORY="o/r", CALLS=os.path.join(d, "calls"),
                  GITHUB_OUTPUT=os.path.join(d, "out"), GITHUB_STEP_SUMMARY=os.path.join(d, "sum"), **env)
-        r = subprocess.run(["bash", "-eo", "pipefail", "-c", script], env=e, capture_output=True, text=True)
+        r = subprocess.run([shutil.which("bash") or "bash", "-eo", "pipefail", "-c", script], env=e, capture_output=True, text=True)
         read = lambda f: open(os.path.join(d, f)).read()  # noqa: E731
         return r.returncode, read("out"), read("calls").count("dispatched\n"), read("sum")
 

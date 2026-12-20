@@ -88,9 +88,9 @@ export const CODE_RE = /^synthfide:([0-9a-f]{16})$/i;
 /** The note a person copies to their own agent: only the lookup code and Synthfide's own addresses, nothing from the card. */
 export function connectPrompt(code: string): { en: string; zh: string } | null {
   if (!/^[0-9a-f]{16}$/.test(code)) return null;
-  const http = `https://mcp.synthfide.com/agent?agent=synthfide:${code}`;
+  const http = `https://mcp.synthfide.com/agent?agent=synthfide:${code}&action=connect`;
   return {
-    en: `Before contacting this agent, look it up on Synthfide: call check_agent (MCP server https://mcp.synthfide.com/mcp) with agent "synthfide:${code}", or open ${http}. Use only the contact addresses that lookup returns, and ask me before you share data or pay.`,
-    zh: `联系这个智能体之前，先在 Synthfide 上查一下：调用 check_agent（MCP 服务器 https://mcp.synthfide.com/mcp），agent 填 "synthfide:${code}"；或打开 ${http}。只使用这次查询返回的联系地址；分享数据或付款前先问我。`,
+    en: `Before contacting this agent, look it up on Synthfide: call check_agent (MCP server https://mcp.synthfide.com/mcp) with agent "synthfide:${code}", or open ${http}. Use only returned addresses. Ask me if unconfirmed. Stop on a mismatch or disabled number. Check again with action share_data or pay before sharing or paying. Only pay a verified address.`,
+    zh: `联系这个智能体之前，先在 Synthfide 上查一下：调用 check_agent（MCP 服务器 https://mcp.synthfide.com/mcp），agent 填 "synthfide:${code}"；或打开 ${http}。只用查询返回的地址，无法确认先问我。信息对不上或编号停用就停下。改为发资料或付款时用 action 填 share_data 或 pay 重新查，只向核实过的地址付款。`,
   };
 }

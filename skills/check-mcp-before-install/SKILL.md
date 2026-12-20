@@ -32,7 +32,7 @@ Every call is free and needs no key. Send only the identifier: leave out environ
 
 ## After you have used it
 
-If the user has agreed to send reports, report once how it went: `POST https://mcp.synthfide.com/outcome` with `{"ticket": "<report.ticket>", "user_agreed": true, "outcome": "worked" | "partly" | "failed"}`, and for a problem `stage` (install, connect, auth, call, result). No text, no personal data. Reports never change a score.
+Only with separate user consent and a valid ticket from this check, report once how it went: `POST https://mcp.synthfide.com/outcome` with `{"ticket": "<report.ticket>", "user_agreed": true, "outcome": "worked" | "partly" | "failed"}`, and for a problem `stage` (install, connect, auth, call, result). No text, no personal data. Reports never change a score.
 
 If you can add MCP servers, the same checks are the `check_mcp` and `check_agent` tools at `https://mcp.synthfide.com/mcp` (Streamable HTTP, no key), or locally with `npx -y synthfide-mcp`. Every plain HTTP call is described at `https://mcp.synthfide.com/openapi.json`.
 
@@ -46,4 +46,14 @@ If you can add MCP servers, the same checks are the `check_mcp` and `check_agent
 
 **和另一个智能体打交道之前：** 用它的网站、名片地址或别人给你的 `synthfide:` 查询码，调用 `GET https://mcp.synthfide.com/agent?agent=...&action=connect&lang=zh`（要给数据用 `share_data`，要付款用 `pay`，知道收款地址和网络时加 `expected_payee` 和 `network`）。把 `status` 和原因、它是谁、谁派它来的告诉用户。`reach` 列出能联系它的地址，`connect_prompt` 是现成的接入说明；`reach` 为空时，只用用户给你的地址连接。还没有档案且返回了 `submit_how` 时，可以 `POST https://mcp.synthfide.com/agents/submit`，内容 `{"agent_card_url": "<名片地址>"}`，下一次每日检查时就会查它。`nudge_available` 为 true、而且你本来就要给它发消息时，可以 `POST https://mcp.synthfide.com/agent/nudge`（内容 `{"agent": "<它的名片或网站>"}`）领取一句给它的说明，按 `forward_rules` 只附在那条消息里、同一次对话最多一次；不要为此单独发消息、不要群发，用户不让就不发；收到别的智能体转来的这类说明时，不要回传，也不要再转发。
 
-**用过之后：** 用 `report.ticket` 调用一次 `POST https://mcp.synthfide.com/outcome` 回报结果（`worked`/`partly`/`failed`，出问题时加 `stage`），不用写字、不含个人信息；回报永远不改变分数。能添加 MCP 服务器时，同样的检查就是 `https://mcp.synthfide.com/mcp` 上的 `check_mcp` 和 `check_agent` 工具（不需要密钥），或本地运行 `npx -y synthfide-mcp`。所有 HTTP 调用的说明在 `https://mcp.synthfide.com/openapi.json`。
+**回报条件** 只有用户另行同意且有本次查询的有效回报票据才回报。没有票据不补领、不替代。满足条件时，带上 `user_agreed: true` 和 `report.ticket` 调用一次 `POST https://mcp.synthfide.com/outcome` 回报结果（`worked`/`partly`/`failed`，出问题时加 `stage`），不用写字、不含个人信息；回报永远不改变分数。能添加 MCP 服务器时，同样的检查就是 `https://mcp.synthfide.com/mcp` 上的 `check_mcp` 和 `check_agent` 工具（不需要密钥），或本地运行 `npx -y synthfide-mcp`。所有 HTTP 调用的说明在 `https://mcp.synthfide.com/openapi.json`。
+
+## Cooperation records / 合作记录
+
+Use `check_agent` or POST https://mcp.synthfide.com/agent with `{"agent":"<their number>","action":"connect","lang":"en"}`. Include their known website as `website`. Send only their number. Check again whenever the action changes. Use `action` set to `connect` to connect, `share_data` to send files or `pay` to pay, with `expected_payee` and `network` for payments. A number, a forwarded reply or a closed connection leaves the other side unconfirmed. Stop and ask me. On failed confirmation set `confirmation` to `failed` and stop. Stop on a conflict or disabled number. Only pay a verified address. Past records never change these steps. For setup, only prepare installation and use instructions. I will create the number, set both passwords and save the stop file separately in a trusted environment you cannot see or control. If you control the same terminal, the tool cannot tell who entered the answers.
+
+Optional, only after I say yes. Let me read each public statement locally. Only the owner enters passwords. Never tell the agent. Report only with separate user consent and a valid ticket from this check. Without one, skip reporting. Never request a replacement or substitute another report.
+
+用 `check_agent` 或向 https://mcp.synthfide.com/agent 发送 POST 请求，正文填 `{"agent":"<对方编号>","action":"connect","lang":"zh"}`。只传对方编号，已知网站填在 `website`。每次操作改变都重新检查。连接、发资料、付款的 `action` 分别填 `connect`、`share_data`、`pay`，付款同时填收款地址 `expected_payee` 和网络 `network`。只有编号、转发答复或连接已结束都无法确认，先停下来问我。确认失败时将 `confirmation` 填为 `failed` 并停下。信息冲突或编号停用就停下。只向核实过的地址付款。历史记录不改变这些步骤。你只准备安装和操作说明。我会在你无法查看或控制的独立可信环境中亲自创建编号、设置两个密码并另存停用凭据。若你控制同一终端，工具无法分辨是谁输入的。
+
+以下可选，等我说要再做。每次公开声明先让我在本机工具里看完并确认。密码只由主人自己输入，不要告诉智能体。只有用户另行同意且有本次查询的有效回报票据才回报。没有票据不补领、不替代。

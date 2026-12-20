@@ -10,7 +10,8 @@ export type Action = "connect" | "share_data" | "pay";
 export interface AgentProfile {
   id: string; url: string; name?: string | null; provider?: string | null; checked_at?: string | null; page?: string;
   transparency?: { score: number | null; passed?: number; total?: number; checks?: { id: string; status: string }[] };
-  identity?: { domain_claim?: string; card_signature?: string; claim_url?: string | null; citation?: string | null };
+  identity?: { domain_claim?: string; card_signature?: string; claim_url?: string | null; citation?: string | null;
+    website_statement?: { id: string; fingerprint: string } };
   acknowledged?: boolean;
   continuity?: { first_seen?: string | null; current_since?: string | null; changes_30d?: number; last_change?: Record<string, string> };
   reliability?: { reachable?: boolean; availability_30d?: number | null };
@@ -20,6 +21,8 @@ export interface AgentProfile {
   usage_30d?: Record<string, unknown> | null; // shown beside the facts; never read by assess()
 }
 export interface CheckInput { action?: Action; expected_payee?: string; network?: string }
+export const checkAction = (q: CheckInput): Action =>
+  q.action ?? (q.expected_payee || q.network ? "pay" : "connect");
 
 const DAY = 86_400_000;
 export const STALE_DAYS = 3, RECENT_DAYS = 30, NEW_DAYS = 14;
@@ -116,7 +119,7 @@ export function sameCard(given: string, profileUrl: string): boolean {
   const s = given.trim(), url = /^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : "https://" + s;
   const a = cardPath(url), b = cardPath(profileUrl);
   if (!a || !b || a.host !== b.host) return false;
-  return a.raw === "" || a.raw === "/" ? true : a.raw === b.raw;
+  return a.raw === "" || a.raw === b.raw;
 }
 
 /** The one profile id to read for what the user gave: a bare domain means its site, anything else is the exact card. No fallback. */
@@ -149,7 +152,7 @@ const daysSince = (d: string | null | undefined, now: number) => { const t = par
 export function assess(p: AgentProfile | null, input: CheckInput, now = Date.now()) {
   const reasons: string[] = [], facts: string[] = [];
   if (!p) return { status: "unknown" as Status, reasons: ["NOT_FOUND"], facts };
-  const action: Action = input.action ?? (input.expected_payee ? "pay" : "connect");
+  const action = checkAction(input);
   const pay = action === "pay" || !!input.expected_payee, strict = pay || action === "share_data";
   const age = daysSince(p.checked_at, now);
   const stale = !(age <= STALE_DAYS) || age < -1 / 24; // missing, unreadable, old, or more than an hour in the future

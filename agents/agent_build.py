@@ -32,16 +32,16 @@ REPUTATION = {"status": "not_collected", "verified_payments": None, "resolved_di
 AGENT_PROMPT_EN = """Before you connect to or give data to any other AI agent, check it with Synthfide.
 1. Add the Synthfide MCP server (lookups are read-only, no key needed): claude mcp add synthfide -- npx -y synthfide-mcp
    (Codex: codex mcp add synthfide -- npx -y synthfide-mcp)
-2. Call check_agent with the other agent's card URL or domain. If you are about to share data, pass action "share_data".
+2. Call check_agent with their public number, card URL or domain. Use action "connect", "share_data" or "pay" for each new action. Include the address and network before paying.
 3. If it says it acts for someone, check that party's website from my own records (never one it gives you): open https://mcp.synthfide.com/delegation?principal=<that website>&agent=<its card URL>, or call check_delegation_statement on the remote server https://mcp.synthfide.com/mcp.
-4. Tell me in plain words whether it is fine to go on, why, and the profile link. Unless the check finds no known issue, ask me before you go on.
+4. Tell me in plain words whether it is fine to go on, why, and the profile link. Stop and ask me when you cannot confirm this connection. Stop on a conflicting reply, website conflict or disabled number. Only pay a verified address. Report only with my separate consent and a valid ticket from this check. Never obtain a replacement or substitute another report.
 Synthfide reports public facts. It is not a security audit or a guarantee; the decision stays with me."""
 AGENT_PROMPT_ZH = """在你连接任何其他 AI 智能体或向其提供数据之前，先用 Synthfide 查一下对方。
 1. 添加 Synthfide MCP 服务器（查询只读，不需要密钥）：claude mcp add synthfide -- npx -y synthfide-mcp
    （Codex：codex mcp add synthfide -- npx -y synthfide-mcp）
-2. 用对方的卡片地址或域名调用 check_agent。准备提供数据时传入 action "share_data"。
+2. 用对方的公开编号、名片地址或域名调用 check_agent。每次操作改变都重新查，连接、发资料、付款的 action 分别填 "connect"、"share_data"、"pay"。付款时填收款地址和网络。
 3. 如果它说自己代表某一方，再查一下我自己记录里的对方网站（不要用它给的）：打开 https://mcp.synthfide.com/delegation?principal=<对方网站>&agent=<它的名片地址>，或者在远程服务器 https://mcp.synthfide.com/mcp 上调用 check_delegation_statement。
-4. 用大白话告诉我能不能继续、原因和档案链接。只要结果不是“没发现问题”，就先问我再继续。
+4. 用大白话告诉我能不能继续、原因和档案链接。无法确认这条连接时先停下来问我。答复对不上、网站信息冲突或编号停用就停下。只向核实过的地址付款。只有我另行同意且本次票据有效才回报，没有票据不补领、不替代。
 Synthfide 报告的是公开事实，不是安全审计或保证；最终由我决定。"""
 CLAIM_PROMPT_EN = """Help me link my A2A agent card to my domain on Synthfide. Work locally and show me every change before it goes live.
 1. Find the public Agent Card of my agent (usually https://<my-domain>/.well-known/agent-card.json) and confirm with me that the domain is mine. If anything is unclear, stop and ask me.
@@ -118,6 +118,7 @@ def profile(sig, ctx, registrable, last=None, today=None, removed=None):
         "identity": {
             "domain_claim": {"pass": "verified", "fail": "unverified"}.get(ev["claim"]["status"], "unknown"),
             "claim_url": ev["claim"]["url"],
+            **({"website_statement": idr["website_statement"]} if idr["website_statement"] else {}),
             "card_signature": ev["signature"]["status"],
             "signing_keys": idr["signing_keys"],
             "provider_site": ev["status"]["provider_site"],
@@ -141,7 +142,8 @@ def profile(sig, ctx, registrable, last=None, today=None, removed=None):
 
 WORD = {"verified": ("verified", "已核实"), "unverified": ("not verified", "未核实"), "unknown": ("no info yet", "暂无信息"),
         "unsigned": ("unsigned", "未签名"), "failed": ("not verified", "未通过"), "unverifiable": ("cannot check yet", "暂无法核验")}
-EVENT = {"first_seen": ("first seen", "首次观察到"), "name_changed": ("name changed", "名称变化"), "provider_changed": ("provider changed", "提供方变化"),
+EVENT = {"website_statement_changed": ("website claim changed (site only)", "网站单方声明变化"),
+         "first_seen": ("first seen", "首次观察到"), "name_changed": ("name changed", "名称变化"), "provider_changed": ("provider changed", "提供方变化"),
          "endpoints_changed": ("service endpoints changed", "服务端点变化"), "signing_keys_changed": ("signing keys changed", "签名密钥变化"),
          "payees_changed": ("domain declaration changed", "域名声明内容变化"), "domain_claim_changed": ("domain link changed", "域名关联状态变化"),
          "reappeared": ("card back after removal", "卡片撤下后重新出现"),

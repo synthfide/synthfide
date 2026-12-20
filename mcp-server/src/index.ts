@@ -41,6 +41,6 @@ try {
   }
   console.error(`[synthfide-mcp] ready (lookups are read-only${readOnly ? "; feedback tool off" : "; optional submit_feedback on"})`);
 } catch (e) {
-  console.error("[synthfide-mcp] fatal:", e instanceof Error ? e.message : String(e));
+  console.error("[synthfide-mcp] Could not start. / 启动失败。");
   process.exit(1);
 }

@@ -227,6 +227,10 @@ describe("plain HTTP", () => {
     expect(site).toEqual(cat); // the copy on synthfide.com points to the same card
     const api = await (await handle(new Request(`${H}/openapi.json`))).json();
     expect(api.servers[0].url).toBe(H);
+    const path = api.paths["/agent"];
+    const confirmation = path.get.parameters.find((item:{name:string})=>item.name==="confirmation");
+    expect(confirmation.schema.enum).toEqual(["failed","key_only"]);
+    expect(path.post.requestBody.content["application/json"].schema.properties.confirmation.enum).toEqual(confirmation.schema.enum);
     const src = readFileSync(new URL("../src/worker.ts", import.meta.url), "utf8");
     for (const [path, ops] of Object.entries(api.paths as Record<string, Record<string, unknown>>)) {
       expect(src).toContain(`"${path}"`); // every documented path is a route

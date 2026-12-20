@@ -720,17 +720,15 @@ class Interrupted(unittest.TestCase):
         return {"o": other(), "h": signals(v1_card(name=name), attempted_at=d + "T01:00:00Z", checked_at=d + "T01:00:00Z")}
 
     def setUp(self):
-        self.base = tempfile.mkdtemp()
+        self.base = self.enterContext(tempfile.TemporaryDirectory())
         for n, name in ((1, "A"), (2, "B"), (3, "D")):  # every day has events
             AH.update(self.base, self.day(n, name), f"2026-12-{n:02d}")
         self.want = self.run_clean(self.base, 4)
-        self.empty = tempfile.mkdtemp()
+        self.empty = self.enterContext(tempfile.TemporaryDirectory())
         self.want_first = self.run_clean(self.empty, 1)
 
     def tearDown(self):
         AH.H._step = lambda name: None  # noqa: E731
-        for d in (self.base, self.empty):
-            shutil.rmtree(d, ignore_errors=True)
 
     def copy(self, src):
         d = tempfile.mkdtemp()
@@ -774,7 +772,7 @@ class Interrupted(unittest.TestCase):
                     try:
                         if step != "cleared":
                             self.assertNotEqual(AH.H.verify(d), [])  # an unfinished write never verifies
-                            sig = os.path.join(tempfile.mkdtemp(), "sig.json")
+                            sig = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "sig.json")
                             json.dump(self.day(n, "C"), open(sig, "w"))
                             with self.assertRaises(SystemExit):  # and is never built from
                                 B.main(sig, os.path.join(d, "out"), d)
@@ -828,7 +826,7 @@ class Interrupted(unittest.TestCase):
             AH.update(d, self.day(4, "C"), "2026-12-04")
         self.assertEqual(files(d), before)
         self.assertNotEqual(AH.H.verify(d), [])
-        sig = os.path.join(tempfile.mkdtemp(), "sig.json")
+        sig = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "sig.json")
         json.dump(self.day(4, "C"), open(sig, "w"))
         with self.assertRaises(SystemExit):
             B.main(sig, os.path.join(d, "out"), d)

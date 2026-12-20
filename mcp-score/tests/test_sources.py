@@ -481,7 +481,7 @@ class Merge(unittest.TestCase):
         write(self.d, "prev.json", self.reg)
         X.merge(last, self.d)
         write(self.d, "registry.json", self.reg)  # fresh download: Registry entries only
-        X.merge(p, tempfile.mkdtemp(), previous=last)
+        X.merge(p, self.enterContext(tempfile.TemporaryDirectory()), previous=last)
         self.assertEqual(sum(1 for e in json.load(open(p)) if X.listing(e)), 2)
 
     def test_kept_servers_that_joined_the_registry_are_dropped(self):
@@ -490,7 +490,7 @@ class Merge(unittest.TestCase):
         X.merge(p, self.d)
         cur = json.load(open(p)) + [reg_entry("io.github.bob/thing", "https://github.com/bob/thing")]
         write(self.d, "registry.json", cur)
-        X.merge(p, tempfile.mkdtemp())  # cache lost: the kept list must not repeat bob/thing
+        X.merge(p, self.enterContext(tempfile.TemporaryDirectory()))  # cache lost: the kept list must not repeat bob/thing
         self.assertEqual([e["server"]["name"] for e in json.load(open(p)) if X.listing(e)], ["github.com/erin/e"])
 
     def test_stops_before_publishing_far_fewer_than_last_time(self):
@@ -507,7 +507,7 @@ class Merge(unittest.TestCase):
         import http.server, threading, functools
 
         def site(n):
-            d = tempfile.mkdtemp()
+            d = self.enterContext(tempfile.TemporaryDirectory())
             for i in range(n):
                 os.makedirs(os.path.join(d, "mcp", "api", "github.com", f"o{i}"))
                 write(os.path.join(d, "mcp", "api", "github.com", f"o{i}"), "r.json", {})
@@ -544,7 +544,7 @@ class Merge(unittest.TestCase):
         write(self.d, "registry.json", self.reg)
         X.merge(p, self.d)
         found = [e for e in json.load(open(p)) if X.listing(e)]
-        empty = tempfile.mkdtemp()
+        empty = self.enterContext(tempfile.TemporaryDirectory())
         X.merge(p, empty)  # cache lost
         self.assertEqual([e for e in json.load(open(p)) if X.listing(e)], found)
         write(empty, "lists.json", {"lists": {}})  # lists present but nearly empty
@@ -552,7 +552,7 @@ class Merge(unittest.TestCase):
         self.assertEqual([e for e in json.load(open(p)) if X.listing(e)], found)
 
     def setUp(self):
-        self.d = tempfile.mkdtemp()
+        self.d = self.enterContext(tempfile.TemporaryDirectory())
         write(self.d, "mcpso.json", {"pages": {
             "https://mcp.so/servers/in-registry": {"repo": "https://github.com/Alice/Tool"},  # case differs from the Registry
             "https://mcp.so/servers/new": {"repo": "https://github.com/Bob/Thing"},
@@ -786,7 +786,7 @@ class ScanOrder(unittest.TestCase):
             return {"name": e["server"]["name"], "checked_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                     "entry_fp": S.entry_fingerprint(e)}
         SC.server_signals, SC.changed_servers = fake, (lambda old, use_api, **kwargs: set())
-        self.d = tempfile.mkdtemp()
+        self.d = self.enterContext(tempfile.TemporaryDirectory())
 
     def tearDown(self):
         SC.server_signals, SC.changed_servers = self.saved

@@ -53,16 +53,16 @@ curl "https://mcp.synthfide.com/check?target=npx%20-y%20@playwright/mcp&lang=zh"
 | `search_servers` | 按用途查找服务器：匹配名称、发布者、标题和描述里的词。最相关的在前，分数不决定排序 |
 | `compare_servers` | 并排比较 2 到 5 个服务器的分数、等级和每项检查 |
 | `submit_feedback` | 用一句话告诉 Synthfide 哪里坏了、缺什么、哪里看不懂、有什么想法，或者哪里帮上了忙。返回编号和状态链接，处理有结果后会显示在那里。只发送你写的这句话，不会发送对话、文件或密钥。用 `npx -y synthfide-mcp --read-only` 可以去掉这个工具 |
-| `report_outcome` | 仅远程入口提供（`https://mcp.synthfide.com/mcp`）。用户同意回报后，用完一个查过的服务器或智能体，再用 `check_mcp` 或 `check_agent` 返回的 `ticket` 回报结果：`worked`（可用）、`partly`（部分可用）或 `failed`（失败），有问题时再填 `stage`（哪一步）和问题类别。一次调用、不用写字、不含个人信息，每个 ticket 只算一次。来自足够多独立网络的回报之后，查询结果会以 `usage_30d` 展示近 30 天的情况。回报永远不改变分数 |
+| `report_outcome` | 仅远程入口提供（`https://mcp.synthfide.com/mcp`）。只有用户另行同意且本次票据有效时，用完一个查过的服务器或智能体，再用 `check_mcp` 或 `check_agent` 返回的 `ticket` 回报结果：`worked`（可用）、`partly`（部分可用）或 `failed`（失败），有问题时再填 `stage`（哪一步）和问题类别。一次调用、不用写字、不含个人信息，每个 ticket 只算一次。来自足够多独立网络的回报之后，查询结果会以 `usage_30d` 展示近 30 天的情况。回报永远不改变分数 |
 | `check_delegation_statement` | 仅远程入口提供。当一个 AI 智能体自称代表某一方（公司、团队、项目或个人）时使用：填入你已掌握的对方网站域名、智能体名片地址，可选填一个操作（如 `purchase`）。返回 `declared`（已声明）、`not_declared`（未声明）或 `unknown`（无法确定）：`https://<域名>/.well-known/synthfide.json` 的 `delegates` 中是否列出了这个智能体，Synthfide 首次观察到的时间，以及最近检测到的变化。也可用 `GET https://mcp.synthfide.com/delegation?principal=<域名>&agent=<名片地址>&action=<操作>`。这是域名单方面的公开声明：不验证请求方身份，也不确认任何授权。 |
 | `claim_server` | 认领你维护的服务器，当场核验。`action: "start"` 返回这个服务器可以直接执行的步骤：用 GitHub 登录、用 git 或 `gh` 写入 `.github/synthfide.json`、用 `gh` 发布一次性 gist，或添加一条 DNS TXT 记录。做完其中一种，再用 `action: "verify"` 和对应的 `method` 调用一次，结果当场返回；符合早期认领条件且仍有名额时，同时返回早期认领编号。从不索要 token 或密码。HTTP：`GET https://mcp.synthfide.com/claim/start?name=…`、`POST https://mcp.synthfide.com/claim/verify` |
 | `check_agent` | 在连接、向其提供数据或付款给另一个 AI 智能体之前，查看它的公开档案（卡片与域名关联、A2A 卡片签名、近 30 天每日检查发现的变化、域名声明的收款地址），给出一个结论：`no_known_issue`、`review`、`mismatch` 或 `unknown`，并附理由。传入 `action: "pay"`、`expected_payee` 和 CAIP-2 格式的 `network`，可把对方给的收款地址与其域名声明的收款地址比对 |
 
 ### 使用回报
 
-用户同意回报后，查完无论装不装，都可以回报决定。`report_outcome` 和 `POST /outcome` 都支持选填 `decision`，可选 `installed`（已装或已用）、`abandoned`（放弃）、`switched`（换用别的）或 `checking`（再查查）。有使用结果时将两项一起回报，没有使用结果时只报票据和决定，例如 `{"ticket":"<report.ticket>","user_agreed":true,"decision":"abandoned"}`。决定仅供内部统计，单报决定不计入使用结果。
+只有用户另行同意且本次票据有效时，查完无论装不装，都可以回报决定。`report_outcome` 和 `POST /outcome` 都支持选填 `decision`，可选 `installed`（已装或已用）、`abandoned`（放弃）、`switched`（换用别的）或 `checking`（再查查）。有使用结果时将两项一起回报，没有使用结果时只报票据和决定，例如 `{"ticket":"<report.ticket>","user_agreed":true,"decision":"abandoned"}`。决定仅供内部统计，单报决定不计入使用结果。
 
-在远程入口上，`check_mcp`、`check_agent` 和 `GET /check` 还会返回 `report.ticket`（24 小时内有效，查询 30 秒后可用）和 `usage_30d`。用完之后回报一次：
+在远程入口上，`check_mcp`、`check_agent` 和 `GET /check` 可能返回 `report.ticket`（24 小时内有效，查询 30 秒后可用）和 `usage_30d`。只有用户另行同意且有本次查询的有效回报票据才回报。没有票据不补领、不替代。以下示例仅用于满足条件时。
 
 ```bash
 curl -X POST https://mcp.synthfide.com/outcome -H 'content-type: application/json' \
@@ -100,3 +100,27 @@ npm run check-data   # 核对线上数据是否符合本包的全部假设
 透明度分衡量的是公开、可核验的项目信息，不是安全审计、背书或可靠性保证。
 
 MIT 许可证。
+
+## 合作记录
+
+[用对方的公开编号查询](https://synthfide.com/records/?lang=zh)，或用 `check_agent`，在 `agent` 填对方编号。编号查询使用 `POST /agent`，已知网站填在 `website`。改为发资料或付款时，分别用 `share_data`、`pay` 重新查。只有编号或签名时先问主人。信息对不上、编号已停用或收款地址无法核实时停下。
+
+这些是双方签名的声明，Synthfide 没有核实合作真实发生。不同编号可能属于同一个人。历史不保证下一次。每周从世界时间周一开始，新增记录按首次收录时间算。30 天占比按合作方编号算，最大单一合作方占比按合作次数算。
+
+### 在自己的设备上使用
+
+自愿开启，每个智能体单独起名。安装后在本机终端运行 `synthfide-identity --help` 查看用法。设置两个不同的密码，各至少 12 位。签名文件在 `~/.synthfide` 下，停用凭据请另存。密码和钥匙文件都留在本机，聊天里不要发。
+
+智能体只准备安装和操作说明。请主人在智能体无法查看或控制的独立可信设备或账户中亲自创建编号、设置两个密码并另存停用凭据。若智能体控制同一终端，也能代答和设密码，工具无法辨别输入者。用 `--details` 在确认前查看原始内容，用 `--json` 给程序读取或保存交换文件。
+
+密码只由主人自己输入，不要告诉智能体。请用智能体无法监看的可信终端。每个客户端用 `--home 目录` 指定独立目录。下列命令均在前面加上 `synthfide-identity`。
+
+1. 用 `init 名字 停用文件` 创建，再用 `publish 名字 停用文件` 公开。用 `show 名字` 查看编号。用 `check 对方编号 connect --lang zh` 查询。编号查询 POST /agent 的正文填 `{"agent":"<对方编号>","action":"connect","lang":"zh"}`。收据和声明分别用 `--offset N` 和 `--statement-offset N` 填返回的下一页起点。
+2. 每次最多发一份 1 MB 的文件。一方用自己的证书和证书钥匙运行 `listen 名字 对方编号 主机:端口 share_data 证书 证书钥匙 --receive 文件`，另一方运行 `confirm 名字 对方编号 主机:端口 share_data --send 文件`。双方各自输入密码并同意收发。连接结束后先问主人。用 `ask`、`answer`、`verify` 转发答复只能说明钥匙参与过签名，先问主人。
+3. 用 `draft 服务方编号 委托方编号 translation delivered accepted public --json > draft.json` 准备收据。私密合作选 `private`。分别用 `sign 名字 draft.json --json > first.json` 和 `sign 名字 first.json --json > both.json` 签名。公开时用 `upload 名字 both.json`。更新用 `revise both.json delivered rejected --json > next.json`，再由双方重新签名。私密收据仅适用于双方都在使用最初签名钥匙的情况。请先向对方确认，离线核对无法得知后来的变更。
+4. 在网站 `/.well-known/synthfide.json` 写入 `{"agents":[{"url":"<完整公开名片网址>","identity":"<你的编号>"}]}`。等每日检查完成，用 `website 名字 名片网址 link` 确认，解除时用 `website 名字 名片网址 unlink`。工具只查询你提供的编号和网址对应的那一条关联。旧关联请照原样填写完整网址，保留大小写和末尾的斜杠。即使该地址已不能新建关联，也可以解除旧关联。网站声明改变或超过三天未能核对网站，原关联结束。网站恢复后需重新签名。公开内容完全相同时，仅凭这些内容无法识别网站是否换了主人。
+5. 用 `rotate 名字 停用文件` 换签名钥匙，`replace-stop 名字 旧文件 新文件` 换停用凭据，`stop 停用文件` 永久停用。若未收到回复，用 `status 名字` 核对，再用 `sync 名字` 恢复。确认哪份停用凭据有效前，保留两份文件。
+
+若使用旧版 `synthfide-mcp`，请先更新，再用原来的名字和完整网址解除网站关联。
+
+查编号时只把结果告诉用户。跳过上报，也不要为了上报再查一次。

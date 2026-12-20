@@ -34,6 +34,35 @@ def results(signals, urls, since=""):
     return out
 
 
+def sync_sites(key, signals):
+    """Send only public declarations and withdrawals, independently of user queries."""
+    import agent_card as A
+    import agent_score as S
+    tracked = set(call(key, {"action": "sites"})["cards"])
+    seen = set()
+    by_profile = {}
+    for old in tracked:
+        by_profile.setdefault(A.agent_id(old), set()).add(old)
+    for sig in A.by_id(signals).values():
+        card, at = sig.get("url"), sig.get("checked_at")
+        if not card or not at or sig.get("reachable") is not True:
+            continue
+        for old in by_profile.get(sig["id"], set()) - {card}:
+            call(key, {"action": "observe", "card": old, "at": at, "claim": None})
+            seen.add(old)
+        status, url, _ = S.claim(sig)
+        claim = S.website_statement(sig, {"claim": {"status": status, "url": url}})
+        if claim or card in tracked:
+            call(key, {"action": "observe", "card": card, "at": at, "claim": claim or None})
+            seen.add(card)
+    for sig in signals.values():
+        if not isinstance(sig, dict):
+            continue
+        card = sig.get("gone_url")
+        if card in tracked - seen and sig.get("status") in (404, 410) and sig.get("attempted_at"):
+            call(key, {"action": "observe", "card": card, "at": sig["attempted_at"], "claim": None})
+
+
 def main(argv):
     key = os.environ.get("CLAIM_KEY", "")
     if argv[1] == "fetch":
@@ -47,6 +76,8 @@ def main(argv):
         print("queued cards to read:", len(urls))
     elif argv[1] == "done":
         sig = json.load(open(argv[2]))
+        if key:
+            sync_sites(key, sig)
         q = json.load(open(argv[3])) if os.path.exists(argv[3]) else {}
         r = results(sig, q.get("urls") or [], q.get("fetched_at") or "")
         if key and r:

@@ -41,6 +41,7 @@ jobs:
           python-version: "3.12"
       - name: Tests
         run: |
+          python mcp-server/scripts/check_privacy.py
           (cd mcp-server && npm ci && npm test)
           (cd mcp-score && python -m unittest tests.test_lookup)
           python -m unittest discover -s deploy/cloudflare -p 'test_d1_schema.py'
@@ -104,7 +105,8 @@ jobs:
             curl -sf -X POST -H "authorization: Bearer $CLOUDFLARE_API_TOKEN" -H 'content-type: application/json' -d '{"name":"synthfide-outcomes"}' "$d1" > /dev/null || true
             db=$(d1_id || true)
           fi
-          if [ -n "$db" ] && python3 ../../deploy/cloudflare/d1_schema.py "$d1/$db/query" schema.sql; then
+          if [ -n "$db" ]; then
+            python3 ../../deploy/cloudflare/d1_schema.py "$d1/$db/query" schema.sql
             printf '\n[[d1_databases]]\nbinding = "OUTCOMES"\ndatabase_name = "synthfide-outcomes"\ndatabase_id = "%s"\n' "$db" >> wrangler.toml
           else # lookups keep working; /outcome answers 503 and no ticket is given until the token may use D1
             echo "::warning::No synthfide-outcomes D1 database (does the Cloudflare token include D1: Edit?). Deployed without usage reports."
@@ -144,6 +146,10 @@ jobs:
             fi
           fi
           npx --yes wrangler@4 deploy 2>&1 | tee /tmp/deploy.log
+          # Include links written by the previous Worker while the new one was rolling out.
+          if [ -n "$db" ]; then
+            python3 ../../deploy/cloudflare/d1_schema.py "$d1/$db/query" --finish-links
+          fi
           # The ticket key and the source key: each made once, here, and never seen by anyone (a Worker secret cannot be
           # read back). Read through the API: only a clear "not there" makes a new one, so a failed read never replaces
           # a key. To rotate the ticket key: put the old value in OUTCOME_SECRET_PREVIOUS for a day. The source key is

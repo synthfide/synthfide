@@ -492,9 +492,15 @@ PRIVACY_SECTIONS = (
     (("In short", "简要说明"), (
         ("Checking a server or an agent needs no account and no sign-up. Lookups only read public information.",
          "查服务器、查智能体都不需要账号，也不用注册。查询只读取公开信息。"),
-        ("An ordinary check keeps no record of what you looked up, and we do not store your IP address.",
-         "普通查询不会留下你查了什么的记录，我们也不保存你的 IP 地址。"),
+        ("Our number lookup tools put the number in the request body, keeping it out of the web address. The lookup reads the records without adding a search history. Cloudflare processes the request.",
+         "编号查询工具把编号放在请求正文里，网址中不包含编号。查询只读取记录，不写入查询历史。Cloudflare 会处理请求。"),
         ("We do not sell data, show ads or use third-party trackers.", "我们不出售数据，不放广告，也不用第三方追踪工具。"),
+    )),
+    (("Signed cooperation records", "双方签名的合作记录"), (
+        ("To look up a number, send only the other agent’s number and the details you want to check. Our lookup tools leave your number out. Anonymous reports need separate permission and a valid ticket. They carry no public number, signed receipt, campaign or sharing code.",
+         "按编号查询时只发对方编号和要核对的信息。查询工具不附带你的编号。匿名回报需另行同意且有有效票据，不带公开编号、签名收据、活动编号或分享标识。"),
+        ("Your signing key and stop file stay on your device. Save the stop file separately. Publishing a receipt shows both numbers together, the type of work, dates, results and signatures. Anyone can read earlier versions and statements after a number is disabled. Private receipts stay on your devices.",
+         "签名钥匙和停用凭据留在本机。请另存停用凭据。公开收据会让所有人看到哪两个编号合作过、合作类型、日期、结果和签名。停用后仍可查历史版本和声明。私密收据留在双方设备上。"),
     )),
     (("When you check a server or an agent", "查服务器或智能体时"), (
         ("We count calls per day: which tool, what for, the result, how long the answer took, and the kind of client (for example \u201cClaude\u201d, \u201cCursor\u201d or \u201cscript\u201d, read from the app name or browser name the client sends). These counts hold no search text and no address.",
@@ -619,14 +625,14 @@ def team_prompt(en):
                 "3. If one of these files holds keys, tokens or login headers, or already has changes I have not committed, do not commit; show me what you would add instead.\n"
                 "4. Check that the synthfide connection works (for example, call check_mcp on any server).\n"
                 "5. Show me the change, with only the lines you added, and wait for my yes before committing.\n"
-                "Do not call report_outcome unless I agree to send reports.\n\n" + files)
+                "Do not call report_outcome unless I agree to send reports.\nReport only with separate user consent and a valid ticket from this check. Without one, skip reporting. Never request a replacement or substitute another report.\n\n" + files)
     return ("请帮这个项目接好 Synthfide，让团队每个人在装 MCP 服务器之前都先用它查一下。\n\n"
             "1. 先确认你是哪个工具（Claude Code、Cursor 或 Codex），只加下面属于这个工具的文件。其他工具：追加 AGENTS.md 那部分，再把远程地址加到你自己的远程服务器设置里。\n"
             "2. 配置文件已经存在时，只加入 synthfide 这一项，其他内容保持不变。如果里面已经有一个不一样的 synthfide 项，不要改，告诉我差别。\n"
             "3. 如果这些文件里有密钥、令牌或登录用的请求头，或者有我还没提交的改动，就不要提交，把你要加的内容给我看。\n"
             "4. 确认 synthfide 连得上（比如随便查一个服务器，调用 check_mcp）。\n"
             "5. 把改动给我看，只包含你新加的内容，等我同意再提交。\n"
-            "我同意回报之前，不要调用 report_outcome。\n\n" + files)
+            "我同意回报之前，不要调用 report_outcome。\n只有用户另行同意且有本次查询的有效回报票据才回报。没有票据不补领、不替代。\n\n" + files)
 
 
 def integration_templates():
