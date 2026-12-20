@@ -1,6 +1,6 @@
 // Usage counts for the private usage page (stats.ts), kept in the endpoint's D1 database (schema.sql: usage,
 // usage_nets, usage_days, usage_budget). Each answered call is written once, as one batch, under the database's own
-// UTC day. A write that fails is simply not counted, so every count on the page is a lower bound.
+// UTC day. A failed write is not counted, so tool use counts are lower bounds. Feedback counts are exact.
 // - usage: calls per UTC day, kind of client (visits.ts), tool and outcome. No query text, name or address.
 // - usage_nets: a keyed hash of each network that made a counted call that day, to count networks and returning ones.
 //   The hourly run clears days older than 8 days; while older rows are still there, no new hash is written.
@@ -126,7 +126,31 @@ export type Board = { today: string; days: Row[]; usage?: boolean; nets?: boolea
   claimed?: number; early_held?: number; npm_week?: number; github_stars?: number; acknowledged?: number };
 
 const add = (o: Record<string, number>, k: string, n: number) => { o[k] = (o[k] ?? 0) + n; };
-async function tryAll<T>(p: Promise<T>): Promise<T | undefined> { try { return await p; } catch { return undefined; } }
+async function tryAll<T>(read: () => Promise<T>): Promise<T | undefined> {
+  try { return await read(); } catch { return undefined; }
+}
+
+export type RecentReport = {
+  created: string; subject: string; outcome: string | null; stage: string | null; problem: string | null;
+  decision: string | null; instead_of: string | null; used_with: string | null;
+};
+
+/** The owner's page and the read-only token's JSON. Kept out of Board and its shared cache. */
+export async function recentReports(db: DB | undefined, now = Date.now()): Promise<RecentReport[] | undefined> {
+  if (!db) return;
+  return tryAll(async () => {
+    const start = new Date(now - DAYS * 86400_000).toISOString();
+    const { results } = await db.prepare(`
+      SELECT created, subject, outcome, stage, problem, decision, instead_of, used_with
+      FROM outcomes WHERE created BETWEEN ?1 AND ?2
+      UNION ALL
+      SELECT created, subject, NULL, NULL, NULL, decision, instead_of, NULL
+      FROM decisions WHERE created BETWEEN ?1 AND ?2
+      ORDER BY created DESC LIMIT 50`).bind(start, new Date(now).toISOString()).all<RecentReport>();
+    return results;
+  });
+}
+
 type Counts = { day: string; client: string; tool: string; outcome: string; n: number };
 
 export const TARGETS = { sources: 10, reports: 30, reproduced: 3 };
@@ -138,7 +162,7 @@ export type Decisions = { installed: number; abandoned: number; switched: number
 /** A network can report several choices. Count it once per choice and once in each side of the share. */
 export async function decisions(db: DB | undefined, today: string): Promise<Decisions | undefined> {
   if (!db) return;
-  const totals = await tryAll(db.prepare(`WITH choices AS (
+  const totals = await tryAll(() => db.prepare(`WITH choices AS (
       SELECT experience_source, decision FROM outcomes WHERE created >= ?1 AND created < ?2 AND decision IS NOT NULL
       UNION ALL
       SELECT experience_source, decision FROM decisions WHERE created >= ?1 AND created < ?2
@@ -157,7 +181,7 @@ export async function decisions(db: DB | undefined, today: string): Promise<Deci
 /** Only the signed-in owner requests these totals. Count each successful direction once, across finished UTC days. */
 export async function experience(db: DB | undefined, today: string): Promise<Experience | undefined> {
   if (!db) return;
-  const totals = await tryAll(db.prepare(`WITH eligible AS (
+  const totals = await tryAll(() => db.prepare(`WITH eligible AS (
       SELECT experience_source, subject, outcome, instead_of, used_with FROM outcomes
       WHERE created >= ?1 AND created < ?2 AND experience_source IS NOT NULL
     )
@@ -179,7 +203,7 @@ export async function board(db: DB | undefined, now = Date.now(), get: (u: strin
   const at = new Map(days.map((r) => [r.day, r]));
   const out: Board = { today, days, usage: false, nets: false };
   if (db) {
-    const q = <T>(sql: string, ...v: unknown[]) => tryAll(db.prepare(sql).bind(...v).all<T>()).then((r) => r?.results);
+    const q = <T>(sql: string, ...v: unknown[]) => tryAll(() => db.prepare(sql).bind(...v).all<T>()).then((r) => r?.results);
     const [counts, first, live, kept, old, full, reps, a, b] = await Promise.all([
       q<Counts>("SELECT day, client, tool, outcome, n FROM usage WHERE day >= ?1 AND day < ?2", start, today),
       q<{ d: string | null }>("SELECT min(day) AS d FROM usage"),
@@ -224,8 +248,8 @@ export async function board(db: DB | undefined, now = Date.now(), get: (u: strin
     if (a?.[0]) out.claimed = a[0].n;
     if (b?.[0]) out.early_held = b[0].n;
   }
-  const [npm, gh, ack] = await Promise.all([tryAll(get("https://api.npmjs.org/downloads/point/last-week/synthfide-mcp")), tryAll(get("https://api.github.com/repos/synthfide/synthfide")),
-    tryAll(get("https://synthfide.com/agents/api/acknowledged.json"))]);
+  const [npm, gh, ack] = await Promise.all([tryAll(() => get("https://api.npmjs.org/downloads/point/last-week/synthfide-mcp")), tryAll(() => get("https://api.github.com/repos/synthfide/synthfide")),
+    tryAll(() => get("https://synthfide.com/agents/api/acknowledged.json"))]);
   const ids = (ack as { ids?: unknown } | undefined)?.ids;
   if (Array.isArray(ids)) out.acknowledged = ids.length;
   const dl = (npm as { downloads?: unknown } | undefined)?.downloads, st = (gh as { stargazers_count?: unknown } | undefined)?.stargazers_count;
@@ -236,7 +260,7 @@ export async function board(db: DB | undefined, now = Date.now(), get: (u: strin
 
 /** AI-app networks that checked, by week (Monday, UTC) and channel: the finished weeks kept by the hourly run and the
  * current week so far. rows is null for a finished week that was not kept; full: a day of the week reached its record
- * limit. Counts are lower bounds, like every count on the page. */
+ * limit. Channel counts are lower bounds. */
 export const WEEKS = 6;
 export type ChanRow = { via: string; m: string; networks: number };
 export type Week = { week: string; live: boolean; full: boolean; paused: boolean; rows: ChanRow[] | null };
@@ -244,7 +268,7 @@ export type Channels = { weeks: Week[]; since: string | null; stale?: string };
 export async function channels(db: DB | undefined, today: string): Promise<Channels | undefined> {
   if (!db) return;
   const now = weekOf(today), from = addDays(now, -7 * (WEEKS - 1));
-  const q = <T>(sql: string, ...v: unknown[]) => tryAll(Promise.resolve().then(() => db.prepare(sql).bind(...v).all<T>())).then((r) => r?.results);
+  const q = <T>(sql: string, ...v: unknown[]) => tryAll(() => db.prepare(sql).bind(...v).all<T>()).then((r) => r?.results);
   const [done, live, full, old, paused, start] = await Promise.all([
     q<ChanRow & { week: string }>("SELECT week, via, m, networks FROM chan_weeks WHERE week >= ?1", from),
     q<ChanRow>(`SELECT via, m, count(DISTINCT kid || ' ' || hash) AS networks FROM chan_nets WHERE day >= ?1 GROUP BY via, m

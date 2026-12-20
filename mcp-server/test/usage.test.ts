@@ -362,7 +362,9 @@ describe("private page", () => {
     expect(data.headers.get("content-type")).toContain("application/json");
     const j = await data.json();
     expect(j.read_only).toBe(true);
-    expect(JSON.stringify(j)).not.toMatch(/experience|reproduced|instead_of|used_with|decision|abandoned|switched/);
+    // the token reads the same report details as the owner's page, never a network or ticket id
+    expect(j.recent_reports).toEqual([]);
+    expect(JSON.stringify(j)).not.toMatch(/experience_source|"source"|asn|ticket_id/);
     expect(Array.isArray(j.days)).toBe(true);
     expect(await (await get(e, "/stats", { cookie })).text()).toMatch(/最近一次读取 \d{4}-\d\d-\d\d \d\d:\d\d（世界标准时间）/);
     // the token reads, and only reads: no page, no forms, no other method
@@ -456,6 +458,143 @@ describe("private page", () => {
     expect(js).toContain("clipboard");
     expect(js).not.toMatch(/fetch|location/);
   });
+  it("shows individual reports only to the owner, with translated labels and escaped names", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] }).setSystemTime(new Date("2026-12-20T12:00:00Z"));
+    const db = sqlite(), e = env({ OUTCOMES: db }), { cookie } = await signIn(e, OWNER);
+    db.raw.exec(`
+      INSERT INTO outcomes (ticket_id, subject, source, asn, experience_source, evidence, created, outcome, stage, problem, decision, instead_of, used_with)
+      VALUES ('private-ticket', 'server:demo/<img>&', 'private-source', 6451234, 'private-group', 'L1',
+        '2026-12-19T09:05:00.000Z', 'partly', 'auth', 'timeout', 'checking', 'old/<b>', '["side/<script>", "side/second"]'),
+        ('t2', 'server:demo/ok', 's', NULL, NULL, 'L1', '2026-12-18T10:00:00.000Z', 'worked', NULL, NULL, 'installed', NULL, NULL),
+        ('t3', 'server:demo/bad', 's', NULL, NULL, 'L1', '2026-12-17T10:00:00.000Z', 'failed', 'call', 'wrong_result', 'abandoned', NULL, 'bad json');
+      INSERT INTO decisions (ticket_id, subject, created, experience_source, decision, instead_of)
+      VALUES ('private-choice', 'agent:demo.latest', '2026-12-20T08:00:00.000Z', 'private-net', 'switched', 'demo/previous');
+    `);
+
+    const zh = await (await get(e, "/stats", { cookie })).text();
+    const en = await (await get(e, "/stats?lang=en", { cookie })).text();
+
+    for (const html of [zh, en]) {
+      expect(html).not.toMatch(/private-(ticket|source|group|choice|net)|6451234|ticket_id|experience_source|\basn\b/);
+      expect(html).not.toMatch(/server:demo|agent:demo|<img>|<b>|<script>|bad json/);
+      for (const name of ["demo.latest", "demo/previous", "demo/&lt;img&gt;&amp;", "old/&lt;b&gt;", "side/&lt;script&gt;", "side/second"])
+        expect(html).toContain(name);
+      expect(html.indexOf("demo.latest")).toBeLessThan(html.indexOf("demo/&lt;img&gt;"));
+      expect(html.indexOf("demo/&lt;img&gt;")).toBeLessThan(html.indexOf("demo/ok"));
+      expect(html.indexOf("demo/ok")).toBeLessThan(html.indexOf("demo/bad"));
+    }
+
+    for (const value of ["最近收到的反馈", "2026-12-19 09:05（世界标准时间）", "没说结果", "部分能用",
+      "登录或授权时", "等了太久也没收到回复", "还在考虑", "替代了", "一起使用", "<td>能用</td>",
+      "<td>不能用</td>", "使用工具时", "结果不对", "已安装或使用", "决定放弃"])
+      expect(zh).toContain(value);
+    expect(zh).toMatch(/<td>没说结果<\/td><td>—<\/td>\s*<td>—<\/td><td>换用其他工具<\/td>/);
+
+    for (const value of ["Recent reports", "2026-12-19 09:05 (Greenwich time)", "No result reported", "partly worked",
+      "Signing in or granting access", "Waited too long for a reply", "Still looking into it", "Replaced old/",
+      "Used with side/", "<td>worked</td>", "<td>failed</td>", "The result was wrong", "Chose another tool"])
+      expect(en).toContain(value);
+
+    // Decision-only reports appear in the list without inflating usage feedback totals.
+    expect(zh).toContain('<div class="v">3</div><div class="l">近 7 天收到的使用反馈');
+    expect(en).toContain('<div class="v">3</div><div class="l">Usage feedback in 7 days');
+    expect(zh).not.toContain('至少 3</div><div class="l">近 7 天收到的使用反馈');
+    expect(en).not.toContain('at least 3</div><div class="l">Usage feedback in 7 days');
+
+    // Anonymous visitors never see individual reports; the owner's read-only token reads the same details as JSON.
+    const token = "sfro_" + "a".repeat(43);
+    db.raw.prepare("INSERT INTO stats_token (id, hash, owner, created) VALUES (1, ?, ?, 'x')")
+      .run(createHash("sha256").update(token).digest("hex"), OWNER);
+    const prepare = vi.spyOn(db, "prepare");
+    expect(await (await get(e, "/stats")).text()).not.toMatch(/最近收到的反馈|demo\.latest/);
+    const data = await get(e, "/stats/data", { authorization: `Bearer ${token}` });
+    expect(data.status).toBe(200);
+    const body = await data.text(), j = JSON.parse(body);
+    expect(body).not.toMatch(/private-|6451234|experience_source|ticket_id|"source"|"asn"/);
+    expect(j.recent_reports.map((r: { subject: string }) => r.subject)).toEqual(["agent:demo.latest", "server:demo/<img>&", "server:demo/ok", "server:demo/bad"]);
+    expect(j.recent_reports[1]).toMatchObject({ outcome: "partly", stage: "auth", problem: "timeout", decision: "checking", instead_of: "old/<b>" });
+    expect(prepare.mock.calls.length).toBeGreaterThan(0);
+  });
+
+  it("says whether each report is about a server or an agent with the same name", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] }).setSystemTime(new Date("2026-12-20T12:00:00Z"));
+    const db = sqlite(), e = env({ OUTCOMES: db }), { cookie } = await signIn(e, OWNER);
+    db.raw.exec(`
+      INSERT INTO outcomes (ticket_id, subject, source, evidence, created, outcome)
+      VALUES ('a1', 'agent:demo.test/tool', 's', 'L1', '2026-12-19T10:00:00.000Z', 'worked'),
+        ('s1', 'server:demo.test/tool', 's', 'L1', '2026-12-18T10:00:00.000Z', 'failed');
+    `);
+    const zh = await (await get(e, "/stats", { cookie })).text();
+    const en = await (await get(e, "/stats?lang=en", { cookie })).text();
+    expect(zh).toContain("服务器或智能体");
+    expect(zh).toContain("智能体： demo.test/tool");
+    expect(zh).toContain("服务器： demo.test/tool");
+    expect(en).toContain("Server or agent");
+    expect(en).toContain("Agent: demo.test/tool");
+    expect(en).toContain("Server: demo.test/tool");
+    expect(zh.indexOf("智能体： demo.test/tool")).toBeLessThan(zh.indexOf("服务器： demo.test/tool"));
+  });
+
+  it("distinguishes an empty list from failed reads, including synchronous errors", async () => {
+    const db = sqlite(), e = env({ OUTCOMES: db }), { cookie } = await signIn(e, OWNER);
+    const page = async (q = "") => {
+      const response = await get(e, "/stats" + q, { cookie });
+      expect(response.status).toBe(200);
+      return response.text();
+    };
+
+    expect(await page()).toContain("近 30 天还没有收到反馈");
+    expect(await page("?lang=en")).toContain("No reports received in the last 30 days");
+
+    db.down = true;
+    expect(await page("?lang=en")).toContain("We can’t read recent reports right now.");
+    db.down = false;
+
+    const prepare = db.prepare.bind(db);
+    db.prepare = (sql: string) => {
+      if (/ORDER BY created DESC LIMIT 50/.test(sql)) throw new Error("offline");
+      return prepare(sql);
+    };
+    const partial = await page();
+    expect(partial).toContain("暂时读不到最近的反馈");
+    expect(partial).toContain('<div class="v">0</div><div class="l">近 7 天收到的使用反馈');
+    expect(partial).not.toContain("还没有收到反馈");
+
+    db.prepare = () => { throw new Error("offline"); };
+    const html = await page();
+    expect(html).toContain("暂时读不到最近的反馈");
+    expect(html).not.toContain("还没有收到反馈");
+  });
+
+  it("limits the combined list to the newest 50 reports within 30 days", async () => {
+    const { recentReports } = await import("../src/usage.js");
+    const db = sqlite(), now = Date.parse("2026-12-20T12:00:00Z"), start = now - 30 * 86400_000;
+    const add = db.raw.prepare("INSERT INTO decisions (ticket_id, subject, created, decision) VALUES (?, ?, ?, 'checking')");
+
+    for (const time of [start - 1, start, now + 1])
+      add.run(String(time), "agent:demo.test", new Date(time).toISOString());
+
+    const boundary = await recentReports(db, now);
+    expect(boundary).toHaveLength(1);
+    expect(boundary?.[0].created).toBe(new Date(start).toISOString());
+    expect(boundary?.[0].outcome).toBeNull();
+
+    for (let i = 1; i <= 50; i++)
+      add.run(String(i), "server:demo/" + i, new Date(now - i).toISOString());
+
+    db.raw.prepare("INSERT INTO outcomes (ticket_id, subject, source, outcome, evidence, created) VALUES ('t', 'server:demo/new', 's', 'worked', 'L1', ?)")
+      .run(new Date(now).toISOString());
+
+    const list = await recentReports(db, now);
+    expect(list).toHaveLength(50);
+    expect(list?.[0]).toEqual({
+      subject: "server:demo/new", created: new Date(now).toISOString(), outcome: "worked",
+      stage: null, problem: null, decision: null, instead_of: null, used_with: null,
+    });
+    expect(list?.[49].subject).toBe("server:demo/49");
+    expect(await recentReports(undefined, now)).toBeUndefined();
+  });
+
   it("shows distinct decision counts and the union share over 30 finished days only", async () => {
     const db = sqlite(), today = "2026-12-19", data = await board(db, Date.parse(today), noFetch);
     const page = async (zh: boolean) => render(data, zh, undefined, await decisions(db, today));
@@ -784,7 +923,8 @@ describe("private page", () => {
     expect(t).toMatch(/<div class="v">暂无数据<\/div><div class="l">昨天查到结果的比例/);
     expect(t).toMatch(/<div class="v">暂无数据<\/div><div class="l">7 天内回来使用的比例/);
     expect(t).toMatch(/<div class="v">暂时读不到<\/div><div class="l">近 7 天收到的使用反馈/);
-    expect(render(page([{ day: "2026-12-18", uses: 5 }], { reports: true }), true)).toMatch(/<div class="v">至少 0<\/div><div class="l">近 7 天收到的使用反馈/);
+    expect(render(page([{ day: "2026-12-18", uses: 5 }], { reports: true }), true)).toMatch(/<div class="v">0<\/div><div class="l">近 7 天收到的使用反馈/);
+    expect(render(page([{ day: "2026-12-18", uses: 5 }], { reports: true }), false)).toMatch(/<div class="v">0<\/div><div class="l">Usage feedback in 7 days/);
     expect(t).not.toMatch(/NaN|Infinity/);
   });
   it("a day that used up its records says so", () => {
