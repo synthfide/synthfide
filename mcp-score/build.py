@@ -307,7 +307,7 @@ def server_page(r, root):
       {changes_html(r.get("changes"))}
       {group_summary(r)}
     </div>
-    <div class="checkcol" id="checks"></div><div class="lower">{review_card(name)}{BI.card_html(r.get("before_install"), T, escape)}{O.card_html(r.get("usage_30d"), T, escape)}{history_html(r)}</div>
+    <div class="checkcol" id="checks"></div><div class="lower">{improvements_html(r)}{review_card(name)}{BI.card_html(r.get("before_install"), T, escape)}{O.card_html(r.get("usage_30d"), T, escape)}{history_html(r)}</div>
   </div>
   <div class="srvr">
     <div class="hscore"><div class="scorebox">{medal_tile(r, root)}<div class="sbody">
@@ -392,6 +392,40 @@ def _event(e):
         te, tz = w.get(e.get("to"), ("?", "?"))
         return T(f"{via}: install scripts, {fe} on {since} → {te} now", f"{via}：安装脚本，{since} 时{fz}，现在{tz}")
     return ""
+
+
+def improvements_html(r):
+    rows = r.get("improvements")
+    if not rows:
+        return ""
+    labels = {c[0]: c[3:5] for c in S.CHECKS}
+
+    def summary(row, zh):
+        parts = []
+        if "from" in row:
+            parts.append(("分数 " if zh else "Score ") + f'{row["from"]} → {row["to"]}')
+        if "tier_to" in row:
+            parts.append(" → ".join(CARD.TIER_NAME[row[k]][zh] for k in ("tier_from", "tier_to")))
+        for key, en, cn in (("checks", "New checks passed", "新通过的检查"), ("improved", "More points earned", "得分提高的检查")):
+            if row[key]:
+                names = ("、" if zh else ", ").join(labels[c][zh] for c in row[key])
+                parts.append(f"{cn if zh else en} · {names}")
+        return escape(" · ".join(parts))
+
+    items = [f'<li><time>{escape(x["date"])}</time> {T(summary(x, False), summary(x, True))}</li>' for x in rows]
+    earlier = (f'<details><summary>{T("Earlier improvements", "更早的改进")}</summary><ul>{"".join(items[3:])}</ul></details>'
+               if len(items) > 3 else "")
+    share = ""
+    if not r.get("listed_in"):
+        link = f'{SITE}/mcp/s/{quote(r["name"], safe="/@:+")}/'
+        latest = rows[0]
+        date = escape(latest["date"])
+        share = (f'<div id="share-improvement"{"" if r.get("claim") else " hidden"}>'
+                 f'<span hidden id="progress-en">[Synthfide MCP Transparency Score · {date} · {summary(latest, False)}]({link}?lang=en#improvements)</span>'
+                 f'<span hidden id="progress-zh-CN">[Synthfide MCP 透明度分 · {date} · {summary(latest, True)}]({link}?lang=zh-CN#improvements)</span>'
+                 f'<button class="sharebtn" type="button" data-copy-lang="progress">{T("Copy latest improvement for README", "复制最近一次改进的 README 链接")}</button></div>')
+    return (f'<div class="card hist" id="improvements"><h3>{T("Improvement history", "改进记录")}</h3>'
+            f'<ul>{"".join(items[:3])}</ul>{earlier}{share}</div>')
 
 
 def history_html(r):
@@ -847,6 +881,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     m = os.path.join(out, "mcp")
     hist = H.context(history_dir) if history_dir else {}
     events = H.events_by_server(history_dir) if history_dir else {}
+    improvements = IM.records(history_dir) if history_dir else {}
     # most improved over the last full week: listed on its own page and marked on each listed server's page
     weekly = IM.board(history_dir, {r["name"]: short_title(r) for r in results if not r.get("listed_in")})  # Registry servers with a page
     for r in results:
@@ -878,6 +913,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         r["percentile"] = CARD.percentile(r.get("score"), scores)
         r["weekly_change"] = delta
         r["history"] = [{k: v for k, v in e.items() if k != "server"} for e in events.get(r["name"], [])]
+        r["improvements"] = improvements.get(r["name"], [])
         r["usage_30d"] = usage.get("server:" + r["name"])
         if cards_dir and r["name"] in with_card:  # score card images (rendered afterwards by render_cards.mjs)
             datas = {l: CARD.card_data(r, l, ctx) for l in ("en", "zh")}

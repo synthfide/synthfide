@@ -31,25 +31,29 @@ def _pts(v):
             return None
     if v == "miss":
         return 0
-    return None  # na / unknown: not a step the project took
+    return None  # na / unknown have no previous point value
 
 
-# The two maintenance checks are left out: "recent" follows dates (the last push or release), and "active" also
+# The weekly board leaves out both maintenance checks: "recent" follows dates, and "active" also
 # turns met when a repository can no longer be found at all, so either can rise without any step by the project.
 # A server is also compared only when its earlier record had every check read (none pending), so a check that
 # finishes reading cannot count as a step.
 DATED = ("recent", "active")
 
 
-def better(a, b):
+def better(a, b, *, skip=DATED, newly_applicable=False):
     """(checks now met, checks with more points but still partly met), from record a to record b."""
     met, more = [], []
-    for c in S.CHECKS:
-        if c[0] in DATED:
+    for cid, *_ in S.CHECKS:
+        if cid in skip:
             continue
-        x, y = _pts((a or {}).get(c[0])), _pts((b or {}).get(c[0]))
+        old, new = (a or {}).get(cid), (b or {}).get(cid)
+        if newly_applicable and old == "na" and new == "pass":
+            met.append(cid)
+            continue
+        x, y = _pts(old), _pts(new)
         if x is not None and y is not None and y > x:
-            (met if (b or {}).get(c[0]) == "pass" else more).append(c[0])
+            (met if new == "pass" else more).append(cid)
     return met, more
 
 
@@ -66,6 +70,54 @@ def _read(hdir, day):
         return H._read_gz(os.path.join(hdir, "snapshots", f"{day}.json.gz"))
     except (OSError, ValueError, EOFError, zlib.error):
         return None  # unreadable counts as missing
+
+
+def records(hdir):
+    """Positive observations, newest first. Keep only adjacent snapshots in memory.
+    A daily snapshot also captures promotions without a score event (30 days at 100)."""
+    out, prev, streaks = {}, {}, {}
+    last = None
+    for day in recorded_days(hdir):
+        date = D.fromisoformat(day)
+        doc = _read(hdir, day)
+        cur = doc.get("servers") if isinstance(doc, dict) else None
+        if not isinstance(cur, dict):
+            continue
+        if last is None or date - last != timedelta(days=1):
+            prev, streaks = {}, {}
+        runs = {}
+        for name, b in cur.items():
+            a = prev.get(name)
+            if not b.get("rules") or b.get("score") is None:
+                continue
+            same = a and a.get("rules") == b["rules"] and a.get("score") is not None
+            if b["score"] == 100:
+                runs[name] = 1 + (streaks.get(name, 0) if same else 0)
+            if not same:
+                continue
+            diamond = runs.get(name) == S.DIAMOND_DAYS
+            before, after = a.get("status"), b.get("status")
+            if before == after and not diamond:
+                continue
+            rose = b["score"] > a["score"]
+            # Snapshots do not store the archive flag. Only an explicit Registry
+            # reactivation distinguishes recovery from a missing repository.
+            restored = a.get("registry_status") in ("deprecated", "deleted") and b.get("registry_status") == "active"
+            met, more = better(before, after, skip=() if restored else ("active",), newly_applicable=rose)
+            if not (met or more or diamond):
+                continue  # completing a pending read alone is not a fix
+            row = {"date": day, "checks": met, "improved": more}
+            if rose:
+                row.update({"from": a["score"], "to": b["score"]})
+            if diamond or rose:
+                old, new = S.tier(a["score"], streaks.get(name)), S.tier(b["score"], runs.get(name))
+                if old != new:
+                    row.update(tier_from=old, tier_to=new)
+            out.setdefault(name, []).append(row)
+        prev, streaks, last = cur, runs, date
+    for rows in out.values():
+        rows.reverse()
+    return out
 
 
 def sundays(today):

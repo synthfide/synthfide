@@ -33,25 +33,29 @@ def _gql_query(repos):
     return "query { rateLimit { cost remaining } " + " ".join(parts) + " }"
 
 
-def github_meta(signals, token=None, post=None, limit_s=1800, workers=4, fresh_h=0):
-    """Fill META for every signal with a GitHub repository, 100 repositories per request.
+def github_meta(signals, token=None, post=None, limit_s=1800, workers=4, fresh_h=0, recheck=(), refreshed=None):
+    """Fill META in batches. Servers in recheck bypass the age filter in the same request budget.
     A repository GitHub reports as missing gets archived/pushed_at None and repo_missing; a request that
     fails leaves the fields as they are (unknown, or last run's values). A failed batch is retried once as
-    two halves. Stops after limit_s seconds or when the hourly allowance runs low. Returns the number filled."""
+    two halves. Stops after limit_s seconds or when the hourly allowance runs low. Returns the number filled
+    and adds their (owner, repo) keys to refreshed when supplied."""
     token = token or os.environ.get("GITHUB_TOKEN")
     if not token and post is None:
         return 0
     post = post or (lambda q: get_json_post("https://api.github.com/graphql", {"query": q}, token))
-    want = {}
-    for sig in signals.values():
+    want, forced = {}, set()
+    for name, sig in signals.items():
         g = sig.get("github")
         if g:
-            want.setdefault((g["owner"].lower(), g["repo"].lower()), []).append(g)
+            key = (g["owner"].lower(), g["repo"].lower())
+            want.setdefault(key, []).append(g)
+            if name in recheck:
+                forced.add(key)
     # repositories never filled come first, then the longest ago, so runs that stop at the limit still cover everyone in turn
     now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     if fresh_h:  # skip repositories already read in the last fresh_h hours (a second run on the same day)
         since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - fresh_h * 3600))
-        want = {k: v for k, v in want.items() if min(g.get("meta_at") or "" for g in v) < since}
+        want = {k: v for k, v in want.items() if k in forced or min(g.get("meta_at") or "" for g in v) < since}
     keys = sorted(want, key=lambda k: (min(g.get("meta_at") or "" for g in want[k]), k))
     todo = [(keys[b:b + GQL_BATCH], True) for b in range(0, len(keys), GQL_BATCH)]
     start, stats = time.time(), {"filled": 0, "requests": 0, "failed": 0, "low": False, "streak": 0, "why": ""}
@@ -66,7 +70,7 @@ def github_meta(signals, token=None, post=None, limit_s=1800, workers=4, fresh_h
             return None, why, limited
         data = res["data"]
         missing = {e.get("path", [None])[0] for e in res.get("errors") or [] if e.get("type") == "NOT_FOUND"}
-        filled = 0
+        filled = []
         for i, k in enumerate(batch):
             j = data.get(f"r{i}")
             if isinstance(j, dict):
@@ -82,7 +86,7 @@ def github_meta(signals, token=None, post=None, limit_s=1800, workers=4, fresh_h
                 continue
             for g in want[k]:
                 g.update(v)
-            filled += 1
+            filled.append(k)
         rl = data.get("rateLimit") or {}
         return filled, isinstance(rl.get("remaining"), int) and rl["remaining"] < 20, False
 
@@ -110,7 +114,9 @@ def github_meta(signals, token=None, post=None, limit_s=1800, workers=4, fresh_h
                         h = len(batch) // 2
                         todo[:0] = [(batch[:h], False), (batch[h:], False)]
                     continue
-                stats["filled"] += r[0]
+                stats["filled"] += len(r[0])
+                if refreshed is not None:
+                    refreshed.update(r[0])
                 stats["streak"] = 0
                 stats["low"] = stats["low"] or r[1]  # leave the rest for the next run rather than hit the hourly limit
     print(f"repository metadata: {stats['requests']} requests, {stats['failed']} failed, {len(todo)} batches left, "
@@ -719,7 +725,7 @@ def _bucket(name, days=7):
     return int(hashlib.sha256(name.encode()).hexdigest(), 16) % days
 
 
-def changed_servers(old, use_api, workers=96):
+def changed_servers(old, use_api, workers=96, *, recheck=(), refreshed=None):
     """Servers whose evidence may have changed since their last check, found with cheap requests:
     - the repository's default-branch commit, id, owner or name differs from what the last check saw
       (one GraphQL request per 50 repositories, run before the queue is built);
@@ -729,7 +735,8 @@ def changed_servers(old, use_api, workers=96):
     if use_api:
         before = {n: {k: (s.get("github") or {}).get(k) for k in ("repo_id", "owner_id", "full_name", "archived", "repo_missing")}
                   for n, s in old.items() if s.get("github")}
-        print("repository metadata:", github_meta(old, fresh_h=20), "repositories", flush=True)
+        count = github_meta(old, fresh_h=20, recheck=recheck, refreshed=refreshed)
+        print("repository metadata:", count, "repositories", flush=True)
         for n, s in old.items():
             g = s.get("github")
             if not g:
@@ -774,9 +781,8 @@ def _claimed(sig):
 def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24, max_age_days=7, budget_min=None,
             claims_path=None):
     """Incremental. Scores are recomputed every day from the evidence kept here; evidence is re-read when it may
-    have changed. Order: new servers; entries changed in the Registry (newer updatedAt or a different entry
-    fingerprint), claimed servers (the claim ledger's open records too) and servers whose repository or claim
-    domain changed (changed_servers), each not checked in 20 hours; then evidence older than max_age_days; then
+    have changed. Order: waiting claims, possible fixes on the default branch or a Registry update, new servers,
+    then other claims and repository or domain changes due after 20 hours, evidence older than max_age_days, then
     the seventh of servers whose weekly slot is today. Stops after budget_min minutes; the next run continues."""
     reg = json.load(open(reg_path))
     if names:
@@ -796,7 +802,20 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
     # active claims still waiting for an Early Claim place are re-read in every full run (also a second run on the
     # same day), so a place can only go to claims verified in that run and none waiting is passed over
     pending = {n for n, r in ledger.items() if r.get("active") and not r.get("early_awarded")}
-    changed = changed_servers(old, use_api)
+    # A full run can follow the previous one by only a few hours. Include fresh
+    # heads for file fixes in the usual batch, without re-reading unchanged trees.
+    recheck = set()
+    if use_api and not names:
+        for e in reg:
+            n = e["server"]["name"]
+            g = (old.get(n) or {}).get("github") or {}
+            if (g.get("meta_at") or "") < claim_cutoff or g.get("commit") in (None, UNKNOWN):
+                continue
+            status = S.evaluate(e, old[n])["status"]
+            if any(status[k] == "miss" for k in ("security", "license", "versions", "docs", "setup", "ownership")):
+                recheck.add(n)
+    refreshed = set()
+    changed = changed_servers(old, use_api, recheck=recheck, refreshed=refreshed)
     today = int(time.time() // 86400) % 7
     now_s = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
 
@@ -809,14 +828,22 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
     def _prio(e):
         n = e["server"]["name"]
         if n in pending:
-            return (0, "")  # before everything else, so no time budget can leave them unread
+            return (-2, "")  # before everything else, so no time budget can leave them unread
         if n not in old:  # new servers: the ones our own pages name first, then those with a source to read
             s = e["server"]
             return (0, "0" if n in FIRST else "1" if parse_github((s.get("repository") or {}).get("url")) else
                     "2" if s.get("remotes") else "3")
         c = old[n].get("checked_at", "")
         upd = (e.get("_meta") or {}).get("io.modelcontextprotocol.registry/official", {}).get("updatedAt", "")
-        if refresh or upd > c or old[n].get("entry_fp") != S.entry_fingerprint(e):
+        if upd > c or old[n].get("entry_fp") != S.entry_fingerprint(e):
+            return (-1, c)
+        # A new default-branch commit may fill a missing item. Reuse the metadata already read above.
+        if n in changed:
+            g = old[n].get("github") or {}
+            if (g.get("head_oid") not in (None, "", UNKNOWN, g.get("commit")) and g.get("commit") not in (None, UNKNOWN)
+                    and "miss" in S.evaluate(e, old[n])["status"].values()):
+                return (-1, c)
+        if refresh:
             return (1, c)
         if _incomplete(old[n]) and c < retry_cutoff:
             return (1, c)  # finish what could not be read last time before re-reading anything else
@@ -859,10 +886,14 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
                 sig = f.result()
                 prev = (old.get(sig["name"]) or {}).get("github") or {}
                 g = sig.get("github")
-                if g and prev and (prev.get("owner", "").lower(), prev.get("repo", "").lower()) == (g["owner"].lower(), g["repo"].lower()):
-                    for k in META + ("repo_missing", "meta_at"):  # keep last run's metadata until github_meta refreshes it
-                        if g.get(k) == UNKNOWN and k in prev:
+                key = (g["owner"].lower(), g["repo"].lower()) if g else None
+                if key and key == (prev.get("owner", "").lower(), prev.get("repo", "").lower()):
+                    for k in META + ("repo_missing",):
+                        if g.get(k, UNKNOWN) == UNKNOWN and k in prev:
                             g[k] = prev[k]
+                    # Only a successful lookup in this run can skip the final metadata request.
+                    if key in refreshed:
+                        g["meta_at"] = prev["meta_at"]
                 if LISTING in (by_name[sig["name"]].get("_meta") or {}):
                     sig["first_checked"] = (old.get(sig["name"]) or {}).get("first_checked") or sig["checked_at"]
                 old[sig["name"]] = sig
@@ -873,7 +904,7 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
                 last_save = time.time()
         if budget_min and time.time() - start > budget_min * 60:
             print("time budget reached", flush=True)
-    if use_api:  # repositories first seen in this run
+    if use_api:  # new repositories and file reads still awaiting metadata
         print("repository metadata (new):", github_meta(old, fresh_h=20), "repositories", flush=True)
         # the ids of claims waiting for a place are read again now: a place is bound to this run's identity
         waiting = {n: old[n] for n in pending if n in old and old[n].get("github")}

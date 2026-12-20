@@ -785,7 +785,7 @@ class ScanOrder(unittest.TestCase):
             self.order.append(e["server"]["name"])
             return {"name": e["server"]["name"], "checked_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                     "entry_fp": S.entry_fingerprint(e)}
-        SC.server_signals, SC.changed_servers = fake, (lambda old, use_api: set())
+        SC.server_signals, SC.changed_servers = fake, (lambda old, use_api, **kwargs: set())
         self.d = tempfile.mkdtemp()
 
     def tearDown(self):
