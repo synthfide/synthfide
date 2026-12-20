@@ -5,7 +5,7 @@ import { runInNewContext } from "node:vm";
 
 const page = readFileSync(new URL("../mcp-score/archive.html", import.meta.url), "utf8");
 
-async function open(rows, allowCopy = true, copies = []) {
+async function open(rows, { allowCopy = true, copies = [], proofs = {} } = {}) {
   const elements = Object.fromEntries([...page.matchAll(/id="(\w+)"/g)].map(m =>
     [m[1], { removeAttribute(name) { delete this[name]; } }]));
   const options = [];
@@ -17,7 +17,11 @@ async function open(rows, allowCopy = true, copies = []) {
   Object.defineProperty(day, "selectedOptions", { get: () => options.filter(o => o.value === day.value) });
   const document = { getElementById: id => elements[id] };
   const navigator = allowCopy ? { clipboard: { writeText: text => { elements.clip = text; } } } : {};
-  const fetch = async url => {
+  const fetch = async (url, opts) => {
+    if (opts?.method === "HEAD") {
+      const status = proofs[url] ?? 404;
+      return { ok: status === 200, status };
+    }
     if (url === "https://raw.githubusercontent.com/synthfide/synthfide/mcp-data/archive/mirrors.jsonl") {
       if (!copies) throw Error();
       return { text: () => copies.map(row => JSON.stringify(row)).join("\n") };
@@ -38,24 +42,28 @@ test("show only confirmed Wayback files for the selected day and offer a command
   const files = [date + ".json", date + ".json.sig", "chain.jsonl", "ed25519.pub"];
   const rows = [older, date].map(date => ({ date, key_sha256: "a".repeat(64) }));
   const copies = files.map(file => ({ date, file, url: prefix + file }));
-  const e = await open(rows, true, [
+  const mirrorRows = [
     {date, file: files[0], error: "timeout"}, ...copies,
     {date: older, file: older + ".json", url: prefix + older + ".json"},
     {date: older, file: "chain.jsonl", url: "javascript:alert(1)"},
     {date: older, file: "ed25519.pub", url: prefix + "chain.jsonl"},
-  ]);
+  ];
+  const proofs = { [date + ".json.rekor"]: 200, [older + ".json.ots"]: 200 };
+  const e = await open(rows, { copies: mirrorRows, proofs });
   assert.match(page, /Third-party copies \/ 第三方副本/);
   assert.equal(e.mirrors.hidden, false);
   assert.deepEqual([e.mList, e.mSig, e.mChain, e.mKey].map(a => a.href), copies.map(c => c.url));
   assert.equal(e.mirrorCmd.textContent, "python verify_daily.py " + date + " --mirror " + copies.map(c => c.url).join(" "));
+  assert.ok(!e.rekor.hidden && e.ots.hidden);
   e.day.value = older;
-  e.day.onchange();
+  await e.day.onchange();
+  assert.ok(e.rekor.hidden && !e.ots.hidden);
   assert.equal(e.mList.href, prefix + older + ".json");
   assert.ok(e.mChain.hidden && e.mKey.hidden && e.mSig.hidden && e.mirrorCheck.hidden);
   assert.equal(e.mSig.href, undefined);
   assert.equal(e.mirrorCmd.textContent, "");
   for (const log of [null, [{date, file: files[0], error: "timeout"}]]) {
-    const missing = await open(rows, true, log);
+    const missing = await open(rows, { copies: log });
     assert.ok(missing.mirrors.hidden);
     assert.equal(missing.cmd.textContent, "python verify_daily.py " + date);
   }
@@ -67,7 +75,7 @@ test("each capture time changes the command for the four saved copies", async ()
   const copies = files.map((file, i) => ({
     date, file, url: `https://web.archive.org/web/202612181200${i * 11 + 10}/https://synthfide.com/mcp/archive/${file}`
   }));
-  const command = async log => (await open([{ date, key_sha256: "a".repeat(64) }], true, log)).mirrorCmd.textContent;
+  const command = async log => (await open([{ date, key_sha256: "a".repeat(64) }], { copies: log })).mirrorCmd.textContent;
   const first = await command(copies);
   for (const copy of copies) {
     const changed = { ...copy, url: copy.url.replace(/\d{14}/, "20261218131459") };
@@ -84,7 +92,7 @@ test("copy the selected UTC day and show only the relevant signing links", async
   await e.copy.onclick();
   assert.equal(e.clip, "python verify_daily.py 2026-12-18");
   e.day.value = "2026-12-17";
-  e.day.onchange();
+  await e.day.onchange();
   assert.equal(e.list.href, "2026-12-17.json");
   assert.ok(e.sig.hidden && e.key.hidden);
   await e.copy.onclick();
@@ -100,8 +108,23 @@ test("unavailable dates never become commands", async () => {
 });
 
 test("a browser without clipboard access still shows the command", async () => {
-  const e = await open([{ date: "2026-12-18" }], false);
+  const e = await open([{ date: "2026-12-18" }], { allowCopy: false });
   await e.copy.onclick();
   assert.match(e.status.textContent, /请选中/);
   assert.equal(e.cmd.textContent, "python verify_daily.py 2026-12-18");
+});
+
+test("proof links follow the selected date and distinguish missing files from errors", async () => {
+  const e = await open([{ date: "2026-12-17" }, { date: "2026-12-18" }], { proofs: {
+    "2026-12-18.json.tsr": 200, "2026-12-18.json.tsa.pem": 200, "2026-12-18.json.rekor": 200,
+    "2026-12-17.json.ots": 200, "2026-12-17.json.tsr": 503,
+  } });
+  assert.ok(!e.tsr.hidden && !e.certs.hidden && !e.rekor.hidden && e.ots.hidden);
+  assert.equal(e.proofs.textContent, "");
+  e.day.value = "2026-12-17";
+  await e.day.onchange();
+  assert.ok(e.tsr.hidden && e.certs.hidden && e.rekor.hidden && !e.ots.hidden);
+  assert.match(e.proofs.textContent, /暂时无法查询/);
+  const empty = await open([{ date: "2026-12-19" }]);
+  assert.match(empty.proofs.textContent, /暂无证明文件/);
 });

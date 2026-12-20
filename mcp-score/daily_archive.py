@@ -4,13 +4,12 @@ import hashlib
 import json
 import os
 import shutil
-import subprocess
 import sys
-import tempfile
 import time
 from pathlib import Path
 
-from verify_daily import PUBLIC, chain, check_history, digest, encode, paths, proof_status, signature, valid_day
+from daily_proofs import CERTS, REKOR, TSR, try_timestamp
+from verify_daily import PUBLIC, chain, check_history, digest, encode, paths, signature, valid_day
 
 
 def signing_key():
@@ -73,40 +72,6 @@ def append(ledger, revision):
     index.write_bytes(before + raw)
 
 
-def try_timestamp(manifest, deadline):
-    """Work on disposable copies. Failed upgrades leave the previous proof intact."""
-    proof = manifest.with_suffix(".json.ots")
-    try:
-        raw = manifest.read_bytes()
-        status = None
-        if proof.exists():
-            try:
-                status = proof_status(proof.read_bytes(), raw)
-            except ValueError:
-                pass  # replace a damaged receipt only after a successful new stamp
-        if status == "complete":
-            return
-        with tempfile.TemporaryDirectory() as tmp:
-            src, dst = Path(tmp, manifest.name), Path(tmp, proof.name)
-            src.write_bytes(raw)
-            if status == "pending":
-                shutil.copyfile(proof, dst)
-                command = ["ots", "upgrade", str(dst)]
-            else:
-                command = ["ots", "stamp", str(src)]
-            timeout = min(35, deadline - time.monotonic())
-            if timeout <= 0:
-                return
-            subprocess.run(command, check=True, timeout=timeout)
-            data = dst.read_bytes()
-            proof_status(data, raw)
-            part = proof.with_suffix(".ots.tmp")
-            part.write_bytes(data)
-            part.replace(proof)
-    except (ImportError, OSError, ValueError, subprocess.SubprocessError) as exc:
-        print(f"{manifest.name} time proof deferred / 下次重试时间证明 ({type(exc).__name__})")
-
-
 def timestamps(archive):
     manifests = sorted(archive.glob("*.json"), reverse=True)
     if not manifests:
@@ -135,7 +100,8 @@ def publish(ledger, site):
     shutil.copyfile(here / "archive.html", dest / "index.html")
     shutil.copyfile(here / "verify_daily.py", dest / "verify_daily.py")
     archive = ledger / "archive"
-    for pattern in ("*.json", "*.json.sig", "*.json.ots", "chain.jsonl", PUBLIC):
+    for pattern in ("*.json", "*.json.sig", "*.json.ots", "*.json" + TSR, "*.json" + CERTS,
+                    "*.json" + REKOR, "chain.jsonl", PUBLIC):
         for path in archive.glob(pattern):
             shutil.copyfile(path, dest / path.name)
 

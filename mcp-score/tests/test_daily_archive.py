@@ -30,20 +30,9 @@ DAYS = ["2026-12-17", "2026-12-18", "2026-12-19"]
 REV = "ab" * 20
 
 
-def receipt(raw, complete=False):
-    try:
-        from opentimestamps.core.notary import BitcoinBlockHeaderAttestation, PendingAttestation
-        from opentimestamps.core.op import OpSHA256
-        from opentimestamps.core.serialize import BytesSerializationContext
-        from opentimestamps.core.timestamp import DetachedTimestampFile
-    except ImportError as exc:
-        raise unittest.SkipTest("OpenTimestamps unavailable") from exc
-    proof = DetachedTimestampFile.from_fd(OpSHA256(), io.BytesIO(raw))
-    attestation = BitcoinBlockHeaderAttestation(100) if complete else PendingAttestation("https://example.org")
-    proof.timestamp.attestations.add(attestation)
-    ctx = BytesSerializationContext()
-    proof.serialize(ctx)
-    return ctx.getbytes()
+def receipt(raw):
+    header = b"\x00OpenTimestamps\x00\x00Proof\x00\xbf\x89\xe2\xe8\x84\xe8\x92\x94\x01\x08"
+    return header + bytes.fromhex(V.digest(raw)) + bytes.fromhex("000588960d73d719010164")
 
 
 class Daily(unittest.TestCase):
@@ -282,13 +271,16 @@ class Daily(unittest.TestCase):
                 code = V.main([str(path), "--mirror", link, *args])
             return code, output.getvalue()
 
-        with patch.object(V, "urlopen", side_effect=original), patch.object(V, "build_opener") as opener:
+        with patch.object(V, "urlopen", side_effect=original) as github, patch.object(V, "build_opener") as opener:
             opener.return_value.open.side_effect = copied
             code, output = run()
             self.assertEqual(code, 0, output)
             self.assertIn("签名有效", output)
             self.assertEqual(set(seen), {"chain.jsonl", path.name, path.name + ".sig", V.PUBLIC})
             self.assertEqual(seen.count(V.PUBLIC), 1)
+            fetched = {call.args[0] for call in github.call_args_list}
+            for suffix in (".tsr", ".rekor", ".ots"):
+                self.assertIn(V.DATA + "mcp-data/archive/" + path.name + suffix, fetched)
             log.write_bytes(b"")
             self.assertIn("no matching set", run()[1])
             self.assertEqual(run(*links[1:])[0], 0)
@@ -696,64 +688,43 @@ class Daily(unittest.TestCase):
     def test_timeouts_rotate_history_and_reserve_each_new_day(self):
         oldest = self.add("2026-12-01")
         for n in range(2, 8):
-            path = self.add(f"2026-12-{n:02}")
-            path.with_suffix(".json.ots").write_bytes(receipt(path.read_bytes()))
+            self.add(f"2026-12-{n:02}")
+
         now = 0
         calls = []
-        def timeout(command, check, timeout):
+        def timeout(manifest, deadline):
             nonlocal now
-            calls.append((command[1], Path(command[-1]).name))
-            now += timeout
-            raise subprocess.TimeoutExpired(command, timeout)
+            calls.append(manifest.name)
+            now += min(35, deadline - now)
         for n in range(8, 12):
             newest = self.add(f"2026-12-{n:02}")
             start, offset = now, len(calls)
-            with patch.object(A.time, "monotonic", side_effect=lambda: now), patch.object(subprocess, "run", side_effect=timeout):
+            with patch.object(A.time, "monotonic", side_effect=lambda: now), patch.object(A, "try_timestamp", side_effect=timeout):
                 A.timestamps(self.archive)
-            self.assertEqual(calls[offset], ("stamp", newest.name))
+            self.assertEqual(calls[offset], newest.name)
             self.assertGreater(len(calls) - offset, 1)
             self.assertLessEqual(now - start, 180)
             if n == 8:
-                self.assertNotIn(("stamp", oldest.name), calls)
+                self.assertNotIn(oldest.name, calls)
             if n == 9:
-                self.assertIn(("stamp", oldest.name), calls)
+                self.assertIn(oldest.name, calls)
         for n in range(2, 8):
-            self.assertIn(("upgrade", f"2026-12-{n:02}.json.ots"), calls)
+            self.assertIn(f"2026-12-{n:02}.json", calls)
         A.publish(self.root, self.root / "site")
         self.assertFalse((self.root / "site/mcp/archive/timestamp-cursor.txt").exists())
 
-    def test_timestamp_failure_retry_upgrade_and_publish(self):
+    def test_legacy_proof_read_only_and_publish(self):
         path = self.add(DAYS[0], True)
         raw = path.read_bytes()
         proof = path.with_suffix(".json.ots")
+        proof.write_bytes(receipt(raw))
         site = self.root / "_site"
-        with patch.object(subprocess, "run", side_effect=subprocess.TimeoutExpired("ots", 35)):
-            A.timestamps(self.archive)
-        self.assertFalse(proof.exists())
-        A.publish(self.root, site)
         out = site / "mcp" / "archive"
-        self.assertIn("尚无时间证明", self.check(path))
-        self.assertEqual((out / path.name).read_bytes(), raw)
-        def stamp(command, **kwargs):
-            src = Path(command[-1])
-            if command[1] == "stamp":
-                self.assertEqual(src.read_bytes(), raw)
-                src.with_suffix(".json.ots").write_bytes(receipt(raw))
-            else:
-                self.assertEqual(command[1], "upgrade")
-                self.assertEqual(src.read_bytes(), receipt(raw))
-                src.write_bytes(receipt(raw, True))
-        with patch.object(subprocess, "run", side_effect=stamp):
-            A.timestamps(self.archive)
-        self.assertIn("待确认", self.check(path))
-        with patch.object(subprocess, "run", side_effect=FileNotFoundError):
+        with patch("daily_proofs.request", side_effect=TimeoutError), patch.object(subprocess, "run", side_effect=FileNotFoundError):
             A.timestamps(self.archive)
         self.assertEqual(proof.read_bytes(), receipt(raw))
-        with patch.object(subprocess, "run", side_effect=stamp) as run:
-            A.timestamps(self.archive)
-            A.timestamps(self.archive)
-            self.assertEqual(run.call_count, 1)
-        self.assertIn("时间尚未核实", self.check(path))
+        with patch.dict(sys.modules, {"opentimestamps.core.notary": None}):
+            self.assertIn("时间尚未核实", self.check(path))
         with patch.object(subprocess, "run") as run:
             self.assertIn("时间已由", self.check(path, 0, "--time"))
             self.assertEqual(run.call_args.args[0][:2], ["ots", "verify"])
@@ -785,14 +756,15 @@ class Daily(unittest.TestCase):
         self.assertLess(workflow.index(stamp), workflow.index("git add archive"))
         self.assertIn("daily_archive.py publish ledger _site", workflow)
 
-    def test_timestamp_install_failure_still_publishes_signed_record(self):
+    def test_timestamp_failure_still_publishes_signed_record(self):
         workflow = (HERE.parent / ".github/workflows/mcp-score.yml").read_text(encoding="utf-8")
         steps = workflow.split("      - name: ")
         stamp = next(s for s in steps if "daily_archive.py timestamps" in s)
         self.assertIn("continue-on-error: true", stamp)
-        self.assertNotIn("opentimestamps", workflow.replace(stamp, "").lower())
-        self.assertIn("opentimestamps==0.5.0", stamp)
-        self.assertIn("opentimestamps-client==0.8.0", stamp)
+        for file in (HERE.parent / ".github/workflows").glob("*.yml"):
+            self.assertNotIn("opentimestamps", file.read_text(encoding="utf-8").lower())
+        self.assertIn("vars.SYNTHFIDE_TSA_URLS", stamp)
+        self.assertRegex(stamp, r"(?m)^        timeout-minutes: [1-5]$")
         ledger = self.root / "ledger"
         (ledger / "history/snapshots").mkdir(parents=True)
         H.commit(str(ledger / "history"), DAYS[0], "1.1", {}, [], None)
@@ -809,7 +781,7 @@ git() {{
   esac
 }}
 export -f git
-python() {{ {shlex.quote(Path(sys.executable).as_posix())} {shlex.quote(HERE.parent.as_posix())}/"$@"; }}
+python() {{ if [[ "$2" == timestamps ]]; then return 1; fi; {shlex.quote(Path(sys.executable).as_posix())} {shlex.quote(HERE.parent.as_posix())}/"$@"; }}
 """
         (self.root / "mcp-score").mkdir()
         (self.root / "mcp-score/push_ledger.sh").write_bytes((HERE / "push_ledger.sh").read_bytes().replace(b"\r\n", b"\n"))

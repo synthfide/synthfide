@@ -547,9 +547,10 @@ jobs:
       - name: Stamp new records and complete pending proofs
         if: env.QUICK != 'true' && env.DRY != 'true'
         continue-on-error: true
-        run: |
-          pip install -q opentimestamps==0.5.0 opentimestamps-client==0.8.0
-          python mcp-score/daily_archive.py timestamps ledger
+        timeout-minutes: 4
+        env:
+          SYNTHFIDE_TSA_URLS: ${{ vars.SYNTHFIDE_TSA_URLS }}
+        run: python mcp-score/daily_archive.py timestamps ledger
       - name: Publish history and archive together
         if: env.QUICK != 'true' && env.DRY != 'true'
         run: |
