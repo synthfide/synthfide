@@ -116,7 +116,12 @@ describe("channel counts", () => {
     expect(c.since).toBe("2031-03-10");
     expect(c.weeks.map((w) => w.rows?.length ?? null)).toEqual([1, 1, null, null, null, null]);
     const fresh = sqlite(false);
+    await record(fresh, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-11"), CH); // before the first run: not kept
+    expect(chanRows(fresh)).toEqual([]);
     expect((await channels(fresh, "2031-03-11"))!.weeks.every((w) => w.rows === null)).toBe(true); // nothing at all before the first run
+    await rollup(fresh, D("2031-03-11", "13:07:00"));
+    await record(fresh, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-11", "14:00:00"), CH);
+    expect(chanRows(fresh).length).toBe(1);
   });
   it("holds back channel records while an old network record is still there, and marks those days", async () => {
     const db = sqlite();
@@ -127,6 +132,10 @@ describe("channel counts", () => {
     const c = (await channels(db, "2031-03-12"))!;
     expect(c.stale).toBe("2031-03-01");
     expect(c.weeks[0]).toMatchObject({ week: "2031-03-10", paused: true });
+    const full = sqlite();
+    full.raw.exec(`INSERT INTO usage_nets VALUES ('2031-03-01', 'k', 'old'); INSERT INTO usage_budget VALUES ('2031-03-11', ${ROWS_MAX - 6})`);
+    await record(full, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-11"), CH);
+    expect(rows(full, "SELECT * FROM chan_paused")).toEqual([]); // no room: nothing written, the day shows as full
     db.raw.exec("DELETE FROM usage_nets");
     await record(db, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-11"), CH);
     expect(chanRows(db).length).toBe(1);

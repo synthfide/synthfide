@@ -77,9 +77,11 @@ export async function record(db: DB | undefined, client: Client, tool: string, o
     if (ch && net) {
       // like usage_nets: no new hash while any is older than KEEP_DAYS + 1 days; such a day is noted, so its week shows it
       const old = "(EXISTS (SELECT 1 FROM usage_nets WHERE day < ?5) OR EXISTS (SELECT 1 FROM chan_nets WHERE day < ?5))", cut = addDays(day, -KEEP_DAYS - 1);
-      s.push(db.prepare(`INSERT OR IGNORE INTO chan_nets (day, via, m, kid, hash) SELECT ?9, ?1, ?2, ?3, ?4 WHERE ${room(cost)} AND NOT ${old}`)
-        .bind(...b(ch.via, ch.m, net.kid, net.hash, cut)));
-      s.push(db.prepare(`INSERT OR IGNORE INTO chan_paused (day) SELECT ?9 WHERE ${old}`).bind(...b(null, null, null, null, cut)));
+      // and nothing before the hourly run has started counting (chan_start), so the page's start date is exact
+      s.push(db.prepare(`INSERT OR IGNORE INTO chan_nets (day, via, m, kid, hash) SELECT ?9, ?1, ?2, ?3, ?4 WHERE ${room(cost)} AND NOT ${old}
+        AND EXISTS (SELECT 1 FROM chan_start)`).bind(...b(ch.via, ch.m, net.kid, net.hash, cut)));
+      // within the day's budget too (a full day is marked as such anyway)
+      s.push(db.prepare(`INSERT OR IGNORE INTO chan_paused (day) SELECT ?9 WHERE ${room(cost)} AND ${old}`).bind(...b(null, null, null, null, cut)));
     }
     s.push(db.prepare(`INSERT INTO usage_budget (day, rows) VALUES (?9, ${cost})
       ON CONFLICT(day) DO UPDATE SET rows = rows + ${cost} WHERE rows + ${cost} <= ${ROWS_MAX}`).bind(...b()));
