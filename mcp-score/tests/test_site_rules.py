@@ -329,8 +329,25 @@ class PlainWordsForPeople(unittest.TestCase):
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
         import build as BD
         early = BD.early_page({"limit": 500, "remaining": 499, "full": False, "awarded_total": 1, "active_total": 1, "servers": []}, "../../")
+        # the text people read stays plain; the copy-ready prompt is written for their AI assistant
+        people = re.sub(r'<div class="prompt">.*?</div></div>', "", early, flags=re.S)
+        people = re.sub(r'<blockquote id="early-prompt-[^"]+"[^>]*>.*?</blockquote>', "", people, flags=re.S)
         for w in ("claim_server", "MCP Registry 中", "official MCP Registry when", "DNS"):
+            self.assertNotIn(w, people)
+
+    def test_early_page_hands_the_agent_prompt_over_itself(self):
+        # Early Claim used to say "on the server page, expand ..." and people could not find it: the prompt is on the page, with a copy button
+        import sys
+        sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
+        import build as BD
+        early = BD.early_page({"limit": 500, "remaining": 499, "full": False, "awarded_total": 1, "active_total": 1, "servers": []}, "../../")
+        self.assertIn('data-copy-lang="early-prompt"', early)
+        for l in ("en", "zh-CN"):
+            self.assertRegex(early, rf'<blockquote id="early-prompt-{l}" lang="{l}">[^<]*claim_server[^<]*/claim/verify')
+        for w in ("On your server's page, open", "在服务器页面展开"):
             self.assertNotIn(w, early)
+        full = BD.early_page({"limit": 500, "remaining": 0, "full": True, "awarded_total": 500, "active_total": 500, "servers": []}, "../../")
+        self.assertNotIn("early-prompt", full)
         src = open(os.path.join(os.path.dirname(__file__), "..", "build.py"), encoding="utf-8").read()
         sec = src[src.find('<section id="claim">'):src.find('</section>', src.find('<section id="claim">'))]
         for w in ("DNS", "claim_server", "io.github", "TXT"):

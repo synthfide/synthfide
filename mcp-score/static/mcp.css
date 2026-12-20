@@ -42,7 +42,7 @@ aside .copy{padding:7px 12px;font-size:12.5px}
 @media(max-width:900px){.grid3{grid-template-columns:1fr}}
 .early-tag{margin-left:8px;font-size:12.5px}
 .earlyline{margin-top:14px}
-.early-page h2{margin-top:28px}
+.early-page h2{margin-top:28px}.early-page .prompt{margin:12px 0 8px}
 .earlycount{font-size:15px;margin:22px 0 8px}.earlycount b{font-size:40px;color:#9A6A00;margin-right:4px;font-weight:600}
 .earlybar{height:8px;border-radius:99px;background:#F3E8C8;overflow:hidden;max-width:520px}.earlybar i{display:block;height:100%;background:linear-gradient(90deg,#F7C948,#D99A06)}
 .earlyfull{margin:18px 0;padding:14px 16px;border-radius:12px;background:#EEF3FF;color:#1D4ED8;font-weight:600}
