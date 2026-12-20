@@ -114,7 +114,7 @@ def page(k, agent):
                      "Synthfide 让智能体之间快速分清能不能合作：对方是谁、谁站在它背后、有多透明，全部基于公开、可核验的信息，免费查询。"),
              menu=tr("Menu", "菜单"))
     mission = tr("Agent trust network", "智能体信任网络")
-    title = tr("Help agents tell, fast, if they can work together.", '<span class="nw">让智能体之间，</span><span class="nw">快速分清能不能合作</span>')
+    title = tr("Let every AI agent work together with confidence.", '<span class="nw">让全球的智能体</span><span class="nw">都能够放心合作</span>')
     sub = tr("Before working together, see who the other side is, who stands behind it, and how open it is. All from public, verifiable information. Free.",
              "合作之前，先看清对方是谁、谁站在它背后、有多透明。全部来自公开、可核验的信息，免费。")
     labels = tr("Tools", "工具"), tr("AI agents", "智能体")
