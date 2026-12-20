@@ -1,0 +1,82 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Check a daily record · 核实每日记录 | Synthfide</title>
+<style>
+body{margin:auto;padding:2rem 1rem 4rem;max-width:46rem;background:#f7f9fc;color:#13243e;font:1rem/1.6 system-ui,sans-serif}
+a{color:#075ca8;text-underline-offset:.2em}h1,h2{line-height:1.3}p{margin:.55rem 0}
+section{background:white;border:1px solid #d5dfeb;border-radius:1rem;padding:1.3rem;margin-top:1.6rem}
+h2{font-size:1.18rem;margin-top:0}select,button{padding:.6rem .9rem;border:1px solid #97a9bf;border-radius:.5rem;font:inherit}
+button{cursor:pointer;background:#144b91;color:white}button:disabled{opacity:.55}
+pre{background:#edf3fb;padding:.8rem;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
+</style>
+</head>
+<body>
+<nav><a href="/mcp/">Synthfide · MCP</a> / <a href="chain.jsonl">Daily list · 每日清单汇总</a></nav>
+<main>
+<h1>Has a daily record changed?<br><span lang="zh">某一天的记录变过吗？</span></h1>
+<p>Compare the saved MCP scores and change log with the list published for that date. Each list also identifies the previous one.</p>
+<p lang="zh">把当天保存的 MCP 评分和变化记录与当天清单逐一比对。每份清单还记着上一份的文件指纹。</p>
+<section>
+<h2>1 · Prepare once / 首次使用</h2>
+<p>Save <a href="verify_daily.py" download>verify_daily.py</a> and open a terminal in its folder. With Python 3.12 installed, run the following command.</p>
+<p lang="zh">下载上面的核实脚本，在它所在的文件夹打开终端。安装好 Python 3.12 后，运行下面的命令。</p>
+<pre>python -m pip install cryptography opentimestamps-client</pre>
+</section>
+<section>
+<h2>2 · Choose a day and run the command / 选一天，运行命令</h2>
+<label for="day">Date / 日期 (UTC)</label> <select id="day" disabled></select>
+<pre id="cmd">Loading dates… / 正在读取日期…</pre>
+<button id="copy" disabled>Copy command / 复制命令</button> <span id="status" role="status"></span>
+<p id="links" hidden><a id="list">Manifest / 清单</a> · <a id="sig">Signature / 签名</a> · <a id="key" href="ed25519.pub" download>Public key / 公钥</a> · <a id="ots">Time proof if available / 时间证明（如有）</a></p>
+<p>Keep a copy of the list to compare later. You can replace the date with its filename. Add <code>--key ed25519.pub</code> to require a signature matching a public key you saved earlier.</p>
+<p lang="zh">建议保存清单，以后把命令里的日期换成清单文件名就能复查。加上 <code>--key ed25519.pub</code> 可要求签名必须与之前保存的公钥相符。</p>
+</section>
+<section>
+<h2>3 · Read the result / 看懂结果</h2>
+<p><b>MATCH</b> means the four files match the selected list and the archive links are intact. The script also checks each day's list, signature status and snapshot. It reports missing dates separately. If <b>mcp-data is ahead</b>, the branch has added records since the website was published.</p>
+<p lang="zh"><b>一致</b>表示当天四个文件与清单相符，前后清单能接上。脚本也会逐日核实清单、签名状态和快照，单独列出存档中缺少的日期。<b>发布尚未同步</b>表示分支已追加记录，网站还没更新到该日期。</p>
+<p>A valid signature ties the list to the public key. An unsigned list only lets you compare contents. For <b>MISMATCH</b>, the message identifies the difference. <b>CHECK FAILED</b> means the check could not finish.</p>
+<p lang="zh">签名有效表示清单与公钥匹配。未签名时只能比对内容。<b>不一致</b>时请看提示的差异。<b>无法核实</b>表示检查未完成。</p>
+<p>Time is checked separately. With a synced Bitcoin Core node, add <code>--time</code> to run <a href="https://github.com/opentimestamps/opentimestamps-client">OpenTimestamps</a>. A verified proof shows the list existed by the reported time. It cannot tell exactly when the scan ran. A missing or pending proof gives no confirmed time. Later runs retry, so the proof may be dated later.</p>
+<p lang="zh">时间要单独核实。电脑上有已同步的 Bitcoin Core 节点时，在命令末尾加 <code>--time</code>。核实成功只说明清单最迟在显示的时间已存在，无法确定扫描的准确时刻。证明缺失或待确认时，时间尚未核实。后续运行会重试，补到的证明可能晚于扫描日。</p>
+</section>
+</main>
+<script>
+const get = id => document.getElementById(id);
+const day = get('day'), cmd = get('cmd'), copy = get('copy'), statusText = get('status');
+function choose() {
+  const file = day.value + '.json';
+  cmd.textContent = 'python verify_daily.py ' + day.value;
+  statusText.textContent = '';
+  get('list').href = file;
+  get('sig').href = file + '.sig';
+  get('ots').href = file + '.ots';
+  get('key').hidden = get('sig').hidden = day.selectedOptions[0].dataset.signed !== 'yes';
+  get('links').hidden = false;
+  day.disabled = copy.disabled = false;
+}
+day.onchange = choose;
+copy.onclick = async () => {
+  try {
+    await navigator.clipboard.writeText(cmd.textContent);
+    statusText.textContent = 'Copied / 已复制';
+  } catch {
+    statusText.textContent = 'Select and copy the command above / 请选中上方命令复制';
+  }
+};
+fetch('chain.jsonl').then(r => r.text()).then(text => {
+  for (const line of text.trim().split('\n').reverse()) {
+    const row = JSON.parse(line);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(row.date)) throw Error();
+    const option = new Option(row.date, row.date);
+    option.dataset.signed = row.key_sha256 ? 'yes' : 'no';
+    day.add(option);
+  }
+  choose();
+}).catch(() => { cmd.textContent = 'Dates unavailable / 暂时无法读取日期'; });
+</script>
+</body>
+</html>

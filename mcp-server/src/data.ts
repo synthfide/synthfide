@@ -29,13 +29,15 @@ export interface Report {
   name: string; title?: string; score: number | null; tier?: string | null; passed?: number; total?: number; pending?: number;
   coverage?: number; percentile?: number | null; weekly_change?: number | null; status?: Record<string, string>;
   evidence?: Record<string, unknown>; tips?: Tip[]; card?: { en: string; zh: string }; claim?: boolean; early_claim?: boolean; early_no?: number | null; summary?: { en: string; zh: string };
-  checked_at?: string; rules?: string;
+  checked_at?: string | null; rules?: string;
   /** Usage reports of the last 30 days, once enough independent networks have reported (mcp-score/outcomes.py); null until then. */
   usage_30d?: Record<string, unknown> | null;
   /** For each way to install: keys the Registry entry says you must provide, the OSV record count for the exact version
    * and npm install-script declarations (mcp-score/before_install.py), and for a remote address the tools it lists with
    * the server's own marks and the last change between two reads (mcp-score/tool_list.py). Never part of the score. */
   before_install?: Record<string, unknown>[];
+  changes?: { date: string; field: string; from: string | string[] | boolean | null; to: string | string[] | boolean | null;
+    via?: string; server_text?: { tool: string } }[];
   /** Only while score is null: the checks still to complete, and why the score is not published yet. */
   pending_checks?: string[]; pending_note?: { en: string; zh: string } | null;
 }
