@@ -345,7 +345,7 @@ class PlainWordsForPeople(unittest.TestCase):
         for l in ("en", "zh-CN"):
             self.assertRegex(early, rf'<blockquote id="early-prompt-{l}" lang="{l}">[^<]*claim_server[^<]*/claim/verify')
         # the assistant stops on a server already claimed, asks when the project names more than one, and verifies with every field the tool needs
-        for w in ("already claimed", "ask me which one", 'same name, action &quot;verify&quot;', "已经认领过", "先问我认领哪一个", "name 不变", "发给 AI 助手", "For your AI assistant"):
+        for w in ("already claimed", "ask me which one", "If you find no name", 'same name, action &quot;verify&quot;', "已经认领过", "先问我认领哪一个", "找不到名称", "name 不变", "发给 AI 助手", "For your AI assistant"):
             self.assertIn(w, early)
         self.assertNotIn("<b>prompt</b>", early)
         for w in ("On your server's page, open", "在服务器页面展开"):
