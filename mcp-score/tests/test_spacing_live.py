@@ -69,7 +69,7 @@ class NoEmptyBands(unittest.TestCase):
             threading.Thread(target=httpd.serve_forever, daemon=True).start()
             try:
                 env = {**os.environ, "NODE_PATH": os.environ.get("NODE_PATH", "") + os.pathsep +
-                       subprocess.run(["npm", "root", "-g"], capture_output=True, text=True).stdout.strip()}
+                       subprocess.run([shutil.which("npm"), "root", "-g"], capture_output=True, text=True).stdout.strip()}
                 p = subprocess.run(["node", "-e", SCAN, f"http://127.0.0.1:{httpd.server_address[1]}/", json.dumps(pages), str(LIMIT)],
                                    capture_output=True, text=True, timeout=180, env=env)
             finally:

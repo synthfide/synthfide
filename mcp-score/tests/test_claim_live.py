@@ -30,6 +30,16 @@ const a = process.argv.slice(-2), url = a[0], cases = JSON.parse(a[1]);
     await p.goto(url + id + "/index.html?lang=zh-CN" + (c.query || ""));
     await p.waitForFunction(() => document.querySelector(".srv[data-claim-ready]"));
     await p.waitForTimeout(150);
+    const progress = p.locator('[data-copy-lang="progress"]'), copied = [];
+    if (await progress.isVisible()) {
+      await p.evaluate(() => Object.defineProperty(navigator, "clipboard", {value: {writeText: async t => window.clip = t}}));
+      for (const lang of ["zh-CN", "en"]) {
+        await p.evaluate(l => document.documentElement.setAttribute("data-lang", l), lang);
+        await progress.click();
+        copied.push(await p.evaluate(() => window.clip));
+      }
+      await p.evaluate(() => document.documentElement.setAttribute("data-lang", "zh-CN"));
+    }
     out[id] = await p.evaluate(() => ({
       srv: document.querySelector(".srv").innerText,
       mark: !!document.querySelector(".srv .hid .early"),
@@ -46,6 +56,7 @@ const a = process.argv.slice(-2), url = a[0], cases = JSON.parse(a[1]);
       // and between the claim card and the checks right under it
       bandGap: document.querySelector(".hrest #claim") ? document.querySelector("#checks").getBoundingClientRect().top - document.querySelector(".hrest #claim").getBoundingClientRect().bottom : 0,
     }));
+    out[id].copied = copied;
     await p.close();
   }
   await b.close();
@@ -109,7 +120,8 @@ class LiveClaim(unittest.TestCase):
         cases = {}
         for cid, case in CASES.items():
             snap, api = case[0], case[1]
-            r = server(**snap)
+            r = server(**snap, improvements=[{"date": "2026-12-18", "checks": ["security"], "improved": [],
+                                             "from": 95, "to": 100, "tier_from": "gold", "tier_to": "platinum"}])
             if not r.get("early_claim"):
                 r["early_no"] = None
             r["summary"] = {"en": BD.one_line(r, "en"), "zh": BD.one_line(r, "zh")}
@@ -124,7 +136,7 @@ class LiveClaim(unittest.TestCase):
         # pages sit at c/x/y/<case>/ so "../../../../" is the site root
         p = subprocess.run(["node", "-e", DRIVER, url, json.dumps(cases)], capture_output=True, text=True, timeout=120,
                            env={**os.environ, "NODE_PATH": os.environ.get("NODE_PATH", "") + os.pathsep +
-                                subprocess.run(["npm", "root", "-g"], capture_output=True, text=True).stdout.strip()})
+                                subprocess.run([shutil.which("npm"), "root", "-g"], capture_output=True, text=True).stdout.strip()})
         if p.returncode:
             raise RuntimeError(p.stderr[-2000:])
         cls.out = json.loads(p.stdout.strip().splitlines()[-1])
@@ -138,6 +150,17 @@ class LiveClaim(unittest.TestCase):
         o = self.out["unclaimed-ineligible"]
         self.assertFalse(o["mark"])
         self.assertNotIn("早期认领", o["srv"])
+
+    def test_readme_copy_tracks_claim_and_language(self):
+        for cid in ("unclaimed-ineligible", "claim-lost"):
+            self.assertEqual(self.out[cid]["copied"], [])
+        for cid in ("place-lost", "github-ok-status-down", "api-down-live-claimed"):
+            zh, en = self.out[cid]["copied"]
+            for text, lang, label in ((zh, "zh-CN", "黄金 → 铂金"), (en, "en", "Gold → Platinum")):
+                self.assertIn("2026-12-18", text)
+                self.assertIn("95 → 100", text)
+                self.assertIn(label, text)
+                self.assertTrue(text.endswith(f"](https://synthfide.com/mcp/s/{NAME}/?lang={lang}#improvements)"))
 
     def test_places_line_only_where_a_place_can_be_won(self):
         o = self.out["unclaimed-eligible"]

@@ -1597,6 +1597,105 @@ class Incremental(unittest.TestCase):
         sc.collect(os.path.join(d, "r.json"), os.path.join(d, "s.json"), use_api=True)
         self.assertEqual(sorted(seen), ["io.github.a/x", "io.github.a/y"])
 
+    def test_full_scan_rechecks_fresh_heads_for_missing_files_only(self):
+        import scan
+        from unittest.mock import patch
+        files, unchanged, complete = ("io.github.a/" + x for x in ("files", "unchanged", "complete"))
+        reg, sigs = self._base([files, unchanged, complete], hours=2)
+        for n, sig in sigs.items():
+            sig["github"] = gh(**sig["github"], public=True, head_oid="c1", meta_at=sig["checked_at"],
+                               security_file="SECURITY.md" if n == complete else None)
+        queries, reads = [], []
+
+        def post(url, payload, token):
+            repos = re.findall(r'name: "([^"]+)"', payload["query"])
+            queries.append(repos)
+            return {"data": {f"r{i}": {"defaultBranchRef": {"name": "main", "target": {
+                "oid": "c2" if repo == "files" else "c1"}}} for i, repo in enumerate(repos)}}
+
+        def tree(owner, repo):
+            reads.append(repo)
+            return "c2", {"README.md", "SECURITY.md", "LICENSE", "CHANGELOG.md"}
+
+        self._patch(scan, get_json_post=post, repo_tree=tree, http=lambda url: (200, b"## Install\n" * 40))
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, GITHUB_TOKEN="test"):
+            rp, sp = (os.path.join(d, x) for x in ("reg", "sig"))
+            for path, obj in ((rp, reg), (sp, sigs)):
+                with open(path, "w") as f:
+                    json.dump(obj, f)
+            scan.collect(rp, sp, use_api=True, workers=1)
+            with open(sp) as f:
+                saved = json.load(f)
+        self.assertEqual(queries, [["files", "unchanged"]])
+        self.assertEqual(set(reads), {"files"})
+        self.assertEqual(saved[files]["github"]["commit"], "c2")
+        self.assertEqual(S.evaluate(reg[0], saved[files])["status"]["security"], "pass")
+
+    def test_registry_reactivation_rechecks_archive_status_after_file_read(self):
+        import history, improved, scan
+        from pathlib import Path
+        from unittest.mock import patch
+
+        name = "io.github.alice/tool"
+        at = "2026-12-15T22:00:00Z"
+        before = entry(status="deprecated", updated=at)
+        after = entry(status="active", updated="2026-12-15T23:00:00Z")
+        sig = {"checked_at": at, "entry_fp": S.entry_fingerprint(before),
+               "github": gh(public=True, commit="c1", head_oid="c1", meta_at=at)}
+        status = S.evaluate(before, sig, now=NOW)["status"]
+        self.assertEqual(status["active"], "miss")
+        for check in ("security", "license", "versions", "docs", "setup", "ownership"):
+            self.assertEqual(status[check], "pass")
+
+        def post(url, payload, token):
+            return {"data": {"r0": {"isArchived": True, "pushedAt": sig["github"]["pushed_at"],
+                                    "defaultBranchRef": {"name": "main", "target": {"oid": "c1"}}}}}
+
+        tree = ("c1", {"README.md", "SECURITY.md", "LICENSE", "CHANGELOG.md"})
+        self._patch(scan, get_json_post=post, repo_tree=lambda owner, repo: tree,
+                    http=lambda url: (200, b"## Install\n" * 40))
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, GITHUB_TOKEN="test"):
+            rp, sp = Path(d) / "reg", Path(d) / "sig"
+            rp.write_text(json.dumps([after]))
+            sp.write_text(json.dumps({name: sig}))
+            history.update(d, [before], {name: sig}, date="2026-12-15")
+            with patch("time.time", return_value=NOW.timestamp()):
+                scan.collect(str(rp), str(sp), use_api=True, workers=1)
+            saved = json.loads(sp.read_text())
+            history.update(d, [after], saved, date="2026-12-16")
+            active = S.evaluate(after, saved[name], now=NOW)["status"]["active"]
+            self.assertEqual((saved[name]["github"]["archived"], active, improved.records(d)), (True, "miss", {}))
+
+    def test_possible_fixes_come_after_waiting_claims_and_before_routine_work(self):
+        import scan
+        names = ["io.github.a/" + x for x in ("routine", "unchanged", "files", "registry", "waiting", "new")]
+        routine, unchanged, files, registry, waiting, new = names
+        reg, sigs = self._base(names, hours=2, public=True, security_file=None)
+        del sigs[new]
+        sigs[routine]["checked_at"] = "2020-01-02T00:00:00Z"
+        reg[3]["server"]["version"] = "2.0.0"
+        order = []
+        def meta(old, **kw):
+            for n in (files, unchanged):
+                if old.get(n, {}).get("github"):
+                    old[n]["github"]["head_oid"] = "c2" if n == files else "c1"
+            return 2
+        def read(e, api):
+            n = e["server"]["name"]
+            order.append(n)
+            return {"name": n, "entry_fp": S.entry_fingerprint(e), "checked_at": sigs[unchanged]["checked_at"]}
+        self._patch(scan, github_meta=meta, server_signals=read, _bucket=lambda n: -1)
+        with tempfile.TemporaryDirectory() as d:
+            rp, sp, cp = (os.path.join(d, x) for x in ("reg", "sig", "claims"))
+            for path, obj in ((rp, reg), (sp, sigs), (cp, {waiting: {"active": True}})):
+                with open(path, "w") as f:
+                    json.dump(obj, f)
+            scan.collect(rp, sp, use_api=True, workers=1, claims_path=cp)
+            self.assertEqual(order, [waiting, files, registry, new, routine])
+            order.clear()
+            scan.collect(rp, sp, use_api=True, workers=1)
+            self.assertEqual(order, [])
+
     def test_new_domain_claim_is_found_the_same_day(self):
         reg, sigs = self._base(["com.example/x", "com.example/y"])
         for n in sigs:

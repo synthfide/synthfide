@@ -83,7 +83,8 @@
           (has?'<button type="button" class="sharebtn" data-fx-copy="'+i+'">'+T("Copy","复制")+'</button><button type="button" class="sharebtn" data-fx-dl="'+i+'">'+T("Download","下载")+'</button>':'')+'</div>'+
           (has?'<details><summary>'+T("Preview","预览")+'</summary><pre>'+esc(f.content)+'</pre></details>':'')+'</li>'}).join("")+'</ul>'+
       '<p class="muted"><small>'+T("“Add it on GitHub” opens the new file already filled in: press the green button to save it. Not a maintainer? GitHub sends it to the project as a suggested change."+(fx.some(function(f){return f.estimate})?" ≈ marks an estimate while some checks are still being read.":""),"点“在 GitHub 上添加”会打开已填好内容的新文件，点绿色按钮保存即可。不是项目成员也能用：GitHub 会把它作为修改建议发给项目方。"+(fx.some(function(f){return f.estimate})?"≈ 表示还有检查没读完，加分是估算。":""))+'</small></p>'+
-      (r.fix_prompt?'<details class="fx-agent"><summary>'+T("Let your agent add them all","让智能体一次加好")+'</summary><p class="muted">'+T("Send this to your coding agent (Claude Code, Cursor, Codex…). It adds the files and sends you the link to the change.","发给你的编程智能体（Claude Code、Cursor、Codex 等）。它会加好这些文件，并把改动链接发给你。")+'</p><pre id="fx-en" lang="en">'+esc(r.fix_prompt.en)+'</pre><pre id="fx-zh-CN" lang="zh-CN">'+esc(r.fix_prompt.zh)+'</pre><button class="copy" type="button" data-fx-prompt>'+T("Copy","复制")+'</button></details>':'')+'</div>'}
+      '<p class="muted">'+T("Save the files on the default branch. When the daily scan detects the update, it gives this server priority for a recheck.","把文件保存到默认分支。每日扫描发现更新后，会优先复查这个服务器。")+'</p>'+
+      (r.fix_prompt?'<details class="fx-agent"><summary>'+T("Let your agent add them all","让智能体一次加好")+'</summary><p class="muted">'+T("Send this to your coding agent. It adds the files and sends you the link to the change.","发给你的编程智能体。它会加好这些文件，并把改动链接发给你。")+'</p><pre id="fx-en" lang="en">'+esc(r.fix_prompt.en)+'</pre><pre id="fx-zh-CN" lang="zh-CN">'+esc(r.fix_prompt.zh)+'</pre><button class="copy" type="button" data-fx-prompt>'+T("Copy","复制")+'</button></details>':'')+'</div>'}
   var report=R.issues+"?title="+encodeURIComponent("Claim: "+r.name)+"&labels=mcp-score&body="+encodeURIComponent("Server: "+r.name+"\nWhat looks wrong: ");
   // unclaimed: the claim card sits right under the four group scores, nothing to scroll to
   // the live claim status then decides: unclaimed keeps it here, claimed removes it (the chip and the mark say so)
@@ -124,6 +125,7 @@
     function mark(st){var hid=document.querySelector(".srv .hid"),b=hid&&hid.querySelector(".early"),t=document.getElementById("claimh");
       if(t&&st)t.innerHTML=st.claimed?T("Claimed","已认领"):T("Is this your server? Claim it","这是你的服务器？认领它");
       if(!hid||!st)return;
+      var share=document.getElementById("share-improvement");if(share)share.hidden=!st.claimed;
       var lk=document.querySelector(".srv .links"),chip=lk&&lk.querySelector(".claimed-chip");
       if(lk&&st.claimed&&!chip)lk.insertAdjacentHTML("beforeend",'<span class="claimed-chip">✓ '+T("Claimed by the project","已由项目方认领")+'</span>');
       else if(lk&&!st.claimed&&chip)chip.remove();

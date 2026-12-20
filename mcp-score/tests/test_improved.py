@@ -143,6 +143,126 @@ class WhoIsListed(unittest.TestCase):
         self.assertEqual((len(out["servers"]), out["count"]), (20, 25))
 
 
+class Improvements(unittest.TestCase):
+    def test_disappearing_repository_does_not_restore_activity(self):
+        name = "github.com/tinybirdco/mcp-tinybird"
+        common = dict(namespace="miss", ownership="na", docs="miss", security="miss", setup="miss", version_match="na")
+        before = rec(39, **common, active="miss", recent="partial:4")
+        after = rec(8, **common, source_link="miss", license="miss", versions="miss", distribution="miss", recent=S.U)
+        for row in (before, after):
+            row.update(repository="https://" + name, registry_status=None)
+        d = hdir({"2026-12-18": {name: before}, "2026-12-19": {name: after}})
+        self.assertEqual(IM.records(d), {})
+
+    def test_activity_needs_confirmation_even_when_the_score_rises(self):
+        before = {n: dict(rec(95, active="miss"), registry_status=s)
+                  for n, s in (("restored", "deprecated"), ("uncertain", "active"), ("missing", None))}
+        after = {n: dict(rec(100), registry_status="active") for n in before}
+        rows = IM.records(hdir({"2026-12-18": before, "2026-12-19": after}))
+        self.assertEqual(set(rows), {"restored"})
+        self.assertEqual(rows["restored"][0]["checks"], ["active"])
+
+    def test_newly_applicable_version_match_raises_score_and_can_raise_tier(self):
+        names = ("ai.voxell/vciy", "io.github.useballast/ballast-mcp")
+        before = {n: rec(94, security="miss", version_match="na") for n in names}
+        after = {n: rec(95, security="miss") for n in names}
+        before["promoted"] = rec(89, docs="miss", version_match="na")
+        after["promoted"] = rec(90, docs="miss")
+        before["pending"] = rec(89, docs="miss", version_match=S.U)
+        after["pending"] = rec(90, docs="miss")
+        rows = IM.records(hdir({"2026-12-18": before, "2026-12-19": after}))
+        gain = {"date": "2026-12-19", "checks": ["version_match"], "improved": [], "from": 94, "to": 95}
+        expected = {n: [gain] for n in names}
+        expected["promoted"] = [{**gain, "from": 89, "to": 90, "tier_from": "silver", "tier_to": "gold"}]
+        self.assertEqual(rows, expected)
+
+    def test_group_by_day_keep_only_gains_even_on_a_mixed_day(self):
+        d = hdir({"2026-12-01": {"x": rec(85, security="miss", license="miss", versions="miss")},
+                  "2026-12-02": {"x": rec(95, versions="miss")},
+                  "2026-12-03": {"x": rec(85, docs="miss", license="miss")},
+                  "2026-12-04": {"x": rec(80, docs="miss", license="miss", security="miss")}})
+        self.assertEqual(IM.records(d), {"x": [
+            {"date": "2026-12-03", "checks": ["versions"], "improved": []},
+            {"date": "2026-12-02", "checks": ["license", "security"], "improved": [],
+             "from": 85, "to": 95, "tier_from": "silver", "tier_to": "gold"}]})
+
+    def test_pending_no_gain_missing_or_different_rules_never_count_as_fixes(self):
+        before = {"pending": rec(99, docs=S.U), "na": rec(100, version_match="na"), "old": rec(90, rules="1.0", docs="miss"),
+                  "none": rec(None, docs="miss"), "gone": rec(90, docs="miss")}
+        after = {n: rec(100) for n in ("pending", "na", "old", "none", "new")}
+        after["gap"] = rec(95, license="miss")
+        d = hdir({"2026-12-01": before, "2026-12-02": after, "2026-12-04": {"gap": rec(100)}})
+        self.assertEqual(IM.records(d), {})
+        with open(os.path.join(d, "snapshots", "2026-12-02.json.gz"), "wb") as f:
+            f.write(b"unreadable")
+        self.assertEqual(IM.records(d), {})
+
+    def test_partial_gain_and_diamond_without_score_change(self):
+        from datetime import date, timedelta
+        days = {(date(2026, 10, 1) + timedelta(days=i)).isoformat():
+                {"x": rec(100), "y": rec(100, rules="1.0" if i < 4 else S.RULES_VERSION)} for i in range(32)}
+        days["2026-10-01"]["z"] = rec(94, recent="partial:4")
+        days["2026-10-02"]["z"] = rec(97, recent="partial:7")
+        rows = IM.records(hdir(days))
+        self.assertNotIn("y", rows)
+        self.assertEqual(rows["x"], [{"date": "2026-10-30", "checks": [], "improved": [],
+                                      "tier_from": "platinum", "tier_to": "diamond"}])
+        self.assertEqual(rows["z"], [{"date": "2026-10-02", "checks": [], "improved": ["recent"], "from": 94, "to": 97}])
+        for n, en, zh in (("x", "Platinum → Diamond", "铂金 → 钻石"), ("z", "More points earned", "得分提高的检查")):
+            html = BD.improvements_html({"name": n, "improvements": rows[n]})
+            self.assertIn(en, html)
+            self.assertIn(zh, html)
+
+    def test_directory_server_has_a_card_but_no_claim_button(self):
+        n = "github.com/a/b"
+        rows = IM.records(hdir({"2026-12-01": {n: rec(90, docs="miss")}, "2026-12-02": {n: rec(100)}}))
+        html = BD.improvements_html({"name": n, "listed_in": [{"id": "mcpso"}], "improvements": rows[n]})
+        self.assertIn("90 → 100", html)
+        self.assertNotIn("share-improvement", html)
+
+    def test_build_keeps_history_and_copies_only_latest_improvement(self):
+        sys.path.insert(0, os.path.dirname(__file__))
+        import test_fixes as TF
+        from pathlib import Path
+        n = "com.example/demo"
+        with tempfile.TemporaryDirectory() as t:
+            p = Path(t)
+            (p / "snapshots").mkdir()
+            (p / "reg").write_text(json.dumps([TF.entry()]))
+            (p / "sig").write_text(json.dumps({n: TF.sig()}))
+            api = p / "out/mcp/api/com.example/demo.json"
+            page = p / "out/mcp/s/com.example/demo/index.html"
+            def build():
+                BD.main(p / "reg", p / "sig", p / "out", True, history_dir=t)
+                return json.loads(api.read_text(encoding="utf-8")), page.read_text(encoding="utf-8")
+            data, html = build()
+            self.assertEqual(data["improvements"], [])
+            self.assertNotIn('id="improvements"', html)
+            paths = set((p / "out").rglob("*"))
+            prev, last = {}, None
+            for i in range(17):
+                day = f"2026-12-{i + 1:02}"
+                cur = {n: rec(95, security="miss") if i % 2 == 0 else rec(100)}
+                last = H.commit(t, day, S.RULES_VERSION, cur, H.diff(prev, cur, day), last)
+                prev = cur
+            data, html = build()
+            self.assertEqual(set((p / "out").rglob("*")), paths)
+            self.assertEqual(len(data["improvements"]), 8)
+            self.assertEqual(len(data["history"]), 12)
+            self.assertIn("100 → 95", html.split('id="improvements"')[1].split("Change history")[1])
+            card = html.split('id="improvements"')[1].split('id="share-improvement"')[0]
+            self.assertNotIn("100 → 95", card)
+            for word in ("改进记录", "Improvement history", "找到安全问题报告渠道", "Security reporting channel found",
+                         "95 → 100", "Gold → Platinum", "黄金 → 铂金", "更早的改进", "2026-12-02"):
+                self.assertIn(word, card)
+            self.assertIn('id="share-improvement" hidden', html)
+            for lang in ("en", "zh-CN"):
+                text = html.split(f'id="progress-{lang}">')[1].split("</span>")[0]
+                self.assertIn("2026-12-16", text)
+                self.assertNotIn("2026-12-02", text)
+            self.assertNotIn('id="share-improvement" hidden', BD.improvements_html(dict(data, claim=True)))
+
+
 class Pages(unittest.TestCase):
     def board(self, a, b, titles=None):
         return IM.board(hdir({"2026-12-13": a, "2026-12-20": b}), titles, today="2026-12-22")
