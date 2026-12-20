@@ -60,7 +60,9 @@
       secret:tr("Remove any passwords, keys or tokens before checking. Your input stayed in this browser.","请先删掉密码、密钥或令牌再查。输入内容未发出。"),
       why:tr("See why","看依据"),copy:tr("Copy for your AI","复制给你的 AI"),copied:tr("Copied","已复制"),
       cfail:tr("Copy this text","请手动复制这段话"),src:tr("Synthfide check: ","Synthfide 查询："),
-      more:tr(" Details: "," 详情："),o:tr(" (","（"),c:tr(")","）")
+      more:tr(" Details: "," 详情："),o:tr(" (","（"),c:tr(")","）"),
+      tiers:{diamond:tr("Diamond","钻石"),platinum:tr("Platinum","铂金"),gold:tr("Gold","黄金"),silver:tr("Silver","白银"),bronze:tr("Bronze","青铜"),starter:tr("Starter","起步")},
+      pts:tr(" points"," 分")
     }
   }
   language();
@@ -387,6 +389,9 @@
       name=typeof d.name==='string'?d.name:'',page=typeof d.page==='string'&&/^https:\/\/synthfide\.com\//.test(d.page)?d.page:'';
     out.className='verdict '+lv;out.textContent='';out.appendChild(el('p','vt',v));
     if(name)out.appendChild(el('p','vn',name));
+    if(typeof d.tier==='string'&&Object.prototype.hasOwnProperty.call(W.tiers,d.tier)&&typeof d.score==='number'&&isFinite(d.score)){  // the tool's medal beside the answer
+      var t=el('p','vtier'),m=el('img');m.src='/mcp/medals/'+d.tier+'.jpg';m.alt='';m.width=40;m.height=40;t.appendChild(m);
+      t.appendChild(el('span',null,W.tiers[d.tier]+' · '+Math.round(d.score)+W.pts));out.appendChild(t)}
     if(lv==='pick'&&Array.isArray(d.candidates)){var c=el('div','vc');
       d.candidates.slice(0,3).forEach(function(x){if(!x||typeof x.name!=='string')return;var s=SF_short([x.name,typeof x.title==='string'?x.title:'']),b=el('button');b.type='button';
         b.appendChild(el('b',null,s));b.appendChild(el('small',null,x.name));b.addEventListener('click',function(){choose(s,x.name)});c.appendChild(b)});
