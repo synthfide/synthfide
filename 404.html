@@ -6,7 +6,7 @@
 <title>Page not found · 页面不存在 · Synthfide</title>
 <meta name="description" content="This address has no page.">
 <meta name="robots" content="noindex">
-<link rel="stylesheet" href="/assets/site.css?v=e686ff2a63">
+<link rel="stylesheet" href="/assets/site.css?v=8d77702d16">
 <link rel="stylesheet" href="/mcp/mcp.css?v=af97cf7b62">
 <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg">
 <meta name="theme-color" content="#F6F9FF">
@@ -98,7 +98,9 @@
       secret:tr("Remove any passwords, keys or tokens before checking. Your input stayed in this browser.","请先删掉密码、密钥或令牌再查。输入内容未发出。"),
       why:tr("See why","看依据"),copy:tr("Copy for your AI","复制给你的 AI"),copied:tr("Copied","已复制"),
       cfail:tr("Copy this text","请手动复制这段话"),src:tr("Synthfide check: ","Synthfide 查询："),
-      more:tr(" Details: "," 详情："),o:tr(" (","（"),c:tr(")","）")
+      more:tr(" Details: "," 详情："),o:tr(" (","（"),c:tr(")","）"),
+      tiers:{diamond:tr("Diamond","钻石"),platinum:tr("Platinum","铂金"),gold:tr("Gold","黄金"),silver:tr("Silver","白银"),bronze:tr("Bronze","青铜"),starter:tr("Starter","起步")},
+      pts:tr(" points"," 分")
     }
   }
   language();
@@ -425,6 +427,9 @@
       name=typeof d.name==='string'?d.name:'',page=typeof d.page==='string'&&/^https:\/\/synthfide\.com\//.test(d.page)?d.page:'';
     out.className='verdict '+lv;out.textContent='';out.appendChild(el('p','vt',v));
     if(name)out.appendChild(el('p','vn',name));
+    if(typeof d.tier==='string'&&Object.prototype.hasOwnProperty.call(W.tiers,d.tier)&&typeof d.score==='number'&&isFinite(d.score)){  // the tool's medal beside the answer
+      var t=el('p','vtier'),m=el('img');m.src='/mcp/medals/'+d.tier+'.jpg';m.alt='';m.width=40;m.height=40;t.appendChild(m);
+      t.appendChild(el('span',null,W.tiers[d.tier]+' · '+Math.round(d.score)+W.pts));out.appendChild(t)}
     if(lv==='pick'&&Array.isArray(d.candidates)){var c=el('div','vc');
       d.candidates.slice(0,3).forEach(function(x){if(!x||typeof x.name!=='string')return;var s=SF_short([x.name,typeof x.title==='string'?x.title:'']),b=el('button');b.type='button';
         b.appendChild(el('b',null,s));b.appendChild(el('small',null,x.name));b.addEventListener('click',function(){choose(s,x.name)});c.appendChild(b)});
@@ -519,6 +524,6 @@
 </main>
 <footer class="mfoot"><p class="tools"><a href="/mcp/"><span lang="en">MCP scores</span><span lang="zh-CN">MCP透明分</span></a> · <a href="/agents/"><span lang="en">Check an agent</span><span lang="zh-CN">调查智能体</span></a> · <a href="/mcp/use/"><span lang="en">Let your AI check</span><span lang="zh-CN">让AI去查</span></a> · <a href="/mcp/report/"><span lang="en">Ecosystem report</span><span lang="zh-CN">生态报告</span></a> · <a href="/mcp/early/"><span lang="en">Early Claim</span><span lang="zh-CN">早期认领</span></a> · <a href="/mcp/improved/"><span lang="en">Most improved this week</span><span lang="zh-CN">本周进步榜</span></a> · <a href="/agents/verify/"><span lang="en">Show an agent is yours</span><span lang="zh-CN">证明智能体是你的</span></a></p><span lang="en">Based on publicly verifiable project information from the official MCP Registry, GitHub, npm, PyPI and GHCR. Servers outside the Registry are discovered via mcp.so, the Docker MCP Registry and awesome-mcp-servers. This score is not a security audit, endorsement or guarantee of reliability.</span><span lang="zh-CN">依据官方 MCP Registry、GitHub、npm、PyPI、GHCR 上可公开核验的项目信息。官方 Registry 之外的服务器发现自 mcp.so、Docker MCP Registry 和 awesome-mcp-servers。本分数不是安全审计、背书或可靠性保证。</span> · <a href="/mcp/#how"><span lang="en">Rules</span><span lang="zh-CN">规则</span> v1.1</a> · <a href="/mcp/archive/"><span lang="en">Signed daily records</span><span lang="zh-CN">每日签名记录</span></a> · <a href="/privacy/"><span lang="en">Privacy</span><span lang="zh-CN">隐私</span></a> · <button type="button" class="fblink" data-fb-open><span lang="en">Feedback</span><span lang="zh-CN">反馈</span></button></footer>
 </div>
-<script src="/mcp/mcp.js?v=9ba9a57581"></script>
+<script src="/mcp/mcp.js?v=c81ac02101"></script>
 </body>
 </html>

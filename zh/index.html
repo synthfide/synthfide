@@ -12,7 +12,7 @@
 <link rel="alternate" hreflang="x-default" href="https://synthfide.com/">
 <link rel="alternate" type="text/plain" href="../llms.txt" title="llms.txt">
 <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="../assets/site.css?v=e686ff2a63">
+<link rel="stylesheet" href="../assets/site.css?v=ac44243845">
 <meta name="theme-color" content="#F6F9FF">
 <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32.png">
@@ -107,7 +107,9 @@
       secret:tr("Remove any passwords, keys or tokens before checking. Your input stayed in this browser.","请先删掉密码、密钥或令牌再查。输入内容未发出。"),
       why:tr("See why","看依据"),copy:tr("Copy for your AI","复制给你的 AI"),copied:tr("Copied","已复制"),
       cfail:tr("Copy this text","请手动复制这段话"),src:tr("Synthfide check: ","Synthfide 查询："),
-      more:tr(" Details: "," 详情："),o:tr(" (","（"),c:tr(")","）")
+      more:tr(" Details: "," 详情："),o:tr(" (","（"),c:tr(")","）"),
+      tiers:{diamond:tr("Diamond","钻石"),platinum:tr("Platinum","铂金"),gold:tr("Gold","黄金"),silver:tr("Silver","白银"),bronze:tr("Bronze","青铜"),starter:tr("Starter","起步")},
+      pts:tr(" points"," 分")
     }
   }
   language();
@@ -434,6 +436,9 @@
       name=typeof d.name==='string'?d.name:'',page=typeof d.page==='string'&&/^https:\/\/synthfide\.com\//.test(d.page)?d.page:'';
     out.className='verdict '+lv;out.textContent='';out.appendChild(el('p','vt',v));
     if(name)out.appendChild(el('p','vn',name));
+    if(typeof d.tier==='string'&&Object.prototype.hasOwnProperty.call(W.tiers,d.tier)&&typeof d.score==='number'&&isFinite(d.score)){  // the tool's medal beside the answer
+      var t=el('p','vtier'),m=el('img');m.src='/mcp/medals/'+d.tier+'.jpg';m.alt='';m.width=40;m.height=40;t.appendChild(m);
+      t.appendChild(el('span',null,W.tiers[d.tier]+' · '+Math.round(d.score)+W.pts));out.appendChild(t)}
     if(lv==='pick'&&Array.isArray(d.candidates)){var c=el('div','vc');
       d.candidates.slice(0,3).forEach(function(x){if(!x||typeof x.name!=='string')return;var s=SF_short([x.name,typeof x.title==='string'?x.title:'']),b=el('button');b.type='button';
         b.appendChild(el('b',null,s));b.appendChild(el('small',null,x.name));b.addEventListener('click',function(){choose(s,x.name)});c.appendChild(b)});
@@ -542,6 +547,7 @@
   <p>查询结果取决于可获得的公开信息。Synthfide 不提供安全审计或安全保证。</p>
   <a href="../agents/#who">用名片地址查谁派它来的 →</a>
 </section>
+<section id="medals"><h2>六个等级</h2><p>每个已出分的 MCP 工具都有等级和勋章。</p><div class="tierrow"><a href="../mcp/#tiers"><img src="../mcp/medals/diamond.jpg" alt="" width="56" height="56" loading="lazy"><b>钻石</b><span>连续 30 天满分</span></a><a href="../mcp/#tiers"><img src="../mcp/medals/platinum.jpg" alt="" width="56" height="56" loading="lazy"><b>铂金</b><span>98–100</span></a><a href="../mcp/#tiers"><img src="../mcp/medals/gold.jpg" alt="" width="56" height="56" loading="lazy"><b>黄金</b><span>90–97</span></a><a href="../mcp/#tiers"><img src="../mcp/medals/silver.jpg" alt="" width="56" height="56" loading="lazy"><b>白银</b><span>80–89</span></a><a href="../mcp/#tiers"><img src="../mcp/medals/bronze.jpg" alt="" width="56" height="56" loading="lazy"><b>青铜</b><span>60–79</span></a><a href="../mcp/#tiers"><img src="../mcp/medals/starter.jpg" alt="" width="56" height="56" loading="lazy"><b>起步</b><span>0–59</span></a></div></section>
 <a id="early" href="../mcp/early/" data-live="你是工具的项目方？早期认领限 {limit} 席，还剩 {left} 席 →" data-full="早期认领已满，仍可认领你的工具 →">查看早期认领资格与名单 →</a>
 </main>
 <footer class="homefoot"><div><b>查询</b><a href="../mcp/">MCP透明分</a><a href="../agents/">调查智能体</a><a href="../mcp/report/">生态报告</a><a href="../mcp/improved/">本周进步榜</a></div><div><b>使用帮助</b><a href="../mcp/use/">让AI去查</a><a href="../mcp/use/#install" id="add">安装 Synthfide</a><a href="../mcp/#how" id="score">评分规则 v1.1</a><a href="../mcp/#tiers" id="tiers">六个等级</a><a href="../agents/#how">智能体检查规则</a></div><div><b>项目方</b><a href="../mcp/early/">早期认领</a><a href="../mcp/#claim">认领工具</a><a href="../agents/verify/">证明智能体是你的</a><a href="../mcp/#developers" id="developers">开始使用</a><a href="../mcp/#prepare" id="agent">工具准备指令</a></div><div><b>关于</b><a href="https://github.com/synthfide/synthfide">GitHub</a><a href="https://x.com/synthfide">X (@synthfide)</a><a href="../mcp/archive/">每日签名记录</a><a href="../privacy/?lang=zh-CN">隐私</a><button type="button" class="fblink" data-fb-open>反馈</button></div><small>© 2026 Synthfide</small></footer>

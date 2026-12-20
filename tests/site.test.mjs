@@ -19,7 +19,7 @@ test("EN and ZH have the same sections, nav and copy buttons", () => {
   const nav = (h) => [...h.match(/<nav[^>]*>(.*?)<\/nav>/s)[1].matchAll(/href="([^"]+)"/g)].map((m) => m[1].replace(/^\.\.\//, "./"));
   const copies = (h) => (h.match(/class="copy"/g) ?? []).length;
   assert.deepEqual(ids(zh), ids(en));
-  assert.deepEqual(ids(en), ["lookup","daily","coverage"]);
+  assert.deepEqual(ids(en), ["lookup","daily","coverage","medals"]);
   for (const h of [zh,en]) {
     const hero=h.split('<section id="lookup">')[1].split("</section>")[0];
     assert.match(hero, /class="mission".*<h1>.*class="sub".*class="hsearch".*type="submit".*id="examples".*class="free"/s);
@@ -194,4 +194,13 @@ test("home link and logo follow the initial and switched languages, including ne
 test("home footer links to the signed daily records in both languages", () => {
   assert.match(en, /<a href="\.\/mcp\/archive\/">Signed daily records<\/a>/);
   assert.match(zh, /<a href="\.\.\/mcp\/archive\/">每日签名记录<\/a>/);
+});
+
+test("home shows the six medals, each linked to the tier rules, in both languages", () => {
+  for (const [h, names] of [[en, ["Diamond","Platinum","Gold","Silver","Bronze","Starter"]], [zh, ["钻石","铂金","黄金","白银","青铜","起步"]]]) {
+    const row = h.split('<div class="tierrow">')[1].split("</div>")[0];
+    assert.deepEqual([...row.matchAll(/<b>([^<]+)<\/b>/g)].map((m) => m[1]), names);
+    assert.equal((row.match(/mcp\/#tiers"/g) || []).length, 6);
+    for (const k of ["diamond","platinum","gold","silver","bronze","starter"]) assert.match(row, new RegExp(`mcp/medals/${k}\\.jpg`));
+  }
 });

@@ -14,6 +14,7 @@ sys.path.insert(0, str(ROOT / "mcp-score"))
 from tools_nav import TOOLS, nav_links
 from daily import daily_card
 from score import RULES_VERSION
+from card import TIER_NAME
 from site_search import agent_example, search_box
 
 mark = (HERE / 'parts/mark.svg').read_text(encoding='utf-8')
@@ -43,6 +44,20 @@ def footer(r, tr):
                              f'<button type="button" class="fblink" data-fb-open>{tr("Feedback", "反馈")}</button>']),
     ]
     return ''.join(f'<div><b>{title}</b>{"".join(items)}</div>' for title, items in groups)
+
+
+TIER_RANGES = (("diamond", ("100 for 30 days", "连续 30 天满分")), ("platinum", "98–100"), ("gold", "90–97"),
+               ("silver", "80–89"), ("bronze", "60–79"), ("starter", "0–59"))
+
+
+def tier_row(r, tr):
+    """The six medals on the home page, each linked to the full tier rules."""
+    tiles = "".join(f'<a href="{r}mcp/#tiers"><img src="{r}mcp/medals/{k}.jpg" alt="" width="56" height="56" loading="lazy">'
+                    f'<b>{tr(*TIER_NAME[k])}</b><span>{tr(*span) if isinstance(span, tuple) else span}</span></a>'
+                    for k, span in TIER_RANGES)
+    return (f'<section id="medals"><h2>{tr("Six tiers", "六个等级")}</h2>'
+            f'<p>{tr("Every scored MCP server gets a tier and a medal.", "每个已出分的 MCP 工具都有等级和勋章。")}</p>'
+            f'<div class="tierrow">{tiles}</div></section>')
 
 
 SAME_AS = ['https://github.com/synthfide/synthfide', 'https://x.com/synthfide', 'https://www.npmjs.com/package/synthfide-mcp']
@@ -149,6 +164,7 @@ def page(k, agent):
   <p>{tr("Results depend on available public information. Synthfide does not perform security audits or guarantee safety.", "查询结果取决于可获得的公开信息。Synthfide 不提供安全审计或安全保证。")}</p>
   <a href="{r}agents/#who">{who} →</a>
 </section>
+{tier_row(r, tr)}
 <a id="early" href="{r}mcp/early/" data-live="{tr('Run an MCP server? Early Claim is limited to {limit} places. {left} left →', '你是工具的项目方？早期认领限 {limit} 席，还剩 {left} 席 →')}" data-full="{tr('Early Claim is full. You can still claim your tool →', '早期认领已满，仍可认领你的工具 →')}">{tr("See Early Claim eligibility and list →", "查看早期认领资格与名单 →")}</a>
 </main>
 <footer class="homefoot">{footer(r, tr)}<small>© 2026 Synthfide</small></footer>
