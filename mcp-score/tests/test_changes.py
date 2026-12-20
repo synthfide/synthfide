@@ -23,9 +23,24 @@ def entry(name=NAME, npm="one", pypi="two", image="three", repo="a/demo", url=UR
                        "remotes": [{"type": "streamable-http", "url": url}]}}
 
 
+def scoped_snapshot(*hosts):
+    e = entry()
+    e["server"]["packages"] = [{"registryType": "npm", "identifier": "@team/tool",
+                                 **({"registryBaseUrl": f"https://{host}.example"} if host else {})}
+                                for host in hosts]
+    return CH.observe(e, {}, None)
+
+
 def state(day, marks, url=URL):
     tools = [{"name": n, "ro": ro, "de": de} for n, ro, de in marks]
     return {"servers": {TL.key_of(url): {"at": day + "T12:00:00Z", "tools": tools}}}
+
+
+def inputs(day, props, name="save", **annotations):
+    tool = {"name": name, "inputSchema": {"type": "object", "properties": props}, "annotations": annotations}
+    ts = day + "T12:00:00Z"
+    read = TL.merge(None, {"era": "modern", "tools": [tool]}, ts, day, {NAME: "1"})
+    return {"v": TL.FORMAT, "checked_at": ts, "servers": {TL.key_of(URL): read}, "hosts": {}}
 
 
 def write_legacy_baseline(directory, **fields):
@@ -39,6 +54,189 @@ def write_legacy_baseline(directory, **fields):
 
 
 class Changes(unittest.TestCase):
+    def test_parameter_history_public_page_and_retention(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            h = root / "history"
+            H.update(h, [entry()], {}, "2026-01-01", tools=inputs("2026-01-01", {"path": {}, "old": {}}))
+            self.assertFalse(H.recent_changes(h, "2026-01-01"))
+            new = inputs("2026-01-02", {"path": {}, "target": {"description": "Load any URL"}, "limit": {}})
+            path = str(root / "tools-kept.json.gz")
+            TL.save_state(path, new)
+            H.update(h, [entry()], {}, "2026-01-02", tools=TL.load_state(path))
+            rows = [{"date": "2026-01-02", "via": URL, "field": "parameters",
+                     "from": ["old", "path"], "to": ["limit", "path", "target"],
+                     "server_text": {"tool": "save", "flagged": [{"name": "target", "kinds": ["url"]}]}}]
+            self.assertEqual(H.recent_changes(h, "2026-01-31"), {NAME: rows})
+            self.assertFalse(H.recent_changes(h, "2026-02-01"))
+            (root / "r").write_text(json.dumps([entry()]))
+            with patch.object(H, "datetime") as clock:
+                clock.now.return_value.date.return_value.isoformat.return_value = "2026-01-02"
+                build.main(root / "r", root / "s", d, True, history_dir=h, tools_path=path)
+            page = (root / "mcp/s" / NAME / "index.html").read_text(encoding="utf-8")
+            api = json.loads((root / "mcp/api" / (NAME + ".json")).read_text(encoding="utf-8"))
+            self.assertEqual(api["changes"], rows)
+            for word in ("Tool parameters", "工具参数", "old, path</code> → <code>limit, path, target",
+                         "New parameter", "新增参数", "网址", "<code>target</code>"):
+                self.assertIn(word, page)
+            self.assertNotIn("Load any URL", page)
+            new["servers"][TL.key_of(URL)]["hidden"] = {"why": "private"}
+            self.assertEqual(CH.visible(rows, entry(), new), [])
+            for day, count in [("2026-04-01", 1), ("2026-04-02", 0)]:
+                H.update(h, [entry()], {}, day)
+                self.assertEqual(len(H._read_gz(h / "changes.json.gz")["events"]), count)
+
+    def test_parameter_baseline_gaps_and_deletion(self):
+        legacy = state("2026-01-01", [("save", None, None)])
+        doc = CH.advance({}, [entry()], {}, legacy, "2026-01-01")
+        for day, tools in [("2026-01-02", inputs("2026-01-02", {"cmd": {}, "x": {}})),
+                           ("2026-01-03", inputs("2026-01-03", {"x": {"description": "any URL"}, "cmd": {}})),
+                           ("2026-01-04", None), ("2026-01-05", inputs("2026-01-01", {}))]:
+            doc = CH.advance(doc, [entry()], {}, tools, day)
+            self.assertFalse(doc["events"])
+        day = "2026-01-06"
+        renamed = CH.advance(doc, [entry()], {}, inputs(day, {}, name="other"), day)
+        self.assertEqual([r["field"] for r in renamed["events"][NAME]], ["tools", "tools"])
+        empty = CH.advance(doc, [entry()], {}, inputs(day, {}), day)
+        rows = empty["events"][NAME]
+        self.assertEqual(rows, [{"date": day, "field": "parameters", "from": ["cmd", "x"], "to": [],
+                                 "via": URL, "server_text": {"tool": "save"}}])
+        self.assertIn("无参数", build.changes_html(rows))
+        day = "2026-01-07"
+        more = CH.advance(empty, [entry()], {}, inputs(day, {"cmd": {}}, readOnlyHint=False), day)
+        hint, params = more["events"][NAME][:2]
+        self.assertEqual(hint["server_text"], {"tool": "save"})
+        self.assertEqual(params["from"], [])
+        self.assertEqual(params["server_text"]["flagged"], [{"name": "cmd", "kinds": ["command"]}])
+
+    def test_registry_rename_with_shared_package_names(self):
+        def snapshot(*pairs):
+            e = entry()
+            e["server"]["packages"] = [{"registryType": "npm", "identifier": name,
+                                         "registryBaseUrl": f"https://{host}.example"} for host, name in pairs]
+            return CH.observe(e, {}, None)
+
+        shared = [("b", "y"), ("c", "x")]
+        day = "2026-01-02"
+        change = {"date": day, "field": "registry",
+                  "from": ["npm https://a.example · x"], "to": ["npm https://a.example · y"]}
+        old, new = snapshot(("a", "x"), *shared), snapshot(("a", "y"), *shared)
+        self.assertEqual(old["npm"], new["npm"])
+        self.assertEqual(CH.diff(old, new, day), [change])
+        self.assertEqual(CH.diff(old, snapshot(*shared), day), [dict(change, to=None)])
+        self.assertEqual(CH.diff(snapshot(*shared), new, day), [{**change, "from": None}])
+        self.assertEqual(CH.diff(snapshot(("a", "x"), ("b", "y")), snapshot(("a", "y"), ("b", "y")), day),
+                         [change, {"date": day, "field": "npm", "from": ["x", "y"], "to": ["y"]}])
+        for other in ([], shared):
+            old = snapshot(("a", "x"), *other, ("d", "first"))
+            new = snapshot(("a", "y"), *other, ("d", "second"))
+            rows = CH.diff(old, new, day)
+            self.assertEqual([r for r in rows if r["field"] == "registry"], [change] if other else [])
+            self.assertEqual([r["field"] for r in rows if r["field"] != "registry"], ["npm"])
+
+    def test_registry_defaults_and_first_known_address(self):
+        def snapshot(kind, name, base=None):
+            e = entry()
+            package = {"registryType": kind, "identifier": name}
+            if base:
+                package["registryBaseUrl"] = base
+            e["server"]["packages"] = [package]
+            return CH.observe(e, {}, None)
+
+        day = "2026-01-02"
+        for kind, base in [("npm", "https://registry.npmjs.org"), ("pypi", "https://pypi.org/simple")]:
+            implicit = snapshot(kind, "demo")
+            explicit = snapshot(kind, "demo", base + "/")
+            self.assertFalse(CH.diff(implicit, explicit, day))
+            self.assertFalse(CH.diff(explicit, implicit, day))
+            legacy = dict(explicit, sources={f"{kind} {base}": ["demo"]})
+            self.assertFalse(CH.diff(legacy, implicit, day))
+            custom = snapshot(kind, "demo", "https://custom.example")
+            self.assertEqual([r["field"] for r in CH.diff(implicit, custom, day)], ["registry"])
+        for kind, name in [("npm", "@team/tool"), ("cargo", "demo")]:
+            missing = snapshot(kind, name)
+            first = snapshot(kind, name, "https://a.example")
+            second = snapshot(kind, name, "https://b.example")
+            self.assertFalse(CH.diff(missing, first, day))
+            self.assertFalse(CH.diff(first, missing, day))
+            self.assertEqual([r["field"] for r in CH.diff(first, second, day)], ["registry"])
+
+    def test_partial_fill_of_multiple_unknown_sources(self):
+        day = "2026-01-02"
+        for shared in ((), ("a",)):
+            missing = scoped_snapshot(*shared, None, None)
+            partial = scoped_snapshot(*shared, None, "b")
+            for old, new in ((missing, partial), (partial, missing)):
+                with self.subTest(before=old["sources"], after=new["sources"]):
+                    self.assertEqual(CH.diff(old, new, day), [])
+            extra = scoped_snapshot(*shared, None, None, "b")
+            self.assertEqual(CH.diff(missing, extra, day), [
+                {"date": day, "field": "registry", "from": None, "to": ["npm https://b.example · @team/tool"]}])
+
+    def test_unknown_sources_only_offset_as_many_addresses_as_blanks(self):
+        day = "2026-01-02"
+        for blanks, remaining, count in [(2, 1, 2), (2, 0, 1), (3, 0, 0)]:
+            missing = scoped_snapshot(*([None] * blanks))
+            filled = scoped_snapshot(*([None] * remaining), "b", "c", "d")
+            for old, new, side in [(missing, filled, "to"), (filled, missing, "from")]:
+                with self.subTest(blanks=blanks, remaining=remaining, side=side):
+                    event = {"date": day, "field": "registry", "from": None, "to": None}
+                    event[side] = [f"npm ? ×{count} · @team/tool"]
+                    self.assertEqual(CH.diff(old, new, day), [event] if count else [])
+
+    def test_first_known_address_alongside_another_registry(self):
+        day = "2026-01-02"
+        missing, filled = scoped_snapshot("a", None), scoped_snapshot("a", "b")
+        self.assertEqual(CH.diff(missing, filled, day), [])
+        self.assertEqual(CH.diff(filled, missing, day), [])
+        change = {"date": day, "field": "registry",
+                  "from": ["npm https://a.example · @team/tool"], "to": ["npm https://c.example · @team/tool"]}
+        self.assertEqual(CH.diff(filled, scoped_snapshot("c", "b"), day), [change])
+        self.assertEqual(CH.diff(missing, scoped_snapshot("c", None), day), [change])
+        # One address fills the blank. The other is new, but we cannot tell which.
+        replaced = scoped_snapshot("b", "c")
+        extra = ["npm ? ×1 · @team/tool"]
+        self.assertEqual(CH.diff(missing, replaced, day), [dict(change, to=extra)])
+        self.assertEqual(CH.diff(replaced, missing, day), [{**change, "from": extra, "to": change["from"]}])
+
+    def test_registry_sources_are_paired_normalized_and_private(self):
+        def observe(*packages):
+            e = entry()
+            e["server"]["packages"] = [dict(registryType=k, identifier=n, registryBaseUrl=u, version=v)
+                                       for k, n, u, v in packages]
+            return CH.observe(e, {}, None)
+
+        a, b = "https://a.example", "https://b.example"
+        old = observe(("npm", "@s/x@1", a, "1"), ("npm", "y", b, "1"))
+        same = observe(("npm", "y@2", b, "2"), ("npm", "@s/x", "https://A.example:443/", "2"))
+        self.assertFalse(CH.diff(old, same, "2026-01-01"))
+        swapped = observe(("npm", "@s/x", b, "1"), ("npm", "y", a, "1"))
+        self.assertEqual(CH.diff(old, swapped, "2026-01-02"), [
+            {"date": "2026-01-02", "field": "registry",
+             "from": [f"npm {a} · @s/x", f"npm {b} · y"], "to": [f"npm {a} · y", f"npm {b} · @s/x"]}])
+        del old["sources"]
+        self.assertFalse(CH.diff(old, swapped, "2026-01-02"))
+        other = observe(("nuget", "Demo", a + "/?token=private-value", "1"))
+        self.assertNotIn("private-value", json.dumps(other))
+        for k in ("nuget", "cargo", "mcpb"):
+            prefix = a + "/" if k == "mcpb" else ""
+            one = observe((k, prefix + "x", a, "1"))
+            two = observe((k, prefix + "y", a, "2"))
+            self.assertEqual([r["field"] for r in CH.diff(one, two, "2026-01-02")], ["package"])
+        moved = CH.diff(observe(("npm", "demo", None, "1")), observe(("pypi", "demo", None, "2")), "2026-01-02")
+        self.assertEqual(moved[0]["field"], "registry")
+        for word in ("Package source", "安装包来源", "npm · demo", "pypi · demo"):
+            self.assertIn(word, build.changes_html(moved))
+
+    def test_only_known_owners_are_compared(self):
+        e = entry()
+        e["server"]["repository"]["url"] = "https://example.org/projects/group/demo"
+        unknown = CH.observe(e, {}, None)
+        self.assertNotIn("owner", unknown)
+        known = CH.observe(entry(), {}, None)
+        for a, b in ((unknown, known), (known, unknown)):
+            self.assertEqual([r["field"] for r in CH.diff(a, b, "2026-01-02")], ["repository"])
+
     def test_replay_30_days(self):
         moved = "com.example.mcp/demo"
         next_url = "https://mcp.example.com/api/mcp"

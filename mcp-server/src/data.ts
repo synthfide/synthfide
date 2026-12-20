@@ -37,7 +37,7 @@ export interface Report {
    * the server's own marks and the last change between two reads (mcp-score/tool_list.py). Never part of the score. */
   before_install?: Record<string, unknown>[];
   changes?: { date: string; field: string; from: string | string[] | boolean | null; to: string | string[] | boolean | null;
-    via?: string; server_text?: { tool: string } }[];
+    via?: string; server_text?: { tool: string; flagged?: { name: string; kinds: ("path" | "url" | "command" | "code")[] }[] } }[];
   /** Only while score is null: the checks still to complete, and why the score is not published yet. */
   pending_checks?: string[]; pending_note?: { en: string; zh: string } | null;
 }

@@ -154,6 +154,28 @@ describe("install targets", () => {
 });
 
 describe("check_mcp", () => {
+  it("keeps parameter evidence in the result and uses fixed words and the relevant date in the verdict", async () => {
+    const changes = [
+      { date: "2026-12-12", field: "tools", from: false, to: true },
+      { date: "2026-12-08", field: "owner", from: "a", to: "b" },
+      { date: "2026-12-10", field: "parameters", via: "https://example.com/mcp", from: [], to: ["payload"],
+        server_text: { tool: "write_one", flagged: [{ name: "payload", kinds: ["command", "code"] }] } },
+    ];
+    const { call } = await connect({ report: { changes } });
+    for (const [lang, notice, detail] of [["zh", "最近有变化，建议重新确认", "新增参数可能接收命令或代码"],
+      ["en", "Recent changes detected", "New parameters may accept commands or code"]]) {
+      const r = await call("check_mcp", { target: "io.github.github/github-mcp-server", lang });
+      const out = r.structuredContent;
+      expect(out.changes).toEqual(changes);
+      expect(out.verdict_level).toBe("look");
+      expect(out.verdict).toContain(notice);
+      expect(out.verdict).toContain("2026-12-10");
+      expect(out.summary.startsWith(out.verdict)).toBe(true);
+      expect(r.content[0].text).toContain(detail);
+      expect(r.content[0].text).not.toMatch(/write_one|payload|2026-12-12/);
+    }
+  });
+
   it("returns the dated list and one localized line without putting server text into the summary", async () => {
     const changes = [
       { date: "2026-12-09", field: "readOnlyHint", from: true, to: false, server_text: { tool: "write_one" }, via: "https://example.com/mcp" },
@@ -172,6 +194,8 @@ describe("check_mcp", () => {
   });
 
   it.each([["pypi", "PyPI package names", "PyPI 包名"], ["oci", "container image names", "镜像名"],
+    ["package", "other packages", "其他安装包"], ["registry", "package sources", "安装包来源"],
+    ["parameters", "tool parameters", "工具参数"],
     ["remotes", "remote addresses", "远程地址"], ["transport", "connection methods", "连接方式"],
     ["namespace", "Registry publisher", "Registry 发布方"], ["repository", "repository address", "仓库地址"],
     ["tools", "listed tools", "工具清单"], ["destructiveHint", "delete or overwrite flags", "删除或覆盖标记"]])
