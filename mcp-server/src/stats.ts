@@ -271,9 +271,9 @@ function change(w: Week | undefined, p: Week | undefined, T: Translate, brief = 
   if (a === b) return brief ? T("That matches the week before (0% change).", "和前一周持平（0%）。") : "0%";
 
   const up = a > b, diff = Math.abs(a - b);
-  const pct = b === 0 ? null : Math.round(diff * 100 / b);
+  const pct = b === 0 ? null : Math.max(1, Math.round(diff * 100 / b)); // rounded only from 1% up
   const rate = pct === null ? T(brief ? "up from zero" : "Up from zero", "从零开始增长")
-    : pct === 0 ? (up ? T("up less than 1%", "增长不足 1%") : T("down less than 1%", "下降不足 1%"))
+    : diff * 100 < b ? (up ? T("up less than 1%", "增长不足 1%") : T("down less than 1%", "下降不足 1%"))
     : `${up ? "+" : "-"}${pct}%`;
   if (!brief) return rate;
 

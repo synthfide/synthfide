@@ -664,8 +664,11 @@ describe("private page", () => {
       [999, "下降不足 1%", "down less than 1%"],
       [1000, "0%", "0%"],
       [1001, "增长不足 1%", "up less than 1%"],
-      [995, "-1%", "-1%"],
-      [1005, "+1%", "+1%"],
+      [995, "下降不足 1%", "down less than 1%"],
+      [1005, "增长不足 1%", "up less than 1%"],
+      [990, "-1%", "-1%"],
+      [1010, "+1%", "+1%"],
+      [1015, "+2%", "+2%"],
     ] as const) {
       for (const chinese of [true, false]) {
         const html = show(n, 1000, chinese);
