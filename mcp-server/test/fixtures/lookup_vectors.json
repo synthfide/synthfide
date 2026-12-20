@@ -1,5 +1,38 @@
 {
  "norm": [
+  ["npm", "@team!/mcp-server-with-a-long-descriptive-package-name", "npm:@team!/mcp-server-with-a-long-descriptive-package-name"],
+  ["npm", "@o'ne'ill/server-brave-search", "npm:@o'ne'ill/server-brave-search"],
+  ["npm", "vendor\\cli", null],
+  ["oci", "ab12cd34ef56gh78ij90/_kl12mn34op56qr78st90", null],
+  ["oci", "ab12cd34ef56gh78ij90/kl12mn34op56qr78st90:latest", "oci:ab12cd34ef56gh78ij90/kl12mn34op56qr78st90"],
+  ["pypi", "Very_Long.Public-Package-With-A-Descriptive-Name==1.2", "pypi:very-long-public-package-with-a-descriptive-name"],
+  ["pypi", "_invalid-public-package-with-a-descriptive-name", null],
+  ["npm", "fetch.tgz", null],
+  ["npm", "fetch-1.0.0.tar.gz", null],
+  ["npm", "FETCH.TAR", null],
+  ["npm", "fetch@local.tgz", null],
+  ["npm", "@org/fetch.tgz", "npm:@org/fetch.tgz"],
+  ["npm", "@modelcontextprotocol/_server-brave-search", "npm:@modelcontextprotocol/_server-brave-search"],
+  ["npm", "@org/_tool@latest", "npm:@org/_tool"],
+  ["npm", "_tool", null],
+  ["npm", "@org/.tool", null],
+  ["npm", "hello@npm:@org/_foo.tgz", null],
+  ["npm", "hello@npm:@org/fetch.tgz@1.0.0+build.1", null],
+  ["npm", "demo.tgz@npm:@org/fetch.tgz", null],
+  ["npm", "demo.tar.gz@npm:@org/fetch.tar.gz", null],
+  ["npm", "demo.tar@npm:@org/fetch.tar", null],
+  ["npm", "hello@npm:@org/fetch.tgz", null],
+  ["npm", "hello@npm:@org/fetch.tar.gz", null],
+  ["npm", "hello@npm:@org/fetch.tar", null],
+  ["npm", "@team/hello@npm:@org/fetch.tar@2", null],
+  ["npm", "fetch@npm:@alice/pg@1.2", null],
+  ["npm", "hello@NPM:demo", null],
+  ["npm", "hello@npm:sk-demo", null],
+  ["npm", "hello@npm:fetch.tgz", null],
+  ["npm", "hello@npm:fetch.tar.gz", null],
+  ["npm", "hello@npm:fetch.tar", null],
+  ["npm", "hello@npm:@org/fetch@local.tgz", null],
+  ["npm", "fetch-tgz@1", "npm:fetch-tgz"],
   [
    "name",
    "io.github.GitHub/github-mcp-server",
@@ -318,12 +351,12 @@
   [
    "npm",
    "fetch@npm:@alice/pg",
-   "npm:@alice/pg"
+   null
   ],
   [
    "npm",
    "x@npm:y@2",
-   "npm:y"
+   null
   ],
   [
    "npm",

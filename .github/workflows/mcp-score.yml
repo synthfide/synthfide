@@ -85,6 +85,8 @@ jobs:
 
   agents:
     needs: due
+    outputs:
+      oversize: ${{ steps.agent_build.outputs.oversize }}
     if: ${{ needs.due.outputs.run == 'true' }}
     runs-on: ubuntu-latest
     continue-on-error: true
@@ -273,6 +275,7 @@ jobs:
         run: |
           # no readings (a quick run with no cached readings that open): the site keeps the last good build
           [ -s agents/data/agents.json ] || { echo "no agent readings: profiles not rebuilt"; exit 0; }
+          export SUGGEST_OUTPUT="$GITHUB_OUTPUT"
           python agents/agent_build.py agents/data/agents.json _agents --history ledger/agents/history --psl /tmp/psl.dat --outcomes ledger/outcomes/history --delegations ledger/delegations/history
           echo "built=true" >> "$GITHUB_OUTPUT"
       - name: Save agent profiles for the site build
@@ -321,6 +324,9 @@ jobs:
       DRY: ${{ github.event_name == 'workflow_dispatch' && !inputs.deploy }}
     timeout-minutes: 330
     steps:
+      - name: Stop if the new agent list exceeds its size limit
+        if: needs.agents.outputs.oversize == 'true'
+        run: exit 1
       - uses: actions/checkout@v5
       - uses: actions/setup-python@v6
         with:
@@ -573,6 +579,8 @@ jobs:
           path: _agents
           key: agents-site-${{ github.run_id }}
           restore-keys: agents-site-
+      - name: Check the size of restored agent suggestions
+        run: python agents/site_check.py size _agents
       - name: Add agent profiles to the site
         continue-on-error: true
         run: |
@@ -585,6 +593,7 @@ jobs:
           mkdir -p _site
           # the restored _agents build is already copied into _site/agents above; a second copy only fills the site
           rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' --exclude /agents --exclude /_agents --exclude __pycache__ ./ _site/
+          if [ -s _site/agents/api/index.json ]; then python site/build.py _site; fi
           python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --only-scanned --claims /tmp/claims-live.json --cards /tmp/cards --history ledger/history --outcomes ledger/outcomes/history --sources mcp-score/data/sources --osv mcp-score/data/osv.json --tools mcp-score/data/tools-kept.json.gz
           python mcp-score/daily_archive.py publish ledger _site
           # stop before publishing if the site lost more than half its pages of servers from other directories

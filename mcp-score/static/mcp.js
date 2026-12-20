@@ -1,22 +1,3 @@
-/*rank:start*/
-// Search ranking, shared with the home page's search box (site/build.py copies this block): the brand's own server first,
-// then exact names, then names and titles that start with or contain what was typed, ignoring case, spaces and punctuation.
-function SF_rank(r,raw){var v=raw.trim().toLowerCase(),vn=v.replace(/[^a-z0-9\u4e00-\u9fff]/g,""),n=r[0].toLowerCase(),t=(r[1]||"").toLowerCase(),
-  ns=n.split("/")[0],last=n.split("/").pop(),p=ns.split("."),brand=ns.indexOf("io.github.")===0?p[2]:(p[1]||p[0]),
-  nn=n.replace(/[^a-z0-9]/g,""),tn=t.replace(/[^a-z0-9\u4e00-\u9fff]/g,""),ln=last.replace(/[^a-z0-9]/g,"");
-  if(!vn)return -1;if(r[0]===raw.trim())return 0;
-  var gen=/^(mcp|server|mcp-server)$/.test(last);
-  if(brand&&brand.replace(/[^a-z0-9]/g,"")===vn)return 0.2;  // the brand's own servers, short brands too: com.stripe/mcp, com.stripe/payments, com.hp/x
-  if(vn.length>=3&&brand){
-    // a near brand (io.github.getsentry/sentry-mcp) comes next, never level with an exact one: io.github.stripeabc/mcp stays below com.stripe/mcp
-    if((vn.indexOf(brand)===0&&ln.indexOf(vn)>=0)||(brand.length-vn.length<=3&&(brand.slice(-vn.length)===vn||brand.indexOf(vn)===0)&&(gen||ln.indexOf(vn)>=0)))return 0.3}
-  if(n===v||last===v||ln===vn)return 0.5;if(tn===vn)return 1;if(brand===vn)return 1.2;
-  if(ln.indexOf(vn)===0||tn.indexOf(vn)===0)return 2;if(nn.indexOf(vn)>=0||tn.indexOf(vn)>=0)return 3;return -1}
-// The bold line of a result: the title, or a short name when there is no title or it only repeats the name
-function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],i=n.lastIndexOf("/"),ns=n.slice(0,i),last=n.slice(i+1),p=ns.split("."),
-  brand=ns.indexOf("io.github.")===0?p[2]:(p[1]||p[0]);  // com.cloudflare.mcp/mcp -> Cloudflare
-  return ns&&brand&&/^(mcp|server|mcp-server)$/i.test(last)?brand.charAt(0).toUpperCase()+brand.slice(1):last}
-/*rank:end*/
 // tables on phones: every cell also carries its column name, shown only when the row turns into a card
 (function(){document.querySelectorAll("table.rules").forEach(function(t){var th=[].map.call(t.querySelectorAll("thead th"),function(h){return h.innerHTML});
   t.querySelectorAll("tbody tr").forEach(function(tr){[].forEach.call(tr.children,function(td,i){if(th[i]&&!td.hasAttribute("colspan"))td.insertAdjacentHTML("afterbegin",'<span class="tl" aria-hidden="true">'+th[i]+'</span>')})})})})();
@@ -29,53 +10,23 @@ function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],
   window.SF_copy=copy;window.SF_esc=esc;  // shared with the server page script below
   document.querySelectorAll("[data-set-lang]").forEach(function(b){b.addEventListener("click",function(){var l=b.getAttribute("data-set-lang");html.setAttribute("data-lang",l);html.lang=l;try{localStorage.setItem("sf-lang",l)}catch(e){}})});
   function lang(){return html.getAttribute("data-lang")==="zh-CN"?"zh-CN":"en"}
-  function copy(text,btn){var done=function(){var s=btn.innerHTML;btn.textContent=lang()==="zh-CN"?"已复制":"Copied";setTimeout(function(){btn.innerHTML=s},1500)};var fallback=function(){var t=document.createElement("textarea");t.value=text;document.body.appendChild(t);t.select();var ok=false;try{ok=document.execCommand("copy")}catch(e){}t.remove();if(ok)done()};if(navigator.clipboard){navigator.clipboard.writeText(text).then(done,fallback)}else fallback()}
+  function homeLinks(){
+    document.querySelectorAll("header .logo, #mainnav a:first-child").forEach(function(a){
+      var root=a.getAttribute("data-home")||a.getAttribute("href");
+      a.setAttribute("data-home",root);
+      a.setAttribute("href",root+(lang()==="zh-CN"?"zh/":""));
+      a.setAttribute("aria-label",lang()==="zh-CN"?"首页":"Home")
+    })
+  }
+  homeLinks();
+  document.querySelectorAll("[data-set-lang]").forEach(function(b){b.addEventListener("click",homeLinks)});
+  function copy(text,btn){var done=function(){var s=btn.dataset.copyLabel||(btn.dataset.copyLabel=btn.innerHTML);btn.textContent=lang()==="zh-CN"?"已复制":"Copied";setTimeout(function(){btn.innerHTML=s},1500)};var fallback=function(){var t=document.createElement("textarea");t.value=text;document.body.appendChild(t);t.select();var ok=false;try{ok=document.execCommand("copy")}catch(e){}t.remove();if(ok)done()};if(navigator.clipboard){navigator.clipboard.writeText(text).then(done,fallback)}else fallback()}
   document.querySelectorAll("[data-copy]").forEach(function(b){b.addEventListener("click",function(){copy(document.getElementById(b.getAttribute("data-copy")).textContent,b)})});
-  document.querySelectorAll("[data-copy-lang]").forEach(function(b){b.addEventListener("click",function(){copy(document.getElementById(b.getAttribute("data-copy-lang")+"-"+lang()).textContent,b)})});
-  // the bar's "Home" opens the home page in the language shown
-  function home(){document.querySelectorAll("a[data-home]").forEach(function(a){a.setAttribute("href",a.getAttribute("data-home")+(lang()==="zh-CN"?"zh/":""))})}
-  home();document.querySelectorAll("[data-set-lang]").forEach(function(b){b.addEventListener("click",home)});
+  document.querySelectorAll("[data-copy-lang]").forEach(function(b){b.addEventListener("click",function(){var id=b.getAttribute("data-copy-lang")+"-"+lang(),steps=document.getElementById(id+"-steps");
+    copy(document.getElementById(id).textContent+(steps?"\n\n"+steps.textContent:""),b)})});
   // install card: one app at a time; after a click on Cursor or VS Code, a hint in case nothing opened
   (function(){document.querySelectorAll("[data-inst]").forEach(function(c){var tabs=c.querySelectorAll("[data-tab]"),panes=c.querySelectorAll("[data-pane]");tabs.forEach(function(b){b.addEventListener("click",function(){var open=b.getAttribute("aria-expanded")!=="true",k=b.getAttribute("data-tab");tabs.forEach(function(x){x.setAttribute("aria-expanded",String(open&&x===b))});panes.forEach(function(p){p.classList.toggle("on",open&&p.getAttribute("data-pane")===k)})})});c.querySelectorAll("a[data-deep]").forEach(function(a){a.addEventListener("click",function(){var h=a.closest(".pane").querySelector(".nohint");setTimeout(function(){if(h)h.hidden=false},1500)})})})})();
-  var q=document.getElementById("q");if(!q)return;
-  var data=null,loading=null,out=document.getElementById("results"),qs=document.getElementById("qs");
-  function TT(en,zh){return '<span lang="en">'+en+'</span><span lang="zh-CN">'+zh+'</span>'}  // both languages; the language switch shows one
-  // a load that does not complete is forgotten, so the next keystroke tries again
-  function load(){if(!loading){loading=fetch("api/index.json").then(function(r){if(!r.ok)throw new Error(r.status);return r.json()}).then(function(d){if(!d||!Array.isArray(d.servers))throw new Error("index");data=d.servers.filter(function(r){return Array.isArray(r)&&typeof r[0]==="string"}).map(function(r){return [r[0],typeof r[1]==="string"?r[1]:"",typeof r[2]==="number"?r[2]:null]});return data}).catch(function(e){loading=null;throw e})}return loading}
-  function color(s){return s==null?"#8B9BB4":"#2563EB"}
   function esc(s){return String(s==null?"":s).replace(/[&<>"]/g,function(c){return{"&":"&amp;","<":"&lt;",">":"&gt;","\"":"&quot;"}[c]})}
-  // a pasted GitHub link: github.com/<owner>/<repo>, with or without https://, .git or a path after it
-  function ghURL(s){try{var u=new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(s)?s:"https://"+s);return /^(www\.)?github\.com$/i.test(u.hostname)?u.pathname.split("/").filter(Boolean):null}catch(e){return null}}  // any spelling: port, sign-in part, query
-  function ghRepo(s){var p=ghURL(s);if(!p||p.length<2)return null;var o=p[0],r=p[1].replace(/\.git$/i,"");return /^[A-Za-z0-9-]+$/.test(o)&&/^[A-Za-z0-9._-]+$/.test(r)?[o.toLowerCase(),r.toLowerCase()]:null}
-  // only the GitHub address, or an account with no repository: ask for the whole link instead of reporting "no match"
-  function ghPart(s){var p=ghURL(s);return !p?null:!p.length?"":p.length===1&&/^[A-Za-z0-9-]+$/.test(p[0])?p[0].toLowerCase():null}
-  var WHOLE=TT("Paste the project's whole GitHub page address, for example https://github.com/github/github-mcp-server, or just type its name","请粘贴项目完整的 GitHub 网址，例如 https://github.com/github/github-mcp-server，或者直接输入名称");
-  // a full GitHub link that names no server here directly: the lookup service knows each server's repository
-  // only the rebuilt address github.com/<account>/<project> is sent (nothing else that was pasted), and only servers whose
-  // repository field matched come back; a lookup that does not answer is reported as such, never as "no match"
-  function byRepo(gh,d){return fetch(API+"/check?target="+encodeURIComponent("https://github.com/"+gh[0]+"/"+gh[1])).then(function(x){if(x.status!==200)throw new Error(x.status);return x.json()}).then(function(c){
-      if(!c||c.matched_by!=="GitHub repository")return [];
-      var have={},out=[];d.forEach(function(r){have[r[0]]=r});
-      [c.name?{name:c.name,title:c.title,score:c.score,status:c.status}:null].concat(c.candidates||[]).forEach(function(x){if(!x||typeof x.name!=="string"||out.some(function(o){return o[1][0]===x.name}))return;
-        out.push([0,have[x.name]||[x.name,typeof x.title==="string"?x.title:"",typeof x.score==="number"?x.score:null,x.status==="unscored"?"unscored":"soon"]])});  // no page here yet
-      return out})}
-  var seq=0,API=window.SF_CLAIM||"https://mcp.synthfide.com";
-  function run(){var raw=q.value.trim(),v=raw.toLowerCase(),gh=ghRepo(raw),part=gh?null:ghPart(raw),isGh=ghURL(raw)!==null||/github\.com/i.test(raw),my=++seq;if(v.length<2){out.innerHTML="";qs.textContent="";return}
-    if(part===""||(isGh&&!gh&&part===null)){out.innerHTML="";qs.innerHTML=WHOLE;return}  // anything with github.com in it is read as a link, never as words
-    load().then(function(d){var hits=[];for(var i=0;i<d.length;i++){var r=d[i],n=r[0].toLowerCase(),t=r[1].toLowerCase(),k=-1;
-      if(part){if(n.indexOf("io.github."+part+"/")===0||n.indexOf("github.com/"+part+"/")===0)hits.push([1,r]);continue}
-      // a pasted link matches only servers of that same account, never another account's project with the same name
-      if(gh)break;  // a full link is resolved by the repository field, not by names that look alike
-      k=SF_rank(r,raw);if(k>=0)hits.push([k,r])}
-      return gh?byRepo(gh,d):hits}).then(function(hits){if(my!==seq)return;  // an answer for what is no longer in the box is dropped
-      hits.sort(function(a,b){return a[0]-b[0]||(b[1][2]||0)-(a[1][2]||0)});var total=hits.length;hits=hits.slice(0,20).map(function(h){return h[1]});
-      out.innerHTML=hits.map(function(r){var inner='<span>'+esc(SF_short(r))+'<small>'+esc(r[0])+'</small></span><b class="sc" style="color:'+color(r[2])+'">'+(r[2]==null?"—":r[2])+'</b>';
-        return r[3]?'<li><div class="nopage">'+inner+'<em>'+(r[3]==="unscored"?TT("In the official Registry, not scored yet","已在官方 Registry 中，尚未评分"):TT("Its page here is on the way","它在本站的分数页即将上线"))+'</em></div></li>':'<li><a href="s/'+r[0]+'/">'+inner+'</a></li>'}).join("");
-      qs.innerHTML=(total?TT(total+(total>20?" found, showing the first 20":" found"),"找到 "+total+" 个"+(total>20?"，显示前 20 个":"")):TT("No match","没有找到"))+(part?" · "+WHOLE:"");if(!total&&!part&&!isGh&&window.SF_fbNoMatch)window.SF_fbNoMatch(raw,qs)},
-    function(){if(my!==seq)return;out.innerHTML="";qs.innerHTML=TT("Search did not load. Type again to try once more.","搜索没有加载成功，再输入一次即可重试。")})}
-  var t;q.addEventListener("input",function(){clearTimeout(t);++seq;t=setTimeout(run,120)});q.addEventListener("focus",function(){load().catch(function(){})});
-  var pre=new URLSearchParams(location.search).get("q");if(pre){q.value=pre.slice(0,200);run()}
-  document.querySelectorAll(".qtry a").forEach(function(a){a.addEventListener("click",function(e){var x=new URL(a.href).searchParams.get("q");if(!x)return;e.preventDefault();q.value=x;run();q.focus()})});  // from the search box on other pages
 })();
 (function(){
   var sec=document.querySelector(".srv");if(!sec)return;

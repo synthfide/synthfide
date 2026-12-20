@@ -168,20 +168,21 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
       + (pendingOf(r).pending_note ? " " + pendingOf(r).pending_note![l] : ""); break;
     case "unscored": line = zh ? `${name}：在官方 Registry 中，尚未评分。` : `${name}: listed in the official Registry, not scored yet.`; break;
     case "ambiguous": {
+      if (k.targetLimit) { line = ""; break; }
       const more = k.shared_total && k.shared_total > k.candidates.length;
       line = k.partial
         ? (zh ? `"${k.query}" 没有精确对应的服务器，可能是下面${k.candidates.length > 1 ? "之一" : "这个"}${more ? `（共 ${k.shared_total} 个，列出前 ${k.candidates.length} 个）` : ""}。请先和用户确认再查。` : `No exact match for "${k.query}". It may be ${k.candidates.length > 1 ? "one of these" : "this one"}${more ? ` (${k.shared_total}; the first ${k.candidates.length} are listed)` : ""}. Confirm with the user, then check it.`)
         : (zh ? `"${k.query}" 对应多个服务器${more ? `（共 ${k.shared_total} 个，列出前 ${k.candidates.length} 个）` : ""}，请让用户选一个再查。` : `"${k.query}" matches several servers${more ? ` (${k.shared_total}; the first ${k.candidates.length} are listed)` : ""}. Ask the user which one, then check it.`);
       break;
     }
-    default: line = k.limited
+    default: line = k.npmAlias ? "" : k.limited
       ? (zh ? `本次查询没有匹配到 "${k.query}"（完整查找数据暂时不可用，只查了精确名称和已评分列表），它是否在官方 Registry 中未知。请稍后再查，或用完整的 Registry 名称。` : `This lookup found no match for "${k.query}" (the full lookup data is unavailable right now, so only exact names and scored servers were checked); whether it is in the official Registry is unknown. Try again later, or use its full Registry name.`)
       : k.tooLong ? (zh ? `查询超过 ${MAX_WORDS} 个词，没有按词搜索。请改用服务器的 Registry 名称、包名、仓库或地址再查。` : `The query has more than ${MAX_WORDS} words, so it was not searched by words. Check again with the server's Registry name, package, repository or URL.`)
       : zh ? `按官方 Registry 的名称、包名、仓库、地址，以及名称、标题、描述里的词查找，没有匹配到 "${k.query}"。查不到不代表安全，也不代表不安全。` : `Nothing matched "${k.query}" among the official Registry's names, packages, repositories and URLs, or the words of names, titles and descriptions. No match says nothing either way about safety.`;
   }
   if (f?.registry_status && f.registry_status !== "active") line += zh ? ` Registry 状态：${f.registry_status}。` : ` Registry status: ${f.registry_status}.`;
   const v = verdict(k, l);
-  line = `${v.text} ${line}`; // the plain answer first, so an agent that passes on the summary passes on the answer
+  line = line ? v.text + " " + line : v.text; // the plain answer first, so an agent that passes on the summary passes on the answer
   const changes = r?.changes?.length ? r.changes : undefined;
   if (changes) line += "\n" + changeNote(changes, l);
   const out = {

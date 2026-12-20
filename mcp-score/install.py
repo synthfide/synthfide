@@ -209,7 +209,7 @@ SELF_LINKS = links(SELF, "--scope user")  # Synthfide should answer in every pro
 SELF_INSTALL = {"kind": "remote", "keys": [], "links": SELF_LINKS}
 
 
-# ------------------------------------------------------------------ the install card (server pages, /mcp/use/, home)
+# ------------------------------------------------------------------ the install card (server pages, /mcp/use/)
 KEYS = ("{name} needs {keys}. Ask me for it; never make it up, and never put it in a file others can see.",
         "{name} 需要 {keys}，请向我要，不要自己编，也不要写进别人能看到的文件。")
 ASK = ("If it needs settings from me, such as a key, ask me for them; never make them up, and never put them in a file others can see.",
@@ -383,7 +383,7 @@ def card_html(inst, T, esc, is_self=False, title=None, own_url=None, name="", la
             + f'<p class="or"><b>{T("Or pick the app you use:", "或者选你用的应用：")}</b></p>' + pick(L, keys, inst["kind"], own) + "</div>")
 
 
-# The same few lines run on the home pages (site/build.py) and in mcp.js; a test keeps them equal.
+# Keep the app controls in sync with mcp.js.
 INSTALL_JS = ('(function(){document.querySelectorAll("[data-inst]").forEach(function(c){var tabs=c.querySelectorAll("[data-tab]"),panes=c.querySelectorAll("[data-pane]");'
               'tabs.forEach(function(b){b.addEventListener("click",function(){var open=b.getAttribute("aria-expanded")!=="true",k=b.getAttribute("data-tab");'
               'tabs.forEach(function(x){x.setAttribute("aria-expanded",String(open&&x===b))});panes.forEach(function(p){p.classList.toggle("on",open&&p.getAttribute("data-pane")===k)})})});'

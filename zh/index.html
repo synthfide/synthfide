@@ -4,110 +4,575 @@
 <meta charset="utf-8">
 <script data-flag="js">document.documentElement.classList.add("js")</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Synthfide · AI 服务的透明度与信誉</title>
-<meta name="description" content="Synthfide 让智能体之间快速分清能不能合作：对方是谁、谁站在它背后、有多透明，全部基于公开、可核验的信息，免费查询。">
+<title>Synthfide · 查询工具与智能体</title>
+<meta name="description" content="看工具公开了什么，查智能体是谁、代表谁。">
 <link rel="canonical" href="https://synthfide.com/zh/">
 <link rel="alternate" hreflang="en" href="https://synthfide.com/">
 <link rel="alternate" hreflang="zh-CN" href="https://synthfide.com/zh/">
 <link rel="alternate" hreflang="x-default" href="https://synthfide.com/">
 <link rel="alternate" type="text/plain" href="../llms.txt" title="llms.txt">
 <link rel="preload" href="../assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="../assets/site.css?v=626cc23eca">
+<link rel="stylesheet" href="../assets/site.css?v=e686ff2a63">
 <meta name="theme-color" content="#F6F9FF">
 <link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="../assets/favicon-32.png">
 <link rel="apple-touch-icon" href="../assets/apple-touch-icon.png">
-<meta property="og:title" content="Synthfide · AI 服务的透明度与信誉">
-<meta property="og:description" content="让智能体之间，快速分清能不能合作。免费查 MCP 服务器和 A2A 智能体。">
+<meta property="og:title" content="Synthfide · 查询工具与智能体">
+<meta property="og:description" content="看工具公开了什么，查智能体是谁、代表谁。">
 <meta property="og:image" content="https://synthfide.com/assets/og-image.png">
 <meta property="og:url" content="https://synthfide.com/zh/">
 <meta property="og:locale" content="zh_CN">
 <meta name="twitter:site" content="@synthfide">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:image" content="https://synthfide.com/assets/og-image.png">
-<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://synthfide.com/#org","name":"Synthfide","url":"https://synthfide.com/","logo":"https://synthfide.com/assets/apple-touch-icon.png","sameAs":["https://github.com/synthfide/synthfide","https://x.com/synthfide","https://www.npmjs.com/package/synthfide-mcp"]},{"@type":"WebSite","@id":"https://synthfide.com/zh/#site","name":"Synthfide","url":"https://synthfide.com/zh/","inLanguage":"zh-CN","description":"Synthfide 让智能体之间快速分清能不能合作：对方是谁、谁站在它背后、有多透明，全部基于公开、可核验的信息，免费查询。","publisher":{"@id":"https://synthfide.com/#org"}}]}</script>
+<script type="application/ld+json">{"@context":"https://schema.org","@graph":[{"@type":"Organization","@id":"https://synthfide.com/#org","name":"Synthfide","url":"https://synthfide.com/","logo":"https://synthfide.com/assets/apple-touch-icon.png","sameAs":["https://github.com/synthfide/synthfide","https://x.com/synthfide","https://www.npmjs.com/package/synthfide-mcp"]},{"@type":"WebSite","@id":"https://synthfide.com/zh/#site","name":"Synthfide","url":"https://synthfide.com/zh/","inLanguage":"zh-CN","description":"看工具公开了什么，查智能体是谁、代表谁。","publisher":{"@id":"https://synthfide.com/#org"}}]}</script>
 </head>
 <body>
 <div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 <div class="wrap">
-<header><a class="logo" href="./" aria-label="Synthfide 首页"><svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="ga1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#38BDF8"/></linearGradient></defs><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga1)" transform="rotate(0 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga1)" transform="rotate(90 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga1)" transform="rotate(180 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga1)" transform="rotate(270 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga1)" opacity=".55" transform="rotate(45 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga1)" opacity=".55" transform="rotate(135 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga1)" opacity=".55" transform="rotate(225 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga1)" opacity=".55" transform="rotate(315 50 50)"/><circle cx="50" cy="50" r="4" fill="url(#ga1)"/></svg><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">菜单</button><nav id="mainnav" aria-label="Main"><a href="./">首页</a><a href="../mcp/">MCP 透明度分</a><a href="../agents/">调查智能体</a><a href="../mcp/report/">生态报告</a><a href="../mcp/early/">早期认领</a><a href="../mcp/use/">让你的 AI 来查</a></nav><div class="lang" role="group" aria-label="Language"><a href="../" hreflang="en" lang="en">EN</a><a href="./" hreflang="zh-CN" lang="zh-CN" aria-current="true">中文</a></div></div></header>
-<main id="main">
-<div class="hero">
-  <div><div class="tag">MCP 透明度分 · 已上线</div><h1 class="hl">让智能体之间，<br><em>快速分清能不能合作</em></h1><p class="mission">让全球的智能体都能够放心合作。</p><p class="sub">合作之前，任意两个智能体都能看清对方是谁、谁站在它背后、有多透明。MCP 服务器有透明度分，A2A 智能体有档案，都免费查，完全基于公开、可核验的信息。</p><form class="hsearch" role="search" action="../mcp/" method="get"><label for="hq">能不能装？贴上它的名字、链接或安装命令</label><input id="hq" type="search" autocomplete="off" placeholder="例如 Stripe、Notion、npx @playwright/mcp"><ul class="hsug" id="hsug" hidden></ul><div class="verdict" id="hv" role="status" aria-live="polite" hidden></div><p class="qtry">试试: <a href="../mcp/s/com.stripe/mcp/" data-n="com.stripe/mcp">Stripe</a><a href="../mcp/s/com.notion/mcp/" data-n="com.notion/mcp">Notion</a><a href="../mcp/s/app.linear/linear/" data-n="app.linear/linear">Linear</a><a href="../mcp/?q=npx%20%40playwright%2Fmcp" data-n="npx @playwright/mcp">npx @playwright/mcp</a><a href="../mcp/?q=https%3A%2F%2Fgithub.com%2Fgithub%2Fgithub-mcp-server" data-n="https://github.com/github/github-mcp-server">github.com/github/github-mcp-server</a></p></form><div class="cta"><a class="btn p" href="../mcp/">查一个 MCP 服务器</a><a class="btn s" href="../agents/">调查智能体</a></div><p class="rlink"><a href="../mcp/report/">新发布：MCP 生态透明度报告 →</a></p><div class="addai install" id="add" data-inst><h3>让你的 AI 装 MCP 服务器前，先查一查</h3><p><b>最简单：把这段话发给你的 AI。</b> 这段话请 AI 自己加好；做不到的话，请它一步一步教你。</p><div class="box"><div class="bar"><b>发给 AI 的话</b><button class="copy" type="button" data-copy="ai" aria-controls="ai" data-done="已复制">复制</button></div><pre id="ai">请把下面的 MCP 服务器加到你自己的设置里，让你以后能直接用：
+<header><a class="logo" href="./" aria-label="Synthfide 首页"><svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="ga1" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#38BDF8"/></linearGradient></defs><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga1)" transform="rotate(0 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga1)" transform="rotate(90 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga1)" transform="rotate(180 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga1)" transform="rotate(270 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga1)" opacity=".55" transform="rotate(45 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga1)" opacity=".55" transform="rotate(135 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga1)" opacity=".55" transform="rotate(225 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga1)" opacity=".55" transform="rotate(315 50 50)"/><circle cx="50" cy="50" r="4" fill="url(#ga1)"/></svg><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">菜单</button><nav id="mainnav" aria-label="主导航"><a href="./">首页</a><a href="../mcp/">MCP透明分</a><a href="../agents/">调查智能体</a><a href="../mcp/use/">让AI去查</a></nav><div class="lang" role="group" aria-label="语言"><a href="../" hreflang="en" lang="en">EN</a><a href="./" hreflang="zh-CN" lang="zh-CN" aria-current="true">中文</a></div></div></header>
+<main id="main" class="home">
+<section id="lookup">
+  <p class="mission">让全球的智能体都能够放心合作</p>
+  <h1>装工具、连智能体，先查一下</h1>
+  <p class="sub">看工具公开了什么，查智能体是谁、代表谁。</p>
+  <form class="hsearch" role="search" data-root="../" action="../mcp/" method="get">
+    <noscript><p>Turn on JavaScript to search, or open an example below.<br>开启 JavaScript 即可查询，也可以直接点下面的示例。</p></noscript>
+    <div class="query"><input id="hq" type="search" disabled autocomplete="off" spellcheck="false" aria-label="输入名称、网址、安装命令或查询码" placeholder="输入名称、网址、安装命令或查询码" data-en="Enter a name, URL, install command or lookup code" data-zh="输入名称、网址、安装命令或查询码" enterkeyhint="search"><label for="hq">输入名称、网址、安装命令或查询码</label>
+      <button type="submit" disabled>查询</button></div>
+    <ul class="hsug" id="hsug" aria-live="polite" hidden></ul>
+    <div class="verdict" id="hv" role="status" aria-live="polite" hidden></div>
+    <p id="search-help" role="status" hidden>Search couldn’t load. Open an example below or refresh the page.<br>查询暂时无法使用。请点下面的示例，或刷新页面再试。</p>
+    <div id="examples"><p class="qtry"><b>工具</b><a href="../mcp/s/com.stripe/mcp/" data-n="com.stripe/mcp">Stripe</a><a href="../mcp/s/com.notion/mcp/" data-n="com.notion/mcp">Notion</a><a href="../mcp/?q=npx%20%40playwright%2Fmcp" data-n="npx @playwright/mcp">Playwright</a></p><p class="qtry"><b>智能体</b><a href="../agents/a/looloomi.ai/">CometCloud AI</a><a href="../agents/a/looloomi.ai/">looloomi.ai</a></p></div>
+  </form>
+  <script data-part="search">// Match names locally. Send tool input in the POST body for the service to parse.
+(function(){
+  /*rank:start*/
+  // Search ranking: the brand's own server first,
+  // then exact names, then names and titles that start with or contain what was typed, ignoring case, spaces and punctuation.
+  function SF_rank(r,raw){var v=raw.trim().toLowerCase(),vn=v.replace(/[^a-z0-9\u4e00-\u9fff]/g,""),n=r[0].toLowerCase(),t=(r[1]||"").toLowerCase(),
+    ns=n.split("/")[0],last=n.split("/").pop(),p=ns.split("."),brand=ns.indexOf("io.github.")===0?p[2]:(p[1]||p[0]),
+    nn=n.replace(/[^a-z0-9]/g,""),tn=t.replace(/[^a-z0-9\u4e00-\u9fff]/g,""),ln=last.replace(/[^a-z0-9]/g,"");
+    if(!vn)return -1;if(r[0]===raw.trim())return 0;
+    var gen=/^(mcp|server|mcp-server)$/.test(last);
+    if(brand&&brand.replace(/[^a-z0-9]/g,"")===vn)return 0.2;  // the brand's own servers, short brands too: com.stripe/mcp, com.stripe/payments, com.hp/x
+    if(vn.length>=3&&brand){
+      // a near brand (io.github.getsentry/sentry-mcp) comes next, never level with an exact one: io.github.stripeabc/mcp stays below com.stripe/mcp
+      if((vn.indexOf(brand)===0&&ln.indexOf(vn)>=0)||(brand.length-vn.length<=3&&(brand.slice(-vn.length)===vn||brand.indexOf(vn)===0)&&(gen||ln.indexOf(vn)>=0)))return 0.3}
+    if(n===v||last===v||ln===vn)return 0.5;if(tn===vn)return 1;if(brand===vn)return 1.2;
+    if(ln.indexOf(vn)===0||tn.indexOf(vn)===0)return 2;if(nn.indexOf(vn)>=0||tn.indexOf(vn)>=0)return 3;return -1}
+  // The bold line of a result: the title, or a short name when there is no title or it only repeats the name
+  function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],i=n.lastIndexOf("/"),ns=n.slice(0,i),last=n.slice(i+1),p=ns.split("."),
+    brand=ns.indexOf("io.github.")===0?p[2]:(p[1]||p[0]);  // com.cloudflare.mcp/mcp -> Cloudflare
+    return ns&&brand&&/^(mcp|server|mcp-server)$/i.test(last)?brand.charAt(0).toUpperCase()+brand.slice(1):last}
+  /*rank:end*/
 
-{
-  &quot;mcpServers&quot;: {
-    &quot;synthfide&quot;: {
-      &quot;type&quot;: &quot;http&quot;,
-      &quot;url&quot;: &quot;https://mcp.synthfide.com/mcp&quot;
+  var f=document.querySelector('.hsearch'), q=document.getElementById('hq'), ul=document.getElementById('hsug'),
+      out=document.getElementById('hv'), examples=document.getElementById('examples');
+  var legacy=!q&&document.getElementById('q');
+  if(legacy){
+    if(!legacy.form)return;
+    q=legacy;f=q.form;ul=document.getElementById('results');out=document.getElementById('qs');
+    examples=document.querySelector('.qtry')||document.createElement('div');
+    f.dataset.root='../';
+    q.dataset.en=q.dataset.zh=q.placeholder;
+    f.classList.add('hsearch');
+    ul.classList.add('hsug');
+    f.appendChild(ul);
+    ul.hidden=true
+  }
+  if(!f||!q||!ul||!out||!window.fetch||q.dataset.searchReady)return;
+  q.disabled=false;
+  f.querySelectorAll('button[type="submit"]').forEach(function(b){b.disabled=false});
+  var tm,root=f.dataset.root,lang,W,seq=0,sug=0,asked=null,selected=null,composing=false;
+  var LEVELS=/^(go|ok|look|stop|wait|pick|none)$/;
+  var indexes={};
+
+  function language(){
+    lang=document.documentElement.lang==='zh-CN'?'zh':'en';
+    q.placeholder=q.dataset[lang];
+    q.setAttribute('aria-label',q.placeholder);
+    function tr(en,zh){return lang==='zh'?zh:en}
+    W={
+      enterButton:tr("Check here","在此查询"),tools:tr("Tools","工具"),agents:tr("AI agents","智能体"),
+      who:tr("Use a card address to check who sent an agent","用名片地址查谁派它来的"),
+      kind:tr("What would you like to check?","你想查什么？"),
+      tool:tr("Tool","工具"),agent:tr("AI agent card","智能体名片"),
+      busy:tr("Checking…","正在查…"),err:tr("Could not check right now. Please try again later.","暂时查不了，请稍后再试。"),
+      incomplete:tr("One list could not load. Type again to retry.","有一份名单暂时无法加载，请重新输入。"),
+      enter:legacy?tr("Press Enter to check.","按回车查询。"):tr("Press Enter or tap Check.","按回车或点“查询”。"),
+      none:tr("No match yet. Try a full name, website or install command.","暂时没找到。可以试试完整名称、官网地址或安装命令。"),
+      card:tr("No public profile found for this card.","暂时没找到这张名片的公开档案。"),
+      invalid:tr("Check the code or paste the full https card address without extra parameters.","请核对查询码，或粘贴不带额外参数的完整 https 名片地址。"),
+      secret:tr("Remove any passwords, keys or tokens before checking. Your input stayed in this browser.","请先删掉密码、密钥或令牌再查。输入内容未发出。"),
+      why:tr("See why","看依据"),copy:tr("Copy for your AI","复制给你的 AI"),copied:tr("Copied","已复制"),
+      cfail:tr("Copy this text","请手动复制这段话"),src:tr("Synthfide check: ","Synthfide 查询："),
+      more:tr(" Details: "," 详情："),o:tr(" (","（"),c:tr(")","）")
     }
   }
-}
-
-如果你能自己改设置或运行命令，请直接加好，然后告诉我成功没有、要不要重启你。如果做不到，请一步一步告诉我在你这个应用里怎么加。</pre></div><p class="or"><b>或者选你用的应用：</b></p><div class="picks"><button type="button" class="pick" data-tab="cursor" aria-expanded="false">Cursor</button><button type="button" class="pick" data-tab="vscode" aria-expanded="false">VS Code</button><button type="button" class="pick" data-tab="claude" aria-expanded="false">Claude</button><button type="button" class="pick" data-tab="chatgpt" aria-expanded="false">ChatGPT</button><button type="button" class="pick" data-tab="grok" aria-expanded="false">Grok</button><button type="button" class="pick" data-tab="workbuddy" aria-expanded="false">WorkBuddy</button><button type="button" class="pick" data-tab="qwen" aria-expanded="false">通义千问 Qwen Code</button><button type="button" class="pick" data-tab="kimi" aria-expanded="false">Kimi Code</button></div><div class="pane" data-pane="cursor"><p class="pt"><b>Cursor</b></p><p><a class="btn p" data-deep href="cursor://anysphere.cursor-deeplink/mcp/install?name=synthfide&amp;config=eyJ1cmwiOiJodHRwczovL21jcC5zeW50aGZpZGUuY29tL21jcCJ9">装进 Cursor</a></p><p class="muted">这个按钮会请这台电脑上的 Cursor 打开添加页面，由你确认。</p><p class="nohint" hidden>没有打开？这台电脑可能还没装 Cursor：<a href="https://cursor.com/download" rel="noopener" target="_blank">下载 Cursor ↗</a>。也可以把上面那段话发给你的 AI。</p></div><div class="pane" data-pane="vscode"><p class="pt"><b>VS Code</b></p><p><a class="btn p" data-deep href="vscode:mcp/install?%7B%22name%22%3A%22synthfide%22%2C%22type%22%3A%22http%22%2C%22url%22%3A%22https%3A%2F%2Fmcp.synthfide.com%2Fmcp%22%7D">装进 VS Code</a></p><p class="muted">这个按钮会请这台电脑上的 VS Code 打开添加页面，由你确认。</p><p class="nohint" hidden>没有打开？这台电脑可能还没装 VS Code：<a href="https://code.visualstudio.com/download" rel="noopener" target="_blank">下载 VS Code ↗</a>。也可以把上面那段话发给你的 AI。</p></div><div class="pane" data-pane="claude"><p class="pt"><b>Claude</b></p><p>Claude 桌面版或网页版：</p><ol><li>复制地址：<div class="box"><div class="bar"><b>地址</b><button class="copy" type="button" data-copy="c-addr" aria-controls="c-addr" data-done="已复制">复制</button></div><pre id="c-addr">https://mcp.synthfide.com/mcp</pre></div></li><li>打开 <a href="https://claude.ai/customize/connectors" rel="noopener" target="_blank">Claude 连接器 ↗</a>。</li><li>点“添加自定义连接器”，粘贴地址，再点添加。</li></ol><p>用 Claude Code？把上面那段话发给它。</p></div><div class="pane" data-pane="chatgpt"><p class="pt"><b>ChatGPT</b></p><ol><li>复制地址：<div class="box"><div class="bar"><b>地址</b><button class="copy" type="button" data-copy="g-addr" aria-controls="g-addr" data-done="已复制">复制</button></div><pre id="g-addr">https://mcp.synthfide.com/mcp</pre></div></li><li>打开 <a href="https://chatgpt.com/plugins" rel="noopener" target="_blank">ChatGPT 插件 ↗</a>，点“+”，选“Add custom MCP server”。</li><li>名字填 synthfide，粘贴地址，认证方式选“No authentication”。</li><li>阅读它显示的提示。确认信任这个服务器的提供方后，勾选“I understand and want to continue”，点“Create as a plugin”，再安装这个新插件。</li></ol></div><div class="pane" data-pane="grok"><p class="pt"><b>Grok</b></p><ol><li>复制地址：<div class="box"><div class="bar"><b>地址</b><button class="copy" type="button" data-copy="x-addr" aria-controls="x-addr" data-done="已复制">复制</button></div><pre id="x-addr">https://mcp.synthfide.com/mcp</pre></div></li><li>打开 <a href="https://grok.com/connectors" rel="noopener" target="_blank">Grok 连接器 ↗</a>。</li><li>点“New Connector”，选“Custom”，粘贴地址。</li></ol></div><div class="pane" data-pane="workbuddy"><p class="pt"><b>WorkBuddy</b></p><ol><li>复制这一段：<div class="box"><div class="bar"><b>WorkBuddy</b><button class="copy" type="button" data-copy="w-cfg" aria-controls="w-cfg" data-done="已复制">复制</button></div><pre id="w-cfg">{
-  &quot;mcpServers&quot;: {
-    &quot;synthfide&quot;: {
-      &quot;url&quot;: &quot;https://mcp.synthfide.com/mcp&quot;
+  language();
+  // The directory sets the page language on the button. Read it as the click bubbles up.
+  document.addEventListener('click',function(e){
+    if(!e.target.closest('[data-set-lang]')){
+      if(!e.target.closest('.hsearch'))hide();
+      return
     }
+    var previous=lang;
+    language();
+    if(previous===lang)return;
+    if(asked!==null)send(asked);
+    else if(!ul.hidden){
+      var current=classify(q.value.trim());
+      if(indexes.servers||indexes.agents||current.both)search(false);
+      else message(current.error||W.enter)
+    }
+  });
+
+  function el(tag,cls,txt){
+    var e=document.createElement(tag);
+    if(cls)e.className=cls;
+    if(txt!=null)e.textContent=txt;
+    return e
   }
-}</pre></div></li><li>在 WorkBuddy 电脑版里打开“专家 · 技能 · 连接器”，点“自定义连接器”，再点“添加 MCP”。</li><li>用它替换编辑框里的内容，保存。核对名字和地址，确认信任这个服务器的提供方后，点“信任”。</li></ol></div><div class="pane" data-pane="qwen"><p class="pt"><b>通义千问 Qwen Code</b></p><p>在 Qwen Code 里，把上面那段话发给它。</p><p>也可以把这一行粘贴到终端运行（Windows 请用 PowerShell）。添加后在你所有项目里都能用；已有同名的会被替换。</p><div class="box"><div class="bar"><b>Qwen Code</b><button class="copy" type="button" data-copy="q-cmd" aria-controls="q-cmd" data-done="已复制">复制</button></div><pre id="q-cmd">qwen mcp add --transport http synthfide &quot;https://mcp.synthfide.com/mcp&quot;</pre></div></div><div class="pane" data-pane="kimi"><p class="pt"><b>Kimi Code</b></p><p>在 Kimi Code 里，把上面那段话发给它。</p><p>也可以输入 /mcp-config，选择添加，粘贴这个地址：</p><div class="box"><div class="bar"><b>地址</b><button class="copy" type="button" data-copy="k-addr" aria-controls="k-addr" data-done="已复制">复制</button></div><pre id="k-addr">https://mcp.synthfide.com/mcp</pre></div></div></div></div>
-  <div class="art" aria-hidden="true"><div class="ring r3"></div><div class="ring"></div><div class="ring r2"></div><div class="halo"></div><svg class="big" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="ga2" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#38BDF8"/></linearGradient></defs><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga2)" transform="rotate(0 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga2)" transform="rotate(90 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga2)" transform="rotate(180 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga2)" transform="rotate(270 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga2)" opacity=".55" transform="rotate(45 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga2)" opacity=".55" transform="rotate(135 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga2)" opacity=".55" transform="rotate(225 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga2)" opacity=".55" transform="rotate(315 50 50)"/><circle cx="50" cy="50" r="4" fill="url(#ga2)"/></svg>
-    <div class="chip c1"><i></i>公开<b>证据</b></div><div class="chip c2"><b>12</b> 项检查</div><div class="chip c3"><b>6</b> 个等级</div></div>
-</div>
-<section id="score"><div class="eyebrow" aria-hidden="true">01</div><h2>透明度分怎么算</h2><div class="grid"><div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M6 3h9l3 3v15H6z"/><path d="M9 12l2 2 4-4"/></svg></div><h3>只看公开证据</h3><p>每一项检查都链接到背后的公开记录：MCP Registry、源码仓库、包管理平台或服务自己的网站。</p></div><div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M12 3v18"/><path d="M5 7h14"/><path d="M5 7l-3 7h6z"/><path d="M19 7l-3 7h6z"/></svg></div><h3>对每个项目都公平</h3><p>stars、下载量和品牌大小一律不加分。闭源托管服务有自己的一套检查，同样可以拿满分。</p></div><div class="card"><div class="ic"><svg viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="M20 20l-4-4"/></svg></div><h3>证据够了才出分</h3><p>已完成的检查覆盖适用总分的 80% 后才公布分数。不适用的检查不计入总分。</p></div><div class="card"><div class="ic"><svg viewBox="0 0 24 24"><path d="M4 18l6-6 4 4 6-8"/><path d="M14 8h6v6"/></svg></div><h3>清楚的提升路径</h3><p>每个页面列出缺少的项目和每项能加多少分，已出分的服务器还附上等级奖章，已生成分数卡的可直接分享。</p></div></div><p class="rlink"><a href="../mcp/#how">查看完整评分规则 v1.1 ›</a></p></section>
-<section id="tiers"><div class="eyebrow" aria-hidden="true">02</div><h2>六个等级</h2><p class="lead2">每个已出分的服务器都有等级和奖章，已生成分数卡的可直接分享。钻石要求在同一规则版本下连续 30 天每天都是 100 分。已完成的检查覆盖适用总分不到 80% 时暂不出分、不定级，卡片显示“分数待定”。</p><div class="tiers"><div class="tier t0"><img src="../mcp/medals/diamond.jpg" alt="" width="96" height="96" loading="lazy"><b>钻石</b><span>连续 30 天 100 分</span></div><div class="tier t1"><img src="../mcp/medals/platinum.jpg" alt="" width="96" height="96" loading="lazy"><b>铂金</b><span>98–100</span></div><div class="tier t2"><img src="../mcp/medals/gold.jpg" alt="" width="96" height="96" loading="lazy"><b>黄金</b><span>90–97</span></div><div class="tier t3"><img src="../mcp/medals/silver.jpg" alt="" width="96" height="96" loading="lazy"><b>白银</b><span>80–89</span></div><div class="tier t4"><img src="../mcp/medals/bronze.jpg" alt="" width="96" height="96" loading="lazy"><b>青铜</b><span>60–79</span></div><div class="tier t5"><img src="../mcp/medals/starter.jpg" alt="" width="96" height="96" loading="lazy"><b>起步</b><span>0–59</span></div></div></section>
-<section id="early" class="early-sec"><div class="eyebrow" aria-hidden="true">03</div><h2>早期认领 · 限 500 席</h2>
-<p class="emark" aria-hidden="true"><span class="star">★</span><b>早期认领 · 限前 500 位项目方</b></p>
-<p class="lead2">最先在 Synthfide 认领 MCP 服务器的 500 位所有者（GitHub 账号、组织或域名），认领有效期间会在该服务器页面上获得带编号的早期认领徽记，并列入官网「早期认领名单」。每位所有者限一个服务，且该服务须在上线前已收录于官方 MCP Registry。认领当场核验，不影响透明度评分、常规排名或搜索排序。</p>
-<div class="counter" data-live="还剩 {left} / {limit} 席" data-full="{limit}/{limit} · 早期认领已领满。服务认领仍然开放，之后的认领不再获得早期认领徽记。"><span class="st on">现已开放：限 500 席</span><div class="barw" hidden><i></i></div></div>
-<ol class="steps"><li>在 synthfide.com/mcp 找到你的服务器，打开它的页面。</li><li>点<b>用 GitHub 认领</b>（只读登录），或者为域名添加一条 DNS 记录。页面上还列有其他认领方式。</li><li>认领当场核验。符合早期认领条件且仍有名额时，页面显示认领编号。</li></ol>
-<div class="prompt claim"><div class="bar"><b>或者把这段话发给你的编程智能体</b><button class="copy" type="button" aria-controls="claim-prompt" data-done="已复制">复制</button></div><blockquote id="claim-prompt">帮我在 Synthfide（synthfide.com）认领我的 MCP 服务器。
 
-1. 在这个仓库的 server.json 或 package.json 的 "mcpName" 里找到服务器名称，先和我确认。
-2. 调用 Synthfide MCP 服务器（https://mcp.synthfide.com/mcp）的 claim_server 工具，name 填这个名称。没有这个工具就读取 https://mcp.synthfide.com/claim/start?name=&lt;名称&gt;
-3. 从列出的步骤里选第一个你自己能完成的去做。提交或推送之前先把改动给我看，不要把任何 token、密钥或密码发给 Synthfide。
-4. 用 claim_server 核验（action 填 "verify"，method 和刚才一致，用 gist 时附上 gist 链接）。没有这个工具就 POST https://mcp.synthfide.com/claim/verify，JSON 例如 {"name":"&lt;名称&gt;","method":"&lt;方式&gt;"}（&lt;方式&gt; 填你做的那一步在第 2 步结果里标明的方式：file、dns 或 gist；用 gist 时再加 "gist":"gist 链接"）。告诉我返回的结果。</blockquote></div>
-<div class="elinks"><a class="btn p" href="https://synthfide.com/mcp/early/">早期认领名单</a><a class="btn s" href="https://github.com/synthfide/synthfide/blob/main/mcp-score/README.zh.md">完整规则</a></div><p class="note">早期认领徽记仅纪念早期参与，不代表 Synthfide 推荐、安全认证或更高的透明度评分。</p></section>
-<section id="developers"><div class="eyebrow" aria-hidden="true">04</div><h2>开始使用</h2><div class="grid3h"><div class="card"><h3>找到你的服务器</h3><p>搜索你的服务器，查看分数、每项检查的证据，以及接下来可以补什么。</p><a class="btn p" href="../mcp/">查找你的服务器</a></div><div class="card"><h3>让你的 AI 先查一查</h3><p>给你的 AI 助手发一段话，请它在装工具或连接别的智能体之前，先来这里查分数。</p><a class="btn s" href="../mcp/use/">拿到要发的话</a></div><div class="card"><h3>调查智能体</h3><p>输入智能体的名称、网站或名片地址，查清它是谁、哪些网站说派了它。</p><a class="btn s" href="../agents/">去调查</a></div></div>
-<details class="fold" id="agent"><summary>把这段话发给你的编程智能体，让 MCP 服务器准备好</summary><p class="lead">在你的 MCP 服务器仓库里，把这段话发给你的编程智能体。它会按 12 项检查逐项核对，并起草缺少的部分，改动任何东西之前都会先问你。</p>
-<div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" aria-controls="agent-prompt" data-done="已复制">复制</button></div><blockquote id="agent-prompt">帮我让我的 MCP 服务器为 Synthfide MCP 透明度分（synthfide.com）做好准备。这个分数用 12 项检查衡量公开、可核验的项目信息；GitHub stars、下载量和品牌大小都不计分，闭源的托管服务也能拿满分。
+  // Match explicit formats only. Length limits apply to the value after a known prefix.
+  var credentials=[
+    /\b(?:sk|pk|rk)-[A-Za-z0-9_-]{16,}/,
+    /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}/,
+    /\b(?:glpat|glptt|gldt)-[A-Za-z0-9_-]{20,}/,
+    /\b(?:npm|hf|dop_v1|shpat|shpss)_[A-Za-z0-9]{20,}/,
+    /\bgh[pousr]_[A-Za-z0-9]{20,}/,
+    /\bgithub_pat_[A-Za-z0-9_]{20,}/,
+    /\bxox[abprs]-[A-Za-z0-9-]{10,}/,
+    /\bAKIA[0-9A-Z]{16}\b/,
+    /\bAIza[0-9A-Za-z_-]{30,}/,
+    /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/,
+    /\b0x[0-9a-fA-F]{64}\b/,
+    /\/\/[^\s/:@?#]+:[^\s/@?#]+@[^\s/]+/,
+    /(?:^|[\s=])[^\s/:@?#]+:[^\s/@?#]+@[\w.-]+\.[a-z]{2,}\b/i,
+    /\b(?:authorization:\s*(?:basic\s+)?|bearer\s+)["']?[^\s"']{12,}/i,
+    /(?:^|[^a-z0-9])(?:password|passwd|token|api_key|apikey|secret)=(?:"[^"]|'[^']|[^\s"'&])/i
+  ];
+  function sensitive(v){
+    return credentials.some(function(pattern){return pattern.test(v)})
+  }
 
-请查看这个仓库，告诉我下面哪些已经具备、哪些还缺：
-1. 已发布到官方 MCP Registry（registry.modelcontextprotocol.io）。
-2. Registry 条目链接到了源码仓库或主页。
-3. 归属一致：Registry 命名空间拥有这个仓库，或者包的元数据（package.json 的 "repository"、pyproject 里的 URL）指回这个仓库。
-4. README 说明了这个服务器做什么、怎么用。
-5. 有许可证（LICENSE 文件或包里的 license 字段）。
-6. 有版本记录：至少 2 个 release，或者有 CHANGELOG。
-7. 有安全问题报告渠道（SECURITY.md）。
-8. 包已发布（npm、PyPI、GHCR），或声明了 HTTPS 端点。
-9. server.json 里声明的包版本已经发布。
-10. 至少写明一种 MCP 客户端的安装或连接步骤。
-11. 仓库处于活跃状态，没有归档。
-12. 最近 6 个月内有维护。
+  // Same secret hosts and path rules as reach.ts. Inspect the raw path before any URL normalization.
+  function webhook(host,path){
+    if(/^(hooks\.slack\.com|hooks\.zapier\.com)$|(^|\.)webhook\.office\.com$/.test(host))return true;
+    if(/^(discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)$/.test(host)&&/^\/api\/(v\d+\/)?webhooks\//i.test(path))return true;
+    return false
+  }
+  var cardPath=/\.json\/*(?:$|[?#])|\/(?:\.well-known\/agent(?:-card)?|agent-card)\/*(?:$|[?#])/i;
+  function privateAddress(v){
+    if(!cardPath.test(v))v=v.replace(/\?utm(?:_\w+)?=[\w.-]+(?:&utm_\w+=[\w.-]+)*$/i,'');
+    var parts=/^(?:https?:\/\/)?([^/?#\s]+)(.*)$/is.exec(v);
+    if(!parts)return true;
+    var host=parts[1].split(/[^a-z0-9.-]/i,1)[0].toLowerCase().replace(/\.$/,''),path=parts[2]||'/';
+    var project=/^https?:\/\/(?:www\.)?github\.com(?::443)?\/[a-z0-9][a-z0-9-]{0,38}\/[\w.-]{1,100}(?=[/?#]|$)/i.exec(v);
+    // Only a repository root can carry a public tab or a plain section anchor.
+    if(project&&/^\/?(?:\?tab=[\w.-]+)?(?:#[\w.-]+)?$/.test(v.slice(project[0].length))){
+      path=path.split(/[?#]/,1)[0]
+    }
+    if(Array.from(v).length>512||/[?#%\\]/.test(path)||parts[1].includes('@'))return true;
+    if(webhook(host,path))return true;
+    // A namespace/name pair may be a tool identifier, even with a long name.
+    if(!/^https?:\/\//i.test(v)&&/^\/[\w.-]+$/.test(path))return false;
+    return path.split('/').some(function(seg,i){
+      var identifier=project&&i<=2;
+      return (!identifier&&(Array.from(seg).length>24||/[a-z0-9]{16}/i.test(seg)))||/[;=]/.test(seg)
+        ||/(?:^|[^a-z0-9])(?:tokens?|secrets?|keys?|apikey|sig|signature|auth|jwt|hooks?|webhooks?|password|passwd|credentials?)(?:$|[^a-z0-9])/i.test(seg)
+        ||!identifier&&(seg.match(/[a-z0-9]{12,}/ig)||[]).some(function(run){return /\d/.test(run)&&/[a-z]/i.test(run)})
+    })
+  }
 
-对每一项缺少的内容，给出最小的改动并起草出来。只使用这个仓库里的事实或我确认过的事实。修改文件、提交或发布任何内容之前，先问我。</blockquote></div></details></section>
+  function toolAddress(v){
+    return /^(www\.)?github\.com\//i.test(v)?'https://'+v:v
+  }
+
+  // Only the beginning of this value can introduce a wrapper. An earlier
+  // matching close leaves any trailing punctuation in the URL itself.
+  var delimiters={"(":")","[":"]","{":"}",'"':'"',"'":"'","\x60":"\x60"};
+  function argumentValues(part){
+    var value=part.replace(/^[\w.-]+=/,'');
+    // Read complete JSON string items locally. After a space in a previous
+    // item, keep its tail for inspection too. Never split inside a URL.
+    var array=/^(?:['"`]?\[|([^"]*)",)(".*")\]['"`]?$/i.exec(value);
+    if(array&&!/https?:\/\//i.test(array[1])){
+      try{
+        var list=JSON.parse('['+array[2]+']');
+        if(list.every(function(item){return typeof item==='string'})){
+          if(array[1])list.unshift(array[1]);
+          return list
+        }
+      }catch(e){} // A bracketed list need not be JSON.
+    }
+    while(value.length>1){
+      var open=value[0],close=delimiters[open],end=value.length-1;
+      if(!close||value[end]!==close)break;
+      if(open===close){
+        if(value.indexOf(close,1)!==end)break
+      }else{
+        var depth=1;
+        for(var i=1;i<end&&depth;i++){
+          if(value[i]===open)depth++;
+          if(value[i]===close)depth--
+        }
+        if(depth!==1)break
+      }
+      value=value.slice(1,-1)
+    }
+    return [value]
+  }
+
+  function privateArgument(v){
+    // Only check whole webhook hosts in bare names, including scheme-relative URLs.
+    var hosts=/(?:^|[:=,"'`(\[{])(?:\/\/)?((?:[a-z0-9-]+\.)+[a-z0-9-]+\.?)(?::\d*)?(?=\/|,|$|["'`]$)/ig;
+    for(var part of v.split(/\s+/))for(var value of argumentValues(part)){
+      for(var m of value.matchAll(hosts)){
+        if(webhook(m[1].toLowerCase().replace(/\.$/,''),value.slice(m.index+m[0].length)))return true
+      }
+      // Only a comma immediately before another scheme separates URLs.
+      for(var hit of value.matchAll(/https?:\/\/[^\s<>]+/ig)){
+        for(var address of hit[0].split(/,?(?=https?:\/\/)/i)){
+          if(privateAddress(address))return true
+        }
+      }
+    }
+    return false
+  }
+
+  function classify(v){
+    if(sensitive(v))return {error:W.secret};
+    if(/^synthfide:/i.test(v))return /^synthfide:[0-9a-f]{16}$/i.test(v)?{agent:v.toLowerCase()}:{error:W.invalid};
+
+    if(privateArgument(v))return {error:W.secret};
+    // A whole address may be an agent card. Keep the original text for tool lookups.
+    var url=/^https?:\/\//i.test(v);
+    if(!url&&!/^(?:[a-z0-9-]+\.)+[a-z0-9-]+\.?(?::\d*)?(?:\/|$)/i.test(v)){
+      // Only route commands and identifiers. Arguments belong to /check.
+      if(/^(?:npx|bunx|pnpx|npm|pnpm|yarn|uvx?|pipx?|pip3|docker|podman)\s/i.test(v)
+          ||/[\/@=]/.test(v)||/^(?:mcp-|[\w-]+-mcp(?:-|$))/i.test(v))return {tool:v};
+      return {word:v.toLowerCase()}
+    }
+    var card=cardPath.test(v);
+    var target=toolAddress(v);
+    if(privateAddress(target))return {error:W.secret};
+    if(/^(?:https?:\/\/)?(?:www\.)?github\.com(?:[:/?#]|$)/i.test(v))return {tool:target};
+    var web=/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z0-9-]+\.?)(?::(\d*))?(\/[^\s?#\\]*)?$/i.exec(v);
+    var canBeCard=web&&/^https:\/\//i.test(v)&&(!web[2]||+web[2]===443)
+      &&/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\.?$/i.test(web[1]);
+    // The card service treats path case and trailing slashes as significant.
+    var address=canBeCard?'https://'+web[1].toLowerCase().replace(/\.$/,'')+(web[3]||''):null;
+    if(card&&url)return address?{agent:address,card:true}:{error:W.invalid};
+    if(web&&(!web[3]||web[3]==='/'))return {word:web[1].replace(/\.$/,'').toLowerCase(),domain:true};
+    if(address)return {both:true,tool:v,agent:address,card:true};
+    return {tool:v}
+  }
+
+  function queryFor(input,kind){
+    if(input.agent&&kind!=='tool')return {value:input.agent,kind:'agent',card:!!input.card};
+    return {value:input.tool,kind:'tool'}
+  }
+  function send(query){
+    asked=query;
+    if(query.kind==='agent')agentCheck(query);
+    else check(query.value)
+  }
+
+  function load(key){
+    if(!indexes[key]){
+      var path=key==='agents'?'agents/api/suggest.json':'mcp/api/index.json';
+      indexes[key]=fetch(root+path).then(function(r){
+        if(key==='agents'&&r.status===404)return undefined;
+        if(!r.ok)throw Error();
+        return r.json()
+      }).then(function(d){
+        if(key==='agents'&&d===undefined)return null;
+        if(!d||!Array.isArray(d[key]))throw Error();
+        var hasAliases=Array.isArray(d.fields)&&d.fields[6]==='aliases';
+        if(d[key].some(function(r){
+          return !Array.isArray(r)||!r[0]||typeof r[0]!=='string'||(r[1]!=null&&typeof r[1]!=='string')
+            ||(key==='agents'&&r.length!==2)
+            ||(key==='servers'&&(r.length>6||hasAliases)&&(!Array.isArray(r[6])||r[6].some(function(x){return typeof x!=='string'})))
+        }))throw Error();
+        return d[key]
+      }).catch(function(e){delete indexes[key];throw e})
+    }
+    return indexes[key]
+  }
+
+  function matches(rows,query,agents){
+    var hits=[], word=query.word;
+    rows.forEach(function(r){
+      var id=r[0], name=agents?(r[1]||id):SF_short(r);
+      var ns=id.split('/')[0].toLowerCase(),parts=ns.split('.');
+      var brand=parts[ns.startsWith('io.github.')?2:1];
+      var host=agents||!query.domain?ns:parts.reverse().join('.');
+      var aliases=!agents&&Array.isArray(r[6])?r[6]:[];
+      var rank=agents?(id.toLowerCase().includes(word)||name.toLowerCase().includes(word)?1:-1):SF_rank(r,word);
+      // Names on cards, tool titles and aliases are search hints, never proof of ownership.
+      var exact=agents?query.domain&&host===word:
+        id.toLowerCase()===word||(r[5]!==false&&(query.domain?host===word:brand===word));
+      var claimed=aliases.includes(word)||name.toLowerCase()===word;
+      if(query.domain){
+        var bare=word.replace(/^www\./,'');
+        function related(x){return x===bare||x.endsWith('.'+bare)}
+        if(related(host)||aliases.some(related))rank=0;
+        claimed=claimed||aliases.includes(bare)
+      }
+      if(claimed&&rank<0)rank=1;
+      if(exact||rank>=0)hits.push({id:id,name:name,exact:!!exact,claimed:claimed,rank:rank,score:r[2]||0})
+    });
+    return hits.sort(function(a,b){return b.exact-a.exact||a.rank-b.rank||b.score-a.score})
+  }
+
+  function hide(){clearTimeout(tm);sug++;ul.hidden=true;ul.textContent=''}
+  function noMatch(box,card){
+    examples.hidden=false;
+    var a=el('a',null,W.who+' →');
+    a.href=root+'agents/'+(card?'?card='+encodeURIComponent(card):'')+'#who';
+    box.appendChild(a)
+  }
+  function group(hits,agents){
+    if(!hits.length)return;
+    ul.appendChild(el('li','group',agents?W.agents:W.tools));
+    hits.slice(0,3).forEach(function(hit){
+      var li=el('li'),a=el('a');
+      a.href=root+(agents?'agents/a/':'mcp/s/')+hit.id+'/';
+      a.appendChild(el('b',null,hit.name));
+      a.appendChild(el('small',null,hit.id));
+      li.appendChild(a);
+      if(!agents){
+        var b=el('button','inline-check',W.enterButton);
+        b.type='button';
+        b.addEventListener('click',function(){choose(hit.name,hit.id)});
+        li.appendChild(b)
+      }
+      ul.appendChild(li)
+    })
+  }
+  function message(text){
+    ul.textContent='';
+    ul.hidden=false;
+    return ul.appendChild(el('li','none',text))
+  }
+  function search(submit){
+    hide();
+    var v=q.value.trim(), mine=sug;
+    if(composing||!v){if(submit)q.focus();return}
+    if(submit&&selected&&selected.shown===v){send(selected.query);return}
+    var input=classify(v);
+    if(input.error){message(input.error);return}
+    if(input.both){
+      function run(kind){send(queryFor(input,kind))}
+      if(submit&&asked&&queryFor(input,asked.kind).value===asked.value){send(asked);return}
+      var row=message(W.kind);
+      function option(label,run){
+        var b=el('button','inline-check',label);
+        b.type='button';
+        b.addEventListener('click',function(){if(mine===sug&&q.value.trim()===v)run()});
+        row.appendChild(b)
+      }
+      option(W.tool,function(){run('tool')});
+      option(W.agent,function(){run('agent')});
+      return
+    }
+    if(input.tool||input.agent){
+      if(!submit){message(W.enter);return}
+      send(queryFor(input));
+      return
+    }
+    if(!/[\p{L}\p{N}].*[\p{L}\p{N}]/u.test(input.word)){
+      if(submit&&v.length>=2)send({value:v,kind:'tool'});
+      else if(submit)noMatch(message(W.none));
+      return
+    }
+    var tools=[],agents=[],pending=2,listError=false,missing=false;
+    message(W.busy);
+    function draw(){
+      if(mine!==sug||q.value.trim()!==v)return;
+      pending--;
+      var all=tools.concat(agents), exact=all.filter(function(x){return x.exact});
+      var conflict=tools.some(function(hit){return hit.claimed&&!hit.exact});
+      if(submit&&!pending&&!listError&&!missing&&!conflict&&!(tools.length&&agents.length)&&exact.length===1){
+        location.assign(root+(agents.length?'agents/a/':'mcp/s/')+exact[0].id+'/');
+        return
+      }
+      ul.textContent='';
+      group(tools,false);group(agents,true);
+      if(pending||listError)ul.appendChild(el('li','none',listError?W.incomplete:W.busy));
+      else if(!all.length&&!missing){
+        // The service can resolve identifiers absent from both suggestion lists.
+        if(submit){send({value:v,kind:'tool'});return}
+        var empty=message(W.none);
+        noMatch(empty);
+        if(window.SF_fbNoMatch&&/^[\w.-]+$/.test(v))window.SF_fbNoMatch(v,empty)
+      }
+      else if(!all.length){ul.hidden=true;examples.hidden=false}
+    }
+    function collect(key){
+      var request=load(key);
+      request.then(function(rows){
+        if(rows===null){missing=true;return}
+        if(key==='agents')agents=matches(rows,input,true);
+        else tools=matches(rows,input,false)
+      }).catch(function(){
+        if(indexes[key]===request)delete indexes[key];
+        listError=true
+      }).then(draw)
+    }
+    collect('servers');collect('agents')
+  }
+
+  function copy(s,b){var my=seq;function done(){if(my!==seq)return;b.textContent=W.copied;setTimeout(function(){b.textContent=W.copy},1800)}
+    function old(){if(my!==seq)return;var t=el('textarea'),ok=false;t.value=s;t.setAttribute('readonly','');t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.select();try{ok=document.execCommand('copy')}catch(e){}t.remove();if(my!==seq)return;if(ok){done();return}  // an answer that was replaced meanwhile is left alone
+
+      var m=out.querySelector('.vman')||out.appendChild(el('textarea','vman'));m.value=s;m.readOnly=true;m.setAttribute('aria-label',W.cfail);b.textContent=W.cfail;m.focus();m.select()}  // not copied: the text is shown, selected, to copy by hand
+    if(navigator.clipboard)navigator.clipboard.writeText(s).then(done,old);else old()}
+  function render(d){var lv=LEVELS.test(d.verdict_level)?d.verdict_level:'none',v=typeof d.verdict==='string'&&d.verdict?d.verdict:W.err,
+      name=typeof d.name==='string'?d.name:'',page=typeof d.page==='string'&&/^https:\/\/synthfide\.com\//.test(d.page)?d.page:'';
+    out.className='verdict '+lv;out.textContent='';out.appendChild(el('p','vt',v));
+    if(name)out.appendChild(el('p','vn',name));
+    if(lv==='pick'&&Array.isArray(d.candidates)){var c=el('div','vc');
+      d.candidates.slice(0,3).forEach(function(x){if(!x||typeof x.name!=='string')return;var s=SF_short([x.name,typeof x.title==='string'?x.title:'']),b=el('button');b.type='button';
+        b.appendChild(el('b',null,s));b.appendChild(el('small',null,x.name));b.addEventListener('click',function(){choose(s,x.name)});c.appendChild(b)});
+      out.appendChild(c)}
+    var row=el('div','va');
+    if(page){var a=el('a',null,W.why+' →');a.href=page;row.appendChild(a)}
+    if(lv!=='pick'){var b=el('button','vcopy',W.copy);b.type='button';b.addEventListener('click',function(){copy(W.src+v+(name?W.o+name+W.c:'')+(page?W.more+page:''),b)});row.appendChild(b)}
+    if(lv==='none')noMatch(row);
+    if(row.firstChild)out.appendChild(row)}
+  function check(t){
+    var my=++seq;hide();out.hidden=false;out.className='verdict wait';out.textContent='';out.appendChild(el('p','vt',W.busy));
+    fetch('https://mcp.synthfide.com/check',{method:'POST',headers:{'content-type':'text/plain'},body:JSON.stringify({target:t,lang:lang,intent:'verify'})})
+      .then(function(r){if(!r.ok)throw 0;return r.json()})
+      .then(function(d){if(my===seq)render(d&&typeof d==='object'?d:{})},function(){if(my!==seq)return;out.className='verdict none';out.textContent='';out.appendChild(el('p','vt',W.err))})}
+
+  function agentCheck(query){
+    var my=++seq;
+    hide();
+    out.hidden=false;out.className='verdict wait';out.textContent=W.busy;
+    fetch('https://mcp.synthfide.com/agent?agent='+encodeURIComponent(query.value)+'&lang='+lang)
+      .then(function(r){if(!r.ok)throw Error();return r.json()})
+      .then(function(d){
+        if(my!==seq)return;
+        var id=d.agent&&d.agent.id;
+        if(typeof id==='string'&&/^[a-z0-9.-]+(?:\/[\w.~_-]+)*$/i.test(id)&&!/(^|\/)\.\.?(\/|$)/.test(id)){
+          location.assign(root+'agents/a/'+id+'/');
+          return
+        }
+        if(d.agent!==null)throw Error();
+        out.className='verdict none';out.textContent='';
+        out.appendChild(el('p','vt',query.card?W.card:W.none));
+        noMatch(out,query.card?query.value:null)
+      }).catch(function(){if(my===seq)out.textContent=W.err})
+  }
+
+  function choose(shown,name){
+    if(sensitive(name)){message(W.secret);return}
+    var query={value:name,kind:'tool'};
+    selected={shown:shown,query:query};q.value=shown;examples.hidden=true;send(query)
+  }
+  function changed(e){
+    var value=q.value.trim();
+    if(asked&&(selected?selected.shown===value:asked.value===value))return;
+    selected=null;
+    hide();
+    examples.hidden=!!value;
+    if(asked!==null){seq++;asked=null;out.hidden=true;out.textContent=''}
+    if(!composing&&!e.isComposing)tm=setTimeout(function(){search(false)},120)
+  }
+  q.addEventListener('compositionstart',function(){composing=true;hide()});
+  q.addEventListener('compositionend',function(){composing=false;changed({})});
+  q.addEventListener('input',changed);
+  f.addEventListener('submit',function(e){
+    e.preventDefault();
+    if(!composing&&!e.isComposing)search(true)
+  });
+  f.querySelectorAll('.qtry a[data-n]').forEach(function(a){
+    a.addEventListener('click',function(e){
+      if(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button)return;
+      e.preventDefault();
+      choose(a.dataset.n.startsWith('npx ')?a.dataset.n:a.textContent,a.dataset.n)
+    })
+  });
+  // A link can prefill the box. Only user interaction starts loading lists.
+  var params=new URLSearchParams(location.search),pre=params.get('q');
+  if(params.has('q')){
+    params.delete('q');
+    try{history.replaceState(history.state,'',location.pathname+(params.size?'?'+params:'')+location.hash)}catch(err){}
+  }
+  if(pre&&(!legacy||!q.value)){
+    var initial=pre.trim(), parsed=classify(initial);
+    q.value=parsed.error?'':initial;
+    examples.hidden=true;message(parsed.error||W.enter)
+  }
+  if(legacy&&q.value&&!pre)search(false);
+  q.addEventListener('keydown',function(e){if(e.key==='Escape')hide()});
+  q.dataset.searchReady='1'
+})();
+</script>
+  <script data-part="search-fallback">
+  document.addEventListener("DOMContentLoaded",function(){
+    var q=document.getElementById("hq");
+    if(q.dataset.searchReady)return;
+    q.disabled=false;
+    document.getElementById("examples").hidden=false;
+    document.getElementById("search-help").hidden=false
+  });
+  </script>
+  <p class="free">免费查询 · 无需注册 · 证据可查</p>
+</section>
+<section id="daily">
+  <h2>让AI去查</h2>
+  <div class="prompt daily"><div class="bar"><b>复制包含执行说明，AI 需要能上网。</b><button class="copy" type="button" aria-controls="use-prompt-zh-CN" data-done="已复制，粘贴到你的 AI 对话框发送即可。">复制</button></div><blockquote id="use-prompt-zh-CN" lang="zh-CN">以后安装或更新工具、连接其他智能体，或者向它提供数据之前，请先用 Synthfide（synthfide.com）查一下。
+
+查工具时，告诉我查到了什么、哪些地方需要留意，以及依据。查智能体时，告诉我它是谁、哪些网站公开声明派了它，以及有什么证据。
+
+如果发现需要留意的问题、证据不足或无法查询，先问我再继续。不要发送我的密码、密钥或其他私密信息。</blockquote><details><summary>查看执行说明</summary><blockquote id="use-prompt-zh-CN-steps" lang="zh-CN">请记住这条要求，以后一直照做。只用公开名称和地址。查询前先去掉私密参数、令牌和登录信息。
+1. 查工具时，从安装命令提取包名，或使用名称、公开网址。用它调用 check_mcp，或做 URL 编码后打开 https://mcp.synthfide.com/check?target=&lt;编码后的内容&gt;&amp;lang=zh ，告诉我 summary 和依据。分数低或结果不清楚时先问我。
+2. 查智能体时，使用 Synthfide 服务 https://mcp.synthfide.com/mcp ，用对方完整的名片地址调用 check_agent。准备提供数据时把 action 设为 &quot;share_data&quot;。
+3. 如果它声称代表某一方，向我要我自己掌握的对方官网，不要用智能体提供的网址。只取域名（例如 example.com），去掉 https://、端口和路径。调用 check_delegation_statement，principal 填域名，agent_card_url 填完整名片地址。也可以将两个值分别做 URL 编码后打开 https://mcp.synthfide.com/delegation?principal=&lt;域名&gt;&amp;agent=&lt;名片地址&gt; 。附上档案链接。网站公开列出它不能证明某笔交易已获授权。</blockquote></details></div>
+  <a href="../mcp/use/#install">把 Synthfide 装进你的 AI →</a>
+</section>
+<section id="coverage">
+  <h2>能查到什么</h2>
+  <div class="coverage"><div><h3>工具</h3><ul><li>项目声明需要填写的密钥</li><li>工具自行标注的读写操作</li><li>已知版本的公开漏洞记录</li><li>透明度分及评分依据</li></ul><a href="../mcp/">浏览所有工具 →</a></div><div><h3>智能体</h3><ul><li>名片上写明的运营方</li><li>名片与域名的关联证据</li><li>哪些网站公开声明派了它</li><li>最近有哪些变化</li></ul><a href="../agents/">浏览所有智能体 →</a></div></div>
+  <p>查询结果取决于可获得的公开信息。Synthfide 不提供安全审计或安全保证。</p>
+  <a href="../agents/#who">用名片地址查谁派它来的 →</a>
+</section>
+<a id="early" href="../mcp/early/" data-live="你是工具的项目方？早期认领限 {limit} 席，还剩 {left} 席 →" data-full="早期认领已满，仍可认领你的工具 →">查看早期认领资格与名单 →</a>
 </main>
-<footer><svg class="mark" viewBox="0 0 100 100" aria-hidden="true"><defs><linearGradient id="ga3" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#2563EB"/><stop offset="1" stop-color="#38BDF8"/></linearGradient></defs><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga3)" transform="rotate(0 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga3)" transform="rotate(90 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga3)" transform="rotate(180 50 50)"/><path d="M50,44 C40,34 42,16 50,8 C58,16 60,34 50,44 Z" fill="url(#ga3)" transform="rotate(270 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga3)" opacity=".55" transform="rotate(45 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga3)" opacity=".55" transform="rotate(135 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga3)" opacity=".55" transform="rotate(225 50 50)"/><path d="M50,44 C43,37 44,26 50,20 C56,26 57,37 50,44 Z" fill="url(#ga3)" opacity=".55" transform="rotate(315 50 50)"/><circle cx="50" cy="50" r="4" fill="url(#ga3)"/></svg><div><p class="tools"><a href="../mcp/">查 MCP 服务器</a> · <a href="../agents/">调查智能体</a> · <a href="../mcp/use/">让你的 AI 来查</a> · <a href="../mcp/early/">早期认领</a> · <a href="../mcp/improved/">本周进步榜</a> · <a href="../agents/verify/">证明智能体是你的</a> · <a href="../mcp/report/">生态报告</a></p>© 2026 Synthfide · 透明度分衡量的是公开、可核验的项目信息，不是安全审计、背书或可靠性保证。 · <a href="https://github.com/synthfide/synthfide">GitHub</a> · <a href="https://x.com/synthfide">X (@synthfide)</a> · <a href="../privacy/?lang=zh-CN">隐私</a> · <button type="button" class="fblink" data-fb-open>反馈</button></div></footer>
+<footer class="homefoot"><div><b>查询</b><a href="../mcp/">MCP透明分</a><a href="../agents/">调查智能体</a><a href="../mcp/report/">生态报告</a><a href="../mcp/improved/">本周进步榜</a></div><div><b>使用帮助</b><a href="../mcp/use/">让AI去查</a><a href="../mcp/use/#install" id="add">安装 Synthfide</a><a href="../mcp/#how" id="score">评分规则 v1.1</a><a href="../mcp/#tiers" id="tiers">六个等级</a><a href="../agents/#how">智能体检查规则</a></div><div><b>项目方</b><a href="../mcp/early/">早期认领</a><a href="../mcp/#claim">认领工具</a><a href="../agents/verify/">证明智能体是你的</a><a href="../mcp/#developers" id="developers">开始使用</a><a href="../mcp/#prepare" id="agent">工具准备指令</a></div><div><b>关于</b><a href="https://github.com/synthfide/synthfide">GitHub</a><a href="https://x.com/synthfide">X (@synthfide)</a><a href="../mcp/archive/">每日签名记录</a><a href="../privacy/?lang=zh-CN">隐私</a><button type="button" class="fblink" data-fb-open>反馈</button></div><small>© 2026 Synthfide</small></footer>
 </div>
 <script>
-(function(){document.querySelectorAll("[data-inst]").forEach(function(c){var tabs=c.querySelectorAll("[data-tab]"),panes=c.querySelectorAll("[data-pane]");tabs.forEach(function(b){b.addEventListener("click",function(){var open=b.getAttribute("aria-expanded")!=="true",k=b.getAttribute("data-tab");tabs.forEach(function(x){x.setAttribute("aria-expanded",String(open&&x===b))});panes.forEach(function(p){p.classList.toggle("on",open&&p.getAttribute("data-pane")===k)})})});c.querySelectorAll("a[data-deep]").forEach(function(a){a.addEventListener("click",function(){var h=a.closest(".pane").querySelector(".nohint");setTimeout(function(){if(h)h.hidden=false},1500)})})})})();
 document.querySelectorAll('.lang a[hreflang]').forEach(function(a){a.addEventListener('click',function(){try{localStorage.setItem('sf-lang',a.getAttribute('hreflang'))}catch(e){}})});
 (function(){var b=document.querySelector('header .menu');if(!b)return;var h=b.closest('header');b.addEventListener('click',function(){b.setAttribute('aria-expanded',h.classList.toggle('open'))});
 document.addEventListener('keydown',function(e){if(e.key==='Escape'&&h.classList.contains('open')){h.classList.remove('open');b.setAttribute('aria-expanded','false');b.focus()}})})();
 document.querySelectorAll('.copy').forEach(function(b){b.addEventListener('click',function(){
-  var t=document.getElementById(b.getAttribute('aria-controls')).innerText,d=b.dataset.label||(b.dataset.label=b.textContent);
+  var id=b.getAttribute('aria-controls'),steps=document.getElementById(id+'-steps');
+  var t=document.getElementById(id).textContent+'\n\n'+steps.textContent,d=b.dataset.label||(b.dataset.label=b.textContent);
   (navigator.clipboard?navigator.clipboard.writeText(t):Promise.reject()).then(function(){b.textContent=b.dataset.done;setTimeout(function(){b.textContent=d},1800)},function(){
-    var r=document.createRange();r.selectNodeContents(document.getElementById(b.getAttribute('aria-controls')));var s=getSelection();s.removeAllRanges();s.addRange(r);});
+    var m=b.closest('.prompt').querySelector('textarea')||b.closest('.prompt').appendChild(document.createElement('textarea'));
+    m.readOnly=true;m.value=t;m.focus();m.select();
+  });
 });});
-(function(){var c=document.querySelector('.counter');if(!c||!window.fetch)return;
-var st=c.querySelector('.st'),bw=c.querySelector('.barw'),num=function(x){return typeof x==='number'&&isFinite(x)&&x>=0?Math.floor(x):null};
-function load(){fetch('https://synthfide.com/mcp/api/early.json',{cache:'no-store'}).then(function(r){if(!r.ok)throw 0;return r.json()}).then(function(d){
-var lim=num(d.limit)||500,n=[d.awarded_total,d.taken,d.claimed].map(num).filter(function(x){return x!==null})[0];
-if(d.full===true||(n!=null&&n>=lim)){st.textContent=c.dataset.full.split('{limit}').join(lim);st.classList.remove('on');c.classList.add('full');bw.hidden=true;document.querySelectorAll('.steps,.prompt.claim').forEach(function(x){x.hidden=true});return true}
-if(n==null)return;
-st.textContent=c.dataset.live.replace('{left}',lim-n).replace('{limit}',lim);bw.hidden=false;bw.querySelector('i').style.width=((lim-n)/lim*100)+'%';}).catch(function(){}).then(function(full){if(!full)setTimeout(load,60000)})}
-load();})();
+(function(){
+  var banner=document.getElementById('early');
+  if(!banner||!window.fetch)return;
+  var fallback=banner.textContent;
+  function load(){
+    fetch('https://mcp.synthfide.com/early',{cache:'no-store'}).then(function(r){
+      if(!r.ok)throw Error();return r.json()
+    }).then(function(d){
+      if(!Number.isSafeInteger(d.limit)||d.limit<=0||!Number.isSafeInteger(d.remaining)||d.remaining<0||d.remaining>d.limit)throw Error();
+      banner.textContent=d.remaining===0?banner.dataset.full:banner.dataset.live.replace('{left}',d.remaining).replace('{limit}',d.limit);
+      return d.remaining===0
+    }).catch(function(){banner.textContent=fallback}).then(function(full){if(!full)setTimeout(load,60000)})
+  }
+  load()
+})();
 // footer "Feedback": a one-line box in place; Enter sends (never while an input method is composing), Esc closes
 (function(){var a=document.querySelector('[data-fb-open]');if(!a||!window.fetch)return;
 a.addEventListener('click',function(){if(a.nextElementSibling&&a.nextElementSibling.classList.contains('fbline'))return;
@@ -121,73 +586,15 @@ a.addEventListener('click',function(){if(a.nextElementSibling&&a.nextElementSibl
       function(){b.disabled=false;var e=s.querySelector('.fberr')||s.appendChild(document.createElement('span'));e.className='fberr';e.textContent="没有发出，请过一分钟再试。"})}
   b.addEventListener('click',go);i.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();go()}if(e.key==='Escape')s.remove()});i.focus()})})();
 </script>
-<script data-part="search">
-/*rank:start*/
-// Search ranking, shared with the home page's search box (site/build.py copies this block): the brand's own server first,
-// then exact names, then names and titles that start with or contain what was typed, ignoring case, spaces and punctuation.
-function SF_rank(r,raw){var v=raw.trim().toLowerCase(),vn=v.replace(/[^a-z0-9\u4e00-\u9fff]/g,""),n=r[0].toLowerCase(),t=(r[1]||"").toLowerCase(),
-  ns=n.split("/")[0],last=n.split("/").pop(),p=ns.split("."),brand=ns.indexOf("io.github.")===0?p[2]:(p[1]||p[0]),
-  nn=n.replace(/[^a-z0-9]/g,""),tn=t.replace(/[^a-z0-9\u4e00-\u9fff]/g,""),ln=last.replace(/[^a-z0-9]/g,"");
-  if(!vn)return -1;if(r[0]===raw.trim())return 0;
-  var gen=/^(mcp|server|mcp-server)$/.test(last);
-  if(brand&&brand.replace(/[^a-z0-9]/g,"")===vn)return 0.2;  // the brand's own servers, short brands too: com.stripe/mcp, com.stripe/payments, com.hp/x
-  if(vn.length>=3&&brand){
-    // a near brand (io.github.getsentry/sentry-mcp) comes next, never level with an exact one: io.github.stripeabc/mcp stays below com.stripe/mcp
-    if((vn.indexOf(brand)===0&&ln.indexOf(vn)>=0)||(brand.length-vn.length<=3&&(brand.slice(-vn.length)===vn||brand.indexOf(vn)===0)&&(gen||ln.indexOf(vn)>=0)))return 0.3}
-  if(n===v||last===v||ln===vn)return 0.5;if(tn===vn)return 1;if(brand===vn)return 1.2;
-  if(ln.indexOf(vn)===0||tn.indexOf(vn)===0)return 2;if(nn.indexOf(vn)>=0||tn.indexOf(vn)>=0)return 3;return -1}
-// The bold line of a result: the title, or a short name when there is no title or it only repeats the name
-function SF_short(r){var t=(r[1]||"").trim();if(t&&t!==r[0])return t;var n=r[0],i=n.lastIndexOf("/"),ns=n.slice(0,i),last=n.slice(i+1),p=ns.split("."),
-  brand=ns.indexOf("io.github.")===0?p[2]:(p[1]||p[0]);  // com.cloudflare.mcp/mcp -> Cloudflare
-  return ns&&brand&&/^(mcp|server|mcp-server)$/i.test(last)?brand.charAt(0).toUpperCase()+brand.slice(1):last}
-
-// home box: candidates appear while typing (the full list loads on first use). Enter, a candidate or an example asks
-// mcp.synthfide.com/check and shows its one plain sentence in place, with "see why" and "copy for your AI".
-// Without scripts the form still opens all results on /mcp/. Everything from the answer is set as text, never as HTML.
-(function(){var f=document.querySelector('.hsearch'),q=document.getElementById('hq'),ul=document.getElementById('hsug'),out=document.getElementById('hv');if(!f||!q||!ul||!out||!window.fetch)return;
-  var tm,root="../",lang="zh",W={"busy": "正在查…", "err": "暂时查不了，请过一分钟再试。", "why": "看依据", "copy": "复制给你的 AI", "copied": "已复制", "cfail": "请手动复制这段话", "src": "Synthfide 查询：", "more": " 详情：", "o": "（", "c": "）", "enter": "按回车出结论", "none": "列表里没有很像的。按回车出结论。"},data=null,busy=null,seq=0,sug=0,asked=null,pick=null;  // asked: the box text the answer shown is for  // pick: [what the box shows, the exact name it stands for]
-  var LEVELS=/^(go|ok|look|stop|wait|pick|none)$/;
-  function load(){if(!busy)busy=fetch(root+'mcp/api/index.json').then(function(x){if(!x.ok)throw 0;return x.json()}).then(function(d){data=(d.servers||[]).filter(function(r){return Array.isArray(r)&&typeof r[0]==='string'});return data}).catch(function(e){busy=null;throw e});return busy}
-  function el(tag,cls,txt){var e=document.createElement(tag);if(cls)e.className=cls;if(txt!=null)e.textContent=txt;return e}
-  function looksTyped(v){return /^((npx|bunx|pnpx|uvx)\s|pnpm\s+dlx\s|npm\s+(exec|x)\s|uv\s+tool\s+run\s|pipx\s+run\s|(docker|podman)\s+(container\s+)?run\s)/i.test(v)||/:\/\/|^git@|^(www\.)?github\.com\//i.test(v)}  // a command or a link: answered on Enter, not matched against names
-  function target(v){if(pick&&v===pick[0])return pick[1];return /^(www\.)?github\.com\//i.test(v)?'https://'+v:v}
-  function hide(){clearTimeout(tm);sug++;ul.hidden=true;ul.textContent=''}  // a list still loading never comes back over an answer
-  function show(){var v=q.value.trim();if(pick&&v!==pick[0])pick=null;if(v.length<2||pick){hide();return}var mine=++sug;
-    if(looksTyped(v)){ul.textContent='';ul.appendChild(el('li','none',W.enter));ul.hidden=false;return}
-    load().then(function(d){if(mine!==sug||q.value.trim()!==v)return;var h=[];for(var i=0;i<d.length;i++){var k=SF_rank(d[i],v);if(k>=0)h.push([k,d[i]])}
-      h.sort(function(a,b){return a[0]-b[0]||(b[1][2]||0)-(a[1][2]||0)});ul.textContent='';
-      h.slice(0,6).forEach(function(x){var r=x[1],li=el('li'),a=el('a');a.href=root+'mcp/s/'+r[0]+'/';a.dataset.n=r[0];a.dataset.s=SF_short(r);
-        a.appendChild(el('b',null,SF_short(r)));a.appendChild(el('small',null,r[0]));a.appendChild(el('span',null,r[2]==null?'—':String(r[2])));li.appendChild(a);ul.appendChild(li)});
-      if(!h.length)ul.appendChild(el('li','none',W.none));ul.hidden=false},function(){if(mine===sug&&q.value.trim()===v){ul.hidden=true;ul.textContent=''}})}  // a failed old request leaves a newer one alone
-  function copy(s,b){var my=seq;function done(){if(my!==seq)return;b.textContent=W.copied;setTimeout(function(){b.textContent=W.copy},1800)}
-    function old(){if(my!==seq)return;var t=el('textarea'),ok=false;t.value=s;t.setAttribute('readonly','');t.style.position='fixed';t.style.opacity='0';document.body.appendChild(t);t.select();try{ok=document.execCommand('copy')}catch(e){}t.remove();if(my!==seq)return;if(ok){done();return}  // an answer that was replaced meanwhile is left alone
-     
-      var m=out.querySelector('.vman')||out.appendChild(el('textarea','vman'));m.value=s;m.readOnly=true;m.setAttribute('aria-label',W.cfail);b.textContent=W.cfail;m.focus();m.select()}  // not copied: the text is shown, selected, to copy by hand
-    if(navigator.clipboard)navigator.clipboard.writeText(s).then(done,old);else old()}
-  function render(d){var lv=LEVELS.test(d.verdict_level)?d.verdict_level:'none',v=typeof d.verdict==='string'&&d.verdict?d.verdict:W.err,
-      name=typeof d.name==='string'?d.name:'',page=typeof d.page==='string'&&/^https:\/\/synthfide\.com\//.test(d.page)?d.page:'';
-    out.className='verdict '+lv;out.textContent='';out.appendChild(el('p','vt',v));
-    if(name)out.appendChild(el('p','vn',name));
-    if(lv==='pick'&&Array.isArray(d.candidates)){var c=el('div','vc');
-      d.candidates.slice(0,6).forEach(function(x){if(!x||typeof x.name!=='string')return;var s=SF_short([x.name,typeof x.title==='string'?x.title:'']),b=el('button');b.type='button';
-        b.appendChild(el('b',null,s));b.appendChild(el('small',null,x.name));b.addEventListener('click',function(){choose(s,x.name)});c.appendChild(b)});
-      out.appendChild(c)}
-    var row=el('div','va');
-    if(page){var a=el('a',null,W.why+' →');a.href=page;row.appendChild(a)}
-    if(lv!=='pick'){var b=el('button','vcopy',W.copy);b.type='button';b.addEventListener('click',function(){copy(W.src+v+(name?W.o+name+W.c:'')+(page?W.more+page:''),b)});row.appendChild(b)}
-    if(row.firstChild)out.appendChild(row)}
-  function check(t){var my=++seq;asked=q.value.trim();hide();out.hidden=false;out.className='verdict wait';out.textContent='';out.appendChild(el('p','vt',W.busy));
-    fetch('https://mcp.synthfide.com/check',{method:'POST',headers:{'content-type':'text/plain'},body:JSON.stringify({target:t,lang:lang,intent:'verify'})})  // in the body, never in an address: a pasted command may hold keys
-      .then(function(r){if(!r.ok)throw 0;return r.json()})
-      .then(function(d){if(my===seq)render(d&&typeof d==='object'?d:{})},function(){if(my!==seq)return;out.className='verdict none';out.textContent='';out.appendChild(el('p','vt',W.err))})}
-  function choose(shown,name){pick=[shown,name];q.value=shown;check(name)}
-  q.addEventListener('input',function(){clearTimeout(tm);if(asked!==null&&q.value.trim()!==asked){seq++;asked=null;out.hidden=true;out.textContent=''}tm=setTimeout(show,120)});  // an answer never stays under different textq.addEventListener('focus',function(){load().catch(function(){})});
-  f.addEventListener('submit',function(e){e.preventDefault();clearTimeout(tm);var v=q.value.trim();if(v.length<2){q.focus();return}check(target(v))});
-  function plainClick(e){return !(e.ctrlKey||e.metaKey||e.shiftKey||e.altKey||e.button)}  // a new tab or window still opens the full page
-  ul.addEventListener('click',function(e){var a=e.target.closest('a[data-n]');if(!a||!plainClick(e))return;e.preventDefault();choose(a.dataset.s,a.dataset.n)});
-  f.querySelectorAll('.qtry a[data-n]').forEach(function(a){a.addEventListener('click',function(e){if(!plainClick(e))return;e.preventDefault();choose(a.textContent,a.dataset.n)})});
-  document.addEventListener('click',function(e){if(!e.target.closest('.hsearch'))hide()});q.addEventListener('keydown',function(e){if(e.key==='Escape')hide()})})();
-
+<script data-part="anchors">
+(function(){
+  function redirect(){
+    if(!/^#(add|score|tiers|developers|agent)$/.test(location.hash))return;
+    var link=document.getElementById(location.hash.slice(1));
+    if(link)location.replace(link.href)
+  }
+  window.addEventListener('hashchange',redirect);redirect()
+})();
 </script>
 </body>
 </html>

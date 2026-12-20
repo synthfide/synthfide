@@ -13,9 +13,9 @@ const scored = (score: number | null, miss: string[] = [], more: Partial<Report>
 const both = (k: Check) => [verdict(k, "en"), verdict(k, "zh")];
 
 describe("verdict: one plain sentence", () => {
-  it("says the user's own example word for word", () => {
-    expect(verdict(scored(94, ["security"]), "zh")).toEqual({ level: "go", text: "可以放心装，只是缺安全问题联系方式。" });
-    expect(verdict(scored(94, ["security"]), "en")).toEqual({ level: "go", text: "Good to install; it only lacks a security contact." });
+  it("reports the gap even at a high score", () => {
+    expect(verdict(scored(94, ["security"]), "zh")).toEqual({ level: "go", text: "公开信息缺少安全问题联系方式。" });
+    expect(verdict(scored(94, ["security"]), "en")).toEqual({ level: "go", text: "Public information is missing a security contact." });
   });
 
   it("every check has everyday words, in both languages, with no check id left over", () => {
@@ -25,15 +25,22 @@ describe("verdict: one plain sentence", () => {
 
   it("names the two most important gaps, and says there are more", () => {
     const [en, zh] = both(scored(70, ["versions", "license", "security", "docs"]));
-    expect(zh).toEqual({ level: "ok", text: "可以装，不过缺安全问题联系方式和许可证等。" });
-    expect(en.text).toBe("OK to install, but it lacks a security contact and a license, among others.");
+    expect(zh).toEqual({ level: "ok", text: "公开信息缺少安全问题联系方式和许可证等。" });
+    expect(en.text).toBe("Public information is missing a security contact and a license, among others.");
+  });
+
+  it("describes disclosure without giving permission to install", () => {
+    expect(verdict(scored(100), "en").text).toBe("Its public information is complete. All applicable transparency checks passed.");
+    for (const k of [scored(100), scored(98, ["docs"]), scored(95, [], { pending: 1 }), scored(70)]) {
+      for (const v of both(k)) expect(v.text).not.toMatch(/to install|放心装|可以装/i);
+    }
   });
 
   it("goes by score: 90 and up, 60 and up, below 60", () => {
-    expect(verdict(scored(100), "zh").text).toBe("可以放心装，公开信息都齐了。");
+    expect(verdict(scored(100), "zh").text).toBe("公开信息完整，适用的透明度检查都已通过。");
     expect(verdict(scored(90, ["versions"]), "zh").level).toBe("go");
     expect(verdict(scored(89, ["versions"]), "zh").level).toBe("ok");
-    expect(verdict(scored(60), "en").text).toBe("OK to install.");
+    expect(verdict(scored(60), "en").text).toBe("Public information is available. See the checks for details.");
     expect(verdict(scored(59, ["docs"]), "zh")).toEqual({ level: "look", text: "装之前多看一眼：公开信息偏少，缺使用说明。" });
   });
 
@@ -54,9 +61,9 @@ describe("verdict: one plain sentence", () => {
 
   it("a partly met check is named as missing, never 'still being checked'", () => {
     const k = scored(97); k.report!.status!.recent = "partial:7";
-    expect(verdict(k, "zh").text).toBe("可以放心装，只是缺最近半年的更新。");
+    expect(verdict(k, "zh").text).toBe("公开信息缺少最近半年的更新。");
     k.report!.status!.security = "unknown"; k.report!.pending = 5;
-    expect(verdict(k, "zh").text).toBe("可以放心装，不过缺最近半年的更新，还有几项在核对。");
+    expect(verdict(k, "zh").text).toBe("公开信息缺少最近半年的更新，还有几项在核对。");
     expect(verdict(k, "en").text).not.toContain("only");
   });
 
@@ -69,12 +76,12 @@ describe("verdict: one plain sentence", () => {
 
   it("says 'complete' only when every check that applies has passed", () => {
     const k = scored(99); k.report!.status!.security = "pending";
-    expect(verdict(k, "zh").text).toBe("可以放心装，还有几项在核对。");
+    expect(verdict(k, "zh").text).toBe("还有几项在核对。");
     k.report!.status!.security = "na";
-    expect(verdict(k, "zh").text).toBe("可以放心装，公开信息都齐了。");
+    expect(verdict(k, "zh").text).toBe("公开信息完整，适用的透明度检查都已通过。");
     k.report!.pending = 5;
     expect(complete(k.report)).toBe(false);
-    expect(verdict(k, "zh").text).toBe("可以放心装，还有几项在核对。");
+    expect(verdict(k, "zh").text).toBe("还有几项在核对。");
   });
 
   it("a withdrawn server is never 'good to install', whatever its score", () => {
@@ -98,7 +105,7 @@ describe("verdict: one plain sentence", () => {
   it("never uses a scoring term a first-time reader would not know", () => {
     const cases: Check[] = [scored(100), scored(94, ["security"]), scored(70, ["ownership", "namespace", "version_match"]), scored(40, ["distribution", "setup"]), scored(40, ["docs", "setup"]),
       scored(null), scored(95, ["active"]), scored(100, [], {}, "deprecated")];
-    for (const k of cases) for (const v of both(k)) expect(v.text).not.toMatch(/Registry|namespace|OSV|tier|score|transparency|命名空间|透明度|分/);
+    for (const k of cases) for (const v of both(k)) expect(v.text).not.toMatch(/Registry|namespace|OSV|tier|score|命名空间|分/);
   });
 });
 

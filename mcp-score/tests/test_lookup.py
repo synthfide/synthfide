@@ -39,7 +39,16 @@ REG = [
 class Vectors(unittest.TestCase):
     def test_norm(self):
         for kind, raw, want in VECTORS["norm"]:
-            self.assertEqual(L.norm(kind, raw), want, (kind, raw))
+            with self.subTest(kind=kind, raw=raw):
+                self.assertEqual(L.norm(kind, raw), want)
+
+    def test_npm_aliases_add_no_package_keys(self):
+        for kind, raw, want in VECTORS["norm"]:
+            if kind == "npm" and "@npm:" in raw.lower():
+                with self.subTest(raw=raw):
+                    self.assertIsNone(want)
+                    server = srv("org.test/tool", packages=[(kind, raw)])["server"]
+                    self.assertEqual(L.keys_of(server), ["name:org.test/tool"])
 
     def test_shard(self):
         for key, want in VECTORS["shard"]:
