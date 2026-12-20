@@ -5,8 +5,9 @@ import { runInNewContext } from "node:vm";
 
 const page = readFileSync(new URL("../mcp-score/archive.html", import.meta.url), "utf8");
 
-async function open(rows, allowCopy = true) {
-  const elements = Object.fromEntries([...page.matchAll(/id="(\w+)"/g)].map(m => [m[1], {}]));
+async function open(rows, allowCopy = true, copies = []) {
+  const elements = Object.fromEntries([...page.matchAll(/id="(\w+)"/g)].map(m =>
+    [m[1], { removeAttribute(name) { delete this[name]; } }]));
   const options = [];
   const day = elements.day;
   day.add = option => {
@@ -17,6 +18,10 @@ async function open(rows, allowCopy = true) {
   const document = { getElementById: id => elements[id] };
   const navigator = allowCopy ? { clipboard: { writeText: text => { elements.clip = text; } } } : {};
   const fetch = async url => {
+    if (url === "https://raw.githubusercontent.com/synthfide/synthfide/mcp-data/archive/mirrors.jsonl") {
+      if (!copies) throw Error();
+      return { text: () => copies.map(row => JSON.stringify(row)).join("\n") };
+    }
     assert.equal(url, "chain.jsonl");
     return { text: () => rows.map(row => JSON.stringify(row)).join("\n") };
   };
@@ -26,6 +31,50 @@ async function open(rows, allowCopy = true) {
   await runInNewContext(page.match(/<script>([\s\S]+?)<\/script>/)[1], { document, navigator, fetch, Option });
   return elements;
 }
+
+test("show only confirmed Wayback files for the selected day and offer a command for a complete set", async () => {
+  const date = "2026-12-18", older = "2026-12-17";
+  const prefix = "https://web.archive.org/web/20261218122011/https://synthfide.com/mcp/archive/";
+  const files = [date + ".json", date + ".json.sig", "chain.jsonl", "ed25519.pub"];
+  const rows = [older, date].map(date => ({ date, key_sha256: "a".repeat(64) }));
+  const copies = files.map(file => ({ date, file, url: prefix + file }));
+  const e = await open(rows, true, [
+    {date, file: files[0], error: "timeout"}, ...copies,
+    {date: older, file: older + ".json", url: prefix + older + ".json"},
+    {date: older, file: "chain.jsonl", url: "javascript:alert(1)"},
+    {date: older, file: "ed25519.pub", url: prefix + "chain.jsonl"},
+  ]);
+  assert.match(page, /Third-party copies \/ 第三方副本/);
+  assert.equal(e.mirrors.hidden, false);
+  assert.deepEqual([e.mList, e.mSig, e.mChain, e.mKey].map(a => a.href), copies.map(c => c.url));
+  assert.equal(e.mirrorCmd.textContent, "python verify_daily.py " + date + " --mirror " + copies.map(c => c.url).join(" "));
+  e.day.value = older;
+  e.day.onchange();
+  assert.equal(e.mList.href, prefix + older + ".json");
+  assert.ok(e.mChain.hidden && e.mKey.hidden && e.mSig.hidden && e.mirrorCheck.hidden);
+  assert.equal(e.mSig.href, undefined);
+  assert.equal(e.mirrorCmd.textContent, "");
+  for (const log of [null, [{date, file: files[0], error: "timeout"}]]) {
+    const missing = await open(rows, true, log);
+    assert.ok(missing.mirrors.hidden);
+    assert.equal(missing.cmd.textContent, "python verify_daily.py " + date);
+  }
+});
+
+test("each capture time changes the command for the four saved copies", async () => {
+  const date = "2026-12-18";
+  const files = [date + ".json", date + ".json.sig", "chain.jsonl", "ed25519.pub"];
+  const copies = files.map((file, i) => ({
+    date, file, url: `https://web.archive.org/web/202612181200${i * 11 + 10}/https://synthfide.com/mcp/archive/${file}`
+  }));
+  const command = async log => (await open([{ date, key_sha256: "a".repeat(64) }], true, log)).mirrorCmd.textContent;
+  const first = await command(copies);
+  for (const copy of copies) {
+    const changed = { ...copy, url: copy.url.replace(/\d{14}/, "20261218131459") };
+    assert.ok(first.includes(copy.url));
+    assert.equal(await command([...copies, changed]), first.replace(copy.url, changed.url));
+  }
+});
 
 test("copy the selected UTC day and show only the relevant signing links", async () => {
   const e = await open([{ date: "2026-12-17" }, { date: "2026-12-18", key_sha256: "a".repeat(64) }]);

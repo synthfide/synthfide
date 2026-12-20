@@ -12,11 +12,48 @@ from datetime import date, timedelta
 from http.client import HTTPException, IncompleteRead
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.request import urlopen
+from urllib.request import HTTPRedirectHandler, build_opener, urlopen
 
 ARCHIVE = "https://synthfide.com/mcp/archive/"
 DATA = "https://raw.githubusercontent.com/synthfide/synthfide/"
 PUBLIC = "ed25519.pub"
+WAYBACK = "https://web.archive.org"
+
+
+def capture_time(url, name):
+    match = re.fullmatch(re.escape(WAYBACK) + r"/web/([0-9]{14})(?:id_)?/" + re.escape(ARCHIVE + name), url)
+    if not match:
+        raise ValueError("invalid Wayback link for this file / 第三方副本地址与文件不符")
+    return match[1]
+
+
+def mirror_stamps(day, urls):
+    names = (day + ".json", day + ".json.sig", "chain.jsonl", PUBLIC)
+    if isinstance(urls, str):
+        urls = [urls]
+    if len(urls) == 1:
+        stamp = capture_time(urls[0], names[0])
+        copies = {}
+        for line in download(DATA + "mcp-data/archive/mirrors.jsonl").splitlines():
+            row = json.loads(line)
+            if row.get("date") == day and row.get("file") in names and row.get("url"):
+                copies[row["file"]] = row["url"]
+        if not all(name in copies for name in names) or capture_time(copies[names[0]], names[0]) != stamp:
+            raise ValueError("no matching set of copies / 找不到与清单对应的完整副本")
+        urls = [copies[name] for name in names]
+    if len(urls) != len(names):
+        raise ValueError("expected one or four Wayback links / 请提供一个或四个副本地址")
+    return {name: capture_time(url, name) for name, url in zip(names, urls)}
+
+
+def replay(stamp, name):
+    class Redirect(HTTPRedirectHandler):
+        def redirect_request(self, req, fp, code, msg, headers, newurl):
+            raise ValueError("unexpected Wayback redirect / 第三方副本跳转地址有误")
+
+    url = f"{WAYBACK}/web/{stamp}id_/{ARCHIVE}{name}"
+    with build_opener(Redirect).open(url, timeout=45) as response:
+        return response.read()
 
 
 def digest(data):
@@ -256,7 +293,7 @@ def check_event_tail(added, tail):
             raise ValueError(f"{row['date']} events.jsonl differs / 分支新增事件不符")
 
 
-def check_branch_files(published, files, check_latest):
+def check_branch_files(published, files, check_latest, mirrored=False):
     base = DATA + "mcp-data/history/"
     added = check_branch(published, download(base + "manifest.jsonl"))
     if check_latest and not added and file_digest(fetch(base + "latest.json.gz")) != files["latest.json.gz"]:
@@ -276,23 +313,41 @@ def check_branch_files(published, files, check_latest):
     else:
         raise OSError("mcp-data kept changing / 核实期间分支持续变化")
     check_event_tail(added, tail)
+    if added and mirrored:
+        return f" · mcp-data has newer records / 当前分支已有更新日期的记录，最新日期为 {added[-1]['date']}"
     return f" · mcp-data ahead / 发布尚未同步，分支已到 {added[-1]['date']}" if added else ""
 
 
-def verify(target, ledger=None, pinned=None, check_time=False, report=None):
+def verify(target, ledger=None, pinned=None, check_time=False, report=None, mirror=None):
     supplied = Path(target)
     if supplied.is_file():
         content = supplied.read_bytes()
         obj = json.loads(content)
         day = obj.get("date") if isinstance(obj, dict) else None
         valid_day(day)
-        if ledger is None and supplied.parent.name == "archive" and (supplied.parent.parent / "history").is_dir():
+        if mirror is None and ledger is None and supplied.parent.name == "archive" and (supplied.parent.parent / "history").is_dir():
             ledger = supplied.parent.parent
     else:
         valid_day(target)
         day, content = target, None
 
+    if mirror is not None:
+        if ledger:
+            raise ValueError("choose --ledger or --mirror / 本地目录和第三方副本请选一项")
+        stamps = mirror_stamps(day, mirror)
+    public = None
+
     def read(name, optional=False):
+        nonlocal public
+        if mirror is not None:
+            if name == PUBLIC:
+                if public is None:
+                    public = replay(stamps[PUBLIC], PUBLIC)
+                return public
+            if name in stamps:
+                return replay(stamps[name], name)
+            # Older records may predate mirroring. Time proofs can be upgraded later.
+            return download(DATA + "mcp-data/archive/" + name, optional)
         if ledger:
             path = ledger / "archive" / name
             try:
@@ -304,15 +359,21 @@ def verify(target, ledger=None, pinned=None, check_time=False, report=None):
             return download(ARCHIVE + name, optional)
 
     records = chain(read("chain.jsonl"))
+    if mirror is not None and next(reversed(records)) != day:
+        raise ValueError("Wayback list ends on another date / 第三方清单汇总的最后一天与所选日期不符")
     dates = continuity(records)
     if report:
         report(dates)
     if day not in records:
         raise ValueError(f"{day} absent from archive / 存档中没有这一天")
     record = records[day]
+    if mirror is not None and record["key_sha256"] is None:
+        raise ValueError("signature expected / 第三方副本缺少签名声明")
     raw = encode(record)
     if raw != read(day + ".json") or content is not None and content != raw:
         raise ValueError(f"{day} manifest differs / 清单不符")
+    if mirror is not None and pinned and read(PUBLIC).strip() != pinned.read_bytes().strip():
+        raise ValueError("public key differs / 第三方副本与留存的公钥不符")
     signed = signature(record, read, pinned)
     head = next(reversed(records))
     if ledger:
@@ -350,7 +411,7 @@ def verify(target, ledger=None, pinned=None, check_time=False, report=None):
             source = (ledger / "history" / name).open("rb")
         if file_digest(source) != expected:
             raise ValueError(f"{name} differs / 文件内容不符")
-    sync = "" if ledger else check_branch_files(published, records[head]["files"], day == head)
+    sync = "" if ledger else check_branch_files(published, records[head]["files"], day == head, mirrored=mirror is not None)
     proof = timestamp(raw, read(day + ".json.ots", optional=True), check_time)
     result = f"{day} files and links match / 文件和清单顺序一致 · {signed} · {proof}{sync}"
     return result if report else f"{result}\n{dates}"
@@ -360,11 +421,13 @@ def main(args=None):
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("target", help="YYYY-MM-DD or manifest file / 日期或清单文件")
     parser.add_argument("--ledger", type=Path, help="local mcp-data checkout / 本地 mcp-data 分支目录")
+    parser.add_argument("--mirror", metavar="URL", nargs="+",
+                        help="Wayback manifest URL, optionally followed by signature, daily list and key URLs / 清单副本地址，可依次附上签名、汇总和公钥副本地址")
     parser.add_argument("--key", type=Path, help="require a saved public key / 必须匹配留存的公钥")
     parser.add_argument("--time", action="store_true", help="run ots verify / 用 ots 核实时间")
     opts = parser.parse_args(args)
     try:
-        print("一致 / MATCH", verify(opts.target, opts.ledger, opts.key, opts.time, report=print))
+        print("一致 / MATCH", verify(opts.target, opts.ledger, opts.key, opts.time, report=print, mirror=opts.mirror))
         return 0
     except (FileNotFoundError, ValueError) as exc:
         print("不一致 / MISMATCH", exc)
