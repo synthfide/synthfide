@@ -215,3 +215,11 @@ test("home explains how the score works and links the full rules and the ecosyst
     assert.match(how, /<b>12<\/b>.*<b>6<\/b>/s);
   }
 });
+
+test("on the left-aligned MCP and agent pages, examples and the card-address box line up with the search box", () => {
+  const site = read("assets/site.css"), mcp = read("mcp-score/static/mcp.css"), agents = read("agents/agents.css");
+  const box = site.match(/\.hsearch\{max-width:(\d+)px/)[1];
+  const rule = mcp.match(/([^}]*#examples[^{]*)\{margin-left:0\}/);
+  assert.ok(rule && rule[1].includes(".mhero #examples"), "examples start at the search box's left edge");
+  assert.equal(agents.match(/details#who\{max-width:(\d+)px/)[1], box, "the card-address box is as wide as the search box");
+});

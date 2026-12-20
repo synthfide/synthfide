@@ -38,5 +38,5 @@ main>section.mhero{padding-bottom:24px}
 /* the one-sentence answer on top of a profile */
 p.verdict{max-width:760px;margin:18px 0 0;padding:14px 18px;border-radius:14px;background:#fff;border:1px solid #DCE7FB;color:var(--ink);font-size:16px;line-height:1.65}
 #who h3{margin-top:22px}#who .delegform{margin-top:10px}
-details#who{max-width:640px;margin:14px 0 6px}details#who .delegform{margin-top:14px}
+details#who{max-width:680px;margin:14px 0 6px}details#who .delegform{margin-top:14px}
 .mhero h1 em{white-space:normal}
