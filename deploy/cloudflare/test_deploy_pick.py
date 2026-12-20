@@ -94,6 +94,38 @@ source "$ROOT/mcp-score/check_publication.sh"
                 self.assertIn("暂时无法确认每日清单一致，已暂停发布。", result.stdout.decode())
             self.assertEqual(len((folder / "dispatched").read_text().splitlines()), 2)
 
+    def test_pull_request_preview_of_a_build_made_before_sealing(self):
+        root = Path(HERE).resolve().parents[1]
+        script = """
+gh() {
+  if [[ "$*" == *dispatches* ]]; then echo "$*" >> dispatched; else printf %s "$CURRENT"; fi
+}
+python() { command python "$ROOT/$@"; }
+source "$ROOT/mcp-score/check_publication.sh"
+"""
+        with tempfile.TemporaryDirectory() as temp:
+            archive = Path(temp) / "_site/mcp/archive"
+            archive.mkdir(parents=True)
+            (archive / "chain.jsonl").write_bytes(b"old")
+            # an unsealed build passes only on a pull request and only with the current list, byte for byte
+            for event, current, code in (("pull_request", "old", 0), ("pull_request", "new", 1),
+                                         ("workflow_run", "old", 1)):
+                env = dict(os.environ, RUNNER_TEMP=temp, GITHUB_REPOSITORY="o/r", GITHUB_EVENT_NAME=event,
+                           GITHUB_REF="refs/pull/1/merge", CURRENT=current, ROOT=root.as_posix())
+                result = subprocess.run([shutil.which("bash"), "-ec", script], cwd=temp, env=env, capture_output=True)
+                self.assertEqual(result.returncode, code, result.stdout)
+            (archive / "chain.jsonl").unlink()
+            env = dict(env, GITHUB_EVENT_NAME="pull_request", CURRENT="old")
+            result = subprocess.run([shutil.which("bash"), "-ec", script], cwd=temp, env=env, capture_output=True)
+            self.assertEqual(result.returncode, 1)
+            (archive / "chain.jsonl").write_bytes(b"old")
+            # a sealed build that does not match is still refused on a pull request
+            (archive / "chain.sha256").write_text(hashlib.sha256(b"old").hexdigest())
+            env = dict(env, GITHUB_EVENT_NAME="pull_request", CURRENT="new")
+            result = subprocess.run([shutil.which("bash"), "-ec", script], cwd=temp, env=env, capture_output=True)
+            self.assertEqual(result.returncode, 1)
+            self.assertFalse((Path(temp) / "dispatched").exists())
+
     def test_recovery_republishes_exact_artifact_or_rebuilds_when_expired(self):
         script = run_block("Retry an unpublished daily list")
         for art, sha, expected in (("7", "a", "site-cloudflare.yml"), ("", "a", "mcp-score.yml"),

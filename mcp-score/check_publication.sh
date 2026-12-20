@@ -6,6 +6,16 @@ if ! gh api -H "Accept: application/vnd.github.raw+json" \
   echo "$paused"
   exit 1
 fi
+# a pull request republishes main's latest build; one made before the daily list was sealed into it is accepted
+# only when its daily list is byte for byte the current one
+if [[ "$GITHUB_EVENT_NAME" == pull_request && ! -e _site/mcp/archive/chain.sha256 ]]; then
+  if [[ -s _site/mcp/archive/chain.jsonl ]] && cmp -s _site/mcp/archive/chain.jsonl "$RUNNER_TEMP/current-chain"; then
+    echo "The daily list in this build matches the current one. / 这个版本的每日清单与当前一致。"
+    exit 0
+  fi
+  echo "$paused"
+  exit 1
+fi
 if ! python mcp-score/publication.py matches "$RUNNER_TEMP/current-chain"; then
   echo "$paused"
   if [[ "$GITHUB_EVENT_NAME" != pull_request && "$GITHUB_REF" == refs/heads/main ]]; then
