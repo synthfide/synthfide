@@ -4,10 +4,10 @@ name: MCP Transparency Score tests
 # are started by hand: mcp-score-audit.yml and mcp-score-dryrun.yml.
 on:
   pull_request:
-    paths: ["mcp-score/**", ".github/workflows/mcp-score*.yml"]
+    paths: ["mcp-score/**", "integrations/**", ".github/workflows/mcp-score*.yml"]
   push:
     branches: ["claude/**"]
-    paths: ["mcp-score/**", ".github/workflows/mcp-score*.yml"]
+    paths: ["mcp-score/**", "integrations/**", ".github/workflows/mcp-score*.yml"]
 
 permissions:
   contents: read
@@ -21,6 +21,8 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - name: Shells for the setup command test (bash and pwsh are on the runner)
+        run: sudo apt-get install -y -q zsh
       - name: Unit tests and wording checks
         working-directory: mcp-score
         run: pip install -q pillow fonttools brotli numpy rfc8785==0.1.4 "jsonschema[format-nongpl]==4.26.0" "cryptography==50.*" && python -m unittest discover -s tests -v

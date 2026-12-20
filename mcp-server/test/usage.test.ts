@@ -192,9 +192,9 @@ describe("usage store", () => {
   });
   it("never goes over the budget: the last call that fits brings it to the limit exactly", async () => {
     const db = sqlite();
-    db.raw.exec(`INSERT INTO usage_budget VALUES ('2031-03-04', ${ROWS_MAX - 8})`);
-    await record(db, "script", "check_mcp", "ok", await net("a"), D("2031-03-04")); // 6 fit
-    await record(db, "script", "check_mcp", "ok", await net("b"), D("2031-03-04")); // 2 left: refused
+    db.raw.exec(`INSERT INTO usage_budget VALUES ('2031-03-04', ${ROWS_MAX - 10})`);
+    await record(db, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-04")); // an AI app's check with its channel row: 8 fit
+    await record(db, "agent:claude", "check_mcp", "ok", await net("b"), D("2031-03-04")); // 2 left: refused
     expect(rows(db, "SELECT rows FROM usage_budget")).toEqual([{ rows: ROWS_MAX - 2 }]);
     expect(rows(db, "SELECT n FROM usage")).toEqual([{ n: 1 }]);
     const b = await board(db, D("2031-03-05"), async () => { throw new Error("offline"); });

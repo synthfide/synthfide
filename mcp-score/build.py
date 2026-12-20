@@ -480,7 +480,7 @@ AGENT_PROMPT_ZH = """安装 MCP 服务器之前，先帮我查一下它的公开
 USE_PROMPT_EN, USE_PROMPT_ZH = (daily.DAILY[k] + "\n\n" + daily.STEPS[k] for k in daily.DAILY)
 
 
-PRIVACY_UPDATED = "2026-12-19"
+PRIVACY_UPDATED = "2026-12-20"
 
 
 def _rows(items):
@@ -500,6 +500,8 @@ PRIVACY_SECTIONS = (
          "我们按天统计调用：用了哪个工具、用途、结果、回答用时，以及是哪类客户端（例如“Claude”“Cursor”“脚本”，取自客户端自报的应用名或浏览器名）。这些统计里没有查询内容，也没有地址。"),
         ("To count how many different networks use the service and how many come back, we keep an identifier made from part of the network address (the first three parts of an IPv4 address, the first three groups of an IPv6 address), which cannot be turned back into the address. These identifiers are deleted after about 8 days.",
          "为了统计有多少个不同的网络在使用、有多少会回来，我们保存由网络地址的一部分（IPv4 地址前三段、IPv6 地址前三组）生成的标识，无法还原成地址。这些标识约 8 天后删除。"),
+        ("If you set Synthfide up with text copied from synthfide.com, the address carries two fixed words: where you came from (directly, a README badge or a shared link) and how you set it up (copied files, or text sent to your agent). For each week we keep the same network identifier with those two words (or none) and how many checks it made, and delete it after about 8 days; after that only weekly totals remain.",
+         "如果你用从 synthfide.com 复制的内容接入 Synthfide，接入地址里会带两个固定的词：你从哪里来（直接打开、README 徽章或分享的链接）和怎么接入的（复制文件，或把那段话发给智能体）。我们每周保存同样的网络标识、这两个词（没有就记为无）和这一周查了几次，约 8 天后删除，之后只剩每周的总数。"),
         ("To keep the service available to everyone, each address can make a limited number of calls per minute. Cloudflare counts these calls for us; we do not store the addresses.",
          "为了让每个人都能用上，每个地址每分钟的调用次数有上限。这项计数由 Cloudflare 完成，我们不保存这些地址。"),
     )),
@@ -572,23 +574,75 @@ def write_privacy(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), 
     write(path, privacy_page())
 
 
-def integration_templates():
-    cards = []
-    for key, label, path, destination in (
-        ("claude", "Claude Code", "claude-code/synthfide-check/SKILL.md", ".claude/skills/synthfide-check/SKILL.md"),
-        ("cursor", "Cursor", "cursor/synthfide-check.mdc", ".cursor/rules/synthfide-check.mdc"),
-        ("agents", "AGENTS.md", "agents-md/snippet.md", "AGENTS.md"),
-    ):
+# Team packages: the files to commit so everyone who opens the project gets the same setup (integrations/README.md).
+PACKAGES = (
+    ("claude", "Claude Code", (("claude-code/synthfide-check/SKILL.md", ".claude/skills/synthfide-check/SKILL.md", False),
+                               ("claude-code/mcp.json", ".mcp.json", False),
+                               ("claude-code/CLAUDE-snippet.md", "CLAUDE.md", True))),
+    ("cursor", "Cursor", (("cursor/synthfide-check.mdc", ".cursor/rules/synthfide-check.mdc", False),
+                          ("cursor/mcp.json", ".cursor/mcp.json", False))),
+    ("codex", "Codex", (("agents-md/snippet.md", "AGENTS.md", True),
+                        ("codex/config.toml", ".codex/config.toml", False))),
+    ("agents", "AGENTS.md", (("agents-md/snippet.md", "AGENTS.md", True),)),
+)
+ENDPOINT = "https://mcp.synthfide.com/mcp"
+
+
+def _package_files(key):
+    """[(destination, text)] of one package, the "via=direct&m=package" address as committed in the repository."""
+    out = []
+    for path, dest, _ in dict((k, f) for k, _, f in PACKAGES)[key]:
         with open(os.path.join(HERE, "..", "integrations", path), encoding="utf-8") as f:
-            # Keep the file's setup and front matter intact in both languages.
-            setup, en, zh = re.split(r"^#{2,3} (?:English|中文)\n\n", f.read(), flags=re.M)
-        where = T("Append to", "追加到") if key == "agents" else T("Save as", "保存为")
-        cards.append(f'''<div class="prompt"><div class="bar"><b>{label}</b>
-<button class="copy" type="button" data-copy-lang="template-{key}">{T("Copy", "复制")}</button></div>
-<p>{where} <code>{destination}</code></p>
-<details><summary>{T("View template", "查看模板")}</summary>
-<pre class="rpre" id="template-{key}-en" lang="en">{escape(setup + en.rstrip())}</pre>
-<pre class="rpre" id="template-{key}-zh-CN" lang="zh-CN">{escape(setup + zh.rstrip())}</pre></details></div>''')
+            out.append((dest, f.read()))
+    return out
+
+
+def team_prompt(en):
+    """The text to send to one's coding agent: it adds the package for the tool it runs in, safely."""
+    lines = []
+    for key, label, files in PACKAGES:
+        if key == "agents":
+            continue
+        lines.append(f"[{label}]")
+        for dest, text in _package_files(key):
+            how = ("append to " if en else "追加到 ") if dict((d, a) for _, d, a in files)[dest] else ("save as " if en else "保存为 ")
+            body = text.replace("via=direct&m=package", "via=direct&m=prompt")
+            lines.append(f"--- {how}{dest} ---\n{body.rstrip()}")
+    files = "\n\n".join(lines)
+    if en:
+        return ("Please set up Synthfide for this project, so everyone on the team checks MCP servers with it before installing them.\n\n"
+                "1. Work out which tool you are (Claude Code, Cursor or Codex) and add only that tool's files below. "
+                "For any other tool, append the AGENTS.md part and add the remote address to your own remote server settings.\n"
+                "2. If a config file already exists, add only the synthfide entry and leave everything else as it is. "
+                "If it already has a different synthfide entry, do not change it; tell me the difference.\n"
+                "3. If one of these files holds keys, tokens or login headers, or already has changes I have not committed, do not commit; show me what you would add instead.\n"
+                "4. Check that the synthfide connection works (for example, call check_mcp on any server).\n"
+                "5. Show me the change, with only the lines you added, and wait for my yes before committing.\n"
+                "Do not call report_outcome unless I agree to send reports.\n\n" + files)
+    return ("请帮这个项目接好 Synthfide，让团队每个人在装 MCP 服务器之前都先用它查一下。\n\n"
+            "1. 先确认你是哪个工具（Claude Code、Cursor 或 Codex），只加下面属于这个工具的文件。其他工具：追加 AGENTS.md 那部分，再把远程地址加到你自己的远程服务器设置里。\n"
+            "2. 配置文件已经存在时，只加入 synthfide 这一项，其他内容保持不变。如果里面已经有一个不一样的 synthfide 项，不要改，告诉我差别。\n"
+            "3. 如果这些文件里有密钥、令牌或登录用的请求头，或者有我还没提交的改动，就不要提交，把你要加的内容给我看。\n"
+            "4. 确认 synthfide 连得上（比如随便查一个服务器，调用 check_mcp）。\n"
+            "5. 把改动给我看，只包含你新加的内容，等我同意再提交。\n"
+            "我同意回报之前，不要调用 report_outcome。\n\n" + files)
+
+
+def integration_templates():
+    cards = [f'''<div class="prompt"><div class="bar"><b>{T("Text for your coding agent", "发给编程智能体的话")}</b>
+<button class="copy" type="button" data-copy-lang="team-prompt">{T("Copy", "复制")}</button></div>
+<p>{T("It adds the files for the tool it runs in, keeps your existing settings, and shows you the change before anything is committed.", "它会按自己所在的工具加好文件，保留你原有的设置，提交前先把改动给你看。")}</p>
+<details><summary>{T("View text", "查看全文")}</summary>
+<pre class="rpre" id="team-prompt-en" lang="en">{escape(team_prompt(True))}</pre>
+<pre class="rpre" id="team-prompt-zh-CN" lang="zh-CN">{escape(team_prompt(False))}</pre></details></div>''']
+    cards.append(f'''<p class="muted" id="pkg-rules">{T("Copying the files yourself? If a file already exists, add only the synthfide part and keep the rest. If it already has a different synthfide entry, keep it and compare. Do not commit if any of these files holds keys, tokens or login headers, or has changes you have not committed yet.", "自己复制文件？文件已经存在时，只加入 synthfide 那部分，其他内容保持不变；里面已经有一个不一样的 synthfide 项时，保留原样，自己对比。如果这些文件里有密钥、令牌或登录用的请求头，或者有还没提交的改动，先不要提交。")}</p>''')
+    for key, label, files in PACKAGES:
+        rows = []
+        for i, ((path, dest, append), (_, text)) in enumerate(zip(files, _package_files(key))):
+            where = T("Append to", "追加到") if append else T("Save as", "保存为")
+            rows.append(f'''<p>{where} <code>{dest}</code> <button class="copy" type="button" data-copy="pkg-{key}-{i}">{T("Copy", "复制")}</button></p>
+<pre class="rpre" id="pkg-{key}-{i}">{escape(text.rstrip())}</pre>''')
+        cards.append(f'''<details class="prompt"><summary><b>{label}</b> · {T(f"{len(files)} file" + ("s" if len(files) > 1 else ""), f"{len(files)} 个文件")}</summary>{"".join(rows)}</details>''')
     return "".join(cards)
 
 
@@ -604,8 +658,8 @@ def use_page(root):
 <li>{T("Check its reply for evidence. If it cannot look things up, check its internet access or follow the setup below.", "查看回复中的依据。如果查不了，检查 AI 能否上网，或按下方步骤安装。")}</li>
 </ol>
 {INS.card_html(INS.SELF_INSTALL, T, escape, is_self=True, id_="install", title=T("Add Synthfide to your AI", "把 Synthfide 装进你的 AI"))}
-<h2>{T("Save a template in your project", "把模板放进项目")}</h2>
-<p>{T("Choose one template. It asks your assistant to check before installing an MCP server, quote the verdict, then report your decision and any usage result. Each template includes a setup example.", "选一个模板，复制到对应的文件里。模板请助手在安装 MCP 服务器前先查一下，原样转述结论，之后回报决定和实际使用结果。每个模板都附有接入示例。")}</p>
+<h2 id="team">{T("Set it up for your whole team", "让整个团队都用上")}</h2>
+<p>{T("Commit the files once. Everyone who opens the project gets the same Synthfide setup and the same instruction to check MCP servers before installing them. Some tools ask each person to approve the project's setup once.", "把文件提交进项目一次。之后打开这个项目的每个人，都有同一份 Synthfide 配置，也有同一条“装 MCP 服务器前先查一下”的规则。有些工具会让每个人确认一次项目里的配置。")}</p>
 {integration_templates()}
 <p class="muted">{T("Building your own tools? ", "自己做开发？")}<a href="https://github.com/synthfide/synthfide#readme" rel="noopener">{T("API and MCP server details ›", "接口和 MCP 服务器说明 ›")}</a></p>
 </section>'''

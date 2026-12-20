@@ -1,0 +1,1 @@
+- Before installing an MCP server, check it with Synthfide (`check_mcp`) and quote the verdict. Call `report_outcome` only after the user agrees to reports. / 安装 MCP 服务器前，先用 Synthfide 的 `check_mcp` 查询并原样转述结论。用户同意回报后才调用 `report_outcome`。

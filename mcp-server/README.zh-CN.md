@@ -31,7 +31,7 @@ Codex CLI：`codex mcp add synthfide -- npx -y synthfide-mcp`
 同样的工具也运行在 `https://mcp.synthfide.com/mcp`（Streamable HTTP，不需要密钥，也不需要 Node）：
 
 ```bash
-claude mcp add --transport http synthfide https://mcp.synthfide.com/mcp
+claude mcp add --transport http synthfide "https://mcp.synthfide.com/mcp"
 ```
 
 不支持 MCP 的智能体可以直接调用 HTTP，返回 JSON：
@@ -51,20 +51,20 @@ curl "https://mcp.synthfide.com/check?target=npx%20-y%20@playwright/mcp&lang=zh"
 | `search_servers` | 按用途查找服务器：匹配名称、发布者、标题和描述里的词。最相关的在前，分数不决定排序 |
 | `compare_servers` | 并排比较 2 到 5 个服务器的分数、等级和每项检查 |
 | `submit_feedback` | 用一句话告诉 Synthfide 哪里坏了、缺什么、哪里看不懂、有什么想法，或者哪里帮上了忙。返回编号和状态链接，处理有结果后会显示在那里。只发送你写的这句话，不会发送对话、文件或密钥。用 `npx -y synthfide-mcp --read-only` 可以去掉这个工具 |
-| `report_outcome` | 仅远程入口提供（`https://mcp.synthfide.com/mcp`）。用完一个查过的服务器或智能体后，用 `check_mcp` 或 `check_agent` 返回的 `ticket` 回报结果：`worked`（可用）、`partly`（部分可用）或 `failed`（失败），有问题时再填 `stage`（哪一步）和问题类别。一次调用、不用写字、不含个人信息，每个 ticket 只算一次。来自足够多独立网络的回报之后，查询结果会以 `usage_30d` 展示近 30 天的情况。回报永远不改变分数 |
+| `report_outcome` | 仅远程入口提供（`https://mcp.synthfide.com/mcp`）。用户同意回报后，用完一个查过的服务器或智能体，再用 `check_mcp` 或 `check_agent` 返回的 `ticket` 回报结果：`worked`（可用）、`partly`（部分可用）或 `failed`（失败），有问题时再填 `stage`（哪一步）和问题类别。一次调用、不用写字、不含个人信息，每个 ticket 只算一次。来自足够多独立网络的回报之后，查询结果会以 `usage_30d` 展示近 30 天的情况。回报永远不改变分数 |
 | `check_delegation_statement` | 仅远程入口提供。当一个 AI 智能体自称代表某一方（公司、团队、项目或个人）时使用：填入你已掌握的对方网站域名、智能体名片地址，可选填一个操作（如 `purchase`）。返回 `declared`（已声明）、`not_declared`（未声明）或 `unknown`（无法确定）：`https://<域名>/.well-known/synthfide.json` 的 `delegates` 中是否列出了这个智能体，Synthfide 首次观察到的时间，以及最近检测到的变化。也可用 `GET https://mcp.synthfide.com/delegation?principal=<域名>&agent=<名片地址>&action=<操作>`。这是域名单方面的公开声明：不验证请求方身份，也不确认任何授权。 |
 | `claim_server` | 认领你维护的服务器，当场核验。`action: "start"` 返回这个服务器可以直接执行的步骤：用 GitHub 登录、用 git 或 `gh` 写入 `.github/synthfide.json`、用 `gh` 发布一次性 gist，或添加一条 DNS TXT 记录。做完其中一种，再用 `action: "verify"` 和对应的 `method` 调用一次，结果当场返回；符合早期认领条件且仍有名额时，同时返回早期认领编号。从不索要 token 或密码。HTTP：`GET https://mcp.synthfide.com/claim/start?name=…`、`POST https://mcp.synthfide.com/claim/verify` |
 | `check_agent` | 在连接、向其提供数据或付款给另一个 AI 智能体之前，查看它的公开档案（卡片与域名关联、A2A 卡片签名、近 30 天每日检查发现的变化、域名声明的收款地址），给出一个结论：`no_known_issue`、`review`、`mismatch` 或 `unknown`，并附理由。传入 `action: "pay"`、`expected_payee` 和 CAIP-2 格式的 `network`，可把对方给的收款地址与其域名声明的收款地址比对 |
 
 ### 使用回报
 
-查完后，无论装不装，都可以回报决定。`report_outcome` 和 `POST /outcome` 都支持选填 `decision`，可选 `installed`（已装或已用）、`abandoned`（放弃）、`switched`（换用别的）或 `checking`（再查查）。有使用结果时将两项一起回报，没有使用结果时只报票据和决定，例如 `{"ticket":"<report.ticket>","decision":"abandoned"}`。决定仅供内部统计，单报决定不计入使用结果。
+用户同意回报后，查完无论装不装，都可以回报决定。`report_outcome` 和 `POST /outcome` 都支持选填 `decision`，可选 `installed`（已装或已用）、`abandoned`（放弃）、`switched`（换用别的）或 `checking`（再查查）。有使用结果时将两项一起回报，没有使用结果时只报票据和决定，例如 `{"ticket":"<report.ticket>","user_agreed":true,"decision":"abandoned"}`。决定仅供内部统计，单报决定不计入使用结果。
 
 在远程入口上，`check_mcp`、`check_agent` 和 `GET /check` 还会返回 `report.ticket`（24 小时内有效，查询 30 秒后可用）和 `usage_30d`。用完之后回报一次：
 
 ```bash
 curl -X POST https://mcp.synthfide.com/outcome -H 'content-type: application/json' \
-  -d '{"ticket": "<report.ticket>", "outcome": "failed", "stage": "auth", "problem": "auth_error"}'
+  -d '{"ticket": "<report.ticket>", "user_agreed": true, "outcome": "failed", "stage": "auth", "problem": "auth_error"}'
 ```
 
 为了帮其他智能体少走弯路，可选填 `instead_of`（这次被替代的服务器）和 `used_with`（一起使用的其他服务器列表，含 1 至 3 个名称）。请按 Synthfide 索引中的大小写填写完整 Registry 名称，勿填链接、说明或个人信息。这些经验仅供内部使用。

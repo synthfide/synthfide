@@ -265,6 +265,18 @@ USAGE_ROLLUP = f"""INSERT OR IGNORE INTO usage_days (day, networks, back, at)
       FROM usage_nets d WHERE d.day <= ?1 AND d.day NOT IN (SELECT day FROM usage_days) GROUP BY d.day"""
 
 
+# Same statement as mcp-server/src/usage.ts CHAN_ROLLUP (a test keeps them equal).
+_KEEP = "NOT EXISTS (SELECT 1 FROM chan_weeks WHERE week = ?1) AND EXISTS (SELECT 1 FROM chan_start WHERE day < ?1)"
+CHAN_ROLLUP = f"""INSERT INTO chan_weeks (week, via, m, networks)
+      SELECT ?1, via, m, count(DISTINCT kid || ' ' || hash) FROM chan_nets WHERE day >= ?1 AND day < ?2 AND {_KEEP} GROUP BY via, m
+      UNION ALL SELECT ?1, '*', '*', (SELECT count(DISTINCT kid || ' ' || hash) FROM chan_nets WHERE day >= ?1 AND day < ?2) WHERE {_KEEP}"""
+
+
+def week_of(d):
+    """The Monday that starts the week of a date."""
+    return d - timedelta(days=d.weekday())
+
+
 def usage_prune(db, now=None):
     """A second, daily clean-up of the private usage page's network records, one day behind the endpoint's hourly one:
     first keeps the summary of any day that has none yet, then clears records older than 9 days (also when the summary
@@ -277,7 +289,16 @@ def usage_prune(db, now=None):
     except Exception:
         kept = False
     cut = (today - timedelta(days=9)).isoformat()
-    return len(db.query("DELETE FROM usage_nets WHERE day < ?1 RETURNING day", cut) or []), kept
+    cleared = len(db.query("DELETE FROM usage_nets WHERE day < ?1 RETURNING day", cut) or [])
+    # channel records (chan_nets): last week's networks while the endpoint still keeps all its days (8), then the clean-up
+    week, nxt = (week_of(today) - timedelta(days=7)).isoformat(), week_of(today).isoformat()
+    if week >= (today - timedelta(days=8)).isoformat():
+        try:
+            db.query(CHAN_ROLLUP, week, nxt)
+        except Exception:
+            pass
+    cleared += len(db.query("DELETE FROM chan_nets WHERE day < ?1 RETURNING day", cut) or [])
+    return cleared, kept
 
 if __name__ == "__main__":
     a = sys.argv[1:]

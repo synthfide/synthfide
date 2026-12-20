@@ -2,16 +2,19 @@
 
 [English](README.md)
 
-选一个适合项目的模板。每个文件都含中英文说明和一行远程接入配置。
+把一个接入包提交进项目。之后打开这个项目的每个人，都有同一份 Synthfide 配置，也有同一条"装 MCP 服务器前先查一下"的规则。有些工具会让每个人确认一次项目里的 MCP 配置。
 
-| 工具 | 模板放在哪里 |
+最简单的办法：打开 [synthfide.com/mcp/use](https://synthfide.com/mcp/use/)，复制"让整个团队都用上"下面那段话，发给你的编程智能体。它会加好下面的文件，提交前先把改动给你看。
+
+配置文件已经存在时，只加入 `synthfide` 这一项，其他内容保持不变。如果里面已经有一个不一样的 `synthfide` 项，保留原样，自己对比一下。如果这些文件里有密钥、令牌或登录用的请求头，或者有还没提交的改动，先不要提交。
+
+| 工具 | 要提交的文件 |
 | --- | --- |
-| Claude Code | 把 [SKILL.md](claude-code/synthfide-check/SKILL.md) 保存到 `.claude/skills/synthfide-check/SKILL.md`。 |
-| Cursor | 把 [synthfide-check.mdc](cursor/synthfide-check.mdc) 保存到 `.cursor/rules/synthfide-check.mdc`。 |
-| 其他助手 | 将[通用片段](agents-md/snippet.md) 追加到项目的 `AGENTS.md`。 |
+| Claude Code | [SKILL.md](claude-code/synthfide-check/SKILL.md) 保存为 `.claude/skills/synthfide-check/SKILL.md`；[mcp.json](claude-code/mcp.json) 保存为 `.mcp.json`；[这一行](claude-code/CLAUDE-snippet.md)追加到 `CLAUDE.md` |
+| Cursor | [synthfide-check.mdc](cursor/synthfide-check.mdc) 保存为 `.cursor/rules/synthfide-check.mdc`；[mcp.json](cursor/mcp.json) 保存为 `.cursor/mcp.json` |
+| Codex | [通用片段](agents-md/snippet.md)追加到 `AGENTS.md`；[config.toml](codex/config.toml) 保存为 `.codex/config.toml` |
+| 其他助手 | [通用片段](agents-md/snippet.md)追加到 `AGENTS.md`，并在工具的远程服务器设置里填写 `https://mcp.synthfide.com/mcp?via=direct&m=package` |
 
-接入一次即可。Claude Code 用户运行 `claude mcp add --transport http synthfide https://mcp.synthfide.com/mcp`。Cursor 用户将模板里的 `synthfide` 项合并到 `.cursor/mcp.json` 的 `mcpServers` 中。其他客户端可在远程服务器设置里填写 `https://mcp.synthfide.com/mcp`。
+接入包只请助手调用 `check_mcp`，把结论原样告诉用户。没装 MCP 时，直接打开 [Synthfide 搜索页](https://synthfide.com/mcp/)，用公开名称搜索。
 
-模板请助手在安装前先调用 `check_mcp`，把结论原样告诉用户。没装 MCP 时，直接打开 [Synthfide 搜索页](https://synthfide.com/mcp/)，用公开名称搜索。
-
-拿到票据后，在查询满 30 秒至 24 小时内[回报一次](../mcp-server/README.zh-CN.md#使用回报)。用完后一起报结果和决定，没安装时只报票据和决定。只用网页搜索不会拿到票据。
+回报默认关闭。如果你同意回报，加上[回报段落](reports.md)：里面列出回报包含的内容，回报不含文字。详见[使用回报](../mcp-server/README.zh-CN.md#使用回报)。
