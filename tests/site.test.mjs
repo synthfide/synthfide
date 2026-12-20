@@ -190,3 +190,8 @@ test("home link and logo follow the initial and switched languages, including ne
   }
   assert.match(zh,/<nav id="mainnav"[^>]*><a href="\.\/">首页<\/a>/);
 });
+
+test("home footer links to the signed daily records in both languages", () => {
+  assert.match(en, /<a href="\.\/mcp\/archive\/">Signed daily records<\/a>/);
+  assert.match(zh, /<a href="\.\.\/mcp\/archive\/">每日签名记录<\/a>/);
+});

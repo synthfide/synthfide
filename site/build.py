@@ -38,6 +38,7 @@ def footer(r, tr):
                                   link("mcp/#prepare", tr("Prepare your tool", "工具准备指令"), "agent")]),
         (tr("About", "关于"), [link("https://github.com/synthfide/synthfide", "GitHub"),
                              link("https://x.com/synthfide", "X (@synthfide)"),
+                             link("mcp/archive/", tr("Signed daily records", "每日签名记录")),
                              link(tr("privacy/", "privacy/?lang=zh-CN"), tr("Privacy", "隐私")),
                              f'<button type="button" class="fblink" data-fb-open>{tr("Feedback", "反馈")}</button>']),
     ]
