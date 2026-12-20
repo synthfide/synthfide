@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { expect, it } from "vitest";
@@ -8,6 +9,7 @@ import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/
 import { z } from "zod";
 import { handle } from "../src/worker.js";
 import { trial, trialFor, trialLine } from "../src/trial.js";
+import { built } from "../scripts/build-path.mjs";
 
 const origin = "https://mcp.synthfide.com";
 const read = (p: string) => JSON.parse(readFileSync(new URL("../../" + p, import.meta.url), "utf8"));
@@ -89,7 +91,7 @@ async function check(target: string, request: typeof fetch, localBase?: string) 
   const web = await get(url.href);
   const expected = localBase ? sample(target) : (await get("https://synthfide.com/mcp/api/" + target + ".json")).trial;
   const worker = await call(new StreamableHTTPClientTransport(new URL(mcp.remotes[0].url), { fetch: request }), target);
-  const local = await call(new StdioClientTransport({ command: process.execPath, args: ["dist/index.js", "--read-only"],
+  const local = await call(new StdioClientTransport({ command: process.execPath, args: [fileURLToPath(built("index.js")), "--read-only"],
     env: localBase ? { SYNTHFIDE_API_BASE: localBase, SYNTHFIDE_LOOKUP_BASE: localBase } : {} }), target);
   for (const [source, data] of Object.entries({ site: expected, "/check": web.trial, remote: worker.trial, local: local.trial })) {
     expect.soft(data, target + " " + source + " · Not verified / 未验证").toBeTruthy();
