@@ -344,6 +344,10 @@ class PlainWordsForPeople(unittest.TestCase):
         self.assertIn('data-copy-lang="early-prompt"', early)
         for l in ("en", "zh-CN"):
             self.assertRegex(early, rf'<blockquote id="early-prompt-{l}" lang="{l}">[^<]*claim_server[^<]*/claim/verify')
+        # the assistant stops on a server already claimed, asks when the project names more than one, and verifies with every field the tool needs
+        for w in ("already claimed", "ask me which one", 'same name, action &quot;verify&quot;', "已经认领过", "先问我认领哪一个", "name 不变", "发给 AI 助手", "For your AI assistant"):
+            self.assertIn(w, early)
+        self.assertNotIn("<b>prompt</b>", early)
         for w in ("On your server's page, open", "在服务器页面展开"):
             self.assertNotIn(w, early)
         full = BD.early_page({"limit": 500, "remaining": 0, "full": True, "awarded_total": 500, "active_total": 500, "servers": []}, "../../")
