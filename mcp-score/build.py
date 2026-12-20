@@ -3,7 +3,7 @@
   python build.py REGISTRY.json SIGNALS.json OUT_DIR [--only-scanned]
 
 Writes OUT_DIR/mcp/{index.html, s/<name>/index.html, badge/<name>.svg,
-badge/<name>/checks.svg, api/<name>.json, api/index.json, mcp.css, mcp.js}.
+badge/zh/<name>.svg, api/<name>.json, api/index.json, mcp.css, mcp.js}.
 """
 import time, functools
 from pathlib import Path
@@ -1042,7 +1042,9 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         r["summary"] = {"en": one_line(r, "en"), "zh": one_line(r, "zh")}
         write(os.path.join(m, "s", n, "index.html"), server_page(r, root))
         write(os.path.join(m, "api", n + ".json"), json.dumps(r, ensure_ascii=False, separators=(",", ":")))
+        # Keep every existing English badge URL and publish Chinese badges separately.
         write(os.path.join(m, "badge", n + ".svg"), B.score_badge(r))
+        write(os.path.join(m, "badge", "zh", n + ".svg"), B.score_badge(r, "zh"))
     # registry: false marks a server found only in another directory; the ecosystem report counts the Registry alone
     idx = [[r["name"], r["title"] or "", r["score"], r["passed"], r["total"], not r.get("listed_in"), search_aliases(r)] for r in results]
     write(os.path.join(m, "api", "index.json"), json.dumps({"fields": ["name", "title", "score", "passed", "total", "registry", "aliases"], "servers": idx}, ensure_ascii=False, separators=(",", ":")))

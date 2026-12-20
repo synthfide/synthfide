@@ -182,13 +182,81 @@ describe("channel counts", () => {
     const en = channelSection(c, T), zh = channelSection(c, Z);
     expect(en).toMatch(/2031-03-03<\/td><td>not counted<\/td><td>—/);
     expect(en).toMatch(/2031-02-24<\/td><td>4<\/td><td>—/); // the week before was full
-    expect(en).toMatch(/2031-02-17 · record limit reached, may be low<\/td><td>2<\/td><td>—/);
+    expect(en).toMatch(/2031-02-17 · daily limit reached, count may be low<\/td><td>2<\/td><td>—/);
+    expect(zh).toContain("有一天记录已满，可能偏少");
+    expect(zh).toContain("项目介绍页上的徽章");
+    expect(zh).toContain("把说明发给 AI");
+    expect(en).toContain("Project page badge");
+    expect(en).toContain("Sent instructions to AI");
+    expect(zh).toContain("同一组每周查多少次都只算一组");
+    expect(zh).toContain("不能把各行相加当作总人数");
+    expect(en).toContain("these numbers cannot be added together");
+    expect(en).toMatch(/2031-03-10 \(so far\)<\/td><td>9<\/td><td>—/);
+    for (const s of [en, zh]) {
+      const visible = s.replace(/<[^>]*>/g, " ");
+      expect(visible).not.toMatch(/\b(?:check_mcp|check_agent|networks?|hash(?:es)?|UTC|kid|via|ticket|ROWS|MCP|README)\b/i);
+      expect(visible).not.toMatch(/网络数|接入地址|NaN|Infinity/);
+    }
     expect(zh).toContain("本周至今");
     expect(zh).toMatch(/2031-03-03<\/td><td>没有统计到/);
     expect(channelSection({ since: "2031-01-01", weeks: [c.weeks[2], { ...c.weeks[4], paused: false, week: "2031-02-17" }] }, T)).toMatch(/<td>4<\/td><td>\+300%/);
-    expect(en).toMatch(/2031-02-10 · records paused while the clean-up was late, may be low<\/td><td>1<\/td><td>—/);
+    expect(en).toMatch(/2031-02-10 · counting paused, count may be low<\/td><td>1<\/td><td>—/);
+    expect(zh).toContain("暂停过记录，可能偏少");
     expect(channelSection({ since: null, weeks: [] }, Z)).toContain("还没开始统计");
+    expect(channelSection({ since: null, weeks: [] }, T)).toContain("Counting has not started yet");
     expect(channelSection(undefined, Z)).toContain("暂时读不到");
+    expect(channelSection(undefined, T)).toContain("could not read the weekly figures");
+    const stale = { ...c, stale: "2031-02-01" };
+    expect(channelSection(stale, Z)).toContain("清理完成前暂停记录新的渠道数据");
+    expect(channelSection(stale, T)).toContain("New channel records are paused");
+  });
+
+  it("explains all setup routes without exposing internal names or untrusted text", () => {
+    const T = (en: string) => en, Z = (_: string, zh: string) => zh;
+    const c = {
+      since: "2031-01-01",
+      weeks: [{
+        week: "2031-03-03", live: false, full: false, paused: false,
+        rows: [
+          { via: "*", m: "*", networks: 9 },
+          { via: "direct", m: "package", networks: 5 },
+          { via: "badge", m: "prompt", networks: 3 },
+          { via: "share", m: "prompt", networks: 2 },
+          { via: "none", m: "none", networks: 1 },
+          { via: "unknown", m: "unknown", networks: 1 },
+          { via: "<img src=x>", m: "<script>", networks: 1 },
+        ],
+      }],
+    };
+    const zh = channelSection(c, Z), en = channelSection(c, T);
+    for (const text of ["直接打开网站", "复制安装文件", "项目介绍页上的徽章", "把说明发给 AI", "别人分享的链接", "没有填写来源", "没有填写方式", "无法判断来源", "无法判断方式"])
+      expect(zh).toContain(text);
+    for (const text of ["Opened the website directly", "Copied the setup files", "Shared link", "No source given", "No method given", "Unknown source", "Unknown method"])
+      expect(en).toContain(text);
+    expect(zh).toMatch(/2031-03-03<\/td><td>9<\/td><td>—/);
+    for (const s of [zh, en]) {
+      expect(s).not.toContain("<img");
+      expect(s).not.toContain("<script>");
+      expect(s).not.toContain("undefined");
+    }
+  });
+
+  it("shows growth from zero and suppresses comparisons across incomplete weeks", () => {
+    const T = (en: string) => en, Z = (_: string, zh: string) => zh;
+    const week = (date: string, n: number) => ({
+      week: date, live: false, full: false, paused: false,
+      rows: [{ via: "*", m: "*", networks: n }],
+    });
+    const a = week("2031-03-03", 5), b = week("2031-02-24", 0);
+    const c = { since: "2031-01-01", weeks: [a, b] };
+    expect(channelSection(c, Z)).toContain("从零开始增长");
+    expect(channelSection(c, T)).toContain("Up from zero");
+    expect(channelSection({ ...c, weeks: [week(a.week, 0), b] }, T)).toContain("<td>0%</td>");
+    for (const previous of [{ ...b, paused: true }, { ...b, full: true }, { ...b, rows: null }]) {
+      const t = channelSection({ ...c, weeks: [a, previous] }, T);
+      expect(t).toMatch(/2031-03-03<\/td><td>5<\/td><td>—/);
+      expect(t).not.toContain("Up from zero");
+    }
   });
 });
 

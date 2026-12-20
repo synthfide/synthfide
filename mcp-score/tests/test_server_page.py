@@ -61,10 +61,15 @@ class Page(unittest.TestCase):
         self.assertNotIn('class="ladder"', html)
         self.assertIsNone(ld(html)["ratingValue"])
 
-    def test_no_readme_badge_and_no_useful_vote(self):
+    def test_share_actions_in_one_panel_and_no_useful_vote(self):
         html = BD.server_page(server(), "../../../../")
-        self.assertNotIn("badge/", html)
-        self.assertNotIn("README", html)
+        self.assertIn('<aside id="side">', html)
+        panel = JS[JS.index('var share=r.score==null'):JS.index("  // an owner who has claimed")]
+        for label in ("Copy README badge", "复制 README 徽章", "Copy share text", "复制分享文字",
+                      "Copy link", "复制链接"):
+            self.assertIn(label, panel)
+        self.assertNotIn("r.claim", panel)
+        self.assertEqual(panel.count('class="card share"'), 1)
         page_part = JS[JS.index("function serverPage"):JS.index("var DONE=")]
         self.assertNotIn("voteBar(", page_part)
         self.assertIn("data-fb-wrong", html)

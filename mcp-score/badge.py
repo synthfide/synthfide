@@ -8,7 +8,7 @@ _W = {**{c: 7.0 for c in "ABCDEFGHKNOPRSUVXYZ"}, **{c: 8.0 for c in "MW"}, **{c:
 
 
 def text_width(s):
-    return sum(_W.get(c, 7.0) for c in s)
+    return sum(_W.get(c, 11.0 if "\u4e00" <= c <= "\u9fff" else 7.0) for c in s)
 
 
 def color(score):
@@ -37,7 +37,10 @@ def svg(label, value, fill):
             f'<text x="{vx}" y="15" fill="#000" opacity=".3">{v}</text><text x="{vx}" y="14">{v}</text></g></svg>')
 
 
-def score_badge(r):
-    if r["score"] is None:
-        return svg("synthfide", "MCP score pending", color(None))
-    return svg("synthfide", f"MCP transparency {r['score']}/100", color(r["score"]))
+def score_badge(r, lang="en"):
+    score = r["score"]
+    if score is None:
+        value = "MCP 分数待定" if lang == "zh" else "MCP score pending"
+    else:
+        value = f"MCP 透明度分 {score}/100" if lang == "zh" else f"MCP transparency {score}/100"
+    return svg("synthfide", value, color(score))

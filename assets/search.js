@@ -398,7 +398,13 @@
       out.appendChild(c)}
     var row=el('div','va');
     if(page){var a=el('a',null,W.why+' →');a.href=page;row.appendChild(a)}
-    if(lv!=='pick'){var b=el('button','vcopy',W.copy);b.type='button';b.addEventListener('click',function(){copy(W.src+v+(name?W.o+name+W.c:'')+(page?W.more+page:''),b)});row.appendChild(b)}
+    if(lv!=='pick'){
+      var b=el('button','vcopy',W.copy),link=page;
+      if(page.startsWith('https://synthfide.com/mcp/s/')){
+        var u=new URL(page);u.searchParams.set('from','share');link=u.href
+      }
+      b.type='button';b.addEventListener('click',function(){copy(W.src+v+(name?W.o+name+W.c:'')+(link?W.more+link:''),b)});row.appendChild(b)
+    }
     if(lv==='none')noMatch(row);
     if(row.firstChild)out.appendChild(row)}
   function check(t){

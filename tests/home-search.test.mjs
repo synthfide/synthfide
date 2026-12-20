@@ -84,7 +84,25 @@ test("a tool response keeps the verdict, evidence link and copy action",async()=
   const row=h.hv.children.at(-1);
   assert.equal(row.firstChild.href,page);
   row.children[1].emit("click");
-  assert.match(h.copied[0],/Complete.*synthfide.com/);
+  assert.deepEqual(h.copied,["Synthfide check: Complete. Details: "+page+"?from=share"]);
+});
+
+test("copy keeps the verdict and replaces only the server link source",async()=>{
+  const base="https://synthfide.com/mcp/s/com.example/demo/";
+  for(const [page,link] of [
+    [base+"?lang=zh&from=badge&from=share#checks",base+"?lang=zh&from=share#checks"],
+    [base+"?from=share",base+"?from=share"],
+    ["https://synthfide.com/mcp/","https://synthfide.com/mcp/"],
+    ["https://example.org/mcp/s/demo/",""],
+    [undefined,""]
+  ]){
+    const h=home({check:{verdict_level:"go",verdict:"已出分。",name:"Demo",page}},"zh");
+    await h.type("npx demo",true);
+    const row=h.hv.children.at(-1);
+    row.children.at(-1).emit("click");
+    assert.deepEqual(h.copied,["Synthfide 查询：已出分。（Demo）"+(link?" 详情："+link:"")]);
+    if(link)assert.equal(row.firstChild.href,page);
+  }
 });
 
 test("lookup codes and full card URLs use the exact endpoint, including case-sensitive paths",async()=>{
