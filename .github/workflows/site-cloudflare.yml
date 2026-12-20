@@ -27,20 +27,21 @@ permissions:
   contents: read
   actions: write  # to start a quick rebuild when a finished build is older than main
 
-concurrency:
-  group: site-cloudflare
-  cancel-in-progress: false
-
 defaults:
   run:
     shell: bash  # bash -eo pipefail: a failure piped into tee still stops the step
 
 jobs:
   deploy:
+    concurrency:
+      group: site-cloudflare
+      cancel-in-progress: false
     # a failed build has no site to publish, and a dry run publishes nothing, not even by a rebuild
     if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && !endsWith(github.event.workflow_run.display_title, '(dry)'))
     runs-on: ubuntu-latest
     timeout-minutes: 120
+    outputs:
+      archive: ${{ steps.live.outputs.archive }}
     env:
       # synthfide.com is served once its DNS records are proxied in Cloudflare (routes do nothing before that)
       HOSTS: ${{ inputs.hosts || 'preview.synthfide.com synthfide.com' }}
@@ -220,3 +221,66 @@ jobs:
         with:
           path: _indexnow/state.json
           key: indexnow-${{ github.run_id }}-${{ github.run_attempt }}
+      - name: Identify the daily list on the live host
+        id: live
+        if: steps.fresh.outputs.stale != 'true' && github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+        continue-on-error: true
+        run: |
+          for h in $HOSTS; do
+            [ "$h" = synthfide.com ] || continue
+            sha256sum _site/mcp/archive/chain.jsonl | awk '{print "archive=" $1}' >> "$GITHUB_OUTPUT"
+          done
+
+  # A newer mirror can replace a pending one. Record every deployment outside that group.
+  queue:
+    needs: deploy
+    if: needs.deploy.outputs.archive != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: mcp-data
+          path: ledger
+          sparse-checkout: archive
+      - name: Record the published day before scheduling its mirror
+        env:
+          PUBLISHED: ${{ needs.deploy.outputs.archive }}
+        run: |
+          python3 mcp-score/mirror_daily.py --queue ledger/archive "$PUBLISHED" "$RUNNER_TEMP/queued.jsonl"
+          cd ledger
+          bash ../mcp-score/push_ledger.sh "$RUNNER_TEMP/queued.jsonl"
+
+  mirror:
+    needs: [deploy, queue]
+    concurrency:
+      group: site-cloudflare-mirror
+      cancel-in-progress: false
+    if: needs.deploy.outputs.archive != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    continue-on-error: true
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: mcp-data
+          path: ledger
+          sparse-checkout: archive
+      - name: Save the published files at the Internet Archive
+        continue-on-error: true
+        env:
+          PUBLISHED: ${{ needs.deploy.outputs.archive }}
+        run: python3 mcp-score/mirror_daily.py ledger/archive "$PUBLISHED" "$RUNNER_TEMP/new-mirrors.jsonl"
+      - name: Keep the results on mcp-data
+        continue-on-error: true
+        working-directory: ledger
+        run: bash ../mcp-score/push_ledger.sh "$RUNNER_TEMP/new-mirrors.jsonl"

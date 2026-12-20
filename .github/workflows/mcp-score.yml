@@ -142,7 +142,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add outcomes
           git diff --cached --quiet || git commit -qm "Usage reports $(date -u +%F)"
-          git push -q origin HEAD:mcp-data
+          bash ../mcp-score/push_ledger.sh
           echo "pushed=true" >> "$GITHUB_OUTPUT"
       - name: Delete usage reports that have left the 30-day window
         # only after the day is published: a report is deleted once nothing still needs it
@@ -197,7 +197,7 @@ jobs:
           git fetch -q origin mcp-data && git merge -q --ff-only FETCH_HEAD  # mcp-data may have moved since this copy was made
           git add delegations
           git diff --cached --quiet || git commit -qm "Delegation statements $(date -u +%F)"
-          git push -q origin HEAD:mcp-data
+          bash ../mcp-score/push_ledger.sh
       - name: Report a delegation day that was not published
         # the site build goes on; the next run starts again from the last published day, so no day is skipped
         if: steps.delegations.outcome == 'failure' || steps.delegations_signed.outcome == 'failure' || steps.delegations_pushed.outcome == 'failure'
@@ -269,7 +269,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add agents
           git diff --cached --quiet || git commit -qm "Agent history $(date -u +%F)"
-          [ "$DRY" = "true" ] || git push -q origin mcp-data
+          [ "$DRY" = "true" ] || bash ../mcp-score/push_ledger.sh
       - name: Build agent profiles
         id: agent_build
         run: |
@@ -452,7 +452,7 @@ jobs:
             git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
             git add -f -- tools-enabled
             git commit -qm "Tool list state kept from now on"
-            for i in 1 2 3 4; do git push -q origin mcp-data && break; [ "$i" -lt 4 ] || exit 1; sleep $((i * 10)); git pull -q --rebase origin mcp-data; done
+            bash ../mcp-score/push_ledger.sh
             git fetch -q origin mcp-data
             git cat-file -e FETCH_HEAD:tools-enabled  # nothing is read until the mark is on the branch
           fi
@@ -507,7 +507,7 @@ jobs:
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add claims.json early-snapshot.json
           git diff --cached --quiet || git commit -qm "Update claim ledger"
-          [ "$DRY" = "true" ] || git push -q origin mcp-data  # a failed push stops the run before anything is published
+          [ "$DRY" = "true" ] || bash ../mcp-score/push_ledger.sh  # a failed push stops the run before anything is published
       - name: Sync with the live claim service (the one claim and Early Claim ledger)
         id: sync
         # every run reads it for the site; only the full daily run verifies and re-checks
@@ -526,7 +526,7 @@ jobs:
             cd ledger
             git add claims-live.json
             git diff --cached --quiet || git commit -qm "Copy of the live claim ledger"
-            git push -q origin mcp-data
+            bash ../mcp-score/push_ledger.sh
           fi
       - name: Record daily history (kept on the mcp-data branch)
         # A quick run must not write the day's record before the full daily run has scanned.
@@ -556,7 +556,7 @@ jobs:
           cd ledger
           git add archive
           git diff --cached --quiet || git commit -qm "Daily record and time proofs"
-          git push -q origin mcp-data
+          bash ../mcp-score/push_ledger.sh
       - name: Sign the day's history chain (public Sigstore transparency log, no key to keep)
         # manifest.jsonl ends with a hash chain over every earlier day; signing it each day gives a public, independent
         # timestamp, so no past day can be rewritten unnoticed. Check: gh attestation verify manifest.jsonl -R synthfide/synthfide
@@ -650,4 +650,4 @@ jobs:
           printf '{"day": "%s", "run": %s, "finished_at": "%s"}\n' "${{ needs.due.outputs.day }}" "${{ github.run_id }}" "$(date -u +%FT%TZ)" > last-full-success.json
           git add last-full-success.json
           git commit -qm "Full run complete for ${{ needs.due.outputs.day }}"
-          git push -q origin mcp-data
+          bash ../mcp-score/push_ledger.sh

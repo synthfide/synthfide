@@ -33,11 +33,21 @@ pre{background:#edf3fb;padding:.8rem;white-space:pre-wrap;overflow-wrap:anywhere
 <p id="links" hidden><a id="list">Manifest / 清单</a> · <a id="sig">Signature / 签名</a> · <a id="key" href="ed25519.pub" download>Public key / 公钥</a> · <a id="ots">Time proof if available / 时间证明（如有）</a></p>
 <p>Keep a copy of the list to compare later. You can replace the date with its filename. Add <code>--key ed25519.pub</code> to require a signature matching a public key you saved earlier.</p>
 <p lang="zh">建议保存清单，以后把命令里的日期换成清单文件名就能复查。加上 <code>--key ed25519.pub</code> 可要求签名必须与之前保存的公钥相符。</p>
+<div id="mirrors" hidden>
+<p><b>Third-party copies / 第三方副本</b> · Internet Archive</p>
+<p><a id="mList" hidden>Manifest / 清单</a> <a id="mSig" hidden>Signature / 签名</a>
+<a id="mChain" hidden>Daily list / 每日清单汇总</a> <a id="mKey" hidden>Public key / 公钥</a></p>
+<div id="mirrorCheck" hidden>
+<p>To check these copies, run this command. Earlier lists and time proofs come from GitHub.</p>
+<p lang="zh">运行下方命令可核实这些副本。更早的清单和时间证明从 GitHub 读取。</p>
+<pre id="mirrorCmd"></pre>
+</div>
+</div>
 </section>
 <section>
 <h2>3 · Read the result / 看懂结果</h2>
-<p><b>MATCH</b> means the four files match the selected list and the archive links are intact. The script also checks each day's list, signature status and snapshot. It reports missing dates separately. If <b>mcp-data is ahead</b>, the branch has added records since the website was published.</p>
-<p lang="zh"><b>一致</b>表示当天四个文件与清单相符，前后清单能接上。脚本也会逐日核实清单、签名状态和快照，单独列出存档中缺少的日期。<b>发布尚未同步</b>表示分支已追加记录，网站还没更新到该日期。</p>
+<p><b>MATCH</b> means the four files match the selected list and the archive links are intact. The script also checks each day's list, signature status and snapshot. It reports missing dates separately. For a website check, <b>mcp-data ahead</b> means the branch has newer records than the website. For third-party copies, <b>mcp-data has newer records</b> compares the branch with the saved daily list. The live website is unchecked.</p>
+<p lang="zh"><b>一致</b>表示当天四个文件与清单相符，前后清单能接上。脚本也会逐日核实清单、签名状态和快照，单独列出存档中缺少的日期。核实网站时，<b>发布尚未同步</b>表示分支已有比网站更新的记录。核实第三方副本时，<b>当前分支已有更新日期的记录</b>只表示分支比副本更新，脚本未检查网站的同步状态。</p>
 <p>A valid signature ties the list to the public key. An unsigned list only lets you compare contents. For <b>MISMATCH</b>, the message identifies the difference. <b>CHECK FAILED</b> means the check could not finish.</p>
 <p lang="zh">签名有效表示清单与公钥匹配。未签名时只能比对内容。<b>不一致</b>时请看提示的差异。<b>无法核实</b>表示检查未完成。</p>
 <p>Time is checked separately. With a synced Bitcoin Core node, add <code>--time</code> to run <a href="https://github.com/opentimestamps/opentimestamps-client">OpenTimestamps</a>. A verified proof shows the list existed by the reported time. It cannot tell exactly when the scan ran. A missing or pending proof gives no confirmed time. Later runs retry, so the proof may be dated later.</p>
@@ -47,6 +57,23 @@ pre{background:#edf3fb;padding:.8rem;white-space:pre-wrap;overflow-wrap:anywhere
 <script>
 const get = id => document.getElementById(id);
 const day = get('day'), cmd = get('cmd'), copy = get('copy'), statusText = get('status');
+const copies = new Map();
+function showCopies() {
+  const file = day.value + '.json';
+  const names = {mList: file, mSig: file + '.sig', mChain: 'chain.jsonl', mKey: 'ed25519.pub'};
+  let count = 0;
+  for (const [id, name] of Object.entries(names)) {
+    const link = get(id);
+    const url = copies.get(day.value + '/' + name);
+    link.hidden = !url;
+    if (url) { link.href = url; count++; }
+    else link.removeAttribute('href');
+  }
+  get('mirrors').hidden = !count;
+  get('mirrorCheck').hidden = count !== 4;
+  get('mirrorCmd').textContent = count === 4
+    ? cmd.textContent + ' --mirror ' + Object.keys(names).map(id => get(id).href).join(' ') : '';
+}
 function choose() {
   const file = day.value + '.json';
   cmd.textContent = 'python verify_daily.py ' + day.value;
@@ -57,6 +84,7 @@ function choose() {
   get('key').hidden = get('sig').hidden = day.selectedOptions[0].dataset.signed !== 'yes';
   get('links').hidden = false;
   day.disabled = copy.disabled = false;
+  showCopies();
 }
 day.onchange = choose;
 copy.onclick = async () => {
@@ -67,7 +95,19 @@ copy.onclick = async () => {
     statusText.textContent = 'Select and copy the command above / 请选中上方命令复制';
   }
 };
-fetch('chain.jsonl').then(r => r.text()).then(text => {
+// Read the post-deploy results directly so new links need no second site build.
+const mirrors = fetch('https://raw.githubusercontent.com/synthfide/synthfide/mcp-data/archive/mirrors.jsonl')
+  .then(r => r.text()).then(text => {
+    for (const line of text.split('\n')) {
+      let row;
+      try { row = JSON.parse(line); } catch { continue; }
+      if (!row || typeof row.url !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(row.date)) continue;
+      const match = row.url.match(/^https:\/\/web\.archive\.org\/web\/\d{14}(?:id_)?\/https:\/\/synthfide\.com\/mcp\/archive\/(.+)$/);
+      if (match && match[1] === row.file) copies.set(row.date + '/' + row.file, row.url);
+    }
+    if (!day.disabled && day.value) showCopies();
+  }).catch(() => {});
+const dates = fetch('chain.jsonl').then(r => r.text()).then(text => {
   for (const line of text.trim().split('\n').reverse()) {
     const row = JSON.parse(line);
     if (!/^\d{4}-\d{2}-\d{2}$/.test(row.date)) throw Error();
@@ -77,6 +117,7 @@ fetch('chain.jsonl').then(r => r.text()).then(text => {
   }
   choose();
 }).catch(() => { cmd.textContent = 'Dates unavailable / 暂时无法读取日期'; });
+Promise.all([dates, mirrors]);
 </script>
 </body>
 </html>
