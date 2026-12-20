@@ -79,11 +79,18 @@
 
 ## 每日历史记录
 
-[核实某一天的文件](https://synthfide.com/mcp/archive/)，也可以用 Python 3.12 安装 `cryptography` 和 `opentimestamps-client` 后运行 `python verify_daily.py YYYY-MM-DD`。日期可以换成留存的清单文件名。已有完整的 `mcp-data` 分支时，保留文件原有换行符，加上 `--ledger 目录` 即可查本地文件。加上 `--key ed25519.pub` 可要求签名必须与之前留存的公钥匹配。
+[核实某一天的文件](https://synthfide.com/mcp/archive/)，也可以用 Python 3.12 安装 `cryptography` 50 或更高版本后运行 `python verify_daily.py YYYY-MM-DD`。日期可以换成留存的清单文件名。已有完整的 `mcp-data` 分支时，保留文件原有换行符，加上 `--ledger 目录` 即可查本地文件。加上 `--key ed25519.pub` 可要求签名必须与之前留存的公钥匹配。
 
 发布后，Synthfide 会请求[互联网档案馆](https://help.archive.org/help/save-pages-in-the-wayback-machine/)保存当天已签名的清单、签名、每日清单汇总和公钥。每次尝试的结果都记在 `mcp-data` 分支的 `archive/mirrors.jsonl`。存档页只展示回读时与发布文件一致的副本链接。四个链接齐全时，运行 `python verify_daily.py YYYY-MM-DD --mirror URL`，把 URL 换成当天清单的第三方副本地址。脚本会从保存记录中查找另外三个地址。页面命令直接带上四个地址，逐份按实际保存时间读取。脚本从 GitHub 读取更早的记录、历史文件和时间证明。分支新增记录只与副本汇总比较，脚本不检查网站同步状态。
 
-`/mcp/archive/` 下的 `YYYY-MM-DD.json` 列出规则版本、数据所在的 Git 版本、当天压缩快照和 latest.json.gz、events.jsonl、manifest.jsonl 的 SHA-256、上一份清单的 SHA-256（首日为空）及公钥的 SHA-256（未签名时为空）。文件路径相对 `history/`。`chain.jsonl` 每行完整保留一份清单，使用 UTF-8 紧凑 JSON，字段按名称排序，末尾有一个 LF。签名时生成的 `.json.sig` 是这些字节的 Ed25519 签名，`ed25519.pub` 是原始公钥的 Base64 文本。完整运行会补打并更新 `.json.ots` 时间证明。电脑上有已同步的 Bitcoin Core 节点时，加上 `--time` 可以核实文件最迟何时已存在。事后补到的证明无法确定扫描日。
+`/mcp/archive/` 下的 `YYYY-MM-DD.json` 列出规则版本、数据所在的 Git 版本、当天压缩快照和 latest.json.gz、events.jsonl、manifest.jsonl 的 SHA-256、上一份清单的 SHA-256（首日为空）及公钥的 SHA-256（未签名时为空）。文件路径相对 `history/`。`chain.jsonl` 每行完整保留一份清单，使用 UTF-8 紧凑 JSON，字段按名称排序，末尾有一个 LF。签名时生成的 `.json.sig` 是这些字节的 Ed25519 签名，`ed25519.pub` 是原始公钥的 Base64 文本。
+
+脚本会核实已有的时间证明。加上 `--time` 后，至少一份证明核实通过才算成功。时间戳显示服务记录的时间。只有签名中注明了误差范围，脚本才会加上这段误差，显示清单最迟何时已存在。补到的证明可能晚于扫描日。
+
+- RFC 3161 时间戳服务收到清单的 SHA-256 文件指纹。脚本用 OpenSSL 和证书链（`.json.tsa.pem`）核实服务返回的时间戳（`.json.tsr`）。
+- 已签名的清单会连同文件指纹、签名和公钥交给 [Sigstore Rekor](https://rekor.sigstore.dev) 核实原有的 Ed25519 签名。公开透明日志记录文件指纹、签名和公钥。`.json.rekor` 文件保存条目编号、日志位置、带签名的时间和条目已收录的证明。
+- 缺少证明时仍会发布，后续完整运行会自动补。仓库变量或环境变量 `SYNTHFIDE_TSA_URLS` 可按优先顺序填写多个 RFC 3161 地址，以逗号或空白分隔，默认使用 `https://freetsa.org/tsr`。脚本信任 FreeTSA 根证书和本机信任的根证书。新增服务需在响应里附上签名证书和所需的中间证书。
+- 已有的 `.json.ots` 文件继续保留。只有完整核实这类旧证明时才需要额外安装 `ots` 客户端。
 
 扫描程序每天为每个已评分的服务器保存一份完整记录（规则版本、12 项检查结果、分数、版本、仓库），并列出与前一天相比的变化。每天的文件通过 SHA-256 哈希链与之前所有日期相连，过去的记录无法被悄悄改写。你可以用 `python history.py verify <目录>` 自己核验。此外，哈希链的最新一行（`mcp-data` 分支上的 `history/manifest.jsonl`）每天都会通过 GitHub 构件证明签名，并写入公开的 Sigstore 透明日志，给每一天一个独立的时间证据：`gh attestation verify manifest.jsonl -R synthfide/synthfide`。只有在 7 天前存在同一规则下的可比记录时，才显示一周内的分数变化。
 

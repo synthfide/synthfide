@@ -23,14 +23,19 @@ pre{background:#edf3fb;padding:.8rem;white-space:pre-wrap;overflow-wrap:anywhere
 <h2>1 · Prepare once / 首次使用</h2>
 <p>Save <a href="verify_daily.py" download>verify_daily.py</a> and open a terminal in its folder. With Python 3.12 installed, run the following command.</p>
 <p lang="zh">下载上面的核实脚本，在它所在的文件夹打开终端。安装好 Python 3.12 后，运行下面的命令。</p>
-<pre>python -m pip install cryptography opentimestamps-client</pre>
+<pre>python -m pip install "cryptography&gt;=50"</pre>
 </section>
 <section>
 <h2>2 · Choose a day and run the command / 选一天，运行命令</h2>
 <label for="day">Date / 日期 (UTC)</label> <select id="day" disabled></select>
 <pre id="cmd">Loading dates… / 正在读取日期…</pre>
 <button id="copy" disabled>Copy command / 复制命令</button> <span id="status" role="status"></span>
-<p id="links" hidden><a id="list">Manifest / 清单</a> · <a id="sig">Signature / 签名</a> · <a id="key" href="ed25519.pub" download>Public key / 公钥</a> · <a id="ots">Time proof if available / 时间证明（如有）</a></p>
+<p id="links" hidden><a id="list">Manifest / 清单</a> · <a id="sig">Signature / 签名</a> · <a id="key" href="ed25519.pub" download>Public key / 公钥</a></p>
+<p><b>Time proof files / 时间证明文件</b> <span id="proofs" role="status"></span>
+<a id="tsr" hidden>Public timestamp service / 公共时间戳服务</a>
+<a id="certs" hidden>Certificates / 证书链</a>
+<a id="rekor" hidden>Public log / 公开透明日志</a>
+<a id="ots" hidden>Earlier proof / 旧版证明</a></p>
 <p>Keep a copy of the list to compare later. You can replace the date with its filename. Add <code>--key ed25519.pub</code> to require a signature matching a public key you saved earlier.</p>
 <p lang="zh">建议保存清单，以后把命令里的日期换成清单文件名就能复查。加上 <code>--key ed25519.pub</code> 可要求签名必须与之前保存的公钥相符。</p>
 <div id="mirrors" hidden>
@@ -50,13 +55,30 @@ pre{background:#edf3fb;padding:.8rem;white-space:pre-wrap;overflow-wrap:anywhere
 <p lang="zh"><b>一致</b>表示当天四个文件与清单相符，前后清单能接上。脚本也会逐日核实清单、签名状态和快照，单独列出存档中缺少的日期。核实网站时，<b>发布尚未同步</b>表示分支已有比网站更新的记录。核实第三方副本时，<b>当前分支已有更新日期的记录</b>只表示分支比副本更新，脚本未检查网站的同步状态。</p>
 <p>A valid signature ties the list to the public key. An unsigned list only lets you compare contents. For <b>MISMATCH</b>, the message identifies the difference. <b>CHECK FAILED</b> means the check could not finish.</p>
 <p lang="zh">签名有效表示清单与公钥匹配。未签名时只能比对内容。<b>不一致</b>时请看提示的差异。<b>无法核实</b>表示检查未完成。</p>
-<p>Time is checked separately. With a synced Bitcoin Core node, add <code>--time</code> to run <a href="https://github.com/opentimestamps/opentimestamps-client">OpenTimestamps</a>. A verified proof shows the list existed by the reported time. It cannot tell exactly when the scan ran. A missing or pending proof gives no confirmed time. Later runs retry, so the proof may be dated later.</p>
-<p lang="zh">时间要单独核实。电脑上有已同步的 Bitcoin Core 节点时，在命令末尾加 <code>--time</code>。核实成功只说明清单最迟在显示的时间已存在，无法确定扫描的准确时刻。证明缺失或待确认时，时间尚未核实。后续运行会重试，补到的证明可能晚于扫描日。</p>
+<p>The links show available files. The script checks the public timestamp service (with OpenSSL) and the public log. Add <code>--time</code> to require at least one verified proof. The timestamp shows when the service recorded the list. If the service signs an accuracy range, the script adds that margin to show when the list was known to exist at the latest. A later run may add a proof after the scan date.</p>
+<p lang="zh">链接显示当天有哪些证明文件。脚本会核实公共时间戳服务的证明（需安装 OpenSSL）和公开透明日志的记录。加上 <code>--time</code> 后，至少一份证明核实通过才算成功。时间戳显示服务记录的时间。只有签名中注明了误差范围，脚本才会加上这段误差，显示清单最迟何时已存在。后续运行可能在扫描日之后补到证明。</p>
 </section>
 </main>
 <script>
 const get = id => document.getElementById(id);
 const day = get('day'), cmd = get('cmd'), copy = get('copy'), statusText = get('status');
+async function showProofs(file) {
+  const links = {tsr: '.tsr', certs: '.tsa.pem', rekor: '.rekor', ots: '.ots'};
+  get('proofs').textContent = 'Checking files… / 正在查找…';
+  const found = await Promise.all(Object.entries(links).map(async ([id, suffix]) => {
+    const link = get(id);
+    link.hidden = true;
+    link.href = file + suffix;
+    try {
+      const response = await fetch(file + suffix, {method: 'HEAD'});
+      if (file === day.value + '.json') link.hidden = !response.ok;
+      return response.ok ? true : response.status === 404 ? false : null;
+    } catch { return null; }
+  }));
+  if (file !== day.value + '.json') return;
+  get('proofs').textContent = found.includes(null) ? 'Some files could not be checked / 部分文件暂时无法查询'
+    : found.some(Boolean) ? '' : 'No files yet / 暂无证明文件';
+}
 const copies = new Map();
 function showCopies() {
   const file = day.value + '.json';
@@ -80,11 +102,11 @@ function choose() {
   statusText.textContent = '';
   get('list').href = file;
   get('sig').href = file + '.sig';
-  get('ots').href = file + '.ots';
   get('key').hidden = get('sig').hidden = day.selectedOptions[0].dataset.signed !== 'yes';
   get('links').hidden = false;
   day.disabled = copy.disabled = false;
   showCopies();
+  return showProofs(file);
 }
 day.onchange = choose;
 copy.onclick = async () => {
@@ -115,7 +137,7 @@ const dates = fetch('chain.jsonl').then(r => r.text()).then(text => {
     option.dataset.signed = row.key_sha256 ? 'yes' : 'no';
     day.add(option);
   }
-  choose();
+  return choose();
 }).catch(() => { cmd.textContent = 'Dates unavailable / 暂时无法读取日期'; });
 Promise.all([dates, mirrors]);
 </script>

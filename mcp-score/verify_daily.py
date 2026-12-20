@@ -5,10 +5,13 @@ import hashlib
 import io
 import json
 import re
+import ssl
 import subprocess
 import sys
 import tempfile
-from datetime import date, timedelta
+import time
+from datetime import date, datetime, timedelta, timezone
+from functools import cache
 from http.client import HTTPException, IncompleteRead
 from pathlib import Path
 from urllib.error import HTTPError
@@ -180,6 +183,237 @@ def check_branch(published, latest):
     return added
 
 
+# Trust anchors are independent of the downloaded archive.
+# https://freetsa.org/freetsa.html (DER) and https://rekor.sigstore.dev/api/v1/log/publicKey
+FREETSA_ROOT = "a6379e7cecc05faa3cbf076013d745e327bbbaa38c0b9af22469d4701d18aabc"
+REKOR_KEY = ("MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2G2Y+2tabdTV5BcGiBIx0a9fAFwr"
+             "kBbmLSGtks4L3qX6yYY0zufBnhC8Ur/iy55GhWP/9A/bY2LhC30M9+RYtw==")
+TSR, CERTS, REKOR = ".tsr", ".tsa.pem", ".rekor"
+
+
+def openssl(*args, data=None, tool="ts", deadline=None):
+    try:
+        with tempfile.TemporaryDirectory() as tmp:
+            if data is not None:
+                path = Path(tmp, "response.tsr")
+                path.write_bytes(data)
+                args = (*args, "-in", str(path))
+            timeout = 5 if deadline is None else min(5, deadline - time.monotonic())
+            if timeout <= 0:
+                raise TimeoutError
+            return subprocess.run(["openssl", tool, *args], capture_output=True, check=True, timeout=timeout).stdout
+    except subprocess.CalledProcessError:
+        raise ValueError("invalid timestamp / 时间戳无效") from None
+
+
+@cache
+def local_roots():
+    return frozenset(ssl.create_default_context().get_ca_certs(binary_form=True))
+
+
+def timestamp_query(raw, deadline=None):
+    return openssl("-query", "-sha256", "-digest", digest(raw), "-cert", "-no_nonce", deadline=deadline)
+
+
+def timestamp_fields(data):
+    """Decode the signed TSTInfo sequence (RFC 3161 section 2.4.2)."""
+    from typing import Annotated
+    from cryptography.hazmat import asn1
+
+    @asn1.sequence
+    class Accuracy:
+        seconds: int | None
+        millis: Annotated[int | None, asn1.Implicit(0)]
+        micros: Annotated[int | None, asn1.Implicit(1)]
+
+    @asn1.sequence
+    class TSTInfo:
+        version: int
+        policy: asn1.TLV
+        imprint: asn1.TLV
+        serial: int
+        gen_time: asn1.TLV
+        accuracy: Accuracy | None
+        ordering: bool | None
+        nonce: int | None
+        tsa: Annotated[list[asn1.TLV] | None, asn1.Implicit(0)]
+        extensions: Annotated[list[asn1.TLV] | None, asn1.Implicit(1)]
+
+    info = asn1.decode_der(TSTInfo, data)
+    stamp = re.fullmatch(rb"(\d{14})(?:\.(\d+))?Z", info.gen_time.data)
+    if info.gen_time.tag_bytes != b"\x18" or not stamp:
+        raise ValueError("invalid timestamp / 时间戳无效")
+    when = datetime.strptime(stamp[1].decode(), "%Y%m%d%H%M%S").replace(tzinfo=timezone.utc)
+    fraction = (stamp[2] or b"").decode()
+    accuracy = info.accuracy
+    if accuracy is None:
+        return when, fraction, None
+    if ((accuracy.seconds or 0) < 0 or
+            any(n is not None and not 1 <= n <= 999 for n in (accuracy.millis, accuracy.micros))):
+        raise ValueError("invalid accuracy / 时间精度无效")
+    delta = timedelta(seconds=accuracy.seconds or 0, milliseconds=accuracy.millis or 0,
+                      microseconds=accuracy.micros or 0)
+    return when, fraction, delta
+
+
+def timestamp_report(when, fraction, accuracy):
+    # Accuracy is in whole microseconds. Finer digits remain unchanged after addition.
+    recorded = when.strftime("%Y-%m-%dT%H:%M:%S") + ("." + fraction if fraction else "") + "+00:00"
+    result = f"{recorded} recorded by service / 服务记录时间"
+    if accuracy is None:
+        return result
+    upper = when.replace(microsecond=int(fraction[:6].ljust(6, "0"))) + accuracy
+    precision = max(len(fraction), 6 if accuracy.microseconds % 1000 else 3 if accuracy.microseconds else 0)
+    digits = (f"{upper.microsecond:06d}" + fraction[6:])[:precision]
+    latest = upper.strftime("%Y-%m-%dT%H:%M:%S") + ("." + digits if digits else "") + "+00:00"
+    return f"{result} · existed by / 最迟存在时间 {latest}"
+
+
+def verify_tsr(raw, response, pem, *, deadline=None):
+    from cryptography import x509
+    from cryptography.hazmat.primitives.serialization import Encoding
+
+    certs = x509.load_pem_x509_certificates(pem)
+    trusted = [c for c in certs if digest(c.public_bytes(Encoding.DER)) == FREETSA_ROOT
+               or c.public_bytes(Encoding.DER) in local_roots()]
+    if not trusted:
+        raise ValueError("unknown timestamp authority / 时间戳服务证书不受信任")
+    with tempfile.TemporaryDirectory() as tmp:
+        ca, chain = Path(tmp, "ca.pem"), Path(tmp, "chain.pem")
+        ca.write_bytes(b"".join(c.public_bytes(Encoding.PEM) for c in trusted))
+        chain.write_bytes(pem)
+        query = Path(tmp, "request.tsq")
+        query.write_bytes(timestamp_query(raw, deadline))
+        token = openssl("-reply", "-token_out", data=response, deadline=deadline)
+        # CMS checks the signature before decoding genTime. ts checks the full
+        # response, imprint and chain at that instant, including for expired signers.
+        info = openssl("-verify", "-binary", "-inform", "DER", "-noverify", "-certfile", str(chain),
+                       data=token, tool="cms", deadline=deadline)
+        when, fraction, accuracy = timestamp_fields(info)
+        openssl("-verify", "-queryfile", str(query), "-CAfile", str(ca), "-untrusted", str(chain),
+                "-attime", str(int(when.timestamp())), data=response, deadline=deadline)
+    return timestamp_report(when, fraction, accuracy)
+
+
+def b64(data):
+    return base64.b64encode(data).decode("ascii")
+
+
+def unb64(text):
+    return base64.b64decode(text, validate=True)
+
+
+def rekord(raw, public, signed):
+    """Rekor v1 verifies plain Ed25519 over the manifest, then logs only its hash."""
+    from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PublicKey
+    from cryptography.hazmat.primitives.serialization import Encoding, PublicFormat
+
+    key = unb64(public.strip())
+    if digest(key) != json.loads(raw)["key_sha256"]:
+        raise ValueError
+    verifier = Ed25519PublicKey.from_public_bytes(key)
+    verifier.verify(signed, raw)
+    pem = verifier.public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
+    return {"apiVersion": "0.0.1", "kind": "rekord", "spec": {
+        "data": {"hash": {"algorithm": "sha256", "value": digest(raw)}},
+        "signature": {"format": "x509", "content": b64(signed), "publicKey": {"content": b64(pem)}}}}
+
+
+def check_inclusion(uuid, entry, key):
+    from cryptography.hazmat.primitives import hashes
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    proof = entry["verification"]["inclusionProof"]
+    size, index = proof["treeSize"], proof["logIndex"]
+    # The proof index is local to its shard. The signed entry index is global.
+    if not (type(size) is type(index) is int and 0 <= index < size <= 2**63 and index <= entry["logIndex"]):
+        raise ValueError
+    node = hashlib.sha256(b"\x00" + unb64(entry["body"])).digest()
+    if not re.fullmatch(r"(?:[0-9a-f]{16})?" + node.hex(), uuid):
+        raise ValueError
+    last = size - 1
+    for sibling in proof["hashes"]:
+        if not last or not re.fullmatch("[0-9a-f]{64}", sibling):
+            raise ValueError
+        other = bytes.fromhex(sibling)
+        if index & 1 or index == last:
+            node = hashlib.sha256(b"\x01" + other + node).digest()
+            while index and not index & 1:
+                index >>= 1
+                last >>= 1
+        else:
+            node = hashlib.sha256(b"\x01" + node + other).digest()
+        index >>= 1
+        last >>= 1
+    if last or node.hex() != proof["rootHash"]:
+        raise ValueError
+    note, signatures = proof["checkpoint"].split("\n\n")
+    origin, count, root = note.splitlines()
+    shard = int(origin.removeprefix("rekor.sigstore.dev - "))
+    if (origin != f"rekor.sigstore.dev - {shard}" or count != str(size) or root != b64(node)
+            or len(uuid) == 80 and uuid[:16] != f"{shard:016x}"):
+        raise ValueError
+    sig = next(line for line in signatures.splitlines() if line.startswith("— rekor.sigstore.dev "))
+    value = unb64(sig.split(" ")[2])
+    if value[:4] != bytes.fromhex(entry["logID"][:8]):
+        raise ValueError
+    key.verify(value[4:], (note + "\n").encode(), ec.ECDSA(hashes.SHA256()))
+
+
+def verify_rekor(data, expected):
+    from cryptography.hazmat.primitives import hashes, serialization
+    from cryptography.hazmat.primitives.asymmetric import ec
+
+    (uuid, entry), = json.loads(data).items()
+    der = unb64(REKOR_KEY)
+    if (entry["logID"] != digest(der) or json.loads(unb64(entry["body"])) != expected
+            or type(entry["logIndex"]) is not int or type(entry["integratedTime"]) is not int
+            or entry["integratedTime"] <= 0):
+        raise ValueError
+    key = serialization.load_der_public_key(der)
+    payload = {name: entry[name] for name in ("body", "integratedTime", "logID", "logIndex")}
+    key.verify(unb64(entry["verification"]["signedEntryTimestamp"]), encode(payload).rstrip(b"\n"),
+               ec.ECDSA(hashes.SHA256()))
+    check_inclusion(uuid, entry, key)
+    return datetime.fromtimestamp(entry["integratedTime"], timezone.utc).isoformat()
+
+
+def time_proofs(raw, read, required, pinned=None):
+    name = json.loads(raw)["date"] + ".json"
+    verified, failed = [], []
+    unavailable = False
+    for suffix, label in [(TSR, "public timestamp service / 公共时间戳服务"), (REKOR, "public log / 公开透明日志")]:
+        try:
+            data = read(name + suffix, optional=True)
+            if data is None:
+                continue
+            if suffix == TSR:
+                when = verify_tsr(raw, data, read(name + CERTS))
+            else:
+                public = pinned.read_bytes() if pinned else read(PUBLIC)
+                when = verify_rekor(data, rekord(raw, public, read(name + ".sig")))
+            verified.append(f"{label} ({when})")
+        except (ImportError, OSError, HTTPException, subprocess.SubprocessError) as exc:
+            unavailable = True
+            if suffix == TSR and isinstance(exc, FileNotFoundError) and exc.filename == "openssl":
+                label += " (install OpenSSL / 请安装 OpenSSL)"
+            failed.append(label)
+        except Exception:
+            failed.append(label)
+    warning = " · unverified / 未核实 " + ", ".join(failed) if failed else ""
+    if verified:
+        return "time verified / 时间证明已核实 " + " + ".join(verified) + warning
+    legacy = read(name + ".ots", optional=True)
+    if legacy is not None:
+        return timestamp(raw, legacy, required) + warning
+    if failed:
+        if required:
+            error = OSError if unavailable else ValueError
+            raise error("no verified time proof / 没有通过核实的时间证明" + warning)
+        return "time unconfirmed / 时间尚未确认" + warning
+    return timestamp(raw, None, required) + warning
+
+
 def proof_status(data, raw):
     from opentimestamps.core.notary import BitcoinBlockHeaderAttestation, PendingAttestation
     from opentimestamps.core.op import OpSHA256
@@ -201,11 +435,19 @@ def proof_status(data, raw):
 
 
 def timestamp(raw, data, verify):
-    status = proof_status(data, raw) if data is not None else "missing"
+    try:
+        status = proof_status(data, raw) if data is not None else "missing"
+    except ImportError:
+        # The old header identifies SHA-256 and the exact manifest even without the optional client.
+        header = b"\x00OpenTimestamps\x00\x00Proof\x00\xbf\x89\xe2\xe8\x84\xe8\x92\x94\x01\x08"
+        if not data.startswith(header + hashlib.sha256(raw).digest()) or len(data) <= len(header) + 32:
+            raise ValueError("invalid time proof / 时间证明无效") from None
+        if not verify:
+            return "legacy proof header matches, time unchecked / 旧证明文件头对应清单，时间尚未核实"
     if not verify:
         return {"missing": "no time proof / 尚无时间证明", "pending": "time pending / 时间待确认",
                 "complete": "proof matches, time unchecked / 证明对应清单，时间尚未核实"}[status]
-    if status == "missing":
+    if data is None:
         raise ValueError("time proof missing / 缺少时间证明")
     with tempfile.TemporaryDirectory() as tmp:
         Path(tmp, "record.json").write_bytes(raw)
@@ -412,7 +654,7 @@ def verify(target, ledger=None, pinned=None, check_time=False, report=None, mirr
         if file_digest(source) != expected:
             raise ValueError(f"{name} differs / 文件内容不符")
     sync = "" if ledger else check_branch_files(published, records[head]["files"], day == head, mirrored=mirror is not None)
-    proof = timestamp(raw, read(day + ".json.ots", optional=True), check_time)
+    proof = time_proofs(raw, read, check_time, pinned)
     result = f"{day} files and links match / 文件和清单顺序一致 · {signed} · {proof}{sync}"
     return result if report else f"{result}\n{dates}"
 
@@ -424,7 +666,7 @@ def main(args=None):
     parser.add_argument("--mirror", metavar="URL", nargs="+",
                         help="Wayback manifest URL, optionally followed by signature, daily list and key URLs / 清单副本地址，可依次附上签名、汇总和公钥副本地址")
     parser.add_argument("--key", type=Path, help="require a saved public key / 必须匹配留存的公钥")
-    parser.add_argument("--time", action="store_true", help="run ots verify / 用 ots 核实时间")
+    parser.add_argument("--time", action="store_true", help="require a verified time proof / 要求至少一份时间证明通过核实")
     opts = parser.parse_args(args)
     try:
         print("一致 / MATCH", verify(opts.target, opts.ledger, opts.key, opts.time, report=print, mirror=opts.mirror))
