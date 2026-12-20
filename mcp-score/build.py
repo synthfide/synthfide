@@ -93,7 +93,7 @@ def page(title, desc, body, root, canonical, og_image=None, foot=None, css=(), h
 <main id="main">
 {body}
 </main>
-<footer class="mfoot"><p class="tools">{" · ".join(f'<a href="{root}{u}">{T(e, z)}</a>' for u, e, z in TOOLS)}</p>{foot} · <a href="{root}privacy/">{T("Privacy", "隐私")}</a> · <button type="button" class="fblink" data-fb-open>{T("Feedback", "反馈")}</button></footer>
+<footer class="mfoot"><p class="tools">{" · ".join(f'<a href="{root}{u}">{T(e, z)}</a>' for u, e, z in TOOLS)}</p>{foot} · <a href="{root}mcp/archive/">{T("Signed daily records", "每日签名记录")}</a> · <a href="{root}privacy/">{T("Privacy", "隐私")}</a> · <button type="button" class="fblink" data-fb-open>{T("Feedback", "反馈")}</button></footer>
 </div>
 <script src="{root}{ver("mcp/mcp.js")}"></script>
 </body>
