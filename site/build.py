@@ -66,7 +66,7 @@ def how_cards(r, tr):
     """How the score works, in four plain points, with the full rules and the ecosystem report one tap away."""
     cards = "".join(f'<div><h3>{tr(*h)}</h3><p>{tr(*b)}</p></div>' for h, b in HOW_CARDS)
     stats = "".join(f'<span><b>{n}</b>{tr(*t)}</span>' for n, t in ((tr("Public", "公开"), ("evidence only", "证据")), ("12", ("checks", "项检查")), ("6", ("tiers", "个等级"))))
-    return (f'<section id="how"><h2>{tr("How the Transparency Score works", "透明度分怎么算")}</h2>'
+    return (f'<section id="how"><h2>{tr("Trust starts with openness", "信任从公开开始")}</h2>'
             f'<div class="stats">{stats}</div><div class="howcards">{cards}</div>'
             f'<p class="howlinks"><a href="{r}mcp/#how">{tr("See the full scoring rules", "查看完整评分规则")} v{RULES_VERSION} ›</a>'
             f'<a href="{r}mcp/report/">{tr("Read the MCP Ecosystem Transparency Report", "阅读 MCP 生态透明度报告")} →</a></p></section>')
@@ -109,19 +109,22 @@ def page(k, agent):
     lang = k
     r = tr('./', '../')
     t = dict(lang=tr('en', 'zh-CN'), locale=tr('en_US', 'zh_CN'), home=tr('Synthfide home', 'Synthfide 首页'),
-             title=tr("Synthfide · Check tools and AI agents", "Synthfide · 查询工具与智能体"),
-             desc=tr("See what a tool discloses and which websites say an AI agent acts for them.", "看工具公开了什么，查智能体是谁、代表谁。"),
+             title=tr("Synthfide · Trust between AI agents", "Synthfide · 让智能体放心合作"),
+             desc=tr("Synthfide helps AI agents tell, fast, if they can work together: who the other side is, who stands behind it, and how open it is, from public, verifiable information only. Free to check.",
+                     "Synthfide 让智能体之间快速分清能不能合作：对方是谁、谁站在它背后、有多透明，全部基于公开、可核验的信息，免费查询。"),
              menu=tr("Menu", "菜单"))
-    mission = tr("So AI agents everywhere can work together with confidence.", "让全球的智能体都能够放心合作")
-    title = tr("Check before you install a tool or connect to an AI agent.", "装工具、连智能体，先查一下")
+    mission = tr("Agent trust network", "智能体信任网络")
+    title = tr("Help agents tell, fast, if they can work together.", '<span class="nw">让智能体之间，</span><span class="nw">快速分清能不能合作</span>')
+    sub = tr("Before working together, see who the other side is, who stands behind it, and how open it is. All from public, verifiable information. Free.",
+             "合作之前，先看清对方是谁、谁站在它背后、有多透明。全部来自公开、可核验的信息，免费。")
     labels = tr("Tools", "工具"), tr("AI agents", "智能体")
     who = tr("Use a card address to check who sent an agent", "用名片地址查谁派它来的")
     columns = [
         (labels[0], "mcp/", tr("Browse all tools", "浏览所有工具"), [
-            tr("Keys the project says you must provide", "项目声明需要填写的密钥"),
-            tr("Read and write operations reported by the server", "工具自行标注的读写操作"),
-            tr("Public vulnerability records for listed versions", "已知版本的公开漏洞记录"),
-            tr("Transparency Score and supporting evidence", "透明度分及评分依据")]),
+            tr("Transparency Score and supporting evidence", "透明度分及评分依据"),
+            tr("Who maintains it and what it makes public", "谁在维护，公开了哪些信息"),
+            tr("What it reads and writes, and which account details it asks for", "会读写哪些内容，需要你提供哪些账号信息"),
+            tr("Public issue records for listed versions", "已知版本的公开问题记录")]),
         (labels[1], "agents/", tr("Browse all agents", "浏览所有智能体"), [
             tr("Operator named on the agent card", "名片上写明的运营方"),
             tr("Evidence linking the card to its domain", "名片与域名的关联证据"),
@@ -175,7 +178,7 @@ def page(k, agent):
 <section id="lookup">
   <p class="mission">{mission}</p>
   <h1>{title}</h1>
-  <p class="sub">{t['desc']}</p>
+  <p class="sub">{sub}</p>
   {search_box(r, tr, agent)}
   <p class="free">{tr("Free to check · No sign-up · See the evidence", "免费查询 · 无需注册 · 证据可查")}</p>
   <a id="early" href="{r}mcp/early/" data-live="{tr('Run a tool? Early Claim is limited to {limit} places. {left} left →', '你是工具的项目方？早期认领限 {limit} 席，还剩 {left} 席 →')}" data-full="{tr('Early Claim is full. You can still claim your tool →', '早期认领已满，仍可认领你的工具 →')}">{tr("See Early Claim eligibility and list →", "查看早期认领资格与名单 →")}</a>
@@ -188,9 +191,9 @@ def page(k, agent):
 {how_cards(r, tr)}
 {tier_row(r, tr)}
 <section id="coverage">
-  <h2>{tr("What you can check", "能查到什么")}</h2>
+  <h2>{tr("What you can see before working together", "合作前能看清什么")}</h2>
   <div class="coverage">{info}</div>
-  <p>{tr("Results depend on available public information. Synthfide does not perform security audits or guarantee safety.", "查询结果取决于可获得的公开信息。Synthfide 不提供安全审计或安全保证。")}</p>
+  <p>{tr("Results come from public, verifiable information: a reference before you work together, not an endorsement or guarantee.", "结果来自公开、可核验的信息，是合作前的参考，不是背书或保证。")}</p>
   <a href="{r}agents/#who">{who} →</a>
 </section>
 </main>

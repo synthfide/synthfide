@@ -374,8 +374,8 @@ def index_page(profiles, root, n_hosts):
         for p in profiles)
     body = f'''
 <section class="mhero"><div class="tag">{T(f"{len(profiles):,} public agents · {n_hosts:,} sites checked · updated {now}", f"公开智能体 {len(profiles):,} 个 · 已检查站点 {n_hosts:,} 个 · 更新于 {now}")}</div>
-<h1>{T("Check an agent", "调查智能体")}</h1>
-<p class="sub">{T("See who runs an agent, whether it really belongs to its website, which websites say it acts for them, and what changed recently.", "查看谁在运营这个智能体、它是否真属于它的网站、哪些网站说派了它，以及最近有哪些变化。")}</p>
+<h1>{T("Check an agent: <em>who it is, who sent it</em>", "调查智能体：<em>它是谁，谁派它来的</em>")}</h1>
+<p class="sub">{T("Before your agent works with another AI agent, see who runs it, whether it really belongs to its website, what changed lately, and which websites publicly say they sent it.", "在你的智能体和别的 AI 智能体打交道之前，先看清：谁在运营它、它是否真属于它的网站、最近有没有变化，以及哪些网站公开说派了它。")}</p>
 {search_box(root, T, agent)}
 {f'<p class="qtry">{T("Top rated:", "分数最高：")} {chips}</p>' if chips else ''}
 <details class="fold" id="who"><summary>{T("Not on the list? Check who sent it by its card address", "名单里没有？用名片地址查谁派它来的")}</summary>{deleg_form()}<p class="muted">{T("Being listed only means the website publicly names the agent. It does not prove a request really came from it, or that a particular deal is approved.", "被列出只表示那个网站公开点名了这个智能体，不能证明某个请求确实来自它，也不能证明某笔交易已获批准。")}</p></details>

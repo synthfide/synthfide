@@ -619,7 +619,7 @@ class SiteCopy(unittest.TestCase):
         root = Path(B.HERE).parent
         pages = [(root / f).read_text(encoding="utf-8") for f in ("index.html", "zh/index.html", "404.html")]
         pages += [build.index_page([], "../", 0), B.index_page([], "../", 0)]
-        self.assertIn('<h1>' + B.T("Check an agent", "调查智能体") + '</h1>', pages[-1])
+        self.assertIn('<h1>' + B.T("Check an agent: <em>who it is, who sent it</em>", "调查智能体：<em>它是谁，谁派它来的</em>") + '</h1>', pages[-1])
         forms, scripts = [], set()
         search = (root / "assets/search.js").read_text(encoding="utf-8")
         for i, page in enumerate(pages):

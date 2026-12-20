@@ -733,7 +733,7 @@ def index_page(results, root, total_registry, early=None, total_found=0, synced=
     body = f'''
 <section class="mhero">
   <div class="tag">{T(f"{n_scored:,} tools scored · updated {now}", f"已为 {n_scored:,} 个工具评分 · 更新于 {now}")}</div>
-  <h1>{T("MCP scores", "MCP透明分")}</h1>
+  <h1>{T("MCP scores: <em>see how much a tool shows</em>", "MCP透明分：<em>看一个工具公开了多少</em>")}</h1>
   <p class="sub">{T("See what a tool makes public and how it earned its score across 12 checks.", "查看工具公开了哪些信息，以及 12 项检查的得分依据。")}</p>
   {search_box(root, T, agent)}
   <noscript><p class="muted qhint">Search runs in the browser and needs JavaScript. Without it, open a server directly at <code>/mcp/s/&lt;registry-name&gt;/</code>, or read the full list in <a href="api/index.json">api/index.json</a>.<br>搜索在浏览器里运行，需要开启 JavaScript。不开启也可以直接打开 <code>/mcp/s/&lt;Registry 名称&gt;/</code>，或查看完整列表 <a href="api/index.json">api/index.json</a>。</p></noscript>
