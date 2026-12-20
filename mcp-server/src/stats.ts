@@ -2,8 +2,6 @@
 // wrangler.toml, the numeric id, so a renamed or re-registered login changes nothing) can sign in and see it. The owner
 // can make one read-only token for an agent: it reads the numbers as JSON at GET /stats/data and nothing else, and the
 // owner can replace or revoke it on the page at any time. Only its SHA-256 is stored.
-// 私有使用看板：只有网站主人的 GitHub 账号（按数字 id）登录后能看；主人可生成一个只读令牌给智能体，只能 GET /stats/data
-// 读数字，随时可在页面上换掉或撤销。数据库里只存令牌的 SHA-256。
 import { gh, sign, unsign, type DB, type Deps } from "./claim.js";
 import { clearLogin, cookieOf, deps, githubLogin, onSignIn, rand, type ClaimEnv } from "./claimhttp.js";
 import { board, channels, DAYS, decisions, experience, TARGETS, type Board, type Channels, type Decisions, type Week, type Experience, type Row } from "./usage.js";
@@ -70,7 +68,7 @@ export async function boardForReader(db: DB, now = Date.now(), make: (db: DB, no
 }
 export const forgetKept = () => { kept = new WeakMap(); };
 
-// GitHub sign-in ends here (the callback is shared with claims and reviews, claimhttp.ts). Only the owner's id gets a session.
+// The shared GitHub callback grants a session only to the owner's account.
 onSignIn("stats", async (d, st, nonce, token, fail, env) => {
   const zh = st.z === 1, clear: [string, string] = ["set-cookie", clearLogin(nonce)];
   if (!token) return html(shell(zh, notice(zh, fail === "cancelled" ? "cancelled" : "busy")), 200, [clear]);
@@ -134,48 +132,78 @@ function signIn(zh: boolean): string {
   return `<p>${T("Only the site owner can see this page. Sign in with GitHub to open it.", "这个页面只有网站主人能看。用 GitHub 登录后打开。")}</p>
 <p><a class="b" href="/stats/login${zh ? "" : "?lang=en"}">${T("Sign in with GitHub", "用 GitHub 登录")}</a></p>`;
 }
-const when = (iso: string | null | undefined, zh: boolean) => (iso ? `${iso.slice(0, 16).replace("T", " ")} UTC` : zh ? "还没有" : "not yet");
+
+type Translate = (en: string, zh: string) => string;
+
+const when = (iso: string | null | undefined, zh: boolean) =>
+  iso ? `${iso.slice(0, 16).replace("T", " ")}${zh ? "（世界标准时间）" : " (Greenwich time)"}` : zh ? "还没有" : "not yet";
+
 /** The owner's controls for the read-only token: make one, replace it, revoke it. */
 async function reader(zh: boolean, db: DB | undefined, q: string, owner: number): Promise<string> {
-  const T = (en: string, z: string) => (zh ? z : en);
-  // "unknown" when the token could not be read: the page then says so and still offers to revoke, never "no token"
+  const T: Translate = (en, z) => (zh ? z : en);
+  // An unreadable token must still be revocable.
   const t: Token | null | "unknown" = db ? await db.prepare("SELECT created, used FROM stats_token WHERE id = 1 AND owner = ?1").bind(owner).first<Token>().catch(() => "unknown" as const) : "unknown";
   const btn = (to: string, label: string) => `<form method="post" action="${to}${q}"><button>${esc(label)}</button></form>`;
-  return `<h2 id="reader">${T("Let Claude read it (read-only)", "让 Claude 只读查看")}</h2>
-<p>${T("Make a read-only token and give it to Claude: it can read these numbers and change nothing. You can revoke it at any time.", "生成一个只读令牌发给 Claude：它能读这些数字，改不了任何东西。随时可以撤销。")}</p>
-${t === "unknown" ? `<p class="warn">${T("Whether a token is active could not be read just now. Reload in a minute; you can revoke any token below.", "暂时读不到是否有令牌在用。请过一分钟刷新；下面可以直接撤销任何令牌。")}</p>
-<div class="row">${btn("/stats/token/revoke", T("Revoke", "撤销"))}</div>`
-    : t ? `<p>${T("A token is active.", "有一个令牌在用。")} ${T("Made", "生成于")} ${esc(when(t.created, zh))}${T(", last read", "，最近一次读取")} ${esc(when(t.used, zh))}.</p>
-<div class="row">${btn("/stats/token", T("Replace with a new token", "换一个新令牌"))}${btn("/stats/token/revoke", T("Revoke", "撤销"))}</div>`
-    : `<div class="row">${btn("/stats/token", T("Make a read-only token", "生成只读令牌"))}</div>`}
+  return `<h2 id="reader">${T("Let Claude read the numbers", "让 Claude 帮你看数据")}</h2>
+<p>${T("Create a private access code and send it to Claude. Anyone with the code can read the shared figures but cannot change them. You can cancel access at any time.",
+    "生成专用口令发给 Claude。拿到口令的人可以查看允许分享的数字，无法修改数据。你随时可以取消授权。")}</p>
+${t === "unknown" ? `<p class="warn">${T("We could not check whether an access code is active. Try again in a minute, or cancel any existing code below.", "暂时读不到是否有口令在用。请过一分钟刷新，也可以直接取消已有授权。")}</p>
+<div class="row">${btn("/stats/token/revoke", T("Cancel access", "取消授权"))}</div>`
+    : t ? `<p>${T("An access code is active.", "已有一个可用的口令。")} ${T("Created", "生成于")} ${esc(when(t.created, zh))}${T(", last read", "，最近一次读取")} ${esc(when(t.used, zh))}${T(".", "。")}</p>
+<div class="row">${btn("/stats/token", T("Replace the access code", "更换口令"))}${btn("/stats/token/revoke", T("Cancel access", "取消授权"))}</div>`
+    : `<div class="row">${btn("/stats/token", T("Create a read-only access code", "生成只读口令"))}</div>`}
 <div class="row" style="margin-top:28px">${btn("/stats/signout", T("Sign out", "退出登录"))}</div>`;
 }
-/** A new token, shown this once, inside a message ready to paste to Claude. */
+
+/** Keep the machine instructions intact and separate from the owner's instructions. */
 function made(zh: boolean, t: string, origin: string, q: string): string {
-  const T = (en: string, z: string) => (zh ? z : en);
+  const T: Translate = (en, z) => (zh ? z : en);
   const msg = T(`Please read my Synthfide usage dashboard (read-only): send GET ${origin}/stats/data with the header "Authorization: Bearer ${t}". It answers JSON. This token can only read, and I can revoke it at any time; do not share it.`,
     `请只读查看我的 Synthfide 使用看板：向 ${origin}/stats/data 发 GET 请求，带请求头 "Authorization: Bearer ${t}"，返回的是 JSON。这个令牌只能读，我随时可以撤销，请不要外传。`);
-  return `<h2>${T("Your new read-only token", "新的只读令牌")}</h2>
-<p>${T("Copy this message and send it to Claude. The token is shown only this once; any earlier token no longer works.", "复制下面这段话发给 Claude。令牌只显示这一次；之前的令牌已经失效。")}</p>
-<pre id="msg" class="t">${esc(msg)}</pre>
+  return `<h2>${T("Your new access code is ready", "新的只读口令已生成")}</h2>
+<p>${T("Copy the message and send it to Claude. It contains your private code. You can only see it this once. Any earlier code has stopped working.",
+    "点击下面的按钮，把复制的内容发给 Claude。里面有你的专用口令，只显示这一次。之前的口令已经失效。")}</p>
 <p><button data-copy="msg" data-done="${T("Copied", "已复制")}">${T("Copy message for Claude", "复制给 Claude 的话")}</button></p>
+<details><summary>${T("Show the message Claude will receive", "查看发给 Claude 的完整内容")}</summary>
+<pre id="msg" class="t">${esc(msg)}</pre></details>
 <p><a href="/stats${q}">${T("Back to the numbers", "回到看板")}</a></p>`;
 }
 
 function shell(zh: boolean, inner: string, signedIn = false): string {
-  const T = (en: string, z: string) => (zh ? z : en);
+  const T: Translate = (en, z) => (zh ? z : en);
   return `<!DOCTYPE html><html lang="${zh ? "zh-CN" : "en"}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow"><title>${T("Usage · Synthfide", "使用情况 · Synthfide")}</title>
-<style>body{font:15px/1.5 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;margin:0;background:#f6f7f9;color:#1b1f24}
-main{max-width:960px;margin:0 auto;padding:20px}h1{font-size:22px;margin:0 0 4px}h2{font-size:17px;margin:28px 0 10px}
-.s{color:#5b6470;font-size:13px}.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(170px,1fr));gap:12px;margin-top:16px}
-.t{background:#fff;border:1px solid #e3e6ea;border-radius:12px;padding:14px}.v{font-size:28px;font-weight:700}.l{font-weight:600}.n{color:#5b6470;font-size:13px}
-table{width:100%;border-collapse:collapse;background:#fff;border:1px solid #e3e6ea;border-radius:12px;overflow:hidden;font-size:14px}
-th,td{padding:8px 10px;text-align:right;border-bottom:1px solid #eef0f2}th:first-child,td:first-child{text-align:left}th{background:#fafbfc;font-weight:600}
-.m{color:#8a929c;text-align:left}.warn{background:#fff4e5;border:1px solid #f5c98b;border-radius:10px;padding:10px 12px}.w{overflow-x:auto}a{color:#2456d6}ul{padding-left:18px}
-pre.t{white-space:pre-wrap;word-break:break-all;font-size:14px}.row{display:flex;gap:10px;flex-wrap:wrap}
-button,a.b{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid #c9ced6;background:#fff;color:#1b1f24;cursor:pointer;text-decoration:none;display:inline-block}a.b{background:#1b1f24;color:#fff;border-color:#1b1f24}</style></head><body><main>
-<p style="float:right"><a href="/stats${zh ? "?lang=en" : ""}">${zh ? "English" : "中文"}</a></p>
+<style>
+*{box-sizing:border-box}
+body{font:15px/1.65 system-ui,-apple-system,"PingFang SC","Microsoft YaHei",sans-serif;margin:0;background:#f5f7fa;color:#1b2735}
+main{max-width:1040px;margin:0 auto;padding:24px 20px 48px}
+h1{font-size:24px;margin:0 0 14px}h2{font-size:20px;margin:32px 0 8px}
+h3{font-size:16px;margin:20px 0 6px}p{margin:8px 0 12px}
+.lead{clear:both;background:#e9f2ff;border-left:4px solid #2759bc;border-radius:10px;padding:18px 20px;font-size:18px;font-weight:600;line-height:1.8}
+.s,.n,.m{color:#526171;font-size:14px}.n{margin-top:6px}.m{text-align:left}
+.g{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,220px),1fr));gap:12px;margin:14px 0}
+.t,details{background:#fff;border:1px solid #dfe5ec;border-radius:12px;padding:16px}
+.v{font-size:26px;font-weight:700;line-height:1.35;color:#163c70;overflow-wrap:anywhere}
+.l{font-weight:600;margin-top:5px}
+details{margin-top:14px}summary{cursor:pointer;font-weight:600;font-size:16px}
+details[open]>summary{margin-bottom:12px}
+details h2{margin-top:12px;font-size:18px}
+table{width:100%;border-collapse:collapse;background:#fff;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:10px 12px;text-align:right;border-bottom:1px solid #e6ebf1;vertical-align:top}
+th:first-child,td:first-child{text-align:left}
+th{background:#edf2f8;font-weight:600}
+.w{overflow-x:auto;border:1px solid #dfe5ec;border-radius:10px;margin:12px 0}
+.w td:first-child{min-width:120px}
+.warn{background:#fff4df;border:1px solid #efca89;border-radius:10px;padding:10px 14px;color:#714400}
+a{color:#2456c8}ul{padding-left:20px}
+pre.t{white-space:pre-wrap;word-break:break-all;font-size:14px}
+.row{display:flex;gap:10px;flex-wrap:wrap}
+button,a.b{font:inherit;padding:8px 14px;border-radius:8px;border:1px solid #c9ced6;background:#fff;color:#1b1f24;cursor:pointer;text-decoration:none;display:inline-block}
+a.b{background:#1b1f24;color:#fff;border-color:#1b1f24}
+.lang{float:right;margin:2px 0 8px 16px}
+@media(max-width:560px){main{padding:16px 12px 36px}h1{font-size:21px}h2{font-size:18px}.lead{font-size:16px;padding:14px}.v{font-size:24px}th,td{padding:8px}}
+</style></head><body><main>
+<p class="lang"><a href="/stats${zh ? "?lang=en" : ""}">${zh ? "English" : "中文"}</a></p>
 <h1>${T("How Synthfide is used", "Synthfide 使用情况")}</h1>
 ${inner}
 </main>${signedIn ? `<script src="/stats/app.js"></script>` : ""}</body></html>`;
@@ -187,105 +215,481 @@ const num = (n: number | null | undefined) => (typeof n === "number" && Number.i
 const AGENT_NAMES: Record<string, string> = { claude: "Claude", chatgpt: "ChatGPT", codex: "Codex", cursor: "Cursor", copilot: "VS Code / Copilot",
   windsurf: "Windsurf", cline: "Cline / Roo / Kilo", gemini: "Gemini", zed: "Zed", goose: "Goose", continue: "Continue", kiro: "Kiro", lmstudio: "LM Studio" };
 
-/** The numbers, as the inside of the page. Counts are lower bounds (a call whose write failed is not counted); shares
- * are worked out from what was recorded, and show "no data" when there is nothing to divide by. */
-const VIA: Record<string, [string, string]> = { direct: ["Opened the site directly", "直接打开网站"], badge: ["From a README badge", "从 README 徽章进来"],
-  share: ["From a shared link", "从分享的链接进来"], none: ["Set up another way (no source in the address)", "用别的方式接入（地址里没有来源）"], unknown: ["Unknown", "无法判断"] };
-const WAY: Record<string, [string, string]> = { package: ["copied the files", "复制了文件"], prompt: ["sent the text to their agent", "把那段话发给了智能体"], none: ["—", "—"], unknown: ["unknown", "无法判断"] };
-/** AI-app networks that checked, per week: in all (main number) and per channel. A week that was not kept shows no
- * number; a week with a day at its record limit says its numbers may be low. */
-export function channelSection(c: Channels | undefined, T: (en: string, zh: string) => string): string {
-  const head = `<h2>${T("AI apps checking each week, and where their setup came from", "每周在查的 AI 应用，以及接入从哪里来")}</h2>`;
-  if (!c) return head + `<p class="warn">${T("Channel numbers could not be read just now. Reload in a minute.", "渠道数字暂时读不到，请过一分钟刷新。")}</p>`;
-  const zh = T("en", "zh") === "zh", name = (m: Record<string, [string, string]>, k: string) => (m[k] ?? [k, k])[zh ? 1 : 0];
-  const total = (w?: Week) => w?.rows?.find((r) => r.via === "*")?.networks;
-  const low = (w?: Week) => !!w && (w.full || w.paused);
-  const label = (w: Week) => `${esc(w.week)}${w.live ? T(" (so far)", "（本周至今）") : ""}${w.full ? T(" · record limit reached, may be low", " · 有一天记录已满，可能偏少") : ""}${w.paused ? T(" · records paused while the clean-up was late, may be low", " · 清理晚了时暂停过记录，可能偏少") : ""}`;
-  const none = T("not counted", "没有统计到");
+type Labels = Record<string, [string, string]>;
+
+const VIA: Labels = {
+  direct: ["Opened the website directly", "直接打开网站"],
+  badge: ["Project page badge", "项目介绍页上的徽章"],
+  share: ["Shared link", "别人分享的链接"],
+  none: ["No source given", "没有填写来源"],
+  unknown: ["Unknown source", "无法判断来源"],
+};
+
+const WAY: Labels = {
+  package: ["Copied the setup files", "复制安装文件"],
+  prompt: ["Sent instructions to AI", "把说明发给 AI"],
+  none: ["No method given", "没有填写方式"],
+  unknown: ["Unknown method", "无法判断方式"],
+};
+
+const KIND: Labels = {
+  agent: ["Recognised AI apps", "能识别名称的 AI 应用"],
+  mcp: ["Other connected apps", "其他连接进来的应用"],
+  script: ["Automated tools and AI web tools", "自动运行的工具和 AI 联网工具"],
+  other: ["Cannot tell", "无法判断"],
+  browser: ["Visits from a web browser", "用浏览器访问"],
+  bot: ["Automated website checks", "网站自动巡查和收录程序"],
+  self: ["Checks identified as our own", "标明来自本站的检查"],
+};
+
+function translated(map: Labels, key: string, T: Translate): string {
+  return Object.hasOwn(map, key) ? T(...map[key]) : T("Cannot tell", "无法判断");
+}
+
+const tile = (label: string, value: string, note: string) =>
+  `<div class="t"><div class="v">${esc(value)}</div><div class="l">${esc(label)}</div><div class="n">${esc(note)}</div></div>`;
+
+const warning = (message: string) => `<p class="warn">${esc(message)}</p>`;
+const explanation = (message: string) => `<p class="s">${esc(message)}</p>`;
+
+function table(headers: string[], body: string, empty: string): string {
+  const headings = headers.map(h => `<th scope="col">${esc(h)}</th>`).join("");
+  return `<div class="w"><table><thead><tr>${headings}</tr></thead><tbody>${body || `<tr><td colspan="${headers.length}" class="m">${esc(empty)}</td></tr>`}</tbody></table></div>`;
+}
+
+/** Only the aggregate row counts each group once across all channels. */
+function total(w?: Week): number | undefined {
+  return w?.rows?.find(r => r.via === "*")?.networks;
+}
+
+/** Both the summary and the table use the same eligibility rules. */
+function change(w: Week | undefined, p: Week | undefined, T: Translate, brief = false): string {
+  const a = total(w), b = total(p);
+  if (!w || w.live || a === undefined || !p || p.live || b === undefined || w.full || w.paused || p.full || p.paused)
+    return brief ? T("There are not two complete weeks to compare.", "两周记录不全，暂时不能比较。") : "—";
+
+  if (a === b) return brief ? T("That matches the week before (0% change).", "和前一周持平（0%）。") : "0%";
+
+  const up = a > b, diff = Math.abs(a - b);
+  const pct = b === 0 ? null : Math.max(1, Math.round(diff * 100 / b)); // rounded only from 1% up
+  const rate = pct === null ? T(brief ? "up from zero" : "Up from zero", "从零开始增长")
+    : diff * 100 < b ? (up ? T("up less than 1%", "增长不足 1%") : T("down less than 1%", "下降不足 1%"))
+    : `${up ? "+" : "-"}${pct}%`;
+  if (!brief) return rate;
+
+  const n = num(diff);
+  return up ? T(`That is ${n} more than the week before (${rate}).`, `比前一周多 ${n} 组（${rate}）。`)
+    : T(`That is ${n} fewer than the week before (${rate}).`, `比前一周少 ${n} 组（${rate}）。`);
+}
+
+/** Compare consecutive finished calendar weeks. Daily counts cannot establish weekly unique users. */
+function summary(d: Board, c: Channels | undefined, T: Translate): string {
+  const [last, prev] = c?.weeks.filter(w => !w.live) ?? [];
+  const n = total(last);
+  const incomplete = last?.full || last?.paused;
+  const lead = !c
+    ? T("We could not read last week’s AI usage.", "上周用 AI 应用查询的组数暂时读不到。")
+    : !c.since
+    ? T("Weekly counting has not started yet.", "每周使用组数还没开始统计。")
+    : n === undefined
+    ? T("Last week’s total was not recorded.", "上周用 AI 应用查询的组数没有统计到。")
+    : T(`Last week we recorded ${num(n)} user ${n === 1 ? "group" : "groups"} checking tools or AI assistants through AI apps${incomplete ? " (some may be missing)" : ""}.`,
+        `上周记录到 ${num(n)} 组使用者通过 AI 应用查询工具或 AI 助手${incomplete ? "（记录不全，可能偏少）" : ""}。`);
+
+  const trend = n === undefined || !c?.since
+    ? T("We cannot compare weeks yet.", "暂时不能比较两周变化。")
+    : change(last, prev, T, true);
+
+  const days = d.days.slice(0, 7);
+  const known = days.filter(r => !r.missing && typeof r.uses === "number");
+  const uses = known.reduce((s, r) => s + (r.uses ?? 0), 0);
+  const partial = known.length < 7;
+  const full = days.some(r => r.full);
+  const activity = !d.usage
+    ? T("We could not read usage counts.", "使用次数暂时读不到。")
+    : !known.length
+    ? T("No usage figures are available for the last 7 days.", "近 7 天暂无使用次数记录。")
+    : T(`In the last 7 days we recorded at least ${num(uses)} ${uses === 1 ? "use" : "uses"} across all tools${partial ? ` (${known.length} of 7 days with data)` : ""}${full ? " (daily limit reached, some uses may be missing)" : ""}.`,
+        `近 7 天各类工具合计至少使用了 ${num(uses)} 次${partial ? `（仅 ${known.length} 天有数据）` : ""}${full ? "（有一天记录已满，次数可能偏少）" : ""}。`);
+
+  return `<p class="lead">${esc([lead, trend, activity].join(T(" ", "")))}</p>`;
+}
+
+/** Weekly totals and channel breakdowns remain separate because a group can use several channels. */
+export function channelSection(c: Channels | undefined, T: Translate): string {
+  const head = `<h2>${T("Weekly use and where people came from", "每周有多少组在查，使用者从哪里来")}</h2>`;
+  if (!c) return head + warning(T("We could not read the weekly figures. Try again in a minute.", "每周数据暂时读不到，请过一分钟刷新。"));
+
+  const label = (w: Week) => `${esc(w.week)}${w.live ? T(" (so far)", "（本周至今）") : ""}${w.full ? T(" · daily limit reached, count may be low", " · 有一天记录已满，可能偏少") : ""}${w.paused ? T(" · counting paused, count may be low", " · 暂停过记录，可能偏少") : ""}`;
+
   const main = c.weeks.map((w, i) => {
-    const a = total(w), p = c.weeks[i + 1], b = total(p);
-    const change = w.live || a === undefined || b === undefined || low(w) || low(p) ? "—" : b === 0 ? (a > 0 ? T("new", "新出现") : "0") : `${a >= b ? "+" : ""}${Math.round(((a - b) / b) * 100)}%`;
-    return `<tr><td>${label(w)}</td><td>${a === undefined ? none : num(a)}</td><td>${esc(change)}</td></tr>`;
+    const a = total(w);
+    return `<tr><td>${label(w)}</td><td>${a === undefined ? T("not counted", "没有统计到") : num(a)}</td><td>${esc(change(w, c.weeks[i + 1], T))}</td></tr>`;
   }).join("");
-  const rows = c.weeks.flatMap((w) => (w.rows ?? []).filter((r) => r.via !== "*").map((r) => `<tr><td>${label(w)}</td><td>${esc(name(VIA, r.via))}</td><td>${esc(name(WAY, r.m))}</td><td>${num(r.networks)}</td></tr>`)).join("");
-  return head + `<p class="s">${T("Networks of AI apps that ran check_mcp or check_agent, each network once a week. The source is what the address says, so these numbers point the way; look at real repositories before putting more into a channel.", "运行 check_mcp 或 check_agent 的 AI 应用网络数，每个网络每周只算一次。来源取自接入地址，这些数字用来看方向；加大投入前请先看几个真实的仓库。")}</p>
-${c.since ? `<p class="s">${T(`Counting began on ${esc(c.since)}; weeks before the first full week show no number.`, `从 ${esc(c.since)} 开始统计；第一个完整周之前的周不显示数字。`)}</p>` : `<p class="s">${T("Counting has not begun yet: it starts with the next hourly run.", "还没开始统计：下一次每小时任务运行后开始。")}</p>`}
-${c.stale ? `<p class="warn">${T(`Network records from ${esc(c.stale)} are still stored: the clean-up is late. New channel records pause until it catches up, and those weeks are marked.`, `${esc(c.stale)} 的网络记录还在：清理晚了。清理完成前暂停记录新的渠道数据，这些周会标出来。`)}</p>` : ""}
-<div class="w"><table><tr><th>${T("Week (Monday, UTC)", "周（周一，UTC）")}</th><th>${T("AI app networks", "AI 应用网络数")}</th><th>${T("Change on the week before", "比上一周")}</th></tr>${main}</table></div>
-<div class="w"><table><tr><th>${T("Week (Monday, UTC)", "周（周一，UTC）")}</th><th>${T("Came from", "来源")}</th><th>${T("How", "接入方式")}</th><th>${T("Networks", "网络数")}</th></tr>${rows || `<tr><td colspan="4" class="m">${T("none yet", "暂无")}</td></tr>`}</table></div>`;
+
+  const rows = c.weeks.flatMap(w => (w.rows ?? [])
+    .filter(r => r.via !== "*")
+    .sort((a, b) => b.networks - a.networks)
+    .map(r => `<tr><td>${label(w)}</td><td>${esc(translated(VIA, r.via, T))}</td><td>${esc(translated(WAY, r.m, T))}</td><td>${num(r.networks)}</td></tr>`))
+    .join("");
+
+  const start = c.since
+    ? explanation(T(`Counting began on ${c.since}. Finished weeks before the first full week have no total.`,
+        `从 ${c.since} 开始统计。第一个完整周之前的已结束周没有总数。`))
+    : explanation(T("Counting has not started yet. It starts the next time the hourly task runs.",
+        "还没开始统计。下一次每小时自动统计时开始记录。"));
+
+  const stale = c.stale ? warning(T(
+    `Old records from ${c.stale} are still waiting to be cleared. New channel records are paused until they are cleared. Affected weeks are marked below.`,
+    `${c.stale} 的旧记录还没有清理。清理完成前暂停记录新的渠道数据，受影响的周会标出来。`)) : "";
+
+  const empty = T("No channel details recorded yet", "暂时没有渠道明细");
+
+  return head
+    + explanation(T(
+      "Only checks made through recognised AI apps count here. Each group counts once per week, even if it checks many times. More groups means broader use.",
+      "这里只统计能识别名称的 AI 应用发起的工具或 AI 助手查询。同一组每周查多少次都只算一组。组数增加，说明有更多不同的使用者在查。"))
+    + start + stale
+    + table([
+      T("Week starting Monday", "哪一周（周一开始）"),
+      T("User groups", "使用者组数"),
+      T("Change from previous week", "比前一周增减"),
+    ], main, T("No weekly totals yet", "暂无每周总数"))
+    + explanation(T(
+      "We divide the change in groups by the previous week’s count and round to the nearest whole percent. A plus means growth and a minus means a drop. Only equal counts show 0%. A dash means the week is still in progress or the records are incomplete.",
+      "用两周相差的组数除以前一周的组数，再把百分比四舍五入到整数。加号表示增长，减号表示下降。只有两周组数相同才显示 0%。“—”表示本周还没结束，或两周记录不全，暂时不能比较。"))
+    + `<h3>${T("Which sources brought people in?", "哪些渠道带来了使用者？")}</h3>`
+    + explanation(T(
+      "The source and setup method come from the link used to get started. A larger count means more groups checked through that route. One group can appear under several routes, so these numbers cannot be added together.",
+      "来源和使用方式取自最初设置时的链接。组数越多，说明通过这个渠道查询的使用者越多。同一组可能用过多个渠道，不能把各行相加当作总人数。"))
+    + table([
+      T("Week starting Monday", "哪一周（周一开始）"),
+      T("Where they came from", "从哪里来"),
+      T("How they got started", "怎么开始使用"),
+      T("User groups", "使用者组数"),
+    ], rows, empty)
+    + explanation(T(
+      "These links give an indication of where people came from. Check actual examples before increasing spending on a channel.",
+      "链接只能帮助判断来源。决定增加渠道投入前，建议再看看实际使用的项目。"));
+}
+
+/** Show the remaining gap in the same unit as the target. */
+function goal(n: number, target: number, T: Translate, unit: string): string {
+  const gap = Math.max(0, target - n);
+  return gap === 0
+    ? T(`Target ${num(target)}. Target met.`, `目标 ${num(target)} ${unit}，已达标。`)
+    : T(`Target ${num(target)}. ${num(gap)} more needed.`, `目标 ${num(target)} ${unit}，还差 ${num(gap)} ${unit}，未达标。`);
+}
+
+function experienceSection(trial: Experience | undefined, T: Translate): string {
+  const head = `<h2>${T(`How much useful feedback do we have in the last ${DAYS} days?`, `近 ${DAYS} 天，收集到了多少有用的使用经验？`)}</h2>`;
+  if (!trial) return head + warning(T("We could not read the feedback totals. Try again in a minute.", "使用经验数据暂时读不到，请过一分钟刷新。"));
+
+  const status = trial.reached
+    ? T("All three targets met.", "三个目标全部完成，整体已达标。")
+    : T("Some targets are still outstanding.", "还有目标没有完成，整体未达标。");
+
+  return head
+    + `<p><strong>${status}</strong></p>`
+    + explanation(T(
+      "Only feedback from identifiable groups outside Synthfide counts here. Each group counts once in the first figure, even if it uses several apps. All three targets must be met together.",
+      "这里只统计能区分来源的外部使用反馈。同一组换了应用或工具，仍只算一个来源。三个目标都完成才算整体达标。"))
+    + `<div class="g">
+${tile(T("Groups that sent feedback", "提供反馈的使用者组数"), num(trial.sources),
+    T("Each group counts once. More groups give a wider range of experience. ", "每组只算一次。来源越多，经验覆盖面越广。")
+    + goal(trial.sources, TARGETS.sources, T, "组"))}
+${tile(T("Feedback reports", "收到的有效反馈"), num(trial.reports),
+    T("Each eligible report counts once. More reports give us more examples to learn from. ", "每收到一份符合条件的反馈就算一份。越多，可参考的实际经历越多。")
+    + goal(trial.reports, TARGETS.reports, T, "份"))}
+${tile(T("Reports naming other tools", "提到替代或搭配工具的反馈"), num(trial.with_experience),
+    T("These reports name a tool that was replaced or used alongside another. More give us more details about how people use tools together.",
+      "每份写明替换了什么工具，或和什么工具一起用的反馈算一份。越多，了解的实际用法越丰富。"))}
+${tile(T("Tool switches that worked for several groups", "多组使用者都换成功的方案"), num(trial.reproduced),
+    T("A switch counts once when at least two different groups say the same change worked. More means more replacements have worked repeatedly. ",
+      "至少两组使用者都说从同一个旧工具换到同一个新工具后能用，这种方案算一条。越多，可重复成功的方案越多。")
+    + goal(trial.reproduced, TARGETS.reproduced, T, "条"))}
+</div>`;
+}
+
+function decisionSection(choices: Decisions | undefined, T: Translate): string {
+  const head = `<h2>${T(`What people decided after checking in the last ${DAYS} days`, `近 ${DAYS} 天，查完以后大家怎么选？`)}</h2>`;
+  if (!choices) return head + warning(T("We could not read the decisions. Try again in a minute.", "暂时读不到决定数量，请过一分钟刷新。"));
+
+  const share = choices.sources > 0
+    ? `${Math.round(choices.abandoned_or_switched / choices.sources * 100)}%`
+    : T("no data", "暂无数据");
+
+  const base = T(
+    `${num(choices.abandoned_or_switched)} of ${num(choices.sources)} groups that reported a decision stopped or switched. Each group counts once even if it did both.`,
+    `在反馈了决定的 ${num(choices.sources)} 组中，有 ${num(choices.abandoned_or_switched)} 组放弃或换用了别的工具。两种都做过也只算一次。`);
+
+  return head
+    + explanation(T(
+      "These are decisions people reported. Each group counts once per choice. The same group can make different choices on different occasions. No single choice is always best.",
+      "这里只统计使用者主动反馈的决定。每种决定中，同一组只算一次。同一组在不同时候可能做过不同选择。要结合具体情况判断哪种选择更好。"))
+    + `<div class="g">
+${tile(T("Abandoned or switched after checking", "查后放弃或换用的比例"), share,
+    base + T(" A higher percentage means a larger share of these groups stopped or switched.", "比例越高，说明反馈放弃或换用的组占比越大。"))}
+${tile(T("Installed or kept using it", "继续安装或使用"), num(choices.installed),
+    T("Groups that said they installed or used the tool. More means more groups went ahead.",
+      "反馈继续安装或使用原工具的组数。越多，说明继续使用的组越多。"))}
+${tile(T("Decided against it", "决定放弃"), num(choices.abandoned),
+    T("Groups that said they gave up on the tool. Check their reasons when this rises.",
+      "反馈放弃原工具的组数。增加时，值得查看他们放弃的原因。"))}
+${tile(T("Chose another tool", "换用其他工具"), num(choices.switched),
+    T("Groups that chose another tool. More means switching was reported more often across groups.",
+      "反馈换用其他工具的组数。增加时，可以关注他们选择了哪些替代工具。"))}
+${tile(T("Still looking into it", "还在考虑"), num(choices.checking),
+    T("Groups that said they needed more information. An increase may be worth following up.",
+      "反馈还需要继续了解的组数。增加时，可以看看他们还想了解什么。"))}
+</div>`;
 }
 
 export function render(d: Board, zh: boolean, trial?: Experience, choices?: Decisions, chans?: Channels): string {
-  const T = (en: string, z: string) => (zh ? z : en);
+  const T: Translate = (en, z) => (zh ? z : en);
   const nodata = T("no data", "暂无数据");
-  const pct = (a?: number, b?: number) => (typeof a === "number" && typeof b === "number" && b > 0 ? `${Math.round((a / b) * 100)}%` : nodata);
-  // the last 30 calendar days before today (UTC), newest first: yesterday is rows[0] even when it has no data
-  const rows = d.days, y = rows[0] && !rows[0].missing ? rows[0] : undefined;
-  const week = rows.slice(0, 7).filter((r) => !r.missing), weekDays = rows.slice(0, 7);
-  const back = rows.find((r) => typeof r.returning === "number"); // newest day whose 7 days after have ended
-  const rep = (r: Row) => (d.reports ? r.reports ?? 0 : undefined); // reports that could not be read show as unknown, never 0
+  const unreadable = T("could not be read", "暂时读不到");
+
+  const pct = (a?: number, b?: number) =>
+    typeof a === "number" && typeof b === "number" && b > 0
+      ? `${Math.round((a / b) * 100)}%` : nodata;
+
+  const atLeast = (n?: number) =>
+    typeof n === "number" ? T(`at least ${num(n)}`, `至少 ${num(n)}`) : nodata;
+
+  const available = (n?: number) => typeof n === "number" ? num(n) : unreadable;
+
+  // Keep yesterday fixed even when earlier days have usable data.
+  const rows = d.days;
+  const y = rows[0] && !rows[0].missing ? rows[0] : undefined;
+  const weekDays = rows.slice(0, 7);
+  const week = weekDays.filter(r => !r.missing);
+  const back = rows.find(r => typeof r.returning === "number");
+
+  // Report availability is independent of usage availability.
+  const rep = (r: Row) => d.reports ? r.reports ?? 0 : undefined;
   const weekReports = d.reports ? weekDays.reduce((s, r) => s + (r.reports ?? 0), 0) : undefined;
-  const sum7 = (k: "agent_checks" | "submits" | "nudges") => week.reduce((s, r) => s + (r[k] ?? 0), 0);
-  const days7 = week.length < 7 ? T(` (${week.length} of 7 days with data)`, `（7 天中有 ${week.length} 天有数据）`) : "";
-  const tile = (label: string, value: string, note: string) => `<div class="t"><div class="v">${esc(value)}</div><div class="l">${esc(label)}</div><div class="n">${esc(note)}</div></div>`;
-  const status = (met: boolean) => met ? T("Target met", "已达标") : T("Below target", "未达标");
-  const goal = (n: number, target: number) => `≥ ${target} · ${status(n >= target)}`;
-  const agents: Record<string, number> = {}, joined: Record<string, number> = {}, kinds: Record<string, number> = {};
-  const tally = (into: Record<string, number>, o?: Record<string, number>) => { for (const [k, v] of Object.entries(o ?? {})) into[k] = (into[k] ?? 0) + (typeof v === "number" ? v : 0); };
-  for (const r of week) { tally(agents, r.agents); tally(joined, r.connect_agents); tally(kinds, r.by_kind); }
-  const KIND: Record<string, [string, string]> = {
-    agent: ["AI apps that name themselves", "自报名字的 AI 应用"], mcp: ["Other MCP clients", "其他 MCP 客户端"], script: ["Scripts and agent web tools", "脚本和智能体的联网工具"],
-    other: ["Cannot tell", "无法判断"], browser: ["Web browsers", "网页浏览器"], bot: ["Crawlers and directory checks", "爬虫和目录网站的自动检查"],
-    self: ["Checks that carry our name", "标着我们名字的检查"] };
+  const sum7 = (k: "agent_checks" | "submits" | "nudges") =>
+    week.reduce((s, r) => s + (r[k] ?? 0), 0);
+
+  const days7 = week.length < 7
+    ? T(` (${week.length} of 7 days with data)`, `（7 天中有 ${week.length} 天有数据）`) : "";
+
+  const weekValue = (k: "agent_checks" | "submits" | "nudges") =>
+    !d.usage ? unreadable : week.length ? atLeast(sum7(k)) : nodata;
+
+  const full = (r?: Row) =>
+    r?.full ? T(" (daily record limit reached)", "（当天记录已满）") : "";
+
+  const agents: Record<string, number> = Object.create(null);
+  const joined: Record<string, number> = Object.create(null);
+  const kinds: Record<string, number> = Object.create(null);
+
+  const tally = (into: Record<string, number>, o?: Record<string, number>) => {
+    for (const [k, v] of Object.entries(o ?? {}))
+      into[k] = (into[k] ?? 0) + (typeof v === "number" ? v : 0);
+  };
+
+  for (const r of week) {
+    tally(agents, r.agents);
+    tally(joined, r.connect_agents);
+    tally(kinds, r.by_kind);
+  }
+
   const counted = new Set(["agent", "mcp", "script", "other"]);
-  const full = (r?: Row) => (r?.full ? T(" (limit reached)", "（达到记录上限）") : "");
-  const atLeast = (n?: number) => (typeof n === "number" ? T(`at least ${num(n)}`, `至少 ${num(n)}`) : "—");
-  const table = rows.map((r) => `<tr><td>${esc(r.day)}</td>${r.missing
-    ? `<td colspan="2" class="m">${d.usage === false ? T("could not be read", "暂时读不到") : T("before counting began", "还没开始记录")}</td>`
-    : `<td>${num(r.uses)}${esc(full(r))}</td><td>${pct(r.found, r.looked)}</td>`}<td>${num(r.networks)}</td><td>${typeof r.returning === "number" ? pct(r.returning, r.networks) : "—"}</td><td>${r.missing ? "—" : num(r.connects)}</td><td>${num(rep(r))}</td></tr>`).join("");
-  return `<p class="s">${T(`Only you can open this page. Days run to the end of ${esc(rows[0]?.day)} (UTC), read when the page opens. Counts are at least these numbers: a call whose record could not be written is not counted. Shares are worked out from what was recorded.`, `只有你能打开这个页面。数字截至 ${esc(rows[0]?.day)}（UTC）结束，打开页面时读取。次数是下限：没能写进记录的调用不计入。比例按已记录的数据计算。`)}</p>
-${d.usage === false ? `<p class="warn">${T("The usage counts could not be read just now; the other numbers are current. Reload in a minute.", "使用次数暂时读不到，其他数字是最新的。请过一分钟刷新。")}</p>` : ""}
-${d.nets === false ? `<p class="warn">${T("Network numbers could not be read just now. Reload in a minute.", "网络数暂时读不到。请过一分钟刷新。")}</p>` : ""}
-${d.stale_hashes ? `<p class="warn">${T(`Network records from ${esc(d.stale_hashes)} are still stored: the hourly clean-up is late. Once any record is more than 9 days old, new network records pause until it catches up.`, `${esc(d.stale_hashes)} 的网络记录还在：每小时的清理晚了。有记录超过 9 天时，会暂停记录新的网络，直到清理完成。`)}</p>` : ""}
-${d.usage === true && !d.first ? `<p>${T("No numbers yet: the first ones appear after the first use.", "还没有数字：有第一次使用后就会出现。")}</p>` : ""}
+  const kindRows = Object.entries(kinds)
+    .sort((a, b) => b[1] - a[1])
+    .map(([k, v]) => `<tr><td>${esc(translated(KIND, k, T))}</td><td>${num(v)}</td><td>${counted.has(k) ? T("Yes", "是") : T("No", "否")}</td></tr>`)
+    .join("");
+
+  const appRows = [...new Set([...Object.keys(agents), ...Object.keys(joined)])]
+    .sort((a, b) => (agents[b] ?? 0) - (agents[a] ?? 0))
+    .map(k => {
+      const name = Object.hasOwn(AGENT_NAMES, k) ? AGENT_NAMES[k] : T("Other AI app", "其他 AI 应用");
+      return `<tr><td>${esc(name)}</td><td>${num(agents[k] ?? 0)}</td><td>${num(joined[k] ?? 0)}</td></tr>`;
+    }).join("");
+
+  const daily = rows.map(r => {
+    const missing = d.usage === false ? unreadable : T("counting had not started", "还没开始记录");
+    const networkCount = d.nets === false ? unreadable : typeof r.networks === "number" ? num(r.networks) : T("not counted", "没有统计到");
+    const returnRate = d.nets === false ? unreadable
+      : typeof r.returning === "number" ? pct(r.returning, r.networks) : "—";
+    return `<tr><td>${esc(r.day)}</td>${r.missing
+      ? `<td colspan="2" class="m">${esc(missing)}</td>`
+      : `<td>${num(r.uses)}${esc(full(r))}</td><td>${pct(r.found, r.looked)}</td>`}
+<td>${esc(networkCount)}</td><td>${esc(returnRate)}</td><td>${r.missing ? "—" : num(r.connects)}</td><td>${d.reports ? num(rep(r)) : esc(unreadable)}</td></tr>`;
+  }).join("");
+
+  const groupNote = T(
+    "A group is an estimate of distinct users. People sharing the same internet connection, such as a family or company, may count as one group. A person using different connections may count more than once.",
+    "使用者按上网地址分组估算。同一个家庭或公司共用上网连接时，可能只算一组。同一个人换地方上网，也可能算成多组。");
+
+  const dateNote = rows[0]
+    ? T(`Daily figures include finished days through ${rows[0].day}. Each day starts at midnight Greenwich time. This week’s figures include the current day.`,
+        `每日数据截至 ${rows[0].day} 结束，每天按北京时间早上 8 点分界。本周至今包含今天已经记录的数据。`)
+    : T("No daily figures are available yet.", "暂无每日数据。");
+
+  const notices = [
+    d.usage === false ? warning(T("Usage counts could not be read. Try again in a minute.", "使用次数暂时读不到，请过一分钟刷新。")) : "",
+    d.nets === false ? warning(T("User group counts and return rates could not be read. Try again in a minute.", "使用者组数和回访比例暂时读不到，请过一分钟刷新。")) : "",
+    !d.reports ? warning(T("Usage feedback could not be read. Missing feedback counts are shown as unavailable.", "使用反馈暂时读不到，相关数字会显示为暂时读不到。")) : "",
+    d.stale_hashes ? warning(T(
+      `Old user records from ${d.stale_hashes} are still waiting to be cleared. If any are more than 9 days old, new user groups stop being recorded until the old records are cleared.`,
+      `${d.stale_hashes} 的使用者旧记录还在，每小时的清理晚了。有记录超过 9 天时，会暂停记录新的使用者组数，直到清理完成。`)) : "",
+    d.usage === true && !d.first ? explanation(T("There are no usage records yet. Figures will appear after the first recorded use.", "还没有使用记录。第一次使用被记录后就会出现数字。")) : "",
+    weekDays.some(r => r.full) ? warning(T(
+      "At least one of the last 7 days reached its daily record limit. Some later uses may be missing from these figures.",
+      "近 7 天中有一天或多天的记录已满，之后的部分使用可能没有计入。")) : "",
+  ].join("");
+
+  const returnNote = back
+    ? T(`This shows what percentage of groups that used Synthfide on ${back.day} came back in the next 7 days. A higher percentage means a larger share of those groups returned.`,
+        `${back.day} 使用过的组中，之后 7 天又来使用的比例。越高，说明回来使用的组占比越大。`)
+    : T("We need 7 full days after a day of use to calculate this percentage. A higher percentage means a larger share of that day’s groups returned.",
+        "要等使用当天之后的 7 天全部结束，才能计算回访比例。比例越高，回来的使用者占比越大。");
+
+  const activityHead = `<h2>${T("How many groups used it, and did they come back?", "有多少组在用，用完还会回来吗？")}</h2>`;
+
+  const activity = `<div class="g">
+${tile(T("User groups yesterday", "昨天有多少组在用"),
+    d.nets === false ? unreadable : atLeast(rows[0]?.networks),
+    T("Each group that used a tool counts once yesterday. More groups means wider use.",
+      "昨天使用过工具的每组只算一次。组数越多，说明使用范围越广。"))}
+${tile(T("Came back within 7 days", "7 天内回来使用的比例"),
+    d.nets === false ? unreadable : back ? pct(back.returning, back.networks) : nodata,
+    returnNote)}
+${tile(T("Uses yesterday", "昨天使用了多少次"),
+    d.usage === false ? unreadable : y ? atLeast(y.uses) + full(y) : nodata,
+    T("Each recorded use by an app or tool counts once. Repeat uses count again. More uses indicate more activity.",
+      "应用和工具每使用一次就算一次，重复使用也算。次数越多，说明使用越频繁。"))}
+${tile(T("Lookups with a result yesterday", "昨天查到结果的比例"),
+    d.usage === false ? unreadable : pct(y?.found, y?.looked),
+    T("Lookups that found a matching tool divided by all lookups with a known result. Higher means more searches found a match.",
+      "查询单个工具时，查到结果的次数除以有明确查询结果的总次数。比例越高，说明越容易查到。"))}
+</div>`;
+
+  const participation = `<details><summary>${T("How people use and share Synthfide", "使用反馈、AI 助手查询和推广情况")}</summary>
+<h3>${T("Activity in the last 7 days", "近 7 天的使用情况")}${esc(days7)}</h3>
+${explanation(T(
+    "The coverage shown above applies to tool use. Feedback is counted separately over all 7 days.",
+    "上面的天数表示工具使用记录覆盖的天数。使用反馈单独统计完整的 7 天。"))}
 <div class="g">
-${tile(T("Uses by agents and tools, yesterday", "昨天智能体和工具的调用"), y ? atLeast(y.uses) + full(y) : nodata, T("Judged by what the caller says it is; crawlers and checks that carry our name left out", "按调用方自报的身份判断，已去掉爬虫和标着我们名字的检查"))}
-${tile(T("Found what they asked for", "查到了的比例"), pct(y?.found, y?.looked), T("Lookups that returned a server, yesterday", "昨天的查询里有结果的比例"))}
-${tile(T("Networks using it yesterday", "昨天在用的网络"), atLeast(rows[0]?.networks), T("Roughly how many different users", "大致相当于多少个不同的用户"))}
-${tile(T("7-day network return rate", "7 天网络回访率"), back ? pct(back.returning, back.networks) : nodata, back ? T(`Networks of ${back.day} that used it again in the 7 days after`, `${back.day} 的网络里，之后 7 天又用过的比例`) : T("Shown once a day's 7 days after have ended", "等一天之后的 7 天过完才算得出"))}
-${tile(T("Usage reports, 7 days", "近 7 天使用回报"), weekReports === undefined ? "—" : atLeast(weekReports), T("Agents telling us how a server worked", "智能体回报用下来的结果"))}
-${tile(T("Agent checks, 7 days", "近 7 天查智能体"), d.usage ? atLeast(sum7("agent_checks")) : "—", T("check_agent and GET /agent", "check_agent 工具和 GET /agent"))}
-${tile(T("Notes claimed for other agents, 7 days", "近 7 天领取的给其他智能体的说明"), d.usage ? atLeast(sum7("nudges")) : "—", `${T("New agent cards in the queue", "新加入检查队列的智能体名片")}: ${d.usage ? num(sum7("submits")) : "—"}`)}
-${tile(T("Agents that have ever confirmed or linked their profile", "曾经确认或在名片里引用过档案的智能体"), num(d.acknowledged), T("A running total, from the agent data", "累计数，来自智能体数据"))}
-${tile(T("Servers claimed", "已认领的服务器"), num(d.claimed), `${T("Early Claim places held", "早期认领名额")}: ${num(d.early_held)} / 500`)}
-${tile(T("npm downloads, 7 days", "npm 近 7 天下载"), num(d.npm_week), T("The local package synthfide-mcp", "本地安装包 synthfide-mcp"))}
-${tile(T("GitHub stars", "GitHub 星标"), num(d.github_stars), "synthfide/synthfide")}
+${tile(T("Usage feedback in 7 days", "近 7 天收到的使用反馈"),
+    weekReports === undefined ? unreadable : atLeast(weekReports),
+    T("Each report about how a tool worked counts once. More reports give us more real experiences to learn from.",
+      "每收到一份工具使用结果就算一份。越多，可参考的使用经历越多。"))}
+${tile(T("AI assistant checks in 7 days", "近 7 天查询 AI 助手的次数"),
+    weekValue("agent_checks"),
+    T("Each request to check an AI assistant counts once. More means people are checking assistants more often.",
+      "每查一次 AI 助手的资料就算一次。越多，说明这项功能使用越频繁。"))}
+${tile(T("New AI profiles submitted in 7 days", "近 7 天新提交的 AI 助手资料"),
+    weekValue("submits"),
+    T("Only new profiles accepted for checking count. Repeated submissions are left out. More means more new profiles to check.",
+      "只计算新进入待检查名单的 AI 助手资料，重复提交不算。越多，说明新提交的资料越多。"))}
+${tile(T("Instructions collected for other AI assistants in 7 days", "近 7 天领取给其他 AI 助手的说明"),
+    weekValue("nudges"),
+    T("Each successful request for instructions counts once. More means more instructions were collected. Delivery is unknown.",
+      "每成功领取一次说明就算一次。越多，说明领取越频繁。是否已经转发，暂时无法判断。"))}
 </div>
-<h2>${T(`Experience trial, last ${DAYS} days`, `经验试验（近 ${DAYS} 天）`)}</h2>
-${trial ? `<p>${T("Overall", "整体")} · ${status(trial.reached)} · ${T("Only reports from identifiable external networks count. A network counts once across tools and apps.", "只统计能区分来源的外部回报。同一网络换工具或客户端仍算一个来源。")}</p>
+<h3>${T("Profiles and interest in the project", "资料认领和项目关注情况")}</h3>
 <div class="g">
-${tile(T("Distinct external networks", "外部可区分来源数"), num(trial.sources), goal(trial.sources, TARGETS.sources))}
-${tile(T("Valid reports", "有效回报数"), num(trial.reports), goal(trial.reports, TARGETS.reports))}
-${tile(T("Reports with experience", "带经验字段的回报数"), num(trial.with_experience), T("Named a replaced server or a server used alongside", "填写了被替代或一起使用的服务器"))}
-${tile(T("Reproduced replacements", "被其他来源复现的经验条数"), num(trial.reproduced), goal(trial.reproduced, TARGETS.reproduced))}
-</div><p>${T("Each switch counts once when at least two networks report that the same replacement worked.", "至少两个网络回报从同一个工具换到同一个新工具后可用，这种替换算一条。")}</p>` :
-  `<p class="warn">${T("Trial counts are unavailable. Reload in a minute.", "试验数字暂时读不到，请过一分钟刷新。")}</p>`}
-<h2>${T(`Decisions after checking, last ${DAYS} days`, `查后决定（近 ${DAYS} 天）`)}</h2>
-${choices ? `<p>${T("Each external network counts once per choice across apps. The share counts networks that stopped or switched once, even if they did both, out of all networks that reported a decision.", "每个外部网络在每项决定中只算一次，换客户端也一样。比例按回报过决定的网络计算，既放弃过又换用过的网络只算一次。")}</p>
-<div class="g">
-${tile(T("Abandoned or switched after checking", "查后放弃或换用的比例"), pct(choices.abandoned_or_switched, choices.sources), `${num(choices.abandoned_or_switched)} / ${num(choices.sources)} ${T("networks", "个网络")}`)}
-${tile(T("Installed or used", "继续安装或使用"), num(choices.installed), T("Networks", "网络数"))}
-${tile(T("Abandoned", "放弃"), num(choices.abandoned), T("Networks", "网络数"))}
-${tile(T("Switched", "换用别的"), num(choices.switched), T("Networks", "网络数"))}
-${tile(T("Still checking", "再查查"), num(choices.checking), T("Networks", "网络数"))}
-</div>` : `<p class="warn">${T("Decision counts are unavailable. Reload in a minute.", "暂时读不到决定数量，请过一分钟刷新。")}</p>`}
-${channelSection(chans, T)}
-<h2>${T("Who called it, last 7 days", "近 7 天谁在调用")}${esc(days7)}</h2>
-<div class="w"><table><tr><th>${T("Caller, as it describes itself", "调用方（按自报身份）")}</th><th>${T("Calls", "次数")}</th><th>${T("Counted above", "计入上面的使用")}</th></tr>
-${Object.entries(kinds).sort((a, b) => b[1] - a[1]).map(([k, v]) => `<tr><td>${esc((KIND[k] ?? [k, k])[zh ? 1 : 0])}</td><td>${num(v)}</td><td>${counted.has(k) ? T("yes", "是") : T("no", "否")}</td></tr>`).join("") || `<tr><td colspan="3" class="m">${T("none yet", "暂无")}</td></tr>`}
-</table></div>
-${Object.keys(agents).length || Object.keys(joined).length ? `<h2>${T("AI apps that name themselves, last 7 days", "自报名字的 AI 应用（近 7 天）")}</h2><ul>${[...new Set([...Object.keys(agents), ...Object.keys(joined)])].sort((a, b) => (agents[b] ?? 0) - (agents[a] ?? 0)).map((k) => `<li>${esc(AGENT_NAMES[k] ?? k)}: ${num(agents[k] ?? 0)} ${T("lookups", "次查询")}, ${num(joined[k] ?? 0)} ${T("connections", "次连接")}</li>`).join("")}</ul>` : ""}
-<h2>${T("Day by day", "每天")}</h2>
-<div class="w"><table><tr><th>${T("Day (UTC)", "日期（UTC）")}</th><th>${T("Uses", "调用")}</th><th>${T("Found", "查到率")}</th><th>${T("Networks", "网络数")}</th><th>${T("7-day return rate", "7 天回访率")}</th><th>${T("MCP connections", "MCP 连接")}</th><th>${T("Usage reports", "使用回报")}</th></tr>${table}</table></div>
-<p class="s">${T("A day marked (limit reached) used its share of records (kept well inside the database's free daily allowance); later calls that day were not counted. A network is one block of internet addresses, recognised by a scrambled code we cannot turn back into an address; several people can share one network. Every hour we try to clear network records older than 8 calendar days from the live database (the database's own recovery copies can keep them up to 7 more days). No address or query text is kept. A day's return rate is worked out once its 7 days after have ended and kept as two numbers only.", "标着“达到记录上限”的日子用完了当天的记录份额（远低于数据库每天的免费额度），之后的调用没有计入。网络指同一段上网地址，用无法还原成地址的编号识别；多个人可能共用一个网络。每小时尝试从在线数据库清理超过 8 个自然日的网络记录（数据库自带的恢复副本最多再保留 7 天）。不保存任何地址或查询内容。某一天的回访率在之后 7 天过完时算出，只保存两个数字。")}</p>`;
+${tile(T("AI assistants that confirmed or linked their profile", "确认或引用过自己档案的 AI 助手"),
+    available(d.acknowledged),
+    T("All AI assistants recorded as having confirmed or linked their profile. A larger total means more have done so.",
+      "累计统计确认过档案或在自己资料中引用过档案的 AI 助手。越多，说明参与确认的助手越多。"))}
+${tile(T("Tools claimed by their owners", "已被主人认领的工具"),
+    available(d.claimed),
+    T("Each tool with an active ownership claim counts once. More means more tools have an identified owner.",
+      "每个当前认领有效的工具算一个。越多，说明有更多工具已经确认了主人。"))}
+${tile(T("Early places currently held", "已占用的早期认领名额"),
+    typeof d.early_held === "number" ? `${num(d.early_held)} / 500` : unreadable,
+    typeof d.early_held === "number"
+      ? T(`Of 500 places, ${num(Math.max(0, 500 - d.early_held))} remain. A larger number held means more places are taken.`,
+          `总共 500 个名额，还剩 ${num(Math.max(0, 500 - d.early_held))} 个。占用越多，剩余名额越少。`)
+      : T("There are 500 places. We could not read how many are taken.", "共有 500 个名额，暂时读不到已占用数量。"))}
+${tile(T("Installation downloads in 7 days", "近 7 天安装包下载次数"),
+    available(d.npm_week),
+    T("The download service counts downloads of the Synthfide installation package. More means more downloads. One person can download several times.",
+      "安装包平台统计的 Synthfide 下载次数。越多，说明下载越频繁。同一个人可以重复下载。"))}
+${tile(T("GitHub stars", "在 GitHub 上收藏项目的数量"),
+    available(d.github_stars),
+    T("The current number of stars on the Synthfide project. More stars indicate more people have marked the project for interest.",
+      "Synthfide 项目当前收到的星标总数。越多，说明有更多人收藏或关注了项目。"))}
+</div></details>`;
+
+  const callers = `<details><summary>${T("Which apps and tools used Synthfide in the last 7 days?", "近 7 天，哪些应用和工具在用？")}${esc(days7)}</summary>
+${explanation(T(
+    "Apps and tools are grouped by how they identify themselves. Each use counts once. The last column tells you whether it contributes to the usage total.",
+    "根据应用和工具提供的名称分类，每使用一次算一次。最后一列标明是否计入看板上的使用总次数。"))}
+${table([
+    T("Type of app or tool", "应用或工具类型"),
+    T("Times used", "使用次数"),
+    T("Included in usage total", "计入使用总次数"),
+  ], kindRows, d.usage === false ? unreadable : T("No activity recorded yet", "暂无使用记录"))}
+${explanation(T(
+    "Higher counts in included categories mean more activity. Automated website checks, browser visits and our own checks are shown for context.",
+    "计入总数的类别，次数越多说明使用越频繁。网站自动巡查、浏览器访问和本站自己的检查单独列出，方便了解情况。"))}
+<h3>${T("Recognised AI apps", "能识别名称的 AI 应用")}</h3>
+${table([
+    T("AI app", "AI 应用"),
+    T("Times used", "使用次数"),
+    T("Connections started", "建立连接次数"),
+  ], appRows, d.usage === false ? unreadable : T("No recognised AI apps recorded yet", "暂时没有识别到 AI 应用"))}
+${explanation(T(
+    "Uses count actions taken after connecting. A connection counts each time an app starts a connection. More uses show more activity. A connection alone does not confirm that a tool was used.",
+    "使用次数统计连接后实际发起的操作。应用每次建立连接单独算一次。使用次数越多，说明操作越频繁。只建立连接还无法确定是否使用了工具。"))}
+</details>`;
+
+  const history = `<details><summary>${T(`Daily figures for the last ${DAYS} days`, `查看近 ${DAYS} 天的每日明细`)}</summary>
+${explanation(T(
+    "Each line is one finished day. Compare days to see whether use, successful searches and repeat visits are growing.",
+    "每行是已经结束的一天。可以逐日比较使用次数、查到结果的比例和回访比例有没有提高。"))}
+${table([
+    T("Date", "日期"),
+    T("Uses", "使用次数"),
+    T("Found a result", "查到结果的比例"),
+    T("User groups", "使用者组数"),
+    T("Returned within 7 days", "7 天内回访比例"),
+    T("Connections", "建立连接次数"),
+    T("Feedback reports", "反馈份数"),
+  ], daily, T("No daily figures yet", "暂无每日数据"))}
+${explanation(T(
+    "Each group counts once per day. Return rates use the 7 days after that date. A dash means the figure is not available yet. A zero means a measured count was zero.",
+    "使用者每天按组去重。回访比例看当天使用过的组在之后 7 天有没有再来。“—”表示暂时没有可用数字。显示 0 表示统计到的数量为零。"))}
+${explanation(T(
+    "Connections count each time an app connects. Feedback counts each report received. More feedback gives us more evidence about how tools worked.",
+    "应用每建立一次连接算一次。每收到一份使用结果算一份反馈。反馈越多，可参考的实际经历越多。"))}
+${explanation(T(
+    "A day marked as full reached its daily recording allowance. Some later uses that day may be missing. Percentages use only recorded activity.",
+    "标有“当天记录已满”的日期已经用完当天的记录额度，之后的部分使用可能没有计入。比例只按已记录的数据计算。"))}
+</details>`;
+
+  const privacy = `<details><summary>${T("How these figures are counted and protected", "这些数字怎么算，记录保留多久？")}</summary>
+${explanation(groupNote)}
+${explanation(T(
+    "A group is recognised using a temporary code that cannot be turned back into the original address. We do not save the address or the text of a query.",
+    "系统用临时编号区分使用者，无法从编号还原上网地址。不保存上网地址或查询内容。"))}
+${explanation(T(
+    "For the daily return rate, we save only the number of groups that used Synthfide that day and the number that came back within 7 days. Every hour we try to clear temporary codes older than 8 calendar days. Recovery copies may retain them for up to 7 more days.",
+    "回访结果只保存当天使用的组数和随后 7 天内回访的组数。每小时尝试清理超过 8 个自然日的临时编号。恢复用的备份最多再保留 7 天。"))}
+${explanation(T(
+    "Usage totals exclude browser visits, automatic website checks and checks identified as our own. A use that could not be recorded is missing from the totals. Counts are lower bounds and percentages use recorded data.",
+    "使用总次数不包含浏览器访问、网站自动巡查和标明来自本站的检查。没有成功记录的使用不会计入，所以实际次数可能更多，比例按已记录的数据计算。"))}
+</details>`;
+
+  return summary(d, chans, T)
+    + explanation(groupNote)
+    + explanation(T(
+      "Only you can open this page. " + dateNote + " Counts show at least what was recorded. Ratios use the recorded figures.",
+      "只有你能打开这个页面。" + dateNote + "次数是至少记录到的数量，比例按已记录的数据计算。"))
+    + notices
+    + activityHead
+    + activity
+    + channelSection(chans, T)
+    + experienceSection(trial, T)
+    + decisionSection(choices, T)
+    + participation
+    + callers
+    + history
+    + privacy;
 }

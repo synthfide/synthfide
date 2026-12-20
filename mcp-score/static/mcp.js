@@ -27,7 +27,39 @@
     if(kept==="badge"||kept==="share"||kept==="unknown"||kept==="direct")return kept; // the first page of the visit decides
     var v=q==null?"direct":ok.indexOf(q)>=0?q:"unknown";try{sessionStorage.setItem("sf-from",v)}catch(e){}return v})();
   window.SF_via=function(t){return String(t).replace(/(https:\/\/mcp\.synthfide\.com\/mcp\?via=)direct(?=&m=(?:package|prompt)\b)/g,"$1"+FROM)};
-  function copy(text,btn){text=window.SF_via(text);var done=function(){var s=btn.dataset.copyLabel||(btn.dataset.copyLabel=btn.innerHTML);btn.textContent=lang()==="zh-CN"?"已复制":"Copied";setTimeout(function(){btn.innerHTML=s},1500)};var fallback=function(){var t=document.createElement("textarea");t.value=text;document.body.appendChild(t);t.select();var ok=false;try{ok=document.execCommand("copy")}catch(e){}t.remove();if(ok)done()};if(navigator.clipboard){navigator.clipboard.writeText(text).then(done,fallback)}else fallback()}
+  var copies=new WeakMap();
+  function copy(text,btn){
+    text=window.SF_via(text);
+    var prev=copies.get(btn),job={};
+    if(prev&&prev.manual)prev.manual.remove();
+    if(prev&&prev.timer){clearTimeout(prev.timer);btn.innerHTML=btn.dataset.copyLabel}
+    copies.set(btn,job);
+    function done(){
+      if(copies.get(btn)!==job)return;
+      var s=btn.dataset.copyLabel||(btn.dataset.copyLabel=btn.innerHTML);
+      btn.textContent=lang()==="zh-CN"?"已复制":"Copied";
+      job.timer=setTimeout(function(){btn.innerHTML=s;copies.delete(btn)},1500)
+    }
+    function fallback(){
+      if(copies.get(btn)!==job||btn.isConnected===false)return;
+      var t=document.createElement("textarea"),ok=false;
+      t.value=text;t.readOnly=true;
+      document.body.appendChild(t);
+      try{t.select();ok=document.execCommand("copy")}catch(e){}
+      t.remove();
+      if(ok)return done();
+      var label=document.createElement("label");
+      label.textContent=lang()==="zh-CN"?"请手动复制这段文字":"Copy this text manually";
+      label.appendChild(t);
+      (btn.closest(".bar")||btn).after(label);
+      job.manual=label;
+      t.focus();t.select()
+    }
+    try{
+      if(navigator.clipboard)return navigator.clipboard.writeText(text).then(done,fallback)
+    }catch(e){}
+    fallback()
+  }
   document.querySelectorAll("[data-copy]").forEach(function(b){b.addEventListener("click",function(){copy(document.getElementById(b.getAttribute("data-copy")).textContent,b)})});
   document.querySelectorAll("[data-copy-lang]").forEach(function(b){b.addEventListener("click",function(){var id=b.getAttribute("data-copy-lang")+"-"+lang(),steps=document.getElementById(id+"-steps");
     copy(document.getElementById(id).textContent+(steps?"\n\n"+steps.textContent:""),b)})});
@@ -98,8 +130,12 @@
   var band=!r.listed_in&&document.querySelector(".srv .hrest");
   var claim='<div class="card'+(band?' claimband':'')+'" id="claim"'+(band&&r.claim?' hidden':'')+'><h3 id="claimh">'+(r.claim?T("Claimed","已认领"):T("Is this your server? Claim it","这是你的服务器？认领它"))+'</h3><div id="claimbox"></div>'+
     (band?'':'<p class="muted fine">'+T("Claiming does not affect the score, ranking or search order. A claim looks wrong? <a href=\""+esc(report)+"\" rel=\"noopener\">Open an issue</a>.","认领不影响评分、排名或搜索排序。认领有误？<a href=\""+esc(report)+"\" rel=\"noopener\">提交 issue</a>。")+'</p>')+'</div>';
-  var url=R.site+"/mcp/s/"+r.name+"/",tw="https://x.com/intent/post?url="+encodeURIComponent(url),li="https://www.linkedin.com/sharing/share-offsite/?url="+encodeURIComponent(url);
-  var share=r.score==null?"":'<div class="card share"><h3>'+T("Share this score","分享这个分数")+'</h3>'+(r.card?'<p>'+T("The preview is the score card with the tier medal.","分享时的预览图是带等级奖章的分数卡片。")+'</p><img class="scard" lang="en" src="'+esc(r.card.en)+'" alt="Score card" width="1200" height="630" loading="lazy"><img class="scard" lang="zh-CN" src="'+esc(r.card.zh)+'" alt="分数卡片" width="1200" height="630" loading="lazy">':'')+'<div class="row3"><button type="button" class="sharebtn" data-share-copy>'+T("Copy link","复制链接")+'</button><a class="sharebtn" href="'+esc(tw)+'" rel="noopener" target="_blank">X</a><a class="sharebtn" href="'+esc(li)+'" rel="noopener" target="_blank">LinkedIn</a></div></div>';
+  var path=r.name.split("/").map(encodeURIComponent).join("/"),page=R.site+"/mcp/s/"+path+"/";
+  var url=page+"?from=share",tw="https://x.com/intent/post?url="+encodeURIComponent(url),li="https://www.linkedin.com/sharing/share-offsite/?url="+encodeURIComponent(url);
+  var share=r.score==null?"":'<div class="card share"><h3>'+T("Share this score","分享这个分数")+'</h3>'+
+    '<div class="actions"><button type="button" class="sharebtn" data-share-text>'+T("Copy share text","复制分享文字")+'</button>'+
+    '<button type="button" class="sharebtn" data-share-badge>'+T("Copy README badge","复制 README 徽章")+'</button></div>'+
+    '<div class="row3"><button type="button" class="sharebtn" data-share-copy>'+T("Copy link","复制链接")+'</button><a class="sharebtn" href="'+esc(tw)+'" rel="noopener" target="_blank">X</a><a class="sharebtn" href="'+esc(li)+'" rel="noopener" target="_blank">LinkedIn</a></div></div>';
   // an owner who has claimed comes back for what to improve; a visitor sees the claim entry first
   document.querySelectorAll(".srv .toclaim").forEach(function(a){a.remove()});
   if(band){var old=document.getElementById("claim");if(old)old.remove();band.insertAdjacentHTML("beforeend",claim);document.getElementById("side").innerHTML=tips+fixes+share}
@@ -109,7 +145,40 @@
     a.href=URL.createObjectURL(new Blob([f.content],{type:"text/plain;charset=utf-8"}));a.download=String(f.path).split("/").pop();document.body.appendChild(a);a.click();
     setTimeout(function(){URL.revokeObjectURL(a.href);a.remove()},1000)})});
   var fp=document.querySelector("[data-fx-prompt]");if(fp)fp.addEventListener("click",function(){copy(document.getElementById("fx-"+document.documentElement.getAttribute("data-lang")).textContent,fp)});
-  var sc=document.querySelector("[data-share-copy]");if(sc)sc.addEventListener("click",function(){copy(url,sc)});
+  var panel=document.querySelector("#side .share");
+  if(panel){
+    function onCopy(selector,value){
+      var button=panel.querySelector(selector);
+      button.addEventListener("click",function(){
+        copy(value(document.documentElement.getAttribute("data-lang")==="zh-CN"),button)
+      })
+    }
+    onCopy("[data-share-copy]",function(){return url});
+    onCopy("[data-share-text]",function(zh){
+      var score=r.score+"/100";
+      return r.name+(zh?" 在 Synthfide 的 MCP 透明度评分为 "+score+"。":" scored "+score+" for MCP transparency on Synthfide.")+"\n"+url
+    });
+    onCopy("[data-share-badge]",function(zh){
+      var alt=zh?"Synthfide MCP 透明度分":"Synthfide MCP Transparency Score";
+      var image=R.site+"/mcp/badge/"+(zh?"zh/":"")+path+".svg";
+      return "[!["+alt+"]("+image+")]("+page+"?from=badge)"
+    });
+    // A card may be scheduled before its image is available.
+    ["en","zh"].forEach(function(key){
+      var src=r.card&&r.card[key];if(!src)return;
+      var img=document.createElement("img"),zh=key==="zh";
+      img.className="scard";img.lang=zh?"zh-CN":"en";img.alt=zh?"分数卡片":"Score card";
+      img.width=1200;img.height=630;img.loading="lazy";
+      img.onerror=function(){img.remove()};
+      img.onload=function(){
+        var a=document.createElement("a");
+        a.className="sharebtn";a.lang=img.lang;a.href=img.src;a.download="synthfide-"+key+".jpg";
+        a.textContent=zh?"下载卡片图":"Download score card";
+        img.after(a)
+      };
+      img.src=src;panel.appendChild(img)
+    })
+  }
   if(r.listed_in){var cb=document.getElementById("claimbox");if(cb)cb.innerHTML='<p>'+T("Claiming opens once this server is published to the official MCP Registry. It then shows here right away.","这个服务器发布到官方 MCP Registry 后即可认领，认领当场生效。")+'</p>'}
   else if(window.SF_claim)window.SF_claim(document.getElementById("claimbox"),r);
 }

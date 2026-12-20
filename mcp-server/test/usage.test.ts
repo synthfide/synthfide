@@ -283,7 +283,7 @@ describe("private page", () => {
   }
   const get = async (e: any, path: string, headers: Record<string, string> = {}) => (await import("../src/worker.js")).handle(new Request(O + path, { headers }), e);
   const post = async (e: any, path: string, headers: Record<string, string> = {}) => (await import("../src/worker.js")).handle(new Request(O + path, { method: "POST", headers }), e);
-  const NUMBERS = /只有你能打开|Only you can open|至少|at least|经验试验|Experience trial/;
+  const NUMBERS = /只有你能打开|Only you can open|至少|at least|收集到了多少有用的使用经验|How much useful feedback|class="lead"/;
 
   it("only the owner's GitHub account signs in; anyone else sees a sign-in button and no numbers", async () => {
     vi.stubGlobal("fetch", noFetch);
@@ -300,10 +300,12 @@ describe("private page", () => {
     expect(me.sess).toMatch(/^sf_stats=[^;]+; Path=\/stats; Max-Age=604800; HttpOnly; Secure; SameSite=Lax$/);
     const mine = await (await get(e, "/stats", { cookie: me.cookie })).text();
     expect(mine).toContain("只有你能打开这个页面");
-    expect(mine).toContain("经验试验");
+    expect(mine).toContain("收集到了多少有用的使用经验");
     expect(mine).toContain("查后放弃或换用的比例");
-    expect(mine).toContain("整体 · 未达标");
-    expect(mine).toContain("生成只读令牌");
+    expect(mine).toContain("整体未达标");
+    expect(mine).toContain("生成只读口令");
+    expect(mine).toContain('<p class="lead">');
+    expect(mine).toContain("每周有多少组在查，使用者从哪里来");
     expect((await signIn(e, OWNER, "?lang=en")).cb.headers.get("location")).toBe("/stats?lang=en");
     // anyone else: refused, no session
     const other = await signIn(e, 999);
@@ -362,7 +364,7 @@ describe("private page", () => {
     expect(j.read_only).toBe(true);
     expect(JSON.stringify(j)).not.toMatch(/experience|reproduced|instead_of|used_with|decision|abandoned|switched/);
     expect(Array.isArray(j.days)).toBe(true);
-    expect(await (await get(e, "/stats", { cookie })).text()).toMatch(/最近一次读取 \d{4}-\d\d-\d\d \d\d:\d\d UTC/);
+    expect(await (await get(e, "/stats", { cookie })).text()).toMatch(/最近一次读取 \d{4}-\d\d-\d\d \d\d:\d\d（世界标准时间）/);
     // the token reads, and only reads: no page, no forms, no other method
     expect(await (await get(e, "/stats", bearer)).text()).not.toMatch(NUMBERS);
     for (const p of ["/stats/token", "/stats/token/revoke", "/stats/signout", "/stats/data"]) expect((await post(e, p, { ...bearer, origin: O })).status).toBe(404);
@@ -377,7 +379,7 @@ describe("private page", () => {
     const rv = await post(e, "/stats/token/revoke", own);
     expect(rv.status).toBe(303);
     expect((await get(e, "/stats/data", { authorization: `Bearer ${t2}` })).status).toBe(404);
-    expect(await (await get(e, "/stats", { cookie })).text()).toContain("生成只读令牌");
+    expect(await (await get(e, "/stats", { cookie })).text()).toContain("生成只读口令");
     // a token reads only while the owner who made it is the configured owner
     const t3 = /sfro_[A-Za-z0-9_-]{43}/.exec(await (await post(e, "/stats/token", own)).text())![0], b3 = { authorization: `Bearer ${t3}` };
     expect((await get(e, "/stats/data", b3)).status).toBe(200);
@@ -386,9 +388,9 @@ describe("private page", () => {
     e.OUTCOMES.down = true;
     const blind = await (await get(e, "/stats", { cookie })).text();
     e.OUTCOMES.down = false;
-    expect(blind).toContain("暂时读不到是否有令牌在用");
+    expect(blind).toContain("暂时读不到是否有口令在用");
     expect(blind).toContain('action="/stats/token/revoke"');
-    expect(blind).not.toContain("生成只读令牌");
+    expect(blind).not.toContain("生成只读口令");
     // signing out clears the session cookie
     const out = await post(e, "/stats/signout", own);
     expect(setCookies(out)[0]).toMatch(/^sf_stats=; Path=\/stats; Max-Age=0/);
@@ -469,8 +471,9 @@ describe("private page", () => {
     expect(await decisions(db, today)).toEqual({ installed: 1, abandoned: 1, switched: 1, checking: 1, sources: 3, abandoned_or_switched: 1 });
     const zh = await page(true);
     expect(zh).toContain('33%</div><div class="l">查后放弃或换用的比例');
-    expect(zh).toContain("1 / 3 个网络");
-    expect(await page(false)).toContain("1 / 3 networks");
+    expect(zh).toContain("在反馈了决定的 3 组中，有 1 组放弃或换用了别的工具");
+    expect(zh).toContain("两种都做过也只算一次");
+    expect(await page(false)).toContain("1 of 3 groups that reported a decision stopped or switched");
     db.down = true;
     expect(await page(true)).toContain("暂时读不到决定数量");
   });
@@ -493,15 +496,31 @@ describe("private page", () => {
     for (let n = 0; n < 23; n++) add(String(n % 9));
     const before = await experience(db, today);
     expect(before).toEqual({ sources: 9, reports: 29, with_experience: 6, reproduced: 2, reached: false });
-    expect(render(data, true, before).match(/未达标/g)).toHaveLength(4);
+    const below = render(data, true, before);
+    expect(below.match(/未达标/g)).toHaveLength(4);
+    expect(below).toContain("目标 10 组，还差 1 组");
+    expect(below).toContain("目标 30 份，还差 1 份");
+    expect(below).toContain("目标 3 条，还差 1 条");
+    const belowEn = render(data, false, before);
+    expect(belowEn).toContain("Target 10. 1 more needed.");
+    expect(belowEn).toContain("Target 30. 1 more needed.");
+    expect(belowEn).toContain("Target 3. 1 more needed.");
     add("9", "com.demo/c");
     const after = await experience(db, today);
     expect(after).toEqual({ sources: 10, reports: 30, with_experience: 7, reproduced: 3, reached: true });
     const zh = render(data, true, after);
-    for (const [n, label] of [[10, "外部可区分来源数"], [30, "有效回报数"], [7, "带经验字段的回报数"], [3, "被其他来源复现的经验条数"]])
+    for (const [n, label] of [[10, "提供反馈的使用者组数"], [30, "收到的有效反馈"], [7, "提到替代或搭配工具的反馈"], [3, "多组使用者都换成功的方案"]])
       expect(zh).toContain(`<div class="v">${n}</div><div class="l">${label}</div>`);
     expect(zh.match(/已达标/g)).toHaveLength(4);
-    expect(render(data, false, after)).toContain("Overall · Target met");
+    expect(render(data, false, after)).toContain("All three targets met.");
+    expect(zh).not.toContain("还差");
+    const above = render(data, true, { sources: 15, reports: 50, with_experience: 20, reproduced: 6, reached: true });
+    expect(above.match(/已达标/g)).toHaveLength(4);
+    expect(above).not.toContain("还差");
+    const empty = render(data, true, { sources: 0, reports: 0, with_experience: 0, reproduced: 0, reached: false });
+    expect(empty).toContain("目标 10 组，还差 10 组");
+    expect(empty).toContain("目标 30 份，还差 30 份");
+    expect(empty).toContain("目标 3 条，还差 3 条");
     for (const change of ["experience_source = '1'", "experience_source = NULL", "outcome = 'partly'"]) {
       db.raw.exec(`SAVEPOINT less; UPDATE outcomes SET ${change} WHERE ticket_id = '${i}'`);
       expect((await experience(db, today))?.reached).toBe(false);
@@ -509,7 +528,8 @@ describe("private page", () => {
     }
     db.down = true;
     const unavailable = render(data, true, await experience(db, today));
-    expect(unavailable).toContain("试验数字暂时读不到");
+    expect(unavailable).toContain("使用经验数据暂时读不到");
+    expect(unavailable).not.toContain("还差");
     expect(unavailable).not.toContain("未达标");
   });
   it("reads the numbers from the database, by calendar day", async () => {
@@ -530,9 +550,10 @@ describe("private page", () => {
     expect(b).toMatchObject({ npm_week: 42, github_stars: 7, claimed: 0, early_held: 0, reports: true, nets: true, usage: true });
     const t = render(b, true);
     expect(t).toContain("截至 2026-12-18");
-    expect(t).toContain("2026-12-10 的网络里，之后 7 天又用过的比例");
-    expect(t).toMatch(/<div class="v">29%<\/div><div class="l">7 天网络回访率/);
-    expect(t).toMatch(/<div class="v">至少 2<\/div><div class="l">昨天智能体和工具的调用/);
+    expect(t).toContain("2026-12-10 使用过的组中，之后 7 天又来使用的比例");
+    expect(t).toMatch(/<div class="v">29%<\/div><div class="l">7 天内回来使用的比例/);
+    expect(t).toMatch(/<div class="v">至少 2<\/div><div class="l">昨天使用了多少次/);
+    expect(t).toContain("近 7 天各类工具合计至少使用了 2 次");
   });
   it("shows how agents pass Synthfide on: agent checks, submitted cards, notes given out and confirmed agents", async () => {
     const db = sqlite(), at = Date.parse("2026-12-18T05:00:00Z");
@@ -542,9 +563,10 @@ describe("private page", () => {
     expect(b.days[0]).toMatchObject({ agent_checks: 2, submits: 1, nudges: 2 });
     expect(b.acknowledged).toBe(3);
     const t = render(b, false);
-    expect(t).toMatch(/<div class="v">at least 2<\/div><div class="l">Notes claimed for other agents, 7 days/);
-    expect(t).toContain("New agent cards in the queue: 1");
-    expect(t).toMatch(/<div class="v">3<\/div><div class="l">Agents that have ever confirmed or linked their profile/);
+    expect(t).toMatch(/<div class="v">at least 2<\/div><div class="l">Instructions collected for other AI assistants in 7 days/);
+    expect(t).toMatch(/<div class="v">at least 1<\/div><div class="l">New AI profiles submitted in 7 days/);
+    expect(t).toMatch(/<div class="v">3<\/div><div class="l">AI assistants that confirmed or linked their profile/);
+    expect(t).toMatch(/<div class="v">at least 2<\/div><div class="l">AI assistant checks in 7 days/);
   });
   it("each part is read on its own: one that fails says so and leaves the others", async () => {
     const db = sqlite();
@@ -560,7 +582,8 @@ describe("private page", () => {
     expect(t).toContain("20%");
     const c = await board(failing(/usage_days/), Date.parse("2026-12-19T06:00:00Z"), noFetch);
     expect([c.usage, c.nets]).toEqual([true, false]);
-    expect(render(c, true)).toContain("网络数暂时读不到");
+    expect(render(c, true)).toContain("使用者组数和回访比例暂时读不到");
+    expect(render(c, false)).toContain("User group counts and return rates could not be read");
   });
   it("warns an hour after midnight when old network records were not cleared", async () => {
     const db = sqlite();
@@ -582,16 +605,166 @@ describe("private page", () => {
     for (let i = 1; i <= 30; i++) { const day = new Date(Date.parse("2026-12-19") - i * 86400_000).toISOString().slice(0, 10); all.push(days.find((d) => d.day === day) ?? { day, missing: true }); }
     return { today: "2026-12-19", days: all, usage: true, nets: true, first: "2026-12-01", ...extra };
   };
+  it("summarises finished weeks and the last seven finished days in both languages", () => {
+    const days = Array.from({ length: 8 }, (_, i) => ({
+      day: `2026-12-${18 - i}`,
+      uses: i === 7 ? 999 : i + 1,
+      networks: 40,
+    }));
+    const b = page(days);
+    const week = (date: string, n: number, live = false) => ({
+      week: date, live, full: false, paused: false,
+      rows: [
+        { via: "*", m: "*", networks: n },
+        { via: "badge", m: "prompt", networks: n },
+        { via: "share", m: "package", networks: n },
+      ],
+    });
+    const c = {
+      since: "2026-11-01",
+      weeks: [
+        week("2026-12-14", 99, true),
+        week("2026-12-07", 12),
+        week("2026-11-30", 8),
+      ],
+    };
+    const zh = render(b, true, undefined, undefined, c);
+    const en = render(b, false, undefined, undefined, c);
+    const lead = (s: string) => s.match(/<p class="lead">([^<]+)<\/p>/)?.[1] ?? "";
+    expect(zh).toMatch(/^<p class="lead">/);
+    expect(lead(zh)).toContain("上周记录到 12 组使用者");
+    expect(lead(zh)).toContain("比前一周多 4 组");
+    expect(lead(zh)).toContain("近 7 天各类工具合计至少使用了 28 次");
+    expect(lead(zh)).not.toMatch(/99|999|280|36 组/);
+    expect(lead(en)).toContain("Last week we recorded 12 user groups");
+    expect(lead(en)).toContain("4 more than the week before");
+    expect(lead(en)).toContain("at least 28 uses");
+    expect(zh).toContain("同一个家庭或公司共用上网连接时，可能只算一组");
+    expect(zh.indexOf("每周有多少组在查")).toBeLessThan(zh.indexOf("收集到了多少有用的使用经验"));
+    expect(zh.indexOf("每周有多少组在查")).toBeLessThan(zh.indexOf("查看近 30 天的每日明细"));
+    expect(zh).toContain("<details>");
+    expect(en).not.toMatch(/[\u4e00-\u9fff]/);
+  });
+
+  it("summarises declines, unchanged counts and growth from zero without dividing by zero", () => {
+    const b = page([{ day: "2026-12-18", uses: 2 }]);
+    const week = (date: string, n: number) => ({
+      week: date, live: false, full: false, paused: false,
+      rows: [{ via: "*", m: "*", networks: n }],
+    });
+    const show = (a: number, p: number, zh = true) => render(b, zh, undefined, undefined, {
+      since: "2026-11-01",
+      weeks: [week("2026-12-07", a), week("2026-11-30", p)],
+    });
+    expect(show(3, 7)).toContain("比前一周少 4 组");
+    expect(show(3, 7, false)).toContain("4 fewer than the week before");
+    expect(show(5, 5)).toContain("和前一周持平");
+    expect(show(5, 5, false)).toContain("That matches the week before (0% change).");
+    for (const [n, zh, en] of [
+      [999, "下降不足 1%", "down less than 1%"],
+      [1000, "0%", "0%"],
+      [1001, "增长不足 1%", "up less than 1%"],
+      [995, "下降不足 1%", "down less than 1%"],
+      [1005, "增长不足 1%", "up less than 1%"],
+      [990, "-1%", "-1%"],
+      [1010, "+1%", "+1%"],
+      [1015, "+2%", "+2%"],
+    ] as const) {
+      for (const chinese of [true, false]) {
+        const html = show(n, 1000, chinese);
+        const rate = chinese ? zh : en;
+        expect(html.split("</p>")[0]).toContain(chinese ? `（${rate}）` : `(${rate}`);
+        expect(html).toContain(`<td>${rate}</td>`);
+      }
+    }
+    expect(show(0, 0)).toContain("和前一周持平");
+    expect(show(0, 0)).toContain("<td>0%</td>");
+    expect(show(4, 0)).toContain("比前一周多 4 组");
+    expect(show(4, 0)).toContain("从零开始增长");
+    expect(show(4, 0, false)).toContain("Up from zero");
+    expect(show(0, 4)).toContain("比前一周少 4 组");
+    expect(show(0, 4)).toContain("-100%");
+    expect(show(4, 0)).not.toMatch(/Infinity|NaN/);
+  });
+
+  it("does not invent a trend when weekly records are missing, paused or full", () => {
+    const b = page([{ day: "2026-12-18", uses: 9 }]);
+    const w = (date: string, n: number) => ({
+      week: date, live: false, full: false, paused: false,
+      rows: [{ via: "*", m: "*", networks: n }],
+    });
+    const last = w("2026-12-07", 12), prev = w("2026-11-30", 4);
+    const lead = (s: string) => s.match(/<p class="lead">([^<]+)<\/p>/)?.[1] ?? "";
+    for (const weeks of [
+      [{ ...last, full: true }, prev],
+      [{ ...last, paused: true }, prev],
+      [last, { ...prev, full: true }],
+      [last, { ...prev, paused: true }],
+      [last, { ...prev, rows: null }],
+      [last],
+    ]) {
+      const t = lead(render(b, true, undefined, undefined, { since: "2026-11-01", weeks }));
+      expect(t).toContain("暂时不能比较");
+      expect(t).not.toMatch(/比前一周多|比前一周少|持平/);
+      expect(t).toContain("至少使用了 9 次");
+    }
+    const missing = lead(render(b, true, undefined, undefined, {
+      since: "2026-11-01", weeks: [{ ...last, rows: null }, prev],
+    }));
+    expect(missing).toContain("没有统计到");
+    expect(missing).not.toContain("上周记录到 0 组");
+    expect(lead(render(b, true))).toContain("暂时读不到");
+    expect(lead(render(b, false))).toContain("We could not read last week");
+    expect(lead(render(b, true, undefined, undefined, { since: null, weeks: [] }))).toContain("还没开始统计");
+  });
+
+  it("distinguishes partial coverage, zero activity and an unreadable source in the summary", () => {
+    const lead = (s: string) => s.match(/<p class="lead">([^<]+)<\/p>/)?.[1] ?? "";
+    const partial = lead(render(page([{ day: "2026-12-18", uses: 5, full: true }]), true));
+    expect(partial).toContain("至少使用了 5 次");
+    expect(partial).toContain("仅 1 天有数据");
+    expect(partial).toContain("记录已满");
+    const zero = lead(render(page([{ day: "2026-12-18", uses: 0 }]), true));
+    expect(zero).toContain("至少使用了 0 次");
+    const empty = lead(render(page([], { usage: true, first: null }), true));
+    expect(empty).toContain("近 7 天暂无使用次数记录");
+    expect(empty).not.toContain("至少使用了 0 次");
+    const unavailable = lead(render(page([], { usage: false }), true));
+    expect(unavailable).toContain("使用次数暂时读不到");
+    expect(unavailable).not.toContain("使用了 0 次");
+  });
+
   it("shows the numbers in Chinese or English: counts as lower bounds, shares from what was recorded", () => {
     const b = page([{ day: "2026-12-18", uses: 120, by_kind: { agent: 70, script: 50, bot: 900, other: 3 }, agents: { claude: 60, cursor: 10 }, connects: 12, found: 90, looked: 100, networks: 17, reports: 2 }],
       { npm_week: 42, claimed: 3, early_held: 3, reports: true });
     const t = render(b, true);
-    for (const s of ["昨天智能体和工具的调用", "至少 120", "90%", "至少 17", "爬虫和目录网站的自动检查", "无法判断", "Claude", "42", "3 / 500", "按已记录的数据计算", "尝试从在线数据库清理超过 8 个自然日"]) expect(t).toContain(s);
-    for (const word of ["IPv4", "IPv6", "哈希", "/24"]) expect(t).not.toContain(word);
+    for (const s of ["昨天使用了多少次", "至少 120", "90%", "至少 17", "网站自动巡查和收录程序", "无法判断", "Claude", "42", "3 / 500", "还剩 497 个", "按已记录的数据计算", "每小时尝试清理超过 8 个自然日"]) expect(t).toContain(s);
+    for (const word of ["IPv4", "IPv6", "哈希", "/24", "check_mcp", "check_agent", "UTC", "MCP", "npm", "网络数", "调用方", "客户端"]) expect(t).not.toContain(word);
     expect(t).not.toContain("至少 90%");
     const en = render(b, false);
-    for (const s of ["Uses by agents and tools, yesterday", "at least 120", "Cannot tell", "try to clear network records older than 8 calendar days"]) expect(en).toContain(s);
+    for (const s of ["Uses yesterday", "at least 120", "Cannot tell", "try to clear temporary codes older than 8 calendar days", "497 remain"]) expect(en).toContain(s);
+    expect(t).toContain("回访结果只保存当天使用的组数和随后 7 天内回访的组数");
+    expect(t).toContain("超过 8 个自然日的临时编号");
+    expect(en).toContain("For the daily return rate, we save only the number of groups");
+    expect(en).toContain("and the number that came back within 7 days");
+    for (const s of [t, en]) {
+      const visible = s.replace(/<[^>]*>/g, " ");
+      expect(visible).not.toMatch(/\b(?:check_mcp|check_agent|networks?|hash(?:es)?|UTC|kid|via|ticket|ROWS|MCP|npm)\b/i);
+      expect(visible).not.toMatch(/NaN|Infinity|undefined/);
+    }
     expect(en).not.toContain("昨天");
+  });
+  it("describes decisions and returns as shares of groups with and without return data", () => {
+    const choices = { installed: 1, abandoned: 1, switched: 0, checking: 0, sources: 2, abandoned_or_switched: 1 };
+    for (const ready of [true, false]) {
+      const b = page(ready ? [{ day: "2026-12-11", networks: 10, returning: 3 }] : []);
+      const en = render(b, false, undefined, choices);
+      const zh = render(b, true, undefined, choices);
+      expect(en).toContain("a larger share of these groups stopped or switched");
+      expect(en).toContain(ready ? "a larger share of those groups returned" : "a larger share of that day’s groups returned");
+      expect(zh).toContain("反馈放弃或换用的组占比越大");
+      expect(zh).toContain(ready ? "回来使用的组占比越大" : "回来的使用者占比越大");
+    }
   });
   it("shows names from the data as text, never as markup", () => {
     const t = render(page([{ day: "2026-12-18", uses: 1, agents: { "<img src=x onerror=alert(1)>": 1 }, by_kind: { "<b>x</b>": 1 } }]), true);
@@ -600,24 +773,28 @@ describe("private page", () => {
   });
   it("yesterday without data says so, and never shows an older day as yesterday", () => {
     const t = render(page([{ day: "2026-12-17", uses: 120, networks: 10, found: 1, looked: 1 }]), true);
-    const tiles = t.slice(0, t.indexOf("近 7 天谁在调用"));
+    const tiles = t.slice(t.indexOf("有多少组在用，用完还会回来吗？"), t.indexOf("每周有多少组在查"));
     expect(tiles).toContain("暂无数据");
     expect(tiles).not.toContain("120");
     expect(t).toContain("（7 天中有 1 天有数据）");
+    expect(t).toContain("近 7 天各类工具合计至少使用了 120 次");
   });
   it("a share with nothing to divide by says no data; reports that could not be read are not 0", () => {
     const t = render(page([{ day: "2026-12-18", uses: 5, found: 0, looked: 0, networks: 0 }]), true);
-    const tiles = t.slice(0, t.indexOf("近 7 天谁在调用"));
-    expect(tiles).toMatch(/<div class="v">暂无数据<\/div><div class="l">查到了的比例/);
-    expect(tiles).toMatch(/<div class="v">暂无数据<\/div><div class="l">7 天网络回访率/);
-    expect(tiles).toMatch(/<div class="v">—<\/div><div class="l">近 7 天使用回报/);
-    expect(render(page([{ day: "2026-12-18", uses: 5 }], { reports: true }), true)).toMatch(/<div class="v">至少 0<\/div><div class="l">近 7 天使用回报/);
+    expect(t).toMatch(/<div class="v">暂无数据<\/div><div class="l">昨天查到结果的比例/);
+    expect(t).toMatch(/<div class="v">暂无数据<\/div><div class="l">7 天内回来使用的比例/);
+    expect(t).toMatch(/<div class="v">暂时读不到<\/div><div class="l">近 7 天收到的使用反馈/);
+    expect(render(page([{ day: "2026-12-18", uses: 5 }], { reports: true }), true)).toMatch(/<div class="v">至少 0<\/div><div class="l">近 7 天收到的使用反馈/);
+    expect(t).not.toMatch(/NaN|Infinity/);
   });
   it("a day that used up its records says so", () => {
-    expect(render(page([{ day: "2026-12-18", uses: 5, full: true }]), true)).toContain("至少 5（达到记录上限）");
+    expect(render(page([{ day: "2026-12-18", uses: 5, full: true }]), true)).toContain("至少 5（当天记录已满）");
   });
   it("says plainly when there is nothing yet", () => {
-    expect(render(page([], { usage: true, first: null }), true)).toContain("还没有数字");
+    const t = render(page([], { usage: true, first: null }), true);
+    expect(t).toContain("还没有使用记录");
+    expect(t).toContain("近 7 天暂无使用次数记录");
+    expect(t).not.toContain("近 7 天各类工具合计至少使用了 0 次");
   });
 });
 

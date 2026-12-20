@@ -67,11 +67,52 @@ class CurrentWording(unittest.TestCase):
              os.path.join("mcp-server", "README.md"), os.path.join("mcp-server", "README.zh-CN.md"), os.path.join("mcp-server", "src", "tools.ts"), os.path.join("mcp-score", "README.md"),
              os.path.join("mcp-score", "README.zh.md"), "index.html", os.path.join("zh", "index.html"))
 
-    def test_no_old_names_or_badge(self):
+    def test_no_old_names_or_badge_on_home_and_in_docs(self):
         for f in self.FILES:
             t = read(f)
             for w in ("First Projects", "首批项目", "README badge", "README 徽章", "verified in the daily scan", "每日扫描核验"):
                 self.assertNotIn(w, t, f)
+
+    def test_score_badges_keep_english_and_support_chinese(self):
+        import badge
+        from xml.etree import ElementTree as ET
+
+        for score in (None, 0, 87, 100):
+            r = {"score": score}
+            en = "MCP score pending" if score is None else f"MCP transparency {score}/100"
+            zh = "MCP 分数待定" if score is None else f"MCP 透明度分 {score}/100"
+            original = badge.svg("synthfide", en, badge.color(score))
+            self.assertEqual(badge.score_badge(r), original)
+            self.assertEqual(badge.score_badge(r, "en"), original)
+            for lang, value in (("en", en), ("zh", zh)):
+                svg = ET.fromstring(badge.score_badge(r, lang))
+                self.assertEqual(svg.get("aria-label"), "synthfide: " + value)
+                self.assertIn(value, list(svg.itertext()))
+                self.assertEqual(svg.get("role"), "img")
+        self.assertEqual(badge.text_width("透明度分"), 44.0)
+
+    def test_build_writes_both_badges_without_claim_or_card(self):
+        import badge
+        import build
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as out:
+            root = Path(out)
+            names = ("io.github.demo/tool", "io.github.demo/tool.zh", "io.github.demo/team/tool")
+            registry = root / "registry.json"
+            registry.write_text(json.dumps([
+                {"server": {"name": name, "version": "1.0.0"}} for name in names
+            ]), encoding="utf-8")
+            build.main(str(registry), str(root / "missing.json"), out, False)
+            for name in names:
+                r = json.loads((root / "mcp/api" / (name + ".json")).read_text(encoding="utf-8"))
+                self.assertFalse(r.get("claim"))
+                self.assertFalse(r.get("card"))
+                for lang, folder in (("en", "mcp/badge"), ("zh", "mcp/badge/zh")):
+                    path = root / folder / (name + ".svg")
+                    self.assertEqual(path.read_text(encoding="utf-8"), badge.score_badge(r, lang))
+            self.assertEqual(len(list((root / "mcp/badge").rglob("*.svg"))), 2 * len(names))
 
     def test_tool_text_says_owner(self):
         t = read("mcp-server", "src", "tools.ts")

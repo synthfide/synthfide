@@ -928,7 +928,7 @@ class Regressions(unittest.TestCase):
     def test_copy_button_says_copied_only_after_copying(self):  # the server page said "Copied" even when copying failed
         js = open(os.path.join(os.path.dirname(HERE), "static", "mcp.js"), encoding="utf-8").read()
         self.assertIn("writeText(text).then(done,fallback)", js)
-        self.assertIn("if(ok)done()", js)
+        self.assertIn("if(ok)return done()", js)
         self.assertEqual(js.count("function esc("), 1)  # one escaping helper for the whole page
         self.assertEqual(js.count("function copy("), 1)
 
@@ -1338,8 +1338,8 @@ class Round2(unittest.TestCase):
         with open(os.path.join(HERE, "..", "..", "assets", "search.js"), encoding="utf-8") as f:
             search = f.read()
         self.assertIn("if(r[0]===raw.trim())return 0;", search)  # exact spelling first, in the shared ranking
-        self.assertIn('lang="en" src="\'+esc(r.card.en)', js)
-        self.assertIn('lang="zh-CN" src="\'+esc(r.card.zh)', js)
+        self.assertIn('var src=r.card&&r.card[key]', js)  # each card image carries its language, so the switch shows one
+        self.assertIn('img.lang=zh?"zh-CN":"en"', js)
         self.assertIn("80% of the applicable points", js)
 
     def test_audit_wording_check_ignores_quoted_project_names(self):  # a domain holding "failure" was flagged
