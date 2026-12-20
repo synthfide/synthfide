@@ -1,5 +1,5 @@
 import { z } from "zod";
-import catalog from "./trial-catalog.generated.js";
+import catalog, { wording } from "./trial-catalog.generated.js";
 
 const task = z.object({
   id: z.string(), en: z.string(), zh: z.string(), input: z.record(z.string(), z.string()),
@@ -28,6 +28,7 @@ const result = z.union([
     status: z.enum(["use_failed", "wrong_answer", "passed"]) }).strict(),
 ]);
 const groups = Object.entries(catalog).map(([name, group]) => ({ name, ...group }));
+const inCatalog = (name?: string) => groups.some(g => g.name === name);
 const fixedGroup = (r: {endpoint: string, tool: string}) =>
   groups.find(g => g.endpoint === r.endpoint && g.tool === r.tool);
 
@@ -46,18 +47,20 @@ const run = z.object({
   const fixed = fixedGroup(r);
   if (!fixed) return false;
   const sameDay = (at: string) => at.slice(0, 10) === r.date;
-  const needsList = r.connected || r.listed !== null || r.list_ms !== null ||
-    r.results.some(row => row.attempted || row.completed_at !== undefined ||
-      (row.stopped_at !== "initialize" && row.stopped_at !== "notifications/initialized"));
-  if (r.list_at ? !sameDay(r.list_at) : needsList) return false;
+  if ((r.connected && r.list_ms === null) || (!r.connected && r.listed !== null)) return false;
+  if (r.list_at ? !sameDay(r.list_at) : r.list_ms !== null) return false;
   const ids = new Set(r.tasks.map(t => t.id));
   return ids.size === r.tasks.length && r.tasks.every(t => fixed.tasks.some(f => matchesTask(t, f))) &&
     new Set(r.results.map(row => row.id)).size === r.results.length &&
     r.results.every((row, i) => {
       if (!fixed.tasks.some(t => t.id === row.id) || !sameDay(row.at)) return false;
+      const stop = row.stopped_at;
+      const beforeList = stop === "initialize" || stop === "notifications/initialized";
+      if (beforeList !== (r.list_at === null)) return false;
+      if (beforeList || stop === "tools/list") return !row.attempted && row.completed_at === undefined;
+      if (r.listed !== true) return false;
       if (row.completed_at) return sameDay(row.completed_at);
       // Skipped questions can inherit the first failed connection without making another attempt.
-      const stop = row.stopped_at;
       return stop !== "answer" && ((stop !== "connect" && stop !== "tools/call") || r.results[i - 1]?.stopped_at === stop);
     });
 }).overwrite(r => {
@@ -74,28 +77,48 @@ export const trial = z.object({ latest: run, last_7d: z.array(run).max(7) })
   "Synthfide's public exercises, separate from scores and usage_30d. / Synthfide 的公开练习，与评分和使用者回报分开记录。");
 export type Trial = z.infer<typeof trial>;
 
-export function trialFor(name: string | undefined, data: unknown): Trial {
+type TrialState = Trial | "unconfirmed";
+
+export function trialFor(name: string | undefined, data: unknown, status?: "unconfirmed"): TrialState {
+  if (status === "unconfirmed") return status;
+  if (data === undefined) return inCatalog(name) ? "unconfirmed" : null;
+  if (data === null) return null;
   const parsed = trial.safeParse(data).data;
-  return parsed && fixedGroup(parsed.latest)?.name === name ? parsed : null;
+  return parsed && fixedGroup(parsed.latest)?.name === name ? parsed : "unconfirmed";
 }
 
-export function trialLine(value: Trial, zh: boolean) {
+export function trialClause(value: TrialState, zh: boolean, score: number | null | undefined) {
+  if (score == null || score < 90 || value === "unconfirmed") return "";
+  if (!value) return (zh ? "，" : ", and ") + wording.noResults[zh ? 1 : 0];
+  const { date, tasks, results } = value.latest;
+  const answers = tasks.map(({ id }, i) => {
+    const row = results.find(r => r.id === id);
+    const label = wording.outcomes[row ? row.status ?? "skipped" : "missing"];
+    if (zh) return `第 ${i + 1} 题${label[1]}`;
+    const subject = row?.status === "wrong_answer" ? "the answer to question" : "question";
+    return `${subject} ${i + 1} ${label[0]}`;
+  });
+  return zh ? `，${date} 的公开练习中，${answers.join("，")}`
+    : `, and in the public exercises on ${date}, ${new Intl.ListFormat("en").format(answers)}`;
+}
+
+export function trialLine(value: TrialState, zh: boolean, name?: string) {
+  if (value === "unconfirmed") return wording.unconfirmed[zh ? 1 : 0];
+  if (!value) return inCatalog(name) ? wording.waiting[zh ? 1 : 0] : "";
   const title = zh ? "Synthfide 公开练习" : "Synthfide public exercises";
   const unknown = zh ? "未验证" : "Not verified";
-  const fixed = value && fixedGroup(value.latest);
-  if (!value || !fixed) return `${title} · ${unknown}`;
-  const { date, tool, listed, results } = value.latest;
-  const labels = zh ? { connection_failed: "连接失败", use_failed: "使用失败", wrong_answer: "答案不对", passed: "通过" }
-    : { connection_failed: "Connection failed", use_failed: "Tool call failed", wrong_answer: "Wrong answer", passed: "Passed" };
-  const listing = listed === null ? (zh ? "是否列出工具 · 未验证" : "Tool listing · Not verified")
+  const { date, tool, listed, tasks, results } = value.latest;
+  const labels = { use_failed: zh ? "使用失败" : "Tool call failed", passed: zh ? "通过" : "Passed",
+    wrong_answer: wording.outcomes.wrong_answer[zh ? 1 : 0] };
+  const listing = listed === null ? wording.listingUnknown[zh ? 1 : 0]
     : listed ? (zh ? "已列出工具" : "Tool listed") : (zh ? "清单里没有这个工具" : "Tool absent from the list");
-  return [title, date, tool, listing, ...fixed.tasks.map(({ id }) => {
+  return [title, date, tool, listing, ...tasks.map(({ id }) => {
     const r = results.find(row => row.id === id);
     if (!r) return `${id} ${unknown}`;
     const detail = r.reason[zh ? "zh" : "en"];
     const stop = r.stopped_at ? steps[r.stopped_at] : undefined;
     const where = stop ? (zh ? `停在${stop[1]}。` : `Stopped while ${stop[0]}.`) : "";
-    if (!r.attempted) return `${id} ${zh ? "没有调用，" : "No tool call. "}${where} ${detail} · ${zh ? "回答未验证" : "Answer not verified"}`;
+    if (!r.attempted) return `${id} ${zh ? "没有调用，" : "No tool call. "}${where} ${detail}`;
     return [`${id} ${labels[r.status]} (${r.ms} ${zh ? "毫秒" : "ms"})`, where, detail].filter(Boolean).join(" ");
   })].join(" · ");
 }
