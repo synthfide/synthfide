@@ -36,6 +36,8 @@ class WorksWithoutJavaScript(unittest.TestCase):
         self.assertEqual(read("privacy", "index.html"), build.privacy_page())
         for p in (("index.html",), ("zh", "index.html"), ("404.html",)):
             self.assertIn('privacy/', read(*p))
+        for p in (("404.html",), ("privacy", "index.html")):  # every page frame links the signed daily records
+            self.assertIn('mcp/archive/', read(*p))
 
     def test_phone_menu_hides_links_only_with_js(self):
         css = read("assets", "site.css")
