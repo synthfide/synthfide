@@ -116,8 +116,10 @@ describe("channel counts", () => {
     expect(c.since).toBe("2031-03-10");
     expect(c.weeks.map((w) => w.rows?.length ?? null)).toEqual([1, 1, null, null, null, null]);
     const fresh = sqlite(false);
+    fresh.raw.exec("INSERT INTO usage_nets VALUES ('2031-03-01', 'k', 'old')"); // even with an old record still there
     await record(fresh, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-11"), CH); // before the first run: not kept
-    expect(chanRows(fresh)).toEqual([]);
+    expect([chanRows(fresh), rows(fresh, "SELECT * FROM chan_paused")]).toEqual([[], []]);
+    fresh.raw.exec("DELETE FROM usage_nets");
     expect((await channels(fresh, "2031-03-11"))!.weeks.every((w) => w.rows === null)).toBe(true); // nothing at all before the first run
     await rollup(fresh, D("2031-03-11", "13:07:00"));
     await record(fresh, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-11", "14:00:00"), CH);

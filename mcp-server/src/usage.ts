@@ -81,7 +81,7 @@ export async function record(db: DB | undefined, client: Client, tool: string, o
       s.push(db.prepare(`INSERT OR IGNORE INTO chan_nets (day, via, m, kid, hash) SELECT ?9, ?1, ?2, ?3, ?4 WHERE ${room(cost)} AND NOT ${old}
         AND EXISTS (SELECT 1 FROM chan_start)`).bind(...b(ch.via, ch.m, net.kid, net.hash, cut)));
       // within the day's budget too (a full day is marked as such anyway)
-      s.push(db.prepare(`INSERT OR IGNORE INTO chan_paused (day) SELECT ?9 WHERE ${room(cost)} AND ${old}`).bind(...b(null, null, null, null, cut)));
+      s.push(db.prepare(`INSERT OR IGNORE INTO chan_paused (day) SELECT ?9 WHERE ${room(cost)} AND ${old} AND EXISTS (SELECT 1 FROM chan_start)`).bind(...b(null, null, null, null, cut)));
     }
     s.push(db.prepare(`INSERT INTO usage_budget (day, rows) VALUES (?9, ${cost})
       ON CONFLICT(day) DO UPDATE SET rows = rows + ${cost} WHERE rows + ${cost} <= ${ROWS_MAX}`).bind(...b()));
