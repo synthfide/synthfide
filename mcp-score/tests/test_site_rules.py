@@ -383,8 +383,6 @@ class FixedAfterReview(unittest.TestCase):
         self.assertRegex(t, r'href="/assets/site\.css\?v=[0-9a-f]{10}"')
         self.assertRegex(t, r'href="/mcp/mcp\.css\?v=[0-9a-f]{10}"')
         self.assertRegex(t, r'src="/mcp/mcp\.js\?v=[0-9a-f]{10}"')
-        for f in ("index.html", os.path.join("zh", "index.html")):
-            self.assertRegex(read(f), r'assets/site\.css\?v=[0-9a-f]{10}"', f)
 
     def test_agent_search_hint_follows_the_language_switch(self):
         src = open(os.path.join(os.path.dirname(__file__), "..", "..", "agents", "agent_build.py"), encoding="utf-8").read()

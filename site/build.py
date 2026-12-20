@@ -18,7 +18,6 @@ from card import TIER_NAME
 from site_search import agent_example, search_box
 
 mark = (HERE / 'parts/mark.svg').read_text(encoding='utf-8')
-CSSV = hashlib.sha256((ROOT / 'assets/site.css').read_bytes()).hexdigest()[:10]
 
 
 def footer(r, tr):
@@ -155,7 +154,7 @@ def page(k, agent):
 <link rel="alternate" hreflang="x-default" href="https://synthfide.com/">
 <link rel="alternate" type="text/plain" href="{r}llms.txt" title="llms.txt">
 <link rel="preload" href="{r}assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="{r}assets/site.css?v={CSSV}">
+<link rel="stylesheet" href="{r}assets/site.css">
 <meta name="theme-color" content="#F6F9FF">
 <link rel="icon" type="image/svg+xml" href="{r}assets/favicon.svg">
 <link rel="icon" type="image/png" sizes="32x32" href="{r}assets/favicon-32.png">

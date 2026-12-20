@@ -8,7 +8,7 @@ code{font:13px 'Geist Mono',ui-monospace,monospace;background:#EEF4FF;border-rad
 main .card p{font-size:14.5px;line-height:1.6;color:var(--mute);letter-spacing:0}
 main .card h3{font:600 15px Geist,sans-serif;letter-spacing:-.01em;text-transform:none;color:var(--ink);margin-bottom:12px}
 .mhero{padding:72px 0 40px}
-.mhero .hsearch,.nf .hsearch{margin-left:0}
+.mhero .hsearch,.nf .hsearch,.mhero #examples,.nf #examples{margin-left:0}
 @media(max-width:640px){
   .mhero:has(.hsearch),.nf{padding-top:24px}
   .mhero .tag{margin-bottom:18px}

@@ -225,6 +225,23 @@ class Static(unittest.TestCase):
             static.routes([host])
         self.assertEqual(moved, set(old))
 
+    def test_home_pages_load_their_files_from_the_same_worker(self):
+        # an exact route never matches an address with ?v=..., which then reached the big Workers' older
+        # copy, so the new home showed without its new styles until the next full site build
+        import re
+        import static
+        from urllib.parse import urljoin, urlsplit
+        files = static.files()
+        pats = static.patterns(["synthfide.com"])
+        for page in ("index.html", "zh/index.html"):
+            base = "https://synthfide.com/" + static.url(page)
+            refs = re.findall(r'<(?:link[^>]+href|script[^>]+src)="([^"]+)"', files[page].decode("utf-8"))
+            local = [u for u in map(lambda r: urlsplit(urljoin(base, r)), refs)
+                     if u.netloc == "synthfide.com" and u.path.endswith((".css", ".js"))]
+            self.assertTrue(local, page)
+            for u in local:
+                self.assertIn(u.netloc + u.path + (("?" + u.query) if u.query else ""), pats, (page, u.geturl()))
+
     def test_every_route_is_exact_so_it_wins_over_the_big_workers(self):
         import static
         pats = static.patterns(["synthfide.com"])
