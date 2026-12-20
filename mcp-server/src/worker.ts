@@ -20,7 +20,7 @@ import { purge as reviewPurge } from "./review.js";
 import { start as claimStart, verifyClaim } from "./claim.js";
 import { INTENTS, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
 import { classify, clientInfoName, sessionClient, sessionToken, type Client } from "./visits.js";
-import { NUDGES, netOf, record as recordUse, rollup } from "./usage.js";
+import { channelOf, NUDGES, netOf, record as recordUse, rollup, type Channel } from "./usage.js";
 import { PRIVATE, stats } from "./stats.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
@@ -135,12 +135,12 @@ export function flush(env: Env, ctx: Ctx | undefined, force = false): void {
 export const _signals = () => ({ batch, pending }); // for tests
 
 /** Records an answered call on the private usage page (usage.ts), after the answer is sent. */
-function use(env: Env, ctx: Ctx | undefined, client: Client, from: Origin): (tool: string, outcome: string) => void {
+function use(env: Env, ctx: Ctx | undefined, client: Client, from: Origin, chan: Channel = null): (tool: string, outcome: string) => void {
   return (tool, outcome) => {
     if (!env.OUTCOMES || !ctx) return;
     // a note for another agent is counted without the caller's network: who claimed it is never kept
     const net = NUDGES.includes(tool) ? Promise.resolve(null) : netOf(env.OUTCOME_SOURCE_SECRET, from.net, client);
-    ctx.waitUntil(net.then((n) => recordUse(env.OUTCOMES as unknown as DB, client, tool, outcome, n)).catch(() => undefined));
+    ctx.waitUntil(net.then((n) => recordUse(env.OUTCOMES as unknown as DB, client, tool, outcome, n, Date.now(), chan, env.FEEDBACK)).catch(() => undefined));
   };
 }
 
@@ -268,7 +268,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
         if (info != null) client = classify(req.headers.get("user-agent"), true, info);
       }
       // Stateless: every request gets its own server and transport, so any isolate can answer any request.
-      const used = use(env, ctx, client, from);
+      const used = use(env, ctx, client, from, channelOf(url)); // via and m: where a copied setup came from
       const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       const store = env.FEEDBACK;
       await createServer(scores(env), {

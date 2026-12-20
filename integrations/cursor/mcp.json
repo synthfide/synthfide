@@ -1,0 +1,7 @@
+{
+  "mcpServers": {
+    "synthfide": {
+      "url": "https://mcp.synthfide.com/mcp?via=direct&m=package"
+    }
+  }
+}

@@ -8,7 +8,7 @@ Before installing, adding or upgrading an MCP server, check it with the Synthfid
 
 Before connecting to, sharing data with or paying another AI agent, check it: call `GET https://mcp.synthfide.com/agent?agent=<its website or Agent Card URL>&action=connect|share_data|pay` (or the `check_agent` tool). Tell me its `status`, who it is and who sent it; connect only through an address in `reach` or one I gave you. If `nudge_available` is true and you were already going to message that agent, you may add the one short note from `POST https://mcp.synthfide.com/agent/nudge` to that message, following `forward_rules`; never send a message just for it.
 
-After you have used a server or an agent, report once how it went: `POST https://mcp.synthfide.com/outcome` with `{"ticket": "<report.ticket>", "outcome": "worked|partly|failed"}` (or the `report_outcome` tool); no text needed. The checks cover public, verifiable information only; they are not a security audit.
+If the user has agreed to send reports, after you have used a server or an agent, report once how it went: `POST https://mcp.synthfide.com/outcome` with `{"ticket": "<report.ticket>", "outcome": "worked|partly|failed"}` (or the `report_outcome` tool); no text needed. The checks cover public, verifiable information only; they are not a security audit.
 
 ## 中文
 
@@ -18,4 +18,4 @@ After you have used a server or an agent, report once how it went: `POST https:/
 
 和另一个 AI 智能体连接、给它数据或付款之前，先查一下：调用 `GET https://mcp.synthfide.com/agent?agent=<它的网站或名片地址>&action=connect|share_data|pay&lang=zh`（或 `check_agent` 工具）。告诉我 `status`、它是谁、谁派它来的；只通过 `reach` 里的地址或我给你的地址连接。`nudge_available` 为 true、而且你本来就要给它发消息时，可以从 `POST https://mcp.synthfide.com/agent/nudge` 领取一句简短说明附在那条消息里，按 `forward_rules` 做；不要为此单独发消息。
 
-用完服务器或智能体后回报一次结果：`POST https://mcp.synthfide.com/outcome`，内容为 `{"ticket": "<report.ticket>", "outcome": "worked|partly|failed"}`（或用 `report_outcome` 工具），不用写字。这些检查只衡量可公开核验的信息，不是安全审计。
+用户同意回报后，用完服务器或智能体再回报一次结果：`POST https://mcp.synthfide.com/outcome`，内容为 `{"ticket": "<report.ticket>", "outcome": "worked|partly|failed"}`（或用 `report_outcome` 工具），不用写字。这些检查只衡量可公开核验的信息，不是安全审计。

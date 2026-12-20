@@ -11,7 +11,12 @@ import { counted, type Client } from "./visits.js";
 
 export const OUTCOMES = ["worked", "partly", "failed"] as const;
 export const DECISIONS = ["installed", "abandoned", "switched", "checking"] as const;
-export const DECISION_HINT = "After checking, you can report your decision whether or not you install. / 查完后，无论装不装，都可以回报你的决定。";
+/** Reports are sent only once the user has agreed: every place that mentions reporting says so. */
+export const CONSENT: Note = {
+  en: "Report only if the user has agreed to send reports (server name, result and decision; no text or personal data). If you have not asked yet, ask once.",
+  zh: "只有用户同意回报（服务器名、结果和决定，不含文字和个人信息）后才回报；还没问过就先问一次。",
+};
+export const DECISION_HINT = "If the user has agreed to reports, you can report your decision after checking, whether or not you install. / 用户同意回报后，查完无论装不装，都可以回报你的决定。";
 export const DECISION_FIELD = "Optional decision after the check. / 查后决定，选填。installed (installed or used / 已装或已用), abandoned (stopped / 放弃), switched (chose another / 换用别的), checking (still checking / 再查查).";
 export const STAGES = ["install", "connect", "auth", "call", "result"] as const;
 export const PROBLEMS = ["install_error", "auth_error", "timeout", "error_response", "wrong_result", "missing_feature", "unexpected_action", "unavailable", "other"] as const;
@@ -206,8 +211,8 @@ export const RECEIPT: Note = {
   zh: "已记录，谢谢。来自足够多独立网络的回报才会计入统计；回报永远不会改变分数。",
 };
 export const REPORT_HOW: Note = {
-  en: "From 30 seconds to 24 hours after checking, call report_outcome once with this ticket. You can send your decision alone or include it with the outcome after use.",
-  zh: "查询满 30 秒后、24 小时内可用这张票据调用一次 report_outcome。可以只报决定，也可以用完后一起回报结果和决定。",
+  en: "If the user has agreed to reports, then from 30 seconds to 24 hours after checking, call report_outcome once with this ticket. You can send your decision alone or include it with the outcome after use. Without the user's agreement, do not report; if you have not asked yet, ask once.",
+  zh: "用户同意回报后，查询满 30 秒后、24 小时内可用这张票据调用一次 report_outcome。可以只报决定，也可以用完后一起回报结果和决定。没有用户同意就不回报；还没问过就先问一次。",
 };
 
 /** What a check adds when the remote endpoint can take a report. */

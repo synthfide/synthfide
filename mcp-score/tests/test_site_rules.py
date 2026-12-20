@@ -344,34 +344,82 @@ class PlainWordsForPeople(unittest.TestCase):
         self.assertLess(t.find('data-copy-lang="use-prompt"'), t.find('<ol class="steps">'))
         self.assertIn("use-prompt-zh-CN", t)
 
-    def test_use_page_copies_each_template_in_the_selected_language(self):
+    def test_team_packages_hold_the_same_address_and_only_the_check(self):
+        import tomllib
+        import build as BD
+        address = "https://mcp.synthfide.com/mcp?via=direct&m=package"
+        for key, _, files in BD.PACKAGES:
+            for path, dest, _ in files:
+                text = read("integrations", path)
+                for doc in ("README.md", "README.zh.md"):
+                    self.assertIn("(" + path + ")", read("integrations", doc))
+                    self.assertIn(dest, read("integrations", doc))
+                # every Synthfide address in a package is the committed one, nothing else
+                self.assertLessEqual(set(re.findall(r"https://mcp\.synthfide\.com/mcp[^\s\"'`)]*", text)), {address}, path)
+                # reports stay off: the only mention of report_outcome is the instruction not to call it without agreement
+                for line in text.splitlines():
+                    if "report_outcome" in line:
+                        self.assertRegex(line, r"(Do not call `report_outcome` unless the user has agreed|用户同意回报之前，不调用 `report_outcome`|only after the user agrees|用户同意回报后才调用)", path)
+                if path.endswith(".json"):
+                    self.assertEqual(json.loads(text)["mcpServers"]["synthfide"]["url"], address)
+                if path.endswith(".toml"):
+                    self.assertEqual(tomllib.loads(text), {"mcp_servers": {"synthfide": {"url": address}}})
+        self.assertEqual(json.loads(read("integrations", "claude-code", "mcp.json"))["mcpServers"]["synthfide"]["type"], "http")
+        self.assertRegex(read("integrations", "claude-code/synthfide-check/SKILL.md"), r"^---\nname: synthfide-check\ndescription: .+\n---\n")
+        self.assertRegex(read("integrations", "cursor/synthfide-check.mdc"), r"^---\ndescription: .+\nalwaysApply: true\n---\n")
+        reports = read("integrations", "reports.md")
+        for word in ("report_outcome", "report.ticket", "outcome", "decision", "30", "24", "no text and no personal data", "不含文字和个人信息"):
+            self.assertIn(word, reports)
+
+    def test_setup_commands_pass_the_same_address_in_every_shell(self):
+        import shutil, subprocess
+        address = "https://mcp.synthfide.com/mcp?via=direct&m=package"
+        cmd = re.search(r"^claude mcp add .+$", read("integrations", "claude-code/synthfide-check/SKILL.md"), re.M).group(0)
+        self.assertIn(f'"{address}"', cmd)  # quoted: zsh would read "?" as a file pattern
+        last = cmd.replace("claude mcp add", "", 1)
+        shells = {"bash": ["bash", "-c", f"printf '%s\\n' {last} | tail -n 1"], "zsh": ["zsh", "-c", f"printf '%s\\n' {last} | tail -n 1"],
+                  "pwsh": ["pwsh", "-NoProfile", "-Command", f"$a = @({last}); $a[-1]"]}
+        for name, argv in shells.items():
+            if not shutil.which(argv[0]):
+                if os.environ.get("CI"):
+                    self.fail(f"{name} is needed for this test in CI")
+                continue
+            out = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+            self.assertEqual(out.stdout.strip(), address, (name, out.stderr))
+
+    def test_use_page_offers_the_team_text_and_each_package(self):
         from html import unescape
         import build as BD
         page = BD.use_page("../../")
-        endpoint = "https://mcp.synthfide.com/mcp"
-        for key, path in (("claude", "claude-code/synthfide-check/SKILL.md"),
-                          ("cursor", "cursor/synthfide-check.mdc"), ("agents", "agents-md/snippet.md")):
-            source = read("integrations", path)
-            for doc in ("README.md", "README.zh.md"):
-                self.assertIn("(" + path + ")", read("integrations", doc))
-            if key == "claude":
-                self.assertRegex(source, r"^---\nname: synthfide-check\ndescription: .+\n---\n")
-                self.assertIn("claude mcp add --transport http synthfide " + endpoint, source)
-            else:
-                config = re.search(r"```json\n(.+)\n```", source).group(1)
-                self.assertEqual(json.loads(config), {"mcpServers": {"synthfide": {"url": endpoint}}})
-            if key == "cursor":
-                self.assertRegex(source, r"^---\ndescription: .+\nalwaysApply: true\n---\n")
-            self.assertEqual(page.count(f'data-copy-lang="template-{key}"'), 1)
-            for lang, phrase in (("en", "verbatim"), ("zh-CN", "原样")):
-                copies = re.findall(f'id="template-{key}-{lang}" lang="{lang}">(.*?)</pre>', page, re.S)
-                self.assertEqual(len(copies), 1)
-                text = unescape(copies[0])
-                self.assertTrue(text.startswith(re.split(r"^#{2,3} English$", source, flags=re.M)[0]))
-                self.assertIn("switching to another server" if lang == "en" else "换用别的", text)
-                for word in (phrase, endpoint, "https://synthfide.com/mcp/", "check_mcp", "verdict", "report_outcome",
-                             "report.ticket", "outcome", "decision", "30", "24"):
-                    self.assertIn(word, text)
+        self.assertEqual(page.count('data-copy-lang="team-prompt"'), 1)
+        for lang, words in (("en", ("only the synthfide entry", "keys, tokens or login headers", "not committed", "wait for my yes", "Do not call report_outcome unless I agree")),
+                            ("zh-CN", ("只加入 synthfide 这一项", "密钥、令牌或登录用的请求头", "还没提交的改动", "等我同意再提交", "我同意回报之前，不要调用 report_outcome"))):
+            text = unescape(re.findall(f'id="team-prompt-{lang}" lang="{lang}">(.*?)</pre>', page, re.S)[0])
+            for w in words:
+                self.assertIn(w, text)
+            self.assertIn("https://mcp.synthfide.com/mcp?via=direct&m=prompt", text)
+            self.assertNotIn("m=package", text)
+            for dest in (".claude/skills/synthfide-check/SKILL.md", ".mcp.json", "CLAUDE.md", ".cursor/rules/synthfide-check.mdc", ".cursor/mcp.json", ".codex/config.toml", "AGENTS.md"):
+                self.assertIn(dest, text)
+        for key, _, files in BD.PACKAGES:
+            for i in range(len(files)):
+                self.assertEqual(page.count(f'data-copy="pkg-{key}-{i}"'), 1)
+
+    def test_copied_setup_names_where_the_visit_came_from(self):
+        import shutil, subprocess
+        if not shutil.which("node"):
+            self.skipTest("needs node")
+        js = read("mcp-score", "static", "mcp.js")
+        start = js.index("  var FROM=(function(){"); end = js.index("  function copy(text,btn){")
+        script = ("var out=[];for(const [q,stored] of [['?from=badge',null],['?from=evil',null],['',null],['','share'],['?from=share','badge']]){"
+                  "var store=new Map(stored?[['sf-from',stored]]:[]);var location={search:q};"
+                  "var sessionStorage={getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,v)};var window={};"
+                  + js[start:end] +
+                  "out.push(window.SF_via('a https://mcp.synthfide.com/mcp?via=direct&m=package b https://mcp.synthfide.com/mcp?via=direct&m=prompt c https://mcp.synthfide.com/mcp'))}"
+                  "console.log(JSON.stringify(out))")
+        got = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
+        u = lambda v: f"a https://mcp.synthfide.com/mcp?via={v}&m=package b https://mcp.synthfide.com/mcp?via={v}&m=prompt c https://mcp.synthfide.com/mcp"
+        self.assertEqual(got, [u("badge"), u("direct"), u("direct"), u("share"), u("share")])
 
     def test_agent_page_prompt_and_table_have_no_codes(self):
         src = open(os.path.join(os.path.dirname(__file__), "..", "..", "agents", "agent_build.py"), encoding="utf-8").read()

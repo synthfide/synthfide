@@ -6,6 +6,11 @@
 //   The hourly run clears days older than 8 days; while older rows are still there, no new hash is written.
 // - usage_days: a day's networks and how many of them came back in the 7 days after, worked out by the hourly run
 //   before the day's hashes are cleared, and kept without any hash.
+// - usage_chan: for calls that came through a setup copied from synthfide.com (the address carries via and m), a keyed
+//   hash of the network once per UTC week (Monday), source (via) and way of setup (m). The hourly run keeps each finished
+//   week's count in usage_chan_weeks (no hash) and clears the hashes, so none is kept more than 8 days.
+// - A write that fails is noted at once in a separate store (Workers KV, usagefail:<day>); the page then says that day
+//   has a known gap. It never calls a day complete: a write can also be lost before its failure is noted.
 // 私有使用看板的数据：每次调用写一次；写入失败就不计入，所以次数都是下限。网络哈希超过 8 天由每小时任务清理。
 import type { DB } from "./claim.js";
 import { counted, visitor, type Client } from "./visits.js";
@@ -38,24 +43,51 @@ export async function netOf(secret: string | undefined, net: string, client: Cli
   } catch { return null; }
 }
 
-// Rows one call may write, indexes included: the count, the network and the budget line, two rows each.
-const COST = 6;
-const ROOM = `coalesce((SELECT rows FROM usage_budget WHERE day = ?9), 0) + ${COST} <= ${ROWS_MAX}`; // ?9: the day of the write
+// Rows one call may write, indexes included: the count, the network and the budget line, two rows each, and the
+// channel row (two more) for a call that came through a copied setup.
+const COST = 6, CHAN_COST = 2;
+const room = (cost: number) => `coalesce((SELECT rows FROM usage_budget WHERE day = ?9), 0) + ${cost} <= ${ROWS_MAX}`; // ?9: the day of the write
+
+/** Where a setup was copied from, and how: the fixed words of the address's via and m; any other value is "unknown". */
+export const VIAS = ["direct", "badge", "share"] as const, WAYS = ["package", "prompt"] as const;
+export type Channel = { via: string; m: string } | null;
+export function channelOf(url: URL): Channel {
+  const v = url.searchParams.get("via"), m = url.searchParams.get("m");
+  if (v == null && m == null) return null;
+  return { via: (VIAS as readonly string[]).includes(v ?? "") ? v! : "unknown", m: (WAYS as readonly string[]).includes(m ?? "") ? m! : "unknown" };
+}
+/** The tools a channel counts: the two checks a setup asks for. */
+export const CHAN_TOOLS = ["check_mcp", "check_agent"];
+/** The Monday that starts the UTC week of a day. */
+export const weekOf = (day: string) => addDays(day, -((new Date(day + "T00:00:00Z").getUTCDay() + 6) % 7));
+/** A failed write is noted under its day, for 40 days, in a store of its own. */
+export type FailNote = { put(key: string, value: string, opts?: { expirationTtl?: number }): Promise<void>; get(key: string): Promise<string | null> };
+export const failKey = (day: string) => `usagefail:${day}`;
+export async function noteFail(kv: FailNote | undefined, day: string): Promise<void> {
+  try { if (!kv) throw new Error("no store"); await kv.put(failKey(day), "1", { expirationTtl: 40 * 86400 }); }
+  catch { console.error(`usage_write_failed ${day}`); } // the fixed line the logs can be searched for
+}
 
 /** Records one answered call, in one batch. Never throws. Once the day's budget is used up nothing more is written
  * that day (the page says so); a network hash is not written while hashes older than KEEP_DAYS + 1 days remain. */
-export async function record(db: DB | undefined, client: Client, tool: string, outcome: string, net: Net, now = Date.now()): Promise<void> {
+export async function record(db: DB | undefined, client: Client, tool: string, outcome: string, net: Net, now = Date.now(),
+  chan: Channel = null, fails?: FailNote): Promise<void> {
   if (!db) return;
+  const ch = chan && net && counted(client) && CHAN_TOOLS.includes(tool) ? chan : null, cost = COST + (ch ? CHAN_COST : 0);
   const day = utcDay(now), b = (...v: unknown[]) => [...v, ...Array(8 - v.length).fill(null), day]; // the day is taken at the write
-  const s = [db.prepare(`INSERT INTO usage (day, client, tool, outcome, n) SELECT ?9, ?1, ?2, ?3, 1 WHERE ${ROOM}
+  const s = [db.prepare(`INSERT INTO usage (day, client, tool, outcome, n) SELECT ?9, ?1, ?2, ?3, 1 WHERE ${room(cost)}
     ON CONFLICT(day, client, tool, outcome) DO UPDATE SET n = n + 1`).bind(...b(client, tool.slice(0, 40), outcome.slice(0, 40)))];
   if (net && counted(client) && tool !== "mcp_initialize") {
-    s.push(db.prepare(`INSERT OR IGNORE INTO usage_nets (day, kid, hash) SELECT ?9, ?1, ?2 WHERE ${ROOM}
+    s.push(db.prepare(`INSERT OR IGNORE INTO usage_nets (day, kid, hash) SELECT ?9, ?1, ?2 WHERE ${room(cost)}
       AND NOT EXISTS (SELECT 1 FROM usage_nets WHERE day < ?3)`).bind(...b(net.kid, net.hash, addDays(day, -KEEP_DAYS - 1))));
   }
-  s.push(db.prepare(`INSERT INTO usage_budget (day, rows) VALUES (?9, ${COST})
-    ON CONFLICT(day) DO UPDATE SET rows = rows + ${COST} WHERE rows + ${COST} <= ${ROWS_MAX}`).bind(...b()));
-  try { await db.batch(s); } catch { /* not counted */ }
+  if (ch && net) {
+    s.push(db.prepare(`INSERT OR IGNORE INTO usage_chan (week, via, m, ai, kid, hash) SELECT ?1, ?2, ?3, ?4, ?5, ?6 WHERE ${room(cost)}`)
+      .bind(...b(weekOf(day), ch.via, ch.m, client.startsWith("agent:") ? 1 : 0, net.kid, net.hash)));
+  }
+  s.push(db.prepare(`INSERT INTO usage_budget (day, rows) VALUES (?9, ${cost})
+    ON CONFLICT(day) DO UPDATE SET rows = rows + ${cost} WHERE rows + ${cost} <= ${ROWS_MAX}`).bind(...b()));
+  try { await db.batch(s); } catch { await noteFail(fails, day); }
 }
 
 /** The hourly run, one batch: first keeps each day's network count and returns (days whose 7 days after have ended),
@@ -66,11 +98,16 @@ export const NEXT7 = [1, 2, 3, 4, 5, 6, 7].map((i) => `date(d.day, '+${i} days')
 export const ROLLUP = `INSERT OR IGNORE INTO usage_days (day, networks, back, at)
       SELECT d.day, count(*), sum(EXISTS (SELECT 1 FROM usage_nets l WHERE l.day IN (${NEXT7}) AND l.kid = d.kid AND l.hash = d.hash)), ?2
       FROM usage_nets d WHERE d.day <= ?1 AND d.day NOT IN (SELECT day FROM usage_days) GROUP BY d.day`;
+export const CHAN_ROLLUP = `INSERT OR IGNORE INTO usage_chan_weeks (week, via, m, ai, networks)
+      SELECT week, via, m, ai, count(*) FROM usage_chan WHERE week < ?1 AND week NOT IN (SELECT week FROM usage_chan_weeks) GROUP BY week, via, m, ai`;
 export async function rollup(db: DB, now = Date.now()): Promise<void> {
   const today = utcDay(now);
   await db.batch([
     db.prepare(ROLLUP).bind(addDays(today, -8), new Date(now).toISOString()),
     db.prepare("DELETE FROM usage_nets WHERE day < ?1").bind(addDays(today, -KEEP_DAYS)),
+    // finished weeks: keep each count, then clear the hashes (a week's first row is at most 7 days old by then)
+    db.prepare(CHAN_ROLLUP).bind(weekOf(today)),
+    db.prepare("DELETE FROM usage_chan WHERE week < ?1").bind(weekOf(today)),
   ]);
 }
 
@@ -188,6 +225,32 @@ export async function board(db: DB | undefined, now = Date.now(), get: (u: strin
   if (typeof dl === "number") out.npm_week = dl;
   if (typeof st === "number") out.github_stars = st;
   return out;
+}
+
+/** Calls through copied setups, by week (Monday, UTC), source and way of setup: the finished weeks kept by the hourly run
+ * and the current week so far. gaps: days of the last WEEKS weeks with a known gap (a failed write was noted, or the
+ * day's record limit was reached). A day not listed is not known to be complete: a write can be lost before its
+ * failure is noted, so every number here is an observed value, never proof that a channel has no users. */
+export const WEEKS = 6;
+export type ChanRow = { week: string; via: string; m: string; ai: number; networks: number; live?: boolean };
+export type Channels = { weeks: ChanRow[]; gaps: string[]; gaps_unknown?: boolean };
+export async function channels(db: DB | undefined, today: string, fails?: FailNote): Promise<Channels | undefined> {
+  if (!db) return;
+  const from = addDays(weekOf(today), -7 * (WEEKS - 1));
+  const q = <T>(sql: string, ...v: unknown[]) => tryAll(db.prepare(sql).bind(...v).all<T>()).then((r) => r?.results);
+  const [done, live, full] = await Promise.all([
+    q<ChanRow>("SELECT week, via, m, ai, networks FROM usage_chan_weeks WHERE week >= ?1", from),
+    q<ChanRow>("SELECT week, via, m, ai, count(*) AS networks FROM usage_chan WHERE week >= ?1 GROUP BY week, via, m, ai", weekOf(today)),
+    q<{ day: string }>("SELECT day FROM usage_budget WHERE day >= ?1 AND rows + ?2 > ?3", from, COST, ROWS_MAX),
+  ]);
+  if (!done || !live) return;
+  const days: string[] = [];
+  for (let d = from; d <= today; d = addDays(d, 1)) days.push(d);
+  const noted = fails ? await Promise.all(days.map((d) => fails.get(failKey(d)).then((v) => v != null, () => null))) : days.map(() => null);
+  const gaps = new Set((full ?? []).map((x) => x.day));
+  days.forEach((d, i) => { if (noted[i]) gaps.add(d); });
+  return { weeks: [...done, ...live.map((r) => ({ ...r, live: true }))].sort((a, b) => (a.week < b.week ? 1 : a.week > b.week ? -1 : 0)),
+    gaps: [...gaps].sort(), ...(noted.some((x) => x === null) ? { gaps_unknown: true } : {}) };
 }
 
 async function fetchJson(u: string): Promise<unknown> {

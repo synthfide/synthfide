@@ -2,16 +2,19 @@
 
 [简体中文](README.zh.md)
 
-Choose one template for your project. Each file contains English and Chinese instructions and a one-line remote setup example.
+Commit one package to your project. Everyone who opens the project then gets the same Synthfide setup and the same instruction to check MCP servers before installing them. Some tools ask each person to approve a project's MCP setup once.
 
-| Tool | Where to put the template |
+The easiest way: open [synthfide.com/mcp/use](https://synthfide.com/mcp/use/), copy the text under "Set it up for your whole team" and send it to your coding agent. It adds the files below and shows you the change before anything is committed.
+
+| Tool | Files to commit |
 | --- | --- |
-| Claude Code | Save [SKILL.md](claude-code/synthfide-check/SKILL.md) as `.claude/skills/synthfide-check/SKILL.md`. |
-| Cursor | Save [synthfide-check.mdc](cursor/synthfide-check.mdc) as `.cursor/rules/synthfide-check.mdc`. |
-| Other assistants | Append [the snippet](agents-md/snippet.md) to the project's `AGENTS.md`. |
+| Claude Code | [SKILL.md](claude-code/synthfide-check/SKILL.md) as `.claude/skills/synthfide-check/SKILL.md`; [mcp.json](claude-code/mcp.json) as `.mcp.json`; [the line](claude-code/CLAUDE-snippet.md) appended to `CLAUDE.md` |
+| Cursor | [synthfide-check.mdc](cursor/synthfide-check.mdc) as `.cursor/rules/synthfide-check.mdc`; [mcp.json](cursor/mcp.json) as `.cursor/mcp.json` |
+| Codex | [the snippet](agents-md/snippet.md) appended to `AGENTS.md`; [config.toml](codex/config.toml) as `.codex/config.toml` |
+| Other assistants | [the snippet](agents-md/snippet.md) appended to `AGENTS.md`, and the remote address `https://mcp.synthfide.com/mcp?via=direct&m=package` in the tool's remote server settings |
 
-Connect Synthfide once. In Claude Code, run `claude mcp add --transport http synthfide https://mcp.synthfide.com/mcp`. For Cursor, merge the template's `synthfide` entry into `mcpServers` in `.cursor/mcp.json`. For other clients, use their remote server settings with `https://mcp.synthfide.com/mcp`.
+When a config file already exists, add only the `synthfide` entry and keep everything else. If it already has a different `synthfide` entry, keep it and compare the two yourself. Do not commit a file that holds keys, tokens or other secrets.
 
-Before installation, the instructions ask the assistant to call `check_mcp` and quote the result verbatim. Without MCP, open [Synthfide search](https://synthfide.com/mcp/) and search by public name.
+The packages only ask the assistant to call `check_mcp` and quote the verdict verbatim. Without MCP, open [Synthfide search](https://synthfide.com/mcp/) and search by public name.
 
-With a ticket, send one [report](../mcp-server/README.md#usage-reports) from 30 seconds to 24 hours after the check. After use, report the result and decision together. If you skip installation, send just the decision with the ticket. A web search alone gives no ticket.
+Reports are off by default. If you agree to send them, add [the reporting section](reports.md): a report holds the server name, the result and your decision, with no text or personal data. See [usage reports](../mcp-server/README.md#usage-reports).
