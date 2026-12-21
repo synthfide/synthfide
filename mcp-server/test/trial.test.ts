@@ -147,6 +147,44 @@ it.each([false, true])("compares stdio, Streamable HTTP and OpenAPI (no run: %s)
   } finally { site.close(); }
 });
 
+it.each(["en", "zh"])("both MCP tools share one report and pick up new exercises after ten minutes (%s)", async lang => {
+  vi.resetModules();
+  const { handle } = await import("../src/worker.js");
+  const name = "com.microsoft/microsoft-learn-mcp";
+  const env = { ASSETS: { fetch: async () => Response.json({
+    k: { ["name:" + name]: [name] }, s: { [name]: [name, 100, true, "remote", "active", null, "Docs"] },
+  }) } };
+  const callTool = async (tool: string) => {
+    const args = tool === "check_mcp" ? { target: name, lang } : { server: name, lang };
+    const response = await handle(new Request(origin + "/mcp", {
+      method: "POST", headers: { "content-type": "application/json", accept: "application/json, text/event-stream" },
+      body: JSON.stringify({ jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: tool, arguments: args } }),
+    }), env);
+    return (await response.json()).result.structuredContent;
+  };
+  const report = { name, score: 100, tier: "gold", passed: 1, total: 1, status: { docs: "pass" } };
+  const old = { checked_at: "2026-12-17T03:42:59Z", trial: null };
+  const current = { checked_at: "2026-12-19T12:29:30Z", trial: sample(name, "2026-12-21") };
+  vi.useFakeTimers({ toFake: ["Date"] });
+  const site = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Unexpected network request"))
+    .mockResolvedValueOnce(Response.json({ ...report, checked_at: old.checked_at }))
+    .mockResolvedValueOnce(Response.json({ ...report, ...current }));
+  try {
+    const start = Date.now();
+    for (const [elapsed, expected] of [[0, old], [599999, old], [600000, current]] as const) {
+      vi.setSystemTime(start + elapsed);
+      const check = await callTool("check_mcp");
+      expect(check).toMatchObject({ name, ...expected });
+      expect(await callTool("get_mcp_transparency_score")).toMatchObject({ name, ...expected, trial_note: check.trial_note });
+      expect(site).toHaveBeenCalledTimes(expected === old ? 1 : 2);
+    }
+    for (const [url, init] of site.mock.calls) {
+      expect(url).toBe("https://synthfide.com/mcp/api/" + name + ".json");
+      expect(init).toMatchObject({ cf: { cacheTtl: 600, cacheEverything: true } });
+    }
+  } finally { site.mockRestore(); vi.useRealTimers(); }
+});
+
 it("accepts two-day-old failures and rejects stale, future or mismatched results", () => {
   expect(targets).toHaveLength(3);
   const target = targets[0];
