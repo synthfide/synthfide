@@ -1,5 +1,10 @@
 [
   ["no login", [], ["login"]],
+  ["no LoGiN", [], ["login"]],
+  ["no AuTh", [], ["auth"]],
+  ["SignOn", [], ["signon"]],
+  ["sSo", [], ["sso"]],
+  ["AUTHENTICATION required", [], ["authentication"]],
   ["no log in", [], ["log in"]],
   ["no need to log in", [], ["log in"]],
   ["without having to log in", [], ["log in"]],
@@ -43,7 +48,7 @@
   ["logging in Python", ["python"], ["logging in"]],
   ["export log files", ["export", "files", "log"], []],
   ["Log-In LOG-IN log in SIGNING-into logging on sign into", [], ["log-in", "log in", "signing-into", "logging on", "sign into"]],
-  ["log_into loggingin signon catalog authentication2", ["catalog", "loggingin", "signon"], ["log into", "authentication"]],
+  ["log_into loggingin signon catalog authentication2", ["catalog"], ["log into", "loggingin", "signon", "authentication"]],
   ["LOG  IN log  in logs", ["logs"], ["log in"]],
-  ["don’t log in logIn log_in log-in", [], ["log in", "log-in"]]
+  ["don’t log in logIn log_in log-in", [], ["log in", "login", "log-in"]]
 ]

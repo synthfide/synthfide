@@ -63,6 +63,9 @@ type Candidate = { name: string; server: Server; way: Way; index: number; operat
 const signInWords = new Set(["login", "logon", "signin", "sso", "auth", "authenticate", "authentication"]);
 const signInStart = new Set(["log", "logging", "sign", "signing"]);
 const signInEnd = new Set(["in", "on", "into"]);
+for (const start of signInStart) {
+  for (const end of signInEnd) signInWords.add(start + end);
+}
 const camel = /(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/;
 
 function needTokens(text: string) {
@@ -71,8 +74,9 @@ function needTokens(text: string) {
   for (const match of text.matchAll(/[A-Za-z]+|[0-9]+/g)) {
     let gap = text.slice(end, match.index);
     const raw = match[0], lower = raw.toLowerCase();
-    // Preserve mixed-case components such as LoG-iN.
-    const parts = signInStart.has(lower) || signInEnd.has(lower) ? [raw] : raw.split(camel);
+    // Preserve whole sign-in words and separated components such as LoG-iN.
+    const preserve = signInWords.has(lower) || signInStart.has(lower) || signInEnd.has(lower);
+    const parts = preserve ? [raw] : raw.split(camel);
     for (const part of parts) {
       tokens.push({ word: part.toLowerCase(), gap });
       gap = "";

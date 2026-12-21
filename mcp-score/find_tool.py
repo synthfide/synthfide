@@ -17,6 +17,7 @@ RULES = json.loads(Path(__file__).with_suffix(".json").read_text(encoding="utf-8
 SIGN_IN_WORDS = {"login", "logon", "signin", "sso", "auth", "authenticate", "authentication"}
 SIGN_IN_START = {"log", "logging", "sign", "signing"}
 SIGN_IN_END = {"in", "on", "into"}
+SIGN_IN_WORDS.update(start + end for start in SIGN_IN_START for end in SIGN_IN_END)
 CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
 
 
@@ -26,9 +27,10 @@ def need_tokens(text):
     for match in re.finditer(r"[A-Za-z]+|[0-9]+", text):
         gap = text[end:match.start()]
         raw = match[0]
-        # Preserve mixed-case components such as LoG-iN.
+        # Preserve whole sign-in words and separated components such as LoG-iN.
         lower = raw.lower()
-        parts = [raw] if lower in SIGN_IN_START or lower in SIGN_IN_END else CAMEL.split(raw)
+        preserve = lower in SIGN_IN_WORDS or lower in SIGN_IN_START or lower in SIGN_IN_END
+        parts = [raw] if preserve else CAMEL.split(raw)
         for part in parts:
             yield part.lower(), gap
             gap = ""
