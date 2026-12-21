@@ -1,6 +1,7 @@
 // Feedback: every channel shares one store; reports are scrubbed, merged per day, never change a score,
 // and get an honest receipt and a status the reporter can follow.
 // 反馈：所有渠道共用一个存储；去除密钥和个人信息、按天合并、绝不改分；回执如实，状态可查。
+import { DatabaseSync } from "node:sqlite";
 import { existsSync, readFileSync } from "node:fs";
 import { describe, expect, it, vi } from "vitest";
 import { Client } from "@modelcontextprotocol/sdk/client/index.js";
@@ -9,6 +10,17 @@ import { clean, fit, quoteAfter, remoteSink, scrub, status, STATUS_PAGE, submit,
 import { createServer } from "../src/server.js";
 import { ScoreClient } from "../src/data.js";
 import { outcomeOf } from "../src/tools.js";
+
+function database() {
+  const raw = new DatabaseSync(":memory:");
+  raw.exec(readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8"));
+  const db = {
+    prepare: (sql: string) => ({ bind: (...args: any[]) => ({
+      run: async () => ({ meta: raw.prepare(sql).run(...args) }),
+    }) }),
+  } as any;
+  return { db, raw };
+}
 
 function memStore() {
   const d = new Map<string, string>(), ttl = new Map<string, number | undefined>(); let puts = 0;
@@ -259,12 +271,13 @@ describe("remote endpoint", () => {
   const post = async (w: any, body: unknown, env: any, headers: Record<string, string> = {}) => w.handle(new Request("https://w.example/feedback", { method: "POST", headers: { "content-type": "application/json", ...headers }, body: typeof body === "string" ? body : JSON.stringify(body) }), env);
   it("accepts a web report, answers 201 with a status URL, and shows its status", async () => {
     const w = await import("../src/worker.js"), FEEDBACK = memStore();
-    const res = await post(w, { source: "web", vote: "useful", reason: "decided", server: "io.github.a/b" }, { FEEDBACK });
+    const { db: OUTCOMES } = database();
+    const res = await post(w, { source: "web", vote: "useful", reason: "decided", server: "io.github.a/b" }, { FEEDBACK, OUTCOMES });
     expect(res.status).toBe(201);
     const b = await res.json();
     expect(b.status_url).toBe(`https://w.example/feedback/status?ref=${b.ref}`);
     expect(res.headers.get("access-control-allow-origin")).toBe("*");
-    const st = await (await w.handle(new Request(b.status_url), { FEEDBACK })).json();
+    const st = await (await w.handle(new Request(b.status_url), { FEEDBACK, OUTCOMES })).json();
     expect(st.reports[b.ref].status).toBe("received");
     expect(JSON.parse(FEEDBACK.d.get(`fb:${b.ref}`)!).source).toBe("web");
   });
@@ -288,19 +301,140 @@ describe("remote endpoint", () => {
     expect(await list({ FEEDBACK: memStore() })).toContain("submit_feedback");
     expect(await list({})).not.toContain("submit_feedback");
   });
-  it("batches usage counts and writes at most one batch per isolate per half hour", async () => {
-    const w = await import("../src/worker.js"), FEEDBACK = memStore(), waits: Promise<unknown>[] = [];
+  it("keeps 48 half-hour batches from each of 25 isolates out of KV, including retries and missing D1", async () => {
+    const w = await import("../src/worker.js"), FEEDBACK = memStore(), { db: OUTCOMES, raw } = database();
+    const get = vi.spyOn(FEEDBACK, "get"), waits: Promise<unknown>[] = [];
     const ctx = { waitUntil: (p: Promise<unknown>) => waits.push(p) };
-    await w.handle(new Request("https://w.example/check?target=io.github.nobody/nothing-here&intent=verify"), { FEEDBACK }, ctx);
-    w.flush({ FEEDBACK }, ctx, true);
+    vi.useFakeTimers({ toFake: ["Date"] });
+    try {
+      vi.setSystemTime(Date.parse("2031-03-04T00:00:00Z"));
+      const isolates = Array.from({ length: 25 }, () => w.signalBuffer());
+      for (let slot = 0; slot < 48; slot++) {
+        for (const isolate of isolates) {
+          for (let i = 0; i < 80; i++) isolate.count({ tool: "check_mcp", intent: "verify", outcome: "ok", ms: 31 });
+        }
+        vi.setSystemTime(Date.now() + 30 * 60_000);
+        for (const isolate of isolates) {
+          isolate.flush({ OUTCOMES, FEEDBACK }, ctx);
+          isolate.flush({ OUTCOMES, FEEDBACK }, ctx);
+        }
+        await Promise.all(waits.splice(0));
+      }
+      expect(raw.prepare("SELECT * FROM digest_counts").all()).toEqual([
+        { day: "2031-03-04", category: "check_mcp|verify|ok|<50ms", n: 96000 },
+      ]);
+      const isolated = w.signalBuffer();
+      isolated.count({ tool: "http_check", outcome: "error", ms: 399 });
+      isolated.flush({ FEEDBACK }, ctx, true);
+      await Promise.all(waits);
+      expect(FEEDBACK.puts()).toBe(0);
+      expect(get).not.toHaveBeenCalled();
+    } finally { vi.useRealTimers(); raw.close(); }
+  });
+  it("counts the lookup without its target and keeps answering when D1 refuses statistics", async () => {
+    const w = await import("../src/worker.js"), FEEDBACK = memStore(), { db: OUTCOMES, raw } = database();
+    const waits: Promise<unknown>[] = [], ctx = { waitUntil: (p: Promise<unknown>) => waits.push(p) };
+    const query = () => w.handle(new Request("https://w.example/check?target=io.github.nobody/nothing-here&intent=verify"), { FEEDBACK, OUTCOMES }, ctx);
+    expect((await query()).status).toBe(200);
+    w.flush({ FEEDBACK, OUTCOMES }, ctx, true);
     await Promise.all(waits);
-    const keys = [...FEEDBACK.d.keys()].filter((k) => k.startsWith("sig:"));
-    expect(keys).toHaveLength(1);
-    const b = JSON.parse(FEEDBACK.d.get(keys[0])!);
-    expect(Object.keys(b.counts)[0]).toMatch(/^http_check\|verify\|not_found\|/);
-    expect(JSON.stringify(b)).not.toContain("nobody");
-    await w.handle(new Request("https://w.example/check?target=io.github.nobody/again"), { FEEDBACK }, ctx);
-    expect([...FEEDBACK.d.keys()].filter((k) => k.startsWith("sig:"))).toHaveLength(1); // not again within 30 minutes
+    const counts = JSON.stringify(raw.prepare("SELECT * FROM digest_counts").all());
+    expect(counts).toContain("http_check|verify|not_found|");
+    expect(counts).not.toContain("nobody");
+    raw.exec("UPDATE feedback_budget SET n=5000 WHERE kind='signals'");
+    for (const down of [false, true]) {
+      if (down) raw.exec("DROP TABLE feedback_budget");
+      expect((await query()).status).toBe(200);
+      w.flush({ FEEDBACK, OUTCOMES }, ctx, true);
+      await Promise.all(waits);
+      expect(JSON.stringify(raw.prepare("SELECT * FROM digest_counts").all())).toBe(counts);
+    }
+    expect(FEEDBACK.puts()).toBe(0);
+    raw.close();
+  });
+  it("bounds feedback writes across independent callers and shares the last slot with MCP", async () => {
+    const w = await import("../src/worker.js"), FEEDBACK = memStore(), { db: OUTCOMES, raw } = database();
+    const responses = await Promise.all(Array.from({ length: 600 }, (_, i) =>
+      post(w, { message: "a distinct feedback report number " + i }, { FEEDBACK, OUTCOMES })));
+    expect(responses.filter(r => r.status === 201)).toHaveLength(200);
+    expect(responses.filter(r => r.status === 503)).toHaveLength(400);
+    expect(FEEDBACK.puts()).toBe(400);
+    const call = { jsonrpc: "2.0", id: 1, method: "tools/call", params: { name: "submit_feedback", arguments: { message: "search is slow today" } } };
+    const response = await w.handle(new Request("https://w.example/mcp", { method: "POST", headers: {
+      "content-type": "application/json", accept: "application/json, text/event-stream" }, body: JSON.stringify(call) }), { FEEDBACK, OUTCOMES });
+    const { result } = await response.json();
+    expect(result.isError).toBe(true);
+    expect(result.content[0].text).toMatch(/00:00 UTC.*请保留/);
+    expect(FEEDBACK.puts()).toBe(400);
+    raw.exec("UPDATE feedback_budget SET day='2000-01-01'");
+    expect((await post(w, { message: "next day feedback" }, { FEEDBACK, OUTCOMES })).status).toBe(201);
+    raw.close();
+  });
+  it("rejects invalid batches before charging and reads repeated references only once", async () => {
+    const w = await import("../src/worker.js"), store = memStore(), { db: OUTCOMES, raw } = database();
+    const get = vi.fn(store.get), limit = vi.fn(async () => ({ success: true }));
+    const check = (refs: string) => w.handle(new Request("https://w.example/feedback/status?ref=" + refs),
+      { FEEDBACK: { ...store, get }, OUTCOMES, FEEDBACK_LIMITER: { limit } });
+    const ref = "fb_aaaaaaaaaaaa";
+    for (const bad of ["bad", ref + ",", ref + "&ref=bad", "fb_aaaaaaaaaaa0", ref + "%20"])
+      expect((await check(bad)).status).toBe(400);
+    const budget = raw.prepare("SELECT n FROM feedback_budget WHERE kind='status'");
+    expect(budget.get()).toBeUndefined();
+    expect(limit).not.toHaveBeenCalled();
+    expect(get).not.toHaveBeenCalled();
+    expect((await check(ref + "," + ref + "&ref=" + ref)).status).toBe(200);
+    expect(budget.get()).toEqual({ n: 1 });
+    expect(get).toHaveBeenCalledTimes(1);
+    expect(store.puts()).toBe(0);
+    raw.close();
+  });
+  it("limits status checks separately per address before charging the daily budget", async () => {
+    const w = await import("../src/worker.js"), FEEDBACK = memStore(), { db: OUTCOMES, raw } = database();
+    const counts = new Map<string, number>();
+    const FEEDBACK_LIMITER = { limit: async ({ key }: { key: string }) => {
+      const n = (counts.get(key) ?? 0) + 1;
+      counts.set(key, n);
+      return { success: n <= 10 };
+    } };
+    const env = { FEEDBACK, OUTCOMES, FEEDBACK_LIMITER };
+    const check = (ip: string) => w.handle(new Request("https://w.example/feedback/status?ref=fb_aaaaaaaaaaaa",
+      { headers: { "cf-connecting-ip": ip } }), env);
+    const ip = "192.0.2.1";
+    for (let i = 0; i < 10; i++) expect((await check(ip)).status).toBe(200);
+    expect((await check(ip)).status).toBe(429);
+    expect(raw.prepare("SELECT n FROM feedback_budget WHERE kind='status'").get()).toEqual({ n: 10 });
+    expect((await check("192.0.2.2")).status).toBe(200);
+    expect((await post(w, { message: "the screen went blank" }, env, { "cf-connecting-ip": ip })).status).toBe(201);
+    raw.close();
+  });
+  it("keeps status reads available during a KV write block and stops before the daily read limit", async () => {
+    const w = await import("../src/worker.js"), store = memStore(), { db: OUTCOMES, raw } = database();
+    const FEEDBACK = { get: vi.fn(store.get), put: async () => { throw Error("quota"); } };
+    const env = { FEEDBACK, OUTCOMES };
+    expect((await post(w, { source: "web", message: "the screen went blank" }, env)).status).toBe(503);
+    const ref = "fb_aaaaaaaaaaaa";
+    store.d.set("fb:" + ref, JSON.stringify({ status: "received" }));
+    const get = () => w.handle(new Request("https://w.example/feedback/status?ref=" + ref), env);
+    expect((await (await get()).json()).reports[ref].status).toBe("received");
+    raw.exec("UPDATE feedback_budget SET n=1500 WHERE kind='status'");
+    expect((await get()).status).toBe(503);
+    expect(FEEDBACK.get).toHaveBeenCalledTimes(1);
+    raw.close();
+  });
+  it("preserves receipts if only deduplication fails, and explains unavailable status", async () => {
+    const w = await import("../src/worker.js"), store = memStore(), { db: OUTCOMES, raw } = database();
+    const FEEDBACK: Store = { get: store.get, put: async (k,v,o) => {
+      if (k.startsWith("dd:")) throw Error("quota");
+      return store.put(k,v,o);
+    }};
+    const res = await post(w, { message: "a saved report" }, { FEEDBACK, OUTCOMES });
+    expect(res.status).toBe(201);
+    const b = await res.json();
+    expect(store.d.has("fb:" + b.ref)).toBe(true);
+    const down = await w.handle(new Request(b.status_url), { OUTCOMES, FEEDBACK: { ...FEEDBACK, get: async () => { throw Error("private"); } } });
+    expect(down.status).toBe(503);
+    expect((await down.json()).error).toMatch(/reference.*编号/);
+    raw.close();
   });
 });
 
@@ -377,8 +511,9 @@ describe("regressions (before launch)", () => {
   });
   it("answers 503, not a crash, when storage refuses a write", async () => {
     const w = await import("../src/worker.js"), FEEDBACK = { ...memStore(), put: async () => { throw new Error("quota"); } };
-    const res = await w.handle(new Request("https://w.example/feedback", { method: "POST", body: JSON.stringify({ message: "something is broken" }) }), { FEEDBACK } as any);
+    const res = await w.handle(new Request("https://w.example/feedback", { method: "POST", body: JSON.stringify({ message: "something is broken" }) }), { FEEDBACK, OUTCOMES: database().db });
     expect(res.status).toBe(503);
+    expect((await res.json()).error).toMatch(/00:00 UTC.*请保留/);
   });
 });
 

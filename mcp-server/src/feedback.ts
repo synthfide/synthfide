@@ -206,9 +206,10 @@ export function receipt(r: Report, merged: boolean): Note {
     : { en: `Recorded (${id}). Status: ${STATUS_PAGE}${id}`, zh: `已记录（${id}）。处理状态：${STATUS_PAGE}${id}` };
 }
 
-export async function submit(store: Store, input: Input, source: Source, now = new Date()): Promise<{ ok: true; ref: string; status: State; merged: boolean; receipt: Note } | { ok: false; error: string }> {
+export async function submit(store: Store, input: Input, source: Source, now = new Date(), reserve?: () => Promise<void>): Promise<{ ok: true; ref: string; status: State; merged: boolean; receipt: Note } | { ok: false; error: string }> {
   const c = clean(input, source);
   if (!c.ok) return c;
+  await reserve?.();
   if (typeof input.ref === "string" && REF.test(input.ref)) return amend(store, input.ref, c.fields, now);
   const day = now.toISOString().slice(0, 10), stamp = now.toISOString(), ttl = KEEP_DAYS * 86400;
   // Same-day duplicates from agents and the HTTP API are merged. Each person's click on the site is its own report,
@@ -226,7 +227,8 @@ export async function submit(store: Store, input: Input, source: Source, now = n
   }
   const r: Report = { ref: newRef(), created: stamp, updated: stamp, day, count: 1, status: "received", ...c.fields };
   await store.put(`fb:${r.ref}`, JSON.stringify(r), { expirationTtl: ttl });
-  if (dd) await store.put(dd, r.ref, { expirationTtl: 2 * 86400 });
+  // The report is already saved. Losing the optional deduplication key must not hide its reference.
+  if (dd) await store.put(dd, r.ref, { expirationTtl: 2 * 86400 }).catch(() => undefined);
   return { ok: true, ref: r.ref, status: r.status, merged: false, receipt: receipt(r, false) };
 }
 

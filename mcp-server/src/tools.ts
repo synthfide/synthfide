@@ -95,9 +95,9 @@ export function pendingOf(r: Report | undefined): { pending_checks?: string[]; p
 }
 
 /** Short human summary. Points still available are capped so score + gain never exceeds 100. */
-export function summary(c: ScoreClient, r: Report, l: Lang): string {
+export function summary(c: ScoreClient, r: Report, l: Lang, exercises = trialFor(r.name, r.trial, r.trial_status)): string {
   const zh = l === "zh", tier = r.tier ? TIER[r.tier]?.[zh ? 1 : 0] ?? r.tier : null;
-  const calls = trialClause(trialFor(r.name, r.trial, r.trial_status), zh, r.score);
+  const calls = trialClause(exercises, zh, r.score);
   const gain = Math.min(room(r), (r.tips ?? []).reduce((a, t) => a + tipGain(r, t.gain), 0));
   const out = [r.score == null
     ? (zh ? `${r.name}：分数待定（已完成的检查覆盖适用总分的 80% 后公布）。` : `${r.name}: score pending (published once the completed checks cover 80% of the applicable points).`)
@@ -120,11 +120,16 @@ const concernsOf = (r: Report | undefined, i: number) => Object.entries(r?.statu
   .filter(([, status]) => unmet(status)).slice(0, 3).map(([id]) => missing[id]?.[i] ?? id);
 const gapText = (gaps: string[], zh: boolean) => zh ? gaps.join("。") + "。" : gaps.join(". ") + ".";
 
-function details(c: ScoreClient, r: Report, l: Lang) {
+function trialFields(exercises: ReturnType<typeof trialFor>, zh: boolean, name?: string) {
+  return { trial: exercises === "unconfirmed" ? null : exercises, trial_note: trialLine(exercises, zh, name) };
+}
+
+function details(c: ScoreClient, r: Report, l: Lang, exercises: ReturnType<typeof trialFor>) {
   const i = l === "zh" ? 1 : 0;
   return {
     name: r.name, title: r.title, score: r.score, tier: r.tier ?? null, percentile: r.percentile ?? null, weekly_change: r.weekly_change ?? null,
     passed: r.passed, total: r.total, pending: r.pending ?? 0, coverage: r.coverage, checked_at: r.checked_at, rules: r.rules,
+    ...trialFields(exercises, l === "zh", r.name),
     checks: Object.entries(r.status ?? {}).map(([id, status]) => ({ id, check: checkLabel(id, status, i), status, evidence: text(r.evidence?.[id], l) || undefined })),
     improve: (r.tips ?? []).map((t) => ({ id: t.id, check: t.id ? checkLabel(t.id, r.status?.[t.id] ?? "", i) : undefined, gain: tipGain(r, t.gain), how: l === "zh" ? t.zh : t.en })),
     claim: r.claim ? "verified" : `Call the claim_server tool with this name; it gives the steps and verifies on the spot. One of them: add .github/synthfide.json with {"servers": ["${r.name}"]} to the repository listed in the official Registry entry (not a fork), or https://<domain>/.well-known/synthfide.json. Claiming never changes the score.`,
@@ -220,7 +225,7 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
     status, verdict: v.text, verdict_level: v.level, query: k.query, matched_by: k.matched_by, name, title: f?.title || r?.title || undefined, description: f?.description || undefined,
     registry_status: f?.registry_status, score: r?.score ?? null, tier: r?.tier ?? null, passed: r?.passed, total: r?.total, coverage: r?.coverage,
     weekly_change: r?.weekly_change ?? null, checked_at: r?.checked_at ?? undefined, concerns, ...pendingOf(r), usage_30d: r ? r.usage_30d ?? null : undefined,
-    trial: exercises === "unconfirmed" ? null : exercises, trial_note: trialLine(exercises, zh, name),
+    ...trialFields(exercises, zh, name),
     before_install: r?.before_install?.length ? inLanguage(r.before_install, l) : undefined,
     changes,
     summary: line, page: f?.scored ? c.page(f.name) : undefined, card: r ? c.cardUrl(r.card?.[l]) : undefined,
@@ -393,8 +398,9 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
     const url = c.cardUrl(r.card?.[l]); // a card from another site is neither fetched nor linked
     if (url) { try { const img = await c.card(url); content.push({ type: "image", data: img.bytes.toString("base64"), mimeType: img.type }); } catch { /* summary below carries the link */ } }
     const hint = !content.length && url ? (l === "zh" ? `\n分数卡片：![分数卡片](${url})` : `\nScore card: ![Score card](${url})`) : "";
-    content.push({ type: "text", text: summary(c, r, l) + hint });
-    return reply(content, details(c, r, l));
+    const exercises = trialFor(r.name, r.trial, r.trial_status);
+    content.push({ type: "text", text: summary(c, r, l, exercises) + hint });
+    return reply(content, details(c, r, l, exercises));
   }));
 
   reg("search_servers", {
