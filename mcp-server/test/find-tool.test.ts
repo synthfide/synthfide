@@ -79,9 +79,24 @@ describe("find_tool", () => {
     }
   });
 
-  it("uses shared English phrase vectors", () => {
+  it("uses shared English phrase vectors", async () => {
     const vectors = JSON.parse(readFileSync(new URL("./fixtures/find_terms.json", import.meta.url), "utf8"));
-    for (const [need, expected] of vectors) expect(needWords(need, rules), need).toEqual(expected);
+    for (const [need, expected, phrases] of vectors) {
+      expect(needWords(need, rules), need).toEqual(expected);
+      expect((await query({ "a/a": server() }, { need })).ignored_sign_in_phrases, need).toEqual(phrases);
+    }
+  });
+
+  it("explains ignored phrases in the requested language without enabling the filter", async () => {
+    const rows = { "a/a": server([{ ...remote(), declared_keys: true }]) };
+    for (const lang of ["zh", "en"]) {
+      const answer = await query(rows, { need: "page LOG IN", lang });
+      expect(answer.status).toBe("found");
+      expect(answer.conclusion).toContain(lang === "zh" ? "没有用来匹配" : "excluded from matching");
+      expect(answer.conclusion).toContain("no_sign_in");
+      expect(answer.conclusion).toContain("read logs");
+      expect((await query({}, { need: "read logs", lang })).conclusion).not.toContain("no_sign_in");
+    }
   });
 
   it("refreshes warm shards when a public list becomes hidden", async () => {

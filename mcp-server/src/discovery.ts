@@ -77,10 +77,11 @@ export function openapi(origin: string) {
         description: both("Put the task in the body. Synthfide does not save your request text.", "请把需求放在请求正文。Synthfide 不保存需求文字。"),
         requestBody: { required: true, content: { "application/json": { schema: z.toJSONSchema(findInput, { io: "input" }) } } },
         responses: answers(["Listed features, evidence and unverified options", "已列出的功能、依据和待确认的选项"], "200", {
-          type: "object", required: ["status", "conclusion", "results", "unverified_candidates", "ignored_words"],
+          type: "object", required: ["status", "conclusion", "results", "unverified_candidates", "ignored_words", "ignored_sign_in_phrases"],
           properties: { status: { enum: ["found", "need_information", "no_match", "constraint_conflict", "insufficient_evidence"] },
             conclusion: { type: "string" }, results: { type: "array", maxItems: 3 }, unverified_candidates: { type: "array", maxItems: 3 },
-            ignored_words: { type: "array", items: { type: "string" } }, excluded: { type: "object" } },
+            ignored_words: { type: "array", items: { type: "string" } },
+            ignored_sign_in_phrases: { type: "array", uniqueItems: true, items: { type: "string" } }, excluded: { type: "object" } },
         }) } },
       "/search": { get: { operationId: "searchMcpServers", summary: both("Find MCP servers by words", "按关键词找 MCP 服务器"),
         parameters: [q("q", ["Words to look for.", "要找的关键词。"], true), q("limit", ["1 to 50 (default 10).", "1 到 50（默认 10）。"], false, { type: "integer", minimum: 1, maximum: 50 })],

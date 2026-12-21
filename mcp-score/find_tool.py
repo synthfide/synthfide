@@ -14,15 +14,24 @@ import tool_list as TL
 import trials
 
 RULES = json.loads(Path(__file__).with_suffix(".json").read_text(encoding="utf-8"))
-LOGIN = re.compile(r"(?<![a-z0-9])(?:(?:log(?:ging)?|sign(?:ing)?)[\s_-]*(?:in|on)|sso|auth(?:enticate|entication)?)(?![a-z0-9])",
+LOGIN = re.compile(r"(?:log|logging|sign|signing)(?: +|-)(?:into|in|on)|login|logon|signin|sso|authentication|authenticate|auth",
                    re.I | re.ASCII)
+BOUNDARY = re.compile(r"(?<![a-zA-Z0-9])|(?![a-zA-Z0-9])|(?<=[a-z0-9])(?=[A-Z])")
 
 
-def terms(text):
-    # Match mixed case before splitting camelCase, then catch phrases inside identifiers.
-    text = LOGIN.sub(" ", text or "")
+def terms(text, ignored_sign_in_phrases=None):
+    # Check token boundaries on the original text so camelCase never invents a space.
+    def remove(match):
+        if not (BOUNDARY.match(match.string, match.start()) and BOUNDARY.match(match.string, match.end())):
+            return match[0]
+        phrase = match[0].lower()
+        if ignored_sign_in_phrases is not None and phrase not in ignored_sign_in_phrases:
+            ignored_sign_in_phrases.append(phrase)
+        return " "
+
+    text = LOGIN.sub(remove, text or "")
     text = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)
-    text = re.sub(r"\bdon['’]t\b", "dont", LOGIN.sub(" ", text), flags=re.I | re.ASCII)
+    text = re.sub(r"\bdon['’]t\b", "dont", text, flags=re.I | re.ASCII)
     text = re.sub(r"\bread[ _-]+only\b", " ", text, flags=re.I)
     out = set(lookup.words(text)) - set(RULES["skip"])
     for phrase, words in RULES["zh"].items():

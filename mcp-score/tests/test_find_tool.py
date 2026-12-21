@@ -32,8 +32,10 @@ FIXTURES = Path(__file__).resolve().parents[2] / "mcp-server/test/fixtures"
 
 class FindTool(unittest.TestCase):
     def test_login_phrases(self):
-        for text, expected in json.loads((FIXTURES / "find_terms.json").read_text(encoding="utf-8")):
-            self.assertEqual(F.terms(text), expected, text)
+        for text, expected, phrases in json.loads((FIXTURES / "find_terms.json").read_text(encoding="utf-8")):
+            ignored = []
+            self.assertEqual(F.terms(text, ignored), expected, text)
+            self.assertEqual(ignored, phrases, text)
 
     def test_nested_credentials_and_incomplete_declarations(self):
         variables = {"token": {"isRequired": True, "isSecret": True}}

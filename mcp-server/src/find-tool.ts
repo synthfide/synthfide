@@ -60,11 +60,20 @@ type Way = { kind: "remote" | "local"; domain?: string | null; declared_keys?: b
 type Candidate = { name: string; server: Server; way: Way; index: number; operation?: Operation; match_level: "A" | "B";
   evidence_level: "E3" | "E1" | "E0"; sample: ReturnType<typeof sampleTest>; sign_in: string; unconfirmed: boolean };
 
-export function needWords(need: string, rules: Rules) {
-  const login = /(?<![a-z0-9])(?:(?:log(?:ging)?|sign(?:ing)?)[\s_-]*(?:in|on)|sso|auth(?:enticate|entication)?)(?![a-z0-9])/gi;
-  // Match mixed case before splitting camelCase, then catch phrases inside identifiers.
-  const plain = need.replace(login, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(login, " ").replace(/\bdon['’]t\b/gi, "dont").replace(/\bread[ _-]+only\b/gi, " ");
+export function needWords(need: string, rules: Rules, ignoredSignInPhrases = new Set<string>()) {
+  const login = /(?:log|logging|sign|signing)(?: +|-)(?:into|in|on)|login|logon|signin|sso|authentication|authenticate|auth/gi;
+  // Check token boundaries on the original text so camelCase never invents a space.
+  const boundary = /(?<![a-zA-Z0-9])|(?![a-zA-Z0-9])|(?<=[a-z0-9])(?=[A-Z])/y;
+  const atBoundary = (index: number) => {
+    boundary.lastIndex = index;
+    return boundary.test(need);
+  };
+  const plain = need.replace(login, (phrase, start) => {
+    if (!atBoundary(start) || !atBoundary(start + phrase.length)) return phrase;
+    ignoredSignInPhrases.add(phrase.toLowerCase());
+    return " ";
+  }).replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(/\bdon['’]t\b/gi, "dont").replace(/\bread[ _-]+only\b/gi, " ");
   const terms = new Set(words(plain).filter(w => !rules.skip.includes(w)));
   for (const [phrase, tokens] of Object.entries(rules.zh)) {
     if (need.includes(phrase)) for (const token of tokens) terms.add(token);
@@ -173,7 +182,8 @@ export async function findTool(client: ScoreClient, input: FindInput, now = new 
 async function lookupBuild(client: ScoreClient, input: FindInput, now: Date) {
   const zh = input.lang === "zh";
   const rules = manifest.parse(await client.findFile("rules"));
-  const terms = new Set(needWords(input.need, rules)), ignored_words: string[] = [];
+  const ignored = new Set<string>();
+  const terms = new Set(needWords(input.need, rules, ignored)), ignored_words: string[] = [];
   const lists = await files<string[]>(client, "word", terms, rules, posting);
   const postings = new Map<string, string[]>();
   for (const term of terms) {
@@ -242,6 +252,10 @@ async function lookupBuild(client: ScoreClient, input: FindInput, now: Date) {
     constraint_conflict: ["No related option met all your requirements.", "相关选项都未能满足全部条件。"],
     insufficient_evidence: ["Only server descriptions matched. These options are unverified.", "只有自述，未验证。"],
   };
-  return { status, conclusion: sentences[status][zh ? 1 : 0], results, unverified_candidates, ignored_words,
+  let conclusion = sentences[status][zh ? 1 : 0];
+  if (ignored.size) conclusion += zh
+    ? " 这些词被当作登录相关的说法，没有用来匹配；需要免登录请用 no_sign_in。如果你要找的是日志工具，请换个说法，例如 'read logs'。"
+    : " These phrases were treated as sign-in terms and excluded from matching. Use no_sign_in to find tools that don't require signing in. For log tools, try rephrasing your request, for example 'read logs'.";
+  return { status, conclusion, results, unverified_candidates, ignored_words, ignored_sign_in_phrases: [...ignored],
     ...(status === "constraint_conflict" ? { excluded } : {}) };
 }
