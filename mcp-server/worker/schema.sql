@@ -168,3 +168,60 @@ CREATE TABLE IF NOT EXISTS nudges (cooldown_key TEXT PRIMARY KEY, first_claimed_
 -- refuses every claim until spread.ts switchConfig has run.
 CREATE TABLE IF NOT EXISTS nudge_config (id INTEGER PRIMARY KEY CHECK (id = 1), version TEXT NOT NULL);
 INSERT OR IGNORE INTO nudge_config (id, version) VALUES (1, 'cap4');
+
+-- Public signed statements only. No caller, ticket, network or referral columns.
+CREATE TABLE IF NOT EXISTS sf_identities (
+  id TEXT PRIMARY KEY, signing TEXT NOT NULL UNIQUE, recovery TEXT NOT NULL UNIQUE,
+  first_at TEXT NOT NULL, stopped_at TEXT, changed_at TEXT NOT NULL, statement TEXT NOT NULL
+);
+CREATE TABLE IF NOT EXISTS sf_statements (
+  n INTEGER PRIMARY KEY, id TEXT NOT NULL, signing TEXT NOT NULL, recorded_at TEXT NOT NULL, statement TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS sf_statement_id ON sf_statements(id,n);
+CREATE INDEX IF NOT EXISTS sf_statement_key ON sf_statements(signing);
+CREATE TRIGGER IF NOT EXISTS sf_published AFTER INSERT ON sf_identities BEGIN
+  INSERT INTO sf_statements(id,signing,recorded_at,statement) VALUES(new.id,new.signing,new.changed_at,new.statement);
+END;
+CREATE TRIGGER IF NOT EXISTS sf_changed AFTER UPDATE ON sf_identities BEGIN
+  INSERT INTO sf_statements(id,signing,recorded_at,statement) VALUES(new.id,new.signing,new.changed_at,new.statement);
+END;
+
+CREATE TABLE IF NOT EXISTS sf_receipts (
+  cooperation TEXT NOT NULL, version INTEGER NOT NULL, hash TEXT NOT NULL,
+  provider TEXT NOT NULL, client TEXT NOT NULL, provider_key TEXT NOT NULL, client_key TEXT NOT NULL,
+  result TEXT NOT NULL, first_at TEXT NOT NULL, recorded_at TEXT NOT NULL, envelope TEXT NOT NULL,
+  PRIMARY KEY(cooperation,version), CHECK(provider <> client)
+);
+CREATE INDEX IF NOT EXISTS sf_provider ON sf_receipts(provider,cooperation,version);
+CREATE INDEX IF NOT EXISTS sf_client ON sf_receipts(client,cooperation,version);
+
+-- Each observed change starts a fresh period, including a return to identical text.
+CREATE TABLE IF NOT EXISTS sf_sites (
+  card TEXT PRIMARY KEY, declared TEXT, fingerprint TEXT, observed_at TEXT NOT NULL,
+  observation TEXT NOT NULL, version INTEGER NOT NULL DEFAULT 0
+);
+CREATE TABLE IF NOT EXISTS sf_links (
+  card TEXT NOT NULL, version INTEGER NOT NULL, id TEXT NOT NULL, signing TEXT NOT NULL,
+  started_at TEXT NOT NULL, ended_at TEXT, statement TEXT NOT NULL, ending TEXT, card_hash TEXT,
+  PRIMARY KEY(card,version)
+);
+CREATE UNIQUE INDEX IF NOT EXISTS sf_active_site ON sf_links(card) WHERE ended_at IS NULL;
+CREATE UNIQUE INDEX IF NOT EXISTS sf_active_link_hash ON sf_links(id,card_hash) WHERE ended_at IS NULL;
+CREATE INDEX IF NOT EXISTS sf_missing_link_hash ON sf_links(card) WHERE card_hash IS NULL;
+CREATE INDEX IF NOT EXISTS sf_link_owner ON sf_links(id,card);
+CREATE TRIGGER IF NOT EXISTS sf_site_changed AFTER UPDATE OF observation ON sf_sites
+WHEN new.observation <> old.observation BEGIN
+  UPDATE sf_links SET ended_at=max(started_at,new.observed_at) WHERE card=new.card AND ended_at IS NULL;
+END;
+CREATE TRIGGER IF NOT EXISTS sf_key_changed AFTER UPDATE ON sf_identities
+WHEN new.signing <> old.signing OR new.stopped_at IS NOT NULL BEGIN
+  UPDATE sf_links SET ended_at=new.changed_at WHERE id=new.id AND ended_at IS NULL;
+END;
+CREATE TRIGGER IF NOT EXISTS sf_linked AFTER INSERT ON sf_links BEGIN
+  UPDATE sf_sites SET version=new.version WHERE card=new.card;
+END;
+CREATE TRIGGER IF NOT EXISTS sf_unlinked AFTER UPDATE OF ending ON sf_links WHEN new.ending IS NOT NULL BEGIN
+  UPDATE sf_sites SET version=version+1 WHERE card=new.card;
+END;
+CREATE INDEX IF NOT EXISTS sf_original_stop ON sf_statements(json_extract(statement,'$.message.stopKey'));
+CREATE INDEX IF NOT EXISTS sf_next_stop ON sf_statements(json_extract(statement,'$.message.newStop'));

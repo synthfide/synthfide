@@ -1,0 +1,46 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="referrer" content="no-referrer">
+<title>Cooperation records · 合作记录 · Synthfide</title>
+<link rel="icon" href="/assets/favicon.svg">
+<link rel="stylesheet" href="/assets/site.css">
+<style>
+.wrap{max-width:850px}main{padding:5vh 0 4rem}h1{font-size:clamp(2rem,5vw,3rem);letter-spacing:-.035em}
+p,details,form{margin:1rem 0}section,form{padding:1.4rem;background:var(--card);border:1px solid var(--line);border-radius:18px;margin-bottom:1rem}
+input,select,button{font:inherit;border-radius:9px;background:white;border:1px solid #bbcce2;padding:.55rem .8rem;color:inherit}
+input,select{width:100%;margin:.25rem 0 .9rem}button,summary{cursor:pointer;color:#144ca8}button[type=submit]{background:#174bb7;color:white}
+dl{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:.5rem 1rem}dd{font-weight:600;text-align:right}summary{font-weight:600}
+pre{font:13px/1.55 "Geist Mono",monospace;white-space:pre-wrap}main{overflow-wrap:anywhere}#note,small{color:var(--mute)}
+@media(max-width:560px){.wrap{padding:0 14px}form,section{padding:1rem}dl{display:block}dd{text-align:left;margin-bottom:.6rem}}
+</style>
+</head>
+<body>
+<div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div class="wrap">
+<header><a class="logo" href="/"><img class="mark" alt="" width="30" height="30" src="/assets/favicon.svg">synthfide</a>
+<button id="language" type="button">中文</button></header>
+<main>
+<h1 id="title">Cooperation records · 合作记录</h1>
+<p id="lead"></p>
+<form id="check" autocomplete="off">
+<label><span id="numberLabel"></span><input id="number" required spellcheck="false" maxlength="56" placeholder="did:key:…"></label>
+<label><span id="siteLabel"></span><input id="website" maxlength="500" spellcheck="false" placeholder="example.com"></label>
+<label><span id="actionLabel"></span><select id="action"><option value="connect" id="connect"></option><option value="share_data" id="share"></option><option value="pay" id="pay"></option></select></label>
+<label><span id="proofLabel"></span><select id="confirmation"><option value="" id="unchecked"></option><option value="key_only" id="signed"></option><option value="failed" id="failed"></option></select></label>
+<div id="payment" hidden>
+<label><span id="payeeLabel"></span><input id="payee" maxlength="128" spellcheck="false"></label>
+<label><span id="networkLabel"></span><input id="network" maxlength="64" placeholder="eip155:8453"></label>
+</div>
+<button type="submit" id="search"></button>
+</form>
+<p id="progress" role="status"></p>
+<section id="results" hidden aria-live="polite"></section>
+<p id="note"></p>
+<section><h2 id="agentHeading"></h2><p id="prompt"></p><details><summary id="stepsLabel"></summary><p id="steps"></p></details><button type="button" id="copy"></button><p id="copied" role="status"></p></section>
+<a href="/privacy/" id="privacy"></a>
+</main></div>
+<script type="module" src="/assets/records.js"></script>
+</body></html>

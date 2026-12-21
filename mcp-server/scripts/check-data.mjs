@@ -4,7 +4,8 @@
 //   --launch: early.json must exist (after launch).  --partial: a local folder that holds only some reports.
 // 核对本包对公开数据的全部假设；本地目录逐条检查，线上抽样约 200 条；任何反例都以退出码 1 结束。
 import { readFile } from "node:fs/promises";
-import { LABELS, namePath, parseIndex } from "../dist/data.js";
+import { built } from "./build-path.mjs";
+const { LABELS, namePath, parseIndex } = await import(built("data.js"));
 
 const args = process.argv.slice(2), launch = args.includes("--launch"), partial = args.includes("--partial");
 const base = (args.find((a) => !a.startsWith("--")) ?? "https://synthfide.com/mcp").replace(/\/+$/, "");

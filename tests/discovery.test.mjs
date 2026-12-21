@@ -9,6 +9,17 @@ const json = (p) => JSON.parse(read(p));
 const pkg = json("mcp-server/package.json"), server = json("mcp-server/server.json");
 const remote = server.remotes.find((r) => r.type === "streamable-http").url;
 
+test("Python test instructions agree in both languages and the three test jobs meet the minimum", () => {
+  for (const folder of ["","mcp-score/"]) {
+    assert.match(read(folder+"README.md"), /tests.*Python 3\.11 or later|Python 3\.11 or later.*tests/i);
+    assert.match(read(folder+"README.zh.md"), /测试.*Python 3\.11 或更高版本/);
+  }
+  for (const job of ["test","mcp-score-tests","site-cloudflare"]) {
+    const version = read(`.github/workflows/${job}.yml`).match(/python-version:\s*["']?3\.(\d+)/);
+    assert.ok(version && Number(version[1]) >= 11, job);
+  }
+});
+
 test("agent instructions distinguish published exercises from user reports", () => {
   for (const path of ["llms.txt", "mcp-server/llms.txt", "agents/AGENTS-snippet.md", "skills/check-mcp-before-install/SKILL.md"]) {
     for (const term of ["trial", "latest", "last_7d", "listed", "connected", "attempted", "stopped_at", "reason", "trial_note",

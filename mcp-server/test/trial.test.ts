@@ -1,4 +1,5 @@
 import { readFileSync } from "node:fs";
+import { fileURLToPath } from "node:url";
 import { createServer } from "node:http";
 import { once } from "node:events";
 import { expect, it, vi } from "vitest";
@@ -10,6 +11,7 @@ import type { Check, ScoreClient } from "../src/data.js";
 import { checkResult, summary } from "../src/tools.js";
 import { verdict } from "../src/verdict.js";
 import { trial, trialFor, trialLine } from "../src/trial.js";
+import { built } from "../scripts/build-path.mjs";
 
 const origin = "https://mcp.synthfide.com";
 const read = (p: string) => JSON.parse(readFileSync(new URL("../../" + p, import.meta.url), "utf8"));
@@ -93,7 +95,7 @@ async function check(target: string, request: typeof fetch, localBase?: string, 
   const web = await get(url.href);
   const expected = noRun ? null : localBase ? sample(target) : (await get("https://synthfide.com/mcp/api/" + target + ".json")).trial;
   const worker = await call(new StreamableHTTPClientTransport(new URL(mcp.remotes[0].url), { fetch: request }), target);
-  const local = await call(new StdioClientTransport({ command: process.execPath, args: ["dist/index.js", "--read-only"],
+  const local = await call(new StdioClientTransport({ command: process.execPath, args: [fileURLToPath(built("index.js")), "--read-only"],
     env: localBase ? { SYNTHFIDE_API_BASE: localBase, SYNTHFIDE_LOOKUP_BASE: localBase } : {} }), target);
   if (noRun) {
     for (const answer of [web, worker, local]) {

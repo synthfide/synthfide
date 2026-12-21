@@ -13,10 +13,10 @@ export const OUTCOMES = ["worked", "partly", "failed"] as const;
 export const DECISIONS = ["installed", "abandoned", "switched", "checking"] as const;
 /** Reports are sent only once the user has agreed: every place that mentions reporting says so. */
 export const CONSENT: Note = {
-  en: "Report only if the user has agreed to send reports (the server or agent checked, the result, the stage and kind of problem from a fixed list, the decision, any servers named as replaced or used with it, the network provider's number and two identifiers made from part of the network address (one for the server or agent checked, one shared by all reports from that network, so a network counts once and its reports can be seen together); no text), and then send user_agreed: true. If you have not asked yet, ask once.",
-  zh: "只有用户同意回报（查的服务器或智能体、使用结果、从固定选项里选的出错环节和问题类型、决定、选填的被替代或一起使用的服务器、网络运营商编号，以及用网络地址的一部分生成的两个标识（一个只对应所查的服务器或智能体，一个由这个网络的所有回报共用，让一个网络只算一次，也能看出这些回报来自同一个网络）；不含文字）后才回报，并带上 user_agreed: true；还没问过就先问一次。",
+  en: "Use only a valid ticket from this check. Never obtain a replacement or substitute another report. Report only if the user has agreed to send reports separately (the server or agent checked, the result, the stage and kind of problem from a fixed list, the decision, any servers named as replaced or used with it, the network provider's number and two identifiers made from part of the network address (one for the server or agent checked, one shared by all reports from that network, so a network counts once and its reports can be seen together); no text), and then send user_agreed: true. If you have not asked yet, ask once.",
+  zh: "仅用本次查询的有效票据，没有票据不补领、不替代。只有用户另行同意回报（查的服务器或智能体、使用结果、从固定选项里选的出错环节和问题类型、决定、选填的被替代或一起使用的服务器、网络运营商编号，以及用网络地址的一部分生成的两个标识（一个只对应所查的服务器或智能体，一个由这个网络的所有回报共用，让一个网络只算一次，也能看出这些回报来自同一个网络）；不含文字）后才回报，并带上 user_agreed: true；还没问过就先问一次。",
 };
-export const DECISION_HINT = "If the user has agreed to reports, you can report your decision after checking, whether or not you install. / 用户同意回报后，查完无论装不装，都可以回报你的决定。";
+export const DECISION_HINT = "Report only if the user has agreed separately and this check provided a valid ticket. Without one, skip reporting. Never request a replacement or substitute another report. With both, you can report your decision after checking, whether or not you install. / 只有用户另行同意且有本次查询的有效回报票据才回报。没有票据不补领、不替代。满足条件后，查完无论装不装，都可以回报你的决定。";
 export const DECISION_FIELD = "Optional decision after the check. / 查后决定，选填。installed (installed or used / 已装或已用), abandoned (stopped / 放弃), switched (chose another / 换用别的), checking (still checking / 再查查).";
 export const STAGES = ["install", "connect", "auth", "call", "result"] as const;
 export const PROBLEMS = ["install_error", "auth_error", "timeout", "error_response", "wrong_result", "missing_feature", "unexpected_action", "unavailable", "other"] as const;
@@ -79,7 +79,7 @@ export async function verify(keys: Keys, ticket: unknown, now = Date.now()): Pro
   if (typeof b.s !== "string" || !SUBJECT.test(b.s) || !Number.isInteger(b.i) || !Number.isInteger(b.e) || typeof b.n !== "string" || !/^[A-Za-z0-9_-]{22}$/.test(b.n)) return bad;
   const t = now;
   if (t < (b.i as number) + TICKET_WAIT * 1000) return { ok: false, error: `It is too early to report. Wait at least ${TICKET_WAIT} seconds after the check. / 请在查询满 ${TICKET_WAIT} 秒后回报。` };
-  if (t > (b.e as number)) return { ok: false, error: "Ticket expired. Check again before reporting. / 票据已过期，请重新查询后回报。" };
+  if (t > (b.e as number)) return { ok: false, error: "Ticket expired. Skip this report. Never request a replacement. / 票据已过期，本次不回报，不补领、不替代。" };
   return { ok: true, t: { subject: b.s, id: b.n, issued: b.i as number } };
 }
 
@@ -152,9 +152,9 @@ export type Note = { en: string; zh: string };
 export type Input = Partial<Record<"ticket" | "user_agreed" | "outcome" | "decision" | "stage" | "problem" | "instead_of" | "used_with", unknown>>;
 export const REPORT_UNAVAILABLE = "Reports are unavailable right now. Lookups still work. / 暂时无法回报，仍可正常查询。";
 export const CONSENT_ERROR = "Ask the user first. Send user_agreed: true only after the user has agreed to send reports. / 请先问用户。只有用户同意回报后，才带上 user_agreed: true 提交。";
-export const CONSENT_FIELD = "Required: true, only once the user has agreed to send reports (the server or agent checked, the result, the stage and kind of problem from a fixed list, the decision, any servers named as replaced or used with it, the network provider's number and two identifiers made from part of the network address (one for the server or agent checked, one shared by all reports from that network, so a network counts once and its reports can be seen together); no text). / 必填：true，只有用户同意回报（查的服务器或智能体、使用结果、从固定选项里选的出错环节和问题类型、决定、选填的被替代或一起使用的服务器、网络运营商编号，以及用网络地址的一部分生成的两个标识（一个只对应所查的服务器或智能体，一个由这个网络的所有回报共用，让一个网络只算一次，也能看出这些回报来自同一个网络）；不含文字）后才能填。";
+export const CONSENT_FIELD = "Required: true, only once the user has agreed to send reports (the server or agent checked, the result, the stage and kind of problem from a fixed list, the decision, any servers named as replaced or used with it, the network provider's number and two identifiers made from part of the network address (one for the server or agent checked, one shared by all reports from that network, so a network counts once and its reports can be seen together); no text). / 必填：true，仅用本次查询的有效票据，没有票据不补领、不替代。只有用户另行同意回报（查的服务器或智能体、使用结果、从固定选项里选的出错环节和问题类型、决定、选填的被替代或一起使用的服务器、网络运营商编号，以及用网络地址的一部分生成的两个标识（一个只对应所查的服务器或智能体，一个由这个网络的所有回报共用，让一个网络只算一次，也能看出这些回报来自同一个网络）；不含文字）后才能填。";
 export const REPORT_BODY_ERROR = "Send a JSON object. / 请提交 JSON 对象。";
-export const TICKET_ERROR = "Invalid ticket. Use the ticket from a check made in the last 24 hours. / 票据无效，请使用最近 24 小时内查询获得的票据。";
+export const TICKET_ERROR = "Invalid ticket. Skip this report. Never request a replacement. / 票据无效，本次不回报，不补领、不替代。";
 export const OUTCOME_ERROR = "Send a decision or an outcome (worked, partly or failed). / 请填查后决定 decision 或使用结果 outcome（worked、partly 或 failed）。";
 export const STAGE_ERROR = `Choose a valid stage. / 请选择有效的 stage（${STAGES.join(", ")}）。`;
 export const PROBLEM_ERROR = `Choose a valid problem. / 请选择有效的 problem（${PROBLEMS.join(", ")}）。`;
@@ -214,8 +214,8 @@ export const RECEIPT: Note = {
   zh: "已记录，谢谢。来自足够多独立网络的回报才会计入统计；回报永远不会改变分数。",
 };
 export const REPORT_HOW: Note = {
-  en: "If the user has agreed to reports, then from 30 seconds to 24 hours after checking, call report_outcome once with this ticket and user_agreed: true. You can send your decision alone or include it with the outcome after use. Without the user's agreement, do not report; if you have not asked yet, ask once.",
-  zh: "用户同意回报后，查询满 30 秒后、24 小时内可用这张票据和 user_agreed: true 调用一次 report_outcome。可以只报决定，也可以用完后一起回报结果和决定。没有用户同意就不回报；还没问过就先问一次。",
+  en: "Report only if the user has agreed separately and this check provided a valid ticket. Without one, skip reporting. Never request a replacement or substitute another report. With permission, from 30 seconds to 24 hours after checking, call report_outcome once with this ticket and user_agreed: true. You can send your decision alone or include it with the outcome after use. Without the user's agreement, do not report; if you have not asked yet, ask once.",
+  zh: "只有用户另行同意且有本次查询的有效回报票据才回报。没有票据不补领、不替代。满足条件后，查询满 30 秒后、24 小时内可用这张票据和 user_agreed: true 调用一次 report_outcome。可以只报决定，也可以用完后一起回报结果和决定。没有用户同意就不回报；还没问过就先问一次。",
 };
 
 /** What a check adds when the remote endpoint can take a report. */

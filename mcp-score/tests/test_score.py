@@ -280,7 +280,7 @@ class Claims(unittest.TestCase):
         self.assertFalse(L[n]["active"])
 
     def build_with(self, ledger, names, sigs):
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         reg = [entry(name=n, packages=NPM) for n in names]
         json.dump(reg, open(os.path.join(d, "r.json"), "w"))
         json.dump({n: dict(s, packages=[npm_sig()]) for n, s in sigs.items()}, open(os.path.join(d, "s.json"), "w"))
@@ -454,7 +454,7 @@ class History(unittest.TestCase):
     NOW = datetime(2026, 12, 10, tzinfo=timezone.utc)
 
     def setUp(self):
-        self.d = tempfile.mkdtemp()
+        self.d = self.enterContext(tempfile.TemporaryDirectory())
         self.reg = [entry(packages=NPM)]
         self.sig = {"io.github.alice/tool": {"github": gh(), "packages": [npm_sig()]}}
 
@@ -538,7 +538,7 @@ class Cards(unittest.TestCase):
     def test_every_card_variant_composes_under_100kb(self):
         import card
         from PIL import Image
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         scene = os.path.join(d, "s.png")
         Image.blend(Image.linear_gradient("L").resize((1200, 630)).convert("RGB"), Image.effect_noise((1200, 630), 30).convert("RGB"), 0.35).save(scene)  # film grain, like the real scenes
         base = card.card_data(self.base(), "en", {"scores": [10, 50, 95], "early_no": 7})
@@ -567,7 +567,7 @@ class CardDrawing(unittest.TestCase):
         from PIL import Image
         d = card.card_data(S.evaluate(entry(packages=NPM), {"packages": [npm_sig()], "github": gh(security_file=None)}, now=NOW), "en")
         d.update(kw)
-        scene = os.path.join(tempfile.mkdtemp(), "s.png")
+        scene = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "s.png")
         Image.new("RGB", (1200, 630), (20, 20, 20)).save(scene)
         calls = []
         real = card.draw_text
@@ -576,7 +576,7 @@ class CardDrawing(unittest.TestCase):
             return real(img, x, top, text, *a, **k)
         card.draw_text = spy
         try:
-            card.compose(d, scene, os.path.join(tempfile.mkdtemp(), "c.jpg"))
+            card.compose(d, scene, os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "c.jpg"))
         finally:
             card.draw_text = real
         return d, {c[0]: c[1:] for c in calls}
@@ -647,7 +647,7 @@ class CardDrawing(unittest.TestCase):
         import verify_cards as V
         from PIL import Image, ImageChops
         ref = os.path.join(HERE, "golden", "00.jpg")
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         im = Image.open(ref).convert("RGB")
         self.assertEqual(V.compare(ref, ref), [])
         moved = im.copy(); moved.paste(im.crop((130, 55, 640, 112)), (130, 58)); moved.save(os.path.join(d, "m.jpg"), quality=95)
@@ -659,7 +659,7 @@ class CardDrawing(unittest.TestCase):
 
     def test_site_check_fails_when_no_card_was_made(self):
         import verify_cards as V
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         json.dump([], open(os.path.join(d, "cards.json"), "w"))
         self.assertTrue(V.site(d))
 
@@ -764,7 +764,7 @@ class Regressions(unittest.TestCase):
     def test_card_cache_drops_stale_versions(self):
         import card
         from PIL import Image
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         scene = os.path.join(d, "s.png"); Image.new("RGB", (1200, 630), (20, 20, 20)).save(scene)
         stale = os.path.join(d, "cache", "a", "en-old.jpg"); os.makedirs(os.path.dirname(stale)); open(stale, "w").write("x")
         data = card.card_data(S.evaluate(entry(packages=NPM), {"packages": [npm_sig()], "github": gh()}), "en")
@@ -844,7 +844,7 @@ class Regressions(unittest.TestCase):
         self.assertEqual(r["status"]["recent"], "pass")
 
     def test_history_verify_checks_the_events_file(self):
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         reg, sig = [entry(packages=NPM)], {"io.github.alice/tool": {"github": gh(), "packages": [npm_sig()]}}
         Hs.update(d, reg, sig, "2026-12-03", NOW)
         self.assertEqual(Hs.verify(d), [])
@@ -906,7 +906,7 @@ class Regressions(unittest.TestCase):
             self.assertIn('for-build ledger "$RUNNER_TEMP/scores" "$SCAN_DAY"', wf)
 
     def test_backdated_history_is_scored_as_of_that_date(self):
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         reg = [entry(packages=NPM, updated="2026-01-01T00:00:00Z")]
         sig = {"io.github.alice/tool": {"github": gh(pushed_at="2026-01-01T00:00:00Z"),
                                         "packages": [npm_sig(last_release="2026-01-01T00:00:00Z")]}}
@@ -1040,7 +1040,7 @@ class Round2(unittest.TestCase):
 
     def test_claimed_servers_are_rechecked_daily(self):  # P0-03: claims vanished between weekly re-checks
         import scan
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         old = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - 30 * 3600))
         reg = [entry(name="io.github.a/claimed"), entry(name="io.github.a/plain")]
         for e in reg:
@@ -1063,7 +1063,7 @@ class Round2(unittest.TestCase):
         return {"checked_at": at, "packages": [], "github": gh(**base)}
 
     def test_settlement_counts_only_this_runs_checks(self):  # P0-04: old cached results diluted the failure rate
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         now = time.time()
         fresh = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 600))
         stale = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now - 3 * 86400))
@@ -1079,7 +1079,7 @@ class Round2(unittest.TestCase):
         self.assertIn("settled: False", out.getvalue())  # 5 of 5 checks in this run failed, not 5 of 100
 
     def _official(self, sigs, env=None, ledger=None):
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         reg = [entry(name=n) for n in sigs]
         for f, v in (("r.json", reg), ("s.json", sigs), ("c.json", ledger or {})):
             json.dump(v, open(os.path.join(d, f), "w"))
@@ -1293,7 +1293,7 @@ class Round2(unittest.TestCase):
         self.assertIn('sig["checked_at"] = time.strftime', src)
 
     def _hist(self):
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         reg, sig = [entry(packages=NPM)], {"io.github.alice/tool": {"github": gh(), "packages": [npm_sig()]}}
         Hs.update(d, reg, sig, "2026-12-03", NOW)
         return d
@@ -1311,7 +1311,7 @@ class Round2(unittest.TestCase):
         self.assertEqual(Hs.context(d)["io.github.alice/tool"]["streak"], 1)
 
     def test_weekly_change_uses_todays_published_score(self):  # P1-10
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         reg, sig = [entry(packages=NPM)], {"io.github.alice/tool": {"github": gh(), "packages": [npm_sig()]}}
         Hs.update(d, reg, sig, "2026-12-01", NOW)
         Hs.update(d, reg, sig, "2026-12-08", NOW)
@@ -1358,7 +1358,7 @@ class Round2(unittest.TestCase):
         self.assertFalse([r for r in rows if r[0].startswith("npm:")])
 
     def test_card_count_no_longer_shrinks_with_the_site(self):  # 96,004 servers gave no server a card (run 50060708763)
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         for n in (20_000, 96_004, 500_000):
             self.assertEqual(build.card_budget(d, n), 3000)
 
@@ -1385,8 +1385,8 @@ class Round2(unittest.TestCase):
         card.draw_text = lambda img, x, top, text, *a, **k: drawn.append(text) or real(img, x, top, text, *a, **k)
         try:
             from PIL import Image
-            p = os.path.join(tempfile.mkdtemp(), "s.png"); Image.new("RGB", (1200, 630)).save(p)
-            card.compose(d, p, os.path.join(tempfile.mkdtemp(), "c.jpg"))
+            p = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "s.png"); Image.new("RGB", (1200, 630)).save(p)
+            card.compose(d, p, os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "c.jpg"))
         finally:
             card.draw_text = real
         self.assertIn(f"{S.DIAMOND_DAYS}+", drawn)
@@ -1507,7 +1507,7 @@ class HiddenRules(unittest.TestCase):
     def test_history_events_explain_every_change(self):
         import random
         rng = random.Random(7)
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         reg = [entry(name=f"io.github.alice/t{i}", packages=NPM) for i in range(20)]
         prev = None
         for day in range(1, 6):
@@ -1536,7 +1536,7 @@ class Incremental(unittest.TestCase):
 
     def _collect(self, reg, sigs, ledger=None, **patch):
         import scan
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         json.dump(reg, open(os.path.join(d, "r.json"), "w")); json.dump(sigs, open(os.path.join(d, "s.json"), "w"))
         cp = None
         if ledger is not None:
@@ -1568,7 +1568,7 @@ class Incremental(unittest.TestCase):
         order = []
         self._patch(scan, server_signals=lambda e, api: order.append(e["server"]["name"]) or {"name": e["server"]["name"], "checked_at": "x"})
         reg2 = reg + [entry(name="io.github.new/n", repo="https://github.com/new/n")]
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         json.dump(reg2, open(os.path.join(d, "r.json"), "w")); json.dump(sigs, open(os.path.join(d, "s.json"), "w"))
         json.dump(ledger, open(os.path.join(d, "c.json"), "w"))
         self._patch(scan, _bucket=lambda n, days=7: -1, _domain_claim=lambda d: None)
@@ -1579,7 +1579,7 @@ class Incremental(unittest.TestCase):
         import scan
         reg = [entry(name="ai.zz/remote", repo=None, remotes=[{"type": "sse", "url": "https://zz.ai/sse"}]),
                entry(name="aa.plain/x", repo=None), entry(name="io.github.a/repo"), entry(name="io.github.github/github-mcp-server")]
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         json.dump(reg, open(os.path.join(d, "r.json"), "w"))
         seen = []
         self._patch(scan, server_signals=lambda e, api: seen.append(e["server"]["name"]) or {"name": e["server"]["name"], "checked_at": "x"},
@@ -1635,7 +1635,7 @@ class Incremental(unittest.TestCase):
             return 3
         self._patch(scan, github_meta=meta)
         import scan as sc
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         json.dump(reg, open(os.path.join(d, "r.json"), "w")); json.dump(sigs, open(os.path.join(d, "s.json"), "w"))
         seen = []
         self._patch(sc, server_signals=lambda e, api: seen.append(e["server"]["name"]) or {"name": e["server"]["name"], "checked_at": "x"},
@@ -1785,7 +1785,7 @@ class Incremental(unittest.TestCase):
         self.assertEqual(run("2026-12-05T04:00:00Z", "2026-12-05T05:00:00Z"), run("2026-12-05T05:00:00Z", "2026-12-05T04:00:00Z"))
 
     def test_only_the_full_daily_run_settles_places(self):
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         reg = [entry(name="io.github.alice/tool")]
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         sigs = {"io.github.alice/tool": {"checked_at": now, "packages": [], "github": gh(claim={"server": "io.github.alice/tool"}, repo_id=1, owner_id=10, fork=False, meta_at=now, repo_missing=False)}}

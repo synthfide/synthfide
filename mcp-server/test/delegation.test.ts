@@ -1,29 +1,10 @@
 // Delegation statements: input rules, strict parsing, safe reads, budgets, observation history and the entry points.
-import { readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
 import { describe, expect, it } from "vitest";
-import type { DB, Stmt } from "../src/claim.js";
 import { agentOf, check, DAILY_EVENTS, DAILY_NEW, diff, expiresOf, FRESH_S, MAX_BYTES, MONITOR_MAX, observe, parse, principalOf, read, rescan, SCHEDULED_BATCH,
   type Answer, type Deps } from "../src/delegation.js";
 import { handle } from "../src/worker.js";
 
-const SCHEMA = readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8");
-/** D1 over the real schema in SQLite; calls counts every D1 call (a batch is one). */
-export function sqlite(): DB & { raw: DatabaseSync; calls: number } {
-  const raw = new DatabaseSync(":memory:");
-  raw.exec(SCHEMA);
-  const db = { raw, calls: 0 } as DB & { raw: DatabaseSync; calls: number };
-  const stmt = (sql: string, args: unknown[] = []): Stmt & { exec: () => { changes: number } } => ({
-    bind: (...v: unknown[]) => stmt(sql, v),
-    first: async <T,>() => (db.calls++, (raw.prepare(sql).get(...(args as never[])) as T) ?? null),
-    all: async <T,>() => (db.calls++, { results: raw.prepare(sql).all(...(args as never[])) as T[] }),
-    run: async () => (db.calls++, { meta: { changes: Number(raw.prepare(sql).run(...(args as never[])).changes) } }),
-    exec: () => ({ changes: Number(raw.prepare(sql).run(...(args as never[])).changes) }),
-  });
-  db.prepare = (sql) => stmt(sql);
-  db.batch = async (s: Stmt[]) => { db.calls++; raw.exec("BEGIN"); try { const out = s.map((x) => ({ meta: (x as any).exec() })); raw.exec("COMMIT"); return out; } catch (e) { raw.exec("ROLLBACK"); throw e; } };
-  return db;
-}
+import { sqlite } from "./sqlite.js";
 
 const AGENT = "https://agents.vendor.com/.well-known/agent-card.json";
 const OTHER = "https://other.vendor.com/.well-known/agent-card.json";

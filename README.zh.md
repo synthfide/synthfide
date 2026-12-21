@@ -89,7 +89,7 @@ AI 智能体已经开始自己挑选和安装 MCP 服务器，很快还会互相
 
 ## 给 AI 智能体：MCP 服务器
 
-[`mcp-server/`](mcp-server/) 里是 `synthfide-mcp`，有五个只读的查询工具：`check_mcp`（安装前一次拿到结论）、`get_mcp_transparency_score`（分数卡、证据和改进建议）、`search_servers`、`compare_servers` 和 `check_agent`。在远程入口上，查询结果还会附带一个 `report_outcome` 用的 ticket：用户同意回报后，智能体用完一个服务器或智能体再回报一次是否可用（不用写字）；来自足够多独立网络的回报之后，查询结果会展示近 30 天的情况。回报永远不改变分数。另有一个可选工具 `submit_feedback`，智能体可以用一句话告诉我们哪里坏了、缺什么、哪里有用；加 `--read-only` 即可去掉。免安装地址：`https://mcp.synthfide.com/mcp`。
+[`mcp-server/`](mcp-server/) 里是 `synthfide-mcp`，有五个只读的查询工具：`check_mcp`（安装前一次拿到结论）、`get_mcp_transparency_score`（分数卡、证据和改进建议）、`search_servers`、`compare_servers` 和 `check_agent`。在远程入口上，部分查询返回 `report_outcome` 用的票据。编号查询不发票据。没有票据不补领、不替代。只有用户另行同意且本次票据有效时，智能体用完一个服务器或智能体再回报一次是否可用（不用写字）；来自足够多独立网络的回报之后，查询结果会展示近 30 天的情况。回报永远不改变分数。另有一个可选工具 `submit_feedback`，智能体可以用一句话告诉我们哪里坏了、缺什么、哪里有用；加 `--read-only` 即可去掉。免安装地址：`https://mcp.synthfide.com/mcp`。
 
 一行命令装上，同时带上"装 MCP 前先查一下"的习惯：
 
@@ -140,6 +140,10 @@ curl -X POST https://mcp.synthfide.com/feedback -H 'content-type: application/js
 你会拿到一个编号；处理有结果后，会显示在你当初反馈的地方。也可以提交 [GitHub issue](https://github.com/synthfide/synthfide/issues)，或在 X 上私信 [@synthfide](https://x.com/synthfide)。
 
 透明度分衡量的是公开、可核验的项目信息，不是安全审计、背书或可靠性保证。
+
+## 运行 Python 测试
+
+运行 `agents`、`mcp-score` 和 `deploy/cloudflare` 中的测试需要 **Python 3.11 或更高版本**。用 `python --version` 查看本机版本。自动测试使用 Python 3.12。
 
 ## 许可证
 

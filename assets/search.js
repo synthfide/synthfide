@@ -119,8 +119,9 @@
     return false
   }
   var cardPath=/\.json\/*(?:$|[?#])|\/(?:\.well-known\/agent(?:-card)?|agent-card)\/*(?:$|[?#])/i;
+  var tracking=/\?utm(?:_\w+)?=[\w.-]+(?:&utm_\w+=[\w.-]+)*$/i;
   function privateAddress(v){
-    if(!cardPath.test(v))v=v.replace(/\?utm(?:_\w+)?=[\w.-]+(?:&utm_\w+=[\w.-]+)*$/i,'');
+    if(!cardPath.test(v))v=v.replace(tracking,'');
     var parts=/^(?:https?:\/\/)?([^/?#\s]+)(.*)$/is.exec(v);
     if(!parts)return true;
     var host=parts[1].split(/[^a-z0-9.-]/i,1)[0].toLowerCase().replace(/\.$/,''),path=parts[2]||'/';
@@ -197,14 +198,28 @@
     return false
   }
 
+  // Same public website fields as the records form.
+function publicSite(s) {
+  if (typeof s !== "string" || s.length > 500 || /did:|[\s\\@?#%]/i.test(s)) return false;
+  const m = /^(?:https:\/\/)?([a-z0-9.-]+)(?::443)?(\/[a-z0-9._~+/-]*)?$/i.exec(s);
+  if (!m || m[1].length > 253 || /(^|\.)(localhost|local|internal|lan|home|invalid|test|onion|arpa)$/i.test(m[1])) return false;
+  const paths = ["", "/", "/.well-known/agent-card.json", "/.well-known/agent.json",
+    "/agent-card.json", "/agent.json", "/agent-card", "/card.json", "/a2a/card.json", "/mcp"];
+  if (!paths.includes(m[2] || "")) return false;
+  if (/^(?:hooks\.slack\.com|hooks\.zapier\.com|(?:.+\.)?webhook\.office\.com)$/i.test(m[1])) return false;
+  const parts = m[1].split(".");
+  return parts.length >= 2 && /^[a-z]/i.test(parts.at(-1)) &&
+    parts.every(x => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(x));
+}
   function classify(v){
-    if(sensitive(v))return {error:W.secret};
+    if(/did:/i.test(v)||sensitive(v))return {error:W.secret};
     if(/^synthfide:/i.test(v))return /^synthfide:[0-9a-f]{16}$/i.test(v)?{agent:v.toLowerCase()}:{error:W.invalid};
 
     if(privateArgument(v))return {error:W.secret};
     // A whole address may be an agent card. Keep the original text for tool lookups.
     var url=/^https?:\/\//i.test(v);
-    if(!url&&!/^(?:[a-z0-9-]+\.)+[a-z0-9-]+\.?(?::\d*)?(?:\/|$)/i.test(v)){
+    if(!url&&/^(?:\/\/|https?:)/i.test(v))return {error:W.secret};
+    if(!url&&!/^(?:[a-z0-9-]+\.)+[a-z0-9-]+\.?(?:[:/?#%\\]|$)/i.test(v)){
       // Only route commands and identifiers. Arguments belong to /check.
       if(/^(?:npx|bunx|pnpx|npm|pnpm|yarn|uvx?|pipx?|pip3|docker|podman)\s/i.test(v)
           ||/[\/@=]/.test(v)||/^(?:mcp-|[\w-]+-mcp(?:-|$))/i.test(v))return {tool:v};
@@ -214,13 +229,20 @@
     var target=toolAddress(v);
     if(privateAddress(target))return {error:W.secret};
     if(/^(?:https?:\/\/)?(?:www\.)?github\.com(?:[:/?#]|$)/i.test(v))return {tool:target};
-    var web=/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z0-9-]+\.?)(?::(\d*))?(\/[^\s?#\\]*)?$/i.exec(v);
-    var canBeCard=web&&/^https:\/\//i.test(v)&&(!web[2]||+web[2]===443)
+    var clean=v.replace(tracking,'');
+    var web=/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z0-9-]+\.?)(?::(\d*))?(\/[^\s?#\\]*)?$/i.exec(clean);
+    if(!web)return {error:W.secret};
+    var canBeCard=/^https:\/\//i.test(v)&&(!web[2]||+web[2]===443)
       &&/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\.?$/i.test(web[1]);
     // The card service treats path case and trailing slashes as significant.
     var address=canBeCard?'https://'+web[1].toLowerCase().replace(/\.$/,'')+(web[3]||''):null;
+    var registry=!url&&/^(?:com|io|org|net|dev|ai|app|co)\.[a-z0-9.-]+\/[\w.-]+$/i.test(v);
+    if(registry)return {tool:v};
+    if(/^\/(?:api|sse)\/?$/i.test(web[3]))return publicSite(web[1])?{tool:v}:{error:W.secret};
+    if(web[3]&&web[3]!=="/"&&!publicSite(address||clean))return {error:W.secret};
+    if(clean!==v)return {tool:v};
     if(card&&url)return address?{agent:address,card:true}:{error:W.invalid};
-    if(web&&(!web[3]||web[3]==='/'))return {word:web[1].replace(/\.$/,'').toLowerCase(),domain:true};
+    if(!web[3]||web[3]==='/')return {word:web[1].replace(/\.$/,'').toLowerCase(),domain:true};
     if(address)return {both:true,tool:v,agent:address,card:true};
     return {tool:v}
   }
@@ -415,6 +437,9 @@
       .then(function(d){if(my===seq)render(d&&typeof d==='object'?d:{})},function(){if(my!==seq)return;out.className='verdict none';out.textContent='';out.appendChild(el('p','vt',W.err))})}
 
   function agentCheck(query){
+    if(!/^synthfide:[0-9a-f]{16}$/i.test(query.value)&&!publicSite(query.value)){
+      hide();out.hidden=false;out.className='verdict none';out.textContent=W.secret;return
+    }
     var my=++seq;
     hide();
     out.hidden=false;out.className='verdict wait';out.textContent=W.busy;

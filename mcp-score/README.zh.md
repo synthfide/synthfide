@@ -132,4 +132,4 @@ python scan.py signals data/registry.json data/signals.json [--github-api] [--bu
 python build.py data/registry.json data/signals.json _site --only-scanned --sources data/sources
 ```
 
-只需 Python 3.10+ 标准库。数据有误？[提交 issue](https://github.com/synthfide/synthfide/issues/new?labels=mcp-score)。
+以上命令只需 Python 3.10 或更高版本自带的工具。运行测试需要 Python 3.11 或更高版本。数据有误？[提交 issue](https://github.com/synthfide/synthfide/issues/new?labels=mcp-score)。

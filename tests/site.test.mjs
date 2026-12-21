@@ -131,12 +131,14 @@ test("copy buttons restore their own label after repeated clicks", async () => {
   }
 });
 
-test("index.html and zh/index.html are exactly what site/build.py generates", async () => {
+test("index.html and zh/index.html are exactly what site/build.py generates", async t => {
   const { execFileSync } = await import("node:child_process");
-  const { mkdtempSync, mkdirSync } = await import("node:fs");
-  const { tmpdir } = await import("node:os");
-  const out = mkdtempSync(`${tmpdir()}/site-`); mkdirSync(`${out}/zh`);
-  const build = () => execFileSync(process.env.PYTHON || (process.platform==="win32"?"python":"python3"), ["-X","utf8",fileURLToPath(new URL("../site/build.py", import.meta.url)), out]);
+  const { mkdirSync } = await import("node:fs");
+  const { tempDir, removeTemp } = await import("./temp.mjs");
+  const out = tempDir("site-");
+  t.after(() => removeTemp(out));
+  mkdirSync(out + "/zh");
+  const build = () => execFileSync(process.env.PYTHON || (process.platform==="win32"?"python":"python3"), ["-B","-X","utf8",fileURLToPath(new URL("../site/build.py", import.meta.url)), out]);
   build();
   // The builder writes LF even when Git checks out the pages with CRLF on Windows.
   assert.equal(readFileSync(`${out}/index.html`, "utf8"), en.replace(/\r\n/g, "\n"), "run python3 site/build.py");

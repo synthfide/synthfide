@@ -1,13 +1,14 @@
 // The agent check shared by the check_agent tool and GET /agent: which profile, the decision, and how to reach it.
 // check_agent 工具和 GET /agent 共用：找到档案、给出结论、返回怎么联系它。
+import { conclusion } from "./cooperation-decision.js";
 import { createHash } from "node:crypto";
-import { agentIds, assess, canonicalCard, lookupId, REASON_TEXT, safeName, sameCard, type Action, type AgentProfile, type Status } from "./agents.js";
+import { agentIds, assess, canonicalCard, checkAction, lookupId, REASON_TEXT, safeName, sameCard, type Action, type AgentProfile, type Status } from "./agents.js";
 import { CODE_RE, connectPrompt, reachOf } from "./reach.js";
 import { FORWARD_RULES, NUDGE_HOW, nudgeable } from "./spread.js";
 import type { Lang } from "./data.js";
 
 export interface AgentReader { agent(id: string): Promise<AgentProfile | null>; agentKey(code: string): Promise<string | null>; agentAcknowledged?(id: string): Promise<boolean> }
-export interface AgentQuery { agent: string; action?: Action; expected_payee?: string; network?: string }
+export interface AgentQuery { agent: string; confirmation?:"failed"|"key_only"; action?: Action; expected_payee?: string; network?: string }
 
 const HIDDEN = /^(?:[a-z0-9.-]+ )?\(address hidden [0-9a-f]{16}\)$/;
 const sha = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
@@ -80,11 +81,20 @@ export function agentResult(found: Found, q: AgentQuery, l: Lang, disclaimer: st
   const { p } = found;
   const r = found.gone ? { status: "unknown" as Status, reasons: ["CARD_GONE"], facts: [] as string[] } : assess(p, q, now);
   const i = l === "zh" ? 1 : 0;
-  const why = r.reasons.map((k) => (k === "CARD_GONE" ? CARD_GONE[i] : REASON_TEXT[k]?.[i] ?? k));
-  const reach = reachOf(p, r.status, r.reasons.includes("DATA_STALE"));
+  const action = checkAction(q);
+  const payeeMissing = action === "pay" && !r.facts.includes("PAYEE_MATCHES_DECLARATION");
+  const decision = conclusion({base:r.status,linked:false,conflict:r.reasons.includes("CITATION_MISMATCH"),stopped:false,payeeMissing},
+    q.confirmation,[...r.reasons,...(payeeMissing ? ["PAYEE_UNCONFIRMED"] : [])],l);
+  if (!p && !q.confirmation) {
+    decision.status = "unknown";
+    decision.reasons = r.reasons;
+    decision.explanation = r.reasons.map(k => k === "CARD_GONE" ? CARD_GONE[i] : REASON_TEXT[k][i]);
+  }
+  const why = decision.explanation;
+  const reach = reachOf(p, decision.status, r.reasons.includes("DATA_STALE"));
   const prompt = reach?.items.length && typeof p?.key === "string" ? connectPrompt(p.key) : null;
   const data = {
-    status: r.status, reasons: r.reasons, facts: r.facts, agent: p ? {
+    ...decision,action,facts: r.facts, agent: p ? {
       id: p.id, name: p.name ?? null, card: p.url, provider: p.provider ?? null, checked_at: p.checked_at ?? null,
       transparency_score: p.transparency?.score ?? null, identity: p.identity ?? null, continuity: p.continuity ?? null,
       reliability: p.reliability ?? null, reputation: p.reputation ?? null, domain_payees: p.payees ?? null, usage_30d: p.usage_30d ?? null,
@@ -103,5 +113,5 @@ export function agentResult(found: Found, q: AgentQuery, l: Lang, disclaimer: st
   const sent = !p ? [] : lb === null ? [l === "zh" ? "谁派它来的：暂时无法核实" : "Who sent it: cannot be checked right now"]
     : [(l === "zh" ? "谁派它来的：" : "Who sent it: ") + (lb?.length ? lb.map((x) => x.website).join(", ") : (l === "zh" ? "没有网站公开列出它" : "no website lists it publicly"))];
   const ways = reach?.items.length ? [(l === "zh" ? "联系地址：" : "Contact addresses: ") + reach.items.map((x) => x.url).join(", ")] : [];
-  return { data, text: [`status: ${r.status}`, who, ...sent, ...why.map((w) => "- " + w), ...ways, page, disclaimer].join("\n"), subject: p ? `agent:${p.id}` : undefined };
+  return { data, text: [`status: ${decision.status}`, who, decision.next, ...sent, ...why.map((w) => "- " + w), ...ways, page, disclaimer].join("\n"), subject: p ? `agent:${p.id}` : undefined };
 }

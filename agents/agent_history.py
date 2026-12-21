@@ -20,7 +20,8 @@ import agent_card as A  # noqa: E402
 import reach as R  # noqa: E402
 
 MIN_KEPT = 0.5
-TRACKED = ("url", "name", "provider", "endpoints", "signing_keys", "payees", "domain_claim")
+# website_statement is only the site claim. Verified periods are stored separately in sf_links.
+TRACKED = ("url", "name", "provider", "endpoints", "signing_keys", "payees", "domain_claim", "website_statement")
 CARRIED = TRACKED + ("interfaces",)  # last determined values kept in "known"; interfaces count as endpoints
 
 

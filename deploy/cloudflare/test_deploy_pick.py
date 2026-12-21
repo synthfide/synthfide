@@ -43,12 +43,10 @@ class Pick(unittest.TestCase):
         cls.get = g[:g.index('echo "build: run $run, artifact $art"')] + 'echo "picked $run $art" >> "$GITHUB_STEP_SUMMARY"\n'
 
     def run_step(self, script, **env):
-        tmp = tempfile.TemporaryDirectory()
-        self.addCleanup(tmp.cleanup)
-        d = tmp.name
+        d = self.enterContext(tempfile.TemporaryDirectory())
         gh = os.path.join(d, "gh")
-        with open(gh, "w", newline="\n") as f:
-            f.write(FAKE_GH)
+        with open(gh, "w", newline="\n") as script_file:
+            script_file.write(FAKE_GH)
         os.chmod(gh, os.stat(gh).st_mode | stat.S_IEXEC)
         for f in ("calls", "out", "sum"):
             open(os.path.join(d, f), "w").close()

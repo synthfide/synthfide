@@ -1,7 +1,7 @@
 // Runs the deploy workflow's reviews block in bash against a fake Cloudflare API, deploy after deploy.
 import { execFileSync } from "node:child_process";
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
+import { testDir } from "./temp.js";
 import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
@@ -26,7 +26,7 @@ esac
 `;
 
 function setup() {
-  const root = mkdtempSync(join(tmpdir(), "rvdeploy-"));
+  const root = testDir("rvdeploy-");
   const S = join(root, "state"), bin = join(root, "bin"), work = join(root, "a", "b");
   for (const d of [S, bin, work, join(root, "deploy", "cloudflare")]) mkdirSync(d, { recursive: true });
   // the workflow runs from mcp-server/worker, so ../../deploy is root/deploy here

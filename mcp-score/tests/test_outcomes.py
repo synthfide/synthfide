@@ -145,7 +145,7 @@ class Rules(unittest.TestCase):
 
 class Ledger(unittest.TestCase):
     def test_daily_append_is_chained_verified_and_holds_only_published_summaries(self):
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         small = rows(subject="server:io.github.small/one", n=3, prefix="x")
         O.update(d, rows(n=12) + small, DAY)
         self.assertEqual(H.verify(d), [])
@@ -193,11 +193,11 @@ class Ledger(unittest.TestCase):
             write = staticmethod(out.append)
         old, O.PAGE = O.PAGE, 5
         try:
-            d = tempfile.mkdtemp()
+            d = self.enterContext(tempfile.TemporaryDirectory())
             line = O.run(db, d, now=datetime(2026, 12, 18, 3, tzinfo=timezone.utc), out=W)
             judged_after_one = dict(db.judged)
             inserts = sum(1 for q, _ in db.sql if q.startswith("INSERT OR IGNORE"))
-            O.run(db, tempfile.mkdtemp(), now=datetime(2026, 12, 18, 3, tzinfo=timezone.utc), out=W)  # a rerun judges nothing again
+            O.run(db, self.enterContext(tempfile.TemporaryDirectory()), now=datetime(2026, 12, 18, 3, tzinfo=timezone.utc), out=W)  # a rerun judges nothing again
         finally:
             O.PAGE = old
         self.assertEqual(line["date"], DAY)
@@ -215,7 +215,7 @@ class Ledger(unittest.TestCase):
         self.assertFalse(re.search(r"\d", log.replace(DAY, "")), log)  # the public log carries no counts at all
 
     def test_a_ledger_under_other_rules_is_not_shown(self):
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         O.update(d, rows(n=12), DAY)
         self.assertTrue(O.latest(d))
         old, O.RULES = O.RULES, "outcomes-9"

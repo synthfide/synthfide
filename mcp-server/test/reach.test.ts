@@ -43,7 +43,8 @@ describe("how to reach it", () => {
   it("returns the addresses and a note with only the lookup code and our addresses", async () => {
     const f = await findAgent(reader(prof()), "agent.example.com");
     const r = agentResult(f!, { agent: "agent.example.com" }, "en", "d", NOW);
-    expect(r.data.status).toBe("no_known_issue");
+    expect(r.data.status).toBe("review");
+    expect(r.data.next).toContain("ask");
     expect(r.data.reach!.items.map((x) => x.url)).toEqual(["https://agent.example.com/a2a"]);
     expect(r.data.reach!.hidden).toEqual({ private: 1, unusable: 0 });
     expect(r.data.connect_prompt).toContain(`synthfide:${CODE}`);

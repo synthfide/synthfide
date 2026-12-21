@@ -19,7 +19,7 @@ jobs:
         run: node --test tests/*.test.mjs
       - name: MCP server tests
         working-directory: mcp-server
-        run: npm ci && npm test
+        run: npm ci && npm test && npm run build  # tests compile to a temporary folder; the Python check below uses dist/
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"

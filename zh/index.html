@@ -166,8 +166,9 @@
     return false
   }
   var cardPath=/\.json\/*(?:$|[?#])|\/(?:\.well-known\/agent(?:-card)?|agent-card)\/*(?:$|[?#])/i;
+  var tracking=/\?utm(?:_\w+)?=[\w.-]+(?:&utm_\w+=[\w.-]+)*$/i;
   function privateAddress(v){
-    if(!cardPath.test(v))v=v.replace(/\?utm(?:_\w+)?=[\w.-]+(?:&utm_\w+=[\w.-]+)*$/i,'');
+    if(!cardPath.test(v))v=v.replace(tracking,'');
     var parts=/^(?:https?:\/\/)?([^/?#\s]+)(.*)$/is.exec(v);
     if(!parts)return true;
     var host=parts[1].split(/[^a-z0-9.-]/i,1)[0].toLowerCase().replace(/\.$/,''),path=parts[2]||'/';
@@ -244,14 +245,28 @@
     return false
   }
 
+  // Same public website fields as the records form.
+function publicSite(s) {
+  if (typeof s !== "string" || s.length > 500 || /did:|[\s\\@?#%]/i.test(s)) return false;
+  const m = /^(?:https:\/\/)?([a-z0-9.-]+)(?::443)?(\/[a-z0-9._~+/-]*)?$/i.exec(s);
+  if (!m || m[1].length > 253 || /(^|\.)(localhost|local|internal|lan|home|invalid|test|onion|arpa)$/i.test(m[1])) return false;
+  const paths = ["", "/", "/.well-known/agent-card.json", "/.well-known/agent.json",
+    "/agent-card.json", "/agent.json", "/agent-card", "/card.json", "/a2a/card.json", "/mcp"];
+  if (!paths.includes(m[2] || "")) return false;
+  if (/^(?:hooks\.slack\.com|hooks\.zapier\.com|(?:.+\.)?webhook\.office\.com)$/i.test(m[1])) return false;
+  const parts = m[1].split(".");
+  return parts.length >= 2 && /^[a-z]/i.test(parts.at(-1)) &&
+    parts.every(x => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(x));
+}
   function classify(v){
-    if(sensitive(v))return {error:W.secret};
+    if(/did:/i.test(v)||sensitive(v))return {error:W.secret};
     if(/^synthfide:/i.test(v))return /^synthfide:[0-9a-f]{16}$/i.test(v)?{agent:v.toLowerCase()}:{error:W.invalid};
 
     if(privateArgument(v))return {error:W.secret};
     // A whole address may be an agent card. Keep the original text for tool lookups.
     var url=/^https?:\/\//i.test(v);
-    if(!url&&!/^(?:[a-z0-9-]+\.)+[a-z0-9-]+\.?(?::\d*)?(?:\/|$)/i.test(v)){
+    if(!url&&/^(?:\/\/|https?:)/i.test(v))return {error:W.secret};
+    if(!url&&!/^(?:[a-z0-9-]+\.)+[a-z0-9-]+\.?(?:[:/?#%\\]|$)/i.test(v)){
       // Only route commands and identifiers. Arguments belong to /check.
       if(/^(?:npx|bunx|pnpx|npm|pnpm|yarn|uvx?|pipx?|pip3|docker|podman)\s/i.test(v)
           ||/[\/@=]/.test(v)||/^(?:mcp-|[\w-]+-mcp(?:-|$))/i.test(v))return {tool:v};
@@ -261,13 +276,20 @@
     var target=toolAddress(v);
     if(privateAddress(target))return {error:W.secret};
     if(/^(?:https?:\/\/)?(?:www\.)?github\.com(?:[:/?#]|$)/i.test(v))return {tool:target};
-    var web=/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z0-9-]+\.?)(?::(\d*))?(\/[^\s?#\\]*)?$/i.exec(v);
-    var canBeCard=web&&/^https:\/\//i.test(v)&&(!web[2]||+web[2]===443)
+    var clean=v.replace(tracking,'');
+    var web=/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z0-9-]+\.?)(?::(\d*))?(\/[^\s?#\\]*)?$/i.exec(clean);
+    if(!web)return {error:W.secret};
+    var canBeCard=/^https:\/\//i.test(v)&&(!web[2]||+web[2]===443)
       &&/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\.?$/i.test(web[1]);
     // The card service treats path case and trailing slashes as significant.
     var address=canBeCard?'https://'+web[1].toLowerCase().replace(/\.$/,'')+(web[3]||''):null;
+    var registry=!url&&/^(?:com|io|org|net|dev|ai|app|co)\.[a-z0-9.-]+\/[\w.-]+$/i.test(v);
+    if(registry)return {tool:v};
+    if(/^\/(?:api|sse)\/?$/i.test(web[3]))return publicSite(web[1])?{tool:v}:{error:W.secret};
+    if(web[3]&&web[3]!=="/"&&!publicSite(address||clean))return {error:W.secret};
+    if(clean!==v)return {tool:v};
     if(card&&url)return address?{agent:address,card:true}:{error:W.invalid};
-    if(web&&(!web[3]||web[3]==='/'))return {word:web[1].replace(/\.$/,'').toLowerCase(),domain:true};
+    if(!web[3]||web[3]==='/')return {word:web[1].replace(/\.$/,'').toLowerCase(),domain:true};
     if(address)return {both:true,tool:v,agent:address,card:true};
     return {tool:v}
   }
@@ -462,6 +484,9 @@
       .then(function(d){if(my===seq)render(d&&typeof d==='object'?d:{})},function(){if(my!==seq)return;out.className='verdict none';out.textContent='';out.appendChild(el('p','vt',W.err))})}
 
   function agentCheck(query){
+    if(!/^synthfide:[0-9a-f]{16}$/i.test(query.value)&&!publicSite(query.value)){
+      hide();out.hidden=false;out.className='verdict none';out.textContent=W.secret;return
+    }
     var my=++seq;
     hide();
     out.hidden=false;out.className='verdict wait';out.textContent=W.busy;
@@ -534,6 +559,7 @@
     document.getElementById("search-help").hidden=false
   });
   </script>
+  <a href="../records/?lang=zh">用智能体编号查合作记录 →</a>
   <p class="free">免费查询 · 无需注册 · 证据可查</p>
   <a id="early" href="../mcp/early/" data-live="你是工具的项目方？早期认领限 {limit} 席，还剩 {left} 席 →" data-full="早期认领已满，仍可认领你的工具 →">查看早期认领资格与名单 →</a>
 </section>
@@ -543,9 +569,11 @@
 
 查工具时，告诉我查到了什么、哪些地方需要留意，以及依据。查智能体时，告诉我它是谁、哪些网站公开声明派了它，以及有什么证据。
 
-如果发现需要留意的问题、证据不足或无法查询，先问我再继续。不要发送我的密码、密钥或其他私密信息。</blockquote><details><summary>查看执行说明</summary><blockquote id="use-prompt-zh-CN-steps" lang="zh-CN">请记住这条要求，以后一直照做。只用公开名称和地址。查询前先去掉私密参数、令牌和登录信息。
+如果发现需要留意的问题、证据不足或无法查询，先问我再继续。不要发送我的密码、密钥或其他私密信息。
+
+以下可选，等我说要再做。你只准备安装和操作说明。我会在你无法查看或控制的独立可信环境中亲自创建编号、设置两个密码并另存停用凭据。若你控制同一终端，工具无法分辨是谁输入的。只有我另行同意，且本次查询仍允许提交结果时，才把使用结果发给 Synthfide。其他情况一律跳过。</blockquote><details><summary>查看执行说明</summary><blockquote id="use-prompt-zh-CN-steps" lang="zh-CN">请记住这条要求，以后一直照做。只用公开名称和地址。查询前先去掉私密参数、令牌和登录信息。发送使用结果前，先另行征得我的同意，只用本次查询给出的、仍有效的 report.ticket。缺少或失效就跳过，不再申请，也不用其他方式发送。
 1. 查工具时，从安装命令提取包名，或使用名称、公开网址。用它调用 check_mcp，或做 URL 编码后打开 https://mcp.synthfide.com/check?target=&lt;编码后的内容&gt;&amp;lang=zh ，告诉我 summary 和依据。分数低或结果不清楚时先问我。
-2. 查智能体时，使用 Synthfide 服务 https://mcp.synthfide.com/mcp ，用对方完整的名片地址调用 check_agent。准备提供数据时把 action 设为 &quot;share_data&quot;。
+2. 查智能体时，使用 Synthfide 服务 https://mcp.synthfide.com/mcp ，用对方完整的名片地址调用 check_agent。对方给了公开编号时，agent 只填对方编号，website 填已知名片。未确认当前连接时，无论历史如何，先停下来问我。信息冲突或编号停用时停下。连接用 action &quot;connect&quot;。确认答复对不上时停下，带上本地结果 confirmation。改为发资料或付款时，分别用 action &quot;share_data&quot; 或 &quot;pay&quot; 重新检查。付款前，expected_payee 填实际收款地址，network 填付款网络。无法核实收款地址时先停下。
 3. 如果它声称代表某一方，向我要我自己掌握的对方官网，不要用智能体提供的网址。只取域名（例如 example.com），去掉 https://、端口和路径。调用 check_delegation_statement，principal 填域名，agent_card_url 填完整名片地址。也可以将两个值分别做 URL 编码后打开 https://mcp.synthfide.com/delegation?principal=&lt;域名&gt;&amp;agent=&lt;名片地址&gt; 。附上档案链接。网站公开列出它不能证明某笔交易已获授权。</blockquote></details></div>
   <a href="../mcp/use/#install">把 Synthfide 装进你的 AI →</a>
 </section>

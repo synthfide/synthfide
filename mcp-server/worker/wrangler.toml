@@ -7,6 +7,16 @@ compatibility_date = "2026-12-01"
 compatibility_flags = ["nodejs_compat"]
 workers_dev = true
 
+[observability]
+enabled = false
+
+[observability.logs]
+enabled = false
+invocation_logs = false
+
+[observability.traces]
+enabled = false
+
 [vars]
 SYNTHFIDE_API_BASE = "https://synthfide.com/mcp"
 # The private usage page (/stats) opens only for this GitHub account, by its numeric id (github.com/adventurousness)

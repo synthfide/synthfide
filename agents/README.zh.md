@@ -52,16 +52,13 @@
 
 ## check_agent
 
-```
-check_agent { agent: "example.com", action: "pay", expected_payee: "0x...", network: "eip155:8453" }
-```
+查编号时向 `https://mcp.synthfide.com/agent` 发送 POST，正文示例为 `{"agent":"<对方编号>","website":"example.com","action":"connect","lang":"zh"}`。返回签名记录、合作结果、当前状态和下一步。网站可省略。收据和编号变更分别用 `offset` 和 `statement_offset` 翻页。网站关联列出最近 20 次。
 
-| 结论 | 含义 |
-|---|---|
-| `no_known_issue` | 所检查的事实中没有发现已知问题 |
-| `review` | 有需要先看一下的情况：近 30 天内收款地址、密钥、端点或卡片地址有变化；最近一次检查时卡片无法访问；签名未通过或无法读取签名密钥；卡片撤下后又重新出现。提供数据或付款前还包括：卡片未与域名关联、观察到不足 14 天、卡片格式或 https 检查未通过或未完成、没有可访问性或历史记录；付款时还包括：没有给出收款网络，或域名没有声明收款地址 |
-| `mismatch` | 你收到的收款地址（在你给出的网络上）不在该智能体域名声明的收款地址中 |
-| `unknown` | 这个卡片地址或域名没有档案，或最近 3 天没有检查记录 |
+查网站用 `GET https://mcp.synthfide.com/agent?agent=example.com&action=connect&lang=zh`，返回档案、列出它的网站、可用联系方式、当前状态和下一步。可填公开域名或名片地址，如 `https://example.com/.well-known/agent-card.json`。请勿填写私人链接。两种查询都接受 `confirmation`，仅见签名答复填 `key_only`，确认失败填 `failed`。网站单方声明不带合作记录。超过三天未能核对网站，原关联结束，恢复后需重新签名。公开内容完全相同时，仅凭这些内容无法识别网站是否换了主人。
+
+每次操作改变重新检查。连接、发资料和付款分别用 `action` 填 `connect`、`share_data` 和 `pay`。付款带上实际的 `expected_payee` 和 `network`，只向核实过的地址付款。无法确认当前连接或查不到资料时先停下来问主人。确认失败时带上 `confirmation: "failed"`，立即停下。网站冲突、编号停用或收款信息对不上也停下。只有本机工具能在实际连接上确认这次操作。连接结束后重新核对。
+
+只有用户另行同意且有本次有效回报票据才回报。编号查询不发票据。没有票据不补领、不替代。
 
 ## 谁派它来的
 

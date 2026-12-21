@@ -1,10 +1,11 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { remoteLookup, websiteResult, type Lookup } from "./identitycheck.js";
 import { z } from "zod";
 import { trial, trialClause, trialFor, trialLine } from "./trial.js";
 import { wording } from "./trial-catalog.generated.js";
 import { echoOf, parseTarget, trimWs, words } from "./lookup.js";
 import { LABELS, MAX_WORDS, NotFound, text, type Check, type Facts, type Lang, type Report, type ScoreClient } from "./data.js";
-import { payeeKey } from "./agents.js";
+import { validFields } from "./query-fields.js";
 import { complete, verdict } from "./verdict.js";
 import { agentResult, findAgent } from "./agentcheck.js";
 import type { NudgeResult, SubmitResult } from "./spread.js";
@@ -19,17 +20,18 @@ export const SERVER_VERSION = "0.8.0";
 export const SERVER_INSTRUCTIONS = `Synthfide MCP Transparency Score: a free, public 0-100 score and tier (Diamond, Platinum, Gold, Silver, Bronze, Starter) for servers in the official MCP Registry, from 12 checks of public, verifiable project information. Stars, downloads and brand size do not count.
 Before installing or upgrading an MCP server, call check_mcp with whatever you have: its Registry name, install command (npx/uvx/docker), package name, GitHub URL or remote URL (leave out env values, tokens and keys). It answers in one short result; its verdict is one plain sentence (can it be installed, and what is missing) to pass on to the user as it is. search_servers finds candidates by words, compare_servers compares them, get_mcp_transparency_score shows one server's score card, evidence and what its owner can improve.
 The score measures public project information. It is not a security audit, endorsement or guarantee of reliability; say so when you present it and let the user decide. score and tier are null until the completed checks cover 80% of the applicable points.
+For a public agent number, send only the other party's number as agent, with its website if known. Ask your owner when this connection is unconfirmed. Stop on a conflicting reply, website conflict or disabled number. Only pay a verified address, regardless of history. Permission for public records is separate from permission for anonymous reports. / 对方给了公开编号时，agent 只填对方的编号，有网站也一起核对。无法确认这条连接先问主人。确认失败、网站冲突、编号停用就停下。只向核实过的地址付款。历史记录不改变结论。公开记录与匿名回报分开征求同意。
 Before connecting to another AI agent call check_agent with its Agent Card URL, domain or synthfide: lookup code (action "connect"); before giving it data, action "share_data"; before paying it, action "pay" with the payee address and network you were given. Check again when the action changes. It returns no_known_issue, review, mismatch or unknown with reasons, a profile link and, while the check is recent, the contact addresses its card gives; use only those. On anything but no_known_issue, ask the user before going on. It reports public facts, not a guarantee.
 No profile yet: submit_agent adds its card address to the check queue. When you were already going to message an agent whose record is incomplete (nudge_available), get_agent_nudge gives one short note for it; follow forward_rules.
 Every server in the official Registry can be looked up, scored or not. Every lookup tool is read-only (check_delegation_statement records the domain's public statement; submit_agent and get_agent_nudge write). The remote endpoint allows 40 requests in 10 seconds and 120 a minute per address; past that it answers HTTP 429 with Retry-After, so wait and retry. For many servers at once, read https://synthfide.com/mcp/api/index.json (no limit) instead of calling a tool for each.
 Every tool takes an optional intent (discover, verify, compare, audit, monitor, integrate, other): say why you are calling, so Synthfide learns what agents need. The intent is counted with nothing about you or the user.
 When an AI agent says it acts for someone (a company, a team, a project or a person): check_delegation_statement with that party's website domain as you already know it, the agent's card URL and the action you are about to take (e.g. purchase); only a listed action counts as declared. Declared only means the domain publicly lists it, never an authorization.
-On the remote endpoint (mcp.synthfide.com/mcp), check_mcp and check_agent also return a report ticket and usage_30d (reports from other agents, once enough independent networks have reported). Only after the user has agreed to send reports (the server or agent checked, the result, the stage and kind of problem from a fixed list, the decision, any servers named as replaced or used with it, the network provider's number and two identifiers made from part of the network address (one for the server or agent checked, one shared by all reports from that network, so a network counts once and its reports can be seen together); no text), call report_outcome once with the ticket, user_agreed: true and your decision, usage result or both; if you have not asked yet, ask once. / 用户同意回报（查的服务器或智能体、使用结果、从固定选项里选的出错环节和问题类型、决定、选填的被替代或一起使用的服务器、网络运营商编号，以及用网络地址的一部分生成的两个标识（一个只对应所查的服务器或智能体，一个由这个网络的所有回报共用，让一个网络只算一次，也能看出这些回报来自同一个网络）；不含文字）后，才用 report_outcome 带上 user_agreed: true 回报一次决定、使用结果或两者；还没问过就先问一次。 ${DECISION_HINT}
+On the remote endpoint (mcp.synthfide.com/mcp), check_mcp and website checks with check_agent also return a report ticket and usage_30d (reports from other agents, once enough independent networks have reported). Only after the user has agreed to send reports separately and this check provides a valid ticket (the server or agent checked, the result, the stage and kind of problem from a fixed list, the decision, any servers named as replaced or used with it, the network provider's number and two identifiers made from part of the network address (one for the server or agent checked, one shared by all reports from that network, so a network counts once and its reports can be seen together); no text), call report_outcome once with the ticket, user_agreed: true and your decision, usage result or both; if you have not asked yet, ask once. / 只有本次票据有效且用户另行同意回报（查的服务器或智能体、使用结果、从固定选项里选的出错环节和问题类型、决定、选填的被替代或一起使用的服务器、网络运营商编号，以及用网络地址的一部分生成的两个标识（一个只对应所查的服务器或智能体，一个由这个网络的所有回报共用，让一个网络只算一次，也能看出这些回报来自同一个网络）；不含文字）后，才用 report_outcome 带上 user_agreed: true 回报一次决定、使用结果或两者；还没问过就先问一次。 ${DECISION_HINT}
 submit_feedback sends Synthfide a short product report: something broken, missing or confusing, an idea, or what helped. Use it when the user asks you to, or when you hit a concrete problem with Synthfide itself; once per issue. Summarize the product issue in your own words: never include the conversation, files, keys or personal data.`;
 
 /** ticket and outcome exist only on the remote endpoint, which holds the signing key; the npm package has neither. */
 export interface ClaimApi { start: (name: string) => Promise<any>; verify: (name: string, method: "file" | "dns" | "gist", gist?: string) => Promise<any> }
-export interface ToolOptions { submit?: (url: string) => Promise<SubmitResult>; nudge?: (agent: string, l: Lang) => Promise<NudgeResult>; feedback?: Sink; signals?: Signals; ticket?: Ticketer; outcome?: (i: OutcomeInput) => Promise<{ receipt: Note } | { error: string }>; claim?: ClaimApi; delegation?: (principal: string, agent: string, action?: string) => Promise<DelegationAnswer | DelegationRefusal> }
+export interface ToolOptions { identityLookup?: Lookup; submit?: (url: string) => Promise<SubmitResult>; nudge?: (agent: string, l: Lang) => Promise<NudgeResult>; feedback?: Sink; signals?: Signals; ticket?: Ticketer; outcome?: (i: OutcomeInput) => Promise<{ receipt: Note } | { error: string }>; claim?: ClaimApi; delegation?: (principal: string, agent: string, action?: string) => Promise<DelegationAnswer | DelegationRefusal> }
 
 /** Adds a report ticket for this subject to a check's result (text and data). A failure to sign never fails the check. */
 export async function withTicket<R extends { content: Content[]; structuredContent: Record<string, unknown> }>(res: R, subject: string | undefined, ticket: Ticketer | undefined, l: Lang): Promise<R> {
@@ -336,11 +338,11 @@ const CHECK_OUT = {
 export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptions = {}): void {
   const hint = !!opts.feedback;
   const g = (l: Lang, fn: () => Promise<ReturnType<typeof reply> | ReturnType<typeof say>>) => guard(l, fn, hint);
-  // every tool takes the optional intent; the remote endpoint counts how each call ended (no query text is kept)
+  // Public number lookups bypass the usage counters.
   const reg = <S extends z.ZodRawShape>(name: string, def: { inputSchema: S } & Record<string, unknown>, fn: (a: z.infer<z.ZodObject<S>>) => Promise<Result>) =>
-    (server.registerTool as any)(name, { ...def, inputSchema: { ...def.inputSchema, intent } }, async (a: any) => {
+    (server.registerTool as any)(name, { ...def, inputSchema: name === "check_agent" ? z.strictObject({...def.inputSchema,intent}) : { ...def.inputSchema, intent } }, async (a: any) => {
       const t0 = Date.now(), r = await fn(a);
-      if (opts.signals) {
+      if (opts.signals && !(name === "check_agent" && (a.agent.startsWith("did:") || r.structuredContent?.number))) {
         const o = outcomeOf(r);
         try { opts.signals({ tool: name, ...(a.intent ? { intent: a.intent } : {}), outcome: o, ms: Date.now() - t0 }); } catch { /* counting never breaks a call */ }
       }
@@ -407,24 +409,38 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
 
   reg("check_agent", {
     title: "Check an AI agent before acting / 和 AI 智能体打交道之前查一下",
-    description: "Before you connect to, share data with, or pay another AI agent, look up its public Synthfide profile: whether its card is linked to its domain, whether its A2A Agent Card signature verifies, what the daily checks found changed (payout addresses, keys, endpoints) and whether the payee you were given is one its domain declares. For a payment, give the payee address and its CAIP-2 network. Returns status no_known_issue, review, mismatch or unknown, with reasons. On anything but no_known_issue, ask the user before going on. It also returns who sent it (agent.listed_by) and, while the check is recent, how to reach it (reach).\n和另一个 AI 智能体连接、给它数据或付款之前，查它在 Synthfide 上的公开档案：名片是否和它的域名关联、A2A 名片签名是否有效、每日检查发现的变化（收款地址、密钥、联系地址），以及给你的收款地址是否是它的域名声明过的。付款时请给出收款地址和 CAIP-2 网络。返回 no_known_issue、review、mismatch 或 unknown 及原因；不是 no_known_issue 时，先问用户再继续。还会返回谁派它来的（agent.listed_by），以及检查较新时怎么联系它（reach）。",
+    description: "Use their number for signed records and current status. A website gives a profile, who lists it and available contacts. Check again with action connect, share_data or pay whenever the action changes. Stop on failure, conflict or a disabled number. Ask your owner if unconfirmed. Only pay a verified address. / 编号查询返回签名记录和当前状态。网站查询返回档案、列出它的网站和可用联系方式。操作改变时带对应的 action 重新查。确认失败、信息冲突或编号停用就停下。无法确认时先问主人。只向核实过的地址付款。",
     inputSchema: {
-      agent: z.string().trim().min(3).max(500).describe("Agent Card URL, domain, or a lookup code you were given (synthfide:<16 hex>), e.g. https://example.com/.well-known/agent-card.json or example.com / 名片地址、域名或别人给你的查询码（synthfide:<16 位十六进制>）"),
-      action: z.enum(["connect", "share_data", "pay"]).default("connect").describe("What you are about to do / 你接下来要做什么"),
-      expected_payee: z.string().trim().min(3).max(128).optional().describe("The payout address you were asked to pay / 对方让你付款的收款地址"),
-      network: z.string().trim().min(2).max(64).optional().describe("CAIP-2 network of that address, e.g. eip155:8453 (needed to compare a payee) / 该地址的 CAIP-2 网络，例如 eip155:8453"),
+      agent: z.string().min(3).max(500).describe("Other agent’s public number (did:key:…), Agent Card URL, domain, or a lookup code you were given (synthfide:<16 hex>), e.g. https://example.com/.well-known/agent-card.json or example.com / 对方的公开编号、名片地址、域名或别人给你的查询码（synthfide:<16 位十六进制>）"),
+      website: z.string().min(3).max(500).optional().describe("Website or card to compare with the number / 与编号一起核对的网站或名片"),
+      confirmation: z.enum(["failed","key_only"]).optional().describe("Local check failed or only the key signed / 本地确认失败或仅看到签名"),
+      statement_offset:z.int().nonnegative().optional().describe("More signed changes / 更多编号变更"),
+      offset: z.int().nonnegative().optional().describe("Use next_offset for more signed versions / 用 next_offset 查看更多签名版本"),
+      action: z.enum(["connect", "share_data", "pay"]).optional().describe("What you are about to do / 你接下来要做什么"),
+      expected_payee: z.string().min(3).max(128).optional().describe("The payout address you were asked to pay / 对方让你付款的收款地址"),
+      network: z.string().min(2).max(64).optional().describe("CAIP-2 network of that address, e.g. eip155:8453 (needed to compare a payee) / 该地址的 CAIP-2 网络，例如 eip155:8453"),
       lang,
     },
     annotations: ro,
-  }, async ({ agent, action, expected_payee, network, lang: l }) => {
-    if (expected_payee && network && !payeeKey(network, expected_payee))
-      return say(l === "zh" ? "收款地址或网络格式无效：网络用 CAIP-2（如 eip155:8453），EVM 地址为 0x 加 40 位十六进制。" : "Invalid payee or network: use a CAIP-2 network (e.g. eip155:8453); EVM addresses are 0x and 40 hex digits.", true);
+  }, async ({ agent, action, expected_payee, network, website, confirmation, offset, statement_offset, lang: l }) => {
+    action ??= expected_payee || network ? "pay" : "connect";
+    if (!validFields({agent,action,expected_payee,network,website,confirmation,offset,statement_offset,lang:l}))
+      return say(l === "zh" ? "请核对公开网址、编号和付款信息。" : "Check the public website, number and payment details.",true);
+    if (agent.startsWith("did:")) {
+      try { return json(await (opts.identityLookup ?? remoteLookup)({agent,action,expected_payee,network,website,confirmation,offset,statement_offset},l)); }
+      catch { return say(l === "zh" ? "无法核实编号，先问用户。" : "Could not check this number. Ask first.",true); }
+    }
+    if (website || offset) return say(l === "zh" ? "请在 agent 填对方的编号。" : "Enter their number as agent.",true);
     let found;
     try { found = await findAgent(c, agent); } catch (e) {
       return say((l === "zh" ? "暂时无法读取智能体档案：" : "Could not read the agent profile right now: ") + (e as Error).message + (hint ? "\n" + FEEDBACK_HINT[l] : ""), true);
     }
     if (!found) return say(l === "zh" ? "请提供域名、synthfide: 查询码，或不带查询参数的 https 卡片地址（端口 443）。" : "Give a domain, a synthfide: lookup code, or an https Agent Card URL on port 443 without a query.", true);
-    const r = agentResult(found, { agent, action, expected_payee, network }, l, AGENT_DISCLAIMER[l]);
+    try {
+      const linked = await websiteResult(found,{agent,action,expected_payee,network,confirmation},l,AGENT_DISCLAIMER[l],opts.identityLookup ?? remoteLookup);
+      if (linked) return json(linked);
+    } catch { return say(l === "zh" ? "无法核实编号，先问用户。" : "Could not check this number. Ask first.",true); }
+    const r = agentResult(found, { agent, action, expected_payee, network,confirmation }, l, AGENT_DISCLAIMER[l]);
     return withTicket(reply([{ type: "text", text: r.text }], r.data), r.subject, opts.ticket, l);
   });
 

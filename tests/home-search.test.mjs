@@ -6,7 +6,7 @@ import {readFileSync} from "node:fs";
 import {execFileSync} from "node:child_process";
 
 const bundle=execFileSync(process.env.PYTHON||(process.platform==="win32"?"python":"python3"),
-  ["-X","utf8","-c","import build,sys;sys.stdout.buffer.write(build.mcp_js().encode())"],
+  ["-B","-X","utf8","-c","import build,sys;sys.stdout.buffer.write(build.mcp_js().encode())"],
   {cwd:new URL("../mcp-score/",import.meta.url),encoding:"utf8"});
 
 test("only the second meaningful character starts both downloads, once per page, outside IME composition",async()=>{
@@ -141,8 +141,8 @@ test("copy keeps the verdict and replaces only the server link source",async()=>
   }
 });
 
-test("lookup codes and full card URLs use the exact endpoint, including case-sensitive paths",async()=>{
-  const card="https://a.example/Team/Agent.json";
+test("lookup codes and supported card URLs use the exact endpoint",async()=>{
+  const card="https://a.example/.well-known/agent-card.json";
   for(const v of [card,"synthfide:0123456789abcdef"]){
     const h=home({agent:{agent:{id:"a.example/Team/Agent"}}});
     await h.type(v,true);
@@ -612,12 +612,12 @@ test("a suggestion or verdict pick checks its exact Registry name, including on 
   }
 });
 
-test("card paths preserve trailing slash and case, other HTTPS paths offer a choice first",async()=>{
-  for(const url of ["https://x.com/a.json/","https://example.com/agent-card","https://example.com/Team/Card.JSON/"]){
+test("supported card paths go directly to the agent lookup and shared endpoints offer a choice",async()=>{
+  for(const url of ["https://x.com/agent.json","https://example.com/agent-card","https://example.com/a2a/card.json"]){
     const h=home({agent:{agent:null}});await h.type(url,true);
     assert.deepEqual(h.calls.map(([u])=>u),["https://mcp.synthfide.com/agent?agent="+encodeURIComponent(url)+"&lang=en"]);
   }
-  for(const path of ["/custom/path","/mcp"])for(const kind of [0,1]){
+  for(const path of ["/mcp"])for(const kind of [0,1]){
     const h=home({agent:{agent:null}});
     await h.type("https://example.com"+path,true);
     assert.deepEqual(h.calls,[]);
@@ -669,8 +669,10 @@ test("public card paths keep their original spelling with canonical HTTPS hosts"
       assert.deepEqual(h.calls,[["./mcp/api/index.json",undefined],["./agents/api/suggest.json",undefined],checkRequest(url,"en")],url);
       continue
     }
-    if(!/\.json\/*$/i.test(url))h.hsug.firstChild.children[1].emit("click");
-    assert.deepEqual(h.calls.map(([u])=>u),["https://mcp.synthfide.com/agent?agent="+encodeURIComponent("https://"+new URL(url).hostname.replace(/\.$/,"")+url.slice(url.indexOf("/",8)))+"&lang=en"],url);
+    const expected="https://"+new URL(url).hostname.replace(/\.$/,"")+url.slice(url.indexOf("/",8));
+    if (["/.well-known/agent-card.json","/.well-known/agent.json","/card.json","/agent.json","/a2a/card.json","/agent-card.json"].includes(new URL(url).pathname)) {
+      assert.deepEqual(h.calls.map(([u])=>u),["https://mcp.synthfide.com/agent?agent="+encodeURIComponent(expected)+"&lang=en"],url);
+    } else assert.deepEqual(h.calls,[],url);
   }
   for(const url of ["https://x.com:444/a.json","https://x.com:0/a.json","https://x.com:x/a.json","https://x.com:/token/a.json"]){
     const h=home();await h.type(url,true);assert.deepEqual(h.calls,[],url);
@@ -700,7 +702,7 @@ for(const kind of ["tool","agent"])test("language switch keeps the chosen "+kind
     assert.match(h.hv.textContent,tool?/已完成.*复制/:/暂时没找到.*名片地址/);
     assert.equal(h.hq.value,url);
     assert.deepEqual(h.writes,[]);
-    await h.type(url+"/other",true);assert.match(h.hsug.textContent,/你想查什么/);
+    await h.type("https://other.example.com/mcp",true);assert.match(h.hsug.textContent,/你想查什么/);
   }
 });
 
@@ -812,9 +814,9 @@ test("the built search has no query storage or cross-page replay",()=>{
 });
 
 test("the card service and fallback link share a canonical host and exact path",async()=>{
-  const card="https://example.com/Team/Agent.json/";
+  const card="https://example.com/.well-known/agent.json";
   const h=home({agent:{agent:null}});
-  await h.type(" HTTPS://EXAMPLE.COM:443/Team/Agent.json/ ",true);
+  await h.type(" HTTPS://EXAMPLE.COM:443/.well-known/agent.json ",true);
   assert.deepEqual(h.calls,[["https://mcp.synthfide.com/agent?agent="+encodeURIComponent(card)+"&lang=en",undefined]]);
   assert.equal(h.hv.children.at(-1).href,"./agents/?card="+encodeURIComponent(card)+"#who");
   assert.deepEqual(h.writes,[]);
@@ -832,7 +834,7 @@ for(const kind of ["tool","agent"])test("surrounding spaces preserve the selecte
   assert.equal(h.hsug.hidden,true);
   assert.match(h.hv.textContent,tool?/已完成.*复制/:/暂时没找到.*名片地址/);
   assert.deepEqual(h.writes,[]);
-  await h.type(url+"/new");
+  await h.type("https://new.example.com/mcp");
   assert.equal(h.hv.hidden,true);
   assert.match(h.hsug.textContent,/你想查什么/);
 });
@@ -850,5 +852,51 @@ test("a scored tool shows its medal and tier beside the answer, in both language
     const h=home({check});
     await h.type("com.example/demo",true);
     assert.equal(h.hv.children.find(c=>c.className==="vtier"),undefined,JSON.stringify(check));
+  }
+});
+
+test("tool paths, registry names and public tracking parameters stay with the tool lookup",async()=>{
+  for(const lang of ["zh","en"])for(const input of ["https://example.com/api","https://example.com/sse/",
+      "example.com/api","io.github.team/demo","com.demo/Tool.json","https://example.com/mcp?utm_source=public&utm_medium=link",
+      "https://example.com/api?utm=x","example.com/sse?utm_source=public"]) {
+    const h=home({},lang);
+    await h.type(input,true);
+    assert.deepEqual(h.calls,[checkRequest(input,lang)],input);
+    assert.deepEqual(h.jumps,[]);
+    assert.deepEqual(h.writes,[]);
+  }
+});
+
+test("private paths and unsupported cards cannot switch services with tracking parameters",async()=>{
+  for(const lang of ["zh","en"])for(const host of ["example.com","https://example.com","//example.com"]) {
+    for(const path of ["/Team/Agent.json","/agent.json/","/reset-password/abc","/invite/abc","/private","/api/private","/sse/abc",
+        "/other.json","/a/../mcp","/agent.json?utm=x","/.well-known/agent.json?utm_source=public"]) {
+      for(const suffix of path.includes("?")?[""]:["","?utm=x","?utm_source=public&utm_medium=link"]) {
+        const h=home({},lang),input=host+path+suffix;
+        await h.type(input,true);
+        h.switchLang(lang==="en"?"zh-CN":"en");await tick();
+        assert.deepEqual(h.calls,[],input);
+        assert.deepEqual(h.jumps,[],input);
+        assert.deepEqual(h.writes,[],input);
+      }
+    }
+  }
+});
+
+test("private website paths never reach either search service",async()=>{
+  for (const raw of ["example.com\\invite\\abc?utm=x","example.com:bad/invite/abc","example.com%2Finvite/abc",
+      "https:/example.com/invite/abc","https:\\\\example.com\\invite\\abc"]) {
+    const h=home();
+    await h.type(raw,true);
+    assert.deepEqual(h.calls,[],raw);
+    assert.deepEqual(h.jumps,[],raw);
+  }
+  for (const path of ["/access-token/EXAMPLE","/reset-password/EXAMPLE","/arbitrary/secret.json","/invite/EXAMPLE","/other.json"]) {
+    for (const host of ["example.com","https://example.com"]) {
+      const h=home();
+      await h.type(host+path,true);
+      assert.deepEqual(h.calls,[]);
+      assert.deepEqual(h.jumps,[]);
+    }
   }
 });

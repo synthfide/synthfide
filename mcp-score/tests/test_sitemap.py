@@ -20,7 +20,7 @@ def put(site, rel, head):
 
 class Sitemap(unittest.TestCase):
     def site(self):
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         put(d, "index.html", '<link rel="canonical" href="https://synthfide.com/">')
         put(d, "zh/index.html", '<link rel="canonical" href="https://synthfide.com/zh/">')
         put(d, "mcp/s/io.github.a/b/index.html", '<link rel="canonical" href="https://synthfide.com/mcp/s/io.github.a/b/">')

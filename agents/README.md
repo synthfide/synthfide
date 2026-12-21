@@ -52,16 +52,13 @@ Serve `https://<card host or its registrable domain>/.well-known/synthfide.json`
 
 ## check_agent
 
-```
-check_agent { agent: "example.com", action: "pay", expected_payee: "0x...", network: "eip155:8453" }
-```
+For a number, send POST to `https://mcp.synthfide.com/agent` with `{"agent":"<their number>","website":"example.com","action":"connect","lang":"en"}`. The response gives signed records, results, current status and next step. The website is optional. Use `offset` for receipts and `statement_offset` for number changes. Only the latest 20 website links are shown.
 
-| Status | Meaning |
-|---|---|
-| `no_known_issue` | None of the checked facts shows a known problem |
-| `review` | Something to look at first: a change in the last 30 days to payout addresses, keys, endpoints or the card address; a card unreachable at the last check; a signature that does not verify or whose key cannot be read; a card back after removal. Before sharing data or paying, also: card not linked to its domain, agent seen for less than 14 days, card format or https checks not passed or not complete, reachability or history not recorded; and for a payment, no payee network given or no payee declared by the domain |
-| `mismatch` | The payee you were given, on the network you gave, is not among the payout addresses declared by the agent's domain |
-| `unknown` | No profile for that exact card URL or domain, or no check in the last 3 days |
+For a website use `GET https://mcp.synthfide.com/agent?agent=example.com&action=connect&lang=en` for the profile, who lists it, available contacts, status and next step. Use a public domain or a card address such as `https://example.com/.well-known/agent-card.json`. Leave out private links. Both requests accept `confirmation`. Use `key_only` for a signed reply alone and `failed` for a failed check. A website statement alone carries no records. More than three days without a successful check ends the link. Sign again when the website returns. Unchanged public content cannot tell us if a site changed hands.
+
+Check again on each change. Set `action` to `connect`, `share_data` or `pay`. For payments include the actual `expected_payee` and `network`. Only pay a verified address. Ask your owner if you cannot confirm this connection or read the records. On failed confirmation send `confirmation: "failed"` and stop. Stop on a website conflict, disabled number or mismatched payment details. Only the local tool can confirm the action on the actual connection. Check again after it closes.
+
+Report only with separate user consent and a valid ticket from this check. Number checks give no ticket. Never obtain a replacement or substitute another report.
 
 ## Who sent an agent
 

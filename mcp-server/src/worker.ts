@@ -1,6 +1,9 @@
 // Remote, no-install entry point (Cloudflare Workers): the same tools as the npm package over Streamable HTTP,
 // plus plain HTTP GET endpoints for agents that cannot add an MCP server. Reads the same static data as the package.
 // 免安装的远程入口（Cloudflare Workers）：与 npm 包相同的工具（Streamable HTTP），外加普通 HTTP GET 接口；读取同一份静态数据。
+import { did, parseJson } from "./identity.js";
+import { activeLink, expireSites, legacyLinkRequest, observeSite, records, uploadReceipt, statement } from "./records.js";
+import { identityCheck, websiteResult, type Lookup } from "./identitycheck.js";
 import { aiCatalog, openapi, serverCard } from "./discovery.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -9,7 +12,8 @@ import { createServer } from "./server.js";
 import { AGENT_DISCLAIMER, checkResult, locateTarget, serverSubject, SERVER_VERSION, withTicket } from "./tools.js";
 import { agentResult, findAgent } from "./agentcheck.js";
 import { configOf, getNudge, purgeNudges, purgeSubmissions, queueDone, queueToScan, submitAgent, switchConfig, type NudgeDeps, type SubmitDeps } from "./spread.js";
-import { payeeKey } from "./agents.js";
+import { validFields } from "./query-fields.js";
+import type { IdentityQuery } from "./identitycheck.js";
 import { d1Store, issue, network, record, REPORT_BODY_ERROR, REPORT_UNAVAILABLE, type D1, type Input as OutcomeInput, type Keys } from "./outcome.js";
 import { trimWs } from "./lookup.js";
 import { check as delegationCheck, ERRORS as DELEGATION_ERRORS, rescan, type Deps as DelegationDeps, type ErrorCode } from "./delegation.js";
@@ -102,13 +106,13 @@ function about(origin: string) {
     mcp: `${origin}/mcp`, server_card: `${origin}/mcp/server-card`, openapi: `${origin}/openapi.json`,
     check: `${origin}/check?target=<Registry name, install command, package, GitHub URL or remote URL>&lang=en|zh`,
     search: `${origin}/search?q=<words>&limit=10`,
-    agent: `${origin}/agent?agent=<its website, Agent Card URL or synthfide: lookup code>&action=connect|share_data|pay&lang=en|zh: who it is, who sent it and how to reach it`,
+    agent: `POST ${origin}/agent {"agent":"<their number>","action":"connect","lang":"en"} returns signed records, outcomes, status and next step. 编号查询返回签名记录、结果、当前状态和下一步。GET ${origin}/agent?agent=<website or card or lookup code>&action=connect|share_data|pay&lang=en|zh returns the profile, who lists it, available contacts, status and next step. 网站查询返回档案、列出它的网站、可用联系方式、当前状态和下一步。Both accept confirmation=failed|key_only. 两种查询都可填写确认结果。`,
     submit_agent: `POST ${origin}/agents/submit with JSON {"agent_card_url": "<https Agent Card URL>"}: an agent with no profile yet is checked in the next daily scan`,
     agent_nudge: `POST ${origin}/agent/nudge with JSON {"agent": "<the other agent's card or website>"}: only when /agent answered nudge_available; a short note you may add to a message you are already sending`,
     data: `${origin}/data/find/<shard>.json, ${origin}/data/words/<shard>.json (static lookup files)`,
     docs: SITE, npm: "synthfide-mcp",
     delegation: `${origin}/delegation?principal=<that party's website domain you already know>&agent=<Agent Card URL>&action=<optional action>: whether the domain publicly lists that agent (a public statement, not an authorization)`,
-    outcome: `Only after the user has agreed to send reports: POST ${origin}/outcome with report.ticket as ticket, user_agreed: true and either or both fields / 用户同意回报后才可提交：用 report.ticket 填写 ticket，带上 user_agreed: true，另填以下一项或两项。decision (installed|abandoned|switched|checking), outcome after use / 用后结果 (worked|partly|failed)`,
+    outcome: `Report only with separate user consent and a valid ticket from this check. Without one, skip reporting. Never request a replacement or substitute another report. Only then use POST ${origin}/outcome with report.ticket as ticket, user_agreed: true and either or both fields / 只有用户另行同意且有本次查询的有效回报票据才回报。没有票据不补领、不替代。满足条件时用 report.ticket 填写 ticket，带上 user_agreed: true，另填以下一项或两项。decision (installed|abandoned|switched|checking), outcome after use / 用后结果 (worked|partly|failed)`,
     reviews: `${origin}/reviews?subject=server:<Registry name>: reviews people left with a GitHub sign-in on the server's page (one per account; not part of the score)`,
     feedback: `POST ${origin}/feedback with JSON {"message": "...", "kind": "broken|missing|confusing|idea|helpful|other"}; status: ${origin}/feedback/status?ref=<ref>`,
     limits: LIMITS,
@@ -232,6 +236,29 @@ async function readCapped(req: Request, max: number): Promise<string | null> {
   return new TextDecoder().decode(body);
 }
 
+const lookupNumber = (env: Env): Lookup => (query,lang,known) => identityCheck(scores(env),query,lang,
+  async (id,offset,history,card) => records(env.OUTCOMES as unknown as DB,id,offset,Date.now(),history,card),known);
+
+async function identityRequest(req: Request, env: Env, path: string) {
+  if (req.method !== "POST") return json({error:"POST only / 请用 POST"},405);
+  if (!env.OUTCOMES) return json({error:"Try again later. / 请稍后再试。"},503);
+  const text = await readCapped(req,8192);
+  if (!text) return json({error:"Missing or too large / 内容为空或过长"},400);
+  let body: unknown;
+  try { body = parseJson(text); } catch { return json({error:"Invalid format / 格式有误"},400); }
+  const db = env.OUTCOMES as unknown as DB;
+  if (path === "/identity/links") {
+    const result = await activeLink(db,body);
+    if (result) return json(result);
+    if (legacyLinkRequest.safeParse(body).success)
+      return json({error:"Update synthfide-mcp, then try again with the full original address. / 请更新 synthfide-mcp，再用原来的完整网址解除关联。"},400);
+    return json({error:"Check the number and the full card address. / 请核对编号和完整的名片网址。"},400);
+  }
+  const result = path === "/identity" ? await statement(db,body) : await uploadReceipt(db,body);
+  return result ? json(result === true ? { recorded:true } : result,201)
+    : json({error:"Not saved. Check the statements, keys and version. / 未收录，请核对声明、钥匙和版本。"},409);
+}
+
 async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> {
   let req = request;
   const from = originOf(request); // before /mcp rebuilds the request
@@ -242,7 +269,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     // Two approximate limits per address: a 10-second burst limit and a per-minute limit. A limiter fault never blocks,
     // but is logged. The x-synthfide-limit header says which one answered, so the live check can tell them apart.
     const key = req.headers.get("cf-connecting-ip") ?? "unknown";
-    const check = (l: Limiter | undefined, name: string) => !l ? true : l.limit({ key }).then((r) => r.success, (e) => { console.error(`${name} failed`, e instanceof Error ? e.message : e); return true; });
+    const check = (l: Limiter | undefined, name: string) => !l ? true : l.limit({ key }).then((r) => r.success, (e) => { console.error(name === "burst" ? "burst failed" : "minute failed"); return true; });
     for (const [l, name, wait] of [[env.BURST_LIMITER, "burst", 10], [env.LIMITER, "minute", 60]] as const) {
       if (!(await check(l, name))) {
         count({ tool: `limited_${name}`, outcome: "error", ms: 0 }); // counted (no address kept) so the daily digest shows whether real use is held back
@@ -251,6 +278,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     }
   }
   try {
+    if (path === "/identity" || path === "/identity/links" || path === "/receipt") return await identityRequest(req,env,path);
     if (path === "/stats" || path.startsWith("/stats/")) return await stats(req, env, path, url);
     const reviewed = reviews ? await reviewRoutes(req, env, path, url) : null;
     if (reviewed) return reviewed;
@@ -272,6 +300,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       const store = env.FEEDBACK;
       await createServer(scores(env), {
+        identityLookup: lookupNumber(env),
         signals: (s: Signal) => { count(s); used(s.tool, s.outcome); },
         ...(claimDeps(env) ? { claim: {
           start: (name: string) => claimStart(claimDeps(env)!, name, url.origin),
@@ -334,7 +363,9 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     if (path === "/agents/internal") return await agentsInternal(req, env);
     // POST /check takes {target, lang?, intent?} in the body, so a pasted command (which may hold keys) is never part of an address
     let posted: { target?: unknown; lang?: unknown; intent?: unknown } | null = null;
-    if (path === "/check" && req.method === "POST") {
+    if (path === "/agent" && req.method === "POST") {
+      if (url.search) return json({error:"Use the body only / 请只填写请求正文"},400);
+    } else if (path === "/check" && req.method === "POST") {
       try { posted = JSON.parse((await readCapped(req, 8192)) ?? ""); } catch { posted = null; }
       if (!posted || typeof posted !== "object") return json({ error: "body must be JSON: {\"target\": \"...\"}" }, 400);
       for (const k of ["lang", "intent"] as const) if (typeof posted[k] === "string") url.searchParams.set(k, posted[k] as string);
@@ -351,14 +382,28 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       return json(out);
     }
     if (path === "/agent") {
-      const p = url.searchParams, agent = trimWs(p.get("agent") ?? "");
-      const action = p.get("action") ?? undefined, expected_payee = p.get("expected_payee") ?? undefined, network = p.get("network") ?? undefined;
-      if (agent.length < 3 || agent.length > 500) return json({ error: "agent is required: its website, Agent Card URL or a synthfide: lookup code (3 to 500 characters)" }, 400);
-      if (action !== undefined && !["connect", "share_data", "pay"].includes(action)) return json({ error: "action is connect, share_data or pay" }, 400);
-      if (expected_payee && network && !payeeKey(network, expected_payee)) return json({ error: "invalid payee or network: use a CAIP-2 network (e.g. eip155:8453)" }, 400);
+      const invalid = () => json({error:"Use POST for numbers. Check the public address and payment fields. / 编号请用 POST，请核对公开网址和付款信息。"},400);
+      let fields:unknown;
+      if (req.method === "POST") {
+        try { fields = parseJson(await readCapped(req,4096) ?? ""); } catch { return invalid(); }
+      } else {
+        const p = url.searchParams;
+        if ([...p.keys()].some(k => p.getAll(k).length !== 1) || p.get("agent")?.startsWith("did:")) return invalid();
+        if (p.has("intent") && !intentOf(url)) return invalid();
+        fields = Object.fromEntries([...p].filter(([k]) => k !== "intent"));
+      }
+      if (!validFields(fields)) return invalid();
+      const {agent,lang="en",...q} = fields as IdentityQuery & {lang?:"en"|"zh"};
+      q.action ??= q.expected_payee || q.network ? "pay" : "connect";
+      if (agent.startsWith("did:")) {
+        if (!did.safeParse(agent).success) return invalid();
+        return json(await lookupNumber(env)({agent,...q},lang));
+      }
       const t0 = Date.now(), found = await findAgent(scores(env), agent);
       if (!found) return json({ error: "give a website, a synthfide: lookup code, or an https Agent Card URL on port 443 without a query" }, 400);
-      const r = agentResult(found, { agent, action: action as "connect" | "share_data" | "pay" | undefined, expected_payee, network }, lang, AGENT_DISCLAIMER[lang]);
+      const linked = await websiteResult(found,{agent,...q},lang,AGENT_DISCLAIMER[lang],lookupNumber(env));
+      if (linked) return json(linked);
+      const r = agentResult(found, {agent,...q}, lang, AGENT_DISCLAIMER[lang]);
       const out = (await withTicket({ content: [], structuredContent: r.data as Record<string, unknown> }, r.subject, ticketer(env), lang)).structuredContent;
       count({ tool: "http_agent", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: found.p ? "ok" : "not_found", ms: Date.now() - t0 });
       use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_agent", found.p ? "ok" : "not_found");
@@ -389,7 +434,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     if (path === "/" || path === "/health") return json(about(url.origin));
     return json({ error: "not found", ...about(url.origin) }, 404);
   } catch { // (a plain GET reads at most 17 files, well inside the read budget)
-    return json({ error: "temporarily unavailable, try again in a minute" }, 503); // internal details stay internal
+    return json({ error: "Try again in a minute. / 请一分钟后重试。" }, 503); // internal details stay internal
   }
 }
 
@@ -403,6 +448,14 @@ async function agentsInternal(req: Request, env: Env): Promise<Response> {
   const db = env.OUTCOMES as unknown as DB;
   let b: any;
   try { b = JSON.parse(await req.text()); } catch { return json({ error: "body must be JSON" }, 400); }
+  if (b?.action === "sites") {
+    await expireSites(db);
+    const rows = await db.prepare("SELECT card FROM sf_sites WHERE declared IS NOT NULL").all<{card:string}>();
+    return json({cards:rows.results.map(r => r.card)});
+  }
+  if (b?.action === "observe") {
+    return json({recorded:await observeSite(db,{card:b.card,at:b.at,claim:b.claim})});
+  }
   if (b?.action === "queue") return json({ urls: await queueToScan(db) });
   if (b?.action === "done") return json({ updated: await queueDone(db, Array.isArray(b.results) ? b.results : []) });
   if (b?.action === "nudge_switch") { await switchConfig(db, configOf(env.NUDGE_CAP), Math.floor(Date.now() / 1000)); return json({ config: configOf(env.NUDGE_CAP) }); }
@@ -425,7 +478,7 @@ export async function scheduled(env: Env, cron = ""): Promise<number> {
     if (env.OUTCOMES) {
       const db = env.OUTCOMES as unknown as DB;
       await purgeSubmissions(db).catch(() => undefined); // network hashes of submissions: 30 days, first, whatever else fails
-      await rollup(db).catch((e) => console.error("rollup failed", e instanceof Error ? e.message : e));
+      await rollup(db).catch((e) => console.error("rollup unavailable"));
       await purgeNudges(db, configOf(env.NUDGE_CAP), Math.floor(Date.now() / 1000)).catch(() => undefined);
     }
     return 0;

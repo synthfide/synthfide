@@ -22,7 +22,7 @@ def rec(score, rules=S.RULES_VERSION, **status):
 
 def hdir(days):
     """days: {date: {name: record}} written as the daily history writes them."""
-    d = tempfile.mkdtemp()
+    d = unittest.enterModuleContext(tempfile.TemporaryDirectory())
     os.makedirs(os.path.join(d, "snapshots"))
     with open(os.path.join(d, "manifest.jsonl"), "w", encoding="utf-8") as m:
         for day in sorted(days):

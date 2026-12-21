@@ -132,4 +132,4 @@ python scan.py signals data/registry.json data/signals.json [--github-api] [--bu
 python build.py data/registry.json data/signals.json _site --only-scanned --sources data/sources
 ```
 
-Stdlib Python 3.10+, no dependencies. Wrong data? [Open an issue](https://github.com/synthfide/synthfide/issues/new?labels=mcp-score).
+The commands above use Python 3.10 or later and its built-in tools. The tests require Python 3.11 or later. Wrong data? [Open an issue](https://github.com/synthfide/synthfide/issues/new?labels=mcp-score).
