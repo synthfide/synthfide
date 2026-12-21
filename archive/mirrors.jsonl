@@ -17,3 +17,11 @@
 {"attempt":2,"checked_at":"2026-12-20T13:23:59.753158+00:00","date":"2026-12-20","error":"timeout","file":"ed25519.pub"}
 {"date":"2026-12-20","published":"b520dc17522fc0dfbf375d99b3e69e7562baca14425723153b5c76946fe03d63","status":"queued","version":"d04b0cffde840b765ca6e9592c39d7f6f78891cefe00970af44721fff13e916c"}
 {"date":"2026-12-21","published":"09ac5c9c9864210e42c6b7b043542fab58d3c24c815be14f2470ef221ea4b018","status":"queued","version":"fc85eb2b6433eee8e1fd676a99cd43cc2e00db2e94512941f47a381ec5635a54"}
+{"attempt":1,"checked_at":"2026-12-21T05:51:32.828125+00:00","date":"2026-12-21","error":"content_differs","file":"2026-12-21.json","version":"fc85eb2b6433eee8e1fd676a99cd43cc2e00db2e94512941f47a381ec5635a54"}
+{"attempt":2,"checked_at":"2026-12-21T05:52:19.957755+00:00","date":"2026-12-21","error":"network","file":"2026-12-21.json","version":"fc85eb2b6433eee8e1fd676a99cd43cc2e00db2e94512941f47a381ec5635a54"}
+{"attempt":1,"checked_at":"2026-12-21T05:53:21.247955+00:00","date":"2026-12-21","error":"network","file":"2026-12-21.json.sig","version":"fc85eb2b6433eee8e1fd676a99cd43cc2e00db2e94512941f47a381ec5635a54"}
+{"attempt":2,"checked_at":"2026-12-21T05:54:06.321559+00:00","date":"2026-12-21","error":"network","file":"2026-12-21.json.sig","version":"fc85eb2b6433eee8e1fd676a99cd43cc2e00db2e94512941f47a381ec5635a54"}
+{"attempt":1,"checked_at":"2026-12-21T05:54:51.517690+00:00","date":"2026-12-21","error":"network","file":"chain.jsonl","version":"fc85eb2b6433eee8e1fd676a99cd43cc2e00db2e94512941f47a381ec5635a54"}
+{"attempt":2,"checked_at":"2026-12-21T05:55:36.489661+00:00","date":"2026-12-21","error":"network","file":"chain.jsonl","version":"fc85eb2b6433eee8e1fd676a99cd43cc2e00db2e94512941f47a381ec5635a54"}
+{"attempt":1,"checked_at":"2026-12-21T05:57:08.040100+00:00","date":"2026-12-21","error":"timeout","file":"ed25519.pub","version":"fc85eb2b6433eee8e1fd676a99cd43cc2e00db2e94512941f47a381ec5635a54"}
+{"attempt":2,"checked_at":"2026-12-21T05:57:42.224047+00:00","date":"2026-12-21","file":"ed25519.pub","url":"https://web.archive.org/web/20261221055729/https://synthfide.com/mcp/archive/ed25519.pub","version":"fc85eb2b6433eee8e1fd676a99cd43cc2e00db2e94512941f47a381ec5635a54"}
