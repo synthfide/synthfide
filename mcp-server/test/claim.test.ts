@@ -224,7 +224,7 @@ describe("daily re-check", () => {
     withFile = false; t += 3600_000; expect(await recheck(d, N0)).toBe("missing");
   });
   it("an unreadable source changes nothing", async () => {
-    let up = true; const t = Date.parse("2026-12-18T00:00:00Z");
+    let up = true; const t = Date.now(); // status() compares with the real clock
     const d = deps({ now: () => t, routes: [(u) => (up ? undefined : u.includes("api.github.com") ? J({}, 502) : undefined), reg(N0, R), repoApi("alice/tool", 7, 70), file("alice/tool", { servers: [N0] })] });
     await claimFile(d); up = false;
     for (let i = 0; i < 3; i++) expect(await recheck(d, N0)).toBe("unknown");

@@ -2,7 +2,7 @@
 
 ## English
 
-Read `trial` in `check_mcp` (remote or local npm) or `GET /check`. When present, show the question and time from `latest` and the results from `last_7d`. If a result is missing, say “Not verified”. When `attempted` is false, say “No tool call” and explain `stopped_at` and `reason`. Show the call time only for a call that was made. `listed` tells what the server offered. `connected` records whether Synthfide read its tool list at that time. `passed` means the text of the public answer contained every phrase in `contains_all` exactly. Only `usage_30d` summarizes users’ reports. Exercises leave scores unchanged. To repeat one, use its `endpoint`, `tool` and `input`. https://synthfide.com/mcp/try/
+Read `trial` in `check_mcp` (remote or local npm) or `GET /check`. Keep the first sentence of `verdict` intact. A high score describes public information. Use `concerns` as written. If `trial` is null, show `trial_note` as written or omit the line if empty. “In the public exercise list; first results are not out yet” is only for a listed tool with no record. If a record cannot be confirmed, say “Public exercise results could not be confirmed right now”. When a run exists, show the questions and time from `latest` and results from `last_7d`. Say “Not verified” for a missing question result. When `attempted` is false, say “No tool call” and explain `stopped_at` and `reason`. Show the call time only for a call that was made. If `listed` is null, say “Could not confirm whether the tool is listed”. For `wrong_answer`, say the answer “did not include all the required phrases”. `connected` records whether Synthfide read its tool list at that time. `passed` means the text of the public answer contained every phrase in `contains_all` exactly. Only `usage_30d` summarizes users’ reports. Exercises leave scores unchanged. To repeat one, use its `endpoint`, `tool` and `input`. https://synthfide.com/mcp/try/
 
 For every check, send only the identifier: never environment variables, tokens or keys; from a URL drop any user name or password and everything from `?` or `#` on; ask me first if it is an internal or private address.
 
@@ -14,7 +14,7 @@ Only with separate user consent and a valid ticket from this check, after you ha
 
 ## 中文
 
-从 `check_mcp`（远程或本地 npm 包）或 `GET /check` 读取 `trial`。有记录时，展示 `latest` 中的题目、时间和 `last_7d` 中近 7 天的结果。查不到结果时写“未验证”。如果 `attempted` 为假，写“没有调用”，用 `stopped_at` 和 `reason` 说明停在哪一步和原因。只显示实际调用的用时。`listed` 表示服务器自己列出了工具，`connected` 表示 Synthfide 当时成功读到工具清单，`passed` 表示公开练习的文字回答原样包含 `contains_all` 中的每一项，`usage_30d` 单独汇总使用者回报。练习不影响分数。按 `endpoint`、`tool` 和 `input` 可以自己重试。https://synthfide.com/mcp/try/?lang=zh
+从 `check_mcp`（远程或本地 npm 包）或 `GET /check` 读取 `trial`。完整转述 `verdict` 第一句。高分说明公开信息的完整程度。按 `concerns` 原文说明缺失项。`trial` 为 `null` 时，原样展示 `trial_note`，为空则省略。只有名单里的工具还没有记录时，才写“在公开练习名单里，首次结果还没出来”。记录无法确认时，写“暂时无法确认公开练习结果”。有记录时，展示 `latest` 中的题目、时间和 `last_7d` 中近 7 天的结果。某题缺少结果时，该题写“未验证”。如果 `attempted` 为假，写“没有调用”，用 `stopped_at` 和 `reason` 说明停在哪一步和原因。只显示实际调用的用时。`listed` 为 `null` 时，写“没能确认工具是否在清单里”。`wrong_answer` 表示“回答没包含全部指定原文”。`connected` 表示 Synthfide 当时成功读到工具清单，`passed` 表示公开练习的文字回答原样包含 `contains_all` 中的每一项，`usage_30d` 单独汇总使用者回报。练习不影响分数。按 `endpoint`、`tool` 和 `input` 可以自己重试。https://synthfide.com/mcp/try/?lang=zh
 
 每次查询都只发送标识本身：不要带环境变量、令牌或密钥；网址去掉用户名、密码以及 `?` 或 `#` 开始的部分；内网或私人地址先问我。
 

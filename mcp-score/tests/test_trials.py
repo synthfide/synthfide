@@ -5,6 +5,7 @@ import gzip
 import hashlib
 import json
 import os
+import shutil
 import socket
 import ssl
 import subprocess
@@ -22,9 +23,13 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import build
 import daily_archive as archive
 import history as H
+import mirror_daily as M
+import publication as P
 import retention
 import tool_list as TL
 import trials as T
+import trial_refresh
+import verify_daily as V
 from trials.__main__ import daily
 
 NAME = "com.microsoft/microsoft-learn-mcp"
@@ -35,7 +40,300 @@ def reply(rid, result):
 
 
 class Trials(unittest.TestCase):
+    def test_replace_signed_head_preserves_every_other_record(self):
+        today = datetime.now(timezone.utc).date()
+        day = today.isoformat()
+        secret = base64.b64encode(Ed25519PrivateKey.generate().private_bytes_raw()).decode()
+        with tempfile.TemporaryDirectory() as directory, patch.dict(os.environ, SYNTHFIDE_SIGNING_KEY=secret):
+            ledger = Path(directory)
+            history, work = ledger / "history", ledger / "scores/history"
+            (history / "snapshots").mkdir(parents=True)
+            last = None
+            for n in range(4):
+                date = (today - timedelta(days=3-n)).isoformat()
+                last = H.commit(history, date, "original", {"server": {"state": "unknown"}},
+                                [{"date": date, "server": "server"}], last)
+                archive.append(ledger, str(n) * 40)
+            retention.trim(history, (today - timedelta(days=2)).isoformat(), "b" * 40)
+            retention.view(ledger, work.parent, ["history"], "")
+            marker = ledger / "last-full-success.json"
+            marker.write_text(json.dumps({"day": day, "run": 123}))
+            index = ledger / "archive/chain.jsonl"
+            original = index.read_bytes().splitlines()
+            snap = f"snapshots/{day}.json.gz"
+            old = H._read_gz(history / snap)
+            keep = [marker, history / "latest.json.gz", history / "events.jsonl", history / "window.json"]
+            keep += [p for p in (history / "snapshots").iterdir() if p != history / snap]
+            saved = {p: p.read_bytes() for p in keep}
+            source = ledger / "trials.json"
+            source.write_text("{}")
+            with self.assertRaisesRegex(ValueError, "no complete"):
+                trial_refresh.refresh(ledger, work, day, source)
+            self.assertEqual(index.read_bytes().splitlines(), original)
+            for n in (4, 5):
+                results = T.run(self.send)
+                with patch.object(T, "run", return_value=results) as run:
+                    self.assertEqual(daily(work, day), {})
+                    source.write_text(json.dumps(daily(work, day, replace=True)))
+                    run.assert_called_once_with(day=day)
+                proof = ledger / "archive" / (day + ".json" + V.REKOR)
+                proof.write_bytes(b"obsolete")
+                trial_refresh.refresh(ledger, work, day, source)
+                self.assertFalse(proof.exists())
+                archive.append(ledger, str(n) * 40)
+                trial_refresh.require_today(ledger, day)
+                self.assertEqual(H.verify(work), [])
+                self.assertEqual(H._read_gz(history / snap), dict(old, trials=results))
+                self.assertEqual((history / snap).read_bytes(), (work / snap).read_bytes())
+                self.assertEqual(index.read_bytes().splitlines()[:-1], original[:-1])
+                self.assertEqual({p: p.read_bytes() for p in keep}, saved)
+                self.assertIn("valid signature", V.verify(day, ledger))
+            tomorrow = (today + timedelta(days=1)).isoformat()
+            H.commit(history, tomorrow, "new", {}, [], H.prepare(history))
+            archive.append(ledger, "6" * 40)
+            self.assertEqual(H.verify(history), [])
+            self.assertIn("valid signature", V.verify(tomorrow, ledger))
+            with self.assertRaisesRegex(ValueError, "does not end"):
+                trial_refresh.require_today(ledger, day)
+
+    def test_wait_is_kept_across_restarts_and_skips_only_that_host(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp, "wait.json")
+            endpoint = T.ALLOWED[NAME][0]
+            calls = []
+            def send(url, *args, **kwargs):
+                calls.append(url)
+                if url == endpoint:
+                    return TL.Answer(429, {"retry-after": "3600"}, b"")
+                return self.send(url, *args, **kwargs)
+            T.run(send, wait_file=state)
+            self.assertEqual(calls.count(endpoint), 1)
+            calls.clear()
+            results = T.run(send, wait_file=state)
+            self.assertNotIn(endpoint, calls)
+            self.assertTrue(calls)
+            self.assertEqual(H._trials_for_day(results, H._today()), results)
+            for row in results[NAME]["results"]:
+                self.assertIsNone(row["status"])
+                self.assertFalse(row["attempted"])
+                self.assertEqual(row["stopped_at"], "retry_after")
+            state.write_text('{"learn.microsoft.com":"2000-01-01T00:00:00Z"}')
+            T.run(send, wait_file=state)
+            self.assertEqual(calls.count(endpoint), 1)
+            calls.clear()
+            state.write_text('{"learn.microsoft.com":"invalid"}')
+            with self.assertRaises(ValueError):
+                T.run(send, wait_file=state)
+            self.assertFalse(calls)
+
+    def test_429_save_failure_new_runner_respects_hold_and_original_receipt(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, TRIAL_KEEP="offline",
+                TRIAL_RECEIPTS=tmp, GITHUB_RUN_ID="11", GITHUB_RUN_ATTEMPT="2"):
+            start = datetime.fromisoformat("2026-12-19T10:00:00Z").timestamp()
+            host, endpoint = "learn.microsoft.com", T.ALLOWED[NAME][0]
+            remote = {}
+            state = Path(tmp, "runner1/waits.json")
+            calls = []
+            def keep(args, check, stdout):
+                self.assertIs(stdout, sys.stderr)
+                if args[0] == "gh":
+                    self.assertEqual(args[3:6], ["11", "-n", "trial-waits-2"])
+                    shutil.copyfile(Path(tmp, host + ".json"), Path(args[-1], host + ".json"))
+                    return
+                doc = json.loads(state.read_bytes())
+                if os.environ["GITHUB_RUN_ID"] == "11" and isinstance(doc[host], str):
+                    raise subprocess.CalledProcessError(1, "push")
+                remote.clear()
+                remote.update(doc)
+            def send(url, *args, **kwargs):
+                calls.append(url)
+                if url == endpoint:
+                    self.assertEqual(remote[host]["run"], int(os.environ["GITHUB_RUN_ID"]))
+                    return TL.Answer(429, {"retry-after": "3600"}, b"")
+                return self.send(url, *args, **kwargs)
+            def fresh(run):
+                nonlocal state
+                os.environ["GITHUB_RUN_ID"] = str(run)
+                state = Path(tmp, f"runner{run}/waits.json")
+                T._write(state, remote)
+                calls.clear()
+                return T.run(send, wait_file=state)
+            with patch.object(T.subprocess, "run", side_effect=keep), patch.object(T.time, "time", return_value=start) as clock:
+                with self.assertRaises(subprocess.CalledProcessError):
+                    T.run(send, wait_file=state)
+                self.assertEqual(remote, {host: {"run": 11, "attempt": 2}})
+                self.assertEqual(calls, [endpoint])
+                receipt = Path(tmp, host + ".json")
+                actual = json.loads(receipt.read_bytes())
+                self.assertEqual(actual["until"], TL.now_ts(start + 3600))
+                for bad in (dict(actual, host="other"), dict(actual, source={"run": 12, "attempt": 2}),
+                            dict(actual, until="invalid"), None):
+                    if bad:
+                        T._write(receipt, bad)
+                    else:
+                        receipt.unlink()
+                    result = fresh(12)
+                    self.assertNotIn(endpoint, calls)
+                    self.assertTrue(calls)
+                    self.assertTrue(T.complete_run(result))
+                    for row in result[NAME]["results"]:
+                        self.assertIsNone(row["status"])
+                        self.assertFalse(row["attempted"])
+                    self.assertIsInstance(remote[host], dict)
+                T._write(receipt, actual)
+                clock.return_value = start + 3599
+                fresh(13)
+                self.assertNotIn(endpoint, calls)
+                self.assertEqual(remote[host], actual["until"])
+                clock.return_value += 1
+                fresh(14)
+                self.assertEqual(calls.count(endpoint), 1)
+
+    def test_reservation_failure_sends_nothing_and_crash_holds_only_one_host(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, TRIAL_KEEP="offline", TRIAL_RECEIPTS=""):
+            state = Path(tmp, "waits.json")
+            send = Mock(side_effect=KeyboardInterrupt)
+            with patch.object(T.subprocess, "run", side_effect=subprocess.CalledProcessError(1, "keep")):
+                with self.assertRaises(subprocess.CalledProcessError):
+                    T.run(send, wait_file=state)
+            send.assert_not_called()
+            state.unlink()
+            with patch.object(T.subprocess, "run"):
+                with self.assertRaises(KeyboardInterrupt):
+                    T.run(send, wait_file=state)
+                send.assert_called_once()
+                with patch.object(T.time, "time", return_value=datetime.fromisoformat("2027-01-30T10:00:00Z").timestamp()):
+                    results = T.run(self.send, wait_file=state)
+                self.assertEqual(results[NAME]["results"][0]["stopped_at"], "retry_after")
+                self.assertEqual(self.requests.count("initialize"), 2)
+
+    def test_wait_storage_error_is_not_a_connection_failure(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, TRIAL_RECEIPTS=tmp):
+            state = Path(tmp, "waits.json")
+            send = Mock(return_value=TL.Answer(429, {"retry-after": "172800"}, b""))
+            real = T._keep
+            def save(path, waits):
+                if isinstance(waits["learn.microsoft.com"], str):
+                    raise OSError("disk full")
+                real(path, waits)
+            with patch.object(T, "_keep", side_effect=save), self.assertRaisesRegex(RuntimeError, "not saved"):
+                T.run(send, wait_file=state)
+            send.assert_called_once()
+            self.assertIsInstance(T._waits(state)["learn.microsoft.com"], dict)
+            saved = json.loads(Path(tmp, "learn.microsoft.com.json").read_bytes())
+            self.assertGreater(saved["until"], TL.now_ts(T.time.time() + 86400))
+
+    @unittest.skipUnless(shutil.which("bash"), "requires bash")
+    def test_noisy_wait_saver_and_bash_env_leave_json_parseable(self):
+        root = Path(H.__file__).resolve().parents[1]
+        with tempfile.TemporaryDirectory() as tmp:
+            d = Path(tmp)
+            helper = d / "helper.sh"
+            helper.write_bytes(b"echo saved\n")
+            env = dict(os.environ, TRIAL_KEEP=helper.as_posix(), TRIAL_RECEIPTS="",
+                       BASH_ENV=(root / "mcp-score/metrics/step.sh").as_posix(), RUNNER_TEMP=d.as_posix(),
+                       GITHUB_WORKSPACE=root.as_posix(), GITHUB_ACTION="save", GITHUB_JOB="test",
+                       GITHUB_STEP_SUMMARY=(d / "summary").as_posix())
+            script = """
+import json, sys, trials as t
+from pathlib import Path
+answer = t.TL.Answer(429, {"retry-after":"3600"}, b"")
+print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
+"""
+            output = d / "trials.json"
+            with output.open("wb") as out:
+                completed = subprocess.run([sys.executable, "-c", script, d / "waits.json"], cwd=root / "mcp-score",
+                                           env=env, stdout=out, stderr=subprocess.PIPE, check=True)
+            self.assertIn(b"saved", completed.stderr)
+            self.assertIn(b"Python request headers", completed.stderr)
+            self.assertTrue(T.complete_run(json.loads(output.read_bytes())))
+
+    def test_earlier_signature_proofs_and_copies_survive_replacement(self):
+        key = base64.b64encode(Ed25519PrivateKey.generate().private_bytes_raw()).decode()
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, SYNTHFIDE_SIGNING_KEY=key,
+                GITHUB_RUN_ID="50", GITHUB_RUN_ATTEMPT="2", GITHUB_SHA="f"*40, TRIALS_ONLY="true"):
+            root = Path(tmp)
+            folder, work, day = root / "history", root / "build/history", H._today()
+            for name in ("registry.json", "signals.json"):
+                (root / name).write_bytes(b"{}")
+            digest = P.bind(root, root, day, day + "T01:00:00Z", {"registry": 1, "scan": 2})
+            H.update(folder, [], {}, day, inputs_sha256=digest)
+            archive.append(root, "a"*40)
+            (root / "last-full-success.json").write_bytes(V.encode(P.marker(root, day)))
+            retention.view(root, work.parent, ["history"], "")
+            store = root / "archive"
+            proof = store / (day + ".json.rekor")
+            proof.write_bytes(b"first proof")
+            log = store / "mirrors.jsonl"
+            captures = {}
+            def save(name, data):
+                stamp = str(20261218010000 + len(captures))
+                captures[stamp, name] = data
+                return {"url": V.WAYBACK + "/web/" + stamp + "/" + V.ARCHIVE + name}, 0
+            def mirror():
+                with patch.object(M, "save", side_effect=save), patch.object(M.time, "sleep"):
+                    M.mirror(store, V.digest((store / "chain.jsonl").read_bytes()))
+            mirror()
+            old = V.digest((store / (day + ".json")).read_bytes())
+            previous = root / "previous"
+            archive.publish(root, previous)
+            P.stamp(root, previous)
+            results = root / "exercises.json"
+            results.write_bytes(V.encode(T.run(self.send)))
+            trial_refresh.refresh(root, work, day, results)
+            archive.append(root, "b"*40)
+            with self.assertRaises(ValueError):
+                P.stage(root, previous, root)
+            self.assertIsNone(P.pending(root))
+            site = root / "new"
+            archive.publish(root, site)
+            P.stamp(root, site)
+            def readback(ledger, record, dest, *, save_from):
+                for name in record["files"]:
+                    (dest / name).write_bytes((save_from / name).read_bytes())
+                return True
+            with patch.object(P, "private_inputs", side_effect=readback):
+                P.stage(root, site, root)
+            self.assertEqual(P.binding(root, day)["score_at"], day + "T01:00:00Z")
+            self.assertFalse(P.matches(previous, (store / "chain.jsonl").read_bytes()))
+            self.assertEqual((site / "mcp/archive/versions" / old / proof.name).read_bytes(), b"first proof")
+            self.assertIn("valid signature", V.verify(day, root, version=old))
+            self.assertIn("valid signature", V.verify(day, root))
+            new = V.digest((store / (day + ".json")).read_bytes())
+            mirror()
+            mirror()
+            rows = [json.loads(line) for line in log.read_bytes().splitlines()]
+            self.assertEqual([r["version"] for r in rows], [old]*4 + [new]*4)
+            self.assertEqual(len(captures), 8)
+            def download(url, optional=False):
+                path = root / url.removeprefix(V.DATA).split("/", 1)[1]
+                return path.read_bytes() if path.is_file() or not optional else None
+            with patch.object(V, "download", side_effect=download), patch.object(V, "replay", side_effect=lambda t,n: captures[t,n]), \
+                    patch.object(V, "fetch", side_effect=lambda url: (folder / url.split("/history/")[-1]).open("rb")):
+                self.assertIn("Earlier signed list", V.verify(day, mirror=rows[0]["url"]))
+                self.assertIn("valid signature", V.verify(day, mirror=rows[4]["url"]))
+                with self.assertRaises(ValueError):
+                    V.verify(day, mirror=[r["url"] for r in [rows[0], *rows[5:]]])
+
+    def test_no_full_or_wrong_date_refuses_before_sending(self):
+        day = H._today()
+        with tempfile.TemporaryDirectory() as directory, patch.object(T, "run") as run:
+            ledger = Path(directory)
+            for text in (None, "{}", '{"day": "2001-01-01"}'):
+                if text:
+                    (ledger / "last-full-success.json").write_text(text)
+                with self.assertRaisesRegex(ValueError, "no completed full"):
+                    trial_refresh.require_today(ledger, day)
+            with self.assertRaises(ValueError):
+                daily(ledger, day, replace=True)
+            with self.assertRaises(ValueError):
+                trial_refresh.require_today(ledger, "2001-01-01")
+            run.assert_not_called()
+
     def setUp(self):
+        tmp = self.enterContext(tempfile.TemporaryDirectory())
+        self.enterContext(patch.dict(os.environ, TRIAL_WAIT_FILE=str(Path(tmp, "waits.json")),
+                                     TRIAL_KEEP="", TRIAL_RECEIPTS=""))
         self.requests = []
         self.groups = {v["endpoint"]: v for v in T.exercises().values()}
 
@@ -243,8 +541,9 @@ class Trials(unittest.TestCase):
         steps = wf.split("      - name: ")
         run, = [s for s in steps if "python -m trials " in s]
         record, = [s for s in steps if "history.py " in s and "--score-at" in s]
-        self.assertIn("if: env.QUICK != 'true' && env.DRY != 'true'", run)
-        self.assertIn('python -m trials "$RUNNER_TEMP/scores/history" "$SCAN_DAY" > "$RUNNER_TEMP/trials.json"', run)
+        self.assertIn("if: env.DRY != 'true' && (env.QUICK != 'true' || env.TRIALS_ONLY == 'true')", run)
+        self.assertIn('if [ "$TRIALS_ONLY" = true ]; then options=(--replace); fi', run)
+        self.assertIn('python -m trials "$RUNNER_TEMP/scores/history" "$SCAN_DAY" "${options[@]}" > "$RUNNER_TEMP/trials.json"', run)
         self.assertLess(wf.index("retention.py view ledger \"$RUNNER_TEMP/scores\""), wf.index(run))
         self.assertLess(wf.index(run), wf.index(record))
         self.assertIn("if: env.QUICK != 'true'", record)
@@ -283,10 +582,14 @@ class Trials(unittest.TestCase):
                 return TL.Answer(202, {}, b"")
             return reply(2, {"tools": [], "nextCursor": "unused"})
 
-        for group in T.run(send).values():
+        runs = T.run(send)
+        self.assertTrue(T.complete_run(runs))
+        reports = T.reports({H._trial_day(runs): runs})
+        for name, group in runs.items():
             self.assertTrue(group["connected"])
             self.assertIsNone(group["listed"])
             self.assertTrue(all(not r["attempted"] for r in group["results"]))
+            self.assertEqual(reports[name]["latest"]["results"], group["results"])
         self.assertEqual(self.requests, ["initialize", "notifications/initialized", "tools/list"] * 3)
 
     def test_stop_conditions(self):
@@ -318,6 +621,10 @@ class Trials(unittest.TestCase):
                     self.assertIn(word, row["reason"]["zh"])
                     self.assertTrue(row["reason"]["en"])
                 html = T._run_html(dict(group, date="2026-12-19"), build.T)
+                self.assertNotRegex(html, r"未验证|[Nn]ot verified")
+                if group["listed"] is None:
+                    self.assertIn("没能确认工具是否在清单里", html)
+                    self.assertIn("Could not confirm whether the tool is listed", html)
                 self.assertIn("没有调用，停在", html)
                 self.assertIn("No tool call", html)
                 self.assertNotIn("使用失败", html)
@@ -325,7 +632,10 @@ class Trials(unittest.TestCase):
                 self.assertNotIn("毫秒", html.split("<ul>")[1])
 
     def test_busy_does_not_drop_later_questions(self):
-        for run in self.intercept("tools/call", TL.Answer(429, {}, b"")).values():
+        busy = self.intercept("tools/call", TL.Answer(429, {}, b""))
+        self.assertTrue(T.complete_run(busy))
+        self.assertEqual(H._trials_for_day(busy, H._trial_day(busy)), busy)
+        for run in busy.values():
             first, second = run["results"]
             self.assertTrue(first["attempted"])
             self.assertEqual(first["status"], "use_failed")
@@ -536,7 +846,8 @@ class Trials(unittest.TestCase):
                     build.main(str(registry), str(signals), out, False, history_dir=public)
                     result = json.loads((root / "mcp/api" / (NAME + ".json")).read_bytes())
                     self.assertIsNone(result["trial"])
-                    self.assertEqual(result["trial_note"], {"en": "Not verified", "zh": "未验证"})
+                    self.assertEqual(result["trial_note"], {"en": "In the public exercise list; first results are not out yet",
+                                      "zh": "在公开练习名单里，首次结果还没出来"})
                 self.assertEqual(H.verify(public), [])
 
     def test_missing_questions_and_unattributed_times(self):
@@ -544,10 +855,7 @@ class Trials(unittest.TestCase):
         day = group["results"][0]["at"][:10]
         first, second = group["results"]
         for tasks, results in [(group["tasks"], [second]), (group["tasks"][1:], [second]),
-                               (group["tasks"][1:], [first, second]), (group["tasks"], [first, first, second]),
-                               (group["tasks"], [dict(first, attempted=None, ms=98765), second]),
-                               (group["tasks"], [dict(id=first["id"], at=first["at"], status="passed", ms=98765), second]),
-                               ([], [])]:
+                               (group["tasks"][1:], [first, second]), ([], [])]:
             with self.subTest(tasks=tasks, results=results):
                 partial = dict(group, tasks=tasks, results=results)
                 report = T.reports({day: {NAME: partial}})[NAME]
@@ -561,19 +869,113 @@ class Trials(unittest.TestCase):
                     for text in ("98765", "毫秒", " ms", "没有调用", "Passed"):
                         self.assertNotIn(text, row)
                     if results:
-                        self.assertIn("Wrong answer", html)
+                        self.assertIn("did not include all the required phrases", html)
+                        self.assertIn("回答没包含全部指定原文", html)
+
+    def test_list_state_is_checked_with_or_without_results(self):
+        runs = T.run(self.send)
+        group = runs[NAME]
+        day = group["list_at"][:10]
+        for count, fields in product(range(3), [
+                dict(connected=False, listed=True, list_ms=120), dict(connected=False, listed=False),
+                dict(list_at=None), dict(list_ms=None), dict(list_at="2000-01-01T00:00:00Z")]):
+            with self.subTest(count=count, fields=fields):
+                invalid = dict(group, results=group["results"][:count], **fields)
+                self.assertIsNone(T.reports({day: {NAME: invalid}})[NAME])
+                if count == 2:
+                    self.assertIsNone(H._trials_for_day({**runs, NAME: invalid}, day))
+        for listed in (False, None):
+            invalid = dict(group, listed=listed)
+            self.assertIsNone(T.reports({day: {NAME: invalid}})[NAME])
+
+    def test_empty_results_keep_consistent_list_states(self):
+        group = T.run(self.send)[NAME]
+        day = group["list_at"][:10]
+        for fields in [dict(connected=False, listed=None, list_at=None, list_ms=None),
+                       dict(connected=False, listed=None, list_ms=None), dict(connected=False, listed=None),
+                       dict(listed=None), dict(listed=False, list_ms=0), dict(listed=True)]:
+            with self.subTest(fields=fields):
+                partial = dict(group, results=[], **fields)
+                report = T.reports({day: {NAME: partial}})[NAME]
+                self.assertEqual(report["latest"], dict(partial, date=day))
+                html = T.card_html(report, build.T, "Test")
+                for word in ("Not verified", "未验证"):
+                    self.assertEqual(html.count(word), 2)
+                del partial["results"]
+                self.assertEqual(T.reports({day: {NAME: partial}})[NAME], report)
+
+    def test_unread_list_cannot_say_whether_a_tool_was_listed(self):
+        group = T.run(self.send)[NAME]
+        for listed in (True, False):
+            run = dict(group, connected=False, listed=listed, results=[], date=group["list_at"][:10])
+            html = T._run_html(run, build.T)
+            self.assertEqual(html, build.T(*T.WORDING["unconfirmed"]))
+
+    def test_bad_evidence_is_not_a_missing_question(self):
+        group = T.run(self.send)[NAME]
+        first, second = group["results"]
+        day = first["at"][:10]
+        for rows in ([first, first, second], [dict(first, attempted=None, ms=98765), second],
+                     [dict(id=first["id"], at=first["at"], status="passed", ms=98765), second]):
+            self.assertIsNone(T.reports({day: {NAME: dict(group, results=rows)}})[NAME])
 
     def test_calendar_days_and_changed_rules(self):
         today = datetime.now(timezone.utc).date()
         group = T.run(self.send)[NAME]
-        days = {(today - timedelta(days=d)).isoformat(): {NAME: group} for d in [0, 2, 6, 7, 8]}
+        days = {}
+        for d in [0, 2, 6, 7, 8]:
+            day = (today - timedelta(days=d)).isoformat()
+            days[day] = {NAME: json.loads(json.dumps(group).replace(group["list_at"][:10], day))}
         earlier = list(days)[1]
-        days[earlier][NAME] = dict(group, tasks=[dict(group["tasks"][0], contains_all=["different"]), group["tasks"][1]])
+        days[earlier][NAME]["tasks"][0]["contains_all"] = ["different"]
         report = T.reports(days, today)[NAME]
         self.assertEqual(report["latest"]["date"], today.isoformat())
         self.assertEqual([r["date"] for r in report["last_7d"]], list(days)[:3])
-        self.assertEqual(report["last_7d"][1]["results"], group["results"][1:])
+        self.assertEqual(report["last_7d"][1]["results"], days[earlier][NAME]["results"][1:])
         self.assertEqual(T.reports(days, today + timedelta(days=8))[NAME]["last_7d"], [])
+
+    def test_unconfirmed_latest_run_never_uses_an_older_or_another_tools_results(self):
+        runs = T.run(self.send)
+        today = datetime.now(timezone.utc).date()
+        yesterday = (today - timedelta(days=1)).isoformat()
+        previous = json.loads(json.dumps(runs).replace(today.isoformat(), yesterday))
+        self.assertEqual(T.reports({yesterday: previous}, today)[NAME]["latest"]["date"], yesterday)
+        with tempfile.TemporaryDirectory() as out:
+            registry = Path(out, "registry.json")
+            registry.write_text(json.dumps([{"server": {"name": NAME, "version": "1.0.0"}}]))
+            for invalid in (runs["dev.svelte/mcp"], dict(runs[NAME], listed="yes"),
+                            dict(runs[NAME], connected=False, listed=True, list_ms=120, results=[]), {}, None):
+                days = {today.isoformat(): {NAME: invalid}, yesterday: previous}
+                reports = T.reports(days, today)
+                self.assertIsNone(reports[NAME])
+                with patch.object(T, "reports", return_value=reports):
+                    build.main(str(registry), str(Path(out, "missing.json")), out, False)
+                data = json.loads(Path(out, "mcp/api", NAME + ".json").read_bytes())
+                self.assertIsNone(data["trial"])
+                self.assertEqual(data["trial_status"], "unconfirmed")
+                self.assertEqual(data["trial_note"], {"en": "Public exercise results could not be confirmed right now",
+                                                      "zh": "暂时无法确认公开练习结果"})
+                for lang, note in data["trial_note"].items():
+                    self.assertEqual(build.call_clause(dict(data, score=100), lang), "")
+                    for page in ["mcp/try", "mcp/s/" + NAME]:
+                        html = Path(out, page, "index.html").read_text(encoding="utf-8")
+                        self.assertIn(note, html)
+                        self.assertNotIn("learn-build", html)
+                        self.assertNotIn("first results are not out yet", html)
+                        self.assertNotIn("首次结果还没出来", html)
+
+    def test_outside_exercise_list(self):
+        with tempfile.TemporaryDirectory() as out:
+            name = "io.github.demo/example"
+            registry = Path(out, "registry.json")
+            registry.write_text(json.dumps([{"server": {"name": name, "version": "1.0.0"}}]))
+            build.main(str(registry), str(Path(out, "missing.json")), out, False)
+            data = json.loads(Path(out, "mcp/api", name + ".json").read_bytes())
+            self.assertIsNone(data["trial"])
+            self.assertFalse(data.get("trial_note"))
+            html = Path(out, "mcp/s", name, "index.html").read_text(encoding="utf-8")
+            for word in ("未验证", "Not verified", "首次结果还没出来", "first results are not out yet", "mcp/try/"):
+                self.assertNotIn(word, html)
 
     def test_snapshot_and_site(self):
         with tempfile.TemporaryDirectory() as out:
@@ -586,11 +988,14 @@ class Trials(unittest.TestCase):
                 return json.loads(Path(out, "mcp/api", NAME + ".json").read_text(encoding="utf-8"))
             baseline = generate(None)
             self.assertIsNone(baseline.pop("trial"))
-            self.assertEqual(baseline.pop("trial_note"), {"en": "Not verified", "zh": "未验证"})
+            self.assertEqual(baseline.pop("trial_note"), {"en": "In the public exercise list; first results are not out yet",
+                                      "zh": "在公开练习名单里，首次结果还没出来"})
             for page in ["mcp/try", "mcp/s/" + NAME]:
                 html = Path(out, page, "index.html").read_text(encoding="utf-8")
-                self.assertIn("未验证", html)
-                self.assertIn("Not verified", html)
+                self.assertIn("首次结果还没出来", html)
+                self.assertIn("first results are not out yet", html)
+                self.assertNotIn("未验证", html)
+                self.assertNotIn("Not verified", html)
             with patch.object(T, "run", return_value=T.run(self.send)) as run:
                 work = Path(out, "scores/history")
                 H.update(work, reg, {}, run_trials=True)
@@ -599,11 +1004,16 @@ class Trials(unittest.TestCase):
             retention.project(work, history)
             self.assertEqual(H.verify(history), [])
             data = generate(history)
-            self.assertEqual(data.pop("trial")["latest"]["results"][0]["status"], "passed")
+            report = data.pop("trial")
+            self.assertEqual(report["latest"]["results"][0]["status"], "passed")
+            self.assertIn("第 1 题通过，第 2 题回答没包含全部指定原文", T.clause(report, "zh"))
+            self.assertIn("question 1 passed and the answer to question 2 did not include all the required phrases",
+                          build.call_clause(dict(data, score=90, trial=report), "en"))
             self.assertEqual(data, baseline)
             for path in ["mcp/try", "mcp/s/" + NAME]:
                 html = Path(out, path, "index.html").read_text(encoding="utf-8")
-                for word in ["试一试", "Try it", "learn-build", "通过", "Wrong answer", "毫秒", "microsoft_docs_fetch"]:
+                for word in ["试一试", "Try it", "learn-build", "通过", "did not include all the required phrases",
+                             "回答没包含全部指定原文", "毫秒", "microsoft_docs_fetch"]:
                     self.assertIn(word, html)
                 self.assertNotIn("PRIVATE RESPONSE", html)
             snap = next((history / "snapshots").glob("*.gz"))

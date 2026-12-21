@@ -372,6 +372,11 @@ def fetch_mcpso(path, budget_s=3600, pause=1.0, sitemap=None, page=None, now=Non
         return 0, None
     start = clock()
     end = start + left_s  # fixed once, from the same reading of the clock: no request of today starts after it
+    if os.environ.get("DIRECTORY_DAY"):
+        if day != os.environ["DIRECTORY_DAY"] or time.strftime("%Y-%m-%d", time.gmtime(start)) != day:
+            raise ValueError("directory slot expired")
+        end = min(end, (int(start) // 86400 + 1) * 86400)
+        left_s = end - start
     pages = dict(old.get("pages") or {})
     now_ = clock()
     dl = min(end, now_ + 600)
@@ -430,7 +435,7 @@ def fetch_mcpso(path, budget_s=3600, pause=1.0, sitemap=None, page=None, now=Non
         save(dict(old, attempted_at=stamp))
         print(f"mcp.so: repositories would drop from {before} to {_repos(pages)}; keeping the last list", flush=True)
         return done, left
-    doc = {"pages": pages, "sitemap_pages": len(sm), "attempted_at": stamp,
+    doc = {"pages": pages, "sitemap_pages": len(sm), "pending": left, "attempted_at": stamp,
            "synced_at": stamp if left == 0 else old.get("synced_at")}  # synced: every page read, none waiting
     save(doc)
     print(f"mcp.so: {len(sm)} server pages, {done} read now, {left} still to read", flush=True)
@@ -715,7 +720,10 @@ if __name__ == "__main__":
         os.makedirs(d, exist_ok=True)
         budget = float(sys.argv[sys.argv.index("--budget-minutes") + 1]) if "--budget-minutes" in sys.argv else 60
         fetch_lists(os.path.join(d, "lists.json"))
-        fetch_mcpso(os.path.join(d, "mcpso.json"), budget_s=budget * 60)
+        reserved = os.environ.get("DIRECTORY_DAY")
+        if reserved and reserved != time.strftime("%Y-%m-%d", time.gmtime()):
+            sys.exit("directory slot expired")
+        fetch_mcpso(os.path.join(d, "mcpso.json"), budget_s=min(60, budget) * 60)
     elif cmd == "lists":  # the open lists only (a dry run never reads mcp.so)
         os.makedirs(sys.argv[2], exist_ok=True)
         fetch_lists(os.path.join(sys.argv[2], "lists.json"))

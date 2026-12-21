@@ -187,7 +187,7 @@ class KeyStep(unittest.TestCase):
     """The workflow step that derives the key, run as written: it writes the file and the variable, or nothing."""
 
     def run_step(self, token):
-        import subprocess
+        import shutil, subprocess
         from test_deploy_pick import run_block
         d = self.enterContext(tempfile.TemporaryDirectory())
         os.mkdir(os.path.join(d, "_site"))

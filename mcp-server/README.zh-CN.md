@@ -44,7 +44,7 @@ curl "https://mcp.synthfide.com/check?target=npx%20-y%20@playwright/mcp&lang=zh"
 
 ## 工具
 
-**[试一试](https://synthfide.com/mcp/try/?lang=zh)** · `check_mcp` 和 [GET /check](https://mcp.synthfide.com/check?target=com.microsoft%2Fmicrosoft-learn-mcp&lang=zh) 返回 `trial`，没有练习记录时为 `null`。最近一次（`latest`）和近 7 天（`last_7d`）的每次练习都分别记录服务器是否列出了工具、当时能否读取清单、每题结果和时间。如果 `attempted` 为假，`stopped_at` 和 `reason` 说明没有调用的原因和停止步骤。只有实际调用才记录用时（`ms`）。查不到记录时，`trial_note` 显示“未验证”。用 `endpoint`、`tool` 和 `input` 可以自己重试。回答的文字要原样包含 `contains_all` 中的每一项。使用者回报单独汇总在 `usage_30d`。
+**[试一试](https://synthfide.com/mcp/try/?lang=zh)** · `check_mcp` 和 [GET /check](https://mcp.synthfide.com/check?target=com.microsoft%2Fmicrosoft-learn-mcp&lang=zh) 返回 `trial`，没有练习记录时为 `null`。最近一次（`latest`）和近 7 天（`last_7d`）的每次练习都分别记录服务器是否列出了工具、当时能否读取清单、每题结果和时间。如果 `attempted` 为假，`stopped_at` 和 `reason` 说明没有调用的原因和停止步骤。只有实际调用才记录用时（`ms`）。名单外的工具，`trial_note` 为空。名单里还没有结果的工具，显示“在公开练习名单里，首次结果还没出来”。已有练习记录时，缺少结果的那道题标为“未验证”。透明度满分或 `verdict_level` 为 `go` 时，`verdict` 和 `summary` 的第一句会说明练习结果，或说明实际调用还没有公开练习结果。`concerns` 直接写明缺了什么。用 `endpoint`、`tool` 和 `input` 可以自己重试。回答的文字要原样包含 `contains_all` 中的每一项。使用者回报单独汇总在 `usage_30d`。
 
 | 工具 | 作用 |
 |---|---|

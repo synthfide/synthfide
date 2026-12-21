@@ -22,7 +22,11 @@ test("Python test instructions agree in both languages and the three test jobs m
 
 test("agent instructions distinguish published exercises from user reports", () => {
   for (const path of ["llms.txt", "mcp-server/llms.txt", "agents/AGENTS-snippet.md", "skills/check-mcp-before-install/SKILL.md"]) {
-    for (const term of ["trial", "latest", "last_7d", "listed", "connected", "attempted", "stopped_at", "reason", "Not verified", "未验证", "contains_all", "usage_30d", "公开练习", "/mcp/try/"])
+    for (const term of ["trial", "latest", "last_7d", "listed", "connected", "attempted", "stopped_at", "reason", "trial_note",
+      "first results are not out yet", "首次结果还没出来", "Not verified", "未验证", "contains_all", "usage_30d", "公开练习", "/mcp/try/",
+      "Could not confirm whether the tool is listed", "没能确认工具是否在清单里",
+      "Public exercise results could not be confirmed right now", "暂时无法确认公开练习结果",
+      "wrong_answer", "did not include all the required phrases", "回答没包含全部指定原文"])
       assert.ok(read(path).includes(term), path + " " + term);
   }
 });

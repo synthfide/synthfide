@@ -30,6 +30,8 @@ pre{background:#edf3fb;padding:.8rem;white-space:pre-wrap;overflow-wrap:anywhere
 <section>
 <h2>2 · Choose a day and run the command / 选一天，运行命令</h2>
 <label for="day">Date / 日期 (UTC)</label> <select id="day" disabled></select>
+<p>The first entry for each date is the latest. Choose an earlier entry to check its signed list and available time proofs.</p>
+<p lang="zh">每个日期的第一项是最新版。选择早前版本，可核实当时的签名清单和已有的时间证明。</p>
 <pre id="cmd">Loading dates… / 正在读取日期…</pre>
 <button id="copy" disabled>Copy command / 复制命令</button> <span id="status" role="status"></span>
 <p id="links" hidden><a id="list">Manifest / 清单</a> · <a id="sig">Signature / 签名</a> · <a id="key" href="ed25519.pub" download>Public key / 公钥</a></p>
@@ -64,6 +66,10 @@ pre{background:#edf3fb;padding:.8rem;white-space:pre-wrap;overflow-wrap:anywhere
 <script>
 const get = id => document.getElementById(id);
 const day = get('day'), cmd = get('cmd'), copy = get('copy'), statusText = get('status');
+function selectedFile() {
+  const option = day.selectedOptions[0];
+  return option.dataset.prefix + option.dataset.date + '.json';
+}
 async function showProofs(file) {
   const links = {tsr: '.tsr', certs: '.tsa.pem', rekor: '.rekor', ots: '.ots'};
   get('proofs').textContent = 'Checking files… / 正在查找…';
@@ -73,22 +79,24 @@ async function showProofs(file) {
     link.href = file + suffix;
     try {
       const response = await fetch(file + suffix, {method: 'HEAD'});
-      if (file === day.value + '.json') link.hidden = !response.ok;
+      if (file === selectedFile()) link.hidden = !response.ok;
       return response.ok ? true : response.status === 404 ? false : null;
     } catch { return null; }
   }));
-  if (file !== day.value + '.json') return;
+  if (file !== selectedFile()) return;
   get('proofs').textContent = found.includes(null) ? 'Some files could not be checked / 部分文件暂时无法查询'
     : found.some(Boolean) ? '' : 'No files yet / 暂无证明文件';
 }
 const copies = new Map();
 function showCopies() {
-  const file = day.value + '.json';
+  const file = day.selectedOptions[0].dataset.date + '.json';
   const names = {mList: file, mSig: file + '.sig', mChain: 'chain.jsonl', mKey: 'ed25519.pub'};
   let count = 0;
   for (const [id, name] of Object.entries(names)) {
     const link = get(id);
-    const url = copies.get(day.value + '/' + name);
+    const option = day.selectedOptions[0];
+    const url = copies.get(day.value + '/' + name) ||
+      (option.dataset.first === 'yes' && copies.get(option.dataset.date + '/' + name));
     link.hidden = !url;
     if (url) { link.href = url; count++; }
     else link.removeAttribute('href');
@@ -99,8 +107,11 @@ function showCopies() {
     ? cmd.textContent + ' --mirror ' + Object.keys(names).map(id => get(id).href).join(' ') : '';
 }
 function choose() {
-  const file = day.value + '.json';
-  cmd.textContent = 'python verify_daily.py ' + day.value;
+  const file = selectedFile();
+  const option = day.selectedOptions[0];
+  cmd.textContent = 'python verify_daily.py ' + option.dataset.date +
+      (option.dataset.prefix ? ' --version ' + day.value : '');
+  get('key').href = option.dataset.prefix + 'ed25519.pub';
   statusText.textContent = '';
   get('list').href = file;
   get('sig').href = file + '.sig';
@@ -127,16 +138,23 @@ const mirrors = fetch('https://raw.githubusercontent.com/synthfide/synthfide/mcp
       try { row = JSON.parse(line); } catch { continue; }
       if (!row || typeof row.url !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(row.date)) continue;
       const match = row.url.match(/^https:\/\/web\.archive\.org\/web\/\d{14}(?:id_)?\/https:\/\/synthfide\.com\/mcp\/archive\/(.+)$/);
-      if (match && match[1] === row.file) copies.set(row.date + '/' + row.file, row.url);
+      const version = row.version || row.date;
+      if (match && (match[1] === row.file || match[1] === 'versions/' + version + '/' + row.file))
+        copies.set(version + '/' + row.file, row.url);
     }
     if (!day.disabled && day.value) showCopies();
   }).catch(() => {});
-const dates = fetch('chain.jsonl').then(r => r.text()).then(text => {
-  for (const line of text.trim().split('\n').reverse()) {
-    const row = JSON.parse(line);
-    if (!/^\d{4}-\d{2}-\d{2}$/.test(row.date)) throw Error();
-    const option = new Option(row.date, row.date);
-    option.dataset.signed = row.key_sha256 ? 'yes' : 'no';
+const dates = fetch('editions.json').then(r => r.json()).then(rows => {
+  const first = new Map(rows.map(row => [row.date, row.version]));
+  rows.sort((a, b) => b.date.localeCompare(a.date));
+  for (const row of rows) {
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(row.date) || !/^[a-f0-9]{64}$/.test(row.version)) throw Error();
+    const label = row.earlier ? ' · Earlier / 早前版本 ' + row.version.slice(0, 10) : '';
+    const option = new Option(row.date + label, row.version);
+    option.dataset.date = row.date;
+    option.dataset.signed = row.signed ? 'yes' : 'no';
+    option.dataset.first = first.get(row.date) === row.version ? 'yes' : 'no';
+    option.dataset.prefix = row.earlier ? 'versions/' + row.version + '/' : '';
     day.add(option);
   }
   return choose();

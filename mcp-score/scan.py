@@ -9,6 +9,7 @@ Every network check records a value, None (checked, not found) or "unknown"
 """
 import json, os, re, sys, time, threading, urllib.request, urllib.parse, urllib.error
 from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 
 import score as S
 
@@ -725,6 +726,22 @@ def _bucket(name, days=7):
     return int(hashlib.sha256(name.encode()).hexdigest(), 16) % days
 
 
+@contextmanager
+def _phase(label):
+    """Elapsed wall time and transmitted HTTP requests, including worker threads."""
+    metrics = sys.modules.get("sitecustomize")
+    start, before = time.monotonic(), getattr(metrics, "count", None)
+    try:
+        yield
+    finally:
+        requests = metrics.count - before if isinstance(before, int) else "unmeasured"
+        message = f"Scan / {label} · {time.monotonic() - start:.2f}s · HTTP requests {requests}"
+        print(message, flush=True)
+        if __name__ == "__main__" and os.environ.get("GITHUB_STEP_SUMMARY"):
+            with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
+                print(message, file=out)
+
+
 def changed_servers(old, use_api, workers=96, *, recheck=(), refreshed=None):
     """Servers whose evidence may have changed since their last check, found with cheap requests:
     - the repository's default-branch commit, id, owner or name differs from what the last check saw
@@ -735,7 +752,8 @@ def changed_servers(old, use_api, workers=96, *, recheck=(), refreshed=None):
     if use_api:
         before = {n: {k: (s.get("github") or {}).get(k) for k in ("repo_id", "owner_id", "full_name", "archived", "repo_missing")}
                   for n, s in old.items() if s.get("github")}
-        count = github_meta(old, fresh_h=20, recheck=recheck, refreshed=refreshed)
+        with _phase("initial GitHub metadata"):
+            count = github_meta(old, fresh_h=20, recheck=recheck, refreshed=refreshed)
         print("repository metadata:", count, "repositories", flush=True)
         for n, s in old.items():
             g = s.get("github")
@@ -755,7 +773,7 @@ def changed_servers(old, use_api, workers=96, *, recheck=(), refreshed=None):
         d = (s.get("site") or {}).get("claim_domain")
         if d:
             doms.setdefault(d, []).append(n)
-    with ThreadPoolExecutor(workers) as ex:
+    with _phase("domain changes"), ThreadPoolExecutor(workers) as ex:
         for d, doc in zip(doms, ex.map(_domain_claim, doms)):
             if doc == UNKNOWN:
                 continue
@@ -870,7 +888,7 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
     start, done = time.time(), 0
     last_save = start
     from concurrent.futures import FIRST_COMPLETED, wait
-    with ThreadPoolExecutor(workers) as ex:
+    with _phase("deep evidence"), ThreadPoolExecutor(workers) as ex:
         it, running = iter(todo), set()
         while True:
             # keep every worker busy (no waiting for the slowest server of a batch)
@@ -905,11 +923,13 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
         if budget_min and time.time() - start > budget_min * 60:
             print("time budget reached", flush=True)
     if use_api:  # new repositories and file reads still awaiting metadata
-        print("repository metadata (new):", github_meta(old, fresh_h=20), "repositories", flush=True)
+        with _phase("new GitHub metadata"):
+            print("repository metadata (new):", github_meta(old, fresh_h=20), "repositories", flush=True)
         # the ids of claims waiting for a place are read again now: a place is bound to this run's identity
         waiting = {n: old[n] for n in pending if n in old and old[n].get("github")}
         if waiting:
-            print("repository metadata (claims waiting for a place):", github_meta(waiting), "repositories", flush=True)
+            with _phase("pending claims"):
+                print("repository metadata (claims waiting for a place):", github_meta(waiting), "repositories", flush=True)
     _save(old, out)
     print("scanned:", done, "signals:", len(old))
 

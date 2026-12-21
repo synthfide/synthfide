@@ -35,6 +35,7 @@ import improved as IM
 SITE = "https://synthfide.com"
 SELF_NAME = INS.SELF_REGISTRY_NAME  # our own server: its install card skips "add Synthfide too"
 HERE = os.path.dirname(os.path.abspath(__file__))
+MISSING = trials.WORDING["missing"]
 REPO_ISSUES = "https://github.com/synthfide/synthfide/issues/new"
 
 
@@ -185,13 +186,29 @@ def status_line(r):
     if r.get("score") is None:
         return T("Score coming once enough checks are complete", "检查完成足够多后公布分数")
     if not miss and not r.get("pending"):
-        return f'<b class="allok">✓ {T(f"All {r["passed"]} checks passed", f"全部 {r["passed"]} 项检查通过")}</b>'
+        passed = T(f'All {r["passed"]} checks passed', f'全部 {r["passed"]} 项检查通过')
+        return f'<b class="allok">✓ {passed}</b>' + T(escape(call_clause(r, "en")), escape(call_clause(r, "zh")))
     en = f'<b>{r["passed"]}</b> passed · {miss} not met yet' + (f" · {na} not applicable" if na else "")
     zh = f'<b>{r["passed"]}</b> 项通过 · {miss} 项尚未满足' + (f" · {na} 项不适用" if na else "")
     if r.get("pending"):
         en += f' · {r["pending"]} points still being checked'
         zh += f' · 另有 {r["pending"]} 分待检查'
-    return T(en, zh)
+    return T(en + escape(call_clause(r, "en")), zh + escape(call_clause(r, "zh")))
+
+
+def trial_unconfirmed(r):
+    return r.get("trial_status") == "unconfirmed" or ("trial" not in r and r.get("name") in trials.ALLOWED)
+
+
+def call_clause(r, lang):
+    if (r.get("score") or 0) < 90 or trial_unconfirmed(r):
+        return ""
+    return trials.clause(r.get("trial"), lang)
+
+
+def missing_label(cid, status):
+    if status == "miss" or status.startswith("partial:"):
+        return MISSING.get(cid)
 
 
 def one_line(r, lang):
@@ -201,12 +218,17 @@ def one_line(r, lang):
         return (f"{name}: MCP Transparency Score pending; not enough checks are complete yet." if lang == "en"
                 else f"{name}：MCP 透明度分待公布，完成的检查还不够。")
     en_t, zh_t = CARD.TIER_NAME.get(r.get("tier") or "pending")
+    calls = call_clause(r, lang)
+    gaps = [label[lang == "zh"] for key, status in (r.get("status") or {}).items()
+            if (label := missing_label(key, status))][:3]
     if lang == "en":
-        s = f"{name}: MCP Transparency Score {r['score']}/100, {en_t} tier, {r['passed']} of {r['total']} public checks passed."
+        s = f"{name}: MCP Transparency Score {r['score']}/100, {en_t} tier, {r['passed']} of {r['total']} public checks passed{calls}."
+        s += "".join(f" {gap}." for gap in gaps)
         if r.get("early_claim") and r.get("early_no"):
             s += f" Early Claim #{int(r['early_no'])}."
         return s + " It measures public project information, not security."
-    s = f"{name}：MCP 透明度分 {r['score']}/100，{zh_t}等级，通过 {r['passed']}/{r['total']} 项公开检查。"
+    s = f"{name}：MCP 透明度分 {r['score']}/100，{zh_t}等级，通过 {r['passed']}/{r['total']} 项公开检查{calls}。"
+    s += "".join(f"{gap}。" for gap in gaps)
     if r.get("early_claim") and r.get("early_no"):
         s += f"早期认领 #{int(r['early_no'])}。"
     return s + "衡量的是公开信息是否完整，不是安全审计。"
@@ -215,7 +237,7 @@ def one_line(r, lang):
 def agent_data(r, url):
     """Machine-readable summary embedded in the page (JSON-LD) for agents that read the page itself."""
     lab = {c[0]: c for c in S.CHECKS}
-    checks = [{"id": k, "check": lab[k][3] if k in lab else k, "status": v, "points": lab[k][2] if k in lab else None,
+    checks = [{"id": k, "check": (missing_label(k, v) or lab[k][3:5])[0] if k in lab else k, "status": v, "points": lab[k][2] if k in lab else None,
                "evidence": (r.get("evidence") or {}).get(k)} for k, v in (r.get("status") or {}).items()]
     d = {"@context": "https://schema.org", "@type": "Rating", "name": "Synthfide MCP Transparency Score",
          "url": url, "ratingValue": r.get("score"), "bestRating": 100, "worstRating": 0,
@@ -293,6 +315,8 @@ def server_page(r, root):
     owner = gh_owner(r)
     logo = (f'<img src="https://github.com/{escape(owner)}.png?size=128" alt="" width="64" height="64" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">'
             if owner else "")
+    exercise = trials.card_html(r.get("trial"), T, f'<a href="{root}mcp/try/">{T("Try it", "试一试")}</a>',
+                               unconfirmed=trial_unconfirmed(r)) if name in trials.ALLOWED else ""
     body = f'''
 <section class="srv" data-root="{root}" data-name="{escape(name)}" data-api="{root}mcp/api/{escape(name)}.json">
   <div class="crumbs"><a href="{root}mcp/">{T("MCP Transparency Score", "MCP 透明度分")}</a><span>/</span><code>{escape(name)}</code></div>
@@ -308,7 +332,7 @@ def server_page(r, root):
       {changes_html(r.get("changes"))}
       {group_summary(r)}
     </div>
-    <div class="checkcol" id="checks"></div><div class="lower">{improvements_html(r)}{review_card(name)}{BI.card_html(r.get("before_install"), T, escape)}{trials.card_html(r.get("trial"), T, f'<a href="{root}mcp/try/">{T("Try it", "试一试")}</a>')}{O.card_html(r.get("usage_30d"), T, escape)}{history_html(r)}</div>
+    <div class="checkcol" id="checks"></div><div class="lower">{improvements_html(r)}{review_card(name)}{BI.card_html(r.get("before_install"), T, escape)}{exercise}{O.card_html(r.get("usage_30d"), T, escape)}{history_html(r)}</div>
   </div>
   <div class="srvr">
     <div class="hscore"><div class="scorebox">{medal_tile(r, root)}<div class="sbody">
@@ -379,6 +403,10 @@ def _event(e):
     if t == "check_changed":
         en, zh = lab.get(e.get("check"), (e.get("check"), e.get("check")))
         st = str(e.get("to") or "").split(":")[0]
+        if gap := missing_label(e.get("check"), str(e.get("to"))):
+            en, zh = gap
+            if st == "miss":
+                return T(en, zh)
         word = {"pass": ("met", "已满足"), "miss": ("not met", "未满足"), "partial": ("partly met", "部分满足"),
                 "na": ("not applicable", "不适用")}.get(st)
         if not word:  # a check that did not complete is not history
@@ -455,7 +483,7 @@ def mcp_js():
 
 
 def js_labels():
-    return "window.SF_RULES=" + json.dumps({"checks": [[c[0], c[1], c[2], c[3], c[4]] for c in S.CHECKS],
+    return "window.SF_RULES=" + json.dumps({"checks": [[*c[:5], *MISSING[c[0]]] for c in S.CHECKS],
                                              "groups": [list(g) for g in S.GROUPS], "site": SITE,
                                              "issues": REPO_ISSUES}, ensure_ascii=False) + ";\n"
 
@@ -1033,8 +1061,11 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         r["improvements"] = improvements.get(r["name"], [])
         r["usage_30d"] = usage.get("server:" + r["name"])
         r["trial"] = exercises.get(r["name"])
-        if r["trial"] is None:
-            r["trial_note"] = {"en": "Not verified", "zh": "未验证"}
+        if r["trial"] is None and r["name"] in trials.ALLOWED:
+            if r["name"] in exercises:
+                r["trial_status"] = "unconfirmed"
+            note = trials.WORDING[r.get("trial_status", "waiting")]
+            r["trial_note"] = dict(zip(("en", "zh"), note))
         if cards_dir and r["name"] in with_card:  # score card images (rendered afterwards by render_cards.mjs)
             datas = {l: CARD.card_data(r, l, ctx) for l in ("en", "zh")}
             v = card_version(datas)

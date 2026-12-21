@@ -116,6 +116,32 @@ class Daily(unittest.TestCase):
             self.assertEqual([c.args[0] for c in sleep.call_args_list], [65, 21, 21, 21, 21])
             self.assertEqual(save.call_count, 6)
 
+    def test_legacy_list_and_three_new_copies_share_only_the_original_version(self):
+        day = DAYS[0]
+        path = self.add(day, signed=True)
+        version = V.digest(path.read_bytes())
+        prefix = V.WAYBACK + "/web/20261217120304/" + V.ARCHIVE
+        link = prefix + path.name
+        log = self.archive / "mirrors.jsonl"
+        log.write_bytes(V.encode({"date": day, "file": path.name, "url": link}))
+        with patch.object(M.time, "sleep"), patch.object(M, "save", side_effect=lambda n, b: ({"url": prefix + n}, 0)) as save:
+            M.mirror(self.archive, V.digest(self.index.read_bytes()))
+            self.assertEqual([c.args[0] for c in save.call_args_list], [path.name + ".sig", "chain.jsonl", V.PUBLIC])
+        def download(url, optional=False):
+            name = url.removeprefix(V.DATA + "mcp-data/archive/")
+            p = self.archive / name
+            return p.read_bytes() if p.exists() or not optional else None
+        catalog = self.archive / "versions.jsonl"
+        with patch.object(V, "download", side_effect=download):
+            for data in (None, V.encode({"date": DAYS[1], "version": "a"*64}),
+                         V.encode({"date": day, "version": version}) + V.encode({"date": day, "version": "b"*64})):
+                if data:
+                    catalog.write_bytes(data)
+                self.assertEqual(len(V.mirror_stamps(day, link)), 4)
+            catalog.write_bytes(V.encode({"date": day, "version": "c"*64}))
+            with self.assertRaisesRegex(ValueError, "no matching set"):
+                V.mirror_stamps(day, link)
+
     def test_long_cooldown_survives_a_redeploy_and_resumes_with_one_retry(self):
         self.add(DAYS[0], signed=True)
         published = V.digest(self.index.read_bytes())
@@ -146,7 +172,7 @@ class Daily(unittest.TestCase):
             clock.return_value += 60
             M.mirror(self.archive, V.digest(self.index.read_bytes()))
             save.assert_called_once()
-            self.assertEqual(json.loads(log.read_bytes().splitlines()[-1]), {"date": DAYS[1], "status": "queued"})
+            self.assertEqual(json.loads(log.read_bytes().splitlines()[-1]), M.queued(DAYS[1], V.digest((self.archive / (DAYS[1] + ".json")).read_bytes())))
             latest = self.add(DAYS[2], signed=True)
             clock.return_value += 86400
             save.side_effect = lambda name, expected: ({"url": V.WAYBACK + "/web/20261219010203/" + V.ARCHIVE + name}, 0)
@@ -192,7 +218,8 @@ class Daily(unittest.TestCase):
                     dest.write(pending.read_bytes())
             save.assert_called_once()
             self.assertEqual([json.loads(line) for line in log.read_bytes().splitlines()[1:]],
-                             [{"date": day, "status": "queued"} for day in DAYS[1:]])
+                             [M.queued(day, V.digest((self.archive / (day + ".json")).read_bytes()), fingerprint)
+                              for day, fingerprint in zip(DAYS[1:], (published, latest))])
 
             clock.return_value += 86400
             save.side_effect = lambda name, expected: ({"url": V.WAYBACK + "/web/20261219010203/" + V.ARCHIVE + name}, 0)
@@ -685,6 +712,14 @@ class Daily(unittest.TestCase):
         sig.unlink()
         self.assertIn(sig.name, self.check(path, 1))
 
+    def test_exercise_stamping_does_not_revisit_earlier_days(self):
+        self.add(DAYS[0], True)
+        latest = self.add(DAYS[1], True)
+        with patch.object(A, "try_timestamp") as stamp:
+            A.timestamps(self.archive, head_only=True)
+        self.assertEqual([c.args[0] for c in stamp.call_args_list], [latest])
+        self.assertFalse((self.archive / "timestamp-cursor.txt").exists())
+
     def test_timeouts_rotate_history_and_reserve_each_new_day(self):
         oldest = self.add("2026-12-01")
         for n in range(2, 8):
@@ -743,13 +778,14 @@ class Daily(unittest.TestCase):
             proof.write_bytes(bad)
             self.assertIn("时间证明无效", self.check(path, 1))
 
-    def test_only_full_publish_gets_the_secret(self):
+    def test_only_full_or_exercise_publish_gets_the_secret(self):
         workflow = (HERE.parent / ".github/workflows/mcp-score.yml").read_text(encoding="utf-8")
         self.assertEqual(workflow.count("secrets.SYNTHFIDE_SIGNING_KEY"), 1)
         steps = workflow.split("      - name: ")
         seal = next(s for s in steps if "secrets.SYNTHFIDE_SIGNING_KEY" in s)
         stamp = next(s for s in steps if "daily_archive.py timestamps" in s)
-        self.assertIn("env.QUICK != 'true' && env.DRY != 'true'", seal)
+        self.assertIn("env.DRY != 'true' && (env.QUICK != 'true' || env.TRIALS_ONLY == 'true')", seal)
+        self.assertIn("trials_only requires a signing key", seal)
         self.assertIn("continue-on-error: true", stamp)
         self.assertLess(workflow.index("history.py verify ledger/history"), workflow.index(seal))
         self.assertLess(workflow.index(seal), workflow.index(stamp))
@@ -785,7 +821,7 @@ python() {{ if [[ "$2" == timestamps ]]; then return 1; fi; {shlex.quote(Path(sy
 """
         (self.root / "mcp-score").mkdir()
         (self.root / "mcp-score/push_ledger.sh").write_bytes((HERE / "push_ledger.sh").read_bytes().replace(b"\r\n", b"\n"))
-        env = dict(os.environ, SYNTHFIDE_SIGNING_KEY=self.secret)
+        env = dict(os.environ, SYNTHFIDE_SIGNING_KEY=self.secret, TRIALS_ONLY="false")
         def run(body):
             return subprocess.run([shutil.which("bash") or "bash", "-ec", prelude + body], cwd=self.root, env=env,
                                   capture_output=True, text=True)

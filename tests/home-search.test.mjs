@@ -87,6 +87,42 @@ test("a tool response keeps the verdict, evidence link and copy action",async()=
   assert.deepEqual(h.copied,["Synthfide check: Complete. Details: "+page+"?from=share"]);
 });
 
+test("the home page shows a waiting note only for listed tools without results",async()=>{
+  for(const trial_note of ["","在公开练习名单里，首次结果还没出来"]){
+    const h=home({check:{verdict_level:"ok",verdict:"已查到公开信息。",trial:null,trial_note}},"zh");
+    await h.type("npx demo",true);
+    const notes=h.hv.children.filter(c=>c.className==="vn");
+    assert.deepEqual(notes.map(c=>c.textContent),trial_note?[trial_note]:[]);
+  }
+});
+
+test("a high score still shows the separate notice for an unconfirmed run",async()=>{
+  for(const lang of ["en","zh"]){
+    const trial_note=lang==="zh"?"暂时无法确认公开练习结果":"Public exercise results could not be confirmed right now";
+    const verdict=lang==="zh"?"公开信息完整。":"Its public information is complete.";
+    const h=home({check:{score:100,verdict_level:"go",verdict,trial:null,trial_note}},lang);
+    await h.type("npx demo",true);
+    assert.equal(h.hv.firstChild.textContent,verdict);
+    assert.deepEqual(h.hv.children.filter(c=>c.className==="vn").map(c=>c.textContent),[trial_note]);
+  }
+});
+
+for(const lang of ["en","zh"])test("a missing exercise result is visible below 90 ("+lang+")",async()=>{
+  const zh=lang==="zh";
+  const trial={latest:{tasks:[{id:"learn-build"},{id:"learn-test"}],results:[{id:"learn-build",status:"passed"}]},last_7d:[]};
+  const missing=zh?"learn-test 未验证":"learn-test Not verified";
+  const trial_note=(zh?"Synthfide 公开练习 · learn-build 通过 · ":"Synthfide public exercises · learn-build Passed · ")+missing;
+  const verdict=zh?"已查到公开信息。":"Public information is available.";
+  const h=home({check:{score:89,verdict_level:"ok",verdict,trial,trial_note}},lang);
+  await h.type("npx demo",true);
+  assert.equal(h.hv.firstChild.textContent,verdict);
+  assert.deepEqual(h.hv.children.filter(c=>c.className==="vn").map(c=>c.textContent),[trial_note]);
+  assert.ok(h.hv.textContent.includes(missing));
+  const high=home({check:{score:90,verdict_level:"look",verdict:verdict+missing,trial,trial_note}},lang);
+  await high.type("npx demo",true);
+  assert.equal(high.hv.textContent.split(missing).length,2);
+});
+
 test("copy keeps the verdict and replaces only the server link source",async()=>{
   const base="https://synthfide.com/mcp/s/com.example/demo/";
   for(const [page,link] of [
