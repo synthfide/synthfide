@@ -26,6 +26,7 @@ import tool_list as TL
 import trials
 import install as INS
 import lookup
+import find_tool
 import daily
 import project_guides
 import report as RP
@@ -687,6 +688,11 @@ def use_page(root):
 <h1>{T("Let your AI check", "让AI去查")}</h1>
 <p class="lead2">{T("Send this message to your AI assistant before using a tool or connecting to an agent.", "使用工具、连接智能体前，把这段话发给你的 AI 助手。")}</p>
 {daily.daily_card(T)}
+<div class="prompt"><div class="bar"><b>{T("Find a tool for a task", "按需求找工具")}</b>
+<button class="copy" type="button" data-copy-lang="find-task">{T("Copy", "复制")}</button></div>
+<pre class="rpre" id="find-task-en" lang="en">Use Synthfide find_tool with need="read the text of a web page", connect="remote", no_sign_in=true and read_only=true. Show the evidence and what still needs checking.</pre>
+<pre class="rpre" id="find-task-zh-CN" lang="zh-CN">请用 Synthfide 的 find_tool，填 need="读取网页正文"，connect="remote"，no_sign_in=true，read_only=true，lang="zh"。告诉我依据和还要确认的地方。</pre>
+<p>{T("Synthfide does not save your request text.", "Synthfide 不保存需求文字。")}</p></div>
 <ol class="steps">
 <li>{T("Tap Copy.", "点“复制”。")}</li>
 <li>{T("Paste it into a chat with your AI assistant and send it.", "粘贴到 AI 助手的对话框，发出去。")}</li>
@@ -986,7 +992,7 @@ CARD_DESIGN = "3d-a1"
 
 
 def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None, history_dir=None, outcomes_dir=None,
-         sources_dir=None, osv_path=None, tools_path=None, now=None):
+         sources_dir=None, osv_path=None, tools_path=None, now=None, psl_path=None):
     ledger = json.load(open(ledger_path)) if ledger_path and os.path.exists(ledger_path) else {}
     reg = json.load(open(reg_path))
     sig = json.load(open(sig_path)) if os.path.exists(sig_path) else {}
@@ -1077,6 +1083,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
                 scenes[scene] = {"score": datas[l]["score"], "tier": datas[l]["tier"], "groups": datas[l]["groups"]}
                 jobs.append([datas[l], scene, os.path.join(cards_dir, "cache", r["name"], f"{l}-{v}.jpg"),
                              os.path.join(m, "card", l, r["name"] + ".jpg")])
+    find_tool.write(m, reg, results, tools, psl_path)
     for r in results:
         n = r["name"]
         depth = 3 + n.count("/")  # mcp/s/<name...>/index.html
@@ -1126,4 +1133,5 @@ if __name__ == "__main__":
          a[a.index("--sources") + 1] if "--sources" in a else None,
          a[a.index("--osv") + 1] if "--osv" in a else None,
          a[a.index("--tools") + 1] if "--tools" in a else None,
+         psl_path=a[a.index("--psl") + 1] if "--psl" in a else None,
          now=S.scoring_time(a[a.index("--score-at") + 1]) if "--score-at" in a else None)

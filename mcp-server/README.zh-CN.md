@@ -44,12 +44,19 @@ curl "https://mcp.synthfide.com/check?target=npx%20-y%20@playwright/mcp&lang=zh"
 
 ## 工具
 
+用远程或本地 MCP 的 `find_tool`，也可以向 `https://mcp.synthfide.com/find` 发送 POST 请求，在正文填写 `{"need":"读取网页正文","connect":"remote","no_sign_in":true,"read_only":true,"limit":3,"lang":"zh"}`。说明依据和待确认的地方，把只有自述的选项单独列出。Synthfide 不保存需求文字。`find_tool` 不接受 `intent`。
+
+需求写 1 到 200 字。连接方式可选 remote（远程）、local（本地）或 any（默认，不限）。免登录表示曾免登录读到清单或通过练习。只读看服务器自己的标记。两个条件默认关闭，请通过字段设置。两份清单合计最多三个选项。回报针对整个服务器，只有远程查询能给回报票据。
+
+练习不影响透明度分数、等级和透明度排名。“按需求找工具”会把练习结果作为证据之一。
+
 **[试一试](https://synthfide.com/mcp/try/?lang=zh)** · `check_mcp` 和 [GET /check](https://mcp.synthfide.com/check?target=com.microsoft%2Fmicrosoft-learn-mcp&lang=zh) 返回 `trial`，没有练习记录时为 `null`。最近一次（`latest`）和近 7 天（`last_7d`）的每次练习都分别记录服务器是否列出了工具、当时能否读取清单、每题结果和时间。如果 `attempted` 为假，`stopped_at` 和 `reason` 说明没有调用的原因和停止步骤。只有实际调用才记录用时（`ms`）。名单外的工具，`trial_note` 为空。名单里还没有结果的工具，显示“在公开练习名单里，首次结果还没出来”。已有练习记录时，缺少结果的那道题标为“未验证”。透明度满分或 `verdict_level` 为 `go` 时，`verdict` 和 `summary` 的第一句会说明练习结果，或说明实际调用还没有公开练习结果。`concerns` 直接写明缺了什么。用 `endpoint`、`tool` 和 `input` 可以自己重试。回答的文字要原样包含 `contains_all` 中的每一项。使用者回报单独汇总在 `usage_30d`。
 
 | 工具 | 作用 |
 |---|---|
 | `check_mcp` | 安装前一次拿到简短结论：手里有什么就传什么（Registry 名称、`npx`/`uvx`/`docker` 命令、npm 或 PyPI 包名、GitHub 地址、远程地址）。返回状态（`scored` 已评分、`insufficient_evidence` 证据不足、`unscored` 尚未评分、`ambiguous` 有多个候选、`not_found` 本次查询没有匹配到，摘要会写明查了哪些范围）、分数和等级、最多三项缺失的检查，以及一句可以直接转告用户的话。暂无分数时，`pending_checks` 列出还没完成的检查，`pending_note` 用中英文说明原因。官方 Registry 里的每个服务器都能查到，不论是否已评分。`before_install` 按每种安装方式列出：Registry 声明里需要你填写的密钥、这个确切版本在公开漏洞库 OSV 里的记录数，以及 npm 包这个版本是否声明了安装脚本；远程地址还会列出它对外公布的工具，服务器自己标注为只读取、可能写入、可能删除或覆盖的各有几个，以及两次读取之间工具清单有没有变（工具名单独放在 `server_text` 下，是服务器自己写的文字，只作数据展示）。它不计入分数 |
 | `get_mcp_transparency_score` | 服务器的分数、等级和简短摘要，已生成分数卡的附上卡片图片；每一项检查及其公开证据、改进建议和认领方法。可以输入 Registry 名称或关键词 |
+| `find_tool` | 按需求找工具，分别列出有依据和只有自述的选项 |
 | `search_servers` | 按用途查找服务器：匹配名称、发布者、标题和描述里的词。最相关的在前，分数不决定排序 |
 | `compare_servers` | 并排比较 2 到 5 个服务器的分数、等级和每项检查 |
 | `submit_feedback` | 用一句话告诉 Synthfide 哪里坏了、缺什么、哪里看不懂、有什么想法，或者哪里帮上了忙。返回编号和状态链接，处理有结果后会显示在那里。只发送你写的这句话，不会发送对话、文件或密钥。用 `npx -y synthfide-mcp --read-only` 可以去掉这个工具 |
@@ -73,7 +80,7 @@ curl -X POST https://mcp.synthfide.com/outcome -H 'content-type: application/jso
 
 ticket 表明回报前先查询过这个对象，每个只算一次。同一网络（IPv4 /24、IPv6 /48）30 天内对同一对象只算一个来源，不保存任何 IP 地址。来自 10 个网络、跨 3 天的回报才公布，且只公布网络数（按 5 取整）和出现的问题类别（每类至少 5 个网络）；30 个网络以上公布多数回报是否可用，可用和不可用两边都至少 5 个网络时才公布比例（按 10% 取整），所以任何公开数字都至少代表 5 份回报；某一天突增、或单一网络运营商占比过高时暂不公布；"做了超出任务需要的事"（`unexpected_action`）类回报由人工查看，不计入公开统计。公布的每日汇总保存在 `mcp-data` 分支上带哈希链和签名的账本里（`outcomes/history`）。
 
-每个查询工具还接受一个可选的 `intent`（`discover`、`verify`、`compare`、`audit`、`monitor`、`integrate`、`other`），说明这次调用想做什么，帮助 Synthfide 了解智能体真正需要什么。远程端点统计工具、用途、结果和客户端类型（例如常见的 AI 应用、脚本或爬虫，从 User-Agent 识别）；为了统计回访用户，会保存每个网络（IPv4 /24、IPv6 /48）的加密哈希，每小时尝试从在线数据库清理超过 8 个自然日的记录（数据库自带的恢复副本最多再保留 7 天）。不保存查询内容，也不保存任何地址。所有工具都可以输入 Registry 名称、安装命令、包名或地址。`check_mcp`、`get_mcp_transparency_score` 和 `compare_servers` 传 `lang: "zh"` 返回中文。同一地址 10 分钟内只请求一次，重复提问会立即返回。
+其他查询工具接受一个可选的 `intent`（`discover`、`verify`、`compare`、`audit`、`monitor`、`integrate`、`other`），说明这次调用想做什么，帮助 Synthfide 了解智能体真正需要什么。远程端点统计工具、用途、结果和客户端类型（例如常见的 AI 应用、脚本或爬虫，从 User-Agent 识别）；为了统计回访用户，会保存每个网络（IPv4 /24、IPv6 /48）的加密哈希，每小时尝试从在线数据库清理超过 8 个自然日的记录（数据库自带的恢复副本最多再保留 7 天）。不保存查询内容，也不保存任何地址。查询服务器时可以输入 Registry 名称、安装命令、包名或地址。`check_mcp`、`get_mcp_transparency_score` 和 `compare_servers` 传 `lang: "zh"` 返回中文。`find_tool` 每次查询都会核对当前索引版本，版本一致的文件最多复用 10 分钟。
 
 ## 配置
 

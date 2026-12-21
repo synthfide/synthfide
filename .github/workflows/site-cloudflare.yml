@@ -213,7 +213,7 @@ jobs:
       - name: Routes
         if: steps.fresh.outputs.stale != 'true'
         run: python deploy/cloudflare/routes.py apply _cf/plan.json
-      - name: Check every route, byte for byte
+      - name: Check every route and all task lookup files byte for byte / 逐字节核对各路由和需求查询索引
         if: steps.fresh.outputs.stale != 'true'
         run: |
           set -o pipefail

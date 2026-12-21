@@ -1,7 +1,7 @@
 {
   "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
   "name": "io.github.synthfide/synthfide-mcp",
-  "description": "Check an MCP server before installing it, or an AI agent before working with it. Free, no sign-up.",
+  "description": "Use find_tool for a task. Check MCP servers before installing and AI agents before working together.",
   "repository": {
     "url": "https://github.com/synthfide/synthfide",
     "source": "github",

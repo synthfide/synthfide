@@ -782,7 +782,7 @@ class Regressions(unittest.TestCase):
         for name in ("Restore the last good agent profiles", "Add agent profiles to the site"):
             self.assertTrue(steps[name].get("continue-on-error"), name)
         text = open(os.path.join(HERE, "..", "..", ".github", "workflows", "mcp-score.yml")).read()
-        self.assertEqual(text.count("--psl /tmp/psl.dat"), 4)  # scan hosts, scan signals, history, build
+        self.assertEqual(text.count("--psl /tmp/psl.dat"), 5)  # scan hosts, scan signals, history, agent build, site build (find_tool domains)
 
 
 class Ledger(unittest.TestCase):
