@@ -16,7 +16,7 @@ on:
     branches: [main]
   push:
     branches: [main]
-    paths: ["mcp-server/**", "mcp-score/lookup.py", ".github/workflows/mcp-worker.yml"]
+    paths: ["mcp-server/**", "mcp-score/lookup.py", "deploy/cloudflare/*mcp_freshness.py", ".github/workflows/mcp-worker.yml"]
 
 permissions:
   contents: read
@@ -45,6 +45,7 @@ jobs:
           (cd mcp-server && npm ci && npm test)
           (cd mcp-score && python -m unittest tests.test_lookup)
           python -m unittest discover -s deploy/cloudflare -p 'test_d1_schema.py'
+          python -m unittest discover -s deploy/cloudflare -p 'test_mcp_freshness.py'
       - name: Repository stars from the last scan (optional, only orders ties)
         uses: actions/cache/restore@v4
         with:
@@ -228,6 +229,9 @@ jobs:
           curl -s -A synthfide-deploy-check "$URL/stats" | grep -q 'href="/stats/login"' || { echo "the usage page does not ask to sign in"; exit 1; }
           curl -s -A synthfide-deploy-check -D - -o /dev/null "$URL/stats" | grep -qi '^cache-control: no-store' || { echo "the usage page may be cached"; exit 1; }
           echo "Remote MCP endpoint: $URL/mcp" >> "$GITHUB_STEP_SUMMARY"
+      - name: Compare both production MCP tools with the website / 核对两个线上 MCP 工具与网站的数据
+        if: ${{ !cancelled() && steps.deploy.outcome == 'success' }}
+        run: python deploy/cloudflare/mcp_freshness.py
       - name: Not deployed
         if: env.HAS_CF != 'true'
         run: echo "CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID are not set; tests passed and lookup files built, nothing deployed." >> "$GITHUB_STEP_SUMMARY"
