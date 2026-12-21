@@ -1,4 +1,4 @@
-"""Daily feedback run: closes the loop on reports a program can settle, folds usage counts, writes the digest.
+"""Daily feedback run: closes the loop on reports a program can settle, reads usage counts, writes the digest.
 
   python feedback_daily.py            # needs CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID
   python feedback_daily.py --print    # also prints the full digest (it holds report text: keep it out of public logs)
@@ -7,7 +7,7 @@
 1. A "this check is wrong" report is answered once the evidence has been read again after the report: the page then
    tells the reporter what the check says now (changed or unchanged). A request to add a server is answered once the
    server can be looked up. Everything else waits for a person. Feedback never changes a score.
-2. Usage counts written by the remote endpoint (sig:*) are folded into one record a day (agg:<day>).
+2. The endpoint accumulates usage counts in D1. Read yesterday and the same day a week earlier together.
 3. The digest answers five questions: what people try to do, where it fails, how they work around it, what works and
    must stay, and whether the last changes reduced the failures. The public run summary shows counts only.
 """
@@ -32,7 +32,7 @@ def said(st):
 
 
 class KV:
-    """The few Workers KV calls this run needs, over the Cloudflare REST API."""
+    """Feedback in KV, with shared daily limits and usage counts in OUTCOMES."""
 
     def __init__(self, token, account, opener=urllib.request.urlopen):
         self.h = {"authorization": f"Bearer {token}"}
@@ -43,6 +43,38 @@ class KV:
         if not found:
             raise SystemExit(f"no {TITLE} KV namespace yet (it is created by the first deploy)")
         self.base += "/" + found[0]
+        api = f"https://api.cloudflare.com/client/v4/accounts/{account}/d1/database"
+        dbs = self._json("GET", api + "?name=synthfide-outcomes")["result"]
+        db = next((d["uuid"] for d in dbs if d["name"] == "synthfide-outcomes"), None)
+        if not db:
+            raise SystemExit("Daily feedback paused until synthfide-outcomes is available.")
+        self.query_url = f"{api}/{db}/query"
+
+    def query(self, sql, params=()):
+        data = json.dumps({"sql": sql, "params": list(params)}).encode()
+        body = json.loads(self._req("POST", self.query_url, data, "application/json"))
+        if not body.get("success") or not body["result"][0].get("success"):
+            raise RuntimeError("D1 query unavailable")
+        return body["result"][0]["results"]
+
+    def reserve(self, kind, limit):
+        rows = self.query("""INSERT INTO feedback_budget(day, kind, n) VALUES(date('now'), ?, 1)
+            ON CONFLICT(day, kind) DO UPDATE SET n = n + 1 WHERE n < CAST(? AS INTEGER) RETURNING n""", (kind, str(limit)))
+        if not rows:
+            raise RuntimeError("Daily feedback operation limit reached")
+
+    def usage(self, day, week):
+        rows = self.query("SELECT day, category, n FROM digest_counts WHERE day IN (?, ?)", (day, week))
+        counts = {day: {}, week: {}}
+        for row in rows:
+            counts[row["day"]][row["category"]] = row["n"]
+        return tuple({"counts": counts[d]} if counts[d] else None for d in (day, week))
+
+    def expire_counts(self):
+        # Retain the former 400-day history. Bound catch-up work after an interruption.
+        self.query("""DELETE FROM digest_counts WHERE rowid IN
+            (SELECT rowid FROM digest_counts WHERE day < date('now', '-400 days') LIMIT 2500)""")
+        self.query("DELETE FROM feedback_budget WHERE day < date('now', '-7 days')")
 
     def _req(self, method, url, data=None, ctype=None):
         h = dict(self.h)
@@ -57,6 +89,7 @@ class KV:
     def keys(self, prefix):
         out, cursor = [], ""
         while True:
+            self.reserve("pages", 35)  # up to 35,000 report reads including reruns and manual updates
             q = urllib.parse.urlencode({"prefix": prefix, "limit": 1000, **({"cursor": cursor} if cursor else {})})
             r = self._json("GET", f"{self.base}/keys?{q}")
             out += r["result"]
@@ -73,11 +106,12 @@ class KV:
             raise
 
     def put(self, key, value, expiration=None, ttl=None):
+        if key.startswith("digest:"):
+            self.reserve("digest", 10)
+        else:
+            self.reserve("updates", 80)  # shared by automatic and manual replies
         q = f"?expiration={int(expiration)}" if expiration else (f"?expiration_ttl={int(ttl)}" if ttl else "")
         self._req("PUT", f"{self.base}/values/{urllib.parse.quote(key, safe='')}{q}", value.encode("utf-8", "replace"), "text/plain")  # a lone surrogate never stops the run
-
-    def delete(self, key):
-        self._req("DELETE", f"{self.base}/values/{urllib.parse.quote(key, safe='')}")
 
 
 def fetch_json(url, opener=urllib.request.urlopen):
@@ -117,18 +151,6 @@ def settle(r, today, server_data, lookup):
     return None
 
 
-def fold(sig_values):
-    """Sums the endpoint's usage batches: {counts: {tool|intent|outcome|band: n}}."""
-    counts = Counter()
-    for v in sig_values:
-        try:
-            b = json.loads(v)
-        except (TypeError, ValueError):
-            continue
-        counts.update({k: int(n) for k, n in (b.get("counts") or {}).items() if isinstance(n, (int, float))})
-    return {"counts": dict(counts)}
-
-
 def rates(agg):
     """Calls, error rate and not-found rate of one day's counts."""
     calls = err = nf = 0
@@ -142,8 +164,13 @@ def rates(agg):
     return calls, (err / calls if calls else 0.0), (nf / calls if calls else 0.0)
 
 
-def digest(day, reports, agg, week_ago):
+USAGE_UNAVAILABLE = "usage counts unavailable / 暂时无法读取使用统计"
+NO_USAGE = "No usage recorded for this day / 当天没有使用记录"
+
+
+def digest(day, reports, agg, week_ago, *, usage_failed=False):
     """The day's digest, in five questions. Report text appears only here, never in the public summary."""
+    missing = USAGE_UNAVAILABLE if usage_failed else NO_USAGE
     intents, outcomes = Counter(), Counter()
     for k, n in (agg or {}).get("counts", {}).items():
         p = k.split("|")
@@ -156,9 +183,9 @@ def digest(day, reports, agg, week_ago):
     lines = [f"# Synthfide feedback digest {day}", "",
              f"Reports today: {sum(map(weight, new))} ({len(new)} distinct) · by kind: " + ", ".join(f"{k} {n}" for k, n in kinds.most_common()), ""]
     lines += ["## 1. What are people trying to do?", ""]
-    lines += [f"- {k}: {n}" for k, n in intents.most_common()] or ["- no tool calls counted"]
+    lines += [f"- {k}: {n}" for k, n in intents.most_common()] or [f"- {missing}"]
     lines += ["", "## 2. Where does it fail?", ""]
-    lines += [f"- {t} → {o}: {n}" for (t, o), n in outcomes.most_common() if o in ("error", "not_found", "ambiguous")][:15] or ["- no failed calls"]
+    lines += [f"- {t} → {o}: {n}" for (t, o), n in outcomes.most_common() if o in ("error", "not_found", "ambiguous")][:15] or ["- no failed calls counted" if agg else f"- {missing}"]
     # servers and agents are listed separately, so a busy day for one never pushes the other out
     for is_agent in (False, True):
         rows = [r for r in new if r["kind"] == "wrong_data" and bool(r.get("agent")) == is_agent and (is_agent or not r.get("agent"))]
@@ -180,19 +207,34 @@ def digest(day, reports, agg, week_ago):
     lines += [f"- [vote {r.get('vote')}, {r['source']}] {r['message'][:400]}" for r in new if r["kind"] == "vote" and r.get("message")]
     if lines[-1] == "":
         lines.append("- nothing yet")
-    c0, e0, n0 = rates(agg)
-    c1, e1, n1 = rates(week_ago)
-    lines += ["", "## 5. Did the last changes reduce failures? (today vs. 7 days ago, per call)", "",
-              f"- calls: {c0} vs {c1}", f"- error rate: {e0:.1%} vs {e1:.1%}", f"- not-found rate: {n0:.1%} vs {n1:.1%}", ""]
+    lines += ["", "## 5. Did the last changes reduce failures? (today vs. 7 days ago, per call)", ""]
+    for date, counts in ((day, agg), ("7 days earlier", week_ago)):
+        calls, err, nf = rates(counts)
+        lines.append(f"- {date}: {calls} calls, error rate {err:.1%}, not-found rate {nf:.1%}" if counts else f"- {date}: {missing}")
+    lines.append("")
     return "\n".join(lines)
 
 
-def public_summary(day, reports, settled, agg):
+def warn(en, zh, exc):
+    print(f"::warning::{en} / {zh} ({type(exc).__name__})", file=sys.stderr)
+
+
+def public_summary(day, reports, settled, agg, *, usage_failed=False):
     """Counts only: safe for the public run log."""
     new = [r for r in reports if r.get("day") == day]
     calls, e, n = rates(agg)
-    return "\n".join([f"### Feedback {day}", "", f"- reports today: {sum(r.get('count', 1) for r in new)} ({len(new)} distinct)",
-                      f"- answered automatically this run: {settled}", f"- tool calls counted: {calls} · error rate {e:.1%} · not-found rate {n:.1%}", ""])
+    total = sum(r.get("count", 1) for r in new)
+    if usage_failed:
+        usage = USAGE_UNAVAILABLE
+    elif not agg:
+        usage = NO_USAGE
+    else:
+        usage = (f"Tool calls / 工具使用次数：{calls} · Failed / 失败占比：{e:.1%} · "
+                 f"No results / 未找到结果占比：{n:.1%}")
+    return "\n".join([f"### Feedback / 反馈 {day}", "",
+                      f"- Reports / 当天反馈：{total} ({len(new)} distinct / 去重后 {len(new)} 条)",
+                      f"- Automatic replies this run / 本次自动回复：{settled}",
+                      f"- {usage}", ""])
 
 
 def run(kv, now=None, server_data=None, lookup=None, out=sys.stdout, show=False):
@@ -201,10 +243,18 @@ def run(kv, now=None, server_data=None, lookup=None, out=sys.stdout, show=False)
     cache = {}
     server_data = server_data or (lambda name: cache.setdefault(name, fetch_json(f"{SITE}/api/{name}.json")))
     lookup = lookup or (lambda t: fetch_json(f"{REMOTE}/check?target={urllib.parse.quote(t)}"))
-    reports, settled = [], 0
-    for k in kv.keys("fb:"):
+    reports, settled, writable = [], 0, True
+    try:
+        keys = kv.keys("fb:")
+    except (RuntimeError, OSError) as exc:
+        warn("Could not list feedback. Daily report skipped.", "无法获取反馈列表，已跳过日报。", exc)
+        return 0, ""
+    for k in keys:
         try:
             r = json.loads(kv.get(k["name"]) or "null")
+        except OSError as exc:
+            warn("Could not read all feedback. Daily report skipped.", "未能读完所有反馈，已跳过日报。", exc)
+            return settled, ""
         except ValueError:
             continue
         if not isinstance(r, dict) or not isinstance(r.get("kind"), str):
@@ -218,33 +268,35 @@ def run(kv, now=None, server_data=None, lookup=None, out=sys.stdout, show=False)
         try:
             res = settle(r, today, server_data, lookup)
         except Exception as e:  # one report never stops the others
-            print(f"::warning::could not settle {k['name']}: {type(e).__name__}", file=sys.stderr)
+            warn("Could not answer a report automatically.", "有一条反馈无法自动回复。", e)
             res = None
-        if res:
-            r["status"], r["note"] = res
-            r["updated"] = now.isoformat().replace("+00:00", "Z")
-            kv.put(k["name"], json.dumps(r, ensure_ascii=False), expiration=k.get("expiration"), ttl=None if k.get("expiration") else 30 * 86400)
-            settled += 1
+        if res and writable:
+            updated = dict(r, status=res[0], note=res[1], updated=now.isoformat().replace("+00:00", "Z"))
+            try:
+                kv.put(k["name"], json.dumps(updated, ensure_ascii=False), expiration=k.get("expiration"), ttl=None if k.get("expiration") else 30 * 86400)
+            except Exception as exc:
+                writable = False
+                warn("Replies paused. Pending feedback will be checked again.", "已暂停回复，稍后会重新检查待处理的反馈。", exc)
+            else:
+                settled += 1
+                r = updated
         reports.append(r)
-    # fold the usage batches of finished days
-    by_day = {}
-    for k in kv.keys("sig:"):
-        day = k["name"].split(":")[1]
-        if day < today:
-            by_day.setdefault(day, []).append(k["name"])
-    # a finished day is folded once; a run stopped half-way leaves agg written and only deletes what is left next time
-    for day, names in sorted(by_day.items()):
-        if kv.get(f"agg:{day}") is None:
-            kv.put(f"agg:{day}", json.dumps(fold([kv.get(n) for n in names])), ttl=400 * 86400)
-        for n in names:
-            kv.delete(n)
     yday = (now - timedelta(days=1)).strftime("%Y-%m-%d")
     week = (now - timedelta(days=8)).strftime("%Y-%m-%d")
-    agg = json.loads(kv.get(f"agg:{yday}") or "{}")
-    week_ago = json.loads(kv.get(f"agg:{week}") or "{}")
-    text = digest(yday, reports, agg, week_ago)
-    kv.put(f"digest:{yday}", text, ttl=30 * 86400)  # holds report text, so it lasts no longer than the reports
-    out.write(public_summary(yday, reports, settled, agg))
+    usage_failed = False
+    try:
+        agg, week_ago = kv.usage(yday, week)
+    except Exception as exc:
+        usage_failed = True
+        warn("Could not read usage counts. Daily report left unchanged.", "无法读取使用统计，未更新日报。", exc)
+        agg = week_ago = None
+    text = digest(yday, reports, agg, week_ago, usage_failed=usage_failed)
+    if not usage_failed:
+        try:
+            kv.put(f"digest:{yday}", text, ttl=30 * 86400)
+        except Exception as exc:
+            warn("Daily report could not be saved.", "日报保存失败。", exc)
+    out.write(public_summary(yday, reports, settled, agg, usage_failed=usage_failed))
     if show:
         out.write("\n" + text)
     return settled, text
@@ -277,4 +329,9 @@ if __name__ == "__main__":
         ref, state, en, zh = (sys.argv[i + 1:i + 5] + ["", "", "", ""])[:4]
         set_state(KV(tok, acc), ref, state, en, zh)
     else:
-        run(KV(tok, acc), show="--print" in sys.argv)
+        kv = KV(tok, acc)
+        run(kv, show="--print" in sys.argv)
+        try:
+            kv.expire_counts()
+        except (RuntimeError, OSError) as exc:
+            warn("Old counts will be cleared later.", "旧统计记录将稍后清理。", exc)

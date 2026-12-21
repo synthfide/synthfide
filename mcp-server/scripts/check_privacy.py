@@ -104,11 +104,11 @@ def inspect(root=ROOT):
                 print("D1", table, " ".join(sorted(cols)))
     expected = set("""outcomes decisions budget judged claims places claim_events claim_lock claim_nonce principals
       delegation_events delegation_seen delegation_budget usage usage_nets usage_days chan_nets chan_weeks chan_start
-      chan_paused usage_budget stats_token agent_queue agent_submissions nudges nudge_config sf_identities sf_statements
+      chan_paused usage_budget digest_counts feedback_budget stats_token agent_queue agent_submissions nudges nudge_config sf_identities sf_statements
       sf_receipts sf_sites sf_links reviews review_budget""".split())
     check(set(tables) == expected, "D1 table inventory")
     for name, cols in tables.items():
-        if name.startswith("sf_") or name in ("usage","usage_nets","chan_nets"):
+        if name.startswith("sf_") or name in ("usage","usage_nets","chan_nets","digest_counts","feedback_budget"):
             forbidden = {"caller","ip","address","query","request","referrer","user_agent","ticket","ticket_id","source","net","network","asn","experience_source"}
             forbidden |= ({"via","m","client_ip","session"} if name.startswith("sf_") else {"agent","subject","url","target","id","card"})
             check(not forbidden.intersection(cols), name+" fields")

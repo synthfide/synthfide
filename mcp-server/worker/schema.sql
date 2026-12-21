@@ -147,6 +147,10 @@ CREATE TABLE IF NOT EXISTS chan_start (k INTEGER PRIMARY KEY CHECK (k = 1), day 
 CREATE TABLE IF NOT EXISTS chan_paused (day TEXT PRIMARY KEY);
 -- rows the usage page wrote on each UTC day: writes stop at usage.ts ROWS_MAX
 CREATE TABLE IF NOT EXISTS usage_budget (day TEXT PRIMARY KEY, rows INTEGER NOT NULL);
+
+-- Daily digest categories and shared operation limits. No report text, references or caller data.
+CREATE TABLE IF NOT EXISTS digest_counts (day TEXT NOT NULL, category TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(day, category));
+CREATE TABLE IF NOT EXISTS feedback_budget (day TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(day, kind));
 -- the one read-only token the owner made for an agent on the usage page (stats.ts): its SHA-256 only, the owner's GitHub
 -- id that made it (it reads only while that id is the configured owner), when it was made and last read (at most every
 -- 10 minutes). Replaced by a new one, deleted when revoked.

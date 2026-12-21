@@ -1,6 +1,6 @@
 # Remote MCP endpoint for synthfide-mcp: deployed by .github/workflows/mcp-worker.yml (needs the
 # CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets). Free plan. Lookups read static data only;
-# product feedback and usage counts are kept in the FEEDBACK KV namespace (created by the workflow, id filled in at deploy).
+# FEEDBACK KV holds product feedback. OUTCOMES D1 holds usage counts and daily operation limits.
 name = "synthfide-mcp"
 main = "../src/worker.ts"
 compatibility_date = "2026-12-01"
