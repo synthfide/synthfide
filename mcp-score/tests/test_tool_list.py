@@ -8,6 +8,8 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import before_install as BI  # noqa: E402
@@ -874,8 +876,9 @@ class Round(unittest.TestCase):
             return TL.read(URL, send), [c[2] for c in s.calls].count("DELETE")
         self.assertEqual(run(TL.Answer(500, {}, b"")), ({"status": "unreadable"}, 1))
         self.assertEqual(run(TL.Answer(429, {}, b""))[1], 0)
-        got, n = run(TL.Answer(500, {}, b""), TL.Answer(429, {"Retry-After": "Mon, 21 Dec 2026 00:00:00 GMT"}, b""))
-        self.assertEqual((got, n), ({"status": "unreadable", "busy": True, "until": "2026-12-21T00:00:00Z"}, 1))
+        later = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(hours=1)  # a wait still ahead
+        got, n = run(TL.Answer(500, {}, b""), TL.Answer(429, {"Retry-After": format_datetime(later, usegmt=True)}, b""))
+        self.assertEqual((got, n), ({"status": "unreadable", "busy": True, "until": later.strftime("%Y-%m-%dT%H:%M:%SZ")}, 1))
 
     def test_a_stand_in_for_a_long_name_never_equals_a_real_name(self):
         long_ = "a" * 129
