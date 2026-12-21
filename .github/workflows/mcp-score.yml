@@ -55,11 +55,12 @@ permissions:
   pages: write
   id-token: write
   attestations: write
-  actions: write  # the "due" job cancels a scheduled run that is not needed, so nothing is published from it
+  actions: write  # the "due" job cancels a duplicate full run, so nothing is published from it
 
 concurrency:
   group: mcp-score-${{ (github.event_name == 'push' || inputs.quick) && 'quick' || 'full' }}
   cancel-in-progress: false
+  queue: max
 
 env:
   QUICK: ${{ github.event_name == 'push' || inputs.quick == true || inputs.trials_only == true }}
@@ -70,10 +71,9 @@ env:
   LEDGER_REPOSITORY: ${{ vars.LEDGER_REPOSITORY }}
 
 jobs:
-  # A scheduled run goes ahead only if no full run has completed for today (UTC date the run started) yet: the
-  # marker last-full-success.json on mcp-data is written at the very end of a full run that settled the claim
-  # ledger and built the site. An unneeded scheduled run cancels itself, so the site workflow publishes nothing
-  # from it. Manual runs and pushes always go ahead.
+  # Manual, Worker and scheduled full runs check last-full-success.json on mcp-data
+  # after entering the same writer queue. Use the UTC date at the start of this job.
+  # A duplicate cancels itself so it cannot start a site publication.
   due:
     runs-on: ubuntu-latest
     outputs:
@@ -85,6 +85,12 @@ jobs:
         with:
           sparse-checkout: |
             mcp-score/due.py
+            mcp-score/completion.py
+            mcp-score/publication.py
+            mcp-score/verify_daily.py
+            mcp-score/score.py
+            agents/reach.py
+            agents/agent_card.py
             mcp-score/metrics
           sparse-checkout-cone-mode: false
       - name: Check exercise mode
@@ -97,13 +103,18 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          day=$(date -u +%F); echo "day=$day" >> "$GITHUB_OUTPUT"; echo "started=$(date -u +%FT%TZ)" >> "$GITHUB_OUTPUT"
-          if [ "${{ github.event_name }}" != "schedule" ]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
-          res=$(python3 mcp-score/due.py "${{ github.repository }}" "$day" || echo run=true)
+          started=$(date -u +%FT%TZ)
+          day=${started%%T*}
+          echo "day=$day" >> "$GITHUB_OUTPUT"
+          echo "started=$started" >> "$GITHUB_OUTPUT"
+          if [[ "$QUICK" == true || "$DRY" == true ]]; then echo "run=true" >> "$GITHUB_OUTPUT"; exit 0; fi
+          res=$(python3 mcp-score/due.py "${{ github.repository }}" "$day")
           echo "$res" >> "$GITHUB_OUTPUT"
           if [ "$res" = "run=false" ]; then
-            echo "today's full run is done: cancelling this scheduled run"
-            gh run cancel ${{ github.run_id }} -R ${{ github.repository }} && sleep 60
+            echo "Today's record is ready. / 今日记录已完成。"
+            gh run cancel ${{ github.run_id }} -R ${{ github.repository }}
+            sleep 60
+            exit 1  # never report a build to downstream workflows if cancellation was delayed
           fi
 
   registry:
@@ -1154,16 +1165,19 @@ jobs:
             git commit -qm "Keep three public days"
             bash ../mcp-score/push_ledger.sh
           fi
-      - name: Mark today's full run as complete (scheduled runs later today are then cancelled)
-        id: mark_complete
-        # Only after the ledger settled and the site was built and uploaded; otherwise a later scheduled run tries again.
-        # If writing the marker fails, the run still counts as published; a later scheduled run only repeats the scan.
+      - name: Confirm all daily checks / 确认当天检查全部完成
+        id: confirmed
         if: env.QUICK != 'true' && env.DRY != 'true' && steps.profile_dependencies.outcome == 'success' && steps.agent_day.outcome == 'success' && steps.outcomes_pushed.outputs.pushed == 'true' && steps.delegations_pushed.outcome == 'success' && steps.claims.outputs.settled == 'true' && steps.sync.outputs.synced == 'true'
-        continue-on-error: true
+        run: python mcp-score/publication.py marker > "$RUNNER_TEMP/marker"
+      - name: Mark today's full run as complete / 保存当天完成记录
+        id: mark_complete
+        if: env.QUICK != 'true' && env.DRY != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          CONFIRMED: ${{ steps.confirmed.outcome }}
         run: |
-          cd ledger
-          (cd .. && python mcp-score/publication.py marker) > "$RUNNER_TEMP/marker"
-          mv "$RUNNER_TEMP/marker" last-full-success.json
-          git add last-full-success.json
-          git commit -qm "Full run complete for ${{ needs.due.outputs.day }}"
-          bash ../mcp-score/push_ledger.sh
+          if [ "$CONFIRMED" != success ]; then
+            echo "::error::Daily checks are incomplete. / 当天检查尚未全部完成。"
+            exit 1
+          fi
+          python mcp-score/completion.py save "$RUNNER_TEMP/marker"

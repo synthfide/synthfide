@@ -1,5 +1,10 @@
 """Dependency and publication checks for the daily and exercise paths."""
 import unittest
+import os
+import shutil
+import subprocess
+import tempfile
+import tomllib
 from pathlib import Path
 
 import yaml
@@ -11,6 +16,43 @@ JOBS = CONFIG["jobs"]
 
 
 class ScoreWorkflow(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("bash"), "requires bash")
+    def test_both_clocks_and_manual_full_use_the_completion_marker(self):
+        step = next(s for s in JOBS["due"]["steps"] if s.get("id") == "d")
+        script = step["run"].replace("${{ github.repository }}", "a/b").replace("${{ github.run_id }}", "42")
+        clocks = CONFIG[True]["schedule"]
+        self.assertEqual([c["cron"] for c in clocks], [f"17 {h} * * *" for h in (3, 9, 15)])
+        self.assertFalse(CONFIG["concurrency"]["cancel-in-progress"])
+        self.assertNotIn("workflow_dispatch", CONFIG["concurrency"]["group"])
+        prelude = """
+python3() { test "$1" = mcp-score/due.py && echo run=false; }
+gh() { test "$*" = 'run cancel 42 -R a/b' && echo cancelled; }
+sleep() { exit 0; }
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            for event, quick, dry in [("schedule", False, False), ("workflow_dispatch", False, False),
+                                      ("workflow_dispatch", True, False), ("workflow_dispatch", False, True)]:
+                out = Path(tmp, "out")
+                out.write_bytes(b"")
+                env = dict(os.environ, QUICK=str(quick).lower(), DRY=str(dry).lower(),
+                           GITHUB_OUTPUT=out.as_posix(), GITHUB_EVENT_NAME=event)
+                result = subprocess.run([shutil.which("bash"), "-ec", prelude + script], env=env,
+                                        check=True, capture_output=True, text=True)
+                self.assertIn("run=" + str(quick or dry).lower(), out.read_text())
+                self.assertEqual("cancelled" in result.stdout, not (quick or dry))
+
+    def test_clock_is_independent_of_container_and_signing_keys(self):
+        path = WORKFLOWS.parents[1] / "deploy/cloudflare"
+        clock = tomllib.loads((path / "clock/wrangler.toml").read_text())
+        self.assertEqual(clock["triggers"]["crons"], ["17 3 * * *"])
+        self.assertFalse(clock["workers_dev"])
+        for key in ("durable_objects", "kv_namespaces", "r2_buckets", "containers"):
+            self.assertNotIn(key, clock)
+        flow = yaml.safe_load((WORKFLOWS / "score-cloud.yml").read_bytes())
+        self.assertEqual(set(flow["jobs"]), {"clock"})
+        self.assertNotIn("needs", flow["jobs"]["clock"])
+        self.assertNotIn("SYNTHFIDE_SIGNING_KEY", str(flow))
+
     def test_registry_fanout_and_single_writer(self):
         self.assertEqual(SCORE.count("python scan.py registry "), 1)
         self.assertEqual(JOBS["registry"]["needs"], "due")
@@ -68,8 +110,8 @@ class ScoreWorkflow(unittest.TestCase):
                  "id: render_cards", "publication.py stamp", "upload-pages-artifact", "publication.py stage",
                  "git add archive", "name: Mark today's full run"]
         self.assertEqual([SCORE.index(k) for k in order], sorted(SCORE.index(k) for k in order))
-        marker = steps[-1]
-        self.assertIn("last-full-success.json", marker["run"])
+        marker = ids["confirmed"]
+        self.assertIn("publication.py marker", marker["run"])
         for gate in ("env.QUICK != 'true'", "env.DRY != 'true'", "steps.agent_day.outcome == 'success'",
                      "steps.outcomes_pushed.outputs.pushed == 'true'", "steps.delegations_pushed.outcome == 'success'",
                      "steps.claims.outputs.settled == 'true'", "steps.sync.outputs.synced == 'true'"):
@@ -128,7 +170,7 @@ class ScoreWorkflow(unittest.TestCase):
     def test_profile_install_failure_keeps_checked_pages_and_blocks_completion(self):
         ids = {s.get("id"): s for s in JOBS["settle"]["steps"]}
         self.assertTrue(ids["profile_dependencies"]["continue-on-error"])
-        for key in ("agent_build", "mark_complete"):
+        for key in ("agent_build", "confirmed"):
             self.assertIn("steps.profile_dependencies.outcome == 'success'", ids[key]["if"])
         self.assertIn("steps.profile_dependencies.outcome", ids["agent_day"]["run"])
         self.assertIn("steps.agent_build.outputs.built != 'true'", SCORE)
@@ -143,3 +185,58 @@ class ScoreWorkflow(unittest.TestCase):
         self.assertLess(enable.index("FETCH_HEAD:tools-enabled"), enable.index('echo "first=true"'))
         for key in ("initial_read", "keep_tools"):
             self.assertIn("steps.enable.outputs.first == 'true'", ids[key]["if"])
+
+    def test_waiting_exercises_are_kept_when_another_full_run_arrives(self):
+        queue = CONFIG["concurrency"]
+        self.assertEqual(queue["queue"], "max")
+        self.assertFalse(queue["cancel-in-progress"])
+        self.assertEqual(queue["group"], "mcp-score-${{ (github.event_name == 'push' || inputs.quick) && 'quick' || 'full' }}")
+
+    def test_save_is_mandatory_after_checks(self):
+        steps = JOBS["settle"]["steps"]
+        check, save = steps[-2:]
+        self.assertEqual(check["name"], "Confirm all daily checks / 确认当天检查全部完成")
+        self.assertEqual(save["if"], "env.QUICK != 'true' && env.DRY != 'true'")
+        self.assertIn("steps.confirmed.outcome", save["env"]["CONFIRMED"])
+        self.assertIn('if [ "$CONFIRMED" != success ]', save["run"])
+        self.assertIn("exit 1", save["run"])
+        for step in (check, save):
+            self.assertFalse(step.get("continue-on-error", False))
+        self.assertIn('completion.py save "$RUNNER_TEMP/marker"', save["run"])
+        checkout = JOBS["due"]["steps"][0]["with"]["sparse-checkout"].splitlines()
+        for path in ("mcp-score/completion.py", "mcp-score/publication.py", "mcp-score/verify_daily.py",
+                     "mcp-score/score.py", "agents/reach.py", "agents/agent_card.py"):
+            self.assertIn(path, checkout)
+
+    def test_repair_is_manual_main_only_and_shares_full_queue(self):
+        flow = yaml.safe_load((WORKFLOWS / "repair-daily.yml").read_bytes())
+        self.assertEqual(set(flow[True]), {"workflow_dispatch"})
+        self.assertEqual(flow["concurrency"], {"group": "mcp-score-full", "queue": "max", "cancel-in-progress": False})
+        repair = flow["jobs"]["repair"]
+        self.assertIn("github.ref == 'refs/heads/main'", repair["if"])
+        permission = repair["steps"][0]["run"]
+        for term in ("GITHUB_ACTOR", "GITHUB_TRIGGERING_ACTOR", "collaborators/", "exit 1"):
+            self.assertIn(term, permission)
+        self.assertIn('completion.py repair "$ORIGINAL_RUN"', repair["steps"][-1]["run"])
+        self.assertNotIn("scan.py", str(flow))
+
+    def test_locked_clock_install_and_separate_keys(self):
+        import json
+        path = WORKFLOWS.parents[1] / "deploy/cloudflare/clock"
+        version = json.loads((path / "package.json").read_bytes())["devDependencies"]["wrangler"]
+        self.assertRegex(version, r"^4\.\d+\.\d+$")
+        packages = json.loads((path / "package-lock.json").read_bytes())["packages"]
+        self.assertEqual(packages[""]["devDependencies"]["wrangler"], version)
+        self.assertEqual(packages["node_modules/wrangler"]["version"], version)
+        self.assertTrue(all(entry.get("integrity") for key, entry in packages.items() if key))
+        flow = yaml.safe_load((WORKFLOWS / "score-cloud.yml").read_bytes())
+        steps = flow["jobs"]["clock"]["steps"]
+        install, deploy, upload = steps[-3:]
+        self.assertNotIn("secrets.", str(steps[:-2]))
+        self.assertIn("npm ci --ignore-scripts", install["run"])
+        self.assertNotIn("npx", str(flow))
+        self.assertNotIn("DISPATCH_TOKEN", deploy["env"])
+        self.assertIn("./node_modules/.bin/wrangler deploy", deploy["run"])
+        self.assertNotIn("DISPATCH_TOKEN", deploy["run"])
+        self.assertIn("SCORE_DISPATCH_TOKEN", upload["env"]["DISPATCH_TOKEN"])
+        self.assertIn("./node_modules/.bin/wrangler secret put", upload["run"])
