@@ -1,4 +1,5 @@
 """Public lookup files for find_tool, rebuilt beside the server pages."""
+import hashlib
 import json
 import re
 from bisect import bisect_left
@@ -16,7 +17,9 @@ RULES = json.loads(Path(__file__).with_suffix(".json").read_text(encoding="utf-8
 
 
 def terms(text):
-    text = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text or "")
+    text = re.sub(r"\b(?:no|without)[\s_-]+(?:(?:log(?:ging)?|sign(?:ing)?)[\s_-]*in|auth(?:entication)?)\b",
+                  " ", text or "", flags=re.I | re.ASCII)
+    text = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)
     text = re.sub(r"\bread[ _-]+only\b", " ", text, flags=re.I)
     out = set(lookup.words(text)) - set(RULES["skip"])
     for phrase, words in RULES["zh"].items():
@@ -39,18 +42,46 @@ def domain(url, psl):
             return None
     except ValueError:
         return None
-    rules, wild, exc = psl
-    if host.split(".")[-1] not in rules or host in rules or (host not in exc and host.split(".", 1)[1] in wild):
-        return None
-    return claims.registrable(host, psl)
+    return claims.registrable(host, psl, require_match=True)
+
+
+def declared_keys(raw):
+    """True for required credentials, None for incomplete declarations."""
+    if BI.secrets_of(raw, "remote")["keys"]:
+        return True
+    headers = raw.get("headers", [])
+    uncertain = not isinstance(headers, list)
+    for item in [raw, *(headers if isinstance(headers, list) else [])]:
+        if not isinstance(item, dict):
+            uncertain = True
+            continue
+        if item is not raw:
+            if item.get("isRequired") is True:
+                return True
+            if not isinstance(item.get("name"), str) or type(item.get("isRequired")) is not bool:
+                uncertain = True
+        template = item.get("url" if item is raw else "value", "")
+        variables = item.get("variables", {})
+        if not isinstance(variables, dict):
+            uncertain = True
+            continue
+        if not isinstance(template, str) or any(k not in variables for k in re.findall(r"{([^{}]+)}", template)):
+            uncertain = True
+        for var in variables.values():
+            if not isinstance(var, dict):
+                uncertain = True
+                continue
+            required, secret = var.get("isRequired"), var.get("isSecret")
+            if required is True and secret is True:
+                return True
+            if required is not False and secret is not False:
+                uncertain = True
+    return None if uncertain else False
 
 
 def remote_way(raw, name, state, psl, trial):
     url = raw.get("url")
-    headers = raw["headers"] if isinstance(raw.get("headers"), list) else []
-    required = BI.secrets_of(raw, "remote")["keys"] or any(
-        isinstance(h, dict) and h.get("isRequired") is True for h in headers)
-    way = {"kind": "remote", "domain": domain(url, psl), "declared_keys": bool(required)}
+    way = {"kind": "remote", "domain": domain(url, psl), "declared_keys": declared_keys(raw)}
     fact = TL.fact(raw, state, name)
     if not fact or fact["status"] != "listed":
         return way
@@ -106,7 +137,7 @@ def validate(words, servers):
     for name, server in servers.items():
         expected = set(server["terms"])
         for way in server["ways"]:
-            if way.get("operations") and (way["kind"] != "remote" or not way.get("read_at")):
+            if way.get("operations") and (way["kind"] != "remote" or not TL._is_ts(way.get("read_at"))):
                 raise ValueError("operations without a public list")
             for op in way.get("operations", []):
                 if not TL.NAME.fullmatch(op["name"]):
@@ -129,11 +160,22 @@ def write(folder, registry, reports, state, psl_path=None):
     root = Path(folder) / "find-tool"
     root.mkdir(exist_ok=True, parents=True)
 
+    def encode(data):
+        return json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"), allow_nan=False).encode()
+
+    digest = hashlib.sha256(encode(RULES))
+    for rows in (words, servers):
+        for key in sorted(rows):
+            digest.update(encode([key, rows[key]]))
+    build_id = digest.hexdigest()
+    hashes = {}
+
     def save(key, data):
-        text = json.dumps(data, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
-        if len(text.encode()) > 25_000_000:
+        text = encode(data)
+        if len(text) > 25_000_000:
             raise ValueError("find_tool file too large")
-        (root / (key + ".json")).write_text(text, encoding="utf-8")
+        (root / (key + ".json")).write_bytes(text)
+        return hashlib.sha256(text).hexdigest()
 
     # One rules file plus both sets of shards must fit the remote read budget.
     if (RULES["word_shards"] + RULES["server_shards"] + 1 > 45 or
@@ -145,5 +187,6 @@ def write(folder, registry, reports, state, psl_path=None):
         for key, value in rows.items():
             shards[bucket(key, count)][key] = value
         for i, shard in enumerate(shards):
-            save(f"{kind}-{i}", shard)
-    save("rules", RULES)
+            key = f"{kind}-{i}"
+            hashes[key] = save(key, {"build_id": build_id, "rows": shard})
+    save("rules", dict(RULES, build_id=build_id, hashes=hashes))

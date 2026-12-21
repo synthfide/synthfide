@@ -1,5 +1,5 @@
 import { z } from "zod";
-import type { ScoreClient } from "./data.js";
+import { FindBuildChanged, type ScoreClient } from "./data.js";
 import { shard, words } from "./lookup.js";
 import { sampleTest, trialFor, type Trial } from "./trial.js";
 import catalog from "./trial-catalog.generated.js";
@@ -14,16 +14,56 @@ export const findInput = z.strictObject({
   lang: z.enum(["en", "zh"]).default("en"),
 });
 export type FindInput = z.infer<typeof findInput>;
-type Rules = { max_servers_per_word: number; word_shards: number; server_shards: number; skip: string[]; zh: Record<string, string[]> };
-type Operation = { name: string; terms: string[]; marked: "reads" | "writes" | "writes_not_delete" | "deletes" | "unmarked" };
-type Way = { kind: "remote" | "local"; domain?: string | null; declared_keys?: boolean; package?: Record<string, unknown>;
+const token = z.string().regex(/^[a-z0-9]{2,}$/);
+const digest = z.string().regex(/^[a-f0-9]{64}$/);
+const manifest = z.strictObject({
+  build_id: digest, hashes: z.record(z.string(), digest),
+  max_servers_per_word: z.int().positive(), word_shards: z.int().positive(), server_shards: z.int().positive(),
+  skip: z.array(token).min(1), zh: z.record(z.string().min(1), z.array(token).min(1)),
+}).refine(r => {
+  const count = r.word_shards + r.server_shards;
+  return count <= 44 && Object.keys(r.zh).length > 0 && Object.keys(r.hashes).length === count &&
+    (["word", "server"] as const).every(kind => Array.from({ length: r[`${kind}_shards`] },
+      (_, i) => r.hashes[`${kind}-${i}`]).every(Boolean));
+});
+type Rules = z.infer<typeof manifest>;
+const count = z.int().nonnegative();
+const marks = z.strictObject({ reads: count, writes: count, writes_not_delete: count, deletes: count, unmarked: count });
+const operation = z.strictObject({
+  name: z.string().regex(/^[A-Za-z0-9_.\-/]{1,128}$/), terms: z.array(token), marked: marks.keyof(),
+});
+const remote = z.strictObject({
+  kind: z.literal("remote"), domain: z.string().regex(/^[a-z0-9-]+(?:\.[a-z0-9-]+)+$/).nullable(),
+  declared_keys: z.boolean().nullable(), read_at: z.iso.datetime({ precision: 0 }).optional(),
+  marks: marks.optional(), operations: z.array(operation).optional(),
+  endpoint: z.string().url().optional(), trial: z.custom<Trial>().optional(),
+}).refine(w => {
+  if (!w.read_at) return !w.operations && !w.marks && !w.endpoint && w.trial === undefined;
+  if (!w.operations || !w.marks || !!w.endpoint !== (w.trial !== undefined)) return false;
+  const remaining = { ...w.marks };
+  return w.operations.every(op => --remaining[op.marked] >= 0);
+});
+const local = z.strictObject({
+  kind: z.literal("local"),
+  package: z.strictObject({ type: z.string(), id: z.string(), version: z.string().nullable().optional() }),
+});
+const evidence = z.strictObject({
+  terms: z.array(token), ways: z.array(z.discriminatedUnion("kind", [remote, local])).min(1),
+  has_page: z.boolean(), score: z.number().min(0).max(100).nullable(),
+  usage_30d: z.record(z.string(), z.unknown()).nullable(), unconfirmed: z.boolean(),
+});
+const posting = z.array(z.string().min(1)).min(1).refine(a => a.every((v, i) => !i || compareText(a[i - 1], v) < 0));
+type Operation = z.infer<typeof operation>;
+type Server = z.infer<typeof evidence>;
+type Way = { kind: "remote" | "local"; domain?: string | null; declared_keys?: boolean | null; package?: Record<string, unknown>;
   read_at?: string; marks?: Record<string, number>; operations?: Operation[]; endpoint?: string; trial?: Trial };
-type Server = { terms: string[]; ways: Way[]; has_page: boolean; score: number | null; usage_30d: Record<string, unknown> | null; unconfirmed: boolean };
 type Candidate = { name: string; server: Server; way: Way; index: number; operation?: Operation; match_level: "A" | "B";
   evidence_level: "E3" | "E1" | "E0"; sample: ReturnType<typeof sampleTest>; sign_in: string; unconfirmed: boolean };
 
 export function needWords(need: string, rules: Rules) {
-  const plain = need.replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/\bread[ _-]+only\b/gi, " ");
+  const plain = need
+    .replace(/\b(?:no|without)[\s_-]+(?:(?:log(?:ging)?|sign(?:ing)?)[\s_-]*in|auth(?:entication)?)\b/gi, " ")
+    .replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/\bread[ _-]+only\b/gi, " ");
   const terms = new Set(words(plain).filter(w => !rules.skip.includes(w)));
   for (const [phrase, tokens] of Object.entries(rules.zh)) {
     if (need.includes(phrase)) for (const token of tokens) terms.add(token);
@@ -31,7 +71,8 @@ export function needWords(need: string, rules: Rules) {
   return [...terms].sort();
 }
 
-async function files<T>(client: ScoreClient, kind: "word" | "server", keys: Set<string>, count: number) {
+async function files<T>(client: ScoreClient, kind: "word" | "server", keys: Set<string>, rules: Rules, schema: z.ZodType<T>) {
+  const count = rules[`${kind}_shards`];
   const groups = new Map<number, string[]>();
   for (const key of keys) {
     const index = parseInt(shard(key), 16) % count;
@@ -40,8 +81,9 @@ async function files<T>(client: ScoreClient, kind: "word" | "server", keys: Set<
   }
   const result = new Map<string, T>();
   await Promise.all([...groups].map(async ([index, names]) => {
-    const rows = await client.findFile<Record<string, T>>(`${kind}-${index}`);
-    for (const name of names) if (Object.hasOwn(rows, name)) result.set(name, rows[name]);
+    const file = `${kind}-${index}` as const;
+    const rows = await client.findFile(file, rules.build_id, rules.hashes[file]);
+    for (const name of names) if (Object.hasOwn(rows, name)) result.set(name, schema.parse(rows[name]));
   }));
   return result;
 }
@@ -119,28 +161,48 @@ function describe(c: Candidate, client: ScoreClient, role: string, zh: boolean, 
 }
 
 export async function findTool(client: ScoreClient, input: FindInput, now = new Date()) {
+  try {
+    return await lookupBuild(client, input, now);
+  } catch (error) {
+    if (!(error instanceof FindBuildChanged)) throw error;
+    return lookupBuild(client, input, now);
+  }
+}
+
+async function lookupBuild(client: ScoreClient, input: FindInput, now: Date) {
   const zh = input.lang === "zh";
-  const rules = await client.findFile<Rules>("rules");
+  const rules = manifest.parse(await client.findFile("rules"));
   const terms = new Set(needWords(input.need, rules)), ignored_words: string[] = [];
-  const lists = await files<string[]>(client, "word", terms, rules.word_shards);
-  const names = new Set<string>();
+  const lists = await files<string[]>(client, "word", terms, rules, posting);
+  const postings = new Map<string, string[]>();
   for (const term of terms) {
     const list = lists.get(term) ?? [];
     if (list.length > rules.max_servers_per_word) { ignored_words.push(term); terms.delete(term); }
-    else for (const name of list) names.add(name);
+    else for (const name of list) {
+      if (!postings.has(name)) postings.set(name, []);
+      postings.get(name)!.push(term);
+    }
   }
   const matches = (tokens: string[]) => tokens.some(t => terms.has(t));
-  const servers = await files<Server>(client, "server", names, rules.server_shards);
+  const servers = await files<Server>(client, "server", new Set(postings.keys()), rules, evidence);
   const excluded = { connect: 0, no_sign_in: 0, read_only: 0 };
   const best: Candidate[] = [];
-  for (const name of names) {
+  for (const [name, matched] of postings) {
     const server = servers.get(name);
     if (!server) throw new Error("Incomplete find_tool data");
+    for (const term of matched) {
+      if (!server.terms.includes(term) &&
+          !server.ways.some(w => w.kind === "remote" && w.operations?.some(op => op.terms.includes(term))))
+        throw new Error("Inconsistent find_tool posting");
+    }
     if (!matches(server.terms)) continue;
     let winner: Candidate | undefined;
-    for (const [index, way] of server.ways.entries()) {
+    for (const [index, item] of server.ways.entries()) {
+      const way: Way = item;
       const remote = way.kind === "remote";
-      const data = trialFor(name, way.trial ?? null, server.unconfirmed ? "unconfirmed" : undefined);
+      const checked = trialFor(name, way.trial ?? null);
+      if (checked === "unconfirmed") throw new Error("Invalid find_tool trial");
+      const data = server.unconfirmed ? "unconfirmed" : checked;
       // trialFor validates the ledger and keeps its order without changing the check_mcp schema.
       const runIds = data && data !== "unconfirmed" ? way.trial?.last_7d.map(r =>
         "run_id" in r && (typeof r.run_id === "string" || typeof r.run_id === "number") ? r.run_id : undefined) : undefined;
@@ -148,7 +210,7 @@ export async function findTool(client: ScoreClient, input: FindInput, now = new 
       const operations = remote && way.read_at && way.operations?.length ? way.operations : [undefined];
       for (const operation of operations) {
         const sample = operation && way.endpoint && data !== "unconfirmed" ? sampleTest(data, way.endpoint, operation.name, now, zh, runIds) : null;
-        const sign_in = remote && way.declared_keys ? "declared_keys" : !listed ? "unknown" :
+        const sign_in = remote && way.declared_keys === true ? "declared_keys" : !listed ? "unknown" :
           sample?.passed ? "used_without_sign_in" : "listed_without_sign_in";
         const connect = input.connect !== "any" && way.kind !== input.connect;
         const login = input.no_sign_in && !["listed_without_sign_in", "used_without_sign_in"].includes(sign_in);

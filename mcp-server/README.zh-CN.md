@@ -44,7 +44,7 @@ curl "https://mcp.synthfide.com/check?target=npx%20-y%20@playwright/mcp&lang=zh"
 
 ## 工具
 
-用远程或本地 MCP 的 `find_tool`，也可以向 `https://mcp.synthfide.com/find` 发送 POST 请求，在正文填写 `{"need":"读取网页正文","connect":"remote","no_sign_in":true,"read_only":true,"limit":3,"lang":"zh"}`。说明依据和待确认的地方，把只有自述的选项单独列出。Synthfide 不保存需求文字。
+用远程或本地 MCP 的 `find_tool`，也可以向 `https://mcp.synthfide.com/find` 发送 POST 请求，在正文填写 `{"need":"读取网页正文","connect":"remote","no_sign_in":true,"read_only":true,"limit":3,"lang":"zh"}`。说明依据和待确认的地方，把只有自述的选项单独列出。Synthfide 不保存需求文字。`find_tool` 不接受 `intent`。
 
 需求写 1 到 200 字。连接方式可选 remote（远程）、local（本地）或 any（默认，不限）。免登录表示曾免登录读到清单或通过练习。只读看服务器自己的标记。两个条件默认关闭，请通过字段设置。两份清单合计最多三个选项。回报针对整个服务器，只有远程查询能给回报票据。
 
@@ -80,7 +80,7 @@ curl -X POST https://mcp.synthfide.com/outcome -H 'content-type: application/jso
 
 ticket 表明回报前先查询过这个对象，每个只算一次。同一网络（IPv4 /24、IPv6 /48）30 天内对同一对象只算一个来源，不保存任何 IP 地址。来自 10 个网络、跨 3 天的回报才公布，且只公布网络数（按 5 取整）和出现的问题类别（每类至少 5 个网络）；30 个网络以上公布多数回报是否可用，可用和不可用两边都至少 5 个网络时才公布比例（按 10% 取整），所以任何公开数字都至少代表 5 份回报；某一天突增、或单一网络运营商占比过高时暂不公布；"做了超出任务需要的事"（`unexpected_action`）类回报由人工查看，不计入公开统计。公布的每日汇总保存在 `mcp-data` 分支上带哈希链和签名的账本里（`outcomes/history`）。
 
-每个查询工具还接受一个可选的 `intent`（`discover`、`verify`、`compare`、`audit`、`monitor`、`integrate`、`other`），说明这次调用想做什么，帮助 Synthfide 了解智能体真正需要什么。远程端点统计工具、用途、结果和客户端类型（例如常见的 AI 应用、脚本或爬虫，从 User-Agent 识别）；为了统计回访用户，会保存每个网络（IPv4 /24、IPv6 /48）的加密哈希，每小时尝试从在线数据库清理超过 8 个自然日的记录（数据库自带的恢复副本最多再保留 7 天）。不保存查询内容，也不保存任何地址。所有工具都可以输入 Registry 名称、安装命令、包名或地址。`check_mcp`、`get_mcp_transparency_score` 和 `compare_servers` 传 `lang: "zh"` 返回中文。同一地址 10 分钟内只请求一次，重复提问会立即返回。
+其他查询工具接受一个可选的 `intent`（`discover`、`verify`、`compare`、`audit`、`monitor`、`integrate`、`other`），说明这次调用想做什么，帮助 Synthfide 了解智能体真正需要什么。远程端点统计工具、用途、结果和客户端类型（例如常见的 AI 应用、脚本或爬虫，从 User-Agent 识别）；为了统计回访用户，会保存每个网络（IPv4 /24、IPv6 /48）的加密哈希，每小时尝试从在线数据库清理超过 8 个自然日的记录（数据库自带的恢复副本最多再保留 7 天）。不保存查询内容，也不保存任何地址。查询服务器时可以输入 Registry 名称、安装命令、包名或地址。`check_mcp`、`get_mcp_transparency_score` 和 `compare_servers` 传 `lang: "zh"` 返回中文。`find_tool` 每次查询都会核对当前索引版本，版本一致的文件最多复用 10 分钟。
 
 ## 配置
 

@@ -1,0 +1,17 @@
+[
+  ["no login", []],
+  ["no log in", []],
+  ["NO LOG-IN", []],
+  ["nO LoG-iN", []],
+  ["without login", []],
+  ["without logging in", []],
+  ["no sign in", []],
+  ["no sign-in", []],
+  ["Without Signing In", []],
+  ["no auth", []],
+  ["fetch page without authentication", ["fetch", "page"]],
+  ["log", ["log"]],
+  ["read log without logging in", ["log", "read"]],
+  ["read-only log NO  LOG IN", ["log"]],
+  ["logging events", ["events", "logging"]]
+]

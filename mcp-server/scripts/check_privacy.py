@@ -1,4 +1,8 @@
-"""Offline inventory. Run with Python 3.11+ at the repository root."""
+"""Repository inventory and post-deployment checks for task lookups."""
+import json
+import secrets
+import urllib.error
+import urllib.request
 from pathlib import Path
 import argparse
 import re
@@ -8,8 +12,10 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[2]
 CHECKLIST = ROOT / "docs/lookup-privacy.md"
 CHECKS = [
-    ("Send a unique test phrase in the body of POST /find and through find_tool. Try a match, no match, invalid fields, broken JSON, an oversized body, rate limits and a failed file read. Check each item below for the phrase and its encoded forms as well as the test number. Verify no-store on every /find response and check static file requests and cache keys.",
-     "用专用测试短语分别调用 POST /find（只填正文）和 find_tool。测试有匹配、无匹配、字段错误、正文损坏、正文过大、限流和文件读取失败。以下各项同时查测试短语、编码形式和测试编号。核对每个 /find 响应都禁止缓存，并检查静态文件请求和缓存键。"),
+    ("POST /find is checked automatically after deployment. The Worker check posts a unique phrase in a normal request, an invalid request and an oversized body. It checks the status, no-store and that the response omits the phrase. The site check compares the published preview index files byte for byte.",
+     "POST /find 部署后由程序自动核验。Worker 使用随机标记发送正常请求、字段错误请求和正文超限请求，核对状态、禁止缓存响应头和响应中是否含标记。网站流程逐字节核对预览站发布的索引文件。"),
+    ("For additional coverage, test find_tool and /find with no match, broken JSON, rate limits and failed reads. Check the phrase and its encoded forms in the systems below, including static requests and cache keys.",
+     "补充核对 find_tool 和 /find 的无匹配、正文损坏、限流和文件读取失败情况。在以下系统中查找测试短语及其编码形式，包括静态文件请求和缓存键。"),
     ("Use a dedicated test number and two controlled networks. Record UTC time, release and settings. Send a normal check, a failed confirmation, a malformed body and a controlled database error through POST /agent and check_agent. Never put the number in a URL.",
      "用专用测试编号和两个受控网络，记录世界时间、版本和配置。分别通过 POST /agent 和 check_agent 测试正常查询、确认失败、正文损坏及受控数据库异常。编号只放正文。"),
     ("Inspect deployed Worker settings, invocation logs, traces, sampling, live tails, error reporting and third-party destinations. Search for the test number, encoded forms and request IDs. Check bodies, headers, exception details and response samples.",
@@ -26,7 +32,7 @@ CHECKS = [
 def checklist():
     head = """# Lookup privacy checks / 查询隐私清单
 
-Production unverified / 生产环境未验证
+Deployment checks and follow-up checks / 部署自动核验与补充核对
 
 Run `python -X utf8 mcp-server/scripts/check_privacy.py` locally. Use `--write-doc` to regenerate this checklist. Store evidence separately in a restricted location.
 本机运行上述命令核对仓库。加上 `--write-doc` 重新生成清单。证据单独存放在受限位置。
@@ -36,6 +42,28 @@ POST 让编号避开网址及按网址记录的访问日志。正文和可关联
 
 """
     return head + "\n\n".join(f"- [ ] {en}\\\n  {zh}" for en, zh in CHECKS) + "\n"
+
+
+def live_find(base):
+    marker = secrets.token_hex(16)
+    for fields, expected in [({"need": "postgres " + marker}, 200), ({"need": marker, "limit": 4}, 400),
+                             ({"need": marker * 300}, 400)]:
+        request = urllib.request.Request(base.rstrip("/") + "/find", data=json.dumps(fields).encode(),
+                                         headers={"Content-Type": "application/json", "User-Agent": "synthfide-deploy-check"})
+        try:
+            response = urllib.request.urlopen(request, timeout=30)
+        except urllib.error.HTTPError as error:
+            response = error
+        with response:
+            body = response.read()
+            if (response.status != expected or "no-store" not in response.headers.get("Cache-Control", "").lower()
+                    or marker.encode() in body or marker in str(response.headers)):
+                raise SystemExit("::error::POST /find response check failed / 需求查询响应核验失败")
+            result = json.loads(body)
+            if expected == 200 and (result.get("status") not in ("found", "insufficient_evidence")
+                                    or not (result.get("results") or result.get("unverified_candidates"))):
+                raise SystemExit("::error::POST /find returned no PostgreSQL options / 需求查询未返回 PostgreSQL 选项")
+    print("PASS POST /find responses and cache headers / 需求查询响应及缓存头核验通过")
 
 
 def inspect(root=ROOT):
@@ -57,6 +85,9 @@ def inspect(root=ROOT):
     workflow = read(".github/workflows/mcp-worker.yml")
     check(not re.search(r"observability|tail_consumers|logpush|wrangler.*(?:tail|--log-level)|sentry", workflow, re.I),
           "Deployment overrides and log exports")
+    check('check_privacy.py --live-find "$URL"' in workflow and
+          "deploy/cloudflare/verify.py" in read(".github/workflows/site-cloudflare.yml") and
+          'p.startswith("mcp/find-tool/")' in read("deploy/cloudflare/verify.py"), "Post-deployment find checks")
     exports = []
     pattern = re.compile(r"\bd1\s+(?:export|backup|time-travel)|/d1/database[^\s]*(?:export|backup)|(?:backup|restore).*sf_(?:identities|sites|links|receipts|statements)", re.I)
     for folder, glob in ((".github/workflows", "*.yml"), ("deploy/cloudflare", "*.py"), ("mcp-server/worker", "*.toml")):
@@ -131,7 +162,12 @@ def inspect(root=ROOT):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("--write-doc", action="store_true")
-    if parser.parse_args().write_doc:
+    parser.add_argument("--live-find", metavar="BASE_URL")
+    args = parser.parse_args()
+    if args.live_find:
+        live_find(args.live_find)
+        raise SystemExit(0)
+    if args.write_doc:
         CHECKLIST.parent.mkdir(exist_ok=True)
         CHECKLIST.write_text(checklist(), encoding="utf-8", newline="\n")
     raise SystemExit(bool(inspect()))

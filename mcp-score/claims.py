@@ -173,7 +173,7 @@ def load_psl(path):
     return rules, wild, exc
 
 
-def registrable(host, psl=None):
+def registrable(host, psl=None, *, require_match=False):
     """eTLD+1 of a host, e.g. api.example.co.uk -> example.co.uk, foo.vercel.app -> foo.vercel.app."""
     labels = host.lower().strip(".").split(".")
     if not psl:
@@ -192,6 +192,11 @@ def registrable(host, psl=None):
         if cand in rules or (k + 1 < len(labels) and ".".join(labels[k + 1:]) in wild):
             suffix_len = len(labels) - k
             break
+    else:
+        if require_match:
+            return None
+    if require_match and len(labels) <= suffix_len:
+        return None
     return ".".join(labels[-(suffix_len + 1):]) if len(labels) > suffix_len else host
 
 

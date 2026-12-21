@@ -100,7 +100,7 @@ AI 智能体已经开始自己挑选和安装 MCP 服务器，很快还会互相
 
 ### 按需求找工具
 
-用远程或本地 MCP 的 `find_tool`，也可以向 `https://mcp.synthfide.com/find` 发送 POST 请求，在正文填写 `{"need":"读取网页正文","connect":"remote","no_sign_in":true,"read_only":true,"limit":3,"lang":"zh"}`。说明依据和待确认的地方，把只有自述的选项单独列出。Synthfide 不保存需求文字。
+用远程或本地 MCP 的 `find_tool`，也可以向 `https://mcp.synthfide.com/find` 发送 POST 请求，在正文填写 `{"need":"读取网页正文","connect":"remote","no_sign_in":true,"read_only":true,"limit":3,"lang":"zh"}`。说明依据和待确认的地方，把只有自述的选项单独列出。Synthfide 不保存需求文字。`find_tool` 不接受 `intent`。
 
 练习不影响透明度分数、等级和透明度排名。“按需求找工具”会把练习结果作为证据之一。
 

@@ -1,6 +1,6 @@
 # Lookup privacy checks / 查询隐私清单
 
-Production unverified / 生产环境未验证
+Deployment checks and follow-up checks / 部署自动核验与补充核对
 
 Run `python -X utf8 mcp-server/scripts/check_privacy.py` locally. Use `--write-doc` to regenerate this checklist. Store evidence separately in a restricted location.
 本机运行上述命令核对仓库。加上 `--write-doc` 重新生成清单。证据单独存放在受限位置。
@@ -8,8 +8,11 @@ Run `python -X utf8 mcp-server/scripts/check_privacy.py` locally. Use `--write-d
 POST keeps the number out of the request URL and ordinary URL-based access logs. Bodies and linked events still need live checks. Website GET requests still include the public website in the URL. A rejection cannot remove an address already logged upstream.
 POST 让编号避开网址及按网址记录的访问日志。正文和可关联事件仍需线上检查。网站 GET 查询仍会在网址中包含公开网站。上游已经记录的网址无法靠拒绝请求撤回。
 
-- [ ] Send a unique test phrase in the body of POST /find and through find_tool. Try a match, no match, invalid fields, broken JSON, an oversized body, rate limits and a failed file read. Check each item below for the phrase and its encoded forms as well as the test number. Verify no-store on every /find response and check static file requests and cache keys.\
-  用专用测试短语分别调用 POST /find（只填正文）和 find_tool。测试有匹配、无匹配、字段错误、正文损坏、正文过大、限流和文件读取失败。以下各项同时查测试短语、编码形式和测试编号。核对每个 /find 响应都禁止缓存，并检查静态文件请求和缓存键。
+- [ ] POST /find is checked automatically after deployment. The Worker check posts a unique phrase in a normal request, an invalid request and an oversized body. It checks the status, no-store and that the response omits the phrase. The site check compares the published preview index files byte for byte.\
+  POST /find 部署后由程序自动核验。Worker 使用随机标记发送正常请求、字段错误请求和正文超限请求，核对状态、禁止缓存响应头和响应中是否含标记。网站流程逐字节核对预览站发布的索引文件。
+
+- [ ] For additional coverage, test find_tool and /find with no match, broken JSON, rate limits and failed reads. Check the phrase and its encoded forms in the systems below, including static requests and cache keys.\
+  补充核对 find_tool 和 /find 的无匹配、正文损坏、限流和文件读取失败情况。在以下系统中查找测试短语及其编码形式，包括静态文件请求和缓存键。
 
 - [ ] Use a dedicated test number and two controlled networks. Record UTC time, release and settings. Send a normal check, a failed confirmation, a malformed body and a controlled database error through POST /agent and check_agent. Never put the number in a URL.\
   用专用测试编号和两个受控网络，记录世界时间、版本和配置。分别通过 POST /agent 和 check_agent 测试正常查询、确认失败、正文损坏及受控数据库异常。编号只放正文。

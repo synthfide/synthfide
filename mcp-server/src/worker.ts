@@ -52,6 +52,7 @@ function scores(env: Env) {
   };
   const read = (u: string, init?: RequestInit) => u.startsWith(LOOKUP + "/") && env.ASSETS
     ? env.ASSETS.fetch(new Request("https://assets.local" + u.slice("https://lookup.assets".length)))
+    : init?.cache === "no-store" ? fetch(u, init)
     : fetch(u, { ...init, cf: { cacheTtl: 600, cacheEverything: true } } as RequestInit);
   return (client ??= new ScoreClient(env.SYNTHFIDE_API_BASE || undefined, get, undefined, env.ASSETS ? LOOKUP : undefined));
 }

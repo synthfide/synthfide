@@ -1,3 +1,4 @@
+import hashlib
 import json
 from pathlib import Path
 import sys
@@ -26,7 +27,32 @@ def state():
     return {"servers": {KEY: {"at": AT, "tools": tools}}}
 
 
+FIXTURES = Path(__file__).resolve().parents[2] / "mcp-server/test/fixtures"
+
+
 class FindTool(unittest.TestCase):
+    def test_login_phrases(self):
+        for text, expected in json.loads((FIXTURES / "find_terms.json").read_text(encoding="utf-8")):
+            self.assertEqual(F.terms(text), expected, text)
+
+    def test_nested_credentials_and_incomplete_declarations(self):
+        variables = {"token": {"isRequired": True, "isSecret": True}}
+        header = {"name": "Authorization", "value": "Bearer {token}", "variables": variables}
+        for raw in (dict(REMOTE, headers=[header]), dict(REMOTE, url=URL + "/{token}", variables=variables)):
+            self.assertIs(F.remote_way(raw, NAME, state(), None, None)["declared_keys"], True)
+        for patch in ({"headers": "bad"}, {"variables": []}, {"variables": {"token": {"isSecret": True}}},
+                      {"headers": [dict(header, variables={}, isRequired=False)]}, {"url": URL + "/{token}"}):
+            self.assertIsNone(F.declared_keys(dict(REMOTE, **patch)))
+        self.assertIs(F.declared_keys(REMOTE), False)
+        self.assertIs(F.declared_keys(dict(REMOTE, variables={"token": {"isRequired": False, "isSecret": True}})), False)
+
+    def test_wildcard_and_exception_domains_for_backup(self):
+        psl = (set(), {"ck"}, {"www.ck"})
+        for host, expected in json.loads((FIXTURES / "find_domains.json").read_text(encoding="utf-8")):
+            self.assertEqual(F.domain("https://" + host, psl), expected, host)
+        self.assertIsNone(F.domain("https://tenant.ck", psl))
+        self.assertEqual(F.domain("https://api.www.ck", psl), "www.ck")
+
     def test_sorted_postings_without_popularity_or_cutoff(self):
         entries = [{"server": dict(ENTRY["server"], name=f"com.example/{i}", stars=i, downloads=i)}
                    for i in reversed(range(2001))]
@@ -65,11 +91,18 @@ class FindTool(unittest.TestCase):
                 F.write(folder, [ENTRY], [], current)
                 self.assertEqual(len(list(root.glob("*.json"))), 41)
                 self.assertIn("fetchPage", files())
+                manifest = json.loads((root / "rules.json").read_bytes())
+                self.assertEqual(len(manifest["hashes"]), 40)
+                for key, digest in manifest["hashes"].items():
+                    data = (root / (key + ".json")).read_bytes()
+                    self.assertEqual(hashlib.sha256(data).hexdigest(), digest)
+                    self.assertEqual(json.loads(data)["build_id"], manifest["build_id"])
                 if reason == "pending":
                     current["open"] = {"pending": [KEY]}
                 else:
                     current["servers"][KEY]["hidden"] = {"why": reason, "at": AT}
                 F.write(folder, [ENTRY], [], current)
+                self.assertNotEqual(json.loads((root / "rules.json").read_bytes())["build_id"], manifest["build_id"])
                 for token in ("article", "fetchPage", "privateInput", "hiddenArg"):
                     self.assertNotIn(token, files())
 
