@@ -2,7 +2,8 @@
   "max_servers_per_word": 2000,
   "word_shards": 16,
   "server_shards": 24,
-  "skip": ["login", "signin", "sign", "in", "without", "no", "only", "readonly", "remote", "local", "any", "please", "want", "need", "tool", "tools", "find", "can", "me"],
+  "skip": ["login", "signin", "sign", "in", "no", "not", "without", "need", "needs", "having", "have", "has", "to", "dont", "any", "required", "require",
+           "only", "readonly", "remote", "local", "please", "want", "tool", "tools", "find", "can", "me"],
   "zh": {
     "网页": ["web", "page", "html"],
     "正文": ["text", "content"],

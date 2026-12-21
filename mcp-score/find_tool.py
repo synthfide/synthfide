@@ -14,12 +14,15 @@ import tool_list as TL
 import trials
 
 RULES = json.loads(Path(__file__).with_suffix(".json").read_text(encoding="utf-8"))
+LOGIN = re.compile(r"(?<![a-z0-9])(?:(?:log(?:ging)?|sign(?:ing)?)[\s_-]*(?:in|on)|sso|auth(?:enticate|entication)?)(?![a-z0-9])",
+                   re.I | re.ASCII)
 
 
 def terms(text):
-    text = re.sub(r"\b(?:no|without)[\s_-]+(?:(?:log(?:ging)?|sign(?:ing)?)[\s_-]*in|auth(?:entication)?)\b",
-                  " ", text or "", flags=re.I | re.ASCII)
+    # Match mixed case before splitting camelCase, then catch phrases inside identifiers.
+    text = LOGIN.sub(" ", text or "")
     text = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)
+    text = re.sub(r"\bdon['’]t\b", "dont", LOGIN.sub(" ", text), flags=re.I | re.ASCII)
     text = re.sub(r"\bread[ _-]+only\b", " ", text, flags=re.I)
     out = set(lookup.words(text)) - set(RULES["skip"])
     for phrase, words in RULES["zh"].items():

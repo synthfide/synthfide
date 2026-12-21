@@ -168,6 +168,18 @@ describe("find_tool", () => {
     expect((await query({}, { need: "docs" }, { docs: many })).status).toBe("need_information");
   });
 
+  it.each(["local", "remote"] as const)("filters by connect=%s alone", async connect => {
+    const rows = { "a/a": server([local]), "b/b": server([remote()]) };
+    const answer = await query(rows, { connect });
+    expect([...answer.results, ...answer.unverified_candidates].map(r => r.way.connect)).toEqual([connect]);
+
+    const opposite = connect === "local" ? remote() : local;
+    expect(await query({ "a/a": server([opposite]) }, { connect })).toMatchObject({
+      status: "constraint_conflict", results: [], unverified_candidates: [],
+      excluded: { connect: 1, no_sign_in: 0, read_only: 0 },
+    });
+  });
+
   it("keeps local and hidden lists in B/E0 and rejects unknown hard conditions", async () => {
     const rows = { "a/a": server([local]), "b/b": server([{ kind: "remote", domain: null, declared_keys: false }]) };
     const answer = await query(rows, { lang: "zh" });

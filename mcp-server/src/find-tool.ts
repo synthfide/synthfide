@@ -61,9 +61,10 @@ type Candidate = { name: string; server: Server; way: Way; index: number; operat
   evidence_level: "E3" | "E1" | "E0"; sample: ReturnType<typeof sampleTest>; sign_in: string; unconfirmed: boolean };
 
 export function needWords(need: string, rules: Rules) {
-  const plain = need
-    .replace(/\b(?:no|without)[\s_-]+(?:(?:log(?:ging)?|sign(?:ing)?)[\s_-]*in|auth(?:entication)?)\b/gi, " ")
-    .replace(/([a-z0-9])([A-Z])/g, "$1 $2").replace(/\bread[ _-]+only\b/gi, " ");
+  const login = /(?<![a-z0-9])(?:(?:log(?:ging)?|sign(?:ing)?)[\s_-]*(?:in|on)|sso|auth(?:enticate|entication)?)(?![a-z0-9])/gi;
+  // Match mixed case before splitting camelCase, then catch phrases inside identifiers.
+  const plain = need.replace(login, " ").replace(/([a-z0-9])([A-Z])/g, "$1 $2")
+    .replace(login, " ").replace(/\bdon['’]t\b/gi, "dont").replace(/\bread[ _-]+only\b/gi, " ");
   const terms = new Set(words(plain).filter(w => !rules.skip.includes(w)));
   for (const [phrase, tokens] of Object.entries(rules.zh)) {
     if (need.includes(phrase)) for (const token of tokens) terms.add(token);
