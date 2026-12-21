@@ -187,14 +187,14 @@ class KeyStep(unittest.TestCase):
     """The workflow step that derives the key, run as written: it writes the file and the variable, or nothing."""
 
     def run_step(self, token):
-        import subprocess
+        import shutil, subprocess
         from test_deploy_pick import run_block
         d = tempfile.mkdtemp()
         os.mkdir(os.path.join(d, "_site"))
         env_file = os.path.join(d, "env")
         open(env_file, "w").close()
         env = {"PATH": os.environ["PATH"], "GITHUB_ENV": env_file, "CLOUDFLARE_API_TOKEN": token}
-        p = subprocess.run(["bash", "-eo", "pipefail", "-c", run_block("IndexNow key file")], cwd=d, env=env,
+        p = subprocess.run([shutil.which("bash") or "bash", "-eo", "pipefail", "-c", run_block("IndexNow key file")], cwd=d, env=env,
                            capture_output=True, text=True)
         return p, d, open(env_file).read()
 

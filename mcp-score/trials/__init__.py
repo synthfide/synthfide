@@ -1,5 +1,11 @@
 """Fixed public documentation exercises for the daily scan."""
 import json
+import os
+import shutil
+import subprocess
+import sys
+import tempfile
+from urllib.parse import urlsplit
 import re
 import socket
 import ssl
@@ -132,6 +138,7 @@ def _wait(answer):
 
 
 WAIT = _reason("The server asked us to try again later.", "服务器要求稍后重试。")
+PENDING = _reason("We could not confirm when to try again.", "暂时无法确认何时能再次访问。")
 INVALID = _reason("The reply had an unexpected format.", "回复格式与要求不符。")
 PRIVATE = _reason("The reply was marked private.", "服务器将回复标为非公开。")
 
@@ -273,9 +280,53 @@ def _judge(answer, rid, task):
     return "passed", _reason("The answer contained every required phrase.", "回答原样包含了所有必需内容。")
 
 
-def run(send=None, *, day=None):
+def _waits(path):
+    if not path or not path.exists():
+        return {}
+    state = json.loads(path.read_bytes())
+    def valid(value):
+        return TL._is_ts(value) or (isinstance(value, dict) and set(value) == {"run", "attempt"}
+                                    and all(type(v) is int and v >= 0 for v in value.values()))
+    if not isinstance(state, dict) or not all(valid(v) for v in state.values()):
+        raise ValueError("Invalid waiting times / 等待时间有误")
+    return state
+
+
+def _write(path, state):
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temp = path.with_suffix(".tmp")
+    temp.write_text(json.dumps(state, sort_keys=True) + "\n", encoding="ascii")
+    temp.replace(path)
+
+
+def _keep(path, state):
+    _write(path, state)
+    if os.environ.get("TRIAL_KEEP"):
+        subprocess.run([shutil.which("bash") or "bash", os.environ["TRIAL_KEEP"]], check=True, stdout=sys.stderr)
+
+
+def _recover(host, pending):
+    if not os.environ.get("TRIAL_RECEIPTS") or not all(pending.values()):
+        return None
+    with tempfile.TemporaryDirectory() as tmp:
+        try:
+            subprocess.run(["gh", "run", "download", str(pending["run"]), "-n",
+                            f"trial-waits-{pending['attempt']}", "-D", tmp], check=True, stdout=sys.stderr)
+            receipt = json.loads(Path(tmp, host + ".json").read_bytes())
+            if (receipt.get("source") == pending and receipt.get("host") == host
+                    and TL._is_ts(receipt.get("until"))):
+                return receipt["until"]
+        except (OSError, ValueError, AttributeError, subprocess.CalledProcessError):
+            pass
+    return None
+
+
+def run(send=None, *, day=None, wait_file=None):
     """One list per server, then at most one call per task. Never store response text or session IDs."""
     groups = exercises()
+    if wait_file is None and send is None:
+        wait_file = Path(os.environ.get("TRIAL_WAIT_FILE", "data/trial-waits.json"))
+    waits = _waits(wait_file)
     now = time.time()
     if send is None:
         # A pinned scan cannot use tomorrow's results. An unpinned run can wait.
@@ -291,23 +342,63 @@ def run(send=None, *, day=None):
         send = partial(TL.post, raise_errors=True)
     if day is None:
         day = TL.now_ts(now)[:10]
+    source = {"run": int(os.getenv("GITHUB_RUN_ID", "0")), "attempt": int(os.getenv("GITHUB_RUN_ATTEMPT", "0"))}
+
+    def receipt(host, until):
+        if os.environ.get("TRIAL_RECEIPTS"):
+            _write(Path(os.environ["TRIAL_RECEIPTS"], host + ".json"),
+                   {"host": host, "source": source, "until": until})
+
+    def guarded(endpoint, *args, **kwargs):
+        answer = send(endpoint, *args, **kwargs)
+        if _wait(answer) and wait_file:
+            host = urlsplit(endpoint).hostname
+            waits[host] = TL.retry_until(answer.headers.get("retry-after"))
+            try:
+                receipt(host, waits[host])
+                _keep(wait_file, waits)
+            except OSError as exc:
+                # _request handles transport errors. A storage error must stop the run.
+                raise RuntimeError("Waiting time not saved / 未能保存等待期限") from exc
+        return answer
+
     runs = {}
     stopped = False
     for name, group in groups.items():
         run = runs[name] = {**group, "connected": False, "list_at": None, "list_ms": None,
                              "listed": None, "results": []}
         step = "initialize"
-        if not stopped:
+        reason = DAY_ENDED
+        host = urlsplit(group["endpoint"]).hostname
+        if isinstance(waits.get(host), dict):
+            recovered = _recover(host, waits[host])
+            if recovered:
+                waits[host] = recovered
+                _keep(wait_file, waits)
+        if isinstance(waits.get(host), dict):
+            step, reason = "retry_after", PENDING
+        elif waits.get(host, "") > TL.now_ts():
+            step, reason = "retry_after", WAIT
+        elif not stopped:
+            # A lost response can contain an arbitrarily long Retry-After.
+            if wait_file:
+                waits[host] = source
+                _keep(wait_file, waits)
             try:
-                request = partial(_request, send, group, day=day)
+                request = partial(_request, guarded, group, day=day)
                 run["results"].extend(_results(request, group, run))
-                continue
             except _DayEnded as exc:
                 stopped = True
                 step = str(exc)
+            if wait_file and waits[host] == source:
+                receipt(host, TL.now_ts())
+                del waits[host]
+                _keep(wait_file, waits)
+            if not stopped:
+                continue
         for task in group["tasks"][len(run["results"]):]:
             run["results"].append({"id": task["id"], "at": TL.now_ts(), "attempted": False,
-                                   "status": None, "stopped_at": step, "reason": DAY_ENDED})
+                                   "status": None, "stopped_at": step, "reason": reason})
     return runs
 
 
@@ -397,6 +488,11 @@ def _valid_listing(group):
         return False
     for row in group.get("results", []):
         stop = row.get("stopped_at")
+        if stop == "retry_after":
+            # A wait can hold a server before it connects (no list) or after a call there (list kept); no call either way.
+            if row.get("attempted") or "completed_at" in row or (at is None and connected):
+                return False
+            continue
         before_list = stop in ("initialize", "notifications/initialized")
         if before_list != (at is None):
             return False

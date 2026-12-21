@@ -564,9 +564,9 @@ class SiteCopy(unittest.TestCase):
         from unittest.mock import patch
         root = Path(HERE).parents[1]
         jobs = yaml.safe_load((root / ".github/workflows/mcp-score.yml").read_text(encoding="utf-8"))["jobs"]
-        agent = jobs["agents"]
+        agent = jobs["settle"]
         build = next(s for s in agent["steps"] if s.get("id") == "agent_build")
-        steps = jobs["scan"]["steps"]
+        steps = agent["steps"]
         with tempfile.TemporaryDirectory() as d:
             output = Path(d, "outputs")
             cache = Path(d, "agents/api/suggest.json")
@@ -586,14 +586,15 @@ class SiteCopy(unittest.TestCase):
                 B.suggestions([["example.org", "Demo"]])
                 self.assertEqual(output.read_text(), "")
         self.assertIn('export SUGGEST_OUTPUT="$GITHUB_OUTPUT"', build["run"])
-        self.assertEqual(agent["outputs"]["oversize"], "${{ steps.agent_build.outputs.oversize }}")
-        self.assertIn("agents", jobs["scan"]["needs"])
-        self.assertEqual(steps[0]["if"], "needs.agents.outputs.oversize == 'true'")
-        self.assertEqual(steps[0]["run"], "exit 1")
-        self.assertFalse(steps[0].get("continue-on-error"))
+        self.assertIn("agents", agent["needs"])
+        stop = next(s for s in steps if s.get("if") == "steps.agent_build.outputs.oversize == 'true'")
+        self.assertEqual(stop["run"], "exit 1")
+        self.assertFalse(stop.get("continue-on-error"))
         size = next(i for i, step in enumerate(steps) if step.get("run") == "python agents/site_check.py size _agents")
         self.assertFalse(steps[size].get("continue-on-error"))
         self.assertEqual(steps[size - 1]["with"]["path"], "_agents")
+        self.assertLess(steps.index(build), steps.index(stop))
+        self.assertLess(steps.index(stop), size - 1)
         self.assertLess(size, next(i for i, step in enumerate(steps) if step.get("name") == "Build site"))
         upload = next(step for step in steps if "upload-pages-artifact" in step.get("uses", ""))
         self.assertNotRegex(upload.get("if", ""), r"always\(|!cancelled\(|failure\(")

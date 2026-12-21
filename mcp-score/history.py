@@ -249,7 +249,7 @@ def _trial_day(exercises):
         for row in group["results"]:
             stop = row.get("stopped_at")
             # A list can fail before any bytes are sent, leaving no duration.
-            if row["attempted"] or "completed_at" in row or stop not in ("initialize", "notifications/initialized"):
+            if row["attempted"] or "completed_at" in row or stop not in ("initialize", "notifications/initialized", "retry_after"):
                 needs_list = True
             stamps.append(row.get("at"))
             # Only the first connection failure ran the call. Later questions inherit its stop.
@@ -288,7 +288,7 @@ def _file_trials(path, day):
     return _trials_for_day(data, day)
 
 
-def update(hdir, reg, sig, date=None, now=None, osv=None, tools=None, run_trials=False, trials_file=None):
+def update(hdir, reg, sig, date=None, now=None, osv=None, tools=None, run_trials=False, trials_file=None, inputs_sha256=None):
     if run_trials:
         if trials_file is not None:
             raise ValueError("Choose --trials or --trials-file. / 请选择 --trials 或 --trials-file。")
@@ -331,7 +331,7 @@ def update(hdir, reg, sig, date=None, now=None, osv=None, tools=None, run_trials
             b.pop("changes", None)
     doc = CH.advance(_read_gz(path) or {}, reg, sig, tools, date)
     _write_atomic(staged, gzip.compress(_canon(doc), compresslevel=6, mtime=0))
-    line = commit(hdir, date, S.RULES_VERSION, cur, ev, last, exercises)
+    line = commit(hdir, date, S.RULES_VERSION, cur, ev, last, exercises, inputs_sha256)
     os.replace(staged, path)
     return line
 
@@ -360,7 +360,7 @@ def _fsync(path):
         os.close(fd)
 
 
-def commit(hdir, date, rules, cur, ev, last, exercises=None):
+def commit(hdir, date, rules, cur, ev, last, exercises=None, inputs_sha256=None):
     """Write one day: snapshot, latest, events and the hash-chained manifest line (shared with agents/).
     A pending record is written first and removed last: the day, the chain and the byte sizes of manifest
     and events before the write, and the hash of the previous latest (kept as latest.json.gz.prev). recover()
@@ -377,6 +377,8 @@ def commit(hdir, date, rules, cur, ev, last, exercises=None):
     _write_atomic(os.path.join(hdir, PENDING), json.dumps(pend, sort_keys=True).encode())
     _step("pending")
     doc = {"date": date, "rules": rules, "servers": cur}
+    if inputs_sha256:
+        doc["inputs_sha256"] = inputs_sha256
     if exercises is not None:
         doc["trials"] = exercises
     body = _canon(doc)
@@ -771,6 +773,12 @@ if __name__ == "__main__":
         i = a.index("--score-at")
         now = S.scoring_time(a[i + 1])
         del a[i:i + 2]
+    inputs_sha256 = None
+    if "--scan-inputs" in a:
+        i = a.index("--scan-inputs")
+        with open(a[i + 1], "rb") as source:
+            inputs_sha256 = hashlib.file_digest(source, "sha256").hexdigest()
+        del a[i:i + 2]
     hdir, regp, sigp = a
     reg = json.load(open(regp, encoding="utf-8"))
     reg = reg if isinstance(reg, list) else reg.get("servers", reg)
@@ -781,4 +789,4 @@ if __name__ == "__main__":
             date = now.date().isoformat()
         osv = osv_of_day(osv, date)
     print(json.dumps(update(hdir, reg, sig, date, now=now, osv=osv, tools=tools,
-                            run_trials=run_trials, trials_file=trials_file)))
+                            run_trials=run_trials, trials_file=trials_file, inputs_sha256=inputs_sha256)))

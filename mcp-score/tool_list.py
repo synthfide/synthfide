@@ -997,6 +997,16 @@ def load_state(path, now=None):
     return doc
 
 
+def initial_read(path, marker, opened, current):
+    enabled = os.path.isfile(marker)
+    load_state(path, now_ts())
+    if enabled:
+        return False
+    if not opened or current != opened:
+        raise BadState("first saved state changed")
+    return True
+
+
 def save_state(path, doc):
     import gzip
     with gzip.open(path + ".tmp", "wt", encoding="utf-8") as f:
@@ -1314,9 +1324,11 @@ if __name__ == "__main__":
                     f.write(k.stdout.strip())
                 return True
             print(json.dumps(refresh(r, a[2], opt("--run"), budget_s=int(opt("--budget-minutes") or 40) * 60, keep=keep)))
+        elif a[:1] == ["initial"]:
+            print("yes" if initial_read(*a[1:]) else "no")
         elif a[:1] == ["check"]:  # STATE: exit 0 only for a valid state
             load_state(a[1], now_ts())
         else:
-            raise SystemExit("usage: tool_list.py begin|read|check ...")
+            raise SystemExit("usage: tool_list.py begin|read|check|initial ...")
     except (BadState, FileNotFoundError) as ex:
         raise SystemExit(f"tool list state: {ex}")
