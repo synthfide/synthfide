@@ -87,6 +87,39 @@ export function trialFor(name: string | undefined, data: unknown, status?: "unco
   return parsed && fixedGroup(parsed.latest)?.name === name ? parsed : "unconfirmed";
 }
 
+/** Daily records without an explicit run ID use their run time at this address and operation. */
+export function sampleTest(data: Trial, endpoint: string, tool: string, now: Date, zh: boolean,
+  runIds: (string | number | undefined)[] = []) {
+  if (!data) return null;
+  const end = now.toISOString().slice(0, 10);
+  const start = new Date(now.getTime() - 6 * 86400000).toISOString().slice(0, 10);
+  const seen = new Set<string>();
+  let passed = 0, counted = 0, not_called = 0, missing = 0;
+  let latest: { at: string; task_id: string; status: string | null; note?: string } | null = null;
+  for (const [i, run] of data.last_7d.entries()) {
+    if (run.endpoint !== endpoint || run.tool !== tool || run.date < start || run.date > end) continue;
+    const at = run.list_at ?? run.results.map(r => r.at).sort()[0] ?? run.date;
+    for (const { id } of run.tasks) {
+      const key = JSON.stringify([runIds[i] ?? at, id]);
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const row = run.results.find(r => r.id === id);
+      const status = row ? row.status : "missing";
+      if (status === "missing") missing++;
+      else if (status === null) not_called++;
+      else {
+        counted++;
+        if (status === "passed") passed++;
+      }
+      if (!latest || at > latest.at || (at === latest.at && id < latest.task_id)) {
+        latest = { at, task_id: id, status, ...(status === "missing" ?
+          { note: zh ? "最近一次未得到结果" : "No result on the latest run." } : {}) };
+      }
+    }
+  }
+  return seen.size ? { passed, counted, not_called, missing, latest, window: { start, end, timezone: "UTC" } } : null;
+}
+
 export function trialClause(value: TrialState, zh: boolean, score: number | null | undefined) {
   if (score == null || score < 90 || value === "unconfirmed") return "";
   if (!value) return (zh ? "，" : ", and ") + wording.noResults[zh ? 1 : 0];

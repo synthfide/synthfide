@@ -5,11 +5,12 @@ import { INTENTS } from "./feedback.js";
 import { CONSENT_FIELD, DECISIONS, DECISION_FIELD, DECISION_HINT, EXPERIENCE_HINT, INSTEAD_OF, OUTCOMES, PROBLEMS, REPORT_RULES, STAGES, USED_WITH } from "./outcome.js";
 import { SERVER_VERSION } from "./tools.js";
 import { z } from "zod";
+import { findInput } from "./find-tool.js";
 import { trial } from "./trial.js";
 
 export const SERVER_NAME = "io.github.synthfide/synthfide-mcp";
-export const DESCRIPTION = "Check an MCP server before installing it, or an AI agent before working with it. Free, no sign-up.";
-export const DESCRIPTION_ZH = "安装 MCP 服务器之前、和另一个 AI 智能体打交道之前，先查一下。免费，不用注册。";
+export const DESCRIPTION = "Use find_tool for a task. Check MCP servers before installing and AI agents before working together.";
+export const DESCRIPTION_ZH = "用 find_tool 按需求找工具。安装 MCP 服务器前、与智能体合作前，先查一下。";
 export const CATALOG_ID = "urn:air:synthfide.com:mcp:synthfide-mcp";
 const both = (en: string, zh: string) => `${en} / ${zh}`;
 
@@ -72,6 +73,16 @@ export function openapi(origin: string) {
               website:{type:"string"},confirmation:{enum:["failed","key_only"]},expected_payee:{type:"string"},network:{type:"string"},
               offset:{type:"integer",minimum:0},statement_offset:{type:"integer",minimum:0}}}}}},
           responses:answers(["Signed records, outcomes, current status and next step.", "签名记录、结果、当前状态和下一步。"]) } },
+      "/find": { post: { operationId: "find_tool", summary: both("Find up to three tools for a task", "按需求找工具，最多三个"),
+        description: both("Put the task in the body. Synthfide does not save your request text.", "请把需求放在请求正文。Synthfide 不保存需求文字。"),
+        requestBody: { required: true, content: { "application/json": { schema: z.toJSONSchema(findInput, { io: "input" }) } } },
+        responses: answers(["Listed features, evidence and unverified options", "已列出的功能、依据和待确认的选项"], "200", {
+          type: "object", required: ["status", "conclusion", "results", "unverified_candidates", "ignored_words", "ignored_sign_in_phrases"],
+          properties: { status: { enum: ["found", "need_information", "no_match", "constraint_conflict", "insufficient_evidence"] },
+            conclusion: { type: "string" }, results: { type: "array", maxItems: 3 }, unverified_candidates: { type: "array", maxItems: 3 },
+            ignored_words: { type: "array", items: { type: "string" } },
+            ignored_sign_in_phrases: { type: "array", uniqueItems: true, items: { type: "string" } }, excluded: { type: "object" } },
+        }) } },
       "/search": { get: { operationId: "searchMcpServers", summary: both("Find MCP servers by words", "按关键词找 MCP 服务器"),
         parameters: [q("q", ["Words to look for.", "要找的关键词。"], true), q("limit", ["1 to 50 (default 10).", "1 到 50（默认 10）。"], false, { type: "integer", minimum: 1, maximum: 50 })],
         responses: answers(["names and scores", "名称和分数"]) } },
