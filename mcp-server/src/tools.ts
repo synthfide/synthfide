@@ -1,6 +1,7 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { remoteLookup, websiteResult, type Lookup } from "./identitycheck.js";
 import { z } from "zod";
+import { findInput, findTool, type FindInput } from "./find-tool.js";
 import { trial, trialClause, trialFor, trialLine } from "./trial.js";
 import { wording } from "./trial-catalog.generated.js";
 import { echoOf, parseTarget, trimWs, words } from "./lookup.js";
@@ -18,6 +19,7 @@ import { CONSENT_ERROR, CONSENT_FIELD, DECISIONS, DECISION_FIELD, DECISION_HINT,
 export const SERVER_NAME = "synthfide-mcp";
 export const SERVER_VERSION = "0.8.0";
 export const SERVER_INSTRUCTIONS = `Synthfide MCP Transparency Score: a free, public 0-100 score and tier (Diamond, Platinum, Gold, Silver, Bronze, Starter) for servers in the official MCP Registry, from 12 checks of public, verifiable project information. Stars, downloads and brand size do not count.
+For a task, use find_tool to see up to three options, the evidence and what remains unknown. Set connect, no_sign_in and read_only separately. / 按需求找工具用 find_tool，最多看三个选项、依据和待确认的地方。连接方式、免登录和只读要求分别填在 connect、no_sign_in 和 read_only。
 Before installing or upgrading an MCP server, call check_mcp with whatever you have: its Registry name, install command (npx/uvx/docker), package name, GitHub URL or remote URL (leave out env values, tokens and keys). It answers in one short result; its verdict is one plain sentence (can it be installed, and what is missing) to pass on to the user as it is. search_servers finds candidates by words, compare_servers compares them, get_mcp_transparency_score shows one server's score card, evidence and what its owner can improve.
 The score measures public project information. It is not a security audit, endorsement or guarantee of reliability; say so when you present it and let the user decide. score and tier are null until the completed checks cover 80% of the applicable points.
 For a public agent number, send only the other party's number as agent, with its website if known. Ask your owner when this connection is unconfirmed. Stop on a conflicting reply, website conflict or disabled number. Only pay a verified address, regardless of history. Permission for public records is separate from permission for anonymous reports. / 对方给了公开编号时，agent 只填对方的编号，有网站也一起核对。无法确认这条连接先问主人。确认失败、网站冲突、编号停用就停下。只向核实过的地址付款。历史记录不改变结论。公开记录与匿名回报分开征求同意。
@@ -335,6 +337,17 @@ const CHECK_OUT = {
   for_the_server_owner: z.string().optional(),
 };
 
+export async function findResult(client: ScoreClient, input: FindInput, ticket?: Ticketer) {
+  const answer = await findTool(client, input);
+  const attach = async (item: typeof answer.results[number]) => {
+    const response = await withTicket(reply([], item), `server:${item.name}`, ticket, input.lang);
+    return response.structuredContent.report ? response.structuredContent :
+      { ...item, report_note: input.lang === "zh" ? "本次结果不能回报" : "This result cannot be reported." };
+  };
+  return { ...answer, results: await Promise.all(answer.results.map(attach)),
+    unverified_candidates: await Promise.all(answer.unverified_candidates.map(attach)) };
+}
+
 export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptions = {}): void {
   const hint = !!opts.feedback;
   const g = (l: Lang, fn: () => Promise<ReturnType<typeof reply> | ReturnType<typeof say>>) => guard(l, fn, hint);
@@ -348,6 +361,15 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
       }
       return r;
     });
+  server.registerTool("find_tool", {
+    title: "Find a tool for a task / 按需求找工具",
+    description: "Describe your task to see up to three options, evidence and what is still unknown. Synthfide does not save your request text. / 说说要做什么，最多返回三个选项、依据和待确认的地方。Synthfide 不保存需求文字。",
+    inputSchema: findInput, annotations: ro,
+  }, async input => {
+    try { return json(await findResult(c, input, opts.ticket)); }
+    catch { return say(input.lang === "zh" ? "暂时读不到工具信息，请稍后重试。" : "Tool information is unavailable. Please try again later.", true); }
+  });
+
   reg("check_mcp", {
     title: "Check an MCP server before installing it",
     description: "Call before installing or upgrading an MCP server. `target` can be anything you have: Registry name (io.github.github/github-mcp-server), install command (npx -y @scope/pkg, uvx pkg, docker run ghcr.io/org/img), npm or PyPI package, GitHub URL or owner/repo, or remote URL. Returns status (scored, insufficient_evidence, unscored, ambiguous, not_found), the score, tier, up to three missing checks and one sentence to tell the user.",

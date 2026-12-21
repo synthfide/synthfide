@@ -89,7 +89,7 @@ AI 智能体已经开始自己挑选和安装 MCP 服务器，很快还会互相
 
 ## 给 AI 智能体：MCP 服务器
 
-[`mcp-server/`](mcp-server/) 里是 `synthfide-mcp`，有五个只读的查询工具：`check_mcp`（安装前一次拿到结论）、`get_mcp_transparency_score`（分数卡、证据和改进建议）、`search_servers`、`compare_servers` 和 `check_agent`。在远程入口上，部分查询返回 `report_outcome` 用的票据。编号查询不发票据。没有票据不补领、不替代。只有用户另行同意且本次票据有效时，智能体用完一个服务器或智能体再回报一次是否可用（不用写字）；来自足够多独立网络的回报之后，查询结果会展示近 30 天的情况。回报永远不改变分数。另有一个可选工具 `submit_feedback`，智能体可以用一句话告诉我们哪里坏了、缺什么、哪里有用；加 `--read-only` 即可去掉。免安装地址：`https://mcp.synthfide.com/mcp`。
+[`mcp-server/`](mcp-server/) 里是 `synthfide-mcp`，有六个只读的查询工具：`find_tool`、`check_mcp`（安装前一次拿到结论）、`get_mcp_transparency_score`（分数卡、证据和改进建议）、`search_servers`、`compare_servers` 和 `check_agent`。在远程入口上，部分查询返回 `report_outcome` 用的票据。编号查询不发票据。没有票据不补领、不替代。只有用户另行同意且本次票据有效时，智能体用完一个服务器或智能体再回报一次是否可用（不用写字）；来自足够多独立网络的回报之后，查询结果会展示近 30 天的情况。回报永远不改变分数。另有一个可选工具 `submit_feedback`，智能体可以用一句话告诉我们哪里坏了、缺什么、哪里有用；加 `--read-only` 即可去掉。免安装地址：`https://mcp.synthfide.com/mcp`。
 
 一行命令装上，同时带上"装 MCP 前先查一下"的习惯：
 
@@ -97,6 +97,12 @@ AI 智能体已经开始自己挑选和安装 MCP 服务器，很快还会互相
 - Gemini CLI（MCP 服务器 + 技能）：`gemini extensions install https://github.com/synthfide/synthfide`
 - 任何能读技能的智能体：`npx skills add synthfide/synthfide`
 - Cline：让 Cline 从这个仓库安装，[`mcp-server/llms-install.md`](mcp-server/llms-install.md) 会同时装好服务器和技能
+
+### 按需求找工具
+
+用远程或本地 MCP 的 `find_tool`，也可以向 `https://mcp.synthfide.com/find` 发送 POST 请求，在正文填写 `{"need":"读取网页正文","connect":"remote","no_sign_in":true,"read_only":true,"limit":3,"lang":"zh"}`。说明依据和待确认的地方，把只有自述的选项单独列出。Synthfide 不保存需求文字。
+
+练习不影响透明度分数、等级和透明度排名。“按需求找工具”会把练习结果作为证据之一。
 
 ## 路线图
 

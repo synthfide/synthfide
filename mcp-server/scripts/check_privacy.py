@@ -8,6 +8,8 @@ import tomllib
 ROOT = Path(__file__).resolve().parents[2]
 CHECKLIST = ROOT / "docs/lookup-privacy.md"
 CHECKS = [
+    ("Send a unique test phrase in the body of POST /find and through find_tool. Try a match, no match, invalid fields, broken JSON, an oversized body, rate limits and a failed file read. Check each item below for the phrase and its encoded forms as well as the test number. Verify no-store on every /find response and check static file requests and cache keys.",
+     "用专用测试短语分别调用 POST /find（只填正文）和 find_tool。测试有匹配、无匹配、字段错误、正文损坏、正文过大、限流和文件读取失败。以下各项同时查测试短语、编码形式和测试编号。核对每个 /find 响应都禁止缓存，并检查静态文件请求和缓存键。"),
     ("Use a dedicated test number and two controlled networks. Record UTC time, release and settings. Send a normal check, a failed confirmation, a malformed body and a controlled database error through POST /agent and check_agent. Never put the number in a URL.",
      "用专用测试编号和两个受控网络，记录世界时间、版本和配置。分别通过 POST /agent 和 check_agent 测试正常查询、确认失败、正文损坏及受控数据库异常。编号只放正文。"),
     ("Inspect deployed Worker settings, invocation logs, traces, sampling, live tails, error reporting and third-party destinations. Search for the test number, encoded forms and request IDs. Check bodies, headers, exception details and response samples.",
@@ -33,7 +35,7 @@ POST keeps the number out of the request URL and ordinary URL-based access logs.
 POST 让编号避开网址及按网址记录的访问日志。正文和可关联事件仍需线上检查。网站 GET 查询仍会在网址中包含公开网站。上游已经记录的网址无法靠拒绝请求撤回。
 
 """
-    return head + "\n\n".join(f"- [ ] {en}  \n  {zh}" for en, zh in CHECKS) + "\n"
+    return head + "\n\n".join(f"- [ ] {en}\\\n  {zh}" for en, zh in CHECKS) + "\n"
 
 
 def inspect(root=ROOT):
@@ -88,6 +90,12 @@ def inspect(root=ROOT):
     worker = sources["worker.ts"]
     check('p.get("agent")?.startsWith("did:")' in worker and '"cache-control": "no-store"' in worker
           and 'a.agent.startsWith("did:")' in sources["tools.ts"], "GET rejection, no-store and MCP counter bypass")
+    route = worker.split('if (path === "/find") {', 1)[1].split('if (path === "/mcp")', 1)[0]
+    find = sources["find-tool.ts"]
+    check('req.method !== "POST"' in route and "if (url.search)" in route and "readCapped(req," in route
+          and "(stats|find)" in worker and "PRIVATE" in worker, "POST /find body only and no-store including errors")
+    check(not re.search(r"console\.|\b(?:fetch|count|use|send|put|prepare|writeDataPoint)\(", route + find)
+          and "input.need" in find and "findFile" in find, "Find requests use static files without logging or storage calls")
     lookup = sources["records.ts"].split("export async function records(", 1)[1]
     check(not re.search(r"\b(INSERT|UPDATE|DELETE|REPLACE|log|put|send)\b", lookup, re.I)
           and "db.batch(" in lookup, "D1 lookup is a read batch")

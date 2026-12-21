@@ -240,6 +240,14 @@ export class ScoreClient {
     return { matches: hits.map((h) => h.name) };
   }
 
+  /** Only fixed public filenames enter the cache, never the text of a request. */
+  findFile<T>(file: "rules" | `${"word" | "server"}-${number}`): Promise<T> {
+    return this.get(`${this.base}/find-tool/${file}.json`, "json", (data) => {
+      if (!data || typeof data !== "object" || Array.isArray(data)) throw new Error("Invalid find_tool file");
+      return data as T;
+    });
+  }
+
   /** One lookup shard; every shard exists once the lookup files are published, so a 404 means "not published yet". */
   private shard(dir: "find" | "words", key: string): Promise<any> {
     return this.get(`${this.lookupBase}/${dir}/${shard(key)}.json`, "json", (v) => {

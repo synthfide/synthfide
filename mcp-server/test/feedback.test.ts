@@ -201,7 +201,11 @@ describe("MCP tools", () => {
     const tools = (await c.listTools()).tools;
     const fb = tools.find((t) => t.name === "submit_feedback")!;
     expect(fb.annotations).toMatchObject({ readOnlyHint: false, destructiveHint: false });
-    for (const t of tools.filter((t) => t.name !== "submit_feedback")) { expect(t.annotations?.readOnlyHint).toBe(true); expect(t.inputSchema.properties).toHaveProperty("intent"); }
+    for (const t of tools.filter((t) => t.name !== "submit_feedback")) {
+      expect(t.annotations?.readOnlyHint).toBe(true);
+      if (t.name === "find_tool") expect(t.inputSchema.properties).not.toHaveProperty("intent");
+      else expect(t.inputSchema.properties).toHaveProperty("intent");
+    }
     const r = await c.callTool({ name: "submit_feedback", arguments: { message: "check_agent should accept a bare domain with a path", kind: "missing", impact: "workaround" } }) as any;
     expect(r.structuredContent.ref).toMatch(/^fb_/);
     expect(JSON.parse(s.d.get(`fb:${r.structuredContent.ref}`)!)).toMatchObject({ source: "agent", kind: "missing", impact: "workaround" });

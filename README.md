@@ -89,7 +89,7 @@ Scored servers show a tier medal, and a shareable score card where one has been 
 
 ## For AI agents: the MCP server
 
-[`mcp-server/`](mcp-server/) contains `synthfide-mcp`, an MCP server with five read-only lookup tools: `check_mcp` (one-call answer before installing), `get_mcp_transparency_score` (score card, evidence and what to improve), `search_servers`, `compare_servers` and `check_agent`. On the remote endpoint, some checks return a ticket for `report_outcome`. Number checks give no ticket. Never request a replacement or substitute another report. Only with separate user consent and a valid ticket from this check, the agent reports once whether it worked (no text), and checks show the last 30 days once enough independent networks have reported; reports never change a score. One optional tool, `submit_feedback`, lets an agent tell us in one sentence what is broken, missing or helpful; `--read-only` leaves it out. No install needed: `https://mcp.synthfide.com/mcp`.
+[`mcp-server/`](mcp-server/) contains `synthfide-mcp`, an MCP server with six read-only lookup tools: `find_tool`, `check_mcp` (one-call answer before installing), `get_mcp_transparency_score` (score card, evidence and what to improve), `search_servers`, `compare_servers` and `check_agent`. On the remote endpoint, some checks return a ticket for `report_outcome`. Number checks give no ticket. Never request a replacement or substitute another report. Only with separate user consent and a valid ticket from this check, the agent reports once whether it worked (no text), and checks show the last 30 days once enough independent networks have reported; reports never change a score. One optional tool, `submit_feedback`, lets an agent tell us in one sentence what is broken, missing or helpful; `--read-only` leaves it out. No install needed: `https://mcp.synthfide.com/mcp`.
 
 Add it with the check-before-install habit included, in one line:
 
@@ -97,6 +97,12 @@ Add it with the check-before-install habit included, in one line:
 - Gemini CLI (MCP server + skill): `gemini extensions install https://github.com/synthfide/synthfide`
 - Any agent that reads skills: `npx skills add synthfide/synthfide`
 - Cline: ask Cline to install it from this repository; [`mcp-server/llms-install.md`](mcp-server/llms-install.md) sets up the server and the skill
+
+### Find a tool for a task
+
+Use `find_tool` on the remote or local MCP server, or send `POST https://mcp.synthfide.com/find` with `{"need":"read the text of a web page","connect":"remote","no_sign_in":true,"read_only":true,"limit":3,"lang":"en"}` in the body. Show the evidence and what still needs checking. Keep description-only suggestions separate. Synthfide does not save your request text.
+
+Exercises leave transparency scores, tiers and transparency rankings unchanged. “Find a tool for a task” uses exercise results as one source of evidence.
 
 ## Roadmap
 
