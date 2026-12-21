@@ -14,28 +14,52 @@ import tool_list as TL
 import trials
 
 RULES = json.loads(Path(__file__).with_suffix(".json").read_text(encoding="utf-8"))
-# A lowercase continuation rejects "inTo" in "inToken", allowing a retry at "in".
-LOGIN = re.compile(r"(?:log|logging|sign|signing)(?: +|-)(?:into|in|on)(?!(?-i:[a-z]))"
-                   r"|login|logon|signin|sso|authentication|authenticate|auth",
-                   re.I | re.ASCII)
-BOUNDARY = re.compile(r"(?<![a-zA-Z0-9])|(?![a-zA-Z0-9])|(?<=[a-z0-9])(?=[A-Z])")
+SIGN_IN_WORDS = {"login", "logon", "signin", "sso", "auth", "authenticate", "authentication"}
+SIGN_IN_START = {"log", "logging", "sign", "signing"}
+SIGN_IN_END = {"in", "on", "into"}
+CAMEL = re.compile(r"(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])")
+
+
+def need_tokens(text):
+    """Keep the separator before each token for the ignored phrase spelling."""
+    end = 0
+    for match in re.finditer(r"[A-Za-z]+|[0-9]+", text):
+        gap = text[end:match.start()]
+        raw = match[0]
+        # Preserve mixed-case components such as LoG-iN.
+        lower = raw.lower()
+        parts = [raw] if lower in SIGN_IN_START or lower in SIGN_IN_END else CAMEL.split(raw)
+        for part in parts:
+            yield part.lower(), gap
+            gap = ""
+        end = match.end()
 
 
 def terms(text, ignored_sign_in_phrases=None):
-    # Check token boundaries on the original text so camelCase never invents a space.
-    def remove(match):
-        if not (BOUNDARY.match(match.string, match.start()) and BOUNDARY.match(match.string, match.end())):
-            return match[0]
-        phrase = match[0].lower()
+    text = text or ""
+    tokens = list(need_tokens(text))
+    kept = []
+    i = 0
+    while i < len(tokens):
+        word, _ = tokens[i]
+        i += 1
+        following, gap = tokens[i] if i < len(tokens) else ("", "")
+        if word in SIGN_IN_START and following in SIGN_IN_END:
+            phrase = word + ("-" if "-" in gap else " ") + following
+            i += 1
+        elif word in SIGN_IN_WORDS:
+            phrase = word
+        elif ((word == "don" and following == "t" and gap in ("'", "’")) or
+              (word == "read" and following == "only" and not gap.strip(" _-"))):
+            i += 1
+            continue
+        else:
+            kept.append(word)
+            continue
         if ignored_sign_in_phrases is not None and phrase not in ignored_sign_in_phrases:
             ignored_sign_in_phrases.append(phrase)
-        return " "
 
-    text = LOGIN.sub(remove, text or "")
-    text = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text)
-    text = re.sub(r"\bdon['’]t\b", "dont", text, flags=re.I | re.ASCII)
-    text = re.sub(r"\bread[ _-]+only\b", " ", text, flags=re.I)
-    out = set(lookup.words(text)) - set(RULES["skip"])
+    out = set(lookup.words(" ".join(kept))) - set(RULES["skip"])
     for phrase, words in RULES["zh"].items():
         if phrase in text:
             out.update(words)

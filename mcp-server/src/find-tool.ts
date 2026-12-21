@@ -60,27 +60,45 @@ type Way = { kind: "remote" | "local"; domain?: string | null; declared_keys?: b
 type Candidate = { name: string; server: Server; way: Way; index: number; operation?: Operation; match_level: "A" | "B";
   evidence_level: "E3" | "E1" | "E0"; sample: ReturnType<typeof sampleTest>; sign_in: string; unconfirmed: boolean };
 
-// Node 20 lacks scoped /i. Fold only the login patterns so the lowercase check
-// can reject "inTo" in "inToken" and retry at "in".
-const asciiCases = (pattern: RegExp) => pattern.source.replace(/[a-z]/g, c => `[${c}${c.toUpperCase()}]`);
-const login = new RegExp(
-  asciiCases(/(?:log|logging|sign|signing)(?: +|-)(?:into|in|on)/) + "(?![a-z])|" +
-  asciiCases(/login|logon|signin|sso|authentication|authenticate|auth/), "g");
+const signInWords = new Set(["login", "logon", "signin", "sso", "auth", "authenticate", "authentication"]);
+const signInStart = new Set(["log", "logging", "sign", "signing"]);
+const signInEnd = new Set(["in", "on", "into"]);
+const camel = /(?<=[a-z])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])/;
+
+function needTokens(text: string) {
+  const tokens: { word: string; gap: string }[] = [];
+  let end = 0;
+  for (const match of text.matchAll(/[A-Za-z]+|[0-9]+/g)) {
+    let gap = text.slice(end, match.index);
+    const raw = match[0], lower = raw.toLowerCase();
+    // Preserve mixed-case components such as LoG-iN.
+    const parts = signInStart.has(lower) || signInEnd.has(lower) ? [raw] : raw.split(camel);
+    for (const part of parts) {
+      tokens.push({ word: part.toLowerCase(), gap });
+      gap = "";
+    }
+    end = match.index + raw.length;
+  }
+  return tokens;
+}
 
 export function needWords(need: string, rules: Rules, ignoredSignInPhrases = new Set<string>()) {
-  // Check token boundaries on the original text so camelCase never invents a space.
-  const boundary = /(?<![a-zA-Z0-9])|(?![a-zA-Z0-9])|(?<=[a-z0-9])(?=[A-Z])/y;
-  const atBoundary = (index: number) => {
-    boundary.lastIndex = index;
-    return boundary.test(need);
-  };
-  const plain = need.replace(login, (phrase, start) => {
-    if (!atBoundary(start) || !atBoundary(start + phrase.length)) return phrase;
-    ignoredSignInPhrases.add(phrase.toLowerCase());
-    return " ";
-  }).replace(/([a-z0-9])([A-Z])/g, "$1 $2")
-    .replace(/\bdon['’]t\b/gi, "dont").replace(/\bread[ _-]+only\b/gi, " ");
-  const terms = new Set(words(plain).filter(w => !rules.skip.includes(w)));
+  const tokens = needTokens(need), kept: string[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const { word } = tokens[i], next = tokens[i + 1];
+    if (signInStart.has(word) && next && signInEnd.has(next.word)) {
+      ignoredSignInPhrases.add(word + (next.gap.includes("-") ? "-" : " ") + next.word);
+      i++;
+    } else if (signInWords.has(word)) {
+      ignoredSignInPhrases.add(word);
+    } else if ((word === "don" && next?.word === "t" && ["'", "’"].includes(next.gap)) ||
+               (word === "read" && next?.word === "only" && /^[ _-]*$/.test(next.gap))) {
+      i++;
+    } else {
+      kept.push(word);
+    }
+  }
+  const terms = new Set(words(kept.join(" ")).filter(w => !rules.skip.includes(w)));
   for (const [phrase, tokens] of Object.entries(rules.zh)) {
     if (need.includes(phrase)) for (const token of tokens) terms.add(token);
   }
