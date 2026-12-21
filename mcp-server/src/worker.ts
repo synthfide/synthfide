@@ -23,7 +23,7 @@ import { claimRoutes, deps as claimDeps, registrable as pslRegistrable, type Cla
 import { reviewRoutes, type ReviewEnv } from "./reviewhttp.js";
 import { purge as reviewPurge } from "./review.js";
 import { start as claimStart, verifyClaim } from "./claim.js";
-import { INTENTS, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
+import { INTENTS, REF, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
 import { classify, clientInfoName, sessionClient, sessionToken, type Client } from "./visits.js";
 import { channelOf, NUDGES, netOf, record as recordUse, rollup, type Channel } from "./usage.js";
 import { PRIVATE, stats } from "./stats.js";
@@ -123,23 +123,49 @@ function about(origin: string) {
   };
 }
 
-// Usage counts: kept in memory by each isolate and written as one small batch at most every 30 minutes, so the free
-// plan's daily write allowance is never at risk. Only tool, intent, outcome and a latency band are counted; no query
-// text, name, address or client detail. Counts are approximate: a batch held by an isolate that is shut down is lost.
+// Reserve before touching KV. All isolates share D1's UTC clock. Failed operations still consume
+// their reservation. A submission has at most two reads and two writes, a status request 20 reads.
+async function reserve(db: D1 | undefined, kind: "submit" | "status" | "signals", units = 1): Promise<void> {
+  const limit = { submit: 200, status: 1500, signals: 5000 }[kind];
+  if (!db || units > limit) throw new Error("budget unavailable");
+  const result = await db.prepare(`INSERT INTO feedback_budget(day, kind, n) VALUES(date('now'), ?1, ?2)
+    ON CONFLICT(day, kind) DO UPDATE SET n = n + excluded.n WHERE n + excluded.n <= ?3`)
+    .bind(kind, units, limit).run();
+  if (result.meta.changes !== 1) throw new Error("daily limit");
+}
+
+// One UPSERT per batch of fixed categories. Count only the tool, intent, outcome and latency band.
+// Evicted isolates and failed writes can lose counts. Neither case causes a retry or a KV write.
 const FLUSH_MS = 30 * 60_000;
-let batch: { counts: Record<string, number> } = { counts: {} }, since = Date.now(), pending = 0;
 const band = (ms: number) => (ms < 50 ? "<50ms" : ms < 300 ? "<300ms" : ms < 1000 ? "<1s" : ">=1s");
-export function count(s: Signal): void {
-  const k = [s.tool, s.intent ?? "-", s.outcome, band(s.ms)].join("|");
-  batch.counts[k] = (batch.counts[k] ?? 0) + 1; pending++;
+export function signalBuffer() {
+  let batches = new Map<string, Record<string, number>>(), since = Date.now();
+  function count(s: Signal): void {
+    const day = new Date().toISOString().slice(0, 10);
+    const counts = batches.get(day) ?? {};
+    const key = [s.tool, s.intent ?? "-", s.outcome, band(s.ms)].join("|");
+    counts[key] = (counts[key] ?? 0) + 1;
+    batches.set(day, counts);
+  }
+  async function save(db: D1, day: string, counts: Record<string, number>) {
+    // Count the reservation itself too. Allowing two row writes per entry including its index
+    // bounds the additional write load to 10,000 D1 rows a day.
+    await reserve(db, "signals", 1 + Object.keys(counts).length);
+    await db.prepare(`INSERT INTO digest_counts(day, category, n)
+      SELECT ?1, key, value FROM json_each(?2) WHERE true
+      ON CONFLICT(day, category) DO UPDATE SET n = n + excluded.n`).bind(day, JSON.stringify(counts)).run();
+  }
+  function flush(env: Env, ctx: Ctx | undefined, force = false): void {
+    if (!batches.size || (!force && Date.now() - since < FLUSH_MS)) return;
+    const out = batches;
+    batches = new Map();
+    since = Date.now();
+    if (!env.OUTCOMES || !ctx) return;
+    for (const [day, counts] of out) ctx.waitUntil(save(env.OUTCOMES, day, counts).catch(() => undefined));
+  }
+  return { count, flush, snapshot: () => Object.fromEntries(batches) };
 }
-export function flush(env: Env, ctx: Ctx | undefined, force = false): void {
-  if (!env.FEEDBACK || !ctx || !pending || (!force && Date.now() - since < FLUSH_MS)) return;
-  const out = batch, day = new Date().toISOString().slice(0, 10), id = crypto.randomUUID().slice(0, 12);
-  batch = { counts: {} }; since = Date.now(); pending = 0;
-  ctx.waitUntil(env.FEEDBACK.put(`sig:${day}:${id}`, JSON.stringify(out), { expirationTtl: 14 * 86400 }).catch(() => undefined)); // a lost batch only loses counts
-}
-export const _signals = () => ({ batch, pending }); // for tests
+export const { count, flush, snapshot: _signals } = signalBuffer();
 
 /** Records an answered call on the private usage page (usage.ts), after the answer is sent. */
 function use(env: Env, ctx: Ctx | undefined, client: Client, from: Origin, chan: Channel = null): (tool: string, outcome: string) => void {
@@ -202,13 +228,23 @@ async function outcome(req: Request, env: Env, from: Origin): Promise<Response> 
   return r.ok ? json({ recorded: true, receipt: r.receipt }, 201) : json({ error: r.error }, r.status);
 }
 
+const FEEDBACK_BUSY = "We couldn't confirm your feedback was saved. Keep your message and try again after 00:00 UTC. Lookups are still available. / 暂时无法确认反馈是否已保存。请保留内容，在下一个 UTC 00:00 后再提交。查询可继续使用。";
+const STATUS_BUSY = "Keep your reference and check feedback status again later. / 反馈状态暂时无法读取，请保留编号，稍后再查。";
+
 async function feedback(req: Request, env: Env, path: string, url: URL): Promise<Response> {
-  if (!env.FEEDBACK) return json({ error: "feedback is not available right now; try again later" }, 503);
+  if (!env.FEEDBACK) return json({ error: path === "/feedback/status" ? STATUS_BUSY : FEEDBACK_BUSY }, 503);
   if (path === "/feedback/status") {
     if (req.method !== "GET") return json({ error: "method not allowed" }, 405);
-    const refs = url.searchParams.getAll("ref").flatMap((r) => r.split(",")).map((r) => r.trim()).filter(Boolean);
-    if (!refs.length || refs.length > 20) return json({ error: "ref is required (1 to 20 references)" }, 400);
-    return json({ reports: await feedbackStatus(env.FEEDBACK, refs) });
+    const refs = [...new Set(url.searchParams.getAll("ref").flatMap((r) => r.split(",")))];
+    if (!refs.length || refs.length > 20 || refs.some((r) => !REF.test(r)))
+      return json({ error: "Enter 1 to 20 valid feedback references. / 请提供 1 到 20 个有效的反馈编号。" }, 400);
+    try {
+      const key = "status:" + (req.headers.get("cf-connecting-ip") ?? "unknown");
+      if (env.FEEDBACK_LIMITER && !(await env.FEEDBACK_LIMITER.limit({ key })).success)
+        return json({ error: "Too many status checks. Please try again in a minute. / 查询反馈状态过于频繁，请一分钟后再试。" }, 429);
+      await reserve(env.OUTCOMES, "status");
+      return json({ reports: await feedbackStatus(env.FEEDBACK, refs) });
+    } catch { return json({ error: STATUS_BUSY }, 503); }
   }
   if (req.method !== "POST") return json({ error: "send POST with a JSON body" }, 405);
   if (!(await reportAllowed(env, req))) return json({ error: TOO_MANY }, 429);
@@ -217,13 +253,13 @@ async function feedback(req: Request, env: Env, path: string, url: URL): Promise
   let body: Input & { source?: unknown };
   try { body = JSON.parse(text); } catch { return json({ error: "send a JSON object" }, 400); }
   const source = body?.source === "web" ? "web" : body?.source === "agent" ? "agent" : "http";
-  const r = await submit(env.FEEDBACK, body, source).catch(() => null);
-  if (!r) return json({ error: "feedback is not available right now; try again later" }, 503);
+  const r = await submit(env.FEEDBACK, body, source, new Date(), () => reserve(env.OUTCOMES, "submit")).catch(() => null);
+  if (!r) return json({ error: FEEDBACK_BUSY }, 503);
   if (!r.ok) return json({ error: r.error }, 400);
   return json({ ref: r.ref, status: r.status, merged: r.merged, receipt: r.receipt, status_url: `${url.origin}/feedback/status?ref=${r.ref}` }, 201);
 }
 
-const TOO_MANY = "too many reports from this address; try again in a minute";
+const TOO_MANY = "too many reports from this address. Please wait one minute. / 当前地址反馈较多，请等一分钟再提交。";
 /** One limit for every way in (HTTP and the MCP tool): 10 reports a minute per address. */
 async function reportAllowed(env: Env, req: Request): Promise<boolean> {
   if (!env.FEEDBACK_LIMITER) return true;
@@ -333,8 +369,8 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
         ...(env.OUTCOMES && keysOf(env) ? { outcome: (i: OutcomeInput) => takeOutcome(env, from, i, client) } : {}),
         ...(store ? { feedback: async (i: Input) => {
           if (!(await reportAllowed(env, req))) throw new Error(TOO_MANY);
-          const r = await submit(store, i, "agent").catch(() => null);
-          if (!r) throw new Error("feedback is not available right now; try again later");
+          const r = await submit(store, i, "agent", new Date(), () => reserve(env.OUTCOMES, "submit")).catch(() => null);
+          if (!r) throw new Error(FEEDBACK_BUSY);
           if (!r.ok) throw new Error(r.error);
           return r;
         } } : {}),

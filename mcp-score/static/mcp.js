@@ -288,14 +288,14 @@
       .then(function(b){if(!p.ref&&p.kind!=="vote"){var a=mine().filter(function(x){return x.ref!==b.ref});a.push({ref:b.ref,kind:p.kind,server:p.server||null,t:Date.now()});keep(a)}return b})}
   window.SF_feedback=send;
   function said(el,b){el.innerHTML='<span class="fbok">✓ '+T(esc(b.receipt.en),esc(b.receipt.zh))+'</span>'}
-  function notSent(el){el.innerHTML='<span class="fberr">'+T("Not sent. Please try again in a minute.","没有发出，请过一分钟再试。")+'</span>'}
+  function notSent(el){el.innerHTML='<span class="fberr">'+T("We couldn't confirm delivery. Keep your feedback and try again later. Lookups are still available.","暂时无法确认反馈是否送达。请保留内容，稍后再提交。查询可继续使用。")+'</span>'}
   // a one-line box; Enter sends (never while an input method is composing), Esc closes; it never takes focus by itself
   function box(el,extra,ph){el.insertAdjacentHTML("beforeend",'<span class="fbline"><input type="text" maxlength="2000" placeholder="'+esc(ph)+'" aria-label="'+esc(ph)+'"><button type="button">'+T("Send","发送")+'</button></span>');
     var line=el.lastElementChild,i=line.querySelector("input"),b=line.querySelector("button");
     // one request at a time; a send that does not go through keeps the text and the button so it can be sent again
     function go(){var m=i.value.trim();if(m.length<3||b.disabled)return;b.disabled=true;var old=line.querySelector(".fberr");if(old)old.remove();
       var p={message:m};for(var k in extra)p[k]=extra[k];
-      send(p).then(function(r){said(line,r)},function(){b.disabled=false;line.insertAdjacentHTML("beforeend",' <span class="fberr">'+T("Not sent. Please try again in a minute.","没有发出，请过一分钟再试。")+'</span>')})}
+      send(p).then(function(r){said(line,r)},function(){b.disabled=false;line.insertAdjacentHTML("beforeend",' <span class="fberr">'+T("We couldn't confirm delivery. Keep your feedback and try again later. Lookups are still available.","暂时无法确认反馈是否送达。请保留内容，稍后再提交。查询可继续使用。")+'</span>')})}
     b.addEventListener("click",go);i.addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.isComposing&&e.keyCode!==229){e.preventDefault();go()}if(e.key==="Escape")line.remove()});return i}
   // server page: "Tell us" at the end of the page; "Report a mistake" on each check
   function serverPage(sec,checks){var name=sec.getAttribute("data-name");if(!name||!checks)return;
