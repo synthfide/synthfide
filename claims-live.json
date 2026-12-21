@@ -1,4 +1,19 @@
 {
+"cc.cryptomarkets/exchange-listings": {
+"active": true,
+"early": true,
+"early_at": "2026-12-20T19:53:34Z",
+"early_awarded": true,
+"early_no": 8,
+"early_owner": "github:363168369",
+"evidence": "https://github.com/cryptomarkets-cc/cryptomarkets-mcp/blob/HEAD/.github/synthfide.json",
+"first_verified": "2026-12-20T19:53:34Z",
+"kind": "github",
+"last_verified": "2026-12-21T05:19:03Z",
+"method": "file",
+"owner": "github:363168369",
+"owner_label": "cryptomarkets-cc"
+},
 "com.blockvectra/docs": {
 "active": true,
 "early": true,
@@ -9,7 +24,7 @@
 "evidence": "https://github.com/blockvectra/mcp/blob/HEAD/.github/synthfide.json",
 "first_verified": "2026-12-19T16:17:47Z",
 "kind": "github",
-"last_verified": "2026-12-20T15:55:00Z",
+"last_verified": "2026-12-21T05:19:05Z",
 "method": "file",
 "owner": "github:337237387",
 "owner_label": "blockvectra"
@@ -24,7 +39,7 @@
 "evidence": "https://botsafezone.com/.well-known/synthfide.json",
 "first_verified": "2026-12-18T07:18:22Z",
 "kind": "domain",
-"last_verified": "2026-12-20T15:55:01Z",
+"last_verified": "2026-12-21T05:19:06Z",
 "method": "file",
 "owner": "domain:botsafezone.com",
 "owner_label": "botsafezone.com"
@@ -39,7 +54,7 @@
 "evidence": "https://github.com/dpfcommerce/dpf-commerce-mcp/blob/HEAD/.github/synthfide.json",
 "first_verified": "2026-12-20T05:12:37Z",
 "kind": "github",
-"last_verified": "2026-12-20T15:55:03Z",
+"last_verified": "2026-12-21T05:19:07Z",
 "method": "file",
 "owner": "github:367923840",
 "owner_label": "dpfcommerce"
@@ -54,7 +69,7 @@
 "evidence": "https://uk-drops-feed.8bitbudgets.workers.dev/.well-known/synthfide.json",
 "first_verified": "2026-12-18T12:41:36Z",
 "kind": "domain",
-"last_verified": "2026-12-20T15:55:03Z",
+"last_verified": "2026-12-21T05:19:07Z",
 "method": "file",
 "owner": "domain:8bitbudgets.workers.dev",
 "owner_label": "8bitbudgets.workers.dev"
@@ -69,7 +84,7 @@
 "evidence": "https://github.com/95xp4qk8y5-code/axivault-mcp-toolkit/blob/HEAD/.github/synthfide.json",
 "first_verified": "2026-12-20T12:51:30Z",
 "kind": "github",
-"last_verified": "2026-12-20T15:55:05Z",
+"last_verified": "2026-12-21T05:19:08Z",
 "method": "file",
 "owner": "github:280697640",
 "owner_label": "95xp4qk8y5-code"
@@ -84,7 +99,7 @@
 "evidence": "https://github.com/synthfide/synthfide",
 "first_verified": "2026-12-18T07:30:49Z",
 "kind": "github",
-"last_verified": "2026-12-20T15:55:06Z",
+"last_verified": "2026-12-21T05:19:09Z",
 "method": "github_login",
 "owner": "github:369496811",
 "owner_label": "synthfide"
