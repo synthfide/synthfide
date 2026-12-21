@@ -632,7 +632,10 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
                 self.assertNotIn("毫秒", html.split("<ul>")[1])
 
     def test_busy_does_not_drop_later_questions(self):
-        for run in self.intercept("tools/call", TL.Answer(429, {}, b"")).values():
+        busy = self.intercept("tools/call", TL.Answer(429, {}, b""))
+        self.assertTrue(T.complete_run(busy))
+        self.assertEqual(H._trials_for_day(busy, H._trial_day(busy)), busy)
+        for run in busy.values():
             first, second = run["results"]
             self.assertTrue(first["attempted"])
             self.assertEqual(first["status"], "use_failed")

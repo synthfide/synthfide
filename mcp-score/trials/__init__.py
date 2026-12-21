@@ -488,7 +488,12 @@ def _valid_listing(group):
         return False
     for row in group.get("results", []):
         stop = row.get("stopped_at")
-        before_list = stop in ("initialize", "notifications/initialized", "retry_after")
+        if stop == "retry_after":
+            # A wait can hold a server before it connects (no list) or after a call there (list kept); no call either way.
+            if row.get("attempted") or "completed_at" in row or (at is None and connected):
+                return False
+            continue
+        before_list = stop in ("initialize", "notifications/initialized")
         if before_list != (at is None):
             return False
         if before_list or stop == "tools/list":
