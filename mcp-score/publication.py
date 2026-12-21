@@ -48,11 +48,15 @@ def bind(ledger, data, day, at, producers):
 
 def binding(ledger, day):
     raw = (ledger / "rebuild.json").read_bytes()
-    record = json.loads(raw)
     entry = head(ledger)
     V.valid_day(day)
+    snapshot = (ledger / f"history/snapshots/{day}.json.gz").read_bytes()
+    return check_binding(raw, day, entry, snapshot)
+
+
+def check_binding(raw, day, entry, snapshot):
+    record = json.loads(raw)
     name = f"snapshots/{day}.json.gz"
-    snapshot = (ledger / "history" / name).read_bytes()
     if (not set(INPUTS[:2]) <= record["files"].keys() <= set(INPUTS)
             or day != record["day"] or day != entry["date"] or V.digest(snapshot) != entry["files"][name]
             or json.loads(gzip.decompress(snapshot)).get("inputs_sha256") != V.digest(raw)

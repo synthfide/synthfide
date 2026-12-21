@@ -1,0 +1,47 @@
+name: Repair daily record / 修复每日记录
+on:
+  workflow_dispatch:
+    inputs:
+      original_run:
+        description: "Number of the finished full run / 已完成的正式任务编号"
+        type: string
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+concurrency:
+  group: mcp-score-full
+  cancel-in-progress: false
+  queue: max
+
+jobs:
+  repair:
+    if: github.ref == 'refs/heads/main' && github.repository == 'synthfide/synthfide'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check who requested the change / 核对操作权限
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          for user in "$GITHUB_ACTOR" "$GITHUB_TRIGGERING_ACTOR"; do
+            gh api "repos/$GITHUB_REPOSITORY/collaborators/$user/permission" --jq '.permission' |
+              grep -Eq '^(admin|write|maintain)$' || {
+                echo "::error::Only editors can repair records. / 仅有修改权限的人可以修复记录。"
+                exit 1
+              }
+          done
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@v5
+        with:
+          ref: mcp-data
+          path: ledger
+          persist-credentials: false
+      - name: Check and save the finished day / 核对并保存已完成的日期
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ORIGINAL_RUN: ${{ inputs.original_run }}
+        run: python3 mcp-score/completion.py repair "$ORIGINAL_RUN"

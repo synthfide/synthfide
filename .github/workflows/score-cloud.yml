@@ -1,0 +1,54 @@
+name: Daily clock / 每日定时启动
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: [".github/workflows/score-cloud.yml", "deploy/cloudflare/clock/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: score-cloud
+  cancel-in-progress: false
+
+env:
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  clock:
+    if: github.ref == 'refs/heads/main' && github.repository == 'synthfide/synthfide'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - run: node --test deploy/cloudflare/clock/dispatch.test.mjs
+      - name: Install the clock tools / 安装定时工具
+        working-directory: deploy/cloudflare/clock
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Set the daily clock / 设置每日定时任务
+        working-directory: deploy/cloudflare/clock
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          HAS_KEY: ${{ secrets.SCORE_DISPATCH_TOKEN != '' }}
+        run: |
+          if [ "$HAS_KEY" = true ]; then
+            ./node_modules/.bin/wrangler deploy --config wrangler.toml
+          fi
+      - name: Save the daily key / 保存每日任务密钥
+        working-directory: deploy/cloudflare/clock
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          DISPATCH_TOKEN: ${{ secrets.SCORE_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$DISPATCH_TOKEN" ]; then
+            echo "::warning::Add SCORE_DISPATCH_TOKEN to enable the clock. / 添加 SCORE_DISPATCH_TOKEN 即可启用定时任务。"
+            exit 0
+          fi
+          printf '%s' "$DISPATCH_TOKEN" | ./node_modules/.bin/wrangler secret put DISPATCH_TOKEN --config wrangler.toml
