@@ -15,3 +15,4 @@
 {"attempt":2,"checked_at":"2026-12-20T13:21:57.706566+00:00","date":"2026-12-20","error":"network","file":"chain.jsonl"}
 {"attempt":1,"checked_at":"2026-12-20T13:22:34.350007+00:00","date":"2026-12-20","error":"network","file":"ed25519.pub"}
 {"attempt":2,"checked_at":"2026-12-20T13:23:59.753158+00:00","date":"2026-12-20","error":"timeout","file":"ed25519.pub"}
+{"date":"2026-12-20","published":"b520dc17522fc0dfbf375d99b3e69e7562baca14425723153b5c76946fe03d63","status":"queued","version":"d04b0cffde840b765ca6e9592c39d7f6f78891cefe00970af44721fff13e916c"}
