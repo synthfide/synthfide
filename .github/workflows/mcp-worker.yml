@@ -189,6 +189,7 @@ jobs:
           sleep 10
           # our own checks name themselves, so the private usage page leaves them out of real use
           get() { curl -sf -A synthfide-deploy-check --retry 3 --retry-delay 5 "$@"; }
+          python mcp-server/scripts/check_privacy.py --live-find "$URL"
           get "$URL/" | grep -q '"mcp"'
           # every kind of input an agent may have, answered from today's files
           get "$URL/check?target=io.github.github/github-mcp-server" | grep -q '"name":"io.github.github/github-mcp-server"'

@@ -31,6 +31,19 @@ test("agent instructions distinguish published exercises from user reports", () 
   }
 });
 
+test("task lookup examples, privacy and exercise rules reach both languages", () => {
+  for (const file of ["llms.txt", "mcp-server/llms.txt", "agents/AGENTS-snippet.md", "skills/check-mcp-before-install/SKILL.md",
+    "integrations/agents-md/snippet.md", "integrations/claude-code/synthfide-check/SKILL.md"]) {
+    for (const text of ["find_tool", "https://mcp.synthfide.com/find", "read the text of a web page", "读取网页正文",
+      "Synthfide does not save your request text.", "Synthfide 不保存需求文字。"]) assert.ok(read(file).includes(text), file);
+  }
+  for (const folder of ["", "mcp-server/", "mcp-score/"]) {
+    assert.match(read(folder + "README.md"), /transparency scores, tiers and transparency rankings unchanged.*exercise results as one source of evidence/);
+    assert.match(read(folder + (folder === "mcp-server/" ? "README.zh-CN.md" : "README.zh.md")),
+      /练习不影响透明度分数、等级和透明度排名。“按需求找工具”会把练习结果作为证据之一。/);
+  }
+});
+
 test("one skill text everywhere it is published", () => {
   const skill = read("skills/check-mcp-before-install/SKILL.md");
   assert.equal(read("plugins/synthfide/skills/check-mcp-before-install/SKILL.md"), skill, "copy skills/ into plugins/synthfide/skills/");

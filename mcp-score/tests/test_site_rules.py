@@ -447,7 +447,7 @@ class PlainWordsForPeople(unittest.TestCase):
                 if os.environ.get("SHELL_TESTS"):  # set where the shells are installed (mcp-score-tests.yml)
                     self.fail(f"{name} is needed for this test")
                 continue
-            out = subprocess.run(argv, capture_output=True, text=True, timeout=60)
+            out = subprocess.run([shutil.which(argv[0]), *argv[1:]], capture_output=True, text=True, timeout=60)
             self.assertEqual(out.stdout.strip(), address, (name, out.stderr))
 
     def test_use_page_offers_the_team_text_and_each_package(self):

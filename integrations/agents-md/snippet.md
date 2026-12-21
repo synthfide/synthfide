@@ -8,11 +8,15 @@ For clients using `mcpServers` / 适用于使用 `mcpServers` 的客户端
 
 ### English
 
+Use `find_tool` on the remote or local MCP server, or send `POST https://mcp.synthfide.com/find` with `{"need":"read the text of a web page","connect":"remote","no_sign_in":true,"read_only":true,"limit":3,"lang":"en"}` in the body. Show the evidence and what still needs checking. Keep description-only suggestions separate. Synthfide does not save your request text.
+
 Before installing an MCP server, call Synthfide `check_mcp` with only its public Registry name or package name. Quote the `verdict` verbatim to the user, along with `note`. If there are several matches, ask which one to check. Without MCP, open https://synthfide.com/mcp/ and search for the name. Quote the result shown there.
 
 Do not call `report_outcome` unless the user has agreed separately and this check has a valid ticket. To turn reports on, add the reporting section from https://github.com/synthfide/synthfide/blob/main/integrations/reports.md.
 
 ### 中文
+
+用远程或本地 MCP 的 `find_tool`，也可以向 `https://mcp.synthfide.com/find` 发送 POST 请求，在正文填写 `{"need":"读取网页正文","connect":"remote","no_sign_in":true,"read_only":true,"limit":3,"lang":"zh"}`。说明依据和待确认的地方，把只有自述的选项单独列出。Synthfide 不保存需求文字。
 
 安装 MCP 服务器前，先调用 Synthfide 的 `check_mcp`，只传公开的 Registry 名称或包名，设置 `lang` 为 `zh`。把结论 `verdict` 和提示 `note` 原样告诉用户。有多个匹配项时，先问用户要查哪一个。没装 MCP 时，直接打开 https://synthfide.com/mcp/ 搜索名称，原样转述页面上的结论。
 

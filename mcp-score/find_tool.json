@@ -1,0 +1,27 @@
+{
+  "max_servers_per_word": 2000,
+  "word_shards": 16,
+  "server_shards": 24,
+  "skip": ["login", "signin", "sign", "in", "no", "not", "without", "need", "needs", "having", "have", "has", "to", "dont", "any", "required", "require",
+           "only", "readonly", "remote", "local", "please", "want", "tool", "tools", "find", "can", "me"],
+  "zh": {
+    "网页": ["web", "page", "html"],
+    "正文": ["text", "content"],
+    "读取": ["fetch", "read", "get"],
+    "抓取": ["fetch", "read", "get"],
+    "文档": ["docs", "document", "documentation"],
+    "数据库": ["database", "sql"],
+    "搜索": ["search"],
+    "查询": ["query", "search", "lookup"],
+    "文件": ["file", "files"],
+    "表格": ["spreadsheet", "sheet", "csv"],
+    "日历": ["calendar"],
+    "邮件": ["email", "mail"],
+    "翻译": ["translate", "translation"],
+    "图片": ["image", "images"],
+    "天气": ["weather"],
+    "地图": ["map", "maps"],
+    "代码": ["code"],
+    "仓库": ["repository", "repo"]
+  }
+}

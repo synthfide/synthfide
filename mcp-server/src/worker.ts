@@ -9,7 +9,8 @@ import { AsyncLocalStorage } from "node:async_hooks";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { NotFound, ScoreClient } from "./data.js";
 import { createServer } from "./server.js";
-import { AGENT_DISCLAIMER, checkResult, locateTarget, serverSubject, SERVER_VERSION, withTicket } from "./tools.js";
+import { findInput } from "./find-tool.js";
+import { AGENT_DISCLAIMER, checkResult, findResult, locateTarget, serverSubject, SERVER_VERSION, withTicket } from "./tools.js";
 import { agentResult, findAgent } from "./agentcheck.js";
 import { configOf, getNudge, purgeNudges, purgeSubmissions, queueDone, queueToScan, submitAgent, switchConfig, type NudgeDeps, type SubmitDeps } from "./spread.js";
 import { validFields } from "./query-fields.js";
@@ -51,6 +52,7 @@ function scores(env: Env) {
   };
   const read = (u: string, init?: RequestInit) => u.startsWith(LOOKUP + "/") && env.ASSETS
     ? env.ASSETS.fetch(new Request("https://assets.local" + u.slice("https://lookup.assets".length)))
+    : init?.cache === "no-store" ? fetch(u, init)
     : fetch(u, { ...init, cf: { cacheTtl: 600, cacheEverything: true } } as RequestInit);
   return (client ??= new ScoreClient(env.SYNTHFIDE_API_BASE || undefined, get, undefined, env.ASSETS ? LOOKUP : undefined));
 }
@@ -105,6 +107,7 @@ function about(origin: string) {
     name: "Synthfide MCP Transparency Score", version: SERVER_VERSION,
     mcp: `${origin}/mcp`, server_card: `${origin}/mcp/server-card`, openapi: `${origin}/openapi.json`,
     check: `${origin}/check?target=<Registry name, install command, package, GitHub URL or remote URL>&lang=en|zh`,
+    find: `POST ${origin}/find {"need":"read a web page","read_only":true} · Find a tool / 按需求找工具`,
     search: `${origin}/search?q=<words>&limit=10`,
     agent: `POST ${origin}/agent {"agent":"<their number>","action":"connect","lang":"en"} returns signed records, outcomes, status and next step. 编号查询返回签名记录、结果、当前状态和下一步。GET ${origin}/agent?agent=<website or card or lookup code>&action=connect|share_data|pay&lang=en|zh returns the profile, who lists it, available contacts, status and next step. 网站查询返回档案、列出它的网站、可用联系方式、当前状态和下一步。Both accept confirmation=failed|key_only. 两种查询都可填写确认结果。`,
     submit_agent: `POST ${origin}/agents/submit with JSON {"agent_card_url": "<https Agent Card URL>"}: an agent with no profile yet is checked in the next daily scan`,
@@ -151,9 +154,9 @@ function use(env: Env, ctx: Ctx | undefined, client: Client, from: Origin, chan:
 export function handle(request: Request, env: Env = {}, ctx?: Ctx): Promise<Response> {
   return reads.run({ n: 0 }, async () => { try { return privately(request, await answer(request, env, ctx)); } finally { flush(env, ctx); } });
 }
-/** Every answer under /stats, also a refusal, a limit or an error, is never stored by a cache. */
+/** Every answer under /stats or /find, also a refusal, a limit or an error, is never stored by a cache. */
 function privately(req: Request, res: Response): Response {
-  if (!/^\/stats(\/|$)/.test(new URL(req.url).pathname)) return res;
+  if (!/^\/(stats|find)(\/|$)/.test(new URL(req.url).pathname)) return res;
   const out = new Response(res.body, res);
   for (const [k, v] of Object.entries(PRIVATE)) out.headers.set(k, v);
   return out;
@@ -286,6 +289,15 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     if (claimed) return claimed;
     if (path === "/feedback" || path === "/feedback/status") return await feedback(req, env, path, url);
     if (path === "/outcome") return await outcome(req, env, from);
+    if (path === "/find") {
+      if (req.method !== "POST") return json({ error: "Use POST. / 请使用 POST。" }, 405);
+      if (url.search) return json({ error: "Use the body only. / 请只填写请求正文。" }, 400);
+      let fields: unknown;
+      try { fields = parseJson(await readCapped(req, 8192) ?? ""); } catch { fields = null; }
+      const parsed = findInput.safeParse(fields);
+      if (!parsed.success) return json({ error: "Describe your task in 1 to 200 characters and check the options. / 请用 1 到 200 字描述需求并核对选项。" }, 400);
+      return json(await findResult(scores(env), parsed.data, ticketer(env)));
+    }
     if (path === "/mcp") {
       let client = requestClient(req, true), info: string | null = null;
       if (req.method === "POST") { // refuse large bodies before the SDK parses them, and stop reading at the limit

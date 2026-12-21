@@ -647,4 +647,5 @@ def overview(data, names, T):
     return f'''<section class="early-page"><h1>{T("Try it", "试一试")}</h1>
         <p>{T("See how each tool answered a fixed question about public documentation. Times are in UTC.",
               "看看各个工具能否从公开文档中找到指定答案。时间为世界协调时（UTC）。")}</p>
+        <p>{T("Exercises leave transparency scores, tiers and transparency rankings unchanged. “Find a tool for a task” uses exercise results as one source of evidence.", "练习不影响透明度分数、等级和透明度排名。“按需求找工具”会把练习结果作为证据之一。")}</p>
         {"".join(cards)}</section>'''
