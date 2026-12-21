@@ -582,10 +582,14 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
                 return TL.Answer(202, {}, b"")
             return reply(2, {"tools": [], "nextCursor": "unused"})
 
-        for group in T.run(send).values():
+        runs = T.run(send)
+        self.assertTrue(T.complete_run(runs))
+        reports = T.reports({H._trial_day(runs): runs})
+        for name, group in runs.items():
             self.assertTrue(group["connected"])
             self.assertIsNone(group["listed"])
             self.assertTrue(all(not r["attempted"] for r in group["results"]))
+            self.assertEqual(reports[name]["latest"]["results"], group["results"])
         self.assertEqual(self.requests, ["initialize", "notifications/initialized", "tools/list"] * 3)
 
     def test_stop_conditions(self):
@@ -617,6 +621,10 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
                     self.assertIn(word, row["reason"]["zh"])
                     self.assertTrue(row["reason"]["en"])
                 html = T._run_html(dict(group, date="2026-12-19"), build.T)
+                self.assertNotRegex(html, r"未验证|[Nn]ot verified")
+                if group["listed"] is None:
+                    self.assertIn("没能确认工具是否在清单里", html)
+                    self.assertIn("Could not confirm whether the tool is listed", html)
                 self.assertIn("没有调用，停在", html)
                 self.assertIn("No tool call", html)
                 self.assertNotIn("使用失败", html)
@@ -835,7 +843,8 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
                     build.main(str(registry), str(signals), out, False, history_dir=public)
                     result = json.loads((root / "mcp/api" / (NAME + ".json")).read_bytes())
                     self.assertIsNone(result["trial"])
-                    self.assertEqual(result["trial_note"], {"en": "Not verified", "zh": "未验证"})
+                    self.assertEqual(result["trial_note"], {"en": "In the public exercise list; first results are not out yet",
+                                      "zh": "在公开练习名单里，首次结果还没出来"})
                 self.assertEqual(H.verify(public), [])
 
     def test_missing_questions_and_unattributed_times(self):
@@ -843,10 +852,7 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
         day = group["results"][0]["at"][:10]
         first, second = group["results"]
         for tasks, results in [(group["tasks"], [second]), (group["tasks"][1:], [second]),
-                               (group["tasks"][1:], [first, second]), (group["tasks"], [first, first, second]),
-                               (group["tasks"], [dict(first, attempted=None, ms=98765), second]),
-                               (group["tasks"], [dict(id=first["id"], at=first["at"], status="passed", ms=98765), second]),
-                               ([], [])]:
+                               (group["tasks"][1:], [first, second]), ([], [])]:
             with self.subTest(tasks=tasks, results=results):
                 partial = dict(group, tasks=tasks, results=results)
                 report = T.reports({day: {NAME: partial}})[NAME]
@@ -860,19 +866,113 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
                     for text in ("98765", "毫秒", " ms", "没有调用", "Passed"):
                         self.assertNotIn(text, row)
                     if results:
-                        self.assertIn("Wrong answer", html)
+                        self.assertIn("did not include all the required phrases", html)
+                        self.assertIn("回答没包含全部指定原文", html)
+
+    def test_list_state_is_checked_with_or_without_results(self):
+        runs = T.run(self.send)
+        group = runs[NAME]
+        day = group["list_at"][:10]
+        for count, fields in product(range(3), [
+                dict(connected=False, listed=True, list_ms=120), dict(connected=False, listed=False),
+                dict(list_at=None), dict(list_ms=None), dict(list_at="2000-01-01T00:00:00Z")]):
+            with self.subTest(count=count, fields=fields):
+                invalid = dict(group, results=group["results"][:count], **fields)
+                self.assertIsNone(T.reports({day: {NAME: invalid}})[NAME])
+                if count == 2:
+                    self.assertIsNone(H._trials_for_day({**runs, NAME: invalid}, day))
+        for listed in (False, None):
+            invalid = dict(group, listed=listed)
+            self.assertIsNone(T.reports({day: {NAME: invalid}})[NAME])
+
+    def test_empty_results_keep_consistent_list_states(self):
+        group = T.run(self.send)[NAME]
+        day = group["list_at"][:10]
+        for fields in [dict(connected=False, listed=None, list_at=None, list_ms=None),
+                       dict(connected=False, listed=None, list_ms=None), dict(connected=False, listed=None),
+                       dict(listed=None), dict(listed=False, list_ms=0), dict(listed=True)]:
+            with self.subTest(fields=fields):
+                partial = dict(group, results=[], **fields)
+                report = T.reports({day: {NAME: partial}})[NAME]
+                self.assertEqual(report["latest"], dict(partial, date=day))
+                html = T.card_html(report, build.T, "Test")
+                for word in ("Not verified", "未验证"):
+                    self.assertEqual(html.count(word), 2)
+                del partial["results"]
+                self.assertEqual(T.reports({day: {NAME: partial}})[NAME], report)
+
+    def test_unread_list_cannot_say_whether_a_tool_was_listed(self):
+        group = T.run(self.send)[NAME]
+        for listed in (True, False):
+            run = dict(group, connected=False, listed=listed, results=[], date=group["list_at"][:10])
+            html = T._run_html(run, build.T)
+            self.assertEqual(html, build.T(*T.WORDING["unconfirmed"]))
+
+    def test_bad_evidence_is_not_a_missing_question(self):
+        group = T.run(self.send)[NAME]
+        first, second = group["results"]
+        day = first["at"][:10]
+        for rows in ([first, first, second], [dict(first, attempted=None, ms=98765), second],
+                     [dict(id=first["id"], at=first["at"], status="passed", ms=98765), second]):
+            self.assertIsNone(T.reports({day: {NAME: dict(group, results=rows)}})[NAME])
 
     def test_calendar_days_and_changed_rules(self):
         today = datetime.now(timezone.utc).date()
         group = T.run(self.send)[NAME]
-        days = {(today - timedelta(days=d)).isoformat(): {NAME: group} for d in [0, 2, 6, 7, 8]}
+        days = {}
+        for d in [0, 2, 6, 7, 8]:
+            day = (today - timedelta(days=d)).isoformat()
+            days[day] = {NAME: json.loads(json.dumps(group).replace(group["list_at"][:10], day))}
         earlier = list(days)[1]
-        days[earlier][NAME] = dict(group, tasks=[dict(group["tasks"][0], contains_all=["different"]), group["tasks"][1]])
+        days[earlier][NAME]["tasks"][0]["contains_all"] = ["different"]
         report = T.reports(days, today)[NAME]
         self.assertEqual(report["latest"]["date"], today.isoformat())
         self.assertEqual([r["date"] for r in report["last_7d"]], list(days)[:3])
-        self.assertEqual(report["last_7d"][1]["results"], group["results"][1:])
+        self.assertEqual(report["last_7d"][1]["results"], days[earlier][NAME]["results"][1:])
         self.assertEqual(T.reports(days, today + timedelta(days=8))[NAME]["last_7d"], [])
+
+    def test_unconfirmed_latest_run_never_uses_an_older_or_another_tools_results(self):
+        runs = T.run(self.send)
+        today = datetime.now(timezone.utc).date()
+        yesterday = (today - timedelta(days=1)).isoformat()
+        previous = json.loads(json.dumps(runs).replace(today.isoformat(), yesterday))
+        self.assertEqual(T.reports({yesterday: previous}, today)[NAME]["latest"]["date"], yesterday)
+        with tempfile.TemporaryDirectory() as out:
+            registry = Path(out, "registry.json")
+            registry.write_text(json.dumps([{"server": {"name": NAME, "version": "1.0.0"}}]))
+            for invalid in (runs["dev.svelte/mcp"], dict(runs[NAME], listed="yes"),
+                            dict(runs[NAME], connected=False, listed=True, list_ms=120, results=[]), {}, None):
+                days = {today.isoformat(): {NAME: invalid}, yesterday: previous}
+                reports = T.reports(days, today)
+                self.assertIsNone(reports[NAME])
+                with patch.object(T, "reports", return_value=reports):
+                    build.main(str(registry), str(Path(out, "missing.json")), out, False)
+                data = json.loads(Path(out, "mcp/api", NAME + ".json").read_bytes())
+                self.assertIsNone(data["trial"])
+                self.assertEqual(data["trial_status"], "unconfirmed")
+                self.assertEqual(data["trial_note"], {"en": "Public exercise results could not be confirmed right now",
+                                                      "zh": "暂时无法确认公开练习结果"})
+                for lang, note in data["trial_note"].items():
+                    self.assertEqual(build.call_clause(dict(data, score=100), lang), "")
+                    for page in ["mcp/try", "mcp/s/" + NAME]:
+                        html = Path(out, page, "index.html").read_text(encoding="utf-8")
+                        self.assertIn(note, html)
+                        self.assertNotIn("learn-build", html)
+                        self.assertNotIn("first results are not out yet", html)
+                        self.assertNotIn("首次结果还没出来", html)
+
+    def test_outside_exercise_list(self):
+        with tempfile.TemporaryDirectory() as out:
+            name = "io.github.demo/example"
+            registry = Path(out, "registry.json")
+            registry.write_text(json.dumps([{"server": {"name": name, "version": "1.0.0"}}]))
+            build.main(str(registry), str(Path(out, "missing.json")), out, False)
+            data = json.loads(Path(out, "mcp/api", name + ".json").read_bytes())
+            self.assertIsNone(data["trial"])
+            self.assertFalse(data.get("trial_note"))
+            html = Path(out, "mcp/s", name, "index.html").read_text(encoding="utf-8")
+            for word in ("未验证", "Not verified", "首次结果还没出来", "first results are not out yet", "mcp/try/"):
+                self.assertNotIn(word, html)
 
     def test_snapshot_and_site(self):
         with tempfile.TemporaryDirectory() as out:
@@ -885,11 +985,14 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
                 return json.loads(Path(out, "mcp/api", NAME + ".json").read_text(encoding="utf-8"))
             baseline = generate(None)
             self.assertIsNone(baseline.pop("trial"))
-            self.assertEqual(baseline.pop("trial_note"), {"en": "Not verified", "zh": "未验证"})
+            self.assertEqual(baseline.pop("trial_note"), {"en": "In the public exercise list; first results are not out yet",
+                                      "zh": "在公开练习名单里，首次结果还没出来"})
             for page in ["mcp/try", "mcp/s/" + NAME]:
                 html = Path(out, page, "index.html").read_text(encoding="utf-8")
-                self.assertIn("未验证", html)
-                self.assertIn("Not verified", html)
+                self.assertIn("首次结果还没出来", html)
+                self.assertIn("first results are not out yet", html)
+                self.assertNotIn("未验证", html)
+                self.assertNotIn("Not verified", html)
             with patch.object(T, "run", return_value=T.run(self.send)) as run:
                 work = Path(out, "scores/history")
                 H.update(work, reg, {}, run_trials=True)
@@ -898,11 +1001,16 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
             retention.project(work, history)
             self.assertEqual(H.verify(history), [])
             data = generate(history)
-            self.assertEqual(data.pop("trial")["latest"]["results"][0]["status"], "passed")
+            report = data.pop("trial")
+            self.assertEqual(report["latest"]["results"][0]["status"], "passed")
+            self.assertIn("第 1 题通过，第 2 题回答没包含全部指定原文", T.clause(report, "zh"))
+            self.assertIn("question 1 passed and the answer to question 2 did not include all the required phrases",
+                          build.call_clause(dict(data, score=90, trial=report), "en"))
             self.assertEqual(data, baseline)
             for path in ["mcp/try", "mcp/s/" + NAME]:
                 html = Path(out, path, "index.html").read_text(encoding="utf-8")
-                for word in ["试一试", "Try it", "learn-build", "通过", "Wrong answer", "毫秒", "microsoft_docs_fetch"]:
+                for word in ["试一试", "Try it", "learn-build", "通过", "did not include all the required phrases",
+                             "回答没包含全部指定原文", "毫秒", "microsoft_docs_fetch"]:
                     self.assertIn(word, html)
                 self.assertNotIn("PRIVATE RESPONSE", html)
             snap = next((history / "snapshots").glob("*.gz"))

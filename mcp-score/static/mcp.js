@@ -97,7 +97,8 @@
       else if(s==="miss"){cls="miss";ic="○";pt="0/"+c[2];max+=c[2];note=shownTip[c[0]]?T("Not met yet · see Raise the score","尚未满足 · 补上方法见「提高分数」"):T("Not met yet","尚未满足")}
       else if(s==="na"){cls="na";ic="–";pt="—";note=T("Not applicable","不适用")}
       else{cls="unk";ic="…";pt="—";note=T("Not checked yet","尚未完成检查")}
-      rows+='<li class="'+cls+'" data-check="'+c[0]+'" data-status="'+esc(s)+'"><i aria-hidden="true">'+ic+'</i><div><b>'+T(c[3],c[4])+'</b>'+(note?'<small>'+note+'</small>':'')+'</div><span class="evd">'+ev(r.evidence[c[0]])+'</span><em>'+pt+'</em></li>'});
+      var label=cls==="miss"||cls==="part"?T(c[5],c[6]):T(c[3],c[4]);
+      rows+='<li class="'+cls+'" data-check="'+c[0]+'" data-status="'+esc(s)+'"><i aria-hidden="true">'+ic+'</i><div><b>'+label+'</b>'+(note?'<small>'+note+'</small>':'')+'</div><span class="evd">'+ev(r.evidence[c[0]])+'</span><em>'+pt+'</em></li>'});
     h+='<div class="gh" id="g-'+g[0]+'">'+T(g[1],g[2])+'<em>'+got+'/'+max+'</em></div><ul class="checks">'+rows+'</ul>'});
   var all=r.score!=null&&!r.pending&&R.checks.every(function(c){var s=r.status[c[0]];return s==="pass"||s==="na"});
   document.getElementById("checks").innerHTML=(all?'<div class="celebrate">✓ '+T("Every applicable check is passed. Each one lists its evidence below.","全部适用检查均已通过，每一项的证据都列在下面，可以逐条核对。")+'</div>':'')+
