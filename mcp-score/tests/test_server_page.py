@@ -85,6 +85,42 @@ class Page(unittest.TestCase):
         self.assertIn("铂金等级", d["abstract"])
         self.assertIn("not security", d["description"])
 
+        self.assertIn("no public exercise results for actual tool calls yet", d["description"].split(".")[0])
+        self.assertIn("实际调用还没有公开练习结果", d["abstract"].split("。")[0])
+
+    def test_missing_exercise_field_does_not_mean_a_first_result_is_pending(self):
+        r = server(name="com.microsoft/microsoft-learn-mcp")
+        for missing in (True, False):
+            if not missing:
+                r["trial"] = None
+            html = BD.server_page(r, "../../../../")
+            for lang, unknown, waiting, no_calls in [
+                    ("en", "Public exercise results could not be confirmed right now",
+                     "first results are not out yet", "no public exercise results"),
+                    ("zh", "暂时无法确认公开练习结果", "首次结果还没出来", "实际调用还没有公开练习结果")]:
+                self.assertEqual(unknown in html, missing)
+                self.assertEqual(waiting in html, not missing)
+                self.assertEqual(no_calls in BD.one_line(r, lang), not missing)
+                self.assertEqual(no_calls in html, not missing)
+
+    def test_exercise_clause_uses_score_even_for_inactive_servers(self):
+        for score in (89, 90, 95):
+            r = server(score=score, status={"active": "miss"})
+            for lang, text in [("zh", "实际调用还没有公开练习结果"), ("en", "no public exercise results for actual tool calls yet")]:
+                self.assertEqual(text in BD.one_line(r, lang), score >= 90)
+                self.assertEqual(text in BD.call_clause(r, lang), score >= 90)
+
+    def test_missing_checks_use_the_same_words_on_page_and_in_summary(self):
+        self.assertEqual(set(BD.MISSING), {c[0] for c in S.CHECKS})
+        rules = json.loads(BD.js_labels().split("=", 1)[1].rstrip(";\n"))
+        for cid, _, _, en, zh, missing_en, missing_zh in rules["checks"]:
+            r = server(score=90, passed=11, status={cid: "miss"})
+            data = json.loads(BD.agent_data(r, "https://example.com"))
+            self.assertNotEqual([en, zh], [missing_en, missing_zh])
+            self.assertIn(missing_en, data["description"])
+            self.assertIn(missing_zh, data["abstract"])
+            self.assertEqual(data["additionalProperty"][-1]["value"][0]["check"], missing_en)
+
     def test_embedded_data_cannot_close_the_script(self):
         bad = "</script><!--<script>x"
         html = BD.server_page(server(title=bad, evidence={"docs": bad}), "../../../../")

@@ -11,6 +11,8 @@ from pathlib import Path
 
 import tool_list as TL
 
+WORDING = json.loads((Path(__file__).resolve().parents[1] / "wording.json").read_text(encoding="utf-8"))
+
 # No value from a lookup, server response or Registry entry selects a destination or a tool.
 ALLOWED = {
     "com.microsoft/microsoft-learn-mcp": ("https://learn.microsoft.com/api/mcp", "microsoft_docs_fetch"),
@@ -20,7 +22,7 @@ ALLOWED = {
 LABELS = {
     "connection_failed": ("Connection failed", "连接失败"),
     "use_failed": ("Tool call failed", "使用失败"),
-    "wrong_answer": ("Wrong answer", "答案不对"),
+    "wrong_answer": WORDING["outcomes"]["wrong_answer"],
     "passed": ("Passed", "通过"),
 }
 
@@ -77,8 +79,7 @@ CONNECT_REASONS = {
     TimeoutError: _reason("The connection timed out.", "连接超时。"),
 }
 INCOMPLETE = _reason("No complete reply arrived.", "没有收到完整回复。")
-DAY_ENDED = _reason("The UTC date changed, so we stopped this run. The answer is not verified.",
-                    "UTC 日期已变更，本轮练习已停止，回答未验证。")
+DAY_ENDED = _reason("The UTC date changed, so we stopped this run.", "UTC 日期已变更，本轮练习已停止。")
 NO_REPLY_BY_MIDNIGHT = _reason("The request was sent, but no reply arrived by the end of the UTC day.",
                                "请求已发出，到 UTC 当天截止时间仍未收到回答。")
 
@@ -380,17 +381,70 @@ def _aligned(group, fixed):
     return {**group, **fixed, "results": rows, "list_ms": list_ms}
 
 
+def _valid_listing(group):
+    if not all(k in group for k in ("connected", "listed", "list_at", "list_ms")):
+        return False
+    connected, listed = group["connected"], group["listed"]
+    at, ms = group["list_at"], group["list_ms"]
+    if type(connected) is not bool or (listed is not None and type(listed) is not bool):
+        return False
+    if at is not None and not TL._is_ts(at):
+        return False
+    if ms is not None and (at is None or type(ms) is not int or ms < 0):
+        return False
+    # A failed request can have a duration. A partial list can leave the tool's presence unknown.
+    if (connected and ms is None) or (not connected and listed is not None):
+        return False
+    for row in group.get("results", []):
+        stop = row.get("stopped_at")
+        before_list = stop in ("initialize", "notifications/initialized")
+        if before_list != (at is None):
+            return False
+        if before_list or stop == "tools/list":
+            if row.get("attempted") or "completed_at" in row:
+                return False
+        elif listed is not True:
+            return False
+    return True
+
+
 def complete_run(groups):
     """A fresh run includes the fixed questions and one outcome per question, even on connection failure."""
     catalog = exercises()
     if groups.keys() != catalog.keys():
         return False
     for name, group in groups.items():
-        if type(group["connected"]) is not bool or (group["listed"] is not None and type(group["listed"]) is not bool):
+        if not _valid_listing(group):
             return False
         if len(group["results"]) != len(group["tasks"]) or group != _aligned(group, catalog[name]):
             return False
     return True
+
+
+def _valid_group(name, group, fixed, day, *, latest):
+    if (not isinstance(group, dict) or ALLOWED[name] != (group.get("endpoint"), group.get("tool"))
+            or not all(isinstance(group.get(k, []), list) and all(isinstance(v, dict) for v in group.get(k, []))
+                       for k in ("tasks", "results"))
+            or not _valid_listing(group)):
+        return False
+    tasks = group.get("tasks", [])
+    rows = group.get("results", [])
+    if latest and any(t not in fixed["tasks"] or tasks.count(t) != 1 for t in tasks):
+        return False
+    if any("stopped_at" in r and (not isinstance(r["stopped_at"], str) or r["stopped_at"] not in STEPS)
+           for r in rows):
+        return False
+    # Check supplied results independently of missing question definitions.
+    evidence = _aligned({**group, **fixed}, fixed)["results"]
+    if len(evidence) != len(rows) or any(row not in evidence or "status" not in row for row in rows):
+        return False
+    if not rows and group["list_at"] is None:
+        return True
+    from history import _trial_day
+    try:
+        return _trial_day({name: dict(group, results=rows)}) == day
+    except ValueError:
+        return False
 
 
 def reports(days, today=None):
@@ -403,20 +457,43 @@ def reports(days, today=None):
         if age < 0:
             continue
         for name, group in groups.items():
-            if ALLOWED.get(name) != (group.get("endpoint"), group.get("tool")):
+            if name not in ALLOWED:
+                continue
+            if not _valid_group(name, group, catalog[name], day, latest=name not in out):
+                # An older run cannot stand in for an unconfirmed latest run.
+                out.setdefault(name, None)
                 continue
             run = dict(_aligned(group, catalog[name]), date=day)
             report = out.setdefault(name, {"latest": run, "last_7d": []})
-            if age < 7:
+            if report is not None and age < 7:
                 report["last_7d"].append(run)
     return out
+
+
+def clause(report, lang):
+    zh = lang == "zh"
+    if not report:
+        return ("，" if zh else ", and ") + WORDING["noResults"][zh]
+    run = report["latest"]
+    results = {r["id"]: r for r in run["results"]}
+    answers = []
+    for i, task in enumerate(run["tasks"], 1):
+        row = results.get(task["id"])
+        key = (row["status"] or "skipped") if row else "missing"
+        label = WORDING["outcomes"][key][zh]
+        subject = "the answer to question" if key == "wrong_answer" else "question"
+        answers.append(f"第 {i} 题{label}" if zh else f"{subject} {i} {label}")
+    if zh:
+        return f'，{run["date"]} 的公开练习中，' + "，".join(answers)
+    joiner = " and " if len(answers) == 2 else ", and "
+    return f', and in the public exercises on {run["date"]}, ' + ", ".join(answers[:-1]) + joiner + answers[-1]
 
 
 def _run_html(run, T):
     fixed = next((g for g in exercises().values()
                   if (run["endpoint"], run["tool"]) == (g["endpoint"], g["tool"])), None)
-    if not fixed:
-        return T(*NOT_VERIFIED)
+    if not fixed or not _valid_listing(run):
+        return T(*WORDING["unconfirmed"])
     run = _aligned(run, fixed)
     results = {r["id"]: r for r in run["results"]}
     rows = []
@@ -427,16 +504,15 @@ def _run_html(run, T):
         if r is None:
             evidence = f'<b>{T(*NOT_VERIFIED)}</b>'
         else:
-            step = STEPS.get(r.get("stopped_at"), NOT_VERIFIED)
+            step = STEPS.get(r.get("stopped_at"))
             detail = T(escape(r["reason"]["en"]), escape(r["reason"]["zh"]))
             if r["attempted"]:
                 label = T(*LABELS[r["status"]])
-                if r["status"] != "passed":
+                if r["status"] != "passed" and step:
                     label += T(f" · Stopped while {step[0]}.", f" · 停在{step[1]}。")
                 label += f' · {r["ms"]} {T("ms", "毫秒")}'
             else:
                 label = T(f"No tool call. Stopped while {step[0]}.", f"没有调用，停在{step[1]}。")
-                detail += " · " + T("Answer not verified", "回答未验证")
             evidence = f'<b>{label}</b> · {escape(r["at"])}<br>{detail}'
         rows.append(f'''<li>{evidence}
           <br>{escape(t["id"])} · {T(escape(t["en"]), escape(t["zh"]))}
@@ -445,7 +521,7 @@ def _run_html(run, T):
           <p>{T("Input", "输入")} <code>{inputs}</code></p>
           <p>{T("The answer must contain all of these exactly", "回答里要原样包含以下所有内容")}<br>{expected}</p></details></li>''')
     connected = T("Tool list read", "已读到工具清单") if run["connected"] else T("Tool list unavailable", "未读到工具清单")
-    listed = (T("Tool listing · Not verified", "是否列出工具 · 未验证") if run["listed"] is None else
+    listed = (T(*WORDING["listingUnknown"]) if run["listed"] is None else
               T("Server listed this tool", "服务器列出了这个工具") if run["listed"] else
               T("Tool absent from the list", "清单里没有这个工具"))
     timing = (f' · {escape(run["list_at"])} · {run["list_ms"]} {T("ms", "毫秒")}'
@@ -454,9 +530,10 @@ def _run_html(run, T):
             f'<p>{connected} · {listed}{timing}</p><ul>{"".join(rows)}</ul>')
 
 
-def card_html(report, T, title):
+def card_html(report, T, title, *, unconfirmed=False):
     if not report:
-        return f'<div class="card before"><h3>{title}</h3><p>{T(*NOT_VERIFIED)}</p></div>'
+        note = WORDING["unconfirmed" if unconfirmed else "waiting"]
+        return f'<div class="card before"><h3>{title}</h3><p>{T(*note)}</p></div>'
     earlier = "".join(_run_html(run, T) for run in report["last_7d"][1:])
     if earlier:
         earlier = f'<details><summary>{T("Earlier in the last 7 days", "近 7 天的其他结果")}</summary>{earlier}</details>'
@@ -470,7 +547,7 @@ def overview(data, names, T):
     cards = []
     for name in ALLOWED:
         title = f'<a href="../s/{escape(name)}/">{escape(name)}</a>' if name in names else escape(name)
-        cards.append(card_html(data.get(name), T, title))
+        cards.append(card_html(data.get(name), T, title, unconfirmed=name in data and data[name] is None))
     return f'''<section class="early-page"><h1>{T("Try it", "试一试")}</h1>
         <p>{T("See how each tool answered a fixed question about public documentation. Times are in UTC.",
               "看看各个工具能否从公开文档中找到指定答案。时间为世界协调时（UTC）。")}</p>

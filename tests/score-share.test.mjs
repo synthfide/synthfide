@@ -7,7 +7,7 @@ const site="https://synthfide.com", name="io.github.demo/Team/tool", page=site+"
 const share=page+"?from=share";
 
 // Run the clipboard and server scripts, stopping before the live claim service.
-async function render(overrides={}){
+async function render(overrides={},rules={}){
   const side={}, checks={}, copied=[], images=[], buttons={};
   const html={lang:"en",getAttribute(){return this.lang}};
   const panel={
@@ -30,14 +30,24 @@ async function render(overrides={}){
       return {tag,after(a){this.link=a},remove(){this.removed=true}}
     }
   };
-  const win={SF_RULES:{site,groups:[],checks:[]}};
+  const win={SF_RULES:{site,groups:[],checks:[],...rules}};
   const fetch=async()=>({ok:true,json:async()=>({name,score:0,claim:false,tips:[],...overrides})});
   const nav={clipboard:{writeText:async t=>copied.push(t)}};
   new Function("document","window","fetch","navigator","setTimeout",js.slice(0,js.indexOf("// Claim:")))(doc,win,fetch,nav,()=>{});
   await new Promise(resolve=>setImmediate(resolve));
   assert.ok(side.innerHTML);
-  return {html,side,buttons,copied,images,doc,nav,win}
+  return {html,side,checks,buttons,copied,images,doc,nav,win}
 }
+
+test("missing checks use the gap wording only for unmet checks",async()=>{
+  const rules={groups:[["g","Docs","文档"]],checks:[["versions","g",5,"Version history published","已公开版本记录","No public version history found","没找到公开的版本记录"]]};
+  for(const versions of ["miss","pass"]){
+    const {checks}=await render({status:{versions},evidence:{}},rules);
+    assert.equal(checks.innerHTML.includes("No public version history found"),versions==="miss");
+    assert.equal(checks.innerHTML.includes("没找到公开的版本记录"),versions==="miss");
+    assert.equal(checks.innerHTML.includes("已公开版本记录"),versions==="pass");
+  }
+});
 
 test("failed copies leave the full text selected for manual copying",async()=>{
   const {html,doc,nav,win}=await render();
