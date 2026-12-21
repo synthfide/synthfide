@@ -60,8 +60,14 @@ type Way = { kind: "remote" | "local"; domain?: string | null; declared_keys?: b
 type Candidate = { name: string; server: Server; way: Way; index: number; operation?: Operation; match_level: "A" | "B";
   evidence_level: "E3" | "E1" | "E0"; sample: ReturnType<typeof sampleTest>; sign_in: string; unconfirmed: boolean };
 
+// Node 20 lacks scoped /i. Fold only the login patterns so the lowercase check
+// can reject "inTo" in "inToken" and retry at "in".
+const asciiCases = (pattern: RegExp) => pattern.source.replace(/[a-z]/g, c => `[${c}${c.toUpperCase()}]`);
+const login = new RegExp(
+  asciiCases(/(?:log|logging|sign|signing)(?: +|-)(?:into|in|on)/) + "(?![a-z])|" +
+  asciiCases(/login|logon|signin|sso|authentication|authenticate|auth/), "g");
+
 export function needWords(need: string, rules: Rules, ignoredSignInPhrases = new Set<string>()) {
-  const login = /(?:log|logging|sign|signing)(?: +|-)(?:into|in|on)|login|logon|signin|sso|authentication|authenticate|auth/gi;
   // Check token boundaries on the original text so camelCase never invents a space.
   const boundary = /(?<![a-zA-Z0-9])|(?![a-zA-Z0-9])|(?<=[a-z0-9])(?=[A-Z])/y;
   const atBoundary = (index: number) => {

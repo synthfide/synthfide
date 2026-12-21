@@ -14,7 +14,9 @@ import tool_list as TL
 import trials
 
 RULES = json.loads(Path(__file__).with_suffix(".json").read_text(encoding="utf-8"))
-LOGIN = re.compile(r"(?:log|logging|sign|signing)(?: +|-)(?:into|in|on)|login|logon|signin|sso|authentication|authenticate|auth",
+# A lowercase continuation rejects "inTo" in "inToken", allowing a retry at "in".
+LOGIN = re.compile(r"(?:log|logging|sign|signing)(?: +|-)(?:into|in|on)(?!(?-i:[a-z]))"
+                   r"|login|logon|signin|sso|authentication|authenticate|auth",
                    re.I | re.ASCII)
 BOUNDARY = re.compile(r"(?<![a-zA-Z0-9])|(?![a-zA-Z0-9])|(?<=[a-z0-9])(?=[A-Z])")
 
