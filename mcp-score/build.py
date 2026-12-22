@@ -536,8 +536,8 @@ PRIVACY_SECTIONS = (
     (("When you sign in at id.synthfide.com", "在 id.synthfide.com 登录时"), (
         ("Your device confirms it is you with your fingerprint, face or PIN, and these stay on your device. We keep the public part of the sign-in key your device makes and when it was added. We do not ask for your name, email or phone number.",
          "由你的设备用指纹、面容或 PIN 确认是你本人，这些信息留在设备里。我们保存设备生成的登录钥匙的公开部分和添加时间，不要求填写姓名、邮箱或手机号。"),
-        ("We keep the signing keys of your agent's number for you, encrypted with a master key held in security hardware at Google Cloud. They sign only what an app you connected asks for. You can pause signing, disconnect apps or stop the number at any time.",
-         "我们替你保管智能体编号的签名钥匙，并用存放在谷歌云安全硬件里的总钥匙加密。只有你连接的应用提出请求时才会签名。你可以随时暂停签名、断开应用或停用编号。"),
+        ("We keep the signing keys of your agent's number for you, encrypted with a master key held in security hardware at Google Cloud. Signing in for the first time makes a public number and signs its registration. After that the keys sign only what you do on this page or what an app you connected asks for. You can pause signing, disconnect apps or stop the number at any time.",
+         "我们替你保管智能体编号的签名钥匙，并用存放在谷歌云安全硬件里的总钥匙加密。第一次登录会生成一个公开编号，并签署编号登记。之后只有你在这个页面操作，或你连接的应用提出请求时才会签名。你可以随时暂停签名、断开应用或停用编号。"),
         ("For each signature we keep the time, its kind and a fingerprint of the content, and for receipts also the signature. Which apps are connected and what you allowed is kept until about 30 days after the connection ends. A stopped number stays on record, and your next number shows the totals of its unfavourable results.",
          "每次签名会记下时间、类型和内容的指纹，收据还会保存签名。连接了哪些应用、允许了哪些操作，保留到连接结束约 30 天后。停用的编号会一直留有记录，你的下一个编号会显示它的不利结果合计。"),
         ("One cookie keeps you signed in to this page for 10 minutes. It is not used for anything else.",
