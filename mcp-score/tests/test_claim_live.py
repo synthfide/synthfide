@@ -32,11 +32,22 @@ const a = process.argv.slice(-2), url = a[0], cases = JSON.parse(a[1]);
     await p.waitForTimeout(150);
     const progress = p.locator('[data-copy-lang="progress"]'), copied = [];
     if (await progress.isVisible()) {
-      await p.evaluate(() => Object.defineProperty(navigator, "clipboard", {value: {writeText: async t => window.clip = t}}));
+      await p.evaluate(() => Object.defineProperty(navigator, "clipboard", {configurable: true, value: {writeText: async t => window.clip = t}}));
       for (const lang of ["zh-CN", "en"]) {
         await p.evaluate(l => document.documentElement.setAttribute("data-lang", l), lang);
         await progress.click();
         copied.push(await p.evaluate(() => window.clip));
+      }
+      await p.evaluate(() => document.documentElement.setAttribute("data-lang", "zh-CN"));
+    }
+    // the README badge offered right after a claim, copied in both languages
+    const badges = [];
+    if (await p.locator("[data-badge]").count()) {
+      await p.evaluate(() => Object.defineProperty(navigator, "clipboard", {configurable: true, value: {writeText: async t => window.clip = t}}));
+      for (const lang of ["zh-CN", "en"]) for (const kind of ["line", "ask"]) {
+        await p.evaluate(l => document.documentElement.setAttribute("data-lang", l), lang);
+        await p.click(`[data-badge="${kind}"]`);
+        badges.push(await p.evaluate(() => window.clip));
       }
       await p.evaluate(() => document.documentElement.setAttribute("data-lang", "zh-CN"));
     }
@@ -45,7 +56,7 @@ const a = process.argv.slice(-2), url = a[0], cases = JSON.parse(a[1]);
       mark: !!document.querySelector(".srv .hid .early"),
       chip: !!document.querySelector(".srv .links .claimed-chip"),
       toclaim: !!document.querySelector(".srv .links .toclaim"),
-      form: !!document.querySelector("#claimbox .btn"),
+      form: !!document.querySelector("#claimbox .cl-act .btn"),
       box: document.querySelector("#claimbox") ? document.querySelector("#claimbox").innerText : "",
       band: !!document.querySelector(".srv .hrest #claim"),
       inSide: !!document.querySelector("#side #claim"),
@@ -56,7 +67,7 @@ const a = process.argv.slice(-2), url = a[0], cases = JSON.parse(a[1]);
       // and between the claim card and the checks right under it
       bandGap: document.querySelector(".hrest #claim") ? document.querySelector("#checks").getBoundingClientRect().top - document.querySelector(".hrest #claim").getBoundingClientRect().bottom : 0,
     }));
-    out[id].copied = copied;
+    out[id].copied = copied; out[id].badges = badges;
     await p.close();
   }
   await b.close();
@@ -225,6 +236,21 @@ class LiveClaim(unittest.TestCase):
         self.assertFalse(o["mark"])
         self.assertIn("认领已核实", o["box"])
         self.assertNotIn("早期认领", o["srv"])
+
+    def test_a_claim_made_now_offers_the_readme_badge(self):
+        site = "https://synthfide.com/mcp"
+        zh = f"[![Synthfide MCP 透明度分]({site}/badge/zh/{NAME}.svg)]({site}/s/{NAME}/?from=badge)"
+        en = f"[![Synthfide MCP Transparency Score]({site}/badge/{NAME}.svg)]({site}/s/{NAME}/?from=badge)"
+        fresh = {"github-ok-status-down", "github-ok-no-place", "verified-3-status-none", "verified-none-status-7"}
+        for cid, o in self.out.items():
+            if cid not in fresh:  # unclaimed, or claimed before this visit
+                self.assertEqual(o["badges"], [], cid)
+                continue
+            line_zh, ask_zh, line_en, ask_en = o["badges"]
+            self.assertEqual((line_zh, line_en), (zh, en), cid)
+            self.assertTrue(ask_zh.startswith("请把下面这行徽章") and ask_zh.endswith("\n" + zh), cid)
+            self.assertTrue(ask_en.startswith("Add this badge") and ask_en.endswith("\n" + en), cid)
+            self.assertIn("把分数放进你的 README", o["box"], cid)
 
     def test_a_result_for_another_server_is_ignored(self):
         o = self.out["result-for-another-server"]

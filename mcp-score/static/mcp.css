@@ -107,6 +107,7 @@ html[data-lang="en"] .rbars{display:grid;gap:10px;max-width:860px}
 #claimbox .linkbtn{background:none;border:0;padding:0;color:#2563EB;font:inherit;cursor:pointer;text-decoration:underline}
 #claimbox .claimok{color:#15803D;font-weight:600}
 #claimbox .claimres{color:#B45309}
+#claimbox .cl-badge-act{display:flex;flex-wrap:wrap;align-items:center;gap:8px;margin-top:10px}#claimbox .cl-badge-act button{margin:0;line-height:20px;padding:9px 16px}
 #claimbox .claimstep{border-top:1px solid #E5ECF8;padding-top:10px;margin-top:10px}
 #claimbox input{width:100%;padding:8px 10px;border-radius:10px;border:1px solid #DCE7FB;margin:6px 0;font:13px 'Geist Mono',monospace}
 #claimbox details{margin:10px 0}#claimbox summary{cursor:pointer;color:#2563EB}
