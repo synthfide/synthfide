@@ -8,16 +8,19 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import timedelta
+from email.utils import mktime_tz, parsedate_tz
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 import history as H
 import verify_daily as V
 
 HISTORIES = ("history", "agents/history", "outcomes/history", "delegations/history")
 BRANCH = "refs/heads/ledger"
+MAX_WAIT = 600  # seconds; a longer rate limit stops the run, and the next one starts afresh
 
 
 def git(repo, *args, env=None):
@@ -30,18 +33,56 @@ def git(repo, *args, env=None):
                           env=env).stdout.decode().strip()
 
 
+def asked_wait(exc, pause):
+    """Seconds to wait before asking GitHub again, never less than it names; None when asking again is no use."""
+    after, reset = exc.headers.get("Retry-After") or "", exc.headers.get("X-RateLimit-Reset") or ""
+    named = [int(after)] if after.isdecimal() else []
+    if date := parsedate_tz(after):  # the header may also hold an HTTP date
+        named.append(max(1, mktime_tz(date) - int(time.time()) + 1))
+    if exc.code >= 500:
+        return max([pause, *named])
+    if exc.code not in (403, 429):
+        return None
+    if exc.headers.get("X-RateLimit-Remaining") == "0" and reset.isdecimal():
+        named.append(max(1, int(reset) - int(time.time()) + 1))
+    if named:
+        return max(named)
+    # a secondary limit may name no time and say so only in the body; GitHub asks for at least a minute then
+    text = f"{exc.reason} {exc.read(4096).decode('utf-8', 'replace')}".lower()
+    return 60 if exc.code == 429 or "rate limit" in text else None
+
+
+def github(path):
+    """GET from the GitHub API. The run's own token (GH_TOKEN, valid only for this repository and this run) lifts
+    the limit of 60 requests an hour that all jobs behind one address share. After a rate limit the request is
+    repeated when GitHub allows it, unless that is more than MAX_WAIT away; a server error is repeated soon. Every
+    other answer goes to the caller."""
+    request = Request("https://api.github.com" + path)
+    if token := os.environ.get("GH_TOKEN"):
+        request.add_unredirected_header("Authorization", "Bearer " + token)  # never follows a redirect elsewhere
+    for pause in (5, 20, 60, None):
+        try:
+            return urlopen(request, timeout=20)
+        except HTTPError as exc:
+            wait = pause and asked_wait(exc, pause)  # no pause left: this was the last try
+            if wait is None or wait > MAX_WAIT:
+                raise
+            time.sleep(wait)
+
+
 def connect(tmp, key):
     name = os.environ.get("LEDGER_REPOSITORY") or "synthfide/synthfide-ledger"
     if not re.fullmatch(r"[\w-]+/[\w.-]+", name, re.ASCII) or name.endswith(".git"):
         raise ValueError("invalid repository / 仓库名无效")
-    # Require both anonymous invisibility and authenticated SSH access.
+    # Require both invisibility and authenticated SSH access. The run's token has no access to other private
+    # repositories, so 404 still means "not public"; a token that could see it stops here, as a public one does.
     try:
-        with urlopen("https://api.github.com/repos/" + name, timeout=20):
+        with github("/repos/" + name):
             raise ValueError("public destination / 目标仓库公开可见")
     except HTTPError as exc:
         if exc.code != 404:
             raise
-    with urlopen("https://api.github.com/meta", timeout=20) as response:
+    with github("/meta") as response:
         hosts = json.load(response)["ssh_keys"]
     identity, known = tmp / "key", tmp / "known_hosts"
     identity.touch(mode=0o600)

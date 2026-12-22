@@ -242,6 +242,45 @@ class Static(unittest.TestCase):
             for u in local:
                 self.assertIn(u.netloc + u.path + (("?" + u.query) if u.query else ""), pats, (page, u.geturl()))
 
+    def test_pages_and_the_pictures_they_show_are_published_together(self):
+        # the home page went live with new medals half an hour before the medals themselves
+        import re
+        import static
+        from urllib.parse import urljoin, urlsplit
+        files = static.files()
+        shown = set()
+        for page in [p for p in files if p.endswith(".html")]:
+            for ref in re.findall(r'<img[^>]+src="([^"]+)"', files[page].decode("utf-8")):
+                u = urlsplit(urljoin("https://synthfide.com/" + static.url(page), ref))
+                if u.netloc == "synthfide.com":
+                    self.assertIn(u.path[1:], files, page)
+                    shown.add(u.path[1:])
+        # the search result adds its medal in the browser, for any of these tiers
+        script = files["assets/search.js"].decode("utf-8")
+        folder, ext = re.search(r"src='/([^']+/)'\+d\.tier\+'(\.\w+)'", script).groups()
+        tiers = re.findall(r"(\w+):tr\(", re.search(r"tiers:\{(.*?)\}", script).group(1))
+        self.assertEqual(len(tiers), 6)
+        for t in tiers:
+            self.assertIn(folder + t + ext, files)
+        self.assertTrue([p for p in shown if p.startswith("mcp/medals/")])
+
+    def test_new_files_are_routed_before_the_deploy_and_served_files_are_left_alone(self):
+        import routes
+        import static
+        import verify
+        pats = {"example.com/", "example.com/a.webp", "example.com/moved.webp"}
+        answers = {"https://example.com/a.webp": 404, "https://example.com/moved.webp": 200}
+        with mock.patch.object(routes, "zone_id", return_value="z"), \
+                mock.patch.object(routes, "routes", return_value=[{"pattern": "example.com/", "id": "1"}]), \
+                mock.patch.object(routes, "call") as call, \
+                mock.patch.object(static, "patterns", return_value=pats), \
+                mock.patch.object(verify, "get", side_effect=lambda u: (answers[u], b"", {})):
+            static.ahead(["example.com"])
+        call.assert_called_once_with("POST", "/zones/z/workers/routes", {"pattern": "example.com/a.webp", "script": static.WORKER})
+        steps = open(os.path.join(os.path.dirname(__file__), "..", "..", ".github", "workflows", "site-static.yml")).read()
+        self.assertLess(steps.index("static.py ahead"), steps.index("wrangler@4 deploy"))
+        self.assertLess(steps.index("wrangler@4 deploy"), steps.index("static.py routes"))
+
     def test_every_route_is_exact_so_it_wins_over_the_big_workers(self):
         import static
         pats = static.patterns(["synthfide.com"])

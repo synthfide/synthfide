@@ -1,11 +1,12 @@
 """The small, often edited files of the site, published on their own in about a minute.
 
   python static.py build OUT                 OUT/{wrangler.toml,public/} from the repository as it is
+  python static.py ahead HOST [HOST ...]     before the deploy: routes for files the site does not have yet
   python static.py routes HOST [HOST ...]    one exact route per file on each host, to the Worker synthfide-static
   python static.py check https://HOST [...]  every file served byte for byte as built (waits up to a minute)
 
-The home pages, llms.txt, assets/ (logo, fonts, site.css), the MCP pages' mcp.css and mcp.js and the agents
-pages' agents.css change far more often than the 96,000 generated pages. Each has an exact route (a route
+The home pages, llms.txt, assets/ (logo, fonts, site.css), the tier medals, the MCP pages' mcp.css and mcp.js
+and the agents pages' agents.css change far more often than the 96,000 generated pages. Each has an exact route (a route
 without a wildcard), which wins over the wildcard routes of the big site Workers, so a change to them needs
 neither a site build nor an upload of the big Workers. The big Workers keep their own copies as a fallback.
 """
@@ -27,7 +28,8 @@ FAMILY = "synthfide-static"
 # costs a 304 answer, not the file)
 HEADERS = split.HEADERS.replace("max-age=600", "max-age=60")
 COPIED = ("index.html", "zh/index.html", "records/index.html", "llms.txt", ".well-known/ai-catalog.json")
-DIRS = ("assets",)
+# folders in the repository and where the site serves them; a page and every picture it shows belong here together
+DIRS = {"assets": "assets", "mcp-score/static/medals": "mcp/medals"}
 
 
 def mcp_js():
@@ -43,11 +45,11 @@ def mcp_js():
 def files(repo=REPO):
     """{site path: bytes} of every file this Worker serves."""
     out = {p: open(os.path.join(repo, p), "rb").read() for p in COPIED}
-    for top in DIRS:
+    for top, served in DIRS.items():
         for d, _, fs in os.walk(os.path.join(repo, top)):
             for f in fs:
                 full = os.path.join(d, f)
-                out[os.path.relpath(full, repo).replace(os.sep, "/")] = open(full, "rb").read()
+                out[served + "/" + os.path.relpath(full, os.path.join(repo, top)).replace(os.sep, "/")] = open(full, "rb").read()
     out["mcp/mcp.css"] = open(os.path.join(repo, "mcp-score", "static", "mcp.css"), "rb").read()
     out["mcp/mcp.js"] = mcp_js()
     out["agents/agents.css"] = open(os.path.join(repo, "agents", "agents.css"), "rb").read()
@@ -87,6 +89,20 @@ def build(out):
 
 def patterns(hosts):
     return {f"{h}/{url(p)}" for h in hosts for p in files()}
+
+
+def ahead(hosts):
+    """Route the files the site answers 404 for, before the new version is deployed. The page that shows a new
+    picture and the picture then appear together. A file the site already serves keeps its route until `routes`,
+    so it is never missing in between."""
+    import routes as R
+    import verify
+    z = R.zone_id()
+    have = {r["pattern"] for r in R.routes(z)}
+    new = [p for p in sorted(patterns(hosts) - have) if verify.get("https://" + p)[0] == 404]
+    for pat in new:
+        R.call("POST", f"/zones/{z}/workers/routes", {"pattern": pat, "script": WORKER})
+    print(f"routes ahead of the deploy: {len(new)}")
 
 
 def routes(hosts):
@@ -146,6 +162,8 @@ if __name__ == "__main__":
     cmd, args = sys.argv[1], sys.argv[2:]
     if cmd == "build":
         build(args[0])
+    elif cmd == "ahead":
+        ahead(args)
     elif cmd == "routes":
         routes(args)
     elif cmd == "check":

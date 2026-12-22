@@ -80,6 +80,7 @@ jobs:
       - name: Read history for this build / 读取试运行所需历史
         env:
           LEDGER_REPOSITORY: ${{ vars.LEDGER_REPOSITORY }}
+          GH_TOKEN: ${{ github.token }}
           LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
         run: |
           python mcp-score/retention.py view ledger "$RUNNER_TEMP/scores" history

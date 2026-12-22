@@ -156,6 +156,17 @@ sleep() { exit 0; }
         self.assertEqual(site.count("inputs[target_chain]"), site.count("inputs[quick]=true"))
         self.assertIn("steps.pending.outputs.chain", site)
 
+    def test_steps_that_reach_the_private_store_use_the_token_of_the_run(self):
+        # without it they share 60 anonymous GitHub requests an hour with every other job behind the address
+        found = 0
+        for name in ("mcp-score.yml", "mcp-score-dryrun.yml", "mcp-score-cleanup.yml"):
+            for job in yaml.safe_load((WORKFLOWS / name).read_text(encoding="utf-8"))["jobs"].values():
+                for step in job.get("steps", []):
+                    if "LEDGER_PRIVATE_KEY" in step.get("env", {}):
+                        self.assertEqual(step["env"].get("GH_TOKEN"), "${{ github.token }}", step.get("name"))
+                        found += 1
+        self.assertGreaterEqual(found, 10)
+
     def test_invalid_scans_are_isolated_from_valid_references_and_cache(self):
         steps = JOBS["agents"]["steps"]
         by_id = {s.get("id"): s for s in steps}

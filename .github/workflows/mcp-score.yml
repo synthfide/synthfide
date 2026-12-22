@@ -581,6 +581,7 @@ jobs:
         if: env.QUICK != 'true' && env.DRY != 'true'
         continue-on-error: true
         env:
+          GH_TOKEN: ${{ github.token }}
           LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
         run: |
           git fetch -q origin mcp-data
@@ -614,6 +615,7 @@ jobs:
       - name: Publish the signed day to mcp-data
         id: outcomes_pushed
         env:
+          GH_TOKEN: ${{ github.token }}
           LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
         if: steps.outcomes.outputs.ready == 'true' && steps.outcomes_signed.outcome == 'success'
         continue-on-error: true
@@ -664,6 +666,7 @@ jobs:
         if: env.QUICK != 'true' && env.DRY != 'true'
         continue-on-error: true
         env:
+          GH_TOKEN: ${{ github.token }}
           LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
         run: |
           git fetch -q origin mcp-data
@@ -695,6 +698,7 @@ jobs:
       - name: Publish the signed delegation day to mcp-data
         id: delegations_pushed
         env:
+          GH_TOKEN: ${{ github.token }}
           LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
         if: steps.delegations.outputs.ready == 'true' && steps.delegations_signed.outcome == 'success'
         continue-on-error: true
@@ -764,6 +768,7 @@ jobs:
         id: profile_history
         continue-on-error: true
         env:
+          GH_TOKEN: ${{ github.token }}
           LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
         run: |
           git ls-remote --exit-code --heads origin mcp-data >/dev/null || { echo "no mcp-data branch yet"; exit 1; }
@@ -1113,6 +1118,7 @@ jobs:
       - name: Prepare the publication reference
         if: env.DRY != 'true' && (env.QUICK != 'true' || env.TRIALS_ONLY == 'true')
         env:
+          GH_TOKEN: ${{ github.token }}
           LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
         run: |
           python mcp-score/publication.py stage
@@ -1138,6 +1144,7 @@ jobs:
         if: env.DRY != 'true' && (env.QUICK != 'true' || env.TRIALS_ONLY == 'true')
         continue-on-error: true
         env:
+          GH_TOKEN: ${{ github.token }}
           LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
         run: python mcp-score/retention.py move ledger
       - name: Record an incomplete backup / 提示私有保存未完成
