@@ -1,4 +1,5 @@
 """Site-wide rules that once broke: pages work without JavaScript, wording stays current, examples stay valid."""
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import re
@@ -35,6 +36,11 @@ class WorksWithoutJavaScript(unittest.TestCase):
             for part in (N.sign_in(tr, on), N.get_id("/", tr, on), N.get_id_line(tr, on)):
                 self.assertIn('href="https://id.synthfide.com/', part)
         self.assertIn("给你的智能体领一个编号", N.get_id("/", zh, on))
+        # The links here show as soon as a day is filled in, and the ID site opens on that day: so it is never a later day.
+        today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
+        self.assertLessEqual(N.PLAN["opened"] or "", today)
+        page = read("mcp-server", "owner", "page", "explorer.html")
+        self.assertEqual({str(N.PLAN["days"])}, set(re.findall(r"(\d+) (?:days|天)", page)))
         for p in (("index.html",), ("zh", "index.html"), ("404.html",), ("privacy", "index.html")):
             self.assertEqual(bool(N.PLAN["opened"]), 'id="signin"' in read(*p), p)
 
