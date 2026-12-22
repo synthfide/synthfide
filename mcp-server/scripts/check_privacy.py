@@ -120,7 +120,17 @@ def inspect(root=ROOT):
               and "/agent?" not in source and "no-store" in source, name+" POST /agent")
     worker = sources["worker.ts"]
     check('p.get("agent")?.startsWith("did:")' in worker and '"cache-control": "no-store"' in worker
-          and 'a.agent.startsWith("did:")' in sources["tools.ts"], "GET rejection, no-store and MCP counter bypass")
+          and 'String(a.agent).startsWith("did:")' in sources["tools.ts"]
+          and "if (subject !== NO_RECORD && !skip?.(answer)) {" in sources["tools.ts"],
+          "GET rejection, no-store and MCP counter bypass")
+    # The mark that keeps a number out of usage records is set before its lookup starts, so a failed lookup is covered too.
+    agent = worker.split('if (path === "/agent") {', 1)[1].split('if (path === "/delegation") {', 1)[0]
+    linked = "found?.p?.identity?.website_statement?.id"
+    check(re.search(r'if \(agent\.startsWith\("did:"\)\) \{\s*httpUse\("http_agent", NOT_RECORDED\);', agent) is not None
+          and 0 <= agent.find("if (" + linked + ') httpUse("http_agent", NOT_RECORDED);') < agent.find("await websiteResult(")
+          and "if (result === NOT_RECORDED || " in worker
+          and 0 <= sources["tools.ts"].find("resolved(found.p?.identity?.website_statement?.id ? NO_RECORD : publicAgent(found.p));")
+          < sources["tools.ts"].find("await websiteResult("), "Number lookups stay out of usage records")
     route = worker.split('if (path === "/find") {', 1)[1].split('if (path === "/mcp")', 1)[0]
     find = sources["find-tool.ts"]
     check('req.method !== "POST"' in route and "if (url.search)" in route and "readCapped(req," in route
@@ -144,8 +154,15 @@ def inspect(root=ROOT):
     expected = set("""outcomes decisions budget judged claims places claim_events claim_lock claim_nonce principals
       delegation_events delegation_seen delegation_budget usage usage_nets usage_days chan_nets chan_weeks chan_start
       chan_paused usage_budget digest_counts feedback_budget stats_token agent_queue agent_submissions nudges nudge_config sf_identities sf_statements
-      sf_receipts sf_sites sf_links reviews review_budget""".split())
+      sf_receipts sf_sites sf_links reviews review_budget
+      usage_events usage_event_start usage_marks usage_mark_start usage_denied""".split())
     check(set(tables) == expected, "D1 table inventory")
+    # Call records hold exactly what the privacy page lists. "subject" is the public name a lookup found, never the input.
+    for name, cols in {"usage_events": "ts client tool outcome subject via m", "usage_marks": "event daily back_day weekly channel",
+                       "usage_denied": "slot ts tool", "usage_event_start": "k ts", "usage_mark_start": "k ts"}.items():
+        check(tables.get(name) == set(cols.split()), name+" exact fields")
+    check("DELETE FROM usage_events WHERE ts <" in usage and "DELETE FROM usage_denied WHERE ts <" in usage,
+          "Call records / 30-day cleanup")
     for name, cols in tables.items():
         if name.startswith("sf_") or name in ("usage","usage_nets","chan_nets","digest_counts","feedback_budget"):
             forbidden = {"caller","ip","address","query","request","referrer","user_agent","ticket","ticket_id","source","net","network","asn","experience_source"}
