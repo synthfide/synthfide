@@ -10,6 +10,7 @@ import sys
 import tempfile
 import time
 from datetime import timedelta
+from email.utils import mktime_tz, parsedate_tz
 from pathlib import Path
 from urllib.error import HTTPError
 from urllib.request import Request, urlopen
@@ -36,6 +37,8 @@ def asked_wait(exc, pause):
     """Seconds to wait before asking GitHub again, never less than it names; None when asking again is no use."""
     after, reset = exc.headers.get("Retry-After") or "", exc.headers.get("X-RateLimit-Reset") or ""
     named = [int(after)] if after.isdecimal() else []
+    if date := parsedate_tz(after):  # the header may also hold an HTTP date
+        named.append(max(1, mktime_tz(date) - int(time.time()) + 1))
     if exc.code >= 500:
         return max([pause, *named])
     if exc.code not in (403, 429):

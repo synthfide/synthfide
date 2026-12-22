@@ -9,6 +9,7 @@ import tempfile
 import unittest
 from datetime import datetime, timezone
 from contextlib import nullcontext
+from email.utils import formatdate
 from pathlib import Path
 from unittest.mock import patch
 from urllib.error import HTTPError
@@ -499,6 +500,9 @@ class Transport(unittest.TestCase):
         self.assertEqual(waits, [91, 30, 60])
         self.assertEqual(run(error(502), error(503), error(404), ok())[2], [5, 20])
         self.assertEqual(run(error(503, Retry_After="120"), error(404), ok())[2], [120])
+        dated = lambda seconds: error(503, Retry_After=formatdate(1000 + seconds, usegmt=True))
+        self.assertEqual(run(dated(100), error(404), ok())[2], [101])
+        self.assertEqual(run(dated(900))[::2], (503, []))
         both = error(403, Retry_After="30", X_RateLimit_Remaining="0", X_RateLimit_Reset="1900")  # the later time counts
         self.assertEqual(run(error(503, Retry_After="900"))[::2], (503, []))
         for far in (spent(3000), both, error(403, Retry_After="3600")):  # too far away: stops at once, no early retry
