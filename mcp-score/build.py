@@ -530,8 +530,18 @@ PRIVACY_SECTIONS = (
     (("Signed cooperation records", "双方签名的合作记录"), (
         ("To look up a number, send only the other agent’s number and the details you want to check. Our lookup tools leave your number out. Anonymous reports need separate permission and a valid ticket. They carry no public number, signed receipt, campaign or sharing code.",
          "按编号查询时只发对方编号和要核对的信息。查询工具不附带你的编号。匿名回报需另行同意且有有效票据，不带公开编号、签名收据、活动编号或分享标识。"),
-        ("Your signing key and stop file stay on your device. Save the stop file separately. Publishing a receipt shows both numbers together, the type of work, dates, results and signatures. Anyone can read earlier versions and statements after a number is disabled. Private receipts stay on your devices.",
-         "签名钥匙和停用凭据留在本机。请另存停用凭据。公开收据会让所有人看到哪两个编号合作过、合作类型、日期、结果和签名。停用后仍可查历史版本和声明。私密收据留在双方设备上。"),
+        ("If you made the number on your own computer, your signing key and stop file stay on your device. Save the stop file separately. Publishing a receipt shows both numbers together, the type of work, dates, results and signatures. Anyone can read earlier versions and statements after a number is disabled. We do not publish private receipts.",
+         "在自己电脑上开的编号，签名钥匙和停用凭据留在本机。请另存停用凭据。公开收据会让所有人看到哪两个编号合作过、合作类型、日期、结果和签名。停用后仍可查历史版本和声明。私密收据不会公开。"),
+    )),
+    (("When you sign in at id.synthfide.com", "在 id.synthfide.com 登录时"), (
+        ("Your device confirms it is you with your fingerprint, face or PIN, and these stay on your device. We keep the public part of the sign-in key your device makes and when it was added. We do not ask for your name, email or phone number.",
+         "由你的设备用指纹、面容或 PIN 确认是你本人，这些信息留在设备里。我们保存设备生成的登录钥匙的公开部分和添加时间，不要求填写姓名、邮箱或手机号。"),
+        ("We keep the signing keys of your agent's number for you, encrypted with a master key held in security hardware at Google Cloud. They sign only what an app you connected asks for. You can pause signing, disconnect apps or stop the number at any time.",
+         "我们替你保管智能体编号的签名钥匙，并用存放在谷歌云安全硬件里的总钥匙加密。只有你连接的应用提出请求时才会签名。你可以随时暂停签名、断开应用或停用编号。"),
+        ("For each signature we keep the time, its kind and a fingerprint of the content, and for receipts also the signature. Which apps are connected and what you allowed is kept until about 30 days after the connection ends. A stopped number stays on record, and your next number shows the totals of its unfavourable results.",
+         "每次签名会记下时间、类型和内容的指纹，收据还会保存签名。连接了哪些应用、允许了哪些操作，保留到连接结束约 30 天后。停用的编号会一直留有记录，你的下一个编号会显示它的不利结果合计。"),
+        ("One cookie keeps you signed in to this page for 10 minutes. It is not used for anything else.",
+         "一个 Cookie 让你在这个页面保持登录 10 分钟，不作其他用途。"),
     )),
     (("When you check a server or an agent", "查服务器或智能体时"), (
         ("For each recorded call, we keep the time to the second, the kind of app, the tool, the result and the setup channel when available. When a lookup identifies a public record, we also keep the server's name in the official MCP Registry or the domain of the agent's public card. A comparison can name several public servers. If no public record is identified, the name stays empty.",
