@@ -130,6 +130,34 @@ class Completion(unittest.TestCase):
                 due.check("a/b", self.day)
 
 
+class CompressedFiles(unittest.TestCase):
+    """The real gh stops with "transform: short source buffer" when a compressed file is its raw output."""
+
+    def test_large_and_small_files_arrive_whole_as_text(self):
+        import base64
+        from subprocess import CompletedProcess
+        data = {"small": gzip.compress(b"a"), "large": gzip.compress(bytes(range(256)) * 9)}
+
+        def gh(cmd, **options):
+            self.assertNotIn("raw", " ".join(cmd[3:]))
+            self.assertTrue(options["text"])
+            path = cmd[2]
+            blob = "git/blobs/" in path
+            name = next(n for n in data if n in path)
+            whole = blob or name == "small"
+            return CompletedProcess(cmd, 0, json.dumps({
+                "sha": "sha-" + name, "size": len(data[name]) + self.lost, "encoding": "base64" if whole else "none",
+                "content": base64.encodebytes(data[name]).decode() if whole else ""}), "")
+
+        self.lost = 0
+        with patch.object(C.subprocess, "run", side_effect=gh):
+            for name, raw in data.items():
+                self.assertEqual(C.historical("a/b", "mcp-data", name), raw)
+            self.lost = 1
+            with self.assertRaises(OSError):
+                C.historical("a/b", "mcp-data", "large")
+
+
 def snapshot(day, run):
     files = {name: "a" * 64 for name in P.INPUTS[:2]}
     raw = P.V.encode(dict(day=day, rules=P.score.RULES_VERSION, files=files, score_at=day + "T01:00:00Z",
