@@ -163,7 +163,8 @@ CREATE TABLE IF NOT EXISTS chan_weeks (week TEXT NOT NULL, via TEXT NOT NULL, m 
 CREATE TABLE IF NOT EXISTS chan_start (k INTEGER PRIMARY KEY CHECK (k = 1), day TEXT NOT NULL);
 -- days on which a channel record was held back because an old network record was still there (clean-up late)
 CREATE TABLE IF NOT EXISTS chan_paused (day TEXT PRIMARY KEY);
--- rows the usage page wrote on each UTC day: writes stop at usage.ts ROWS_MAX
+-- rows the usage page wrote on each UTC day: writes stop at usage.ts ROWS_MAX. The project's own checks, crawlers and
+-- web pages have a line of their own (the day and '#other'), which stops at OTHER_ROWS_MAX.
 CREATE TABLE IF NOT EXISTS usage_budget (day TEXT PRIMARY KEY, rows INTEGER NOT NULL);
 
 -- One anonymous contribution per recorded call. No group identifier is retained here.
