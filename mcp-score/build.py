@@ -92,7 +92,7 @@ def page(title, desc, body, root, canonical, og_image=None, foot=None, css=(), h
 <body>
 <div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 <div class="wrap">
-<header><a class="logo" href="{root}" aria-label="Synthfide home"><img class="mark" src="{root}assets/favicon.svg" alt="" width="30" height="30"><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav"><span lang="en">Menu</span><span lang="zh-CN">菜单</span></button><nav id="mainnav" aria-label="Main">{nav}</nav><div class="lang" role="group" aria-label="Language"><button type="button" data-set-lang="en">EN</button><button type="button" data-set-lang="zh-CN">中文</button></div></div></header>
+<header><a class="logo" href="{root}" aria-label="Synthfide home"><img class="mark" src="{root}assets/logo.webp" alt="" width="36" height="36"><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav"><span lang="en">Menu</span><span lang="zh-CN">菜单</span></button><nav id="mainnav" aria-label="Main">{nav}</nav><div class="lang" role="group" aria-label="Language"><button type="button" data-set-lang="en">EN</button><button type="button" data-set-lang="zh-CN">中文</button></div></div></header>
 <main id="main">
 {body}
 </main>

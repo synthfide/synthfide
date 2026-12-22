@@ -251,22 +251,20 @@ def _avatar_box():
 
 
 def _logo(img, x, y, color):
-    from PIL import ImageDraw
-    import math
-    big = 4
-    from PIL import Image
+    """The logo's two tubes and its capsule in one colour, 16 px wide (same outline as badge.MARK)."""
+    from PIL import Image, ImageDraw
+    big = 8
+    s = 16 * big / 780
     layer = Image.new("L", (16 * big, 16 * big), 0)
     d = ImageDraw.Draw(layer)
-    s = 16 * big / 100
 
-    def bez(p0, p1, p2, p3, n=24):
-        return [tuple((1 - t) ** 3 * a + 3 * (1 - t) ** 2 * t * b + 3 * (1 - t) * t ** 2 * c + t ** 3 * e for a, b, c, e in zip(p0, p1, p2, p3))
-                for t in (i / n for i in range(n + 1))]
-    petal = bez((50, 44), (40, 34), (42, 16), (50, 8)) + bez((50, 8), (58, 16), (60, 34), (50, 44))
-    for a in (0, 90, 180, 270):
-        r = math.radians(a)
-        pts = [((50 + (px - 50) * math.cos(r) - (py - 50) * math.sin(r)) * s, (50 + (px - 50) * math.sin(r) + (py - 50) * math.cos(r)) * s) for px, py in petal]
-        d.polygon(pts, fill=255)
+    def dot(px, py, r):
+        d.ellipse([(px - 72 - r) * s, (py - 56 - r) * s, (px - 72 + r) * s, (py - 56 + r) * s], fill=255)
+    for line in (((160, 143), (766, 143), (766, 731), (380, 731)), ((158, 742), (158, 389), (471, 389), (471, 541))):
+        d.line([((px - 72) * s, (py - 56) * s) for px, py in line], fill=255, width=round(112 * s))
+        for px, py in line:
+            dot(px, py, 56)
+    dot(625, 382, 52)
     layer = layer.resize((16, 16), Image.LANCZOS)
     rgb = tuple(int(color[i:i + 2], 16) for i in (1, 3, 5))
     img.paste(Image.new("RGB", (16, 16), rgb), (x, y), layer)

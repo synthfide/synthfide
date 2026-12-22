@@ -1,7 +1,7 @@
 **English** | [简体中文](README.zh.md)
 
 <p align="center">
-  <img src="assets/readme-logo.svg" alt="Synthfide" height="96">
+  <img src="assets/readme-logo.png" alt="Synthfide" height="96">
 </p>
 
 # Synthfide
