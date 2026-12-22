@@ -41,6 +41,17 @@ sleep() { exit 0; }
                 self.assertIn("run=" + str(quick or dry).lower(), out.read_text())
                 self.assertEqual("cancelled" in result.stdout, not (quick or dry))
 
+    def test_all_workers_together_stay_within_five_timers(self):
+        # The free plan allows five per account. One more makes a deployment fail halfway.
+        root, n = WORKFLOWS.parents[1], 0
+        for path in root.glob("**/wrangler.toml"):
+            if "node_modules" in path.parts:
+                continue
+            config = tomllib.loads(path.read_text())
+            for stage in (config, *config.get("env", {}).values()):
+                n += len(stage.get("triggers", {}).get("crons", []))
+        self.assertLessEqual(n, 5)
+
     def test_clock_is_independent_of_container_and_signing_keys(self):
         path = WORKFLOWS.parents[1] / "deploy/cloudflare"
         clock = tomllib.loads((path / "clock/wrangler.toml").read_text())

@@ -102,7 +102,7 @@ def inspect(root=ROOT):
     check(not re.search(r"sentry|captureException|opentelemetry|datadog|bugsnag|logrocket|newrelic|writeDataPoint", code, re.I),
           "Error reporting and telemetry dependencies")
     allowed = {'console.error(name === "burst" ? "burst failed" : "minute failed")',
-               'console.error("rollup unavailable")', 'console.log("github token revoke: start")',
+               'console.error("rollup unavailable")', 'console.error("stops unavailable")', 'console.log("github token revoke: start")',
                'console.log("github token revoke: done")', 'console.error("github token revoke: failed")'}
     unexpected = []
     for name, source in sources.items():
