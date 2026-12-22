@@ -45,7 +45,7 @@ def mcp_js():
 
 def with_current_icons(files):
     """A browser keeps a tab icon for weeks under its address, so each page here names its icons by content:
-    assets/favicon.svg becomes assets/favicon.<fingerprint>.svg, served next to the plain file. The fingerprint is
+    assets/favicon.ico becomes assets/favicon.<fingerprint>.ico, served next to the plain file. The fingerprint is
     in the path because an exact route never matches an address with ?v=..."""
     out = dict(files)
 

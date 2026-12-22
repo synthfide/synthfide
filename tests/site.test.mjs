@@ -4,6 +4,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync, existsSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
+import { createHash } from "node:crypto";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const en = read("index.html"), zh = read("zh/index.html");
@@ -227,6 +228,20 @@ test("on the left-aligned MCP and agent pages, examples and the card-address box
   assert.equal(agents.match(/details#who\{max-width:(\d+)px/)[1], box, "the card-address box is as wide as the search box");
 });
 
+test("every page has the tab icon made from the logo, in each size a tab uses",()=>{
+  const icon=readFileSync(new URL("../assets/favicon.ico",import.meta.url)),sizes=[];
+  for(let i=0;i<icon.readUInt16LE(4);i++)sizes.push(icon[6+16*i]);
+  assert.deepEqual(sizes.sort((a,b)=>a-b),[16,24,32,48]);
+  for(const f of ["index.html","zh/index.html","404.html","privacy/index.html","records/index.html","mcp-score/build.py","mcp-server/owner/page/index.html"]){
+    const links=readFileSync(new URL(`../${f}`,import.meta.url),"utf8").match(/<link rel="icon"[^>]*>/g);
+    assert.equal(links?.length,1,f);
+    assert.match(links[0],/favicon\.ico/,f);
+  }
+  // the sign-in page is written by hand: its icon address must follow the file, or browsers keep the old icon
+  const v=createHash("sha256").update(icon).digest("hex").slice(0,10);
+  assert.ok(readFileSync(new URL("../mcp-server/owner/page/index.html",import.meta.url),"utf8").includes(`/favicon.ico?v=${v}"`));
+});
+
 test("every page shows the same logo, at one size, and the old one is gone",()=>{
   const files=["index.html","zh/index.html","404.html","privacy/index.html","records/index.html","mcp-score/build.py"];
   for(const f of files){
@@ -236,6 +251,6 @@ test("every page shows the same logo, at one size, and the old one is gone",()=>
     assert.match(mark,/width="36" height="36"/,f);
   }
   assert.ok(existsSync(new URL("../assets/logo.webp",import.meta.url)));
-  for(const f of [...files,"mcp-score/badge.py","mcp-score/card.py","assets/favicon.svg","assets/icon.svg","assets/icon-light.svg","assets/lockup-light.svg","assets/lockup-dark.svg","assets/lockup-dark-compact.svg"])
+  for(const f of [...files,"mcp-score/badge.py","mcp-score/card.py","assets/icon.svg","assets/icon-light.svg","assets/lockup-light.svg","assets/lockup-dark.svg","assets/lockup-dark-compact.svg"])
     assert.doesNotMatch(readFileSync(new URL(`../${f}`,import.meta.url),"utf8"),/M?50,\s?44/,f);
 });

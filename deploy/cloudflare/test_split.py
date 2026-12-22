@@ -251,10 +251,10 @@ class Static(unittest.TestCase):
         for page in [p for p in files if p.endswith(".html")]:
             self.assertTrue(icons(files[page]), page)
             for icon in icons(files[page]):
-                self.assertRegex(icon, r"^assets/[\w-]+\.[0-9a-f]{10}\.(svg|png)$", page)
+                self.assertRegex(icon, r"^assets/[\w-]+\.[0-9a-f]{10}\.(ico|png)$", page)
                 self.assertEqual(files[icon], files[re.sub(r"\.[0-9a-f]{10}\.", ".", icon)], page)
-        page = b'<link rel="icon" type="image/svg+xml" href="../assets/favicon.svg">'
-        old, new = (static.with_current_icons({"zh/index.html": page, "assets/favicon.svg": data}) for data in (b"old", b"new"))
+        page = b'<link rel="icon" href="../assets/favicon.ico">'
+        old, new = (static.with_current_icons({"zh/index.html": page, "assets/favicon.ico": data}) for data in (b"old", b"new"))
         self.assertNotEqual(icons(old["zh/index.html"]), icons(new["zh/index.html"]))
 
     def test_pages_and_the_pictures_they_show_are_published_together(self):
