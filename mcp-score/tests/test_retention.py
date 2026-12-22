@@ -498,7 +498,10 @@ class Transport(unittest.TestCase):
         self.assertTrue(result.startswith("git@github.com:"))
         self.assertEqual(waits, [91, 30, 60])
         self.assertEqual(run(error(502), error(503), error(404), ok())[2], [5, 20])
-        for far in (spent(3000), error(403, Retry_After="3600")):  # too far away: stops at once, no early retry
+        self.assertEqual(run(error(503, Retry_After="120"), error(404), ok())[2], [120])
+        both = error(403, Retry_After="30", X_RateLimit_Remaining="0", X_RateLimit_Reset="1900")  # the later time counts
+        self.assertEqual(run(error(503, Retry_After="900"))[::2], (503, []))
+        for far in (spent(3000), both, error(403, Retry_After="3600")):  # too far away: stops at once, no early retry
             self.assertEqual(run(far)[::2], (403, []))
         self.assertEqual(run(*[secondary() for _ in range(4)])[::2], (403, [60, 60, 60]))
 

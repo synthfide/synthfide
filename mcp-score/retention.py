@@ -32,15 +32,18 @@ def git(repo, *args, env=None):
                           env=env).stdout.decode().strip()
 
 
-def limit_wait(exc):
-    """Seconds GitHub asks us to wait after a rate limit; None when the answer is not a rate limit."""
+def asked_wait(exc, pause):
+    """Seconds to wait before asking GitHub again, never less than it names; None when asking again is no use."""
+    after, reset = exc.headers.get("Retry-After") or "", exc.headers.get("X-RateLimit-Reset") or ""
+    named = [int(after)] if after.isdecimal() else []
+    if exc.code >= 500:
+        return max([pause, *named])
     if exc.code not in (403, 429):
         return None
-    after, reset = exc.headers.get("Retry-After") or "", exc.headers.get("X-RateLimit-Reset") or ""
-    if after.isdecimal():
-        return int(after)
     if exc.headers.get("X-RateLimit-Remaining") == "0" and reset.isdecimal():
-        return max(1, int(reset) - int(time.time()) + 1)
+        named.append(max(1, int(reset) - int(time.time()) + 1))
+    if named:
+        return max(named)
     # a secondary limit may name no time and say so only in the body; GitHub asks for at least a minute then
     text = f"{exc.reason} {exc.read(4096).decode('utf-8', 'replace')}".lower()
     return 60 if exc.code == 429 or "rate limit" in text else None
@@ -58,8 +61,8 @@ def github(path):
         try:
             return urlopen(request, timeout=20)
         except HTTPError as exc:
-            wait = pause if exc.code >= 500 else limit_wait(exc)
-            if pause is None or wait is None or wait > MAX_WAIT:
+            wait = pause and asked_wait(exc, pause)  # no pause left: this was the last try
+            if wait is None or wait > MAX_WAIT:
                 raise
             time.sleep(wait)
 
