@@ -46,6 +46,9 @@ sleep() { exit 0; }
         clock = tomllib.loads((path / "clock/wrangler.toml").read_text())
         self.assertEqual(clock["triggers"]["crons"], ["17 3 * * *"])
         self.assertFalse(clock["workers_dev"])
+        # dispatch.mjs uses redirect: "error", which throws on this compatibility date without the flag.
+        if clock["compatibility_date"] < "2026-12-22":
+            self.assertIn("fetch_redirect_error", clock.get("compatibility_flags", []))
         for key in ("durable_objects", "kv_namespaces", "r2_buckets", "containers"):
             self.assertNotIn(key, clock)
         flow = yaml.safe_load((WORKFLOWS / "score-cloud.yml").read_bytes())
