@@ -213,4 +213,12 @@ export async function records(db: DB, id: string, offset = 0, now = Date.now(), 
     receipts: page.results.slice(0,PAGE).map(({envelope,...info}) => ({...info,...JSON.parse(envelope)})),
     next_offset: page.results.length > PAGE ? offset + PAGE : null };
 }
+export const historyRequest = z.strictObject({ id:did });
+/** The public history of a number in short: totals, and the latest jobs as they stand now. */
+export async function history(db:DB, id:string) {
+  const {identity:known,total,partners,results,receipts,next_offset} = await records(db,id), seen = new Set<string>();
+  return { known:!!known, total, partners, results, more:next_offset !== null,
+    jobs:receipts.filter(r => !seen.has(r.message.cooperation) && seen.add(r.message.cooperation)).map(r => ({
+      date:r.message.date, work:r.message.work, result:r.result, partner:r.message.provider === id ? r.message.client : r.message.provider })) };
+}
 export type Records = Awaited<ReturnType<typeof records>>;

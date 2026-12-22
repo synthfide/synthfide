@@ -20,6 +20,11 @@ jobs:
       - name: MCP server tests
         working-directory: mcp-server
         run: npm ci && npm test && npm run build  # tests compile to a temporary folder; the Python check below uses dist/
+      - name: The agent's card in a real browser
+        run: npm install --no-save --ignore-scripts --prefix "$RUNNER_TEMP/browser" playwright-core@1.56.1 && node --test tests/browser/*.mjs
+        env:
+          PLAYWRIGHT: ${{ runner.temp }}/browser/node_modules/playwright-core
+          CHROME: chrome
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"

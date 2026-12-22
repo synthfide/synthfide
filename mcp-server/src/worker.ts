@@ -4,7 +4,7 @@
 import { aiCatalog, CALL_PRIVACY, openapi, serverCard } from "./discovery.js";
 import { claimOutcome, RateLimitedError } from "./tools.js";
 import { did, parseJson } from "./identity.js";
-import { activeLink, expireSites, legacyLinkRequest, observeSite, records, uploadReceipt, statement } from "./records.js";
+import { activeLink, expireSites, history, historyRequest, legacyLinkRequest, observeSite, records, uploadReceipt, statement } from "./records.js";
 import { identityCheck, websiteResult, type Lookup } from "./identitycheck.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
@@ -314,6 +314,10 @@ async function identityRequest(req: Request, env: Env, path: string) {
   let body: unknown;
   try { body = parseJson(text); } catch { return json({error:"Invalid format / 格式有误"},400); }
   const db = env.OUTCOMES as unknown as DB;
+  if (path === "/identity/history") {
+    const asked = historyRequest.safeParse(body);
+    return asked.success ? json(await history(db,asked.data.id)) : json({error:"Check the number. / 请核对编号。"},400);
+  }
   if (path === "/identity/links") {
     const result = await activeLink(db,body);
     if (result) return json(result);
@@ -390,7 +394,7 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
     }
   }
   try {
-    if (path === "/identity" || path === "/identity/links" || path === "/receipt") return await identityRequest(req,env,path);
+    if (path === "/identity" || path === "/identity/links" || path === "/identity/history" || path === "/receipt") return await identityRequest(req,env,path);
     if (path === "/stats" || path.startsWith("/stats/")) return await stats(req, env, path, url);
     const reviewed = reviews ? await reviewRoutes(req, env, path, url) : null;
     if (reviewed) return reviewed;
