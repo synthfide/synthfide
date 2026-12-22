@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["mcp-server/keys/**", "mcp-server/owner/**", "mcp-server/src/custody*.ts", "mcp-server/src/identity.ts", ".github/workflows/keys-worker.yml"]
+    paths: ["mcp-server/keys/**", "mcp-server/owner/**", "assets/logo.webp", "assets/favicon.svg", "mcp-server/src/custody*.ts", "mcp-server/src/identity.ts", ".github/workflows/keys-worker.yml"]
 
 permissions:
   contents: read
