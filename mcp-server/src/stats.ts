@@ -2,7 +2,7 @@
 // wrangler.toml, the numeric id, so a renamed or re-registered login changes nothing) can sign in and see it. The owner
 // can make one read-only token for an agent. It reads the dashboard and record pages as JSON.
 // The owner can replace or revoke it at any time. Only its SHA-256 is stored.
-import { readRecords, TOOL_NAMES, type RecordPage } from "./records.js";
+import { readRecords, TOOL_NAMES, type RecordPage } from "./usage-records.js";
 import { gh, sign, unsign, type DB, type Deps } from "./claim.js";
 import { clearLogin, cookieOf, deps, githubLogin, onSignIn, rand, type ClaimEnv } from "./claimhttp.js";
 import { board, channels, DAYS, decisions, experience, recentReports, TARGETS, type Board, type Channels, type Decisions, type Week, type Experience, type RecentReport, type Row } from "./usage.js";

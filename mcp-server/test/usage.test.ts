@@ -357,7 +357,7 @@ describe("usage store", () => {
   });
 
   it("uses the same filters for calls, matches, submissions and feedback", async () => {
-    const { readRecords } = await import("../src/records.js");
+    const { readRecords } = await import("../src/usage-records.js");
     const db = sqlite(), now = D("2031-03-11"), at = D("2031-03-10");
     const add = (tool: string, outcome: string) =>
       record(db, "agent:claude", tool, outcome, null, at, { via: "badge", m: "prompt" });
@@ -457,7 +457,7 @@ describe("usage store", () => {
 describe("record selection and retention", () => {
   const at = Date.parse("2031-03-11T12:00:00.000Z");
   const open = async (db: ReturnType<typeof sqlite>, query: string, now = at) => {
-    const { readRecords } = await import("../src/records.js");
+    const { readRecords } = await import("../src/usage-records.js");
     return readRecords(db, new URLSearchParams(query), now, SECRET);
   };
   const next = (query: string, token: string) =>
