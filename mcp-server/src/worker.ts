@@ -340,8 +340,8 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
   }
   if (request.method === "OPTIONS") return response;
   // Public number lookups, and agent requests that never reached a lookup, stay out of usage records.
-  // Numbers are sent by POST, so a refused POST to /agent is left out too.
-  if (result === NOT_RECORDED || (path === "/agent" && request.method === "POST")) return response;
+  // A POST to /agent may carry a number, so it is left out until its content is known to be a website or card lookup.
+  if (result === NOT_RECORDED || (path === "/agent" && request.method === "POST" && result === undefined)) return response;
   if (!tool && !(path === "/mcp" && response.status === 429)) return response;
 
   // Commit one observation only after the final response is known.
@@ -356,7 +356,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       const data = await response.clone().json().catch(() => null);
       outcome = data && typeof data === "object"
         ? claimOutcome(data as Record<string, unknown>) : "error";
-    } else outcome = result ?? "ok";
+    } else outcome = result && result !== "pending" ? result : "ok";
 
     const used = use(env, ctx, classify(request.headers.get("user-agent"), false),
       originOf(request), channelOf(url));
@@ -521,10 +521,12 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
         if (!did.safeParse(agent).success) return invalid();
         return json(await lookupNumber(env)({agent,...q},lang));
       }
+      httpUse("http_agent", "pending"); // a website or card lookup: recorded, whatever happens next
       const t0 = Date.now(), found = await findAgent(scores(env), agent);
+      if (found?.p?.identity?.website_statement?.id) httpUse("http_agent", NOT_RECORDED); // a linked public number is looked up next
       if (!found) return json({ error: "give a website, a synthfide: lookup code, or an https Agent Card URL on port 443 without a query" }, 400);
       const linked = await websiteResult(found,{agent,...q},lang,AGENT_DISCLAIMER[lang],lookupNumber(env));
-      if (linked) { httpUse("http_agent", NOT_RECORDED); return json(linked); }
+      if (linked) return json(linked);
       const r = agentResult(found, {agent,...q}, lang, AGENT_DISCLAIMER[lang]);
       const out = (await withTicket({ content: [], structuredContent: r.data as Record<string, unknown> }, r.subject, ticketer(env), lang)).structuredContent;
       count({ tool: "http_agent", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: found.p ? "ok" : "not_found", ms: Date.now() - t0 });

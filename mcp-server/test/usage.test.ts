@@ -148,6 +148,33 @@ describe("remote endpoint counts", () => {
     ]);
   });
 
+  it("records website lookups sent by POST and leaves out every lookup of a linked public number", async () => {
+    const agents = await import("../src/agentcheck.js");
+    const plain = { id: "demo.example", url: "https://demo.example/.well-known/agent.json", checked_at: new Date().toISOString(),
+      identity: { domain_claim: "verified" }, reliability: { reachable: true } };
+    const linked = { ...plain, id: "linked.example", url: "https://linked.example/.well-known/agent.json",
+      identity: { domain_claim: "verified", website_statement: { id: "did:key:z6Mkexample", fingerprint: "a".repeat(64) } } };
+    const spy = vi.spyOn(agents, "findAgent").mockImplementation(async (_c: unknown, q: string) =>
+      ({ id: q, p: q === "linked.example" ? linked : plain, gone: false }) as never);
+    const post = (agent: string) => new Request("https://w.example/agent", { method: "POST",
+      headers: { "content-type": "application/json", "user-agent": "curl/8", "cf-connecting-ip": "198.51.100.7" }, body: JSON.stringify({ agent }) });
+    try {
+      const { db } = await run([
+        post("demo.example"),
+        post("linked.example"),
+        new Request("https://w.example/agent?agent=linked.example", { headers: { "user-agent": "curl/8" } }),
+        mcp({ ...CALL, params: { name: "check_agent", arguments: { agent: "linked.example" } } }),
+        mcp({ ...CALL, params: { name: "check_agent", arguments: { agent: "demo.example" } } }),
+      ]);
+      expect(rows(db, "SELECT tool,subject FROM usage_events ORDER BY tool")).toEqual([
+        { tool: "check_agent", subject: "demo.example" },
+        { tool: "http_agent", subject: "demo.example" },
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
   it("4: records one system failure for each throwing lookup", async () => {
     const tools = await import("../src/tools.js");
     const agents = await import("../src/agentcheck.js");

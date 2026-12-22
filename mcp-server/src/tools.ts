@@ -415,6 +415,8 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
   // Each invocation owns its resolved name, including concurrent calls in the same request.
   // Public number lookups bypass the usage counters.
   type Resolved = (subject: string | undefined) => void;
+  // Passed to resolved() before any public number lookup starts, so no outcome of that lookup is counted.
+  const NO_RECORD = "\u0000no-record";
   const observed = async <R extends Result>(name: string, fn: (resolved: Resolved) => Promise<R>, why?: string,
     skip?: (answer: R | undefined) => boolean): Promise<R> => {
     const t0 = Date.now();
@@ -425,7 +427,7 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
       return answer;
     } finally {
       try {
-        if (!skip?.(answer)) {
+        if (subject !== NO_RECORD && !skip?.(answer)) {
           const result = answer ? outcomeOf(answer) : "error";
           const outcome = name === "check_agent" && answer?.structuredContent?.agent === null ? "not_found" : result;
           opts.signals?.({ tool: name, ...(why ? { intent: why } : {}), outcome, ms: Date.now() - t0 },
@@ -543,7 +545,7 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
       return say((l === "zh" ? "暂时无法读取智能体档案：" : "Could not read the agent profile right now: ") + (e as Error).message + (hint ? "\n" + FEEDBACK_HINT[l] : ""), true);
     }
     if (!found) return say(l === "zh" ? "请提供域名、synthfide: 查询码，或不带查询参数的 https 卡片地址（端口 443）。" : "Give a domain, a synthfide: lookup code, or an https Agent Card URL on port 443 without a query.", true);
-    resolved(publicAgent(found.p));
+    resolved(found.p?.identity?.website_statement?.id ? NO_RECORD : publicAgent(found.p));
     try {
       const linked = await websiteResult(found,{agent,action,expected_payee,network,confirmation},l,AGENT_DISCLAIMER[l],opts.identityLookup ?? remoteLookup);
       if (linked) return json(linked);
