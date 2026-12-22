@@ -23,8 +23,10 @@ import sources as SRC
 import outcomes as O
 import before_install as BI
 import tool_list as TL
+import trials
 import install as INS
 import lookup
+import find_tool
 import daily
 import project_guides
 import report as RP
@@ -34,6 +36,7 @@ import improved as IM
 SITE = "https://synthfide.com"
 SELF_NAME = INS.SELF_REGISTRY_NAME  # our own server: its install card skips "add Synthfide too"
 HERE = os.path.dirname(os.path.abspath(__file__))
+MISSING = trials.WORDING["missing"]
 REPO_ISSUES = "https://github.com/synthfide/synthfide/issues/new"
 
 
@@ -184,13 +187,29 @@ def status_line(r):
     if r.get("score") is None:
         return T("Score coming once enough checks are complete", "检查完成足够多后公布分数")
     if not miss and not r.get("pending"):
-        return f'<b class="allok">✓ {T(f"All {r["passed"]} checks passed", f"全部 {r["passed"]} 项检查通过")}</b>'
+        passed = T(f'All {r["passed"]} checks passed', f'全部 {r["passed"]} 项检查通过')
+        return f'<b class="allok">✓ {passed}</b>' + T(escape(call_clause(r, "en")), escape(call_clause(r, "zh")))
     en = f'<b>{r["passed"]}</b> passed · {miss} not met yet' + (f" · {na} not applicable" if na else "")
     zh = f'<b>{r["passed"]}</b> 项通过 · {miss} 项尚未满足' + (f" · {na} 项不适用" if na else "")
     if r.get("pending"):
         en += f' · {r["pending"]} points still being checked'
         zh += f' · 另有 {r["pending"]} 分待检查'
-    return T(en, zh)
+    return T(en + escape(call_clause(r, "en")), zh + escape(call_clause(r, "zh")))
+
+
+def trial_unconfirmed(r):
+    return r.get("trial_status") == "unconfirmed" or ("trial" not in r and r.get("name") in trials.ALLOWED)
+
+
+def call_clause(r, lang):
+    if (r.get("score") or 0) < 90 or trial_unconfirmed(r):
+        return ""
+    return trials.clause(r.get("trial"), lang)
+
+
+def missing_label(cid, status):
+    if status == "miss" or status.startswith("partial:"):
+        return MISSING.get(cid)
 
 
 def one_line(r, lang):
@@ -200,12 +219,17 @@ def one_line(r, lang):
         return (f"{name}: MCP Transparency Score pending; not enough checks are complete yet." if lang == "en"
                 else f"{name}：MCP 透明度分待公布，完成的检查还不够。")
     en_t, zh_t = CARD.TIER_NAME.get(r.get("tier") or "pending")
+    calls = call_clause(r, lang)
+    gaps = [label[lang == "zh"] for key, status in (r.get("status") or {}).items()
+            if (label := missing_label(key, status))][:3]
     if lang == "en":
-        s = f"{name}: MCP Transparency Score {r['score']}/100, {en_t} tier, {r['passed']} of {r['total']} public checks passed."
+        s = f"{name}: MCP Transparency Score {r['score']}/100, {en_t} tier, {r['passed']} of {r['total']} public checks passed{calls}."
+        s += "".join(f" {gap}." for gap in gaps)
         if r.get("early_claim") and r.get("early_no"):
             s += f" Early Claim #{int(r['early_no'])}."
         return s + " It measures public project information, not security."
-    s = f"{name}：MCP 透明度分 {r['score']}/100，{zh_t}等级，通过 {r['passed']}/{r['total']} 项公开检查。"
+    s = f"{name}：MCP 透明度分 {r['score']}/100，{zh_t}等级，通过 {r['passed']}/{r['total']} 项公开检查{calls}。"
+    s += "".join(f"{gap}。" for gap in gaps)
     if r.get("early_claim") and r.get("early_no"):
         s += f"早期认领 #{int(r['early_no'])}。"
     return s + "衡量的是公开信息是否完整，不是安全审计。"
@@ -214,7 +238,7 @@ def one_line(r, lang):
 def agent_data(r, url):
     """Machine-readable summary embedded in the page (JSON-LD) for agents that read the page itself."""
     lab = {c[0]: c for c in S.CHECKS}
-    checks = [{"id": k, "check": lab[k][3] if k in lab else k, "status": v, "points": lab[k][2] if k in lab else None,
+    checks = [{"id": k, "check": (missing_label(k, v) or lab[k][3:5])[0] if k in lab else k, "status": v, "points": lab[k][2] if k in lab else None,
                "evidence": (r.get("evidence") or {}).get(k)} for k, v in (r.get("status") or {}).items()]
     d = {"@context": "https://schema.org", "@type": "Rating", "name": "Synthfide MCP Transparency Score",
          "url": url, "ratingValue": r.get("score"), "bestRating": 100, "worstRating": 0,
@@ -292,6 +316,8 @@ def server_page(r, root):
     owner = gh_owner(r)
     logo = (f'<img src="https://github.com/{escape(owner)}.png?size=128" alt="" width="64" height="64" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">'
             if owner else "")
+    exercise = trials.card_html(r.get("trial"), T, f'<a href="{root}mcp/try/">{T("Try it", "试一试")}</a>',
+                               unconfirmed=trial_unconfirmed(r)) if name in trials.ALLOWED else ""
     body = f'''
 <section class="srv" data-root="{root}" data-name="{escape(name)}" data-api="{root}mcp/api/{escape(name)}.json">
   <div class="crumbs"><a href="{root}mcp/">{T("MCP Transparency Score", "MCP 透明度分")}</a><span>/</span><code>{escape(name)}</code></div>
@@ -307,7 +333,7 @@ def server_page(r, root):
       {changes_html(r.get("changes"))}
       {group_summary(r)}
     </div>
-    <div class="checkcol" id="checks"></div><div class="lower">{improvements_html(r)}{review_card(name)}{BI.card_html(r.get("before_install"), T, escape)}{O.card_html(r.get("usage_30d"), T, escape)}{history_html(r)}</div>
+    <div class="checkcol" id="checks"></div><div class="lower">{improvements_html(r)}{review_card(name)}{BI.card_html(r.get("before_install"), T, escape)}{exercise}{O.card_html(r.get("usage_30d"), T, escape)}{history_html(r)}</div>
   </div>
   <div class="srvr">
     <div class="hscore"><div class="scorebox">{medal_tile(r, root)}<div class="sbody">
@@ -378,6 +404,10 @@ def _event(e):
     if t == "check_changed":
         en, zh = lab.get(e.get("check"), (e.get("check"), e.get("check")))
         st = str(e.get("to") or "").split(":")[0]
+        if gap := missing_label(e.get("check"), str(e.get("to"))):
+            en, zh = gap
+            if st == "miss":
+                return T(en, zh)
         word = {"pass": ("met", "已满足"), "miss": ("not met", "未满足"), "partial": ("partly met", "部分满足"),
                 "na": ("not applicable", "不适用")}.get(st)
         if not word:  # a check that did not complete is not history
@@ -454,7 +484,7 @@ def mcp_js():
 
 
 def js_labels():
-    return "window.SF_RULES=" + json.dumps({"checks": [[c[0], c[1], c[2], c[3], c[4]] for c in S.CHECKS],
+    return "window.SF_RULES=" + json.dumps({"checks": [[*c[:5], *MISSING[c[0]]] for c in S.CHECKS],
                                              "groups": [list(g) for g in S.GROUPS], "site": SITE,
                                              "issues": REPO_ISSUES}, ensure_ascii=False) + ";\n"
 
@@ -493,7 +523,15 @@ PRIVACY_SECTIONS = (
          "查服务器、查智能体都不需要账号，也不用注册。查询只读取公开信息。"),
         ("The remote service keeps individual call records for 30 days. These records contain no query text or network address.",
          "远程服务将每次调用的明细保留 30 天。明细不保存查询原文和网络地址。"),
+        ("Our number lookup tools put the number in the request body, keeping it out of the web address. The lookup reads the records without adding a search history. Cloudflare processes the request.",
+         "编号查询工具把编号放在请求正文里，网址中不包含编号。查询只读取记录，不写入查询历史。Cloudflare 会处理请求。"),
         ("We do not sell data, show ads or use third-party trackers.", "我们不出售数据，不放广告，也不用第三方追踪工具。"),
+    )),
+    (("Signed cooperation records", "双方签名的合作记录"), (
+        ("To look up a number, send only the other agent’s number and the details you want to check. Our lookup tools leave your number out. Anonymous reports need separate permission and a valid ticket. They carry no public number, signed receipt, campaign or sharing code.",
+         "按编号查询时只发对方编号和要核对的信息。查询工具不附带你的编号。匿名回报需另行同意且有有效票据，不带公开编号、签名收据、活动编号或分享标识。"),
+        ("Your signing key and stop file stay on your device. Save the stop file separately. Publishing a receipt shows both numbers together, the type of work, dates, results and signatures. Anyone can read earlier versions and statements after a number is disabled. Private receipts stay on your devices.",
+         "签名钥匙和停用凭据留在本机。请另存停用凭据。公开收据会让所有人看到哪两个编号合作过、合作类型、日期、结果和签名。停用后仍可查历史版本和声明。私密收据留在双方设备上。"),
     )),
     (("When you check a server or an agent", "查服务器或智能体时"), (
         ("For each recorded call, we keep the time to the second, the kind of app, the tool, the result and the setup channel when available. When a lookup identifies a public record, we also keep the server's name in the official MCP Registry or the domain of the agent's public card. A comparison can name several public servers. If no public record is identified, the name stays empty.",
@@ -623,14 +661,14 @@ def team_prompt(en):
                 "3. If one of these files holds keys, tokens or login headers, or already has changes I have not committed, do not commit; show me what you would add instead.\n"
                 "4. Check that the synthfide connection works (for example, call check_mcp on any server).\n"
                 "5. Show me the change, with only the lines you added, and wait for my yes before committing.\n"
-                "Do not call report_outcome unless I agree to send reports.\n\n" + files)
+                "Do not call report_outcome unless I agree to send reports.\nReport only with separate user consent and a valid ticket from this check. Without one, skip reporting. Never request a replacement or substitute another report.\n\n" + files)
     return ("请帮这个项目接好 Synthfide，让团队每个人在装 MCP 服务器之前都先用它查一下。\n\n"
             "1. 先确认你是哪个工具（Claude Code、Cursor 或 Codex），只加下面属于这个工具的文件。其他工具：追加 AGENTS.md 那部分，再把远程地址加到你自己的远程服务器设置里。\n"
             "2. 配置文件已经存在时，只加入 synthfide 这一项，其他内容保持不变。如果里面已经有一个不一样的 synthfide 项，不要改，告诉我差别。\n"
             "3. 如果这些文件里有密钥、令牌或登录用的请求头，或者有我还没提交的改动，就不要提交，把你要加的内容给我看。\n"
             "4. 确认 synthfide 连得上（比如随便查一个服务器，调用 check_mcp）。\n"
             "5. 把改动给我看，只包含你新加的内容，等我同意再提交。\n"
-            "我同意回报之前，不要调用 report_outcome。\n\n" + files)
+            "我同意回报之前，不要调用 report_outcome。\n只有用户另行同意且有本次查询的有效回报票据才回报。没有票据不补领、不替代。\n\n" + files)
 
 
 def integration_templates():
@@ -657,6 +695,11 @@ def use_page(root):
 <h1>{T("Let your AI check", "让AI去查")}</h1>
 <p class="lead2">{T("Send this message to your AI assistant before using a tool or connecting to an agent.", "使用工具、连接智能体前，把这段话发给你的 AI 助手。")}</p>
 {daily.daily_card(T)}
+<div class="prompt"><div class="bar"><b>{T("Find a tool for a task", "按需求找工具")}</b>
+<button class="copy" type="button" data-copy-lang="find-task">{T("Copy", "复制")}</button></div>
+<pre class="rpre" id="find-task-en" lang="en">Use Synthfide find_tool with need="read the text of a web page", connect="remote", no_sign_in=true and read_only=true. Show the evidence and what still needs checking.</pre>
+<pre class="rpre" id="find-task-zh-CN" lang="zh-CN">请用 Synthfide 的 find_tool，填 need="读取网页正文"，connect="remote"，no_sign_in=true，read_only=true，lang="zh"。告诉我依据和还要确认的地方。</pre>
+<p>{T("Synthfide does not save your request text.", "Synthfide 不保存需求文字。")}</p></div>
 <ol class="steps">
 <li>{T("Tap Copy.", "点“复制”。")}</li>
 <li>{T("Paste it into a chat with your AI assistant and send it.", "粘贴到 AI 助手的对话框，发出去。")}</li>
@@ -884,6 +927,7 @@ def index_page(results, root, total_registry, early=None, total_found=0, synced=
   <noscript><p class="muted qhint">Search runs in the browser and needs JavaScript. Without it, open a server directly at <code>/mcp/s/&lt;registry-name&gt;/</code>, or read the full list in <a href="api/index.json">api/index.json</a>.<br>搜索在浏览器里运行，需要开启 JavaScript。不开启也可以直接打开 <code>/mcp/s/&lt;Registry 名称&gt;/</code>，或查看完整列表 <a href="api/index.json">api/index.json</a>。</p></noscript>
   <p class="muted qhint">{T("Your own tool? Open its page and tap “Claim with GitHub”.", "是你的工具？打开它的页面，点“用 GitHub 认领”。")}</p>
   {f'<div class="examples">{ex}</div>' if ex else ''}
+  <p><a href="{root}mcp/try/">{T("Try it · See how tools answered public questions", "试一试 · 看工具如何回答公开问题")} →</a></p>
 </section>
 <section id="claim"><div class="eyebrow" aria-hidden="true">01</div><h2>{T("Claim your server", "认领你的服务器")}</h2>
 <p class="lead">{T("Open your server's page and tap “Claim with GitHub”. It is checked on the spot and shows right away. No GitHub? Your website's domain works too, and the page walks you through it.", "打开你的服务器页面，点“用 GitHub 认领”，当场核验、马上生效。没有 GitHub？用你的网站域名也能认领，页面上会一步步告诉你。")}</p>
@@ -909,7 +953,7 @@ def index_page(results, root, total_registry, early=None, total_found=0, synced=
 <li>{T(f"{total_registry:,} servers in the official MCP Registry", f"官方 MCP Registry 共 {total_registry:,} 个服务器") + (T(f" + {total_found:,} repositories discovered in other directories", f" + 其他目录发现的 {total_found:,} 个仓库") if total_found else "")}</li>
 {discovery_note(synced or {}) if total_found else ""}
 <li>{T("Maintenance: an update within 6 months earns 10 points, 12 months 7, 24 months 4, older 2.", "维护：6 个月内有更新得 10 分，12 个月内 7 分，24 个月内 4 分，更早 2 分。")}</li>
-<li>{T("The scan reads public metadata only. It never installs packages or calls remote MCP endpoints.", "扫描只读取公开元数据，不安装任何包，也不调用远程 MCP 端点。")}</li>
+<li>{T("The score uses public project information. Try it checks public documents separately.", "评分只使用公开项目信息。试一试单独查阅公开文档。")}</li>
 <li>{T("Claiming a page and paying for any Synthfide service do not affect the Transparency Score, regular ranking or search order.", "认领页面、购买任何 Synthfide 服务都不影响透明度评分、常规排名或搜索排序。")}</li>
 </ul>
 </section>
@@ -955,7 +999,7 @@ CARD_DESIGN = "3d-a1"
 
 
 def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None, history_dir=None, outcomes_dir=None,
-         sources_dir=None, osv_path=None, tools_path=None, now=None):
+         sources_dir=None, osv_path=None, tools_path=None, now=None, psl_path=None):
     ledger = json.load(open(ledger_path)) if ledger_path and os.path.exists(ledger_path) else {}
     reg = json.load(open(reg_path))
     sig = json.load(open(sig_path)) if os.path.exists(sig_path) else {}
@@ -991,7 +1035,9 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
             r["early_no"] = c.get("early_no")
         results.append(r)
     m = os.path.join(out, "mcp")
-    hist = H.context(history_dir) if history_dir else {}
+    trial_days = {}
+    hist = H.context(history_dir, trial_days=trial_days) if history_dir else {}
+    exercises = trials.reports(trial_days)
     events = H.events_by_server(history_dir) if history_dir else {}
     improvements = IM.records(history_dir) if history_dir else {}
     # most improved over the last full week: listed on its own page and marked on each listed server's page
@@ -1027,6 +1073,12 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         r["history"] = [{k: v for k, v in e.items() if k != "server"} for e in events.get(r["name"], [])]
         r["improvements"] = improvements.get(r["name"], [])
         r["usage_30d"] = usage.get("server:" + r["name"])
+        r["trial"] = exercises.get(r["name"])
+        if r["trial"] is None and r["name"] in trials.ALLOWED:
+            if r["name"] in exercises:
+                r["trial_status"] = "unconfirmed"
+            note = trials.WORDING[r.get("trial_status", "waiting")]
+            r["trial_note"] = dict(zip(("en", "zh"), note))
         if cards_dir and r["name"] in with_card:  # score card images (rendered afterwards by render_cards.mjs)
             datas = {l: CARD.card_data(r, l, ctx) for l in ("en", "zh")}
             v = card_version(datas)
@@ -1038,6 +1090,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
                 scenes[scene] = {"score": datas[l]["score"], "tier": datas[l]["tier"], "groups": datas[l]["groups"]}
                 jobs.append([datas[l], scene, os.path.join(cards_dir, "cache", r["name"], f"{l}-{v}.jpg"),
                              os.path.join(m, "card", l, r["name"] + ".jpg")])
+    find_tool.write(m, reg, results, tools, psl_path)
     for r in results:
         n = r["name"]
         depth = 3 + n.count("/")  # mcp/s/<name...>/index.html
@@ -1062,6 +1115,9 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     write(os.path.join(m, "index.html"), index_page(results, "../", len(reg) - n_found, early, n_found, synced, agent))
     write(os.path.join(m, "early", "index.html"), early_page(early, "../../"))
     write(os.path.join(m, "use", "index.html"), use_page("../../"))
+    body = trials.overview(exercises, {r["name"] for r in results}, T)
+    write(os.path.join(m, "try", "index.html"), page("Try it · 试一试 · Synthfide",
+          "Public exercises by Synthfide · Synthfide 的公开练习", body, "../../", SITE + "/mcp/try/"))
     write(os.path.join(m, "improved", "index.html"), improved_page(weekly, "../../"))
     write(os.path.join(m, "api", "improved.json"), json.dumps(weekly, ensure_ascii=False, separators=(",", ":")))
     # synthfide.com/mcp/report/: the official Registry's numbers, from these same records
@@ -1084,4 +1140,5 @@ if __name__ == "__main__":
          a[a.index("--sources") + 1] if "--sources" in a else None,
          a[a.index("--osv") + 1] if "--osv" in a else None,
          a[a.index("--tools") + 1] if "--tools" in a else None,
+         psl_path=a[a.index("--psl") + 1] if "--psl" in a else None,
          now=S.scoring_time(a[a.index("--score-at") + 1]) if "--score-at" in a else None)

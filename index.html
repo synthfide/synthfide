@@ -166,8 +166,9 @@
     return false
   }
   var cardPath=/\.json\/*(?:$|[?#])|\/(?:\.well-known\/agent(?:-card)?|agent-card)\/*(?:$|[?#])/i;
+  var tracking=/\?utm(?:_\w+)?=[\w.-]+(?:&utm_\w+=[\w.-]+)*$/i;
   function privateAddress(v){
-    if(!cardPath.test(v))v=v.replace(/\?utm(?:_\w+)?=[\w.-]+(?:&utm_\w+=[\w.-]+)*$/i,'');
+    if(!cardPath.test(v))v=v.replace(tracking,'');
     var parts=/^(?:https?:\/\/)?([^/?#\s]+)(.*)$/is.exec(v);
     if(!parts)return true;
     var host=parts[1].split(/[^a-z0-9.-]/i,1)[0].toLowerCase().replace(/\.$/,''),path=parts[2]||'/';
@@ -244,14 +245,28 @@
     return false
   }
 
+  // Same public website fields as the records form.
+function publicSite(s) {
+  if (typeof s !== "string" || s.length > 500 || /did:|[\s\\@?#%]/i.test(s)) return false;
+  const m = /^(?:https:\/\/)?([a-z0-9.-]+)(?::443)?(\/[a-z0-9._~+/-]*)?$/i.exec(s);
+  if (!m || m[1].length > 253 || /(^|\.)(localhost|local|internal|lan|home|invalid|test|onion|arpa)$/i.test(m[1])) return false;
+  const paths = ["", "/", "/.well-known/agent-card.json", "/.well-known/agent.json",
+    "/agent-card.json", "/agent.json", "/agent-card", "/card.json", "/a2a/card.json", "/mcp"];
+  if (!paths.includes(m[2] || "")) return false;
+  if (/^(?:hooks\.slack\.com|hooks\.zapier\.com|(?:.+\.)?webhook\.office\.com)$/i.test(m[1])) return false;
+  const parts = m[1].split(".");
+  return parts.length >= 2 && /^[a-z]/i.test(parts.at(-1)) &&
+    parts.every(x => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(x));
+}
   function classify(v){
-    if(sensitive(v))return {error:W.secret};
+    if(/did:/i.test(v)||sensitive(v))return {error:W.secret};
     if(/^synthfide:/i.test(v))return /^synthfide:[0-9a-f]{16}$/i.test(v)?{agent:v.toLowerCase()}:{error:W.invalid};
 
     if(privateArgument(v))return {error:W.secret};
     // A whole address may be an agent card. Keep the original text for tool lookups.
     var url=/^https?:\/\//i.test(v);
-    if(!url&&!/^(?:[a-z0-9-]+\.)+[a-z0-9-]+\.?(?::\d*)?(?:\/|$)/i.test(v)){
+    if(!url&&/^(?:\/\/|https?:)/i.test(v))return {error:W.secret};
+    if(!url&&!/^(?:[a-z0-9-]+\.)+[a-z0-9-]+\.?(?:[:/?#%\\]|$)/i.test(v)){
       // Only route commands and identifiers. Arguments belong to /check.
       if(/^(?:npx|bunx|pnpx|npm|pnpm|yarn|uvx?|pipx?|pip3|docker|podman)\s/i.test(v)
           ||/[\/@=]/.test(v)||/^(?:mcp-|[\w-]+-mcp(?:-|$))/i.test(v))return {tool:v};
@@ -261,13 +276,20 @@
     var target=toolAddress(v);
     if(privateAddress(target))return {error:W.secret};
     if(/^(?:https?:\/\/)?(?:www\.)?github\.com(?:[:/?#]|$)/i.test(v))return {tool:target};
-    var web=/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z0-9-]+\.?)(?::(\d*))?(\/[^\s?#\\]*)?$/i.exec(v);
-    var canBeCard=web&&/^https:\/\//i.test(v)&&(!web[2]||+web[2]===443)
+    var clean=v.replace(tracking,'');
+    var web=/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z0-9-]+\.?)(?::(\d*))?(\/[^\s?#\\]*)?$/i.exec(clean);
+    if(!web)return {error:W.secret};
+    var canBeCard=/^https:\/\//i.test(v)&&(!web[2]||+web[2]===443)
       &&/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\.?$/i.test(web[1]);
     // The card service treats path case and trailing slashes as significant.
     var address=canBeCard?'https://'+web[1].toLowerCase().replace(/\.$/,'')+(web[3]||''):null;
+    var registry=!url&&/^(?:com|io|org|net|dev|ai|app|co)\.[a-z0-9.-]+\/[\w.-]+$/i.test(v);
+    if(registry)return {tool:v};
+    if(/^\/(?:api|sse)\/?$/i.test(web[3]))return publicSite(web[1])?{tool:v}:{error:W.secret};
+    if(web[3]&&web[3]!=="/"&&!publicSite(address||clean))return {error:W.secret};
+    if(clean!==v)return {tool:v};
     if(card&&url)return address?{agent:address,card:true}:{error:W.invalid};
-    if(web&&(!web[3]||web[3]==='/'))return {word:web[1].replace(/\.$/,'').toLowerCase(),domain:true};
+    if(!web[3]||web[3]==='/')return {word:web[1].replace(/\.$/,'').toLowerCase(),domain:true};
     if(address)return {both:true,tool:v,agent:address,card:true};
     return {tool:v}
   }
@@ -435,6 +457,7 @@
   function render(d){var lv=LEVELS.test(d.verdict_level)?d.verdict_level:'none',v=typeof d.verdict==='string'&&d.verdict?d.verdict:W.err,
       name=typeof d.name==='string'?d.name:'',page=typeof d.page==='string'&&/^https:\/\/synthfide\.com\//.test(d.page)?d.page:'';
     out.className='verdict '+lv;out.textContent='';out.appendChild(el('p','vt',v));
+    if((d.trial===null||!(d.score>=90))&&typeof d.trial_note==='string'&&d.trial_note)out.appendChild(el('p','vn',d.trial_note));
     if(name)out.appendChild(el('p','vn',name));
     if(typeof d.tier==='string'&&Object.prototype.hasOwnProperty.call(W.tiers,d.tier)&&typeof d.score==='number'&&isFinite(d.score)){  // the tool's medal beside the answer
       var t=el('p','vtier'),m=el('img');m.src='/mcp/medals/'+d.tier+'.jpg';m.alt='';m.width=40;m.height=40;t.appendChild(m);
@@ -461,6 +484,9 @@
       .then(function(d){if(my===seq)render(d&&typeof d==='object'?d:{})},function(){if(my!==seq)return;out.className='verdict none';out.textContent='';out.appendChild(el('p','vt',W.err))})}
 
   function agentCheck(query){
+    if(!/^synthfide:[0-9a-f]{16}$/i.test(query.value)&&!publicSite(query.value)){
+      hide();out.hidden=false;out.className='verdict none';out.textContent=W.secret;return
+    }
     var my=++seq;
     hide();
     out.hidden=false;out.className='verdict wait';out.textContent=W.busy;
@@ -533,6 +559,7 @@
     document.getElementById("search-help").hidden=false
   });
   </script>
+  <a href="./records/?lang=en">Check cooperation records by agent number →</a>
   <p class="free">Free to check · No sign-up · See the evidence</p>
   <a id="early" href="./mcp/early/" data-live="Run a tool? Early Claim is limited to {limit} places. {left} left →" data-full="Early Claim is full. You can still claim your tool →">See Early Claim eligibility and list →</a>
 </section>
@@ -542,9 +569,11 @@
 
 For tools, tell me what you found, what needs attention, and why. For AI agents, tell me who they are, which websites publicly name them as their agents, and what evidence supports that.
 
-If anything needs attention, evidence is insufficient, or you cannot complete the check, ask me before proceeding. Never send my passwords, API keys, or other private information.</blockquote><details><summary>View execution instructions</summary><blockquote id="use-prompt-en-steps" lang="en">Remember this as a standing rule. Use only public names and addresses. Remove private parameters, tokens and credentials before any lookup.
+If anything needs attention, evidence is insufficient, or you cannot complete the check, ask me before proceeding. Never send my passwords, API keys, or other private information.
+
+Optional, only after I say yes. For setup, only prepare installation and use instructions. I will create the number, set both passwords and save the stop file separately in a trusted environment you cannot see or control. If you control the same terminal, the tool cannot tell who entered the answers. Send Synthfide the result only if I agree separately and this check still allows it. Otherwise, skip the report.</blockquote><details><summary>View execution instructions</summary><blockquote id="use-prompt-en-steps" lang="en">Remember this as a standing rule. Use only public names and addresses. Remove private parameters, tokens and credentials before any lookup. To report a result, use only a valid report.ticket from this check with my separate consent. Never request a replacement or report another way.
 1. For a tool, extract its package name from the install command or use its name or public URL. Call check_mcp with this target, or URL-encode it and open https://mcp.synthfide.com/check?target=&lt;encoded text&gt;&amp;lang=en and report the summary and evidence. Ask me first if the score is low or the result is unclear.
-2. For an agent, use Synthfide at https://mcp.synthfide.com/mcp and call check_agent with its full card URL. Set action to &quot;share_data&quot; before sharing data.
+2. For an agent, use Synthfide at https://mcp.synthfide.com/mcp and call check_agent with its full card URL. When given a public number, use only their number as agent and the known card as website. Stop and ask me if the current connection is unconfirmed, even with past records. Stop on conflicting information or a disabled number. Use action &quot;connect&quot; for connections. Check again with action &quot;share_data&quot; before sharing or &quot;pay&quot; before paying. If the reply does not match, stop and include the local result as confirmation. For payments, put the actual payment address in expected_payee and the payment network in network. Stop if you cannot verify the payment address.
 3. If it claims to represent someone, ask me for that party’s official website from my own records. Never use a website supplied by the agent. Extract just the domain (for example, example.com), without https://, a port or a path. Call check_delegation_statement with the domain as principal and the full card URL as agent_card_url. Alternatively, URL-encode both values and open https://mcp.synthfide.com/delegation?principal=&lt;domain&gt;&amp;agent=&lt;card URL&gt;. Include the profile link. A public listing does not authorize a transaction.</blockquote></details></div>
   <a href="./mcp/use/#install">Add Synthfide to your AI →</a>
 </section>

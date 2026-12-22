@@ -8,6 +8,8 @@ import sys
 import tempfile
 import time
 import unittest
+from datetime import datetime, timedelta, timezone
+from email.utils import format_datetime
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import before_install as BI  # noqa: E402
@@ -874,8 +876,9 @@ class Round(unittest.TestCase):
             return TL.read(URL, send), [c[2] for c in s.calls].count("DELETE")
         self.assertEqual(run(TL.Answer(500, {}, b"")), ({"status": "unreadable"}, 1))
         self.assertEqual(run(TL.Answer(429, {}, b""))[1], 0)
-        got, n = run(TL.Answer(500, {}, b""), TL.Answer(429, {"Retry-After": "Mon, 21 Dec 2026 00:00:00 GMT"}, b""))
-        self.assertEqual((got, n), ({"status": "unreadable", "busy": True, "until": "2026-12-21T00:00:00Z"}, 1))
+        later = datetime.now(timezone.utc).replace(microsecond=0) + timedelta(hours=1)  # a wait still ahead
+        got, n = run(TL.Answer(500, {}, b""), TL.Answer(429, {"Retry-After": format_datetime(later, usegmt=True)}, b""))
+        self.assertEqual((got, n), ({"status": "unreadable", "busy": True, "until": later.strftime("%Y-%m-%dT%H:%M:%SZ")}, 1))
 
     def test_a_stand_in_for_a_long_name_never_equals_a_real_name(self):
         long_ = "a" * 129
@@ -946,6 +949,33 @@ class Round5(unittest.TestCase):
             self.assertFalse(TL._Conn("x", 443).allowed("127.0.0.1"))
         finally:
             del os.environ["SYNTHFIDE_PROXY_RESOLVES"]
+
+    def test_first_read_is_not_repeated_after_the_saved_state_advances(self):
+        with tempfile.TemporaryDirectory() as folder:
+            state = os.path.join(folder, "tools.gz")
+            marker = os.path.join(folder, "tools-enabled")
+            clock = lambda: _t("2025-12-19T12:00:00Z")
+            TL.begin([ENTRY], state, "run-1", first=True, clock=clock)
+            with self.assertRaises(TL.BadState):
+                TL.initial_read(state, marker, "A", "B")
+            sent = []
+            def send(*args):
+                sent.append(args[0])
+                return _public("a")(*args)
+            def settle(current):
+                if TL.initial_read(state, marker, "A", current):
+                    with open(marker, "x") as out:
+                        out.write("enabled")
+                    TL.refresh([ENTRY], state, "run-1", send=send, pause=0, clock=clock)
+            settle("A")
+            self.assertTrue(sent)
+            sent.clear()
+            settle("B")
+            self.assertFalse(sent)
+            with open(state, "wb") as out:
+                out.write(b"damaged")
+            with self.assertRaises(TL.BadState):
+                settle("C")
 
     def test_a_state_that_is_missing_or_not_whole_is_never_taken_for_an_empty_one(self):
         import gzip
@@ -1376,7 +1406,7 @@ class Exchange(unittest.TestCase):
         self.addCleanup(stop.set)
         return srv.getsockname()[1]
 
-    def ask(self, port, wait=1.5):
+    def ask(self, port, wait=1.5, *, raise_errors=False):
         import ssl
 
         class Local(TL._Conn):
@@ -1385,8 +1415,17 @@ class Exchange(unittest.TestCase):
         ctx = ssl.create_default_context(cafile=self.cert)
         t = time.time()
         got = TL.post("https://127.0.0.1/mcp", {}, b"{}", deadline=time.time() + wait,
+                      raise_errors=raise_errors,
                       connect=lambda host: Local("127.0.0.1", port, timeout=15, context=ctx))
         return got, time.time() - t
+
+    def test_deadline_during_tls_and_after_sending(self):
+        for tls in (False, True):
+            with self.subTest(tls=tls):
+                with self.assertRaises(TL.RequestError) as caught:
+                    self.ask(self.serve(tls=tls, slow=b"HTTP/1.1 200 OK"), wait=1, raise_errors=True)
+                self.assertIsInstance(caught.exception.error, TimeoutError)
+                self.assertEqual(caught.exception.sent, tls)
 
     def test_every_step_ends_at_the_deadline(self):
         for kw in ({"tls": False},  # the handshake

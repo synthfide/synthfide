@@ -27,7 +27,7 @@
 - 分数 = 已获得分值 ÷ 已完成且适用的检查总分值 × 100。暂未完成的检查不会算作项目的不足，只标为待检查；只有所有适用检查都已核实才显示 100 分。
 - 证据覆盖率达到 80% 后才公布分数。
 - Stars、下载量、品牌大小、认领页面、购买任何 Synthfide 服务都不加分。
-- 扫描只读取公开元数据，不安装任何包，也不调用远程 MCP 端点。
+- 评分只使用公开项目信息。另设的[试一试](https://synthfide.com/mcp/try/?lang=zh)用[固定题目](trials/tasks.json)查公开文档。建立连接后，每台服务器读取一次工具清单，每题最多调用一次只读工具，每次限 15 秒和 1,000,000 字节。只核对文字，回复中的链接不会打开。每日快照保存输入、要找的原文和结果。没有调用时，记录停在哪一步和原因。完整扫描当天会安排练习。当天的完整发布流程完成后，可以在世界标准时间午夜前再做一次练习。时间充足才开始。`history.py --trials-file` 只保存工具清单和各题时间都属于扫描当天的结果。时间不符时，只保存当天评分，跳过这次练习记录。名单外的工具不显示练习提示。名单里还没有结果的工具显示“在公开练习名单里，首次结果还没出来”。已有练习记录时，缺少结果的那道题显示“未验证”。服务器要求等待时，相关题目显示没有调用和原因。重做练习沿用原来的评分时间、分数和各项结果。手动使用 `--trials` 时只允许 UTC 当天的日期。练习不影响透明度分数、等级和透明度排名。“按需求找工具”会把练习结果作为证据之一。新版发布后，可在[每日记录](https://synthfide.com/mcp/archive/)中选择早前版本，查看当时的清单、签名和已有的时间证明。
 
 ## 等级与分数卡
 
@@ -132,4 +132,4 @@ python scan.py signals data/registry.json data/signals.json [--github-api] [--bu
 python build.py data/registry.json data/signals.json _site --only-scanned --sources data/sources
 ```
 
-只需 Python 3.10+ 标准库。数据有误？[提交 issue](https://github.com/synthfide/synthfide/issues/new?labels=mcp-score)。
+以上命令只需 Python 3.10 或更高版本自带的工具。运行测试需要 Python 3.11 或更高版本。数据有误？[提交 issue](https://github.com/synthfide/synthfide/issues/new?labels=mcp-score)。

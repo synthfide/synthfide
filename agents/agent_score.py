@@ -6,6 +6,8 @@ pending, never counted against the agent). Score = earned / completed applicable
 once completed checks cover 80% of the applicable points.
 """
 import re
+import hashlib
+import json
 import urllib.parse
 
 import agent_card as A
@@ -211,6 +213,27 @@ def citation(card, agent_id):
     return "cited" if agent_id and f"{PROFILE_PREFIX}{agent_id}/" in links else "mismatch"
 
 
+def website_statement(sig, ev):
+    """A site claim alone conveys no rights. The service separately records signed links."""
+    claim = ev["claim"]
+    if claim["status"] == U:
+        return None
+    if claim["status"] != PASS:
+        return {}
+    doc = (sig.get("claims") or {}).get(claim["url"]) or {}
+    entries = [a for a in doc.get("agents", [])[:200] if isinstance(a, dict) and a.get("url") == sig.get("url")]
+    if len(entries) != 1:
+        return {}
+    entry = entries[0]
+    number = entry.get("identity")
+    if not isinstance(number, str) or not re.fullmatch(r"did:key:z6Mk[1-9A-HJ-NP-Za-km-z]{44}", number):
+        return {}
+    card = sig.get("card") or {}
+    material = json.dumps([claim["url"], doc, card.get("provider"), R.tracked(card)],
+                          sort_keys=True, separators=(",", ":")).encode()
+    return {"id": number, "fingerprint": hashlib.sha256(material).hexdigest()}
+
+
 def identity_record(sig, ev):
     """The facts whose changes over time make up continuity (agent_history.py diffs these day to day).
     None means "could not be determined this time" and is never compared as a change."""
@@ -226,6 +249,7 @@ def identity_record(sig, ev):
         "signing_keys": None if sv == "unverifiable" else ev["signature"]["keys"],
         "payees": None if cs == U else ev["payees"],
         "domain_claim": None if cs == U else cs == PASS,
+        "website_statement": website_statement(sig, ev),
         "card_sha256": A.fingerprint(card) if card else None,
         "citation": citation(card, sig.get("id")) if card else None,
     }

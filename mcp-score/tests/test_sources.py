@@ -1,10 +1,13 @@
 """Servers listed in other directories (sources.py) and how they are scanned, scored and shown."""
-import io, json, os, sys, tarfile, tempfile, time, unittest
+import io, json, os, subprocess, sys, tarfile, tempfile, time, unittest
 from datetime import datetime, timezone
+from pathlib import Path
+from unittest.mock import patch
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import sources as X  # noqa: E402
+import directory_snapshot as DS  # noqa: E402
 import scan as SC  # noqa: E402
 import score as S  # noqa: E402
 import lookup as L  # noqa: E402
@@ -26,6 +29,263 @@ def reg_entry(name, repo, sub=None):
 def write(d, name, data):
     with open(os.path.join(d, name), "w") as f:
         json.dump(data, f)
+
+
+class Snapshot(unittest.TestCase):
+    def prepared_snapshot(self):
+        root = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        repo = "https://github.com/alice/tool"
+        write(root, "lists.json", {"lists": {k: [[repo, "new"]] for k in X.SOURCES if k != "mcp.so"}})
+        write(root, "mcpso.json", {"pages": {"https://mcp.so/servers/example": {"repo": repo}}})
+        archive = root / "snapshot.gz"
+        DS.pack(root, archive)
+        return root / "live", archive
+
+    def test_existing_backup_is_untouched_with_missing_empty_or_populated_destination(self):
+        for state in ("missing", "empty", "populated"):
+            with self.subTest(state=state):
+                dest, archive = self.prepared_snapshot()
+                backup = dest.with_name("live.previous")
+                backup.mkdir()
+                for name in DS.FILES:
+                    (backup / name).write_bytes(name.encode())
+                before = backup.stat()
+                if state != "missing":
+                    dest.mkdir()
+                if state == "populated":
+                    (dest / DS.FILES[0]).write_bytes(b"live")
+                DS.unpack(dest, archive)
+                self.assertEqual(X.external_entries([], dest), X.external_entries([], dest.parent))
+                self.assertTrue(os.path.samestat(before, backup.stat()))
+                self.assertEqual({p.name: p.read_bytes() for p in backup.iterdir()}, {n: n.encode() for n in DS.FILES})
+
+    def test_restart_checks_installed_files_before_resuming_cleanup(self):
+        for removed in (0, 1):
+            with self.subTest(removed=removed):
+                dest, archive = self.prepared_snapshot()
+                dest.mkdir()
+                for name in DS.FILES:
+                    (dest / name).write_bytes(b"original")
+                unlink = Path.unlink
+                def interrupt(path, *args, **kwargs):
+                    if path.name == DS.FILES[removed] and path.parent != dest:
+                        raise OSError("cleanup interrupted")
+                    unlink(path, *args, **kwargs)
+                with patch.object(Path, "unlink", interrupt), self.assertRaisesRegex(OSError, "cleanup interrupted"):
+                    DS.unpack(dest, archive)
+                installed = dest.stat()
+                DS.unpack(dest, archive)
+                self.assertTrue(os.path.samestat(installed, dest.stat()))
+                self.assertEqual(X.external_entries([], dest), X.external_entries([], dest.parent))
+                self.assertEqual({p.name for p in dest.parent.iterdir()},
+                                 {*DS.FILES, "live", "snapshot.gz", ".live.restore.lock"})
+
+    def test_second_process_cannot_resume_during_install_or_rollback(self):
+        dest, archive = self.prepared_snapshot()
+        dest.mkdir()
+        for name in DS.FILES:
+            (dest / name).write_bytes(b"original")
+        transaction = dest.parent / ".live.restore"
+        old = transaction / "previous"
+        contender = """
+import sys
+from pathlib import Path
+import directory_snapshot as ds
+try:
+    ds.unpack(*map(Path, sys.argv[1:]))
+except BlockingIOError:
+    sys.exit(73)
+"""
+        rename = Path.rename
+        checkpoints = []
+
+        def pause(path, target):
+            if path in (dest, transaction / "ready", transaction):
+                checkpoints.append(path.name)
+                run = subprocess.run([sys.executable, "-B", "-c", contender, dest, archive],
+                                     cwd=Path(HERE).parent, timeout=20)
+                self.assertEqual(run.returncode, 73)
+                original = old if path.name == "ready" else dest
+                self.assertEqual([(original / name).read_bytes() for name in DS.FILES], [b"original"] * 2)
+                if path.name == "ready":
+                    raise OSError("install interrupted")
+            return rename(path, target)
+
+        with patch.object(Path, "rename", pause), self.assertRaisesRegex(OSError, "install interrupted"):
+            DS.unpack(dest, archive)
+        self.assertEqual(checkpoints, ["live", "ready", ".live.restore"])
+        self.assertFalse(transaction.exists())
+        self.assertEqual([(dest / name).read_bytes() for name in DS.FILES], [b"original"] * 2)
+        DS.unpack(dest, archive)
+        self.assertEqual(X.external_entries([], dest), X.external_entries([], dest.parent))
+
+    def test_process_exit_before_installed_files_are_checked(self):
+        dest, archive = self.prepared_snapshot()
+        dest.mkdir()
+        for name in DS.FILES:
+            (dest / name).write_bytes(b"original")
+        stop = """
+import os, sys
+from pathlib import Path
+import directory_snapshot as ds
+dest, archive = map(Path, sys.argv[1:])
+check = ds.check_files
+def interrupted(folder, doc):
+    if folder == dest:
+        os._exit(71)
+    check(folder, doc)
+ds.check_files = interrupted
+ds.unpack(dest, archive)
+"""
+        run = subprocess.run([sys.executable, "-B", "-c", stop, dest, archive], cwd=Path(HERE).parent)
+        self.assertEqual(run.returncode, 71)
+        old = dest.parent / ".live.restore/previous"
+        current = dest / "mcpso.json"
+        actual = current.read_bytes()
+        current.write_bytes(b"{}")
+        with self.assertRaises(ValueError):
+            DS.unpack(dest, archive)
+        self.assertEqual([(old / name).read_bytes() for name in DS.FILES], [b"original"] * 2)
+        current.write_bytes(actual)
+        (old / "lists.json").write_bytes(b"changed")
+        with self.assertRaises(ValueError):
+            DS.unpack(dest, archive)
+        self.assertEqual((old / "lists.json").read_bytes(), b"changed")
+        (old / "lists.json").write_bytes(b"original")
+        DS.unpack(dest, archive)
+        self.assertFalse(old.parent.exists())
+        self.assertEqual(X.external_entries([], dest), X.external_entries([], dest.parent))
+
+    def test_unknown_restore_directory_is_left_alone(self):
+        dest, archive = self.prepared_snapshot()
+        old = dest.parent / ".live.restore/previous"
+        old.mkdir(parents=True)
+        (old / "lists.json").write_bytes(b"saved")
+        with self.assertRaises(FileExistsError):
+            DS.unpack(dest, archive)
+        self.assertFalse(dest.exists())
+        self.assertEqual((old / "lists.json").read_bytes(), b"saved")
+
+    def test_retry_can_finish_an_earlier_install_before_using_a_new_snapshot(self):
+        dest, archive = self.prepared_snapshot()
+        dest.mkdir()
+        (dest / "lists.json").write_bytes(b"original")
+        rename = Path.rename
+        def interrupt(path, target):
+            if path.name == ".live.restore":
+                raise OSError("stopped before removing the restore record")
+            return rename(path, target)
+        with patch.object(Path, "rename", interrupt), self.assertRaises(OSError):
+            DS.unpack(dest, archive)
+        self.assertEqual({p.name for p in (dest.parent / ".live.restore").iterdir()}, {"state.json"})
+        pages = json.loads((dest.parent / "mcpso.json").read_bytes())
+        write(dest.parent, "mcpso.json", dict(pages, pending=17))
+        DS.pack(dest.parent, archive)
+        DS.unpack(dest, archive)
+        self.assertEqual(json.loads((dest / "mcpso.json").read_bytes())["pending"], 17)
+        self.assertFalse((dest.parent / ".live.restore").exists())
+
+    def test_round_trip_and_reject_incomplete_snapshot_before_install(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d)
+            dest, path = folder / "dest", folder / "snapshot.gz"
+            repo = "https://github.com/alice/tool"
+            lists = {key: [[repo, "demo"]] for key in X.SOURCES if key != "mcp.so"}
+            write(folder, "lists.json", {"lists": lists})
+            write(folder, "mcpso.json", {"pages": {"https://mcp.so/servers/example": {"repo": repo}},
+                                         "synced_at": "2026-12-15T02:00:00Z", "pending": 9})
+            DS.pack(folder, path)
+            with patch.dict(os.environ, GITHUB_STEP_SUMMARY=str(folder / "summary")):
+                DS.unpack(dest, path)
+            self.assertIn("2026-12-15T02:00:00Z", (folder / "summary").read_text())
+            self.assertIn("pending 9", (folder / "summary").read_text())
+            self.assertEqual(X.external_entries([], folder), X.external_entries([], dest))
+            lists.pop("docker-mcp-registry")
+            write(folder, "lists.json", {"lists": lists})
+            with self.assertRaises(ValueError):
+                DS.pack(folder, path)
+            path.write_bytes(b"truncated")
+            with self.assertRaises(OSError):
+                DS.unpack(dest, path)
+            self.assertEqual(len(X.external_entries([], dest)), 1)
+
+    def test_partial_write_never_replaces_a_directory_and_bad_limits_are_rejected(self):
+        with tempfile.TemporaryDirectory() as d:
+            folder = Path(d)
+            target, archive = folder / "live", folder / "new.gz"
+            target.mkdir()
+            for name in DS.FILES:
+                (target / name).write_bytes(b"previous")
+            repo = "https://github.com/alice/tool"
+            write(folder, "lists.json", {"lists": {k: [[repo, "new"]] for k in X.SOURCES if k != "mcp.so"}})
+            state = {"day": "2026-12-18", "spent_s": 90, "stopped": True}
+            pages = {"https://mcp.so/servers/example": {"repo": repo}}
+            for bad in ({"day": "2026-02-31"}, {"spent_s": -1}, {"spent_s": float("nan")}, {"stopped": 1}):
+                write(folder, "mcpso.json", {"today": state | bad, "pages": pages})
+                with self.assertRaises(ValueError):
+                    DS.pack(folder, archive)
+            write(folder, "mcpso.json", {"today": state, "pages": pages})
+            DS.pack(folder, archive)
+            real = SC._save
+            def fail_second(data, path):
+                if path.endswith("mcpso.json"):
+                    raise OSError("write interrupted")
+                real(data, path)
+            with patch.object(SC, "_save", side_effect=fail_second), self.assertRaises(OSError):
+                DS.unpack(target, archive)
+            self.assertEqual([(target / name).read_bytes() for name in DS.FILES], [b"previous"] * 2)
+            DS.unpack(target, archive)
+            self.assertEqual(json.loads((target / "mcpso.json").read_bytes())["today"], state)
+
+    def test_directory_recovery_survives_two_rename_failures_and_rejects_unmanaged_files(self):
+        with tempfile.TemporaryDirectory() as d:
+            root = Path(d)
+            dest, archive = root / "live", root / "snapshot.gz"
+            dest.mkdir()
+            repo = "https://github.com/alice/tool"
+            write(root, "lists.json", {"lists": {k: [[repo, "new"]] for k in X.SOURCES if k != "mcp.so"}})
+            write(root, "mcpso.json", {"pages": {"https://mcp.so/servers/example": {"repo": repo}}})
+            DS.pack(root, archive)
+            for name in DS.FILES:
+                (dest / name).write_bytes(b"previous")
+            other = dest / "local.txt"
+            other.write_bytes(b"local")
+            with self.assertRaisesRegex(ValueError, "only"):
+                DS.unpack(dest, archive)
+            self.assertEqual(other.read_bytes(), b"local")
+            other.unlink()
+            rename = Path.rename
+            def unavailable(path, target):
+                if target == dest:
+                    raise OSError("target unavailable")
+                return rename(path, target)
+            with patch.object(Path, "rename", unavailable), self.assertRaises(OSError):
+                DS.unpack(dest, archive)
+            old = root / ".live.restore/previous"
+            self.assertFalse(dest.exists())
+            self.assertEqual([(old / n).read_bytes() for n in DS.FILES], [b"previous"] * 2)
+            dest.mkdir()
+            check = DS.check_files
+            def corrupt(folder, doc):
+                if folder == dest:
+                    (folder / DS.FILES[0]).write_bytes(b"{}")
+                check(folder, doc)
+            with patch.object(DS, "check_files", side_effect=corrupt), self.assertRaises(ValueError):
+                DS.unpack(dest, archive)
+            self.assertEqual([(dest / n).read_bytes() for n in DS.FILES], [b"previous"] * 2)
+            DS.unpack(dest, archive)
+            self.assertFalse(old.exists())
+            self.assertEqual(X.external_entries([], root), X.external_entries([], dest))
+
+    def test_late_reservation_stops_at_midnight(self):
+        clock = [datetime.fromisoformat("2026-12-19T23:59:59Z").timestamp()]
+        calls = []
+        with tempfile.TemporaryDirectory() as d, patch.dict(os.environ, DIRECTORY_DAY="2026-12-19"):
+            X.fetch_mcpso(os.path.join(d, "m.json"), now="2026-12-19T23:59:59Z",
+                          clock=lambda: clock[0], sleep=lambda s: clock.__setitem__(0, clock[0] + s),
+                          sitemap=lambda *_: {"https://mcp.so/servers/example": "1"},
+                          page=lambda u, *_: calls.append(u))
+            self.assertEqual(calls, [])
 
 
 class ParseRepo(unittest.TestCase):
@@ -481,7 +741,7 @@ class Merge(unittest.TestCase):
         write(self.d, "prev.json", self.reg)
         X.merge(last, self.d)
         write(self.d, "registry.json", self.reg)  # fresh download: Registry entries only
-        X.merge(p, tempfile.mkdtemp(), previous=last)
+        X.merge(p, self.enterContext(tempfile.TemporaryDirectory()), previous=last)
         self.assertEqual(sum(1 for e in json.load(open(p)) if X.listing(e)), 2)
 
     def test_kept_servers_that_joined_the_registry_are_dropped(self):
@@ -490,7 +750,7 @@ class Merge(unittest.TestCase):
         X.merge(p, self.d)
         cur = json.load(open(p)) + [reg_entry("io.github.bob/thing", "https://github.com/bob/thing")]
         write(self.d, "registry.json", cur)
-        X.merge(p, tempfile.mkdtemp())  # cache lost: the kept list must not repeat bob/thing
+        X.merge(p, self.enterContext(tempfile.TemporaryDirectory()))  # cache lost: the kept list must not repeat bob/thing
         self.assertEqual([e["server"]["name"] for e in json.load(open(p)) if X.listing(e)], ["github.com/erin/e"])
 
     def test_stops_before_publishing_far_fewer_than_last_time(self):
@@ -507,7 +767,7 @@ class Merge(unittest.TestCase):
         import http.server, threading, functools
 
         def site(n):
-            d = tempfile.mkdtemp()
+            d = self.enterContext(tempfile.TemporaryDirectory())
             for i in range(n):
                 os.makedirs(os.path.join(d, "mcp", "api", "github.com", f"o{i}"))
                 write(os.path.join(d, "mcp", "api", "github.com", f"o{i}"), "r.json", {})
@@ -544,7 +804,7 @@ class Merge(unittest.TestCase):
         write(self.d, "registry.json", self.reg)
         X.merge(p, self.d)
         found = [e for e in json.load(open(p)) if X.listing(e)]
-        empty = tempfile.mkdtemp()
+        empty = self.enterContext(tempfile.TemporaryDirectory())
         X.merge(p, empty)  # cache lost
         self.assertEqual([e for e in json.load(open(p)) if X.listing(e)], found)
         write(empty, "lists.json", {"lists": {}})  # lists present but nearly empty
@@ -552,7 +812,7 @@ class Merge(unittest.TestCase):
         self.assertEqual([e for e in json.load(open(p)) if X.listing(e)], found)
 
     def setUp(self):
-        self.d = tempfile.mkdtemp()
+        self.d = self.enterContext(tempfile.TemporaryDirectory())
         write(self.d, "mcpso.json", {"pages": {
             "https://mcp.so/servers/in-registry": {"repo": "https://github.com/Alice/Tool"},  # case differs from the Registry
             "https://mcp.so/servers/new": {"repo": "https://github.com/Bob/Thing"},
@@ -786,7 +1046,7 @@ class ScanOrder(unittest.TestCase):
             return {"name": e["server"]["name"], "checked_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
                     "entry_fp": S.entry_fingerprint(e)}
         SC.server_signals, SC.changed_servers = fake, (lambda old, use_api, **kwargs: set())
-        self.d = tempfile.mkdtemp()
+        self.d = self.enterContext(tempfile.TemporaryDirectory())
 
     def tearDown(self):
         SC.server_signals, SC.changed_servers = self.saved

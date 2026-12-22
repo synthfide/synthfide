@@ -10,7 +10,7 @@ from http.client import HTTPException, HTTPSConnection
 from pathlib import Path
 from urllib.error import HTTPError
 
-from verify_daily import ARCHIVE, PUBLIC, WAYBACK, capture_time, chain, digest, encode, replay
+from verify_daily import ARCHIVE, PUBLIC, WAYBACK, capture_time, chain, digest, encode, first_versions, replay
 
 
 def retry_after(value):
@@ -57,6 +57,18 @@ def submit(name, expected):
         return {"error": "invalid_capture_url"}, 0
 
 
+def previous_versions(archive):
+    path = archive / "versions.jsonl"
+    return [json.loads(line) for line in path.read_bytes().splitlines()] if path.exists() else []
+
+
+def queued(day, version, published=None):
+    row = {"date": day, "status": "queued", "version": version}
+    if published:
+        row["published"] = published
+    return row
+
+
 def queue_published(archive, published, output):
     # The branch may already contain newer days. Only the exact published prefix
     # identifies a deployment, and only its signed head gets a queue entry.
@@ -64,8 +76,12 @@ def queue_published(archive, published, output):
     for day, record in chain((archive / "chain.jsonl").read_bytes()).items():
         prefix.update(encode(record))
         if prefix.hexdigest() == published:
-            row = encode({"date": day, "status": "queued"}) if record["key_sha256"] else b""
+            row = encode(queued(day, digest(encode(record)), published)) if record["key_sha256"] else b""
             output.write_bytes(row)
+            return
+    for old in previous_versions(archive):
+        if old["chain"] == published:
+            output.write_bytes(encode(queued(old["date"], old["version"], published)))
             return
     raise ValueError("published list not found / 找不到已发布的清单汇总")
 
@@ -85,12 +101,18 @@ def mirror(archive, published, output=None):
 
     # Each logged day schedules all four files. This also resumes older logs
     # that only contain a first failed attempt and its Retry-After.
+    versions = {d: digest(encode(r)) for d, r in records.items()}
+    catalog = previous_versions(archive)
+    legacy = first_versions(catalog)
+    earlier = [(old["date"], old["version"]) for old in catalog]
     jobs = {}
     ready = 0
     if log.exists():
         for line in log.read_bytes().splitlines():
             row = json.loads(line)
-            files = jobs.setdefault(row["date"], {})
+            day = row["date"]
+            version = row.get("version", legacy.get(day, versions.get(day)))
+            files = jobs.setdefault((day, version), {})
             if "file" in row:
                 files.setdefault(row["file"], []).append(row)
             if "checked_at" in row:
@@ -99,34 +121,39 @@ def mirror(archive, published, output=None):
 
     deadline = time.monotonic() + 20 * 60
     wait = max(0, ready - time.time())
-    for day, record in records.items():
-        if not record["key_sha256"] or (day != head and day not in jobs):
+    active = (head, versions[head])
+    for day, version in [*earlier, *versions.items()]:
+        key = day, version
+        if not records[day]["key_sha256"] or (key != active and key not in jobs):
             continue
+        prefix = "" if version == versions[day] else f"versions/{version}/"
+        if prefix and digest((archive / prefix / (day + ".json")).read_bytes()) != version:
+            raise ValueError("Earlier list differs / 早前清单不符")
         for name in (day + ".json", day + ".json.sig", "chain.jsonl", PUBLIC):
-            attempts = jobs.get(day, {}).get(name, [])
+            attempts = jobs.get(key, {}).get(name, [])
             if any("url" in r or r.get("error") == "chain_advanced" for r in attempts) or len(attempts) >= 2:
                 continue
-            if name == "chain.jsonl" and day != head:
+            if name == "chain.jsonl" and day != head and not prefix:
                 # Save Page Now would fetch the new list from this mutable URL.
-                append({"date": day, "file": name, "error": "chain_advanced"})
+                append({"date": day, "version": version, "file": name, "error": "chain_advanced"})
                 continue
-            expected = (archive / name).read_bytes()
+            expected = (archive / prefix / name).read_bytes()
             for attempt in range(len(attempts) + 1, 3):
                 if wait > deadline - time.monotonic():
                     # A cooldown on an older job can block even the first attempt today.
-                    if records[head]["key_sha256"] and head not in jobs:
-                        append({"date": head, "status": "queued"})
+                    if records[head]["key_sha256"] and active not in jobs:
+                        append(queued(*active))
                     return
                 if wait:
                     time.sleep(wait)
-                result, delay = submit(name, expected)
+                result, delay = submit(prefix + name, expected)
                 wait = max(21, math.ceil(delay))
-                row = {"date": day, "file": name, "attempt": attempt,
+                row = {"date": day, "version": version, "file": name, "attempt": attempt,
                        "checked_at": datetime.fromtimestamp(time.time(), UTC).isoformat(), **result}
                 if wait > 21:
                     row["retry_after"] = wait
                 append(row)
-                jobs.setdefault(day, {})
+                jobs.setdefault(key, {})
                 print(day, name, result)
                 if "url" in result:
                     break

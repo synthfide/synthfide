@@ -5,7 +5,8 @@
   "type": "module",
   "license": "MIT",
   "bin": {
-    "synthfide-mcp": "dist/index.js"
+    "synthfide-mcp": "dist/index.js",
+    "synthfide-identity": "dist/identity-cli.js"
   },
   "main": "dist/index.js",
   "files": [
@@ -19,15 +20,19 @@
     "node": ">=20"
   },
   "scripts": {
-    "build": "tsc -p tsconfig.json",
-    "test": "tsc -p tsconfig.json && vitest run",
+    "build": "node scripts/trial-catalog.mjs && tsc -p tsconfig.json",
+    "discovery": "npm run build && node scripts/discovery.mjs",
+    "test": "node scripts/trial-catalog.mjs && node scripts/test.mjs",
     "start": "node dist/index.js",
+    "demo:identity": "node scripts/test.mjs test/cooperation.test.ts --reporter=verbose --disableConsoleIntercept",
     "bench": "npm run build && node scripts/bench.mjs",
     "check-data": "npm run build && node scripts/check-data.mjs",
-    "prepublishOnly": "npm test"
+    "prepublishOnly": "npm run build && npm test -- --release"
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.32.2",
+    "@noble/curves": "1.9.7",
+    "@scure/base": "1.2.6",
     "zod": "^4.6.7"
   },
   "devDependencies": {

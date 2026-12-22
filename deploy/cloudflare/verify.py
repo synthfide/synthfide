@@ -75,7 +75,8 @@ def main(site, plan_path, base, n=400):
         r = split.resolve(url_of(p), pats)
         pick.setdefault(r, p)
     rnd = random.Random(int(time.time()))
-    sample = sorted(set(pick.values()) | set(rnd.sample(paths, min(n, len(paths)))))
+    find_files = {p for p in paths if p.startswith("mcp/find-tool/")}
+    sample = sorted(find_files | set(pick.values()) | set(rnd.sample(paths, min(n, len(paths)))))
     def one(p):
         code, body, h = get(f"{base}/{url_of(p)}")
         if code in (307, 308) and p.endswith(".html") and h.get("Location", "").endswith("/" + p[:-5]):

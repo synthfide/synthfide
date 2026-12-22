@@ -97,7 +97,8 @@
       else if(s==="miss"){cls="miss";ic="○";pt="0/"+c[2];max+=c[2];note=shownTip[c[0]]?T("Not met yet · see Raise the score","尚未满足 · 补上方法见「提高分数」"):T("Not met yet","尚未满足")}
       else if(s==="na"){cls="na";ic="–";pt="—";note=T("Not applicable","不适用")}
       else{cls="unk";ic="…";pt="—";note=T("Not checked yet","尚未完成检查")}
-      rows+='<li class="'+cls+'" data-check="'+c[0]+'" data-status="'+esc(s)+'"><i aria-hidden="true">'+ic+'</i><div><b>'+T(c[3],c[4])+'</b>'+(note?'<small>'+note+'</small>':'')+'</div><span class="evd">'+ev(r.evidence[c[0]])+'</span><em>'+pt+'</em></li>'});
+      var label=cls==="miss"||cls==="part"?T(c[5],c[6]):T(c[3],c[4]);
+      rows+='<li class="'+cls+'" data-check="'+c[0]+'" data-status="'+esc(s)+'"><i aria-hidden="true">'+ic+'</i><div><b>'+label+'</b>'+(note?'<small>'+note+'</small>':'')+'</div><span class="evd">'+ev(r.evidence[c[0]])+'</span><em>'+pt+'</em></li>'});
     h+='<div class="gh" id="g-'+g[0]+'">'+T(g[1],g[2])+'<em>'+got+'/'+max+'</em></div><ul class="checks">'+rows+'</ul>'});
   var all=r.score!=null&&!r.pending&&R.checks.every(function(c){var s=r.status[c[0]];return s==="pass"||s==="na"});
   document.getElementById("checks").innerHTML=(all?'<div class="celebrate">✓ '+T("Every applicable check is passed. Each one lists its evidence below.","全部适用检查均已通过，每一项的证据都列在下面，可以逐条核对。")+'</div>':'')+
@@ -287,14 +288,14 @@
       .then(function(b){if(!p.ref&&p.kind!=="vote"){var a=mine().filter(function(x){return x.ref!==b.ref});a.push({ref:b.ref,kind:p.kind,server:p.server||null,t:Date.now()});keep(a)}return b})}
   window.SF_feedback=send;
   function said(el,b){el.innerHTML='<span class="fbok">✓ '+T(esc(b.receipt.en),esc(b.receipt.zh))+'</span>'}
-  function notSent(el){el.innerHTML='<span class="fberr">'+T("Not sent. Please try again in a minute.","没有发出，请过一分钟再试。")+'</span>'}
+  function notSent(el){el.innerHTML='<span class="fberr">'+T("We couldn't confirm delivery. Keep your feedback and try again later. Lookups are still available.","暂时无法确认反馈是否送达。请保留内容，稍后再提交。查询可继续使用。")+'</span>'}
   // a one-line box; Enter sends (never while an input method is composing), Esc closes; it never takes focus by itself
   function box(el,extra,ph){el.insertAdjacentHTML("beforeend",'<span class="fbline"><input type="text" maxlength="2000" placeholder="'+esc(ph)+'" aria-label="'+esc(ph)+'"><button type="button">'+T("Send","发送")+'</button></span>');
     var line=el.lastElementChild,i=line.querySelector("input"),b=line.querySelector("button");
     // one request at a time; a send that does not go through keeps the text and the button so it can be sent again
     function go(){var m=i.value.trim();if(m.length<3||b.disabled)return;b.disabled=true;var old=line.querySelector(".fberr");if(old)old.remove();
       var p={message:m};for(var k in extra)p[k]=extra[k];
-      send(p).then(function(r){said(line,r)},function(){b.disabled=false;line.insertAdjacentHTML("beforeend",' <span class="fberr">'+T("Not sent. Please try again in a minute.","没有发出，请过一分钟再试。")+'</span>')})}
+      send(p).then(function(r){said(line,r)},function(){b.disabled=false;line.insertAdjacentHTML("beforeend",' <span class="fberr">'+T("We couldn't confirm delivery. Keep your feedback and try again later. Lookups are still available.","暂时无法确认反馈是否送达。请保留内容，稍后再提交。查询可继续使用。")+'</span>')})}
     b.addEventListener("click",go);i.addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.isComposing&&e.keyCode!==229){e.preventDefault();go()}if(e.key==="Escape")line.remove()});return i}
   // server page: "Tell us" at the end of the page; "Report a mistake" on each check
   function serverPage(sec,checks){var name=sec.getAttribute("data-name");if(!name||!checks)return;

@@ -174,14 +174,14 @@ class NoRollback(unittest.TestCase):
 
     def test_legacy_removal_counts_as_end_of_day(self):
         import tempfile, agent_history as AH
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         with open(os.path.join(d, "events.jsonl"), "w") as f:
             f.write(json.dumps({"date": "2026-12-02", "agent": "a.com", "type": "card_removed"}) + "\n")
         self.assertEqual(AH.removals(d), {"a.com": "2026-12-02T23:59:59Z"})
 
     def test_older_build_is_not_deployed(self):
         import tempfile, site_check
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         os.makedirs(os.path.join(d, "agents", "api"))
         with open(os.path.join(d, "agents", "api", "manifest.json"), "w") as f:
             json.dump({"data_as_of": "2026-12-02T00:00:00Z"}, f)
@@ -357,7 +357,7 @@ class Queue(unittest.TestCase):
 
     def test_the_cache_is_kept_sealed(self):
         import tempfile, cache_crypt
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         p, q, r = (os.path.join(d, n) for n in ("a.json", "a.sealed", "b.json"))
         open(p, "w").write('{"x": "https://example.com/a2a/token-123"}')
         os.environ["CLOUDFLARE_API_TOKEN"] = "one"

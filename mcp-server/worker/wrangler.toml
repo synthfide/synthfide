@@ -1,11 +1,23 @@
 # Remote MCP endpoint for synthfide-mcp: deployed by .github/workflows/mcp-worker.yml (needs the
 # CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID repository secrets). Free plan. Lookups read static data only;
-# product feedback and usage counts are kept in the FEEDBACK KV namespace (created by the workflow, id filled in at deploy).
+# FEEDBACK KV holds product feedback. OUTCOMES D1 holds usage counts and daily operation limits.
 name = "synthfide-mcp"
 main = "../src/worker.ts"
 compatibility_date = "2026-12-01"
-compatibility_flags = ["nodejs_compat"]
+# Apply the site's prefix routes to same-zone fetches (deploy/cloudflare/split.py).
+# 同区域请求按网站路径前缀路由到持有最新文件的 Worker。
+compatibility_flags = ["nodejs_compat", "global_fetch_strictly_public"]
 workers_dev = true
+
+[observability]
+enabled = false
+
+[observability.logs]
+enabled = false
+invocation_logs = false
+
+[observability.traces]
+enabled = false
 
 [vars]
 SYNTHFIDE_API_BASE = "https://synthfide.com/mcp"

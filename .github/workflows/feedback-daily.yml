@@ -1,7 +1,7 @@
 name: Feedback daily
 
 # After each daily score build: answers the reports a program can settle (a re-read check, a server that can now be
-# looked up), folds the usage counts and writes the day's digest to the feedback store. The public run summary shows
+# looked up), reads daily usage counts from D1 and writes the day's digest to the feedback store. The public run summary shows
 # counts only; report text never appears in logs. Skipped until the two Cloudflare secrets exist.
 on:
   workflow_dispatch:
@@ -30,7 +30,7 @@ jobs:
           python-version: "3.12"
       - name: Tests
         run: cd mcp-score && python -m unittest tests.test_feedback_daily
-      - name: Settle, fold and digest
+      - name: Settle reports and build the digest
         if: env.HAS_CF == 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}

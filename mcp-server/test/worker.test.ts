@@ -23,13 +23,13 @@ const rpc = (body: unknown) => handle(new Request(`${H}/mcp`, { method: "POST", 
 
 describe("remote MCP", () => {
   beforeEach(() => { seen.length = 0; });
-  it("initializes without a session and lists the five tools", async () => {
+  it("initializes without a session and lists the six tools", async () => {
     const init = await rpc({ jsonrpc: "2.0", id: 1, method: "initialize", params: { protocolVersion: "2025-11-25", capabilities: {}, clientInfo: { name: "t", version: "0" } } });
     expect(init.status).toBe(200);
     expect(init.headers.get("access-control-allow-origin")).toBe("*");
     expect((await init.json()).result.serverInfo.name).toBe("synthfide-mcp");
     const list = await (await rpc({ jsonrpc: "2.0", id: 2, method: "tools/list" })).json();
-    expect(list.result.tools.map((t: any) => t.name).sort()).toEqual(["check_agent", "check_mcp", "compare_servers", "get_mcp_transparency_score", "search_servers"]);
+    expect(list.result.tools.map((t: any) => t.name).sort()).toEqual(["check_agent", "check_mcp", "compare_servers", "find_tool", "get_mcp_transparency_score", "search_servers"]);
   });
   it("answers check_mcp in one stateless call, through the edge cache", async () => {
     const r = await (await rpc({ jsonrpc: "2.0", id: 3, method: "tools/call", params: { name: "check_mcp", arguments: { target: "https://github.com/github/github-mcp-server" } } })).json();
@@ -227,6 +227,10 @@ describe("plain HTTP", () => {
     expect(site).toEqual(cat); // the copy on synthfide.com points to the same card
     const api = await (await handle(new Request(`${H}/openapi.json`))).json();
     expect(api.servers[0].url).toBe(H);
+    const path = api.paths["/agent"];
+    const confirmation = path.get.parameters.find((item:{name:string})=>item.name==="confirmation");
+    expect(confirmation.schema.enum).toEqual(["failed","key_only"]);
+    expect(path.post.requestBody.content["application/json"].schema.properties.confirmation.enum).toEqual(confirmation.schema.enum);
     const src = readFileSync(new URL("../src/worker.ts", import.meta.url), "utf8");
     for (const [path, ops] of Object.entries(api.paths as Record<string, Record<string, unknown>>)) {
       expect(src).toContain(`"${path}"`); // every documented path is a route

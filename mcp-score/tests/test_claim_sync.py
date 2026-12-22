@@ -38,7 +38,7 @@ class Sync(unittest.TestCase):
         self.assertEqual(C.early_status(L)["awarded_total"], 2)
 
     def test_scan_claims_are_sent_once_and_live_claims_rechecked_only_on_the_daily_run(self):
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         led = {"io.github.c/new": {"active": True, "kind": "github", "owner": "github:3", "evidence": "e", "first_verified": NOW, "last_verified": NOW},
                "io.github.a/x": {"active": True, "kind": "github", "owner": "github:1", "evidence": "e", "first_verified": NOW, "last_verified": NOW}}
         json.dump(led, open(os.path.join(d, "c.json"), "w"))
@@ -57,7 +57,7 @@ class Sync(unittest.TestCase):
         self.assertEqual(calls, [("export", None)])  # a push or quick run only reads
 
     def test_without_the_service_the_site_still_builds_without_places(self):
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         json.dump({"io.github.a/x": {"active": True, "early": True, "early_awarded": True, "early_owner": "github:1", "first_verified": NOW, "last_verified": NOW}},
                   open(os.path.join(d, "c.json"), "w"))
 

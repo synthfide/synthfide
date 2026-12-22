@@ -264,7 +264,7 @@ class Retention(unittest.TestCase):
         R.for_build(self.public, dest, "2026-12-15")
         self.assertEqual(sorted(p.name[:-8] for p in (work / "snapshots").iterdir()), DAYS[-2:] + ["2026-12-15"])
         wf = (HERE.parent / ".github/workflows/mcp-score.yml").read_text(encoding="utf-8")
-        self.assertIn('for-build ledger "$RUNNER_TEMP/profiles" "$SCAN_DAY"', wf)
+        self.assertIn('for-build _profiles "$RUNNER_TEMP/profiles" "$SCAN_DAY"', wf)
 
     def test_same_event_values_with_changed_bytes_block_migration(self):
         events = self.folder / "events.jsonl"

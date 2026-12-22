@@ -1,5 +1,5 @@
 """IndexNow announces each listed page once, only after the host serves the key, and never fails a deploy."""
-import json, os, sys, tempfile, unittest
+import json, os, shutil, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import indexnow as I  # noqa: E402
@@ -9,7 +9,7 @@ KEY = "0123456789abcdef0123456789abcdef"  # a stand-in: the real key is derived 
 
 
 def site(urls, per_file=3, extra=()):
-    d = tempfile.mkdtemp()
+    d = unittest.enterModuleContext(tempfile.TemporaryDirectory())
     for n, i in enumerate(range(0, len(urls), per_file), 1):
         body = "".join(f"<url><loc>{u.replace('&', '&amp;')}</loc></url>\n" for u in urls[i:i + per_file])
         open(os.path.join(d, f"sitemap-{n}.xml"), "w").write(f'<urlset xmlns="x">\n{body}</urlset>\n')
@@ -40,7 +40,7 @@ PAGES = LISTED_ALWAYS + [H + "/mcp/s/a/", H + "/mcp/s/b/", H + "/agents/a/x.com/
 
 class IndexNow(unittest.TestCase):
     def setUp(self):
-        self.state = os.path.join(tempfile.mkdtemp(), "state.json")
+        self.state = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "state.json")
 
     def go(self, s, http, **k):
         k.setdefault("key", KEY)
@@ -187,14 +187,14 @@ class KeyStep(unittest.TestCase):
     """The workflow step that derives the key, run as written: it writes the file and the variable, or nothing."""
 
     def run_step(self, token):
-        import subprocess
+        import shutil, subprocess
         from test_deploy_pick import run_block
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         os.mkdir(os.path.join(d, "_site"))
         env_file = os.path.join(d, "env")
         open(env_file, "w").close()
         env = {"PATH": os.environ["PATH"], "GITHUB_ENV": env_file, "CLOUDFLARE_API_TOKEN": token}
-        p = subprocess.run(["bash", "-eo", "pipefail", "-c", run_block("IndexNow key file")], cwd=d, env=env,
+        p = subprocess.run([shutil.which("bash") or "bash", "-eo", "pipefail", "-c", run_block("IndexNow key file")], cwd=d, env=env,
                            capture_output=True, text=True)
         return p, d, open(env_file).read()
 

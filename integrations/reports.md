@@ -6,8 +6,8 @@ Add this only if you agree to send reports. A report holds the server or agent c
 
 ### English
 
-With a `report.ticket`, call `report_outcome` once, 30 seconds to 24 hours after the check, with `user_agreed: true`. After use, send `ticket`, the actual `outcome` and the `decision`. If you skip installation, send just `ticket` and `decision`. Use the tool’s fixed choices for installing or using, stopping, switching to another server, or checking further. Leave out notes and personal data.
+Report only with separate user consent and a valid ticket from this check. Without one, skip reporting. Never request a replacement or substitute another report. When both conditions hold, use `report.ticket` to call `report_outcome` once, 30 seconds to 24 hours after the check, with `user_agreed: true`. After use, send `ticket`, the actual `outcome` and the `decision`. If you skip installation, send just `ticket` and `decision`. Use the tool’s fixed choices for installing or using, stopping, switching to another server, or checking further. Leave out notes and personal data.
 
 ### 中文
 
-拿到 `report.ticket` 后，在查询满 30 秒至 24 小时内调用一次 `report_outcome`，带上 `user_agreed: true`。用完后一起提交 `ticket`、实际使用结果 `outcome` 和决定 `decision`。没安装时只报 `ticket` 和 `decision`。决定从工具给出的四项中选一项（已装或已用、放弃、换用别的、再查查）。回报中不写说明或个人信息。
+只有用户另行同意且有本次查询的有效回报票据才回报。没有票据不补领、不替代。满足条件时，使用 `report.ticket`，在查询满 30 秒至 24 小时内调用一次 `report_outcome`，带上 `user_agreed: true`。用完后一起提交 `ticket`、实际使用结果 `outcome` 和决定 `decision`。没安装时只报 `ticket` 和 `decision`。决定从工具给出的四项中选一项（已装或已用、放弃、换用别的、再查查）。回报中不写说明或个人信息。

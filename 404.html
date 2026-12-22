@@ -157,8 +157,9 @@
     return false
   }
   var cardPath=/\.json\/*(?:$|[?#])|\/(?:\.well-known\/agent(?:-card)?|agent-card)\/*(?:$|[?#])/i;
+  var tracking=/\?utm(?:_\w+)?=[\w.-]+(?:&utm_\w+=[\w.-]+)*$/i;
   function privateAddress(v){
-    if(!cardPath.test(v))v=v.replace(/\?utm(?:_\w+)?=[\w.-]+(?:&utm_\w+=[\w.-]+)*$/i,'');
+    if(!cardPath.test(v))v=v.replace(tracking,'');
     var parts=/^(?:https?:\/\/)?([^/?#\s]+)(.*)$/is.exec(v);
     if(!parts)return true;
     var host=parts[1].split(/[^a-z0-9.-]/i,1)[0].toLowerCase().replace(/\.$/,''),path=parts[2]||'/';
@@ -235,14 +236,28 @@
     return false
   }
 
+  // Same public website fields as the records form.
+function publicSite(s) {
+  if (typeof s !== "string" || s.length > 500 || /did:|[\s\\@?#%]/i.test(s)) return false;
+  const m = /^(?:https:\/\/)?([a-z0-9.-]+)(?::443)?(\/[a-z0-9._~+/-]*)?$/i.exec(s);
+  if (!m || m[1].length > 253 || /(^|\.)(localhost|local|internal|lan|home|invalid|test|onion|arpa)$/i.test(m[1])) return false;
+  const paths = ["", "/", "/.well-known/agent-card.json", "/.well-known/agent.json",
+    "/agent-card.json", "/agent.json", "/agent-card", "/card.json", "/a2a/card.json", "/mcp"];
+  if (!paths.includes(m[2] || "")) return false;
+  if (/^(?:hooks\.slack\.com|hooks\.zapier\.com|(?:.+\.)?webhook\.office\.com)$/i.test(m[1])) return false;
+  const parts = m[1].split(".");
+  return parts.length >= 2 && /^[a-z]/i.test(parts.at(-1)) &&
+    parts.every(x => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(x));
+}
   function classify(v){
-    if(sensitive(v))return {error:W.secret};
+    if(/did:/i.test(v)||sensitive(v))return {error:W.secret};
     if(/^synthfide:/i.test(v))return /^synthfide:[0-9a-f]{16}$/i.test(v)?{agent:v.toLowerCase()}:{error:W.invalid};
 
     if(privateArgument(v))return {error:W.secret};
     // A whole address may be an agent card. Keep the original text for tool lookups.
     var url=/^https?:\/\//i.test(v);
-    if(!url&&!/^(?:[a-z0-9-]+\.)+[a-z0-9-]+\.?(?::\d*)?(?:\/|$)/i.test(v)){
+    if(!url&&/^(?:\/\/|https?:)/i.test(v))return {error:W.secret};
+    if(!url&&!/^(?:[a-z0-9-]+\.)+[a-z0-9-]+\.?(?:[:/?#%\\]|$)/i.test(v)){
       // Only route commands and identifiers. Arguments belong to /check.
       if(/^(?:npx|bunx|pnpx|npm|pnpm|yarn|uvx?|pipx?|pip3|docker|podman)\s/i.test(v)
           ||/[\/@=]/.test(v)||/^(?:mcp-|[\w-]+-mcp(?:-|$))/i.test(v))return {tool:v};
@@ -252,13 +267,20 @@
     var target=toolAddress(v);
     if(privateAddress(target))return {error:W.secret};
     if(/^(?:https?:\/\/)?(?:www\.)?github\.com(?:[:/?#]|$)/i.test(v))return {tool:target};
-    var web=/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z0-9-]+\.?)(?::(\d*))?(\/[^\s?#\\]*)?$/i.exec(v);
-    var canBeCard=web&&/^https:\/\//i.test(v)&&(!web[2]||+web[2]===443)
+    var clean=v.replace(tracking,'');
+    var web=/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z0-9-]+\.?)(?::(\d*))?(\/[^\s?#\\]*)?$/i.exec(clean);
+    if(!web)return {error:W.secret};
+    var canBeCard=/^https:\/\//i.test(v)&&(!web[2]||+web[2]===443)
       &&/^(?=.{1,253}$)(?:[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?\.?$/i.test(web[1]);
     // The card service treats path case and trailing slashes as significant.
     var address=canBeCard?'https://'+web[1].toLowerCase().replace(/\.$/,'')+(web[3]||''):null;
+    var registry=!url&&/^(?:com|io|org|net|dev|ai|app|co)\.[a-z0-9.-]+\/[\w.-]+$/i.test(v);
+    if(registry)return {tool:v};
+    if(/^\/(?:api|sse)\/?$/i.test(web[3]))return publicSite(web[1])?{tool:v}:{error:W.secret};
+    if(web[3]&&web[3]!=="/"&&!publicSite(address||clean))return {error:W.secret};
+    if(clean!==v)return {tool:v};
     if(card&&url)return address?{agent:address,card:true}:{error:W.invalid};
-    if(web&&(!web[3]||web[3]==='/'))return {word:web[1].replace(/\.$/,'').toLowerCase(),domain:true};
+    if(!web[3]||web[3]==='/')return {word:web[1].replace(/\.$/,'').toLowerCase(),domain:true};
     if(address)return {both:true,tool:v,agent:address,card:true};
     return {tool:v}
   }
@@ -426,6 +448,7 @@
   function render(d){var lv=LEVELS.test(d.verdict_level)?d.verdict_level:'none',v=typeof d.verdict==='string'&&d.verdict?d.verdict:W.err,
       name=typeof d.name==='string'?d.name:'',page=typeof d.page==='string'&&/^https:\/\/synthfide\.com\//.test(d.page)?d.page:'';
     out.className='verdict '+lv;out.textContent='';out.appendChild(el('p','vt',v));
+    if((d.trial===null||!(d.score>=90))&&typeof d.trial_note==='string'&&d.trial_note)out.appendChild(el('p','vn',d.trial_note));
     if(name)out.appendChild(el('p','vn',name));
     if(typeof d.tier==='string'&&Object.prototype.hasOwnProperty.call(W.tiers,d.tier)&&typeof d.score==='number'&&isFinite(d.score)){  // the tool's medal beside the answer
       var t=el('p','vtier'),m=el('img');m.src='/mcp/medals/'+d.tier+'.jpg';m.alt='';m.width=40;m.height=40;t.appendChild(m);
@@ -452,6 +475,9 @@
       .then(function(d){if(my===seq)render(d&&typeof d==='object'?d:{})},function(){if(my!==seq)return;out.className='verdict none';out.textContent='';out.appendChild(el('p','vt',W.err))})}
 
   function agentCheck(query){
+    if(!/^synthfide:[0-9a-f]{16}$/i.test(query.value)&&!publicSite(query.value)){
+      hide();out.hidden=false;out.className='verdict none';out.textContent=W.secret;return
+    }
     var my=++seq;
     hide();
     out.hidden=false;out.className='verdict wait';out.textContent=W.busy;
@@ -530,6 +556,6 @@
 </main>
 <footer class="mfoot"><p class="tools"><a href="/mcp/"><span lang="en">MCP scores</span><span lang="zh-CN">MCP透明分</span></a> · <a href="/agents/"><span lang="en">Check an agent</span><span lang="zh-CN">调查智能体</span></a> · <a href="/mcp/use/"><span lang="en">Let your AI check</span><span lang="zh-CN">让AI去查</span></a> · <a href="/mcp/report/"><span lang="en">Ecosystem report</span><span lang="zh-CN">生态报告</span></a> · <a href="/mcp/early/"><span lang="en">Early Claim</span><span lang="zh-CN">早期认领</span></a> · <a href="/mcp/improved/"><span lang="en">Most improved this week</span><span lang="zh-CN">本周进步榜</span></a> · <a href="/agents/verify/"><span lang="en">Show an agent is yours</span><span lang="zh-CN">证明智能体是你的</span></a></p><span lang="en">Based on publicly verifiable project information from the official MCP Registry, GitHub, npm, PyPI and GHCR. Servers outside the Registry are discovered via mcp.so, the Docker MCP Registry and awesome-mcp-servers. This score is not a security audit, endorsement or guarantee of reliability.</span><span lang="zh-CN">依据官方 MCP Registry、GitHub、npm、PyPI、GHCR 上可公开核验的项目信息。官方 Registry 之外的服务器发现自 mcp.so、Docker MCP Registry 和 awesome-mcp-servers。本分数不是安全审计、背书或可靠性保证。</span> · <a href="/mcp/#how"><span lang="en">Rules</span><span lang="zh-CN">规则</span> v1.1</a> · <a href="/mcp/archive/"><span lang="en">Signed daily records</span><span lang="zh-CN">每日签名记录</span></a> · <a href="/privacy/"><span lang="en">Privacy</span><span lang="zh-CN">隐私</span></a> · <button type="button" class="fblink" data-fb-open><span lang="en">Feedback</span><span lang="zh-CN">反馈</span></button></footer>
 </div>
-<script src="/mcp/mcp.js?v=30dbc27c62"></script>
+<script src="/mcp/mcp.js?v=9596a6cdf3"></script>
 </body>
 </html>

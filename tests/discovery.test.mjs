@@ -9,6 +9,41 @@ const json = (p) => JSON.parse(read(p));
 const pkg = json("mcp-server/package.json"), server = json("mcp-server/server.json");
 const remote = server.remotes.find((r) => r.type === "streamable-http").url;
 
+test("Python test instructions agree in both languages and the three test jobs meet the minimum", () => {
+  for (const folder of ["","mcp-score/"]) {
+    assert.match(read(folder+"README.md"), /tests.*Python 3\.11 or later|Python 3\.11 or later.*tests/i);
+    assert.match(read(folder+"README.zh.md"), /测试.*Python 3\.11 或更高版本/);
+  }
+  for (const job of ["test","mcp-score-tests","site-cloudflare"]) {
+    const version = read(`.github/workflows/${job}.yml`).match(/python-version:\s*["']?3\.(\d+)/);
+    assert.ok(version && Number(version[1]) >= 11, job);
+  }
+});
+
+test("agent instructions distinguish published exercises from user reports", () => {
+  for (const path of ["llms.txt", "mcp-server/llms.txt", "agents/AGENTS-snippet.md", "skills/check-mcp-before-install/SKILL.md"]) {
+    for (const term of ["trial", "latest", "last_7d", "listed", "connected", "attempted", "stopped_at", "reason", "trial_note",
+      "first results are not out yet", "首次结果还没出来", "Not verified", "未验证", "contains_all", "usage_30d", "公开练习", "/mcp/try/",
+      "Could not confirm whether the tool is listed", "没能确认工具是否在清单里",
+      "Public exercise results could not be confirmed right now", "暂时无法确认公开练习结果",
+      "wrong_answer", "did not include all the required phrases", "回答没包含全部指定原文"])
+      assert.ok(read(path).includes(term), path + " " + term);
+  }
+});
+
+test("task lookup examples, privacy and exercise rules reach both languages", () => {
+  for (const file of ["llms.txt", "mcp-server/llms.txt", "agents/AGENTS-snippet.md", "skills/check-mcp-before-install/SKILL.md",
+    "integrations/agents-md/snippet.md", "integrations/claude-code/synthfide-check/SKILL.md"]) {
+    for (const text of ["find_tool", "https://mcp.synthfide.com/find", "read the text of a web page", "读取网页正文",
+      "Synthfide does not save your request text.", "Synthfide 不保存需求文字。"]) assert.ok(read(file).includes(text), file);
+  }
+  for (const folder of ["", "mcp-server/", "mcp-score/"]) {
+    assert.match(read(folder + "README.md"), /transparency scores, tiers and transparency rankings unchanged.*exercise results as one source of evidence/);
+    assert.match(read(folder + (folder === "mcp-server/" ? "README.zh-CN.md" : "README.zh.md")),
+      /练习不影响透明度分数、等级和透明度排名。“按需求找工具”会把练习结果作为证据之一。/);
+  }
+});
+
 test("one skill text everywhere it is published", () => {
   const skill = read("skills/check-mcp-before-install/SKILL.md");
   assert.equal(read("plugins/synthfide/skills/check-mcp-before-install/SKILL.md"), skill, "copy skills/ into plugins/synthfide/skills/");

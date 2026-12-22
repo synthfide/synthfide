@@ -19,10 +19,12 @@ jobs:
         run: node --test tests/*.test.mjs
       - name: MCP server tests
         working-directory: mcp-server
-        run: npm ci && npm test
+        run: npm ci && npm test && npm run build  # tests compile to a temporary folder; the Python check below uses dist/
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+      - name: Check the built MCP package with the official Python client
+        run: pip install -q mcp==1.30.0 && python mcp-server/scripts/compat.py
       - name: Agent profile tests
         working-directory: agents
         run: pip install -q -r requirements.txt && python -m unittest discover -s tests -v

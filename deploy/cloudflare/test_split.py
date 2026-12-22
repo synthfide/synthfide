@@ -27,7 +27,7 @@ class Split(unittest.TestCase):
         split.CAP, split.GROUP = self.old
 
     def build(self, names, live=None):
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         site(os.path.join(d, "site"), names, ["index.html", "zh/index.html", "mcp/index.html", "mcp/api/index.json",
                                               "agents/a/x.dev/index.html", "assets/site.css"])
         plan = split.main(os.path.join(d, "site"), os.path.join(d, "out"), ["a.test", "b.test"], live)
@@ -78,7 +78,7 @@ class Split(unittest.TestCase):
         self.assertIn("https://preview.synthfide.com/*\n  X-Robots-Tag: noindex", h)
 
     def test_every_worker_has_the_404_page(self):  # a missing page used to be an empty 404 on the Workers but the first
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         site(os.path.join(d, "site"), self.names(700, 7), ["404.html", "index.html"])
         plan = split.main(os.path.join(d, "site"), os.path.join(d, "out"), ["a.test"])
         for w in plan["workers"]:
@@ -86,7 +86,7 @@ class Split(unittest.TestCase):
             self.assertIn('not_found_handling = "404-page"', open(os.path.join(d, "out", w, "wrangler.toml")).read())
 
     def test_thousands_of_agent_profiles_are_split_too(self):  # 6,907 profiles stopped the first deploy with them
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         names = self.names(100, 8)
         site(os.path.join(d, "site"), names, [f"agents/a/a{i}.dev/index.html" for i in range(400)] +
              [f"agents/api/a{i}.dev.json" for i in range(400)] + ["index.html", "agents/index.html"])
@@ -160,7 +160,7 @@ class Static(unittest.TestCase):
     def test_serves_the_home_pages_styles_and_scripts(self):
         import static
         fs = static.files()
-        for p in ("index.html", "zh/index.html", "llms.txt", "assets/site.css", "mcp/mcp.css", "mcp/mcp.js",
+        for p in ("index.html", "zh/index.html", "records/index.html", "assets/records.js", "llms.txt", "assets/site.css", "mcp/mcp.css", "mcp/mcp.js",
                   "agents/agents.css"):
             self.assertIn(p, fs)
         self.assertTrue(fs["mcp/mcp.js"].startswith(b"window.SF_RULES="))

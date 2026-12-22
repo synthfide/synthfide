@@ -2,6 +2,7 @@
 // Built only from the check's own facts (status, score, missing checks, Registry status, public vulnerability records).
 // 一句大白话结论：能不能装、缺什么。人一眼看懂，智能体也能原样转述。只用这次查询本身的事实。
 import type { Check, Lang, Report } from "./data.js";
+import { trialClause, trialFor } from "./trial.js";
 
 export type Level = "go" | "ok" | "look" | "stop" | "wait" | "pick" | "none";
 export interface Verdict { level: Level; text: string }
@@ -55,7 +56,14 @@ function latestChange(r?: Report): string {
   return latest;
 }
 
-export function verdict(k: Check, l: Lang): Verdict {
+export function verdict(k: Check, l: Lang, exercises = trialFor(k.facts?.name ?? k.report?.name, k.report?.trial, k.report?.trial_status)): Verdict {
+  const answer = withChanges(k, l);
+  const clause = trialClause(exercises, l === "zh", k.report?.score);
+  if (!clause) return answer;
+  return { ...answer, text: answer.text.replace(/[.。]/, end => clause + end) };
+}
+
+function withChanges(k: Check, l: Lang): Verdict {
   const base = installVerdict(k, l);
   if (base.level === "pick" || base.level === "none") return base;
   const date = latestChange(k.report);
@@ -107,7 +115,7 @@ function installVerdict(k: Check, l: Lang): Verdict {
   if (r.score >= 60) {
     const level = r.score >= 90 ? "go" : "ok";
     if (missing.length) return v(level, `Public information is missing ${gaps}${pe}.`, `公开信息缺少${gaps}${pz}。`);
-    if (level === "go" && done) return v(level, "Its public information is complete. All applicable transparency checks passed.", "公开信息完整，适用的透明度检查都已通过。");
+    if (level === "go" && done) return v(level, "Its public information is complete.", "公开信息完整。");
     return pend ? v(level, "Some checks are still in progress.", "还有几项在核对。")
       : v(level, "Public information is available. See the checks for details.", "已查到公开信息，详情见各项检查。");
   }

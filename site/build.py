@@ -179,6 +179,7 @@ def page(k, agent):
   <h1>{title}</h1>
   <p class="sub">{sub}</p>
   {search_box(r, tr, agent)}
+  <a href="{r}records/?lang={k}">{tr("Check cooperation records by agent number", "用智能体编号查合作记录")} →</a>
   <p class="free">{tr("Free to check · No sign-up · See the evidence", "免费查询 · 无需注册 · 证据可查")}</p>
   <a id="early" href="{r}mcp/early/" data-live="{tr('Run a tool? Early Claim is limited to {limit} places. {left} left →', '你是工具的项目方？早期认领限 {limit} 席，还剩 {left} 席 →')}" data-full="{tr('Early Claim is full. You can still claim your tool →', '早期认领已满，仍可认领你的工具 →')}">{tr("See Early Claim eligibility and list →", "查看早期认领资格与名单 →")}</a>
 </section>
@@ -258,6 +259,8 @@ if __name__ == "__main__":
     parser.add_argument("--agents", type=Path)
     parser.add_argument("--save-examples", action="store_true")
     args = parser.parse_args()
+    (args.out / "assets").mkdir(exist_ok=True, parents=True)
+    (args.out / "assets/query-fields.js").write_bytes((ROOT / "mcp-server/src/query-fields.js").read_bytes())
     agent = agent_example(args.out, args.agents, args.save_examples)
     for k, path in [('en', args.out / 'index.html'), ('zh', args.out / 'zh/index.html')]:
         path.parent.mkdir(parents=True, exist_ok=True)

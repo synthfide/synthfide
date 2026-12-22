@@ -3,14 +3,19 @@
 // 免安装的远程入口（Cloudflare Workers）：与 npm 包相同的工具（Streamable HTTP），外加普通 HTTP GET 接口；读取同一份静态数据。
 import { aiCatalog, CALL_PRIVACY, openapi, serverCard } from "./discovery.js";
 import { claimOutcome, RateLimitedError } from "./tools.js";
+import { did, parseJson } from "./identity.js";
+import { activeLink, expireSites, legacyLinkRequest, observeSite, records, uploadReceipt, statement } from "./records.js";
+import { identityCheck, websiteResult, type Lookup } from "./identitycheck.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { NotFound, ScoreClient } from "./data.js";
 import { createServer } from "./server.js";
-import { AGENT_DISCLAIMER, checkResult, locateTarget, publicAgent, publicServer, serverSubject, SERVER_VERSION, withTicket } from "./tools.js";
+import { findInput } from "./find-tool.js";
+import { AGENT_DISCLAIMER, checkResult, findResult, locateTarget, publicAgent, publicServer, serverSubject, SERVER_VERSION, withTicket } from "./tools.js";
 import { agentResult, findAgent } from "./agentcheck.js";
 import { configOf, getNudge, purgeNudges, purgeSubmissions, queueDone, queueToScan, submitAgent, switchConfig, type NudgeDeps, type SubmitDeps } from "./spread.js";
-import { payeeKey } from "./agents.js";
+import { validFields } from "./query-fields.js";
+import type { IdentityQuery } from "./identitycheck.js";
 import { d1Store, issue, network, record, REPORT_BODY_ERROR, REPORT_UNAVAILABLE, type D1, type Input as OutcomeInput, type Keys } from "./outcome.js";
 import { trimWs } from "./lookup.js";
 import { check as delegationCheck, ERRORS as DELEGATION_ERRORS, rescan, type Deps as DelegationDeps, type ErrorCode } from "./delegation.js";
@@ -19,7 +24,7 @@ import { claimRoutes, deps as claimDeps, registrable as pslRegistrable, type Cla
 import { reviewRoutes, type ReviewEnv } from "./reviewhttp.js";
 import { purge as reviewPurge } from "./review.js";
 import { start as claimStart, verifyClaim } from "./claim.js";
-import { INTENTS, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
+import { INTENTS, REF, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
 import { classify, clientInfoName, sessionClient, sessionToken, type Client } from "./visits.js";
 import { channelOf, NUDGES, netOf, record as recordUse, rollup, type Channel } from "./usage.js";
 import { PRIVATE, stats } from "./stats.js";
@@ -48,6 +53,7 @@ function scores(env: Env) {
   };
   const read = (u: string, init?: RequestInit) => u.startsWith(LOOKUP + "/") && env.ASSETS
     ? env.ASSETS.fetch(new Request("https://assets.local" + u.slice("https://lookup.assets".length)))
+    : init?.cache === "no-store" ? fetch(u, init)
     : fetch(u, { ...init, cf: { cacheTtl: 600, cacheEverything: true } } as RequestInit);
   return (client ??= new ScoreClient(env.SYNTHFIDE_API_BASE || undefined, get, undefined, env.ASSETS ? LOOKUP : undefined));
 }
@@ -102,14 +108,15 @@ function about(origin: string) {
     name: "Synthfide MCP Transparency Score", version: SERVER_VERSION,
     mcp: `${origin}/mcp`, server_card: `${origin}/mcp/server-card`, openapi: `${origin}/openapi.json`,
     check: `${origin}/check?target=<Registry name, install command, package, GitHub URL or remote URL>&lang=en|zh`,
+    find: `POST ${origin}/find {"need":"read a web page","read_only":true} · Find a tool / 按需求找工具`,
     search: `${origin}/search?q=<words>&limit=10`,
-    agent: `${origin}/agent?agent=<its website, Agent Card URL or synthfide: lookup code>&action=connect|share_data|pay&lang=en|zh: who it is, who sent it and how to reach it`,
+    agent: `POST ${origin}/agent {"agent":"<their number>","action":"connect","lang":"en"} returns signed records, outcomes, status and next step. 编号查询返回签名记录、结果、当前状态和下一步。GET ${origin}/agent?agent=<website or card or lookup code>&action=connect|share_data|pay&lang=en|zh returns the profile, who lists it, available contacts, status and next step. 网站查询返回档案、列出它的网站、可用联系方式、当前状态和下一步。Both accept confirmation=failed|key_only. 两种查询都可填写确认结果。`,
     submit_agent: `POST ${origin}/agents/submit with JSON {"agent_card_url": "<https Agent Card URL>"}: an agent with no profile yet is checked in the next daily scan`,
     agent_nudge: `POST ${origin}/agent/nudge with JSON {"agent": "<the other agent's card or website>"}: only when /agent answered nudge_available; a short note you may add to a message you are already sending`,
     data: `${origin}/data/find/<shard>.json, ${origin}/data/words/<shard>.json (static lookup files)`,
     docs: SITE, npm: "synthfide-mcp",
     delegation: `${origin}/delegation?principal=<that party's website domain you already know>&agent=<Agent Card URL>&action=<optional action>: whether the domain publicly lists that agent (a public statement, not an authorization)`,
-    outcome: `Only after the user has agreed to send reports: POST ${origin}/outcome with report.ticket as ticket, user_agreed: true and either or both fields / 用户同意回报后才可提交：用 report.ticket 填写 ticket，带上 user_agreed: true，另填以下一项或两项。decision (installed|abandoned|switched|checking), outcome after use / 用后结果 (worked|partly|failed)`,
+    outcome: `Report only with separate user consent and a valid ticket from this check. Without one, skip reporting. Never request a replacement or substitute another report. Only then use POST ${origin}/outcome with report.ticket as ticket, user_agreed: true and either or both fields / 只有用户另行同意且有本次查询的有效回报票据才回报。没有票据不补领、不替代。满足条件时用 report.ticket 填写 ticket，带上 user_agreed: true，另填以下一项或两项。decision (installed|abandoned|switched|checking), outcome after use / 用后结果 (worked|partly|failed)`,
     reviews: `${origin}/reviews?subject=server:<Registry name>: reviews people left with a GitHub sign-in on the server's page (one per account; not part of the score)`,
     feedback: `POST ${origin}/feedback with JSON {"message": "...", "kind": "broken|missing|confusing|idea|helpful|other"}; status: ${origin}/feedback/status?ref=<ref>`,
     limits: LIMITS,
@@ -119,23 +126,49 @@ function about(origin: string) {
   };
 }
 
-// Usage counts: kept in memory by each isolate and written as one small batch at most every 30 minutes, so the free
-// plan's daily write allowance is never at risk. Only tool, intent, outcome and a latency band are counted; no query
-// text, name, address or client detail. Counts are approximate: a batch held by an isolate that is shut down is lost.
+// Reserve before touching KV. All isolates share D1's UTC clock. Failed operations still consume
+// their reservation. A submission has at most two reads and two writes, a status request 20 reads.
+async function reserve(db: D1 | undefined, kind: "submit" | "status" | "signals", units = 1): Promise<void> {
+  const limit = { submit: 200, status: 1500, signals: 5000 }[kind];
+  if (!db || units > limit) throw new Error("budget unavailable");
+  const result = await db.prepare(`INSERT INTO feedback_budget(day, kind, n) VALUES(date('now'), ?1, ?2)
+    ON CONFLICT(day, kind) DO UPDATE SET n = n + excluded.n WHERE n + excluded.n <= ?3`)
+    .bind(kind, units, limit).run();
+  if (result.meta.changes !== 1) throw new Error("daily limit");
+}
+
+// One UPSERT per batch of fixed categories. Count only the tool, intent, outcome and latency band.
+// Evicted isolates and failed writes can lose counts. Neither case causes a retry or a KV write.
 const FLUSH_MS = 30 * 60_000;
-let batch: { counts: Record<string, number> } = { counts: {} }, since = Date.now(), pending = 0;
 const band = (ms: number) => (ms < 50 ? "<50ms" : ms < 300 ? "<300ms" : ms < 1000 ? "<1s" : ">=1s");
-export function count(s: Signal): void {
-  const k = [s.tool, s.intent ?? "-", s.outcome, band(s.ms)].join("|");
-  batch.counts[k] = (batch.counts[k] ?? 0) + 1; pending++;
+export function signalBuffer() {
+  let batches = new Map<string, Record<string, number>>(), since = Date.now();
+  function count(s: Signal): void {
+    const day = new Date().toISOString().slice(0, 10);
+    const counts = batches.get(day) ?? {};
+    const key = [s.tool, s.intent ?? "-", s.outcome, band(s.ms)].join("|");
+    counts[key] = (counts[key] ?? 0) + 1;
+    batches.set(day, counts);
+  }
+  async function save(db: D1, day: string, counts: Record<string, number>) {
+    // Count the reservation itself too. Allowing two row writes per entry including its index
+    // bounds the additional write load to 10,000 D1 rows a day.
+    await reserve(db, "signals", 1 + Object.keys(counts).length);
+    await db.prepare(`INSERT INTO digest_counts(day, category, n)
+      SELECT ?1, key, value FROM json_each(?2) WHERE true
+      ON CONFLICT(day, category) DO UPDATE SET n = n + excluded.n`).bind(day, JSON.stringify(counts)).run();
+  }
+  function flush(env: Env, ctx: Ctx | undefined, force = false): void {
+    if (!batches.size || (!force && Date.now() - since < FLUSH_MS)) return;
+    const out = batches;
+    batches = new Map();
+    since = Date.now();
+    if (!env.OUTCOMES || !ctx) return;
+    for (const [day, counts] of out) ctx.waitUntil(save(env.OUTCOMES, day, counts).catch(() => undefined));
+  }
+  return { count, flush, snapshot: () => Object.fromEntries(batches) };
 }
-export function flush(env: Env, ctx: Ctx | undefined, force = false): void {
-  if (!env.FEEDBACK || !ctx || !pending || (!force && Date.now() - since < FLUSH_MS)) return;
-  const out = batch, day = new Date().toISOString().slice(0, 10), id = crypto.randomUUID().slice(0, 12);
-  batch = { counts: {} }; since = Date.now(); pending = 0;
-  ctx.waitUntil(env.FEEDBACK.put(`sig:${day}:${id}`, JSON.stringify(out), { expirationTtl: 14 * 86400 }).catch(() => undefined)); // a lost batch only loses counts
-}
-export const _signals = () => ({ batch, pending }); // for tests
+export const { count, flush, snapshot: _signals } = signalBuffer();
 
 /** Records an answered call on the private usage page (usage.ts), after the answer is sent. */
 function use(env: Env, ctx: Ctx | undefined, client: Client, from: Origin, chan: Channel = null): (tool: string, outcome: string, subject?: string) => void {
@@ -154,9 +187,9 @@ function use(env: Env, ctx: Ctx | undefined, client: Client, from: Origin, chan:
 export function handle(request: Request, env: Env = {}, ctx?: Ctx): Promise<Response> {
   return reads.run({ n: 0 }, async () => { try { return privately(request, await answer(request, env, ctx)); } finally { flush(env, ctx); } });
 }
-/** Every answer under /stats, also a refusal, a limit or an error, is never stored by a cache. */
+/** Every answer under /stats or /find, also a refusal, a limit or an error, is never stored by a cache. */
 function privately(req: Request, res: Response): Response {
-  if (!/^\/stats(\/|$)/.test(new URL(req.url).pathname)) return res;
+  if (!/^\/(stats|find)(\/|$)/.test(new URL(req.url).pathname)) return res;
   const out = new Response(res.body, res);
   for (const [k, v] of Object.entries(PRIVATE)) out.headers.set(k, v);
   return out;
@@ -202,13 +235,23 @@ async function outcome(req: Request, env: Env, from: Origin): Promise<Response> 
   return r.ok ? json({ recorded: true, receipt: r.receipt }, 201) : json({ error: r.error }, r.status);
 }
 
+const FEEDBACK_BUSY = "We couldn't confirm your feedback was saved. Keep your message and try again after 00:00 UTC. Lookups are still available. / 暂时无法确认反馈是否已保存。请保留内容，在下一个 UTC 00:00 后再提交。查询可继续使用。";
+const STATUS_BUSY = "Keep your reference and check feedback status again later. / 反馈状态暂时无法读取，请保留编号，稍后再查。";
+
 async function feedback(req: Request, env: Env, path: string, url: URL): Promise<Response> {
-  if (!env.FEEDBACK) return json({ error: "feedback is not available right now; try again later" }, 503);
+  if (!env.FEEDBACK) return json({ error: path === "/feedback/status" ? STATUS_BUSY : FEEDBACK_BUSY }, 503);
   if (path === "/feedback/status") {
     if (req.method !== "GET") return json({ error: "method not allowed" }, 405);
-    const refs = url.searchParams.getAll("ref").flatMap((r) => r.split(",")).map((r) => r.trim()).filter(Boolean);
-    if (!refs.length || refs.length > 20) return json({ error: "ref is required (1 to 20 references)" }, 400);
-    return json({ reports: await feedbackStatus(env.FEEDBACK, refs) });
+    const refs = [...new Set(url.searchParams.getAll("ref").flatMap((r) => r.split(",")))];
+    if (!refs.length || refs.length > 20 || refs.some((r) => !REF.test(r)))
+      return json({ error: "Enter 1 to 20 valid feedback references. / 请提供 1 到 20 个有效的反馈编号。" }, 400);
+    try {
+      const key = "status:" + (req.headers.get("cf-connecting-ip") ?? "unknown");
+      if (env.FEEDBACK_LIMITER && !(await env.FEEDBACK_LIMITER.limit({ key })).success)
+        return json({ error: "Too many status checks. Please try again in a minute. / 查询反馈状态过于频繁，请一分钟后再试。" }, 429);
+      await reserve(env.OUTCOMES, "status");
+      return json({ reports: await feedbackStatus(env.FEEDBACK, refs) });
+    } catch { return json({ error: STATUS_BUSY }, 503); }
   }
   if (req.method !== "POST") return json({ error: "send POST with a JSON body" }, 405);
   if (!(await reportAllowed(env, req))) return json({ error: TOO_MANY }, 429);
@@ -217,13 +260,13 @@ async function feedback(req: Request, env: Env, path: string, url: URL): Promise
   let body: Input & { source?: unknown };
   try { body = JSON.parse(text); } catch { return json({ error: "send a JSON object" }, 400); }
   const source = body?.source === "web" ? "web" : body?.source === "agent" ? "agent" : "http";
-  const r = await submit(env.FEEDBACK, body, source).catch(() => null);
-  if (!r) return json({ error: "feedback is not available right now; try again later" }, 503);
+  const r = await submit(env.FEEDBACK, body, source, new Date(), () => reserve(env.OUTCOMES, "submit")).catch(() => null);
+  if (!r) return json({ error: FEEDBACK_BUSY }, 503);
   if (!r.ok) return json({ error: r.error }, 400);
   return json({ ref: r.ref, status: r.status, merged: r.merged, receipt: r.receipt, status_url: `${url.origin}/feedback/status?ref=${r.ref}` }, 201);
 }
 
-const TOO_MANY = "too many reports from this address; try again in a minute";
+const TOO_MANY = "too many reports from this address. Please wait one minute. / 当前地址反馈较多，请等一分钟再提交。";
 /** One limit for every way in (HTTP and the MCP tool): 10 reports a minute per address. */
 async function reportAllowed(env: Env, req: Request): Promise<boolean> {
   if (!env.FEEDBACK_LIMITER) return true;
@@ -252,7 +295,31 @@ const HTTP_TOOLS = new Map<string, string>([
   ["/claim/verify", "http_claim_verify"],
 ]);
 
+const NOT_RECORDED = "not_recorded";
 type HttpObservation = (tool: string, outcome: string, subject?: string) => void;
+
+const lookupNumber = (env: Env): Lookup => (query,lang,known) => identityCheck(scores(env),query,lang,
+  async (id,offset,history,card) => records(env.OUTCOMES as unknown as DB,id,offset,Date.now(),history,card),known);
+
+async function identityRequest(req: Request, env: Env, path: string) {
+  if (req.method !== "POST") return json({error:"POST only / 请用 POST"},405);
+  if (!env.OUTCOMES) return json({error:"Try again later. / 请稍后再试。"},503);
+  const text = await readCapped(req,8192);
+  if (!text) return json({error:"Missing or too large / 内容为空或过长"},400);
+  let body: unknown;
+  try { body = parseJson(text); } catch { return json({error:"Invalid format / 格式有误"},400); }
+  const db = env.OUTCOMES as unknown as DB;
+  if (path === "/identity/links") {
+    const result = await activeLink(db,body);
+    if (result) return json(result);
+    if (legacyLinkRequest.safeParse(body).success)
+      return json({error:"Update synthfide-mcp, then try again with the full original address. / 请更新 synthfide-mcp，再用原来的完整网址解除关联。"},400);
+    return json({error:"Check the number and the full card address. / 请核对编号和完整的名片网址。"},400);
+  }
+  const result = path === "/identity" ? await statement(db,body) : await uploadReceipt(db,body);
+  return result ? json(result === true ? { recorded:true } : result,201)
+    : json({error:"Not saved. Check the statements, keys and version. / 未收录，请核对声明、钥匙和版本。"},409);
+}
 
 async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> {
   const url = new URL(request.url);
@@ -272,6 +339,9 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     response = json({ error: "temporarily unavailable, try again in a minute" }, 503);
   }
   if (request.method === "OPTIONS") return response;
+  // Public number lookups, and agent requests that never reached a lookup, stay out of usage records.
+  // Numbers are sent by POST, so a refused POST to /agent is left out too.
+  if (result === NOT_RECORDED || (path === "/agent" && request.method === "POST")) return response;
   if (!tool && !(path === "/mcp" && response.status === 429)) return response;
 
   // Commit one observation only after the final response is known.
@@ -306,7 +376,7 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
     // Two approximate limits per address: a 10-second burst limit and a per-minute limit. A limiter fault never blocks,
     // but is logged. The x-synthfide-limit header says which one answered, so the live check can tell them apart.
     const key = req.headers.get("cf-connecting-ip") ?? "unknown";
-    const check = (l: Limiter | undefined, name: string) => !l ? true : l.limit({ key }).then((r) => r.success, (e) => { console.error(`${name} failed`, e instanceof Error ? e.message : e); return true; });
+    const check = (l: Limiter | undefined, name: string) => !l ? true : l.limit({ key }).then((r) => r.success, (e) => { console.error(name === "burst" ? "burst failed" : "minute failed"); return true; });
     for (const [l, name, wait] of [[env.BURST_LIMITER, "burst", 10], [env.LIMITER, "minute", 60]] as const) {
       if (!(await check(l, name))) {
         count({ tool: `limited_${name}`, outcome: "error", ms: 0 }); // counted (no address kept) so the daily digest shows whether real use is held back
@@ -315,6 +385,7 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
     }
   }
   try {
+    if (path === "/identity" || path === "/identity/links" || path === "/receipt") return await identityRequest(req,env,path);
     if (path === "/stats" || path.startsWith("/stats/")) return await stats(req, env, path, url);
     const reviewed = reviews ? await reviewRoutes(req, env, path, url) : null;
     if (reviewed) return reviewed;
@@ -322,6 +393,15 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
     if (claimed) return claimed;
     if (path === "/feedback" || path === "/feedback/status") return await feedback(req, env, path, url);
     if (path === "/outcome") return await outcome(req, env, from);
+    if (path === "/find") {
+      if (req.method !== "POST") return json({ error: "Use POST. / 请使用 POST。" }, 405);
+      if (url.search) return json({ error: "Use the body only. / 请只填写请求正文。" }, 400);
+      let fields: unknown;
+      try { fields = parseJson(await readCapped(req, 8192) ?? ""); } catch { fields = null; }
+      const parsed = findInput.safeParse(fields);
+      if (!parsed.success) return json({ error: "Describe your task in 1 to 200 characters and check the options. / 请用 1 到 200 字描述需求并核对选项。" }, 400);
+      return json(await findResult(scores(env), parsed.data, ticketer(env)));
+    }
     if (path === "/mcp") {
       let client = requestClient(req, true), info: string | null = null;
       if (req.method === "POST") { // refuse large bodies before the SDK parses them, and stop reading at the limit
@@ -336,6 +416,7 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
       const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       const store = env.FEEDBACK;
       await createServer(scores(env), {
+        identityLookup: lookupNumber(env),
         signals: (s: Signal, subject?: string) => {
           if (s.outcome !== "limited") count(s);
           used(s.tool, s.outcome, subject);
@@ -359,8 +440,8 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
         ...(env.OUTCOMES && keysOf(env) ? { outcome: (i: OutcomeInput) => takeOutcome(env, from, i, client) } : {}),
         ...(store ? { feedback: async (i: Input) => {
           if (!(await reportAllowed(env, req))) throw new RateLimitedError(TOO_MANY);
-          const r = await submit(store, i, "agent").catch(() => null);
-          if (!r) throw new Error("feedback is not available right now; try again later");
+          const r = await submit(store, i, "agent", new Date(), () => reserve(env.OUTCOMES, "submit")).catch(() => null);
+          if (!r) throw new Error(FEEDBACK_BUSY);
           if (!r.ok) throw new Error(r.error);
           return r;
         } } : {}),
@@ -402,7 +483,9 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
     if (path === "/agents/internal") return await agentsInternal(req, env);
     // POST /check takes {target, lang?, intent?} in the body, so a pasted command (which may hold keys) is never part of an address
     let posted: { target?: unknown; lang?: unknown; intent?: unknown } | null = null;
-    if (path === "/check" && req.method === "POST") {
+    if (path === "/agent" && req.method === "POST") {
+      if (url.search) return json({error:"Use the body only / 请只填写请求正文"},400);
+    } else if (path === "/check" && req.method === "POST") {
       try { posted = JSON.parse((await readCapped(req, 8192)) ?? ""); } catch { posted = null; }
       if (!posted || typeof posted !== "object") return json({ error: "body must be JSON: {\"target\": \"...\"}" }, 400);
       for (const k of ["lang", "intent"] as const) if (typeof posted[k] === "string") url.searchParams.set(k, posted[k] as string);
@@ -420,14 +503,29 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
       return json(out);
     }
     if (path === "/agent") {
-      const p = url.searchParams, agent = trimWs(p.get("agent") ?? "");
-      const action = p.get("action") ?? undefined, expected_payee = p.get("expected_payee") ?? undefined, network = p.get("network") ?? undefined;
-      if (agent.length < 3 || agent.length > 500) return json({ error: "agent is required: its website, Agent Card URL or a synthfide: lookup code (3 to 500 characters)" }, 400);
-      if (action !== undefined && !["connect", "share_data", "pay"].includes(action)) return json({ error: "action is connect, share_data or pay" }, 400);
-      if (expected_payee && network && !payeeKey(network, expected_payee)) return json({ error: "invalid payee or network: use a CAIP-2 network (e.g. eip155:8453)" }, 400);
+      const invalid = () => json({error:"Use POST for numbers. Check the public address and payment fields. / 编号请用 POST，请核对公开网址和付款信息。"},400);
+      let fields:unknown;
+      if (req.method === "POST") {
+        try { fields = parseJson(await readCapped(req,4096) ?? ""); } catch { return invalid(); }
+      } else {
+        const p = url.searchParams;
+        if ([...p.keys()].some(k => p.getAll(k).length !== 1) || p.get("agent")?.startsWith("did:")) return invalid();
+        if (p.has("intent") && !intentOf(url)) return invalid();
+        fields = Object.fromEntries([...p].filter(([k]) => k !== "intent"));
+      }
+      if (!validFields(fields)) return invalid();
+      const {agent,lang="en",...q} = fields as IdentityQuery & {lang?:"en"|"zh"};
+      q.action ??= q.expected_payee || q.network ? "pay" : "connect";
+      if (agent.startsWith("did:")) {
+        httpUse("http_agent", NOT_RECORDED);
+        if (!did.safeParse(agent).success) return invalid();
+        return json(await lookupNumber(env)({agent,...q},lang));
+      }
       const t0 = Date.now(), found = await findAgent(scores(env), agent);
       if (!found) return json({ error: "give a website, a synthfide: lookup code, or an https Agent Card URL on port 443 without a query" }, 400);
-      const r = agentResult(found, { agent, action: action as "connect" | "share_data" | "pay" | undefined, expected_payee, network }, lang, AGENT_DISCLAIMER[lang]);
+      const linked = await websiteResult(found,{agent,...q},lang,AGENT_DISCLAIMER[lang],lookupNumber(env));
+      if (linked) { httpUse("http_agent", NOT_RECORDED); return json(linked); }
+      const r = agentResult(found, {agent,...q}, lang, AGENT_DISCLAIMER[lang]);
       const out = (await withTicket({ content: [], structuredContent: r.data as Record<string, unknown> }, r.subject, ticketer(env), lang)).structuredContent;
       count({ tool: "http_agent", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: found.p ? "ok" : "not_found", ms: Date.now() - t0 });
       httpUse("http_agent", found.p ? "ok" : "not_found", publicAgent(found.p));
@@ -459,7 +557,7 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
     if (path === "/" || path === "/health") return json(about(url.origin));
     return json({ error: "not found", ...about(url.origin) }, 404);
   } catch { // (a plain GET reads at most 17 files, well inside the read budget)
-    return json({ error: "temporarily unavailable, try again in a minute" }, 503); // internal details stay internal
+    return json({ error: "Try again in a minute. / 请一分钟后重试。" }, 503); // internal details stay internal
   }
 }
 
@@ -473,6 +571,14 @@ async function agentsInternal(req: Request, env: Env): Promise<Response> {
   const db = env.OUTCOMES as unknown as DB;
   let b: any;
   try { b = JSON.parse(await req.text()); } catch { return json({ error: "body must be JSON" }, 400); }
+  if (b?.action === "sites") {
+    await expireSites(db);
+    const rows = await db.prepare("SELECT card FROM sf_sites WHERE declared IS NOT NULL").all<{card:string}>();
+    return json({cards:rows.results.map(r => r.card)});
+  }
+  if (b?.action === "observe") {
+    return json({recorded:await observeSite(db,{card:b.card,at:b.at,claim:b.claim})});
+  }
   if (b?.action === "queue") return json({ urls: await queueToScan(db) });
   if (b?.action === "done") return json({ updated: await queueDone(db, Array.isArray(b.results) ? b.results : []) });
   if (b?.action === "nudge_switch") { await switchConfig(db, configOf(env.NUDGE_CAP), Math.floor(Date.now() / 1000)); return json({ config: configOf(env.NUDGE_CAP) }); }
@@ -495,7 +601,7 @@ export async function scheduled(env: Env, cron = ""): Promise<number> {
     if (env.OUTCOMES) {
       const db = env.OUTCOMES as unknown as DB;
       await purgeSubmissions(db).catch(() => undefined); // network hashes of submissions: 30 days, first, whatever else fails
-      await rollup(db).catch((e) => console.error("rollup failed", e instanceof Error ? e.message : e));
+      await rollup(db).catch((e) => console.error("rollup unavailable"));
       await purgeNudges(db, configOf(env.NUDGE_CAP), Math.floor(Date.now() / 1000)).catch(() => undefined);
     }
     return 0;

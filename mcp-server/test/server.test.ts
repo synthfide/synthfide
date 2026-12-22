@@ -1,8 +1,9 @@
 // Every test here pins a behaviour that broke or changed once. Fixtures are real records from the score build.
 // 每条测试都对应一次修过或改过的行为；fixtures 是透明度分构建产出的真实记录。
-import { readFileSync, existsSync, mkdtempSync, mkdirSync, writeFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { readFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { testDir } from "./temp.js";
 import { join } from "node:path";
+import { built } from "../scripts/build-path.mjs";
 import { fileURLToPath } from "node:url";
 import { spawnSync } from "node:child_process";
 import { describe, expect, it } from "vitest";
@@ -49,10 +50,10 @@ async function connect(opts?: Parameters<typeof makeFetch>[0]) {
 const textOf = (r: any) => r.content.filter((x: any) => x.type === "text").map((x: any) => x.text).join("\n");
 
 describe("tool surface", () => {
-  it("has exactly five read-only tools", async () => {
+  it("has exactly six read-only tools", async () => {
     const { c } = await connect();
     const { tools } = await c.listTools();
-    expect(tools.map((t) => t.name).sort()).toEqual(["check_agent", "check_mcp", "compare_servers", "get_mcp_transparency_score", "search_servers"]);
+    expect(tools.map((t) => t.name).sort()).toEqual(["check_agent", "check_mcp", "compare_servers", "find_tool", "get_mcp_transparency_score", "search_servers"]);
     for (const t of tools) expect(t.annotations?.readOnlyHint).toBe(true);
   });
 });
@@ -263,7 +264,7 @@ describe("names and text", () => {
 
 describe("process", () => {
   it("keeps stdout clean and warns on stderr about the old wallet key", () => {
-    const r = spawnSync(process.execPath, [fileURLToPath(new URL("../dist/index.js", import.meta.url))], { input: "", env: { ...process.env, SYNTHFIDE_PRIVATE_KEY: "0xabc" }, timeout: 10_000 });
+    const r = spawnSync(process.execPath, [fileURLToPath(built("index.js"))], { input: "", env: { ...process.env, SYNTHFIDE_PRIVATE_KEY: "0xabc" }, timeout: 10_000 });
     expect(r.error).toBeUndefined();
     expect(r.stdout.toString()).toBe("");
     expect(r.stderr.toString()).toContain("SYNTHFIDE_PRIVATE_KEY is no longer used");
@@ -272,7 +273,8 @@ describe("process", () => {
 
   it("ships no wallet or chain code", () => {
     const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
-    expect(Object.keys(pkg.dependencies).sort()).toEqual(["@modelcontextprotocol/sdk", "zod"]);
+    expect(Object.keys(pkg.dependencies).sort()).toEqual(["@modelcontextprotocol/sdk", "@noble/curves", "@scure/base", "zod"]);
+    expect(pkg.bin["synthfide-identity"]).toBe("dist/identity-cli.js");
     const server = JSON.parse(readFileSync(new URL("../server.json", import.meta.url), "utf8"));
     expect(server.packages[0].environmentVariables).toBeUndefined();
     expect(server.version).toBe(pkg.version);
@@ -524,17 +526,39 @@ describe("round two fixes", () => {
     expect(r.structuredContent.score).toBe(100);
   });
 
+  function checkEntries(pkg: {main:string;bin:Record<string,string>}, files:string[]) {
+    expect(files).toEqual(expect.arrayContaining([pkg.main,...Object.values(pkg.bin)]));
+  }
+
+  it("requires the main file and every command even when they have different paths", () => {
+    const pkg = {main:"dist/library.js",bin:{server:"dist/index.js",identity:"dist/identity-cli.js"}};
+    const files = [pkg.main,...Object.values(pkg.bin)];
+    checkEntries(pkg,files);
+    for (const missing of files) expect(() => checkEntries(pkg,files.filter(p=>p!==missing))).toThrow();
+  });
+
   it("the published package carries no wallet or chain code and its versions agree", () => {
     const pkg = JSON.parse(readFileSync(new URL("../package.json", import.meta.url), "utf8"));
     const reg = JSON.parse(readFileSync(new URL("../server.json", import.meta.url), "utf8"));
     expect(SERVER_VERSION).toBe(pkg.version);
     expect(reg.version).toBe(pkg.version);
+    expect(pkg.scripts.prepublishOnly).toContain("npm run build && npm test -- --release");
+    expect(pkg.bin).toMatchObject({"synthfide-mcp":"dist/index.js","synthfide-identity":"dist/identity-cli.js"});
     for (const p of reg.packages ?? []) expect(p.version).toBe(pkg.version);
-    const out = spawnSync("npm pack --dry-run --json", { cwd: fileURLToPath(new URL("..", import.meta.url)), encoding: "utf8", shell: true }); // shell: npm is npm.cmd on Windows
-    expect(out.status, out.stderr).toBe(0);
-    const files: string[] = JSON.parse(out.stdout)[0].files.map((x: { path: string }) => x.path);
-    expect(files.some((p) => /abi|chain|wallet|trust|dispatch|founding/i.test(p))).toBe(false);
-    expect(files).toContain("dist/index.js");
+    const cache = testDir("sf-npm-");
+    const project = fileURLToPath(new URL("..", import.meta.url));
+    const compiled = fileURLToPath(new URL("..", built("index.js")));
+    for (const cwd of new Set([project, compiled])) {
+      const out = spawnSync("npm pack --dry-run --json --ignore-scripts", {
+        cwd, encoding: "utf8", shell: true, env: { ...process.env, npm_config_cache: cache, NODE_DISABLE_COMPILE_CACHE: "1" },
+      });
+      expect(out.status, out.stderr).toBe(0);
+      const files: string[] = JSON.parse(out.stdout)[0].files.map((x: { path: string }) => x.path);
+      expect(files.some((p) => /abi|chain|wallet|trust|dispatch|founding/i.test(p))).toBe(false);
+      // A clean checkout may have no build yet. Publishing always checks the real package.
+      if (cwd === compiled || process.env.SF_TEST_RELEASE === "1" || existsSync(join(cwd,"dist")))
+        checkEntries(pkg,files);
+    }
   });
 });
 
@@ -542,7 +566,7 @@ describe("data check script finds counterexamples", () => {
   const good = { name: "a/b", score: 90, tier: "gold", coverage: 1, passed: 9, total: 10, pending: 0, status: { docs: "pass" }, evidence: { docs: "README" }, tips: [], card: { en: "https://x.test/card/a/b.jpg?v=1", zh: "https://x.test/card/a/b.zh.jpg?v=1" } };
   const early = { limit: 500, awarded_total: 1, active_total: 1, remaining: 499, full: false };
   function check(report: Record<string, unknown> | null, opts: { row?: unknown[]; early?: unknown; flags?: string[] } = {}) {
-    const dir = mkdtempSync(join(tmpdir(), "cd-"));
+    const dir = testDir("cd-");
     mkdirSync(join(dir, "api", "a"), { recursive: true });
     writeFileSync(join(dir, "api", "index.json"), JSON.stringify({ fields: ["name", "title", "score", "passed", "total"], servers: [opts.row ?? ["a/b", "", (report as any)?.score ?? 90, (report as any)?.passed ?? 9, (report as any)?.total ?? 10]] }));
     if (report) writeFileSync(join(dir, "api", "a", "b.json"), JSON.stringify(report));

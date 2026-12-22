@@ -48,7 +48,7 @@ def snap(d, day):
 
 class Ledger(unittest.TestCase):
     def test_every_day_is_written_in_order_with_the_lists_as_of_its_end(self):
-        db, d = seeded(), tempfile.mkdtemp()
+        db, d = seeded(), self.enterContext(tempfile.TemporaryDirectory())
         old, G.PAGE = G.PAGE, 2  # many pages
         try:
             lines = G.run(db, d, now=datetime(2026, 12, 18, 3, tzinfo=timezone.utc), out=io.StringIO())
@@ -64,12 +64,12 @@ class Ledger(unittest.TestCase):
         self.assertEqual([(e["date"], e["event"]) for e in ev], [("2026-12-15", "first_observed"), ("2026-12-15", "first_observed"), ("2026-12-16", "modified"), ("2026-12-17", "removed")])
 
     def test_a_domain_whose_last_agent_was_removed_stays_with_an_empty_list(self):
-        db, d = seeded(), tempfile.mkdtemp()
+        db, d = seeded(), self.enterContext(tempfile.TemporaryDirectory())
         G.run(db, d, now=datetime(2026, 12, 19, 3, tzinfo=timezone.utc), out=io.StringIO())
         self.assertEqual(snap(d, "2026-12-18")["p.com"], {"agents": {}, "list_seen_at": "2026-12-18T00:20:00.000Z"})
 
     def test_a_missed_day_is_filled_by_the_next_run(self):
-        db, d = seeded(), tempfile.mkdtemp()
+        db, d = seeded(), self.enterContext(tempfile.TemporaryDirectory())
         G.run(db, d, now=datetime(2026, 12, 16, 3, tzinfo=timezone.utc), out=io.StringIO())  # writes the 15th
         out = io.StringIO()
         lines = G.run(db, d, now=datetime(2026, 12, 18, 3, tzinfo=timezone.utc), out=out)  # the run of the 17th failed
@@ -79,7 +79,7 @@ class Ledger(unittest.TestCase):
         self.assertFalse(any(c.isdigit() for c in out.getvalue().replace("2026-12-17", "")))  # the public log has no counts
 
     def test_a_changed_ledger_does_not_verify(self):
-        d = tempfile.mkdtemp()
+        d = self.enterContext(tempfile.TemporaryDirectory())
         G.run(seeded(), d, now=datetime(2026, 12, 18, 3, tzinfo=timezone.utc), out=io.StringIO())
         with open(os.path.join(d, "events.jsonl"), "a", encoding="utf-8") as f:
             f.write('{"event": "added"}\n')

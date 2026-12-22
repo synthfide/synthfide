@@ -1,1 +1,13 @@
 __pycache__/
+.sf-test-tmp/
+.synthfide-test-cache/
+cd-*/
+sf-tests-*/
+npm-cache/
+.npm/
+_cacache/
+_logs/
+*.log
+node-compile-cache/
+.vite/
+.vite-temp/

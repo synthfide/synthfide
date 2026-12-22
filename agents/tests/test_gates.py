@@ -564,9 +564,9 @@ class SiteCopy(unittest.TestCase):
         from unittest.mock import patch
         root = Path(HERE).parents[1]
         jobs = yaml.safe_load((root / ".github/workflows/mcp-score.yml").read_text(encoding="utf-8"))["jobs"]
-        agent = jobs["agents"]
+        agent = jobs["settle"]
         build = next(s for s in agent["steps"] if s.get("id") == "agent_build")
-        steps = jobs["scan"]["steps"]
+        steps = agent["steps"]
         with tempfile.TemporaryDirectory() as d:
             output = Path(d, "outputs")
             cache = Path(d, "agents/api/suggest.json")
@@ -586,14 +586,15 @@ class SiteCopy(unittest.TestCase):
                 B.suggestions([["example.org", "Demo"]])
                 self.assertEqual(output.read_text(), "")
         self.assertIn('export SUGGEST_OUTPUT="$GITHUB_OUTPUT"', build["run"])
-        self.assertEqual(agent["outputs"]["oversize"], "${{ steps.agent_build.outputs.oversize }}")
-        self.assertIn("agents", jobs["scan"]["needs"])
-        self.assertEqual(steps[0]["if"], "needs.agents.outputs.oversize == 'true'")
-        self.assertEqual(steps[0]["run"], "exit 1")
-        self.assertFalse(steps[0].get("continue-on-error"))
+        self.assertIn("agents", agent["needs"])
+        stop = next(s for s in steps if s.get("if") == "steps.agent_build.outputs.oversize == 'true'")
+        self.assertEqual(stop["run"], "exit 1")
+        self.assertFalse(stop.get("continue-on-error"))
         size = next(i for i, step in enumerate(steps) if step.get("run") == "python agents/site_check.py size _agents")
         self.assertFalse(steps[size].get("continue-on-error"))
         self.assertEqual(steps[size - 1]["with"]["path"], "_agents")
+        self.assertLess(steps.index(build), steps.index(stop))
+        self.assertLess(steps.index(stop), size - 1)
         self.assertLess(size, next(i for i, step in enumerate(steps) if step.get("name") == "Build site"))
         upload = next(step for step in steps if "upload-pages-artifact" in step.get("uses", ""))
         self.assertNotRegex(upload.get("if", ""), r"always\(|!cancelled\(|failure\(")
@@ -720,17 +721,15 @@ class Interrupted(unittest.TestCase):
         return {"o": other(), "h": signals(v1_card(name=name), attempted_at=d + "T01:00:00Z", checked_at=d + "T01:00:00Z")}
 
     def setUp(self):
-        self.base = tempfile.mkdtemp()
+        self.base = self.enterContext(tempfile.TemporaryDirectory())
         for n, name in ((1, "A"), (2, "B"), (3, "D")):  # every day has events
             AH.update(self.base, self.day(n, name), f"2026-12-{n:02d}")
         self.want = self.run_clean(self.base, 4)
-        self.empty = tempfile.mkdtemp()
+        self.empty = self.enterContext(tempfile.TemporaryDirectory())
         self.want_first = self.run_clean(self.empty, 1)
 
     def tearDown(self):
         AH.H._step = lambda name: None  # noqa: E731
-        for d in (self.base, self.empty):
-            shutil.rmtree(d, ignore_errors=True)
 
     def copy(self, src):
         d = tempfile.mkdtemp()
@@ -774,7 +773,7 @@ class Interrupted(unittest.TestCase):
                     try:
                         if step != "cleared":
                             self.assertNotEqual(AH.H.verify(d), [])  # an unfinished write never verifies
-                            sig = os.path.join(tempfile.mkdtemp(), "sig.json")
+                            sig = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "sig.json")
                             json.dump(self.day(n, "C"), open(sig, "w"))
                             with self.assertRaises(SystemExit):  # and is never built from
                                 B.main(sig, os.path.join(d, "out"), d)
@@ -828,7 +827,7 @@ class Interrupted(unittest.TestCase):
             AH.update(d, self.day(4, "C"), "2026-12-04")
         self.assertEqual(files(d), before)
         self.assertNotEqual(AH.H.verify(d), [])
-        sig = os.path.join(tempfile.mkdtemp(), "sig.json")
+        sig = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "sig.json")
         json.dump(self.day(4, "C"), open(sig, "w"))
         with self.assertRaises(SystemExit):
             B.main(sig, os.path.join(d, "out"), d)

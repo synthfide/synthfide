@@ -17,4 +17,11 @@
 
 接入包只请助手调用 `check_mcp`，把结论原样告诉用户。没装 MCP 时，直接打开 [Synthfide 搜索页](https://synthfide.com/mcp/)，用公开名称搜索。
 
+在终端里查一个服务器，可以直接用 [MCPorter](https://github.com/openclaw/mcporter)，不用任何配置。把 Registry 名称或安装命令写在 `target=` 后面：
+
+```sh
+npx mcporter call https://mcp.synthfide.com/mcp.check_mcp target=io.github.github/github-mcp-server
+npx mcporter call https://mcp.synthfide.com/mcp.check_mcp "target=npx -y @modelcontextprotocol/server-filesystem"
+```
+
 回报默认关闭。如果你同意回报，加上[回报段落](reports.md)：里面列出回报包含的内容，回报不含文字。详见[使用回报](../mcp-server/README.zh-CN.md#使用回报)。

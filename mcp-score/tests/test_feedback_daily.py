@@ -1,6 +1,7 @@
 import pathlib
-"""The daily feedback run: settles what a program can settle, folds usage counts, keeps report text out of the public summary."""
-import io, json, os, sys, unittest
+"""The daily feedback run: settles what a program can settle, reads usage counts from D1, keeps report text out of the public summary."""
+import io, json, os, sqlite3, sys, unittest
+from contextlib import redirect_stderr
 from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -11,20 +12,26 @@ class FakeKV:
     def __init__(self, items=None):
         self.d = dict(items or {})
         self.exp = {}
+        self.operations = []
 
     def keys(self, prefix):
+        self.operations.append(("list", prefix))
         return [{"name": k, **({"expiration": self.exp[k]} if k in self.exp else {})} for k in sorted(self.d) if k.startswith(prefix)]
 
     def get(self, k):
+        self.operations.append(("read", k))
         return self.d.get(k)
 
     def put(self, k, v, expiration=None, ttl=None):
+        self.operations.append(("write", k))
         self.d[k] = v
         if expiration:
             self.exp[k] = expiration
 
-    def delete(self, k):
-        self.d.pop(k, None)
+    def usage(self, day, week):
+        self.operations.append(("usage", day, week))
+        return ({"counts": {"check_mcp|verify|ok|<50ms": 5, "check_mcp|-|not_found|<50ms": 1}},
+                {"counts": {"check_mcp|verify|ok|<50ms": 3}})
 
 
 NOW = datetime(2026, 12, 18, 9, 0, tzinfo=timezone.utc)
@@ -86,23 +93,88 @@ class Run(unittest.TestCase):
         self.assertEqual(settled, 1)
         self.assertEqual(json.loads(kv.d["fb:fb_aaaaaaaaaaaa"])["status"], "rechecked")
         self.assertEqual(kv.exp["fb:fb_aaaaaaaaaaaa"], 1799999999)  # keeps its original expiry
-        agg = json.loads(kv.d["agg:2026-12-17"])
-        self.assertEqual(agg["counts"]["check_mcp|verify|ok|<50ms"], 5)
-        self.assertNotIn("sig:2026-12-17:a", kv.d)
-        self.assertIn("sig:2026-12-18:c", kv.d)  # today's batches wait for tomorrow
+        self.assertIn(("usage", "2026-12-17", "2026-12-10"), kv.operations)
+        self.assertIn("7 days earlier: 3 calls", text)
+        self.assertIn("6 calls, error rate 0.0%, not-found rate 16.7%", text)
         self.assertIn("verify: 5", text)
         self.assertIn("SECRET-LOOKING user text", text)
         self.assertNotIn("@x/y", text)  # names that were looked up are never kept, even from old batches
         self.assertNotIn("SECRET-LOOKING", out.getvalue())  # report text never reaches the public summary
+        self.assertIn("Feedback / 反馈", out.getvalue())
+        self.assertIn("本次自动回复：1", out.getvalue())
+        self.assertIn("未找到结果占比：16.7%", out.getvalue())
         self.assertIn("digest:2026-12-17", kv.d)
 
-    def test_rerun_after_a_stop_does_not_count_twice(self):
-        # review finding: the fold used to add to agg and then delete batches; a stop in between counted them twice
-        kv = FakeKV({"agg:2026-12-17": json.dumps({"counts": {"x|-|ok|<50ms": 5}}),
-                     "sig:2026-12-17:left": json.dumps({"counts": {"x|-|ok|<50ms": 2}})})
-        F.run(kv, NOW, server_data=lambda n: None, lookup=lambda t: None, out=io.StringIO())
-        self.assertEqual(json.loads(kv.d["agg:2026-12-17"])["counts"]["x|-|ok|<50ms"], 5)
-        self.assertNotIn("sig:2026-12-17:left", kv.d)
+    def test_thousands_of_legacy_keys_cost_no_operations_even_on_rerun(self):
+        kv = FakeKV({f"sig:2026-12-17:{i}": "{}" for i in range(5000)})
+        for _ in range(2):
+            F.run(kv, NOW, out=io.StringIO())
+        self.assertEqual(kv.operations, [("list", "fb:"), ("usage", "2026-12-17", "2026-12-10"),
+                                         ("write", "digest:2026-12-17")] * 2)
+        self.assertEqual(len(kv.d), 5001)
+
+    def test_failed_usage_rerun_preserves_complete_digest_with_writes_available(self):
+        kv = FakeKV()
+        key = "digest:2026-12-17"
+        F.run(kv, NOW, out=io.StringIO())
+        saved = kv.d[key]
+        self.assertIn("6 calls", saved)
+        self.assertIn("7 days earlier: 3 calls", saved)
+
+        def fail(*args):
+            raise RuntimeError("private")
+
+        kv.usage = fail
+        out, warnings = io.StringIO(), io.StringIO()
+        with redirect_stderr(warnings):
+            _, text = F.run(kv, NOW, out=out)
+        self.assertEqual(kv.d[key], saved)
+        self.assertEqual(kv.operations.count(("write", key)), 1)
+        self.assertIn("usage counts unavailable / 暂时无法读取使用统计", out.getvalue())
+        self.assertIn("未更新日报", warnings.getvalue())
+        self.assertIn("暂时无法读取使用统计", text)
+        self.assertNotIn("private", out.getvalue() + warnings.getvalue())
+        self.assertNotIn("0.0%", text)
+
+    def test_empty_usage_is_a_successful_run(self):
+        kv = FakeKV()
+        kv.usage = lambda *args: (None, None)
+        out = io.StringIO()
+        _, text = F.run(kv, NOW, out=out)
+        self.assertEqual(kv.d["digest:2026-12-17"], text)
+        self.assertIn("当天没有使用记录", text)
+        self.assertIn("No usage recorded for this day / 当天没有使用记录", out.getvalue())
+
+    def test_write_block_keeps_summary_honest(self):
+        class Down(FakeKV):
+            def put(self, *args, **kwargs):
+                raise RuntimeError("private")
+
+        kv = Down({"fb:fb_aaaaaaaaaaaa": json.dumps(rep(message="private"))})
+        out, warnings = io.StringIO(), io.StringIO()
+        with redirect_stderr(warnings):
+            settled, text = F.run(kv, NOW, server_data=lambda n: {"checked_at": "2027"}, out=out)
+        self.assertEqual(settled, 0)
+        self.assertIn("本次自动回复：0", out.getvalue())
+        self.assertIn("Daily report could not be saved. / 日报保存失败。", warnings.getvalue())
+        self.assertNotIn("private", out.getvalue() + warnings.getvalue())
+        self.assertIn("6 calls", text)
+        self.assertEqual(json.loads(kv.d["fb:fb_aaaaaaaaaaaa"])["status"], "received")
+
+    def test_page_limit_or_read_failure_never_publishes_a_partial_digest(self):
+        for method in ("keys", "get"):
+            kv = FakeKV({"fb:fb_aaaaaaaaaaaa": json.dumps(rep())})
+
+            def fail(*args):
+                raise OSError("private")
+
+            setattr(kv, method, fail)
+            out, warnings = io.StringIO(), io.StringIO()
+            with redirect_stderr(warnings):
+                self.assertEqual(F.run(kv, NOW, out=out), (0, ""))
+            self.assertEqual(out.getvalue(), "")
+            self.assertNotIn("private", warnings.getvalue())
+            self.assertNotIn("digest:2026-12-17", kv.d)
 
     def test_bad_report_does_not_stop_the_run(self):
         kv = FakeKV({"fb:fb_cccccccccccc": "{not json", "fb:fb_dddddddddddd": json.dumps(rep(ref="fb_dddddddddddd", kind="broken", message="lone \ud83d half", check=None, day="2026-12-17", source="agent")),
@@ -116,8 +188,55 @@ class Run(unittest.TestCase):
         src = pathlib.Path(F.__file__).read_text(encoding="utf-8")
         self.assertIn('kv.put(f"digest:{yday}", text, ttl=30 * 86400)', src)
 
-    def test_fold_survives_bad_batches(self):
-        self.assertEqual(F.fold([None, "{", json.dumps({"counts": {"a|b|ok|<1s": "x"}})]), {"counts": {}})
+
+class Storage(unittest.TestCase):
+    def test_real_schema_and_rest_sql_share_limits_across_runs(self):
+        db = sqlite3.connect(":memory:")
+        self.addCleanup(db.close)
+        schema = pathlib.Path(F.__file__).resolve().parents[1] / "mcp-server/worker/schema.sql"
+        db.executescript(schema.read_text(encoding="utf-8"))
+        db.row_factory = sqlite3.Row
+        db.executemany("INSERT INTO digest_counts VALUES (?, 'http_check|verify|ok|<1s', ?)",
+                       [("2026-12-17", 7), ("2026-12-10", 8), ("2026-12-18", 99), ("2001-01-01", 2)])
+        writes = []
+
+        def send(req, timeout):
+            if req.full_url.endswith("/query"):
+                self.assertTrue(req.full_url.endswith("/d1/database/abc/query"))
+                payload = json.loads(req.data)
+                data = [dict(row) for row in db.execute(payload["sql"], payload["params"])]
+                result = [{"success": True, "results": data}]
+            elif "/d1/database?" in req.full_url:
+                result = [{"name": "synthfide-outcomes", "uuid": "abc"}]
+            elif req.method == "PUT":
+                writes.append(req.full_url)
+                result = None
+            elif "/keys?" in req.full_url:
+                self.assertIn("prefix=fb%3A", req.full_url)
+                result = []
+            else:
+                result = [{"title": F.TITLE, "id": "kv"}]
+            return io.BytesIO(json.dumps({"success": True, "result": result}).encode())
+
+        a, b = [F.KV("token", "account", send) for _ in range(2)]
+        yesterday, prior = a.usage("2026-12-17", "2026-12-10")
+        self.assertEqual([F.rates(x)[0] for x in (yesterday, prior)], [7, 8])
+        for i in range(80):
+            (a if i % 2 else b).put("fb:report", "x")
+        with self.assertRaises(RuntimeError):
+            a.put("fb:report", "x")
+        self.assertEqual(len(writes), 80)
+        for _ in range(10):
+            a.put("digest:day", "x")
+        with self.assertRaises(RuntimeError):
+            b.put("digest:day", "x")
+        self.assertEqual(len(writes), 90)
+        for _ in range(35):
+            a.keys("fb:")
+        with self.assertRaises(RuntimeError):
+            b.keys("fb:")
+        a.expire_counts()
+        self.assertIsNone(db.execute("SELECT 1 FROM digest_counts WHERE day='2001-01-01'").fetchone())
 
 
 class SetState(unittest.TestCase):

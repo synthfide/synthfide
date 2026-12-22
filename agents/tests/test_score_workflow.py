@@ -1,0 +1,242 @@
+"""Dependency and publication checks for the daily and exercise paths."""
+import unittest
+import os
+import shutil
+import subprocess
+import tempfile
+import tomllib
+from pathlib import Path
+
+import yaml
+
+WORKFLOWS = Path(__file__).resolve().parents[2] / ".github/workflows"
+SCORE = (WORKFLOWS / "mcp-score.yml").read_text(encoding="utf-8")
+CONFIG = yaml.safe_load(SCORE)
+JOBS = CONFIG["jobs"]
+
+
+class ScoreWorkflow(unittest.TestCase):
+    @unittest.skipUnless(shutil.which("bash"), "requires bash")
+    def test_both_clocks_and_manual_full_use_the_completion_marker(self):
+        step = next(s for s in JOBS["due"]["steps"] if s.get("id") == "d")
+        script = step["run"].replace("${{ github.repository }}", "a/b").replace("${{ github.run_id }}", "42")
+        clocks = CONFIG[True]["schedule"]
+        self.assertEqual([c["cron"] for c in clocks], [f"17 {h} * * *" for h in (3, 9, 15)])
+        self.assertFalse(CONFIG["concurrency"]["cancel-in-progress"])
+        self.assertNotIn("workflow_dispatch", CONFIG["concurrency"]["group"])
+        prelude = """
+python3() { test "$1" = mcp-score/due.py && echo run=false; }
+gh() { test "$*" = 'run cancel 42 -R a/b' && echo cancelled; }
+sleep() { exit 0; }
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            for event, quick, dry in [("schedule", False, False), ("workflow_dispatch", False, False),
+                                      ("workflow_dispatch", True, False), ("workflow_dispatch", False, True)]:
+                out = Path(tmp, "out")
+                out.write_bytes(b"")
+                env = dict(os.environ, QUICK=str(quick).lower(), DRY=str(dry).lower(),
+                           GITHUB_OUTPUT=out.as_posix(), GITHUB_EVENT_NAME=event)
+                result = subprocess.run([shutil.which("bash"), "-ec", prelude + script], env=env,
+                                        check=True, capture_output=True, text=True)
+                self.assertIn("run=" + str(quick or dry).lower(), out.read_text())
+                self.assertEqual("cancelled" in result.stdout, not (quick or dry))
+
+    def test_clock_is_independent_of_container_and_signing_keys(self):
+        path = WORKFLOWS.parents[1] / "deploy/cloudflare"
+        clock = tomllib.loads((path / "clock/wrangler.toml").read_text())
+        self.assertEqual(clock["triggers"]["crons"], ["17 3 * * *"])
+        self.assertFalse(clock["workers_dev"])
+        for key in ("durable_objects", "kv_namespaces", "r2_buckets", "containers"):
+            self.assertNotIn(key, clock)
+        flow = yaml.safe_load((WORKFLOWS / "score-cloud.yml").read_bytes())
+        self.assertEqual(set(flow["jobs"]), {"clock"})
+        self.assertNotIn("needs", flow["jobs"]["clock"])
+        self.assertNotIn("SYNTHFIDE_SIGNING_KEY", str(flow))
+
+    def test_registry_fanout_and_single_writer(self):
+        self.assertEqual(SCORE.count("python scan.py registry "), 1)
+        self.assertEqual(JOBS["registry"]["needs"], "due")
+        self.assertIn("!inputs.trials_only", JOBS["registry"]["if"])
+        for job in ("scan", "agents", "osv", "tools"):
+            self.assertEqual(JOBS[job]["needs"], ["due", "registry"])
+            self.assertIn("!inputs.trials_only", JOBS[job]["if"])
+            self.assertIn("!inputs.quick", JOBS[job]["if"])
+            self.assertIn("registry-${{ needs.registry.outputs.artifact }}", str(JOBS[job]["steps"]))
+        self.assertIn("agent_scan.py hosts ../mcp-score/data/official.json", SCORE)
+        self.assertIn("python sources.py merge", SCORE)
+        self.assertEqual({name for name, job in JOBS.items() if "push_ledger.sh" in str(job)}, {"settle"})
+        self.assertEqual(set(JOBS["settle"]["needs"]), set(JOBS) - {"settle"})
+        self.assertIn("needs.scan.result == 'success'", JOBS["settle"]["if"])
+        self.assertIn("steps.topen.outputs.bootstrap == ''", SCORE)
+        self.assertLess(SCORE.index("FETCH_HEAD:tools-enabled"), SCORE.index("id: initial_read"))
+        self.assertLess(SCORE.index("id: initial_read"), SCORE.index("Use the kept state"))
+        self.assertIn("--exclude /_o_work", SCORE)
+        self.assertIn("--exclude /_profiles", SCORE)
+
+    def test_directory_budget_is_independent_of_full_and_reruns(self):
+        self.assertNotIn("sources.py fetch", SCORE)
+        self.assertNotIn("directories", JOBS)
+        workflow = (WORKFLOWS / "mcp-directories.yml").read_text(encoding="utf-8")
+        directory = yaml.safe_load(workflow)
+        self.assertFalse(directory["concurrency"]["cancel-in-progress"])
+        self.assertEqual(workflow.count("sources.py fetch data/sources --budget-minutes 60"), 1)
+        self.assertLess(workflow.index("directories.sh reserve"), workflow.index("sources.py fetch"))
+        self.assertLess(workflow.index("sources.py fetch"), workflow.index("directories.sh save"))
+        self.assertIn("if: steps.reserve.outputs.day != ''", workflow)
+        self.assertLess(SCORE.index("directories.sh restore"), SCORE.index("sources.py merge"))
+        for wf in (workflow, SCORE):
+            self.assertIn("metrics/step.sh", wf)
+
+    def test_exercises_share_the_write_queue_and_never_mark_a_full_run(self):
+        inputs = CONFIG[True]["workflow_dispatch"]["inputs"]  # PyYAML reads on as True
+        self.assertEqual(inputs["trials_only"]["type"], "boolean")
+        self.assertFalse(inputs["trials_only"]["default"])
+        self.assertNotIn("trials_only", CONFIG["concurrency"]["group"])
+        self.assertIn("inputs.trials_only", CONFIG["env"]["QUICK"])
+        self.assertIn("inputs.trials_only", JOBS["settle"]["if"])
+        steps = JOBS["settle"]["steps"]
+        ids = {s.get("id"): s for s in steps}
+        self.assertIn("env.QUICK != 'true'", ids["claims"]["if"])
+        for step in ("check_trials", "replace_trials"):
+            self.assertEqual(ids[step]["if"], "env.TRIALS_ONLY == 'true'")
+        self.assertEqual(ids["exercises"]["continue-on-error"], "${{ !inputs.trials_only }}")
+        self.assertIn("publication.py restore", ids["check_trials"]["run"])
+        self.assertIn("rebuild-${{ github.run_attempt }}", SCORE)
+        self.assertNotIn("steps.check_trials.outputs.run", SCORE)
+        for job in ("registry", "scan", "osv"):
+            self.assertIn("needs." + job + ".outputs.artifact", SCORE.split("publication.py bind")[1].splitlines()[0])
+        order = ["id: check_trials", "id: exercises", "id: replace_trials", "daily_archive.py append",
+                 "subject-path: ledger/history/manifest.jsonl", "name: Build site",
+                 "id: render_cards", "publication.py stamp", "upload-pages-artifact", "publication.py stage",
+                 "git add archive", "name: Mark today's full run"]
+        self.assertEqual([SCORE.index(k) for k in order], sorted(SCORE.index(k) for k in order))
+        marker = ids["confirmed"]
+        self.assertIn("publication.py marker", marker["run"])
+        for gate in ("env.QUICK != 'true'", "env.DRY != 'true'", "steps.agent_day.outcome == 'success'",
+                     "steps.outcomes_pushed.outputs.pushed == 'true'", "steps.delegations_pushed.outcome == 'success'",
+                     "steps.claims.outputs.settled == 'true'", "steps.sync.outputs.synced == 'true'"):
+            self.assertIn(gate, marker["if"])
+
+    def test_only_main_can_start_a_signed_run(self):
+        check = next(s for s in JOBS["due"]["steps"] if s.get("id") == "check_inputs")
+        self.assertIn("github.ref != 'refs/heads/main'", check["if"])
+        self.assertIn("inputs.deploy && !inputs.quick", check["if"])
+        self.assertIn("exit 1", check["run"])
+        seal = next(s for s in JOBS["settle"]["steps"] if s.get("id") == "sign_history")
+        self.assertIn("github.ref == 'refs/heads/main'", seal["if"])
+        self.assertIn("needs.due.outputs.run == 'true'", JOBS["settle"]["if"])
+
+    def test_recovery_uses_bound_inputs_even_after_publication(self):
+        steps = JOBS["settle"]["steps"]
+        ids = {s.get("id"): s for s in steps}
+        self.assertIn("!inputs.target_chain", JOBS["registry"]["if"])
+        self.assertIn("inputs.target_chain", JOBS["settle"]["if"])
+        read = ids["read_history"]["run"]
+        self.assertNotIn("publication.py pending", read)
+        self.assertIn('if [ -n "$TARGET_CHAIN" ]', read)
+        self.assertIn('publication.py restore "$original"', read)
+        for step in steps:
+            if "publication.py restore" in step.get("run", "") or "publication.py stage" in step.get("run", ""):
+                self.assertIn("LEDGER_PRIVATE_KEY", step["env"])
+        site = (WORKFLOWS / "site-cloudflare.yml").read_text(encoding="utf-8")
+        self.assertEqual(site.count("inputs[target_chain]"), site.count("inputs[quick]=true"))
+        self.assertIn("steps.pending.outputs.chain", site)
+
+    def test_invalid_scans_are_isolated_from_valid_references_and_cache(self):
+        steps = JOBS["agents"]["steps"]
+        by_id = {s.get("id"): s for s in steps}
+        self.assertIn("agent_pending.py check", by_id["original"]["run"])
+        self.assertIn("steps.original.outputs.digest", by_id["saved_scan"]["if"])
+        self.assertIn("steps.saved_scan.outcome == 'success'", by_id["pending"]["if"])
+        self.assertIn("steps.original.outputs.digest", next(s for s in steps if s.get("name") == "Save agent signals")["if"])
+        evidence = next(s for s in steps if "agent-invalid-" in str(s))
+        self.assertIn("steps.original.outcome == 'failure'", evidence["if"])
+        self.assertTrue(evidence["with"]["path"].endswith(".sealed"))
+        self.assertIn("agent_pending.py check", next(s for s in JOBS["settle"]["steps"] if s.get("id") == "agent_day")["run"])
+
+    def test_scan_evidence_and_scan_failure_are_handled_before_settlement(self):
+        ids = {s.get("id"): s for s in JOBS["settle"]["steps"]}
+        self.assertIn("steps.reference_sites.outputs.ok", JOBS["scan"]["outputs"]["site_net_ok"])
+        self.assertNotIn("reference_sites", ids)
+        self.assertIn("needs.scan.outputs.site_net_ok", ids["claims"]["env"]["SITE_NET_OK"])
+        self.assertIn("needs.agents.outputs.digest", JOBS["settle"]["if"])
+        self.assertIn("agent-pending-", str(JOBS["agents"]["steps"]))
+        self.assertLess(SCORE.index("id: defer_agents"), SCORE.index("Stop the build when"))
+        self.assertIn("agent_pending.py remember", ids["defer_agents"]["run"])
+        record = ids["agent_day"]["run"]
+        self.assertIn('agent_pending.py record _profiles/agents/waiting.json "$SCAN_DAY" "$work" agents/data/agents.json --psl /tmp/psl.dat', record)
+        self.assertLess(record.index("agent_pending.py record"), record.index("retention.py project"))
+
+    def test_profile_install_failure_keeps_checked_pages_and_blocks_completion(self):
+        ids = {s.get("id"): s for s in JOBS["settle"]["steps"]}
+        self.assertTrue(ids["profile_dependencies"]["continue-on-error"])
+        for key in ("agent_build", "confirmed"):
+            self.assertIn("steps.profile_dependencies.outcome == 'success'", ids[key]["if"])
+        self.assertIn("steps.profile_dependencies.outcome", ids["agent_day"]["run"])
+        self.assertIn("steps.agent_build.outputs.built != 'true'", SCORE)
+        self.assertIn("python agents/site_check.py _agents", ids["add_profiles"]["run"])
+
+    def test_bootstrap_requires_a_new_marker_for_read_and_save(self):
+        ids = {s.get("id"): s for s in JOBS["settle"]["steps"]}
+        enable = ids["enable"]["run"]
+        self.assertIn('tool_list.py initial mcp-score/data/tools.json.gz ledger/tools-enabled "$OPENED" "$current"', enable)
+        self.assertIn('if [ "$first" = yes ]', enable)
+        self.assertIn("needs.tools.outputs.run", ids["initial_read"]["env"]["OPEN_RUN"])
+        self.assertLess(enable.index("FETCH_HEAD:tools-enabled"), enable.index('echo "first=true"'))
+        for key in ("initial_read", "keep_tools"):
+            self.assertIn("steps.enable.outputs.first == 'true'", ids[key]["if"])
+
+    def test_waiting_exercises_are_kept_when_another_full_run_arrives(self):
+        queue = CONFIG["concurrency"]
+        self.assertEqual(queue["queue"], "max")
+        self.assertFalse(queue["cancel-in-progress"])
+        self.assertEqual(queue["group"], "mcp-score-${{ (github.event_name == 'push' || inputs.quick) && 'quick' || 'full' }}")
+
+    def test_save_is_mandatory_after_checks(self):
+        steps = JOBS["settle"]["steps"]
+        check, save = steps[-2:]
+        self.assertEqual(check["name"], "Confirm all daily checks / 确认当天检查全部完成")
+        self.assertEqual(save["if"], "env.QUICK != 'true' && env.DRY != 'true'")
+        self.assertIn("steps.confirmed.outcome", save["env"]["CONFIRMED"])
+        self.assertIn('if [ "$CONFIRMED" != success ]', save["run"])
+        self.assertIn("exit 1", save["run"])
+        for step in (check, save):
+            self.assertFalse(step.get("continue-on-error", False))
+        self.assertIn('completion.py save "$RUNNER_TEMP/marker"', save["run"])
+        checkout = JOBS["due"]["steps"][0]["with"]["sparse-checkout"].splitlines()
+        for path in ("mcp-score/completion.py", "mcp-score/publication.py", "mcp-score/verify_daily.py",
+                     "mcp-score/score.py", "agents/reach.py", "agents/agent_card.py"):
+            self.assertIn(path, checkout)
+
+    def test_repair_is_manual_main_only_and_shares_full_queue(self):
+        flow = yaml.safe_load((WORKFLOWS / "repair-daily.yml").read_bytes())
+        self.assertEqual(set(flow[True]), {"workflow_dispatch"})
+        self.assertEqual(flow["concurrency"], {"group": "mcp-score-full", "queue": "max", "cancel-in-progress": False})
+        repair = flow["jobs"]["repair"]
+        self.assertIn("github.ref == 'refs/heads/main'", repair["if"])
+        permission = repair["steps"][0]["run"]
+        for term in ("GITHUB_ACTOR", "GITHUB_TRIGGERING_ACTOR", "collaborators/", "exit 1"):
+            self.assertIn(term, permission)
+        self.assertIn('completion.py repair "$ORIGINAL_RUN"', repair["steps"][-1]["run"])
+        self.assertNotIn("scan.py", str(flow))
+
+    def test_locked_clock_install_and_separate_keys(self):
+        import json
+        path = WORKFLOWS.parents[1] / "deploy/cloudflare/clock"
+        version = json.loads((path / "package.json").read_bytes())["devDependencies"]["wrangler"]
+        self.assertRegex(version, r"^4\.\d+\.\d+$")
+        packages = json.loads((path / "package-lock.json").read_bytes())["packages"]
+        self.assertEqual(packages[""]["devDependencies"]["wrangler"], version)
+        self.assertEqual(packages["node_modules/wrangler"]["version"], version)
+        self.assertTrue(all(entry.get("integrity") for key, entry in packages.items() if key))
+        flow = yaml.safe_load((WORKFLOWS / "score-cloud.yml").read_bytes())
+        steps = flow["jobs"]["clock"]["steps"]
+        install, deploy, upload = steps[-3:]
+        self.assertNotIn("secrets.", str(steps[:-2]))
+        self.assertIn("npm ci --ignore-scripts", install["run"])
+        self.assertNotIn("npx", str(flow))
+        self.assertNotIn("DISPATCH_TOKEN", deploy["env"])
+        self.assertIn("./node_modules/.bin/wrangler deploy", deploy["run"])
+        self.assertNotIn("DISPATCH_TOKEN", deploy["run"])
+        self.assertIn("SCORE_DISPATCH_TOKEN", upload["env"]["DISPATCH_TOKEN"])
+        self.assertIn("./node_modules/.bin/wrangler secret put", upload["run"])

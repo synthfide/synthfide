@@ -51,13 +51,27 @@ describe("verdict: one plain sentence", () => {
   });
 
   it("reports the gap even at a high score", () => {
-    expect(verdict(scored(94, ["security"]), "zh")).toEqual({ level: "go", text: "公开信息缺少安全问题联系方式。" });
-    expect(verdict(scored(94, ["security"]), "en")).toEqual({ level: "go", text: "Public information is missing a security contact." });
+    expect(verdict(scored(94, ["security"]), "zh")).toEqual({ level: "go", text: "公开信息缺少安全问题联系方式，实际调用还没有公开练习结果。" });
+    expect(verdict(scored(94, ["security"]), "en")).toEqual({ level: "go", text: "Public information is missing a security contact, and there are no public exercise results for actual tool calls yet." });
   });
 
   it("every check has everyday words, in both languages, with no check id left over", () => {
     expect(PLAIN.map((p) => p[0]).sort()).toEqual(ALL.filter((id) => !["active", "distribution", "version_match"].includes(id)).sort()); // those three have a sentence of their own
     for (const [, en, zh] of PLAIN) { expect(en).toMatch(/^[a-z]/); expect(zh).toMatch(/[\u4e00-\u9fff]/); }
+  });
+
+  it("explains each missing check in concerns and summary", () => {
+    const client = { page: () => "", cardUrl: () => "" } as unknown as ScoreClient;
+    for (const id of ALL) for (const lang of ["en", "zh"] as const) {
+      const out = checkResult(client, scored(90, [id]), lang).structuredContent;
+      expect(out.concerns).toHaveLength(1);
+      const gap = out.concerns[0];
+      expect(gap).not.toBe(id);
+      expect(gap).not.toBe(LABELS[id][lang === "zh" ? 1 : 0]);
+      expect(out.summary).toContain(gap);
+      expect(out.summary).not.toMatch(/Missing:|缺少：/);
+      if (id === "versions") expect(gap).toBe(lang === "zh" ? "没找到公开的版本记录" : "No public version history found");
+    }
   });
 
   it("names the two most important gaps, and says there are more", () => {
@@ -67,14 +81,14 @@ describe("verdict: one plain sentence", () => {
   });
 
   it("describes disclosure without giving permission to install", () => {
-    expect(verdict(scored(100), "en").text).toBe("Its public information is complete. All applicable transparency checks passed.");
+    expect(verdict(scored(100), "en").text).toBe("Its public information is complete, and there are no public exercise results for actual tool calls yet.");
     for (const k of [scored(100), scored(98, ["docs"]), scored(95, [], { pending: 1 }), scored(70)]) {
       for (const v of both(k)) expect(v.text).not.toMatch(/to install|放心装|可以装/i);
     }
   });
 
   it("goes by score: 90 and up, 60 and up, below 60", () => {
-    expect(verdict(scored(100), "zh").text).toBe("公开信息完整，适用的透明度检查都已通过。");
+    expect(verdict(scored(100), "zh").text).toBe("公开信息完整，实际调用还没有公开练习结果。");
     expect(verdict(scored(90, ["versions"]), "zh").level).toBe("go");
     expect(verdict(scored(89, ["versions"]), "zh").level).toBe("ok");
     expect(verdict(scored(60), "en").text).toBe("Public information is available. See the checks for details.");
@@ -83,11 +97,11 @@ describe("verdict: one plain sentence", () => {
 
   it("public vulnerability records, no longer maintained, no package or an unpublished version come before the score", () => {
     const bi = [{ via: { type: "npm" }, vulnerabilities: { count: 0 } }, { via: { type: "pypi" }, vulnerabilities: { count: 3 } }];
-    expect(verdict(scored(100, [], { before_install: bi }), "zh")).toEqual({ level: "look", text: "装之前多看一眼：它的一种安装方式所写的版本有 3 条公开的漏洞记录。" });
-    expect(verdict(scored(100, [], { before_install: [{ vulnerabilities: { count: 1 } }] }), "en").text).toBe("Take a closer look before installing: the version it lists has 1 public vulnerability record.");
+    expect(verdict(scored(100, [], { before_install: bi }), "zh")).toEqual({ level: "look", text: "装之前多看一眼：它的一种安装方式所写的版本有 3 条公开的漏洞记录，实际调用还没有公开练习结果。" });
+    expect(verdict(scored(100, [], { before_install: [{ vulnerabilities: { count: 1 } }] }), "en").text).toBe("Take a closer look before installing: the version it lists has 1 public vulnerability record, and there are no public exercise results for actual tool calls yet.");
     expect(verdict(scored(100, [], { before_install: [{ vulnerabilities: { count: "9" } }, { vulnerabilities: null }] as never }), "zh").level).toBe("go"); // unreadable counts are not counted
-    expect(verdict(scored(95, ["active"]), "zh").text).toBe("装之前多看一眼：它已被标为不再维护。");
-    expect(verdict(scored(90, ["version_match"]), "zh")).toEqual({ level: "look", text: "装之前多看一眼：没能核实它所写的版本已经正式发布。" });
+    expect(verdict(scored(95, ["active"]), "zh")).toEqual({ level: "look", text: "装之前多看一眼：它已被标为不再维护，实际调用还没有公开练习结果。" });
+    expect(verdict(scored(90, ["version_match"]), "zh")).toEqual({ level: "look", text: "装之前多看一眼：没能核实它所写的版本已经正式发布，实际调用还没有公开练习结果。" });
     expect(verdict(scored(90, ["distribution"]), "en").level).toBe("look");
   });
 
@@ -98,9 +112,9 @@ describe("verdict: one plain sentence", () => {
 
   it("a partly met check is named as missing, never 'still being checked'", () => {
     const k = scored(97); k.report!.status!.recent = "partial:7";
-    expect(verdict(k, "zh").text).toBe("公开信息缺少最近半年的更新。");
+    expect(verdict(k, "zh").text).toBe("公开信息缺少最近半年的更新，实际调用还没有公开练习结果。");
     k.report!.status!.security = "unknown"; k.report!.pending = 5;
-    expect(verdict(k, "zh").text).toBe("公开信息缺少最近半年的更新，还有几项在核对。");
+    expect(verdict(k, "zh").text).toBe("公开信息缺少最近半年的更新，还有几项在核对，实际调用还没有公开练习结果。");
     expect(verdict(k, "en").text).not.toContain("only");
   });
 
@@ -113,12 +127,12 @@ describe("verdict: one plain sentence", () => {
 
   it("says 'complete' only when every check that applies has passed", () => {
     const k = scored(99); k.report!.status!.security = "pending";
-    expect(verdict(k, "zh").text).toBe("还有几项在核对。");
+    expect(verdict(k, "zh").text).toBe("还有几项在核对，实际调用还没有公开练习结果。");
     k.report!.status!.security = "na";
-    expect(verdict(k, "zh").text).toBe("公开信息完整，适用的透明度检查都已通过。");
+    expect(verdict(k, "zh").text).toBe("公开信息完整，实际调用还没有公开练习结果。");
     k.report!.pending = 5;
     expect(complete(k.report)).toBe(false);
-    expect(verdict(k, "zh").text).toBe("还有几项在核对。");
+    expect(verdict(k, "zh").text).toBe("还有几项在核对，实际调用还没有公开练习结果。");
   });
 
   it("a withdrawn server is never 'good to install', whatever its score", () => {

@@ -5,6 +5,8 @@ name: Site on Cloudflare
 # host byte for byte against the build. Static asset requests are free and unlimited, so this costs nothing per visit.
 # Hosts: preview.synthfide.com (checked after every deploy) and synthfide.com (switched over on 2026-12-17).
 on:
+  schedule:
+    - cron: "23,53 * * * *"
   workflow_run:
     workflows: ["MCP Transparency Score"]
     types: [completed]
@@ -32,12 +34,40 @@ defaults:
     shell: bash  # bash -eo pipefail: a failure piped into tee still stops the step
 
 jobs:
+  recover:
+    if: github.event_name == 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/checkout@v5
+        with:
+          ref: mcp-data
+          path: ledger
+          sparse-checkout: archive
+      - id: pending
+        run: python3 mcp-score/publication.py pending >> "$GITHUB_OUTPUT"
+      - name: Retry an unpublished daily list
+        if: steps.pending.outputs.run != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RUN: ${{ steps.pending.outputs.run }}
+          SHA: ${{ steps.pending.outputs.sha }}
+          TARGET_CHAIN: ${{ steps.pending.outputs.chain }}
+        run: |
+          api="repos/$GITHUB_REPOSITORY/actions"
+          art=$(gh api "$api/runs/$RUN/artifacts" --jq '[.artifacts[] | select(.name=="github-pages" and (.expired|not)) | .id][0] // empty' || true)
+          if [ "$SHA" = "$GITHUB_SHA" ] && [ -n "$art" ]; then
+            gh api -X POST "$api/workflows/site-cloudflare.yml/dispatches" -f ref=main -f "inputs[run]=$RUN"
+          else
+            gh api -X POST "$api/workflows/mcp-score.yml/dispatches" -f ref=main -f 'inputs[quick]=true' -f 'inputs[deploy]=true' -f "inputs[target_chain]=${TARGET_CHAIN:?}"
+          fi
+
   deploy:
     concurrency:
       group: site-cloudflare
       cancel-in-progress: false
     # a failed build has no site to publish, and a dry run publishes nothing, not even by a rebuild
-    if: github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && !endsWith(github.event.workflow_run.display_title, '(dry)'))
+    if: github.event_name != 'schedule' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && !endsWith(github.event.workflow_run.display_title, '(dry)')))
     runs-on: ubuntu-latest
     timeout-minutes: 120
     outputs:
@@ -88,15 +118,11 @@ jobs:
             echo "stale=true" >> "$GITHUB_OUTPUT"
           fi
           # (a later commit can skip the site build, e.g. one that changes only assets/, so main may have no build at all)
-          n1=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&head_sha=$head&status=in_progress" --jq '.total_count')
-          n2=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/runs?branch=main&head_sha=$head&status=queued" --jq '.total_count')
-          going=$(( n1 + n2 ))
-          # A build of main already on its way publishes itself. Otherwise rebuild when this run scanned (daily or by hand:
-          # its data is newer than main's build), or when main has no finished build at all.
-          full=false; case "$RUN_TITLE" in *"(full)") full=true;; esac
-          if [ "$going" = 0 ] && { [ "$full" = true ] || [ -z "$cur" ]; }; then
+          full=false; case "$RUN_TITLE" in *"(full)"|*"(trials_only)") full=true;; esac
+          if [ "$full" = true ] || [ -z "$cur" ]; then
+            target=$(gh api -H "Accept: application/vnd.github.raw+json" "repos/$GITHUB_REPOSITORY/contents/archive/chain.jsonl?ref=mcp-data" | sha256sum | cut -d' ' -f1)
             gh api -X POST "repos/$GITHUB_REPOSITORY/actions/workflows/mcp-score.yml/dispatches" -f ref=main \
-              -f 'inputs[quick]=true' -f 'inputs[deploy]=true'
+              -f 'inputs[quick]=true' -f 'inputs[deploy]=true' -f "inputs[target_chain]=$target"
             echo "quick rebuild started" | tee -a "$GITHUB_STEP_SUMMARY"
           fi
       - name: Tests
@@ -138,6 +164,11 @@ jobs:
           gh api "repos/$GITHUB_REPOSITORY/actions/artifacts/$art/zip" > /tmp/pages.zip
           mkdir -p /tmp/a _site && unzip -q /tmp/pages.zip -d /tmp/a && tar -xf /tmp/a/artifact.tar -C _site
           echo "$(find _site -type f | wc -l) files, $(du -sh _site | cut -f1)" | tee -a "$GITHUB_STEP_SUMMARY"
+      - name: Compare the downloaded list with the current daily record
+        if: steps.fresh.outputs.stale != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash mcp-score/check_publication.sh
       - name: Servers from other directories are not lost
         if: steps.fresh.outputs.stale != 'true'
         run: |
@@ -177,11 +208,12 @@ jobs:
         if: steps.fresh.outputs.stale != 'true'
         run: |
           npm install --no-save --prefix /tmp/wr wrangler@4 >/dev/null
+          GH_TOKEN="${{ github.token }}" bash mcp-score/check_publication.sh
           PATH=/tmp/wr/node_modules/.bin:$PATH deploy/cloudflare/deploy.sh _cf
       - name: Routes
         if: steps.fresh.outputs.stale != 'true'
         run: python deploy/cloudflare/routes.py apply _cf/plan.json
-      - name: Check every route, byte for byte
+      - name: Check every route and all task lookup files byte for byte / 逐字节核对各路由和需求查询索引
         if: steps.fresh.outputs.stale != 'true'
         run: |
           set -o pipefail
@@ -228,6 +260,8 @@ jobs:
         run: |
           for h in $HOSTS; do
             [ "$h" = synthfide.com ] || continue
+            curl -fsS --retry 3 --max-time 45 "https://$h/mcp/archive/chain.jsonl" > "$RUNNER_TEMP/live-chain"
+            cmp "$RUNNER_TEMP/live-chain" _site/mcp/archive/chain.jsonl
             sha256sum _site/mcp/archive/chain.jsonl | awk '{print "archive=" $1}' >> "$GITHUB_OUTPUT"
           done
       - name: Save the fingerprint list for an unsigned day / 未签名时仅保存指纹汇总

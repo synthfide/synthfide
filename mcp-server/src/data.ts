@@ -1,9 +1,11 @@
-// Reads the public MCP Transparency Score data (static JSON on synthfide.com). Every URL is fetched
-// at most once per TTL, and concurrent calls for the same URL share one request.
-// 读取 synthfide.com 上公开的透明度分静态数据；同一地址在有效期内只请求一次，并发请求合并。
+// Public data shares a TTL cache. Task lookups refresh the manifest on every request.
+import { createHash } from "node:crypto";
 import { echoOf, parseTarget, shard, trimWs, words } from "./lookup.js";
 
 import type { AgentProfile } from "./agents.js";
+import type { Trial } from "./trial.js";
+
+export class FindBuildChanged extends Error {}
 
 export const DEFAULT_BASE = "https://synthfide.com/mcp";
 /** The remote endpoint's lookup files (static assets of mcp.synthfide.com). */
@@ -32,6 +34,8 @@ export interface Report {
   checked_at?: string | null; rules?: string;
   /** Usage reports of the last 30 days, once enough independent networks have reported (mcp-score/outcomes.py); null until then. */
   usage_30d?: Record<string, unknown> | null;
+  trial?: Trial;
+  trial_status?: "unconfirmed";
   /** For each way to install: keys the Registry entry says you must provide, the OSV record count for the exact version
    * and npm install-script declarations (mcp-score/before_install.py), and for a remote address the tools it lists with
    * the server's own marks and the last change between two reads (mcp-score/tool_list.py). Never part of the score. */
@@ -73,7 +77,7 @@ export function text(v: unknown, lang: Lang): string {
 export const MAX_HELD = 20_000_000; // card bytes kept in memory at most
 
 type Hay = { rows: [Entry, string][]; byName: Map<string, Entry[]> };
-type Slot = { at: number; p: Promise<unknown>; size: number; done: boolean };
+type Slot = { hash?: string; at: number; p: Promise<unknown>; size: number; done: boolean };
 const FIELDS = ["name", "title", "score", "passed", "total"];
 
 /** Turns either index format into sorted rows; anything else is an error, never an empty index. */
@@ -119,11 +123,20 @@ export class ScoreClient {
     try { return typeof url === "string" && new URL(url).origin === new URL(this.base).origin ? url : undefined; } catch { return undefined; }
   }
 
-  private async load(url: string, as: "json" | "bytes"): Promise<unknown> {
+  private async load(url: string, as: "json" | "bytes", hash?: string): Promise<unknown> {
     // Cards never follow redirects, so the same-site rule holds for every hop.
-    const r = await this.fetchFn(url, { headers: { accept: as === "json" ? "application/json" : "image/*" }, redirect: as === "bytes" ? "error" : "follow", signal: AbortSignal.timeout(15_000) });
+    const r = await this.fetchFn(url, {
+      ...(hash || url.endsWith("/find-tool/rules.json") ? { cache: "no-store" } : {}),
+      headers: { accept: as === "json" ? "application/json" : "image/*" },
+      redirect: as === "bytes" ? "error" : "follow", signal: AbortSignal.timeout(15_000),
+    });
     if (r.status === 404) throw new NotFound(url);
     if (!r.ok) throw new Error(`HTTP ${r.status} from ${url}`);
+    if (hash) {
+      const bytes = Buffer.from(await r.arrayBuffer());
+      if (createHash("sha256").update(bytes).digest("hex") !== hash) throw new FindBuildChanged();
+      return JSON.parse(bytes.toString("utf8"));
+    }
     if (as === "json") return r.json();
     const type = (r.headers.get("content-type") ?? "").split(";")[0];
     if (!/^image\/(jpeg|png|webp)$/.test(type)) throw new Error(`not an image: ${type}`);
@@ -141,12 +154,12 @@ export class ScoreClient {
   }
 
   /** `check` runs inside the cached promise: data that fails it is never cached. */
-  private get<T>(url: string, as: "json" | "bytes", check: (v: any) => T = (v) => v): Promise<T> {
+  private get<T>(url: string, as: "json" | "bytes", check: (v: any) => T = (v) => v, hash?: string): Promise<T> {
     const hit = this.cache.get(url);
-    if (hit && Date.now() - hit.at < this.ttlMs) { this.cache.delete(url); this.cache.set(url, hit); return hit.p as Promise<T>; }
+    if (hit && hit.hash === hash && Date.now() - hit.at < this.ttlMs) { this.cache.delete(url); this.cache.set(url, hit); return hit.p as Promise<T>; }
     if (hit) this.drop(url, hit);
-    const slot: Slot = { at: Date.now(), p: undefined as unknown as Promise<unknown>, size: 0, done: false };
-    slot.p = this.load(url, as).then(check);
+    const slot: Slot = { hash, at: Date.now(), p: undefined as unknown as Promise<unknown>, size: 0, done: false };
+    slot.p = this.load(url, as, hash).then(check);
     this.cache.set(url, slot);
     slot.p.then((v) => { slot.done = true; if (as === "bytes" && this.cache.get(url) === slot) { slot.size = (v as { bytes: Buffer }).bytes.length; this.held += slot.size; } this.trim(); },
       () => this.drop(url, slot)); // failures are retried on the next call; an old failure never removes a newer entry
@@ -235,6 +248,28 @@ export class ScoreClient {
     const hits = await this.search(q, 10);
     if (hits.length === 1) return { report: await this.report(hits[0].name), matches: [] };
     return { matches: hits.map((h) => h.name) };
+  }
+
+  /** Refresh the manifest even on a warm isolate. A changed digest evicts the previous shard. */
+  findFile(file: "rules"): Promise<unknown>;
+  findFile(file: `${"word" | "server"}-${number}`, build: string, hash: string): Promise<Record<string, unknown>>;
+  findFile(file: string, build?: string, hash?: string): Promise<unknown> {
+    const url = `${this.base}/find-tool/${file}.json`;
+    if (file === "rules") return this.load(url, "json");
+    if (!hash) throw new Error("Missing find_tool digest");
+    const data = this.get(url, "json", data => {
+      if (!data || typeof data.build_id !== "string" || !data.rows || typeof data.rows !== "object" ||
+          Array.isArray(data.rows) || Object.keys(data).length !== 2) throw new Error("Invalid find_tool shard");
+      return data;
+    }, hash);
+    const slot = this.cache.get(url);
+    return data.then(shard => {
+      if (shard.build_id !== build) {
+        if (slot) this.drop(url, slot);
+        throw new FindBuildChanged();
+      }
+      return shard.rows;
+    });
   }
 
   /** One lookup shard; every shard exists once the lookup files are published, so a 404 means "not published yet". */

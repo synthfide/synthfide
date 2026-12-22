@@ -172,8 +172,8 @@
 "mutate": [
 [
 ".github/workflows/mcp-score.yml",
-"    runs-on: ubuntu-latest\n    continue-on-error: true\n    timeout-minutes: 90",
-"    runs-on: ubuntu-latest\n    timeout-minutes: 90"
+"      run: ${{ steps.pending.outputs.run }}\n    continue-on-error: true\n    env:",
+"      run: ${{ steps.pending.outputs.run }}\n    env:"
 ]
 ]
 }
@@ -1507,8 +1507,8 @@
 "mutate": [
 [
 "agents/agent_history.py",
-"    for n in set(prev) - set(cur) - set(removed):  # no reading today shows it gone: kept as it was",
-"    absent = set(prev) - set(cur) - set(removed)\n    for n in absent:  # no reading today shows it gone: kept as it was"
+"    for n in set(prev) - set(cur) - set(removed_at):  # no reading today shows it gone: kept as it was",
+"    absent = set(prev) - set(cur) - set(removed_at)\n    for n in absent:  # no reading today shows it gone: kept as it was"
 ],
 [
 "agents/agent_history.py",
