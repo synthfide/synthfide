@@ -158,9 +158,14 @@ def save(repo, raw, today, repair=False):
 
 
 def historical(repo, ref, name):
-    return subprocess.run(["gh", "api", f"repos/{repo}/contents/{name}?ref={ref}",
-                           "-H", "Accept: application/vnd.github.raw+json"],
-                          capture_output=True, check=True, timeout=60).stdout
+    # Files travel as base64 text: gh rewrites raw output as text and stops on compressed files.
+    entry = api(repo, f"contents/{name}?ref={ref}")
+    if entry["encoding"] != "base64":  # over 1 MB, GitHub lists the file without its content
+        entry = api(repo, f"git/blobs/{entry['sha']}")
+    raw = base64.b64decode("".join(entry["content"].split()), validate=True)
+    if len(raw) != entry["size"]:
+        raise OSError(RETRY)
+    return raw
 
 
 def snapshots(repo, today):
