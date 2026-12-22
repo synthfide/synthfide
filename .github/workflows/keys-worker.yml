@@ -2,11 +2,12 @@ name: Hosted keys / 代管钥匙
 
 # Deploys the hosted-key Worker (mcp-server/keys), the test copy first. The key each copy uses to reach Google is made here
 # once, goes straight into a Worker secret and is never shown. The run's summary shows only the public halves.
+# Then the owner site (mcp-server/owner), which only works together with the production copy.
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["mcp-server/keys/**", "mcp-server/src/custody*.ts", "mcp-server/src/identity.ts", ".github/workflows/keys-worker.yml"]
+    paths: ["mcp-server/keys/**", "mcp-server/owner/**", "mcp-server/src/custody*.ts", "mcp-server/src/identity.ts", ".github/workflows/keys-worker.yml"]
 
 permissions:
   contents: read
@@ -45,7 +46,7 @@ jobs:
         working-directory: mcp-server
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          npm test -- test/custody.test.ts test/identity.test.ts
+          npm test -- test/custody.test.ts test/identity.test.ts test/owner.test.ts
           python3 -m unittest discover -s keys -p 'test_*.py'
       - name: Install the deploy tool / 安装部署工具
         working-directory: deploy/cloudflare/clock
@@ -60,3 +61,32 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: python3 deploy.py "$STAGE" --check
+
+  owner-site:
+    needs: deploy
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install the deploy tool / 安装部署工具
+        working-directory: deploy/cloudflare/clock
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Deploy the owner site / 部署主人网站
+        working-directory: mcp-server/owner
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: ../../deploy/cloudflare/clock/node_modules/.bin/wrangler deploy
+      - name: Live check / 上线核对
+        run: |
+          get() { curl -sf --retry 20 --retry-delay 15 --retry-all-errors "$@"; }  # a new address needs a few minutes
+          get https://id.synthfide.com/.well-known/oauth-authorization-server | grep -q '"issuer":"https://id.synthfide.com"'
+          get https://id.synthfide.com/ | grep -q '/app.js'
+          # the page, the hosted-key Worker and its database answer together; nothing is stored for a refused app
+          get -X POST -H 'origin: https://id.synthfide.com' -H 'content-type: application/json' -d '{"request":{}}' https://id.synthfide.com/api/describe | grep -q '"error":"stop"'
+          get -X POST -H 'origin: https://id.synthfide.com' -H 'content-type: application/json' -d '{}' https://id.synthfide.com/api/begin | grep -q '"rpId":"id.synthfide.com"'

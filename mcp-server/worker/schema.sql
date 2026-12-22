@@ -253,6 +253,9 @@ CREATE TABLE IF NOT EXISTS sf_receipts (
 CREATE INDEX IF NOT EXISTS sf_provider ON sf_receipts(provider,cooperation,version);
 CREATE INDEX IF NOT EXISTS sf_client ON sf_receipts(client,cooperation,version);
 
+-- Numbers the same owner stopped before opening this one. Only the totals of their unsuccessful results are shown.
+CREATE TABLE IF NOT EXISTS sf_earlier (id TEXT NOT NULL, earlier TEXT NOT NULL, PRIMARY KEY(id,earlier));
+
 -- Each observed change starts a fresh period, including a return to identical text.
 CREATE TABLE IF NOT EXISTS sf_sites (
   card TEXT PRIMARY KEY, declared TEXT, fingerprint TEXT, observed_at TEXT NOT NULL,

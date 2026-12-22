@@ -153,7 +153,7 @@ def inspect(root=ROOT):
                 print("D1", table, " ".join(sorted(cols)))
     expected = set("""outcomes decisions budget judged claims places claim_events claim_lock claim_nonce principals
       delegation_events delegation_seen delegation_budget usage usage_nets usage_days chan_nets chan_weeks chan_start
-      chan_paused usage_budget digest_counts feedback_budget stats_token agent_queue agent_submissions nudges nudge_config sf_identities sf_statements
+      chan_paused usage_budget digest_counts feedback_budget stats_token agent_queue agent_submissions nudges nudge_config sf_earlier sf_identities sf_statements
       sf_receipts sf_sites sf_links reviews review_budget
       usage_events usage_event_start usage_marks usage_mark_start usage_denied""".split())
     check(set(tables) == expected, "D1 table inventory")

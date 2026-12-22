@@ -1,4 +1,5 @@
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
+import { registerHosted, type Hosted } from "./hosted.js";
 import { remoteLookup, websiteResult, type Lookup } from "./identitycheck.js";
 import { z } from "zod";
 import { findInput, findTool, type FindInput } from "./find-tool.js";
@@ -38,7 +39,7 @@ submit_feedback sends Synthfide a short product report: something broken, missin
 
 /** ticket and outcome exist only on the remote endpoint, which holds the signing key; the npm package has neither. */
 export interface ClaimApi { start: (name: string) => Promise<any>; verify: (name: string, method: "file" | "dns" | "gist", gist?: string) => Promise<any> }
-export interface ToolOptions { identityLookup?: Lookup; submit?: (url: string) => Promise<SubmitResult>; nudge?: (agent: string, l: Lang) => Promise<NudgeResult>; feedback?: Sink; signals?: Signals; ticket?: Ticketer; outcome?: (i: OutcomeInput) => Promise<{ receipt: Note } | { error: string }>; claim?: ClaimApi; delegation?: (principal: string, agent: string, action?: string) => Promise<DelegationAnswer | DelegationRefusal> }
+export interface ToolOptions { hosted?: Hosted | null; identityLookup?: Lookup; submit?: (url: string) => Promise<SubmitResult>; nudge?: (agent: string, l: Lang) => Promise<NudgeResult>; feedback?: Sink; signals?: Signals; ticket?: Ticketer; outcome?: (i: OutcomeInput) => Promise<{ receipt: Note } | { error: string }>; claim?: ClaimApi; delegation?: (principal: string, agent: string, action?: string) => Promise<DelegationAnswer | DelegationRefusal> }
 
 /** Adds a report ticket for this subject to a check's result (text and data). A failure to sign never fails the check. */
 export async function withTicket<R extends { content: Content[]; structuredContent: Record<string, unknown> }>(res: R, subject: string | undefined, ticket: Ticketer | undefined, l: Lang): Promise<R> {
@@ -585,6 +586,8 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
       }
     }));
   }
+
+  if (opts.hosted !== undefined) registerHosted(server, opts.hosted);
 
   if (opts.submit) {
     const send = opts.submit;

@@ -185,11 +185,15 @@ export async function records(db: DB, id: string, offset = 0, now = Date.now(), 
   const selected = cards.length === 1 ? "?" : `(SELECT card ${candidates} LIMIT 1)`;
   const links = db.prepare(`SELECT card,version,signing,started_at,ended_at,statement,ending FROM sf_links
     WHERE id=? AND card=${selected} ORDER BY version DESC LIMIT ?`).bind(id,...cards,PAGE+1);
+  const before = db.prepare(`SELECT (SELECT count(*) FROM sf_earlier WHERE id=?1) stopped,
+    count(*) FILTER(WHERE result='rejected') rejected, count(*) FILTER(WHERE result='not_delivered') not_delivered, count(*) FILTER(WHERE result='disagree') disagree
+    FROM sf_receipts r WHERE (provider IN (SELECT earlier FROM sf_earlier WHERE id=?1) OR client IN (SELECT earlier FROM sf_earlier WHERE id=?1))
+      AND NOT EXISTS (SELECT 1 FROM sf_receipts newer WHERE newer.cooperation=r.cooperation AND newer.version>r.version)`).bind(id);
   type Rows<T> = {results:T[]};
-  const [stats,page,statements,ident,revision,sites,periods] = await db.batch([summary,detail,history,state,stamp,site,links]) as [
+  const [stats,page,statements,ident,revision,sites,periods,past] = await db.batch([summary,detail,history,state,stamp,site,links,before]) as [
     Rows<Summary>,Rows<Stored>,Rows<{recorded_at:string;statement:string}>,Rows<Identity>,Rows<object>,
     Rows<{card:string;observation:string;version:number;declared:string|null;fingerprint:string|null;observed_at:string}>,
-    Rows<{card:string;version:number;signing:string;started_at:string;ended_at:string|null;statement:string;ending:string|null}>];
+    Rows<{card:string;version:number;signing:string;started_at:string;ended_at:string|null;statement:string;ending:string|null}>,Rows<{stopped:number;rejected:number;not_delivered:number;disagree:number}>];
   const { total, partners, largest, young, exclusive, recent, same_week, ...results } = stats.results[0];
   const site_conflict = new Set(sites.results.map(s=>s.declared).filter(Boolean)).size > 1;
   const observed = site_conflict ? null : sites.results[0] ?? null;
@@ -203,6 +207,8 @@ export async function records(db: DB, id: string, offset = 0, now = Date.now(), 
     next_statement_offset:statements.results.length>PAGE ? statementOffset+PAGE : null, total, partners, results, largest_share: total ? largest/total : null,
     under_30d_share: partners ? young/partners : null, exclusive_partners: exclusive,
     recent_90d: recent, most_in_one_week: same_week,
+    // Totals only: which earlier numbers they were stays private.
+    ...(past.results[0].stopped ? { earlier_numbers: past.results[0] } : {}),
     statements: statements.results.slice(0,PAGE).map(({recorded_at,statement}) => ({recorded_at,...JSON.parse(statement)})),
     receipts: page.results.slice(0,PAGE).map(({envelope,...info}) => ({...info,...JSON.parse(envelope)})),
     next_offset: page.results.length > PAGE ? offset + PAGE : null };

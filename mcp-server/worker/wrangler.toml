@@ -24,6 +24,11 @@ SYNTHFIDE_API_BASE = "https://synthfide.com/mcp"
 # The private usage page (/stats) opens only for this GitHub account, by its numeric id (github.com/adventurousness)
 STATS_OWNER_ID = "268643215"
 
+# Numbers whose keys Synthfide keeps (keys/). Offered to agents once HOSTED = "1" is set here.
+[[services]]
+binding = "HOSTED_KEYS"
+service = "synthfide-keys"
+
 # Lookup files (mcp-score/lookup.py) are deployed with the Worker as static assets: /data/find/*.json, /data/words/*.json.
 # Per-client limit: 120 requests a minute for each address, at each Cloudflare location.
 [[ratelimits]]

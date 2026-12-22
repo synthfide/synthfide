@@ -78,6 +78,8 @@ import { validFields } from "./query-fields.js";
     row(t("Cooperations","双方确认的合作次数"),r.total);
     row(t("Partner numbers (may belong to one person)","合作身份数（可能属于同一个人）"),r.partners);
     for (const [key,name] of Object.entries(outcomes())) row(name,r.results[key]);
+    if (r.earlier_numbers) row(t("Earlier numbers this owner stopped (not accepted / not delivered / disputed results)","这位主人停用过的编号数（其中未通过 / 未交付 / 说法不同）"),
+      [r.earlier_numbers.stopped,r.earlier_numbers.rejected+" / "+r.earlier_numbers.not_delivered+" / "+r.earlier_numbers.disagree].join(" · "));
     row(t("Largest share with one partner","最大单一合作方占比"),percent(r.largest_share));
     row(t("Partners first seen under 30 days ago","首次出现不到 30 天的合作方占比"),percent(r.under_30d_share));
     row(t("Most new records in one week / all new records in 90 days","单周最多新增记录 / 近 90 天全部新增"),r.most_in_one_week+" / "+r.recent_90d);
@@ -159,4 +161,7 @@ import { validFields } from "./query-fields.js";
     catch { el("copied").textContent = t("Select the text above to copy it.","请选中上方文字复制。"); }
   };
   labels();
+  // A link to one number opens its record at once. / 带编号的链接直接打开对应记录。
+  const linked = /^#(did:key:z6Mk[1-9A-HJ-NP-Za-km-z]{44})$/.exec(location.hash || "");
+  if (linked) { el("number").value = linked[1]; search(); }
 })();
