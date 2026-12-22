@@ -75,7 +75,11 @@ Every lookup tool accepts an optional `intent` (`discover`, `verify`, `compare`,
 
 The remote service keeps individual call records for **30 days**. Each record contains the time, client type, tool, result and setup channel when available. A lookup that identifies a public record also records the server's official MCP Registry name or the domain of the agent's public card. A comparison can include several resolved names. Unresolved lookups leave the name empty. Call records contain no query text, network address, network identifier, access token or report ticket. The site owner and holders of the owner's read-only access code can view them. Daily totals can remain after individual records expire.
 
+Anonymous marks show which calls contributed to daily groups, first returns within seven days and weekly groups by setup channel. These marks expire with the call after **30 days**. They contain no network identifier, provider number or report ticket. Requests refused for exceeding a rate limit are recorded separately, up to 100 per UTC day, with only the time and operation, for 30 days. They never count as normal use or returns. Feedback details also have a 30-day read limit, even if scheduled cleanup is delayed.
+
 To count returning groups, the service separately keeps a keyed hash of each network (IPv4 /24, IPv6 /48). Every hour it tries to remove those older than 8 calendar days. Database recovery copies can retain them for up to 7 more days. See [Privacy](https://synthfide.com/privacy/).
+
+The owner and read-only code use the same record selection. For `/stats/data/records`, keep the original filters and pass `next_cursor` as `cursor` to continue. A cursor expires after 24 hours. The access code belongs in the authorization header only. Download details show seven daily counts. Star details show the timestamps supplied by GitHub, without account information. Where GitHub restricts access, configure `STATS_GITHUB_TOKEN` as a Worker secret with access to read this repository's stargazer list.
 
 Server lookups accept a Registry name, install command, package or URL. `check_mcp`, `get_mcp_transparency_score` and `compare_servers` accept `lang: "zh"` for Simplified Chinese. Each URL is fetched at most once every 10 minutes, so repeat questions answer instantly.
 

@@ -7,7 +7,7 @@ import { gh, sign, unsign, type DB, type Deps } from "./claim.js";
 import { clearLogin, cookieOf, deps, githubLogin, onSignIn, rand, type ClaimEnv } from "./claimhttp.js";
 import { board, channels, DAYS, decisions, experience, recentReports, TARGETS, type Board, type Channels, type Decisions, type Week, type Experience, type RecentReport, type Row } from "./usage.js";
 
-type Env = ClaimEnv & { STATS_OWNER_ID?: string };
+type Env = ClaimEnv & { STATS_OWNER_ID?: string; STATS_GITHUB_TOKEN?: string };
 
 export const PRIVATE = { "cache-control": "no-store, private", "x-robots-tag": "noindex, nofollow", "referrer-policy": "same-origin", "x-content-type-options": "nosniff" };
 const CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
@@ -88,7 +88,7 @@ export async function stats(req: Request, env: Env, path: string, url: URL): Pro
   if (path === "/stats/data" || path === "/stats/data/records") {
     if (req.method !== "GET" || !db || !(await readerOk(env, db, req.headers.get("authorization")))) return NOT_FOUND();
     if (path === "/stats/data/records") {
-      const result = await readRecords(db, url.searchParams);
+      const result = await readRecords(db, url.searchParams, Date.now(), env.CLAIM_SECRET, env.STATS_GITHUB_TOKEN);
       if (!result) return NOT_FOUND();
       return new Response(JSON.stringify({ read_only: true, ...result })
         .replace(/</g, "\\u003c").replace(/>/g, "\\u003e").replace(/&/g, "\\u0026"),
@@ -107,7 +107,7 @@ export async function stats(req: Request, env: Env, path: string, url: URL): Pro
   const owner = await isOwner(env, d, req);
   if (path === "/stats/records") {
     if (!owner || !db || req.method !== "GET") return NOT_FOUND();
-    const result = await readRecords(db, url.searchParams);
+    const result = await readRecords(db, url.searchParams, Date.now(), env.CLAIM_SECRET, env.STATS_GITHUB_TOKEN);
     if (!result) return NOT_FOUND();
     return html(shell(zh, renderRecords(result, url.searchParams, zh), true));
   }
@@ -115,7 +115,9 @@ export async function stats(req: Request, env: Env, path: string, url: URL): Pro
     if (!owner) return html(shell(zh, signIn(zh)));
     const data = await board(db);
     const [trial, choices, chans, recent] = await Promise.all([
-      experience(db, data.today), decisions(db, data.today), channels(db, data.today), recentReports(db),
+      experience(db, data.today, new Date(Date.now() - DAYS * 86400_000).toISOString()),
+      decisions(db, data.today, new Date(Date.now() - DAYS * 86400_000).toISOString()),
+      channels(db, data.today), recentReports(db),
     ]);
     return html(shell(zh, render(data, zh, trial, choices, chans, recent) + await reader(zh, db, q, ownerId(env)!), true));
   }
@@ -185,8 +187,8 @@ function made(zh: boolean, t: string, origin: string, q: string): string {
 <p><button data-copy="msg" data-done="${T("Copied", "已复制")}">${T("Copy message for Claude", "复制给 Claude 的话")}</button></p>
 <details><summary>${T("Show the message Claude will receive", "查看发给 Claude 的完整内容")}</summary>
 <pre id="msg" class="t">${esc(msg + T(
-    ` To read individual calls, send the same header to ${origin}/stats/data/records?metric=uses. Use metric=reports for usage results, metric=recent for all recent feedback, metric=agent_checks for AI assistant checks and metric=submits for new submissions. Add day=YYYY-MM-DD for one day, or page=2 to continue. Never put the access code in a URL.`,
-    ` 查看调用明细时，向 ${origin}/stats/data/records?metric=uses 发送相同的请求头。metric=reports 查看使用结果，metric=recent 查看最近全部反馈，metric=agent_checks 查看智能体查询，metric=submits 查看新提交。加 day=YYYY-MM-DD 指定一天，加 page=2 翻页。请始终把口令放在请求头里。`
+    ` To read individual calls, send the same header to ${origin}/stats/data/records?metric=uses. Use metric=reports for usage results, metric=recent for recent feedback and metric=limited for refused requests. Add day=YYYY-MM-DD for one day. When more is true, keep the same filters and send next_cursor as cursor on the next request. Never put the access code in a URL.`,
+    ` 查看调用明细时，向 ${origin}/stats/data/records?metric=uses 发送相同的请求头。metric=reports 查看使用结果，metric=recent 查看最近反馈，metric=limited 查看因请求过多而被拒绝的记录。加 day=YYYY-MM-DD 指定一天。more 为 true 时保留原筛选条件，将返回的 next_cursor 作为下一次请求的 cursor。请始终把口令放在请求头里。`
   ))}</pre></details>
 <p><a href="/stats${q}">${T("Back to the numbers", "回到看板")}</a></p>`;
 }
@@ -518,6 +520,16 @@ function usedWith(raw: string | null): string[] {
   } catch { return []; }
 }
 
+function reportSubject(subject: string, T: Translate): string {
+  const kind = subject.startsWith("agent:") ? T("Agent:", "智能体：") : T("Server:", "服务器：");
+  return `${kind} ${subject.replace(/^(server|agent):/, "")}`;
+}
+
+function outsideFeedback(external: number, T: Translate): string {
+  return external ? T("Yes", "计入")
+    : T("No, our own test, an automated visit or an unknown source", "不计入，自己测试、自动程序或来源不明");
+}
+
 function recentSection(reports: RecentReport[] | undefined, zh: boolean, T: Translate): string {
   const head = `<h2>${T("Recent reports", "最近收到的反馈")}</h2>${recordsLink(T, "recent")}`;
   if (!reports) return head + warning(T("We can’t read recent reports right now.", "暂时读不到最近的反馈。"));
@@ -526,21 +538,21 @@ function recentSection(reports: RecentReport[] | undefined, zh: boolean, T: Tran
     `近 ${DAYS} 天还没有收到反馈。`));
 
   const label = (labels: Labels, key: string | null) => key ? translated(labels, key, T) : "—";
-  const kindOf = (subject: string) => subject.startsWith("agent:") ? T("Agent:", "智能体：") : T("Server:", "服务器：");
+  // The list and the detail page share the same subject and eligibility labels.
   const body = reports.map(r => {
     const names = usedWith(r.used_with);
     const replaced = r.instead_of ? explanation(T(`Replaced ${r.instead_of}`, `替代了 ${r.instead_of}`)) : "";
     const together = names.length ? explanation(T(`Used with ${names.join(", ")}`, `一起使用的服务器有 ${names.join("、")}`)) : "";
     const result = r.outcome === null ? T("No result reported", "没说结果") : label(RESULTS, r.outcome);
     return `<tr><td>${esc(when(r.created, zh))}</td>
-<td class="m">${esc(kindOf(r.subject))} ${esc(r.subject.replace(/^(server|agent):/, ""))}${replaced}${together}</td>
+<td class="m">${esc(reportSubject(r.subject, T))}${replaced}${together}</td>
 <td>${esc(result)}</td><td>${esc(label(STAGES, r.stage))}</td>
 <td>${esc(label(PROBLEMS, r.problem))}</td><td>${esc(label(CHOICES, r.decision))}</td>
-<td>${r.external ? T("Yes", "计入") : T("No: our own test, a crawler, or an unknown network", "不计入：自己测试、自动程序或来源不明")}</td></tr>`;
+<td>${esc(outsideFeedback(r.external, T))}</td></tr>`;
   }).join("");
 
   return head + explanation(T(
-    `Up to 50 reports from the last ${DAYS} days, newest first. Only reports with a result count toward the feedback totals. The outside-feedback goals count only reports from a known app on a network we can tell apart; the last column says which ones count.`,
+    `Up to 50 reports from the last ${DAYS} days, newest first. Only reports with a result count toward the feedback totals. The outside-feedback goals count reports from recognised apps whose sources can be distinguished. The last column shows which ones count.`,
     `近 ${DAYS} 天最多显示 50 条，最新的排在前面。只有写了使用结果的反馈才计入反馈份数。外部反馈目标只统计能分清来源的外部使用者，最后一列标明每份是否计入。`))
     + table([
       T("Received", "收到时间"),
@@ -557,6 +569,11 @@ const CALL_RESULTS: Labels = {
   ok: ["Completed", "完成"],
   error: ["Error", "出错"],
   bad_input: ["Invalid input", "输入不符合要求"],
+  limited: ["Too many requests", "请求过多，已拒绝"],
+  not_verified: ["Verification failed", "核验未通过"],
+  busy: ["Verification temporarily unavailable", "暂时无法核验"],
+  ineligible: ["Not eligible", "不符合认领条件"],
+  refused: ["Request declined", "未能办理"],
   not_found: ["No match", "没有找到"],
   ambiguous: ["Several possible matches", "有多个候选"],
   unscored: ["Listed without a score", "已收录，尚未评分"],
@@ -567,6 +584,7 @@ const CALL_RESULTS: Labels = {
 
 const FIGURES: Labels = {
   groups: ["Groups", "使用者组数"],
+  downloads: ["Downloads over seven days", "七天下载次数"],
   returned: ["Returned", "回来使用的组数"],
   previous: ["Previous week", "前一周组数"],
   sources: ["Groups reporting", "提供反馈的组数"],
@@ -582,9 +600,11 @@ const FIGURES: Labels = {
 
 export function renderRecords(data: RecordPage, params: URLSearchParams, zh: boolean): string {
   const T: Translate = (en, z) => zh ? z : en;
-  const pageLink = (page: number, text: string) => {
+  const pageLink = (cursor: string | undefined, text: string) => {
     const p = new URLSearchParams(params);
-    p.set("page", String(page));
+    p.delete("page");
+    if (cursor) p.set("cursor", cursor);
+    else p.delete("cursor");
     return `<a href="${esc("/stats/records?" + p.toString())}">${esc(text)}</a>`;
   };
   const empty = T("No matching records in this period.", "这个时段没有符合条件的记录。");
@@ -631,8 +651,7 @@ export function renderRecords(data: RecordPage, params: URLSearchParams, zh: boo
     ], data.records.map(r => cells([
       typeof r.ts === "number" ? time(new Date(r.ts * 1000).toISOString()) : null,
       client(r.client),
-      typeof r.tool === "string" && Object.hasOwn(TOOL_NAMES, r.tool)
-        ? `${translated(TOOL_NAMES, r.tool, T)} (${r.tool})` : r.tool,
+      typeof r.tool === "string" ? translated(TOOL_NAMES, r.tool, T) : T("Other activity", "其他操作"),
       r.subject, label(CALL_RESULTS, r.outcome),
       r.via === null ? null : label(VIA, r.via),
       r.m === null ? null : label(WAY, r.m),
@@ -643,24 +662,33 @@ export function renderRecords(data: RecordPage, params: URLSearchParams, zh: boo
       T("Result", "使用结果"), T("When it went wrong", "出错环节"),
       T("What went wrong", "问题类型"), T("Decision", "决定"),
       T("Replaced", "替代的服务器"), T("Used together", "一起使用的服务器"),
+      T("Counts toward outside feedback?", "算外部反馈吗"),
     ], data.records.map(r => cells([
-      time(r.created), String(r.subject ?? "").replace(/^(server|agent):/, ""),
+      time(r.created), reportSubject(String(r.subject ?? ""), T),
       r.outcome === null ? T("No result reported", "没说结果") : label(RESULTS, r.outcome),
       label(STAGES, r.stage), label(PROBLEMS, r.problem), label(CHOICES, r.decision),
       r.instead_of, usedWith(typeof r.used_with === "string" ? r.used_with : null).join(T(", ", "、")),
+      outsideFeedback(Number(r.external), T),
     ])).join(""), empty);
   } else if (data.kind === "profiles") {
     body += table([
       T("Public name", "公开名称"), T("Time", "时间"), T("Early place", "早期名额"),
     ], data.records.map(r => cells([r.subject, time(r.created), r.early_no])).join(""), empty);
   } else {
-    body += table([T("Published total", "平台公布的合计数")],
-      data.records.map(r => cells([r.total])).join(""), empty);
+    if (data.unavailable) {
+      body += warning(T("The records could not be loaded.", "暂时读不到明细。"));
+    } else if (data.metric === "downloads") {
+      body += table([T("Day", "日期"), T("Downloads", "下载次数")],
+        data.records.map(r => cells([r.day, r.downloads])).join(""), empty);
+    } else {
+      body += table([T("Time starred", "收藏时间")],
+        data.records.map(r => cells([time(r.starred_at)])).join(""), empty);
+    }
   }
 
-  body += `<p>${data.page > 1 ? pageLink(data.page - 1, T("Previous", "上一页")) : ""}
+  body += `<p>${data.page > 1 ? pageLink(undefined, T("First page", "回到第一页")) : ""}
     ${esc(T(`Page ${data.page}`, `第 ${data.page} 页`))}
-    ${data.more ? pageLink(data.page + 1, T("Next", "下一页")) : ""}</p>`;
+    ${data.more && data.next_cursor ? pageLink(data.next_cursor, T("Next", "下一页")) : ""}</p>`;
   return body;
 }
 
@@ -865,6 +893,7 @@ ${explanation(T(
     "These counts include calls that contribute to the usage total. You can also inspect calls from browsers, automated checks and connections.",
     "这里按工具列出计入使用总次数的调用。也可以查看浏览器、自动巡查和建立连接的记录。"))}
 ${recordsLink(T, "all", {}, T("View all recorded calls", "查看全部调用记录"))}
+${recordsLink(T, "limited", {}, T("View requests refused for arriving too often", "查看因请求过多而被拒绝的记录"))}
 <h3>${T("Recognised AI apps", "能识别名称的 AI 应用")}</h3>
 ${table([
     T("AI app", "AI 应用"),
@@ -909,8 +938,8 @@ ${explanation(T(
     "A group is recognised using a temporary code that cannot be turned back into the original address. We do not save the address or the text of a query.",
     "系统用临时编号区分使用者，无法从编号还原上网地址。不保存上网地址或查询内容。"))}
 ${explanation(T(
-    "For the daily return rate, we save only the number of groups that used Synthfide that day and the number that came back within 7 days. Every hour we try to clear temporary codes older than 8 calendar days. Recovery copies may retain them for up to 7 more days.",
-    "回访结果只保存当天使用的组数和随后 7 天内回访的组数。每小时尝试清理超过 8 个自然日的临时编号。恢复用的备份最多再保留 7 天。"))}
+    "We count the groups that used Synthfide each day and the number that came back within 7 days. For 30 days, anonymous marks show which calls contributed to these figures. Every hour we try to clear temporary codes older than 8 calendar days. Recovery copies may retain them for up to 7 more days.",
+    "每天统计使用的组数和随后 7 天内回访的组数。哪些调用计入这些数字，会用不含身份信息的标记保留 30 天。每小时尝试清理超过 8 个自然日的临时编号。恢复用的备份最多再保留 7 天。"))}
 ${explanation(T(
     "Usage totals exclude browser visits, automatic website checks and checks identified as our own. A use that could not be recorded is missing from the totals. Tool use counts are lower bounds and percentages use recorded data.",
     "使用总次数不包含浏览器访问、网站自动巡查和标明来自本站的检查。没有成功记录的使用不会计入，所以实际次数可能更多，比例按已记录的数据计算。"))}

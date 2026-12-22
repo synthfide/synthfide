@@ -165,6 +165,41 @@ CREATE TABLE IF NOT EXISTS chan_start (k INTEGER PRIMARY KEY CHECK (k = 1), day 
 CREATE TABLE IF NOT EXISTS chan_paused (day TEXT PRIMARY KEY);
 -- rows the usage page wrote on each UTC day: writes stop at usage.ts ROWS_MAX
 CREATE TABLE IF NOT EXISTS usage_budget (day TEXT PRIMARY KEY, rows INTEGER NOT NULL);
+
+-- One anonymous contribution per recorded call. No group identifier is retained here.
+CREATE TABLE IF NOT EXISTS usage_marks (
+  event INTEGER PRIMARY KEY,
+  daily INTEGER NOT NULL CHECK (daily IN (0,1)),
+  back_day TEXT,
+  weekly INTEGER NOT NULL CHECK (weekly IN (0,1)),
+  channel INTEGER NOT NULL CHECK (channel IN (0,1))
+);
+CREATE TRIGGER IF NOT EXISTS usage_marks_delete AFTER DELETE ON usage_events BEGIN
+  DELETE FROM usage_marks WHERE event = OLD.rowid;
+END;
+CREATE TABLE IF NOT EXISTS usage_mark_start (
+  k INTEGER PRIMARY KEY CHECK (k = 1),
+  ts INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO usage_mark_start VALUES (1, CAST(strftime('%s','now') AS INTEGER));
+
+-- The existing temporary grouping tables are the only source of group membership.
+CREATE INDEX IF NOT EXISTS chan_nets_member ON chan_nets (kid, hash, day);
+
+-- Separate, bounded storage for refused requests. Each UTC day owns 100 slots.
+CREATE TABLE IF NOT EXISTS usage_denied (
+  slot INTEGER PRIMARY KEY,
+  ts INTEGER NOT NULL,
+  tool TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS usage_denied_time ON usage_denied (ts);
+
+-- The implicit rowid is the final ordering key of each of these indexes.
+CREATE INDEX IF NOT EXISTS outcomes_created ON outcomes (created);
+CREATE INDEX IF NOT EXISTS outcomes_replacements
+  ON outcomes (instead_of, subject, experience_source, created)
+  WHERE outcome = 'worked' AND instead_of IS NOT NULL AND experience_source IS NOT NULL;
+CREATE INDEX IF NOT EXISTS claims_verified ON claims (first_verified) WHERE status = 'active';
 -- the one read-only token the owner made for an agent on the usage page (stats.ts): its SHA-256 only, the owner's GitHub
 -- id that made it (it reads only while that id is the configured owner), when it was made and last read (at most every
 -- 10 minutes). Replaced by a new one, deleted when revoked.

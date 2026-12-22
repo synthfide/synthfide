@@ -1,7 +1,8 @@
 // Remote, no-install entry point (Cloudflare Workers): the same tools as the npm package over Streamable HTTP,
 // plus plain HTTP GET endpoints for agents that cannot add an MCP server. Reads the same static data as the package.
 // 免安装的远程入口（Cloudflare Workers）：与 npm 包相同的工具（Streamable HTTP），外加普通 HTTP GET 接口；读取同一份静态数据。
-import { aiCatalog, openapi, serverCard } from "./discovery.js";
+import { aiCatalog, CALL_PRIVACY, openapi, serverCard } from "./discovery.js";
+import { claimOutcome, RateLimitedError } from "./tools.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { NotFound, ScoreClient } from "./data.js";
@@ -112,6 +113,8 @@ function about(origin: string) {
     reviews: `${origin}/reviews?subject=server:<Registry name>: reviews people left with a GitHub sign-in on the server's page (one per account; not part of the score)`,
     feedback: `POST ${origin}/feedback with JSON {"message": "...", "kind": "broken|missing|confusing|idea|helpful|other"}; status: ${origin}/feedback/status?ref=<ref>`,
     limits: LIMITS,
+    call_records: CALL_PRIVACY,
+    privacy: "https://synthfide.com/privacy/",
     note: "Free, no sign-up. Lookups are read-only; /feedback and the submit_feedback tool accept optional product feedback. The score measures public, verifiable project information; it is not a security audit.",
   };
 }
@@ -139,7 +142,8 @@ function use(env: Env, ctx: Ctx | undefined, client: Client, from: Origin, chan:
   return (tool, outcome, subject) => {
     if (!env.OUTCOMES || !ctx) return;
     // a note for another agent is counted without the caller's network: who claimed it is never kept
-    const net = NUDGES.includes(tool) ? Promise.resolve(null) : netOf(env.OUTCOME_SOURCE_SECRET, from.net, client);
+    const net = outcome === "limited" || NUDGES.includes(tool)
+      ? Promise.resolve(null) : netOf(env.OUTCOME_SOURCE_SECRET, from.net, client);
     const at = Date.now();
     try {
       ctx.waitUntil(net.then(n => recordUse(env.OUTCOMES as unknown as DB, client, tool, outcome, n, at, chan, subject)).catch(() => undefined));
@@ -235,7 +239,64 @@ async function readCapped(req: Request, max: number): Promise<string | null> {
   return new TextDecoder().decode(body);
 }
 
+const HTTP_TOOLS = new Map<string, string>([
+  ["/check", "http_check"],
+  ["/agent", "http_agent"],
+  ["/search", "http_search"],
+  ["/delegation", "http_delegation"],
+  ["/agents/submit", "http_submit"],
+  ["/agent/nudge", "http_nudge"],
+  ["/feedback", "http_feedback"],
+  ["/outcome", "http_outcome"],
+  ["/claim/start", "http_claim_start"],
+  ["/claim/verify", "http_claim_verify"],
+]);
+
+type HttpObservation = (tool: string, outcome: string, subject?: string) => void;
+
 async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> {
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  const tool = HTTP_TOOLS.get(path);
+  let result: string | undefined, subject: string | undefined;
+  const observe: HttpObservation = (name, outcome, resolved) => {
+    if (name === tool) {
+      result = outcome;
+      subject = resolved;
+    }
+  };
+  let response: Response;
+  try {
+    response = await dispatch(request, env, ctx, observe);
+  } catch {
+    response = json({ error: "temporarily unavailable, try again in a minute" }, 503);
+  }
+  if (request.method === "OPTIONS") return response;
+  if (!tool && !(path === "/mcp" && response.status === 429)) return response;
+
+  // Commit one observation only after the final response is known.
+  try {
+    let outcome: string;
+    if (response.status === 429) outcome = "limited";
+    else if (response.status >= 500) outcome = "error";
+    else if (response.status === 409 || response.status === 403) outcome = "refused";
+    else if (response.status === 404) outcome = "not_found";
+    else if (!response.ok) outcome = "bad_input";
+    else if (path === "/claim/start" || path === "/claim/verify") {
+      const data = await response.clone().json().catch(() => null);
+      outcome = data && typeof data === "object"
+        ? claimOutcome(data as Record<string, unknown>) : "error";
+    } else outcome = result ?? "ok";
+
+    const used = use(env, ctx, classify(request.headers.get("user-agent"), false),
+      originOf(request), channelOf(url));
+    used(tool ?? "mcp_request", outcome,
+      response.ok && outcome !== "error" ? subject : undefined);
+  } catch { /* A failed observation must not replace a valid business response. */ }
+  return response;
+}
+
+async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUse: HttpObservation): Promise<Response> {
   let req = request;
   const from = originOf(request); // before /mcp rebuilds the request
   const url = new URL(req.url), path = url.pathname.replace(/\/+$/, "") || "/";
@@ -259,17 +320,8 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     if (reviewed) return reviewed;
     const claimed = await claimRoutes(req, env, path, url, (p) => ctx?.waitUntil(p));
     if (claimed) return claimed;
-    const httpUse = use(env, ctx, classify(req.headers.get("user-agent"), false), from, channelOf(url));
-    if (path === "/feedback" || path === "/feedback/status") {
-      const response = await feedback(req, env, path, url);
-      if (path === "/feedback" && req.method === "POST") httpUse("http_feedback", response.ok ? "ok" : "error");
-      return response;
-    }
-    if (path === "/outcome") {
-      const response = await outcome(req, env, from);
-      if (req.method === "POST") httpUse("http_outcome", response.ok ? "ok" : "error");
-      return response;
-    }
+    if (path === "/feedback" || path === "/feedback/status") return await feedback(req, env, path, url);
+    if (path === "/outcome") return await outcome(req, env, from);
     if (path === "/mcp") {
       let client = requestClient(req, true), info: string | null = null;
       if (req.method === "POST") { // refuse large bodies before the SDK parses them, and stop reading at the limit
@@ -284,12 +336,15 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       const store = env.FEEDBACK;
       await createServer(scores(env), {
-        signals: (s: Signal, subject?: string) => { count(s); used(s.tool, s.outcome, subject); },
+        signals: (s: Signal, subject?: string) => {
+          if (s.outcome !== "limited") count(s);
+          used(s.tool, s.outcome, subject);
+        },
         ...(claimDeps(env) ? { claim: {
           start: (name: string) => claimStart(claimDeps(env)!, name, url.origin),
           verify: async (name: string, method: "file" | "dns" | "gist", gist?: string) => {
             const ok = !env.CLAIM_LIMITER || await env.CLAIM_LIMITER.limit({ key: req.headers.get("cf-connecting-ip") ?? "unknown" }).then((r) => r.success, () => true);
-            if (!ok) throw new Error("too many requests; try again in a minute");
+            if (!ok) throw new RateLimitedError("too many requests; try again in a minute");
             return verifyClaim(claimDeps(env)!, name, method, "mcp", { gist });
           },
         } } : {}),
@@ -303,7 +358,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
         } } : {}),
         ...(env.OUTCOMES && keysOf(env) ? { outcome: (i: OutcomeInput) => takeOutcome(env, from, i, client) } : {}),
         ...(store ? { feedback: async (i: Input) => {
-          if (!(await reportAllowed(env, req))) throw new Error(TOO_MANY);
+          if (!(await reportAllowed(env, req))) throw new RateLimitedError(TOO_MANY);
           const r = await submit(store, i, "agent").catch(() => null);
           if (!r) throw new Error("feedback is not available right now; try again later");
           if (!r.ok) throw new Error(r.error);
@@ -329,7 +384,8 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       if (path === "/agents/submit") {
         const u = typeof b?.agent_card_url === "string" ? b.agent_card_url : typeof b?.agent === "string" ? b.agent : "";
         const r = await submitted(env, from, u);
-        count({ tool: "http_submit", outcome: "error" in r ? "error" : r.status, ms: 0 });
+        if (!("error" in r) || r.error !== "too_many")
+          count({ tool: "http_submit", outcome: "error" in r ? "error" : r.status, ms: 0 });
         httpUse("http_submit", "error" in r ? "error" : r.status);
         return "error" in r ? json({ error: r.error, message: r.message[l], messages: r.message }, r.error === "too_many" ? 429 : r.error === "unavailable" ? 503 : 400)
           : json({ status: r.status, agent_id: r.agent_id, message: r.message[l], messages: r.message, ...(r.profile ? { profile: r.profile } : {}) });

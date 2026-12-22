@@ -280,7 +280,8 @@ export const FEEDBACK_HINT: Note = {
 };
 
 /** Usage counts kept by the remote endpoint: which tool, why (intent), how it ended, how long it took. No query text. */
-export type Outcome = "ok" | "not_found" | "ambiguous" | "unscored" | "error" | "bad_input" | "queued" | "already_queued" | "already_listed";
+export type Outcome = "ok" | "not_found" | "ambiguous" | "unscored" | "error" | "bad_input" | "queued" | "already_queued" | "already_listed"
+  | "limited" | "not_verified" | "busy" | "ineligible" | "refused";
 export interface Signal { tool: string; intent?: string; outcome: Outcome; ms: number }
 export type Signals = (s: Signal, publicSubject?: string) => void;
 

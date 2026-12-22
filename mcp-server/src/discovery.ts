@@ -11,13 +11,18 @@ export const DESCRIPTION_ZH = "安装 MCP 服务器之前、和另一个 AI 智�
 export const CATALOG_ID = "urn:air:synthfide.com:mcp:synthfide-mcp";
 const both = (en: string, zh: string) => `${en} / ${zh}`;
 
+export const CALL_PRIVACY = both(
+  "For 30 days the remote service keeps each recorded call's time, app type, tool, result, setup channel and any public server name or agent card domain found. Unresolved names stay empty. Call records contain no query text, IP address, network identifier, provider number, credential or report ticket. Anonymous marks show which calls count toward group totals and returns. Rate-limit refusals are recorded separately in limited numbers for 30 days. The owner and holders of the owner's read-only code can view these records. Privacy: https://synthfide.com/privacy/",
+  "远程服务将每次记录到的调用保留 30 天，包括时间、应用类型、工具、结果、接入渠道和查到的公开服务器名称或智能体名片域名。查不到时名称留空。调用明细不保存查询原文、IP 地址、网络标识、运营商编号、访问凭据或回报票据。系统用不含身份信息的标记说明哪些调用计入组数和回访。因请求过多而拒绝的请求另行限量记录，保留 30 天。站长和获得只读口令的人可以查看。隐私说明：https://synthfide.com/privacy/",
+);
+
 export function serverCard(origin: string) {
   return {
     $schema: "https://static.modelcontextprotocol.io/schemas/v1/server-card.schema.json",
     name: SERVER_NAME,
     title: "Synthfide",
     version: SERVER_VERSION,
-    description: both(DESCRIPTION, DESCRIPTION_ZH),
+    description: both(DESCRIPTION, DESCRIPTION_ZH) + " " + CALL_PRIVACY,
     websiteUrl: "https://synthfide.com",
     repository: { url: "https://github.com/synthfide/synthfide", source: "github", subfolder: "mcp-server" },
     remotes: [{ type: "streamable-http", url: `${origin}/mcp` }],
@@ -32,7 +37,7 @@ type T = [string, string];
 const q = (name: string, d: T, required = false, schema: Record<string, unknown> = { type: "string" }) =>
   ({ name, in: "query", required, description: both(...d), schema });
 const lang = q("lang", ["Language of the sentences in the answer.", "回答里句子的语言。"], false, { type: "string", enum: ["en", "zh"] });
-const intent = q("intent", ["Why you are calling (optional); only the reason is counted, never the query.", "调用原因（可选）；只统计原因，不保存查询内容。"],
+const intent = q("intent", ["Optional reason for calling. The reason is counted separately. Query text is never saved.", "调用用途（可选）。用途另行统计，不保存查询原文。"],
   false, { type: "string", enum: [...INTENTS] });
 const answers = (d: T, ok = "200") => ({
   [ok]: { description: both(...d), content: { "application/json": { schema: { type: "object" } } } },
@@ -47,8 +52,9 @@ export function openapi(origin: string) {
   return {
     openapi: "3.1.0",
     info: { title: "Synthfide", version: SERVER_VERSION,
-      description: both(`${DESCRIPTION} Lookups are read-only and keep no query text. The same checks are MCP tools at ${origin}/mcp.`,
-        `${DESCRIPTION_ZH}查询只读，不保存查询内容。同样的检查也是 ${origin}/mcp 上的 MCP 工具。`) },
+      description: both(`${DESCRIPTION} Lookups are read-only. The same checks are MCP tools at ${origin}/mcp.`,
+        `${DESCRIPTION_ZH}查询只读。同样的检查也是 ${origin}/mcp 上的 MCP 工具。`) + " " + CALL_PRIVACY },
+    externalDocs: { description: both("Privacy", "隐私说明"), url: "https://synthfide.com/privacy/" },
     servers: [{ url: origin }],
     paths: {
       "/check": { get: { operationId: "checkMcpServer", summary: both("Check an MCP server before installing or connecting it", "安装或连接 MCP 服务器之前查一下"),

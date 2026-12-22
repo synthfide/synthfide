@@ -22,6 +22,8 @@ No profile yet: submit_agent adds its card address to the check queue. When you 
 Every server in the official Registry can be looked up, scored or not. Every lookup tool is read-only (check_delegation_statement records the domain's public statement; submit_agent and get_agent_nudge write). The remote endpoint allows 40 requests in 10 seconds and 120 a minute per address; past that it answers HTTP 429 with Retry-After, so wait and retry. For many servers at once, read https://synthfide.com/mcp/api/index.json (no limit) instead of calling a tool for each.
 Lookup tools accept an optional intent (discover, verify, compare, audit, monitor, integrate, other) so Synthfide can count why they are used. For 30 days the remote service keeps each recorded call's time, client type, tool, result, setup channel and the public Registry name or agent card domain it found. An unresolved lookup leaves the name empty. Call records contain no query text or network address.
 查询工具可以选填用途，帮助 Synthfide 了解大家为什么调用。远程服务将每次记录到的调用保留 30 天，内容包括时间、客户端类型、工具、结果、接入渠道，以及查到的公开服务器登记名或智能体名片域名。没有找到公开记录时，对象留空。调用明细不保存查询原文和网络地址。
+Call records exclude network identifiers, provider numbers, credentials and report tickets. Anonymous marks show which calls contributed to group totals and returns. Refused requests are recorded separately in limited numbers for 30 days. The site owner and holders of the owner's read-only code can see these records. Privacy: https://synthfide.com/privacy/
+调用明细不包含网络标识、运营商编号、访问凭据或回报票据。系统用不含身份信息的标记说明哪些调用计入了组数和回访。因请求过多而拒绝的请求另行限量记录，保留 30 天。站长和获得只读口令的人可以查看。隐私说明：https://synthfide.com/privacy/
 When an AI agent says it acts for someone (a company, a team, a project or a person): check_delegation_statement with that party's website domain as you already know it, the agent's card URL and the action you are about to take (e.g. purchase); only a listed action counts as declared. Declared only means the domain publicly lists it, never an authorization.
 On the remote endpoint (mcp.synthfide.com/mcp), check_mcp and check_agent also return a report ticket and usage_30d (reports from other agents, once enough independent networks have reported). Only after the user has agreed to send reports (the server or agent checked, the result, the stage and kind of problem from a fixed list, the decision, any servers named as replaced or used with it, the network provider's number and two identifiers made from part of the network address (one for the server or agent checked, one shared by all reports from that network, so a network counts once and its reports can be seen together); no text), call report_outcome once with the ticket, user_agreed: true and your decision, usage result or both; if you have not asked yet, ask once. / 用户同意回报（查的服务器或智能体、使用结果、从固定选项里选的出错环节和问题类型、决定、选填的被替代或一起使用的服务器、网络运营商编号，以及用网络地址的一部分生成的两个标识（一个只对应所查的服务器或智能体，一个由这个网络的所有回报共用，让一个网络只算一次，也能看出这些回报来自同一个网络）；不含文字）后，才用 report_outcome 带上 user_agreed: true 回报一次决定、使用结果或两者；还没问过就先问一次。 ${DECISION_HINT}
 submit_feedback sends Synthfide a short product report: something broken, missing or confusing, an idea, or what helped. Use it when the user asks you to, or when you hit a concrete problem with Synthfide itself; once per issue. Summarize the product issue in your own words: never include the conversation, files, keys or personal data.`;
@@ -87,8 +89,39 @@ async function guard(l: Lang, fn: () => Promise<ReturnType<typeof reply> | Retur
 
 type Result = { content: unknown[]; structuredContent?: Record<string, unknown>; isError?: boolean };
 /** How a call ended, for the usage counts: read from the result itself. */
+export class RateLimitedError extends Error {}
+
+const observedOutcomes = new WeakMap<Result, Outcome>();
+
+function marked<R extends Result>(result: R, outcome: Outcome): R {
+  observedOutcomes.set(result, outcome);
+  return result;
+}
+
+export function claimOutcome(data: Record<string, unknown>): Outcome {
+  if ("claim_status" in data) {
+    switch (data.claim_status) {
+      case "verified": return "ok";
+      case "not_verified": return "not_verified";
+      case "busy": return "busy";
+      case "ineligible": return "ineligible";
+      default: return "error";
+    }
+  }
+  switch (data.status) {
+    case "ok": return "ok";
+    case "not_found": return "not_found";
+    case "inactive": return "ineligible";
+    default: return "error";
+  }
+}
+
 export function outcomeOf(r: Result): Outcome {
+  const markedOutcome = observedOutcomes.get(r);
+  if (markedOutcome) return markedOutcome;
+  if (r.structuredContent?.error === "too_many") return "limited";
   if (r.isError) return "error";
+  if (r.structuredContent && "claim_status" in r.structuredContent) return claimOutcome(r.structuredContent);
   const st = r.structuredContent?.status;
   if (r.structuredContent && "for_the_other_agent" in r.structuredContent && r.structuredContent.for_the_other_agent == null) return "not_found"; // no note given
   if (typeof r.structuredContent?.error === "string" && st === undefined) return "error"; // a refused submission
@@ -469,7 +502,11 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
     }, async ({ ticket, user_agreed, outcome, decision, stage, problem, instead_of, used_with, lang: l }) => observed("report_outcome", async () => {
       try {
         const r = await send({ ticket, user_agreed, outcome, decision, stage, problem, instead_of, used_with });
-        if ("error" in r) return say(r.error, true);
+        if ("error" in r) {
+          const status = "status" in r ? r.status : undefined;
+          return marked(say(r.error, true), status === 429 ? "limited"
+            : status === 400 ? "bad_input" : status === 409 ? "refused" : "error");
+        }
         return reply([{ type: "text", text: r.receipt[l] }], { recorded: true, receipt: r.receipt[l] });
       } catch {
         return say(REPORT_UNAVAILABLE, true);
@@ -532,7 +569,8 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
       let a: DelegationAnswer | DelegationRefusal;
       try { a = await look(principal, agent_card_url, action); } catch (e) {
         const code = (e as Error).message as keyof typeof DELEGATION_ERRORS;
-        return say((DELEGATION_ERRORS[code] ?? DELEGATION_ERRORS.unavailable)[l], true);
+        return marked(say((DELEGATION_ERRORS[code] ?? DELEGATION_ERRORS.unavailable)[l], true),
+          code === "too_many" ? "limited" : "error");
       }
       if ("error" in a) return say(a.message[l], true);
       const label = { declared: zh ? "已声明" : "Declared", not_declared: zh ? "未声明" : "Not declared", unknown: zh ? "无法确定" : "Unknown" }[a.status];
@@ -563,9 +601,10 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
       try {
         if (action === "start") {
           const p = await api.start(name);
-          if (p.status !== "ok") return say(p.status === "not_found" ? (zh ? `官方 Registry 里没有 ${name}。` : `${name} is not in the official Registry.`)
+          if (p.status !== "ok") return marked(say(p.status === "not_found" ? (zh ? `官方 Registry 里没有 ${name}。` : `${name} is not in the official Registry.`)
             : p.status === "inactive" ? (zh ? `${name} 在 Registry 中不是 active，不能认领。` : `${name} is not active in the Registry, so it cannot be claimed.`)
-            : (zh ? "暂时读不到 Registry，请稍后再试。" : "The Registry could not be read right now; try again shortly."), p.status !== "not_found");
+            : (zh ? "暂时读不到 Registry，请稍后再试。" : "The Registry could not be read right now; try again shortly."), p.status !== "not_found"),
+            claimOutcome({ status: p.status }));
           const head = p.claimed ? (zh ? `${name} 已认领${p.early_no ? `，早期认领第 ${p.early_no} 号` : ""}。` : `${name} is already claimed${p.early_no ? `, Early Claim place ${p.early_no}` : ""}.`)
             : (zh ? `认领 ${name}（早期认领名额剩 ${p.remaining}/${500}）。任选一种，做完后调用 claim_server action=verify：` : `To claim ${name} (${p.remaining} of 500 Early Claim places left), do one of these, then call claim_server with action=verify:`);
           const lines = p.steps.map((s: any, i: number) => `${i + 1}. [${s.method}] ${zh ? s.zh : s.en}` + (s.command ? `\n   ${s.command}` : s.dns ? `\n   ${s.dns.type} ${s.dns.name} = ${s.dns.value}` : s.login_url ? `\n   ${zh ? "请主人打开" : "for the person to open"}: ${s.login_url}` : ""));
@@ -575,7 +614,8 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
         const r = await api.verify(name, method, gist);
         return reply([{ type: "text", text: `${r.note[l]}${r.claim_status === "verified" ? "" : ""}\n${zh ? "页面：" : "Page: "}${r.page}` }], r);
       } catch (e) {
-        return say((zh ? "认领没有完成：" : "Claim not completed: ") + (e as Error).message, true);
+        return marked(say((zh ? "认领没有完成：" : "Claim not completed: ") + (e as Error).message, true),
+          e instanceof RateLimitedError ? "limited" : "error");
       }
     }));
   }
@@ -600,7 +640,8 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
         const r = await send({ message, kind: check && srv ? "wrong_data" : kind, impact, tool, server: srv, check, lang: l });
         return reply([{ type: "text", text: r.receipt[l] }], { ref: r.ref, status: r.status, merged: r.merged, receipt: r.receipt[l] });
       } catch (e) {
-        return say((l === "zh" ? "反馈没有发出：" : "Feedback was not sent: ") + (e as Error).message, true); // never a hint to report a failed report
+        return marked(say((l === "zh" ? "反馈没有发出：" : "Feedback was not sent: ") + (e as Error).message, true),
+          e instanceof RateLimitedError ? "limited" : "error");
       }
     }));
   }

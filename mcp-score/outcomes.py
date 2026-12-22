@@ -289,6 +289,10 @@ def usage_prune(db, now=None):
         db.query(EVENT_PRUNE, int(now.timestamp()) - WINDOW * 86400)
     except Exception as exc:
         event_error = exc
+    try:
+        db.query("DELETE FROM usage_denied WHERE ts < ?1", int(now.timestamp()) - WINDOW * 86400)
+    except Exception as exc:
+        event_error = exc
     today = now.date()
     try:
         db.query(USAGE_ROLLUP, (today - timedelta(days=8)).isoformat(), now.strftime("%Y-%m-%dT%H:%M:%SZ"))

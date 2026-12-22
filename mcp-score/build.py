@@ -480,7 +480,7 @@ AGENT_PROMPT_ZH = """安装 MCP 服务器之前，先帮我查一下它的公开
 USE_PROMPT_EN, USE_PROMPT_ZH = (daily.DAILY[k] + "\n\n" + daily.STEPS[k] for k in daily.DAILY)
 
 
-PRIVACY_UPDATED = "2026-12-21"
+PRIVACY_UPDATED = "2026-12-22"
 
 
 def _rows(items):
@@ -568,6 +568,7 @@ def privacy_page():
 <section class="usepage privacy">
 <h1>{T("Privacy", "隐私政策")}</h1>
 <p class="lead2">{T("This page covers synthfide.com, the MCP service at mcp.synthfide.com and the synthfide-mcp package.", "本页适用于 synthfide.com 网站、mcp.synthfide.com 上的 MCP 服务，以及 synthfide-mcp 软件包。")}</p>
+<p>{T("Anonymous marks show which calls count toward daily groups, first returns within seven days and weekly groups by setup channel. These marks expire with the call after 30 days and contain no network identifier, provider number or report ticket. Requests refused for exceeding a rate limit are recorded separately, up to 100 per day, with only the time and operation, for 30 days. They do not count as use or returns. The site owner and holders of the read-only access code can see these records. Individual feedback records are available for 30 days even if cleanup is delayed.", "系统用不含身份信息的标记说明哪些调用计入每天的组数、七天内的首次回访和各接入渠道的每周组数。标记随调用明细一起保留 30 天，不包含网络标识、运营商编号或回报票据。因请求过多而被拒绝的请求另行记录，每天最多记录 100 次，只记录时间和操作，保留 30 天，不计入使用或回访。站长和获得只读口令的人可以查看这些记录。即使清理延迟，单条反馈也只允许查看最近 30 天的记录。")}</p>
 {secs}
 <p class="muted">{T("Last updated", "最后更新")} {PRIVACY_UPDATED}</p>
 </section>"""
