@@ -17,8 +17,6 @@ from score import RULES_VERSION
 from card import TIER_NAME
 from site_search import agent_example, search_box
 
-mark = (HERE / 'parts/mark.svg').read_text(encoding='utf-8')
-
 
 def footer(r, tr):
     links = {path: tr(en, zh) for path, en, zh in TOOLS}
@@ -172,7 +170,7 @@ def page(k, agent):
 <body>
 <div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 <div class="wrap">
-<header><a class="logo" href="./" aria-label="{t['home']}">{mark}<span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">{t['menu']}</button><nav id="mainnav" aria-label="{tr("Main", "主导航")}">{nav}</nav><div class="lang" role="group" aria-label="{tr("Language", "语言")}">{langsw}</div></div></header>
+<header><a class="logo" href="./" aria-label="{t['home']}"><img class="mark" src="{r}assets/logo.webp" alt="" width="36" height="36"><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">{t['menu']}</button><nav id="mainnav" aria-label="{tr("Main", "主导航")}">{nav}</nav><div class="lang" role="group" aria-label="{tr("Language", "语言")}">{langsw}</div></div></header>
 <main id="main" class="home">
 <section id="lookup">
   <p class="mission">{mission}</p>

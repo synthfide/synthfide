@@ -14,7 +14,7 @@ body{background:var(--bg);color:var(--ink);font:16px/1.65 Geist,ui-sans-serif,sy
 .wrap{position:relative;z-index:1;max-width:1120px;margin:0 auto;padding:0 32px}
 header{display:flex;justify-content:space-between;align-items:center;padding:22px 0}
 .logo{display:flex;align-items:center;gap:10px;text-decoration:none;color:var(--ink)}
-.logo .mark{width:30px;height:30px}
+.logo .mark{width:36px;height:36px}
 .word{font-weight:600;font-size:21px;letter-spacing:-.03em}
 nav{display:flex;gap:6px;padding:6px;border-radius:99px;background:#FFFFFFA6;border:1px solid #FFFFFF;box-shadow:0 1px 2px #0B1A3A0D,0 8px 24px -12px #2563EB33;backdrop-filter:blur(12px)}
 nav a{color:var(--mute);text-decoration:none;font-size:14px;padding:6px 14px;border-radius:99px}

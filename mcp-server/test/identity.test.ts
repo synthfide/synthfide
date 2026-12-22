@@ -285,7 +285,10 @@ it("100 identities, concentrated then spread, aged and circular, never buy permi
   expect(answer).toMatchObject({status:"review",records:{total:101,partners:99,exclusive_partners:0,largest_share:2/101}});
   expect(answer.records?.receipts).toHaveLength(20);
   expect((await records(db,a.id,100,+today)).receipts).toHaveLength(1);
-  expect(JSON.stringify(answer)).not.toMatch(/score|rank|independent customers/i);
+  // Keys and signatures are random letters and can spell "rank" by chance, so only the other text is read.
+  const words=JSON.stringify(answer).replace(/did:key:z\w+/g,"").replace(/"[\w-]{86}"/g,'""');
+  expect(words).not.toMatch(/z6Mk/);
+  expect(words).not.toMatch(/score|rank|independent customers/i);
   expect((await lookup(db,agents[1].id)).status).toBe("review");
   // A second pattern spreads the same pool across disjoint pairs in separate weeks.
   for(let i=2;i<50;i+=2) {

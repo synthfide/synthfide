@@ -226,3 +226,16 @@ test("on the left-aligned MCP and agent pages, examples and the card-address box
   assert.ok(rule && rule[1].includes(".mhero #examples"), "examples start at the search box's left edge");
   assert.equal(agents.match(/details#who\{max-width:(\d+)px/)[1], box, "the card-address box is as wide as the search box");
 });
+
+test("every page shows the same logo, at one size, and the old one is gone",()=>{
+  const files=["index.html","zh/index.html","404.html","privacy/index.html","records/index.html","mcp-score/build.py"];
+  for(const f of files){
+    const s=readFileSync(new URL(`../${f}`,import.meta.url),"utf8");
+    const mark=s.match(/<img class="mark"[^>]*>/)?.[0]??"";
+    assert.match(mark,/assets\/logo\.webp"/,f);
+    assert.match(mark,/width="36" height="36"/,f);
+  }
+  assert.ok(existsSync(new URL("../assets/logo.webp",import.meta.url)));
+  for(const f of [...files,"mcp-score/badge.py","mcp-score/card.py","assets/favicon.svg","assets/icon.svg","assets/icon-light.svg","assets/lockup-light.svg","assets/lockup-dark.svg","assets/lockup-dark-compact.svg"])
+    assert.doesNotMatch(readFileSync(new URL(`../${f}`,import.meta.url),"utf8"),/M?50,\s?44/,f);
+});

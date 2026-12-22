@@ -16,10 +16,9 @@ def color(score):
     return "#8B9BB4" if score is None else "#2563EB"
 
 
-# One petal drawn once and turned four times: badges are about 40% smaller than with four copies (96k files).
-MARK = ('<g transform="translate(6 4) scale(.12)" fill="#fff"><path id="p" d="M50,44C40,34 42,16 50,8C58,16 60,34 50,44Z"/>'
-        + "".join(f'<use href="#p" transform="rotate({a} 50 50)"/>' for a in (90, 180, 270))
-        + '<circle cx="50" cy="50" r="5"/></g>')
+# The logo's two tubes and its capsule in one colour. (72, 56) is the corner of the logo's 780-unit square.
+MARK = ('<g transform="translate(6 4) scale(.0154) translate(-72 -56)"><path d="M160 143H766V731H380M158 742V389H471V541" fill="none" '
+        'stroke="#fff" stroke-width="112" stroke-linecap="round" stroke-linejoin="round"/><circle cx="625" cy="382" r="52" fill="#fff"/></g>')
 
 
 def svg(label, value, fill):
