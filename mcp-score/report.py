@@ -14,13 +14,12 @@ from datetime import datetime, timezone
 from html import escape
 
 import score as S
+from card import TIER_NAME
 
 SITE = "https://synthfide.com"
 URL = SITE + "/mcp/report/"
 CHECK_IDS = [c[0] for c in S.CHECKS]
 LABEL = {c[0]: (c[3], c[4]) for c in S.CHECKS}
-TIER_NAME = {"diamond": ("Diamond", "钻石"), "platinum": ("Platinum", "铂金"), "gold": ("Gold", "黄金"),
-             "silver": ("Silver", "白银"), "bronze": ("Bronze", "青铜"), "starter": ("Starter", "起步")}
 TIER_RANGE = {"diamond": "100 × 30d", "platinum": "98–100", "gold": "90–97", "silver": "80–89", "bronze": "60–79",
               "starter": "0–59"}
 KIND_NAME = {"remote": ("Hosted endpoint only", "仅远程端点"), "package": ("Package listed", "已声明软件包"), "other": ("Other", "其他")}
@@ -200,7 +199,7 @@ def page_body(d, root):
         tile(f"{d['gold_or_above_share']}%", "scored 90 or higher", "得分达到 90 分及以上"),
     ])
     # one medal per tier, every tier shown (also at zero); each server counts in exactly one tier
-    medals = "".join(f'<div class="rmedal"><img src="{root}mcp/medals/{t}.jpg" alt="" width="72" height="72" loading="lazy">'
+    medals = "".join(f'<div class="rmedal"><img src="{root}mcp/medals/{t}.webp" alt="" width="98" height="70" loading="lazy">'
                      f'<b>{T(*TIER_NAME[t])}</b><span class="rr">{TIER_RANGE[t]}</span><span class="rn">{f(v)}</span>'
                      f'<span class="rp">{T(f"{f(pct(v, n))}% of {f(n)}", f"占 {f(n)} 个中的 {f(pct(v, n))}%")}</span></div>' for t, v in d["tiers"].items())
     check_rows = [(LABEL[cid][0], LABEL[cid][1], c[cid]["pass_rate"], 100, f"{c[cid]['pass_rate']}% · {f(c[cid]['pass'])}/{f(c[cid]['checked'])}")

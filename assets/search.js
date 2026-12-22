@@ -61,7 +61,7 @@
       why:tr("See why","看依据"),copy:tr("Copy for your AI","复制给你的 AI"),copied:tr("Copied","已复制"),
       cfail:tr("Copy this text","请手动复制这段话"),src:tr("Synthfide check: ","Synthfide 查询："),
       more:tr(" Details: "," 详情："),o:tr(" (","（"),c:tr(")","）"),
-      tiers:{diamond:tr("Diamond","钻石"),platinum:tr("Platinum","铂金"),gold:tr("Gold","黄金"),silver:tr("Silver","白银"),bronze:tr("Bronze","青铜"),starter:tr("Starter","起步")},
+      tiers:{diamond:tr("Diamond · Galaxy","钻石 · 银河"),platinum:tr("Platinum · Nebula","铂金 · 星云"),gold:tr("Gold · Sun","黄金 · 太阳"),silver:tr("Silver · Moon","白银 · 月亮"),bronze:tr("Bronze · Meteor","青铜 · 陨石"),starter:tr("Starter · Stardust","起步 · 星尘")},
       pts:tr(" points"," 分")
     }
   }
@@ -413,7 +413,7 @@ function publicSite(s) {
     if((d.trial===null||!(d.score>=90))&&typeof d.trial_note==='string'&&d.trial_note)out.appendChild(el('p','vn',d.trial_note));
     if(name)out.appendChild(el('p','vn',name));
     if(typeof d.tier==='string'&&Object.prototype.hasOwnProperty.call(W.tiers,d.tier)&&typeof d.score==='number'&&isFinite(d.score)){  // the tool's medal beside the answer
-      var t=el('p','vtier'),m=el('img');m.src='/mcp/medals/'+d.tier+'.jpg';m.alt='';m.width=40;m.height=40;t.appendChild(m);
+      var t=el('p','vtier'),m=el('img');m.src='/mcp/medals/'+d.tier+'.webp';m.alt='';m.width=56;m.height=40;t.appendChild(m);
       t.appendChild(el('span',null,W.tiers[d.tier]+' · '+Math.round(d.score)+W.pts));out.appendChild(t)}
     if(lv==='pick'&&Array.isArray(d.candidates)){var c=el('div','vc');
       d.candidates.slice(0,3).forEach(function(x){if(!x||typeof x.name!=='string')return;var s=SF_short([x.name,typeof x.title==='string'?x.title:'']),b=el('button');b.type='button';

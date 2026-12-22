@@ -381,10 +381,10 @@ class NoLearningNeeded(unittest.TestCase):
         for prompt in ("claim-prompt", "prepare-prompt"):
             for lang in ("en", "zh-CN"):
                 self.assertIn(f'id="{prompt}-{lang}"', tools)
-        medals = re.findall(r'<div class="tier t\d"><img src="[^"]*medals/(\w+).jpg"', tools)
+        medals = re.findall(r'<div class="tier t\d"><img src="[^"]*medals/(\w+).webp"', tools)
         self.assertEqual(medals, ["diamond", "platinum", "gold", "silver", "bronze", "starter"])
         for medal in medals:
-            self.assertTrue(os.path.isfile(os.path.join(ROOT, "mcp-score", "static", "medals", medal + ".jpg")))
+            self.assertTrue(os.path.isfile(os.path.join(ROOT, "mcp-score", "static", "medals", medal + ".webp")))
         for label in ("100 for 30 days in a row", "连续 30 天 100 分", "98–100", "90–97", "80–89", "60–79", "0–59"):
             self.assertIn(label, build.tiers("../"))
         use = build.use_page("../../")

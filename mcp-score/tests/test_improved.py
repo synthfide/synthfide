@@ -208,7 +208,7 @@ class Improvements(unittest.TestCase):
         self.assertEqual(rows["x"], [{"date": "2026-10-30", "checks": [], "improved": [],
                                       "tier_from": "platinum", "tier_to": "diamond"}])
         self.assertEqual(rows["z"], [{"date": "2026-10-02", "checks": [], "improved": ["recent"], "from": 94, "to": 97}])
-        for n, en, zh in (("x", "Platinum → Diamond", "铂金 → 钻石"), ("z", "More points earned", "得分提高的检查")):
+        for n, en, zh in (("x", "Platinum · Nebula → Diamond · Galaxy", "铂金 · 星云 → 钻石 · 银河"), ("z", "More points earned", "得分提高的检查")):
             html = BD.improvements_html({"name": n, "improvements": rows[n]})
             self.assertIn(en, html)
             self.assertIn(zh, html)
@@ -253,7 +253,7 @@ class Improvements(unittest.TestCase):
             card = html.split('id="improvements"')[1].split('id="share-improvement"')[0]
             self.assertNotIn("100 → 95", card)
             for word in ("改进记录", "Improvement history", "找到安全问题报告渠道", "Security reporting channel found",
-                         "95 → 100", "Gold → Platinum", "黄金 → 铂金", "更早的改进", "2026-12-02"):
+                         "95 → 100", "Gold · Sun → Platinum · Nebula", "黄金 · 太阳 → 铂金 · 星云", "更早的改进", "2026-12-02"):
                 self.assertIn(word, card)
             self.assertIn('id="share-improvement" hidden', html)
             for lang in ("en", "zh-CN"):

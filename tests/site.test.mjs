@@ -201,11 +201,11 @@ test("home footer links to the signed daily records in both languages", () => {
 });
 
 test("home shows the six medals, each linked to the tier rules, in both languages", () => {
-  for (const [h, names] of [[en, ["Diamond","Platinum","Gold","Silver","Bronze","Starter"]], [zh, ["钻石","铂金","黄金","白银","青铜","起步"]]]) {
+  for (const [h, names] of [[en, ["Diamond · Galaxy","Platinum · Nebula","Gold · Sun","Silver · Moon","Bronze · Meteor","Starter · Stardust"]], [zh, ["钻石 · 银河","铂金 · 星云","黄金 · 太阳","白银 · 月亮","青铜 · 陨石","起步 · 星尘"]]]) {
     const row = h.split('<div class="tierrow">')[1].split("</div>")[0];
     assert.deepEqual([...row.matchAll(/<b>([^<]+)<\/b>/g)].map((m) => m[1]), names);
     assert.equal((row.match(/mcp\/#tiers"/g) || []).length, 6);
-    for (const k of ["diamond","platinum","gold","silver","bronze","starter"]) assert.match(row, new RegExp(`mcp/medals/${k}\\.jpg`));
+    for (const k of ["diamond","platinum","gold","silver","bronze","starter"]) assert.match(row, new RegExp(`mcp/medals/${k}\\.webp`));
   }
 });
 

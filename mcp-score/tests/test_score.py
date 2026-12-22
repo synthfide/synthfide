@@ -529,25 +529,43 @@ class Cards(unittest.TestCase):
         self.assertEqual(card.initials({"name": "x/y", "title": "GitHub"}), "GH")
         self.assertEqual(card.initials({"name": "x/y", "title": "Condux error monitoring"}), "CE")
 
-    def test_scene_page_is_self_contained(self):
-        h = open(os.path.join(os.path.dirname(HERE), "card3d.html"), encoding="utf-8").read()
-        self.assertNotRegex(h, r"(src|href)=\"https?://|url\(https?://|from \"https?://")
-        for k in ("diamond", "platinum", "gold", "silver", "bronze", "starter", "pending"):
-            self.assertIn(k + ":", h)
+    def test_scene_shows_the_tier_and_lights_one_moon_per_complete_group(self):
+        import card
+        from PIL import ImageChops, ImageStat
+        tiers = ("diamond", "platinum", "gold", "silver", "bronze", "starter", "pending")
+        for t in tiers:
+            dark = card.scene(t, (False,) * 4)
+            self.assertEqual(dark.size, (1200, 630))
+            boxes = [ImageChops.difference(dark, card.scene(t, tuple(i == k for i in range(4)))).getbbox() for k in range(4)]
+            self.assertNotIn(None, boxes, t)
+            lit = card.scene(t, (True,) * 4)
+            for box in boxes:  # a complete group is brighter, on the pending card too
+                self.assertGreater(ImageStat.Stat(lit.crop(box).convert("L")).mean[0], ImageStat.Stat(dark.crop(box).convert("L")).mean[0] + 5, t)
+            self.assertEqual([b[0] for b in boxes], sorted(b[0] for b in boxes))  # left to right, in the order of the groups
+            self.assertGreater(min(b[0] for b in boxes), 560)  # never behind the text
+        self.assertEqual(len({card.scene(t, (True,) * 4).tobytes() for t in tiers}), 7)
+
+    def test_tier_names_are_the_same_everywhere(self):  # the page script and the MCP tools keep their own copy
+        import card
+        root = os.path.dirname(os.path.dirname(HERE))
+        search = open(os.path.join(root, "assets", "search.js"), encoding="utf-8").read()
+        tools = open(os.path.join(root, "mcp-server", "src", "tools.ts"), encoding="utf-8").read()
+        for t, (en, zh) in card.TIER_NAME.items():
+            if t != "pending":
+                self.assertIn(f'{t}:tr("{en}","{zh}")', search)
+                self.assertIn(f'{t}: ["{en}", "{zh}"]', tools)
 
     def test_every_card_variant_composes_under_100kb(self):
         import card
         from PIL import Image
         d = self.enterContext(tempfile.TemporaryDirectory())
-        scene = os.path.join(d, "s.png")
-        Image.blend(Image.linear_gradient("L").resize((1200, 630)).convert("RGB"), Image.effect_noise((1200, 630), 30).convert("RGB"), 0.35).save(scene)  # film grain, like the real scenes
         base = card.card_data(self.base(), "en", {"scores": [10, 50, 95], "early_no": 7})
         for lang in ("en", "zh"):
             for sc, tier, streak in [(100, "diamond", 30), (100, "platinum", 3), (95, "gold", None), (85, "silver", None),
                                      (70, "bronze", None), (20, "starter", None), (None, None, None)]:
                 x = dict(base, lang=lang, score=sc, tier=tier, streak=streak, delta=-2, title="标题 " * 40, name="a/" + "b" * 120)
                 out = os.path.join(d, f"{lang}-{tier}.jpg")
-                self.assertLessEqual(card.compose(x, scene, out), 100_000)
+                self.assertLessEqual(card.compose(x, out), 100_000)
                 self.assertEqual(Image.open(out).size, (1200, 630))
 
     def test_card_text_is_bilingual_and_says_not_security(self):
@@ -559,16 +577,13 @@ class Cards(unittest.TestCase):
 
 
 class CardDrawing(unittest.TestCase):
-    """The fast card drawing (scene picture + Pillow text) must say exactly what the data says, in the
-    browser layout's positions. Pixel comparison with browser-drawn reference cards: verify_cards.py golden."""
+    """The fast card drawing must say exactly what the data says.
+    Pixel comparison with the accepted reference cards: verify_cards.py golden."""
 
     def draw(self, **kw):
         import card
-        from PIL import Image
         d = card.card_data(S.evaluate(entry(packages=NPM), {"packages": [npm_sig()], "github": gh(security_file=None)}, now=NOW), "en")
         d.update(kw)
-        scene = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "s.png")
-        Image.new("RGB", (1200, 630), (20, 20, 20)).save(scene)
         calls = []
         real = card.draw_text
         def spy(img, x, top, text, *a, **k):
@@ -576,14 +591,14 @@ class CardDrawing(unittest.TestCase):
             return real(img, x, top, text, *a, **k)
         card.draw_text = spy
         try:
-            card.compose(d, scene, os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "c.jpg"))
+            card.compose(d, os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "c.jpg"))
         finally:
             card.draw_text = real
         return d, {c[0]: c[1:] for c in calls}
 
     def test_every_value_on_the_card_comes_from_the_data(self):
         d, drawn = self.draw(early_no=37, delta=5, pct=77)
-        for want in (d["title"], d["name"], str(d["score"]), "GOLD TIER", "77%", "▲ 5", f"{d['passed']}/{d['total']}",
+        for want in (d["title"], d["name"], str(d["score"]), "GOLD · SUN", "77%", "▲ 5", f"{d['passed']}/{d['total']}",
                      "synthfide", "EARLY CLAIM · #037"):
             self.assertIn(want, drawn, want)
 
@@ -729,12 +744,6 @@ class Regressions(unittest.TestCase):
         page = js[js.index('var sec=document.querySelector(".srv")'):]  # server-page script: lang() is not in scope there
         self.assertNotRegex(page, r"(?<![\w.])lang\(\)")
 
-    def test_scene_rendering_settings(self):  # glass rendered white, canvas overflowed at DPR 2, ACES shifted blue to purple
-        h = open(os.path.join(os.path.dirname(HERE), "card3d.html"), encoding="utf-8").read()
-        self.assertIn("NeutralToneMapping", h)
-        self.assertIn("scene.background = bg", h)  # background painted inside WebGL so glass refracts it
-        self.assertIn("width:1200px!important;height:630px!important", h)
-
     def test_semi_transparent_card_text_is_blended(self):  # card text alpha was ignored on RGB pictures
         import card
         from PIL import Image
@@ -763,12 +772,10 @@ class Regressions(unittest.TestCase):
 
     def test_card_cache_drops_stale_versions(self):
         import card
-        from PIL import Image
         d = self.enterContext(tempfile.TemporaryDirectory())
-        scene = os.path.join(d, "s.png"); Image.new("RGB", (1200, 630), (20, 20, 20)).save(scene)
         stale = os.path.join(d, "cache", "a", "en-old.jpg"); os.makedirs(os.path.dirname(stale)); open(stale, "w").write("x")
         data = card.card_data(S.evaluate(entry(packages=NPM), {"packages": [npm_sig()], "github": gh()}), "en")
-        json.dump([[data, scene, os.path.join(d, "cache", "a", "en-new.jpg"), os.path.join(d, "site", "a.jpg")]], open(os.path.join(d, "cards.json"), "w"))
+        json.dump([[data, os.path.join(d, "cache", "a", "en-new.jpg"), os.path.join(d, "site", "a.jpg")]], open(os.path.join(d, "cards.json"), "w"))
         self.assertEqual(card.compose_all(d, workers=1), 0)
         self.assertFalse(os.path.exists(stale))
         self.assertTrue(os.path.exists(os.path.join(d, "site", "a.jpg")))
@@ -1384,9 +1391,7 @@ class Round2(unittest.TestCase):
         real = card.draw_text
         card.draw_text = lambda img, x, top, text, *a, **k: drawn.append(text) or real(img, x, top, text, *a, **k)
         try:
-            from PIL import Image
-            p = os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "s.png"); Image.new("RGB", (1200, 630)).save(p)
-            card.compose(d, p, os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "c.jpg"))
+            card.compose(d, os.path.join(self.enterContext(tempfile.TemporaryDirectory()), "c.jpg"))
         finally:
             card.draw_text = real
         self.assertIn(f"{S.DIAMOND_DAYS}+", drawn)

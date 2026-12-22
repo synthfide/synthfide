@@ -1,17 +1,16 @@
 """Check the score cards before they are published.
 
-  python verify_cards.py golden WORK_DIR   compose the reference cards in tests/golden and compare them, region by
-                                           region, with the same cards drawn by the full browser layout (the
-                                           reference pictures). Needs the scenes, rendered with render_cards.mjs
-                                           from WORK_DIR/scenes.json, which `prepare` writes.
-  python verify_cards.py prepare WORK_DIR  write WORK_DIR/scenes.json and WORK_DIR/cards.json for the step above.
+  python verify_cards.py golden WORK_DIR   draw the reference cards in tests/golden again and compare them, region
+                                           by region, with the reference pictures.
+  python verify_cards.py accept            redraw the reference pictures after a deliberate design change. Look at
+                                           them before committing; needs the same fonts as the workflow (fonts-noto).
   python verify_cards.py site CARDS_DIR    every card build.py listed exists in the site, opens as a 1200x630
                                            JPEG, is at most 100 KB, and every character of its text has a glyph in
                                            the fonts used (no empty boxes).
 
 What each check proves: the text on a card comes from the server's data (tests: CardDrawing, which records
-every string drawn); the pixel comparison here proves the layout: every block is where the browser layout
-puts it (within 1 px), no block is missing, and no glyph is drawn as an empty box.
+every string drawn); the pixel comparison here proves the design has not drifted with a font or library
+update: every block is where the accepted picture has it (within 1 px), none is missing or an empty box.
 
 Exit code 1 when anything differs, is missing or is too large.
 """
@@ -28,7 +27,7 @@ GOLDEN = os.path.join(HERE, "tests", "golden")
 # Limits: the largest difference measured over 364 cards drawn both ways (anti-aliasing, ligatures, CJK and
 # Bengali fallback fonts), plus a margin; an emptied, moved or replaced block is well above them.
 REGIONS = {"avatar": (64, 54, 124, 114), "title": (130, 55, 640, 88), "name": (130, 90, 640, 112),
-           "tier": (64, 140, 400, 166), "number": (56, 180, 640, 400), "facts_label": (64, 436, 700, 456),
+           "tier": (64, 136, 460, 170), "number": (56, 200, 640, 400), "facts_label": (64, 436, 700, 456),
            "facts_value": (64, 458, 700, 490), "footer": (64, 568, 700, 600), "early": (900, 556, 1140, 600)}
 LIMIT = {"avatar": 9.5, "title": 22.0, "name": 12.5, "tier": 8.5, "number": 6.0, "facts_label": 7.0,
          "facts_value": 10.5, "footer": 11.0, "early": 8.0}
@@ -58,27 +57,20 @@ def compare(ref_path, new_path, early=True):
     return bad
 
 
-def prepare(work):
+def references():
+    """(card data, reference picture) of every reference card."""
     items = json.load(open(os.path.join(GOLDEN, "cards.json"), encoding="utf-8"))
-    scenes, jobs = {}, []
-    for i, d in enumerate(items):
-        sp = os.path.join(work, "scenes", card.scene_key(d) + ".png")
-        scenes[sp] = {"score": d["score"], "tier": d["tier"], "groups": d["groups"]}
-        jobs.append([d, sp, os.path.join(work, "cache", f"{i:02d}.jpg"), os.path.join(work, "new", f"{i:02d}.jpg")])
-    os.makedirs(work, exist_ok=True)
-    json.dump([[d, p] for p, d in scenes.items()], open(os.path.join(work, "scenes.json"), "w"))
-    json.dump(jobs, open(os.path.join(work, "cards.json"), "w"), ensure_ascii=False)
-    return jobs
+    return [(d, os.path.join(GOLDEN, f"{i:02d}.jpg")) for i, d in enumerate(items)]
 
 
 def golden(work):
-    jobs = prepare(work)
-    card.compose_all(work, workers=2)
-    problems = []
-    for i, (d, _s, _c, new) in enumerate(jobs):
-        for p in compare(os.path.join(GOLDEN, f"{i:02d}.jpg"), new, bool(d.get("early_no"))):
-            problems.append(f"reference card {i:02d} ({d['tier'] or 'pending'}, {d['lang']}, {d['title'][:24]}): {p}")
-    print(f"reference cards: {len(jobs)} compared, {len(problems)} differences")
+    problems, cards = [], references()
+    for d, ref in cards:
+        new = os.path.join(work, os.path.basename(ref))
+        card.compose(d, new)
+        for p in compare(ref, new, bool(d.get("early_no"))):
+            problems.append(f"reference card {os.path.basename(ref)} ({d['tier'] or 'pending'}, {d['lang']}, {d['title'][:24]}): {p}")
+    print(f"reference cards: {len(cards)} compared, {len(problems)} differences")
     return problems
 
 
@@ -92,7 +84,7 @@ def site(cards_dir):
     from PIL import Image
     jobs = json.load(open(os.path.join(cards_dir, "cards.json"), encoding="utf-8"))
     problems = [] if jobs else ["no cards listed: the build gave no server a card"]
-    for d, _s, _c, dst in jobs:
+    for d, _c, dst in jobs:
         gaps = missing_glyphs(d)
         if gaps:
             problems.append(f"no font draws {''.join(gaps)!r}: {dst}")
@@ -113,10 +105,11 @@ def site(cards_dir):
 
 
 if __name__ == "__main__":
-    cmd, path = sys.argv[1], sys.argv[2]
-    if cmd == "prepare":
-        prepare(path)
+    cmd = sys.argv[1]
+    if cmd == "accept":
+        for data, picture in references():
+            card.compose(data, picture)
         sys.exit(0)
-    probs = golden(path) if cmd == "golden" else site(path)
+    probs = golden(sys.argv[2]) if cmd == "golden" else site(sys.argv[2])
     print("\n".join(probs[:50]))
     sys.exit(1 if probs else 0)

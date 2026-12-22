@@ -78,7 +78,7 @@ const DISCLAIMER: Record<Lang, string> = {
   en: "The score measures public, verifiable project information. It is not a security audit, endorsement or guarantee of reliability.",
   zh: "该分数衡量可公开核验的项目信息，不是安全审计、背书或可靠性保证。",
 };
-const TIER: Record<string, [string, string]> = { diamond: ["Diamond", "钻石"], platinum: ["Platinum", "铂金"], gold: ["Gold", "黄金"], silver: ["Silver", "白银"], bronze: ["Bronze", "青铜"], starter: ["Starter", "起步"] };
+const TIER: Record<string, [string, string]> = { diamond: ["Diamond · Galaxy", "钻石 · 银河"], platinum: ["Platinum · Nebula", "铂金 · 星云"], gold: ["Gold · Sun", "黄金 · 太阳"], silver: ["Silver · Moon", "白银 · 月亮"], bronze: ["Bronze · Meteor", "青铜 · 陨石"], starter: ["Starter · Stardust", "起步 · 星尘"] };
 const lang = z.enum(["en", "zh"], { error: "Choose en or zh. / 请将 lang 设为 en 或 zh。" }).default("en").describe("en or zh (Simplified Chinese) / 回答语言：en 或 zh（简体中文）");
 const ro = { readOnlyHint: true, openWorldHint: true };
 const intent = z.enum(INTENTS).optional().describe("Optional reason for calling. Synthfide counts these choices to improve the service. / 可选的调用原因。Synthfide 会统计各项选择，用于改进服务。");

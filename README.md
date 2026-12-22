@@ -78,12 +78,12 @@ Score = points earned ÷ points of completed, applicable checks × 100. Checks t
 
 | Tier | Score |
 |---|---|
-| Diamond | 100 on every daily record for 30 days in a row (same rules version) |
-| Platinum | 98–100 |
-| Gold | 90–97 |
-| Silver | 80–89 |
-| Bronze | 60–79 |
-| Starter | 0–59 |
+| Diamond · Galaxy | 100 on every daily record for 30 days in a row (same rules version) |
+| Platinum · Nebula | 98–100 |
+| Gold · Sun | 90–97 |
+| Silver · Moon | 80–89 |
+| Bronze · Meteor | 60–79 |
+| Starter · Stardust | 0–59 |
 
 Scored servers show a tier medal, and a shareable score card where one has been made. Until the completed checks cover 80% of the applicable points there is no score and no tier yet; the card shows "Score pending". Score cards say: transparency only, not a security certification.
 

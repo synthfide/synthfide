@@ -1,6 +1,6 @@
 """Score card (1200x630) for a server: the picture an agent shows when someone asks "what is my score?",
-and the page's share image (og:image). card_data() gives the numbers for one card; card3d.html draws
-it (Three.js) and render_cards.mjs saves it as a JPEG of at most 100 KB.
+and the page's share image (og:image). card_data() gives the numbers for one card; compose() draws
+it from the pictures in art/ and saves a JPEG of at most 100 KB.
 
 Rules for the picture: one language per card; a pending score is never drawn as a
 number; "points available" is the sum of real tips, not 100 - score; tiers use the public fixed
@@ -65,10 +65,9 @@ def card_data(r, lang="en", ctx=None):
 
 
 # ---------------------------------------------------------------------------------------------
-# Card composition. The 3D scene depends only on the tier and which check groups are complete
-# (at most 7 x 16 pictures), so card3d.html renders each scene once and every card is the scene
-# plus text drawn here with Pillow: about 100 times faster than rendering every card in a browser.
-# Layout numbers are the positions measured from card3d.html in Chromium.
+# Card composition. The scene behind the text depends only on the tier and which check groups are
+# complete: the tier's planet with four moons below it, one per check group, lit when the group is
+# complete. The planets and moons are pictures in art/, so a card needs only Pillow.
 
 import os
 import unicodedata
@@ -76,26 +75,75 @@ from functools import lru_cache
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 FONT_DIR = os.path.join(HERE, "..", "assets", "fonts")
-TIER_STYLE = {  # fg, accent (same as card3d.html)
+ART_DIR = os.path.join(HERE, "art")
+TIER_STYLE = {  # fg, accent
     "diamond": ("#F2F7FF", "#A9D4FF"), "platinum": ("#F3F5F8", "#C9D3E6"), "gold": ("#F7F1E6", "#E7C27A"),
     "silver": ("#F1F2F4", "#B9BFC8"), "bronze": ("#F6EEE9", "#D49A76"), "starter": ("#EEF0F2", "#9AA1AB"),
     "pending": ("#EEF0F2", "#A7AFBA"),
 }
-TIER_NAME = {"diamond": ("Diamond", "钻石"), "platinum": ("Platinum", "铂金"), "gold": ("Gold", "黄金"), "silver": ("Silver", "白银"),
-             "bronze": ("Bronze", "青铜"), "starter": ("Starter", "起步"), "pending": ("Score pending", "分数待定")}
+TIER_NAME = {  # shown to people; data and badges keep the plain tier value (diamond, gold, ...)
+    "diamond": ("Diamond · Galaxy", "钻石 · 银河"), "platinum": ("Platinum · Nebula", "铂金 · 星云"), "gold": ("Gold · Sun", "黄金 · 太阳"),
+    "silver": ("Silver · Moon", "白银 · 月亮"), "bronze": ("Bronze · Meteor", "青铜 · 陨石"), "starter": ("Starter · Stardust", "起步 · 星尘"),
+    "pending": ("Score pending", "分数待定")}
 TXT = {
-    "en": {"tier": "{} tier", "higher": "Higher than", "of": "of {} scored servers", "held": "Held at 100", "days": "days in a row",
+    "en": {"higher": "Higher than", "of": "of {} scored servers", "held": "Held at 100", "days": "days in a row",
            "toward": "Toward Diamond", "dAt": "days at 100", "next": "Next tier", "pts": "points to {}", "groups": "Groups complete",
            "gsub": "check groups", "week": "This week", "vs": "vs last week", "checks": "Checks", "avail": "+{} available", "all": "all met", "run": "more checks running",
            "brand": "· MCP Transparency Score · transparency only, not a security certification", "early": "Early Claim", "done": "Checked so far"},
-    "zh": {"tier": "{}等级", "higher": "高于", "of": "的 {} 个已评分服务器", "held": "保持满分", "days": "天", "toward": "距钻石", "dAt": "天满分",
+    "zh": {"higher": "高于", "of": "的 {} 个已评分服务器", "held": "保持满分", "days": "天", "toward": "距钻石", "dAt": "天满分",
            "next": "距下一级", "pts": "分升至{}", "groups": "完成检查组", "gsub": "组", "week": "本周", "vs": "较上周", "checks": "检查项",
            "avail": "还可加 {} 分", "all": "全部满足", "run": "其余检查进行中", "brand": "· MCP 透明度分 · 仅衡量透明度，不构成安全认证", "early": "早期认领", "done": "已完成检查"},
 }
 
 
-def scene_key(d):
-    return ("pending" if d["score"] is None else d["tier"]) + "-" + "".join("1" if g else "0" for g in d["groups"])
+TIER_GLOW = {"diamond": (92, 58, 200), "platinum": (20, 124, 140), "gold": (176, 112, 20), "silver": (92, 106, 140),
+             "bronze": (150, 62, 22), "starter": (70, 80, 100), "pending": (52, 58, 72)}
+
+
+@lru_cache(None)
+def _art(name):
+    from PIL import Image
+    return Image.open(os.path.join(ART_DIR, name + ".webp")).convert("RGBA")
+
+
+@lru_cache(128)
+def scene(tier, groups):
+    """The picture behind the text: stars, the tier's planet, and one moon per check group (lit = complete)."""
+    import math
+    import random
+    from PIL import Image, ImageDraw, ImageFilter
+    w, h, glow = 1200, 630, TIER_GLOW[tier]
+    img = Image.new("RGB", (w, h), (8, 10, 17))
+    light = Image.new("L", (w // 4, h // 4), 0)
+    ImageDraw.Draw(light).ellipse((138, 2, 298, 150), fill=150)
+    light = light.filter(ImageFilter.GaussianBlur(30)).resize((w, h), Image.BICUBIC)
+    img.paste(Image.new("RGB", (w, h), glow), (0, 0), light)
+    d = ImageDraw.Draw(img, "RGBA")
+    rnd = random.Random(4)  # the same sky on every card
+    for _ in range(150):
+        x, y, a = rnd.random() * w, rnd.random() * h, rnd.random() ** 3
+        a *= 0.35 if x < 660 else 1  # quieter behind the text
+        r = 0.6 + a
+        d.ellipse((x - r, y - r, x + r, y + r), fill=(225, 232, 255, int(30 + 170 * a)))
+    cx, cy, rx, ry = 890, 292, 250, 218  # the moons' orbit
+    orbit = Image.new("L", (w * 2, h * 2), 0)
+    ImageDraw.Draw(orbit).arc([(cx - rx) * 2, (cy - ry) * 2, (cx + rx) * 2, (cy + ry) * 2], 22, 158, fill=90, width=3)
+    img.paste((220, 228, 245), (0, 0, w, h), orbit.resize((w, h), Image.LANCZOS))
+    planet = _art(tier)
+    img.paste(planet, (590, 62), planet)
+    halo = Image.new("L", (160, 160), 0)
+    ImageDraw.Draw(halo).ellipse((44, 44, 116, 116), fill=120)
+    halo = halo.filter(ImageFilter.GaussianBlur(16))
+    for angle, done in zip((146, 109, 71, 34), groups):
+        x = round(cx + rx * math.cos(math.radians(angle)))
+        y = round(cy + ry * math.sin(math.radians(angle)))
+        if done:
+            img.paste(tuple(min(255, v + 70) for v in glow), (x - 80, y - 80, x + 80, y + 80), halo)
+        moon = _art("moon-off" if not done else "moon-starter" if tier == "pending" else "moon-" + tier)
+        img.paste(moon, (x - 27, y - 27), moon)
+        if not done:
+            ImageDraw.Draw(img, "RGBA").ellipse((x - 24, y - 24, x + 24, y + 24), outline=(210, 220, 240, 150), width=2)
+    return img
 
 
 @lru_cache(None)
@@ -176,7 +224,7 @@ def _runs(text, size, weight, mono):
 
 @lru_cache(None)
 def tnum():
-    """card3d.html used tabular digits; Pillow needs the Raqm layout engine for that feature."""
+    """Digits of one width; Pillow needs the Raqm layout engine for that feature."""
     from PIL import features
     return ["tnum"] if features.check("raqm") else None
 
@@ -270,22 +318,14 @@ def _logo(img, x, y, color):
     img.paste(Image.new("RGB", (16, 16), rgb), (x, y), layer)
 
 
-@lru_cache(64)
-def _scene(path):
-    from PIL import Image
-    im = Image.open(path).convert("RGB")
-    im.load()
-    return im
-
-
-def compose(d, scene_path, out_path, max_bytes=100_000):
-    """Draw one card: the tier's scene picture plus the text layer. Saves a JPEG of at most max_bytes."""
+def compose(d, out_path, max_bytes=100_000):
+    """Draw one card: the tier's scene plus the text layer. Saves a JPEG of at most max_bytes."""
     from PIL import Image, ImageDraw
     lang = "zh" if d.get("lang") == "zh" else "en"
     T = TXT[lang]
     key = "pending" if d["score"] is None else d["tier"]
     fg, acc = TIER_STYLE[key]
-    img = over = _scene(scene_path).copy()
+    img = over = scene(key, tuple(d["groups"])).copy()
     # identity
     box, pad = _avatar_box()
     img.paste(box, (68 - pad, 58 - pad), box)
@@ -297,13 +337,12 @@ def compose(d, scene_path, out_path, max_bytes=100_000):
     # tier line
     ImageDraw.Draw(over, "RGBA").rectangle((68, 153.5, 95, 154.5), fill=acc)
     name = TIER_NAME[key][lang == "zh"]
-    tl = name if key == "pending" else T["tier"].format(name)
-    draw_text(over, 106, 145 if lang == "en" else 147, tl.upper() if lang == "en" else tl, 13, 650, acc, track=2.6)
+    draw_text(over, 106, 136 if lang == "en" else 138, name.upper() if lang == "en" else name, 23, 650, acc, track=1.2)
     # big number
     if d["score"] is None:
-        draw_text(over, 56, 160, "—", 200, 700, fg, 0.75, track=-15)
+        draw_text(over, 56, 165, "—", 200, 700, fg, 0.75, track=-15)
     else:
-        draw_text(over, 56, 130, str(d["score"]), 250, 700, fg, track=-18.75)
+        draw_text(over, 56, 152, str(d["score"]), 230, 700, fg, track=-7)
     # facts
     facts = []
     if d["score"] is None:
@@ -360,9 +399,9 @@ def compose(d, scene_path, out_path, max_bytes=100_000):
 
 
 def _one(job):
-    d, scene, cache, _dst = job
+    d, cache, _dst = job
     if not os.path.exists(cache):
-        compose(d, scene, cache)
+        compose(d, cache)
     return os.path.getsize(cache)
 
 
@@ -375,7 +414,7 @@ def compose_all(cards_dir, workers=None):
     with Pool(workers or os.cpu_count()) as pool:
         sizes = pool.map(_one, jobs, chunksize=16)
     keep = set()
-    for _d, _s, cache, dst in jobs:
+    for _d, cache, dst in jobs:
         keep.add(os.path.normpath(cache))
         os.makedirs(os.path.dirname(dst), exist_ok=True)
         shutil.copyfile(cache, dst)
