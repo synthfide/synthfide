@@ -1,0 +1,62 @@
+name: Hosted keys / 代管钥匙
+
+# Deploys the hosted-key Worker (mcp-server/keys), the test copy first. The key each copy uses to reach Google is made here
+# once, goes straight into a Worker secret and is never shown. The run's summary shows only the public halves.
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["mcp-server/keys/**", "mcp-server/src/custody*.ts", "mcp-server/src/identity.ts", ".github/workflows/keys-worker.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: keys-worker
+  cancel-in-progress: false
+
+env:
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.repository == 'synthfide/synthfide'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      max-parallel: 1
+      matrix:
+        stage: [test, production]
+    env:
+      STAGE: ${{ matrix.stage }}
+      BUILD: ${{ github.run_id }}-${{ github.run_attempt }}
+      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Tests / 测试
+        working-directory: mcp-server
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test -- test/custody.test.ts test/identity.test.ts
+          python3 -m unittest discover -s keys -p 'test_*.py'
+      - name: Install the deploy tool / 安装部署工具
+        working-directory: deploy/cloudflare/clock
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Deploy / 部署
+        working-directory: mcp-server/keys
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: python3 deploy.py "$STAGE"
+      - name: Check the master key / 核对总钥匙
+        working-directory: mcp-server/keys
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: python3 deploy.py "$STAGE" --check
