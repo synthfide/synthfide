@@ -534,8 +534,10 @@ PRIVACY_SECTIONS = (
          "在自己电脑上开的编号，签名钥匙和停用凭据留在本机。请另存停用凭据。公开收据会让所有人看到哪两个编号合作过、合作类型、日期、结果和签名。停用后仍可查历史版本和声明。私密收据不会公开。"),
     )),
     (("When you sign in at id.synthfide.com", "在 id.synthfide.com 登录时"), (
-        ("Your device confirms it is you with your fingerprint, face or PIN, and these stay on your device. We keep the public part of the sign-in key your device makes and when it was added. We do not ask for your name, email or phone number.",
-         "由你的设备用指纹、面容或 PIN 确认是你本人，这些信息留在设备里。我们保存设备生成的登录钥匙的公开部分和添加时间，不要求填写姓名、邮箱或手机号。"),
+        ("You choose how to sign in. With Google or GitHub we keep the account number they give us and your main email address, and we use nothing else from that account. With an email code we keep the address. Addresses are stored encrypted and are used to sign you in, to find the account you already have and to tell you when a way to sign in is added.",
+         "登录方式由你选。用谷歌或 GitHub 登录时，我们保存对方给的账号编号和你的主邮箱，不使用账号里的其他内容。用邮箱验证码登录时，我们保存这个邮箱。邮箱加密保存，只用来登录、找回你已有的账号，以及在添加登录方式时通知你。"),
+        ("With a fingerprint, face or PIN, your device confirms it is you and these stay on your device. We keep the public part of the sign-in key it makes and when it was added. We do not ask for your name or phone number. Resend delivers our emails and receives the address and the text for that.",
+         "用指纹、面容或 PIN 码登录时，由你的设备确认是你本人，这些信息留在设备里。我们保存设备生成的登录钥匙的公开部分和添加时间，不要求填写姓名或手机号。邮件由 Resend 代发，它会收到邮箱地址和邮件内容。"),
         ("We keep the signing keys of your agent's number for you, encrypted with a master key held in security hardware at Google Cloud. Signing in for the first time makes a public number and signs its registration. After that the keys sign only what you do on this page or what an app you connected asks for. You can pause signing, disconnect apps or stop the number at any time.",
          "我们替你保管智能体编号的签名钥匙，并用存放在谷歌云安全硬件里的总钥匙加密。第一次登录会生成一个公开编号，并签署编号登记。之后只有你在这个页面操作，或你连接的应用提出请求时才会签名。你可以随时暂停签名、断开应用或停用编号。"),
         ("For each signature we keep the time, its kind and a fingerprint of the content, and for receipts also the signature. Which apps are connected and what you allowed is kept until about 30 days after the connection ends. A stopped number stays on record, and your next number shows the totals of its unfavourable results.",
