@@ -77,6 +77,9 @@ describe("channel counts", () => {
     await record(full, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-04"), CH);
     expect([rows(full, "SELECT * FROM usage"), chanRows(full)]).toEqual([[], []]);
     expect((await channels(full, "2031-03-05"))?.weeks[0]).toMatchObject({ week: "2031-03-03", full: true, live: true });
+    const own = sqlite(); // the project's own share being used up says nothing about people's calls
+    own.raw.exec(`INSERT INTO usage_budget VALUES ('2031-03-04#other', ${ROWS_MAX})`);
+    expect((await channels(own, "2031-03-05"))?.weeks[0]).toMatchObject({ week: "2031-03-03", full: false });
     expect((await board(full, D("2031-03-05"), async () => ({}))).days.find((d) => d.day === "2031-03-04")?.full).toBe(true); // the daily table too
   });
   it("keeps last week once, each network once per channel and once in all, and clears old hashes in the same step", async () => {

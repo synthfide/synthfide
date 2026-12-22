@@ -874,8 +874,8 @@ ${tile(T("GitHub stars", "在 GitHub 上收藏项目的数量"),
 
   const callers = `<details><summary>${T("Which apps and tools used Synthfide in the last 7 days?", "近 7 天，哪些应用和工具在用？")}${esc(days7)}</summary>
 ${explanation(T(
-    "Apps and tools are grouped by how they identify themselves. Each use counts once. The last column tells you whether it contributes to the usage total.",
-    "根据应用和工具提供的名称分类，每使用一次算一次。最后一列标明是否计入看板上的使用总次数。"))}
+    "Apps and tools are grouped by how they identify themselves. Each use counts once. The last column tells you whether it contributes to the usage total. The groups that do not count share a separate daily record limit. Once it is reached they stop increasing for the day, and real use is still recorded.",
+    "根据应用和工具提供的名称分类，每使用一次算一次。最后一列标明是否计入看板上的使用总次数。不计入的几类共用一份单独的每日记录额度，记满后当天不再增加，不影响真实使用的统计。"))}
 ${table([
     T("Type of app or tool", "应用或工具类型"),
     T("Times used", "使用次数"),
