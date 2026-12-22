@@ -1,5 +1,5 @@
 name: Site static files on Cloudflare
-# The home pages, llms.txt, assets/, mcp.css, mcp.js and agents.css go live in about a minute after a merge:
+# The home pages, llms.txt, assets/, the tier medals, mcp.css, mcp.js and agents.css go live in about a minute after a merge:
 # they have their own small Worker with an exact route per file (deploy/cloudflare/static.py), so no site build
 # and no upload of the big Workers is needed. A merge that changes only these files starts no site build at all
 # (see paths-ignore in mcp-score.yml).
@@ -71,6 +71,9 @@ jobs:
           python3 deploy/cloudflare/static.py build _st
       - name: Tests
         run: python3 -m unittest discover -s deploy/cloudflare
+      - name: Routes for new files
+        if: github.event_name != 'pull_request'  # the pull request Worker may not exist before its deploy
+        run: python3 deploy/cloudflare/static.py ahead $HOSTS
       - name: Deploy
         run: |
           cd _st
