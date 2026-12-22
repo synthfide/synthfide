@@ -1,6 +1,8 @@
 name = "synthfide-daily-clock"
 main = "worker.mjs"
 compatibility_date = "2026-01-01"
+# fetch() with redirect: "error" needs this flag on this date. / 这个日期下，fetch 使用 redirect: "error" 需要此开关。
+compatibility_flags = ["fetch_redirect_error"]
 workers_dev = false
 preview_urls = false
 
