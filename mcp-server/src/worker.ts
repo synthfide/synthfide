@@ -9,6 +9,7 @@ import { identityCheck, websiteResult, type Lookup } from "./identitycheck.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { NotFound, ScoreClient } from "./data.js";
+import { gate, resourceMetadata, type Keys as HostedKeys } from "./hosted.js";
 import { createServer } from "./server.js";
 import { findInput } from "./find-tool.js";
 import { AGENT_DISCLAIMER, checkResult, findResult, locateTarget, publicAgent, publicServer, serverSubject, SERVER_VERSION, withTicket } from "./tools.js";
@@ -30,11 +31,11 @@ import { channelOf, NUDGES, netOf, record as recordUse, rollup, type Channel } f
 import { PRIVATE, stats } from "./stats.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
-type Env = { SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: Limiter; FEEDBACK_LIMITER?: Limiter; FEEDBACK?: Store;
+type Env = { HOSTED?: string; HOSTED_KEYS?: HostedKeys; SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: Limiter; FEEDBACK_LIMITER?: Limiter; FEEDBACK?: Store;
   OUTCOMES?: D1; OUTCOME_LIMITER?: Limiter; OUTCOME_SECRET?: string; OUTCOME_SECRET_PREVIOUS?: string; OUTCOME_SOURCE_SECRET?: string; DELEGATION_LIMITER?: Limiter; BURST_LIMITER?: Limiter; STATS_OWNER_ID?: string; NUDGE_CAP?: string } & ClaimEnv & ReviewEnv;
 type Ctx = { waitUntil: (p: Promise<unknown>) => void };
 const LOOKUP = "https://lookup.assets/data"; // read from this Worker's own static assets (published as /data/...)
-const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, mcp-session-id, mcp-protocol-version, authorization", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS", "access-control-expose-headers": "mcp-session-id" };
+const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, mcp-session-id, mcp-protocol-version, authorization", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS", "access-control-expose-headers": "mcp-session-id, www-authenticate" };
 const SITE = "https://synthfide.com/mcp/";
 
 // Cloudflare's free plan allows 50 subrequests per invocation. Every read this invocation makes is counted, static asset
@@ -298,6 +299,8 @@ const HTTP_TOOLS = new Map<string, string>([
 const NOT_RECORDED = "not_recorded";
 type HttpObservation = (tool: string, outcome: string, subject?: string) => void;
 
+// Hosted numbers are offered once the owner site is open (HOSTED = "1" in worker/wrangler.toml).
+const hosted = (env: Env) => env.HOSTED === "1" && env.OUTCOMES ? env.HOSTED_KEYS : undefined;
 const lookupNumber = (env: Env): Lookup => (query,lang,known) => identityCheck(scores(env),query,lang,
   async (id,offset,history,card) => records(env.OUTCOMES as unknown as DB,id,offset,Date.now(),history,card),known);
 
@@ -403,13 +406,19 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
       return json(await findResult(scores(env), parsed.data, ticketer(env)));
     }
     if (path === "/mcp") {
-      let client = requestClient(req, true), info: string | null = null;
+      let client = requestClient(req, true), info: string | null = null, token = "";
       if (req.method === "POST") { // refuse large bodies before the SDK parses them, and stop reading at the limit
         const body = await readCapped(req, MAX_BODY);
         if (body == null) return json({ error: "request too large" }, 413);
         req = new Request(req.url, { method: "POST", headers: req.headers, body });
         info = clientInfoName(body);
         if (info != null) client = classify(req.headers.get("user-agent"), true, info);
+        const entry = hosted(env) && await gate(hosted(env)!, body, req.headers.get("authorization"), req.headers.get("user-agent") ?? "");
+        if (entry && "response" in entry) {
+          for (const [k, v] of Object.entries(CORS)) entry.response.headers.set(k, v);
+          return entry.response;
+        }
+        token = entry ? entry.token : "";
       }
       // Stateless: every request gets its own server and transport, so any isolate can answer any request.
       const used = use(env, ctx, client, from, channelOf(url)); // via and m: where a copied setup came from
@@ -417,6 +426,7 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
       const store = env.FEEDBACK;
       await createServer(scores(env), {
         identityLookup: lookupNumber(env),
+        ...(hosted(env) ? { hosted: token ? { keys: hosted(env)!, db: env.OUTCOMES as unknown as DB, token } : null } : {}),
         signals: (s: Signal, subject?: string) => {
           if (s.outcome !== "limited") count(s);
           used(s.tool, s.outcome, subject);
@@ -553,6 +563,7 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
       httpUse("http_search", hits.length ? "ok" : "not_found");
       return json({ query: q, results: hits.map((h) => ({ name: h.name, score: h.score })), more: `${url.origin}/check?target=<name>` });
     }
+    if (hosted(env) && (path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-protected-resource/mcp")) return json(resourceMetadata);
     if (path === "/mcp/server-card") return json(serverCard(url.origin));
     if (path === "/.well-known/ai-catalog.json") return json(aiCatalog(url.origin));
     if (path === "/openapi.json") return json(openapi(url.origin));
