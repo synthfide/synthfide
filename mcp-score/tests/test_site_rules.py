@@ -596,11 +596,12 @@ class FixedAfterReview(unittest.TestCase):
             self.assertIn("check_agent", p)
             self.assertNotIn("agents/api/<", p)
 
-    def test_style_and_script_addresses_change_with_the_files(self):
+    def test_style_script_and_icon_addresses_change_with_the_files(self):
         t = self.BD.page("t", "d", "", "/", "https://synthfide.com/")
         self.assertRegex(t, r'href="/assets/site\.css\?v=[0-9a-f]{10}"')
         self.assertRegex(t, r'href="/mcp/mcp\.css\?v=[0-9a-f]{10}"')
         self.assertRegex(t, r'src="/mcp/mcp\.js\?v=[0-9a-f]{10}"')
+        self.assertRegex(t, r'<link rel="icon"[^>]* href="/assets/favicon\.svg\?v=[0-9a-f]{10}"')  # browsers keep an icon for weeks
 
     def test_agent_search_hint_follows_the_language_switch(self):
         src = open(os.path.join(os.path.dirname(__file__), "..", "..", "agents", "agent_build.py"), encoding="utf-8").read()
