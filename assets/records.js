@@ -78,7 +78,7 @@ import { validFields } from "./query-fields.js";
     row(t("Cooperations","双方确认的合作次数"),r.total);
     row(t("Partner numbers (may belong to one person)","合作身份数（可能属于同一个人）"),r.partners);
     for (const [key,name] of Object.entries(outcomes())) row(name,r.results[key]);
-    if (r.earlier_numbers) row(t("Earlier numbers this owner stopped (not accepted / not delivered / different accounts)","这位主人停用过的编号数（其中未通过 / 未交付 / 说法不同）"),
+    if (r.earlier_numbers) row(t("Earlier numbers this owner stopped (not accepted / not delivered / disputed results)","这位主人停用过的编号数（其中未通过 / 未交付 / 说法不同）"),
       [r.earlier_numbers.stopped,r.earlier_numbers.rejected+" / "+r.earlier_numbers.not_delivered+" / "+r.earlier_numbers.disagree].join(" · "));
     row(t("Largest share with one partner","最大单一合作方占比"),percent(r.largest_share));
     row(t("Partners first seen under 30 days ago","首次出现不到 30 天的合作方占比"),percent(r.under_30d_share));
