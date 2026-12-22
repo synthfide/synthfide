@@ -145,8 +145,7 @@ html[data-lang="en"] .rbars{display:grid;gap:10px;max-width:860px}
 .gt .todo{display:block;font-size:12px;color:var(--sub);margin-top:6px}
 .scorebox{background:#fff;border:1px solid #E6EDF8;border-radius:24px;overflow:hidden;box-shadow:0 1px 2px #0B1A3A0A,0 32px 64px -40px #1E3A8A66}
 .medal{position:relative;height:262px;background:radial-gradient(120% 90% at 50% 40%,color-mix(in srgb,var(--tc) 22%,transparent),transparent 60%),linear-gradient(180deg,#16181C,#0B0C0E);display:flex;flex-direction:column;align-items:center;justify-content:flex-end;padding-bottom:16px}
-.medal img{position:absolute;left:50%;top:6px;width:180px;height:180px;transform:translateX(-50%);-webkit-mask-image:radial-gradient(circle,#000 55%,transparent 72%);mask-image:radial-gradient(circle,#000 55%,transparent 72%)}
-.medal .tn{font:600 12.5px 'Geist Mono',monospace;letter-spacing:.18em;text-transform:uppercase;color:var(--tc)}
+.medal img{position:absolute;left:50%;top:14px;width:252px;height:180px;transform:translateX(-50%)}
 .medal .tz{font:600 18px Geist,"PingFang SC","Microsoft YaHei",sans-serif;color:#fff;margin-top:2px}
 .sbody{padding:22px 26px}
 .sbody .lbl{font-size:13px;color:var(--mute);font-weight:500}
@@ -156,9 +155,9 @@ html[data-lang="en"] .rbars{display:grid;gap:10px;max-width:860px}
 .facts{display:flex;justify-content:space-between;gap:12px;font-size:14px;margin-top:6px}.facts span{color:var(--mute)}
 .thint{display:inline-block;font-size:13px;margin-top:10px;color:var(--b1);text-decoration:none}
 .ladder{display:grid;grid-template-columns:repeat(6,1fr);gap:4px;margin-top:16px;padding-top:14px;border-top:1px solid #EEF2F8}
-.ladder div{text-align:center;font-size:11.5px;color:var(--sub);opacity:.6}
-.ladder img{width:38px;height:38px;display:block;margin:0 auto 4px;border-radius:50%;background:#111317}
-.ladder .on{opacity:1;color:var(--ink);font-weight:600}.ladder .on img{box-shadow:0 0 0 2px #fff,0 0 0 4px var(--tc,#2563EB)}
+.ladder div{text-align:center;white-space:pre-line;font-size:11.5px;color:var(--sub);opacity:.6}
+.ladder img{width:56px;height:40px;max-width:100%;object-fit:contain;display:block;margin:0 auto 4px}
+.ladder .on{opacity:1;color:var(--ink);font-weight:600}
 .sbody .what{font-size:12.5px;line-height:1.55;color:var(--sub);margin-top:14px;padding-top:14px;border-top:1px solid #EEF2F8}
 .cols{display:grid;grid-template-columns:minmax(0,1fr) 340px;gap:32px;align-items:start}
 .celebrate{margin:0 0 18px;padding:12px 16px;border-radius:14px;background:#ECFDF3;border:1px solid #BBF7D0;color:#14532D;font-size:14.5px}
@@ -222,8 +221,8 @@ aside .sharebtn{color:var(--ink)}
 }
 /* /mcp/: example servers, four of equal width, each with its tier medal */
 .examples{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:28px}
-.excard{display:grid;grid-template-columns:48px minmax(0,1fr) auto;align-items:center;gap:12px;padding:14px 16px;border-radius:16px;background:#FFFFFFB3;border:1px solid #fff;text-decoration:none;color:var(--ink)}
-.excard img{width:48px;height:48px;-webkit-mask:radial-gradient(circle,#000 62%,transparent 71%);mask:radial-gradient(circle,#000 62%,transparent 71%)}
+.excard{display:grid;grid-template-columns:70px minmax(0,1fr) auto;align-items:center;gap:12px;padding:14px 16px;border-radius:16px;background:#FFFFFFB3;border:1px solid #fff;text-decoration:none;color:var(--ink)}
+.excard img{width:70px;height:50px}
 .excard .exid{min-width:0;display:flex;flex-direction:column}.excard .exid b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .excard code{background:none;padding:0;color:var(--mute);font-size:11.5px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .excard .exsc{display:flex;flex-direction:column;align-items:flex-end}.excard .exsc b{font-size:24px;font-weight:600;line-height:1}.excard .exsc small{font-size:12px;color:var(--mute)}
@@ -248,7 +247,7 @@ aside .sharebtn{color:var(--ink)}
 /* report: one medal per tier with its count and share */
 .rmedals{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px}
 .rmedal{display:flex;flex-direction:column;align-items:center;text-align:center;gap:2px;padding:14px 8px;border-radius:16px;background:#FFFFFFB3;border:1px solid #fff}
-.rmedal img{width:72px;height:72px;margin-bottom:4px;-webkit-mask:radial-gradient(circle,#000 62%,transparent 71%);mask:radial-gradient(circle,#000 62%,transparent 71%)}
+.rmedal img{width:98px;height:70px;margin-bottom:4px}
 .rmedal b{font-size:15px}.rmedal .rr{font:12px 'Geist Mono',monospace;color:var(--mute)}.rmedal .rn{font-size:26px;font-weight:600;margin-top:6px}.rmedal .rp{font-size:12.5px;color:var(--mute)}
 @media(max-width:860px){.rmedals{grid-template-columns:repeat(3,minmax(0,1fr))}}
 @media(max-width:480px){.rmedals{grid-template-columns:repeat(2,minmax(0,1fr))}}
@@ -279,7 +278,7 @@ aside .sharebtn{color:var(--ink)}
 .ava{position:relative;overflow:hidden}.ava img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;background:#fff}  /* the project picture when GitHub has one, the letters otherwise */
 /* a larger medal: the score column is wider and the medal fills more of its tile */
 .srvgrid{grid-template-columns:minmax(0,1fr) 380px;column-gap:48px}
-.srvgrid .medal{height:300px}.srvgrid .medal img{width:216px;height:216px;top:8px}
+.srvgrid .medal{height:300px}.srvgrid .medal img{width:min(294px,94%);height:auto;top:14px}
 @media(max-width:900px){.srvgrid .medal{height:290px}}
 #claim[hidden]{display:none}
 .loadfail{padding:20px 22px;border:1px solid #F2DC9A;background:#FFF8E6;border-radius:14px;display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}.loadfail p{margin:0}

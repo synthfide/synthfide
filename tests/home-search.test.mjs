@@ -840,12 +840,12 @@ for(const kind of ["tool","agent"])test("surrounding spaces preserve the selecte
 });
 
 test("a scored tool shows its medal and tier beside the answer, in both languages",async()=>{
-  for(const [lang,label] of [["en","Gold · 92 points"],["zh","黄金 · 92 分"]]){
+  for(const [lang,label] of [["en","Gold · Sun · 92 points"],["zh","黄金 · 太阳 · 92 分"]]){
     const h=home({check:{verdict_level:"go",verdict:"Complete.",name:"com.example/demo",tier:"gold",score:92}},lang);
     await h.type("com.example/demo",true);
     const t=h.hv.children.find(c=>c.className==="vtier");
     assert.ok(t,lang);
-    assert.equal(t.children[0].src,"/mcp/medals/gold.jpg");
+    assert.equal(t.children[0].src,"/mcp/medals/gold.webp");
     assert.equal(t.children[1].textContent,label);
   }
   for(const check of [{verdict_level:"go",verdict:"x",tier:"gold",score:null},{verdict_level:"go",verdict:"x",tier:"<img>",score:5},{verdict_level:"go",verdict:"x",tier:"pending",score:50}]){

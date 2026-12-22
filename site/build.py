@@ -75,7 +75,7 @@ TIER_RANGES = (("diamond", ("100 for 30 days", "连续 30 天满分")), ("platin
 
 def tier_row(r, tr):
     """The six medals on the home page, each linked to the full tier rules."""
-    tiles = "".join(f'<a href="{r}mcp/#tiers"><img src="{r}mcp/medals/{k}.jpg" alt="" width="56" height="56" loading="lazy">'
+    tiles = "".join(f'<a href="{r}mcp/#tiers"><img src="{r}mcp/medals/{k}.webp" alt="" width="84" height="60" loading="lazy">'
                     f'<b>{tr(*TIER_NAME[k])}</b><span>{tr(*span) if isinstance(span, tuple) else span}</span></a>'
                     for k, span in TIER_RANGES)
     return (f'<section id="medals"><h2>{tr("Six tiers", "六个等级")}</h2>'

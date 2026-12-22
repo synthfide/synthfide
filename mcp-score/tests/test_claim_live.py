@@ -167,7 +167,7 @@ class LiveClaim(unittest.TestCase):
             self.assertEqual(self.out[cid]["copied"], [])
         for cid in ("place-lost", "github-ok-status-down", "api-down-live-claimed"):
             zh, en = self.out[cid]["copied"]
-            for text, lang, label in ((zh, "zh-CN", "黄金 → 铂金"), (en, "en", "Gold → Platinum")):
+            for text, lang, label in ((zh, "zh-CN", "黄金 · 太阳 → 铂金 · 星云"), (en, "en", "Gold · Sun → Platinum · Nebula")):
                 self.assertIn("2026-12-18", text)
                 self.assertIn("95 → 100", text)
                 self.assertIn(label, text)

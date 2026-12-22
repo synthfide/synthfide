@@ -50,14 +50,14 @@ class EarlyClaim(unittest.TestCase):
 class Page(unittest.TestCase):
     def test_tier_medal_and_ladder(self):
         html = BD.server_page(server(), "../../../../")
-        self.assertIn("mcp/medals/platinum.jpg", html)
+        self.assertIn("mcp/medals/platinum.webp", html)
         for t in BD.TIER_ORDER:
-            self.assertTrue(os.path.exists(os.path.join(ROOT, "mcp-score/static/medals", t + ".jpg")), t)
-        self.assertTrue(os.path.exists(os.path.join(ROOT, "mcp-score/static/medals/pending.jpg")))
+            self.assertTrue(os.path.exists(os.path.join(ROOT, "mcp-score/static/medals", t + ".webp")), t)
+        self.assertTrue(os.path.exists(os.path.join(ROOT, "mcp-score/static/medals/pending.webp")))
 
     def test_pending_score_has_no_number_and_no_ladder(self):
         html = BD.server_page(server(score=None, tier=None), "../../../../")
-        self.assertIn("medals/pending.jpg", html)
+        self.assertIn("medals/pending.webp", html)
         self.assertNotIn('class="ladder"', html)
         self.assertIsNone(ld(html)["ratingValue"])
 
@@ -82,7 +82,7 @@ class Page(unittest.TestCase):
         self.assertEqual((props["tier"], props["checks_passed"], props["claimed"]), ("platinum", 12, True))
         self.assertEqual(d["description"], BD.one_line(r, "en"))
         self.assertIn("100/100", d["description"])
-        self.assertIn("铂金等级", d["abstract"])
+        self.assertIn("铂金 · 星云等级", d["abstract"])
         self.assertIn("not security", d["description"])
 
         self.assertIn("no public exercise results for actual tool calls yet", d["description"].split(".")[0])

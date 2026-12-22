@@ -128,18 +128,17 @@ def write_404(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".."
     write(path, not_found_page())
 
 def medal_tile(r, root):
-    """The tier medal (the score card's four-petal emblem in the tier's metal) with the tier's name under it."""
+    """The tier medal (the planet on the score card) with the tier's name under it."""
     tier = r.get("tier") or "pending"
-    en, zh = CARD.TIER_NAME[tier]
-    return (f'<div class="medal" style="--tc:{CARD.TIER_STYLE[tier][1]}"><img src="{root}mcp/medals/{tier}.jpg" alt="" width="180" height="180">'
-            f'<div class="tn">{escape(en)}</div><div class="tz">{T(en + " tier" if tier != "pending" else en, zh + "等级" if tier != "pending" else zh)}</div></div>')
+    return (f'<div class="medal" style="--tc:{CARD.TIER_STYLE[tier][1]}"><img src="{root}mcp/medals/{tier}.webp" alt="" width="280" height="200">'
+            f'<div class="tz">{T(*CARD.TIER_NAME[tier])}</div></div>')
 
 
 def tier_ladder(tier, root):
     if not tier or tier == "pending":
         return ""
-    cells = "".join(f'<div class="{"on" if k == tier else ""}"><img src="{root}mcp/medals/{k}.jpg" alt="" width="38" height="38" loading="lazy">'
-                    f'{T(*CARD.TIER_NAME[k])}</div>' for k in TIER_ORDER)
+    cells = "".join(f'<div class="{"on" if k == tier else ""}"><img src="{root}mcp/medals/{k}.webp" alt="" width="56" height="40" loading="lazy">'
+                    f'{T(*(n.replace(" · ", chr(10)) for n in CARD.TIER_NAME[k]))}</div>' for k in TIER_ORDER)  # two short lines
     return f'<div class="ladder" aria-label="Tiers">{cells}</div>'
 
 
@@ -909,7 +908,7 @@ def search_aliases(report):
 def tiers(root):
     ranges = (T("100 for 30 days in a row", "连续 30 天 100 分"), "98–100", "90–97", "80–89", "60–79", "0–59")
     tiles = "".join(
-        f'<div class="tier t{i}"><img src="{root}mcp/medals/{key}.jpg" alt="" width="96" height="96" loading="lazy">'
+        f'<div class="tier t{i}"><img src="{root}mcp/medals/{key}.webp" alt="" width="126" height="90" loading="lazy">'
         f'<b>{T(*CARD.TIER_NAME[key])}</b><span>{ranges[i]}</span></div>'
         for i, key in enumerate(reversed(TIER_ORDER)))
     return (f'<section id="tiers"><h2>{T("Six tiers", "六个等级")}</h2>'
@@ -926,7 +925,7 @@ def index_page(results, root, total_registry, early=None, total_found=0, synced=
         for gid, gen, gzh in S.GROUPS for cid, grp, pts, en, zh, *_ in S.CHECKS if grp == gid)
     examples = [r for r in scored if r["name"] in (
         "io.github.github/github-mcp-server", "com.stripe/mcp", "com.notion/mcp", "io.github.synthfide/synthfide-mcp")]
-    ex = "".join(f'<a class="excard" href="{root}mcp/s/{r["name"]}/"><img src="{root}mcp/medals/{r.get("tier") or "starter"}.jpg" alt="" width="56" height="56" loading="lazy">'
+    ex = "".join(f'<a class="excard" href="{root}mcp/s/{r["name"]}/"><img src="{root}mcp/medals/{r.get("tier") or "starter"}.webp" alt="" width="70" height="50" loading="lazy">'
                  f'<span class="exid"><b>{escape(short_title(r))}</b><code>{escape(r["name"])}</code></span>'
                  f'<span class="exsc"><b>{r["score"]}</b><small>{T(*CARD.TIER_NAME.get(r.get("tier") or "starter", ("", "")))}</small></span></a>' for r in examples)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -988,7 +987,7 @@ def _drawing_code():
     """Fingerprint of everything that draws a card, so a change in drawing code or fonts renews every card."""
     import hashlib
     h = hashlib.sha256()
-    for p in ("card.py", "card3d.html", os.path.join("..", "assets", "fonts", "Geist-Variable.woff2"),
+    for p in ("card.py", *(os.path.join("art", f) for f in sorted(os.listdir(CARD.ART_DIR))), os.path.join("..", "assets", "fonts", "Geist-Variable.woff2"),
               os.path.join("..", "assets", "fonts", "GeistMono-Variable.woff2")):
         with open(os.path.join(HERE, p), "rb") as f:
             h.update(f.read())
@@ -1007,7 +1006,7 @@ def card_version(data):
     return hashlib.sha256(key.encode()).hexdigest()[:10]
 
 
-CARD_DESIGN = "3d-a1"
+CARD_DESIGN = "planet-1"
 
 
 def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None, history_dir=None, outcomes_dir=None,
@@ -1064,7 +1063,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         if r.get("score") is not None:
             pools.setdefault(bool(r.get("listed_in")), []).append(r["score"])
     pools = {k: sorted(v) for k, v in pools.items()}
-    jobs, scenes = [], {}
+    jobs = []
     # Cards go to claimed servers first, then the highest scores, up to CARD_MAX servers. A server without a card
     # still has its page, badge and data.
     card_max = card_budget(out, len(results))
@@ -1091,16 +1090,13 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
                 r["trial_status"] = "unconfirmed"
             note = trials.WORDING[r.get("trial_status", "waiting")]
             r["trial_note"] = dict(zip(("en", "zh"), note))
-        if cards_dir and r["name"] in with_card:  # score card images (rendered afterwards by render_cards.mjs)
+        if cards_dir and r["name"] in with_card:  # score card images (drawn afterwards by card.py)
             datas = {l: CARD.card_data(r, l, ctx) for l in ("en", "zh")}
             v = card_version(datas)
             # one folder per language: no server name can collide with another server's card of the other language
             r["card"] = {l: f"{SITE}/mcp/card/{l}/{r['name']}.jpg?v={v}" for l in ("en", "zh")}
             for l in ("en", "zh"):
-                # Scene picture once per (tier, complete groups); card cached per design/data version.
-                scene = os.path.join(cards_dir, "scenes", f"{CARD.scene_key(datas[l])}-{CARD_DESIGN}-{_drawing_code()}.png")
-                scenes[scene] = {"score": datas[l]["score"], "tier": datas[l]["tier"], "groups": datas[l]["groups"]}
-                jobs.append([datas[l], scene, os.path.join(cards_dir, "cache", r["name"], f"{l}-{v}.jpg"),
+                jobs.append([datas[l], os.path.join(cards_dir, "cache", r["name"], f"{l}-{v}.jpg"),
                              os.path.join(m, "card", l, r["name"] + ".jpg")])
     find_tool.write(m, reg, results, tools, psl_path)
     for r in results:
@@ -1139,7 +1135,6 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     shutil.copytree(os.path.join(HERE, "static", "medals"), os.path.join(m, "medals"), dirs_exist_ok=True)
     write(os.path.join(m, "mcp.js"), mcp_js())
     if cards_dir:
-        write(os.path.join(cards_dir, "scenes.json"), json.dumps([[d, p] for p, d in scenes.items() if not os.path.exists(p)]))
         write(os.path.join(cards_dir, "cards.json"), json.dumps(jobs, ensure_ascii=False))
     print("built", len(results), "servers", f"({len(jobs)} card jobs)" if cards_dir else "")
 
