@@ -25,6 +25,19 @@ class WorksWithoutJavaScript(unittest.TestCase):
         self.assertLess(i, head.find("localStorage.getItem", i))
         self.assertIn("try{{s=localStorage.getItem", head)
 
+    def test_the_way_to_an_id_shows_only_while_the_one_switch_is_on(self):
+        import tools_nav as N
+        en, zh = (lambda e, z: e), (lambda e, z: z)
+        off, on = {"opened": None, "days": 90}, {"opened": "2027-01-05", "days": 90}
+        for tr in (en, zh):
+            self.assertEqual("", N.sign_in(tr, off) + N.get_id("/", tr, off) + N.get_id_line(tr, off))
+            self.assertIn('data-until="2027-04-05T00:00:00+08:00"', N.get_id("/", tr, on))
+            for part in (N.sign_in(tr, on), N.get_id("/", tr, on), N.get_id_line(tr, on)):
+                self.assertIn('href="https://id.synthfide.com/', part)
+        self.assertIn("给你的智能体领一个编号", N.get_id("/", zh, on))
+        for p in (("index.html",), ("zh", "index.html"), ("404.html",), ("privacy", "index.html")):
+            self.assertEqual(bool(N.PLAN["opened"]), 'id="signin"' in read(*p), p)
+
     def test_404_is_built_from_the_page_frame(self):
         import sys
         sys.path.insert(0, os.path.join(ROOT, "mcp-score"))

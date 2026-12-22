@@ -17,7 +17,7 @@ import history as H
 import changes as CH
 import badge as B
 from site_search import SEARCH_JS, agent_example, search_box
-from tools_nav import NAV, TOOLS, nav_links  # noqa: E402
+from tools_nav import NAV, TOOLS, nav_links, sign_in  # noqa: E402
 import claims as C
 import sources as SRC
 import outcomes as O
@@ -92,7 +92,7 @@ def page(title, desc, body, root, canonical, og_image=None, foot=None, css=(), h
 <body>
 <div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 <div class="wrap">
-<header><a class="logo" href="{root}" aria-label="Synthfide home"><img class="mark" src="{root}assets/logo.webp" alt="" width="36" height="36"><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav"><span lang="en">Menu</span><span lang="zh-CN">菜单</span></button><nav id="mainnav" aria-label="Main">{nav}</nav><div class="lang" role="group" aria-label="Language"><button type="button" data-set-lang="en">EN</button><button type="button" data-set-lang="zh-CN">中文</button></div></div></header>
+<header><a class="logo" href="{root}" aria-label="Synthfide home"><img class="mark" src="{root}assets/logo.webp" alt="" width="36" height="36"><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav"><span lang="en">Menu</span><span lang="zh-CN">菜单</span></button><nav id="mainnav" aria-label="Main">{nav}</nav><div class="lang" role="group" aria-label="Language"><button type="button" data-set-lang="en">EN</button><button type="button" data-set-lang="zh-CN">中文</button></div>{sign_in(T)}</div></header>
 <main id="main">
 {body}
 </main>
@@ -541,8 +541,8 @@ PRIVACY_SECTIONS = (
          "我们替你保管智能体编号的签名钥匙，并用存放在谷歌云安全硬件里的总钥匙加密。第一次登录会生成一个公开编号，并签署编号登记。之后只有你在这个页面操作，或你连接的应用提出请求时才会签名。你可以随时暂停签名、断开应用。永久停用编号要用指纹、面容或 PIN 码确认。"),
         ("For each signature we keep the time, its kind and a fingerprint of the content, and for receipts also the signature. Which apps are connected and what you allowed is kept until about 30 days after the connection ends. A stopped number stays on record, and your next number shows the totals of its unfavourable results.",
          "每次签名会记下时间、类型和内容的指纹，收据还会保存签名。连接了哪些应用、允许了哪些操作，保留到连接结束约 30 天后。停用的编号会一直留有记录，你的下一个编号会显示它的不利结果合计。"),
-        ("One cookie keeps you signed in to this page for 10 minutes. It is not used for anything else.",
-         "一个 Cookie 让你在这个页面保持登录 10 分钟，不作其他用途。"),
+        ("One cookie keeps you signed in to this page for 10 minutes. Another holds only the number of your agent's picture, so synthfide.com can show it in the corner. It cannot sign anyone in, lasts up to 180 days and is removed when you sign out. If you join the Explorer plan, we keep your Explorer number and when you got it.",
+         "一个 Cookie 让你在这个页面保持登录 10 分钟。另一个只记你的智能体用的是哪张头像，方便官网在右上角显示它，不能用来登录，最多保存 180 天，退出登录时清除。参加探奇玩新计划的，我们会保存你的探奇用户编号和获得时间。"),
     )),
     (("When you check a server or an agent", "查服务器或智能体时"), (
         ("For each recorded call, we keep the time to the second, the kind of app, the tool, the result and the setup channel when available. When a lookup identifies a public record, we also keep the server's name in the official MCP Registry or the domain of the agent's public card. A comparison can name several public servers. If no public record is identified, the name stays empty.",
@@ -589,8 +589,8 @@ PRIVACY_SECTIONS = (
          "认领是公开的：服务器页面显示它已被认领以及早期认领编号（如有）；服务器的公开数据里有认领方式、日期和证明链接；早期认领名单显示所有者名称。"),
     )),
     (("Cookies and storage in your browser", "Cookie 和浏览器存储"), (
-        ("For visitors, the site sets cookies only while you sign in with GitHub: a sign-in cookie that lasts 10 minutes, and a review session that lasts 30 minutes.",
-         "对访客，网站只在你用 GitHub 登录时设置 Cookie：登录用的 Cookie 10 分钟有效，写评价的会话 30 分钟有效。"),
+        ("For visitors, synthfide.com sets cookies only while you sign in with GitHub: a sign-in cookie that lasts 10 minutes, and a review session that lasts 30 minutes.",
+         "对访客，synthfide.com 只在你用 GitHub 登录时设置 Cookie：登录用的 Cookie 10 分钟有效，写评价的会话 30 分钟有效。"),
         ("Your browser keeps your language choice, the feedback you sent (its reference number, kind, the server it is about and when), and a review you are writing. To show your feedback's status, the page sends its reference number to our service.",
          "你的浏览器会记住你选的语言、你发过的反馈（编号、类型、针对的服务器和时间），以及你正在写的评价。为了显示反馈的处理进度，页面会把反馈编号发给我们的服务查询。"),
     )),
