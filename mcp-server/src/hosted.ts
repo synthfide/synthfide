@@ -15,6 +15,8 @@ export interface Keys {
   allowed(token: string, needed: Scope[]): Promise<"ok" | Refusal>;
   open(token: string): Promise<Answer<{ id: string; created: boolean; publication: unknown; earlier: string[] }>>;
   sign(token: string, id: string, message: Message): Promise<Answer<{ signature: string }>>;
+  unsentStops(): Promise<{ id: string; publication: string }[]>;
+  stopSent(id: string): Promise<void>;
 }
 export interface Hosted { keys: Keys; db: DB; token: string; now?: () => number }
 
@@ -23,8 +25,16 @@ const NEEDS: Record<string, Scope[]> = { my_number: ["open"], sign_receipt: ["op
 export const resourceMetadata = { resource: RESOURCE, authorization_servers: [SIGN_IN], bearer_methods_supported: ["header"],
   scopes_supported: ["open", "confirm", "receipt", "publish"], resource_name: "Synthfide" };
 
+/** Records the stop statements that did not arrive when the owner stopped a number. */
+export async function collectStops(db: DB, keys: Keys) {
+  for (const { id, publication } of await keys.unsentStops()) {
+    await statement(db, JSON.parse(publication)); // false: the records have it already
+    await keys.stopSent(id);
+  }
+}
+
 /** Asks for sign-in before the tool runs. Claude reads the HTTP status, ChatGPT reads the tool result. */
-export async function gate(keys: Keys, body: string, authorization: string | null, agent: string): Promise<{ token: string } | { response: Response } | null> {
+export async function gate(keys: Keys, body: string, authorization: string | null, agent: string, preview = false): Promise<{ token: string } | { response: Response } | null> {
   let calls: unknown;
   try { calls = JSON.parse(body); } catch { return null; }
   const call = (Array.isArray(calls) ? calls : [calls]).find(c => c?.method === "tools/call" && Object.hasOwn(NEEDS, String(c.params?.name)));
@@ -33,7 +43,7 @@ export async function gate(keys: Keys, body: string, authorization: string | nul
   const state = token ? await keys.allowed(token, NEEDS[call.params.name]) : "not_connected";
   if (state === "ok") return { token };
   const [status, error, text] = state === "not_connected" ? [401, "invalid_token", "Sign in to use your number"] as const : [403, "insufficient_scope", "The owner has not allowed this"] as const;
-  const challenge = `Bearer error="${error}", error_description="${text}", resource_metadata="${METADATA}", scope="open confirm receipt publish"`;
+  const challenge = `Bearer error="${error}", error_description="${text}", resource_metadata="${METADATA}${preview ? "?preview" : ""}", scope="open confirm receipt publish"`;
   if (/openai|chatgpt/i.test(agent)) return { response: Response.json({ jsonrpc: "2.0", id: call.id ?? null, result: { isError: true,
     content: [{ type: "text", text: status === 401 ? "Connect Synthfide first. / 请先连接 Synthfide。" : "The owner has not allowed this. Connect again and allow it. / 主人没有允许这一项，请重新连接并允许。" }], _meta: { "mcp/www_authenticate": [challenge] } } }) };
   return { response: Response.json({ error, error_description: text, message: status === 401 ? "Connect Synthfide first. / 请先连接 Synthfide。" : "The owner has not allowed this. / 主人没有允许这一项。" }, { status, headers: { "www-authenticate": challenge } }) };

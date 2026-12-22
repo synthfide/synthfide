@@ -9,7 +9,7 @@ import { identityCheck, websiteResult, type Lookup } from "./identitycheck.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { NotFound, ScoreClient } from "./data.js";
-import { gate, resourceMetadata, type Keys as HostedKeys } from "./hosted.js";
+import { collectStops, gate, resourceMetadata, type Keys as HostedKeys } from "./hosted.js";
 import { createServer } from "./server.js";
 import { findInput } from "./find-tool.js";
 import { AGENT_DISCLAIMER, checkResult, findResult, locateTarget, publicAgent, publicServer, serverSubject, SERVER_VERSION, withTicket } from "./tools.js";
@@ -299,8 +299,10 @@ const HTTP_TOOLS = new Map<string, string>([
 const NOT_RECORDED = "not_recorded";
 type HttpObservation = (tool: string, outcome: string, subject?: string) => void;
 
-// Hosted numbers are offered once the owner site is open (HOSTED = "1" in worker/wrangler.toml).
-const hosted = (env: Env) => env.HOSTED === "1" && env.OUTCOMES ? env.HOSTED_KEYS : undefined;
+// Hosted numbers are offered to everyone once HOSTED = "1" is set in worker/wrangler.toml. Until then only a client that
+// sends this header sees them, to try the live service. It is a switch for display, not a permission: the owner still signs in.
+const preview = (env: Env, req: Request) => env.HOSTED !== "1" && req.headers.get("x-synthfide-preview") === "1";
+const hosted = (env: Env, req: Request) => (env.HOSTED === "1" || preview(env, req)) && env.OUTCOMES ? env.HOSTED_KEYS : undefined;
 const lookupNumber = (env: Env): Lookup => (query,lang,known) => identityCheck(scores(env),query,lang,
   async (id,offset,history,card) => records(env.OUTCOMES as unknown as DB,id,offset,Date.now(),history,card),known);
 
@@ -413,7 +415,7 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
         req = new Request(req.url, { method: "POST", headers: req.headers, body });
         info = clientInfoName(body);
         if (info != null) client = classify(req.headers.get("user-agent"), true, info);
-        const entry = hosted(env) && await gate(hosted(env)!, body, req.headers.get("authorization"), req.headers.get("user-agent") ?? "");
+        const entry = hosted(env, req) && await gate(hosted(env, req)!, body, req.headers.get("authorization"), req.headers.get("user-agent") ?? "", preview(env, req));
         if (entry && "response" in entry) {
           for (const [k, v] of Object.entries(CORS)) entry.response.headers.set(k, v);
           return entry.response;
@@ -426,7 +428,7 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
       const store = env.FEEDBACK;
       await createServer(scores(env), {
         identityLookup: lookupNumber(env),
-        ...(hosted(env) ? { hosted: token ? { keys: hosted(env)!, db: env.OUTCOMES as unknown as DB, token } : null } : {}),
+        ...(hosted(env, req) ? { hosted: token ? { keys: hosted(env, req)!, db: env.OUTCOMES as unknown as DB, token } : null } : {}),
         signals: (s: Signal, subject?: string) => {
           if (s.outcome !== "limited") count(s);
           used(s.tool, s.outcome, subject);
@@ -563,7 +565,7 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
       httpUse("http_search", hits.length ? "ok" : "not_found");
       return json({ query: q, results: hits.map((h) => ({ name: h.name, score: h.score })), more: `${url.origin}/check?target=<name>` });
     }
-    if (hosted(env) && (path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-protected-resource/mcp")) return json(resourceMetadata);
+    if ((env.HOSTED === "1" || new URL(req.url).search === "?preview") && (path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-protected-resource/mcp")) return json(resourceMetadata);
     if (path === "/mcp/server-card") return json(serverCard(url.origin));
     if (path === "/.well-known/ai-catalog.json") return json(aiCatalog(url.origin));
     if (path === "/openapi.json") return json(openapi(url.origin));
@@ -615,6 +617,7 @@ export async function scheduled(env: Env, cron = ""): Promise<number> {
       const db = env.OUTCOMES as unknown as DB;
       await purgeSubmissions(db).catch(() => undefined); // network hashes of submissions: 30 days, first, whatever else fails
       await rollup(db).catch((e) => console.error("rollup unavailable"));
+      if (env.HOSTED_KEYS) await collectStops(db, env.HOSTED_KEYS).catch(() => console.error("stops unavailable"));
       await purgeNudges(db, configOf(env.NUDGE_CAP), Math.floor(Date.now() / 1000)).catch(() => undefined);
     }
     return 0;
