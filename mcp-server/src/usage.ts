@@ -15,8 +15,10 @@ import type { DB } from "./claim.js";
 import { counted, visitor, type Client } from "./visits.js";
 
 export const KEEP_DAYS = 8;      // network hashes older than this many days are cleared by the hourly run
-export const ROWS_MAX = 40_000;  // rows the usage page may write in a UTC day: 40% of the free plan's 100,000 daily D1
-                                 // row writes, so claims, usage reports and the clean-up always have room
+// Rows the usage page may write in a UTC day: 40% of the free plan's 100,000 daily D1 row writes in all, so claims, usage
+// reports and the clean-up always have room. The project's own checks, crawlers and web pages have a separate share:
+// however many there are, they never use up the room for people's calls.
+export const ROWS_MAX = 30_000, OTHER_ROWS_MAX = 10_000;
 export const DAYS = 30;          // days on the page
 // "Found what they asked for": only the one-target lookups, whose outcome says whether the target was found
 export const LOOKUPS = ["check_mcp", "http_check", "get_mcp_transparency_score"];
@@ -45,6 +47,8 @@ export async function netOf(secret: string | undefined, net: string, client: Cli
 // Reserve the event, daily count, budget, temporary group, anonymous mark and indexes.
 // A channel check also reserves the extra temporary membership index.
 const COST = 9, CHAN_COST = 3;
+const OTHER_COST = 6; // the event, daily count and budget only: this traffic has no group
+const OTHER = "#other"; // ends the budget line of the separate share: "2026-12-22#other"
 export const DENIED_MAX = 100;
 
 export async function recordDenied(db: DB | undefined, tool: string, now = Date.now()): Promise<void> {
@@ -61,7 +65,8 @@ export async function recordDenied(db: DB | undefined, tool: string, now = Date.
   } catch { /* Refusal accounting must never affect the response. */ }
 }
 export const MOST = COST + CHAN_COST; // a day with less room than this may have turned a call away
-const room = (cost: number) => `coalesce((SELECT rows FROM usage_budget WHERE day = ?9), 0) + ${cost} <= ${ROWS_MAX}`; // ?9: the day of the write
+// Days whose room for people's calls is used up.
+const FULL = "SELECT day FROM usage_budget WHERE day >= ?1 AND length(day) = 10 AND rows + ?2 > ?3";
 
 /** Where a setup was copied from, and how: the fixed words of the address's via and m; any other value is "unknown". */
 export const VIAS = ["direct", "badge", "share"] as const, WAYS = ["package", "prompt"] as const;
@@ -87,9 +92,11 @@ export async function record(db: DB | undefined, client: Client, tool: string, o
         via: (VIAS as readonly string[]).includes(chan.via) ? chan.via : "unknown",
         m: (WAYS as readonly string[]).includes(chan.m) ? chan.m : "unknown",
       } : { via: "none", m: "none" }) : null;
-  const cost = COST + (ch ? CHAN_COST : 0);
+  const user = counted(client), cost = user ? COST + (ch ? CHAN_COST : 0) : OTHER_COST, max = user ? ROWS_MAX : OTHER_ROWS_MAX;
+  const line = user ? "?9" : `?9 || '${OTHER}'`; // ?9: the day of the write
+  const room = `coalesce((SELECT rows FROM usage_budget WHERE day = ${line}), 0) + ${cost} <= ${max}`;
   try {
-    const s = [db.prepare(`INSERT INTO usage (day, client, tool, outcome, n) SELECT ?9, ?1, ?2, ?3, 1 WHERE ${room(cost)}
+    const s = [db.prepare(`INSERT INTO usage (day, client, tool, outcome, n) SELECT ?9, ?1, ?2, ?3, 1 WHERE ${room}
       ON CONFLICT(day, client, tool, outcome) DO UPDATE SET n = n + 1`).bind(...b(client, tool.slice(0, 40), outcome.slice(0, 40)))];
     // The event and its daily count share the same budget check and transaction.
     const via = chan ? ((VIAS as readonly string[]).includes(chan.via) ? chan.via : "unknown") : null;
@@ -98,7 +105,7 @@ export async function record(db: DB | undefined, client: Client, tool: string, o
       && (LOOKUPS.includes(tool) || AGENT_CHECKS.includes(tool) || tool === "compare_servers")
       ? subject : null;
     s.push(db.prepare(`INSERT INTO usage_events (ts, client, tool, outcome, subject, via, m)
-      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE ${room(cost)}`)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE ${room}`)
       .bind(...b(Math.floor(now / 1000), client, tool.slice(0, 40), outcome.slice(0, 40), resolved, via, method)));
     if (net && counted(client) && tool !== "mcp_initialize" && !NUDGES.includes(tool)) {
       // The batch is atomic. The event just inserted is the last row in this transaction.
@@ -128,22 +135,22 @@ export async function record(db: DB | undefined, client: Client, tool: string, o
           (?7 = 1 AND EXISTS (SELECT 1 FROM chan_start)
             AND NOT EXISTS (SELECT 1 FROM chan_nets WHERE day < ?3)) AS allowed
         )
-        WHERE ${room(cost)} AND NOT EXISTS (SELECT 1 FROM usage_nets WHERE day < ?3)`)
+        WHERE ${room} AND NOT EXISTS (SELECT 1 FROM usage_nets WHERE day < ?3)`)
         .bind(...b(net.kid, net.hash, cut, weekOf(day), ch?.via ?? null, ch?.m ?? null, ch ? 1 : 0)));
-      s.push(db.prepare(`INSERT OR IGNORE INTO usage_nets (day, kid, hash) SELECT ?9, ?1, ?2 WHERE ${room(cost)}
+      s.push(db.prepare(`INSERT OR IGNORE INTO usage_nets (day, kid, hash) SELECT ?9, ?1, ?2 WHERE ${room}
         AND NOT EXISTS (SELECT 1 FROM usage_nets WHERE day < ?3)`).bind(...b(net.kid, net.hash, addDays(day, -KEEP_DAYS - 1))));
     }
     if (ch && net) {
       // like usage_nets: no new hash while any is older than KEEP_DAYS + 1 days; such a day is noted, so its week shows it
       const old = "(EXISTS (SELECT 1 FROM usage_nets WHERE day < ?5) OR EXISTS (SELECT 1 FROM chan_nets WHERE day < ?5))", cut = addDays(day, -KEEP_DAYS - 1);
       // and nothing before the hourly run has started counting (chan_start), so the page's start date is exact
-      s.push(db.prepare(`INSERT OR IGNORE INTO chan_nets (day, via, m, kid, hash) SELECT ?9, ?1, ?2, ?3, ?4 WHERE ${room(cost)} AND NOT ${old}
+      s.push(db.prepare(`INSERT OR IGNORE INTO chan_nets (day, via, m, kid, hash) SELECT ?9, ?1, ?2, ?3, ?4 WHERE ${room} AND NOT ${old}
         AND EXISTS (SELECT 1 FROM chan_start)`).bind(...b(ch.via, ch.m, net.kid, net.hash, cut)));
       // within the day's budget too (a full day is marked as such anyway)
-      s.push(db.prepare(`INSERT OR IGNORE INTO chan_paused (day) SELECT ?9 WHERE ${room(cost)} AND ${old} AND EXISTS (SELECT 1 FROM chan_start)`).bind(...b(null, null, null, null, cut)));
+      s.push(db.prepare(`INSERT OR IGNORE INTO chan_paused (day) SELECT ?9 WHERE ${room} AND ${old} AND EXISTS (SELECT 1 FROM chan_start)`).bind(...b(null, null, null, null, cut)));
     }
-    s.push(db.prepare(`INSERT INTO usage_budget (day, rows) VALUES (?9, ${cost})
-      ON CONFLICT(day) DO UPDATE SET rows = rows + ${cost} WHERE rows + ${cost} <= ${ROWS_MAX}`).bind(...b()));
+    s.push(db.prepare(`INSERT INTO usage_budget (day, rows) VALUES (${line}, ${cost})
+      ON CONFLICT(day) DO UPDATE SET rows = rows + ${cost} WHERE rows + ${cost} <= ${max}`).bind(...b()));
     await db.batch(s);
   } catch { /* not counted */ }
 }
@@ -311,7 +318,7 @@ export async function board(db: DB | undefined, now = Date.now(), get: (u: strin
       q<{ day: string; n: number }>("SELECT day, count(*) AS n FROM usage_nets WHERE day >= ?1 AND day < ?2 GROUP BY day", start, today),
       q<{ day: string; networks: number; back: number }>("SELECT day, networks, back FROM usage_days WHERE day >= ?1", start),
       q<{ d: string | null }>("SELECT min(day) AS d FROM usage_nets"),
-      q<{ day: string }>("SELECT day FROM usage_budget WHERE day >= ?1 AND rows + ?2 > ?3", start, MOST, ROWS_MAX), // no room for one more call
+      q<{ day: string }>(FULL, start, MOST, ROWS_MAX), // no room for one more call
       q<{ d: string; n: number }>("SELECT substr(created, 1, 10) AS d, count(*) AS n FROM outcomes WHERE created >= ?1 AND created < ?2 GROUP BY d",
         feedbackCutoff(now), today),
       q<N>("SELECT count(*) AS n FROM claims WHERE status = 'active'"),
@@ -376,7 +383,7 @@ export async function channels(db: DB | undefined, today: string): Promise<Chann
     q<ChanRow & { week: string }>("SELECT week, via, m, networks FROM chan_weeks WHERE week >= ?1", from),
     q<ChanRow>(`SELECT via, m, count(DISTINCT kid || ' ' || hash) AS networks FROM chan_nets WHERE day >= ?1 GROUP BY via, m
       UNION ALL SELECT '*', '*', count(DISTINCT kid || ' ' || hash) FROM chan_nets WHERE day >= ?1`, now),
-    q<{ day: string }>("SELECT day FROM usage_budget WHERE day >= ?1 AND rows + ?2 > ?3", from, MOST, ROWS_MAX),
+    q<{ day: string }>(FULL, from, MOST, ROWS_MAX),
     q<{ d: string | null }>("SELECT min(day) AS d FROM (SELECT day FROM chan_nets WHERE day < ?1 UNION ALL SELECT day FROM usage_nets WHERE day < ?1)", addDays(today, -KEEP_DAYS - 1)),
     q<{ day: string }>("SELECT day FROM chan_paused WHERE day >= ?1", from),
     q<{ day: string }>("SELECT day FROM chan_start"),

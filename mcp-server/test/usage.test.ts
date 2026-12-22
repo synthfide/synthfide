@@ -7,7 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DB, Stmt } from "../src/claim.js";
 import { classify, clientInfoName, counted, sessionClient, sessionToken, visitor } from "../src/visits.js";
 import { render } from "../src/stats.js";
-import { board, decisions, experience, KEEP_DAYS, netOf, record, ROWS_MAX, rollup, type Board, type Row } from "../src/usage.js";
+import { board, decisions, experience, KEEP_DAYS, netOf, OTHER_ROWS_MAX, record, ROWS_MAX, rollup, type Board, type Row } from "../src/usage.js";
 
 const SCHEMA = readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8");
 /** The endpoint's database, in memory (the same schema). `down` makes every statement fail. */
@@ -363,6 +363,23 @@ describe("usage store", () => {
     expect(rows(db, "SELECT n FROM usage")).toEqual([{ n: 1 }]);
     const b = await board(db, D("2031-03-05"), async () => { throw new Error("offline"); });
     expect(b.days[0].full).toBe(true); // no room for one more call
+  });
+  it("own checks, crawlers and web pages never use up the room for people's calls", async () => {
+    const db = sqlite(), day = "2031-03-04", at = D(day);
+    // A flood of each fills only their shared share, and stops there exactly.
+    db.raw.exec(`INSERT INTO usage_budget VALUES ('${day}#other', ${OTHER_ROWS_MAX - 18})`);
+    for (let i = 0; i < 5; i++) for (const c of ["self", "bot", "browser"] as const) await record(db, c, "http_check", "ok", null, at);
+    expect(rows(db, "SELECT client, n FROM usage ORDER BY client")).toEqual([{ client: "bot", n: 1 }, { client: "browser", n: 1 }, { client: "self", n: 1 }]);
+    expect(rows(db, "SELECT count(*) AS n FROM usage_events")).toEqual([{ n: 3 }]);
+    // People's calls are still counted in full, and the day is not marked as full.
+    await record(db, "agent:claude", "check_mcp", "ok", await net("a"), at);
+    await record(db, "script", "check_mcp", "ok", await net("b"), at);
+    expect(rows(db, "SELECT day, rows FROM usage_budget ORDER BY day")).toEqual([{ day, rows: 21 }, { day: day + "#other", rows: OTHER_ROWS_MAX }]);
+    const b = await board(db, D("2031-03-05"), async () => { throw new Error("offline"); });
+    expect(b.days[0]).toMatchObject({ day, uses: 2, networks: 2 });
+    expect(b.days[0].full).toBeUndefined();
+    // Both shares together stay within 40% of the database's free daily writes.
+    expect(ROWS_MAX + OTHER_ROWS_MAX).toBeLessThanOrEqual(40_000);
   });
   it("rolls back the daily count and budget if the event insert fails", async () => {
     const db = sqlite();
