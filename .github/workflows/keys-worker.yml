@@ -46,7 +46,7 @@ jobs:
         working-directory: mcp-server
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          npm test -- test/custody.test.ts test/identity.test.ts test/owner.test.ts
+          npm test -- test/custody.test.ts test/identity.test.ts test/owner.test.ts test/logins.test.ts
           python3 -m unittest discover -s keys -p 'test_*.py'
       - name: Install the deploy tool / 安装部署工具
         working-directory: deploy/cloudflare/clock
@@ -55,6 +55,11 @@ jobs:
         working-directory: mcp-server/keys
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          OWNER_GOOGLE_CLIENT_ID: ${{ secrets.OWNER_GOOGLE_CLIENT_ID }}
+          OWNER_GOOGLE_CLIENT_SECRET: ${{ secrets.OWNER_GOOGLE_CLIENT_SECRET }}
+          OWNER_GITHUB_CLIENT_ID: ${{ secrets.OWNER_GITHUB_CLIENT_ID }}
+          OWNER_GITHUB_CLIENT_SECRET: ${{ secrets.OWNER_GITHUB_CLIENT_SECRET }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
         run: python3 deploy.py "$STAGE"
       - name: Check the master key / 核对总钥匙
         working-directory: mcp-server/keys
