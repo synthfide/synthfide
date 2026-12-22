@@ -49,7 +49,7 @@ sleep() { exit 0; }
         for key in ("durable_objects", "kv_namespaces", "r2_buckets", "containers"):
             self.assertNotIn(key, clock)
         flow = yaml.safe_load((WORKFLOWS / "score-cloud.yml").read_bytes())
-        self.assertEqual(set(flow["jobs"]), {"clock"})
+        self.assertEqual(set(flow["jobs"]), {"clock", "key"})
         self.assertNotIn("needs", flow["jobs"]["clock"])
         self.assertNotIn("SYNTHFIDE_SIGNING_KEY", str(flow))
 
@@ -240,3 +240,9 @@ sleep() { exit 0; }
         self.assertNotIn("DISPATCH_TOKEN", deploy["run"])
         self.assertIn("SCORE_DISPATCH_TOKEN", upload["env"]["DISPATCH_TOKEN"])
         self.assertIn("./node_modules/.bin/wrangler secret put", upload["run"])
+        key = flow["jobs"]["key"]
+        self.assertEqual(key["needs"], "clock")
+        self.assertEqual(len(key["steps"]), 1)
+        self.assertNotIn("uses", key["steps"][0])
+        self.assertIn("actions/workflows/mcp-score.yml", key["steps"][0]["run"])
+        self.assertNotIn("dispatches", key["steps"][0]["run"])
