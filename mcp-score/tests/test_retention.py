@@ -463,6 +463,38 @@ class Transport(unittest.TestCase):
                 with tempfile.TemporaryDirectory() as other:
                     R.save(Path("public"), Path(other), "remote", {}, rev)
 
+    def test_github_answers_are_retried_only_at_a_limit_or_a_server_error(self):
+        # a rebuild stopped because all jobs behind one address share 60 anonymous requests an hour
+        ok = lambda: io.BytesIO(b'{"ssh_keys":["ssh-ed25519 key"]}')
+        error = lambda code, reason="", **headers: HTTPError("", code, reason, {k.replace("_", "-"): v for k, v in headers.items()}, None)
+        limit = lambda **headers: error(403, "rate limit exceeded", **headers)
+
+        def run(*answers):
+            with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, GH_TOKEN="run-token"), \
+                    patch.object(R, "urlopen", side_effect=answers) as sent, patch.object(R.time, "sleep") as sleep:
+                try:
+                    result = R.connect(Path(tmp), "key")[0]
+                except (HTTPError, ValueError) as exc:
+                    result = getattr(exc, "code", "public")
+            return result, sent.call_args_list, [c.args[0] for c in sleep.call_args_list]
+
+        result, sent, waits = run(error(404), ok())
+        self.assertTrue(result.startswith("git@github.com:"))
+        self.assertEqual(waits, [])
+        for call in sent:
+            request = call.args[0]
+            self.assertEqual(request.host, "api.github.com")
+            self.assertEqual(request.unredirected_hdrs, {"Authorization": "Bearer run-token"})  # not sent on after a redirect
+            self.assertNotIn("run-token", request.full_url)
+        self.assertEqual(run(nullcontext())[0], "public")
+        for code in (401, 403):  # refused is not the same as invisible
+            result, _, waits = run(error(code, "Forbidden"))
+            self.assertEqual((result, waits), (code, []))
+        result, _, waits = run(limit(), error(429, Retry_After="30"), error(502), error(404), ok())
+        self.assertTrue(result.startswith("git@github.com:"))
+        self.assertEqual(waits, [5, 30, 60])
+        self.assertEqual(run(*[limit(Retry_After="3600")] * 4)[::2], (403, [60, 60, 60]))
+
     def test_private_destination_and_fingerprint_only(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, LEDGER_REPOSITORY="example/records"):
             with patch.object(R, "urlopen", return_value=nullcontext()), self.assertRaises(ValueError):

@@ -8,10 +8,11 @@ import shutil
 import subprocess
 import sys
 import tempfile
+import time
 from datetime import timedelta
 from pathlib import Path
 from urllib.error import HTTPError
-from urllib.request import urlopen
+from urllib.request import Request, urlopen
 
 import history as H
 import verify_daily as V
@@ -30,18 +31,38 @@ def git(repo, *args, env=None):
                           env=env).stdout.decode().strip()
 
 
+def github(path):
+    """GET from the GitHub API. The run's own token (GH_TOKEN, valid only for this repository and this run) lifts
+    the limit of 60 requests an hour that all jobs behind one address share. A limit or a server error is tried
+    again, at most three times and a minute apart; every other answer goes to the caller."""
+    request = Request("https://api.github.com" + path)
+    if token := os.environ.get("GH_TOKEN"):
+        request.add_unredirected_header("Authorization", "Bearer " + token)  # never follows a redirect elsewhere
+    for pause in (5, 20, 60, None):
+        try:
+            return urlopen(request, timeout=20)
+        except HTTPError as exc:
+            limited = exc.code == 429 or exc.code == 403 and (
+                exc.headers.get("Retry-After") or exc.headers.get("X-RateLimit-Remaining") == "0" or "rate limit" in str(exc.reason).lower())
+            if pause is None or not (limited or exc.code >= 500):
+                raise
+            asked = exc.headers.get("Retry-After") or ""
+            time.sleep(min(60, max(pause, int(asked) if asked.isdecimal() else 0)))
+
+
 def connect(tmp, key):
     name = os.environ.get("LEDGER_REPOSITORY") or "synthfide/synthfide-ledger"
     if not re.fullmatch(r"[\w-]+/[\w.-]+", name, re.ASCII) or name.endswith(".git"):
         raise ValueError("invalid repository / 仓库名无效")
-    # Require both anonymous invisibility and authenticated SSH access.
+    # Require both invisibility and authenticated SSH access. The run's token has no access to other private
+    # repositories, so 404 still means "not public"; a token that could see it stops here, as a public one does.
     try:
-        with urlopen("https://api.github.com/repos/" + name, timeout=20):
+        with github("/repos/" + name):
             raise ValueError("public destination / 目标仓库公开可见")
     except HTTPError as exc:
         if exc.code != 404:
             raise
-    with urlopen("https://api.github.com/meta", timeout=20) as response:
+    with github("/meta") as response:
         hosts = json.load(response)["ssh_keys"]
     identity, known = tmp / "key", tmp / "known_hosts"
     identity.touch(mode=0o600)

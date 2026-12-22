@@ -32,5 +32,6 @@ jobs:
       - name: Verify private copies and replace history / 核对私有原件后重建历史
         env:
           LEDGER_REPOSITORY: ${{ vars.LEDGER_REPOSITORY }}
+          GH_TOKEN: ${{ github.token }}
           LEDGER_PRIVATE_KEY: ${{ secrets.LEDGER_PRIVATE_KEY }}
         run: python mcp-score/retention.py cleanup ledger
