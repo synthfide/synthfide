@@ -154,8 +154,7 @@ def page(k, agent):
 <link rel="preload" href="{r}assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{r}assets/site.css">
 <meta name="theme-color" content="#F6F9FF">
-<link rel="icon" type="image/svg+xml" href="{r}assets/favicon.svg">
-<link rel="icon" type="image/png" sizes="32x32" href="{r}assets/favicon-32.png">
+<link rel="icon" sizes="16x16 24x24 32x32 48x48" href="{r}assets/favicon.ico">
 <link rel="apple-touch-icon" href="{r}assets/apple-touch-icon.png">
 <meta property="og:title" content="{t['title']}">
 <meta property="og:description" content="{t['desc']}">

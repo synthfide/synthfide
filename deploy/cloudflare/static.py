@@ -14,6 +14,7 @@ import hashlib
 import importlib.util
 import json
 import os
+import re
 import sys
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -42,6 +43,25 @@ def mcp_js():
     return b.mcp_js().encode("utf-8")
 
 
+def with_current_icons(files):
+    """A browser keeps a tab icon for weeks under its address, so each page here names its icons by content:
+    assets/favicon.ico becomes assets/favicon.<fingerprint>.ico, served next to the plain file. The fingerprint is
+    in the path because an exact route never matches an address with ?v=..."""
+    out = dict(files)
+
+    def named(m):
+        stem, ext = os.path.splitext(m[2])
+        data = files[m[2]]
+        path = f"{stem}.{hashlib.sha256(data).hexdigest()[:10]}{ext}"
+        out[path] = data
+        return m[1] + path
+
+    for p in [p for p in files if p.endswith(".html")]:
+        out[p] = re.sub(r'(<link rel="(?:icon|apple-touch-icon)"[^>]* href="[./]*)([^"]+)',
+                        named, files[p].decode("utf-8")).encode("utf-8")
+    return out
+
+
 def files(repo=REPO):
     """{site path: bytes} of every file this Worker serves."""
     out = {p: open(os.path.join(repo, p), "rb").read() for p in COPIED}
@@ -53,7 +73,7 @@ def files(repo=REPO):
     out["mcp/mcp.css"] = open(os.path.join(repo, "mcp-score", "static", "mcp.css"), "rb").read()
     out["mcp/mcp.js"] = mcp_js()
     out["agents/agents.css"] = open(os.path.join(repo, "agents", "agents.css"), "rb").read()
-    return out
+    return with_current_icons(out)
 
 
 PATHS = None

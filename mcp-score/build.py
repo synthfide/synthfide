@@ -46,12 +46,12 @@ def T(en, zh):
 
 _REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
 _SERVED = {"assets/site.css": "assets/site.css", "mcp/mcp.css": "mcp-score/static/mcp.css",
-           "agents/agents.css": "agents/agents.css"}
+           "agents/agents.css": "agents/agents.css", "assets/favicon.ico": "assets/favicon.ico"}
 
 
 @functools.lru_cache(maxsize=None)
 def ver(served):
-    """A short fingerprint of a style or script file, added to its address so a page never pairs with an older copy."""
+    """A short fingerprint of a style, script or icon file, added to its address so a page never pairs with an older copy."""
     import hashlib
     src = _SERVED.get(served)
     try:
@@ -79,7 +79,7 @@ def page(title, desc, body, root, canonical, og_image=None, foot=None, css=(), h
 <link rel="canonical" href="{escape(canonical)}">
 <link rel="stylesheet" href="{root}{ver("assets/site.css")}">
 <link rel="stylesheet" href="{root}{ver("mcp/mcp.css")}">{extra}
-<link rel="icon" type="image/svg+xml" href="{root}assets/favicon.svg">{head}
+<link rel="icon" sizes="16x16 24x24 32x32 48x48" href="{root}{ver("assets/favicon.ico")}">{head}
 <meta name="theme-color" content="#F6F9FF">
 <meta property="og:title" content="{escape(title)}">
 <meta property="og:description" content="{escape(desc)}">
