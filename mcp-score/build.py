@@ -510,7 +510,7 @@ AGENT_PROMPT_ZH = """安装 MCP 服务器之前，先帮我查一下它的公开
 USE_PROMPT_EN, USE_PROMPT_ZH = (daily.DAILY[k] + "\n\n" + daily.STEPS[k] for k in daily.DAILY)
 
 
-PRIVACY_UPDATED = "2026-12-20"
+PRIVACY_UPDATED = "2026-12-22"
 
 
 def _rows(items):
@@ -521,6 +521,8 @@ PRIVACY_SECTIONS = (
     (("In short", "简要说明"), (
         ("Checking a server or an agent needs no account and no sign-up. Lookups only read public information.",
          "查服务器、查智能体都不需要账号，也不用注册。查询只读取公开信息。"),
+        ("The remote service keeps individual call records for 30 days. These records contain no query text or network address.",
+         "远程服务将每次调用的明细保留 30 天。明细不保存查询原文和网络地址。"),
         ("Our number lookup tools put the number in the request body, keeping it out of the web address. The lookup reads the records without adding a search history. Cloudflare processes the request.",
          "编号查询工具把编号放在请求正文里，网址中不包含编号。查询只读取记录，不写入查询历史。Cloudflare 会处理请求。"),
         ("We do not sell data, show ads or use third-party trackers.", "我们不出售数据，不放广告，也不用第三方追踪工具。"),
@@ -532,12 +534,16 @@ PRIVACY_SECTIONS = (
          "签名钥匙和停用凭据留在本机。请另存停用凭据。公开收据会让所有人看到哪两个编号合作过、合作类型、日期、结果和签名。停用后仍可查历史版本和声明。私密收据留在双方设备上。"),
     )),
     (("When you check a server or an agent", "查服务器或智能体时"), (
-        ("We count calls per day: which tool, what for, the result, how long the answer took, and the kind of client (for example \u201cClaude\u201d, \u201cCursor\u201d or \u201cscript\u201d, read from the app name or browser name the client sends). These counts hold no search text and no address.",
-         "我们按天统计调用：用了哪个工具、用途、结果、回答用时，以及是哪类客户端（例如“Claude”“Cursor”“脚本”，取自客户端自报的应用名或浏览器名）。这些统计里没有查询内容，也没有地址。"),
+        ("For each recorded call, we keep the time to the second, the kind of app, the tool, the result and the setup channel when available. When a lookup identifies a public record, we also keep the server's name in the official MCP Registry or the domain of the agent's public card. A comparison can name several public servers. If no public record is identified, the name stays empty.",
+         "每次记录到的调用会记下时间（精确到秒）、应用类型、工具、结果和已有的接入渠道。查询确定了公开记录时，还会记下服务器在官方 MCP Registry 中的登记名，或智能体公开名片的域名。比较多个服务器时，可以记下多个已查到的公开名称。没有确定公开记录时，对象留空。"),
+        ("We keep these call records for 30 days. An hourly cleanup removes older records, with a daily backup cleanup. The site owner and anyone given the owner's read-only access code can see the records. They contain no query text, network address, network identifier, access token or report ticket.",
+         "调用明细保留 30 天。系统每小时清理过期明细，每天另做一次备用清理。站长和获得站长只读口令的人可以查看明细。明细不包含查询原文、网络地址、网络标识、访问令牌或回报票据。"),
+        ("We also count calls by day, tool, result and type of app. We count the optional reason for calling and how long answers take separately. Daily totals can remain after the individual calls have been deleted.",
+         "我们还按天统计各工具、结果和应用类型的调用次数，另行统计选填的调用用途和回答用时。单次调用明细删除后，每日合计数仍可保留。"),
         ("To count how many different networks use the service and how many come back, we keep an identifier made from part of the network address (the first three parts of an IPv4 address, the first three groups of an IPv6 address), which cannot be turned back into the address. These identifiers are deleted after about 8 days.",
          "为了统计有多少个不同的网络在使用、有多少会回来，我们保存由网络地址的一部分（IPv4 地址前三段、IPv6 地址前三组）生成的标识，无法还原成地址。这些标识约 8 天后删除。"),
-        ("If you set Synthfide up with text copied from synthfide.com, the address carries two fixed words: where you came from (directly, a README badge or a shared link) and how you set it up (copied files, or text sent to your agent). For each week we keep the same network identifier with those two words (or none) and how many checks it made, and delete it after about 8 days; after that only weekly totals remain.",
-         "如果你用从 synthfide.com 复制的内容接入 Synthfide，接入地址里会带两个固定的词：你从哪里来（直接打开、README 徽章或分享的链接）和怎么接入的（复制文件，或把那段话发给智能体）。我们每周保存同样的网络标识、这两个词（没有就记为无）和这一周查了几次，约 8 天后删除，之后只剩每周的总数。"),
+        ("Setup links can tell us where you came from (directly, a project badge or a shared link) and how you set up the service (copied files or instructions sent to your agent). To count different groups each week, we keep these choices with a separate network identifier for about 8 days. We keep weekly group totals after deleting the identifier. The 30-day call records keep the choices separately, without this identifier.",
+         "接入链接可以告诉我们你从哪里来（直接打开、项目徽章或分享链接），以及如何接入（复制文件或把说明发给智能体）。为了统计每周有多少组使用者，我们把这些选项和单独的网络标识一起保存约 8 天。删除标识后保留每周组数。保存 30 天的调用明细单独记录渠道选项，不包含这个标识。"),
         ("To keep the service available to everyone, each address can make a limited number of calls per minute. Cloudflare counts these calls for us; we do not store the addresses.",
          "为了让每个人都能用上，每个地址每分钟的调用次数有上限。这项计数由 Cloudflare 完成，我们不保存这些地址。"),
     )),
@@ -600,6 +606,7 @@ def privacy_page():
 <section class="usepage privacy">
 <h1>{T("Privacy", "隐私政策")}</h1>
 <p class="lead2">{T("This page covers synthfide.com, the MCP service at mcp.synthfide.com and the synthfide-mcp package.", "本页适用于 synthfide.com 网站、mcp.synthfide.com 上的 MCP 服务，以及 synthfide-mcp 软件包。")}</p>
+<p>{T("Anonymous marks show which calls count toward daily groups, first returns within seven days and weekly groups by setup channel. These marks expire with the call after 30 days and contain no network identifier, provider number or report ticket. Requests refused for exceeding a rate limit are recorded separately, up to 100 per day, with only the time and operation, for 30 days. They do not count as use or returns. The site owner and holders of the read-only access code can see these records. Individual feedback records are available for 30 days even if cleanup is delayed.", "系统用不含身份信息的标记说明哪些调用计入每天的组数、七天内的首次回访和各接入渠道的每周组数。标记随调用明细一起保留 30 天，不包含网络标识、运营商编号或回报票据。因请求过多而被拒绝的请求另行记录，每天最多记录 100 次，只记录时间和操作，保留 30 天，不计入使用或回访。站长和获得只读口令的人可以查看这些记录。即使清理延迟，单条反馈也只允许查看最近 30 天的记录。")}</p>
 {secs}
 <p class="muted">{T("Last updated", "最后更新")} {PRIVACY_UPDATED}</p>
 </section>"""

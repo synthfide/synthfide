@@ -89,6 +89,168 @@ describe("remote endpoint counts", () => {
   const CALL = { jsonrpc: "2.0", id: 2, method: "tools/call", params: { name: "check_mcp", arguments: { target: "io.github.nobody/x" } } };
   const today = () => new Date().toISOString().slice(0, 10);
 
+  it("3: keeps route-level refusals outside normal use and grouping", async () => {
+    const deny = { limit: async () => ({ success: false }) };
+    const post = (path: string) => new Request("https://w.example" + path, {
+      method: "POST", body: "{}", headers: { "cf-connecting-ip": "198.51.100.7" },
+    });
+    const { db, res, usage, nets } = await run([
+      post("/feedback"), post("/outcome"),
+      new Request("https://w.example/delegation?principal=a.example&agent=b.example"),
+      post("/agents/submit"),
+    ], {
+      FEEDBACK: {}, FEEDBACK_LIMITER: deny, OUTCOME_SECRET: SECRET,
+      OUTCOME_LIMITER: deny, DELEGATION_LIMITER: deny,
+    });
+    expect(res.slice(0, 3).map(r => r.status)).toEqual([429, 429, 429]);
+    expect(rows(db, "SELECT tool FROM usage_denied ORDER BY slot").map(x => x.tool))
+      .toEqual(expect.arrayContaining(["http_feedback", "http_outcome", "http_delegation"]));
+    expect(usage.some(x => ["http_feedback", "http_outcome", "http_delegation"].includes(String(x.tool)))).toBe(false);
+    expect(rows(db, "SELECT count(*) AS n FROM usage_events WHERE tool IN ('http_feedback','http_outcome','http_delegation')"))
+      .toEqual([{ n: 0 }]);
+    expect(nets.every(n => n.day === today())).toBe(true);
+  });
+
+  it("3: rejected requests alone cannot consume any normal budget", async () => {
+    const { db, usage, nets } = await run([
+      new Request("https://w.example/feedback", { method: "POST", body: "{}" }),
+      new Request("https://w.example/outcome", { method: "POST", body: "{}" }),
+      new Request("https://w.example/delegation?principal=a&agent=b"),
+    ], {
+      FEEDBACK: {}, OUTCOME_SECRET: SECRET,
+      FEEDBACK_LIMITER: { limit: async () => ({ success: false }) },
+      OUTCOME_LIMITER: { limit: async () => ({ success: false }) },
+      DELEGATION_LIMITER: { limit: async () => ({ success: false }) },
+    });
+    expect(usage).toEqual([]);
+    expect(nets).toEqual([]);
+    for (const table of ["usage_budget", "usage_events", "usage_marks", "chan_nets"])
+      expect(rows(db, `SELECT * FROM ${table}`)).toEqual([]);
+    expect(rows(db, "SELECT count(*) AS n FROM usage_denied")).toEqual([{ n: 3 }]);
+  });
+
+  it("4: counts validation exits and claim routes exactly once", async () => {
+    const name = "io.github.nobody/x";
+    const { db, res } = await run([
+      new Request("https://w.example/delegation?principal=a&principal=b&agent=c"),
+      new Request("https://w.example/check?target=x"),
+      new Request("https://w.example/claim/start?name=" + encodeURIComponent(name)),
+      new Request("https://w.example/claim/verify", {
+        method: "POST", body: JSON.stringify({ name, method: "invalid" }),
+      }),
+    ], { CLAIM_SECRET: SECRET });
+    expect(res.map(r => r.status)).toEqual([400, 400, 200, 400]);
+    expect(rows(db, "SELECT tool,outcome FROM usage_events ORDER BY tool")).toEqual([
+      { tool: "http_check", outcome: "bad_input" },
+      { tool: "http_claim_start", outcome: "not_found" },
+      { tool: "http_claim_verify", outcome: "bad_input" },
+      { tool: "http_delegation", outcome: "bad_input" },
+    ]);
+  });
+
+  it("records website lookups sent by POST and leaves out every lookup of a linked public number", async () => {
+    const agents = await import("../src/agentcheck.js");
+    const plain = { id: "demo.example", url: "https://demo.example/.well-known/agent.json", checked_at: new Date().toISOString(),
+      identity: { domain_claim: "verified" }, reliability: { reachable: true } };
+    const linked = { ...plain, id: "linked.example", url: "https://linked.example/.well-known/agent.json",
+      identity: { domain_claim: "verified", website_statement: { id: "did:key:z6Mkexample", fingerprint: "a".repeat(64) } } };
+    const spy = vi.spyOn(agents, "findAgent").mockImplementation(async (_c: unknown, q: string) =>
+      ({ id: q, p: q === "linked.example" ? linked : plain, gone: false }) as never);
+    const post = (agent: string) => new Request("https://w.example/agent", { method: "POST",
+      headers: { "content-type": "application/json", "user-agent": "curl/8", "cf-connecting-ip": "198.51.100.7" }, body: JSON.stringify({ agent }) });
+    try {
+      const { db } = await run([
+        post("demo.example"),
+        post("linked.example"),
+        new Request("https://w.example/agent?agent=linked.example", { headers: { "user-agent": "curl/8" } }),
+        mcp({ ...CALL, params: { name: "check_agent", arguments: { agent: "linked.example" } } }),
+        mcp({ ...CALL, params: { name: "check_agent", arguments: { agent: "demo.example" } } }),
+      ]);
+      expect(rows(db, "SELECT tool,subject FROM usage_events ORDER BY tool")).toEqual([
+        { tool: "check_agent", subject: "demo.example" },
+        { tool: "http_agent", subject: "demo.example" },
+      ]);
+    } finally {
+      spy.mockRestore();
+    }
+  });
+
+  it("4: records one system failure for each throwing lookup", async () => {
+    const tools = await import("../src/tools.js");
+    const agents = await import("../src/agentcheck.js");
+    const { ScoreClient } = await import("../src/data.js");
+    const failure = new Error("read failed");
+    const a = vi.spyOn(tools, "locateTarget").mockRejectedValue(failure);
+    const b = vi.spyOn(agents, "findAgent").mockRejectedValue(failure);
+    const c = vi.spyOn(ScoreClient.prototype, "searchWords").mockRejectedValue(failure);
+    try {
+      const { db, res } = await run([
+        get("io.github.example/test", "curl/8"),
+        new Request("https://w.example/agent?agent=demo.example"),
+        new Request("https://w.example/search?q=example"),
+      ]);
+      expect(res.map(r => r.status)).toEqual([503, 503, 503]);
+      expect(rows(db, "SELECT tool,outcome,subject FROM usage_events ORDER BY tool")).toEqual([
+        { tool: "http_agent", outcome: "error", subject: null },
+        { tool: "http_check", outcome: "error", subject: null },
+        { tool: "http_search", outcome: "error", subject: null },
+      ]);
+    } finally {
+      a.mockRestore();
+      b.mockRestore();
+      c.mockRestore();
+    }
+  });
+
+  it("5: retains the failed start outcome through the MCP tool wrapper", async () => {
+    const { db } = await run([mcp({
+      ...CALL, params: { name: "claim_server", arguments: {
+        name: "io.github.nobody/x", action: "start",
+      } },
+    })], { CLAIM_SECRET: SECRET });
+    expect(rows(db, "SELECT tool,outcome,subject FROM usage_events")).toEqual([
+      { tool: "claim_server", outcome: "not_found", subject: null },
+    ]);
+  });
+
+  it("keeps only resolved public names across HTTP and MCP calls", async () => {
+    const known = "io.github.github/github-mcp-server";
+    const { db } = await run([
+      get(known + "&via=badge&m=prompt", "curl/8"),
+      get("io.github.private/never-published&via=private-token&m=secret", "curl/8"),
+      mcp({ ...CALL, params: { name: "check_mcp", arguments: { target: known } } }),
+      mcp({ ...CALL, params: { name: "get_mcp_transparency_score", arguments: { server: known } } }),
+      mcp({ ...CALL, params: { name: "compare_servers", arguments: { names: [known, "io.github.private/no-such-server"] } } }),
+      mcp({ ...CALL, params: { name: "search_servers", arguments: { query: "private-search-text" } } }),
+    ]);
+    const events = rows(db, "SELECT * FROM usage_events ORDER BY rowid");
+    expect(events).toHaveLength(6);
+    expect(Object.keys(events[0]).sort()).toEqual(["client","m","outcome","subject","tool","ts","via"]);
+    // Writes finish in any order, so match each call by its tool rather than by position.
+    const by = (tool: string) => events.filter((e) => e.tool === tool);
+    expect(by("http_check")).toEqual(expect.arrayContaining([
+      expect.objectContaining({ subject: known, via: "badge", m: "prompt" }),
+      expect.objectContaining({ subject: null, via: "unknown", m: "unknown" }),
+    ]));
+    for (const tool of ["check_mcp", "get_mcp_transparency_score", "compare_servers"]) expect(by(tool).map((e) => e.subject)).toEqual([known]);
+    expect(by("search_servers").map((e) => e.subject)).toEqual([null]);
+    expect(JSON.stringify(events)).not.toMatch(/private|secret|198\.51|no-such|never-published|search-text/);
+  });
+
+  it("takes an agent domain exclusively from its public card", async () => {
+    const { publicAgent, publicServer } = await import("../src/tools.js");
+    expect(publicAgent({ url: "https://agent.example.com/.well-known/agent-card.json" })).toBe("agent.example.com");
+    expect(publicAgent({ url: "https://example.com:443/cards/public.json" })).toBe("example.com");
+    expect(publicAgent({ url: "https://example.com/card.json?token=secret" })).toBeUndefined();
+    expect(publicAgent({ url: "https://198.51.100.7/card.json" })).toBeUndefined();
+    expect(publicAgent({ url: "https://user:secret@example.com/card.json" })).toBeUndefined();
+    expect(publicAgent({ url: "(address hidden 0123456789abcdef)" })).toBeUndefined();
+    expect(publicAgent(null)).toBeUndefined();
+    for (const status of ["ambiguous", "not_found"] as const) {
+      expect(publicServer({ status, query: "private-query", candidates: [] })).toBeUndefined();
+    }
+  });
+
   it("labels each call with its kind of caller and keeps networks only for real use", async () => {
     const { usage, nets } = await run([
       get("io.github.nobody/a", "curl/8"), get("io.github.nobody/b", "curl/8", "198.51.100.200"), // same /24: one network
@@ -173,7 +335,8 @@ describe("usage store", () => {
     await record(db, "script", "check_mcp", "ok", n, D("2031-03-05", "00:00:01"));
     expect(rows(db, "SELECT day, n FROM usage ORDER BY day")).toEqual([{ day: "2031-03-04", n: 50 }, { day: "2031-03-05", n: 1 }]);
     expect(rows(db, "SELECT day FROM usage_nets ORDER BY day")).toEqual([{ day: "2031-03-04" }, { day: "2031-03-05" }]);
-    expect(rows(db, "SELECT day, rows FROM usage_budget ORDER BY day")).toEqual([{ day: "2031-03-04", rows: 300 }, { day: "2031-03-05", rows: 6 }]);
+    expect(rows(db, "SELECT day, rows FROM usage_budget ORDER BY day")).toEqual([{ day: "2031-03-04", rows: 450 }, { day: "2031-03-05", rows: 9 }]);
+    expect(rows(db, "SELECT count(*) AS n FROM usage_events")).toEqual([{ n: 51 }]);
   });
   it("a write that fails is simply not counted, and never throws", async () => {
     const db = sqlite(); db.down = true;
@@ -192,14 +355,81 @@ describe("usage store", () => {
   });
   it("never goes over the budget: the last call that fits brings it to the limit exactly", async () => {
     const db = sqlite();
-    db.raw.exec(`INSERT INTO usage_budget VALUES ('2031-03-04', ${ROWS_MAX - 10})`);
-    await record(db, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-04")); // an AI app's check with its channel row: 8 fit
-    await record(db, "agent:claude", "check_mcp", "ok", await net("b"), D("2031-03-04")); // 2 left: refused
-    expect(rows(db, "SELECT rows FROM usage_budget")).toEqual([{ rows: ROWS_MAX - 2 }]);
+    db.raw.exec(`INSERT INTO usage_budget VALUES ('2031-03-04', ${ROWS_MAX - 12})`);
+    await record(db, "agent:claude", "check_mcp", "ok", await net("a"), D("2031-03-04")); // twelve rows fit
+    await record(db, "agent:claude", "check_mcp", "ok", await net("b"), D("2031-03-04")); // no room
+    expect(rows(db, "SELECT rows FROM usage_budget")).toEqual([{ rows: ROWS_MAX }]);
+    expect(rows(db, "SELECT count(*) AS n FROM usage_events")).toEqual([{ n: 1 }]);
     expect(rows(db, "SELECT n FROM usage")).toEqual([{ n: 1 }]);
     const b = await board(db, D("2031-03-05"), async () => { throw new Error("offline"); });
     expect(b.days[0].full).toBe(true); // no room for one more call
   });
+  it("rolls back the daily count and budget if the event insert fails", async () => {
+    const db = sqlite();
+    db.raw.exec("DROP TABLE usage_events");
+    await expect(record(db, "script", "check_mcp", "ok", await net("a"), D("2031-03-04"))).resolves.toBeUndefined();
+    for (const table of ["usage", "usage_budget", "usage_nets"])
+      expect(rows(db, `SELECT * FROM ${table}`)).toEqual([]);
+  });
+
+  it("expires events at the 30-day second boundary without deleting daily totals", async () => {
+    const db = sqlite(), now = D("2031-03-11"), cut = now - 30 * 86400_000;
+    for (const at of [cut - 1000, cut, cut + 1000])
+      await record(db, "script", "http_check", "ok", null, at);
+    await rollup(db, now);
+    expect(rows(db, "SELECT ts FROM usage_events ORDER BY ts")).toEqual([
+      { ts: cut / 1000 }, { ts: cut / 1000 + 1 },
+    ]);
+    expect(rows(db, "SELECT sum(n) AS n FROM usage")).toEqual([{ n: 3 }]);
+  });
+
+  it("uses the same filters for calls, matches, submissions and feedback", async () => {
+    const { readRecords } = await import("../src/usage-records.js");
+    const db = sqlite(), now = D("2031-03-11"), at = D("2031-03-10");
+    const add = (tool: string, outcome: string) =>
+      record(db, "agent:claude", tool, outcome, null, at, { via: "badge", m: "prompt" });
+    await add("check_mcp", "ok");
+    await add("http_check", "not_found");
+    await add("check_mcp", "ambiguous");
+    await add("check_mcp", "error");
+    await add("mcp_initialize", "ok");
+    await add("check_agent", "not_found");
+    await add("submit_agent", "queued");
+    await add("submit_agent", "already_queued");
+    await add("get_agent_nudge", "ok");
+    await record(db, "bot", "check_mcp", "ok", null, at);
+    const list = async (query: string) =>
+      (await readRecords(db, new URLSearchParams(query), now))!.records;
+    expect(await list("metric=uses")).toHaveLength(8);
+    expect(await list("metric=kind&kind=bot")).toHaveLength(1);
+    expect(await list("metric=uses&tool=check_mcp")).toHaveLength(3);
+    expect(await list("metric=uses&client=agent%3Aclaude")).toHaveLength(8);
+    expect(await list("metric=looked")).toHaveLength(3);
+    expect(await list("metric=found")).toHaveLength(2);
+    expect(await list("metric=connects")).toHaveLength(1);
+    expect(await list("metric=agent_checks")).toHaveLength(1);
+    expect(await list("metric=submits")).toHaveLength(1);
+    expect(await list("metric=nudges")).toHaveLength(1);
+    expect(await list("metric=channel&week=2031-03-10&via=badge&m=prompt")).toHaveLength(0);
+    expect(await list("metric=channel&week=2031-03-10&via=none&m=none")).toHaveLength(0);
+    db.raw.exec(`
+      INSERT INTO outcomes(ticket_id,subject,source,evidence,created,outcome,stage,problem,experience_source,decision)
+      VALUES('private-id','server:example/tool','private-net','L1','2031-03-10T12:00:00.000Z','failed','auth','timeout','private-group','abandoned');
+      INSERT INTO decisions(ticket_id,subject,created,experience_source,decision)
+      VALUES('private-choice','agent:demo.example','2031-03-10T11:00:00.000Z','private-group','switched');
+    `);
+    expect(await list("metric=reports")).toHaveLength(1);
+    expect(await list("metric=recent")).toHaveLength(2);
+    expect(await list("metric=decisions")).toHaveLength(2);
+    expect(await list("metric=switched")).toHaveLength(1);
+    const reports = await list("metric=reports&day=2031-03-10");
+    expect(reports[0]).toMatchObject({ stage: "auth", problem: "timeout" });
+    expect(Object.keys(reports[0]).sort()).toEqual([
+      "created","decision","external","instead_of","outcome","problem","stage","subject","used_with",
+    ]);
+    expect(JSON.stringify(reports)).not.toMatch(/private-|experience_source|ticket_id|asn/);
+  });
+
   it("keeps networks only for real use, not for a bare connection or a crawler", async () => {
     const db = sqlite(), at = D("2031-03-04");
     await record(db, "bot", "check_mcp", "ok", await netOf(SECRET, "a", "bot"), at);
@@ -248,6 +478,373 @@ describe("usage store", () => {
     await record(db, "script", "check_mcp", "ok", await netOf("t".repeat(40), "a", "script"), D("2031-03-02"));
     await rollup(db, D("2031-03-09"));
     expect(days(db)).toEqual([{ day: "2031-03-01", networks: 1, back: 0 }]);
+  });
+});
+
+describe("record selection and retention", () => {
+  const at = Date.parse("2031-03-11T12:00:00.000Z");
+  const open = async (db: ReturnType<typeof sqlite>, query: string, now = at) => {
+    const { readRecords } = await import("../src/usage-records.js");
+    return readRecords(db, new URLSearchParams(query), now, SECRET);
+  };
+  const next = (query: string, token: string) =>
+    query + "&cursor=" + encodeURIComponent(token);
+  const report = (db: ReturnType<typeof sqlite>, id: string, created: string,
+      subject = "server:demo/tool", source = "group-a") => {
+    db.raw.prepare(`INSERT INTO outcomes
+      (ticket_id,subject,source,asn,outcome,evidence,created,experience_source,decision,instead_of)
+      VALUES (?,?,'private-source',64512,'worked','L1',?,?,'installed','demo/old')`)
+      .run(id, subject, created, source);
+  };
+
+  it("1: enforces the exact rolling feedback boundary without cleanup", async () => {
+    const db = sqlite();
+    const now = Date.parse("2026-12-20T01:00:00.000Z");
+    report(db, "old", "2026-11-19T20:00:00.000Z", "server:expired/a");
+    report(db, "before", "2026-11-20T00:59:59.999Z", "server:expired/b");
+    report(db, "edge", "2026-11-20T01:00:00.000Z", "server:valid/a");
+    db.raw.exec(`INSERT INTO decisions VALUES
+      ('old-decision','agent:expired.test','2026-11-20T00:59:59.999Z','private','installed',NULL)`);
+    const expired = await open(db, "metric=reports&day=2026-11-19", now);
+    expect(expired?.records).toEqual([]);
+    expect(expired?.history).toContain("30");
+    for (const query of [
+      "metric=reports&day=2026-11-20", "metric=recent", "metric=eligible",
+      "metric=decisions", "metric=installed",
+    ]) {
+      const page = await open(db, query, now);
+      expect(page?.records.map(r => r.subject)).toEqual(["server:valid/a"]);
+      expect(JSON.stringify(page)).not.toMatch(/expired|private-source|64512|old-decision/);
+    }
+    expect((await open(db, "metric=eligible", now))?.figures?.reports).toBe(1);
+    expect((await open(db, "metric=decisions", now))?.figures?.sources).toBe(1);
+  });
+
+  it("1: a cursor cannot keep an expired report readable", async () => {
+    const db = sqlite();
+    report(db, "a", "2031-02-09T12:00:01.000Z", "server:edge/a");
+    report(db, "b", "2031-03-10T12:00:00.000Z", "server:new/b");
+    const query = "metric=recent&limit=1";
+    const first = await open(db, query);
+    expect(first?.more).toBe(true);
+    const second = await open(db, next(query, first!.next_cursor!), at + 2000);
+    expect(second?.records).toEqual([]);
+  });
+
+  it("2: traverses tied calls without OFFSET and seeks into the time index", async () => {
+    const db = sqlite();
+    const ts = Math.floor(at / 1000) - 86400;
+    const insert = db.raw.prepare(`INSERT INTO usage_events(ts,client,tool,outcome,subject)
+      VALUES (?,'script','http_check','ok',?)`);
+    for (let i = 0; i < 351; i++) insert.run(ts, `demo/${i}`);
+    const prepare = vi.spyOn(db, "prepare");
+    const query = "metric=uses&limit=25";
+    const subjects: string[] = [];
+    let page = await open(db, query);
+    while (page) {
+      subjects.push(...page.records.map(r => String(r.subject)));
+      if (!page.more) break;
+      page = await open(db, next(query, page.next_cursor!));
+    }
+    expect(subjects).toEqual(Array.from({ length: 351 }, (_, i) => `demo/${350 - i}`));
+    const sql = prepare.mock.calls.map(([s]) => s).join("\n");
+    expect(sql).not.toMatch(/\bOFFSET\b/i);
+    expect(sql).toContain("INDEXED BY usage_events_time");
+    expect(sql).toContain("t.ts = ? AND t.rowid <= ?");
+    const plan = rows(db, `EXPLAIN QUERY PLAN SELECT ts, rowid FROM usage_events
+      INDEXED BY usage_events_time WHERE ts = ${ts} AND rowid <= 100
+      ORDER BY ts DESC,rowid DESC LIMIT 26`);
+    expect(JSON.stringify(plan)).toMatch(/SEARCH.*usage_events_time/i);
+    expect(JSON.stringify(plan)).not.toMatch(/TEMP B-TREE/i);
+    expect(await open(db, "metric=uses&page=2")).toBeNull();
+  });
+
+  it("2: reuses feedback totals and binds cursors to their original filters", async () => {
+    const db = sqlite();
+    for (let i = 0; i < 7; i++) {
+      report(db, String(i), "2031-03-10T12:00:00.000Z", `server:demo/${i}`, `group-${i}`);
+    }
+    const prepare = vi.spyOn(db, "prepare");
+    for (const metric of ["eligible", "decisions"]) {
+      const query = `metric=${metric}&limit=2`;
+      const a = await open(db, query);
+      const b = await open(db, next(query, a!.next_cursor!));
+      const c = await open(db, next(query, b!.next_cursor!));
+      expect(b?.figures).toEqual(a?.figures);
+      expect(c?.figures).toEqual(a?.figures);
+      expect(await open(db, next("metric=recent&limit=2", a!.next_cursor!))).toBeNull();
+      expect(await open(db, next(query, a!.next_cursor! + "x"))).toBeNull();
+      expect(await open(db, next(query, a!.next_cursor!), at + 86400_000)).toBeNull();
+    }
+    const sql = prepare.mock.calls.map(([s]) => s);
+    expect(sql.filter(s => /WITH eligible AS/.test(s))).toHaveLength(1);
+    expect(sql.filter(s => /WITH choices AS/.test(s))).toHaveLength(1);
+    expect(sql.join(" ")).not.toMatch(/\bOFFSET\b/i);
+  });
+
+  it("2: finds qualifying replacement reports without repeating the aggregate query", async () => {
+    const db = sqlite();
+    const date = "2031-03-10T01:00:00.000Z";
+    report(db, "a", date, "server:demo/a", "g1");
+    report(db, "b", date, "server:demo/a", "g2");
+    report(db, "c", date, "server:demo/b", "g1");
+    report(db, "d", date, "server:demo/b", "g1");
+    const query = "metric=reproduced&limit=1";
+    const prepare = vi.spyOn(db, "prepare");
+    const a = await open(db, query);
+    const b = await open(db, next(query, a!.next_cursor!));
+    expect(a?.figures?.reproduced).toBe(1);
+    expect([a?.records[0].subject, b?.records[0].subject])
+      .toEqual(["server:demo/a", "server:demo/a"]);
+    expect(b?.more).toBe(false);
+    expect(prepare.mock.calls.filter(([sql]) => sql.includes("WITH eligible AS"))).toHaveLength(1);
+  });
+
+  it("3: caps refusal writes separately and resets the cap the next day", async () => {
+    const db = sqlite();
+    const { DENIED_MAX, recordDenied } = await import("../src/usage.js");
+    for (let i = 0; i < DENIED_MAX + 50; i++) await recordDenied(db, "http_feedback", at);
+    expect(rows(db, "SELECT count(*) AS n FROM usage_denied")).toEqual([{ n: DENIED_MAX }]);
+    await recordDenied(db, "http_outcome", at + 86400_000);
+    expect(rows(db, "SELECT count(*) AS n FROM usage_denied")).toEqual([{ n: DENIED_MAX + 1 }]);
+    expect(rows(db, "SELECT * FROM usage_budget")).toEqual([]);
+    await record(db, "script", "http_check", "ok", null, at);
+    expect(rows(db, "SELECT n FROM usage")).toEqual([{ n: 1 }]);
+    const denied = await open(db, "metric=limited&day=2031-03-11");
+    expect(denied?.records).toHaveLength(DENIED_MAX);
+    expect(JSON.stringify(denied)).not.toMatch(/198\.51|ticket_id|experience_source|hash/);
+    await rollup(db, at + 32 * 86400_000);
+    expect(rows(db, "SELECT * FROM usage_denied")).toEqual([]);
+  });
+
+  it("5: maps every claim result explicitly and fails closed on unknown results", async () => {
+    const { claimOutcome, outcomeOf } = await import("../src/tools.js");
+    for (const [status, expected] of [
+      ["verified", "ok"], ["not_verified", "not_verified"],
+      ["busy", "busy"], ["ineligible", "ineligible"], ["unexpected", "error"],
+    ]) {
+      expect(outcomeOf({ content: [], structuredContent: { claim_status: status } })).toBe(expected);
+    }
+    expect(claimOutcome({ status: "not_found" })).toBe("not_found");
+    expect(claimOutcome({ status: "inactive" })).toBe("ineligible");
+    expect(claimOutcome({ status: "unknown" })).toBe("error");
+    expect(claimOutcome({ status: "ok" })).toBe("ok");
+    expect(claimOutcome({})).toBe("error");
+  });
+
+  it("6: excludes unrelated calls and keeps exactly one anonymous return contribution", async () => {
+    const db = sqlite();
+    const day = (n: number) => Date.parse(`2031-03-${String(n).padStart(2, "0")}T10:00:00Z`);
+    const a = await netOf(SECRET, "a", "script"), b = await netOf(SECRET, "b", "script");
+    await record(db, "script", "http_check", "ok", a, day(1), null, "demo/a");
+    await record(db, "script", "http_check", "ok", a, day(1) + 1000, null, "demo/repeat");
+    await record(db, "script", "http_check", "ok", b, day(2), null, "demo/b");
+    await record(db, "script", "http_check", "ok", null, day(3), null, "demo/no-group");
+    await rollup(db, day(9));
+    const zero = await open(db, "metric=returns&day=2031-03-01");
+    expect(zero?.figures).toEqual({ groups: 1, returned: 0 });
+    expect(zero?.records).toEqual([]);
+    expect((await open(db, "metric=groups&day=2031-03-01"))?.records.map(r => r.subject))
+      .toEqual(["demo/a"]);
+
+    const other = sqlite();
+    await record(other, "script", "http_check", "ok", a, day(1), null, "demo/first");
+    await record(other, "script", "http_check", "ok", b, day(2), null, "demo/unrelated");
+    await record(other, "script", "http_check", "ok", a, day(4), null, "demo/return");
+    await record(other, "script", "http_check", "ok", a, day(4) + 2000, null, "demo/again");
+    await record(other, "script", "http_check", "ok", a, day(5), null, "demo/later");
+    await rollup(other, day(11));
+    const one = await open(other, "metric=returns&day=2031-03-01");
+    expect(one?.figures?.returned).toBe(1);
+    expect(one?.records.map(r => r.subject)).toEqual(["demo/return"]);
+    expect(JSON.stringify(one)).not.toContain(a!.hash);
+    expect(JSON.stringify(rows(other, "SELECT * FROM usage_marks"))).not.toContain(a!.hash);
+    other.raw.exec("DELETE FROM usage_events");
+    expect(rows(other, "SELECT * FROM usage_marks")).toEqual([]);
+  });
+
+  it("6: distinguishes weekly totals from per-channel contributions and excludes pauses", async () => {
+    const db = sqlite();
+    db.raw.exec("INSERT INTO chan_start VALUES (1,'2031-02-01')");
+    const net = await netOf(SECRET, "a", "agent:claude");
+    const start = Date.parse("2031-03-03T10:00:00Z");
+    const add = (i: number, via: string, n: typeof net, name: string) =>
+      record(db, "agent:claude", "check_mcp", "ok", n, start + i * 1000,
+        { via, m: "prompt" }, name);
+    await add(1, "badge", net, "demo/first");
+    await add(2, "badge", net, "demo/repeat");
+    await add(3, "share", net, "demo/share");
+    await add(4, "badge", null, "demo/missing");
+    db.raw.exec("INSERT INTO chan_nets VALUES ('2031-01-01','badge','prompt','old','old')");
+    await add(5, "badge", await netOf(SECRET, "b", "agent:claude"), "demo/paused");
+    db.raw.exec("DELETE FROM chan_nets WHERE day='2031-01-01'");
+    await rollup(db, Date.parse("2031-03-10T00:07:00Z"));
+    const query = "metric=channel&week=2031-03-03";
+    const all = await open(db, query);
+    const badge = await open(db, query + "&via=badge&m=prompt");
+    const share = await open(db, query + "&via=share&m=prompt");
+    expect(all?.figures?.groups).toBe(1);
+    expect(all?.records.map(r => r.subject)).toEqual(["demo/first"]);
+    expect(badge?.records.map(r => r.subject)).toEqual(["demo/first"]);
+    expect(share?.records.map(r => r.subject)).toEqual(["demo/share"]);
+    expect(JSON.stringify(all)).not.toMatch(/demo\/(?:paused|missing|repeat)/);
+    expect(JSON.stringify(all)).not.toContain(net!.hash);
+  });
+
+  it("7: uses the same seven daily download rows for the board and details", async () => {
+    const db = sqlite();
+    const days = Array.from({ length: 7 }, (_, i) => ({
+      day: `2031-03-${String(i + 4).padStart(2, "0")}`, downloads: i + 1,
+    }));
+    const get = async (url: string) => url.includes("npmjs")
+      ? { downloads: days } : { stargazers_count: 0 };
+    const b = await board(db, at, get);
+    expect(b.npm_week).toBe(28);
+    const fetcher = vi.spyOn(globalThis, "fetch").mockImplementation(async input =>
+      Response.json(await get(String(input))));
+    try {
+      const query = "metric=downloads&limit=4";
+      const a = await open(db, query);
+      const c = await open(db, next(query, a!.next_cursor!));
+      expect([...a!.records, ...c!.records]).toEqual(days);
+      expect(a?.figures?.downloads).toBe(b.npm_week);
+      expect(a?.url).toContain("/range/2031-03-04:2031-03-10/");
+      expect(c?.more).toBe(false);
+      fetcher.mockResolvedValue(Response.json({ downloads: days.slice(1) }));
+      expect((await open(db, "metric=downloads"))?.unavailable).toBe(true);
+    } finally {
+      fetcher.mockRestore();
+    }
+  });
+
+  it("7: requests star timestamps, follows pagination and discards account data", async () => {
+    const db = sqlite();
+    const fetcher = vi.spyOn(globalThis, "fetch")
+      .mockResolvedValueOnce(Response.json([
+        { starred_at: "2031-03-01T01:02:03Z", user: { login: "private-user", id: 42 } },
+      ], { headers: { link: '<https://api.github.com/example?page=2>; rel="next"' } }))
+      .mockResolvedValueOnce(Response.json([
+        { starred_at: "2031-03-02T01:02:03Z", user: { login: "another" } },
+      ]))
+      .mockResolvedValueOnce(new Response("forbidden", { status: 403 }));
+    try {
+      const query = "metric=github_stars&limit=1";
+      const a = await open(db, query);
+      expect(a?.records).toEqual([{ starred_at: "2031-03-01T01:02:03Z" }]);
+      expect(JSON.stringify(a)).not.toMatch(/private-user|login|"id"/);
+      const headers = new Headers(fetcher.mock.calls[0][1]?.headers);
+      expect(headers.get("accept")).toBe("application/vnd.github.star+json");
+      const b = await open(db, next(query, a!.next_cursor!));
+      expect(b?.records).toEqual([{ starred_at: "2031-03-02T01:02:03Z" }]);
+      expect(String(fetcher.mock.calls[1][0])).toContain("page=2");
+      expect(b?.more).toBe(false);
+      const failed = await open(db, "metric=github_stars");
+      expect(failed?.unavailable).toBe(true);
+      expect(failed?.records).toEqual([]);
+    } finally {
+      fetcher.mockRestore();
+    }
+  });
+
+  it("8 and 12: preserves subject type and eligibility in both languages without tool identifiers", async () => {
+    const { renderRecords } = await import("../src/stats.js");
+    const db = sqlite();
+    report(db, "1", "2031-03-10T10:00:00.000Z", "server:demo.test/tool");
+    report(db, "2", "2031-03-10T11:00:00.000Z", "agent:demo.test/tool");
+    report(db, "3", "2031-03-10T09:00:00.000Z", "server:demo.test/tool");
+    db.raw.exec("UPDATE outcomes SET experience_source=NULL WHERE ticket_id='3'");
+    const feedback = (await open(db, "metric=recent"))!;
+    const zh = renderRecords(feedback, new URLSearchParams(), true);
+    const en = renderRecords(feedback, new URLSearchParams(), false);
+    expect(zh).toContain("服务器： demo.test/tool");
+    expect(zh).toContain("智能体： demo.test/tool");
+    expect(zh).toContain("<td>计入</td>");
+    expect(zh).toContain("不计入");
+    expect(en).toContain("Server: demo.test/tool");
+    expect(en).toContain("Agent: demo.test/tool");
+    expect(en).toContain("Counts toward outside feedback?");
+    expect(en).toContain("<td>Yes</td>");
+    expect(en).toContain("unknown source");
+    expect(en).not.toMatch(/\bnetworks?\b/i);
+    for (const tool of ["http_check", "mcp_initialize", "get_mcp_transparency_score"]) {
+      await record(db, "script", tool, "ok", null, at - 86400_000);
+    }
+    const calls = (await open(db, "metric=all"))!;
+    expect(calls.records.map(r => r.tool)).toContain("http_check");
+    for (const language of [true, false]) {
+      const html = renderRecords(calls, new URLSearchParams(), language);
+      expect(html).not.toMatch(/http_check|mcp_initialize|get_mcp_transparency_score/);
+    }
+  });
+
+  it("9: keeps an ordered snapshot across inserts, deletes and midnight", async () => {
+    const db = sqlite();
+    const time = Date.parse("2031-03-11T23:59:59.000Z");
+    for (const [i, name] of ["D", "C", "B", "A"].entries()) {
+      report(db, name, `2031-03-10T12:00:0${i}.000Z`, `server:demo/${name}`);
+    }
+    const query = "metric=recent&limit=2";
+    const first = await open(db, query, time);
+    expect(first?.records.map(r => r.subject)).toEqual(["server:demo/A", "server:demo/B"]);
+    report(db, "X", "2031-03-11T23:59:59.000Z", "server:demo/X");
+    report(db, "Y", "2031-03-10T12:00:00.500Z", "server:demo/Y");
+    db.raw.exec("DELETE FROM outcomes WHERE ticket_id='A'");
+    const second = await open(db, next(query, first!.next_cursor!), time + 3000);
+    expect(second?.records.map(r => r.subject)).toEqual(["server:demo/C", "server:demo/D"]);
+    expect(second?.until).toEqual(first?.until);
+    expect(second?.more).toBe(false);
+  });
+
+  it("9: merges equal timestamps from both feedback tables without duplicates", async () => {
+    const db = sqlite();
+    const stamp = "2031-03-10T11:00:00.000Z";
+    for (let i = 0; i < 3; i++) {
+      report(db, `r${i}`, stamp, `server:demo/r${i}`);
+      db.raw.prepare(`INSERT INTO decisions VALUES (?,?,?,'source','installed',NULL)`)
+        .run(`d${i}`, `agent:d${i}.example`, stamp);
+    }
+    const query = "metric=recent&limit=2";
+    const a = await open(db, query);
+    const b = await open(db, next(query, a!.next_cursor!));
+    const c = await open(db, next(query, b!.next_cursor!));
+    const all = [...a!.records, ...b!.records, ...c!.records];
+    expect(all.map(r => r.subject)).toEqual([
+      "agent:d2.example", "agent:d1.example", "agent:d0.example",
+      "server:demo/r2", "server:demo/r1", "server:demo/r0",
+    ]);
+    expect(c?.more).toBe(false);
+    expect(JSON.stringify(all)).not.toMatch(/_seq|_part|_key|ticket_id|experience_source/);
+  });
+
+  it("9: freezes the seven-day call window and excludes backfilled calls", async () => {
+    const db = sqlite();
+    const start = Date.parse("2031-03-11T23:59:59.000Z");
+    for (let i = 0; i < 4; i++)
+      await record(db, "script", "http_check", "ok", null, start - 86400_000 + i, null, `demo/${i}`);
+    const query = "metric=uses&limit=2";
+    const first = await open(db, query, start);
+    await record(db, "script", "http_check", "ok", null, start - 2 * 86400_000, null, "demo/new");
+    db.raw.exec("DELETE FROM usage_events WHERE subject='demo/3'");
+    const second = await open(db, next(query, first!.next_cursor!), start + 3000);
+    expect(second?.until).toEqual(first?.until);
+    expect(second?.records.map(r => r.subject)).toEqual(["demo/1", "demo/0"]);
+    expect(second?.more).toBe(false);
+  });
+
+  it("10: publishes consistent bilingual retention notices on every discovery route", async () => {
+    const { handle } = await import("../src/worker.js");
+    for (const path of ["/", "/health", "/mcp/server-card", "/openapi.json"]) {
+      const response = await handle(new Request("https://w.example" + path));
+      const data = JSON.stringify(await response.json());
+      expect(data).toContain("30 days");
+      expect(data).toContain("30 天");
+      expect(data).toContain("https://synthfide.com/privacy/");
+      expect(data).toContain("no query text");
+      expect(data).toContain("查询原文");
+      expect(data).toContain("public server name");
+      expect(data).toContain("回报票据");
+      expect(data).not.toMatch(/只统计原因|only the reason is counted/i);
+    }
   });
 });
 
@@ -331,6 +928,90 @@ describe("private page", () => {
     expect(await isOwner(e, deps(e), req)).toBe(true);
     expect(await isOwner(e, deps(e), req, (exp + 1) * 1000)).toBe(false);
   });
+  it("protects both record routes, validates parameters, paginates and escapes output", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] }).setSystemTime(new Date("2031-03-11T12:00:00Z"));
+    const e = env(), db = e.OUTCOMES as ReturnType<typeof sqlite>;
+    const { cookie } = await signIn(e, OWNER);
+    const token = "sfro_" + "a".repeat(43);
+    db.raw.prepare("INSERT INTO stats_token (id,hash,owner,created) VALUES (1,?,?,'x')")
+      .run(createHash("sha256").update(token).digest("hex"), OWNER);
+    const bearer = { authorization: `Bearer ${token}` };
+    const page = "/stats/records", api = "/stats/data/records";
+    for (const path of [page, api]) {
+      expect((await get(e, path)).status).toBe(404);
+      expect((await get(e, path, { authorization: `Bearer sfro_${"b".repeat(43)}` })).status).toBe(404);
+      expect((await post(e, path, { cookie, ...bearer })).status).toBe(404);
+    }
+    expect((await get(e, page, bearer)).status).toBe(404);
+    expect((await get(e, api, { cookie })).status).toBe(404);
+    expect((await get(e, api + "?token=" + token)).status).toBe(404);
+
+    for (const q of [
+      "metric=unknown", "metric=uses&metric=all", "metric=uses&limit=201",
+      "metric=uses&page=0", "metric=uses&page=-1", "metric=uses&limit=1.5",
+      "metric=uses&day=2031-02-29", "metric=uses&tool=unknown",
+      "metric=uses&client=agent%3Aprivate", "metric=reports&tool=check_mcp",
+      "metric=channel&week=2031-03-10&via=badge&m=evil",
+      "metric=channel&week=2031-03-11", "metric=uses&source=private",
+      "metric=uses&day=2031-03-10%27%20OR%201%3D1",
+    ]) {
+      expect((await get(e, api + "?" + q, bearer)).status).toBe(404);
+      expect((await get(e, page + "?" + q, { cookie })).status).toBe(404);
+    }
+
+    const ts = Date.parse("2031-03-10T10:00:00Z") / 1000;
+    db.raw.prepare("UPDATE usage_event_start SET ts = ? WHERE k = 1").run(ts);
+    const insert = db.raw.prepare("INSERT INTO usage_events(ts,client,tool,outcome,subject) VALUES (?,'script','http_check','ok',?)");
+    for (let i = 0; i <= 200; i++) insert.run(ts, i === 200 ? "<img src=x onerror=alert(1)>&" : "demo/" + i);
+    const q = "?metric=uses&day=2031-03-10&limit=200";
+    const json = await get(e, api + q, bearer);
+    expect(json.status).toBe(200);
+    expect(json.headers.get("cache-control")).toBe("no-store, private");
+    const text = await json.text(), first = JSON.parse(text);
+    expect(text).not.toContain("<img");
+    expect(first.records).toHaveLength(200);
+    expect(first.more).toBe(true);
+    expect(first.records[0].subject).toContain("<img");
+    expect(first.records[199].subject).toBe("demo/1");
+    expect(first.next_cursor).toEqual(expect.any(String));
+    const second = await (await get(e, api + q + "&cursor=" + encodeURIComponent(first.next_cursor), bearer)).json();
+    expect(second.records).toHaveLength(1);
+    expect(second.records[0].subject).toBe("demo/0");
+    expect(second.more).toBe(false);
+
+    const response = await get(e, page + q, { cookie });
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-security-policy")).toContain("default-src 'none'");
+    const markup = await response.text();
+    expect(markup).toContain("&lt;img src=x onerror=alert(1)&gt;&amp;");
+    expect(markup).not.toContain("<img");
+    expect(markup).toContain("下一页");
+    expect(markup).toContain("2031-03-10 10:00:00");
+
+    const old = await get(e, page + "?metric=uses&day=2031-03-09", { cookie });
+    expect(await old.text()).toContain("这一天之前只存了合计数");
+    const expired = await (await get(e, api + "?metric=uses&day=2031-01-01", bearer)).json();
+    expect(expired.records).toEqual([]);
+    expect(expired.history).toContain("30 天");
+
+    db.raw.exec("DELETE FROM stats_token");
+    expect((await get(e, api + q, bearer)).status).toBe(404);
+  });
+
+  it("links each dashboard metric to its corresponding records", async () => {
+    const db = sqlite(), at = Date.parse("2031-03-10T06:00:00Z");
+    await record(db, "agent:claude", "check_mcp", "ok", null, at);
+    const b = await board(db, Date.parse("2031-03-11T06:00:00Z"), noFetch);
+    const markup = render(b, true);
+    for (const metric of ["uses", "kind", "looked", "found", "reports", "agent_checks", "submits", "nudges", "connects", "recent"])
+      expect(markup).toContain(`/stats/records?metric=${metric}`);
+    expect(markup).toContain("tool=check_mcp");
+    expect(markup).toContain("client=agent%3Aclaude");
+    expect(markup).toContain("day=2031-03-10");
+    expect(markup).toContain("查看记录");
+    expect(render(b, false)).toContain("View records");
+  });
+
   it("the old key link and old key header open nothing", async () => {
     vi.stubGlobal("fetch", noFetch);
     const e = env({ STATS_KEY_SHA256: HASH });
@@ -514,6 +1195,18 @@ describe("private page", () => {
     expect(j.recent_reports.map((r: { subject: string }) => r.subject)).toEqual(["agent:demo.latest", "server:demo/<img>&", "server:demo/ok", "server:demo/bad"]);
     expect(j.recent_reports[1]).toMatchObject({ outcome: "partly", stage: "auth", problem: "timeout", decision: "checking", instead_of: "old/<b>" });
     expect(prepare.mock.calls.length).toBeGreaterThan(0);
+    const detail = await get(e, "/stats/data/records?metric=reports&day=2026-12-19", { authorization: `Bearer ${token}` });
+    const detailText = await detail.text();
+    expect(detail.status).toBe(200);
+    expect(detailText).not.toMatch(/private-|6451234|experience_source|ticket_id|"source"|"asn"|<img>|<script>/);
+    const details = JSON.parse(detailText);
+    expect(details.records).toHaveLength(1);
+    expect(details.records[0]).toEqual(j.recent_reports[1]);
+    const ownerDetail = await (await get(e, "/stats/records?metric=reports&day=2026-12-19", { cookie })).text();
+    expect(ownerDetail).toContain("登录或授权时");
+    expect(ownerDetail).toContain("等了太久也没收到回复");
+    expect(ownerDetail).toContain("demo/&lt;img&gt;&amp;");
+    expect(ownerDetail).not.toMatch(/private-|6451234|<img>|<script>|<b>/);
   });
 
   it("says whether each report is about a server or an agent with the same name", async () => {
@@ -589,7 +1282,7 @@ describe("private page", () => {
     expect(list).toHaveLength(50);
     expect(list?.[0]).toEqual({
       subject: "server:demo/new", created: new Date(now).toISOString(), outcome: "worked",
-      stage: null, problem: null, decision: null, instead_of: null, used_with: null,
+      stage: null, problem: null, decision: null, instead_of: null, used_with: null, external: 0,
     });
     expect(list?.[49].subject).toBe("server:demo/49");
     expect(await recentReports(undefined, now)).toBeUndefined();
@@ -680,7 +1373,9 @@ describe("private page", () => {
     await record(db, "script", "check_mcp", "ok", null, Date.parse("2026-12-11T05:00:00Z")); // 8 days before today: not in the last 7 days
     db.raw.exec("INSERT INTO usage_days VALUES ('2026-12-10', 17, 5, 'x')");
     db.raw.exec("INSERT INTO outcomes (ticket_id, subject, source, outcome, evidence, created) VALUES ('t', 's', 'x', 'worked', 'e', '2026-12-18T05:00:00Z')");
-    const b = await board(db, Date.parse("2026-12-19T06:00:00Z"), async (u) => (u.includes("npmjs") ? { downloads: 42 } : { stargazers_count: 7 }));
+    const b = await board(db, Date.parse("2026-12-19T06:00:00Z"), async (u) => (u.includes("npmjs")
+      ? { downloads: Array.from({ length: 7 }, (_, i) => ({ day: `2026-12-${12 + i}`, downloads: 6 })) }
+      : { stargazers_count: 7 }));
     expect(b.days[0]).toMatchObject({ day: "2026-12-18", uses: 2, found: 1, looked: 2, connects: 1, networks: 1, reports: 1,
       agents: { claude: 2 }, connect_agents: { cursor: 1 }, by_kind: { agent: 2, bot: 1 } });
     expect(b.days[1]).toMatchObject({ day: "2026-12-17", missing: false, uses: 0 }); // counting had begun: a real 0
@@ -713,7 +1408,9 @@ describe("private page", () => {
     db.raw.exec("INSERT INTO usage_days VALUES ('2026-12-10', 100, 20, 'x')");
     const real = db.prepare.bind(db);
     const failing = (bad: RegExp) => ({ ...db, prepare: (sql: string) => (bad.test(sql) ? { bind: () => ({ all: async () => { throw new Error("x"); } }) } as never : real(sql)) });
-    const b = await board(failing(/FROM usage WHERE|FROM usage$/), Date.parse("2026-12-19T06:00:00Z"), async () => ({ downloads: 9 }));
+    const b = await board(failing(/FROM usage WHERE|FROM usage$/), Date.parse("2026-12-19T06:00:00Z"), async () => ({
+      downloads: Array.from({ length: 7 }, (_, i) => ({ day: `2026-12-${12 + i}`, downloads: i === 0 ? 3 : 1 })),
+    }));
     expect([b.usage, b.nets, b.npm_week, b.days[0].reports]).toEqual([false, true, 9, 1]);
     const t = render(b, true);
     expect(t).toContain("使用次数暂时读不到");
@@ -882,9 +1579,9 @@ describe("private page", () => {
     expect(t).not.toContain("至少 90%");
     const en = render(b, false);
     for (const s of ["Uses yesterday", "at least 120", "Cannot tell", "try to clear temporary codes older than 8 calendar days", "497 remain"]) expect(en).toContain(s);
-    expect(t).toContain("回访结果只保存当天使用的组数和随后 7 天内回访的组数");
+    expect(t).toContain("每天统计使用的组数和随后 7 天内回访的组数");
     expect(t).toContain("超过 8 个自然日的临时编号");
-    expect(en).toContain("For the daily return rate, we save only the number of groups");
+    expect(en).toContain("anonymous marks show which calls contributed");
     expect(en).toContain("and the number that came back within 7 days");
     for (const s of [t, en]) {
       const visible = s.replace(/<[^>]*>/g, " ");

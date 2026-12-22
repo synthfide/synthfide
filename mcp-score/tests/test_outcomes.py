@@ -365,6 +365,61 @@ class UsagePrune(unittest.TestCase):
         self.assertEqual(con.execute("SELECT day, networks, back FROM usage_days ORDER BY day").fetchall(), [("2031-03-01", 1, 1), ("2031-03-02", 2, 0), ("2031-03-03", 1, 0)])
         self.assertEqual(O.usage_prune(DB(), now), (0, True))
 
+    def test_call_records_expire_after_thirty_days_to_the_second(self):
+        import sqlite3
+        con = sqlite3.connect(":memory:")
+        root = os.path.join(os.path.dirname(__file__), "..", "..", "mcp-server")
+        with open(os.path.join(root, "worker", "schema.sql"), encoding="utf-8") as f:
+            schema = f.read()
+        con.executescript(schema)
+        con.executescript(schema)
+        self.assertEqual(con.execute("SELECT count(*) FROM usage_event_start").fetchone(), (1,))
+        columns = [row[1] for row in con.execute("PRAGMA table_info(usage_events)")]
+        self.assertEqual(columns, ["ts", "client", "tool", "outcome", "subject", "via", "m"])
+
+        now = datetime(2031, 3, 11, 6, 35, 12, tzinfo=timezone.utc)
+        cut = int(now.timestamp()) - 30 * 86400
+        con.executemany(
+            "INSERT INTO usage_events(ts,client,tool,outcome) VALUES (?,'script','http_check','ok')",
+            [(cut - 1,), (cut,), (cut + 1,)],
+        )
+        con.execute("INSERT INTO usage VALUES ('2031-02-01','script','http_check','ok',3)")
+        con.execute("""INSERT INTO usage_marks(event,daily,back_day,weekly,channel)
+                       SELECT rowid,1,NULL,0,0 FROM usage_events""")
+        con.executemany("INSERT INTO usage_denied(slot,ts,tool) VALUES (?,?,'http_feedback')",
+                        [(1, cut - 1), (2, cut), (3, cut + 1)])
+        marks = [row[1] for row in con.execute("PRAGMA table_info(usage_marks)")]
+        self.assertEqual(marks, ["event", "daily", "back_day", "weekly", "channel"])
+        denied = [row[1] for row in con.execute("PRAGMA table_info(usage_denied)")]
+        self.assertEqual(denied, ["slot", "ts", "tool"])
+        for column in marks + denied:
+            self.assertNotIn(column, {"hash", "kid", "ip", "asn", "ticket_id", "source", "query"})
+
+        class DB:
+            def query(self, sql, *params):
+                return con.execute(sql, params).fetchall()
+
+        self.assertEqual(O.usage_prune(DB(), now), (0, True))
+        self.assertEqual(con.execute("SELECT ts FROM usage_events ORDER BY ts").fetchall(),
+                         [(cut,), (cut + 1,)])
+        self.assertEqual(con.execute("SELECT sum(n) FROM usage").fetchone(), (3,))
+        self.assertEqual(con.execute("SELECT count(*) FROM usage_marks").fetchone(), (2,))
+        self.assertEqual(con.execute("SELECT ts FROM usage_denied ORDER BY ts").fetchall(),
+                         [(cut,), (cut + 1,)])
+        self.assertEqual(con.execute("""SELECT count(*) FROM usage_marks m
+                         LEFT JOIN usage_events e ON e.rowid=m.event WHERE e.rowid IS NULL""").fetchone(), (0,))
+        self.assertEqual(O.usage_prune(DB(), now), (0, True))
+        self.assertEqual(con.execute("SELECT count(*) FROM usage_events").fetchone(), (2,))
+
+        with open(os.path.join(root, "src", "usage.ts"), encoding="utf-8") as f:
+            ts = f.read()
+        statement = re.search(r'export const EVENT_PRUNE = "([^"]+)"', ts)
+        self.assertIsNotNone(statement)
+        self.assertEqual(statement.group(1), O.EVENT_PRUNE)
+        self.assertIn("Math.floor(now / 1000) - DAYS * 86400", ts)
+        self.assertRegex(ts, r"export const DAYS = 30;")
+        self.assertEqual(O.WINDOW, 30)
+
     def test_the_summary_is_the_endpoints_own(self):
         ts = open(os.path.join(os.path.dirname(__file__), "..", "..", "mcp-server", "src", "usage.ts"), encoding="utf-8").read()
         norm = lambda x: " ".join(x.replace("${NEXT7}", O._NEXT7).split())  # noqa: E731

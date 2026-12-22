@@ -1,16 +1,17 @@
 // Remote, no-install entry point (Cloudflare Workers): the same tools as the npm package over Streamable HTTP,
 // plus plain HTTP GET endpoints for agents that cannot add an MCP server. Reads the same static data as the package.
 // 免安装的远程入口（Cloudflare Workers）：与 npm 包相同的工具（Streamable HTTP），外加普通 HTTP GET 接口；读取同一份静态数据。
+import { aiCatalog, CALL_PRIVACY, openapi, serverCard } from "./discovery.js";
+import { claimOutcome, RateLimitedError } from "./tools.js";
 import { did, parseJson } from "./identity.js";
 import { activeLink, expireSites, legacyLinkRequest, observeSite, records, uploadReceipt, statement } from "./records.js";
 import { identityCheck, websiteResult, type Lookup } from "./identitycheck.js";
-import { aiCatalog, openapi, serverCard } from "./discovery.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { NotFound, ScoreClient } from "./data.js";
 import { createServer } from "./server.js";
 import { findInput } from "./find-tool.js";
-import { AGENT_DISCLAIMER, checkResult, findResult, locateTarget, serverSubject, SERVER_VERSION, withTicket } from "./tools.js";
+import { AGENT_DISCLAIMER, checkResult, findResult, locateTarget, publicAgent, publicServer, serverSubject, SERVER_VERSION, withTicket } from "./tools.js";
 import { agentResult, findAgent } from "./agentcheck.js";
 import { configOf, getNudge, purgeNudges, purgeSubmissions, queueDone, queueToScan, submitAgent, switchConfig, type NudgeDeps, type SubmitDeps } from "./spread.js";
 import { validFields } from "./query-fields.js";
@@ -119,6 +120,8 @@ function about(origin: string) {
     reviews: `${origin}/reviews?subject=server:<Registry name>: reviews people left with a GitHub sign-in on the server's page (one per account; not part of the score)`,
     feedback: `POST ${origin}/feedback with JSON {"message": "...", "kind": "broken|missing|confusing|idea|helpful|other"}; status: ${origin}/feedback/status?ref=<ref>`,
     limits: LIMITS,
+    call_records: CALL_PRIVACY,
+    privacy: "https://synthfide.com/privacy/",
     note: "Free, no sign-up. Lookups are read-only; /feedback and the submit_feedback tool accept optional product feedback. The score measures public, verifiable project information; it is not a security audit.",
   };
 }
@@ -168,12 +171,16 @@ export function signalBuffer() {
 export const { count, flush, snapshot: _signals } = signalBuffer();
 
 /** Records an answered call on the private usage page (usage.ts), after the answer is sent. */
-function use(env: Env, ctx: Ctx | undefined, client: Client, from: Origin, chan: Channel = null): (tool: string, outcome: string) => void {
-  return (tool, outcome) => {
+function use(env: Env, ctx: Ctx | undefined, client: Client, from: Origin, chan: Channel = null): (tool: string, outcome: string, subject?: string) => void {
+  return (tool, outcome, subject) => {
     if (!env.OUTCOMES || !ctx) return;
     // a note for another agent is counted without the caller's network: who claimed it is never kept
-    const net = NUDGES.includes(tool) ? Promise.resolve(null) : netOf(env.OUTCOME_SOURCE_SECRET, from.net, client);
-    ctx.waitUntil(net.then((n) => recordUse(env.OUTCOMES as unknown as DB, client, tool, outcome, n, Date.now(), chan)).catch(() => undefined));
+    const net = outcome === "limited" || NUDGES.includes(tool)
+      ? Promise.resolve(null) : netOf(env.OUTCOME_SOURCE_SECRET, from.net, client);
+    const at = Date.now();
+    try {
+      ctx.waitUntil(net.then(n => recordUse(env.OUTCOMES as unknown as DB, client, tool, outcome, n, at, chan, subject)).catch(() => undefined));
+    } catch { /* an unavailable execution context cannot affect the answer */ }
   };
 }
 
@@ -275,6 +282,22 @@ async function readCapped(req: Request, max: number): Promise<string | null> {
   return new TextDecoder().decode(body);
 }
 
+const HTTP_TOOLS = new Map<string, string>([
+  ["/check", "http_check"],
+  ["/agent", "http_agent"],
+  ["/search", "http_search"],
+  ["/delegation", "http_delegation"],
+  ["/agents/submit", "http_submit"],
+  ["/agent/nudge", "http_nudge"],
+  ["/feedback", "http_feedback"],
+  ["/outcome", "http_outcome"],
+  ["/claim/start", "http_claim_start"],
+  ["/claim/verify", "http_claim_verify"],
+]);
+
+const NOT_RECORDED = "not_recorded";
+type HttpObservation = (tool: string, outcome: string, subject?: string) => void;
+
 const lookupNumber = (env: Env): Lookup => (query,lang,known) => identityCheck(scores(env),query,lang,
   async (id,offset,history,card) => records(env.OUTCOMES as unknown as DB,id,offset,Date.now(),history,card),known);
 
@@ -299,6 +322,51 @@ async function identityRequest(req: Request, env: Env, path: string) {
 }
 
 async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> {
+  const url = new URL(request.url);
+  const path = url.pathname.replace(/\/+$/, "") || "/";
+  const tool = HTTP_TOOLS.get(path);
+  let result: string | undefined, subject: string | undefined;
+  const observe: HttpObservation = (name, outcome, resolved) => {
+    if (name === tool) {
+      result = outcome;
+      subject = resolved;
+    }
+  };
+  let response: Response;
+  try {
+    response = await dispatch(request, env, ctx, observe);
+  } catch {
+    response = json({ error: "temporarily unavailable, try again in a minute" }, 503);
+  }
+  if (request.method === "OPTIONS") return response;
+  // Public number lookups, and agent requests that never reached a lookup, stay out of usage records.
+  // A POST to /agent may carry a number, so it is left out until its content is known to be a website or card lookup.
+  if (result === NOT_RECORDED || (path === "/agent" && request.method === "POST" && result === undefined)) return response;
+  if (!tool && !(path === "/mcp" && response.status === 429)) return response;
+
+  // Commit one observation only after the final response is known.
+  try {
+    let outcome: string;
+    if (response.status === 429) outcome = "limited";
+    else if (response.status >= 500) outcome = "error";
+    else if (response.status === 409 || response.status === 403) outcome = "refused";
+    else if (response.status === 404) outcome = "not_found";
+    else if (!response.ok) outcome = "bad_input";
+    else if (path === "/claim/start" || path === "/claim/verify") {
+      const data = await response.clone().json().catch(() => null);
+      outcome = data && typeof data === "object"
+        ? claimOutcome(data as Record<string, unknown>) : "error";
+    } else outcome = result && result !== "pending" ? result : "ok";
+
+    const used = use(env, ctx, classify(request.headers.get("user-agent"), false),
+      originOf(request), channelOf(url));
+    used(tool ?? "mcp_request", outcome,
+      response.ok && outcome !== "error" ? subject : undefined);
+  } catch { /* A failed observation must not replace a valid business response. */ }
+  return response;
+}
+
+async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUse: HttpObservation): Promise<Response> {
   let req = request;
   const from = originOf(request); // before /mcp rebuilds the request
   const url = new URL(req.url), path = url.pathname.replace(/\/+$/, "") || "/";
@@ -349,12 +417,15 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       const store = env.FEEDBACK;
       await createServer(scores(env), {
         identityLookup: lookupNumber(env),
-        signals: (s: Signal) => { count(s); used(s.tool, s.outcome); },
+        signals: (s: Signal, subject?: string) => {
+          if (s.outcome !== "limited") count(s);
+          used(s.tool, s.outcome, subject);
+        },
         ...(claimDeps(env) ? { claim: {
           start: (name: string) => claimStart(claimDeps(env)!, name, url.origin),
           verify: async (name: string, method: "file" | "dns" | "gist", gist?: string) => {
             const ok = !env.CLAIM_LIMITER || await env.CLAIM_LIMITER.limit({ key: req.headers.get("cf-connecting-ip") ?? "unknown" }).then((r) => r.success, () => true);
-            if (!ok) throw new Error("too many requests; try again in a minute");
+            if (!ok) throw new RateLimitedError("too many requests; try again in a minute");
             return verifyClaim(claimDeps(env)!, name, method, "mcp", { gist });
           },
         } } : {}),
@@ -368,7 +439,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
         } } : {}),
         ...(env.OUTCOMES && keysOf(env) ? { outcome: (i: OutcomeInput) => takeOutcome(env, from, i, client) } : {}),
         ...(store ? { feedback: async (i: Input) => {
-          if (!(await reportAllowed(env, req))) throw new Error(TOO_MANY);
+          if (!(await reportAllowed(env, req))) throw new RateLimitedError(TOO_MANY);
           const r = await submit(store, i, "agent", new Date(), () => reserve(env.OUTCOMES, "submit")).catch(() => null);
           if (!r) throw new Error(FEEDBACK_BUSY);
           if (!r.ok) throw new Error(r.error);
@@ -394,8 +465,9 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       if (path === "/agents/submit") {
         const u = typeof b?.agent_card_url === "string" ? b.agent_card_url : typeof b?.agent === "string" ? b.agent : "";
         const r = await submitted(env, from, u);
-        count({ tool: "http_submit", outcome: "error" in r ? "error" : r.status, ms: 0 });
-        use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_submit", "error" in r ? "error" : r.status);
+        if (!("error" in r) || r.error !== "too_many")
+          count({ tool: "http_submit", outcome: "error" in r ? "error" : r.status, ms: 0 });
+        httpUse("http_submit", "error" in r ? "error" : r.status);
         return "error" in r ? json({ error: r.error, message: r.message[l], messages: r.message }, r.error === "too_many" ? 429 : r.error === "unavailable" ? 503 : 400)
           : json({ status: r.status, agent_id: r.agent_id, message: r.message[l], messages: r.message, ...(r.profile ? { profile: r.profile } : {}) });
       }
@@ -405,7 +477,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       if (a.length < 3 || a.length > 500) return json({ error: l === "zh" ? "请填写 agent：对方的名片地址或网站" : "agent is required: the other agent's card address or website" }, 400);
       const r = await getNudge(d, a, l);
       count({ tool: "http_nudge", outcome: r.for_the_other_agent ? "ok" : "not_found", ms: 0 });
-      use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_nudge", r.for_the_other_agent ? "ok" : "not_found");
+      httpUse("http_nudge", r.for_the_other_agent ? "ok" : "not_found");
       return json(r);
     }
     if (path === "/agents/internal") return await agentsInternal(req, env);
@@ -422,11 +494,12 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
     if (path === "/check") {
       const target = trimWs(posted ? (typeof posted.target === "string" ? posted.target : "") : url.searchParams.get("target") ?? url.searchParams.get("q") ?? "");
       if (target.length < 2 || target.length > 4096) return json({ error: "target is required: a Registry name, install command, package, GitHub URL or remote URL (2 to 4096 characters)" }, 400);
-      const t0 = Date.now(), res = checkResult(scores(env), await locateTarget(scores(env), target), lang);
+      const t0 = Date.now(), match = await locateTarget(scores(env), target);
+      const res = checkResult(scores(env), match, lang);
       const out = (await withTicket(res, serverSubject(res.structuredContent), ticketer(env), lang)).structuredContent;
       const st = out.status === "not_found" || out.status === "ambiguous" || out.status === "unscored" ? out.status : "ok";
       count({ tool: "http_check", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: st, ms: Date.now() - t0 });
-      use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_check", st);
+      httpUse("http_check", st, publicServer(match));
       return json(out);
     }
     if (path === "/agent") {
@@ -444,17 +517,20 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       const {agent,lang="en",...q} = fields as IdentityQuery & {lang?:"en"|"zh"};
       q.action ??= q.expected_payee || q.network ? "pay" : "connect";
       if (agent.startsWith("did:")) {
+        httpUse("http_agent", NOT_RECORDED);
         if (!did.safeParse(agent).success) return invalid();
         return json(await lookupNumber(env)({agent,...q},lang));
       }
+      httpUse("http_agent", "pending"); // a website or card lookup: recorded, whatever happens next
       const t0 = Date.now(), found = await findAgent(scores(env), agent);
+      if (found?.p?.identity?.website_statement?.id) httpUse("http_agent", NOT_RECORDED); // a linked public number is looked up next
       if (!found) return json({ error: "give a website, a synthfide: lookup code, or an https Agent Card URL on port 443 without a query" }, 400);
       const linked = await websiteResult(found,{agent,...q},lang,AGENT_DISCLAIMER[lang],lookupNumber(env));
       if (linked) return json(linked);
       const r = agentResult(found, {agent,...q}, lang, AGENT_DISCLAIMER[lang]);
       const out = (await withTicket({ content: [], structuredContent: r.data as Record<string, unknown> }, r.subject, ticketer(env), lang)).structuredContent;
       count({ tool: "http_agent", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: found.p ? "ok" : "not_found", ms: Date.now() - t0 });
-      use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_agent", found.p ? "ok" : "not_found");
+      httpUse("http_agent", found.p ? "ok" : "not_found", publicAgent(found.p));
       return json(out);
     }
     if (path === "/delegation") {
@@ -463,6 +539,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       const agents = [...p.getAll("agent"), ...p.getAll("agent_card_url")];
       if (agents.length > 1 || ["principal", "action"].some((k) => p.getAll(k).length > 1)) return refused("repeated", 400);
       const r = await delegation(env, from, p.get("principal") ?? "", agents[0] ?? "", p.get("action"));
+      httpUse("http_delegation", "error" in r ? "error" : "ok");
       if ("status" in r && typeof r.status === "number") return refused(r.error as ErrorCode, r.status);
       return json(r, "error" in r ? 400 : 200);
     }
@@ -473,7 +550,7 @@ async function answer(request: Request, env: Env, ctx?: Ctx): Promise<Response> 
       const t0 = Date.now();
       const hits = await s.searchWords(q, limit).catch(async (e) => { if (!(e instanceof NotFound)) throw e; return (await s.search(q, limit)).map((h) => ({ name: h.name, score: h.score ?? null })); });
       count({ tool: "http_search", ...(intentOf(url) ? { intent: intentOf(url) } : {}), outcome: hits.length ? "ok" : "not_found", ms: Date.now() - t0 });
-      use(env, ctx, classify(req.headers.get("user-agent"), false), from)("http_search", hits.length ? "ok" : "not_found");
+      httpUse("http_search", hits.length ? "ok" : "not_found");
       return json({ query: q, results: hits.map((h) => ({ name: h.name, score: h.score })), more: `${url.origin}/check?target=<name>` });
     }
     if (path === "/mcp/server-card") return json(serverCard(url.origin));

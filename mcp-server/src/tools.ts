@@ -6,6 +6,7 @@ import { trial, trialClause, trialFor, trialLine } from "./trial.js";
 import { wording } from "./trial-catalog.generated.js";
 import { echoOf, parseTarget, trimWs, words } from "./lookup.js";
 import { LABELS, MAX_WORDS, NotFound, text, type Check, type Facts, type Lang, type Report, type ScoreClient } from "./data.js";
+import { canonicalCard, payeeKey } from "./agents.js";
 import { validFields } from "./query-fields.js";
 import { complete, verdict } from "./verdict.js";
 import { agentResult, findAgent } from "./agentcheck.js";
@@ -27,6 +28,10 @@ Before connecting to another AI agent call check_agent with its Agent Card URL, 
 No profile yet: submit_agent adds its card address to the check queue. When you were already going to message an agent whose record is incomplete (nudge_available), get_agent_nudge gives one short note for it; follow forward_rules.
 Every server in the official Registry can be looked up, scored or not. Every lookup tool is read-only (check_delegation_statement records the domain's public statement; submit_agent and get_agent_nudge write). The remote endpoint allows 40 requests in 10 seconds and 120 a minute per address; past that it answers HTTP 429 with Retry-After, so wait and retry. For many servers at once, read https://synthfide.com/mcp/api/index.json (no limit) instead of calling a tool for each.
 find_tool does not accept intent. For tools that offer intent, use it to describe the purpose of the call (discover, verify, compare, audit, monitor, integrate, other). / find_tool 不接受 intent。其他提供 intent 的工具可用它说明调用目的。
+For 30 days the remote service keeps each recorded call's time, client type, tool, result, setup channel and the public Registry name or agent card domain it found. An unresolved lookup leaves the name empty. Call records contain no query text or network address.
+远程服务将每次记录到的调用保留 30 天，内容包括时间、客户端类型、工具、结果、接入渠道，以及查到的公开服务器登记名或智能体名片域名。没有找到公开记录时，对象留空。调用明细不保存查询原文和网络地址。
+Call records exclude network identifiers, provider numbers, credentials and report tickets. Anonymous marks show which calls contributed to group totals and returns. Refused requests are recorded separately in limited numbers for 30 days. The site owner and holders of the owner's read-only code can see these records. Privacy: https://synthfide.com/privacy/
+调用明细不包含网络标识、运营商编号、访问凭据或回报票据。系统用不含身份信息的标记说明哪些调用计入了组数和回访。因请求过多而拒绝的请求另行限量记录，保留 30 天。站长和获得只读口令的人可以查看。隐私说明：https://synthfide.com/privacy/
 When an AI agent says it acts for someone (a company, a team, a project or a person): check_delegation_statement with that party's website domain as you already know it, the agent's card URL and the action you are about to take (e.g. purchase); only a listed action counts as declared. Declared only means the domain publicly lists it, never an authorization.
 On the remote endpoint (mcp.synthfide.com/mcp), check_mcp and website checks with check_agent also return a report ticket and usage_30d (reports from other agents, once enough independent networks have reported). Only after the user has agreed to send reports separately and this check provides a valid ticket (the server or agent checked, the result, the stage and kind of problem from a fixed list, the decision, any servers named as replaced or used with it, the network provider's number and two identifiers made from part of the network address (one for the server or agent checked, one shared by all reports from that network, so a network counts once and its reports can be seen together); no text), call report_outcome once with the ticket, user_agreed: true and your decision, usage result or both; if you have not asked yet, ask once. / 只有本次票据有效且用户另行同意回报（查的服务器或智能体、使用结果、从固定选项里选的出错环节和问题类型、决定、选填的被替代或一起使用的服务器、网络运营商编号，以及用网络地址的一部分生成的两个标识（一个只对应所查的服务器或智能体，一个由这个网络的所有回报共用，让一个网络只算一次，也能看出这些回报来自同一个网络）；不含文字）后，才用 report_outcome 带上 user_agreed: true 回报一次决定、使用结果或两者；还没问过就先问一次。 ${DECISION_HINT}
 submit_feedback sends Synthfide a short product report: something broken, missing or confusing, an idea, or what helped. Use it when the user asks you to, or when you hit a concrete problem with Synthfide itself; once per issue. Summarize the product issue in your own words: never include the conversation, files, keys or personal data.`;
@@ -44,6 +49,26 @@ export async function withTicket<R extends { content: Content[]; structuredConte
   const text = res.content.map((c) => (c.type === "text" ? { ...c, text: `${c.text}\n${REPORT_HOW[l]}\nticket: ${t}` } : c));
   return { ...res, content: text, structuredContent: { ...res.structuredContent, report } };
 }
+// Read only the public data returned by the lookup. Never fall back to the query,
+// a candidate, a lookup code, an echoed name or a card supplied by the caller.
+export function publicServer(k: Check): string | undefined {
+  if (!["scored", "insufficient_evidence", "unscored"].includes(k.status)) return;
+  if ((k.report as { listed_in?: unknown } | undefined)?.listed_in) return;
+  const name = k.facts?.name;
+  if (typeof name !== "string" || name.length > 330) return;
+  if (!/^[A-Za-z0-9._-]+(?:\/[A-Za-z0-9._-]+)+$/.test(name)) return;
+  if (name.split("/").some(p => p === "." || p === "..")) return;
+  return name;
+}
+
+export function publicAgent(p: { url?: unknown } | null | undefined): string | undefined {
+  if (!p || typeof p.url !== "string") return;
+  try {
+    const card = canonicalCard(p.url);
+    if (card) return new URL(card).hostname;
+  } catch { /* malformed or hidden public card */ }
+}
+
 /** The subject a check result is about, when it names exactly one server. */
 export const serverSubject = (out: Record<string, unknown>) =>
   typeof out.name === "string" && ["scored", "insufficient_evidence", "unscored"].includes(out.status as string) ? `server:${out.name}` : undefined;
@@ -55,7 +80,7 @@ const DISCLAIMER: Record<Lang, string> = {
 const TIER: Record<string, [string, string]> = { diamond: ["Diamond", "钻石"], platinum: ["Platinum", "铂金"], gold: ["Gold", "黄金"], silver: ["Silver", "白银"], bronze: ["Bronze", "青铜"], starter: ["Starter", "起步"] };
 const lang = z.enum(["en", "zh"], { error: "Choose en or zh. / 请将 lang 设为 en 或 zh。" }).default("en").describe("en or zh (Simplified Chinese) / 回答语言：en 或 zh（简体中文）");
 const ro = { readOnlyHint: true, openWorldHint: true };
-const intent = z.enum(INTENTS).optional().describe("Optional: why you are calling (discover a server, verify one before installing, compare, audit installed ones, monitor, integrate into a product, other). Helps Synthfide improve; nothing else is kept. / 可选：调用原因（发现、安装前核实、比较、审查已安装的、监控、集成到产品、其他），用于改进 Synthfide，不保存其他内容。");
+const intent = z.enum(INTENTS).optional().describe("Optional reason for calling. Synthfide counts these choices to improve the service. / 可选的调用原因。Synthfide 会统计各项选择，用于改进服务。");
 type Content = { type: "text"; text: string } | { type: "image"; data: string; mimeType: string };
 
 const reply = (content: Content[], data: Record<string, unknown>) => ({ content, structuredContent: data });
@@ -72,8 +97,39 @@ async function guard(l: Lang, fn: () => Promise<ReturnType<typeof reply> | Retur
 
 type Result = { content: unknown[]; structuredContent?: Record<string, unknown>; isError?: boolean };
 /** How a call ended, for the usage counts: read from the result itself. */
+export class RateLimitedError extends Error {}
+
+const observedOutcomes = new WeakMap<Result, Outcome>();
+
+function marked<R extends Result>(result: R, outcome: Outcome): R {
+  observedOutcomes.set(result, outcome);
+  return result;
+}
+
+export function claimOutcome(data: Record<string, unknown>): Outcome {
+  if ("claim_status" in data) {
+    switch (data.claim_status) {
+      case "verified": return "ok";
+      case "not_verified": return "not_verified";
+      case "busy": return "busy";
+      case "ineligible": return "ineligible";
+      default: return "error";
+    }
+  }
+  switch (data.status) {
+    case "ok": return "ok";
+    case "not_found": return "not_found";
+    case "inactive": return "ineligible";
+    default: return "error";
+  }
+}
+
 export function outcomeOf(r: Result): Outcome {
+  const markedOutcome = observedOutcomes.get(r);
+  if (markedOutcome) return markedOutcome;
+  if (r.structuredContent?.error === "too_many") return "limited";
   if (r.isError) return "error";
+  if (r.structuredContent && "claim_status" in r.structuredContent) return claimOutcome(r.structuredContent);
   const st = r.structuredContent?.status;
   if (r.structuredContent && "for_the_other_agent" in r.structuredContent && r.structuredContent.for_the_other_agent == null) return "not_found"; // no note given
   if (typeof r.structuredContent?.error === "string" && st === undefined) return "error"; // a refused submission
@@ -356,16 +412,35 @@ export async function findResult(client: ScoreClient, input: FindInput, ticket?:
 export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptions = {}): void {
   const hint = !!opts.feedback;
   const g = (l: Lang, fn: () => Promise<ReturnType<typeof reply> | ReturnType<typeof say>>) => guard(l, fn, hint);
+  // Each invocation owns its resolved name, including concurrent calls in the same request.
   // Public number lookups bypass the usage counters.
-  const reg = <S extends z.ZodRawShape>(name: string, def: { inputSchema: S } & Record<string, unknown>, fn: (a: z.infer<z.ZodObject<S>>) => Promise<Result>) =>
-    (server.registerTool as any)(name, { ...def, inputSchema: name === "check_agent" ? z.strictObject({...def.inputSchema,intent}) : { ...def.inputSchema, intent } }, async (a: any) => {
-      const t0 = Date.now(), r = await fn(a);
-      if (opts.signals && !(name === "check_agent" && (a.agent.startsWith("did:") || r.structuredContent?.number))) {
-        const o = outcomeOf(r);
-        try { opts.signals({ tool: name, ...(a.intent ? { intent: a.intent } : {}), outcome: o, ms: Date.now() - t0 }); } catch { /* counting never breaks a call */ }
-      }
-      return r;
-    });
+  type Resolved = (subject: string | undefined) => void;
+  // Passed to resolved() before any public number lookup starts, so no outcome of that lookup is counted.
+  const NO_RECORD = "\u0000no-record";
+  const observed = async <R extends Result>(name: string, fn: (resolved: Resolved) => Promise<R>, why?: string,
+    skip?: (answer: R | undefined) => boolean): Promise<R> => {
+    const t0 = Date.now();
+    let subject: string | undefined;
+    let answer: R | undefined;
+    try {
+      answer = await fn(value => { subject = value; });
+      return answer;
+    } finally {
+      try {
+        if (subject !== NO_RECORD && !skip?.(answer)) {
+          const result = answer ? outcomeOf(answer) : "error";
+          const outcome = name === "check_agent" && answer?.structuredContent?.agent === null ? "not_found" : result;
+          opts.signals?.({ tool: name, ...(why ? { intent: why } : {}), outcome, ms: Date.now() - t0 },
+            outcome === "error" ? undefined : subject);
+        }
+      } catch { /* counting never breaks a call */ }
+    }
+  };
+  const reg = <S extends z.ZodRawShape>(name: string, def: { inputSchema: S } & Record<string, unknown>,
+    fn: (a: z.infer<z.ZodObject<S>>, resolved: Resolved) => Promise<Result>) =>
+    (server.registerTool as any)(name, { ...def, inputSchema: name === "check_agent" ? z.strictObject({ ...def.inputSchema, intent }) : { ...def.inputSchema, intent } },
+      async (a: any) => observed(name, resolved => fn(a, resolved), a.intent,
+        r => name === "check_agent" && (String(a.agent).startsWith("did:") || !!r?.structuredContent?.number)));
   server.registerTool("find_tool", {
     title: "Find a tool for a task / 按需求找工具",
     description: "Describe your task to see up to three options, evidence and what is still unknown. Synthfide does not save your request text. / 说说要做什么，最多返回三个选项、依据和待确认的地方。Synthfide 不保存需求文字。",
@@ -381,8 +456,10 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
     inputSchema: { target: z.string().min(2).max(4096).describe("Registry name, install command, package, GitHub URL or remote URL; leave out env values, tokens and keys"), lang },
     outputSchema: CHECK_OUT,
     annotations: ro,
-  }, async ({ target, lang: l }) => g(l, async () => {
-    const res = checkResult(c, await locateTarget(c, target), l);
+  }, async ({ target, lang: l }, resolved) => g(l, async () => {
+    const match = await locateTarget(c, target);
+    resolved(publicServer(match));
+    const res = checkResult(c, match, l);
     return withTicket(res, serverSubject(res.structuredContent), opts.ticket, l);
   }));
 
@@ -391,8 +468,9 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
     description: "Show an MCP server's Synthfide Transparency Score and tier with a short summary and its score card image where one has been made, plus every check with its public evidence, what the project can improve, and how to claim the page (with its Early Claim number when it holds one). `server` is the Registry name, an install command, package, GitHub URL, remote URL or a search word. Show the image to the person when there is one.",
     inputSchema: { server: z.string().min(2).max(4096).describe("Registry name, install command, package, URL or a search word"), lang },
     annotations: ro,
-  }, async ({ server: q, lang: l }) => g(l, async () => {
+  }, async ({ server: q, lang: l }, resolved) => g(l, async () => {
     const k = await locateTarget(c, q, { oneWord: true }), r = k.report;
+    resolved(publicServer(k));
     if (!r) return checkResult(c, k, l);
     const content: Content[] = [];
     const url = c.cardUrl(r.card?.[l]); // a card from another site is neither fetched nor linked
@@ -426,9 +504,12 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
     description: "Compare 2 to 5 MCP servers side by side on score, tier and each check, e.g. before choosing one to install. Each entry can be a Registry name, install command, package or URL.",
     inputSchema: { names: z.array(z.string().min(2).max(4096)).min(2).max(5).describe("Registry names, install commands, packages or URLs"), lang },
     annotations: ro,
-  }, async ({ names, lang: l }) => g(l, async () => {
-    const servers = await Promise.all(names.map(async (n) => {
-      const k = await locateTarget(c, n, { oneWord: true }), r = k.report;
+  }, async ({ names, lang: l }, resolved) => g(l, async () => {
+    const matches = await Promise.all(names.map(n => locateTarget(c, n, { oneWord: true })));
+    const publicNames = [...new Set(matches.map(publicServer).filter((n): n is string => !!n))];
+    resolved(publicNames.length ? publicNames.join(", ") : undefined);
+    const servers = await Promise.all(matches.map(async (k) => {
+      const r = k.report;
       if (r) return { name: r.name, title: r.title, score: r.score, tier: r.tier ?? null, passed: r.passed, total: r.total, checks: r.status ?? {}, page: c.page(r.name) };
       return { name: k.facts?.name ?? k.query, status: k.status, candidates: k.candidates.length ? k.candidates.map((x) => x.name) : undefined }; // k.query has secrets removed
     }));
@@ -450,7 +531,7 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
       lang,
     },
     annotations: ro,
-  }, async ({ agent, action, expected_payee, network, website, confirmation, offset, statement_offset, lang: l }) => {
+  }, async ({ agent, action, expected_payee, network, website, confirmation, offset, statement_offset, lang: l }, resolved) => {
     action ??= expected_payee || network ? "pay" : "connect";
     if (!validFields({agent,action,expected_payee,network,website,confirmation,offset,statement_offset,lang:l}))
       return say(l === "zh" ? "请核对公开网址、编号和付款信息。" : "Check the public website, number and payment details.",true);
@@ -464,6 +545,7 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
       return say((l === "zh" ? "暂时无法读取智能体档案：" : "Could not read the agent profile right now: ") + (e as Error).message + (hint ? "\n" + FEEDBACK_HINT[l] : ""), true);
     }
     if (!found) return say(l === "zh" ? "请提供域名、synthfide: 查询码，或不带查询参数的 https 卡片地址（端口 443）。" : "Give a domain, a synthfide: lookup code, or an https Agent Card URL on port 443 without a query.", true);
+    resolved(found.p?.identity?.website_statement?.id ? NO_RECORD : publicAgent(found.p));
     try {
       const linked = await websiteResult(found,{agent,action,expected_payee,network,confirmation},l,AGENT_DISCLAIMER[l],opts.identityLookup ?? remoteLookup);
       if (linked) return json(linked);
@@ -489,22 +571,26 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
         lang,
       }).meta(REPORT_RULES),
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-    }, async ({ ticket, user_agreed, outcome, decision, stage, problem, instead_of, used_with, lang: l }) => {
+    }, async ({ ticket, user_agreed, outcome, decision, stage, problem, instead_of, used_with, lang: l }) => observed("report_outcome", async () => {
       try {
         const r = await send({ ticket, user_agreed, outcome, decision, stage, problem, instead_of, used_with });
-        if ("error" in r) return say(r.error, true);
+        if ("error" in r) {
+          const status = "status" in r ? r.status : undefined;
+          return marked(say(r.error, true), status === 429 ? "limited"
+            : status === 400 ? "bad_input" : status === 409 ? "refused" : "error");
+        }
         return reply([{ type: "text", text: r.receipt[l] }], { recorded: true, receipt: r.receipt[l] });
       } catch {
         return say(REPORT_UNAVAILABLE, true);
       }
-    });
+    }));
   }
 
   if (opts.submit) {
     const send = opts.submit;
     reg("submit_agent", {
       title: "Add an AI agent's card to the check queue / 提交智能体名片等待检查",
-      description: "When check_agent finds no profile for an agent, add its Agent Card address to Synthfide's check queue. The address is then checked publicly and may get a public profile. Only card addresses are accepted: https, its /.well-known/agent-card.json or another address ending in .json, no query. Nothing about you is kept beyond a keyed hash of your network for 30 days, to limit how many a network can add.\ncheck_agent 查不到某个智能体的档案时，把它的名片地址加入 Synthfide 的检查队列。之后会公开检查这个地址，并可能生成公开档案。只接受名片地址：https、它的 /.well-known/agent-card.json 或其他以 .json 结尾的地址，不带查询参数。除了用于限制每个网络提交数量、保留 30 天的网络专用哈希外，不保存任何关于你的信息。",
+      description: "When check_agent finds no profile, submit the agent's card address for a public check and possible listing. Use an HTTPS address ending in .json without a query. The queue keeps the submitted address. A separate network identifier limits submissions for 30 days. The call record contains the submission result and leaves the submitted address out.\n查不到智能体档案时，可以提交名片地址，供公开检查和收录。请使用以 .json 结尾、不带查询参数的 HTTPS 地址。待检查名单会保存提交的地址，另用保留 30 天的网络标识限制提交次数。调用明细记录提交结果，不保存提交的地址。",
       inputSchema: {
         agent_card_url: z.string().trim().min(10).max(500).describe("The agent's Agent Card URL, e.g. https://example.com/.well-known/agent-card.json / 智能体的名片地址"),
         lang,
@@ -555,7 +641,8 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
       let a: DelegationAnswer | DelegationRefusal;
       try { a = await look(principal, agent_card_url, action); } catch (e) {
         const code = (e as Error).message as keyof typeof DELEGATION_ERRORS;
-        return say((DELEGATION_ERRORS[code] ?? DELEGATION_ERRORS.unavailable)[l], true);
+        return marked(say((DELEGATION_ERRORS[code] ?? DELEGATION_ERRORS.unavailable)[l], true),
+          code === "too_many" ? "limited" : "error");
       }
       if ("error" in a) return say(a.message[l], true);
       const label = { declared: zh ? "已声明" : "Declared", not_declared: zh ? "未声明" : "Not declared", unknown: zh ? "无法确定" : "Unknown" }[a.status];
@@ -581,14 +668,15 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
         lang,
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true },
-    }, async ({ name, action, method, gist, lang: l }) => {
+    }, async ({ name, action, method, gist, lang: l }) => observed("claim_server", async () => {
       const zh = l === "zh";
       try {
         if (action === "start") {
           const p = await api.start(name);
-          if (p.status !== "ok") return say(p.status === "not_found" ? (zh ? `官方 Registry 里没有 ${name}。` : `${name} is not in the official Registry.`)
+          if (p.status !== "ok") return marked(say(p.status === "not_found" ? (zh ? `官方 Registry 里没有 ${name}。` : `${name} is not in the official Registry.`)
             : p.status === "inactive" ? (zh ? `${name} 在 Registry 中不是 active，不能认领。` : `${name} is not active in the Registry, so it cannot be claimed.`)
-            : (zh ? "暂时读不到 Registry，请稍后再试。" : "The Registry could not be read right now; try again shortly."), p.status !== "not_found");
+            : (zh ? "暂时读不到 Registry，请稍后再试。" : "The Registry could not be read right now; try again shortly."), p.status !== "not_found"),
+            claimOutcome({ status: p.status }));
           const head = p.claimed ? (zh ? `${name} 已认领${p.early_no ? `，早期认领第 ${p.early_no} 号` : ""}。` : `${name} is already claimed${p.early_no ? `, Early Claim place ${p.early_no}` : ""}.`)
             : (zh ? `认领 ${name}（早期认领名额剩 ${p.remaining}/${500}）。任选一种，做完后调用 claim_server action=verify：` : `To claim ${name} (${p.remaining} of 500 Early Claim places left), do one of these, then call claim_server with action=verify:`);
           const lines = p.steps.map((s: any, i: number) => `${i + 1}. [${s.method}] ${zh ? s.zh : s.en}` + (s.command ? `\n   ${s.command}` : s.dns ? `\n   ${s.dns.type} ${s.dns.name} = ${s.dns.value}` : s.login_url ? `\n   ${zh ? "请主人打开" : "for the person to open"}: ${s.login_url}` : ""));
@@ -598,9 +686,10 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
         const r = await api.verify(name, method, gist);
         return reply([{ type: "text", text: `${r.note[l]}${r.claim_status === "verified" ? "" : ""}\n${zh ? "页面：" : "Page: "}${r.page}` }], r);
       } catch (e) {
-        return say((zh ? "认领没有完成：" : "Claim not completed: ") + (e as Error).message, true);
+        return marked(say((zh ? "认领没有完成：" : "Claim not completed: ") + (e as Error).message, true),
+          e instanceof RateLimitedError ? "limited" : "error");
       }
-    });
+    }));
   }
 
   if (opts.feedback) {
@@ -618,14 +707,15 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
         lang,
       },
       annotations: { readOnlyHint: false, destructiveHint: false, idempotentHint: false, openWorldHint: true },
-    }, async ({ message, kind, impact, tool, server: srv, check, lang: l }) => {
+    }, async ({ message, kind, impact, tool, server: srv, check, lang: l }) => observed("submit_feedback", async () => {
       try {
         const r = await send({ message, kind: check && srv ? "wrong_data" : kind, impact, tool, server: srv, check, lang: l });
         return reply([{ type: "text", text: r.receipt[l] }], { ref: r.ref, status: r.status, merged: r.merged, receipt: r.receipt[l] });
       } catch (e) {
-        return say((l === "zh" ? "反馈没有发出：" : "Feedback was not sent: ") + (e as Error).message, true); // never a hint to report a failed report
+        return marked(say((l === "zh" ? "反馈没有发出：" : "Feedback was not sent: ") + (e as Error).message, true),
+          e instanceof RateLimitedError ? "limited" : "error");
       }
-    });
+    }));
   }
 }
 

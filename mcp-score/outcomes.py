@@ -277,11 +277,22 @@ def week_of(d):
     return d - timedelta(days=d.weekday())
 
 
+EVENT_PRUNE = "DELETE FROM usage_events WHERE ts < ?1"
+
+
 def usage_prune(db, now=None):
-    """A second, daily clean-up of the private usage page's network records, one day behind the endpoint's hourly one:
-    first keeps the summary of any day that has none yet, then clears records older than 9 days (also when the summary
-    fails: the page then shows no return rate for that day). Returns (records cleared, summary kept)."""
-    now = now or datetime.now(timezone.utc)
+    """Clear call records after 30 days and back up the hourly network cleanup.
+    The returned count covers overdue network records only."""
+    now = (now or datetime.now(timezone.utc)).astimezone(timezone.utc)
+    event_error = None
+    try:
+        db.query(EVENT_PRUNE, int(now.timestamp()) - WINDOW * 86400)
+    except Exception as exc:
+        event_error = exc
+    try:
+        db.query("DELETE FROM usage_denied WHERE ts < ?1", int(now.timestamp()) - WINDOW * 86400)
+    except Exception as exc:
+        event_error = exc
     today = now.date()
     try:
         db.query(USAGE_ROLLUP, (today - timedelta(days=8)).isoformat(), now.strftime("%Y-%m-%dT%H:%M:%SZ"))
@@ -298,6 +309,8 @@ def usage_prune(db, now=None):
         except Exception:
             pass
     cleared += len(db.query("DELETE FROM chan_nets WHERE day < ?1 RETURNING day", cut) or [])
+    if event_error is not None:
+        raise RuntimeError("Usage event cleanup failed") from event_error
     return cleared, kept
 
 if __name__ == "__main__":

@@ -127,9 +127,27 @@ CREATE TABLE IF NOT EXISTS delegation_budget (day TEXT NOT NULL, kind TEXT NOT N
 
 -- Reviews by people live in their own database (synthfide-reviews, worker/reviews.sql), so a restore of this one never touches them.
 
--- Private usage page (usage.ts, stats.ts). Calls per UTC day, kind of client, tool and outcome; no query text or address.
+-- Private usage page. Daily totals and individual calls have different retention periods.
 CREATE TABLE IF NOT EXISTS usage (day TEXT NOT NULL, client TEXT NOT NULL, tool TEXT NOT NULL, outcome TEXT NOT NULL, n INTEGER NOT NULL,
   PRIMARY KEY (day, client, tool, outcome));
+-- One answered call. UTC seconds. Only names resolved from public records may enter subject.
+-- No request text, network identifiers, credentials or links to individual feedback tickets.
+CREATE TABLE IF NOT EXISTS usage_events (
+  ts INTEGER NOT NULL,
+  client TEXT NOT NULL,
+  tool TEXT NOT NULL,
+  outcome TEXT NOT NULL,
+  subject TEXT,
+  via TEXT CHECK (via IS NULL OR via IN ('direct','badge','share','unknown')),
+  m TEXT CHECK (m IS NULL OR m IN ('package','prompt','unknown'))
+);
+CREATE INDEX IF NOT EXISTS usage_events_time ON usage_events (ts);
+-- Keep the deployment boundary independently of the rolling event retention window.
+CREATE TABLE IF NOT EXISTS usage_event_start (
+  k INTEGER PRIMARY KEY CHECK (k = 1),
+  ts INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO usage_event_start (k, ts) VALUES (1, CAST(strftime('%s','now') AS INTEGER));
 -- keyed hashes of the networks that made a counted call each day (kid: which key made them). The hourly run clears
 -- rows older than 8 days.
 CREATE TABLE IF NOT EXISTS usage_nets (day TEXT NOT NULL, kid TEXT NOT NULL, hash TEXT NOT NULL, PRIMARY KEY (day, kid, hash));
@@ -147,6 +165,41 @@ CREATE TABLE IF NOT EXISTS chan_start (k INTEGER PRIMARY KEY CHECK (k = 1), day 
 CREATE TABLE IF NOT EXISTS chan_paused (day TEXT PRIMARY KEY);
 -- rows the usage page wrote on each UTC day: writes stop at usage.ts ROWS_MAX
 CREATE TABLE IF NOT EXISTS usage_budget (day TEXT PRIMARY KEY, rows INTEGER NOT NULL);
+
+-- One anonymous contribution per recorded call. No group identifier is retained here.
+CREATE TABLE IF NOT EXISTS usage_marks (
+  event INTEGER PRIMARY KEY,
+  daily INTEGER NOT NULL CHECK (daily IN (0,1)),
+  back_day TEXT,
+  weekly INTEGER NOT NULL CHECK (weekly IN (0,1)),
+  channel INTEGER NOT NULL CHECK (channel IN (0,1))
+);
+CREATE TRIGGER IF NOT EXISTS usage_marks_delete AFTER DELETE ON usage_events BEGIN
+  DELETE FROM usage_marks WHERE event = OLD.rowid;
+END;
+CREATE TABLE IF NOT EXISTS usage_mark_start (
+  k INTEGER PRIMARY KEY CHECK (k = 1),
+  ts INTEGER NOT NULL
+);
+INSERT OR IGNORE INTO usage_mark_start VALUES (1, CAST(strftime('%s','now') AS INTEGER));
+
+-- The existing temporary grouping tables are the only source of group membership.
+CREATE INDEX IF NOT EXISTS chan_nets_member ON chan_nets (kid, hash, day);
+
+-- Separate, bounded storage for refused requests. Each UTC day owns 100 slots.
+CREATE TABLE IF NOT EXISTS usage_denied (
+  slot INTEGER PRIMARY KEY,
+  ts INTEGER NOT NULL,
+  tool TEXT NOT NULL
+);
+CREATE INDEX IF NOT EXISTS usage_denied_time ON usage_denied (ts);
+
+-- The implicit rowid is the final ordering key of each of these indexes.
+CREATE INDEX IF NOT EXISTS outcomes_created ON outcomes (created);
+CREATE INDEX IF NOT EXISTS outcomes_replacements
+  ON outcomes (instead_of, subject, experience_source, created)
+  WHERE outcome = 'worked' AND instead_of IS NOT NULL AND experience_source IS NOT NULL;
+CREATE INDEX IF NOT EXISTS claims_verified ON claims (first_verified) WHERE status = 'active';
 
 -- Daily digest categories and shared operation limits. No report text, references or caller data.
 CREATE TABLE IF NOT EXISTS digest_counts (day TEXT NOT NULL, category TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(day, category));

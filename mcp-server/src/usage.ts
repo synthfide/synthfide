@@ -42,9 +42,24 @@ export async function netOf(secret: string | undefined, net: string, client: Cli
   } catch { return null; }
 }
 
-// Rows one call may write, indexes included: the count, the network and the budget line, two rows each, and a
-// check's channel row (two more).
-const COST = 6, CHAN_COST = 2;
+// Reserve the event, daily count, budget, temporary group, anonymous mark and indexes.
+// A channel check also reserves the extra temporary membership index.
+const COST = 9, CHAN_COST = 3;
+export const DENIED_MAX = 100;
+
+export async function recordDenied(db: DB | undefined, tool: string, now = Date.now()): Promise<void> {
+  if (!db) return;
+  const base = Math.floor(now / 86400_000) * DENIED_MAX;
+  try {
+    // A single statement allocates a slot atomically, even under concurrent requests.
+    await db.prepare(`INSERT INTO usage_denied(slot, ts, tool)
+      SELECT next_slot, ?3, ?4 FROM (
+        SELECT coalesce(max(slot) + 1, ?1) AS next_slot
+        FROM usage_denied WHERE slot >= ?1 AND slot < ?2
+      ) WHERE next_slot < ?2`)
+      .bind(base, base + DENIED_MAX, Math.floor(now / 1000), tool.slice(0, 40)).run();
+  } catch { /* Refusal accounting must never affect the response. */ }
+}
 export const MOST = COST + CHAN_COST; // a day with less room than this may have turned a call away
 const room = (cost: number) => `coalesce((SELECT rows FROM usage_budget WHERE day = ?9), 0) + ${cost} <= ${ROWS_MAX}`; // ?9: the day of the write
 
@@ -63,14 +78,58 @@ export const weekOf = (day: string) => addDays(day, -((new Date(day + "T00:00:00
 
 /** Records one answered call, in one batch. Never throws. Once the day's budget is used up nothing more is written
  * that day (the page says so); a network hash is not written while hashes older than KEEP_DAYS + 1 days remain. */
-export async function record(db: DB | undefined, client: Client, tool: string, outcome: string, net: Net, now = Date.now(), chan: Channel = null): Promise<void> {
+export async function record(db: DB | undefined, client: Client, tool: string, outcome: string, net: Net, now = Date.now(), chan: Channel = null, subject?: string): Promise<void> {
   if (!db) return;
   const day = utcDay(now), b = (...v: unknown[]) => [...v, ...Array(8 - v.length).fill(null), day]; // the day is taken at the write
-  const ch = net && client.startsWith("agent:") && CHAN_TOOLS.includes(tool) ? (chan ?? { via: "none", m: "none" }) : null, cost = COST + (ch ? CHAN_COST : 0);
+  if (outcome === "limited") return recordDenied(db, tool, now);
+  const ch = net && client.startsWith("agent:") && CHAN_TOOLS.includes(tool)
+    ? (chan ? {
+        via: (VIAS as readonly string[]).includes(chan.via) ? chan.via : "unknown",
+        m: (WAYS as readonly string[]).includes(chan.m) ? chan.m : "unknown",
+      } : { via: "none", m: "none" }) : null;
+  const cost = COST + (ch ? CHAN_COST : 0);
   try {
     const s = [db.prepare(`INSERT INTO usage (day, client, tool, outcome, n) SELECT ?9, ?1, ?2, ?3, 1 WHERE ${room(cost)}
       ON CONFLICT(day, client, tool, outcome) DO UPDATE SET n = n + 1`).bind(...b(client, tool.slice(0, 40), outcome.slice(0, 40)))];
-    if (net && counted(client) && tool !== "mcp_initialize") {
+    // The event and its daily count share the same budget check and transaction.
+    const via = chan ? ((VIAS as readonly string[]).includes(chan.via) ? chan.via : "unknown") : null;
+    const method = chan ? ((WAYS as readonly string[]).includes(chan.m) ? chan.m : "unknown") : null;
+    const resolved = subject && !["not_found", "ambiguous", "error", "bad_input"].includes(outcome)
+      && (LOOKUPS.includes(tool) || AGENT_CHECKS.includes(tool) || tool === "compare_servers")
+      ? subject : null;
+    s.push(db.prepare(`INSERT INTO usage_events (ts, client, tool, outcome, subject, via, m)
+      SELECT ?1, ?2, ?3, ?4, ?5, ?6, ?7 WHERE ${room(cost)}`)
+      .bind(...b(Math.floor(now / 1000), client, tool.slice(0, 40), outcome.slice(0, 40), resolved, via, method)));
+    if (net && counted(client) && tool !== "mcp_initialize" && !NUDGES.includes(tool)) {
+      // The batch is atomic. The event just inserted is the last row in this transaction.
+      // Evaluate membership before inserting today's temporary group.
+      // A group's first call today is the first return for its most recent earlier day.
+      // Earlier days already received their return credit on that intervening day.
+      const previous = Array.from({ length: 7 }, (_, i) => `date(?9, '-${i + 1} days')`).join(", ");
+      const cut = addDays(day, -KEEP_DAYS - 1);
+      s.push(db.prepare(`INSERT INTO usage_marks(event, daily, back_day, weekly, channel)
+        SELECT (SELECT max(rowid) FROM usage_events),
+          fresh,
+          CASE WHEN fresh THEN (
+            SELECT max(day) FROM usage_nets
+            WHERE day IN (${previous}) AND kid = ?1 AND hash = ?2
+          ) END,
+          CASE WHEN allowed AND NOT EXISTS (
+            SELECT 1 FROM chan_nets WHERE kid = ?1 AND hash = ?2 AND day >= ?4 AND day <= ?9
+          ) THEN 1 ELSE 0 END,
+          CASE WHEN allowed AND NOT EXISTS (
+            SELECT 1 FROM chan_nets WHERE kid = ?1 AND hash = ?2 AND day >= ?4 AND day <= ?9
+              AND via = ?5 AND m = ?6
+          ) THEN 1 ELSE 0 END
+        FROM (
+          SELECT NOT EXISTS (
+            SELECT 1 FROM usage_nets WHERE day = ?9 AND kid = ?1 AND hash = ?2
+          ) AS fresh,
+          (?7 = 1 AND EXISTS (SELECT 1 FROM chan_start)
+            AND NOT EXISTS (SELECT 1 FROM chan_nets WHERE day < ?3)) AS allowed
+        )
+        WHERE ${room(cost)} AND NOT EXISTS (SELECT 1 FROM usage_nets WHERE day < ?3)`)
+        .bind(...b(net.kid, net.hash, cut, weekOf(day), ch?.via ?? null, ch?.m ?? null, ch ? 1 : 0)));
       s.push(db.prepare(`INSERT OR IGNORE INTO usage_nets (day, kid, hash) SELECT ?9, ?1, ?2 WHERE ${room(cost)}
         AND NOT EXISTS (SELECT 1 FROM usage_nets WHERE day < ?3)`).bind(...b(net.kid, net.hash, addDays(day, -KEEP_DAYS - 1))));
     }
@@ -104,7 +163,40 @@ const KEEP = "NOT EXISTS (SELECT 1 FROM chan_weeks WHERE week = ?1) AND EXISTS (
 export const CHAN_ROLLUP = `INSERT INTO chan_weeks (week, via, m, networks)
       SELECT ?1, via, m, count(DISTINCT kid || ' ' || hash) FROM chan_nets WHERE day >= ?1 AND day < ?2 AND ${KEEP} GROUP BY via, m
       UNION ALL SELECT ?1, '*', '*', (SELECT count(DISTINCT kid || ' ' || hash) FROM chan_nets WHERE day >= ?1 AND day < ?2) WHERE ${KEEP}`;
+export const EVENT_PRUNE = "DELETE FROM usage_events WHERE ts < ?1";
+export const eventCutoff = (now: number) => Math.floor(now / 1000) - DAYS * 86400;
+export const feedbackCutoff = (now: number) => new Date(now - DAYS * 86400_000).toISOString();
+
+export const downloadUrl = (today: string) =>
+  `https://api.npmjs.org/downloads/range/${addDays(today, -7)}:${addDays(today, -1)}/synthfide-mcp`;
+
+export async function downloadDays(
+  today: string, get: (url: string) => Promise<unknown> = fetchJson,
+): Promise<{ day: string; downloads: number }[]> {
+  const data = await get(downloadUrl(today)) as { downloads?: unknown };
+  if (!Array.isArray(data?.downloads) || data.downloads.length !== 7) throw new Error("Incomplete download history");
+  const days = new Map<string, number>();
+  for (const item of data.downloads) {
+    if (!item || typeof item.day !== "string" || !Number.isSafeInteger(item.downloads)
+        || item.downloads < 0 || days.has(item.day)) throw new Error("Invalid download history");
+    days.set(item.day, item.downloads);
+  }
+  return Array.from({ length: 7 }, (_, i) => {
+    const day = addDays(today, i - 7), downloads = days.get(day);
+    if (downloads === undefined) throw new Error("Missing download day");
+    return { day, downloads };
+  });
+}
+
 export async function rollup(db: DB, now = Date.now()): Promise<void> {
+  // Event retention is independent of the network and channel summaries.
+  let pruneFailed = false;
+  try {
+    await db.prepare(EVENT_PRUNE).bind(eventCutoff(now)).run();
+  } catch { pruneFailed = true; }
+  try {
+    await db.prepare("DELETE FROM usage_denied WHERE ts < ?1").bind(eventCutoff(now)).run();
+  } catch { pruneFailed = true; }
   const today = utcDay(now), week = addDays(weekOf(today), -7), cut = addDays(today, -KEEP_DAYS);
   // last week, while all its days are still kept; in the same batch as the clean-up, so its hashes never go first
   const chan = week >= cut ? [db.prepare(CHAN_ROLLUP).bind(week, weekOf(today))] : [];
@@ -116,9 +208,10 @@ export async function rollup(db: DB, now = Date.now()): Promise<void> {
     db.prepare("DELETE FROM chan_nets WHERE day < ?1").bind(cut),
     db.prepare("DELETE FROM chan_paused WHERE day < ?1").bind(addDays(today, -7 * WEEKS - 7)),
   ]);
+  if (pruneFailed) throw new Error("usage event cleanup failed");
 }
 
-export type Row = { day: string; missing?: boolean; uses?: number; by_kind?: Record<string, number>; agents?: Record<string, number>; connects?: number;
+export type Row = { day: string; missing?: boolean; uses?: number; by_kind?: Record<string, number>; by_tool?: Record<string, number>; agents?: Record<string, number>; connects?: number;
   connect_agents?: Record<string, number>; found?: number; looked?: number; agent_checks?: number; submits?: number; nudges?: number; networks?: number; returning?: number; full?: boolean; reports?: number };
 /** Each part is read on its own and left out when it cannot be read: usage (the counts), nets (networks per day),
  * reports, claims... stale_hashes: the oldest day whose hashes should have been cleared by now. */
@@ -133,6 +226,8 @@ async function tryAll<T>(read: () => Promise<T>): Promise<T | undefined> {
 export type RecentReport = {
   created: string; subject: string; outcome: string | null; stage: string | null; problem: string | null;
   decision: string | null; instead_of: string | null; used_with: string | null;
+  /** 1 when the report counts toward the outside-feedback goals (a known app on a known network), else 0. */
+  external: number;
 };
 
 /** The owner's page and the read-only token's JSON. Kept out of Board and its shared cache. */
@@ -141,10 +236,10 @@ export async function recentReports(db: DB | undefined, now = Date.now()): Promi
   return tryAll(async () => {
     const start = new Date(now - DAYS * 86400_000).toISOString();
     const { results } = await db.prepare(`
-      SELECT created, subject, outcome, stage, problem, decision, instead_of, used_with
+      SELECT created, subject, outcome, stage, problem, decision, instead_of, used_with, experience_source IS NOT NULL AS external
       FROM outcomes WHERE created BETWEEN ?1 AND ?2
       UNION ALL
-      SELECT created, subject, NULL, NULL, NULL, decision, instead_of, NULL
+      SELECT created, subject, NULL, NULL, NULL, decision, instead_of, NULL, experience_source IS NOT NULL
       FROM decisions WHERE created BETWEEN ?1 AND ?2
       ORDER BY created DESC LIMIT 50`).bind(start, new Date(now).toISOString()).all<RecentReport>();
     return results;
@@ -160,12 +255,15 @@ export type Experience = Totals & { reached: boolean };
 export type Decisions = { installed: number; abandoned: number; switched: number; checking: number; sources: number; abandoned_or_switched: number };
 
 /** A network can report several choices. Count it once per choice and once in each side of the share. */
-export async function decisions(db: DB | undefined, today: string): Promise<Decisions | undefined> {
+export async function decisions(
+  db: DB | undefined, today: string, from = addDays(today, -DAYS),
+  outcomeMax = Number.MAX_SAFE_INTEGER, decisionMax = Number.MAX_SAFE_INTEGER,
+): Promise<Decisions | undefined> {
   if (!db) return;
   const totals = await tryAll(() => db.prepare(`WITH choices AS (
-      SELECT experience_source, decision FROM outcomes WHERE created >= ?1 AND created < ?2 AND decision IS NOT NULL
+      SELECT experience_source, decision FROM outcomes WHERE created >= ?1 AND created < ?2 AND decision IS NOT NULL AND rowid <= ?3
       UNION ALL
-      SELECT experience_source, decision FROM decisions WHERE created >= ?1 AND created < ?2
+      SELECT experience_source, decision FROM decisions WHERE created >= ?1 AND created < ?2 AND rowid <= ?4
     ), networks AS (
       SELECT experience_source, max(decision = 'installed') AS installed, max(decision = 'abandoned') AS abandoned,
         max(decision = 'switched') AS switched, max(decision = 'checking') AS checking
@@ -174,16 +272,19 @@ export async function decisions(db: DB | undefined, today: string): Promise<Deci
     SELECT count(*) AS sources, count(*) FILTER (WHERE abandoned OR switched) AS abandoned_or_switched,
       count(*) FILTER (WHERE installed) AS installed, count(*) FILTER (WHERE abandoned) AS abandoned,
       count(*) FILTER (WHERE switched) AS switched, count(*) FILTER (WHERE checking) AS checking
-    FROM networks`).bind(addDays(today, -DAYS), today).first<Decisions>());
+    FROM networks`).bind(from, today, outcomeMax, decisionMax).first<Decisions>());
   return totals ?? undefined;
 }
 
 /** Only the signed-in owner requests these totals. Count each successful direction once, across finished UTC days. */
-export async function experience(db: DB | undefined, today: string): Promise<Experience | undefined> {
+export async function experience(
+  db: DB | undefined, today: string, from = addDays(today, -DAYS),
+  outcomeMax = Number.MAX_SAFE_INTEGER,
+): Promise<Experience | undefined> {
   if (!db) return;
   const totals = await tryAll(() => db.prepare(`WITH eligible AS (
       SELECT experience_source, subject, outcome, instead_of, used_with FROM outcomes
-      WHERE created >= ?1 AND created < ?2 AND experience_source IS NOT NULL
+      WHERE created >= ?1 AND created < ?2 AND experience_source IS NOT NULL AND rowid <= ?3
     )
     SELECT count(DISTINCT experience_source) AS sources, count(*) AS reports,
       count(coalesce(instead_of, used_with)) AS with_experience,
@@ -191,7 +292,7 @@ export async function experience(db: DB | undefined, today: string): Promise<Exp
         SELECT instead_of, subject FROM eligible WHERE outcome = 'worked' AND instead_of IS NOT NULL
         GROUP BY instead_of, subject HAVING count(DISTINCT experience_source) >= 2
       )) AS reproduced
-    FROM eligible`).bind(addDays(today, -DAYS), today).first<Totals>());
+    FROM eligible`).bind(from, today, outcomeMax).first<Totals>());
   if (totals) return { ...totals, reached: totals.sources >= TARGETS.sources && totals.reports >= TARGETS.reports && totals.reproduced >= TARGETS.reproduced };
 }
 
@@ -211,7 +312,8 @@ export async function board(db: DB | undefined, now = Date.now(), get: (u: strin
       q<{ day: string; networks: number; back: number }>("SELECT day, networks, back FROM usage_days WHERE day >= ?1", start),
       q<{ d: string | null }>("SELECT min(day) AS d FROM usage_nets"),
       q<{ day: string }>("SELECT day FROM usage_budget WHERE day >= ?1 AND rows + ?2 > ?3", start, MOST, ROWS_MAX), // no room for one more call
-      q<{ d: string; n: number }>("SELECT substr(created, 1, 10) AS d, count(*) AS n FROM outcomes WHERE created >= ?1 GROUP BY d", start),
+      q<{ d: string; n: number }>("SELECT substr(created, 1, 10) AS d, count(*) AS n FROM outcomes WHERE created >= ?1 AND created < ?2 GROUP BY d",
+        feedbackCutoff(now), today),
       q<N>("SELECT count(*) AS n FROM claims WHERE status = 'active'"),
       q<N>("SELECT count(*) AS n FROM places WHERE lost_at IS NULL"),
     ]);
@@ -228,6 +330,7 @@ export async function board(db: DB | undefined, now = Date.now(), get: (u: strin
         add(r.by_kind!, kindOf(c.client), c.n);
         if (!user) continue;
         r.uses! += c.n;
+        add(r.by_tool ??= Object.create(null), c.tool, c.n);
         if (agent) add(r.agents!, agent, c.n);
         if (AGENT_CHECKS.includes(c.tool)) r.agent_checks! += c.n;
         if (SUBMITS.includes(c.tool) && c.outcome === "queued") r.submits! += c.n; // new in the queue; repeats are not counted
@@ -248,12 +351,12 @@ export async function board(db: DB | undefined, now = Date.now(), get: (u: strin
     if (a?.[0]) out.claimed = a[0].n;
     if (b?.[0]) out.early_held = b[0].n;
   }
-  const [npm, gh, ack] = await Promise.all([tryAll(() => get("https://api.npmjs.org/downloads/point/last-week/synthfide-mcp")), tryAll(() => get("https://api.github.com/repos/synthfide/synthfide")),
+  const [npm, gh, ack] = await Promise.all([tryAll(() => downloadDays(today, get)), tryAll(() => get("https://api.github.com/repos/synthfide/synthfide")),
     tryAll(() => get("https://synthfide.com/agents/api/acknowledged.json"))]);
   const ids = (ack as { ids?: unknown } | undefined)?.ids;
   if (Array.isArray(ids)) out.acknowledged = ids.length;
-  const dl = (npm as { downloads?: unknown } | undefined)?.downloads, st = (gh as { stargazers_count?: unknown } | undefined)?.stargazers_count;
-  if (typeof dl === "number") out.npm_week = dl;
+  const st = (gh as { stargazers_count?: unknown } | undefined)?.stargazers_count;
+  if (npm) out.npm_week = npm.reduce((sum, r) => sum + r.downloads, 0);
   if (typeof st === "number") out.github_stars = st;
   return out;
 }
@@ -290,7 +393,7 @@ export async function channels(db: DB | undefined, today: string): Promise<Chann
   return { weeks, since, ...(old[0]?.d ? { stale: old[0].d } : {}) };
 }
 
-async function fetchJson(u: string): Promise<unknown> {
+export async function fetchJson(u: string): Promise<unknown> {
   const r = await fetch(u, { headers: { "user-agent": "synthfide-usage-page", accept: "application/json" }, signal: AbortSignal.timeout(3000) });
   if (!r.ok) throw new Error(String(r.status));
   return r.json();
