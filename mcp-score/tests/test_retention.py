@@ -466,12 +466,15 @@ class Transport(unittest.TestCase):
     def test_github_answers_are_retried_only_at_a_limit_or_a_server_error(self):
         # a rebuild stopped because all jobs behind one address share 60 anonymous requests an hour
         ok = lambda: io.BytesIO(b'{"ssh_keys":["ssh-ed25519 key"]}')
-        error = lambda code, reason="", **headers: HTTPError("", code, reason, {k.replace("_", "-"): v for k, v in headers.items()}, None)
-        limit = lambda **headers: error(403, "rate limit exceeded", **headers)
+        error = lambda code, body=b"", **headers: HTTPError(
+            "", code, "Forbidden", {k.replace("_", "-"): v for k, v in headers.items()}, io.BytesIO(body))
+        spent = lambda seconds: error(403, X_RateLimit_Remaining="0", X_RateLimit_Reset=str(1000 + seconds))
+        secondary = lambda: error(403, b'{"message":"You have exceeded a secondary rate limit."}', X_RateLimit_Remaining="40")
 
         def run(*answers):
             with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, GH_TOKEN="run-token"), \
-                    patch.object(R, "urlopen", side_effect=answers) as sent, patch.object(R.time, "sleep") as sleep:
+                    patch.object(R, "urlopen", side_effect=answers) as sent, patch.object(R.time, "sleep") as sleep, \
+                    patch.object(R.time, "time", return_value=1000.0):
                 try:
                     result = R.connect(Path(tmp), "key")[0]
                 except (HTTPError, ValueError) as exc:
@@ -488,12 +491,16 @@ class Transport(unittest.TestCase):
             self.assertNotIn("run-token", request.full_url)
         self.assertEqual(run(nullcontext())[0], "public")
         for code in (401, 403):  # refused is not the same as invisible
-            result, _, waits = run(error(code, "Forbidden"))
+            result, _, waits = run(error(code, b'{"message":"Resource not accessible"}', X_RateLimit_Remaining="40"))
             self.assertEqual((result, waits), (code, []))
-        result, _, waits = run(limit(), error(429, Retry_After="30"), error(502), error(404), ok())
+        # waits as long as GitHub asks, never less
+        result, _, waits = run(spent(90), error(429, Retry_After="30"), secondary(), error(404), ok())
         self.assertTrue(result.startswith("git@github.com:"))
-        self.assertEqual(waits, [5, 30, 60])
-        self.assertEqual(run(*[limit(Retry_After="3600")] * 4)[::2], (403, [60, 60, 60]))
+        self.assertEqual(waits, [91, 30, 60])
+        self.assertEqual(run(error(502), error(503), error(404), ok())[2], [5, 20])
+        for far in (spent(3000), error(403, Retry_After="3600")):  # too far away: stops at once, no early retry
+            self.assertEqual(run(far)[::2], (403, []))
+        self.assertEqual(run(*[secondary() for _ in range(4)])[::2], (403, [60, 60, 60]))
 
     def test_private_destination_and_fingerprint_only(self):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, LEDGER_REPOSITORY="example/records"):

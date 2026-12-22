@@ -19,6 +19,7 @@ import verify_daily as V
 
 HISTORIES = ("history", "agents/history", "outcomes/history", "delegations/history")
 BRANCH = "refs/heads/ledger"
+MAX_WAIT = 600  # seconds; a longer rate limit stops the run, and the next one starts afresh
 
 
 def git(repo, *args, env=None):
@@ -31,10 +32,25 @@ def git(repo, *args, env=None):
                           env=env).stdout.decode().strip()
 
 
+def limit_wait(exc):
+    """Seconds GitHub asks us to wait after a rate limit; None when the answer is not a rate limit."""
+    if exc.code not in (403, 429):
+        return None
+    after, reset = exc.headers.get("Retry-After") or "", exc.headers.get("X-RateLimit-Reset") or ""
+    if after.isdecimal():
+        return int(after)
+    if exc.headers.get("X-RateLimit-Remaining") == "0" and reset.isdecimal():
+        return max(1, int(reset) - int(time.time()) + 1)
+    # a secondary limit may name no time and say so only in the body; GitHub asks for at least a minute then
+    text = f"{exc.reason} {exc.read(4096).decode('utf-8', 'replace')}".lower()
+    return 60 if exc.code == 429 or "rate limit" in text else None
+
+
 def github(path):
     """GET from the GitHub API. The run's own token (GH_TOKEN, valid only for this repository and this run) lifts
-    the limit of 60 requests an hour that all jobs behind one address share. A limit or a server error is tried
-    again, at most three times and a minute apart; every other answer goes to the caller."""
+    the limit of 60 requests an hour that all jobs behind one address share. After a rate limit the request is
+    repeated when GitHub allows it, unless that is more than MAX_WAIT away; a server error is repeated soon. Every
+    other answer goes to the caller."""
     request = Request("https://api.github.com" + path)
     if token := os.environ.get("GH_TOKEN"):
         request.add_unredirected_header("Authorization", "Bearer " + token)  # never follows a redirect elsewhere
@@ -42,12 +58,10 @@ def github(path):
         try:
             return urlopen(request, timeout=20)
         except HTTPError as exc:
-            limited = exc.code == 429 or exc.code == 403 and (
-                exc.headers.get("Retry-After") or exc.headers.get("X-RateLimit-Remaining") == "0" or "rate limit" in str(exc.reason).lower())
-            if pause is None or not (limited or exc.code >= 500):
+            wait = pause if exc.code >= 500 else limit_wait(exc)
+            if pause is None or wait is None or wait > MAX_WAIT:
                 raise
-            asked = exc.headers.get("Retry-After") or ""
-            time.sleep(min(60, max(pause, int(asked) if asked.isdecimal() else 0)))
+            time.sleep(wait)
 
 
 def connect(tmp, key):
