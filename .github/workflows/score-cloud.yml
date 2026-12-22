@@ -52,3 +52,23 @@ jobs:
             exit 0
           fi
           printf '%s' "$DISPATCH_TOKEN" | ./node_modules/.bin/wrangler secret put DISPATCH_TOKEN --config wrangler.toml
+  key:
+    needs: clock
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check the daily key / 核对每日任务密钥
+        env:
+          DISPATCH_TOKEN: ${{ secrets.SCORE_DISPATCH_TOKEN }}
+        run: |
+          if [ -z "$DISPATCH_TOKEN" ]; then
+            exit 0
+          fi
+          status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 \
+            -H "Authorization: Bearer $DISPATCH_TOKEN" -H "Accept: application/vnd.github+json" \
+            -H "User-Agent: synthfide-clock" \
+            https://api.github.com/repos/synthfide/synthfide/actions/workflows/mcp-score.yml)
+          if [ "$status" != 200 ]; then
+            echo "::error::GitHub did not accept the daily key ($status). Choose synthfide as the resource owner, allow Actions read and write, and approve the key in the organization settings if asked. / GitHub 未接受每日任务密钥（$status）。请把资源所有者选为 synthfide、开启 Actions 读写；组织要求批准时请先批准。"
+            exit 1
+          fi
+          echo "GitHub accepted the daily key. / GitHub 已接受每日任务密钥。"
