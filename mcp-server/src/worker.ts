@@ -572,6 +572,7 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
       return json({ query: q, results: hits.map((h) => ({ name: h.name, score: h.score })), more: `${url.origin}/check?target=<name>` });
     }
     if ((env.HOSTED === "1" || binds(req)) && (path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-protected-resource/mcp")) return json(resourceMetadata);
+    if (path === "/favicon.ico") return new Response(null, { status: 302, headers: { location: "https://synthfide.com/favicon.ico", "cache-control": "public, max-age=86400", ...CORS } });
     if (path === "/mcp/server-card") return json(serverCard(url.origin));
     if (path === "/.well-known/ai-catalog.json") return json(aiCatalog(url.origin));
     if (path === "/openapi.json") return json(openapi(url.origin));
