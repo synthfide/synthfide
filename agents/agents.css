@@ -48,6 +48,7 @@ h1.whole em{display:inline-block;text-wrap:balance}
 /* one sentence a line; where it does not fit, it breaks between its parts */
 .lines span span{display:block;text-wrap:balance}.lines i{display:inline-block;font-style:normal}
 /* the verify page starts by sending people without a website to the ID site: a small plate cut like the card there, in this site's colours */
+.prompt.code{max-width:640px;margin:14px 0 18px}.prompt.code .codeblk{margin:0;max-width:none;border-radius:0;overflow-wrap:anywhere}
 .noweb{position:relative;display:flex;align-items:center;gap:18px;box-sizing:border-box;width:fit-content;max-width:100%;min-height:80px;margin:0 0 22px;padding:0 20px 0 136px;border-radius:20px;overflow:hidden;background:linear-gradient(100deg,#ffffffd9,#f3f6ffd9 60%,#ebe9ffd9);color:#0B1B3F;text-decoration:none;box-shadow:0 10px 26px -14px #3b5bdb66}
 .noweb::after{content:"";position:absolute;inset:0;border:30px solid #0000;border-image:var(--plate) 30/30px stretch;pointer-events:none}
 .noweb::before{content:"";position:absolute;z-index:1;right:3px;top:50%;width:2px;height:32px;margin-top:-16px;background:linear-gradient(#6d8bff66 0 8px,#0000 0 12px,#3b82f6 0 20px,#0000 0 24px,#6d8bff66 0)}

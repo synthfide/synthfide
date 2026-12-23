@@ -66,6 +66,7 @@ a:focus-visible{outline:3px solid var(--b1);outline-offset:4px;border-radius:8px
 .prompt .bar b{display:inline-flex;align-items:center;gap:8px;font-weight:500;color:var(--b1)}
 .prompt .bar b:before{content:"";width:7px;height:7px;border-radius:50%;background:linear-gradient(135deg,var(--b1),var(--b2))}
 .copy{font:550 13px Geist,sans-serif;color:#fff;background:var(--ink);border:0;border-radius:99px;padding:8px 14px;cursor:pointer}
+pre+.copy{margin-top:12px}
 .copy:focus-visible{outline:3px solid var(--b1);outline-offset:3px}
 .prompt blockquote{padding:22px 24px 24px;font-size:14.5px;line-height:1.7;color:var(--ink);white-space:pre-wrap;overflow-wrap:anywhere}
 :lang(zh) body,:lang(zh) .lang a,:lang(zh) .copy{font-family:Geist,"PingFang SC","HarmonyOS Sans SC","MiSans","Source Han Sans SC","Noto Sans SC","Noto Sans CJK SC","Microsoft YaHei",sans-serif}

@@ -288,14 +288,19 @@ def cite_block(agent_id):
             "params": {"profile": f"{S.PROFILE_PREFIX}{agent_id}/"}}
 
 
+def code_box(key, label, code):
+    """Something to copy: what it is and the button on top, the text below. / 可复制的内容：上面是说明和按钮，下面是正文。"""
+    return (f'<div class="prompt code"><div class="bar"><b>{label}</b><button class="copy" type="button" data-copy="{key}">{T("Copy", "复制")}</button></div>'
+            f'<pre class="codeblk" id="{key}">{escape(code, quote=False)}</pre></div>')
+
+
 def cite_section(p):
     """For the agent's owner: the block with this profile's link filled in, and a copy button."""
     if p["identity"].get("citation") == "cited":
         return f'<p class="muted">{T("Its card links this profile.", "它的名片已经链接了这个档案。")}</p>'
     return (f'<details class="cite"><summary>{T("Is this your agent? Link this profile from its card", "这是你的智能体？在名片里链接这个档案")}</summary>'
             f'<p class="muted">{T("Put this in the card\'s capabilities.extensions. Agents that read the card then find this profile. A signed card has to be signed again after you add it; if you cannot sign it again, leave it out for now.", "放进名片的 capabilities.extensions，读到名片的智能体就能找到这个档案。已签名的名片加上后需要重新签名再发布；不能重新签名就先不要加。")}</p>'
-            f'<pre class="codeblk" id="citeblock">{escape(json.dumps(cite_block(p["id"]), ensure_ascii=False, indent=2))}</pre>'
-            f'<button class="copy" type="button" data-copy="citeblock">{T("Copy", "复制")}</button></details>')
+            f'{code_box("citeblock", "capabilities.extensions", json.dumps(cite_block(p["id"]), ensure_ascii=False, indent=2))}</details>')
 
 
 def card_link(url):
@@ -442,16 +447,28 @@ def ext_page(root):
     return page("Card extension: profile link · Synthfide", "The Synthfide profile link for A2A agent cards.", body, root, f"{SITE}/agents/ext/profile/v1/")
 
 
+CLAIM_FILE = '''{
+  "agents": ["https://your-domain/.well-known/agent-card.json"]
+}'''
+DELEGATES_FILE = '''{
+  "delegates": [
+    {
+      "agent": "https://agents.vendor.com/.well-known/agent-card.json",
+      "declared_actions": ["quote", "purchase"],
+      "expires_at": "2027-07-01T00:00:00Z"
+    }
+  ]
+}'''
+
+
 def verify_page(root):
     body = f'''
 <section class="mhero">{no_website(root, T)}<div class="tag">{T(*VERIFY[1:])}</div>
 <h1 class="whole">{T("Stop others posing as <em>your company's agent</em>", "防止别人冒充<em>贵公司的智能体</em>")}</h1>
 <p class="sub lines">{T("<span>Put one small file on your website, so anyone can tell which is real.</span><span>Companies and individuals alike: all you need is your own website.</span>", "<span><i>在官网放一个小文件，</i><i>别人就能查到哪个才是真的。</i></span><span><i>公司或个人都行，</i><i>只要有自己的网站。</i></span>")}</p></section>
 <section><h2>{T("The file", "文件内容")}</h2>
-<pre class="codeblk" id="claimfile">// https://your-domain/.well-known/synthfide.json
-{{
-  "agents": ["https://your-domain/.well-known/agent-card.json"]
-}}</pre><button class="copy" type="button" data-copy="claimfile">{T("Copy", "复制")}</button>
+<p class="muted">{T("Serve this JSON at", "把下面的 JSON 放在")} <code>https://your-domain/.well-known/synthfide.json</code></p>
+{code_box("claimfile", "synthfide.json", CLAIM_FILE)}
 <ul class="fine">
 <li>{T("It takes effect with the next daily check.", "放好后，下一次每日检查时生效。")}</li>
 <li>{T("Serve it from the card's own host or its registrable domain (for agent.example.com: agent.example.com or example.com).", "放在卡片所在的主机名或其注册域名下（例如 agent.example.com 的卡片可以放在 agent.example.com 或 example.com）。")}</li>
@@ -469,15 +486,7 @@ def verify_page(root):
 <li>{T("It is only a link: it adds no points and changes no result.", "这只是一个链接：不加分，也不改变任何结论。")}</li></ul></section>
 <section id="list"><h2>{T("Have your own agents? List them on your website", "有自己的智能体？在自己的网站上列出它们")}</h2>
 <p class="muted">{T("Serve this JSON at", "把下面的 JSON 放在")} <code>https://your-domain/.well-known/synthfide.json</code></p>
-<pre class="codeblk" id="delegfile">{{
-  "delegates": [
-    {{
-      "agent": "https://agents.vendor.com/.well-known/agent-card.json",
-      "declared_actions": ["quote", "purchase"],
-      "expires_at": "2027-07-01T00:00:00Z"
-    }}
-  ]
-}}</pre><button class="copy" type="button" data-copy="delegfile">{T("Copy", "复制")}</button>
+{code_box("delegfile", "synthfide.json", DELEGATES_FILE)}
 <ul class="fine">
 <li>{T("Serve it from the exact domain your partners know, over https, with status 200 and no redirect. Parent and child domains are not read.", "放在合作方已知的那个域名下，使用 https，直接返回 200，不要跳转。不会读取上级或下级域名。")}</li>
 <li>{T("agent: the Agent Card URL (https, no query or fragment). declared_actions: up to 20 words of a-z 0-9 _ . : - . expires_at: optional, an RFC 3339 time or a date (the listing ends with that UTC day). Up to 50 agents.", "agent：智能体名片地址（https，不带查询参数和片段）。declared_actions：最多 20 个词，只用 a-z 0-9 _ . : -。expires_at：可选，RFC 3339 时间或日期（日期表示到当天 UTC 结束时失效）。最多 50 个智能体。")}</li>
