@@ -1,6 +1,6 @@
 """Every tool page on the site, in the order people look for them: each footer links all of them,
 so any tool is at most one step from any page (tests/test_site_rules.py checks it)."""
-from datetime import datetime, timedelta
+from datetime import date, timedelta
 import json
 from pathlib import Path
 
@@ -43,12 +43,14 @@ def sign_in(tr, plan=PLAN):
 
 
 def get_id(root, tr, plan=PLAN):
-    """The home page's way to an ID. The line about the Explorer plan goes away by itself on its last day."""
+    """The home page's way to an ID. The line about the Explorer plan goes away by itself after its last day."""
     if not plan["opened"]:
         return ""
-    until = (datetime.fromisoformat(plan["opened"] + "T00:00:00+08:00") + timedelta(days=plan["days"])).isoformat()
+    last = date.fromisoformat(plan["last"])
+    until = f"{last + timedelta(days=1)}T00:00:00-12:00"  # the last day counts until it is over everywhere, as in mcp-server/keys/explorer.ts
+    en, zh = f"{last:%B} {last.day}, {last.year}", f"{last.year} 年 {last.month} 月 {last.day} 日"
     return (f'<div id="getid"><img src="{root}assets/get-id-light.webp" alt="" width="230" height="148" decoding="async" fetchpriority="low"><div><h2>{tr("Get an ID for your agent", "给你的智能体领一个编号")}</h2>'
-            f'<p data-until="{until}">{tr(f"<i>Get it within {plan['days']} days of opening and you are an Explorer.</i> <i>The badge is yours for good.</i>", f"<i>开放后 {plan['days']} 天内领取，</i><i>就是探奇用户，</i><i>徽记永久保留。</i>")}</p></div>'
+            f'<p data-until="{until}">{tr(f"<i>Get it by {en} to become an Explorer.</i> <i>The badge is yours for good.</i>", f"<i>{zh}前领取，</i><i>成为探奇用户，</i><i>徽记永久保留。</i>")}</p></div>'
             f'<a href="{ID_SITE}explorer">{tr("Take a look", "去看看")}</a></div>'
             '<script>(function(){var p=document.querySelector("#getid p");if(Date.now()>=Date.parse(p.dataset.until))p.remove()})()</script>')
 

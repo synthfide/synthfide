@@ -1,5 +1,5 @@
 """Site-wide rules that once broke: pages work without JavaScript, wording stays current, examples stay valid."""
-from datetime import datetime, timedelta, timezone
+from datetime import date, datetime, timedelta, timezone
 import json
 import os
 import re
@@ -29,13 +29,15 @@ class WorksWithoutJavaScript(unittest.TestCase):
     def test_the_way_to_an_id_shows_only_while_the_one_switch_is_on(self):
         import tools_nav as N
         en, zh = (lambda e, z: e), (lambda e, z: z)
-        off, on = {"opened": None, "days": 90}, {"opened": "2027-01-05", "days": 90}
+        off, on = {"opened": None, "last": "2027-03-31"}, {"opened": "2027-01-05", "last": "2027-03-31"}
         for tr in (en, zh):
             self.assertEqual("", N.sign_in(tr, off) + N.get_id("/", tr, off) + N.get_id_line(tr, off))
-            self.assertIn('data-until="2027-04-05T00:00:00+08:00"', N.get_id("/", tr, on))
+            self.assertIn('data-until="2027-04-01T00:00:00-12:00"', N.get_id("/", tr, on))
             for part in (N.sign_in(tr, on), N.get_id("/", tr, on), N.get_id_line(tr, on)):
                 self.assertIn('href="https://id.synthfide.com/', part)
         self.assertIn("给你的智能体领一个编号", N.get_id("/", zh, on))
+        self.assertIn("2027 年 3 月 31 日前领取，", N.get_id("/", zh, on))
+        self.assertIn("by March 31, 2027 ", N.get_id("/", en, on))
         self.assertEqual("", N.no_website("/", zh, off))
         for tr, words in ((zh, ("没有网站？", "去领一个编号")), (en, ("No website?", "Get an ID"))):
             for part in (*words, 'href="https://id.synthfide.com/explorer"'):
@@ -57,7 +59,11 @@ class WorksWithoutJavaScript(unittest.TestCase):
         today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
         self.assertLessEqual(N.PLAN["opened"] or "", today)
         page = read("mcp-server", "owner", "page", "explorer.html")
-        self.assertEqual({str(N.PLAN["days"])}, set(re.findall(r"(\d+) (?:days|天)", page)))
+        # The day in the words is the day the badge really follows. / 页面写的日期就是实际发徽记的最后一天。
+        last = date.fromisoformat(N.PLAN["last"])
+        self.assertEqual([(str(last.year), str(last.month), str(last.day))] * 2, re.findall(r"(\d+) 年 (\d+) 月 (\d+) 日前", page))
+        self.assertEqual([f"{last:%B} {last.day}, {last.year}"] * 2, re.findall(r"[A-Z][a-z]+ \d+, \d{4}", page))
+        self.assertNotRegex(page, r"\d+ (?:days|天)")
         for p in (("index.html",), ("zh", "index.html"), ("404.html",), ("privacy", "index.html")):
             self.assertEqual(bool(N.PLAN["opened"]), 'id="signin"' in read(*p), p)
 
