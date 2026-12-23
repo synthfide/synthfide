@@ -1015,6 +1015,14 @@ class DelegationPage(unittest.TestCase):
         block = unescape(re.search(r'<pre class="codeblk" id="delegfile">(.*?)</pre>', html, re.S).group(1))
         doc = json.loads(block)
         self.assertEqual(sorted(doc["delegates"][0]), ["agent", "declared_actions", "expires_at"])
+        claim = unescape(re.search(r'<pre class="codeblk" id="claimfile">(.*?)</pre>', html, re.S).group(1))
+        self.assertEqual(list(json.loads(claim)), ["agents"])
+
+    def test_a_copy_button_is_never_pressed_against_its_text(self):
+        # The button belongs in the bar on top of the box, not right below the text. / 复制按钮放在框顶部，不贴在正文下面。
+        for html in (B.verify_page("../../"), B.cite_section({"id": "example.com", "identity": {}})):
+            self.assertNotRegex(html, r'</(?:pre|blockquote)>\s*<button')
+            self.assertEqual(html.count('class="copy"'), len(re.findall(r'<div class="bar"><b>(?:(?!</div>).)*?<button class="copy"', html)))
 
 
 class CheckAnAgent(unittest.TestCase):
