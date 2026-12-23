@@ -643,7 +643,7 @@ PACKAGES = (
                           ("cursor/mcp.json", ".cursor/mcp.json", False))),
     ("codex", "Codex", (("agents-md/snippet.md", "AGENTS.md", True),
                         ("codex/config.toml", ".codex/config.toml", False))),
-    ("agents", "AGENTS.md", (("agents-md/snippet.md", "AGENTS.md", True),)),
+    ("agents", T("Other tools", "其他工具"), (("agents-md/snippet.md", "AGENTS.md", True),)),
 )
 ENDPOINT = "https://mcp.synthfide.com/mcp"
 
@@ -691,19 +691,19 @@ def team_prompt(en):
 def integration_templates():
     cards = [f'''<div class="prompt"><div class="bar"><b>{T("Text for your coding agent", "发给编程智能体的话")}</b>
 <button class="copy" type="button" data-copy-lang="team-prompt">{T("Copy", "复制")}</button></div>
-<p>{T("It adds the files for the tool it runs in, keeps your existing settings, and shows you the change before anything is committed.", "它会按自己所在的工具加好文件，保留你原有的设置，提交前先把改动给你看。")}</p>
 <details><summary>{T("View text", "查看全文")}</summary>
 <pre class="rpre" id="team-prompt-en" lang="en">{escape(team_prompt(True))}</pre>
 <pre class="rpre" id="team-prompt-zh-CN" lang="zh-CN">{escape(team_prompt(False))}</pre></details></div>''']
-    cards.append(f'''<p class="muted" id="pkg-rules">{T("Copying the files yourself? If a file already exists, add only the synthfide part and keep the rest. If it already has a different synthfide entry, keep it and compare. Do not commit if any of these files holds keys, tokens or login headers, or has changes you have not committed yet.", "自己复制文件？文件已经存在时，只加入 synthfide 那部分，其他内容保持不变；里面已经有一个不一样的 synthfide 项时，保留原样，自己对比。如果这些文件里有密钥、令牌或登录用的请求头，或者有还没提交的改动，先不要提交。")}</p>''')
+    cards.append(f'''<details class="own"><summary>{T("Add the files yourself", "自己动手放文件")}</summary>
+<p class="muted" id="pkg-rules">{T("If a file already exists, add only the synthfide part and keep the rest. If it already has a different synthfide entry, keep it and compare. Do not commit if any of these files holds keys, tokens or login headers, or has changes you have not committed yet.", "文件已经存在时，只加入 synthfide 那部分，其他内容保持不变；里面已经有一个不一样的 synthfide 项时，保留原样，自己对比。如果这些文件里有密钥、令牌或登录用的请求头，或者有还没提交的改动，先不要提交。")}</p>''')
     for key, label, files in PACKAGES:
         rows = []
         for i, ((path, dest, append), (_, text)) in enumerate(zip(files, _package_files(key))):
             where = T("Append to", "追加到") if append else T("Save as", "保存为")
-            rows.append(f'''<p>{where} <code>{dest}</code> <button class="copy" type="button" data-copy="pkg-{key}-{i}">{T("Copy", "复制")}</button></p>
-<pre class="rpre" id="pkg-{key}-{i}">{escape(text.rstrip())}</pre>''')
+            rows.append(f'''<div class="file"><div class="bar"><span>{where} <code>{dest}</code></span><button class="copy" type="button" data-copy="pkg-{key}-{i}">{T("Copy", "复制")}</button></div>
+<pre id="pkg-{key}-{i}">{escape(text.rstrip())}</pre></div>''')
         cards.append(f'''<details class="prompt"><summary><b>{label}</b> · {T(f"{len(files)} file" + ("s" if len(files) > 1 else ""), f"{len(files)} 个文件")}</summary>{"".join(rows)}</details>''')
-    return "".join(cards)
+    return "".join(cards) + "</details>"
 
 
 def use_page(root):
@@ -714,18 +714,21 @@ def use_page(root):
 {daily.daily_card(T)}
 <div class="prompt"><div class="bar"><b>{T("Find a tool for a task", "按需求找工具")}</b>
 <button class="copy" type="button" data-copy-lang="find-task">{T("Copy", "复制")}</button></div>
-<pre class="rpre" id="find-task-en" lang="en">Use Synthfide find_tool with need="read the text of a web page", connect="remote", no_sign_in=true and read_only=true. Show the evidence and what still needs checking.</pre>
-<pre class="rpre" id="find-task-zh-CN" lang="zh-CN">请用 Synthfide 的 find_tool，填 need="读取网页正文"，connect="remote"，no_sign_in=true，read_only=true，lang="zh"。告诉我依据和还要确认的地方。</pre>
-<p>{T("Synthfide does not save your request text.", "Synthfide 不保存需求文字。")}</p></div>
+<blockquote id="find-task-en" lang="en">Use Synthfide to find me a tool that can read the text of a web page. It should work online with nothing to install, need no sign-in, and only read, never change anything. Tell me why you suggest it and what I should still check.</blockquote>
+<blockquote id="find-task-zh-CN" lang="zh-CN">请用 Synthfide 帮我找一个能读取网页正文的工具。要能直接联网用、不用安装、不用登录，而且只读取、不改动任何东西。告诉我为什么推荐它，还有哪些地方要确认。</blockquote>
+<p class="muted">{T("Replace “read the text of a web page” with what you need. Synthfide does not save your request text.", "把“读取网页正文”换成你想做的事就行。Synthfide 不保存需求文字。")}</p>
+<details><summary>{T("View execution instructions", "查看执行说明")}</summary>
+<blockquote id="find-task-en-steps" lang="en">Call find_tool from Synthfide (https://mcp.synthfide.com/mcp). Put the task I described above in need, for example need="read the text of a web page". For the conditions above, set connect="remote", no_sign_in=true and read_only=true.</blockquote>
+<blockquote id="find-task-zh-CN-steps" lang="zh-CN">调用 Synthfide（https://mcp.synthfide.com/mcp）的 find_tool。need 填我上面说的要做的事，例如 need="读取网页正文"。按上面的条件填 connect="remote"，no_sign_in=true，read_only=true，并加上 lang="zh"。</blockquote></details></div>
 <ol class="steps">
 <li>{T("Tap Copy.", "点“复制”。")}</li>
 <li>{T("Paste it into a chat with your AI assistant and send it.", "粘贴到 AI 助手的对话框，发出去。")}</li>
 <li>{T("Check its reply for evidence. If it cannot look things up, check its internet access or follow the setup below.", "查看回复中的依据。如果查不了，检查 AI 能否上网，或按下方步骤安装。")}</li>
 </ol>
 {INS.card_html(INS.SELF_INSTALL, T, escape, is_self=True, id_="install", title=T("Add Synthfide to your AI", "把 Synthfide 装进你的 AI"))}
-<h2 id="team">{T("Set it up for your whole team", "让整个团队都用上")}</h2>
-<p>{T("Commit the files once. Everyone who opens the project gets the same Synthfide setup and the same instruction to check MCP servers before installing them. Some tools ask each person to approve the project's setup once.", "把文件提交进项目一次。之后打开这个项目的每个人，都有同一份 Synthfide 配置，也有同一条“装 MCP 服务器前先查一下”的规则。有些工具会让每个人确认一次项目里的配置。")}</p>
-{integration_templates()}
+<details class="fold team"><summary><h2>{T("For teams that write code: set it up once for everyone", "写代码的团队：一个人设置，全队都能用")}</h2></summary>
+<p id="team">{T("Tap Copy below and send the text to your coding AI, such as Claude Code or Cursor. It adds the setup to the code folder your team shares, keeps your existing settings, and shows you the change before saving it there for the team. Teammates can use it after they next update the code, with no separate install. Some tools ask each person to approve it once.", "点下面的“复制”，发给你的编程 AI（比如 Claude Code、Cursor）。它会把设置放进你们共用的代码文件夹，保留原有的设置，正式存进去之前先给你看。同事下次更新代码后就能用，不用再各装一遍。有些工具会让每个人点一次同意。")}</p>
+{integration_templates()}</details>
 <p class="muted">{T("Building your own tools? ", "自己做开发？")}<a href="https://github.com/synthfide/synthfide#readme" rel="noopener">{T("API and MCP server details ›", "接口和 MCP 服务器说明 ›")}</a></p>
 </section>'''
     return page("Let your AI check · Synthfide", "Ask your AI to check tools and agents with Synthfide.", body, root, SITE + "/mcp/use/")
