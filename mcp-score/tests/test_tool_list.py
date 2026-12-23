@@ -1211,7 +1211,8 @@ class Unfinished(unittest.TestCase):
                dict(good, servers={k: dict(e, changes=[{"to_at": e["at"]}])}),
                *(dict(good, servers={k: dict(e, changes=[{**ch, **odd}])}) for odd in (
                    {"added": [["n", "a"]], "removed": [["n", "a"]]}, {"added": [["n", "a"]], "described": [["n", "a"]]},
-                   {"removed": [["n", "a"]], "inputs": [["n", "a"]]})),
+                   {"removed": [["n", "a"]], "inputs": [["n", "a"]]}, {"added": [["n", "b"]], "removed": [["n", "a"]]},
+                   {"added": [["n", "b"]], "removed": []}, {"added": [], "described": [["n", "z"]]})),
                dict(good, checked_at="2026-12-18T00:00:00Z", servers={k: dict(e, changes=[{**ch, "to_at": "2026-12-18T00:00:00Z"}])}),  # after the newest list
                dict(good, open={"run": "r", "at": e["at"], "pending": [1], "hosts": []}), dict(good, open=None),
                dict(good, open={"run": "r", "at": e["at"], "pending": []}), dict(good, servers={k: dict(e, hidden=None)}),

@@ -235,6 +235,8 @@ class NoHiddenAddress(unittest.TestCase):
             self.assertFalse(I.pinned(p))
             good = {"registryType": "npm", "identifier": "x", "version": "1.0.0"}
             self.assertIsNone(FX.config({"name": "a/b", "packages": [p]}))
+            for found in (set(), {("npm", "x", "1.0.0")}):
+                self.assertIn("https://example.com/mcp", json.dumps(FX.config({"name": "a/b", "packages": [p], "remotes": [{"type": "streamable-http", "url": "https://example.com/mcp"}]}, found=found)))
             self.assertEqual(FX.config({"name": "a/b", "packages": [p, good]})["mcpServers"]["b"]["args"], ["-y", "x@1.0.0"])
 
     def test_fixed_values_long_ok_newline_and_templates_not(self):

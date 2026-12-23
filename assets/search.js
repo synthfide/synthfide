@@ -113,7 +113,7 @@
   credentials.push(
     new RegExp('(?:^|[^a-z0-9])'+secretName+'["\'\x60]?=(?:"[^"]|\'[^\']|\x60[^\x60]|[^\\s"\'\x60&])','i'),
     // An option and its value with a space between them. The next option, or nothing, is no value.
-    new RegExp('(?:^|[\\s"\'\x60])--?(?:[a-z0-9]+[_-])*'+secretName+'["\'\x60]?\\s+(?:"[^"-]|\'[^\'-]|\x60[^\x60-]|[^\\s"\'\x60-])','i'),
+    new RegExp('(?:^|[\\s"\'\x60])--?(?:[a-z0-9]+[_-])*'+secretName+'["\'\x60]?\\s+(?:"[^"]|\'[^\']|\x60[^\x60]|[^\\s"\'\x60-])','i'),
     // A header or a JSON field.
     new RegExp(secretName+'(?:["\']\\s*:\\s*["\']?|:\\s+["\']?)[^\\s"\'{}]','i')
   );

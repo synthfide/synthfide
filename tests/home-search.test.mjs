@@ -756,7 +756,7 @@ const credentials=[
   "npx demo --password=x","PASSWD=value","TOKEN=x","api_key=demo","apikey=123","npx demo --api-key value --user person:group",
   'npx demo --password "DemoPass123"',"docker run example --token abc123456","npx demo --api-key 'x1'","npx demo --github-token  abc","npx demo -token abc",
   "npx demo --api-key=x","docker run -e AWS_SECRET_ACCESS_KEY=abc org/img",'npx demo --header "X-API-Key: abc"','{"env":{"API_TOKEN":"abc"}}',"npx demo --secret \x60x\x60","--secret=\"value\"",
-  "npx demo --pass value","npx demo --pat value","npx demo --pat=value","npx demo --pass=value",'npx demo "--password" "DemoPass123"',"npx demo '--pat' value",'npx demo "--db-pass"  value',"docker run -esfk_"+letters+" org/img","npx demo -ksfro_"+"a".repeat(43),
+  "npx demo --pass value",'npx demo --password "-DemoPass123"',"npx demo --token '-abc123456789'","npx demo --pat value","npx demo --pat=value","npx demo --pass=value",'npx demo "--password" "DemoPass123"',"npx demo '--pat' value",'npx demo "--db-pass"  value',"docker run -esfk_"+letters+" org/img","npx demo -ksfro_"+"a".repeat(43),
   "https://github.com/Org/Repo?token=abc","https://example.test/Team/card.json?token=x"
 ];
 const sensitiveLinks=[

@@ -138,6 +138,8 @@ def config(server, found=None):
             continue
         if not (isinstance(ver, str) and re.match(r"^[A-Za-z0-9._+-]{1,40}$", ver)):
             continue  # only a pinned version
+        if not isinstance(t, str):
+            continue
         if t in ("npm", "pypi") and not I.pinned(p):
             continue  # not one exact version, or from a source the command below would not use
         if t == "oci" and p.get("registryBaseUrl") is not None and not _image_from(ident, p["registryBaseUrl"]):

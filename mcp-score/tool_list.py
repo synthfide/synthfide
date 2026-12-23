@@ -960,6 +960,9 @@ def _entry_ok(e, written):
         was, now = ({tuple(i) for i in c[k]} for k in ("removed", "added"))
         if was & now or any(tuple(i) in was | now for k in ("described", "inputs", "marks") for i in c[k]):
             return False  # a tool is new, gone, or changed: only one of them
+        kept = {tuple(ident(t)) for t in e["tools"]}
+        if c["to_fp"] == e["fp"] and (was & kept or not (now | {tuple(i) for k in ("described", "inputs", "marks") for i in c[k]}) <= kept):
+            return False  # it led to the list that is kept here, so it has to fit it
     return True
 
 
