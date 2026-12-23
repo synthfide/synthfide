@@ -73,6 +73,7 @@ def files(repo=REPO):
     out["mcp/mcp.css"] = open(os.path.join(repo, "mcp-score", "static", "mcp.css"), "rb").read()
     out["mcp/mcp.js"] = mcp_js()
     out["agents/agents.css"] = open(os.path.join(repo, "agents", "agents.css"), "rb").read()
+    out["favicon.ico"] = out["assets/favicon.ico"]  # where services that show a site's icon look first, without reading a page
     return with_current_icons(out)
 
 

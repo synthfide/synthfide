@@ -294,6 +294,13 @@ class Static(unittest.TestCase):
         old, new = (static.with_current_icons({"zh/index.html": page, "assets/favicon.ico": data}) for data in (b"old", b"new"))
         self.assertNotEqual(icons(old["zh/index.html"]), icons(new["zh/index.html"]))
 
+    def test_the_icon_is_also_at_the_usual_address(self):
+        # /favicon.ico answered 404, so services that look there for the site's icon found none
+        import static
+        files = static.files()
+        self.assertEqual(files["favicon.ico"], files["assets/favicon.ico"])
+        self.assertIn("synthfide.com/favicon.ico", static.patterns(["synthfide.com"]))
+
     def test_pages_and_the_pictures_they_show_are_published_together(self):
         # the home page went live with new medals half an hour before the medals themselves
         import re

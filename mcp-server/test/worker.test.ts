@@ -214,6 +214,10 @@ describe("plain HTTP", () => {
     for (const bad of ["not json", "[]", "null", JSON.stringify({ target: "x" })]) expect((await post(bad)).status).toBe(400);
     expect((await handle(new Request(`${H}/search?q=x`, { method: "POST", body: "{}" }))).status).toBe(405);
   });
+  it("an app that looks for the server's icon gets the site's", async () => {
+    const icon = await handle(new Request(`${H}/favicon.ico`));
+    expect([icon.status, icon.headers.get("location")]).toEqual([302, "https://synthfide.com/favicon.ico"]);
+  });
   it("an agent finds the server with no setup: Server Card, AI Catalog and OpenAPI agree with server.json", async () => {
     const reg = JSON.parse(readFileSync(new URL("../server.json", import.meta.url), "utf8"));
     const card = await (await handle(new Request("https://mcp.synthfide.com/mcp/server-card"))).json();
