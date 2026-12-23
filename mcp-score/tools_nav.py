@@ -47,8 +47,8 @@ def get_id(root, tr, plan=PLAN):
     if not plan["opened"]:
         return ""
     until = (datetime.fromisoformat(plan["opened"] + "T00:00:00+08:00") + timedelta(days=plan["days"])).isoformat()
-    return (f'<div id="getid"><img src="{root}assets/get-id.webp" alt="" width="230" height="148" decoding="async" fetchpriority="low"><div><h2>{tr("Get an ID for your agent", "给你的智能体领一个编号")}</h2>'
-            f'<p data-until="{until}">{tr(f"Get it within {plan['days']} days of opening and you are an Explorer. The badge is yours for good.", f"开放后 {plan['days']} 天内领取，就是探奇用户，徽记永久保留。")}</p></div>'
+    return (f'<div id="getid"><img src="{root}assets/get-id-light.webp" alt="" width="230" height="148" decoding="async" fetchpriority="low"><div><h2>{tr("Get an ID for your agent", "给你的智能体领一个编号")}</h2>'
+            f'<p data-until="{until}">{tr(f"<i>Get it within {plan['days']} days of opening and you are an Explorer.</i> <i>The badge is yours for good.</i>", f"<i>开放后 {plan['days']} 天内领取，</i><i>就是探奇用户，</i><i>徽记永久保留。</i>")}</p></div>'
             f'<a href="{ID_SITE}explorer">{tr("Take a look", "去看看")}</a></div>'
             '<script>(function(){var p=document.querySelector("#getid p");if(Date.now()>=Date.parse(p.dataset.until))p.remove()})()</script>')
 
