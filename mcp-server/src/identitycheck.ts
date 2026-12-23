@@ -3,7 +3,7 @@ import { assess, canonicalCard, checkAction, type AgentProfile } from "./agents.
 import type { Lang } from "./data.js";
 import { validFields } from "./query-fields.js";
 import { association, did, verifies } from "./identity.js";
-import { siteLifetime, type CardTarget, type Records } from "./records.js";
+import { recent, type CardTarget, type Records } from "./records.js";
 
 export interface IdentityQuery extends AgentQuery {
   website?: string; confirmation?: "failed" | "key_only"; offset?: number; statement_offset?:number;
@@ -21,7 +21,7 @@ export function link(p:AgentProfile|null,id:string,records:Records|null) {
   if (!site || !row || row.stopped_at || !d || !p || site.card !== p.url || p.identity?.domain_claim !== "verified" ||
       p.reliability?.reachable !== true || d.id !== id || site.declared !== id || site.fingerprint !== d.fingerprint ||
       !period || period.ended_at || period.signing !== row.signing || period.card !== p.url ||
-      !(Date.parse(site.observed_at) >= Date.now()-siteLifetime)) return false;
+      !recent(site.observed_at)) return false;
   const m = association.safeParse(period.statement.message);
   return m.success && m.data.id === id && m.data.operation === "link" && m.data.card === p.url &&
     m.data.observation === site.observation && m.data.version === site.version &&
@@ -60,7 +60,7 @@ export async function identityCheck(reader: AgentReader, q: IdentityQuery, lang:
   if (payeeMissing) codes.push("PAYEE_UNCONFIRMED");
   return { ...conclusion(evidence,q.confirmation,codes,lang), action,
     looked_up:id, evidence, observed_claim:!conflict && records?.site?.declared===id && records.site.card===profile?.url && declaration?.id===id &&
-      Date.parse(records.site.observed_at)>=Date.now()-siteLifetime && records.site.fingerprint===declaration.fingerprint,
+      recent(records.site.observed_at) && records.site.fingerprint===declaration.fingerprint,
     association:otherNumber ? "other_number" : linked ? "verified" : declaration ? "website_only" : "none",
     profile: linked ? profile?.page ?? null : null, records, disclaimer:notice[lang],
     ...(!records || records.total ? {} : { empty:zh ? "暂无可核实的合作记录" : "No verifiable cooperation records yet." }) };

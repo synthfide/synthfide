@@ -65,6 +65,8 @@ class Plan(unittest.TestCase):
             {"packages": [npm(runtimeArguments=[{"type": "named", "name": "--x"}])]},
             {"packages": [npm(version="latest")]},
             {"packages": [npm(version="^1.0.0")]},
+            {"packages": [npm(version="1")]}, {"packages": [npm(version="1.2")]}, {"packages": [npm(version="1.x")]}, {"packages": [npm(version="1.2.x")]},
+            {"packages": [npm(registryBaseUrl="https://packages.example.org")]},
             {"packages": [npm(version=None)]},
             {"packages": [npm(identifier="demo; rm -rf ~")]},
             {"packages": [npm(identifier="Demo'x")]},

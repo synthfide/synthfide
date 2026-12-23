@@ -272,6 +272,9 @@ CHAN_ROLLUP = f"""INSERT INTO chan_weeks (week, via, m, networks)
       UNION ALL SELECT ?1, '*', '*', (SELECT count(DISTINCT kid || ' ' || hash) FROM chan_nets WHERE day >= ?1 AND day < ?2) WHERE {_KEEP}"""
 
 
+CHAN_DAYS = "SELECT DISTINCT day FROM chan_nets WHERE day < ?1"
+
+
 def week_of(d):
     """The Monday that starts the week of a date."""
     return d - timedelta(days=d.weekday())
@@ -301,13 +304,17 @@ def usage_prune(db, now=None):
         kept = False
     cut = (today - timedelta(days=9)).isoformat()
     cleared = len(db.query("DELETE FROM usage_nets WHERE day < ?1 RETURNING day", cut) or [])
-    # channel records (chan_nets): last week's networks while the endpoint still keeps all its days (8), then the clean-up
-    week, nxt = (week_of(today) - timedelta(days=7)).isoformat(), week_of(today).isoformat()
-    if week >= (today - timedelta(days=8)).isoformat():
-        try:
-            db.query(CHAN_ROLLUP, week, nxt)
-        except Exception:
-            pass
+    # channel records (chan_nets): every finished week that still has records, and last week while all its days would
+    # still be there; then the clean-up. The endpoint clears a week only in the step that keeps it, so its records are whole.
+    monday = week_of(today)
+    try:
+        weeks = {week_of(D.fromisoformat(r["day"])) for r in db.query(CHAN_DAYS, monday.isoformat()) or []}
+        if monday - timedelta(days=7) >= today - timedelta(days=8):
+            weeks.add(monday - timedelta(days=7))
+        for week in sorted(weeks):
+            db.query(CHAN_ROLLUP, week.isoformat(), (week + timedelta(days=7)).isoformat())
+    except Exception:
+        pass  # cleared all the same; the database notes the days (chan_nets_lost), so the page says that their week may be low
     cleared += len(db.query("DELETE FROM chan_nets WHERE day < ?1 RETURNING day", cut) or [])
     if event_error is not None:
         raise RuntimeError("Usage event cleanup failed") from event_error

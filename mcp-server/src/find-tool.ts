@@ -44,8 +44,10 @@ const evidence = z.strictObject({
   usage_30d: z.record(z.string(), z.unknown()).nullable(), unconfirmed: z.boolean(),
 });
 /** One server under one word, as written by find-index.js. */
-type Row = [name: string, score: number | null, domain: string | null, full: number, bare: number, hit: number, own: number];
-type Found = { name: string; score: number | null; domain: string | null; full: number; bare: number; hit: number; own: number };
+type Row = [name: string, score: number | null, domain: string | null | (string | null)[], full: number | number[], bare: number | number[],
+  hit: number | number[], own: number];
+type Found = { name: string; score: number | null; domains: (string | null)[]; full: number[]; bare: number[]; hit: number[]; own: number };
+const each = <T>(x: T | T[]) => Array.isArray(x) ? x : [x];
 const MAX_TERMS = 24;
 type Operation = z.infer<typeof operation>;
 type Server = z.infer<typeof evidence>;
@@ -181,16 +183,20 @@ function allowedKinds({ connect, no_sign_in, read_only }: Pick<FindInput, "conne
   return mask;
 }
 
-/** The few servers that can be in the answer: the best three, the first two address owners of each level for the backup,
+/** The few servers that can be in the answer: the best three, the first two address owners of each level for the backup
+ * (the owner of the way that would be shown: the first one that meets the requirements),
  * and every server ranked by public exercises, whose place depends on the day. */
 function shortlist(rows: Iterable<Found>, allowed: number) {
-  const levels: Found[][] = [[], [], []], picked = new Set<string>();
+  const levels: { name: string; score: number | null; domain: string | null }[][] = [[], [], []], picked = new Set<string>();
   for (const r of rows) {
     if (!(r.own & 1)) continue;
-    const level = r.hit & allowed ? 0 : r.full & allowed ? 1 : r.bare & allowed ? 2 : -1;
-    if (level < 0) continue;
-    if (r.own & 2) picked.add(r.name);
-    levels[level].push(r);
+    for (const [level, kinds] of [r.hit, r.full, r.bare].entries()) {
+      const at = kinds.findIndex(k => k & allowed);
+      if (at < 0) continue;
+      if (r.own & 2) picked.add(r.name);
+      levels[level].push({ name: r.name, score: r.score, domain: r.domains[at] });
+      break;
+    }
   }
   let left = 3;
   for (const [level, list] of levels.entries()) {
@@ -198,7 +204,7 @@ function shortlist(rows: Iterable<Found>, allowed: number) {
     for (const r of list.slice(0, left)) { picked.add(r.name); left--; }
     const owners = new Set<string>();
     for (const r of list) {
-      if (!r.domain || owners.has(r.domain) || (level === 2 && !(r.bare & allowed & 0xf0))) continue;
+      if (!r.domain || owners.has(r.domain)) continue;
       owners.add(r.domain); picked.add(r.name);
       if (owners.size === 2) break;
     }
@@ -218,7 +224,8 @@ async function lookupBuild(client: ScoreClient, input: FindInput, now: Date) {
     if (!Array.isArray(list)) throw new Error("Invalid find_tool list");
     for (const [name, score, domain, full, bare, hit, own] of list) {
       const r = found.get(name);
-      if (r) { r.hit |= hit; r.own |= own; } else found.set(name, { name, score, domain, full, bare, hit, own });
+      if (r) { each(hit).forEach((k, i) => { r.hit[i] |= k; }); r.own |= own; }
+      else found.set(name, { name, score, domains: each(domain), full: each(full), bare: each(bare), hit: [...each(hit)], own });
     }
   }));
   ignored_words.sort();
@@ -262,7 +269,7 @@ async function lookupBuild(client: ScoreClient, input: FindInput, now: Date) {
   const excluded = { connect: 0, no_sign_in: 0, read_only: 0 };
   if (!best.length) for (const { own, full, bare } of found.values()) {
     if (!(own & 1)) continue;
-    const any = { connect: "any", no_sign_in: false, read_only: false } as const, kinds = full | bare;
+    const any = { connect: "any", no_sign_in: false, read_only: false } as const, kinds = [...full, ...bare].reduce((a, b) => a | b, 0);
     for (const key of ["connect", "no_sign_in", "read_only"] as const)
       if (kinds & ~allowedKinds({ ...any, [key]: input[key] })) excluded[key]++;
   }

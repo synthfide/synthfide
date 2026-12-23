@@ -39,12 +39,12 @@ def asked_wait(exc, pause):
     named = [int(after)] if after.isdecimal() else []
     if date := parsedate_tz(after):  # the header may also hold an HTTP date
         named.append(max(1, mktime_tz(date) - int(time.time()) + 1))
+    if exc.headers.get("X-RateLimit-Remaining") == "0" and reset.isdecimal():
+        named.append(max(1, int(reset) - int(time.time()) + 1))
     if exc.code >= 500:
         return max([pause, *named])
     if exc.code not in (403, 429):
         return None
-    if exc.headers.get("X-RateLimit-Remaining") == "0" and reset.isdecimal():
-        named.append(max(1, int(reset) - int(time.time()) + 1))
     if named:
         return max(named)
     # a secondary limit may name no time and say so only in the body; GitHub asks for at least a minute then

@@ -519,7 +519,8 @@ const publicQueries=[
   "npx alias@npm:@modelcontextprotocol/server-brave-search","npm install alias@npm:@modelcontextprotocol/server-sequential-thinking",
   'npx "--package=@org/demo" -- app',"npm install a b","uvx -i other real-package","npx -y  @Org/Tool\t--flag",
   "npx demo -- --monkey=blue","pip3 install --user -U My.Tool==2.0","docker run --env-file=.env -p 80:80 org/app",
-  "npx demo --password= --token='' --api_key=\"\"","npx demo --api-key value --user person:group",
+  "npx demo --password= --token='' --api_key=\"\"","npx demo --token --user person:group","npx demo --token-limit 500","npx demo --max-tokens 500",
+  "npx demo secret garden","docker run org/secret:1.2",
   "npx demo Basic dXNlcjpwYXNz","npx demo Bearer short","npx demo Authorization: abc",
   "npx demo Bearer 12345678901","npx demo Authorization: 12345678901",
   "npx demo sk-"+"a".repeat(15),"npx demo ghp_"+"a".repeat(19),"npx demo npm_"+"a".repeat(19),
@@ -740,7 +741,8 @@ const tokens=[
   ...["ghp_","gho_","ghu_","ghs_","ghr_","github_pat_","sk-","pk-","rk-","sk_live_","pk_test_",
     "glpat-","glptt-","gldt-","hf_","dop_v1_","shpat_","shpss_","npm_","xoxb-","xoxa-","xoxp-","xoxr-","xoxs-","AIza"]
     .map(prefix=>prefix+letters),
-  "AKIA"+letters.slice(0,16),"eyJ"+letters+"."+letters+".abcde","0x"+"f".repeat(64)
+  "AKIA"+letters.slice(0,16),"eyJ"+letters+"."+letters+".abcde","0x"+"f".repeat(64),
+  "sfro_"+"a".repeat(43),"sfk_"+letters,"sfn_"+letters  // Synthfide's own codes
 ];
 const credentials=[
   ...tokens,
@@ -751,7 +753,10 @@ const credentials=[
   ...tokens.map(token=>"https://github.com/org/"+token),
   "user:pass@example.com","https://user:pass@example.com/mcp","npx demo //user:pass@example.com","pip install --index-url https://u:p@example.test pkg",
   "Bearer 123456789012","Authorization: 123456789012","Authorization: "+letters,"Authorization: Basic dXNlcjpwYXNz","Bearer "+letters,"npx demo -H 'authorization: bearer "+letters+"'",
-  "npx demo --password=x","PASSWD=value","TOKEN=x","api_key=demo","apikey=123","--secret=\"value\"",
+  "npx demo --password=x","PASSWD=value","TOKEN=x","api_key=demo","apikey=123","npx demo --api-key value --user person:group",
+  'npx demo --password "DemoPass123"',"docker run example --token abc123456","npx demo --api-key 'x1'","npx demo --github-token  abc","npx demo -token abc",
+  "npx demo --api-key=x","docker run -e AWS_SECRET_ACCESS_KEY=abc org/img",'npx demo --header "X-API-Key: abc"','{"env":{"API_TOKEN":"abc"}}',"npx demo --secret \x60x\x60","--secret=\"value\"",
+  "npx demo --pass value",'npx demo --password "-DemoPass123"',"npx demo --token '-abc123456789'","npx demo --pat value","npx demo --pat=value","npx demo --pass=value",'npx demo "--password" "DemoPass123"',"npx demo '--pat' value",'npx demo "--db-pass"  value',"docker run -esfk_"+letters+" org/img","npx demo -ksfro_"+"a".repeat(43),
   "https://github.com/Org/Repo?token=abc","https://example.test/Team/card.json?token=x"
 ];
 const sensitiveLinks=[

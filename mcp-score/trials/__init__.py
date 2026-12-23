@@ -458,7 +458,9 @@ def _aligned(group, fixed):
         if row.get("attempted") is True:
             if (row.get("status") not in ("passed", "wrong_answer", "use_failed")
                     or type(row.get("ms")) is not int or row["ms"] < 0
-                    or not TL._is_ts(row.get("completed_at")) or row["at"][:10] != row["completed_at"][:10]):
+                    or not TL._is_ts(row.get("completed_at")) or row["at"][:10] != row["completed_at"][:10]
+                    or row["completed_at"] < row["at"]
+                    or row.get("stopped_at") not in (None, {"wrong_answer": "answer", "use_failed": "tools/call"}.get(row["status"]))):
                 continue
         elif (row.get("attempted") is False and row.get("status") in (None, "connection_failed")
               and row.get("stopped_at") in STEPS):
@@ -488,6 +490,8 @@ def _valid_listing(group):
         return False
     for row in group.get("results", []):
         stop = row.get("stopped_at")
+        if at is not None and isinstance(row.get("at"), str) and row["at"] < at:
+            return False  # no question comes before the list it relies on
         if stop == "retry_after":
             # A wait can hold a server before it connects (no list) or after a call there (list kept); no call either way.
             if row.get("attempted") or "completed_at" in row or (at is None and connected):

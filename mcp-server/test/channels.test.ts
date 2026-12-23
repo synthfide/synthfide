@@ -99,14 +99,20 @@ describe("channel counts", () => {
     await rollup(db, D("2031-03-12", "00:07:00"));
     expect(rows(db, "SELECT min(day) AS d FROM chan_nets")).toEqual([{ d: "2031-03-08" }]);
   });
-  it("keeps a week with no checks as zero, and never keeps a week whose first days are gone", async () => {
+  it("keeps a week with no checks as zero, and every week left over after days without a run", async () => {
     const db = sqlite();
     await rollup(db, D("2031-03-10", "00:07:00"));
     expect(rows(db, "SELECT week, via, networks FROM chan_weeks")).toEqual([{ week: "2031-03-03", via: "*", networks: 0 }]);
     const late = sqlite();
-    late.raw.exec("INSERT INTO chan_nets VALUES ('2031-03-08', 'badge', 'prompt', 'k', 'a')");
-    await rollup(late, D("2031-03-12", "00:07:00")); // Wednesday: 03-03 is past the 8 days
-    expect(rows(late, "SELECT * FROM chan_weeks")).toEqual([]);
+    for (const day of ["2031-02-24", "2031-03-03", "2031-03-08"]) late.raw.exec(`INSERT INTO chan_nets VALUES ('${day}', 'badge', 'prompt', 'k', 'a')`);
+    late.down = true;
+    for (const day of ["2031-03-10", "2031-03-11"]) await expect(rollup(late, D(day, "00:07:00"))).rejects.toThrow();
+    late.down = false;
+    await rollup(late, D("2031-03-12", "00:07:00")); // Wednesday: 03-03 is past the 8 days, its records are still there
+    expect(rows(late, "SELECT week, networks FROM chan_weeks WHERE via = '*' ORDER BY week")).toEqual([{ week: "2031-02-24", networks: 1 }, { week: "2031-03-03", networks: 1 }]);
+    expect(rows(late, "SELECT day FROM chan_nets")).toEqual([{ day: "2031-03-08" }]);
+    expect(rows(late, "SELECT day FROM chan_paused")).toEqual([]); // those weeks are whole
+    late.raw.exec("INSERT INTO chan_nets VALUES ('2031-03-11', 'badge', 'prompt', 'k', 'a')"); late.raw.exec("DELETE FROM chan_nets"); expect(rows(late, "SELECT day FROM chan_paused")).toEqual([{ day: "2031-03-11" }]); // cleared before its week was kept, by whatever program: noted
   });
   it("never shows a week before counting began as zero, nor a week it only partly covered", async () => {
     const db = sqlite(false);

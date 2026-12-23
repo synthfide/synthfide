@@ -10,7 +10,7 @@ import { z } from "zod";
 import type { Check, ScoreClient } from "../src/data.js";
 import { checkResult, summary } from "../src/tools.js";
 import { verdict } from "../src/verdict.js";
-import { trial, trialFor, trialLine } from "../src/trial.js";
+import { sampleTest, trial, trialFor, trialLine } from "../src/trial.js";
 import { built } from "../scripts/build-path.mjs";
 
 const origin = "https://mcp.synthfide.com";
@@ -456,3 +456,22 @@ it("rejects unexpected destinations, questions and duplicate evidence", () => {
 });
 
 it.runIf(process.env.SYNTHFIDE_LIVE === "1").each(targets)("published lookups agree for %s", target => check(target, live), 90000);
+
+it("refuses a run whose times or stops contradict each other, and leaves out what has not happened yet", () => {
+  const target = targets[0], data = sample(target, "2026-12-19"), at = "2026-12-19T12:00:00Z";
+  data.latest.list_at = at;
+  const rows = data.latest.results as Record<string, unknown>[];
+  rows.forEach((row, i) => { rows[i] = { id: row.id, reason, at: "2026-12-19T12:00:01Z", completed_at: "2026-12-19T12:00:02Z", attempted: true, ms: 5, status: "passed" }; });
+  data.last_7d = [data.latest];
+  const good = trial.parse(data)!, latest = good.latest;
+  const counted = (now: string) => sampleTest(good, latest.endpoint, latest.tool, new Date(now), false);
+  expect(counted("2026-12-19T12:00:02Z")?.passed).toBe(rows.length);
+  expect(counted("2026-12-19T12:00:01Z")).toBeNull();
+  expect(counted("2026-12-19T08:00:00Z")).toBeNull();
+  for (const wrong of [{ completed_at: "2026-12-19T12:00:00Z" }, { at: "2026-12-19T11:00:00Z" }, { stopped_at: "connect" },
+    { stopped_at: "answer" }, { status: "wrong_answer", stopped_at: "tools/call" }, { status: "use_failed", stopped_at: "answer" }]) {
+    const bad = structuredClone(data);
+    Object.assign(bad.latest.results[0], wrong);
+    expect(trial.safeParse(bad).success, JSON.stringify(wrong)).toBe(false);
+  }
+});

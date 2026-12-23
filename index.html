@@ -145,6 +145,7 @@
     /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}/,
     /\b(?:glpat|glptt|gldt)-[A-Za-z0-9_-]{20,}/,
     /\b(?:npm|hf|dop_v1|shpat|shpss)_[A-Za-z0-9]{20,}/,
+    /sf(?:ro|k|r|s|a|n)_[A-Za-z0-9_-]{20,}/, // our own; also right behind a short option
     /\bgh[pousr]_[A-Za-z0-9]{20,}/,
     /\bgithub_pat_[A-Za-z0-9_]{20,}/,
     /\bxox[abprs]-[A-Za-z0-9-]{10,}/,
@@ -154,9 +155,17 @@
     /\b0x[0-9a-fA-F]{64}\b/,
     /\/\/[^\s/:@?#]+:[^\s/@?#]+@[^\s/]+/,
     /(?:^|[\s=])[^\s/:@?#]+:[^\s/@?#]+@[\w.-]+\.[a-z]{2,}\b/i,
-    /\b(?:authorization:\s*(?:basic\s+)?|bearer\s+)["']?[^\s"']{12,}/i,
-    /(?:^|[^a-z0-9])(?:password|passwd|token|api_key|apikey|secret)=(?:"[^"]|'[^']|[^\s"'&])/i
+    /\b(?:authorization:\s*(?:basic\s+)?|bearer\s+)["']?[^\s"']{12,}/i
   ];
+  // The names of private values, the same in every way of writing them: name=value, "--name" value, name: value.
+  var secretName='(?:password|passwd|passphrase|pass|pwd|pat|token|secret|(?:api|access|private|secret)[_-]?key)';
+  credentials.push(
+    new RegExp('(?:^|[^a-z0-9])'+secretName+'["\'\x60]?=(?:"[^"]|\'[^\']|\x60[^\x60]|[^\\s"\'\x60&])','i'),
+    // An option and its value with a space between them. The next option, or nothing, is no value.
+    new RegExp('(?:^|[\\s"\'\x60])--?(?:[a-z0-9]+[_-])*'+secretName+'["\'\x60]?\\s+(?:"[^"]|\'[^\']|\x60[^\x60]|[^\\s"\'\x60-])','i'),
+    // A header or a JSON field.
+    new RegExp(secretName+'(?:["\']\\s*:\\s*["\']?|:\\s+["\']?)[^\\s"\'{}]','i')
+  );
   function sensitive(v){
     return credentials.some(function(pattern){return pattern.test(v)})
   }

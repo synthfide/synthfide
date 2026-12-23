@@ -221,22 +221,33 @@ class NoHiddenAddress(unittest.TestCase):
         c = FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "@m/workiq", "version": "1.0.0",
                                                      "packageArguments": [{"type": "positional", "value": "mcp"}, {"type": "named", "name": "--opt"}]}]})
         self.assertEqual(c["mcpServers"]["b"]["args"], ["-y", "@m/workiq@1.0.0", "mcp"])
-        c = FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "x", "version": "1",
+        c = FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "x", "version": "1.0.0",
                                                      "packageArguments": [{"type": "positional", "value": "a b"},
                                                                           {"type": "named", "name": "--token", "isSecret": True}]}]})
-        self.assertEqual(c["mcpServers"]["b"]["args"], ["-y", "x@1", "a b"])  # one element; the optional secret is left out
-        self.assertIsNone(FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "x", "version": "1",
+        self.assertEqual(c["mcpServers"]["b"]["args"], ["-y", "x@1.0.0", "a b"])  # one element; the optional secret is left out
+        self.assertIsNone(FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "x", "version": "1.0.0",
                                                                    "packageArguments": [{"type": "named", "name": "--token", "isSecret": True, "isRequired": True}]}]}))
+
+    def test_a_package_type_that_is_no_text_is_passed_over(self):
+        import install as I
+        for odd in (["npm"], {"npm": 1}, 1, None, True):
+            p = {"registryType": odd, "identifier": "x", "version": "1.0.0"}
+            self.assertFalse(I.pinned(p))
+            good = {"registryType": "npm", "identifier": "x", "version": "1.0.0"}
+            self.assertIsNone(FX.config({"name": "a/b", "packages": [p]}))
+            for found in (set(), {("npm", "x", "1.0.0")}):
+                self.assertIn("https://example.com/mcp", json.dumps(FX.config({"name": "a/b", "packages": [p], "remotes": [{"type": "streamable-http", "url": "https://example.com/mcp"}]}, found=found)))
+            self.assertEqual(FX.config({"name": "a/b", "packages": [p, good]})["mcpServers"]["b"]["args"], ["-y", "x@1.0.0"])
 
     def test_fixed_values_long_ok_newline_and_templates_not(self):
         def args(v, **kw):
-            c = FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "x", "version": "1",
+            c = FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "x", "version": "1.0.0",
                                                          "packageArguments": [dict({"type": "positional", "value": v}, **kw)]}]})
             return c and c["mcpServers"]["b"]["args"]
-        self.assertEqual(args("a" * 300), ["-y", "x@1", "a" * 300])
+        self.assertEqual(args("a" * 300), ["-y", "x@1.0.0", "a" * 300])
         self.assertIsNone(args("a\n"))
         self.assertIsNone(args("abc\u0085"))
-        c = FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "x", "version": "1",
+        c = FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "x", "version": "1.0.0",
                                                      "packageArguments": [{"type": "named", "name": "--port", "isRequired": True,
                                                                            "variables": {"port": {"value": "8080"}}}]}]})
         self.assertIsNone(c)
@@ -251,6 +262,32 @@ class NoHiddenAddress(unittest.TestCase):
         c = FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "demo", "version": "1.0.0",
                                                      "runtimeArguments": [{"type": "named", "name": "--quiet"}]}]})
         self.assertEqual(c["mcpServers"]["b"]["args"], ["-y", "demo@1.0.0"])
+
+    def test_only_one_exact_version_from_the_source_the_command_uses(self):
+        def ok(t, ident, version="1.2.3", **kw):
+            return FX.config({"name": "a/b", "packages": [dict({"registryType": t, "identifier": ident, "version": version}, **kw)]}) is not None
+        for v in ("1", "1.2", "1.x", "1.2.x", "latest", "next", "01.2.3", "1.2.3-"):
+            self.assertFalse(ok("npm", "demo", v), v)
+        for v in ("1.2.3", "1.2.3-beta.1", "1.2.3+build.5"):
+            self.assertTrue(ok("npm", "demo", v), v)
+        self.assertFalse(ok("pypi", "demo", "latest"))
+        for t, own, other in (("npm", "https://registry.npmjs.org/", "https://packages.example.org"), ("pypi", "https://pypi.org/simple", "https://test.pypi.org")):
+            self.assertTrue(ok(t, "demo", registryBaseUrl=own))
+            self.assertFalse(ok(t, "demo", registryBaseUrl=other))
+        self.assertTrue(ok("oci", "ghcr.io/a/b:1", registryBaseUrl="https://ghcr.io"))
+        self.assertTrue(ok("oci", "a/b:1", registryBaseUrl="https://docker.io"))
+        self.assertFalse(ok("oci", "a/b:1", registryBaseUrl="https://ghcr.io"))
+
+    def test_no_other_server_is_named_synthfide(self):
+        pk = [{"registryType": "npm", "identifier": "demo", "version": "1.0.0"}]
+        self.assertEqual(list(FX.config({"name": "com.example/synthfide", "packages": pk})["mcpServers"]), ["other-synthfide"])
+        self.assertEqual(list(FX.config({"name": FX.I.SELF_REGISTRY_NAME, "packages": pk})["mcpServers"]), ["synthfide"])
+
+    def test_a_secret_covers_everything_under_it(self):
+        self.assertTrue(FX._secret_values({"isSecret": True, "variables": {"credential": {"default": "demo"}}}))
+        self.assertTrue(FX._secret_values([{"isSecret": True, "variables": [{"x": {"value": ""}}]}]))
+        self.assertFalse(FX._secret_values({"isSecret": True, "name": "KEY", "variables": {"a": {"description": "x"}}}))
+        self.assertFalse(FX._secret_values({"a": {"isSecret": True}, "b": {"default": "x"}}))
 
     def test_only_the_version_the_scan_found(self):
         srv = {"name": "a/b", "packages": [{"registryType": "npm", "identifier": "demo", "version": "2.0.0"},

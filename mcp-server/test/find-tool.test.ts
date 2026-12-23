@@ -251,6 +251,7 @@ describe("find_tool", () => {
   it("counts distinct run numbers on one date, with one entry per task and run", async () => {
     const first = { ...run(ms, ["passed", "passed"]), run_id: 42 };
     const last = { ...run(ms, ["wrong_answer", "passed"]), run_id: 43, list_at: "2026-12-21T00:10:00Z" };
+    for (const row of last.results) Object.assign(row, { at: last.list_at, completed_at: last.list_at });
     const way = exercised(ms, []);
     way.trial = { latest: last, last_7d: [first, last, first] };
     const { results } = await query({ [ms]: server([way]) });
@@ -292,6 +293,16 @@ describe("find_tool", () => {
     expect(await names({ ...rows, "d/d": server([remote("else.com", [op("other", "reads", [])])]) })).toEqual(["a/a", "b/b", "c/c"]);
     const e3 = { [ms]: server([exercised(ms, ["passed", null])]), [cf]: server([exercised(cf, ["passed", null])]), "x/x": server() };
     expect(await names(e3)).toEqual([cf, ms, "x/x"]);
+  });
+
+  it("finds a backup whose fitting connection is not the first one listed", async () => {
+    const same = () => server([remote("x.example")]), rows: Rows = { "a/a": { ...same(), score: 100 }, "b/b": { ...same(), score: 99 }, "c/c": { ...same(), score: 98 },
+      "d/d": server([remote("x.example", [op("save", "writes")]), remote("y.example")], 97),
+      "e/e": server([local, remote("x.example")], 96), "f/f": server([local, remote("z.example")], 95) };
+    const names = async (fields: object) => (await query(rows, fields)).results.map(r => r.name);
+    expect(await names({ read_only: true })).toEqual(["a/a", "d/d", "b/b"]);
+    delete rows["d/d"];
+    expect(await names({ read_only: true })).toEqual(["a/a", "f/f", "b/b"]);
   });
 
   it.each(["writes", "writes_not_delete", "deletes"])("warns on %s without echoing the name in the conclusion", async marked => {

@@ -109,6 +109,19 @@ class Changes(unittest.TestCase):
         self.assertEqual(params["from"], [])
         self.assertEqual(params["server_text"]["flagged"], [{"name": "cmd", "kinds": ["command"]}])
 
+    def test_a_list_read_without_parameters_keeps_the_last_ones_seen(self):
+        doc = CH.advance({}, [entry()], {}, inputs("2026-01-01", {"query": {}}), "2026-01-01")
+        doc = CH.advance(doc, [entry()], {}, state("2026-01-02", [("save", None, None)]), "2026-01-02")
+        self.assertFalse(doc["events"])
+        doc = CH.advance(doc, [entry()], {}, inputs("2026-01-03", {"query": {}, "url": {}}), "2026-01-03")
+        self.assertEqual([(r["from"], r["to"]) for r in doc["events"][NAME]], [(["query"], ["query", "url"])])
+
+    def test_an_earlier_day_never_replaces_later_records(self):
+        doc = CH.advance({}, [entry()], {}, None, "2026-01-02")
+        with self.assertRaises(ValueError):
+            CH.advance(doc, [entry()], {}, None, "2026-01-01")
+        CH.advance(doc, [entry()], {}, None, "2026-01-02")  # the same day again is fine
+
     def test_registry_rename_with_shared_package_names(self):
         def snapshot(*pairs):
             e = entry()
