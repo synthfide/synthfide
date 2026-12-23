@@ -387,6 +387,17 @@ class NoLearningNeeded(unittest.TestCase):
             self.assertIn('id="examples"', form)
             self.assertIn('>Stripe</a>', form)
 
+    def test_tools_page_shows_the_day_of_the_latest_checks_not_of_the_build(self):
+        import build
+        rows = [{"score": 80, "checked_at": "2020-01-02T03:04:05Z"}, {"score": 70, "checked_at": "2020-01-01T00:00:00Z"},
+                {"score": 60, "checked_at": None}, {"score": None, "checked_at": "2020-01-09T00:00:00Z"}]
+        base = {"name": "a.b/c", "title": "C", "tier": "Gold", "passed": 1, "total": 2, "checks": [], "description": ""}
+        page = build.index_page([base | r for r in rows], "../", 4)
+        self.assertIn("latest checks 2020-01-02", page)
+        self.assertIn("最近检查于 2020-01-02", page)
+        tag = build.index_page([], "../", 0).split('<div class="tag">')[1].split("</div>")[0]
+        self.assertNotRegex(tag, r"\d{4}-|None")
+
     def test_home_tool_examples_are_available_on_mcp(self):
         import build
         for f in ("index.html", "zh/index.html"):

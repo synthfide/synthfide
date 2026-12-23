@@ -346,7 +346,7 @@ def server_page(r, root):
     <aside id="side"></aside>
   </div>
   </div>
-  <p class="muted stamp">{T("Score updated", "分数更新")}: {time.strftime("%Y-%m-%d", time.gmtime())} · {T("Evidence last read", "证据最近读取")}: {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{r["rules"]}{"" if r.get("listed_in") else " · " + T("Registry version", "Registry 版本") + " " + escape(r["version"] or "")}</p>
+  <p class="muted stamp">{T("Evidence last read", "证据最近读取")}: {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{r["rules"]}{"" if r.get("listed_in") else " · " + T("Registry version", "Registry 版本") + " " + escape(r["version"] or "")}</p>
   <p class="report-wrong">{T("Something on this page looks wrong?", "页面上的信息有误？")} <button type="button" class="fblink" data-fb-wrong>{T("Tell us", "告诉我们")}</button></p>
 </section>
 <script type="application/ld+json">{agent_data(r, url)}</script>'''
@@ -934,10 +934,12 @@ def index_page(results, root, total_registry, early=None, total_found=0, synced=
     ex = "".join(f'<a class="excard" href="{root}mcp/s/{r["name"]}/"><img src="{root}mcp/medals/{r.get("tier") or "starter"}.webp" alt="" width="70" height="50" loading="lazy">'
                  f'<span class="exid"><b>{escape(short_title(r))}</b><code>{escape(r["name"])}</code></span>'
                  f'<span class="exsc"><b>{r["score"]}</b><small>{T(*CARD.TIER_NAME.get(r.get("tier") or "starter", ("", "")))}</small></span></a>' for r in examples)
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    # the newest day evidence was read, not the day this page was built: a rebuild alone checks nothing
+    checked = max(((r["checked_at"] or "")[:10] for r in scored), default="")
+    en, zh = (f" · latest checks {checked}", f" · 最近检查于 {checked}") if checked else ("", "")
     body = f'''
 <section class="mhero">
-  <div class="tag">{T(f"{n_scored:,} tools scored · updated {now}", f"已为 {n_scored:,} 个工具评分 · 更新于 {now}")}</div>
+  <div class="tag">{T(f"{n_scored:,} tools scored{en}", f"已为 {n_scored:,} 个工具评分{zh}")}</div>
   <h1>{T("MCP scores: <em>see how much a tool shows</em>", "MCP透明分：<em>看一个工具公开了多少</em>")}</h1>
   <p class="sub">{T("See what a tool makes public and how it earned its score across 12 checks.", "查看工具公开了哪些信息，以及 12 项检查的得分依据。")}</p>
   {search_box(root, T, agent)}

@@ -130,6 +130,26 @@ class Completion(unittest.TestCase):
                 due.check("a/b", self.day)
 
 
+class LostReads(unittest.TestCase):
+    @patch.object(C.time, "sleep")
+    def test_a_lost_read_is_tried_again_and_a_write_is_sent_once(self, sleep):
+        from subprocess import CompletedProcess, TimeoutExpired
+        lost, found = CompletedProcess([], 1, "", "HTTP 502"), CompletedProcess([], 0, '{"id": 1}', "")
+        with patch.object(C.subprocess, "run", side_effect=[lost, TimeoutExpired("gh", 30), found]):
+            self.assertEqual(C.api("a/b", "x"), {"id": 1})
+        with patch.object(C.subprocess, "run", return_value=lost) as run:
+            with self.assertRaises(OSError):
+                C.api("a/b", "x")
+            self.assertEqual(run.call_count, 3)
+            run.reset_mock()
+            with self.assertRaises(OSError):
+                C.api("a/b", "x", {"content": ""})
+            run.assert_called_once()
+        with patch.object(C.subprocess, "run", return_value=CompletedProcess([], 1, "", "HTTP 404")) as run:
+            self.assertIsNone(C.api("a/b", "x", missing=True))
+            run.assert_called_once()
+
+
 class CompressedFiles(unittest.TestCase):
     """The real gh stops with "transform: short source buffer" when a compressed file is its raw output."""
 
