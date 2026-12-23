@@ -445,14 +445,15 @@ def ext_page(root):
 def verify_page(root):
     body = f'''
 <section class="mhero">{no_website(root, T)}<div class="tag">{T(*VERIFY[1:])}</div>
-<h1>{T("Let others <em>recognize your agent</em>", "让别人认出<em>你的智能体</em>")}</h1>
-<p class="sub">{T("Add one file to your domain. The next daily scan links your agent card to your domain. Other agents then see the link in check_agent.", "在你的域名下加一个文件。下一次每日扫描会把你的智能体卡片与域名关联起来，其他智能体用 check_agent 查询时就能看到。")}</p></section>
+<h1 class="whole">{T("Stop others posing as <em>your company's agent</em>", "防止别人冒充<em>你公司的智能体</em>")}</h1>
+<p class="sub">{T("Put one small file on your official website, and anyone can look up which agent is really yours. For companies and individuals alike: all it takes is a website of your own.", "在你的官网放一个小文件，别人就能查到哪个才是真的。公司或个人都行，只要有自己的网站。")}</p></section>
 <section><h2>{T("The file", "文件内容")}</h2>
 <pre class="codeblk" id="claimfile">// https://your-domain/.well-known/synthfide.json
 {{
   "agents": ["https://your-domain/.well-known/agent-card.json"]
 }}</pre><button class="copy" type="button" data-copy="claimfile">{T("Copy", "复制")}</button>
 <ul class="fine">
+<li>{T("It takes effect with the next daily check.", "放好后，下一次每日检查时生效。")}</li>
 <li>{T("Serve it from the card's own host or its registrable domain (for agent.example.com: agent.example.com or example.com).", "放在卡片所在的主机名或其注册域名下（例如 agent.example.com 的卡片可以放在 agent.example.com 或 example.com）。")}</li>
 <li>{T("The same file can also hold your MCP claim: {\"servers\": [...]}.", "同一个文件也可以放 MCP 认领：{\"servers\": [...]}。")}</li>
 <li>{T("Linking is free and earns the domain check (8 points). Paying for any Synthfide service never adds points.", "关联免费，可获得域名检查项的 8 分。购买任何 Synthfide 服务都不会加分。")}</li>
@@ -485,7 +486,7 @@ def verify_page(root):
 </ul></section>
 <section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Let your coding agent do it", "让你的编程智能体来做")}</h2></div>
 <div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" data-copy-lang="claim-prompt">{T("Copy", "复制")}</button></div><blockquote id="claim-prompt-en" lang="en">{escape(CLAIM_PROMPT_EN)}</blockquote><blockquote id="claim-prompt-zh-CN" lang="zh-CN">{escape(CLAIM_PROMPT_ZH)}</blockquote></div></section>'''
-    return page("Verify an agent with your website · 用网站证明智能体 · Synthfide", "Link your A2A agent card to your domain with one file.", body, root, SITE + "/agents/verify/")
+    return page("Stop others posing as your company's agent · 防止别人冒充你公司的智能体 · Synthfide", "Put one small file on your official website, and anyone can look up which agent is really yours.", body, root, SITE + "/agents/verify/")
 
 
 def delegation_page(root):

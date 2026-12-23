@@ -51,7 +51,7 @@ class WorksWithoutJavaScript(unittest.TestCase):
             page = read(*p)
             self.assertIn(path, page)
             self.assertIn(zh if p[0] == "zh" else en, page)
-            for old in ("Show an agent is yours", "证明智能体是你的"):
+            for old in ("Show an agent is yours", "证明智能体", "Verify an agent with"):
                 self.assertNotIn(old, page, p)
         self.assertIn('<section class="mhero">{no_website(root, T)}<div class="tag">{T(*VERIFY[1:])}</div>', read("agents", "agent_build.py"))
         # The way in belongs right below the box for tool owners. / 入口在项目方黄框的正下方。
