@@ -12,7 +12,7 @@ from html import escape
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "mcp-score"))
 import claims as C  # noqa: E402
-from site_search import search_box, top_agent
+from site_search import search_box
 from tools_nav import VERIFY, get_id_line, no_website  # noqa: E402
 import build as MB  # noqa: E402  the site's page frame
 import agent_card as A  # noqa: E402
@@ -340,7 +340,7 @@ def agent_page(p, root):
     score = t["score"] if t["score"] is not None else "—"
     tips = "".join(f'<li>{T(escape(x["en"]), escape(x["zh"]))} {f"<b>+{x['gain']}</b>" if x["gain"] else ""}</li>' for x in t["tips"][:6])
     body = f'''
-<section class="mhero"><div class="tag plain">{T("Agent check", "调查智能体")} · {escape(p["id"])}</div>
+<section class="mhero"><div class="tag plain">{T("Check another agent", "查对方")} · {escape(p["id"])}</div>
 <h1>{escape(p["name"] or p["id"])}</h1>
 {summary(p)}
 <p class="sub">{escape(p["description"])}</p>
@@ -367,22 +367,20 @@ def rules_table():
 
 
 def index_page(profiles, root, n_hosts):
-    agent = top_agent((p["id"], p["name"], p["transparency"]["score"]) for p in profiles)
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
-    top = [p for p in profiles if p["name"]][:6]  # highest scores first: the list is sorted before this page is built
-    chips = "".join(f'<a href="{root}agents/a/{escape(p["id"])}/">{escape(p["name"])}</a>' for p in top)
+    # highest scores first: the list is sorted before this page is built; a short name keeps the examples on one line
+    tries = [(p["id"], p["name"]) for p in profiles if p["name"] and len(p["name"]) <= 24][:3]
     rows = "".join(
         f'<tr data-q="{escape((p["id"] + " " + (p.get("url") or "") + " " + (p["name"] or "") + " " + (p["provider"] or "")).lower())}" data-url="{escape(p.get("url") or "")}"><td><a href="{root}agents/a/{escape(p["id"])}/">{escape(p["name"] or p["id"])}</a><br><code>{escape(p["id"])}</code></td>'
         f'<td>{p["transparency"]["score"] if p["transparency"]["score"] is not None else T("pending", "待定")}</td><td>{W(p["identity"]["domain_claim"])}</td><td>{W(p["identity"]["card_signature"])}</td><td>{escape(p["continuity"]["first_seen"]) if p["continuity"]["first_seen"] else T("not yet", "暂无")}</td></tr>'
         for p in profiles)
     body = f'''
 <section class="mhero"><div class="tag">{T(f"{len(profiles):,} public agents · {n_hosts:,} sites checked · updated {now}", f"公开智能体 {len(profiles):,} 个 · 已检查站点 {n_hosts:,} 个 · 更新于 {now}")}</div>
-<h1>{T("Check an agent: <em>who it is, who sent it</em>", "调查智能体：<em>它是谁，谁派它来的</em>")}</h1>
-<p class="sub">{T("Before your agent works with another AI agent, see who runs it, whether it really belongs to its website, what changed lately, and which websites publicly say they sent it.", "在你的智能体和别的 AI 智能体打交道之前，先看清：谁在运营它、它是否真属于它的网站、最近有没有变化，以及哪些网站公开说派了它。")}</p>
-{search_box(root, T, agent)}
-{f'<p class="qtry">{T("Top rated:", "分数最高：")} {chips}</p>' if chips else ''}
+<h1>{T("Check another agent: <em>who it is, who sent it</em>", "查对方：<em>它是谁，<span class=\"nw\">谁派它来的</span></em>")}</h1>
+<p class="sub">{T("When someone else’s agent contacts you, check it here first: who runs it, and which websites publicly say they sent it.", "别人的智能体来找你，先在这里查一查：谁在运营它，哪些网站说派了它。")}</p>
+{search_box(root, T, agents=tries)}
 <details class="fold" id="who"><summary>{T("Not on the list? Check who sent it by its card address", "名单里没有？用名片地址查谁派它来的")}</summary>{deleg_form()}<p class="muted">{T("Being listed only means the website publicly names the agent. It does not prove a request really came from it, or that a particular deal is approved.", "被列出只表示那个网站公开点名了这个智能体，不能证明某个请求确实来自它，也不能证明某笔交易已获批准。")}</p></details>
-<p class="muted">{T("Have your own website? ", "有自己的网站？")}<a href="{root}agents/verify/">{T("Verify your agent with it, and list the agents you send ›", "用网站证明智能体，并列出你派出的智能体 ›")}</a></p>{get_id_line(T)}</section>
+{get_id_line(T)}</section>
 <section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Send this to your agent", "发给你的智能体")}</h2><p class="lead">{T("Paste it into your agent's chat. It will check other agents before it connects or shares data.", "粘贴到智能体的对话框，它会在连接或提供数据前先查一查对方。")}</p></div>
 <div class="prompt"><div class="bar"><b>{T("Text to send", "要发的话")}</b><button class="copy" type="button" data-copy-lang="agent-prompt">{T("Copy", "复制")}</button></div><blockquote id="agent-prompt-en" lang="en">{escape(AGENT_PROMPT_EN)}</blockquote><blockquote id="agent-prompt-zh-CN" lang="zh-CN">{escape(AGENT_PROMPT_ZH)}</blockquote></div></section>
 <section><h2>{T("Agents", "智能体")}</h2>
@@ -418,13 +416,13 @@ show();
 var w=document.getElementById("who");
 function openWho(){{
   if(location.hash!=="#who"||!w)return;
-  w.open=true;
+  w.classList.add("on");w.open=true;w.scrollIntoView();
   var card=new URLSearchParams(location.search).get("card");
   if(card&&/^https:\\/\\/[^\\s@?#]+\\/[^?#]*\\.json$/i.test(card))w.querySelector('[name=agent]').value=card;
 }}
 window.addEventListener("hashchange",openWho);openWho();
 }})();</script>'''
-    return page("Check an agent · 调查智能体 · Synthfide", "Who an AI agent is and who sent it: identity, changes and the websites that publicly list it, before your agent works with it.", body, root, SITE + "/agents/")
+    return page("Check another agent · 查对方 · Synthfide", "Who an AI agent is and who sent it: identity, changes and the websites that publicly list it, before your agent works with it.", body, root, SITE + "/agents/")
 
 
 def ext_page(root):
@@ -494,8 +492,8 @@ def delegation_page(root):
     """The old address of the "who sent it" check, which now lives on every profile and on /agents/."""
     to = root + "agents/#who"
     body = f'''<section class="mhero"><h1>{T("This check moved", "这个查询搬家了")}</h1>
-<p class="sub">{T("Who sent an agent is now part of Check an agent.", "“谁派它来的”现在是“调查智能体”的一部分。")} <a href="{to}">{T("Go there ›", "去那里 ›")}</a></p></section>'''
-    return page("Check an agent · 调查智能体 · Synthfide", "Who sent an agent is now part of Check an agent.", body, root, SITE + "/agents/",
+<p class="sub">{T("Who sent an agent is now part of Check another agent.", "“谁派它来的”现在是“查对方”的一部分。")} <a href="{to}">{T("Go there ›", "去那里 ›")}</a></p></section>'''
+    return page("Check another agent · 查对方 · Synthfide", "Who sent an agent is now part of Check another agent.", body, root, SITE + "/agents/",
                 head=f'<meta http-equiv="refresh" content="0; url={to}">')
 
 

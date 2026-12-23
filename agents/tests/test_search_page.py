@@ -1,5 +1,5 @@
 """The /agents/ list filter, run in node against the page the real builder writes (search_page.test.mjs)."""
-import os, shutil, subprocess, sys, tempfile, unittest
+import os, re, shutil, subprocess, sys, tempfile, unittest
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, ".."))
@@ -20,7 +20,6 @@ class SearchPage(unittest.TestCase):
                              P("alpha.example.org/b", "https://alpha.example.org/b/.well-known/agent-card.json", "Alpha B")], "../", 3)
         examples = html.split('id="examples"')[1].split("</div>")[0]
         self.assertIn('agents/a/alpha.example.org/">Alpha</a>', examples)
-        self.assertIn('agents/a/alpha.example.org/">alpha.example.org</a>', examples)
         with tempfile.NamedTemporaryFile("w", encoding="utf-8", suffix=".html", delete=False) as f:
             f.write(html)
         try:
@@ -30,12 +29,20 @@ class SearchPage(unittest.TestCase):
         finally:
             os.remove(f.name)
 
-    def test_top_rated_agents_under_the_search_box(self):
-        html = B.index_page([P("a.example.org", "https://a.example.org/c.json", "A"), P("b.example.org", "https://b.example.org/c.json", "B")], "../", 2)
-        top = html.split("Top rated:")[1].split("</p>")[0]
-        self.assertIn("分数最高：", top)
-        self.assertIn('agents/a/a.example.org/">A</a>', top)
-        self.assertLess(html.index('class="hsearch"'), html.index("Top rated:"))
+    def test_the_page_has_one_row_of_agent_examples_and_no_way_in_for_developers(self):
+        rows = [P("long.example.org", "https://long.example.org/c.json", "A name far too long for one line")]
+        rows += [P(f"{x}.example.org", f"https://{x}.example.org/c.json", x.upper()) for x in "abcd"]
+        html = B.index_page(rows, "../", 5)
+        hero = html.split('class="mhero"')[1].split("</section>")[0]
+        self.assertEqual(hero.count('class="qtry"'), 1)
+        examples = hero.split('id="examples"')[1].split("</div>")[0]
+        self.assertEqual(re.findall(r'agents/a/([^"]+)/">', examples), ["a.example.org", "b.example.org", "c.example.org"])
+        for tool in ("Stripe", "Notion", "Playwright", "agents/verify/"):
+            self.assertNotIn(tool, hero)
+        self.assertIn("agents/verify/", html.split("<footer")[1])
+        # The card address form waits until a check finds nothing. / 名片地址表单只在没查到时出现。
+        with open(os.path.join(HERE, "..", "agents.css"), encoding="utf-8") as f:
+            self.assertIn(".js details#who:not(.on){display:none}", f.read())
 
 
 if __name__ == "__main__":

@@ -29,7 +29,7 @@
 <body>
 <div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 <div class="wrap">
-<header><a class="logo" href="./" aria-label="Synthfide 首页"><img class="mark" src="../assets/logo.webp" alt="" width="36" height="36"><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">菜单</button><nav id="mainnav" aria-label="主导航"><a href="./">首页</a><a href="../mcp/">MCP透明分</a><a href="../agents/">调查智能体</a><a href="../mcp/use/">让AI去查</a></nav><div class="lang" role="group" aria-label="语言"><a href="../" hreflang="en" lang="en">EN</a><a href="./" hreflang="zh-CN" lang="zh-CN" aria-current="true">中文</a></div></div></header>
+<header><a class="logo" href="./" aria-label="Synthfide 首页"><img class="mark" src="../assets/logo.webp" alt="" width="36" height="36"><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">菜单</button><nav id="mainnav" aria-label="主导航"><a href="./">首页</a><a href="../mcp/">MCP透明分</a><a href="../agents/">查对方</a><a href="../mcp/use/">让AI去查</a></nav><div class="lang" role="group" aria-label="语言"><a href="../" hreflang="en" lang="en">EN</a><a href="./" hreflang="zh-CN" lang="zh-CN" aria-current="true">中文</a></div></div></header>
 <main id="main" class="home">
 <section id="lookup">
   <p class="mission">智能体信任网络</p>
@@ -37,7 +37,7 @@
   <p class="sub">合作之前，先看清对方是谁、谁站在它背后、有多透明。全部来自公开、可核验的信息，免费。</p>
   <form class="hsearch" role="search" data-root="../" action="../mcp/" method="get">
     <noscript><p>Turn on JavaScript to search, or open an example below.<br>开启 JavaScript 即可查询，也可以直接点下面的示例。</p></noscript>
-    <div class="query"><input id="hq" type="search" disabled autocomplete="off" spellcheck="false" aria-label="输入名称、网址、安装命令或查询码" placeholder="输入名称、网址、安装命令或查询码" data-en="Enter a name, URL, install command or lookup code" data-zh="输入名称、网址、安装命令或查询码" enterkeyhint="search"><label for="hq">输入名称、网址、安装命令或查询码</label>
+    <div class="query"><input id="hq" type="search" disabled autocomplete="off" spellcheck="false" aria-label="输入名称、网址、安装命令或编号" placeholder="输入名称、网址、安装命令或编号" data-en="Enter a name, URL, install command or ID" data-zh="输入名称、网址、安装命令或编号" enterkeyhint="search"><label for="hq">输入名称、网址、安装命令或编号</label>
       <button type="submit" disabled>查询</button></div>
     <ul class="hsug" id="hsug" aria-live="polite" hidden></ul>
     <div class="verdict" id="hv" role="status" aria-live="polite" hidden></div>
@@ -83,7 +83,7 @@
   if(!f||!q||!ul||!out||!window.fetch||q.dataset.searchReady)return;
   q.disabled=false;
   f.querySelectorAll('button[type="submit"]').forEach(function(b){b.disabled=false});
-  var tm,root=f.dataset.root,lang,W,seq=0,sug=0,asked=null,selected=null,composing=false;
+  var tm,root=f.dataset.root,only=f.dataset.only==='agents',lang,W,seq=0,sug=0,asked=null,selected=null,composing=false;
   var LEVELS=/^(go|ok|look|stop|wait|pick|none)$/;
   var indexes={};
 
@@ -102,6 +102,9 @@
       enter:legacy?tr("Press Enter to check.","按回车查询。"):tr("Press Enter or tap Check.","按回车或点“查询”。"),
       none:tr("No match yet. Try a full name, website or install command.","暂时没找到。可以试试完整名称、官网地址或安装命令。"),
       card:tr("No public profile found for this card.","暂时没找到这张名片的公开档案。"),
+      number:tr("Their ID","对方的编号"),record:tr("See its record ›","看它的记录 ›"),
+      whole:tr("Paste the whole ID. The shortened one is not enough to find it.","请粘贴完整的编号，缩写查不到。"),
+      noAgent:tr("No match yet. Try their website or their whole ID.","暂时没找到。可以试试对方的网址或完整编号。"),
       invalid:tr("Check the code or paste the full https card address without extra parameters.","请核对查询码，或粘贴不带额外参数的完整 https 名片地址。"),
       secret:tr("Remove any passwords, keys or tokens before checking. Your input stayed in this browser.","请先删掉密码、密钥或令牌再查。输入内容未发出。"),
       why:tr("See why","看依据"),copy:tr("Copy for your AI","复制给你的 AI"),copied:tr("Copied","已复制"),
@@ -258,6 +261,10 @@ function publicSite(s) {
     parts.every(x => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(x));
 }
   function classify(v){
+    // A public agent number, as given or without its did:key: prefix. It only opens its record on this site.
+    var number=/^(?:did:key:)?(z6Mk[1-9A-HJ-NP-Za-km-z]{44})$/.exec(v);
+    if(number)return {number:number[1]};
+    if(/^(?:did:key:)?z6Mk[1-9A-HJ-NP-Za-km-z]{0,43}(?:(?:…|·{2,}|\.{2,})[1-9A-HJ-NP-Za-km-z]{0,43})?$/.test(v))return {error:W.whole};
     if(/did:/i.test(v)||sensitive(v))return {error:W.secret};
     if(/^synthfide:/i.test(v))return /^synthfide:[0-9a-f]{16}$/i.test(v)?{agent:v.toLowerCase()}:{error:W.invalid};
 
@@ -387,6 +394,18 @@ function publicSite(s) {
     if(submit&&selected&&selected.shown===v){send(selected.query);return}
     var input=classify(v);
     if(input.error){message(input.error);return}
+    if(input.number){
+      var page=root+'records/?lang='+document.documentElement.lang+'#did:key:'+input.number;
+      if(submit){location.assign(page);return}
+      ul.textContent='';ul.hidden=false;
+      ul.appendChild(el('li','group',W.number));
+      var item=ul.appendChild(el('li')),open=item.appendChild(el('a'));
+      open.href=page;
+      open.appendChild(el('b',null,input.number.slice(0,8)+'···'+input.number.slice(-4)));
+      open.appendChild(el('small',null,W.record));
+      return
+    }
+    if(input.both&&only)input={agent:input.agent,card:true};
     if(input.both){
       function run(kind){send(queryFor(input,kind))}
       if(submit&&asked&&queryFor(input,asked.kind).value===asked.value){send(asked);return}
@@ -416,19 +435,22 @@ function publicSite(s) {
     function draw(){
       if(mine!==sug||q.value.trim()!==v)return;
       pending--;
-      var all=tools.concat(agents), exact=all.filter(function(x){return x.exact});
-      var conflict=tools.some(function(hit){return hit.claimed&&!hit.exact});
-      if(submit&&!pending&&!listError&&!missing&&!conflict&&!(tools.length&&agents.length)&&exact.length===1){
+      // On the page for checking another agent, tools show only when no agent matches.
+      var found=only&&(pending||agents.length)?[]:tools;
+      var all=found.concat(agents), exact=all.filter(function(x){return x.exact});
+      var conflict=found.some(function(hit){return hit.claimed&&!hit.exact});
+      if(submit&&!pending&&!listError&&!missing&&!conflict&&!(found.length&&agents.length)&&exact.length===1){
         location.assign(root+(agents.length?'agents/a/':'mcp/s/')+exact[0].id+'/');
         return
       }
       ul.textContent='';
-      group(tools,false);group(agents,true);
+      group(found,false);group(agents,true);
       if(pending||listError)ul.appendChild(el('li','none',listError?W.incomplete:W.busy));
       else if(!all.length&&!missing){
         // The service can resolve identifiers absent from both suggestion lists.
-        if(submit){send({value:v,kind:'tool'});return}
-        var empty=message(W.none);
+        if(submit&&!only){send({value:v,kind:'tool'});return}
+        if(submit&&input.domain&&publicSite(v)){send({value:v,kind:'agent'});return}
+        var empty=message(only?W.noAgent:W.none);
         noMatch(empty);
         if(window.SF_fbNoMatch&&/^[\w.-]+$/.test(v))window.SF_fbNoMatch(v,empty)
       }
@@ -500,7 +522,7 @@ function publicSite(s) {
         }
         if(d.agent!==null)throw Error();
         out.className='verdict none';out.textContent='';
-        out.appendChild(el('p','vt',query.card?W.card:W.none));
+        out.appendChild(el('p','vt',query.card?W.card:only?W.noAgent:W.none));
         noMatch(out,query.card?query.value:null)
       }).catch(function(){if(my===seq)out.textContent=W.err})
   }
@@ -558,7 +580,6 @@ function publicSite(s) {
     document.getElementById("search-help").hidden=false
   });
   </script>
-  <a href="../records/?lang=zh">用智能体编号查合作记录 →</a>
   <p class="free">免费查询 · 无需注册 · 证据可查</p>
   <a id="early" href="../mcp/early/" data-live="你是工具的项目方？早期认领限 {limit} 席，还剩 {left} 席 →" data-full="早期认领已满，仍可认领你的工具 →">查看早期认领资格与名单 →</a>
 </section>
@@ -585,7 +606,7 @@ function publicSite(s) {
   <a href="../agents/#who">用名片地址查谁派它来的 →</a>
 </section>
 </main>
-<footer class="homefoot"><div><b>查询</b><a href="../mcp/">MCP透明分</a><a href="../agents/">调查智能体</a><a href="../mcp/report/">生态报告</a><a href="../mcp/improved/">本周进步榜</a></div><div><b>使用帮助</b><a href="../mcp/use/">让AI去查</a><a href="../mcp/use/#install" id="add">安装 Synthfide</a><a href="../mcp/#how" id="score">评分规则 v1.1</a><a href="../mcp/#tiers" id="tiers">六个等级</a><a href="../agents/#how">智能体检查规则</a></div><div><b>项目方</b><a href="../mcp/early/">早期认领</a><a href="../mcp/#claim">认领工具</a><a href="../agents/verify/">用网站证明智能体（开发者用）</a><a href="../mcp/#developers" id="developers">开始使用</a><a href="../mcp/#prepare" id="agent">工具准备指令</a></div><div><b>关于</b><a href="https://github.com/synthfide/synthfide">GitHub</a><a href="https://x.com/synthfide">X (@synthfide)</a><a href="../mcp/archive/">每日签名记录</a><a href="../privacy/?lang=zh-CN">隐私</a><button type="button" class="fblink" data-fb-open>反馈</button></div><small>© 2026 Synthfide</small></footer>
+<footer class="homefoot"><div><b>查询</b><a href="../mcp/">MCP透明分</a><a href="../agents/">查对方</a><a href="../mcp/report/">生态报告</a><a href="../mcp/improved/">本周进步榜</a></div><div><b>使用帮助</b><a href="../mcp/use/">让AI去查</a><a href="../mcp/use/#install" id="add">安装 Synthfide</a><a href="../mcp/#how" id="score">评分规则 v1.1</a><a href="../mcp/#tiers" id="tiers">六个等级</a><a href="../agents/#how">智能体检查规则</a></div><div><b>项目方</b><a href="../mcp/early/">早期认领</a><a href="../mcp/#claim">认领工具</a><a href="../agents/verify/">用网站证明智能体（开发者用）</a><a href="../mcp/#developers" id="developers">开始使用</a><a href="../mcp/#prepare" id="agent">工具准备指令</a></div><div><b>关于</b><a href="https://github.com/synthfide/synthfide">GitHub</a><a href="https://x.com/synthfide">X (@synthfide)</a><a href="../mcp/archive/">每日签名记录</a><a href="../privacy/?lang=zh-CN">隐私</a><button type="button" class="fblink" data-fb-open>反馈</button></div><small>© 2026 Synthfide</small></footer>
 </div>
 <script>
 document.querySelectorAll('.lang a[hreflang]').forEach(function(a){a.addEventListener('click',function(){try{localStorage.setItem('sf-lang',a.getAttribute('hreflang'))}catch(e){}})});

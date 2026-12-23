@@ -42,8 +42,8 @@ test("record page switches languages, copies only the instruction and shows both
   await new Promise(r=>setImmediate(r));
   assert.match(ui.note.textContent,/Different numbers/);
   assert.match(JSON.stringify(ui.results.children),/See signatures/);
-  assert.match(read("zh/index.html"),/records\/\?lang=zh/);
-  assert.match(read("index.html"),/records\/\?lang=en/);
+  // The shared box on both home pages opens a number’s record. / 两个首页的查询框都能打开编号的记录。
+  for(const f of ["index.html","zh/index.html"])assert.ok(read(f).includes("records/?lang="));
 });
 test("copied payment steps use the actual address, network and known website without copying form data",async()=>{
   const {ui,clipboard}=load();

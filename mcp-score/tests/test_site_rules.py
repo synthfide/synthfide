@@ -36,6 +36,9 @@ class WorksWithoutJavaScript(unittest.TestCase):
             for part in (N.sign_in(tr, on), N.get_id("/", tr, on), N.get_id_line(tr, on)):
                 self.assertIn('href="https://id.synthfide.com/', part)
         self.assertIn("给你的智能体领一个编号", N.get_id("/", zh, on))
+        self.assertIn(">我的智能体</a>", N.sign_in(zh, on))
+        self.assertIn(">My agent</a>", N.sign_in(en, on))
+        self.assertIn("想让别人也能查到你？", N.get_id_line(zh, on))
         self.assertEqual("", N.no_website(zh, off))
         self.assertIn('没有网站？ <a href="https://id.synthfide.com/explorer">去领一个编号', N.no_website(zh, on))
         self.assertIn('No website? <a href="https://id.synthfide.com/explorer">', N.no_website(en, on))
@@ -706,7 +709,7 @@ class OneTopBar(unittest.TestCase):
         self.assertEqual(NAV, (
             ("", "Home", "首页"),
             ("mcp/", "MCP scores", "MCP透明分"),
-            ("agents/", "Check an agent", "调查智能体"),
+            ("agents/", "Check another agent", "查对方"),
             ("mcp/use/", "Let your AI check", "让AI去查"),
         ))
         want_en = [(u, en) for u, en, _ in NAV]
