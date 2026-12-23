@@ -60,5 +60,5 @@ def get_id_line(tr, plan=PLAN):
 
 def no_website(root, tr, plan=PLAN):
     """The first thing on the page for website owners: anyone without a website is sent to get an ID instead."""
-    return (f'<a class="noweb" href="{ID_SITE}explorer"><img src="{root}assets/get-id.webp" alt="" width="150" height="96" decoding="async">'
+    return (f'<a class="noweb" href="{ID_SITE}explorer"><img src="{root}assets/get-id-fox.webp" alt="" width="150" height="96" decoding="async">'
             f'<b>{tr("No website?", "没有网站？")}</b><i>{tr("Get an ID", "去领一个编号")}</i></a>') if plan["opened"] else ""
