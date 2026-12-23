@@ -100,7 +100,7 @@ def _old_keys(url):
     write it, for one that was tidied up in the Registry meanwhile."""
     p = urllib.parse.urlsplit(url)
     h = p.hostname.lower().rstrip(".")
-    return {_raw_key(url)} | {_raw_key(f"https://{h}{end}{path}") for end in ("", ":443", ".") for path in {p.path, p.path or "/", "" if p.path == "/" else p.path}}
+    return {_raw_key(url)} | {_raw_key(f"https://{h}{end}{path}") for end in ("", ":443", ".", ".:443") for path in {p.path, p.path or "/", "" if p.path == "/" else p.path}}
 
 
 def owner_domain(name):

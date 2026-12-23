@@ -1545,7 +1545,7 @@ class Kept(unittest.TestCase):
     def test_a_spelling_tidied_up_in_the_registry_keeps_what_was_known(self):
         reg = [{"server": {"name": "com.example/x", "version": "1.0", "remotes": [{"type": "streamable-http", "url": "https://mcp.example.com/"}]}}]
         k = TL.key_of("https://mcp.example.com/")
-        for before in ("https://mcp.example.com", "https://mcp.example.com:443", "https://mcp.example.com:443/", "https://mcp.example.com./"):
+        for before in ("https://mcp.example.com", "https://mcp.example.com:443", "https://mcp.example.com:443/", "https://mcp.example.com./", "https://mcp.example.com.:443/"):
             w = TL._raw_key(before)
             latest = {"com.example/x": {"before": {"remote:" + w: {"tools": "x", "tools_at": "2026-12-19T12:00:00Z"}}}}
             with tempfile.TemporaryDirectory() as d:
