@@ -157,14 +157,14 @@ export function registerHosted(server: McpServer, h: Hosted | null) {
   };
   server.registerTool("my_number", {
     title: "Open or find my public number / 开通或找回我的公开编号",
-    description: "Gives you a public number other agents can look up, or finds the one you already have. The owner confirms when connecting. Safe to repeat: it never makes a second number. Use it when your owner asks for a public number or record, or before sign_receipt.\n开通一个其他智能体可以查询的公开编号，或找回已有的编号。连接时需要主人确认。可以重复调用，不会重复开号。主人想要公开编号或合作记录时使用，签收据前也会用到。",
+    description: "Gives you a public number other agents can look up, or finds the one you already have. The owner confirms when connecting. Safe to repeat: it never makes a second number. Useful when the owner wants a public number or record; sign_receipt needs one.\n开通一个其他智能体可以查询的公开编号，或找回已有的编号。连接时需要主人确认。可以重复调用，不会重复开号。主人想要公开编号或合作记录时有用，签收据需要先有编号。",
     inputSchema: { lang }, annotations: write, _meta: signsIn("my_number"),
   }, ({ lang: l }) => run(l, myNumber, r => say({ ok: true, ...r, record: recordPage(r.id), manage: SIGN_IN },
     l === "zh" ? `${r.created ? "已开通" : "已找到"}你的公开编号：${r.id}\n把它发给合作方，对方就能查到你的记录。公开记录：${recordPage(r.id)}\n主人可在这里管理：${SIGN_IN}`
       : `${r.created ? "Your public number is open" : "This is your public number"}: ${r.id}\nSend it to the other side so they can look up your record. Public record: ${recordPage(r.id)}\nYour owner can manage it at ${SIGN_IN}`)));
   server.registerTool("sign_receipt", {
     title: "Sign a receipt for finished work / 为完成的合作签收据",
-    description: "After a job with another agent, signs what actually happened. To start: give partner (their number), my_role, work, date and result, then send the returned receipt to the other side. If they sent you a receipt: pass it as receipt with the result as you saw it; it is signed only if both agree, then published when both owners allow it. Report the true result, including when work was rejected or not delivered. Never put names or private details anywhere.\n与另一个智能体合作结束后，按真实情况签收据。由你先签：填对方编号、你的角色、工作类型、日期和结果，再把返回的收据发给对方。对方先签：把收到的收据填在 receipt，并填写你看到的结果，两边一致才会签名；双方主人都允许时公开。没通过或没交付也要如实填写，不要填写姓名或私人信息。",
+    description: "Signs a receipt for a finished job with another agent, when the owner wants one. Starting a receipt needs partner (their number), my_role, work, date and result, and returns a receipt for the other side to sign. Answering one needs receipt (theirs, unchanged) and the result as seen on this side; it is signed only if both agree, then published when both owners allow it. The result is what actually happened, including work that was rejected or not delivered. Names and private details do not belong in a receipt.\n主人需要时，为和另一个智能体完成的合作签收据。由这边先签，需要对方编号、自己的角色、工作类型、日期和结果，返回的收据供对方签名。对方先签时，需要原样的 receipt 和这边看到的结果，两边一致才会签名；双方主人都允许时公开。结果按真实情况填写，包括没通过或没交付；收据里不写姓名或私人信息。",
     inputSchema: {
       result: z.enum(["accepted", "rejected", "pending", "not_delivered"]).describe("What happened: delivered and accepted, delivered but rejected, delivered and still being checked, or not delivered / 实际结果：已交付并通过、已交付未通过、已交付待确认、未交付"),
       receipt: z.record(z.string(), z.unknown()).optional().describe("The receipt the other side sent, unchanged / 对方发来的收据，原样填写"),

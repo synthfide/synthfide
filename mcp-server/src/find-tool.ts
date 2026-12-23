@@ -12,7 +12,7 @@ export const findInput = z.strictObject({
   no_sign_in: z.boolean().default(false).describe("Only show lists or samples seen without signing in. / 只看免登录读到清单或通过练习的工具。"),
   read_only: z.boolean().default(false).describe("Only show features marked read-only. / 只看标为只读的功能。"),
   limit: z.int().min(1).max(3).default(3).describe("Total across both lists. / 两份清单合计上限。"),
-  lang: z.enum(["en", "zh"]).default("en"),
+  lang: z.enum(["en", "zh"]).default("en").describe("Answer language. / 回答语言。"),
 });
 export type FindInput = z.infer<typeof findInput>;
 const token = z.string().regex(/^[a-z0-9]{2,}$/);

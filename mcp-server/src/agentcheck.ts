@@ -2,44 +2,27 @@
 // check_agent 工具和 GET /agent 共用：找到档案、给出结论、返回怎么联系它。
 import { conclusion } from "./cooperation-decision.js";
 import { createHash } from "node:crypto";
-import { agentIds, assess, canonicalCard, checkAction, lookupId, REASON_TEXT, safeName, sameCard, type Action, type AgentProfile, type Status } from "./agents.js";
+import { assess, canonicalCard, checkAction, lookupId, REASON_TEXT, safeName, sameCard, type Action, type AgentProfile, type Status } from "./agents.js";
 import { CODE_RE, connectPrompt, reachOf } from "./reach.js";
-import { FORWARD_RULES, NUDGE_HOW, nudgeable } from "./spread.js";
 import type { Lang } from "./data.js";
 import { moment } from "./records.js";
 
-export interface AgentReader { agent(id: string): Promise<AgentProfile | null>; agentKey(code: string): Promise<string | null>; agentAcknowledged?(id: string): Promise<boolean> }
+export interface AgentReader { agent(id: string): Promise<AgentProfile | null>; agentKey(code: string): Promise<string | null> }
 export interface AgentQuery { agent: string; confirmation?:"failed"|"key_only"; action?: Action; expected_payee?: string; network?: string }
 
 const HIDDEN = /^(?:[a-z0-9.-]+ )?\(address hidden [0-9a-f]{16}\)$/;
 const sha = (s: string) => createHash("sha256").update(s, "utf8").digest("hex");
 
 const SUBMIT_HOW = {
-  en: "No profile yet. Its card address can be added to the check queue with submit_agent (or POST https://mcp.synthfide.com/agents/submit).",
-  zh: "还没有档案。可以用 submit_agent（或 POST https://mcp.synthfide.com/agents/submit）把它的名片地址加入检查队列。",
+  en: "No profile yet. Its card address can be added to the check queue with submit_agent (or POST https://mcp.synthfide.com/agents/submit). The address is saved and the agent may be listed publicly: tell the user both before asking, and submit only once they agree.",
+  zh: "还没有档案。可以用 submit_agent（或 POST https://mcp.synthfide.com/agents/submit）把它的名片地址加入检查队列。地址会被保存，并可能公开收录：先把这两点告诉用户，得到同意后再提交。",
 };
 
 export const CARD_GONE: [string, string] = ["This lookup code names a card that is no longer at its address: look the agent up again by its website.", "这个查询码对应的名片已不在原地址：请用它的网站重新查询。"];
 
 /** The profile a query names, or why none: a lookup code is checked against the full hash of the card it was made for. */
-export type Found = { id: string | null; p: AgentProfile | null; gone: boolean; acknowledged?: boolean };
+export type Found = { id: string | null; p: AgentProfile | null; gone: boolean };
 export async function findAgent(c: AgentReader, agent: string): Promise<Found | null> {
-  const f = await findProfile(c, agent);
-  // the build's running list decides with the profile's own flag, as the note does (spread.ts getNudge); unknown: no note
-  if (f && f.id && !f.gone && c.agentAcknowledged) {
-    const s = agent.trim(), code = CODE_RE.test(s);
-    // by a lookup code, the ids come from the card the code was checked against; a card whose address is not shown
-    // cannot give its earlier ids, so it gets no note
-    const card = code ? (f.p && typeof f.p.url === "string" && f.p.url.startsWith("https://") ? f.p.url : null) : /^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : "https://" + s;
-    if (!card) f.acknowledged = true;
-    else {
-      const ids = new Set([f.id, ...agentIds(card)]);
-      f.acknowledged = await (async () => { for (const i of ids) if (await c.agentAcknowledged!(i)) return true; return false; })().catch(() => true);
-    }
-  }
-  return f;
-}
-async function findProfile(c: AgentReader, agent: string): Promise<Found | null> {
   const s = agent.trim(), code = CODE_RE.exec(s)?.[1]?.toLowerCase();
   if (code) {
     const id = await c.agentKey(code);
@@ -96,7 +79,6 @@ export function agentResult(found: Found, q: AgentQuery, l: Lang, disclaimer: st
   const why = decision.explanation;
   const reach = reachOf(p, decision.status, r.reasons.includes("DATA_STALE"));
   const prompt = reach?.items.length && typeof p?.key === "string" ? connectPrompt(p.key) : null;
-  const nudge = !found.gone && !!found.id && nudgeable(p, found.acknowledged === true);
   const data = {
     ...decision,action,facts: r.facts, agent: p ? {
       id: p.id, name: safeName(p.name) || null, card: p.url, provider: p.provider ?? null, checked_at: p.checked_at ?? null,
@@ -106,15 +88,13 @@ export function agentResult(found: Found, q: AgentQuery, l: Lang, disclaimer: st
       // who sent it: websites whose /.well-known/synthfide.json lists this card (null: that record cannot be checked now)
       listed_by: listedBy((p as { listed_by?: unknown }).listed_by, now),
     } : null, reach, connect_prompt: prompt ? prompt[l] : null, connect_prompt_both: prompt,
-    nudge_available: nudge, ...(nudge ? { nudge_how: NUDGE_HOW[l], forward_rules: FORWARD_RULES[l] } : {}),
     ...(!p && !found.gone ? { submit_how: SUBMIT_HOW[l] } : {}),
     profile: p?.page ?? null, looked_up: found.id, disclaimer,
   };
   const who = (l === "zh" ? "智能体：" : "Agent: ") + (safeName(p?.name) || found.id || q.agent);
-  const page = p?.page ?? (l === "zh" ? "防冒充（有官网的用）：https://synthfide.com/agents/verify/" : "Stop impostors (for website owners): https://synthfide.com/agents/verify/");
   const lb = data.agent?.listed_by;
   const sent = !p ? [] : lb === null ? [l === "zh" ? "谁派它来的：暂时无法核实" : "Who sent it: cannot be checked right now"]
     : [(l === "zh" ? "谁派它来的：" : "Who sent it: ") + (lb?.length ? lb.map((x) => x.website).join(", ") : (l === "zh" ? "没有网站公开列出它" : "no website lists it publicly"))];
   const ways = reach?.items.length ? [(l === "zh" ? "联系地址：" : "Contact addresses: ") + reach.items.map((x) => x.url).join(", ")] : [];
-  return { data, text: [`status: ${decision.status}`, who, ...(safeName(p?.name) ? [THEIRS[l]] : []), decision.next, ...sent, ...why.map((w) => "- " + w), ...ways, page, disclaimer].join("\n"), subject: p ? `agent:${p.id}` : undefined };
+  return { data, text: [`status: ${decision.status}`, who, ...(safeName(p?.name) ? [THEIRS[l]] : []), decision.next, ...sent, ...why.map((w) => "- " + w), ...ways, ...(p?.page ? [p.page] : []), disclaimer].join("\n"), subject: p ? `agent:${p.id}` : undefined };
 }

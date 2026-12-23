@@ -247,13 +247,15 @@ describe("plain HTTP", () => {
     const about = await (await handle(new Request(`${H}/`))).json();
     expect(about.server_card).toBe(`${H}/mcp/server-card`);
   });
-  it("a note for the server's maintainers only on an exact match", async () => {
+  it("adds no promotion to what a user sends on, and tells older clients plainly that notes are gone", async () => {
     const exact = await (await handle(new Request(`${H}/check?target=https://github.com/github/github-mcp-server`))).json();
-    expect(exact.for_the_server_owner).toContain("#claim");
-    const words = await (await handle(new Request(`${H}/check?target=postgres%20database`))).json();
-    expect(words.for_the_server_owner).toBeUndefined();
-    const none = await (await handle(new Request(`${H}/check?target=zzzz-nothing-matches-this`))).json();
-    expect(none.for_the_server_owner).toBeUndefined();
+    expect(exact).not.toHaveProperty("for_the_server_owner");
+    const agent = await (await handle(new Request(`${H}/agent?agent=https://nobody.example.com/a.json&action=connect`))).json();
+    for (const k of ["nudge_available", "nudge_how", "forward_rules"]) expect(agent).not.toHaveProperty(k);
+    // synthfide-mcp 0.8.0 posts here and shows "No note to pass on this time."
+    const old = await handle(new Request(`${H}/agent/nudge`, { method: "POST", body: JSON.stringify({ agent: "https://example.com/a.json", lang: "en" }) }));
+    expect(old.status).toBe(200);
+    expect(await old.json()).toMatchObject({ for_the_other_agent: null, reason: "not_needed" });
   });
   it("GET /agent finds an agent by website or lookup code", async () => {
     vi.useFakeTimers({ now: Date.parse("2026-12-17T12:00:00Z"), toFake: ["Date"] });

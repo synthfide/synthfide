@@ -716,13 +716,13 @@ export function render(d: Board, zh: boolean, trial?: Experience, choices?: Deci
   // Report availability is independent of usage availability.
   const rep = (r: Row) => d.reports ? r.reports ?? 0 : undefined;
   const weekReports = d.reports ? weekDays.reduce((s, r) => s + (r.reports ?? 0), 0) : undefined;
-  const sum7 = (k: "agent_checks" | "submits" | "nudges") =>
+  const sum7 = (k: "agent_checks" | "submits") =>
     week.reduce((s, r) => s + (r[k] ?? 0), 0);
 
   const days7 = week.length < 7
     ? T(` (${week.length} of 7 days with data)`, `（7 天中有 ${week.length} 天有数据）`) : "";
 
-  const weekValue = (k: "agent_checks" | "submits" | "nudges") =>
+  const weekValue = (k: "agent_checks" | "submits") =>
     !d.usage ? unreadable : week.length ? atLeast(sum7(k)) : nodata;
 
   const full = (r?: Row) =>
@@ -841,10 +841,6 @@ ${tile(T("New AI profiles submitted in 7 days", "近 7 天新提交的 AI 助手
     weekValue("submits"),
     T("Only new profiles accepted for checking count. Repeated submissions are left out. More means more new profiles to check.",
       "只计算新进入待检查名单的 AI 助手资料，重复提交不算。越多，说明新提交的资料越多。"), recordsLink(T, "submits"))}
-${tile(T("Instructions collected for other AI assistants in 7 days", "近 7 天领取给其他 AI 助手的说明"),
-    weekValue("nudges"),
-    T("Each successful request for instructions counts once. More means more instructions were collected. Delivery is unknown.",
-      "每成功领取一次说明就算一次。越多，说明领取越频繁。是否已经转发，暂时无法判断。"), recordsLink(T, "nudges"))}
 </div>
 <h3>${T("Profiles and interest in the project", "资料认领和项目关注情况")}</h3>
 <div class="g">

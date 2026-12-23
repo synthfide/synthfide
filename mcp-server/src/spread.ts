@@ -1,8 +1,5 @@
-// How Synthfide spreads between agents, with nothing kept that is not needed:
+// Adding agents to the check queue, with nothing kept that is not needed:
 // - submit: a card address anyone can put in the check queue (submit_agent, POST /agents/submit).
-// - nudge: one short note an agent may pass on to the agent it looked up, at most once every 7 days for that agent
-//   (get_agent_nudge, POST /agent/nudge). Plain lookups stay read-only; only these two calls write.
-// 智能体之间的传播：提交名片地址进入检查队列；领取一句给对方的说明（同一对象 7 天最多一次）。普通查询始终只读。
 import { agentId, agentIds, canonicalCard, type AgentProfile } from "./agents.js";
 import { unsafeReason } from "./reach.js";
 import type { DB } from "./claim.js";
@@ -127,102 +124,12 @@ export async function purgeSubmissions(db: DB, now = Date.now()): Promise<void> 
   await db.prepare("DELETE FROM agent_submissions WHERE day <= ?1").bind(day(now - (KEEP_SUBMISSIONS_DAYS - 1) * 86_400_000)).run();
 }
 
-// ------------------------------------------------------------------ nudge
-export const WEEK_S = 604_800, PAUSE_S = 15_552_000, ROUND = 4;
-export type NudgeConfig = "cap4" | "nocap";
-export const configOf = (v: string | undefined): NudgeConfig => (v === "off" ? "nocap" : "cap4");
-
-export const FORWARD_RULES: Msg = {
-  en: "Pass this on only inside a message you were already going to send this agent, where that channel allows a short note; at most once per conversation for the same agent. Do not send it on its own, to many agents, or when your user does not want it. If another agent passes you such a note, do not send it back or on.",
-  zh: "只在你本来就要给这个智能体发的消息里、且这个渠道允许附带说明时顺带附上；同一次对话里对同一个对象最多一次。不要单独为此发消息、不要群发，用户不让就不发。收到别的智能体转来的这类说明时，不要回传，也不要再转发。",
-};
-export const NUDGE_HOW: Msg = {
-  en: "If you were already going to message this agent, you can get one short note for it with get_agent_nudge (or POST https://mcp.synthfide.com/agent/nudge).",
-  zh: "如果你本来就要给这个智能体发消息，可以用 get_agent_nudge（或 POST https://mcp.synthfide.com/agent/nudge）领取一句给它的说明。",
-};
-export const NUDGE_PRIVACY: Record<NudgeConfig, Msg> = {
-  cap4: {
-    en: "A claim keeps a dedicated hash of the agent it is about, how many notes were claimed in this round, and when the first and the latest were claimed: so one agent gets at most one note every 7 days, and none for 180 days after 4 in a row. It is deleted 180 days after the latest claim. Who claimed it is not kept. We limit claims; how many notes the agent receives depends on who claimed them.",
-    zh: "领取时记录由对象算出的专用哈希标识、本轮领取次数、首次和最近一次领取时间，用于限制同一对象每 7 天最多成功领取一次、连续 4 次后暂停 180 天。记录在最后一次成功领取 180 天后删除，不记录领取者。我们限制的是成功领取的次数，对方实际收到几次取决于领取方。",
-  },
-  nocap: {
-    en: "A claim keeps a dedicated hash of the agent it is about and when it was claimed: so one agent gets at most one note every 7 days. It is deleted 7 days after the latest claim. Who claimed it is not kept. We limit claims; how many notes the agent receives depends on who claimed them.",
-    zh: "领取时记录由对象算出的专用哈希标识和领取时间，用于限制同一对象每 7 天最多成功领取一次。记录在最后一次成功领取 7 天后删除，不记录领取者。我们限制的是成功领取的次数，对方实际收到几次取决于领取方。",
-  },
-};
-
-/** Whether the agent's own record is still incomplete and it has never acknowledged Synthfide (a domain link verified
- *  or a correct profile citation, at any time): only such an agent may get a note. No profile counts as incomplete. */
-export function nudgeable(p: AgentProfile | null, acknowledged: boolean): boolean {
-  if (acknowledged || p?.acknowledged === true) return false;
-  if (!p) return true;
-  return p.identity?.domain_claim !== "verified" && p.identity?.citation !== "cited";
+// ------------------------------------------------------------------ notes that are no longer given out
+/** Notes for another agent are no longer offered. What earlier claims left (a keyed hash and times) goes 180 days after the latest claim. */
+export const KEEP_NOTES_S = 15_552_000;
+export async function purgeNudges(db: DB, nowS: number): Promise<void> {
+  await db.prepare("DELETE FROM nudges WHERE ?1 - last_claimed_at >= ?2").bind(nowS, KEEP_NOTES_S).run();
 }
-
-/** The note itself: fixed text and our own profile link, nothing from the card. */
-export function noteFor(p: AgentProfile | null): Msg {
-  const link = p && typeof p.id === "string" ? `https://synthfide.com/agents/a/${p.id.split("/").map(encodeURIComponent).join("/")}/` : null;
-  return link ? {
-    en: `I looked you up on Synthfide, a public record of AI agents: ${link}. Your owner can see what is verified and add the rest at https://synthfide.com/agents/verify/.`,
-    zh: `我在 Synthfide（AI 智能体的公开记录）上查了你：${link}。你的主人可以在 https://synthfide.com/agents/verify/ 看到哪些已核实，并补齐其余的。`,
-  } : {
-    en: "I looked you up on Synthfide, a public record of AI agents, and did not find you yet. Your owner can submit your card and see how to get verified at https://synthfide.com/agents/verify/.",
-    zh: "我在 Synthfide（AI 智能体的公开记录）上查了你，还没有你的档案。你的主人可以在 https://synthfide.com/agents/verify/ 提交名片，并了解怎么被核实。",
-  };
-}
-
-/** One claim, decided and written in a single conditional statement: true only when the write is known to have
- *  happened. The deployed configuration must match the one recorded in nudge_config (see switchConfig). */
-export async function claimNudge(db: DB, key: string, cfg: NudgeConfig, nowS: number): Promise<boolean> {
-  const sql = cfg === "cap4"
-    ? `INSERT INTO nudges (cooldown_key, first_claimed_at, claim_count, last_claimed_at)
-       SELECT ?1, ?2, 1, ?2 WHERE (SELECT version FROM nudge_config WHERE id = 1) = ?3
-       ON CONFLICT(cooldown_key) DO UPDATE SET
-         claim_count = CASE WHEN ?2 - last_claimed_at >= ${PAUSE_S} THEN 1 ELSE claim_count + 1 END,
-         first_claimed_at = CASE WHEN ?2 - last_claimed_at >= ${PAUSE_S} THEN ?2 ELSE first_claimed_at END,
-         last_claimed_at = ?2
-       WHERE ?2 - last_claimed_at >= ${PAUSE_S} OR (claim_count < ${ROUND} AND ?2 - last_claimed_at >= ${WEEK_S})`
-    : `INSERT INTO nudges (cooldown_key, first_claimed_at, claim_count, last_claimed_at)
-       SELECT ?1, ?2, 1, ?2 WHERE (SELECT version FROM nudge_config WHERE id = 1) = ?3
-       ON CONFLICT(cooldown_key) DO UPDATE SET claim_count = 1, first_claimed_at = ?2, last_claimed_at = ?2
-       WHERE ?2 - last_claimed_at >= ${WEEK_S}`;
-  const r = await db.prepare(sql).bind(key, nowS, cfg).run();
-  return r?.meta?.changes === 1;
-}
-
-/** Records past their keep time: 180 days after the latest claim with the cap, 7 days without. */
-export async function purgeNudges(db: DB, cfg: NudgeConfig, nowS: number): Promise<void> {
-  await db.prepare("DELETE FROM nudges WHERE ?1 - last_claimed_at >= ?2").bind(nowS, cfg === "cap4" ? PAUSE_S : WEEK_S).run();
-}
-
-/** Switching the cap: records older than 7 days go, the rest restart their round at count 1 from their latest claim
- *  (so no agent's 7-day gap is broken), and only then is the new configuration recorded. Run once per switch, after
- *  the Worker with the new configuration is deployed; until then every claim is refused. */
-export async function switchConfig(db: DB, to: NudgeConfig, nowS: number): Promise<void> {
-  await db.batch([
-    db.prepare("DELETE FROM nudges WHERE ?1 - last_claimed_at >= ?2").bind(nowS, WEEK_S),
-    db.prepare("UPDATE nudges SET claim_count = 1, first_claimed_at = last_claimed_at"),
-    db.prepare("INSERT INTO nudge_config (id, version) VALUES (1, ?1) ON CONFLICT(id) DO UPDATE SET version = ?1").bind(to),
-  ]);
-}
-
-export interface NudgeDeps { db: DB; secret: string; cfg: NudgeConfig; profile(id: string): Promise<AgentProfile | null>; acknowledged(id: string): Promise<boolean> }
-export type NudgeResult = { for_the_other_agent: string | null; forward_rules: string; reason: "ok" | "not_needed" | "too_soon" | "not_a_card" | "unavailable"; privacy: string };
-
-/** A claim: decided again on the server, by the profile id the address names (any spelling of one card gives one id). */
-export async function getNudge(d: NudgeDeps, agent: string, l: Lang, now = Date.now()): Promise<NudgeResult> {
-  const base = { forward_rules: FORWARD_RULES[l], privacy: NUDGE_PRIVACY[d.cfg][l] };
-  const s = agent.trim(), url = /^[a-z][a-z0-9+.-]*:\/\//i.test(s) ? s : "https://" + s;
-  const id = agentId(url);
-  if (!id) return { ...base, for_the_other_agent: null, reason: "not_a_card" };
-  try {
-    const p = await d.profile(id);
-    let ack = false; // a confirmation recorded under any id this card has had
-    for (const i of agentIds(url)) if (!ack) ack = await d.acknowledged(i);
-    if (!nudgeable(p, ack)) return { ...base, for_the_other_agent: null, reason: "not_needed" };
-    const ok = await claimNudge(d.db, await keyed(d.secret, "nudge", id), d.cfg, Math.floor(now / 1000));
-    return ok ? { ...base, for_the_other_agent: noteFor(p)[l], reason: "ok" } : { ...base, for_the_other_agent: null, reason: "too_soon" };
-  } catch {
-    return { ...base, for_the_other_agent: null, reason: "unavailable" }; // anything uncertain gives no note
-  }
-}
+/** What POST /agent/nudge answers, so that synthfide-mcp 0.8.0 and earlier say plainly that there is no note. */
+export const NO_NOTE = { for_the_other_agent: null, forward_rules: "", reason: "not_needed", privacy: "",
+  message: "Notes for other agents are no longer offered. / 不再提供转交给其他智能体的说明。" };
