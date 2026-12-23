@@ -53,11 +53,14 @@ for (const path of Object.keys(pages)) test(`${path}: a feedback box can be clos
   await page.close();
 });
 
-test("on a phone the box stays inside the screen", async () => {
-  for (const path of ["/zh/", "/inner"]) {
-    const { page, link, cancel } = await open(path, { width: 360, height: 740 });
-    await link.click(); const b = await cancel.boundingBox();
-    assert.ok(b.x >= 0 && b.x + b.width <= 360, path);
+test("the box starts at the left edge, with Send and Cancel right after it on one line", async () => {
+  for (const path of ["/", "/zh/", "/inner"]) for (const width of [360, 1100, 1500]) {
+    const { page, link, input, send, cancel } = await open(path, { width, height: 740 }), where = path + " " + width;
+    await link.click();
+    const [i, s, c, foot] = await Promise.all([input, send, cancel, page.locator(path === "/inner" ? "footer" : "footer div:has(.fbline)")].map(x => x.boundingBox()));
+    assert.ok(Math.abs(i.x - foot.x) <= 1, where + ": left edge");
+    for (const [a, b] of [[i, s], [s, c]]) { assert.ok(b.x - a.x - a.width <= 8, where + ": gap"); assert.ok(Math.abs(a.y + a.height / 2 - b.y - b.height / 2) <= 2, where + ": one line"); }
+    assert.ok(c.x + c.width <= width, where + ": inside the screen");
     await page.close();
   }
 });

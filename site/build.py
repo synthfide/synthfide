@@ -132,7 +132,7 @@ def page(k, agent):
                    f'<a href="{r}{url}">{link} →</a></div>' for label, url, link, lines in columns)
     nav = nav_links(r, tr, home="./")
     fbph, fbsend, fbno, fberr, fblead = (json.dumps(tr(e, z), ensure_ascii=False) for e, z in [
-        ("What could be better? What else would help?", "哪里不好用？还想要什么？"), ("Send", "发送"), ("Cancel", "取消"),
+        ("What could be better?", "哪里不好用？还想要什么？"), ("Send", "发送"), ("Cancel", "取消"),
         ("Not sent. Please try again in a minute.", "没有发出，请过一分钟再试。"),
         ("We'd genuinely love to hear from you. One sentence is enough, and we read feedback every day.", "我们真心想听听你的想法。一句话就够，我们每天都会看。")])
     langsw = (f'<a href="./" hreflang="en" lang="en" aria-current="true">EN</a><a href="./zh/" hreflang="zh-CN" lang="zh-CN">中文</a>' if en

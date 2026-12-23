@@ -106,13 +106,14 @@ h1 em{white-space:nowrap}
 [hidden]{display:none!important}
 /* footer feedback: a link-sized button that opens a one-line box in place */
 footer:not(.mfoot) .fblink{background:none;border:0;padding:0;font:inherit;color:var(--ink);text-decoration:underline;text-underline-offset:2px;cursor:pointer}
-footer:not(.mfoot) .fbline{display:inline-flex;gap:6px;align-items:center;margin:6px 0 0 6px;flex-wrap:wrap}
-footer:not(.mfoot) .fbline input{font:inherit;font-size:13px;padding:5px 9px;border:1px solid var(--line);border-radius:8px;min-width:min(320px,70vw);background:#fff;color:var(--ink)}
-footer:not(.mfoot) .fbline button{font:inherit;font-size:13px;padding:5px 10px;border:0;border-radius:8px;background:#2563EB;color:#fff;cursor:pointer}
-footer:not(.mfoot) .fbline .fbno{background:none;color:var(--mute)}footer:not(.mfoot) .fbline .fbno:hover{background:#2563EB14}
+footer:not(.mfoot) .fbline{line-height:1.6}
+footer:not(.mfoot) .fbline input{font:inherit;font-size:13px;padding:5px 9px;margin-top:8px;border:1px solid var(--line);border-radius:8px;width:min(270px,100vw - 170px);text-overflow:ellipsis;background:#fff;color:var(--ink)}
+footer:not(.mfoot) .fbline button{font:inherit;font-size:13px;padding:5px 10px;margin-left:6px;border:0;border-radius:8px;background:#2563EB;color:#fff;cursor:pointer}
+footer:not(.mfoot) .fbline .fbno{background:none;color:var(--mute);padding:5px 4px}footer:not(.mfoot) .fbline .fbno:hover{background:#2563EB14}
 footer:not(.mfoot) .fbline button:disabled{opacity:.6;cursor:default}
 footer:not(.mfoot) .fbok{color:#15803D;margin-left:6px}footer:not(.mfoot) .fberr{color:#B45309;margin-left:4px}
-footer:not(.mfoot) .fblead{flex-basis:100%;color:var(--ink)}
+/* the words follow the link; the box starts a new line under it, at the same left edge */
+footer:not(.mfoot) .fblead{margin-left:6px;color:var(--ink)}footer:not(.mfoot) .fblead:after{content:"\A";white-space:pre}
 .rlink{margin-top:6px;font-size:14.5px}.rlink a{color:var(--b1);text-decoration:none;font-weight:550}.rlink a:hover{text-decoration:underline}
 /* one menu on every page: inline on wide screens, a Menu button that opens a panel on phones */
 .menu{display:none;align-items:center;gap:6px;font:500 14px 'Geist',sans-serif;color:var(--ink);background:#FFFFFFA6;border:1px solid #DCE7FB;border-radius:99px;padding:8px 16px;cursor:pointer}

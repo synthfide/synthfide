@@ -336,7 +336,7 @@
   // the footer's "Feedback": a one-line box in place
   document.querySelectorAll("[data-fb-open]").forEach(function(a){a.addEventListener("click",function(){var n=a.nextElementSibling;if(n&&n.classList.contains("fbwrap")){if(isOpen(n))return;n.remove()}
     var s=document.createElement("span");s.className="fbwrap";a.after(s);s.insertAdjacentHTML("beforeend",'<span class="fblead">'+T("We'd genuinely love to hear from you. One sentence is enough, and we read feedback every day.","我们真心想听听你的想法。一句话就够，我们每天都会看。")+'</span>');
-    var i=box(s,{kind:"other"},zh()?"哪里不好用？还想要什么？":"What could be better? What else would help?",a);i.focus()})});
+    var i=box(s,{kind:"other"},zh()?"哪里不好用？还想要什么？":"What could be better?",a);i.focus()})});
 })();
 // Delegation statements (synthfide.com/agents/delegation/): what a domain publicly lists, never an authorization.
 (function(){
