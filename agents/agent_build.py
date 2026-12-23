@@ -382,7 +382,7 @@ def index_page(profiles, root, n_hosts):
 {search_box(root, T, agent)}
 {f'<p class="qtry">{T("Top rated:", "分数最高：")} {chips}</p>' if chips else ''}
 <details class="fold" id="who"><summary>{T("Not on the list? Check who sent it by its card address", "名单里没有？用名片地址查谁派它来的")}</summary>{deleg_form()}<p class="muted">{T("Being listed only means the website publicly names the agent. It does not prove a request really came from it, or that a particular deal is approved.", "被列出只表示那个网站公开点名了这个智能体，不能证明某个请求确实来自它，也不能证明某笔交易已获批准。")}</p></details>
-<p class="muted">{T("Have an official website? ", "有自己的官网？")}<a href="{root}agents/verify/">{T("Stop others posing as your agent, and list the agents you send ›", "防止别人冒充你家的智能体，并列出你派出的智能体 ›")}</a></p>{get_id_line(T)}</section>
+<p class="muted">{T("Have an official website? ", "有自己的官网？")}<a href="{root}agents/verify/">{T("Stop others posing as your company's agent, and list the agents you send ›", "防止别人冒充你公司的智能体，并列出你派出的智能体 ›")}</a></p>{get_id_line(T)}</section>
 <section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Send this to your agent", "发给你的智能体")}</h2><p class="lead">{T("Paste it into your agent's chat. It will check other agents before it connects or shares data.", "粘贴到智能体的对话框，它会在连接或提供数据前先查一查对方。")}</p></div>
 <div class="prompt"><div class="bar"><b>{T("Text to send", "要发的话")}</b><button class="copy" type="button" data-copy-lang="agent-prompt">{T("Copy", "复制")}</button></div><blockquote id="agent-prompt-en" lang="en">{escape(AGENT_PROMPT_EN)}</blockquote><blockquote id="agent-prompt-zh-CN" lang="zh-CN">{escape(AGENT_PROMPT_ZH)}</blockquote></div></section>
 <section><h2>{T("Agents", "智能体")}</h2>
@@ -447,8 +447,8 @@ def ext_page(root):
 def verify_page(root):
     body = f'''
 <section class="mhero">{no_website(root, T)}<div class="tag">{T(*VERIFY[1:])}</div>
-<h1>{T("Stop others <em>posing as your agent</em>", "防止别人冒充<em>你家的智能体</em>")}</h1>
-<p class="sub">{T("Put one small file on your official website, and anyone can look up which agent is really yours.", "在你的官网放一个小文件，别人就能查到哪个才是真的。")}</p></section>
+<h1 class="whole">{T("Stop others posing as <em>your company's agent</em>", "防止别人冒充<em>你公司的智能体</em>")}</h1>
+<p class="sub">{T("Put one small file on your official website, and anyone can look up which agent is really yours. For companies and individuals alike: all it takes is a website of your own.", "在你的官网放一个小文件，别人就能查到哪个才是真的。公司或个人都行，只要有自己的网站。")}</p></section>
 <section><h2>{T("The file", "文件内容")}</h2>
 <pre class="codeblk" id="claimfile">// https://your-domain/.well-known/synthfide.json
 {{
@@ -488,7 +488,7 @@ def verify_page(root):
 </ul></section>
 <section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Let your coding agent do it", "让你的编程智能体来做")}</h2></div>
 <div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" data-copy-lang="claim-prompt">{T("Copy", "复制")}</button></div><blockquote id="claim-prompt-en" lang="en">{escape(CLAIM_PROMPT_EN)}</blockquote><blockquote id="claim-prompt-zh-CN" lang="zh-CN">{escape(CLAIM_PROMPT_ZH)}</blockquote></div></section>'''
-    return page("Stop others posing as your agent · 防止别人冒充你家的智能体 · Synthfide", "Put one small file on your official website, and anyone can look up which agent is really yours.", body, root, SITE + "/agents/verify/")
+    return page("Stop others posing as your company's agent · 防止别人冒充你公司的智能体 · Synthfide", "Put one small file on your official website, and anyone can look up which agent is really yours.", body, root, SITE + "/agents/verify/")
 
 
 def delegation_page(root):
