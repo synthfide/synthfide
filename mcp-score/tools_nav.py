@@ -16,11 +16,14 @@ NAV = (
     ("mcp/use/", "Let your AI check", "让AI去查"),
 )
 
+# For people who run a website. Everyone else gets an ID instead, so the name says whom the page is for.
+VERIFY = ("agents/verify/", "Verify an agent with your website (for developers)", "用网站证明智能体（开发者用）")
+
 TOOLS = NAV[1:] + (
     ("mcp/report/", "Ecosystem report", "生态报告"),
     ("mcp/early/", "Early Claim", "早期认领"),
     ("mcp/improved/", "Most improved this week", "本周进步榜"),
-    ("agents/verify/", "Show an agent is yours", "证明智能体是你的"),
+    VERIFY,
 )
 
 
@@ -53,3 +56,8 @@ def get_id(root, tr, plan=PLAN):
 def get_id_line(tr, plan=PLAN):
     """One line on the page about checking agents, for people who have one of their own."""
     return f'<p class="muted"><a href="{ID_SITE}explorer">{tr("Get an ID for your agent", "给你的智能体领一个编号")} ›</a></p>' if plan["opened"] else ""
+
+
+def no_website(tr, plan=PLAN):
+    """The first line of the page for website owners: anyone without a website is sent to get an ID instead."""
+    return f'<p class="noweb">{tr("No website?", "没有网站？")} <a href="{ID_SITE}explorer">{tr("Get an ID for your agent", "去领一个编号")} ›</a></p>' if plan["opened"] else ""

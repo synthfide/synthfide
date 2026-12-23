@@ -40,3 +40,5 @@ p.verdict{max-width:760px;margin:18px 0 0;padding:14px 18px;border-radius:14px;b
 #who h3{margin-top:22px}#who .delegform{margin-top:10px}
 details#who{max-width:680px;margin:14px 0 6px}details#who .delegform{margin-top:14px}
 .mhero h1 em{white-space:normal}
+/* the verify page starts by sending people without a website to the ID site */
+.noweb{width:fit-content;margin:0 0 22px;padding:12px 16px;border-radius:14px;background:#fff;border:1px solid #DCE7FB;font-size:16px;line-height:1.5}.noweb a{font-weight:600}

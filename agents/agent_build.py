@@ -13,7 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "mcp-score"))
 import claims as C  # noqa: E402
 from site_search import search_box, top_agent
-from tools_nav import get_id_line  # noqa: E402
+from tools_nav import VERIFY, get_id_line, no_website  # noqa: E402
 import build as MB  # noqa: E402  the site's page frame
 import agent_card as A  # noqa: E402
 import agent_score as S  # noqa: E402
@@ -382,7 +382,7 @@ def index_page(profiles, root, n_hosts):
 {search_box(root, T, agent)}
 {f'<p class="qtry">{T("Top rated:", "分数最高：")} {chips}</p>' if chips else ''}
 <details class="fold" id="who"><summary>{T("Not on the list? Check who sent it by its card address", "名单里没有？用名片地址查谁派它来的")}</summary>{deleg_form()}<p class="muted">{T("Being listed only means the website publicly names the agent. It does not prove a request really came from it, or that a particular deal is approved.", "被列出只表示那个网站公开点名了这个智能体，不能证明某个请求确实来自它，也不能证明某笔交易已获批准。")}</p></details>
-<p class="muted">{T("Run an agent yourself? ", "你自己运营智能体？")}<a href="{root}agents/verify/">{T("Show that it is yours, and list the agents you send ›", "证明它是你的，并列出你派出的智能体 ›")}</a></p>{get_id_line(T)}</section>
+<p class="muted">{T("Have your own website? ", "有自己的网站？")}<a href="{root}agents/verify/">{T("Verify your agent with it, and list the agents you send ›", "用网站证明智能体，并列出你派出的智能体 ›")}</a></p>{get_id_line(T)}</section>
 <section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Send this to your agent", "发给你的智能体")}</h2><p class="lead">{T("Paste it into your agent's chat. It will check other agents before it connects or shares data.", "粘贴到智能体的对话框，它会在连接或提供数据前先查一查对方。")}</p></div>
 <div class="prompt"><div class="bar"><b>{T("Text to send", "要发的话")}</b><button class="copy" type="button" data-copy-lang="agent-prompt">{T("Copy", "复制")}</button></div><blockquote id="agent-prompt-en" lang="en">{escape(AGENT_PROMPT_EN)}</blockquote><blockquote id="agent-prompt-zh-CN" lang="zh-CN">{escape(AGENT_PROMPT_ZH)}</blockquote></div></section>
 <section><h2>{T("Agents", "智能体")}</h2>
@@ -446,8 +446,8 @@ def ext_page(root):
 
 def verify_page(root):
     body = f'''
-<section class="mhero"><div class="tag">{T("Verify your agent", "验证你的智能体")}</div>
-<h1>{T("Link <em>your agent</em> to your domain", "把<em>你的智能体卡片</em>与域名关联")}</h1>
+<section class="mhero">{no_website(T)}<div class="tag">{T(*VERIFY[1:])}</div>
+<h1>{T("Show an agent is yours <em>with your website</em>", "用<em>你的网站</em>证明智能体是你的")}</h1>
 <p class="sub">{T("Add one file to your domain. The next daily scan links your agent card to your domain. Other agents then see the link in check_agent.", "在你的域名下加一个文件。下一次每日扫描会把你的智能体卡片与域名关联起来，其他智能体用 check_agent 查询时就能看到。")}</p></section>
 <section><h2>{T("The file", "文件内容")}</h2>
 <pre class="codeblk" id="claimfile">// https://your-domain/.well-known/synthfide.json
@@ -487,7 +487,7 @@ def verify_page(root):
 </ul></section>
 <section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Let your coding agent do it", "让你的编程智能体来做")}</h2></div>
 <div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" data-copy-lang="claim-prompt">{T("Copy", "复制")}</button></div><blockquote id="claim-prompt-en" lang="en">{escape(CLAIM_PROMPT_EN)}</blockquote><blockquote id="claim-prompt-zh-CN" lang="zh-CN">{escape(CLAIM_PROMPT_ZH)}</blockquote></div></section>'''
-    return page("Verify your agent · Synthfide", "Link your A2A agent card to your domain with one file.", body, root, SITE + "/agents/verify/")
+    return page("Verify an agent with your website · 用网站证明智能体 · Synthfide", "Link your A2A agent card to your domain with one file.", body, root, SITE + "/agents/verify/")
 
 
 def delegation_page(root):
