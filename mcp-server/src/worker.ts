@@ -300,8 +300,10 @@ const NOT_RECORDED = "not_recorded";
 type HttpObservation = (tool: string, outcome: string, subject?: string) => void;
 
 // Hosted numbers are offered to everyone once HOSTED = "1" is set in worker/wrangler.toml. Until then only a client that
-// sends this header sees them, to try the live service. It is a switch for display, not a permission: the owner still signs in.
-const preview = (env: Env, req: Request) => env.HOSTED !== "1" && req.headers.get("x-synthfide-preview") === "1";
+// sends this header, or connects to /mcp?bind, sees them, to try the live service. It is a switch for display, not a
+// permission: the owner still signs in. /mcp?bind is the address for binding an app to a number, before and after that day.
+const binds = (req: Request) => new URL(req.url).search === "?bind";
+const preview = (env: Env, req: Request) => env.HOSTED !== "1" && (req.headers.get("x-synthfide-preview") === "1" || binds(req));
 const hosted = (env: Env, req: Request) => (env.HOSTED === "1" || preview(env, req)) && env.OUTCOMES ? env.HOSTED_KEYS : undefined;
 const lookupNumber = (env: Env): Lookup => (query,lang,known) => identityCheck(scores(env),query,lang,
   async (id,offset,history,card) => records(env.OUTCOMES as unknown as DB,id,offset,Date.now(),history,card),known);
@@ -419,7 +421,7 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
         req = new Request(req.url, { method: "POST", headers: req.headers, body });
         info = clientInfoName(body);
         if (info != null) client = classify(req.headers.get("user-agent"), true, info);
-        const entry = hosted(env, req) && await gate(hosted(env, req)!, body, req.headers.get("authorization"), req.headers.get("user-agent") ?? "", preview(env, req));
+        const entry = hosted(env, req) && await gate(hosted(env, req)!, body, req.headers.get("authorization"), req.headers.get("user-agent") ?? "", preview(env, req), binds(req));
         if (entry && "response" in entry) {
           for (const [k, v] of Object.entries(CORS)) entry.response.headers.set(k, v);
           return entry.response;
@@ -569,7 +571,7 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
       httpUse("http_search", hits.length ? "ok" : "not_found");
       return json({ query: q, results: hits.map((h) => ({ name: h.name, score: h.score })), more: `${url.origin}/check?target=<name>` });
     }
-    if ((env.HOSTED === "1" || new URL(req.url).search === "?preview") && (path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-protected-resource/mcp")) return json(resourceMetadata);
+    if ((env.HOSTED === "1" || binds(req)) && (path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-protected-resource/mcp")) return json(resourceMetadata);
     if (path === "/mcp/server-card") return json(serverCard(url.origin));
     if (path === "/.well-known/ai-catalog.json") return json(aiCatalog(url.origin));
     if (path === "/openapi.json") return json(openapi(url.origin));
