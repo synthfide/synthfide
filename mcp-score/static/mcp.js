@@ -293,19 +293,24 @@
   window.SF_feedback=send;
   function said(el,b){el.innerHTML='<span class="fbok">✓ '+T(esc(b.receipt.en),esc(b.receipt.zh))+'</span>'}
   function notSent(el){el.innerHTML='<span class="fberr">'+T("We couldn't confirm delivery. Keep your feedback and try again later. Lookups are still available.","暂时无法确认反馈是否送达。请保留内容，稍后再提交。查询可继续使用。")+'</span>'}
-  // a one-line box; Enter sends (never while an input method is composing), Esc closes; it never takes focus by itself
-  function box(el,extra,ph){el.insertAdjacentHTML("beforeend",'<span class="fbline"><input type="text" maxlength="2000" placeholder="'+esc(ph)+'" aria-label="'+esc(ph)+'"><button type="button">'+T("Send","发送")+'</button></span>');
-    var line=el.lastElementChild,i=line.querySelector("input"),b=line.querySelector("button");
+  // a one-line box; Enter sends (never while an input method is composing), Cancel or Esc closes and returns to the
+  // link that opened it; it never takes focus by itself
+  function box(el,extra,ph,from){el.insertAdjacentHTML("beforeend",'<span class="fbline"><input type="text" maxlength="2000" placeholder="'+esc(ph)+'" aria-label="'+esc(ph)+'"><button type="button">'+T("Send","发送")+'</button><button type="button" class="fbno">'+T("Cancel","取消")+'</button></span>');
+    var line=el.lastElementChild,i=line.querySelector("input"),b=line.querySelector("button"),no=line.querySelector(".fbno");
+    // what is already on its way cannot be cancelled
+    no.addEventListener("click",function(){(el.classList.contains("fbwrap")?el:line).remove();if(from)from.focus()});
     // one request at a time; a send that does not go through keeps the text and the button so it can be sent again
-    function go(){var m=i.value.trim();if(m.length<3||b.disabled)return;b.disabled=true;var old=line.querySelector(".fberr");if(old)old.remove();
+    function go(){var m=i.value.trim();if(m.length<3||b.disabled)return;b.disabled=no.disabled=true;var old=line.querySelector(".fberr");if(old)old.remove();
       var p={message:m};for(var k in extra)p[k]=extra[k];
-      send(p).then(function(r){said(line,r)},function(){b.disabled=false;line.insertAdjacentHTML("beforeend",' <span class="fberr">'+T("We couldn't confirm delivery. Keep your feedback and try again later. Lookups are still available.","暂时无法确认反馈是否送达。请保留内容，稍后再提交。查询可继续使用。")+'</span>')})}
-    b.addEventListener("click",go);i.addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.isComposing&&e.keyCode!==229){e.preventDefault();go()}if(e.key==="Escape")line.remove()});return i}
+      send(p).then(function(r){said(line,r)},function(){b.disabled=no.disabled=false;line.insertAdjacentHTML("beforeend",' <span class="fberr">'+T("We couldn't confirm delivery. Keep your feedback and try again later. Lookups are still available.","暂时无法确认反馈是否送达。请保留内容，稍后再提交。查询可继续使用。")+'</span>')})}
+    b.addEventListener("click",go);i.addEventListener("keydown",function(e){if(e.key==="Enter"&&!e.isComposing&&e.keyCode!==229){e.preventDefault();go()}if(e.key==="Escape"&&!e.isComposing)no.click()});return i}
+  // the link pressed again: an empty box closes, words already typed stay
+  function isOpen(el){var i=el.querySelector(".fbline input");if(!i)return false;if(i.value.trim())i.focus();else el.querySelector(".fbno").click();return true}
   // server page: "Tell us" at the end of the page; "Report a mistake" on each check
   function serverPage(sec,checks){var name=sec.getAttribute("data-name");if(!name||!checks)return;
     var wrong=sec.querySelector("[data-fb-wrong]");
-    if(wrong)wrong.addEventListener("click",function(){if(wrong.parentNode.querySelector(".fbline input"))return;
-      box(wrong.parentNode,{kind:"wrong_data",server:name},zh()?"哪里不对？一句话就够":"What looks wrong? One sentence is enough").focus()});
+    if(wrong)wrong.addEventListener("click",function(){if(isOpen(wrong.parentNode))return;
+      box(wrong.parentNode,{kind:"wrong_data",server:name},zh()?"哪里不对？一句话就够":"What looks wrong? One sentence is enough",wrong).focus()});
     checks.querySelectorAll("li[data-check]").forEach(function(li){var div=li.querySelector("div");
       div.insertAdjacentHTML("beforeend",'<button type="button" class="fbx">'+T("Report a mistake","报告错误")+'</button>');
       li.querySelector(".fbx").addEventListener("click",function(){var btn=this,id=li.getAttribute("data-check"),st=li.getAttribute("data-status");btn.disabled=true;
@@ -321,17 +326,17 @@
       where.querySelector(".fbnote button").addEventListener("click",function(){this.parentNode.remove()})}).catch(function(){})}
   window.SF_fbServer=serverPage;
   // agent profile: "Tell us" at the end of the page
-  document.querySelectorAll("[data-fb-wrong-agent]").forEach(function(a){a.addEventListener("click",function(){if(a.parentNode.querySelector(".fbline input"))return;
-    box(a.parentNode,{kind:"wrong_data",agent:a.getAttribute("data-fb-wrong-agent")},zh()?"哪里不对？一句话就够":"What looks wrong? One sentence is enough").focus()})});
+  document.querySelectorAll("[data-fb-wrong-agent]").forEach(function(a){a.addEventListener("click",function(){if(isOpen(a.parentNode))return;
+    box(a.parentNode,{kind:"wrong_data",agent:a.getAttribute("data-fb-wrong-agent")},zh()?"哪里不对？一句话就够":"What looks wrong? One sentence is enough",a).focus()})});
   // search with no match: "Add this"
   window.SF_fbNoMatch=function(q,el){if(!el||q.length<3)return;el.insertAdjacentHTML("beforeend",' <button type="button" class="fbadd">'+T("Ask to add “"+esc(q)+"”","希望收录“"+esc(q)+"”")+'</button>');
     var b=el.querySelector(".fbadd");b.addEventListener("click",function(){b.disabled=true;send({kind:"add_request",target:q}).then(function(r){var s=document.createElement("span");b.replaceWith(s);said(s,r)},function(){b.disabled=false;notSent(b)})})};
   var main=document.getElementById("main"),here=document.querySelector("section.srv[data-name]");
   if(main&&!here)notices(function(x){return x.kind!=="wrong_data"},main); // on a server page, serverPage shows that page's results
   // the footer's "Feedback": a one-line box in place
-  document.querySelectorAll("[data-fb-open]").forEach(function(a){a.addEventListener("click",function(){var n=a.nextElementSibling;if(n&&n.classList.contains("fbwrap")){if(n.querySelector(".fbline input"))return;n.remove()}
+  document.querySelectorAll("[data-fb-open]").forEach(function(a){a.addEventListener("click",function(){var n=a.nextElementSibling;if(n&&n.classList.contains("fbwrap")){if(isOpen(n))return;n.remove()}
     var s=document.createElement("span");s.className="fbwrap";a.after(s);s.insertAdjacentHTML("beforeend",'<span class="fblead">'+T("We'd genuinely love to hear from you. One sentence is enough, and we read feedback every day.","我们真心想听听你的想法。一句话就够，我们每天都会看。")+'</span>');
-    var i=box(s,{kind:"other"},zh()?"哪里不好用？还想要什么？":"What could be better? What else would help?");i.focus()})});
+    var i=box(s,{kind:"other"},zh()?"哪里不好用？还想要什么？":"What could be better? What else would help?",a);i.focus()})});
 })();
 // Delegation statements (synthfide.com/agents/delegation/): what a domain publicly lists, never an authorization.
 (function(){
