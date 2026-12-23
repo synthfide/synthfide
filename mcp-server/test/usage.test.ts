@@ -47,6 +47,7 @@ describe("callers", () => {
     expect(classify("GPTBot/1.1", false)).toBe("bot");
     expect(classify("node", true, "glama-inspector")).toBe("bot");
     expect(classify("synthfide-usage-board", false)).toBe("self");
+    expect(classify("node", true, "synthfide-compat")).toBe("self"); // named only in the MCP handshake
     expect(classify("Mozilla/5.0 (Windows NT 10.0) Chrome/130", false)).toBe("browser");
     expect(classify("curl/8.5.0", false)).toBe("script");
     expect(classify("python-httpx/0.27", false)).toBe("script");

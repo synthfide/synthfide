@@ -15,6 +15,7 @@ from mcp.client.streamable_http import streamable_http_client
 ROOT = Path(__file__).resolve().parents[1]
 GROUPS = json.loads((ROOT.parent / "mcp-score/trials/tasks.json").read_text(encoding="utf-8"))
 HOST = "https://mcp.synthfide.com"
+UA = {"User-Agent": "synthfide-compat"}  # the usage page never counts these as people's calls
 
 
 def validate(target, trial):
@@ -59,7 +60,7 @@ async def check(streams, sources):
 
 async def published():
     sources = {"site": {}, "/check": {}}
-    async with httpx.AsyncClient(timeout=20) as client:
+    async with httpx.AsyncClient(timeout=20, headers=UA) as client:
         for target in GROUPS:
             for name, url in (("site", f"https://synthfide.com/mcp/api/{target}.json"),
                               ("/check", HOST + "/check")):
@@ -70,8 +71,9 @@ async def published():
                 except (httpx.HTTPError, ValueError) as exc:
                     print(target, name, exc, file=sys.stderr)
                     sources[name][target] = None
-    async with streamable_http_client(HOST + "/mcp") as streams:
-        return await check(streams, sources)
+    async with httpx.AsyncClient(timeout=30, headers=UA, follow_redirects=True) as client:
+        async with streamable_http_client(HOST + "/mcp", http_client=client) as streams:
+            return await check(streams, sources)
 
 
 async def offline():

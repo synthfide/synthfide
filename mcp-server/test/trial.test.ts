@@ -20,6 +20,12 @@ const targets = Object.keys(groups);
 const today = new Date().toISOString().slice(0, 10);
 const ids = (rows: {id: string}[]) => rows.map(row => row.id);
 const reason = { en: "The tool was not marked read-only.", zh: "工具没有标明只读。" };
+// Live checks say who they are, so the usage page never counts them as people's calls.
+const live: typeof fetch = (url, init) => {
+  const headers = new Headers(init?.headers);
+  headers.set("user-agent", "synthfide-compat");
+  return fetch(url, { ...init, headers });
+};
 const client = { page: () => "", cardUrl: () => "" } as unknown as ScoreClient;
 
 function sample(target: string, date = today) {
@@ -449,4 +455,4 @@ it("rejects unexpected destinations, questions and duplicate evidence", () => {
   }
 });
 
-it.runIf(process.env.SYNTHFIDE_LIVE === "1").each(targets)("published lookups agree for %s", target => check(target, fetch), 90000);
+it.runIf(process.env.SYNTHFIDE_LIVE === "1").each(targets)("published lookups agree for %s", target => check(target, live), 90000);
