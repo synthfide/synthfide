@@ -31,7 +31,7 @@ export type Client = Kind | `agent:${string}`;
 /** The label for one request. `mcp` says the request spoke MCP (/mcp); `info` is clientInfo.name from initialize. */
 export function classify(ua: string | null, mcp: boolean, info?: string | null): Client {
   const u = (ua ?? "").toLowerCase().slice(0, 400), i = (info ?? "").toLowerCase().slice(0, 100);
-  if (u.includes("synthfide")) return "self"; // the project's own checks and tests
+  if (u.includes("synthfide") || i.startsWith("synthfide")) return "self"; // the project's own checks and tests
   if (BOT.test(u) || (i && BOT.test(i))) return "bot";
   for (const [name, re] of AGENTS) if (re.test(i) || re.test(u)) return `agent:${name}`;
   if (/^mozilla\//.test(u)) return "browser"; // a web page, also when it speaks MCP
