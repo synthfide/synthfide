@@ -34,3 +34,11 @@
 {"attempt":2,"checked_at":"2026-12-22T09:38:48.497047+00:00","date":"2026-12-22","error":"network","file":"chain.jsonl","version":"d703e8ddb819a090627a4ea77150ae0799d54cb904388e6b100adf345f85dd4b"}
 {"attempt":1,"checked_at":"2026-12-22T09:39:38.331058+00:00","date":"2026-12-22","file":"ed25519.pub","url":"https://web.archive.org/web/20261222093909/https://synthfide.com/mcp/archive/ed25519.pub","version":"d703e8ddb819a090627a4ea77150ae0799d54cb904388e6b100adf345f85dd4b"}
 {"date":"2026-12-23","published":"92e79d6efad362ab4cbca4ba345991a1afa14f2398574ac7ce461d9be9195a9a","status":"queued","version":"198b9edc29fb4422096ca8b9e65d0f29d2b661077b946e2df2ef99f64727af66"}
+{"attempt":1,"checked_at":"2026-12-23T06:23:48.981469+00:00","date":"2026-12-23","error":"content_differs","file":"2026-12-23.json","version":"198b9edc29fb4422096ca8b9e65d0f29d2b661077b946e2df2ef99f64727af66"}
+{"attempt":2,"checked_at":"2026-12-23T06:24:33.964394+00:00","date":"2026-12-23","error":"network","file":"2026-12-23.json","version":"198b9edc29fb4422096ca8b9e65d0f29d2b661077b946e2df2ef99f64727af66"}
+{"attempt":1,"checked_at":"2026-12-23T06:25:10.718164+00:00","date":"2026-12-23","error":"network","file":"2026-12-23.json.sig","version":"198b9edc29fb4422096ca8b9e65d0f29d2b661077b946e2df2ef99f64727af66"}
+{"attempt":2,"checked_at":"2026-12-23T06:25:47.423381+00:00","date":"2026-12-23","error":"network","file":"2026-12-23.json.sig","version":"198b9edc29fb4422096ca8b9e65d0f29d2b661077b946e2df2ef99f64727af66"}
+{"attempt":1,"checked_at":"2026-12-23T06:26:42.295831+00:00","date":"2026-12-23","error":"network","file":"chain.jsonl","version":"198b9edc29fb4422096ca8b9e65d0f29d2b661077b946e2df2ef99f64727af66"}
+{"attempt":2,"checked_at":"2026-12-23T06:27:18.957525+00:00","date":"2026-12-23","error":"network","file":"chain.jsonl","version":"198b9edc29fb4422096ca8b9e65d0f29d2b661077b946e2df2ef99f64727af66"}
+{"attempt":1,"checked_at":"2026-12-23T06:28:40.123677+00:00","date":"2026-12-23","error":"timeout","file":"ed25519.pub","version":"198b9edc29fb4422096ca8b9e65d0f29d2b661077b946e2df2ef99f64727af66"}
+{"attempt":2,"checked_at":"2026-12-23T06:30:01.268443+00:00","date":"2026-12-23","error":"timeout","file":"ed25519.pub","version":"198b9edc29fb4422096ca8b9e65d0f29d2b661077b946e2df2ef99f64727af66"}
