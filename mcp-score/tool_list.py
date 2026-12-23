@@ -1051,9 +1051,6 @@ def _recorded_by_all(c, k, seen):
     return all((seen.get(k) or {}).get(n, "") >= c["to_at"] for n in names)
 
 
-KEEP_AWAY_S = 90 * 86400  # how long an address that left the Registry is kept, counted from its last try, while a change of it is not recorded yet
-
-
 def _one_key(doc, tg):
     """Moves what was kept under another spelling of an address to its one key: the newest list, every change, and the
     stricter of both answers (hidden, tried)."""
@@ -1115,10 +1112,7 @@ def begin(registry, path, run, latest=None, first=False, clock=time.time, releas
         if len(keep) < len(ch):
             e["changes"] = keep
     # An address the Registry leaves out for a while is not read, but a change the history still has to record stays.
-    since = now_ts(clock() - KEEP_AWAY_S)
-    servers = {k: v for k, v in doc["servers"].items()
-               if k in tg or (max(v.get("tried_at") or "", (v.get("at") or "")[:10]) >= since[:10]
-                              and any(not _recorded_by_all(c, k, seen) for c in v.get("changes") or []))}
+    servers = {k: v for k, v in doc["servers"].items() if k in tg or any(not _recorded_by_all(c, k, seen) for c in v.get("changes") or [])}
     hosts = {h: t for h, t in doc["hosts"].items() if t > now}
     pending = [k for k in due(tg, servers, now[:10], hosts, now) if tg[k]["host"] not in held]
     out = {"v": FORMAT, "checked_at": now, "servers": servers, "hosts": hosts, "recorded": {k: v for k, v in seen.items() if k in servers},

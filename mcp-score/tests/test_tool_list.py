@@ -1317,17 +1317,15 @@ class Unfinished(unittest.TestCase):
             self.assertEqual(tc, [(X, "2026-12-18"), (X, "2026-12-19"), (Y, "2026-12-18"), (Y, "2026-12-19")])
             self.assertEqual(len(TL.load_state(p)["servers"][k]["changes"]), 1)
 
-    def test_an_old_change_of_an_address_read_until_yesterday_waits_ninety_days(self):
+    def test_a_change_waits_for_the_history_however_long_its_address_is_away(self):
         k, V = TL.key_of(URL), {"com.example/x": "1.0"}
         e = merge(None, {"era": "modern", "tools": [tool("a")]}, "2026-01-01", V)
-        for day, d in (("2026-01-02", "B"), ("2026-12-18", "B")):  # changed long ago, read until the 18th
-            e = merge(e, {"era": "modern", "tools": [tool("a", d)]}, day, V)
         with tempfile.TemporaryDirectory() as d:
             p = os.path.join(d, "t.json.gz")
-            for day, there in (("2026-12-19", True), ("2027-03-17", True), ("2027-03-20", False)):
-                TL.save_state(p, {"v": TL.FORMAT, "checked_at": ts("2026-12-18"), "servers": {k: e}, "hosts": {}})
-                TL.begin([], p, day, clock=lambda: _t(day + "T13:00:00Z"))
-                self.assertEqual(k in TL.load_state(p)["servers"], there, day)
+            for there, e in ((False, e), (True, merge(e, {"era": "modern", "tools": [tool("a", "B")]}, "2026-01-02", V))):
+                TL.save_state(p, {"v": TL.FORMAT, "checked_at": ts("2026-01-02"), "servers": {k: e}, "hosts": {}})
+                TL.begin([], p, "r", clock=lambda: _t("2027-01-02T13:00:00Z"))
+                self.assertEqual(k in TL.load_state(p)["servers"], there)
 
     def test_a_version_is_compared_only_when_both_reads_name_one(self):
         e = merge(None, {"era": "modern", "tools": [tool("a")]}, "2026-12-17", {"com.example/x": ""})
@@ -1508,9 +1506,6 @@ class Kept(unittest.TestCase):
             self.assertEqual((len(doc["servers"][k]["changes"]), doc["recorded"][k]), (1, {"com.example/x": "2026-12-19T12:00:00Z"}))
             TL.begin([], p, "r2", {n: {"before": {"remote:" + k: {"tools": "x", "tools_at": "2026-12-19T12:00:00Z"}}} for n in self.V}, clock=lambda: _t("2026-12-22T01:00:00Z"))
             self.assertEqual(TL.load_state(p)["servers"], {})
-            p = self.state(d, {k: self.changed()})
-            TL.begin([], p, "r3", clock=lambda: _t("2027-04-21T01:00:00Z"))
-            self.assertEqual(TL.load_state(p)["servers"], {})  # not kept for ever
 
     def test_the_same_run_opened_again_while_reading_counts_as_unfinished(self):
         k = TL.key_of(URL)
