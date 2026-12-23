@@ -42,9 +42,12 @@ async function load(path){
   menu.closest=()=>({classList:{toggle:()=>open=!open}});
   form.dataset.root=root;
   form.querySelectorAll=s=>s==='button[type="submit"]'?[submit]:[];
+  // The line about the Explorer plan, on the home page while mcp-server/keys/explorer.json says it is open.
+  const until=element();
+  until.dataset.until="9999-12-31T00:00:00Z";
   const document={...element(),documentElement:{lang:path?"zh-CN":"en",classList:{add(){}}},
     getElementById:id=>ids[id],createElement:element,
-    querySelector:s=>({".hsearch":form,"header .menu":menu,"[data-fb-open]":feedback})[s],
+    querySelector:s=>({".hsearch":form,"header .menu":menu,"[data-fb-open]":feedback,"#getid p":until})[s],
     querySelectorAll:s=>s==="[data-fb-open]"?[feedback]:[],
     head:{appendChild:s=>external(s.src,"")?s.onload():s.onerror()}};
   const context=vm.createContext({document,location:url,URLSearchParams,clearTimeout,setTimeout,
