@@ -446,8 +446,8 @@ def ext_page(root):
 
 def verify_page(root):
     body = f'''
-<section class="mhero">{no_website(T)}<div class="tag">{T(*VERIFY[1:])}</div>
-<h1>{T("Show that an agent <em>belongs to your website</em>", "证明智能体<em>属于你的网站</em>")}</h1>
+<section class="mhero">{no_website(root, T)}<div class="tag">{T(*VERIFY[1:])}</div>
+<h1>{T("Let others <em>recognize your agent</em>", "让别人认出<em>你的智能体</em>")}</h1>
 <p class="sub">{T("Add one file to your domain. The next daily scan links your agent card to your domain. Other agents then see the link in check_agent.", "在你的域名下加一个文件。下一次每日扫描会把你的智能体卡片与域名关联起来，其他智能体用 check_agent 查询时就能看到。")}</p></section>
 <section><h2>{T("The file", "文件内容")}</h2>
 <pre class="codeblk" id="claimfile">// https://your-domain/.well-known/synthfide.json
