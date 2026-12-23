@@ -458,7 +458,6 @@ describe("usage store", () => {
     expect(await list("metric=connects")).toHaveLength(1);
     expect(await list("metric=agent_checks")).toHaveLength(1);
     expect(await list("metric=submits")).toHaveLength(1);
-    expect(await list("metric=nudges")).toHaveLength(1);
     expect(await list("metric=channel&week=2031-03-10&via=badge&m=prompt")).toHaveLength(0);
     expect(await list("metric=channel&week=2031-03-10&via=none&m=none")).toHaveLength(0);
     db.raw.exec(`
@@ -1074,7 +1073,7 @@ describe("private page", () => {
     await record(db, "agent:claude", "check_mcp", "ok", null, at);
     const b = await board(db, Date.parse("2031-03-11T06:00:00Z"), noFetch);
     const markup = render(b, true);
-    for (const metric of ["uses", "kind", "looked", "found", "reports", "agent_checks", "submits", "nudges", "connects", "recent"])
+    for (const metric of ["uses", "kind", "looked", "found", "reports", "agent_checks", "submits", "connects", "recent"])
       expect(markup).toContain(`/stats/records?metric=${metric}`);
     expect(markup).toContain("tool=check_mcp");
     expect(markup).toContain("client=agent%3Aclaude");
@@ -1460,15 +1459,15 @@ describe("private page", () => {
     expect(t).toMatch(/<div class="v">至少 2<\/div><div class="l">昨天使用了多少次/);
     expect(t).toContain("近 7 天各类工具合计至少使用了 2 次");
   });
-  it("shows how agents pass Synthfide on: agent checks, submitted cards, notes given out and confirmed agents", async () => {
+  it("shows how agents pass Synthfide on: agent checks, submitted cards and confirmed agents; notes given out earlier are not shown", async () => {
     const db = sqlite(), at = Date.parse("2026-12-18T05:00:00Z");
     for (const [tool, outcome] of [["check_agent", "ok"], ["http_agent", "not_found"], ["submit_agent", "queued"], ["http_submit", "already_listed"], ["http_submit", "error"],
       ["get_agent_nudge", "ok"], ["http_nudge", "ok"], ["http_nudge", "not_found"]]) await record(db, "agent:claude", tool, outcome, null, at);
     const b = await board(db, Date.parse("2026-12-19T06:00:00Z"), async (u) => (u.includes("acknowledged") ? { ids: ["a", "b", "c"] } : {}));
-    expect(b.days[0]).toMatchObject({ agent_checks: 2, submits: 1, nudges: 2 });
+    expect(b.days[0]).toMatchObject({ agent_checks: 2, submits: 1 });
     expect(b.acknowledged).toBe(3);
     const t = render(b, false);
-    expect(t).toMatch(/<div class="v">at least 2<\/div><div class="l">Instructions collected for other AI assistants in 7 days/);
+    expect(t).not.toContain("Instructions collected");
     expect(t).toMatch(/<div class="v">at least 1<\/div><div class="l">New AI profiles submitted in 7 days/);
     expect(t).toMatch(/<div class="v">3<\/div><div class="l">AI assistants that confirmed or linked their profile/);
     expect(t).toMatch(/<div class="v">at least 2<\/div><div class="l">AI assistant checks in 7 days/);

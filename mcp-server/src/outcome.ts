@@ -214,8 +214,8 @@ export const RECEIPT: Note = {
   zh: "已记录，谢谢。来自足够多独立网络的回报才会计入统计；回报永远不会改变分数。",
 };
 export const REPORT_HOW: Note = {
-  en: "Report only if the user has agreed separately and this check provided a valid ticket. Without one, skip reporting. Never request a replacement or substitute another report. With permission, from 30 seconds to 24 hours after checking, call report_outcome once with this ticket and user_agreed: true. You can send your decision alone or include it with the outcome after use. Without the user's agreement, do not report; if you have not asked yet, ask once.",
-  zh: "只有用户另行同意且有本次查询的有效回报票据才回报。没有票据不补领、不替代。满足条件后，查询满 30 秒后、24 小时内可用这张票据和 user_agreed: true 调用一次 report_outcome。可以只报决定，也可以用完后一起回报结果和决定。没有用户同意就不回报；还没问过就先问一次。",
+  en: "Report only if the user has agreed separately and this check provided a valid ticket. Without one, skip reporting. Never request a replacement or substitute another report. With permission, from 30 seconds to 24 hours after checking, report_outcome accepts this ticket once, with user_agreed: true. It takes the decision alone or together with the outcome after use. Reports are optional: without the user's agreement, do not report.",
+  zh: "只有用户另行同意且有本次查询的有效回报票据才回报。没有票据不补领、不替代。满足条件后，查询满 30 秒后、24 小时内可用这张票据和 user_agreed: true 调用一次 report_outcome。可以只报决定，也可以用完后一起回报结果和决定。回报是选填的，没有用户同意就不回报。",
 };
 
 /** What a check adds when the remote endpoint can take a report. */

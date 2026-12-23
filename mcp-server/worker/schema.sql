@@ -225,10 +225,8 @@ CREATE INDEX IF NOT EXISTS agent_queue_site ON agent_queue (site, first_at);
 -- first = 1 on the row of the network that added the address: only those count toward a network's daily limit.
 CREATE TABLE IF NOT EXISTS agent_submissions (url TEXT NOT NULL, net TEXT NOT NULL, day TEXT NOT NULL, first INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (url, net, day));
 CREATE INDEX IF NOT EXISTS agent_submissions_net ON agent_submissions (net, day);
--- Notes for the other agent (spread.ts): exactly these four columns. No address, profile id, claimer or network.
+-- Notes for the other agent, no longer given out (spread.ts): rows go 180 days after their latest claim.
 CREATE TABLE IF NOT EXISTS nudges (cooldown_key TEXT PRIMARY KEY, first_claimed_at INTEGER NOT NULL, claim_count INTEGER NOT NULL, last_claimed_at INTEGER NOT NULL);
--- The note configuration in force (cap4: 4 in a row then 180 days off; nocap): a Worker deployed with another one
--- refuses every claim until spread.ts switchConfig has run.
 CREATE TABLE IF NOT EXISTS nudge_config (id INTEGER PRIMARY KEY CHECK (id = 1), version TEXT NOT NULL);
 INSERT OR IGNORE INTO nudge_config (id, version) VALUES (1, 'cap4');
 

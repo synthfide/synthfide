@@ -14,7 +14,7 @@ import { createServer } from "./server.js";
 import { findInput } from "./find-tool.js";
 import { AGENT_DISCLAIMER, checkResult, findResult, locateTarget, publicAgent, publicServer, serverSubject, SERVER_VERSION, withTicket } from "./tools.js";
 import { agentResult, findAgent } from "./agentcheck.js";
-import { configOf, getNudge, purgeNudges, purgeSubmissions, queueDone, queueToScan, submitAgent, switchConfig, type NudgeDeps, type SubmitDeps } from "./spread.js";
+import { NO_NOTE, purgeNudges, purgeSubmissions, queueDone, queueToScan, submitAgent, type SubmitDeps } from "./spread.js";
 import { validFields } from "./query-fields.js";
 import type { IdentityQuery } from "./identitycheck.js";
 import { d1Store, issue, network, record, REPORT_BODY_ERROR, REPORT_UNAVAILABLE, type D1, type Input as OutcomeInput, type Keys } from "./outcome.js";
@@ -32,7 +32,7 @@ import { PRIVATE, stats } from "./stats.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
 type Env = { HOSTED?: string; HOSTED_KEYS?: HostedKeys; SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: Limiter; FEEDBACK_LIMITER?: Limiter; FEEDBACK?: Store;
-  OUTCOMES?: D1; OUTCOME_LIMITER?: Limiter; OUTCOME_SECRET?: string; OUTCOME_SECRET_PREVIOUS?: string; OUTCOME_SOURCE_SECRET?: string; DELEGATION_LIMITER?: Limiter; BURST_LIMITER?: Limiter; STATS_OWNER_ID?: string; NUDGE_CAP?: string } & ClaimEnv & ReviewEnv;
+  OUTCOMES?: D1; OUTCOME_LIMITER?: Limiter; OUTCOME_SECRET?: string; OUTCOME_SECRET_PREVIOUS?: string; OUTCOME_SOURCE_SECRET?: string; DELEGATION_LIMITER?: Limiter; BURST_LIMITER?: Limiter; STATS_OWNER_ID?: string; } & ClaimEnv & ReviewEnv;
 type Ctx = { waitUntil: (p: Promise<unknown>) => void };
 const LOOKUP = "https://lookup.assets/data"; // read from this Worker's own static assets (published as /data/...)
 const CORS = { "access-control-allow-origin": "*", "access-control-allow-headers": "content-type, mcp-session-id, mcp-protocol-version, authorization", "access-control-allow-methods": "GET, POST, DELETE, OPTIONS", "access-control-expose-headers": "mcp-session-id, www-authenticate" };
@@ -59,14 +59,10 @@ function scores(env: Env) {
   return (client ??= new ScoreClient(env.SYNTHFIDE_API_BASE || undefined, get, undefined, env.ASSETS ? LOOKUP : undefined));
 }
 
-// Submissions and notes for the other agent live in the same D1 database (schema.sql, spread.ts). Their keyed hashes
-// use the claim secret under purposes of their own.
+// Submissions live in the same D1 database (schema.sql, spread.ts). Their keyed hashes use the claim secret under a
+// purpose of their own.
 const submitDeps = (env: Env): SubmitDeps | null => (env.OUTCOMES && env.CLAIM_SECRET ? {
   db: env.OUTCOMES as unknown as DB, secret: env.CLAIM_SECRET, registrable: (h) => pslRegistrable(env, h), profile: (id) => scores(env).agent(id),
-} : null);
-const nudgeDeps = (env: Env): NudgeDeps | null => (env.OUTCOMES && env.CLAIM_SECRET ? {
-  db: env.OUTCOMES as unknown as DB, secret: env.CLAIM_SECRET, cfg: configOf(env.NUDGE_CAP),
-  profile: (id) => scores(env).agent(id), acknowledged: (id) => scores(env).agentAcknowledged(id),
 } : null);
 async function submitted(env: Env, from: Origin, url: string) {
   const d = submitDeps(env);
@@ -113,7 +109,6 @@ function about(origin: string) {
     search: `${origin}/search?q=<words>&limit=10`,
     agent: `POST ${origin}/agent {"agent":"<their number>","action":"connect","lang":"en"} returns signed records, outcomes, status and next step. 编号查询返回签名记录、结果、当前状态和下一步。GET ${origin}/agent?agent=<website or card or lookup code>&action=connect|share_data|pay&lang=en|zh returns the profile, who lists it, available contacts, status and next step. 网站查询返回档案、列出它的网站、可用联系方式、当前状态和下一步。Both accept confirmation=failed|key_only. 两种查询都可填写确认结果。`,
     submit_agent: `POST ${origin}/agents/submit with JSON {"agent_card_url": "<https Agent Card URL>"}: an agent with no profile yet is checked in the next daily scan`,
-    agent_nudge: `POST ${origin}/agent/nudge with JSON {"agent": "<the other agent's card or website>"}: only when /agent answered nudge_available; a short note you may add to a message you are already sending`,
     data: `${origin}/data/find/<shard>.json, ${origin}/data/words/<shard>.json (static lookup files)`,
     docs: SITE, npm: "synthfide-mcp",
     delegation: `${origin}/delegation?principal=<that party's website domain you already know>&agent=<Agent Card URL>&action=<optional action>: whether the domain publicly lists that agent (a public statement, not an authorization)`,
@@ -449,7 +444,6 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
         } } : {}),
         ticket: ticketer(env),
         ...(submitDeps(env) ? { submit: (u: string) => submitted(env, from, u) } : {}),
-        ...(nudgeDeps(env) ? { nudge: (a: string, l: "en" | "zh") => getNudge(nudgeDeps(env)!, a, l) } : {}),
         ...(delegationDeps(env) ? { delegation: async (pr: string, ag: string, ac?: string) => {
           const r = await delegation(env, from, pr, ag, ac);
           if ("status" in r && typeof r.status === "number") throw new Error(r.error); // the tool turns the code into the caller's language
@@ -489,14 +483,7 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
         return "error" in r ? json({ error: r.error, message: r.message[l], messages: r.message }, r.error === "too_many" ? 429 : r.error === "unavailable" ? 503 : 400)
           : json({ status: r.status, agent_id: r.agent_id, message: r.message[l], messages: r.message, ...(r.profile ? { profile: r.profile } : {}) });
       }
-      const d = nudgeDeps(env);
-      if (!d) return json({ error: "unavailable", message: l === "zh" ? "暂时无法领取，请稍后再试。" : "Not available right now. Try again later." }, 503);
-      const a = typeof b?.agent === "string" ? b.agent : typeof b?.agent_card_url === "string" ? b.agent_card_url : "";
-      if (a.length < 3 || a.length > 500) return json({ error: l === "zh" ? "请填写 agent：对方的名片地址或网站" : "agent is required: the other agent's card address or website" }, 400);
-      const r = await getNudge(d, a, l);
-      count({ tool: "http_nudge", outcome: r.for_the_other_agent ? "ok" : "not_found", ms: 0 });
-      httpUse("http_nudge", r.for_the_other_agent ? "ok" : "not_found");
-      return json(r);
+      return json(NO_NOTE);
     }
     if (path === "/agents/internal") return await agentsInternal(req, env);
     // POST /check takes {target, lang?, intent?} in the body, so a pasted command (which may hold keys) is never part of an address
@@ -603,8 +590,7 @@ async function agentsInternal(req: Request, env: Env): Promise<Response> {
   }
   if (b?.action === "queue") return json({ urls: await queueToScan(db) });
   if (b?.action === "done") return json({ updated: await queueDone(db, Array.isArray(b.results) ? b.results : []) });
-  if (b?.action === "nudge_switch") { await switchConfig(db, configOf(env.NUDGE_CAP), Math.floor(Date.now() / 1000)); return json({ config: configOf(env.NUDGE_CAP) }); }
-  return json({ error: "action must be queue, done or nudge_switch" }, 400);
+  return json({ error: "action must be queue or done" }, 400);
 }
 
 /** Whether an MCP answer accepted an initialize request (a result that names a protocol version). */
@@ -625,7 +611,7 @@ export async function scheduled(env: Env, cron = ""): Promise<number> {
       await purgeSubmissions(db).catch(() => undefined); // network hashes of submissions: 30 days, first, whatever else fails
       await rollup(db).catch((e) => console.error("rollup unavailable"));
       if (env.HOSTED_KEYS) await collectStops(db, env.HOSTED_KEYS).catch(() => console.error("stops unavailable"));
-      await purgeNudges(db, configOf(env.NUDGE_CAP), Math.floor(Date.now() / 1000)).catch(() => undefined);
+      await purgeNudges(db, Math.floor(Date.now() / 1000)).catch(() => undefined);
     }
     return 0;
   } // usage page: finished days, old hashes deleted

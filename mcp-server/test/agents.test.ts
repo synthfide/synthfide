@@ -290,11 +290,11 @@ describe("check_agent tool", () => {
     expect(r.isError).toBe(true);
   });
 
-  it("unknown agent: status unknown with the verify link", async () => {
+  it("unknown agent: status unknown, with nothing to promote", async () => {
     const { call } = await connect({});
     const r = await call({ agent: "nobody.example.org" });
     expect(r.structuredContent).toMatchObject({ status: "unknown", reasons: ["NOT_FOUND"], agent: null });
-    expect(r.content[0].text).toContain("/agents/verify/");
+    expect(r.content[0].text).not.toContain("/agents/verify/");
   });
 
   it("usage reports never change what check_agent says, whatever they report", async () => {
