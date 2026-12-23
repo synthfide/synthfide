@@ -108,7 +108,7 @@ export function agentResult(found: Found, q: AgentQuery, l: Lang, disclaimer: st
     profile: p?.page ?? null, looked_up: found.id, disclaimer,
   };
   const who = (l === "zh" ? "智能体：" : "Agent: ") + (safeName(p?.name) || found.id || q.agent);
-  const page = p?.page ?? (l === "zh" ? "验证你的智能体：https://synthfide.com/agents/verify/" : "Verify an agent: https://synthfide.com/agents/verify/");
+  const page = p?.page ?? (l === "zh" ? "防冒充（有官网的用）：https://synthfide.com/agents/verify/" : "Stop impostors (for website owners): https://synthfide.com/agents/verify/");
   const lb = data.agent?.listed_by;
   const sent = !p ? [] : lb === null ? [l === "zh" ? "谁派它来的：暂时无法核实" : "Who sent it: cannot be checked right now"]
     : [(l === "zh" ? "谁派它来的：" : "Who sent it: ") + (lb?.length ? lb.map((x) => x.website).join(", ") : (l === "zh" ? "没有网站公开列出它" : "no website lists it publicly"))];
