@@ -17,7 +17,7 @@ NAV = (
 )
 
 # For people who run a website. Everyone else gets an ID instead, so the name says whom the page is for.
-VERIFY = ("agents/verify/", "Verify an agent with your website (for developers)", "用网站证明智能体（开发者用）")
+VERIFY = ("agents/verify/", "Stop impostors (for website owners)", "防冒充（有官网的用）")
 
 TOOLS = NAV[1:] + (
     ("mcp/report/", "Ecosystem report", "生态报告"),
