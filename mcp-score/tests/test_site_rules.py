@@ -36,6 +36,8 @@ class WorksWithoutJavaScript(unittest.TestCase):
             for part in (N.sign_in(tr, on), N.get_id("/", tr, on), N.get_id_line(tr, on)):
                 self.assertIn('href="https://id.synthfide.com/', part)
         self.assertIn("给你的智能体领一个编号", N.get_id("/", zh, on))
+        # The way in belongs right below the box for tool owners. / 入口在项目方黄框的正下方。
+        self.assertRegex(read("site", "build.py"), r'<a id="early"[^\n]*</a>\{get_id\(r, tr\)\}\n</section>')
         # The links here show as soon as a day is filled in, and the ID site opens on that day: so it is never a later day.
         today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
         self.assertLessEqual(N.PLAN["opened"] or "", today)

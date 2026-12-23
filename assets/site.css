@@ -230,7 +230,7 @@ footer .tools{margin:0 0 10px;line-height:1.9}footer .tools a{color:var(--b1);te
 #early:before{content:"★ ";color:#b47a08}
 #early:hover{text-decoration:underline}
 /* the way to an ID of one's own: shown while mcp-server/keys/explorer.json says it is open */
-#getid{position:relative;overflow:hidden;display:grid;grid-template-columns:1fr auto;align-items:center;gap:22px;max-width:680px;min-height:148px;margin:26px auto 22px;padding:0 24px 0 224px;border-radius:20px;background:linear-gradient(100deg,#0c3240,#0a2233 60%,#1d1d3a);color:#f4fbf9;text-align:left}
+#getid{position:relative;overflow:hidden;display:grid;grid-template-columns:1fr auto;align-items:center;gap:22px;max-width:640px;min-height:148px;margin:14px auto 0;padding:0 24px 0 224px;border-radius:20px;background:linear-gradient(100deg,#0c3240,#0a2233 60%,#1d1d3a);color:#f4fbf9;text-align:left}
 #getid img{position:absolute;left:0;top:0;width:230px;height:100%;object-fit:cover;-webkit-mask:linear-gradient(90deg,#000 48%,#0000);mask:linear-gradient(90deg,#000 48%,#0000)}
 #getid :is(h2,p){text-wrap:balance}#getid h2{font-size:21px;line-height:1.35;margin:0;color:inherit}#getid p{margin:4px 0 0;font-size:14px;line-height:1.5;color:#b9d3d2}
 #getid a{padding:14px 24px;border-radius:99px;background:#ff7d58;color:#2a0b03;font-weight:700;text-decoration:none;white-space:nowrap}#getid a:hover{background:#ff9676}
