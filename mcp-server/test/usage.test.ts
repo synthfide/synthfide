@@ -7,6 +7,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { DB, Stmt } from "../src/claim.js";
 import { classify, clientInfoName, counted, sessionClient, sessionToken, visitor } from "../src/visits.js";
 import { render } from "../src/stats.js";
+import { TOOL_NAMES } from "../src/usage-records.js";
 import { board, decisions, experience, KEEP_DAYS, netOf, OTHER_ROWS_MAX, record, ROWS_MAX, rollup, type Board, type Row } from "../src/usage.js";
 
 const SCHEMA = readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8");
@@ -401,6 +402,31 @@ describe("usage store", () => {
     expect(rows(db, "SELECT sum(n) AS n FROM usage")).toEqual([{ n: 3 }]);
   });
 
+  it("names every tool and web request there is, so each count can be opened", () => {
+    const read = (f: string) => readFileSync(new URL("../src/" + f, import.meta.url), "utf8");
+    const names = [...(read("tools.ts") + read("hosted.ts")).matchAll(/\b(?:reg|registerTool)\("([a-z_]+)"/g), ...read("worker.ts").matchAll(/^  \["\/[a-z/]+", "(http_[a-z_]+)"\],$/gm)].map(m => m[1]);
+    expect(names).toEqual(expect.arrayContaining(["find_tool", "check_mcp", "my_number", "http_check", "http_claim_verify"]));
+    expect(names.filter(name => !Object.hasOwn(TOOL_NAMES, name))).toEqual([]);
+  });
+
+  it("reads the public list once for all its pages, each id once and in order", async () => {
+    const { readRecords } = await import("../src/usage-records.js");
+    const ids = Array.from({ length: 250 }, (_, i) => `a${String(i * 7 % 250).padStart(3, "0")}.example`);
+    const get = vi.fn(async () => Response.json({ ids: [...ids, ids[0]] }));
+    vi.stubGlobal("fetch", get);
+    try {
+      const db = sqlite(), seen: unknown[] = [];
+      for (let cursor: string | null | undefined, page = 0; page < 20; page++) {
+        const r = (await readRecords(db, new URLSearchParams("metric=acknowledged" + (cursor ? "&cursor=" + cursor : "")), D("2031-03-11"), SECRET))!;
+        seen.push(...r.records.map(x => x.subject));
+        cursor = r.next_cursor;
+        if (!cursor) break;
+      }
+      expect(seen).toEqual([...ids].sort());
+      expect(get).toHaveBeenCalledTimes(1);
+    } finally { vi.unstubAllGlobals(); }
+  });
+
   it("uses the same filters for calls, matches, submissions and feedback", async () => {
     const { readRecords } = await import("../src/usage-records.js");
     const db = sqlite(), now = D("2031-03-11"), at = D("2031-03-10");
@@ -466,7 +492,7 @@ describe("usage store", () => {
   });
   it("keeps each day's networks and returns in the 7 days after, then clears records older than 8 days, in one step", async () => {
     const db = sqlite();
-    for (const [day, ips] of [["2031-03-01", ["a", "b", "c", "d"]], ["2031-03-03", ["a"]], ["2031-03-08", ["b"]], ["2031-03-09", ["c"]], ["2031-03-02", ["a"]]] as const)
+    for (const [day, ips] of [["2031-03-01", ["a", "b", "c", "d"]], ["2031-03-02", ["a"]], ["2031-03-03", ["a"]], ["2031-03-08", ["b"]], ["2031-03-09", ["c"]]] as const)
       for (const ip of ips) await record(db, "script", "check_mcp", "ok", await net(ip), D(day));
     await rollup(db, D("2031-03-09", "00:07:00")); // the 1st: its 7 days after (2nd to 8th) have ended
     expect(days(db)).toEqual([{ day: "2031-03-01", networks: 4, back: 2 }]); // a and b came back; c only on the 9th
@@ -478,6 +504,21 @@ describe("usage store", () => {
     await rollup(db, D("2031-03-10", "01:07:00")); // every hour: nothing worked out twice
     expect(days(db)).toHaveLength(2);
     expect(JSON.stringify(days(db))).not.toMatch(/[0-9a-f]{16}/); // kept without any hash
+  });
+  it("two calls around midnight written in the other order: totals and the calls behind them agree", async () => {
+    const db = sqlite(), app = async (ip: string) => netOf(SECRET, ip, "agent:claude");
+    db.raw.exec("INSERT OR IGNORE INTO chan_start VALUES (1, '2031-02-01')");
+    await record(db, "agent:claude", "check_mcp", "ok", await app("a"), D("2031-03-04", "00:00:01"));
+    await record(db, "agent:claude", "check_mcp", "ok", await app("a"), D("2031-03-03", "23:59:59"));
+    await record(db, "agent:claude", "check_mcp", "ok", await app("b"), D("2031-03-03", "23:59:59"));
+    await record(db, "agent:claude", "check_mcp", "ok", await app("b"), D("2031-03-04", "00:00:01"));
+    await rollup(db, D("2031-03-12", "00:07:00"));
+    for (const { day, networks, back } of days(db) as { day: string; networks: number; back: number }[]) {
+      expect(rows(db, `SELECT count(*) AS n FROM usage_marks m JOIN usage_events e ON e.rowid = m.event WHERE m.daily = 1 AND date(e.ts, 'unixepoch') = '${day}'`)).toEqual([{ n: networks }]);
+      expect(rows(db, `SELECT count(*) AS n FROM usage_marks WHERE back_day = '${day}'`)).toEqual([{ n: back }]);
+    }
+    expect(days(db)).toEqual([{ day: "2031-03-03", networks: 1, back: 1 }, { day: "2031-03-04", networks: 2, back: 0 }]);
+    expect(rows(db, "SELECT sum(weekly) AS n FROM usage_marks")).toEqual(rows(db, "SELECT networks AS n FROM chan_weeks WHERE via = '*'"));
   });
   it("a failed hour changes nothing, and the next hour catches up", async () => {
     const db = sqlite();

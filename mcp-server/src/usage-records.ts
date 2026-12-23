@@ -13,6 +13,7 @@ export const TOOL_NAMES: Record<string, [string, string]> = {
   check_mcp: ["Check a server", "查询服务器"],
   http_check: ["Check a server through a web request", "通过网页查询服务器"],
   get_mcp_transparency_score: ["Read a score card", "查看评分卡"],
+  find_tool: ["Find a tool for a task", "按需求找工具"],
   search_servers: ["Search for servers", "搜索服务器"],
   http_search: ["Search through a web request", "通过网页搜索服务器"],
   compare_servers: ["Compare servers", "比较服务器"],
@@ -31,6 +32,8 @@ export const TOOL_NAMES: Record<string, [string, string]> = {
   claim_server: ["Claim a server", "认领服务器"],
   http_claim_start: ["Start a server claim", "开始认领服务器"],
   http_claim_verify: ["Verify a server claim", "核验服务器认领"],
+  my_number: ["Open or find a public number", "开通或找回公开编号"],
+  sign_receipt: ["Sign a receipt", "签收据"],
   mcp_initialize: ["Start a connection", "建立连接"],
   mcp_request: ["Connect to the service", "连接服务"],
 };
@@ -543,6 +546,22 @@ async function profiles(db: DB, q: Query): Promise<RecordPage> {
   return finish(result, q, results);
 }
 
+// The list as the first page of a reading found it, in order. Later pages use it again instead of reading and sorting it anew.
+let ackList: { at: number; ids: string[] } | undefined;
+async function acknowledgedIds(at: number, first: boolean): Promise<string[]> {
+  if (!first && ackList?.at === at) return ackList.ids;
+  const data = await fetchJson(ACK_URL) as { ids?: unknown };
+  if (!Array.isArray(data?.ids) || data.ids.some(id => typeof id !== "string")) throw new Error("Invalid public list");
+  ackList = { at, ids: [...new Set(data.ids as string[])].sort() };
+  return ackList.ids;
+}
+/** The place of the first value after this one in a sorted list. */
+function after(list: string[], value: string) {
+  let lo = 0, hi = list.length;
+  while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid] > value) hi = mid; else lo = mid + 1; }
+  return lo;
+}
+
 async function publicRecords(q: Query, githubToken?: string): Promise<RecordPage> {
   const { metric, cursor, zh } = q;
   const result = base(q, metric === "acknowledged" ? "profiles" : "published");
@@ -550,13 +569,9 @@ async function publicRecords(q: Query, githubToken?: string): Promise<RecordPage
   try {
     if (metric === "acknowledged") {
       result.url = ACK_URL;
-      const data = await fetchJson(ACK_URL) as { ids?: unknown };
-      if (!Array.isArray(data?.ids) || data.ids.some(id => typeof id !== "string"))
-        throw new Error("Invalid public list");
-      const after = cursor.after?.value;
-      const rows = [...new Set(data.ids as string[])].sort()
-        .filter(id => after === undefined || id > String(after))
-        .slice(0, q.limit + 1)
+      const ids = await acknowledgedIds(cursor.at, cursor.page === 1);
+      const from = cursor.after ? after(ids, String(cursor.after.value)) : 0;
+      const rows = ids.slice(from, from + q.limit + 1)
         .map(subject => ({ subject, _key: subject, _part: 0, _seq: 0 }));
       return finish(result, q, rows);
     }

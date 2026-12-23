@@ -15,6 +15,7 @@ import json
 import re
 from urllib.parse import quote
 
+import install as I
 import score as S
 
 U = S.U
@@ -50,6 +51,16 @@ def _key(name):
     """A short, plain key for the mcpServers block: the last part of the name."""
     k = re.sub(r"[^a-z0-9-]+", "-", name.split("/")[-1].lower()).strip("-")
     return k or "server"
+
+
+def _image_from(ident, base):
+    """Whether an image name leads to the registry it is said to come from (a name without a host means Docker Hub)."""
+    if not isinstance(base, str):
+        return False
+    host = lambda h: "docker.io" if h in ("index.docker.io", "registry-1.docker.io", "hub.docker.com") else h  # noqa: E731
+    first, rest = ident.split("/", 1) if "/" in ident else ("", ident)
+    named = first.lower() if "." in first or ":" in first or first == "localhost" else "docker.io"
+    return host(named) == host(re.sub(r"^https?://", "", base.lower()).split("/")[0])
 
 
 def _var(n):
@@ -120,13 +131,17 @@ def config(server, found=None):
     packages the scan found published at their declared version; a package not among them is never used.
     None when nothing complete can be written."""
     import reach as R
-    key = _key(server.get("name") or "")
+    key = I.config_name(server.get("name") or "", _key)
     for p in server.get("packages") or []:
         t, ident, ver = p.get("registryType"), p.get("identifier"), p.get("version")
         if not isinstance(ident, str) or not re.match(r"^[A-Za-z0-9@._/:+-]+$", ident):
             continue
         if not (isinstance(ver, str) and re.match(r"^[A-Za-z0-9._+-]{1,40}$", ver)):
             continue  # only a pinned version
+        if t in I.VERSION and not I.pinned(p):
+            continue  # not one exact version, or from a source the command below would not use
+        if t == "oci" and p.get("registryBaseUrl") is not None and not _image_from(ident, p["registryBaseUrl"]):
+            continue
         if found is not None and (t, ident, ver) not in found:
             continue
         # arguments for the runner (npx, uvx, docker) can change what runs or what it may touch: such a package is
@@ -201,15 +216,16 @@ def changelog(server, meta, listed):
             f"## [{v}] - {day}\n\n- Published to the MCP Registry.\n")
 
 
-def _secret_values(v):
+def _secret_values(v, under=False):
     """True when a value marked secret, or anything under one, has a value or a default field (even empty)."""
     if isinstance(v, list):
-        return any(_secret_values(x) for x in v)
+        return any(_secret_values(x, under) for x in v)
     if not isinstance(v, dict):
         return False
-    if v.get("isSecret") and any(k in v for k in SECRET_KEYS):
+    under = under or bool(v.get("isSecret"))
+    if under and any(k in v for k in SECRET_KEYS):
         return True
-    return any(_secret_values(x) for x in v.values())
+    return any(_secret_values(x, under) for x in v.values())
 
 
 def server_json(server):

@@ -55,6 +55,9 @@ const run = z.object({
     r.results.every((row, i) => {
       if (!fixed.tasks.some(t => t.id === row.id) || !sameDay(row.at)) return false;
       const stop = row.stopped_at;
+      // Nothing happens before what leads to it, and each outcome stops where that outcome is decided.
+      if ((r.list_at && row.at < r.list_at) || (row.completed_at && row.completed_at < row.at)) return false;
+      if (row.attempted && stop !== undefined && stop !== ({ passed: undefined, wrong_answer: "answer", use_failed: "tools/call" } as const)[row.status]) return false;
       const beforeList = stop === "initialize" || stop === "notifications/initialized";
       if (beforeList !== (r.list_at === null)) return false;
       if (beforeList || stop === "tools/list") return !row.attempted && row.completed_at === undefined;
@@ -87,6 +90,10 @@ export function trialFor(name: string | undefined, data: unknown, status?: "unco
   return parsed && fixedGroup(parsed.latest)?.name === name ? parsed : "unconfirmed";
 }
 
+/** Whether everything in a run had happened by now. */
+const over = (r: z.infer<typeof run>, now: Date) =>
+  [r.list_at, ...r.results.flatMap(row => [row.at, row.completed_at])].every(at => !at || Date.parse(at) <= now.getTime());
+
 /** Daily records without an explicit run ID use their run time at this address and operation. */
 export function sampleTest(data: Trial, endpoint: string, tool: string, now: Date, zh: boolean,
   runIds: (string | number | undefined)[] = []) {
@@ -97,7 +104,7 @@ export function sampleTest(data: Trial, endpoint: string, tool: string, now: Dat
   let passed = 0, counted = 0, not_called = 0, missing = 0;
   let latest: { at: string; task_id: string; status: string | null; note?: string } | null = null;
   for (const [i, run] of data.last_7d.entries()) {
-    if (run.endpoint !== endpoint || run.tool !== tool || run.date < start || run.date > end) continue;
+    if (run.endpoint !== endpoint || run.tool !== tool || run.date < start || run.date > end || !over(run, now)) continue;
     const at = run.list_at ?? run.results.map(r => r.at).sort()[0] ?? run.date;
     for (const { id } of run.tasks) {
       const key = JSON.stringify([runIds[i] ?? at, id]);

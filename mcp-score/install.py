@@ -22,7 +22,15 @@ import reach as R  # noqa: E402  the one rule for addresses shown in public (age
 
 NPM = re.compile(r"^(@[a-z0-9][a-z0-9._~-]*/)?[a-z0-9][a-z0-9._~-]{0,213}$")
 PYPI = re.compile(r"^[A-Za-z0-9]([A-Za-z0-9._-]{0,98}[A-Za-z0-9])?$")
-VERSION = re.compile(r"^[0-9][0-9A-Za-z.+_-]{0,63}$")  # one exact version, never a range or a tag word like "latest"
+_ID = r"(?:0|[1-9][0-9]*|[0-9]*[A-Za-z-][0-9A-Za-z-]*)"
+# One exact version in each installer's own form, never a range ("1", "1.x" for npm) or a tag word like "latest".
+# For PyPI "1.2" is exact: it only ever means 1.2.0 (PEP 440).
+VERSION = {"npm": re.compile(r"(?=.{1,64}$)(?:0|[1-9][0-9]*)(?:\.(?:0|[1-9][0-9]*)){2}(?:-" + _ID + r"(?:\." + _ID + r")*)?(?:\+[0-9A-Za-z-]+(?:\.[0-9A-Za-z-]+)*)?"),
+           "pypi": re.compile(r"(?=.{1,64}$)(?:[0-9]+!)?[0-9]+(?:\.[0-9]+)*(?:[._-]?(?:a|b|c|rc|alpha|beta|pre|preview)[._-]?[0-9]*)?(?:-[0-9]+|[._-]?(?:post|rev|r)[._-]?[0-9]*)?"
+                              r"(?:[._-]?dev[._-]?[0-9]*)?(?:\+[a-z0-9]+(?:[._-][a-z0-9]+)*)?", re.I)}
+# The place npx and uvx install from by themselves. A package said to come from anywhere else gets no command here:
+# the same name there and here can be two different programs.
+SOURCE = {"npm": ("https://registry.npmjs.org",), "pypi": ("https://pypi.org", "https://pypi.org/simple")}
 KEY = re.compile(r"^[A-Za-z_][A-Za-z0-9_.\-]{0,63}$")
 # a plain https address: no spaces, quotes, braces (address templates), backslashes, backticks, $ or ;
 URL = re.compile(r"^https://[A-Za-z0-9.-]+(:[0-9]{1,5})?(/[A-Za-z0-9._~*+,=:@%/&?-]*)?$")  # no "!": a terminal could read it
@@ -66,6 +74,21 @@ def slug(name):
     return s or "mcp-server"
 
 
+def config_name(server_name, own=slug):
+    """The name a server gets in a config. "synthfide" is for Synthfide's own entry alone."""
+    if server_name == SELF_REGISTRY_NAME:
+        return SELF["name"]
+    s = own(server_name)
+    return "other-synthfide" if s == SELF["name"] else s
+
+
+def pinned(p):
+    """Whether npx or uvx, run as they come, start exactly this npm or PyPI package: one version, from their own source."""
+    kind, version, base = p.get("registryType"), p.get("version"), p.get("registryBaseUrl")
+    return (kind in VERSION and isinstance(version, str) and VERSION[kind].fullmatch(version) is not None
+            and (base is None or isinstance(base, str) and base.rstrip("/").lower() in SOURCE[kind]))
+
+
 def _remote(r):
     if not isinstance(r, dict) or r.get("type") not in TRANSPORT or not isinstance(r.get("url"), str):
         return None
@@ -84,7 +107,7 @@ def _package(p):
     if not isinstance(t, dict) or t.get("type") != "stdio":
         return None
     rt, ident, ver = p.get("registryType"), p.get("identifier"), p.get("version")
-    if not isinstance(ident, str) or not isinstance(ver, str) or not VERSION.fullmatch(ver):
+    if not isinstance(ident, str) or not pinned(p):
         return None
     if rt == "npm" and NPM.fullmatch(ident):
         cmd, args = "npx", ["-y", f"{ident}@{ver}"]
@@ -109,7 +132,7 @@ def plan(server):
             except Exception:
                 w = None
             if w:
-                w["name"] = slug(server["name"])
+                w["name"] = config_name(server["name"])
                 return w
     return None
 
@@ -200,8 +223,6 @@ def install(server):
     w = plan(server)
     if not w:
         return None
-    if w["name"] == "synthfide":
-        w["name"] = "other-synthfide"
     return {"kind": w["kind"], "keys": w["keys"], "links": links(w)}
 
 

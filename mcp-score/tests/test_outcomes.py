@@ -459,13 +459,14 @@ class ChanPrune(unittest.TestCase):
         O.usage_prune(db, datetime(2031, 3, 13, 6, tzinfo=timezone.utc))  # days before 03-04 go
         self.assertEqual(con.execute("SELECT min(day) FROM chan_nets").fetchone(), ("2031-03-04",))
 
-    def test_a_week_already_partly_cleared_is_not_kept(self):
+    def test_weeks_left_over_after_days_without_a_run_are_kept_before_they_are_cleared(self):
         from datetime import datetime, timezone
         con, db = self.db()
         con.execute("INSERT INTO chan_start VALUES (1, '2031-02-01')")
-        con.execute("INSERT INTO chan_nets VALUES ('2031-03-08', 'badge', 'prompt', 'k', 'a')")
-        O.usage_prune(db, datetime(2031, 3, 12, 6, tzinfo=timezone.utc))  # Wednesday: 03-03 already gone on the endpoint
-        self.assertEqual(con.execute("SELECT count(*) FROM chan_weeks").fetchone(), (0,))
+        con.executemany("INSERT INTO chan_nets VALUES (?, 'badge', 'prompt', 'k', 'a')", [("2031-02-24",), ("2031-03-03",), ("2031-03-08",)])
+        O.usage_prune(db, datetime(2031, 3, 13, 6, tzinfo=timezone.utc))
+        self.assertEqual(con.execute("SELECT week, networks FROM chan_weeks WHERE via = '*' ORDER BY week").fetchall(), [("2031-02-24", 1), ("2031-03-03", 1)])
+        self.assertEqual(con.execute("SELECT day FROM chan_nets").fetchall(), [("2031-03-08",)])
 
     def test_clears_the_hashes_when_the_week_cannot_be_kept(self):
         from datetime import datetime, timezone
@@ -474,6 +475,7 @@ class ChanPrune(unittest.TestCase):
         db.fail = "INSERT INTO chan_weeks"
         O.usage_prune(db, datetime(2031, 3, 11, 6, tzinfo=timezone.utc))
         self.assertEqual(con.execute("SELECT count(*) FROM chan_nets").fetchone(), (0,))
+        self.assertEqual(con.execute("SELECT day FROM chan_paused").fetchall(), [("2031-03-01",)])  # the page says the week may be low
 
     def test_the_statement_is_the_endpoints_own(self):
         ts = open(os.path.join(os.path.dirname(__file__), "..", "..", "mcp-server", "src", "usage.ts"), encoding="utf-8").read()

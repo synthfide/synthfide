@@ -112,7 +112,10 @@ export async function record(db: DB | undefined, client: Client, tool: string, o
       // Evaluate membership before inserting today's temporary group.
       // A group's first call today is the first return for its most recent earlier day.
       // Earlier days already received their return credit on that intervening day.
-      const previous = Array.from({ length: 7 }, (_, i) => `date(?9, '-${i + 1} days')`).join(", ");
+      // Two calls around midnight can be written in the other order. The late one then finds its group on a later day
+      // and adds no group, so totals and the calls behind them always agree.
+      const near = (sign: string) => Array.from({ length: 7 }, (_, i) => `date(?9, '${sign}${i + 1} days')`).join(", ");
+      const previous = near("-"), late = `EXISTS (SELECT 1 FROM usage_nets WHERE day IN (${near("+")}) AND kid = ?1 AND hash = ?2)`;
       const cut = addDays(day, -KEEP_DAYS - 1);
       s.push(db.prepare(`INSERT INTO usage_marks(event, daily, back_day, weekly, channel)
         SELECT (SELECT max(rowid) FROM usage_events),
@@ -122,23 +125,23 @@ export async function record(db: DB | undefined, client: Client, tool: string, o
             WHERE day IN (${previous}) AND kid = ?1 AND hash = ?2
           ) END,
           CASE WHEN allowed AND NOT EXISTS (
-            SELECT 1 FROM chan_nets WHERE kid = ?1 AND hash = ?2 AND day >= ?4 AND day <= ?9
+            SELECT 1 FROM chan_nets WHERE kid = ?1 AND hash = ?2 AND day >= ?4 AND day < date(?4, '+7 days')
           ) THEN 1 ELSE 0 END,
           CASE WHEN allowed AND NOT EXISTS (
-            SELECT 1 FROM chan_nets WHERE kid = ?1 AND hash = ?2 AND day >= ?4 AND day <= ?9
+            SELECT 1 FROM chan_nets WHERE kid = ?1 AND hash = ?2 AND day >= ?4 AND day < date(?4, '+7 days')
               AND via = ?5 AND m = ?6
           ) THEN 1 ELSE 0 END
         FROM (
           SELECT NOT EXISTS (
             SELECT 1 FROM usage_nets WHERE day = ?9 AND kid = ?1 AND hash = ?2
-          ) AS fresh,
+          ) AND NOT ${late} AS fresh,
           (?7 = 1 AND EXISTS (SELECT 1 FROM chan_start)
             AND NOT EXISTS (SELECT 1 FROM chan_nets WHERE day < ?3)) AS allowed
         )
         WHERE ${room} AND NOT EXISTS (SELECT 1 FROM usage_nets WHERE day < ?3)`)
         .bind(...b(net.kid, net.hash, cut, weekOf(day), ch?.via ?? null, ch?.m ?? null, ch ? 1 : 0)));
       s.push(db.prepare(`INSERT OR IGNORE INTO usage_nets (day, kid, hash) SELECT ?9, ?1, ?2 WHERE ${room}
-        AND NOT EXISTS (SELECT 1 FROM usage_nets WHERE day < ?3)`).bind(...b(net.kid, net.hash, addDays(day, -KEEP_DAYS - 1))));
+        AND NOT ${late} AND NOT EXISTS (SELECT 1 FROM usage_nets WHERE day < ?3)`).bind(...b(net.kid, net.hash, addDays(day, -KEEP_DAYS - 1))));
     }
     if (ch && net) {
       // like usage_nets: no new hash while any is older than KEEP_DAYS + 1 days; such a day is noted, so its week shows it
@@ -170,6 +173,7 @@ const KEEP = "NOT EXISTS (SELECT 1 FROM chan_weeks WHERE week = ?1) AND EXISTS (
 export const CHAN_ROLLUP = `INSERT INTO chan_weeks (week, via, m, networks)
       SELECT ?1, via, m, count(DISTINCT kid || ' ' || hash) FROM chan_nets WHERE day >= ?1 AND day < ?2 AND ${KEEP} GROUP BY via, m
       UNION ALL SELECT ?1, '*', '*', (SELECT count(DISTINCT kid || ' ' || hash) FROM chan_nets WHERE day >= ?1 AND day < ?2) WHERE ${KEEP}`;
+export const CHAN_DAYS = "SELECT DISTINCT day FROM chan_nets WHERE day < ?1";
 export const EVENT_PRUNE = "DELETE FROM usage_events WHERE ts < ?1";
 export const eventCutoff = (now: number) => Math.floor(now / 1000) - DAYS * 86400;
 export const feedbackCutoff = (now: number) => new Date(now - DAYS * 86400_000).toISOString();
@@ -205,8 +209,11 @@ export async function rollup(db: DB, now = Date.now()): Promise<void> {
     await db.prepare("DELETE FROM usage_denied WHERE ts < ?1").bind(eventCutoff(now)).run();
   } catch { pruneFailed = true; }
   const today = utcDay(now), week = addDays(weekOf(today), -7), cut = addDays(today, -KEEP_DAYS);
-  // last week, while all its days are still kept; in the same batch as the clean-up, so its hashes never go first
-  const chan = week >= cut ? [db.prepare(CHAN_ROLLUP).bind(week, weekOf(today))] : [];
+  // Every finished week that still has records (more than one after days without a run), and last week while all its days
+  // would still be there. In the same batch as the clean-up, so a week's hashes never go before its count is kept.
+  const left = (await db.prepare(CHAN_DAYS).bind(weekOf(today)).all<{ day: string }>()).results;
+  const weeks = new Set([...left.map((r) => weekOf(r.day)), ...(week >= cut ? [week] : [])]);
+  const chan = [...weeks].sort().map((w) => db.prepare(CHAN_ROLLUP).bind(w, addDays(w, 7)));
   await db.batch([
     db.prepare("INSERT OR IGNORE INTO chan_start (k, day) VALUES (1, ?1)").bind(today), // the first run: counting starts
     db.prepare(ROLLUP).bind(addDays(today, -8), new Date(now).toISOString()),

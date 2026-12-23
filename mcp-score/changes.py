@@ -321,7 +321,11 @@ def diff(old, new, day):
             else:
                 for i, field in enumerate(("readOnlyHint", "destructiveHint")):
                     add(field, left[was][i], right[now][i], **extra)
-                # Older lists have only the two marks. No parameter observation differs from an empty one.
+                # Older lists have only the two marks. No parameter observation differs from an empty one:
+                # the last parameters seen stay, so a change is still noticed once they can be read again.
+                if was == now and len(left[was]) > 2 and len(right[now]) == 2:
+                    right[now].append(left[was][2])
+                    continue
                 if was == now and len(left[was]) > 2 and len(right[now]) > 2:
                     prev, cur = left[was][2], right[now][2]
                     flagged = [{"name": n, "kinds": cur[n]} for n in sorted(cur.keys() - prev.keys()) if cur[n]]
@@ -404,6 +408,8 @@ def recent(doc, day, days=30):
 
 
 def advance(doc, reg, sig, tools, day):
+    if (doc.get("date") or "") > day:  # an earlier day would drop everything recorded since
+        raise ValueError(f"changes are already recorded up to {doc['date']}: {day} cannot be added")
     cutoff = (date.fromisoformat(day) - timedelta(days=RETENTION_DAYS)).isoformat()
     prev = {}
     for name, rec in doc.get("servers", {}).items():

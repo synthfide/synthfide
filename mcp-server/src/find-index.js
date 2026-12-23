@@ -30,6 +30,8 @@ const kind = (way, op) => 1 << ((way.kind === "remote" ? 4 : 0) + (way.kind === 
 
 /** Word lists hold one row per server, best score first: [name, score, address owner, kinds with features, kinds without,
  * kinds whose features carry the word, 1 if the server's own text carries it + 2 if public exercises may rank it].
+ * A server reached at more than one address owner, or also installed locally, has lists instead of the address owner and the
+ * three kinds: one place for each stretch of ways with the same owner (null for a local one), in the order of its ways.
  * A word carried by too many servers is 0.
  * @param {{ skip: string[], zh: Record<string, string[]>, max_servers_per_word: number }} rules
  * @param {Record<string, any>} servers @param {string} build @returns {Generator<[string, any]>} */
@@ -42,22 +44,35 @@ export function* buildIndex({ skip, zh, max_servers_per_word }, servers, build) 
   for (const name of names) {
     const s = servers[name];
     records[place(name)][name] = s;
-    let full = 0, bare = 0;
-    const own = new Set(s.terms), hits = new Map(s.terms.map((/** @type {string} */ t) => [t, 0]));
+    /** @type {(string | null)[]} */
+    const domains = [];
+    /** @type {number[]} */
+    const full = [], bare = [];
+    /** @type {Map<string, number[]>} */
+    const hits = new Map(s.terms.map((/** @type {string} */ t) => [t, []]));
+    const own = new Set(s.terms);
     for (const way of s.ways) {
-      if (!way.operations?.length) { bare |= kind(way); continue; }
+      const domain = way.kind === "remote" ? way.domain ?? null : null;
+      if (!domains.length || domains[domains.length - 1] !== domain) { domains.push(domain); full.push(0); bare.push(0); }
+      const i = domains.length - 1;
+      if (!way.operations?.length) { bare[i] |= kind(way); continue; }
       for (const op of way.operations) {
-        const k = kind(way, op); full |= k;
-        for (const t of op.terms) hits.set(t, (hits.get(t) ?? 0) | k);
+        const k = kind(way, op); full[i] |= k;
+        for (const t of op.terms) {
+          let hit = hits.get(t);
+          if (!hit) hits.set(t, hit = []);
+          hit[i] = (hit[i] ?? 0) | k;
+        }
       }
     }
-    const domain = s.ways.find((/** @type {any} */ w) => w.kind === "remote")?.domain ?? null, ranked = s.ways.some((/** @type {any} */ w) => w.trial) ? 2 : 0;
+    const few = (/** @type {any[]} */ list) => domains.length === 1 ? list[0] : list;
+    const ranked = s.ways.some((/** @type {any} */ w) => w.trial) ? 2 : 0;
     for (const [term, hit] of hits) {
       let list = words.get(term);
       if (list === 0) continue;
       if (!list) words.set(term, list = []);
       if (list.length === max_servers_per_word) { words.set(term, 0); continue; }
-      list.push([name, s.score, domain, full, bare, hit, (own.has(term) ? 1 : 0) + ranked]);
+      list.push([name, s.score, few(domains), few(full), few(bare), few(domains.map((_, i) => hit[i] ?? 0)), (own.has(term) ? 1 : 0) + ranked]);
     }
   }
   /** @type {Record<string, any>[]} */

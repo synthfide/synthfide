@@ -96,6 +96,7 @@
     /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}/,
     /\b(?:glpat|glptt|gldt)-[A-Za-z0-9_-]{20,}/,
     /\b(?:npm|hf|dop_v1|shpat|shpss)_[A-Za-z0-9]{20,}/,
+    /\bsf[a-z]{1,3}_[A-Za-z0-9_-]{20,}/,
     /\bgh[pousr]_[A-Za-z0-9]{20,}/,
     /\bgithub_pat_[A-Za-z0-9_]{20,}/,
     /\bxox[abprs]-[A-Za-z0-9-]{10,}/,
@@ -106,7 +107,11 @@
     /\/\/[^\s/:@?#]+:[^\s/@?#]+@[^\s/]+/,
     /(?:^|[\s=])[^\s/:@?#]+:[^\s/@?#]+@[\w.-]+\.[a-z]{2,}\b/i,
     /\b(?:authorization:\s*(?:basic\s+)?|bearer\s+)["']?[^\s"']{12,}/i,
-    /(?:^|[^a-z0-9])(?:password|passwd|token|api_key|apikey|secret)=(?:"[^"]|'[^']|[^\s"'&])/i
+    /(?:^|[^a-z0-9])(?:password|passwd|passphrase|token|secret|(?:api|access|private|secret)[_-]?key)=(?:"[^"]|'[^']|[^\s"'&])/i,
+    // An option and its value with a space between them. The next option, or nothing, is no value.
+    /(?:^|[\s"'\x60])--?(?:[a-z0-9]+[_-])*(?:password|passwd|passphrase|pass|pat|token|secret|(?:api|access|private|secret)[_-]?key)\s+(?:"[^"]|'[^']|\x60[^\x60]|[^\s"'\x60-])/i,
+    // A header or a JSON field.
+    /(?:password|passwd|passphrase|token|secret|(?:api|access|private|secret)[_-]?key)(?:["']\s*:\s*["']?|:\s+["']?)[^\s"'{}]/i
   ];
   function sensitive(v){
     return credentials.some(function(pattern){return pattern.test(v)})
