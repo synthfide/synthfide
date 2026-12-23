@@ -122,3 +122,13 @@ describe("confirmations by lookup code", () => {
     expect((await findAgent(make("x.com (address hidden 0123456789abcdef)", []), `synthfide:${code}`))!.acknowledged).toBe(true);
   });
 });
+
+describe("evidence from a file is used only when its time and its key are whole", () => {
+  it("takes no time from the future or of another kind, and no half key", async () => {
+    const { listedBy } = await import("../src/agentcheck.js"), { recent } = await import("../src/records.js"), now = Date.parse("2026-12-23T00:00:00Z"), at = (ms: number) => new Date(now + ms).toISOString(), day = 86_400_000;
+    expect([at(0), at(-2 * day), at(-4 * day), at(day), at(365 * day), "soon", 1, null].map(x => recent(x, 3 * day, now))).toEqual([true, true, false, false, false, false, false, false]);
+    expect(listedBy([1, true, {}, "x", "2020-01-01T00:00:00Z"].map(expires_at => ({ website: "a.example", expires_at })), now)).toEqual([]);
+    expect(listedBy([{ website: "a.example", expires_at: null }, { website: "b.example" }], now)!.map(x => x.expires_at)).toEqual([null, null]);
+    for (const [url_hash, there] of [[H, true], [CODE, false], [CODE + "x".repeat(48), false], [H + "0", false]] as const) expect((await findAgent(reader(prof({ url_hash })), `synthfide:${CODE}`))?.gone).toBe(!there);
+  });
+});

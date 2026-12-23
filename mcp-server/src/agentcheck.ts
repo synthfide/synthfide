@@ -43,7 +43,7 @@ async function findProfile(c: AgentReader, agent: string): Promise<Found | null>
   if (code) {
     const id = await c.agentKey(code);
     const p = id ? await c.agent(id) : null;
-    if (p && !(typeof p.url_hash === "string" && p.url_hash.startsWith(code))) return { id, p: null, gone: true };
+    if (p && !(typeof p.url_hash === "string" && /^[0-9a-f]{64}$/.test(p.url_hash) && p.url_hash.startsWith(code))) return { id, p: null, gone: true };
     return { id, p, gone: false };
   }
   const id = lookupId(s);
@@ -69,7 +69,7 @@ export function listedBy(raw: unknown, now: number): Listing[] | null {
     const w = (e as Record<string, unknown>).website, x = (e as Record<string, unknown>).expires_at, o = (e as Record<string, unknown>).observed_at;
     const a = (e as Record<string, unknown>).actions;
     if (typeof w !== "string" || !/^[a-z0-9.-]{1,253}$/.test(w)) continue;
-    if (typeof x === "string" && !(Date.parse(x) > now)) continue;
+    if (x != null && !(typeof x === "string" && Date.parse(x) > now)) continue; // only an empty end means "no end"
     out.push({ website: w, actions: Array.isArray(a) ? a.filter((v): v is string => typeof v === "string").slice(0, 20) : [],
       expires_at: typeof x === "string" ? x : null, observed_at: typeof o === "string" ? o : null, evidence: `https://${w}/.well-known/synthfide.json` });
   }

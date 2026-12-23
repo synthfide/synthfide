@@ -13,6 +13,8 @@ const unused = (arg: string) => `NOT EXISTS (SELECT 1 FROM sf_statements WHERE s
   AND NOT EXISTS (SELECT 1 FROM sf_statements WHERE json_extract(statement,'$.message.stopKey')=${arg}
     OR json_extract(statement,'$.message.newStop')=${arg})`;
 export const siteLifetime = 3 * 86_400_000;
+/** A real time that is not too old and, a few minutes for clocks aside, not in the future. / 时间有效、不太旧，也不在将来。 */
+export const recent = (at: unknown, life = siteLifetime, now = Date.now()) => { const t = typeof at === "string" ? Date.parse(at) : NaN; return t >= now - life && t <= now + 5 * 60_000; };
 const cutoff = (now:number) => new Date(now-siteLifetime).toISOString();
 
 function expiredLinks(db:DB, now:number, card?:string) {
