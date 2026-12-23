@@ -46,6 +46,6 @@ details#who{max-width:680px;margin:14px 0 6px}details#who .delegform{margin-top:
 .noweb::before{content:"";position:absolute;z-index:1;right:3px;top:50%;width:2px;height:32px;margin-top:-16px;background:linear-gradient(#7df0e259 0 8px,#0000 0 12px,#7df0e2 0 20px,#0000 0 24px,#7df0e259 0)}
 .noweb img{position:absolute;left:0;top:0;width:150px;height:100%;object-fit:cover;object-position:50% 50%;-webkit-mask:linear-gradient(90deg,#000 76%,#0000);mask:linear-gradient(90deg,#000 76%,#0000)}
 .noweb b{font-size:19px;line-height:1.35}
-.noweb i{padding:11px 22px;border-radius:99px;background:#ff7d58;color:#2a0b03;font-style:normal;font-weight:700;font-size:16px;white-space:nowrap;transition:background-color .15s}.noweb:hover i{background:#ff9676}
+.noweb i{padding:12px 22px 10px;border-radius:99px;background:#ff7d58;color:#2a0b03;font-style:normal;font-weight:700;font-size:16px;white-space:nowrap;transition:background-color .15s}.noweb:hover i{background:#ff9676}
 .noweb:focus-visible{outline:3px solid #2563EB;outline-offset:3px}
-@media(max-width:640px){.noweb{display:grid;gap:8px;justify-items:start;width:100%;padding:18px 20px 18px 140px}.noweb img{width:134px}.noweb b{font-size:18px}}
+@media(max-width:640px){.noweb{display:grid;gap:10px;align-content:center;width:100%;min-height:120px;padding:17px 22px 19px 146px;text-align:center}.noweb img{width:134px}.noweb b{font-size:18px}.noweb b [lang^=zh]{margin-left:4px}.noweb i{padding:12px 8px 10px}}
