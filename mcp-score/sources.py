@@ -28,7 +28,7 @@ its repository. Its name is github.com/<owner>/<repo> in lower case: a name no R
 taken for a verified Registry namespace. When a directory cannot be read, or its list suddenly shrinks by more than
 half, its last good list is kept, so a network problem never removes servers.
 """
-import json, os, re, sys, time, urllib.error, urllib.request
+import json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 
 import scan as SC
 
@@ -139,6 +139,15 @@ TSR_AFTER = (";$_TSR.e();{let s=document.currentScript,p;while((p=s.previousElem
 STOP = "stop"  # the site asked us to slow down or refused: stop for today
 
 
+def _own_part(u):
+    """Whether a part named in the sitemap is one of mcp.so's own server lists: the site never chooses another host."""
+    try:
+        p = urllib.parse.urlsplit(u)
+        return (p.scheme, p.netloc) == ("https", "mcp.so") and "servers" in urllib.parse.parse_qs(p.query).get("section", [])
+    except ValueError:
+        return False
+
+
 def mcpso_sitemap(deadline=None):
     """{page URL: lastmod} for every server page; STOP when the site answered 403 or 429; None when the sitemap
     could not be read completely. One try per file: a site that asks to slow down is never asked again today.
@@ -151,7 +160,7 @@ def mcpso_sitemap(deadline=None):
     if st != 200:
         return None
     idx = [u.replace("&amp;", "&") for u in re.findall(r"<loc>([^<]+)</loc>", body.decode("utf-8", "ignore"))]
-    parts = [u for u in idx if "section=servers" in u]
+    parts = [u for u in dict.fromkeys(idx) if _own_part(u)]
     if not parts:
         return None
     pages = {}
@@ -412,15 +421,16 @@ def fetch_mcpso(path, budget_s=3600, pause=1.0, sitemap=None, page=None, now=Non
             state["stopped"] = True
             print("mcp.so: a page did not finish in time; stopping for today", flush=True)
             break
+        if r == STOP:  # before the checkpoint below, so no saved state ever says the site may still be read today
+            state.update(stopped=True, spent_s=base + clock() - start)
+            save(dict(old, attempted_at=stamp))
+            print("mcp.so: the site asked to slow down; stopping until tomorrow", flush=True)
+            break
         if clock() - last_save > 300 and _repos(pages) >= _repos(old.get("pages") or {}) / 2:
             # checkpoint every 5 minutes, so a job stopped from outside keeps what it read and the time it used
             state["spent_s"] = base + clock() - start
             save(dict(old, pages=dict(pages), attempted_at=stamp))
             last_save = clock()
-        if r == STOP:
-            state["stopped"] = True
-            print("mcp.so: the site asked to slow down; stopping until tomorrow", flush=True)
-            break
         if r is None:
             continue  # not readable now: read again next time
         if r.get("gone"):

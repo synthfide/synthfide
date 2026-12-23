@@ -796,13 +796,7 @@ def verify_once(target, ledger, pinned, check_time, report, private, mirror, obs
             raise ValueError(f"{name} differs / 快照不符")
 
     proof = time_proofs(raw, read, check_time, pinned)
-    if early:
-        status = check_early(day, record, published, cuts, ledger, private, base)
-        result = (f"{day} {status} · covered by later signature / 后续签名覆盖 {anchor} ({signed})"
-                  f" · no independent signature or time proof for this day / 当天没有独立签名或时间证明"
-                  f" · {anchor} {proof}")
-        return result if report else f"{result}\n{dates}"
-    if cutoff:
+    if cutoff:  # what every date shares is checked first, whichever date was asked for
         added = check_branch(published, current)
         visible = [r for r in rows if r["date"] >= cutoff]
         events = (ledger / "history/events.jsonl").read_bytes() if ledger else download(base + "events.jsonl")
@@ -812,6 +806,20 @@ def verify_once(target, ledger, pinned, check_time, report, private, mirror, obs
             if file_digest(latest) != records[head]["files"]["latest.json.gz"]:
                 raise ValueError("latest.json.gz differs / 分支文件内容不符")
         sync = branch_status(added, mirror is not None)
+    if early:
+        if not cutoff and ledger:
+            for name in ("events.jsonl", "latest.json.gz"):
+                if file_digest((ledger / "history" / name).open("rb")) != records[head]["files"][name]:
+                    raise ValueError(f"{name} differs / 文件内容不符")
+            sync = ""
+        elif not cutoff:
+            sync = check_branch_files(published, records[head]["files"], True, mirrored=mirror is not None)
+        status = check_early(day, record, published, cuts, ledger, private, base)
+        result = (f"{day} {status} · covered by later signature / 后续签名覆盖 {anchor} ({signed})"
+                  f" · no independent signature or time proof for this day / 当天没有独立签名或时间证明"
+                  f" · {anchor} {proof}{sync}")
+        return result if report else f"{result}\n{dates}"
+    if cutoff:
         if private:
             check_original(private, record)
             status = "all four original files match / 四份原始文件一致"

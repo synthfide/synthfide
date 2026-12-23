@@ -380,13 +380,13 @@ class Addresses(unittest.TestCase):
                for i in range(30)]
         reg.append({"server": {"name": "com.example.h0/z", "version": "2", "remotes": [{"type": "streamable-http", "url": "https://h0.example.com/mcp"}]}})
         tg = TL.targets(reg)
-        self.assertEqual(len(tg), 27)  # /mcp appears twice per host
+        self.assertEqual(len(tg), 24)  # per host /mcp appears twice, and an empty path is "/"
         k0 = TL.key_of("https://h0.example.com/mcp")
         self.assertEqual(tg[k0]["names"], {"com.example/s0": "1", "com.example/s27": "1", "com.example.h0/z": "2"})
         self.assertEqual(tg[k0]["domain"], "example.com")
         todo = TL.due(tg, {}, "2026-12-19", {"h1.example.com": "2026-12-21T00:00:00Z"}, "2026-12-19T01:00:00Z")
-        self.assertEqual(len(todo), 18)
-        self.assertEqual(len(TL.due(tg, {}, "2026-12-21", {"h1.example.com": "2026-12-21T00:00:00Z"}, "2026-12-21T00:00:01Z")), 27)
+        self.assertEqual(len(todo), 16)
+        self.assertEqual(len(TL.due(tg, {}, "2026-12-21", {"h1.example.com": "2026-12-21T00:00:00Z"}, "2026-12-21T00:00:01Z")), 24)
         db = {k: {"tried_at": "2026-12-19"} for k in todo}
         self.assertEqual(TL.due(tg, db, "2026-12-19"), sorted(k for k in tg if k not in db))
 
@@ -1464,6 +1464,87 @@ class Exchange(unittest.TestCase):
                      b" 0\r\n\r\n", b"\t0\r\n\r\n", b" \t00\r\n\r\n", b"0 \r\n\r\n"):  # then the connection closes
             got, _ = self.ask(self.serve(head=h + tail, close=True))
             self.assertIsNone(got, tail)
+
+
+
+class Kept(unittest.TestCase):
+    """What the kept state may and may not lose. / 保存的状态不能丢什么。"""
+    V = {"com.example/x": "1.0", "com.example/y": "1.0"}
+
+    def state(self, d, e, **more):
+        p = os.path.join(d, "t.json.gz")
+        TL.save_state(p, {"v": TL.FORMAT, "checked_at": "2026-12-20T12:00:00Z", "servers": e, "hosts": {}, **more})
+        return p
+
+    def changed(self):
+        e = TL.merge(None, {"era": "modern", "tools": [tool("a")]}, "2026-12-18T12:00:00Z", "2026-12-18", self.V)
+        return TL.merge(e, {"era": "modern", "tools": [tool("a", "new")]}, "2026-12-19T12:00:00Z", "2026-12-19", self.V)
+
+    def test_a_change_not_recorded_yet_outlives_a_gap_in_the_registry(self):
+        k = TL.key_of(URL)
+        with tempfile.TemporaryDirectory() as d:
+            p = self.state(d, {k: self.changed()}, recorded={k: {"com.example/x": "2026-12-19T12:00:00Z"}})
+            self.assertEqual(TL.begin([], p, "r1", clock=lambda: _t("2026-12-21T01:00:00Z"))["due"], 0)
+            doc = TL.load_state(p)
+            self.assertEqual((len(doc["servers"][k]["changes"]), doc["recorded"][k]), (1, {"com.example/x": "2026-12-19T12:00:00Z"}))
+            TL.begin([], p, "r2", {n: {"before": {"remote:" + k: {"tools": "x", "tools_at": "2026-12-19T12:00:00Z"}}} for n in self.V}, clock=lambda: _t("2026-12-22T01:00:00Z"))
+            self.assertEqual(TL.load_state(p)["servers"], {})
+            p = self.state(d, {k: self.changed()})
+            TL.begin([], p, "r3", clock=lambda: _t("2027-04-21T01:00:00Z"))
+            self.assertEqual(TL.load_state(p)["servers"], {})  # not kept for ever
+
+    def test_the_same_run_opened_again_while_reading_counts_as_unfinished(self):
+        k = TL.key_of(URL)
+        for reading, hidden in (([k], True), ([], False)):
+            with tempfile.TemporaryDirectory() as d:
+                p = self.state(d, {k: self.changed()}, open={"run": "r", "at": "2026-12-20T11:00:00Z", "pending": [k], "hosts": ["mcp.example.com"] if reading else [], "reading": reading})
+                out = TL.begin([ENTRY], p, "r", clock=lambda: _t("2026-12-20T12:30:00Z"))
+                self.assertEqual((out["recovered"], out["held"], "hidden" in TL.load_state(p)["servers"][k]), (hidden, int(hidden), hidden))
+
+    def test_a_run_opened_before_midnight_reads_what_is_due_after_it(self):
+        k = TL.key_of(URL)
+        with tempfile.TemporaryDirectory() as d:
+            p, e = os.path.join(d, "t.json.gz"), dict(self.changed(), tried_at="2026-12-20")
+            p = self.state(d, {k: e})
+            self.assertEqual(TL.begin([ENTRY], p, "r", clock=lambda: _t("2026-12-20T23:59:00Z"))["due"], 0)
+            out = TL.refresh([ENTRY], p, "r", workers=1, pause=0, send=lambda *a, **b: TL.Answer(403, {}, b""), clock=lambda: _t("2026-12-21T00:01:00Z"))
+            self.assertEqual((out["due"], TL.load_state(p)["servers"][k]["tried_at"]), (1, "2026-12-21"))
+
+    def test_one_address_has_one_key_however_it_is_written(self):
+        ways = ["https://mcp.example.com/", "https://MCP.example.com", "https://mcp.example.com:443/"]
+        reg = [{"server": {"name": f"com.example/{c}", "version": "1.0", "remotes": [{"type": "streamable-http", "url": u}]}} for c, u in zip("xyz", ways)]
+        tg = TL.targets(reg)
+        self.assertEqual([sorted(t["names"]) for t in tg.values()], [["com.example/x", "com.example/y", "com.example/z"]])
+        (k,), w = tg, TL._raw_key(ways[1])
+        self.assertEqual(k, TL._raw_key(ways[0]))  # the usual spelling keeps the key it has
+        with tempfile.TemporaryDirectory() as d:
+            old = dict(self.changed(), hidden={"why": "auth", "at": "2026-12-19T13:00:00Z"}, tried_at="2026-12-19")
+            new = TL.merge(None, {"era": "modern", "tools": [tool("b")]}, "2026-12-20T11:00:00Z", "2026-12-20", self.V)
+            p = self.state(d, {w: old, k: new}, recorded={w: {"com.example/y": "2026-12-18T12:00:00Z"}})
+            TL.begin(reg, p, "r", clock=lambda: _t("2026-12-20T12:30:00Z"))
+            doc = TL.load_state(p)
+            e = doc["servers"][k]
+            self.assertEqual((list(doc["servers"]), e["fp"], e["tried_at"], e["hidden"]["why"], len(e["changes"]), doc["recorded"][k]),
+                             ([k], new["fp"], "2026-12-20", "auth", 1, {"com.example/y": "2026-12-18T12:00:00Z"}))
+
+    def test_a_name_that_is_not_an_identifier_is_never_kept(self):
+        for name in ("customer data", "a\nb", "me@example.com", "x" * 129):
+            (rec,) = TL.compact([tool(name)])
+            self.assertEqual(("name" in rec, len(rec["long"])), (False, 24))
+
+    def test_a_list_that_was_altered_is_no_baseline(self):
+        k = TL.key_of(URL)
+        good = TL.merge(None, {"era": "modern", "tools": [dict(tool("a"), annotations={"readOnlyHint": True}), tool("b")]}, "2026-12-19T12:00:00Z", "2026-12-19", self.V)
+        def spoil(change):
+            e = json.loads(json.dumps(good))
+            change(e)
+            return e
+        for bad in (lambda e: e["tools"][0].update(ro=False), lambda e: e.update(fp=""), lambda e: e["tools"].reverse(), lambda e: e["tools"].append(e["tools"][0]),
+                    lambda e: e["tools"][0].update(name="customer data"), lambda e: e["tools"][0].update(d="x")):
+            with tempfile.TemporaryDirectory() as d, self.assertRaises(TL.BadState):
+                TL.load_state(self.state(d, {k: spoil(bad)}))
+        with tempfile.TemporaryDirectory() as d:
+            TL.load_state(self.state(d, {k: good}))
 
 
 if __name__ == "__main__":

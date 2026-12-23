@@ -564,6 +564,34 @@ class McpSo(unittest.TestCase):
         finally:
             SC.http = orig
 
+    def test_the_sitemap_never_sends_us_to_another_site(self):
+        calls, orig, wait = [], SC.http, time.sleep
+        own = "https://mcp.so/sitemap.xml?section=servers&amp;page=1"
+        def http(u, **k):
+            calls.append(u)
+            return 200, (f"<loc>https://other.example/sitemap?section=servers</loc><loc>http://mcp.so/a?section=servers</loc><loc>https://mcp.so@other.example/?section=servers</loc><loc>https://mcp.so:8443/?section=servers</loc><loc>{own}</loc><loc>{own}</loc>"
+                         if len(calls) == 1 else "<url><loc>https://mcp.so/servers/a</loc><lastmod>1</lastmod></url>").encode()
+        SC.http, X.time.sleep = http, lambda s: None
+        try:
+            X.mcpso_sitemap()
+        finally:
+            SC.http, X.time.sleep = orig, wait
+        self.assertEqual(calls, [X.MCPSO_SITEMAP, "https://mcp.so/sitemap.xml?section=servers&page=1"])
+
+    def test_no_saved_state_allows_reading_after_the_site_asked_to_stop(self):
+        now, saved, orig = [0.0], [], SC._save
+        def page(u, *_):
+            now[0] += 400  # long enough for a checkpoint
+            return X.STOP
+        SC._save = lambda doc, path: saved.append(json.loads(json.dumps(doc["today"])))
+        try:
+            with tempfile.TemporaryDirectory() as d:
+                X.fetch_mcpso(os.path.join(d, "m.json"), sitemap=lambda *_: {"https://mcp.so/servers/a": "1"}, page=page, clock=lambda: now[0],
+                              sleep=lambda s: None, budget_s=3600, now="2026-12-18T00:00:00Z")
+        finally:
+            SC._save = orig
+        self.assertTrue(saved and all(t["stopped"] for t in saved), saved)
+
     def test_a_page_request_never_starts_after_its_deadline(self):
         calls = []
         orig = SC.http

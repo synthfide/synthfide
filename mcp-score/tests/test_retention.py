@@ -222,6 +222,13 @@ class Retention(unittest.TestCase):
             self.assertIn("后续签名覆盖 " + DAYS[-1], status)
             self.assertIn("当天没有独立签名或时间证明", status)
             self.assertIn("私有快照与当天变化一致", V.verify(day, self.public, private="private"))
+        # The files every date shares are checked for an early date too.
+        for name in ("events.jsonl", "latest.json.gz"):
+            kept = (self.folder / name).read_bytes()
+            (self.folder / name).write_bytes(kept[:-20])
+            with self.assertRaises(ValueError, msg=name):
+                V.verify(DAYS[0], self.public)
+            (self.folder / name).write_bytes(kept)
         self.store[self.rev]["history/events.jsonl"] = b""
         with self.assertRaisesRegex(ValueError, "events"):
             V.verify(DAYS[0], self.public, private="private")
@@ -503,6 +510,7 @@ class Transport(unittest.TestCase):
         dated = lambda seconds: error(503, Retry_After=formatdate(1000 + seconds, usegmt=True))
         self.assertEqual(run(dated(100), error(404), ok())[2], [101])
         self.assertEqual(run(dated(900))[::2], (503, []))
+        self.assertEqual(run(error(503, Retry_After="5", X_RateLimit_Remaining="0", X_RateLimit_Reset="1300"), error(404), ok())[2], [301])  # the later of two times
         both = error(403, Retry_After="30", X_RateLimit_Remaining="0", X_RateLimit_Reset="1900")  # the later time counts
         self.assertEqual(run(error(503, Retry_After="900"))[::2], (503, []))
         for far in (spent(3000), both, error(403, Retry_After="3600")):  # too far away: stops at once, no early retry

@@ -59,7 +59,7 @@ TIMEOUT, EXCHANGE_S, ADDRESS_S = 15, 30, 90  # one socket wait, one whole reques
 DOMAIN_REQUESTS = HOST_REQUESTS = 300  # HTTP requests per owner domain, and per host, in one run; the rest wait
 PATH = re.compile(r"(/api)?(/v[1-9])?/mcp/?|/?")  # fixed paths only: nothing in them can be chosen per caller
 NAME = re.compile(r"^[A-Za-z0-9_.\-/]{1,128}$")
-MAX_NAME = 128  # a longer name is kept only as a hash
+HASH, LONG_NAME = re.compile(r"[0-9a-f]{12}"), re.compile(r"[0-9a-f]{24}")
 PARAM_NAME = re.compile(r"[A-Za-z0-9_.-]{1,128}")
 PARAM_HASH = re.compile(r"#[0-9a-f]{16}")
 # Match whole identifier words, including camelCase. A code for a country or an error is not executable code.
@@ -84,8 +84,15 @@ MODERN_CODES = {-32020, -32021, -32022, -32601}  # errors only a 2026-07-28 serv
 
 
 # ------------------------------------------------------------------ which addresses are read
-def key_of(url):
+def _raw_key(url):
     return hashlib.sha256(url.encode()).hexdigest()[:16]
+
+
+def key_of(url):
+    """One key for one address, however it is written: the host in small letters, no port (it is always 443), "/" for an
+    empty path. This is exactly what is sent."""
+    p = urllib.parse.urlsplit(url)
+    return _raw_key(f"https://{p.hostname.lower().rstrip('.')}{p.path or '/'}")
 
 
 def owner_domain(name):
@@ -137,7 +144,9 @@ def targets(registry):
             u = readable(r, s["name"])
             if u:
                 dom = owner_domain(s["name"])
-                t = out.setdefault(key_of(u), {"url": u, "host": urllib.parse.urlsplit(u).hostname.lower().rstrip("."), "domain": dom, "names": {}})
+                t = out.setdefault(key_of(u), {"url": u, "host": urllib.parse.urlsplit(u).hostname.lower().rstrip("."), "domain": dom, "names": {}, "was": set()})
+                if _raw_key(u) != key_of(u):
+                    t["was"].add(_raw_key(u))  # the key this spelling had before (see _one_key)
                 t["names"][s["name"]] = s.get("version") if isinstance(s.get("version"), str) else None
                 if len(dom) < len(t["domain"]):
                     t["domain"] = dom
@@ -706,7 +715,7 @@ def _h(v):
 
 
 def ident(t):
-    """A kept tool's identity: ["n", its name], or ["h", a hash] for a name longer than MAX_NAME. The kind is part of the
+    """A kept tool's identity: ["n", its name], or ["h", a hash] for a name that does not pass NAME. The kind is part of the
     identity, so a stand-in never equals a real name."""
     return ["n", t["name"]] if "name" in t else ["h", t["long"]]
 
@@ -788,7 +797,7 @@ def compact(tools, era="legacy", deadline=None):
     that is not an object, without a name, with an input schema that is not a valid object schema or a description that
     is not text, two tools with one name, text that is not valid Unicode, or (2026-07-28) a tool a client must drop. Only
     marks the server wrote as true or false are kept; an absent mark stays absent (the protocol's defaults are not the
-    server's word). A name longer than MAX_NAME is kept only as a hash (long)."""
+    server's word). A name that does not pass NAME is kept only as a hash (long)."""
     try:
         out, names = [], set()
         for t in tools:
@@ -807,7 +816,7 @@ def compact(tools, era="legacy", deadline=None):
             names.add(t["name"])
             n = t["name"]
             n.encode("utf-8")  # a lone surrogate is no name
-            rec = {"name": n} if len(n) <= MAX_NAME else {"long": hashlib.sha256(n.encode()).hexdigest()[:24]}
+            rec = {"name": n} if NAME.fullmatch(n) else {"long": hashlib.sha256(n.encode()).hexdigest()[:24]}
             rec.update(d=_h(t.get("description")), s=_h(sch))
             rec["params"] = {key if PARAM_NAME.fullmatch(key) else "#" + R.digest(key): input_kinds(key, spec)
                              for key, spec in sch.get("properties", {}).items()}
@@ -901,7 +910,9 @@ def _is_ts(v):
 
 
 def _ids(xs):
-    return isinstance(xs, list) and all(isinstance(x, list) and len(x) == 2 and x[0] in ("n", "h") and isinstance(x[1], str) for x in xs)
+    return isinstance(xs, list) and all(isinstance(x, list) and len(x) == 2 and x[0] in ("n", "h") and isinstance(x[1], str)
+                                        and (NAME if x[0] == "n" else LONG_NAME).fullmatch(x[1]) for x in xs) \
+        and xs == sorted(xs) and len({tuple(x) for x in xs}) == len(xs)
 
 
 def _versions(v):
@@ -931,15 +942,17 @@ def _entry_ok(e, written):
         for t in e["tools"]:
             if not isinstance(t, dict) or set(t) - {"name", "long", "d", "s", "ro", "de", "params"} or (("name" in t) == ("long" in t)) \
                     or ("params" in t and not _params_ok(t["params"])) \
-                    or not isinstance(t.get("name", t.get("long")), str) or not isinstance(t.get("d"), str) or not isinstance(t.get("s"), str) \
+                    or not _ids([ident(t)]) or not all(isinstance(t.get(k), str) and HASH.fullmatch(t[k]) for k in ("d", "s")) \
                     or any(k in t and not isinstance(t[k], bool) for k in ("ro", "de")):
                 return False
+        if not _ids([ident(t) for t in e["tools"]]) or fingerprint(e["tools"]) != e["fp"]:
+            return False  # the fingerprint is worked out again: a list that was altered is no baseline
         s = e["seen"]
         if not (isinstance(s, list) and len(s) == 2 and _is_ts(s[0]) and s[0] <= e["at"] and type(s[1]) is int and s[1] >= 1):
             return False
     for c in e.get("changes", []) if isinstance(e.get("changes", []), list) else [None]:
         if not (isinstance(c, dict) and _is_ts(c.get("from_at")) and _is_ts(c.get("to_at")) and c["from_at"] <= c["to_at"] <= written
-                and isinstance(c.get("from_fp"), str) and isinstance(c.get("to_fp"), str) and _versions(c.get("versions_from"))
+                and all(isinstance(c.get(k), str) and HASH.fullmatch(c[k]) for k in ("from_fp", "to_fp")) and c["from_fp"] != c["to_fp"] and _versions(c.get("versions_from"))
                 and _versions(c.get("versions_to")) and all(_ids(c.get(k)) for k in ("added", "removed", "described", "inputs", "marks"))):
             return False
     return True
@@ -1033,6 +1046,31 @@ def _recorded_by_all(c, k, seen):
     return all((seen.get(k) or {}).get(n, "") >= c["to_at"] for n in names)
 
 
+KEEP_AWAY_S = 90 * 86400  # how long an unrecorded change of an address that left the Registry is kept
+
+
+def _one_key(doc, tg):
+    """Moves what was kept under another spelling of an address to its one key: the newest list, every change, and the
+    stricter of both answers (hidden, tried)."""
+    servers, rec, o = doc["servers"], doc.get("recorded", {}), doc.get("open")
+    for k, t in tg.items():
+        for w in t["was"]:
+            if w in servers:
+                a, b = sorted((servers.pop(w), servers.get(k) or {}), key=lambda e: e.get("at") or "")
+                e = {**a, **b}
+                if ch := {(c["to_at"], c["from_fp"], c["to_fp"]): c for x in (a, b) for c in x.get("changes") or []}:
+                    e["changes"] = [ch[i] for i in sorted(ch)]
+                if hid := [x["hidden"] for x in (a, b) if "hidden" in x]:
+                    e["hidden"] = max(hid, key=lambda h: h["at"])
+                if tried := [x["tried_at"] for x in (a, b) if "tried_at" in x]:
+                    e["tried_at"] = max(tried)
+                servers[k] = e
+            for n, at in rec.pop(w, {}).items():
+                rec.setdefault(k, {})[n] = max(at, rec.get(k, {}).get(n, ""))
+            for x in ("pending", "reading") if o else ():
+                o[x] = sorted({k if i == w else i for i in o[x]})
+
+
 def begin(registry, path, run, latest=None, first=False, clock=time.time, release=False):
     """Open the run `run` on the state in path, before anything is read: an earlier run left open (it never closed: its
     end was lost) hides every address it was reading until a public list is read again, and holds the hosts it was
@@ -1049,9 +1087,12 @@ def begin(registry, path, run, latest=None, first=False, clock=time.time, releas
             raise BadState("no state, and this is not the first run")
         doc = {"v": FORMAT, "checked_at": now, "servers": {}, "hosts": {}}
     tg = targets(registry)
+    _one_key(doc, tg)
     o = doc.get("open")
+    # An open run that was reading hosts did not close, whichever number it has: what they answered is not known.
+    unfinished = bool(o and (o["run"] != run or o["hosts"] or o["reading"]))
     held = doc.setdefault("held", {})
-    if o and o["run"] != run:
+    if unfinished:
         for k in o["reading"]:
             if isinstance(doc["servers"].get(k), dict):
                 doc["servers"][k]["hidden"] = {"why": "unfinished", "at": now}
@@ -1068,13 +1109,16 @@ def begin(registry, path, run, latest=None, first=False, clock=time.time, releas
         keep = [c for i, c in enumerate(ch) if i == len(ch) - 1 or not _recorded_by_all(c, k, seen)]
         if len(keep) < len(ch):
             e["changes"] = keep
-    servers = {k: v for k, v in doc["servers"].items() if k in tg}
+    # An address the Registry leaves out for a while is not read, but a change the history still has to record stays.
+    since = now_ts(clock() - KEEP_AWAY_S)
+    servers = {k: v for k, v in doc["servers"].items()
+               if k in tg or any(c["to_at"] >= since and not _recorded_by_all(c, k, seen) for c in v.get("changes") or [])}
     hosts = {h: t for h, t in doc["hosts"].items() if t > now}
     pending = [k for k in due(tg, servers, now[:10], hosts, now) if tg[k]["host"] not in held]
     out = {"v": FORMAT, "checked_at": now, "servers": servers, "hosts": hosts, "recorded": {k: v for k, v in seen.items() if k in servers},
            "held": held, "open": {"run": run, "at": now, "pending": pending, "hosts": [], "reading": []}}
     save_state(path, out)
-    return {"addresses": len(tg), "due": len(pending), "recovered": bool(o and o["run"] != run), "held": len(held)}
+    return {"addresses": len(tg), "due": len(pending), "recovered": unfinished, "held": len(held)}
 
 
 def due(targets_, db, day, hosts=None, now=None):
@@ -1113,6 +1157,8 @@ def refresh(registry, path, run, budget_s=2400, workers=64, send=post, pause=1.0
         raise BadState("this run was not opened on the state")
     day, db, hosts = now_ts(start)[:10], doc["servers"], doc["hosts"]
     tg = targets(registry)
+    if doc["open"]["at"][:10] != day:  # opened before midnight: what is due is worked out again for the day it is read on
+        doc["open"].update(at=now_ts(start), pending=[k for k in due(tg, db, day, hosts, now_ts(start)) if tg[k]["host"] not in doc.get("held", {})])
     by_host, remaining = {}, set(doc["open"]["pending"])
     for k in doc["open"]["pending"]:
         if k in tg and hosts.get(tg[k]["host"], "") <= now_ts(start) and tg[k]["host"] not in doc.get("held", {}):
