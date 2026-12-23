@@ -46,8 +46,8 @@ export function conclusion(e:Evidence, proof:Confirmation, facts:string[], lang:
   const next = e.stopped ? ["This number is disabled. Stop here.","编号已停用，停止合作。"]
     : status === "mismatch" ? ["The details disagree. Stop here.","信息对不上，先停下来。"]
     : e.payeeMissing ? ["Payment address unverified. Do not pay. Ask your owner.","收款地址无法核实，先停下来问主人，暂不付款。"]
-    : status === "no_known_issue" ? ["Only this connection and action were checked. Check again if either changes.","只核对了这条连接和这次操作。换连接或操作时重新检查。"]
-    : ["Stop and ask your owner first. Check again if the action changes.","先停下来问主人。操作变化时重新检查。"];
+    : status === "no_known_issue" ? ["This result covers only this connection and this action.","结果只适用于这条连接和这次操作。"]
+    : ["Stop and ask your owner first. This result covers only this action.","先停下来问主人。结果只适用于这次操作。"];
   const specific = codes.some(k => ["CITATION_MISMATCH","INVALID_WEBSITE_NUMBER","OTHER_NUMBER","NUMBER_DISAGREEMENT"].includes(k));
   const explanation = codes.filter(k => k !== "CONFLICT" || !specific)
     .map(k => (reasons[k] ?? REASON_TEXT[k] ?? [k,k])[zh ? 1 : 0]);

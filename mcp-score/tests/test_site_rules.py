@@ -86,6 +86,18 @@ class WorksWithoutJavaScript(unittest.TestCase):
         for p in (("404.html",), ("privacy", "index.html")):  # every page frame links the signed daily records
             self.assertIn('mcp/archive/', read(*p))
 
+    def test_terms_page_is_built_in_both_languages_and_every_footer_links_it(self):
+        import sys
+        sys.path.insert(0, os.path.join(ROOT, "mcp-score"))
+        import build
+        self.assertEqual(read("terms", "index.html"), build.terms_page())
+        for p in (("index.html",), ("zh", "index.html"), ("404.html",), ("privacy", "index.html"), ("terms", "index.html")):
+            self.assertIn('terms/', read(*p), p)
+        for (en, zh), items in build.TERMS_SECTIONS:
+            for a, b in ((en, zh), *items):
+                self.assertNotRegex(a, r"[\u4e00-\u9fff]")
+                self.assertRegex(b, r"[\u4e00-\u9fff]")
+
     def test_privacy_explains_individual_calls_in_both_languages(self):
         import build
         page = build.privacy_page()
@@ -757,7 +769,7 @@ class OneTopBar(unittest.TestCase):
             build.main(str(registry), os.path.join(out, "missing.json"), out, False)
             files = {p.relative_to(out).as_posix(): p.read_text(encoding="utf-8") for p in Path(out).rglob("*.html")}
         self.assertTrue({"mcp/index.html", "mcp/report/index.html", "mcp/early/index.html", "mcp/use/index.html",
-                         "mcp/improved/index.html", "mcp/s/io.github.demo/tool/index.html", "privacy/index.html", "404.html"} <= files.keys())
+                         "mcp/improved/index.html", "mcp/s/io.github.demo/tool/index.html", "privacy/index.html", "terms/index.html", "404.html"} <= files.keys())
         for path, html in files.items():
             self.assertEqual(self.bar(html), self.bar(read("404.html")), path)
             if path not in ("mcp/index.html", "404.html"):

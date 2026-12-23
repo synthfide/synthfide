@@ -229,7 +229,7 @@ sleep() { exit 0; }
     def test_pages_rebuilt_with_every_stylesheet_are_checked_without_a_deploy(self):
         site = yaml.safe_load((WORKFLOWS / "site-cloudflare.yml").read_bytes())[True]
         checks = yaml.safe_load((WORKFLOWS / "mcp-score-tests.yml").read_bytes())[True]["pull_request"]["paths"]
-        for path in ("404.html", "privacy/**"):
+        for path in ("404.html", "privacy/**", "terms/**"):
             self.assertNotIn(path, site["pull_request"]["paths"])
             self.assertIn(path, site["push"]["paths"])
             self.assertIn(path, checks)

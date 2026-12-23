@@ -96,7 +96,7 @@ def page(title, desc, body, root, canonical, og_image=None, foot=None, css=(), h
 <main id="main">
 {body}
 </main>
-<footer class="mfoot"><p class="tools">{" · ".join(f'<a href="{root}{u}">{T(e, z)}</a>' for u, e, z in TOOLS)}</p>{foot} · <a href="{root}mcp/archive/">{T("Signed daily records", "每日签名记录")}</a> · <a href="{root}privacy/">{T("Privacy", "隐私")}</a> · <button type="button" class="fblink" data-fb-open>{T("Feedback", "反馈")}</button></footer>
+<footer class="mfoot"><p class="tools">{" · ".join(f'<a href="{root}{u}">{T(e, z)}</a>' for u, e, z in TOOLS)}</p>{foot} · <a href="{root}mcp/archive/">{T("Signed daily records", "每日签名记录")}</a> · <a href="{root}privacy/">{T("Privacy", "隐私")}</a> · <a href="{root}terms/">{T("Terms", "条款")}</a> · <button type="button" class="fblink" data-fb-open>{T("Feedback", "反馈")}</button></footer>
 </div>
 <script src="{root}{ver("mcp/mcp.js")}"></script>
 </body>
@@ -634,6 +634,81 @@ def write_privacy(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), 
     write(path, privacy_page())
 
 
+TERMS_UPDATED = "2026-12-23"
+
+TERMS_SECTIONS = (
+    (("The service", "服务内容"), (
+        ("Synthfide shows public, checkable information about MCP servers and AI agents: scores, profiles, the evidence behind them, and records that people chose to make public.",
+         "Synthfide 展示 MCP 服务器和 AI 智能体的公开、可核对的信息，包括分数、档案、对应的依据，以及使用者选择公开的记录。"),
+        ("Looking things up is free and needs no account. Some actions, such as writing a review or opening a public number, ask you to sign in.",
+         "查询免费，不需要账号。写评价、开通公开编号等部分操作需要登录。"),
+        ("A score or a check describes public information at the time shown. It is not a security audit, an endorsement, or legal or investment advice. What to install, connect to, share or pay is your decision.",
+         "分数和检查结果说明的是所标时间的公开信息，不是安全审计或背书，也不是法律或投资建议。安装什么、连接谁、分享什么、是否付款，由你决定。"),
+        ("Synthfide does not take, hold or send payments between you and an agent.",
+         "你和智能体之间的付款，Synthfide 不收取、不保管，也不代为转账。"),
+    )),
+    (("Using it fairly", "合理使用"), (
+        ("Keep to the published request limits, and use the public data files when you need many results at once.",
+         "请遵守公布的请求次数上限。一次需要大量结果时，请使用公开的数据文件。"),
+        ("Do not break into or disrupt the service, get around its limits, pretend to be someone else, claim a server that is not yours, or send false reports, reviews or receipts.",
+         "请不要入侵或干扰服务、绕过次数上限、冒充他人、认领不属于你的服务器，也不要提交虚假的回报、评价或收据。"),
+        ("Do not send passwords, keys, payment card details or other people's private information.",
+         "请不要发送密码、密钥、银行卡信息或他人的隐私信息。"),
+        ("You are responsible for what an agent or app you connect does with Synthfide on your behalf.",
+         "你连接的智能体或应用代表你使用 Synthfide 时，由你负责。"),
+    )),
+    (("What you send us", "你提交的内容"), (
+        ("Your reviews, feedback, submitted agent addresses and receipts stay yours. You allow us to store them, and to show the ones meant to be public, so that the service can work.",
+         "你的评价、反馈、提交的智能体地址和收据仍归你所有。你允许我们保存这些内容，并展示其中用于公开的部分，以便提供服务。"),
+        ("We may hide or remove content that breaks these terms or the law.",
+         "对违反本条款或法律的内容，我们可以隐藏或删除。"),
+        ("How we handle data is explained in the <a href=\"../privacy/\">privacy policy</a>.",
+         "我们怎样处理数据，见<a href=\"../privacy/\">隐私政策</a>。"),
+    )),
+    (("Corrections", "更正"), (
+        ("If something about your server or agent is wrong, use Feedback on the page or write to us, and we will check it against the public evidence.",
+         "如果你的服务器或智能体的信息有误，请点页面上的“反馈”或写邮件给我们，我们会对照公开依据核查。"),
+        ("Names and logos of the projects listed belong to their owners. Being listed does not mean they work with us.",
+         "页面上各项目的名称和标志归各自所有者。被收录不代表与我们有合作关系。"),
+    )),
+    (("Software", "软件"), (
+        ('The code we publish <a href="https://github.com/synthfide/synthfide">on GitHub</a> can be used under the MIT License included with it.',
+         '我们<a href="https://github.com/synthfide/synthfide">在 GitHub 公开</a>的代码，可按随附的 MIT 许可证使用。'),
+    )),
+    (("Availability and responsibility", "可用性与责任"), (
+        ("The service is provided as it is and as available. We may change, limit or stop parts of it, and may block use that breaks these terms.",
+         "服务按现状和当时可用的情况提供。我们可以调整、限制或停止部分功能，也可以阻止违反本条款的使用。"),
+        ("As far as the law allows, we are not responsible for indirect losses, or for losses from relying on a score or a check, or from dealing with a third party's server or agent.",
+         "在法律允许的范围内，对于间接损失、因依赖分数或检查结果造成的损失，以及因使用第三方服务器或智能体造成的损失，我们不承担责任。"),
+        ("Nothing here limits rights or responsibilities that the law does not allow to be limited.",
+         "法律不允许限制的权利和责任，不受本条款影响。"),
+    )),
+    (("Changes and contact", "变更与联系"), (
+        ("When these terms change, we update this page and the date below. The new version applies from that date.",
+         "条款有变更时，我们会更新本页和下方日期，新版本从该日期起适用。"),
+        ('Questions: <a href="mailto:hello@synthfide.com">hello@synthfide.com</a>.',
+         '有疑问请写邮件到 <a href="mailto:hello@synthfide.com">hello@synthfide.com</a>。'),
+    )),
+)
+
+
+def terms_page():
+    """/terms/ at the repository root, built like /privacy/; rebuild with: python3 -c 'import build; build.write_terms()'."""
+    secs = "".join(f"<h2>{T(*h)}</h2><ul>{_rows(items)}</ul>" for h, items in TERMS_SECTIONS)
+    body = f"""
+<section class="usepage privacy">
+<h1>{T("Terms of service", "服务条款")}</h1>
+<p class="lead2">{T("These terms cover synthfide.com, the MCP service at mcp.synthfide.com, sign-in at id.synthfide.com and the synthfide-mcp package. By using them you agree to these terms.", "本条款适用于 synthfide.com 网站、mcp.synthfide.com 上的 MCP 服务、id.synthfide.com 登录服务，以及 synthfide-mcp 软件包。使用即表示你同意本条款。")}</p>
+{secs}
+<p class="muted">{T("Last updated", "最后更新")} {TERMS_UPDATED}</p>
+</section>"""
+    return page("Terms of service · 服务条款 · Synthfide", "The terms for using the Synthfide website and MCP service.", body, "/", SITE + "/terms/")
+
+
+def write_terms(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "terms", "index.html")):
+    write(path, terms_page())
+
+
 # Team packages: the files to commit so everyone who opens the project gets the same setup (integrations/README.md).
 PACKAGES = (
     ("claude", "Claude Code", (("claude-code/synthfide-check/SKILL.md", ".claude/skills/synthfide-check/SKILL.md", False),
@@ -1131,6 +1206,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     agent = agent_example(out)
     write(os.path.join(out, "404.html"), not_found_page(agent))
     write(os.path.join(out, "privacy", "index.html"), privacy_page())
+    write(os.path.join(out, "terms", "index.html"), terms_page())
     write(os.path.join(m, "index.html"), index_page(results, "../", len(reg) - n_found, early, n_found, synced, agent))
     write(os.path.join(m, "early", "index.html"), early_page(early, "../../"))
     write(os.path.join(m, "use", "index.html"), use_page("../../"))
