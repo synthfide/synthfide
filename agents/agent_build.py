@@ -448,7 +448,7 @@ def verify_page(root):
     body = f'''
 <section class="mhero">{no_website(root, T)}<div class="tag">{T(*VERIFY[1:])}</div>
 <h1 class="whole">{T("Stop others posing as <em>your company's agent</em>", "防止别人冒充<em>你公司的智能体</em>")}</h1>
-<p class="sub">{T("Put one small file on your official website, and anyone can look up which agent is really yours. For companies and individuals alike: all it takes is a website of your own.", "在你的官网放一个小文件，别人就能查到哪个才是真的。公司或个人都行，只要有自己的网站。")}</p></section>
+<p class="sub lines">{T("<span>Put one small file on your website, so anyone can tell which is real.</span><span>Companies and individuals alike: all you need is your own website.</span>", "<span><i>在你的官网放一个小文件，</i><i>别人就能查到哪个才是真的。</i></span><span><i>公司或个人都行，</i><i>只要有自己的网站。</i></span>")}</p></section>
 <section><h2>{T("The file", "文件内容")}</h2>
 <pre class="codeblk" id="claimfile">// https://your-domain/.well-known/synthfide.json
 {{
