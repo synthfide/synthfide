@@ -4,8 +4,8 @@
 
 Only GitHub's own errors count, and only after the scan finished: nothing is scanned twice.
 A failed test or script stays failed, so it is looked at.
-GH_TOKEN reads. RERUN_TOKEN starts the job: a run started with the workflow's own token would not start the site,
-Worker and feedback updates when it ends.
+GH_TOKEN reads. RERUN_TOKEN starts the job: a run started with the workflow's own token would not start the
+site, Worker and other updates that follow it.
 """
 from datetime import datetime, timezone
 import json
