@@ -300,8 +300,9 @@ const NOT_RECORDED = "not_recorded";
 type HttpObservation = (tool: string, outcome: string, subject?: string) => void;
 
 // Hosted numbers are offered to everyone once HOSTED = "1" is set in worker/wrangler.toml. Until then only a client that
-// sends this header sees them, to try the live service. It is a switch for display, not a permission: the owner still signs in.
-const preview = (env: Env, req: Request) => env.HOSTED !== "1" && req.headers.get("x-synthfide-preview") === "1";
+// sends this header, or connects to /mcp?preview, sees them, to try the live service. It is a switch for display, not a
+// permission: the owner still signs in.
+const preview = (env: Env, req: Request) => env.HOSTED !== "1" && (req.headers.get("x-synthfide-preview") === "1" || new URL(req.url).search === "?preview");
 const hosted = (env: Env, req: Request) => (env.HOSTED === "1" || preview(env, req)) && env.OUTCOMES ? env.HOSTED_KEYS : undefined;
 const lookupNumber = (env: Env): Lookup => (query,lang,known) => identityCheck(scores(env),query,lang,
   async (id,offset,history,card) => records(env.OUTCOMES as unknown as DB,id,offset,Date.now(),history,card),known);
