@@ -53,7 +53,7 @@ const WHY: Record<Refusal | "partner" | "mismatch" | "public" | "records", Recor
   not_connected: { en: "The connection ended. Ask the owner to connect Synthfide again.", zh: "连接已断开，请主人重新连接 Synthfide。" },
   not_allowed: { en: "The owner has not allowed this. Ask the owner to connect Synthfide again and allow it.", zh: "主人没有允许这一项，请主人重新连接 Synthfide 并勾选。" },
   not_found: { en: "This connection has no such number. Call my_number first.", zh: "这个连接下没有该编号，请先调用 my_number。" },
-  paused: { en: "The owner paused signing. The owner can resume it at " + SIGN_IN, zh: "主人已暂停签名，可在这里恢复：" + SIGN_IN },
+  paused: { en: "The owner paused this number. The owner can resume it at " + SIGN_IN, zh: "主人已暂停使用这个编号，可在这里恢复：" + SIGN_IN },
   bad_request: { en: "Fill in partner, my_role, work, date and result, or pass the receipt you were sent unchanged.", zh: "请填写对方编号、你的角色、工作类型、日期和结果，或原样填写收到的收据。" },
   conflict: { en: "A different receipt was already signed for this job. Nothing was signed this time.", zh: "这次合作已签过内容不同的收据，本次没有签名。" },
   too_many: { en: "Today's limit is reached. Try again tomorrow.", zh: "今天的次数已用完，请明天再试。" },
