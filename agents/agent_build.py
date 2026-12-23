@@ -13,6 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "mcp-score"))
 import claims as C  # noqa: E402
 from site_search import search_box, top_agent
+from tools_nav import get_id_line  # noqa: E402
 import build as MB  # noqa: E402  the site's page frame
 import agent_card as A  # noqa: E402
 import agent_score as S  # noqa: E402
@@ -381,7 +382,7 @@ def index_page(profiles, root, n_hosts):
 {search_box(root, T, agent)}
 {f'<p class="qtry">{T("Top rated:", "分数最高：")} {chips}</p>' if chips else ''}
 <details class="fold" id="who"><summary>{T("Not on the list? Check who sent it by its card address", "名单里没有？用名片地址查谁派它来的")}</summary>{deleg_form()}<p class="muted">{T("Being listed only means the website publicly names the agent. It does not prove a request really came from it, or that a particular deal is approved.", "被列出只表示那个网站公开点名了这个智能体，不能证明某个请求确实来自它，也不能证明某笔交易已获批准。")}</p></details>
-<p class="muted">{T("Run an agent yourself? ", "你自己运营智能体？")}<a href="{root}agents/verify/">{T("Show that it is yours, and list the agents you send ›", "证明它是你的，并列出你派出的智能体 ›")}</a></p></section>
+<p class="muted">{T("Run an agent yourself? ", "你自己运营智能体？")}<a href="{root}agents/verify/">{T("Show that it is yours, and list the agents you send ›", "证明它是你的，并列出你派出的智能体 ›")}</a></p>{get_id_line(T)}</section>
 <section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Send this to your agent", "发给你的智能体")}</h2><p class="lead">{T("Paste it into your agent's chat. It will check other agents before it connects or shares data.", "粘贴到智能体的对话框，它会在连接或提供数据前先查一查对方。")}</p></div>
 <div class="prompt"><div class="bar"><b>{T("Text to send", "要发的话")}</b><button class="copy" type="button" data-copy-lang="agent-prompt">{T("Copy", "复制")}</button></div><blockquote id="agent-prompt-en" lang="en">{escape(AGENT_PROMPT_EN)}</blockquote><blockquote id="agent-prompt-zh-CN" lang="zh-CN">{escape(AGENT_PROMPT_ZH)}</blockquote></div></section>
 <section><h2>{T("Agents", "智能体")}</h2>

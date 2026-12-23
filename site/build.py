@@ -11,7 +11,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "mcp-score"))
-from tools_nav import TOOLS, nav_links
+from tools_nav import TOOLS, get_id, nav_links, sign_in
 from daily import daily_card
 from score import RULES_VERSION
 from card import TIER_NAME
@@ -169,14 +169,14 @@ def page(k, agent):
 <body>
 <div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 <div class="wrap">
-<header><a class="logo" href="./" aria-label="{t['home']}"><img class="mark" src="{r}assets/logo.webp" alt="" width="36" height="36"><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">{t['menu']}</button><nav id="mainnav" aria-label="{tr("Main", "主导航")}">{nav}</nav><div class="lang" role="group" aria-label="{tr("Language", "语言")}">{langsw}</div></div></header>
+<header><a class="logo" href="./" aria-label="{t['home']}"><img class="mark" src="{r}assets/logo.webp" alt="" width="36" height="36"><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">{t['menu']}</button><nav id="mainnav" aria-label="{tr("Main", "主导航")}">{nav}</nav><div class="lang" role="group" aria-label="{tr("Language", "语言")}">{langsw}</div>{sign_in(tr)}</div></header>
 <main id="main" class="home">
 <section id="lookup">
   <p class="mission">{mission}</p>
   <h1>{title}</h1>
   <p class="sub">{sub}</p>
   {search_box(r, tr, agent)}
-  <a href="{r}records/?lang={k}">{tr("Check cooperation records by agent number", "用智能体编号查合作记录")} →</a>
+{get_id(r, tr)}  <a href="{r}records/?lang={k}">{tr("Check cooperation records by agent number", "用智能体编号查合作记录")} →</a>
   <p class="free">{tr("Free to check · No sign-up · See the evidence", "免费查询 · 无需注册 · 证据可查")}</p>
   <a id="early" href="{r}mcp/early/" data-live="{tr('Run a tool? Early Claim is limited to {limit} places. {left} left →', '你是工具的项目方？早期认领限 {limit} 席，还剩 {left} 席 →')}" data-full="{tr('Early Claim is full. You can still claim your tool →', '早期认领已满，仍可认领你的工具 →')}">{tr("See Early Claim eligibility and list →", "查看早期认领资格与名单 →")}</a>
 </section>
