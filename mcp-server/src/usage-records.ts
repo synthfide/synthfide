@@ -6,7 +6,7 @@ import { AGENTS, CLASSES } from "./visits.js";
 import {
   addDays, AGENT_CHECKS, CHAN_TOOLS, channels, decisions, downloadDays,
   downloadUrl, eventCutoff, experience, feedbackCutoff, fetchJson,
-  FIND, FOUND, LOOKUPS, NUDGES, SUBMITS, utcDay, VIAS, WAYS, weekOf, WEEKS,
+  FIND, FOUND, LOOKUPS, SUBMITS, utcDay, VIAS, WAYS, weekOf, WEEKS,
 } from "./usage.js";
 
 export const TOOL_NAMES: Record<string, [string, string]> = {
@@ -40,7 +40,7 @@ export const TOOL_NAMES: Record<string, [string, string]> = {
 
 const CALLS = [
   "uses", "all", "connects", "looked", "found", "agent_checks",
-  "submits", "nudges", "kind", "groups", "returns", "channel", "trend", "limited",
+  "submits", "kind", "groups", "returns", "channel", "trend", "limited",
 ];
 const FEEDBACK = [
   "reports", "recent", "eligible", "with_experience", "reproduced",
@@ -346,10 +346,6 @@ async function calls(db: DB, q: Query): Promise<RecordPage> {
   if (metric === "submits") {
     oneOf("tool", SUBMITS);
     eq("outcome", "queued");
-  }
-  if (metric === "nudges") {
-    oneOf("tool", NUDGES);
-    eq("outcome", "ok");
   }
   if (metric === "groups" || metric === "returns") {
     if (cursor.page === 1) {

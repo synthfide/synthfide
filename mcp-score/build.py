@@ -581,8 +581,8 @@ PRIVACY_SECTIONS = (
          "我们保存提交的智能体地址，用来检查并收录它。为了执行每个网络每天的提交上限，我们保存由提交方网络地址的一部分生成的标识，约 30 天。"),
         ("When someone checks whom an agent acts for, we read the public list on that organisation's website and keep the list and its changes, so the agent's page can show them.",
          "有人核对某个智能体代表谁时，我们读取对方网站上公开的名单，并保存名单及其变化，用来在智能体页面上显示。"),
-        ("When an agent takes a short note to pass on to another agent, we keep an identifier of the receiving agent and when notes were taken, to limit how often it gets one. Who took the note is not kept. This is deleted 180 days after the last note.",
-         "智能体领取一句转交给另一个智能体的说明时，我们保存接收方智能体的标识和领取时间，用来限制它收到说明的频率，不记录是谁领取的。这条记录在最后一次领取 180 天后删除。"),
+        ("We no longer offer short notes for an agent to pass on to another agent. For notes taken earlier, we keep an identifier of the receiving agent and when notes were taken, not who took them. This is deleted 180 days after the last note.",
+         "我们不再提供让智能体转交给另一个智能体的说明。以前领取时留下的接收方智能体标识和领取时间仍然保存，其中不含是谁领取的，在最后一次领取 180 天后删除。"),
     )),
     (("When you sign in with GitHub", "用 GitHub 登录时"), (
         ("You sign in only to claim a server or to write a review. We ask GitHub for no permissions. GitHub gives us your public account number and user name, and we read your account's creation date and whether you maintain the server's repository. The temporary sign-in key is used for these checks and then given back to GitHub.",

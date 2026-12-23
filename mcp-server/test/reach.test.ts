@@ -96,33 +96,6 @@ describe("who sent it", () => {
   });
 });
 
-describe("confirmations in the live check", () => {
-  it("reads the running list through the reader's own method", async () => {
-    const { findAgent } = await import("../src/agentcheck.js");
-    class Reader { list = new Set<string>(); async agent() { return null; } async agentKey() { return null; }
-      async agentAcknowledged(id: string) { return this.list.has(id); } }
-    const r = new Reader();
-    expect((await findAgent(r, "https://x.com/a.json"))!.acknowledged).toBe(false); // not "unknown"
-    r.list.add("x.com/a");
-    expect((await findAgent(r, "https://x.com/a.json"))!.acknowledged).toBe(true);
-  });
-});
-
-describe("confirmations by lookup code", () => {
-  it("uses every id of the card the code names; a card whose address is not shown gets no note", async () => {
-    const { findAgent } = await import("../src/agentcheck.js");
-    const code = "0123456789abcdef";
-    const make = (url: string, list: string[]) => ({
-      async agentKey() { return "x.com/A"; },
-      async agent() { return { id: "x.com/A", url, url_hash: code + "0".repeat(48) } as any; },
-      async agentAcknowledged(id: string) { return list.includes(id); },
-    });
-    expect((await findAgent(make("https://x.com/A.json", ["x.com/card~e9d773ff35"]), `synthfide:${code}`))!.acknowledged).toBe(true);
-    expect((await findAgent(make("https://x.com/A.json", []), `synthfide:${code}`))!.acknowledged).toBe(false);
-    expect((await findAgent(make("x.com (address hidden 0123456789abcdef)", []), `synthfide:${code}`))!.acknowledged).toBe(true);
-  });
-});
-
 describe("evidence from a file is used only when its time and its key are whole", () => {
   it("takes no time from the future or of another kind, and no half key", async () => {
     const { listedBy } = await import("../src/agentcheck.js"), { recent } = await import("../src/records.js"), now = Date.parse("2026-12-23T00:00:00Z"), at = (ms: number) => new Date(now + ms).toISOString(), day = 86_400_000;

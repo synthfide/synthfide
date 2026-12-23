@@ -202,7 +202,7 @@ jobs:
           # found with no setup, and an agent check that writes nothing
           get "$URL/mcp/server-card" | grep -q '"url":"'"$URL"'/mcp"'
           get "$URL/.well-known/ai-catalog.json" | grep -q '"url":"'"$URL"'/mcp/server-card"'
-          get "$URL/openapi.json" | grep -q '"/agent/nudge"'
+          get "$URL/openapi.json" | grep -q '"/agents/submit"'
           get "$URL/agent?agent=https%3A%2F%2Fexample.com%2F.well-known%2Fagent-card.json&action=connect" | grep -q '"looked_up"'
           get "$URL/search?q=postgres" | grep -q '"results":\[{'
           tool=submit_feedback; [ -z "$NO_FEEDBACK" ] || tool=check_mcp

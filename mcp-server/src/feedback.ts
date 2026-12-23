@@ -277,8 +277,8 @@ export function remoteSink(url = FEEDBACK_URL, get: typeof fetch = fetch) {
 export type Sink = (input: Input) => Promise<{ ref: string; status: State; merged: boolean; receipt: Note }>;
 
 export const FEEDBACK_HINT: Note = {
-  en: "If this keeps happening, you can tell Synthfide with submit_feedback (one sentence about the problem; no conversation, files, keys or personal data).",
-  zh: "如果反复出现，可以用 submit_feedback 告诉 Synthfide（一句话说明问题；不要包含对话、文件、密钥或个人信息）。",
+  en: "If the user wants to report this problem, submit_feedback takes a report (one sentence about the problem; no conversation, files, keys or personal data).",
+  zh: "用户想反馈这个问题时，可以用 submit_feedback（一句话说明问题；不要包含对话、文件、密钥或个人信息）。",
 };
 
 /** Usage counts kept by the remote endpoint: which tool, why (intent), how it ended, how long it took. No query text. */
