@@ -29,7 +29,7 @@
 <body>
 <div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 <div class="wrap">
-<header><a class="logo" href="./" aria-label="Synthfide 首页"><img class="mark" src="../assets/logo.webp" alt="" width="36" height="36"><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">菜单</button><nav id="mainnav" aria-label="主导航"><a href="./">首页</a><a href="../mcp/">MCP透明分</a><a href="../agents/">查对方</a><a href="../mcp/use/">让AI去查</a></nav><div class="lang" role="group" aria-label="语言"><a href="../" hreflang="en" lang="en">EN</a><a href="./" hreflang="zh-CN" lang="zh-CN" aria-current="true">中文</a></div></div></header>
+<header><a class="logo" href="./" aria-label="Synthfide 首页"><img class="mark" src="../assets/logo.webp" alt="" width="36" height="36"><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">菜单</button><nav id="mainnav" aria-label="主导航"><a href="./">首页</a><a href="../mcp/">MCP透明分</a><a href="../agents/">查对方</a><a href="../mcp/use/">让AI去查</a></nav><div class="lang" role="group" aria-label="语言"><a href="../" hreflang="en" lang="en">EN</a><a href="./" hreflang="zh-CN" lang="zh-CN" aria-current="true">中文</a></div><a id="signin" href="https://id.synthfide.com/">我的智能体</a><script>(function(){var m=/(?:^|; )sf-face=(\d{1,2})(?:;|$)/.exec(document.cookie);if(!m)return;var a=document.getElementById("signin"),i=new Image();i.alt="My agent / 我的智能体";i.width=i.height=40;i.onload=function(){a.replaceChildren(i);a.className="face"};i.src="https://id.synthfide.com/v1/s"+m[1]+".webp"})()</script></div></header>
 <main id="main" class="home">
 <section id="lookup">
   <p class="mission">智能体信任网络</p>
@@ -590,7 +590,7 @@ function publicSite(s) {
   });
   </script>
   <p class="free">免费查询 · 无需注册 · 证据可查</p>
-  <a id="early" href="../mcp/early/" data-live="你是工具的项目方？早期认领限 {limit} 席，还剩 {left} 席 →" data-full="早期认领已满，仍可认领你的工具 →">查看早期认领资格与名单 →</a>
+  <a id="early" href="../mcp/early/" data-live="你是工具的项目方？早期认领限 {limit} 席，还剩 {left} 席 →" data-full="早期认领已满，仍可认领你的工具 →">查看早期认领资格与名单 →</a><div id="getid"><img src="../assets/get-id-light.webp" alt="" width="230" height="148" decoding="async" fetchpriority="low"><div><h2>给你的智能体领一个编号</h2><p data-until="2027-04-01T00:00:00-12:00"><i>2027 年 3 月 31 日前领取，</i><i>成为探奇用户，</i><i>徽记永久保留。</i></p></div><a href="https://id.synthfide.com/explorer">去看看</a></div><script>(function(){var p=document.querySelector("#getid p");if(Date.now()>=Date.parse(p.dataset.until))p.remove()})()</script>
 </section>
 <section id="daily">
   <h2>让AI去查</h2>

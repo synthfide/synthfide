@@ -60,7 +60,8 @@ test("the home pages point to the full scoring rules instead of repeating them",
 });
 // The page script, run against a strict minimal DOM: unknown selectors find nothing.
 function loadPage(html, { early, clipboard = true } = {}) {
-  const script = html.match(/<script>([\s\S]*?)<\/script>/)[1];
+  // The top bar and the way to an ID have small scripts of their own; this is the one that reads the places left.
+  const script = [...html.matchAll(/<script>([\s\S]*?)<\/script>/g)].map((m) => m[1]).find((x) => x.includes("mcp.synthfide.com/early"));
   const [, live, full, textContent] = html.match(/id="early"[^>]*data-live="([^"]*)" data-full="([^"]*)">([^<]*)/);
   const banner = { dataset: { live, full }, textContent };
   const buttons = [...html.matchAll(/<button class="copy" type="button" aria-controls="([^"]+)" data-done="([^"]+)">([^<]+)<\/button>/g)].map((m) => {

@@ -29,7 +29,7 @@
 <body>
 <div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 <div class="wrap">
-<header><a class="logo" href="./" aria-label="Synthfide home"><img class="mark" src="./assets/logo.webp" alt="" width="36" height="36"><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">Menu</button><nav id="mainnav" aria-label="Main"><a href="./">Home</a><a href="./mcp/">MCP scores</a><a href="./agents/">Check another agent</a><a href="./mcp/use/">Let your AI check</a></nav><div class="lang" role="group" aria-label="Language"><a href="./" hreflang="en" lang="en" aria-current="true">EN</a><a href="./zh/" hreflang="zh-CN" lang="zh-CN">中文</a></div></div></header>
+<header><a class="logo" href="./" aria-label="Synthfide home"><img class="mark" src="./assets/logo.webp" alt="" width="36" height="36"><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">Menu</button><nav id="mainnav" aria-label="Main"><a href="./">Home</a><a href="./mcp/">MCP scores</a><a href="./agents/">Check another agent</a><a href="./mcp/use/">Let your AI check</a></nav><div class="lang" role="group" aria-label="Language"><a href="./" hreflang="en" lang="en" aria-current="true">EN</a><a href="./zh/" hreflang="zh-CN" lang="zh-CN">中文</a></div><a id="signin" href="https://id.synthfide.com/">My agent</a><script>(function(){var m=/(?:^|; )sf-face=(\d{1,2})(?:;|$)/.exec(document.cookie);if(!m)return;var a=document.getElementById("signin"),i=new Image();i.alt="My agent / 我的智能体";i.width=i.height=40;i.onload=function(){a.replaceChildren(i);a.className="face"};i.src="https://id.synthfide.com/v1/s"+m[1]+".webp"})()</script></div></header>
 <main id="main" class="home">
 <section id="lookup">
   <p class="mission">Agent trust network</p>
@@ -590,7 +590,7 @@ function publicSite(s) {
   });
   </script>
   <p class="free">Free to check · No sign-up · See the evidence</p>
-  <a id="early" href="./mcp/early/" data-live="Run a tool? Early Claim is limited to {limit} places. {left} left →" data-full="Early Claim is full. You can still claim your tool →">See Early Claim eligibility and list →</a>
+  <a id="early" href="./mcp/early/" data-live="Run a tool? Early Claim is limited to {limit} places. {left} left →" data-full="Early Claim is full. You can still claim your tool →">See Early Claim eligibility and list →</a><div id="getid"><img src="./assets/get-id-light.webp" alt="" width="230" height="148" decoding="async" fetchpriority="low"><div><h2>Get an ID for your agent</h2><p data-until="2027-04-01T00:00:00-12:00"><i>Get it by March 31, 2027 to become an Explorer.</i> <i>The badge is yours for good.</i></p></div><a href="https://id.synthfide.com/explorer">Take a look</a></div><script>(function(){var p=document.querySelector("#getid p");if(Date.now()>=Date.parse(p.dataset.until))p.remove()})()</script>
 </section>
 <section id="daily">
   <h2>Let your AI check</h2>
