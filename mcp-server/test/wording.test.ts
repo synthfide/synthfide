@@ -33,7 +33,7 @@ describe("tool texts", () => {
   it("a lookup with no profile answers about that agent only", async () => {
     const { agentResult } = await import("../src/agentcheck.js");
     for (const l of ["en", "zh"] as const)
-      expect(agentResult({ id: "example.com", p: null, gone: false }, { agent: "example.com" }, l, "").text).not.toMatch(/agents\/verify|impostor|冒充/);
+      expect(agentResult({ id: "example.com", p: null, gone: false }, { agent: "example.com" }, l, "").text).not.toMatch(/agents\/verify|impostor|冒充|check again|重新检查/i);
   });
   it("the skill offers a check instead of running one unasked, and passes on no note", () => {
     const skill = readFileSync(new URL("../../skills/check-mcp-before-install/SKILL.md", import.meta.url), "utf8");
