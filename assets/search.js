@@ -37,7 +37,7 @@
   if(!f||!q||!ul||!out||!window.fetch||q.dataset.searchReady)return;
   q.disabled=false;
   f.querySelectorAll('button[type="submit"]').forEach(function(b){b.disabled=false});
-  var tm,root=f.dataset.root,lang,W,seq=0,sug=0,asked=null,selected=null,composing=false;
+  var tm,root=f.dataset.root,only=f.dataset.only==='agents',lang,W,seq=0,sug=0,asked=null,selected=null,composing=false;
   var LEVELS=/^(go|ok|look|stop|wait|pick|none)$/;
   var indexes={};
 
@@ -56,6 +56,9 @@
       enter:legacy?tr("Press Enter to check.","按回车查询。"):tr("Press Enter or tap Check.","按回车或点“查询”。"),
       none:tr("No match yet. Try a full name, website or install command.","暂时没找到。可以试试完整名称、官网地址或安装命令。"),
       card:tr("No public profile found for this card.","暂时没找到这张名片的公开档案。"),
+      number:tr("Their ID","对方的编号"),record:tr("See its record ›","看它的记录 ›"),
+      whole:tr("Paste the whole ID. The shortened one is not enough to find it.","请粘贴完整的编号，缩写查不到。"),
+      noAgent:tr("No match yet. Try their website or their whole ID.","暂时没找到。可以试试对方的网址或完整编号。"),
       invalid:tr("Check the code or paste the full https card address without extra parameters.","请核对查询码，或粘贴不带额外参数的完整 https 名片地址。"),
       secret:tr("Remove any passwords, keys or tokens before checking. Your input stayed in this browser.","请先删掉密码、密钥或令牌再查。输入内容未发出。"),
       why:tr("See why","看依据"),copy:tr("Copy for your AI","复制给你的 AI"),copied:tr("Copied","已复制"),
@@ -212,6 +215,10 @@ function publicSite(s) {
     parts.every(x => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(x));
 }
   function classify(v){
+    // A public agent number, as given or without its did:key: prefix. It only opens its record on this site.
+    var number=/^(?:did:key:)?(z6Mk[1-9A-HJ-NP-Za-km-z]{44})$/.exec(v);
+    if(number)return {number:number[1]};
+    if(/^(?:did:key:)?z6Mk[1-9A-HJ-NP-Za-km-z]{0,43}(?:(?:…|·{2,}|\.{2,})[1-9A-HJ-NP-Za-km-z]{0,43})?$/.test(v))return {error:W.whole};
     if(/did:/i.test(v)||sensitive(v))return {error:W.secret};
     if(/^synthfide:/i.test(v))return /^synthfide:[0-9a-f]{16}$/i.test(v)?{agent:v.toLowerCase()}:{error:W.invalid};
 
@@ -341,6 +348,18 @@ function publicSite(s) {
     if(submit&&selected&&selected.shown===v){send(selected.query);return}
     var input=classify(v);
     if(input.error){message(input.error);return}
+    if(input.number){
+      var page=root+'records/?lang='+document.documentElement.lang+'#did:key:'+input.number;
+      if(submit){location.assign(page);return}
+      ul.textContent='';ul.hidden=false;
+      ul.appendChild(el('li','group',W.number));
+      var item=ul.appendChild(el('li')),open=item.appendChild(el('a'));
+      open.href=page;
+      open.appendChild(el('b',null,input.number.slice(0,8)+'···'+input.number.slice(-4)));
+      open.appendChild(el('small',null,W.record));
+      return
+    }
+    if(input.both&&only)input={agent:input.agent,card:true};
     if(input.both){
       function run(kind){send(queryFor(input,kind))}
       if(submit&&asked&&queryFor(input,asked.kind).value===asked.value){send(asked);return}
@@ -370,19 +389,22 @@ function publicSite(s) {
     function draw(){
       if(mine!==sug||q.value.trim()!==v)return;
       pending--;
-      var all=tools.concat(agents), exact=all.filter(function(x){return x.exact});
-      var conflict=tools.some(function(hit){return hit.claimed&&!hit.exact});
-      if(submit&&!pending&&!listError&&!missing&&!conflict&&!(tools.length&&agents.length)&&exact.length===1){
+      // On the page for checking another agent, tools show only when no agent matches.
+      var found=only&&(pending||agents.length)?[]:tools;
+      var all=found.concat(agents), exact=all.filter(function(x){return x.exact});
+      var conflict=found.some(function(hit){return hit.claimed&&!hit.exact});
+      if(submit&&!pending&&!listError&&!missing&&!conflict&&!(found.length&&agents.length)&&exact.length===1){
         location.assign(root+(agents.length?'agents/a/':'mcp/s/')+exact[0].id+'/');
         return
       }
       ul.textContent='';
-      group(tools,false);group(agents,true);
+      group(found,false);group(agents,true);
       if(pending||listError)ul.appendChild(el('li','none',listError?W.incomplete:W.busy));
       else if(!all.length&&!missing){
         // The service can resolve identifiers absent from both suggestion lists.
-        if(submit){send({value:v,kind:'tool'});return}
-        var empty=message(W.none);
+        if(submit&&!only){send({value:v,kind:'tool'});return}
+        if(submit&&input.domain&&publicSite(v)){send({value:v,kind:'agent'});return}
+        var empty=message(only?W.noAgent:W.none);
         noMatch(empty);
         if(window.SF_fbNoMatch&&/^[\w.-]+$/.test(v))window.SF_fbNoMatch(v,empty)
       }
@@ -454,7 +476,7 @@ function publicSite(s) {
         }
         if(d.agent!==null)throw Error();
         out.className='verdict none';out.textContent='';
-        out.appendChild(el('p','vt',query.card?W.card:W.none));
+        out.appendChild(el('p','vt',query.card?W.card:only?W.noAgent:W.none));
         noMatch(out,query.card?query.value:null)
       }).catch(function(){if(my===seq)out.textContent=W.err})
   }

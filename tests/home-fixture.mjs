@@ -24,7 +24,7 @@ export const knownQueries=[
 ];
 
 export const tick=()=>new Promise(resolve=>setImmediate(resolve));
-export function home(data={},lang="en",search=""){
+export function home(data={},lang="en",search="",only){
   const html=readFileSync(new URL(lang==="en"?"../index.html":"../zh/index.html",import.meta.url),"utf8");
   const inline=html.match(/<script data-part="search">([\s\S]*?)<\/script>/)[1];
   function element(tag){
@@ -39,7 +39,7 @@ export function home(data={},lang="en",search=""){
       querySelectorAll(){return []},focus(){}};
   }
   const form=element("form"), ids={hq:element("input"),hsug:element("ul"),hv:element("div"),examples:element("div")};
-  form.dataset={root:html.match(/data-root="([^"]+)"/)[1]};
+  form.dataset={root:html.match(/data-root="([^"]+)"/)[1],only};
   ids.hq.dataset={en:html.match(/data-en="([^"]+)"/)[1],zh:html.match(/data-zh="([^"]+)"/)[1]};
   const toggle=element("button"),link=element("a");
   const doc={...element("document"),documentElement:{lang:lang==="zh"?"zh-CN":"en"},

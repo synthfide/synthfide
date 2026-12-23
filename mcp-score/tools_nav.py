@@ -12,7 +12,7 @@ PLAN = json.loads((Path(__file__).resolve().parent.parent / "mcp-server" / "keys
 NAV = (
     ("", "Home", "首页"),
     ("mcp/", "MCP scores", "MCP透明分"),
-    ("agents/", "Check an agent", "调查智能体"),
+    ("agents/", "Check another agent", "查对方"),
     ("mcp/use/", "Let your AI check", "让AI去查"),
 )
 
@@ -36,7 +36,7 @@ def sign_in(tr, plan=PLAN):
     the ID site leaves only the number of that picture in a cookie, never anything that signs in."""
     if not plan["opened"]:
         return ""
-    return (f'<a id="signin" href="{ID_SITE}">{tr("Sign in", "登录")}</a>'
+    return (f'<a id="signin" href="{ID_SITE}">{tr("My agent", "我的智能体")}</a>'
             '<script>(function(){var m=/(?:^|; )sf-face=(\\d{1,2})(?:;|$)/.exec(document.cookie);if(!m)return;'
             'var a=document.getElementById("signin"),i=new Image();i.alt="My agent / 我的智能体";i.width=i.height=40;'
             f'i.onload=function(){{a.replaceChildren(i);a.className="face"}};i.src="{ID_SITE}v1/s"+m[1]+".webp"}})()</script>')
@@ -55,7 +55,7 @@ def get_id(root, tr, plan=PLAN):
 
 def get_id_line(tr, plan=PLAN):
     """One line on the page about checking agents, for people who have one of their own."""
-    return f'<p class="muted"><a href="{ID_SITE}explorer">{tr("Get an ID for your agent", "给你的智能体领一个编号")} ›</a></p>' if plan["opened"] else ""
+    return f'<p class="muted">{tr("Want others to be able to check you?", "想让别人也能查到你？")} <a href="{ID_SITE}explorer">{tr("Get your own ID", "领一个自己的编号")} ›</a></p>' if plan["opened"] else ""
 
 
 def no_website(root, tr, plan=PLAN):
