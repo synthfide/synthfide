@@ -65,7 +65,7 @@ def developers(T, root):
 <div class="grid3">
 <div class="card"><h3>{T("Find your server", "找到你的服务器")}</h3><p>{T("Search for your server to see its score, the evidence behind each check and what to add next.", "搜索你的服务器，查看分数、每项检查的证据，以及接下来可以补什么。")}</p><a href="{root}mcp/">{T("Find your server", "查找你的服务器")} →</a></div>
 <div class="card"><h3>{T("Let your AI check", "让AI去查")}</h3><p>{T("Send one text to your AI assistant. Ask it to check tools and agents with Synthfide before proceeding.", "给你的 AI 助手发一段话，请它在装工具或连接智能体前先用 Synthfide 查一下。")}</p><a href="{root}mcp/use/">{T("Get the text to send", "拿到要发的话")} →</a></div>
-<div class="card"><h3>{T("Check an agent", "调查智能体")}</h3><p>{T("Type an agent's name, website or card address: see who it is, and which websites say they sent it.", "输入智能体的名称、网站或名片地址，查清它是谁、哪些网站说派了它。")}</p><a href="{root}agents/">{T("Check an agent", "去调查")} →</a></div>
+<div class="card"><h3>{T("Check another agent", "查对方")}</h3><p>{T("Type its name, website or ID: see who it is, and which websites say they sent it.", "输入对方的名字、网址或编号，查清它是谁、哪些网站说派了它。")}</p><a href="{root}agents/">{T("Check another agent", "去查对方")} →</a></div>
 </div></section>
 <section id="prepare"><h2>{T("Send this to your coding agent to get your MCP server ready", "把这段话发给你的编程智能体，让 MCP 服务器准备好")}</h2>
 <p class="lead">{T("Paste this into your coding agent's chat inside your MCP server's repository. It checks your project against the 12 checks and drafts the missing pieces, asking you before it changes anything.", "在你的 MCP 服务器仓库里，把这段话发给你的编程智能体。它会按 12 项检查逐项核对，并起草缺少的部分，改动任何东西之前都会先问你。")}</p>

@@ -11,7 +11,8 @@ from site_check import ID_RE
 
 SEARCH_JS = (ROOT / 'assets/search.js').read_text(encoding='utf-8')
 
-HINT = ("Enter a name, URL, install command or lookup code", "输入名称、网址、安装命令或查询码")
+HINT = ("Enter a name, URL, install command or ID", "输入名称、网址、安装命令或编号")
+AGENT_HINT = ("Their name, website or ID", "输入对方的名字、网址或编号")
 EXAMPLES = (("com.stripe/mcp", "Stripe"), ("com.notion/mcp", "Notion"), ("npx @playwright/mcp", "Playwright"))
 SNAPSHOT = ROOT / 'agents/home-examples.json'
 
@@ -53,19 +54,28 @@ def examples(r, agent, labels):
             f'<p class="qtry"><b>{labels[1]}</b>{agents}</p></div>')
 
 
-def search_box(r, tr, agent=None):
-    agent = agent or agent_example(ROOT, SNAPSHOT)
-    hint = tr(*HINT)
-    placeholder = hint if hint in HINT else HINT[0]
-    labels = tr("Tools", "工具"), tr("AI agents", "智能体")
-    return f'''<form class="hsearch" role="search" data-root="{r}" action="{r}mcp/" method="get">
+def agent_examples(r, agents, label):
+    links = ''.join(f'<a href="{r}agents/a/{html.escape(aid)}/">{html.escape(name)}</a>' for aid, name in agents)
+    return f'<div id="examples">{f'<p class="qtry"><b>{label}</b>{links}</p>' if links else ""}</div>'
+
+
+def search_box(r, tr, agent=None, agents=None):
+    """The shared box. With agents, a list of (id, name), it is the box for checking another agent: agents come first and are the only examples."""
+    hints = HINT if agents is None else AGENT_HINT
+    hint = tr(*hints)
+    placeholder = hint if hint in hints else hints[0]
+    if agents is None:
+        tries = examples(r, agent or agent_example(ROOT, SNAPSHOT), (tr("Tools", "工具"), tr("AI agents", "智能体")))
+    else:
+        tries = agent_examples(r, agents, tr("Try one", "点一个试试"))
+    return f'''<form class="hsearch" role="search" data-root="{r}"{"" if agents is None else ' data-only="agents"'} action="{r}mcp/" method="get">
     <noscript><p>Turn on JavaScript to search, or open an example below.<br>开启 JavaScript 即可查询，也可以直接点下面的示例。</p></noscript>
-    <div class="query"><input id="hq" type="search" disabled autocomplete="off" spellcheck="false" aria-label="{placeholder}" placeholder="{placeholder}" data-en="{HINT[0]}" data-zh="{HINT[1]}" enterkeyhint="search"><label for="hq">{hint}</label>
+    <div class="query"><input id="hq" type="search" disabled autocomplete="off" spellcheck="false" aria-label="{placeholder}" placeholder="{placeholder}" data-en="{hints[0]}" data-zh="{hints[1]}" enterkeyhint="search"><label for="hq">{hint}</label>
       <button type="submit" disabled>{tr("Check", "查询")}</button></div>
     <ul class="hsug" id="hsug" aria-live="polite" hidden></ul>
     <div class="verdict" id="hv" role="status" aria-live="polite" hidden></div>
     <p id="search-help" role="status" hidden>Search couldn’t load. Open an example below or refresh the page.<br>查询暂时无法使用。请点下面的示例，或刷新页面再试。</p>
-    {examples(r, agent, labels)}
+    {tries}
   </form>
   <script data-part="search">{SEARCH_JS}</script>
   <script data-part="search-fallback">

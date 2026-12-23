@@ -15,8 +15,8 @@ test("home: both languages have the answer box and the built script, with no pla
     assert.equal(html.match(/<script data-part="search">([\s\S]*?)<\/script>/)[1].replace(/\r\n/g,"\n"),js);
     assert.ok(html.includes('data-root="' + (k === "en" ? "./" : "../") + '"'));
   }
-  assert.match(pages.zh, /输入名称、网址、安装命令或查询码/);
-  assert.match(pages.en, /Enter a name, URL, install command or lookup code/);
+  assert.match(pages.zh, /输入名称、网址、安装命令或编号/);
+  assert.match(pages.en, /Enter a name, URL, install command or ID/);
 });
 
 test("home: the examples show tool names, an install command and agent profiles, each one tap away", () => {
