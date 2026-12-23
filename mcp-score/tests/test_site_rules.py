@@ -261,7 +261,7 @@ class ValidExamples(unittest.TestCase):
 class FeedbackSendsOnce(unittest.TestCase):
     def test_home_box_ignores_a_second_send_while_one_is_on_its_way(self):
         for f in ("index.html", os.path.join("zh", "index.html")):
-            self.assertIn("if(m.length<3||b.disabled)return;b.disabled=true;", read(f))
+            self.assertIn("if(m.length<3||b.disabled)return;b.disabled=no.disabled=true;", read(f))
 
     def test_inner_pages_open_one_box_per_link(self):
         js = read("mcp-score", "static", "mcp.js")
@@ -320,7 +320,7 @@ class ThirdRound(unittest.TestCase):
     def test_feedback_box_opens_again_after_a_send(self):
         js = read("mcp-score", "static", "mcp.js")
         self.assertIn("var line=el.lastElementChild", js)
-        self.assertEqual(js.count('.querySelector(".fbline input"))return;'), 3)
+        self.assertEqual(js.count("if(isOpen("), 3)
 
     def test_noscript_note_shows_both_languages(self):
         b = read("mcp-score", "site_search.py")
