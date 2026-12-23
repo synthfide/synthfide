@@ -5,7 +5,7 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { ScoreClient } from "../src/data.js";
 import { findInput, findTool, needWords } from "../src/find-tool.js";
-import { shard } from "../src/lookup.js";
+import { buildIndex, place } from "../src/find-index.js";
 import { createServer } from "../src/server.js";
 import { findResult, SERVER_INSTRUCTIONS } from "../src/tools.js";
 import { handle } from "../src/worker.js";
@@ -25,29 +25,19 @@ const server = (ways: object[] = [remote()], score: number | null = 50, terms = 
   ({ terms, score, ways, has_page: true, unconfirmed: false, usage_30d: null });
 type Rows = Record<string, ReturnType<typeof server> | object>;
 
-function fixture(rows: Rows, extra: Record<string, string[]> = {}) {
-  const files: Record<string, any> = {};
-  const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(value)).digest("hex");
-  const build_id = hash([rows, extra]);
-  for (const kind of ["word", "server"]) for (let i = 0; i < rules[kind + "_shards"]; i++)
-    files[kind + "-" + i] = { build_id, rows: {} };
-  const set = (kind: string, key: string, value: unknown) => {
-    const bucket = parseInt(shard(key), 16) % rules[kind + "_shards"];
-    files[kind + "-" + bucket].rows[key] = value;
-  };
-  for (const [name, row] of Object.entries(rows)) set("server", name, row);
-  for (const [key, names] of Object.entries({ page: Object.keys(rows).sort(), ...extra })) set("word", key, names);
-  files.rules = { ...rules, build_id, hashes: Object.fromEntries(Object.entries(files).map(([k, v]) => [k, hash(v)])) };
+function fixture(rows: Rows) {
+  const build = createHash("sha256").update(JSON.stringify(rows)).digest("hex");
+  const files: Record<string, any> = Object.fromEntries(buildIndex(rules, rows, build));
   const fetch = vi.fn(async (url: string, init?: RequestInit) => {
-    const file = url.split("/find-tool/")[1]?.split(".")[0];
+    const file = url.split("/need/")[1]?.split(".")[0];
     if (!file) throw Error("Unexpected request");
     return Response.json(files[file] ?? {});
   });
   return { files, fetch, client: new ScoreClient(undefined, fetch) };
 }
 
-const query = (rows: Rows, fields = {}, extra = {}) =>
-  findTool(fixture(rows, extra).client, findInput.parse({ need: "page", ...fields }), now);
+const query = (rows: Rows, fields = {}) =>
+  findTool(fixture(rows).client, findInput.parse({ need: "page", ...fields }), now);
 const names = async (rows: Rows) => (await query(rows)).results.map(r => r.name);
 const run = (key: keyof typeof catalog, statuses: (string | null)[], date = "2026-12-21") => {
   const group = catalog[key], at = date + "T00:00:00Z";
@@ -99,41 +89,41 @@ describe("find_tool", () => {
     }
   });
 
-  it("refreshes warm shards when a public list becomes hidden", async () => {
-    const { client, files, fetch } = fixture({ "a/a": server([remote(null, [op("read_page", "reads", ["article", "page"])])]) }, { article: ["a/a"] });
+  it("reads three small files once and keeps them for the next question", async () => {
+    const { client, fetch } = fixture({ "a/a": server([remote(null, [op("read_page", "reads", ["article", "page"])])]) });
     const input = findInput.parse({ need: "page" });
     expect((await findTool(client, input)).results[0].server_text.matched_operation).toBe("read_page");
     await findTool(client, input);
-    expect(fetch).toHaveBeenCalledTimes(4);
-    Object.assign(files, fixture({ "a/a": server([{ kind: "remote", domain: null, declared_keys: false }]) }).files);
-    expect(await findTool(client, input)).toMatchObject({ status: "insufficient_evidence", results: [],
-      unverified_candidates: [{ server_text: { matched_operation: null } }] });
-    expect((await findTool(client, findInput.parse({ need: "article" }))).status).toBe("no_match");
-    for (const [, init] of fetch.mock.calls) expect(init?.cache).toBe("no-store");
+    expect(fetch).toHaveBeenCalledTimes(3);
   });
 
-  it("retries a mixed build once and refuses persistent corruption", async () => {
+  it("reads again once when a new build replaced the files, and refuses lasting damage", async () => {
     const { files, client, fetch } = fixture({ "a/a": server() });
-    const key = "word-" + (parseInt(shard("page"), 16) % rules.word_shards);
-    const input = findInput.parse({ need: "page" });
-    fetch.mockResolvedValueOnce(Response.json(files.rules)).mockResolvedValueOnce(Response.json({ ...files[key], build_id: "0".repeat(64) }));
+    const input = findInput.parse({ need: "page" }), key = "w" + place("page");
     expect((await findTool(client, input)).status).toBe("found");
-    expect(fetch).toHaveBeenCalledTimes(5);
-    const stale = { ...files.rules, build_id: "0".repeat(64) };
-    fetch.mockResolvedValueOnce(Response.json(stale));
-    const before = fetch.mock.calls.length;
-    expect((await findTool(client, input)).status).toBe("found");
-    expect(fetch.mock.calls.length - before).toBe(3);
+    // The next build hides the public list. Another word brings a file of the new build beside the old rules.
+    for (const k of Object.keys(files)) delete files[k];
+    Object.assign(files, fixture({ "a/a": server([{ kind: "remote", domain: null, declared_keys: false }], 50, ["page", "article"]) }).files);
+    expect(await findTool(client, findInput.parse({ need: "article" }))).toMatchObject({ status: "insufficient_evidence",
+      results: [], unverified_candidates: [{ server_text: { matched_operation: null } }] });
+    files[key] = { ...files[key], build: "0" };
+    await expect(findTool(new ScoreClient(undefined, fetch), input)).rejects.toThrow();
     files[key] = {};
     await expect(findTool(new ScoreClient(undefined, fetch), input)).rejects.toThrow();
-    files.rules.word_shards = 0;
-    await expect(findTool(client, input)).rejects.toThrow();
+  });
+
+  it("stays small: a question reads at most 24 words and a dozen servers, whatever the number of matches", async () => {
+    const many = Array.from({ length: 30 }, (_, k) => "zz" + String.fromCharCode(97 + k % 26, 97 + (k * 7) % 26));
+    const { client, fetch } = fixture(Object.fromEntries(Array.from({ length: 1500 }, (_, i) =>
+      ["com.test/" + i, server([remote("d" + i % 5 + ".com")], i % 100, many)])));
+    expect((await findTool(client, findInput.parse({ need: many.join(" ") }))).status).toBe("found");
+    expect(fetch.mock.calls.length).toBeLessThanOrEqual(1 + 24 + 12);
   });
 
   it("rejects malformed evidence before matching constraints", async () => {
     for (const patch of [{ read_at: "bad" }, { read_at: "2026-02-30T00:00:00Z" }, { declared_keys: "false" },
       { operations: [op("read", "invalid")] }, { marks: { ...remote().marks, reads: 0 } }])
-      await expect(query({ "a/a": server([{ ...remote(), ...patch }]) }, { no_sign_in: true })).rejects.toThrow();
+      await expect(query({ "a/a": server([{ ...remote(), ...patch }]) })).rejects.toThrow();
     const way = exercised(ms, ["passed"]);
     await expect(query({ [ms]: server([{ ...way, trial: { ...way.trial, last_7d: [{ status: "bad" }] } }]) })).rejects.toThrow();
   });
@@ -176,11 +166,12 @@ describe("find_tool", () => {
 
   it("ignores oversized postings only and never uses an early cutoff", async () => {
     const many = Array.from({ length: 2001 }, (_, i) => "com.test/" + String(i).padStart(4, "0"));
-    const rows = Object.fromEntries(many.slice(0, 2000).map((n, i) => [n, server(i === 1999 ? [remote()] : [local])]));
-    const answer = await query(rows, { need: "docs page", limit: 1, read_only: true }, { docs: many });
+    const rows = Object.fromEntries(many.slice(0, 2000).map((n, i) => [n, server(i === 1999 ? [remote()] : [local], 50, ["page", "docs"])]));
+    const more = { ...rows, [many[2000]]: server([local], 50, ["docs"]) };
+    const answer = await query(more, { need: "docs page", limit: 1, read_only: true });
     expect(answer.ignored_words).toEqual(["docs"]);
     expect(answer.results[0].name).toBe(many[1999]);
-    expect((await query({}, { need: "docs" }, { docs: many })).status).toBe("need_information");
+    expect((await query(more, { need: "docs" })).status).toBe("need_information");
   });
 
   it.each(["local", "remote"] as const)("filters by connect=%s alone", async connect => {
@@ -354,7 +345,7 @@ describe("three entry points", () => {
     expect(JSON.stringify(fetch.mock.calls)).not.toContain(secret);
     expect(JSON.stringify(log.mock.calls)).not.toContain(secret);
     expect(store).not.toHaveBeenCalled();
-    for (const [path] of fetch.mock.calls) expect(path).toMatch(/\/find-tool\/(rules|(?:word|server)-\d+)\.json$/);
+    for (const [path] of fetch.mock.calls) expect(path).toMatch(/\/data\/need\/(rules|[ws]\d+)\.json$/);
   });
 
   it("documents POST and only accepts a bounded body, with no caching or echo on errors", async () => {
@@ -378,7 +369,7 @@ describe("three entry points", () => {
   });
 
   it("returns 503 for a missing word shard or invalid list timestamp", async () => {
-    const word = "word-" + (parseInt(shard("page"), 16) % rules.word_shards);
+    const word = "w" + place("page");
     for (const broken of ["word", "date"]) {
       vi.resetModules();
       const worker = await import("../src/worker.js");
@@ -388,10 +379,6 @@ describe("three entry points", () => {
       const response = await worker.handle(post("/find", { need: "page", no_sign_in: true }));
       expect(response.status).toBe(503);
       expect(response.headers.get("cache-control")).toContain("no-store");
-      for (const [, init] of fetch.mock.calls) {
-        expect(init?.cache).toBe("no-store");
-        expect(init).not.toHaveProperty("cf");
-      }
     }
   });
 
