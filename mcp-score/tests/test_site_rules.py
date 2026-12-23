@@ -39,9 +39,10 @@ class WorksWithoutJavaScript(unittest.TestCase):
         self.assertIn(">我的智能体</a>", N.sign_in(zh, on))
         self.assertIn(">My agent</a>", N.sign_in(en, on))
         self.assertIn("想让别人也能查到你？", N.get_id_line(zh, on))
-        self.assertEqual("", N.no_website(zh, off))
-        self.assertIn('没有网站？ <a href="https://id.synthfide.com/explorer">去领一个编号', N.no_website(zh, on))
-        self.assertIn('No website? <a href="https://id.synthfide.com/explorer">', N.no_website(en, on))
+        self.assertEqual("", N.no_website("/", zh, off))
+        for tr, words in ((zh, ("没有网站？", "去领一个编号")), (en, ("No website?", "Get an ID"))):
+            for part in (*words, 'href="https://id.synthfide.com/explorer"'):
+                self.assertIn(part, N.no_website("/", tr, on))
 
     def test_the_website_way_says_whom_it_is_for_and_opens_with_the_way_to_an_id(self):
         import tools_nav as N
@@ -52,7 +53,7 @@ class WorksWithoutJavaScript(unittest.TestCase):
             self.assertIn(zh if p[0] == "zh" else en, page)
             for old in ("Show an agent is yours", "证明智能体是你的"):
                 self.assertNotIn(old, page, p)
-        self.assertIn('<section class="mhero">{no_website(T)}<div class="tag">{T(*VERIFY[1:])}</div>', read("agents", "agent_build.py"))
+        self.assertIn('<section class="mhero">{no_website(root, T)}<div class="tag">{T(*VERIFY[1:])}</div>', read("agents", "agent_build.py"))
         # The way in belongs right below the box for tool owners. / 入口在项目方黄框的正下方。
         self.assertRegex(read("site", "build.py"), r'<a id="early"[^\n]*</a>\{get_id\(r, tr\)\}\n</section>')
         # The links here show as soon as a day is filled in, and the ID site opens on that day: so it is never a later day.
