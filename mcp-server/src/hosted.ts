@@ -33,18 +33,19 @@ export async function collectStops(db: DB, keys: Keys) {
   }
 }
 
-/** Asks for sign-in before the tool runs. Claude reads the HTTP status, ChatGPT reads the tool result. */
-export async function gate(keys: Keys, body: string, authorization: string | null, agent: string, preview = false): Promise<{ token: string } | { response: Response } | null> {
+/** Asks for sign-in before the tool runs. Claude reads the HTTP status, ChatGPT reads the tool result.
+ * "bind": the owner came to connect their number, so the app signs in with its first message, not at the first tool call. */
+export async function gate(keys: Keys, body: string, authorization: string | null, agent: string, preview = false, bind = false): Promise<{ token: string } | { response: Response } | null> {
   let calls: unknown;
   try { calls = JSON.parse(body); } catch { return null; }
   const call = (Array.isArray(calls) ? calls : [calls]).find(c => c?.method === "tools/call" && Object.hasOwn(NEEDS, String(c.params?.name)));
-  if (!call) return null;
+  if (!call && !bind) return null;
   const token = /^Bearer (\S{1,200})$/i.exec(authorization ?? "")?.[1] ?? "";
-  const state = token ? await keys.allowed(token, NEEDS[call.params.name]) : "not_connected";
+  const state = token ? await keys.allowed(token, call ? NEEDS[call.params.name] : []) : "not_connected";
   if (state === "ok") return { token };
   const [status, error, text] = state === "not_connected" ? [401, "invalid_token", "Sign in to use your number"] as const : [403, "insufficient_scope", "The owner has not allowed this"] as const;
-  const challenge = `Bearer error="${error}", error_description="${text}", resource_metadata="${METADATA}${preview ? "?preview" : ""}", scope="open confirm receipt publish"`;
-  if (/openai|chatgpt/i.test(agent)) return { response: Response.json({ jsonrpc: "2.0", id: call.id ?? null, result: { isError: true,
+  const challenge = `Bearer error="${error}", error_description="${text}", resource_metadata="${METADATA}${preview ? "?bind" : ""}", scope="open confirm receipt publish"`;
+  if (call && /openai|chatgpt/i.test(agent)) return { response: Response.json({ jsonrpc: "2.0", id: call.id ?? null, result: { isError: true,
     content: [{ type: "text", text: status === 401 ? "Connect Synthfide first. / 请先连接 Synthfide。" : "The owner has not allowed this. Connect again and allow it. / 主人没有允许这一项，请重新连接并允许。" }], _meta: { "mcp/www_authenticate": [challenge] } } }) };
   return { response: Response.json({ error, error_description: text, message: status === 401 ? "Connect Synthfide first. / 请先连接 Synthfide。" : "The owner has not allowed this. / 主人没有允许这一项。" }, { status, headers: { "www-authenticate": challenge } }) };
 }
