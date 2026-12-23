@@ -38,6 +38,7 @@ def footer(r, tr):
                              link("https://x.com/synthfide", "X (@synthfide)"),
                              link("mcp/archive/", tr("Signed daily records", "每日签名记录")),
                              link(tr("privacy/", "privacy/?lang=zh-CN"), tr("Privacy", "隐私")),
+                             link(tr("terms/", "terms/?lang=zh-CN"), tr("Terms", "条款")),
                              f'<button type="button" class="fblink" data-fb-open>{tr("Feedback", "反馈")}</button>']),
     ]
     return ''.join(f'<div><b>{title}</b>{"".join(items)}</div>' for title, items in groups)

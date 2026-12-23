@@ -4,10 +4,10 @@ name: MCP Transparency Score tests
 # are started by hand: mcp-score-audit.yml and mcp-score-dryrun.yml.
 on:
   pull_request:
-    paths: ["mcp-score/**", "404.html", "privacy/**", ".github/workflows/site-*.yml", "integrations/**", ".github/workflows/mcp-score*.yml", ".github/workflows/mcp-directories.yml", "agents/tests/test_score_workflow.py"]
+    paths: ["mcp-score/**", "404.html", "privacy/**", "terms/**", ".github/workflows/site-*.yml", "integrations/**", ".github/workflows/mcp-score*.yml", ".github/workflows/mcp-directories.yml", "agents/tests/test_score_workflow.py"]
   push:
     branches: ["claude/**"]
-    paths: ["mcp-score/**", "404.html", "privacy/**", ".github/workflows/site-*.yml", "integrations/**", ".github/workflows/mcp-score*.yml", ".github/workflows/mcp-directories.yml", "agents/tests/test_score_workflow.py"]
+    paths: ["mcp-score/**", "404.html", "privacy/**", "terms/**", ".github/workflows/site-*.yml", "integrations/**", ".github/workflows/mcp-score*.yml", ".github/workflows/mcp-directories.yml", "agents/tests/test_score_workflow.py"]
 
 permissions:
   contents: read
