@@ -33,15 +33,19 @@ def api(repo, path, body=None, missing=False):
     cmd = ["gh", "api", f"repos/{repo}/{path}"]
     if body is not None:
         cmd += ["-X", "PUT", "--input", "-"]
-    try:
-        result = subprocess.run(cmd, input=json.dumps(body) if body else None,
-                                capture_output=True, text=True, timeout=30)
-        if result.returncode == 0:
-            return json.loads(result.stdout)
-        if missing and "HTTP 404" in result.stderr:
-            return None
-    except (ValueError, subprocess.TimeoutExpired):
-        pass
+    # One lost answer must not stop the day's start. A write is sent once: save() reads it back and decides.
+    for wait in (5, 20, None) if body is None else (None,):
+        try:
+            result = subprocess.run(cmd, input=json.dumps(body) if body else None,
+                                    capture_output=True, text=True, timeout=30)
+            if result.returncode == 0:
+                return json.loads(result.stdout)
+            if missing and "HTTP 404" in result.stderr:
+                return None
+        except (ValueError, subprocess.TimeoutExpired):
+            pass
+        if wait:
+            time.sleep(wait)
     raise OSError(RETRY)
 
 

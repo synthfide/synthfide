@@ -1,0 +1,31 @@
+name: Retry daily check / 自动重跑每日检查
+
+# When a full "MCP Transparency Score" run stops in its last job on an error of GitHub itself, that job starts again
+# at once (at most two more tries, same UTC day). The finished scan is reused. Everything else stays failed.
+on:
+  workflow_run:
+    workflows: ["MCP Transparency Score"]
+    types: [completed]
+    branches: [main]
+
+permissions:
+  contents: read
+  actions: read
+  checks: read
+
+jobs:
+  retry:
+    if: github.event.workflow_run.conclusion == 'failure' && endsWith(github.event.workflow_run.display_title, '(full)')
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Run the last job again after an error of GitHub itself
+        shell: bash  # with pipefail: a failure piped into tee still shows
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RERUN_TOKEN: ${{ secrets.SCORE_DISPATCH_TOKEN }}
+          RUN: ${{ github.event.workflow_run.id }}
+        run: python3 mcp-score/retry_run.py "$GITHUB_REPOSITORY" "$RUN" | tee -a "$GITHUB_STEP_SUMMARY"
