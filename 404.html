@@ -134,7 +134,7 @@
     /\b(?:sk|pk|rk)_(?:live|test)_[A-Za-z0-9]{10,}/,
     /\b(?:glpat|glptt|gldt)-[A-Za-z0-9_-]{20,}/,
     /\b(?:npm|hf|dop_v1|shpat|shpss)_[A-Za-z0-9]{20,}/,
-    /\bsf[a-z]{1,3}_[A-Za-z0-9_-]{20,}/,
+    /sf(?:ro|k|r|s|a|n)_[A-Za-z0-9_-]{20,}/, // our own; also right behind a short option
     /\bgh[pousr]_[A-Za-z0-9]{20,}/,
     /\bgithub_pat_[A-Za-z0-9_]{20,}/,
     /\bxox[abprs]-[A-Za-z0-9-]{10,}/,
@@ -144,13 +144,17 @@
     /\b0x[0-9a-fA-F]{64}\b/,
     /\/\/[^\s/:@?#]+:[^\s/@?#]+@[^\s/]+/,
     /(?:^|[\s=])[^\s/:@?#]+:[^\s/@?#]+@[\w.-]+\.[a-z]{2,}\b/i,
-    /\b(?:authorization:\s*(?:basic\s+)?|bearer\s+)["']?[^\s"']{12,}/i,
-    /(?:^|[^a-z0-9])(?:password|passwd|passphrase|token|secret|(?:api|access|private|secret)[_-]?key)=(?:"[^"]|'[^']|[^\s"'&])/i,
-    // An option and its value with a space between them. The next option, or nothing, is no value.
-    /(?:^|[\s"'\x60])--?(?:[a-z0-9]+[_-])*(?:password|passwd|passphrase|pass|pat|token|secret|(?:api|access|private|secret)[_-]?key)\s+(?:"[^"]|'[^']|\x60[^\x60]|[^\s"'\x60-])/i,
-    // A header or a JSON field.
-    /(?:password|passwd|passphrase|token|secret|(?:api|access|private|secret)[_-]?key)(?:["']\s*:\s*["']?|:\s+["']?)[^\s"'{}]/i
+    /\b(?:authorization:\s*(?:basic\s+)?|bearer\s+)["']?[^\s"']{12,}/i
   ];
+  // The names of private values, the same in every way of writing them: name=value, "--name" value, name: value.
+  var secretName='(?:password|passwd|passphrase|pass|pwd|pat|token|secret|(?:api|access|private|secret)[_-]?key)';
+  credentials.push(
+    new RegExp('(?:^|[^a-z0-9])'+secretName+'["\'\x60]?=(?:"[^"]|\'[^\']|\x60[^\x60]|[^\\s"\'\x60&])','i'),
+    // An option and its value with a space between them. The next option, or nothing, is no value.
+    new RegExp('(?:^|[\\s"\'\x60])--?(?:[a-z0-9]+[_-])*'+secretName+'["\'\x60]?\\s+(?:"[^"-]|\'[^\'-]|\x60[^\x60-]|[^\\s"\'\x60-])','i'),
+    // A header or a JSON field.
+    new RegExp(secretName+'(?:["\']\\s*:\\s*["\']?|:\\s+["\']?)[^\\s"\'{}]','i')
+  );
   function sensitive(v){
     return credentials.some(function(pattern){return pattern.test(v)})
   }
@@ -561,6 +565,6 @@ function publicSite(s) {
 </main>
 <footer class="mfoot"><p class="tools"><a href="/mcp/"><span lang="en">MCP scores</span><span lang="zh-CN">MCP透明分</span></a> · <a href="/agents/"><span lang="en">Check an agent</span><span lang="zh-CN">调查智能体</span></a> · <a href="/mcp/use/"><span lang="en">Let your AI check</span><span lang="zh-CN">让AI去查</span></a> · <a href="/mcp/report/"><span lang="en">Ecosystem report</span><span lang="zh-CN">生态报告</span></a> · <a href="/mcp/early/"><span lang="en">Early Claim</span><span lang="zh-CN">早期认领</span></a> · <a href="/mcp/improved/"><span lang="en">Most improved this week</span><span lang="zh-CN">本周进步榜</span></a> · <a href="/agents/verify/"><span lang="en">Show an agent is yours</span><span lang="zh-CN">证明智能体是你的</span></a></p><span lang="en">Based on publicly verifiable project information from the official MCP Registry, GitHub, npm, PyPI and GHCR. Servers outside the Registry are discovered via mcp.so, the Docker MCP Registry and awesome-mcp-servers. This score is not a security audit, endorsement or guarantee of reliability.</span><span lang="zh-CN">依据官方 MCP Registry、GitHub、npm、PyPI、GHCR 上可公开核验的项目信息。官方 Registry 之外的服务器发现自 mcp.so、Docker MCP Registry 和 awesome-mcp-servers。本分数不是安全审计、背书或可靠性保证。</span> · <a href="/mcp/#how"><span lang="en">Rules</span><span lang="zh-CN">规则</span> v1.1</a> · <a href="/mcp/archive/"><span lang="en">Signed daily records</span><span lang="zh-CN">每日签名记录</span></a> · <a href="/privacy/"><span lang="en">Privacy</span><span lang="zh-CN">隐私</span></a> · <button type="button" class="fblink" data-fb-open><span lang="en">Feedback</span><span lang="zh-CN">反馈</span></button></footer>
 </div>
-<script src="/mcp/mcp.js?v=7a4fe140c1"></script>
+<script src="/mcp/mcp.js?v=29cefa9d66"></script>
 </body>
 </html>

@@ -138,12 +138,12 @@ def config(server, found=None):
             continue
         if not (isinstance(ver, str) and re.match(r"^[A-Za-z0-9._+-]{1,40}$", ver)):
             continue  # only a pinned version
-        if t in I.VERSION and not I.pinned(p):
+        if t in ("npm", "pypi") and not I.pinned(p):
             continue  # not one exact version, or from a source the command below would not use
         if t == "oci" and p.get("registryBaseUrl") is not None and not _image_from(ident, p["registryBaseUrl"]):
             continue
         if found is not None and (t, ident, ver) not in found:
-            continue
+            continue  # the scan looks npm and PyPI packages up only at the two sources allowed below, whatever the entry says
         # arguments for the runner (npx, uvx, docker) can change what runs or what it may touch: such a package is
         # left to its own documentation; only optional ones without a value are left out
         if any(not isinstance(a, dict) or a.get("value") is not None or a.get("isRequired") or a.get("variables")

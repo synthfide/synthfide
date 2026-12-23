@@ -424,6 +424,11 @@ describe("usage store", () => {
       }
       expect(seen).toEqual([...ids].sort());
       expect(get).toHaveBeenCalledTimes(1);
+      // Two readers who began at different times take turns: one more reading for the second, and none for any later page.
+      const page = async (cursor: string | null, now: number) => (await readRecords(db, new URLSearchParams("metric=acknowledged" + (cursor ? "&cursor=" + cursor : "")), now, SECRET))!.next_cursor!;
+      let a = await page(null, D("2031-03-11")), b = await page(null, D("2031-03-11") + 5000); get.mockClear();
+      for (let i = 0; i < 2; i++) { a = await page(a, D("2031-03-11")); b = await page(b, D("2031-03-11") + 5000); }
+      expect(get).not.toHaveBeenCalled();
     } finally { vi.unstubAllGlobals(); }
   });
 
@@ -519,6 +524,13 @@ describe("usage store", () => {
     }
     expect(days(db)).toEqual([{ day: "2031-03-03", networks: 1, back: 1 }, { day: "2031-03-04", networks: 2, back: 0 }]);
     expect(rows(db, "SELECT sum(weekly) AS n FROM usage_marks")).toEqual(rows(db, "SELECT networks AS n FROM chan_weeks WHERE via = '*'"));
+  });
+  it("a day whose count is kept already gets no return added to the calls behind it", async () => {
+    const db = sqlite(), app = async (ip: string) => netOf(SECRET, ip, "agent:claude");
+    await record(db, "agent:claude", "check_mcp", "ok", await app("a"), D("2031-03-03"));
+    await rollup(db, D("2031-03-11", "00:07:00"));
+    await record(db, "agent:claude", "check_mcp", "ok", await app("a"), D("2031-03-10", "23:59:59")); // written after midnight's clean-up
+    for (const { day, back } of days(db) as { day: string; back: number }[]) expect(rows(db, `SELECT count(*) AS n FROM usage_marks WHERE back_day = '${day}'`)).toEqual([{ n: back }]);
   });
   it("a failed hour changes nothing, and the next hour catches up", async () => {
     const db = sqlite();

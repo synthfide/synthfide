@@ -1198,6 +1198,9 @@ class Unfinished(unittest.TestCase):
         k = TL.key_of(URL)
         good = db_with(("2026-12-17", [tool("a")], "1.0"))
         e = good["servers"][k]
+        ch = {"from_at": "2026-12-16T00:00:00Z", "to_at": e["at"], "from_fp": "0" * 12, "to_fp": e["fp"], "versions_from": {}, "versions_to": {},
+              "added": [["n", "a"]], "removed": [["n", "b"]], "described": [], "inputs": [], "marks": []}
+        TL.check_state(dict(good, servers={k: dict(e, changes=[ch])}))
         bad = [dict(good, checked_at="2026-02-31T12:00:00Z"), dict(good, checked_at="2026-12-17T25:70:90Z"),
                dict(good, hosts={"h": "2026-02-30T00:00:00Z"}),
                dict(good, servers={k: dict(e, at="2026-12-18T00:00:00Z")}),  # read after the state was written
@@ -1206,6 +1209,10 @@ class Unfinished(unittest.TestCase):
                dict(good, servers={k: dict(e, seen=[e["at"], 0])}), dict(good, servers={k: dict(e, versions={"x": 1})}),
                dict(good, servers={k: dict(e, tried_at="2026-13-01")}), dict(good, servers={k: dict(e, extra=1)}),
                dict(good, servers={k: dict(e, changes=[{"to_at": e["at"]}])}),
+               *(dict(good, servers={k: dict(e, changes=[{**ch, **odd}])}) for odd in (
+                   {"added": [["n", "a"]], "removed": [["n", "a"]]}, {"added": [["n", "a"]], "described": [["n", "a"]]},
+                   {"removed": [["n", "a"]], "inputs": [["n", "a"]]})),
+               dict(good, checked_at="2026-12-18T00:00:00Z", servers={k: dict(e, changes=[{**ch, "to_at": "2026-12-18T00:00:00Z"}])}),  # after the newest list
                dict(good, open={"run": "r", "at": e["at"], "pending": [1], "hosts": []}), dict(good, open=None),
                dict(good, open={"run": "r", "at": e["at"], "pending": []}), dict(good, servers={k: dict(e, hidden=None)}),
                dict(good, servers={k: dict(e, status="odd")})]
@@ -1309,6 +1316,18 @@ class Unfinished(unittest.TestCase):
                 tc = sorted((x["server"], x["at"][:10]) for x in map(json.loads, f) if x["type"] == "tools_changed")
             self.assertEqual(tc, [(X, "2026-12-18"), (X, "2026-12-19"), (Y, "2026-12-18"), (Y, "2026-12-19")])
             self.assertEqual(len(TL.load_state(p)["servers"][k]["changes"]), 1)
+
+    def test_an_old_change_of_an_address_read_until_yesterday_waits_ninety_days(self):
+        k, V = TL.key_of(URL), {"com.example/x": "1.0"}
+        e = merge(None, {"era": "modern", "tools": [tool("a")]}, "2026-01-01", V)
+        for day, d in (("2026-01-02", "B"), ("2026-12-18", "B")):  # changed long ago, read until the 18th
+            e = merge(e, {"era": "modern", "tools": [tool("a", d)]}, day, V)
+        with tempfile.TemporaryDirectory() as d:
+            p = os.path.join(d, "t.json.gz")
+            for day, there in (("2026-12-19", True), ("2027-03-17", True), ("2027-03-20", False)):
+                TL.save_state(p, {"v": TL.FORMAT, "checked_at": ts("2026-12-18"), "servers": {k: e}, "hosts": {}})
+                TL.begin([], p, day, clock=lambda: _t(day + "T13:00:00Z"))
+                self.assertEqual(k in TL.load_state(p)["servers"], there, day)
 
     def test_a_version_is_compared_only_when_both_reads_name_one(self):
         e = merge(None, {"era": "modern", "tools": [tool("a")]}, "2026-12-17", {"com.example/x": ""})

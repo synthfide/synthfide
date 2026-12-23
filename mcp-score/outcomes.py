@@ -273,8 +273,6 @@ CHAN_ROLLUP = f"""INSERT INTO chan_weeks (week, via, m, networks)
 
 
 CHAN_DAYS = "SELECT DISTINCT day FROM chan_nets WHERE day < ?1"
-CHAN_LOST = """INSERT OR IGNORE INTO chan_paused (day) SELECT DISTINCT day FROM chan_nets WHERE day < ?1
-      AND date(day, 'weekday 0', '-6 days') NOT IN (SELECT week FROM chan_weeks)"""
 
 
 def week_of(d):
@@ -316,10 +314,7 @@ def usage_prune(db, now=None):
         for week in sorted(weeks):
             db.query(CHAN_ROLLUP, week.isoformat(), (week + timedelta(days=7)).isoformat())
     except Exception:
-        try:  # cleared all the same: the days are noted, so the page says that their week may be low
-            db.query(CHAN_LOST, cut)
-        except Exception:
-            pass
+        pass  # cleared all the same; the database notes the days (chan_nets_lost), so the page says that their week may be low
     cleared += len(db.query("DELETE FROM chan_nets WHERE day < ?1 RETURNING day", cut) or [])
     if event_error is not None:
         raise RuntimeError("Usage event cleanup failed") from event_error

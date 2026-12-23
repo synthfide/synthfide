@@ -569,7 +569,7 @@ class McpSo(unittest.TestCase):
         own = "https://mcp.so/sitemap.xml?section=servers&amp;page=1"
         def http(u, **k):
             calls.append(u)
-            return 200, (f"<loc>https://other.example/sitemap?section=servers</loc><loc>http://mcp.so/a?section=servers</loc><loc>https://mcp.so@other.example/?section=servers</loc><loc>https://mcp.so:8443/?section=servers</loc><loc>{own}</loc><loc>{own}</loc>"
+            return 200, (f"<loc>https://other.example/sitemap?section=servers</loc><loc>http://mcp.so/a?section=servers</loc><loc>https://mcp.so@other.example/?section=servers</loc><loc>https://mcp.so:8443/?section=servers</loc><loc>https://mcp.so/other?section=servers</loc><loc>https://mcp.so/sitemap.xml?section=servers&amp;go=1</loc><loc>{own}#a</loc><loc>{own}</loc><loc>{own}</loc>"
                          if len(calls) == 1 else "<url><loc>https://mcp.so/servers/a</loc><lastmod>1</lastmod></url>").encode()
         SC.http, X.time.sleep = http, lambda s: None
         try:

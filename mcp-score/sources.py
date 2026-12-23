@@ -143,7 +143,8 @@ def _own_part(u):
     """Whether a part named in the sitemap is one of mcp.so's own server lists: the site never chooses another host."""
     try:
         p = urllib.parse.urlsplit(u)
-        return (p.scheme, p.netloc) == ("https", "mcp.so") and "servers" in urllib.parse.parse_qs(p.query).get("section", [])
+        return ((p.scheme, p.netloc, p.path) == ("https", "mcp.so", "/sitemap.xml") and "#" not in u
+                and re.fullmatch(r"section=servers(&page=[0-9]{1,4})?", p.query) is not None)
     except ValueError:
         return False
 

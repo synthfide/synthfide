@@ -549,9 +549,11 @@ async function profiles(db: DB, q: Query): Promise<RecordPage> {
 // The list as the first page of a reading found it, in order. Later pages use it again instead of reading and sorting it anew.
 let ackList: { at: number; ids: string[] } | undefined;
 async function acknowledgedIds(at: number, first: boolean): Promise<string[]> {
-  if (!first && ackList?.at === at) return ackList.ids;
+  // Any list read since will do: ids are only ever added, and a page starts after the last id shown.
+  if (!first && ackList && ackList.at >= at) return ackList.ids;
   const data = await fetchJson(ACK_URL) as { ids?: unknown };
   if (!Array.isArray(data?.ids) || data.ids.some(id => typeof id !== "string")) throw new Error("Invalid public list");
+  if (ackList && ackList.at > at) return ackList.ids; // read meanwhile for someone else
   ackList = { at, ids: [...new Set(data.ids as string[])].sort() };
   return ackList.ids;
 }

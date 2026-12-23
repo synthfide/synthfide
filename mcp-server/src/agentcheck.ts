@@ -6,6 +6,7 @@ import { agentIds, assess, canonicalCard, checkAction, lookupId, REASON_TEXT, sa
 import { CODE_RE, connectPrompt, reachOf } from "./reach.js";
 import { FORWARD_RULES, NUDGE_HOW, nudgeable } from "./spread.js";
 import type { Lang } from "./data.js";
+import { moment } from "./records.js";
 
 export interface AgentReader { agent(id: string): Promise<AgentProfile | null>; agentKey(code: string): Promise<string | null>; agentAcknowledged?(id: string): Promise<boolean> }
 export interface AgentQuery { agent: string; confirmation?:"failed"|"key_only"; action?: Action; expected_payee?: string; network?: string }
@@ -69,7 +70,7 @@ export function listedBy(raw: unknown, now: number): Listing[] | null {
     const w = (e as Record<string, unknown>).website, x = (e as Record<string, unknown>).expires_at, o = (e as Record<string, unknown>).observed_at;
     const a = (e as Record<string, unknown>).actions;
     if (typeof w !== "string" || !/^[a-z0-9.-]{1,253}$/.test(w)) continue;
-    if (x != null && !(typeof x === "string" && Date.parse(x) > now)) continue; // only an empty end means "no end"
+    if (x !== null && !(moment(x) > now)) continue; // only an empty end means "no end"
     out.push({ website: w, actions: Array.isArray(a) ? a.filter((v): v is string => typeof v === "string").slice(0, 20) : [],
       expires_at: typeof x === "string" ? x : null, observed_at: typeof o === "string" ? o : null, evidence: `https://${w}/.well-known/synthfide.json` });
   }

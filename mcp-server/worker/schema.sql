@@ -163,6 +163,11 @@ CREATE TABLE IF NOT EXISTS chan_weeks (week TEXT NOT NULL, via TEXT NOT NULL, m 
 CREATE TABLE IF NOT EXISTS chan_start (k INTEGER PRIMARY KEY CHECK (k = 1), day TEXT NOT NULL);
 -- days on which a channel record was held back because an old network record was still there (clean-up late)
 CREATE TABLE IF NOT EXISTS chan_paused (day TEXT PRIMARY KEY);
+-- A record cleared before its week was kept leaves a note in the same step, so that week is never shown as complete.
+CREATE TRIGGER IF NOT EXISTS chan_nets_lost AFTER DELETE ON chan_nets
+WHEN NOT EXISTS (SELECT 1 FROM chan_weeks WHERE week = date(OLD.day, 'weekday 0', '-6 days')) BEGIN
+  INSERT OR IGNORE INTO chan_paused (day) VALUES (OLD.day);
+END;
 -- rows the usage page wrote on each UTC day: writes stop at usage.ts ROWS_MAX. The project's own checks, crawlers and
 -- web pages have a line of their own (the day and '#other'), which stops at OTHER_ROWS_MAX.
 CREATE TABLE IF NOT EXISTS usage_budget (day TEXT PRIMARY KEY, rows INTEGER NOT NULL);

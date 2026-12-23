@@ -14,7 +14,12 @@ const unused = (arg: string) => `NOT EXISTS (SELECT 1 FROM sf_statements WHERE s
     OR json_extract(statement,'$.message.newStop')=${arg})`;
 export const siteLifetime = 3 * 86_400_000;
 /** A real time that is not too old and, a few minutes for clocks aside, not in the future. / 时间有效、不太旧，也不在将来。 */
-export const recent = (at: unknown, life = siteLifetime, now = Date.now()) => { const t = typeof at === "string" ? Date.parse(at) : NaN; return t >= now - life && t <= now + 5 * 60_000; };
+/** The moment a date or time names, NaN when it names none (30 February does not become 2 March). */
+export function moment(at: unknown): number {
+  const m = typeof at === "string" ? /^(\d{4}|\+\d{6})-(\d\d)-(\d\d)(?:T\d\d:\d\d(?::\d\d(?:\.\d+)?)?(?:Z|[+-]\d\d:\d\d))?$/i.exec(at) : null;
+  return m && +m[3] >= 1 && +m[3] <= new Date(Date.UTC(+m[1], +m[2], 0)).getUTCDate() ? Date.parse(m[0]) : NaN;
+}
+export const recent = (at: unknown, life = siteLifetime, now = Date.now()) => { const t = moment(at); return t >= now - life && t <= now + 5 * 60_000; };
 const cutoff = (now:number) => new Date(now-siteLifetime).toISOString();
 
 function expiredLinks(db:DB, now:number, card?:string) {

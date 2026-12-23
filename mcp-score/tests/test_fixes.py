@@ -228,6 +228,15 @@ class NoHiddenAddress(unittest.TestCase):
         self.assertIsNone(FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "x", "version": "1.0.0",
                                                                    "packageArguments": [{"type": "named", "name": "--token", "isSecret": True, "isRequired": True}]}]}))
 
+    def test_a_package_type_that_is_no_text_is_passed_over(self):
+        import install as I
+        for odd in (["npm"], {"npm": 1}, 1, None, True):
+            p = {"registryType": odd, "identifier": "x", "version": "1.0.0"}
+            self.assertFalse(I.pinned(p))
+            good = {"registryType": "npm", "identifier": "x", "version": "1.0.0"}
+            self.assertIsNone(FX.config({"name": "a/b", "packages": [p]}))
+            self.assertEqual(FX.config({"name": "a/b", "packages": [p, good]})["mcpServers"]["b"]["args"], ["-y", "x@1.0.0"])
+
     def test_fixed_values_long_ok_newline_and_templates_not(self):
         def args(v, **kw):
             c = FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "x", "version": "1.0.0",

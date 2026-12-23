@@ -85,7 +85,7 @@ def config_name(server_name, own=slug):
 def pinned(p):
     """Whether npx or uvx, run as they come, start exactly this npm or PyPI package: one version, from their own source."""
     kind, version, base = p.get("registryType"), p.get("version"), p.get("registryBaseUrl")
-    return (kind in VERSION and isinstance(version, str) and VERSION[kind].fullmatch(version) is not None
+    return (kind in ("npm", "pypi") and isinstance(version, str) and VERSION[kind].fullmatch(version) is not None
             and (base is None or isinstance(base, str) and base.rstrip("/").lower() in SOURCE[kind]))
 
 

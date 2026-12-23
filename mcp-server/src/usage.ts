@@ -121,8 +121,8 @@ export async function record(db: DB | undefined, client: Client, tool: string, o
         SELECT (SELECT max(rowid) FROM usage_events),
           fresh,
           CASE WHEN fresh THEN (
-            SELECT max(day) FROM usage_nets
-            WHERE day IN (${previous}) AND kid = ?1 AND hash = ?2
+            SELECT last FROM (SELECT max(day) AS last FROM usage_nets WHERE day IN (${previous}) AND kid = ?1 AND hash = ?2)
+            WHERE last NOT IN (SELECT day FROM usage_days) -- a day whose count is kept already gets no more
           ) END,
           CASE WHEN allowed AND NOT EXISTS (
             SELECT 1 FROM chan_nets WHERE kid = ?1 AND hash = ?2 AND day >= ?4 AND day < date(?4, '+7 days')
