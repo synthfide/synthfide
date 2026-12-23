@@ -1542,6 +1542,19 @@ class Kept(unittest.TestCase):
             self.assertEqual((list(doc["servers"]), e["fp"], e["tried_at"], e["hidden"]["why"], len(e["changes"]), doc["recorded"][k]),
                              ([k], new["fp"], "2026-12-20", "auth", 1, {"com.example/y": "2026-12-18T12:00:00Z"}))
 
+    def test_a_spelling_tidied_up_in_the_registry_keeps_what_was_known(self):
+        reg = [{"server": {"name": "com.example/x", "version": "1.0", "remotes": [{"type": "streamable-http", "url": "https://mcp.example.com/"}]}}]
+        k = TL.key_of("https://mcp.example.com/")
+        for before in ("https://mcp.example.com", "https://mcp.example.com:443", "https://mcp.example.com:443/", "https://mcp.example.com./"):
+            w = TL._raw_key(before)
+            latest = {"com.example/x": {"before": {"remote:" + w: {"tools": "x", "tools_at": "2026-12-19T12:00:00Z"}}}}
+            with tempfile.TemporaryDirectory() as d:
+                p = self.state(d, {w: dict(self.changed(), hidden={"why": "auth", "at": "2026-12-19T13:00:00Z"})})
+                TL.begin(reg, p, "r", latest, clock=lambda: _t("2026-12-20T12:30:00Z"))
+                doc = TL.load_state(p)
+                self.assertEqual((list(doc["servers"]), doc["servers"][k]["hidden"]["why"], len(doc["servers"][k]["tools"]), doc["recorded"]),
+                                 ([k], "auth", 1, {k: {"com.example/x": "2026-12-19T12:00:00Z"}}), before)
+
     def test_a_name_that_is_not_an_identifier_is_never_kept(self):
         for name in ("customer data", "a\nb", "me@example.com", "x" * 129):
             (rec,) = TL.compact([tool(name)])

@@ -95,6 +95,14 @@ def key_of(url):
     return _raw_key(f"https://{p.hostname.lower().rstrip('.')}{p.path or '/'}")
 
 
+def _old_keys(url):
+    """The keys an address had while each spelling was an address of its own: as it is written, and the other usual ways to
+    write it, for one that was tidied up in the Registry meanwhile."""
+    p = urllib.parse.urlsplit(url)
+    h = p.hostname.lower().rstrip(".")
+    return {_raw_key(url)} | {_raw_key(f"https://{h}{end}{path}") for end in ("", ":443", ".") for path in {p.path, p.path or "/", "" if p.path == "/" else p.path}}
+
+
 def owner_domain(name):
     """The domain a Registry name's namespace proves control of (com.example.mcp/x -> mcp.example.com), or None for
     namespaces that prove none (io.github.*)."""
@@ -145,8 +153,7 @@ def targets(registry):
             if u:
                 dom = owner_domain(s["name"])
                 t = out.setdefault(key_of(u), {"url": u, "host": urllib.parse.urlsplit(u).hostname.lower().rstrip("."), "domain": dom, "names": {}, "was": set()})
-                if _raw_key(u) != key_of(u):
-                    t["was"].add(_raw_key(u))  # the key this spelling had before (see _one_key)
+                t["was"] |= _old_keys(u) - {key_of(u)}  # the keys this address had before (see _one_key)
                 t["names"][s["name"]] = s.get("version") if isinstance(s.get("version"), str) else None
                 if len(dom) < len(t["domain"]):
                     t["domain"] = dom
@@ -1091,6 +1098,10 @@ def begin(registry, path, run, latest=None, first=False, clock=time.time, releas
         if not first:
             raise BadState("no state, and this is not the first run")
         doc = {"v": FORMAT, "checked_at": now, "servers": {}, "hosts": {}}
+    seen = doc.setdefault("recorded", {})
+    for (n, k), t in recorded(latest).items():  # what the history has committed, kept even while an entry is away from it
+        if t > seen.setdefault(k, {}).get(n, ""):
+            seen[k][n] = t
     tg = targets(registry)
     _one_key(doc, tg)
     o = doc.get("open")
@@ -1105,10 +1116,6 @@ def begin(registry, path, run, latest=None, first=False, clock=time.time, releas
             held.setdefault(h, now)
     if release:
         held.clear()
-    seen = doc.setdefault("recorded", {})
-    for (n, k), t in recorded(latest).items():  # what the history has committed, kept even while an entry is away from it
-        if t > seen.setdefault(k, {}).get(n, ""):
-            seen[k][n] = t
     for k, e in doc["servers"].items():
         ch = e.get("changes") or []
         keep = [c for i, c in enumerate(ch) if i == len(ch) - 1 or not _recorded_by_all(c, k, seen)]
