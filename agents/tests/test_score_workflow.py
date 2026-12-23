@@ -217,6 +217,23 @@ sleep() { exit 0; }
         self.assertFalse(queue["cancel-in-progress"])
         self.assertEqual(queue["group"], "mcp-score-${{ (github.event_name == 'push' || inputs.quick) && 'quick' || 'full' }}")
 
+    def test_site_deploys_run_one_at_a_time_and_none_is_dropped(self):
+        # bug: without queue: max a newer run cancels the one that waits, so pull requests, and once a release, lost theirs
+        flows = {name: yaml.safe_load((WORKFLOWS / f"{name}.yml").read_bytes()) for name in ("site-cloudflare", "site-static")}
+        self.assertEqual(flows["site-cloudflare"]["jobs"]["deploy"]["concurrency"],
+                         {"group": "site-cloudflare", "cancel-in-progress": False, "queue": "max"})
+        self.assertNotIn("concurrency", flows["site-cloudflare"])
+        self.assertEqual(flows["site-static"]["concurrency"],
+                         {"group": "site-static", "cancel-in-progress": False, "queue": "max"})
+
+    def test_pages_rebuilt_with_every_stylesheet_are_checked_without_a_deploy(self):
+        site = yaml.safe_load((WORKFLOWS / "site-cloudflare.yml").read_bytes())[True]
+        checks = yaml.safe_load((WORKFLOWS / "mcp-score-tests.yml").read_bytes())[True]["pull_request"]["paths"]
+        for path in ("404.html", "privacy/**"):
+            self.assertNotIn(path, site["pull_request"]["paths"])
+            self.assertIn(path, site["push"]["paths"])
+            self.assertIn(path, checks)
+
     def test_save_is_mandatory_after_checks(self):
         steps = JOBS["settle"]["steps"]
         check, save = steps[-2:]

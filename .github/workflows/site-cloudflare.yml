@@ -19,8 +19,10 @@ on:
       run:
         description: "Build to publish (a run id of MCP Transparency Score); empty means the newest finished one"
         default: ""
-  pull_request:  # a change to the publishing runs it against the latest build (the same files as live)
-    paths: ["deploy/cloudflare/**", ".github/workflows/site-cloudflare.yml", "404.html", "privacy/**"]
+  # A change to the publishing runs it against the latest build (the same files as live). 404.html and privacy/ change
+  # with every new stylesheet version; mcp-score-tests.yml checks them in a pull request, and the push to main publishes them.
+  pull_request:
+    paths: ["deploy/cloudflare/**", ".github/workflows/site-cloudflare.yml"]
   push:
     branches: [main]
     paths: ["deploy/cloudflare/**", ".github/workflows/site-cloudflare.yml", "404.html", "privacy/**"]
@@ -63,9 +65,11 @@ jobs:
           fi
 
   deploy:
+    # one at a time, pull requests included: they publish to the same Workers. All others wait their turn.
     concurrency:
       group: site-cloudflare
       cancel-in-progress: false
+      queue: max
     # a failed build has no site to publish, and a dry run publishes nothing, not even by a rebuild
     if: github.event_name != 'schedule' && (github.event_name != 'workflow_run' || (github.event.workflow_run.conclusion == 'success' && !endsWith(github.event.workflow_run.display_title, '(dry)')))
     runs-on: ubuntu-latest
@@ -101,7 +105,7 @@ jobs:
           art_of() {  # the run's unexpired site artifact id, or nothing; an API error still stops the step
             gh api "repos/$GITHUB_REPOSITORY/actions/runs/$1/artifacts" --jq '[.artifacts[] | select(.name=="github-pages" and (.expired|not)) | .id][0] // empty'
           }
-          # Only one deploy waits at a time, so this run may have replaced the deploy of main's own build:
+          # main's own build may have finished without a deploy of its own (a run cancelled by hand, or one that failed):
           # publish that build when it is finished, so the site never stays behind main.
           # every finished run of main's commit (a later step of a run can fail after its site was uploaded); each
           # lookup is its own assignment, so an API error stops this step instead of reading as "no build"
