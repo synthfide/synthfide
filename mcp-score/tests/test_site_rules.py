@@ -38,6 +38,9 @@ class WorksWithoutJavaScript(unittest.TestCase):
         self.assertIn("给你的智能体领一个编号", N.get_id("/", zh, on))
         self.assertIn("2027 年 3 月 31 日前领取，", N.get_id("/", zh, on))
         self.assertIn("by March 31, 2027 ", N.get_id("/", en, on))
+        self.assertIn(">我的智能体</a>", N.sign_in(zh, on))
+        self.assertIn(">My agent</a>", N.sign_in(en, on))
+        self.assertIn("想让别人也能查到你？", N.get_id_line(zh, on))
         self.assertEqual("", N.no_website("/", zh, off))
         for tr, words in ((zh, ("没有网站？", "去领一个编号")), (en, ("No website?", "Get an ID"))):
             for part in (*words, 'href="https://id.synthfide.com/explorer"'):
@@ -264,7 +267,7 @@ class ValidExamples(unittest.TestCase):
 class FeedbackSendsOnce(unittest.TestCase):
     def test_home_box_ignores_a_second_send_while_one_is_on_its_way(self):
         for f in ("index.html", os.path.join("zh", "index.html")):
-            self.assertIn("if(m.length<3||b.disabled)return;b.disabled=true;", read(f))
+            self.assertIn("if(m.length<3||b.disabled)return;b.disabled=no.disabled=true;", read(f))
 
     def test_inner_pages_open_one_box_per_link(self):
         js = read("mcp-score", "static", "mcp.js")
@@ -323,7 +326,7 @@ class ThirdRound(unittest.TestCase):
     def test_feedback_box_opens_again_after_a_send(self):
         js = read("mcp-score", "static", "mcp.js")
         self.assertIn("var line=el.lastElementChild", js)
-        self.assertEqual(js.count('.querySelector(".fbline input"))return;'), 3)
+        self.assertEqual(js.count("if(isOpen("), 3)
 
     def test_noscript_note_shows_both_languages(self):
         b = read("mcp-score", "site_search.py")
@@ -733,7 +736,7 @@ class OneTopBar(unittest.TestCase):
         self.assertEqual(NAV, (
             ("", "Home", "首页"),
             ("mcp/", "MCP scores", "MCP透明分"),
-            ("agents/", "Check an agent", "调查智能体"),
+            ("agents/", "Check another agent", "查对方"),
             ("mcp/use/", "Let your AI check", "让AI去查"),
         ))
         want_en = [(u, en) for u, en, _ in NAV]

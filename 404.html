@@ -6,8 +6,8 @@
 <title>Page not found · 页面不存在 · Synthfide</title>
 <meta name="description" content="This address has no page.">
 <meta name="robots" content="noindex">
-<link rel="stylesheet" href="/assets/site.css?v=33d69ea329">
-<link rel="stylesheet" href="/mcp/mcp.css?v=addfcf08ab">
+<link rel="stylesheet" href="/assets/site.css?v=6617fdac35">
+<link rel="stylesheet" href="/mcp/mcp.css?v=f6473ec449">
 <link rel="icon" sizes="16x16 24x24 32x32 48x48" href="/assets/favicon.ico?v=6679e8322c">
 <meta name="theme-color" content="#F6F9FF">
 <meta property="og:title" content="Page not found · 页面不存在 · Synthfide">
@@ -21,7 +21,7 @@
 <body>
 <div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
 <div class="wrap">
-<header><a class="logo" href="/" aria-label="Synthfide home"><img class="mark" src="/assets/logo.webp" alt="" width="36" height="36"><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav"><span lang="en">Menu</span><span lang="zh-CN">菜单</span></button><nav id="mainnav" aria-label="Main"><a href="/"><span lang="en">Home</span><span lang="zh-CN">首页</span></a><a href="/mcp/"><span lang="en">MCP scores</span><span lang="zh-CN">MCP透明分</span></a><a href="/agents/"><span lang="en">Check an agent</span><span lang="zh-CN">调查智能体</span></a><a href="/mcp/use/"><span lang="en">Let your AI check</span><span lang="zh-CN">让AI去查</span></a></nav><div class="lang" role="group" aria-label="Language"><button type="button" data-set-lang="en">EN</button><button type="button" data-set-lang="zh-CN">中文</button></div></div></header>
+<header><a class="logo" href="/" aria-label="Synthfide home"><img class="mark" src="/assets/logo.webp" alt="" width="36" height="36"><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav"><span lang="en">Menu</span><span lang="zh-CN">菜单</span></button><nav id="mainnav" aria-label="Main"><a href="/"><span lang="en">Home</span><span lang="zh-CN">首页</span></a><a href="/mcp/"><span lang="en">MCP scores</span><span lang="zh-CN">MCP透明分</span></a><a href="/agents/"><span lang="en">Check another agent</span><span lang="zh-CN">查对方</span></a><a href="/mcp/use/"><span lang="en">Let your AI check</span><span lang="zh-CN">让AI去查</span></a></nav><div class="lang" role="group" aria-label="Language"><button type="button" data-set-lang="en">EN</button><button type="button" data-set-lang="zh-CN">中文</button></div></div></header>
 <main id="main">
 
 <section class="nf">
@@ -29,7 +29,7 @@
 <p class="sub"><span lang="en">Try looking up the tool or agent here.</span><span lang="zh-CN">可以在这里查询工具或智能体。</span></p>
 <form class="hsearch" role="search" data-root="/" action="/mcp/" method="get">
     <noscript><p>Turn on JavaScript to search, or open an example below.<br>开启 JavaScript 即可查询，也可以直接点下面的示例。</p></noscript>
-    <div class="query"><input id="hq" type="search" disabled autocomplete="off" spellcheck="false" aria-label="Enter a name, URL, install command or lookup code" placeholder="Enter a name, URL, install command or lookup code" data-en="Enter a name, URL, install command or lookup code" data-zh="输入名称、网址、安装命令或查询码" enterkeyhint="search"><label for="hq"><span lang="en">Enter a name, URL, install command or lookup code</span><span lang="zh-CN">输入名称、网址、安装命令或查询码</span></label>
+    <div class="query"><input id="hq" type="search" disabled autocomplete="off" spellcheck="false" aria-label="Enter a name, URL, install command or ID" placeholder="Enter a name, URL, install command or ID" data-en="Enter a name, URL, install command or ID" data-zh="输入名称、网址、安装命令或编号" enterkeyhint="search"><label for="hq"><span lang="en">Enter a name, URL, install command or ID</span><span lang="zh-CN">输入名称、网址、安装命令或编号</span></label>
       <button type="submit" disabled><span lang="en">Check</span><span lang="zh-CN">查询</span></button></div>
     <ul class="hsug" id="hsug" aria-live="polite" hidden></ul>
     <div class="verdict" id="hv" role="status" aria-live="polite" hidden></div>
@@ -75,7 +75,7 @@
   if(!f||!q||!ul||!out||!window.fetch||q.dataset.searchReady)return;
   q.disabled=false;
   f.querySelectorAll('button[type="submit"]').forEach(function(b){b.disabled=false});
-  var tm,root=f.dataset.root,lang,W,seq=0,sug=0,asked=null,selected=null,composing=false;
+  var tm,root=f.dataset.root,only=f.dataset.only==='agents',lang,W,seq=0,sug=0,asked=null,selected=null,composing=false;
   var LEVELS=/^(go|ok|look|stop|wait|pick|none)$/;
   var indexes={};
 
@@ -94,6 +94,9 @@
       enter:legacy?tr("Press Enter to check.","按回车查询。"):tr("Press Enter or tap Check.","按回车或点“查询”。"),
       none:tr("No match yet. Try a full name, website or install command.","暂时没找到。可以试试完整名称、官网地址或安装命令。"),
       card:tr("No public profile found for this card.","暂时没找到这张名片的公开档案。"),
+      number:tr("Their ID","对方的编号"),record:tr("See its record ›","看它的记录 ›"),
+      whole:tr("Paste the whole ID. The shortened one is not enough to find it.","请粘贴完整的编号，缩写查不到。"),
+      noAgent:tr("No match yet. Try their website or their whole ID.","暂时没找到。可以试试对方的网址或完整编号。"),
       invalid:tr("Check the code or paste the full https card address without extra parameters.","请核对查询码，或粘贴不带额外参数的完整 https 名片地址。"),
       secret:tr("Remove any passwords, keys or tokens before checking. Your input stayed in this browser.","请先删掉密码、密钥或令牌再查。输入内容未发出。"),
       why:tr("See why","看依据"),copy:tr("Copy for your AI","复制给你的 AI"),copied:tr("Copied","已复制"),
@@ -250,6 +253,10 @@ function publicSite(s) {
     parts.every(x => /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?$/i.test(x));
 }
   function classify(v){
+    // A public agent number, as given or without its did:key: prefix. It only opens its record on this site.
+    var number=/^(?:did:key:)?(z6Mk[1-9A-HJ-NP-Za-km-z]{44})$/.exec(v);
+    if(number)return {number:number[1]};
+    if(/^(?:did:key:)?z6Mk[1-9A-HJ-NP-Za-km-z]{0,43}(?:(?:…|·{2,}|\.{2,})[1-9A-HJ-NP-Za-km-z]{0,43})?$/.test(v))return {error:W.whole};
     if(/did:/i.test(v)||sensitive(v))return {error:W.secret};
     if(/^synthfide:/i.test(v))return /^synthfide:[0-9a-f]{16}$/i.test(v)?{agent:v.toLowerCase()}:{error:W.invalid};
 
@@ -379,6 +386,18 @@ function publicSite(s) {
     if(submit&&selected&&selected.shown===v){send(selected.query);return}
     var input=classify(v);
     if(input.error){message(input.error);return}
+    if(input.number){
+      var page=root+'records/?lang='+document.documentElement.lang+'#did:key:'+input.number;
+      if(submit){location.assign(page);return}
+      ul.textContent='';ul.hidden=false;
+      ul.appendChild(el('li','group',W.number));
+      var item=ul.appendChild(el('li')),open=item.appendChild(el('a'));
+      open.href=page;
+      open.appendChild(el('b',null,input.number.slice(0,8)+'···'+input.number.slice(-4)));
+      open.appendChild(el('small',null,W.record));
+      return
+    }
+    if(input.both&&only)input={agent:input.agent,card:true};
     if(input.both){
       function run(kind){send(queryFor(input,kind))}
       if(submit&&asked&&queryFor(input,asked.kind).value===asked.value){send(asked);return}
@@ -408,19 +427,22 @@ function publicSite(s) {
     function draw(){
       if(mine!==sug||q.value.trim()!==v)return;
       pending--;
-      var all=tools.concat(agents), exact=all.filter(function(x){return x.exact});
-      var conflict=tools.some(function(hit){return hit.claimed&&!hit.exact});
-      if(submit&&!pending&&!listError&&!missing&&!conflict&&!(tools.length&&agents.length)&&exact.length===1){
+      // On the page for checking another agent, tools show only when no agent matches.
+      var found=only&&(pending||agents.length)?[]:tools;
+      var all=found.concat(agents), exact=all.filter(function(x){return x.exact});
+      var conflict=found.some(function(hit){return hit.claimed&&!hit.exact});
+      if(submit&&!pending&&!listError&&!missing&&!conflict&&!(found.length&&agents.length)&&exact.length===1){
         location.assign(root+(agents.length?'agents/a/':'mcp/s/')+exact[0].id+'/');
         return
       }
       ul.textContent='';
-      group(tools,false);group(agents,true);
+      group(found,false);group(agents,true);
       if(pending||listError)ul.appendChild(el('li','none',listError?W.incomplete:W.busy));
       else if(!all.length&&!missing){
         // The service can resolve identifiers absent from both suggestion lists.
-        if(submit){send({value:v,kind:'tool'});return}
-        var empty=message(W.none);
+        if(submit&&!only){send({value:v,kind:'tool'});return}
+        if(submit&&input.domain&&publicSite(v)){send({value:v,kind:'agent'});return}
+        var empty=message(only?W.noAgent:W.none);
         noMatch(empty);
         if(window.SF_fbNoMatch&&/^[\w.-]+$/.test(v))window.SF_fbNoMatch(v,empty)
       }
@@ -492,7 +514,7 @@ function publicSite(s) {
         }
         if(d.agent!==null)throw Error();
         out.className='verdict none';out.textContent='';
-        out.appendChild(el('p','vt',query.card?W.card:W.none));
+        out.appendChild(el('p','vt',query.card?W.card:only?W.noAgent:W.none));
         noMatch(out,query.card?query.value:null)
       }).catch(function(){if(my===seq)out.textContent=W.err})
   }
@@ -550,12 +572,12 @@ function publicSite(s) {
     document.getElementById("search-help").hidden=false
   });
   </script>
-<div class="cta"><a class="btn s" href="/"><span lang="en">Home</span><span lang="zh-CN">首页</span></a><a class="btn s" href="/mcp/"><span lang="en">MCP scores</span><span lang="zh-CN">MCP透明分</span></a><a class="btn s" href="/agents/"><span lang="en">Check an agent</span><span lang="zh-CN">调查智能体</span></a></div>
+<div class="cta"><a class="btn s" href="/"><span lang="en">Home</span><span lang="zh-CN">首页</span></a><a class="btn s" href="/mcp/"><span lang="en">MCP scores</span><span lang="zh-CN">MCP透明分</span></a><a class="btn s" href="/agents/"><span lang="en">Check another agent</span><span lang="zh-CN">查对方</span></a></div>
 </section>
 
 </main>
-<footer class="mfoot"><p class="tools"><a href="/mcp/"><span lang="en">MCP scores</span><span lang="zh-CN">MCP透明分</span></a> · <a href="/agents/"><span lang="en">Check an agent</span><span lang="zh-CN">调查智能体</span></a> · <a href="/mcp/use/"><span lang="en">Let your AI check</span><span lang="zh-CN">让AI去查</span></a> · <a href="/mcp/report/"><span lang="en">Ecosystem report</span><span lang="zh-CN">生态报告</span></a> · <a href="/mcp/early/"><span lang="en">Early Claim</span><span lang="zh-CN">早期认领</span></a> · <a href="/mcp/improved/"><span lang="en">Most improved this week</span><span lang="zh-CN">本周进步榜</span></a> · <a href="/agents/verify/"><span lang="en">Stop impostors (for website owners)</span><span lang="zh-CN">防冒充（有官网的用）</span></a></p><span lang="en">Based on publicly verifiable project information from the official MCP Registry, GitHub, npm, PyPI and GHCR. Servers outside the Registry are discovered via mcp.so, the Docker MCP Registry and awesome-mcp-servers. This score is not a security audit, endorsement or guarantee of reliability.</span><span lang="zh-CN">依据官方 MCP Registry、GitHub、npm、PyPI、GHCR 上可公开核验的项目信息。官方 Registry 之外的服务器发现自 mcp.so、Docker MCP Registry 和 awesome-mcp-servers。本分数不是安全审计、背书或可靠性保证。</span> · <a href="/mcp/#how"><span lang="en">Rules</span><span lang="zh-CN">规则</span> v1.1</a> · <a href="/mcp/archive/"><span lang="en">Signed daily records</span><span lang="zh-CN">每日签名记录</span></a> · <a href="/privacy/"><span lang="en">Privacy</span><span lang="zh-CN">隐私</span></a> · <button type="button" class="fblink" data-fb-open><span lang="en">Feedback</span><span lang="zh-CN">反馈</span></button></footer>
+<footer class="mfoot"><p class="tools"><a href="/mcp/"><span lang="en">MCP scores</span><span lang="zh-CN">MCP透明分</span></a> · <a href="/agents/"><span lang="en">Check another agent</span><span lang="zh-CN">查对方</span></a> · <a href="/mcp/use/"><span lang="en">Let your AI check</span><span lang="zh-CN">让AI去查</span></a> · <a href="/mcp/report/"><span lang="en">Ecosystem report</span><span lang="zh-CN">生态报告</span></a> · <a href="/mcp/early/"><span lang="en">Early Claim</span><span lang="zh-CN">早期认领</span></a> · <a href="/mcp/improved/"><span lang="en">Most improved this week</span><span lang="zh-CN">本周进步榜</span></a> · <a href="/agents/verify/"><span lang="en">Stop impostors (for website owners)</span><span lang="zh-CN">防冒充（有官网的用）</span></a></p><span lang="en">Based on publicly verifiable project information from the official MCP Registry, GitHub, npm, PyPI and GHCR. Servers outside the Registry are discovered via mcp.so, the Docker MCP Registry and awesome-mcp-servers. This score is not a security audit, endorsement or guarantee of reliability.</span><span lang="zh-CN">依据官方 MCP Registry、GitHub、npm、PyPI、GHCR 上可公开核验的项目信息。官方 Registry 之外的服务器发现自 mcp.so、Docker MCP Registry 和 awesome-mcp-servers。本分数不是安全审计、背书或可靠性保证。</span> · <a href="/mcp/#how"><span lang="en">Rules</span><span lang="zh-CN">规则</span> v1.1</a> · <a href="/mcp/archive/"><span lang="en">Signed daily records</span><span lang="zh-CN">每日签名记录</span></a> · <a href="/privacy/"><span lang="en">Privacy</span><span lang="zh-CN">隐私</span></a> · <button type="button" class="fblink" data-fb-open><span lang="en">Feedback</span><span lang="zh-CN">反馈</span></button></footer>
 </div>
-<script src="/mcp/mcp.js?v=c04d8858c7"></script>
+<script src="/mcp/mcp.js?v=88d197c68e"></script>
 </body>
 </html>

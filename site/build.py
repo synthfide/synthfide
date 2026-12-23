@@ -131,8 +131,8 @@ def page(k, agent):
     info = ''.join(f'<div><h3>{label}</h3><ul>{"".join(f"<li>{line}</li>" for line in lines)}</ul>'
                    f'<a href="{r}{url}">{link} →</a></div>' for label, url, link, lines in columns)
     nav = nav_links(r, tr, home="./")
-    fbph, fbsend, fberr, fblead = (json.dumps(tr(e, z), ensure_ascii=False) for e, z in [
-        ("What could be better? What else would help?", "哪里不好用？还想要什么？"), ("Send", "发送"),
+    fbph, fbsend, fbno, fberr, fblead = (json.dumps(tr(e, z), ensure_ascii=False) for e, z in [
+        ("What could be better?", "哪里不好用？还想要什么？"), ("Send", "发送"), ("Cancel", "取消"),
         ("Not sent. Please try again in a minute.", "没有发出，请过一分钟再试。"),
         ("We'd genuinely love to hear from you. One sentence is enough, and we read feedback every day.", "我们真心想听听你的想法。一句话就够，我们每天都会看。")])
     langsw = (f'<a href="./" hreflang="en" lang="en" aria-current="true">EN</a><a href="./zh/" hreflang="zh-CN" lang="zh-CN">中文</a>' if en
@@ -176,7 +176,6 @@ def page(k, agent):
   <h1>{title}</h1>
   <p class="sub">{sub}</p>
   {search_box(r, tr, agent)}
-  <a href="{r}records/?lang={k}">{tr("Check cooperation records by agent number", "用智能体编号查合作记录")} →</a>
   <p class="free">{tr("Free to check · No sign-up · See the evidence", "免费查询 · 无需注册 · 证据可查")}</p>
   <a id="early" href="{r}mcp/early/" data-live="{tr('Run a tool? Early Claim is limited to {limit} places. {left} left →', '你是工具的项目方？早期认领限 {limit} 席，还剩 {left} 席 →')}" data-full="{tr('Early Claim is full. You can still claim your tool →', '早期认领已满，仍可认领你的工具 →')}">{tr("See Early Claim eligibility and list →", "查看早期认领资格与名单 →")}</a>{get_id(r, tr)}
 </section>
@@ -223,18 +222,19 @@ document.querySelectorAll('.copy').forEach(function(b){{b.addEventListener('clic
   }}
   load()
 }})();
-// footer "Feedback": a one-line box in place; Enter sends (never while an input method is composing), Esc closes
+// footer "Feedback": a one-line box in place; Enter sends (never while an input method is composing).
+// Cancel, Esc or the link again closes it; words already typed stay when the link is pressed
 (function(){{var a=document.querySelector('[data-fb-open]');if(!a||!window.fetch)return;
-a.addEventListener('click',function(){{if(a.nextElementSibling&&a.nextElementSibling.classList.contains('fbline'))return;
-  var s=document.createElement('span');s.className='fbline';s.innerHTML='<span class="fblead"></span><input type="text" maxlength="2000"><button type="button"></button>';a.after(s);s.querySelector('.fblead').textContent={fblead};
-  var i=s.querySelector('input'),b=s.querySelector('button');i.placeholder={fbph};i.setAttribute('aria-label',{fbph});b.textContent={fbsend};
-  function go(){{var m=i.value.trim();if(m.length<3||b.disabled)return;b.disabled=true;
+a.addEventListener('click',function(){{var n=a.nextElementSibling;if(n&&n.classList.contains('fbline')){{var w=n.querySelector('input');if(w.value.trim())w.focus();else n.querySelector('.fbno').click();return}}
+  var s=document.createElement('span');s.className='fbline';s.innerHTML='<span class="fblead"></span><input type="text" maxlength="2000"><button type="button"></button><button type="button" class="fbno"></button>';a.after(s);s.querySelector('.fblead').textContent={fblead};
+  var i=s.querySelector('input'),b=s.querySelector('button'),no=s.querySelector('.fbno');no.textContent={fbno};no.addEventListener('click',function(){{s.remove();a.focus()}});i.placeholder={fbph};i.setAttribute('aria-label',{fbph});b.textContent={fbsend};
+  function go(){{var m=i.value.trim();if(m.length<3||b.disabled)return;b.disabled=no.disabled=true;
     fetch('https://mcp.synthfide.com/feedback',{{method:'POST',keepalive:true,headers:{{'content-type':'application/json'}},body:JSON.stringify({{message:m,kind:'other',source:'web',lang:'{lang}',page:location.origin+location.pathname}})}})
     .then(function(r){{return r.json().then(function(d){{if(!r.ok)throw 0;return d}})}})
     .then(function(d){{try{{var k='sf-fb',l=JSON.parse(localStorage.getItem(k)||'[]');l.push({{ref:d.ref,kind:'other',server:null,t:Date.now()}});localStorage.setItem(k,JSON.stringify(l.slice(-20)))}}catch(e){{}}
       var o=document.createElement('span');o.className='fbok';o.textContent='✓ '+d.receipt['{lang}'];s.replaceWith(o)}},
-      function(){{b.disabled=false;var e=s.querySelector('.fberr')||s.appendChild(document.createElement('span'));e.className='fberr';e.textContent={fberr}}})}}
-  b.addEventListener('click',go);i.addEventListener('keydown',function(e){{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){{e.preventDefault();go()}}if(e.key==='Escape')s.remove()}});i.focus()}})}})();
+      function(){{b.disabled=no.disabled=false;var e=s.querySelector('.fberr')||s.appendChild(document.createElement('span'));e.className='fberr';e.textContent={fberr}}})}}
+  b.addEventListener('click',go);i.addEventListener('keydown',function(e){{if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){{e.preventDefault();go()}}if(e.key==='Escape'&&!e.isComposing)no.click()}});i.focus()}})}})();
 </script>
 <script data-part="anchors">
 (function(){{

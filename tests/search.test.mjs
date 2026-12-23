@@ -9,7 +9,7 @@ const src = readFileSync(new URL("../assets/search.js", import.meta.url), "utf8"
 test("search: placeholders suggest names people know, not addresses", () => {
   for (const f of ["../index.html", "../zh/index.html", "../404.html"]) {
     const html = readFileSync(new URL(f, import.meta.url), "utf8");
-    assert.match(html, /placeholder="[^"]*(lookup code|查询码)"[\s\S]*>Stripe<.*>Notion</, f);
+    assert.match(html, /placeholder="[^"]*(command or ID|安装命令或编号)"[\s\S]*>Stripe<.*>Notion</, f);
     assert.doesNotMatch(html, /仓库地址/, f);
   }
 });

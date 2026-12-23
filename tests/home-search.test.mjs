@@ -187,12 +187,12 @@ test("opening an old query link or switching language never starts a list downlo
   const h=home({},"en","?q=Acme");
   assert.equal(h.hq.value,"Acme");
   assert.deepEqual(h.calls,[]);
-  assert.match(h.hq.placeholder,/lookup code/);
+  assert.match(h.hq.placeholder,/command or ID/);
   h.switchLang("zh-CN");
   assert.deepEqual(h.calls,[]);
   const other=home();
   other.switchLang("zh-CN");
-  assert.equal(other.hq.placeholder,"输入名称、网址、安装命令或查询码");
+  assert.equal(other.hq.placeholder,"输入名称、网址、安装命令或编号");
   assert.deepEqual(other.calls,[]);
   await other.type("npx demo",true);
   assert.equal(JSON.parse(other.calls[0][1].body).lang,"zh");
@@ -899,4 +899,52 @@ test("private website paths never reach either search service",async()=>{
       assert.deepEqual(h.jumps,[]);
     }
   }
+});
+
+test("a public agent number opens its record and is sent nowhere else",async()=>{
+  const id="z6MkhaXgBZDvotDkL5257faiztiGiC2QtKLGpbnnEGta2doK";
+  for(const lang of ["en","zh"])for(const only of [undefined,"agents"])for(const value of ["did:key:"+id,id]){
+    const h=home({},lang,"",only),page=(lang==="zh"?"../records/?lang=zh-CN":"./records/?lang=en")+"#did:key:"+id;
+    await h.type(value);
+    assert.equal(h.hsug.hidden,false);
+    assert.equal(h.hsug.children[1].firstChild.href,page);
+    assert.match(h.hsug.textContent,/z6MkhaXg···2doK/);
+    await h.type(value,true);
+    assert.deepEqual(h.jumps,[page]);
+    assert.deepEqual(h.calls,[]);
+  }
+  for(const part of ["z6MkhaXg···2doK","did:key:z6MkhaXg…2doK","z6MkhaXg...2doK","did:key:"+id.slice(0,-1)]){
+    const h=home({},"zh");
+    await h.type(part,true);
+    assert.equal(h.hsug.textContent,"请粘贴完整的编号，缩写查不到。",part);
+    assert.deepEqual([h.calls,h.jumps],[[],[]]);
+  }
+  for(const other of ["did:web:example.com","did:key:z3u2"+"a".repeat(40),"did:key:"+id+" secret"]){
+    const h=home({},"zh");
+    await h.type(other,true);
+    assert.match(h.hsug.textContent,/^请先删掉密码/,other);
+    assert.deepEqual([h.calls,h.jumps],[[],[]]);
+  }
+});
+
+test("the page for checking another agent puts agents first and shows tools only when no agent matches",async()=>{
+  const data={servers:[["com.demo/mcp","Demo"]],agents:[["demo.example","Demo"]]};
+  const both=home(data,"zh","","agents");
+  await both.type("demo");
+  assert.match(both.hsug.textContent,/^智能体/);
+  assert.doesNotMatch(both.hsug.textContent,/工具/);
+  const tool=home({servers:data.servers},"zh","","agents");
+  await tool.type("demo");
+  assert.match(tool.hsug.textContent,/^工具/);
+  const none=home({},"zh","","agents");
+  await none.type("nobody",true);
+  assert.match(none.hsug.textContent,/^暂时没找到。可以试试对方的网址或完整编号。/);
+  assert.equal(none.hsug.firstChild.children[0].href,"../agents/#who");
+  assert.ok(none.calls.every(([u])=>u.endsWith(".json")));
+  const site=home({agent:{agent:null}},"zh","","agents");
+  await site.type("nobody.example.com",true);
+  assert.match(site.calls.at(-1)[0],/\/agent\?agent=nobody\.example\.com&lang=zh$/);
+  const card=home({agent:{agent:null}},"zh","","agents");
+  await card.type("https://example.com/mcp",true);
+  assert.match(card.calls[0][0],/\/agent\?/);
 });

@@ -610,7 +610,7 @@ class SiteCopy(unittest.TestCase):
 
     def test_directory_search_and_who_anchor(self):
         page = B.index_page([], "../", 0)
-        for text in ("Check an agent", "调查智能体", "Filter this list", "在名单里筛选", 'id="who"', 'id="how"',
+        for text in ("Check another agent", "查对方", "Filter this list", "在名单里筛选", 'id="who"', 'id="how"',
                      'addEventListener("hashchange",openWho);openWho()', "w.open=true"):
             self.assertIn(text, page)
 
@@ -619,8 +619,10 @@ class SiteCopy(unittest.TestCase):
         from pathlib import Path
         root = Path(B.HERE).parent
         pages = [(root / f).read_text(encoding="utf-8") for f in ("index.html", "zh/index.html", "404.html")]
-        pages += [build.index_page([], "../", 0), B.index_page([], "../", 0)]
-        self.assertIn('<h1>' + B.T("Check an agent: <em>who it is, who sent it</em>", "调查智能体：<em>它是谁，谁派它来的</em>") + '</h1>', pages[-1])
+        named = [{"id": f"{x}.example", "url": "", "name": x, "provider": "", "transparency": {"score": 50}, "continuity": {"first_seen": None},
+                  "identity": {"domain_claim": "unknown", "card_signature": "unsigned"}} for x in ("one", "two", "three", "four")]
+        pages += [build.index_page([], "../", 0), B.index_page(named, "../", 0)]
+        self.assertIn('<h1>' + B.T("Check another agent: <em>who it is, who sent it</em>", '查对方：<em>它是谁，<span class="nw">谁派它来的</span></em>') + '</h1>', pages[-1])
         forms, scripts = [], set()
         search = (root / "assets/search.js").read_text(encoding="utf-8")
         for i, page in enumerate(pages):
@@ -629,17 +631,19 @@ class SiteCopy(unittest.TestCase):
             self.assertNotRegex(page, r'id="(?:aq|nq|q|results|asug)"')
             form = re.search(r'<form class="hsearch".*?</form>', page, re.S)[0]
             forms.append(form)
-            for token in ('type="submit"', 'id="hsug"', 'id="hv"', 'id="examples"', 'data-n="npx @playwright/mcp"',
-                          'data-en="Enter a name, URL, install command or lookup code"', 'data-zh="输入名称、网址、安装命令或查询码"'):
+            other = page is pages[-1]  # the page for checking another agent: agents only
+            hints = (('data-en="Their name, website or ID"', 'data-zh="输入对方的名字、网址或编号"', 'data-only="agents"') if other else
+                     ('data-en="Enter a name, URL, install command or ID"', 'data-zh="输入名称、网址、安装命令或编号"', 'data-n="npx @playwright/mcp"'))
+            for token in ('type="submit"', 'id="hsug"', 'id="hv"', 'id="examples"', *hints):
                 self.assertIn(token, form)
-            self.assertEqual(form.count("agents/a/"), 2)
+            self.assertEqual(form.count("agents/a/"), 3 if other else 2)
+            self.assertEqual(form.count("data-n="), 0 if other else 3)
             urls = re.findall(r'<script (?:defer )?src="[^"]*(mcp/mcp[.]js[?]v=[0-9a-f]{10})"', page)
             self.assertEqual(len(urls), 0 if i < 2 else 1)
             self.assertNotIn("assets/search.js", page)
             scripts.update(urls)
             self.assertEqual(page.count(search), 1)
         self.assertEqual(len(scripts), 1)
-        self.assertEqual(forms[-1], forms[-2])
         for page in (build.privacy_page(), build.use_page("../../"), B.verify_page("../../")):
             self.assertNotIn('role="search"', page)
             self.assertNotIn("assets/search.js", page)
