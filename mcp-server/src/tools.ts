@@ -584,7 +584,7 @@ export function registerTools(server: McpServer, c: ScoreClient, opts: ToolOptio
     const send = opts.submit;
     reg("submit_agent", {
       title: "Add an AI agent's card to the check queue / 提交智能体名片等待检查",
-      description: "Submits an agent's card address for a public check and possible public listing, for an agent with no profile yet, once the user knows the address is saved and the agent may be listed publicly, and agrees. Use an HTTPS address ending in .json without a query. The queue keeps the submitted address. A separate network identifier limits submissions for 30 days. The call record contains the submission result and leaves the submitted address out.\n查不到智能体档案时，用户知道地址会被保存、智能体可能被公开收录并同意后，可以提交名片地址，供公开检查。请使用以 .json 结尾、不带查询参数的 HTTPS 地址。待检查名单会保存提交的地址，另用保留 30 天的网络标识限制提交次数。调用明细记录提交结果，不保存提交的地址。",
+      description: "Submits an agent's card address for a public check and possible public listing, for an agent with no profile yet, after the user is first told that the address is saved and the agent may be listed publicly, and then agrees. Use an HTTPS address ending in .json without a query. The queue keeps the submitted address. A separate network identifier limits submissions for 30 days. The call record contains the submission result and leaves the submitted address out.\n查不到智能体档案时，可以提交名片地址，供公开检查。征求同意前先告诉用户：地址会被保存，智能体可能被公开收录；用户同意后再提交。请使用以 .json 结尾、不带查询参数的 HTTPS 地址。待检查名单会保存提交的地址，另用保留 30 天的网络标识限制提交次数。调用明细记录提交结果，不保存提交的地址。",
       inputSchema: {
         agent_card_url: z.string().trim().min(10).max(500).describe("The agent's Agent Card URL, e.g. https://example.com/.well-known/agent-card.json / 智能体的名片地址"),
         lang,
