@@ -1,3 +1,5 @@
+import contextlib
+import io
 import json
 import os
 import random
@@ -152,6 +154,41 @@ class VerifyRetries(unittest.TestCase):
         def open_(req, timeout): raise OSError(101, "Network is unreachable")
         with mock.patch.object(verify.opener, "open", open_), mock.patch.object(verify.time, "sleep"):
             self.assertRaises(OSError, verify.get, "https://x/")
+
+
+class VerifyWaits(unittest.TestCase):
+    """23 December: nine pages were still the ones from before the deploy, twenty seconds after it."""
+
+    def check(self, late):
+        """Runs the check on a site of two files, where the first `late` answers for a page are old ones."""
+        with tempfile.TemporaryDirectory() as d:
+            for n in ("a/index.html", "b/index.html"):
+                os.makedirs(os.path.join(d, n[0]))
+                with open(os.path.join(d, n), "w") as f:
+                    f.write("new")
+            plan = os.path.join(d, "plan.json")
+            with open(plan, "w") as f:
+                json.dump({"routes": []}, f)
+            asked = {}
+
+            def get(url):
+                if "no.such" in url or "no-such" in url or "none" in url:
+                    return 404, b"", {}
+                if not url.endswith("/"):
+                    return 307, b"", {"Location": url[len("https://x"):] + "/"}
+                asked[url] = asked.get(url, 0) + 1
+                return 200, b"old" if url.endswith("/a/") and asked[url] <= late else b"new", {"Access-Control-Allow-Origin": "*"}
+
+            with mock.patch.object(verify, "get", get), mock.patch.object(verify.time, "sleep"), mock.patch.object(verify.split, "files", lambda _: ["a/index.html", "b/index.html"]), contextlib.redirect_stdout(io.StringIO()):
+                return verify.main(d, plan, "https://x", 2), asked
+
+    def test_an_old_page_is_asked_again(self):
+        ok, asked = self.check(2)
+        self.assertTrue(ok)
+        self.assertEqual(asked, {"https://x/a/": 3, "https://x/b/": 1})
+
+    def test_a_page_that_stays_different_fails(self):
+        self.assertFalse(self.check(99)[0])
 
 
 class Static(unittest.TestCase):

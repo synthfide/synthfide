@@ -47,6 +47,9 @@ def get(url):
         time.sleep(3 * 2 ** attempt)
 
 
+# Right after a deploy some places still serve the page from before. Only what differed is asked again, after 30, 60 and 120 s.
+WAITS = 0, 30, 60, 120
+
 # Cloudflare Web Analytics (turned on for the zone) adds its beacon before </body> of every HTML page it serves.
 BEACON = re.compile(rb'<script type="module" src="https://static\.cloudflareinsights\.com/beacon\.min\.js/[^"]*"[^>]*></script>\n?')
 
@@ -98,7 +101,13 @@ def main(site, plan_path, base, n=400):
 
     pages = [p for p in sample if p.endswith("/index.html") and p != "index.html"][:40]
     with ThreadPoolExecutor(16) as ex:  # sixteen at a time: two minutes become about fifteen seconds
-        bad = [b for b in list(ex.map(one, sample)) + list(ex.map(slash, pages)) if b]
+        checks = [(one, p) for p in sample] + [(slash, p) for p in pages]
+        for wait in WAITS:
+            time.sleep(wait)
+            answers = list(ex.map(lambda c: c[0](c[1]), checks))
+            checks, bad = [c for c, b in zip(checks, answers) if b], [b for b in answers if b]
+            if not bad:
+                break
     for miss in (f"mcp/s/no.such/server-{int(time.time())}/", f"io.github.no-such-{int(time.time())}", "mcp/api/zzz-none.json"):
         code, body, _ = get(f"{base}/{miss}")
         if code != 404 or (os.path.exists(os.path.join(site, "404.html")) and b"Page not found" not in body):
