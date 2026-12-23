@@ -96,6 +96,7 @@ export function agentResult(found: Found, q: AgentQuery, l: Lang, disclaimer: st
   const why = decision.explanation;
   const reach = reachOf(p, decision.status, r.reasons.includes("DATA_STALE"));
   const prompt = reach?.items.length && typeof p?.key === "string" ? connectPrompt(p.key) : null;
+  const nudge = !found.gone && !!found.id && nudgeable(p, found.acknowledged === true);
   const data = {
     ...decision,action,facts: r.facts, agent: p ? {
       id: p.id, name: safeName(p.name) || null, card: p.url, provider: p.provider ?? null, checked_at: p.checked_at ?? null,
@@ -105,8 +106,7 @@ export function agentResult(found: Found, q: AgentQuery, l: Lang, disclaimer: st
       // who sent it: websites whose /.well-known/synthfide.json lists this card (null: that record cannot be checked now)
       listed_by: listedBy((p as { listed_by?: unknown }).listed_by, now),
     } : null, reach, connect_prompt: prompt ? prompt[l] : null, connect_prompt_both: prompt,
-    nudge_available: !found.gone && !!found.id && nudgeable(p, found.acknowledged === true),
-    ...(!found.gone && found.id && nudgeable(p, found.acknowledged === true) ? { nudge_how: NUDGE_HOW[l], forward_rules: FORWARD_RULES[l] } : {}),
+    nudge_available: nudge, ...(nudge ? { nudge_how: NUDGE_HOW[l], forward_rules: FORWARD_RULES[l] } : {}),
     ...(!p && !found.gone ? { submit_how: SUBMIT_HOW[l] } : {}),
     profile: p?.page ?? null, looked_up: found.id, disclaimer,
   };

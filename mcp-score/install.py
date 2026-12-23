@@ -374,9 +374,10 @@ def card_html(inst, T, esc, is_self=False, title=None, own_url=None, name="", la
     if is_self:
         inst = SELF_INSTALL
     head = f'<div class="{cls}" id="{id_}" data-inst><h3>{title or T("Add it to your AI", "装进你的 AI")}</h3>'
-    pick = lambda L, keys, kind, own, ref=ABOVE: (f'<div class="picks">' + "".join(f'<button type="button" class="pick" data-tab="{k}" aria-expanded="false">{T(e, z)}</button>' for k, e, z in APPS)
-                                       + "</div>" + "".join(f'<div class="pane" data-pane="{k}"><p class="pt"><b>{T(e, z)}</b></p>{p}</div>'
-                                                             for (k, e, z), p in ((a, _panes(L, keys, kind, T, esc, lang, own, ref)[a[0]]) for a in APPS)))
+    def pick(L, keys, kind, own, ref=ABOVE):
+        panes = _panes(L, keys, kind, T, esc, lang, own, ref)
+        return ('<div class="picks">' + "".join(f'<button type="button" class="pick" data-tab="{k}" aria-expanded="false">{T(e, z)}</button>' for k, e, z in APPS)
+                + "</div>" + "".join(f'<div class="pane" data-pane="{k}"><p class="pt"><b>{T(e, z)}</b></p>{panes[k]}</div>' for k, e, z in APPS))
     box = lambda p, id_="ai", label=("Text for your AI", "发给 AI 的话"): _box(id_, p if lang is None else p[0 if lang == "en" else 1], T(*label), T, esc, lang)
     if not inst:
         label = {"source": ("Open its source page", "打开它的源码页"), "website": ("Open its website", "打开它的官网"),
