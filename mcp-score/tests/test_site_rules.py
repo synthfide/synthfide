@@ -565,6 +565,12 @@ class PlainWordsForPeople(unittest.TestCase):
         import build as BD
         page = BD.use_page("../../")
         self.assertEqual(page.count('data-copy-lang="team-prompt"'), 1)
+        # title, explanation, text and files sit in one card, closed at first, and nothing of it is outside
+        card = page[page.index('<details class="fold team"><summary><h2>'):page.index("Building your own tools?")]
+        self.assertEqual(card.count("<details"), card.count("</details>"))
+        for part in ('id="team"', 'data-copy-lang="team-prompt"', 'id="pkg-rules"', 'data-copy="pkg-agents-0"'):
+            self.assertIn(part, card)
+        self.assertRegex(read("mcp-score", "static", "mcp.css"), r"\.usepage \.team\{margin:48px 0 ")  # clear of the card above
         # each safety rule word for word, so dropping or turning one round fails here
         for lang, words in (("en", ("2. If a config file already exists, add only the synthfide entry and leave everything else as it is. "
                                     "If it already has a different synthfide entry, do not change it; tell me the difference.\n",
@@ -594,6 +600,20 @@ class PlainWordsForPeople(unittest.TestCase):
                       "Do not commit if any of these files holds keys, tokens or login headers, or already has changes you have not committed.", read("integrations", "README.md"))
         self.assertIn("配置文件已经存在时，只加入 `synthfide` 这一项，其他内容保持不变。如果里面已经有一个不一样的 `synthfide` 项，保留原样，自己对比一下。"
                       "如果这些文件里有密钥、令牌或登录用的请求头，或者有还没提交的改动，先不要提交。", read("integrations", "README.zh.md"))
+
+    def test_every_box_on_the_use_page_keeps_its_text_off_the_edge(self):
+        import build as BD
+        page, css = BD.use_page("../../"), read("mcp-score", "static", "mcp.css")
+        # text straight inside a box is a kind the page gives side padding to; a bare <pre> there touched the border
+        self.assertNotRegex(page, r'</button></div>\s*<pre class="rpre"')
+        for rule in (".usepage .prompt>p{padding:0 var(--pad)", ".usepage .prompt>details{padding:0 var(--pad)", ".usepage .prompt blockquote{padding:20px var(--pad)",
+                     ".usepage .team details.prompt>summary{padding:14px var(--pad)}", ".usepage .file{margin:0 var(--pad)"):
+            self.assertIn(rule, css)
+        # the words people read for finding a tool hold no parameters; those are copied along from the folded part
+        for lang in ("en", "zh-CN"):
+            seen = re.search(f'<blockquote id="find-task-{lang}" lang="{lang}">(.*?)</blockquote>', page)[1]
+            self.assertNotRegex(seen, r"find_tool|=")
+            self.assertIn("find_tool", re.search(f'<blockquote id="find-task-{lang}-steps" lang="{lang}">(.*?)</blockquote>', page)[1])
 
     def test_copied_setup_names_where_the_visit_came_from(self):
         import shutil, subprocess

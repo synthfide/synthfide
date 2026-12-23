@@ -4,7 +4,7 @@
 
 Commit one package to your project. Everyone who opens the project then gets the same Synthfide setup and the same instruction to check MCP servers before installing them. Some tools ask each person to approve a project's MCP setup once.
 
-The easiest way: open [synthfide.com/mcp/use](https://synthfide.com/mcp/use/), copy the text under "Set it up for your whole team" and send it to your coding agent. It adds the files below and shows you the change before anything is committed.
+The easiest way: open [synthfide.com/mcp/use](https://synthfide.com/mcp/use/), open "For teams that write code", copy the text there and send it to your coding agent. It adds the files below and shows you the change before anything is committed.
 
 When a config file already exists, add only the `synthfide` entry and keep everything else. If it already has a different `synthfide` entry, keep it and compare the two yourself. Do not commit if any of these files holds keys, tokens or login headers, or already has changes you have not committed.
 
