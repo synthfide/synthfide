@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { FindBuildChanged, type ScoreClient } from "./data.js";
-import { shard, words } from "./lookup.js";
+import { compareText, place } from "./find-index.js";
+import { words } from "./lookup.js";
 import { sampleTest, trialFor, type Trial } from "./trial.js";
 import catalog from "./trial-catalog.generated.js";
 
@@ -15,17 +16,7 @@ export const findInput = z.strictObject({
 });
 export type FindInput = z.infer<typeof findInput>;
 const token = z.string().regex(/^[a-z0-9]{2,}$/);
-const digest = z.string().regex(/^[a-f0-9]{64}$/);
-const manifest = z.strictObject({
-  build_id: digest, hashes: z.record(z.string(), digest),
-  max_servers_per_word: z.int().positive(), word_shards: z.int().positive(), server_shards: z.int().positive(),
-  skip: z.array(token).min(1), zh: z.record(z.string().min(1), z.array(token).min(1)),
-}).refine(r => {
-  const count = r.word_shards + r.server_shards;
-  return count <= 44 && Object.keys(r.zh).length > 0 && Object.keys(r.hashes).length === count &&
-    (["word", "server"] as const).every(kind => Array.from({ length: r[`${kind}_shards`] },
-      (_, i) => r.hashes[`${kind}-${i}`]).every(Boolean));
-});
+const manifest = z.object({ build: z.string(), skip: z.array(token).min(1), zh: z.record(z.string().min(1), z.array(token).min(1)) });
 type Rules = z.infer<typeof manifest>;
 const count = z.int().nonnegative();
 const marks = z.strictObject({ reads: count, writes: count, writes_not_delete: count, deletes: count, unmarked: count });
@@ -52,7 +43,10 @@ const evidence = z.strictObject({
   has_page: z.boolean(), score: z.number().min(0).max(100).nullable(),
   usage_30d: z.record(z.string(), z.unknown()).nullable(), unconfirmed: z.boolean(),
 });
-const posting = z.array(z.string().min(1)).min(1).refine(a => a.every((v, i) => !i || compareText(a[i - 1], v) < 0));
+/** One server under one word, as written by find-index.js. */
+type Row = [name: string, score: number | null, domain: string | null, full: number, bare: number, hit: number, own: number];
+type Found = { name: string; score: number | null; domain: string | null; full: number; bare: number; hit: number; own: number };
+const MAX_TERMS = 24;
 type Operation = z.infer<typeof operation>;
 type Server = z.infer<typeof evidence>;
 type Way = { kind: "remote" | "local"; domain?: string | null; declared_keys?: boolean | null; package?: Record<string, unknown>;
@@ -107,34 +101,6 @@ export function needWords(need: string, rules: Rules, ignoredSignInPhrases = new
     if (need.includes(phrase)) for (const token of tokens) terms.add(token);
   }
   return [...terms].sort();
-}
-
-async function files<T>(client: ScoreClient, kind: "word" | "server", keys: Set<string>, rules: Rules, schema: z.ZodType<T>) {
-  const count = rules[`${kind}_shards`];
-  const groups = new Map<number, string[]>();
-  for (const key of keys) {
-    const index = parseInt(shard(key), 16) % count;
-    if (!groups.has(index)) groups.set(index, []);
-    groups.get(index)!.push(key);
-  }
-  const result = new Map<string, T>();
-  await Promise.all([...groups].map(async ([index, names]) => {
-    const file = `${kind}-${index}` as const;
-    const rows = await client.findFile(file, rules.build_id, rules.hashes[file]);
-    for (const name of names) if (Object.hasOwn(rows, name)) result.set(name, schema.parse(rows[name]));
-  }));
-  return result;
-}
-
-function compareText(a: string, b: string) {
-  // Compare Unicode code points, including characters outside the BMP.
-  let i = 0;
-  while (i < a.length && i < b.length) {
-    const x = a.codePointAt(i)!, y = b.codePointAt(i)!;
-    if (x !== y) return x - y;
-    i += x > 0xffff ? 2 : 1;
-  }
-  return a.length - b.length;
 }
 
 function compare(a: Candidate, b: Candidate) {
@@ -207,34 +173,61 @@ export async function findTool(client: ScoreClient, input: FindInput, now = new 
   }
 }
 
+/** The kinds of ways (find-index.js) that meet the three requirements. */
+function allowedKinds({ connect, no_sign_in, read_only }: Pick<FindInput, "connect" | "no_sign_in" | "read_only">) {
+  let mask = 0;
+  for (let k = 0; k < 8; k++)
+    if ((connect === "any" || !!(k & 4) === (connect === "remote")) && (!no_sign_in || k & 2) && (!read_only || k & 1)) mask |= 1 << k;
+  return mask;
+}
+
+/** The few servers that can be in the answer: the best three, the first two address owners of each level for the backup,
+ * and every server ranked by public exercises, whose place depends on the day. */
+function shortlist(rows: Iterable<Found>, allowed: number) {
+  const levels: Found[][] = [[], [], []], picked = new Set<string>();
+  for (const r of rows) {
+    if (!(r.own & 1)) continue;
+    const level = r.hit & allowed ? 0 : r.full & allowed ? 1 : r.bare & allowed ? 2 : -1;
+    if (level < 0) continue;
+    if (r.own & 2) picked.add(r.name);
+    levels[level].push(r);
+  }
+  let left = 3;
+  for (const [level, list] of levels.entries()) {
+    list.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || compareText(a.name, b.name));
+    for (const r of list.slice(0, left)) { picked.add(r.name); left--; }
+    const owners = new Set<string>();
+    for (const r of list) {
+      if (!r.domain || owners.has(r.domain) || (level === 2 && !(r.bare & allowed & 0xf0))) continue;
+      owners.add(r.domain); picked.add(r.name);
+      if (owners.size === 2) break;
+    }
+  }
+  return [...picked];
+}
+
 async function lookupBuild(client: ScoreClient, input: FindInput, now: Date) {
   const zh = input.lang === "zh";
   const rules = manifest.parse(await client.findFile("rules"));
   const ignored = new Set<string>();
-  const terms = new Set(needWords(input.need, rules, ignored)), ignored_words: string[] = [];
-  const lists = await files<string[]>(client, "word", terms, rules, posting);
-  const postings = new Map<string, string[]>();
-  for (const term of terms) {
-    const list = lists.get(term) ?? [];
-    if (list.length > rules.max_servers_per_word) { ignored_words.push(term); terms.delete(term); }
-    else for (const name of list) {
-      if (!postings.has(name)) postings.set(name, []);
-      postings.get(name)!.push(term);
+  const all = needWords(input.need, rules, ignored), terms = new Set(all.slice(0, MAX_TERMS)), ignored_words = all.slice(MAX_TERMS);
+  const found = new Map<string, Found>();
+  await Promise.all([...terms].map(async term => {
+    const file = await client.findFile("w" + place(term), rules.build), list: Row[] | 0 = Object.hasOwn(file, term) ? file[term] : [];
+    if (list === 0) { ignored_words.push(term); terms.delete(term); return; }
+    if (!Array.isArray(list)) throw new Error("Invalid find_tool list");
+    for (const [name, score, domain, full, bare, hit, own] of list) {
+      const r = found.get(name);
+      if (r) { r.hit |= hit; r.own |= own; } else found.set(name, { name, score, domain, full, bare, hit, own });
     }
-  }
+  }));
+  ignored_words.sort();
   const matches = (tokens: string[]) => tokens.some(t => terms.has(t));
-  const servers = await files<Server>(client, "server", new Set(postings.keys()), rules, evidence);
-  const excluded = { connect: 0, no_sign_in: 0, read_only: 0 };
   const best: Candidate[] = [];
-  for (const [name, matched] of postings) {
-    const server = servers.get(name);
-    if (!server) throw new Error("Incomplete find_tool data");
-    for (const term of matched) {
-      if (!server.terms.includes(term) &&
-          !server.ways.some(w => w.kind === "remote" && w.operations?.some(op => op.terms.includes(term))))
-        throw new Error("Inconsistent find_tool posting");
-    }
-    if (!matches(server.terms)) continue;
+  const servers = await Promise.all(shortlist(found.values(), allowedKinds(input)).map(async name =>
+    [name, evidence.parse((await client.findFile("s" + place(name), rules.build))[name])] as const));
+  for (const [name, server] of servers) {
+    if (!matches(server.terms)) throw new Error("Inconsistent find_tool list");
     let winner: Candidate | undefined;
     for (const [index, item] of server.ways.entries()) {
       const way: Way = item;
@@ -254,9 +247,6 @@ async function lookupBuild(client: ScoreClient, input: FindInput, now: Date) {
         const connect = input.connect !== "any" && way.kind !== input.connect;
         const login = input.no_sign_in && !["listed_without_sign_in", "used_without_sign_in"].includes(sign_in);
         const write = input.read_only && operation?.marked !== "reads";
-        if (connect) excluded.connect++;
-        if (login) excluded.no_sign_in++;
-        if (write) excluded.read_only++;
         if (connect || login || write) continue;
         const candidate: Candidate = { name, server, way, index, operation, sample, sign_in, unconfirmed: data === "unconfirmed",
           match_level: operation && matches(operation.terms) ? "A" : "B",
@@ -269,6 +259,13 @@ async function lookupBuild(client: ScoreClient, input: FindInput, now: Date) {
   best.sort(compare);
   const different = chooseBackup(best);
   const selected = best.slice(0, input.limit).map((c, i) => describe(c, client, ["primary", "backup", "alternative"][i], zh, i === 1 && different));
+  const excluded = { connect: 0, no_sign_in: 0, read_only: 0 };
+  if (!best.length) for (const { own, full, bare } of found.values()) {
+    if (!(own & 1)) continue;
+    const any = { connect: "any", no_sign_in: false, read_only: false } as const, kinds = full | bare;
+    for (const key of ["connect", "no_sign_in", "read_only"] as const)
+      if (kinds & ~allowedKinds({ ...any, [key]: input[key] })) excluded[key]++;
+  }
   const results = selected.filter(c => c.evidence_level !== "E0");
   const unverified_candidates = selected.filter(c => c.evidence_level === "E0");
   const status = !terms.size ? "need_information" : results.length ? "found" : selected.length ? "insufficient_evidence" :

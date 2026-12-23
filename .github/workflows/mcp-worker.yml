@@ -61,6 +61,9 @@ jobs:
           python lookup.py data/registry.json data/index.json ../mcp-server/worker/assets/data data/signals.json
           test "$(ls ../mcp-server/worker/assets/data/find | wc -l)" -eq 1024
           test "$(ls ../mcp-server/worker/assets/data/words | wc -l)" -eq 1024
+          # find_tool: small files made from the lists the site publishes
+          node ../mcp-server/scripts/find-index.mjs https://synthfide.com/mcp/find-tool ../mcp-server/worker/assets/data/need
+          test "$(ls ../mcp-server/worker/assets/data/need | wc -l)" -eq 8193
           # instant claims: the Early Claim launch snapshot (from the mcp-data branch, never regenerated here) and the
           # Public Suffix List, both checked by claim_assets.py; a missing one stops the deploy
           git -C .. fetch -q origin mcp-data
