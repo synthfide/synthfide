@@ -45,8 +45,10 @@ on:
 permissions:
   contents: read
 
-concurrency:
+concurrency:  # one at a time; all others wait their turn
   group: site-static
+  cancel-in-progress: false
+  queue: max
 
 defaults:
   run:
