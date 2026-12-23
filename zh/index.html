@@ -594,7 +594,7 @@ function publicSite(s) {
   <a href="../agents/#who">用名片地址查谁派它来的 →</a>
 </section>
 </main>
-<footer class="homefoot"><div><b>查询</b><a href="../mcp/">MCP透明分</a><a href="../agents/">调查智能体</a><a href="../mcp/report/">生态报告</a><a href="../mcp/improved/">本周进步榜</a></div><div><b>使用帮助</b><a href="../mcp/use/">让AI去查</a><a href="../mcp/use/#install" id="add">安装 Synthfide</a><a href="../mcp/#how" id="score">评分规则 v1.1</a><a href="../mcp/#tiers" id="tiers">六个等级</a><a href="../agents/#how">智能体检查规则</a></div><div><b>项目方</b><a href="../mcp/early/">早期认领</a><a href="../mcp/#claim">认领工具</a><a href="../agents/verify/">证明智能体是你的</a><a href="../mcp/#developers" id="developers">开始使用</a><a href="../mcp/#prepare" id="agent">工具准备指令</a></div><div><b>关于</b><a href="https://github.com/synthfide/synthfide">GitHub</a><a href="https://x.com/synthfide">X (@synthfide)</a><a href="../mcp/archive/">每日签名记录</a><a href="../privacy/?lang=zh-CN">隐私</a><button type="button" class="fblink" data-fb-open>反馈</button></div><small>© 2026 Synthfide</small></footer>
+<footer class="homefoot"><div><b>查询</b><a href="../mcp/">MCP透明分</a><a href="../agents/">调查智能体</a><a href="../mcp/report/">生态报告</a><a href="../mcp/improved/">本周进步榜</a></div><div><b>使用帮助</b><a href="../mcp/use/">让AI去查</a><a href="../mcp/use/#install" id="add">安装 Synthfide</a><a href="../mcp/#how" id="score">评分规则 v1.1</a><a href="../mcp/#tiers" id="tiers">六个等级</a><a href="../agents/#how">智能体检查规则</a></div><div><b>项目方</b><a href="../mcp/early/">早期认领</a><a href="../mcp/#claim">认领工具</a><a href="../agents/verify/">防冒充（有官网的用）</a><a href="../mcp/#developers" id="developers">开始使用</a><a href="../mcp/#prepare" id="agent">工具准备指令</a></div><div><b>关于</b><a href="https://github.com/synthfide/synthfide">GitHub</a><a href="https://x.com/synthfide">X (@synthfide)</a><a href="../mcp/archive/">每日签名记录</a><a href="../privacy/?lang=zh-CN">隐私</a><button type="button" class="fblink" data-fb-open>反馈</button></div><small>© 2026 Synthfide</small></footer>
 </div>
 <script>
 document.querySelectorAll('.lang a[hreflang]').forEach(function(a){a.addEventListener('click',function(){try{localStorage.setItem('sf-lang',a.getAttribute('hreflang'))}catch(e){}})});
@@ -623,18 +623,19 @@ document.querySelectorAll('.copy').forEach(function(b){b.addEventListener('click
   }
   load()
 })();
-// footer "Feedback": a one-line box in place; Enter sends (never while an input method is composing), Esc closes
+// footer "Feedback": a one-line box in place; Enter sends (never while an input method is composing).
+// Cancel, Esc or the link again closes it; words already typed stay when the link is pressed
 (function(){var a=document.querySelector('[data-fb-open]');if(!a||!window.fetch)return;
-a.addEventListener('click',function(){if(a.nextElementSibling&&a.nextElementSibling.classList.contains('fbline'))return;
-  var s=document.createElement('span');s.className='fbline';s.innerHTML='<span class="fblead"></span><input type="text" maxlength="2000"><button type="button"></button>';a.after(s);s.querySelector('.fblead').textContent="我们真心想听听你的想法。一句话就够，我们每天都会看。";
-  var i=s.querySelector('input'),b=s.querySelector('button');i.placeholder="哪里不好用？还想要什么？";i.setAttribute('aria-label',"哪里不好用？还想要什么？");b.textContent="发送";
-  function go(){var m=i.value.trim();if(m.length<3||b.disabled)return;b.disabled=true;
+a.addEventListener('click',function(){var n=a.nextElementSibling;if(n&&n.classList.contains('fbline')){var w=n.querySelector('input');if(w.value.trim())w.focus();else n.querySelector('.fbno').click();return}
+  var s=document.createElement('span');s.className='fbline';s.innerHTML='<span class="fblead"></span><input type="text" maxlength="2000"><button type="button"></button><button type="button" class="fbno"></button>';a.after(s);s.querySelector('.fblead').textContent="我们真心想听听你的想法。一句话就够，我们每天都会看。";
+  var i=s.querySelector('input'),b=s.querySelector('button'),no=s.querySelector('.fbno');no.textContent="取消";no.addEventListener('click',function(){s.remove();a.focus()});i.placeholder="哪里不好用？还想要什么？";i.setAttribute('aria-label',"哪里不好用？还想要什么？");b.textContent="发送";
+  function go(){var m=i.value.trim();if(m.length<3||b.disabled)return;b.disabled=no.disabled=true;
     fetch('https://mcp.synthfide.com/feedback',{method:'POST',keepalive:true,headers:{'content-type':'application/json'},body:JSON.stringify({message:m,kind:'other',source:'web',lang:'zh',page:location.origin+location.pathname})})
     .then(function(r){return r.json().then(function(d){if(!r.ok)throw 0;return d})})
     .then(function(d){try{var k='sf-fb',l=JSON.parse(localStorage.getItem(k)||'[]');l.push({ref:d.ref,kind:'other',server:null,t:Date.now()});localStorage.setItem(k,JSON.stringify(l.slice(-20)))}catch(e){}
       var o=document.createElement('span');o.className='fbok';o.textContent='✓ '+d.receipt['zh'];s.replaceWith(o)},
-      function(){b.disabled=false;var e=s.querySelector('.fberr')||s.appendChild(document.createElement('span'));e.className='fberr';e.textContent="没有发出，请过一分钟再试。"})}
-  b.addEventListener('click',go);i.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();go()}if(e.key==='Escape')s.remove()});i.focus()})})();
+      function(){b.disabled=no.disabled=false;var e=s.querySelector('.fberr')||s.appendChild(document.createElement('span'));e.className='fberr';e.textContent="没有发出，请过一分钟再试。"})}
+  b.addEventListener('click',go);i.addEventListener('keydown',function(e){if(e.key==='Enter'&&!e.isComposing&&e.keyCode!==229){e.preventDefault();go()}if(e.key==='Escape'&&!e.isComposing)no.click()});i.focus()})})();
 </script>
 <script data-part="anchors">
 (function(){

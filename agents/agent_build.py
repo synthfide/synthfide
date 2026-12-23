@@ -13,7 +13,7 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.join(HERE, "..", "mcp-score"))
 import claims as C  # noqa: E402
 from site_search import search_box, top_agent
-from tools_nav import get_id_line  # noqa: E402
+from tools_nav import VERIFY, get_id_line, no_website  # noqa: E402
 import build as MB  # noqa: E402  the site's page frame
 import agent_card as A  # noqa: E402
 import agent_score as S  # noqa: E402
@@ -382,7 +382,7 @@ def index_page(profiles, root, n_hosts):
 {search_box(root, T, agent)}
 {f'<p class="qtry">{T("Top rated:", "分数最高：")} {chips}</p>' if chips else ''}
 <details class="fold" id="who"><summary>{T("Not on the list? Check who sent it by its card address", "名单里没有？用名片地址查谁派它来的")}</summary>{deleg_form()}<p class="muted">{T("Being listed only means the website publicly names the agent. It does not prove a request really came from it, or that a particular deal is approved.", "被列出只表示那个网站公开点名了这个智能体，不能证明某个请求确实来自它，也不能证明某笔交易已获批准。")}</p></details>
-<p class="muted">{T("Run an agent yourself? ", "你自己运营智能体？")}<a href="{root}agents/verify/">{T("Show that it is yours, and list the agents you send ›", "证明它是你的，并列出你派出的智能体 ›")}</a></p>{get_id_line(T)}</section>
+<p class="muted">{T("Have an official website? ", "有自己的官网？")}<a href="{root}agents/verify/">{T("Stop others posing as your company's agent, and list the agents you send ›", "防止别人冒充你公司的智能体，并列出你派出的智能体 ›")}</a></p>{get_id_line(T)}</section>
 <section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Send this to your agent", "发给你的智能体")}</h2><p class="lead">{T("Paste it into your agent's chat. It will check other agents before it connects or shares data.", "粘贴到智能体的对话框，它会在连接或提供数据前先查一查对方。")}</p></div>
 <div class="prompt"><div class="bar"><b>{T("Text to send", "要发的话")}</b><button class="copy" type="button" data-copy-lang="agent-prompt">{T("Copy", "复制")}</button></div><blockquote id="agent-prompt-en" lang="en">{escape(AGENT_PROMPT_EN)}</blockquote><blockquote id="agent-prompt-zh-CN" lang="zh-CN">{escape(AGENT_PROMPT_ZH)}</blockquote></div></section>
 <section><h2>{T("Agents", "智能体")}</h2>
@@ -446,29 +446,30 @@ def ext_page(root):
 
 def verify_page(root):
     body = f'''
-<section class="mhero"><div class="tag">{T("Verify your agent", "验证你的智能体")}</div>
-<h1>{T("Link <em>your agent</em> to your domain", "把<em>你的智能体卡片</em>与域名关联")}</h1>
-<p class="sub">{T("Add one file to your domain. The next daily scan links your agent card to your domain. Other agents then see the link in check_agent.", "在你的域名下加一个文件。下一次每日扫描会把你的智能体卡片与域名关联起来，其他智能体用 check_agent 查询时就能看到。")}</p></section>
+<section class="mhero">{no_website(root, T)}<div class="tag">{T(*VERIFY[1:])}</div>
+<h1 class="whole">{T("Stop others posing as <em>your company's agent</em>", "防止别人冒充<em>贵公司的智能体</em>")}</h1>
+<p class="sub lines">{T("<span>Put one small file on your website, so anyone can tell which is real.</span><span>Companies and individuals alike: all you need is your own website.</span>", "<span><i>在官网放一个小文件，</i><i>别人就能查到哪个才是真的。</i></span><span><i>公司或个人都行，</i><i>只要有自己的网站。</i></span>")}</p></section>
 <section><h2>{T("The file", "文件内容")}</h2>
 <pre class="codeblk" id="claimfile">// https://your-domain/.well-known/synthfide.json
 {{
   "agents": ["https://your-domain/.well-known/agent-card.json"]
 }}</pre><button class="copy" type="button" data-copy="claimfile">{T("Copy", "复制")}</button>
 <ul class="fine">
+<li>{T("It takes effect with the next daily check.", "放好后，下一次每日检查时生效。")}</li>
 <li>{T("Serve it from the card's own host or its registrable domain (for agent.example.com: agent.example.com or example.com).", "放在卡片所在的主机名或其注册域名下（例如 agent.example.com 的卡片可以放在 agent.example.com 或 example.com）。")}</li>
 <li>{T("The same file can also hold your MCP claim: {\"servers\": [...]}.", "同一个文件也可以放 MCP 认领：{\"servers\": [...]}。")}</li>
 <li>{T("Linking is free and earns the domain check (8 points). Paying for any Synthfide service never adds points.", "关联免费，可获得域名检查项的 8 分。购买任何 Synthfide 服务都不会加分。")}</li>
 </ul></section>
-<section id="submit"><h2>{T("Not found yet? Add your card", "还查不到？提交你的名片")}</h2>
-<p class="sub">{T("Give the address of your agent card. It joins the check queue; once checked, it gets a public profile.", "填入你的智能体名片地址，它会加入检查队列；检查后会生成公开档案。")}</p>
+<section id="submit"><h2>{T("Not found yet? Add your card", "还查不到？提交智能体名片")}</h2>
+<p class="sub">{T("Give the address of your agent card. It joins the check queue; once checked, it gets a public profile.", "填入智能体名片地址，它会加入检查队列；检查后会生成公开档案。")}</p>
 <form id="submitform" class="delegform" autocomplete="off"><label>{T("Card address", "名片地址")}<input name="agent_card_url" required maxlength="500" placeholder="https://your-domain/.well-known/agent-card.json"></label>
 <button class="btn p" type="submit">{T("Add to the check queue", "加入检查队列")}</button></form><div id="submitout" aria-live="polite"></div></section>
-<section id="cite"><h2>{T("Link your profile from your card", "在名片里链接你的档案")}</h2>
-<p class="sub">{T("Other agents that read your card then find your profile. Copy the block from your profile page (its link is filled in), and put it in your card's capabilities.extensions.", "读到你名片的智能体就能找到你的档案。在你的档案页复制这段（链接已填好），放进名片的 capabilities.extensions。")}</p>
+<section id="cite"><h2>{T("Link your profile from your card", "在名片里链接公开档案")}</h2>
+<p class="sub">{T("Other agents that read your card then find your profile. Copy the block from your profile page (its link is filled in), and put it in your card's capabilities.extensions.", "别的智能体读到名片，就能找到公开档案。在档案页复制这段（链接已填好），放进名片的 capabilities.extensions。")}</p>
 <pre class="codeblk">{escape(json.dumps(cite_block("your-domain"), ensure_ascii=False, indent=2))}</pre>
 <ul class="fine"><li>{T("A signed card has to be signed again after you add it. If you cannot sign it again, leave it out for now.", "已签名的名片加上后需要重新签名再发布；不能重新签名就先不要加。")}</li>
 <li>{T("It is only a link: it adds no points and changes no result.", "这只是一个链接：不加分，也不改变任何结论。")}</li></ul></section>
-<section id="list"><h2>{T("Have your own agents? List them on your website", "你有自己的智能体？在你的网站上列出它们")}</h2>
+<section id="list"><h2>{T("Have your own agents? List them on your website", "有自己的智能体？在自己的网站上列出它们")}</h2>
 <p class="muted">{T("Serve this JSON at", "把下面的 JSON 放在")} <code>https://your-domain/.well-known/synthfide.json</code></p>
 <pre class="codeblk" id="delegfile">{{
   "delegates": [
@@ -483,11 +484,11 @@ def verify_page(root):
 <li>{T("Serve it from the exact domain your partners know, over https, with status 200 and no redirect. Parent and child domains are not read.", "放在合作方已知的那个域名下，使用 https，直接返回 200，不要跳转。不会读取上级或下级域名。")}</li>
 <li>{T("agent: the Agent Card URL (https, no query or fragment). declared_actions: up to 20 words of a-z 0-9 _ . : - . expires_at: optional, an RFC 3339 time or a date (the listing ends with that UTC day). Up to 50 agents.", "agent：智能体名片地址（https，不带查询参数和片段）。declared_actions：最多 20 个词，只用 a-z 0-9 _ . : -。expires_at：可选，RFC 3339 时间或日期（日期表示到当天 UTC 结束时失效）。最多 50 个智能体。")}</li>
 <li>{T("To end a listing, remove the entry and keep the file: an empty list is recorded as removed.", "要结束某条声明，删除这一项并保留文件即可：列表中移除的条目会被记录为“已移除”。")}</li>
-<li>{T("The same file can hold your MCP and agent claims (servers, agents).", "同一个文件也可以放你的 MCP 和智能体认领（servers、agents）。")}</li>
+<li>{T("The same file can hold your MCP and agent claims (servers, agents).", "同一个文件也可以放 MCP 和智能体认领（servers、agents）。")}</li>
 </ul></section>
-<section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Let your coding agent do it", "让你的编程智能体来做")}</h2></div>
+<section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Let your coding agent do it", "交给编程智能体来做")}</h2></div>
 <div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" data-copy-lang="claim-prompt">{T("Copy", "复制")}</button></div><blockquote id="claim-prompt-en" lang="en">{escape(CLAIM_PROMPT_EN)}</blockquote><blockquote id="claim-prompt-zh-CN" lang="zh-CN">{escape(CLAIM_PROMPT_ZH)}</blockquote></div></section>'''
-    return page("Verify your agent · Synthfide", "Link your A2A agent card to your domain with one file.", body, root, SITE + "/agents/verify/")
+    return page("Stop others posing as your company's agent · 防止别人冒充贵公司的智能体 · Synthfide", "Put one small file on your official website, and anyone can look up which agent is really yours.", body, root, SITE + "/agents/verify/")
 
 
 def delegation_page(root):

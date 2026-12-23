@@ -36,6 +36,21 @@ class WorksWithoutJavaScript(unittest.TestCase):
             for part in (N.sign_in(tr, on), N.get_id("/", tr, on), N.get_id_line(tr, on)):
                 self.assertIn('href="https://id.synthfide.com/', part)
         self.assertIn("给你的智能体领一个编号", N.get_id("/", zh, on))
+        self.assertEqual("", N.no_website("/", zh, off))
+        for tr, words in ((zh, ("没有网站？", "去领一个编号")), (en, ("No website?", "Get an ID"))):
+            for part in (*words, 'href="https://id.synthfide.com/explorer"'):
+                self.assertIn(part, N.no_website("/", tr, on))
+
+    def test_the_website_way_says_whom_it_is_for_and_opens_with_the_way_to_an_id(self):
+        import tools_nav as N
+        path, en, zh = N.VERIFY
+        for p in (("index.html",), ("zh", "index.html"), ("404.html",), ("privacy", "index.html")):
+            page = read(*p)
+            self.assertIn(path, page)
+            self.assertIn(zh if p[0] == "zh" else en, page)
+            for old in ("Show an agent is yours", "证明智能体", "Verify an agent with"):
+                self.assertNotIn(old, page, p)
+        self.assertIn('<section class="mhero">{no_website(root, T)}<div class="tag">{T(*VERIFY[1:])}</div>', read("agents", "agent_build.py"))
         # The way in belongs right below the box for tool owners. / 入口在项目方黄框的正下方。
         self.assertRegex(read("site", "build.py"), r'<a id="early"[^\n]*</a>\{get_id\(r, tr\)\}\n</section>')
         # The links here show as soon as a day is filled in, and the ID site opens on that day: so it is never a later day.
@@ -243,7 +258,7 @@ class ValidExamples(unittest.TestCase):
 class FeedbackSendsOnce(unittest.TestCase):
     def test_home_box_ignores_a_second_send_while_one_is_on_its_way(self):
         for f in ("index.html", os.path.join("zh", "index.html")):
-            self.assertIn("if(m.length<3||b.disabled)return;b.disabled=true;", read(f))
+            self.assertIn("if(m.length<3||b.disabled)return;b.disabled=no.disabled=true;", read(f))
 
     def test_inner_pages_open_one_box_per_link(self):
         js = read("mcp-score", "static", "mcp.js")
@@ -302,7 +317,7 @@ class ThirdRound(unittest.TestCase):
     def test_feedback_box_opens_again_after_a_send(self):
         js = read("mcp-score", "static", "mcp.js")
         self.assertIn("var line=el.lastElementChild", js)
-        self.assertEqual(js.count('.querySelector(".fbline input"))return;'), 3)
+        self.assertEqual(js.count("if(isOpen("), 3)
 
     def test_noscript_note_shows_both_languages(self):
         b = read("mcp-score", "site_search.py")
@@ -547,6 +562,12 @@ class PlainWordsForPeople(unittest.TestCase):
         import build as BD
         page = BD.use_page("../../")
         self.assertEqual(page.count('data-copy-lang="team-prompt"'), 1)
+        # title, explanation, text and files sit in one card, closed at first, and nothing of it is outside
+        card = page[page.index('<details class="fold team"><summary><h2>'):page.index("Building your own tools?")]
+        self.assertEqual(card.count("<details"), card.count("</details>"))
+        for part in ('id="team"', 'data-copy-lang="team-prompt"', 'id="pkg-rules"', 'data-copy="pkg-agents-0"'):
+            self.assertIn(part, card)
+        self.assertRegex(read("mcp-score", "static", "mcp.css"), r"\.usepage \.team\{margin:48px 0 ")  # clear of the card above
         # each safety rule word for word, so dropping or turning one round fails here
         for lang, words in (("en", ("2. If a config file already exists, add only the synthfide entry and leave everything else as it is. "
                                     "If it already has a different synthfide entry, do not change it; tell me the difference.\n",
@@ -576,6 +597,20 @@ class PlainWordsForPeople(unittest.TestCase):
                       "Do not commit if any of these files holds keys, tokens or login headers, or already has changes you have not committed.", read("integrations", "README.md"))
         self.assertIn("配置文件已经存在时，只加入 `synthfide` 这一项，其他内容保持不变。如果里面已经有一个不一样的 `synthfide` 项，保留原样，自己对比一下。"
                       "如果这些文件里有密钥、令牌或登录用的请求头，或者有还没提交的改动，先不要提交。", read("integrations", "README.zh.md"))
+
+    def test_every_box_on_the_use_page_keeps_its_text_off_the_edge(self):
+        import build as BD
+        page, css = BD.use_page("../../"), read("mcp-score", "static", "mcp.css")
+        # text straight inside a box is a kind the page gives side padding to; a bare <pre> there touched the border
+        self.assertNotRegex(page, r'</button></div>\s*<pre class="rpre"')
+        for rule in (".usepage .prompt>p{padding:0 var(--pad)", ".usepage .prompt>details{padding:0 var(--pad)", ".usepage .prompt blockquote{padding:20px var(--pad)",
+                     ".usepage .team details.prompt>summary{padding:14px var(--pad)}", ".usepage .file{margin:0 var(--pad)"):
+            self.assertIn(rule, css)
+        # the words people read for finding a tool hold no parameters; those are copied along from the folded part
+        for lang in ("en", "zh-CN"):
+            seen = re.search(f'<blockquote id="find-task-{lang}" lang="{lang}">(.*?)</blockquote>', page)[1]
+            self.assertNotRegex(seen, r"find_tool|=")
+            self.assertIn("find_tool", re.search(f'<blockquote id="find-task-{lang}-steps" lang="{lang}">(.*?)</blockquote>', page)[1])
 
     def test_copied_setup_names_where_the_visit_came_from(self):
         import shutil, subprocess
