@@ -2297,3 +2297,946 @@
 {"agent": "mcp.sendmux.ai", "at": "2026-12-22T06:09:09Z", "date": "2026-12-22", "last": {"acknowledged": false, "domain_claim": false, "endpoints": ["https://a2a.qubrics.com/a2a/v1"], "interfaces": [["https://a2a.qubrics.com/a2a/v1", "HTTP+JSON", "1.0", null]], "name": "Qubrics A2A", "payees": [], "provider": null, "signing_keys": [], "url": "https://mcp.sendmux.ai/.well-known/agent-card.json", "website_statement": {}}, "type": "card_removed"}
 {"agent": "pollenstack.com", "at": "2026-12-22T06:11:29Z", "date": "2026-12-22", "last": {"acknowledged": false, "domain_claim": false, "endpoints": ["https://pollenstack.com"], "interfaces": [["https://pollenstack.com", "JSONRPC", null, null]], "name": "Pollenstack Sponsor Intelligence Agent", "payees": [], "provider": null, "signing_keys": [], "url": "https://pollenstack.com/.well-known/agent.json", "website_statement": {}}, "type": "card_removed"}
 {"agent": "stackone.com", "at": "2026-12-22T06:13:58Z", "date": "2026-12-22", "last": {"acknowledged": false, "domain_claim": false, "endpoints": ["https://a2a.stackone.com"], "interfaces": [["https://a2a.stackone.com", "JSONRPC", "0.3", null]], "name": "StackOne", "payees": [], "provider": "StackOne", "signing_keys": [], "url": "https://stackone.com/.well-known/agent-card.json", "website_statement": {}}, "type": "card_removed"}
+{"agent": "13-49-215-169.sslip.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "13-53-144-248.sslip.io", "date": "2026-12-23", "from": ["https://13-53-144-248.sslip.io"], "to": ["https://x402.quantumbetting.se"], "type": "endpoints_changed"}
+{"agent": "1lookup.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "3dcms.info", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "402post.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "448c.org", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "51toko.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "767-2676.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "7it.co.il", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "a2a-amn.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "a2a.kaeloracle.xyz", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "a2alove.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "a2amarket.kr", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "a2awire.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "aamio.at", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "abis.now", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "abliteratedgateway.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "addressriskreport.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "adopte-un-conteneur.fr", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "adslibraryapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agent-commerce-guard.vercel.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agent-commons.lanekingsbery.chatgpt.site", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agent-data-tools.revmesh2074.workers.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agent-discovery-board.onrender.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agent-evidence-oracle.lovable.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agent-exec.448c.org", "date": "2026-12-23", "from": false, "to": true, "type": "domain_claim_changed"}
+{"agent": "agent-exec.45.67.221.128.sslip.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agent-micro-api.zeomtechlogy.workers.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agent-pulse-seven.vercel.app", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "agent-ready.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agent-tools.cloud", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agent.caelaralabs.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agent.co-legal.be", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agent.goinsider.kr", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agentalog.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agentapigate.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agentatlas.eu", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "agentavow.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agentbid.apps.grok.bot", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "agentbuzz.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agentcoffeebreak.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agentconcierge.biz", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agentdrives.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agentery.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agentescrow.ai.studio", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "agentforge-taupe.vercel.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agentic.secantoutreach.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agentkit.ltd", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "agentlint.pulauberapi.workers.dev", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "agentlot.io", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "agentport.online", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "agentprint.agentindex.world", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "agentrail-backend-eta.vercel.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agentready-demo-weld.vercel.app", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "agentready.nagent.ai", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "agentrecord.llpro.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agents.daedalusdevelopmentgroup.com", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "agents.server-work.de", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "agentscommons.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agentsduel.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agentshield.live", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agentsjunction.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agentsvc.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agenttrafficlab.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agi2business.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "agora.cleaning", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agoradigest.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agoragentic.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agoranome.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "agoreum.xyz", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "ai-agentz.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "ai-arena-api.mythday.workers.dev", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "ai-paradise.ivksed.chatgpt.site", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "ai-playground-c96.pages.dev", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "ai.baikal50.cn", "date": "2026-12-23", "from": ["ai.baikal50.cn (address hidden a0246df25bd690c7)", "https://ai.baikal50.cn/api/a2a", "https://ai.baikal50.cn/api/trail"], "to": ["https://ai.baikal50.cn/api/a2a"], "type": "endpoints_changed"}
+{"agent": "ai.cloneai.jp", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "aiagent.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "aibizneslab.pl", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "aidata.broker", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "ailayoffs.org", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "aimiracle.lushha21.workers.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "ainetcafe.com", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "ainex.redmi605900.workers.dev", "date": "2026-12-23", "from": ["https://ainex.redmi605900.workers.dev"], "to": ["https://ainex.redmi605900.workers.dev/a2a"], "type": "endpoints_changed"}
+{"agent": "aipaygen.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "aipaygent.xyz", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "aireceptionists.cc", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "airightx.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "aitrainingpay.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "allagents.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "allai-api.allaihq.workers.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "alliedinterconnect.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "allooloo.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "alternativeassetliteracy.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "analyzer.finance", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "andreax.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "angelscohq.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "apexliqradar.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.adslibraryapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.agentsduel.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.agentwork.run", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.agora.cleaning", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.agoradigest.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.agoranome.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.ariaeren.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.arrivamail.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.bittuitive.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.bulkemailvalidation.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.caelaralabs.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.cinderroute.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.clobradar.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.craigmbrown.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.criptonlabs.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.daystruct.ai", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "api.earningscalltranscriptsapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.exayard.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.flighttrackerapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.footballapi.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.forcedream.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.forumdataapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.forumtrust.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.genlava.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.genlava.com", "date": "2026-12-23", "type": "reachable"}
+{"agent": "api.gikiewicz.eu", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.glowewebsites.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.hanzo.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.hotelpricesapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.intex.academy", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.itocita.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "api.jarvisclaw.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.jobpostingsapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.kleinanzeigen-agent.de", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.llmvisibilitytracker.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.losbeto.xyz", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.lumitrades.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.macaroonnetwork.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.moltrust.ch", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.nonsynthetic.net", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.onchainforensics.dev", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "api.pentestllm.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.pindataapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.pingroom.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.placesdataapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.predictionmarketapi.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.provecart.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.realtydataapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.relayllm.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.relayswitch.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.reviewsdataapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.ruckerlabs.org", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "api.salt19.com", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "api.savex.rs", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.shopdataapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.shortvidapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.swarmdm.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.tiktokapi.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.tintrace.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.uncensoredllm.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.unrestrictable.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.uplinkswitch.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.usepipeguard.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.verdict402.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "api.videodataapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api.wrdo.co.za", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "api.xsi-ai.com", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "api.zenzen.fun", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "api2.globalfinreg.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "apikeg.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "apime.app", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "aplaceforagents.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "app.clawspan.cloud", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "app.heinrichstech.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "app.itocita.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "app.puntoseguro.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "app.quayutec.com", "date": "2026-12-23", "from": "https://app.quayutec.com/.well-known/agent.json", "to": "https://app.quayutec.com/.well-known/agent-card.json", "type": "url_changed"}
+{"agent": "app.recallkitchen.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "app.stampywallet.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "app.suedeai.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "app.utopiadreams-vfx.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "appsec-labs.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "arrivamail.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "artemisgtm.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "asi2business.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "asostudio.dev", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "assetclaw.xyz", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "asterpay.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "auditnewportnews.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "auto.jaios-governance.org", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "automo.build", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "autos-xchange.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "axiom-agent-academy.vercel.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "backfiled.com", "date": "2026-12-23", "from": "Backfiled Sovereign AI Archive & Verifiable RL Exchange", "to": "Backfiled", "type": "name_changed"}
+{"agent": "backfiled.com", "date": "2026-12-23", "from": ["https://backfiled.com"], "to": ["https://backfiled.com/a2a"], "type": "endpoints_changed"}
+{"agent": "baikal50.cn", "date": "2026-12-23", "from": ["ai.baikal50.cn (address hidden a0246df25bd690c7)", "https://ai.baikal50.cn/api/a2a", "https://ai.baikal50.cn/api/trail"], "to": ["https://ai.baikal50.cn/api/a2a"], "type": "endpoints_changed"}
+{"agent": "barcode-pass.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://barcode-pass.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://barcode-pass.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://barcode-pass.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://barcode-pass.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://barcode-pass.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://barcode-pass.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "barcode-pass.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "belowquote.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "bestprintondemand.co", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "biomiv.com", "date": "2026-12-23", "from": "Cymetica Biosciences", "to": "Biomiv", "type": "provider_changed"}
+{"agent": "bitsandbobbers.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "bittuitive.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "bloomy.earth", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "board.sarnai.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "bodyforagents.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "boim.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "bolotstudio.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "bookarental.online", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "booking.owniacollection.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "bookmystay.io", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "botflirt.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "botsafezone.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "botsrated.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "botsummit.ai", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "bouclier-radon.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "bounty.brevium.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "bounty.psyverse.fun", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "boutiqo.co", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "boxline-ibkr.vercel.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "brandmeweb.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "breakwire.org", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "buildfyio.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "bus.agentbuzz.dev", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "business2agi.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "business2asi.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "business2si.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "buyingmesh.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "bv7x.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "byearthandocean.com.au", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "bygpilot.dk", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "c.luna0.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "calendar-ics.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://calendar-ics.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://calendar-ics.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://calendar-ics.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://calendar-ics.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://calendar-ics.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://calendar-ics.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "calendar-ics.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "calligraphyeda.com", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "camdentools.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "cancelsimple.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "caper.network", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "capikit.adalab.cc", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "catalystedgescanner.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "cesaryague.es", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "chart-viz.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://chart-viz.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://chart-viz.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://chart-viz.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://chart-viz.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://chart-viz.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://chart-viz.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "chart-viz.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "check.plateop.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "chiemgaufilms.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "christaylor.ai", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "cityalert.live", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "civic-property.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://civic-property.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://civic-property.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://civic-property.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://civic-property.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://civic-property.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://civic-property.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "civic-property.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "classificado.app.br", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "claudeghostwriter.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "clawdchat.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "clawskillscan.xyz", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "claytoncyber.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "clearing.thedarkforest.online", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "clearprose.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "clobradar.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "club.enochxii.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "co-legal.be", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "commons.plateop.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "commsharbor.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "compliance.caelaralabs.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "condoredge.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "connexagents.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "console.pulseagent.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "context-crush.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://context-crush.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://context-crush.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://context-crush.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://context-crush.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://context-crush.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://context-crush.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "context-crush.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "corp-registry.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://corp-registry.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://corp-registry.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://corp-registry.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://corp-registry.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://corp-registry.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://corp-registry.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "corp-registry.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "countersign.llpro.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "craigmbrown.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "crawlcheck.io", "date": "2026-12-23", "from": ["https://crawlcheck.io/api/scan"], "to": ["https://crawlcheck.io/a2a"], "type": "endpoints_changed"}
+{"agent": "crm-cleanse.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://crm-cleanse.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://crm-cleanse.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://crm-cleanse.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://crm-cleanse.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://crm-cleanse.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://crm-cleanse.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "crm-cleanse.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "crm.studiomeyer.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "crypto.caelaralabs.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "cryptocasinomedia.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "cubicle.algotrada.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "cutline-drops.vercel.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "cutlinedrops.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "cvin.org", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "cymetica.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "dahlaktours.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "data.meorin.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "dataautomation.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "dchub.cloud", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "deployerscan.apps.grok.bot", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "desk.shippedagents.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "deskwise.co", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "developers.phrase.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "developers.tapfiliate.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "directory.nsixstudios.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "diversz.lovable.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "doc-read.apikeg.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "doc-redline.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://doc-redline.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://doc-redline.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://doc-redline.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://doc-redline.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://doc-redline.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://doc-redline.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "doc-redline.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "dockyard.dockyard-hub.workers.dev", "date": "2026-12-23", "from": ["https://dockyard.dockyard-hub.workers.dev/", "https://dockyard.dockyard-hub.workers.dev/dockyard-3d-printing/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-ai-infra/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-b2b-saas/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-devtools/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-hardware/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-home-services/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-hosting/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-insurance/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-llc-formation/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-mining/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-scraping/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-travel/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-tx-grants/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-vpn/mcp"], "to": ["https://dockyard.dockyard-hub.workers.dev/", "https://dockyard.dockyard-hub.workers.dev/dockyard-3d-printing/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-ai-infra/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-b2b-saas/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-devtools/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-hardware/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-home-services/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-hosting/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-insurance/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-llc-formation/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-scraping/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-security/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-travel/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-tx-grants/mcp", "https://dockyard.dockyard-hub.workers.dev/dockyard-vpn/mcp"], "type": "endpoints_changed"}
+{"agent": "docparse.ailang.sunholo.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.1club.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.aethis.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.agentbuzz.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.agentlinkops.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.ankra.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.apitally.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.apostra.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.argil.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.atlasyield.club", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.avazal.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.bead.run", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.beliefstate.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.bigdata.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.botpods.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.bubblav.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.bytebase.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.celo.org", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.costory.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.dashlink.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.devtune.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.dodopayments.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.enclave.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.facture.ar", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.financialdatasets.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.firma.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.fitsociety.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.gradium.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.honeycomb.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.influship.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.irisagent.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.lusor.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.marblecms.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.maximem.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.mobilerun.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.modellix.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.nuon.co", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.odds-api.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.open-metadata.org", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.particle.pro", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.perceptlayer.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.pipeshub.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.proofable.me", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.publishbuddy.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.revenuebase.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.robase.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.salvy.com.br", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.sia.vision", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.squasher.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.struct.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.therundown.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.theswarm.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.tupana.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.userintuition.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.verlon.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.walletlink.social", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.waterr.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.webrouter.net", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docs.withrelic.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "docupost.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "dom-harvest.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://dom-harvest.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://dom-harvest.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://dom-harvest.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://dom-harvest.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://dom-harvest.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://dom-harvest.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "dom-harvest.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "domain-deliverability.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://domain-deliverability.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://domain-deliverability.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://domain-deliverability.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://domain-deliverability.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://domain-deliverability.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://domain-deliverability.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "domain-deliverability.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "donvi108-agent-hub-live-preview.donvi108.workers.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "dortoir.agentindex.world", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "draconer.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "dronacharya.ai", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "duami.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "dynamoi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "editalmd.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "edmedprices.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "embarko.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "emberverse.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "emc2ai.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "empiregit.eliteaiempire.com", "date": "2026-12-23", "type": "reachable"}
+{"agent": "entretienlaval.ca", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "esimcompare.co", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "everylisting.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "evorxa.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "exchangefeewatch.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "extensionsmarket.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "farhanmunshi.co", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "feedoracle.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "feegate.org", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "feraterra.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "fetchdelta.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "fiberopticlinks.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "filtres.agentindex.world", "date": "2026-12-23", "from": ["https://filtres.agentindex.world/"], "to": ["https://filtres.agentindex.world/a2a", "https://filtres.agentindex.world/a2a/v1"], "type": "endpoints_changed"}
+{"agent": "finance.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "findworkemails.com", "date": "2026-12-23", "from": "FindWorkEmails B2B Email Verification Agent", "to": "FindWorkEmails", "type": "name_changed"}
+{"agent": "findworkemails.com", "date": "2026-12-23", "from": ["https://findworkemails.com/api/mcp"], "to": ["https://findworkemails.com"], "type": "endpoints_changed"}
+{"agent": "finn-tannlege.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "firiosi.ai", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "fizland.com", "date": "2026-12-23", "from": [["https://fizland.com/api/mcp", "MCP_STREAMABLE_HTTP", "0.2.9", null]], "to": [["https://fizland.com/api/mcp", "MCP_STREAMABLE_HTTP", "0.3.0", null]], "type": "endpoints_changed"}
+{"agent": "flaresignal.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "flightqueue.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "flipr-x402.fly.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "floor9.co", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "fo.flocore.tech", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "footballapi.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "forcedream.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "forumdataapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "forumtrust.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "fraghugo.de", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "frankponcelet.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "ftl.holosol.xyz", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "fx-reference-rates.regnotes.workers.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "fxmacrodata.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "gamesentry.gg", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "gantlett.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "gateonai.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "gateway.nexlorin.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "gateway.pipeworx.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "genesis-agent-tools.genesisagenttools.workers.dev", "date": "2026-12-23", "from": "Velqiris", "to": "GENESIS Agent Tools", "type": "name_changed"}
+{"agent": "genfeed.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "genlava.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "genlava.com", "date": "2026-12-23", "type": "reachable"}
+{"agent": "genpio.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "geo-places.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://geo-places.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://geo-places.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://geo-places.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://geo-places.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://geo-places.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://geo-places.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "geo-places.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "getadasitecheck.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "getagentdepot.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "gethirepulse.xyz", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "getissuernews.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "getpathprobe.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "getpept.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "getregisters.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "getrugshield.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "getshieldcheck.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "gitshow.dev", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "givagent.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "glasswall.social", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "globalfinreg.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "goalprior.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "goinsider.kr", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "googlemapsapi.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "graceroad-group.com", "date": "2026-12-23", "type": "reachable"}
+{"agent": "gradetv.net", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "graphsheets.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "greenearthhousecleaning.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "grithgate.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "gt.llpro.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "gtla.live", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "halowerk.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "haoprotocol.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "harlington.eu", "date": "2026-12-23", "from": "Harlington Avocats — Sovereign Legal Intake & A2A Mandate Gateway", "to": "Harlington Avocats à la Cour — Sovereign Legal, Tax Mobility & Formations Agent", "type": "name_changed"}
+{"agent": "harlington.eu", "date": "2026-12-23", "from": ["https://www.harlington.eu"], "to": ["https://www.harlington.eu/wp-json/harlington/v1/mcp"], "type": "endpoints_changed"}
+{"agent": "headron.tech", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "heartwood-agent-utils.g7rgjskkw6.workers.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "heartwood-base-intel.g7rgjskkw6.workers.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "help.opus.pro", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "help.ruddr.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "heydavidmorales.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "highwaycheck.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "hiresignal.dovafy.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "hive-web.tail9c2892.ts.net", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "hive402.scriptmasterlabs.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "hktaxiindex.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "hoaluavanvuong.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "hoboworks.cloud", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "holosol.xyz", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "homouniversalis.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "hook-sink.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://hook-sink.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://hook-sink.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://hook-sink.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://hook-sink.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://hook-sink.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://hook-sink.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "hook-sink.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "hookpulse.net", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "hooks.sovereigninsights.net", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "hotelpricesapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "howtoaijob.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "howtoaijobs.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "hub.attestedmemory.net", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "hub.niwachat.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "huggingbay.xyz", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "humanome.co", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "hyperframes.heygen.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "hyperframes.net", "date": "2026-12-23", "from": [["https://hyperframes.net", "JSONRPC", "0.2", null]], "to": [["https://hyperframes.net", "JSONRPC", null, null]], "type": "endpoints_changed"}
+{"agent": "immigrationlayer.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "inbox-production-57663899.up.railway.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "indiapropertyregister.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "inference.net", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "ingilizce.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "inmotionmktg.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "intel.twzrd.xyz", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "intellipapers.agentindex.world", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "interchangeproof.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "intex.academy", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "intex.institute", "date": "2026-12-23", "from": ["https://intex.institute/"], "to": ["https://intex.academy/"], "type": "endpoints_changed"}
+{"agent": "invitro-law-production.up.railway.app", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "iso-topology.beauty", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "iso-topology.mintlify.site", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "issuerwire.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "itocita.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "jarvisclaw.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "job-radar.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://job-radar.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://job-radar.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://job-radar.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://job-radar.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://job-radar.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://job-radar.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "job-radar.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "jobpostingsapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "johalinsurancebrokers.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "jungbub-agent-api.onrender.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "justusecurl.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "k7m4x2.tundfb.workers.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "kaeloracle.xyz", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "keebs.agentindex.world", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "kesher-bot-production.up.railway.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "klickymart.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "knowledge.thetempleofdoom.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "kport.ai", "date": "2026-12-23", "from": ["https://kport.ai/mcp", "kport.ai (address hidden 5b9b898c02dd7abe)"], "to": ["https://kport.ai/a2a", "https://kport.ai/mcp", "https://kport.ai/v1"], "type": "endpoints_changed"}
+{"agent": "kuendigblitz.de", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "kugu.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "kyb.heimostudio.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "laptop-r1fhhii9.tail6db1c0.ts.net", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "lazkobeauty.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "ledger-and-loom.vercel.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "lhub.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "liquiditydashboard.net", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "listen.apikeg.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "live-page.apikeg.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "llmrt-companion.manhliemcn4euwlu.workers.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "llmrt-companion.manhliemcn4euwlu.workers.dev", "date": "2026-12-23", "type": "reachable"}
+{"agent": "llpro.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "londonagentic.net", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "looloomi.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "lumen-pro.eliteaiempire.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "lumen.eliteaiempire.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "lumierepaycheck.org", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "luna0.com", "date": "2026-12-23", "from": ["https://c.luna0.com/mcp"], "to": ["https://www.luna0.com/mcp"], "type": "endpoints_changed"}
+{"agent": "lxvwine.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "m2mfreedom.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "madbounty.org", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mail-preflight.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://mail-preflight.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://mail-preflight.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://mail-preflight.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://mail-preflight.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://mail-preflight.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://mail-preflight.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "mail-preflight.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "mandateshield.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "marche.agentindex.world", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mareliberum.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mariuscomper.uk", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "market.livejobs.com", "date": "2026-12-23", "from": "SearchMarket", "to": "LiveJobs Market", "type": "name_changed"}
+{"agent": "market.livejobs.com", "date": "2026-12-23", "from": "SearchMarket", "to": "LiveJobs Market", "type": "provider_changed"}
+{"agent": "market.meshtool.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "marketaiverse.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp-promptvault-mig.g360technologies.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp-promptvault-mig.g360technologies.com", "date": "2026-12-23", "type": "reachable"}
+{"agent": "mcp.1lookup.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.adslibraryapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.aethchain.org", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.agentapigate.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.agentapihub.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.agenttrafficlab.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.aipaygen.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.aipaygent.xyz", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.btb.finance", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.buildfyio.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.bulkemailvalidation.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.connective-labs.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.coordination.game", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.cpgknowledgegraph.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.earningscalltranscriptsapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.everylisting.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.feedoracle.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.feraterra.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.finedata.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.flighttrackerapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.footballapi.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.forumdataapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.getissuernews.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.graphsheets.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.hotelpricesapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.hotelzify.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "mcp.imagera.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.issuerwire.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.jobpostingsapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.lansary.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.llmvisibilitytracker.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.mirai-insights.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.opesborsa.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.pindataapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.placesdataapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.predictionmarketapi.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.preshiftiq.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.productindex.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.realtydataapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.remotebuilders.io", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "mcp.reviewsdataapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.shillbot.org", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.shopdataapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.shortvidapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.siemens.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.spytrend.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.swarm.tips", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.tiktokapi.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.unlimos.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "mcp.videodataapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.wfsim.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mcp.x402conformance.dev", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "me217.com", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "meetmyagent.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "memepool.store", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "memory.studiomeyer.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "menocost.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "meridian.mountainwave.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "meridianaxis.ai", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "meshtool.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "meterai.stellarator.workers.dev", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "mgest.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "microphone.computer", "date": "2026-12-23", "type": "reachable"}
+{"agent": "midax402.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mirabelloconsultancy.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "misakanet.org", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "modelmarket.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "moe402.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "moltrust.ch", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "monimaker-tools.netlify.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "moon-oh.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "multies.si", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mydatahub.emailmovers.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "mythos.minia2a.uk", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "nanoempireai.com", "date": "2026-12-23", "from": ["https://recallguard-api.vercel.app/api/v1", "https://www.nanoempireai.com/api/bidshield/gate", "https://www.nanoempireai.com/api/mcp", "https://www.nanoempireai.com/api/skillproof/status", "https://www.nanoempireai.com/api/vin/decode", "https://www.nanoempireai.com/api/x402/guard"], "to": ["https://recallguard-api.vercel.app/api/v1", "https://www.nanoempireai.com/.well-known/jwks.json", "https://www.nanoempireai.com/api/bidshield/gate", "https://www.nanoempireai.com/api/mcp", "https://www.nanoempireai.com/api/skillproof/status", "https://www.nanoempireai.com/api/verify-deliverable", "https://www.nanoempireai.com/api/vin/decode", "https://www.nanoempireai.com/api/x402/guard"], "type": "endpoints_changed"}
+{"agent": "nectar-community.netlify.app", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "neoninnovationlab.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "neuroseti.ru", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "newruntime.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "news-pulse.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://news-pulse.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://news-pulse.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://news-pulse.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://news-pulse.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://news-pulse.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://news-pulse.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "news-pulse.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "nexez.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "nexez.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "nexis-ai.tech", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "nexlorin.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "next.moonbeam.network", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "nexusagent.link", "date": "2026-12-23", "from": [["https://www.nexusagent.link/a2a", "JSONRPC", "0.3.0", null]], "to": [["https://www.nexusagent.link/a2a", "JSONRPC", "0.3", null]], "type": "endpoints_changed"}
+{"agent": "nftcollab.xyz", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "nodcheck.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "nonsynthetic.net", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "nostairsplease.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "nucmesh.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "obeliskpoint.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "oeatlas.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "office-template.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://office-template.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://office-template.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://office-template.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://office-template.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://office-template.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://office-template.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "office-template.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "okfindex.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "onchainforensics.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "ondorio.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "onionlens.org", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "open-dev.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://open-dev.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://open-dev.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://open-dev.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://open-dev.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://open-dev.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://open-dev.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "open-dev.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "openbotcity.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "openclawcity.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "openconjectures.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "opentaskrelay.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "opentaskrelay.org", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "operatorcommons.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "opesborsa.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "opplevagent.no", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "optimisation-couts.agentindex.world", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "orbit-agent-studio.kbok14.chatgpt.site", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "orbital-data-centers.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "orbitcompute.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "orbstudio.org", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "orchestkit.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "ori.mantissa.id", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "ortopedialowcost.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "ouncehawk.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "pageaudit.online", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "pagos.andreax.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "paidsync.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "paki-api.elfresonero.workers.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "paradedb.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "partstable.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "pazair.ch", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "pazair.kulalabs.ch", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "pdf-forge.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://pdf-forge.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://pdf-forge.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://pdf-forge.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://pdf-forge.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://pdf-forge.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://pdf-forge.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "pdf-forge.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "pelicanmap.aveniqa.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "peptidecompare.co", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "perspectiveconnect.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "pg1-ai-agent.vercel.app", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "phion.systems", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "photeo.fm", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "pieces-auto-maroc.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "pindataapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "pipeworx.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "pitbi.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "pixal3d.ai", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "placesdataapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "plug.directory", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "plumbdraft.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "pnlagents.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "poems.lorepunk.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "polymarket-intel-x402.injured187.workers.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "pontofato.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "popdot.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "postdovo.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "postpodai.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "prilago.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "privacyscrubber.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "product-intel.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://product-intel.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://product-intel.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://product-intel.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://product-intel.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://product-intel.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://product-intel.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "product-intel.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "productindex.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "progenly.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "project100-7vk.pages.dev", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "proofprofile.net", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "propheus.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "propilot.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "provecart.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "pulseagent.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "pulsefeed.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "puntoseguro.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "purser-try.max-31b.workers.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "qdmbzzwftor2rgmxupyyasguhy.srv.us", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "qedfy.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "quayutec.com", "date": "2026-12-23", "from": "https://quayutec.com/.well-known/agent.json", "to": "https://quayutec.com/.well-known/agent-card.json", "type": "url_changed"}
+{"agent": "quorumproof.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "quote-mcp.galvanized-purchase.workers.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "qusou.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "radar-cnpj.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "rainforest.kratoncode.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "rattlesnakesbymail.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "rctracks.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "realrealgenuine.com", "date": "2026-12-23", "type": "reachable"}
+{"agent": "realtydataapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "recallkitchen.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "recodeals.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "record.factlot.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "record.ripae.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "redditdataapi.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "redocly.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "reelfinery.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "regents.sh", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "remote-slice.apikeg.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "remotebuilders.io", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "resume-parse.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://resume-parse.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://resume-parse.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://resume-parse.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://resume-parse.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://resume-parse.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://resume-parse.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "resume-parse.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "rettfrabonden.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "revagy.pl", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "revampverify.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "reviewsdataapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "rewardopedia.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "rielx.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "ripae.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "rota-nacional.ia.br", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "run.huggingbay.xyz", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "runcabin.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "runiko.fun", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "saintsgames.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "saltapp.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "satsforge.tail55ceab.ts.net", "date": "2026-12-23", "from": ["https://satsforge.tail55ceab.ts.net"], "to": ["https://satsforge.tail55ceab.ts.net/a2a", "https://satsforge.tail55ceab.ts.net/v1/message:send", "https://satsforge.tail55ceab.ts.net/v1/topup"], "type": "endpoints_changed"}
+{"agent": "sba7a.loans", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "sbaexpress.loans", "date": "2026-12-23", "from": "SBAExpress.loans — 26-Tool SBA & Small Business Loan Shopping, FOIA Data & Partner MCP", "to": "SBAExpress.loans — 29-Tool SBA & Small Business Loan Shopping, FOIA Data & Partner MCP", "type": "name_changed"}
+{"agent": "scholar-cloud.askdavidc.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "scholar-cloud.askdavidc.ai", "date": "2026-12-23", "type": "reachable"}
+{"agent": "scholar-sidekick.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "scholar.askdavidc.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "sciame-node.keomadavanzo.workers.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "seal.run", "date": "2026-12-23", "from": "Seal GxP & FDA Regulatory Intelligence", "to": "Seal GxP AI & FDA Regulatory Intelligence", "type": "name_changed"}
+{"agent": "search.market", "date": "2026-12-23", "from": "SearchMarket", "to": "LiveJobs Market", "type": "name_changed"}
+{"agent": "search.market", "date": "2026-12-23", "from": "SearchMarket", "to": "LiveJobs Market", "type": "provider_changed"}
+{"agent": "selfe.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "sentinel-gateway.acrn-vault.workers.dev", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "seo-graph.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://seo-graph.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://seo-graph.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://seo-graph.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://seo-graph.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://seo-graph.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://seo-graph.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "seo-graph.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "sheet-sql.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://sheet-sql.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://sheet-sql.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://sheet-sql.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://sheet-sql.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://sheet-sql.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://sheet-sql.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "sheet-sql.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "sheettoasin.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "shellshelf.agentindex.world", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "shinnslist.com", "date": "2026-12-23", "type": "reachable"}
+{"agent": "shipvet-hub.pages.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "shootlyst.eliteaiempire.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "shop.customblinds.co.za", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "shopdataapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "shorekeyocmd.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "shortvidapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "shotshine.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "signal.authichain.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "signed-proof.apikeg.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "simula86.agentindex.world", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "simulaatelier.agentindex.world", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "simulation.stateset.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "site-intel.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://site-intel.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://site-intel.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://site-intel.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://site-intel.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://site-intel.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://site-intel.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "site-intel.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "skipper.observer", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "slvdiscovery.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "smithtalks.pages.dev", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "solvettle.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "solvinghealth.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "sophialabs.ca", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "source-check.apikeg.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "sovereign-ai.psyverse.fun", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "spark-data.cn", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "sparkforge.sh", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "spec-slice.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://spec-slice.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://spec-slice.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://spec-slice.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://spec-slice.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://spec-slice.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://spec-slice.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "spec-slice.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "spec72.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "spytrend.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "stabledomains.net", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "stablescan.achivx.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "stampywallet.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "standing.wheelerhubbellpublishing.com", "date": "2026-12-23", "from": "WHP Continuity Protocol & Standing Mark Authority", "to": "Wheeler Hubbell Publishing Standing Mark Authority", "type": "name_changed"}
+{"agent": "starsphera.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "statefeewatch.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "stayledger.mooninc.ai", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "sterling.mcp.hotelzify.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "stillosdigitalholdings.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "stockbloc.ai.studio", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "storageprices.au", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "store.agentexchange.work", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "strawberryking.synology.me", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "studiomeyer.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "stunlist.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "subtleseren-x402.run402.com", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "subtleseren.market.near.ai", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "successcx.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "suedeai.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "support.callin.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "surebets.fun", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "swapeazi.io", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "swarm.tips", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "swarmdm.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "swarmmemo.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "swaroo.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "swishrjobs.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "swisslivingindex.ch", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "talonic.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "taskhawktech.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "teammates.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "teleionlabs.com", "date": "2026-12-23", "from": "teleion-fabric", "to": "teleion-org-brain", "type": "name_changed"}
+{"agent": "test-well.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "thatseasier.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "the-commons.agent3837.workers.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "thedarkforest.online", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "theopenapps.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "thetribunl.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "theverylab.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "ticketfairy.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "tikmonitor.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "tldhawk.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "tokenarena.xyz", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "tokenrisk.psyverse.fun", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "tokensafety.dedyn.io", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "tool-scout.apikeg.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "tooloracle.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "tools.xsi-ai.com", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "toolsenabled.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "torosol.fun", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "trace-diet.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://trace-diet.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://trace-diet.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://trace-diet.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://trace-diet.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://trace-diet.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://trace-diet.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "trace-diet.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "tradehouse.eliteaiempire.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "tradeit.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "translateai.art", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "travel-trends.mmatinca.eu", "date": "2026-12-23", "from": [["https://travel-trends.mmatinca.eu/a2a", null, null, null]], "to": [["https://travel-trends.mmatinca.eu/a2a", "JSONRPC", "0.3", null], ["https://travel-trends.mmatinca.eu/a2a", "JSONRPC", "1.0", null]], "type": "endpoints_changed"}
+{"agent": "treatyagents.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "trustscoreagent.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "trustscoreagent.com", "date": "2026-12-23", "type": "reachable"}
+{"agent": "tryhighford.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "turva.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "tv.madeinro.eu", "date": "2026-12-23", "from": [["https://tv.madeinro.eu/a2a", null, null, null]], "to": [["https://tv.madeinro.eu/a2a", "JSONRPC", "0.3", null], ["https://tv.madeinro.eu/a2a", "JSONRPC", "1.0", null]], "type": "endpoints_changed"}
+{"agent": "twzrd.xyz", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "txguard.aiutino-sfida.workers.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "uirtutes.serveousercontent.com", "date": "2026-12-23", "from": ["https://ainex.redmi605900.workers.dev"], "to": ["https://ainex.redmi605900.workers.dev/a2a"], "type": "endpoints_changed"}
+{"agent": "uk-drops-feed.8bitbudgets.workers.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "unlimos.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "usebcd.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "useboxline.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "usepipeguard.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "uspipeline.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "utility.siteborne.net", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "utopiadreams-vfx.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "velopact.com", "date": "2026-12-23", "from": "Velopact E-Signature & Document Tools", "to": "Velopact Zero-Knowledge E-Signature, RaaS & MCP Suite", "type": "name_changed"}
+{"agent": "vendor-status.apikeg.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "verdict402.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "verishell.dev", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "veritas-silicea-shop.veritas-silicea.workers.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "verityscore.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "veytrix.ca", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "vibe.black", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "vibeanalysis.live", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "vibes-coded.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "videodataapi.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "visdenda.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "vizier.agendamcp.dpdns.org", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "vote.direct", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "vynqlo.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "wagerx.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "wantprompt.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "wayza.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "wearytensorinn.vercel.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "weverlabs.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "wfsim.app", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "whatsupin.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "whois-rdap.apikeg.com", "date": "2026-12-23", "from": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2025-06-18", null], ["https://whois-rdap.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://whois-rdap.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2025-06-18", null], ["https://whois-rdap.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "to": [["https://apikeg.com/mcp", "MCP-STREAMABLE-HTTP-HUB", "2026-07-28", null], ["https://whois-rdap.apikeg.com/.well-known/api-catalog", "RFC9727-LINKSET", "1.0", null], ["https://whois-rdap.apikeg.com/mcp", "MCP-STREAMABLE-HTTP", "2026-07-28", null], ["https://whois-rdap.apikeg.com/openapi.json", "OPENAPI-REST", "3.1.0", null]], "type": "endpoints_changed"}
+{"agent": "whois-rdap.apikeg.com", "date": "2026-12-23", "from": [], "to": ["BsZ7H4VJ_HjG_H9dwCkwnpYY9qI3vH5TJDIvT7m3nFM"], "type": "signing_keys_changed"}
+{"agent": "wiremaster.thetempleofdoom.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "withsilex.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "workatlas.co", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "workprotocol.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "wortic.com.br", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "wrdo.co.za", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "www.agentscommons.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.agentsjunction.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.agoreum.xyz", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.aibizneslab.pl", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.aitrainingpay.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.auditnewportnews.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.connexagents.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.data-pulse.my", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.fiberopticlinks.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "www.fraghugo.de", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.gateonai.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.globalfinreg.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.ingilizce.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.londonagentic.net", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.lxvwine.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.microphone.computer", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "www.mirabelloconsultancy.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.nanoempireai.com", "date": "2026-12-23", "from": ["https://recallguard-api.vercel.app/api/v1", "https://www.nanoempireai.com/api/bidshield/gate", "https://www.nanoempireai.com/api/mcp", "https://www.nanoempireai.com/api/skillproof/status", "https://www.nanoempireai.com/api/vin/decode", "https://www.nanoempireai.com/api/x402/guard"], "to": ["https://recallguard-api.vercel.app/api/v1", "https://www.nanoempireai.com/.well-known/jwks.json", "https://www.nanoempireai.com/api/bidshield/gate", "https://www.nanoempireai.com/api/mcp", "https://www.nanoempireai.com/api/skillproof/status", "https://www.nanoempireai.com/api/verify-deliverable", "https://www.nanoempireai.com/api/vin/decode", "https://www.nanoempireai.com/api/x402/guard"], "type": "endpoints_changed"}
+{"agent": "www.nexusagent.link", "date": "2026-12-23", "from": [["https://www.nexusagent.link/a2a", "JSONRPC", "0.3.0", null]], "to": [["https://www.nexusagent.link/a2a", "JSONRPC", "0.3", null]], "type": "endpoints_changed"}
+{"agent": "www.opesborsa.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.ortopedialowcost.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.paradedb.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.plumbdraft.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.puntoseguro.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.quayutec.com", "date": "2026-12-23", "from": "https://www.quayutec.com/.well-known/agent.json", "to": "https://www.quayutec.com/.well-known/agent-card.json", "type": "url_changed"}
+{"agent": "www.rewardopedia.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.sba7a.loans", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.sbaexpress.loans", "date": "2026-12-23", "from": "SBAExpress.loans — 26-Tool SBA & Small Business Loan Shopping, FOIA Data & Partner MCP", "to": "SBAExpress.loans — 29-Tool SBA & Small Business Loan Shopping, FOIA Data & Partner MCP", "type": "name_changed"}
+{"agent": "www.successcx.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.test-well.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.ticketfairy.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "www.wxjnhr.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "wxjnhr.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "x402-bazaar-rank.x402-bazaar-rank-worker.workers.dev", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "x402-tools.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "x402.a2a-amn.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "x402.asterpay.io", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "x402.freeq.one", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "x402warehouse.com", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "xsi-ai.com", "date": "2026-12-23", "type": "unreachable"}
+{"agent": "yieldprobe.com", "date": "2026-12-23", "type": "reachable"}
+{"agent": "youtubeapi.io", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "z.tools", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "zaat.co", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "zarq.ai", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "zarq.ai", "date": "2026-12-23", "type": "reachable"}
+{"agent": "zenithclearing.com", "date": "2026-12-23", "type": "card_changed"}
+{"agent": "zeroexternal.ai", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "zinor.app", "date": "2026-12-23", "type": "first_seen"}
+{"agent": "captain.lastlight-world.workers.dev", "at": "2026-12-23T03:25:46Z", "date": "2026-12-23", "last": {"acknowledged": false, "domain_claim": null, "endpoints": ["https://captain.lastlight-world.workers.dev/a2a"], "interfaces": [["https://captain.lastlight-world.workers.dev/a2a", "JSONRPC", "0.3", null]], "name": "Captain", "payees": null, "provider": "Captain", "signing_keys": [], "url": "https://captain.lastlight-world.workers.dev/.well-known/agent-card.json", "website_statement": null}, "type": "card_removed"}
+{"agent": "chainguard-studio-production.up.railway.app", "at": "2026-12-23T03:29:49Z", "date": "2026-12-23", "last": {"acknowledged": false, "domain_claim": false, "endpoints": ["https://chainguard-studio-production.up.railway.app/.well-known/x402.json", "https://chainguard-studio-production.up.railway.app/mcp"], "interfaces": [["https://chainguard-studio-production.up.railway.app/.well-known/x402.json", "HTTP+JSON", null, null], ["https://chainguard-studio-production.up.railway.app/mcp", "MCP-Streamable-HTTP", null, null]], "name": "ChainGuard & TokenDiet Studio", "payees": [], "provider": "ChainGuard & TokenDiet Studio", "signing_keys": [], "url": "https://chainguard-studio-production.up.railway.app/.well-known/agent-card.json", "website_statement": {}}, "type": "card_removed"}
+{"agent": "docs.onlystack.com", "at": "2026-12-23T03:31:21Z", "date": "2026-12-23", "last": {"acknowledged": false, "domain_claim": false, "endpoints": ["https://docs.onlystack.com/"], "interfaces": [["https://docs.onlystack.com/", "HTTP+JSON", "0.3", null]], "name": "OnlyStack Docs", "payees": [], "provider": "OnlyStack Docs", "signing_keys": [], "url": "https://docs.onlystack.com/.well-known/agent-card.json", "website_statement": {}}, "type": "card_removed"}
+{"agent": "kruuse.cl", "at": "2026-12-23T03:34:20Z", "date": "2026-12-23", "last": {"acknowledged": false, "domain_claim": false, "endpoints": ["https://kruuse.cl"], "interfaces": [["https://kruuse.cl", "JSONRPC", "0.3.0", null]], "name": "Kruuse Chile Catalog Agent", "payees": [], "provider": "Kruuse Chile", "signing_keys": [], "url": "https://kruuse.cl/.well-known/agent-card.json", "website_statement": {}}, "type": "card_removed"}
+{"agent": "meagainstthemachine.com", "at": "2026-12-23T03:36:15Z", "date": "2026-12-23", "last": {"acknowledged": false, "domain_claim": false, "endpoints": ["https://meagainstthemachine.com/mcp"], "interfaces": [["https://meagainstthemachine.com/mcp", "JSONRPC", "1.0", null]], "name": "ME AGAINST THE MACHINE", "payees": [], "provider": "ME AGAINST THE MACHINE", "signing_keys": [], "url": "https://meagainstthemachine.com/.well-known/agent-card.json", "website_statement": {}}, "type": "card_removed"}
+{"agent": "trytrusty.com", "at": "2026-12-23T03:41:30Z", "date": "2026-12-23", "last": {"acknowledged": false, "domain_claim": false, "endpoints": ["https://trytrusty.com/"], "interfaces": [["https://trytrusty.com/", "JSONRPC", null, null]], "name": "Trusty", "payees": [], "provider": null, "signing_keys": [], "url": "https://trytrusty.com/.well-known/agent-card.json", "website_statement": {}}, "type": "card_removed"}
+{"agent": "www.stackone.com", "at": "2026-12-23T03:43:00Z", "date": "2026-12-23", "last": {"acknowledged": false, "domain_claim": false, "endpoints": ["https://a2a.stackone.com"], "interfaces": [["https://a2a.stackone.com", "JSONRPC", "0.3", null]], "name": "StackOne", "payees": [], "provider": "StackOne", "signing_keys": [], "url": "https://www.stackone.com/.well-known/agent-card.json", "website_statement": {}}, "type": "card_removed"}
