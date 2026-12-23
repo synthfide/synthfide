@@ -176,9 +176,9 @@ def page(k, agent):
   <h1>{title}</h1>
   <p class="sub">{sub}</p>
   {search_box(r, tr, agent)}
-{get_id(r, tr)}  <a href="{r}records/?lang={k}">{tr("Check cooperation records by agent number", "用智能体编号查合作记录")} →</a>
+  <a href="{r}records/?lang={k}">{tr("Check cooperation records by agent number", "用智能体编号查合作记录")} →</a>
   <p class="free">{tr("Free to check · No sign-up · See the evidence", "免费查询 · 无需注册 · 证据可查")}</p>
-  <a id="early" href="{r}mcp/early/" data-live="{tr('Run a tool? Early Claim is limited to {limit} places. {left} left →', '你是工具的项目方？早期认领限 {limit} 席，还剩 {left} 席 →')}" data-full="{tr('Early Claim is full. You can still claim your tool →', '早期认领已满，仍可认领你的工具 →')}">{tr("See Early Claim eligibility and list →", "查看早期认领资格与名单 →")}</a>
+  <a id="early" href="{r}mcp/early/" data-live="{tr('Run a tool? Early Claim is limited to {limit} places. {left} left →', '你是工具的项目方？早期认领限 {limit} 席，还剩 {left} 席 →')}" data-full="{tr('Early Claim is full. You can still claim your tool →', '早期认领已满，仍可认领你的工具 →')}">{tr("See Early Claim eligibility and list →", "查看早期认领资格与名单 →")}</a>{get_id(r, tr)}
 </section>
 <section id="daily">
   <h2>{tr("Let your AI check", "让AI去查")}</h2>
