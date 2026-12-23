@@ -46,7 +46,7 @@ jobs:
         working-directory: mcp-server
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          npm test -- test/custody.test.ts test/identity.test.ts test/owner.test.ts test/logins.test.ts
+          npm test
           python3 -m unittest discover -s keys -p 'test_*.py'
       - name: Install the deploy tool / 安装部署工具
         working-directory: deploy/cloudflare/clock
