@@ -24,7 +24,9 @@ test("home: the examples show tool names, an install command and agent profiles,
     const ex = [...html.matchAll(/<a href="[^"]*" data-n="([^"]+)">/g)].map((m) => m[1]);
     assert.ok(ex.includes("com.stripe/mcp"), k);
     assert.ok(ex.some((n) => n.startsWith("npx ")), k);
-    assert.equal(html.split('id="examples"')[1].split("</div>")[0].match(/agents\/a\//g).length,2,k);
+    const agents=[...html.split('id="examples"')[1].split("</div>")[0].matchAll(/agents\/a\/[^"]+">([^<]+)</g)].map((m) => m[1].toLowerCase());
+    assert.ok(agents.length,k);
+    assert.equal(new Set(agents).size,agents.length,k); // the same words never show twice
   }
 });
 

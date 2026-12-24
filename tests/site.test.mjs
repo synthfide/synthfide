@@ -259,3 +259,12 @@ test("every page shows the same logo, at one size, and the old one is gone",()=>
   for(const f of [...files,"mcp-score/badge.py","mcp-score/card.py","assets/icon.svg","assets/icon-light.svg","assets/lockup-light.svg","assets/lockup-dark.svg","assets/lockup-dark-compact.svg"])
     assert.doesNotMatch(readFileSync(new URL(`../${f}`,import.meta.url),"utf8"),/M?50,\s?44/,f);
 });
+
+test("the ID site has the main site's lettering, logo and blue main button", () => {
+  const read = (f) => readFileSync(new URL("../" + f, import.meta.url)), id = read("mcp-server/owner/page/style.css").toString(), site = read("assets/site.css").toString().toLowerCase();
+  const blue = id.match(/--main:(#[0-9a-f]{6})/)[1];
+  assert.ok(site.includes(blue));
+  for (const part of [".main{", ".go{"]) assert.ok(id.includes(part + "background:var(--main);color:#fff"), part);
+  assert.match(id, /--ui:Geist,/);
+  assert.deepEqual(read("mcp-server/owner/pictures/v1/geist.woff2"), read("assets/fonts/Geist-Variable.woff2"));
+});

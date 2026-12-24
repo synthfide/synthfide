@@ -455,6 +455,12 @@ class NoLearningNeeded(unittest.TestCase):
         tag = build.index_page([], "../", 0).split('<div class="tag">')[1].split("</div>")[0]
         self.assertNotRegex(tag, r"\d{4}-|None")
 
+    def test_an_agent_named_after_its_website_is_one_example(self):
+        from site_search import examples
+        for agent, shown in ((("vibeanalysis.live", "VibeAnalysis.live"), ["VibeAnalysis.live"]),
+                             (("looloomi.ai", "CometCloud AI"), ["CometCloud AI", "looloomi.ai"])):
+            self.assertEqual(re.findall(r'agents/a/[^"]+">([^<]+)</a>', examples("./", agent, ("Tools", "AI agents"))), shown)
+
     def test_home_tool_examples_are_available_on_mcp(self):
         import build
         for f in ("index.html", "zh/index.html"):

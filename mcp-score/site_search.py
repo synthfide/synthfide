@@ -49,7 +49,10 @@ def examples(r, agent, labels):
         return f'<a href="{r}mcp/{path}" data-n="{target}">{name}</a>'
     aid, name = agent
     tools = ''.join(tool(*ex) for ex in EXAMPLES)
-    agents = ''.join(f'<a href="{r}agents/a/{html.escape(aid)}/">{html.escape(v)}</a>' for v in (name, aid.split('/')[0]))
+    site = aid.split('/')[0]
+    # An agent named after its own website is one example, not two. / 名字就是网址的智能体只列一次。
+    ways = (name,) if name.strip().casefold() == site.casefold() else (name, site)
+    agents = ''.join(f'<a href="{r}agents/a/{html.escape(aid)}/">{html.escape(v)}</a>' for v in ways)
     return (f'<div id="examples"><p class="qtry"><b>{labels[0]}</b>{tools}</p>'
             f'<p class="qtry"><b>{labels[1]}</b>{agents}</p></div>')
 
