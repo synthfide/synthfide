@@ -294,12 +294,12 @@ function peopleSection(p: People | null, zh: boolean, day: string): string {
   if (!p) return head + warning(T("These figures could not be read. Try again in a minute.", "这些数字暂时读不到，请过一分钟刷新。"));
   const since = (n: number) => { const from = new Date(Date.parse(day) - n * 86400_000).toISOString().slice(0, 10); return p.days.reduce((s, r) => s + (r.day > from && r.day <= day ? r.n : 0), 0); };
   return `${head}<div class="g">
-${tile(p.own ? T("People with an ID", "领了编号的人") : T("People with an ID, perhaps you too", "领了编号的人（可能包含你）"), num(p.total), T("Everyone who signed in and has an ID, since the first day. Each person counts once.", "从第一天到现在，登录并有编号的人。每人只算一次。"))}
+${tile(p.own ? T("People with an ID", "领了编号的人") : T("People with an ID, perhaps you too", "领了编号的人（可能包含你）"), num(p.total), T("Everyone who signed in and has an ID in use, since the first day. Each person counts once.", "从第一天到现在，登录过、编号还在用的人。每人只算一次，全部停用的不算。"))}
 ${tile(T("New today", "今天新增"), num(since(1)), T("Days follow UTC, like the rest of this page.", "和这一页其他数字一样，按 UTC 日期算。"))}
 ${tile(T("New in 7 days", "近 7 天新增"), num(since(7)), T("Today included.", "包括今天。"))}
 ${tile(T("Temporary IDs right now", "现在的临时编号"), num(p.temporary), T("Got without signing in, and counted only here. Whoever signs in and had no ID yet then counts as a person with an ID, from the day they got this one. Otherwise it is deleted after 30 days.", "没登录先领的，只算在这里。登录后，如果原来没有编号，就算进“领了编号的人”，日期按领到这个编号那天。30 天没登录会删除。"))}
 ${tile(T("Explorers", "探奇用户"), num(p.explorers), T("The same number as on the Explorers page, you included. An owner becomes one on the next visit to their card, so it can be lower.", "和展示页的总人数相同，包含你自己。主人再次打开自己的卡时才会得到探奇编号，所以可能比上面少。"))}
-</div>${p.own ? explanation(T("Your own ID is left out of all but the Explorers.", "除了探奇用户那一项，都已排除你自己的编号。"))
+</div>${p.own ? explanation(T("Your own ID and those we opened to try the site are left out of all but the Explorers.", "除了探奇用户那一项，都已排除你自己的编号和我们试用时开的编号。"))
     : warning(T("Your own ID was not recognised, so it may still be counted. Add the GitHub account you use here as a way to sign in to your ID, and it will be left out.", "没认出你自己的编号，所以总数里可能还包含你。在你的编号里，把登录看板用的这个 GitHub 账号加为登录方式，就会自动排除。"))}
 <details><summary>${T("Day by day", "每天的数字")}</summary>${table([T("Date", "日期"), T("New people with an ID", "新领编号的人")], p.days.map(r => `<tr><td>${esc(r.day)}</td><td>${num(r.n)}</td></tr>`).join(""), T("Nobody new in 30 days", "近 30 天没有新人"))}</details>`;
 }
