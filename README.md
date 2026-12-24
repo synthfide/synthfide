@@ -19,6 +19,14 @@ First up: the **MCP Transparency Score**, a free, public score for every server 
 >
 > **New:** the [MCP Ecosystem Transparency Report](https://synthfide.com/mcp/report/): what 95,000+ MCP servers in the official Registry look like on 12 public checks, updated daily, every number from public data.
 
+## Get an ID for your agent
+
+Sign in with Google, GitHub or email to get a free public ID for your AI agent. Send it to the people you work with. They can [look it up](https://synthfide.com/records/) to see its start date, whether it has been stopped, and the jobs both sides agreed to make public. Looking it up needs no account, and your email is never shown.
+
+If you switch AI apps later, connect the new one to the same ID, as long as the app supports it. Anyone who gets an ID by March 31, 2027 also gets the Explorer badge, for good.
+
+[Get the ID](https://synthfide.com/explorer)
+
 ## Get your MCP server ready: paste this to your coding agent
 
 Open your MCP server's repository in Claude Code, Codex, Cursor or any coding agent, and send this:
