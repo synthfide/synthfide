@@ -377,6 +377,22 @@ class Static(unittest.TestCase):
             kept = [p for p in split.files(d) if p not in static.paths()]
             self.assertEqual(kept, ["mcp/s/a/index.html"])
 
+    def test_a_change_to_anything_the_home_page_is_built_from_publishes_it(self):
+        import re
+        root = os.path.join(os.path.dirname(__file__), "..", "..")
+        builder = open(os.path.join(root, "site", "build.py")).read()
+        used = [f"mcp-score/{m}.py" for m in re.findall(r"^from (\w+) import", builder, re.M)
+                if os.path.exists(os.path.join(root, "mcp-score", m + ".py"))]
+        self.assertIn("mcp-score/site_search.py", used)
+        flow = open(os.path.join(root, ".github", "workflows", "site-static.yml")).read()
+        # the two lists that start it, as the lines in force: a line commented out does not count
+        lists = {name: re.findall(r'^      - "([^"]+)"$', body, re.M) for name, body in
+                 re.findall(r"^  (push|pull_request):.*\n(?:    (?!paths:).*\n)*    paths:\n((?:      .*\n)+)", flow.split("\njobs:")[0], re.M)}
+        self.assertEqual(set(lists), {"push", "pull_request"})
+        for name, listed in lists.items():
+            for p in [*used, "site/build.py"]:
+                self.assertIn(p, listed, name)
+
     def test_a_merge_skips_the_site_build_only_for_files_the_static_worker_publishes(self):
         import re
         root = os.path.join(os.path.dirname(__file__), "..", "..", ".github", "workflows")
