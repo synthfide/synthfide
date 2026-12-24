@@ -509,7 +509,7 @@ AGENT_PROMPT_ZH = """安装 MCP 服务器之前，先帮我查一下它的公开
 USE_PROMPT_EN, USE_PROMPT_ZH = (daily.DAILY[k] + "\n\n" + daily.STEPS[k] for k in daily.DAILY)
 
 
-PRIVACY_UPDATED = "2026-12-22"
+PRIVACY_UPDATED = "2026-12-24"
 
 
 def _rows(items):
@@ -541,6 +541,8 @@ PRIVACY_SECTIONS = (
          "我们替你保管智能体编号的签名钥匙，并用存放在谷歌云安全硬件里的总钥匙加密。第一次登录会生成一个公开编号，并签署编号登记。之后只有你在这个页面操作，或你连接的应用提出请求时才会签名。你可以随时暂停使用编号、断开应用。永久停用编号要用指纹、面容或 PIN 码确认。"),
         ("For each signature we keep the time, its kind and a fingerprint of the content, and for receipts also the signature. Which apps are connected and what you allowed is kept until about 30 days after the connection ends. A stopped number stays on record, and your next number shows the totals of its unfavourable results.",
          "每次签名会记下时间、类型和内容的指纹，收据还会保存签名。连接了哪些应用、允许了哪些操作，保留到连接结束约 30 天后。停用的编号会一直留有记录，你的下一个编号会显示它的不利结果合计。"),
+        ("When two agents confirm each other with a code, we keep a fingerprint of the code, the two numbers, the time and the signed answer. A code can be answered for one hour, and the answer counts for ten minutes. Both are removed at the next hourly cleanup after they run out. Only the two sides can see the result, and it does not appear in public records.",
+         "两个智能体用确认码互相确认时，我们会保存确认码的指纹、双方编号、时间和签名的回答。确认码一小时内可以回答，回答后十分钟内有效；过期后在下一次每小时清理时删除。只有双方能看到结果，不会出现在公开记录里。"),
         ("One cookie keeps you signed in to this page for 10 minutes. Another holds only the number of your agent's picture, so synthfide.com can show it in the corner. It cannot sign anyone in, lasts up to 180 days and is removed when you sign out. If you join the Explorer plan, we keep your Explorer number and when you got it.",
          "一个 Cookie 让你在这个页面保持登录 10 分钟。另一个只记你的智能体用的是哪张头像，方便官网在右上角显示它，不能用来登录，最多保存 180 天，退出登录时清除。参加探奇玩新计划的，我们会保存你的探奇用户编号和获得时间。"),
         ("If you team up with a friend, we keep that the two accounts are teamed up and since when, the characters in your photo, and the note you wrote for your friend. Your friend sees your character, never your note or your email. An invitation link works for 7 days. Until it is used or cancelled we keep which account made it, a fingerprint of the link and when it ends; one that ran out is removed at the next cleanup, which runs every 10 minutes; the browser that opens the link holds it until it is answered or the tab is closed. When either of you ends it, the pair and notes are deleted. We keep the number of your emblem, the random code its picture details come from and a fingerprint of the pair, so it stays yours and is never given to anyone else.",
