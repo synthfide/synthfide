@@ -84,8 +84,11 @@ sleep() { exit 0; }
         self.assertIn("steps.topen.outputs.bootstrap == ''", SCORE)
         self.assertLess(SCORE.index("FETCH_HEAD:tools-enabled"), SCORE.index("id: initial_read"))
         self.assertLess(SCORE.index("id: initial_read"), SCORE.index("Use the kept state"))
-        self.assertIn("--exclude /_o_work", SCORE)
-        self.assertIn("--exclude /_profiles", SCORE)
+        # work folders never reach the site: only the listed files are copied (deploy/cloudflare/test_split.py)
+        self.assertIn("xargs -a deploy/public-files.txt cp -r --parents -t _site", SCORE)
+        listed = (WORKFLOWS.parents[1] / "deploy/public-files.txt").read_text(encoding="utf-8").split()
+        self.assertFalse([p for p in listed if p.startswith(("_", "agents", "ledger", "."))
+                          and p != ".well-known"])
 
     def test_directory_budget_is_independent_of_full_and_reruns(self):
         self.assertNotIn("sources.py fetch", SCORE)
