@@ -86,6 +86,16 @@ class WorksWithoutJavaScript(unittest.TestCase):
         for p in (("404.html",), ("privacy", "index.html")):  # every page frame links the signed daily records
             self.assertIn('mcp/archive/', read(*p))
 
+    def test_explorers_page_is_built_from_the_page_frame_and_linked_from_home(self):
+        import build
+        page = read("explorers", "index.html")
+        self.assertEqual(page, build.explorers_page())
+        self.assertIn("2027 年 3 月 31 日前", page)
+        self.assertIn("March 31, 2027", page)
+        self.assertIn('href="./explorers/"', read("index.html"))
+        self.assertIn('href="../explorers/?lang=zh-CN"', read("zh", "index.html"))
+        self.assertIn("explorers/index.html _site/explorers/", read(".github", "workflows", "site-cloudflare.yml"))
+
     def test_terms_page_is_built_in_both_languages_and_every_footer_links_it(self):
         import sys
         sys.path.insert(0, os.path.join(ROOT, "mcp-score"))

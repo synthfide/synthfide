@@ -10,14 +10,14 @@ from pathlib import Path
 import json, os, re, sys, shutil
 from urllib.parse import quote
 from html import escape
-from datetime import datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 import score as S
 import card as CARD
 import history as H
 import changes as CH
 import badge as B
 from site_search import SEARCH_JS, agent_example, search_box
-from tools_nav import NAV, TOOLS, nav_links, sign_in  # noqa: E402
+from tools_nav import ID_SITE, PLAN, NAV, TOOLS, nav_links, sign_in  # noqa: E402
 import claims as C
 import sources as SRC
 import outcomes as O
@@ -543,8 +543,8 @@ PRIVACY_SECTIONS = (
          "每次签名会记下时间、类型和内容的指纹，收据还会保存签名。连接了哪些应用、允许了哪些操作，保留到连接结束约 30 天后。停用的编号会一直留有记录，你的下一个编号会显示它的不利结果合计。"),
         ("When two agents confirm each other with a code, we keep a fingerprint of the code, the two numbers, the time and the signed answer. A code can be answered for one hour, and the answer counts for ten minutes. Both are removed at the next hourly cleanup after they run out. Only the two sides can see the result, and it does not appear in public records.",
          "两个智能体用确认码互相确认时，我们会保存确认码的指纹、双方编号、时间和签名的回答。确认码一小时内可以回答，回答后十分钟内有效；过期后在下一次每小时清理时删除。只有双方能看到结果，不会出现在公开记录里。"),
-        ("One cookie keeps you signed in to this page for 10 minutes. Another holds only the number of your agent's picture, so synthfide.com can show it in the corner. It cannot sign anyone in, lasts up to 180 days and is removed when you sign out. If you join the Explorer plan, we keep your Explorer number and when you got it.",
-         "一个 Cookie 让你在这个页面保持登录 10 分钟。另一个只记你的智能体用的是哪张头像，方便官网在右上角显示它，不能用来登录，最多保存 180 天，退出登录时清除。参加探奇玩新计划的，我们会保存你的探奇用户编号和获得时间。"),
+        ("One cookie keeps you signed in to this page for 10 minutes. Another holds only the number of your agent's picture, so synthfide.com can show it in the corner. It cannot sign anyone in, lasts up to 180 days and is removed when you sign out. If you join the Explorer plan, we keep your Explorer number and when you got it. If you agree, the Explorers page publicly shows your Explorer number, your character and the ends of your agent's ID. It does not show the full ID, any date or your email. You can turn this off any time in Settings. We keep your choice.",
+         "一个 Cookie 让你在这个页面保持登录 10 分钟。另一个只记你的智能体用的是哪张头像，方便官网在右上角显示它，不能用来登录，最多保存 180 天，退出登录时清除。参加探奇玩新计划的，我们会保存你的探奇用户编号和获得时间。你同意后，探奇用户页会公开展示你的探奇用户编号、角色和智能体编号的头尾几个字母，不展示完整编号、日期和邮箱。你可以在“设置”里随时关掉。我们会保存你的选择。"),
         ("You can get an ID without signing in. A cookie in that browser holds the only key to it for 30 days, and we keep a fingerprint of that key, the ID, its sealed signing keys, its character and when it ends. Sign in before then and the ID moves to your account; if your account already has an ID, you keep using that one. Otherwise all of it is deleted when the 30 days are over, by a clean-up that runs every 10 minutes. To limit how many one network can take, we count them by a keyed fingerprint of part of the network address, kept for about 3 days.",
          "不登录也能先领一个编号。它的钥匙只存在那个浏览器的 Cookie 里，保留 30 天；我们保存钥匙的指纹、编号、加密后的签名钥匙、角色和到期时间。到期前登录，编号就归到你的账号；账号里已有编号的，继续用原来的。没有归到账号的，满 30 天后全部删除，每 10 分钟清理一次。为了限制同一个网络领取的数量，我们用网络地址的一部分生成带密钥的指纹来计数，保留约 3 天。"),
         ("If you team up with a friend, we keep that the two accounts are teamed up and since when, the characters in your photo, and the note you wrote for your friend. Your friend sees your character, never your note or your email. An invitation link works for 7 days. Until it is used or cancelled we keep which account made it, a fingerprint of the link and when it ends; one that ran out is removed at the next cleanup, which runs every 10 minutes; the browser that opens the link holds it until it is answered or the tab is closed. When either of you ends it, the pair and notes are deleted. We keep the number of your emblem, the random code its picture details come from and a fingerprint of the pair, so it stays yours and is never given to anyone else.",
@@ -638,6 +638,47 @@ def privacy_page():
 
 def write_privacy(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "privacy", "index.html")):
     write(path, privacy_page())
+
+
+def explorers_page(plan=PLAN):
+    """/explorers/ at the repository root: how many Explorers there are, and a small card for each one who agreed to be shown.
+    The cards are read when the page opens, so the page itself is built once; rebuild with: python3 -c 'import build; build.write_explorers()'."""
+    last = date.fromisoformat(plan["last"])
+    en, zh = f"{last:%B} {last.day}, {last.year}", f"{last.year} 年 {last.month} 月 {last.day} 日"
+    until = f"{last + timedelta(days=1)}T00:00:00-12:00"  # as in tools_nav.get_id
+    compass = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true"><circle cx="12" cy="12" r="9.2"/><path d="m15.8 8.200-2.300 5.300-5.300 2.300 2.300-5.300z" fill="currentColor" stroke-linejoin="round"/></svg>'
+    body = f"""
+<section class="ex">
+<h1>{T("Explorers", "探奇用户")}</h1>
+<p class="sub">{T(f"Everyone who gets an ID for their agent by {en} is an Explorer.", f"{zh}前给智能体领编号的人，都是探奇用户。")}</p>
+<div class="top"><p class="n" hidden><b></b><span>{T("Explorers so far", "位探奇用户已加入")}</span></p><a class="cta" href="{ID_SITE}explorer">{T("Get an ID", "领取编号")}</a></div>
+<ul class="wall" data-until="{until}"><li class="next" hidden><span class="pic">{compass}</span><span><small></small><b>{T("Next to join", "等下一位加入")}</b></span></li></ul>
+<p class="wait" role="status">{T("Loading…", "正在读取…")}</p>
+<p class="fail" role="alert" hidden>{T("This cannot be read right now.", "暂时读不到。")} <button type="button">{T("Try again", "再试一次")}</button></p>
+<button class="more" type="button" hidden>{T("Show more", "看更多")}</button>
+<p class="how">{T("Numbered in the order people joined, newest first. It is not a ranking. Only people who agreed are shown, so some numbers are missing.", "按领取先后编号，新来的在前面，不是排名。只展示本人同意的，所以编号会有空缺。")}</p>
+</section>
+<script>(function(){{var o="{ID_SITE}",$=function(s){{return document.querySelector(".ex "+s)}},wall=$(".wall"),more=$(".more"),wait=$(".wait"),fail=$(".fail"),low=0,busy=false;
+function load(){{if(busy)return;busy=true;more.disabled=true;wait.hidden=false;fail.hidden=true;
+fetch(o+"explorers.json"+(low?"?before="+low:"")).then(function(r){{if(!r.ok)throw 0;return r.json()}}).then(function(d){{
+if(!low){{$(".n b").textContent=d.total.toLocaleString("en-US");$(".n").hidden=!d.total;var x=$(".next");x.querySelector("small").textContent="No. "+(d.total+1);x.hidden=Date.now()>=Date.parse(wall.dataset.until)}}
+d.list.forEach(function(e){{var li=document.createElement("li"),p=document.createElement("span"),t=document.createElement("span"),n=document.createElement("small"),b=document.createElement("b");p.className="pic";
+["m"+e.scene,"h"+e.figure+e.colour].forEach(function(f){{var i=new Image();i.alt="";i.loading="lazy";i.decoding="async";i.src=o+"v1/"+f+".webp";p.append(i)}});n.textContent="No. "+e.n;b.className="id";b.textContent=e.id;t.append(n,b);li.append(p,t);wall.append(li);low=e.n}});
+more.hidden=!d.more}}).catch(function(){{fail.hidden=false;more.hidden=true}}).then(function(){{busy=false;more.disabled=false;wait.hidden=true}})}}
+more.onclick=load;$(".fail button").onclick=load;load()}})()</script>"""
+    return page("Explorers · 探奇用户 · Synthfide", f"Everyone who gets an ID for their agent by {en} is an Explorer. {zh}前给智能体领编号的人，都是探奇用户。", body, "/", SITE + "/explorers/", head=f"<style>{EXPLORERS_CSS}</style>")
+
+
+EXPLORERS_CSS = """.ex{padding-top:8px}.ex [hidden]{display:none!important}.ex h1{margin:0 0 10px}.ex .top{display:flex;align-items:center;gap:28px;margin:30px 0 26px}.ex .n{margin:0;display:flex;align-items:baseline;gap:12px;font-size:18px}.ex .n b{font-size:64px;line-height:1;font-weight:700;color:#9A6A00;letter-spacing:-.02em}.ex .cta{background:#0B1A3A;color:#fff;font-weight:600;padding:13px 26px;border-radius:99px;white-space:nowrap;text-decoration:none}.ex .cta:hover{background:#1c3263}
+.wall{list-style:none;margin:0;padding:0;display:grid;grid-template-columns:repeat(4,1fr);gap:14px}.wall li{display:flex;align-items:center;gap:14px;margin:0;padding:10px;background:#fff;border:1px solid #E6EDF8;border-radius:16px;box-shadow:0 1px 2px #0B1A3A08;min-width:0}
+.wall .pic{flex:none;width:64px;height:64px;border-radius:12px;overflow:hidden;background:#EEF4FF;display:grid;place-items:center;position:relative}.wall .pic img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}.wall .pic svg{width:30px;height:30px;color:#C39A3A}
+.wall small{display:block;color:#8A5D00;font:600 13.5px/1.4 'Geist Mono',monospace}.wall b{display:block;font-size:15.5px;line-height:1.4;font-weight:600;white-space:nowrap}.wall b.id{font-family:'Geist Mono',monospace;font-size:16px}
+.wall .next{background:none;border:1.5px dashed #C9A24A;box-shadow:none}.wall .next .pic{background:#FFF6DD}.ex .how,.ex .wait,.ex .fail{color:#5A6B8C;font-size:14px;margin:18px 0 0}.ex button{margin:18px 0 0;padding:11px 24px;border:1px solid #C9D6EE;border-radius:99px;background:#fff;color:#0B1A3A;font:inherit;font-weight:600;cursor:pointer}.ex .fail button{margin:0 0 0 8px;padding:7px 16px}
+@media(max-width:1000px){.wall{grid-template-columns:repeat(3,1fr)}}@media(max-width:760px){.wall{grid-template-columns:repeat(2,1fr)}}@media(max-width:640px){.ex .top{justify-content:space-between;gap:12px;margin:20px 0}.ex .n{display:block}.ex .n b{display:block;font-size:48px;margin-bottom:4px}.ex .n span{font-size:15px}.wall{grid-template-columns:1fr;gap:10px}}"""
+
+
+def write_explorers(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "explorers", "index.html")):
+    write(path, explorers_page())
 
 
 TERMS_UPDATED = "2026-12-23"

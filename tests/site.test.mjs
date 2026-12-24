@@ -237,7 +237,7 @@ test("every page has the tab icon made from the logo, in each size a tab uses",(
   const icon=readFileSync(new URL("../assets/favicon.ico",import.meta.url)),sizes=[];
   for(let i=0;i<icon.readUInt16LE(4);i++)sizes.push(icon[6+16*i]);
   assert.deepEqual(sizes.sort((a,b)=>a-b),[16,24,32,48]);
-  for(const f of ["index.html","zh/index.html","404.html","privacy/index.html","terms/index.html","records/index.html","mcp-score/build.py","mcp-server/owner/page/index.html"]){
+  for(const f of ["index.html","zh/index.html","404.html","privacy/index.html","terms/index.html","explorers/index.html","records/index.html","mcp-score/build.py","mcp-server/owner/page/index.html"]){
     const links=readFileSync(new URL(`../${f}`,import.meta.url),"utf8").match(/<link rel="icon"[^>]*>/g);
     assert.equal(links?.length,1,f);
     assert.match(links[0],/favicon\.ico/,f);
@@ -248,7 +248,7 @@ test("every page has the tab icon made from the logo, in each size a tab uses",(
 });
 
 test("every page shows the same logo, at one size, and the old one is gone",()=>{
-  const files=["index.html","zh/index.html","404.html","privacy/index.html","terms/index.html","records/index.html","mcp-score/build.py"];
+  const files=["index.html","zh/index.html","404.html","privacy/index.html","terms/index.html","explorers/index.html","records/index.html","mcp-score/build.py"];
   for(const f of files){
     const s=readFileSync(new URL(`../${f}`,import.meta.url),"utf8");
     const mark=s.match(/<img class="mark"[^>]*>/)?.[0]??"";

@@ -73,6 +73,12 @@ class Split(unittest.TestCase):
         d, plan2 = self.build(names, live={pat: other})
         self.assertGreater(plan2["held"][other], plan["held"][other])
 
+    def test_the_explorers_page_has_a_route_of_its_own(self):  # synthfide.com/explorer* belongs to another Worker, which cannot serve it
+        d = self.enterContext(tempfile.TemporaryDirectory())
+        site(os.path.join(d, "site"), self.names(20), ["index.html", "explorers/index.html"])
+        routes = {r["pattern"]: r["worker"] for r in split.main(os.path.join(d, "site"), os.path.join(d, "out"), ["a.test"])["routes"]}
+        self.assertTrue(os.path.exists(os.path.join(d, "out", routes["a.test/explorers/*"], "public", "explorers", "index.html")))
+
     def test_headers_file_keeps_cors_and_hides_the_preview_host(self):
         d, plan = self.build(self.names(50, 5))
         h = open(os.path.join(d, "out", plan["workers"][0], "public", "_headers")).read()

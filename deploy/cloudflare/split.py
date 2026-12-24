@@ -19,7 +19,8 @@ import sys
 CAP = 19_000           # files per Worker (free plan limit 20,000, minus room)
 GROUP = 15_000         # files behind one route prefix before it is split further
 # directories of one file per server or agent: split over as many Workers as they need
-BULK = ("mcp/s/", "mcp/api/", "mcp/badge/", "mcp/card/en/", "mcp/card/zh/", "agents/a/", "agents/api/")
+BULK = ("mcp/s/", "mcp/api/", "mcp/badge/", "mcp/card/en/", "mcp/card/zh/", "agents/a/", "agents/api/",
+        "explorers/")  # one page, with a route of its own: synthfide.com/explorer* belongs to another Worker (mcp-server/owner)
 PREFIX = "synthfide-site-"
 HEADERS = """/*
   Access-Control-Allow-Origin: *

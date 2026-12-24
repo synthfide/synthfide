@@ -25,7 +25,7 @@ on:
     paths: ["deploy/cloudflare/**", ".github/workflows/site-cloudflare.yml"]
   push:
     branches: [main]
-    paths: ["deploy/cloudflare/**", ".github/workflows/site-cloudflare.yml", "404.html", "privacy/**", "terms/**"]
+    paths: ["deploy/cloudflare/**", ".github/workflows/site-cloudflare.yml", "404.html", "privacy/**", "terms/**", "explorers/**"]
 
 permissions:
   contents: read
@@ -207,6 +207,7 @@ jobs:
           cp -n 404.html _site/  # builds made before 404.html was in the repository
           mkdir -p _site/privacy && cp privacy/index.html _site/privacy/  # the committed page, also in builds made before it existed
           mkdir -p _site/terms && cp terms/index.html _site/terms/
+          mkdir -p _site/explorers && cp explorers/index.html _site/explorers/
           python deploy/cloudflare/routes.py live $HOSTS > /tmp/live.json
           python deploy/cloudflare/split.py _site _cf $HOSTS --live /tmp/live.json | tee -a "$GITHUB_STEP_SUMMARY"
       - name: Deploy the Workers
