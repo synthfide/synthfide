@@ -31,7 +31,7 @@ import { channelOf, NUDGES, netOf, record as recordUse, rollup, type Channel } f
 import { PRIVATE, stats } from "./stats.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
-type Env = { HOSTED?: string; HOSTED_KEYS?: HostedKeys; SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: Limiter; FEEDBACK_LIMITER?: Limiter; FEEDBACK?: Store;
+type Env = { ROOMS?: { agent(token: string, input: Record<string, unknown>): Promise<Record<string, any>> }; HOSTED?: string; HOSTED_KEYS?: HostedKeys; SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: Limiter; FEEDBACK_LIMITER?: Limiter; FEEDBACK?: Store;
   OUTCOMES?: D1; OUTCOME_LIMITER?: Limiter; OUTCOME_SECRET?: string; OUTCOME_SECRET_PREVIOUS?: string; OUTCOME_SOURCE_SECRET?: string; DELEGATION_LIMITER?: Limiter; BURST_LIMITER?: Limiter; STATS_OWNER_ID?: string; } & ClaimEnv & ReviewEnv;
 type Ctx = { waitUntil: (p: Promise<unknown>) => void };
 const LOOKUP = "https://lookup.assets/data"; // read from this Worker's own static assets (published as /data/...)
@@ -430,6 +430,7 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
       await createServer(scores(env), {
         identityLookup: lookupNumber(env), bind: binds(req),
         ...(hosted(env, req) ? { hosted: token ? { keys: hosted(env, req)!, db: env.OUTCOMES as unknown as DB, token } : null } : {}),
+        ...(env.ROOMS && binds(req) ? { rooms: token ? (i: Record<string, unknown>) => env.ROOMS!.agent(token, i) : null } : {}),
         signals: (s: Signal, subject?: string) => {
           if (s.outcome !== "limited") count(s);
           used(s.tool, s.outcome, subject);

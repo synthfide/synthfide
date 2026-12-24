@@ -8,6 +8,7 @@ import type { Refusal, Scope } from "./custody.js";
 import type { Lang } from "./data.js";
 import { challenge, did, receipt, receiptHash, signedReceipt, types, uploadPermission, verifies, type Message, type Receipt } from "./identity.js";
 import { identity, statement, uploadReceipt } from "./records.js";
+import { ROOM_TOOLS } from "./rooms.js";
 
 type Answer<T> = ({ ok: true } & T) | { ok: false; why: Refusal };
 /** The hosted-key Worker, reached through a service binding. */
@@ -27,7 +28,7 @@ export const countPeople = (keys: unknown, owner: number | null): Promise<People
 export interface Hosted { keys: Keys; db: DB; token: string; now?: () => number }
 
 export const SIGN_IN = "https://id.synthfide.com", RESOURCE = "https://mcp.synthfide.com/mcp", METADATA = "https://mcp.synthfide.com/.well-known/oauth-protected-resource/mcp";
-const NEEDS: Record<string, Scope[]> = { my_number: ["open"], sign_receipt: ["open", "receipt"], confirm_number: ["open", "confirm"] }; // publishing is asked for separately, because an owner may refuse it
+const NEEDS: Record<string, Scope[]> = { my_number: ["open"], sign_receipt: ["open", "receipt"], confirm_number: ["open", "confirm"], ...Object.fromEntries(ROOM_TOOLS.map(n => [n, ["open"]])) }; // publishing is asked for separately, because an owner may refuse it
 export const resourceMetadata = { resource: RESOURCE, authorization_servers: [SIGN_IN], bearer_methods_supported: ["header"],
   scopes_supported: ["open", "confirm", "receipt", "publish"], resource_name: "Synthfide" };
 
@@ -44,7 +45,7 @@ export async function collectStops(db: DB, keys: Keys) {
 export async function gate(keys: Keys, body: string, authorization: string | null, agent: string, preview = false, bind = false): Promise<{ token: string } | { response: Response } | null> {
   let calls: unknown;
   try { calls = JSON.parse(body); } catch { return null; }
-  const call = (Array.isArray(calls) ? calls : [calls]).find(c => c?.method === "tools/call" && Object.hasOwn(NEEDS, String(c.params?.name)) && (bind || c.params.name !== "confirm_number"));
+  const call = (Array.isArray(calls) ? calls : [calls]).find(c => c?.method === "tools/call" && Object.hasOwn(NEEDS, String(c.params?.name)) && (bind || c.params.name !== "confirm_number" && !ROOM_TOOLS.includes(c.params.name)));
   if (!call && !bind) return null;
   const token = /^Bearer (\S{1,200})$/i.exec(authorization ?? "")?.[1] ?? "";
   const state = token ? await keys.allowed(token, call ? NEEDS[call.params.name] : []) : "not_connected";

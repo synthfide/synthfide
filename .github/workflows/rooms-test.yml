@@ -1,0 +1,56 @@
+name: Rooms test site / 合作房间测试站
+
+# Puts the test site for rooms (mcp-server/rooms/test-site) on its own address, after the tests pass. It has its own storage
+# and does not touch the live services. / 测试通过后，把合作房间的测试站放到单独的网址，不影响正式服务。
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths: ["mcp-server/rooms/**", "mcp-server/src/rooms.ts", ".github/workflows/rooms-test.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rooms-test
+  cancel-in-progress: false
+
+env:
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  deploy:
+    if: github.ref == 'refs/heads/main' && github.repository == 'synthfide/synthfide'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      BUILD: ${{ github.run_id }}-${{ github.run_attempt }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Tests / 测试
+        working-directory: mcp-server
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          npm test
+      - name: Install the deploy tool / 安装部署工具
+        working-directory: deploy/cloudflare/clock
+        run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Deploy / 部署
+        working-directory: mcp-server/rooms/test-site
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: ../../../deploy/cloudflare/clock/node_modules/.bin/wrangler deploy --var "BUILD:$BUILD"
+      - name: Live check / 上线核对
+        run: |
+          for i in $(seq 40); do  # a new address needs a few minutes
+            curl -s --max-time 15 https://room-test.synthfide.com/health | grep -q "\"build\":\"$BUILD\"" && break
+            [ "$i" = 40 ] && exit 1; sleep 15
+          done
+          # without a private link nothing opens
+          test "$(curl -s --max-time 15 -o /dev/null -w '%{http_code}' https://room-test.synthfide.com/)" = 404
