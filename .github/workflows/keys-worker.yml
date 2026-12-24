@@ -7,7 +7,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["mcp-server/keys/**", "mcp-server/owner/**", "assets/logo.webp", "assets/favicon.ico", "mcp-server/src/custody*.ts", "mcp-server/src/identity.ts", ".github/workflows/keys-worker.yml"]
+    paths: ["mcp-server/keys/**", "mcp-server/owner/**", "explorers/index.html", "assets/logo.webp", "assets/favicon.ico", "mcp-server/src/custody*.ts", "mcp-server/src/identity.ts", ".github/workflows/keys-worker.yml"]
 
 permissions:
   contents: read
@@ -92,6 +92,7 @@ jobs:
           get() { curl -sf --retry 20 --retry-delay 15 --retry-all-errors "$@"; }  # a new address needs a few minutes
           get https://id.synthfide.com/.well-known/oauth-authorization-server | grep -q '"issuer":"https://id.synthfide.com"'
           get https://id.synthfide.com/ | grep -q '/app.js'
+          for i in $(seq 20); do get https://synthfide.com/explorers/ | grep -q '"total":' && break; [ "$i" -lt 20 ]; sleep 10; done  # the cards are in the page itself, unless the database was slow just then
           # the page, the hosted-key Worker and its database answer together; nothing is stored for a refused app
           get -X POST -H 'origin: https://id.synthfide.com' -H 'content-type: application/json' -d '{"request":{}}' https://id.synthfide.com/api/describe | grep -q '"error":"stop"'
           get -X POST -H 'origin: https://id.synthfide.com' -H 'content-type: application/json' -d '{}' https://id.synthfide.com/api/begin | grep -q '"rpId":"id.synthfide.com"'

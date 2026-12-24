@@ -94,7 +94,12 @@ class WorksWithoutJavaScript(unittest.TestCase):
         self.assertIn("March 31, 2027", page)
         self.assertIn('href="./explorers/"', read("index.html"))
         self.assertIn('href="../explorers/?lang=zh-CN"', read("zh", "index.html"))
-        self.assertIn("explorers/index.html _site/explorers/", read(".github", "workflows", "site-cloudflare.yml"))
+        flow = read(".github", "workflows", "site-cloudflare.yml")
+        self.assertIn("explorers/index.html _site/explorers/", flow)
+        self.assertIn("pictures/v1/[hm][0-9]*.webp _site/assets/explorers/v1/", flow)
+        self.assertIn('"/assets/explorers/v1/"', page)
+        self.assertEqual(page.count('id="now"></script>'), 1)  # mcp-server/owner fills it
+        self.assertIn('"explorers/index.html"', read(".github", "workflows", "keys-worker.yml"))
 
     def test_a_pull_request_never_publishes_its_own_pages(self):  # its run writes to the live Workers, so a new page once went out before it was merged
         flow = read(".github", "workflows", "site-cloudflare.yml")
