@@ -50,10 +50,10 @@ import { validFields } from "./query-fields.js";
     disagree:t("Different accounts","说法不同"),pending:t("No result yet","尚无结果")});
   const percent = n => n == null ? "—" : (100*n).toLocaleString(document.documentElement.lang,{maximumFractionDigits:2})+"%";
   function show(data) {
-    // No website was given, so nothing speaks against the number: whoever sent it can say whether it is theirs. Data and payments still ask the owner first.
+    // No website was given, so nothing speaks against the number. Data and payments still ask the owner first.
     const plain = data.action === "connect" && data.status === "review" && data.reasons?.includes("NO_WEBSITE") && data.records?.identity && !data.records.identity.stopped_at &&
       data.reasons.every(k => ["NO_WEBSITE","UNLINKED","UNCONFIRMED"].includes(k));
-    add(output,"h2",plain ? t("This number is active. Please check with the person who sent it that it is theirs.","这个编号正在使用。请向发给你的人确认一下，这是不是对方的编号。") : data.next);
+    add(output,"h2",plain ? t("This number is active.","这个编号正在使用。") : data.next);
     for (const why of data.explanation) add(output,"p",why);
     const r = data.records;
     if (!r) return;
