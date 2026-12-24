@@ -3,8 +3,8 @@
   python sitemap.py SITE
 
 writes SITE/sitemap.xml (a sitemap index) and SITE/sitemap-N.xml (at the site root, so each may list any page), at most 45,000 pages each (the protocol allows
-50,000). A page is listed at its canonical address when it declares one on this site, otherwise at its own path;
-pages marked noindex (the 404 page) are left out, and so is any page whose canonical address is another page.
+50,000). A page is listed at its own path;
+pages marked noindex (the 404 page) are left out, and so is any page whose canonical address is another page, on this site or another.
 """
 import html
 import os
@@ -54,7 +54,7 @@ def pages(site):
             m = CANON.search(head)
             if m:
                 c = html.unescape(m.group(1).decode("utf-8", "replace"))
-                if c.startswith(SITE + "/") and c != own and c.rstrip("/") != own.rstrip("/"):
+                if c.rstrip("/") != own.rstrip("/"):
                     continue  # another page is the one to list
             out.add(own)
     return sorted(out)

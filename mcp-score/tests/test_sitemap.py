@@ -30,6 +30,8 @@ class Sitemap(unittest.TestCase):
         put(d, "404.html", '<meta name="robots" content="noindex">')
         put(d, "hidden/index.html", '<meta name="robots" content="noindex, follow">')
         put(d, "old/index.html", '<link rel="canonical" href="https://synthfide.com/mcp/">')
+        # 2026-12-24: a template of id.synthfide.com was listed, because its canonical address is on another host
+        put(d, "copy/page.html", '<link rel="canonical" href="https://id.synthfide.com/explorer">')
         open(os.path.join(d, "llms.txt"), "w").write("x")
         return d
 

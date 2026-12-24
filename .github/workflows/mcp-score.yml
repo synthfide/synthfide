@@ -1072,8 +1072,8 @@ jobs:
         # after the agent profiles, so the score-card budget counts them and the site stays under the size limit
         run: |
           mkdir -p _site
-          # the restored _agents build is already copied into _site/agents above; a second copy only fills the site
-          rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' --exclude /agents --exclude /_agents --exclude /_profiles --exclude /_ledger_o --exclude /_ledger_g --exclude /_o_work --exclude /_g_work --exclude /_usage_pending --exclude /_agent_pending --exclude __pycache__ ./ _site/
+          # only what the public site needs from the repository; the build steps add the rest
+          xargs -a deploy/public-files.txt cp -r --parents -t _site
           if [ -s _site/agents/api/index.json ]; then python site/build.py _site; fi
           python mcp-score/retention.py for-build ledger "$RUNNER_TEMP/scores" "$SCAN_DAY"
           python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --score-at "$SCORE_AT" --only-scanned --psl /tmp/psl.dat --claims /tmp/claims-live.json --cards /tmp/cards --history "$RUNNER_TEMP/scores/history" --outcomes "$RUNNER_TEMP/scores/outcomes/history" --sources mcp-score/data/sources --osv mcp-score/data/osv.json --tools mcp-score/data/tools-kept.json.gz

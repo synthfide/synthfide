@@ -3,6 +3,8 @@ import io
 import json
 import os
 import random
+import shlex
+import subprocess
 import tempfile
 import unittest
 from unittest import mock
@@ -102,12 +104,23 @@ class Split(unittest.TestCase):
         self.assertTrue(all(n <= split.CAP + 1 for n in plan["held"].values()))
         self.assertTrue(any(r["pattern"].startswith("a.test/agents/a/") for r in plan["routes"]))
 
-    def test_site_copies_only_the_checked_agent_profiles(self):
-        root = os.path.join(os.path.dirname(__file__), "..", "..", ".github", "workflows")
-        with open(os.path.join(root, "mcp-score.yml"), encoding="utf-8") as f:
-            rsync = next(line for line in f if "rsync -a" in line and "./ _site/" in line)
-        self.assertIn("--exclude /_agents ", rsync)
-        self.assertIn("--exclude __pycache__ ", rsync)
+    def test_site_takes_only_the_listed_files_from_the_repository(self):
+        # 2026-12-24: every source file was published too, and a page template of the owner Worker reached Google
+        root = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", ".."))
+        copy = "xargs -a deploy/public-files.txt cp -r --parents -t "
+        for name in ("mcp-score.yml", "mcp-score-dryrun.yml"):
+            with open(os.path.join(root, ".github", "workflows", name), encoding="utf-8") as f:
+                flow = f.read()
+            self.assertEqual(flow.count(copy + "_site\n"), 1, name)
+            self.assertNotIn("rsync", flow, name)
+        d = self.enterContext(tempfile.TemporaryDirectory())
+        subprocess.run(copy + shlex.quote(d), shell=True, check=True, cwd=root)
+        got = split.files(d)
+        self.assertEqual([p for p in got if p.endswith(".html")], [
+            "404.html", "explorers/index.html", "index.html", "privacy/index.html", "records/index.html",
+            "terms/index.html", "zh/index.html"])
+        kinds = {os.path.splitext(p)[1] for p in got}
+        self.assertLessEqual(kinds, {".html", ".css", ".js", ".json", ".txt", ".png", ".svg", ".webp", ".ico", ".woff2"})
 
     def test_plan_is_the_same_for_the_same_site(self):
         names = self.names(600, 6)

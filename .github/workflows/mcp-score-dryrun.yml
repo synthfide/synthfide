@@ -104,7 +104,7 @@ jobs:
       - name: Build site
         run: |
           mkdir -p _site
-          rsync -a --exclude .git --exclude .github --exclude _site --exclude ledger --exclude 'mcp-score/data' ./ _site/
+          xargs -a deploy/public-files.txt cp -r --parents -t _site
           python mcp-score/retention.py for-build ledger "$RUNNER_TEMP/scores" "$SCAN_DAY"
           python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --score-at "$SCORE_AT" --only-scanned --psl /tmp/psl.dat --claims ledger/claims.json --cards /tmp/cards --history "$RUNNER_TEMP/scores/history" --sources mcp-score/data/sources
       - name: Render score cards
