@@ -211,3 +211,12 @@ test("a matching latest number and a conflicting profile never blame the current
     }
   }
 });
+test("a number without a website is said to be in use; a stop, a conflict, data and payments keep their warning",async()=>{
+  const identity={id:number,first_at:"2026-12-24"}, base={status:"review",action:"connect",reasons:["NO_WEBSITE","UNCONFIRMED"],next:"先停下来问主人。",explanation:[],
+    records:{identity,total:0,partners:0,results:{},statements:[],receipts:[],next_offset:null}};
+  const heading=async data=>{const {ui,submit}=load([data]);await submit();return ui.results.children[0].textContent;};
+  assert.equal(await heading(base),"这个编号正在使用。");
+  for(const other of [{action:"pay"},{action:"share_data"},{status:"mismatch",reasons:["NO_WEBSITE","STOPPED"]},{status:"unknown",reasons:["NO_WEBSITE","UNAVAILABLE"]},{reasons:["NO_WEBSITE","KEY_ONLY"]},{reasons:["UNLINKED","UNCONFIRMED"]},
+    {records:{...base.records,identity:null}},{records:{...base.records,identity:{...identity,stopped_at:"2026-12-24"}}}])
+    assert.equal(await heading({...base,...other}),base.next,JSON.stringify(other));
+});

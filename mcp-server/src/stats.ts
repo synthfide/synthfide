@@ -3,11 +3,12 @@
 // can make one read-only token for an agent. It reads the dashboard and record pages as JSON.
 // The owner can replace or revoke it at any time. Only its SHA-256 is stored.
 import { readRecords, TOOL_NAMES, type RecordPage } from "./usage-records.js";
+import { linkDays, type LinkDay } from "./hosted.js";
 import { gh, sign, unsign, type DB, type Deps } from "./claim.js";
 import { clearLogin, cookieOf, deps, githubLogin, onSignIn, rand, type ClaimEnv } from "./claimhttp.js";
 import { board, channels, DAYS, decisions, experience, recentReports, TARGETS, type Board, type Channels, type Decisions, type Week, type Experience, type RecentReport, type Row } from "./usage.js";
 
-type Env = ClaimEnv & { STATS_OWNER_ID?: string; STATS_GITHUB_TOKEN?: string };
+type Env = ClaimEnv & { STATS_OWNER_ID?: string; STATS_GITHUB_TOKEN?: string; HOSTED_KEYS?: unknown };
 
 export const PRIVATE = { "cache-control": "no-store, private", "x-robots-tag": "noindex, nofollow", "referrer-policy": "same-origin", "x-content-type-options": "nosniff" };
 const CSP = "default-src 'none'; script-src 'self'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'";
@@ -95,8 +96,8 @@ export async function stats(req: Request, env: Env, path: string, url: URL): Pro
         { headers: { "content-type": "application/json; charset=utf-8", ...PRIVATE } });
     }
     const b = await boardForReader(db);
-    const [chans, recent] = await Promise.all([channels(db, b.today), recentReports(db)]); // recent: the same fields as the owner's page, no network or ticket ids
-    return new Response(JSON.stringify({ read_only: true, ...b, channels: chans ?? null, recent_reports: recent ?? null }), { headers: { "content-type": "application/json; charset=utf-8", ...PRIVATE } });
+    const [chans, recent, links] = await Promise.all([channels(db, b.today), recentReports(db), linkDays(env.HOSTED_KEYS)]); // recent: the same fields as the owner's page, no network or ticket ids
+    return new Response(JSON.stringify({ read_only: true, ...b, channels: chans ?? null, recent_reports: recent ?? null, id_links: links }), { headers: { "content-type": "application/json; charset=utf-8", ...PRIVATE } });
   }
   if (path === "/stats/app.js" && req.method === "GET") return new Response(APP, { headers: { "content-type": "text/javascript; charset=utf-8", ...PRIVATE } });
   const d = deps(env);
@@ -114,12 +115,12 @@ export async function stats(req: Request, env: Env, path: string, url: URL): Pro
   if (path === "/stats" && req.method === "GET") {
     if (!owner) return html(shell(zh, signIn(zh)));
     const data = await board(db);
-    const [trial, choices, chans, recent] = await Promise.all([
+    const [trial, choices, chans, recent, links] = await Promise.all([
       experience(db, data.today, new Date(Date.now() - DAYS * 86400_000).toISOString()),
       decisions(db, data.today, new Date(Date.now() - DAYS * 86400_000).toISOString()),
-      channels(db, data.today), recentReports(db),
+      channels(db, data.today), recentReports(db), linkDays(env.HOSTED_KEYS),
     ]);
-    return html(shell(zh, render(data, zh, trial, choices, chans, recent) + await reader(zh, db, q, ownerId(env)!), true));
+    return html(shell(zh, render(data, zh, trial, choices, chans, recent, links) + await reader(zh, db, q, ownerId(env)!), true));
   }
   // the owner's forms: a POST from this site's own page with the owner's session; anything else is not found
   if (req.method !== "POST" || !owner || req.headers.get("origin") !== url.origin || !db) return NOT_FOUND();
@@ -285,6 +286,20 @@ const explanation = (message: string) => `<p class="s">${esc(message)}</p>`;
 function table(headers: string[], body: string, empty: string): string {
   const headings = headers.map(h => `<th scope="col">${esc(h)}</th>`).join("");
   return `<div class="w"><table><thead><tr>${headings}</tr></thead><tbody>${body || `<tr><td colspan="${headers.length}" class="m">${esc(empty)}</td></tr>`}</tbody></table></div>`;
+}
+
+/** How one person's link brings the next: opened, pressed, got an ID, connected an agent, passed it on. */
+function linkSection(links: LinkDay[] | null, zh: boolean): string {
+  const T: Translate = (en, z) => (zh ? z : en), kinds = ["open", "press", "new", "bound", "passed"];
+  const n = (kind: string, day?: string) => (links ?? []).reduce((s, r) => s + (r.kind === kind && (!day || r.day === day) ? r.n : 0), 0);
+  const names = [T("Links opened", "链接被打开"), T("Pressed “Get mine”", "点了“我也领一个”"), T("Got an ID", "领到编号"), T("Connected an agent", "绑定了智能体"), T("Their own link was opened", "自己的链接也被打开")];
+  const rate = n("open") ? `${Math.round(n("new") / n("open") * 100)}` : "—", days = [...new Set((links ?? []).map(r => r.day))];
+  return `<h2>${T("Does one person bring the next?", "一个人会带来下一个人吗？")}</h2>` + (links ? `<div class="g">
+${tile(T("New IDs for every 100 opens, last 30 days", "近 30 天，每打开 100 次带来几个新编号"), rate, T("The higher, the better links bring in new people. Wait for 100 opens before judging.", "越高，说明链接越能带来新人。满 100 次打开后再看才准。"))}
+${names.map((name, i) => tile(name, num(n(kinds[i])), T("Total of the last 30 days.", "近 30 天合计。"))).join("\n")}
+</div>${explanation(T("Only totals are kept, never who or whose link. The last two count people within 7 days of getting their ID.", "只记总数，不记是谁，也不记是谁的链接。最后两项只算领到编号后 7 天内的人。"))}
+<details><summary>${T("Day by day", "每天的数字")}</summary>${table([T("Date", "日期"), ...names], days.map(d => `<tr><td>${esc(d)}</td>${kinds.map(k => `<td>${num(n(k, d))}</td>`).join("")}</tr>`).join(""), T("No links opened yet", "还没有人打开过链接"))}</details>`
+    : warning(T("These figures could not be read. Try again in a minute.", "这些数字暂时读不到，请过一分钟刷新。")));
 }
 
 /** Only the aggregate row counts each group once across all channels. */
@@ -692,7 +707,7 @@ export function renderRecords(data: RecordPage, params: URLSearchParams, zh: boo
   return body;
 }
 
-export function render(d: Board, zh: boolean, trial?: Experience, choices?: Decisions, chans?: Channels, recent?: RecentReport[]): string {
+export function render(d: Board, zh: boolean, trial?: Experience, choices?: Decisions, chans?: Channels, recent?: RecentReport[], links?: LinkDay[] | null): string {
   const T: Translate = (en, z) => (zh ? z : en);
   const nodata = T("no data", "暂无数据");
   const unreadable = T("could not be read", "暂时读不到");
@@ -953,6 +968,7 @@ ${explanation(T(
     + experienceSection(trial, T)
     + decisionSection(choices, T)
     + recentSection(recent, zh, T)
+    + (links === undefined ? "" : linkSection(links, zh))
     + participation
     + callers
     + history

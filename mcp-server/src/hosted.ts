@@ -18,6 +18,9 @@ export interface Keys {
   unsentStops(): Promise<{ id: string; publication: string }[]>;
   stopSent(id: string): Promise<void>;
 }
+/** Daily totals of the links to numbers' pages. Kept apart from "Keys": only the owner's dashboard reads them. */
+export type LinkDay = { day: string; kind: string; n: number };
+export const linkDays = (keys: unknown): Promise<LinkDay[] | null> => Promise.resolve().then(() => (keys as { linkTotals(): Promise<LinkDay[]> }).linkTotals()).catch(() => null);
 export interface Hosted { keys: Keys; db: DB; token: string; now?: () => number }
 
 export const SIGN_IN = "https://id.synthfide.com", RESOURCE = "https://mcp.synthfide.com/mcp", METADATA = "https://mcp.synthfide.com/.well-known/oauth-protected-resource/mcp";
