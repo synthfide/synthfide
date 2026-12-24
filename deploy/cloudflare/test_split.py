@@ -77,7 +77,7 @@ class Split(unittest.TestCase):
         d = self.enterContext(tempfile.TemporaryDirectory())
         site(os.path.join(d, "site"), self.names(20), ["index.html", "explorers/index.html"])
         routes = {r["pattern"]: r["worker"] for r in split.main(os.path.join(d, "site"), os.path.join(d, "out"), ["a.test"])["routes"]}
-        self.assertTrue(os.path.exists(os.path.join(d, "out", routes["a.test/explorers/*"], "public", "explorers", "index.html")))
+        self.assertTrue(os.path.exists(os.path.join(d, "out", routes["a.test/explorers*"], "public", "explorers", "index.html")))
 
     def test_headers_file_keeps_cors_and_hides_the_preview_host(self):
         d, plan = self.build(self.names(50, 5))

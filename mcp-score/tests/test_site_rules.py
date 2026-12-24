@@ -96,6 +96,12 @@ class WorksWithoutJavaScript(unittest.TestCase):
         self.assertIn('href="../explorers/?lang=zh-CN"', read("zh", "index.html"))
         self.assertIn("explorers/index.html _site/explorers/", read(".github", "workflows", "site-cloudflare.yml"))
 
+    def test_a_pull_request_never_publishes_its_own_pages(self):  # its run writes to the live Workers, so a new page once went out before it was merged
+        flow = read(".github", "workflows", "site-cloudflare.yml")
+        pages = re.search(r"= pull_request \]; then.*?for f in ([^;]+); do", flow, re.S)
+        self.assertLess(pages.end(), flow.index("cp -n 404.html _site/"))
+        self.assertEqual(set(pages[1].split()), {"404.html"} | set(re.findall(r"cp (\w+/index\.html) _site/", flow)))
+
     def test_terms_page_is_built_in_both_languages_and_every_footer_links_it(self):
         import sys
         sys.path.insert(0, os.path.join(ROOT, "mcp-score"))
