@@ -1,12 +1,12 @@
 // Numbers whose keys Synthfide keeps: the tools a connected agent uses, and the sign-in they ask for.
 // 由 Synthfide 保管钥匙的编号：智能体连接后使用的工具，以及需要时请主人登录。
-import { createHash } from "node:crypto";
+import { createHash, randomBytes } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { DB } from "./claim.js";
 import type { Refusal, Scope } from "./custody.js";
 import type { Lang } from "./data.js";
-import { did, receipt, receiptHash, signedReceipt, types, uploadPermission, verifies, type Message, type Receipt } from "./identity.js";
+import { challenge, did, receipt, receiptHash, signedReceipt, types, uploadPermission, verifies, type Message, type Receipt } from "./identity.js";
 import { identity, statement, uploadReceipt } from "./records.js";
 
 type Answer<T> = ({ ok: true } & T) | { ok: false; why: Refusal };
@@ -24,7 +24,7 @@ export const linkDays = (keys: unknown): Promise<LinkDay[] | null> => Promise.re
 export interface Hosted { keys: Keys; db: DB; token: string; now?: () => number }
 
 export const SIGN_IN = "https://id.synthfide.com", RESOURCE = "https://mcp.synthfide.com/mcp", METADATA = "https://mcp.synthfide.com/.well-known/oauth-protected-resource/mcp";
-const NEEDS: Record<string, Scope[]> = { my_number: ["open"], sign_receipt: ["open", "receipt"] }; // publishing is asked for separately, because an owner may refuse it
+const NEEDS: Record<string, Scope[]> = { my_number: ["open"], sign_receipt: ["open", "receipt"], confirm_number: ["open", "confirm"] }; // publishing is asked for separately, because an owner may refuse it
 export const resourceMetadata = { resource: RESOURCE, authorization_servers: [SIGN_IN], bearer_methods_supported: ["header"],
   scopes_supported: ["open", "confirm", "receipt", "publish"], resource_name: "Synthfide" };
 
@@ -41,7 +41,7 @@ export async function collectStops(db: DB, keys: Keys) {
 export async function gate(keys: Keys, body: string, authorization: string | null, agent: string, preview = false, bind = false): Promise<{ token: string } | { response: Response } | null> {
   let calls: unknown;
   try { calls = JSON.parse(body); } catch { return null; }
-  const call = (Array.isArray(calls) ? calls : [calls]).find(c => c?.method === "tools/call" && Object.hasOwn(NEEDS, String(c.params?.name)));
+  const call = (Array.isArray(calls) ? calls : [calls]).find(c => c?.method === "tools/call" && Object.hasOwn(NEEDS, String(c.params?.name)) && (bind || c.params.name !== "confirm_number"));
   if (!call && !bind) return null;
   const token = /^Bearer (\S{1,200})$/i.exec(authorization ?? "")?.[1] ?? "";
   const state = token ? await keys.allowed(token, call ? NEEDS[call.params.name] : []) : "not_connected";
@@ -53,7 +53,7 @@ export async function gate(keys: Keys, body: string, authorization: string | nul
   return { response: Response.json({ error, error_description: text, message: status === 401 ? "Connect Synthfide first. / 请先连接 Synthfide。" : "The owner has not allowed this. / 主人没有允许这一项。" }, { status, headers: { "www-authenticate": challenge } }) };
 }
 
-const WHY: Record<Refusal | "partner" | "mismatch" | "public" | "records", Record<Lang, string>> = {
+const WHY: Record<Refusal | "partner" | "mismatch" | "public" | "records" | "code" | "other_number" | "own_number" | "many_codes" | "old_answer" | "other_side", Record<Lang, string>> = {
   not_connected: { en: "The connection ended. Ask the owner to connect Synthfide again.", zh: "连接已断开，请主人重新连接 Synthfide。" },
   not_allowed: { en: "The owner has not allowed this. Ask the owner to connect Synthfide again and allow it.", zh: "主人没有允许这一项，请主人重新连接 Synthfide 并勾选。" },
   not_found: { en: "This connection has no such number. Call my_number first.", zh: "这个连接下没有该编号，请先调用 my_number。" },
@@ -67,6 +67,12 @@ const WHY: Record<Refusal | "partner" | "mismatch" | "public" | "records", Recor
   public: { en: "This receipt is marked public, so nothing was signed. Ask the other side for a new one with private set to true.", zh: "这张收据标明要公开，本次没有签名。请对方用 private: true 重新生成一张。" },
   used_up: { en: "This owner has opened five numbers, the most allowed. No more can be opened.", zh: "这位主人已开过 5 个编号，达到上限，不能再开新编号。" },
   records: { en: "Signed, but the public record is unavailable right now. Call again with the same receipt.", zh: "已签名，公开记录暂时无法写入。请用同一张收据再试一次。" },
+  code: { en: "This code is not valid for your number. It may be mistyped, more than an hour old, or meant for someone else. Nothing was confirmed. Ask the other side for a new one.", zh: "这个确认码对你的编号无效：可能输错了、超过一小时，或是给别人的。本次没有确认，请对方重新发一个。" },
+  other_number: { en: "This code was not made by the number you named, so nothing was confirmed. Someone may have passed on a code from somebody else. Stop and tell your owner.", zh: "这个确认码不是你填的那个编号发出的，本次没有确认。可能有人转来了别人的确认码。请先停下来，告诉主人。" },
+  own_number: { en: "That is your own number. Fill in the other side's number.", zh: "这是你自己的编号，请填对方的编号。" },
+  many_codes: { en: "Too many codes are waiting for an answer. Try again in an hour.", zh: "等待回答的确认码太多了，请一小时后再试。" },
+  old_answer: { en: "That confirmation is more than ten minutes old and no longer counts. Make a new code to confirm again.", zh: "这次确认已超过十分钟，不再有效。请重新发一个确认码。" },
+  other_side: { en: "The other number has no public registration or was stopped, so it cannot be confirmed. Tell your owner before going on.", zh: "对方编号没有公开登记或已停用，无法确认。继续之前请先告诉主人。" },
 };
 const RESULTS = { accepted: ["delivered", "accepted"], rejected: ["delivered", "rejected"], pending: ["delivered", "pending"], not_delivered: ["not_delivered", "rejected"] } as const;
 type Outcome = keyof typeof RESULTS;
@@ -145,13 +151,89 @@ export async function signReceipt(h: Hosted, job: Job): Promise<Signed | Failed>
   return { ...result, published: true };
 }
 
+/** One hour: long enough for two owners who pass the words on by hand. / 一小时，够两位主人手动转发。 */
+export const CODE_LIFE = 3_600_000;
+/** An answer counts for ten minutes. Who is talking now is asked again after that. / 回答十分钟内有效，之后要重新确认。 */
+export const ANSWER_LIFE = 600_000;
+const CODES = 20, codeOf = z.string().regex(/^[a-z2-7]{20}$/), sha = (s: string) => createHash("sha256").update(s).digest("hex");
+const newCode = () => Array.from(randomBytes(20), b => "abcdefghijklmnopqrstuvwxyz234567"[b & 31]).join("");
+type Confirming = { asker: string; target: string; nonce: string; expires: number; answer: string | null; answered: number | null };
+export type Confirmed = { id: string; partner: string; status: "waiting" | "confirmed"; role: "asked" | "answered"; code: string; expires_at: string; confirmed_at: string | null };
+const SIGNING = 60_000; // the signed time ends this long after the answer, so the answer's own time is signed as well
+/** "I am this number, talking to that one", for one code only. */
+const proof = (id: string, to: string, session: string, nonce: string, now: number) =>
+  challenge.parse({ protocol: 1, kind: "confirm", id, address: to, purpose: "connect", session, nonce, expires: now + SIGNING, channel: null });
+/** The kept answer, checked again each time and for both sides, against the key the answering number uses now. */
+const holds = (row: Confirming, hash: string, key: string) => {
+  const { message, signature } = JSON.parse(row.answer!), m = challenge.safeParse(message);
+  return m.success && m.data.id === row.target && m.data.address === row.asker && m.data.session === hash && m.data.nonce === row.nonce
+    && m.data.expires - SIGNING === row.answered && verifies(key, m.data, signature);
+};
+export const purgeCodes = (db: DB, now = Date.now()) => db.prepare("DELETE FROM sf_codes WHERE expires<=?").bind(now).run();
+
+/** Shows that the agent answering a code holds the number it gives. The asker makes a code for one number; only that number's
+ * connection can answer it, and only when it names the asker itself, so a code passed on from another talk is refused.
+ * 确认正在回答的智能体确实持有它报出的编号：确认码只给一个编号用，回答的一方还要自己填出发问方的编号，转来的确认码对不上。 */
+export async function confirmNumber(h: Hosted, partner: string, given?: string): Promise<Confirmed | Failed> {
+  const clock = h.now ?? Date.now, mine = await myNumber(h);
+  if ("why" in mine) return mine;
+  const me = mine.id;
+  if (partner === me) return { why: "own_number" };
+  const other = async () => { const row = await identity(h.db, partner); return row && !row.stopped_at ? row : null; };
+  const done = (role: Confirmed["role"], code: string, expires: number, at: number | null): Confirmed => ({ id: me, partner, role, code,
+    status: at === null ? "waiting" : "confirmed", expires_at: new Date(at === null ? expires : at + ANSWER_LIFE).toISOString(), confirmed_at: at === null ? null : new Date(at).toISOString() });
+  if (given === undefined) {
+    if (!await other()) return { why: "other_side" };
+    const code = newCode(), nonce = randomBytes(32).toString("hex");
+    const now = clock(), expires = now + CODE_LIFE;
+    await purgeCodes(h.db, now);
+    const made = await h.db.prepare(`INSERT INTO sf_codes(hash,asker,target,nonce,expires) SELECT ?1,?2,?3,?4,?5
+      WHERE (SELECT count(*) FROM sf_codes WHERE asker=?2)<?6`).bind(sha(code), me, partner, nonce, expires, CODES).run();
+    if (!made.meta.changes) return { why: "many_codes" };
+    // The asker signs too: a paused number makes no codes, and the owner sees each use in the log. Nobody has the code before that.
+    let signed = false;
+    try {
+      const asked = await h.keys.sign(h.token, me, proof(me, partner, sha(code), nonce, clock()));
+      signed = asked.ok;
+      return asked.ok ? done("asked", code, expires, null) : { why: asked.why };
+    } finally { if (!signed) await h.db.prepare("DELETE FROM sf_codes WHERE hash=?").bind(sha(code)).run(); }
+  }
+  const code = codeOf.safeParse(given.trim().toLowerCase());
+  if (!code.success) return { why: "code" };
+  const hash = sha(code.data);
+  const find = () => h.db.prepare("SELECT asker,target,nonce,expires,answer,answered FROM sf_codes WHERE hash=? AND expires>?").bind(hash, clock()).first<Confirming>();
+  const row = await find();
+  if (!row || ![row.asker, row.target].includes(me)) return { why: "code" };
+  if (partner !== (me === row.asker ? row.target : row.asker)) return { why: "other_number" };
+  if (row.answered !== null && clock() >= row.answered + ANSWER_LIFE) return { why: "old_answer" };
+  const live = await other();
+  if (!live) return { why: "other_side" };
+  if (me === row.asker) {
+    if (!row.answer) return done("asked", code.data, row.expires, null);
+    return holds(row, hash, live.signing) ? done("asked", code.data, row.expires, row.answered) : { why: "partner" };
+  }
+  if (!row.answer) {
+    const m = proof(me, row.asker, hash, row.nonce, clock());
+    const s = await h.keys.sign(h.token, me, m);
+    if (!s.ok) return { why: s.why };
+    const at = m.expires - SIGNING;
+    await h.db.prepare("UPDATE sf_codes SET answer=?1,answered=?2,expires=max(expires,?3) WHERE hash=?4 AND answer IS NULL AND expires>?5")
+      .bind(JSON.stringify({ message: m, signature: s.signature }), at, at + ANSWER_LIFE, hash, clock()).run();
+  }
+  const kept = await find();
+  if (!kept?.answer) return { why: "code" };
+  const own = await identity(h.db, me);
+  return own && holds(kept, hash, own.signing) ? done("answered", code.data, kept.expires, kept.answered) : { why: "partner" };
+}
+
 const lang = z.enum(["en", "zh"]).default("en").describe("en or zh / 回答语言");
 const write = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true };
 const signsIn = (name: string) => ({ securitySchemes: [{ type: "oauth2", scopes: NEEDS[name] }] });
 export const recordPage = (id: string) => "https://synthfide.com/records/#" + id;
 
-/** Listed for everyone; the gate above asks for sign-in when one of them is called. */
-export function registerHosted(server: McpServer, h: Hosted | null) {
+/** Listed for everyone; the gate above asks for sign-in when one of them is called.
+ * Only the address for binding ("bind") offers confirm_number. */
+export function registerHosted(server: McpServer, h: Hosted | null, bind = false) {
   const say = (data: Record<string, unknown>, text: string, isError = false) => ({ content: [{ type: "text" as const, text }], structuredContent: data, ...(isError ? { isError } : {}) });
   const failed = (l: Lang, why: Failed["why"]) => say({ ok: false, why }, WHY[why][l], true);
   const run = async <T extends object>(l: Lang, work: (h: Hosted) => Promise<T | Failed>, show: (r: T) => ReturnType<typeof say>) => {
@@ -165,6 +247,28 @@ export function registerHosted(server: McpServer, h: Hosted | null) {
   }, ({ lang: l }) => run(l, myNumber, r => say({ ok: true, ...r, record: recordPage(r.id), manage: SIGN_IN },
     l === "zh" ? `${r.created ? "已开通" : "已找到"}你的公开编号：${r.id}\n把它发给合作方，对方就能查到你的记录。公开记录：${recordPage(r.id)}\n主人可在这里管理：${SIGN_IN}`
       : `${r.created ? "Your public number is open" : "This is your public number"}: ${r.id}\nSend it to the other side so they can look up your record. Public record: ${recordPage(r.id)}\nYour owner can manage it at ${SIGN_IN}`)));
+  if (bind) server.registerTool("confirm_number", {
+    title: "Confirm who is talking / 确认正在说话的是谁",
+    description: "Numbers are public, so anyone can copy one. This shows whether the agent talking to you really holds the number it gives. With only partner, it returns a code and a line to send to the other side. The other side passes the same code here, with your number as partner. After that, the same call with the code shows the result. It works for numbers from id.synthfide.com whose agent is connected. A code can be answered for one hour, and an answer counts for ten minutes. partner is the number you know from your own talk; a number that arrives together with the code proves nothing. The result is about the number only, not about the quality of its work or any payment.\n编号是公开的，谁都能抄。这个工具确认正在和你说话的智能体是否真的持有它报出的编号。只填 partner 时，返回一个确认码和一句发给对方的话。对方在这里填同一个确认码，partner 填你的编号。之后用同一个确认码再查，就能看到结果。适用于在 id.synthfide.com 领取并已绑定智能体的编号。确认码一小时内可以回答，回答后十分钟内有效。partner 要填你在自己的对话里知道的编号；和确认码一起发来的编号不能证明什么。结果只说明编号属实，不代表做事质量，也不涉及付款。",
+    inputSchema: {
+      partner: did.describe("Number of the agent you are talking with / 正在和你说话的智能体的编号"),
+      code: z.string().max(40).optional().describe("Leave out to start. Fill in to answer a code you received, or to see the result of yours / 发起时不填；回答收到的确认码，或查看自己发出的结果时填写"),
+      lang,
+    },
+    annotations: { ...write, idempotentHint: false }, _meta: signsIn("confirm_number"),
+  }, ({ lang: l, partner, code }) => run(l, x => confirmNumber(x, partner, code), r => {
+    const zh = l === "zh", at = r.confirmed_at?.slice(0, 16).replace("T", " ") + " UTC";
+    if (r.status === "waiting") {
+      const send = zh ? `请确认你的编号：在 Synthfide 连接里用 confirm_number，code 填 ${r.code}，partner 填你所知道的我的编号。一小时内有效。`
+        : `Please confirm your number: use confirm_number in your Synthfide connection, with code ${r.code} and, as partner, my number as you know it. It is valid for one hour.`;
+      return say({ ok: true, ...r, send }, code === undefined
+        ? (zh ? `把这句话发给对方：\n${send}\n对方要先知道你的编号：${r.id}\n对方回答后，用同一个确认码再查一次结果。` : `Send this to the other side:\n${send}\nThey need to know your number first: ${r.id}\nOnce they have answered, the same code shows the result.`)
+        : (zh ? "对方还没有回答，现在还不能确认是它。" : "No answer yet, so it is not confirmed who is talking."));
+    }
+    return say({ ok: true, ...r }, r.role === "asked"
+      ? (zh ? `已确认：持有编号 ${r.partner} 的智能体在 ${at} 回答了你的确认码，十分钟内有效。只说明编号属实，付款和个人信息仍由主人决定。` : `Confirmed: the agent holding ${r.partner} answered your code at ${at}. It counts for ten minutes. This is about the number only. Payments and personal details stay with your owner.`)
+      : (zh ? `已回答。这个确认码确实由编号 ${r.partner} 发出，对方现在能看到你已确认。` : `Answered. The code was made by ${r.partner}, and the other side can now see that you are confirmed.`));
+  }));
   server.registerTool("sign_receipt", {
     title: "Sign a receipt for finished work / 为完成的合作签收据",
     description: "Signs a receipt for a finished job with another agent, when the owner wants one. Starting a receipt needs partner (their number), my_role, work, date and result, and returns a receipt for the other side to sign. Answering one needs receipt (theirs, unchanged) and the result as seen on this side; it is signed only if both agree, then published when both owners allow it. The result is what actually happened, including work that was rejected or not delivered. Names and private details do not belong in a receipt.\n主人需要时，为和另一个智能体完成的合作签收据。由这边先签，需要对方编号、自己的角色、工作类型、日期和结果，返回的收据供对方签名。对方先签时，需要原样的 receipt 和这边看到的结果，两边一致才会签名；双方主人都允许时公开。结果按真实情况填写，包括没通过或没交付；收据里不写姓名或私人信息。",

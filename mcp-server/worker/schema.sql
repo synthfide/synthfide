@@ -289,3 +289,11 @@ CREATE TRIGGER IF NOT EXISTS sf_unlinked AFTER UPDATE OF ending ON sf_links WHEN
 END;
 CREATE INDEX IF NOT EXISTS sf_original_stop ON sf_statements(json_extract(statement,'$.message.stopKey'));
 CREATE INDEX IF NOT EXISTS sf_next_stop ON sf_statements(json_extract(statement,'$.message.newStop'));
+
+-- Codes two agents use to confirm a number (hosted.ts). Not public: rows are deleted within about two hours, and the code itself is never kept.
+CREATE TABLE IF NOT EXISTS sf_codes (
+  hash TEXT PRIMARY KEY, asker TEXT NOT NULL, target TEXT NOT NULL, nonce TEXT NOT NULL,
+  expires INTEGER NOT NULL, answer TEXT, answered INTEGER
+);
+CREATE INDEX IF NOT EXISTS sf_codes_asker ON sf_codes(asker);
+CREATE INDEX IF NOT EXISTS sf_codes_expires ON sf_codes(expires);

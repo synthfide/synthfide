@@ -34,6 +34,7 @@ export const TOOL_NAMES: Record<string, [string, string]> = {
   http_claim_verify: ["Verify a server claim", "核验服务器认领"],
   my_number: ["Open or find a public number", "开通或找回公开编号"],
   sign_receipt: ["Sign a receipt", "签收据"],
+  confirm_number: ["Confirm who is talking", "确认对方是谁"],
   mcp_initialize: ["Start a connection", "建立连接"],
   mcp_request: ["Connect to the service", "连接服务"],
 };

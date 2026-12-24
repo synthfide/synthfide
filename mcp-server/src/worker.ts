@@ -9,7 +9,7 @@ import { identityCheck, websiteResult, type Lookup } from "./identitycheck.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { NotFound, ScoreClient } from "./data.js";
-import { collectStops, gate, resourceMetadata, type Keys as HostedKeys } from "./hosted.js";
+import { collectStops, purgeCodes, gate, resourceMetadata, type Keys as HostedKeys } from "./hosted.js";
 import { createServer } from "./server.js";
 import { findInput } from "./find-tool.js";
 import { AGENT_DISCLAIMER, checkResult, findResult, locateTarget, publicAgent, publicServer, serverSubject, SERVER_VERSION, withTicket } from "./tools.js";
@@ -428,7 +428,7 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
       const transport = new WebStandardStreamableHTTPServerTransport({ sessionIdGenerator: undefined, enableJsonResponse: true });
       const store = env.FEEDBACK;
       await createServer(scores(env), {
-        identityLookup: lookupNumber(env),
+        identityLookup: lookupNumber(env), bind: binds(req),
         ...(hosted(env, req) ? { hosted: token ? { keys: hosted(env, req)!, db: env.OUTCOMES as unknown as DB, token } : null } : {}),
         signals: (s: Signal, subject?: string) => {
           if (s.outcome !== "limited") count(s);
@@ -610,6 +610,7 @@ export async function scheduled(env: Env, cron = ""): Promise<number> {
       const db = env.OUTCOMES as unknown as DB;
       await purgeSubmissions(db).catch(() => undefined); // network hashes of submissions: 30 days, first, whatever else fails
       await rollup(db).catch((e) => console.error("rollup unavailable"));
+      await purgeCodes(db).catch(() => console.error("codes unavailable")); // confirmation codes: an hour, then gone
       if (env.HOSTED_KEYS) await collectStops(db, env.HOSTED_KEYS).catch(() => console.error("stops unavailable"));
       await purgeNudges(db, Math.floor(Date.now() / 1000)).catch(() => undefined);
     }
