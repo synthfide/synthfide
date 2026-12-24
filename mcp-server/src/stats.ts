@@ -3,7 +3,7 @@
 // can make one read-only token for an agent. It reads the dashboard and record pages as JSON.
 // The owner can replace or revoke it at any time. Only its SHA-256 is stored.
 import { readRecords, TOOL_NAMES, type RecordPage } from "./usage-records.js";
-import { linkDays, type LinkDay } from "./hosted.js";
+import { countPeople, linkDays, type LinkDay, type People } from "./hosted.js";
 import { gh, sign, unsign, type DB, type Deps } from "./claim.js";
 import { clearLogin, cookieOf, deps, githubLogin, onSignIn, rand, type ClaimEnv } from "./claimhttp.js";
 import { board, channels, DAYS, decisions, experience, recentReports, TARGETS, type Board, type Channels, type Decisions, type Week, type Experience, type RecentReport, type Row } from "./usage.js";
@@ -96,8 +96,8 @@ export async function stats(req: Request, env: Env, path: string, url: URL): Pro
         { headers: { "content-type": "application/json; charset=utf-8", ...PRIVATE } });
     }
     const b = await boardForReader(db);
-    const [chans, recent, links] = await Promise.all([channels(db, b.today), recentReports(db), linkDays(env.HOSTED_KEYS)]); // recent: the same fields as the owner's page, no network or ticket ids
-    return new Response(JSON.stringify({ read_only: true, ...b, channels: chans ?? null, recent_reports: recent ?? null, id_links: links }), { headers: { "content-type": "application/json; charset=utf-8", ...PRIVATE } });
+    const [chans, recent, links, people] = await Promise.all([channels(db, b.today), recentReports(db), linkDays(env.HOSTED_KEYS), countPeople(env.HOSTED_KEYS, ownerId(env))]); // recent: the same fields as the owner's page, no network or ticket ids
+    return new Response(JSON.stringify({ read_only: true, ...b, channels: chans ?? null, recent_reports: recent ?? null, id_links: links, id_people: people }), { headers: { "content-type": "application/json; charset=utf-8", ...PRIVATE } });
   }
   if (path === "/stats/app.js" && req.method === "GET") return new Response(APP, { headers: { "content-type": "text/javascript; charset=utf-8", ...PRIVATE } });
   const d = deps(env);
@@ -115,12 +115,12 @@ export async function stats(req: Request, env: Env, path: string, url: URL): Pro
   if (path === "/stats" && req.method === "GET") {
     if (!owner) return html(shell(zh, signIn(zh)));
     const data = await board(db);
-    const [trial, choices, chans, recent, links] = await Promise.all([
+    const [trial, choices, chans, recent, links, people] = await Promise.all([
       experience(db, data.today, new Date(Date.now() - DAYS * 86400_000).toISOString()),
       decisions(db, data.today, new Date(Date.now() - DAYS * 86400_000).toISOString()),
-      channels(db, data.today), recentReports(db), linkDays(env.HOSTED_KEYS),
+      channels(db, data.today), recentReports(db), linkDays(env.HOSTED_KEYS), countPeople(env.HOSTED_KEYS, ownerId(env)),
     ]);
-    return html(shell(zh, render(data, zh, trial, choices, chans, recent, links) + await reader(zh, db, q, ownerId(env)!), true));
+    return html(shell(zh, render(data, zh, trial, choices, chans, recent, links, people) + await reader(zh, db, q, ownerId(env)!), true));
   }
   // the owner's forms: a POST from this site's own page with the owner's session; anything else is not found
   if (req.method !== "POST" || !owner || req.headers.get("origin") !== url.origin || !db) return NOT_FOUND();
@@ -286,6 +286,22 @@ const explanation = (message: string) => `<p class="s">${esc(message)}</p>`;
 function table(headers: string[], body: string, empty: string): string {
   const headings = headers.map(h => `<th scope="col">${esc(h)}</th>`).join("");
   return `<div class="w"><table><thead><tr>${headings}</tr></thead><tbody>${body || `<tr><td colspan="${headers.length}" class="m">${esc(empty)}</td></tr>`}</tbody></table></div>`;
+}
+
+/** How many people have an ID, and how many are new each day. */
+function peopleSection(p: People | null, zh: boolean, day: string): string {
+  const T: Translate = (en, z) => (zh ? z : en), head = `<h2>${T("How many people have an ID?", "一共多少人领了编号？")}</h2>`;
+  if (!p) return head + warning(T("These figures could not be read. Try again in a minute.", "这些数字暂时读不到，请过一分钟刷新。"));
+  const since = (n: number) => { const from = new Date(Date.parse(day) - n * 86400_000).toISOString().slice(0, 10); return p.days.reduce((s, r) => s + (r.day > from ? r.n : 0), 0); };
+  return `${head}<div class="g">
+${tile(T("People with an ID", "领了编号的人"), num(p.total), T("Everyone who signed in and has an ID, since the first day. Each person counts once.", "从第一天到现在，登录并有编号的人。每人只算一次。"))}
+${tile(T("New today", "今天新增"), num(since(1)), T("Days follow UTC, like the rest of this page.", "和这一页其他数字一样，按 UTC 日期算。"))}
+${tile(T("New in 7 days", "近 7 天新增"), num(since(7)), T("Today included.", "包括今天。"))}
+${tile(T("Temporary IDs right now", "现在的临时编号"), num(p.temporary), T("Got without signing in, and not counted in “People with an ID”. Signing in moves one there, on the day the ID was made. Otherwise it is deleted after 30 days.", "没登录先领的，不算在“领了编号的人”里。登录后就算进去，日期按领到编号那天。30 天没登录会删除。"))}
+${tile(T("Explorers", "探奇用户"), num(p.explorers), T("The same number as on the Explorers page, you included. An owner becomes one on the next visit to their card, so it can be lower.", "和展示页的总人数相同，包含你自己。主人再次打开自己的卡时才会得到探奇编号，所以可能比上面少。"))}
+</div>${p.own ? explanation(T(`Your own ID is left out. Accounts recognised by your GitHub sign-in or the same email: ${num(p.own)}.`, `已排除你自己的编号：按你的 GitHub 登录或相同邮箱，认出 ${num(p.own)} 个账号。`))
+    : warning(T("Your own ID was not recognised, so it may still be counted. Add the GitHub account you use here as a way to sign in to your ID, and it will be left out.", "没认出你自己的编号，所以总数里可能还包含你。在你的编号里，把登录看板用的这个 GitHub 账号加为登录方式，就会自动排除。"))}
+<details><summary>${T("Day by day", "每天的数字")}</summary>${table([T("Date", "日期"), T("New people with an ID", "新领编号的人")], p.days.map(r => `<tr><td>${esc(r.day)}</td><td>${num(r.n)}</td></tr>`).join(""), T("Nobody new in 30 days", "近 30 天没有新人"))}</details>`;
 }
 
 /** How one person's link brings the next: opened, pressed, got an ID, connected an agent, passed it on. */
@@ -707,7 +723,7 @@ export function renderRecords(data: RecordPage, params: URLSearchParams, zh: boo
   return body;
 }
 
-export function render(d: Board, zh: boolean, trial?: Experience, choices?: Decisions, chans?: Channels, recent?: RecentReport[], links?: LinkDay[] | null): string {
+export function render(d: Board, zh: boolean, trial?: Experience, choices?: Decisions, chans?: Channels, recent?: RecentReport[], links?: LinkDay[] | null, people?: People | null): string {
   const T: Translate = (en, z) => (zh ? z : en);
   const nodata = T("no data", "暂无数据");
   const unreadable = T("could not be read", "暂时读不到");
@@ -962,6 +978,7 @@ ${explanation(T(
       "Only you can open this page. " + dateNote + " Tool use counts show at least what was recorded. Each usage report counts once. Ratios use the recorded figures.",
       "只有你能打开这个页面。" + dateNote + "工具至少使用了页面显示的次数。使用反馈按实际收到的份数统计，比例按已记录的数据计算。"))
     + notices
+    + (people === undefined ? "" : peopleSection(people, zh, d.today))
     + activityHead
     + activity
     + channelSection(chans, T)

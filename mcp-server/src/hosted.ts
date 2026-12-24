@@ -21,6 +21,9 @@ export interface Keys {
 /** Daily totals of the links to numbers' pages. Kept apart from "Keys": only the owner's dashboard reads them. */
 export type LinkDay = { day: string; kind: string; n: number };
 export const linkDays = (keys: unknown): Promise<LinkDay[] | null> => Promise.resolve().then(() => (keys as { linkTotals(): Promise<LinkDay[]> }).linkTotals()).catch(() => null);
+/** How many people have a number, without the site owner's own. The same database as above, so also null when it cannot be read. */
+export type People = { total: number; days: { day: string; n: number }[]; temporary: number; explorers: number; own: number };
+export const countPeople = (keys: unknown, owner: number | null): Promise<People | null> => Promise.resolve().then(() => (keys as { people(github: number | null): Promise<People> }).people(owner)).catch(() => null);
 export interface Hosted { keys: Keys; db: DB; token: string; now?: () => number }
 
 export const SIGN_IN = "https://id.synthfide.com", RESOURCE = "https://mcp.synthfide.com/mcp", METADATA = "https://mcp.synthfide.com/.well-known/oauth-protected-resource/mcp";
