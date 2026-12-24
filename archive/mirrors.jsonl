@@ -43,3 +43,10 @@
 {"attempt":1,"checked_at":"2026-12-23T06:28:40.123677+00:00","date":"2026-12-23","error":"timeout","file":"ed25519.pub","version":"198b9edc29fb4422096ca8b9e65d0f29d2b661077b946e2df2ef99f64727af66"}
 {"attempt":2,"checked_at":"2026-12-23T06:30:01.268443+00:00","date":"2026-12-23","error":"timeout","file":"ed25519.pub","version":"198b9edc29fb4422096ca8b9e65d0f29d2b661077b946e2df2ef99f64727af66"}
 {"date":"2026-12-24","published":"7466b0fc9cf60befe0083d43a77f243fa23c7b078031658f56bb55a90d06b990","status":"queued","version":"eadd4447791bc82e35fdd4faca7a81a6ec1ad24f36da6355b5f8c836b29c9169"}
+{"attempt":1,"checked_at":"2026-12-24T05:12:11.402198+00:00","date":"2026-12-24","error":"content_differs","file":"2026-12-24.json","version":"eadd4447791bc82e35fdd4faca7a81a6ec1ad24f36da6355b5f8c836b29c9169"}
+{"attempt":2,"checked_at":"2026-12-24T05:12:56.025255+00:00","date":"2026-12-24","error":"network","file":"2026-12-24.json","version":"eadd4447791bc82e35fdd4faca7a81a6ec1ad24f36da6355b5f8c836b29c9169"}
+{"attempt":1,"checked_at":"2026-12-24T05:13:41.069607+00:00","date":"2026-12-24","error":"network","file":"2026-12-24.json.sig","version":"eadd4447791bc82e35fdd4faca7a81a6ec1ad24f36da6355b5f8c836b29c9169"}
+{"attempt":2,"checked_at":"2026-12-24T05:14:26.093735+00:00","date":"2026-12-24","error":"network","file":"2026-12-24.json.sig","version":"eadd4447791bc82e35fdd4faca7a81a6ec1ad24f36da6355b5f8c836b29c9169"}
+{"attempt":1,"checked_at":"2026-12-24T05:15:10.678748+00:00","date":"2026-12-24","error":"network","file":"chain.jsonl","version":"eadd4447791bc82e35fdd4faca7a81a6ec1ad24f36da6355b5f8c836b29c9169"}
+{"attempt":2,"checked_at":"2026-12-24T05:15:55.670858+00:00","date":"2026-12-24","error":"network","file":"chain.jsonl","version":"eadd4447791bc82e35fdd4faca7a81a6ec1ad24f36da6355b5f8c836b29c9169"}
+{"attempt":1,"checked_at":"2026-12-24T05:16:29.014671+00:00","date":"2026-12-24","file":"ed25519.pub","url":"https://web.archive.org/web/20261224051617/https://synthfide.com/mcp/archive/ed25519.pub","version":"eadd4447791bc82e35fdd4faca7a81a6ec1ad24f36da6355b5f8c836b29c9169"}
