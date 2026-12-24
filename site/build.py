@@ -36,6 +36,7 @@ def footer(r, tr):
                                   link("mcp/#prepare", tr("Prepare your tool", "工具准备指令"), "agent")]),
         (tr("About", "关于"), [link("https://github.com/synthfide/synthfide", "GitHub"),
                              link("https://x.com/synthfide", "X (@synthfide)"),
+                             link("https://glama.ai/mcp/connectors/io.github.synthfide/synthfide-mcp", "Glama"),
                              link("mcp/archive/", tr("Signed daily records", "每日签名记录")),
                              link(tr("privacy/", "privacy/?lang=zh-CN"), tr("Privacy", "隐私")),
                              link(tr("terms/", "terms/?lang=zh-CN"), tr("Terms", "条款")),

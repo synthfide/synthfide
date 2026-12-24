@@ -202,6 +202,10 @@ test("home footer links to the signed daily records in both languages", () => {
   assert.match(zh, /<a href="\.\.\/mcp\/archive\/">每日签名记录<\/a>/);
 });
 
+test("home footer links to our Glama listing in both languages", () => {  // awesome-remote-mcp-servers only lists sites that do
+  for (const h of [en, zh]) assert.match(h.split("<footer")[1], /<a href="https:\/\/glama\.ai\/mcp\/connectors\/io\.github\.synthfide\/synthfide-mcp">Glama<\/a>/);
+});
+
 test("home shows the six medals, each linked to the tier rules, in both languages", () => {
   for (const [h, names] of [[en, ["Diamond · Galaxy","Platinum · Nebula","Gold · Sun","Silver · Moon","Bronze · Meteor","Starter · Stardust"]], [zh, ["钻石 · 银河","铂金 · 星云","黄金 · 太阳","白银 · 月亮","青铜 · 陨石","起步 · 星尘"]]]) {
     const row = h.split('<div class="tierrow">')[1].split("</div>")[0];
