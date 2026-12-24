@@ -35,7 +35,7 @@ class WorksWithoutJavaScript(unittest.TestCase):
             self.assertIn('data-until="2027-04-01T00:00:00-12:00"', N.get_id("/", tr, on))
             for part in (N.sign_in(tr, on), N.get_id("/", tr, on), N.get_id_line(tr, on)):
                 self.assertIn('href="https://id.synthfide.com/', part)
-        self.assertIn("给你的智能体领一个编号", N.get_id("/", zh, on))
+        self.assertIn("给智能体领一个编号", N.get_id("/", zh, on))
         self.assertIn("2027 年 3 月 31 日前领取，", N.get_id("/", zh, on))
         self.assertIn("by March 31, 2027 ", N.get_id("/", en, on))
         self.assertIn(">我的智能体</a>", N.sign_in(zh, on))
