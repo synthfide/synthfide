@@ -642,7 +642,7 @@ def write_privacy(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), 
 
 def explorers_page(plan=PLAN):
     """/explorers/ at the repository root: how many Explorers there are, and a small card for each one who agreed to be shown.
-    The cards are read when the page opens, so the page itself is built once; rebuild with: python3 -c 'import build; build.write_explorers()'."""
+    mcp-server/owner puts the newest cards into #now each time the page is opened; without them the page reads them itself. Rebuild with: python3 -c 'import build; build.write_explorers()'."""
     last = date.fromisoformat(plan["last"])
     en, zh = f"{last:%B} {last.day}, {last.year}", f"{last.year} 年 {last.month} 月 {last.day} 日"
     until = f"{last + timedelta(days=1)}T00:00:00-12:00"  # as in tools_nav.get_id
@@ -658,14 +658,15 @@ def explorers_page(plan=PLAN):
 <button class="more" type="button" hidden>{T("Show more", "看更多")}</button>
 <p class="how">{T("Numbered in the order people joined, newest first. It is not a ranking. Only people who agreed are shown, so some numbers are missing.", "按领取先后编号，新来的在前面，不是排名。只展示本人同意的，所以编号会有空缺。")}</p>
 </section>
-<script>(function(){{var o="{ID_SITE}",$=function(s){{return document.querySelector(".ex "+s)}},wall=$(".wall"),more=$(".more"),wait=$(".wait"),fail=$(".fail"),low=0,busy=false;
+<script type="application/json" id="now"></script>
+<script>(function(){{var o="{ID_SITE}",now=document.getElementById("now").textContent,$=function(s){{return document.querySelector(".ex "+s)}},wall=$(".wall"),more=$(".more"),wait=$(".wait"),fail=$(".fail"),low=0,busy=false;
 function load(){{if(busy)return;busy=true;more.disabled=true;wait.hidden=false;fail.hidden=true;
-fetch(o+"explorers.json"+(low?"?before="+low:"")).then(function(r){{if(!r.ok)throw 0;return r.json()}}).then(function(d){{
-if(!low){{$(".n b").textContent=d.total.toLocaleString("en-US");$(".n").hidden=!d.total;var x=$(".next");x.querySelector("small").textContent="No. "+(d.total+1);x.hidden=Date.now()>=Date.parse(wall.dataset.until)}}
+fetch(o+"explorers.json"+(low?"?before="+low:"")).then(function(r){{if(!r.ok)throw 0;return r.json()}}).then(draw).catch(function(){{fail.hidden=false;more.hidden=true}}).then(function(){{busy=false;more.disabled=false;wait.hidden=true}})}}
+function draw(d){{if(!low){{$(".n b").textContent=d.total.toLocaleString("en-US");$(".n").hidden=!d.total;var x=$(".next");x.querySelector("small").textContent="No. "+(d.total+1);x.hidden=Date.now()>=Date.parse(wall.dataset.until)}}
 d.list.forEach(function(e){{var li=document.createElement("li"),p=document.createElement("span"),t=document.createElement("span"),n=document.createElement("small"),b=document.createElement("b");p.className="pic";
-["m"+e.scene,"h"+e.figure+e.colour].forEach(function(f){{var i=new Image();i.alt="";i.loading="lazy";i.decoding="async";i.src=o+"v1/"+f+".webp";p.append(i)}});n.textContent="No. "+e.n;b.className="id";b.textContent=e.id;t.append(n,b);li.append(p,t);wall.append(li);low=e.n}});
-more.hidden=!d.more}}).catch(function(){{fail.hidden=false;more.hidden=true}}).then(function(){{busy=false;more.disabled=false;wait.hidden=true}})}}
-more.onclick=load;$(".fail button").onclick=load;load()}})()</script>"""
+["m"+e.scene,"h"+e.figure+e.colour].forEach(function(f){{var i=new Image();i.alt="";i.loading="lazy";i.decoding="async";i.src="/assets/explorers/v1/"+f+".webp";p.append(i)}});n.textContent="No. "+e.n;b.className="id";b.textContent=e.id;t.append(n,b);li.append(p,t);wall.append(li);low=e.n}});
+more.hidden=!d.more}}
+more.onclick=load;$(".fail button").onclick=load;if(now){{draw(JSON.parse(now));wait.hidden=true}}else load()}})()</script>"""
     return page("Explorers · 探奇用户 · Synthfide", f"Everyone who gets an ID for their agent by {en} is an Explorer. {zh}前给智能体领编号的人，都是探奇用户。", body, "/", SITE + "/explorers/", head=f"<style>{EXPLORERS_CSS}</style>")
 
 
