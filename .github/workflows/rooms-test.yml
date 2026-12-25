@@ -1,7 +1,7 @@
-name: Rooms test site / 合作房间测试站
+name: Rooms test site / 合作空间测试站
 
 # Puts the test site for rooms (mcp-server/rooms/test-site) on its own address, after the tests pass. It has its own storage
-# and does not touch the live services. / 测试通过后，把合作房间的测试站放到单独的网址，不影响正式服务。
+# and does not touch the live services. / 测试通过后，把合作空间的测试站放到单独的网址，不影响正式服务。
 on:
   workflow_dispatch:
   push:
