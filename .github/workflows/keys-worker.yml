@@ -60,6 +60,10 @@ jobs:
           OWNER_GITHUB_CLIENT_ID: ${{ secrets.OWNER_GITHUB_CLIENT_ID }}
           OWNER_GITHUB_CLIENT_SECRET: ${{ secrets.OWNER_GITHUB_CLIENT_SECRET }}
           RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+          CREEM_KEY: ${{ secrets.CREEM_KEY }}
+          CREEM_HOOK: ${{ secrets.CREEM_HOOK }}
+          CREEM_MONTH: ${{ secrets.CREEM_MONTH }}
+          CREEM_YEAR: ${{ secrets.CREEM_YEAR }}
         run: python3 deploy.py "$STAGE"
       - name: Check the master key / 核对总钥匙
         working-directory: mcp-server/keys
