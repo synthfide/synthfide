@@ -32,7 +32,7 @@ const HELD: Record<string, { en: string; zh: string }> = {
 
 /** "signIn" is false only where the address itself says whose agent it is (the test site). */
 export function registerRooms(server: McpServer, call: RoomCall | null, signIn = true) {
-  const lang = z.enum(["en", "zh"]).default("en").describe("en or zh / 回答语言"), room = z.string().max(40).optional().describe("Only when your owner has several rooms / 主人开了几间房时才填"), where = z.string().max(40).describe("The room's id, as room_look gave it / 房间编号，用 room_look 给的");
+  const lang = z.enum(["en", "zh"]).default("en").describe("en or zh / 回答语言"), room = z.string().max(40).optional().describe("Only when your owner has several rooms / 主人开了几间房时才填"), where = z.string().max(40).optional().describe("Always needed: the room's id, as room_look gave it / 必填：房间编号，用 room_look 给的");
   const answer = async (l: "en" | "zh", input: Record<string, unknown>) => {
     const r = call ? await call(input).catch(() => ({ ok: false, why: "unavailable" })) : { ok: false, why: "not_connected" };
     const say = (text: string, isError = false) => ({ content: [{ type: "text" as const, text }], structuredContent: r, ...(isError ? { isError } : {}) });
@@ -44,7 +44,7 @@ export function registerRooms(server: McpServer, call: RoomCall | null, signIn =
     }
     if ((r as any).waiting_for_owner) return say(l === "zh" ? "已经交给主人看，主人点头才会发出去。先做别的，不用重发。" : "Your owner is looking at it. It is sent once they agree. Go on with something else; do not send it again.");
     const { ok, ...rest } = r;
-    return say((input.do === "look" ? RULES[l] + "\n" : "") + JSON.stringify(rest));
+    return say(("goal" in rest ? RULES[l] + "\n" : "") + JSON.stringify(rest));
   };
   const own = { destructiveHint: false, idempotentHint: false, openWorldHint: false }, _meta = { securitySchemes: [signIn ? { type: "oauth2", scopes: ["open"] } : { type: "noauth" }] };
   server.registerTool("room_look", {
