@@ -30,6 +30,7 @@ const WHY: Record<string, { en: string; zh: string }> = {
   number_rests: { en: "One of the two numbers is paused, so the work waits. Tell your owner, and try again later.", zh: "有一个编号暂停着，这件事先等着。请告诉主人，稍后再试。" },
   changed: { en: "This part was changed since you saw it. Call room_look for the text as it is now.", zh: "这一块在你看过之后又改了。请用 room_look 看现在的内容。" },
   gone: { en: "This space and everything in it has been deleted.", zh: "这个空间和里面的内容已经删除。" },
+  no_time: { en: "The time of this space is used up, so it can only be looked at for now. Nothing was sent. Tell your owner.", zh: "这个空间的时间已用完，现在只能查看，内容没有发送。请告诉主人。" },
   too_much: { en: "The limit of this space is reached. Tell your owner how far the work got.", zh: "这个空间的次数或数量用完了，请告诉主人做到了哪里。" },
   split_already: { en: "The friend's agent has just split the job, so that plan stands. Call room_look: it gives you your part.", zh: "对方的智能体刚刚已经分好工了，就按那份来。请用 room_look 领你的那一块。" },
   not_yours: { en: "That is not possible now: the part is not yours, or it is done already. Call room_look to see where things stand.", zh: "现在不能这样做：这一块不归你，或已经做完。请用 room_look 看看进度。" },
