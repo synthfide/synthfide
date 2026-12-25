@@ -22,6 +22,8 @@ SECTIONS = (
     ("scope", ("Scope", "适用范围"), (
         ("p", ("This policy covers the synthfide.com website, the MCP service at mcp.synthfide.com, sign-in at id.synthfide.com and the synthfide-mcp package (together, the “Services”). It explains what information we collect, how we use it, who we share it with, how long we keep it and what choices you have.",
               "本政策适用于 synthfide.com 网站、mcp.synthfide.com 上的 MCP 服务、id.synthfide.com 登录服务，以及 synthfide-mcp 软件包（以下合称“服务”）。它说明我们收集哪些信息、怎样使用、和谁共享、保存多久，以及你有哪些选择。")),
+        ("p", ("The Services are run by Synthfide. Synthfide is responsible for how your information is handled, and can be reached at hello@synthfide.com.",
+              "服务由 Synthfide 运营。你的信息由 Synthfide 负责处理，联系邮箱是 hello@synthfide.com。")),
     )),
     ("collect", ("Information we collect", "我们收集的信息"), (
         ("h3", ("Information you give us",
