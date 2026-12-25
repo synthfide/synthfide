@@ -119,15 +119,35 @@ class WorksWithoutJavaScript(unittest.TestCase):
                 self.assertNotRegex(a, r"[\u4e00-\u9fff]")
                 self.assertRegex(b, r"[\u4e00-\u9fff]")
 
+    def test_every_line_of_the_privacy_page_is_in_both_languages_and_the_contents_lead_to_it(self):
+        import build
+        page = build.privacy_page()
+        pairs = []
+
+        def walk(x):
+            if isinstance(x, tuple) and len(x) == 2 and all(isinstance(t, str) for t in x):
+                pairs.append(x)
+            elif isinstance(x, tuple):
+                for y in x:
+                    walk(y)
+        for i, title, blocks in build.privacy.SECTIONS:
+            self.assertEqual((page.count(f'href="#{i}"'), page.count(f'id="{i}"')), (1, 1), i)
+            for y in (title, *(b[1:] for b in blocks)):
+                walk(y)
+        self.assertGreater(len(pairs), 100)
+        for en, zh in (*pairs, *build.privacy.SUMMARY):
+            self.assertNotRegex(en, r"[\u4e00-\u9fff]")
+            self.assertTrue(re.search(r"[\u4e00-\u9fff]", zh) or en == zh, zh)  # a company's name is the same in both
+
     def test_privacy_explains_individual_calls_in_both_languages(self):
         import build
         page = build.privacy_page()
-        self.assertGreater(build.PRIVACY_UPDATED, "2026-12-21")
+        self.assertGreater(build.privacy.UPDATED, "2026-12-24")
         self.assertEqual(read("privacy", "index.html"), page)
         for phrase in (
             "Anonymous marks",
             "first returns within seven days",
-            "up to 100 per day",
+            "up to 100 a day",
             "even if cleanup is delayed",
             "七天内的首次回访",
             "每天最多记录 100 次",
@@ -149,17 +169,17 @@ class WorksWithoutJavaScript(unittest.TestCase):
         self.assertIn("CALL_PRIVACY", discovery)
         self.assertIn("https://synthfide.com/privacy/", discovery)
         for phrase in (
-            "individual call records for 30 days",
-            "the time to the second",
-            "the domain of the agent's public card",
+            "Records of single calls are kept for 30 days",
+            "The time to the second",
+            "the domain of the agent’s public card",
             "the setup channel",
-            "no query text or network address",
+            "no query text, network address, network identifier, access token or report ticket",
             "read-only access code",
             "每次调用的明细保留 30 天",
             "精确到秒",
             "智能体公开名片的域名",
             "接入渠道",
-            "不保存查询原文和网络地址",
+            "不包含查询原文、网络地址、网络标识、访问令牌或回报票据",
             "只读口令",
             "对象留空",
         ):
