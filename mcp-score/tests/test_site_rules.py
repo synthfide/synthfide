@@ -139,6 +139,14 @@ class WorksWithoutJavaScript(unittest.TestCase):
             self.assertNotRegex(en, r"[\u4e00-\u9fff]")
             self.assertTrue(re.search(r"[\u4e00-\u9fff]", zh) or en == zh, zh)  # a company's name is the same in both
 
+    def test_privacy_names_the_visit_statistics_and_sign_in_keeps_them_out(self):
+        import build
+        page = build.privacy_page()
+        self.assertIn("Cloudflare Web Analytics records", page)
+        self.assertIn("Cloudflare 的访问统计会记录", page)
+        # the page says id.synthfide.com does not use them: its rules let a page run no script from elsewhere
+        self.assertRegex(read("mcp-server", "owner", "worker.mjs"), r"\"content-security-policy\": \"default-src 'none'; script-src 'self';")
+
     def test_privacy_explains_individual_calls_in_both_languages(self):
         import build
         page = build.privacy_page()
