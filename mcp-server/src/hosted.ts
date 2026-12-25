@@ -25,6 +25,9 @@ export const linkDays = (keys: unknown): Promise<LinkDay[] | null> => Promise.re
 /** How many people have a number, without the site owner's own. The same database as above, so also null when it cannot be read. */
 export type People = { total: number; days: { day: string; n: number }[]; temporary: number; explorers: number; own: boolean };
 export const countPeople = (keys: unknown, owner: number | null): Promise<People | null> => Promise.resolve().then(() => (keys as { people(github: number | null): Promise<People> }).people(owner)).catch(() => null);
+/** What people like (../keys/likes.ts): totals only. -1 stands for 1 to 4, which are never told exactly. */
+export type Likes = { used: Record<string, number>; before: Record<string, number>; stay: Record<string, number>; feel: Record<string, number>; step: Record<string, number>; back: Record<"next" | "week" | "month", [number, number]>; liked: Record<string, [number, number]> };
+export const likeTotals = (keys: unknown): Promise<Likes | null> => Promise.resolve().then(() => (keys as { likeTotals(): Promise<Likes> }).likeTotals()).catch(() => null);
 export interface Hosted { keys: Keys; db: DB; token: string; now?: () => number }
 
 export const SIGN_IN = "https://id.synthfide.com", RESOURCE = "https://mcp.synthfide.com/mcp", METADATA = "https://mcp.synthfide.com/.well-known/oauth-protected-resource/mcp";

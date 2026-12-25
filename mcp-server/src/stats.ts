@@ -3,7 +3,7 @@
 // can make one read-only token for an agent. It reads the dashboard and record pages as JSON.
 // The owner can replace or revoke it at any time. Only its SHA-256 is stored.
 import { readRecords, TOOL_NAMES, type RecordPage } from "./usage-records.js";
-import { countPeople, linkDays, type LinkDay, type People } from "./hosted.js";
+import { countPeople, likeTotals, linkDays, type Likes, type LinkDay, type People } from "./hosted.js";
 import { gh, sign, unsign, type DB, type Deps } from "./claim.js";
 import { clearLogin, cookieOf, deps, githubLogin, onSignIn, rand, type ClaimEnv } from "./claimhttp.js";
 import { board, channels, DAYS, decisions, experience, recentReports, TARGETS, type Board, type Channels, type Decisions, type Week, type Experience, type RecentReport, type Row } from "./usage.js";
@@ -96,8 +96,8 @@ export async function stats(req: Request, env: Env, path: string, url: URL): Pro
         { headers: { "content-type": "application/json; charset=utf-8", ...PRIVATE } });
     }
     const b = await boardForReader(db);
-    const [chans, recent, links, people] = await Promise.all([channels(db, b.today), recentReports(db), linkDays(env.HOSTED_KEYS), countPeople(env.HOSTED_KEYS, ownerId(env))]); // recent: the same fields as the owner's page, no network or ticket ids
-    return new Response(JSON.stringify({ read_only: true, ...b, channels: chans ?? null, recent_reports: recent ?? null, id_links: links, id_people: people }), { headers: { "content-type": "application/json; charset=utf-8", ...PRIVATE } });
+    const [chans, recent, links, people, likes] = await Promise.all([channels(db, b.today), recentReports(db), linkDays(env.HOSTED_KEYS), countPeople(env.HOSTED_KEYS, ownerId(env)), likeTotals(env.HOSTED_KEYS)]); // recent: the same fields as the owner's page, no network or ticket ids
+    return new Response(JSON.stringify({ read_only: true, ...b, channels: chans ?? null, recent_reports: recent ?? null, id_links: links, id_people: people, likes }), { headers: { "content-type": "application/json; charset=utf-8", ...PRIVATE } });
   }
   if (path === "/stats/app.js" && req.method === "GET") return new Response(APP, { headers: { "content-type": "text/javascript; charset=utf-8", ...PRIVATE } });
   const d = deps(env);
@@ -115,12 +115,12 @@ export async function stats(req: Request, env: Env, path: string, url: URL): Pro
   if (path === "/stats" && req.method === "GET") {
     if (!owner) return html(shell(zh, signIn(zh)));
     const data = await board(db);
-    const [trial, choices, chans, recent, links, people] = await Promise.all([
+    const [trial, choices, chans, recent, links, people, likes] = await Promise.all([
       experience(db, data.today, new Date(Date.now() - DAYS * 86400_000).toISOString()),
       decisions(db, data.today, new Date(Date.now() - DAYS * 86400_000).toISOString()),
-      channels(db, data.today), recentReports(db), linkDays(env.HOSTED_KEYS), countPeople(env.HOSTED_KEYS, ownerId(env)),
+      channels(db, data.today), recentReports(db), linkDays(env.HOSTED_KEYS), countPeople(env.HOSTED_KEYS, ownerId(env)), likeTotals(env.HOSTED_KEYS),
     ]);
-    return html(shell(zh, render(data, zh, trial, choices, chans, recent, links, people) + await reader(zh, db, q, ownerId(env)!), true));
+    return html(shell(zh, render(data, zh, trial, choices, chans, recent, links, people, likes) + await reader(zh, db, q, ownerId(env)!), true));
   }
   // the owner's forms: a POST from this site's own page with the owner's session; anything else is not found
   if (req.method !== "POST" || !owner || req.headers.get("origin") !== url.origin || !db) return NOT_FOUND();
@@ -302,6 +302,52 @@ ${tile(T("Explorers", "探奇用户"), num(p.explorers), T("The same number as o
 </div>${p.own ? explanation(T("Your own ID and those we opened to try the site are left out of all but the Explorers.", "除了探奇用户那一项，都已排除你自己的编号和我们试用时开的编号。"))
     : warning(T("Your own ID was not recognised, so it may still be counted. Add the GitHub account you use here as a way to sign in to your ID, and it will be left out.", "没认出你自己的编号，所以总数里可能还包含你。在你的编号里，把登录看板用的这个 GitHub 账号加为登录方式，就会自动排除。"))}
 <details><summary>${T("Day by day", "每天的数字")}</summary>${table([T("Date", "日期"), T("New people with an ID", "新领编号的人")], p.days.map(r => `<tr><td>${esc(r.day)}</td><td>${num(r.n)}</td></tr>`).join(""), T("Nobody new in 30 days", "近 30 天没有新人"))}</details>`;
+}
+
+/** What people like, for deciding what to build next. Every choice is compared only with others of its own kind. */
+const LIKES: [title: [string, string], words: Labels][] = [
+  [["What people use", "大家用哪些功能"], { visit: ["Opened their card or space", "打开过编号卡或空间"], space: ["Went into a space", "进入空间"], look: ["Changed their agent's look", "给智能体换装"], check: ["Looked something up", "查询"], bind: ["Connected an agent", "绑定智能体"], invite: ["Made an invitation", "发起邀请"], pair: ["Teamed up", "结伴成功"], agent: ["Their agent worked in a space", "智能体在空间里做事"], done: ["Finished something together", "一起完成一件事"] }],
+  [["Which space", "选哪种空间"], { "space:blank": ["Empty space", "玩新空间"], "space:blocks": ["Block space", "方块空间"] }],
+  [["Alone or with a friend", "一个人还是和朋友"], { alone: ["In a space of their own", "自己的空间"], friend: ["In a space shared with a friend", "和朋友共用的空间"] }],
+  [["What they do in a space", "在空间里做什么"], { build: ["Build", "搭建"], place: ["Place things", "摆放物品"], wear: ["Dress up", "换装"], say: ["Tell the agent what to do", "给智能体交代事情"], chat: ["Chat", "聊天"] }],
+  [["What they place", "爱摆什么"], { "thing:house": ["House", "房子"], "thing:windmill": ["Windmill", "风车"], "thing:chest": ["Chest", "箱子"], "thing:mushroom": ["Mushroom", "蘑菇"], "thing:tree": ["Tree", "树"], "thing:flower": ["Flower", "花"], "thing:crate": ["Crate", "木箱"], "thing:hill": ["Hill", "小山"], "thing:own": ["Made themselves", "自己做的"] }],
+  [["What agents make", "智能体做什么"], { "agent:build": ["Build with blocks", "用方块搭建"], "agent:draw": ["Draw shapes", "画造型"], "agent:hand": ["Hand in work", "交出成果"] }],
+  [["Style of what agents draw", "智能体画的风格"], { "style:soft": ["Soft", "柔和"], "style:flat": ["Flat", "平面"], "style:glow": ["Glowing", "发光"], "style:pencil": ["Pencil", "铅笔"] }],
+  [["What they finish together", "一起完成的是什么"], { "done:plan": ["Plan", "计划"], "done:writing": ["Writing", "写作"], "done:translation": ["Translation", "翻译"], "done:design": ["Design", "设计"], "done:research": ["Research", "调研"], "done:software": ["Software", "软件"], "done:other": ["Something else", "其他"] }],
+  [["Which app they connect", "绑定哪个应用"], { "app:claude": ["Claude", "Claude"], "app:claude_code": ["Claude Code", "Claude Code"], "app:chatgpt": ["ChatGPT", "ChatGPT"], "app:codex": ["Codex", "Codex"], "app:other": ["Another app", "其他应用"] }],
+  [["Phone or computer", "手机还是电脑"], { phone: ["Phone", "手机"], computer: ["Computer", "电脑"] }],
+  [["Language", "中文还是英文"], { zh: ["Chinese", "中文"], en: ["Others", "其他语言"] }],
+];
+function likeSection(l: Likes | null, zh: boolean): string {
+  const T: Translate = (en, z) => (zh ? z : en), head = `<h2>${T("What do people like?", "大家更喜欢什么？")}</h2>`;
+  if (!l) return head + warning(T("These figures could not be read. Try again in a minute.", "这些数字暂时读不到，请过一分钟刷新。"));
+  const count = (n = 0) => n < 0 ? T("fewer than 5", "少于 5") : num(n);
+  // A share needs enough people behind it: below 20 it would swing with every single one.
+  const share = ([n, of]: [number, number] = [0, 0]) => of < 20 ? T("too few people yet", "人数还不够") : n < 0 ? T(`under ${Math.ceil(500 / of)}%`, `不到 ${Math.ceil(500 / of)}%`) : `${Math.round(n / of * 100)}%`;
+  const rows = (words: Labels, cells: (w: string) => string[]) => Object.entries(words).map(([w, name]) => `<tr><td>${esc(T(...name))}</td>${cells(w).map(c => `<td>${esc(c)}</td>`).join("")}</tr>`).join("");
+  const rank = (n = 0) => n < 0 ? 1 : n; // "fewer than 5" comes before nobody
+  const byUse = (words: Labels) => Object.fromEntries(Object.entries(words).sort(([a], [b]) => rank(l.used[b]) - rank(l.used[a]))), names: Labels = Object.assign({}, ...LIKES.map(([, w]) => w));
+  const steps: Labels = { start: ["Signed in", "登录"], look: names.look, bind: names.bind, space: names.space, invite: names.invite, pair: names.pair, done: names.done };
+  const liked = Object.fromEntries(Object.entries(l.liked).filter(([w, [, of]]) => names[w] && of >= 20).sort(([, a], [, b]) => b[0] / b[1] - a[0] / a[1]).slice(0, 12).map(([w]) => [w, names[w]]));
+  return `${head}${explanation(T("Each person counts once a day for each thing they did, so someone who came on three days counts three times. Compare the lines within one table. With fewer than 100, wait before deciding.", "每人每天每项只算一次，来了三天就算三次。请在同一张表里比较，不满 100 时先别急着下结论。"))}
+<div class="g">
+${tile(T("New people back the next day", "新人第二天回来的比例"), share(l.back.next), T("Of those who signed in for the first time.", "按第一次登录的人计算。"))}
+${tile(T("Back in the second week", "新人第二周回来的比例"), share(l.back.week), T("Back 7 to 13 days later. The best sign that they like it.", "登录后第 7 到 13 天又来过。最能说明是不是真喜欢。"))}
+${tile(T("Back after about a month", "新人一个月后回来的比例"), share(l.back.month), T("Back 24 to 30 days later.", "登录后第 24 到 30 天又来过。"))}
+</div>
+${LIKES.slice(0, 3).map(section).join("\n")}
+<h3>${T("Do they like what they made together?", "一起做完，喜欢吗？")}</h3>${table([T("Answer", "回答"), T("Last 90 days", "近 90 天")], rows({ good: ["Like it", "喜欢"], ok: ["It is all right", "一般"], bad: ["Do not like it", "不喜欢"] }, w => [count(l.feel[w])]), "")}
+<details><summary>${T("More: what they place, styles, apps, how long they stay", "更多：爱摆什么、风格、应用、停留多久")}</summary>
+${LIKES.slice(3).map(section).join("\n")}
+<h3>${T("How long they stay in a space in a day", "一天里在空间停留多久")}</h3>${table([T("Time", "时长"), T("Last 30 days", "近 30 天")], rows({ under5: ["Under 5 minutes", "不到 5 分钟"], under15: ["5 to 15 minutes", "5 到 15 分钟"], under60: ["15 minutes to an hour", "15 分钟到 1 小时"], over60: ["Over an hour", "1 小时以上"] }, w => [count(l.stay[w])]), "")}
+</details>
+<details><summary>${T("How far new people get, and what those who come back had used", "新人走到哪一步，回来的人用过什么")}</summary>
+<h3>${T("How far new people get in their first month", "新人第一个月走到哪一步")}</h3>${table([T("Step", "步骤"), T("People, last 13 weeks", "近 13 周的人数")], rows(steps, w => [count(l.step[w])]), "")}
+<h3>${T("What those who come back had used", "回来的人一开始用过什么")}</h3>${table([T("Used in the first two days", "头两天用过"), T("Back in the second week", "第二周回来的比例")], rows(liked, w => [share(l.liked[w])]), T("Too few people yet", "人数还不够"))}
+${explanation(T("This shows what goes together with coming back. It does not prove that one causes the other.", "这里只说明两件事常一起出现，不能证明是它让人回来的。"))}
+</details>
+${explanation(T("Only totals are kept. Guests, whoever turned this off, you and the numbers we opened to try the site are left out.", "只留总数。临时编号、关掉统计的人、你自己和我们试用时开的编号都不算在内。"))}`;
+  function section([title, words]: typeof LIKES[number]) { return `<h3>${esc(T(...title))}</h3>` + table([T("What", "内容"), T("Last 30 days", "近 30 天"), T("30 days before", "再之前 30 天")], rows(byUse(words), w => [count(l!.used[w]), count(l!.before[w])]), ""); }
 }
 
 /** How one person's link brings the next: opened, pressed, got an ID, connected an agent, passed it on. */
@@ -723,7 +769,7 @@ export function renderRecords(data: RecordPage, params: URLSearchParams, zh: boo
   return body;
 }
 
-export function render(d: Board, zh: boolean, trial?: Experience, choices?: Decisions, chans?: Channels, recent?: RecentReport[], links?: LinkDay[] | null, people?: People | null): string {
+export function render(d: Board, zh: boolean, trial?: Experience, choices?: Decisions, chans?: Channels, recent?: RecentReport[], links?: LinkDay[] | null, people?: People | null, likes?: Likes | null): string {
   const T: Translate = (en, z) => (zh ? z : en);
   const nodata = T("no data", "暂无数据");
   const unreadable = T("could not be read", "暂时读不到");
@@ -979,6 +1025,7 @@ ${explanation(T(
       "只有你能打开这个页面。" + dateNote + "工具至少使用了页面显示的次数。使用反馈按实际收到的份数统计，比例按已记录的数据计算。"))
     + notices
     + (people === undefined ? "" : peopleSection(people, zh, d.today))
+    + (likes === undefined ? "" : likeSection(likes, zh))
     + activityHead
     + activity
     + channelSection(chans, T)
