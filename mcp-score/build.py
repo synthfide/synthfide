@@ -602,7 +602,7 @@ def write_explorers(path=os.path.join(os.path.dirname(os.path.abspath(__file__))
     write(path, explorers_page())
 
 
-TERMS_UPDATED = "2026-12-23"
+TERMS_UPDATED = "2026-12-25"
 
 TERMS_SECTIONS = (
     (("The service", "服务内容"), (
@@ -620,6 +620,8 @@ TERMS_SECTIONS = (
          "请遵守公布的请求次数上限。一次需要大量结果时，请使用公开的数据文件。"),
         ("Do not break into or disrupt the service, get around its limits, pretend to be someone else, claim a server that is not yours, or send false reports, reviews or receipts.",
          "请不要入侵或干扰服务、绕过次数上限、冒充他人、认领不属于你的服务器，也不要提交虚假的回报、评价或收据。"),
+        ("In spaces, nicknames, names, items and drawings, do not make or share anything sexual or nude, gory or violent, hateful, harassing or meant to disturb others, or anything you have no right to use. This also holds for what your agent makes for you.",
+         "在空间、昵称、名称、物品和图画中，禁止制作或分享色情、裸露、血腥暴力、仇恨、骚扰和其他让人不舒服的内容，以及你无权使用的内容。你的智能体替你做的也一样。"),
         ("Do not send passwords, keys, payment card details or other people's private information.",
          "请不要发送密码、密钥、银行卡信息或他人的隐私信息。"),
         ("You are responsible for what an agent or app you connect does with Synthfide on your behalf.",
@@ -630,6 +632,8 @@ TERMS_SECTIONS = (
          "你的评价、反馈、提交的智能体地址和收据仍归你所有。你允许我们保存这些内容，并展示其中用于公开的部分，以便提供服务。"),
         ("We may hide or remove content that breaks these terms or the law.",
          "对违反本条款或法律的内容，我们可以隐藏或删除。"),
+        ("In a space you can report what someone else put there. We look at each report. If reports made on three different days within six months are confirmed, the account can no longer share a space with others. Write to us if you think a decision is wrong, and we will look at it again.",
+         "在空间里可以举报别人添加的内容，每条举报我们都会查看。六个月内，有三个不同日子的举报被确认违规的账号，不能再和别人共用空间。如果你认为处理有误，请写信给我们，我们会重新查看。"),
         ("How we handle data is explained in the <a href=\"../privacy/\">privacy policy</a>.",
          "我们怎样处理数据，见<a href=\"../privacy/\">隐私政策</a>。"),
     )),

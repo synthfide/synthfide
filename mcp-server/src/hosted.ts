@@ -28,6 +28,11 @@ export const countPeople = (keys: unknown, owner: number | null): Promise<People
 /** What people like (../keys/likes.ts): totals only. -1 stands for 1 to 4, which are never told exactly. */
 export type Likes = { used: Record<string, number>; before: Record<string, number>; stay: Record<string, number>; feel: Record<string, number>; step: Record<string, number>; back: Record<"next" | "week" | "month", [number, number]>; liked: Record<string, [number, number]> };
 export const likeTotals = (keys: unknown): Promise<Likes | null> => Promise.resolve().then(() => (keys as { likeTotals(): Promise<Likes> }).likeTotals()).catch(() => null);
+/** Reports about items in shared spaces (../keys/reports.ts) that the site owner still has to look at. */
+export type Reports = { n: number; list: { id: string; at: number; nick: string; what: string; reason: string; words: string; before: number }[] };
+export const reportsOf = (keys: unknown): Promise<Reports | null> => Promise.resolve().then(() => (keys as { reports(): Promise<Reports> }).reports()).catch(() => null);
+/** "gone": it was already decided the other way, or is no longer kept. "failed": it can be tried again. */
+export const judge = (keys: unknown, id: string, upheld: boolean): Promise<"done" | "gone" | "failed"> => Promise.resolve().then(async () => (await (keys as { judge(id: string, upheld: boolean): Promise<{ ok: boolean }> }).judge(id, upheld)).ok ? "done" as const : "gone" as const).catch(() => "failed" as const);
 export interface Hosted { keys: Keys; db: DB; token: string; now?: () => number }
 
 export const SIGN_IN = "https://id.synthfide.com", RESOURCE = "https://mcp.synthfide.com/mcp", METADATA = "https://mcp.synthfide.com/.well-known/oauth-protected-resource/mcp";

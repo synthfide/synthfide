@@ -3,7 +3,8 @@
 // can make one read-only token for an agent. It reads the dashboard and record pages as JSON.
 // The owner can replace or revoke it at any time. Only its SHA-256 is stored.
 import { readRecords, TOOL_NAMES, type RecordPage } from "./usage-records.js";
-import { countPeople, likeTotals, linkDays, type Likes, type LinkDay, type People } from "./hosted.js";
+import { reportsSection } from "./reports-page.js";
+import { countPeople, judge, likeTotals, linkDays, reportsOf, type Likes, type LinkDay, type People } from "./hosted.js";
 import { gh, sign, unsign, type DB, type Deps } from "./claim.js";
 import { clearLogin, cookieOf, deps, githubLogin, onSignIn, rand, type ClaimEnv } from "./claimhttp.js";
 import { board, channels, DAYS, decisions, experience, recentReports, TARGETS, type Board, type Channels, type Decisions, type Week, type Experience, type RecentReport, type Row } from "./usage.js";
@@ -96,8 +97,8 @@ export async function stats(req: Request, env: Env, path: string, url: URL): Pro
         { headers: { "content-type": "application/json; charset=utf-8", ...PRIVATE } });
     }
     const b = await boardForReader(db);
-    const [chans, recent, links, people, likes] = await Promise.all([channels(db, b.today), recentReports(db), linkDays(env.HOSTED_KEYS), countPeople(env.HOSTED_KEYS, ownerId(env)), likeTotals(env.HOSTED_KEYS)]); // recent: the same fields as the owner's page, no network or ticket ids
-    return new Response(JSON.stringify({ read_only: true, ...b, channels: chans ?? null, recent_reports: recent ?? null, id_links: links, id_people: people, likes }), { headers: { "content-type": "application/json; charset=utf-8", ...PRIVATE } });
+    const [chans, recent, links, people, likes, told] = await Promise.all([channels(db, b.today), recentReports(db), linkDays(env.HOSTED_KEYS), countPeople(env.HOSTED_KEYS, ownerId(env)), likeTotals(env.HOSTED_KEYS), reportsOf(env.HOSTED_KEYS)]); // recent: the same fields as the owner's page, no network or ticket ids
+    return new Response(JSON.stringify({ read_only: true, ...b, channels: chans ?? null, recent_reports: recent ?? null, id_links: links, id_people: people, likes, space_reports_waiting: told?.n ?? null }), { headers: { "content-type": "application/json; charset=utf-8", ...PRIVATE } });
   }
   if (path === "/stats/app.js" && req.method === "GET") return new Response(APP, { headers: { "content-type": "text/javascript; charset=utf-8", ...PRIVATE } });
   const d = deps(env);
@@ -115,16 +116,21 @@ export async function stats(req: Request, env: Env, path: string, url: URL): Pro
   if (path === "/stats" && req.method === "GET") {
     if (!owner) return html(shell(zh, signIn(zh)));
     const data = await board(db);
-    const [trial, choices, chans, recent, links, people, likes] = await Promise.all([
+    const [trial, choices, chans, recent, links, people, likes, told] = await Promise.all([
       experience(db, data.today, new Date(Date.now() - DAYS * 86400_000).toISOString()),
       decisions(db, data.today, new Date(Date.now() - DAYS * 86400_000).toISOString()),
-      channels(db, data.today), recentReports(db), linkDays(env.HOSTED_KEYS), countPeople(env.HOSTED_KEYS, ownerId(env)), likeTotals(env.HOSTED_KEYS),
+      channels(db, data.today), recentReports(db), linkDays(env.HOSTED_KEYS), countPeople(env.HOSTED_KEYS, ownerId(env)), likeTotals(env.HOSTED_KEYS), reportsOf(env.HOSTED_KEYS),
     ]);
-    return html(shell(zh, render(data, zh, trial, choices, chans, recent, links, people, likes) + await reader(zh, db, q, ownerId(env)!), true));
+    return html(shell(zh, reportsSection(told, zh, esc, url.searchParams.get("report")) + render(data, zh, trial, choices, chans, recent, links, people, likes) + await reader(zh, db, q, ownerId(env)!), true));
   }
   // the owner's forms: a POST from this site's own page with the owner's session; anything else is not found
   if (req.method !== "POST" || !owner || req.headers.get("origin") !== url.origin || !db) return NOT_FOUND();
   if (path === "/stats/signout") return go(`/stats${q}`, [["set-cookie", sessionCookie("", 0)]]);
+  if (path === "/stats/report") {
+    const f = new URLSearchParams((await req.text()).slice(0, 500)), v = f.get("v");
+    if (v !== "yes" && v !== "no") return NOT_FOUND();
+    const r = await judge(env.HOSTED_KEYS, f.get("id") ?? "", v === "yes"); return go(`/stats${q}${q ? "&" : "?"}report=${r}#space-reports`);
+  }
   if (path === "/stats/token/revoke") { await db.prepare("DELETE FROM stats_token WHERE id = 1").bind().run(); return go(`/stats${q}#reader`); }
   if (path === "/stats/token") {
     const t = "sfro_" + rand(32);
