@@ -2,12 +2,13 @@ name: Hosted keys / 代管钥匙
 
 # Deploys the hosted-key Worker (mcp-server/keys), the test copy first. The key each copy uses to reach Google is made here
 # once, goes straight into a Worker secret and is never shown. The run's summary shows only the public halves.
-# Then the owner site (mcp-server/owner), which only works together with the production copy.
+# Then the Worker that keeps the spaces (mcp-server/rooms), which has no public address, and the owner site (mcp-server/owner). Both only work
+# together with the production copy.
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["mcp-server/keys/**", "mcp-server/owner/**", "explorers/index.html", "assets/logo.webp", "assets/favicon.ico", "mcp-server/src/custody*.ts", "mcp-server/src/identity.ts", ".github/workflows/keys-worker.yml"]
+    paths: ["mcp-server/keys/**", "mcp-server/owner/**", "mcp-server/rooms/**", "!mcp-server/rooms/test-site/**", "explorers/index.html", "assets/logo.webp", "assets/favicon.ico", "mcp-server/src/custody*.ts", "mcp-server/src/identity.ts", ".github/workflows/keys-worker.yml"]
 
 permissions:
   contents: read
@@ -85,6 +86,15 @@ jobs:
       - name: Install the deploy tool / 安装部署工具
         working-directory: deploy/cloudflare/clock
         run: npm ci --ignore-scripts --no-audit --no-fund
+      - name: Deploy the spaces / 部署空间服务
+        working-directory: mcp-server
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          (cd rooms && ../../deploy/cloudflare/clock/node_modules/.bin/wrangler deploy)
+          # the page's files go next to the pictures; index.html under another name, because owner/space.mjs fills it in
+          mkdir owner/pictures/space && cp rooms/page/* owner/pictures/space/ && mv owner/pictures/space/index.html owner/pictures/space/page.txt
       - name: Deploy the owner site / 部署主人网站
         working-directory: mcp-server/owner
         env:
@@ -96,6 +106,15 @@ jobs:
           get() { curl -sf --retry 20 --retry-delay 15 --retry-all-errors "$@"; }  # a new address needs a few minutes
           get https://id.synthfide.com/.well-known/oauth-authorization-server | grep -q '"issuer":"https://id.synthfide.com"'
           get https://id.synthfide.com/ | grep -q '/app.js'
+          # the spaces: all of it, or nothing at all
+          room() { curl -s --max-time 30 -X POST -H 'origin: https://id.synthfide.com' -H 'content-type: application/json' -d '{}' https://id.synthfide.com/api/room; }
+          if grep -q '^service = "synthfide-rooms"' mcp-server/owner/wrangler.toml; then
+            get https://id.synthfide.com/space/ | grep -q 'account.js?v='
+            room | grep -q '"why":"signed_out"'
+          else
+            for f in "" room.js page.txt; do test "$(curl -s --max-time 30 -o /dev/null -w '%{http_code}' "https://id.synthfide.com/space/$f")" = 404; done
+            room | grep -q '"error":"not found"'
+          fi
           for i in $(seq 20); do get https://synthfide.com/explorers/ | grep -q '"total":' && break; [ "$i" -lt 20 ]; sleep 10; done  # the cards are in the page itself, unless the database was slow just then
           # the page, the hosted-key Worker and its database answer together; nothing is stored for a refused app
           get -X POST -H 'origin: https://id.synthfide.com' -H 'content-type: application/json' -d '{"request":{}}' https://id.synthfide.com/api/describe | grep -q '"error":"stop"'
