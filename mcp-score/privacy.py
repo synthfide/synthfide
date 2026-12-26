@@ -5,7 +5,7 @@ What is written here is what the code does: change both together.
 import json
 import os
 
-UPDATED = "2026-12-25"
+UPDATED = "2026-12-26"
 
 # Said only while the time in spaces is counted ("count" in the plans), so the page never runs ahead of the service.
 # 空间开始计时后才写进页面，和程序的开关一致。
@@ -182,6 +182,9 @@ SECTIONS = (
          (("Reports about a space", "空间举报"), ("What was sent goes after about 30 days. If a report was confirmed, the account it is about, the date, the reason and the outcome are kept for about six months", "举报内容约 30 天后删除。确认违规的，被举报账号、日期、原因和处理结果保留约六个月")),
          (("Reports about reviews", "对评价的举报"), ("They hold the server and the reviewer’s GitHub account number, about 30 days", "包含服务器和评价者的 GitHub 账号编号，约 30 天")),
          (("Records of notes passed on earlier", "过去的转交说明记录"), ("No longer offered. Only the receiving agent’s identifier and the times remain, not who took the notes, for 180 days after the last one", "这项功能已停止。只有接收方智能体的标识和领取时间，不含领取人，最后一次领取 180 天后删除")),
+         (("Backups of spaces", "空间的备份"), ("In case a space is ever lost, we keep one copy of its items, scene and name, without chats or results. It is renewed at most once a day after a change, so something you take away is gone from it after about a day. It is deleted together with the space", "为防止空间丢失，我们会另存一份物品、场景和空间名称，不含聊天和成果。有改动时每天最多更新一次，你拿掉的物品约一天后也会从备份里消失。删除空间时，这份备份一起删除")),
+         (("Backups of accounts", "账号的备份"), ("One copy a day, kept for 7 days, without sign-in sessions, codes or connection keys", "每天一份，保留 7 天，不含登录状态、验证码和连接凭证")),
+         (("Earlier states held by Cloudflare", "Cloudflare 保留的历史状态"), ("Cloudflare can restore our databases and spaces to an earlier moment for up to 30 days. We use this only to repair a fault", "Cloudflare 可以把我们的数据库和空间恢复到最近 30 天内的某一时刻，我们只在修复故障时使用")),
          (("Review database backups", "评价数据库备份"), ("Up to 30 days", "最多 30 天")),
          ),
     )),

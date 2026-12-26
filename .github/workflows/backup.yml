@@ -1,0 +1,62 @@
+name: Second copies / 备份
+
+# Every day: is today's copy of the accounts there? By hand: bring a space back, or put the accounts of one day into a new database
+# (mcp-server/keys/backup.py). / 每天检查备份是否存好；需要时手动恢复。
+on:
+  schedule:
+    - cron: "40 5 * * *"
+  workflow_dispatch:
+    inputs:
+      what:
+        description: "check, rehearse, space or accounts / 检查、演练、恢复空间、恢复账号"
+        type: choice
+        options: [check, rehearse, space, accounts]
+      which:
+        description: "space: its name, or every. accounts: the day, 2026-12-31 / 空间名（全部填 every），或日期"
+      into:
+        description: "accounts: name of the new database / 新数据库的名字"
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: backup
+  cancel-in-progress: false
+
+jobs:
+  backup:
+    if: github.ref == 'refs/heads/main' && github.repository == 'synthfide/synthfide'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v5
+        if: inputs.what == 'rehearse'
+        with:
+          node-version: 22
+      - name: Install the deploy tool / 安装部署工具
+        if: inputs.what == 'rehearse'
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix deploy/cloudflare/clock && npm ci --ignore-scripts --no-audit --no-fund --prefix mcp-server
+      - name: Run / 执行
+        working-directory: mcp-server/keys
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WHAT: ${{ inputs.what || 'check' }}
+          WHICH: ${{ inputs.which }}
+          INTO: ${{ inputs.into }}
+        run: python3 backup.py "$WHAT" ${WHICH:+"$WHICH"} ${INTO:+"$INTO"}
+      - name: Tell the owner / 提醒站长
+        if: failure() && github.event_name == 'schedule'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Today's backup is missing / 今天的备份没有存好"
+          test "$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" --jq "[.[]|select(.title==\"$title\")]|length")" != 0 ||
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -f body="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"

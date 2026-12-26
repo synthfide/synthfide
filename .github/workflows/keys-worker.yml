@@ -92,7 +92,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          (cd rooms && ../../deploy/cloudflare/clock/node_modules/.bin/wrangler deploy)
+          python3 keys/deploy.py spaces
           # the page's files go next to the pictures; index.html under another name, because owner/space.mjs fills it in
           mkdir owner/pictures/space && cp rooms/page/* owner/pictures/space/ && mv owner/pictures/space/index.html owner/pictures/space/page.txt
       - name: Deploy the owner site / 部署主人网站
