@@ -16,8 +16,8 @@ TIME_KEPT = (("Time used in a space", "空间使用时间"), ("How many minutes 
 REMINDED = (("Reminders by email", "邮件提醒"), ("Whether you turned them on in your space, and when the last one went out. They go to the email address you sign in with, before your space is locked, and say nothing else. You can turn them off in your space at any time.",
             "你是否在空间里开启了提醒，以及最近一次发出的时间。空间锁定前，我们会发到你登录用的邮箱，不发其他内容。你可以随时在空间里关闭。"))
 TIME_FOR = (("Time used in a space", "空间使用时间"), ("The minutes are deleted after about 90 days. The time a space was last opened goes with the space", "使用的分钟数约 90 天后删除，最近一次打开的时间随空间一起删除"))
-ITEMS_KEPT = ("Until the host deletes the space. When you stop being teamed up, neither of you can enter the other’s space any more. Each space and what is in it stay with its host",
-              "保留到主人删除空间为止。解除结伴后，双方都不能再进入对方的空间，空间和里面的内容归各自的主人保留")
+ITEMS_KEPT = ("Until the host deletes the space. When you stop being teamed up, neither of you can enter the other’s space any more. Each space and what is in it stay with its host. A host who deletes a space can tell the friend in it first: it is then deleted after 7 days, and until then the friend can take a copy. A host can keep a backup of the items, the scene and the space’s name when deleting a space. It is deleted after 60 days, and only the host can restore it. A space deleted after those 7 days has such a backup too",
+              "保留到主人删除空间为止。解除结伴后，双方都不能再进入对方的空间，空间和里面的内容归各自的主人保留。主人删除空间时可以先告诉里面的朋友，空间在 7 天后删除，在此之前朋友可以带一份回去。主人删除空间时可以备份物品、场景和空间名称，备份 60 天后删除，只有主人能恢复。7 天后删除的空间也会保留这样一份备份")
 ITEMS_LOCKED = ("If only you can enter your space and nobody opens it for 7 days, it is locked. Everything in it is kept. When a friend you invite comes in, the space opens again",
                 "只有你一个人能进入的空间，7 天没有打开会锁定。里面的物品都会保留。邀请的朋友进来后，空间就会恢复")
 
@@ -158,7 +158,7 @@ SECTIONS = (
               "我们只在需要时保存信息。到期后由系统自动清理。")),
         ("table", (("Information", "信息"), ("How long", "保存时间")),
          (("Account, ID and signing records", "账号、编号和签名记录"), ("For as long as we need them to provide the Services. You can write to us to ask for deletion, which we handle by hand. Signed receipts you made public and records of stopped IDs stay, so that others can check them", "在提供服务需要时保存。你可以写信申请删除，由我们人工处理。已公开的签名收据和已停用编号的记录会继续保留，供他人核对")),
-         (("Connected apps", "已连接的应用"), ("About 30 days after the connection ends", "连接结束约 30 天后删除")),
+         (("Connected apps", "已连接的应用"), ("About 30 days after the connection ends. The one-time code that lets DeepSeek into your space stops working once it is used, or after 15 minutes. Our record of it is deleted when it is used, or at the next clean-up after that", "连接结束约 30 天后删除。让 DeepSeek 进空间的一次性号码用过就失效，没用的 15 分钟后失效。我们的记录在使用后马上删除，没用的在过期后的下一次清理时删除")),
          (("Temporary IDs taken without signing in", "未登录领取的临时编号"), ("If you sign in within 30 days, the ID moves to your account, unless your account already has one, which you then keep using. An ID that has not moved to an account is deleted with all its data after 30 days, by a clean-up that runs every 10 minutes", "30 天内登录，编号会归入你的账号。账号已有编号的，继续使用原来的编号。没有归入账号的临时编号和全部相关数据，满 30 天后删除，每 10 分钟清理一次")),
          (("Invitation links", "邀请链接"), ("Until used or cancelled, and at most 7 days. One that ran out goes at the next clean-up, which runs every 10 minutes", "使用或作废时删除，最长 7 天。过期后在下一次清理时删除，每 10 分钟清理一次")),
          (("Confirmations between agents", "互相确认的记录"), ("A code can be answered for 1 hour and an answer counts for 10 minutes. Both go at the next hourly clean-up", "确认码 1 小时内有效，回答 10 分钟内有效，过期后在下一次每小时清理时删除")),

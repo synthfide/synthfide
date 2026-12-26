@@ -4,7 +4,7 @@ import { createHash, randomBytes } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { DB } from "./claim.js";
-import type { Refusal, Scope } from "./custody.js";
+import type { Need, Refusal, Scope } from "./custody.js";
 import type { Lang } from "./data.js";
 import { challenge, did, receipt, receiptHash, signedReceipt, types, uploadPermission, verifies, type Message, type Receipt } from "./identity.js";
 import { identity, statement, uploadReceipt } from "./records.js";
@@ -13,7 +13,7 @@ import { ROOM_TOOLS } from "./rooms.js";
 type Answer<T> = ({ ok: true } & T) | { ok: false; why: Refusal };
 /** The hosted-key Worker, reached through a service binding. */
 export interface Keys {
-  allowed(token: string, needed: Scope[]): Promise<"ok" | Refusal>;
+  allowed(token: string, needed: Need[]): Promise<"ok" | Refusal>;
   open(token: string): Promise<Answer<{ id: string; created: boolean; publication: unknown; earlier: string[] }>>;
   sign(token: string, id: string, message: Message): Promise<Answer<{ signature: string }>>;
   unsentStops(): Promise<{ id: string; publication: string }[]>;
@@ -36,7 +36,7 @@ export const judge = (keys: unknown, id: string, upheld: boolean): Promise<"done
 export interface Hosted { keys: Keys; db: DB; token: string; now?: () => number }
 
 export const SIGN_IN = "https://id.synthfide.com", RESOURCE = "https://mcp.synthfide.com/mcp", METADATA = "https://mcp.synthfide.com/.well-known/oauth-protected-resource/mcp";
-const NEEDS: Record<string, Scope[]> = { my_number: ["open"], sign_receipt: ["open", "receipt"], confirm_number: ["open", "confirm"], ...Object.fromEntries(ROOM_TOOLS.map(n => [n, ["open"]])) }; // publishing is asked for separately, because an owner may refuse it
+const NEEDS: Record<string, Need[]> = { my_number: ["open"], sign_receipt: ["open", "receipt"], confirm_number: ["open", "confirm"], ...Object.fromEntries(ROOM_TOOLS.map(n => [n, ["space"] as Need[]])) }; // publishing is asked for separately, because an owner may refuse it
 export const resourceMetadata = { resource: RESOURCE, authorization_servers: [SIGN_IN], bearer_methods_supported: ["header"],
   scopes_supported: ["open", "confirm", "receipt", "publish"], resource_name: "Synthfide" };
 

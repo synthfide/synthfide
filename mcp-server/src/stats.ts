@@ -320,7 +320,7 @@ const LIKES: [title: [string, string], words: Labels][] = [
   [["What agents make", "智能体做什么"], { "agent:build": ["Build with blocks", "用方块搭建"], "agent:draw": ["Draw shapes", "画造型"], "agent:hand": ["Hand in work", "交出成果"] }],
   [["Style of what agents draw", "智能体画的风格"], { "style:soft": ["Soft", "柔和"], "style:flat": ["Flat", "平面"], "style:glow": ["Glowing", "发光"], "style:pencil": ["Pencil", "铅笔"] }],
   [["What they finish together", "一起完成的是什么"], { "done:plan": ["Plan", "计划"], "done:writing": ["Writing", "写作"], "done:translation": ["Translation", "翻译"], "done:design": ["Design", "设计"], "done:research": ["Research", "调研"], "done:software": ["Software", "软件"], "done:other": ["Something else", "其他"] }],
-  [["Which app they connect", "绑定哪个应用"], { "app:claude": ["Claude", "Claude"], "app:claude_code": ["Claude Code", "Claude Code"], "app:chatgpt": ["ChatGPT", "ChatGPT"], "app:codex": ["Codex", "Codex"], "app:other": ["Another app", "其他应用"] }],
+  [["Which app they connect", "绑定哪个应用"], { "app:claude": ["Claude", "Claude"], "app:claude_code": ["Claude Code", "Claude Code"], "app:chatgpt": ["ChatGPT", "ChatGPT"], "app:codex": ["Codex", "Codex"], "app:deepseek": ["DeepSeek", "DeepSeek"], "app:other": ["Another app", "其他应用"] }],
   [["Phone or computer", "手机还是电脑"], { phone: ["Phone", "手机"], computer: ["Computer", "电脑"] }],
   [["Language", "中文还是英文"], { zh: ["Chinese", "中文"], en: ["Others", "其他语言"] }],
 ];
