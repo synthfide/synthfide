@@ -10,7 +10,7 @@ import { execFileSync } from "node:child_process";
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const en = read("index.html"), zh = read("zh/index.html");
 const pages = { en, zh };
-const SPACE = /^service = "synthfide-rooms"/m.test(read("mcp-server/owner/wrangler.toml"));  // the spaces are open / 空间已开放
+const SPACE = JSON.parse(read("site/space.json")).open;  // the spaces are open / 空间已开放
 
 test("no crypto, chain or discount wording on public pages", () => {
   const banned = /x402|usdc|usdt|sepolia|crypto|wallet|stablecoin|on-chain|链上|加密|稳定币|钱包|discount|折扣|founding/i;
@@ -246,14 +246,11 @@ test("every page has the tab icon made from the logo, in each size a tab uses",(
   const icon=readFileSync(new URL("../assets/favicon.ico",import.meta.url)),sizes=[];
   for(let i=0;i<icon.readUInt16LE(4);i++)sizes.push(icon[6+16*i]);
   assert.deepEqual(sizes.sort((a,b)=>a-b),[16,24,32,48]);
-  for(const f of ["index.html","zh/index.html","404.html","privacy/index.html","terms/index.html","explorers/index.html","records/index.html","mcp-score/build.py","mcp-server/owner/page/index.html"]){
+  for(const f of ["index.html","zh/index.html","404.html","privacy/index.html","terms/index.html","explorers/index.html","records/index.html","mcp-score/build.py"]){
     const links=readFileSync(new URL(`../${f}`,import.meta.url),"utf8").match(/<link rel="icon"[^>]*>/g);
     assert.equal(links?.length,1,f);
     assert.match(links[0],/favicon\.ico/,f);
   }
-  // the sign-in page is written by hand: its icon address must follow the file, or browsers keep the old icon
-  const v=createHash("sha256").update(icon).digest("hex").slice(0,10);
-  assert.ok(readFileSync(new URL("../mcp-server/owner/page/index.html",import.meta.url),"utf8").includes(`/favicon.ico?v=${v}"`));
 });
 
 test("every page shows the same logo, at one size, and the old one is gone",()=>{
@@ -267,13 +264,4 @@ test("every page shows the same logo, at one size, and the old one is gone",()=>
   assert.ok(existsSync(new URL("../assets/logo.webp",import.meta.url)));
   for(const f of [...files,"mcp-score/badge.py","mcp-score/card.py","assets/icon.svg","assets/icon-light.svg","assets/lockup-light.svg","assets/lockup-dark.svg","assets/lockup-dark-compact.svg"])
     assert.doesNotMatch(readFileSync(new URL(`../${f}`,import.meta.url),"utf8"),/M?50,\s?44/,f);
-});
-
-test("the ID site has the main site's lettering, logo and blue main button", () => {
-  const read = (f) => readFileSync(new URL("../" + f, import.meta.url)), id = read("mcp-server/owner/page/style.css").toString(), site = read("assets/site.css").toString().toLowerCase();
-  const blue = id.match(/--main:(#[0-9a-f]{6})/)[1];
-  assert.ok(site.includes(blue));
-  for (const part of [".main{", ".go{"]) assert.ok(id.includes(part + "background:var(--main);color:#fff"), part);
-  assert.match(id, /--ui:Geist,/);
-  assert.deepEqual(read("mcp-server/owner/pictures/v1/geist.woff2"), read("assets/fonts/Geist-Variable.woff2"));
 });

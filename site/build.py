@@ -5,7 +5,6 @@ import argparse
 import hashlib
 import html
 import json
-import re
 from pathlib import Path
 import sys
 
@@ -18,8 +17,8 @@ from score import RULES_VERSION
 from card import TIER_NAME
 from site_search import agent_example, search_box
 
-# The spaces open with this binding on id.synthfide.com, and the home page tells of them from then on. / 空间开放后首页才介绍。
-SPACE = bool(re.search(r'^service = "synthfide-rooms"', (ROOT / "mcp-server/owner/wrangler.toml").read_text(encoding="utf-8"), re.M))
+# The home page tells of the spaces once this says they are open. / 空间开放后首页才介绍。
+SPACE = json.loads((HERE / "space.json").read_text(encoding="utf-8"))["open"]
 
 
 def footer(r, tr):

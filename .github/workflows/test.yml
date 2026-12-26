@@ -33,6 +33,7 @@ jobs:
           python mcp-server/scripts/check_privacy.py
           python -m unittest discover -s deploy/cloudflare -p 'test_d1_schema.py'
           python -m unittest discover -s deploy/cloudflare -p 'test_mcp_freshness.py'
+          python -m unittest discover -s deploy/cloudflare -p 'test_space.py'
       - name: Check the built MCP package with the official Python client
         run: pip install -q mcp==1.30.0 && python mcp-server/scripts/compat.py
       - name: Agent profile tests

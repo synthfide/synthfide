@@ -1,0 +1,55 @@
+name: Space version / 空间版本
+
+# Before a version of the space code goes live: that exact version, laid into this code, passes every test. Nothing is deployed here.
+# 空间代码换版本前，用这个版本跑完全部测试，这里不部署。
+on:
+  pull_request:
+    paths: ["deploy/space*", "mcp-server/**", "site/space.json", "explorers/**", "assets/site.css", "assets/favicon.ico", ".github/workflows/space-version.yml", ".github/workflows/keys-worker.yml", ".github/workflows/rooms-test.yml"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: space-version-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    if: github.event.pull_request.head.repo.full_name == github.repository  # a copy of this repository has no key
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: space
+        env:
+          SPACE_READ_TOKEN: ${{ secrets.SPACE_READ_TOKEN }}
+        run: |
+          deploy/space.sh key || [ $? = 3 ]  # 3: good for less than a month, and the daily check tells the owner
+          version=$(deploy/space.sh version)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5
+        with:
+          repository: synthfide/synthfide-space
+          ref: ${{ steps.space.outputs.version }}
+          token: ${{ secrets.SPACE_READ_TOKEN }}
+          path: .space
+          persist-credentials: false
+      - run: deploy/space.sh lay .space
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Tests / 测试
+        working-directory: mcp-server
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund
+          ../deploy/space.sh quiet npm test
+          ../deploy/space.sh quiet python3 -m unittest discover -s keys -p 'test_*.py'
+      - name: The ID site against the main site / 编号网站和主站一致
+        run: deploy/space.sh quiet node --test tests/owner-site.test.mjs
+      - name: In a real browser / 真实浏览器
+        run: npm install --no-save --ignore-scripts --prefix "$RUNNER_TEMP/browser" playwright-core@1.56.1 && deploy/space.sh quiet node --test --test-force-exit tests/browser/*.mjs
+        env:
+          PLAYWRIGHT: ${{ runner.temp }}/browser/node_modules/playwright-core
+          CHROME: chrome

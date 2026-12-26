@@ -4,12 +4,15 @@ import { createHash, randomBytes } from "node:crypto";
 import type { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { z } from "zod";
 import type { DB } from "./claim.js";
-import type { Need, Refusal, Scope } from "./custody.js";
 import type { Lang } from "./data.js";
 import { challenge, did, receipt, receiptHash, signedReceipt, types, uploadPermission, verifies, type Message, type Receipt } from "./identity.js";
 import { identity, statement, uploadReceipt } from "./records.js";
 import { ROOM_TOOLS } from "./rooms.js";
 
+export type Scope = "open" | "confirm" | "receipt" | "publish";
+/** What a tool needs. "space" is the spaces alone; whoever may use the number has it too. */
+export type Need = Scope | "space";
+export type Refusal = "not_connected" | "not_allowed" | "not_found" | "paused" | "bad_request" | "too_many" | "conflict" | "used_up" | "unavailable";
 type Answer<T> = ({ ok: true } & T) | { ok: false; why: Refusal };
 /** The hosted-key Worker, reached through a service binding. */
 export interface Keys {

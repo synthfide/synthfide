@@ -3,12 +3,12 @@ name: Hosted keys / 代管钥匙
 # Deploys the hosted-key Worker (mcp-server/keys), the test copy first. The key each copy uses to reach Google is made here
 # once, goes straight into a Worker secret and is never shown. The run's summary shows only the public halves.
 # Then the Worker that keeps the spaces (mcp-server/rooms), which has no public address, and the owner site (mcp-server/owner). Both only work
-# together with the production copy.
+# together with the production copy. Their code comes from its own repository (deploy/space.sh).
 on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["mcp-server/keys/**", "mcp-server/owner/**", "mcp-server/rooms/**", "!mcp-server/rooms/test-site/**", "explorers/index.html", "assets/logo.webp", "assets/favicon.ico", "mcp-server/src/custody*.ts", "mcp-server/src/identity.ts", ".github/workflows/keys-worker.yml"]
+    paths: ["deploy/space*", "mcp-server/keys/**", "explorers/index.html", "assets/logo.webp", "assets/favicon.ico", "mcp-server/src/identity.ts", ".github/workflows/keys-worker.yml"]
 
 permissions:
   contents: read
@@ -37,6 +37,21 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - id: space
+        env:
+          SPACE_READ_TOKEN: ${{ secrets.SPACE_READ_TOKEN }}
+        run: |
+          deploy/space.sh key || [ $? = 3 ]  # 3: good for less than a month, and the daily check tells the owner
+          version=$(deploy/space.sh version)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5
+        with:
+          repository: synthfide/synthfide-space
+          ref: ${{ steps.space.outputs.version }}
+          token: ${{ secrets.SPACE_READ_TOKEN }}
+          path: .space
+          persist-credentials: false
+      - run: deploy/space.sh lay .space
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -47,8 +62,8 @@ jobs:
         working-directory: mcp-server
         run: |
           npm ci --ignore-scripts --no-audit --no-fund
-          npm test
-          python3 -m unittest discover -s keys -p 'test_*.py'
+          ../deploy/space.sh quiet npm test
+          ../deploy/space.sh quiet python3 -m unittest discover -s keys -p 'test_*.py'
       - name: Install the deploy tool / 安装部署工具
         working-directory: deploy/cloudflare/clock
         run: npm ci --ignore-scripts --no-audit --no-fund
@@ -65,12 +80,12 @@ jobs:
           CREEM_HOOK: ${{ secrets.CREEM_HOOK }}
           CREEM_MONTH: ${{ secrets.CREEM_MONTH }}
           CREEM_YEAR: ${{ secrets.CREEM_YEAR }}
-        run: python3 deploy.py "$STAGE"
+        run: ../../deploy/space.sh notes python3 deploy.py "$STAGE"
       - name: Check the master key / 核对总钥匙
         working-directory: mcp-server/keys
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-        run: python3 deploy.py "$STAGE" --check
+        run: ../../deploy/space.sh notes python3 deploy.py "$STAGE" --check
 
   owner-site:
     needs: deploy
@@ -80,6 +95,21 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - id: space
+        env:
+          SPACE_READ_TOKEN: ${{ secrets.SPACE_READ_TOKEN }}
+        run: |
+          deploy/space.sh key || [ $? = 3 ]  # 3: good for less than a month, and the daily check tells the owner
+          version=$(deploy/space.sh version)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5
+        with:
+          repository: synthfide/synthfide-space
+          ref: ${{ steps.space.outputs.version }}
+          token: ${{ secrets.SPACE_READ_TOKEN }}
+          path: .space
+          persist-credentials: false
+      - run: deploy/space.sh lay .space
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -92,7 +122,7 @@ jobs:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
-          python3 keys/deploy.py spaces
+          ../deploy/space.sh notes python3 keys/deploy.py spaces
           # the page's files go next to the pictures; index.html under another name, because owner/space.mjs fills it in
           mkdir owner/pictures/space && cp rooms/page/* owner/pictures/space/ && mv owner/pictures/space/index.html owner/pictures/space/page.txt
       - name: Deploy the owner site / 部署主人网站
@@ -100,7 +130,7 @@ jobs:
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: ../../deploy/cloudflare/clock/node_modules/.bin/wrangler deploy
+        run: ../../deploy/space.sh quiet ../../deploy/cloudflare/clock/node_modules/.bin/wrangler deploy
       - name: Live check / 上线核对
         run: |
           get() { curl -sf --retry 20 --retry-delay 15 --retry-all-errors "$@"; }  # a new address needs a few minutes

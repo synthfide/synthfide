@@ -1,0 +1,48 @@
+name: Space key / 空间代码的钥匙
+
+# Every day: is the key that reads the space code still good for a month? If not, one issue says how to renew it (deploy/space-key.md).
+# 每天检查读取空间代码的钥匙，到期前一个月提醒更换。
+on:
+  schedule:
+    - cron: "25 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: space-key
+  cancel-in-progress: false
+
+jobs:
+  key:
+    if: github.ref == 'refs/heads/main' && github.repository == 'synthfide/synthfide'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - name: Check / 检查
+        env:
+          SPACE_READ_TOKEN: ${{ secrets.SPACE_READ_TOKEN }}
+        run: |
+          code=0; deploy/space.sh key || code=$?
+          case $code in
+            0) ;;
+            1|3) echo "renew=1" >> "$GITHUB_ENV" ;;  # ended, or ends within a month
+            *) exit "$code" ;;
+          esac
+      - name: Tell the owner / 提醒站长
+        if: env.renew == '1'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          title="Renew SPACE_READ_TOKEN / 请更换 SPACE_READ_TOKEN"
+          open=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" --jq "[.[]|select(.title==\"$title\" and .user.login==\"github-actions[bot]\" and (.pull_request|not))]|length")
+          if [ "$open" = 0 ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -f "assignees[]=adventurousness" \
+              -f body="Three steps / 三步换好: $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/blob/main/deploy/space-key.md"
+          fi
+          exit 1

@@ -33,6 +33,21 @@ jobs:
       - uses: actions/checkout@v5
         with:
           persist-credentials: false
+      - id: space
+        env:
+          SPACE_READ_TOKEN: ${{ secrets.SPACE_READ_TOKEN }}
+        run: |
+          deploy/space.sh key || [ $? = 3 ]  # 3: good for less than a month, and the daily check tells the owner
+          version=$(deploy/space.sh version)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5
+        with:
+          repository: synthfide/synthfide-space
+          ref: ${{ steps.space.outputs.version }}
+          token: ${{ secrets.SPACE_READ_TOKEN }}
+          path: .space
+          persist-credentials: false
+      - run: deploy/space.sh lay .space
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
@@ -51,7 +66,7 @@ jobs:
           WHAT: ${{ inputs.what || 'check' }}
           WHICH: ${{ inputs.which }}
           INTO: ${{ inputs.into }}
-        run: python3 backup.py "$WHAT" ${WHICH:+"$WHICH"} ${INTO:+"$INTO"}
+        run: ../../deploy/space.sh notes python3 backup.py "$WHAT" ${WHICH:+"$WHICH"} ${INTO:+"$INTO"}
       - name: Tell the owner / 提醒站长
         if: failure() && github.event_name == 'schedule'
         env:

@@ -1,5 +1,5 @@
 """Site-wide rules that once broke: pages work without JavaScript, wording stays current, examples stay valid."""
-from datetime import date, datetime, timedelta, timezone
+from datetime import datetime, timedelta, timezone
 import json
 import os
 import re
@@ -61,12 +61,6 @@ class WorksWithoutJavaScript(unittest.TestCase):
         # The links here show as soon as a day is filled in, and the ID site opens on that day: so it is never a later day.
         today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
         self.assertLessEqual(N.PLAN["opened"] or "", today)
-        page = read("mcp-server", "owner", "page", "explorer.html")
-        # The day in the words is the day the badge really follows. / 页面写的日期就是实际发徽记的最后一天。
-        last = date.fromisoformat(N.PLAN["last"])
-        self.assertEqual([(str(last.year), str(last.month), str(last.day))] * 2, re.findall(r"(\d+) 年 (\d+) 月 (\d+) 日前", page))
-        self.assertEqual([f"{last:%B} {last.day}, {last.year}"] * 2, re.findall(r"[A-Z][a-z]+ \d+, \d{4}", page))
-        self.assertNotRegex(page, r"\d+ (?:days|天)")
         for p in (("index.html",), ("zh", "index.html"), ("404.html",), ("privacy", "index.html")):
             self.assertEqual(bool(N.PLAN["opened"]), 'id="signin"' in read(*p), p)
 
@@ -96,7 +90,7 @@ class WorksWithoutJavaScript(unittest.TestCase):
         self.assertIn('href="../explorers/?lang=zh-CN"', read("zh", "index.html"))
         flow = read(".github", "workflows", "site-cloudflare.yml")
         self.assertIn("explorers/index.html _site/explorers/", flow)
-        self.assertIn("pictures/v1/[hm][0-9]*.webp _site/assets/explorers/v1/", flow)
+        self.assertIn("explorers/v1/*.webp _site/assets/explorers/v1/", flow)
         self.assertIn('"/assets/explorers/v1/"', page)
         self.assertEqual(page.count('id="now"></script>'), 1)  # mcp-server/owner fills it
         self.assertIn('"explorers/index.html"', read(".github", "workflows", "keys-worker.yml"))
@@ -160,8 +154,6 @@ class WorksWithoutJavaScript(unittest.TestCase):
         page = build.privacy_page()
         self.assertIn("Cloudflare Web Analytics records", page)
         self.assertIn("Cloudflare 的访问统计会记录", page)
-        # the page says id.synthfide.com does not use them: its rules let a page run no script from elsewhere
-        self.assertRegex(read("mcp-server", "owner", "worker.mjs"), r"\"content-security-policy\": \"default-src 'none'; script-src 'self';")
 
     def test_privacy_explains_individual_calls_in_both_languages(self):
         import build
