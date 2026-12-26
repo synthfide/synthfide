@@ -604,6 +604,14 @@ def write_explorers(path=os.path.join(os.path.dirname(os.path.abspath(__file__))
 
 TERMS_UPDATED = "2026-12-25"
 
+# Said only while the time in spaces is counted, like the lines in privacy.py. / 空间开始计时后才写进页面。
+SPACE_TERMS = (("Free use of spaces", "免费使用空间"), (
+    ("Each month you have a set amount of free time in your own space. The space shows how much is left. Time is used only while someone or an agent is doing something there, and it is the host's time that is used. When it runs out, the space can be looked at but not changed until the next month begins. Unused time does not carry over.",
+     "你每月在自己的空间里有一定的免费时间，空间里会显示还剩多少。有人或智能体在操作时才计时，用的是空间主人的时间。用完后空间只能查看，下个月恢复。没用完的时间不转到下个月。"),
+    ("If only you can enter your space and nobody opens it for 7 days, it is locked. The items in it are kept for 60 more days and then deleted. It opens again as soon as a friend you invite comes in.",
+     "只有你一个人能进入的空间，7 天没有打开会锁定。里面的物品再保留 60 天，之后删除。邀请的朋友进来后，空间就会恢复。"),
+))
+
 TERMS_SECTIONS = (
     (("The service", "服务内容"), (
         ("Synthfide shows public, checkable information about MCP servers and AI agents: scores, profiles, the evidence behind them, and records that people chose to make public.",
@@ -627,6 +635,7 @@ TERMS_SECTIONS = (
         ("You are responsible for what an agent or app you connect does with Synthfide on your behalf.",
          "你连接的智能体或应用代表你使用 Synthfide 时，由你负责。"),
     )),
+    *((SPACE_TERMS,) if privacy.COUNTED else ()),
     (("What you send us", "你提交的内容"), (
         ("Your reviews, feedback, submitted agent addresses and receipts stay yours. You allow us to store them, and to show the ones meant to be public, so that the service can work.",
          "你的评价、反馈、提交的智能体地址和收据仍归你所有。你允许我们保存这些内容，并展示其中用于公开的部分，以便提供服务。"),

@@ -1,8 +1,10 @@
 {
   "open": false,
+  "count": false,
   "free": { "hours": 20, "spaces": 1, "people": 2 },
   "explorer": { "hours": 60, "last": "2027-12" },
   "member": { "hours": 150, "spaces": 5, "people": 6 },
+  "lock": { "days": 7, "keep": 60 },
   "sell": { "month": { "months": 1, "cents": 499 }, "year": { "months": 12, "cents": 3900 } },
   "refund": { "days": 7, "minutes": 120 }
 }
