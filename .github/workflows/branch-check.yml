@@ -6,7 +6,6 @@ name: Branch check / 分支检查
 on:
   schedule:
     - cron: "7,17,27,37,47,57 * * * *"
-  create:
   pull_request_target:  # runs main's copy of this file and never the pull request's code / 只运行 main 上的版本
     types: [opened, synchronize, reopened]
   workflow_dispatch:
