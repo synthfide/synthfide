@@ -5,17 +5,21 @@ import argparse
 import hashlib
 import html
 import json
+import re
 from pathlib import Path
 import sys
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "mcp-score"))
-from tools_nav import TOOLS, get_id, nav_links, sign_in
+from tools_nav import TOOLS, get_id, nav_links, sign_in, space_card
 from daily import daily_card
 from score import RULES_VERSION
 from card import TIER_NAME
 from site_search import agent_example, search_box
+
+# The spaces open with this binding on id.synthfide.com, and the home page tells of them from then on. / 空间开放后首页才介绍。
+SPACE = bool(re.search(r'^service = "synthfide-rooms"', (ROOT / "mcp-server/owner/wrangler.toml").read_text(encoding="utf-8"), re.M))
 
 
 def footer(r, tr):
@@ -181,7 +185,7 @@ def page(k, agent):
   <p class="free">{tr("Free to check · No sign-up · See the evidence", "免费查询 · 无需注册 · 证据可查")}</p>
   <a id="early" href="{r}mcp/early/" data-live="{tr('Run a tool? Early Claim is limited to {limit} places. {left} left →', '你是工具的项目方？早期认领限 {limit} 席，还剩 {left} 席 →')}" data-full="{tr('Early Claim is full. You can still claim your tool →', '早期认领已满，仍可认领你的工具 →')}">{tr("See Early Claim eligibility and list →", "查看早期认领资格与名单 →")}</a>{get_id(r, tr)}
 </section>
-<section id="daily">
+{space_card(r, tr, SPACE)}<section id="daily">
   <h2>{tr("Let your AI check", "让AI去查")}</h2>
   {daily_card(tr, t['lang'])}
   <a href="{r}mcp/use/#install">{tr("Add Synthfide to your AI", "把 Synthfide 装进你的 AI")} →</a>

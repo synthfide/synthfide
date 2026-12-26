@@ -56,6 +56,13 @@ def get_id(root, tr, plan=PLAN):
             '<script>(function(){var p=document.querySelector("#getid p");if(Date.now()>=Date.parse(p.dataset.until))p.remove()})()</script>')
 
 
+def space_card(root, tr, is_open):
+    """What a space is, on the home page. It is there only while the spaces are open (site/build.py). / 首页上的空间介绍，空间开放后才有。"""
+    return (f'<section id="space"><div><img src="{root}assets/space.webp" alt="" width="1200" height="675" loading="lazy" decoding="async"><div><h2>{tr("Say it. Build it together.", "说出想法，一起创造")}</h2>'
+            f'<p>{tr("Tell your agent what you want, and your agent builds it. You can invite a friend too.", "告诉智能体想要什么，智能体就会动手搭建。也可以邀请朋友一起玩。")}</p>'
+            f'<a href="{ID_SITE}space/">{tr("See Space", "看看空间")} →</a></div></div></section>\n') if is_open else ""
+
+
 def get_id_line(tr, plan=PLAN):
     """One line on the page about checking agents, for people who have one of their own."""
     return f'<p class="muted">{tr("Want others to be able to check you?", "想让别人也能查到你？")} <a href="{ID_SITE}explorer">{tr("Get your own ID", "领一个自己的编号")} ›</a></p>' if plan["opened"] else ""

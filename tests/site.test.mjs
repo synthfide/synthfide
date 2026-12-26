@@ -5,10 +5,12 @@ import assert from "node:assert/strict";
 import { readFileSync, existsSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
 
 const read = (p) => readFileSync(new URL(`../${p}`, import.meta.url), "utf8");
 const en = read("index.html"), zh = read("zh/index.html");
 const pages = { en, zh };
+const SPACE = /^service = "synthfide-rooms"/m.test(read("mcp-server/owner/wrangler.toml"));  // the spaces are open / 空间已开放
 
 test("no crypto, chain or discount wording on public pages", () => {
   const banned = /x402|usdc|usdt|sepolia|crypto|wallet|stablecoin|on-chain|链上|加密|稳定币|钱包|discount|折扣|founding/i;
@@ -20,7 +22,7 @@ test("EN and ZH have the same sections, nav and copy buttons", () => {
   const nav = (h) => [...h.match(/<nav[^>]*>(.*?)<\/nav>/s)[1].matchAll(/href="([^"]+)"/g)].map((m) => m[1].replace(/^\.\.\//, "./"));
   const copies = (h) => (h.match(/class="copy"/g) ?? []).length;
   assert.deepEqual(ids(zh), ids(en));
-  assert.deepEqual(ids(en), ["lookup","daily","how","medals","coverage"]);
+  assert.deepEqual(ids(en), ["lookup",...(SPACE?["space"]:[]),"daily","how","medals","coverage"]);
   for (const h of [zh,en]) {
     const hero=h.split('<section id="lookup">')[1].split("</section>")[0];
     assert.match(hero, /class="mission".*<h1>.*class="sub".*class="hsearch".*type="submit".*id="examples".*class="free"/s);
@@ -32,6 +34,13 @@ test("EN and ZH have the same sections, nav and copy buttons", () => {
   }
   assert.deepEqual(nav(zh), nav(en));
   assert.equal(copies(zh), copies(en));
+});
+
+test("the home page tells of the spaces once they are open, in both languages", () => {
+  for(const h of [en,zh])assert.equal(h.includes("id.synthfide.com/space/"),SPACE);
+  const made=JSON.parse(execFileSync(process.env.PYTHON||(process.platform==="win32"?"python":"python3"),["-B","-X","utf8","-c",'import json,sys;sys.path.insert(0,"mcp-score");from tools_nav import space_card as c;print(json.dumps([c("./",lambda e,z:e,1),c("../",lambda e,z:z,1),c("./",lambda e,z:e,0)]))'],{cwd:fileURLToPath(new URL("..",import.meta.url)),encoding:"utf8"}));
+  assert.match(made[0],/<section id="space">.*\.\/assets\/space\.webp.*Say it\. Build it together\..*href="https:\/\/id\.synthfide\.com\/space\/"/s);
+  assert.match(made[1],/说出想法，一起创造.*看看空间/s);assert.equal(made[2],"");assert.ok(existsSync(new URL("../assets/space.webp",import.meta.url)));
 });
 
 test("every in-page link points to a section that exists", () => {
@@ -134,7 +143,7 @@ test("copy buttons restore their own label after repeated clicks", async () => {
 });
 
 test("index.html and zh/index.html are exactly what site/build.py generates", async t => {
-  const { execFileSync } = await import("node:child_process");
+
   const { mkdirSync } = await import("node:fs");
   const { tempDir, removeTemp } = await import("./temp.mjs");
   const out = tempDir("site-");
