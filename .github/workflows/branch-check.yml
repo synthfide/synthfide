@@ -1,0 +1,60 @@
+name: Branch check / 分支检查
+
+# Takes down a branch that carries files of the private repository, and tells the owner. A copy stays with whoever pushed it.
+# main and the data branches are never deleted, only reported.
+# 分支带有不公开仓库的文件时，自动撤下并提醒站长；推送的人手里仍有副本。main 和数据分支只提醒，不删除。
+on:
+  schedule:
+    - cron: "7,17,27,37,47,57 * * * *"
+  create:
+  pull_request_target:  # runs main's copy of this file and never the pull request's code / 只运行 main 上的版本
+    types: [opened, synchronize, reopened]
+  workflow_dispatch:
+
+permissions:
+  contents: write
+  issues: write
+  pull-requests: write
+
+concurrency:
+  group: branch-check
+  cancel-in-progress: false
+
+jobs:
+  check:
+    if: github.repository == 'synthfide/synthfide'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+      - name: Look / 检查
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          git fetch -q --unshallow --filter=blob:none origin '+refs/heads/*:refs/remotes/origin/*'
+          gh api --paginate "repos/$GITHUB_REPOSITORY/pulls?state=open&per_page=100" --jq '.[].number' > "$RUNNER_TEMP/open"
+          while read -r n; do git fetch -q --filter=blob:none origin "+refs/pull/$n/head:refs/pull/$n/head"; done < "$RUNNER_TEMP/open"
+          deploy/branch-check.sh list > "$RUNNER_TEMP/found"
+          echo "$(wc -l < "$RUNNER_TEMP/found") found / 发现数量"
+      - name: Take down and tell / 撤下并提醒
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          [ -s "$RUNNER_TEMP/found" ] || exit 0
+          code=0; result=$(deploy/branch-check.sh down "$RUNNER_TEMP/found") || code=$?
+          echo "$result"
+          title="A branch needs a look / 有一个分支需要处理"
+          open=$(gh api "repos/$GITHUB_REPOSITORY/issues?state=open&per_page=100" --jq "[.[]|select(.title==\"$title\" and .user.login==\"github-actions[bot]\" and (.pull_request|not))][0].number // empty")
+          body="$result
+
+          $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+          if [ -z "$open" ]; then
+            gh api "repos/$GITHUB_REPOSITORY/issues" -f title="$title" -f "assignees[]=adventurousness" -f body="$body" > /dev/null
+          else  # the newest result, always / 总是显示最新结果
+            gh api -X PATCH "repos/$GITHUB_REPOSITORY/issues/$open" -f body="$body" > /dev/null
+            if [ $code = 0 ]; then gh api "repos/$GITHUB_REPOSITORY/issues/$open/comments" -f body="$body" > /dev/null; fi
+          fi
+          echo "::error::A branch was not in order / 有分支不符合要求"
+          exit 1
