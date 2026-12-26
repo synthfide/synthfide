@@ -608,8 +608,8 @@ TERMS_UPDATED = "2026-12-25"
 SPACE_TERMS = (("Free use of spaces", "免费使用空间"), (
     ("Each month you have a set amount of free time in your own space. The space shows how much is left. Time is used only while someone or an agent is doing something there, and it is the host's time that is used. When it runs out, the space can be looked at but not changed until the next month begins. Unused time does not carry over.",
      "你每月在自己的空间里有一定的免费时间，空间里会显示还剩多少。有人或智能体在操作时才计时，用的是空间主人的时间。用完后空间只能查看，下个月恢复。没用完的时间不转到下个月。"),
-    ("If only you can enter your space and nobody opens it for 7 days, it is locked. The items in it are kept for 60 more days and then deleted. It opens again as soon as a friend you invite comes in.",
-     "只有你一个人能进入的空间，7 天没有打开会锁定。里面的物品再保留 60 天，之后删除。邀请的朋友进来后，空间就会恢复。"),
+    ("If only you can enter your space and nobody opens it for 7 days, it is locked. Everything in it is kept. It opens again as soon as a friend you invite comes in.",
+     "只有你一个人能进入的空间，7 天没有打开会锁定。里面的物品都会保留。邀请的朋友进来后，空间就会恢复。"),
 ))
 
 TERMS_SECTIONS = (

@@ -14,7 +14,7 @@ export function sqlite(filename=":memory:"): DB & { raw: DatabaseSync; calls: nu
     first: async <T,>() => (db.calls++, (raw.prepare(sql).get(...(args as never[])) as T) ?? null),
     all: async <T,>() => (db.calls++, { results: raw.prepare(sql).all(...(args as never[])) as T[] }),
     run: async () => (db.calls++, { meta: { changes: Number(raw.prepare(sql).run(...(args as never[])).changes) } }),
-    exec: () => /^\s*(WITH|SELECT)\b/i.test(sql)
+    exec: () => /^\s*(WITH|SELECT)\b|\bRETURNING\b/i.test(sql)
       ? {results:raw.prepare(sql).all(...(args as never[]))}
       : {meta:{changes:Number(raw.prepare(sql).run(...(args as never[])).changes)}},
   });

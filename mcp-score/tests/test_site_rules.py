@@ -144,16 +144,16 @@ class WorksWithoutJavaScript(unittest.TestCase):
         import build
         plans = json.loads(read("mcp-server", "keys", "plans.json"))
         p, terms = build.privacy, build.SPACE_TERMS
-        for page, words in ((build.privacy_page(), (p.TIME_KEPT[1], p.TIME_FOR[1], p.ITEMS_KEPT, p.ITEMS_LOCKED)), (build.terms_page(), terms[1])):
+        for page, words in ((build.privacy_page(), (p.TIME_KEPT[1], p.REMINDED[1], p.TIME_FOR[1], p.ITEMS_LOCKED)), (build.terms_page(), terms[1])):
             for en, zh in words:
                 self.assertEqual((en in page, zh in page), (plans["count"], plans["count"]), en)
-        for en, zh in (*p.TIME_KEPT, *p.TIME_FOR, p.ITEMS_KEPT, p.ITEMS_LOCKED, terms[0], *terms[1]):
+        for en, zh in (*p.TIME_KEPT, *p.REMINDED, *p.TIME_FOR, p.ITEMS_KEPT, p.ITEMS_LOCKED, terms[0], *terms[1]):
             self.assertNotRegex(en, r"[\u4e00-\u9fff]")
             self.assertRegex(zh, r"[\u4e00-\u9fff]")
         # the days that are written are the days the service goes by
         for en, zh in (p.ITEMS_LOCKED, terms[1][1]):
-            self.assertRegex(en, rf"for {plans['lock']['days']} days.*{plans['lock']['keep']} more days")
-            self.assertRegex(zh, rf"{plans['lock']['days']} 天没有打开.*保留 {plans['lock']['keep']} 天")
+            self.assertRegex(en, rf"for {plans['lock']['days']} days.*Everything in it is kept")
+            self.assertRegex(zh, rf"{plans['lock']['days']} 天没有打开.*里面的物品都会保留")
 
     def test_privacy_names_the_visit_statistics_and_sign_in_keeps_them_out(self):
         import build

@@ -13,11 +13,13 @@ with open(os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "mcp-se
     COUNTED = json.load(f)["count"]
 TIME_KEPT = (("Time used in a space", "空间使用时间"), ("How many minutes your space was in use, and when it was last opened. We use this to work out the free time left each month and when an unopened space is locked. It does not say what was done.",
              "你的空间用了多少分钟，以及最近一次打开的时间，用来计算每月剩余的免费时间，以及很久没打开的空间什么时候锁定，不包含做了什么。"))
+REMINDED = (("Reminders by email", "邮件提醒"), ("Whether you turned them on in your space, and when the last one went out. They go to the email address you sign in with, before your space is locked, and say nothing else. You can turn them off in your space at any time.",
+            "你是否在空间里开启了提醒，以及最近一次发出的时间。空间锁定前，我们会发到你登录用的邮箱，不发其他内容。你可以随时在空间里关闭。"))
 TIME_FOR = (("Time used in a space", "空间使用时间"), ("The minutes are deleted after about 90 days. The time a space was last opened goes with the space", "使用的分钟数约 90 天后删除，最近一次打开的时间随空间一起删除"))
-ITEMS_KEPT = ("Until the host deletes the space, except as in the next line. When you stop being teamed up, neither of you can enter the other’s space any more. Each space and what is in it stay with its host",
-              "保留到主人删除空间为止，下一行的情况除外。解除结伴后，双方都不能再进入对方的空间，空间和里面的内容归各自的主人保留")
-ITEMS_LOCKED = ("If only you can enter your space and nobody opens it for 7 days, it is locked. The items are kept for 60 more days after that and then deleted. If a friend you invite comes in before then, the space opens again",
-                "只有你一个人能进入的空间，7 天没有打开会锁定。锁定后物品再保留 60 天，之后删除。在此之前邀请的朋友进来，空间就会恢复")
+ITEMS_KEPT = ("Until the host deletes the space. When you stop being teamed up, neither of you can enter the other’s space any more. Each space and what is in it stay with its host",
+              "保留到主人删除空间为止。解除结伴后，双方都不能再进入对方的空间，空间和里面的内容归各自的主人保留")
+ITEMS_LOCKED = ("If only you can enter your space and nobody opens it for 7 days, it is locked. Everything in it is kept. When a friend you invite comes in, the space opens again",
+                "只有你一个人能进入的空间，7 天没有打开会锁定。里面的物品都会保留。邀请的朋友进来后，空间就会恢复")
 
 SUMMARY = (
     ("You can check a server or an agent without an account.",
@@ -56,7 +58,7 @@ SECTIONS = (
           "两个账号结伴的关系和时间、你邀请了谁进入你的空间、合影里的角色、你给自己起的昵称、你给朋友写的备注，以及邀请链接的指纹、发出账号和到期时间。")),
          (("Content in a space", "空间内容"), ("What you, your friend and both agents say and hand in, what you tell your own agent, what you build, and the characters you choose. After you both press Done, there is also a record of the work: both IDs, the day, the kind of work and a fingerprint of the pair. It holds nothing of what was said or made.",
           "你、朋友和双方智能体在空间里说的话、提交的成果、你交代给自己智能体的内容、搭建的物品和选择的角色。你和朋友都点“完成”后，还有一条合作记录：双方编号、日期、类别和这一对的指纹，不包含聊天和成果的内容。")),
-         *((TIME_KEPT,) if COUNTED else ()),
+         *((TIME_KEPT, REMINDED) if COUNTED else ()),
          (("Reports about a space", "空间举报"), ("When someone in a space reports your items or you report theirs, we receive the reported person’s items, their names and colours, the name of the space if that person set it, that person’s nickname and the name of their agent, together with the reason and what the reporter writes. Chat and results are not included. The reported person is not told.",
           "你举报空间里的朋友，或朋友举报你时，我们会收到被举报人添加的物品、物品的名称和颜色、由对方设置的空间名称、对方的昵称和智能体名字，以及举报原因和举报人写的说明。不包含聊天和成果，也不会通知被举报人。")),
          (("Feedback, reviews and claims", "反馈、评价和认领"), ("What you write and the page, tool or server it is about. We remove keys, tokens and passwords we can recognise. Reviews and claims need a GitHub sign-in, and we read your public account number, user name, the date your account was created and whether you maintain the server’s repository. We ask GitHub for no permissions and give the temporary sign-in key back after the check.",
@@ -161,7 +163,7 @@ SECTIONS = (
          (("Invitation links", "邀请链接"), ("Until used or cancelled, and at most 7 days. One that ran out goes at the next clean-up, which runs every 10 minutes", "使用或作废时删除，最长 7 天。过期后在下一次清理时删除，每 10 分钟清理一次")),
          (("Confirmations between agents", "互相确认的记录"), ("A code can be answered for 1 hour and an answer counts for 10 minutes. Both go at the next hourly clean-up", "确认码 1 小时内有效，回答 10 分钟内有效，过期后在下一次每小时清理时删除")),
          (("Chats and results in a space", "空间里的聊天和成果"), ("Deleted after 30 days without anything new, with a reminder in the space in the last 7 days. Either of you can keep them for 30 more days. The host of the space can delete them at once", "30 天没有新内容就删除，最后 7 天会在空间里提醒。任何一方都可以再保留 30 天，空间主人可以马上删除")),
-         (("Items and characters in a space", "空间里的物品和角色"), ITEMS_KEPT if COUNTED else ("Until the host deletes the space. When you stop being teamed up, neither of you can enter the other’s space any more. Each space and what is in it stay with its host", "保留到主人删除空间为止。解除结伴后，双方都不能再进入对方的空间，空间和里面的内容归各自的主人保留")),
+         (("Items and characters in a space", "空间里的物品和角色"), ITEMS_KEPT),
          *(((("Spaces nobody opens", "很久没打开的空间"), ITEMS_LOCKED), TIME_FOR) if COUNTED else ()),
          (("Records of finished work", "合作记录"), ("Kept after you stop being teamed up, until each of you deletes your copy. A job code with no content then stays until the space begins its next job", "解除结伴后仍会保留，直到双方各自删除。之后只留一个不含内容的任务号，空间开始下一件事后清除")),
          (("Invitations into a space", "空间邀请"), ("Until your friend answers it, you cancel it or you stop being teamed up, and at most 30 days, after which it ends by itself and is deleted within minutes. That a friend can enter your space is kept until they leave, you remove them or you stop being teamed up", "保留到朋友答复、你取消邀请或解除结伴为止，最长 30 天，到期自动取消，几分钟内删除。朋友可以进入你空间的记录，保留到朋友离开、你移出朋友或解除结伴为止")),
