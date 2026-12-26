@@ -314,6 +314,7 @@ ${tile(T("Explorers", "探奇用户"), num(p.explorers), T("The same number as o
 const LIKES: [title: [string, string], words: Labels][] = [
   [["What people use", "大家用哪些功能"], { visit: ["Opened their card or space", "打开过编号卡或空间"], space: ["Went into a space", "进入空间"], look: ["Changed their agent's look", "给智能体换装"], check: ["Looked something up", "查询"], bind: ["Connected an agent", "绑定智能体"], invite: ["Made an invitation", "发起邀请"], pair: ["Teamed up", "结伴成功"], agent: ["Their agent worked in a space", "智能体在空间里做事"], done: ["Finished something together", "一起完成一件事"] }],
   [["Which space", "选哪种空间"], { "space:blank": ["Empty space", "玩新空间"], "space:blocks": ["Block space", "方块空间"] }],
+  [["How much they build", "搭了多少"], { "space:most": ["Used 80% or more of the blocks in a space", "一个空间的方块用到八成以上"] }],
   [["Alone or with a friend", "一个人还是和朋友"], { alone: ["In a space of their own", "自己的空间"], friend: ["In a space shared with a friend", "和朋友共用的空间"] }],
   [["What they do in a space", "在空间里做什么"], { build: ["Build", "搭建"], place: ["Place things", "摆放物品"], wear: ["Dress up", "换装"], say: ["Tell the agent what to do", "给智能体交代事情"], chat: ["Chat", "聊天"] }],
   [["What they place", "爱摆什么"], { "thing:house": ["House", "房子"], "thing:windmill": ["Windmill", "风车"], "thing:chest": ["Chest", "箱子"], "thing:mushroom": ["Mushroom", "蘑菇"], "thing:tree": ["Tree", "树"], "thing:flower": ["Flower", "花"], "thing:crate": ["Crate", "木箱"], "thing:hill": ["Hill", "小山"], "thing:own": ["Made themselves", "自己做的"] }],
