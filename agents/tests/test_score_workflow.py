@@ -289,5 +289,6 @@ sleep() { exit 0; }
         self.assertEqual(key["needs"], "clock")
         self.assertEqual(len(key["steps"]), 1)
         self.assertNotIn("uses", key["steps"][0])
-        self.assertIn("actions/workflows/mcp-score.yml", key["steps"][0]["run"])
-        self.assertNotIn("dispatches", key["steps"][0]["run"])
+        # proves the write permission by starting the small key check, never the daily run
+        self.assertIn("actions/workflows/space-key.yml/dispatches", key["steps"][0]["run"])
+        self.assertNotIn("mcp-score.yml", key["steps"][0]["run"])

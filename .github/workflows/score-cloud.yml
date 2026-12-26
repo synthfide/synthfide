@@ -63,11 +63,13 @@ jobs:
           if [ -z "$DISPATCH_TOKEN" ]; then
             exit 0
           fi
-          status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 \
+          # Starts a small check for real: reading a public repository works with any key and proves nothing.
+          # 真的启动一个小检查来验证：公开仓库用任何钥匙都能读，读到不能说明有权限。
+          status=$(curl -s -o /dev/null -w '%{http_code}' --max-time 15 -X POST -d '{"ref":"main"}' \
             -H "Authorization: Bearer $DISPATCH_TOKEN" -H "Accept: application/vnd.github+json" \
-            -H "User-Agent: synthfide-clock" \
-            https://api.github.com/repos/synthfide/synthfide/actions/workflows/mcp-score.yml)
-          if [ "$status" != 200 ]; then
+            -H "User-Agent: synthfide-clock" -H "Content-Type: application/json" \
+            https://api.github.com/repos/synthfide/synthfide/actions/workflows/space-key.yml/dispatches)
+          if [ "$status" != 204 ] && [ "$status" != 200 ]; then
             echo "::error::GitHub did not accept the daily key ($status). Choose synthfide as the resource owner, allow Actions read and write, and approve the key in the organization settings if asked. / GitHub 未接受每日任务密钥（$status）。请把资源所有者选为 synthfide、开启 Actions 读写；组织要求批准时请先批准。"
             exit 1
           fi
