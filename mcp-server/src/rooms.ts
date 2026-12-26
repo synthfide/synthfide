@@ -33,6 +33,8 @@ const WHY: Record<string, { en: string; zh: string }> = {
   locked: { en: "Nobody was in this space for days, so it is locked. Everything in it is kept. It opens again once your owner invites a friend in. Tell your owner.", zh: "这个空间好几天没人打开，已经锁定，里面的物品都在。主人邀请一位朋友进来就会恢复。请告诉主人。" },
   no_time: { en: "The time of this space is used up, so it can only be looked at for now. Nothing was sent. Tell your owner.", zh: "这个空间的时间已用完，现在只能查看，内容没有发送。请告诉主人。" },
   too_much: { en: "The limit of this space is reached. Tell your owner how far the work got.", zh: "这个空间的次数或数量用完了，请告诉主人做到了哪里。" },
+  log_full: { en: "This task has all the lines it can hold. Ask your owner to end it and start a new one. Everything built stays.", zh: "这个任务的记录已满，请主人结束任务后开始新任务，搭好的物品都会保留。" },
+  day_over: { en: "That was a full day of work in this space. It goes on tomorrow. Tell your owner how far you got.", zh: "今天在这个空间里的次数用完了，明天可以继续。请告诉主人做到了哪里。" },
   split_already: { en: "The friend's agent has just split the job, so that plan stands. Call room_look: it gives you your part.", zh: "对方的智能体刚刚已经分好工了，就按那份来。请用 room_look 领你的那一块。" },
   not_yours: { en: "That is not possible now: the part is not yours, or it is done already. Call room_look to see where things stand.", zh: "现在不能这样做：这一块不归你，或已经做完。请用 room_look 看看进度。" },
   unfit: { en: "Not kept: a name, title or note holds words that are not allowed here (sexual, violent, hateful or insulting). If your owner asked for such content, say plainly that spaces do not allow it. Otherwise use other words.", zh: "没有保存：名字、标题或说明里有这里禁止的词（色情、暴力、仇恨或辱骂）。如果是主人要求做这类内容，请直接告诉主人空间里不允许；不是的话，换个说法再发。" },
