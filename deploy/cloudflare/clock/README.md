@@ -2,7 +2,7 @@
 
 ## 中文
 
-每天北京时间 11:17（UTC 03:17），Cloudflare 请 GitHub 启动正式任务。GitHub 可能需要排队。原来的三次定时仍保留在北京时间 11:17、17:17 和 23:17。同一个定时每小时第 17 分钟还会启动一次额度检查（**Cloudflare usage**），用到当天额度的 50% 和 80% 时发邮件提醒。
+每天北京时间 11:17（UTC 03:17），Cloudflare 请 GitHub 启动正式任务。GitHub 可能需要排队。原来的三次定时仍保留在北京时间 11:17、17:17 和 23:17。同一个定时每小时第 17 分钟还会启动一次额度检查（**Cloudflare usage**），用到当天额度的 50% 和 80% 时发邮件提醒。每 10 分钟启动一次分支检查（**Branch check**）。
 
 1. 在 GitHub 个人设置里打开 **Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**。资源所有者选 `synthfide`，设置有效期。在 **Only select repositories** 下只选 `synthfide/synthfide`。只开启 **Actions → Read and write**，其他权限保持默认。创建后复制密钥。
 2. 打开本仓库的 **Settings → Secrets and variables → Actions → New repository secret**。名称填 `SCORE_DISPATCH_TOKEN`，粘贴密钥并保存。沿用已有的 `CLOUDFLARE_ACCOUNT_ID` 和能更新定时任务的 `CLOUDFLARE_API_TOKEN`。
@@ -16,7 +16,7 @@
 
 ## English
 
-Every day at 03:17 UTC (11:17 Beijing time), Cloudflare asks GitHub to start a full run. GitHub may queue it. The existing GitHub schedules at 03:17, 09:17 and 15:17 UTC stay in place as backups. The same clock also starts the allowance check (**Cloudflare usage**) at minute 17 of every hour, which emails the owner at 50% and 80% of a daily allowance.
+Every day at 03:17 UTC (11:17 Beijing time), Cloudflare asks GitHub to start a full run. GitHub may queue it. The existing GitHub schedules at 03:17, 09:17 and 15:17 UTC stay in place as backups. The same clock also starts the allowance check (**Cloudflare usage**) at minute 17 of every hour, which emails the owner at 50% and 80% of a daily allowance, and the branch check (**Branch check**) every ten minutes.
 
 1. In your GitHub account settings, open **Developer settings → Personal access tokens → Fine-grained tokens → Generate new token**. Choose `synthfide` as the resource owner and set an expiry date. Under **Only select repositories**, select only `synthfide/synthfide`. Grant only **Actions → Read and write**. Leave all other permissions unchanged. Copy the new token.
 2. In the repository, open **Settings → Secrets and variables → Actions → New repository secret**. Name it `SCORE_DISPATCH_TOKEN`, paste the token and save. Keep the existing `CLOUDFLARE_ACCOUNT_ID` and `CLOUDFLARE_API_TOKEN` with permission to update the clock.

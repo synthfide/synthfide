@@ -55,7 +55,7 @@ sleep() { exit 0; }
     def test_clock_is_independent_of_container_and_signing_keys(self):
         path = WORKFLOWS.parents[1] / "deploy/cloudflare"
         clock = tomllib.loads((path / "clock/wrangler.toml").read_text())
-        self.assertEqual(clock["triggers"]["crons"], ["17 * * * *"])
+        self.assertEqual(clock["triggers"]["crons"], ["7,17,27,37,47,57 * * * *"])
         self.assertFalse(clock["workers_dev"])
         # dispatch.mjs uses redirect: "error", which throws on this compatibility date without the flag.
         if clock["compatibility_date"] < "2026-12-22":
