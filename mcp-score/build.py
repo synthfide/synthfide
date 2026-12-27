@@ -584,7 +584,7 @@ function load(){{if(busy)return;busy=true;more.disabled=true;wait.hidden=false;f
 fetch(o+"explorers.json"+(low?"?before="+low:"")).then(function(r){{if(!r.ok)throw 0;return r.json()}}).then(draw).catch(function(){{fail.hidden=false;more.hidden=true}}).then(function(){{busy=false;more.disabled=false;wait.hidden=true}})}}
 function draw(d){{if(!low){{$(".n b").textContent=d.total.toLocaleString("en-US");$(".n").hidden=!d.total;var x=$(".next");x.querySelector("small").textContent="No. "+(d.total+1);x.hidden=Date.now()>=Date.parse(wall.dataset.until)}}
 d.list.forEach(function(e){{var li=document.createElement("li"),p=document.createElement("span"),t=document.createElement("span"),n=document.createElement("small"),b=document.createElement("b");p.className="pic";
-["m"+e.scene,"h"+e.figure+e.colour].forEach(function(f){{var i=new Image();i.alt="";i.loading="lazy";i.decoding="async";i.src="/assets/explorers/v1/"+f+".webp";p.append(i)}});n.textContent="No. "+e.n;b.className="id";b.textContent=e.id;t.append(n,b);li.append(p,t);wall.append(li);low=e.n}});
+["m"+e.scene,"h"+e.figure+e.colour].forEach(function(f){{var i=new Image();i.alt="";i.loading="lazy";i.decoding="async";i.src="/assets/explorers/v2/"+f+".webp";p.append(i)}});n.textContent="No. "+e.n;b.className="id";b.textContent=e.id;t.append(n,b);li.append(p,t);wall.append(li);low=e.n}});
 more.hidden=!d.more}}
 more.onclick=load;$(".fail button").onclick=load;if(now){{draw(JSON.parse(now));wait.hidden=true}}else load()}})()</script>"""
     return page("Explorers · 探奇用户 · Synthfide", f"Everyone who gets an ID for their agent by {en} is an Explorer. {zh}前给智能体领编号的人，都是探奇用户。", body, "/", SITE + "/explorers/", head=f"<style>{EXPLORERS_CSS}</style>")
