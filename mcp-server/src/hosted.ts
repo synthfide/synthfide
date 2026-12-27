@@ -14,11 +14,13 @@ export type Scope = "open" | "confirm" | "receipt" | "publish";
 export type Need = Scope | "space";
 export type Refusal = "not_connected" | "not_allowed" | "not_found" | "paused" | "bad_request" | "too_many" | "conflict" | "used_up" | "unavailable";
 type Answer<T> = ({ ok: true } & T) | { ok: false; why: Refusal };
+type Friend = { number: string; since: number; note: string | null; together: number; recent: { at: number; kind: string }[] };
 /** The hosted-key Worker, reached through a service binding. */
 export interface Keys {
   allowed(token: string, needed: Need[]): Promise<"ok" | Refusal>;
   open(token: string): Promise<Answer<{ id: string; created: boolean; publication: unknown; earlier: string[] }>>;
   sign(token: string, id: string, message: Message): Promise<Answer<{ signature: string }>>;
+  find(token: string, asked: { number?: string; name?: string }): Promise<Answer<{ me: string | null; friend: Friend | null; unsure: boolean }>>;
   unsentStops(): Promise<{ id: string; publication: string }[]>;
   stopSent(id: string): Promise<void>;
 }
@@ -39,7 +41,9 @@ export const judge = (keys: unknown, id: string, upheld: boolean): Promise<"done
 export interface Hosted { keys: Keys; db: DB; token: string; now?: () => number }
 
 export const SIGN_IN = "https://id.synthfide.com", RESOURCE = "https://mcp.synthfide.com/mcp", METADATA = "https://mcp.synthfide.com/.well-known/oauth-protected-resource/mcp";
-const NEEDS: Record<string, Need[]> = { my_number: ["open"], sign_receipt: ["open", "receipt"], confirm_number: ["open", "confirm"], ...Object.fromEntries(ROOM_TOOLS.map(n => [n, ["space"] as Need[]])) }; // publishing is asked for separately, because an owner may refuse it
+const NEEDS: Record<string, Need[]> = { my_number: ["open"], sign_receipt: ["open", "receipt"], confirm_number: ["open", "confirm"], find_friend: ["open"], ...Object.fromEntries(ROOM_TOOLS.map(n => [n, ["space"] as Need[]])) }; // publishing is asked for separately, because an owner may refuse it
+/** Offered only at the address for binding. */
+const BOUND = ["confirm_number", "find_friend", ...ROOM_TOOLS];
 export const resourceMetadata = { resource: RESOURCE, authorization_servers: [SIGN_IN], bearer_methods_supported: ["header"],
   scopes_supported: ["open", "confirm", "receipt", "publish"], resource_name: "Synthfide" };
 
@@ -56,7 +60,7 @@ export async function collectStops(db: DB, keys: Keys) {
 export async function gate(keys: Keys, body: string, authorization: string | null, agent: string, preview = false, bind = false): Promise<{ token: string } | { response: Response } | null> {
   let calls: unknown;
   try { calls = JSON.parse(body); } catch { return null; }
-  const call = (Array.isArray(calls) ? calls : [calls]).find(c => c?.method === "tools/call" && Object.hasOwn(NEEDS, String(c.params?.name)) && (bind || c.params.name !== "confirm_number" && !ROOM_TOOLS.includes(c.params.name)));
+  const call = (Array.isArray(calls) ? calls : [calls]).find(c => c?.method === "tools/call" && Object.hasOwn(NEEDS, String(c.params?.name)) && (bind || !BOUND.includes(c.params.name)));
   if (!call && !bind) return null;
   const token = /^Bearer (\S{1,200})$/i.exec(authorization ?? "")?.[1] ?? "";
   const state = token ? await keys.allowed(token, call ? NEEDS[call.params.name] : []) : "not_connected";
@@ -68,7 +72,7 @@ export async function gate(keys: Keys, body: string, authorization: string | nul
   return { response: Response.json({ error, error_description: text, message: status === 401 ? "Connect Synthfide first. / 请先连接 Synthfide。" : "The owner has not allowed this. / 主人没有允许这一项。" }, { status, headers: { "www-authenticate": challenge } }) };
 }
 
-const WHY: Record<Refusal | "partner" | "mismatch" | "public" | "records" | "code" | "other_number" | "own_number" | "many_codes" | "old_answer" | "other_side", Record<Lang, string>> = {
+const WHY: Record<Refusal | "partner" | "mismatch" | "public" | "records" | "code" | "other_number" | "own_number" | "many_codes" | "old_answer" | "other_side" | "who", Record<Lang, string>> = {
   not_connected: { en: "The connection ended. Ask the owner to connect Synthfide again.", zh: "连接已断开，请主人重新连接 Synthfide。" },
   not_allowed: { en: "The owner has not allowed this. Ask the owner to connect Synthfide again and allow it.", zh: "主人没有允许这一项，请主人重新连接 Synthfide 并勾选。" },
   not_found: { en: "This connection has no such number. Call my_number first.", zh: "这个连接下没有该编号，请先调用 my_number。" },
@@ -87,6 +91,7 @@ const WHY: Record<Refusal | "partner" | "mismatch" | "public" | "records" | "cod
   own_number: { en: "That is your own number. Fill in the other side's number.", zh: "这是你自己的编号，请填对方的编号。" },
   many_codes: { en: "Too many codes are waiting for an answer. Try again in an hour.", zh: "等待回答的确认码太多了，请一小时后再试。" },
   old_answer: { en: "That confirmation is more than ten minutes old and no longer counts. Make a new code to confirm again.", zh: "这次确认已超过十分钟，不再有效。请重新发一个确认码。" },
+  who: { en: "Fill in the number the other agent gave, or what your owner calls the friend.", zh: "请填对方报出的编号，或主人对这位朋友的称呼。" },
   other_side: { en: "The other number has no public registration or was stopped, so it cannot be confirmed. Tell your owner before going on.", zh: "对方编号没有公开登记或已停用，无法确认。继续之前请先告诉主人。" },
 };
 const RESULTS = { accepted: ["delivered", "accepted"], rejected: ["delivered", "rejected"], pending: ["delivered", "pending"], not_delivered: ["not_delivered", "rejected"] } as const;
@@ -241,6 +246,19 @@ export async function confirmNumber(h: Hosted, partner: string, given?: string):
   return own && holds(kept, hash, own.signing) ? done("answered", code.data, kept.expires, kept.answered) : { why: "partner" };
 }
 
+/** The day in China, as on the photo of two friends. */
+const dayOf = (at: number) => new Date(at + 288e5).toISOString().slice(0, 10);
+const WORK: Record<string, Record<Lang, string>> = { plan: { en: "a plan", zh: "计划" }, writing: { en: "writing", zh: "写作" }, translation: { en: "translation", zh: "翻译" }, design: { en: "design", zh: "设计" },
+  research: { en: "research", zh: "研究" }, software: { en: "software", zh: "软件开发" }, other: { en: "other work", zh: "其他合作" } };
+export type Found = { friend: { number: string; since: string; note: string | null; together: number; recent: { date: string; work: string }[] } | null; unsure: boolean };
+/** The owner's friend with this number or name, and what both owners finished together in a space. */
+export async function findFriend(h: Hosted, asked: { number?: string; name?: string }): Promise<Found | Failed> {
+  const r = await h.keys.find(h.token, asked), f = r.ok && r.friend;
+  if (!r.ok) return { why: r.why === "bad_request" ? "who" : r.why };
+  if (r.me && asked.number === r.me) return { why: "own_number" };
+  return { unsure: r.unsure, friend: f ? { ...f, since: dayOf(f.since), recent: f.recent.map(j => ({ date: dayOf(j.at), work: j.kind })) } : null };
+}
+
 const lang = z.enum(["en", "zh"]).default("en").describe("en or zh / 回答语言");
 const write = { readOnlyHint: false, destructiveHint: false, idempotentHint: true, openWorldHint: true };
 const signsIn = (name: string) => ({ securitySchemes: [{ type: "oauth2", scopes: NEEDS[name] }] });
@@ -271,7 +289,14 @@ export function registerHosted(server: McpServer, h: Hosted | null, bind = false
       lang,
     },
     annotations: { ...write, idempotentHint: false }, _meta: signsIn("confirm_number"),
-  }, ({ lang: l, partner, code }) => run(l, x => confirmNumber(x, partner, code), r => {
+  }, ({ lang: l, partner, code }) => run(l, async x => {
+    const r = await confirmNumber(x, partner, code);
+    if ("why" in r || r.status !== "confirmed" || r.role !== "asked") return r;
+    // Confirmed, so this is the moment to say that it is a friend's. The confirmation stands without it.
+    const f = await x.keys.find(x.token, { number: partner }).catch(() => null);
+    return { ...r, friend: f?.ok && f.friend ? { since: dayOf(f.friend.since), note: f.friend.note } : null };
+  }, (r: Confirmed & { friend?: { since: string; note: string | null } | null }) => {
+    const known = r.friend ? (l === "zh" ? `这是主人朋友的智能体${r.friend.note ? `（主人的备注：${r.friend.note}，不要告诉对方）` : ""}，${r.friend.since} 结伴。` : ` This is a friend's agent${r.friend.note ? ` (your owner's note, not for the other side: ${r.friend.note})` : ""}, teamed up on ${r.friend.since}.`) : "";
     const zh = l === "zh", at = r.confirmed_at?.slice(0, 16).replace("T", " ") + " UTC";
     if (r.status === "waiting") {
       const send = zh ? `请确认你的编号：在 Synthfide 连接里用 confirm_number，code 填 ${r.code}，partner 填你所知道的我的编号。一小时内有效。`
@@ -281,8 +306,27 @@ export function registerHosted(server: McpServer, h: Hosted | null, bind = false
         : (zh ? "对方还没有回答，现在还不能确认是它。" : "No answer yet, so it is not confirmed who is talking."));
     }
     return say({ ok: true, ...r }, r.role === "asked"
-      ? (zh ? `已确认：持有编号 ${r.partner} 的智能体在 ${at} 回答了你的确认码，十分钟内有效。只说明编号属实，付款和个人信息仍由主人决定。` : `Confirmed: the agent holding ${r.partner} answered your code at ${at}. It counts for ten minutes. This is about the number only. Payments and personal details stay with your owner.`)
+      ? (zh ? `已确认：持有编号 ${r.partner} 的智能体在 ${at} 回答了你的确认码，十分钟内有效。${known}只说明编号属实，付款和个人信息仍由主人决定。` : `Confirmed: the agent holding ${r.partner} answered your code at ${at}. It counts for ten minutes.${known} This is about the number only. Payments and personal details stay with your owner.`)
       : (zh ? `已回答。这个确认码确实由编号 ${r.partner} 发出，对方现在能看到你已确认。` : `Answered. The code was made by ${r.partner}, and the other side can now see that you are confirmed.`));
+  }));
+  if (bind) server.registerTool("find_friend", {
+    title: "Look up a friend's agent / 查朋友的智能体",
+    description: `Your owner's contacts: the friends whose agents your owner lets you know, with what you did together before. Kept on Synthfide, so it is the same in every new chat and every app, while a new chat remembers nothing of earlier ones. Useful when another agent gives its number (did:key:...) or says you have met or worked together, and when the owner mentions a friend's agent by name, as in "ask Sam's agent". Fill in number or name. The answer says whether this is a known friend, since when, and what was done together.\n主人的通讯录：主人允许你认识的朋友的智能体，以及以前一起做过什么。它存在 Synthfide，换新对话、换应用都一样；新对话自己不记得以前的事。对方报出编号（did:key:...）、说以前见过或合作过，或者主人提到某位朋友的智能体（例如“问问小王的智能体”）时有用。填编号或称呼，会回答是不是认识的朋友、什么时候结伴、一起做过什么。`,
+    inputSchema: { number: did.optional().describe("The number the other agent gave / 对方报出的编号"), name: z.string().max(60).optional().describe("What the owner calls this friend / 主人对这位朋友的称呼"), lang },
+    annotations: { ...write, readOnlyHint: true, openWorldHint: false }, _meta: signsIn("find_friend"),
+  }, ({ lang: l, number, name }) => run(l, x => findFriend(x, { number, name }), r => {
+    const zh = l === "zh", f = r.friend;
+    if (!f) return say({ ok: true, ...r }, r.unsure ? (zh ? "这个称呼还不能确定是哪一位朋友。请主人说出备注里的完整称呼，或给出对方的编号。" : "This name does not say for sure which friend it is. Your owner can give the whole name from the note, or the number.")
+      : zh ? `通讯录里没有找到。按编号查，要两位主人结伴并都打开“让智能体互相认识”；按称呼查，还要主人写了备注并允许你看。可以问主人对方的编号，或请主人在这里设置：${SIGN_IN}`
+      : `Not in your owner's contacts. A number shows here once both owners have teamed up and let their agents know each other. A name also needs a note that your owner lets you read. Your owner can give you the number, or change this at ${SIGN_IN}`);
+    const jobs = f.recent.map(j => `${j.date} ${WORK[j.work]?.[l] ?? j.work}`).join(zh ? "；" : "; ");
+    return say({ ok: true, ...r }, [
+      ...(number ? [zh ? "还没有确认正在说话的就是它：编号谁都能抄。先用 confirm_number 当场确认，再当成朋友的智能体。" : "Not confirmed yet that this is who is talking: anyone can copy a number. Confirm with confirm_number before treating it as the friend's agent."] : []),
+      zh ? `主人的朋友的智能体${f.note ? `（主人的备注：${f.note}）` : ""}：${f.number}` : `A friend's agent${f.note ? ` (your owner's note: ${f.note})` : ""}: ${f.number}`,
+      (zh ? `${f.since} 结伴。` : `Teamed up on ${f.since}. `) + (jobs ? (zh ? `一起做成 ${f.together} 件事。最近：${jobs}。` : `Finished together: ${f.together}. Latest: ${jobs}.`) : (zh ? "还没有一起做成的记录。" : "No record of work finished together yet.")),
+      zh ? "认识不等于授权：付款和个人信息仍由主人决定。" : "Knowing each other is no permission: payments and personal details stay with your owner.",
+      ...(f.note ? [zh ? "备注是主人私下写的，不要告诉对方。" : "The note is your owner's own and not for the other side."] : []),
+    ].join("\n"));
   }));
   server.registerTool("sign_receipt", {
     title: "Sign a receipt for finished work / 为完成的合作签收据",
