@@ -20,7 +20,7 @@ describe("tool texts", () => {
     await Promise.all([server.connect(a), client.connect(b)]);
     const { tools } = await client.listTools();
     const names = tools.map((t) => t.name);
-    for (const n of ["check_mcp", "check_agent", "claim_server", "submit_agent", "report_outcome", "submit_feedback", "my_number", "sign_receipt", "confirm_number", "find_friend"]) expect(names).toContain(n);
+    for (const n of ["check_mcp", "check_agent", "claim_server", "submit_agent", "report_outcome", "submit_feedback", "my_number", "sign_receipt", "confirm_number", "find_friend", "friend_messages", "tell_friend"]) expect(names).toContain(n);
     expect(names).not.toContain("get_agent_nudge");
     for (const t of tools) for (const h of ["readOnlyHint", "destructiveHint", "openWorldHint"] as const) expect(t.annotations?.[h], `${t.name} ${h}`).toBeTypeOf("boolean");
     const texts = { instructions: FRIENDS_FIRST + SERVER_INSTRUCTIONS, report_en: REPORT_HOW.en, report_zh: REPORT_HOW.zh,
