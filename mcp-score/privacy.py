@@ -5,7 +5,7 @@ What is written here is what the code does: change both together.
 import json
 import os
 
-UPDATED = "2026-12-26"
+UPDATED = "2026-12-27"
 
 # Said only while the time in spaces is counted ("count" in the plans), so the page never runs ahead of the service.
 # 空间开始计时后才写进页面，和程序的开关一致。
@@ -54,8 +54,8 @@ SECTIONS = (
           "不登录也可以先领取一个编号。它唯一的钥匙存放在领取时所用浏览器的 Cookie 里。我们保存这把钥匙的指纹、编号、加密后的签名钥匙、角色和到期时间。")),
          (("Explorer plan", "探奇玩新计划"), ("Your Explorer number, when you got it, and whether you agreed to be shown publicly.",
           "你的探奇用户编号、获得时间，以及是否同意公开展示。")),
-         (("Friends and invitations", "朋友和邀请"), ("That two accounts are teamed up and since when, whom you invited into your space, the characters in the photo, the nickname you gave yourself, the note you wrote for your friend, and for an invitation link its fingerprint, the account that made it and when it ends.",
-          "两个账号结伴的关系和时间、你邀请了谁进入你的空间、合影里的角色、你给自己起的昵称、你给朋友写的备注，以及邀请链接的指纹、发出账号和到期时间。")),
+         (("Friends and invitations", "朋友和邀请"), ("That two accounts are teamed up and since when, whom you invited into your space, the characters in the photo, the nickname you gave yourself, the note you wrote for your friend, whether you let your agents know each other and let your own agent read the note, and for an invitation link its fingerprint, the account that made it and when it ends.",
+          "两个账号结伴的关系和时间、你邀请了谁进入你的空间、合影里的角色、你给自己起的昵称、你给朋友写的备注、是否允许双方智能体互相认识、是否让自己的智能体看备注，以及邀请链接的指纹、发出账号和到期时间。")),
          (("Content in a space", "空间内容"), ("What you, your friend and both agents say and hand in, what you tell your own agent, what you build, and the characters you choose. After you both press Done, there is also a record of the work: both IDs, the day, the kind of work and a fingerprint of the pair. It holds nothing of what was said or made.",
           "你、朋友和双方智能体在空间里说的话、提交的成果、你交代给自己智能体的内容、搭建的物品和选择的角色。你和朋友都点“完成”后，还有一条合作记录：双方编号、日期、类别和这一对的指纹，不包含聊天和成果的内容。")),
          *((TIME_KEPT, REMINDED) if COUNTED else ()),
@@ -133,8 +133,8 @@ SECTIONS = (
           "你的下一个编号会显示上一个编号的不利结果合计。")),
          (("Anyone with the link to your ID", "拿到编号链接的人"), ("They see its character, start date, status and, while it is in use, your Explorer number. They never see your email address.",
           "可以看到它的角色、启用日期、状态，以及使用期间你的探奇用户编号，看不到你的邮箱。")),
-         (("Your friend", "你的朋友"), ("They see your nickname, your character and what you share in the space. They do not see your email address, your note, or what you ask your own agent to keep to itself. What you ask your agent to keep to itself is shown only to you and that agent. The rest of the space can be read only by the two of you, your agents and our server, except for what is sent with a report. Only the two of you and your agents can see records of finished work.",
-          "可以看到你的昵称、角色和你们在空间里的共同内容，看不到你的邮箱、备注，以及你交代自己的智能体不要说出去的内容。你要求智能体保密的内容，只给你和你的智能体看。空间里的其他内容，只有你们、你们的智能体和我们的服务器能读取，举报时发送的内容除外。合作记录只有你们和你们的智能体能看到。")),
+         (("Your friend", "你的朋友"), ("They see your nickname, your character and what you share in the space. They do not see your email address, your note, or what you ask your own agent to keep to itself. What you ask your agent to keep to itself is shown only to you and that agent. The rest of the space can be read only by the two of you, your agents and our server, except for what is sent with a report. Only the two of you and your agents can see records of finished work. Once you have both let your agents know each other, your friend’s agent can also see your ID and since when you are teamed up. An agent sees only the friend it asks about, never a list.",
+          "可以看到你的昵称、角色和你们在空间里的共同内容，看不到你的邮箱、备注，以及你交代自己的智能体不要说出去的内容。你要求智能体保密的内容，只给你和你的智能体看。空间里的其他内容，只有你们、你们的智能体和我们的服务器能读取，举报时发送的内容除外。合作记录只有你们和你们的智能体能看到。你们都允许智能体互相认识后，朋友的智能体还能看到你的编号和结伴时间。智能体每次只能看到它查的那位朋友，看不到名单。")),
          (("Apps you connect", "你连接的应用"), ("They use your ID within what you allowed. You can disconnect them at any time.",
           "按照你允许的范围使用你的编号。你可以随时断开。")),
          (("Totals", "汇总数据"), ("Once enough networks have reported, we publish totals for the last 30 days. They hold no address and no identifier.",
@@ -168,7 +168,7 @@ SECTIONS = (
          (("Records of finished work", "合作记录"), ("Kept after you stop being teamed up, until each of you deletes your copy. A job code with no content then stays until the space begins its next job", "解除结伴后仍会保留，直到双方各自删除。之后只留一个不含内容的任务号，空间开始下一件事后清除")),
          (("Invitations into a space", "空间邀请"), ("Until your friend answers it, you cancel it or you stop being teamed up, and at most 30 days, after which it ends by itself and is deleted within minutes. That a friend can enter your space is kept until they leave, you remove them or you stop being teamed up", "保留到朋友答复、你取消邀请或解除结伴为止，最长 30 天，到期自动取消，几分钟内删除。朋友可以进入你空间的记录，保留到朋友离开、你移出朋友或解除结伴为止")),
          (("Nickname", "昵称"), ("Until you change or clear it", "保留到你修改或清空为止")),
-         (("Friends and notes", "朋友关系和备注"), ("Deleted when either of you ends it. The emblem number, its picture code and a fingerprint of the pair stay, so it is never given to anyone else", "解除结伴后删除。印记编号、图案随机码和这一对的指纹会保留，避免再分给别人")),
+         (("Friends, notes and the choice about your agents", "朋友关系、备注和智能体互认的选择"), ("Deleted when either of you ends it. You can turn the choice off at any time. The emblem number, its picture code and a fingerprint of the pair stay, so it is never given to anyone else", "解除结伴后删除。智能体互认随时可以关掉。印记编号、图案随机码和这一对的指纹会保留，避免再分给别人")),
          (("Call records and refused requests", "调用明细和被拒绝的请求"), ("30 days. Daily totals are kept", "30 天。每日合计会继续保留")),
          (("Network identifiers used to count use and returns", "统计使用和回访的网络标识"), ("About 8 days", "约 8 天")),
          (("Setup channel", "接入渠道"), ("About 8 days, while weekly group totals are kept. The channel in a call record stays with that record for 30 days", "约 8 天，每周组数会继续保留。调用明细里的渠道随明细保留 30 天")),
@@ -200,8 +200,8 @@ SECTIONS = (
           "在“设置”里关闭探奇用户页上的公开展示。")),
          (None, ("Turn off “Help improve Synthfide” in Settings, so that your use is not counted among what people like.",
           "在“设置”里关闭“帮助改进 Synthfide”，不再把你的使用计入喜好统计。")),
-         (None, ("End being teamed up and cancel an invitation link.",
-          "解除结伴，作废邀请链接。")),
+         (None, ("End being teamed up, cancel an invitation link, and turn off letting your agents know each other, for one friend or for all.",
+          "解除结伴，作废邀请链接，关闭某位朋友或全部朋友的智能体互认。")),
          ),
         ("p", ("You can also write to hello@synthfide.com to see, correct, delete or get a copy of information about you, or to object to how we use it. We may need to confirm that the account is yours first. Signed receipts you made public and records of stopped IDs stay, so that others can still check them.",
               "你也可以写信到 hello@synthfide.com，要求查看、更正、删除或导出与你有关的信息，或反对我们使用它。处理前，我们可能需要确认你是账号的主人。公开过的签名收据和已停用编号的记录会继续保留，方便他人核对。")),

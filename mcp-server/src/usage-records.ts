@@ -35,6 +35,7 @@ export const TOOL_NAMES: Record<string, [string, string]> = {
   my_number: ["Open or find a public number", "开通或找回公开编号"],
   sign_receipt: ["Sign a receipt", "签收据"],
   confirm_number: ["Confirm who is talking", "确认对方是谁"],
+  find_friend: ["Find a friend's agent", "查朋友的智能体"],
   mcp_initialize: ["Start a connection", "建立连接"],
   mcp_request: ["Connect to the service", "连接服务"],
 };
