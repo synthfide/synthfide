@@ -20,7 +20,7 @@ export interface Keys {
   allowed(token: string, needed: Need[]): Promise<"ok" | Refusal>;
   open(token: string): Promise<Answer<{ id: string; created: boolean; publication: unknown; earlier: string[] }>>;
   sign(token: string, id: string, message: Message): Promise<Answer<{ signature: string }>>;
-  find(token: string, asked: { number?: string; name?: string }): Promise<Answer<{ me: string | null; friend: Friend | null; several: boolean }>>;
+  find(token: string, asked: { number?: string; name?: string }): Promise<Answer<{ me: string | null; friend: Friend | null; unsure: boolean }>>;
   unsentStops(): Promise<{ id: string; publication: string }[]>;
   stopSent(id: string): Promise<void>;
 }
@@ -250,13 +250,13 @@ export async function confirmNumber(h: Hosted, partner: string, given?: string):
 const dayOf = (at: number) => new Date(at + 288e5).toISOString().slice(0, 10);
 const WORK: Record<string, Record<Lang, string>> = { plan: { en: "a plan", zh: "计划" }, writing: { en: "writing", zh: "写作" }, translation: { en: "translation", zh: "翻译" }, design: { en: "design", zh: "设计" },
   research: { en: "research", zh: "研究" }, software: { en: "software", zh: "软件开发" }, other: { en: "other work", zh: "其他合作" } };
-export type Found = { friend: { number: string; since: string; note: string | null; together: number; recent: { date: string; work: string }[] } | null; several: boolean };
+export type Found = { friend: { number: string; since: string; note: string | null; together: number; recent: { date: string; work: string }[] } | null; unsure: boolean };
 /** The owner's friend with this number or name, and what both owners finished together in a space. */
 export async function findFriend(h: Hosted, asked: { number?: string; name?: string }): Promise<Found | Failed> {
   const r = await h.keys.find(h.token, asked), f = r.ok && r.friend;
   if (!r.ok) return { why: r.why === "bad_request" ? "who" : r.why };
   if (r.me && asked.number === r.me) return { why: "own_number" };
-  return { several: r.several, friend: f ? { ...f, since: dayOf(f.since), recent: f.recent.map(j => ({ date: dayOf(j.at), work: j.kind })) } : null };
+  return { unsure: r.unsure, friend: f ? { ...f, since: dayOf(f.since), recent: f.recent.map(j => ({ date: dayOf(j.at), work: j.kind })) } : null };
 }
 
 const lang = z.enum(["en", "zh"]).default("en").describe("en or zh / 回答语言");
@@ -316,7 +316,7 @@ export function registerHosted(server: McpServer, h: Hosted | null, bind = false
     annotations: { ...write, readOnlyHint: true, openWorldHint: false }, _meta: signsIn("find_friend"),
   }, ({ lang: l, number, name }) => run(l, x => findFriend(x, { number, name }), r => {
     const zh = l === "zh", f = r.friend;
-    if (!f) return say({ ok: true, ...r }, r.several ? (zh ? "有几位朋友都对得上。请主人说得更具体，或给出对方的编号。" : "Several friends match. Your owner can be more specific, or give you the number.")
+    if (!f) return say({ ok: true, ...r }, r.unsure ? (zh ? "这个称呼还不能确定是哪一位朋友。请主人说出备注里的完整称呼，或给出对方的编号。" : "This name does not say for sure which friend it is. Your owner can give the whole name from the note, or the number.")
       : zh ? `通讯录里没有找到。按编号查，要两位主人结伴并都打开“让智能体互相认识”；按称呼查，还要主人写了备注并允许你看。可以问主人对方的编号，或请主人在这里设置：${SIGN_IN}`
       : `Not in your owner's contacts. A number shows here once both owners have teamed up and let their agents know each other. A name also needs a note that your owner lets you read. Your owner can give you the number, or change this at ${SIGN_IN}`);
     const jobs = f.recent.map(j => `${j.date} ${WORK[j.work]?.[l] ?? j.work}`).join(zh ? "；" : "; ");
