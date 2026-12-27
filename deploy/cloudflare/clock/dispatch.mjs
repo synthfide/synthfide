@@ -3,11 +3,15 @@ export async function dispatch(at, token, send = fetch, now = Date.now()) {
   const stamp = new Date(at).toISOString();
   const day = stamp.slice(0, 10);
   if (now < at || now - at >= 300000) return;
-  if (stamp.slice(14, 16) !== "17") return;
+  const minute = stamp.slice(14, 16);
+  if (minute[1] !== "7") return;
   if (!token) throw new Error("Set the daily key. / 请设置每日任务密钥。");
-  // Every hour the daily allowances are looked at; once a day the full run starts as well. One that fails does not hold up the other.
-  // 每小时检查一次当天的额度，每天再启动一次正式任务。其中一个失败，不影响另一个。
-  const due = [["cloudflare-usage.yml", {}], ...(stamp.slice(11, 13) === "03" ? [["mcp-score.yml", { deploy: true }]] : [])];
+  // Every ten minutes the branches are looked at, every hour the daily allowances, and once a day the full run starts as well.
+  // One that fails does not hold up the others.
+  // 每 10 分钟检查一次分支，每小时检查一次当天的额度，每天启动一次正式任务。其中一个失败，不影响其他。
+  const due = [["branch-check.yml", {}]];
+  if (minute === "17") due.push(["cloudflare-usage.yml", {}]);
+  if (stamp.slice(11, 16) === "03:17") due.push(["mcp-score.yml", { deploy: true }]);
   const done = await Promise.allSettled(due.map(([workflow, inputs]) => start(workflow, inputs, token, send)));
   const failed = done.find(d => d.status === "rejected");
   if (failed) throw failed.reason;
