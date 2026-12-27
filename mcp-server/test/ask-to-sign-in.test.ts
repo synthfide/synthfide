@@ -10,7 +10,7 @@ it("tells an app that only asks with a GET to sign in at the address for binding
     for (const more of [{}, { authorization: "Bearer old" }]) {
       const r = await get("?bind", more); expect(r.status).toBe(401); expect(r.headers.get("access-control-allow-origin")).toBe("*");
       const where = /resource_metadata="([^"]+)"/.exec(r.headers.get("www-authenticate") ?? "")![1];
-      expect(await (await handle(new Request(where), env)).json()).toMatchObject({ resource: "https://mcp.synthfide.com/mcp", authorization_servers: ["https://id.synthfide.com"] });
+      expect(await (await handle(new Request(where), env)).json()).toMatchObject({ resource: "https://mcp.synthfide.com/mcp?bind", authorization_servers: ["https://id.synthfide.com"] });
     }
     expect((await get("?bind", { authorization: "Bearer good" })).status).toBe(200);
     const open = await get(""); expect(open.status).toBe(200); expect(open.headers.get("www-authenticate")).toBeNull(); // the usual address needs no sign-in

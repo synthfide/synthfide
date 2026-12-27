@@ -74,7 +74,7 @@ export async function gate(keys: Keys, body: string, authorization: string | nul
   const state = token ? await keys.allowed(token, call ? NEEDS[call.params.name] : []) : "not_connected";
   if (state === "ok") return { token };
   const [status, error, text] = state === "not_connected" ? [401, "invalid_token", "Sign in to use your number"] as const : [403, "insufficient_scope", "The owner has not allowed this"] as const;
-  const challenge = `Bearer error="${error}", error_description="${text}", resource_metadata="${METADATA}${preview ? "?bind" : ""}", scope="open confirm receipt publish"`;
+  const challenge = `Bearer error="${error}", error_description="${text}", resource_metadata="${METADATA}${preview || bind ? "?bind" : ""}", scope="open confirm receipt publish"`;
   if (call && /openai|chatgpt/i.test(agent)) return { response: Response.json({ jsonrpc: "2.0", id: call.id ?? null, result: { isError: true,
     content: [{ type: "text", text: status === 401 ? "Connect Synthfide first. / 请先连接 Synthfide。" : "The owner has not allowed this. Connect again and allow it. / 主人没有允许这一项，请重新连接并允许。" }], _meta: { "mcp/www_authenticate": [challenge] } } }) };
   return { response: Response.json({ error, error_description: text, message: status === 401 ? "Connect Synthfide first. / 请先连接 Synthfide。" : "The owner has not allowed this. / 主人没有允许这一项。" }, { status, headers: { "www-authenticate": challenge } }) };
