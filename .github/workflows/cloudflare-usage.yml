@@ -1,18 +1,23 @@
 name: Cloudflare usage
 
-# Every hour: today's requests to Workers whose code runs (mcp.synthfide.com) against the free plan's 100,000 a day.
-# The site itself is static assets: free, unlimited, not counted. At 50% and at 80% of the limit (or a pace that
-# would pass it today) an issue is opened once a day, so GitHub emails the repository's watchers.
+# Every hour: today's use of every daily allowance. At 50% and at 80%, or on a pace that would pass it today, the owner
+# gets an email, once a day for each. The numbers go into that email only, never into a public log.
+# deploy/cloudflare/clock starts this at minute 17 of every hour; GitHub's own schedule often skips hours and is a backup.
+# 每小时检查当天的各项额度，用到 50% 和 80% 时发邮件提醒，数字只写在邮件里。GitHub 自带的定时常常漏掉，所以由 Cloudflare 定时启动，这里的定时留作备用。
 on:
   schedule:
     - cron: "7 * * * *"
   workflow_dispatch:
-  pull_request:  # a change to the check runs it once, without opening issues
-    paths: ["deploy/cloudflare/usage.py", "deploy/cloudflare/zone_audit.py", ".github/workflows/cloudflare-usage.yml"]
+    inputs:
+      test_mail:
+        description: "Send one test email / 发一封测试邮件"
+        type: boolean
+        default: false
+  pull_request:  # a change to the check runs it once, without sending email
+    paths: ["deploy/cloudflare/usage.py", "deploy/cloudflare/test_usage.py", "deploy/cloudflare/zone_audit.py", ".github/workflows/cloudflare-usage.yml"]
 
 permissions:
   contents: read
-  issues: write
 
 concurrency:
   group: cloudflare-usage
@@ -27,22 +32,24 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: "3.12"
-      - name: Today's requests
+      - run: python -m unittest test_usage
+        working-directory: deploy/cloudflare
+      - name: Every daily allowance / 当天的各项额度
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
-        run: |
-          python deploy/cloudflare/usage.py
-          python -c "import json;u=json.load(open('usage.json'));print(f\"{u['date']} until {u['until']}: {u['total']:,} of {u['limit']:,} requests ({u['percent']}%), on pace for {u['projected']:,}\")" >> "$GITHUB_STEP_SUMMARY"
+          RESEND_API_KEY: ${{ github.event_name != 'pull_request' && secrets.RESEND_API_KEY || '' }}
+          MODE: ${{ github.event_name == 'pull_request' && 'read' || 'mail' }}
+        run: python deploy/cloudflare/usage.py "$MODE"
+      - name: Test email / 测试邮件
+        if: github.event_name == 'workflow_dispatch' && inputs.test_mail
+        env:
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: python deploy/cloudflare/usage.py mail test
       - name: Zone settings that reach agents (read only)
-        if: github.event_name != 'schedule'
+        if: github.event_name == 'pull_request'
         continue-on-error: true
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: python deploy/cloudflare/zone_audit.py | tee -a "$GITHUB_STEP_SUMMARY"
-      - name: Alert
-        if: github.event_name != 'pull_request'
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: python deploy/cloudflare/usage.py alert
