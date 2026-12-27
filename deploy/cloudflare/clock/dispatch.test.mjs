@@ -8,16 +8,27 @@ test("one daily dispatch, only main and full, both API response formats", async 
   const calls = [];
   const send = async (url, init) => {
     calls.push(url);
-    assert.ok(url.endsWith("/synthfide/synthfide/actions/workflows/mcp-score.yml/dispatches"));
+    const daily = url.endsWith("/synthfide/synthfide/actions/workflows/mcp-score.yml/dispatches");
+    assert.ok(daily || url.endsWith("/synthfide/synthfide/actions/workflows/cloudflare-usage.yml/dispatches"));
     assert.equal(init.method, "POST");
-    assert.deepEqual(JSON.parse(init.body), { ref: "main", inputs: { deploy: true } });
+    assert.deepEqual(JSON.parse(init.body), { ref: "main", inputs: daily ? { deploy: true } : {} });
     return new Response(null, {status: calls.length === 1 ? 204 : 200});
   };
   for (const minute of [0, 5, 10, 1440, 1445]) {
     const t = at + minute * 60000;
     await dispatch(t, "token", send, t);
   }
-  assert.equal(calls.length, 2);
+  assert.equal(calls.filter(u => u.includes("mcp-score")).length, 2);
+  assert.equal(calls.filter(u => u.includes("cloudflare-usage")).length, 2);
+});
+test("the allowances are looked at every hour, also when the daily run is refused", async () => {
+  let looked = 0, daily = 0;
+  const send = async url => { url.includes("usage") ? looked++ : daily++; return new Response(null, {status: url.includes("usage") ? 204 : 500}); };
+  for (let h = 0; h < 24; h++) {
+    const t = at + h * 3600000;
+    if (h) await dispatch(t, "key", send, t); else await assert.rejects(dispatch(t, "key", send, t), /500/);
+  }
+  assert.deepEqual([looked, daily], [24, 1]);
 });
 test("stale, missing key and rate limit", async () => {
   const never = () => assert.fail("unexpected request");
@@ -34,8 +45,8 @@ test("scheduled entrypoint dispatches the daily run", async t => {
   t.mock.method(Date, "now", () => at);
   const send = t.mock.method(globalThis, "fetch", async () => new Response(null, {status: 204}));
   await worker.scheduled({ scheduledTime: at }, { DISPATCH_TOKEN: "fixture" });
-  assert.equal(send.mock.callCount(), 1);
-  const [url, init] = send.mock.calls[0].arguments;
+  assert.equal(send.mock.callCount(), 2);
+  const [url, init] = send.mock.calls[1].arguments;
   assert.ok(url.endsWith("/mcp-score.yml/dispatches"));
   assert.equal(init.headers.Authorization, "Bearer fixture");
   assert.equal(init.redirect, "error");

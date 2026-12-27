@@ -23,6 +23,31 @@ class Usage(unittest.TestCase):
         self.assertIn("pace", usage.alert_title(u(30_000, 140_000)))
         self.assertIsNone(usage.alert_title(u(5_000, 120_000)))  # too early in the day to tell
 
+    def test_reads_every_allowance_and_adds_the_rows_up(self):
+        asked = []
+
+        def get(query, variables):
+            table = next(a[1] for a in usage.ALLOWANCES.values() if a[1] + "(" in query)
+            asked.append(table)
+            self.assertEqual(variables, {"day": "2026-12-27"})
+            fields = {a[2] for a in usage.ALLOWANCES.values() if a[1] == table}
+            return {table: [{"sum": dict.fromkeys(fields, 2)}, {"sum": dict.fromkeys(fields, 3)}]}
+        self.assertEqual(usage.allowances("2026-12-27", get), dict.fromkeys(usage.ALLOWANCES, 5))
+        self.assertEqual(len(asked), len(set(asked)))
+        self.assertEqual(usage.allowances("2026-12-27", lambda q, v: {t: [] for t in asked}), dict.fromkeys(usage.ALLOWANCES, 0))
+
+    def test_one_email_for_each_allowance_and_level(self):
+        none = dict.fromkeys(usage.ALLOWANCES, 0)
+        sent = []
+        for used in (none, {**none, "object_duration": 6_499}, {**none, "object_duration": 6_500},
+                     {**none, "object_duration": 10_400, "database_rows_written": 50_000}):
+            usage.mail("2026-12-27", used, lambda subject, text, key: sent.append((key, subject, text)))
+        self.assertEqual([k for k, _, _ in sent], ["usage-2026-12-27-object_duration-50", "usage-2026-12-27-object_duration-80",
+                                                   "usage-2026-12-27-database_rows_written-50"])
+        self.assertIn("80%", sent[1][1])
+        self.assertIn("10,400", sent[1][2])
+        self.assertIn("13,000", sent[1][2])
+
 
 if __name__ == "__main__":
     unittest.main()
