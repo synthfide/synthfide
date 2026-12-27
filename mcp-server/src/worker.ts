@@ -29,7 +29,7 @@ import { INTENTS, REF, status as feedbackStatus, submit, type Input, type Signal
 import { classify, clientInfoName, sessionClient, sessionToken, type Client } from "./visits.js";
 import { channelOf, NUDGES, netOf, record as recordUse, rollup, type Channel } from "./usage.js";
 import { PRIVATE, stats } from "./stats.js";
-import { spacePackage } from "./pack.js";
+import { packageAt } from "./pack.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
 type Env = { ROOMS?: { agent(token: string, input: Record<string, unknown>): Promise<Record<string, any>> }; HOSTED?: string; HOSTED_KEYS?: HostedKeys; SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: Limiter; FEEDBACK_LIMITER?: Limiter; FEEDBACK?: Store;
@@ -392,7 +392,7 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
     }
   }
   try {
-    const pack = req.method === "GET" || req.method === "HEAD" ? spacePackage(path) : null; // also while the spaces are closed: whoever installed it needs it to be there
+    const pack = req.method === "GET" || req.method === "HEAD" ? packageAt(path) : null; // also while the spaces are closed: whoever installed it needs it to be there
     if (pack) return new Response(pack as BodyInit, { headers: { "content-type": "application/gzip", "cache-control": "private, no-store", ...CORS } });
     if (path === "/space/key" && req.method === "POST" && env.ROOMS && env.HOSTED_KEYS) { // a key only while they are open
       let code: unknown; try { code = JSON.parse(await readCapped(req, 1000) ?? "").code; } catch { /* answered below */ }
