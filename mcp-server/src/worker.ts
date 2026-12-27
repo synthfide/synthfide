@@ -9,7 +9,7 @@ import { identityCheck, websiteResult, type Lookup } from "./identitycheck.js";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { NotFound, ScoreClient } from "./data.js";
-import { collectStops, purgeCodes, gate, resourceMetadata, type Keys as HostedKeys } from "./hosted.js";
+import { collectStops, purgeCodes, events, gate, resourceMetadata, type Keys as HostedKeys } from "./hosted.js";
 import { createServer } from "./server.js";
 import { findInput } from "./find-tool.js";
 import { AGENT_DISCLAIMER, checkResult, findResult, locateTarget, publicAgent, publicServer, serverSubject, SERVER_VERSION, withTicket } from "./tools.js";
@@ -430,6 +430,8 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
           return entry.response;
         }
         token = entry ? entry.token : "";
+        const event = token && binds(req) ? await events(hosted(env, req)!, token, body) : null;
+        if (event) { for (const [k, v] of Object.entries(CORS)) event.headers.set(k, v); return event; }
       }
       // Stateless: every request gets its own server and transport, so any isolate can answer any request.
       const used = use(env, ctx, client, from, channelOf(url)); // via and m: where a copied setup came from
@@ -467,7 +469,11 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
           return r;
         } } : {}),
       }).connect(transport);
-      const res = await transport.handleRequest(req);
+      let res = await transport.handleRequest(req);
+      if (info != null && token && binds(req) && res.ok) { // the SDK has no name for this capability yet
+        const said = await res.json() as any; if (said?.result?.capabilities) said.result.capabilities.events = {};
+        const h = new Headers(res.headers); h.delete("content-length"); res = new Response(JSON.stringify(said), { status: res.status, headers: h });
+      }
       const h = new Headers(res.headers);
       if (info != null && res.ok && await initialized(res.clone())) { // counted only once the SDK accepted it
         used("mcp_initialize", "ok");
