@@ -29,7 +29,7 @@ import { INTENTS, REF, status as feedbackStatus, submit, type Input, type Signal
 import { classify, clientInfoName, sessionClient, sessionToken, type Client } from "./visits.js";
 import { channelOf, NUDGES, netOf, record as recordUse, rollup, type Channel } from "./usage.js";
 import { PRIVATE, stats } from "./stats.js";
-import { spacePackage } from "./pack.js";
+import { packageAt } from "./pack.js";
 
 type Limiter = { limit: (o: { key: string }) => Promise<{ success: boolean }> };
 type Env = { ROOMS?: { agent(token: string, input: Record<string, unknown>): Promise<Record<string, any>> }; HOSTED?: string; HOSTED_KEYS?: HostedKeys; SYNTHFIDE_API_BASE?: string; ASSETS?: { fetch: (req: Request) => Promise<Response> }; LIMITER?: Limiter; FEEDBACK_LIMITER?: Limiter; FEEDBACK?: Store;
@@ -392,7 +392,7 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
     }
   }
   try {
-    const pack = req.method === "GET" || req.method === "HEAD" ? spacePackage(path) : null; // also while the spaces are closed: whoever installed it needs it to be there
+    const pack = req.method === "GET" || req.method === "HEAD" ? packageAt(path) : null; // also while the spaces are closed: whoever installed it needs it to be there
     if (pack) return new Response(pack as BodyInit, { headers: { "content-type": "application/gzip", "cache-control": "private, no-store", ...CORS } });
     if (path === "/space/key" && req.method === "POST" && env.ROOMS && env.HOSTED_KEYS) { // a key only while they are open
       let code: unknown; try { code = JSON.parse(await readCapped(req, 1000) ?? "").code; } catch { /* answered below */ }
@@ -432,6 +432,10 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
         token = entry ? entry.token : "";
         const event = token && binds(req) ? await events(hosted(env, req)!, token, body) : null;
         if (event) { for (const [k, v] of Object.entries(CORS)) event.headers.set(k, v); return event; }
+      } else if (req.method === "GET" && binds(req) && hosted(env, req)) {
+        // Codex asks with a GET whether it has to sign in. Without this answer it takes the address for one that needs no sign-in, and never opens our page.
+        const entry = await gate(hosted(env, req)!, "{}", req.headers.get("authorization"), "", preview(env, req), true);
+        if (entry && "response" in entry) { for (const [k, v] of Object.entries(CORS)) entry.response.headers.set(k, v); return entry.response; }
       }
       // Stateless: every request gets its own server and transport, so any isolate can answer any request.
       const used = use(env, ctx, client, from, channelOf(url)); // via and m: where a copied setup came from
@@ -573,7 +577,7 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
       httpUse("http_search", hits.length ? "ok" : "not_found");
       return json({ query: q, results: hits.map((h) => ({ name: h.name, score: h.score })), more: `${url.origin}/check?target=<name>` });
     }
-    if ((env.HOSTED === "1" || binds(req)) && (path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-protected-resource/mcp")) return json(resourceMetadata);
+    if ((env.HOSTED === "1" || binds(req)) && (path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-protected-resource/mcp")) return json(binds(req) ? { ...resourceMetadata, resource: resourceMetadata.resource + "?bind" } : resourceMetadata); // Antigravity stops unless this names the very address it was given
     if (path === "/favicon.ico") return new Response(null, { status: 302, headers: { location: "https://synthfide.com/favicon.ico", "cache-control": "public, max-age=86400", ...CORS } });
     if (path === "/mcp/server-card") return json(serverCard(url.origin));
     if (path === "/.well-known/ai-catalog.json") return json(aiCatalog(url.origin));

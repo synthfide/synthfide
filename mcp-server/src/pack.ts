@@ -79,8 +79,42 @@ export async function apply(ctx) {
 }
 `,
 });
+const id = "synthfide-id";
+/** What DeepSeek installs to be connected to its owner's number. The same for everyone and it holds no code: the owner signs in and agrees. Never change it either; something new is /deepseek/2.tgz.
+ *  把 DeepSeek 绑定到主人编号的连接包：每个人的都一样，里面没有号码，由主人登录后点同意。内容同样不能再改。 */
+const BIND = {
+  "package.json": JSON.stringify({ ...about, name: id, description: "Synthfide: connects this DeepSeek to your public ID" }, null, 2) + "\n",
+  "cordis.patch.yml": `- insert:\n    - id: ${id}\n      name: ${id}\n`,
+  "index.js": `// Connects this DeepSeek to your Synthfide public ID. You sign in and agree in your browser; DeepSeek keeps the connection with its other keys.
+// You can end it at any time on id.synthfide.com.
+// 把这台电脑上的 DeepSeek 绑定到你的 Synthfide 编号。由你在浏览器里登录并点同意，你随时可以在 id.synthfide.com 解除。
+export const name = "synthfide-id";
+export const inject = ["mcpManager"];
+const server = "synthfide-id", url = "https://mcp.synthfide.com/mcp?bind";
+const both = (zh, en) => ({ zh, en, ja: en, es: en, fr: en, de: en, ru: en, pt: en });
+const copy = {
+  title: both("Synthfide 编号", "Synthfide ID"),
+  connect: both("连接 Synthfide", "Connect Synthfide"),
+  activation: { title: both("绑定你的编号", "Connect your ID"), body: both("点“连接”，在打开的页面点“同意绑定”。", "Press Connect, then press Agree on the page that opens.") },
+  detail: {
+    disconnected: both("还没有绑定。点“连接”开始。", "Not connected yet. Press Connect to start."),
+    waitingBrowser: both("请在打开的页面点“同意绑定”。", "Press Agree on the page that opened."),
+    authorizing: both("正在完成绑定。", "Finishing."), connecting: both("正在连接。", "Connecting."),
+    connected: both("已绑定。", "Connected."),
+    rejected: both("绑定已失效，请重新连接。", "The connection has ended. Connect again."), scope: both("还缺少权限，请重新连接并同意。", "A permission is missing. Connect again and agree."),
+  },
+  signOut: { title: both("断开 Synthfide？", "Disconnect Synthfide?"), body: both("DeepSeek 将不能再使用你的编号，编号本身会保留。", "DeepSeek can no longer use your ID. The ID itself is kept.") },
+  notice: { connected: both("已绑定 Synthfide。", "Synthfide is connected."), signedOut: both("已断开 Synthfide。", "Synthfide is disconnected.") },
+};
+export function apply(ctx) {
+  ctx.mcpManager.register(server, { transport: "streamable-http", url, oauth: { credentialKey: "mcp-client/synthfide-id" }, toolLoading: "eager" });
+  ctx.inject(["mcpAccounts"], scope => { scope.effect(() => scope.mcpAccounts.register({ server, packageName: "synthfide-id", copy }), "synthfide-id: account"); });
+}
+`,
+};
 /** The package at this path, or null. It is made from the address alone, so it is there for good, long after its code is of no use. */
-export function spacePackage(path: string): Uint8Array | null {
+export function packageAt(path: string): Uint8Array | null {
+  if (path === "/deepseek/1.tgz") return plain(BIND);
   const code = /^\/space\/1\/(sfi_[\w-]{43})\.tgz$/.exec(path)?.[1];
   return code ? plain(FIRST(code)) : null;
 }
