@@ -432,6 +432,10 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
         token = entry ? entry.token : "";
         const event = token && binds(req) ? await events(hosted(env, req)!, token, body) : null;
         if (event) { for (const [k, v] of Object.entries(CORS)) event.headers.set(k, v); return event; }
+      } else if (req.method === "GET" && binds(req) && hosted(env, req)) {
+        // Codex asks with a GET whether it has to sign in. Without this answer it takes the address for one that needs no sign-in, and never opens our page.
+        const entry = await gate(hosted(env, req)!, "{}", req.headers.get("authorization"), "", preview(env, req), true);
+        if (entry && "response" in entry) { for (const [k, v] of Object.entries(CORS)) entry.response.headers.set(k, v); return entry.response; }
       }
       // Stateless: every request gets its own server and transport, so any isolate can answer any request.
       const used = use(env, ctx, client, from, channelOf(url)); // via and m: where a copied setup came from
