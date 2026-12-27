@@ -90,8 +90,9 @@ class WorksWithoutJavaScript(unittest.TestCase):
         self.assertIn('href="../explorers/?lang=zh-CN"', read("zh", "index.html"))
         flow = read(".github", "workflows", "site-cloudflare.yml")
         self.assertIn("explorers/index.html _site/explorers/", flow)
-        self.assertIn("explorers/v1/*.webp _site/assets/explorers/v1/", flow)
-        self.assertIn('"/assets/explorers/v1/"', page)
+        for v in ("v1", "v2"):  # v1: pages opened before the pictures changed still ask for it
+            self.assertIn(f"explorers/{v}/*.webp _site/assets/explorers/{v}/", flow)
+        self.assertIn('"/assets/explorers/v2/"', page)
         self.assertEqual(page.count('id="now"></script>'), 1)  # mcp-server/owner fills it
         self.assertIn('"explorers/index.html"', read(".github", "workflows", "keys-worker.yml"))
 
