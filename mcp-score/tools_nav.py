@@ -42,6 +42,13 @@ def sign_in(tr, plan=PLAN):
             f'i.onload=function(){{a.replaceChildren(i);a.className="face"}};i.src="{ID_SITE}v1/s"+m[1]+".webp"}})()</script>')
 
 
+def id_jump(root, tr, plan=PLAN):
+    if not plan["opened"]:
+        return ""
+    return (f'<a class="id-jump" href="#getid"><img src="{root}assets/art/c03.webp" alt="" width="32" height="40">'
+            f'{tr("Get an ID for your agent", "给智能体领一个编号")} ↓</a>')
+
+
 def get_id(root, tr, plan=PLAN):
     """The home page's way to an ID. The line about the Explorer plan goes away by itself after its last day."""
     if not plan["opened"]:
@@ -49,11 +56,32 @@ def get_id(root, tr, plan=PLAN):
     last = date.fromisoformat(plan["last"])
     until = f"{last + timedelta(days=1)}T00:00:00-12:00"  # the last day counts until it is over everywhere, as in mcp-server/keys/explorer.ts
     en, zh = f"{last:%B} {last.day}, {last.year}", f"{last.year} 年 {last.month} 月 {last.day} 日"
-    return (f'<div id="getid"><img src="{root}assets/get-id-light.webp" alt="" width="230" height="148" decoding="async" fetchpriority="low"><div><h2>{tr("Get an ID for your agent", "给智能体领一个编号")}</h2>'
-            f'<p data-until="{until}">{tr(f"<i>Get it by {en} to become an Explorer.</i> <i>The badge is yours for good.</i>", f"<i>{zh}前领取，</i><i>成为探奇用户，</i><i>徽记永久保留。</i>")}</p>'
-            f'<a class="all" href="{root}explorers/{tr("", "?lang=zh-CN")}">{tr("See who has joined", "看看都有哪些探奇用户加入了")} ›</a></div>'
-            f'<a href="{ID_SITE}explorer">{tr("Get an ID", "去领取")}</a></div>'
-            '<script>(function(){var p=document.querySelector("#getid p");if(Date.now()>=Date.parse(p.dataset.until))p.remove()})()</script>')
+    return f'''<div id="getid" role="region" aria-labelledby="id-title">
+  <h2 id="id-title">{tr("Get an ID for your agent", "给智能体领一个编号")}</h2>
+  <p data-until="{until}">{tr(f"Get it by {en} to become an Explorer. The badge is yours for good.", f"{zh}前领取，<span>成为探奇用户，徽记永久保留。</span>")}</p>
+  <div class="id-actions">
+    <a class="pill blue" href="{ID_SITE}explorer">{tr("Get an ID", "去领取")}</a>
+    <a href="{root}explorers/{tr("", "?lang=zh-CN")}">{tr("See who has joined", "看看都有哪些探奇用户加入了")}</a>
+  </div>
+  <div class="cast" aria-hidden="true">
+    <div class="rear wide dragon" style="--x:161;--y:58;--w:190"><img alt="" src="{root}assets/art/c06.webp" width="220" height="275" loading="lazy" decoding="async"></div>
+    <div class="rear" style="--x:348;--y:42;--w:193;--mx:59;--my:41;--mw:111"><img alt="" src="{root}assets/art/c02.webp" width="290" height="363" loading="lazy" decoding="async"></div>
+    <div class="rear wide knight" style="--x:531;--y:21;--w:183"><img alt="" src="{root}assets/art/c04.webp" width="244" height="305" loading="lazy" decoding="async"></div>
+    <div class="rear" style="--x:720;--y:0;--w:190;--mx:195;--my:12;--mw:117"><img alt="" src="{root}assets/art/c10.webp" width="224" height="280" loading="lazy" decoding="async"></div>
+    <div class="rear wide" style="--x:910;--y:18;--w:185"><img alt="" src="{root}assets/art/c08.webp" width="220" height="275" loading="lazy" decoding="async"></div>
+    <div class="rear angel" style="--x:1092;--y:42;--w:189;--mx:330;--my:38;--mw:108"><img alt="" src="{root}assets/art/c09.webp" width="200" height="250" loading="lazy" decoding="async"></div>
+    <div class="rear wide" style="--x:1276;--y:58;--w:186"><img alt="" src="{root}assets/art/c07.webp" width="208" height="260" loading="lazy" decoding="async"></div>
+    <i class="cloud rear-cloud"></i>
+    <div class="middle fox" style="--x:420;--y:153;--w:328;--mx:75;--my:119;--mw:146"><img alt="" src="{root}assets/art/c01.webp" width="500" height="625" loading="lazy" decoding="async"></div>
+    <div class="middle apple" style="--x:1007;--y:180;--w:332;--mx:315;--my:124;--mw:146"><img alt="" src="{root}assets/art/c05.webp" width="480" height="600" loading="lazy" decoding="async"></div>
+    <div class="middle mech" style="--x:178;--y:206;--w:284;--mx:56;--my:232;--mw:119"><img alt="" src="{root}assets/art/c00.webp" width="256" height="320" loading="lazy" decoding="async"></div>
+    <div class="middle" style="--x:1253;--y:203;--w:298;--mx:336;--my:231;--mw:118"><img alt="" src="{root}assets/art/c11.webp" width="392" height="490" loading="lazy" decoding="async"></div>
+    <i class="cloud middle-cloud"></i>
+    <div class="front bird" style="--x:720;--y:102;--w:465;--mx:195;--my:111;--mw:270"><img alt="" src="{root}assets/art/c03.webp" width="820" height="1025" loading="lazy" decoding="async"></div>
+    <i class="cloud front-cloud"></i>
+  </div>
+  <div class="id-note">{tr("12 characters, 10 colors. Pick your favorite.", "12 个角色，10 种颜色，选一个你喜欢的")}</div>
+</div>''' + '<script>(function(){var p=document.querySelector("#getid p");if(Date.now()>=Date.parse(p.dataset.until))p.remove()})()</script>'
 
 
 def space_card(root, tr, is_open):
@@ -72,3 +100,22 @@ def no_website(root, tr, plan=PLAN):
     """The first thing on the page for website owners: anyone without a website is sent to get an ID instead."""
     return (f'<a class="noweb" href="{ID_SITE}explorer"><img src="{root}assets/get-id-fox.webp" alt="" width="150" height="96" decoding="async">'
             f'<b>{tr("No website?", "没有网站？")}</b><i>{tr("Get an ID", "去领一个编号")}</i></a>') if plan["opened"] else ""
+
+
+RANGES = (("diamond", ("100 for 30 days", "连续 30 天满分")), ("platinum", "98–100"), ("gold", "90–97"),
+          ("silver", "80–89"), ("bronze", "60–79"), ("starter", "0–59"))
+
+
+def stage(r, tr, tier=None):
+    from card import TIER_NAME
+    pictures = []
+    for k, span in (RANGES if tier is None else [(tier, dict(RANGES).get(tier, ""))]):
+        file = k if k == "pending" else k + "-large"
+        loading = 'hidden' if pictures else ''
+        priority = 'loading="lazy"' if pictures else 'fetchpriority="high"'
+        caption = tr(*span) if isinstance(span, tuple) else span
+        pictures.append(f'<figure {loading}><img alt="" src="{r}assets/planets/{file}.webp" width="900" height="900" {priority}>'
+                        f'<figcaption>{tr(*TIER_NAME[k])} <small>{caption}</small></figcaption></figure>')
+    buttons = "" if tier else (f'<div class="switch" id="switch" hidden><button type="button" aria-label="{tr("Previous tier","上一个等级")}">←</button>'
+                              f'<button type="button" aria-label="{tr("Next tier","下一个等级")}">→</button></div>')
+    return f'<div class="stage" aria-live="polite"><div class="orbit"></div><div class="orbit outer"></div>{"".join(pictures)}{buttons}</div>'

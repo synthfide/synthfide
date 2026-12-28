@@ -638,7 +638,7 @@ class SiteCopy(unittest.TestCase):
                 self.assertIn(token, form)
             self.assertEqual(form.count("agents/a/"), 3 if other else 2)
             self.assertEqual(form.count("data-n="), 0 if other else 3)
-            urls = re.findall(r'<script (?:defer )?src="[^"]*(mcp/mcp[.]js[?]v=[0-9a-f]{10})"', page)
+            urls = re.findall(r'<script (?:defer )?src="[^"]*(mcp/dawn[.]js[?]v=[0-9a-f]{10})"', page)
             self.assertEqual(len(urls), 0 if i < 2 else 1)
             self.assertNotIn("assets/search.js", page)
             scripts.update(urls)

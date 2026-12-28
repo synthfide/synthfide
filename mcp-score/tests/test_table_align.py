@@ -8,7 +8,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from test_claim_live import has_node_playwright  # noqa: E402
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "..")
-CSS = [os.path.join(ROOT, p) for p in ("assets/site.css", "mcp-score/static/mcp.css", "agents/agents.css")]
+CSS = [os.path.join(ROOT, p) for p in ("assets/dawn.css", "mcp-score/static/dawn.css", "agents/dawn.css")]
 
 # The table shapes the site builds (agents/agent_build.py, mcp-score/build.py, mcp-score/report.py), with the same classes.
 TABLES = """
@@ -25,7 +25,7 @@ TABLES = """
 SCAN = r"""
 const {chromium} = require("playwright");
 (async () => {
-  const b = await chromium.launch(), p = await b.newPage({viewport: {width: 1280, height: 900}});
+  const b = await chromium.launch(process.platform==="win32"?{channel:"msedge"}:{}), p = await b.newPage({viewport: {width: 1280, height: 900}});
   await p.goto("file://" + process.argv.at(-1));
   const bad = await p.evaluate(() => {
     const out = [];

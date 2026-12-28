@@ -65,7 +65,7 @@ T, write = MB.T, MB.write
 
 def page(title, desc, body, root, canonical, head=""):
     foot = f'{T(*DISCLAIMER)} · <a href="{root}agents/#how">{T("Rules", "规则")} {S.RULES_VERSION}</a>'
-    return MB.page(title, desc, body, root, canonical, foot=foot, css=("agents/agents.css",), head=head)
+    return MB.page(title, desc, body, root, canonical, foot=foot, css=("agents/dawn.css",), head=head)
 
 
 def unrecorded(idr, last, today):
@@ -371,14 +371,34 @@ def rules_table():
     return "".join(f'<tr><td>{T(en, zh)}</td><td>{pts}</td></tr>' for _, pts, en, zh in S.CHECKS)
 
 
-def index_page(profiles, root, n_hosts):
+def list_path(n):
+    return "agents/" if n == 1 else f"agents/page/{n}/"
+
+
+def write_lists(out, profiles, n_hosts):
+    base = os.path.join(out, "agents")
+    records = [[p["id"], p["name"], p["provider"], p.get("url"), p["transparency"]["score"],
+                p["identity"]["domain_claim"], p["identity"]["card_signature"], p["continuity"]["first_seen"]]
+               for p in profiles]
+    write(os.path.join(base,"api","filter.json"),json.dumps(records,ensure_ascii=False,separators=(",",":")))
+    for n in range(1, max(1,(len(profiles)+99)//100)+1):
+        path = list_path(n)
+        html = index_page(profiles, "../"*path.count("/"), n_hosts, n)
+        if len(html.encode()) >= 300000:
+            raise ValueError(f"Directory page too large: {path}")
+        write(os.path.join(out,path,"index.html"), html)
+
+
+def index_page(profiles, root, n_hosts, n=1):
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     # highest scores first: the list is sorted before this page is built; a short name keeps the examples on one line
     tries = [(p["id"], p["name"]) for p in profiles if p["name"] and len(p["name"]) <= 24][:3]
+    pages = (len(profiles)+99)//100
+    pagination = MB.directory.pager(n, pages, lambda i: root+list_path(i)+"#alist", T)
     rows = "".join(
         f'<tr data-q="{escape((p["id"] + " " + (p.get("url") or "") + " " + (p["name"] or "") + " " + (p["provider"] or "")).lower())}" data-url="{escape(p.get("url") or "")}"><td><a href="{root}agents/a/{escape(p["id"])}/">{escape(p["name"] or p["id"])}</a><br><code>{escape(p["id"])}</code></td>'
         f'<td>{p["transparency"]["score"] if p["transparency"]["score"] is not None else T("pending", "待定")}</td><td>{W(p["identity"]["domain_claim"])}</td><td>{W(p["identity"]["card_signature"])}</td><td>{escape(p["continuity"]["first_seen"]) if p["continuity"]["first_seen"] else T("not yet", "暂无")}</td></tr>'
-        for p in profiles)
+        for p in profiles[(n-1)*100:n*100])
     body = f'''
 <section class="mhero"><div class="tag">{T(f"{len(profiles):,} public agents · {n_hosts:,} sites checked · updated {now}", f"公开智能体 {len(profiles):,} 个 · 已检查站点 {n_hosts:,} 个 · 更新于 {now}")}</div>
 <h1>{T("Check another agent: <em>who it is, who sent it</em>", "查对方：<em>它是谁，<span class=\"nw\">谁派它来的</span></em>")}</h1>
@@ -390,7 +410,7 @@ def index_page(profiles, root, n_hosts):
 <div class="prompt"><div class="bar"><b>{T("Text to send", "要发的话")}</b><button class="copy" type="button" data-copy-lang="agent-prompt">{T("Copy", "复制")}</button></div><blockquote id="agent-prompt-en" lang="en">{escape(AGENT_PROMPT_EN)}</blockquote><blockquote id="agent-prompt-zh-CN" lang="zh-CN">{escape(AGENT_PROMPT_ZH)}</blockquote></div></section>
 <section><h2>{T("Agents", "智能体")}</h2>
 <input class="list-filter" type="search" id="agent-filter" aria-controls="alist" autocomplete="off" aria-label="Filter this list" placeholder="Filter this list" data-en="Filter this list" data-zh="在名单里筛选">
-<table class="rules" id="alist"><thead><tr><th>{T("Agent", "智能体")}</th><th>{T("Transparency", "透明度")}</th><th>{T("Belongs to its website", "属于它的网站")}</th><th>{T("Signed card", "身份签名")}</th><th>{T("First seen", "首次观察")}</th></tr></thead><tbody>{rows}</tbody></table><div class="pager" id="apager" aria-live="polite"></div></section>
+<table class="rules" id="alist"><thead><tr><th>{T("Agent", "智能体")}</th><th>{T("Transparency", "透明度")}</th><th>{T("Belongs to its website", "属于它的网站")}</th><th>{T("Signed card", "身份签名")}</th><th>{T("First seen", "首次观察")}</th></tr></thead><tbody>{rows}</tbody></table><div class="pager" id="apager" aria-live="polite">{pagination}</div></section>
 <section id="how"><h2>{T("How it works", "规则说明")}</h2>
 <table class="rules"><thead><tr><th>{T("Check", "检查项")}</th><th>{T("Points", "分值")}</th></tr></thead><tbody>{rules_table()}</tbody></table>
 <ul class="fine">
@@ -401,9 +421,28 @@ def index_page(profiles, root, n_hosts):
 <li>{T("Where we look: hosts of the official MCP Registry entries and agents/seeds.txt (add yours by pull request). We read public metadata only: no A2A calls and no tasks.", "收录范围：官方 MCP Registry 条目涉及的站点，以及 agents/seeds.txt（可提 PR 加入）。只读取公开元数据，不调用 A2A 接口、不下任务。")}</li>
 <li>{T("Linking a card to its domain is one of the checks (8 points) and is free. Paying for any Synthfide service never adds points or changes the order.", "卡片与域名关联是检查项之一（8 分），免费完成。购买任何 Synthfide 服务都不会加分或改变排序。")}</li>
 </ul></section>
-<script>(function(){{var q=document.getElementById("agent-filter"),rows=[].slice.call(document.querySelectorAll("#alist tbody tr")),pg=document.getElementById("apager"),N=50,page=0,hits=rows;
+<script>(function(){{var q=document.getElementById("agent-filter"),rows=[].slice.call(document.querySelectorAll("#alist tbody tr")),pg=document.getElementById("apager"),N=100,page=0,hits=rows;
+var original=rows,links=pg.innerHTML,loading=false,remote={json.dumps(pages>1)},all=null;
+var table=document.getElementById("alist"),tbody=table.querySelector("tbody");
+function displayRows(part){{
+  var words={json.dumps(WORD,ensure_ascii=False)};
+  function safe(s){{var el=document.createElement("span");el.textContent=s;return el.innerHTML}}
+  function word(k){{return words[k]?T(...words[k]):safe(k)}}
+  var labels=table.querySelectorAll("thead th");
+  tbody.replaceChildren();
+  part.forEach(function(r){{
+    var a=r.data,tr=document.createElement("tr");
+    var fields=['<a href="{root}agents/a/'+a[0].split("/").map(encodeURIComponent).join("/")+'/">'+safe(a[1]||a[0])+'</a><br><code>'+safe(a[0])+'</code>',
+      a[4]==null?T("pending","待定"):safe(a[4]),word(a[5]),word(a[6]),a[7]?safe(a[7]):T("not yet","暂无")];
+    fields.forEach(function(value,i){{var td=document.createElement("td");td.innerHTML='<span class="tl" aria-hidden="true">'+labels[i].innerHTML+'</span>'+value;tr.append(td)}});
+    tbody.append(tr)
+  }})
+}}
 function T(en,zh){{return '<span lang="en">'+en+'</span><span lang="zh-CN">'+zh+'</span>'}}
-function show(){{var pages=Math.max(1,Math.ceil(hits.length/N));page=Math.min(page,pages-1);rows.forEach(function(r){{r.hidden=true}});hits.slice(page*N,page*N+N).forEach(function(r){{r.hidden=false}});
+function show(){{var pages=Math.max(1,Math.ceil(hits.length/N));page=Math.min(page,pages-1);if(remote){{
+    if(!q.value.trim()){{tbody.replaceChildren(...original);pg.innerHTML=links;return}}
+    displayRows(hits.slice(page*N,page*N+N))
+  }}else{{rows.forEach(function(r){{r.hidden=true}});hits.slice(page*N,page*N+N).forEach(function(r){{r.hidden=false}});if(!q.value.trim()){{pg.innerHTML=links;return}}}}
   var n=hits.length.toLocaleString("en-US"),from=hits.length?page*N+1:0,to=Math.min(hits.length,page*N+N);
   pg.innerHTML='<span>'+T(from+"–"+to+" of "+n,"第 "+from+"–"+to+" 个，共 "+n+" 个")+'</span><span class="pbtn"><button type="button" data-p="-1"'+(page?'':' disabled')+'>'+T("Previous","上一页")+'</button><button type="button" data-p="1"'+(page<pages-1?'':' disabled')+'>'+T("Next","下一页")+'</button></span>'}}
 pg.addEventListener("click",function(e){{var b=e.target.closest("[data-p]");if(!b||b.disabled)return;var d=b.getAttribute("data-p");page+=+d;show();document.getElementById("alist").scrollIntoView({{block:"start"}});var nb=pg.querySelector('[data-p="'+d+'"]');if(nb&&nb.disabled)nb=pg.querySelector("[data-p]:not([disabled])");if(nb)nb.focus({{preventScroll:true}})}});
@@ -415,19 +454,32 @@ function ph(){{
 new MutationObserver(ph).observe(document.documentElement,{{attributes:true,attributeFilter:["lang"]}});ph();
 // a whole card address finds that card only (host in any case, path exact); names and websites match loosely
 function nu(u){{var m=/^https?:\\/\\/([^\\/?#]+)([^?#]*)/i.exec(u||"");return m?"https://"+m[1].toLowerCase().replace(/:443$/,"")+(m[2]||"/"):""}}
-q.addEventListener("input",function(){{var raw=q.value.trim(),rest=(/^(?:[a-z][a-z0-9+.-]*:)?\\/\\/[^\\/?#]*([\\s\\S]*)$/i.exec(raw)||[])[1],card=(rest!==undefined&&rest!==""&&rest!=="/")||/\\.well-known|\\.json(?:$|[?#])/i.test(raw)?(/^https:\\/\\/[^\\/?#@]+\\/[^?#]*$/i.test(raw)?nu(raw):"-"):"";var v=q.value.trim().toLowerCase().replace(/^https?:\\/\\//,"").replace(/^www\\./,"").replace(/:443(?=\\/|$)/,"").replace(/\\/\\.well-known\\/agent(-card)?\\.json$/,"").replace(/\\.json$/,"").replace(/\\/+$/,"");hits=card?rows.filter(function(r){{return nu(r.getAttribute("data-url"))===card}}):v?rows.filter(function(r){{return r.getAttribute("data-q").indexOf(v)>=0}}):rows;page=0;show();
+q.addEventListener("input",function filter(){{
+  if(remote && q.value.trim() && !all){{
+    if(loading)return;
+    loading=true;pg.innerHTML=T("Searching all agents…","正在查询全部智能体…");
+    fetch("{root}agents/api/filter.json").then(function(r){{if(!r.ok)throw Error();return r.json()}}).then(function(records){{
+      all=records.map(function(a){{
+        var text=a.slice(0,4).join(" ").toLowerCase();
+        return {{data:a,getAttribute:function(k){{return k==="data-url"?a[3]:text}}}}
+      }});
+      rows=all;filter()
+    }}).catch(function(){{loading=false;pg.innerHTML=(q.value.trim()?T("Couldn’t load all agents. Try typing again.","名单加载失败，请重新输入。"):"")+links}});
+    return
+  }}
+  var raw=q.value.trim(),rest=(/^(?:[a-z][a-z0-9+.-]*:)?\\/\\/[^\\/?#]*([\\s\\S]*)$/i.exec(raw)||[])[1],card=(rest!==undefined&&rest!==""&&rest!=="/")||/\\.well-known|\\.json(?:$|[?#])/i.test(raw)?(/^https:\\/\\/[^\\/?#@]+\\/[^?#]*$/i.test(raw)?nu(raw):"-"):"";var v=q.value.trim().toLowerCase().replace(/^https?:\\/\\//,"").replace(/^www\\./,"").replace(/:443(?=\\/|$)/,"").replace(/\\/\\.well-known\\/agent(-card)?\\.json$/,"").replace(/\\.json$/,"").replace(/\\/+$/,"");hits=card?rows.filter(function(r){{return nu(r.getAttribute("data-url"))===card}}):v?rows.filter(function(r){{return r.getAttribute("data-q").indexOf(v)>=0}}):rows;page=0;show();
 }});
 show();
 var w=document.getElementById("who");
 function openWho(){{
-  if(location.hash!=="#who"||!w)return;
+  if(!w||(location.hash!=="#who"&&(location.hash||!new URLSearchParams(location.search).has("card"))))return;
   w.classList.add("on");w.open=true;w.scrollIntoView();
   var card=new URLSearchParams(location.search).get("card");
   if(card&&/^https:\\/\\/[^\\s@?#]+\\/[^?#]*\\.json$/i.test(card))w.querySelector('[name=agent]').value=card;
 }}
 window.addEventListener("hashchange",openWho);openWho();
 }})();</script>'''
-    return page("Check another agent · 查对方 · Synthfide", "Who an AI agent is and who sent it: identity, changes and the websites that publicly list it, before your agent works with it.", body, root, SITE + "/agents/")
+    return page("Check another agent · 查对方 · Synthfide", "Who an AI agent is and who sent it: identity, changes and the websites that publicly list it, before your agent works with it.", body, root, SITE + "/" + list_path(n))
 
 
 def ext_page(root):
@@ -654,12 +706,14 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, out
     write(os.path.join(base, "api", "acknowledged.json"), json.dumps({"ids": sorted(ack)}))  # read by the note for the other agent
     write(os.path.join(base, "api", "manifest.json"), json.dumps(
         {"rules": S.RULES_VERSION, "data_as_of": AH.data_as_of(sigs), "agents": len(profiles)}))
-    write(os.path.join(base, "index.html"), index_page(profiles, "../", hosts_checked or len(sigs)))
+    write_lists(out, profiles, hosts_checked or len(sigs))
     write(os.path.join(base, "verify", "index.html"), verify_page("../../"))
     write(os.path.join(base, "ext", "profile", "v1", "index.html"), ext_page("../../../../"))
     write(os.path.join(base, "delegation", "index.html"), delegation_page("../../"))
     with open(os.path.join(HERE, "agents.css"), encoding="utf-8") as f:
         write(os.path.join(base, "agents.css"), f.read())
+    with open(os.path.join(HERE, "dawn.css"), encoding="utf-8") as f:
+        write(os.path.join(base, "dawn.css"), f.read())
     bad = site_check.check(out)  # integrity: the same check the site job runs before it copies a build
     if bad:
         raise SystemExit("incomplete build: " + "; ".join(bad[:5]))

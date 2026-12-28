@@ -33,14 +33,14 @@ COPIED = ("index.html", "zh/index.html", "records/index.html", "llms.txt", ".wel
 DIRS = {"assets": "assets", "mcp-score/static/medals": "mcp/medals"}
 
 
-def mcp_js():
+def mcp_js(dawn=False):
     """Use the full site builder so either publisher can serve the same pages."""
     d = os.path.join(REPO, "mcp-score")
     sys.path.insert(0, d)
     spec = importlib.util.spec_from_file_location("mcp_build", os.path.join(d, "build.py"))
     b = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(b)
-    return b.mcp_js().encode("utf-8")
+    return (b.dawn_js() if dawn else b.mcp_js()).encode("utf-8")
 
 
 def with_current_icons(files):
@@ -72,6 +72,9 @@ def files(repo=REPO):
                 out[served + "/" + os.path.relpath(full, os.path.join(repo, top)).replace(os.sep, "/")] = open(full, "rb").read()
     out["mcp/mcp.css"] = open(os.path.join(repo, "mcp-score", "static", "mcp.css"), "rb").read()
     out["mcp/mcp.js"] = mcp_js()
+    out["mcp/dawn.js"] = mcp_js(True)
+    out["mcp/dawn.css"] = open(os.path.join(repo, "mcp-score/static/dawn.css"), "rb").read()
+    out["agents/dawn.css"] = open(os.path.join(repo, "agents/dawn.css"), "rb").read()
     out["agents/agents.css"] = open(os.path.join(repo, "agents", "agents.css"), "rb").read()
     out["favicon.ico"] = out["assets/favicon.ico"]  # where services that show a site's icon look first, without reading a page
     return with_current_icons(out)

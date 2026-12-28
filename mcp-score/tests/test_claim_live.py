@@ -18,7 +18,7 @@ DRIVER = r"""
 const {chromium} = require("playwright");
 const a = process.argv.slice(-2), url = a[0], cases = JSON.parse(a[1]);
 (async () => {
-  const b = await chromium.launch(), out = {};
+  const b = await chromium.launch(process.platform==="win32"?{channel:"msedge"}:{}), out = {};
   for (const [id, c] of Object.entries(cases)) {
     const p = await b.newPage(); p.on("pageerror", (e) => console.error(id, e.message));
     await p.route("**/mcp/api/**", (rt) => c.data === null ? rt.fulfill({status: 500, body: ""}) : rt.fulfill({status: 200, contentType: "application/json", body: JSON.stringify(c.data)}));
@@ -126,8 +126,8 @@ class LiveClaim(unittest.TestCase):
         m = os.path.join(cls.tmp, "mcp")
         shutil.copytree(os.path.join(ROOT, "assets"), os.path.join(cls.tmp, "assets"))
         os.makedirs(m)
-        shutil.copy(os.path.join(ROOT, "mcp-score/static/mcp.css"), os.path.join(m, "mcp.css"))
-        BD.write(os.path.join(m, "mcp.js"), BD.js_labels() + open(os.path.join(ROOT, "mcp-score/static/mcp.js"), encoding="utf-8").read())
+        shutil.copy(os.path.join(ROOT, "mcp-score/static/dawn.css"), os.path.join(m, "dawn.css"))
+        BD.write(os.path.join(m, "dawn.js"), BD.js_labels() + open(os.path.join(ROOT, "mcp-score/static/dawn.js"), encoding="utf-8").read())
         cases = {}
         for cid, case in CASES.items():
             snap, api = case[0], case[1]
@@ -147,7 +147,7 @@ class LiveClaim(unittest.TestCase):
         # pages sit at c/x/y/<case>/ so "../../../../" is the site root
         p = subprocess.run(["node", "-e", DRIVER, url, json.dumps(cases)], capture_output=True, text=True, timeout=120,
                            env={**os.environ, "NODE_PATH": os.environ.get("NODE_PATH", "") + os.pathsep +
-                                subprocess.run([shutil.which("npm"), "root", "-g"], capture_output=True, text=True).stdout.strip()})
+                                subprocess.run([shutil.which("npm.cmd" if os.name == "nt" else "npm"), "root", "-g"], capture_output=True, text=True).stdout.strip()})
         if p.returncode:
             raise RuntimeError(p.stderr[-2000:])
         cls.out = json.loads(p.stdout.strip().splitlines()[-1])

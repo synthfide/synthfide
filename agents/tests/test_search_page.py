@@ -29,6 +29,23 @@ class SearchPage(unittest.TestCase):
         finally:
             os.remove(f.name)
 
+    def test_static_pages_and_filter_cover_the_same_agents(self):
+        import json
+        from pathlib import Path
+        rows = [P(f"agent{i}.test",f"https://agent{i}.test/path/card.json",f"Agent {i}") for i in range(205)]
+        with tempfile.TemporaryDirectory() as folder:
+            B.write_lists(folder, rows, 205)
+            paths = [Path(folder,B.list_path(n),"index.html") for n in range(1,4)]
+            data = [p.read_text(encoding="utf8") for p in paths]
+            self.assertEqual([html.count("<tr data-q=") for html in data],[100,100,5])
+            self.assertTrue(all(p.stat().st_size < 300000 for p in paths))
+            self.assertEqual([s for h in data for s in re.findall(r'data-url="([^"]+)"',h)],[p["url"] for p in rows])
+            self.assertIn("agents/page/2/#alist",data[0])
+            self.assertIn("agents/page/3/#alist",data[1])
+            index = json.loads(Path(folder,"agents/api/filter.json").read_text(encoding="utf8"))
+            self.assertEqual([a[0] for a in index],[p["id"] for p in rows])
+            self.assertEqual([a[3] for a in index],[p["url"] for p in rows])
+
     def test_the_page_has_one_row_of_agent_examples_and_no_way_in_for_developers(self):
         rows = [P("long.example.org", "https://long.example.org/c.json", "A name far too long for one line")]
         rows += [P(f"{x}.example.org", f"https://{x}.example.org/c.json", x.upper()) for x in "abcd"]

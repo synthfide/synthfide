@@ -62,22 +62,24 @@ def agent_examples(r, agents, label):
     return f'<div id="examples">{f'<p class="qtry"><b>{label}</b>{links}</p>' if links else ""}</div>'
 
 
-def search_box(r, tr, agent=None, agents=None):
+def search_box(r, tr, agent=None, agents=None, *, directory=False, home=False):
     """The shared box. With agents, a list of (id, name), it is the box for checking another agent: agents come first and are the only examples."""
     hints = HINT if agents is None else AGENT_HINT
     hint = tr(*hints)
     placeholder = hint if hint in hints else hints[0]
-    if agents is None:
-        tries = examples(r, agent or agent_example(ROOT, SNAPSHOT), (tr("Tools", "工具"), tr("AI agents", "智能体")))
+    if directory:
+        tries = '<div id="examples"></div>'
+    elif agents is None:
+        tries = examples(r, agent or agent_example(ROOT, SNAPSHOT), (tr("Try","试试") if home else tr("Tools", "工具"), tr("AI agents", "智能体")))
     else:
         tries = agent_examples(r, agents, tr("Try one", "点一个试试"))
     return f'''<form class="hsearch" role="search" data-root="{r}"{"" if agents is None else ' data-only="agents"'} action="{r}mcp/" method="get">
-    <noscript><p>Turn on JavaScript to search, or open an example below.<br>开启 JavaScript 即可查询，也可以直接点下面的示例。</p></noscript>
+    <noscript><p>{tr("Turn on JavaScript to search or use the alphabetical links below.","可按下方字母浏览，开启 JavaScript 后也可搜索。") if directory else "Turn on JavaScript to search, or open an example below.<br>开启 JavaScript 即可查询，也可以直接点下面的示例。"}</p></noscript>
     <div class="query"><input id="hq" type="search" disabled autocomplete="off" spellcheck="false" aria-label="{placeholder}" placeholder="{placeholder}" data-en="{hints[0]}" data-zh="{hints[1]}" enterkeyhint="search"><label for="hq">{hint}</label>
       <button type="submit" disabled>{tr("Check", "查询")}</button></div>
     <ul class="hsug" id="hsug" aria-live="polite" hidden></ul>
     <div class="verdict" id="hv" role="status" aria-live="polite" hidden></div>
-    <p id="search-help" role="status" hidden>Search couldn’t load. Open an example below or refresh the page.<br>查询暂时无法使用。请点下面的示例，或刷新页面再试。</p>
+    <p id="search-help" role="status" hidden>{tr("Search couldn’t load. Use the alphabetical links or refresh the page.","查询暂时无法使用。请按字母浏览，或刷新页面再试。") if directory else "Search couldn’t load. Open an example below or refresh the page.<br>查询暂时无法使用。请点下面的示例，或刷新页面再试。"}</p>
     {tries}
   </form>
   <script data-part="search">{SEARCH_JS}</script>

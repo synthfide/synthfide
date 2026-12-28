@@ -214,6 +214,14 @@ describe("plain HTTP", () => {
     for (const bad of ["not json", "[]", "null", JSON.stringify({ target: "x" })]) expect((await post(bad)).status).toBe(400);
     expect((await handle(new Request(`${H}/search?q=x`, { method: "POST", body: "{}" }))).status).toBe(405);
   });
+  it("keeps crawlers out of the GitHub claim flow", async () => {
+    for (const method of ["GET", "HEAD"]) {
+      const res = await handle(new Request(H + "/robots.txt", { method }));
+      expect(res.status).toBe(200);
+      expect(res.headers.get("content-type")).toContain("text/plain");
+      expect(await res.text()).toBe(method === "GET" ? "User-agent: *\nDisallow: /claim/github/\nAllow: /\n" : "");
+    }
+  });
   it("an app that looks for the server's icon gets the site's", async () => {
     const icon = await handle(new Request(`${H}/favicon.ico`));
     expect([icon.status, icon.headers.get("location")]).toEqual([302, "https://synthfide.com/favicon.ico"]);

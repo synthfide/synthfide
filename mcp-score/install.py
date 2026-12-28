@@ -284,7 +284,7 @@ def _box(id_, text, label, T, esc, lang):
     """A text with a Copy button. lang None: the page shows both languages (mcp.js copies the one shown)."""
     if lang is None:
         en, zh = text
-        body = f'<pre id="{id_}-en" lang="en">{esc(en)}</pre><pre id="{id_}-zh-CN" lang="zh-CN">{esc(zh)}</pre>'
+        body = f'<pre tabindex="0" id="{id_}-en" lang="en">{esc(en)}</pre><pre tabindex="0" id="{id_}-zh-CN" lang="zh-CN">{esc(zh)}</pre>'
         btn = f'data-copy-lang="{id_}"'
     else:
         body = f'<pre id="{id_}">{esc(text)}</pre>'

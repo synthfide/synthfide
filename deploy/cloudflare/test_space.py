@@ -1,3 +1,4 @@
+import shutil
 import os, pathlib, re, subprocess, tempfile, unittest
 from datetime import datetime, timedelta, timezone
 
@@ -9,12 +10,13 @@ class Space(unittest.TestCase):
         t = tempfile.TemporaryDirectory(); self.addCleanup(t.cleanup); self.dir = pathlib.Path(t.name)
 
     def sh(self, *args, script=SCRIPT):
-        r = subprocess.run(["bash", script, *args], capture_output=True, text=True, env={**os.environ, "PATH": f"{self.dir}:{os.environ['PATH']}"})
+        r = subprocess.run([shutil.which("bash"), "-c", 'export PATH="$(cd "$1" && pwd):$PATH"; shift; exec bash "$@"',
+                            "test", self.dir.as_posix(), script.as_posix(), *args], capture_output=True, text=True)
         return r.returncode, r.stdout
 
     def key(self, status, days=None):
         ends = "" if days is None else f"github-authentication-token-expiration: {datetime.now(timezone.utc) + timedelta(days=days, hours=1):%Y-%m-%d %H:%M:%S} UTC\r\n"
-        curl = self.dir / "curl"; curl.write_text(f"#!/bin/sh\ncat <<'X'\nHTTP/2 {status}\r\n{ends}\r\nstatus:{status}\nX\n"); curl.chmod(0o755)
+        curl = self.dir / "curl"; curl.write_text(f"#!/bin/sh\ncat <<'X'\nHTTP/2 {status}\r\n{ends}\r\nstatus:{status}\nX\n", newline="\n"); curl.chmod(0o755)
         return self.sh("key")
 
     def test_the_key_is_named_a_month_before_it_ends_and_when_it_no_longer_works(self):
@@ -31,7 +33,7 @@ class Space(unittest.TestCase):
     def test_a_file_is_in_one_repository_only(self):
         here, other = self.dir / "a", self.dir / "b"
         (here / "deploy").mkdir(parents=True); (other / "mcp-server/rooms").mkdir(parents=True)
-        script = here / "deploy/space.sh"; script.write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
+        script = here / "deploy/space.sh"; script.write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
         subprocess.run(["git", "init", "-q", other], check=True)
         self.assertEqual(self.sh("lay", str(other), script=script)[0], 1)  # nothing there
         (other / "mcp-server/rooms/a b.ts").write_text("x"); (other / "README.md").write_text("x")
@@ -51,7 +53,7 @@ class Space(unittest.TestCase):
         self.assertEqual(set(re.findall(r"space\.sh notes (\S+ \S+)", flows)), {"python3 deploy.py", "python3 keys/deploy.py", "python3 backup.py"})
 
     def test_the_live_version_is_one_exact_commit(self):
-        (self.dir / "deploy").mkdir(); script = self.dir / "deploy/space.sh"; script.write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8")
+        (self.dir / "deploy").mkdir(); script = self.dir / "deploy/space.sh"; script.write_text(SCRIPT.read_text(encoding="utf-8"), encoding="utf-8", newline="\n")
         for text, code in (("a" * 40 + "\n", 0), ("main", 1), ("abc1234", 1), ("", 1)):
             (self.dir / "deploy/space-version").write_text(text)
             self.assertEqual(self.sh("version", script=script)[0], code, text)

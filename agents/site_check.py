@@ -46,6 +46,12 @@ def check(out):
             bad.append("incomplete " + f)
     if not os.path.isfile(os.path.join(base, "agents.css")) or not os.path.getsize(os.path.join(base, "agents.css")):
         bad.append("missing agents.css")
+    if os.path.isfile(os.path.join(base,"dawn.css")):
+        for n in range(2, (len(ids)+99)//100+1):
+            if not whole_page(os.path.join(base,"page",str(n),"index.html")):
+                bad.append(f"incomplete page {n}")
+        if not os.path.isfile(os.path.join(base,"api","filter.json")):
+            bad.append("missing filter.json")
     for i in ids:
         if not isinstance(i, str) or not ID_RE.match(i):
             bad.append(f"bad id {i!r}"[:80])

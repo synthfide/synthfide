@@ -1,0 +1,115 @@
+import ast
+from collections import Counter
+from hashlib import sha256
+import importlib.util
+import json
+from pathlib import Path
+import posixpath
+import re
+import sys
+import unittest
+import tempfile
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "mcp-score"))
+import build as b
+import directory as d
+
+
+def tool(i, title, desc=""):
+    return dict(name=f"org.example/t{i:03}", title=title, score=90, tier="gold", description=desc)
+
+
+class Directory(unittest.TestCase):
+    def test_static_paths_and_coverage(self):
+        rows = [tool(i, "Notion") for i in range(202)]
+        rows += [tool(i+202, t) for i, t in enumerate(["1Box","工具","A","No","nO","N!","7","★","AA"])]
+        pages = dict(
+            d.directory(rows[::-1], b.short_title, b.T, b.page, b.search_box, b.SITE, b.CARD.TIER_NAME))
+        names = []
+        for path, html in pages.items():
+            self.assertIn(f'rel="canonical" href="{b.SITE}/{path}"', html)
+            found = re.findall(r'class="drow" href="[^"]*mcp/s/(.+?)/"',html)
+            self.assertEqual(len(re.findall(r'<a [^>]*href="[^"]*mcp/s/', html)),len(found))
+            self.assertLessEqual(len(found),100)
+            names.extend(found)
+        todo, seen = ["mcp/browse/"], set()
+        while todo:
+            path = todo.pop()
+            if path in seen:
+                continue
+            seen.add(path)
+            for ref in re.findall(r'<a [^>]*href="([^"]*mcp/browse/[^"]*)"',pages[path]):
+                target = posixpath.normpath(path+ref)+"/"
+                self.assertIn(target,pages)
+                todo.append(target)
+        self.assertEqual(seen,pages.keys())
+        self.assertEqual(Counter(names),Counter(t["name"] for t in rows))
+        self.assertNotIn("mcp/browse/z/",pages)
+        self.assertIn("mcp/browse/n/o/page/3/",pages)
+        self.assertIn("mcp/browse/other/other/",pages)
+        self.assertIn("mcp/browse/digits/",pages)
+        for pattern in [r"<title>(.*?)</title>",r'name="description" content="([^"]+)"']:
+            self.assertEqual(len({re.search(pattern,h)[1] for h in pages.values()}),len(pages))
+
+    def test_related(self):
+        rows = [tool(0,"Lotus MCP","flower notes"),tool(1,"Lotus server","car"),
+                tool(2,"Lotus API","flower notes"),tool(3,"Lotus MCP"),tool(4,"MCP server")]
+        answer = d.neighbours(rows,b.short_title)
+        self.assertEqual(answer,d.neighbours(rows[::-1],b.short_title))
+        self.assertEqual(answer[rows[0]["name"]], [rows[3],rows[2],rows[1]])
+        self.assertNotIn(rows[4]["name"],answer)
+        for name, items in answer.items():
+            self.assertLessEqual(len(items),4)
+            self.assertNotIn(name,[t["name"] for t in items])
+
+    def test_resources(self):
+        hashes = {
+            "assets/site.css":"fb88bfdc00b155894d0f43f512762a2fc54cf0ae6abace81cee46eb9571d5f8b",
+            "mcp-score/static/mcp.css":"f6473ec4494f326960a5fb03db788e16da4a08329553ff7100e238b238c93300",
+            "mcp-score/static/mcp.js":"7b659c4c18d9e6aad3910225e70306aecdc72c5029d87fe1ec00e28d58920696",
+            "agents/agents.css":"36a41411ef20fc64310b7c35b157fa238dfe45f731462edce38bf4d8ad60ebfd",
+            "assets/search.js":"0821d7dfa366491c0a5954b76b349077fb5ef31398aa244ac8542ac717604541",
+        }
+        for path, digest in hashes.items():
+            self.assertEqual(sha256((ROOT/path).read_bytes()).hexdigest(),digest,path)
+        for html in (b.page("","", "", "/",b.SITE),*( (ROOT/p).read_text(encoding="utf8") for p in
+                     ("index.html","zh/index.html","404.html","records/index.html","mcp-score/archive.html","terms/index.html","privacy/index.html","explorers/index.html"))):
+            self.assertNotRegex(html,r'(?:src|href)="[^"]*/(?:site\.css|agents\.css|mcp\.css|mcp\.js|search\.js)')
+            self.assertIn("assets/dawn.css",html)
+            self.assertIn("mcp/browse/",html)
+        self.assertIn(sha256(b.dawn_js().encode()).hexdigest()[:10],b.ver("mcp/dawn.js"))
+
+    def test_translations(self):
+        for filename in ("site/build.py","mcp-score/directory.py","mcp-score/tools_nav.py"):
+            src = (ROOT/filename).read_text(encoding="utf8")
+            self.assertNotIn("???",src)
+            for node in ast.walk(ast.parse(src)):
+                if isinstance(node,ast.Call) and isinstance(node.func,ast.Name) and node.func.id in ("T","tr"):
+                    if not any(isinstance(a,ast.Starred) for a in node.args):
+                        self.assertEqual(len(node.args),2)
+                        a,z = map(ast.unparse,node.args)
+                        if re.search(r"[\u4e00-\u9fff]",z):
+                            self.assertRegex(a,"[a-zA-Z]")
+                            self.assertNotRegex(a,r"[\u4e00-\u9fff]")
+
+    def test_live_and_offline_example(self):
+        spec = importlib.util.spec_from_file_location("home",ROOT/"site/build.py")
+        home = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(home)
+        row = json.loads(home.SNAPSHOT.read_text(encoding="utf8"))
+        self.assertEqual(home.notion(ROOT,home.SNAPSHOT),row)
+        with tempfile.TemporaryDirectory() as tmp:
+            source = Path(tmp, "mcp/api/com.notion/mcp.json")
+            source.parent.mkdir(parents=True)
+            live = dict(row,score=91,tier="gold")
+            source.write_text(json.dumps(live),encoding="utf8")
+            self.assertEqual(home.notion(tmp),live)
+        for lang, file in [("en","index.html"),("zh","zh/index.html")]:
+            html = (ROOT/file).read_text(encoding="utf8")
+            self.assertIn(f'class="total"><b>{row["score"]}</b>',html)
+            self.assertIn(row["checked_at"][:10],html)
+            for value in (None,93):
+                alternate = dict(row,score=value,tier="gold" if value else None)
+                page = home.page(lang,("agent.test","Example"),alternate)
+                self.assertIn(f'class="total"><b>{value or "—"}</b>',page)

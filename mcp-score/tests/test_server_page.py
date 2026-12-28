@@ -57,7 +57,7 @@ class Page(unittest.TestCase):
 
     def test_pending_score_has_no_number_and_no_ladder(self):
         html = BD.server_page(server(score=None, tier=None), "../../../../")
-        self.assertIn("medals/pending.webp", html)
+        self.assertIn("assets/planets/pending.webp", html)
         self.assertNotIn('class="ladder"', html)
         self.assertIsNone(ld(html)["ratingValue"])
 

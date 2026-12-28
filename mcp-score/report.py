@@ -199,7 +199,7 @@ def page_body(d, root):
         tile(f"{d['gold_or_above_share']}%", "scored 90 or higher", "得分达到 90 分及以上"),
     ])
     # one medal per tier, every tier shown (also at zero); each server counts in exactly one tier
-    medals = "".join(f'<div class="rmedal"><img src="{root}mcp/medals/{t}.webp" alt="" width="98" height="70" loading="lazy">'
+    medals = "".join(f'<div class="rmedal" role="listitem"><img src="{root}mcp/medals/{t}.webp" alt="" width="98" height="70" loading="lazy">'
                      f'<b>{T(*TIER_NAME[t])}</b><span class="rr">{TIER_RANGE[t]}</span><span class="rn">{f(v)}</span>'
                      f'<span class="rp">{T(f"{f(pct(v, n))}% of {f(n)}", f"占 {f(n)} 个中的 {f(pct(v, n))}%")}</span></div>' for t, v in d["tiers"].items())
     check_rows = [(LABEL[cid][0], LABEL[cid][1], c[cid]["pass_rate"], 100, f"{c[cid]['pass_rate']}% · {f(c[cid]['pass'])}/{f(c[cid]['checked'])}")

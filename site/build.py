@@ -11,7 +11,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "mcp-score"))
-from tools_nav import TOOLS, get_id, nav_links, sign_in, space_card
+from tools_nav import TOOLS, get_id, id_jump, nav_links, sign_in, space_card
 from daily import daily_card
 from score import RULES_VERSION
 from card import TIER_NAME
@@ -21,71 +21,33 @@ from site_search import agent_example, search_box
 SPACE = json.loads((HERE / "space.json").read_text(encoding="utf-8"))["open"]
 
 
-def footer(r, tr):
-    links = {path: tr(en, zh) for path, en, zh in TOOLS}
+from tools_nav import stage, RANGES
+from build import footer
+from build import group_summary, status_line
+from daily import DAILY
 
-    def link(path, label=None, old=''):
-        href = path if path.startswith('https://') else r + path
-        attr = f' id="{old}"' if old else ''
-        return f'<a href="{href}"{attr}>{label or links[path]}</a>'
-
-    groups = [
-        (tr("Look up", "查询"), [link("mcp/"), link("agents/"), link("mcp/report/"), link("mcp/improved/")]),
-        (tr("Help", "使用帮助"), [link("mcp/use/"), link("mcp/use/#install", tr("Install Synthfide", "安装 Synthfide"), "add"),
-                              link("mcp/#how", tr("Scoring rules", "评分规则") + " v" + RULES_VERSION, "score"),
-                              link("mcp/#tiers", tr("Six tiers", "六个等级"), "tiers"), link("agents/#how", tr("Agent checks", "智能体检查规则"))]),
-        (tr("For owners", "项目方"), [link("mcp/early/"), link("mcp/#claim", tr("Claim a tool", "认领工具")),
-                                  link("agents/verify/"), link("mcp/#developers", tr("Get started", "开始使用"), "developers"),
-                                  link("mcp/#prepare", tr("Prepare your tool", "工具准备指令"), "agent")]),
-        (tr("About", "关于"), [link("https://github.com/synthfide/synthfide", "GitHub"),
-                             link("https://x.com/synthfide", "X (@synthfide)"),
-                             link("https://glama.ai/mcp/connectors/io.github.synthfide/synthfide-mcp", "Glama"),
-                             link("mcp/archive/", tr("Signed daily records", "每日签名记录")),
-                             link(tr("privacy/", "privacy/?lang=zh-CN"), tr("Privacy", "隐私")),
-                             link(tr("terms/", "terms/?lang=zh-CN"), tr("Terms", "条款")),
-                             f'<button type="button" class="fblink" data-fb-open>{tr("Feedback", "反馈")}</button>']),
-    ]
-    return ''.join(f'<div><b>{title}</b>{"".join(items)}</div>' for title, items in groups)
+SNAPSHOT = HERE / "notion.json"
 
 
-HOW_CARDS = (
-    (("Public evidence only", "只看公开证据"),
-     ("Every check links to the public record behind it: the MCP Registry, the source repository, the package registry or the service's own site.",
-      "每一项检查都链接到背后的公开记录：MCP Registry、源码仓库、包管理平台或服务自己的网站。")),
-    (("Fair to every project", "对每个项目都公平"),
-     ("Stars, downloads and brand size never add points. Closed-source hosted servers have their own checks and can earn full marks.",
-      "stars、下载量和品牌大小一律不加分。闭源托管服务有自己的一套检查，同样可以拿满分。")),
-    (("A number only with enough evidence", "证据够了才出分"),
-     ("A score is published once the completed checks cover 80% of the applicable points. Checks that do not apply are left out of the total.",
-      "已完成的检查覆盖适用总分的 80% 后才公布分数。不适用的检查不计入总分。")),
-    (("A clear path to improve", "清楚的提升路径"),
-     ("Each page lists the missing items and the points each one adds, with the tier medal once the server is scored, and a score card to share where one has been made.",
-      "每个页面列出缺少的项目和每项能加多少分，已出分的服务器还附上等级奖章，已生成分数卡的可直接分享。")),
-)
-
-
-def how_cards(r, tr):
-    """How the score works, in four plain points, with the full rules and the ecosystem report one tap away."""
-    cards = "".join(f'<div><h3>{tr(*h)}</h3><p>{tr(*b)}</p></div>' for h, b in HOW_CARDS)
-    stats = "".join(f'<span><b>{n}</b>{tr(*t)}</span>' for n, t in ((tr("Public", "公开"), ("evidence only", "证据")), ("12", ("checks", "项检查")), ("6", ("tiers", "个等级"))))
-    return (f'<section id="how"><h2>{tr("Trust starts with openness", "信任从公开开始")}</h2>'
-            f'<div class="stats">{stats}</div><div class="howcards">{cards}</div>'
-            f'<p class="howlinks"><a href="{r}mcp/#how">{tr("See the full scoring rules", "查看完整评分规则")} v{RULES_VERSION} ›</a>'
-            f'<a href="{r}mcp/report/">{tr("Read the MCP Ecosystem Transparency Report", "阅读 MCP 生态透明度报告")} →</a></p></section>')
-
-
-TIER_RANGES = (("diamond", ("100 for 30 days", "连续 30 天满分")), ("platinum", "98–100"), ("gold", "90–97"),
-               ("silver", "80–89"), ("bronze", "60–79"), ("starter", "0–59"))
+def notion(out, source=None, save=False):
+    path = Path(out) / "mcp/api/com.notion/mcp.json"
+    data = json.loads((source or (path if path.is_file() else SNAPSHOT)).read_text(encoding="utf8"))
+    if data["name"] != "com.notion/mcp":
+        raise ValueError("Expected com.notion/mcp")
+    row = {k: data[k] for k in ("name","score","tier","passed","status","checked_at","pending")}
+    if save:
+        SNAPSHOT.write_text(json.dumps(row, ensure_ascii=False, indent=2)+"\n", encoding="utf8", newline="\n")
+    return row
 
 
 def tier_row(r, tr):
-    """The six medals on the home page, each linked to the full tier rules."""
-    tiles = "".join(f'<a href="{r}mcp/#tiers"><img src="{r}mcp/medals/{k}.webp" alt="" width="84" height="60" loading="lazy">'
+    tiles = "".join(f'<a href="{r}mcp/#tiers"><img src="{r}assets/planets/{k}-large.webp" alt="" width="900" height="900" loading="lazy">'
                     f'<b>{tr(*TIER_NAME[k])}</b><span>{tr(*span) if isinstance(span, tuple) else span}</span></a>'
-                    for k, span in TIER_RANGES)
-    return (f'<section id="medals"><h2>{tr("Six tiers", "六个等级")}</h2>'
-            f'<p>{tr("Every scored MCP server gets a tier and a medal.", "每个已出分的 MCP 工具都有等级和勋章。")}</p>'
-            f'<div class="tierrow">{tiles}</div></section>')
+                    for k, span in RANGES)
+    return (f'<section id="medals" class="night"><div class="inner"><div class="line"><h2>{tr("Six planetary tiers", "六个星球等级")}</h2>'
+            f'<a href="{r}mcp/#how">{tr("Scoring rules","评分规则")} v{RULES_VERSION} ↗</a></div>'
+            f'<p>{tr("<b>12</b> public checks measure completeness across <b>6</b> tiers.", "<b>12</b> 项公开检查，按资料完整度划分 <b>6</b> 个等级。")} <a href="{r}mcp/report/">{tr("Ecosystem report","生态报告")} ↗</a></p>'
+            f'<div class="tierrow">{tiles}</div></div></section>')
 
 
 SAME_AS = ['https://github.com/synthfide/synthfide', 'https://x.com/synthfide', 'https://www.npmjs.com/package/synthfide-mcp']
@@ -103,7 +65,7 @@ def ld_json(t, canon, lang):
     return json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('<', '\\u003c')
 
 
-def page(k, agent):
+def page(k, agent, demo=None):
     en = k == 'en'
     def tr(e, z):
         return e if en else z
@@ -133,8 +95,14 @@ def page(k, agent):
             tr("Websites that publicly name it as their agent", "哪些网站公开声明派了它"),
             tr("Recent changes", "最近有哪些变化")]),
     ]
-    info = ''.join(f'<div><h3>{label}</h3><ul>{"".join(f"<li>{line}</li>" for line in lines)}</ul>'
-                   f'<a href="{r}{url}">{link} →</a></div>' for label, url, link, lines in columns)
+    demo = demo or notion(ROOT, SNAPSHOT)
+    url = r + "mcp/s/com.notion/mcp/"
+    tier = demo["tier"] or "pending"
+    file = tier if tier == "pending" else tier+"-large"
+    span = dict(RANGES).get(tier,"")
+    bars = group_summary(demo, tr, url)
+    intro = html.escape(DAILY[t["lang"]].splitlines()[0])
+    prompt = daily_card(tr, t["lang"]).replace('</button></div>', f'</button></div><details><summary>{tr("Full instructions","展开完整指令")}</summary>').replace('</details></div>', '</details></details></div>')
     nav = nav_links(r, tr, home="./")
     fbph, fbsend, fbno, fberr, fblead = (json.dumps(tr(e, z), ensure_ascii=False) for e, z in [
         ("What could be better?", "哪里不好用？还想要什么？"), ("Send", "发送"), ("Cancel", "取消"),
@@ -157,7 +125,8 @@ def page(k, agent):
 <link rel="alternate" hreflang="x-default" href="https://synthfide.com/">
 <link rel="alternate" type="text/plain" href="{r}llms.txt" title="llms.txt">
 <link rel="preload" href="{r}assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="{r}assets/site.css">
+<link rel="stylesheet" href="{r}assets/dawn.css">
+<link rel="preload" as="image" href="{r}assets/planets/diamond-large.webp" fetchpriority="high">
 <meta name="theme-color" content="#F6F9FF">
 <link rel="icon" sizes="16x16 24x24 32x32 48x48" href="{r}assets/favicon.ico">
 <link rel="apple-touch-icon" href="{r}assets/apple-touch-icon.png">
@@ -172,34 +141,47 @@ def page(k, agent):
 <script type="application/ld+json">{ld_json(t, canon, t['lang'])}</script>
 </head>
 <body>
-<div class="sky" aria-hidden="true"><i></i><i></i><i></i><i></i></div>
+<div class="sky" aria-hidden="true"><div class="sun"></div><div class="horizon"></div></div>
 <div class="wrap">
 <header><a class="logo" href="./" aria-label="{t['home']}"><img class="mark" src="{r}assets/logo.webp" alt="" width="36" height="36"><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">{t['menu']}</button><nav id="mainnav" aria-label="{tr("Main", "主导航")}">{nav}</nav><div class="lang" role="group" aria-label="{tr("Language", "语言")}">{langsw}</div>{sign_in(tr)}</div></header>
 <main id="main" class="home">
-<section id="lookup">
-  <p class="mission">{mission}</p>
-  <h1>{title}</h1>
-  <p class="sub">{sub}</p>
-  {search_box(r, tr, agent)}
-  <p class="free">{tr("Free to check · No sign-up · See the evidence", "免费查询 · 无需注册 · 证据可查")}</p>
-  <a id="early" href="{r}mcp/early/" data-live="{tr('Run a tool? Early Claim is limited to {limit} places. {left} left →', '你是工具的项目方？早期认领限 {limit} 席，还剩 {left} 席 →')}" data-full="{tr('Early Claim is full. You can still claim your tool →', '早期认领已满，仍可认领你的工具 →')}">{tr("See Early Claim eligibility and list →", "查看早期认领资格与名单 →")}</a>{get_id(r, tr)}
-</section>
-{space_card(r, tr, SPACE)}<section id="daily">
-  <h2>{tr("Let your AI check", "让AI去查")}</h2>
-  {daily_card(tr, t['lang'])}
-  <a href="{r}mcp/use/#install">{tr("Add Synthfide to your AI", "把 Synthfide 装进你的 AI")} →</a>
-</section>
-{how_cards(r, tr)}
-{tier_row(r, tr)}
-<section id="coverage">
-  <h2>{tr("What you can see before working together", "合作前能看清什么")}</h2>
-  <div class="coverage">{info}</div>
-  <p>{tr("Results come from public, verifiable information: a reference before you work together, not an endorsement or guarantee.", "结果来自公开、可核验的信息，是合作前的参考，不是背书或保证。")}</p>
-  <a href="{r}agents/#who">{who} →</a>
-</section>
+<section id="lookup" class="hero">
+<div class="intro"><div class="tag"><span class="mission">{mission}</span></div><h1>{title}</h1><p class="sub">{sub}</p>
+{search_box(r, tr, agent, home=True)}<div class="free">{tr("Free to check · No sign-up · See the evidence", "免费查询 · 无需注册 · 证据可查")}</div>{id_jump(r, tr)}</div>{stage(r,tr)}</section>
+{get_id(r, tr)}
+<section id="how"><section id="coverage"><div class="line"><h2>{tr("What does a check show?", "一次查询，能看清什么？")}</h2>
+<a href="{r}mcp/browse/">{tr("Browse all tools","浏览所有工具")} →</a></div>
+<div class="case"><a class="planet" href="{url}"><span>Notion<code>com.notion/mcp</code></span>
+<img src="{r}assets/planets/{file}.webp" alt="" width="900" height="900" loading="lazy">
+<strong>{tr(*TIER_NAME[tier])}　{tr(*span) if isinstance(span,tuple) else span}</strong></a>
+<div class="facts"><div class="total"><b>{demo["score"] if demo["score"] is not None else "—"}</b> / 100 <strong>{tr("MCP Transparency Score","MCP 透明度分")}</strong></div>
+<p>{status_line(demo,tr)}</p>{bars}
+<p>{tr("Evidence checked","证据核验于")} {html.escape((demo["checked_at"] or "")[:10])}<br>{tr("See who maintains the tool, what it can access and which issues are public.","查看谁在维护、会读写哪些内容，以及已知版本的公开问题。")}</p>
+<a class="pill" href="{url}#checks">{tr("See all 12 checks","查看 12 项检查依据")} →</a></div></div>
+<details class="more"><summary>{tr("What else can you check?", "还能查到什么？")}</summary>
+<ul>{"".join(f"<li>{line}</li>" for line in columns[0][3])}</ul><a href="{r}mcp/">{tr("MCP scores","MCP透明分")} →</a></details>
+<div class="agent"><div><h3>{tr("Who sent this agent?", "查智能体，看看谁派了它")}</h3>
+<a href="{r}agents/#who">{who} ↗</a><a href="{r}agents/">{columns[1][2]} ↗</a></div>
+<ul>{"".join(f"<li>{line}</li>" for line in columns[1][3])}</ul></div></section></section>
+{tier_row(r,tr)}
+{space_card(r, tr, SPACE)}
+<div class="duo"><section id="daily" class="ask"><h2>{tr("Let your AI check","让AI去查")}</h2>
+<p>{tr("Send this to an AI with internet access before installing a tool.","复制指令，发给能上网的 AI，让它先查再装。")}</p>
+<blockquote>{intro}</blockquote>{prompt}
+<a href="{r}mcp/use/#install">{tr("Add Synthfide to your AI", "把 Synthfide 装进你的 AI")} →</a></section></div>
+<div class="owner" id="claim"><div><h3>{tr("Run a tool?", "你是工具的项目方？")}</h3>{tr("Claims take effect immediately and leave scores and rankings unchanged.", "认领后当场生效，不影响分数和排名。")}</div>
+  <a id="early" href="{r}mcp/early/" data-live="{tr('Run a tool? Early Claim is limited to {limit} places. {left} left →', '你是工具的项目方？早期认领限 {limit} 席，还剩 {left} 席 →')}" data-full="{tr('Early Claim is full. You can still claim your tool →', '早期认领已满，仍可认领你的工具 →')}">{tr("See Early Claim eligibility and list →", "查看早期认领资格与名单 →")}</a><a class="pill" href="{r}mcp/#claim">{tr("Claim a tool","认领工具")} ↗</a></div>
 </main>
-<footer class="homefoot">{footer(r, tr)}<small>© 2026 Synthfide</small></footer>
+<footer class="homefoot">{footer(r, tr, True)}<p>{tr("Results come from public, verifiable information: a reference before you work together, not an endorsement or guarantee.", "结果来自公开、可核验的信息，是合作前的参考，不是背书或保证。")}</p><small>© 2026 Synthfide</small></footer>
 </div>
+<script data-part="planets">
+(function(){{const controls=document.getElementById('switch');
+if(!controls)return;
+const slides=document.querySelectorAll(".stage figure");let index=0; controls.hidden=false;
+controls.querySelectorAll('button').forEach((button,i)=>button.onclick=()=>{{
+slides[index].hidden=true; index=(index+(i?1:-1)+slides.length)%slides.length;slides[index].hidden=false;
+}})}})();
+</script>
 <script>
 document.querySelectorAll('.lang a[hreflang]').forEach(function(a){{a.addEventListener('click',function(){{try{{localStorage.setItem('sf-lang',a.getAttribute('hreflang'))}}catch(e){{}}}})}});
 (function(){{var b=document.querySelector('header .menu');if(!b)return;var h=b.closest('header');b.addEventListener('click',function(){{b.setAttribute('aria-expanded',h.classList.toggle('open'))}});
@@ -258,12 +240,14 @@ a.addEventListener('click',function(){{var n=a.nextElementSibling;if(n&&n.classL
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("out", nargs="?", type=Path, default=ROOT)
+    parser.add_argument("--notion", type=Path)
     parser.add_argument("--agents", type=Path)
     parser.add_argument("--save-examples", action="store_true")
     args = parser.parse_args()
     (args.out / "assets").mkdir(exist_ok=True, parents=True)
     (args.out / "assets/query-fields.js").write_bytes((ROOT / "mcp-server/src/query-fields.js").read_bytes())
     agent = agent_example(args.out, args.agents, args.save_examples)
+    demo = notion(args.out,args.notion,args.save_examples)
     for k, path in [('en', args.out / 'index.html'), ('zh', args.out / 'zh/index.html')]:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(page(k, agent), encoding='utf-8', newline='\n')
+        path.write_text(page(k, agent, demo), encoding='utf-8', newline='\n')

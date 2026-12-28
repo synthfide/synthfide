@@ -1,37 +1,45 @@
-<!doctype html>
-<html lang="en">
+<!DOCTYPE html>
+<html lang="en" data-lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Check a daily record · 核实每日记录 | Synthfide</title>
-<style>
-body{margin:auto;padding:2rem 1rem 4rem;max-width:46rem;background:#f7f9fc;color:#13243e;font:1rem/1.6 system-ui,sans-serif}
-a{color:#075ca8;text-underline-offset:.2em}h1,h2{line-height:1.3}p{margin:.55rem 0}
-section{background:white;border:1px solid #d5dfeb;border-radius:1rem;padding:1.3rem;margin-top:1.6rem}
-h2{font-size:1.18rem;margin-top:0}select,button{padding:.6rem .9rem;border:1px solid #97a9bf;border-radius:.5rem;font:inherit}
-button{cursor:pointer;background:#144b91;color:white}button:disabled{opacity:.55}
-pre{background:#edf3fb;padding:.8rem;white-space:pre-wrap;overflow-wrap:anywhere;user-select:all}
-</style>
+<meta name="description" content="Check a daily record · 核实每日记录 | Synthfide">
+<link rel="canonical" href="https://synthfide.com/mcp/archive/">
+<link rel="stylesheet" href="/assets/dawn.css">
+<link rel="stylesheet" href="/mcp/dawn.css">
+<link rel="icon" sizes="16x16 24x24 32x32 48x48" href="/assets/favicon.ico"><meta name="referrer" content="no-referrer">
+<meta name="theme-color" content="#F6F9FF">
+<meta property="og:title" content="Check a daily record · 核实每日记录 | Synthfide">
+<meta property="og:description" content="Check a daily record · 核实每日记录 | Synthfide">
+<meta property="og:image" content="https://synthfide.com/assets/og-image.png">
+<meta property="og:url" content="https://synthfide.com/mcp/archive/">
+<meta name="twitter:card" content="summary_large_image">
+<meta name="twitter:site" content="@synthfide">
+<script data-part="lang">document.documentElement.classList.add("js");(function(){var q=new URLSearchParams(location.search).get("lang"),s=null;try{s=localStorage.getItem("sf-lang")}catch(e){}var l=q||s||((navigator.language||"").toLowerCase().indexOf("zh")===0?"zh-CN":"en");l=/^zh/i.test(l)?"zh-CN":"en";document.documentElement.setAttribute("data-lang",l);document.documentElement.lang=l;})();</script>
 </head>
 <body>
-<nav><a href="/mcp/">Synthfide · MCP</a> / <a href="chain.jsonl">Daily list · 每日清单汇总</a></nav>
-<main>
-<h1>Has a daily record changed?<br><span lang="zh">某一天的记录变过吗？</span></h1>
-<p>Compare the saved MCP scores and change log with the list published for that date. Each list also identifies the previous one.</p>
-<p lang="zh">把当天保存的 MCP 评分和变化记录与当天清单逐一比对。每份清单还记着上一份的文件指纹。</p>
-<p>Full daily records are public for the latest 3 days. Earlier fingerprints stay public permanently and can be checked at any time.</p>
-<p lang="zh">完整记录公开最近 3 天，更早的指纹永久公开，可随时核实。</p>
+<div class="sky" aria-hidden="true"><div class="sun"></div><div class="horizon"></div></div>
+<div class="wrap">
+<header><a class="logo" href="/" aria-label="Synthfide home"><img class="mark" src="/assets/logo.webp" alt="" width="36" height="36"><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav"><span lang="en">Menu</span><span lang="zh-CN">菜单</span></button><nav id="mainnav" aria-label="Main"><a href="/"><span lang="en">Home</span><span lang="zh-CN">首页</span></a><a href="/mcp/"><span lang="en">MCP scores</span><span lang="zh-CN">MCP透明分</span></a><a href="/agents/"><span lang="en">Check another agent</span><span lang="zh-CN">查对方</span></a><a href="/mcp/use/"><span lang="en">Let your AI check</span><span lang="zh-CN">让AI去查</span></a></nav><div class="lang" role="group" aria-label="Language"><button type="button" data-set-lang="en">EN</button><button type="button" data-set-lang="zh-CN">中文</button></div><a id="signin" href="https://id.synthfide.com/"><span lang="en">My agent</span><span lang="zh-CN">我的智能体</span></a><script data-part="face">(function(){var m=/(?:^|; )sf-face=(\d{1,2})(?:;|$)/.exec(document.cookie);if(!m)return;var a=document.getElementById("signin"),i=new Image();i.alt="My agent / 我的智能体";i.width=i.height=40;i.onload=function(){a.replaceChildren(i);a.className="face"};i.src="https://id.synthfide.com/v1/s"+m[1]+".webp"})()</script></div></header>
+<main id="main">
+<div class="record-page"><a href="chain.jsonl"><span lang="en">Daily list</span><span lang="zh-CN">每日清单汇总</span></a>
+<h1><span lang="en">Has a daily record changed?</span><span lang="zh-CN">某一天的记录变过吗？</span></h1>
+<p lang="en">Compare the saved MCP scores and change log with the list published for that date. Each list also identifies the previous one.</p>
+<p lang="zh-CN">把当天保存的 MCP 评分和变化记录与当天清单逐一比对。每份清单还记着上一份的文件指纹。</p>
+<p lang="en">Full daily records are public for the latest 3 days. Earlier fingerprints stay public permanently and can be checked at any time.</p>
+<p lang="zh-CN">完整记录公开最近 3 天，更早的指纹永久公开，可随时核实。</p>
 <section>
 <h2>1 · Prepare once / 首次使用</h2>
-<p>Save <a href="verify_daily.py" download>verify_daily.py</a> and open a terminal in its folder. With Python 3.12 installed, run the following command.</p>
-<p lang="zh">下载上面的核实脚本，在它所在的文件夹打开终端。安装好 Python 3.12 后，运行下面的命令。</p>
+<p lang="en">Save <a href="verify_daily.py" download>verify_daily.py</a> and open a terminal in its folder. With Python 3.12 installed, run the following command.</p>
+<p lang="zh-CN">下载<a href="verify_daily.py" download>核实脚本</a>，在它所在的文件夹打开终端。安装好 Python 3.12 后，运行下面的命令。</p>
 <pre>python -m pip install "cryptography&gt;=50"</pre>
 </section>
 <section>
 <h2>2 · Choose a day and run the command / 选一天，运行命令</h2>
 <label for="day">Date / 日期 (UTC)</label> <select id="day" disabled></select>
-<p>The first entry for each date is the latest. Choose an earlier entry to check its signed list and available time proofs.</p>
-<p lang="zh">每个日期的第一项是最新版。选择早前版本，可核实当时的签名清单和已有的时间证明。</p>
+<p lang="en">The first entry for each date is the latest. Choose an earlier entry to check its signed list and available time proofs.</p>
+<p lang="zh-CN">每个日期的第一项是最新版。选择早前版本，可核实当时的签名清单和已有的时间证明。</p>
 <pre id="cmd">Loading dates… / 正在读取日期…</pre>
 <button id="copy" disabled>Copy command / 复制命令</button> <span id="status" role="status"></span>
 <p id="links" hidden><a id="list">Manifest / 清单</a> · <a id="sig">Signature / 签名</a> · <a id="key" href="ed25519.pub" download>Public key / 公钥</a></p>
@@ -40,29 +48,28 @@ pre{background:#edf3fb;padding:.8rem;white-space:pre-wrap;overflow-wrap:anywhere
 <a id="certs" hidden>Certificates / 证书链</a>
 <a id="rekor" hidden>Public log / 公开透明日志</a>
 <a id="ots" hidden>Earlier proof / 旧版证明</a></p>
-<p>Keep a copy of the list to compare later. You can replace the date with its filename. Add <code>--key ed25519.pub</code> to require a signature matching a public key you saved earlier.</p>
-<p lang="zh">建议保存清单，以后把命令里的日期换成清单文件名就能复查。加上 <code>--key ed25519.pub</code> 可要求签名必须与之前保存的公钥相符。</p>
+<p lang="en">Keep a copy of the list to compare later. You can replace the date with its filename. Add <code>--key ed25519.pub</code> to require a signature matching a public key you saved earlier.</p>
+<p lang="zh-CN">建议保存清单，以后把命令里的日期换成清单文件名就能复查。加上 <code>--key ed25519.pub</code> 可要求签名必须与之前保存的公钥相符。</p>
 <div id="mirrors" hidden>
 <p><b>Third-party copies / 第三方副本</b> · Internet Archive</p>
 <p><a id="mList" hidden>Manifest / 清单</a> <a id="mSig" hidden>Signature / 签名</a>
 <a id="mChain" hidden>Daily list / 每日清单汇总</a> <a id="mKey" hidden>Public key / 公钥</a></p>
 <div id="mirrorCheck" hidden>
-<p>To check these copies, run this command. Earlier lists and time proofs come from GitHub.</p>
-<p lang="zh">运行下方命令可核实这些副本。更早的清单和时间证明从 GitHub 读取。</p>
+<p lang="en">To check these copies, run this command. Earlier lists and time proofs come from GitHub.</p>
+<p lang="zh-CN">运行下方命令可核实这些副本。更早的清单和时间证明从 GitHub 读取。</p>
 <pre id="mirrorCmd"></pre>
 </div>
 </div>
 </section>
 <section>
 <h2>3 · Read the result / 看懂结果</h2>
-<p><b>MATCH</b> covers the items named in the result. The script checks the linked lists, signature status and available public records. For a private day, “fingerprint verified” covers the list alone. Add <code>--private PATH</code> with a full private Git copy to compare all four original files. Missing dates are listed separately. For a website check, <b>mcp-data ahead</b> means the branch has newer records than the website. For third-party copies, <b>mcp-data has newer records</b> compares the branch with the saved daily list. The live website is unchecked.</p>
-<p lang="zh"><b>一致</b>的范围以结果中列出的项目为准。脚本检查每日清单的顺序、签名状态和公开记录。看到“完整记录不公开，指纹已核实”时，只核实了那天的清单。有完整私有 Git 副本时，加上 <code>--private 目录</code> 可比对当天四份原件。缺少的日期会单独列出。核实网站时，<b>发布尚未同步</b>表示分支已有比网站更新的记录。核实第三方副本时，<b>当前分支已有更新日期的记录</b>只表示分支比副本更新，脚本未检查网站的同步状态。</p>
-<p>A valid signature ties the list to the public key. An unsigned list only lets you compare contents. For <b>MISMATCH</b>, the message identifies the difference. <b>CHECK FAILED</b> means the check could not finish.</p>
-<p lang="zh">签名有效表示清单与公钥匹配。未签名时只能比对内容。<b>不一致</b>时请看提示的差异。<b>无法核实</b>表示检查未完成。</p>
-<p>The links show available files. The script checks the public timestamp service (with OpenSSL) and the public log. Add <code>--time</code> to require at least one verified proof. The timestamp shows when the service recorded the list. If the service signs an accuracy range, the script adds that margin to show when the list was known to exist at the latest. A later run may add a proof after the scan date.</p>
-<p lang="zh">链接显示当天有哪些证明文件。脚本会核实公共时间戳服务的证明（需安装 OpenSSL）和公开透明日志的记录。加上 <code>--time</code> 后，至少一份证明核实通过才算成功。时间戳显示服务记录的时间。只有签名中注明了误差范围，脚本才会加上这段误差，显示清单最迟何时已存在。后续运行可能在扫描日之后补到证明。</p>
+<p lang="en"><b>MATCH</b> covers the items named in the result. The script checks the linked lists, signature status and available public records. For a private day, “fingerprint verified” covers the list alone. Add <code>--private PATH</code> with a full private Git copy to compare all four original files. Missing dates are listed separately. For a website check, <b>mcp-data ahead</b> means the branch has newer records than the website. For third-party copies, <b>mcp-data has newer records</b> compares the branch with the saved daily list. The live website is unchecked.</p>
+<p lang="zh-CN"><b>一致</b>的范围以结果中列出的项目为准。脚本检查每日清单的顺序、签名状态和公开记录。看到“完整记录不公开，指纹已核实”时，只核实了那天的清单。有完整私有 Git 副本时，加上 <code>--private 目录</code> 可比对当天四份原件。缺少的日期会单独列出。核实网站时，<b>发布尚未同步</b>表示分支已有比网站更新的记录。核实第三方副本时，<b>当前分支已有更新日期的记录</b>只表示分支比副本更新，脚本未检查网站的同步状态。</p>
+<p lang="en">A valid signature ties the list to the public key. An unsigned list only lets you compare contents. For <b>MISMATCH</b>, the message identifies the difference. <b>CHECK FAILED</b> means the check could not finish.</p>
+<p lang="zh-CN">签名有效表示清单与公钥匹配。未签名时只能比对内容。<b>不一致</b>时请看提示的差异。<b>无法核实</b>表示检查未完成。</p>
+<p lang="en">The links show available files. The script checks the public timestamp service (with OpenSSL) and the public log. Add <code>--time</code> to require at least one verified proof. The timestamp shows when the service recorded the list. If the service signs an accuracy range, the script adds that margin to show when the list was known to exist at the latest. A later run may add a proof after the scan date.</p>
+<p lang="zh-CN">链接显示当天有哪些证明文件。脚本会核实公共时间戳服务的证明（需安装 OpenSSL）和公开透明日志的记录。加上 <code>--time</code> 后，至少一份证明核实通过才算成功。时间戳显示服务记录的时间。只有签名中注明了误差范围，脚本才会加上这段误差，显示清单最迟何时已存在。后续运行可能在扫描日之后补到证明。</p>
 </section>
-</main>
 <script>
 const get = id => document.getElementById(id);
 const day = get('day'), cmd = get('cmd'), copy = get('copy'), statusText = get('status');
@@ -161,5 +168,10 @@ const dates = fetch('editions.json').then(r => r.json()).then(rows => {
 }).catch(() => { cmd.textContent = 'Dates unavailable / 暂时无法读取日期'; });
 Promise.all([dates, mirrors]);
 </script>
+</div>
+</main>
+<footer class="mfoot"><div><b><span lang="en">Look up</span><span lang="zh-CN">查询</span></b><a href="/mcp/"><span lang="en">MCP scores</span><span lang="zh-CN">MCP透明分</span></a><a href="/mcp/browse/"><span lang="en">Tool directory</span><span lang="zh-CN">工具目录</span></a><a href="/agents/"><span lang="en">Check another agent</span><span lang="zh-CN">查对方</span></a><a href="/mcp/report/"><span lang="en">Ecosystem report</span><span lang="zh-CN">生态报告</span></a><a href="/mcp/improved/"><span lang="en">Most improved this week</span><span lang="zh-CN">本周进步榜</span></a></div><div><b><span lang="en">Help</span><span lang="zh-CN">使用帮助</span></b><a href="/mcp/use/"><span lang="en">Let your AI check</span><span lang="zh-CN">让AI去查</span></a><a href="/mcp/use/#install"><span lang="en">Install Synthfide</span><span lang="zh-CN">安装 Synthfide</span></a><a href="/mcp/#how"><span lang="en">Scoring rules</span><span lang="zh-CN">评分规则</span> v1.1</a><a href="/mcp/#tiers"><span lang="en">Six tiers</span><span lang="zh-CN">六个等级</span></a><a href="/agents/#how"><span lang="en">Agent checks</span><span lang="zh-CN">智能体检查规则</span></a></div><div><b><span lang="en">For owners</span><span lang="zh-CN">项目方</span></b><a href="/mcp/early/"><span lang="en">Early Claim</span><span lang="zh-CN">早期认领</span></a><a href="/mcp/#claim"><span lang="en">Claim a tool</span><span lang="zh-CN">认领工具</span></a><a href="/agents/verify/"><span lang="en">Stop impostors (for website owners)</span><span lang="zh-CN">防冒充（有官网的用）</span></a><a href="/mcp/#developers"><span lang="en">Get started</span><span lang="zh-CN">开始使用</span></a><a href="/mcp/#prepare"><span lang="en">Prepare your tool</span><span lang="zh-CN">工具准备指令</span></a></div><div><b><span lang="en">About</span><span lang="zh-CN">关于</span></b><a href="https://github.com/synthfide/synthfide">GitHub</a><a href="https://x.com/synthfide">X (@synthfide)</a><a href="https://glama.ai/mcp/connectors/io.github.synthfide/synthfide-mcp">Glama</a><a href="/mcp/archive/"><span lang="en">Signed daily records</span><span lang="zh-CN">每日签名记录</span></a><a href="/privacy/"><span lang="en">Privacy</span><span lang="zh-CN">隐私</span></a><a href="/terms/"><span lang="en">Terms</span><span lang="zh-CN">条款</span></a><button type="button" class="fblink" data-fb-open><span lang="en">Feedback</span><span lang="zh-CN">反馈</span></button></div><p><span lang="en">Based on publicly verifiable project information from the official MCP Registry, GitHub, npm, PyPI and GHCR. Servers outside the Registry are discovered via mcp.so, the Docker MCP Registry and awesome-mcp-servers. This score is not a security audit, endorsement or guarantee of reliability.</span><span lang="zh-CN">依据官方 MCP Registry、GitHub、npm、PyPI、GHCR 上可公开核验的项目信息。官方 Registry 之外的服务器发现自 mcp.so、Docker MCP Registry 和 awesome-mcp-servers。本分数不是安全审计、背书或可靠性保证。</span> · <a href="/mcp/#how"><span lang="en">Rules</span><span lang="zh-CN">规则</span> v1.1</a></p><small>© 2026 Synthfide</small></footer>
+</div>
+<script src="/mcp/dawn.js"></script>
 </body>
 </html>

@@ -16,11 +16,12 @@ import os
 import shutil
 import sys
 
-CAP = 19_000           # files per Worker (free plan limit 20,000, minus room)
+LIMIT = 19_000
+CAP = LIMIT - 902     # room for moved routes, 404.html and _headers
 GROUP = 15_000         # files behind one route prefix before it is split further
 # directories of one file per server or agent: split over as many Workers as they need
 BULK = ("mcp/s/", "mcp/api/", "mcp/badge/", "mcp/card/en/", "mcp/card/zh/", "agents/a/", "agents/api/",
-        "explorers")  # one page, with a route of its own, also without the last slash: synthfide.com/explorer* belongs to another Worker (mcp-server/owner)
+        "mcp/browse/", "agents/page/", "explorers")  # one page, with a route of its own, also without the last slash: synthfide.com/explorer* belongs to another Worker (mcp-server/owner)
 PREFIX = "synthfide-site-"
 HEADERS = """/*
   Access-Control-Allow-Origin: *
@@ -117,8 +118,10 @@ def main(site, out, hosts, live=None):
         for pat, w in live.items():
             if w in held and pat in table and table[pat] != w:
                 extra = {f for r, fs in routes if r == pat for f in fs}
-                if len(held[w] | extra) <= CAP + 900:
+                if len(held[w] | extra) <= min(LIMIT - 2, CAP + 900):
                     held[w] |= extra
+    if any(len(fs | {"404.html", "_headers"}) > LIMIT for fs in held.values()):
+        raise SystemExit("Worker file limit exceeded")
     if os.path.exists(out):
         shutil.rmtree(out)
     for w in names:
