@@ -155,7 +155,7 @@ SECTIONS = (
         ("h3", ("Companies that process information for us",
               "为我们处理信息的公司")),
         ("table", (("Company", "公司"), ("What it does", "用途")),
-         (("Cloudflare", "Cloudflare"), ("Hosts the website and the Services, handles each request, counts requests for rate limits and measures website visits. When many accounts are opened in a short time, its <a href=\"https://www.cloudflare.com/turnstile-privacy-policy/\">Turnstile check</a> runs in your browser on the sign-in site to tell people from programs", "托管网站和服务，处理每个请求，执行请求次数限制，并统计网站访问。短时间开号很多时，它的<a href=\"https://www.cloudflare.com/turnstile-privacy-policy/\">人机验证（Turnstile）</a>会在登录网站上运行，用来区分真人和程序")),
+         (("Cloudflare", "Cloudflare"), ("Hosts the website and the Services, handles each request, counts requests for rate limits and measures website visits. When many accounts are opened or many sign-in emails are requested on one network or across the site, its <a href=\"https://www.cloudflare.com/turnstile-privacy-policy/\">Turnstile check</a> may run in your browser on the sign-in site to tell people from programs", "托管网站和服务，处理每个请求，执行请求次数限制，并统计网站访问。当同一网络或全站的新账号或登录邮件请求较多时，它的<a href=\"https://www.cloudflare.com/turnstile-privacy-policy/\">人机验证（Turnstile）</a>可能会在登录网站上运行，用来区分真人和程序")),
          (("Google", "谷歌"), ("Google sign-in, holding the master key in security hardware, and domain record lookups", "谷歌登录、在安全硬件中存放总钥匙、查询域名记录")),
          (("GitHub", "GitHub"), ("GitHub sign-in, repository checks and the pictures next to reviews", "GitHub 登录、核对仓库、显示评价旁的头像")),
          (("Resend", "Resend"), ("Sends our emails and receives the address and the text", "发送邮件，会收到邮箱地址和邮件内容")),

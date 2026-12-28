@@ -363,8 +363,8 @@ class Static(unittest.TestCase):
             static.ahead(["example.com"])
         call.assert_called_once_with("POST", "/zones/z/workers/routes", {"pattern": "example.com/a.webp", "script": static.WORKER})
         steps = open(os.path.join(os.path.dirname(__file__), "..", "..", ".github", "workflows", "site-static.yml")).read()
-        self.assertLess(steps.index("static.py ahead"), steps.index("wrangler@4 deploy"))
-        self.assertLess(steps.index("wrangler@4 deploy"), steps.index("static.py routes"))
+        self.assertLess(steps.index("static.py ahead"), steps.index('"$GITHUB_WORKSPACE/deploy/cloudflare/clock/node_modules/.bin/wrangler" deploy'))
+        self.assertLess(steps.index('"$GITHUB_WORKSPACE/deploy/cloudflare/clock/node_modules/.bin/wrangler" deploy'), steps.index("static.py routes"))
 
     def test_every_route_is_exact_so_it_wins_over_the_big_workers(self):
         import static
