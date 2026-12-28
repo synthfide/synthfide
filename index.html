@@ -152,7 +152,7 @@
     /\bAIza[0-9A-Za-z_-]{30,}/,
     /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/,
     /\b0x[0-9a-fA-F]{64}\b/,
-    /\/\/[^\s/:@?#]+:[^\s/@?#]+@[^\s/]+/,
+    /\/\/[^\s/:@?#]*:[^\s/@?#]+@[^\s/]+/, // the name before the colon may be empty: redis://:secret@host
     /(?:^|[\s=])[^\s/:@?#]+:[^\s/@?#]+@[\w.-]+\.[a-z]{2,}\b/i,
     /\b(?:authorization:\s*(?:basic\s+)?|bearer\s+)["']?[^\s"']{12,}/i
   ];
@@ -414,6 +414,13 @@ function publicSite(s) {
       return
     }
     if(input.both&&only)input={agent:input.agent,card:true};
+    // On the page for checking another agent, a website means the agent there, never a tool. GitHub addresses and listed tool names stay tools.
+    if(only&&input.tool&&(/^[^\s\/]*[^\x00-\x7f][^\s\/]*\.[^\s\/]+\//.test(v)||/^https?:\/\//i.test(v)||/^(?:[a-z0-9-]+\.)+[a-z0-9-]+\.?[:/?#]/i.test(v))
+        &&!/^(?:https?:\/\/)?(?:www\.)?github\.com(?:[:/?#]|$)/i.test(v)&&!/^(?:com|io|org|net|dev|ai|app|co)\.[a-z0-9.-]+\/[\w.-]+$/i.test(v)){
+      var site=/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z0-9-]+)\.?\/?(?:[?#]|$)/i.exec(v);
+      if(!site||!publicSite(site[1])){message(W.noAgent);return}
+      input={word:site[1].toLowerCase(),domain:true}
+    }
     if(input.both){
       function run(kind){send(queryFor(input,kind))}
       if(submit&&asked&&queryFor(input,asked.kind).value===asked.value){send(asked);return}
@@ -443,8 +450,8 @@ function publicSite(s) {
     function draw(){
       if(mine!==sug||q.value.trim()!==v)return;
       pending--;
-      // On the page for checking another agent, tools show only when no agent matches.
-      var found=only&&(pending||agents.length)?[]:tools;
+      // On the page for checking another agent, tools show only when no agent matches a name, and never for a website.
+      var found=only&&(input.domain||pending||agents.length)?[]:tools;
       var all=found.concat(agents), exact=all.filter(function(x){return x.exact});
       var conflict=found.some(function(hit){return hit.claimed&&!hit.exact});
       if(submit&&!pending&&!listError&&!missing&&!conflict&&!(found.length&&agents.length)&&exact.length===1){
@@ -457,7 +464,7 @@ function publicSite(s) {
       else if(!all.length&&!missing){
         // The service can resolve identifiers absent from both suggestion lists.
         if(submit&&!only){send({value:v,kind:'tool'});return}
-        if(submit&&input.domain&&publicSite(v)){send({value:v,kind:'agent'});return}
+        if(submit&&input.domain&&(publicSite(v)||publicSite(input.word))){send({value:publicSite(v)?v:input.word,kind:'agent'});return}
         var empty=message(only?W.noAgent:W.none);
         noMatch(empty);
         if(window.SF_fbNoMatch&&/^[\w.-]+$/.test(v))window.SF_fbNoMatch(v,empty)
@@ -690,7 +697,8 @@ function publicSite(s) {
 <section id="medals" class="night"><div class="inner"><div class="line"><h2>Six planetary tiers</h2><a href="./mcp/#how">Scoring rules v1.1 ↗</a></div><p><b>12</b> public checks measure completeness across <b>6</b> tiers. <a href="./mcp/report/">Ecosystem report ↗</a></p><div class="tierrow"><a href="./mcp/#tiers"><img src="./assets/planets/diamond-large.webp" alt="" width="900" height="900" loading="lazy"><b>Diamond · Galaxy</b><span>100 for 30 days</span></a><a href="./mcp/#tiers"><img src="./assets/planets/platinum-large.webp" alt="" width="900" height="900" loading="lazy"><b>Platinum · Nebula</b><span>98–100</span></a><a href="./mcp/#tiers"><img src="./assets/planets/gold-large.webp" alt="" width="900" height="900" loading="lazy"><b>Gold · Sun</b><span>90–97</span></a><a href="./mcp/#tiers"><img src="./assets/planets/silver-large.webp" alt="" width="900" height="900" loading="lazy"><b>Silver · Moon</b><span>80–89</span></a><a href="./mcp/#tiers"><img src="./assets/planets/bronze-large.webp" alt="" width="900" height="900" loading="lazy"><b>Bronze · Meteor</b><span>60–79</span></a><a href="./mcp/#tiers"><img src="./assets/planets/starter-large.webp" alt="" width="900" height="900" loading="lazy"><b>Starter · Stardust</b><span>0–59</span></a></div></div></section>
 
 <div class="duo"><section id="daily" class="ask"><h2>Let your AI check</h2>
-<p>Send this to an AI with internet access before installing a tool.</p>
+<p>Send this to an AI with internet access before installing a tool.
+<a href="./check-first/">Three things to check first →</a></p>
 <blockquote>Before installing or updating a tool, connecting to another AI agent, or sharing data with it, check it with Synthfide (synthfide.com) first.</blockquote><div class="prompt daily"><div class="bar"><b>Copy includes instructions. Your AI needs internet access.</b><button class="copy" type="button" aria-controls="use-prompt-en" data-done="Copied. Paste into your AI chat and send.">Copy</button></div><details><summary>Full instructions</summary><blockquote id="use-prompt-en" lang="en">Before installing or updating a tool, connecting to another AI agent, or sharing data with it, check it with Synthfide (synthfide.com) first.
 
 For tools, tell me what you found, what needs attention, and why. For AI agents, tell me who they are, which websites publicly name them as their agents, and what evidence supports that.
@@ -705,7 +713,7 @@ Optional, only after I say yes. For setup, only prepare installation and use ins
 <div class="owner" id="claim"><div><h3>Run a tool?</h3>Claims take effect immediately and leave scores and rankings unchanged.</div>
   <a id="early" href="./mcp/early/" data-live="Run a tool? Early Claim is limited to {limit} places. {left} left →" data-full="Early Claim is full. You can still claim your tool →">See Early Claim eligibility and list →</a><a class="pill" href="./mcp/#claim">Claim a tool ↗</a></div>
 </main>
-<footer class="homefoot"><div><b>Look up</b><a href="./mcp/">MCP scores</a><a href="./mcp/browse/">Tool directory</a><a href="./agents/">Check another agent</a><a href="./mcp/report/">Ecosystem report</a><a href="./mcp/improved/">Most improved this week</a></div><div><b>Help</b><a href="./mcp/use/">Let your AI check</a><a href="./mcp/use/#install" id="add">Install Synthfide</a><a href="./mcp/#how" id="score">Scoring rules v1.1</a><a href="./mcp/#tiers" id="tiers">Six tiers</a><a href="./agents/#how">Agent checks</a></div><div><b>For owners</b><a href="./mcp/early/">Early Claim</a><a href="./mcp/#claim">Claim a tool</a><a href="./agents/verify/">Stop impostors (for website owners)</a><a href="./mcp/#developers" id="developers">Get started</a><a href="./mcp/#prepare" id="agent">Prepare your tool</a></div><div><b>About</b><a href="https://github.com/synthfide/synthfide">GitHub</a><a href="https://x.com/synthfide">X (@synthfide)</a><a href="https://glama.ai/mcp/connectors/io.github.synthfide/synthfide-mcp">Glama</a><a href="./mcp/archive/">Signed daily records</a><a href="./privacy/">Privacy</a><a href="./terms/">Terms</a><button type="button" class="fblink" data-fb-open>Feedback</button></div><p>Results come from public, verifiable information: a reference before you work together, not an endorsement or guarantee.</p><small>© 2026 Synthfide</small></footer>
+<footer class="homefoot"><div><b>Look up</b><a href="./mcp/">MCP scores</a><a href="./mcp/browse/">Tool directory</a><a href="./agents/">Check another agent</a><a href="./mcp/report/">Ecosystem report</a><a href="./mcp/improved/">Most improved this week</a></div><div><b>Help</b><a href="./check-first/">Three things to check</a><a href="./mcp/use/">Let your AI check</a><a href="./mcp/use/#install" id="add">Install Synthfide</a><a href="./mcp/#how" id="score">Scoring rules v1.1</a><a href="./mcp/#tiers" id="tiers">Six tiers</a><a href="./agents/#how">Agent checks</a></div><div><b>For owners</b><a href="./mcp/early/">Early Claim</a><a href="./mcp/#claim">Claim a tool</a><a href="./agents/verify/">Stop impostors (for website owners)</a><a href="./mcp/#developers" id="developers">Get started</a><a href="./mcp/#prepare" id="agent">Prepare your tool</a></div><div><b>About</b><a href="https://github.com/synthfide/synthfide">GitHub</a><a href="https://x.com/synthfide">X (@synthfide)</a><a href="https://glama.ai/mcp/connectors/io.github.synthfide/synthfide-mcp">Glama</a><a href="./mcp/archive/">Signed daily records</a><a href="./privacy/">Privacy</a><a href="./terms/">Terms</a><button type="button" class="fblink" data-fb-open>Feedback</button></div><p>Results come from public, verifiable information: a reference before you work together, not an endorsement or guarantee.</p><small>© 2026 Synthfide</small></footer>
 </div>
 <script data-part="planets">
 (function(){const controls=document.getElementById('switch');

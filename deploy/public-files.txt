@@ -1,6 +1,7 @@
 .well-known
 404.html
 assets
+check-first
 explorers
 index.html
 llms.txt

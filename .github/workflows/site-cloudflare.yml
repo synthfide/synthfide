@@ -25,7 +25,7 @@ on:
     paths: ["deploy/cloudflare/**", ".github/workflows/site-cloudflare.yml"]
   push:
     branches: [main]
-    paths: ["deploy/cloudflare/**", ".github/workflows/site-cloudflare.yml", "404.html", "privacy/**", "terms/**", "explorers/**"]
+    paths: ["deploy/cloudflare/**", ".github/workflows/site-cloudflare.yml", "404.html", "check-first/**", "privacy/**", "terms/**", "explorers/**"]
 
 permissions:
   contents: read
@@ -219,6 +219,9 @@ jobs:
             for f in 404.html privacy/index.html terms/index.html explorers/index.html; do
               if git cat-file -e "FETCH_HEAD:$f" 2>/dev/null; then git show "FETCH_HEAD:$f" > "$f"; else rm -f "$f"; fi
             done
+          else
+            # Older builds lack the guide. Keep a fresh build's own search examples.
+            mkdir -p _site/check-first && cp -n check-first/index.html _site/check-first/
           fi
           cp -n 404.html _site/  # builds made before 404.html was in the repository
           mkdir -p _site/privacy && cp privacy/index.html _site/privacy/  # the committed page, also in builds made before it existed
