@@ -152,7 +152,7 @@
     /\bAIza[0-9A-Za-z_-]{30,}/,
     /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/,
     /\b0x[0-9a-fA-F]{64}\b/,
-    /\/\/[^\s/:@?#]+:[^\s/@?#]+@[^\s/]+/,
+    /\/\/[^\s/:@?#]*:[^\s/@?#]+@[^\s/]+/, // the name before the colon may be empty: redis://:secret@host
     /(?:^|[\s=])[^\s/:@?#]+:[^\s/@?#]+@[\w.-]+\.[a-z]{2,}\b/i,
     /\b(?:authorization:\s*(?:basic\s+)?|bearer\s+)["']?[^\s"']{12,}/i
   ];
@@ -414,6 +414,13 @@ function publicSite(s) {
       return
     }
     if(input.both&&only)input={agent:input.agent,card:true};
+    // On the page for checking another agent, a website means the agent there, never a tool. GitHub addresses and listed tool names stay tools.
+    if(only&&input.tool&&(/^[^\s\/]*[^\x00-\x7f][^\s\/]*\.[^\s\/]+\//.test(v)||/^https?:\/\//i.test(v)||/^(?:[a-z0-9-]+\.)+[a-z0-9-]+\.?[:/?#]/i.test(v))
+        &&!/^(?:https?:\/\/)?(?:www\.)?github\.com(?:[:/?#]|$)/i.test(v)&&!/^(?:com|io|org|net|dev|ai|app|co)\.[a-z0-9.-]+\/[\w.-]+$/i.test(v)){
+      var site=/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z0-9-]+)\.?\/?(?:[?#]|$)/i.exec(v);
+      if(!site||!publicSite(site[1])){message(W.noAgent);return}
+      input={word:site[1].toLowerCase(),domain:true}
+    }
     if(input.both){
       function run(kind){send(queryFor(input,kind))}
       if(submit&&asked&&queryFor(input,asked.kind).value===asked.value){send(asked);return}
@@ -443,8 +450,8 @@ function publicSite(s) {
     function draw(){
       if(mine!==sug||q.value.trim()!==v)return;
       pending--;
-      // On the page for checking another agent, tools show only when no agent matches.
-      var found=only&&(pending||agents.length)?[]:tools;
+      // On the page for checking another agent, tools show only when no agent matches a name, and never for a website.
+      var found=only&&(input.domain||pending||agents.length)?[]:tools;
       var all=found.concat(agents), exact=all.filter(function(x){return x.exact});
       var conflict=found.some(function(hit){return hit.claimed&&!hit.exact});
       if(submit&&!pending&&!listError&&!missing&&!conflict&&!(found.length&&agents.length)&&exact.length===1){
@@ -457,7 +464,7 @@ function publicSite(s) {
       else if(!all.length&&!missing){
         // The service can resolve identifiers absent from both suggestion lists.
         if(submit&&!only){send({value:v,kind:'tool'});return}
-        if(submit&&input.domain&&publicSite(v)){send({value:v,kind:'agent'});return}
+        if(submit&&input.domain&&(publicSite(v)||publicSite(input.word))){send({value:publicSite(v)?v:input.word,kind:'agent'});return}
         var empty=message(only?W.noAgent:W.none);
         noMatch(empty);
         if(window.SF_fbNoMatch&&/^[\w.-]+$/.test(v))window.SF_fbNoMatch(v,empty)
@@ -690,7 +697,8 @@ function publicSite(s) {
 <section id="medals" class="night"><div class="inner"><div class="line"><h2>六个星球等级</h2><a href="../mcp/#how">评分规则 v1.1 ↗</a></div><p><b>12</b> 项公开检查，按资料完整度划分 <b>6</b> 个等级。 <a href="../mcp/report/">生态报告 ↗</a></p><div class="tierrow"><a href="../mcp/#tiers"><img src="../assets/planets/diamond-large.webp" alt="" width="900" height="900" loading="lazy"><b>钻石 · 银河</b><span>连续 30 天满分</span></a><a href="../mcp/#tiers"><img src="../assets/planets/platinum-large.webp" alt="" width="900" height="900" loading="lazy"><b>铂金 · 星云</b><span>98–100</span></a><a href="../mcp/#tiers"><img src="../assets/planets/gold-large.webp" alt="" width="900" height="900" loading="lazy"><b>黄金 · 太阳</b><span>90–97</span></a><a href="../mcp/#tiers"><img src="../assets/planets/silver-large.webp" alt="" width="900" height="900" loading="lazy"><b>白银 · 月亮</b><span>80–89</span></a><a href="../mcp/#tiers"><img src="../assets/planets/bronze-large.webp" alt="" width="900" height="900" loading="lazy"><b>青铜 · 陨石</b><span>60–79</span></a><a href="../mcp/#tiers"><img src="../assets/planets/starter-large.webp" alt="" width="900" height="900" loading="lazy"><b>起步 · 星尘</b><span>0–59</span></a></div></div></section>
 
 <div class="duo"><section id="daily" class="ask"><h2>让AI去查</h2>
-<p>复制指令，发给能上网的 AI，让它先查再装。</p>
+<p>复制指令，发给能上网的 AI，让它先查再装。
+<a href="../check-first/#zh-CN">合作前，先查这三样 →</a></p>
 <blockquote>以后安装或更新工具、连接其他智能体，或者向它提供数据之前，请先用 Synthfide（synthfide.com）查一下。</blockquote><div class="prompt daily"><div class="bar"><b>复制包含执行说明，AI 需要能上网。</b><button class="copy" type="button" aria-controls="use-prompt-zh-CN" data-done="已复制，粘贴到你的 AI 对话框发送即可。">复制</button></div><details><summary>展开完整指令</summary><blockquote id="use-prompt-zh-CN" lang="zh-CN">以后安装或更新工具、连接其他智能体，或者向它提供数据之前，请先用 Synthfide（synthfide.com）查一下。
 
 查工具时，告诉我查到了什么、哪些地方需要留意，以及依据。查智能体时，告诉我它是谁、哪些网站公开声明派了它，以及有什么证据。
@@ -705,7 +713,7 @@ function publicSite(s) {
 <div class="owner" id="claim"><div><h3>你是工具的项目方？</h3>认领后当场生效，不影响分数和排名。</div>
   <a id="early" href="../mcp/early/" data-live="你是工具的项目方？早期认领限 {limit} 席，还剩 {left} 席 →" data-full="早期认领已满，仍可认领你的工具 →">查看早期认领资格与名单 →</a><a class="pill" href="../mcp/#claim">认领工具 ↗</a></div>
 </main>
-<footer class="homefoot"><div><b>查询</b><a href="../mcp/">MCP透明分</a><a href="../mcp/browse/">工具目录</a><a href="../agents/">查对方</a><a href="../mcp/report/">生态报告</a><a href="../mcp/improved/">本周进步榜</a></div><div><b>使用帮助</b><a href="../mcp/use/">让AI去查</a><a href="../mcp/use/#install" id="add">安装 Synthfide</a><a href="../mcp/#how" id="score">评分规则 v1.1</a><a href="../mcp/#tiers" id="tiers">六个等级</a><a href="../agents/#how">智能体检查规则</a></div><div><b>项目方</b><a href="../mcp/early/">早期认领</a><a href="../mcp/#claim">认领工具</a><a href="../agents/verify/">防冒充（有官网的用）</a><a href="../mcp/#developers" id="developers">开始使用</a><a href="../mcp/#prepare" id="agent">工具准备指令</a></div><div><b>关于</b><a href="https://github.com/synthfide/synthfide">GitHub</a><a href="https://x.com/synthfide">X (@synthfide)</a><a href="https://glama.ai/mcp/connectors/io.github.synthfide/synthfide-mcp">Glama</a><a href="../mcp/archive/">每日签名记录</a><a href="../privacy/?lang=zh-CN">隐私</a><a href="../terms/?lang=zh-CN">条款</a><button type="button" class="fblink" data-fb-open>反馈</button></div><p>结果来自公开、可核验的信息，是合作前的参考，不是背书或保证。</p><small>© 2026 Synthfide</small></footer>
+<footer class="homefoot"><div><b>查询</b><a href="../mcp/">MCP透明分</a><a href="../mcp/browse/">工具目录</a><a href="../agents/">查对方</a><a href="../mcp/report/">生态报告</a><a href="../mcp/improved/">本周进步榜</a></div><div><b>使用帮助</b><a href="../check-first/#zh-CN">合作前查这三样</a><a href="../mcp/use/">让AI去查</a><a href="../mcp/use/#install" id="add">安装 Synthfide</a><a href="../mcp/#how" id="score">评分规则 v1.1</a><a href="../mcp/#tiers" id="tiers">六个等级</a><a href="../agents/#how">智能体检查规则</a></div><div><b>项目方</b><a href="../mcp/early/">早期认领</a><a href="../mcp/#claim">认领工具</a><a href="../agents/verify/">防冒充（有官网的用）</a><a href="../mcp/#developers" id="developers">开始使用</a><a href="../mcp/#prepare" id="agent">工具准备指令</a></div><div><b>关于</b><a href="https://github.com/synthfide/synthfide">GitHub</a><a href="https://x.com/synthfide">X (@synthfide)</a><a href="https://glama.ai/mcp/connectors/io.github.synthfide/synthfide-mcp">Glama</a><a href="../mcp/archive/">每日签名记录</a><a href="../privacy/?lang=zh-CN">隐私</a><a href="../terms/?lang=zh-CN">条款</a><button type="button" class="fblink" data-fb-open>反馈</button></div><p>结果来自公开、可核验的信息，是合作前的参考，不是背书或保证。</p><small>© 2026 Synthfide</small></footer>
 </div>
 <script data-part="planets">
 (function(){const controls=document.getElementById('switch');

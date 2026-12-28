@@ -69,12 +69,12 @@ class Directory(unittest.TestCase):
             "mcp-score/static/mcp.css":"f6473ec4494f326960a5fb03db788e16da4a08329553ff7100e238b238c93300",
             "mcp-score/static/mcp.js":"7b659c4c18d9e6aad3910225e70306aecdc72c5029d87fe1ec00e28d58920696",
             "agents/agents.css":"36a41411ef20fc64310b7c35b157fa238dfe45f731462edce38bf4d8ad60ebfd",
-            "assets/search.js":"0821d7dfa366491c0a5954b76b349077fb5ef31398aa244ac8542ac717604541",
+            "assets/search.js":"9a2449b4c8c9f89cfe21f357de59c1b6f0eb5a03b3039d0dc507ee87742264fa",
         }
         for path, digest in hashes.items():
             self.assertEqual(sha256((ROOT/path).read_bytes()).hexdigest(),digest,path)
         for html in (b.page("","", "", "/",b.SITE),*( (ROOT/p).read_text(encoding="utf8") for p in
-                     ("index.html","zh/index.html","404.html","records/index.html","mcp-score/archive.html","terms/index.html","privacy/index.html","explorers/index.html"))):
+                     ("index.html","zh/index.html","404.html","records/index.html","check-first/index.html","mcp-score/archive.html","terms/index.html","privacy/index.html","explorers/index.html"))):
             self.assertNotRegex(html,r'(?:src|href)="[^"]*/(?:site\.css|agents\.css|mcp\.css|mcp\.js|search\.js)')
             self.assertIn("assets/dawn.css",html)
             self.assertEqual("mcp/browse/" in html,b.BROWSE)

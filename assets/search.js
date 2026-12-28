@@ -107,7 +107,7 @@
     /\bAIza[0-9A-Za-z_-]{30,}/,
     /\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{5,}/,
     /\b0x[0-9a-fA-F]{64}\b/,
-    /\/\/[^\s/:@?#]+:[^\s/@?#]+@[^\s/]+/,
+    /\/\/[^\s/:@?#]*:[^\s/@?#]+@[^\s/]+/, // the name before the colon may be empty: redis://:secret@host
     /(?:^|[\s=])[^\s/:@?#]+:[^\s/@?#]+@[\w.-]+\.[a-z]{2,}\b/i,
     /\b(?:authorization:\s*(?:basic\s+)?|bearer\s+)["']?[^\s"']{12,}/i
   ];
@@ -369,6 +369,13 @@ function publicSite(s) {
       return
     }
     if(input.both&&only)input={agent:input.agent,card:true};
+    // On the page for checking another agent, a website means the agent there, never a tool. GitHub addresses and listed tool names stay tools.
+    if(only&&input.tool&&(/^[^\s\/]*[^\x00-\x7f][^\s\/]*\.[^\s\/]+\//.test(v)||/^https?:\/\//i.test(v)||/^(?:[a-z0-9-]+\.)+[a-z0-9-]+\.?[:/?#]/i.test(v))
+        &&!/^(?:https?:\/\/)?(?:www\.)?github\.com(?:[:/?#]|$)/i.test(v)&&!/^(?:com|io|org|net|dev|ai|app|co)\.[a-z0-9.-]+\/[\w.-]+$/i.test(v)){
+      var site=/^(?:https?:\/\/)?((?:[a-z0-9-]+\.)+[a-z0-9-]+)\.?\/?(?:[?#]|$)/i.exec(v);
+      if(!site||!publicSite(site[1])){message(W.noAgent);return}
+      input={word:site[1].toLowerCase(),domain:true}
+    }
     if(input.both){
       function run(kind){send(queryFor(input,kind))}
       if(submit&&asked&&queryFor(input,asked.kind).value===asked.value){send(asked);return}
@@ -398,8 +405,8 @@ function publicSite(s) {
     function draw(){
       if(mine!==sug||q.value.trim()!==v)return;
       pending--;
-      // On the page for checking another agent, tools show only when no agent matches.
-      var found=only&&(pending||agents.length)?[]:tools;
+      // On the page for checking another agent, tools show only when no agent matches a name, and never for a website.
+      var found=only&&(input.domain||pending||agents.length)?[]:tools;
       var all=found.concat(agents), exact=all.filter(function(x){return x.exact});
       var conflict=found.some(function(hit){return hit.claimed&&!hit.exact});
       if(submit&&!pending&&!listError&&!missing&&!conflict&&!(found.length&&agents.length)&&exact.length===1){
@@ -412,7 +419,7 @@ function publicSite(s) {
       else if(!all.length&&!missing){
         // The service can resolve identifiers absent from both suggestion lists.
         if(submit&&!only){send({value:v,kind:'tool'});return}
-        if(submit&&input.domain&&publicSite(v)){send({value:v,kind:'agent'});return}
+        if(submit&&input.domain&&(publicSite(v)||publicSite(input.word))){send({value:publicSite(v)?v:input.word,kind:'agent'});return}
         var empty=message(only?W.noAgent:W.none);
         noMatch(empty);
         if(window.SF_fbNoMatch&&/^[\w.-]+$/.test(v))window.SF_fbNoMatch(v,empty)

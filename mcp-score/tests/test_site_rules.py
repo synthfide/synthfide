@@ -114,7 +114,9 @@ class WorksWithoutJavaScript(unittest.TestCase):
         flow = read(".github", "workflows", "site-cloudflare.yml")
         pages = re.search(r"= pull_request \]; then.*?for f in ([^;]+); do", flow, re.S)
         self.assertLess(pages.end(), flow.index("cp -n 404.html _site/"))
-        self.assertEqual(set(pages[1].split()), {"404.html"} | set(re.findall(r"cp (\w+/index\.html) _site/", flow)))
+        self.assertEqual(set(pages[1].split()), {"404.html"} | set(re.findall(r"cp ([\w-]+/index\.html) _site/", flow)))
+        branch = flow[pages.end():].split("else", 1)[1].split("\n          fi", 1)[0]
+        self.assertIn("cp -n check-first/index.html _site/check-first/", branch)
 
     def test_terms_page_is_built_in_both_languages_and_every_footer_links_it(self):
         import sys

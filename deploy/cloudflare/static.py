@@ -28,7 +28,7 @@ FAMILY = "synthfide-static"
 # a minute in the browser, not ten as for the generated pages, so an edit shows on the next visit (a revisit
 # costs a 304 answer, not the file)
 HEADERS = split.HEADERS.replace("max-age=600", "max-age=60")
-COPIED = ("index.html", "zh/index.html", "records/index.html", "llms.txt", ".well-known/ai-catalog.json")
+COPIED = ("index.html", "zh/index.html", "records/index.html", "check-first/index.html", "llms.txt", ".well-known/ai-catalog.json")
 # folders in the repository and where the site serves them; a page and every picture it shows belong here together
 DIRS = {"assets": "assets", "mcp-score/static/medals": "mcp/medals"}
 

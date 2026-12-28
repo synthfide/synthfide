@@ -92,7 +92,8 @@ def footer(r, tr, home=False, directory_page=False):
 
     groups = [
         (tr("Look up", "查询"), [link("mcp/"), link("mcp/browse/", tr("Tool directory", "工具目录")) if BROWSE or directory_page else "", link("agents/"), link("mcp/report/"), link("mcp/improved/")]),
-        (tr("Help", "使用帮助"), [link("mcp/use/"), link("mcp/use/#install", tr("Install Synthfide", "安装 Synthfide"), "add"),
+        (tr("Help", "使用帮助"), [link(tr("check-first/", "check-first/#zh-CN") if home else "check-first/", tr("Three things to check", "合作前查这三样")),
+                              link("mcp/use/"), link("mcp/use/#install", tr("Install Synthfide", "安装 Synthfide"), "add"),
                               link("mcp/#how", tr("Scoring rules", "评分规则") + " v" + RULES_VERSION, "score"),
                               link("mcp/#tiers", tr("Six tiers", "六个等级"), "tiers"), link("agents/#how", tr("Agent checks", "智能体检查规则"))]),
         (tr("For owners", "项目方"), [link("mcp/early/"), link("mcp/#claim", tr("Claim a tool", "认领工具")),
@@ -110,13 +111,15 @@ def footer(r, tr, home=False, directory_page=False):
 
 
 
-def page(title, desc, body, root, canonical, og_image=None, foot=None, css=(), head=""):
+def page(title, desc, body, root, canonical, og_image=None, foot=None, css=(), head="", *, static=False, notice=None):
     """The site's page frame. foot and css let other sections (synthfide.com/agents) share it."""
     nav = nav_links(root, T)
+    # The static Worker routes exact paths. It fingerprints the icon itself.
+    asset = (lambda path: path) if static else ver
     if foot:
         foot += " · " + T("This score is not a security audit, endorsement or guarantee of reliability.", "本分数不是安全审计、背书或可靠性保证。")
     foot = foot or f'{T("Based on publicly verifiable project information from the official MCP Registry, GitHub, npm, PyPI and GHCR. Servers outside the Registry are discovered via mcp.so, the Docker MCP Registry and awesome-mcp-servers. This score is not a security audit, endorsement or guarantee of reliability.", "依据官方 MCP Registry、GitHub、npm、PyPI、GHCR 上可公开核验的项目信息。官方 Registry 之外的服务器发现自 mcp.so、Docker MCP Registry 和 awesome-mcp-servers。本分数不是安全审计、背书或可靠性保证。")} · <a href="{root}mcp/#how">{T("Rules", "规则")} v{S.RULES_VERSION}</a>'
-    extra = "".join(f'\n<link rel="stylesheet" href="{root}{ver(c)}">' for c in css)
+    extra = "".join(f'\n<link rel="stylesheet" href="{root}{asset(c)}">' for c in css)
     return f'''<!DOCTYPE html>
 <html lang="en" data-lang="en">
 <head>
@@ -125,9 +128,9 @@ def page(title, desc, body, root, canonical, og_image=None, foot=None, css=(), h
 <title>{escape(title)}</title>
 <meta name="description" content="{escape(desc)}">
 <link rel="canonical" href="{escape(canonical)}">
-<link rel="stylesheet" href="{root}{ver("assets/dawn.css")}">
-<link rel="stylesheet" href="{root}{ver("mcp/dawn.css")}">{extra}
-<link rel="icon" sizes="16x16 24x24 32x32 48x48" href="{root}{ver("assets/favicon.ico")}">{head}
+<link rel="stylesheet" href="{root}{asset("assets/dawn.css")}">
+<link rel="stylesheet" href="{root}{asset("mcp/dawn.css")}">{extra}
+<link rel="icon" sizes="16x16 24x24 32x32 48x48" href="{root}{asset("assets/favicon.ico")}">{head}
 <meta name="theme-color" content="#F6F9FF">
 <meta property="og:title" content="{escape(title)}">
 <meta property="og:description" content="{escape(desc)}">
@@ -144,9 +147,9 @@ def page(title, desc, body, root, canonical, og_image=None, foot=None, css=(), h
 <main id="main">
 {body}
 </main>
-<footer class="mfoot">{footer(root, T, directory_page=canonical.startswith(SITE + "/mcp/browse/"))}<p>{foot}</p><small>© 2026 Synthfide</small></footer>
+<footer class="mfoot">{footer(root, T, directory_page=canonical.startswith(SITE + "/mcp/browse/"))}<p>{notice or foot}</p><small>© 2026 Synthfide</small></footer>
 </div>
-<script src="{root}{ver("mcp/dawn.js")}"></script>
+<script src="{root}{asset("mcp/dawn.js")}"></script>
 </body>
 </html>
 '''

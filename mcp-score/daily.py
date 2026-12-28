@@ -30,7 +30,7 @@ STEPS = {
 }
 
 
-def daily_card(T, lang=None):
+def daily_card(T, lang=None, *, message=DAILY):
     languages = (lang,) if lang else tuple(DAILY)
     button = 'data-copy-lang="use-prompt"' if not lang else (
         f'aria-controls="use-prompt-{lang}" data-done="{T("Copied. Paste into your AI chat and send.", "已复制，粘贴到你的 AI 对话框发送即可。")}"')
@@ -38,5 +38,5 @@ def daily_card(T, lang=None):
         return "".join(f'<blockquote id="use-prompt-{k}{suffix}" lang="{k}">{escape(text[k])}</blockquote>' for k in languages)
     return (f'<div class="prompt daily"><div class="bar"><b>{T("Copy includes instructions. Your AI needs internet access.", "复制包含执行说明，AI 需要能上网。")}</b>'
             f'<button class="copy" type="button" {button}>{T("Copy", "复制")}</button></div>'
-            f'{blocks(DAILY)}<details><summary>{T("View execution instructions", "查看执行说明")}</summary>'
+            f'{blocks(message)}<details><summary>{T("View execution instructions", "查看执行说明")}</summary>'
             f'{blocks(STEPS, "-steps")}</details></div>')
