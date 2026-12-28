@@ -212,6 +212,7 @@ jobs:
         if: steps.fresh.outputs.stale != 'true'
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           if [ "$GITHUB_EVENT_NAME" = pull_request ]; then  # these Workers are the live ones: a page goes out when it is merged, not before
             git fetch -q --depth 1 origin "$GITHUB_BASE_REF"

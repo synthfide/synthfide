@@ -3,6 +3,7 @@ import io
 import json
 import os
 import random
+import re
 import shlex
 import subprocess
 import tempfile
@@ -365,6 +366,21 @@ class Static(unittest.TestCase):
         steps = open(os.path.join(os.path.dirname(__file__), "..", "..", ".github", "workflows", "site-static.yml")).read()
         self.assertLess(steps.index("static.py ahead"), steps.index('"$GITHUB_WORKSPACE/deploy/cloudflare/clock/node_modules/.bin/wrangler" deploy'))
         self.assertLess(steps.index('"$GITHUB_WORKSPACE/deploy/cloudflare/clock/node_modules/.bin/wrangler" deploy'), steps.index("static.py routes"))
+
+    def test_every_step_that_reads_the_account_is_given_it(self):
+        folder = os.path.join(os.path.dirname(__file__), "..", "..", ".github", "workflows")
+        checked = 0
+        for name in sorted(os.listdir(folder)):
+            text = open(os.path.join(folder, name)).read()
+            above = text.split("\n    steps:")[0]
+            for step in re.split(r"\n      - ", text)[1:]:
+                for word, needs in (("routes.py live", "ACCOUNT_ID"), ("routes.py apply", "ACCOUNT_ID"), ("routes.py ", "API_TOKEN"),
+                                    ("static.py ahead", "API_TOKEN"), ("static.py routes", "API_TOKEN"), ("d1_schema.py", "API_TOKEN"),
+                                    ("cloudflare/deploy.sh", "ACCOUNT_ID"), ("cloudflare/deploy.sh", "API_TOKEN")):
+                    if word in step.split("run:", 1)[-1] and "run:" in step:
+                        checked += 1
+                        self.assertIn(f"CLOUDFLARE_{needs}: ", step + above, f"{name}: {step.splitlines()[0]}")
+        self.assertGreater(checked, 5)
 
     def test_every_route_is_exact_so_it_wins_over_the_big_workers(self):
         import static
