@@ -77,7 +77,7 @@ h1 em{white-space:nowrap}
 :lang(zh) h2{letter-spacing:-.01em;font-size:clamp(28px,3.4vw,40px)}
 :lang(zh) .sub,:lang(zh) .card p,:lang(zh) .agent .lead{line-height:1.8}
 @media(max-width:860px){.agent{grid-template-columns:1fr;gap:24px}.right{width:100%;justify-content:space-between}.right nav{min-width:0;flex:1}.lang a{padding:8px 10px}}
-.lead2{color:var(--mute);font-size:16px;margin:-28px 0 24px;max-width:70ch}
+.lead2{color:var(--mute);font-size:16px;margin:0 0 24px;max-width:70ch}
 .tbl{background:var(--card);border:1px solid #fff;border-radius:20px;box-shadow:0 1px 2px #0B1A3A0A,0 20px 40px -28px #1E3A8A40;overflow:auto}
 .tbl table{width:100%;border-collapse:collapse;font-size:15px}
 .tbl th{text-align:left;font:500 12.5px 'Geist Mono',monospace;letter-spacing:.06em;text-transform:uppercase;color:var(--b1);padding:16px 22px;border-bottom:1px solid var(--line)}
@@ -784,20 +784,20 @@ footer.homefoot,footer.mfoot{margin-top:32px}
 #getid .portraits button{cursor:pointer;padding:0;height:auto}
 #getid a:focus-visible{outline:3px solid white;outline-offset:4px}
 #getid{--accent:#69ffec;position:relative;isolation:isolate;background:#07152f;color:white;height:clamp(760px,58vw,860px);margin-top:44px;display:flex;align-items:center}
-.id-art,.take,.world,.world:before,.lead div,.lead div:after,.glints,.id-art:after{position:absolute;inset:0}
+.id-art,.take,.world,.world:before,.herofig div,.herofig div:after,.glints,.id-art:after{position:absolute;inset:0}
 .id-art{overflow:hidden;container-type:size;pointer-events:none}
 .world{background:var(--scene) right var(--horizon,38%)/max(73%,63cqh) auto no-repeat;mask-image:linear-gradient(90deg,transparent 27%,black 48%)}
 .world:before{content:"";background:radial-gradient(ellipse 45% 60% at 76% 42%,color-mix(in srgb,var(--accent) 55%,transparent),transparent 78%)}
 .id-art:after{content:"";background:linear-gradient(90deg,#050e25f7,#06132de0 25%,#06132dd9 42%,transparent 65%),linear-gradient(transparent 67%,#040f28ad)}
-.lead{position:absolute;height:125%;aspect-ratio:4/5;top:2%;right:calc(25cqw - 50cqh);filter:drop-shadow(3px -3px 4px color-mix(in srgb,var(--accent) 70%,transparent)) drop-shadow(-18px 26px 29px #03103473)}
-.lead div{background:var(--hero) center/contain no-repeat;filter:saturate(1.22) contrast(1.09)}
-.lead div:after{content:"";mask:var(--hero) center/contain no-repeat;background:linear-gradient(120deg,var(--accent),transparent 38%,transparent 66%,var(--accent));mix-blend-mode:screen;opacity:.56}
-[data-id="3"] .lead{height:136%;top:-7%;right:calc(28cqw - 54cqh);transform:rotate(-6deg)}
-[data-id="6"] .lead,[data-id="7"] .lead{height:136%;top:-8%}
-[data-id="0"] .lead,[data-id="1"] .lead,[data-id="4"] .lead,[data-id="6"] .lead,[data-id="8"] .lead,[data-id="9"] .lead,[data-id="10"] .lead{right:-11cqh}
-[data-id="6"] .lead,[data-id="7"] .lead{right:-12cqh}
-[data-id="0"] .lead div{clip-path:polygon(0 0,100% 0,100% 100%,0 100%,0 66%,9% 63%,14% 57%,8% 54%,16% 51%,0 47%)}
-[data-id="9"] .lead div{clip-path:polygon(0 0,100% 0,100% 100%,0 100%,0 66%,12% 65%,8% 59%,11% 59%,8% 53%,12% 54%,8% 46%,11% 47%,8% 37%,12% 39%,8% 29%,0 25%)}
+.herofig{position:absolute;height:125%;aspect-ratio:4/5;top:2%;right:calc(25cqw - 50cqh);filter:drop-shadow(3px -3px 4px color-mix(in srgb,var(--accent) 70%,transparent)) drop-shadow(-18px 26px 29px #03103473)}
+.herofig div{background:var(--hero) center/contain no-repeat;filter:saturate(1.22) contrast(1.09)}
+.herofig div:after{content:"";mask:var(--hero) center/contain no-repeat;background:linear-gradient(120deg,var(--accent),transparent 38%,transparent 66%,var(--accent));mix-blend-mode:screen;opacity:.56}
+[data-id="3"] .herofig{height:136%;top:-7%;right:calc(28cqw - 54cqh);transform:rotate(-6deg)}
+[data-id="6"] .herofig,[data-id="7"] .herofig{height:136%;top:-8%}
+[data-id="0"] .herofig,[data-id="1"] .herofig,[data-id="4"] .herofig,[data-id="6"] .herofig,[data-id="8"] .herofig,[data-id="9"] .herofig,[data-id="10"] .herofig{right:-11cqh}
+[data-id="6"] .herofig,[data-id="7"] .herofig{right:-12cqh}
+[data-id="0"] .herofig div{clip-path:polygon(0 0,100% 0,100% 100%,0 100%,0 66%,9% 63%,14% 57%,8% 54%,16% 51%,0 47%)}
+[data-id="9"] .herofig div{clip-path:polygon(0 0,100% 0,100% 100%,0 100%,0 66%,12% 65%,8% 59%,11% 59%,8% 53%,12% 54%,8% 46%,11% 47%,8% 37%,12% 39%,8% 29%,0 25%)}
 .glints{background:radial-gradient(ellipse 6px 6px at 55% 31%,white,transparent),radial-gradient(ellipse 4px 4px at 86% 13%,white,transparent),radial-gradient(ellipse 9px 9px at 95% 64%,var(--accent),transparent),radial-gradient(ellipse 7px 7px at 49% 72%,var(--accent),transparent);filter:drop-shadow(0 0 7px var(--accent))}
 .id-copy,.id-dock{position:relative;margin-left:max(6vw,(100vw - 1240px)/2)}
 .id-copy{width:min(41%,580px);margin-bottom:104px}
@@ -818,7 +818,7 @@ footer.homefoot,footer.mfoot{margin-top:32px}
 .portraits button:is(:hover,:focus-visible){outline:3px solid white;outline-offset:2px}
 @media(prefers-reduced-motion:no-preference){
  .incoming{animation:reveal-id .5s both}
- .incoming .lead{animation:enter-id .54s cubic-bezier(.16,.8,.22,1) both}
+ .incoming .herofig{animation:enter-id .54s cubic-bezier(.16,.8,.22,1) both}
  .incoming:after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 39%,#fff8,transparent 58%);animation:shine-id .54s both}
 }
 @keyframes reveal-id{from{opacity:0}}
@@ -833,8 +833,8 @@ footer.homefoot,footer.mfoot{margin-top:32px}
  #getid{display:block;height:auto;text-align:center;margin-top:24px}
  .id-art{position:relative;height:clamp(450px,56svh,128vw)}
  .id-art:after{display:none}
- .take .lead{right:calc(50cqw - 52cqh)}
- .take[data-id="3"] .lead{right:calc(50cqw - 56cqh)}
+ .take .herofig{right:calc(50cqw - 52cqh)}
+ .take[data-id="3"] .herofig{right:calc(50cqw - 56cqh)}
  .id-copy,.id-dock{margin:0;width:100%;padding:0 16px}
  .id-copy{padding-top:28px}
  #getid h2,#getid h2:lang(en){letter-spacing:-.035em;font-weight:800;font-size:min(9.3vw,48px)}
@@ -852,18 +852,18 @@ footer.homefoot,footer.mfoot{margin-top:32px}
  .id-copy{margin-bottom:150px}
 }
 @media(max-width:700px){
- .take:is([data-id="0"],[data-id="1"],[data-id="4"],[data-id="6"],[data-id="8"],[data-id="9"],[data-id="10"]) .lead{right:min(-11cqh,50cqw - 51cqh)}
- .take:is([data-id="6"],[data-id="7"]) .lead{right:min(-12cqh,50cqw - 55cqh)}
+ .take:is([data-id="0"],[data-id="1"],[data-id="4"],[data-id="6"],[data-id="8"],[data-id="9"],[data-id="10"]) .herofig{right:min(-11cqh,50cqw - 51cqh)}
+ .take:is([data-id="6"],[data-id="7"]) .herofig{right:min(-12cqh,50cqw - 55cqh)}
 }
 /* The source ends mid-wing. Continue its contour with the opposite tip. */
-[data-id="3"] .lead div:before{content:"";position:absolute;inset:0;background:var(--hero) center/contain no-repeat;transform:translateX(3.5%) scaleX(-1);clip-path:inset(71% 82% 12% 0);mask-image:linear-gradient(to right,black 14%,transparent 18%)}
+[data-id="3"] .herofig div:before{content:"";position:absolute;inset:0;background:var(--hero) center/contain no-repeat;transform:translateX(3.5%) scaleX(-1);clip-path:inset(71% 82% 12% 0);mask-image:linear-gradient(to right,black 14%,transparent 18%)}
 .theatre .world:after{content:"";position:absolute;width:80%;height:56%;right:-12%;top:14%;border-radius:50%;border:1px solid #fff6;transform:rotate(-22deg);box-shadow:0 -1px 7px #fff3}
 @media (min-width:701px) and (max-width:950px){
  #getid .id-art{bottom:135px}
  .id-dock{bottom:12px}
  .id-copy{width:37%}
- .theatre .take[data-id="3"] .lead{right:calc(30cqw - 54cqh)}
- .theatre .take:is([data-id="2"],[data-id="5"],[data-id="11"]) .lead{right:calc(32cqw - 50cqh)}
+ .theatre .take[data-id="3"] .herofig{right:calc(30cqw - 54cqh)}
+ .theatre .take:is([data-id="2"],[data-id="5"],[data-id="11"]) .herofig{right:calc(32cqw - 50cqh)}
  #getid h2{font-size:6.55vw}
 }
 @media(max-width:700px){
@@ -871,9 +871,9 @@ footer.homefoot,footer.mfoot{margin-top:32px}
 }
 
 @media(min-width:951px) and (max-width:1160px){
- .take:is([data-id="5"],[data-id="11"]) .lead{right:calc(30cqw - 50cqh)}
+ .take:is([data-id="5"],[data-id="11"]) .herofig{right:calc(30cqw - 50cqh)}
 }
 @media(max-width:700px){
- .take:is([data-id="5"],[data-id="11"]) .lead{right:calc(50cqw - 49cqh)}
- .take[data-id="7"] .lead{height:131%;right:calc(50cqw - 52cqh)}
+ .take:is([data-id="5"],[data-id="11"]) .herofig{right:calc(50cqw - 49cqh)}
+ .take[data-id="7"] .herofig{height:131%;right:calc(50cqw - 52cqh)}
 }

@@ -858,3 +858,11 @@ class OneTopBar(unittest.TestCase):
             foot = html.split("<footer")[1].split("</footer>")[0]
             for dest in ("mcp/report/", "mcp/early/"):
                 self.assertIn(dest, foot)
+
+class StageNames(unittest.TestCase):
+    def test_the_picture_on_the_stage_never_moves_a_paragraph_on_another_page(self):  # both were once named "lead", and an opening paragraph left its place
+        css = re.sub(r"/\*.*?\*/", "", read("assets", "dawn.css"), flags=re.S)
+        self.assertIn('class="herofig"', read("index.html"))
+        for rule, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+            if re.search(r"\.lead\b", rule):
+                self.assertNotIn("position:absolute", body.replace(" ", ""), rule)
