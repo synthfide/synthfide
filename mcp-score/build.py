@@ -11,6 +11,7 @@ import json, os, re, sys, shutil
 from urllib.parse import quote
 from html import escape
 from datetime import date, datetime, timedelta, timezone
+import check_sample
 import score as S
 import card as CARD
 import history as H
@@ -342,10 +343,83 @@ def related_tools(items, root):
             f'{browse_link(root, T)}</div><div class="related">{tiles}</div>')
 
 
+# Trusted bilingual fragments used by both renderers. Evidence is escaped separately.
+CHECK_UI = {
+    "heading": T(f"{len(S.CHECKS)} public checks", f"{len(S.CHECKS)} 项公开检查"),
+    "intro": T("Each check shows the evidence it was based on.", "每项检查都附上依据的证据。"),
+    "complete": T("Every applicable check is passed. Each one lists its evidence below.",
+                  "全部适用检查均已通过，每一项的证据都列在下面，可以逐条核对。"),
+    "tip": T("Not met yet · see Raise the score", "尚未满足 · 补上方法见「提高分数」"),
+    # Reserve the button's space on touch screens until the handler is attached.
+    "report": '<button type="button" class="fbx" style="visibility:hidden">'
+              + T("Report a mistake", "报告错误") + "</button>",
+    "states": {
+        "pass": ("ok", "✓", ""),
+        "partial": ("part", "◐", T("Partly met", "部分满足")),
+        "miss": ("miss", "○", T("Not met yet", "尚未满足")),
+        "na": ("na", "–", T("Not applicable", "不适用")),
+        "unknown": ("unk", "…", T("Not checked yet", "尚未完成检查")),
+    },
+}
+
+
+def evidence_html(value):
+    if not value:
+        return ""
+    if isinstance(value, dict):
+        return T(*(escape(str(value.get(lang) or "")) for lang in ("en", "zh")))
+    value = str(value)
+    # Like JS slice, count UTF-16 units, dropping an incomplete surrogate pair.
+    def short(text, limit):
+        return escape(text[:limit].encode("utf-16-le")[:limit * 2].decode("utf-16-le", "ignore"))
+
+    if value.startswith(("http://", "https://")):
+        label = short(value.split("://", 1)[1].removesuffix("/"), 60)
+        return f'<a href="{escape(value)}" rel="nofollow noopener">{label}</a>'
+    return short(value, 90)
+
+
+def checks_html(r):
+    status, evidence = r.get("status") or {}, r.get("evidence") or {}
+    scored = r.get("score") is not None
+    tips = {t["id"] for t in (r.get("tips") or [])[:5]} if scored else set()
+    ui = CHECK_UI
+    out = []
+    if scored and not r.get("pending") and all(status.get(c[0]) in ("pass", "na") for c in S.CHECKS):
+        out.append(f'<div class="celebrate">✓ {ui["complete"]}</div>')
+    out.append(f'<h2 class="h2">{ui["heading"]}</h2><p class="h2sub">{ui["intro"]}</p><div class="tbl">')
+    for group, en, zh in S.GROUPS:
+        rows = []
+        got = maximum = 0
+        for key, g, points, title, cn, *_ in S.CHECKS:
+            if group != g:
+                continue
+            state = status.get(key) or "unknown"
+            kind = "partial" if state.startswith("partial:") else state
+            cls, icon, note = ui["states"].get(kind, ui["states"]["unknown"])
+            pt = "—"
+            if kind in ("pass", "miss", "partial"):
+                earned = int(state.split(":")[1]) if kind == "partial" else points if kind == "pass" else 0
+                got += earned
+                maximum += points
+                pt = f"{earned}/{points}"
+            if kind == "miss" and key in tips:
+                note = ui["tip"]
+            label = T(*(missing_label(key, state) or (title, cn)))
+            small = f"<small>{note}</small>" if note else ""
+            rows.append(f'<li class="{cls}" data-check="{key}" data-status="{escape(state)}">'
+                        f'<i aria-hidden="true">{icon}</i><div><b>{label}</b>{small}{ui["report"]}</div>'
+                        f'<span class="evd">{evidence_html(evidence.get(key))}</span><em>{pt}</em></li>')
+        out.append(f'<div class="gh" id="g-{group}">{T(en, zh)}<em>{got}/{maximum}</em></div>'
+                   f'<ul class="checks">{"".join(rows)}</ul>')
+    return "".join(out) + "</div>"
+
+
 def server_page(r, root, related=()):
-    """Static shell: identity, Early Claim, medal and score are in the HTML; the checks table and the side panels
-    render from the embedded JSON (mcp.js)."""
+    """Use the same snapshot as the API for pages with inline checks."""
     name = r["name"]
+    checks = (checks_html(r) if check_sample.shard(name) == check_sample.INLINE else
+              f'<noscript><a href="{root}mcp/api/{escape(name)}.json">{T("Check data","检查数据")} ↗</a></noscript>')
     url = f"{SITE}/mcp/s/{name}/"
     title = short_title(r)  # "com.stripe/mcp" reads as "Stripe"; the full name stays on the line below
     links = []
@@ -394,7 +468,7 @@ def server_page(r, root, related=()):
   {changes_html(r.get("changes"))}
   <div class="srvgrid">
   <div class="srvl">
-    <div class="checkcol" id="checks"><noscript><a href="{root}mcp/api/{escape(name)}.json">{T("Check data","检查数据")} ↗</a></noscript></div>
+    <div class="checkcol" id="checks">{checks}</div>
     <details><summary>{T("How tiers work: score plus days held at 100", "等级怎么定：看分数和连续满分天数")}</summary>
       {tier_ladder(r.get("tier"), root)}
       <p class="what">{T("Measures how complete the publicly verifiable project information is. It does not audit code, install packages or call any of the server's tools.", "衡量可公开核实的项目信息是否完整，不审计代码、不安装软件包、不调用服务器的任何工具。")}
@@ -539,15 +613,15 @@ def mcp_js():
     """Both publishers serve the same script on the existing /mcp/mcp.js route."""
     directory = Path(HERE, "static/mcp.js").read_text(encoding="utf-8")
     # Only cached homes and older directory forms need the external copy.
-    return (js_labels() + 'if (!document.currentScript?.hasAttribute("data-search-only")) {\n'
+    return (js_labels(dawn=False) + 'if (!document.currentScript?.hasAttribute("data-search-only")) {\n'
             + directory + '\n}\nif (document.getElementById("q") || document.currentScript?.hasAttribute("data-search-only")) {\n'
             + SEARCH_JS + "\n}\n")
 
 
-def js_labels():
+def js_labels(dawn=True):
     return "window.SF_RULES=" + json.dumps({"checks": [[*c[:5], *MISSING[c[0]]] for c in S.CHECKS],
                                              "groups": [list(g) for g in S.GROUPS], "site": SITE,
-                                             "issues": REPO_ISSUES}, ensure_ascii=False) + ";\n"
+                                             "issues": REPO_ISSUES, **({"checkUI": CHECK_UI} if dawn else {})}, ensure_ascii=False) + ";\n"
 
 
 AGENT_PROMPT_EN = """Check how transparent an MCP server is before I install it.

@@ -6,6 +6,7 @@ writes SITE/sitemap.xml (a sitemap index) and SITE/sitemap-N.xml (at the site ro
 50,000). A page is listed at its own path;
 pages marked noindex (the 404 page) are left out, and so is any page whose canonical address is another page, on this site or another.
 """
+import check_sample
 import html
 import os
 import re
@@ -62,14 +63,25 @@ def pages(site):
 
 def write(site, urls, today=None):
     """The sitemap files; returns how many were written (index excluded)."""
-    parts = [urls[i:i + PER_FILE] for i in range(0, len(urls), PER_FILE)] or [[]]
-    for i, part in enumerate(parts, 1):
+    prefix = SITE + "/mcp/s/"
+    regular, samples = [], {}
+    for url in urls:
+        key = check_sample.shard(url[len(prefix):-1]) if url.startswith(prefix) and url.endswith("/") else None
+        (regular if key is None else samples.setdefault(key, [])).append(url)
+    parts = {i // PER_FILE + 1: regular[i:i + PER_FILE] for i in range(0, len(regular), PER_FILE)}
+    if not parts and not samples:
+        parts[1] = []
+    for key, sample in sorted(samples.items()):
+        if key in parts or len(sample) > PER_FILE:
+            raise ValueError("sitemap shard capacity exceeded")
+        parts[key] = sample
+    for i, part in parts.items():
         body = "".join(f"<url><loc>{escape(loc(u))}</loc></url>\n" for u in part)
         with open(os.path.join(site, f"sitemap-{i}.xml"), "w", encoding="utf-8") as f:
             f.write('<?xml version="1.0" encoding="UTF-8"?>\n'
                     f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{body}</urlset>\n')
     lm = f"<lastmod>{today}</lastmod>" if today else ""
-    idx = "".join(f"<sitemap><loc>{SITE}/sitemap-{i}.xml</loc>{lm}</sitemap>\n" for i in range(1, len(parts) + 1))
+    idx = "".join(f"<sitemap><loc>{SITE}/sitemap-{i}.xml</loc>{lm}</sitemap>\n" for i in parts)
     with open(os.path.join(site, "sitemap.xml"), "w", encoding="utf-8") as f:
         f.write('<?xml version="1.0" encoding="UTF-8"?>\n'
                 f'<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{idx}</sitemapindex>\n')
