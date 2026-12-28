@@ -77,7 +77,8 @@ class Directory(unittest.TestCase):
                      ("index.html","zh/index.html","404.html","records/index.html","mcp-score/archive.html","terms/index.html","privacy/index.html","explorers/index.html"))):
             self.assertNotRegex(html,r'(?:src|href)="[^"]*/(?:site\.css|agents\.css|mcp\.css|mcp\.js|search\.js)')
             self.assertIn("assets/dawn.css",html)
-            self.assertIn("mcp/browse/",html)
+            self.assertEqual("mcp/browse/" in html,b.BROWSE)
+            self.assertIn('mcp/"',html)
         self.assertIn(sha256(b.dawn_js().encode()).hexdigest()[:10],b.ver("mcp/dawn.js"))
 
     def test_translations(self):
@@ -113,3 +114,37 @@ class Directory(unittest.TestCase):
                 alternate = dict(row,score=value,tier="gold" if value else None)
                 page = home.page(lang,("agent.test","Example"),alternate)
                 self.assertIn(f'class="total"><b>{value or "—"}</b>',page)
+
+    def test_switch(self):
+        from unittest.mock import patch
+        spec = importlib.util.spec_from_file_location("home", ROOT/"site/build.py")
+        home = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(home)
+        import sitemap
+        for state in (False, True):
+            with self.subTest(state=state), patch.object(b, "BROWSE", state):
+                with tempfile.TemporaryDirectory() as out:
+                    registry = Path(out, "registry.json")
+                    registry.write_text(json.dumps([{"server":{"name":"io.github.demo/tool","version":"1.0.0"}}]))
+                    b.main(str(registry), str(Path(out,"missing.json")), out, False)
+                    detail = Path(out,"mcp/s/io.github.demo/tool/index.html").read_text(encoding="utf8")
+                    self.assertEqual("mcp/browse/" in detail.split('class="crumbs">')[1].split("</div>")[0],state)
+                    self.assertIn(b.SITE+"/mcp/browse/", sitemap.pages(out))
+                    self.assertIn("mcp/browse/",Path(out,"mcp/browse/t/index.html").read_text(encoding="utf8"))
+                for html in [home.page(lang, ("agent.test","Example"), home.notion(ROOT,home.SNAPSHOT))
+                             for lang in ("en","zh")] + [detail, b.index_page([], "../", 0), b.related_tools([tool(1,"Tree")],"../"), b.footer("/",b.T)]:
+                    self.assertEqual("mcp/browse/" in html,state)
+                    if not state:
+                        self.assertNotRegex(html, "工具目录|Tool directory|Browse all tools|浏览所有工具")
+                        self.assertIn('mcp/"', html)
+
+    def test_exact_and_description(self):
+        rows = [tool(i,t) for i,t in enumerate([" 茶 ","茶","🎲","🎲","MCP","mcp","MCP Server","mcp server","server","Server"])]
+        rows += [tool(10,"Lotus","silviculture"),tool(11,"Lotus agent"),tool(12,"Oak","silviculture")]
+        result = d.neighbours(rows,b.short_title)
+        for i in range(4):
+            self.assertEqual(result.get(rows[i]["name"]),[rows[i^1]])
+        for i in range(4,10):
+            self.assertNotIn(rows[i]["name"],result)
+        self.assertEqual(result[rows[10]["name"]],rows[11:])
+        self.assertEqual(result,d.neighbours(rows[::-1],b.short_title))

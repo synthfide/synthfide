@@ -60,6 +60,10 @@ aside .copy{padding:7px 12px;font-size:12.5px}
 .checks li:hover .fbx,.checks li:focus-within .fbx{opacity:1}
 @media (hover:none){.fbx{opacity:1}}
 .fbline{display:inline-flex;gap:6px;align-items:center;margin-left:6px;flex-wrap:wrap}
+.mfoot .fbwrap{flex-basis:100%;min-width:0}
+.mfoot .fbline{display:flex;flex-wrap:nowrap}
+.mfoot .fbline input{min-width:0}
+.mfoot .fbline button{flex:none}
 .fbline input{font:inherit;font-size:13px;padding:5px 9px;border:1px solid var(--line);border-radius:8px;width:min(270px,100vw - 170px);text-overflow:ellipsis;background:#fff;color:var(--ink)}
 .fbline button{font:inherit;font-size:13px;padding:5px 10px;border:0;border-radius:8px;background:var(--b1);color:#fff;cursor:pointer}
 .fbline .fbno{background:none;color:var(--mute);padding:5px 4px}.fbline .fbno:hover{background:#2563EB14}

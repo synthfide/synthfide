@@ -20,18 +20,33 @@ def neighbours(rows, title):
     buckets = defaultdict(list)
     names = defaultdict(list)
     keys = []
+    rare = {}
+
     @lru_cache(maxsize=2048)
     def description(i):
         return words((ordered[i].get("description") or "")[:480])
 
     for i, r in enumerate(ordered):
-        key = title(r).casefold()
+        key = title(r).strip().casefold()
         keys.append(key)
         tokens = words(key)
-        if tokens:
+        parts = re.findall(r"[^\W_]+", key)
+        if key and (not parts or any(part not in STOP for part in parts)):
             names[key].append(i)
         for token in tokens:
             buckets[token].append(i)
+        # Store singletons as integers. Discard the list once a term is common.
+        for token in description(i):
+            hit = rare.get(token)
+            if hit is None:
+                rare[token] = i
+            elif isinstance(hit, int):
+                if hit >= 0:
+                    rare[token] = [hit, i]
+            elif len(hit) < 32:
+                hit.append(i)
+            else:
+                rare[token] = -1
 
     result = {}
     for i, r in enumerate(ordered):
@@ -44,9 +59,20 @@ def neighbours(rows, title):
                     for j in ids:
                         candidates[j] = candidates.get(j, 0) + 1000 // len(ids)
         candidates.pop(i, None)
+        if len(candidates) < 4:
+            extra = {}
+            for token in description(i):
+                ids = rare[token]
+                if isinstance(ids, list):
+                    for j in ids:
+                        if j != i and j not in candidates:
+                            extra[j] = extra.get(j, 0) + 1000 // len(ids)
+            for j in sorted(extra, key=lambda j: (-extra[j], j))[:4-len(candidates)]:
+                candidates[j] = 0
         if candidates:
+            same_set = set(same[:64])
             def rank(j):
-                return -candidates[j], -len(description(i) & description(j)), j
+                return j not in same_set, -candidates[j], -len(description(i) & description(j)), j
             result[r["name"]] = [ordered[j] for j in sorted(candidates, key=rank)[:4]]
     description.cache_clear()
     return result

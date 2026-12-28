@@ -188,6 +188,8 @@ def evidence_text(v, check=None):
         return ""  # protocol names say nothing to a reader; the status says whether each address declares one
     if isinstance(v, str) and R.HIDDEN_RE.match(v):
         return T("address not shown (it may hold private information)", "地址不显示（可能带有私密信息）")
+    if check == "provider" and isinstance(v, str):
+        return escape(v)
     if check == "signature" and isinstance(v, str) and v in WORD:  # only the signature check carries a status word
         return W(v)
     if check == "signature" and isinstance(v, str):
@@ -384,8 +386,6 @@ def write_lists(out, profiles, n_hosts):
     for n in range(1, max(1,(len(profiles)+99)//100)+1):
         path = list_path(n)
         html = index_page(profiles, "../"*path.count("/"), n_hosts, n)
-        if len(html.encode()) >= 300000:
-            raise ValueError(f"Directory page too large: {path}")
         write(os.path.join(out,path,"index.html"), html)
 
 
@@ -393,10 +393,16 @@ def index_page(profiles, root, n_hosts, n=1):
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     # highest scores first: the list is sorted before this page is built; a short name keeps the examples on one line
     tries = [(p["id"], p["name"]) for p in profiles if p["name"] and len(p["name"]) <= 24][:3]
+    # Public IDs are ASCII from card URLs of at most 512 bytes (longer
+    # paths get short IDs). Only the href needs the full ID. Each displayed
+    # field adds at most 80 * 6 bytes even with HTML entities.
+    def display(value):
+        return escape(value[:80] + ("…" if len(value) > 80 else ""))
+
     pages = (len(profiles)+99)//100
     pagination = MB.directory.pager(n, pages, lambda i: root+list_path(i)+"#alist", T)
     rows = "".join(
-        f'<tr data-q="{escape((p["id"] + " " + (p.get("url") or "") + " " + (p["name"] or "") + " " + (p["provider"] or "")).lower())}" data-url="{escape(p.get("url") or "")}"><td><a href="{root}agents/a/{escape(p["id"])}/">{escape(p["name"] or p["id"])}</a><br><code>{escape(p["id"])}</code></td>'
+        f'<tr><td><a href="{root}agents/a/{escape(p["id"])}/">{display(p["name"] or p["id"])}</a><br><code>{display(p["id"])}</code></td>'
         f'<td>{p["transparency"]["score"] if p["transparency"]["score"] is not None else T("pending", "待定")}</td><td>{W(p["identity"]["domain_claim"])}</td><td>{W(p["identity"]["card_signature"])}</td><td>{escape(p["continuity"]["first_seen"]) if p["continuity"]["first_seen"] else T("not yet", "暂无")}</td></tr>'
         for p in profiles[(n-1)*100:n*100])
     body = f'''
@@ -421,28 +427,28 @@ def index_page(profiles, root, n_hosts, n=1):
 <li>{T("Where we look: hosts of the official MCP Registry entries and agents/seeds.txt (add yours by pull request). We read public metadata only: no A2A calls and no tasks.", "收录范围：官方 MCP Registry 条目涉及的站点，以及 agents/seeds.txt（可提 PR 加入）。只读取公开元数据，不调用 A2A 接口、不下任务。")}</li>
 <li>{T("Linking a card to its domain is one of the checks (8 points) and is free. Paying for any Synthfide service never adds points or changes the order.", "卡片与域名关联是检查项之一（8 分），免费完成。购买任何 Synthfide 服务都不会加分或改变排序。")}</li>
 </ul></section>
-<script>(function(){{var q=document.getElementById("agent-filter"),rows=[].slice.call(document.querySelectorAll("#alist tbody tr")),pg=document.getElementById("apager"),N=100,page=0,hits=rows;
-var original=rows,links=pg.innerHTML,loading=false,remote={json.dumps(pages>1)},all=null;
+<script>(function(){{var q=document.getElementById("agent-filter"),original=Array.from(document.querySelectorAll("#alist tbody tr")),pg=document.getElementById("apager"),N=100,page=0,hits=[];
+var links=pg.innerHTML,loading=false,all=null;
 var table=document.getElementById("alist"),tbody=table.querySelector("tbody");
 function displayRows(part){{
   var words={json.dumps(WORD,ensure_ascii=False)};
   function safe(s){{var el=document.createElement("span");el.textContent=s;return el.innerHTML}}
+  function display(s){{var chars=Array.from(s);return safe(chars.slice(0,80).join("")+(chars.length>80?"…":""))}}
   function word(k){{return words[k]?T(...words[k]):safe(k)}}
   var labels=table.querySelectorAll("thead th");
   tbody.replaceChildren();
   part.forEach(function(r){{
     var a=r.data,tr=document.createElement("tr");
-    var fields=['<a href="{root}agents/a/'+a[0].split("/").map(encodeURIComponent).join("/")+'/">'+safe(a[1]||a[0])+'</a><br><code>'+safe(a[0])+'</code>',
+    var fields=['<a href="{root}agents/a/'+a[0].split("/").map(encodeURIComponent).join("/")+'/">'+display(a[1]||a[0])+'</a><br><code>'+display(a[0])+'</code>',
       a[4]==null?T("pending","待定"):safe(a[4]),word(a[5]),word(a[6]),a[7]?safe(a[7]):T("not yet","暂无")];
     fields.forEach(function(value,i){{var td=document.createElement("td");td.innerHTML='<span class="tl" aria-hidden="true">'+labels[i].innerHTML+'</span>'+value;tr.append(td)}});
     tbody.append(tr)
   }})
 }}
 function T(en,zh){{return '<span lang="en">'+en+'</span><span lang="zh-CN">'+zh+'</span>'}}
-function show(){{var pages=Math.max(1,Math.ceil(hits.length/N));page=Math.min(page,pages-1);if(remote){{
+function show(){{var pages=Math.max(1,Math.ceil(hits.length/N));page=Math.min(page,pages-1);
     if(!q.value.trim()){{tbody.replaceChildren(...original);pg.innerHTML=links;return}}
     displayRows(hits.slice(page*N,page*N+N))
-  }}else{{rows.forEach(function(r){{r.hidden=true}});hits.slice(page*N,page*N+N).forEach(function(r){{r.hidden=false}});if(!q.value.trim()){{pg.innerHTML=links;return}}}}
   var n=hits.length.toLocaleString("en-US"),from=hits.length?page*N+1:0,to=Math.min(hits.length,page*N+N);
   pg.innerHTML='<span>'+T(from+"–"+to+" of "+n,"第 "+from+"–"+to+" 个，共 "+n+" 个")+'</span><span class="pbtn"><button type="button" data-p="-1"'+(page?'':' disabled')+'>'+T("Previous","上一页")+'</button><button type="button" data-p="1"'+(page<pages-1?'':' disabled')+'>'+T("Next","下一页")+'</button></span>'}}
 pg.addEventListener("click",function(e){{var b=e.target.closest("[data-p]");if(!b||b.disabled)return;var d=b.getAttribute("data-p");page+=+d;show();document.getElementById("alist").scrollIntoView({{block:"start"}});var nb=pg.querySelector('[data-p="'+d+'"]');if(nb&&nb.disabled)nb=pg.querySelector("[data-p]:not([disabled])");if(nb)nb.focus({{preventScroll:true}})}});
@@ -455,19 +461,19 @@ new MutationObserver(ph).observe(document.documentElement,{{attributes:true,attr
 // a whole card address finds that card only (host in any case, path exact); names and websites match loosely
 function nu(u){{var m=/^https?:\\/\\/([^\\/?#]+)([^?#]*)/i.exec(u||"");return m?"https://"+m[1].toLowerCase().replace(/:443$/,"")+(m[2]||"/"):""}}
 q.addEventListener("input",function filter(){{
-  if(remote && q.value.trim() && !all){{
+  if(q.value.trim() && !all){{
     if(loading)return;
     loading=true;pg.innerHTML=T("Searching all agents…","正在查询全部智能体…");
-    fetch("{root}agents/api/filter.json").then(function(r){{if(!r.ok)throw Error();return r.json()}}).then(function(records){{
+    return fetch("{root}agents/api/filter.json").then(function(r){{if(!r.ok)throw Error();return r.json()}}).then(function(records){{
       all=records.map(function(a){{
         var text=a.slice(0,4).join(" ").toLowerCase();
-        return {{data:a,getAttribute:function(k){{return k==="data-url"?a[3]:text}}}}
+        return {{data:a,url:a[3],text:text}}
       }});
-      rows=all;filter()
+      filter()
     }}).catch(function(){{loading=false;pg.innerHTML=(q.value.trim()?T("Couldn’t load all agents. Try typing again.","名单加载失败，请重新输入。"):"")+links}});
-    return
   }}
-  var raw=q.value.trim(),rest=(/^(?:[a-z][a-z0-9+.-]*:)?\\/\\/[^\\/?#]*([\\s\\S]*)$/i.exec(raw)||[])[1],card=(rest!==undefined&&rest!==""&&rest!=="/")||/\\.well-known|\\.json(?:$|[?#])/i.test(raw)?(/^https:\\/\\/[^\\/?#@]+\\/[^?#]*$/i.test(raw)?nu(raw):"-"):"";var v=q.value.trim().toLowerCase().replace(/^https?:\\/\\//,"").replace(/^www\\./,"").replace(/:443(?=\\/|$)/,"").replace(/\\/\\.well-known\\/agent(-card)?\\.json$/,"").replace(/\\.json$/,"").replace(/\\/+$/,"");hits=card?rows.filter(function(r){{return nu(r.getAttribute("data-url"))===card}}):v?rows.filter(function(r){{return r.getAttribute("data-q").indexOf(v)>=0}}):rows;page=0;show();
+  if(!q.value.trim()){{page=0;show();return}}
+  var raw=q.value.trim(),rest=(/^(?:[a-z][a-z0-9+.-]*:)?\\/\\/[^\\/?#]*([\\s\\S]*)$/i.exec(raw)||[])[1],card=(rest!==undefined&&rest!==""&&rest!=="/")||/\\.well-known|\\.json(?:$|[?#])/i.test(raw)?(/^https:\\/\\/[^\\/?#@]+\\/[^?#]*$/i.test(raw)?nu(raw):"-"):"";var v=q.value.trim().toLowerCase().replace(/^https?:\\/\\//,"").replace(/^www\\./,"").replace(/:443(?=\\/|$)/,"").replace(/\\/\\.well-known\\/agent(-card)?\\.json$/,"").replace(/\\.json$/,"").replace(/\\/+$/,"");hits=card?all.filter(function(r){{return nu(r.url)===card}}):v?all.filter(function(r){{return r.text.indexOf(v)>=0}}):all;page=0;show();
 }});
 show();
 var w=document.getElementById("who");

@@ -877,3 +877,7 @@ footer.homefoot,footer.mfoot{margin-top:32px}
  .take:is([data-id="5"],[data-id="11"]) .herofig{right:calc(50cqw - 49cqh)}
  .take[data-id="7"] .herofig{height:131%;right:calc(50cqw - 52cqh)}
 }
+
+footer.homefoot .fbline{flex-basis:100%;display:grid;grid-template-columns:minmax(0,270px) auto auto;justify-content:start;align-items:center;row-gap:6px}
+footer.homefoot .fbline .fblead{grid-column:1/-1;margin:0}
+footer.homefoot .fbline input{width:100%;margin:0;min-width:0}

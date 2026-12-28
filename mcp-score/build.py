@@ -69,7 +69,19 @@ def ver(served):
         return served
 
 
-def footer(r, tr, home=False):
+BROWSE = json.loads(Path(_REPO, "site/browse.json").read_text(encoding="utf-8"))["open"] is True
+
+
+def browse_link(root, tr, *, crumb=False, pill=False):
+    path = "mcp/browse/" if BROWSE else "mcp/"
+    label = tr("MCP scores", "MCP透明分")
+    if BROWSE:
+        label = tr("Tool directory", "工具目录") if crumb else tr("Browse all tools", "浏览所有工具")
+    attr = ' class="pill"' if pill else ''
+    return f'<a{attr} href="{root}{path}">{label}{"" if crumb else " →"}</a>'
+
+
+def footer(r, tr, home=False, directory_page=False):
     from score import RULES_VERSION
     links = {path: tr(en, zh) for path, en, zh in TOOLS}
 
@@ -79,7 +91,7 @@ def footer(r, tr, home=False):
         return f'<a href="{href}"{attr}>{label or links[path]}</a>'
 
     groups = [
-        (tr("Look up", "查询"), [link("mcp/"), link("mcp/browse/", tr("Tool directory", "工具目录")), link("agents/"), link("mcp/report/"), link("mcp/improved/")]),
+        (tr("Look up", "查询"), [link("mcp/"), link("mcp/browse/", tr("Tool directory", "工具目录")) if BROWSE or directory_page else "", link("agents/"), link("mcp/report/"), link("mcp/improved/")]),
         (tr("Help", "使用帮助"), [link("mcp/use/"), link("mcp/use/#install", tr("Install Synthfide", "安装 Synthfide"), "add"),
                               link("mcp/#how", tr("Scoring rules", "评分规则") + " v" + RULES_VERSION, "score"),
                               link("mcp/#tiers", tr("Six tiers", "六个等级"), "tiers"), link("agents/#how", tr("Agent checks", "智能体检查规则"))]),
@@ -132,7 +144,7 @@ def page(title, desc, body, root, canonical, og_image=None, foot=None, css=(), h
 <main id="main">
 {body}
 </main>
-<footer class="mfoot">{footer(root,T)}<p>{foot}</p><small>© 2026 Synthfide</small></footer>
+<footer class="mfoot">{footer(root, T, directory_page=canonical.startswith(SITE + "/mcp/browse/"))}<p>{foot}</p><small>© 2026 Synthfide</small></footer>
 </div>
 <script src="{root}{ver("mcp/dawn.js")}"></script>
 </body>
@@ -324,7 +336,7 @@ def related_tools(items, root):
                     f'<strong>{item["score"] if item["score"] is not None else "—"}</strong>'
                     f'<b>{escape(short_title(item))}</b><code>{escape(item["name"])}</code></a>' for item in items)
     return (f'<div class="line"><h2>{T("Related tools", "相关工具")}</h2>'
-            f'<a href="{root}mcp/browse/">{T("Browse all tools","浏览所有工具")} →</a></div><div class="related">{tiles}</div>')
+            f'{browse_link(root, T)}</div><div class="related">{tiles}</div>')
 
 
 def server_page(r, root, related=()):
@@ -364,7 +376,7 @@ def server_page(r, root, related=()):
                                unconfirmed=trial_unconfirmed(r)) if name in trials.ALLOWED else ""
     body = f'''
 <section class="srv" data-root="{root}" data-name="{escape(name)}" data-api="{root}mcp/api/{escape(name)}.json">
-  <div class="crumbs"><a href="{root}mcp/browse/">{T("Tool directory","工具目录")}</a><span>/</span><code>{escape(name)}</code></div>
+  <div class="crumbs">{browse_link(root, T, crumb=True)}<span>/</span><code>{escape(name)}</code></div>
   <div class="summary"><div>
     <div class="hid"><h1>{escape(title)}</h1>
       {early_badge(r.get("early_no") if r.get("early_claim") else None, root)}
@@ -1048,7 +1060,7 @@ def index_page(results, root, total_registry, early=None, total_found=0, synced=
   <h1>{T("MCP scores: <em>see how much a tool shows</em>", "MCP透明分：<em>看一个工具<wbr>公开了多少</em>")}</h1>
   <p class="sub">{T("See what a tool makes public and how it earned its score across 12 checks.", "查看工具公开了哪些信息，以及 12 项检查的得分依据。")}</p>
   {search_box(root, T, agent)}
-  <a class="pill" href="{root}mcp/browse/">{T("Browse all tools","浏览所有工具")} →</a>
+  {browse_link(root, T, pill=True)}
   <noscript><p class="muted qhint">Search runs in the browser and needs JavaScript. Without it, open a server directly at <code>/mcp/s/&lt;registry-name&gt;/</code>, or read the full list in <a href="api/index.json">api/index.json</a>.<br>搜索在浏览器里运行，需要开启 JavaScript。不开启也可以直接打开 <code>/mcp/s/&lt;Registry 名称&gt;/</code>，或查看完整列表 <a href="api/index.json">api/index.json</a>。</p></noscript>
   <p class="muted qhint">{T("Your own tool? Open its page and tap “Claim with GitHub”.", "是你的工具？打开它的页面，点“用 GitHub 认领”。")}</p>
   {f'<div class="examples">{ex}</div>' if ex else ''}

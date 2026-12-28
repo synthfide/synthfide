@@ -98,34 +98,123 @@ def resolve(path, table):
 MAX_FILE = 25 * 1024 * 1024  # bytes; the largest file a Worker serves as a static asset
 
 
+def matcher(patterns):
+    """Equivalent to resolve, with work bounded by distinct prefix lengths."""
+    lengths = sorted({len(p) for p in patterns}, reverse=True)
+
+    def match(url):
+        for n in lengths:
+            if url[:n] in patterns:
+                return url[:n]
+        return None
+    return match
+
+
+def allocate(paths, live=None, occupied=()):
+    """Reserve every live destination first. Keep old prefixes, adding only more
+    specific ones. With longest-first updates a URL therefore goes straight
+    from its live owner to its final owner, even after an interrupted deploy."""
+    snapshots = live if isinstance(live, list) else [live or {}]
+    current = {p: w for snapshot in snapshots for p, w in snapshot.items()}
+    held = {w: set() for w in sorted(set(current.values()))}
+    reserved = set(occupied) | held.keys()
+    if len(reserved) > 100:
+        raise SystemExit("Worker limit exceeded before upload")
+    matchers = [(matcher(t), t) for i, t in enumerate(snapshots) if t and t not in snapshots[:i]]
+    prefixes = set(current).union(BULK, [""])
+    match = matcher(prefixes)
+    blocks = {}
+    for p in paths:
+        url = p[:-len("index.html")] if p.endswith("/index.html") else p
+        blocks.setdefault(match(url), []).append(p)
+        for lookup, snapshot in matchers:
+            owner = snapshot.get(lookup(url))
+            if owner:
+                held[owner].add(p)
+
+    for w, files in held.items():
+        if len(files | {"404.html", "_headers"}) > LIMIT:
+            raise SystemExit(f"{w}: live routes require {len(files)} files before switching; "
+                             f"cannot fit within {LIMIT} including shared files, stopping before upload")
+
+    table = dict(current)
+    if "" not in current:
+        # First deploy (or only isolated live routes). Preserve the cold packing order.
+        workers = pack(plan(paths))
+        for i, worker in enumerate(workers):
+            w = f"{PREFIX}{i:02d}"
+            for pat, files in worker:
+                table[pat] = w
+                held.setdefault(w, set()).update(files)
+    else:
+        # An individual prefix can grow past CAP between builds. Split just
+        # its remaining paths, leaving all established child routes alone.
+        for pat, files in list(blocks.items()):
+            if len(files) > CAP and pat.startswith(BULK):
+                del blocks[pat]
+                blocks.update((key, part) for key, part in groups(files, pat) if part)
+        load = {w: 0 for w in held}
+        pending = []
+        # Pin existing routes before admitting new ones. Move small blocks
+        # first when a Worker needs its transition headroom back.
+        for pat, files in sorted(blocks.items(), key=lambda x: (-len(x[1]), x[0])):
+            w = current.get(pat)
+            if w and load[w] + len(files) <= CAP:
+                load[w] += len(files)
+            else:
+                pending.append((pat, files))
+        free = iter(f"{PREFIX}{i:02d}" for i in range(100) if f"{PREFIX}{i:02d}" not in reserved)
+        for pat, files in pending:
+            size = len(files)
+            # Files already held for the transition cost no additional space.
+            choices = [w for w in held if load[w]+size <= CAP and
+                       (len(held[w])+size <= LIMIT-2 or len(held[w].union(files)) <= LIMIT-2)]
+            if choices:
+                w = max(choices, key=load.get)
+            elif size <= CAP and len(reserved) < 100:
+                w = next(free)
+                reserved.add(w)
+                held[w] = set()
+                load[w] = 0
+            else:
+                # With no free slot, prefer the live owner over a needless move.
+                choices = [w for w in held if len(held[w].union(files)) <= LIMIT-2]
+                if not choices:
+                    raise SystemExit(f"{pat}: cannot preserve live files within the Worker limit before upload")
+                w = current.get(pat) if current.get(pat) in choices else choices[0]
+            table[pat] = w
+            held[w].update(files)
+            load[w] += size
+
+    if len(set(occupied).union(held)) > 100:
+        raise SystemExit("Worker limit exceeded before upload")
+    for w, files in held.items():
+        if len(files | {"404.html", "_headers"}) > LIMIT:
+            raise SystemExit(f"{w}: Worker file limit exceeded before upload")
+    final = matcher(table)
+    for p in paths:
+        url = p[:-len("index.html")] if p.endswith("/index.html") else p
+        w = table[final(url)]
+        if p not in held[w]:
+            raise SystemExit(f"{p} is routed to {w}, which does not hold it")
+    return table, held
+
+
 def main(site, out, hosts, live=None):
     paths = files(site)
     big = [p for p in paths if os.path.getsize(os.path.join(site, p)) > MAX_FILE]
     if big:
         raise SystemExit(f"over 25 MiB, which a Worker cannot serve: {big[:5]}")
-    routes = plan(paths)
-    workers = pack(routes)
-    names = [f"{PREFIX}{i:02d}" for i in range(len(workers))]
-    table = {pat: names[i] for i, w in enumerate(workers) for pat, _ in w}
-    held = {names[i]: {f for _, fs in w for f in fs} for i, w in enumerate(workers)}
-    # Proof that every file is reachable: the route Cloudflare picks for its URL points to the Worker that holds it.
-    for p in paths:
-        url = p[:-len("index.html")] if p.endswith("/index.html") else p
-        w = table[resolve(url, table)]
-        if p not in held[w]:
-            raise SystemExit(f"{p} is routed to {w}, which does not hold it")
-    if live:  # keep serving what today's routes send to a Worker until the new routes are in place
-        for pat, w in live.items():
-            if w in held and pat in table and table[pat] != w:
-                extra = {f for r, fs in routes if r == pat for f in fs}
-                if len(held[w] | extra) <= min(LIMIT - 2, CAP + 900):
-                    held[w] |= extra
-    if any(len(fs | {"404.html", "_headers"}) > LIMIT for fs in held.values()):
-        raise SystemExit("Worker file limit exceeded")
+    if live and "snapshots" in live:
+        table, held = allocate(paths, live["snapshots"], live["occupied"])
+    else:
+        table, held = allocate(paths, live)
+    names = sorted(held)
     if os.path.exists(out):
         shutil.rmtree(out)
     for w in names:
         pub = os.path.join(out, w, "public")
+        os.makedirs(pub, exist_ok=True)
         for f in sorted(held[w]):
             dst = os.path.join(pub, f)
             os.makedirs(os.path.dirname(dst), exist_ok=True)

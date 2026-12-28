@@ -22,7 +22,7 @@ SPACE = json.loads((HERE / "space.json").read_text(encoding="utf-8"))["open"]
 
 
 from tools_nav import stage, RANGES
-from build import footer
+from build import footer, browse_link, T
 from build import group_summary, status_line
 from daily import DAILY
 
@@ -150,7 +150,7 @@ def page(k, agent, demo=None):
 {search_box(r, tr, agent, home=True)}<div class="free">{tr("Free to check · No sign-up · See the evidence", "免费查询 · 无需注册 · 证据可查")}</div>{id_jump(r, tr)}</div>{stage(r,tr)}</section>
 {get_id(r, tr)}
 <section id="how"><section id="coverage"><div class="line"><h2>{tr("What does a check show?", "一次查询，能看清什么？")}</h2>
-<a href="{r}mcp/browse/">{tr("Browse all tools","浏览所有工具")} →</a></div>
+{browse_link(r, tr)}</div>
 <div class="case"><a class="planet" href="{url}"><span>Notion<code>com.notion/mcp</code></span>
 <img src="{r}assets/planets/{file}.webp" alt="" width="900" height="900" loading="lazy">
 <strong>{tr(*TIER_NAME[tier])}　{tr(*span) if isinstance(span,tuple) else span}</strong></a>
@@ -251,3 +251,11 @@ if __name__ == "__main__":
     for k, path in [('en', args.out / 'index.html'), ('zh', args.out / 'zh/index.html')]:
         path.parent.mkdir(parents=True, exist_ok=True)
         path.write_text(page(k, agent, demo), encoding='utf-8', newline='\n')
+
+    if args.out.resolve() == ROOT:
+        # These two standalone documents share only the footer with generated pages.
+        for path in (ROOT / "records/index.html", ROOT / "mcp-score/archive.html"):
+            before, rest = path.read_text(encoding="utf-8").split('<footer class="mfoot">')
+            after = rest[rest.index("<p>"):]
+            path.write_text(before + '<footer class="mfoot">' + footer("/", T) + after,
+                            encoding="utf-8", newline="\n")
