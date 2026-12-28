@@ -355,7 +355,7 @@ def server_page(r, root, related=()):
                  f'\n      <p class="muted listed">{T(f"No matching entry was found in the official MCP Registry as of {day}.", f"截至 {day}，尚未在官方 MCP Registry 中找到匹配条目。")} '
                  f'<a href="https://github.com/modelcontextprotocol/registry" rel="noopener">{T("Publish to the official Registry", "发布到官方 Registry")}</a></p>')
     pct = r.get("percentile")
-    pct_html = (f'<div class="facts"><span>{T("Higher than", "高于")}</span>{T(f"{pct}% of scored servers", f"{pct}% 的已评分服务器")}</div>'
+    pct_html = (f'<div class="facts">{T(f"Higher than {pct}% of scored servers", f"高于 {pct}% 的已评分服务器")}</div>'
                 if pct is not None and pct >= 50 and r.get("score") is not None else "")
     score = ("—" if r["score"] is None else str(r["score"]))
     install = INS.card_html(r.get("install"), T, escape, is_self=name == SELF_NAME, own_url=own_steps(r), name=name)
@@ -1045,7 +1045,7 @@ def index_page(results, root, total_registry, early=None, total_found=0, synced=
     body = f'''
 <section class="mhero">
   <div class="tag">{T(f"{n_scored:,} tools scored{en}", f"已为 {n_scored:,} 个工具评分{zh}")}</div>
-  <h1>{T("MCP scores: <em>see how much a tool shows</em>", "MCP透明分：<em>看一个工具公开了多少</em>")}</h1>
+  <h1>{T("MCP scores: <em>see how much a tool shows</em>", "MCP透明分：<em>看一个工具<wbr>公开了多少</em>")}</h1>
   <p class="sub">{T("See what a tool makes public and how it earned its score across 12 checks.", "查看工具公开了哪些信息，以及 12 项检查的得分依据。")}</p>
   {search_box(root, T, agent)}
   <a class="pill" href="{root}mcp/browse/">{T("Browse all tools","浏览所有工具")} →</a>

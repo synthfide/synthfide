@@ -356,7 +356,7 @@ def agent_page(p, root):
 <div class="card"><h3>{T("Continuity", "连续性")}</h3><p>{T("First seen", "首次观察")}: <b>{escape(co["first_seen"]) if co["first_seen"] else T("not yet", "暂无")}</b><br>{T("Changes found by daily checks, 30 days", "30 天内每日检查发现的变化")}: <b>{co["changes_30d"]}</b></p></div>
 <div class="card"><h3>{T("Reliability", "可用性")}</h3><p>{T("Reachable at the last check", "最近一次检查时可访问")}: <b>{T("yes", "是") if re_["reachable"] is True else T("no", "否") if re_["reachable"] is False else unk}</b><br>{T("Last 30 days", "近 30 天")}: <b>{av}</b></p></div>
 <div class="card"><h3>{T("Reputation", "口碑")}</h3><p>{T("Resolved disputes", "已裁决纠纷")}: <b>{unk}</b><br><small>{T(p["reputation"]["note"]["en"], p["reputation"]["note"]["zh"])}</small></p></div>
-</div>{O.card_html(p.get("usage_30d"), T, escape)}
+{O.card_html(p.get("usage_30d"), T, escape)}</div>
 <h3>{T("Checks", "检查项")}</h3><table class="rules"><thead><tr><th>{T("Check", "检查项")}</th><th class="c">{T("Points", "分值")}</th><th class="c">{T("Status", "状态")}</th><th class="ev">{T("Evidence", "证据")}</th></tr></thead><tbody>{rows}</tbody></table>
 {f'<h3>{T("How to improve", "怎样改进")}</h3><ul class="fine">{tips}</ul>' if tips else ''}
 <h3>{T("Identity history", "身份变更记录")}</h3><ul class="fine">{evs}</ul></section>
@@ -486,7 +486,7 @@ def ext_page(root):
     """https://synthfide.com/agents/ext/profile/v1/: what the card extension means, for people and for agents."""
     body = f'''
 <section class="mhero"><div class="tag">{T("Card extension", "名片扩展")}</div>
-<h1>{T("A link to the agent's public profile", "指向智能体公开档案的链接")}</h1>
+<h1>{T("A link to the agent's public profile", "指向智能体<wbr>公开档案的链接")}</h1>
 <p class="sub">{T("An agent card can carry this entry in capabilities.extensions. It links the agent's public profile on Synthfide.", "智能体名片可以在 capabilities.extensions 里放这一项，用来链接它在 Synthfide 上的公开档案。")}</p></section>
 <section><h2>{T("The entry", "写法")}</h2>
 <pre class="codeblk">{escape(json.dumps(cite_block("<id>"), ensure_ascii=False, indent=2))}</pre>

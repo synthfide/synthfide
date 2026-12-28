@@ -428,7 +428,7 @@ main .sub{color:var(--soft);max-width:54ch}
  .srv .urv{margin-bottom:36px}
 }
 
-.srvl #checks{margin-bottom:6px}.srvl .lower{margin-top:12px}
+.srvl #checks{margin-bottom:6px}.srvl .lower{margin-top:8px}
 .srvl summary{align-content:center;color:var(--b1)}
 #reviews input::placeholder,.query input::placeholder{color:#516581}
 main .rules th{color:#124689}
@@ -455,3 +455,103 @@ main .nf h1,main .usepage h1{margin-top:0}
 
 .record-page>a[href="chain.jsonl"],.early-page .before h3 a{display:inline-flex;align-items:center;min-height:44px;max-width:100%;overflow-wrap:anywhere}
 .early-page .before+.before{margin-top:18px}
+/* Interior pages */
+main :is(h1,h2,h3),.record-page h1{overflow-wrap:anywhere;text-wrap:balance}
+main section>h2{max-width:none;margin-bottom:24px;font-size:var(--title);line-height:1.25}
+main section>h3{margin:34px 0 16px;font-size:22px;letter-spacing:-.025em}
+main section>p+p{margin-top:14px}
+main :is(.fine,.steps){line-height:1.75}
+main .fine li+li{margin-top:8px}
+main :is(pre,blockquote,.muted,td){overflow-wrap:anywhere}
+main .mhero h1,main .rhero h1{max-width:none}
+html:lang(zh) :is(main h1,main h2,.record-page h1){word-break:keep-all;line-break:strict}
+html:lang(zh) main :is(.mhero,.rhero) h1 em{display:inline-block;max-width:100%;padding:0}
+html:lang(zh) main .mhero h1 em .nw{display:inline-block}
+main .nf{margin-inline:auto;text-align:center}
+main .loadfail .sharebtn{background:var(--ink);color:white;border:0;min-height:44px;padding:10px 20px;border-radius:99px;font:600 15px Geist,sans-serif}
+main .reachout{padding:18px 22px;background:var(--mist);border-radius:16px}
+main .pol details>summary::after{content:""}
+main .usepage .prompt>.bar b{font:600 15px/1.45 Geist,sans-serif;color:var(--ink)}
+main .usepage .prompt>.bar b::before{display:none}
+main .privacy>ul{padding:18px 24px 18px 42px;background:#ffffffed;box-shadow:var(--shadow);border-radius:var(--r)}
+main .nf .hsearch,main .nf #examples{margin-inline:auto}
+.srv .facts{display:block;line-height:1.6}
+main .early-page>h2,main .improved>h2{margin:48px 0 20px}
+main .ehero{align-items:start}
+.ehero h1{min-height:84px;display:flex;align-items:center;margin:0 0 14px}
+main .ehero .sub{margin:0;max-width:64ch}
+main .earlycount{margin:30px 0 12px}
+main .earlybar{max-width:none;height:10px}
+main .early-page>.steps{max-width:none;padding-left:24px;margin-left:0;gap:0}
+main .early-page>.steps li{margin:10px 0}
+main .usepage:not(.privacy){max-width:none;display:grid;grid-template-columns:minmax(0,1fr);gap:20px}
+main .usepage:not(.privacy)>*{min-width:0;margin:0}
+main .usepage>.prompt,main .usepage>.install{border:1px solid var(--line);margin:0}
+main .usepage>.steps{margin:0;padding:8px 0 8px 22px}
+main .usepage>.team{margin:4px 0 0;border:1px solid var(--line)}
+main details>summary,.record-page details>summary{display:flex;gap:12px;align-items:center;cursor:pointer;min-height:44px;list-style:none;color:#124eb4}
+main details>summary::after,.record-page details>summary::after{content:"";flex:none;width:8px;height:8px;border:solid currentColor;border-width:0 2px 2px 0;transform:rotate(45deg);margin:-4px 5px 0 auto}
+main details[open]>summary::after,.record-page details[open]>summary::after{transform:rotate(225deg);margin-top:5px}
+main .team>summary h2{font-size:19px;letter-spacing:-.015em;line-height:1.45;margin:0;max-width:none}
+main .usepage .file pre,.record-page pre{border-radius:12px;overflow-wrap:anywhere}
+main .usepage .cmd pre{border-radius:0 0 14px 14px}
+main .privacy h2{font-size:22px;margin:30px 0 12px}
+main .privacy p{line-height:1.75}
+@media(min-width:901px){
+ main .usepage:not(.privacy){grid-template-columns:repeat(2,minmax(0,1fr));gap:22px}
+ main .usepage>:not(.prompt){grid-column:1/-1}
+ main .usepage>.daily{grid-row:3/span 2}
+ main .usepage>.steps{grid-column:2;align-content:center;max-width:none;padding:20px 28px 20px 46px;border-radius:var(--r);background:var(--mist)}
+ main .srvgrid:has(.loadfail){grid-template-columns:100%;gap:24px}
+ main .srvgrid:has(.loadfail) .srvr{display:grid;grid-template-columns:1fr 1fr;align-items:start}
+ main .srvgrid:has(.loadfail) .lower{grid-template-columns:repeat(3,minmax(0,1fr))}
+ main .srvgrid:has(.loadfail) .hrest{grid-area:auto}
+ main .srvgrid:has(.loadfail) .srvr>*{min-width:0}
+ main .srvgrid:has(.loadfail) .srvr>:only-child,main .srvgrid:has(.loadfail) .srvr:not(:has(.install)) .hrest{grid-column:1/-1}
+ main #is>.fine{display:block;columns:2;column-gap:42px}
+ main #is>.fine li{break-inside:avoid}
+ main .privacy{max-width:940px;margin-inline:auto}
+}
+/* Agent directory and identity checks */
+main #agent-filter,main .delegform input:not([type=hidden]){display:block;width:100%;min-width:0;height:50px;border:1px solid #91a9ca;border-radius:14px;padding:0 16px;color:var(--ink);font:400 16px Geist,sans-serif;background:white;box-shadow:0 3px 8px #14346908}
+main #agent-filter{max-width:460px;border-radius:99px;margin:0 0 20px;padding-inline:20px}
+main :is(#agent-filter,.delegform input)::placeholder{color:#516581}
+main :is(#agent-filter,.delegform input):focus{outline:3px solid #1656da;outline-offset:2px}
+main .delegform{display:grid;gap:18px;max-width:none;padding:24px;background:var(--mist);border-radius:var(--r);margin:18px 0}
+main .delegform label{min-width:0;display:grid;align-content:end;gap:9px;font-size:15px;line-height:1.5;color:var(--soft)}
+main .delegform .btn{justify-self:start;min-height:48px}
+main .grid5{display:grid;gap:18px;grid-template-columns:repeat(6,minmax(0,1fr));margin-bottom:18px}
+main .grid5 .card{grid-column:span 2;background:linear-gradient(135deg,#f6faff,#edf4ff);border:1px solid #e0ebfc}
+main .grid5 .card.c-score{background:linear-gradient(120deg,#e1efff,#f1f7ff)}
+main .grid5 .bignum{font-size:38px;color:var(--blue);font-weight:650}
+main .grid5 .bignum small{font-size:16px;color:var(--soft)}
+main #is .rules td.ev{text-align:left;font-weight:450}
+main #is h3+.fine{margin-top:0}
+main #is>.fine{margin-left:0;padding:20px 24px 20px 44px;border-radius:18px;background:var(--mist)}
+main #who h3{margin:24px 0 14px}
+main .codeblk,main .prompt.code{max-width:none}
+main .prompt.code .codeblk{margin:0;border-radius:0}
+@media(min-width:901px){
+ main section#who .delegform{grid-template-columns:1.4fr 1fr auto;align-items:end}
+ main section#who .delegform:has(label [name=agent]){grid-template-columns:repeat(3,minmax(0,1fr)) auto}
+ main #submitform{grid-template-columns:1fr auto;align-items:end}
+ main section:has(>pre.codeblk,>.prompt.code){display:grid;grid-template-columns:1fr 1fr;gap:16px 32px;align-items:start}
+ main section:has(>pre.codeblk,>.prompt.code)>*{min-width:0;grid-column:1/-1;margin:0}
+ main section:has(>pre.codeblk,>.prompt.code)>:is(pre.codeblk,.prompt.code,.fine){grid-column:auto}
+}
+@media(max-width:900px){
+ main .grid5{grid-template-columns:repeat(2,minmax(0,1fr))}
+ main .grid5 .card{grid-column:auto}
+ main .grid5 .card.c-score{grid-column:auto}
+}
+@media(max-width:640px){
+ main .grid5{grid-template-columns:100%;gap:14px;margin-bottom:14px}
+ main .delegform{padding:16px}
+ main section>h2{margin-bottom:18px}
+ html:lang(zh) main #prepare h2{font-size:clamp(22px,6.1vw,28px)}
+ main .early-page>h2,main .improved>h2{margin:36px 0 16px}
+ main .ehero h1{min-height:60px;font-size:clamp(32px,9vw,44px)}
+ main .ehero .sub{margin-left:-74px}
+ main .mhero h1,main .rhero h1,.record-page h1{font-size:clamp(32px,9vw,44px)}
+ html:lang(zh) main .mhero h1 em{display:block}
+}

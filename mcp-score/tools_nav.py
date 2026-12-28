@@ -45,7 +45,7 @@ def sign_in(tr, plan=PLAN):
 def id_jump(root, tr, plan=PLAN):
     if not plan["opened"]:
         return ""
-    return (f'<a class="id-jump" href="#getid"><img src="{root}assets/art/c03.webp" alt="" width="32" height="40">'
+    return (f'<a class="id-jump" href="#getid">'
             f'{tr("Get an ID for your agent", "给智能体领一个编号")} ↓</a>')
 
 
@@ -56,31 +56,37 @@ def get_id(root, tr, plan=PLAN):
     last = date.fromisoformat(plan["last"])
     until = f"{last + timedelta(days=1)}T00:00:00-12:00"  # the last day counts until it is over everywhere, as in mcp-server/keys/explorer.ts
     en, zh = f"{last:%B} {last.day}, {last.year}", f"{last.year} 年 {last.month} 月 {last.day} 日"
-    return f'''<div id="getid" role="region" aria-labelledby="id-title">
-  <h2 id="id-title">{tr("Get an ID for your agent", "给智能体领一个编号")}</h2>
+    scenes = (
+        (0, "#ffcf75", 49), (1, "#ffc690", 50), (6, "#ffaedb", 47), (5, "#69ffec", 38),
+        (2, "#72efff", 27), (3, "#cbff72", 51), (4, "#dab0ff", 57), (0, "#ffe396", 55),
+        (7, "#ffc8eb", 45), (4, "#ffe778", 35), (6, "#a9dfff", 55), (7, "#ffbade", 58),
+    )
+    art = "/assets/art/"
+    script = (Path(__file__).resolve().parents[1] / "site/portraits.js").read_text(encoding="utf-8")
+    buttons = "".join(
+        f'<button type="button" aria-label="{tr("Character", "角色")} {i+1}" aria-pressed="{str(i == 3).lower()}" '
+        f'data-hero="{art}lead{i}.webp" data-scene="{art}b{bg}.webp" data-accent="{accent}" '
+        f'data-horizon="{horizon}%" style="--pos:{100*i/11:.6f}%"></button>'
+        for i, (bg, accent, horizon) in enumerate(scenes))
+    return f'''<div id="getid" class="theatre" role="region" aria-labelledby="id-title">
+  <div class="id-art" aria-hidden="true">
+    <div class="take" data-id="3" style="--hero:url({art}lead3.webp);--scene:url({art}b5.webp);--accent:#69ffec">
+      <div class="world"></div><div class="lead"><div></div></div><div class="glints"></div>
+    </div>
+  </div>
+  <div class="id-copy">
+  <h2 id="id-title" aria-label="{tr("Get an ID for your agent", "给智能体领一个编号")}">{tr("Get an ID for your agent", "给智能体<br>领一个编号")}</h2>
   <p data-until="{until}">{tr(f"Get it by {en} to become an Explorer. The badge is yours for good.", f"{zh}前领取，<span>成为探奇用户，徽记永久保留。</span>")}</p>
   <div class="id-actions">
     <a class="pill blue" href="{ID_SITE}explorer">{tr("Get an ID", "去领取")}</a>
     <a href="{root}explorers/{tr("", "?lang=zh-CN")}">{tr("See who has joined", "看看都有哪些探奇用户加入了")}</a>
   </div>
-  <div class="cast" aria-hidden="true">
-    <div class="rear wide dragon" style="--x:161;--y:58;--w:190"><img alt="" src="{root}assets/art/c06.webp" width="220" height="275" loading="lazy" decoding="async"></div>
-    <div class="rear" style="--x:348;--y:42;--w:193;--mx:59;--my:41;--mw:111"><img alt="" src="{root}assets/art/c02.webp" width="290" height="363" loading="lazy" decoding="async"></div>
-    <div class="rear wide knight" style="--x:531;--y:21;--w:183"><img alt="" src="{root}assets/art/c04.webp" width="244" height="305" loading="lazy" decoding="async"></div>
-    <div class="rear" style="--x:720;--y:0;--w:190;--mx:195;--my:12;--mw:117"><img alt="" src="{root}assets/art/c10.webp" width="224" height="280" loading="lazy" decoding="async"></div>
-    <div class="rear wide" style="--x:910;--y:18;--w:185"><img alt="" src="{root}assets/art/c08.webp" width="220" height="275" loading="lazy" decoding="async"></div>
-    <div class="rear angel" style="--x:1092;--y:42;--w:189;--mx:330;--my:38;--mw:108"><img alt="" src="{root}assets/art/c09.webp" width="200" height="250" loading="lazy" decoding="async"></div>
-    <div class="rear wide" style="--x:1276;--y:58;--w:186"><img alt="" src="{root}assets/art/c07.webp" width="208" height="260" loading="lazy" decoding="async"></div>
-    <i class="cloud rear-cloud"></i>
-    <div class="middle fox" style="--x:420;--y:153;--w:328;--mx:75;--my:119;--mw:146"><img alt="" src="{root}assets/art/c01.webp" width="500" height="625" loading="lazy" decoding="async"></div>
-    <div class="middle apple" style="--x:1007;--y:180;--w:332;--mx:315;--my:124;--mw:146"><img alt="" src="{root}assets/art/c05.webp" width="480" height="600" loading="lazy" decoding="async"></div>
-    <div class="middle mech" style="--x:178;--y:206;--w:284;--mx:56;--my:232;--mw:119"><img alt="" src="{root}assets/art/c00.webp" width="256" height="320" loading="lazy" decoding="async"></div>
-    <div class="middle" style="--x:1253;--y:203;--w:298;--mx:336;--my:231;--mw:118"><img alt="" src="{root}assets/art/c11.webp" width="392" height="490" loading="lazy" decoding="async"></div>
-    <i class="cloud middle-cloud"></i>
-    <div class="front bird" style="--x:720;--y:102;--w:465;--mx:195;--my:111;--mw:270"><img alt="" src="{root}assets/art/c03.webp" width="820" height="1025" loading="lazy" decoding="async"></div>
-    <i class="cloud front-cloud"></i>
   </div>
-  <div class="id-note">{tr("12 characters, 10 colors. Pick your favorite.", "12 个角色，10 种颜色，选一个你喜欢的")}</div>
+  <div class="id-dock">
+    <div id="id-hint">{tr("12 characters, 10 colors. Pick the one you like.", "12 个角色，10 种颜色，选一个你喜欢的")}</div>
+    <div class="portraits" hidden role="group" aria-labelledby="id-hint">{buttons}</div>
+  </div>
+  <script data-part="portraits">{script}</script>
 </div>''' + '<script>(function(){var p=document.querySelector("#getid p");if(Date.now()>=Date.parse(p.dataset.until))p.remove()})()</script>'
 
 
