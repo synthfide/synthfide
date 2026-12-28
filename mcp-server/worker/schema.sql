@@ -1,6 +1,6 @@
 -- Usage reports (mcp-server/src/outcome.ts). Applied by .github/workflows/mcp-worker.yml on every deploy; safe to re-run.
 -- One row per ticket (a ticket counts once). source is a keyed hash of the network and subject, never an address.
--- Rows older than 30 days are deleted by mcp-score/outcomes.py each day; only published daily totals are kept, in the signed ledger.
+-- Rows older than 30 days are deleted by mcp-score/outcomes.py each day; the published daily totals stay in the signed ledger, and how many came each day in budget.
 -- Private experiment, same insert, budget and deletion as the report. Older rows have no experiment source.
 CREATE TABLE IF NOT EXISTS outcomes (
   ticket_id TEXT PRIMARY KEY,
@@ -28,7 +28,7 @@ CREATE TABLE IF NOT EXISTS decisions (
   instead_of TEXT
 );
 CREATE INDEX IF NOT EXISTS decisions_created ON decisions (created);
--- reports accepted each day: the daily cap on writes. Raised only by a row that really went in.
+-- reports accepted each day: the daily cap on writes. Raised only by a row that really went in. The numbers of past days stay for good.
 CREATE TABLE IF NOT EXISTS budget (day TEXT PRIMARY KEY, n INTEGER NOT NULL);
 CREATE TRIGGER IF NOT EXISTS outcomes_budget AFTER INSERT ON outcomes BEGIN
   INSERT INTO budget (day, n) VALUES (substr(NEW.created, 1, 10), 1) ON CONFLICT(day) DO UPDATE SET n = n + 1;
@@ -208,7 +208,10 @@ CREATE INDEX IF NOT EXISTS outcomes_replacements
 CREATE INDEX IF NOT EXISTS claims_verified ON claims (first_verified) WHERE status = 'active';
 
 -- Daily digest categories and shared operation limits. No report text, references or caller data.
+-- digest_counts are totals and stay for good.
 CREATE TABLE IF NOT EXISTS digest_counts (day TEXT NOT NULL, category TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(day, category));
+-- Visits to synthfide.com (mcp-score/visits.py): a day's totals by page, site people came from, country, device, browser and system, each by itself. They stay for good.
+CREATE TABLE IF NOT EXISTS visit_days (day TEXT NOT NULL, kind TEXT NOT NULL, what TEXT NOT NULL, views INTEGER NOT NULL, visits INTEGER NOT NULL, PRIMARY KEY(day, kind, what));
 CREATE TABLE IF NOT EXISTS feedback_budget (day TEXT NOT NULL, kind TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY(day, kind));
 -- the one read-only token the owner made for an agent on the usage page (stats.ts): its SHA-256 only, the owner's GitHub
 -- id that made it (it reads only while that id is the configured owner), when it was made and last read (at most every

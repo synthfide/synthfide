@@ -259,7 +259,7 @@ class Ledger(unittest.TestCase):
                 return []
         db = FakeD1()
         O.prune(db, now=datetime(2026, 12, 18, 3, tzinfo=timezone.utc))
-        self.assertEqual(db.sql, [(f"DELETE FROM {t} WHERE {c} < ?1", ("2026-11-18",)) for t, c in (("outcomes", "created"), ("judged", "day"), ("budget", "day"), ("decisions", "created"))])
+        self.assertEqual(db.sql, [(f"DELETE FROM {t} WHERE {c} < ?1", ("2026-11-18",)) for t, c in (("outcomes", "created"), ("judged", "day"), ("decisions", "created"))])
 
     def test_a_failed_d1_answer_is_never_read_as_no_reports(self):
         class R:

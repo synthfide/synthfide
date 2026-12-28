@@ -71,9 +71,7 @@ class KV:
         return tuple({"counts": counts[d]} if counts[d] else None for d in (day, week))
 
     def expire_counts(self):
-        # Retain the former 400-day history. Bound catch-up work after an interruption.
-        self.query("""DELETE FROM digest_counts WHERE rowid IN
-            (SELECT rowid FROM digest_counts WHERE day < date('now', '-400 days') LIMIT 2500)""")
+        # Only the limits of past days go. digest_counts are totals and stay for good. / 总数永久保留，只清过期的限额。
         self.query("DELETE FROM feedback_budget WHERE day < date('now', '-7 days')")
 
     def _req(self, method, url, data=None, ctype=None):

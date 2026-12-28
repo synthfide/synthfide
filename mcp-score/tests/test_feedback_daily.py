@@ -236,7 +236,7 @@ class Storage(unittest.TestCase):
         with self.assertRaises(RuntimeError):
             b.keys("fb:")
         a.expire_counts()
-        self.assertIsNone(db.execute("SELECT 1 FROM digest_counts WHERE day='2001-01-01'").fetchone())
+        self.assertIsNotNone(db.execute("SELECT 1 FROM digest_counts WHERE day='2001-01-01'").fetchone())
 
 
 class SetState(unittest.TestCase):
