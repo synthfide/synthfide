@@ -226,7 +226,7 @@ aside .sharebtn{color:var(--ink)}
   .js .rscroll{overflow:visible}
 }
 /* /mcp/: example servers, four of equal width, each with its tier medal */
-.examples{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:28px}
+.examples{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin-top:28px}.examples+p{margin-top:20px}
 .excard{display:grid;grid-template-columns:70px minmax(0,1fr) auto;align-items:center;gap:12px;padding:14px 16px;border-radius:16px;background:#FFFFFFB3;border:1px solid #fff;text-decoration:none;color:var(--ink)}
 .excard img{width:70px;height:50px}
 .excard .exid{min-width:0;display:flex;flex-direction:column}.excard .exid b{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
@@ -402,8 +402,8 @@ main .sub{color:var(--soft);max-width:54ch}
 .directory #examples:not([hidden]){display:none}
 #letters div{grid-template-columns:repeat(28,1fr)}
 #letters div+div{grid-template-columns:repeat(28,1fr)}
-#letters :is(a,span),.pages :is(a,span),.buckets a{min-height:44px;display:flex;align-items:center;justify-content:center;text-decoration:none;color:var(--ink);border-radius:10px;font-size:14px}
-#letters span{color:#58697c;text-decoration:line-through}
+#letters div>:is(a,span),.pages :is(a,span),.buckets a{min-height:44px;display:flex;align-items:center;justify-content:center;text-decoration:none;color:var(--ink);border-radius:10px;font-size:14px}
+#letters div>span{color:#58697c;text-decoration:line-through}
 #letters a:hover,.pages a:hover,.buckets a:hover,.related a:hover{background:#e6f1ff}
 #letters [aria-current],.pages [aria-current]{background:var(--blue);color:white}
 .buckets{display:grid;grid-template-columns:repeat(auto-fit,minmax(132px,1fr));gap:12px;margin:28px 0}

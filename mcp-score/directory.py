@@ -156,7 +156,7 @@ def directory(rows, title, T, frame, search, site, tiers):
             else:
                 listing = '<div class="buckets">' + "".join(
                     f'<a href="{root}{path(sub)}">{label(sub[-1])}<b>{size:,}</b></a>'
-                    for sub,size in sorted(counts.items()) if sub[:-1]==prefix and sub) + "</div>"
+                    for sub,size in sorted(counts.items(), key=lambda x: (len(x[0][-1:] and x[0][-1])>1, x[0])) if sub[:-1]==prefix and sub) + "</div>"
             body = f"""<div class="directory"><div class="line"><div><div class="tag">{T("MCP Transparency Score","MCP 透明度分")}</div>
 <h1>{T("Tool directory","工具目录")}</h1>{T(f"{len(rows):,} tools in total",f"共 {len(rows):,} 个工具")}</div>
 <div class="find">{search_cache[root]}</div></div>

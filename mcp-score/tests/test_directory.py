@@ -148,3 +148,12 @@ class Directory(unittest.TestCase):
             self.assertNotIn(rows[i]["name"],result)
         self.assertEqual(result[rows[10]["name"]],rows[11:])
         self.assertEqual(result,d.neighbours(rows[::-1],b.short_title))
+
+    def test_other_reads_as_a_link_and_comes_last(self):
+        rows = [dict(tool(i,t), score=1, tier=None) for i,t in enumerate(["Ant","Egg","Pea","7up","茶"])]
+        frame = lambda title, desc, body, root, url: body
+        pages = dict(d.directory(rows, b.short_title, b.T, frame, lambda *a, **k: "", b.SITE, {"pending": ("Pending","待定")}))
+        listing = pages["mcp/browse/"].split('class="buckets"')[1]
+        self.assertEqual(re.findall(r'mcp/browse/(\w+)/"', listing), ["a","e","p","digits","other"])
+        css = (ROOT/"mcp-score/static/dawn.css").read_text(encoding="utf8")
+        self.assertNotIn("#letters span", css)  # the two languages of a link are spans too: only a letter with no tools is struck through
