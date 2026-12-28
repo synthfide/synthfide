@@ -101,6 +101,14 @@ class Split(unittest.TestCase):
                 self.assertTrue(os.path.exists(os.path.join(d, "out", w, "public", "mcp", "browse", "index.html")), (live, url))
         self.assertEqual(split.slash_edges(pages, split.matcher(set(table))), ["mcp/browse/index.html"])
 
+    def test_the_address_without_the_slash_keeps_answering_while_routes_move(self):
+        paths = ["index.html", "mcp/browse/index.html"]
+        live = [{"": "synthfide-site-00", "mcp/browse/": "synthfide-site-01"},
+                {"": "synthfide-site-02", "mcp/browse/": "synthfide-site-01"}]  # an interrupted switch
+        _, held = split.allocate(paths, live)
+        for w in ("synthfide-site-00", "synthfide-site-01", "synthfide-site-02"):
+            self.assertIn("mcp/browse/index.html", held[w])
+
     def test_headers_file_keeps_cors_and_hides_the_preview_host(self):
         d, plan = self.build(self.names(50, 5))
         h = open(os.path.join(d, "out", plan["workers"][0], "public", "_headers")).read()

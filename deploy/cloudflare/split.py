@@ -140,6 +140,12 @@ def allocate(paths, live=None, occupied=()):
             if owner:
                 held[owner].add(p)
 
+    for lookup, snapshot in matchers:  # the address without the slash keeps answering while the routes move
+        for p in slash_edges(paths, lookup):
+            owner = snapshot.get(lookup(p[:-len("/index.html")]))
+            if owner:
+                held[owner].add(p)
+
     for w, files in held.items():
         if len(files | {"404.html", "_headers"}) > LIMIT:
             raise SystemExit(f"{w}: live routes require {len(files)} files before switching; "
