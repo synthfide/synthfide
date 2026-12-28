@@ -8,7 +8,8 @@ import { describe, expect, it } from "vitest";
 const WF = readFileSync(new URL("../../.github/workflows/mcp-worker.yml", import.meta.url), "utf8");
 const lines = WF.split("\n");
 const from = lines.findIndex((l) => l.includes("# people's reviews (D1)"));
-const to = lines.findIndex((l, i) => i > from && l.includes("npx --yes wrangler@4 deploy"));
+const to = lines.findIndex((l, i) => i > from && l.includes('"$GITHUB_WORKSPACE/deploy/cloudflare/clock/node_modules/.bin/wrangler" deploy'));
+if (from < 0 || to <= from) throw Error("Expected the reviews block before deploy");
 const BLOCK = lines.slice(from, to).map((l) => l.replace(/^ {10}/, "")).join("\n");
 
 // state files: db (reviews database uuid, if it exists), posts (count of database creations),
