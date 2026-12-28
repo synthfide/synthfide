@@ -34,6 +34,7 @@ on:
       - "site/browse.json"
       - "deploy/cloudflare/static.py"
       - "deploy/cloudflare/split.py"
+      - "deploy/cloudflare/clock/package-lock.json"
       - ".github/workflows/site-static.yml"
   pull_request:  # published to preview.synthfide.com only, from its own Worker; synthfide.com changes only from main
     paths:
@@ -63,6 +64,7 @@ on:
       - "site/browse.json"
       - "deploy/cloudflare/static.py"
       - "deploy/cloudflare/split.py"
+      - "deploy/cloudflare/clock/package-lock.json"
       - ".github/workflows/site-static.yml"
   workflow_dispatch:
 
@@ -83,13 +85,13 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 15
     env:
-      CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
       WRANGLER_SEND_METRICS: "false"
       HOSTS: ${{ github.event_name == 'pull_request' && 'preview.synthfide.com' || 'preview.synthfide.com synthfide.com' }}
       STATIC_WORKER: ${{ github.event_name == 'pull_request' && 'synthfide-static-pr' || 'synthfide-static' }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - name: Build
         run: |
           # Standalone builds use the published directory, with the checked-in snapshot for offline builds.
@@ -104,14 +106,26 @@ jobs:
           python3 deploy/cloudflare/static.py build _st
       - name: Tests
         run: python3 -m unittest discover -s deploy/cloudflare
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install the deploy tool
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix deploy/cloudflare/clock
       - name: Routes for new files
         if: github.event_name != 'pull_request'  # the pull request Worker may not exist before its deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: python3 deploy/cloudflare/static.py ahead $HOSTS
       - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           cd _st
-          for i in 1 2 3; do npx --yes wrangler@4 deploy && exit 0; echo "attempt $i failed"; sleep $((i * 10)); done; exit 1
+          for i in 1 2 3; do "$GITHUB_WORKSPACE/deploy/cloudflare/clock/node_modules/.bin/wrangler" deploy && exit 0; echo "attempt $i failed"; sleep $((i * 10)); done; exit 1
       - name: Routes
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
         run: python3 deploy/cloudflare/static.py routes $HOSTS
       - name: Check every file, byte for byte
         run: python3 deploy/cloudflare/static.py check $(for h in $HOSTS; do echo "https://$h"; done) | tee -a "$GITHUB_STEP_SUMMARY"

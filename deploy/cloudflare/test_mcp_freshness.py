@@ -1,4 +1,5 @@
 import io
+import re
 import tomllib
 import unittest
 from contextlib import redirect_stdout
@@ -20,12 +21,33 @@ class Freshness(unittest.TestCase):
                      "trial": {"latest": {"date": self.today.isoformat(), "results": [{"id": "build"}]}},
                      "trial_note": self.note}
 
+    def test_workflows_use_locked_wrangler_and_install_without_secrets(self):
+        install = "npm ci --ignore-scripts --no-audit --no-fund --prefix deploy/cloudflare/clock"
+        tool = '"$GITHUB_WORKSPACE/deploy/cloudflare/clock/node_modules/.bin/wrangler"'
+        for path in (ROOT / ".github/workflows").glob("*.y*ml"):
+            with self.subTest(workflow=path.name):
+                flow = path.read_text(encoding="utf-8").replace("\\\n", " ")
+                self.assertNotRegex(flow, r"\b(?:npx|npm\s+(?:exec|install|i|add)|pnpm\s+(?:add|dlx)|yarn\s+(?:add|dlx))\b[^\n;&|]*\bwrangler\b")
+                if path.name in ("site-static.yml", "site-cloudflare.yml", "mcp-worker.yml"):
+                    self.assertLess(flow.index(install), flow.index(tool))
+                    job = flow[flow.rindex("runs-on:", 0, flow.index(install)):flow.index(install)]
+                    self.assertEqual(job.count("uses: actions/checkout@"), job.count("persist-credentials: false"))
+                # Workflow, job and step env, using the indentation of the workflow files.
+                top, jobs = flow.split("\njobs:", 1)
+                for job in re.split(r"(?m)^  [\w-]+:", jobs):
+                    head, *steps = re.split(r"(?m)^(?=      - )", job)
+                    for step in steps:
+                        if re.search(r"\bnpm\s+(?:ci|install|i|add)\b", step):
+                            for block in (top, head, step):
+                                for env in re.finditer(r"(?m)^( *)(?:- )?env:.*(?:\n(?: *$|\1 +.*))*", block):
+                                    self.assertNotRegex(env.group(), r"\b(?:secrets\b|github\.token\b)", path.name)
+
     def test_deployed_worker_uses_public_routes_and_checks_production(self):
         config = tomllib.loads((ROOT / "mcp-server/worker/wrangler.toml").read_text(encoding="utf-8"))
         self.assertIn("global_fetch_strictly_public", config["compatibility_flags"])
         self.assertEqual(config["vars"]["SYNTHFIDE_API_BASE"], "https://synthfide.com/mcp")
         workflow = (ROOT / ".github/workflows/mcp-worker.yml").read_text(encoding="utf-8")
-        self.assertIn("run: python deploy/cloudflare/mcp_freshness.py", workflow.split("wrangler@4 deploy")[1])
+        self.assertIn("run: python deploy/cloudflare/mcp_freshness.py", workflow.split('"$GITHUB_WORKSPACE/deploy/cloudflare/clock/node_modules/.bin/wrangler" deploy')[1])
 
     def check(self, site, short, detail, expected):
         def reply(data):
