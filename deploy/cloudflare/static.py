@@ -27,7 +27,10 @@ WORKER = os.environ.get("STATIC_WORKER", "synthfide-static")
 FAMILY = "synthfide-static"
 # a minute in the browser, not ten as for the generated pages, so an edit shows on the next visit (a revisit
 # costs a 304 answer, not the file)
-HEADERS = split.HEADERS.replace("max-age=600", "max-age=60")
+HEADERS = split.HEADERS.replace("max-age=600", "max-age=60") + """/assets/gallery/*
+  ! Cache-Control
+  Cache-Control: public, max-age=31536000, immutable
+"""
 COPIED = ("index.html", "zh/index.html", "records/index.html", "check-first/index.html", "llms.txt", ".well-known/ai-catalog.json")
 # folders in the repository and where the site serves them; a page and every picture it shows belong here together
 DIRS = {"assets": "assets", "mcp-score/static/medals": "mcp/medals"}
@@ -62,6 +65,25 @@ def with_current_icons(files):
     return out
 
 
+def with_gallery_paths(files):
+    """Exact Worker routes need the version in the path. Keep plain images for older pages."""
+    out = dict(files)
+
+    def named(match):
+        path, version = match.groups()
+        data = files["assets/" + path]
+        if hashlib.sha256(data).hexdigest()[:10] != version:
+            raise ValueError(f"Stale version of {path}, rebuild the home pages")
+        alias = f"assets/gallery/{version}/{path}"
+        out[alias] = data
+        return alias
+
+    for page in ("index.html", "zh/index.html"):
+        out[page] = re.sub(r"assets/((?:art|planets)/[\w-]+\.webp)\?v=([0-9a-f]{10})",
+                           named, files[page].decode("utf-8")).encode("utf-8")
+    return out
+
+
 def files(repo=REPO):
     """{site path: bytes} of every file this Worker serves."""
     out = {p: open(os.path.join(repo, p), "rb").read() for p in COPIED}
@@ -77,7 +99,7 @@ def files(repo=REPO):
     out["agents/dawn.css"] = open(os.path.join(repo, "agents/dawn.css"), "rb").read()
     out["agents/agents.css"] = open(os.path.join(repo, "agents", "agents.css"), "rb").read()
     out["favicon.ico"] = out["assets/favicon.ico"]  # where services that show a site's icon look first, without reading a page
-    return with_current_icons(out)
+    return with_gallery_paths(with_current_icons(out))
 
 
 PATHS = None

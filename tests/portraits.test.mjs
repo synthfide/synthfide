@@ -1,4 +1,4 @@
-﻿import test from 'node:test';
+import test from 'node:test';
 import assert from 'node:assert/strict';
 import {readFileSync} from 'node:fs';
 import vm from 'node:vm';
@@ -9,7 +9,7 @@ function setup(reduced = true) {
   const style = {setProperty(k, v) { this[k] = v }};
   const buttons = Array.from({length: 12}, (_, i) => ({
     dataset: {hero: 'lead'+i, scene: 'scene'+i, accent: 'color'+i, horizon: '50%'},
-    addEventListener(key, fn) { this[key] = fn },
+    addEventListener(key, fn) { if (key !== "focus") this[key] = fn },
     setAttribute(k, v) { this[k] = v },
     focus() { this.focused = true },
     getBoundingClientRect: () => ({left: 0}), offsetWidth: 55
@@ -29,7 +29,8 @@ function setup(reduced = true) {
       return new Promise((resolve, reject) => pending.set(this.src, {resolve, reject}));
     }
   }
-  vm.runInNewContext(source, {document, Image, matchMedia: () => ({matches: reduced}),
+  const gallery = {afterLoad: fn => fn(), near() {}, mobile: {matches: false}, limited: () => false};
+  vm.runInNewContext(source, {document, Image, gallery, matchMedia: () => ({matches: reduced}),
     setTimeout: fn => timers.push(fn)});
   assert.equal(strip.hidden, false);
   assert.equal(pending.size, 0);

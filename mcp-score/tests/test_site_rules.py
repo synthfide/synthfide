@@ -41,8 +41,8 @@ class WorksWithoutJavaScript(unittest.TestCase):
             self.assertNotIn('<img', block)
             for i in range(12):
                 self.assertIn(f'aria-label="{tr("Character", "角色")} {i+1}" aria-pressed="{str(i == 3).lower()}" '
-                              f'data-hero="/assets/art/lead{i}.webp"', block)
-            self.assertIn('--hero:url(/assets/art/lead3.webp);--scene:url(/assets/art/b5.webp)', block)
+                              f'data-hero="/{N.image_url(f"art/lead{i}.webp")}"', block)
+            self.assertIn(f'--hero:url(/{N.image_url("art/lead3.webp")});--scene:url(/{N.image_url("art/b5.webp")})', block)
             self.assertIn(tr("12 characters, 10 colors", "12 个角色，10 种颜色"), block)
             self.assertEqual("", N.sign_in(tr, off) + N.get_id("/", tr, off) + N.get_id_line(tr, off))
             self.assertIn('data-until="2027-04-01T00:00:00-12:00"', N.get_id("/", tr, on))

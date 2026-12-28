@@ -21,7 +21,7 @@ from site_search import agent_example, search_box
 SPACE = json.loads((HERE / "space.json").read_text(encoding="utf-8"))["open"]
 
 
-from tools_nav import stage, RANGES
+from tools_nav import stage, RANGES, planet
 from build import footer, browse_link, T
 from check_first import check_first_page
 from build import group_summary, status_line
@@ -41,8 +41,15 @@ def notion(out, source=None, save=False):
     return row
 
 
+def example_image(r, file):
+    # Native lazy loading can reach the example before window.load.
+    src = planet(r, file)
+    return (f'<img class="deferred" data-src="{src}" data-small="{planet(r, file, True)}" alt="" width="900" height="900">'
+            f'<noscript><img src="{src}" alt="" width="900" height="900" loading="lazy"></noscript>')
+
+
 def tier_row(r, tr):
-    tiles = "".join(f'<a href="{r}mcp/#tiers"><img src="{r}assets/planets/{k}-large.webp" alt="" width="900" height="900" loading="lazy">'
+    tiles = "".join(f'<a href="{r}mcp/#tiers">{example_image(r, k+"-large")}'
                     f'<b>{tr(*TIER_NAME[k])}</b><span>{tr(*span) if isinstance(span, tuple) else span}</span></a>'
                     for k, span in RANGES)
     return (f'<section id="medals" class="night"><div class="inner"><div class="line"><h2>{tr("Six planetary tiers", "六个星球等级")}</h2>'
@@ -127,7 +134,8 @@ def page(k, agent, demo=None):
 <link rel="alternate" type="text/plain" href="{r}llms.txt" title="llms.txt">
 <link rel="preload" href="{r}assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{r}assets/dawn.css">
-<link rel="preload" as="image" href="{r}assets/planets/diamond-large.webp" fetchpriority="high">
+<link rel="preload" as="image" media="(max-width: 600px)" href="{planet(r, 'diamond-large', True)}" fetchpriority="high">
+<link rel="preload" as="image" media="(width > 600px)" href="{planet(r, 'diamond-large')}" fetchpriority="high">
 <meta name="theme-color" content="#F6F9FF">
 <link rel="icon" sizes="16x16 24x24 32x32 48x48" href="{r}assets/favicon.ico">
 <link rel="apple-touch-icon" href="{r}assets/apple-touch-icon.png">
@@ -145,6 +153,7 @@ def page(k, agent, demo=None):
 <div class="sky" aria-hidden="true"><div class="sun"></div><div class="horizon"></div></div>
 <div class="wrap">
 <header><a class="logo" href="./" aria-label="{t['home']}"><img class="mark" src="{r}assets/logo.webp" alt="" width="36" height="36"><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">{t['menu']}</button><nav id="mainnav" aria-label="{tr("Main", "主导航")}">{nav}</nav><div class="lang" role="group" aria-label="{tr("Language", "语言")}">{langsw}</div>{sign_in(tr)}</div></header>
+<script>{(HERE / "gallery.js").read_text(encoding="utf-8")}</script>
 <main id="main" class="home">
 <section id="lookup" class="hero">
 <div class="intro"><div class="tag"><span class="mission">{mission}</span></div><h1>{title}</h1><p class="sub">{sub}</p>
@@ -153,7 +162,7 @@ def page(k, agent, demo=None):
 <section id="how"><section id="coverage"><div class="line"><h2>{tr("What does a check show?", "一次查询，能看清什么？")}</h2>
 {browse_link(r, tr)}</div>
 <div class="case"><a class="planet" href="{url}"><span>Notion<code>com.notion/mcp</code></span>
-<img src="{r}assets/planets/{file}.webp" alt="" width="900" height="900" loading="lazy">
+{example_image(r, file)}
 <strong>{tr(*TIER_NAME[tier])}　{tr(*span) if isinstance(span,tuple) else span}</strong></a>
 <div class="facts"><div class="total"><b>{demo["score"] if demo["score"] is not None else "—"}</b> / 100 <strong>{tr("MCP Transparency Score","MCP 透明度分")}</strong></div>
 <p>{status_line(demo,tr)}</p>{bars}
@@ -177,12 +186,7 @@ def page(k, agent, demo=None):
 <footer class="homefoot">{footer(r, tr, True)}<p>{tr("Results come from public, verifiable information: a reference before you work together, not an endorsement or guarantee.", "结果来自公开、可核验的信息，是合作前的参考，不是背书或保证。")}</p><small>© 2026 Synthfide</small></footer>
 </div>
 <script data-part="planets">
-(function(){{const controls=document.getElementById('switch');
-if(!controls)return;
-const slides=document.querySelectorAll(".stage figure");let index=0; controls.hidden=false;
-controls.querySelectorAll('button').forEach((button,i)=>button.onclick=()=>{{
-slides[index].hidden=true; index=(index+(i?1:-1)+slides.length)%slides.length;slides[index].hidden=false;
-}})}})();
+{(HERE / "planets.js").read_text(encoding="utf-8")}
 </script>
 <script>
 document.querySelectorAll('.lang a[hreflang]').forEach(function(a){{a.addEventListener('click',function(){{try{{localStorage.setItem('sf-lang',a.getAttribute('hreflang'))}}catch(e){{}}}})}});

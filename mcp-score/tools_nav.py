@@ -1,6 +1,7 @@
 """Every tool page on the site, in the order people look for them: each footer links all of them,
 so any tool is at most one step from any page (tests/test_site_rules.py checks it)."""
 from datetime import date, timedelta
+import hashlib
 import json
 from pathlib import Path
 
@@ -49,6 +50,16 @@ def id_jump(root, tr, plan=PLAN):
             f'{tr("Get an ID for your agent", "给智能体领一个编号")} ↓</a>')
 
 
+def image_url(path):
+    data = (Path(__file__).resolve().parents[1] / "assets" / path).read_bytes()
+    return f"assets/{path}?v={hashlib.sha256(data).hexdigest()[:10]}"
+
+
+def planet(r, file, small=False):
+    suffix = "-sm" if small and file != "pending" else ""
+    return r + image_url(f"planets/{file}{suffix}.webp")
+
+
 def get_id(root, tr, plan=PLAN):
     """The home page's way to an ID. The line about the Explorer plan goes away by itself after its last day."""
     if not plan["opened"]:
@@ -61,16 +72,25 @@ def get_id(root, tr, plan=PLAN):
         (2, "#72efff", 27), (3, "#cbff72", 51), (4, "#dab0ff", 57), (0, "#ffe396", 55),
         (7, "#ffc8eb", 45), (4, "#ffe778", 35), (6, "#a9dfff", 55), (7, "#ffbade", 58),
     )
-    art = "/assets/art/"
+
+    def art(name, small=False):
+        return "/" + image_url("art/" + name + ("-sm" if small else "") + ".webp")
+
+    def layer(i, bg, small=False):
+        suffix = "-sm" if small else ""
+        return (f"--hero{suffix}:url({art(f'lead{i}', small)});"
+                f"--scene{suffix}:url({art(f'b{bg}', small)})")
+
     script = (Path(__file__).resolve().parents[1] / "site/portraits.js").read_text(encoding="utf-8")
     buttons = "".join(
         f'<button type="button" aria-label="{tr("Character", "角色")} {i+1}" aria-pressed="{str(i == 3).lower()}" '
-        f'data-hero="{art}lead{i}.webp" data-scene="{art}b{bg}.webp" data-accent="{accent}" '
+        f'data-hero="{art("lead"+str(i))}" data-scene="{art("b"+str(bg))}" '
+        f'data-hero-sm="{art("lead"+str(i), True)}" data-scene-sm="{art("b"+str(bg), True)}" data-accent="{accent}" '
         f'data-horizon="{horizon}%" style="--pos:{100*i/11:.6f}%"></button>'
         for i, (bg, accent, horizon) in enumerate(scenes))
     return f'''<div id="getid" class="theatre" role="region" aria-labelledby="id-title">
   <div class="id-art" aria-hidden="true">
-    <div class="take" data-id="3" style="--hero:url({art}lead3.webp);--scene:url({art}b5.webp);--accent:#69ffec">
+    <div class="take" data-id="3" style="{layer(3, 5)};{layer(3, 5, True)};--accent:#69ffec">
       <div class="world"></div><div class="herofig"><div></div></div><div class="glints"></div>
     </div>
   </div>
@@ -120,7 +140,11 @@ def stage(r, tr, tier=None):
         loading = 'hidden' if pictures else ''
         priority = 'loading="lazy"' if pictures else 'fetchpriority="high"'
         caption = tr(*span) if isinstance(span, tuple) else span
-        pictures.append(f'<figure {loading}><img alt="" src="{r}assets/planets/{file}.webp" width="900" height="900" {priority}>'
+        src = planet(r, file) if tier is None else f"{r}assets/planets/{file}.webp"
+        img = f'<img alt="" src="{src}" width="900" height="900" {priority}>'
+        if tier is None:
+            img = f'<picture><source media="(max-width: 600px)" srcset="{planet(r, file, True)}">{img}</picture>'
+        pictures.append(f'<figure {loading}>{img}'
                         f'<figcaption>{tr(*TIER_NAME[k])} <small>{caption}</small></figcaption></figure>')
     buttons = "" if tier else (f'<div class="switch" id="switch" hidden><button type="button" aria-label="{tr("Previous tier","上一个等级")}">←</button>'
                               f'<button type="button" aria-label="{tr("Next tier","下一个等级")}">→</button></div>')

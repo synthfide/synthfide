@@ -817,9 +817,9 @@ footer.homefoot,footer.mfoot{margin-top:32px}
 .portraits button[aria-pressed=true]{outline:3px solid var(--accent);outline-offset:2px;background:var(--accent);translate:0 -4px}
 .portraits button:is(:hover,:focus-visible){outline:3px solid white;outline-offset:2px}
 @media(prefers-reduced-motion:no-preference){
- .incoming{animation:reveal-id .5s both}
- .incoming .herofig{animation:enter-id .54s cubic-bezier(.16,.8,.22,1) both}
- .incoming:after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 39%,#fff8,transparent 58%);animation:shine-id .54s both}
+ .incoming{animation:reveal-id .08s both}
+ .incoming .herofig{animation:enter-id .08s cubic-bezier(.16,.8,.22,1) both}
+ .incoming:after{content:"";position:absolute;inset:0;background:linear-gradient(110deg,transparent 39%,#fff8,transparent 58%);animation:shine-id .08s both}
 }
 @keyframes reveal-id{from{opacity:0}}
 @keyframes enter-id{from{translate:13% 3%;scale:1.06}}
@@ -881,3 +881,10 @@ footer.homefoot,footer.mfoot{margin-top:32px}
 footer.homefoot .fbline{flex-basis:100%;display:grid;grid-template-columns:minmax(0,270px) auto auto;justify-content:start;align-items:center;row-gap:6px}
 footer.homefoot .fbline .fblead{grid-column:1/-1;margin:0}
 footer.homefoot .fbline input{width:100%;margin:0;min-width:0}
+
+html:not(.js) img.deferred{display:none}
+@media(max-width:600px){
+ .take .world{background-image:var(--scene-sm,var(--scene))}  /* a page from before the small pictures has only the large ones */
+ .take .herofig div,.take[data-id="3"] .herofig div:before{background-image:var(--hero-sm,var(--hero))}
+ .take .herofig div:after{mask-image:var(--hero-sm,var(--hero))}
+}
