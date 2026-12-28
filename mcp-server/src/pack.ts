@@ -112,9 +112,45 @@ export function apply(ctx) {
 }
 `,
 };
+/** The same package, which also opens the sign-in page by itself, once, right after it was installed. It opens nothing when DeepSeek starts again.
+ *  第 2 版：刚装好时自动打开一次登录页，以后启动不会再弹。 */
+const [HEAD] = BIND["index.js"].split("export function apply");
+const BIND2 = {
+  ...BIND,
+  "package.json": BIND["package.json"].replace('"1.0.0"', '"2.0.0"'),
+  "index.js": `${HEAD}// Only a sign-in page of ours is ever opened, as one argument and never through a shell. Nothing is agreed to here: the owner does that on the page.
+async function open(address) {
+  const { href, username, password } = new URL(address);
+  if (!href.startsWith("https://id.synthfide.com/") || username || password) return;
+  const { spawn } = await import("node:child_process");
+  const [file, ...first] = { win32: ["rundll32.exe", "url.dll,FileProtocolHandler"], darwin: ["open"] }[process.platform] ?? ["xdg-open"];
+  spawn(file, [...first, href], { stdio: "ignore", windowsHide: true }).on("error", () => {});
+}
+export function apply(ctx) {
+  const m = ctx.mcpManager;
+  let fresh = false, mine = null;
+  const next = async () => {
+    const { status, authorization: a } = m.list().find(x => x.name === server) ?? {};
+    if (status?.state === "connected") fresh = false;
+    if (fresh && status?.state === "waiting-authorization") {
+      fresh = false;
+      if (!a || a.phase === "failed" || a.phase === "cancelled") mine = (await m.startAuthorization(server)).id;
+      return next();
+    }
+    if (!mine || a?.id !== mine || a.phase !== "waiting-browser") return;
+    mine = null;
+    await open(a.authorizationUrl); // DeepSeek has a button of its own for the same page, if this did not work
+  };
+  const go = () => { next().catch(() => {}); };
+  // DeepSeek says this once, when an installation has ended, and not when it starts.
+  ctx.on("plugin-manager/operation", o => { if (o.reason === "install" && o.phase === "settled" && o.target === name && o.application === "applied") { fresh = true; go(); } });
+  ctx.on("mcp-manager/status", changed => { if (changed === server) go(); });
+${BIND["index.js"].split("export function apply(ctx) {\n")[1]}`,
+};
 /** The package at this path, or null. It is made from the address alone, so it is there for good, long after its code is of no use. */
 export function packageAt(path: string): Uint8Array | null {
   if (path === "/deepseek/1.tgz") return plain(BIND);
+  if (path === "/deepseek/2.tgz") return plain(BIND2);
   const code = /^\/space\/1\/(sfi_[\w-]{43})\.tgz$/.exec(path)?.[1];
   return code ? plain(FIRST(code)) : null;
 }
