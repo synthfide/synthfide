@@ -22,14 +22,14 @@ test("EN and ZH have the same sections, nav and copy buttons", () => {
   const nav = (h) => [...h.match(/<nav[^>]*>(.*?)<\/nav>/s)[1].matchAll(/href="([^"]+)"/g)].map((m) => m[1].replace(/^\.\.\//, "./"));
   const copies = (h) => (h.match(/class="copy"/g) ?? []).length;
   assert.deepEqual(ids(zh), ids(en));
-  assert.deepEqual(ids(en), ["lookup",...(SPACE?["space"]:[]),"daily","how","medals","coverage"]);
+  assert.deepEqual(ids(en), ["lookup","how","coverage","medals",...(SPACE?["space"]:[]),"daily"]);
   for (const h of [zh,en]) {
-    const hero=h.split('<section id="lookup">')[1].split("</section>")[0];
+    const hero=h.split('<section id="lookup" class="hero">')[1].split("</section>")[0];
     assert.match(hero, /class="mission".*<h1>.*class="sub".*class="hsearch".*type="submit".*id="examples".*class="free"/s);
     assert.doesNotMatch(hero.replace(/<[^>]+>/g,""), /MCP|A2A|Registry|仓库地址/);
     assert.equal((h.split('<section id="coverage">')[1].split("</section>")[0].match(/<li>/g)||[]).length,8);
-    assert.match(hero, /class="free".*id="early"/s);  // owners see Early Claim on the first screen
-    assert.doesNotMatch(hero.match(/data-live="([^"]*)"/)[1], /MCP|A2A|Registry/);
+    assert.match(h, /class="free".*id="getid".*id="claim".*id="early"/s);
+    assert.doesNotMatch(h.match(/data-live="([^"]*)"/)[1], /MCP|A2A|Registry/);
     assert.equal(copies(h),1);
   }
   assert.deepEqual(nav(zh), nav(en));
@@ -220,14 +220,15 @@ test("home shows the six medals, each linked to the tier rules, in both language
     const row = h.split('<div class="tierrow">')[1].split("</div>")[0];
     assert.deepEqual([...row.matchAll(/<b>([^<]+)<\/b>/g)].map((m) => m[1]), names);
     assert.equal((row.match(/mcp\/#tiers"/g) || []).length, 6);
-    for (const k of ["diamond","platinum","gold","silver","bronze","starter"]) assert.match(row, new RegExp(`mcp/medals/${k}\\.webp`));
+    for (const k of ["diamond","platinum","gold","silver","bronze","starter"]) assert.match(row, new RegExp(`assets/planets/${k}-large\\.webp`));
   }
 });
 
 test("home explains how the score works and links the full rules and the ecosystem report", () => {
   for (const h of [en, zh]) {
-    const how = h.split('<section id="how">')[1].split("</section>")[0];
-    assert.equal((how.match(/<h3>/g) || []).length, 4);
+    const how = h.split('<section id="how">')[1].split('<div class="duo">')[0];
+    assert.equal((how.match(/class="gt"/g) || []).length, 4);
+    assert.doesNotMatch(how, /howcards/);
     assert.match(how, /mcp\/#how">/);
     assert.match(how, /mcp\/report\/">/);
     assert.match(how, /<b>12<\/b>.*<b>6<\/b>/s);

@@ -18,6 +18,50 @@ def check_suggestion_size(raw):
         raise SystemExit(f"suggest.json too large: {len(raw)} bytes raw, {compressed} bytes gzip")
 
 
+def check_lists(base, ids, bad):
+    from hashlib import sha256
+    with open(os.path.join(base, "dawn.css"), encoding="utf-8") as f:
+        css = f.read()
+        if not css.strip():
+            bad.append("empty dawn.css")
+    version = sha256(css.encode()).hexdigest()[:10]
+    with open(os.path.join(base, "api", "filter.json"), encoding="utf-8") as f:
+        rows = json.load(f)
+    if (not isinstance(rows, list) or not rows or len(rows) != len(ids)
+            or any(not isinstance(row, list) or len(row) != 8 or row[0] != i
+                   for row, i in zip(rows, ids))):
+        bad.append("filter.json differs from the directory")
+
+    count = (len(ids) + 99) // 100
+    pages = os.path.join(base, "page")
+    if (set(os.listdir(pages)) if os.path.isdir(pages) else set()) != {str(n) for n in range(2, count+1)}:
+        bad.append("wrong number of list pages")
+    for n in range(1, count+1):
+        root = "../" if n == 1 else "../../../"
+        path = base if n == 1 else os.path.join(pages, str(n))
+        with open(os.path.join(path, "index.html"), encoding="utf-8") as f:
+            text = f.read()
+        if (not text.lstrip().lower().startswith("<!doctype html") or not text.rstrip().lower().endswith("</html>")
+                or f'href="{root}agents/dawn.css?v={version}"' not in text):
+            bad.append(f"incomplete page {n}")
+        body = text.partition('id="alist"')[2].partition("<tbody>")[2].partition("</tbody>")[0]
+        if re.findall(r'href="' + re.escape(root) + r'agents/a/([^"]+)/"', body) != ids[(n-1)*100:n*100]:
+            bad.append(f"wrong profile links on page {n}")
+        pager = text.partition('id="apager"')[2].partition("</section>")[0]
+        def target(i):
+            return root + ("agents/" if i == 1 else f"agents/page/{i}/") + "#alist"
+        links = []
+        if n > 1:
+            links.append(("prev", target(n-1)))
+        links.extend(("", target(i)) for i in range(1, count+1)
+                     if i != n and (count <= 50 or abs(i-n) <= 4 or i in (1, count)))
+        if n < count:
+            links.append(("next", target(n+1)))
+        if (re.findall(r'<a (?:rel="([^"]+)" )?href="([^"]+)"', pager) != links
+                or count > 1 and f'aria-current="page">{n}</span>' not in pager):
+            bad.append(f"wrong pagination on page {n}")
+
+
 def check(out):
     """Problems with a built agents folder (empty when it is complete): the index lists at least one agent;
     every listed agent's data parses and names that agent, and its page is a whole HTML document; the
@@ -46,6 +90,15 @@ def check(out):
             bad.append("incomplete " + f)
     if not os.path.isfile(os.path.join(base, "agents.css")) or not os.path.getsize(os.path.join(base, "agents.css")):
         bad.append("missing agents.css")
+    try:
+        with open(os.path.join(base, "index.html"), encoding="utf-8") as f:
+            first = f.read()
+        if ("agents/dawn.css" in first or "agents/api/filter.json" in first
+                or os.path.exists(os.path.join(base, "api", "filter.json"))
+                or os.path.exists(os.path.join(base, "dawn.css"))):
+            check_lists(base, ids, bad)
+    except (OSError, ValueError) as e:
+        bad.append(f"unreadable directory ({type(e).__name__})")
     for i in ids:
         if not isinstance(i, str) or not ID_RE.match(i):
             bad.append(f"bad id {i!r}"[:80])

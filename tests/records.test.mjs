@@ -20,7 +20,7 @@ function load(pages=[]) {
   assert.equal(read("assets/query-fields.js"),read("mcp-server/src/query-fields.js"));
   const website=read("assets/query-fields.js").split("export function validFields")[0].split("export ")[1].trim();
   assert.ok(read("assets/search.js").includes(website));
-  runInNewContext(read("assets/query-fields.js").replaceAll("export function","function")+"\n"+read("assets/records.js").split("\n").slice(1).join("\n"),{document,fetch,URLSearchParams,location:{search:"?lang=zh&via=ignored"},
+  runInNewContext(read("assets/query-fields.js").replaceAll("export function","function")+"\n"+read("assets/records-dawn.js").split("\n").slice(1).join("\n"),{document,fetch,URLSearchParams,location:{search:"?lang=zh&via=ignored"},
     navigator:{language:"en",clipboard:{writeText:async t=>clipboard.push(t)}}});
   ui.number.value=number;
   ui.action.value="connect";

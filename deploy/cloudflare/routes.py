@@ -1,6 +1,6 @@
 """Cloudflare side of the site deploy: routes, the preview DNS record and Workers that are no longer used.
 
-  python routes.py live HOST [HOST ...] > live.json   routes of the site Workers today, {pattern: worker}
+  python routes.py live HOST [HOST ...] > live.json   routes per host and occupied Worker names
   python routes.py apply OUT/plan.json                 make the routes match the plan; remove unused site Workers
   python routes.py dns NAME                            proxied record for NAME (a name served only by Workers)
 
@@ -47,8 +47,15 @@ def host(pattern):
 
 def live(hosts):
     z = zone_id()
-    return {r["pattern"][len(h) + 1:-1]: r["script"] for r in routes(z) for h in [host(r["pattern"])]
-            if h in hosts and (r.get("script") or "").startswith(PREFIX) and r["pattern"].endswith("*")}
+    by_host = {h: {} for h in sorted(hosts)}
+    for r in routes(z):
+        pattern = r["pattern"]
+        h = host(pattern)
+        if h in by_host and (r.get("script") or "").startswith(PREFIX) and pattern.endswith("*"):
+            by_host[h][pattern[len(h)+1:-1]] = r["script"]
+    acct = os.environ["CLOUDFLARE_ACCOUNT_ID"]
+    scripts = call("GET", f"/accounts/{acct}/workers/scripts")["result"]
+    return {"snapshots": list(by_host.values()), "occupied": [s["id"] for s in scripts]}
 
 
 def apply(plan_path):

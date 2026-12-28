@@ -1,0 +1,22 @@
+{
+  "name": "com.notion/mcp",
+  "score": 75,
+  "tier": "bronze",
+  "passed": 6,
+  "status": {
+    "namespace": "pass",
+    "source_link": "miss",
+    "ownership": "pass",
+    "docs": "miss",
+    "setup": "pass",
+    "license": "na",
+    "versions": "na",
+    "security": "miss",
+    "distribution": "pass",
+    "version_match": "na",
+    "active": "pass",
+    "recent": "pass"
+  },
+  "checked_at": "2026-12-24T04:30:27Z",
+  "pending": 0
+}

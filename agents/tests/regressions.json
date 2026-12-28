@@ -1580,7 +1580,7 @@
 "mutate": [
 [
 "agents/tests/replay.py",
-"\".github\", \"assets\")",
+"\".github\", \"assets\", \"site\")",
 "\".github\")"
 ]
 ]

@@ -14,7 +14,7 @@ import json, os, re, shutil, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 SOURCE = ("agents", "mcp-score", "mcp-server/src", ".github/workflows")  # replaced as a whole by an old version
-COPY = ("agents", "mcp-score", "mcp-server", ".github", "assets")
+COPY = ("agents", "mcp-score", "mcp-server", ".github", "assets", "site")
 RUNNER = r'''
 import json, os, sys, traceback, unittest
 sys.path[:0] = [os.getcwd()]

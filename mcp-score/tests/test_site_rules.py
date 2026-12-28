@@ -31,6 +31,19 @@ class WorksWithoutJavaScript(unittest.TestCase):
         en, zh = (lambda e, z: e), (lambda e, z: z)
         off, on = {"opened": None, "last": "2027-03-31"}, {"opened": "2027-01-05", "last": "2027-03-31"}
         for tr in (en, zh):
+            self.assertEqual("", N.id_jump("/", tr, off))
+            self.assertIn('href="#getid"', N.id_jump("/", tr, on))
+            block = N.get_id("/", tr, on)
+            self.assertEqual(1, block.count('id="getid"'))
+            self.assertIn('class="portraits" hidden', block)
+            self.assertEqual(12, block.count('data-hero="'))
+            self.assertEqual(1, block.count('aria-pressed="true"'))
+            self.assertNotIn('<img', block)
+            for i in range(12):
+                self.assertIn(f'aria-label="{tr("Character", "角色")} {i+1}" aria-pressed="{str(i == 3).lower()}" '
+                              f'data-hero="/assets/art/lead{i}.webp"', block)
+            self.assertIn('--hero:url(/assets/art/lead3.webp);--scene:url(/assets/art/b5.webp)', block)
+            self.assertIn(tr("12 characters, 10 colors", "12 个角色，10 种颜色"), block)
             self.assertEqual("", N.sign_in(tr, off) + N.get_id("/", tr, off) + N.get_id_line(tr, off))
             self.assertIn('data-until="2027-04-01T00:00:00-12:00"', N.get_id("/", tr, on))
             for part in (N.sign_in(tr, on), N.get_id("/", tr, on), N.get_id_line(tr, on)):
@@ -56,8 +69,9 @@ class WorksWithoutJavaScript(unittest.TestCase):
             for old in ("Show an agent is yours", "证明智能体", "Verify an agent with"):
                 self.assertNotIn(old, page, p)
         self.assertIn('<section class="mhero">{no_website(root, T)}<div class="tag">{T(*VERIFY[1:])}</div>', read("agents", "agent_build.py"))
-        # The way in belongs right below the box for tool owners. / 入口在项目方黄框的正下方。
-        self.assertRegex(read("site", "build.py"), r'<a id="early"[^\n]*</a>\{get_id\(r, tr\)\}\n</section>')
+        home = read("site", "build.py")
+        self.assertIn('{id_jump(r, tr)}</div>{stage(r,tr)}</section>\n{get_id(r, tr)}\n<section id="how">', home)
+        self.assertRegex(home, r'<section id="daily"[\s\S]*?</section></div>\n<div class="owner" id="claim">[^\n]*\n  <a id="early"')
         # The links here show as soon as a day is filled in, and the ID site opens on that day: so it is never a later day.
         today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
         self.assertLessEqual(N.PLAN["opened"] or "", today)
@@ -540,7 +554,7 @@ class NoLearningNeeded(unittest.TestCase):
         for html in (read("index.html"), read("zh/index.html")):
             self.assertNotIn("mcp/mcp.js", html)
         for html in (read("404.html"), build.index_page([], "../", 0)):
-            self.assertEqual(html.count(build.ver("mcp/mcp.js")), 1)
+            self.assertEqual(html.count(build.ver("mcp/dawn.js")), 1)
         for html in (read("index.html"), read("zh/index.html"), read("404.html"), build.index_page([], "../", 0)):
             self.assertNotIn("assets/search.js", html)
             self.assertEqual(html.count(search.decode().replace("\r\n", "\n")), 1)
@@ -750,9 +764,9 @@ class FixedAfterReview(unittest.TestCase):
 
     def test_style_script_and_icon_addresses_change_with_the_files(self):
         t = self.BD.page("t", "d", "", "/", "https://synthfide.com/")
-        self.assertRegex(t, r'href="/assets/site\.css\?v=[0-9a-f]{10}"')
-        self.assertRegex(t, r'href="/mcp/mcp\.css\?v=[0-9a-f]{10}"')
-        self.assertRegex(t, r'src="/mcp/mcp\.js\?v=[0-9a-f]{10}"')
+        self.assertRegex(t, r'href="/assets/dawn\.css\?v=[0-9a-f]{10}"')
+        self.assertRegex(t, r'href="/mcp/dawn\.css\?v=[0-9a-f]{10}"')
+        self.assertRegex(t, r'src="/mcp/dawn\.js\?v=[0-9a-f]{10}"')
         self.assertRegex(t, r'<link rel="icon"[^>]* href="/assets/favicon\.ico\?v=[0-9a-f]{10}"')  # browsers keep an icon for weeks
 
     def test_agent_search_hint_follows_the_language_switch(self):
@@ -836,9 +850,19 @@ class OneTopBar(unittest.TestCase):
                          "mcp/improved/index.html", "mcp/s/io.github.demo/tool/index.html", "privacy/index.html", "terms/index.html", "404.html"} <= files.keys())
         for path, html in files.items():
             self.assertEqual(self.bar(html), self.bar(read("404.html")), path)
-            if path not in ("mcp/index.html", "404.html"):
+            if path.startswith("mcp/browse/"):
+                self.assertEqual(html.count('role="search"'), 1)
+            elif path not in ("mcp/index.html", "404.html"):
                 self.assertNotIn('role="search"', html, path)
         for html in [read("index.html"), read("zh/index.html"), *files.values()]:
             foot = html.split("<footer")[1].split("</footer>")[0]
             for dest in ("mcp/report/", "mcp/early/"):
                 self.assertIn(dest, foot)
+
+class StageNames(unittest.TestCase):
+    def test_the_picture_on_the_stage_never_moves_a_paragraph_on_another_page(self):  # both were once named "lead", and an opening paragraph left its place
+        css = re.sub(r"/\*.*?\*/", "", read("assets", "dawn.css"), flags=re.S)
+        self.assertIn('class="herofig"', read("index.html"))
+        for rule, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):
+            if re.search(r"\.lead\b", rule):
+                self.assertNotIn("position:absolute", body.replace(" ", ""), rule)

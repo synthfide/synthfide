@@ -11,8 +11,8 @@ const pages = {
 const browser = await chromium.launch({ channel: process.env.CHROME });
 test.after(() => browser.close());
 
-async function open(path, viewport = { width: 1100, height: 800 }) {
-  const page = await browser.newPage({ viewport }), sent = [], service = { ok: true, wait: null };
+async function open(path, viewport = { width: 1100, height: 800 }, locale = path === "/zh/" ? "zh-CN" : "en-US") {
+  const page = await browser.newPage({ viewport, locale }), sent = [], service = { ok: true, wait: null };
   page.setDefaultTimeout(5000);
   await page.route("**/*", async route => {
     const url = new URL(route.request().url()), file = url.pathname.slice(1);
@@ -22,7 +22,7 @@ async function open(path, viewport = { width: 1100, height: 800 }) {
     }
     if (url.origin !== site) return route.abort();
     if (pages[url.pathname]) return route.fulfill({ contentType: "text/html; charset=utf-8", body: pages[url.pathname] });
-    try { return await route.fulfill({ contentType: file.endsWith(".css") ? "text/css" : file.endsWith(".js") ? "text/javascript" : undefined, body: read(file.replace(/^mcp\/(mcp\.(js|css))$/, "mcp-score/static/$1")) }); } catch { return route.fulfill({ status: 404, body: "" }); }
+    try { return await route.fulfill({ contentType: file.endsWith(".css") ? "text/css" : file.endsWith(".js") ? "text/javascript" : undefined, body: read(file.replace(/^mcp\/((?:mcp|dawn)\.(js|css))$/, "mcp-score/static/$1")) }); } catch { return route.fulfill({ status: 404, body: "" }); }
   });
   await page.goto(site + path);
   return { page, sent, service, link: page.locator(path === "/agent" ? "[data-fb-wrong-agent]" : "[data-fb-open]"), input: page.locator(".fbline input"), cancel: page.locator(".fbline .fbno"), send: page.locator(".fbline button:not(.fbno)") };
@@ -61,6 +61,24 @@ test("the box starts at the left edge, with Send and Cancel right after it on on
     assert.ok(Math.abs(i.x - foot.x) <= 1, where + ": left edge");
     for (const [a, b] of [[i, s], [s, c]]) { assert.ok(b.x - a.x - a.width <= 8, where + ": gap"); assert.ok(Math.abs(a.y + a.height / 2 - b.y - b.height / 2) <= 2, where + ": one line"); }
     assert.ok(c.x + c.width <= width, where + ": inside the screen");
+    await page.close();
+  }
+});
+
+test("inner feedback also works with Chinese browser preferences", async () => {
+  for (const width of [360, 1100, 1500]) {
+    const { page, link, input, send, cancel } = await open("/inner", { width, height: 740 }, "zh-CN");
+    await link.click();
+    assert.equal((await cancel.innerText()).trim(), "取消");
+    const [i,s,c,f] = await Promise.all([input,send,cancel,page.locator("footer")].map(x => x.boundingBox()));
+    assert.ok(Math.abs(i.x-f.x) <= 1);
+    for (const [a,b] of [[i,s],[s,c]]) {
+      assert.ok(b.x-a.x-a.width >= 0 && b.x-a.x-a.width <= 8);
+      assert.ok(Math.abs(a.y+a.height/2-b.y-b.height/2) <= 2);
+    }
+    assert.ok(c.x+c.width <= width);
+    await cancel.click();
+    assert.equal(await input.count(),0);
     await page.close();
   }
 });

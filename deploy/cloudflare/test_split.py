@@ -60,6 +60,13 @@ class Split(unittest.TestCase):
         self.assertEqual(a, b)
         self.assertIn(("*", "synthfide-site-00"), a)
 
+    def test_directories_have_room_for_shared_and_moving_files(self):
+        paths = [f"{prefix}{i:05d}/index.html" for prefix in ("mcp/browse/", "agents/page/") for i in range(1600)]
+        workers = split.pack(split.plan(paths))
+        self.assertEqual(sum(len(fs) for worker in workers for _, fs in worker), len(paths))
+        self.assertTrue(all(sum(len(fs) for _, fs in worker) <= split.CAP for worker in workers))
+        self.assertLessEqual(self.old[0]+900+2,19000)
+
     def test_route_patterns_have_no_infix_wildcard(self):
         _, plan = self.build(self.names(500, 3))
         for r in plan["routes"]:
@@ -216,7 +223,7 @@ class Static(unittest.TestCase):
     def test_serves_the_home_pages_styles_and_scripts(self):
         import static
         fs = static.files()
-        for p in ("index.html", "zh/index.html", "records/index.html", "assets/records.js", "llms.txt", "assets/site.css", "mcp/mcp.css", "mcp/mcp.js",
+        for p in ("index.html", "zh/index.html", "records/index.html", "assets/records.js", "assets/records-dawn.js", "assets/dawn.css", "agents/dawn.css", "mcp/dawn.css", "mcp/dawn.js", "llms.txt", "assets/site.css", "mcp/mcp.css", "mcp/mcp.js",
                   "agents/agents.css"):
             self.assertIn(p, fs)
         self.assertTrue(fs["mcp/mcp.js"].startswith(b"window.SF_RULES="))
@@ -340,7 +347,7 @@ class Static(unittest.TestCase):
         self.assertEqual(len(tiers), 6)
         for t in tiers:
             self.assertIn(folder + t + ext, files)
-        self.assertTrue([p for p in shown if p.startswith("mcp/medals/")])
+        self.assertEqual({f"assets/planets/{t}-large.webp" for t in tiers}, {p for p in shown if p.endswith("-large.webp")})
 
     def test_new_files_are_routed_before_the_deploy_and_served_files_are_left_alone(self):
         import routes

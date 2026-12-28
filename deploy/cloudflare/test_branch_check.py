@@ -1,3 +1,4 @@
+import shutil
 import pathlib, subprocess, tempfile, unittest
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "branch-check.sh"
@@ -26,7 +27,7 @@ class BranchCheckTest(unittest.TestCase):
         self.git("commit", "-qm", name)
 
     def look(self):
-        done = subprocess.run([SCRIPT, "list"], cwd=self.dir.name, capture_output=True, text=True)
+        done = subprocess.run([shutil.which("bash"), SCRIPT.as_posix(), "list"], cwd=self.dir.name, capture_output=True, text=True)
         return done.returncode, [line.split(" ", 1)[1] for line in done.stdout.splitlines()]
 
     def test_clean_branches_pass(self):
@@ -61,10 +62,10 @@ class BranchCheckTest(unittest.TestCase):
             for name in ("old", "mcp-data#old", "fixed", "mcp-data"):
                 self.git("push", "-q", "origin", "HEAD:refs/heads/" + name)
             self.git("fetch", "-q", "origin")
-            found = subprocess.run([SCRIPT, "list"], cwd=self.dir.name, capture_output=True, text=True).stdout
-            pathlib.Path(self.dir.name, "found").write_text(found)
+            found = subprocess.run([shutil.which("bash"), SCRIPT.as_posix(), "list"], cwd=self.dir.name, capture_output=True, text=True).stdout
+            pathlib.Path(self.dir.name, "found").write_text(found, newline="\n")
             self.git("push", "-qf", "origin", self.base + ":refs/heads/fixed")  # put right in the meantime
-            done = subprocess.run([SCRIPT, "down", "found"], cwd=self.dir.name, capture_output=True, text=True)
+            done = subprocess.run([shutil.which("bash"), SCRIPT.as_posix(), "down", "found"], cwd=self.dir.name, capture_output=True, text=True)
             left = subprocess.run(["git", "branch", "--format=%(refname:short)"], cwd=far, capture_output=True, text=True).stdout.split()
         self.assertEqual((done.returncode, left), (3, ["fixed", "main", "mcp-data"]))
         self.assertIn("taken down / 已撤下: 2; left / 仍需处理: 2", done.stdout)

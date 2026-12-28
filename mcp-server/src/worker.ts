@@ -578,6 +578,10 @@ async function dispatch(request: Request, env: Env, ctx: Ctx | undefined, httpUs
       return json({ query: q, results: hits.map((h) => ({ name: h.name, score: h.score })), more: `${url.origin}/check?target=<name>` });
     }
     if ((env.HOSTED === "1" || binds(req)) && (path === "/.well-known/oauth-protected-resource" || path === "/.well-known/oauth-protected-resource/mcp")) return json(binds(req) ? { ...resourceMetadata, resource: resourceMetadata.resource + "?bind" } : resourceMetadata); // Antigravity stops unless this names the very address it was given
+    if (path === "/robots.txt" && (req.method === "GET" || req.method === "HEAD")) {
+      return new Response(req.method === "HEAD" ? null : "User-agent: *\nDisallow: /claim/github/\nAllow: /\n",
+        { headers: { "content-type": "text/plain; charset=utf-8" } });
+    }
     if (path === "/favicon.ico") return new Response(null, { status: 302, headers: { location: "https://synthfide.com/favicon.ico", "cache-control": "public, max-age=86400", ...CORS } });
     if (path === "/mcp/server-card") return json(serverCard(url.origin));
     if (path === "/.well-known/ai-catalog.json") return json(aiCatalog(url.origin));

@@ -16,7 +16,7 @@ SCAN = r"""
 const {chromium} = require("playwright");
 const [url, pages, limit] = [process.argv.at(-3), JSON.parse(process.argv.at(-2)), +process.argv.at(-1)];
 (async () => {
-  const b = await chromium.launch(), out = {};
+  const b = await chromium.launch(process.platform==="win32"?{channel:"msedge"}:{}), out = {};
   for (const w of [1280, 390]) for (const pg of pages) {
     const p = await b.newPage({viewport: {width: w, height: 900}});
     await p.route("https://mcp.synthfide.com/**", (rt) => rt.fulfill({status: 200, contentType: "application/json", headers: {"access-control-allow-origin": "*"}, body: JSON.stringify({claimed: false, early_no: null, remaining: 400, early_eligible: true})}));
@@ -50,10 +50,10 @@ class NoEmptyBands(unittest.TestCase):
         try:
             shutil.copytree(os.path.join(ROOT, "assets"), os.path.join(tmp, "assets"))
             m = os.path.join(tmp, "mcp"); os.makedirs(m)
-            shutil.copy(os.path.join(ROOT, "mcp-score/static/mcp.css"), m)
+            shutil.copy(os.path.join(ROOT, "mcp-score/static/dawn.css"), m)
             shutil.copytree(os.path.join(ROOT, "mcp-score/static/medals"), os.path.join(m, "medals"))
-            with open(os.path.join(ROOT, "mcp-score/static/mcp.js"), encoding="utf-8") as f:
-                BD.write(os.path.join(m, "mcp.js"), BD.js_labels() + f.read())
+            with open(os.path.join(ROOT, "mcp-score/static/dawn.js"), encoding="utf-8") as f:
+                BD.write(os.path.join(m, "dawn.js"), BD.js_labels() + f.read())
             for p in ("index.html", "zh/index.html", "404.html"):
                 os.makedirs(os.path.dirname(os.path.join(tmp, p)), exist_ok=True)
                 shutil.copy(os.path.join(ROOT, p), os.path.join(tmp, p))
@@ -69,7 +69,7 @@ class NoEmptyBands(unittest.TestCase):
             threading.Thread(target=httpd.serve_forever, daemon=True).start()
             try:
                 env = {**os.environ, "NODE_PATH": os.environ.get("NODE_PATH", "") + os.pathsep +
-                       subprocess.run([shutil.which("npm"), "root", "-g"], capture_output=True, text=True).stdout.strip()}
+                       subprocess.run([shutil.which("npm.cmd" if os.name == "nt" else "npm"), "root", "-g"], capture_output=True, text=True).stdout.strip()}
                 p = subprocess.run(["node", "-e", SCAN, f"http://127.0.0.1:{httpd.server_address[1]}/", json.dumps(pages), str(LIMIT)],
                                    capture_output=True, text=True, timeout=180, env=env)
             finally:

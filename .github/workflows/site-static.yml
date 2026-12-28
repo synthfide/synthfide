@@ -24,6 +24,10 @@ on:
       - "site/build.py"
       - "mcp-server/keys/explorer.json"
       - "agents/agents.css"
+      - "agents/dawn.css"
+      - "mcp-score/directory.py"
+      - "site/notion.json"
+      - "site/browse.json"
       - "deploy/cloudflare/static.py"
       - "deploy/cloudflare/split.py"
       - ".github/workflows/site-static.yml"
@@ -45,6 +49,10 @@ on:
       - "site/build.py"
       - "mcp-server/keys/explorer.json"
       - "agents/agents.css"
+      - "agents/dawn.css"
+      - "mcp-score/directory.py"
+      - "site/notion.json"
+      - "site/browse.json"
       - "deploy/cloudflare/static.py"
       - "deploy/cloudflare/split.py"
       - ".github/workflows/site-static.yml"
@@ -77,11 +85,14 @@ jobs:
       - name: Build
         run: |
           # Standalone builds use the published directory, with the checked-in snapshot for offline builds.
-          if curl -fsS --max-time 20 https://synthfide.com/agents/api/index.json -o "$RUNNER_TEMP/agents.json"; then
-            python3 site/build.py --agents "$RUNNER_TEMP/agents.json"
-          else
-            python3 site/build.py
+          inputs=()
+          if curl -fsS --max-time 20 https://synthfide.com/mcp/api/com.notion/mcp.json -o "$RUNNER_TEMP/notion.json"; then
+            inputs+=(--notion "$RUNNER_TEMP/notion.json")
           fi
+          if curl -fsS --max-time 20 https://synthfide.com/agents/api/index.json -o "$RUNNER_TEMP/agents.json"; then
+            inputs+=(--agents "$RUNNER_TEMP/agents.json")
+          fi
+          python3 site/build.py "${inputs[@]}"
           python3 deploy/cloudflare/static.py build _st
       - name: Tests
         run: python3 -m unittest discover -s deploy/cloudflare
