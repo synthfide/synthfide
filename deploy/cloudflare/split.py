@@ -116,7 +116,8 @@ def allocate(paths, live=None, occupied=()):
     from its live owner to its final owner, even after an interrupted deploy."""
     snapshots = live if isinstance(live, list) else [live or {}]
     current = {p: w for snapshot in snapshots for p, w in snapshot.items()}
-    held = {w: set() for w in sorted(set(current.values()))}
+    # Every owner in any snapshot: after an interrupted switch two hosts can send one prefix to different Workers.
+    held = {w: set() for w in sorted({w for snapshot in snapshots for w in snapshot.values()})}
     reserved = set(occupied) | held.keys()
     if len(reserved) > 100:
         raise SystemExit("Worker limit exceeded before upload")

@@ -76,3 +76,18 @@ class Transition(unittest.TestCase):
             counts[w] = counts.get(w,0)+1
             self.assertIn(p,held[w])
         self.assertLessEqual(max(counts.values()),split.CAP)
+
+    def test_rerun_after_a_switch_stopped_between_two_hosts(self):
+        a,b,c = (split.PREFIX+f"{i:02d}" for i in range(3))
+        paths = ["index.html"]+[f"mcp/s/{j}/index.html" for j in range(50)]
+        # c holds only this prefix, and only on the host whose routes come first
+        for snapshots in ([{"":a,"mcp/s/":c},{"":a,"mcp/s/":b}], [{"":a,"mcp/s/":b},{"":a,"mcp/s/":c}]):
+            table, held = split.allocate(paths,snapshots,[a,b,c])
+            for live in snapshots:
+                current = dict(live)
+                for pat in [None]+sorted(table,key=len,reverse=True):
+                    if pat is not None:
+                        current[pat] = table[pat]
+                    lookup = split.matcher(current)
+                    for p in paths:
+                        self.assertIn(p,held[current[lookup(p.removesuffix("index.html"))]])
