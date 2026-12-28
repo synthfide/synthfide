@@ -162,6 +162,11 @@ for (const mobile of [false, true]) test('a page left open while the pictures ch
     const url = await take.locator(selector).evaluate(el => getComputedStyle(el).backgroundImage);
     assert.match(url, new RegExp('/assets/art/' + name + (mobile ? '-sm' : '') + '\\.webp"\\)$'));
   }
+  // and after the phone is turned, or the window made narrow
+  await page.setViewportSize({width: mobile ? 844 : 390, height: 700});
+  const want = '/assets/art/lead0' + (mobile ? '' : '-sm') + '.webp")';
+  await page.waitForFunction(want => getComputedStyle(document.querySelector('.take[data-id="0"] .herofig div')).backgroundImage.endsWith(want)
+    && getComputedStyle(document.querySelector('.take[data-id="0"] .world')).backgroundImage.includes('/assets/art/b0'), want, {timeout: 5000});
 });
 
 test('the new style file still draws a page from before the small pictures on a phone', async t => {

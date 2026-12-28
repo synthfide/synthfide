@@ -46,6 +46,17 @@
     gallery.fill(buttons.map((_, i) => i), prepare);
   }));
 
+  function dress(take, pair, small) {
+    ['--hero', '--scene'].forEach((name, i) => take.style.setProperty(name + (small ? '-sm' : ''), 'url(' + pair[i] + ')'));
+  }
+
+  // Turning a phone can ask for the other size, which may only be left at its plain address.
+  gallery.mobile.addEventListener?.('change', async () => {
+    const take = art.lastElementChild, small = gallery.mobile.matches;
+    const pair = await prepare(Number(take.dataset.id)).catch(() => null);
+    if (pair) dress(take, pair, small);
+  });
+
   function show(index, focus) {
     const ticket = ++revision;
     requested = index;
@@ -61,15 +72,13 @@
 
   async function commit(index, previous, ticket) {
     const button = buttons[index];
-    let {hero, scene, heroSm, sceneSm, accent, horizon} = button.dataset;
+    const {hero, scene, heroSm, sceneSm, accent, horizon} = button.dataset;
+    let small, pair;
     try {
-      let small, pair;
       do {
         small = gallery.mobile.matches;
         pair = await prepare(index);
       } while (small !== gallery.mobile.matches && ticket === revision);
-      if (small) [heroSm, sceneSm] = pair;
-      else [hero, scene] = pair;
     } catch {
       if (ticket === revision) requested = Number(previous.dataset.id);
       return;
@@ -78,10 +87,9 @@
 
     const next = previous.cloneNode(true);
     next.dataset.id = index;
-    next.style.setProperty('--hero', 'url(' + hero + ')');
-    next.style.setProperty('--scene', 'url(' + scene + ')');
-    next.style.setProperty('--hero-sm', 'url(' + heroSm + ')');
-    next.style.setProperty('--scene-sm', 'url(' + sceneSm + ')');
+    dress(next, [hero, scene], false);
+    dress(next, [heroSm, sceneSm], true);
+    dress(next, pair, small);
     next.style.setProperty('--accent', accent);
     next.style.setProperty('--horizon', horizon);
     stage.style.setProperty('--accent', accent);
