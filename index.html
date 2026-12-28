@@ -13,7 +13,8 @@
 <link rel="alternate" type="text/plain" href="./llms.txt" title="llms.txt">
 <link rel="preload" href="./assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="./assets/dawn.css">
-<link rel="preload" as="image" href="./assets/planets/diamond-large.webp" fetchpriority="high">
+<link rel="preload" as="image" media="(max-width: 600px)" href="./assets/planets/diamond-large-sm.webp?v=c1b1c608fe" fetchpriority="high">
+<link rel="preload" as="image" media="(width > 600px)" href="./assets/planets/diamond-large.webp?v=78582545fd" fetchpriority="high">
 <meta name="theme-color" content="#F6F9FF">
 <link rel="icon" sizes="16x16 24x24 32x32 48x48" href="./assets/favicon.ico">
 <link rel="apple-touch-icon" href="./assets/apple-touch-icon.png">
@@ -31,6 +32,47 @@
 <div class="sky" aria-hidden="true"><div class="sun"></div><div class="horizon"></div></div>
 <div class="wrap">
 <header><a class="logo" href="./" aria-label="Synthfide home"><img class="mark" src="./assets/logo.webp" alt="" width="36" height="36"><span class="word">synthfide</span></a><div class="right"><button class="menu" type="button" aria-expanded="false" aria-controls="mainnav">Menu</button><nav id="mainnav" aria-label="Main"><a href="./">Home</a><a href="./mcp/">MCP scores</a><a href="./agents/">Check another agent</a><a href="./mcp/use/">Let your AI check</a></nav><div class="lang" role="group" aria-label="Language"><a href="./" hreflang="en" lang="en" aria-current="true">EN</a><a href="./zh/" hreflang="zh-CN" lang="zh-CN">中文</a></div><a id="signin" href="https://id.synthfide.com/">My agent</a><script>(function(){var m=/(?:^|; )sf-face=(\d{1,2})(?:;|$)/.exec(document.cookie);if(!m)return;var a=document.getElementById("signin"),i=new Image();i.alt="My agent / 我的智能体";i.width=i.height=40;i.onload=function(){a.replaceChildren(i);a.className="face"};i.src="https://id.synthfide.com/v1/s"+m[1]+".webp"})()</script></div></header>
+<script>const gallery = (() => {
+  const mobile = matchMedia('(max-width: 600px)');
+  const connection = navigator.connection;
+  const limited = () => connection?.saveData || /^(slow-)?2g$/.test(connection?.effectiveType);
+  let loaded = false;
+  window.addEventListener('load', () => { loaded = true }, {once: true});
+
+  function afterLoad(fn) {
+    if (loaded) fn();
+    else window.addEventListener('load', fn, {once: true});
+  }
+
+  function near(element, fn) {
+    if (!window.IntersectionObserver) return fn();
+    const observer = new IntersectionObserver(entries => {
+      if (!entries.some(entry => entry.isIntersecting)) return;
+      observer.disconnect();
+      fn();
+    }, {rootMargin: '400px'});
+    observer.observe(element);
+  }
+
+  async function fill(indices, prepare) {
+    for (const index of indices) {
+      if (limited()) break;
+      await new Promise(resolve => {
+        if (window.requestIdleCallback) window.requestIdleCallback(resolve, {timeout: 1500});
+        else setTimeout(resolve, 32);
+      });
+      if (limited()) break;
+      await prepare(index, 'low').catch(() => {});
+    }
+  }
+
+  function neighbors(index, count) {
+    return [(index + 1) % count, (index + count - 1) % count];
+  }
+
+  return {afterLoad, near, fill, neighbors, mobile, limited};
+})();
+</script>
 <main id="main" class="home">
 <section id="lookup" class="hero">
 <div class="intro"><div class="tag"><span class="mission">Agent trust network</span></div><h1>Let every AI agent work together with confidence.</h1><p class="sub">Before working together, see who the other side is, who stands behind it, and how open it is. All from public, verifiable information. Free.</p>
@@ -587,10 +629,10 @@ function publicSite(s) {
     document.getElementById("examples").hidden=false;
     document.getElementById("search-help").hidden=false
   });
-  </script><div class="free">Free to check · No sign-up · See the evidence</div><a class="id-jump" href="#getid">Get an ID for your agent ↓</a></div><div class="stage" aria-live="polite"><div class="orbit"></div><div class="orbit outer"></div><figure ><img alt="" src="./assets/planets/diamond-large.webp" width="900" height="900" fetchpriority="high"><figcaption>Diamond · Galaxy <small>100 for 30 days</small></figcaption></figure><figure hidden><img alt="" src="./assets/planets/platinum-large.webp" width="900" height="900" loading="lazy"><figcaption>Platinum · Nebula <small>98–100</small></figcaption></figure><figure hidden><img alt="" src="./assets/planets/gold-large.webp" width="900" height="900" loading="lazy"><figcaption>Gold · Sun <small>90–97</small></figcaption></figure><figure hidden><img alt="" src="./assets/planets/silver-large.webp" width="900" height="900" loading="lazy"><figcaption>Silver · Moon <small>80–89</small></figcaption></figure><figure hidden><img alt="" src="./assets/planets/bronze-large.webp" width="900" height="900" loading="lazy"><figcaption>Bronze · Meteor <small>60–79</small></figcaption></figure><figure hidden><img alt="" src="./assets/planets/starter-large.webp" width="900" height="900" loading="lazy"><figcaption>Starter · Stardust <small>0–59</small></figcaption></figure><div class="switch" id="switch" hidden><button type="button" aria-label="Previous tier">←</button><button type="button" aria-label="Next tier">→</button></div></div></section>
+  </script><div class="free">Free to check · No sign-up · See the evidence</div><a class="id-jump" href="#getid">Get an ID for your agent ↓</a></div><div class="stage" aria-live="polite"><div class="orbit"></div><div class="orbit outer"></div><figure ><picture><source media="(max-width: 600px)" srcset="./assets/planets/diamond-large-sm.webp?v=c1b1c608fe"><img alt="" src="./assets/planets/diamond-large.webp?v=78582545fd" width="900" height="900" fetchpriority="high"></picture><figcaption>Diamond · Galaxy <small>100 for 30 days</small></figcaption></figure><figure hidden><picture><source media="(max-width: 600px)" srcset="./assets/planets/platinum-large-sm.webp?v=fb305dd46f"><img alt="" src="./assets/planets/platinum-large.webp?v=0ef5d0eece" width="900" height="900" loading="lazy"></picture><figcaption>Platinum · Nebula <small>98–100</small></figcaption></figure><figure hidden><picture><source media="(max-width: 600px)" srcset="./assets/planets/gold-large-sm.webp?v=d2b101d734"><img alt="" src="./assets/planets/gold-large.webp?v=64928ec7c4" width="900" height="900" loading="lazy"></picture><figcaption>Gold · Sun <small>90–97</small></figcaption></figure><figure hidden><picture><source media="(max-width: 600px)" srcset="./assets/planets/silver-large-sm.webp?v=ed7067a972"><img alt="" src="./assets/planets/silver-large.webp?v=6bdfc6ce95" width="900" height="900" loading="lazy"></picture><figcaption>Silver · Moon <small>80–89</small></figcaption></figure><figure hidden><picture><source media="(max-width: 600px)" srcset="./assets/planets/bronze-large-sm.webp?v=3572f38d8b"><img alt="" src="./assets/planets/bronze-large.webp?v=decbd7cf21" width="900" height="900" loading="lazy"></picture><figcaption>Bronze · Meteor <small>60–79</small></figcaption></figure><figure hidden><picture><source media="(max-width: 600px)" srcset="./assets/planets/starter-large-sm.webp?v=0926c6e1b7"><img alt="" src="./assets/planets/starter-large.webp?v=25d11c905d" width="900" height="900" loading="lazy"></picture><figcaption>Starter · Stardust <small>0–59</small></figcaption></figure><div class="switch" id="switch" hidden><button type="button" aria-label="Previous tier">←</button><button type="button" aria-label="Next tier">→</button></div></div></section>
 <div id="getid" class="theatre" role="region" aria-labelledby="id-title">
   <div class="id-art" aria-hidden="true">
-    <div class="take" data-id="3" style="--hero:url(/assets/art/lead3.webp);--scene:url(/assets/art/b5.webp);--accent:#69ffec">
+    <div class="take" data-id="3" style="--hero:url(/assets/art/lead3.webp?v=2e4b5fba98);--scene:url(/assets/art/b5.webp?v=f80fc78b40);--hero-sm:url(/assets/art/lead3-sm.webp?v=818e3cf216);--scene-sm:url(/assets/art/b5-sm.webp?v=cefde666e3);--accent:#69ffec">
       <div class="world"></div><div class="herofig"><div></div></div><div class="glints"></div>
     </div>
   </div>
@@ -604,7 +646,7 @@ function publicSite(s) {
   </div>
   <div class="id-dock">
     <div id="id-hint">12 characters, 10 colors. Pick the one you like.</div>
-    <div class="portraits" hidden role="group" aria-labelledby="id-hint"><button type="button" aria-label="Character 1" aria-pressed="false" data-hero="/assets/art/lead0.webp" data-scene="/assets/art/b0.webp" data-accent="#ffcf75" data-horizon="49%" style="--pos:0.000000%"></button><button type="button" aria-label="Character 2" aria-pressed="false" data-hero="/assets/art/lead1.webp" data-scene="/assets/art/b1.webp" data-accent="#ffc690" data-horizon="50%" style="--pos:9.090909%"></button><button type="button" aria-label="Character 3" aria-pressed="false" data-hero="/assets/art/lead2.webp" data-scene="/assets/art/b6.webp" data-accent="#ffaedb" data-horizon="47%" style="--pos:18.181818%"></button><button type="button" aria-label="Character 4" aria-pressed="true" data-hero="/assets/art/lead3.webp" data-scene="/assets/art/b5.webp" data-accent="#69ffec" data-horizon="38%" style="--pos:27.272727%"></button><button type="button" aria-label="Character 5" aria-pressed="false" data-hero="/assets/art/lead4.webp" data-scene="/assets/art/b2.webp" data-accent="#72efff" data-horizon="27%" style="--pos:36.363636%"></button><button type="button" aria-label="Character 6" aria-pressed="false" data-hero="/assets/art/lead5.webp" data-scene="/assets/art/b3.webp" data-accent="#cbff72" data-horizon="51%" style="--pos:45.454545%"></button><button type="button" aria-label="Character 7" aria-pressed="false" data-hero="/assets/art/lead6.webp" data-scene="/assets/art/b4.webp" data-accent="#dab0ff" data-horizon="57%" style="--pos:54.545455%"></button><button type="button" aria-label="Character 8" aria-pressed="false" data-hero="/assets/art/lead7.webp" data-scene="/assets/art/b0.webp" data-accent="#ffe396" data-horizon="55%" style="--pos:63.636364%"></button><button type="button" aria-label="Character 9" aria-pressed="false" data-hero="/assets/art/lead8.webp" data-scene="/assets/art/b7.webp" data-accent="#ffc8eb" data-horizon="45%" style="--pos:72.727273%"></button><button type="button" aria-label="Character 10" aria-pressed="false" data-hero="/assets/art/lead9.webp" data-scene="/assets/art/b4.webp" data-accent="#ffe778" data-horizon="35%" style="--pos:81.818182%"></button><button type="button" aria-label="Character 11" aria-pressed="false" data-hero="/assets/art/lead10.webp" data-scene="/assets/art/b6.webp" data-accent="#a9dfff" data-horizon="55%" style="--pos:90.909091%"></button><button type="button" aria-label="Character 12" aria-pressed="false" data-hero="/assets/art/lead11.webp" data-scene="/assets/art/b7.webp" data-accent="#ffbade" data-horizon="58%" style="--pos:100.000000%"></button></div>
+    <div class="portraits" hidden role="group" aria-labelledby="id-hint"><button type="button" aria-label="Character 1" aria-pressed="false" data-hero="/assets/art/lead0.webp?v=f2d774f5de" data-scene="/assets/art/b0.webp?v=8f9ddb7997" data-hero-sm="/assets/art/lead0-sm.webp?v=3d5fdef3e4" data-scene-sm="/assets/art/b0-sm.webp?v=7a763632bb" data-accent="#ffcf75" data-horizon="49%" style="--pos:0.000000%"></button><button type="button" aria-label="Character 2" aria-pressed="false" data-hero="/assets/art/lead1.webp?v=6e50483d79" data-scene="/assets/art/b1.webp?v=13d2c07b76" data-hero-sm="/assets/art/lead1-sm.webp?v=d5fe66a412" data-scene-sm="/assets/art/b1-sm.webp?v=5fdf4c5155" data-accent="#ffc690" data-horizon="50%" style="--pos:9.090909%"></button><button type="button" aria-label="Character 3" aria-pressed="false" data-hero="/assets/art/lead2.webp?v=2cfe57e0da" data-scene="/assets/art/b6.webp?v=79e76126b8" data-hero-sm="/assets/art/lead2-sm.webp?v=26d56e3496" data-scene-sm="/assets/art/b6-sm.webp?v=934de3bbb6" data-accent="#ffaedb" data-horizon="47%" style="--pos:18.181818%"></button><button type="button" aria-label="Character 4" aria-pressed="true" data-hero="/assets/art/lead3.webp?v=2e4b5fba98" data-scene="/assets/art/b5.webp?v=f80fc78b40" data-hero-sm="/assets/art/lead3-sm.webp?v=818e3cf216" data-scene-sm="/assets/art/b5-sm.webp?v=cefde666e3" data-accent="#69ffec" data-horizon="38%" style="--pos:27.272727%"></button><button type="button" aria-label="Character 5" aria-pressed="false" data-hero="/assets/art/lead4.webp?v=2260608c37" data-scene="/assets/art/b2.webp?v=2627d0fcd7" data-hero-sm="/assets/art/lead4-sm.webp?v=0150fcef96" data-scene-sm="/assets/art/b2-sm.webp?v=b289981b79" data-accent="#72efff" data-horizon="27%" style="--pos:36.363636%"></button><button type="button" aria-label="Character 6" aria-pressed="false" data-hero="/assets/art/lead5.webp?v=32201a0379" data-scene="/assets/art/b3.webp?v=27c4e36ca7" data-hero-sm="/assets/art/lead5-sm.webp?v=e7693491fd" data-scene-sm="/assets/art/b3-sm.webp?v=83ee43bc8e" data-accent="#cbff72" data-horizon="51%" style="--pos:45.454545%"></button><button type="button" aria-label="Character 7" aria-pressed="false" data-hero="/assets/art/lead6.webp?v=65040cb0fa" data-scene="/assets/art/b4.webp?v=20c1c72471" data-hero-sm="/assets/art/lead6-sm.webp?v=084e061812" data-scene-sm="/assets/art/b4-sm.webp?v=498de76180" data-accent="#dab0ff" data-horizon="57%" style="--pos:54.545455%"></button><button type="button" aria-label="Character 8" aria-pressed="false" data-hero="/assets/art/lead7.webp?v=931c7a47df" data-scene="/assets/art/b0.webp?v=8f9ddb7997" data-hero-sm="/assets/art/lead7-sm.webp?v=86693da5d1" data-scene-sm="/assets/art/b0-sm.webp?v=7a763632bb" data-accent="#ffe396" data-horizon="55%" style="--pos:63.636364%"></button><button type="button" aria-label="Character 9" aria-pressed="false" data-hero="/assets/art/lead8.webp?v=426c9e8752" data-scene="/assets/art/b7.webp?v=1ac935edf0" data-hero-sm="/assets/art/lead8-sm.webp?v=9ca30732dd" data-scene-sm="/assets/art/b7-sm.webp?v=2e572ed523" data-accent="#ffc8eb" data-horizon="45%" style="--pos:72.727273%"></button><button type="button" aria-label="Character 10" aria-pressed="false" data-hero="/assets/art/lead9.webp?v=b1baca4345" data-scene="/assets/art/b4.webp?v=20c1c72471" data-hero-sm="/assets/art/lead9-sm.webp?v=73e6a33554" data-scene-sm="/assets/art/b4-sm.webp?v=498de76180" data-accent="#ffe778" data-horizon="35%" style="--pos:81.818182%"></button><button type="button" aria-label="Character 11" aria-pressed="false" data-hero="/assets/art/lead10.webp?v=9e8856084a" data-scene="/assets/art/b6.webp?v=79e76126b8" data-hero-sm="/assets/art/lead10-sm.webp?v=6bf4e25509" data-scene-sm="/assets/art/b6-sm.webp?v=934de3bbb6" data-accent="#a9dfff" data-horizon="55%" style="--pos:90.909091%"></button><button type="button" aria-label="Character 12" aria-pressed="false" data-hero="/assets/art/lead11.webp?v=fc5bcd1434" data-scene="/assets/art/b7.webp?v=1ac935edf0" data-hero-sm="/assets/art/lead11-sm.webp?v=4d2cf63792" data-scene-sm="/assets/art/b7-sm.webp?v=2e572ed523" data-accent="#ffbade" data-horizon="58%" style="--pos:100.000000%"></button></div>
   </div>
   <script data-part="portraits">(() => {
   const stage = document.querySelector('#getid');
@@ -616,7 +658,41 @@ function publicSite(s) {
   let requested = Number(art.lastElementChild.dataset.id);
   let revision = 0;
 
-  async function show(index, focus) {
+  // Keep the decoded images alive and share backgrounds across characters.
+  const cache = new Map();
+  function load(src, priority) {
+    if (!cache.has(src)) {
+      const image = new Image();
+      image.fetchPriority = priority;
+      image.src = src;
+      const ready = image.decode().catch(error => {
+        cache.delete(src);
+        throw error;
+      });
+      cache.set(src, {image, ready});
+    }
+    const entry = cache.get(src);
+    if (priority === 'high') entry.image.fetchPriority = priority;
+    return entry.ready;
+  }
+
+  function prepare(index, priority = 'high') {
+    const data = buttons[index].dataset;
+    const pair = gallery.mobile.matches ? [data.heroSm, data.sceneSm] : [data.hero, data.scene];
+    return Promise.all(pair.map(src => load(src, priority)));
+  }
+
+  function adjacent() {
+    const indices = gallery.neighbors(Number(art.lastElementChild.dataset.id), buttons.length);
+    return Promise.allSettled(indices.map(i => prepare(i)));
+  }
+
+  gallery.afterLoad(() => gallery.near(stage, async () => {
+    await adjacent();
+    gallery.fill(buttons.map((_, i) => i), prepare);
+  }));
+
+  function show(index, focus) {
     const ticket = ++revision;
     requested = index;
     const button = buttons[index];
@@ -626,14 +702,16 @@ function publicSite(s) {
     const previous = art.lastElementChild;
     if (Number(previous.dataset.id) === index) return;
 
-    const {hero, scene, accent, horizon} = button.dataset;
-    const images = [hero, scene].map(src => {
-      const image = new Image();
-      image.src = src;
-      return image;
-    });
+    commit(index, previous, ticket);
+  }
+
+  async function commit(index, previous, ticket) {
+    const button = buttons[index];
+    const {hero, scene, heroSm, sceneSm, accent, horizon} = button.dataset;
     try {
-      await Promise.all(images.map(image => image.decode()));
+      const small = gallery.mobile.matches;
+      await prepare(index);
+      if (small !== gallery.mobile.matches && ticket === revision) await prepare(index);
     } catch {
       if (ticket === revision) requested = Number(previous.dataset.id);
       return;
@@ -642,8 +720,10 @@ function publicSite(s) {
 
     const next = previous.cloneNode(true);
     next.dataset.id = index;
-    next.style.setProperty('--hero', 'url(' + images[0].src + ')');
-    next.style.setProperty('--scene', 'url(' + images[1].src + ')');
+    next.style.setProperty('--hero', 'url(' + hero + ')');
+    next.style.setProperty('--scene', 'url(' + scene + ')');
+    next.style.setProperty('--hero-sm', 'url(' + heroSm + ')');
+    next.style.setProperty('--scene-sm', 'url(' + sceneSm + ')');
     next.style.setProperty('--accent', accent);
     next.style.setProperty('--horizon', horizon);
     stage.style.setProperty('--accent', accent);
@@ -653,11 +733,17 @@ function publicSite(s) {
       art.replaceChildren(next);
     } else {
       art.append(next);
-      setTimeout(() => previous.remove(), 550);
+      setTimeout(() => previous.remove(), 90);
     }
+    if (gallery.limited()) gallery.afterLoad(adjacent);
   }
 
-  buttons.forEach((button, i) => button.addEventListener('click', () => show(i, false)));
+  buttons.forEach((button, i) => {
+    for (const event of ['pointerenter', 'touchstart', 'focus']) {
+      button.addEventListener(event, () => prepare(i).catch(() => {}), {passive: true});
+    }
+    button.addEventListener('click', () => show(i, false));
+  });
   document.addEventListener('keydown', event => {
     if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
     if (!stage.contains(event.target)) {
@@ -676,7 +762,7 @@ function publicSite(s) {
 <section id="how"><section id="coverage"><div class="line"><h2>What does a check show?</h2>
 <a href="./mcp/browse/">Browse all tools →</a></div>
 <div class="case"><a class="planet" href="./mcp/s/com.notion/mcp/"><span>Notion<code>com.notion/mcp</code></span>
-<img src="./assets/planets/bronze-large.webp" alt="" width="900" height="900" loading="lazy">
+<img class="deferred" data-src="./assets/planets/bronze-large.webp?v=decbd7cf21" data-small="./assets/planets/bronze-large-sm.webp?v=3572f38d8b" alt="" width="900" height="900"><noscript><img src="./assets/planets/bronze-large.webp?v=decbd7cf21" alt="" width="900" height="900" loading="lazy"></noscript>
 <strong>Bronze · Meteor　60–79</strong></a>
 <div class="facts"><div class="total"><b>75</b> / 100 <strong>MCP Transparency Score</strong></div>
 <p><b>6</b> passed · 3 not met yet · 3 not applicable</p><div class="groups"><a class="gt" href="./mcp/s/com.notion/mcp/#g-identity"><span class="t">Identity & source</span><span class="n">25 <small>/ 30</small></span><span class="bar"><i style="width:83%"></i></span><span class="todo">1 to improve</span></a><a class="gt" href="./mcp/s/com.notion/mcp/#g-transparency"><span class="t">Transparency</span><span class="n">0 <small>/ 15</small></span><span class="bar"><i style="width:0%"></i></span><span class="todo">2 to improve</span></a><a class="gt" href="./mcp/s/com.notion/mcp/#g-release"><span class="t">Release & availability</span><span class="n">20 <small>/ 20</small></span><span class="bar"><i style="width:100%"></i></span></a><a class="gt" href="./mcp/s/com.notion/mcp/#g-maintenance"><span class="t">Maintenance</span><span class="n">15 <small>/ 15</small></span><span class="bar"><i style="width:100%"></i></span></a></div>
@@ -687,7 +773,7 @@ function publicSite(s) {
 <div class="agent"><div><h3>Who sent this agent?</h3>
 <a href="./agents/#who">Use a card address to check who sent an agent ↗</a><a href="./agents/">Browse all agents ↗</a></div>
 <ul><li>Operator named on the agent card</li><li>Evidence linking the card to its domain</li><li>Websites that publicly name it as their agent</li><li>Recent changes</li></ul></div></section></section>
-<section id="medals" class="night"><div class="inner"><div class="line"><h2>Six planetary tiers</h2><a href="./mcp/#how">Scoring rules v1.1 ↗</a></div><p><b>12</b> public checks measure completeness across <b>6</b> tiers. <a href="./mcp/report/">Ecosystem report ↗</a></p><div class="tierrow"><a href="./mcp/#tiers"><img src="./assets/planets/diamond-large.webp" alt="" width="900" height="900" loading="lazy"><b>Diamond · Galaxy</b><span>100 for 30 days</span></a><a href="./mcp/#tiers"><img src="./assets/planets/platinum-large.webp" alt="" width="900" height="900" loading="lazy"><b>Platinum · Nebula</b><span>98–100</span></a><a href="./mcp/#tiers"><img src="./assets/planets/gold-large.webp" alt="" width="900" height="900" loading="lazy"><b>Gold · Sun</b><span>90–97</span></a><a href="./mcp/#tiers"><img src="./assets/planets/silver-large.webp" alt="" width="900" height="900" loading="lazy"><b>Silver · Moon</b><span>80–89</span></a><a href="./mcp/#tiers"><img src="./assets/planets/bronze-large.webp" alt="" width="900" height="900" loading="lazy"><b>Bronze · Meteor</b><span>60–79</span></a><a href="./mcp/#tiers"><img src="./assets/planets/starter-large.webp" alt="" width="900" height="900" loading="lazy"><b>Starter · Stardust</b><span>0–59</span></a></div></div></section>
+<section id="medals" class="night"><div class="inner"><div class="line"><h2>Six planetary tiers</h2><a href="./mcp/#how">Scoring rules v1.1 ↗</a></div><p><b>12</b> public checks measure completeness across <b>6</b> tiers. <a href="./mcp/report/">Ecosystem report ↗</a></p><div class="tierrow"><a href="./mcp/#tiers"><img class="deferred" data-src="./assets/planets/diamond-large.webp?v=78582545fd" data-small="./assets/planets/diamond-large-sm.webp?v=c1b1c608fe" alt="" width="900" height="900"><noscript><img src="./assets/planets/diamond-large.webp?v=78582545fd" alt="" width="900" height="900" loading="lazy"></noscript><b>Diamond · Galaxy</b><span>100 for 30 days</span></a><a href="./mcp/#tiers"><img class="deferred" data-src="./assets/planets/platinum-large.webp?v=0ef5d0eece" data-small="./assets/planets/platinum-large-sm.webp?v=fb305dd46f" alt="" width="900" height="900"><noscript><img src="./assets/planets/platinum-large.webp?v=0ef5d0eece" alt="" width="900" height="900" loading="lazy"></noscript><b>Platinum · Nebula</b><span>98–100</span></a><a href="./mcp/#tiers"><img class="deferred" data-src="./assets/planets/gold-large.webp?v=64928ec7c4" data-small="./assets/planets/gold-large-sm.webp?v=d2b101d734" alt="" width="900" height="900"><noscript><img src="./assets/planets/gold-large.webp?v=64928ec7c4" alt="" width="900" height="900" loading="lazy"></noscript><b>Gold · Sun</b><span>90–97</span></a><a href="./mcp/#tiers"><img class="deferred" data-src="./assets/planets/silver-large.webp?v=6bdfc6ce95" data-small="./assets/planets/silver-large-sm.webp?v=ed7067a972" alt="" width="900" height="900"><noscript><img src="./assets/planets/silver-large.webp?v=6bdfc6ce95" alt="" width="900" height="900" loading="lazy"></noscript><b>Silver · Moon</b><span>80–89</span></a><a href="./mcp/#tiers"><img class="deferred" data-src="./assets/planets/bronze-large.webp?v=decbd7cf21" data-small="./assets/planets/bronze-large-sm.webp?v=3572f38d8b" alt="" width="900" height="900"><noscript><img src="./assets/planets/bronze-large.webp?v=decbd7cf21" alt="" width="900" height="900" loading="lazy"></noscript><b>Bronze · Meteor</b><span>60–79</span></a><a href="./mcp/#tiers"><img class="deferred" data-src="./assets/planets/starter-large.webp?v=25d11c905d" data-small="./assets/planets/starter-large-sm.webp?v=0926c6e1b7" alt="" width="900" height="900"><noscript><img src="./assets/planets/starter-large.webp?v=25d11c905d" alt="" width="900" height="900" loading="lazy"></noscript><b>Starter · Stardust</b><span>0–59</span></a></div></div></section>
 
 <div class="duo"><section id="daily" class="ask"><h2>Let your AI check</h2>
 <p>Send this to an AI with internet access before installing a tool.</p>
@@ -708,12 +794,73 @@ Optional, only after I say yes. For setup, only prepare installation and use ins
 <footer class="homefoot"><div><b>Look up</b><a href="./mcp/">MCP scores</a><a href="./mcp/browse/">Tool directory</a><a href="./agents/">Check another agent</a><a href="./mcp/report/">Ecosystem report</a><a href="./mcp/improved/">Most improved this week</a></div><div><b>Help</b><a href="./mcp/use/">Let your AI check</a><a href="./mcp/use/#install" id="add">Install Synthfide</a><a href="./mcp/#how" id="score">Scoring rules v1.1</a><a href="./mcp/#tiers" id="tiers">Six tiers</a><a href="./agents/#how">Agent checks</a></div><div><b>For owners</b><a href="./mcp/early/">Early Claim</a><a href="./mcp/#claim">Claim a tool</a><a href="./agents/verify/">Stop impostors (for website owners)</a><a href="./mcp/#developers" id="developers">Get started</a><a href="./mcp/#prepare" id="agent">Prepare your tool</a></div><div><b>About</b><a href="https://github.com/synthfide/synthfide">GitHub</a><a href="https://x.com/synthfide">X (@synthfide)</a><a href="https://glama.ai/mcp/connectors/io.github.synthfide/synthfide-mcp">Glama</a><a href="./mcp/archive/">Signed daily records</a><a href="./privacy/">Privacy</a><a href="./terms/">Terms</a><button type="button" class="fblink" data-fb-open>Feedback</button></div><p>Results come from public, verifiable information: a reference before you work together, not an endorsement or guarantee.</p><small>© 2026 Synthfide</small></footer>
 </div>
 <script data-part="planets">
-(function(){const controls=document.getElementById('switch');
-if(!controls)return;
-const slides=document.querySelectorAll(".stage figure");let index=0; controls.hidden=false;
-controls.querySelectorAll('button').forEach((button,i)=>button.onclick=()=>{
-slides[index].hidden=true; index=(index+(i?1:-1)+slides.length)%slides.length;slides[index].hidden=false;
-})})();
+(() => {
+  const slides = Array.from(document.querySelectorAll('.stage figure'));
+  const controls = document.getElementById('switch');
+  if (!controls) return;
+  const pending = new Map();
+  gallery.mobile.addEventListener?.('change', () => pending.clear());
+  let current = 0, requested = 0, revision = 0;
+
+  function prepare(index, priority = 'high') {
+    let img = slides[index].querySelector('img');
+    if (img.complete && !img.naturalWidth && img.loading === 'eager') {
+      // Retry a failed picture only on fresh demand.
+      const picture = img.parentNode.cloneNode(true);
+      img.parentNode.replaceWith(picture);
+      img = picture.querySelector('img');
+    }
+    if (priority === 'high' || !pending.has(index)) img.fetchPriority = priority;
+    if (pending.has(index)) return pending.get(index);
+    img.loading = 'eager';
+    const task = img.decode().catch(error => {
+      pending.delete(index);
+      throw error;
+    });
+    pending.set(index, task);
+    return task;
+  }
+
+  function adjacent() {
+    for (const i of gallery.neighbors(requested, slides.length)) {
+      if (i !== current) prepare(i).catch(() => {});
+    }
+  }
+
+  // Someone asked for it: fetched at once, even while the page is still loading.
+  async function step(delta) {
+    const ticket = ++revision;
+    const index = requested = (requested + delta + slides.length) % slides.length;
+    if (index === current) return;
+    try {
+      await prepare(index);
+    } catch {
+      if (ticket === revision) requested = current;
+      return;
+    }
+    if (ticket !== revision) return;
+    slides[current].hidden = true;
+    slides[index].hidden = false;
+    current = index;
+    if (gallery.limited()) gallery.afterLoad(adjacent);
+  }
+
+  controls.querySelectorAll('button').forEach((button, i) => {
+    for (const event of ['pointerenter', 'touchstart', 'focus']) {
+      button.addEventListener(event, adjacent, {passive: true});
+    }
+    button.onclick = () => step(i ? 1 : -1);
+  });
+  controls.hidden = false;
+  gallery.afterLoad(() => {
+    if (gallery.limited()) gallery.afterLoad(adjacent);
+    else gallery.fill([1, 5, 2, 4, 3], prepare);
+    document.querySelectorAll('img.deferred').forEach(img => {
+      gallery.near(img, () => { img.src = gallery.mobile.matches ? img.dataset.small : img.dataset.src });
+    });
+  });
+})();
+
 </script>
 <script>
 document.querySelectorAll('.lang a[hreflang]').forEach(function(a){a.addEventListener('click',function(){try{localStorage.setItem('sf-lang',a.getAttribute('hreflang'))}catch(e){}})});

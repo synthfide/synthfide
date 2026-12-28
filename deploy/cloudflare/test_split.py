@@ -121,7 +121,7 @@ class Split(unittest.TestCase):
             self.assertEqual(flow.count(copy + "_site\n"), 1, name)
             self.assertNotIn("rsync", flow, name)
         d = self.enterContext(tempfile.TemporaryDirectory())
-        subprocess.run(copy + shlex.quote(d), shell=True, check=True, cwd=root)
+        subprocess.run(shlex.split(copy) + [d], check=True, cwd=root)
         got = split.files(d)
         self.assertEqual([p for p in got if p.endswith(".html")], [
             "404.html", "explorers/index.html", "index.html", "privacy/index.html", "records/index.html",
@@ -339,7 +339,7 @@ class Static(unittest.TestCase):
                 u = urlsplit(urljoin("https://synthfide.com/" + static.url(page), ref))
                 if u.netloc == "synthfide.com":
                     self.assertIn(u.path[1:], files, page)
-                    shown.add(u.path[1:])
+                    shown.add(re.sub(r"^assets/gallery/[0-9a-f]{10}/", "assets/", u.path[1:]))
         # the search result adds its medal in the browser, for any of these tiers
         script = files["assets/search.js"].decode("utf-8")
         folder, ext = re.search(r"src='/([^']+/)'\+d\.tier\+'(\.\w+)'", script).groups()
@@ -348,6 +348,23 @@ class Static(unittest.TestCase):
         for t in tiers:
             self.assertIn(folder + t + ext, files)
         self.assertEqual({f"assets/planets/{t}-large.webp" for t in tiers}, {p for p in shown if p.endswith("-large.webp")})
+
+    def test_gallery_versions_are_exact_routes_and_only_aliases_are_immutable(self):
+        import hashlib, re, static
+        fs = static.files()
+        routes = static.patterns(["example.com"])
+        for page in ("index.html", "zh/index.html"):
+            html = fs[page].decode()
+            self.assertNotRegex(html, r"assets/(art|planets)/[^\s]+\.webp\?v=")
+            aliases = set(re.findall(r"assets/gallery/[0-9a-f]{10}/[\w/-]+\.webp", html))
+            self.assertEqual(52, len(aliases))  # desktop and mobile
+            for alias in aliases:
+                _, _, version, original = alias.split("/", 3)
+                self.assertIn("example.com/" + alias, routes)
+                self.assertEqual(fs[alias], fs["assets/" + original])
+                self.assertEqual(version, hashlib.sha256(fs[alias]).hexdigest()[:10])
+        self.assertIn("/assets/gallery/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable", static.HEADERS)
+        self.assertEqual(1, static.HEADERS.count("immutable"))
 
     def test_new_files_are_routed_before_the_deploy_and_served_files_are_left_alone(self):
         import routes

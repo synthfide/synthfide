@@ -8,7 +8,41 @@
   let requested = Number(art.lastElementChild.dataset.id);
   let revision = 0;
 
-  async function show(index, focus) {
+  // Keep the decoded images alive and share backgrounds across characters.
+  const cache = new Map();
+  function load(src, priority) {
+    if (!cache.has(src)) {
+      const image = new Image();
+      image.fetchPriority = priority;
+      image.src = src;
+      const ready = image.decode().catch(error => {
+        cache.delete(src);
+        throw error;
+      });
+      cache.set(src, {image, ready});
+    }
+    const entry = cache.get(src);
+    if (priority === 'high') entry.image.fetchPriority = priority;
+    return entry.ready;
+  }
+
+  function prepare(index, priority = 'high') {
+    const data = buttons[index].dataset;
+    const pair = gallery.mobile.matches ? [data.heroSm, data.sceneSm] : [data.hero, data.scene];
+    return Promise.all(pair.map(src => load(src, priority)));
+  }
+
+  function adjacent() {
+    const indices = gallery.neighbors(Number(art.lastElementChild.dataset.id), buttons.length);
+    return Promise.allSettled(indices.map(i => prepare(i)));
+  }
+
+  gallery.afterLoad(() => gallery.near(stage, async () => {
+    await adjacent();
+    gallery.fill(buttons.map((_, i) => i), prepare);
+  }));
+
+  function show(index, focus) {
     const ticket = ++revision;
     requested = index;
     const button = buttons[index];
@@ -18,14 +52,16 @@
     const previous = art.lastElementChild;
     if (Number(previous.dataset.id) === index) return;
 
-    const {hero, scene, accent, horizon} = button.dataset;
-    const images = [hero, scene].map(src => {
-      const image = new Image();
-      image.src = src;
-      return image;
-    });
+    commit(index, previous, ticket);
+  }
+
+  async function commit(index, previous, ticket) {
+    const button = buttons[index];
+    const {hero, scene, heroSm, sceneSm, accent, horizon} = button.dataset;
     try {
-      await Promise.all(images.map(image => image.decode()));
+      const small = gallery.mobile.matches;
+      await prepare(index);
+      if (small !== gallery.mobile.matches && ticket === revision) await prepare(index);
     } catch {
       if (ticket === revision) requested = Number(previous.dataset.id);
       return;
@@ -34,8 +70,10 @@
 
     const next = previous.cloneNode(true);
     next.dataset.id = index;
-    next.style.setProperty('--hero', 'url(' + images[0].src + ')');
-    next.style.setProperty('--scene', 'url(' + images[1].src + ')');
+    next.style.setProperty('--hero', 'url(' + hero + ')');
+    next.style.setProperty('--scene', 'url(' + scene + ')');
+    next.style.setProperty('--hero-sm', 'url(' + heroSm + ')');
+    next.style.setProperty('--scene-sm', 'url(' + sceneSm + ')');
     next.style.setProperty('--accent', accent);
     next.style.setProperty('--horizon', horizon);
     stage.style.setProperty('--accent', accent);
@@ -45,11 +83,17 @@
       art.replaceChildren(next);
     } else {
       art.append(next);
-      setTimeout(() => previous.remove(), 550);
+      setTimeout(() => previous.remove(), 90);
     }
+    if (gallery.limited()) gallery.afterLoad(adjacent);
   }
 
-  buttons.forEach((button, i) => button.addEventListener('click', () => show(i, false)));
+  buttons.forEach((button, i) => {
+    for (const event of ['pointerenter', 'touchstart', 'focus']) {
+      button.addEventListener(event, () => prepare(i).catch(() => {}), {passive: true});
+    }
+    button.addEventListener('click', () => show(i, false));
+  });
   document.addEventListener('keydown', event => {
     if (!['ArrowLeft', 'ArrowRight'].includes(event.key) || event.altKey || event.ctrlKey || event.metaKey) return;
     if (!stage.contains(event.target)) {

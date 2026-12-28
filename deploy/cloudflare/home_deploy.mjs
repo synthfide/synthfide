@@ -50,7 +50,7 @@ async function load(path){
     querySelector:s=>({".hsearch":form,"header .menu":menu,"[data-fb-open]":feedback,"#getid p":until})[s],
     querySelectorAll:s=>s==="[data-fb-open]"?[feedback]:[],
     head:{appendChild:s=>external(s.src,"")?s.onload():s.onerror()}};
-  const context=vm.createContext({document,location:url,URLSearchParams,clearTimeout,setTimeout,
+  const context=vm.createContext({document,navigator:{},matchMedia:()=>({matches:false}),location:url,URLSearchParams,clearTimeout,setTimeout,
     addEventListener(){},async fetch(u,init){
       if(u.endsWith("/check"))targets.push(JSON.parse(init.body).target);
       return {ok:true,json:async()=>({verdict:"Complete."})}
