@@ -70,7 +70,10 @@
     return [(index + 1) % count, (index + count - 1) % count];
   }
 
-  return {afterLoad, near, fill, neighbors, mobile, limited};
+  // A page left open while the pictures change asks for a version that is gone: the plain address always has one.
+  const plain = src => src.replace(/assets\/gallery\/[0-9a-f]{10}\//, 'assets/');
+
+  return {plain, afterLoad, near, fill, neighbors, mobile, limited};
 })();
 </script>
 <main id="main" class="home">
@@ -666,6 +669,10 @@ function publicSite(s) {
       image.fetchPriority = priority;
       image.src = src;
       const ready = image.decode().catch(error => {
+        if (gallery.plain(src) === src) throw error;
+        image.src = gallery.plain(src);
+        return image.decode();
+      }).then(() => image.src, error => {
         cache.delete(src);
         throw error;
       });
@@ -707,11 +714,15 @@ function publicSite(s) {
 
   async function commit(index, previous, ticket) {
     const button = buttons[index];
-    const {hero, scene, heroSm, sceneSm, accent, horizon} = button.dataset;
+    let {hero, scene, heroSm, sceneSm, accent, horizon} = button.dataset;
     try {
-      const small = gallery.mobile.matches;
-      await prepare(index);
-      if (small !== gallery.mobile.matches && ticket === revision) await prepare(index);
+      let small, pair;
+      do {
+        small = gallery.mobile.matches;
+        pair = await prepare(index);
+      } while (small !== gallery.mobile.matches && ticket === revision);
+      if (small) [heroSm, sceneSm] = pair;
+      else [hero, scene] = pair;
     } catch {
       if (ticket === revision) requested = Number(previous.dataset.id);
       return;
@@ -802,6 +813,15 @@ Optional, only after I say yes. For setup, only prepare installation and use ins
   gallery.mobile.addEventListener?.('change', () => pending.clear());
   let current = 0, requested = 0, revision = 0;
 
+  async function decode(img) {
+    try { return await img.decode() } catch (error) {
+      if (gallery.plain(img.currentSrc) === img.currentSrc) throw error;
+      for (const source of img.parentNode.querySelectorAll('source')) source.srcset = gallery.plain(source.srcset);
+      img.src = gallery.plain(img.src);
+      return img.decode();
+    }
+  }
+
   function prepare(index, priority = 'high') {
     let img = slides[index].querySelector('img');
     if (img.complete && !img.naturalWidth && img.loading === 'eager') {
@@ -813,7 +833,7 @@ Optional, only after I say yes. For setup, only prepare installation and use ins
     if (priority === 'high' || !pending.has(index)) img.fetchPriority = priority;
     if (pending.has(index)) return pending.get(index);
     img.loading = 'eager';
-    const task = img.decode().catch(error => {
+    const task = decode(img).catch(error => {
       pending.delete(index);
       throw error;
     });
@@ -856,6 +876,7 @@ Optional, only after I say yes. For setup, only prepare installation and use ins
     if (gallery.limited()) gallery.afterLoad(adjacent);
     else gallery.fill([1, 5, 2, 4, 3], prepare);
     document.querySelectorAll('img.deferred').forEach(img => {
+      img.addEventListener('error', () => { img.src = gallery.plain(img.src) }, {once: true});
       gallery.near(img, () => { img.src = gallery.mobile.matches ? img.dataset.small : img.dataset.src });
     });
   });

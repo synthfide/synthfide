@@ -16,6 +16,10 @@
       image.fetchPriority = priority;
       image.src = src;
       const ready = image.decode().catch(error => {
+        if (gallery.plain(src) === src) throw error;
+        image.src = gallery.plain(src);
+        return image.decode();
+      }).then(() => image.src, error => {
         cache.delete(src);
         throw error;
       });
@@ -57,11 +61,15 @@
 
   async function commit(index, previous, ticket) {
     const button = buttons[index];
-    const {hero, scene, heroSm, sceneSm, accent, horizon} = button.dataset;
+    let {hero, scene, heroSm, sceneSm, accent, horizon} = button.dataset;
     try {
-      const small = gallery.mobile.matches;
-      await prepare(index);
-      if (small !== gallery.mobile.matches && ticket === revision) await prepare(index);
+      let small, pair;
+      do {
+        small = gallery.mobile.matches;
+        pair = await prepare(index);
+      } while (small !== gallery.mobile.matches && ticket === revision);
+      if (small) [heroSm, sceneSm] = pair;
+      else [hero, scene] = pair;
     } catch {
       if (ticket === revision) requested = Number(previous.dataset.id);
       return;

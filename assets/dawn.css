@@ -884,6 +884,7 @@ footer.homefoot .fbline input{width:100%;margin:0;min-width:0}
 
 html:not(.js) img.deferred{display:none}
 @media(max-width:600px){
- .take .world{--scene:var(--scene-sm)}
- .take .herofig{--hero:var(--hero-sm)}
+ .take .world{background-image:var(--scene-sm,var(--scene))}  /* a page from before the small pictures has only the large ones */
+ .take .herofig div,.take[data-id="3"] .herofig div:before{background-image:var(--hero-sm,var(--hero))}
+ .take .herofig div:after{mask-image:var(--hero-sm,var(--hero))}
 }

@@ -6,6 +6,15 @@
   gallery.mobile.addEventListener?.('change', () => pending.clear());
   let current = 0, requested = 0, revision = 0;
 
+  async function decode(img) {
+    try { return await img.decode() } catch (error) {
+      if (gallery.plain(img.currentSrc) === img.currentSrc) throw error;
+      for (const source of img.parentNode.querySelectorAll('source')) source.srcset = gallery.plain(source.srcset);
+      img.src = gallery.plain(img.src);
+      return img.decode();
+    }
+  }
+
   function prepare(index, priority = 'high') {
     let img = slides[index].querySelector('img');
     if (img.complete && !img.naturalWidth && img.loading === 'eager') {
@@ -17,7 +26,7 @@
     if (priority === 'high' || !pending.has(index)) img.fetchPriority = priority;
     if (pending.has(index)) return pending.get(index);
     img.loading = 'eager';
-    const task = img.decode().catch(error => {
+    const task = decode(img).catch(error => {
       pending.delete(index);
       throw error;
     });
@@ -60,6 +69,7 @@
     if (gallery.limited()) gallery.afterLoad(adjacent);
     else gallery.fill([1, 5, 2, 4, 3], prepare);
     document.querySelectorAll('img.deferred').forEach(img => {
+      img.addEventListener('error', () => { img.src = gallery.plain(img.src) }, {once: true});
       gallery.near(img, () => { img.src = gallery.mobile.matches ? img.dataset.small : img.dataset.src });
     });
   });

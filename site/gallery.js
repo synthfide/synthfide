@@ -36,5 +36,8 @@ const gallery = (() => {
     return [(index + 1) % count, (index + count - 1) % count];
   }
 
-  return {afterLoad, near, fill, neighbors, mobile, limited};
+  // A page left open while the pictures change asks for a version that is gone: the plain address always has one.
+  const plain = src => src.replace(/assets\/gallery\/[0-9a-f]{10}\//, 'assets/');
+
+  return {plain, afterLoad, near, fill, neighbors, mobile, limited};
 })();

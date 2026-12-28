@@ -14,13 +14,16 @@ const browser = await chromium.launch({channel: process.env.CHROME});
 test.after(() => browser.close());
 const asset = /\/(?:planets\/\w+-large|art\/(?:lead|b)\d+)(?:-sm)?\.webp/;
 
-async function open(t, {mobile = false, limited = false, hold = {}, waitUntil = 'load'} = {}) {
+async function open(t, {mobile = false, limited = false, hold = {}, waitUntil = 'load', stale = false, before = false} = {}) {
   const requests = [];
   const server = createServer(async (req, res) => {
     const path = new URL(req.url, 'http://localhost').pathname;
     if (!/^\/(?:assets\/[\w./-]+|(?:zh\/)?index.html)$/.test(path) || path.includes('..'))
       return res.writeHead(404).end();
-    const body = readFileSync(new URL('../..' + path, import.meta.url));
+    if (path.includes('/gallery/')) { requests.push(req.url); return res.writeHead(404).end() }  // a version that is gone
+    let body = readFileSync(new URL('../..' + path, import.meta.url));
+    if (path.endsWith('.html') && stale) body = Buffer.from(String(body).replace(/assets\/((?:art|planets)\/[\w-]+\.webp)\?v=([0-9a-f]{10})/g, 'assets/gallery/$2/$1'));
+    if (path.endsWith('.html') && before) body = Buffer.from(String(body).replace(/--(?:hero|scene)-sm:url\([^)]*\);?/g, ''));
     const type = {css: 'text/css', html: 'text/html; charset=utf-8', webp: 'image/webp', woff2: 'font/woff2'};
     if (asset.test(path)) {
       requests.push(req.url);
@@ -146,4 +149,24 @@ test('a press while the page is still loading is answered at once', async t => {
   assert.notEqual(await page.evaluate(() => document.readyState), 'complete');
   assert.equal(requests.length, 6, requests.join());  // the first planet and scene, and the two picked: nothing early
   scene.release();
+});
+
+for (const mobile of [false, true]) test('a page left open while the pictures changed still shows them, ' + (mobile ? 'phone' : 'desktop'), async t => {
+  const {page} = await open(t, {mobile, stale: true});
+  await page.locator('#switch button').last().evaluate(b => b.click());
+  await page.waitForFunction(() => { const i = document.querySelector('.stage figure:not([hidden]) img'); return i.currentSrc.includes('platinum') && i.naturalWidth > 0 });
+  await page.locator('.portraits button').first().evaluate(b => b.click());
+  const take = page.locator('.take[data-id="0"]');
+  await take.waitFor();
+  for (const [selector, name] of [['.world', 'b0'], ['.herofig div', 'lead0']]) {
+    const url = await take.locator(selector).evaluate(el => getComputedStyle(el).backgroundImage);
+    assert.match(url, new RegExp('/assets/art/' + name + (mobile ? '-sm' : '') + '\\.webp"\\)$'));
+  }
+});
+
+test('the new style file still draws a page from before the small pictures on a phone', async t => {
+  const {page} = await open(t, {mobile: true, before: true});
+  for (const [selector, name] of [['.world', 'b5'], ['.herofig div', 'lead3']])
+    assert.ok((await page.locator('.take').locator(selector).evaluate(el => getComputedStyle(el).backgroundImage)).includes('/' + name + '.webp'));
+  assert.ok((await page.locator('.take .herofig div').evaluate(el => getComputedStyle(el, '::after').maskImage)).includes('/lead3.webp'));
 });
