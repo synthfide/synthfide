@@ -16,7 +16,7 @@ on:
     branches: [main]
   push:
     branches: [main]
-    paths: ["mcp-server/**", "mcp-score/lookup.py", "deploy/cloudflare/*mcp_freshness.py", ".github/workflows/mcp-worker.yml"]
+    paths: ["mcp-server/**", "mcp-score/lookup.py", "deploy/cloudflare/*mcp_freshness.py", "deploy/cloudflare/clock/package-lock.json", ".github/workflows/mcp-worker.yml"]
 
 permissions:
   contents: read
@@ -29,10 +29,10 @@ jobs:
   deploy:
     if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
-    env:
-      HAS_CF: ${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}
     steps:
       - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -42,7 +42,7 @@ jobs:
       - name: Tests
         run: |
           python mcp-server/scripts/check_privacy.py
-          (cd mcp-server && npm ci && npm test)
+          (cd mcp-server && npm ci --ignore-scripts && npm test)
           (cd mcp-score && python -m unittest tests.test_lookup)
           python -m unittest discover -s deploy/cloudflare -p 'test_d1_schema.py'
           python -m unittest discover -s deploy/cloudflare -p 'test_mcp_freshness.py'
@@ -72,8 +72,13 @@ jobs:
           python claim_assets.py data/early-snapshot.json data/psl.dat ../mcp-server/worker/assets/data
           test "$(ls ../mcp-server/worker/assets/data/early | wc -l)" -eq 1024
           du -sh ../mcp-server/worker/assets/data
+      - id: cloudflare
+        run: echo "ready=${{ secrets.CLOUDFLARE_API_TOKEN != '' && secrets.CLOUDFLARE_ACCOUNT_ID != '' }}" >> "$GITHUB_OUTPUT"
+      - name: Install the deploy tool
+        if: steps.cloudflare.outputs.ready == 'true'
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix deploy/cloudflare/clock
       - name: Deploy
-        if: env.HAS_CF == 'true'
+        if: steps.cloudflare.outputs.ready == 'true'
         id: deploy
         working-directory: mcp-server/worker
         shell: bash
@@ -149,7 +154,7 @@ jobs:
               echo "::warning::The reviews database in reviews-db-id is not there. Deployed without reviews: see mcp-server/worker/REVIEWS.md."
             fi
           fi
-          npx --yes wrangler@4 deploy 2>&1 | tee /tmp/deploy.log
+          "$GITHUB_WORKSPACE/deploy/cloudflare/clock/node_modules/.bin/wrangler" deploy 2>&1 | tee /tmp/deploy.log
           # Include links written by the previous Worker while the new one was rolling out.
           if [ -n "$db" ]; then
             python3 ../../deploy/cloudflare/d1_schema.py "$d1/$db/query" --finish-links
@@ -164,18 +169,18 @@ jobs:
             if [ -z "$names" ]; then echo "::warning::could not list the Worker's secrets; the ticket key was left as it is"
             else
               for k in OUTCOME_SECRET OUTCOME_SOURCE_SECRET CLAIM_SECRET; do
-                grep -qw "$k" <<< "$names" || python3 -c 'import secrets; print(secrets.token_hex(32), end="")' | npx --yes wrangler@4 secret put "$k"
+                grep -qw "$k" <<< "$names" || python3 -c 'import secrets; print(secrets.token_hex(32), end="")' | "$GITHUB_WORKSPACE/deploy/cloudflare/clock/node_modules/.bin/wrangler" secret put "$k"
               done
             fi
           fi
           if [ -z "$NO_OUTCOMES" ]; then
             # instant claims: the daily scan's key, derived from the deploy token in both workflows (nothing to copy by hand)
             python3 -c 'import hmac,hashlib,os; print(hmac.new(os.environ["CLOUDFLARE_API_TOKEN"].encode(), b"synthfide-claim-internal", hashlib.sha256).hexdigest(), end="")' \
-              | npx --yes wrangler@4 secret put CLAIM_INTERNAL_KEY
+              | "$GITHUB_WORKSPACE/deploy/cloudflare/clock/node_modules/.bin/wrangler" secret put CLAIM_INTERNAL_KEY
             # GitHub sign-in: the OAuth App's id and secret, when the repository has them
             if [ -n "$GH_CLIENT_ID" ] && [ -n "$GH_CLIENT_SECRET" ]; then
-              printf '%s' "$GH_CLIENT_ID" | npx --yes wrangler@4 secret put GITHUB_CLIENT_ID
-              printf '%s' "$GH_CLIENT_SECRET" | npx --yes wrangler@4 secret put GITHUB_CLIENT_SECRET
+              printf '%s' "$GH_CLIENT_ID" | "$GITHUB_WORKSPACE/deploy/cloudflare/clock/node_modules/.bin/wrangler" secret put GITHUB_CLIENT_ID
+              printf '%s' "$GH_CLIENT_SECRET" | "$GITHUB_WORKSPACE/deploy/cloudflare/clock/node_modules/.bin/wrangler" secret put GITHUB_CLIENT_SECRET
             else
               echo "::warning::No SYNTHFIDE_GITHUB_CLIENT_ID / SYNTHFIDE_GITHUB_CLIENT_SECRET: GitHub sign-in shows as unavailable; files, gists and DNS still work."
             fi
@@ -184,7 +189,7 @@ jobs:
           [ -n "$url" ] || { echo "no workers.dev URL in the deploy output"; exit 1; }
           echo "url=$url" >> "$GITHUB_OUTPUT"
       - name: Live check
-        if: env.HAS_CF == 'true'
+        if: steps.cloudflare.outputs.ready == 'true'
         env:
           URL: ${{ steps.deploy.outputs.url }}
         run: |
@@ -236,5 +241,5 @@ jobs:
         if: ${{ !cancelled() && steps.deploy.outcome == 'success' }}
         run: python deploy/cloudflare/mcp_freshness.py
       - name: Not deployed
-        if: env.HAS_CF != 'true'
+        if: steps.cloudflare.outputs.ready != 'true'
         run: echo "CLOUDFLARE_API_TOKEN / CLOUDFLARE_ACCOUNT_ID are not set; tests passed and lookup files built, nothing deployed." >> "$GITHUB_STEP_SUMMARY"

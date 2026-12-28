@@ -126,7 +126,7 @@ class Schema(unittest.TestCase):
 
     def test_deploy_fills_link_hashes_before_and_after_switching_services(self):
         workflow = (Path(SCHEMA).resolve().parents[2] / ".github/workflows/mcp-worker.yml").read_text(encoding="utf-8")
-        before, after = workflow.split("wrangler@4 deploy")
+        before, after = workflow.split('"$GITHUB_WORKSPACE/deploy/cloudflare/clock/node_modules/.bin/wrangler" deploy')
         self.assertIn('d1_schema.py "$d1/$db/query" schema.sql', before)
         self.assertIn('d1_schema.py "$d1/$db/query" --finish-links', after)
 

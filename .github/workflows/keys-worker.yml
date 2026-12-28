@@ -32,7 +32,6 @@ jobs:
     env:
       STAGE: ${{ matrix.stage }}
       BUILD: ${{ github.run_id }}-${{ github.run_attempt }}
-      CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
     steps:
       - uses: actions/checkout@v5
         with:
@@ -71,6 +70,7 @@ jobs:
         working-directory: mcp-server/keys
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           OWNER_GOOGLE_CLIENT_ID: ${{ secrets.OWNER_GOOGLE_CLIENT_ID }}
           OWNER_GOOGLE_CLIENT_SECRET: ${{ secrets.OWNER_GOOGLE_CLIENT_SECRET }}
           OWNER_GITHUB_CLIENT_ID: ${{ secrets.OWNER_GITHUB_CLIENT_ID }}
@@ -85,6 +85,7 @@ jobs:
         working-directory: mcp-server/keys
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: ../../deploy/space.sh notes python3 deploy.py "$STAGE" --check
 
   owner-site:
