@@ -11,7 +11,7 @@ Agents report with a ticket from a check (mcp-server/src/outcome.ts). Each day, 
    on the site (usage_30d); below the bar nothing about the subject is written, so no small sample can be read back
    from the ledger's history either.
 3. Append the day to the ledger with the same hash chain as mcp-score/history.py (signed by the workflow).
-4. Once the ledger is pushed, delete reports older than the window (prune). Only published summaries are kept after that.
+4. Once the ledger is pushed, delete reports older than the window (prune). Only published summaries and the number of reports a day are kept after that.
 
 Reports never change a score, a tier or a check_agent status: nothing in score.py, agents/agent_score.py or
 mcp-server/src/agents.ts reads them.
@@ -251,9 +251,9 @@ def write_day(db, hdir, now, out):
 
 
 def prune(db, now=None):
-    """Deletes what has left the window: reports, held days and day counts. Run after the ledger is pushed."""
+    """Deletes what has left the window: reports and held days. How many came each day stays (budget). Run after the ledger is pushed."""
     _, start, _ = window(now or datetime.now(timezone.utc))
-    for t, col in (("outcomes", "created"), ("judged", "day"), ("budget", "day"), ("decisions", "created")):
+    for t, col in (("outcomes", "created"), ("judged", "day"), ("decisions", "created")):
         db.query(f"DELETE FROM {t} WHERE {col} < ?1", start)
 
 
