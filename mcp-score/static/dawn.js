@@ -84,12 +84,14 @@
 })();
 (function(){
   var sec=document.querySelector(".srv");if(!sec)return;
-  // the details come from the JSON; if it does not load, say so, offer a retry, and keep the claim card usable
+  // Keep prebuilt rows intact even when the side panels cannot load.
   function TL(en,zh){return '<span lang="en">'+en+'</span><span lang="zh-CN">'+zh+'</span>'}
+  var checks=document.getElementById("checks"),inline=checks&&checks.querySelector("li[data-check]");
   function go(){fetch(sec.getAttribute("data-api")).then(function(x){if(!x.ok)throw new Error(x.status);return x.json()}).then(render).catch(fail)}
   function fail(){var c=document.getElementById("checks");if(!c)return;
-    c.innerHTML='<div class="loadfail"><p>'+TL("The check details did not load.","检查详情没有加载出来。")+'</p><button type="button" class="sharebtn" data-retry>'+TL("Try again","重试")+'</button></div>';
-    c.querySelector("[data-retry]").addEventListener("click",function(){c.innerHTML="";go()});
+    if(!inline){
+      c.innerHTML='<div class="loadfail"><p>'+TL("The check details did not load.","检查详情没有加载出来。")+'</p><button type="button" class="sharebtn" data-retry>'+TL("Try again","重试")+'</button></div>';
+      c.querySelector("[data-retry]").addEventListener("click",function(){c.innerHTML="";go()})}
     // the live claim status still decides the card; the repository is read only from the link marked as the source
     var host=sec.querySelector(".hrest"),gl=sec.querySelector(".links a[data-repo]"),was=!!sec.querySelector(".claimed-chip"),em=sec.querySelector(".hid .early[data-no]"),no=em?+em.getAttribute("data-no"):null;
     if(host&&!document.getElementById("claim")&&!sec.querySelector(".listed")&&window.SF_claim){
@@ -97,29 +99,38 @@
       // what the page already shows stands until the live status says otherwise
       window.SF_claim(document.getElementById("claimbox"),{name:sec.getAttribute("data-name"),repository:gl?gl.href:"",claim:was,early_claim:!!no,early_no:no})}}
   go();
-  function render(r){var R=window.SF_RULES,root=sec.getAttribute("data-root");
-  function T(en,zh){return '<span lang="en">'+en+'</span><span lang="zh-CN">'+zh+'</span>'}
-  var esc=window.SF_esc,copy=window.SF_copy;
+  function checkHTML(r,R){
+  var T=TL,ui=R.checkUI,status=r.status||{},evidence=r.evidence||{};
+  function esc(v){return window.SF_esc(v).replace(/'/g,"&#x27;")}
+  function short(v,n){return v.slice(0,n).replace(/[\uD800-\uDBFF]$/,"")}
   var shownTip={};if(r.score!=null)(r.tips||[]).slice(0,5).forEach(function(t){shownTip[t.id]=1});  // only tips the side panel lists
   // evidence as a reader sees it: a short link name or a short value, never raw JSON
   function ev(v){if(!v)return"";if(typeof v==="object")return T(esc(v.en),esc(v.zh));v=String(v);
-    return v.indexOf("http")===0?'<a href="'+esc(v)+'" rel="nofollow noopener">'+esc(v.replace(/^https?:\/\//,"").replace(/\/$/,"").slice(0,60))+'</a>':esc(v.slice(0,90))}
+    return /^https?:\/\//.test(v)?'<a href="'+esc(v)+'" rel="nofollow noopener">'+esc(short(v.replace(/^https?:\/\//,"").replace(/\/$/,""),60))+'</a>':esc(short(v,90))}
   var h="";
   R.groups.forEach(function(g){var rows="",got=0,max=0;
-    R.checks.forEach(function(c){if(c[1]!==g[0])return;var s=r.status[c[0]]||"unknown",cls,ic,pt,note="";
-      if(s.indexOf("partial:")===0){var p=+s.split(":")[1];cls="part";ic="◐";pt=p+"/"+c[2];got+=p;max+=c[2];note=T("Partly met","部分满足")}
-      else if(s==="pass"){cls="ok";ic="✓";pt=c[2]+"/"+c[2];got+=c[2];max+=c[2]}
-      else if(s==="miss"){cls="miss";ic="○";pt="0/"+c[2];max+=c[2];note=shownTip[c[0]]?T("Not met yet · see Raise the score","尚未满足 · 补上方法见「提高分数」"):T("Not met yet","尚未满足")}
-      else if(s==="na"){cls="na";ic="–";pt="—";note=T("Not applicable","不适用")}
-      else{cls="unk";ic="…";pt="—";note=T("Not checked yet","尚未完成检查")}
+    R.checks.forEach(function(c){if(c[1]!==g[0])return;var s=status[c[0]]||"unknown";
+      var kind=s.startsWith("partial:")?"partial":s;
+      var [cls,ic,note]=Object.prototype.hasOwnProperty.call(ui.states,kind)?ui.states[kind]:ui.states.unknown,pt="—";
+      if(kind==="pass"||kind==="miss"||kind==="partial"){
+        var p=kind==="partial"?+s.split(":")[1]:kind==="pass"?c[2]:0;
+        pt=p+"/"+c[2];got+=p;max+=c[2]}
+      if(kind==="miss"&&shownTip[c[0]])note=ui.tip;
       var label=cls==="miss"||cls==="part"?T(c[5],c[6]):T(c[3],c[4]);
-      rows+='<li class="'+cls+'" data-check="'+c[0]+'" data-status="'+esc(s)+'"><i aria-hidden="true">'+ic+'</i><div><b>'+label+'</b>'+(note?'<small>'+note+'</small>':'')+'</div><span class="evd">'+ev(r.evidence[c[0]])+'</span><em>'+pt+'</em></li>'});
+      rows+='<li class="'+cls+'" data-check="'+c[0]+'" data-status="'+esc(s)+'"><i aria-hidden="true">'+ic+'</i><div><b>'+label+'</b>'+(note?'<small>'+note+'</small>':'')+ui.report+'</div><span class="evd">'+ev(evidence[c[0]])+'</span><em>'+pt+'</em></li>'});
     h+='<div class="gh" id="g-'+g[0]+'">'+T(g[1],g[2])+'<em>'+got+'/'+max+'</em></div><ul class="checks">'+rows+'</ul>'});
-  var all=r.score!=null&&!r.pending&&R.checks.every(function(c){var s=r.status[c[0]];return s==="pass"||s==="na"});
-  document.getElementById("checks").innerHTML=(all?'<div class="celebrate">✓ '+T("Every applicable check is passed. Each one lists its evidence below.","全部适用检查均已通过，每一项的证据都列在下面，可以逐条核对。")+'</div>':'')+
-    '<h2 class="h2">'+T(R.checks.length+" public checks",R.checks.length+" 项公开检查")+'</h2><p class="h2sub">'+T("Each check shows the evidence it was based on.","每项检查都附上依据的证据。")+'</p><div class="tbl">'+h+'</div>';
-  if(/^#g-[a-z-]+$/.test(location.hash))document.getElementById(location.hash.slice(1))?.scrollIntoView();
-  if(window.SF_fbServer)setTimeout(function(){window.SF_fbServer(sec,document.getElementById("checks"))});
+  var all=r.score!=null&&!r.pending&&R.checks.every(function(c){var s=status[c[0]];return s==="pass"||s==="na"});
+  return (all?'<div class="celebrate">✓ '+ui.complete+'</div>':'')+
+    '<h2 class="h2">'+ui.heading+'</h2><p class="h2sub">'+ui.intro+'</p><div class="tbl">'+h+'</div>';
+  }
+  function render(r){var R=window.SF_RULES,root=sec.getAttribute("data-root");
+  function T(en,zh){return '<span lang="en">'+en+'</span><span lang="zh-CN">'+zh+'</span>'}
+  var esc=window.SF_esc,copy=window.SF_copy;
+  if(!inline){
+    checks.innerHTML=checkHTML(r,R);
+    if(/^#g-[a-z-]+$/.test(location.hash))document.getElementById(location.hash.slice(1))?.scrollIntoView();
+    if(window.SF_fbServer)window.SF_fbServer(sec,checks);
+  }
   var tips="";
   if(r.score==null){var left=R.checks.filter(function(c){return r.status[c[0]]==="unknown"});
     tips='<div class="card tips"><h3>'+T("Score coming soon","分数即将公布")+'</h3><p>'+T("A score is published once checks worth at least 80% of the applicable points are complete. So far "+Math.round((r.coverage||0)*100)+"% are complete.","适用检查完成的分值达到 80% 后公布分数，目前已完成 "+Math.round((r.coverage||0)*100)+"%。")+'</p>'+
@@ -324,9 +335,10 @@
     var wrong=sec.querySelector("[data-fb-wrong]");
     if(wrong)wrong.addEventListener("click",function(){if(isOpen(wrong.parentNode))return;
       box(wrong.parentNode,{kind:"wrong_data",server:name},zh()?"哪里不对？一句话就够":"What looks wrong? One sentence is enough",wrong).focus()});
-    checks.querySelectorAll("li[data-check]").forEach(function(li){var div=li.querySelector("div");
-      div.insertAdjacentHTML("beforeend",'<button type="button" class="fbx">'+T("Report a mistake","报告错误")+'</button>');
-      li.querySelector(".fbx").addEventListener("click",function(){var btn=this,id=li.getAttribute("data-check"),st=li.getAttribute("data-status");btn.disabled=true;
+    checks.querySelectorAll("li[data-check]").forEach(function(li){
+      var report=li.querySelector(".fbx");
+      report.style.removeProperty("visibility");
+      report.addEventListener("click",function(){var btn=this,id=li.getAttribute("data-check"),st=li.getAttribute("data-status");btn.disabled=true;
         send({kind:"wrong_data",server:name,check:id,check_status:st}).then(function(b){var s=document.createElement("span");s.className="fbdone";btn.replaceWith(s);said(s,b);
           box(s,{ref:b.ref,kind:"wrong_data",server:name,check:id,check_status:st},zh()?"哪里不对？（可选）":"What is wrong? (optional)")},function(){btn.disabled=false;notSent(btn)})})});
     notices(function(x){return x.server===name&&x.kind==="wrong_data"},sec)}
@@ -338,6 +350,8 @@
       if(!h)return;keep(a);where.insertAdjacentHTML("afterbegin",'<div class="fbnote" role="status"><ul>'+h+'</ul><button type="button" aria-label="Close">×</button></div>');
       where.querySelector(".fbnote button").addEventListener("click",function(){this.parentNode.remove()})}).catch(function(){})}
   window.SF_fbServer=serverPage;
+  var ready=document.querySelector(".srv #checks");
+  if(ready&&ready.querySelector("li[data-check]"))serverPage(ready.closest(".srv"),ready);
   // agent profile: "Tell us" at the end of the page
   document.querySelectorAll("[data-fb-wrong-agent]").forEach(function(a){a.addEventListener("click",function(){if(isOpen(a.parentNode))return;
     box(a.parentNode,{kind:"wrong_data",agent:a.getAttribute("data-fb-wrong-agent")},zh()?"哪里不对？一句话就够":"What looks wrong? One sentence is enough",a).focus()})});
