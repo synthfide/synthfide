@@ -375,7 +375,7 @@ class Static(unittest.TestCase):
             above = text.split("\n    steps:")[0]
             for step in re.split(r"\n      - ", text)[1:]:
                 for word, needs in (("routes.py live", "ACCOUNT_ID"), ("routes.py apply", "ACCOUNT_ID"), ("routes.py ", "API_TOKEN"),
-                                    ("static.py ahead", "API_TOKEN"), ("static.py routes", "API_TOKEN"), ("d1_schema.py", "API_TOKEN"),
+                                    ("static.py ahead", "API_TOKEN"), ("static.py routes", "API_TOKEN"), ("/d1_schema.py", "API_TOKEN"),
                                     ("cloudflare/deploy.sh", "ACCOUNT_ID"), ("cloudflare/deploy.sh", "API_TOKEN")):
                     if word in step.split("run:", 1)[-1] and "run:" in step:
                         checked += 1
