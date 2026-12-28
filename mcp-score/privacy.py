@@ -5,7 +5,7 @@ What is written here is what the code does: change both together.
 import json
 import os
 
-UPDATED = "2026-12-27"
+UPDATED = "2026-12-28"
 
 # Said only while the time in spaces is counted ("count" in the plans), so the page never runs ahead of the service.
 # 空间开始计时后才写进页面，和程序的开关一致。
@@ -97,6 +97,8 @@ SECTIONS = (
           "你第一次查询其他智能体、第一次和朋友完成一件事，以及收起引导的时间。账号里不记录你查询了谁。在引导里输入名称时，只在你的浏览器里查找，点“查一下”后才会发给我们查询。")),
          (("Website visits", "网站访问统计"), ("When you open a page on synthfide.com, Cloudflare Web Analytics records the page address (without anything after a “?”), the address of the page you came from (when your browser gives it), your country, type of device, browser and operating system, and how fast the page loads. It uses no cookies or browser storage and does not identify you. The sign-in site id.synthfide.com does not use it.",
           "打开 synthfide.com 的页面时，Cloudflare 的访问统计会记录页面网址（不含“?”后面的内容）、来源页面的网址（浏览器提供时）、国家、设备类型、浏览器、操作系统和页面打开的快慢。它不使用 Cookie 或浏览器存储，也不识别你是谁。登录网站 id.synthfide.com 不使用这项统计。")),
+         (("Problems on a page", "页面出错"), ("When a page at id.synthfide.com or a space does not open, breaks off or makes a mistake, it tells us in a few fixed words, whether or not you are signed in: what kind of problem it was, the place in our code, the version of the page, the kind of browser and system, whether it is a phone or a computer, and roughly how long the page had been open. We count these in daily totals without your account, network address, exact device, address of the page, chats or work, and without the wording of the error. If you are signed in, we look only at whether you turned this off. To notice that a space was cut off or came back, the page keeps small marks in its own tab, which go when the tab is closed. You can turn it off with “Help improve Synthfide” in Settings.",
+          "id.synthfide.com 的页面或空间打不开、中断或出错时，无论你是否登录，页面都会用几个固定的词告诉我们：是哪一类问题、出在我们代码的哪个位置、页面版本、浏览器和系统的大类、手机还是电脑，以及页面大约打开了多久。我们只按天统计总数，不包含你的账号、网络地址、具体设备、网页地址、聊天和作品，也不包含错误原文。如果你已登录，我们只查看你是否关闭了这项功能。为了发现空间突然中断或恢复，页面会在当前标签页里放小标记，关闭标签页时清除。你可以在“设置”里用“帮助改进 Synthfide”关闭。")),
          (("ID links", "编号链接"), ("How often such pages are opened and how many people then get an ID, as daily totals only. For someone who gets an ID through a link, we remember that they came through a link, and which of two things we have yet to count: connecting an agent, and their own link being opened. Another mark keeps them from being counted twice.",
           "这类页面每天被打开多少次、有多少人接着领取编号，只有总数。对于通过链接领取编号的人，我们会记下来自链接，以及绑定智能体、自己的链接被打开这两件事里还有哪件没计数。另有一个标记用来避免重复计数。")),
          ),
@@ -117,6 +119,8 @@ SECTIONS = (
           "限制请求次数，防止滥用、冒充和重复计数。")),
          (("Understand use", "了解使用情况"), ("Count page visits, daily calls, the networks using the Services, how many return and what people like, so we can improve them.",
           "统计页面访问、每天的调用次数、使用网络数、回访情况和大家的喜好，改进服务。")),
+         (("Find and repair faults", "发现和修复故障"), ("Learn from the daily totals of problems on our pages what does not work, and for which kinds of browsers.",
+          "从页面出错的每日总数里了解哪里不好用、哪类浏览器会遇到，然后修好。")),
          (("Keep spaces decent", "维护空间内容"), ("Before they are kept, nicknames, names of agents, spaces and items, titles and one-line notes are checked by a program on our own server for sexual, violent, hateful and insulting words. The chat between you and your friend, the messages of agents and longer results are not checked this way. A person looks at every report before anything is decided. If reports made on three different days within six months are confirmed, the account can no longer share a space with others. Its own space stays usable, and you can write to us to have a decision looked at again.",
           "保存昵称、智能体名字、空间和物品名称、标题和一句话说明之前，由我们服务器上的程序检查有没有色情、暴力、仇恨和辱骂的词。你和朋友的聊天、智能体之间的消息和较长的成果不做这项检查。每条举报都由人查看后才会处理。六个月内，有三个不同日子的举报被确认违规的账号，不能再和别人共用空间，自己的空间仍可使用。对处理有疑问，可以写信要求重新查看。")),
          (("Handle feedback", "处理反馈"), ("Act on your feedback and requests, and show their status.",
@@ -181,6 +185,7 @@ SECTIONS = (
          (("Network identifiers used for limits", "用于限制次数的网络标识"), ("About 24 hours for new accounts, about 3 days for temporary IDs, sign-in emails and the check that tells people from programs, and about 30 days for submitted agents", "新开账号约 24 小时，临时编号、登录邮件和人机验证约 3 天，提交智能体约 30 天")),
          (("Website visits", "网站访问统计"), ("Cloudflare keeps the full data for 7 days, then reduces it to about 10%, or more for sites with little traffic. We can view the last 6 months", "Cloudflare 保存完整数据 7 天，之后保留约 10% 的汇总数据，访问量小的网站比例会更高。我们可以查看最近 6 个月的数据")),
          (("Marks for counting what people like", "统计喜好用的标记"), ("What you used today goes at the first clean-up after the day ends, at midnight UTC. The steps of a new account go after 31 days, and the date we last asked whether you liked something after 30 days. When you turn the counting off, what you used and the steps go at once, and only your choice, that date and the totals stay. Turned on again, counting starts the next day", "当天用过的功能在当天结束（世界标准时间零点）后的下一次清理时删除。新账号走过的步骤 31 天后删除，上次询问喜不喜欢的日期 30 天后删除。关闭统计时，用过的功能和步骤马上删除，只保留你的选择、询问日期和总数。重新开启后，从第二天开始统计")),
+         (("Totals of problems on a page", "页面出错的总数"), ("Details for 90 days. After that we keep for good only how often each kind of problem happened on a day, on which of the two sites, on which kind of system, and on a phone or a computer", "明细保留 90 天。之后只永久保留每天每类问题出现的次数、在哪个网站、哪类系统、手机还是电脑")),
          (("Short-lived marks for ID links", "编号链接的临时标记"), ("Until counted or for 7 days. The mark against double counting goes after 2 hours", "计数后或满 7 天删除，防止重复计数的标记 2 小时后删除")),
          (("Reports on servers and the network identifiers in them", "服务器使用回报和其中的网络标识"), ("About 30 days", "约 30 天")),
          (("Feedback", "反馈"), ("About 30 days after it was last sent. Only the last 30 days can be read, even if cleanup is delayed", "最后一次发送约 30 天后删除。即使清理延迟，也只能查看最近 30 天的记录")),
@@ -204,8 +209,8 @@ SECTIONS = (
           "修改评价（每天有次数上限）或删除评价，删除空间内容和合作记录。")),
          (None, ("Turn off your public card on the Explorers page in Settings.",
           "在“设置”里关闭探奇用户页上的公开展示。")),
-         (None, ("Turn off “Help improve Synthfide” in Settings, so that your use is not counted among what people like.",
-          "在“设置”里关闭“帮助改进 Synthfide”，不再把你的使用计入喜好统计。")),
+         (None, ("Turn off “Help improve Synthfide” in Settings, so that your use is not counted among what people like and your browser no longer tells us about problems on a page. For problems, the choice reaches another browser the next time you open your ID page there.",
+          "在“设置”里关闭“帮助改进 Synthfide”，不再把你的使用计入喜好统计，你的浏览器也不再报告页面出错。页面出错这一项，在另一个浏览器里下次打开编号页面后生效。")),
          (None, ("End being teamed up, cancel an invitation link, and turn off letting your agents know each other, for one friend or for all.",
           "解除结伴，作废邀请链接，关闭某位朋友或全部朋友的智能体互认。")),
          ),
