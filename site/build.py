@@ -1,4 +1,4 @@
-"""Build both home pages. Pass --agents PATH to use a specific agents/api/index.json.
+"""Build both home pages and /check-first/. Pass --agents PATH to use a specific agents/api/index.json.
 Use --save-examples with it to refresh the small offline input for standalone builds.
 """
 import argparse
@@ -23,6 +23,7 @@ SPACE = json.loads((HERE / "space.json").read_text(encoding="utf-8"))["open"]
 
 from tools_nav import stage, RANGES, planet
 from build import footer, browse_link, T
+from check_first import check_first_page
 from build import group_summary, status_line
 from daily import DAILY
 
@@ -175,7 +176,8 @@ def page(k, agent, demo=None):
 {tier_row(r,tr)}
 {space_card(r, tr, SPACE)}
 <div class="duo"><section id="daily" class="ask"><h2>{tr("Let your AI check","让AI去查")}</h2>
-<p>{tr("Send this to an AI with internet access before installing a tool.","复制指令，发给能上网的 AI，让它先查再装。")}</p>
+<p>{tr("Send this to an AI with internet access before installing a tool.","复制指令，发给能上网的 AI，让它先查再装。")}
+<a href="{r}check-first/{tr('', '#zh-CN')}">{tr("Three things to check first", "合作前，先查这三样")} →</a></p>
 <blockquote>{intro}</blockquote>{prompt}
 <a href="{r}mcp/use/#install">{tr("Add Synthfide to your AI", "把 Synthfide 装进你的 AI")} →</a></section></div>
 <div class="owner" id="claim"><div><h3>{tr("Run a tool?", "你是工具的项目方？")}</h3>{tr("Claims take effect immediately and leave scores and rankings unchanged.", "认领后当场生效，不影响分数和排名。")}</div>
@@ -251,10 +253,13 @@ if __name__ == "__main__":
     (args.out / "assets").mkdir(exist_ok=True, parents=True)
     (args.out / "assets/query-fields.js").write_bytes((ROOT / "mcp-server/src/query-fields.js").read_bytes())
     agent = agent_example(args.out, args.agents, args.save_examples)
+    guide = check_first_page(agent)
     demo = notion(args.out,args.notion,args.save_examples)
-    for k, path in [('en', args.out / 'index.html'), ('zh', args.out / 'zh/index.html')]:
+    for path, content in [(args.out / 'index.html', page('en', agent, demo)),
+                          (args.out / 'zh/index.html', page('zh', agent, demo)),
+                          (args.out / 'check-first/index.html', guide)]:
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(page(k, agent, demo), encoding='utf-8', newline='\n')
+        path.write_text(content, encoding='utf-8', newline='\n')
 
     if args.out.resolve() == ROOT:
         # These two standalone documents share only the footer with generated pages.

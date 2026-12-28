@@ -1,0 +1,44 @@
+{
+  "cases": [
+    {
+      "date": "2026-12",
+      "kind": "tool",
+      "title": {
+        "en": "Fake skills that borrowed popular names",
+        "zh": "借用热门名字的假技能"
+      },
+      "what": {
+        "en": "Many fake skills appeared in a public skills directory under the names of popular ones, and some reached its top list. On Windows computers, following their instructions installed a program that steals passwords.",
+        "zh": "一个公开的技能目录里出现大量与热门技能同名的假技能，有的还上了热门榜。在 Windows 电脑上照着它们的说明做，会装上偷密码的程序。"
+      },
+      "check": {
+        "en": "Who published it and how long it has been around. A high install count does not answer either question.",
+        "zh": "发布者是谁，已经存在多久。安装量高，回答不了这两个问题。"
+      },
+      "source": {
+        "name": "JFrog Security Research",
+        "url": "https://research.jfrog.com/post/leaderboardcoup-skills-sh-campaign-windows-infostealer/"
+      }
+    },
+    {
+      "date": "2026-11",
+      "kind": "tool",
+      "title": {
+        "en": "Fake trading tools near the top of search",
+        "zh": "搜索排在前面的假交易工具"
+      },
+      "what": {
+        "en": "Programs that steal data were presented as MCP servers for trading, and some came first in directory searches. Researchers reported them in November 2026, and some were still online when they checked again in December.",
+        "zh": "偷资料的程序被包装成交易类 MCP 工具，有的在目录搜索里排第一。研究人员在 2026 年 11 月公布，12 月复查时仍有一些在线。"
+      },
+      "check": {
+        "en": "Whether the tool is in the official MCP Registry, and who maintains it. The researchers reported finding none of these in the Registry.",
+        "zh": "它在不在官方 MCP 登记处，由谁维护。研究人员说，没有在官方登记处发现这批工具。"
+      },
+      "source": {
+        "name": "StepSecurity",
+        "url": "https://www.stepsecurity.io/blog/miou-malicious-mcp-servers-after-disclosure"
+      }
+    }
+  ]
+}

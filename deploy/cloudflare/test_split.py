@@ -125,7 +125,7 @@ class Split(unittest.TestCase):
         subprocess.run(shlex.split(copy) + [d], check=True, cwd=root)
         got = split.files(d)
         self.assertEqual([p for p in got if p.endswith(".html")], [
-            "404.html", "explorers/index.html", "index.html", "privacy/index.html", "records/index.html",
+            "404.html", "check-first/index.html", "explorers/index.html", "index.html", "privacy/index.html", "records/index.html",
             "terms/index.html", "zh/index.html"])
         kinds = {os.path.splitext(p)[1] for p in got}
         self.assertLessEqual(kinds, {".html", ".css", ".js", ".json", ".txt", ".png", ".svg", ".webp", ".ico", ".woff2"})
@@ -224,7 +224,7 @@ class Static(unittest.TestCase):
     def test_serves_the_home_pages_styles_and_scripts(self):
         import static
         fs = static.files()
-        for p in ("index.html", "zh/index.html", "records/index.html", "assets/records.js", "assets/records-dawn.js", "assets/dawn.css", "agents/dawn.css", "mcp/dawn.css", "mcp/dawn.js", "llms.txt", "assets/site.css", "mcp/mcp.css", "mcp/mcp.js",
+        for p in ("index.html", "zh/index.html", "records/index.html", "check-first/index.html", "assets/records.js", "assets/records-dawn.js", "assets/dawn.css", "agents/dawn.css", "mcp/dawn.css", "mcp/dawn.js", "llms.txt", "assets/site.css", "mcp/mcp.css", "mcp/mcp.js",
                   "agents/agents.css"):
             self.assertIn(p, fs)
         self.assertTrue(fs["mcp/mcp.js"].startswith(b"window.SF_RULES="))
@@ -297,7 +297,7 @@ class Static(unittest.TestCase):
         from urllib.parse import urljoin, urlsplit
         files = static.files()
         pats = static.patterns(["synthfide.com"])
-        for page in ("index.html", "zh/index.html"):
+        for page in ("index.html", "zh/index.html", "check-first/index.html"):
             base = "https://synthfide.com/" + static.url(page)
             refs = re.findall(r'<(?:link[^>]+href|script[^>]+src)="([^"]+)"', files[page].decode("utf-8"))
             local = [u for u in map(lambda r: urlsplit(urljoin(base, r)), refs)
@@ -404,6 +404,7 @@ class Static(unittest.TestCase):
         pats = static.patterns(["synthfide.com"])
         self.assertIn("synthfide.com/", pats)
         self.assertIn("synthfide.com/zh/", pats)
+        self.assertIn("synthfide.com/check-first/", pats)
         self.assertFalse([p for p in pats if "*" in p])
         self.assertLess(len(pats) * 2 + 2 * 120, 1000)  # routes per zone: both hosts, beside the big Workers
 
@@ -443,7 +444,7 @@ class Static(unittest.TestCase):
                  re.findall(r"^  (push|pull_request):.*\n(?:    (?!paths:).*\n)*    paths:\n((?:      .*\n)+)", flow.split("\njobs:")[0], re.M)}
         self.assertEqual(set(lists), {"push", "pull_request"})
         for name, listed in lists.items():
-            for p in [*used, "site/build.py"]:
+            for p in [*used, "site/build.py", "site/cases.json", "check-first/index.html", "agents/home-examples.json"]:
                 self.assertIn(p, listed, name)
 
     def test_a_merge_skips_the_site_build_only_for_files_the_static_worker_publishes(self):

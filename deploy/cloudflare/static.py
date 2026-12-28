@@ -31,7 +31,7 @@ HEADERS = split.HEADERS.replace("max-age=600", "max-age=60") + """/assets/galler
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
 """
-COPIED = ("index.html", "zh/index.html", "records/index.html", "llms.txt", ".well-known/ai-catalog.json")
+COPIED = ("index.html", "zh/index.html", "records/index.html", "check-first/index.html", "llms.txt", ".well-known/ai-catalog.json")
 # folders in the repository and where the site serves them; a page and every picture it shows belong here together
 DIRS = {"assets": "assets", "mcp-score/static/medals": "mcp/medals"}
 

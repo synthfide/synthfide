@@ -47,7 +47,7 @@ on:
     branches: [main]
     # files published by site-static.yml in about a minute need no site build (a merge that also changes
     # anything else still builds)
-    paths-ignore: ["mcp-server/**", "index.html", "zh/index.html", "llms.txt", ".well-known/**", "assets/**", "mcp-score/static/**",
+    paths-ignore: ["mcp-server/**", "index.html", "zh/index.html", "check-first/index.html", "llms.txt", ".well-known/**", "assets/**", "mcp-score/static/**",
                    "agents/agents.css", "agents/dawn.css", "deploy/cloudflare/static.py", ".github/workflows/site-static.yml"]
 
 permissions:
@@ -1077,6 +1077,7 @@ jobs:
           python mcp-score/retention.py for-build ledger "$RUNNER_TEMP/scores" "$SCAN_DAY"
           python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --score-at "$SCORE_AT" --only-scanned --psl /tmp/psl.dat --claims /tmp/claims-live.json --cards /tmp/cards --history "$RUNNER_TEMP/scores/history" --outcomes "$RUNNER_TEMP/scores/outcomes/history" --sources mcp-score/data/sources --osv mcp-score/data/osv.json --tools mcp-score/data/tools-kept.json.gz
           python site/build.py _site
+          test -s _site/check-first/index.html
           test -s _site/mcp/browse/index.html
           python mcp-score/daily_archive.py publish ledger _site
           # stop before publishing if the site lost more than half its pages of servers from other directories

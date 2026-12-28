@@ -751,7 +751,7 @@ const credentials=[
   "npx demo --passwd='&demo'","npx demo --api_key=' demo & x'","npx demo --apikey=' '",'npx demo --secret="&"',
   ...tokens.map(token=>"npx @org/tool "+token),
   ...tokens.map(token=>"https://github.com/org/"+token),
-  "user:pass@example.com","https://user:pass@example.com/mcp","npx demo //user:pass@example.com","pip install --index-url https://u:p@example.test pkg",
+  "user:pass@example.com","https://user:pass@example.com/mcp","docker run -e REDIS_URL=redis://:dummy@redis.example.org/0 demo","redis://:dummy@redis.example.org","npx demo --db=postgres://:dummy@db.example.org/x","npx demo //user:pass@example.com","pip install --index-url https://u:p@example.test pkg",
   "Bearer 123456789012","Authorization: 123456789012","Authorization: "+letters,"Authorization: Basic dXNlcjpwYXNz","Bearer "+letters,"npx demo -H 'authorization: bearer "+letters+"'",
   "npx demo --password=x","PASSWD=value","TOKEN=x","api_key=demo","apikey=123","npx demo --api-key value --user person:group",
   'npx demo --password "DemoPass123"',"docker run example --token abc123456","npx demo --api-key 'x1'","npx demo --github-token  abc","npx demo -token abc",
@@ -952,4 +952,33 @@ test("the page for checking another agent puts agents first and shows tools only
   const card=home({agent:{agent:null}},"zh","","agents");
   await card.type("https://example.com/mcp",true);
   assert.match(card.calls[0][0],/\/agent\?/);
+});
+
+test("the page for checking another agent never looks up a website as a tool",async()=>{
+  for(const [typed,site] of [["https://example.com/?utm_source=chat","example.com"],["example.com/?utm_source=chat","example.com"],["https://www.example.com/?utm_medium=x","www.example.com"]]){
+    const h=home({agent:{agent:null}},"en","","agents");
+    await h.type(typed,true);
+    assert.deepEqual(h.calls.map(([u])=>u).filter(u=>!u.endsWith(".json")),["https://mcp.synthfide.com/agent?agent="+site+"&lang=en"],typed);
+  }
+  for(const typed of ["example.com/agent-card.json","https://example.com/api","例子.中国/agent-card.json"]){
+    const h=home({},"en","","agents");
+    await h.type(typed,true);
+    assert.deepEqual(h.calls,[],typed);
+    assert.match(h.hsug.textContent,/^No match yet\. Try their website/,typed);
+  }
+  for(const typed of ["https://github.com/acme/tool","com.example/tool","npx demo"]){
+    const h=home({},"en","","agents");
+    await h.type(typed,true);
+    assert.equal(h.calls[0][0],"https://mcp.synthfide.com/check",typed);
+  }
+  const h=home({agents:[["example.com","Example"]]},"en","","agents");
+  await h.type("https://example.com/?utm_source=chat",true);
+  assert.deepEqual(h.jumps,["./agents/a/example.com/"]);
+  // A tool that shares the website's name is not the agent there.
+  for(const typed of ["https://example.com/?utm_source=chat","example.com"]){
+    const t=home({servers:[["com.example/tool","Example"]],agent:{agent:null}},"en","","agents");
+    await t.type(typed,true);
+    assert.deepEqual(t.jumps,[],typed);
+    assert.match(t.calls.at(-1)[0],/\/agent\?agent=example\.com&lang=en$/,typed);
+  }
 });
