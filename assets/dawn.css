@@ -889,3 +889,10 @@ html:not(.js) img.deferred{display:none}
  .take .herofig div,.take[data-id="3"] .herofig div:before{background-image:var(--hero-sm,var(--hero))}
  .take .herofig div:after{mask-image:var(--hero-sm,var(--hero))}
 }
+/* Separate large layers. Avoid two filtered copies of the same desktop portrait. */
+@media(min-width:601px){
+  .id-art:after,.id-art .world{transform:translateZ(0)}
+  .id-art .herofig div{filter:none}
+  .id-art .herofig div:after,.id-art .herofig:before{content:none}
+  .id-art .glints{display:none}
+}
