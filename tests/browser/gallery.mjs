@@ -84,6 +84,7 @@ for (const mobile of [false, true]) test('warm gallery, ' + (mobile ? '3x phone'
     }
     return results;
   });
+  t.diagnostic('First visible frame (planet / portrait), ms: ' + elapsed.map(n => n.toFixed(1)).join(' / '));
   for (const ms of elapsed) assert.ok(ms < 100, ms + ' ms');
   assert.ok(await page.locator('.stage figure:not([hidden]) img').evaluate(img =>
     img.naturalWidth > 0 && img.currentSrc.includes('platinum') && img.getBoundingClientRect().width > 0));
