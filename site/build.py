@@ -11,7 +11,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "mcp-score"))
-from tools_nav import TOOLS, get_id, id_jump, nav_links, sign_in, space_card
+from tools_nav import TOOLS, get_id, nav_links, sign_in, space_card
 from daily import daily_card
 from score import RULES_VERSION
 from card import TIER_NAME
@@ -71,6 +71,24 @@ def ld_json(t, canon, lang):
         {'@type': 'WebSite', '@id': canon + '#site', 'name': 'Synthfide', 'url': canon, 'inLanguage': lang,
          'description': html.unescape(t['desc']), 'publisher': {'@id': org}}]}
     return json.dumps(data, ensure_ascii=False, separators=(',', ':')).replace('<', '\\u003c')
+
+
+HOME_SEARCH_CSS = """
+#lookup .mission{margin:0}
+#lookup .tag{margin-bottom:16px}
+@media(max-width:640px){#lookup .tag{margin-bottom:12px}}
+.home .query input:focus-visible{outline:0} /* .query:focus-within draws the ring around the search box. */
+.home .owner{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:2px 16px;align-items:center;margin-top:16px;padding:16px 0 0;border:0;border-top:1px solid #aec8e8;font-size:14px;line-height:1.5}
+.home .owner h3{font-size:19px;margin:0 0 3px}
+.home .owner .pill{grid-column:2;grid-row:1 / 3;white-space:nowrap}
+.home #early{margin:0;max-width:none;font-size:14px;text-align:left;gap:5px}
+@media(max-width:520px){
+ .home .owner{gap:6px 10px}
+ .home .owner>div{grid-column:1 / -1}
+ .home .owner .pill{grid-row:2;padding:0 14px;font-size:14px}
+ .home #early{font-size:13px}
+}
+"""
 
 
 def page(k, agent, demo=None):
@@ -134,6 +152,7 @@ def page(k, agent, demo=None):
 <link rel="alternate" type="text/plain" href="{r}llms.txt" title="llms.txt">
 <link rel="preload" href="{r}assets/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="{r}assets/dawn.css">
+<style>{HOME_SEARCH_CSS}</style>
 <link rel="preload" as="image" media="(max-width: 600px)" href="{planet(r, 'diamond-large', True)}" fetchpriority="high">
 <link rel="preload" as="image" media="(width > 600px)" href="{planet(r, 'diamond-large')}" fetchpriority="high">
 <meta name="theme-color" content="#F6F9FF">
@@ -157,7 +176,10 @@ def page(k, agent, demo=None):
 <main id="main" class="home">
 <section id="lookup" class="hero">
 <div class="intro"><div class="tag"><span class="mission">{mission}</span></div><h1>{title}</h1><p class="sub">{sub}</p>
-{search_box(r, tr, agent, home=True)}<div class="free">{tr("Free to check · No sign-up · See the evidence", "免费查询 · 无需注册 · 证据可查")}</div>{id_jump(r, tr)}</div>{stage(r,tr)}</section>
+{search_box(r, tr, agent, home=True)}<div class="free">{tr("Free to check · No sign-up · See the evidence", "免费查询 · 无需注册 · 证据可查")}</div>
+<div class="owner" id="claim"><div><h3>{tr("Run a tool?", "你是工具的项目方？")}</h3>{tr("Claims take effect immediately and leave scores and rankings unchanged.", "认领后当场生效，不影响分数和排名。")}</div>
+  <a id="early" href="{r}mcp/early/" data-live="{tr('Early Claim is limited to {limit} places. {left} left →', '早期认领限 {limit} 席，还剩 {left} 席 →')}" data-full="{tr('Early Claim is full. You can still claim your tool →', '早期认领已满，仍可认领你的工具 →')}">{tr("See Early Claim eligibility and list →", "查看早期认领资格与名单 →")}</a><a class="pill" href="{r}mcp/#claim">{tr("Claim a tool","认领工具")} ↗</a></div>
+</div>{stage(r,tr)}</section>
 {get_id(r, tr)}
 <section id="how"><section id="coverage"><div class="line"><h2>{tr("What does a check show?", "一次查询，能看清什么？")}</h2>
 {browse_link(r, tr)}</div>
@@ -180,8 +202,6 @@ def page(k, agent, demo=None):
 <a href="{r}check-first/{tr('', '#zh-CN')}">{tr("Three things to check first", "合作前，先查这三样")} →</a></p>
 <blockquote>{intro}</blockquote>{prompt}
 <a href="{r}mcp/use/#install">{tr("Add Synthfide to your AI", "把 Synthfide 装进你的 AI")} →</a></section></div>
-<div class="owner" id="claim"><div><h3>{tr("Run a tool?", "你是工具的项目方？")}</h3>{tr("Claims take effect immediately and leave scores and rankings unchanged.", "认领后当场生效，不影响分数和排名。")}</div>
-  <a id="early" href="{r}mcp/early/" data-live="{tr('Run a tool? Early Claim is limited to {limit} places. {left} left →', '你是工具的项目方？早期认领限 {limit} 席，还剩 {left} 席 →')}" data-full="{tr('Early Claim is full. You can still claim your tool →', '早期认领已满，仍可认领你的工具 →')}">{tr("See Early Claim eligibility and list →", "查看早期认领资格与名单 →")}</a><a class="pill" href="{r}mcp/#claim">{tr("Claim a tool","认领工具")} ↗</a></div>
 </main>
 <footer class="homefoot">{footer(r, tr, True)}<p>{tr("Results come from public, verifiable information: a reference before you work together, not an endorsement or guarantee.", "结果来自公开、可核验的信息，是合作前的参考，不是背书或保证。")}</p><small>© 2026 Synthfide</small></footer>
 </div>

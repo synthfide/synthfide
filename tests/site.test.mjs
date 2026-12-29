@@ -28,7 +28,10 @@ test("EN and ZH have the same sections, nav and copy buttons", () => {
     assert.match(hero, /class="mission".*<h1>.*class="sub".*class="hsearch".*type="submit".*id="examples".*class="free"/s);
     assert.doesNotMatch(hero.replace(/<[^>]+>/g,""), /MCP|A2A|Registry|仓库地址/);
     assert.equal((h.split('<section id="coverage">')[1].split("</section>")[0].match(/<li>/g)||[]).length,8);
-    assert.match(h, /class="free".*id="getid".*id="claim".*id="early"/s);
+    assert.match(hero, /class="free".*id="claim".*id="early".*mcp\/#claim/s);
+    assert.match(h, /id="claim".*id="getid"/s);
+    assert.equal(h.match(/id="claim"/g)?.length, 1);
+    assert.doesNotMatch(h, /class="id-jump"/);
     assert.doesNotMatch(h.match(/data-live="([^"]*)"/)[1], /MCP|A2A|Registry/);
     assert.equal(copies(h),1);
   }

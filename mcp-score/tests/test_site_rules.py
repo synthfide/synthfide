@@ -70,8 +70,10 @@ class WorksWithoutJavaScript(unittest.TestCase):
                 self.assertNotIn(old, page, p)
         self.assertIn('<section class="mhero">{no_website(root, T)}<div class="tag">{T(*VERIFY[1:])}</div>', read("agents", "agent_build.py"))
         home = read("site", "build.py")
-        self.assertIn('{id_jump(r, tr)}</div>{stage(r,tr)}</section>\n{get_id(r, tr)}\n<section id="how">', home)
-        self.assertRegex(home, r'<section id="daily"[\s\S]*?</section></div>\n<div class="owner" id="claim">[^\n]*\n  <a id="early"')
+        self.assertIn('</div>{stage(r,tr)}</section>\n{get_id(r, tr)}\n<section id="how">', home)
+        self.assertRegex(home, r'<div class="free">[^\n]*</div>\n<div class="owner" id="claim">[^\n]*\n  <a id="early"')
+        self.assertIn('<section id="daily"', home)
+        self.assertNotIn("id_jump(", home)
         # The links here show as soon as a day is filled in, and the ID site opens on that day: so it is never a later day.
         today = datetime.now(timezone(timedelta(hours=8))).date().isoformat()
         self.assertLessEqual(N.PLAN["opened"] or "", today)
