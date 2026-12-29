@@ -11,7 +11,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "mcp-score"))
-from tools_nav import TOOLS, get_id, nav_links, sign_in, space_card
+from tools_nav import FACE_SCRIPT, TOOLS, get_id, nav_links, sign_in, space_card
 from daily import daily_card
 from score import RULES_VERSION
 from card import TIER_NAME
@@ -293,9 +293,11 @@ if __name__ == "__main__":
         path.write_text(content, encoding='utf-8', newline='\n')
 
     if args.out.resolve() == ROOT:
-        # These two standalone documents share only the footer with generated pages.
+        # These standalone documents share the avatar script and the footer.
         for path in (ROOT / "records/index.html", ROOT / "mcp-score/archive.html"):
             before, rest = path.read_text(encoding="utf-8").split('<footer class="mfoot">')
+            head, face = before.split('<script data-part="face">')
+            before = head + '<script data-part="face">' + FACE_SCRIPT + face[face.index('</script>'):]
             after = rest[rest.index("<p>"):]
             path.write_text(before + '<footer class="mfoot">' + footer("/", T) + after,
                             encoding="utf-8", newline="\n")
