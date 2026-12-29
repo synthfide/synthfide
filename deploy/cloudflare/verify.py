@@ -100,6 +100,8 @@ def main(site, plan_path, base, n=400):
         return None
 
     pages = [p for p in sample if p.endswith("/index.html") and p != "index.html"][:40]
+    # a sample can miss the few pages whose two addresses are on different routes: check every one of them
+    pages = sorted(set(pages) | set(split.slash_edges(paths, split.matcher(set(pats)))))
     with ThreadPoolExecutor(16) as ex:  # sixteen at a time: two minutes become about fifteen seconds
         checks = [(one, p) for p in sample] + [(slash, p) for p in pages]
         for wait in WAITS:

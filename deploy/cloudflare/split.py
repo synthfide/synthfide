@@ -110,6 +110,13 @@ def matcher(patterns):
     return match
 
 
+def slash_edges(paths, match):
+    """Pages whose address without the last slash belongs to another route, such as /mcp/browse. The Worker
+    of that route needs the page too: only a Worker that holds it redirects to the address with the slash."""
+    return [p for p in paths if p.endswith("/index.html")
+            and match(p[:-len("/index.html")]) != match(p[:-len("index.html")])]
+
+
 def allocate(paths, live=None, occupied=()):
     """Reserve every live destination first. Keep old prefixes, adding only more
     specific ones. With longest-first updates a URL therefore goes straight
@@ -130,6 +137,12 @@ def allocate(paths, live=None, occupied=()):
         blocks.setdefault(match(url), []).append(p)
         for lookup, snapshot in matchers:
             owner = snapshot.get(lookup(url))
+            if owner:
+                held[owner].add(p)
+
+    for lookup, snapshot in matchers:  # the address without the slash keeps answering while the routes move
+        for p in slash_edges(paths, lookup):
+            owner = snapshot.get(lookup(p[:-len("/index.html")]))
             if owner:
                 held[owner].add(p)
 
@@ -187,12 +200,15 @@ def allocate(paths, live=None, occupied=()):
             held[w].update(files)
             load[w] += size
 
+    final = matcher(table)
+    for p in slash_edges(paths, final):
+        held[table[final(p[:-len("/index.html")])]].add(p)
+
     if len(set(occupied).union(held)) > 100:
         raise SystemExit("Worker limit exceeded before upload")
     for w, files in held.items():
         if len(files | {"404.html", "_headers"}) > LIMIT:
             raise SystemExit(f"{w}: Worker file limit exceeded before upload")
-    final = matcher(table)
     for p in paths:
         url = p[:-len("index.html")] if p.endswith("/index.html") else p
         w = table[final(url)]

@@ -89,6 +89,26 @@ class Split(unittest.TestCase):
         routes = {r["pattern"]: r["worker"] for r in split.main(os.path.join(d, "site"), os.path.join(d, "out"), ["a.test"])["routes"]}
         self.assertTrue(os.path.exists(os.path.join(d, "out", routes["a.test/explorers*"], "public", "explorers", "index.html")))
 
+    def test_a_page_is_also_held_where_its_address_without_the_slash_goes(self):  # /mcp/browse was a 404
+        d = self.enterContext(tempfile.TemporaryDirectory())
+        pages = ["index.html", "mcp/index.html", "mcp/browse/index.html", "mcp/browse/a/index.html"]
+        for live in (None, {"": "synthfide-site-00", "mcp/browse/": "synthfide-site-01"}):
+            site(os.path.join(d, "site"), self.names(20), pages)
+            plan = split.main(os.path.join(d, "site"), os.path.join(d, "out"), ["a.test"], live)
+            table = {r["pattern"].split("/", 1)[1][:-1]: r["worker"] for r in plan["routes"]}
+            for url in ("mcp/browse", "mcp/browse/"):
+                w = table[split.resolve(url, table)]
+                self.assertTrue(os.path.exists(os.path.join(d, "out", w, "public", "mcp", "browse", "index.html")), (live, url))
+        self.assertEqual(split.slash_edges(pages, split.matcher(set(table))), ["mcp/browse/index.html"])
+
+    def test_the_address_without_the_slash_keeps_answering_while_routes_move(self):
+        paths = ["index.html", "mcp/browse/index.html"]
+        live = [{"": "synthfide-site-00", "mcp/browse/": "synthfide-site-01"},
+                {"": "synthfide-site-02", "mcp/browse/": "synthfide-site-01"}]  # an interrupted switch
+        _, held = split.allocate(paths, live)
+        for w in ("synthfide-site-00", "synthfide-site-01", "synthfide-site-02"):
+            self.assertIn("mcp/browse/index.html", held[w])
+
     def test_headers_file_keeps_cors_and_hides_the_preview_host(self):
         d, plan = self.build(self.names(50, 5))
         h = open(os.path.join(d, "out", plan["workers"][0], "public", "_headers")).read()
