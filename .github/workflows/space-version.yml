@@ -4,7 +4,7 @@ name: Space version / 空间版本
 # 空间代码换版本前，用这个版本跑完全部测试，这里不部署。
 on:
   pull_request:
-    paths: ["deploy/space*", "mcp-server/**", "site/space.json", "explorers/**", "assets/site.css", "assets/favicon.ico", ".github/workflows/space-version.yml", ".github/workflows/keys-worker.yml", ".github/workflows/rooms-test.yml"]
+    paths: ["deploy/space*", "deploy/account-version", "deploy/account-release.py", "mcp-server/**", "site/space.json", "explorers/**", "assets/site.css", "assets/favicon.ico", ".github/workflows/space-version.yml", ".github/workflows/keys-worker.yml", ".github/workflows/rooms-test.yml"]
 
 permissions:
   contents: read
@@ -27,15 +27,16 @@ jobs:
           SPACE_READ_TOKEN: ${{ secrets.SPACE_READ_TOKEN }}
         run: |
           deploy/space.sh key || [ $? = 3 ]  # 3: good for less than a month, and the daily check tells the owner
-          version=$(deploy/space.sh version)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          python3 deploy/account-release.py >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v5
         with:
           repository: synthfide/synthfide-space
           ref: ${{ steps.space.outputs.version }}
           token: ${{ secrets.SPACE_READ_TOKEN }}
+          fetch-depth: 8
           path: .space
           persist-credentials: false
+      - run: python3 deploy/account-release.py .space
       - run: deploy/space.sh lay .space
       - uses: actions/setup-node@v5
         with:

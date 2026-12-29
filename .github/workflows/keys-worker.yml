@@ -8,7 +8,7 @@ on:
   workflow_dispatch:
   push:
     branches: [main]
-    paths: ["deploy/space*", "mcp-server/keys/**", "explorers/index.html", "assets/logo.webp", "assets/favicon.ico", "mcp-server/src/identity.ts", ".github/workflows/keys-worker.yml"]
+    paths: ["deploy/space*", "deploy/account-version", "deploy/account-release.py", "mcp-server/keys/**", "explorers/index.html", "assets/logo.webp", "assets/favicon.ico", "mcp-server/src/identity.ts", ".github/workflows/keys-worker.yml"]
 
 permissions:
   contents: read
@@ -41,15 +41,16 @@ jobs:
           SPACE_READ_TOKEN: ${{ secrets.SPACE_READ_TOKEN }}
         run: |
           deploy/space.sh key || [ $? = 3 ]  # 3: good for less than a month, and the daily check tells the owner
-          version=$(deploy/space.sh version)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          python3 deploy/account-release.py >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v5
         with:
           repository: synthfide/synthfide-space
           ref: ${{ steps.space.outputs.version }}
           token: ${{ secrets.SPACE_READ_TOKEN }}
+          fetch-depth: 8
           path: .space
           persist-credentials: false
+      - run: python3 deploy/account-release.py .space
       - run: deploy/space.sh lay .space
       - uses: actions/setup-node@v5
         with:
@@ -69,6 +70,7 @@ jobs:
       - name: Deploy / 部署
         working-directory: mcp-server/keys
         env:
+          ACCOUNT_ONLY: ${{ steps.space.outputs.account_only }}
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
           OWNER_GOOGLE_CLIENT_ID: ${{ secrets.OWNER_GOOGLE_CLIENT_ID }}
@@ -101,15 +103,16 @@ jobs:
           SPACE_READ_TOKEN: ${{ secrets.SPACE_READ_TOKEN }}
         run: |
           deploy/space.sh key || [ $? = 3 ]  # 3: good for less than a month, and the daily check tells the owner
-          version=$(deploy/space.sh version)
-          echo "version=$version" >> "$GITHUB_OUTPUT"
+          python3 deploy/account-release.py >> "$GITHUB_OUTPUT"
       - uses: actions/checkout@v5
         with:
           repository: synthfide/synthfide-space
           ref: ${{ steps.space.outputs.version }}
           token: ${{ secrets.SPACE_READ_TOKEN }}
+          fetch-depth: 8
           path: .space
           persist-credentials: false
+      - run: python3 deploy/account-release.py .space
       - run: deploy/space.sh lay .space
       - uses: actions/setup-node@v5
         with:
@@ -118,12 +121,16 @@ jobs:
         working-directory: deploy/cloudflare/clock
         run: npm ci --ignore-scripts --no-audit --no-fund
       - name: Deploy the spaces / 部署空间服务
+        if: steps.space.outputs.account_only == '0'
         working-directory: mcp-server
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
         run: |
           ../deploy/space.sh notes python3 keys/deploy.py spaces
+      - name: Pack the pinned page assets
+        working-directory: mcp-server
+        run: |
           # the page's files go next to the pictures; index.html under another name, because owner/space.mjs fills it in
           mkdir owner/pictures/space && cp rooms/page/* owner/pictures/space/ && mv owner/pictures/space/index.html owner/pictures/space/page.txt
       - name: Deploy the owner site / 部署主人网站
