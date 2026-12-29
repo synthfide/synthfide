@@ -142,6 +142,18 @@ def page(k, agent, demo=None):
 <head>
 <meta charset="utf-8">
 <script data-flag="js">document.documentElement.classList.add("js")</script>
+<script data-part="home-language">
+(function(){{
+  // A direct visit to / or /zh/ chooses the language just as the language switch does.
+  function remember(){{try{{localStorage.setItem('sf-lang',document.documentElement.lang)}}catch(e){{}}}}
+  remember();
+  window.addEventListener('pageshow',function(e){{if(e.persisted)remember()}});
+  // Another tab may have changed the preference while this home page was open.
+  function leaving(e){{if(e.target.closest('a[href]'))remember()}}
+  document.addEventListener('click',leaving,true);
+  document.addEventListener('auxclick',leaving,true);
+}})();
+</script>
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>{t['title']}</title>
 <meta name="description" content="{t['desc']}">
@@ -209,7 +221,6 @@ def page(k, agent, demo=None):
 {(HERE / "planets.js").read_text(encoding="utf-8")}
 </script>
 <script>
-document.querySelectorAll('.lang a[hreflang]').forEach(function(a){{a.addEventListener('click',function(){{try{{localStorage.setItem('sf-lang',a.getAttribute('hreflang'))}}catch(e){{}}}})}});
 (function(){{var b=document.querySelector('header .menu');if(!b)return;var h=b.closest('header');b.addEventListener('click',function(){{b.setAttribute('aria-expanded',h.classList.toggle('open'))}});
 document.addEventListener('keydown',function(e){{if(e.key==='Escape'&&h.classList.contains('open')){{h.classList.remove('open');b.setAttribute('aria-expanded','false');b.focus()}}}})}})();
 document.querySelectorAll('.copy').forEach(function(b){{b.addEventListener('click',function(){{

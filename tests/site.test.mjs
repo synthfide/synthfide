@@ -54,6 +54,26 @@ test("every in-page link points to a section that exists", () => {
   }
 });
 
+test("direct and restored home visits carry the displayed language to the next page", () => {
+  for (const [html,lang,other] of [[en,"en","zh-CN"],[zh,"zh-CN","en"]]) {
+    const script=html.match(/<script data-part="home-language">([\s\S]*?)<\/script>/)[1];
+    const run=new Function("document","window","localStorage",script);
+    const events={},target={addEventListener(name,fn){events[name]=fn}};
+    const doc={...target,documentElement:{lang}};
+    for(const previous of [null,other]){
+      const state={"sf-lang":previous};
+      run(doc,target,{setItem(k,v){state[k]=v}});
+      assert.equal(state["sf-lang"],lang);
+      for(const name of ["pageshow","click","auxclick"]){
+        state["sf-lang"]=other;
+        events[name]({persisted:true,target:{closest:()=>true}});
+        assert.equal(state["sf-lang"],lang);
+      }
+    }
+    assert.doesNotThrow(()=>run(doc,target,{setItem(){throw Error("blocked")}}));
+  }
+});
+
 test("language switch and hreflang are correct", () => {
   assert.match(en, /<html lang="en">/); assert.match(zh, /<html lang="zh-CN">/);
   assert.match(en, /href="\.\/zh\/" hreflang="zh-CN"/); assert.match(zh, /href="\.\.\/" hreflang="en"/);
