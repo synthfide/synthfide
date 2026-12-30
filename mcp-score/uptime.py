@@ -318,19 +318,23 @@ def run(registry, doc, tools, budget_s=2700, workers=WORKERS, send=ask, clock=ti
     first = sorted((k for k in tg if k not in results and k not in done),
                    key=lambda k: ((doc["servers"].get(k) or ("", ""))[1][-1:] not in ("-", ""), k))
 
-    def kept(marks, counts):
-        if keep and not keep(dict(record(doc, day, marks), wait=dict(wait), used=counts)):
+    def kept(marks, counts, about):
+        """Keep a state in case the run is cut off. Any host about to be asked may then have asked us to wait unseen, so
+        in that state each is left alone for a day; the state kept at the end has only the real waits."""
+        rest = TL.now_ts(clock() + 86400)
+        unseen = {tg[k]["host"]: rest for k in about}
+        if keep and not keep(dict(record(doc, day, marks), used=counts, wait={h: max(wait.get(h, ""), unseen.get(h, "")) for h in {*wait, *unseen}})):
             raise BadState("the state could not be kept: nobody is asked")
 
     most = dict(used)
     for k in first:
         most[tg[k]["domain"]] = min(TL.DOMAIN_REQUESTS, most.get(tg[k]["domain"], 0) + 2 * COST)
-    kept({**dict.fromkeys(first, "?"), **results}, most)
+    kept({**dict.fromkeys(first, "?"), **results}, most, first)
     sweep(first, False)
     at_first = clock() - start
     rounds.append(references())
     again = sorted((k for k, v in seen.items() if v[0][0] != "1" and v[0][1] != "403"), key=lambda k: tried[k])
-    kept({**dict.fromkeys(seen, "?"), **results}, most)
+    kept({**dict.fromkeys(seen, "?"), **results}, most, again)
     sweep(again, True)
     rounds.append(references())
     for k, v in seen.items():

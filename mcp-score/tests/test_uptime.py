@@ -64,10 +64,10 @@ class Clock:
         self.t += s
 
 
-def go(answers, doc=None, tools=None, refs=(True, True, True), start=START, **k):
+def go(answers, doc=None, tools=None, refs=(True, True, True), start=START, keep=None, **k):
     net, clock, rounds = Net(answers, **k), Clock(start), iter(refs)
     out, fig = UP.run([entry(h) for h in answers], doc or UP.empty(), tools or NONE, workers=1, send=net, clock=clock, sleep=clock.sleep,
-                      references=lambda: next(rounds))
+                      references=lambda: next(rounds), keep=keep)
     UP.check_state(out)
     return out, fig, net, clock
 
@@ -212,6 +212,10 @@ class Run(unittest.TestCase):
             self.assertEqual([last(kept[-1], h) for h in hosts], ["?", "?"])
             again, _, net, _ = go(hosts, doc=kept[-1], start=START + 3600)
             self.assertEqual(net.calls, [])
+            with tempfile.TemporaryDirectory() as d:  # nor by the tool lists: a request to wait may have gone unseen
+                got = TL.begin([entry("a.down.com")], os.path.join(d, "t.json.gz"), "r", first=True, clock=lambda: START + 3600, waits=kept[-1]["wait"])
+                self.assertEqual(got["due"], 0)
+        self.assertEqual(go(hosts, keep=lambda doc: True)[0]["wait"], {})  # a run that ends keeps only real waits
 
     def test_held_hosts_are_left_alone(self):
         up = [(200, MCP)]
