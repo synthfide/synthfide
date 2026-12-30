@@ -1,0 +1,27 @@
+name: Uptime trial
+on:
+  push:
+    branches: ["claude/project-thread-ncqaia"]
+    paths: [".github/workflows/uptime-trial.yml"]
+permissions:
+  contents: read
+jobs:
+  trial:
+    runs-on: ubuntu-latest
+    timeout-minutes: 80
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/cache/restore@v4
+        with:
+          path: mcp-score/data/registry.json
+          key: mcp-registry-none
+          restore-keys: mcp-registry-
+      - working-directory: mcp-score
+        run: |
+          pip install -q "jsonschema[format-nongpl]==4.26.0"
+          ls -la data; git fetch -q origin mcp-tools; git show FETCH_HEAD:tools.json.gz > data/tools.json.gz
+          python uptime.py check data/registry.json data/uptime.json.gz --tools data/tools.json.gz --budget-minutes 60
+          ls -la data/uptime.json.gz
