@@ -304,7 +304,15 @@ jobs:
         run: |
           set -eo pipefail
           pip install -q "jsonschema[format-nongpl]==4.26.0"  # checks each input schema against its own meta-schema, offline
-          out=$(python tool_list.py begin data/registry.json data/tools.json.gz --run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --ledger ../ledger/history/latest.json.gz --enabled ../ledger/tools-enabled ${{ inputs.release_held && '--release-held' || '' }})
+          # hosts that asked the daily address checks to wait are left alone here too
+          set +e; git ls-remote --exit-code --heads origin mcp-uptime > /dev/null; rc=$?; set -e
+          if [ "$rc" -eq 0 ]; then
+            git fetch -q origin mcp-uptime
+            git show FETCH_HEAD:uptime.json.gz > data/uptime-waits.json.gz
+          elif [ "$rc" -ne 2 ]; then
+            echo "cannot read the mcp-uptime branch (exit $rc)"; exit 1
+          fi
+          out=$(python tool_list.py begin data/registry.json data/tools.json.gz --run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --ledger ../ledger/history/latest.json.gz --enabled ../ledger/tools-enabled --waits data/uptime-waits.json.gz ${{ inputs.release_held && '--release-held' || '' }})
           echo "$out"
           held=$(python -c 'import json,sys; print(json.loads(sys.argv[1])["held"])' "$out")
           [ "$held" -eq 0 ] || echo "::warning::$held hosts are held: a run that was reading them ended unseen, so a request of theirs to wait may be lost. Run this workflow by hand with \"release_held\" ticked once that is no longer a concern."
@@ -357,13 +365,18 @@ jobs:
             git fetch -q origin "+refs/heads/mcp-uptime:refs/remotes/origin/mcp-uptime"
             git show "$base:uptime.json.gz" > mcp-score/data/uptime.json.gz
           elif [ "$rc" -eq 2 ]; then
+            # a new record starts only before the first one was ever kept (uptime-enabled on mcp-data, written by settle)
+            git fetch -q --depth=1 origin mcp-data
+            if [ -n "$(git ls-tree --name-only FETCH_HEAD uptime-enabled)" ]; then
+              echo "::error::The mcp-uptime branch is missing: its 30 days are lost or must be put back. Nothing is asked today."; exit 1
+            fi
             echo "::notice::No address checks kept yet: starting today"
           else
             echo "cannot read the mcp-uptime branch (exit $rc)"; exit 1
           fi
           echo "UPTIME_BASE=$base" >> "$GITHUB_ENV"
-          # without it, addresses whose tool list was read today are simply asked as well
-          if git fetch -q origin mcp-tools; then git show FETCH_HEAD:tools.json.gz > mcp-score/data/tools.json.gz || rm -f mcp-score/data/tools.json.gz; fi
+          git fetch -q origin mcp-tools  # which hosts to leave alone, and which addresses answered today: needed
+          git show FETCH_HEAD:tools.json.gz > mcp-score/data/tools.json.gz
       - name: Ask each network address once whether it answers (no tool is called)
         id: uptime_check
         working-directory: mcp-score
@@ -930,13 +943,28 @@ jobs:
           fi
       - name: Use the kept daily address checks
         id: read_kept_uptime
-        if: success() && env.TRIALS_ONLY != 'true'
+        # every kind of build reads the branch: the record is no part of the signed day and its rebuild files
+        if: success()
         continue-on-error: true
         run: |
+          mkdir -p mcp-score/data
           rm -f mcp-score/data/uptime-kept.json.gz
           if git fetch -q origin mcp-uptime; then
             git show FETCH_HEAD:uptime.json.gz > mcp-score/data/uptime-kept.json.gz
             python mcp-score/uptime.py valid mcp-score/data/uptime-kept.json.gz || rm -f mcp-score/data/uptime-kept.json.gz
+          fi
+      - name: Note that daily address checks are kept from now on
+        id: mark_uptime
+        if: env.QUICK != 'true' && env.DRY != 'true' && steps.read_kept_uptime.outcome == 'success'
+        run: |
+          if [ -f mcp-score/data/uptime-kept.json.gz ] && [ ! -f ledger/uptime-enabled ]; then
+            cd ledger
+            date -u +%FT%TZ > uptime-enabled
+            git config user.name "github-actions[bot]"
+            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+            git add -f -- uptime-enabled
+            git commit -qm "Daily address checks kept from now on"
+            bash ../mcp-score/push_ledger.sh
           fi
       - name: Update the claim ledger (kept on the mcp-data branch)
         id: claims

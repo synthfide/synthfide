@@ -4,17 +4,18 @@
   python uptime.py valid STATE.json.gz
 
 Which addresses: the ones tool_list.py may read (its targets()), under the same rules: public addresses only, https, no
-redirects followed, one request at a time per host, no credentials. An address whose tool list was read today has
+redirects followed, one request at a time per host, at most DOMAIN_REQUESTS requests per owner domain a day, no credentials.
+A request to wait is kept, and kept to by the reading of tool lists too; a host tool_list.py holds is not asked. An address whose tool list was read today has
 already answered, so nothing more is sent to it.
 
 One day's result for an address (UTC day):
   1  a normal answer: an MCP answer, a request to sign in (401) or pay (402) first, or a request to slow down (429)
   0  no normal answer, twice, at least RETRY_AFTER seconds apart: no such host, no connection, no answer in time, a
      server error (5xx), or gone (410)
-  ?  asked, but the answer does not say: a refusal (403), which may be meant for our machines only, a redirect, 404, a
-     web page, or a problem on our side
-  -  not asked, or the whole day set aside because our own network had trouble
-Only 1 and 0 are counted. The first request is the one tool_list.py starts with (tools/list of 2026-07-28). Whatever
+  ?  asked, but not counted: a refusal (403), which may be meant for our machines only, a redirect, 404, an answer that
+     is no MCP message, a problem on our side, no second attempt, or a day on which our own network had trouble
+  -  not asked
+Only 1 and 0 are counted. An address is asked on one run of a day only, however often the day is run. The first request is the one tool_list.py starts with (tools/list of 2026-07-28). Whatever
 gives neither a normal answer nor a refusal is asked again the earlier way (initialize), so a server that only knows
 the earlier versions is not taken for one that is down; a session it opens is ended.
 
@@ -27,6 +28,7 @@ import json
 import os
 import re
 import socket
+import ssl
 import statistics
 import sys
 import threading
@@ -45,7 +47,7 @@ STALE = 3             # a state whose newest day is older than this many days is
 TIMEOUT = 10          # one whole request and answer, in seconds
 RETRY_AFTER = 600     # seconds between the two attempts at one address
 WORKERS = 96
-PEEK = 65536          # how much of an answer is looked at, at most
+COST = 2              # requests one attempt can take: the question, and the end of a session it opened
 REFERENCES = ("https://www.wikipedia.org/", "https://www.python.org/", "https://www.mozilla.org/")
 KEY = re.compile(r"[0-9a-f]{16}")
 BadState = TL.BadState
@@ -53,8 +55,8 @@ BadState = TL.BadState
 
 # ------------------------------------------------------------------ one request
 def ask(url, body, headers, method="POST", timeout=TIMEOUT, connect=TL._connect):
-    """(status, content type, first bytes, headers) of one answer. The body of an event stream is not read. Raises
-    OSError or http.client.HTTPException when there is no answer."""
+    """(status, MCP message or None, headers) of one answer. Raises when no answer came: TimeoutError when it was not
+    there in time, else what stopped it."""
     p = urllib.parse.urlsplit(url)
     deadline = time.time() + timeout
     conn = connect(p.hostname)
@@ -66,50 +68,54 @@ def ask(url, body, headers, method="POST", timeout=TIMEOUT, connect=TL._connect)
         conn.request(method, p.path or "/", body=body, headers={
             "User-Agent": TL.UA, "Content-Type": "application/json", "Accept": "application/json, text/event-stream", **headers})
         r = conn.getresponse()
-        kind, hd = (r.headers.get_content_type() or "").lower(), {k.lower(): v for k, v in r.getheaders()}
-        data = b""
-        if r.status not in (401, 402, 403, 429) and kind != "text/event-stream":
+        hd, msg = {k.lower(): v for k, v in r.getheaders()}, None
+        if method == "POST" and r.status not in PLAIN and r.status < 500:
             try:
-                while len(data) < PEEK and (b := r.read1(PEEK - len(data))):
-                    data += b
-            except (OSError, ValueError, http.client.HTTPException):
-                pass  # the answer came; how its body ended does not matter here
-        return r.status, kind, data, hd
+                if (r.headers.get_content_type() or "").lower() == "text/event-stream":
+                    msg = TL.sse(TL._chunks(r, deadline), 1)
+                else:
+                    msg = json.loads(b"".join(TL._chunks(r, deadline)))
+            except Exception:
+                msg = None  # the answer came, but holds no whole message
+        return r.status, msg, hd
+    except Exception as ex:
+        if time.time() >= deadline and not isinstance(ex, (TL.NonPublicAddress, socket.gaierror)):
+            raise TimeoutError from ex  # the timer shut the socket: whatever error that gave means "not in time"
+        raise
     finally:
         timer.cancel()
         conn.kill()
 
 
-def judge(status, kind, data):
+PLAIN = (401, 402, 403, 410, 429)  # the status says it all
+
+
+def judge(status, msg):
     """'1', '0' or '?' for one answer that came."""
     if status in (401, 402, 429):
         return "1"
-    if kind == "text/event-stream" and 200 <= status < 300:
-        return "1"
-    if kind.endswith("json") and b'"jsonrpc"' in data and status < 500:
-        return "1"  # an MCP answer, also when it is an error about our request
-    if 200 <= status < 300 and kind.endswith("json") and data.lstrip()[:1] == b"{" and len(data) >= PEEK:
-        return "1"  # a long list: its closing fields were not read
     if status >= 500 or status == 410:
+        return "0"
+    if isinstance(msg, dict) and msg.get("jsonrpc") == "2.0" and (isinstance(msg.get("result"), dict) or isinstance(msg.get("error"), dict)):
+        return "1"  # an MCP answer, also when it is an error about our request
+    return "?"
+
+
+THEIRS = (TimeoutError, ConnectionRefusedError, ConnectionResetError, ConnectionAbortedError, BrokenPipeError, ssl.SSLError,
+          http.client.HTTPException)
+
+
+def failed(ex):
+    """'0' when the trouble is known to be at the address asked, '?' for anything else (our machine, our network)."""
+    if isinstance(ex, socket.gaierror):
+        return "0" if ex.errno in (socket.EAI_NONAME, getattr(socket, "EAI_NODATA", socket.EAI_NONAME)) else "?"
+    if isinstance(ex, THEIRS) or getattr(ex, "errno", None) == errno.EHOSTUNREACH:
         return "0"
     return "?"
 
 
-def failed(ex):
-    """'0' when the address did not answer, '?' when the trouble may be on our side."""
-    if isinstance(ex, TL.NonPublicAddress):
-        return "?"
-    if isinstance(ex, socket.gaierror):
-        return "0" if ex.errno in (socket.EAI_NONAME, getattr(socket, "EAI_NODATA", socket.EAI_NONAME)) else "?"
-    if getattr(ex, "errno", None) == errno.ENETUNREACH:
-        return "?"  # an address our machine has no route to (IPv6 only)
-    if str(ex) in ("name lookups busy", "name lookup out of time"):
-        return "?"
-    return "0"
-
-
 def probe(url, earlier=False, send=ask):
-    """(result, what happened, Retry-After or None, whether the address asked us to wait) of one attempt."""
+    """(result, what happened, [Retry-After of each request to wait]) of one attempt: at most COST requests."""
     if earlier:
         body = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
                 "params": {"protocolVersion": TL.LEGACY[0], "capabilities": {}, "clientInfo": TL.CLIENT}}
@@ -118,16 +124,19 @@ def probe(url, earlier=False, send=ask):
         body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {"_meta": TL._meta()}}
         headers = {"MCP-Protocol-Version": TL.MODERN, "Mcp-Method": "tools/list"}
     try:
-        status, kind, data, hd = send(url, json.dumps(body).encode(), headers)
-    except (OSError, ValueError, http.client.HTTPException) as ex:
-        return failed(ex), type(ex).__name__, None, False
+        status, msg, hd = send(url, json.dumps(body).encode(), headers)
+    except Exception as ex:
+        return failed(ex), type(ex).__name__, []
+    waits = [hd.get("retry-after")] if status == 429 else []
     sid = hd.get("mcp-session-id")
-    if sid is not None and status != 429 and TL.valid_session_id(sid):
+    if sid is not None and not waits and TL.valid_session_id(sid):
         try:  # nothing is left open on the server
-            send(url, None, {"Mcp-Session-Id": sid, "MCP-Protocol-Version": TL.LEGACY[0]}, "DELETE")
-        except (OSError, ValueError, http.client.HTTPException):
+            ended, _, h = send(url, None, {"Mcp-Session-Id": sid, "MCP-Protocol-Version": TL.LEGACY[0]}, "DELETE")
+            if ended == 429:
+                waits.append(h.get("retry-after"))
+        except Exception:
             pass
-    return judge(status, kind, data), str(status), hd.get("retry-after"), status == 429
+    return judge(status, msg), str(status), waits
 
 
 def references_ok(urls=REFERENCES):
@@ -213,7 +222,7 @@ def record(doc, day, results):
         first, s = doc["servers"].get(k) or (day, None)
         s = "-" if s is None else s + "-" * min(step, DAYS)
         got = results.get(k, "-")
-        if s[-1] == "-" or (s[-1] == "?" and got in "01"):
+        if s[-1] == "-" or (s[-1] == "?" and got == "1"):  # a tool list read later that day is an answer
             s = s[:-1] + got
         s = s[-DAYS:]
         if s.strip("-"):
@@ -226,7 +235,7 @@ def known_today(targets, tools, day):
     """{key: '1'} for each address whose tool list was read today with a normal answer: no second visit."""
     out = {}
     for k in targets:
-        e = ((tools or {}).get("servers") or {}).get(k) or {}
+        e = tools["servers"].get(k) or {}
         if e.get("tried_at") == day and (e["status"] in ("auth", "private", "busy", "incomplete") if "status" in e else "tools" in e):
             out[k] = "1"
     return out
@@ -240,13 +249,13 @@ def set_aside(rounds, rate, before):
 
 
 def unusual(rate, before):
-    if len(before) < 7:
+    if len(before) < 7:  # nothing to compare with yet
         return False
     usual = statistics.median(before[-7:])
     return rate > 2 * usual and rate >= usual + 0.05
 
 
-def run(registry, doc, tools=None, budget_s=2700, workers=WORKERS, send=ask, clock=time.time, sleep=time.sleep,
+def run(registry, doc, tools, budget_s=2700, workers=WORKERS, send=ask, clock=time.time, sleep=time.sleep,
         references=references_ok, retry_after=RETRY_AFTER):
     """(state after today, figures of the run)."""
     start = clock()
@@ -256,11 +265,15 @@ def run(registry, doc, tools=None, budget_s=2700, workers=WORKERS, send=ask, clo
     results = known_today(tg, tools, day)
     reused = len(results)
     wait = {h: t for h, t in doc["wait"].items() if t > now}
-    for h, t in ((tools or {}).get("hosts") or {}).items():
+    for h, t in tools["hosts"].items():
         if t > now:
             wait[h] = max(t, wait.get(h, ""))
-    done = {k for k, (_, s) in doc["servers"].items() if doc["day"] == day and s[-1] in "01"}
+    # hosts that may have asked us to wait without our knowing (tool_list.begin()), until released by hand
+    held = set(tools.get("held") or ()) | set((tools.get("open") or {}).get("hosts") or ())
+    done = {k for k, (_, s) in doc["servers"].items() if doc["day"] == day and s[-1] != "-"}
     lock, seen, used, tried = threading.Lock(), {}, {}, {}
+    for k in done & set(tg):  # asked in an earlier run of the day: the most requests that can have taken
+        used[tg[k]["domain"]] = used.get(tg[k]["domain"], 0) + 2 * COST
     rounds = [references()]
 
     def group(keys):
@@ -275,17 +288,19 @@ def run(registry, doc, tools=None, budget_s=2700, workers=WORKERS, send=ask, clo
             if earlier:  # the second attempt waits its time after the first
                 while (left := tried[k] + retry_after - clock()) > 0 and clock() < stop:
                     sleep(min(left, 5))
+                if left > 0:
+                    return  # the run ends before the second attempt is due
             with lock:
                 n = used.get(t["domain"], 0)
-                if clock() > stop or n >= TL.DOMAIN_REQUESTS or t["host"] in wait:
+                if clock() > stop or n + COST > TL.DOMAIN_REQUESTS or t["host"] in wait or t["host"] in held:
                     return
-                used[t["domain"]] = n + 1
-            r, what, after, busy = probe(t["url"], earlier, send)
+                used[t["domain"]] = n + COST
+            r, what, waits = probe(t["url"], earlier, send)
             with lock:
                 tried[k] = clock()
                 seen.setdefault(k, []).append((r, what))
-                if busy:
-                    wait[t["host"]] = TL.retry_until(after, clock())
+                for after in waits:
+                    wait[t["host"]] = max(wait.get(t["host"], ""), TL.retry_until(after, clock()))
 
     def sweep(keys, earlier):
         with ThreadPoolExecutor(workers) as ex:
@@ -303,14 +318,16 @@ def run(registry, doc, tools=None, budget_s=2700, workers=WORKERS, send=ask, clo
     for k, v in seen.items():
         if v[0][0] == "1" or v[0][1] == "403":
             results[k] = v[0][0]
-        elif len(v) > 1:  # two failures are a failure; one failure and one answer that does not say are neither
-            a, b = v[0][0], v[1][0]
+        else:  # two failures are a failure; one failure alone, or beside an answer that does not say, is not
+            a, b = v[0][0], v[1][0] if len(v) > 1 else "?"
             results[k] = "1" if b == "1" else "0" if (a, b) == ("0", "0") else "?"
-    counted = [r for r in results.values() if r in "01"]
+    out = record(doc, day, results)
+    counted = [s[-1] for _, s in out["servers"].values() if s[-1] in "01"]  # the whole day, earlier runs of it included
     rate = round(counted.count("0") / len(counted), 4) if counted else 0
     before = [r for d, r in doc["rates"] if d != day]
     aside = set_aside(rounds, rate, before)
-    out = record(doc, day, {} if aside else results)
+    if aside:
+        out = record(doc, day, dict.fromkeys(results, "?"))
     out["wait"] = wait
     out["rates"] = ([r for r in doc["rates"] if r[0] != day] + ([] if aside or not counted else [[day, rate]]))[-DAYS:]
     tally = {}
@@ -331,14 +348,15 @@ def fact(remote, state, name, today=None):
     days of the last 30 that gave a clear result."""
     u = TL.readable(remote, name)
     e = u and isinstance(state, dict) and (state.get("servers") or {}).get(TL.key_of(u))
-    if not e or (today and _days(state["day"], today) > STALE):
+    today = max(today or "", state["day"]) if e else None
+    if not e or _days(state["day"], today) > STALE:
         return None
-    first, s = e
-    marks = [(_back(state["day"], len(s) - 1 - i), c) for i, c in enumerate(s) if c in "01"]
+    (first, s), oldest = e, _back(today, DAYS - 1)
+    marks = [(d, c) for d, c in ((_back(state["day"], len(s) - 1 - i), c) for i, c in enumerate(s)) if c in "01" and d >= oldest]
     if not marks:
         return None
     return {"checked": len(marks), "answered": sum(1 for _, c in marks if c == "1"), "window_days": DAYS,
-            "since": marks[0][0], "full_window": _days(first, state["day"]) + 1 >= DAYS,
+            "since": marks[0][0], "full_window": first <= oldest,
             "last_checked": marks[-1][0], "last_answered": marks[-1][1] == "1"}
 
 
@@ -369,10 +387,7 @@ if __name__ == "__main__":
         if a[:1] == ["check"]:
             reg = json.load(open(a[1], encoding="utf-8"))
             reg = reg if isinstance(reg, list) else reg.get("servers", reg)
-            try:
-                tools_ = TL.load_state(opt("--tools"), TL.now_ts()) if opt("--tools") else None
-            except (BadState, FileNotFoundError):
-                tools_ = None
+            tools_ = TL.load_state(opt("--tools"), TL.now_ts())  # without it, nobody knows which hosts asked us to wait
             state = load(a[2]) if os.path.exists(a[2]) else empty()
             state, figures_ = run(reg, state, tools_, budget_s=int(opt("--budget-minutes") or 45) * 60)
             save(a[2], state)

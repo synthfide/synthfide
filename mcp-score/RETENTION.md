@@ -15,7 +15,7 @@
 | `history/changes.json.gz` | 当前目录基线、最近出现的项目和变化。私有副本恢复历史，公开文件只保留窗口内的项目和变化。 / Registry baseline, last sightings and changes. The private copy restores history. The public file retains recent entries and changes. |
 | `*/manifest.jsonl`, `*/window.json`, `archive/` | 永久保留每日指纹、前后关系、已保存版本、签名、公钥和时间证明。正式发布后，请求互联网档案馆保存已签名的每日清单、签名、清单汇总和公钥。完整发布当天未签名时只请求保存清单汇总。不会提交历史原件。 / Permanent fingerprints, links, backup references, signatures, public key and time proofs. After deployment, the Internet Archive receives requests for the signed manifest, its signature, the daily list and the public key. For unsigned days a full deployment requests only the daily list. The original history files stay out of these requests. |
 | archive/versions/ | 每次重签前保留原清单、签名、公钥和已有的时间证明。第三方副本按版本分开显示。 / We keep each earlier list, signature, public key and available time proofs. Each version shows its own third-party copies. |
-| `claims.json`, `claims-live.json`, `early-snapshot.json`, `agents/history/acknowledged.json`, `tools-enabled`, `last-full-success.json` | 认领状态、启动名单、确认标记及扫描进度原样保留。 / Claim state, launch eligibility, acknowledgement IDs and scan progress stay in place. |
+| `claims.json`, `claims-live.json`, `early-snapshot.json`, `agents/history/acknowledged.json`, `tools-enabled`, `uptime-enabled`, `last-full-success.json` | 认领状态、启动名单、确认标记及扫描进度原样保留。 / Claim state, launch eligibility, acknowledgement IDs and scan progress stay in place. |
 
 完整扫描以最新 MCP 清单的 UTC 日期和前两日为公开范围，漏扫日也计入。流程将当时的分支及其历史接入私有分支，在空目录重新取回，逐日比对签名清单中的四个文件指纹，并核对四套历史的原始字节与历史链。早于首份签名清单的日期按原历史链和文件字节核对。任一步未完成都保留公开文件。构建只在临时目录恢复历史。无法读取私有记录时，仅用公开范围，缺少对比日期的周榜留空。
 
