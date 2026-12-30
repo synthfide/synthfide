@@ -8,7 +8,7 @@ redirects followed, one request at a time per host, no credentials. An address w
 already answered, so nothing more is sent to it.
 
 One day's result for an address (UTC day):
-  1  a normal answer: an MCP answer, a request to sign in (401), or a request to slow down (429)
+  1  a normal answer: an MCP answer, a request to sign in (401) or pay (402) first, or a request to slow down (429)
   0  no normal answer, twice, at least RETRY_AFTER seconds apart: no such host, no connection, no answer in time, a
      server error (5xx), or gone (410)
   ?  asked, but the answer does not say: a refusal (403), which may be meant for our machines only, a redirect, 404, a
@@ -20,6 +20,7 @@ the earlier versions is not taken for one that is down; a session it opens is en
 
 What is kept: per address key (a hash, never the address) the first day it was asked and one character a day.
 """
+import errno
 import gzip
 import http.client
 import json
@@ -67,7 +68,7 @@ def ask(url, body, headers, method="POST", timeout=TIMEOUT, connect=TL._connect)
         r = conn.getresponse()
         kind, hd = (r.headers.get_content_type() or "").lower(), {k.lower(): v for k, v in r.getheaders()}
         data = b""
-        if r.status not in (401, 403, 429) and kind != "text/event-stream":
+        if r.status not in (401, 402, 403, 429) and kind != "text/event-stream":
             try:
                 while len(data) < PEEK and (b := r.read1(PEEK - len(data))):
                     data += b
@@ -81,7 +82,7 @@ def ask(url, body, headers, method="POST", timeout=TIMEOUT, connect=TL._connect)
 
 def judge(status, kind, data):
     """'1', '0' or '?' for one answer that came."""
-    if status in (401, 429):
+    if status in (401, 402, 429):
         return "1"
     if kind == "text/event-stream" and 200 <= status < 300:
         return "1"
@@ -100,6 +101,8 @@ def failed(ex):
         return "?"
     if isinstance(ex, socket.gaierror):
         return "0" if ex.errno in (socket.EAI_NONAME, getattr(socket, "EAI_NODATA", socket.EAI_NONAME)) else "?"
+    if getattr(ex, "errno", None) == errno.ENETUNREACH:
+        return "?"  # an address our machine has no route to (IPv6 only)
     if str(ex) in ("name lookups busy", "name lookup out of time"):
         return "?"
     return "0"
@@ -355,8 +358,8 @@ def line(f, T, esc):
     return head + last + note
 
 
-NOTE = ("Network addresses are checked once a day. A request to sign in counts as a normal answer. It does not show that every tool works.",
-        "网络地址每天检测一次，要求登录也算正常回应。检测结果不代表每个工具都能用。")
+NOTE = ("Network addresses are checked once a day. A request to sign in or pay first counts as a normal answer. It does not show that every tool works.",
+        "网络地址每天检测一次，要求先登录或付款也算正常回应。检测结果不代表每个工具都能用。")
 
 
 if __name__ == "__main__":

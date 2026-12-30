@@ -74,7 +74,7 @@ def last(doc, host):
 class Answers(unittest.TestCase):
     def test_what_counts(self):
         html = ("text/html", b"<html>")
-        for status, (kind, data), want in [(200, MCP, "1"), (400, MCP, "1"), (404, MCP, "1"), (200, ("text/event-stream", b""), "1"), (401, html, "1"),
+        for status, (kind, data), want in [(200, MCP, "1"), (400, MCP, "1"), (404, MCP, "1"), (200, ("text/event-stream", b""), "1"), (401, html, "1"), (402, html, "1"),
                                            (429, html, "1"), (403, html, "?"), (404, html, "?"), (302, html, "?"), (200, html, "?"),
                                            (500, MCP, "0"), (503, html, "0"), (410, html, "0"),
                                            (200, ("application/json", b"{" + b" " * UP.PEEK), "1"), (200, ("application/json", b"{}"), "?")]:
@@ -82,7 +82,7 @@ class Answers(unittest.TestCase):
 
     def test_trouble_on_our_side_is_never_a_failure_of_theirs(self):
         for ex, want in [(socket.gaierror(socket.EAI_NONAME, "x"), "0"), (socket.gaierror(socket.EAI_AGAIN, "x"), "?"), (TimeoutError(), "0"),
-                         (OSError("name lookups busy"), "?"), (OSError("name lookup out of time"), "?"), (TL.NonPublicAddress("x"), "?"),
+                         (OSError("name lookups busy"), "?"), (OSError(101, "Network is unreachable"), "?"), (OSError("name lookup out of time"), "?"), (TL.NonPublicAddress("x"), "?"),
                          (ConnectionRefusedError(), "0"), (http.client.RemoteDisconnected("x"), "0")]:
             self.assertEqual(UP.failed(ex), want, ex)
 
@@ -188,7 +188,7 @@ class Shown(unittest.TestCase):
         full = self.card("0" + "1" * 29, Z)
         self.assertIn("近 30 天检测了 30 次，29 次有正常回应。", full)
         self.assertIn("最近一次检测是 2027-03-31，有正常回应。", full)
-        self.assertIn("要求登录也算正常回应", full)
+        self.assertIn("要求先登录或付款也算正常回应", full)
         self.assertIn("Answered normally in 29 of 30 daily checks over the past 30 days.", self.card("0" + "1" * 29, E))
         self.assertIn("从 2027-03-24 开始检测了 7 次，7 次有正常回应。", self.card("11111?11", Z))  # the unclear day is not counted
         few = self.card("111111", Z)
