@@ -91,3 +91,10 @@
 {"attempt":1,"checked_at":"2026-12-29T02:45:15.135703+00:00","date":"2026-12-29","error":"timeout","file":"ed25519.pub","version":"075dbbcdceee00d6f76ad851d0765d491770817dd49a42cb0d797856cb69e95e"}
 {"attempt":2,"checked_at":"2026-12-29T02:46:36.263827+00:00","date":"2026-12-29","error":"timeout","file":"ed25519.pub","version":"075dbbcdceee00d6f76ad851d0765d491770817dd49a42cb0d797856cb69e95e"}
 {"date":"2026-12-30","published":"ce29b696b3900ccfdf3218a09f82fd6f7cb992a34fab5d52b15346330c6681a8","status":"queued","version":"82ccfabb15f7c3145dc13d9fe57a1fbb1f0ec3c38a0c0561a0883b59b141a520"}
+{"attempt":1,"checked_at":"2026-12-30T05:41:46.779702+00:00","date":"2026-12-30","error":"content_differs","file":"2026-12-30.json","version":"82ccfabb15f7c3145dc13d9fe57a1fbb1f0ec3c38a0c0561a0883b59b141a520"}
+{"attempt":2,"checked_at":"2026-12-30T05:42:31.574250+00:00","date":"2026-12-30","error":"network","file":"2026-12-30.json","version":"82ccfabb15f7c3145dc13d9fe57a1fbb1f0ec3c38a0c0561a0883b59b141a520"}
+{"attempt":1,"checked_at":"2026-12-30T05:43:16.766010+00:00","date":"2026-12-30","error":"network","file":"2026-12-30.json.sig","version":"82ccfabb15f7c3145dc13d9fe57a1fbb1f0ec3c38a0c0561a0883b59b141a520"}
+{"attempt":2,"checked_at":"2026-12-30T05:44:01.684674+00:00","date":"2026-12-30","error":"network","file":"2026-12-30.json.sig","version":"82ccfabb15f7c3145dc13d9fe57a1fbb1f0ec3c38a0c0561a0883b59b141a520"}
+{"attempt":1,"checked_at":"2026-12-30T05:44:46.709856+00:00","date":"2026-12-30","error":"network","file":"chain.jsonl","version":"82ccfabb15f7c3145dc13d9fe57a1fbb1f0ec3c38a0c0561a0883b59b141a520"}
+{"attempt":2,"checked_at":"2026-12-30T05:45:31.884222+00:00","date":"2026-12-30","error":"network","file":"chain.jsonl","version":"82ccfabb15f7c3145dc13d9fe57a1fbb1f0ec3c38a0c0561a0883b59b141a520"}
+{"attempt":1,"checked_at":"2026-12-30T05:46:50.036638+00:00","date":"2026-12-30","file":"ed25519.pub","url":"https://web.archive.org/web/20261230054641/https://synthfide.com/mcp/archive/ed25519.pub","version":"82ccfabb15f7c3145dc13d9fe57a1fbb1f0ec3c38a0c0561a0883b59b141a520"}
