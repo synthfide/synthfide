@@ -5,7 +5,7 @@ What is written here is what the code does: change both together.
 import json
 import os
 
-UPDATED = "2026-12-28"
+UPDATED = "2026-12-30"
 
 # Said only while the time in spaces is counted ("count" in the plans), so the page never runs ahead of the service.
 # 空间开始计时后才写进页面，和程序的开关一致。
@@ -104,8 +104,8 @@ SECTIONS = (
          ),
         ("h3", ("Information from other sources",
               "来自其他来源的信息")),
-        ("p", ("We collect public information about servers and agents from public sources such as the official MCP Registry and GitHub. To check a claim, we look up the server’s registration and the domain’s DNS record. When someone checks whom an agent acts for, we read and keep the public list on that organisation’s website and its changes.",
-              "我们从官方 MCP Registry、GitHub 等公开来源收集服务器和智能体的公开信息。核验认领时，我们会查询该服务器的登记信息和域名的 DNS 记录。有人核对某个智能体代表谁时，我们会读取并保存对方网站上公开的名单及其变化。")),
+        ("p", ("We collect public information about servers and agents from public sources such as the official MCP Registry and GitHub. When you look up a tool by its full name and our own list does not have it yet, we ask the official MCP Registry for that name. We send it only the name, not who is asking. To check a claim, we look up the server’s registration and the domain’s DNS record. When someone checks whom an agent acts for, we read and keep the public list on that organisation’s website and its changes.",
+              "我们从官方 MCP Registry、GitHub 等公开来源收集服务器和智能体的公开信息。你用全名查工具，而我们的名单里还没有它时，我们会用这个名称去官方 MCP Registry 查询，只发送名称，不发送是谁在查。核验认领时，我们会查询该服务器的登记信息和域名的 DNS 记录。有人核对某个智能体代表谁时，我们会读取并保存对方网站上公开的名单及其变化。")),
     )),
     ("use", ("How we use information", "我们怎样使用信息"), (
         ("p", ("We use information to:",

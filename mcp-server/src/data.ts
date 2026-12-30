@@ -50,6 +50,8 @@ type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 export class NotFound extends Error {}
 export const MAX_WORDS = 8;
+/** A reverse-DNS namespace and one name: com.example/tool, io.github.someone/tool. */
+const FULL_NAME = /^(?=.{3,200}$)(?:[A-Za-z0-9-]+\.)+[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 
 /** Basic Registry facts for any server, scored or not (from api/find/). */
 export interface Facts { name: string; title: string; score: number | null; scored: boolean; kind: string; registry_status: string; stars: number | null; description: string }
@@ -111,7 +113,10 @@ export class ScoreClient {
   /** Where the lookup files (find/, words/) are: served by the remote endpoint, not by the score site. */
   readonly lookupBase: string;
 
-  constructor(base: string = DEFAULT_BASE, private readonly fetchFn: Fetch = (u, i) => fetch(u, i), private readonly ttlMs = 10 * 60_000, lookupBase?: string) {
+  constructor(base: string = DEFAULT_BASE, private readonly fetchFn: Fetch = (u, i) => fetch(u, i), private readonly ttlMs = 10 * 60_000, lookupBase?: string,
+    /** Asks the official Registry about one full name the lookup files do not have yet (remote endpoint only): null when
+     * it gave no such server, undefined when it was not asked. */
+    private readonly newlyListed?: (name: string) => Promise<Facts | null | undefined>) {
     this.base = base.replace(/\/+$/, "");
     this.lookupBase = (lookupBase || DEFAULT_LOOKUP || `${this.base}/api`).replace(/\/+$/, "");
   }
@@ -287,6 +292,20 @@ export class ScoreClient {
     const raw = trimWs(query), t = parseTarget(raw), q = echoOf(raw, t), { groups, how, host } = t;
     if (t.targetLimit) return { status: "ambiguous", query: q, candidates: [], targetLimit: t.targetLimit };
     if (t.npmAlias) return { status: "not_found", query: q, candidates: [], npmAlias: true };
+    // The lookup files are rebuilt a few times a day. A server registered since then is asked for by its full name, before
+    // anything looser is tried: a name that differs only by case, a host or an image may belong to another server.
+    const key = "name:" + raw.toLowerCase();
+    if (this.newlyListed && how[key] && FULL_NAME.test(raw)) {
+      const hit = (await this.shard("find", key) as Shard).k[key], known = (Array.isArray(hit) ? hit : []).filter((n): n is string => typeof n === "string");
+      if (!known.includes(raw)) {
+        const facts = await this.newlyListed(raw).catch(() => null); // the Registry not answering leaves the usual answer
+        if (facts) return { status: "unscored", query: q, matched_by: "Registry name", facts, candidates: [] };
+        if (facts === undefined && known.length) { // it may be a new server of its own: the user confirms the other spelling
+          const candidates = (await Promise.all(known.slice(0, 5).map((n) => this.facts(n)))).filter((f): f is Facts => !!f);
+          return { status: "ambiguous", query: q, matched_by: "Registry name", candidates, shared_total: known.length, partial: true };
+        }
+      }
+    }
     for (const g of groups) {
       const found = new Map<string, string>(); let total = 0, cut = false;
       // Keep one match group across batches, even if an earlier batch already found a package.

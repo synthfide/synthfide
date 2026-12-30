@@ -33,6 +33,14 @@ export async function registrable(env: ClaimEnv, host: string): Promise<string |
   }
   return registrableWith(psl, host);
 }
+/** Whether text of the form a.b.c/x can only be a Registry name (com.example/x), never a web address (app.example.dev/x):
+ * its namespace starts with a public suffix and does not end in one. False when the list is unavailable. */
+export async function onlyRegistryName(env: ClaimEnv, name: string): Promise<boolean> {
+  const labels = name.split("/")[0].toLowerCase().split(".");
+  await registrable(env, "example.com"); // loads the list
+  const top = (l: string) => !!psl && (psl.rules.has(l) || psl.wild.has(l));
+  return top(labels[0]) && !top(labels[labels.length - 1]);
+}
 export function registrableWith(p: { rules: Set<string>; wild: Set<string>; exc: Set<string> }, host: string): string {
   const labels = host.toLowerCase().replace(/^\.+|\.+$/g, "").split(".");
   let suffix = 1;

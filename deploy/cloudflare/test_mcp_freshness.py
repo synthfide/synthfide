@@ -1,5 +1,10 @@
+import hashlib
 import io
+import os
 import re
+import subprocess
+import tempfile
+import textwrap
 import tomllib
 import unittest
 from contextlib import redirect_stdout
@@ -48,6 +53,51 @@ class Freshness(unittest.TestCase):
         self.assertEqual(config["vars"]["SYNTHFIDE_API_BASE"], "https://synthfide.com/mcp")
         workflow = (ROOT / ".github/workflows/mcp-worker.yml").read_text(encoding="utf-8")
         self.assertIn("run: python deploy/cloudflare/mcp_freshness.py", workflow.split('"$GITHUB_WORKSPACE/deploy/cloudflare/clock/node_modules/.bin/wrangler" deploy')[1])
+
+    def test_lookup_service_updates_after_the_site_is_live(self):
+        """On 2026-12-29 both started together, so the lookup service read the previous day's scores for hours."""
+        flows = ROOT / ".github/workflows"
+        worker = (flows / "mcp-worker.yml").read_text(encoding="utf-8")
+        site = (flows / "site-cloudflare.yml").read_text(encoding="utf-8")
+        self.assertNotRegex(worker, r"(?m)^  workflow_run:")
+        start = site.index("actions/workflows/mcp-worker.yml/dispatches")
+        self.assertLess(site.index("deploy/cloudflare/deploy.sh _cf"), start)
+        self.assertLess(site.index("verify.py _site"), start)
+        self.assertLess(start, site.index("\n  queue:"))
+        step = site[site.rindex("      - name:", 0, start):start]
+        for guard in ("steps.fresh.outputs.stale != 'true'", "github.event_name != 'pull_request'", "github.ref == 'refs/heads/main'"):
+            self.assertIn(guard, step)
+        self.assertRegex(site, r"(?m)^  actions: write")
+
+    def test_lookup_service_only_takes_the_scores_just_published(self):
+        """Runs both workflow steps with a stand-in curl, gh and sleep."""
+        flows = ROOT / ".github/workflows"
+        site = (flows / "site-cloudflare.yml").read_text(encoding="utf-8")
+        worker = (flows / "mcp-worker.yml").read_text(encoding="utf-8")
+        step = site[site.index("- name: Update the lookup service"):]
+        start = textwrap.dedent(step[step.index("run: |\n") + 7:step.index("      - name: Save the fingerprint")])
+        loop = worker[worker.index("          for i in 1 2 3 4 5 6; do  # started"):worker.index("          rm -rf ../mcp-server/worker/assets/data\n")]
+        good, old = "new scores", "old scores"
+        digest = lambda s: hashlib.sha256(s.encode()).hexdigest()
+        for live, hosts, starts in ((good, "preview.synthfide.com synthfide.com", True), (old, "preview.synthfide.com synthfide.com", False),
+                                    (good, "preview.synthfide.com", False)):
+            for wanted in (digest(good), ""):
+                with self.subTest(live=live, hosts=hosts, wanted=wanted), tempfile.TemporaryDirectory() as d:
+                    root = Path(d)
+                    (root / "_site/mcp/api").mkdir(parents=True)
+                    (root / "data").mkdir()
+                    (root / "_site/mcp/api/index.json").write_text(good, encoding="utf-8")
+                    fakes = f"""sleep() {{ :; }}
+gh() {{ echo "$*" >> calls; }}
+curl() {{ if [ "${{@: -2:1}}" = -o ]; then printf '%s' '{live}' > "${{@: -1}}"; else printf '%s' '{live}'; fi; }}
+"""
+                    run = lambda code, **env: subprocess.run(["bash", "-eo", "pipefail", "-c", fakes + code], cwd=d, capture_output=True, text=True,
+                                                             env={"PATH": os.environ["PATH"], "GITHUB_REPOSITORY": "o/r", **env})
+                    run(start, HOSTS=hosts)
+                    calls = (root / "calls").read_text(encoding="utf-8") if (root / "calls").exists() else ""
+                    self.assertEqual(f"inputs[index_sha256]={digest(good)}" in calls, starts)
+                    built = run(textwrap.dedent(loop), INDEX_SHA256=wanted)
+                    self.assertEqual(built.returncode == 0, live == good or not wanted, built.stderr)
 
     def check(self, site, short, detail, expected):
         def reply(data):
