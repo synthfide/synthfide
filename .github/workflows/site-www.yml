@@ -1,0 +1,46 @@
+name: www address on Cloudflare
+# www.synthfide.com redirects to synthfide.com. Its own small Worker, separate from the site's.
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "deploy/cloudflare/www/**"
+      - "deploy/cloudflare/www.py"
+      - ".github/workflows/site-www.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: site-www
+  cancel-in-progress: false
+
+jobs:
+  www:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      WRANGLER_SEND_METRICS: "false"
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - name: Install the deploy tool
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix deploy/cloudflare/clock
+      - name: Deploy
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: cd deploy/cloudflare/www && ../clock/node_modules/.bin/wrangler deploy
+      - name: Route and DNS record
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+        run: python3 deploy/cloudflare/www.py connect
+      - name: Check the redirects
+        run: python3 deploy/cloudflare/www.py check
