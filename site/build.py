@@ -5,6 +5,7 @@ import argparse
 import hashlib
 import html
 import json
+import re
 from pathlib import Path
 import sys
 
@@ -22,7 +23,7 @@ SPACE = json.loads((HERE / "space.json").read_text(encoding="utf-8"))["open"]
 
 
 from tools_nav import stage, RANGES, planet
-from build import footer, browse_link, T
+from build import footer, browse_link, T, instant
 from check_first import check_first_page
 from build import group_summary, status_line
 from daily import DAILY
@@ -270,6 +271,7 @@ a.addEventListener('click',function(){{var n=a.nextElementSibling;if(n&&n.classL
   window.addEventListener('hashchange',redirect);redirect()
 }})();
 </script>
+{instant(r, home=True)}
 </body>
 </html>
 '''
@@ -297,5 +299,7 @@ if __name__ == "__main__":
         for path in (ROOT / "records/index.html", ROOT / "mcp-score/archive.html"):
             before, rest = path.read_text(encoding="utf-8").split('<footer class="mfoot">')
             after = rest[rest.index("<p>"):]
+            after = re.sub(r'<script [^>]*src="/assets/instant\.[^>]*></script>\n', '', after)
+            after = after.replace("</body>", instant("/") + "\n</body>")
             path.write_text(before + '<footer class="mfoot">' + footer("/", T) + after,
                             encoding="utf-8", newline="\n")

@@ -113,6 +113,17 @@ def footer(r, tr, home=False, directory_page=False):
 
 
 
+def instant(root, *, home=False):
+    # Exact Worker routes need the version in the filename.
+    styles = " ".join(ver(section + "/dawn.css").split("?")[-1] for section in ("assets", "mcp", "agents"))
+    src = root + "assets/instant.v1.js"
+    if home:  # Keep the home page independent of other routes during a rollout and the hero download.
+        return f'''<script>window.addEventListener("load",function(){{
+  var s=document.createElement("script");s.src="{src}";s.dataset.styles="{styles}";s.fetchPriority="low";document.head.append(s)
+}},{{once:true}})</script>'''
+    return f'<script async fetchpriority="low" src="{src}" data-styles="{styles}"></script>'
+
+
 def page(title, desc, body, root, canonical, og_image=None, foot=None, css=(), head="", *, static=False, notice=None):
     """The site's page frame. foot and css let other sections (synthfide.com/agents) share it."""
     nav = nav_links(root, T)
@@ -152,6 +163,7 @@ def page(title, desc, body, root, canonical, og_image=None, foot=None, css=(), h
 <footer class="mfoot">{footer(root, T, directory_page=canonical.startswith(SITE + "/mcp/browse/"))}<p>{notice or foot}</p><small>© 2026 Synthfide</small></footer>
 </div>
 <script src="{root}{asset("mcp/dawn.js")}"></script>
+{instant(root)}
 </body>
 </html>
 '''
