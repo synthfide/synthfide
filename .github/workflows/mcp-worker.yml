@@ -2,7 +2,8 @@ name: MCP remote endpoint
 
 # Deploys the no-install remote endpoint (mcp-server/src/worker.ts) to Cloudflare Workers with today's lookup files
 # (mcp-score/lookup.py) as static assets, after the tests pass, then calls the live endpoint to prove it answers.
-# Runs after every daily score build, on code changes and by hand. Skipped until the two Cloudflare secrets exist.
+# Runs after every site publication (started by site-cloudflare.yml, so it never reads the scores the site is about to
+# replace), on code changes and by hand. Skipped until the two Cloudflare secrets exist.
 on:
   workflow_dispatch:
     inputs:
@@ -10,10 +11,6 @@ on:
         description: "Make the reviews database (only before reviews first open) / 新建评价数据库（只在评价首次开放前可用）"
         type: boolean
         default: false
-  workflow_run:
-    workflows: ["MCP Transparency Score"]
-    types: [completed]
-    branches: [main]
   push:
     branches: [main]
     paths: ["mcp-server/**", "mcp-score/lookup.py", "deploy/cloudflare/*mcp_freshness.py", "deploy/cloudflare/clock/package-lock.json", ".github/workflows/mcp-worker.yml"]
@@ -27,7 +24,6 @@ concurrency:
 
 jobs:
   deploy:
-    if: github.event_name != 'workflow_run' || github.event.workflow_run.conclusion == 'success'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5

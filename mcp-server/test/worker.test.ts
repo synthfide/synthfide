@@ -51,6 +51,60 @@ describe("lookup files from the Worker's own static assets", () => {
   });
 });
 
+describe("a server registered after the lookup files were built", () => {
+  const name = "com.example.fresh/tool";
+  async function open(registry: (url: string) => Response | Promise<Response>) {
+    const asked: string[] = [];
+    vi.resetModules();
+    const w = await import("../src/worker.js");
+    const before = globalThis.fetch;
+    globalThis.fetch = (async (u: any, init: any) => {
+      const url = String(u?.url ?? u);
+      if (!url.startsWith("https://registry.modelcontextprotocol.io/")) return before(u, init);
+      asked.push(url); return registry(url);
+    }) as typeof fetch;
+    const ASSETS = { fetch: async (r: Request) => {
+      const p = new URL(r.url).pathname, m = /^\/data\/(find|words)\/([0-9a-f]{3})\.json$/.exec(p);
+      if (m) return Response.json(SMALL[m[1]][m[2]] ?? (m[1] === "find" ? { k: {}, s: {} } : {}));
+      return p.endsWith("/psl.json") ? Response.json({ rules: ["com", "net", "org", "app"], wild: [], exc: [] }) : new Response("", { status: 404 });
+    } };
+    const check = async (target: string) => (await w.handle(new Request(`${H}/check`, { method: "POST", body: JSON.stringify({ target }) }), { ASSETS })).json() as Promise<any>;
+    return { asked, check, done: () => { globalThis.fetch = before; } };
+  }
+  const entry = (n: string, status = "active") => Response.json({ server: { name: n, title: "Fresh", description: " A  new\ntool ", remotes: [{ type: "streamable-http", url: "https://fresh.example.com/mcp" }] },
+    _meta: { "io.modelcontextprotocol.registry/official": { status } } });
+
+  it("is found at once by its full name, without a score", async () => {
+    const t = await open(() => entry(name));
+    try {
+      expect(await t.check(name)).toMatchObject({ status: "unscored", name, title: "Fresh", description: "A new tool", registry_status: "active", score: null, verdict_level: "wait" });
+      expect(t.asked).toEqual(["https://registry.modelcontextprotocol.io/v0.1/servers/com.example.fresh%2Ftool/versions/latest"]);
+    } finally { t.done(); }
+  });
+  it("says when the Registry has taken it off the list", async () => {
+    const t = await open(() => entry(name, "deleted"));
+    try { expect((await t.check(name)).verdict_level).toBe("stop"); } finally { t.done(); }
+  });
+  it.each([
+    ["the Registry has none", () => new Response("", { status: 404 })],
+    ["the Registry fails", () => new Response("", { status: 500 })],
+    ["the Registry is unreachable", () => Promise.reject(new Error("down"))],
+    ["the Registry names another server", () => entry("com.example.other/tool")],
+    ["the answer has no status", () => Response.json({ server: { name } })],
+  ])("keeps the usual answer when %s", async (_, reply) => {
+    const t = await open(reply);
+    try { expect((await t.check(name)).status).toBe("not_found"); expect(t.asked).toHaveLength(1); } finally { t.done(); }
+  });
+  it.each(["api.example.com/private", "app.example.com/private", "https://fresh.example.com/x", "npx com.example.fresh/tool", "someone/project", "fresh tool", name + "/extra"])("never sends %s to the Registry", async (target) => {
+    const t = await open(() => entry(target));
+    try { await t.check(target); expect(t.asked).toEqual([]); } finally { t.done(); }
+  });
+  it("does not ask for a server the files already have", async () => {
+    const t = await open(() => entry(name));
+    try { expect((await t.check("com.notion/mcp")).name).toBe("com.notion/mcp"); expect(t.asked).toEqual([]); } finally { t.done(); }
+  });
+});
+
 describe("cold install lookups", () => {
   it.each([46, 9, 11])("asks for fewer packages before reading any data for %i targets", async count => {
     const target = "npm install fetch " + Array.from({ length: count - 1 }, (_, i) => "pkg" + i).join(" ");

@@ -33,6 +33,12 @@ export async function registrable(env: ClaimEnv, host: string): Promise<string |
   }
   return registrableWith(psl, host);
 }
+/** Whether a host ends in a real public suffix, so com.example/x reads as a Registry name and api.example.com/x does not. */
+export async function hasPublicSuffix(env: ClaimEnv, host: string): Promise<boolean> {
+  await registrable(env, host);
+  const tld = host.slice(host.lastIndexOf(".") + 1).toLowerCase();
+  return !!psl && (psl.rules.has(tld) || psl.wild.has(tld));
+}
 export function registrableWith(p: { rules: Set<string>; wild: Set<string>; exc: Set<string> }, host: string): string {
   const labels = host.toLowerCase().replace(/^\.+|\.+$/g, "").split(".");
   let suffix = 1;

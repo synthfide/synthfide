@@ -13,6 +13,8 @@
 //   gist          a gist by the io.github.<user> namespace's user holding a one-time challenge (gh gist create)
 // Rules shared with mcp-score/claims.py: names_in(), the 500-place limit, one place per owner, repository and server.
 
+import type { Facts } from "./data.js";
+
 export const EARLY_LIMIT = 500;
 export const COOLDOWN_S = 30; // one live check per server at a time
 export const CHALLENGE_TTL_S = 3600;
@@ -106,9 +108,10 @@ export async function unsign(secret: string, purpose: string, tok: unknown, now:
 
 // ------------------------------------------------------------------ the Registry entry
 export interface Entry { name: string; status: string; repo: { owner: string; repo: string } | null; domain: string | null; ghns: string | null }
-export async function registryEntry(d: Deps, name: string): Promise<Entry | null | "unknown"> {
+/** The latest published version of exactly this name; null when the Registry has none, "unknown" when it cannot tell. */
+async function latest(get: Fetch, name: string, init?: RequestInit): Promise<{ server: any; status: string } | null | "unknown"> {
   let r: Response;
-  try { r = await d.fetch(`${REGISTRY}/${encodeURIComponent(name)}/versions/latest`, { headers: { accept: "application/json" } }); } catch { return "unknown"; }
+  try { r = await get(`${REGISTRY}/${encodeURIComponent(name)}/versions/latest`, { ...init, headers: { accept: "application/json" } }); } catch { return "unknown"; }
   if (r.status === 404) return null;
   if (!r.ok) return "unknown";
   let b: any;
@@ -116,9 +119,22 @@ export async function registryEntry(d: Deps, name: string): Promise<Entry | null
   const s = b?.server;
   if (!s || s.name !== name) return "unknown";
   const st = b?._meta?.["io.modelcontextprotocol.registry/official"]?.status;
-  if (typeof st !== "string") return "unknown"; // a missing status is never read as active
-  return { name, status: st, repo: (s.repository?.source === "github" || /github\.com/i.test(String(s.repository?.url ?? ""))) ? parseGithub(s.repository?.url) : null,
+  return typeof st === "string" ? { server: s, status: st } : "unknown"; // a missing status is never read as active
+}
+export async function registryEntry(d: Deps, name: string): Promise<Entry | null | "unknown"> {
+  const l = await latest(d.fetch, name);
+  if (!l || l === "unknown") return l;
+  const s = l.server;
+  return { name, status: l.status, repo: (s.repository?.source === "github" || /github\.com/i.test(String(s.repository?.url ?? ""))) ? parseGithub(s.repository?.url) : null,
     domain: namespaceDomain(name), ghns: githubNamespace(name) };
+}
+/** Registry facts for a name the lookup files do not have yet, in the same shape as mcp-score/lookup.py facts(). */
+export async function registryFacts(get: Fetch, name: string): Promise<Facts | undefined> {
+  const l = await latest(get, name, { cache: "no-store", signal: AbortSignal.timeout(3_000) });
+  if (!l || l === "unknown") return undefined;
+  const s = l.server, line = (v: unknown, max: number) => (typeof v === "string" ? v.replace(/\s+/g, " ").trim().slice(0, max) : "");
+  return { name, title: line(s.title, 200), score: null, scored: false, kind: s.packages?.length ? "package" : s.remotes?.length ? "remote" : "unknown",
+    registry_status: l.status, stars: null, description: line(s.description, 160) };
 }
 
 // ------------------------------------------------------------------ GitHub reads

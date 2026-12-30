@@ -21,10 +21,10 @@ import { d1Store, issue, network, record, REPORT_BODY_ERROR, REPORT_UNAVAILABLE,
 import { trimWs } from "./lookup.js";
 import { check as delegationCheck, ERRORS as DELEGATION_ERRORS, rescan, type Deps as DelegationDeps, type ErrorCode } from "./delegation.js";
 import type { DB } from "./claim.js";
-import { claimRoutes, deps as claimDeps, registrable as pslRegistrable, type ClaimEnv } from "./claimhttp.js";
+import { claimRoutes, deps as claimDeps, registrable as pslRegistrable, hasPublicSuffix, type ClaimEnv } from "./claimhttp.js";
 import { reviewRoutes, type ReviewEnv } from "./reviewhttp.js";
 import { purge as reviewPurge } from "./review.js";
-import { start as claimStart, verifyClaim } from "./claim.js";
+import { githubNamespace, namespaceDomain, registryFacts, start as claimStart, verifyClaim } from "./claim.js";
 import { INTENTS, REF, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
 import { classify, clientInfoName, sessionClient, sessionToken, type Client } from "./visits.js";
 import { channelOf, NUDGES, netOf, record as recordUse, rollup, type Channel } from "./usage.js";
@@ -57,7 +57,12 @@ function scores(env: Env) {
     ? env.ASSETS.fetch(new Request("https://assets.local" + u.slice("https://lookup.assets".length)))
     : init?.cache === "no-store" ? fetch(u, init)
     : fetch(u, { ...init, cf: { cacheTtl: 600, cacheEverything: true } } as RequestInit);
-  return (client ??= new ScoreClient(env.SYNTHFIDE_API_BASE || undefined, get, undefined, env.ASSETS ? LOOKUP : undefined));
+  return (client ??= new ScoreClient(env.SYNTHFIDE_API_BASE || undefined, get, undefined, env.ASSETS ? LOOKUP : undefined, async (name) => {
+    // Only what reads as a Registry name leaves this Worker: a web address typed without https:// is not sent on.
+    const domain = namespaceDomain(name);
+    if (!githubNamespace(name) && !(domain && !/^(?:com|net|org)\./.test(domain) && await hasPublicSuffix(env, domain))) return undefined;
+    return registryFacts(get, name);
+  }));
 }
 
 // Submissions live in the same D1 database (schema.sql, spread.ts). Their keyed hashes use the claim secret under a

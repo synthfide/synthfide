@@ -49,6 +49,21 @@ class Freshness(unittest.TestCase):
         workflow = (ROOT / ".github/workflows/mcp-worker.yml").read_text(encoding="utf-8")
         self.assertIn("run: python deploy/cloudflare/mcp_freshness.py", workflow.split('"$GITHUB_WORKSPACE/deploy/cloudflare/clock/node_modules/.bin/wrangler" deploy')[1])
 
+    def test_lookup_service_updates_after_the_site_is_live(self):
+        """On 2026-12-29 both started together, so the lookup service read the previous day's scores for hours."""
+        flows = ROOT / ".github/workflows"
+        worker = (flows / "mcp-worker.yml").read_text(encoding="utf-8")
+        site = (flows / "site-cloudflare.yml").read_text(encoding="utf-8")
+        self.assertNotRegex(worker, r"(?m)^  workflow_run:")
+        start = site.index("actions/workflows/mcp-worker.yml/dispatches")
+        self.assertLess(site.index("deploy/cloudflare/deploy.sh _cf"), start)
+        self.assertLess(site.index("verify.py _site"), start)
+        self.assertLess(start, site.index("\n  queue:"))
+        step = site[site.rindex("      - name:", 0, start):start]
+        for guard in ("steps.fresh.outputs.stale != 'true'", "github.event_name != 'pull_request'", "github.ref == 'refs/heads/main'"):
+            self.assertIn(guard, step)
+        self.assertRegex(site, r"(?m)^  actions: write")
+
     def check(self, site, short, detail, expected):
         def reply(data):
             return {"jsonrpc": "2.0", "id": 1, "result": {"structuredContent": data}}

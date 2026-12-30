@@ -50,6 +50,8 @@ type Fetch = (url: string, init?: RequestInit) => Promise<Response>;
 
 export class NotFound extends Error {}
 export const MAX_WORDS = 8;
+/** A reverse-DNS namespace and one name: com.example/tool, io.github.someone/tool. */
+const FULL_NAME = /^(?=.{3,200}$)(?:[A-Za-z0-9-]+\.)+[A-Za-z0-9-]+\/[A-Za-z0-9._-]+$/;
 
 /** Basic Registry facts for any server, scored or not (from api/find/). */
 export interface Facts { name: string; title: string; score: number | null; scored: boolean; kind: string; registry_status: string; stars: number | null; description: string }
@@ -111,7 +113,9 @@ export class ScoreClient {
   /** Where the lookup files (find/, words/) are: served by the remote endpoint, not by the score site. */
   readonly lookupBase: string;
 
-  constructor(base: string = DEFAULT_BASE, private readonly fetchFn: Fetch = (u, i) => fetch(u, i), private readonly ttlMs = 10 * 60_000, lookupBase?: string) {
+  constructor(base: string = DEFAULT_BASE, private readonly fetchFn: Fetch = (u, i) => fetch(u, i), private readonly ttlMs = 10 * 60_000, lookupBase?: string,
+    /** Asks the official Registry about one full name the lookup files do not have yet (remote endpoint only). */
+    private readonly newlyListed?: (name: string) => Promise<Facts | undefined>) {
     this.base = base.replace(/\/+$/, "");
     this.lookupBase = (lookupBase || DEFAULT_LOOKUP || `${this.base}/api`).replace(/\/+$/, "");
   }
@@ -314,6 +318,11 @@ export class ScoreClient {
       }
       const candidates = (await Promise.all(names.slice(0, 5).map((n) => this.facts(n)))).filter((f): f is Facts => !!f);
       return { status: "ambiguous", query: q, matched_by: by, candidates, shared_total: cut ? total : names.length, partial: hostOnly };
+    }
+    // The lookup files are rebuilt a few times a day: a server registered since then is asked for by its full name.
+    if (this.newlyListed && how["name:" + raw.toLowerCase()] && FULL_NAME.test(raw)) {
+      const facts = await this.newlyListed(raw).catch(() => undefined); // the Registry not answering leaves the usual answer
+      if (facts) return { status: "unscored", query: q, matched_by: "Registry name", facts, candidates: [] };
     }
     // suggestions must match every word; a query with more words than a search reads gets none rather than a guess
     if (new Set(words(raw)).size > MAX_WORDS) return { status: "not_found", query: q, candidates: [], tooLong: true };
