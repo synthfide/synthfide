@@ -43,7 +43,7 @@ export const TOOL_NAMES: Record<string, [string, string]> = {
 };
 
 const CALLS = [
-  "uses", "all", "connects", "looked", "found", "agent_checks",
+  "uses", "all", "connects", "looked", "found", "web_looked", "web_missed", "agent_checks",
   "submits", "kind", "groups", "returns", "channel", "trend", "limited",
 ];
 const FEEDBACK = [
@@ -327,7 +327,13 @@ async function calls(db: DB, q: Query): Promise<RecordPage> {
     values.push(...list);
   };
 
-  if (metric !== "all" && metric !== "kind") {
+  const web = metric === "web_looked" || metric === "web_missed";
+  if (web) {
+    // the same calls as the board's website figures
+    eq("client", "browser");
+    eq("tool", "http_check");
+    oneOf("outcome", metric === "web_missed" ? ["not_found"] : FIND);
+  } else if (metric !== "all" && metric !== "kind") {
     filters.push("t.client NOT IN ('bot','self','browser')");
   }
   if (metric === "connects") eq("tool", "mcp_initialize");

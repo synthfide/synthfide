@@ -800,13 +800,13 @@ export function render(d: Board, zh: boolean, trial?: Experience, choices?: Deci
   // Report availability is independent of usage availability.
   const rep = (r: Row) => d.reports ? r.reports ?? 0 : undefined;
   const weekReports = d.reports ? weekDays.reduce((s, r) => s + (r.reports ?? 0), 0) : undefined;
-  const sum7 = (k: "agent_checks" | "submits") =>
+  const sum7 = (k: "agent_checks" | "submits" | "web_looked" | "web_missed") =>
     week.reduce((s, r) => s + (r[k] ?? 0), 0);
 
   const days7 = week.length < 7
     ? T(` (${week.length} of 7 days with data)`, `（7 天中有 ${week.length} 天有数据）`) : "";
 
-  const weekValue = (k: "agent_checks" | "submits") =>
+  const weekValue = (k: "agent_checks" | "submits" | "web_looked" | "web_missed") =>
     !d.usage ? unreadable : week.length ? atLeast(sum7(k)) : nodata;
 
   const full = (r?: Row) =>
@@ -905,6 +905,16 @@ ${tile(T("Lookups with a result yesterday", "昨天查到结果的比例"),
     T("Lookups that found a matching tool divided by all lookups with a known result. Higher means more searches found a match.",
       "查询单个工具时，查到结果的次数除以有明确查询结果的总次数。比例越高，说明越容易查到。"),
     y ? recordsLink(T, "looked", { day: y.day }) + recordsLink(T, "found", { day: y.day }, T("Matches", "查到的记录")) : "")}
+${tile(T("Tool lookups on the website in 7 days", "近 7 天在网页上查工具的次数"),
+    weekValue("web_looked"),
+    T("Lookups the website sends to our service. An exact name opens its page directly and is not counted here. These are not part of the uses above.",
+      "网页发给我们查询的次数。名字完全对上时会直接打开页面，不算在这里。这些次数不计入上面的使用次数。"),
+    recordsLink(T, "web_looked"))}
+${tile(T("Website lookups without a result in 7 days", "近 7 天在网页上没查到的次数"),
+    weekValue("web_missed"),
+    T("Website lookups that found no tool. Fewer is better.",
+      "网页查询里没有找到工具的次数，越少越好。"),
+    recordsLink(T, "web_missed"))}
 </div>`;
 
   const participation = `<details><summary>${T("How people use and share Synthfide", "使用反馈、AI 助手查询和推广情况")}</summary>
