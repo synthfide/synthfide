@@ -228,7 +228,8 @@ export async function rollup(db: DB, now = Date.now()): Promise<void> {
 }
 
 export type Row = { day: string; missing?: boolean; uses?: number; by_kind?: Record<string, number>; by_tool?: Record<string, number>; agents?: Record<string, number>; connects?: number;
-  connect_agents?: Record<string, number>; found?: number; looked?: number; agent_checks?: number; submits?: number; networks?: number; returning?: number; full?: boolean; reports?: number };
+  connect_agents?: Record<string, number>; found?: number; looked?: number;
+  web_looked?: number; web_missed?: number; agent_checks?: number; submits?: number; networks?: number; returning?: number; full?: boolean; reports?: number };
 /** Each part is read on its own and left out when it cannot be read: usage (the counts), nets (networks per day),
  * reports, claims... stale_hashes: the oldest day whose hashes should have been cleared by now. */
 export type Board = { today: string; days: Row[]; usage?: boolean; nets?: boolean; first?: string | null; stale_hashes?: string; reports?: boolean;
@@ -335,7 +336,7 @@ export async function board(db: DB | undefined, now = Date.now(), get: (u: strin
     ]);
     if (counts && first) {
       out.usage = true; out.first = first[0]?.d ?? null;
-      for (const r of days) if (out.first && r.day >= out.first) Object.assign(r, { missing: false, uses: 0, by_kind: {}, agents: {}, connects: 0, connect_agents: {}, found: 0, looked: 0, agent_checks: 0, submits: 0 });
+      for (const r of days) if (out.first && r.day >= out.first) Object.assign(r, { missing: false, uses: 0, by_kind: {}, agents: {}, connects: 0, connect_agents: {}, found: 0, looked: 0, web_looked: 0, web_missed: 0, agent_checks: 0, submits: 0 });
       for (const c of counts) {
         const r = at.get(c.day); if (!r || r.missing) continue;
         const user = counted(c.client as Client), agent = c.client.startsWith("agent:") ? c.client.slice(6) : null;
@@ -344,6 +345,8 @@ export async function board(db: DB | undefined, now = Date.now(), get: (u: strin
           continue;
         }
         add(r.by_kind!, kindOf(c.client), c.n);
+        // Lookups people send from the site's search box. The pages also call other addresses by themselves, so only this one counts.
+        if (c.client === "browser" && c.tool === "http_check" && FIND.includes(c.outcome)) { r.web_looked! += c.n; if (c.outcome === "not_found") r.web_missed! += c.n; }
         if (!user) continue;
         r.uses! += c.n;
         add(r.by_tool ??= Object.create(null), c.tool, c.n);

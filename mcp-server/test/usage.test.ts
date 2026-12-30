@@ -315,6 +315,21 @@ describe("remote endpoint counts", () => {
     const b = await board(db, Date.parse("2026-12-19T06:00:00Z"), async () => { throw new Error("offline"); });
     expect(b.days[0]).toMatchObject({ uses: 4, looked: 2, found: 1 });
   });
+  it("shows website lookups and misses apart from use, without the calls pages make by themselves", async () => {
+    const db = sqlite(), at = Date.parse("2031-03-10T05:00:00Z");
+    for (const o of ["ok", "ambiguous", "not_found", "bad_input"]) await record(db, "browser", "http_check", o, null, at);
+    await record(db, "browser", "http_agent", "not_found", null, at); // an agent's page asks this when it opens
+    await record(db, "bot", "http_check", "not_found", null, at);
+    await record(db, "script", "http_check", "not_found", null, at);
+    const b = await board(db, Date.parse("2031-03-11T06:00:00Z"), async () => { throw new Error("offline"); });
+    expect(b.days[0]).toMatchObject({ web_looked: 3, web_missed: 1, uses: 1, looked: 1, found: 0 });
+    const t = render(b, true);
+    expect(t).toMatch(/<div class="v">至少 3<\/div><div class="l">近 7 天在网页上查工具的次数/);
+    expect(t).toMatch(/<div class="v">至少 1<\/div><div class="l">近 7 天在网页上没查到的次数/);
+    const { readRecords } = await import("../src/usage-records.js");
+    const q = new URLSearchParams("metric=all&client=browser&tool=http_check&outcome=not_found");
+    expect((await readRecords(db, q, Date.parse("2031-03-11T06:00:00Z")))?.records).toHaveLength(1);
+  });
   it("a browser speaking MCP is not real use", async () => {
     expect(classify("Mozilla/5.0 (X11) Chrome/130", true)).toBe("browser");
   });
