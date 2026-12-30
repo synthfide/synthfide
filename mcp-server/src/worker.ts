@@ -24,7 +24,7 @@ import type { DB } from "./claim.js";
 import { claimRoutes, deps as claimDeps, registrable as pslRegistrable, onlyRegistryName, type ClaimEnv } from "./claimhttp.js";
 import { reviewRoutes, type ReviewEnv } from "./reviewhttp.js";
 import { purge as reviewPurge } from "./review.js";
-import { githubNamespace, registryFacts, start as claimStart, verifyClaim } from "./claim.js";
+import { registryFacts, start as claimStart, verifyClaim } from "./claim.js";
 import { INTENTS, REF, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
 import { classify, clientInfoName, sessionClient, sessionToken, type Client } from "./visits.js";
 import { channelOf, NUDGES, netOf, record as recordUse, rollup, type Channel } from "./usage.js";
@@ -59,9 +59,9 @@ function scores(env: Env) {
     : fetch(u, { ...init, cf: { cacheTtl: 600, cacheEverything: true } } as RequestInit);
   return (client ??= new ScoreClient(env.SYNTHFIDE_API_BASE || undefined, get, undefined, env.ASSETS ? LOOKUP : undefined, async (name) => {
     // A name that could also be a web address typed without https:// is never sent on. It is found after the next update
-    // of the lookup files (of 57,544 names with a domain namespace, 514 on 2026-12-30).
-    if (!githubNamespace(name) && !(await onlyRegistryName(env, name))) return undefined;
-    return registryFacts(get, name);
+    // of the lookup files (529 of 111,347 names on 2026-12-30).
+    if (!(await onlyRegistryName(env, name))) return undefined;
+    return await registryFacts(get, name) ?? null;
   }));
 }
 

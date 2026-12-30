@@ -114,8 +114,9 @@ export class ScoreClient {
   readonly lookupBase: string;
 
   constructor(base: string = DEFAULT_BASE, private readonly fetchFn: Fetch = (u, i) => fetch(u, i), private readonly ttlMs = 10 * 60_000, lookupBase?: string,
-    /** Asks the official Registry about one full name the lookup files do not have yet (remote endpoint only). */
-    private readonly newlyListed?: (name: string) => Promise<Facts | undefined>) {
+    /** Asks the official Registry about one full name the lookup files do not have yet (remote endpoint only): null when
+     * it gave no such server, undefined when it was not asked. */
+    private readonly newlyListed?: (name: string) => Promise<Facts | null | undefined>) {
     this.base = base.replace(/\/+$/, "");
     this.lookupBase = (lookupBase || DEFAULT_LOOKUP || `${this.base}/api`).replace(/\/+$/, "");
   }
@@ -295,10 +296,15 @@ export class ScoreClient {
     // anything looser is tried: a name that differs only by case, a host or an image may belong to another server.
     const key = "name:" + raw.toLowerCase();
     if (this.newlyListed && how[key] && FULL_NAME.test(raw)) {
-      const known = (await this.shard("find", key) as Shard).k[key];
-      const facts = Array.isArray(known) && known.includes(raw) ? undefined
-        : await this.newlyListed(raw).catch(() => undefined); // the Registry not answering leaves the usual answer
-      if (facts) return { status: "unscored", query: q, matched_by: "Registry name", facts, candidates: [] };
+      const hit = (await this.shard("find", key) as Shard).k[key], known = (Array.isArray(hit) ? hit : []).filter((n): n is string => typeof n === "string");
+      if (!known.includes(raw)) {
+        const facts = await this.newlyListed(raw).catch(() => null); // the Registry not answering leaves the usual answer
+        if (facts) return { status: "unscored", query: q, matched_by: "Registry name", facts, candidates: [] };
+        if (facts === undefined && known.length) { // it may be a new server of its own: the user confirms the other spelling
+          const candidates = (await Promise.all(known.slice(0, 5).map((n) => this.facts(n)))).filter((f): f is Facts => !!f);
+          return { status: "ambiguous", query: q, matched_by: "Registry name", candidates, shared_total: known.length, partial: true };
+        }
+      }
     }
     for (const g of groups) {
       const found = new Map<string, string>(); let total = 0, cut = false;

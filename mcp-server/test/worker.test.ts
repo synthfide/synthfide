@@ -66,7 +66,7 @@ describe("a server registered after the lookup files were built", () => {
     const ASSETS = { fetch: async (r: Request) => {
       const p = new URL(r.url).pathname, m = /^\/data\/(find|words)\/([0-9a-f]{3})\.json$/.exec(p);
       if (m) return Response.json(SMALL[m[1]][m[2]] ?? (m[1] === "find" ? { k: {}, s: {} } : {}));
-      return p.endsWith("/psl.json") ? Response.json({ rules: ["com", "net", "org", "app", "dev"], wild: [], exc: [] }) : new Response("", { status: 404 });
+      return p.endsWith("/psl.json") ? Response.json({ rules: ["com", "net", "org", "app", "dev", "io"], wild: [], exc: [] }) : new Response("", { status: 404 });
     } };
     const check = async (target: string) => (await w.handle(new Request(`${H}/check`, { method: "POST", body: JSON.stringify({ target }) }), { ASSETS })).json() as Promise<any>;
     return { asked, check, done: () => { globalThis.fetch = before; } };
@@ -95,13 +95,28 @@ describe("a server registered after the lookup files were built", () => {
     const t = await open(reply);
     try { expect((await t.check(name)).status).toBe("not_found"); expect(t.asked).toHaveLength(1); } finally { t.done(); }
   });
-  it.each(["api.example.com/private", "app.example.com/private", "app.example.dev/private", "com.example.com/tool", "https://fresh.example.com/x", "npx com.example.fresh/tool", "someone/project", "fresh tool", name + "/extra"])("never sends %s to the Registry", async (target) => {
+  it.each(["api.example.com/private", "app.example.com/private", "app.example.dev/private", "com.example.com/tool", "io.github.com/private", "https://fresh.example.com/x", "npx com.example.fresh/tool", "someone/project", "fresh tool", name + "/extra"])("never sends %s to the Registry", async (target) => {
     const t = await open(() => entry(target));
     try { await t.check(target); expect(t.asked).toEqual([]); } finally { t.done(); }
   });
   it("never gives a server whose name differs only by case in its place", async () => {
     const t = await open(() => entry("com.notion/MCP"));
     try { expect(await t.check("com.notion/MCP")).toMatchObject({ status: "unscored", name: "com.notion/MCP", title: "Fresh" }); expect(t.asked).toHaveLength(1); } finally { t.done(); }
+  });
+  it("asks the user to confirm another spelling when the name could not be looked up", async () => {
+    const twin = "com.example.com/Tool", key = "name:com.example.com/tool", { shard } = await import("../src/lookup.js");
+    const shards = SMALL.find, at = shard(key), before = shards[at];
+    shards[at] = { k: { ...before?.k, [key]: [twin] }, s: { ...before?.s, [twin]: ["Other", 90, true, "remote", "active", null, ""] } };
+    const t = await open(() => entry("com.example.com/tool"));
+    try {
+      const r = await t.check("com.example.com/tool");
+      expect(r).toMatchObject({ status: "ambiguous", score: null, candidates: [{ name: twin }] });
+      expect(t.asked).toEqual([]);
+    } finally { t.done(); shards[at] = before; }
+  });
+  it("finds a new server under a GitHub name", async () => {
+    const t = await open(() => entry("io.github.someone/tool"));
+    try { expect(await t.check("io.github.someone/tool")).toMatchObject({ status: "unscored", name: "io.github.someone/tool" }); } finally { t.done(); }
   });
   it("does not ask for a server the files already have", async () => {
     const t = await open(() => entry(name));
