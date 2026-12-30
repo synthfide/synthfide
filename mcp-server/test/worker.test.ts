@@ -66,7 +66,7 @@ describe("a server registered after the lookup files were built", () => {
     const ASSETS = { fetch: async (r: Request) => {
       const p = new URL(r.url).pathname, m = /^\/data\/(find|words)\/([0-9a-f]{3})\.json$/.exec(p);
       if (m) return Response.json(SMALL[m[1]][m[2]] ?? (m[1] === "find" ? { k: {}, s: {} } : {}));
-      return p.endsWith("/psl.json") ? Response.json({ rules: ["com", "net", "org", "app"], wild: [], exc: [] }) : new Response("", { status: 404 });
+      return p.endsWith("/psl.json") ? Response.json({ rules: ["com", "net", "org", "app", "dev"], wild: [], exc: [] }) : new Response("", { status: 404 });
     } };
     const check = async (target: string) => (await w.handle(new Request(`${H}/check`, { method: "POST", body: JSON.stringify({ target }) }), { ASSETS })).json() as Promise<any>;
     return { asked, check, done: () => { globalThis.fetch = before; } };
@@ -95,9 +95,13 @@ describe("a server registered after the lookup files were built", () => {
     const t = await open(reply);
     try { expect((await t.check(name)).status).toBe("not_found"); expect(t.asked).toHaveLength(1); } finally { t.done(); }
   });
-  it.each(["api.example.com/private", "app.example.com/private", "https://fresh.example.com/x", "npx com.example.fresh/tool", "someone/project", "fresh tool", name + "/extra"])("never sends %s to the Registry", async (target) => {
+  it.each(["api.example.com/private", "app.example.com/private", "app.example.dev/private", "com.example.com/tool", "https://fresh.example.com/x", "npx com.example.fresh/tool", "someone/project", "fresh tool", name + "/extra"])("never sends %s to the Registry", async (target) => {
     const t = await open(() => entry(target));
     try { await t.check(target); expect(t.asked).toEqual([]); } finally { t.done(); }
+  });
+  it("never gives a server whose name differs only by case in its place", async () => {
+    const t = await open(() => entry("com.notion/MCP"));
+    try { expect(await t.check("com.notion/MCP")).toMatchObject({ status: "unscored", name: "com.notion/MCP", title: "Fresh" }); expect(t.asked).toHaveLength(1); } finally { t.done(); }
   });
   it("does not ask for a server the files already have", async () => {
     const t = await open(() => entry(name));

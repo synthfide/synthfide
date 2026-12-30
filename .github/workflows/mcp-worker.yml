@@ -11,6 +11,10 @@ on:
         description: "Make the reviews database (only before reviews first open) / 新建评价数据库（只在评价首次开放前可用）"
         type: boolean
         default: false
+      index_sha256:
+        description: "SHA-256 of the score list the site now serves (filled in by site-cloudflare.yml) / 网站当前分数列表的校验值（自动填写）"
+        type: string
+        default: ""
   push:
     branches: [main]
     paths: ["mcp-server/**", "mcp-score/lookup.py", "deploy/cloudflare/*mcp_freshness.py", "deploy/cloudflare/clock/package-lock.json", ".github/workflows/mcp-worker.yml"]
@@ -49,10 +53,17 @@ jobs:
           key: mcp-signals-none
           restore-keys: mcp-signals-
       - name: Build lookup files
+        env:
+          INDEX_SHA256: ${{ inputs.index_sha256 }}
         run: |
           cd mcp-score && mkdir -p data
           python scan.py registry data/registry.json
-          curl -sf https://synthfide.com/mcp/api/index.json -o data/index.json
+          for i in 1 2 3 4 5 6; do  # started by a publication: only that publication's scores will do
+            curl -sf https://synthfide.com/mcp/api/index.json -o data/index.json
+            [ -z "$INDEX_SHA256" ] || [ "$(sha256sum < data/index.json | cut -c1-64)" = "$INDEX_SHA256" ] && break
+            [ "$i" -lt 6 ] || { echo "::error::The site serves another score list than the one just published / 网站上的分数列表和刚发布的不一致"; exit 1; }
+            sleep 10
+          done
           rm -rf ../mcp-server/worker/assets/data
           python lookup.py data/registry.json data/index.json ../mcp-server/worker/assets/data data/signals.json
           test "$(ls ../mcp-server/worker/assets/data/find | wc -l)" -eq 1024

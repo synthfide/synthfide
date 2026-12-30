@@ -291,6 +291,15 @@ export class ScoreClient {
     const raw = trimWs(query), t = parseTarget(raw), q = echoOf(raw, t), { groups, how, host } = t;
     if (t.targetLimit) return { status: "ambiguous", query: q, candidates: [], targetLimit: t.targetLimit };
     if (t.npmAlias) return { status: "not_found", query: q, candidates: [], npmAlias: true };
+    // The lookup files are rebuilt a few times a day. A server registered since then is asked for by its full name, before
+    // anything looser is tried: a name that differs only by case, a host or an image may belong to another server.
+    const key = "name:" + raw.toLowerCase();
+    if (this.newlyListed && how[key] && FULL_NAME.test(raw)) {
+      const known = (await this.shard("find", key) as Shard).k[key];
+      const facts = Array.isArray(known) && known.includes(raw) ? undefined
+        : await this.newlyListed(raw).catch(() => undefined); // the Registry not answering leaves the usual answer
+      if (facts) return { status: "unscored", query: q, matched_by: "Registry name", facts, candidates: [] };
+    }
     for (const g of groups) {
       const found = new Map<string, string>(); let total = 0, cut = false;
       // Keep one match group across batches, even if an earlier batch already found a package.
@@ -318,11 +327,6 @@ export class ScoreClient {
       }
       const candidates = (await Promise.all(names.slice(0, 5).map((n) => this.facts(n)))).filter((f): f is Facts => !!f);
       return { status: "ambiguous", query: q, matched_by: by, candidates, shared_total: cut ? total : names.length, partial: hostOnly };
-    }
-    // The lookup files are rebuilt a few times a day: a server registered since then is asked for by its full name.
-    if (this.newlyListed && how["name:" + raw.toLowerCase()] && FULL_NAME.test(raw)) {
-      const facts = await this.newlyListed(raw).catch(() => undefined); // the Registry not answering leaves the usual answer
-      if (facts) return { status: "unscored", query: q, matched_by: "Registry name", facts, candidates: [] };
     }
     // suggestions must match every word; a query with more words than a search reads gets none rather than a guess
     if (new Set(words(raw)).size > MAX_WORDS) return { status: "not_found", query: q, candidates: [], tooLong: true };

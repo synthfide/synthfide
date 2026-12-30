@@ -21,10 +21,10 @@ import { d1Store, issue, network, record, REPORT_BODY_ERROR, REPORT_UNAVAILABLE,
 import { trimWs } from "./lookup.js";
 import { check as delegationCheck, ERRORS as DELEGATION_ERRORS, rescan, type Deps as DelegationDeps, type ErrorCode } from "./delegation.js";
 import type { DB } from "./claim.js";
-import { claimRoutes, deps as claimDeps, registrable as pslRegistrable, hasPublicSuffix, type ClaimEnv } from "./claimhttp.js";
+import { claimRoutes, deps as claimDeps, registrable as pslRegistrable, onlyRegistryName, type ClaimEnv } from "./claimhttp.js";
 import { reviewRoutes, type ReviewEnv } from "./reviewhttp.js";
 import { purge as reviewPurge } from "./review.js";
-import { githubNamespace, namespaceDomain, registryFacts, start as claimStart, verifyClaim } from "./claim.js";
+import { githubNamespace, registryFacts, start as claimStart, verifyClaim } from "./claim.js";
 import { INTENTS, REF, status as feedbackStatus, submit, type Input, type Signal, type Store } from "./feedback.js";
 import { classify, clientInfoName, sessionClient, sessionToken, type Client } from "./visits.js";
 import { channelOf, NUDGES, netOf, record as recordUse, rollup, type Channel } from "./usage.js";
@@ -58,9 +58,9 @@ function scores(env: Env) {
     : init?.cache === "no-store" ? fetch(u, init)
     : fetch(u, { ...init, cf: { cacheTtl: 600, cacheEverything: true } } as RequestInit);
   return (client ??= new ScoreClient(env.SYNTHFIDE_API_BASE || undefined, get, undefined, env.ASSETS ? LOOKUP : undefined, async (name) => {
-    // Only what reads as a Registry name leaves this Worker: a web address typed without https:// is not sent on.
-    const domain = namespaceDomain(name);
-    if (!githubNamespace(name) && !(domain && !/^(?:com|net|org)\./.test(domain) && await hasPublicSuffix(env, domain))) return undefined;
+    // A name that could also be a web address typed without https:// is never sent on. It is found after the next update
+    // of the lookup files (of 57,544 names with a domain namespace, 514 on 2026-12-30).
+    if (!githubNamespace(name) && !(await onlyRegistryName(env, name))) return undefined;
     return registryFacts(get, name);
   }));
 }
