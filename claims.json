@@ -4,161 +4,161 @@
   "evidence": "https://github.com/cryptomarkets-cc/cryptomarkets-mcp/blob/HEAD/.github/synthfide.json",
   "first_verified": "2026-12-22T06:32:22Z",
   "kind": "github",
-  "last_verified": "2026-12-29T00:48:37Z",
+  "last_verified": "2026-12-30T03:58:40Z",
   "missing": 0,
   "owner": "github:363168369",
   "owner_id": 363168369,
   "repo_id": 1502647788,
-  "seen_scan": "2026-12-29T00:48:37Z"
+  "seen_scan": "2026-12-30T03:58:40Z"
  },
  "co.ateliq/mcp": {
   "active": true,
   "evidence": "https://ateliq.co/.well-known/synthfide.json",
   "first_verified": "2026-12-23T03:57:29Z",
   "kind": "domain",
-  "last_verified": "2026-12-29T00:48:37Z",
+  "last_verified": "2026-12-30T03:58:40Z",
   "missing": 0,
   "owner": "domain:ateliq.co",
-  "seen_scan": "2026-12-29T00:48:37Z"
+  "seen_scan": "2026-12-30T03:58:40Z"
  },
  "com.blockvectra/docs": {
   "active": true,
   "evidence": "https://github.com/blockvectra/mcp/blob/HEAD/.github/synthfide.json",
   "first_verified": "2026-12-20T11:17:33Z",
   "kind": "github",
-  "last_verified": "2026-12-29T00:48:38Z",
+  "last_verified": "2026-12-30T03:58:41Z",
   "missing": 0,
   "owner": "github:337237387",
   "owner_id": 337237387,
   "repo_id": 1404240757,
-  "seen_scan": "2026-12-29T00:48:38Z"
+  "seen_scan": "2026-12-30T03:58:41Z"
  },
  "com.blotato/mcp": {
   "active": true,
   "evidence": "https://github.com/blotato/blotato-mcp/blob/HEAD/.github/synthfide.json",
   "first_verified": "2026-12-27T03:52:51Z",
   "kind": "github",
-  "last_verified": "2026-12-29T00:48:45Z",
+  "last_verified": "2026-12-30T03:58:47Z",
   "missing": 0,
   "owner": "github:144567857",
   "owner_id": 144567857,
   "repo_id": 1453515140,
-  "seen_scan": "2026-12-29T00:48:45Z"
+  "seen_scan": "2026-12-30T03:58:47Z"
  },
  "com.botsafezone/botsafezone": {
   "active": true,
   "evidence": "https://botsafezone.com/.well-known/synthfide.json",
   "first_verified": "2026-12-17T10:11:46Z",
   "kind": "domain",
-  "last_verified": "2026-12-29T00:48:37Z",
+  "last_verified": "2026-12-30T03:58:40Z",
   "missing": 0,
   "owner": "domain:botsafezone.com",
-  "seen_scan": "2026-12-29T00:48:37Z"
+  "seen_scan": "2026-12-30T03:58:40Z"
  },
  "com.dpfcommerce/commerce": {
   "active": true,
   "evidence": "https://github.com/dpfcommerce/dpf-commerce-mcp/blob/HEAD/.github/synthfide.json",
   "first_verified": "2026-12-20T11:03:56Z",
   "kind": "github",
-  "last_verified": "2026-12-29T00:48:39Z",
+  "last_verified": "2026-12-30T03:58:41Z",
   "missing": 0,
   "owner": "github:367923840",
   "owner_id": 367923840,
   "repo_id": 1492906632,
-  "seen_scan": "2026-12-29T00:48:39Z"
+  "seen_scan": "2026-12-30T03:58:41Z"
  },
  "com.monsitools/calculators": {
   "active": true,
   "evidence": "https://monsitools.com/.well-known/synthfide.json",
   "first_verified": "2026-12-23T04:12:42Z",
   "kind": "domain",
-  "last_verified": "2026-12-29T00:48:37Z",
+  "last_verified": "2026-12-30T03:58:40Z",
   "missing": 0,
   "owner": "domain:monsitools.com",
-  "seen_scan": "2026-12-29T00:48:37Z"
+  "seen_scan": "2026-12-30T03:58:40Z"
  },
  "com.pythonanywhere.autopilot4db2/security-scanners": {
   "active": true,
   "evidence": "https://autopilot4db2.pythonanywhere.com/.well-known/synthfide.json",
   "first_verified": "2026-12-29T01:07:03Z",
   "kind": "domain",
-  "last_verified": "2026-12-29T01:07:03Z",
+  "last_verified": "2026-12-30T03:58:40Z",
   "missing": 0,
   "owner": "domain:autopilot4db2.pythonanywhere.com",
-  "seen_scan": "2026-12-29T01:07:03Z"
+  "seen_scan": "2026-12-30T03:58:40Z"
  },
  "com.run402.subtleseren-x402/mcp": {
   "active": true,
   "evidence": "https://subtleseren-x402.run402.com/.well-known/synthfide.json",
   "first_verified": "2026-12-28T04:26:51Z",
   "kind": "domain",
-  "last_verified": "2026-12-29T00:48:37Z",
+  "last_verified": "2026-12-30T03:58:40Z",
   "missing": 0,
   "owner": "domain:subtleseren-x402.run402.com",
-  "seen_scan": "2026-12-29T00:48:37Z"
+  "seen_scan": "2026-12-30T03:58:40Z"
  },
  "dev.pages.uk-source-intelligence/uk-source-intelligence": {
   "active": true,
   "evidence": "https://uk-source-intelligence.pages.dev/.well-known/synthfide.json",
   "first_verified": "2026-12-22T06:29:24Z",
   "kind": "domain",
-  "last_verified": "2026-12-29T00:48:37Z",
+  "last_verified": "2026-12-30T03:58:40Z",
   "missing": 0,
   "owner": "domain:uk-source-intelligence.pages.dev",
-  "seen_scan": "2026-12-29T00:48:37Z"
+  "seen_scan": "2026-12-30T03:58:40Z"
  },
  "dev.workers.8bitbudgets.uk-drops-feed/uk-drops-feed": {
   "active": true,
   "evidence": "https://uk-drops-feed.8bitbudgets.workers.dev/.well-known/synthfide.json",
   "first_verified": "2026-12-18T11:22:17Z",
   "kind": "domain",
-  "last_verified": "2026-12-29T00:48:37Z",
+  "last_verified": "2026-12-30T03:58:40Z",
   "missing": 0,
   "owner": "domain:uk-drops-feed.8bitbudgets.workers.dev",
-  "seen_scan": "2026-12-29T00:48:37Z"
+  "seen_scan": "2026-12-30T03:58:40Z"
  },
  "io.github.95xp4qk8y5-code/axivault-mcp-toolkit": {
   "active": true,
   "evidence": "https://github.com/95xp4qk8y5-code/axivault-mcp-toolkit/blob/HEAD/.github/synthfide.json",
   "first_verified": "2026-12-20T11:03:42Z",
   "kind": "github",
-  "last_verified": "2026-12-29T00:48:39Z",
+  "last_verified": "2026-12-30T03:58:41Z",
   "missing": 0,
   "owner": "github:280697640",
   "owner_id": 280697640,
   "repo_id": 1477917564,
-  "seen_scan": "2026-12-29T00:48:39Z"
+  "seen_scan": "2026-12-30T03:58:41Z"
  },
  "io.github.synthfide/synthfide-mcp": {
   "active": true,
   "evidence": "https://github.com/synthfide/synthfide/blob/HEAD/.github/synthfide.json",
   "first_verified": "2026-12-18T12:17:20Z",
   "kind": "github",
-  "last_verified": "2026-12-29T00:48:38Z",
+  "last_verified": "2026-12-30T03:58:40Z",
   "missing": 0,
   "owner": "github:369496811",
   "owner_id": 369496811,
   "repo_id": 1512504452,
-  "seen_scan": "2026-12-29T00:48:38Z"
+  "seen_scan": "2026-12-30T03:58:40Z"
  },
  "org.leanupjs.api/scavenger-security-labs": {
   "active": true,
   "evidence": "https://api.leanupjs.org/.well-known/synthfide.json",
   "first_verified": "2026-12-17T05:36:52Z",
   "kind": "domain",
-  "last_verified": "2026-12-29T00:48:37Z",
+  "last_verified": "2026-12-30T03:58:40Z",
   "missing": 0,
   "owner": "domain:api.leanupjs.org",
-  "seen_scan": "2026-12-29T00:48:37Z"
+  "seen_scan": "2026-12-30T03:58:40Z"
  },
  "world.agentindex.agentprint/agentfingerprint": {
   "active": true,
   "evidence": "https://agentprint.agentindex.world/.well-known/synthfide.json",
   "first_verified": "2026-12-24T03:29:30Z",
   "kind": "domain",
-  "last_verified": "2026-12-29T00:48:37Z",
+  "last_verified": "2026-12-30T03:58:40Z",
   "missing": 0,
   "owner": "domain:agentprint.agentindex.world",
-  "seen_scan": "2026-12-29T00:48:37Z"
+  "seen_scan": "2026-12-30T03:58:40Z"
  }
 }
