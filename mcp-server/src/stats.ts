@@ -909,12 +909,12 @@ ${tile(T("Tool lookups on the website in 7 days", "近 7 天在网页上查工�
     weekValue("web_looked"),
     T("Lookups the website sends to our service. An exact name opens its page directly and is not counted here. These are not part of the uses above.",
       "网页发给我们查询的次数。名字完全对上时会直接打开页面，不算在这里。这些次数不计入上面的使用次数。"),
-    recordsLink(T, "all", { client: "browser", tool: "http_check" }))}
+    recordsLink(T, "web_looked"))}
 ${tile(T("Website lookups without a result in 7 days", "近 7 天在网页上没查到的次数"),
     weekValue("web_missed"),
     T("Website lookups that found no tool. Fewer is better.",
       "网页查询里没有找到工具的次数，越少越好。"),
-    recordsLink(T, "all", { client: "browser", tool: "http_check", outcome: "not_found" }))}
+    recordsLink(T, "web_missed"))}
 </div>`;
 
   const participation = `<details><summary>${T("How people use and share Synthfide", "使用反馈、AI 助手查询和推广情况")}</summary>

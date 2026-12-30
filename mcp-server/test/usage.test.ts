@@ -327,8 +327,9 @@ describe("remote endpoint counts", () => {
     expect(t).toMatch(/<div class="v">至少 3<\/div><div class="l">近 7 天在网页上查工具的次数/);
     expect(t).toMatch(/<div class="v">至少 1<\/div><div class="l">近 7 天在网页上没查到的次数/);
     const { readRecords } = await import("../src/usage-records.js");
-    const q = new URLSearchParams("metric=all&client=browser&tool=http_check&outcome=not_found");
-    expect((await readRecords(db, q, Date.parse("2031-03-11T06:00:00Z")))?.records).toHaveLength(1);
+    const records = async (metric: string) => (await readRecords(db, new URLSearchParams({ metric }), Date.parse("2031-03-11T06:00:00Z")))?.records.map((r) => r.outcome);
+    expect(await records("web_looked")).toEqual(["not_found", "ambiguous", "ok"]); // the records match the figure
+    expect(await records("web_missed")).toEqual(["not_found"]);
   });
   it("a browser speaking MCP is not real use", async () => {
     expect(classify("Mozilla/5.0 (X11) Chrome/130", true)).toBe("browser");
@@ -1088,7 +1089,7 @@ describe("private page", () => {
     await record(db, "agent:claude", "check_mcp", "ok", null, at);
     const b = await board(db, Date.parse("2031-03-11T06:00:00Z"), noFetch);
     const markup = render(b, true);
-    for (const metric of ["uses", "kind", "looked", "found", "reports", "agent_checks", "submits", "connects", "recent"])
+    for (const metric of ["uses", "kind", "looked", "found", "web_looked", "web_missed", "reports", "agent_checks", "submits", "connects", "recent"])
       expect(markup).toContain(`/stats/records?metric=${metric}`);
     expect(markup).toContain("tool=check_mcp");
     expect(markup).toContain("client=agent%3Aclaude");
