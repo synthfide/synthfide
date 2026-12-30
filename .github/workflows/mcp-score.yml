@@ -69,6 +69,9 @@ env:
   DRY: ${{ github.event_name == 'workflow_dispatch' && !inputs.deploy }}
   BASH_ENV: ${{ github.workspace }}/mcp-score/metrics/step.sh
   LEDGER_REPOSITORY: ${{ vars.LEDGER_REPOSITORY }}
+  # The daily address checks begin with an empty record up to this UTC day. From then on a missing mcp-uptime branch is
+  # a lost one, and nothing is asked until it is put back (or this day is moved, to begin again on purpose).
+  UPTIME_FIRST: "2027-01-02"
 
 jobs:
   # Manual, Worker and scheduled full runs check last-full-success.json on mcp-data
@@ -311,6 +314,8 @@ jobs:
             git show FETCH_HEAD:uptime.json.gz > data/uptime-waits.json.gz
           elif [ "$rc" -ne 2 ]; then
             echo "cannot read the mcp-uptime branch (exit $rc)"; exit 1
+          elif [[ "$(date -u +%F)" > "$UPTIME_FIRST" ]]; then
+            echo "::error::The mcp-uptime branch is missing, and with it which hosts asked us to wait. No tool list is read."; exit 1
           fi
           out=$(python tool_list.py begin data/registry.json data/tools.json.gz --run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --ledger ../ledger/history/latest.json.gz --enabled ../ledger/tools-enabled --waits data/uptime-waits.json.gz ${{ inputs.release_held && '--release-held' || '' }})
           echo "$out"
@@ -341,7 +346,7 @@ jobs:
     # After the tool lists, so an address that answered them today is not asked again. It runs beside the server scan,
     # which takes longer. Whatever happens here, the site is built from the last state kept on the branch.
     needs: [due, registry, tools]
-    if: ${{ !cancelled() && needs.registry.result == 'success' && needs.due.outputs.run == 'true' && github.event_name != 'push' && !inputs.quick && !inputs.trials_only && !(github.event_name == 'workflow_dispatch' && !inputs.deploy) }}
+    if: ${{ !cancelled() && needs.registry.result == 'success' && needs.tools.outputs.bootstrap == '' && needs.due.outputs.run == 'true' && github.event_name != 'push' && !inputs.quick && !inputs.trials_only && !(github.event_name == 'workflow_dispatch' && !inputs.deploy) }}
     runs-on: ubuntu-latest
     timeout-minutes: 65
     continue-on-error: true
@@ -365,25 +370,21 @@ jobs:
             git fetch -q origin "+refs/heads/mcp-uptime:refs/remotes/origin/mcp-uptime"
             git show "$base:uptime.json.gz" > mcp-score/data/uptime.json.gz
           elif [ "$rc" -eq 2 ]; then
-            # a new record starts only before the first one was ever kept (uptime-enabled on mcp-data, written by settle)
-            git fetch -q --depth=1 origin mcp-data
-            if [ -n "$(git ls-tree --name-only FETCH_HEAD uptime-enabled)" ]; then
+            if [[ "$(date -u +%F)" > "$UPTIME_FIRST" ]]; then
               echo "::error::The mcp-uptime branch is missing: its 30 days are lost or must be put back. Nothing is asked today."; exit 1
             fi
             echo "::notice::No address checks kept yet: starting today"
           else
             echo "cannot read the mcp-uptime branch (exit $rc)"; exit 1
           fi
-          echo "UPTIME_BASE=$base" >> "$GITHUB_ENV"
+          echo "$base" > mcp-score/data/uptime-base
           git fetch -q origin mcp-tools  # which hosts to leave alone, and which addresses answered today: needed
           git show FETCH_HEAD:tools.json.gz > mcp-score/data/tools.json.gz
       - name: Ask each network address once whether it answers (no tool is called)
+        # the record is kept on the branch before the first request, before the second attempts and at the end
         id: uptime_check
         working-directory: mcp-score
-        run: python uptime.py check data/registry.json data/uptime.json.gz --tools data/tools.json.gz --budget-minutes 50
-      - name: Keep the daily address checks
-        id: keep_uptime
-        run: mcp-score/keep_tool_state.sh mcp-score/data/uptime.json.gz "$UPTIME_BASE" uptime
+        run: python uptime.py check data/registry.json data/uptime.json.gz --tools data/tools.json.gz --keep ./keep_tool_state.sh --base-file data/uptime-base --budget-minutes 50
 
   agents:
     needs: [due, registry]
@@ -952,19 +953,6 @@ jobs:
           if git fetch -q origin mcp-uptime; then
             git show FETCH_HEAD:uptime.json.gz > mcp-score/data/uptime-kept.json.gz
             python mcp-score/uptime.py valid mcp-score/data/uptime-kept.json.gz || rm -f mcp-score/data/uptime-kept.json.gz
-          fi
-      - name: Note that daily address checks are kept from now on
-        id: mark_uptime
-        if: env.QUICK != 'true' && env.DRY != 'true' && steps.read_kept_uptime.outcome == 'success'
-        run: |
-          if [ -f mcp-score/data/uptime-kept.json.gz ] && [ ! -f ledger/uptime-enabled ]; then
-            cd ledger
-            date -u +%FT%TZ > uptime-enabled
-            git config user.name "github-actions[bot]"
-            git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-            git add -f -- uptime-enabled
-            git commit -qm "Daily address checks kept from now on"
-            bash ../mcp-score/push_ledger.sh
           fi
       - name: Update the claim ledger (kept on the mcp-data branch)
         id: claims

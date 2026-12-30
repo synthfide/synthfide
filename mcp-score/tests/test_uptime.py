@@ -20,6 +20,7 @@ E = lambda en, zh: en  # noqa: E731
 START = TL.calendar.timegm((2027, 1, 10, 4, 0, 0))
 DAY = "2027-01-10"
 MCP = {"jsonrpc": "2.0", "id": 1, "error": {"code": -32600, "message": "no"}}
+URL = "https://a.up.com/mcp"
 NONE = {"servers": {}, "hosts": {}}
 
 
@@ -80,6 +81,8 @@ class Answers(unittest.TestCase):
         for status, msg, want in [(200, MCP, "1"), (400, MCP, "1"), (404, MCP, "1"), (200, {"jsonrpc": "2.0", "id": 1, "result": {}}, "1"),
                                   (401, None, "1"), (402, None, "1"), (429, None, "1"), (403, None, "?"), (404, None, "?"), (302, None, "?"),
                                   (200, None, "?"), (200, {}, "?"), (200, {"message": "jsonrpc"}, "?"), (200, {"jsonrpc": "2.0"}, "?"), (200, [MCP], "?"),
+                                  (200, {"jsonrpc": "2.0", "result": {}}, "?"), (200, {"jsonrpc": "2.0", "id": 999, "result": {}}, "?"),
+                                  (400, {"jsonrpc": "2.0", "id": 1, "error": {}}, "?"), (200, dict(MCP, result={}), "?"), (400, dict(MCP, id="server-error"), "1"),
                                   (500, MCP, "0"), (503, None, "0"), (410, MCP, "0")]:
             self.assertEqual(UP.judge(status, msg), want, (status, msg))
 
@@ -127,6 +130,13 @@ class Answers(unittest.TestCase):
             def connect(self):
                 super().connect()
                 self.track(self.sock)
+        def queue_full(host):
+            class Busy(Plain):
+                def connect(self):
+                    time.sleep(0.7)
+                    raise OSError("name lookups busy")
+            return Busy("127.0.0.1", 1)
+        self.assertEqual(UP.probe(URL, send=lambda u, b, h, method="POST": UP.ask(u, b, h, method, timeout=0.6, connect=queue_full))[0], "?")
         srv = Server(("127.0.0.1", 0), Handler)
         threading.Thread(target=srv.serve_forever, daemon=True).start()
         try:
@@ -185,6 +195,24 @@ class Run(unittest.TestCase):
         tools = dict(NONE, servers={key("a.up.com"): {"tried_at": DAY, "tools": []}})
         self.assertEqual(go({"a.up.com": [(200, MCP)]}, doc=out, tools=tools)[0]["rates"], out["rates"])  # the day's rate, not the rerun's
 
+    def test_a_run_that_is_cut_off_leaves_nobody_asked_twice(self):
+        hosts, kept = {"a.down.com": [TimeoutError()], "a.up.com": [(200, MCP)]}, []
+
+        def cut(at):
+            def keep(doc):
+                kept.append(UP.check_state(doc))
+                return len(kept) % 3 != at
+            return keep
+        for at, asked in ((1, 0), (2, 2)):  # it stops when a state cannot be kept: before anyone is asked, or before the second attempts
+            kept.clear()
+            net, clock = Net(hosts), Clock()
+            with self.assertRaises(UP.BadState):
+                UP.run([entry(h) for h in hosts], UP.empty(), NONE, workers=1, send=net, clock=clock, sleep=clock.sleep, references=lambda: True, keep=cut(at))
+            self.assertEqual(len(net.calls), asked)
+            self.assertEqual([last(kept[-1], h) for h in hosts], ["?", "?"])
+            again, _, net, _ = go(hosts, doc=kept[-1], start=START + 3600)
+            self.assertEqual(net.calls, [])
+
     def test_held_hosts_are_left_alone(self):
         up = [(200, MCP)]
         for tools in (dict(NONE, held={"a.held.com": "2027-01-01T00:00:00Z"}), dict(NONE, open={"hosts": ["a.held.com"]})):
@@ -216,6 +244,9 @@ class Run(unittest.TestCase):
         _, _, net, _ = go(reg, doc=out, start=START + 3600)
         self.assertEqual(net.calls, [])
         _, _, net, _ = go(reg, doc=out, start=START + 86400)  # the next day begins with those left out
+        moved = {h.replace("h", "x"): a for h, a in reg.items()}  # other addresses of the domain, later the same day
+        self.assertEqual(go(moved, doc=out, start=START + 7200)[2].calls, [])
+        _, _, net, _ = go(reg, doc=out, start=START + 86400)
         self.assertEqual({h for h, *_ in net.calls[:100]} & {h for h in reg if last(out, h) != "-"}, set())
 
     def test_when_a_day_is_set_aside(self):

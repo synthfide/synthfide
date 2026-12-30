@@ -1,6 +1,6 @@
 """Whether the network address of a remote MCP server gives a normal answer, once a day, for the last 30 days.
 
-  python uptime.py check REGISTRY.json STATE.json.gz --tools TOOLS.json.gz [--budget-minutes N]
+  python uptime.py check REGISTRY.json STATE.json.gz --tools TOOLS.json.gz [--keep keep_tool_state.sh --base-file BASE] [--budget-minutes N]
   python uptime.py valid STATE.json.gz
 
 Which addresses: the ones tool_list.py may read (its targets()), under the same rules: public addresses only, https, no
@@ -79,7 +79,7 @@ def ask(url, body, headers, method="POST", timeout=TIMEOUT, connect=TL._connect)
                 msg = None  # the answer came, but holds no whole message
         return r.status, msg, hd
     except Exception as ex:
-        if time.time() >= deadline and not isinstance(ex, (TL.NonPublicAddress, socket.gaierror)):
+        if time.time() >= deadline and not isinstance(ex, (TL.NonPublicAddress, socket.gaierror)) and str(ex) not in OUR_LOOKUPS:
             raise TimeoutError from ex  # the timer shut the socket: whatever error that gave means "not in time"
         raise
     finally:
@@ -87,6 +87,7 @@ def ask(url, body, headers, method="POST", timeout=TIMEOUT, connect=TL._connect)
         conn.kill()
 
 
+OUR_LOOKUPS = ("name lookups busy", "name lookup out of time")  # tool_list._resolve(): our own queue, not their address
 PLAIN = (401, 402, 403, 410, 429)  # the status says it all
 
 
@@ -96,9 +97,13 @@ def judge(status, msg):
         return "1"
     if status >= 500 or status == 410:
         return "0"
-    if isinstance(msg, dict) and msg.get("jsonrpc") == "2.0" and (isinstance(msg.get("result"), dict) or isinstance(msg.get("error"), dict)):
-        return "1"  # an MCP answer, also when it is an error about our request
-    return "?"
+    if not isinstance(msg, dict) or msg.get("jsonrpc") != "2.0" or ("result" in msg) == ("error" in msg):
+        return "?"
+    if "result" in msg:
+        return "1" if isinstance(msg["result"], dict) and TL._same_id(msg.get("id"), 1) else "?"
+    # an MCP server that turns our request down; servers that could not place the request use an id of their own
+    e = msg["error"]
+    return "1" if isinstance(e, dict) and type(e.get("code")) is int and isinstance(e.get("message"), str) else "?"
 
 
 THEIRS = (TimeoutError, ConnectionRefusedError, ConnectionResetError, ConnectionAbortedError, BrokenPipeError, ssl.SSLError,
@@ -169,12 +174,12 @@ def _is_day(v):
 
 
 def empty():
-    return {"v": FORMAT, "day": None, "servers": {}, "wait": {}, "rates": []}
+    return {"v": FORMAT, "day": None, "servers": {}, "wait": {}, "rates": [], "used": {}}
 
 
 def check_state(doc):
     """doc itself when whole, else BadState. servers: {key: [first day asked, one character a day up to doc's day]}."""
-    if not isinstance(doc, dict) or doc.get("v") != FORMAT or set(doc) != {"v", "day", "servers", "wait", "rates"}:
+    if not isinstance(doc, dict) or doc.get("v") != FORMAT or set(doc) != {"v", "day", "servers", "wait", "rates", "used"}:
         raise BadState("not an uptime state of this format")
     day = doc["day"]
     if day is not None and not _is_day(day):
@@ -190,6 +195,8 @@ def check_state(doc):
     if not (isinstance(doc["rates"], list) and all(isinstance(r, list) and len(r) == 2 and _is_day(r[0]) and isinstance(r[1], (int, float))
                                                    and 0 <= r[1] <= 1 for r in doc["rates"])):
         raise BadState("rates of the wrong shape")
+    if not (isinstance(doc["used"], dict) and all(isinstance(d, str) and type(n) is int and n > 0 for d, n in doc["used"].items())):
+        raise BadState("request counts of the wrong shape")
     return doc
 
 
@@ -256,8 +263,10 @@ def unusual(rate, before):
 
 
 def run(registry, doc, tools, budget_s=2700, workers=WORKERS, send=ask, clock=time.time, sleep=time.sleep,
-        references=references_ok, retry_after=RETRY_AFTER):
-    """(state after today, figures of the run)."""
+        references=references_ok, retry_after=RETRY_AFTER, keep=None):
+    """(state after today, figures of the run). keep(state) puts a state on its branch and says whether it is there. It
+    is called before the first request, with every address about to be asked already marked as asked, and again before
+    the second attempts: a run that is cut off leaves days that are not counted, never a second visit."""
     start = clock()
     now, day = TL.now_ts(start), TL.now_ts(start)[:10]
     stop = min(start + budget_s, TL._midnight(start) - TL.STOP_EARLY)
@@ -271,9 +280,8 @@ def run(registry, doc, tools, budget_s=2700, workers=WORKERS, send=ask, clock=ti
     # hosts that may have asked us to wait without our knowing (tool_list.begin()), until released by hand
     held = set(tools.get("held") or ()) | set((tools.get("open") or {}).get("hosts") or ())
     done = {k for k, (_, s) in doc["servers"].items() if doc["day"] == day and s[-1] != "-"}
-    lock, seen, used, tried = threading.Lock(), {}, {}, {}
-    for k in done & set(tg):  # asked in an earlier run of the day: the most requests that can have taken
-        used[tg[k]["domain"]] = used.get(tg[k]["domain"], 0) + 2 * COST
+    lock, seen, tried = threading.Lock(), {}, {}
+    used = dict(doc["used"]) if doc["day"] == day else {}  # requests per owner domain today, in every run of the day
     rounds = [references()]
 
     def group(keys):
@@ -309,10 +317,20 @@ def run(registry, doc, tools, budget_s=2700, workers=WORKERS, send=ask, clock=ti
 
     first = sorted((k for k in tg if k not in results and k not in done),
                    key=lambda k: ((doc["servers"].get(k) or ("", ""))[1][-1:] not in ("-", ""), k))
+
+    def kept(marks, counts):
+        if keep and not keep(dict(record(doc, day, marks), wait=dict(wait), used=counts)):
+            raise BadState("the state could not be kept: nobody is asked")
+
+    most = dict(used)
+    for k in first:
+        most[tg[k]["domain"]] = min(TL.DOMAIN_REQUESTS, most.get(tg[k]["domain"], 0) + 2 * COST)
+    kept({**dict.fromkeys(first, "?"), **results}, most)
     sweep(first, False)
     at_first = clock() - start
     rounds.append(references())
     again = sorted((k for k, v in seen.items() if v[0][0] != "1" and v[0][1] != "403"), key=lambda k: tried[k])
+    kept({**dict.fromkeys(seen, "?"), **results}, most)
     sweep(again, True)
     rounds.append(references())
     for k, v in seen.items():
@@ -328,7 +346,7 @@ def run(registry, doc, tools, budget_s=2700, workers=WORKERS, send=ask, clock=ti
     aside = set_aside(rounds, rate, before)
     if aside:
         out = record(doc, day, dict.fromkeys(results, "?"))
-    out["wait"] = wait
+    out["wait"], out["used"] = wait, used
     out["rates"] = ([r for r in doc["rates"] if r[0] != day] + ([] if aside or not counted else [[day, rate]]))[-DAYS:]
     tally = {}
     for v in seen.values():
@@ -389,8 +407,24 @@ if __name__ == "__main__":
             reg = reg if isinstance(reg, list) else reg.get("servers", reg)
             tools_ = TL.load_state(opt("--tools"), TL.now_ts())  # without it, nobody knows which hosts asked us to wait
             state = load(a[2]) if os.path.exists(a[2]) else empty()
-            state, figures_ = run(reg, state, tools_, budget_s=int(opt("--budget-minutes") or 45) * 60)
+
+            def keep_(doc):
+                """Put the state on its branch (SCRIPT STATE BASE uptime prints the new commit); the base moves with it."""
+                import subprocess
+                save(a[2], doc)
+                with open(opt("--base-file"), encoding="utf-8") as f:
+                    base = f.read().strip()
+                k = subprocess.run([opt("--keep"), a[2], base, "uptime"], capture_output=True, text=True)
+                if k.returncode != 0 or not re.fullmatch(r"[0-9a-f]{40}", k.stdout.strip()):
+                    print(k.stderr, file=sys.stderr)
+                    return False
+                with open(opt("--base-file"), "w", encoding="utf-8") as f:
+                    f.write(k.stdout.strip())
+                return True
+            state, figures_ = run(reg, state, tools_, budget_s=int(opt("--budget-minutes") or 45) * 60, keep=keep_ if opt("--keep") else None)
             save(a[2], state)
+            if opt("--keep") and not keep_(state):
+                raise BadState("today's record could not be kept")
             print(json.dumps(figures_, indent=1))
             if figures_["unusual"] or figures_["set_aside"]:
                 print("::warning::Far more addresses than usual gave no normal answer" if not figures_["set_aside"] else
