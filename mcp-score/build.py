@@ -24,6 +24,7 @@ import sources as SRC
 import outcomes as O
 import before_install as BI
 import tool_list as TL
+import uptime as UP
 import trials
 import install as INS
 import lookup
@@ -1213,7 +1214,7 @@ CARD_DESIGN = "planet-1"
 
 
 def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None, history_dir=None, outcomes_dir=None,
-         sources_dir=None, osv_path=None, tools_path=None, now=None, psl_path=None):
+         sources_dir=None, osv_path=None, tools_path=None, now=None, psl_path=None, uptime_path=None):
     ledger = json.load(open(ledger_path)) if ledger_path and os.path.exists(ledger_path) else {}
     reg = json.load(open(reg_path))
     sig = json.load(open(sig_path)) if os.path.exists(sig_path) else {}
@@ -1225,6 +1226,10 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         tools = TL.load_state(tools_path, TL.now_ts()) if tools_path else None
     except (TL.BadState, FileNotFoundError):
         tools = None
+    try:  # the daily checks of network addresses (uptime.py); without them the card has no such line
+        uptime = UP.load(uptime_path) if uptime_path else None
+    except (UP.BadState, FileNotFoundError):
+        uptime = None
     changes = H.recent_changes(history_dir) if history_dir else {}
     now = now or datetime.now(timezone.utc)
     results = []
@@ -1235,7 +1240,7 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
             continue
         r = S.evaluate(e, sig.get(n), now)
         r["changes"] = rows
-        r["before_install"] = BI.facts(e, sig.get(n), osv, tools)  # beside the score, never part of it
+        r["before_install"] = BI.facts(e, sig.get(n), osv, tools, uptime, TL.now_ts()[:10])  # beside the score, never part of it
         r["fixes"] = FX.fixes(e, sig.get(n), r)  # ready-made files for the checks not met yet; suggestions only
         if r["fixes"]:
             api, repo = f"{SITE}/mcp/api/{n}.json", r.get("repository") or ""
@@ -1356,5 +1361,6 @@ if __name__ == "__main__":
          a[a.index("--sources") + 1] if "--sources" in a else None,
          a[a.index("--osv") + 1] if "--osv" in a else None,
          a[a.index("--tools") + 1] if "--tools" in a else None,
+         uptime_path=a[a.index("--uptime") + 1] if "--uptime" in a else None,
          psl_path=a[a.index("--psl") + 1] if "--psl" in a else None,
          now=S.scoring_time(a[a.index("--score-at") + 1]) if "--score-at" in a else None)

@@ -282,6 +282,7 @@ export function checkResult(c: ScoreClient, k: Check, l: Lang) {
     candidates: k.candidates.length ? k.candidates.map((x) => candidate(c, x)) : undefined, note: LIMIT_NOTE[l],
   };
   const lines = [line];
+  for (const t of uptimeLines(out.before_install, l)) lines.push(t);
   for (const t of toolLines(out.before_install, l)) lines.push(t);
   if (out.trial_note) lines.push(out.trial_note);
   if (out.page) lines.push((zh ? "详情：" : "Details: ") + out.page);
@@ -308,6 +309,26 @@ export function inLanguage(before: Record<string, unknown>[], l: Lang): Record<s
     const note = typeof st.note[l] === "string" ? st.note[l] : undefined;
     return { ...w, tools: { ...t, server_text: { ...st, note } } };
   });
+}
+
+/** One sentence per remote address that is checked daily (mcp-score/uptime.py), in fixed words. Numbers appear once
+ * seven days were counted; before that, only the latest answer. */
+export function uptimeLines(before: Record<string, unknown>[] | undefined, l: Lang): string[] {
+  const zh = l === "zh", out: string[] = [], ways = before ?? [];
+  const remotes = ways.filter((w) => (w?.via as any)?.type === "remote").length;
+  ways.forEach((w, i) => {
+    const u = w?.uptime as Record<string, any> | undefined;
+    const n = num(u?.checked), k = num(u?.answered), at = day(u?.last_checked), since = day(u?.since);
+    if (!u || !n || k === null || k > n || !at || !since || typeof u.last_answered !== "boolean") return;
+    const who = remotes > 1 ? (zh ? `第 ${i + 1} 种安装方式（网络地址）：` : `Way to install ${i + 1} (network address): `) : "";
+    let s = "";
+    if (n >= 7) s = zh ? `${u.full_window === true ? "近 30 天" : `从 ${since} 开始`}检测了这个网络地址 ${n} 次，${k} 次有正常回应。`
+      : `This network address answered normally in ${k} of ${n} daily checks ${u.full_window === true ? "over the past 30 days" : `since ${since}`}. `;
+    s += zh ? `最近一次检测是 ${at}，${u.last_answered ? "有正常回应" : "没有收到正常回应"}。` : `Last checked ${at}: ${u.last_answered ? "it answered normally" : "no normal answer"}.`;
+    if (n >= 7 && k === 0) s += zh ? "它可能停用了，也可能不接受我们的检测。" : " It may be offline, or it may not accept our checks.";
+    out.push(who + s);
+  });
+  return out;
 }
 
 /** One sentence per remote address whose tool list was read (mcp-score/tool_list.py), in fixed words: counts, dates and

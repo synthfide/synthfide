@@ -37,7 +37,8 @@ export interface Report {
   trial_status?: "unconfirmed";
   /** For each way to install: keys the Registry entry says you must provide, the OSV record count for the exact version
    * and npm install-script declarations (mcp-score/before_install.py), and for a remote address the tools it lists with
-   * the server's own marks and the last change between two reads (mcp-score/tool_list.py). Never part of the score. */
+   * the server's own marks and the last change between two reads (mcp-score/tool_list.py) and how often its daily checks were answered
+   * (mcp-score/uptime.py). Never part of the score. */
   before_install?: Record<string, unknown>[];
   changes?: { date: string; field: string; from: string | string[] | boolean | null; to: string | string[] | boolean | null;
     via?: string; server_text?: { tool: string; flagged?: { name: string; kinds: ("path" | "url" | "command" | "code")[] }[] } }[];
