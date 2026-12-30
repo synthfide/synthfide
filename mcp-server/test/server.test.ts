@@ -146,6 +146,20 @@ describe("score card tool", () => {
     expect(odd.content[0].text).not.toContain("<b>");
   });
 
+  it("says how often a remote address answered its daily checks, with numbers from seven days on", async () => {
+    const text = async (uptime: unknown, lang: "en" | "zh") => (await (await connect({ report: { before_install: [{ via: { type: "remote" }, uptime }] } }))
+      .call("check_mcp", { target: "io.github.github/github-mcp-server", lang })).content[0].text as string;
+    const u = { checked: 30, answered: 29, window_days: 30, since: "2027-01-01", full_window: true, last_checked: "2027-01-30", last_answered: true };
+    expect(await text(u, "zh")).toContain("近 30 天检测了这个网络地址 30 次，29 次有正常回应。最近一次检测是 2027-01-30，有正常回应。");
+    expect(await text(u, "en")).toContain("This network address answered normally in 29 of 30 daily checks over the past 30 days. Last checked 2027-01-30: it answered normally.");
+    expect(await text({ ...u, checked: 8, answered: 0, full_window: false, last_answered: false }, "zh"))
+      .toContain("从 2027-01-01 开始检测了这个网络地址 8 次，0 次有正常回应。最近一次检测是 2027-01-30，没有收到正常回应。它可能停用了，也可能不接受我们的检测。");
+    const few = await text({ ...u, checked: 6, answered: 6 }, "en");
+    expect(few).toContain("Last checked 2027-01-30: it answered normally.");
+    expect(few).not.toContain("daily checks");
+    for (const odd of [{ ...u, checked: "<b>" }, { ...u, answered: 31 }, { ...u, last_checked: "<b>" }, null]) expect(await text(odd, "en")).not.toMatch(/<b>|network address/);
+  });
+
   it("puts one plain sentence first: in verdict, at the start of summary and of the text", async () => {
     const { call } = await connect();
     for (const lang of ["en", "zh"] as const) {

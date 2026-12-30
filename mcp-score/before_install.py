@@ -15,6 +15,7 @@ import urllib.parse
 import urllib.request
 
 import tool_list as TL
+import uptime as UP
 
 OSV = "https://api.osv.dev/v1"
 UA = {"User-Agent": "synthfide-mcp-score/1 (+https://synthfide.com/mcp/)", "Content-Type": "application/json"}
@@ -170,9 +171,9 @@ def install_scripts(via, pkg_sig, read=None):
 
 
 # ------------------------------------------------------------------ the facts for one server
-def facts(entry, sig, osv, tools=None):
-    """[{via, secrets?, vulnerabilities?, install_scripts?, tools?}] for each way to install. tools: TOOLS.json
-    (tool_list.py), read for remote ways only. Each fact is read on its own: one
+def facts(entry, sig, osv, tools=None, uptime=None, today=None):
+    """[{via, secrets?, vulnerabilities?, install_scripts?, uptime?, tools?}] for each way to install. tools: TOOLS.json
+    (tool_list.py) and uptime: the daily address checks (uptime.py), for remote ways only. Each fact is read on its own: one
     that cannot be read is left out, and the others stay."""
     s = entry.get("server") if isinstance(entry.get("server"), dict) else {}
     sig = sig if isinstance(sig, dict) else {}
@@ -192,6 +193,7 @@ def facts(entry, sig, osv, tools=None):
         for key, fn in (("secrets", lambda: secrets_of(raw, kind)),
                         ("vulnerabilities", lambda: vulnerabilities(via, osv) if kind == "package" else None),
                         ("install_scripts", lambda: install_scripts(via, pkg_sigs.get((via["type"], via["id"], via["version"])), read) if kind == "package" else None),
+                        ("uptime", lambda: UP.fact(raw, uptime, s.get("name"), today) if kind == "remote" else None),
                         ("tools", lambda: TL.fact(raw, tools, s.get("name")) if kind == "remote" else None)):
             try:
                 v = fn()
@@ -312,6 +314,8 @@ def card_html(facts_, T, esc):
             lines.append(_osv_line(f["vulnerabilities"], T, esc))
         if f.get("install_scripts"):
             lines.append(_scripts_line(f["install_scripts"], T, esc))
+        if f.get("uptime"):
+            lines.append(UP.line(f["uptime"], T, esc))
         if f.get("tools"):
             lines += _tools_lines(f["tools"], T, esc)
         if lines or f["via"]["type"] == "remote":  # a remote way always shows, even with nothing more to say
@@ -322,6 +326,7 @@ def card_html(facts_, T, esc):
     more = len(groups) - SHOWN  # every way stays on the page; past the first few they fold away
     body = "".join(groups[:SHOWN]) + (f'<details><summary>{T(f"{more} more ways to install", f"另外 {more} 种安装方式")}</summary>{"".join(groups[SHOWN:])}</details>' if more > 0 else "")
     return (f'<div class="card before"><h3>{T("Before you install", "装之前要知道")}</h3>{body}'
+            + (f'<p class="muted">{T(*UP.NOTE)}</p>' if any(f.get("uptime") for f in facts_) else "") +
             f'<p class="muted">{T("From public declarations, public records and the tool list each server gives anyone who asks. Not part of the score.", "以上来自公开声明、公开记录和服务器对外公布的工具清单，不计入透明度分。")}</p></div>')
 
 

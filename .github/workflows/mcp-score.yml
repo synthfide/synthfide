@@ -69,6 +69,9 @@ env:
   DRY: ${{ github.event_name == 'workflow_dispatch' && !inputs.deploy }}
   BASH_ENV: ${{ github.workspace }}/mcp-score/metrics/step.sh
   LEDGER_REPOSITORY: ${{ vars.LEDGER_REPOSITORY }}
+  # The daily address checks begin with an empty record up to this UTC day. From then on a missing mcp-uptime branch is
+  # a lost one, and nothing is asked until it is put back (or this day is moved, to begin again on purpose).
+  UPTIME_FIRST: "2027-01-02"
 
 jobs:
   # Manual, Worker and scheduled full runs check last-full-success.json on mcp-data
@@ -304,7 +307,17 @@ jobs:
         run: |
           set -eo pipefail
           pip install -q "jsonschema[format-nongpl]==4.26.0"  # checks each input schema against its own meta-schema, offline
-          out=$(python tool_list.py begin data/registry.json data/tools.json.gz --run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --ledger ../ledger/history/latest.json.gz --enabled ../ledger/tools-enabled ${{ inputs.release_held && '--release-held' || '' }})
+          # hosts that asked the daily address checks to wait are left alone here too
+          set +e; git ls-remote --exit-code --heads origin mcp-uptime > /dev/null; rc=$?; set -e
+          if [ "$rc" -eq 0 ]; then
+            git fetch -q origin mcp-uptime
+            git show FETCH_HEAD:uptime.json.gz > data/uptime-waits.json.gz
+          elif [ "$rc" -ne 2 ]; then
+            echo "cannot read the mcp-uptime branch (exit $rc)"; exit 1
+          elif [[ "$(date -u +%F)" > "$UPTIME_FIRST" ]]; then
+            echo "::error::The mcp-uptime branch is missing, and with it which hosts asked us to wait. No tool list is read."; exit 1
+          fi
+          out=$(python tool_list.py begin data/registry.json data/tools.json.gz --run "$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT" --ledger ../ledger/history/latest.json.gz --enabled ../ledger/tools-enabled --waits data/uptime-waits.json.gz ${{ inputs.release_held && '--release-held' || '' }})
           echo "$out"
           held=$(python -c 'import json,sys; print(json.loads(sys.argv[1])["held"])' "$out")
           [ "$held" -eq 0 ] || echo "::warning::$held hosts are held: a run that was reading them ended unseen, so a request of theirs to wait may be lost. Run this workflow by hand with \"release_held\" ticked once that is no longer a concern."
@@ -328,6 +341,50 @@ jobs:
         if: always() && steps.topen.outcome == 'success' && steps.topen.outputs.bootstrap == ''
         continue-on-error: true
         run: mcp-score/keep_tool_state.sh mcp-score/data/tools.json.gz "$(cat mcp-score/data/tools-base)"
+
+  uptime:
+    # After the tool lists, so an address that answered them today is not asked again. It runs beside the server scan,
+    # which takes longer. Whatever happens here, the site is built from the last state kept on the branch.
+    needs: [due, registry, tools]
+    if: ${{ !cancelled() && needs.registry.result == 'success' && needs.tools.outputs.bootstrap == '' && needs.due.outputs.run == 'true' && github.event_name != 'push' && !inputs.quick && !inputs.trials_only && !(github.event_name == 'workflow_dispatch' && !inputs.deploy) }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 65
+    continue-on-error: true
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - uses: actions/download-artifact@v4
+        with:
+          name: registry-${{ needs.registry.outputs.artifact }}
+          path: mcp-score/data
+      - name: Get the daily address checks so far (kept on the mcp-uptime branch, one commit)
+        id: ustate
+        run: |
+          pip install -q "jsonschema[format-nongpl]==4.26.0"
+          set +e; git ls-remote --exit-code --heads origin mcp-uptime > /tmp/uptime-head; rc=$?; set -e
+          base=""
+          if [ "$rc" -eq 0 ]; then
+            base=$(cut -f1 /tmp/uptime-head)
+            git fetch -q origin "+refs/heads/mcp-uptime:refs/remotes/origin/mcp-uptime"
+            git show "$base:uptime.json.gz" > mcp-score/data/uptime.json.gz
+          elif [ "$rc" -eq 2 ]; then
+            if [[ "$(date -u +%F)" > "$UPTIME_FIRST" ]]; then
+              echo "::error::The mcp-uptime branch is missing: its 30 days are lost or must be put back. Nothing is asked today."; exit 1
+            fi
+            echo "::notice::No address checks kept yet: starting today"
+          else
+            echo "cannot read the mcp-uptime branch (exit $rc)"; exit 1
+          fi
+          echo "$base" > mcp-score/data/uptime-base
+          git fetch -q origin mcp-tools  # which hosts to leave alone, and which addresses answered today: needed
+          git show FETCH_HEAD:tools.json.gz > mcp-score/data/tools.json.gz
+      - name: Ask each network address once whether it answers (no tool is called)
+        # the record is kept on the branch before the first request, before the second attempts and at the end
+        id: uptime_check
+        working-directory: mcp-score
+        run: python uptime.py check data/registry.json data/uptime.json.gz --tools data/tools.json.gz --keep ./keep_tool_state.sh --base-file data/uptime-base --budget-minutes 50
 
   agents:
     needs: [due, registry]
@@ -486,7 +543,7 @@ jobs:
           if-no-files-found: error
 
   settle:
-    needs: [due, registry, scan, agents, osv, tools]
+    needs: [due, registry, scan, agents, osv, tools, uptime]
     if: ${{ !cancelled() && needs.due.outputs.run == 'true' && (inputs.trials_only || inputs.target_chain || (needs.registry.result == 'success' && (github.event_name == 'push' || inputs.quick || needs.scan.result == 'success' || needs.agents.outputs.digest != ''))) }}
     runs-on: ubuntu-latest
     timeout-minutes: 180
@@ -885,6 +942,18 @@ jobs:
             git show "$(cut -f1 /tmp/tools-head):tools.json.gz" > mcp-score/data/tools-kept.json.gz
             python mcp-score/tool_list.py check mcp-score/data/tools-kept.json.gz || rm -f mcp-score/data/tools-kept.json.gz
           fi
+      - name: Use the kept daily address checks
+        id: read_kept_uptime
+        # every kind of build reads the branch: the record is no part of the signed day and its rebuild files
+        if: success()
+        continue-on-error: true
+        run: |
+          mkdir -p mcp-score/data
+          rm -f mcp-score/data/uptime-kept.json.gz
+          if git fetch -q origin mcp-uptime; then
+            git show FETCH_HEAD:uptime.json.gz > mcp-score/data/uptime-kept.json.gz
+            python mcp-score/uptime.py valid mcp-score/data/uptime-kept.json.gz || rm -f mcp-score/data/uptime-kept.json.gz
+          fi
       - name: Update the claim ledger (kept on the mcp-data branch)
         id: claims
         if: env.QUICK != 'true'
@@ -1075,7 +1144,7 @@ jobs:
           # only what the public site needs from the repository; the build steps add the rest
           xargs -a deploy/public-files.txt cp -r --parents -t _site
           python mcp-score/retention.py for-build ledger "$RUNNER_TEMP/scores" "$SCAN_DAY"
-          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --score-at "$SCORE_AT" --only-scanned --psl /tmp/psl.dat --claims /tmp/claims-live.json --cards /tmp/cards --history "$RUNNER_TEMP/scores/history" --outcomes "$RUNNER_TEMP/scores/outcomes/history" --sources mcp-score/data/sources --osv mcp-score/data/osv.json --tools mcp-score/data/tools-kept.json.gz
+          python mcp-score/build.py mcp-score/data/registry.json mcp-score/data/signals.json _site --score-at "$SCORE_AT" --only-scanned --psl /tmp/psl.dat --claims /tmp/claims-live.json --cards /tmp/cards --history "$RUNNER_TEMP/scores/history" --outcomes "$RUNNER_TEMP/scores/outcomes/history" --sources mcp-score/data/sources --osv mcp-score/data/osv.json --tools mcp-score/data/tools-kept.json.gz --uptime mcp-score/data/uptime-kept.json.gz
           python site/build.py _site
           test -s _site/check-first/index.html
           test -s _site/mcp/browse/index.html

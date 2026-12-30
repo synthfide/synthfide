@@ -3,7 +3,7 @@ list or a tool's description changed between two complete reads. No tool is call
 tools/list, only what the protocol needs to ask for it is sent (the handshake of versions before 2026-07-28, and the
 request that ends the session it opened). No credentials, no cookies.
 
-  python tool_list.py begin REGISTRY.json STATE.json.gz --run ID --ledger LATEST.json.gz --enabled MARKER [--release-held]
+  python tool_list.py begin REGISTRY.json STATE.json.gz --run ID --ledger LATEST.json.gz --enabled MARKER [--waits UPTIME.json.gz] [--release-held]
   python tool_list.py read REGISTRY.json STATE.json.gz --run ID --keep keep_tool_state.sh --base-file BASE [--budget-minutes N]
   python tool_list.py check STATE.json.gz
 
@@ -1083,7 +1083,7 @@ def _one_key(doc, tg):
                 o[x] = sorted({k if i == w else i for i in o[x]})
 
 
-def begin(registry, path, run, latest=None, first=False, clock=time.time, release=False):
+def begin(registry, path, run, latest=None, first=False, clock=time.time, release=False, waits=None):
     """Open the run `run` on the state in path, before anything is read: an earlier run left open (it never closed: its
     end was lost) hides every address it was reading until a public list is read again, and holds the hosts it was
     reading: any of them may have asked us to wait, for a time nobody kept, so none is read again until the hold is
@@ -1124,6 +1124,9 @@ def begin(registry, path, run, latest=None, first=False, clock=time.time, releas
     # An address the Registry leaves out for a while is not read, but a change the history still has to record stays.
     servers = {k: v for k, v in doc["servers"].items() if k in tg or any(not _recorded_by_all(c, k, seen) for c in v.get("changes") or [])}
     hosts = {h: t for h, t in doc["hosts"].items() if t > now}
+    for h, t in (waits or {}).items():  # requests to wait that the daily address checks were given (uptime.py)
+        if t > now:
+            hosts[h] = max(t, hosts.get(h, ""))
     pending = [k for k in due(tg, servers, now[:10], hosts, now) if tg[k]["host"] not in held]
     out = {"v": FORMAT, "checked_at": now, "servers": servers, "hosts": hosts, "recorded": {k: v for k, v in seen.items() if k in servers},
            "held": held, "open": {"run": run, "at": now, "pending": pending, "hosts": [], "reading": []}}
@@ -1345,6 +1348,22 @@ def ledger_record(e, name, done=""):
     return rec
 
 
+def _waits(path):
+    """The requests to wait kept with the daily address checks: {host: UTC time}."""
+    import gzip
+    import zlib
+    if not path or not os.path.exists(path):
+        return {}
+    try:
+        with gzip.open(path, "rt", encoding="utf-8") as f:
+            w = json.load(f)["wait"]
+        if all(isinstance(h, str) and _is_ts(t) for h, t in w.items()):
+            return w
+    except (OSError, ValueError, EOFError, zlib.error, KeyError, TypeError, AttributeError):
+        pass
+    raise BadState("the waits of the address checks cannot be read")
+
+
 def _ledger(path):
     import gzip
     try:
@@ -1362,7 +1381,7 @@ if __name__ == "__main__":
             r = json.load(open(a[1], encoding="utf-8"))
             r = r if isinstance(r, list) else r.get("servers", r)
             print(json.dumps(begin(r, a[2], opt("--run"), _ledger(opt("--ledger")), first=not os.path.exists(opt("--enabled")),
-                                   release="--release-held" in a)))
+                                   release="--release-held" in a, waits=_waits(opt("--waits")))))
         elif a[:1] == ["read"]:  # REGISTRY STATE --run ID --keep SCRIPT --base-file FILE [--budget-minutes N]
             import subprocess
             r = json.load(open(a[1], encoding="utf-8"))
