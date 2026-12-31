@@ -34,36 +34,44 @@ const MYPY =
 const ELEMENT =
   /does not exist on type '(HTML)?Element( \| \{\})?'|does not exist on type '(EventTarget|Event|Node|ParentNode)'/;
 
+/** One place per finding, with its indented lines, which say what exactly is wrong. A line that names no place (a missing
+ *  file, a setting that is refused) means the checker did not check everything, so it is an error here. */
 export function parse(out, folder, source) {
   const found = [];
-  for (const line of out.split("\n")) {
-    const at = /^(.+?)(?:\((\d+),\d+\)|:(\d+)): error:? (.+)$/.exec(line);
-    if (!at || ELEMENT.test(at[4])) continue;
-    const file = posix.join(folder, at[1].replaceAll("\\", "/"));
-    const number = Number(at[2] ?? at[3]);
-    const text = `${at[4]} ${source(file).split("\n")[number - 1]?.trim()}`;
-    found.push({
-      file,
-      line: number,
-      key: createHash("sha256").update(text).digest("hex").slice(0, 12),
-      message: at[4],
-    });
+  for (const line of out.split("\n").filter((l) => l.trim())) {
+    if (/^\s/.test(line) && found.length) {
+      found.at(-1).message += ` ${line.trim()}`;
+      continue;
+    }
+    const at = /^(.+?)(?:\((\d+),\d+\)|:(\d+)): (error|note):? (.+)$/.exec(line);
+    if (!at) throw new Error(`${folder}: ${line}`);
+    if (at[4] === "error")
+      found.push({
+        file: posix.join(folder, at[1].replaceAll("\\", "/")),
+        line: Number(at[2] ?? at[3]),
+        message: at[5],
+      });
   }
-  return found;
+  return found
+    .filter((p) => !ELEMENT.test(p.message))
+    .map((p) => {
+      const text = `${p.message} ${source(p.file).split("\n")[p.line - 1]?.trim()}`;
+      return { ...p, key: createHash("sha256").update(text).digest("hex").slice(0, 12) };
+    });
 }
 
-/** Runs one checker. 0 and 1 are its answers; anything else means it did not check. */
-const run = (command, args, folder) =>
+/** Runs one checker. "found" are the exit codes that mean it checked and found something; any other end is an error. */
+export const run = (command, args, folder, found) =>
   new Promise((done, fail) => {
     const child = spawn(command, args, { cwd: ROOT + folder, stdio: ["ignore", "pipe", "pipe"] });
     let [out, err] = ["", ""];
     child.stdout.on("data", (d) => (out += d));
     child.stderr.on("data", (d) => (err += d));
     child.on("error", fail);
-    child.on("close", (code) =>
-      code === 0 || (out.includes(": error") && code <= 2 && !err.trim())
+    child.on("close", (code, signal) =>
+      code === 0 || (found.includes(code) && out.trim() && !err.trim())
         ? done(out)
-        : fail(new Error(`${command} ${folder}: ${code}\n${err || out}`)),
+        : fail(new Error(`${command} ${folder}: ${signal ?? code}\n${err || out}`)),
     );
   });
 
@@ -73,8 +81,13 @@ async function find() {
   const tsc = here("node_modules/typescript/bin/tsc");
   const python = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
   const runs = [
-    ...SCRIPTS.map((files) => [process.execPath, [tsc, ...TSC.split(" "), "tools/lint/web.d.ts", ...files], "."]),
-    ...PYTHON.map((folder) => [python, ["-m", "mypy", ...MYPY.split(" "), "."], folder]),
+    ...SCRIPTS.map((files) => [
+      process.execPath,
+      [tsc, ...TSC.split(" "), "tools/lint/web.d.ts", ...files],
+      ".",
+      [1, 2],
+    ]),
+    ...PYTHON.map((folder) => [python, ["-m", "mypy", ...MYPY.split(" "), "."], folder, [1]]),
   ];
   return (await Promise.all(runs.map(async (r) => parse(await run(...r), r[2], source)))).flat();
 }
