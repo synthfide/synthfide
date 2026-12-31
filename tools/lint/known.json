@@ -1,0 +1,284 @@
+{
+ "assets/instant.v1.js": [
+  "5fae6c625737"
+ ],
+ "assets/search.js": [
+  "ca337d97909c",
+  "11a6e0cdc208",
+  "2d35d19dc613"
+ ],
+ "mcp-score/static/dawn.js": [
+  "977a4b9752e9",
+  "57660b9083e1",
+  "04a3f7ae9369",
+  "35cc8b9a84fb",
+  "c4d19ae670da",
+  "bcd1188dd51b",
+  "9172cbab610c",
+  "07f77efdd219",
+  "abe804396343",
+  "ae8ac5bbab46",
+  "044b65ffc152",
+  "a2289ce45f31",
+  "ed79f86ab755",
+  "07101f8723b4",
+  "c0409c1cef21",
+  "cbeed3abf6d5",
+  "c457a575f010",
+  "6e382544e48a"
+ ],
+ "mcp-score/static/mcp.js": [
+  "977a4b9752e9",
+  "57660b9083e1",
+  "04a3f7ae9369",
+  "35cc8b9a84fb",
+  "c4d19ae670da",
+  "bcd1188dd51b",
+  "9172cbab610c",
+  "07f77efdd219",
+  "abe804396343",
+  "ae8ac5bbab46",
+  "044b65ffc152",
+  "a2289ce45f31",
+  "ed79f86ab755",
+  "07101f8723b4",
+  "c0409c1cef21",
+  "cbeed3abf6d5",
+  "c457a575f010",
+  "6e382544e48a"
+ ],
+ "mcp-server/scripts/check-data.mjs": [
+  "a5a29a383e99",
+  "a8f3ecb80789"
+ ],
+ "mcp-server/src/agents.ts": [
+  "cd4b084a1613"
+ ],
+ "mcp-server/src/claim.ts": [
+  "b10a9b706bb3"
+ ],
+ "mcp-server/src/claimhttp.ts": [
+  "09444a64f38e",
+  "f86e555094da",
+  "e4d8b7d92d22",
+  "536d0bfcbe72",
+  "fcbcecad9199"
+ ],
+ "mcp-server/src/data.ts": [
+  "88e8d81fc722",
+  "e9c379239591"
+ ],
+ "mcp-server/src/delegation.ts": [
+  "d6a69053a7ff",
+  "10de7a0265b0",
+  "21a89ccfd94d",
+  "31e71cebb399"
+ ],
+ "mcp-server/src/feedback.ts": [
+  "5d76a9f391d6",
+  "4a05f0420967",
+  "de14263ec5ac"
+ ],
+ "mcp-server/src/hosted.ts": [
+  "984017d82762",
+  "79ebbbcda331",
+  "083aaa1bdcbd",
+  "b6bc01bb3f32",
+  "b3a0b8307130",
+  "7a70a01a5b27",
+  "68ab6249fe81",
+  "71dc2b6721c0"
+ ],
+ "mcp-server/src/identity.ts": [
+  "bbdf269f54f1",
+  "66a5a41eca96"
+ ],
+ "mcp-server/src/identitycheck.ts": [
+  "cc2fed0f122d"
+ ],
+ "mcp-server/src/reports-page.ts": [
+  "a1a319dd344d"
+ ],
+ "mcp-server/src/reviewhttp.ts": [
+  "086623c0cff8",
+  "c8d989291cb6",
+  "94fbe5dbf6b6",
+  "5d982aee8f21"
+ ],
+ "mcp-server/src/session.ts": [
+  "858cd436076b"
+ ],
+ "mcp-server/src/stats.ts": [
+  "c1df0670d7ac",
+  "da4ae43cd724"
+ ],
+ "mcp-server/src/tools.ts": [
+  "03f701e2fede",
+  "6870566bfb4b",
+  "ece8adc0a1bd"
+ ],
+ "mcp-server/src/usage.ts": [
+  "94c2d138da47",
+  "05feb38a74b5",
+  "1d9bf4356319",
+  "f2181d66b35d"
+ ],
+ "mcp-server/src/visits.ts": [
+  "f5836d56dd98"
+ ],
+ "mcp-server/src/worker.ts": [
+  "28bee540b93b",
+  "0e7fdd9f8b55",
+  "25ec1cdf03fa",
+  "c006955da336",
+  "de351f8aa612",
+  "dae777ebcecf",
+  "7ed69b03fa45",
+  "3529debfe7b7",
+  "691ca0d47312",
+  "cbb6f745773f",
+  "b4193b1c7666",
+  "1cac09af6314",
+  "d052b6a84827",
+  "44dfcf46e262",
+  "7e92d9ad1faa"
+ ],
+ "mcp-server/test/server.test.ts": [
+  "7b977b467548"
+ ],
+ "site/gallery.js": [
+  "2c111336215a",
+  "b16f83684350"
+ ],
+ "site/planets.js": [
+  "980eb2a479b7"
+ ],
+ "site/portraits.js": [
+  "b3e6c7acd3b7",
+  "980eb2a479b7"
+ ],
+ "tests/temp.mjs": [
+  "1f31c746d064"
+ ],
+ "agents/agent_build.py": [
+  "721656159e72",
+  "85e4d970d8e5"
+ ],
+ "agents/agent_card.py": [
+  "ffbbb957f7e4",
+  "570115a6f9cf",
+  "12f7384a3ff7",
+  "0ffff20465b5",
+  "51492595b350",
+  "dccb0e5b0623"
+ ],
+ "agents/agent_history.py": [
+  "950b25ec34a0",
+  "3e660322bad2",
+  "8cc53353a7b2",
+  "e4b03ad76df5"
+ ],
+ "agents/agent_scan.py": [
+  "f730754d2a04"
+ ],
+ "agents/agent_score.py": [
+  "91237ee95181",
+  "f730754d2a04"
+ ],
+ "agents/site_check.py": [
+  "29d3227a8d0e",
+  "5d6c4d0ca612"
+ ],
+ "mcp-score/before_install.py": [
+  "aba09da2d5ae"
+ ],
+ "mcp-score/completion.py": [
+  "2fd601617b9f",
+  "f310b4f1d91b",
+  "b712fb8cd9ff",
+  "a121c282a9fd",
+  "891b7972182a",
+  "51928ad75e10"
+ ],
+ "mcp-score/daily_proofs.py": [
+  "f267719907e7"
+ ],
+ "mcp-score/feedback_daily.py": [
+  "59c8c0da698d",
+  "f2d28dc88840"
+ ],
+ "mcp-score/find_tool.py": [
+  "f518e5531c01"
+ ],
+ "mcp-score/history.py": [
+  "3ed8468d5813",
+  "ac83dbb2bc07",
+  "c51c475036f0",
+  "bb3efae2c118",
+  "66d728f1bcad",
+  "980f86842157",
+  "12276da45f8b",
+  "fbc67e7e8c48",
+  "6a85135daecd",
+  "1114c6e2c4c1",
+  "1b00eac329cc",
+  "ca1b706bfcfe"
+ ],
+ "mcp-score/improved.py": [
+  "0f9a8217d16e",
+  "833e7b9ca63a",
+  "7d869f570453"
+ ],
+ "mcp-score/mirror_daily.py": [
+  "54adc6435184"
+ ],
+ "mcp-score/publication.py": [
+  "904cebdba799"
+ ],
+ "mcp-score/scan.py": [
+  "7870ceaedd10",
+  "6e4148db43f0",
+  "466a99640162",
+  "a19dd67a9dd0",
+  "f299c7fb5c63",
+  "387b14ace85e"
+ ],
+ "mcp-score/score.py": [
+  "01b78ae324b3",
+  "a3d140e062cb"
+ ],
+ "mcp-score/sources.py": [
+  "f26f1559469e",
+  "bc93c90c3048"
+ ],
+ "mcp-score/tests/test_daily_proofs.py": [
+  "de58861cf10d"
+ ],
+ "mcp-score/tests/test_tool_list.py": [
+  "add0cb74ecfe",
+  "45e8a4477fbb",
+  "08b11427c461"
+ ],
+ "mcp-score/tool_list.py": [
+  "a562009150a4",
+  "bdc65656e188",
+  "6e38521a132c",
+  "f0246582123b",
+  "816e13505120",
+  "e20f375bf972",
+  "50f5e36d315e",
+  "ec8b3dcc6fea",
+  "fac975697189"
+ ],
+ "mcp-score/trials/__init__.py": [
+  "bfe2c342b4f7",
+  "589264d8f5be",
+  "2d78c1de2d0e"
+ ],
+ "mcp-score/uptime.py": [
+  "7c5228067786"
+ ],
+ "mcp-score/verify_daily.py": [
+  "3851116d5d15"
+ ]
+}

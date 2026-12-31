@@ -1,0 +1,63 @@
+// The Lint check: every problem that is not one of the older places in known.json fails.
+// An older place is known by its own code, so a new problem never takes its room, and once it is changed it has to be
+// put right. / Lint 检查：除 known.json 里的旧位置外，有问题就不通过。旧位置按代码内容识别，新问题不能顶替；改到它时要一起改好。
+//
+//   node tools/lint/check.mjs           # check / 检查
+//   node tools/lint/check.mjs --write   # drop places that are gone; never adds one / 去掉已不存在的旧位置，不会新增
+import { createHash } from "node:crypto";
+import { execFileSync } from "node:child_process";
+import { readFileSync, writeFileSync } from "node:fs";
+import { relative } from "node:path";
+import { fileURLToPath } from "node:url";
+import { ESLint } from "eslint";
+
+const here = (f) => fileURLToPath(new URL(f, import.meta.url));
+const ROOT = here("../..");
+const KNOWN = here("known.json");
+const python = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
+
+/** The problems beyond the known ones, each known place used once, and the known places still there. */
+export function compare(problems, known) {
+  const left = Object.fromEntries(Object.entries(known).map(([file, keys]) => [file, [...keys]]));
+  const still = {};
+  const fresh = problems.filter(({ file, key }) => {
+    const at = left[file]?.indexOf(key) ?? -1;
+    if (at < 0) return true;
+    left[file].splice(at, 1);
+    (still[file] ??= []).push(key);
+    return false;
+  });
+  return { fresh, still };
+}
+
+async function find() {
+  const problems = [];
+  const eslint = new ESLint({ overrideConfigFile: here("eslint.config.mjs"), cwd: ROOT });
+  for (const { filePath, messages, source } of await eslint.lintFiles(["."])) {
+    const file = relative(ROOT, filePath).replaceAll("\\", "/");
+    const lines = messages.length ? (source ?? readFileSync(filePath, "utf8")).split("\n") : [];
+    for (const m of messages) {
+      const text = `${m.message} ${lines[m.line - 1]?.trim()}`;
+      const key =
+        / \[([0-9a-f]{12})\]$/.exec(m.message)?.[1] ?? createHash("sha256").update(text).digest("hex").slice(0, 12);
+      problems.push({ file, line: m.line, key, message: m.message });
+    }
+  }
+  const out = execFileSync(python, [here("handled_errors.py")], { cwd: ROOT, encoding: "utf8" });
+  for (const line of out.split("\n").filter(Boolean))
+    problems.push({
+      ...JSON.parse(line),
+      message:
+        "This error disappears silently. Log it (without personal data), raise it, or say why it is safe: # ignore: reason",
+    });
+  return problems;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const { fresh, still } = compare(await find(), JSON.parse(readFileSync(KNOWN, "utf8")));
+  for (const p of fresh) console.log(`${p.file}:${p.line}: ${p.message}`);
+  if (process.argv.includes("--write")) writeFileSync(KNOWN, JSON.stringify(still, null, 1) + "\n");
+  const older = Object.values(still).flat().length;
+  console.log(`${fresh.length} new, ${older} older places / 新增 ${fresh.length} 处，旧的 ${older} 处`);
+  process.exitCode = fresh.length ? 1 : 0;
+}

@@ -1,30 +1,58 @@
-// A small set of rules for mistakes this project has made more than once. Known old places are listed in
-// suppressions.json, so only new ones fail. / 只收录本项目反复出现过的错误；旧的列在 suppressions.json，只拦新增。
+// Rules for mistakes this project has made more than once. Run them with check.mjs, which knows the older places.
+// 只收录本项目反复出现过的错误。用 check.mjs 运行，它认得旧的位置。
+import { createHash } from "node:crypto";
 import parser from "@typescript-eslint/parser";
 import plugin from "@typescript-eslint/eslint-plugin";
+
+const REASON = /^[\s*]*ignore:\s*\S.{2,}\S/;
+
+/** Nothing in it: missing, null, undefined, false, 0, "", [] or {}. */
+const nothing = (n) =>
+  !n ||
+  (n.type === "Literal" && !n.value && !n.regex) ||
+  (n.type === "Identifier" && n.name === "undefined") ||
+  (n.type === "UnaryExpression" && n.operator === "void") ||
+  (n.type === "ArrayExpression" && !n.elements.length) ||
+  (n.type === "ObjectExpression" && !n.properties.length);
+
+/** The error is dropped: an empty block, or one that only gives back nothing. */
+const drops = (body) =>
+  body.type !== "BlockStatement"
+    ? nothing(body)
+    : body.body.every(
+        (s) =>
+          s.type === "EmptyStatement" ||
+          (s.type === "ReturnStatement" && nothing(s.argument)) ||
+          ((s.type === "ContinueStatement" || s.type === "BreakStatement") && !s.label),
+      );
 
 const handled = {
   meta: {
     type: "problem",
     schema: [],
     messages: {
-      empty:
-        "This error disappears silently. Log it (without personal data), throw it, or say why it is safe: // ignore: reason",
+      silent:
+        "This error disappears silently. Log it (without personal data), throw it, or say why it is safe: // ignore: reason [{{key}}]",
     },
   },
   create(context) {
-    const check = (body) => {
-      if (body?.type !== "BlockStatement" || body.body.length) return;
-      const reason = context.sourceCode.getCommentsInside(body).some((c) => /\bignore:\s*\S.{9,}/.test(c.value));
-      if (!reason) context.report({ node: body, messageId: "empty" });
+    const source = context.sourceCode;
+    const check = (body, whole, from) => {
+      if (!body || !drops(body)) return;
+      const comments = source.getCommentsInside(whole).filter((c) => c.range[0] >= from.range[0]);
+      if (comments.some((c) => REASON.test(c.value))) return;
+      const key = createHash("sha256").update(source.getText(whole).replace(/\s+/g, " ")).digest("hex").slice(0, 12);
+      context.report({ node: body, messageId: "silent", data: { key } });
     };
-    const isFunction = (n) => n?.type === "ArrowFunctionExpression" || n?.type === "FunctionExpression";
     return {
-      CatchClause: (node) => check(node.body),
+      CatchClause: (node) => check(node.body, node.parent, node.body),
       CallExpression(node) {
-        const name = node.callee.type === "MemberExpression" && node.callee.property.name;
-        const handler = name === "catch" ? node.arguments[0] : name === "then" ? node.arguments[1] : null;
-        if (isFunction(handler)) check(handler.body);
+        const { callee, arguments: args } = node;
+        if (callee.type !== "MemberExpression") return;
+        const name = callee.computed ? callee.property.value : callee.property.name;
+        const handler = name === "catch" ? args[0] : name === "then" ? args[1] : null;
+        if (handler?.type === "ArrowFunctionExpression" || handler?.type === "FunctionExpression")
+          check(handler.body, node, handler);
       },
     };
   },
