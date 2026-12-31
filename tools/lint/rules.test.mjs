@@ -14,7 +14,20 @@ const problems = async (code) =>
   (await eslint.lintText(code, { filePath: "sample.ts" }))[0].messages.map((m) => m.ruleId.split("/")[1]);
 
 const CLEAR = ["已关闭", "连接已经关闭", "already closed", "the address is optional"];
-const UNCLEAR = ["", "x", "....", "a  b", "x          ", "无", "todo"];
+const UNCLEAR = [
+  "",
+  "x",
+  "....",
+  "a  b",
+  "x          ",
+  "无",
+  "todo",
+  "todo: say why",
+  "待补充",
+  "待处理",
+  "占位符",
+  "placeholder",
+];
 
 test("an error that disappears silently is caught", async () => {
   for (const code of [
@@ -32,6 +45,7 @@ test("an error that disappears silently is caught", async () => {
     "go().then(done, () => {});",
     ...UNCLEAR.map((r) => `try { go(); } catch { /* ignore: ${r} */ }`),
     "go().catch(() => void 0);",
+    "go().catch((e) => void e);",
     "try { go(); } catch { /* eslint-ignore: unrelated text */ }",
     "try { /* ignore: said in the wrong place */ go(); } catch {}",
   ])
@@ -98,16 +112,18 @@ test("the same code in another function is another place, on another line the sa
   const key = async (code) =>
     (await eslint.lintText(code, { filePath: "sample.ts" }))[0].messages[0].message.slice(-13);
   const drop = "go().catch(() => null);";
-  const [a, b, lower, method] = await Promise.all(
+  const [a, b, lower, method, load, save] = await Promise.all(
     [
       `export function a() { ${drop} }`,
       `export function b() { ${drop} }`,
       `\n\nexport function a() {\n  ${drop} }`,
       `export class A { a() { ${drop} } }`,
+      `load.addEventListener("click", () => { ${drop} });`,
+      `save.addEventListener("click", () => { ${drop} });`,
     ].map(key),
   );
   assert.equal(a, lower);
-  assert.equal(new Set([a, b, method]).size, 3);
+  assert.equal(new Set([a, b, method, load, save]).size, 5);
 });
 
 test("a new problem never takes the room of an older one", () => {

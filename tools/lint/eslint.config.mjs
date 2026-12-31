@@ -4,18 +4,26 @@ import { createHash } from "node:crypto";
 import parser from "@typescript-eslint/parser";
 import plugin from "@typescript-eslint/eslint-plugin";
 
-/** `ignore:` and a few words: three Chinese characters or eight letters. handled_errors.py asks for the same. */
+const LATER = /待补|待处理|待定|占位|以后再|todo|fixme|placeholder|to be (?:done|decided)/i;
+
+/** `ignore:` and a few words: three Chinese characters or eight letters, and no "later". handled_errors.py asks for the same. */
 const explains = (comment) => {
   const reason = /^[\s*]*ignore:(.*)/s.exec(comment)?.[1] ?? "";
+  if (LATER.test(reason)) return false;
   return /(?:\p{Script=Han}.*){3}/su.test(reason) || (reason.match(/[a-z]/gi)?.length ?? 0) >= 8;
 };
 
-/** The names of the functions, methods and classes around a place, so the same code elsewhere is another place. */
-const scope = (node) => {
+/** The names of the functions, methods and classes around a place, and the calls it is handed to, so the same code elsewhere is another place. */
+const scope = (node, source) => {
   const names = [];
   for (let n = node.parent; n; n = n.parent) {
     const name = n.id ?? (n.type === "MethodDefinition" || n.type === "Property" ? n.key : null);
     if (name) names.unshift(name.name ?? name.value ?? "");
+    else if (n.type === "ArrowFunctionExpression" || n.type === "FunctionExpression") {
+      const call = n.parent.type === "CallExpression" && n.parent;
+      if (call)
+        names.unshift([call.callee, ...call.arguments.filter((a) => a !== n)].map((a) => source.getText(a)).join(" "));
+    }
   }
   return names.join(".");
 };
@@ -25,7 +33,9 @@ const nothing = (n) =>
   !n ||
   (n.type === "Literal" && !n.value && !n.regex) ||
   (n.type === "Identifier" && n.name === "undefined") ||
-  (n.type === "UnaryExpression" && n.operator === "void" && n.argument.type === "Literal") ||
+  (n.type === "UnaryExpression" &&
+    n.operator === "void" &&
+    !["CallExpression", "AwaitExpression"].includes(n.argument.type)) ||
   (n.type === "ArrayExpression" && !n.elements.length) ||
   (n.type === "ObjectExpression" && !n.properties.length);
 
@@ -55,7 +65,7 @@ const handled = {
       if (!body || !drops(body)) return;
       const comments = source.getCommentsInside(whole).filter((c) => c.range[0] >= from.range[0]);
       if (comments.some((c) => explains(c.value))) return;
-      const place = `${scope(whole)} ${source.getText(whole)}`.replace(/\s+/g, " ");
+      const place = `${scope(whole, source)} ${source.getText(whole)}`.replace(/\s+/g, " ");
       const key = createHash("sha256").update(place).digest("hex").slice(0, 12);
       context.report({ node: body, messageId: "silent", data: { key } });
     };
