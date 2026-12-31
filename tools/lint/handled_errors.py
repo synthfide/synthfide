@@ -14,7 +14,14 @@ import subprocess
 import sys
 import tokenize
 
-REASON = re.compile(r"^#\s*ignore:\s*\S.{2,}\S")
+IGNORE = re.compile(r"^#\s*ignore:(.*)")
+
+
+def explains(comment):
+    """`ignore:` and a few words: three Chinese characters or eight letters. eslint.config.mjs asks for the same."""
+    found = IGNORE.match(comment)
+    reason = found[1] if found else ""
+    return len(re.findall(r"[\u4e00-\u9fff]", reason)) >= 3 or len(re.findall(r"[A-Za-z]", reason)) >= 8
 
 
 def nothing(value):
@@ -42,13 +49,19 @@ def silent(source):
         if t.type == tokenize.COMMENT
     }
     found = []
-    for node in ast.walk(ast.parse(source)):
+    # each place with the names of the functions and classes around it, so the same code elsewhere is another place
+    places = [(ast.parse(source), "")]
+    for node, scope in places:
+        inside = (
+            f"{scope}.{node.name}" if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)) else scope
+        )
+        places.extend((child, inside) for child in ast.iter_child_nodes(node))
         for handler in getattr(node, "handlers", []):
             if not drops(handler):
                 continue
-            if any(REASON.match(comments.get(n, "")) for n in range(handler.lineno, handler.end_lineno + 1)):
+            if any(explains(comments.get(n, "")) for n in range(handler.lineno, handler.end_lineno + 1)):
                 continue
-            text = " ".join((ast.get_source_segment(source, node) + ast.unparse(handler)).split())
+            text = " ".join((scope + " " + ast.get_source_segment(source, node) + ast.unparse(handler)).split())
             found.append((handler.lineno, hashlib.sha256(text.encode()).hexdigest()[:12]))
     return found
 

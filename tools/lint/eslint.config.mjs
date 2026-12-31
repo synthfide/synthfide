@@ -4,14 +4,28 @@ import { createHash } from "node:crypto";
 import parser from "@typescript-eslint/parser";
 import plugin from "@typescript-eslint/eslint-plugin";
 
-const REASON = /^[\s*]*ignore:\s*\S.{2,}\S/;
+/** `ignore:` and a few words: three Chinese characters or eight letters. handled_errors.py asks for the same. */
+const explains = (comment) => {
+  const reason = /^[\s*]*ignore:(.*)/s.exec(comment)?.[1] ?? "";
+  return /(?:\p{Script=Han}.*){3}/su.test(reason) || (reason.match(/[a-z]/gi)?.length ?? 0) >= 8;
+};
+
+/** The names of the functions, methods and classes around a place, so the same code elsewhere is another place. */
+const scope = (node) => {
+  const names = [];
+  for (let n = node.parent; n; n = n.parent) {
+    const name = n.id ?? (n.type === "MethodDefinition" || n.type === "Property" ? n.key : null);
+    if (name) names.unshift(name.name ?? name.value ?? "");
+  }
+  return names.join(".");
+};
 
 /** Nothing in it: missing, null, undefined, false, 0, "", [] or {}. */
 const nothing = (n) =>
   !n ||
   (n.type === "Literal" && !n.value && !n.regex) ||
   (n.type === "Identifier" && n.name === "undefined") ||
-  (n.type === "UnaryExpression" && n.operator === "void") ||
+  (n.type === "UnaryExpression" && n.operator === "void" && n.argument.type === "Literal") ||
   (n.type === "ArrayExpression" && !n.elements.length) ||
   (n.type === "ObjectExpression" && !n.properties.length);
 
@@ -40,8 +54,9 @@ const handled = {
     const check = (body, whole, from) => {
       if (!body || !drops(body)) return;
       const comments = source.getCommentsInside(whole).filter((c) => c.range[0] >= from.range[0]);
-      if (comments.some((c) => REASON.test(c.value))) return;
-      const key = createHash("sha256").update(source.getText(whole).replace(/\s+/g, " ")).digest("hex").slice(0, 12);
+      if (comments.some((c) => explains(c.value))) return;
+      const place = `${scope(whole)} ${source.getText(whole)}`.replace(/\s+/g, " ");
+      const key = createHash("sha256").update(place).digest("hex").slice(0, 12);
       context.report({ node: body, messageId: "silent", data: { key } });
     };
     return {

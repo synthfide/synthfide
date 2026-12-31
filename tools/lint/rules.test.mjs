@@ -13,6 +13,9 @@ const eslint = new ESLint({ overrideConfigFile: here("eslint.config.mjs"), cwd: 
 const problems = async (code) =>
   (await eslint.lintText(code, { filePath: "sample.ts" }))[0].messages.map((m) => m.ruleId.split("/")[1]);
 
+const CLEAR = ["已关闭", "连接已经关闭", "already closed", "the address is optional"];
+const UNCLEAR = ["", "x", "....", "a  b", "x          ", "无", "todo"];
+
 test("an error that disappears silently is caught", async () => {
   for (const code of [
     "try { go(); } catch {}",
@@ -27,8 +30,8 @@ test("an error that disappears silently is caught", async () => {
     "go().catch(() => ({}));",
     "go().catch(function () {});",
     "go().then(done, () => {});",
-    "try { go(); } catch { /* ignore: x */ }",
-    "try { go(); } catch { // ignore: x          \n}",
+    ...UNCLEAR.map((r) => `try { go(); } catch { /* ignore: ${r} */ }`),
+    "go().catch(() => void 0);",
     "try { go(); } catch { /* eslint-ignore: unrelated text */ }",
     "try { /* ignore: said in the wrong place */ go(); } catch {}",
   ])
@@ -40,8 +43,8 @@ test("an error that is logged, thrown, answered or explained is accepted", async
     "try { go(); } catch (e) { console.error(e); }",
     "try { go(); } catch (e) { throw new Error('go', { cause: e }); }",
     "go().catch(() => 'unavailable');",
-    "try { go(); } catch { /* ignore: the address is optional */ }",
-    "try { go(); } catch { /* ignore: 连接已关闭 */ }",
+    ...CLEAR.map((r) => `try { go(); } catch { /* ignore: ${r} */ }`),
+    "go().catch((e) => void console.error(e));",
     "go().catch(() => { // ignore: counting never breaks an answer\n});",
     "go().catch(() => null /* ignore: 没有也能继续 */);",
   ])
@@ -68,10 +71,18 @@ test("Python: an except that drops the error needs a reason", () => {
       return r.stdout.split("\n").filter(Boolean).length;
     };
     for (const kind of ["", " Exception", " ValueError", " (ValueError, OSError)"])
-      for (const end of ["pass", "continue", "return", "return None", "return []", "pass  # fine", "pass  # ignore: x"])
+      for (const end of [
+        "pass",
+        "continue",
+        "return",
+        "return None",
+        "return []",
+        "pass  # fine",
+        ...UNCLEAR.map((r) => "pass  # ignore: " + r),
+      ])
         assert.equal(count(kind, end), 1, kind + end);
     for (const end of [
-      "pass  # ignore: already closed",
+      ...CLEAR.map((r) => "pass  # ignore: " + r),
       "return None  # ignore: 连接已关闭",
       "print('failed')",
       "raise",
@@ -81,6 +92,22 @@ test("Python: an except that drops the error needs a reason", () => {
   } finally {
     rmSync(dir, { recursive: true });
   }
+});
+
+test("the same code in another function is another place, on another line the same place", async () => {
+  const key = async (code) =>
+    (await eslint.lintText(code, { filePath: "sample.ts" }))[0].messages[0].message.slice(-13);
+  const drop = "go().catch(() => null);";
+  const [a, b, lower, method] = await Promise.all(
+    [
+      `export function a() { ${drop} }`,
+      `export function b() { ${drop} }`,
+      `\n\nexport function a() {\n  ${drop} }`,
+      `export class A { a() { ${drop} } }`,
+    ].map(key),
+  );
+  assert.equal(a, lower);
+  assert.equal(new Set([a, b, method]).size, 3);
 });
 
 test("a new problem never takes the room of an older one", () => {
