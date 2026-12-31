@@ -1,4 +1,5 @@
 """Private scan inputs, addressed by the fingerprint in the daily snapshot."""
+
 import gzip
 import tempfile
 from pathlib import Path

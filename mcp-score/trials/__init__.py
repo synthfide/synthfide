@@ -1,4 +1,5 @@
 """Fixed public documentation exercises for the daily scan."""
+
 import json
 import os
 import shutil
@@ -42,15 +43,23 @@ def exercises():
         if (group["endpoint"], group["tool"]) != ALLOWED[name] or not 2 <= len(group["tasks"]) <= 3:
             raise ValueError(name)
         for t in group["tasks"]:
-            if (not t["id"] or t["id"] in ids or not t["en"] or not t["zh"]
-                    or not isinstance(t["contains_all"], list) or not t["contains_all"]
-                    or not all(isinstance(s, str) and s.strip() for s in t["contains_all"])
-                    or not all(isinstance(s, str) and 0 < len(s) <= 256 for s in t["input"].values())):
+            if (
+                not t["id"]
+                or t["id"] in ids
+                or not t["en"]
+                or not t["zh"]
+                or not isinstance(t["contains_all"], list)
+                or not t["contains_all"]
+                or not all(isinstance(s, str) and s.strip() for s in t["contains_all"])
+                or not all(isinstance(s, str) and 0 < len(s) <= 256 for s in t["input"].values())
+            ):
                 raise ValueError(name)
             ids.add(t["id"])
             if group["tool"] == "microsoft_docs_fetch":
-                if t["input"] not in [{"url": "https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-" + cmd}
-                                      for cmd in ("build", "test")]:
+                if t["input"] not in [
+                    {"url": "https://learn.microsoft.com/en-us/dotnet/core/tools/dotnet-" + cmd}
+                    for cmd in ("build", "test")
+                ]:
                     raise ValueError(t["id"])
             elif set(t["input"]) != ({"query"} if group["tool"] == "search_cloudflare_documentation" else {"section"}):
                 raise ValueError(t["id"])
@@ -77,7 +86,9 @@ def _reason(en, zh):
 
 
 CONNECT_REASONS = {
-    TL.NonPublicAddress: _reason("The address was not public, so we stopped before connecting.", "解析到的地址不属于公网，已在连接前停止。"),
+    TL.NonPublicAddress: _reason(
+        "The address was not public, so we stopped before connecting.", "解析到的地址不属于公网，已在连接前停止。"
+    ),
     socket.gaierror: _reason("We could not find the server address.", "未能查到服务器地址。"),
     ConnectionRefusedError: _reason("The server refused the connection.", "服务器拒绝连接。"),
     ssl.SSLCertVerificationError: _reason("We could not verify the server certificate.", "未能验证服务器证书。"),
@@ -86,8 +97,10 @@ CONNECT_REASONS = {
 }
 INCOMPLETE = _reason("No complete reply arrived.", "没有收到完整回复。")
 DAY_ENDED = _reason("The UTC date changed, so we stopped this run.", "UTC 日期已变更，本轮练习已停止。")
-NO_REPLY_BY_MIDNIGHT = _reason("The request was sent, but no reply arrived by the end of the UTC day.",
-                               "请求已发出，到 UTC 当天截止时间仍未收到回答。")
+NO_REPLY_BY_MIDNIGHT = _reason(
+    "The request was sent, but no reply arrived by the end of the UTC day.",
+    "请求已发出，到 UTC 当天截止时间仍未收到回答。",
+)
 
 
 class _DayEnded(Exception):
@@ -116,8 +129,10 @@ def _request(send, group, headers, method, rid=None, params=None, *, day):
         if TL.now_ts()[:10] != day or (deadline == midnight and isinstance(error, TimeoutError)):
             raise _DayEnded(method, sent=sent) from exc
         if not sent:
-            reason = next((v for k, v in CONNECT_REASONS.items() if isinstance(error, k)),
-                          _reason("We could not connect to the tool.", "未能连接到工具。"))
+            reason = next(
+                (v for k, v in CONNECT_REASONS.items() if isinstance(error, k)),
+                _reason("We could not connect to the tool.", "未能连接到工具。"),
+            )
         elif isinstance(error, TimeoutError):
             reason = _reason("We timed out waiting for a reply.", "等待回复超时。")
         elif isinstance(error, OSError):
@@ -159,8 +174,9 @@ def _result(answer, rid):
 
 def _prepare(request, group, run):
     headers = {}
-    answer, reason, _ = request(headers, "initialize", 1,
-                                {"protocolVersion": TL.LEGACY[0], "capabilities": {}, "clientInfo": TL.CLIENT})
+    answer, reason, _ = request(
+        headers, "initialize", 1, {"protocolVersion": TL.LEGACY[0], "capabilities": {}, "clientInfo": TL.CLIENT}
+    )
     if reason or _wait(answer):
         return None, "initialize", reason or WAIT
     result, reason = _result(answer, 1)
@@ -168,7 +184,11 @@ def _prepare(request, group, run):
         return None, "initialize", reason
     version, info = result.get("protocolVersion"), result.get("serverInfo")
     if version not in TL.AGREED:
-        return None, "initialize", _reason("We could not agree on a connection version.", "双方未能选定共同支持的连接版本。")
+        return (
+            None,
+            "initialize",
+            _reason("We could not agree on a connection version.", "双方未能选定共同支持的连接版本。"),
+        )
     if not isinstance(info, dict) or not all(isinstance(info.get(k), str) for k in ("name", "version")):
         return None, "initialize", INVALID
     capabilities = result.get("capabilities")
@@ -206,7 +226,11 @@ def _prepare(request, group, run):
         return None, "tools/list", WAIT
     if not listed:
         if cursor:
-            return None, "tools/list", _reason("The tool was absent from the first page.", "清单第一页没有列出这个工具。")
+            return (
+                None,
+                "tools/list",
+                _reason("The tool was absent from the first page.", "清单第一页没有列出这个工具。"),
+            )
         if not tools:
             return None, "tools/list", _reason("The tool list was empty.", "工具清单为空。")
         return None, "tools/list", _reason("The list did not include this tool.", "清单里没有这个工具。")
@@ -224,8 +248,11 @@ def _base64(value):
     if not isinstance(value, str):
         return False
     data = re.sub(r"[ \t\r\n\f]", "", value)
-    return (re.fullmatch(r"[A-Za-z0-9+/]*={0,2}", data) is not None
-            and len(data.rstrip("=")) % 4 != 1 and ("=" not in data or len(data) % 4 == 0))
+    return (
+        re.fullmatch(r"[A-Za-z0-9+/]*={0,2}", data) is not None
+        and len(data.rstrip("=")) % 4 != 1
+        and ("=" not in data or len(data) % 4 == 0)
+    )
 
 
 def _valid_block(block):
@@ -236,8 +263,12 @@ def _valid_block(block):
     if not isinstance(marks, dict):
         return False
     audience, priority = marks.get("audience", []), marks.get("priority", 0)
-    if (not isinstance(audience, list) or any(role not in ("user", "assistant") for role in audience)
-            or type(priority) not in (int, float) or not 0 <= priority <= 1):
+    if (
+        not isinstance(audience, list)
+        or any(role not in ("user", "assistant") for role in audience)
+        or type(priority) not in (int, float)
+        or not 0 <= priority <= 1
+    ):
         return False
     if "lastModified" in marks:
         try:
@@ -251,14 +282,20 @@ def _valid_block(block):
     if kind in ("image", "audio"):
         return isinstance(block.get("mimeType"), str) and _base64(block.get("data"))
     if kind == "resource_link":
-        return (all(isinstance(block.get(k), str) for k in ("uri", "name"))
-                and all(isinstance(block.get(k, ""), str) for k in ("mimeType", "title", "description"))
-                and type(block.get("size", 0)) in (int, float))
+        return (
+            all(isinstance(block.get(k), str) for k in ("uri", "name"))
+            and all(isinstance(block.get(k, ""), str) for k in ("mimeType", "title", "description"))
+            and type(block.get("size", 0)) in (int, float)
+        )
     if kind == "resource":
         resource = block.get("resource")
-        return (isinstance(resource, dict) and isinstance(resource.get("uri"), str)
-                and isinstance(resource.get("mimeType", ""), str) and isinstance(resource.get("_meta", {}), dict)
-                and (isinstance(resource.get("text"), str) or _base64(resource.get("blob"))))
+        return (
+            isinstance(resource, dict)
+            and isinstance(resource.get("uri"), str)
+            and isinstance(resource.get("mimeType", ""), str)
+            and isinstance(resource.get("_meta", {}), dict)
+            and (isinstance(resource.get("text"), str) or _base64(resource.get("blob")))
+        )
     return False
 
 
@@ -269,14 +306,19 @@ def _judge(answer, rid, task):
     if result.get("isError") is True:
         return "use_failed", _reason("The tool reported an error.", "工具返回错误。")
     parts = result.get("content")
-    if (result.get("isError", False) is not False or not isinstance(result.get("structuredContent", {}), dict)
-            or not isinstance(parts, list) or not all(_valid_block(p) for p in parts)):
+    if (
+        result.get("isError", False) is not False
+        or not isinstance(result.get("structuredContent", {}), dict)
+        or not isinstance(parts, list)
+        or not all(_valid_block(p) for p in parts)
+    ):
         return "use_failed", INVALID
     texts = [p["text"] for p in parts if p["type"] == "text"]
     missing = [s for s in task["contains_all"] if not any(s in text for text in texts)]
     if missing:
-        return "wrong_answer", _reason('The answer was missing “' + '”, “'.join(missing) + '”.',
-                                       '回答缺少原文“' + '”、“'.join(missing) + '”。')
+        return "wrong_answer", _reason(
+            "The answer was missing “" + "”, “".join(missing) + "”.", "回答缺少原文“" + "”、“".join(missing) + "”。"
+        )
     return "passed", _reason("The answer contained every required phrase.", "回答原样包含了所有必需内容。")
 
 
@@ -284,9 +326,14 @@ def _waits(path):
     if not path or not path.exists():
         return {}
     state = json.loads(path.read_bytes())
+
     def valid(value):
-        return TL._is_ts(value) or (isinstance(value, dict) and set(value) == {"run", "attempt"}
-                                    and all(type(v) is int and v >= 0 for v in value.values()))
+        return TL._is_ts(value) or (
+            isinstance(value, dict)
+            and set(value) == {"run", "attempt"}
+            and all(type(v) is int and v >= 0 for v in value.values())
+        )
+
     if not isinstance(state, dict) or not all(valid(v) for v in state.values()):
         raise ValueError("Invalid waiting times / 等待时间有误")
     return state
@@ -310,11 +357,13 @@ def _recover(host, pending):
         return None
     with tempfile.TemporaryDirectory() as tmp:
         try:
-            subprocess.run(["gh", "run", "download", str(pending["run"]), "-n",
-                            f"trial-waits-{pending['attempt']}", "-D", tmp], check=True, stdout=sys.stderr)
+            subprocess.run(
+                ["gh", "run", "download", str(pending["run"]), "-n", f"trial-waits-{pending['attempt']}", "-D", tmp],
+                check=True,
+                stdout=sys.stderr,
+            )
             receipt = json.loads(Path(tmp, host + ".json").read_bytes())
-            if (receipt.get("source") == pending and receipt.get("host") == host
-                    and TL._is_ts(receipt.get("until"))):
+            if receipt.get("source") == pending and receipt.get("host") == host and TL._is_ts(receipt.get("until")):
                 return receipt["until"]
         except (OSError, ValueError, AttributeError, subprocess.CalledProcessError):
             pass
@@ -346,8 +395,7 @@ def run(send=None, *, day=None, wait_file=None):
 
     def receipt(host, until):
         if os.environ.get("TRIAL_RECEIPTS"):
-            _write(Path(os.environ["TRIAL_RECEIPTS"], host + ".json"),
-                   {"host": host, "source": source, "until": until})
+            _write(Path(os.environ["TRIAL_RECEIPTS"], host + ".json"), {"host": host, "source": source, "until": until})
 
     def guarded(endpoint, *args, **kwargs):
         answer = send(endpoint, *args, **kwargs)
@@ -365,8 +413,14 @@ def run(send=None, *, day=None, wait_file=None):
     runs = {}
     stopped = False
     for name, group in groups.items():
-        run = runs[name] = {**group, "connected": False, "list_at": None, "list_ms": None,
-                             "listed": None, "results": []}
+        run = runs[name] = {
+            **group,
+            "connected": False,
+            "list_at": None,
+            "list_ms": None,
+            "listed": None,
+            "results": [],
+        }
         step = "initialize"
         reason = DAY_ENDED
         host = urlsplit(group["endpoint"]).hostname
@@ -396,9 +450,17 @@ def run(send=None, *, day=None, wait_file=None):
                 _keep(wait_file, waits)
             if not stopped:
                 continue
-        for task in group["tasks"][len(run["results"]):]:
-            run["results"].append({"id": task["id"], "at": TL.now_ts(), "attempted": False,
-                                   "status": None, "stopped_at": step, "reason": reason})
+        for task in group["tasks"][len(run["results"]) :]:
+            run["results"].append(
+                {
+                    "id": task["id"],
+                    "at": TL.now_ts(),
+                    "attempted": False,
+                    "status": None,
+                    "stopped_at": step,
+                    "reason": reason,
+                }
+            )
     return runs
 
 
@@ -418,9 +480,14 @@ def _results(request, group, run):
             answer, error, attempted = request(headers, "tools/call", rid, params)
         except _DayEnded as exc:
             if exc.sent:
-                row.update(completed_at=TL.now_ts(), attempted=True, status="use_failed",
-                           stopped_at="tools/call", reason=NO_REPLY_BY_MIDNIGHT,
-                           ms=round((time.monotonic() - start) * 1000))
+                row.update(
+                    completed_at=TL.now_ts(),
+                    attempted=True,
+                    status="use_failed",
+                    stopped_at="tools/call",
+                    reason=NO_REPLY_BY_MIDNIGHT,
+                    ms=round((time.monotonic() - start) * 1000),
+                )
                 yield row
             raise
         row.update(completed_at=TL.now_ts(), attempted=attempted)
@@ -452,18 +519,29 @@ def _aligned(group, fixed):
             continue
         row = matches[0]
         reason = row.get("reason")
-        if (not TL._is_ts(row.get("at")) or not isinstance(reason, dict)
-                or not all(isinstance(reason.get(k), str) and reason[k] for k in ("en", "zh"))):
+        if (
+            not TL._is_ts(row.get("at"))
+            or not isinstance(reason, dict)
+            or not all(isinstance(reason.get(k), str) and reason[k] for k in ("en", "zh"))
+        ):
             continue
         if row.get("attempted") is True:
-            if (row.get("status") not in ("passed", "wrong_answer", "use_failed")
-                    or type(row.get("ms")) is not int or row["ms"] < 0
-                    or not TL._is_ts(row.get("completed_at")) or row["at"][:10] != row["completed_at"][:10]
-                    or row["completed_at"] < row["at"]
-                    or row.get("stopped_at") not in (None, {"wrong_answer": "answer", "use_failed": "tools/call"}.get(row["status"]))):
+            if (
+                row.get("status") not in ("passed", "wrong_answer", "use_failed")
+                or type(row.get("ms")) is not int
+                or row["ms"] < 0
+                or not TL._is_ts(row.get("completed_at"))
+                or row["at"][:10] != row["completed_at"][:10]
+                or row["completed_at"] < row["at"]
+                or row.get("stopped_at")
+                not in (None, {"wrong_answer": "answer", "use_failed": "tools/call"}.get(row["status"]))
+            ):
                 continue
-        elif (row.get("attempted") is False and row.get("status") in (None, "connection_failed")
-              and row.get("stopped_at") in STEPS):
+        elif (
+            row.get("attempted") is False
+            and row.get("status") in (None, "connection_failed")
+            and row.get("stopped_at") in STEPS
+        ):
             row = {k: v for k, v in row.items() if k != "ms"}
         else:
             continue
@@ -522,17 +600,21 @@ def complete_run(groups):
 
 
 def _valid_group(name, group, fixed, day, *, latest):
-    if (not isinstance(group, dict) or ALLOWED[name] != (group.get("endpoint"), group.get("tool"))
-            or not all(isinstance(group.get(k, []), list) and all(isinstance(v, dict) for v in group.get(k, []))
-                       for k in ("tasks", "results"))
-            or not _valid_listing(group)):
+    if (
+        not isinstance(group, dict)
+        or ALLOWED[name] != (group.get("endpoint"), group.get("tool"))
+        or not all(
+            isinstance(group.get(k, []), list) and all(isinstance(v, dict) for v in group.get(k, []))
+            for k in ("tasks", "results")
+        )
+        or not _valid_listing(group)
+    ):
         return False
     tasks = group.get("tasks", [])
     rows = group.get("results", [])
     if latest and any(t not in fixed["tasks"] or tasks.count(t) != 1 for t in tasks):
         return False
-    if any("stopped_at" in r and (not isinstance(r["stopped_at"], str) or r["stopped_at"] not in STEPS)
-           for r in rows):
+    if any("stopped_at" in r and (not isinstance(r["stopped_at"], str) or r["stopped_at"] not in STEPS) for r in rows):
         return False
     # Check supplied results independently of missing question definitions.
     evidence = _aligned({**group, **fixed}, fixed)["results"]
@@ -541,6 +623,7 @@ def _valid_group(name, group, fixed, day, *, latest):
     if not rows and group["list_at"] is None:
         return True
     from history import _trial_day
+
     try:
         return _trial_day({name: dict(group, results=rows)}) == day
     except ValueError:
@@ -584,14 +667,15 @@ def clause(report, lang):
         subject = "the answer to question" if key == "wrong_answer" else "question"
         answers.append(f"第 {i} 题{label}" if zh else f"{subject} {i} {label}")
     if zh:
-        return f'，{run["date"]} 的公开练习中，' + "，".join(answers)
+        return f"，{run['date']} 的公开练习中，" + "，".join(answers)
     joiner = " and " if len(answers) == 2 else ", and "
-    return f', and in the public exercises on {run["date"]}, ' + ", ".join(answers[:-1]) + joiner + answers[-1]
+    return f", and in the public exercises on {run['date']}, " + ", ".join(answers[:-1]) + joiner + answers[-1]
 
 
 def _run_html(run, T):
-    fixed = next((g for g in exercises().values()
-                  if (run["endpoint"], run["tool"]) == (g["endpoint"], g["tool"])), None)
+    fixed = next(
+        (g for g in exercises().values() if (run["endpoint"], run["tool"]) == (g["endpoint"], g["tool"])), None
+    )
     if not fixed or not _valid_listing(run):
         return T(*WORDING["unconfirmed"])
     run = _aligned(run, fixed)
@@ -602,7 +686,7 @@ def _run_html(run, T):
         inputs = escape(json.dumps(t["input"], ensure_ascii=False))
         expected = " · ".join(f"<code>{escape(s)}</code>" for s in t["contains_all"])
         if r is None:
-            evidence = f'<b>{T(*NOT_VERIFIED)}</b>'
+            evidence = f"<b>{T(*NOT_VERIFIED)}</b>"
         else:
             step = STEPS.get(r.get("stopped_at"))
             detail = T(escape(r["reason"]["en"]), escape(r["reason"]["zh"]))
@@ -610,24 +694,35 @@ def _run_html(run, T):
                 label = T(*LABELS[r["status"]])
                 if r["status"] != "passed" and step:
                     label += T(f" · Stopped while {step[0]}.", f" · 停在{step[1]}。")
-                label += f' · {r["ms"]} {T("ms", "毫秒")}'
+                label += f" · {r['ms']} {T('ms', '毫秒')}"
             else:
                 label = T(f"No tool call. Stopped while {step[0]}.", f"没有调用，停在{step[1]}。")
-            evidence = f'<b>{label}</b> · {escape(r["at"])}<br>{detail}'
-        rows.append(f'''<li>{evidence}
+            evidence = f"<b>{label}</b> · {escape(r['at'])}<br>{detail}"
+        rows.append(f"""<li>{evidence}
           <br>{escape(t["id"])} · {T(escape(t["en"]), escape(t["zh"]))}
           <details><summary>{T("Repeat this exercise", "自己试一次")}</summary>
           <p>{T("Send to", "发送到")} <code>{escape(run["endpoint"])}</code></p>
           <p>{T("Input", "输入")} <code>{inputs}</code></p>
-          <p>{T("The answer must contain all of these exactly", "回答里要原样包含以下所有内容")}<br>{expected}</p></details></li>''')
-    connected = T("Tool list read", "已读到工具清单") if run["connected"] else T("Tool list unavailable", "未读到工具清单")
-    listed = (T(*WORDING["listingUnknown"]) if run["listed"] is None else
-              T("Server listed this tool", "服务器列出了这个工具") if run["listed"] else
-              T("Tool absent from the list", "清单里没有这个工具"))
-    timing = (f' · {escape(run["list_at"])} · {run["list_ms"]} {T("ms", "毫秒")}'
-              if run.get("list_at") and run.get("list_ms") is not None else "")
-    return (f'<h4><code>{escape(run["tool"])}</code> · {escape(run["date"])}</h4>'
-            f'<p>{connected} · {listed}{timing}</p><ul>{"".join(rows)}</ul>')
+          <p>{T("The answer must contain all of these exactly", "回答里要原样包含以下所有内容")}<br>{expected}</p></details></li>""")
+    connected = (
+        T("Tool list read", "已读到工具清单") if run["connected"] else T("Tool list unavailable", "未读到工具清单")
+    )
+    listed = (
+        T(*WORDING["listingUnknown"])
+        if run["listed"] is None
+        else T("Server listed this tool", "服务器列出了这个工具")
+        if run["listed"]
+        else T("Tool absent from the list", "清单里没有这个工具")
+    )
+    timing = (
+        f" · {escape(run['list_at'])} · {run['list_ms']} {T('ms', '毫秒')}"
+        if run.get("list_at") and run.get("list_ms") is not None
+        else ""
+    )
+    return (
+        f"<h4><code>{escape(run['tool'])}</code> · {escape(run['date'])}</h4>"
+        f"<p>{connected} · {listed}{timing}</p><ul>{''.join(rows)}</ul>"
+    )
 
 
 def card_html(report, T, title, *, unconfirmed=False):
@@ -636,11 +731,17 @@ def card_html(report, T, title, *, unconfirmed=False):
         return f'<div class="card before"><h3>{title}</h3><p>{T(*note)}</p></div>'
     earlier = "".join(_run_html(run, T) for run in report["last_7d"][1:])
     if earlier:
-        earlier = f'<details><summary>{T("Earlier in the last 7 days", "近 7 天的其他结果")}</summary>{earlier}</details>'
-    return f'''<div class="card before" style="overflow-wrap:anywhere"><h3>{title}</h3>
+        earlier = (
+            f"<details><summary>{T('Earlier in the last 7 days', '近 7 天的其他结果')}</summary>{earlier}</details>"
+        )
+    return f"""<div class="card before" style="overflow-wrap:anywhere"><h3>{title}</h3>
         {_run_html(report["latest"], T)}{earlier}
-        <p class="muted">{T("Synthfide runs these public exercises separately from user reports and scores.",
-                           "公开练习由 Synthfide 运行，和使用者回报、透明度分分开记录。")}</p></div>'''
+        <p class="muted">{
+        T(
+            "Synthfide runs these public exercises separately from user reports and scores.",
+            "公开练习由 Synthfide 运行，和使用者回报、透明度分分开记录。",
+        )
+    }</p></div>"""
 
 
 def overview(data, names, T):
@@ -648,8 +749,17 @@ def overview(data, names, T):
     for name in ALLOWED:
         title = f'<a href="../s/{escape(name)}/">{escape(name)}</a>' if name in names else escape(name)
         cards.append(card_html(data.get(name), T, title, unconfirmed=name in data and data[name] is None))
-    return f'''<section class="early-page"><h1>{T("Try it", "试一试")}</h1>
-        <p>{T("See how each tool answered a fixed question about public documentation. Times are in UTC.",
-              "看看各个工具能否从公开文档中找到指定答案。时间为世界协调时（UTC）。")}</p>
-        <p>{T("Exercises leave transparency scores, tiers and transparency rankings unchanged. “Find a tool for a task” uses exercise results as one source of evidence.", "练习不影响透明度分数、等级和透明度排名。“按需求找工具”会把练习结果作为证据之一。")}</p>
-        {"".join(cards)}</section>'''
+    return f"""<section class="early-page"><h1>{T("Try it", "试一试")}</h1>
+        <p>{
+        T(
+            "See how each tool answered a fixed question about public documentation. Times are in UTC.",
+            "看看各个工具能否从公开文档中找到指定答案。时间为世界协调时（UTC）。",
+        )
+    }</p>
+        <p>{
+        T(
+            "Exercises leave transparency scores, tiers and transparency rankings unchanged. “Find a tool for a task” uses exercise results as one source of evidence.",
+            "练习不影响透明度分数、等级和透明度排名。“按需求找工具”会把练习结果作为证据之一。",
+        )
+    }</p>
+        {"".join(cards)}</section>"""

@@ -7,6 +7,7 @@ Stdlib only. Usage:
 Every network check records a value, None (checked, not found) or "unknown"
 (timeout, rate limit, host not reachable). Unknown is never treated as a failure.
 """
+
 import json, os, re, sys, time, threading, urllib.request, urllib.parse, urllib.error
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
@@ -19,7 +20,18 @@ UNKNOWN = "unknown"
 _cache, _lock = {}, threading.Lock()
 # Repository metadata (archived, last push, releases, fork, stable ids). It comes from one GraphQL query
 # per 100 repositories for every server alike, so no server's evidence depends on a budget or on claiming.
-META = ("archived", "pushed_at", "stars", "releases", "fork", "repo_id", "owner_id", "full_name", "head_oid", "default_branch")
+META = (
+    "archived",
+    "pushed_at",
+    "stars",
+    "releases",
+    "fork",
+    "repo_id",
+    "owner_id",
+    "full_name",
+    "head_oid",
+    "default_branch",
+)
 # Servers named on our own pages and prompts: scanned first when they are new.
 FIRST = {"io.github.github/github-mcp-server", "io.github.synthfide/synthfide-mcp"}
 GQL_BATCH = 50  # one rate-limit point per request; 100 per request timed out on GitHub's side about one time in four
@@ -28,9 +40,11 @@ GQL_BATCH = 50  # one rate-limit point per request; 100 per request timed out on
 def _gql_query(repos):
     parts = []
     for i, (o, r) in enumerate(repos):
-        parts.append(f'r{i}: repository(owner: {json.dumps(o)}, name: {json.dumps(r)}) {{ databaseId nameWithOwner isArchived '
-                     f'isFork pushedAt stargazerCount releases(first: 1) {{ totalCount }} defaultBranchRef {{ name target {{ oid }} }} owner {{ __typename '
-                     f'... on User {{ databaseId }} ... on Organization {{ databaseId }} }} }}')
+        parts.append(
+            f"r{i}: repository(owner: {json.dumps(o)}, name: {json.dumps(r)}) {{ databaseId nameWithOwner isArchived "
+            f"isFork pushedAt stargazerCount releases(first: 1) {{ totalCount }} defaultBranchRef {{ name target {{ oid }} }} owner {{ __typename "
+            f"... on User {{ databaseId }} ... on Organization {{ databaseId }} }} }}"
+        )
     return "query { rateLimit { cost remaining } " + " ".join(parts) + " }"
 
 
@@ -58,7 +72,7 @@ def github_meta(signals, token=None, post=None, limit_s=1800, workers=4, fresh_h
         since = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(time.time() - fresh_h * 3600))
         want = {k: v for k, v in want.items() if k in forced or min(g.get("meta_at") or "" for g in v) < since}
     keys = sorted(want, key=lambda k: (min(g.get("meta_at") or "" for g in want[k]), k))
-    todo = [(keys[b:b + GQL_BATCH], True) for b in range(0, len(keys), GQL_BATCH)]
+    todo = [(keys[b : b + GQL_BATCH], True) for b in range(0, len(keys), GQL_BATCH)]
     start, stats = time.time(), {"filled": 0, "requests": 0, "failed": 0, "low": False, "streak": 0, "why": ""}
 
     def one(batch):
@@ -66,8 +80,11 @@ def github_meta(signals, token=None, post=None, limit_s=1800, workers=4, fresh_h
         if not isinstance(res, dict) or not isinstance(res.get("data"), dict):
             errs = res.get("errors") if isinstance(res, dict) else None
             why = str((errs or [{}])[0].get("message") or (errs or [{}])[0].get("type") or "no answer")[:160]
-            limited = isinstance(res, dict) and (res.get("status") in (403, 429) or "rate limit" in why.lower()
-                                                 or any(e.get("type") == "RATE_LIMITED" for e in errs or []))
+            limited = isinstance(res, dict) and (
+                res.get("status") in (403, 429)
+                or "rate limit" in why.lower()
+                or any(e.get("type") == "RATE_LIMITED" for e in errs or [])
+            )
             return None, why, limited
         data = res["data"]
         missing = {e.get("path", [None])[0] for e in res.get("errors") or [] if e.get("type") == "NOT_FOUND"}
@@ -75,12 +92,20 @@ def github_meta(signals, token=None, post=None, limit_s=1800, workers=4, fresh_h
         for i, k in enumerate(batch):
             j = data.get(f"r{i}")
             if isinstance(j, dict):
-                v = {"archived": bool(j.get("isArchived")), "pushed_at": j.get("pushedAt"), "stars": j.get("stargazerCount"),
-                     "releases": (j.get("releases") or {}).get("totalCount"), "fork": bool(j.get("isFork")),
-                     "repo_id": j.get("databaseId"), "owner_id": (j.get("owner") or {}).get("databaseId"),
-                     "full_name": j.get("nameWithOwner"), "repo_missing": False, "meta_at": now,
-                     "head_oid": ((j.get("defaultBranchRef") or {}).get("target") or {}).get("oid") or "",
-                     "default_branch": (j.get("defaultBranchRef") or {}).get("name") or None}
+                v = {
+                    "archived": bool(j.get("isArchived")),
+                    "pushed_at": j.get("pushedAt"),
+                    "stars": j.get("stargazerCount"),
+                    "releases": (j.get("releases") or {}).get("totalCount"),
+                    "fork": bool(j.get("isFork")),
+                    "repo_id": j.get("databaseId"),
+                    "owner_id": (j.get("owner") or {}).get("databaseId"),
+                    "full_name": j.get("nameWithOwner"),
+                    "repo_missing": False,
+                    "meta_at": now,
+                    "head_oid": ((j.get("defaultBranchRef") or {}).get("target") or {}).get("oid") or "",
+                    "default_branch": (j.get("defaultBranchRef") or {}).get("name") or None,
+                }
             elif f"r{i}" in missing:
                 v = {"archived": None, "pushed_at": None, "repo_missing": True, "meta_at": now}
             else:
@@ -92,6 +117,7 @@ def github_meta(signals, token=None, post=None, limit_s=1800, workers=4, fresh_h
         return filled, isinstance(rl.get("remaining"), int) and rl["remaining"] < 20, False
 
     from concurrent.futures import FIRST_COMPLETED, wait
+
     with ThreadPoolExecutor(workers) as ex:
         running = {}
         while todo or running:
@@ -111,7 +137,9 @@ def github_meta(signals, token=None, post=None, limit_s=1800, workers=4, fresh_h
                     stats["why"] = stats["why"] or r[1]
                     # out of allowance, or failing every time: stop and leave the rest for the next run
                     stats["low"] = stats["low"] or r[2] or stats["streak"] >= 8
-                    if split and len(batch) > 1 and not stats["low"]:  # a large batch can time out on GitHub's side; try it as two halves
+                    if (
+                        split and len(batch) > 1 and not stats["low"]
+                    ):  # a large batch can time out on GitHub's side; try it as two halves
                         h = len(batch) // 2
                         todo[:0] = [(batch[:h], False), (batch[h:], False)]
                     continue
@@ -120,30 +148,50 @@ def github_meta(signals, token=None, post=None, limit_s=1800, workers=4, fresh_h
                     refreshed.update(r[0])
                 stats["streak"] = 0
                 stats["low"] = stats["low"] or r[1]  # leave the rest for the next run rather than hit the hourly limit
-    print(f"repository metadata: {stats['requests']} requests, {stats['failed']} failed, {len(todo)} batches left, "
-          f"{time.time() - start:.0f} s" + (f"; first failure: {stats['why']}" if stats["why"] else ""), flush=True)
+    print(
+        f"repository metadata: {stats['requests']} requests, {stats['failed']} failed, {len(todo)} batches left, "
+        f"{time.time() - start:.0f} s" + (f"; first failure: {stats['why']}" if stats["why"] else ""),
+        flush=True,
+    )
     return stats["filled"]
 
 
 def get_json_post(url, payload, token):
-    st, body = http(url, method="POST", data=json.dumps(payload).encode(), limit=20_000_000, retries=1,
-                    headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"})
+    st, body = http(
+        url,
+        method="POST",
+        data=json.dumps(payload).encode(),
+        limit=20_000_000,
+        retries=1,
+        headers={"Authorization": "Bearer " + token, "Content-Type": "application/json"},
+    )
     try:
         res = json.loads(body) if body else None
     except Exception:
         res = None
     if st == 200:
         return res if isinstance(res, dict) else UNKNOWN
-    return {"status": st, "errors": (res or {}).get("errors") or [{"message": (res or {}).get("message") or f"HTTP {st}"}]}
+    return {
+        "status": st,
+        "errors": (res or {}).get("errors") or [{"message": (res or {}).get("message") or f"HTTP {st}"}],
+    }
 
 
 # Hosts we query as APIs. Any other host comes from Registry data and is treated as untrusted input.
-TRUSTED_HOSTS = {"registry.modelcontextprotocol.io", "raw.githubusercontent.com", "api.github.com", "github.com",
-                 "registry.npmjs.org", "pypi.org", "ghcr.io"}
+TRUSTED_HOSTS = {
+    "registry.modelcontextprotocol.io",
+    "raw.githubusercontent.com",
+    "api.github.com",
+    "github.com",
+    "registry.npmjs.org",
+    "pypi.org",
+    "ghcr.io",
+}
 
 
 def _global_ip(addr):
     import ipaddress
+
     ip = ipaddress.ip_address(addr.split("%")[0])
     if getattr(ip, "ipv4_mapped", None):
         ip = ip.ipv4_mapped
@@ -154,6 +202,7 @@ def public_host(host):
     """True if every address the host resolves to is a public unicast address (no loopback, private,
     link-local, cloud metadata, reserved or IPv4-mapped private ranges)."""
     import socket
+
     if not host:
         return False
     try:
@@ -239,7 +288,9 @@ def http(url, method="GET", headers=None, limit=400_000, retries=2, data=None, t
                 body = r.read(limit) if method != "HEAD" else b""
                 cl = (getattr(r, "headers", None) or {}).get("Content-Length") or ""
                 if method != "HEAD" and cl.strip().isdigit() and len(body) < min(int(cl), limit):
-                    raise IOError("answer shorter than its Content-Length")  # a short read without an error is still cut off
+                    raise IOError(
+                        "answer shorter than its Content-Length"
+                    )  # a short read without an error is still cut off
                 res = (r.status, body)
             break
         except urllib.error.HTTPError as e:
@@ -314,6 +365,7 @@ def repo_tree(owner, repo):
     One request replaces dozens of per-file probes. Cached per repository for the run."""
     import subprocess
     import tempfile
+
     key = (owner.lower(), repo.lower())
     with _lock:
         lk = _tree_locks.setdefault(key, threading.Lock())
@@ -324,18 +376,45 @@ def repo_tree(owner, repo):
         res = UNKNOWN
         with tempfile.TemporaryDirectory() as d:
             try:
-                p = subprocess.run(["git", "clone", "-q", "--depth", "1", "--filter=blob:none", "--no-checkout",
-                                    f"https://github.com/{owner}/{repo}.git", d], capture_output=True, text=True, timeout=120, env=env)
+                p = subprocess.run(
+                    [
+                        "git",
+                        "clone",
+                        "-q",
+                        "--depth",
+                        "1",
+                        "--filter=blob:none",
+                        "--no-checkout",
+                        f"https://github.com/{owner}/{repo}.git",
+                        d,
+                    ],
+                    capture_output=True,
+                    text=True,
+                    timeout=120,
+                    env=env,
+                )
                 if p.returncode == 0:
-                    t = subprocess.run(["git", "-C", d, "ls-tree", "-r", "--name-only", "HEAD"], capture_output=True, text=True, timeout=60)
-                    h = subprocess.run(["git", "-C", d, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=20)
+                    t = subprocess.run(
+                        ["git", "-C", d, "ls-tree", "-r", "--name-only", "HEAD"],
+                        capture_output=True,
+                        text=True,
+                        timeout=60,
+                    )
+                    h = subprocess.run(
+                        ["git", "-C", d, "rev-parse", "HEAD"], capture_output=True, text=True, timeout=20
+                    )
                     if t.returncode == 0:
                         res = (h.stdout.strip(), set(t.stdout.splitlines()))
                     elif "does not have any commits" in (t.stderr + h.stderr) or "unknown revision" in t.stderr:
                         res = ("", set())  # empty repository
                 else:
                     err = p.stderr.lower()
-                    if "not found" in err or "could not read username" in err or "authentication" in err or "terminal prompts disabled" in err:
+                    if (
+                        "not found" in err
+                        or "could not read username" in err
+                        or "authentication" in err
+                        or "terminal prompts disabled" in err
+                    ):
                         res = None
             except Exception:
                 res = UNKNOWN
@@ -351,8 +430,11 @@ def first_present(owner, repo, paths):
     return None if tree is None else UNKNOWN  # missing/private repository: nothing to read
 
 
-DOC_HINTS = re.compile(r"(npx |uvx |pip install|npm install|docker run|\"mcpServers\"|claude mcp add|mcp\.json|"
-                       r"#+ *install|#+ *usage|#+ *configuration|#+ *setup|#+ *quick ?start|#+ *getting started)", re.I)
+DOC_HINTS = re.compile(
+    r"(npx |uvx |pip install|npm install|docker run|\"mcpServers\"|claude mcp add|mcp\.json|"
+    r"#+ *install|#+ *usage|#+ *configuration|#+ *setup|#+ *quick ?start|#+ *getting started)",
+    re.I,
+)
 
 
 def declares_name(owner, repo, pre, name, readme_text):
@@ -360,7 +442,12 @@ def declares_name(owner, repo, pre, name, readme_text):
     package.json "mcpName" (npm ownership proof) or "mcp-name: <name>" in the README (PyPI proof)."""
     unknown = False
     tree = repo_tree(owner, repo)
-    for path, key in ((pre + "server.json", "name"), ("server.json", "name"), (pre + "package.json", "mcpName"), ("package.json", "mcpName")):
+    for path, key in (
+        (pre + "server.json", "name"),
+        ("server.json", "name"),
+        (pre + "package.json", "mcpName"),
+        ("package.json", "mcpName"),
+    ):
         if not isinstance(tree, tuple) or path not in tree[1]:
             unknown = unknown or tree == UNKNOWN
             continue
@@ -378,8 +465,12 @@ def github_signals(owner, repo, sub, use_api, name=""):
     sub = (sub or "").strip("/")
     pre = sub + "/" if sub else ""
     tree = repo_tree(owner, repo)
-    s = {"owner": owner, "repo": repo, "subfolder": sub or None,
-         "public": True if isinstance(tree, tuple) else False if tree is None else UNKNOWN}
+    s = {
+        "owner": owner,
+        "repo": repo,
+        "subfolder": sub or None,
+        "public": True if isinstance(tree, tuple) else False if tree is None else UNKNOWN,
+    }
     if isinstance(tree, tuple):
         s["commit"] = tree[0]
     names = ("README.md", "readme.md", "Readme.md", "README.rst", "README")
@@ -394,10 +485,33 @@ def github_signals(owner, repo, sub, use_api, name=""):
             s["readme_has_setup"] = bool(DOC_HINTS.search(text)) or text.count("```") >= 2
         else:
             s["readme_has_setup"] = UNKNOWN
-    lic = ["LICENSE", "LICENSE.md", "LICENSE.txt", "LICENCE", "COPYING", "license", "License", "LICENSE-MIT",
-           "LICENSE-APACHE", "LICENSE.rst", "license.md", "License.md", "LICENCE.md", "COPYING.md", "UNLICENSE"]
+    lic = [
+        "LICENSE",
+        "LICENSE.md",
+        "LICENSE.txt",
+        "LICENCE",
+        "COPYING",
+        "license",
+        "License",
+        "LICENSE-MIT",
+        "LICENSE-APACHE",
+        "LICENSE.rst",
+        "license.md",
+        "License.md",
+        "LICENCE.md",
+        "COPYING.md",
+        "UNLICENSE",
+    ]
     s["license_file"] = first_present(owner, repo, ([pre + n for n in lic[:3]] if sub else []) + lic)
-    sec = ["SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md", "security.md", "SECURITY.MD", "Security.md", ".github/security.md"]
+    sec = [
+        "SECURITY.md",
+        ".github/SECURITY.md",
+        "docs/SECURITY.md",
+        "security.md",
+        "SECURITY.MD",
+        "Security.md",
+        ".github/security.md",
+    ]
     s["security_file"] = first_present(owner, repo, ([pre + "SECURITY.md"] if sub else []) + sec)
     if s["security_file"] is None:  # organization-wide default policy in <owner>/.github
         org = first_present(owner, ".github", ["SECURITY.md", ".github/SECURITY.md", "docs/SECURITY.md"])
@@ -405,15 +519,38 @@ def github_signals(owner, repo, sub, use_api, name=""):
             s["security_file"] = f"{owner}/.github/{org}"
         elif org == UNKNOWN:
             s["security_file"] = UNKNOWN
-    s["changelog_file"] = first_present(owner, repo, ([pre + "CHANGELOG.md"] if sub else []) + ["CHANGELOG.md", "CHANGELOG", "changelog.md", "CHANGES.md", "CHANGES.rst", "HISTORY.md", "RELEASES.md", "NEWS.md", "CHANGELOG.rst"])
+    s["changelog_file"] = first_present(
+        owner,
+        repo,
+        ([pre + "CHANGELOG.md"] if sub else [])
+        + [
+            "CHANGELOG.md",
+            "CHANGELOG",
+            "changelog.md",
+            "CHANGES.md",
+            "CHANGES.rst",
+            "HISTORY.md",
+            "RELEASES.md",
+            "NEWS.md",
+            "CHANGELOG.rst",
+        ],
+    )
     s["declares"] = declares_name(owner, repo, pre, name, readme_text)
     if s["declares"] is None and s["readme_has_setup"] == UNKNOWN:
         s["declares"] = UNKNOWN  # the README could still declare the name: pending until its text is read
     # where a server.json already sits: a ready-made one is then offered as an edit, never as a second new file
-    s["server_json"] = [p for p in dict.fromkeys((pre + "server.json", "server.json")) if p in tree[1]] if isinstance(tree, tuple) else UNKNOWN
+    s["server_json"] = (
+        [p for p in dict.fromkeys((pre + "server.json", "server.json")) if p in tree[1]]
+        if isinstance(tree, tuple)
+        else UNKNOWN
+    )
     tree = repo_tree(owner, repo)
     has_claim = isinstance(tree, tuple) and ".github/synthfide.json" in tree[1]
-    claim = get_json(raw(owner, repo, ".github/synthfide.json"), limit=20_000) if has_claim else (UNKNOWN if tree == UNKNOWN else None)
+    claim = (
+        get_json(raw(owner, repo, ".github/synthfide.json"), limit=20_000)
+        if has_claim
+        else (UNKNOWN if tree == UNKNOWN else None)
+    )
     s["claim"] = claim if isinstance(claim, (dict, list)) else (UNKNOWN if claim == UNKNOWN else None)
     for k in META:
         s[k] = UNKNOWN  # filled for every repository alike by github_meta()
@@ -434,9 +571,16 @@ def npm_signals(name, version):
     repo = repo.get("url") if isinstance(repo, dict) else repo
     lic = meta.get("license") or d.get("license")
     lic = lic.get("type") if isinstance(lic, dict) else lic
-    return {"exists": True, "version_found": version in vers, "versions": len(vers), "license": lic,
-            "repository": repo, "homepage": meta.get("homepage"), "last_release": times.get(latest) or times.get("modified"),
-            "install_scripts": npm_install_scripts(vers.get(version)) if version in vers else None}
+    return {
+        "exists": True,
+        "version_found": version in vers,
+        "versions": len(vers),
+        "license": lic,
+        "repository": repo,
+        "homepage": meta.get("homepage"),
+        "last_release": times.get(latest) or times.get("modified"),
+        "install_scripts": npm_install_scripts(vers.get(version)) if version in vers else None,
+    }
 
 
 INSTALL_PHASES = ("preinstall", "install", "postinstall")
@@ -474,8 +618,14 @@ def pypi_signals(name, version):
         for c in info.get("classifiers") or []:
             if c.startswith("License ::"):
                 lic = c.split("::")[-1].strip()
-    return {"exists": True, "version_found": version in rel, "versions": len(rel), "license": lic,
-            "repository": urls, "last_release": last}
+    return {
+        "exists": True,
+        "version_found": version in rel,
+        "versions": len(rel),
+        "license": lic,
+        "repository": urls,
+        "last_release": last,
+    }
 
 
 def ghcr_signals(ident):
@@ -486,9 +636,12 @@ def ghcr_signals(ident):
     tok = get_json(f"https://ghcr.io/token?scope=repository:{repo}:pull")
     if not isinstance(tok, dict) or "token" not in tok:
         return {"exists": UNKNOWN}
-    h = {"Authorization": "Bearer " + tok["token"], "Accept": "application/vnd.oci.image.index.v1+json, "
-         "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, "
-         "application/vnd.docker.distribution.manifest.v2+json"}
+    h = {
+        "Authorization": "Bearer " + tok["token"],
+        "Accept": "application/vnd.oci.image.index.v1+json, "
+        "application/vnd.oci.image.manifest.v1+json, application/vnd.docker.distribution.manifest.list.v2+json, "
+        "application/vnd.docker.distribution.manifest.v2+json",
+    }
     st, _ = http(f"https://ghcr.io/v2/{repo}/manifests/{tag}", method="HEAD", headers=h)
     if st == 0:
         return {"exists": UNKNOWN}
@@ -521,7 +674,12 @@ def security_txt_expires(body):
     m = re.search(r"(?im)^expires:[ \t]*(\S+)", body.decode("utf-8", "ignore"))
     try:
         from datetime import datetime, timezone
-        return datetime.fromisoformat(m.group(1).replace("Z", "+00:00")).astimezone(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+        return (
+            datetime.fromisoformat(m.group(1).replace("Z", "+00:00"))
+            .astimezone(timezone.utc)
+            .strftime("%Y-%m-%dT%H:%M:%SZ")
+        )
     except Exception:
         return None
 
@@ -536,6 +694,7 @@ def security_txt_ok(body, now=None):
         return False
     try:
         from datetime import datetime, timezone
+
         exp = datetime.fromisoformat(m.group(1).replace("Z", "+00:00"))
         return exp > (now or datetime.now(timezone.utc))
     except Exception:
@@ -545,12 +704,18 @@ def security_txt_ok(body, now=None):
 def site_signals(s):
     """Hosted servers: does the documentation page mention MCP, is there a valid security.txt (RFC 9116)."""
     out = {"docs_ok": None, "security_txt": None}
-    if s.get("websiteUrl") and s["websiteUrl"].rstrip("/") in {(r.get("url") or "").rstrip("/") for r in s.get("remotes") or []}:
+    if s.get("websiteUrl") and s["websiteUrl"].rstrip("/") in {
+        (r.get("url") or "").rstrip("/") for r in s.get("remotes") or []
+    }:
         out["docs_ok"] = False  # the website is the MCP endpoint itself: not a documentation page, and never fetched
     elif s.get("websiteUrl"):
         st, body = http(s["websiteUrl"], limit=600_000)
         out["docs_ok"] = UNKNOWN if st == 0 else (st == 200 and bool(MCP_WORDS.search(body)))
-    hosts = {urllib.parse.urlparse(u).hostname for u in [s.get("websiteUrl")] + [r.get("url") for r in s.get("remotes") or []] if u}
+    hosts = {
+        urllib.parse.urlparse(u).hostname
+        for u in [s.get("websiteUrl")] + [r.get("url") for r in s.get("remotes") or []]
+        if u
+    }
     unknown = False
     for h in sorted(h for h in hosts if h):
         st, body = http(f"https://{h}/.well-known/security.txt", limit=20_000)
@@ -584,16 +749,19 @@ def _points_back(repo_field, owner, repo):
             t = t[4:]
         for pre in ("ssh://git@github.com:", "git@github.com:"):  # scp-style addresses
             if t.startswith(pre):
-                t = "https://github.com/" + t[len(pre):]
+                t = "https://github.com/" + t[len(pre) :]
         if t.startswith("github:"):
-            t = "https://github.com/" + t[len("github:"):]
+            t = "https://github.com/" + t[len("github:") :]
         if "\\" in t or "%5c" in t.lower():
             continue  # browsers read a backslash as "/", so ..\..\ climbs out of the repository too
         try:
             u = urllib.parse.urlparse(t)
         except ValueError:
             continue
-        if u.scheme not in ("https", "http", "git", "ssh") or (u.hostname or "").lower() not in ("github.com", "www.github.com"):
+        if u.scheme not in ("https", "http", "git", "ssh") or (u.hostname or "").lower() not in (
+            "github.com",
+            "www.github.com",
+        ):
             continue
         parts = [x for x in u.path.split("/") if x]
         if any(x in (".", "..") or "%2e" in x.lower() for x in parts):
@@ -607,10 +775,11 @@ def _pyproject_name(text):
     """[project] name of a pyproject.toml, or None."""
     try:
         import tomllib
+
         name = (tomllib.loads(text).get("project") or {}).get("name")
         return name if isinstance(name, str) else None
     except ImportError:  # Python 3.10
-        m = re.search(r'(?ms)^\[project\]\s*$(.*?)(?=^\[|\Z)', text)
+        m = re.search(r"(?ms)^\[project\]\s*$(.*?)(?=^\[|\Z)", text)
         n = re.search(r'(?m)^name\s*=\s*["\']([^"\']+)["\']', m.group(1)) if m else None
         return n.group(1) if n else None
     except Exception:
@@ -663,7 +832,9 @@ def server_signals(entry, use_api):
     via = None
     if not gh:  # no repository in the Registry entry: use the one the package itself declares
         for p in sig["packages"]:
-            for u in re.findall(r"https?://(?:www\.)?github\.com/[^\s#?]+", str(p.get("repository") or "").replace("git+", "")):
+            for u in re.findall(
+                r"https?://(?:www\.)?github\.com/[^\s#?]+", str(p.get("repository") or "").replace("git+", "")
+            ):
                 gh = parse_github(u)
                 if gh:
                     via = p["type"]
@@ -723,6 +894,7 @@ def _domain_claim(domain):
 def _bucket(name, days=7):
     """Stable day-of-week slot for the weekly re-check, so the weekly work is spread evenly."""
     import hashlib
+
     return int(hashlib.sha256(name.encode()).hexdigest(), 16) % days
 
 
@@ -750,8 +922,14 @@ def changed_servers(old, use_api, workers=96, *, recheck=(), refreshed=None):
     Returns the set of server names to re-check today."""
     changed = set()
     if use_api:
-        before = {n: {k: (s.get("github") or {}).get(k) for k in ("repo_id", "owner_id", "full_name", "archived", "repo_missing")}
-                  for n, s in old.items() if s.get("github")}
+        before = {
+            n: {
+                k: (s.get("github") or {}).get(k)
+                for k in ("repo_id", "owner_id", "full_name", "archived", "repo_missing")
+            }
+            for n, s in old.items()
+            if s.get("github")
+        }
         with _phase("initial GitHub metadata"):
             count = github_meta(old, fresh_h=20, recheck=recheck, refreshed=refreshed)
         print("repository metadata:", count, "repositories", flush=True)
@@ -763,8 +941,10 @@ def changed_servers(old, use_api, workers=96, *, recheck=(), refreshed=None):
             if head and commit not in (None, UNKNOWN) and head != commit:
                 changed.add(n)  # new commit on the default branch (a new claim file arrives this way too)
             b = before.get(n) or {}
-            if any(b.get(k) not in (None, UNKNOWN) and g.get(k) not in (None, UNKNOWN) and b[k] != g[k]
-                   for k in ("repo_id", "owner_id", "full_name", "archived")):
+            if any(
+                b.get(k) not in (None, UNKNOWN) and g.get(k) not in (None, UNKNOWN) and b[k] != g[k]
+                for k in ("repo_id", "owner_id", "full_name", "archived")
+            ):
                 changed.add(n)  # renamed, transferred, re-created or archived
             if g.get("repo_missing") and not b.get("repo_missing"):
                 changed.add(n)  # deleted or made private
@@ -787,8 +967,13 @@ def changed_servers(old, use_api, workers=96, *, recheck=(), refreshed=None):
 def _incomplete(sig):
     """Evidence a check could not finish (GitHub or a website did not answer): read again after 6 hours."""
     g, site = (sig or {}).get("github") or {}, (sig or {}).get("site") or {}
-    return (g.get("public") == UNKNOWN or g.get("claim") == UNKNOWN or site.get("docs_ok") == UNKNOWN
-            or site.get("security_txt") == UNKNOWN or any(p.get("exists") == UNKNOWN for p in (sig or {}).get("packages") or []))
+    return (
+        g.get("public") == UNKNOWN
+        or g.get("claim") == UNKNOWN
+        or site.get("docs_ok") == UNKNOWN
+        or site.get("security_txt") == UNKNOWN
+        or any(p.get("exists") == UNKNOWN for p in (sig or {}).get("packages") or [])
+    )
 
 
 def _claimed(sig):
@@ -796,8 +981,17 @@ def _claimed(sig):
     return any(isinstance(d, (dict, list)) for d in docs)
 
 
-def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24, max_age_days=7, budget_min=None,
-            claims_path=None):
+def collect(
+    reg_path,
+    out,
+    names=None,
+    use_api=False,
+    refresh=False,
+    workers=24,
+    max_age_days=7,
+    budget_min=None,
+    claims_path=None,
+):
     """Incremental. Scores are recomputed every day from the evidence kept here; evidence is re-read when it may
     have changed. Order: waiting claims, possible fixes on the default branch or a Registry update, new servers,
     then other claims and repository or domain changes due after 20 hours, evidence older than max_age_days, then
@@ -849,8 +1043,16 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
             return (-2, "")  # before everything else, so no time budget can leave them unread
         if n not in old:  # new servers: the ones our own pages name first, then those with a source to read
             s = e["server"]
-            return (0, "0" if n in FIRST else "1" if parse_github((s.get("repository") or {}).get("url")) else
-                    "2" if s.get("remotes") else "3")
+            return (
+                0,
+                "0"
+                if n in FIRST
+                else "1"
+                if parse_github((s.get("repository") or {}).get("url"))
+                else "2"
+                if s.get("remotes")
+                else "3",
+            )
         c = old[n].get("checked_at", "")
         upd = (e.get("_meta") or {}).get("io.modelcontextprotocol.registry/official", {}).get("updatedAt", "")
         if upd > c or old[n].get("entry_fp") != S.entry_fingerprint(e):
@@ -858,8 +1060,11 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
         # A new default-branch commit may fill a missing item. Reuse the metadata already read above.
         if n in changed:
             g = old[n].get("github") or {}
-            if (g.get("head_oid") not in (None, "", UNKNOWN, g.get("commit")) and g.get("commit") not in (None, UNKNOWN)
-                    and "miss" in S.evaluate(e, old[n])["status"].values()):
+            if (
+                g.get("head_oid") not in (None, "", UNKNOWN, g.get("commit"))
+                and g.get("commit") not in (None, UNKNOWN)
+                and "miss" in S.evaluate(e, old[n])["status"].values()
+            ):
                 return (-1, c)
         if refresh:
             return (1, c)
@@ -888,6 +1093,7 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
     start, done = time.time(), 0
     last_save = start
     from concurrent.futures import FIRST_COMPLETED, wait
+
     with _phase("deep evidence"), ThreadPoolExecutor(workers) as ex:
         it, running = iter(todo), set()
         while True:
@@ -929,7 +1135,12 @@ def collect(reg_path, out, names=None, use_api=False, refresh=False, workers=24,
         waiting = {n: old[n] for n in pending if n in old and old[n].get("github")}
         if waiting:
             with _phase("pending claims"):
-                print("repository metadata (claims waiting for a place):", github_meta(waiting), "repositories", flush=True)
+                print(
+                    "repository metadata (claims waiting for a place):",
+                    github_meta(waiting),
+                    "repositories",
+                    flush=True,
+                )
     _save(old, out)
     print("scanned:", done, "signals:", len(old))
 
@@ -944,5 +1155,12 @@ if __name__ == "__main__":
             names = set(open(sys.argv[sys.argv.index("--names") + 1]).read().split())
         budget = float(sys.argv[sys.argv.index("--budget-minutes") + 1]) if "--budget-minutes" in sys.argv else None
         claims = sys.argv[sys.argv.index("--claims") + 1] if "--claims" in sys.argv else None
-        collect(sys.argv[2], sys.argv[3], names, "--github-api" in sys.argv, "--refresh" in sys.argv, budget_min=budget,
-                claims_path=claims)
+        collect(
+            sys.argv[2],
+            sys.argv[3],
+            names,
+            "--github-api" in sys.argv,
+            "--refresh" in sys.argv,
+            budget_min=budget,
+            claims_path=claims,
+        )

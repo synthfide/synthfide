@@ -1,6 +1,7 @@
 """Every page, full length, at desktop and phone widths: no empty band taller than LIMIT between two pieces of content.
 
 Runs only where Node and Playwright are installed; skipped elsewhere."""
+
 import functools, http.server, json, os, shutil, subprocess, sys, tempfile, threading, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -49,7 +50,8 @@ class NoEmptyBands(unittest.TestCase):
         tmp = tempfile.mkdtemp()
         try:
             shutil.copytree(os.path.join(ROOT, "assets"), os.path.join(tmp, "assets"))
-            m = os.path.join(tmp, "mcp"); os.makedirs(m)
+            m = os.path.join(tmp, "mcp")
+            os.makedirs(m)
             shutil.copy(os.path.join(ROOT, "mcp-score/static/dawn.css"), m)
             shutil.copytree(os.path.join(ROOT, "mcp-score/static/medals"), os.path.join(m, "medals"))
             with open(os.path.join(ROOT, "mcp-score/static/dawn.js"), encoding="utf-8") as f:
@@ -58,20 +60,51 @@ class NoEmptyBands(unittest.TestCase):
                 os.makedirs(os.path.dirname(os.path.join(tmp, p)), exist_ok=True)
                 shutil.copy(os.path.join(ROOT, p), os.path.join(tmp, p))
             BD.write(os.path.join(m, "use", "index.html"), BD.use_page("../../"))
-            early = {"limit": 500, "remaining": 498, "full": False, "awarded_total": 2, "active_total": 2,
-                     "servers": [{"no": 1, "name": "io.github.example/demo", "owner": "example"}, {"no": 2, "name": "com.example/x", "owner": "example.com"}]}
+            early = {
+                "limit": 500,
+                "remaining": 498,
+                "full": False,
+                "awarded_total": 2,
+                "active_total": 2,
+                "servers": [
+                    {"no": 1, "name": "io.github.example/demo", "owner": "example"},
+                    {"no": 2, "name": "com.example/x", "owner": "example.com"},
+                ],
+            }
             BD.write(os.path.join(m, "early", "index.html"), BD.early_page(early, "../../"))
-            r = server(); r["early_no"] = None; r["summary"] = {"en": BD.one_line(r, "en"), "zh": BD.one_line(r, "zh")}
+            r = server()
+            r["early_no"] = None
+            r["summary"] = {"en": BD.one_line(r, "en"), "zh": BD.one_line(r, "zh")}
             BD.write(os.path.join(m, "s", "demo", "index.html"), BD.server_page(r, "../../../"))
             BD.write(os.path.join(m, "api", "io.github.example", "demo.json"), json.dumps(r))
-            pages = ["index.html", "zh/index.html", "404.html", "mcp/use/index.html", "mcp/early/index.html", "mcp/s/demo/index.html"]
+            pages = [
+                "index.html",
+                "zh/index.html",
+                "404.html",
+                "mcp/use/index.html",
+                "mcp/early/index.html",
+                "mcp/s/demo/index.html",
+            ]
             httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), functools.partial(Quiet, directory=tmp))
             threading.Thread(target=httpd.serve_forever, daemon=True).start()
             try:
-                env = {**os.environ, "NODE_PATH": os.environ.get("NODE_PATH", "") + os.pathsep +
-                       subprocess.run([shutil.which("npm.cmd" if os.name == "nt" else "npm"), "root", "-g"], capture_output=True, text=True).stdout.strip()}
-                p = subprocess.run(["node", "-e", SCAN, f"http://127.0.0.1:{httpd.server_address[1]}/", json.dumps(pages), str(LIMIT)],
-                                   capture_output=True, text=True, timeout=180, env=env)
+                env = {
+                    **os.environ,
+                    "NODE_PATH": os.environ.get("NODE_PATH", "")
+                    + os.pathsep
+                    + subprocess.run(
+                        [shutil.which("npm.cmd" if os.name == "nt" else "npm"), "root", "-g"],
+                        capture_output=True,
+                        text=True,
+                    ).stdout.strip(),
+                }
+                p = subprocess.run(
+                    ["node", "-e", SCAN, f"http://127.0.0.1:{httpd.server_address[1]}/", json.dumps(pages), str(LIMIT)],
+                    capture_output=True,
+                    text=True,
+                    timeout=180,
+                    env=env,
+                )
             finally:
                 httpd.shutdown()
             if p.returncode:

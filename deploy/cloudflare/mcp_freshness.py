@@ -1,4 +1,5 @@
 """Compare both MCP tools with the Microsoft Learn report. / 用网站的 Microsoft Learn 报告核对两个 MCP 工具。"""
+
 import json
 import urllib.request
 from datetime import date, datetime, timezone
@@ -21,8 +22,12 @@ def read(url, body=None):
 
 
 def lookup(tool):
-    body = {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-            "params": {"name": tool, "arguments": {TOOLS[tool]: TARGET, "lang": "en"}}}
+    body = {
+        "jsonrpc": "2.0",
+        "id": 1,
+        "method": "tools/call",
+        "params": {"name": tool, "arguments": {TOOLS[tool]: TARGET, "lang": "en"}},
+    }
     reply = read(MCP, body)
     result = reply["result"]
     if reply["jsonrpc"] != "2.0" or reply["id"] != 1 or "error" in reply or result.get("isError"):
@@ -55,7 +60,9 @@ def verify():
     _, day = dates(site)
     # Same UTC window as mcp-server/scripts/compat.py. / 与兼容性测试使用相同的 UTC 日期范围。
     if not day or not 0 <= (datetime.now(timezone.utc).date() - day).days <= 2:
-        print("::error::Expected exercises from today or the previous two UTC days / 请核对网站最近三个 UTC 日的公开练习")
+        print(
+            "::error::Expected exercises from today or the previous two UTC days / 请核对网站最近三个 UTC 日的公开练习"
+        )
         return False
     if not site["trial"]["latest"].get("results"):
         print("::error::The website has no exercise results for this date / 网站缺少当天的公开练习结果")

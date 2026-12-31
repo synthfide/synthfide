@@ -8,6 +8,7 @@
 Both are checked before anything is written: the snapshot must hold its names (and its count must not change), the
 list must be the full list. A missing or short file stops the deploy; the Worker never guesses either.
 """
+
 import hashlib, json, os, sys
 from lookup import shard
 import claims as C
@@ -15,7 +16,9 @@ import claims as C
 
 # The launch snapshot taken 2026-12-17T03:04:58Z: 94,181 names. It never changes; any other list stops the deploy.
 SNAPSHOT_NAMES = 94181
-SNAPSHOT_SHA256 = "15334a351151ecfb5e05139894e50782cbc96f0f3203b32f0c013ccc4a20ed19"  # of the sorted names joined by newlines
+SNAPSHOT_SHA256 = (
+    "15334a351151ecfb5e05139894e50782cbc96f0f3203b32f0c013ccc4a20ed19"  # of the sorted names joined by newlines
+)
 
 
 def build(snap_path, psl_path, out):
@@ -33,8 +36,17 @@ def build(snap_path, psl_path, out):
     os.makedirs(os.path.join(out, "early"), exist_ok=True)
     for k in (format(i, "03x") for i in range(1024)):
         json.dump(sorted(by.get(k, [])), open(os.path.join(out, "early", k + ".json"), "w"), separators=(",", ":"))
-    json.dump({"rules": sorted(rules), "wild": sorted(wild), "exc": sorted(exc), "snapshot_taken_at": snap.get("taken_at"),
-               "snapshot_names": len(names)}, open(os.path.join(out, "psl.json"), "w"), separators=(",", ":"))
+    json.dump(
+        {
+            "rules": sorted(rules),
+            "wild": sorted(wild),
+            "exc": sorted(exc),
+            "snapshot_taken_at": snap.get("taken_at"),
+            "snapshot_names": len(names),
+        },
+        open(os.path.join(out, "psl.json"), "w"),
+        separators=(",", ":"),
+    )
     return len(names), len(rules)
 
 

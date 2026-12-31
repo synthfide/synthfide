@@ -1,5 +1,6 @@
 """One-step fixes: each file settles the check it is offered for, opens on GitHub filled in, and never carries
 an address we would hide."""
+
 import json, os, sys, unittest
 from urllib.parse import urlparse, parse_qs
 
@@ -11,23 +12,70 @@ import build as BD  # noqa: E402
 
 
 def entry(**kw):
-    s = {"$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
-         "name": "com.example/demo", "description": "Look up demo records.", "version": "1.2.0",
-         "repository": {"url": "https://github.com/example/demo", "source": "github"},
-         "packages": [{"registryType": "npm", "identifier": "@example/demo", "version": "1.2.0", "transport": {"type": "stdio"},
-                       "environmentVariables": [{"name": "DEMO_TOKEN", "isRequired": True, "isSecret": True}]}]}
+    s = {
+        "$schema": "https://static.modelcontextprotocol.io/schemas/2025-09-29/server.schema.json",
+        "name": "com.example/demo",
+        "description": "Look up demo records.",
+        "version": "1.2.0",
+        "repository": {"url": "https://github.com/example/demo", "source": "github"},
+        "packages": [
+            {
+                "registryType": "npm",
+                "identifier": "@example/demo",
+                "version": "1.2.0",
+                "transport": {"type": "stdio"},
+                "environmentVariables": [{"name": "DEMO_TOKEN", "isRequired": True, "isSecret": True}],
+            }
+        ],
+    }
     s.update(kw)
-    return {"server": s, "_meta": {"io.modelcontextprotocol.registry/official": {"status": "active", "publishedAt": "2026-11-02T10:00:00Z", "updatedAt": "2026-11-20T10:00:00Z"}}}
+    return {
+        "server": s,
+        "_meta": {
+            "io.modelcontextprotocol.registry/official": {
+                "status": "active",
+                "publishedAt": "2026-11-02T10:00:00Z",
+                "updatedAt": "2026-11-20T10:00:00Z",
+            }
+        },
+    }
 
 
 def sig(**gh):
-    g = {"owner": "example", "repo": "demo", "public": True, "subfolder": None, "default_branch": "main", "readme": None,
-         "readme_has_setup": None, "license_file": None, "security_file": None, "changelog_file": None, "declares": None,
-         "releases": 0, "archived": False, "pushed_at": "2026-11-01T00:00:00Z", "server_json": []}
+    g = {
+        "owner": "example",
+        "repo": "demo",
+        "public": True,
+        "subfolder": None,
+        "default_branch": "main",
+        "readme": None,
+        "readme_has_setup": None,
+        "license_file": None,
+        "security_file": None,
+        "changelog_file": None,
+        "declares": None,
+        "releases": 0,
+        "archived": False,
+        "pushed_at": "2026-11-01T00:00:00Z",
+        "server_json": [],
+    }
     g.update(gh)
-    return {"github": g, "packages": [{"type": "npm", "identifier": "@example/demo", "version": "1.2.0", "exists": True, "version_found": True,
-                                       "versions": 1, "license": None, "last_release": "2026-11-01T00:00:00Z"}],
-            "checked_at": "2026-12-18T00:00:00Z"}
+    return {
+        "github": g,
+        "packages": [
+            {
+                "type": "npm",
+                "identifier": "@example/demo",
+                "version": "1.2.0",
+                "exists": True,
+                "version_found": True,
+                "versions": 1,
+                "license": None,
+                "last_release": "2026-11-01T00:00:00Z",
+            }
+        ],
+        "checked_at": "2026-12-18T00:00:00Z",
+    }
 
 
 def run(e=None, s=None):
@@ -53,8 +101,17 @@ class WhatIsOffered(unittest.TestCase):
             self.assertEqual(FX.fixes(e, s, S.evaluate(e, s)), [], s.get("github"))
 
     def test_nothing_for_checks_already_met(self):
-        r, f = run(s=sig(security_file="SECURITY.md", changelog_file="CHANGELOG.md", license_file="LICENSE",
-                         readme="README.md", readme_bytes=900, readme_has_setup=True, declares="server.json"))
+        r, f = run(
+            s=sig(
+                security_file="SECURITY.md",
+                changelog_file="CHANGELOG.md",
+                license_file="LICENSE",
+                readme="README.md",
+                readme_bytes=900,
+                readme_has_setup=True,
+                declares="server.json",
+            )
+        )
         self.assertEqual(f, {})
 
     def test_pending_checks_get_no_file(self):
@@ -68,7 +125,9 @@ class WhatIsOffered(unittest.TestCase):
         out = FX.fixes(e, s, r)
         self.assertEqual([x["gain"] for x in out], sorted((x["gain"] for x in out), reverse=True))
         for x in out:
-            self.assertEqual(x["gain"], S.score_of(dict(r["status"], **{c: "pass" for c in x["checks"]})) - r["raw_score"])
+            self.assertEqual(
+                x["gain"], S.score_of(dict(r["status"], **{c: "pass" for c in x["checks"]})) - r["raw_score"]
+            )
         for t in r["tips"]:  # the side panel's tips use the same numbers
             self.assertEqual(t["gain"], S.score_of(dict(r["status"], **{t["id"]: "pass"})) - r["raw_score"])
 
@@ -82,7 +141,18 @@ class FilesPassTheirChecks(unittest.TestCase):
         self.assertGreaterEqual(len(text.encode()), 300)
         self.assertTrue(SC.DOC_HINTS.search(text))
         cfg = json.loads(text.split("```json\n", 1)[1].split("\n```", 1)[0])
-        self.assertEqual(cfg, {"mcpServers": {"demo": {"command": "npx", "args": ["-y", "@example/demo@1.2.0"], "env": {"DEMO_TOKEN": "<your DEMO_TOKEN>"}}}})
+        self.assertEqual(
+            cfg,
+            {
+                "mcpServers": {
+                    "demo": {
+                        "command": "npx",
+                        "args": ["-y", "@example/demo@1.2.0"],
+                        "env": {"DEMO_TOKEN": "<your DEMO_TOKEN>"},
+                    }
+                }
+            },
+        )
 
     def test_install_section_for_a_readme_without_steps(self):
         _, f = run(s=sig(readme="docs/README.md", readme_bytes=500, readme_has_setup=False))
@@ -179,7 +249,10 @@ class NoHiddenAddress(unittest.TestCase):
         self.assertNotIn("api_key", json.dumps(list(f.values())))
 
     def test_a_value_marked_secret_never_leaves(self):
-        pk = dict(entry()["server"]["packages"][0], environmentVariables=[{"name": "API_TOKEN", "isSecret": True, "value": "DEMO_PRIVATE_VALUE"}])
+        pk = dict(
+            entry()["server"]["packages"][0],
+            environmentVariables=[{"name": "API_TOKEN", "isSecret": True, "value": "DEMO_PRIVATE_VALUE"}],
+        )
         e = entry(packages=[pk])
         r, f = run(e=e)
         self.assertNotIn("ownership", f)
@@ -201,77 +274,245 @@ class NoHiddenAddress(unittest.TestCase):
         self.assertEqual((f["ownership"]["mode"], f["ownership"]["path"]), ("edit", "servers/b/server.json"))
 
     def test_an_empty_secret_value_also_keeps_server_json_out(self):
-        pk = dict(entry()["server"]["packages"][0], environmentVariables=[{"name": "API_TOKEN", "isSecret": True, "default": ""}])
+        pk = dict(
+            entry()["server"]["packages"][0],
+            environmentVariables=[{"name": "API_TOKEN", "isSecret": True, "default": ""}],
+        )
         _, f = run(e=entry(packages=[pk]))
         self.assertNotIn("ownership", f)
 
     def test_config_carries_what_the_server_needs_to_start(self):
-        self.assertEqual(FX.config({"name": "a/b", "packages": [{"registryType": "oci", "identifier": "ghcr.io/a/b", "version": "2.1",
-                                                                  "environmentVariables": [{"name": "KEY", "isRequired": True}],
-                                                                  "packageArguments": [{"type": "positional", "valueHint": "dir", "isRequired": True},
-                                                                                       {"type": "named", "name": "--port", "isRequired": True},
-                                                                                       {"type": "named", "name": "--opt"}]}]}),
-                         {"mcpServers": {"b": {"command": "docker", "args": ["run", "-i", "--rm", "-e", "KEY", "ghcr.io/a/b", "<dir>", "--port", "<port>"],
-                                               "env": {"KEY": "<your KEY>"}}}})
-        self.assertEqual(FX.config({"name": "a/b", "remotes": [{"type": "streamable-http", "url": "https://api.example.com/mcp",
-                                                                 "headers": [{"name": "Authorization", "isRequired": True}]}]}),
-                         {"mcpServers": {"b": {"type": "http", "url": "https://api.example.com/mcp", "headers": {"Authorization": "<your Authorization>"}}}})
+        self.assertEqual(
+            FX.config(
+                {
+                    "name": "a/b",
+                    "packages": [
+                        {
+                            "registryType": "oci",
+                            "identifier": "ghcr.io/a/b",
+                            "version": "2.1",
+                            "environmentVariables": [{"name": "KEY", "isRequired": True}],
+                            "packageArguments": [
+                                {"type": "positional", "valueHint": "dir", "isRequired": True},
+                                {"type": "named", "name": "--port", "isRequired": True},
+                                {"type": "named", "name": "--opt"},
+                            ],
+                        }
+                    ],
+                }
+            ),
+            {
+                "mcpServers": {
+                    "b": {
+                        "command": "docker",
+                        "args": ["run", "-i", "--rm", "-e", "KEY", "ghcr.io/a/b", "<dir>", "--port", "<port>"],
+                        "env": {"KEY": "<your KEY>"},
+                    }
+                }
+            },
+        )
+        self.assertEqual(
+            FX.config(
+                {
+                    "name": "a/b",
+                    "remotes": [
+                        {
+                            "type": "streamable-http",
+                            "url": "https://api.example.com/mcp",
+                            "headers": [{"name": "Authorization", "isRequired": True}],
+                        }
+                    ],
+                }
+            ),
+            {
+                "mcpServers": {
+                    "b": {
+                        "type": "http",
+                        "url": "https://api.example.com/mcp",
+                        "headers": {"Authorization": "<your Authorization>"},
+                    }
+                }
+            },
+        )
 
     def test_fixed_arguments_are_kept(self):
-        c = FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "@m/workiq", "version": "1.0.0",
-                                                     "packageArguments": [{"type": "positional", "value": "mcp"}, {"type": "named", "name": "--opt"}]}]})
+        c = FX.config(
+            {
+                "name": "a/b",
+                "packages": [
+                    {
+                        "registryType": "npm",
+                        "identifier": "@m/workiq",
+                        "version": "1.0.0",
+                        "packageArguments": [
+                            {"type": "positional", "value": "mcp"},
+                            {"type": "named", "name": "--opt"},
+                        ],
+                    }
+                ],
+            }
+        )
         self.assertEqual(c["mcpServers"]["b"]["args"], ["-y", "@m/workiq@1.0.0", "mcp"])
-        c = FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "x", "version": "1.0.0",
-                                                     "packageArguments": [{"type": "positional", "value": "a b"},
-                                                                          {"type": "named", "name": "--token", "isSecret": True}]}]})
-        self.assertEqual(c["mcpServers"]["b"]["args"], ["-y", "x@1.0.0", "a b"])  # one element; the optional secret is left out
-        self.assertIsNone(FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "x", "version": "1.0.0",
-                                                                   "packageArguments": [{"type": "named", "name": "--token", "isSecret": True, "isRequired": True}]}]}))
+        c = FX.config(
+            {
+                "name": "a/b",
+                "packages": [
+                    {
+                        "registryType": "npm",
+                        "identifier": "x",
+                        "version": "1.0.0",
+                        "packageArguments": [
+                            {"type": "positional", "value": "a b"},
+                            {"type": "named", "name": "--token", "isSecret": True},
+                        ],
+                    }
+                ],
+            }
+        )
+        self.assertEqual(
+            c["mcpServers"]["b"]["args"], ["-y", "x@1.0.0", "a b"]
+        )  # one element; the optional secret is left out
+        self.assertIsNone(
+            FX.config(
+                {
+                    "name": "a/b",
+                    "packages": [
+                        {
+                            "registryType": "npm",
+                            "identifier": "x",
+                            "version": "1.0.0",
+                            "packageArguments": [
+                                {"type": "named", "name": "--token", "isSecret": True, "isRequired": True}
+                            ],
+                        }
+                    ],
+                }
+            )
+        )
 
     def test_a_package_type_that_is_no_text_is_passed_over(self):
         import install as I
+
         for odd in (["npm"], {"npm": 1}, 1, None, True):
             p = {"registryType": odd, "identifier": "x", "version": "1.0.0"}
             self.assertFalse(I.pinned(p))
             good = {"registryType": "npm", "identifier": "x", "version": "1.0.0"}
             self.assertIsNone(FX.config({"name": "a/b", "packages": [p]}))
             for found in (set(), {("npm", "x", "1.0.0")}):
-                self.assertIn("https://example.com/mcp", json.dumps(FX.config({"name": "a/b", "packages": [p], "remotes": [{"type": "streamable-http", "url": "https://example.com/mcp"}]}, found=found)))
-            self.assertEqual(FX.config({"name": "a/b", "packages": [p, good]})["mcpServers"]["b"]["args"], ["-y", "x@1.0.0"])
+                self.assertIn(
+                    "https://example.com/mcp",
+                    json.dumps(
+                        FX.config(
+                            {
+                                "name": "a/b",
+                                "packages": [p],
+                                "remotes": [{"type": "streamable-http", "url": "https://example.com/mcp"}],
+                            },
+                            found=found,
+                        )
+                    ),
+                )
+            self.assertEqual(
+                FX.config({"name": "a/b", "packages": [p, good]})["mcpServers"]["b"]["args"], ["-y", "x@1.0.0"]
+            )
 
     def test_fixed_values_long_ok_newline_and_templates_not(self):
         def args(v, **kw):
-            c = FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "x", "version": "1.0.0",
-                                                         "packageArguments": [dict({"type": "positional", "value": v}, **kw)]}]})
+            c = FX.config(
+                {
+                    "name": "a/b",
+                    "packages": [
+                        {
+                            "registryType": "npm",
+                            "identifier": "x",
+                            "version": "1.0.0",
+                            "packageArguments": [dict({"type": "positional", "value": v}, **kw)],
+                        }
+                    ],
+                }
+            )
             return c and c["mcpServers"]["b"]["args"]
+
         self.assertEqual(args("a" * 300), ["-y", "x@1.0.0", "a" * 300])
         self.assertIsNone(args("a\n"))
         self.assertIsNone(args("abc\u0085"))
-        c = FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "x", "version": "1.0.0",
-                                                     "packageArguments": [{"type": "named", "name": "--port", "isRequired": True,
-                                                                           "variables": {"port": {"value": "8080"}}}]}]})
+        c = FX.config(
+            {
+                "name": "a/b",
+                "packages": [
+                    {
+                        "registryType": "npm",
+                        "identifier": "x",
+                        "version": "1.0.0",
+                        "packageArguments": [
+                            {
+                                "type": "named",
+                                "name": "--port",
+                                "isRequired": True,
+                                "variables": {"port": {"value": "8080"}},
+                            }
+                        ],
+                    }
+                ],
+            }
+        )
         self.assertIsNone(c)
         self.assertIsNone(args("{port}", variables={"port": {"value": "8080"}}))
         self.assertIsNone(args("8080", variables={"port": {"value": "8080"}}))
 
     def test_runner_arguments_leave_the_package_to_its_own_guide(self):
-        for ra in ([{"type": "positional", "value": "other-package"}], [{"type": "named", "name": "-v", "isRequired": True}],
-                   [{"type": "named", "name": "--port", "variables": {"port": {"value": "8080"}}}]):
-            self.assertIsNone(FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "demo", "version": "1.0.0",
-                                                                       "runtimeArguments": ra}]}), ra)
-        c = FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "demo", "version": "1.0.0",
-                                                     "runtimeArguments": [{"type": "named", "name": "--quiet"}]}]})
+        for ra in (
+            [{"type": "positional", "value": "other-package"}],
+            [{"type": "named", "name": "-v", "isRequired": True}],
+            [{"type": "named", "name": "--port", "variables": {"port": {"value": "8080"}}}],
+        ):
+            self.assertIsNone(
+                FX.config(
+                    {
+                        "name": "a/b",
+                        "packages": [
+                            {"registryType": "npm", "identifier": "demo", "version": "1.0.0", "runtimeArguments": ra}
+                        ],
+                    }
+                ),
+                ra,
+            )
+        c = FX.config(
+            {
+                "name": "a/b",
+                "packages": [
+                    {
+                        "registryType": "npm",
+                        "identifier": "demo",
+                        "version": "1.0.0",
+                        "runtimeArguments": [{"type": "named", "name": "--quiet"}],
+                    }
+                ],
+            }
+        )
         self.assertEqual(c["mcpServers"]["b"]["args"], ["-y", "demo@1.0.0"])
 
     def test_only_one_exact_version_from_the_source_the_command_uses(self):
         def ok(t, ident, version="1.2.3", **kw):
-            return FX.config({"name": "a/b", "packages": [dict({"registryType": t, "identifier": ident, "version": version}, **kw)]}) is not None
+            return (
+                FX.config(
+                    {
+                        "name": "a/b",
+                        "packages": [dict({"registryType": t, "identifier": ident, "version": version}, **kw)],
+                    }
+                )
+                is not None
+            )
+
         for v in ("1", "1.2", "1.x", "1.2.x", "latest", "next", "01.2.3", "1.2.3-"):
             self.assertFalse(ok("npm", "demo", v), v)
         for v in ("1.2.3", "1.2.3-beta.1", "1.2.3+build.5"):
             self.assertTrue(ok("npm", "demo", v), v)
         self.assertFalse(ok("pypi", "demo", "latest"))
-        for t, own, other in (("npm", "https://registry.npmjs.org/", "https://packages.example.org"), ("pypi", "https://pypi.org/simple", "https://test.pypi.org")):
+        for t, own, other in (
+            ("npm", "https://registry.npmjs.org/", "https://packages.example.org"),
+            ("pypi", "https://pypi.org/simple", "https://test.pypi.org"),
+        ):
             self.assertTrue(ok(t, "demo", registryBaseUrl=own))
             self.assertFalse(ok(t, "demo", registryBaseUrl=other))
         self.assertTrue(ok("oci", "ghcr.io/a/b:1", registryBaseUrl="https://ghcr.io"))
@@ -280,8 +521,12 @@ class NoHiddenAddress(unittest.TestCase):
 
     def test_no_other_server_is_named_synthfide(self):
         pk = [{"registryType": "npm", "identifier": "demo", "version": "1.0.0"}]
-        self.assertEqual(list(FX.config({"name": "com.example/synthfide", "packages": pk})["mcpServers"]), ["other-synthfide"])
-        self.assertEqual(list(FX.config({"name": FX.I.SELF_REGISTRY_NAME, "packages": pk})["mcpServers"]), ["synthfide"])
+        self.assertEqual(
+            list(FX.config({"name": "com.example/synthfide", "packages": pk})["mcpServers"]), ["other-synthfide"]
+        )
+        self.assertEqual(
+            list(FX.config({"name": FX.I.SELF_REGISTRY_NAME, "packages": pk})["mcpServers"]), ["synthfide"]
+        )
 
     def test_a_secret_covers_everything_under_it(self):
         self.assertTrue(FX._secret_values({"isSecret": True, "variables": {"credential": {"default": "demo"}}}))
@@ -290,8 +535,13 @@ class NoHiddenAddress(unittest.TestCase):
         self.assertFalse(FX._secret_values({"a": {"isSecret": True}, "b": {"default": "x"}}))
 
     def test_only_the_version_the_scan_found(self):
-        srv = {"name": "a/b", "packages": [{"registryType": "npm", "identifier": "demo", "version": "2.0.0"},
-                                           {"registryType": "npm", "identifier": "demo", "version": "1.0.0"}]}
+        srv = {
+            "name": "a/b",
+            "packages": [
+                {"registryType": "npm", "identifier": "demo", "version": "2.0.0"},
+                {"registryType": "npm", "identifier": "demo", "version": "1.0.0"},
+            ],
+        }
         c = FX.config(srv, {("npm", "demo", "1.0.0")})
         self.assertEqual(c["mcpServers"]["b"]["args"], ["-y", "demo@1.0.0"])
         self.assertIsNone(FX.config(srv, {("npm", "demo", "3.0.0")}))
@@ -326,7 +576,11 @@ class NoHiddenAddress(unittest.TestCase):
 
     def test_reachable_score_is_computed_once_for_all_tips(self):
         # hosted server, license and security missing: 89 now, 94 with either, 100 with both (adding +5 +5 gives 99)
-        e = entry(packages=[], remotes=[{"type": "streamable-http", "url": "https://api.example.com/mcp"}], websiteUrl="https://example.com")
+        e = entry(
+            packages=[],
+            remotes=[{"type": "streamable-http", "url": "https://api.example.com/mcp"}],
+            websiteUrl="https://example.com",
+        )
         s = {"site": {"docs_ok": True, "security_txt": None}, "checked_at": "2026-12-18T00:00:00Z"}
         r = S.evaluate(e, s)
         st = dict(r["status"])
@@ -338,15 +592,31 @@ class NoHiddenAddress(unittest.TestCase):
         self.assertEqual((S.score_of(st2), S.score_of(st2, {"license": "pass", "security": "pass"})), (89, 100))
 
     def test_config_uses_a_package_or_a_shown_endpoint(self):
-        self.assertIsNone(FX.config({"name": "a/b", "packages": [{"registryType": "pypi", "identifier": "demo-mcp"}]}))  # not pinned
-        self.assertEqual(FX.config({"name": "a/b", "packages": [{"registryType": "pypi", "identifier": "demo-mcp", "version": "0.3.1"}]}),
-                         {"mcpServers": {"b": {"command": "uvx", "args": ["demo-mcp==0.3.1"]}}})
-        self.assertEqual(FX.config({"name": "a/b", "packages": [{"registryType": "oci", "identifier": "ghcr.io/a/b:1", "version": "1"}]}),
-                         {"mcpServers": {"b": {"command": "docker", "args": ["run", "-i", "--rm", "ghcr.io/a/b:1"]}}})
-        self.assertEqual(FX.config({"name": "a/b", "remotes": [{"type": "streamable-http", "url": "https://api.example.com/mcp"}]}),
-                         {"mcpServers": {"b": {"type": "http", "url": "https://api.example.com/mcp"}}})
-        self.assertIsNone(FX.config({"name": "a/b", "remotes": [{"type": "sse", "url": "https://x.example.com/sse?token=1"}]}))
-        self.assertIsNone(FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "a; rm -rf /"}]}))
+        self.assertIsNone(
+            FX.config({"name": "a/b", "packages": [{"registryType": "pypi", "identifier": "demo-mcp"}]})
+        )  # not pinned
+        self.assertEqual(
+            FX.config(
+                {"name": "a/b", "packages": [{"registryType": "pypi", "identifier": "demo-mcp", "version": "0.3.1"}]}
+            ),
+            {"mcpServers": {"b": {"command": "uvx", "args": ["demo-mcp==0.3.1"]}}},
+        )
+        self.assertEqual(
+            FX.config(
+                {"name": "a/b", "packages": [{"registryType": "oci", "identifier": "ghcr.io/a/b:1", "version": "1"}]}
+            ),
+            {"mcpServers": {"b": {"command": "docker", "args": ["run", "-i", "--rm", "ghcr.io/a/b:1"]}}},
+        )
+        self.assertEqual(
+            FX.config({"name": "a/b", "remotes": [{"type": "streamable-http", "url": "https://api.example.com/mcp"}]}),
+            {"mcpServers": {"b": {"type": "http", "url": "https://api.example.com/mcp"}}},
+        )
+        self.assertIsNone(
+            FX.config({"name": "a/b", "remotes": [{"type": "sse", "url": "https://x.example.com/sse?token=1"}]})
+        )
+        self.assertIsNone(
+            FX.config({"name": "a/b", "packages": [{"registryType": "npm", "identifier": "a; rm -rf /"}]})
+        )
 
 
 class Words(unittest.TestCase):
@@ -356,7 +626,12 @@ class Words(unittest.TestCase):
             self.assertFalse(S.BANNED.search(x["en"] + x["zh"] + (x["content"] or "")), x["id"])
             self.assertRegex(x["zh"], r"[\u4e00-\u9fff]")
         for l in ("en", "zh"):
-            p = FX.prompt("com.example/demo", "https://github.com/example/demo", "https://synthfide.com/mcp/api/com.example/demo.json", l)
+            p = FX.prompt(
+                "com.example/demo",
+                "https://github.com/example/demo",
+                "https://synthfide.com/mcp/api/com.example/demo.json",
+                l,
+            )
             self.assertFalse(S.BANNED.search(p))
             self.assertIn("https://synthfide.com/mcp/api/com.example/demo.json", p)
             for w in ("pull request", "mode", "picker", "section", "path", "content", "fixes"):  # plain words only
@@ -364,14 +639,22 @@ class Words(unittest.TestCase):
 
     def test_page_script_offers_every_way(self):
         js = open(os.path.join(os.path.dirname(__file__), "..", "static", "mcp.js"), encoding="utf-8").read()
-        for w in ("一键补齐缺少的文件", "Add the missing files in one step", "在 GitHub 上添加", "data-fx-copy", "data-fx-dl", "让智能体一次加好"):
+        for w in (
+            "一键补齐缺少的文件",
+            "Add the missing files in one step",
+            "在 GitHub 上添加",
+            "data-fx-copy",
+            "data-fx-dl",
+            "让智能体一次加好",
+        ):
             self.assertIn(w, js)
-        self.assertIn('^https:\\/\\/github\\.com\\/', js)  # only GitHub addresses become the button
+        self.assertIn("^https:\\/\\/github\\.com\\/", js)  # only GitHub addresses become the button
 
 
 class InTheBuild(unittest.TestCase):
     def test_json_carries_fixes_and_the_prompt(self):
         import tempfile
+
         with tempfile.TemporaryDirectory() as d:
             reg, sg = os.path.join(d, "r.json"), os.path.join(d, "s.json")
             json.dump([entry()], open(reg, "w"))
@@ -395,7 +678,16 @@ class DefaultBranch(unittest.TestCase):
 
         def post(q):
             seen.append(q)
-            return {"data": {"r0": {"databaseId": 1, "nameWithOwner": "o/r", "defaultBranchRef": {"name": "trunk", "target": {"oid": "c1"}}}}}
+            return {
+                "data": {
+                    "r0": {
+                        "databaseId": 1,
+                        "nameWithOwner": "o/r",
+                        "defaultBranchRef": {"name": "trunk", "target": {"oid": "c1"}},
+                    }
+                }
+            }
+
         self.assertEqual(SC.github_meta(sigs, post=post), 1)
         self.assertIn("defaultBranchRef { name target", seen[0])
         self.assertEqual(sigs["a/b"]["github"]["default_branch"], "trunk")
@@ -405,8 +697,11 @@ class DefaultBranch(unittest.TestCase):
 class ReadmeNotRead(unittest.TestCase):
     def test_ownership_waits_while_the_readme_could_not_be_read(self):
         from unittest import mock
-        with mock.patch.object(SC, "repo_tree", lambda o, r: ("c1", {"README.md"})), \
-             mock.patch.object(SC, "http", lambda *a, **k: (0, b"")), \
-             mock.patch.object(SC, "get_json", lambda *a, **k: None):
+
+        with (
+            mock.patch.object(SC, "repo_tree", lambda o, r: ("c1", {"README.md"})),
+            mock.patch.object(SC, "http", lambda *a, **k: (0, b"")),
+            mock.patch.object(SC, "get_json", lambda *a, **k: None),
+        ):
             g = SC.github_signals("o", "r", None, False, "com.example/demo")
         self.assertEqual((g["readme_has_setup"], g["declares"]), (SC.UNKNOWN, SC.UNKNOWN))

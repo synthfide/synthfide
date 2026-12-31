@@ -1,4 +1,5 @@
 """Check the built package offline or the published service with the official Python client."""
+
 import asyncio
 import json
 import sys
@@ -26,10 +27,11 @@ def validate(target, trial):
     if not 0 <= (datetime.now(timezone.utc).date() - day).days <= 2:
         raise ValueError(f"Check the exercise date / 请核对练习日期 {day}")
     ids = [t["id"] for t in GROUPS[target]["tasks"]]
-    if (any([r["id"] for r in latest[key]] != ids for key in ("tasks", "results"))
-            or any(r["at"][:10] != day.isoformat()
-                   or ((r["attempted"] or "completed_at" in r) and r["completed_at"][:10] != day.isoformat())
-                   for r in latest["results"])):
+    if any([r["id"] for r in latest[key]] != ids for key in ("tasks", "results")) or any(
+        r["at"][:10] != day.isoformat()
+        or ((r["attempted"] or "completed_at" in r) and r["completed_at"][:10] != day.isoformat())
+        for r in latest["results"]
+    ):
         raise ValueError("Exercise IDs or dates differ / 练习编号或日期不一致")
 
 
@@ -62,8 +64,7 @@ async def published():
     sources = {"site": {}, "/check": {}}
     async with httpx.AsyncClient(timeout=20, headers=UA) as client:
         for target in GROUPS:
-            for name, url in (("site", f"https://synthfide.com/mcp/api/{target}.json"),
-                              ("/check", HOST + "/check")):
+            for name, url in (("site", f"https://synthfide.com/mcp/api/{target}.json"), ("/check", HOST + "/check")):
                 try:
                     response = await client.get(url, params={"target": target} if name == "/check" else None)
                     data = response.raise_for_status().json()
@@ -81,12 +82,25 @@ async def offline():
     at = day + "T00:00:00Z"
     expected = {}
     for target, group in GROUPS.items():
-        results = [dict(id=t["id"], at=at, completed_at=at, ms=5, attempted=True, stopped_at="tools/call", status="use_failed",
-                        reason={"en": "The tool reported an error.", "zh": "工具返回错误。"}) for t in group["tasks"]]
+        results = [
+            dict(
+                id=t["id"],
+                at=at,
+                completed_at=at,
+                ms=5,
+                attempted=True,
+                stopped_at="tools/call",
+                status="use_failed",
+                reason={"en": "The tool reported an error.", "zh": "工具返回错误。"},
+            )
+            for t in group["tasks"]
+        ]
         latest = dict(group, date=day, listed=True, connected=True, list_at=at, list_ms=5, results=results)
         expected[target] = {"latest": latest, "last_7d": [latest]}
-    shard = {"k": {"name:" + t: [t] for t in GROUPS},
-             "s": {t: [t, 80, True, "remote", "active", None, "Docs"] for t in GROUPS}}
+    shard = {
+        "k": {"name:" + t: [t] for t in GROUPS},
+        "s": {t: [t, 80, True, "remote", "active", None, "Docs"] for t in GROUPS},
+    }
 
     class Fixture(BaseHTTPRequestHandler):
         def do_GET(self):
@@ -105,8 +119,11 @@ async def offline():
     with ThreadingHTTPServer(("127.0.0.1", 0), Fixture) as site:
         threading.Thread(target=site.serve_forever, daemon=True).start()
         base = f"http://127.0.0.1:{site.server_port}"
-        params = StdioServerParameters(command="node", args=[str(ROOT / "dist/index.js"), "--read-only"],
-                                       env={"SYNTHFIDE_API_BASE": base, "SYNTHFIDE_LOOKUP_BASE": base})
+        params = StdioServerParameters(
+            command="node",
+            args=[str(ROOT / "dist/index.js"), "--read-only"],
+            env={"SYNTHFIDE_API_BASE": base, "SYNTHFIDE_LOOKUP_BASE": base},
+        )
         try:
             async with stdio_client(params) as streams:
                 return await check(streams, {"site": expected})

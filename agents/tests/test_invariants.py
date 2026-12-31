@@ -1,5 +1,6 @@
 """Pre-launch gate 4: the rules nobody wrote down, each stated and proved by exhaustive or randomized tests.
 Every rule is listed in tests/INVARIANTS.md with the test that proves it."""
+
 import itertools, json, os, random, re, shutil, sys, tempfile, unittest
 from fractions import Fraction
 
@@ -13,18 +14,53 @@ import agent_history as AH  # noqa: E402
 import agent_build as B  # noqa: E402
 from test_agents import signals, v1_card, other, CARD  # noqa: E402
 
-CHARS = list("abcAZ09-._~/!$&'()*+,;=:@ %?#\\\t") + ["%2F", "%2e", "%41", "%7e", "%2B", "%20", "%FF", "%zz", "..", "./", "é", "😀", "例", ".json", "/.well-known/agent-card.json", "/.well-known/agent.json"]
+CHARS = list("abcAZ09-._~/!$&'()*+,;=:@ %?#\\\t") + [
+    "%2F",
+    "%2e",
+    "%41",
+    "%7e",
+    "%2B",
+    "%20",
+    "%FF",
+    "%zz",
+    "..",
+    "./",
+    "é",
+    "😀",
+    "例",
+    ".json",
+    "/.well-known/agent-card.json",
+    "/.well-known/agent.json",
+]
 
 
 def random_urls(n, seed=8):
     rnd = random.Random(seed)
-    hosts = ["x.com", "X.COM", "a.b.example.org", "x.com.", "xn--fsqu00a.com", "例子.com", "%78.com", "127.0.0.1", "localhost", "x.com:443", "x.com:8443", "u:p@x.com"]
+    hosts = [
+        "x.com",
+        "X.COM",
+        "a.b.example.org",
+        "x.com.",
+        "xn--fsqu00a.com",
+        "例子.com",
+        "%78.com",
+        "127.0.0.1",
+        "localhost",
+        "x.com:443",
+        "x.com:8443",
+        "u:p@x.com",
+    ]
     out = set()
     while len(out) < n:
         path = "".join(rnd.choice(CHARS) for _ in range(rnd.randint(0, 6)))
         if rnd.random() < 0.5:
             path += ".json"
-        out.add(rnd.choice(["https://", "https://", "HTTPS://", "http://"]) + rnd.choice(hosts) + ("/" if rnd.random() < 0.8 else "") + path)
+        out.add(
+            rnd.choice(["https://", "https://", "HTTPS://", "http://"])
+            + rnd.choice(hosts)
+            + ("/" if rnd.random() < 0.8 else "")
+            + path
+        )
     return sorted(out)
 
 
@@ -85,14 +121,18 @@ class Scores(unittest.TestCase):
             total = sum(S.POINTS[k] for k in keys if st[k] != S.NA)
             done = sum(S.POINTS[k] for k in keys if st[k] in (S.PASS, S.FAIL))
             earned = sum(S.POINTS[k] for k in keys if st[k] == S.PASS)
-            ref = None if not done or done < 0.8 * total else min(round(Fraction(100 * earned, done)), 99 if done < total else 100)  # exact, halves to even like the MCP score
+            ref = (
+                None
+                if not done or done < 0.8 * total
+                else min(round(Fraction(100 * earned, done)), 99 if done < total else 100)
+            )  # exact, halves to even like the MCP score
             self.assertEqual(score, ref, st)
             self.assertAlmostEqual(cov, done / total, msg=st)
             if score is not None:
                 self.assertTrue(isinstance(score, int) and 0 <= score <= 100)
                 self.assertEqual(score == 100, all(st[k] == S.PASS for k in app), st)
             n += 1
-        self.assertEqual(n, 3 ** 11 * 4)
+        self.assertEqual(n, 3**11 * 4)
 
     def test_unknown_is_never_worse_than_failed(self):
         rnd = random.Random(5)
@@ -122,9 +162,15 @@ class History(unittest.TestCase):
                     s = {"o": other()}
                     if op != "gone":
                         kw = {"attempted_at": date + "T01:00:00Z", "checked_at": date + "T01:00:00Z"}
-                        claims = {"https://example.com/.well-known/synthfide.json": "unknown" if op == "unknown" else pay(rnd.randint(0, 2))}
+                        claims = {
+                            "https://example.com/.well-known/synthfide.json": "unknown"
+                            if op == "unknown"
+                            else pay(rnd.randint(0, 2))
+                        }
                         url = "https://agent.example.com/.well-known/agent.json" if op == "url" else CARD
-                        s["h"] = signals(v1_card(name=rnd.choice(["A", "B"]) if op == "name" else "A"), url=url, claims=claims, **kw)
+                        s["h"] = signals(
+                            v1_card(name=rnd.choice(["A", "B"]) if op == "name" else "A"), url=url, claims=claims, **kw
+                        )
                     AH.update(d, s, date)
                     self.assertEqual(AH.update(d, s, date).get("skipped"), True)
                 self.assertEqual(AH.H.verify(d), [])
@@ -147,6 +193,7 @@ class History(unittest.TestCase):
                 orig = open(p, "rb").read()
                 if target.endswith(".gz"):
                     import gzip
+
                     open(p, "wb").write(gzip.compress(gzip.decompress(orig).replace(b"N2", b"N9")))
                 else:
                     open(p, "wb").write(orig.replace(b"2026-12-02", b"2026-12-09", 1))

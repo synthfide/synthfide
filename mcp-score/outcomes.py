@@ -16,6 +16,7 @@ Agents report with a ticket from a check (mcp-server/src/outcome.ts). Each day, 
 Reports never change a score, a tier or a check_agent status: nothing in score.py, agents/agent_score.py or
 mcp-server/src/agents.ts reads them.
 """
+
 import json, os, sys, urllib.request
 from collections import Counter, defaultdict
 from datetime import date as D, datetime, timedelta, timezone
@@ -25,18 +26,28 @@ import history as H
 RULES = "outcomes-2"
 OUTCOMES = ("worked", "partly", "failed")
 STAGES = ("install", "connect", "auth", "call", "result")
-PROBLEMS = ("install_error", "auth_error", "timeout", "error_response", "wrong_result", "missing_feature", "unexpected_action", "unavailable", "other")
-WINDOW = 30          # days
-MIN_SOURCES = 10     # independent networks before anything is published (then only how many, and which problems)
-MIN_DAYS = 3         # ... on at least this many different days
-RATE_SOURCES = 30    # before the majority outcome is published
-K = 5                # every published count stands for at least K reports: a problem is named from K sources, and
-                     # shares appear only when both "worked" and "did not work" have K or more, so no published
-                     # summary can be read back to fewer than K reports
-STEP = 5             # source counts are rounded down to a multiple of 5
-SHARE_STEP = 10      # shares in steps of 10%, "worked" and "did not work" adding up to 100
-SPIKE_MIN, SPIKE_X = 10, 5   # a day with >= max(SPIKE_MIN, SPIKE_X x the subject's mean day before it) is held
-ASN_SHARE = 0.5      # one network operator with half of the sources or more: the subject is held for review
+PROBLEMS = (
+    "install_error",
+    "auth_error",
+    "timeout",
+    "error_response",
+    "wrong_result",
+    "missing_feature",
+    "unexpected_action",
+    "unavailable",
+    "other",
+)
+WINDOW = 30  # days
+MIN_SOURCES = 10  # independent networks before anything is published (then only how many, and which problems)
+MIN_DAYS = 3  # ... on at least this many different days
+RATE_SOURCES = 30  # before the majority outcome is published
+K = 5  # every published count stands for at least K reports: a problem is named from K sources, and
+# shares appear only when both "worked" and "did not work" have K or more, so no published
+# summary can be read back to fewer than K reports
+STEP = 5  # source counts are rounded down to a multiple of 5
+SHARE_STEP = 10  # shares in steps of 10%, "worked" and "did not work" adding up to 100
+SPIKE_MIN, SPIKE_X = 10, 5  # a day with >= max(SPIKE_MIN, SPIKE_X x the subject's mean day before it) is held
+ASN_SHARE = 0.5  # one network operator with half of the sources or more: the subject is held for review
 PRIVATE = ("unexpected_action",)  # safety reports: read by a person, never counted in public
 
 
@@ -82,14 +93,21 @@ def summarize(rows, day, judged=None):
         if len(kept) < MIN_SOURCES or len(days) < MIN_DAYS:
             why[subject] = "held" if out_days else "not_enough_reports"
             continue
-        ops = Counter(r["asn"] if r.get("asn") is not None else "src:" + r["source"] for r in kept)  # unknown operator: its own
+        ops = Counter(
+            r["asn"] if r.get("asn") is not None else "src:" + r["source"] for r in kept
+        )  # unknown operator: its own
         if ops.most_common(1)[0][1] >= ASN_SHARE * len(kept):
             why[subject] = "review"
             continue
         worked = sum(1 for r in kept if r["outcome"] == "worked")
         problems = Counter(r["problem"] for r in kept if r.get("problem"))
-        s = {"window": [start.isoformat(), day], "sources_at_least": len(kept) // STEP * STEP, "evidence": "L1", "rules": RULES,
-             "problems": sorted(k for k, v in problems.items() if v >= K)}
+        s = {
+            "window": [start.isoformat(), day],
+            "sources_at_least": len(kept) // STEP * STEP,
+            "evidence": "L1",
+            "rules": RULES,
+            "problems": sorted(k for k, v in problems.items() if v >= K),
+        }
         if len(kept) >= RATE_SOURCES:
             s["mostly"] = "worked" if worked * 2 > len(kept) else "did_not_work" if worked * 2 < len(kept) else "even"
             if min(worked, len(kept) - worked) >= K:
@@ -134,31 +152,43 @@ def latest(hdir):
 
 def card_html(u, T, escape):
     """The "usage reports" card on a server page or agent profile (both languages, as every page)."""
-    note = T(f"Reports from agents that checked first, one per network; numbers are rounded and every one stands for at least {K} reports. Not a reliability guarantee, and never part of the score.",
-             f"来自先查询再使用的智能体，每个网络只算一份；数字经过取整，每个数字至少代表 {K} 份回报。不是可靠性保证，也永远不计入分数。")
+    note = T(
+        f"Reports from agents that checked first, one per network; numbers are rounded and every one stands for at least {K} reports. Not a reliability guarantee, and never part of the score.",
+        f"来自先查询再使用的智能体，每个网络只算一份；数字经过取整，每个数字至少代表 {K} 份回报。不是可靠性保证，也永远不计入分数。",
+    )
     title = T("Usage reports (30 days)", "使用回报（近 30 天）")
     if not u:
-        body = T(f"Not enough reports yet. Shown once {MIN_SOURCES} independent networks have reported on {MIN_DAYS} different days.",
-                 f"暂无足够样本。收到来自 {MIN_SOURCES} 个独立网络、跨 {MIN_DAYS} 天的回报后展示。")
+        body = T(
+            f"Not enough reports yet. Shown once {MIN_SOURCES} independent networks have reported on {MIN_DAYS} different days.",
+            f"暂无足够样本。收到来自 {MIN_SOURCES} 个独立网络、跨 {MIN_DAYS} 天的回报后展示。",
+        )
         return f'<div class="card"><h3>{title}</h3><p class="muted">{body}</p></div>'
-    rows = f'{T("Independent networks", "独立网络")}: <b>{int(u["sources_at_least"])}+</b>'
+    rows = f"{T('Independent networks', '独立网络')}: <b>{int(u['sources_at_least'])}+</b>"
     sh, most = u.get("shares"), u.get("mostly")
     if sh:
-        rows += (f'<br>{T("Worked", "可用")}: <b>{round(sh["worked"] * 100)}%</b> · '
-                 f'{T("Did not work, or only in part", "不可用或部分可用")}: <b>{round(sh["did_not_work"] * 100)}%</b>')
+        rows += (
+            f"<br>{T('Worked', '可用')}: <b>{round(sh['worked'] * 100)}%</b> · "
+            f"{T('Did not work, or only in part', '不可用或部分可用')}: <b>{round(sh['did_not_work'] * 100)}%</b>"
+        )
     elif most:
-        rows += "<br>" + {"worked": T("Most reports: worked", "多数回报：可用"), "did_not_work": T("Most reports: did not work, or only in part", "多数回报：不可用或部分可用"),
-                          "even": T("Reports are about even", "可用与不可用大致各半")}.get(most, "")
+        rows += "<br>" + {
+            "worked": T("Most reports: worked", "多数回报：可用"),
+            "did_not_work": T("Most reports: did not work, or only in part", "多数回报：不可用或部分可用"),
+            "even": T("Reports are about even", "可用与不可用大致各半"),
+        }.get(most, "")
     else:
         rows += "<br>" + T(f"Results are shown from {RATE_SOURCES} networks.", f"满 {RATE_SOURCES} 个网络后展示结果。")
     if u.get("problems"):
         rows += "<br>" + T("Reported problems", "回报的问题") + ": " + escape(", ".join(u["problems"]))
-    return (f'<div class="card"><h3>{title}</h3><p>{rows}</p>'
-            f'<p class="muted"><small>{escape(u["window"][0])} – {escape(u["window"][1])} · {note}</small></p></div>')
+    return (
+        f'<div class="card"><h3>{title}</h3><p>{rows}</p>'
+        f'<p class="muted"><small>{escape(u["window"][0])} – {escape(u["window"][1])} · {note}</small></p></div>'
+    )
 
 
 class D1:
     """The D1 calls this run needs, over the Cloudflare REST API."""
+
     NAME = "synthfide-outcomes"
 
     def __init__(self, token, account, opener=urllib.request.urlopen):
@@ -172,7 +202,9 @@ class D1:
         self.url = f"{base}/{found[0]}/query"
 
     def _call(self, method, url, body=None):
-        req = urllib.request.Request(url, data=json.dumps(body).encode() if body is not None else None, headers=self.h, method=method)
+        req = urllib.request.Request(
+            url, data=json.dumps(body).encode() if body is not None else None, headers=self.h, method=method
+        )
         with self.open(req, timeout=60) as r:
             out = json.loads(r.read())
         if not out.get("success"):
@@ -193,9 +225,14 @@ def read(db, start, stop):
     """Every report with start <= created < stop, a page at a time (keyset on created, ticket_id)."""
     out, after = [], ("", "")
     while True:
-        page = db.query("SELECT ticket_id, subject, source, asn, outcome, stage, problem, created FROM outcomes "
-                        "WHERE created >= ?1 AND created < ?2 AND (created > ?3 OR (created = ?3 AND ticket_id > ?4)) "
-                        f"ORDER BY created, ticket_id LIMIT {PAGE}", start, stop, *after)
+        page = db.query(
+            "SELECT ticket_id, subject, source, asn, outcome, stage, problem, created FROM outcomes "
+            "WHERE created >= ?1 AND created < ?2 AND (created > ?3 OR (created = ?3 AND ticket_id > ?4)) "
+            f"ORDER BY created, ticket_id LIMIT {PAGE}",
+            start,
+            stop,
+            *after,
+        )
         out += page
         if len(page) < PAGE:
             return out
@@ -206,8 +243,12 @@ def read_judged(db, start):
     """{(subject, day): held} for every judged day since start, a page at a time (keyset on day, subject)."""
     out, after = {}, ("", "")
     while True:
-        page = db.query("SELECT subject, day, held FROM judged WHERE day >= ?1 AND (day > ?2 OR (day = ?2 AND subject > ?3)) "
-                        f"ORDER BY day, subject LIMIT {PAGE}", start, *after)
+        page = db.query(
+            "SELECT subject, day, held FROM judged WHERE day >= ?1 AND (day > ?2 OR (day = ?2 AND subject > ?3)) "
+            f"ORDER BY day, subject LIMIT {PAGE}",
+            start,
+            *after,
+        )
         out.update(((r["subject"], r["day"]), r["held"]) for r in page)
         if len(page) < PAGE:
             return out
@@ -216,7 +257,11 @@ def read_judged(db, start):
 
 def window(now):
     day = (now - timedelta(days=1)).strftime("%Y-%m-%d")  # the last complete UTC day
-    return day, (D.fromisoformat(day) - timedelta(days=WINDOW - 1)).isoformat(), (D.fromisoformat(day) + timedelta(days=1)).isoformat()
+    return (
+        day,
+        (D.fromisoformat(day) - timedelta(days=WINDOW - 1)).isoformat(),
+        (D.fromisoformat(day) + timedelta(days=1)).isoformat(),
+    )
 
 
 def run(db, hdir, now=None, out=sys.stdout, pending=()):
@@ -242,11 +287,23 @@ def write_day(db, hdir, now, out):
     line, why, new = update(hdir, rows, day, judged)
     items = sorted(new.items())
     for i in range(0, len(items), 30):  # 30 rows (90 values) a statement: within D1's 100 bound parameters
-        chunk = items[i:i + 30]
-        db.query("INSERT OR IGNORE INTO judged (subject, day, held) VALUES " + ", ".join(f"(?{3 * j + 1}, ?{3 * j + 2}, ?{3 * j + 3})" for j in range(len(chunk))),
-                 *[v for (sub, d), h in chunk for v in (sub, d, int(h))])
+        chunk = items[i : i + 30]
+        db.query(
+            "INSERT OR IGNORE INTO judged (subject, day, held) VALUES "
+            + ", ".join(f"(?{3 * j + 1}, ?{3 * j + 2}, ?{3 * j + 3})" for j in range(len(chunk))),
+            *[v for (sub, d), h in chunk for v in (sub, d, int(h))],
+        )
     # The public run log says only whether the day was written: no counts, no subjects (the ledger is the record).
-    out.write("\n".join([f"### Usage reports {day}", "", "- " + ("already in the ledger" if line.get("skipped") else "written to the ledger"), ""]))
+    out.write(
+        "\n".join(
+            [
+                f"### Usage reports {day}",
+                "",
+                "- " + ("already in the ledger" if line.get("skipped") else "written to the ledger"),
+                "",
+            ]
+        )
+    )
     return line
 
 
@@ -320,6 +377,7 @@ def usage_prune(db, now=None):
         raise RuntimeError("Usage event cleanup failed") from event_error
     return cleared, kept
 
+
 if __name__ == "__main__":
     a = sys.argv[1:]
     scan = datetime.fromisoformat(a[1]).replace(tzinfo=timezone.utc) if len(a) >= 2 and a[0] != "verify" else None
@@ -331,7 +389,9 @@ if __name__ == "__main__":
     if not tok or not acc:
         raise SystemExit("CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required")
     if a and a[0] == "private":  # safety reports, for a person to read on their own machine (never in a public log)
-        for r in D1(tok, acc).query("SELECT subject, count(*) AS n FROM outcomes WHERE problem IN ('unexpected_action') GROUP BY subject ORDER BY n DESC"):
+        for r in D1(tok, acc).query(
+            "SELECT subject, count(*) AS n FROM outcomes WHERE problem IN ('unexpected_action') GROUP BY subject ORDER BY n DESC"
+        ):
             print(r["n"], r["subject"])
     elif a and a[0] == "prune":
         prune(D1(tok, acc), scan)
@@ -339,7 +399,11 @@ if __name__ == "__main__":
         n, kept = usage_prune(D1(tok, acc))
         if not kept:
             print("::warning::the usage page's daily summary could not be kept before the clean-up", file=sys.stderr)
-        print(f"::warning::{n} network records were older than 9 days and were cleared now: the hourly clean-up is late" if n else "network records: none older than 9 days")
+        print(
+            f"::warning::{n} network records were older than 9 days and were cleared now: the hourly clean-up is late"
+            if n
+            else "network records: none older than 9 days"
+        )
     else:
         pending = json.loads(H._read(a[2]) or b"{}") if len(a) > 2 else {}
         run(D1(tok, acc), a[0], scan, pending=pending)

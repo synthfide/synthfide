@@ -2,16 +2,37 @@
 // agents/tests/reach_vectors.json), and what the live check returns as "how to reach it".
 // 联系地址：哪些可以展示（与 agents/reach.py 同一规则），以及实时查询返回的"怎么联系它"。
 
-const LONG_RUN = /[A-Za-z0-9]{16,}/, MIXED_RUN = /[A-Za-z0-9]{12,}/g;
-const WORDS = new Set(["token", "tokens", "secret", "secrets", "key", "keys", "apikey", "sig", "signature", "auth", "jwt",
-  "hook", "hooks", "webhook", "webhooks", "password", "passwd", "credential", "credentials"]);
+const LONG_RUN = /[A-Za-z0-9]{16,}/,
+  MIXED_RUN = /[A-Za-z0-9]{12,}/g;
+const WORDS = new Set([
+  "token",
+  "tokens",
+  "secret",
+  "secrets",
+  "key",
+  "keys",
+  "apikey",
+  "sig",
+  "signature",
+  "auth",
+  "jwt",
+  "hook",
+  "hooks",
+  "webhook",
+  "webhooks",
+  "password",
+  "passwd",
+  "credential",
+  "credentials",
+]);
 const SECRET_HOSTS: [RegExp, RegExp][] = [
   [/^hooks\.slack\.com$/, /^\//],
   [/(^|\.)webhook\.office\.com$/, /^\//],
   [/^(discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)$/, /^\/api\/(v\d+\/)?webhooks\//i],
   [/^hooks\.zapier\.com$/, /^\//],
 ];
-const HOST_RE = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
+const HOST_RE =
+  /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$/;
 export const MAX_URL = 512;
 
 /** Lower-case ASCII host without one trailing dot, or null (IP addresses and non-ASCII hosts are refused). */
@@ -22,7 +43,12 @@ function cleanHost(h: string): string | null {
 }
 
 /** A path segment that names a secret: one of WORDS between any non-letters or digits, or ";" or "=" in it. */
-const secretWords = (seg: string) => seg.includes(";") || seg.includes("=") || asciiLower(seg).split(/[^a-z0-9]/).some((w) => WORDS.has(w));
+const secretWords = (seg: string) =>
+  seg.includes(";") ||
+  seg.includes("=") ||
+  asciiLower(seg)
+    .split(/[^a-z0-9]/)
+    .some((w) => WORDS.has(w));
 const mixed = (s: string) => /\d/.test(s) && /[A-Za-z]/.test(s);
 
 const asciiLower = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
@@ -32,8 +58,10 @@ const asciiLower = (s: string) => s.replace(/[A-Z]/g, (c) => c.toLowerCase());
 export function unsafeReason(url: unknown): "unsafe" | "invalid" | null {
   if (typeof url !== "string" || !url || asciiLower(url.slice(0, 8)) !== "https://") return "invalid";
   if (Array.from(url).length > MAX_URL || url.includes("?") || url.includes("#")) return "unsafe";
-  const rest = url.slice(8), cut = rest.indexOf("/");
-  const netloc = cut < 0 ? rest : rest.slice(0, cut), path = cut < 0 ? "" : rest.slice(cut);
+  const rest = url.slice(8),
+    cut = rest.indexOf("/");
+  const netloc = cut < 0 ? rest : rest.slice(0, cut),
+    path = cut < 0 ? "" : rest.slice(cut);
   if (netloc.includes("@") || path.includes("%")) return "unsafe";
   for (const seg of path.split("/")) {
     if (!seg) continue;
@@ -49,9 +77,23 @@ export function unsafeReason(url: unknown): "unsafe" | "invalid" | null {
   return null;
 }
 
-export interface ReachItem { url: string; host: string; same_site: boolean; protocol: string; protocol_version: string | null; tenant: string | null }
-export interface Reach { items: ReachItem[]; hidden: { private: number; unusable: number }; card_readable: boolean; stale: boolean }
-const PROTOCOLS = new Set(["JSONRPC", "HTTP+JSON", "GRPC"]), TENANT = /^[A-Za-z0-9._-]{1,64}$/, VERSION = /^\d+(\.\d+){0,2}$/;
+export interface ReachItem {
+  url: string;
+  host: string;
+  same_site: boolean;
+  protocol: string;
+  protocol_version: string | null;
+  tenant: string | null;
+}
+export interface Reach {
+  items: ReachItem[];
+  hidden: { private: number; unusable: number };
+  card_readable: boolean;
+  stale: boolean;
+}
+const PROTOCOLS = new Set(["JSONRPC", "HTTP+JSON", "GRPC"]),
+  TENANT = /^[A-Za-z0-9._-]{1,64}$/,
+  VERSION = /^\d+(\.\d+){0,2}$/;
 
 /** The items a profile carries, checked again (a profile file is data, not trusted code), at most 10. */
 export function itemsOf(raw: unknown): ReachItem[] {
@@ -62,10 +104,17 @@ export function itemsOf(raw: unknown): ReachItem[] {
     const r = e as Record<string, unknown>;
     if (unsafeReason(r.url) !== null || typeof r.protocol !== "string" || !PROTOCOLS.has(r.protocol)) continue;
     if (r.tenant != null && !(typeof r.tenant === "string" && TENANT.test(r.tenant))) continue;
-    const url = r.url as string, host = cleanHost(url.slice(8).split("/")[0].replace(/:443$/, "")) ?? "";
-    out.push({ url, host, same_site: r.same_site === true, protocol: r.protocol,
-      protocol_version: typeof r.protocol_version === "string" && VERSION.test(r.protocol_version) ? r.protocol_version : null,
-      tenant: (r.tenant as string | null) ?? null });
+    const url = r.url as string,
+      host = cleanHost(url.slice(8).split("/")[0].replace(/:443$/, "")) ?? "";
+    out.push({
+      url,
+      host,
+      same_site: r.same_site === true,
+      protocol: r.protocol,
+      protocol_version:
+        typeof r.protocol_version === "string" && VERSION.test(r.protocol_version) ? r.protocol_version : null,
+      tenant: (r.tenant as string | null) ?? null,
+    });
     if (out.length >= 10) break;
   }
   return out;
@@ -75,12 +124,24 @@ const count = (v: unknown) => (typeof v === "number" && Number.isInteger(v) && v
 
 /** What the live check returns. No addresses when the data is old, the card was not read at the last check,
  *  or the status is mismatch. */
-export function reachOf(p: { endpoints?: unknown; endpoints_hidden?: unknown; reliability?: { reachable?: boolean } } | null, status: string, stale: boolean): Reach | null {
+export function reachOf(
+  p: { endpoints?: unknown; endpoints_hidden?: unknown; reliability?: { reachable?: boolean } } | null,
+  status: string,
+  stale: boolean,
+): Reach | null {
   if (!p) return null;
-  const hidden = (p.endpoints_hidden && typeof p.endpoints_hidden === "object" ? p.endpoints_hidden : {}) as Record<string, unknown>;
+  const hidden = (p.endpoints_hidden && typeof p.endpoints_hidden === "object" ? p.endpoints_hidden : {}) as Record<
+    string,
+    unknown
+  >;
   const readable = p.reliability?.reachable === true;
   const usable = !stale && readable && status !== "mismatch";
-  return { items: usable ? itemsOf(p.endpoints) : [], hidden: { private: count(hidden.private), unusable: count(hidden.unusable) }, card_readable: readable, stale };
+  return {
+    items: usable ? itemsOf(p.endpoints) : [],
+    hidden: { private: count(hidden.private), unusable: count(hidden.unusable) },
+    card_readable: readable,
+    stale,
+  };
 }
 
 export const CODE_RE = /^synthfide:([0-9a-f]{16})$/i;

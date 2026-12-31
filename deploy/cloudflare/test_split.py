@@ -15,8 +15,12 @@ import verify
 
 
 def site(root, names, extra=()):
-    for p in [f"mcp/s/{n}/index.html" for n in names] + [f"mcp/api/{n}.json" for n in names] + \
-             [f"mcp/badge/{n}.svg" for n in names] + list(extra):
+    for p in (
+        [f"mcp/s/{n}/index.html" for n in names]
+        + [f"mcp/api/{n}.json" for n in names]
+        + [f"mcp/badge/{n}.svg" for n in names]
+        + list(extra)
+    ):
         f = os.path.join(root, p)
         os.makedirs(os.path.dirname(f), exist_ok=True)
         with open(f, "w") as fh:
@@ -33,23 +37,41 @@ class Split(unittest.TestCase):
 
     def build(self, names, live=None):
         d = self.enterContext(tempfile.TemporaryDirectory())
-        site(os.path.join(d, "site"), names, ["index.html", "zh/index.html", "mcp/index.html", "mcp/api/index.json",
-                                              "agents/a/x.dev/index.html", "assets/site.css"])
+        site(
+            os.path.join(d, "site"),
+            names,
+            [
+                "index.html",
+                "zh/index.html",
+                "mcp/index.html",
+                "mcp/api/index.json",
+                "agents/a/x.dev/index.html",
+                "assets/site.css",
+            ],
+        )
         plan = split.main(os.path.join(d, "site"), os.path.join(d, "out"), ["a.test", "b.test"], live)
         return d, plan
 
     def names(self, n, seed=1):
         r = random.Random(seed)
         heads = ["io.github.", "io.github.m", "com.", "ai.", "dev.worker"]
-        return sorted({r.choice(heads) + "".join(r.choice("abcmsAC-_0") for _ in range(6)) + "/" + "x" * r.randint(1, 3)
-                       for _ in range(n)})
+        return sorted(
+            {
+                r.choice(heads) + "".join(r.choice("abcmsAC-_0") for _ in range(6)) + "/" + "x" * r.randint(1, 3)
+                for _ in range(n)
+            }
+        )
 
     def test_every_file_is_routed_to_the_worker_that_holds_it(self):
         d, plan = self.build(self.names(700))
         self.assertGreater(len(plan["workers"]), 3)
-        table = {r["pattern"].split("/", 1)[1][:-1]: r["worker"] for r in plan["routes"] if r["pattern"].startswith("a.test/")}
+        table = {
+            r["pattern"].split("/", 1)[1][:-1]: r["worker"]
+            for r in plan["routes"]
+            if r["pattern"].startswith("a.test/")
+        }
         for p in split.files(os.path.join(d, "site")):
-            url = p[:-len("index.html")] if p.endswith("/index.html") else p
+            url = p[: -len("index.html")] if p.endswith("/index.html") else p
             w = table[split.resolve(url, table)]
             self.assertTrue(os.path.exists(os.path.join(d, "out", w, "public", p)), p)
 
@@ -66,7 +88,7 @@ class Split(unittest.TestCase):
         workers = split.pack(split.plan(paths))
         self.assertEqual(sum(len(fs) for worker in workers for _, fs in worker), len(paths))
         self.assertTrue(all(sum(len(fs) for _, fs in worker) <= split.CAP for worker in workers))
-        self.assertLessEqual(self.old[0]+900+2,19000)
+        self.assertLessEqual(self.old[0] + 900 + 2, 19000)
 
     def test_route_patterns_have_no_infix_wildcard(self):
         _, plan = self.build(self.names(500, 3))
@@ -77,17 +99,27 @@ class Split(unittest.TestCase):
     def test_moved_route_keeps_its_files_on_the_old_worker_until_the_routes_move(self):
         names = self.names(700, 4)
         _, plan = self.build(names)
-        pat, w = next((r["pattern"].split("/", 1)[1][:-1], r["worker"]) for r in plan["routes"]
-                      if r["pattern"].startswith("a.test/mcp/s/") and r["worker"] != "synthfide-site-00")
+        pat, w = next(
+            (r["pattern"].split("/", 1)[1][:-1], r["worker"])
+            for r in plan["routes"]
+            if r["pattern"].startswith("a.test/mcp/s/") and r["worker"] != "synthfide-site-00"
+        )
         other = next(x for x in plan["workers"] if x not in (w, "synthfide-site-00"))
         d, plan2 = self.build(names, live={pat: other})
         self.assertGreater(plan2["held"][other], plan["held"][other])
 
-    def test_the_explorers_page_has_a_route_of_its_own(self):  # synthfide.com/explorer* belongs to another Worker, which cannot serve it
+    def test_the_explorers_page_has_a_route_of_its_own(
+        self,
+    ):  # synthfide.com/explorer* belongs to another Worker, which cannot serve it
         d = self.enterContext(tempfile.TemporaryDirectory())
         site(os.path.join(d, "site"), self.names(20), ["index.html", "explorers/index.html"])
-        routes = {r["pattern"]: r["worker"] for r in split.main(os.path.join(d, "site"), os.path.join(d, "out"), ["a.test"])["routes"]}
-        self.assertTrue(os.path.exists(os.path.join(d, "out", routes["a.test/explorers*"], "public", "explorers", "index.html")))
+        routes = {
+            r["pattern"]: r["worker"]
+            for r in split.main(os.path.join(d, "site"), os.path.join(d, "out"), ["a.test"])["routes"]
+        }
+        self.assertTrue(
+            os.path.exists(os.path.join(d, "out", routes["a.test/explorers*"], "public", "explorers", "index.html"))
+        )
 
     def test_a_page_is_also_held_where_its_address_without_the_slash_goes(self):  # /mcp/browse was a 404
         d = self.enterContext(tempfile.TemporaryDirectory())
@@ -98,13 +130,17 @@ class Split(unittest.TestCase):
             table = {r["pattern"].split("/", 1)[1][:-1]: r["worker"] for r in plan["routes"]}
             for url in ("mcp/browse", "mcp/browse/"):
                 w = table[split.resolve(url, table)]
-                self.assertTrue(os.path.exists(os.path.join(d, "out", w, "public", "mcp", "browse", "index.html")), (live, url))
+                self.assertTrue(
+                    os.path.exists(os.path.join(d, "out", w, "public", "mcp", "browse", "index.html")), (live, url)
+                )
         self.assertEqual(split.slash_edges(pages, split.matcher(set(table))), ["mcp/browse/index.html"])
 
     def test_the_address_without_the_slash_keeps_answering_while_routes_move(self):
         paths = ["index.html", "mcp/browse/index.html"]
-        live = [{"": "synthfide-site-00", "mcp/browse/": "synthfide-site-01"},
-                {"": "synthfide-site-02", "mcp/browse/": "synthfide-site-01"}]  # an interrupted switch
+        live = [
+            {"": "synthfide-site-00", "mcp/browse/": "synthfide-site-01"},
+            {"": "synthfide-site-02", "mcp/browse/": "synthfide-site-01"},
+        ]  # an interrupted switch
         _, held = split.allocate(paths, live)
         for w in ("synthfide-site-00", "synthfide-site-01", "synthfide-site-02"):
             self.assertIn("mcp/browse/index.html", held[w])
@@ -126,8 +162,13 @@ class Split(unittest.TestCase):
     def test_thousands_of_agent_profiles_are_split_too(self):  # 6,907 profiles stopped the first deploy with them
         d = self.enterContext(tempfile.TemporaryDirectory())
         names = self.names(100, 8)
-        site(os.path.join(d, "site"), names, [f"agents/a/a{i}.dev/index.html" for i in range(400)] +
-             [f"agents/api/a{i}.dev.json" for i in range(400)] + ["index.html", "agents/index.html"])
+        site(
+            os.path.join(d, "site"),
+            names,
+            [f"agents/a/a{i}.dev/index.html" for i in range(400)]
+            + [f"agents/api/a{i}.dev.json" for i in range(400)]
+            + ["index.html", "agents/index.html"],
+        )
         plan = split.main(os.path.join(d, "site"), os.path.join(d, "out"), ["a.test"])
         self.assertTrue(all(n <= split.CAP + 1 for n in plan["held"].values()))
         self.assertTrue(any(r["pattern"].startswith("a.test/agents/a/") for r in plan["routes"]))
@@ -144,11 +185,23 @@ class Split(unittest.TestCase):
         d = self.enterContext(tempfile.TemporaryDirectory())
         subprocess.run(shlex.split(copy) + [d], check=True, cwd=root)
         got = split.files(d)
-        self.assertEqual([p for p in got if p.endswith(".html")], [
-            "404.html", "check-first/index.html", "explorers/index.html", "index.html", "privacy/index.html", "records/index.html",
-            "terms/index.html", "zh/index.html"])
+        self.assertEqual(
+            [p for p in got if p.endswith(".html")],
+            [
+                "404.html",
+                "check-first/index.html",
+                "explorers/index.html",
+                "index.html",
+                "privacy/index.html",
+                "records/index.html",
+                "terms/index.html",
+                "zh/index.html",
+            ],
+        )
         kinds = {os.path.splitext(p)[1] for p in got}
-        self.assertLessEqual(kinds, {".html", ".css", ".js", ".json", ".txt", ".png", ".svg", ".webp", ".ico", ".woff2"})
+        self.assertLessEqual(
+            kinds, {".html", ".css", ".js", ".json", ".txt", ".png", ".svg", ".webp", ".ico", ".woff2"}
+        )
 
     def test_plan_is_the_same_for_the_same_site(self):
         names = self.names(600, 6)
@@ -160,9 +213,12 @@ class Split(unittest.TestCase):
 class Verify(unittest.TestCase):
     def test_web_analytics_beacon_is_not_a_difference(self):  # 157 pages "differed" on the first preview check
         page = b'<p>x</p>\n<script src="../mcp.js"></script>\n</body>\n</html>\n'
-        served = page.replace(b"</body>", b'<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/'
-                              b'vce70" integrity="sha512-UK==" data-cf-beacon=\'{"version":"2024.11.0"}\' '
-                              b'crossorigin="anonymous"></script>\n</body>')
+        served = page.replace(
+            b"</body>",
+            b'<script type="module" src="https://static.cloudflareinsights.com/beacon.min.js/'
+            b'vce70" integrity="sha512-UK==" data-cf-beacon=\'{"version":"2024.11.0"}\' '
+            b'crossorigin="anonymous"></script>\n</body>',
+        )
         self.assertEqual(verify.served_file(served), page)
         self.assertEqual(verify.served_file(page), page)
 
@@ -176,14 +232,21 @@ class VerifyRetries(unittest.TestCase):
 
     def test_network_drop_is_retried(self):
         import verify
+
         calls = []
 
         class Resp:
             status = 200
             headers = {}
-            def read(self): return b"ok"
-            def __enter__(self): return self
-            def __exit__(self, *a): return False
+
+            def read(self):
+                return b"ok"
+
+            def __enter__(self):
+                return self
+
+            def __exit__(self, *a):
+                return False
 
         def open_(req, timeout):
             calls.append(1)
@@ -198,7 +261,10 @@ class VerifyRetries(unittest.TestCase):
 
     def test_gives_up_after_the_last_try(self):
         import verify
-        def open_(req, timeout): raise OSError(101, "Network is unreachable")
+
+        def open_(req, timeout):
+            raise OSError(101, "Network is unreachable")
+
         with mock.patch.object(verify.opener, "open", open_), mock.patch.object(verify.time, "sleep"):
             self.assertRaises(OSError, verify.get, "https://x/")
 
@@ -222,11 +288,20 @@ class VerifyWaits(unittest.TestCase):
                 if "no.such" in url or "no-such" in url or "none" in url:
                     return 404, b"", {}
                 if not url.endswith("/"):
-                    return 307, b"", {"Location": url[len("https://x"):] + "/"}
+                    return 307, b"", {"Location": url[len("https://x") :] + "/"}
                 asked[url] = asked.get(url, 0) + 1
-                return 200, b"old" if url.endswith("/a/") and asked[url] <= late else b"new", {"Access-Control-Allow-Origin": "*"}
+                return (
+                    200,
+                    b"old" if url.endswith("/a/") and asked[url] <= late else b"new",
+                    {"Access-Control-Allow-Origin": "*"},
+                )
 
-            with mock.patch.object(verify, "get", get), mock.patch.object(verify.time, "sleep"), mock.patch.object(verify.split, "files", lambda _: ["a/index.html", "b/index.html"]), contextlib.redirect_stdout(io.StringIO()):
+            with (
+                mock.patch.object(verify, "get", get),
+                mock.patch.object(verify.time, "sleep"),
+                mock.patch.object(verify.split, "files", lambda _: ["a/index.html", "b/index.html"]),
+                contextlib.redirect_stdout(io.StringIO()),
+            ):
                 return verify.main(d, plan, "https://x", 2), asked
 
     def test_an_old_page_is_asked_again(self):
@@ -243,9 +318,25 @@ class Static(unittest.TestCase):
 
     def test_serves_the_home_pages_styles_and_scripts(self):
         import static
+
         fs = static.files()
-        for p in ("index.html", "zh/index.html", "records/index.html", "check-first/index.html", "assets/records.js", "assets/records-dawn.js", "assets/dawn.css", "agents/dawn.css", "mcp/dawn.css", "mcp/dawn.js", "llms.txt", "assets/site.css", "mcp/mcp.css", "mcp/mcp.js",
-                  "agents/agents.css"):
+        for p in (
+            "index.html",
+            "zh/index.html",
+            "records/index.html",
+            "check-first/index.html",
+            "assets/records.js",
+            "assets/records-dawn.js",
+            "assets/dawn.css",
+            "agents/dawn.css",
+            "mcp/dawn.css",
+            "mcp/dawn.js",
+            "llms.txt",
+            "assets/site.css",
+            "mcp/mcp.css",
+            "mcp/mcp.js",
+            "agents/agents.css",
+        ):
             self.assertIn(p, fs)
         self.assertTrue(fs["mcp/mcp.js"].startswith(b"window.SF_RULES="))
 
@@ -253,13 +344,24 @@ class Static(unittest.TestCase):
         from pathlib import Path
         import subprocess
         import static
+
         host = "example.com"
         files = static.files()
-        payload = dict(host=host, patterns=sorted(static.patterns([host])), staticFirst=static_first,
-                       pages={static.url(p): files[p].decode() for p in ("index.html", "zh/index.html")},
-                       directory=files["mcp/mcp.js"].decode(), search=files["assets/search.js"].decode())
-        run = subprocess.run(["node", str(Path(__file__).with_name("home_deploy.mjs"))],
-                             input=json.dumps(payload), capture_output=True, text=True, encoding="utf-8")
+        payload = dict(
+            host=host,
+            patterns=sorted(static.patterns([host])),
+            staticFirst=static_first,
+            pages={static.url(p): files[p].decode() for p in ("index.html", "zh/index.html")},
+            directory=files["mcp/mcp.js"].decode(),
+            search=files["assets/search.js"].decode(),
+        )
+        run = subprocess.run(
+            ["node", str(Path(__file__).with_name("home_deploy.mjs"))],
+            input=json.dumps(payload),
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
         self.assertEqual(run.returncode, 0, run.stderr)
         results = json.loads(run.stdout)
         self.assertEqual([r["path"] for r in results], ["", "zh/"])
@@ -287,9 +389,12 @@ class Static(unittest.TestCase):
     def test_switching_static_workers_keeps_search_available_after_each_route(self):
         import routes
         import static
+
         host = "example.com"
-        old = {host + suffix: {"pattern": host + suffix, "id": suffix, "script": "synthfide-static-old"}
-               for suffix in ("/", "/zh/", "/mcp/mcp.js")}
+        old = {
+            host + suffix: {"pattern": host + suffix, "id": suffix, "script": "synthfide-static-old"}
+            for suffix in ("/", "/zh/", "/mcp/mcp.js")
+        }
         moved = set()
         homes = {host + "/" + r["path"]: r for r in self.home_during_deploy(True)}
 
@@ -302,10 +407,12 @@ class Static(unittest.TestCase):
                 self.assertEqual(result["targets"], ["npx demo"])
                 self.assertEqual(result["menu"], ["true", "false"])
 
-        with mock.patch.object(routes, "zone_id", return_value="z"), \
-                mock.patch.object(routes, "routes", return_value=list(old.values())), \
-                mock.patch.object(routes, "call", side_effect=update), \
-                mock.patch.object(static, "patterns", return_value=set(old)):
+        with (
+            mock.patch.object(routes, "zone_id", return_value="z"),
+            mock.patch.object(routes, "routes", return_value=list(old.values())),
+            mock.patch.object(routes, "call", side_effect=update),
+            mock.patch.object(static, "patterns", return_value=set(old)),
+        ):
             static.routes([host])
         self.assertEqual(moved, set(old))
 
@@ -315,13 +422,17 @@ class Static(unittest.TestCase):
         import re
         import static
         from urllib.parse import urljoin, urlsplit
+
         files = static.files()
         pats = static.patterns(["synthfide.com"])
         for page in ("index.html", "zh/index.html", "check-first/index.html"):
             base = "https://synthfide.com/" + static.url(page)
             refs = re.findall(r'<(?:link[^>]+href|script[^>]+src)="([^"]+)"', files[page].decode("utf-8"))
-            local = [u for u in map(lambda r: urlsplit(urljoin(base, r)), refs)
-                     if u.netloc == "synthfide.com" and u.path.endswith((".css", ".js"))]
+            local = [
+                u
+                for u in map(lambda r: urlsplit(urljoin(base, r)), refs)
+                if u.netloc == "synthfide.com" and u.path.endswith((".css", ".js"))
+            ]
             self.assertTrue(local, page)
             for u in local:
                 self.assertIn(u.netloc + u.path + (("?" + u.query) if u.query else ""), pats, (page, u.geturl()))
@@ -330,20 +441,26 @@ class Static(unittest.TestCase):
         # browsers kept showing the old logo in the tab after the icon file had changed
         import re
         import static
+
         files = static.files()
-        icons = lambda page: re.findall(r'<link rel="(?:icon|apple-touch-icon)"[^>]* href="[./]*([^"]+)"', page.decode("utf-8"))
+        icons = lambda page: re.findall(
+            r'<link rel="(?:icon|apple-touch-icon)"[^>]* href="[./]*([^"]+)"', page.decode("utf-8")
+        )
         for page in [p for p in files if p.endswith(".html")]:
             self.assertTrue(icons(files[page]), page)
             for icon in icons(files[page]):
                 self.assertRegex(icon, r"^assets/[\w-]+\.[0-9a-f]{10}\.(ico|png)$", page)
                 self.assertEqual(files[icon], files[re.sub(r"\.[0-9a-f]{10}\.", ".", icon)], page)
         page = b'<link rel="icon" href="../assets/favicon.ico">'
-        old, new = (static.with_current_icons({"zh/index.html": page, "assets/favicon.ico": data}) for data in (b"old", b"new"))
+        old, new = (
+            static.with_current_icons({"zh/index.html": page, "assets/favicon.ico": data}) for data in (b"old", b"new")
+        )
         self.assertNotEqual(icons(old["zh/index.html"]), icons(new["zh/index.html"]))
 
     def test_the_icon_is_also_at_the_usual_address(self):
         # /favicon.ico answered 404, so services that look there for the site's icon found none
         import static
+
         files = static.files()
         self.assertEqual(files["favicon.ico"], files["assets/favicon.ico"])
         self.assertIn("synthfide.com/favicon.ico", static.patterns(["synthfide.com"]))
@@ -353,6 +470,7 @@ class Static(unittest.TestCase):
         import re
         import static
         from urllib.parse import urljoin, urlsplit
+
         files = static.files()
         shown = set()
         for page in [p for p in files if p.endswith(".html")]:
@@ -368,10 +486,13 @@ class Static(unittest.TestCase):
         self.assertEqual(len(tiers), 6)
         for t in tiers:
             self.assertIn(folder + t + ext, files)
-        self.assertEqual({f"assets/planets/{t}-large.webp" for t in tiers}, {p for p in shown if p.endswith("-large.webp")})
+        self.assertEqual(
+            {f"assets/planets/{t}-large.webp" for t in tiers}, {p for p in shown if p.endswith("-large.webp")}
+        )
 
     def test_gallery_versions_are_exact_routes_and_only_aliases_are_immutable(self):
         import hashlib, re, static
+
         fs = static.files()
         routes = static.patterns(["example.com"])
         for page in ("index.html", "zh/index.html"):
@@ -384,25 +505,40 @@ class Static(unittest.TestCase):
                 self.assertIn("example.com/" + alias, routes)
                 self.assertEqual(fs[alias], fs["assets/" + original])
                 self.assertEqual(version, hashlib.sha256(fs[alias]).hexdigest()[:10])
-        self.assertIn("/assets/gallery/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable", static.HEADERS)
+        self.assertIn(
+            "/assets/gallery/*\n  ! Cache-Control\n  Cache-Control: public, max-age=31536000, immutable", static.HEADERS
+        )
         self.assertEqual(1, static.HEADERS.count("immutable"))
 
     def test_new_files_are_routed_before_the_deploy_and_served_files_are_left_alone(self):
         import routes
         import static
         import verify
+
         pats = {"example.com/", "example.com/a.webp", "example.com/moved.webp"}
         answers = {"https://example.com/a.webp": 404, "https://example.com/moved.webp": 200}
-        with mock.patch.object(routes, "zone_id", return_value="z"), \
-                mock.patch.object(routes, "routes", return_value=[{"pattern": "example.com/", "id": "1"}]), \
-                mock.patch.object(routes, "call") as call, \
-                mock.patch.object(static, "patterns", return_value=pats), \
-                mock.patch.object(verify, "get", side_effect=lambda u: (answers[u], b"", {})):
+        with (
+            mock.patch.object(routes, "zone_id", return_value="z"),
+            mock.patch.object(routes, "routes", return_value=[{"pattern": "example.com/", "id": "1"}]),
+            mock.patch.object(routes, "call") as call,
+            mock.patch.object(static, "patterns", return_value=pats),
+            mock.patch.object(verify, "get", side_effect=lambda u: (answers[u], b"", {})),
+        ):
             static.ahead(["example.com"])
-        call.assert_called_once_with("POST", "/zones/z/workers/routes", {"pattern": "example.com/a.webp", "script": static.WORKER})
-        steps = open(os.path.join(os.path.dirname(__file__), "..", "..", ".github", "workflows", "site-static.yml")).read()
-        self.assertLess(steps.index("static.py ahead"), steps.index('"$GITHUB_WORKSPACE/deploy/cloudflare/clock/node_modules/.bin/wrangler" deploy'))
-        self.assertLess(steps.index('"$GITHUB_WORKSPACE/deploy/cloudflare/clock/node_modules/.bin/wrangler" deploy'), steps.index("static.py routes"))
+        call.assert_called_once_with(
+            "POST", "/zones/z/workers/routes", {"pattern": "example.com/a.webp", "script": static.WORKER}
+        )
+        steps = open(
+            os.path.join(os.path.dirname(__file__), "..", "..", ".github", "workflows", "site-static.yml")
+        ).read()
+        self.assertLess(
+            steps.index("static.py ahead"),
+            steps.index('"$GITHUB_WORKSPACE/deploy/cloudflare/clock/node_modules/.bin/wrangler" deploy'),
+        )
+        self.assertLess(
+            steps.index('"$GITHUB_WORKSPACE/deploy/cloudflare/clock/node_modules/.bin/wrangler" deploy'),
+            steps.index("static.py routes"),
+        )
 
     def test_every_step_that_reads_the_account_is_given_it(self):
         folder = os.path.join(os.path.dirname(__file__), "..", "..", ".github", "workflows")
@@ -411,9 +547,16 @@ class Static(unittest.TestCase):
             text = open(os.path.join(folder, name)).read()
             above = text.split("\n    steps:")[0]
             for step in re.split(r"\n      - ", text)[1:]:
-                for word, needs in (("routes.py live", "ACCOUNT_ID"), ("routes.py apply", "ACCOUNT_ID"), ("routes.py ", "API_TOKEN"),
-                                    ("static.py ahead", "API_TOKEN"), ("static.py routes", "API_TOKEN"), ("/d1_schema.py", "API_TOKEN"),
-                                    ("cloudflare/deploy.sh", "ACCOUNT_ID"), ("cloudflare/deploy.sh", "API_TOKEN")):
+                for word, needs in (
+                    ("routes.py live", "ACCOUNT_ID"),
+                    ("routes.py apply", "ACCOUNT_ID"),
+                    ("routes.py ", "API_TOKEN"),
+                    ("static.py ahead", "API_TOKEN"),
+                    ("static.py routes", "API_TOKEN"),
+                    ("/d1_schema.py", "API_TOKEN"),
+                    ("cloudflare/deploy.sh", "ACCOUNT_ID"),
+                    ("cloudflare/deploy.sh", "API_TOKEN"),
+                ):
                     if word in step.split("run:", 1)[-1] and "run:" in step:
                         checked += 1
                         self.assertIn(f"CLOUDFLARE_{needs}: ", step + above, f"{name}: {step.splitlines()[0]}")
@@ -421,6 +564,7 @@ class Static(unittest.TestCase):
 
     def test_every_route_is_exact_so_it_wins_over_the_big_workers(self):
         import static
+
         pats = static.patterns(["synthfide.com"])
         self.assertIn("synthfide.com/", pats)
         self.assertIn("synthfide.com/zh/", pats)
@@ -430,6 +574,7 @@ class Static(unittest.TestCase):
 
     def test_build_writes_a_worker_with_short_browser_cache(self):
         import static
+
         with tempfile.TemporaryDirectory() as d:
             static.build(d)
             with open(os.path.join(d, "wrangler.toml")) as fh:
@@ -443,6 +588,7 @@ class Static(unittest.TestCase):
 
     def test_verify_leaves_these_files_to_the_static_check(self):
         import static
+
         with tempfile.TemporaryDirectory() as d:
             for p in ("index.html", "assets/site.css", "mcp/s/a/index.html"):
                 os.makedirs(os.path.dirname(os.path.join(d, p)) or d, exist_ok=True)
@@ -453,15 +599,25 @@ class Static(unittest.TestCase):
 
     def test_a_change_to_anything_the_home_page_is_built_from_publishes_it(self):
         import re
+
         root = os.path.join(os.path.dirname(__file__), "..", "..")
         builder = open(os.path.join(root, "site", "build.py")).read()
-        used = [f"mcp-score/{m}.py" for m in re.findall(r"^from (\w+) import", builder, re.M)
-                if os.path.exists(os.path.join(root, "mcp-score", m + ".py"))]
+        used = [
+            f"mcp-score/{m}.py"
+            for m in re.findall(r"^from (\w+) import", builder, re.M)
+            if os.path.exists(os.path.join(root, "mcp-score", m + ".py"))
+        ]
         self.assertIn("mcp-score/site_search.py", used)
         flow = open(os.path.join(root, ".github", "workflows", "site-static.yml")).read()
         # the two lists that start it, as the lines in force: a line commented out does not count
-        lists = {name: re.findall(r'^      - "([^"]+)"$', body, re.M) for name, body in
-                 re.findall(r"^  (push|pull_request):.*\n(?:    (?!paths:).*\n)*    paths:\n((?:      .*\n)+)", flow.split("\njobs:")[0], re.M)}
+        lists = {
+            name: re.findall(r'^      - "([^"]+)"$', body, re.M)
+            for name, body in re.findall(
+                r"^  (push|pull_request):.*\n(?:    (?!paths:).*\n)*    paths:\n((?:      .*\n)+)",
+                flow.split("\njobs:")[0],
+                re.M,
+            )
+        }
         self.assertEqual(set(lists), {"push", "pull_request"})
         for name, listed in lists.items():
             for p in [*used, "site/build.py", "site/cases.json", "check-first/index.html", "agents/home-examples.json"]:
@@ -469,6 +625,7 @@ class Static(unittest.TestCase):
 
     def test_a_merge_skips_the_site_build_only_for_files_the_static_worker_publishes(self):
         import re
+
         root = os.path.join(os.path.dirname(__file__), "..", "..", ".github", "workflows")
         score = open(os.path.join(root, "mcp-score.yml")).read()
         ignored = re.search(r"paths-ignore: \[(.*?)\]", score, re.S).group(1)

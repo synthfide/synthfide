@@ -35,29 +35,49 @@ class Usage(unittest.TestCase):
             self.assertEqual([lv for _, lv in usage.reached({"object_requests": n})], want)
 
     def test_warns_before_half_when_the_pace_would_pass_the_limit(self):
-        self.assertEqual(usage.reached({"object_requests": 30_000}, .25), [("object_requests", 0)])
-        self.assertEqual(usage.reached({"object_requests": 30_000}, .5), [])
+        self.assertEqual(usage.reached({"object_requests": 30_000}, 0.25), [("object_requests", 0)])
+        self.assertEqual(usage.reached({"object_requests": 30_000}, 0.5), [])
         self.assertEqual(usage.reached({"object_requests": 5_000}, 1 / 24), [])  # too early in the day to tell
 
     def test_one_email_for_each_allowance_and_level(self):
         sent = []
-        for used in (NONE, {**NONE, "object_duration": 6_500}, {**NONE, "object_duration": 10_400, "database_rows_written": 50_000}):
-            self.assertEqual(usage.mail("2026-12-27", used, send=lambda subject, text, key: sent.append((key, subject, text))), [])
-        self.assertEqual([k for k, _, _ in sent], ["usage-2026-12-27-object_duration-50", "usage-2026-12-27-object_duration-80",
-                                                   "usage-2026-12-27-database_rows_written-50"])
+        for used in (
+            NONE,
+            {**NONE, "object_duration": 6_500},
+            {**NONE, "object_duration": 10_400, "database_rows_written": 50_000},
+        ):
+            self.assertEqual(
+                usage.mail("2026-12-27", used, send=lambda subject, text, key: sent.append((key, subject, text))), []
+            )
+        self.assertEqual(
+            [k for k, _, _ in sent],
+            [
+                "usage-2026-12-27-object_duration-50",
+                "usage-2026-12-27-object_duration-80",
+                "usage-2026-12-27-database_rows_written-50",
+            ],
+        )
         self.assertIn("80%", sent[1][1])
         self.assertIn("10,400", sent[1][2])
         self.assertIn("13,000", sent[1][2])
 
     def test_an_email_that_fails_holds_up_no_other_and_is_reported(self):
         send = mock.Mock(side_effect=[RuntimeError("HTTP 500"), None])
-        self.assertEqual(usage.mail("2026-12-27", {**NONE, "object_duration": 13_000, "object_requests": 60_000}, send=send), ["HTTP 500"])
+        self.assertEqual(
+            usage.mail("2026-12-27", {**NONE, "object_duration": 13_000, "object_requests": 60_000}, send=send),
+            ["HTTP 500"],
+        )
         self.assertEqual(send.call_count, 2)
 
     def test_sent_before_is_done_and_still_being_sent_is_tried_again(self):
         def refused(name):
             return urllib.error.HTTPError("", 409, "", {}, io.BytesIO(name.encode()))
-        with mock.patch.dict("os.environ", RESEND_API_KEY="k"), mock.patch("time.sleep"), mock.patch("urllib.request.urlopen") as send:
+
+        with (
+            mock.patch.dict("os.environ", RESEND_API_KEY="k"),
+            mock.patch("time.sleep"),
+            mock.patch("urllib.request.urlopen") as send,
+        ):
             send.side_effect = [refused("invalid_idempotent_request")]
             usage.post("a", "b", "c")
             send.side_effect = [refused("concurrent_idempotent_requests") for _ in range(3)]

@@ -2,6 +2,7 @@
 
 Once broke on the agent list: headings sat on the left while the numbers and labels under them were centred.
 Runs only where Node and Playwright are installed; skipped elsewhere."""
+
 import json, os, subprocess, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -54,12 +55,20 @@ class HeadersLineUp(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             page = os.path.join(tmp, "t.html")
             with open(page, "w", encoding="utf-8") as f:
-                f.write(f'<!DOCTYPE html><html class="js"><head><style>{css}</style></head><body>{TABLES}</body></html>')
+                f.write(
+                    f'<!DOCTYPE html><html class="js"><head><style>{css}</style></head><body>{TABLES}</body></html>'
+                )
             js = os.path.join(tmp, "scan.js")
             with open(js, "w", encoding="utf-8") as f:
                 f.write(SCAN)
-            r = subprocess.run(["node", js, page], capture_output=True, text=True, timeout=120, cwd=tmp,
-                               env={**os.environ, "NODE_PATH": os.environ.get("NODE_PATH", "")})
+            r = subprocess.run(
+                ["node", js, page],
+                capture_output=True,
+                text=True,
+                timeout=120,
+                cwd=tmp,
+                env={**os.environ, "NODE_PATH": os.environ.get("NODE_PATH", "")},
+            )
             self.assertEqual(r.returncode, 0, r.stderr)
             self.assertEqual(json.loads(r.stdout.strip().splitlines()[-1]), [])
 

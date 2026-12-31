@@ -9,13 +9,14 @@ the old code, proves nothing either way.
 
 Python tests run one by one under a structured unittest result; "ts:" tests run with vitest against the old
 mcp-server/src. --write stores the evidence in agents/tests/replay.json; without it the results are checked."""
+
 import json, os, re, shutil, subprocess, sys, tempfile
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, "..", ".."))
 SOURCE = ("agents", "mcp-score", "mcp-server/src", ".github/workflows")  # replaced as a whole by an old version
 COPY = ("agents", "mcp-score", "mcp-server", ".github", "assets", "site")
-RUNNER = r'''
+RUNNER = r"""
 import json, os, sys, traceback, unittest
 sys.path[:0] = [os.getcwd()]
 name, code_dirs = sys.argv[1], sys.argv[2:]
@@ -61,7 +62,7 @@ out.update(run=r.testsRun, skipped=len(r.skipped), expected_failures=len(r.expec
 if any(type(t).__name__ == "_FailedTest" for t, _ in r.errors):
     out["errors"] = [dict(e, in_code=False, test="load") for e in out["errors"]]
 print("REPLAY-RESULT " + json.dumps(out))
-'''
+"""
 
 
 def sh(*a, cwd=ROOT):
@@ -76,8 +77,12 @@ def tree(before=None, mutate=(), add=()):
     d = tempfile.mkdtemp()
     for top in COPY:
         if os.path.exists(os.path.join(ROOT, top)):
-            shutil.copytree(os.path.join(ROOT, top), os.path.join(d, top), symlinks=True,
-                            ignore=shutil.ignore_patterns("node_modules", "__pycache__", "dist", "data"))
+            shutil.copytree(
+                os.path.join(ROOT, top),
+                os.path.join(d, top),
+                symlinks=True,
+                ignore=shutil.ignore_patterns("node_modules", "__pycache__", "dist", "data"),
+            )
     if before:
         for top in SOURCE:
             for root, dirs, fs in os.walk(os.path.join(d, top)):
@@ -151,8 +156,9 @@ def vitest_result(statuses, msgs, span=None, file="agents.test.ts"):
         if not span or not at:
             return False
         a, b = ((x, 1) if isinstance(x, int) else x for x in span)  # a span of whole lines covers every column
-        b = (b[0], 10 ** 9) if isinstance(span[1], int) else b
+        b = (b[0], 10**9) if isinstance(span[1], int) else b
         return a <= (int(at.group(1)), int(at.group(2))) <= b
+
     if "failed" in statuses:
         return ("fail" if msgs and all(m.startswith("AssertionError") and inside(m) for m in msgs) else "error"), msg
     return "skipped", msg
@@ -173,10 +179,22 @@ def run(d, name, crash=None):
                 shutil.copytree(source, modules)
             else:
                 os.symlink(source, modules)
-        r = subprocess.run(["node", os.path.join(modules, "vitest", "vitest.mjs"), "run", "test/agents.test.ts", "-t", name[3:], "--reporter=json"],
-                           cwd=os.path.join(d, "mcp-server"), capture_output=True, text=True)
+        r = subprocess.run(
+            [
+                "node",
+                os.path.join(modules, "vitest", "vitest.mjs"),
+                "run",
+                "test/agents.test.ts",
+                "-t",
+                name[3:],
+                "--reporter=json",
+            ],
+            cwd=os.path.join(d, "mcp-server"),
+            capture_output=True,
+            text=True,
+        )
         try:
-            rep = json.loads(r.stdout[r.stdout.index("{"):])
+            rep = json.loads(r.stdout[r.stdout.index("{") :])
         except ValueError:
             return "error", "vitest gave no report"
         res = [t for f in rep["testResults"] for t in f["assertionResults"] if t["title"] == name[3:]]
@@ -187,8 +205,13 @@ def run(d, name, crash=None):
     cls, meth = name.split(".")
     code = [os.path.realpath(os.path.join(d, x)) for x in ("agents", "mcp-score")]
     for mod in ("test_agents", "test_invariants", "test_gates"):
-        r = subprocess.run([sys.executable, "_replay_runner.py", f"{mod}.{cls}.{meth}", *code], cwd=os.path.join(d, "agents", "tests"),
-                           capture_output=True, text=True, timeout=900)
+        r = subprocess.run(
+            [sys.executable, "_replay_runner.py", f"{mod}.{cls}.{meth}", *code],
+            cwd=os.path.join(d, "agents", "tests"),
+            capture_output=True,
+            text=True,
+            timeout=900,
+        )
         line = [l for l in r.stdout.splitlines() if l.startswith("REPLAY-RESULT ")]
         if not line:
             return "error", r.stderr[-200:]
@@ -226,12 +249,21 @@ def main(write):
                 trees[key] = tree(rp.get("before"), rp.get("mutate", ()), rp.get("add", ()))
             before = {t: run(trees[key], t, rp.get("crash")) for t in b["tests"]}
             today = {t: run(now, t) for t in b["tests"]}
-            res = {"replay": {k: v for k, v in rp.items() if k == "before"} or {"bug put back": True},
-                   "before": {t: r for t, (r, _) in before.items()}, "why": {t: m for t, (r, m) in before.items() if r in ("fail", "crash")},
-                   "now": {t: r for t, (r, _) in today.items()}}
+            res = {
+                "replay": {k: v for k, v in rp.items() if k == "before"} or {"bug put back": True},
+                "before": {t: r for t, (r, _) in before.items()},
+                "why": {t: m for t, (r, m) in before.items() if r in ("fail", "crash")},
+                "now": {t: r for t, (r, _) in today.items()},
+            }
             res["caught"] = caught(res["before"], res["now"])
             out[b["id"]] = res
-            print(b["id"], "caught" if res["caught"] else "NOT CAUGHT", res["before"], "" if res["caught"] else res["now"], flush=True)
+            print(
+                b["id"],
+                "caught" if res["caught"] else "NOT CAUGHT",
+                res["before"],
+                "" if res["caught"] else res["now"],
+                flush=True,
+            )
             if VERBOSE:
                 for t, (r, m) in before.items():
                     print("   ", t, r, m[:200])

@@ -49,237 +49,345 @@ Use --json > FILE for drafts and signatures (UTF-8). / 用 --json > 文件名 �
 ${ownerSetup}
 ${privateLimit}`;
 
-const {stdin,stderr} = process;
+const { stdin, stderr } = process;
 async function hidden(prompt: string) {
   if (!stdin.isTTY || !stderr.isTTY) throw Error();
-  stderr.write(prompt+" ");
+  stderr.write(prompt + " ");
   stdin.setRawMode(true);
   stdin.resume();
   let value = "";
   try {
-    return await new Promise<string>((resolve,reject) => {
-      const input = (ch:string, k:Key) => {
+    return await new Promise<string>((resolve, reject) => {
+      const input = (ch: string, k: Key) => {
         if (k.ctrl || k.name === "return" || k.name === "enter") {
-          stdin.off("keypress",input);
-          if (k.ctrl) reject(Error()); else resolve(value);
-        } else if (k.name === "backspace") value = value.slice(0,-1);
+          stdin.off("keypress", input);
+          if (k.ctrl) reject(Error());
+          else resolve(value);
+        } else if (k.name === "backspace") value = value.slice(0, -1);
         else if (ch && !k.meta && ch >= " ") value += ch;
       };
-      stdin.on("keypress",input);
+      stdin.on("keypress", input);
     });
-  } finally { stdin.setRawMode(false); stdin.pause(); stderr.write("\n"); }
+  } finally {
+    stdin.setRawMode(false);
+    stdin.pause();
+    stderr.write("\n");
+  }
 }
 const owner: Owner = {
-  async approve(action,content) {
-    stderr.write("\n"+ownerView(action,content,myNumber,details)+"\n");
+  async approve(action, content) {
+    stderr.write("\n" + ownerView(action, content, myNumber, details) + "\n");
     if ("stopFile" in content) {
-      const reply = await hidden("Owner on an independent device or account? Type OWNER or press Enter to cancel / 主人已在独立设备或账户操作？请输入 OWNER，回车取消");
+      const reply = await hidden(
+        "Owner on an independent device or account? Type OWNER or press Enter to cancel / 主人已在独立设备或账户操作？请输入 OWNER，回车取消",
+      );
       return reply === "OWNER";
     }
     return (await hidden("Continue? y or Enter to cancel / 继续请输入 y，直接回车取消")).toLowerCase() === "y";
   },
-  async password(recovery,creating) {
-    if (creating) stderr.write("Use a separate password with at least 12 characters. / 请设置单独的密码，至少 12 位。\n");
+  async password(recovery, creating) {
+    if (creating)
+      stderr.write("Use a separate password with at least 12 characters. / 请设置单独的密码，至少 12 位。\n");
     const pass = await hidden(recovery ? "Stop file password / 停用凭据密码" : "Signing password / 签名密码");
-    if (!pass || (creating && (pass.length < 12 || pass !== await hidden("Repeat (12+ characters) / 再输一次（至少 12 位）")))) throw Error();
+    if (
+      !pass ||
+      (creating && (pass.length < 12 || pass !== (await hidden("Repeat (12+ characters) / 再输一次（至少 12 位）"))))
+    )
+      throw Error();
     return pass;
   },
 };
 const retryWebsite = Error("Try again in a minute. / 请一分钟后重试。");
-async function post(path: string,body: object) {
-  const r = await fetch("https://mcp.synthfide.com"+path,{method:"POST",body:JSON.stringify(body),redirect:"error",headers:{"content-type":"application/json"}});
+async function post(path: string, body: object) {
+  const r = await fetch("https://mcp.synthfide.com" + path, {
+    method: "POST",
+    body: JSON.stringify(body),
+    redirect: "error",
+    headers: { "content-type": "application/json" },
+  });
   if (r.status === 503 && args[0] === "website") throw retryWebsite;
   if (!r.ok) throw Error();
   return r.json();
 }
 
 const args = process.argv.slice(2);
-async function findLink(id:string,card:string) {
-  const result = await post("/identity/links",{id,hash:cardHash(card)}) as Awaited<ReturnType<typeof activeLink>>;
+async function findLink(id: string, card: string) {
+  const result = (await post("/identity/links", { id, hash: cardHash(card) })) as Awaited<
+    ReturnType<typeof activeLink>
+  >;
   if (!result?.link) throw Error();
   return result.link;
 }
-function option(name:string) {
-  const index = args.indexOf("--"+name);
+function option(name: string) {
+  const index = args.indexOf("--" + name);
   if (index < 0) return undefined;
-  const value = args.splice(index,2)[1];
+  const value = args.splice(index, 2)[1];
   if (!value || value.startsWith("--")) throw Error();
   return value;
 }
-function flag(name:string) {
-  const i = args.indexOf("--"+name);
+function flag(name: string) {
+  const i = args.indexOf("--" + name);
   if (i < 0) return false;
-  args.splice(i,1);
+  args.splice(i, 1);
   return true;
 }
-const json = flag("json"), details = flag("details");
-let myNumber:string|undefined;
+const json = flag("json"),
+  details = flag("details");
+let myNumber: string | undefined;
 let reportedFailure = false;
-let language:"en"|"zh" = "en";
+let language: "en" | "zh" = "en";
 async function run() {
-  const root = option("home") ?? join(homedir(),".synthfide");
+  const root = option("home") ?? join(homedir(), ".synthfide");
   const lang = option("lang") ?? (Intl.DateTimeFormat().resolvedOptions().locale.startsWith("zh") ? "zh" : "en");
   if (lang !== "en" && lang !== "zh") throw Error();
   language = lang;
   const zh = lang === "zh";
-  const display = <T>(value:T,text:string) => json ? value : text;
-  const fileOutput = <T>(value:T,en:string,cn:string) =>
-    json || !process.stdout.isTTY ? value : (zh ? cn : en);
-  const website = option("website"), expected_payee = option("payee"), network = option("network");
-  const send = option("send"), receive = option("receive"), ca = option("ca");
-  const confirmation = option("confirmation"), offset = option("offset"), history = option("statement-offset");
+  const display = <T>(value: T, text: string) => (json ? value : text);
+  const fileOutput = <T>(value: T, en: string, cn: string) => (json || !process.stdout.isTTY ? value : zh ? cn : en);
+  const website = option("website"),
+    expected_payee = option("payee"),
+    network = option("network");
+  const send = option("send"),
+    receive = option("receive"),
+    ca = option("ca");
+  const confirmation = option("confirmation"),
+    offset = option("offset"),
+    history = option("statement-offset");
   if (confirmation !== undefined && confirmation !== "failed" && confirmation !== "key_only") throw Error();
-  const [command,a,b,c,d,e,f,g] = args;
-  reportedFailure = confirmation === "failed" && ["check","verify","confirm","listen"].includes(command);
+  const [command, a, b, c, d, e, f, g] = args;
+  reportedFailure = confirmation === "failed" && ["check", "verify", "confirm", "listen"].includes(command);
   if (!command || command === "--help") return help;
-  if (args.some(x => x.startsWith("--"))) throw Error();
-  function query(agent:string,action:string,site=website,payee=expected_payee,net=network):IdentityQuery {
+  if (args.some((x) => x.startsWith("--"))) throw Error();
+  function query(agent: string, action: string, site = website, payee = expected_payee, net = network): IdentityQuery {
     if (action !== "connect" && action !== "share_data" && action !== "pay") throw Error();
-    return {agent:did.parse(agent),action,website:site,expected_payee:payee,network:net,
-      confirmation:confirmation as IdentityQuery["confirmation"],offset:offset === undefined ? undefined : Number(offset),
-      statement_offset:history === undefined ? undefined : Number(history)};
+    return {
+      agent: did.parse(agent),
+      action,
+      website: site,
+      expected_payee: payee,
+      network: net,
+      confirmation: confirmation as IdentityQuery["confirmation"],
+      offset: offset === undefined ? undefined : Number(offset),
+      statement_offset: history === undefined ? undefined : Number(history),
+    };
   }
-  const lookup = async (q:IdentityQuery) => {
-    const result = await remoteLookup(q,lang);
+  const lookup = async (q: IdentityQuery) => {
+    const result = await remoteLookup(q, lang);
     if (result.reasons?.includes("FAILED")) reportedFailure = true;
     if (!reportedFailure) return result;
     process.exitCode = 1;
-    return {...result,...conclusion(result.evidence,"failed",result.reasons,lang)};
+    return { ...result, ...conclusion(result.evidence, "failed", result.reasons, lang) };
   };
-  async function change(value:Promise<unknown>,en:string,cn:string) {
-    return display(await value,zh ? cn : en);
+  async function change(value: Promise<unknown>, en: string, cn: string) {
+    return display(await value, zh ? cn : en);
   }
   if (website || expected_payee || network) {
-    if (!["check","verify","confirm","listen"].includes(command)) throw Error();
+    if (!["check", "verify", "confirm", "listen"].includes(command)) throw Error();
   }
-  async function active(id:string) {
-    const found = await lookup({agent:id});
+  async function active(id: string) {
+    const found = await lookup({ agent: id });
     if (found.status === "mismatch" || found.reasons?.includes("FAILED")) throw Error();
     const row = found.records?.identity;
     if (!row || row.id !== id || row.stopped_at) throw Error();
     return row;
   }
-  switch(command) {
+  switch (command) {
     case "draft":
-      if (f === "private") stderr.write(privateLimit+"\n");
-      return fileOutput(draft(a,b,c,d,e,f,g),"Draft ready. Use --json > FILE to save a draft.","草稿已准备好。需要保存时请用 --json > 文件名。");
+      if (f === "private") stderr.write(privateLimit + "\n");
+      return fileOutput(
+        draft(a, b, c, d, e, f, g),
+        "Draft ready. Use --json > FILE to save a draft.",
+        "草稿已准备好。需要保存时请用 --json > 文件名。",
+      );
     case "revise": {
-      const next = revise(read(a),b,c);
-      if (next.scope === "private") stderr.write(privateLimit+"\n");
-      return fileOutput(next,"Updated draft ready. Use --json > FILE to save it.","新版草稿已准备好。需要保存时请用 --json > 文件名。");
+      const next = revise(read(a), b, c);
+      if (next.scope === "private") stderr.write(privateLimit + "\n");
+      return fileOutput(
+        next,
+        "Updated draft ready. Use --json > FILE to save it.",
+        "新版草稿已准备好。需要保存时请用 --json > 文件名。",
+      );
     }
-    case "stop": return change(disable(a,owner,post),"Number permanently disabled.","编号已永久停用。");
-    case "ask": return fileOutput(question(a,b,c),"Question ready. Use --json > FILE to save a question.","问题已准备好。需要保存时请用 --json > 文件名。");
+    case "stop":
+      return change(disable(a, owner, post), "Number permanently disabled.", "编号已永久停用。");
+    case "ask":
+      return fileOutput(
+        question(a, b, c),
+        "Question ready. Use --json > FILE to save a question.",
+        "问题已准备好。需要保存时请用 --json > 文件名。",
+      );
     case "verify": {
       let m, reply;
-      try { m = challenge.parse(read(a)); }
-      catch { throw new ConfirmationFailed(); }
-      try { reply = signedAnswer.parse(read(b)); }
-      catch { reportedFailure = true; }
-      const q = query(m.id,m.purpose);
+      try {
+        m = challenge.parse(read(a));
+      } catch {
+        throw new ConfirmationFailed();
+      }
+      try {
+        reply = signedAnswer.parse(read(b));
+      } catch {
+        reportedFailure = true;
+      }
+      const q = query(m.id, m.purpose);
       const result = await lookup(q);
-      let proof:"failed"|"key_only"|undefined = reportedFailure ? "failed" : undefined;
+      let proof: "failed" | "key_only" | undefined = reportedFailure ? "failed" : undefined;
       if (!proof && result.records?.identity && !result.evidence.stopped)
-        proof = confirm(m,reply,result.records.identity) === "failed" ? "failed" : "key_only";
-      const checked = {...result,proof,...conclusion(result.evidence,proof,result.reasons,lang)};
+        proof = confirm(m, reply, result.records.identity) === "failed" ? "failed" : "key_only";
+      const checked = { ...result, proof, ...conclusion(result.evidence, proof, result.reasons, lang) };
       if (checked.status === "mismatch") process.exitCode = 1;
-      return display(checked,lookupView(checked,zh,q));
+      return display(checked, lookupView(checked, zh, q));
     }
     case "check": {
-      const q = query(a,b,c,d,e);
+      const q = query(a, b, c, d, e);
       const result = await lookup(q);
-      return display(result,lookupView(result,zh,q));
+      return display(result, lookupView(result, zh, q));
     }
   }
-  const agent = local(root,a,owner);
+  const agent = local(root, a, owner);
   if (command === "init") {
     const info = await agent.init(b);
-    return display(info,(zh ? "已在本机创建并另存停用凭据。尚未公开。编号 " : "Created locally and saved the separate stop file. Still private. Number ")+info.id);
+    return display(
+      info,
+      (zh
+        ? "已在本机创建并另存停用凭据。尚未公开。编号 "
+        : "Created locally and saved the separate stop file. Still private. Number ") + info.id,
+    );
   }
-  const {id} = agent.info();
+  const { id } = agent.info();
   myNumber = id;
   if (command === "show" || command === "status") {
     const state = agent.state();
-    if (command === "show") return display(state,localView(state,zh));
-    const published = (await lookup({agent:id})).records?.identity;
-    return display({local:state,published},localView(state,zh,published,true));
+    if (command === "show") return display(state, localView(state, zh));
+    const published = (await lookup({ agent: id })).records?.identity;
+    return display({ local: state, published }, localView(state, zh, published, true));
   }
-  if (command === "publish") return change(agent.publish(b,post),"Number published. "+id,"已公开编号 "+id);
-  if (command === "replace-stop") return change(agent.replaceStop(b,c,post),"Stop file replaced. The old file no longer works.","停用凭据已更换。原凭据已失效。");
+  if (command === "publish") return change(agent.publish(b, post), "Number published. " + id, "已公开编号 " + id);
+  if (command === "replace-stop")
+    return change(
+      agent.replaceStop(b, c, post),
+      "Stop file replaced. The old file no longer works.",
+      "停用凭据已更换。原凭据已失效。",
+    );
   const receipt = command === "sign" || command === "upload" ? localReceipt(read(b)) : null;
   if (receipt?.message.scope === "private") {
-    stderr.write(privateLimit+"\n");
+    stderr.write(privateLimit + "\n");
     if (command !== "sign") throw Error();
-    return fileOutput(await agent.sign(receipt,agent.current()),"Signed offline. No file saved.","已离线签名。尚未保存文件。");
+    return fileOutput(
+      await agent.sign(receipt, agent.current()),
+      "Signed offline. No file saved.",
+      "已离线签名。尚未保存文件。",
+    );
   }
   const connection = command === "listen" || command === "confirm";
-  if (connection && !validFields(query(b,d))) throw Error();
+  if (connection && !validFields(query(b, d))) throw Error();
   if (command === "website") {
     if (c !== "link" && c !== "unlink") throw Error();
     storedCard.parse(b);
     if (c === "link" && !canLink(b)) throw Error();
   }
   if (connection && reportedFailure) {
-    const q = query(b,d);
+    const q = query(b, d);
     const stopped = await lookup(q);
-    return display({...stopped,...transferResult({started:false,saved:false,confirmed:false})},lookupView(stopped,zh,q));
+    return display(
+      { ...stopped, ...transferResult({ started: false, saved: false, confirmed: false }) },
+      lookupView(stopped, zh, q),
+    );
   }
   const row = await active(id);
-  if (command === "sync") return change(agent.sync(row.signing,row.recovery),"Local signing and stop keys now match the public record.","本机签名钥匙和停用凭据编号已与公开记录同步。");
-  if (command === "rotate") return change(agent.rotate(row.signing,b,post),"Signing key changed. Confirm website links again.","签名钥匙已更换。网站关联需要重新确认。");
+  if (command === "sync")
+    return change(
+      agent.sync(row.signing, row.recovery),
+      "Local signing and stop keys now match the public record.",
+      "本机签名钥匙和停用凭据编号已与公开记录同步。",
+    );
+  if (command === "rotate")
+    return change(
+      agent.rotate(row.signing, b, post),
+      "Signing key changed. Confirm website links again.",
+      "签名钥匙已更换。网站关联需要重新确认。",
+    );
   if (command === "website") {
     if (c === "unlink") {
-      const site = await findLink(id,b);
-      return change(agent.website(b,row.signing,site.observation,site.version+1,"unlink",post),
-        "Website link ended.","网站关联已解除。");
+      const site = await findLink(id, b);
+      return change(
+        agent.website(b, row.signing, site.observation, site.version + 1, "unlink", post),
+        "Website link ended.",
+        "网站关联已解除。",
+      );
     }
-    const result = await lookup({agent:id,website:b});
+    const result = await lookup({ agent: id, website: b });
     const site = result.records?.site;
-    if (!site || site.card !== b || site.declared !== id || result.evidence.conflict || !result.observed_claim) throw Error();
-    return change(agent.website(b,row.signing,site.observation,site.version+1,"link",post),
-      "Website link signed.","已签名确认网站关联。");
+    if (!site || site.card !== b || site.declared !== id || result.evidence.conflict || !result.observed_claim)
+      throw Error();
+    return change(
+      agent.website(b, row.signing, site.observation, site.version + 1, "link", post),
+      "Website link signed.",
+      "已签名确认网站关联。",
+    );
   }
   if (receipt) {
     const other = await active(id === receipt.message.client ? receipt.message.provider : receipt.message.client);
-    return command === "upload" ? change(agent.upload(receipt,row.signing,other.signing,post),"Receipt published.","收据已公开。") :
-      fileOutput(await agent.sign(receipt,row.signing,other.signing),"Signed. No file saved or published.","已签名。尚未保存或公开文件。");
+    return command === "upload"
+      ? change(agent.upload(receipt, row.signing, other.signing, post), "Receipt published.", "收据已公开。")
+      : fileOutput(
+          await agent.sign(receipt, row.signing, other.signing),
+          "Signed. No file saved or published.",
+          "已签名。尚未保存或公开文件。",
+        );
   }
-  if (command === "answer") return fileOutput(await agent.answer(read(b),row.signing,c,d),"Reply signed. No file saved.","答复已签名。尚未保存文件。");
+  if (command === "answer")
+    return fileOutput(
+      await agent.answer(read(b), row.signing, c, d),
+      "Reply signed. No file saved.",
+      "答复已签名。尚未保存文件。",
+    );
   if (!connection) throw Error();
-  const q = query(b,d);
+  const q = query(b, d);
   if (id === b || ((send || receive) && d !== "share_data")) throw Error();
-  const progress = {started:false,saved:false,confirmed:false};
+  const progress = { started: false, saved: false, confirmed: false };
   const before = await lookup(q);
   if (!before.records?.identity || before.status === "mismatch" || before.status === "unknown") {
     process.exitCode = 1;
-    return display({...before,...transferResult(progress)},lookupView(before,zh,q));
+    return display({ ...before, ...transferResult(progress) }, lookupView(before, zh, q));
   }
-  const [host,port] = c.split(":");
+  const [host, port] = c.split(":");
   if (!/^[a-zA-Z0-9.-]+:\d{1,5}$/.test(c)) throw Error();
   const outbound = send ? readFileSync(send) : null;
-  const server = command === "listen" ? createServer({cert:readFileSync(e),key:readFileSync(f),minVersion:"TLSv1.3"}) : null;
-  let socket:TLSSocket|undefined;
+  const server =
+    command === "listen" ? createServer({ cert: readFileSync(e), key: readFileSync(f), minVersion: "TLSv1.3" }) : null;
+  let socket: TLSSocket | undefined;
   let result = before;
-  let failed = false, unavailable = false;
+  let failed = false,
+    unavailable = false;
   async function readProof() {
-    try { return await readMessage(socket!); }
-    catch { throw new ConfirmationFailed(); }
+    try {
+      return await readMessage(socket!);
+    } catch {
+      throw new ConfirmationFailed();
+    }
   }
   try {
     if (server) {
       server.maxConnections = 1;
-      const incoming = once(server,"secureConnection",{signal:AbortSignal.timeout(120000)});
-      server.listen(Number(port),host,()=>stderr.write("Waiting for the other side / 等待对方连接\n"));
+      const incoming = once(server, "secureConnection", { signal: AbortSignal.timeout(120000) });
+      server.listen(Number(port), host, () => stderr.write("Waiting for the other side / 等待对方连接\n"));
       socket = (await incoming)[0] as TLSSocket;
     } else {
-      socket = connect({host,port:Number(port),servername:isIP(host) ? undefined : host,ca:ca ? readFileSync(ca) : undefined,minVersion:"TLSv1.3",rejectUnauthorized:true});
-      socket.setTimeout(120000,()=>socket?.destroy());
-      await once(socket,"secureConnect",{signal:AbortSignal.timeout(120000)});
+      socket = connect({
+        host,
+        port: Number(port),
+        servername: isIP(host) ? undefined : host,
+        ca: ca ? readFileSync(ca) : undefined,
+        minVersion: "TLSv1.3",
+        rejectUnauthorized: true,
+      });
+      socket.setTimeout(120000, () => socket?.destroy());
+      await once(socket, "secureConnect", { signal: AbortSignal.timeout(120000) });
     }
-    socket.on("error",()=>socket?.destroy());
-    socket.setTimeout(120000,()=>socket?.destroy());
-    const own = question(b,c,d,socket);
-    socket.write(JSON.stringify(own)+"\n");
+    socket.on("error", () => socket?.destroy());
+    socket.setTimeout(120000, () => socket?.destroy());
+    const own = question(b, c, d, socket);
+    socket.write(JSON.stringify(own) + "\n");
     const challengeResult = challenge.safeParse(await readProof());
     if (!challengeResult.success) throw new ConfirmationFailed();
     const peer = challengeResult.data;
@@ -287,40 +395,56 @@ async function run() {
       failed = true;
       throw Error();
     }
-    stderr.write("Expected peer / 要核对的对方编号  "+b+"\n");
-    const answer = await agent.answer(peer,row.signing,c,d,socket);
-    socket.write(JSON.stringify(answer)+"\n");
+    stderr.write("Expected peer / 要核对的对方编号  " + b + "\n");
+    const answer = await agent.answer(peer, row.signing, c, d, socket);
+    socket.write(JSON.stringify(answer) + "\n");
     const parsed = signedAnswer.safeParse(await readProof());
     if (!parsed.success) throw new ConfirmationFailed();
     const reply = parsed.data;
-    try { result = await lookup(q); }
-    catch { unavailable = true; throw Error(); }
-    const proof = result.records?.identity ? confirm(own,reply,result.records.identity,socket) : undefined;
+    try {
+      result = await lookup(q);
+    } catch {
+      unavailable = true;
+      throw Error();
+    }
+    const proof = result.records?.identity ? confirm(own, reply, result.records.identity, socket) : undefined;
     failed = proof === "failed" || result.reasons.includes("FAILED");
-    if (failed || result.status === "mismatch" || result.status === "unknown" || proof !== "confirmed") process.exitCode = 1;
-    const live = conclusion(result.evidence,proof,result.reasons,lang);
+    if (failed || result.status === "mismatch" || result.status === "unknown" || proof !== "confirmed")
+      process.exitCode = 1;
+    const live = conclusion(result.evidence, proof, result.reasons, lang);
     if (proof === "confirmed" && live.status !== "mismatch" && live.status !== "unknown") {
       stderr.write("Peer confirmed on this connection only. / 已在这条连接核实对方，仅本次有效。\n");
-      stderr.write([live.next,...live.explanation].join("\n")+"\n");
+      stderr.write([live.next, ...live.explanation].join("\n") + "\n");
       if (send || receive) {
-        await agent.allowTransfer(row.signing,
-          {id:b,address:c,purpose:d,send,receive,bytes:outbound?.length});
-        await exchange(socket,own,peer,reply,result.records!.identity,outbound,!!receive,{
-          progress, signing:row.signing,
+        await agent.allowTransfer(row.signing, {
+          id: b,
+          address: c,
+          purpose: d,
+          send,
+          receive,
+          bytes: outbound?.length,
+        });
+        await exchange(socket, own, peer, reply, result.records!.identity, outbound, !!receive, {
+          progress,
+          signing: row.signing,
           async refresh() {
             try {
-              const [mine,theirs] = await Promise.all([lookup({agent:id}),lookup(q)]);
+              const [mine, theirs] = await Promise.all([lookup({ agent: id }), lookup(q)]);
               result = theirs;
               if (agent.current() !== row.signing) throw new ConfirmationFailed();
-              if (!mine.records?.identity || !theirs.records?.identity ||
-                  [mine,theirs].some(x=>x.status === "unknown" || x.reasons.includes("UNAVAILABLE"))) unavailable = true;
-              return [mine,theirs];
+              if (
+                !mine.records?.identity ||
+                !theirs.records?.identity ||
+                [mine, theirs].some((x) => x.status === "unknown" || x.reasons.includes("UNAVAILABLE"))
+              )
+                unavailable = true;
+              return [mine, theirs];
             } catch (error) {
               unavailable = !(error instanceof ConfirmationFailed);
               throw error;
             }
           },
-          save:receive ? bytes=>writeFileSync(receive,bytes,{flag:"wx",mode:0o600}) : undefined,
+          save: receive ? (bytes) => writeFileSync(receive, bytes, { flag: "wx", mode: 0o600 }) : undefined,
         });
       }
     }
@@ -335,21 +459,33 @@ async function run() {
   if ((send || receive) && !progress.confirmed) process.exitCode = 1;
   const facts = new Set(result.reasons);
   if (unavailable) facts.add("UNAVAILABLE");
-  const decision = conclusion(result.evidence,failed || reportedFailure ? "failed" : undefined,[...facts],lang);
-  const message = send || receive ? transferView(progress,zh) : "";
-  return display({action:d,...transferResult(progress),message,closed:true,...decision},
-    [message,decision.next,...decision.explanation].filter(Boolean).join("\n"));
+  const decision = conclusion(result.evidence, failed || reportedFailure ? "failed" : undefined, [...facts], lang);
+  const message = send || receive ? transferView(progress, zh) : "";
+  return display(
+    { action: d, ...transferResult(progress), message, closed: true, ...decision },
+    [message, decision.next, ...decision.explanation].filter(Boolean).join("\n"),
+  );
 }
 
 emitKeypressEvents(stdin);
 try {
   const result = await run();
-  console.log(typeof result === "string" ? result : JSON.stringify(result,null,2));
+  console.log(typeof result === "string" ? result : JSON.stringify(result, null, 2));
 } catch (error) {
   if (error === retryWebsite) console.error(retryWebsite.message);
   else if (reportedFailure || error instanceof ConfirmationFailed) {
-    const result = conclusion({base:"unknown",linked:false,conflict:false,stopped:false,payeeMissing:false},"failed",[],language);
-    console.log(json ? JSON.stringify({...result,proof:"failed"}) : [result.next,...result.explanation].join("\n"));
-  } else console.error("Stopped. Ask your owner. Check files and passwords. After a missing reply use status and sync. / 已停止，先问主人。请核对文件和密码。未收到回复时用 status 核对、sync 恢复。");
+    const result = conclusion(
+      { base: "unknown", linked: false, conflict: false, stopped: false, payeeMissing: false },
+      "failed",
+      [],
+      language,
+    );
+    console.log(
+      json ? JSON.stringify({ ...result, proof: "failed" }) : [result.next, ...result.explanation].join("\n"),
+    );
+  } else
+    console.error(
+      "Stopped. Ask your owner. Check files and passwords. After a missing reply use status and sync. / 已停止，先问主人。请核对文件和密码。未收到回复时用 status 核对、sync 恢复。",
+    );
   process.exitCode = 1;
 }

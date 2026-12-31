@@ -21,6 +21,7 @@ the earlier versions is not taken for one that is down; a session it opens is en
 
 What is kept: per address key (a hash, never the address) the first day it was asked and one character a day.
 """
+
 import errno
 import gzip
 import http.client
@@ -42,12 +43,12 @@ import tool_list as TL
 
 FORMAT = 1
 DAYS = 30
-ENOUGH = 7            # counted days before the page shows numbers; until then only the latest answer
-STALE = 3             # a state whose newest day is older than this many days is not shown
-TIMEOUT = 10          # one whole request and answer, in seconds
-RETRY_AFTER = 600     # seconds between the two attempts at one address
+ENOUGH = 7  # counted days before the page shows numbers; until then only the latest answer
+STALE = 3  # a state whose newest day is older than this many days is not shown
+TIMEOUT = 10  # one whole request and answer, in seconds
+RETRY_AFTER = 600  # seconds between the two attempts at one address
 WORKERS = 96
-COST = 2              # requests one attempt can take: the question, and the end of a session it opened
+COST = 2  # requests one attempt can take: the question, and the end of a session it opened
 REFERENCES = ("https://www.wikipedia.org/", "https://www.python.org/", "https://www.mozilla.org/")
 KEY = re.compile(r"[0-9a-f]{16}")
 BadState = TL.BadState
@@ -65,8 +66,17 @@ def ask(url, body, headers, method="POST", timeout=TIMEOUT, connect=TL._connect)
     timer.daemon = True
     timer.start()
     try:
-        conn.request(method, p.path or "/", body=body, headers={
-            "User-Agent": TL.UA, "Content-Type": "application/json", "Accept": "application/json, text/event-stream", **headers})
+        conn.request(
+            method,
+            p.path or "/",
+            body=body,
+            headers={
+                "User-Agent": TL.UA,
+                "Content-Type": "application/json",
+                "Accept": "application/json, text/event-stream",
+                **headers,
+            },
+        )
         r = conn.getresponse()
         hd, msg = {k.lower(): v for k, v in r.getheaders()}, None
         if method == "POST" and r.status not in PLAIN and r.status < 500:
@@ -79,7 +89,11 @@ def ask(url, body, headers, method="POST", timeout=TIMEOUT, connect=TL._connect)
                 msg = None  # the answer came, but holds no whole message
         return r.status, msg, hd
     except Exception as ex:
-        if time.time() >= deadline and not isinstance(ex, (TL.NonPublicAddress, socket.gaierror)) and str(ex) not in OUR_LOOKUPS:
+        if (
+            time.time() >= deadline
+            and not isinstance(ex, (TL.NonPublicAddress, socket.gaierror))
+            and str(ex) not in OUR_LOOKUPS
+        ):
             raise TimeoutError from ex  # the timer shut the socket: whatever error that gave means "not in time"
         raise
     finally:
@@ -106,8 +120,15 @@ def judge(status, msg):
     return "1" if isinstance(e, dict) and type(e.get("code")) is int and isinstance(e.get("message"), str) else "?"
 
 
-THEIRS = (TimeoutError, ConnectionRefusedError, ConnectionResetError, ConnectionAbortedError, BrokenPipeError, ssl.SSLError,
-          http.client.HTTPException)
+THEIRS = (
+    TimeoutError,
+    ConnectionRefusedError,
+    ConnectionResetError,
+    ConnectionAbortedError,
+    BrokenPipeError,
+    ssl.SSLError,
+    http.client.HTTPException,
+)
 
 
 def failed(ex):
@@ -122,8 +143,12 @@ def failed(ex):
 def probe(url, earlier=False, send=ask):
     """(result, what happened, [Retry-After of each request to wait]) of one attempt: at most COST requests."""
     if earlier:
-        body = {"jsonrpc": "2.0", "id": 1, "method": "initialize",
-                "params": {"protocolVersion": TL.LEGACY[0], "capabilities": {}, "clientInfo": TL.CLIENT}}
+        body = {
+            "jsonrpc": "2.0",
+            "id": 1,
+            "method": "initialize",
+            "params": {"protocolVersion": TL.LEGACY[0], "capabilities": {}, "clientInfo": TL.CLIENT},
+        }
         headers = {}
     else:
         body = {"jsonrpc": "2.0", "id": 1, "method": "tools/list", "params": {"_meta": TL._meta()}}
@@ -147,6 +172,7 @@ def probe(url, earlier=False, send=ask):
 def references_ok(urls=REFERENCES):
     """Whether our own network works: at least two of three well-known sites answer."""
     import urllib.request
+
     n = 0
     for u in urls:
         try:
@@ -179,7 +205,11 @@ def empty():
 
 def check_state(doc):
     """doc itself when whole, else BadState. servers: {key: [first day asked, one character a day up to doc's day]}."""
-    if not isinstance(doc, dict) or doc.get("v") != FORMAT or set(doc) != {"v", "day", "servers", "wait", "rates", "used"}:
+    if (
+        not isinstance(doc, dict)
+        or doc.get("v") != FORMAT
+        or set(doc) != {"v", "day", "servers", "wait", "rates", "used"}
+    ):
         raise BadState("not an uptime state of this format")
     day = doc["day"]
     if day is not None and not _is_day(day):
@@ -187,15 +217,31 @@ def check_state(doc):
     if not isinstance(doc["servers"], dict) or (doc["servers"] and day is None):
         raise BadState("servers")
     for k, e in doc["servers"].items():
-        if not (KEY.fullmatch(k) and isinstance(e, list) and len(e) == 2 and _is_day(e[0]) and e[0] <= day and isinstance(e[1], str)
-                and re.fullmatch(r"[01?-]{1,%d}" % DAYS, e[1]) and len(e[1]) == min(DAYS, _days(e[0], day) + 1)):
+        if not (
+            KEY.fullmatch(k)
+            and isinstance(e, list)
+            and len(e) == 2
+            and _is_day(e[0])
+            and e[0] <= day
+            and isinstance(e[1], str)
+            and re.fullmatch(r"[01?-]{1,%d}" % DAYS, e[1])
+            and len(e[1]) == min(DAYS, _days(e[0], day) + 1)
+        ):
             raise BadState("an address entry of the wrong shape")
     if not (isinstance(doc["wait"], dict) and all(isinstance(h, str) and TL._is_ts(t) for h, t in doc["wait"].items())):
         raise BadState("a host wait of the wrong shape")
-    if not (isinstance(doc["rates"], list) and all(isinstance(r, list) and len(r) == 2 and _is_day(r[0]) and isinstance(r[1], (int, float))
-                                                   and 0 <= r[1] <= 1 for r in doc["rates"])):
+    if not (
+        isinstance(doc["rates"], list)
+        and all(
+            isinstance(r, list) and len(r) == 2 and _is_day(r[0]) and isinstance(r[1], (int, float)) and 0 <= r[1] <= 1
+            for r in doc["rates"]
+        )
+    ):
         raise BadState("rates of the wrong shape")
-    if not (isinstance(doc["used"], dict) and all(isinstance(d, str) and type(n) is int and n > 0 for d, n in doc["used"].items())):
+    if not (
+        isinstance(doc["used"], dict)
+        and all(isinstance(d, str) and type(n) is int and n > 0 for d, n in doc["used"].items())
+    ):
         raise BadState("request counts of the wrong shape")
     return doc
 
@@ -243,7 +289,9 @@ def known_today(targets, tools, day):
     out = {}
     for k in targets:
         e = tools["servers"].get(k) or {}
-        if e.get("tried_at") == day and (e["status"] in ("auth", "private", "busy", "incomplete") if "status" in e else "tools" in e):
+        if e.get("tried_at") == day and (
+            e["status"] in ("auth", "private", "busy", "incomplete") if "status" in e else "tools" in e
+        ):
             out[k] = "1"
     return out
 
@@ -262,8 +310,19 @@ def unusual(rate, before):
     return rate > 2 * usual and rate >= usual + 0.05
 
 
-def run(registry, doc, tools, budget_s=2700, workers=WORKERS, send=ask, clock=time.time, sleep=time.sleep,
-        references=references_ok, retry_after=RETRY_AFTER, keep=None):
+def run(
+    registry,
+    doc,
+    tools,
+    budget_s=2700,
+    workers=WORKERS,
+    send=ask,
+    clock=time.time,
+    sleep=time.sleep,
+    references=references_ok,
+    retry_after=RETRY_AFTER,
+    keep=None,
+):
     """(state after today, figures of the run). keep(state) puts a state on its branch and says whether it is there. It
     is called before the first request, with every address about to be asked already marked as asked, and again before
     the second attempts: a run that is cut off leaves days that are not counted, never a second visit."""
@@ -315,15 +374,23 @@ def run(registry, doc, tools, budget_s=2700, workers=WORKERS, send=ask, clock=ti
             for f in [ex.submit(host_run, g, earlier) for g in group(keys)]:
                 f.result()
 
-    first = sorted((k for k in tg if k not in results and k not in done),
-                   key=lambda k: ((doc["servers"].get(k) or ("", ""))[1][-1:] not in ("-", ""), k))
+    first = sorted(
+        (k for k in tg if k not in results and k not in done),
+        key=lambda k: ((doc["servers"].get(k) or ("", ""))[1][-1:] not in ("-", ""), k),
+    )
 
     def kept(marks, counts, about):
         """Keep a state in case the run is cut off. Any host about to be asked may then have asked us to wait unseen, so
         in that state each is left alone for a day; the state kept at the end has only the real waits."""
         rest = TL.now_ts(clock() + 86400)
         unseen = {tg[k]["host"]: rest for k in about}
-        if keep and not keep(dict(record(doc, day, marks), used=counts, wait={h: max(wait.get(h, ""), unseen.get(h, "")) for h in {*wait, *unseen}})):
+        if keep and not keep(
+            dict(
+                record(doc, day, marks),
+                used=counts,
+                wait={h: max(wait.get(h, ""), unseen.get(h, "")) for h in {*wait, *unseen}},
+            )
+        ):
             raise BadState("the state could not be kept: nobody is asked")
 
     most = dict(used)
@@ -356,11 +423,21 @@ def run(registry, doc, tools, budget_s=2700, workers=WORKERS, send=ask, clock=ti
     for v in seen.values():
         k = " then ".join(what for _, what in v)
         tally[k] = tally.get(k, 0) + 1
-    figures = {"addresses": len(tg), "reused": reused, "asked": len(seen), "asked_twice": sum(1 for v in seen.values() if len(v) > 1),
-               "not_asked": len(tg) - len(done | set(results) | set(seen)), "results": {c: list(results.values()).count(c) for c in "10?"},
-               "rate": rate, "unusual": unusual(rate, before), "references": rounds, "set_aside": aside,
-               "seconds_first": round(at_first), "seconds": round(clock() - start),
-               "answers": dict(sorted(tally.items(), key=lambda x: -x[1])[:40])}
+    figures = {
+        "addresses": len(tg),
+        "reused": reused,
+        "asked": len(seen),
+        "asked_twice": sum(1 for v in seen.values() if len(v) > 1),
+        "not_asked": len(tg) - len(done | set(results) | set(seen)),
+        "results": {c: list(results.values()).count(c) for c in "10?"},
+        "rate": rate,
+        "unusual": unusual(rate, before),
+        "references": rounds,
+        "set_aside": aside,
+        "seconds_first": round(at_first),
+        "seconds": round(clock() - start),
+        "answers": dict(sorted(tally.items(), key=lambda x: -x[1])[:40]),
+    }
     return out, figures
 
 
@@ -374,32 +451,57 @@ def fact(remote, state, name, today=None):
     if not e or _days(state["day"], today) > STALE:
         return None
     (first, s), oldest = e, _back(today, DAYS - 1)
-    marks = [(d, c) for d, c in ((_back(state["day"], len(s) - 1 - i), c) for i, c in enumerate(s)) if c in "01" and d >= oldest]
+    marks = [
+        (d, c)
+        for d, c in ((_back(state["day"], len(s) - 1 - i), c) for i, c in enumerate(s))
+        if c in "01" and d >= oldest
+    ]
     if not marks:
         return None
-    return {"checked": len(marks), "answered": sum(1 for _, c in marks if c == "1"), "window_days": DAYS,
-            "since": marks[0][0], "full_window": first <= oldest,
-            "last_checked": marks[-1][0], "last_answered": marks[-1][1] == "1"}
+    return {
+        "checked": len(marks),
+        "answered": sum(1 for _, c in marks if c == "1"),
+        "window_days": DAYS,
+        "since": marks[0][0],
+        "full_window": first <= oldest,
+        "last_checked": marks[-1][0],
+        "last_answered": marks[-1][1] == "1",
+    }
 
 
 def line(f, T, esc):
     """The one line of the server page's network address group."""
     n, k, day = f["checked"], f["answered"], esc(f["last_checked"])
-    last = T(f"Last checked {day}: it answered normally.", f"最近一次检测是 {day}，有正常回应。") if f["last_answered"] \
+    last = (
+        T(f"Last checked {day}: it answered normally.", f"最近一次检测是 {day}，有正常回应。")
+        if f["last_answered"]
         else T(f"Last checked {day}: no normal answer.", f"最近一次检测是 {day}，没有收到正常回应。")
+    )
     if n < ENOUGH:
         return last
     if f["full_window"]:
-        head = T(f"<b>Answered normally in {k} of {n} daily checks over the past 30 days.</b> ", f"<b>近 30 天检测了 {n} 次，{k} 次有正常回应。</b>")
+        head = T(
+            f"<b>Answered normally in {k} of {n} daily checks over the past 30 days.</b> ",
+            f"<b>近 30 天检测了 {n} 次，{k} 次有正常回应。</b>",
+        )
     else:
         since = esc(f["since"])
-        head = T(f"<b>Answered normally in {k} of {n} daily checks since {since}.</b> ", f"<b>从 {since} 开始检测了 {n} 次，{k} 次有正常回应。</b>")
-    note = T(" It may be offline, or it may not accept our checks.", "它可能停用了，也可能不接受我们的检测。") if k == 0 else ""
+        head = T(
+            f"<b>Answered normally in {k} of {n} daily checks since {since}.</b> ",
+            f"<b>从 {since} 开始检测了 {n} 次，{k} 次有正常回应。</b>",
+        )
+    note = (
+        T(" It may be offline, or it may not accept our checks.", "它可能停用了，也可能不接受我们的检测。")
+        if k == 0
+        else ""
+    )
     return head + last + note
 
 
-NOTE = ("Network addresses are checked once a day. A request to sign in or pay first counts as a normal answer. It does not show that every tool works.",
-        "网络地址每天检测一次，要求先登录或付款也算正常回应。检测结果不代表每个工具都能用。")
+NOTE = (
+    "Network addresses are checked once a day. A request to sign in or pay first counts as a normal answer. It does not show that every tool works.",
+    "网络地址每天检测一次，要求先登录或付款也算正常回应。检测结果不代表每个工具都能用。",
+)
 
 
 if __name__ == "__main__":
@@ -415,6 +517,7 @@ if __name__ == "__main__":
             def keep_(doc):
                 """Put the state on its branch (SCRIPT STATE BASE uptime prints the new commit); the base moves with it."""
                 import subprocess
+
                 save(a[2], doc)
                 with open(opt("--base-file"), encoding="utf-8") as f:
                     base = f.read().strip()
@@ -425,14 +528,24 @@ if __name__ == "__main__":
                 with open(opt("--base-file"), "w", encoding="utf-8") as f:
                     f.write(k.stdout.strip())
                 return True
-            state, figures_ = run(reg, state, tools_, budget_s=int(opt("--budget-minutes") or 45) * 60, keep=keep_ if opt("--keep") else None)
+
+            state, figures_ = run(
+                reg,
+                state,
+                tools_,
+                budget_s=int(opt("--budget-minutes") or 45) * 60,
+                keep=keep_ if opt("--keep") else None,
+            )
             save(a[2], state)
             if opt("--keep") and not keep_(state):
                 raise BadState("today's record could not be kept")
             print(json.dumps(figures_, indent=1))
             if figures_["unusual"] or figures_["set_aside"]:
-                print("::warning::Far more addresses than usual gave no normal answer" if not figures_["set_aside"] else
-                      "::warning::Our own network had trouble: today is not counted for any address")
+                print(
+                    "::warning::Far more addresses than usual gave no normal answer"
+                    if not figures_["set_aside"]
+                    else "::warning::Our own network had trouble: today is not counted for any address"
+                )
         elif a[:1] == ["valid"]:
             load(a[1])
         else:

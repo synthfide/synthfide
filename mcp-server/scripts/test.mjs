@@ -11,8 +11,13 @@ try {
   if (release) args.shift();
   const dist = join(root, "dist");
   const env = {
-    ...process.env, TMPDIR: root, TMP: root, TEMP: root, NODE_DISABLE_COMPILE_CACHE: "1",
-    npm_config_cache: join(root, "npm-cache"), npm_config_logs_max: "0",
+    ...process.env,
+    TMPDIR: root,
+    TMP: root,
+    TEMP: root,
+    NODE_DISABLE_COMPILE_CACHE: "1",
+    npm_config_cache: join(root, "npm-cache"),
+    npm_config_logs_max: "0",
     SF_TEST_DIST: pathToFileURL(dist + "/").href,
     SF_TEST_RELEASE: release ? "1" : "0",
   };
@@ -26,7 +31,8 @@ try {
   const { name, version, type, bin, main, files } = JSON.parse(readFileSync("package.json", "utf8"));
   writeFileSync(join(root, "package.json"), JSON.stringify({ name, version, type, bin, main, files }));
   symlinkSync(resolve("node_modules"), join(root, "node_modules"), "junction");
-  process.exitCode = run("node_modules/typescript/bin/tsc", "-p", "tsconfig.json", "--outDir", dist) ||
+  process.exitCode =
+    run("node_modules/typescript/bin/tsc", "-p", "tsconfig.json", "--outDir", dist) ||
     run("node_modules/vitest/vitest.mjs", "run", "--configLoader", "native", ...args);
 } finally {
   removeTemp(root);

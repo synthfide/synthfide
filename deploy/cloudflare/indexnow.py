@@ -13,6 +13,7 @@ once (HTTP 200), pages answered with 202 ("received, key check pending") stay pe
 once a day, until one answer confirms the key; only then are they counted as sent. Exits 0 whatever the search
 engines answer: announcing is best effort and never fails a deploy.
 """
+
 import glob
 import hashlib
 import math
@@ -26,7 +27,13 @@ import urllib.request
 
 ENDPOINT = "https://api.indexnow.org/indexnow"
 PER_REQUEST = 10_000  # the protocol's limit for one request
-ALWAYS = ["/", "/zh/", "/mcp/", "/agents/", "/llms.txt"]  # rebuilt every run: sent every run (llms.txt is not in the sitemaps)
+ALWAYS = [
+    "/",
+    "/zh/",
+    "/mcp/",
+    "/agents/",
+    "/llms.txt",
+]  # rebuilt every run: sent every run (llms.txt is not in the sitemaps)
 UNLISTED = {"/llms.txt"}  # sent although no sitemap lists it
 RETRY_PENDING = 24 * 3600  # seconds between two sends of pages whose key check is pending
 KEY = re.compile(r"^[0-9a-f]{32}$")
@@ -67,7 +74,7 @@ def pick(urls, skip, host, limit):
     new = [u for u in pages if u not in skip and u.startswith(base + "/")]
     again = [u for u in always if u in skip]
     if new:
-        again = again[:max(0, limit - 1)]
+        again = again[: max(0, limit - 1)]
     return (again + new)[:limit]
 
 
@@ -97,15 +104,29 @@ def load(state, host, key, now):
     if not math.isfinite(at) or not 0 <= at <= now:
         at = 0.0
     same = data.get("key") == key_id(key)
-    return {"sent": set(ok(data.get("sent"))), "pending": ok(data.get("pending")) if same else [],
-            "pending_at": at if same else 0.0, "confirmed": same and data.get("confirmed") is True, "key": key_id(key)}
+    return {
+        "sent": set(ok(data.get("sent"))),
+        "pending": ok(data.get("pending")) if same else [],
+        "pending_at": at if same else 0.0,
+        "confirmed": same and data.get("confirmed") is True,
+        "key": key_id(key),
+    }
 
 
 def save(state, st):
     tmp = state + ".tmp"
     with open(tmp, "w", encoding="utf-8") as f:
-        json.dump({"sent": sorted(st["sent"]), "pending": st["pending"], "pending_at": st["pending_at"],
-                   "confirmed": st["confirmed"], "key": st["key"]}, f, separators=(",", ":"))
+        json.dump(
+            {
+                "sent": sorted(st["sent"]),
+                "pending": st["pending"],
+                "pending_at": st["pending_at"],
+                "confirmed": st["confirmed"],
+                "key": st["key"],
+            },
+            f,
+            separators=(",", ":"),
+        )
     os.replace(tmp, state)
 
 
@@ -157,7 +178,9 @@ def run(site, state, host_url, limit=PER_REQUEST, dry_run=False, key=None, http=
     if dry_run:
         print(f"would send {len(todo)} pages, first {todo[0]}")
         return len(todo)
-    status, body = http(ENDPOINT, {"host": host, "key": key, "keyLocation": f"https://{host}/{key}.txt", "urlList": todo})
+    status, body = http(
+        ENDPOINT, {"host": host, "key": key, "keyLocation": f"https://{host}/{key}.txt", "urlList": todo}
+    )
     if status == 200 or (status == 202 and st["confirmed"]):
         st["confirmed"] = True
         st["sent"] |= set(todo) | set(st["pending"])
@@ -172,12 +195,15 @@ def run(site, state, host_url, limit=PER_REQUEST, dry_run=False, key=None, http=
         save(state, st)
         print(f"IndexNow received {len(todo)} pages (HTTP 202, key check pending): sent again tomorrow until confirmed")
         return len(todo)
-    print(f"IndexNow answered HTTP {status}: {body[:200].decode('utf-8', 'replace')}; nothing recorded, the next run tries again")
+    print(
+        f"IndexNow answered HTTP {status}: {body[:200].decode('utf-8', 'replace')}; nothing recorded, the next run tries again"
+    )
     return 0
 
 
 if __name__ == "__main__":
     import argparse
+
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("site")
     ap.add_argument("state")

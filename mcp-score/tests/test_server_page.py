@@ -1,4 +1,5 @@
 """The server page: what shows for whom, and that the page, its embedded data and the JSON agree."""
+
 import json, os, re, sys, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -10,11 +11,33 @@ JS = open(os.path.join(ROOT, "mcp-score/static/mcp.js"), encoding="utf-8").read(
 
 
 def server(**kw):
-    r = {"name": "io.github.example/demo", "title": "demo", "description": "A demo server.", "version": "1.0.0",
-         "websiteUrl": None, "repository": "https://github.com/example/demo", "packages": [{"type": "npm", "id": "demo"}],
-         "listed_in": None, "status": {c[0]: "pass" for c in S.CHECKS}, "evidence": {}, "score": 100, "passed": 12, "total": 12,
-         "pending": 0, "coverage": 1.0, "tips": [], "claim": False, "early_claim": False, "early_no": None, "tier": "platinum",
-         "percentile": 82, "checked_at": "2026-12-17T14:25:37Z", "rules": S.RULES_VERSION, "history": [], "usage_30d": None}
+    r = {
+        "name": "io.github.example/demo",
+        "title": "demo",
+        "description": "A demo server.",
+        "version": "1.0.0",
+        "websiteUrl": None,
+        "repository": "https://github.com/example/demo",
+        "packages": [{"type": "npm", "id": "demo"}],
+        "listed_in": None,
+        "status": {c[0]: "pass" for c in S.CHECKS},
+        "evidence": {},
+        "score": 100,
+        "passed": 12,
+        "total": 12,
+        "pending": 0,
+        "coverage": 1.0,
+        "tips": [],
+        "claim": False,
+        "early_claim": False,
+        "early_no": None,
+        "tier": "platinum",
+        "percentile": 82,
+        "checked_at": "2026-12-17T14:25:37Z",
+        "rules": S.RULES_VERSION,
+        "history": [],
+        "usage_30d": None,
+    }
     r.update(kw)
     return r
 
@@ -30,7 +53,9 @@ class EarlyClaim(unittest.TestCase):
             html = BD.server_page(server(**kw), "../../../../")
             self.assertNotIn('class="early"', html, kw)
             self.assertNotIn("Early Claim #", html, kw)
-            body = html[html.index('<section class="srv"'):html.index("</section>")]  # the site menu links the Early Claim page
+            body = html[
+                html.index('<section class="srv"') : html.index("</section>")
+            ]  # the site menu links the Early Claim page
             self.assertNotIn("早期认领", body, kw)
             self.assertIsNone(ld(html)["additionalProperty"][4]["value"], kw)
 
@@ -42,7 +67,7 @@ class EarlyClaim(unittest.TestCase):
         self.assertEqual(ld(html)["additionalProperty"][4]["value"], 3)
 
     def test_live_status_without_a_number_removes_the_mark(self):
-        mark = JS[JS.index("function mark(st)"):JS.index("function sec_root()")]
+        mark = JS[JS.index("function mark(st)") : JS.index("function sec_root()")]
         self.assertIn("else if(b)", mark)
         self.assertIn("b.remove()", mark)
 
@@ -64,13 +89,19 @@ class Page(unittest.TestCase):
     def test_share_actions_in_one_panel_and_no_useful_vote(self):
         html = BD.server_page(server(), "../../../../")
         self.assertIn('<aside id="side">', html)
-        panel = JS[JS.index('var share=r.score==null'):JS.index("  // an owner who has claimed")]
-        for label in ("Copy README badge", "复制 README 徽章", "Copy share text", "复制分享文字",
-                      "Copy link", "复制链接"):
+        panel = JS[JS.index("var share=r.score==null") : JS.index("  // an owner who has claimed")]
+        for label in (
+            "Copy README badge",
+            "复制 README 徽章",
+            "Copy share text",
+            "复制分享文字",
+            "Copy link",
+            "复制链接",
+        ):
             self.assertIn(label, panel)
         self.assertNotIn("r.claim", panel)
         self.assertEqual(panel.count('class="card share"'), 1)
-        page_part = JS[JS.index("function serverPage"):JS.index("var DONE=")]
+        page_part = JS[JS.index("function serverPage") : JS.index("var DONE=")]
         self.assertNotIn("voteBar(", page_part)
         self.assertIn("data-fb-wrong", html)
 
@@ -95,9 +126,14 @@ class Page(unittest.TestCase):
                 r["trial"] = None
             html = BD.server_page(r, "../../../../")
             for lang, unknown, waiting, no_calls in [
-                    ("en", "Public exercise results could not be confirmed right now",
-                     "first results are not out yet", "no public exercise results"),
-                    ("zh", "暂时无法确认公开练习结果", "首次结果还没出来", "实际调用还没有公开练习结果")]:
+                (
+                    "en",
+                    "Public exercise results could not be confirmed right now",
+                    "first results are not out yet",
+                    "no public exercise results",
+                ),
+                ("zh", "暂时无法确认公开练习结果", "首次结果还没出来", "实际调用还没有公开练习结果"),
+            ]:
                 self.assertEqual(unknown in html, missing)
                 self.assertEqual(waiting in html, not missing)
                 self.assertEqual(no_calls in BD.one_line(r, lang), not missing)
@@ -106,7 +142,10 @@ class Page(unittest.TestCase):
     def test_exercise_clause_uses_score_even_for_inactive_servers(self):
         for score in (89, 90, 95):
             r = server(score=score, status={"active": "miss"})
-            for lang, text in [("zh", "实际调用还没有公开练习结果"), ("en", "no public exercise results for actual tool calls yet")]:
+            for lang, text in [
+                ("zh", "实际调用还没有公开练习结果"),
+                ("en", "no public exercise results for actual tool calls yet"),
+            ]:
                 self.assertEqual(text in BD.one_line(r, lang), score >= 90)
                 self.assertEqual(text in BD.call_clause(r, lang), score >= 90)
 
@@ -130,7 +169,9 @@ class Page(unittest.TestCase):
         self.assertEqual(d["itemReviewed"]["name"], bad)
 
     def test_only_web_addresses_become_links(self):
-        html = BD.server_page(server(repository="javascript:alert(1)", websiteUrl="https://example.com/x"), "../../../../")
+        html = BD.server_page(
+            server(repository="javascript:alert(1)", websiteUrl="https://example.com/x"), "../../../../"
+        )
         self.assertNotIn("javascript:", html)
         self.assertIn('href="https://example.com/x"', html)
 

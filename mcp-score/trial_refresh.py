@@ -1,4 +1,5 @@
 """Refresh only the last UTC day's exercises in an unpublished ledger worktree."""
+
 import hashlib
 import json
 import shutil

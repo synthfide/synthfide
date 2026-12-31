@@ -11,17 +11,28 @@ writes OUT/plan.json (every route pattern and the Worker it points to) and OUT/<
 --live gives the routes as they are now ({pattern: worker}): a Worker then also keeps the files of the routes that
 point to it today, so no URL is missing while the routes move to their new Workers.
 """
+
 import json
 import os
 import shutil
 import sys
 
 LIMIT = 19_000
-CAP = LIMIT - 902     # room for moved routes, 404.html and _headers
-GROUP = 15_000         # files behind one route prefix before it is split further
+CAP = LIMIT - 902  # room for moved routes, 404.html and _headers
+GROUP = 15_000  # files behind one route prefix before it is split further
 # directories of one file per server or agent: split over as many Workers as they need
-BULK = ("mcp/s/", "mcp/api/", "mcp/badge/", "mcp/card/en/", "mcp/card/zh/", "agents/a/", "agents/api/",
-        "mcp/browse/", "agents/page/", "explorers")  # one page, with a route of its own, also without the last slash: synthfide.com/explorer* belongs to another Worker (mcp-server/owner)
+BULK = (
+    "mcp/s/",
+    "mcp/api/",
+    "mcp/badge/",
+    "mcp/card/en/",
+    "mcp/card/zh/",
+    "agents/a/",
+    "agents/api/",
+    "mcp/browse/",
+    "agents/page/",
+    "explorers",
+)  # one page, with a route of its own, also without the last slash: synthfide.com/explorer* belongs to another Worker (mcp-server/owner)
 PREFIX = "synthfide-site-"
 HEADERS = """/*
   Access-Control-Allow-Origin: *
@@ -107,14 +118,18 @@ def matcher(patterns):
             if url[:n] in patterns:
                 return url[:n]
         return None
+
     return match
 
 
 def slash_edges(paths, match):
     """Pages whose address without the last slash belongs to another route, such as /mcp/browse. The Worker
     of that route needs the page too: only a Worker that holds it redirects to the address with the slash."""
-    return [p for p in paths if p.endswith("/index.html")
-            and match(p[:-len("/index.html")]) != match(p[:-len("index.html")])]
+    return [
+        p
+        for p in paths
+        if p.endswith("/index.html") and match(p[: -len("/index.html")]) != match(p[: -len("index.html")])
+    ]
 
 
 def allocate(paths, live=None, occupied=()):
@@ -133,7 +148,7 @@ def allocate(paths, live=None, occupied=()):
     match = matcher(prefixes)
     blocks = {}
     for p in paths:
-        url = p[:-len("index.html")] if p.endswith("/index.html") else p
+        url = p[: -len("index.html")] if p.endswith("/index.html") else p
         blocks.setdefault(match(url), []).append(p)
         for lookup, snapshot in matchers:
             owner = snapshot.get(lookup(url))
@@ -142,14 +157,16 @@ def allocate(paths, live=None, occupied=()):
 
     for lookup, snapshot in matchers:  # the address without the slash keeps answering while the routes move
         for p in slash_edges(paths, lookup):
-            owner = snapshot.get(lookup(p[:-len("/index.html")]))
+            owner = snapshot.get(lookup(p[: -len("/index.html")]))
             if owner:
                 held[owner].add(p)
 
     for w, files in held.items():
         if len(files | {"404.html", "_headers"}) > LIMIT:
-            raise SystemExit(f"{w}: live routes require {len(files)} files before switching; "
-                             f"cannot fit within {LIMIT} including shared files, stopping before upload")
+            raise SystemExit(
+                f"{w}: live routes require {len(files)} files before switching; "
+                f"cannot fit within {LIMIT} including shared files, stopping before upload"
+            )
 
     table = dict(current)
     if "" not in current:
@@ -181,8 +198,12 @@ def allocate(paths, live=None, occupied=()):
         for pat, files in pending:
             size = len(files)
             # Files already held for the transition cost no additional space.
-            choices = [w for w in held if load[w]+size <= CAP and
-                       (len(held[w])+size <= LIMIT-2 or len(held[w].union(files)) <= LIMIT-2)]
+            choices = [
+                w
+                for w in held
+                if load[w] + size <= CAP
+                and (len(held[w]) + size <= LIMIT - 2 or len(held[w].union(files)) <= LIMIT - 2)
+            ]
             if choices:
                 w = max(choices, key=load.get)
             elif size <= CAP and len(reserved) < 100:
@@ -192,7 +213,7 @@ def allocate(paths, live=None, occupied=()):
                 load[w] = 0
             else:
                 # With no free slot, prefer the live owner over a needless move.
-                choices = [w for w in held if len(held[w].union(files)) <= LIMIT-2]
+                choices = [w for w in held if len(held[w].union(files)) <= LIMIT - 2]
                 if not choices:
                     raise SystemExit(f"{pat}: cannot preserve live files within the Worker limit before upload")
                 w = current.get(pat) if current.get(pat) in choices else choices[0]
@@ -202,7 +223,7 @@ def allocate(paths, live=None, occupied=()):
 
     final = matcher(table)
     for p in slash_edges(paths, final):
-        held[table[final(p[:-len("/index.html")])]].add(p)
+        held[table[final(p[: -len("/index.html")])]].add(p)
 
     if len(set(occupied).union(held)) > 100:
         raise SystemExit("Worker limit exceeded before upload")
@@ -210,7 +231,7 @@ def allocate(paths, live=None, occupied=()):
         if len(files | {"404.html", "_headers"}) > LIMIT:
             raise SystemExit(f"{w}: Worker file limit exceeded before upload")
     for p in paths:
-        url = p[:-len("index.html")] if p.endswith("/index.html") else p
+        url = p[: -len("index.html")] if p.endswith("/index.html") else p
         w = table[final(url)]
         if p not in held[w]:
             raise SystemExit(f"{p} is routed to {w}, which does not hold it")
@@ -244,15 +265,22 @@ def main(site, out, hosts, live=None):
         with open(os.path.join(pub, "_headers"), "w") as fh:
             fh.write(HEADERS)
         with open(os.path.join(out, w, "wrangler.toml"), "w") as fh:
-            fh.write(f'name = "{w}"\ncompatibility_date = "2026-12-01"\nworkers_dev = false\npreview_urls = false\n\n'
-                     '[assets]\ndirectory = "./public"\nhtml_handling = "auto-trailing-slash"\nnot_found_handling = "404-page"\n')
-    pl = {"workers": names, "files": len(paths),
-          "routes": [{"pattern": f"{h}/{pat}*", "worker": table[pat]} for h in hosts for pat in sorted(table)],
-          "held": {w: len(held[w]) for w in names}}
+            fh.write(
+                f'name = "{w}"\ncompatibility_date = "2026-12-01"\nworkers_dev = false\npreview_urls = false\n\n'
+                '[assets]\ndirectory = "./public"\nhtml_handling = "auto-trailing-slash"\nnot_found_handling = "404-page"\n'
+            )
+    pl = {
+        "workers": names,
+        "files": len(paths),
+        "routes": [{"pattern": f"{h}/{pat}*", "worker": table[pat]} for h in hosts for pat in sorted(table)],
+        "held": {w: len(held[w]) for w in names},
+    }
     with open(os.path.join(out, "plan.json"), "w") as fh:
         json.dump(pl, fh, indent=1)
-    print(f"{len(paths)} files, {len(names)} Workers, {len(table)} routes per host;",
-          " ".join(f"{w}={len(held[w])}" for w in names))
+    print(
+        f"{len(paths)} files, {len(names)} Workers, {len(table)} routes per host;",
+        " ".join(f"{w}={len(held[w])}" for w in names),
+    )
     return pl
 
 
@@ -262,5 +290,5 @@ if __name__ == "__main__":
     if "--live" in a:
         i = a.index("--live")
         live = json.load(open(a[i + 1]))
-        del a[i:i + 2]
+        del a[i : i + 2]
     main(a[0], a[1], a[2:], live)

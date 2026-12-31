@@ -1,4 +1,5 @@
 """Save public daily files at the Internet Archive. 将每日公开文件保存到互联网档案馆。"""
+
 import argparse
 import hashlib
 import json
@@ -148,8 +149,14 @@ def mirror(archive, published, output=None):
                     time.sleep(wait)
                 result, delay = submit(prefix + name, expected)
                 wait = max(21, math.ceil(delay))
-                row = {"date": day, "version": version, "file": name, "attempt": attempt,
-                       "checked_at": datetime.fromtimestamp(time.time(), UTC).isoformat(), **result}
+                row = {
+                    "date": day,
+                    "version": version,
+                    "file": name,
+                    "attempt": attempt,
+                    "checked_at": datetime.fromtimestamp(time.time(), UTC).isoformat(),
+                    **result,
+                }
                 if wait > 21:
                     row["retry_after"] = wait
                 append(row)

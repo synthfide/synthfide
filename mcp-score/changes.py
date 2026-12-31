@@ -1,4 +1,5 @@
 """Rolling observations of public Registry entries, independent of scores."""
+
 from collections import defaultdict
 from datetime import date, timedelta
 import re
@@ -403,8 +404,9 @@ def matches(prev, cur, events=()):
 
 def recent(doc, day, days=30):
     cutoff = (date.fromisoformat(day) - timedelta(days=days)).isoformat()
-    return {n: kept for n, rows in doc.get("events", {}).items()
-            if (kept := [e for e in rows if cutoff < e["date"] <= day])}
+    return {
+        n: kept for n, rows in doc.get("events", {}).items() if (kept := [e for e in rows if cutoff < e["date"] <= day])
+    }
 
 
 def advance(doc, reg, sig, tools, day):
@@ -416,8 +418,11 @@ def advance(doc, reg, sig, tools, day):
         seen = rec.get("last_seen", doc.get("date"))
         if seen and cutoff < seen <= day:
             prev[name] = rec if "last_seen" in rec else dict(rec, last_seen=seen)
-    cur = {e["server"]["name"]: observe(e, sig.get(e["server"]["name"]), tools)
-           for e in reg if S.LISTING not in (e.get("_meta") or {})}
+    cur = {
+        e["server"]["name"]: observe(e, sig.get(e["server"]["name"]), tools)
+        for e in reg
+        if S.LISTING not in (e.get("_meta") or {})
+    }
     events = recent(doc, day, RETENTION_DAYS)
     moves = [m for m in doc.get("moves", []) if cutoff < m["date"] <= day]
     for prior, name in matches(prev, cur, events):

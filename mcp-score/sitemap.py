@@ -6,6 +6,7 @@ writes SITE/sitemap.xml (a sitemap index) and SITE/sitemap-N.xml (at the site ro
 50,000). A page is listed at its own path;
 pages marked noindex (the 404 page) are left out, and so is any page whose canonical address is another page, on this site or another.
 """
+
 import check_sample
 import html
 import os
@@ -27,7 +28,7 @@ def url_of(rel):
     if rel == "index.html":
         return "/"
     if rel.endswith("/index.html"):
-        return "/" + rel[:-len("index.html")]
+        return "/" + rel[: -len("index.html")]
     return "/" + rel
 
 
@@ -66,9 +67,9 @@ def write(site, urls, today=None):
     prefix = SITE + "/mcp/s/"
     regular, samples = [], {}
     for url in urls:
-        key = check_sample.shard(url[len(prefix):-1]) if url.startswith(prefix) and url.endswith("/") else None
+        key = check_sample.shard(url[len(prefix) : -1]) if url.startswith(prefix) and url.endswith("/") else None
         (regular if key is None else samples.setdefault(key, [])).append(url)
-    parts = {i // PER_FILE + 1: regular[i:i + PER_FILE] for i in range(0, len(regular), PER_FILE)}
+    parts = {i // PER_FILE + 1: regular[i : i + PER_FILE] for i in range(0, len(regular), PER_FILE)}
     if not parts and not samples:
         parts[1] = []
     for key, sample in sorted(samples.items()):
@@ -78,18 +79,23 @@ def write(site, urls, today=None):
     for i, part in parts.items():
         body = "".join(f"<url><loc>{escape(loc(u))}</loc></url>\n" for u in part)
         with open(os.path.join(site, f"sitemap-{i}.xml"), "w", encoding="utf-8") as f:
-            f.write('<?xml version="1.0" encoding="UTF-8"?>\n'
-                    f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{body}</urlset>\n')
+            f.write(
+                '<?xml version="1.0" encoding="UTF-8"?>\n'
+                f'<urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{body}</urlset>\n'
+            )
     lm = f"<lastmod>{today}</lastmod>" if today else ""
     idx = "".join(f"<sitemap><loc>{SITE}/sitemap-{i}.xml</loc>{lm}</sitemap>\n" for i in parts)
     with open(os.path.join(site, "sitemap.xml"), "w", encoding="utf-8") as f:
-        f.write('<?xml version="1.0" encoding="UTF-8"?>\n'
-                f'<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{idx}</sitemapindex>\n')
+        f.write(
+            '<?xml version="1.0" encoding="UTF-8"?>\n'
+            f'<sitemapindex xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">\n{idx}</sitemapindex>\n'
+        )
     return len(parts)
 
 
 if __name__ == "__main__":
     import datetime as dt
+
     s = sys.argv[1]
     u = pages(s)
     n = write(s, u, dt.datetime.now(dt.timezone.utc).strftime("%Y-%m-%d"))

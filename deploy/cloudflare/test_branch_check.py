@@ -13,8 +13,13 @@ class BranchCheckTest(unittest.TestCase):
         self.base = self.git("rev-parse", "HEAD")
 
     def git(self, *args):
-        return subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args], cwd=self.dir.name,
-                              check=True, capture_output=True, text=True).stdout.strip()
+        return subprocess.run(
+            ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *args],
+            cwd=self.dir.name,
+            check=True,
+            capture_output=True,
+            text=True,
+        ).stdout.strip()
 
     def commit(self, name, remove=False):
         path = pathlib.Path(self.dir.name, name)
@@ -27,7 +32,9 @@ class BranchCheckTest(unittest.TestCase):
         self.git("commit", "-qm", name)
 
     def look(self):
-        done = subprocess.run([shutil.which("bash"), SCRIPT.as_posix(), "list"], cwd=self.dir.name, capture_output=True, text=True)
+        done = subprocess.run(
+            [shutil.which("bash"), SCRIPT.as_posix(), "list"], cwd=self.dir.name, capture_output=True, text=True
+        )
         return done.returncode, [line.split(" ", 1)[1] for line in done.stdout.splitlines()]
 
     def test_clean_branches_pass(self):
@@ -37,7 +44,11 @@ class BranchCheckTest(unittest.TestCase):
 
     def test_found_even_when_removed_later(self):
         self.git("update-ref", "refs/remotes/origin/main", "HEAD")
-        for name, file in (("a/rooms", "mcp-server/rooms/room.ts"), ("b", "mcp-server/owner/x.mjs"), ("c", "mcp-server/keys/owner.ts")):
+        for name, file in (
+            ("a/rooms", "mcp-server/rooms/room.ts"),
+            ("b", "mcp-server/owner/x.mjs"),
+            ("c", "mcp-server/keys/owner.ts"),
+        ):
             self.git("checkout", "-q", "--detach", self.base)
             self.commit(file)
             self.commit(file, remove=True)
@@ -62,11 +73,20 @@ class BranchCheckTest(unittest.TestCase):
             for name in ("old", "mcp-data#old", "fixed", "mcp-data"):
                 self.git("push", "-q", "origin", "HEAD:refs/heads/" + name)
             self.git("fetch", "-q", "origin")
-            found = subprocess.run([shutil.which("bash"), SCRIPT.as_posix(), "list"], cwd=self.dir.name, capture_output=True, text=True).stdout
+            found = subprocess.run(
+                [shutil.which("bash"), SCRIPT.as_posix(), "list"], cwd=self.dir.name, capture_output=True, text=True
+            ).stdout
             pathlib.Path(self.dir.name, "found").write_text(found, newline="\n")
             self.git("push", "-qf", "origin", self.base + ":refs/heads/fixed")  # put right in the meantime
-            done = subprocess.run([shutil.which("bash"), SCRIPT.as_posix(), "down", "found"], cwd=self.dir.name, capture_output=True, text=True)
-            left = subprocess.run(["git", "branch", "--format=%(refname:short)"], cwd=far, capture_output=True, text=True).stdout.split()
+            done = subprocess.run(
+                [shutil.which("bash"), SCRIPT.as_posix(), "down", "found"],
+                cwd=self.dir.name,
+                capture_output=True,
+                text=True,
+            )
+            left = subprocess.run(
+                ["git", "branch", "--format=%(refname:short)"], cwd=far, capture_output=True, text=True
+            ).stdout.split()
         self.assertEqual((done.returncode, left), (3, ["fixed", "main", "mcp-data"]))
         self.assertIn("taken down / 已撤下: 2; left / 仍需处理: 2", done.stdout)
 

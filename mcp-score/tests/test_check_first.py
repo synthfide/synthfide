@@ -42,7 +42,7 @@ class CheckFirst(unittest.TestCase):
             self.assertIn(f'id="use-prompt-{lang}" lang="{lang}">{message}</blockquote>', html)
             steps = unescape(html.split(f'id="use-prompt-{lang}-steps"')[1].split("</blockquote>")[0].split(">", 1)[1])
             self.assertEqual(steps, daily.STEPS[lang])
-            for term in ('check_mcp', 'check_agent', '"connect"', '"share_data"', '"pay"', 'expected_payee', 'network'):
+            for term in ("check_mcp", "check_agent", '"connect"', '"share_data"', '"pay"', "expected_payee", "network"):
                 self.assertIn(term, steps)
         self.assertIn('data-copy-lang="use-prompt"', html)
         self.assertIn(site_search.search_box("../", build.T, agents=[self.agent]), html)
@@ -52,7 +52,7 @@ class CheckFirst(unittest.TestCase):
             self.assertIn(site_search.search_box(root, lambda *pair: pair[lang], self.agent, home=True), home)
             for part in home.split("<footer"):
                 # Exact routes miss an address with a query. / 精确路由不认带问号的网址。
-                self.assertIn('check-first/' + ("#zh-CN" if lang else "") + '"', part)
+                self.assertIn("check-first/" + ("#zh-CN" if lang else "") + '"', part)
                 self.assertNotIn("check-first/?", part)
         self.assertIn('location.hash==="#zh-CN"', html)
         script = '<script data-part="search">' + site_search.SEARCH_JS
@@ -62,8 +62,12 @@ class CheckFirst(unittest.TestCase):
     def row(self):
         # Use the snapshot month for test markup only.
         month = json.loads(site_search.SNAPSHOT.read_text("utf8"))["generated_at"][:7]
-        return dict(date=month, kind="who", source=dict(name="<script>", url="https://example.org/?a=1&b=2"),
-                    **{k: dict(en=k + "<script>", zh="测试<script>") for k in ("title", "what", "check")})
+        return dict(
+            date=month,
+            kind="who",
+            source=dict(name="<script>", url="https://example.org/?a=1&b=2"),
+            **{k: dict(en=k + "<script>", zh="测试<script>") for k in ("title", "what", "check")},
+        )
 
     def test_cases_and_escaping(self):
         row = self.row()
@@ -91,13 +95,27 @@ class CheckFirst(unittest.TestCase):
             row["source"]["url"] = url
             with self.assertRaises(ValueError):
                 self.render(row)
-        for patch in (dict(kind="other"), dict(date=""), dict(source={"name":" ", "url":"https://example.org"})):
+        for patch in (dict(kind="other"), dict(date=""), dict(source={"name": " ", "url": "https://example.org"})):
             with self.assertRaises(ValueError):
                 self.render(self.row() | patch)
 
     def test_rebuild_and_sitemap(self):
-        subprocess.run([sys.executable, "-B", "-X", "utf8", "site/build.py", self.out,
-                        "--agents", site_search.SNAPSHOT, "--notion", "site/notion.json"], cwd=ROOT, check=True)
+        subprocess.run(
+            [
+                sys.executable,
+                "-B",
+                "-X",
+                "utf8",
+                "site/build.py",
+                self.out,
+                "--agents",
+                site_search.SNAPSHOT,
+                "--notion",
+                "site/notion.json",
+            ],
+            cwd=ROOT,
+            check=True,
+        )
         for path in ("index.html", "zh/index.html", "check-first/index.html"):
             self.assertEqual((self.out / path).read_text("utf8"), (ROOT / path).read_text("utf8"))
         self.assertIn(build.SITE + "/check-first/", sitemap.pages(self.out))
@@ -105,9 +123,13 @@ class CheckFirst(unittest.TestCase):
 
     def test_local_links_in_small_build(self):
         import agent_build
+
         registry = self.out / "registry.json"
-        registry.write_text(json.dumps([{"server": {"name": name, "version": "1.0.0"}}
-                                        for name, _ in site_search.EXAMPLES if " " not in name]))
+        registry.write_text(
+            json.dumps(
+                [{"server": {"name": name, "version": "1.0.0"}} for name, _ in site_search.EXAMPLES if " " not in name]
+            )
+        )
         build.main(str(registry), str(self.out / "missing.json"), str(self.out), False)
         signals = self.out / "signals.json"
         aid, name = self.agent

@@ -15,8 +15,19 @@ OWN = "Process completed with exit code 1."
 
 class Retry(unittest.TestCase):
     def go(self, jobs=None, newer=(), **changes):
-        run = dict(id=42, path=R.PATH, head_branch="main", display_title=R.TITLE, status="completed",
-                   conclusion="failure", run_attempt=1, created_at=DAY + "T03:17:43Z") | changes
+        run = (
+            dict(
+                id=42,
+                path=R.PATH,
+                head_branch="main",
+                display_title=R.TITLE,
+                status="completed",
+                conclusion="failure",
+                run_attempt=1,
+                created_at=DAY + "T03:17:43Z",
+            )
+            | changes
+        )
         jobs = jobs or [("scan", "success", ""), ("settle", "cancelled", BROKEN)]
 
         def get(path):
@@ -30,6 +41,7 @@ class Retry(unittest.TestCase):
             if "/workflows/" in path:
                 return {"workflow_runs": [run, *newer]}
             return run
+
         started = []
         self.assertEqual(R.main("a/b", "42", DAY, get, started.append), bool(started))
         return started
@@ -40,19 +52,24 @@ class Retry(unittest.TestCase):
         self.assertTrue(self.go([("tools", "failure", OWN), ("scan", "success", ""), ("settle", "failure", BROKEN)]))
 
     def test_our_own_failures_stay_failed(self):
-        for jobs in ([("scan", "success", ""), ("settle", "failure", OWN)], [("scan", "success", ""), ("settle", "failure", "")],
-                     [("scan", "success", ""), ("settle", "failure", OWN + "|" + BROKEN)],
-                     [("scan", "success", ""), ("settle", "failure", "|".join([BROKEN, *["note"] * 29, OWN]))],
-                     [("scan", "success", ""), ("settle", "failure", "|".join([BROKEN, *["note"] * 99, OWN]))],
-                     [("scan", "success", ""), ("osv", "failure", OWN), ("settle", "failure", BROKEN)],
-                     [("scan", "success", "")]):
+        for jobs in (
+            [("scan", "success", ""), ("settle", "failure", OWN)],
+            [("scan", "success", ""), ("settle", "failure", "")],
+            [("scan", "success", ""), ("settle", "failure", OWN + "|" + BROKEN)],
+            [("scan", "success", ""), ("settle", "failure", "|".join([BROKEN, *["note"] * 29, OWN]))],
+            [("scan", "success", ""), ("settle", "failure", "|".join([BROKEN, *["note"] * 99, OWN]))],
+            [("scan", "success", ""), ("osv", "failure", OWN), ("settle", "failure", BROKEN)],
+            [("scan", "success", "")],
+        ):
             with self.subTest(jobs=jobs):
                 self.assertFalse(self.go(jobs))
 
     def test_an_unfinished_scan_is_never_started_again(self):
-        for jobs in ([("registry", "failure", BROKEN), ("scan", "skipped", ""), ("settle", "skipped", "")],
-                     [("scan", "failure", BROKEN), ("settle", "failure", BROKEN)],
-                     [("scan", "skipped", ""), ("settle", "failure", BROKEN)]):
+        for jobs in (
+            [("registry", "failure", BROKEN), ("scan", "skipped", ""), ("settle", "skipped", "")],
+            [("scan", "failure", BROKEN), ("settle", "failure", BROKEN)],
+            [("scan", "skipped", ""), ("settle", "failure", BROKEN)],
+        ):
             with self.subTest(jobs=jobs):
                 self.assertFalse(self.go(jobs))
 
@@ -71,8 +88,13 @@ class Retry(unittest.TestCase):
             self.assertEqual(run.call_args.kwargs["env"]["GH_TOKEN"], "start")
 
     def test_limits(self):
-        for changes in (dict(run_attempt=3), dict(created_at="2026-12-22T23:59:00Z"), dict(conclusion="success"),
-                        dict(head_branch="claude/x"), dict(display_title="MCP Transparency Score (quick)")):
+        for changes in (
+            dict(run_attempt=3),
+            dict(created_at="2026-12-22T23:59:00Z"),
+            dict(conclusion="success"),
+            dict(head_branch="claude/x"),
+            dict(display_title="MCP Transparency Score (quick)"),
+        ):
             with self.subTest(changes=changes):
                 self.assertFalse(self.go(**changes))
 

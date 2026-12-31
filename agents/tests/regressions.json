@@ -28,8 +28,8 @@
 "mutate": [
 [
 "agents/agent_score.py",
-"\"en\": en.replace(\"{x}\", \", \".join(miss[:5])), \"zh\": zh.replace(\"{x}\", \"、\".join(miss[:5]))",
-"\"en\": en.format(x=\", \".join(miss[:5])), \"zh\": zh.format(x=\"、\".join(miss[:5]))"
+"                    \"en\": en.replace(\"{x}\", \", \".join(miss[:5])),\n                    \"zh\": zh.replace(\"{x}\", \"、\".join(miss[:5])),\n",
+"                    \"en\": en.format(x=\", \".join(miss[:5])),\n                    \"zh\": zh.format(x=\"、\".join(miss[:5])),\n"
 ]
 ],
 "crash": [
@@ -254,8 +254,8 @@
 "mutate": [
 [
 "agents/site_check.py",
-"ID_RE = re.compile(r\"^(?!.*(^|/)\\.\\.?(/|$))[a-z0-9-]+(\\.[a-z0-9-]+)+(/[A-Za-z0-9._~-]+)*$\")",
-"ID_RE = re.compile(r\"^.+$\")"
+"ID_RE = re.compile(\n    r\"^(?!.*(^|/)\\.\\.?(/|$))[a-z0-9-]+(\\.[a-z0-9-]+)+(/[A-Za-z0-9._~-]+)*$\"\n)  # host[/path], no \".\" or \"..\" segment\n",
+"ID_RE = re.compile(r\"^.+$\")  # host[/path], no \".\" or \"..\" segment\n"
 ]
 ]
 }
@@ -411,8 +411,8 @@
 "mutate": [
 [
 "mcp-server/src/agents.ts",
-"const t = String(s ?? \"\").replace(/[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff]/g, \" \").replace(/\\s+/g, \" \").trim();",
-"const t = String(s ?? \"\");"
+"  const t = String(s ?? \"\")\n    .replace(/[\\u0000-\\u001f\\u007f-\\u009f\\u061c\\u200b-\\u200f\\u2028-\\u202e\\u2060-\\u206f\\ufeff]/g, \" \")\n    .replace(/\\s+/g, \" \")\n    .trim();\n",
+"  const t = String(s ?? \"\");\n"
 ]
 ]
 }
@@ -970,8 +970,8 @@
 "mutate": [
 [
 "agents/agent_card.py",
-"\"PS256\": (\"RSA\", None, None), \"PS384\": (\"RSA\", None, None), \"PS512\": (\"RSA\", None, None),",
-"\"PS256\": (\"RSA\", None, None), \"PS384\": (\"RSA\", None, None),"
+"    \"PS512\": (\"RSA\", None, None),\n",
+""
 ]
 ]
 }
@@ -1015,8 +1015,8 @@
 "mutate": [
 [
 "agents/agent_card.py",
-", json.dumps(s, sort_keys=True, default=str))  # noqa: E731",
-")  # noqa: E731"
+"    newest = lambda s: (\n        s.get(\"checked_at\") or \"\",\n        json.dumps(s.get(\"card\"), sort_keys=True),\n        json.dumps(s, sort_keys=True, default=str),\n    )  # noqa: E731\n",
+"    newest = lambda s: (s.get(\"checked_at\") or \"\", json.dumps(s.get(\"card\"), sort_keys=True))  # noqa: E731\n"
 ]
 ]
 }
@@ -1144,8 +1144,8 @@
 "mutate": [
 [
 "mcp-score/history.py",
-"m.get(\"prev\") != pend[\"prev_chain\"] or \\\n                    _check(hdir, _read(man), _read(evp), _read_gz(lat)):",
-"m.get(\"prev\") != pend[\"prev_chain\"]:"
+"            if (\n                not isinstance(m, dict)\n                or m.get(\"date\") != date\n                or m.get(\"prev\") != pend[\"prev_chain\"]\n                or _check(hdir, _read(man), _read(evp), _read_gz(lat))\n            ):\n",
+"            if not isinstance(m, dict) or m.get(\"date\") != date or m.get(\"prev\") != pend[\"prev_chain\"]:\n"
 ]
 ]
 }
@@ -1178,8 +1178,8 @@
 "mutate": [
 [
 "agents/agent_history.py",
-"read < s[\"first_miss_at\"] < at and last <= s[\"first_miss_at\"]:",
-"s[\"first_miss_at\"] < at:"
+"            and read < s[\"first_miss_at\"] < at\n            and last <= s[\"first_miss_at\"]\n",
+"            and s[\"first_miss_at\"] < at\n"
 ]
 ]
 }
@@ -1195,8 +1195,8 @@
 "mutate": [
 [
 "agents/agent_history.py",
-"not s.get(\"card\") and s.get(\"status\") == 404 and",
-"not s.get(\"card\") and"
+"            and s.get(\"status\") == 404\n",
+""
 ]
 ]
 }
@@ -1263,8 +1263,13 @@
 "mutate": [
 [
 "mcp-score/history.py",
-"        os.remove(pp)  # same order as commit(): the record first, then the backup (removed alone when no record is left)\n        _step(\"confirm pending\")\n        if os.path.exists(lat + \".prev\"):\n            os.remove(lat + \".prev\")",
-"        if os.path.exists(lat + \".prev\"):\n            os.remove(lat + \".prev\")\n        _step(\"confirm pending\")\n        os.remove(pp)"
+"        os.remove(\n            pp\n        )  # same order as commit(): the record first, then the backup (removed alone when no record is left)\n        _step(\"confirm pending\")\n",
+""
+],
+[
+"mcp-score/history.py",
+"            os.remove(lat + \".prev\")\n        return [\"finished write confirmed\"]\n",
+"            os.remove(lat + \".prev\")\n        _step(\"confirm pending\")\n        os.remove(pp)\n        return [\"finished write confirmed\"]\n"
 ]
 ]
 }
@@ -1280,8 +1285,8 @@
 "mutate": [
 [
 "mcp-score/history.py",
-" or evhead or others or os.path.exists(lat + \".prev\"):",
-" or evhead:"
+"        if (\n            pend[\"prev_chain\"] != \"0\" * 64\n            or pend[\"latest_sha256\"] is not None\n            or evhead\n            or others\n            or os.path.exists(lat + \".prev\")\n        ):\n",
+"        if pend[\"prev_chain\"] != \"0\" * 64 or pend[\"latest_sha256\"] is not None or evhead:\n"
 ]
 ]
 }
@@ -1320,8 +1325,8 @@
 "mutate": [
 [
 "agents/agent_history.py",
-" and last <= s[\"first_miss_at\"]:",
-":"
+"            and last <= s[\"first_miss_at\"]\n",
+""
 ]
 ]
 }
@@ -1354,8 +1359,8 @@
 "mutate": [
 [
 "agents/agent_history.py",
-"s.get(\"reachable\") is True and \\\n                _utc(s.get(\"checked_at\")) and s[\"checked_at\"] > last",
-"at > last"
+"            and s.get(\"reachable\") is True\n            and _utc(s.get(\"checked_at\"))\n            and s[\"checked_at\"] > last\n",
+"            and at > last\n"
 ]
 ]
 }
@@ -1546,8 +1551,8 @@
 "mutate": [
 [
 "agents/agent_history.py",
-"{c.get(\"target\"), p.get(\"target\"), c.get(\"url\"), p.get(\"url\")}",
-"{c.get(\"target\"), p.get(\"target\")}"
+"            (\n                tried.get(R.hide(x), \"\")\n                for x in {c.get(\"target\"), p.get(\"target\"), c.get(\"url\"), p.get(\"url\")}\n                if isinstance(x, str)\n            ),\n            default=\"\",\n",
+"            (tried.get(R.hide(x), \"\") for x in {c.get(\"target\"), p.get(\"target\")} if isinstance(x, str)), default=\"\"\n"
 ]
 ]
 }

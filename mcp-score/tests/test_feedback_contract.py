@@ -2,6 +2,7 @@
 
 Each test pins one rule that was only implied before, or one bug that was fixed.
 """
+
 import pathlib, re, unittest
 
 ROOT = pathlib.Path(__file__).resolve().parents[2]
@@ -33,27 +34,31 @@ class Contract(unittest.TestCase):
         self.assertNotIn("data-vote", JS)
 
     def test_every_scored_check_can_be_reported(self):
-        labels = set(re.findall(r'^  ([a-z_]+): \[', DATA, re.M))
+        labels = set(re.findall(r"^  ([a-z_]+): \[", DATA, re.M))
         score = (ROOT / "mcp-score/score.py").read_text(encoding="utf-8")
-        checks = set(re.findall(r'^    \("([a-z_]+)", "[a-z]+", \d+,', score, re.M))
+        checks = set(re.findall(r'^    \(\s*"([a-z_]+)",\s*"[a-z]+",\s*\d+,', score, re.M))
         self.assertGreater(len(checks), 5)
         self.assertEqual(checks - labels, set())
 
     def test_every_feedback_label_is_bilingual(self):
-        part = JS[JS.index("// Feedback:"):]
+        part = JS[JS.index("// Feedback:") :]
         for en, zh in re.findall(r'T\("([^"]*)","([^"]*)"\)', part):
             self.assertTrue(en and zh, (en, zh))
             self.assertRegex(zh, r"[\u4e00-\u9fff]", en)
 
     def test_feedback_controls_do_not_reuse_site_chip_class(self):
         # bug: ".chip" is absolutely positioned in site.css, so reason buttons stacked on top of each other
-        part = JS[JS.index("// Feedback:"):]
+        part = JS[JS.index("// Feedback:") :]
         self.assertNotIn('class="chip"', part)
 
     def test_scores_never_read_feedback(self):
         # feedback must never change a score: only the daily job and the worker touch it
         for p in list((ROOT / "mcp-score").glob("*.py")) + [ROOT / "mcp-server/src/data.ts"]:
-            if p.name not in ("feedback_daily.py", "build.py", "privacy.py"):  # build.py only draws the footer link, privacy.py is only words
+            if p.name not in (
+                "feedback_daily.py",
+                "build.py",
+                "privacy.py",
+            ):  # build.py only draws the footer link, privacy.py is only words
                 self.assertNotIn("feedback", p.read_text(encoding="utf-8").lower(), p.name)
 
     def test_public_summary_has_counts_only(self):

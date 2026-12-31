@@ -1,4 +1,5 @@
 """The D1 schema is applied statement by statement: the statements are exactly what SQLite runs from the file."""
+
 import hashlib, io, json, os, sqlite3, sys, unittest
 from pathlib import Path
 from unittest.mock import patch
@@ -31,14 +32,19 @@ class Schema(unittest.TestCase):
                 if writes == 2:
                     raise TimeoutError()
             rows = db.execute(data["sql"], data.get("params", []))
-            return io.BytesIO(json.dumps({"success": True, "result": [
-                {"success": True, "results": [dict(row) for row in rows]}]}).encode())
+            return io.BytesIO(
+                json.dumps(
+                    {"success": True, "result": [{"success": True, "results": [dict(row) for row in rows]}]}
+                ).encode()
+            )
 
         with patch.dict(os.environ, CLOUDFLARE_API_TOKEN="test"), patch.object(D.urllib.request, "urlopen", send):
             url = "https://example.org/query"
             with self.assertRaises(TimeoutError):
                 D.main(url, SCHEMA)
-            self.assertEqual(db.execute("SELECT count(DISTINCT card) FROM sf_links WHERE card_hash IS NOT NULL").fetchone()[0], 200)
+            self.assertEqual(
+                db.execute("SELECT count(DISTINCT card) FROM sf_links WHERE card_hash IS NOT NULL").fetchone()[0], 200
+            )
             D.main(url, SCHEMA)
             self.assertEqual(writes, 3)
             cards.append("https://example.com/After/")
@@ -50,8 +56,10 @@ class Schema(unittest.TestCase):
         expected = {c: hashlib.sha256(c.encode()).hexdigest() for c in cards}
         self.assertEqual(expected[card], "8e47db29a9d4fbb1d2024f61a707c571b960ef494cffbd61c80f63d47b0edbf9")
         self.assertEqual(dict(db.execute("SELECT card,card_hash FROM sf_links WHERE ended_at IS NULL")), expected)
-        self.assertEqual(tuple(db.execute("SELECT card,card_hash,ended_at FROM sf_links WHERE version=0").fetchone()),
-                         (card, expected[card], "ended"))
+        self.assertEqual(
+            tuple(db.execute("SELECT card,card_hash,ended_at FROM sf_links WHERE version=0").fetchone()),
+            (card, expected[card], "ended"),
+        )
         with self.assertRaises(sqlite3.IntegrityError):
             db.execute("INSERT INTO sf_links(card,version,id,card_hash) VALUES('other',1,'owner',?)", (expected[card],))
 
@@ -71,8 +79,11 @@ class Schema(unittest.TestCase):
                 with self.assertRaisesRegex(sqlite3.IntegrityError, "Try again in a minute.*请一分钟后重试"):
                     db.execute(old, (card,))
             rows = db.execute(data["sql"], data.get("params", []))
-            return io.BytesIO(json.dumps({"success": True, "result": [
-                {"success": True, "results": [dict(row) for row in rows]}]}).encode())
+            return io.BytesIO(
+                json.dumps(
+                    {"success": True, "result": [{"success": True, "results": [dict(row) for row in rows]}]}
+                ).encode()
+            )
 
         with patch.dict(os.environ, CLOUDFLARE_API_TOKEN="test"), patch.object(D.urllib.request, "urlopen", send):
             D.main("https://example.org/query", "--finish-links")
@@ -83,13 +94,22 @@ class Schema(unittest.TestCase):
             D.main("https://example.org/query", "--finish-links")
 
         digest = hashlib.sha256(card.encode()).hexdigest()
-        db.execute("""INSERT INTO sf_links(id,card,version,signing,started_at,statement,card_hash)
-                      VALUES('owner',?,1,'key','a','{}',?)""", (card, digest))
+        db.execute(
+            """INSERT INTO sf_links(id,card,version,signing,started_at,statement,card_hash)
+                      VALUES('owner',?,1,'key','a','{}',?)""",
+            (card, digest),
+        )
         with self.assertRaises(sqlite3.IntegrityError):
             db.execute("UPDATE sf_links SET card_hash=NULL")
-        self.assertEqual(db.execute("""SELECT s.version FROM sf_links l JOIN sf_sites s
+        self.assertEqual(
+            db.execute(
+                """SELECT s.version FROM sf_links l JOIN sf_sites s
             ON s.card=l.card AND s.version=l.version AND s.declared=l.id
-            WHERE l.id='owner' AND l.card_hash=? AND l.ended_at IS NULL""", (digest,)).fetchone()[0], 1)
+            WHERE l.id='owner' AND l.card_hash=? AND l.ended_at IS NULL""",
+                (digest,),
+            ).fetchone()[0],
+            1,
+        )
         db.execute("UPDATE sf_links SET ended_at='b', ending='{}'")
         self.assertEqual(db.execute("SELECT version FROM sf_sites").fetchone()[0], 2)
 
@@ -139,14 +159,23 @@ class Schema(unittest.TestCase):
 
         def send(req, timeout):
             rows = db.execute(json.loads(req.data)["sql"])
-            return io.BytesIO(json.dumps({"success": True, "result": [
-                {"success": True, "results": [dict(row) for row in rows]}]}).encode())
+            return io.BytesIO(
+                json.dumps(
+                    {"success": True, "result": [{"success": True, "results": [dict(row) for row in rows]}]}
+                ).encode()
+            )
 
         with patch.dict(os.environ, CLOUDFLARE_API_TOKEN="test"), patch.object(D.urllib.request, "urlopen", send):
             for _ in range(2):
                 D.main("https://example.org/query", SCHEMA)
-        self.assertEqual(tuple(db.execute("SELECT ticket_id, outcome, experience_source, instead_of, used_with, decision FROM outcomes").fetchone()),
-                         ("old", "worked", None, None, None, None))
+        self.assertEqual(
+            tuple(
+                db.execute(
+                    "SELECT ticket_id, outcome, experience_source, instead_of, used_with, decision FROM outcomes"
+                ).fetchone()
+            ),
+            ("old", "worked", None, None, None, None),
+        )
         db.execute("UPDATE outcomes SET decision = 'installed'")
         with self.assertRaises(sqlite3.IntegrityError):
             db.execute("UPDATE outcomes SET decision = 'notes'")

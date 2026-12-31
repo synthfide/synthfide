@@ -4,34 +4,80 @@
 
 /** One file of a tar archive: a 512-byte header, then the words, filled up to the next 512. */
 function entry(name: string, text: string): Uint8Array {
-  const words = new TextEncoder().encode(text), out = new Uint8Array(512 + Math.ceil(words.length / 512) * 512), octal = (n: number, w: number) => n.toString(8).padStart(w, "0") + "\0";
+  const words = new TextEncoder().encode(text),
+    out = new Uint8Array(512 + Math.ceil(words.length / 512) * 512),
+    octal = (n: number, w: number) => n.toString(8).padStart(w, "0") + "\0";
   const put = (at: number, v: string) => out.set(new TextEncoder().encode(v), at);
-  put(0, name); put(100, octal(0o644, 7)); put(108, octal(0, 7)); put(116, octal(0, 7)); put(124, octal(words.length, 11)); put(136, octal(0, 11)); put(148, " ".repeat(8)); put(156, "0"); put(257, "ustar\x0000");
-  put(148, octal(out.subarray(0, 512).reduce((a, b) => a + b, 0), 6) + " "); out.set(words, 512);
+  put(0, name);
+  put(100, octal(0o644, 7));
+  put(108, octal(0, 7));
+  put(116, octal(0, 7));
+  put(124, octal(words.length, 11));
+  put(136, octal(0, 11));
+  put(148, " ".repeat(8));
+  put(156, "0");
+  put(257, "ustar\x0000");
+  put(
+    148,
+    octal(
+      out.subarray(0, 512).reduce((a, b) => a + b, 0),
+      6,
+    ) + " ",
+  );
+  out.set(words, 512);
   return out;
 }
 /** A package as npm packs it. */
 export function tgz(files: Record<string, string>): Promise<ArrayBuffer> {
-  const tar = new Blob([...Object.entries(files).map(([name, text]) => entry("package/" + name, text)), new Uint8Array(1024)] as BlobPart[]);
+  const tar = new Blob([
+    ...Object.entries(files).map(([name, text]) => entry("package/" + name, text)),
+    new Uint8Array(1024),
+  ] as BlobPart[]);
   return new Response(tar.stream().pipeThrough(new CompressionStream("gzip"))).arrayBuffer();
 }
 
-const CRC = Array.from({ length: 256 }, (_, n) => { for (let k = 0; k < 8; k++) n = n & 1 ? n >>> 1 ^ 0xedb88320 : n >>> 1; return n >>> 0; });
+const CRC = Array.from({ length: 256 }, (_, n) => {
+  for (let k = 0; k < 8; k++) n = n & 1 ? (n >>> 1) ^ 0xedb88320 : n >>> 1;
+  return n >>> 0;
+});
 /** The same, byte for byte the same every time and everywhere, because nothing is squeezed.
  *  DeepSeek remembers the checksum of what it installed and fetches it again whenever it adds another plugin. One other byte, or no answer, and it can add none.
  *  每次都一个字节不差：DeepSeek 会记住校验值，以后装别的插件时还会再取一次，变了或取不到就都装不上。 */
 export function plain(files: Record<string, string>): Uint8Array {
-  const parts = [...Object.entries(files).map(([name, text]) => entry("package/" + name, text)), new Uint8Array(1024)], size = parts.reduce((n, p) => n + p.length, 0), tar = new Uint8Array(size);
-  let at = 0, crc = 0xffffffff; for (const p of parts) { tar.set(p, at); at += p.length; }
-  for (const b of tar) crc = CRC[(crc ^ b) & 255] ^ crc >>> 8;
+  const parts = [...Object.entries(files).map(([name, text]) => entry("package/" + name, text)), new Uint8Array(1024)],
+    size = parts.reduce((n, p) => n + p.length, 0),
+    tar = new Uint8Array(size);
+  let at = 0,
+    crc = 0xffffffff;
+  for (const p of parts) {
+    tar.set(p, at);
+    at += p.length;
+  }
+  for (const b of tar) crc = CRC[(crc ^ b) & 255] ^ (crc >>> 8);
   if (size > 65_535) throw Error("too big for one block");
-  const out = new Uint8Array(size + 23), v = new DataView(out.buffer);
-  out.set([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255, 1]); v.setUint16(11, size, true); v.setUint16(13, ~size & 0xffff, true); out.set(tar, 15); v.setUint32(size + 15, ~crc >>> 0, true); v.setUint32(size + 19, size, true);
+  const out = new Uint8Array(size + 23),
+    v = new DataView(out.buffer);
+  out.set([0x1f, 0x8b, 8, 0, 0, 0, 0, 0, 0, 255, 1]);
+  v.setUint16(11, size, true);
+  v.setUint16(13, ~size & 0xffff, true);
+  out.set(tar, 15);
+  v.setUint32(size + 15, ~crc >>> 0, true);
+  v.setUint32(size + 19, size, true);
   return out;
 }
 
-const patch = "./cordis.patch.yml", name = "synthfide-space";
-const about = { name, version: "1.0.0", description: "Synthfide Space: lets this DeepSeek into your space", type: "module", main: "index.js", files: ["index.js", "cordis.patch.yml"], exports: { ".": "./index.js", "./package.json": "./package.json", [patch]: patch }, dsh: { bundle: { patch } } };
+const patch = "./cordis.patch.yml",
+  name = "synthfide-space";
+const about = {
+  name,
+  version: "1.0.0",
+  description: "Synthfide Space: lets this DeepSeek into your space",
+  type: "module",
+  main: "index.js",
+  files: ["index.js", "cordis.patch.yml"],
+  exports: { ".": "./index.js", "./package.json": "./package.json", [patch]: patch },
+  dsh: { bundle: { patch } },
+};
 /** Never change what version 1 holds, see above. Something new is version 2, at an address of its own, and 1 stays. / 第 1 版的内容不能再改，要改就出第 2 版。 */
 const FIRST = (code: string) => ({
   "package.json": JSON.stringify(about, null, 2) + "\n",
@@ -83,7 +129,12 @@ const id = "synthfide-id";
 /** What DeepSeek installs to be connected to its owner's number. The same for everyone and it holds no code: the owner signs in and agrees. Never change it either; something new is /deepseek/2.tgz.
  *  把 DeepSeek 绑定到主人编号的连接包：每个人的都一样，里面没有号码，由主人登录后点同意。内容同样不能再改。 */
 const BIND = {
-  "package.json": JSON.stringify({ ...about, name: id, description: "Synthfide: connects this DeepSeek to your public ID" }, null, 2) + "\n",
+  "package.json":
+    JSON.stringify(
+      { ...about, name: id, description: "Synthfide: connects this DeepSeek to your public ID" },
+      null,
+      2,
+    ) + "\n",
   "cordis.patch.yml": `- insert:\n    - id: ${id}\n      name: ${id}\n`,
   "index.js": `// Connects this DeepSeek to your Synthfide public ID. You sign in and agree in your browser; DeepSeek keeps the connection with its other keys.
 // You can end it at any time on id.synthfide.com.

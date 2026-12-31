@@ -6,17 +6,33 @@ import { runInNewContext } from "node:vm";
 const page = readFileSync(new URL("../mcp-score/archive.html", import.meta.url), "utf8");
 
 async function open(rows, { allowCopy = true, copies = [], proofs = {} } = {}) {
-  const elements = Object.fromEntries([...page.matchAll(/id="(\w+)"/g)].map(m =>
-    [m[1], { removeAttribute(name) { delete this[name]; } }]));
+  const elements = Object.fromEntries(
+    [...page.matchAll(/id="(\w+)"/g)].map((m) => [
+      m[1],
+      {
+        removeAttribute(name) {
+          delete this[name];
+        },
+      },
+    ]),
+  );
   const options = [];
   const day = elements.day;
-  day.add = option => {
+  day.add = (option) => {
     options.push(option);
     day.value ??= option.value;
   };
-  Object.defineProperty(day, "selectedOptions", { get: () => options.filter(o => o.value === day.value) });
-  const document = { getElementById: id => elements[id] };
-  const navigator = allowCopy ? { clipboard: { writeText: text => { elements.clip = text; } } } : {};
+  Object.defineProperty(day, "selectedOptions", { get: () => options.filter((o) => o.value === day.value) });
+  const document = { getElementById: (id) => elements[id] };
+  const navigator = allowCopy
+    ? {
+        clipboard: {
+          writeText: (text) => {
+            elements.clip = text;
+          },
+        },
+      }
+    : {};
   const fetch = async (url, opts) => {
     if (opts?.method === "HEAD") {
       const status = proofs[url] ?? 404;
@@ -24,38 +40,54 @@ async function open(rows, { allowCopy = true, copies = [], proofs = {} } = {}) {
     }
     if (url === "https://raw.githubusercontent.com/synthfide/synthfide/mcp-data/archive/mirrors.jsonl") {
       if (!copies) throw Error();
-      return { text: () => copies.map(row => JSON.stringify(row)).join("\n") };
+      return { text: () => copies.map((row) => JSON.stringify(row)).join("\n") };
     }
     assert.equal(url, "editions.json");
-    return { json: () => rows.map((row, i) => ({
-      version: String(i + 1).padStart(64, "0"), signed: Boolean(row.key_sha256), ...row
-    })) };
+    return {
+      json: () =>
+        rows.map((row, i) => ({
+          version: String(i + 1).padStart(64, "0"),
+          signed: Boolean(row.key_sha256),
+          ...row,
+        })),
+    };
   };
   class Option {
-    constructor(name, value) { this.value = value; this.dataset = {}; }
+    constructor(name, value) {
+      this.value = value;
+      this.dataset = {};
+    }
   }
   await runInNewContext(page.match(/<script>([\s\S]+?)<\/script>/)[1], { document, navigator, fetch, Option });
   return elements;
 }
 
 test("show only confirmed Wayback files for the selected day and offer a command for a complete set", async () => {
-  const date = "2026-12-18", older = "2026-12-17";
+  const date = "2026-12-18",
+    older = "2026-12-17";
   const prefix = "https://web.archive.org/web/20261218122011/https://synthfide.com/mcp/archive/";
   const files = [date + ".json", date + ".json.sig", "chain.jsonl", "ed25519.pub"];
-  const rows = [older, date].map(date => ({ date, key_sha256: "a".repeat(64) }));
-  const copies = files.map(file => ({ date, file, url: prefix + file }));
+  const rows = [older, date].map((date) => ({ date, key_sha256: "a".repeat(64) }));
+  const copies = files.map((file) => ({ date, file, url: prefix + file }));
   const mirrorRows = [
-    {date, file: files[0], error: "timeout"}, ...copies,
-    {date: older, file: older + ".json", url: prefix + older + ".json"},
-    {date: older, file: "chain.jsonl", url: "javascript:alert(1)"},
-    {date: older, file: "ed25519.pub", url: prefix + "chain.jsonl"},
+    { date, file: files[0], error: "timeout" },
+    ...copies,
+    { date: older, file: older + ".json", url: prefix + older + ".json" },
+    { date: older, file: "chain.jsonl", url: "javascript:alert(1)" },
+    { date: older, file: "ed25519.pub", url: prefix + "chain.jsonl" },
   ];
   const proofs = { [date + ".json.rekor"]: 200, [older + ".json.ots"]: 200 };
   const e = await open(rows, { copies: mirrorRows, proofs });
   assert.match(page, /Third-party copies \/ 第三方副本/);
   assert.equal(e.mirrors.hidden, false);
-  assert.deepEqual([e.mList, e.mSig, e.mChain, e.mKey].map(a => a.href), copies.map(c => c.url));
-  assert.equal(e.mirrorCmd.textContent, "python verify_daily.py " + date + " --mirror " + copies.map(c => c.url).join(" "));
+  assert.deepEqual(
+    [e.mList, e.mSig, e.mChain, e.mKey].map((a) => a.href),
+    copies.map((c) => c.url),
+  );
+  assert.equal(
+    e.mirrorCmd.textContent,
+    "python verify_daily.py " + date + " --mirror " + copies.map((c) => c.url).join(" "),
+  );
   assert.ok(!e.rekor.hidden && e.ots.hidden);
   e.day.value = "1".padStart(64, "0");
   await e.day.onchange();
@@ -64,7 +96,7 @@ test("show only confirmed Wayback files for the selected day and offer a command
   assert.ok(e.mChain.hidden && e.mKey.hidden && e.mSig.hidden && e.mirrorCheck.hidden);
   assert.equal(e.mSig.href, undefined);
   assert.equal(e.mirrorCmd.textContent, "");
-  for (const log of [null, [{date, file: files[0], error: "timeout"}]]) {
+  for (const log of [null, [{ date, file: files[0], error: "timeout" }]]) {
     const missing = await open(rows, { copies: log });
     assert.ok(missing.mirrors.hidden);
     assert.equal(missing.cmd.textContent, "python verify_daily.py " + date);
@@ -72,16 +104,25 @@ test("show only confirmed Wayback files for the selected day and offer a command
 });
 
 test("unversioned copies belong only to the earliest edition of the day", async () => {
-  const date = "2026-12-18", first = "a".repeat(64), current = "b".repeat(64);
+  const date = "2026-12-18",
+    first = "a".repeat(64),
+    current = "b".repeat(64);
   const files = [date + ".json", date + ".json.sig", "chain.jsonl", "ed25519.pub"];
   const copies = files.map((file, i) => ({
-    date, file, ...(i ? { version: first } : {}),
-    url: "https://web.archive.org/web/20261218122011/https://synthfide.com/mcp/archive/" + file
+    date,
+    file,
+    ...(i ? { version: first } : {}),
+    url: "https://web.archive.org/web/20261218122011/https://synthfide.com/mcp/archive/" + file,
   }));
   const initial = await open([{ date, version: first, signed: true }], { copies });
   assert.equal(initial.mirrorCheck.hidden, false);
-  const later = await open([{ date, version: current, signed: true },
-    { date, version: first, signed: true, earlier: true }], { copies });
+  const later = await open(
+    [
+      { date, version: current, signed: true },
+      { date, version: first, signed: true, earlier: true },
+    ],
+    { copies },
+  );
   assert.ok(later.mirrors.hidden);
   later.day.value = first;
   await later.day.onchange();
@@ -93,9 +134,12 @@ test("each capture time changes the command for the four saved copies", async ()
   const date = "2026-12-18";
   const files = [date + ".json", date + ".json.sig", "chain.jsonl", "ed25519.pub"];
   const copies = files.map((file, i) => ({
-    date, file, url: `https://web.archive.org/web/202612181200${i * 11 + 10}/https://synthfide.com/mcp/archive/${file}`
+    date,
+    file,
+    url: `https://web.archive.org/web/202612181200${i * 11 + 10}/https://synthfide.com/mcp/archive/${file}`,
   }));
-  const command = async log => (await open([{ date, key_sha256: "a".repeat(64) }], { copies: log })).mirrorCmd.textContent;
+  const command = async (log) =>
+    (await open([{ date, key_sha256: "a".repeat(64) }], { copies: log })).mirrorCmd.textContent;
   const first = await command(copies);
   for (const copy of copies) {
     const changed = { ...copy, url: copy.url.replace(/\d{14}/, "20261218131459") };
@@ -135,10 +179,15 @@ test("a browser without clipboard access still shows the command", async () => {
 });
 
 test("proof links follow the selected date and distinguish missing files from errors", async () => {
-  const e = await open([{ date: "2026-12-17" }, { date: "2026-12-18" }], { proofs: {
-    "2026-12-18.json.tsr": 200, "2026-12-18.json.tsa.pem": 200, "2026-12-18.json.rekor": 200,
-    "2026-12-17.json.ots": 200, "2026-12-17.json.tsr": 503,
-  } });
+  const e = await open([{ date: "2026-12-17" }, { date: "2026-12-18" }], {
+    proofs: {
+      "2026-12-18.json.tsr": 200,
+      "2026-12-18.json.tsa.pem": 200,
+      "2026-12-18.json.rekor": 200,
+      "2026-12-17.json.ots": 200,
+      "2026-12-17.json.tsr": 503,
+    },
+  });
   assert.ok(!e.tsr.hidden && !e.certs.hidden && !e.rekor.hidden && e.ots.hidden);
   assert.equal(e.proofs.textContent, "");
   e.day.value = "1".padStart(64, "0");

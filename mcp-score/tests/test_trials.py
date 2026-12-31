@@ -1,4 +1,5 @@
 """Run the fixed questions offline and follow the results into the signed files and both pages."""
+
 import base64
 import errno
 import gzip
@@ -50,9 +51,15 @@ class Trials(unittest.TestCase):
             (history / "snapshots").mkdir(parents=True)
             last = None
             for n in range(4):
-                date = (today - timedelta(days=3-n)).isoformat()
-                last = H.commit(history, date, "original", {"server": {"state": "unknown"}},
-                                [{"date": date, "server": "server"}], last)
+                date = (today - timedelta(days=3 - n)).isoformat()
+                last = H.commit(
+                    history,
+                    date,
+                    "original",
+                    {"server": {"state": "unknown"}},
+                    [{"date": date, "server": "server"}],
+                    last,
+                )
                 archive.append(ledger, str(n) * 40)
             retention.trim(history, (today - timedelta(days=2)).isoformat(), "b" * 40)
             retention.view(ledger, work.parent, ["history"], "")
@@ -101,11 +108,13 @@ class Trials(unittest.TestCase):
             state = Path(tmp, "wait.json")
             endpoint = T.ALLOWED[NAME][0]
             calls = []
+
             def send(url, *args, **kwargs):
                 calls.append(url)
                 if url == endpoint:
                     return TL.Answer(429, {"retry-after": "3600"}, b"")
                 return self.send(url, *args, **kwargs)
+
             T.run(send, wait_file=state)
             self.assertEqual(calls.count(endpoint), 1)
             calls.clear()
@@ -127,13 +136,18 @@ class Trials(unittest.TestCase):
             self.assertFalse(calls)
 
     def test_429_save_failure_new_runner_respects_hold_and_original_receipt(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, TRIAL_KEEP="offline",
-                TRIAL_RECEIPTS=tmp, GITHUB_RUN_ID="11", GITHUB_RUN_ATTEMPT="2"):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(
+                os.environ, TRIAL_KEEP="offline", TRIAL_RECEIPTS=tmp, GITHUB_RUN_ID="11", GITHUB_RUN_ATTEMPT="2"
+            ),
+        ):
             start = datetime.fromisoformat("2026-12-19T10:00:00Z").timestamp()
             host, endpoint = "learn.microsoft.com", T.ALLOWED[NAME][0]
             remote = {}
             state = Path(tmp, "runner1/waits.json")
             calls = []
+
             def keep(args, check, stdout):
                 self.assertIs(stdout, sys.stderr)
                 if args[0] == "gh":
@@ -145,12 +159,14 @@ class Trials(unittest.TestCase):
                     raise subprocess.CalledProcessError(1, "push")
                 remote.clear()
                 remote.update(doc)
+
             def send(url, *args, **kwargs):
                 calls.append(url)
                 if url == endpoint:
                     self.assertEqual(remote[host]["run"], int(os.environ["GITHUB_RUN_ID"]))
                     return TL.Answer(429, {"retry-after": "3600"}, b"")
                 return self.send(url, *args, **kwargs)
+
             def fresh(run):
                 nonlocal state
                 os.environ["GITHUB_RUN_ID"] = str(run)
@@ -158,7 +174,11 @@ class Trials(unittest.TestCase):
                 T._write(state, remote)
                 calls.clear()
                 return T.run(send, wait_file=state)
-            with patch.object(T.subprocess, "run", side_effect=keep), patch.object(T.time, "time", return_value=start) as clock:
+
+            with (
+                patch.object(T.subprocess, "run", side_effect=keep),
+                patch.object(T.time, "time", return_value=start) as clock,
+            ):
                 with self.assertRaises(subprocess.CalledProcessError):
                     T.run(send, wait_file=state)
                 self.assertEqual(remote, {host: {"run": 11, "attempt": 2}})
@@ -166,8 +186,12 @@ class Trials(unittest.TestCase):
                 receipt = Path(tmp, host + ".json")
                 actual = json.loads(receipt.read_bytes())
                 self.assertEqual(actual["until"], TL.now_ts(start + 3600))
-                for bad in (dict(actual, host="other"), dict(actual, source={"run": 12, "attempt": 2}),
-                            dict(actual, until="invalid"), None):
+                for bad in (
+                    dict(actual, host="other"),
+                    dict(actual, source={"run": 12, "attempt": 2}),
+                    dict(actual, until="invalid"),
+                    None,
+                ):
                     if bad:
                         T._write(receipt, bad)
                     else:
@@ -202,7 +226,9 @@ class Trials(unittest.TestCase):
                 with self.assertRaises(KeyboardInterrupt):
                     T.run(send, wait_file=state)
                 send.assert_called_once()
-                with patch.object(T.time, "time", return_value=datetime.fromisoformat("2027-01-30T10:00:00Z").timestamp()):
+                with patch.object(
+                    T.time, "time", return_value=datetime.fromisoformat("2027-01-30T10:00:00Z").timestamp()
+                ):
                     results = T.run(self.send, wait_file=state)
                 self.assertEqual(results[NAME]["results"][0]["stopped_at"], "retry_after")
                 self.assertEqual(self.requests.count("initialize"), 2)
@@ -212,10 +238,12 @@ class Trials(unittest.TestCase):
             state = Path(tmp, "waits.json")
             send = Mock(return_value=TL.Answer(429, {"retry-after": "172800"}, b""))
             real = T._keep
+
             def save(path, waits):
                 if isinstance(waits["learn.microsoft.com"], str):
                     raise OSError("disk full")
                 real(path, waits)
+
             with patch.object(T, "_keep", side_effect=save), self.assertRaisesRegex(RuntimeError, "not saved"):
                 T.run(send, wait_file=state)
             send.assert_called_once()
@@ -230,10 +258,17 @@ class Trials(unittest.TestCase):
             d = Path(tmp)
             helper = d / "helper.sh"
             helper.write_bytes(b"echo saved\n")
-            env = dict(os.environ, TRIAL_KEEP=helper.as_posix(), TRIAL_RECEIPTS="",
-                       BASH_ENV=(root / "mcp-score/metrics/step.sh").as_posix(), RUNNER_TEMP=d.as_posix(),
-                       GITHUB_WORKSPACE=root.as_posix(), GITHUB_ACTION="save", GITHUB_JOB="test",
-                       GITHUB_STEP_SUMMARY=(d / "summary").as_posix())
+            env = dict(
+                os.environ,
+                TRIAL_KEEP=helper.as_posix(),
+                TRIAL_RECEIPTS="",
+                BASH_ENV=(root / "mcp-score/metrics/step.sh").as_posix(),
+                RUNNER_TEMP=d.as_posix(),
+                GITHUB_WORKSPACE=root.as_posix(),
+                GITHUB_ACTION="save",
+                GITHUB_JOB="test",
+                GITHUB_STEP_SUMMARY=(d / "summary").as_posix(),
+            )
             script = """
 import json, sys, trials as t
 from pathlib import Path
@@ -242,23 +277,38 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
 """
             output = d / "trials.json"
             with output.open("wb") as out:
-                completed = subprocess.run([sys.executable, "-c", script, d / "waits.json"], cwd=root / "mcp-score",
-                                           env=env, stdout=out, stderr=subprocess.PIPE, check=True)
+                completed = subprocess.run(
+                    [sys.executable, "-c", script, d / "waits.json"],
+                    cwd=root / "mcp-score",
+                    env=env,
+                    stdout=out,
+                    stderr=subprocess.PIPE,
+                    check=True,
+                )
             self.assertIn(b"saved", completed.stderr)
             self.assertIn(b"Python request headers", completed.stderr)
             self.assertTrue(T.complete_run(json.loads(output.read_bytes())))
 
     def test_earlier_signature_proofs_and_copies_survive_replacement(self):
         key = base64.b64encode(Ed25519PrivateKey.generate().private_bytes_raw()).decode()
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, SYNTHFIDE_SIGNING_KEY=key,
-                GITHUB_RUN_ID="50", GITHUB_RUN_ATTEMPT="2", GITHUB_SHA="f"*40, TRIALS_ONLY="true"):
+        with (
+            tempfile.TemporaryDirectory() as tmp,
+            patch.dict(
+                os.environ,
+                SYNTHFIDE_SIGNING_KEY=key,
+                GITHUB_RUN_ID="50",
+                GITHUB_RUN_ATTEMPT="2",
+                GITHUB_SHA="f" * 40,
+                TRIALS_ONLY="true",
+            ),
+        ):
             root = Path(tmp)
             folder, work, day = root / "history", root / "build/history", H._today()
             for name in ("registry.json", "signals.json"):
                 (root / name).write_bytes(b"{}")
             digest = P.bind(root, root, day, day + "T01:00:00Z", {"registry": 1, "scan": 2})
             H.update(folder, [], {}, day, inputs_sha256=digest)
-            archive.append(root, "a"*40)
+            archive.append(root, "a" * 40)
             (root / "last-full-success.json").write_bytes(V.encode(P.marker(root, day)))
             retention.view(root, work.parent, ["history"], "")
             store = root / "archive"
@@ -266,13 +316,16 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
             proof.write_bytes(b"first proof")
             log = store / "mirrors.jsonl"
             captures = {}
+
             def save(name, data):
                 stamp = str(20261218010000 + len(captures))
                 captures[stamp, name] = data
                 return {"url": V.WAYBACK + "/web/" + stamp + "/" + V.ARCHIVE + name}, 0
+
             def mirror():
                 with patch.object(M, "save", side_effect=save), patch.object(M.time, "sleep"):
                     M.mirror(store, V.digest((store / "chain.jsonl").read_bytes()))
+
             mirror()
             old = V.digest((store / (day + ".json")).read_bytes())
             previous = root / "previous"
@@ -281,17 +334,19 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
             results = root / "exercises.json"
             results.write_bytes(V.encode(T.run(self.send)))
             trial_refresh.refresh(root, work, day, results)
-            archive.append(root, "b"*40)
+            archive.append(root, "b" * 40)
             with self.assertRaises(ValueError):
                 P.stage(root, previous, root)
             self.assertIsNone(P.pending(root))
             site = root / "new"
             archive.publish(root, site)
             P.stamp(root, site)
+
             def readback(ledger, record, dest, *, save_from):
                 for name in record["files"]:
                     (dest / name).write_bytes((save_from / name).read_bytes())
                 return True
+
             with patch.object(P, "private_inputs", side_effect=readback):
                 P.stage(root, site, root)
             self.assertEqual(P.binding(root, day)["score_at"], day + "T01:00:00Z")
@@ -303,13 +358,18 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
             mirror()
             mirror()
             rows = [json.loads(line) for line in log.read_bytes().splitlines()]
-            self.assertEqual([r["version"] for r in rows], [old]*4 + [new]*4)
+            self.assertEqual([r["version"] for r in rows], [old] * 4 + [new] * 4)
             self.assertEqual(len(captures), 8)
+
             def download(url, optional=False):
                 path = root / url.removeprefix(V.DATA).split("/", 1)[1]
                 return path.read_bytes() if path.is_file() or not optional else None
-            with patch.object(V, "download", side_effect=download), patch.object(V, "replay", side_effect=lambda t,n: captures[t,n]), \
-                    patch.object(V, "fetch", side_effect=lambda url: (folder / url.split("/history/")[-1]).open("rb")):
+
+            with (
+                patch.object(V, "download", side_effect=download),
+                patch.object(V, "replay", side_effect=lambda t, n: captures[t, n]),
+                patch.object(V, "fetch", side_effect=lambda url: (folder / url.split("/history/")[-1]).open("rb")),
+            ):
                 self.assertIn("Earlier signed list", V.verify(day, mirror=rows[0]["url"]))
                 self.assertIn("valid signature", V.verify(day, mirror=rows[4]["url"]))
                 with self.assertRaises(ValueError):
@@ -332,8 +392,9 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
 
     def setUp(self):
         tmp = self.enterContext(tempfile.TemporaryDirectory())
-        self.enterContext(patch.dict(os.environ, TRIAL_WAIT_FILE=str(Path(tmp, "waits.json")),
-                                     TRIAL_KEEP="", TRIAL_RECEIPTS=""))
+        self.enterContext(
+            patch.dict(os.environ, TRIAL_WAIT_FILE=str(Path(tmp, "waits.json")), TRIAL_KEEP="", TRIAL_RECEIPTS="")
+        )
         self.requests = []
         self.groups = {v["endpoint"]: v for v in T.exercises().values()}
 
@@ -348,8 +409,14 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
             self.assertEqual(headers, {})
             self.assertEqual(msg["params"]["protocolVersion"], TL.LEGACY[0])
             self.assertEqual(msg["params"]["capabilities"], {})
-            answer = reply(1, {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}},
-                               "serverInfo": {"name": "docs", "version": "1"}})
+            answer = reply(
+                1,
+                {
+                    "protocolVersion": "2025-06-18",
+                    "capabilities": {"tools": {}},
+                    "serverInfo": {"name": "docs", "version": "1"},
+                },
+            )
             answer.headers["mcp-session-id"] = sid
             return answer
         self.assertEqual(headers, {"MCP-Protocol-Version": "2025-06-18", "Mcp-Session-Id": sid})
@@ -366,7 +433,9 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
 
     def test_fixed_send_and_grading(self):
         runs = T.run(self.send)
-        self.assertEqual(self.requests, ["initialize", "notifications/initialized", "tools/list", "tools/call", "tools/call"] * 3)
+        self.assertEqual(
+            self.requests, ["initialize", "notifications/initialized", "tools/list", "tools/call", "tools/call"] * 3
+        )
         self.assertNotIn("PRIVATE RESPONSE", json.dumps(runs))
         self.assertNotIn("secret-", json.dumps(runs))
         for run in runs.values():
@@ -388,6 +457,7 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
                     raise answer
                 return answer
             return self.send(*args, **kwargs)
+
         self.requests.clear()
         return T.run(send)
 
@@ -402,17 +472,24 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
             self.assertEqual(TL.now_ts()[:10], "2026-12-20")
             return self.send(*args, **kwargs)
 
-        with patch.object(T.time, "time", side_effect=lambda: clock[0]), \
-                patch.object(T.time, "sleep", side_effect=advance) as sleep, patch.object(TL, "post", side_effect=post):
+        with (
+            patch.object(T.time, "time", side_effect=lambda: clock[0]),
+            patch.object(T.time, "sleep", side_effect=advance) as sleep,
+            patch.object(TL, "post", side_effect=post),
+        ):
             self.assertEqual(H._trial_day(T.run()), "2026-12-20")
         sleep.assert_called_once_with(5)
 
     def test_daily_runs_only_for_an_open_scan_today_with_time_to_finish(self):
         day = "2026-12-19"
         noon = datetime(2026, 12, 19, 12, tzinfo=timezone.utc).timestamp()
-        with tempfile.TemporaryDirectory() as out, patch.object(H, "_today", return_value=day), \
-                patch.object(T.time, "time", return_value=noon) as clock, patch.object(T.time, "sleep") as sleep, \
-                patch.object(TL, "post", side_effect=lambda *a, **kw: self.send(*a, kw["deadline"])) as post:
+        with (
+            tempfile.TemporaryDirectory() as out,
+            patch.object(H, "_today", return_value=day),
+            patch.object(T.time, "time", return_value=noon) as clock,
+            patch.object(T.time, "sleep") as sleep,
+            patch.object(TL, "post", side_effect=lambda *a, **kw: self.send(*a, kw["deadline"])) as post,
+        ):
             self.assertEqual(daily(out, "2026-12-18"), {})
             self.assertEqual(daily(out, "2026-12-20"), {})
             clock.return_value = noon + 12 * 3600 - 1
@@ -462,8 +539,10 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
         # A delayed error can arrive on the next day, or the midnight timer can fire
         # just before the wall clock ticks over.
         for remaining, finished in [(600, midnight), (1, midnight), (1, midnight - 0.001)]:
-            with self.subTest(remaining=remaining, finished=finished), \
-                    patch.object(T.time, "time", return_value=midnight - 600) as clock:
+            with (
+                self.subTest(remaining=remaining, finished=finished),
+                patch.object(T.time, "time", return_value=midnight - 600) as clock,
+            ):
                 self.requests.clear()
 
                 def post(*args, deadline, raise_errors):
@@ -484,15 +563,19 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
                     for row in group["results"]:
                         self.assertIs(row["attempted"], False)
                         self.assertIsNone(row["status"])
-                        self.assertEqual(row["stopped_at"], "notifications/initialized" if name == NAME else "initialize")
+                        self.assertEqual(
+                            row["stopped_at"], "notifications/initialized" if name == NAME else "initialize"
+                        )
                         self.assertEqual(row["reason"], T.DAY_ENDED)
 
     def test_sent_call_timeout_at_midnight_keeps_attempt_and_stops_the_run(self):
         midnight = datetime(2026, 12, 20, tzinfo=timezone.utc).timestamp()
         for finished in (midnight, midnight - 0.001):
-            with self.subTest(finished=finished), \
-                    patch.object(T.time, "time", return_value=midnight - 1) as clock, \
-                    patch.object(T.time, "monotonic", return_value=10) as timer:
+            with (
+                self.subTest(finished=finished),
+                patch.object(T.time, "time", return_value=midnight - 1) as clock,
+                patch.object(T.time, "monotonic", return_value=10) as timer,
+            ):
                 self.requests.clear()
 
                 def send(*args, deadline):
@@ -525,6 +608,7 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
     def test_deadline_rechecked_after_connection_setup(self):
         conn = Mock()
         with patch.object(T.time, "time", return_value=100) as clock:
+
             def connect(host):
                 clock.return_value = 101
                 return conn
@@ -539,26 +623,34 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
         workflows = Path(H.__file__).resolve().parents[1] / ".github/workflows"
         wf = (workflows / "mcp-score.yml").read_text(encoding="utf-8")
         steps = wf.split("      - name: ")
-        run, = [s for s in steps if "python -m trials " in s]
-        record, = [s for s in steps if "history.py " in s and "--score-at" in s]
+        (run,) = [s for s in steps if "python -m trials " in s]
+        (record,) = [s for s in steps if "history.py " in s and "--score-at" in s]
         self.assertIn("if: env.DRY != 'true' && (env.QUICK != 'true' || env.TRIALS_ONLY == 'true')", run)
         self.assertIn('if [ "$TRIALS_ONLY" = true ]; then options=(--replace); fi', run)
-        self.assertIn('python -m trials "$RUNNER_TEMP/scores/history" "$SCAN_DAY" "${options[@]}" > "$RUNNER_TEMP/trials.json"', run)
-        self.assertLess(wf.index("retention.py view ledger \"$RUNNER_TEMP/scores\""), wf.index(run))
+        self.assertIn(
+            'python -m trials "$RUNNER_TEMP/scores/history" "$SCAN_DAY" "${options[@]}" > "$RUNNER_TEMP/trials.json"',
+            run,
+        )
+        self.assertLess(wf.index('retention.py view ledger "$RUNNER_TEMP/scores"'), wf.index(run))
         self.assertLess(wf.index(run), wf.index(record))
         self.assertIn("if: env.QUICK != 'true'", record)
         self.assertIn('if [ "$DRY" != "true" ]; then trials=(--trials-file "$RUNNER_TEMP/trials.json")', record)
         self.assertIn('history.py "$RUNNER_TEMP/scores/history"', record)
         self.assertIn('"${trials[@]}"', record)
-        self.assertLess(record.index("--score-at"), record.index('retention.py project ledger/history "$RUNNER_TEMP/scores/history"'))
+        self.assertLess(
+            record.index("--score-at"),
+            record.index('retention.py project ledger/history "$RUNNER_TEMP/scores/history"'),
+        )
         self.assertLess(record.index("retention.py project"), record.index("history.py verify ledger/history"))
         dry = (workflows / "mcp-score-dryrun.yml").read_text(encoding="utf-8")
         self.assertNotIn("python -m trials", dry)
         self.assertNotIn("--trials", dry)
 
     def test_non_public_address_stops_before_sending(self):
-        with patch.object(TL, "_resolve", return_value=[(None, None, None, None, ("198.18.2.27", 443))]), \
-                patch.object(TL._socket, "socket", side_effect=AssertionError("unexpected connection")):
+        with (
+            patch.object(TL, "_resolve", return_value=[(None, None, None, None, ("198.18.2.27", 443))]),
+            patch.object(TL._socket, "socket", side_effect=AssertionError("unexpected connection")),
+        ):
             runs = T.run(lambda *args, **kwargs: TL.post(*args, **kwargs, raise_errors=True))
         for row in runs[NAME]["results"]:
             self.assertFalse(row["attempted"])
@@ -593,18 +685,23 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
         self.assertEqual(self.requests, ["initialize", "notifications/initialized", "tools/list"] * 3)
 
     def test_stop_conditions(self):
-        invalid_sid = self.send(next(iter(self.groups)), {}, json.dumps({
-            "method": "initialize", "params": {"protocolVersion": TL.LEGACY[0], "capabilities": {}}}), 1)
+        invalid_sid = self.send(
+            next(iter(self.groups)),
+            {},
+            json.dumps({"method": "initialize", "params": {"protocolVersion": TL.LEGACY[0], "capabilities": {}}}),
+            1,
+        )
         invalid_sid.headers["mcp-session-id"] = "unsafe\r\nvalue"
         for method, value, step, word in [
-                ("initialize", TimeoutError(), "initialize", "超时"),
-                ("initialize", invalid_sid, "initialize", "标识"),
-                ("initialize", reply(1, {"protocolVersion": "unknown"}), "initialize", "版本"),
-                ("notifications/initialized", TL.Answer(503, {}, b""), "notifications/initialized", "503"),
-                ("tools/list", None, "tools/list", "完整回复"),
-                ("tools/list", reply(2, {"tools": []}), "tools/list", "为空"),
-                ("tools/list", reply(2, {"tools": [{"name": "microsoft_docs_fetch"}]}), "read_only", "只读"),
-                ("tools/list", TL.Answer(200, {"Retry-After": "5"}, reply(2, {"tools": []}).body), "tools/list", "稍后")]:
+            ("initialize", TimeoutError(), "initialize", "超时"),
+            ("initialize", invalid_sid, "initialize", "标识"),
+            ("initialize", reply(1, {"protocolVersion": "unknown"}), "initialize", "版本"),
+            ("notifications/initialized", TL.Answer(503, {}, b""), "notifications/initialized", "503"),
+            ("tools/list", None, "tools/list", "完整回复"),
+            ("tools/list", reply(2, {"tools": []}), "tools/list", "为空"),
+            ("tools/list", reply(2, {"tools": [{"name": "microsoft_docs_fetch"}]}), "read_only", "只读"),
+            ("tools/list", TL.Answer(200, {"Retry-After": "5"}, reply(2, {"tools": []}).body), "tools/list", "稍后"),
+        ]:
             with self.subTest(step=step, word=word):
                 group = self.intercept(method, value)[NAME]
                 self.assertNotIn("tools/call", self.requests)
@@ -658,11 +755,18 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
             conn = Mock()
             getattr(conn, phase).side_effect = error
             return TL.post(url, headers, body, deadline=deadline, connect=lambda host: conn, raise_errors=True)
+
         return T.run(send)[NAME]["results"]
 
     def test_connection_errors_before_send(self):
-        for error in (TimeoutError(), OSError(errno.ENETUNREACH, "unreachable"), socket.gaierror(),
-                      ssl.SSLError(), ssl.SSLCertVerificationError(), ConnectionResetError()):
+        for error in (
+            TimeoutError(),
+            OSError(errno.ENETUNREACH, "unreachable"),
+            socket.gaierror(),
+            ssl.SSLError(),
+            ssl.SSLCertVerificationError(),
+            ConnectionResetError(),
+        ):
             with self.subTest(error=error):
                 first, second = self.failed_exchange("request", error)
                 for row in (first, second):
@@ -675,8 +779,11 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
         self.assertFalse(self.intercept("tools/call", TimeoutError())[NAME]["results"][0]["attempted"])
 
     def test_timeout_and_disconnect_after_send(self):
-        for error, word in [(TimeoutError(), "等待回复超时"), (ConnectionResetError(), "连接中断"),
-                            (ValueError("cut off"), "完整回复")]:
+        for error, word in [
+            (TimeoutError(), "等待回复超时"),
+            (ConnectionResetError(), "连接中断"),
+            (ValueError("cut off"), "完整回复"),
+        ]:
             with self.subTest(error=error):
                 first, second = self.failed_exchange("getresponse", error)
                 self.assertTrue(first["attempted"])
@@ -695,18 +802,33 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
         a, b = task["contains_all"]
         link = {"type": "resource_link", "uri": "https://example.org/", "name": b}
         text = {"type": "text", "text": a}
-        extra = [{"type": "resource", "resource": {"uri": "file:///unused", "text": b}},
-                 {"type": "image", "data": "YQ==", "mimeType": "image/png"},
-                 {"type": "audio", "data": "YQ==", "mimeType": "audio/wav"}]
+        extra = [
+            {"type": "resource", "resource": {"uri": "file:///unused", "text": b}},
+            {"type": "image", "data": "YQ==", "mimeType": "image/png"},
+            {"type": "audio", "data": "YQ==", "mimeType": "audio/wav"},
+        ]
         mixed = [text, link, *extra, {"type": "text", "text": b}]
         with patch.object(TL, "post", side_effect=AssertionError("unexpected request")):
             self.assertEqual(T._judge(reply(3, {"content": mixed}), 3, task)[0], "passed")
             self.assertEqual(T._judge(reply(3, {"content": mixed[:-1]}), 3, task)[0], "wrong_answer")
-            for bad in [{"type": "text", "text": 2}, dict(text, annotations=[]), dict(text, _meta=[]),
-                        {"type": "image"}, dict(extra[1], data="!"), {"type": "resource_link"}, {}, None]:
+            for bad in [
+                {"type": "text", "text": 2},
+                dict(text, annotations=[]),
+                dict(text, _meta=[]),
+                {"type": "image"},
+                dict(extra[1], data="!"),
+                {"type": "resource_link"},
+                {},
+                None,
+            ]:
                 self.assertEqual(T._judge(reply(3, {"content": mixed + [bad]}), 3, task)[0], "use_failed")
-        for bad in [reply(4, {"content": mixed}), reply(3, {}), reply(3, {"content": "VSTest"}),
-                    reply(3, {"content": mixed, "isError": 0}), reply(3, {"content": mixed, "cacheScope": "private"})]:
+        for bad in [
+            reply(4, {"content": mixed}),
+            reply(3, {}),
+            reply(3, {"content": "VSTest"}),
+            reply(3, {"content": mixed, "isError": 0}),
+            reply(3, {"content": mixed, "cacheScope": "private"}),
+        ]:
             self.assertEqual(T._judge(bad, 3, task)[0], "use_failed")
         self.assertIn("工具返回错误", T._judge(reply(3, {"isError": True}), 3, task)[1]["zh"])
 
@@ -717,8 +839,10 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
         with tempfile.TemporaryDirectory() as out:
             path = Path(out, "history")
             for day in [previous, (today + timedelta(days=1)).isoformat()]:
-                result = subprocess.run([sys.executable, H.__file__, str(path), "missing", "missing",
-                                         "--trials", "--date", day], capture_output=True)
+                result = subprocess.run(
+                    [sys.executable, H.__file__, str(path), "missing", "missing", "--trials", "--date", day],
+                    capture_output=True,
+                )
                 self.assertNotEqual(result.returncode, 0)
                 self.assertIn(b"--trials", result.stderr)
                 with self.assertRaises(ValueError):
@@ -728,7 +852,10 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
             with self.assertRaises(ValueError):
                 H.commit(path, previous, "1", {}, [], None, data)
             self.assertFalse(list(path.iterdir()))
-            with patch.object(H, "_today", side_effect=[previous, today.isoformat()]), patch.object(T, "run", return_value=data):
+            with (
+                patch.object(H, "_today", side_effect=[previous, today.isoformat()]),
+                patch.object(T, "run", return_value=data),
+            ):
                 line = H.update(path, [], {}, run_trials=True)
             self.assertEqual(line["date"], today.isoformat())
             self.assertFalse((path / "snapshots" / (previous + ".json.gz")).exists())
@@ -754,8 +881,11 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
         self.assertEqual(last["at"], "2026-12-19T23:59:59Z")
         self.assertEqual(last["completed_at"], "2026-12-20T00:00:03Z")
         with tempfile.TemporaryDirectory() as out:
-            with (patch.object(T, "run", return_value=data), patch.object(H, "_today", return_value="2026-12-19"),
-                  self.assertRaisesRegex(ValueError, "one UTC date")):
+            with (
+                patch.object(T, "run", return_value=data),
+                patch.object(H, "_today", return_value="2026-12-19"),
+                self.assertRaisesRegex(ValueError, "one UTC date"),
+            ):
                 H.update(out, [], {}, run_trials=True)
             with self.assertRaisesRegex(ValueError, "one UTC date"):
                 H.commit(out, "2026-12-19", "1", {}, [], None, data)
@@ -833,8 +963,23 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
                 runs = T.run(self.send)
             source.write_text(json.dumps(runs), encoding="utf-8")
             for date in (day, "2026-12-20"):
-                subprocess.run([sys.executable, H.__file__, work, registry, signals, "--date", date,
-                                "--score-at", after, "--trials-file", source], check=True, capture_output=True)
+                subprocess.run(
+                    [
+                        sys.executable,
+                        H.__file__,
+                        work,
+                        registry,
+                        signals,
+                        "--date",
+                        date,
+                        "--score-at",
+                        after,
+                        "--trials-file",
+                        source,
+                    ],
+                    check=True,
+                    capture_output=True,
+                )
                 retention.project(work, public)
                 snap = Path("snapshots", date + ".json.gz")
                 self.assertEqual((public / snap).read_bytes(), (work / snap).read_bytes())
@@ -846,16 +991,25 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
                     build.main(str(registry), str(signals), out, False, history_dir=public)
                     result = json.loads((root / "mcp/api" / (NAME + ".json")).read_bytes())
                     self.assertIsNone(result["trial"])
-                    self.assertEqual(result["trial_note"], {"en": "In the public exercise list; first results are not out yet",
-                                      "zh": "在公开练习名单里，首次结果还没出来"})
+                    self.assertEqual(
+                        result["trial_note"],
+                        {
+                            "en": "In the public exercise list; first results are not out yet",
+                            "zh": "在公开练习名单里，首次结果还没出来",
+                        },
+                    )
                 self.assertEqual(H.verify(public), [])
 
     def test_missing_questions_and_unattributed_times(self):
         group = T.run(self.send)[NAME]
         day = group["results"][0]["at"][:10]
         first, second = group["results"]
-        for tasks, results in [(group["tasks"], [second]), (group["tasks"][1:], [second]),
-                               (group["tasks"][1:], [first, second]), ([], [])]:
+        for tasks, results in [
+            (group["tasks"], [second]),
+            (group["tasks"][1:], [second]),
+            (group["tasks"][1:], [first, second]),
+            ([], []),
+        ]:
             with self.subTest(tasks=tasks, results=results):
                 partial = dict(group, tasks=tasks, results=results)
                 report = T.reports({day: {NAME: partial}})[NAME]
@@ -876,9 +1030,16 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
         runs = T.run(self.send)
         group = runs[NAME]
         day = group["list_at"][:10]
-        for count, fields in product(range(3), [
-                dict(connected=False, listed=True, list_ms=120), dict(connected=False, listed=False),
-                dict(list_at=None), dict(list_ms=None), dict(list_at="2000-01-01T00:00:00Z")]):
+        for count, fields in product(
+            range(3),
+            [
+                dict(connected=False, listed=True, list_ms=120),
+                dict(connected=False, listed=False),
+                dict(list_at=None),
+                dict(list_ms=None),
+                dict(list_at="2000-01-01T00:00:00Z"),
+            ],
+        ):
             with self.subTest(count=count, fields=fields):
                 invalid = dict(group, results=group["results"][:count], **fields)
                 self.assertIsNone(T.reports({day: {NAME: invalid}})[NAME])
@@ -891,9 +1052,14 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
     def test_empty_results_keep_consistent_list_states(self):
         group = T.run(self.send)[NAME]
         day = group["list_at"][:10]
-        for fields in [dict(connected=False, listed=None, list_at=None, list_ms=None),
-                       dict(connected=False, listed=None, list_ms=None), dict(connected=False, listed=None),
-                       dict(listed=None), dict(listed=False, list_ms=0), dict(listed=True)]:
+        for fields in [
+            dict(connected=False, listed=None, list_at=None, list_ms=None),
+            dict(connected=False, listed=None, list_ms=None),
+            dict(connected=False, listed=None),
+            dict(listed=None),
+            dict(listed=False, list_ms=0),
+            dict(listed=True),
+        ]:
             with self.subTest(fields=fields):
                 partial = dict(group, results=[], **fields)
                 report = T.reports({day: {NAME: partial}})[NAME]
@@ -915,8 +1081,11 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
         group = T.run(self.send)[NAME]
         first, second = group["results"]
         day = first["at"][:10]
-        for rows in ([first, first, second], [dict(first, attempted=None, ms=98765), second],
-                     [dict(id=first["id"], at=first["at"], status="passed", ms=98765), second]):
+        for rows in (
+            [first, first, second],
+            [dict(first, attempted=None, ms=98765), second],
+            [dict(id=first["id"], at=first["at"], status="passed", ms=98765), second],
+        ):
             self.assertIsNone(T.reports({day: {NAME: dict(group, results=rows)}})[NAME])
 
     def test_calendar_days_and_changed_rules(self):
@@ -943,8 +1112,13 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
         with tempfile.TemporaryDirectory() as out:
             registry = Path(out, "registry.json")
             registry.write_text(json.dumps([{"server": {"name": NAME, "version": "1.0.0"}}]))
-            for invalid in (runs["dev.svelte/mcp"], dict(runs[NAME], listed="yes"),
-                            dict(runs[NAME], connected=False, listed=True, list_ms=120, results=[]), {}, None):
+            for invalid in (
+                runs["dev.svelte/mcp"],
+                dict(runs[NAME], listed="yes"),
+                dict(runs[NAME], connected=False, listed=True, list_ms=120, results=[]),
+                {},
+                None,
+            ):
                 days = {today.isoformat(): {NAME: invalid}, yesterday: previous}
                 reports = T.reports(days, today)
                 self.assertIsNone(reports[NAME])
@@ -953,8 +1127,13 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
                 data = json.loads(Path(out, "mcp/api", NAME + ".json").read_bytes())
                 self.assertIsNone(data["trial"])
                 self.assertEqual(data["trial_status"], "unconfirmed")
-                self.assertEqual(data["trial_note"], {"en": "Public exercise results could not be confirmed right now",
-                                                      "zh": "暂时无法确认公开练习结果"})
+                self.assertEqual(
+                    data["trial_note"],
+                    {
+                        "en": "Public exercise results could not be confirmed right now",
+                        "zh": "暂时无法确认公开练习结果",
+                    },
+                )
                 for lang, note in data["trial_note"].items():
                     self.assertEqual(build.call_clause(dict(data, score=100), lang), "")
                     for page in ["mcp/try", "mcp/s/" + NAME]:
@@ -983,13 +1162,20 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
             reg = [{"server": {"name": NAME, "version": "1.0.0"}}]
             registry = Path(out, "registry.json")
             registry.write_text(json.dumps(reg))
+
             def generate(hdir):
                 build.main(str(registry), str(Path(out, "missing.json")), out, False, history_dir=hdir)
                 return json.loads(Path(out, "mcp/api", NAME + ".json").read_text(encoding="utf-8"))
+
             baseline = generate(None)
             self.assertIsNone(baseline.pop("trial"))
-            self.assertEqual(baseline.pop("trial_note"), {"en": "In the public exercise list; first results are not out yet",
-                                      "zh": "在公开练习名单里，首次结果还没出来"})
+            self.assertEqual(
+                baseline.pop("trial_note"),
+                {
+                    "en": "In the public exercise list; first results are not out yet",
+                    "zh": "在公开练习名单里，首次结果还没出来",
+                },
+            )
             for page in ["mcp/try", "mcp/s/" + NAME]:
                 html = Path(out, page, "index.html").read_text(encoding="utf-8")
                 self.assertIn("首次结果还没出来", html)
@@ -1007,13 +1193,23 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
             report = data.pop("trial")
             self.assertEqual(report["latest"]["results"][0]["status"], "passed")
             self.assertIn("第 1 题通过，第 2 题回答没包含全部指定原文", T.clause(report, "zh"))
-            self.assertIn("question 1 passed and the answer to question 2 did not include all the required phrases",
-                          build.call_clause(dict(data, score=90, trial=report), "en"))
+            self.assertIn(
+                "question 1 passed and the answer to question 2 did not include all the required phrases",
+                build.call_clause(dict(data, score=90, trial=report), "en"),
+            )
             self.assertEqual(data, baseline)
             for path in ["mcp/try", "mcp/s/" + NAME]:
                 html = Path(out, path, "index.html").read_text(encoding="utf-8")
-                for word in ["试一试", "Try it", "learn-build", "通过", "did not include all the required phrases",
-                             "回答没包含全部指定原文", "毫秒", "microsoft_docs_fetch"]:
+                for word in [
+                    "试一试",
+                    "Try it",
+                    "learn-build",
+                    "通过",
+                    "did not include all the required phrases",
+                    "回答没包含全部指定原文",
+                    "毫秒",
+                    "microsoft_docs_fetch",
+                ]:
                     self.assertIn(word, html)
                 self.assertNotIn("PRIVATE RESPONSE", html)
             snap = next((history / "snapshots").glob("*.gz"))
@@ -1023,8 +1219,10 @@ print(json.dumps(t.run(lambda *a, **k: answer, wait_file=Path(sys.argv[1]))))
                 archive.append(Path(out), "ab" * 20)
             manifest = next(Path(out, "archive").glob("*.json"))
             key.public_key().verify(manifest.with_suffix(".json.sig").read_bytes(), manifest.read_bytes())
-            self.assertEqual(json.loads(manifest.read_bytes())["files"]["snapshots/" + snap.name],
-                             hashlib.sha256(snap.read_bytes()).hexdigest())
+            self.assertEqual(
+                json.loads(manifest.read_bytes())["files"]["snapshots/" + snap.name],
+                hashlib.sha256(snap.read_bytes()).hexdigest(),
+            )
             raw = gzip.decompress(snap.read_bytes())
             self.assertIn(NAME, json.loads(raw)["trials"])
             snap.write_bytes(gzip.compress(raw.replace(b'"wrong_answer"', b'"passed"')))

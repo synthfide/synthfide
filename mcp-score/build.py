@@ -5,6 +5,7 @@
 Writes OUT_DIR/mcp/{index.html, s/<name>/index.html, badge/<name>.svg,
 badge/zh/<name>.svg, api/<name>.json, api/index.json, mcp.css, mcp.js}.
 """
+
 import time, functools
 from pathlib import Path
 import json, os, re, sys, shutil
@@ -50,14 +51,22 @@ def T(en, zh):
 
 
 _REPO = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..")
-_SERVED = {"assets/dawn.css": "assets/dawn.css", "mcp/dawn.css": "mcp-score/static/dawn.css", "agents/dawn.css": "agents/dawn.css", "assets/site.css": "assets/site.css", "mcp/mcp.css": "mcp-score/static/mcp.css",
-           "agents/agents.css": "agents/agents.css", "assets/favicon.ico": "assets/favicon.ico"}
+_SERVED = {
+    "assets/dawn.css": "assets/dawn.css",
+    "mcp/dawn.css": "mcp-score/static/dawn.css",
+    "agents/dawn.css": "agents/dawn.css",
+    "assets/site.css": "assets/site.css",
+    "mcp/mcp.css": "mcp-score/static/mcp.css",
+    "agents/agents.css": "agents/agents.css",
+    "assets/favicon.ico": "assets/favicon.ico",
+}
 
 
 @functools.lru_cache(maxsize=None)
 def ver(served):
     """A short fingerprint of a style, script or icon file, added to its address so a page never pairs with an older copy."""
     import hashlib
+
     src = _SERVED.get(served)
     try:
         if served == "mcp/dawn.js":
@@ -65,7 +74,9 @@ def ver(served):
         elif served == "mcp/mcp.js":
             data = mcp_js().encode("utf-8")
         else:
-            data = Path(_REPO, src).read_bytes().replace(b"\r\n", b"\n")  # match the published files on Windows checkouts
+            data = (
+                Path(_REPO, src).read_bytes().replace(b"\r\n", b"\n")
+            )  # match the published files on Windows checkouts
         return served + "?v=" + hashlib.sha256(data).hexdigest()[:10]
     except (TypeError, OSError):
         return served
@@ -79,38 +90,69 @@ def browse_link(root, tr, *, crumb=False, pill=False):
     label = tr("MCP scores", "MCP透明分")
     if BROWSE:
         label = tr("Tool directory", "工具目录") if crumb else tr("Browse all tools", "浏览所有工具")
-    attr = ' class="pill"' if pill else ''
+    attr = ' class="pill"' if pill else ""
     return f'<a{attr} href="{root}{path}">{label}{"" if crumb else " →"}</a>'
 
 
 def footer(r, tr, home=False, directory_page=False):
     from score import RULES_VERSION
+
     links = {path: tr(en, zh) for path, en, zh in TOOLS}
 
-    def link(path, label=None, old=''):
-        href = path if path.startswith('https://') else r + path
-        attr = f' id="{old}"' if old and home else ''
+    def link(path, label=None, old=""):
+        href = path if path.startswith("https://") else r + path
+        attr = f' id="{old}"' if old and home else ""
         return f'<a href="{href}"{attr}>{label or links[path]}</a>'
 
     groups = [
-        (tr("Look up", "查询"), [link("mcp/"), link("mcp/browse/", tr("Tool directory", "工具目录")) if BROWSE or directory_page else "", link("agents/"), link("mcp/report/"), link("mcp/improved/")]),
-        (tr("Help", "使用帮助"), [link(tr("check-first/", "check-first/#zh-CN") if home else "check-first/", tr("Three things to check", "合作前查这三样")),
-                              link("mcp/use/"), link("mcp/use/#install", tr("Install Synthfide", "安装 Synthfide"), "add"),
-                              link("mcp/#how", tr("Scoring rules", "评分规则") + " v" + RULES_VERSION, "score"),
-                              link("mcp/#tiers", tr("Six tiers", "六个等级"), "tiers"), link("agents/#how", tr("Agent checks", "智能体检查规则"))]),
-        (tr("For owners", "项目方"), [link("mcp/early/"), link("mcp/#claim", tr("Claim a tool", "认领工具")),
-                                  link("agents/verify/"), link("mcp/#developers", tr("Get started", "开始使用"), "developers"),
-                                  link("mcp/#prepare", tr("Prepare your tool", "工具准备指令"), "agent")]),
-        (tr("About", "关于"), [link("https://github.com/synthfide/synthfide", "GitHub"),
-                             link("https://x.com/synthfide", "X (@synthfide)"),
-                             link("https://glama.ai/mcp/connectors/io.github.synthfide/synthfide-mcp", "Glama"),
-                             link("mcp/archive/", tr("Signed daily records", "每日签名记录")),
-                             link(tr("privacy/", "privacy/?lang=zh-CN") if home else "privacy/", tr("Privacy", "隐私")),
-                             link(tr("terms/", "terms/?lang=zh-CN") if home else "terms/", tr("Terms", "条款")),
-                             f'<button type="button" class="fblink" data-fb-open>{tr("Feedback", "反馈")}</button>']),
+        (
+            tr("Look up", "查询"),
+            [
+                link("mcp/"),
+                link("mcp/browse/", tr("Tool directory", "工具目录")) if BROWSE or directory_page else "",
+                link("agents/"),
+                link("mcp/report/"),
+                link("mcp/improved/"),
+            ],
+        ),
+        (
+            tr("Help", "使用帮助"),
+            [
+                link(
+                    tr("check-first/", "check-first/#zh-CN") if home else "check-first/",
+                    tr("Three things to check", "合作前查这三样"),
+                ),
+                link("mcp/use/"),
+                link("mcp/use/#install", tr("Install Synthfide", "安装 Synthfide"), "add"),
+                link("mcp/#how", tr("Scoring rules", "评分规则") + " v" + RULES_VERSION, "score"),
+                link("mcp/#tiers", tr("Six tiers", "六个等级"), "tiers"),
+                link("agents/#how", tr("Agent checks", "智能体检查规则")),
+            ],
+        ),
+        (
+            tr("For owners", "项目方"),
+            [
+                link("mcp/early/"),
+                link("mcp/#claim", tr("Claim a tool", "认领工具")),
+                link("agents/verify/"),
+                link("mcp/#developers", tr("Get started", "开始使用"), "developers"),
+                link("mcp/#prepare", tr("Prepare your tool", "工具准备指令"), "agent"),
+            ],
+        ),
+        (
+            tr("About", "关于"),
+            [
+                link("https://github.com/synthfide/synthfide", "GitHub"),
+                link("https://x.com/synthfide", "X (@synthfide)"),
+                link("https://glama.ai/mcp/connectors/io.github.synthfide/synthfide-mcp", "Glama"),
+                link("mcp/archive/", tr("Signed daily records", "每日签名记录")),
+                link(tr("privacy/", "privacy/?lang=zh-CN") if home else "privacy/", tr("Privacy", "隐私")),
+                link(tr("terms/", "terms/?lang=zh-CN") if home else "terms/", tr("Terms", "条款")),
+                f'<button type="button" class="fblink" data-fb-open>{tr("Feedback", "反馈")}</button>',
+            ],
+        ),
     ]
-    return ''.join(f'<div><b>{title}</b>{"".join(items)}</div>' for title, items in groups)
-
+    return "".join(f"<div><b>{title}</b>{''.join(items)}</div>" for title, items in groups)
 
 
 def instant(root, *, home=False):
@@ -130,8 +172,14 @@ def page(title, desc, body, root, canonical, og_image=None, foot=None, css=(), h
     # The static Worker routes exact paths. It fingerprints the icon itself.
     asset = (lambda path: path) if static else ver
     if foot:
-        foot += " · " + T("This score is not a security audit, endorsement or guarantee of reliability.", "本分数不是安全审计、背书或可靠性保证。")
-    foot = foot or f'{T("Based on publicly verifiable project information from the official MCP Registry, GitHub, npm, PyPI and GHCR. Servers outside the Registry are discovered via mcp.so, the Docker MCP Registry and awesome-mcp-servers. This score is not a security audit, endorsement or guarantee of reliability.", "依据官方 MCP Registry、GitHub、npm、PyPI、GHCR 上可公开核验的项目信息。官方 Registry 之外的服务器发现自 mcp.so、Docker MCP Registry 和 awesome-mcp-servers。本分数不是安全审计、背书或可靠性保证。")} · <a href="{root}mcp/#how">{T("Rules", "规则")} v{S.RULES_VERSION}</a>'
+        foot += " · " + T(
+            "This score is not a security audit, endorsement or guarantee of reliability.",
+            "本分数不是安全审计、背书或可靠性保证。",
+        )
+    foot = (
+        foot
+        or f'{T("Based on publicly verifiable project information from the official MCP Registry, GitHub, npm, PyPI and GHCR. Servers outside the Registry are discovered via mcp.so, the Docker MCP Registry and awesome-mcp-servers. This score is not a security audit, endorsement or guarantee of reliability.", "依据官方 MCP Registry、GitHub、npm、PyPI、GHCR 上可公开核验的项目信息。官方 Registry 之外的服务器发现自 mcp.so、Docker MCP Registry 和 awesome-mcp-servers。本分数不是安全审计、背书或可靠性保证。")} · <a href="{root}mcp/#how">{T("Rules", "规则")} v{S.RULES_VERSION}</a>'
+    )
     extra = "".join(f'\n<link rel="stylesheet" href="{root}{asset(c)}">' for c in css)
     return f'''<!DOCTYPE html>
 <html lang="en" data-lang="en">
@@ -147,7 +195,7 @@ def page(title, desc, body, root, canonical, og_image=None, foot=None, css=(), h
 <meta name="theme-color" content="#F6F9FF">
 <meta property="og:title" content="{escape(title)}">
 <meta property="og:description" content="{escape(desc)}">
-<meta property="og:image" content="{og_image or SITE + '/assets/og-image.png'}">
+<meta property="og:image" content="{og_image or SITE + "/assets/og-image.png"}">
 <meta property="og:url" content="{escape(canonical)}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:site" content="@synthfide">
@@ -172,7 +220,6 @@ def page(title, desc, body, root, canonical, og_image=None, foot=None, css=(), h
 TIER_ORDER = ("starter", "bronze", "silver", "gold", "platinum", "diamond")
 
 
-
 def not_found_page(agent=None):
     """404.html at the repository root, served by every site Worker: the visitor's language, a search box and the main entries.
     tests/test_site_rules.py checks the committed file is this output; rebuild with: python3 -c 'import build; build.write_404()'."""
@@ -185,25 +232,35 @@ def not_found_page(agent=None):
 <div class="cta">{links}</div>
 </section>
 """
-    html = page("Page not found · 页面不存在 · Synthfide", "This address has no page.", body, "/", "https://synthfide.com/404")
-    return html.replace('<link rel="canonical" href="https://synthfide.com/404">', '<meta name="robots" content="noindex">')
+    html = page(
+        "Page not found · 页面不存在 · Synthfide", "This address has no page.", body, "/", "https://synthfide.com/404"
+    )
+    return html.replace(
+        '<link rel="canonical" href="https://synthfide.com/404">', '<meta name="robots" content="noindex">'
+    )
 
 
 def write_404(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "404.html")):
     write(path, not_found_page())
 
+
 def medal_tile(r, root):
     """The tier medal (the planet on the score card) with the tier's name under it."""
     tier = r.get("tier") or "pending"
-    return (f'<div class="medal" style="--tc:{CARD.TIER_STYLE[tier][1]}"><img src="{root}mcp/medals/{tier}.webp" alt="" width="280" height="200">'
-            f'<div class="tz">{T(*CARD.TIER_NAME[tier])}</div></div>')
+    return (
+        f'<div class="medal" style="--tc:{CARD.TIER_STYLE[tier][1]}"><img src="{root}mcp/medals/{tier}.webp" alt="" width="280" height="200">'
+        f'<div class="tz">{T(*CARD.TIER_NAME[tier])}</div></div>'
+    )
 
 
 def tier_ladder(tier, root):
     if not tier or tier == "pending":
         return ""
-    cells = "".join(f'<div class="{"on" if k == tier else ""}"><img src="{root}mcp/medals/{k}.webp" alt="" width="56" height="40" loading="lazy">'
-                    f'{T(*(n.replace(" · ", chr(10)) for n in CARD.TIER_NAME[k]))}</div>' for k in TIER_ORDER)  # two short lines
+    cells = "".join(
+        f'<div class="{"on" if k == tier else ""}"><img src="{root}mcp/medals/{k}.webp" alt="" width="56" height="40" loading="lazy">'
+        f"{T(*(n.replace(' · ', chr(10)) for n in CARD.TIER_NAME[k]))}</div>"
+        for k in TIER_ORDER
+    )  # two short lines
     return f'<div class="ladder" aria-label="Tiers">{cells}</div>'
 
 
@@ -212,10 +269,12 @@ def early_badge(no, root):
     Only a server holding an Early Claim number gets it: no number, no mark and no words."""
     if not no:
         return ""
-    return (f'<a class="early" data-no="{int(no)}" href="{root}mcp/early/"><span class="star" aria-hidden="true">★</span><span>'
-            f'<b>{T(f"Early Claim #{int(no)}", f"早期认领 #{int(no)}")}</b>'
-            f'<small>{T("One of the first 500 owners to claim their server", "最先认领的 500 位项目方之一")}</small></span></a>'
-            f'<span class="early-note">{T("Numbered in the order claims were verified. It does not affect the score.", "按认领核验顺序编号，与评分无关。")}</span>')
+    return (
+        f'<a class="early" data-no="{int(no)}" href="{root}mcp/early/"><span class="star" aria-hidden="true">★</span><span>'
+        f"<b>{T(f'Early Claim #{int(no)}', f'早期认领 #{int(no)}')}</b>"
+        f"<small>{T('One of the first 500 owners to claim their server', '最先认领的 500 位项目方之一')}</small></span></a>"
+        f'<span class="early-note">{T("Numbered in the order claims were verified. It does not affect the score.", "按认领核验顺序编号，与评分无关。")}</span>'
+    )
 
 
 def group_summary(r, T=T, url=""):
@@ -239,8 +298,10 @@ def group_summary(r, T=T, url=""):
                 todo += 1
         w = round(100 * got / mx) if mx else 0
         more = f'<span class="todo">{T(f"{todo} to improve", f"{todo} 项可改进")}</span>' if todo else ""
-        out.append(f'<a class="gt" href="{url}#g-{g}"><span class="t">{T(en, zh)}</span><span class="n">{got} <small>/ {mx}</small></span>'
-                   f'<span class="bar"><i style="width:{w}%"></i></span>{more}</a>')
+        out.append(
+            f'<a class="gt" href="{url}#g-{g}"><span class="t">{T(en, zh)}</span><span class="n">{got} <small>/ {mx}</small></span>'
+            f'<span class="bar"><i style="width:{w}%"></i></span>{more}</a>'
+        )
     return f'<div class="groups">{"".join(out)}</div>'
 
 
@@ -251,13 +312,13 @@ def status_line(r, T=T):
     if r.get("score") is None:
         return T("Score coming once enough checks are complete", "检查完成足够多后公布分数")
     if not miss and not r.get("pending"):
-        passed = T(f'All {r["passed"]} checks passed', f'全部 {r["passed"]} 项检查通过')
+        passed = T(f"All {r['passed']} checks passed", f"全部 {r['passed']} 项检查通过")
         return f'<b class="allok">✓ {passed}</b>' + T(escape(call_clause(r, "en")), escape(call_clause(r, "zh")))
-    en = f'<b>{r["passed"]}</b> passed · {miss} not met yet' + (f" · {na} not applicable" if na else "")
-    zh = f'<b>{r["passed"]}</b> 项通过 · {miss} 项尚未满足' + (f" · {na} 项不适用" if na else "")
+    en = f"<b>{r['passed']}</b> passed · {miss} not met yet" + (f" · {na} not applicable" if na else "")
+    zh = f"<b>{r['passed']}</b> 项通过 · {miss} 项尚未满足" + (f" · {na} 项不适用" if na else "")
     if r.get("pending"):
-        en += f' · {r["pending"]} points still being checked'
-        zh += f' · 另有 {r["pending"]} 分待检查'
+        en += f" · {r['pending']} points still being checked"
+        zh += f" · 另有 {r['pending']} 分待检查"
     return T(en + escape(call_clause(r, "en")), zh + escape(call_clause(r, "zh")))
 
 
@@ -280,12 +341,16 @@ def one_line(r, lang):
     """The sentence an agent can pass on as it is; the page, the JSON and the MCP tools say the same."""
     name = r["title"] or r["name"].split("/")[-1]
     if r.get("score") is None:
-        return (f"{name}: MCP Transparency Score pending; not enough checks are complete yet." if lang == "en"
-                else f"{name}：MCP 透明度分待公布，完成的检查还不够。")
+        return (
+            f"{name}: MCP Transparency Score pending; not enough checks are complete yet."
+            if lang == "en"
+            else f"{name}：MCP 透明度分待公布，完成的检查还不够。"
+        )
     en_t, zh_t = CARD.TIER_NAME.get(r.get("tier") or "pending")
     calls = call_clause(r, lang)
-    gaps = [label[lang == "zh"] for key, status in (r.get("status") or {}).items()
-            if (label := missing_label(key, status))][:3]
+    gaps = [
+        label[lang == "zh"] for key, status in (r.get("status") or {}).items() if (label := missing_label(key, status))
+    ][:3]
     if lang == "en":
         s = f"{name}: MCP Transparency Score {r['score']}/100, {en_t} tier, {r['passed']} of {r['total']} public checks passed{calls}."
         s += "".join(f" {gap}." for gap in gaps)
@@ -302,22 +367,47 @@ def one_line(r, lang):
 def agent_data(r, url):
     """Machine-readable summary embedded in the page (JSON-LD) for agents that read the page itself."""
     lab = {c[0]: c for c in S.CHECKS}
-    checks = [{"id": k, "check": (missing_label(k, v) or lab[k][3:5])[0] if k in lab else k, "status": v, "points": lab[k][2] if k in lab else None,
-               "evidence": (r.get("evidence") or {}).get(k)} for k, v in (r.get("status") or {}).items()]
-    d = {"@context": "https://schema.org", "@type": "Rating", "name": "Synthfide MCP Transparency Score",
-         "url": url, "ratingValue": r.get("score"), "bestRating": 100, "worstRating": 0,
-         "itemReviewed": {"@type": "SoftwareApplication", "name": r["title"] or r["name"], "identifier": r["name"],
-                          "url": web_url(r.get("repository")) or web_url(r.get("websiteUrl")) or url},
-         "additionalProperty": [
-             {"@type": "PropertyValue", "name": "tier", "value": r.get("tier")},
-             {"@type": "PropertyValue", "name": "checks_passed", "value": r.get("passed")},
-             {"@type": "PropertyValue", "name": "checks_total", "value": r.get("total")},
-             {"@type": "PropertyValue", "name": "claimed", "value": bool(r.get("claim"))},
-             {"@type": "PropertyValue", "name": "early_claim_no", "value": r.get("early_no") if r.get("early_claim") else None},
-             {"@type": "PropertyValue", "name": "evidence_checked_at", "value": r.get("checked_at")},
-             {"@type": "PropertyValue", "name": "rules", "value": r.get("rules")},
-             {"@type": "PropertyValue", "name": "checks", "value": checks}],
-         "description": one_line(r, "en"), "abstract": one_line(r, "zh")}
+    checks = [
+        {
+            "id": k,
+            "check": (missing_label(k, v) or lab[k][3:5])[0] if k in lab else k,
+            "status": v,
+            "points": lab[k][2] if k in lab else None,
+            "evidence": (r.get("evidence") or {}).get(k),
+        }
+        for k, v in (r.get("status") or {}).items()
+    ]
+    d = {
+        "@context": "https://schema.org",
+        "@type": "Rating",
+        "name": "Synthfide MCP Transparency Score",
+        "url": url,
+        "ratingValue": r.get("score"),
+        "bestRating": 100,
+        "worstRating": 0,
+        "itemReviewed": {
+            "@type": "SoftwareApplication",
+            "name": r["title"] or r["name"],
+            "identifier": r["name"],
+            "url": web_url(r.get("repository")) or web_url(r.get("websiteUrl")) or url,
+        },
+        "additionalProperty": [
+            {"@type": "PropertyValue", "name": "tier", "value": r.get("tier")},
+            {"@type": "PropertyValue", "name": "checks_passed", "value": r.get("passed")},
+            {"@type": "PropertyValue", "name": "checks_total", "value": r.get("total")},
+            {"@type": "PropertyValue", "name": "claimed", "value": bool(r.get("claim"))},
+            {
+                "@type": "PropertyValue",
+                "name": "early_claim_no",
+                "value": r.get("early_no") if r.get("early_claim") else None,
+            },
+            {"@type": "PropertyValue", "name": "evidence_checked_at", "value": r.get("checked_at")},
+            {"@type": "PropertyValue", "name": "rules", "value": r.get("rules")},
+            {"@type": "PropertyValue", "name": "checks", "value": checks},
+        ],
+        "description": one_line(r, "en"),
+        "abstract": one_line(r, "zh"),
+    }
     # "</" never appears inside the script element
     return json.dumps(d, ensure_ascii=False, separators=(",", ":")).replace("<", "\\u003c")
 
@@ -331,15 +421,18 @@ def web_url(u):
 def review_card(name):
     """User reviews: a static shell that mcp.js fills from the remote endpoint. Kept apart from the score: nothing that
     scores reads reviews (mcp-server/src/review.ts)."""
-    return (f'<section class="card urv" id="reviews" data-subject="server:{escape(name)}"><h3>{T("User reviews", "用户评价")}</h3>'
-            f'<p class="muted"><small>{T("Each GitHub account can leave one review. Reviews do not affect the Transparency Score.", "每个 GitHub 账号可留一条评价，不计入透明度分。")}</small></p>'
-            f'<div class="rvbody"><p class="muted">…</p></div></section>')
+    return (
+        f'<section class="card urv" id="reviews" data-subject="server:{escape(name)}"><h3>{T("User reviews", "用户评价")}</h3>'
+        f'<p class="muted"><small>{T("Each GitHub account can leave one review. Reviews do not affect the Transparency Score.", "每个 GitHub 账号可留一条评价，不计入透明度分。")}</small></p>'
+        f'<div class="rvbody"><p class="muted">…</p></div></section>'
+    )
 
 
 def own_steps(r):
     """(address, kind) of a server's own page: its source, its website, or the directory that lists it; else None."""
-    for u, kind in [(r.get("repository"), "source"), (r.get("websiteUrl"), "website")] + \
-            [(x.get("url"), "listing") for x in r.get("listed_in") or [] if isinstance(x, dict)]:
+    for u, kind in [(r.get("repository"), "source"), (r.get("websiteUrl"), "website")] + [
+        (x.get("url"), "listing") for x in r.get("listed_in") or [] if isinstance(x, dict)
+    ]:
         if web_url(u):
             return web_url(u), kind
     return None
@@ -348,24 +441,32 @@ def own_steps(r):
 def related_tools(items, root):
     if not items:
         return ""
-    tiles = "".join(f'<a href="{root}mcp/s/{quote(item["name"], safe="/@:+")}/">'
-                    f'<img alt="" src="{root}assets/planets/{item.get("tier") or "pending"}.webp" width="84" height="84" loading="lazy">'
-                    f'<strong>{item["score"] if item["score"] is not None else "—"}</strong>'
-                    f'<b>{escape(short_title(item))}</b><code>{escape(item["name"])}</code></a>' for item in items)
-    return (f'<div class="line"><h2>{T("Related tools", "相关工具")}</h2>'
-            f'{browse_link(root, T)}</div><div class="related">{tiles}</div>')
+    tiles = "".join(
+        f'<a href="{root}mcp/s/{quote(item["name"], safe="/@:+")}/">'
+        f'<img alt="" src="{root}assets/planets/{item.get("tier") or "pending"}.webp" width="84" height="84" loading="lazy">'
+        f"<strong>{item['score'] if item['score'] is not None else '—'}</strong>"
+        f"<b>{escape(short_title(item))}</b><code>{escape(item['name'])}</code></a>"
+        for item in items
+    )
+    return (
+        f'<div class="line"><h2>{T("Related tools", "相关工具")}</h2>'
+        f'{browse_link(root, T)}</div><div class="related">{tiles}</div>'
+    )
 
 
 # Trusted bilingual fragments used by both renderers. Evidence is escaped separately.
 CHECK_UI = {
     "heading": T(f"{len(S.CHECKS)} public checks", f"{len(S.CHECKS)} 项公开检查"),
     "intro": T("Each check shows the evidence it was based on.", "每项检查都附上依据的证据。"),
-    "complete": T("Every applicable check is passed. Each one lists its evidence below.",
-                  "全部适用检查均已通过，每一项的证据都列在下面，可以逐条核对。"),
+    "complete": T(
+        "Every applicable check is passed. Each one lists its evidence below.",
+        "全部适用检查均已通过，每一项的证据都列在下面，可以逐条核对。",
+    ),
     "tip": T("Not met yet · see Raise the score", "尚未满足 · 补上方法见「提高分数」"),
     # Reserve the button's space on touch screens until the handler is attached.
     "report": '<button type="button" class="fbx" style="visibility:hidden">'
-              + T("Report a mistake", "报告错误") + "</button>",
+    + T("Report a mistake", "报告错误")
+    + "</button>",
     "states": {
         "pass": ("ok", "✓", ""),
         "partial": ("part", "◐", T("Partly met", "部分满足")),
@@ -382,9 +483,10 @@ def evidence_html(value):
     if isinstance(value, dict):
         return T(*(escape(str(value.get(lang) or "")) for lang in ("en", "zh")))
     value = str(value)
+
     # Like JS slice, count UTF-16 units, dropping an incomplete surrogate pair.
     def short(text, limit):
-        return escape(text[:limit].encode("utf-16-le")[:limit * 2].decode("utf-16-le", "ignore"))
+        return escape(text[:limit].encode("utf-16-le")[: limit * 2].decode("utf-16-le", "ignore"))
 
     if value.startswith(("http://", "https://")):
         label = short(value.split("://", 1)[1].removesuffix("/"), 60)
@@ -420,50 +522,76 @@ def checks_html(r):
                 note = ui["tip"]
             label = T(*(missing_label(key, state) or (title, cn)))
             small = f"<small>{note}</small>" if note else ""
-            rows.append(f'<li class="{cls}" data-check="{key}" data-status="{escape(state)}">'
-                        f'<i aria-hidden="true">{icon}</i><div><b>{label}</b>{small}{ui["report"]}</div>'
-                        f'<span class="evd">{evidence_html(evidence.get(key))}</span><em>{pt}</em></li>')
-        out.append(f'<div class="gh" id="g-{group}">{T(en, zh)}<em>{got}/{maximum}</em></div>'
-                   f'<ul class="checks">{"".join(rows)}</ul>')
+            rows.append(
+                f'<li class="{cls}" data-check="{key}" data-status="{escape(state)}">'
+                f'<i aria-hidden="true">{icon}</i><div><b>{label}</b>{small}{ui["report"]}</div>'
+                f'<span class="evd">{evidence_html(evidence.get(key))}</span><em>{pt}</em></li>'
+            )
+        out.append(
+            f'<div class="gh" id="g-{group}">{T(en, zh)}<em>{got}/{maximum}</em></div>'
+            f'<ul class="checks">{"".join(rows)}</ul>'
+        )
     return "".join(out) + "</div>"
 
 
 def server_page(r, root, related=()):
     """Use the same snapshot as the API for pages with inline checks."""
     name = r["name"]
-    checks = (checks_html(r) if check_sample.shard(name) == check_sample.INLINE else
-              f'<noscript><a href="{root}mcp/api/{escape(name)}.json">{T("Check data","检查数据")} ↗</a></noscript>')
+    checks = (
+        checks_html(r)
+        if check_sample.shard(name) == check_sample.INLINE
+        else f'<noscript><a href="{root}mcp/api/{escape(name)}.json">{T("Check data", "检查数据")} ↗</a></noscript>'
+    )
     url = f"{SITE}/mcp/s/{name}/"
     title = short_title(r)  # "com.stripe/mcp" reads as "Stripe"; the full name stays on the line below
     links = []
     if web_url(r["repository"]):
-        links.append(f'<a href="{escape(web_url(r["repository"]))}" rel="nofollow noopener" data-repo>{T("Source", "源码")} ↗</a>')
+        links.append(
+            f'<a href="{escape(web_url(r["repository"]))}" rel="nofollow noopener" data-repo>{T("Source", "源码")} ↗</a>'
+        )
     if web_url(r["websiteUrl"]):
-        links.append(f'<a href="{escape(web_url(r["websiteUrl"]))}" rel="nofollow noopener">{T("Website", "网站")} ↗</a>')
+        links.append(
+            f'<a href="{escape(web_url(r["websiteUrl"]))}" rel="nofollow noopener">{T("Website", "网站")} ↗</a>'
+        )
     for p in (r.get("packages") or [])[:2]:
         links.append(f'<span class="pk">{escape(p.get("type", ""))}:{escape(p.get("id", ""))}</span>')
     links.append(f'<a href="{root}mcp/api/{escape(quote(name, safe="/@:+"))}.json">JSON</a>')
     imp = r.get("improved")
     if imp:
         rk, gn = int(imp["rank"]), int(imp["gain"])
-        links.append(f'<a class="impchip" href="{root}mcp/improved/">★ {T(f"Most improved this week: No. {rk}, +{gn}", f"本周进步榜第 {rk} 名，+{gn} 分")}</a>')
+        links.append(
+            f'<a class="impchip" href="{root}mcp/improved/">★ {T(f"Most improved this week: No. {rk}, +{gn}", f"本周进步榜第 {rk} 名，+{gn} 分")}</a>'
+        )
     if r["claim"]:
         links.append(f'<span class="claimed-chip">✓ {T("Claimed by the project", "已由项目方认领")}</span>')
     found = ""
     if r.get("listed_in"):
-        via = " · ".join(f'<a href="{escape(web_url(x["url"]))}">{escape(SRC.SOURCES.get(x["id"], (x["id"],))[0])}</a>' for x in r["listed_in"])
+        via = " · ".join(
+            f'<a href="{escape(web_url(x["url"]))}">{escape(SRC.SOURCES.get(x["id"], (x["id"],))[0])}</a>'
+            for x in r["listed_in"]
+        )
         day = time.strftime("%Y-%m-%d", time.gmtime())
-        found = (f'\n      <p class="meta listed">{T("Discovered via", "发现来源")}: {via}</p>'
-                 f'\n      <p class="muted listed">{T(f"No matching entry was found in the official MCP Registry as of {day}.", f"截至 {day}，尚未在官方 MCP Registry 中找到匹配条目。")} '
-                 f'<a href="https://github.com/modelcontextprotocol/registry" rel="noopener">{T("Publish to the official Registry", "发布到官方 Registry")}</a></p>')
+        found = (
+            f'\n      <p class="meta listed">{T("Discovered via", "发现来源")}: {via}</p>'
+            f'\n      <p class="muted listed">{T(f"No matching entry was found in the official MCP Registry as of {day}.", f"截至 {day}，尚未在官方 MCP Registry 中找到匹配条目。")} '
+            f'<a href="https://github.com/modelcontextprotocol/registry" rel="noopener">{T("Publish to the official Registry", "发布到官方 Registry")}</a></p>'
+        )
     pct = r.get("percentile")
-    pct_html = (f'<div class="facts">{T(f"Higher than {pct}% of scored servers", f"高于 {pct}% 的已评分服务器")}</div>'
-                if pct is not None and pct >= 50 and r.get("score") is not None else "")
-    score = ("—" if r["score"] is None else str(r["score"]))
+    pct_html = (
+        f'<div class="facts">{T(f"Higher than {pct}% of scored servers", f"高于 {pct}% 的已评分服务器")}</div>'
+        if pct is not None and pct >= 50 and r.get("score") is not None
+        else ""
+    )
+    score = "—" if r["score"] is None else str(r["score"])
     install = INS.card_html(r.get("install"), T, escape, is_self=name == SELF_NAME, own_url=own_steps(r), name=name)
-    jump = f'<a class="pill blue" href="#install">{T("Add to your AI","装进你的 AI")}</a>' if install else ""
-    exercise = trials.card_html(r.get("trial"), T, f'<a href="{root}mcp/try/">{T("Try it", "试一试")}</a>',
-                               unconfirmed=trial_unconfirmed(r)) if name in trials.ALLOWED else ""
+    jump = f'<a class="pill blue" href="#install">{T("Add to your AI", "装进你的 AI")}</a>' if install else ""
+    exercise = (
+        trials.card_html(
+            r.get("trial"), T, f'<a href="{root}mcp/try/">{T("Try it", "试一试")}</a>', unconfirmed=trial_unconfirmed(r)
+        )
+        if name in trials.ALLOWED
+        else ""
+    )
     body = f'''
 <section class="srv" data-root="{root}" data-name="{escape(name)}" data-api="{root}mcp/api/{escape(name)}.json">
   <div class="crumbs">{browse_link(root, T, crumb=True)}<span>/</span><code>{escape(name)}</code></div>
@@ -472,11 +600,11 @@ def server_page(r, root, related=()):
       {early_badge(r.get("early_no") if r.get("early_claim") else None, root)}
     </div>
     <p class="sub">{escape(r["description"] or "")}</p>
-    <div class="total"><b>{score}</b> / 100 <strong>{T("MCP Transparency Score","MCP 透明度分")}</strong></div>
+    <div class="total"><b>{score}</b> / 100 <strong>{T("MCP Transparency Score", "MCP 透明度分")}</strong></div>
     <div class="sline">{status_line(r)}</div>{pct_html}
-    <div class="muted">{T("The score measures public information completeness.","分数只反映公开资料完整度。")}</div>
+    <div class="muted">{T("The score measures public information completeness.", "分数只反映公开资料完整度。")}</div>
     <div class="links">{jump}{"".join(links)}</div>{found}
-  </div>{stage(root,T,r.get("tier") or "pending")}</div>
+  </div>{stage(root, T, r.get("tier") or "pending")}</div>
   {group_summary(r)}
   {changes_html(r.get("changes"))}
   <div class="srvgrid">
@@ -488,7 +616,7 @@ def server_page(r, root, related=()):
       <a href="{root}mcp/#how">{T("Rules", "规则")} v{escape(str(r["rules"]))}</a></p></details>
     <div class="lower">{improvements_html(r)}{BI.card_html(r.get("before_install"), T, escape)}{exercise}{O.card_html(r.get("usage_30d"), T, escape)}{history_html(r)}</div>
   </div>
-  <div class="srvr">{install}<div class="hrest"><noscript><a href="{root}mcp/#claim">{T("How to claim a tool","如何认领工具")}</a></noscript></div><aside id="side"></aside></div>
+  <div class="srvr">{install}<div class="hrest"><noscript><a href="{root}mcp/#claim">{T("How to claim a tool", "如何认领工具")}</a></noscript></div><aside id="side"></aside></div>
   </div>
   <p class="muted stamp">{T("Evidence last read", "证据最近读取")}: {escape((r["checked_at"] or "")[:10])} · {T("Rules", "规则")} v{r["rules"]}{"" if r.get("listed_in") else " · " + T("Registry version", "Registry 版本") + " " + escape(r["version"] or "")}</p>
   <p class="report-wrong">{T("Something on this page looks wrong?", "页面上的信息有误？")} <button type="button" class="fblink" data-fb-wrong>{T("Tell us", "告诉我们")}</button></p>
@@ -497,7 +625,15 @@ def server_page(r, root, related=()):
 <script type="application/ld+json">{agent_data(r, url)}</script>'''
     desc = one_line(r, "en")
     head = f'<link rel="alternate" type="application/json" href="{root}mcp/api/{escape(name)}.json">'
-    return page(f"{title} · MCP Transparency Score · Synthfide", desc, body, root, url, (r.get("card") or {}).get("en"), head=head)
+    return page(
+        f"{title} · MCP Transparency Score · Synthfide",
+        desc,
+        body,
+        root,
+        url,
+        (r.get("card") or {}).get("en"),
+        head=head,
+    )
 
 
 def changes_html(rows):
@@ -523,12 +659,12 @@ def changes_html(rows):
         if e["field"] == "tools":
             change = T("Added", "新增") if e["to"] else T("Removed", "移除")
         else:
-            change = f'{value(e["from"])} → {value(e["to"])}'
+            change = f"{value(e['from'])} → {value(e['to'])}"
         for param in e.get("server_text", {}).get("flagged", []):
             kinds = " / ".join(T(*CH.INPUT_LABELS[k]) for k in param["kinds"])
             change += " · <strong>" + T("New parameter", "新增参数") + " " + value(param["name"])
             change += " " + T("may accept", "可能接收") + " " + kinds + "</strong>"
-        items.append(f'<li><time>{escape(e["date"])}</time> {label} · {change}</li>')
+        items.append(f"<li><time>{escape(e['date'])}</time> {label} · {change}</li>")
     n = len(rows)
     title = T(f"{n} change{'s' if n != 1 else ''} in the last 30 days", f"最近 30 天有 {n} 项变化")
     return f'<details class="card hist" open><summary>{title}</summary><ul>{"".join(items)}</ul></details>'
@@ -552,22 +688,38 @@ def _event(e):
             en, zh = gap
             if st == "miss":
                 return T(en, zh)
-        word = {"pass": ("met", "已满足"), "miss": ("not met", "未满足"), "partial": ("partly met", "部分满足"),
-                "na": ("not applicable", "不适用")}.get(st)
+        word = {
+            "pass": ("met", "已满足"),
+            "miss": ("not met", "未满足"),
+            "partial": ("partly met", "部分满足"),
+            "na": ("not applicable", "不适用"),
+        }.get(st)
         if not word:  # a check that did not complete is not history
             return ""
         return T(f"{escape(en)}: {word[0]}", f"{escape(zh)}：{word[1]}")
-    names = {"repository_changed": ("Repository", "仓库"), "owner_changed": ("Repository owner", "仓库所有者"),
-             "registry_status_changed": ("Registry status", "Registry 状态")}
+    names = {
+        "repository_changed": ("Repository", "仓库"),
+        "owner_changed": ("Repository owner", "仓库所有者"),
+        "registry_status_changed": ("Registry status", "Registry 状态"),
+    }
     if t in names:
         return T(f"{names[t][0]}: {f} → {to}", f"{names[t][1]}：{f} → {to}")
     via, since = escape(str(e.get("via") or "")), escape(str(e.get("since") or ""))
     if t == "osv_changed":
-        return T(f"{via}: OSV records for this version, {f} on {since} → {to} now", f"{via}：OSV 里这个版本的记录，{since} 是 {f} 条，现在是 {to} 条")
+        return T(
+            f"{via}: OSV records for this version, {f} on {since} → {to} now",
+            f"{via}：OSV 里这个版本的记录，{since} 是 {f} 条，现在是 {to} 条",
+        )
     if t == "tools_changed":
-        return T(f"Tool list or a tool's description changed (read on {since}, read again now)", f"工具清单或工具说明有变化（{since} 读到一次，这次再读到时已不同）")
+        return T(
+            f"Tool list or a tool's description changed (read on {since}, read again now)",
+            f"工具清单或工具说明有变化（{since} 读到一次，这次再读到时已不同）",
+        )
     if t == "scripts_changed":
-        w = {"declared": ("declares install scripts", "声明了安装脚本"), "none_declared": ("declares none", "未声明安装脚本")}
+        w = {
+            "declared": ("declares install scripts", "声明了安装脚本"),
+            "none_declared": ("declares none", "未声明安装脚本"),
+        }
         fe, fz = w.get(e.get("from"), ("?", "?"))
         te, tz = w.get(e.get("to"), ("?", "?"))
         return T(f"{via}: install scripts, {fe} on {since} → {te} now", f"{via}：安装脚本，{since} 时{fz}，现在{tz}")
@@ -583,29 +735,39 @@ def improvements_html(r):
     def summary(row, zh):
         parts = []
         if "from" in row:
-            parts.append(("分数 " if zh else "Score ") + f'{row["from"]} → {row["to"]}')
+            parts.append(("分数 " if zh else "Score ") + f"{row['from']} → {row['to']}")
         if "tier_to" in row:
             parts.append(" → ".join(CARD.TIER_NAME[row[k]][zh] for k in ("tier_from", "tier_to")))
-        for key, en, cn in (("checks", "New checks passed", "新通过的检查"), ("improved", "More points earned", "得分提高的检查")):
+        for key, en, cn in (
+            ("checks", "New checks passed", "新通过的检查"),
+            ("improved", "More points earned", "得分提高的检查"),
+        ):
             if row[key]:
                 names = ("、" if zh else ", ").join(labels[c][zh] for c in row[key])
                 parts.append(f"{cn if zh else en} · {names}")
         return escape(" · ".join(parts))
 
-    items = [f'<li><time>{escape(x["date"])}</time> {T(summary(x, False), summary(x, True))}</li>' for x in rows]
-    earlier = (f'<details><summary>{T("Earlier improvements", "更早的改进")}</summary><ul>{"".join(items[3:])}</ul></details>'
-               if len(items) > 3 else "")
+    items = [f"<li><time>{escape(x['date'])}</time> {T(summary(x, False), summary(x, True))}</li>" for x in rows]
+    earlier = (
+        f"<details><summary>{T('Earlier improvements', '更早的改进')}</summary><ul>{''.join(items[3:])}</ul></details>"
+        if len(items) > 3
+        else ""
+    )
     share = ""
     if not r.get("listed_in"):
-        link = f'{SITE}/mcp/s/{quote(r["name"], safe="/@:+")}/'
+        link = f"{SITE}/mcp/s/{quote(r['name'], safe='/@:+')}/"
         latest = rows[0]
         date = escape(latest["date"])
-        share = (f'<div id="share-improvement"{"" if r.get("claim") else " hidden"}>'
-                 f'<span hidden id="progress-en">[Synthfide MCP Transparency Score · {date} · {summary(latest, False)}]({link}?lang=en#improvements)</span>'
-                 f'<span hidden id="progress-zh-CN">[Synthfide MCP 透明度分 · {date} · {summary(latest, True)}]({link}?lang=zh-CN#improvements)</span>'
-                 f'<button class="sharebtn" type="button" data-copy-lang="progress">{T("Copy latest improvement for README", "复制最近一次改进的 README 链接")}</button></div>')
-    return (f'<div class="card hist" id="improvements"><h3>{T("Improvement history", "改进记录")}</h3>'
-            f'<ul>{"".join(items[:3])}</ul>{earlier}{share}</div>')
+        share = (
+            f'<div id="share-improvement"{"" if r.get("claim") else " hidden"}>'
+            f'<span hidden id="progress-en">[Synthfide MCP Transparency Score · {date} · {summary(latest, False)}]({link}?lang=en#improvements)</span>'
+            f'<span hidden id="progress-zh-CN">[Synthfide MCP 透明度分 · {date} · {summary(latest, True)}]({link}?lang=zh-CN#improvements)</span>'
+            f'<button class="sharebtn" type="button" data-copy-lang="progress">{T("Copy latest improvement for README", "复制最近一次改进的 README 链接")}</button></div>'
+        )
+    return (
+        f'<div class="card hist" id="improvements"><h3>{T("Improvement history", "改进记录")}</h3>'
+        f"<ul>{''.join(items[:3])}</ul>{earlier}{share}</div>"
+    )
 
 
 def history_html(r):
@@ -614,8 +776,10 @@ def history_html(r):
     if not rows:
         return ""
     lis = "".join(f"<li><time>{escape(d)}</time> {t}</li>" for d, t in reversed(rows))
-    return (f'<div class="card hist"><h3>{T("Change history", "变化记录")}</h3><ul>{lis}</ul>'
-            f'<p class="muted">{T("Recorded by the daily check. Changes are normal; this list only shows what was observed.", "由每日检查记录。项目有变化很正常，这里只列出观察到的事实。")}</p></div>')
+    return (
+        f'<div class="card hist"><h3>{T("Change history", "变化记录")}</h3><ul>{lis}</ul>'
+        f'<p class="muted">{T("Recorded by the daily check. Changes are normal; this list only shows what was observed.", "由每日检查记录。项目有变化很正常，这里只列出观察到的事实。")}</p></div>'
+    )
 
 
 def dawn_js():
@@ -626,15 +790,31 @@ def mcp_js():
     """Both publishers serve the same script on the existing /mcp/mcp.js route."""
     directory = Path(HERE, "static/mcp.js").read_text(encoding="utf-8")
     # Only cached homes and older directory forms need the external copy.
-    return (js_labels(dawn=False) + 'if (!document.currentScript?.hasAttribute("data-search-only")) {\n'
-            + directory + '\n}\nif (document.getElementById("q") || document.currentScript?.hasAttribute("data-search-only")) {\n'
-            + SEARCH_JS + "\n}\n")
+    return (
+        js_labels(dawn=False)
+        + 'if (!document.currentScript?.hasAttribute("data-search-only")) {\n'
+        + directory
+        + '\n}\nif (document.getElementById("q") || document.currentScript?.hasAttribute("data-search-only")) {\n'
+        + SEARCH_JS
+        + "\n}\n"
+    )
 
 
 def js_labels(dawn=True):
-    return "window.SF_RULES=" + json.dumps({"checks": [[*c[:5], *MISSING[c[0]]] for c in S.CHECKS],
-                                             "groups": [list(g) for g in S.GROUPS], "site": SITE,
-                                             "issues": REPO_ISSUES, **({"checkUI": CHECK_UI} if dawn else {})}, ensure_ascii=False) + ";\n"
+    return (
+        "window.SF_RULES="
+        + json.dumps(
+            {
+                "checks": [[*c[:5], *MISSING[c[0]]] for c in S.CHECKS],
+                "groups": [list(g) for g in S.GROUPS],
+                "site": SITE,
+                "issues": REPO_ISSUES,
+                **({"checkUI": CHECK_UI} if dawn else {}),
+            },
+            ensure_ascii=False,
+        )
+        + ";\n"
+    )
 
 
 AGENT_PROMPT_EN = """Check how transparent an MCP server is before I install it.
@@ -677,20 +857,39 @@ PRIVACY_STYLE = """
 def privacy_page():
     """/privacy/ at the repository root (copied into every site build). The words are in privacy.py.
     tests/test_site_rules.py checks the committed file is this output; rebuild with: python3 -c 'import build; build.write_privacy()'."""
+
     def link(pair):
-        return T(*(t.replace("hello@synthfide.com", '<a href="mailto:hello@synthfide.com">hello@synthfide.com</a>') for t in pair))
+        return T(
+            *(
+                t.replace("hello@synthfide.com", '<a href="mailto:hello@synthfide.com">hello@synthfide.com</a>')
+                for t in pair
+            )
+        )
 
     def block(kind, *rows):
         if kind in ("p", "h3"):
             return f"<{kind}>{link(rows[0])}</{kind}>"
         if kind == "ul":
-            return "<ul>" + "".join("<li>" + (f'<b>{T(name[0] + ": ", name[1] + "：")}</b>' if name else "") + link(text) + "</li>" for name, text in rows) + "</ul>"
+            return (
+                "<ul>"
+                + "".join(
+                    "<li>" + (f"<b>{T(name[0] + ': ', name[1] + '：')}</b>" if name else "") + link(text) + "</li>"
+                    for name, text in rows
+                )
+                + "</ul>"
+            )
         (left, right), *rows = rows
-        return (f'<table><thead><tr><th scope="col">{T(*left)}</th><th scope="col">{T(*right)}</th></tr></thead><tbody>'
-                + "".join(f'<tr><th scope="row">{T(*a)}</th><td>{T(*b)}</td></tr>' for a, b in rows) + "</tbody></table>")
+        return (
+            f'<table><thead><tr><th scope="col">{T(*left)}</th><th scope="col">{T(*right)}</th></tr></thead><tbody>'
+            + "".join(f'<tr><th scope="row">{T(*a)}</th><td>{T(*b)}</td></tr>' for a, b in rows)
+            + "</tbody></table>"
+        )
 
     toc = "".join(f'<li><a href="#{i}">{T(*h)}</a></li>' for i, h, _ in privacy.SECTIONS)
-    secs = "".join(f'<section id="{i}"><h2>{n}. {T(*h)}</h2>{"".join(block(*b) for b in blocks)}</section>' for n, (i, h, blocks) in enumerate(privacy.SECTIONS, 1))
+    secs = "".join(
+        f'<section id="{i}"><h2>{n}. {T(*h)}</h2>{"".join(block(*b) for b in blocks)}</section>'
+        for n, (i, h, blocks) in enumerate(privacy.SECTIONS, 1)
+    )
     d = date.fromisoformat(privacy.UPDATED)
     body = f"""
 <div class="pol">
@@ -701,7 +900,14 @@ def privacy_page():
 {secs}</div></div>
 </div>
 <script>if(innerWidth<821)document.querySelector(".pol details").open=false</script>"""
-    return page("Privacy policy · 隐私政策 · Synthfide", "What Synthfide keeps when you use the website or the MCP service, and for how long.", body, "/", SITE + "/privacy/", head=PRIVACY_STYLE)
+    return page(
+        "Privacy policy · 隐私政策 · Synthfide",
+        "What Synthfide keeps when you use the website or the MCP service, and for how long.",
+        body,
+        "/",
+        SITE + "/privacy/",
+        head=PRIVACY_STYLE,
+    )
 
 
 def write_privacy(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "privacy", "index.html")):
@@ -735,7 +941,14 @@ d.list.forEach(function(e){{var li=document.createElement("li"),p=document.creat
 ["m"+e.scene,"h"+e.figure+e.colour].forEach(function(f){{var i=new Image();i.alt="";i.loading="lazy";i.decoding="async";i.src="/assets/explorers/v2/"+f+".webp";p.append(i)}});n.textContent="No. "+e.n;b.className="id";b.textContent=e.id;t.append(n,b);li.append(p,t);wall.append(li);low=e.n}});
 more.hidden=!d.more}}
 more.onclick=load;$(".fail button").onclick=load;if(now){{draw(JSON.parse(now));wait.hidden=true}}else load()}})()</script>"""
-    return page("Explorers · 探奇用户 · Synthfide", f"Everyone who gets an ID for their agent by {en} is an Explorer. {zh}前给智能体领编号的人，都是探奇用户。", body, "/", SITE + "/explorers/", head=f"<style>{EXPLORERS_CSS}</style>")
+    return page(
+        "Explorers · 探奇用户 · Synthfide",
+        f"Everyone who gets an ID for their agent by {en} is an Explorer. {zh}前给智能体领编号的人，都是探奇用户。",
+        body,
+        "/",
+        SITE + "/explorers/",
+        head=f"<style>{EXPLORERS_CSS}</style>",
+    )
 
 
 EXPLORERS_CSS = """.ex{padding-top:8px}.ex [hidden]{display:none!important}.ex h1{margin:0 0 10px}.ex .top{display:flex;align-items:center;gap:28px;margin:30px 0 26px}.ex .n{margin:0;display:flex;align-items:baseline;gap:12px;font-size:18px}.ex .n b{font-size:64px;line-height:1;font-weight:700;color:#9A6A00;letter-spacing:-.02em}.ex .cta{background:#0B1A3A;color:#fff;font-weight:600;padding:13px 26px;border-radius:99px;white-space:nowrap;text-decoration:none}.ex .cta:hover{background:#1c3263}
@@ -753,71 +966,141 @@ def write_explorers(path=os.path.join(os.path.dirname(os.path.abspath(__file__))
 TERMS_UPDATED = "2026-12-25"
 
 # Said only while the time in spaces is counted, like the lines in privacy.py. / 空间开始计时后才写进页面。
-SPACE_TERMS = (("Free use of spaces", "免费使用空间"), (
-    ("Each month you have a set amount of free time in your own space. The space shows how much is left. Time is used only while someone or an agent is doing something there, and it is the host's time that is used. When it runs out, the space can be looked at but not changed until the next month begins. Unused time does not carry over.",
-     "你每月在自己的空间里有一定的免费时间，空间里会显示还剩多少。有人或智能体在操作时才计时，用的是空间主人的时间。用完后空间只能查看，下个月恢复。没用完的时间不转到下个月。"),
-    ("If only you can enter your space and nobody opens it for 7 days, it is locked. Everything in it is kept. It opens again as soon as a friend you invite comes in.",
-     "只有你一个人能进入的空间，7 天没有打开会锁定。里面的物品都会保留。邀请的朋友进来后，空间就会恢复。"),
-))
+SPACE_TERMS = (
+    ("Free use of spaces", "免费使用空间"),
+    (
+        (
+            "Each month you have a set amount of free time in your own space. The space shows how much is left. Time is used only while someone or an agent is doing something there, and it is the host's time that is used. When it runs out, the space can be looked at but not changed until the next month begins. Unused time does not carry over.",
+            "你每月在自己的空间里有一定的免费时间，空间里会显示还剩多少。有人或智能体在操作时才计时，用的是空间主人的时间。用完后空间只能查看，下个月恢复。没用完的时间不转到下个月。",
+        ),
+        (
+            "If only you can enter your space and nobody opens it for 7 days, it is locked. Everything in it is kept. It opens again as soon as a friend you invite comes in.",
+            "只有你一个人能进入的空间，7 天没有打开会锁定。里面的物品都会保留。邀请的朋友进来后，空间就会恢复。",
+        ),
+    ),
+)
 
 TERMS_SECTIONS = (
-    (("The service", "服务内容"), (
-        ("Synthfide shows public, checkable information about MCP servers and AI agents: scores, profiles, the evidence behind them, and records that people chose to make public.",
-         "Synthfide 展示 MCP 服务器和 AI 智能体的公开、可核对的信息，包括分数、档案、对应的依据，以及使用者选择公开的记录。"),
-        ("Looking things up is free and needs no account. Some actions, such as writing a review or opening a public number, ask you to sign in.",
-         "查询免费，不需要账号。写评价、开通公开编号等部分操作需要登录。"),
-        ("A score or a check describes public information at the time shown. It is not a security audit, an endorsement, or legal or investment advice. What to install, connect to, share or pay is your decision.",
-         "分数和检查结果说明的是所标时间的公开信息，不是安全审计或背书，也不是法律或投资建议。安装什么、连接谁、分享什么、是否付款，由你决定。"),
-        ("Synthfide does not take, hold or send payments between you and an agent.",
-         "你和智能体之间的付款，Synthfide 不收取、不保管，也不代为转账。"),
-    )),
-    (("Using it fairly", "合理使用"), (
-        ("Keep to the published request limits, and use the public data files when you need many results at once.",
-         "请遵守公布的请求次数上限。一次需要大量结果时，请使用公开的数据文件。"),
-        ("Do not break into or disrupt the service, get around its limits, pretend to be someone else, claim a server that is not yours, or send false reports, reviews or receipts.",
-         "请不要入侵或干扰服务、绕过次数上限、冒充他人、认领不属于你的服务器，也不要提交虚假的回报、评价或收据。"),
-        ("In spaces, nicknames, names, items and drawings, do not make or share anything sexual or nude, gory or violent, hateful, harassing or meant to disturb others, or anything you have no right to use. This also holds for what your agent makes for you.",
-         "在空间、昵称、名称、物品和图画中，禁止制作或分享色情、裸露、血腥暴力、仇恨、骚扰和其他让人不舒服的内容，以及你无权使用的内容。你的智能体替你做的也一样。"),
-        ("Do not send passwords, keys, payment card details or other people's private information.",
-         "请不要发送密码、密钥、银行卡信息或他人的隐私信息。"),
-        ("You are responsible for what an agent or app you connect does with Synthfide on your behalf.",
-         "你连接的智能体或应用代表你使用 Synthfide 时，由你负责。"),
-    )),
+    (
+        ("The service", "服务内容"),
+        (
+            (
+                "Synthfide shows public, checkable information about MCP servers and AI agents: scores, profiles, the evidence behind them, and records that people chose to make public.",
+                "Synthfide 展示 MCP 服务器和 AI 智能体的公开、可核对的信息，包括分数、档案、对应的依据，以及使用者选择公开的记录。",
+            ),
+            (
+                "Looking things up is free and needs no account. Some actions, such as writing a review or opening a public number, ask you to sign in.",
+                "查询免费，不需要账号。写评价、开通公开编号等部分操作需要登录。",
+            ),
+            (
+                "A score or a check describes public information at the time shown. It is not a security audit, an endorsement, or legal or investment advice. What to install, connect to, share or pay is your decision.",
+                "分数和检查结果说明的是所标时间的公开信息，不是安全审计或背书，也不是法律或投资建议。安装什么、连接谁、分享什么、是否付款，由你决定。",
+            ),
+            (
+                "Synthfide does not take, hold or send payments between you and an agent.",
+                "你和智能体之间的付款，Synthfide 不收取、不保管，也不代为转账。",
+            ),
+        ),
+    ),
+    (
+        ("Using it fairly", "合理使用"),
+        (
+            (
+                "Keep to the published request limits, and use the public data files when you need many results at once.",
+                "请遵守公布的请求次数上限。一次需要大量结果时，请使用公开的数据文件。",
+            ),
+            (
+                "Do not break into or disrupt the service, get around its limits, pretend to be someone else, claim a server that is not yours, or send false reports, reviews or receipts.",
+                "请不要入侵或干扰服务、绕过次数上限、冒充他人、认领不属于你的服务器，也不要提交虚假的回报、评价或收据。",
+            ),
+            (
+                "In spaces, nicknames, names, items and drawings, do not make or share anything sexual or nude, gory or violent, hateful, harassing or meant to disturb others, or anything you have no right to use. This also holds for what your agent makes for you.",
+                "在空间、昵称、名称、物品和图画中，禁止制作或分享色情、裸露、血腥暴力、仇恨、骚扰和其他让人不舒服的内容，以及你无权使用的内容。你的智能体替你做的也一样。",
+            ),
+            (
+                "Do not send passwords, keys, payment card details or other people's private information.",
+                "请不要发送密码、密钥、银行卡信息或他人的隐私信息。",
+            ),
+            (
+                "You are responsible for what an agent or app you connect does with Synthfide on your behalf.",
+                "你连接的智能体或应用代表你使用 Synthfide 时，由你负责。",
+            ),
+        ),
+    ),
     *((SPACE_TERMS,) if privacy.COUNTED else ()),
-    (("What you send us", "你提交的内容"), (
-        ("Your reviews, feedback, submitted agent addresses and receipts stay yours. You allow us to store them, and to show the ones meant to be public, so that the service can work.",
-         "你的评价、反馈、提交的智能体地址和收据仍归你所有。你允许我们保存这些内容，并展示其中用于公开的部分，以便提供服务。"),
-        ("We may hide or remove content that breaks these terms or the law.",
-         "对违反本条款或法律的内容，我们可以隐藏或删除。"),
-        ("In a space you can report what someone else put there. We look at each report. If reports made on three different days within six months are confirmed, the account can no longer share a space with others. Write to us if you think a decision is wrong, and we will look at it again.",
-         "在空间里可以举报别人添加的内容，每条举报我们都会查看。六个月内，有三个不同日子的举报被确认违规的账号，不能再和别人共用空间。如果你认为处理有误，请写信给我们，我们会重新查看。"),
-        ("How we handle data is explained in the <a href=\"../privacy/\">privacy policy</a>.",
-         "我们怎样处理数据，见<a href=\"../privacy/\">隐私政策</a>。"),
-    )),
-    (("Corrections", "更正"), (
-        ("If something about your server or agent is wrong, use Feedback on the page or write to us, and we will check it against the public evidence.",
-         "如果你的服务器或智能体的信息有误，请点页面上的“反馈”或写邮件给我们，我们会对照公开依据核查。"),
-        ("Names and logos of the projects listed belong to their owners. Being listed does not mean they work with us.",
-         "页面上各项目的名称和标志归各自所有者。被收录不代表与我们有合作关系。"),
-    )),
-    (("Software", "软件"), (
-        ('The code we publish <a href="https://github.com/synthfide/synthfide">on GitHub</a> can be used under the MIT License included with it.',
-         '我们<a href="https://github.com/synthfide/synthfide">在 GitHub 公开</a>的代码，可按随附的 MIT 许可证使用。'),
-    )),
-    (("Availability and responsibility", "可用性与责任"), (
-        ("The service is provided as it is and as available. We may change, limit or stop parts of it, and may block use that breaks these terms.",
-         "服务按现状和当时可用的情况提供。我们可以调整、限制或停止部分功能，也可以阻止违反本条款的使用。"),
-        ("As far as the law allows, we are not responsible for indirect losses, or for losses from relying on a score or a check, or from dealing with a third party's server or agent.",
-         "在法律允许的范围内，对于间接损失、因依赖分数或检查结果造成的损失，以及因使用第三方服务器或智能体造成的损失，我们不承担责任。"),
-        ("Nothing here limits rights or responsibilities that the law does not allow to be limited.",
-         "法律不允许限制的权利和责任，不受本条款影响。"),
-    )),
-    (("Changes and contact", "变更与联系"), (
-        ("When these terms change, we update this page and the date below. The new version applies from that date.",
-         "条款有变更时，我们会更新本页和下方日期，新版本从该日期起适用。"),
-        ('Questions: <a href="mailto:hello@synthfide.com">hello@synthfide.com</a>.',
-         '有疑问请写邮件到 <a href="mailto:hello@synthfide.com">hello@synthfide.com</a>。'),
-    )),
+    (
+        ("What you send us", "你提交的内容"),
+        (
+            (
+                "Your reviews, feedback, submitted agent addresses and receipts stay yours. You allow us to store them, and to show the ones meant to be public, so that the service can work.",
+                "你的评价、反馈、提交的智能体地址和收据仍归你所有。你允许我们保存这些内容，并展示其中用于公开的部分，以便提供服务。",
+            ),
+            (
+                "We may hide or remove content that breaks these terms or the law.",
+                "对违反本条款或法律的内容，我们可以隐藏或删除。",
+            ),
+            (
+                "In a space you can report what someone else put there. We look at each report. If reports made on three different days within six months are confirmed, the account can no longer share a space with others. Write to us if you think a decision is wrong, and we will look at it again.",
+                "在空间里可以举报别人添加的内容，每条举报我们都会查看。六个月内，有三个不同日子的举报被确认违规的账号，不能再和别人共用空间。如果你认为处理有误，请写信给我们，我们会重新查看。",
+            ),
+            (
+                'How we handle data is explained in the <a href="../privacy/">privacy policy</a>.',
+                '我们怎样处理数据，见<a href="../privacy/">隐私政策</a>。',
+            ),
+        ),
+    ),
+    (
+        ("Corrections", "更正"),
+        (
+            (
+                "If something about your server or agent is wrong, use Feedback on the page or write to us, and we will check it against the public evidence.",
+                "如果你的服务器或智能体的信息有误，请点页面上的“反馈”或写邮件给我们，我们会对照公开依据核查。",
+            ),
+            (
+                "Names and logos of the projects listed belong to their owners. Being listed does not mean they work with us.",
+                "页面上各项目的名称和标志归各自所有者。被收录不代表与我们有合作关系。",
+            ),
+        ),
+    ),
+    (
+        ("Software", "软件"),
+        (
+            (
+                'The code we publish <a href="https://github.com/synthfide/synthfide">on GitHub</a> can be used under the MIT License included with it.',
+                '我们<a href="https://github.com/synthfide/synthfide">在 GitHub 公开</a>的代码，可按随附的 MIT 许可证使用。',
+            ),
+        ),
+    ),
+    (
+        ("Availability and responsibility", "可用性与责任"),
+        (
+            (
+                "The service is provided as it is and as available. We may change, limit or stop parts of it, and may block use that breaks these terms.",
+                "服务按现状和当时可用的情况提供。我们可以调整、限制或停止部分功能，也可以阻止违反本条款的使用。",
+            ),
+            (
+                "As far as the law allows, we are not responsible for indirect losses, or for losses from relying on a score or a check, or from dealing with a third party's server or agent.",
+                "在法律允许的范围内，对于间接损失、因依赖分数或检查结果造成的损失，以及因使用第三方服务器或智能体造成的损失，我们不承担责任。",
+            ),
+            (
+                "Nothing here limits rights or responsibilities that the law does not allow to be limited.",
+                "法律不允许限制的权利和责任，不受本条款影响。",
+            ),
+        ),
+    ),
+    (
+        ("Changes and contact", "变更与联系"),
+        (
+            (
+                "When these terms change, we update this page and the date below. The new version applies from that date.",
+                "条款有变更时，我们会更新本页和下方日期，新版本从该日期起适用。",
+            ),
+            (
+                'Questions: <a href="mailto:hello@synthfide.com">hello@synthfide.com</a>.',
+                '有疑问请写邮件到 <a href="mailto:hello@synthfide.com">hello@synthfide.com</a>。',
+            ),
+        ),
+    ),
 )
 
 
@@ -831,7 +1114,13 @@ def terms_page():
 {secs}
 <p class="muted">{T("Last updated", "最后更新")} {TERMS_UPDATED}</p>
 </section>"""
-    return page("Terms of service · 服务条款 · Synthfide", "The terms for using the Synthfide website and MCP service.", body, "/", SITE + "/terms/")
+    return page(
+        "Terms of service · 服务条款 · Synthfide",
+        "The terms for using the Synthfide website and MCP service.",
+        body,
+        "/",
+        SITE + "/terms/",
+    )
 
 
 def write_terms(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "terms", "index.html")):
@@ -840,13 +1129,28 @@ def write_terms(path=os.path.join(os.path.dirname(os.path.abspath(__file__)), ".
 
 # Team packages: the files to commit so everyone who opens the project gets the same setup (integrations/README.md).
 PACKAGES = (
-    ("claude", "Claude Code", (("claude-code/synthfide-check/SKILL.md", ".claude/skills/synthfide-check/SKILL.md", False),
-                               ("claude-code/mcp.json", ".mcp.json", False),
-                               ("claude-code/CLAUDE-snippet.md", "CLAUDE.md", True))),
-    ("cursor", "Cursor", (("cursor/synthfide-check.mdc", ".cursor/rules/synthfide-check.mdc", False),
-                          ("cursor/mcp.json", ".cursor/mcp.json", False))),
-    ("codex", "Codex", (("agents-md/snippet.md", "AGENTS.md", True),
-                        ("codex/config.toml", ".codex/config.toml", False))),
+    (
+        "claude",
+        "Claude Code",
+        (
+            ("claude-code/synthfide-check/SKILL.md", ".claude/skills/synthfide-check/SKILL.md", False),
+            ("claude-code/mcp.json", ".mcp.json", False),
+            ("claude-code/CLAUDE-snippet.md", "CLAUDE.md", True),
+        ),
+    ),
+    (
+        "cursor",
+        "Cursor",
+        (
+            ("cursor/synthfide-check.mdc", ".cursor/rules/synthfide-check.mdc", False),
+            ("cursor/mcp.json", ".cursor/mcp.json", False),
+        ),
+    ),
+    (
+        "codex",
+        "Codex",
+        (("agents-md/snippet.md", "AGENTS.md", True), ("codex/config.toml", ".codex/config.toml", False)),
+    ),
     ("agents", T("Other tools", "其他工具"), (("agents-md/snippet.md", "AGENTS.md", True),)),
 )
 ENDPOINT = "https://mcp.synthfide.com/mcp"
@@ -869,49 +1173,63 @@ def team_prompt(en):
             continue
         lines.append(f"[{label}]")
         for dest, text in _package_files(key):
-            how = ("append to " if en else "追加到 ") if dict((d, a) for _, d, a in files)[dest] else ("save as " if en else "保存为 ")
+            how = (
+                ("append to " if en else "追加到 ")
+                if dict((d, a) for _, d, a in files)[dest]
+                else ("save as " if en else "保存为 ")
+            )
             body = text.replace("via=direct&m=package", "via=direct&m=prompt")
             lines.append(f"--- {how}{dest} ---\n{body.rstrip()}")
     files = "\n\n".join(lines)
     if en:
-        return ("Please set up Synthfide for this project, so everyone on the team checks MCP servers with it before installing them.\n\n"
-                "1. Work out which tool you are (Claude Code, Cursor or Codex) and add only that tool's files below. "
-                "For any other tool, append the AGENTS.md part and add the remote address to your own remote server settings.\n"
-                "2. If a config file already exists, add only the synthfide entry and leave everything else as it is. "
-                "If it already has a different synthfide entry, do not change it; tell me the difference.\n"
-                "3. If one of these files holds keys, tokens or login headers, or already has changes I have not committed, do not commit; show me what you would add instead.\n"
-                "4. Check that the synthfide connection works (for example, call check_mcp on any server).\n"
-                "5. Show me the change, with only the lines you added, and wait for my yes before committing.\n"
-                "Do not call report_outcome unless I agree to send reports.\nReport only with separate user consent and a valid ticket from this check. Without one, skip reporting. Never request a replacement or substitute another report.\n\n" + files)
-    return ("请帮这个项目接好 Synthfide，让团队每个人在装 MCP 服务器之前都先用它查一下。\n\n"
-            "1. 先确认你是哪个工具（Claude Code、Cursor 或 Codex），只加下面属于这个工具的文件。其他工具：追加 AGENTS.md 那部分，再把远程地址加到你自己的远程服务器设置里。\n"
-            "2. 配置文件已经存在时，只加入 synthfide 这一项，其他内容保持不变。如果里面已经有一个不一样的 synthfide 项，不要改，告诉我差别。\n"
-            "3. 如果这些文件里有密钥、令牌或登录用的请求头，或者有我还没提交的改动，就不要提交，把你要加的内容给我看。\n"
-            "4. 确认 synthfide 连得上（比如随便查一个服务器，调用 check_mcp）。\n"
-            "5. 把改动给我看，只包含你新加的内容，等我同意再提交。\n"
-            "我同意回报之前，不要调用 report_outcome。\n只有用户另行同意且有本次查询的有效回报票据才回报。没有票据不补领、不替代。\n\n" + files)
+        return (
+            "Please set up Synthfide for this project, so everyone on the team checks MCP servers with it before installing them.\n\n"
+            "1. Work out which tool you are (Claude Code, Cursor or Codex) and add only that tool's files below. "
+            "For any other tool, append the AGENTS.md part and add the remote address to your own remote server settings.\n"
+            "2. If a config file already exists, add only the synthfide entry and leave everything else as it is. "
+            "If it already has a different synthfide entry, do not change it; tell me the difference.\n"
+            "3. If one of these files holds keys, tokens or login headers, or already has changes I have not committed, do not commit; show me what you would add instead.\n"
+            "4. Check that the synthfide connection works (for example, call check_mcp on any server).\n"
+            "5. Show me the change, with only the lines you added, and wait for my yes before committing.\n"
+            "Do not call report_outcome unless I agree to send reports.\nReport only with separate user consent and a valid ticket from this check. Without one, skip reporting. Never request a replacement or substitute another report.\n\n"
+            + files
+        )
+    return (
+        "请帮这个项目接好 Synthfide，让团队每个人在装 MCP 服务器之前都先用它查一下。\n\n"
+        "1. 先确认你是哪个工具（Claude Code、Cursor 或 Codex），只加下面属于这个工具的文件。其他工具：追加 AGENTS.md 那部分，再把远程地址加到你自己的远程服务器设置里。\n"
+        "2. 配置文件已经存在时，只加入 synthfide 这一项，其他内容保持不变。如果里面已经有一个不一样的 synthfide 项，不要改，告诉我差别。\n"
+        "3. 如果这些文件里有密钥、令牌或登录用的请求头，或者有我还没提交的改动，就不要提交，把你要加的内容给我看。\n"
+        "4. 确认 synthfide 连得上（比如随便查一个服务器，调用 check_mcp）。\n"
+        "5. 把改动给我看，只包含你新加的内容，等我同意再提交。\n"
+        "我同意回报之前，不要调用 report_outcome。\n只有用户另行同意且有本次查询的有效回报票据才回报。没有票据不补领、不替代。\n\n"
+        + files
+    )
 
 
 def integration_templates():
-    cards = [f'''<div class="prompt"><div class="bar"><b>{T("Text for your coding agent", "发给编程智能体的话")}</b>
+    cards = [
+        f"""<div class="prompt"><div class="bar"><b>{T("Text for your coding agent", "发给编程智能体的话")}</b>
 <button class="copy" type="button" data-copy-lang="team-prompt">{T("Copy", "复制")}</button></div>
 <details><summary>{T("View text", "查看全文")}</summary>
 <pre class="rpre" id="team-prompt-en" lang="en">{escape(team_prompt(True))}</pre>
-<pre class="rpre" id="team-prompt-zh-CN" lang="zh-CN">{escape(team_prompt(False))}</pre></details></div>''']
-    cards.append(f'''<details class="own"><summary>{T("Add the files yourself", "自己动手放文件")}</summary>
-<p class="muted" id="pkg-rules">{T("If a file already exists, add only the synthfide part and keep the rest. If it already has a different synthfide entry, keep it and compare. Do not commit if any of these files holds keys, tokens or login headers, or has changes you have not committed yet.", "文件已经存在时，只加入 synthfide 那部分，其他内容保持不变；里面已经有一个不一样的 synthfide 项时，保留原样，自己对比。如果这些文件里有密钥、令牌或登录用的请求头，或者有还没提交的改动，先不要提交。")}</p>''')
+<pre class="rpre" id="team-prompt-zh-CN" lang="zh-CN">{escape(team_prompt(False))}</pre></details></div>"""
+    ]
+    cards.append(f"""<details class="own"><summary>{T("Add the files yourself", "自己动手放文件")}</summary>
+<p class="muted" id="pkg-rules">{T("If a file already exists, add only the synthfide part and keep the rest. If it already has a different synthfide entry, keep it and compare. Do not commit if any of these files holds keys, tokens or login headers, or has changes you have not committed yet.", "文件已经存在时，只加入 synthfide 那部分，其他内容保持不变；里面已经有一个不一样的 synthfide 项时，保留原样，自己对比。如果这些文件里有密钥、令牌或登录用的请求头，或者有还没提交的改动，先不要提交。")}</p>""")
     for key, label, files in PACKAGES:
         rows = []
         for i, ((path, dest, append), (_, text)) in enumerate(zip(files, _package_files(key))):
             where = T("Append to", "追加到") if append else T("Save as", "保存为")
-            rows.append(f'''<div class="file"><div class="bar"><span>{where} <code>{dest}</code></span><button class="copy" type="button" data-copy="pkg-{key}-{i}">{T("Copy", "复制")}</button></div>
-<pre id="pkg-{key}-{i}">{escape(text.rstrip())}</pre></div>''')
-        cards.append(f'''<details class="prompt"><summary><b>{label}</b> · {T(f"{len(files)} file" + ("s" if len(files) > 1 else ""), f"{len(files)} 个文件")}</summary>{"".join(rows)}</details>''')
+            rows.append(f"""<div class="file"><div class="bar"><span>{where} <code>{dest}</code></span><button class="copy" type="button" data-copy="pkg-{key}-{i}">{T("Copy", "复制")}</button></div>
+<pre id="pkg-{key}-{i}">{escape(text.rstrip())}</pre></div>""")
+        cards.append(
+            f"""<details class="prompt"><summary><b>{label}</b> · {T(f"{len(files)} file" + ("s" if len(files) > 1 else ""), f"{len(files)} 个文件")}</summary>{"".join(rows)}</details>"""
+        )
     return "".join(cards) + "</details>"
 
 
 def use_page(root):
-    body = f'''
+    body = f"""
 <section class="usepage">
 <h1>{T("Let your AI check", "让AI去查")}</h1>
 <p class="lead2">{T("Send this message to your AI assistant before using a tool or connecting to an agent.", "使用工具、连接智能体前，把这段话发给你的 AI 助手。")}</p>
@@ -934,8 +1252,14 @@ def use_page(root):
 <p id="team">{T("Tap Copy below and send the text to your coding AI, such as Claude Code or Cursor. It adds the setup to the code folder your team shares, keeps your existing settings, and shows you the change before saving it there for the team. Teammates can use it after they next update the code, with no separate install. Some tools ask each person to approve it once.", "点下面的“复制”，发给你的编程 AI（比如 Claude Code、Cursor）。它会把设置放进你们共用的代码文件夹，保留原有的设置，正式存进去之前先给你看。同事下次更新代码后就能用，不用再各装一遍。有些工具会让每个人点一次同意。")}</p>
 {integration_templates()}</details>
 <p class="muted">{T("Building your own tools? ", "自己做开发？")}<a href="https://github.com/synthfide/synthfide#readme" rel="noopener">{T("API and MCP server details ›", "接口和 MCP 服务器说明 ›")}</a></p>
-</section>'''
-    return page("Let your AI check · Synthfide", "Ask your AI to check tools and agents with Synthfide.", body, root, SITE + "/mcp/use/")
+</section>"""
+    return page(
+        "Let your AI check · Synthfide",
+        "Ask your AI to check tools and agents with Synthfide.",
+        body,
+        root,
+        SITE + "/mcp/use/",
+    )
 
 
 def improved_page(b, root):
@@ -946,20 +1270,33 @@ def improved_page(b, root):
         n = x["name"]
         what = []
         if x.get("checks"):
-            what.append(T("Newly met: " + escape("; ".join(lab.get(c, (c, c))[0] for c in x["checks"])),
-                          "新通过：" + escape("、".join(lab.get(c, (c, c))[1] for c in x["checks"]))))
+            what.append(
+                T(
+                    "Newly met: " + escape("; ".join(lab.get(c, (c, c))[0] for c in x["checks"])),
+                    "新通过：" + escape("、".join(lab.get(c, (c, c))[1] for c in x["checks"])),
+                )
+            )
         if x.get("improved"):
-            what.append(T("More points: " + escape("; ".join(lab.get(c, (c, c))[0] for c in x["improved"])),
-                          "得分提高：" + escape("、".join(lab.get(c, (c, c))[1] for c in x["improved"]))))
-        rows.append(f'<li><span class="rk">{int(x["rank"])}</span><span class="nm"><a href="{root}mcp/s/{escape(n)}/">{escape(x.get("title") or n)}</a>'
-                    f'<small>{escape(n)}</small>{"".join('<span class="met">' + w + '</span>' for w in what)}</span>'
-                    f'<span class="up"><b>+{int(x["gain"])}</b>{int(x["from"])} → {int(x["to"])}</span></li>')
+            what.append(
+                T(
+                    "More points: " + escape("; ".join(lab.get(c, (c, c))[0] for c in x["improved"])),
+                    "得分提高：" + escape("、".join(lab.get(c, (c, c))[1] for c in x["improved"])),
+                )
+            )
+        rows.append(
+            f'<li><span class="rk">{int(x["rank"])}</span><span class="nm"><a href="{root}mcp/s/{escape(n)}/">{escape(x.get("title") or n)}</a>'
+            f"<small>{escape(n)}</small>{''.join('<span class="met">' + w + '</span>' for w in what)}</span>"
+            f'<span class="up"><b>+{int(x["gain"])}</b>{int(x["from"])} → {int(x["to"])}</span></li>'
+        )
     if b.get("week") is None:
         lst = f'<p class="muted">{T("The first list appears once two full weeks of daily records are in.", "有了两整周的每日记录后，这里会出现第一期榜单。")}</p>'
         when = ""
     else:
         wk, d0, d1 = escape(b["week"]), escape(b["from"]), escape(b["to"])
-        when = T(f"Week of {wk}: the score on Sunday {d1} compared with Sunday {d0}.", f"{wk} 这一周：{d1}（周日）的分数和 {d0}（周日）相比。")
+        when = T(
+            f"Week of {wk}: the score on Sunday {d1} compared with Sunday {d0}.",
+            f"{wk} 这一周：{d1}（周日）的分数和 {d0}（周日）相比。",
+        )
         if b.get("missing"):
             m = escape(", ".join(b["missing"]))
             lst = f'<p class="muted">{T(f"This list needs the daily record of {m}, which is not in yet. The next list comes out on Monday.", f"这一期需要 {m} 的每日记录，目前还没有。下周一出新一期。")}</p>'
@@ -990,7 +1327,9 @@ def improved_page(b, root):
 </ul>
 </section>'''
     desc = "The MCP servers whose Transparency Score rose the most last week, with thanks to their maintainers."
-    return page("Most improved this week · MCP Transparency Score · Synthfide", desc, body, root, SITE + "/mcp/improved/")
+    return page(
+        "Most improved this week · MCP Transparency Score · Synthfide", desc, body, root, SITE + "/mcp/improved/"
+    )
 
 
 CLAIM_API = "https://mcp.synthfide.com"
@@ -1017,23 +1356,36 @@ EARLY_PROMPT_ZH = f"""帮我在 Synthfide 上认领我的 MCP 服务器。
 
 def early_line(e):
     if e["full"]:
-        return T(f"Early Claim: all {e['limit']} places have been taken. Thank you.", f"早期认领：{e['limit']} 个名额已全部领完，谢谢大家。")
-    return T(f"Early Claim: the first {e['limit']} owners to claim can get a numbered Early Claim mark on one of their servers. {e['remaining']} of {e['limit']} places left.",
-             f"早期认领：最先完成认领的 {e['limit']} 位所有者，可在自己的一个服务器页面上获得带编号的早期认领徽记。还剩 {e['remaining']}/{e['limit']} 个名额。")
+        return T(
+            f"Early Claim: all {e['limit']} places have been taken. Thank you.",
+            f"早期认领：{e['limit']} 个名额已全部领完，谢谢大家。",
+        )
+    return T(
+        f"Early Claim: the first {e['limit']} owners to claim can get a numbered Early Claim mark on one of their servers. {e['remaining']} of {e['limit']} places left.",
+        f"早期认领：最先完成认领的 {e['limit']} 位所有者，可在自己的一个服务器页面上获得带编号的早期认领徽记。还剩 {e['remaining']}/{e['limit']} 个名额。",
+    )
 
 
 def early_page(e, root):
-    rows = "".join(f'<tr><td class="eno">#{int(x["no"])}</td><td><a href="{root}mcp/s/{escape(x["name"])}/"><code>{escape(x["name"])}</code></a></td><td>{escape(x["owner"])}</td></tr>'
-                   if x.get("no") else
-                   f'<tr><td class="eno">—</td><td><a href="{root}mcp/s/{escape(x["name"])}/"><code>{escape(x["name"])}</code></a></td><td>{escape(x["owner"])}</td></tr>'
-                   for x in e["servers"])
+    rows = "".join(
+        f'<tr><td class="eno">#{int(x["no"])}</td><td><a href="{root}mcp/s/{escape(x["name"])}/"><code>{escape(x["name"])}</code></a></td><td>{escape(x["owner"])}</td></tr>'
+        if x.get("no")
+        else f'<tr><td class="eno">—</td><td><a href="{root}mcp/s/{escape(x["name"])}/"><code>{escape(x["name"])}</code></a></td><td>{escape(x["owner"])}</td></tr>'
+        for x in e["servers"]
+    )
     if not rows:
         rows = f'<tr><td colspan="3" class="muted">{T("No servers yet. Be the first.", "还没有服务器，欢迎成为第一个。")}</td></tr>'
     lim, left = e["limit"], e["remaining"]
-    status = (f'<div class="earlyfull">{T(f"All {lim} places have been taken. The offer is closed.", "名额已全部领完，本次活动已结束。")}</div>' if e["full"] else
-              f'<div class="earlycount" data-live-early><b>{left}</b> / {lim} <span>{T("places left", "个名额剩余")}</span></div>'
-              f'<div class="earlybar" role="progressbar" aria-label="{escape("places left")}" aria-valuemin="0" aria-valuemax="{lim}" aria-valuenow="{left}"><i style="width:{100 * left / lim:.1f}%"></i></div>')
-    how = "" if e["full"] else f'''
+    status = (
+        f'<div class="earlyfull">{T(f"All {lim} places have been taken. The offer is closed.", "名额已全部领完，本次活动已结束。")}</div>'
+        if e["full"]
+        else f'<div class="earlycount" data-live-early><b>{left}</b> / {lim} <span>{T("places left", "个名额剩余")}</span></div>'
+        f'<div class="earlybar" role="progressbar" aria-label="{escape("places left")}" aria-valuemin="0" aria-valuemax="{lim}" aria-valuenow="{left}"><i style="width:{100 * left / lim:.1f}%"></i></div>'
+    )
+    how = (
+        ""
+        if e["full"]
+        else f'''
 <h2>{T("How to claim", "怎么领")}</h2>
 <ol class="steps">
 <li>{T("Find your server: type its name on the", "找到你的服务器：在")} <a href="{root}mcp/">{T("MCP Transparency Score page", "MCP 透明度分页面")}</a>{T(".", "输入它的名称。")}</li>
@@ -1044,6 +1396,7 @@ def early_page(e, root):
 <h2 id="agent">{T("Or let your AI claim it for you", "或者让 AI 帮你领")}</h2>
 <p>{T("Copy this and send it to your AI coding assistant (Claude Code, Cursor, Codex…) in your server's project. It finds your server, claims it and tells you the result.", "复制下面这段话，在你的服务器项目里发给 AI 编程助手（Claude Code、Cursor、Codex 等）。它会找到你的服务器、完成认领，并把结果告诉你。")}</p>
 <div class="prompt"><div class="bar"><b>{T("For your AI assistant", "发给 AI 助手")}</b><button class="copy" type="button" data-copy-lang="early-prompt">{T("Copy", "复制")}</button></div><blockquote id="early-prompt-en" lang="en">{escape(EARLY_PROMPT_EN)}</blockquote><blockquote id="early-prompt-zh-CN" lang="zh-CN">{escape(EARLY_PROMPT_ZH)}</blockquote></div>'''
+    )
     body = f'''
 <section class="early-page">
 <div class="crumbs"><a href="{root}mcp/">{T("MCP Transparency Score", "MCP 透明度分")}</a> / {T("Early Claim", "早期认领")}</div>
@@ -1061,12 +1414,17 @@ def early_page(e, root):
 <li>{T("Data", "数据")}: <a href="{root}mcp/api/early.json">early.json</a></li>
 </ul>
 </section>'''
-    return page("Early Claim · MCP Transparency Score · Synthfide", early_line_text(e), body, root, SITE + "/mcp/early/")
+    return page(
+        "Early Claim · MCP Transparency Score · Synthfide", early_line_text(e), body, root, SITE + "/mcp/early/"
+    )
 
 
 def early_line_text(e):
-    return (f"All {e['limit']} Early Claim places have been taken." if e["full"] else
-            f"The first {e['limit']} MCP server owners to claim get a numbered Early Claim mark. {e['remaining']} places left.")
+    return (
+        f"All {e['limit']} Early Claim places have been taken."
+        if e["full"]
+        else f"The first {e['limit']} MCP server owners to claim get a numbered Early Claim mark. {e['remaining']} places left."
+    )
 
 
 def discovery_note(synced):
@@ -1074,11 +1432,14 @@ def discovery_note(synced):
     srcs = []
     for sid, (label, home) in SRC.SOURCES.items():
         when = (synced.get(sid) or "")[:10]
-        srcs.append(f'<a href="{escape(home)}">{escape(label)}</a>' + (f" ({T('read', '读取于')} {escape(when)})" if when else ""))
-    return (f'<li>{T("Servers outside the official Registry are discovered via", "官方 Registry 之外的服务器发现自")} {", ".join(srcs)}. '
-            f'{T("From a directory we take only the GitHub repository it lists (and the one-line description from the MIT-licensed lists); every point comes from our own reading of GitHub, npm and PyPI. Such a server is named github.com/owner/repo, is scored apart from Registry servers, and its namespace check is met once it is published to the official MCP Registry. Ownership and declared version do not apply to it, and a package counts only when its npm or PyPI metadata points back to the same repository.", "我们只从目录里取它列出的 GitHub 仓库地址（以及 MIT 许可清单里的一句话简介），每一分都来自我们自己对 GitHub、npm、PyPI 的读取。这类服务器以 github.com/所有者/仓库 命名，与 Registry 服务器分开统计；发布到官方 MCP Registry 后即满足命名空间一项。归属核对和声明版本对它不适用；只有 npm 或 PyPI 上的包信息反过来指向同一个仓库时，才算找到包。")}</li>')
-
-
+        srcs.append(
+            f'<a href="{escape(home)}">{escape(label)}</a>'
+            + (f" ({T('read', '读取于')} {escape(when)})" if when else "")
+        )
+    return (
+        f"<li>{T('Servers outside the official Registry are discovered via', '官方 Registry 之外的服务器发现自')} {', '.join(srcs)}. "
+        f"{T('From a directory we take only the GitHub repository it lists (and the one-line description from the MIT-licensed lists); every point comes from our own reading of GitHub, npm and PyPI. Such a server is named github.com/owner/repo, is scored apart from Registry servers, and its namespace check is met once it is published to the official MCP Registry. Ownership and declared version do not apply to it, and a package counts only when its npm or PyPI metadata points back to the same repository.', '我们只从目录里取它列出的 GitHub 仓库地址（以及 MIT 许可清单里的一句话简介），每一分都来自我们自己对 GitHub、npm、PyPI 的读取。这类服务器以 github.com/所有者/仓库 命名，与 Registry 服务器分开统计；发布到官方 MCP Registry 后即满足命名空间一项。归属核对和声明版本对它不适用；只有 npm 或 PyPI 上的包信息反过来指向同一个仓库时，才算找到包。')}</li>"
+    )
 
 
 def gh_owner(r):
@@ -1088,8 +1449,12 @@ def gh_owner(r):
         return m.group(1)
     # a repository link alone can name anyone's account: use it only when that repository itself declares this Registry name
     m = re.match(r"https?://(?:www\.)?github\.com/([A-Za-z0-9-]{1,39})(?:/|$)", r.get("repository") or "")
-    own = ((r.get("evidence") or {}).get("ownership") or {})
-    declared = (r.get("status") or {}).get("ownership") == "pass" and isinstance(own, dict) and str(own.get("en", "")).startswith("The repository declares this Registry name")
+    own = (r.get("evidence") or {}).get("ownership") or {}
+    declared = (
+        (r.get("status") or {}).get("ownership") == "pass"
+        and isinstance(own, dict)
+        and str(own.get("en", "")).startswith("The repository declares this Registry name")
+    )
     return m.group(1) if m and declared else None
 
 
@@ -1103,6 +1468,7 @@ def short_title(r):
     p = ns.split(".")
     brand = p[2] if ns.startswith("io.github.") and len(p) > 2 else (p[1] if len(p) > 1 else p[0])
     return brand[:1].upper() + brand[1:] if ns and brand and last.lower() in ("mcp", "server", "mcp-server") else last
+
 
 def search_aliases(report):
     """Candidate hints only. A declared host or package cannot establish ownership."""
@@ -1122,11 +1488,14 @@ def tiers(root):
     ranges = (T("100 for 30 days in a row", "连续 30 天 100 分"), "98–100", "90–97", "80–89", "60–79", "0–59")
     tiles = "".join(
         f'<div class="tier t{i}"><img src="{root}mcp/medals/{key}.webp" alt="" width="126" height="90" loading="lazy">'
-        f'<b>{T(*CARD.TIER_NAME[key])}</b><span>{ranges[i]}</span></div>'
-        for i, key in enumerate(reversed(TIER_ORDER)))
-    return (f'<section id="tiers"><h2>{T("Six tiers", "六个等级")}</h2>'
-            f'<p class="lead2">{T("Every scored server gets a tier and medal. Score cards can be shared where available. Diamond requires 100 on every daily record for 30 consecutive days under the same rules. Until completed checks cover 80% of applicable points, the score and tier are pending.", "每个已出分的服务器都有等级和奖章，已生成的分数卡可直接分享。钻石要求在同一规则版本下连续 30 天每天都是 100 分。已完成的检查覆盖适用总分不到 80% 时暂不出分、不定级，卡片显示“分数待定”。")}</p>'
-            f'<div class="tiers">{tiles}</div></section>')
+        f"<b>{T(*CARD.TIER_NAME[key])}</b><span>{ranges[i]}</span></div>"
+        for i, key in enumerate(reversed(TIER_ORDER))
+    )
+    return (
+        f'<section id="tiers"><h2>{T("Six tiers", "六个等级")}</h2>'
+        f'<p class="lead2">{T("Every scored server gets a tier and medal. Score cards can be shared where available. Diamond requires 100 on every daily record for 30 consecutive days under the same rules. Until completed checks cover 80% of applicable points, the score and tier are pending.", "每个已出分的服务器都有等级和奖章，已生成的分数卡可直接分享。钻石要求在同一规则版本下连续 30 天每天都是 100 分。已完成的检查覆盖适用总分不到 80% 时暂不出分、不定级，卡片显示“分数待定”。")}</p>'
+        f'<div class="tiers">{tiles}</div></section>'
+    )
 
 
 def index_page(results, root, total_registry, early=None, total_found=0, synced=None, agent=None):
@@ -1134,13 +1503,28 @@ def index_page(results, root, total_registry, early=None, total_found=0, synced=
     scored = [r for r in results if r["score"] is not None]
     n_scored = len(scored)
     rules = "".join(
-        f'<tr><td>{T(gen, gzh)}</td><td>{T(en, zh)}</td><td>{pts}</td></tr>'
-        for gid, gen, gzh in S.GROUPS for cid, grp, pts, en, zh, *_ in S.CHECKS if grp == gid)
-    examples = [r for r in scored if r["name"] in (
-        "io.github.github/github-mcp-server", "com.stripe/mcp", "com.notion/mcp", "io.github.synthfide/synthfide-mcp")]
-    ex = "".join(f'<a class="excard" href="{root}mcp/s/{r["name"]}/"><img src="{root}mcp/medals/{r.get("tier") or "starter"}.webp" alt="" width="70" height="50" loading="lazy">'
-                 f'<span class="exid"><b>{escape(short_title(r))}</b><code>{escape(r["name"])}</code></span>'
-                 f'<span class="exsc"><b>{r["score"]}</b><small>{T(*CARD.TIER_NAME.get(r.get("tier") or "starter", ("", "")))}</small></span></a>' for r in examples)
+        f"<tr><td>{T(gen, gzh)}</td><td>{T(en, zh)}</td><td>{pts}</td></tr>"
+        for gid, gen, gzh in S.GROUPS
+        for cid, grp, pts, en, zh, *_ in S.CHECKS
+        if grp == gid
+    )
+    examples = [
+        r
+        for r in scored
+        if r["name"]
+        in (
+            "io.github.github/github-mcp-server",
+            "com.stripe/mcp",
+            "com.notion/mcp",
+            "io.github.synthfide/synthfide-mcp",
+        )
+    ]
+    ex = "".join(
+        f'<a class="excard" href="{root}mcp/s/{r["name"]}/"><img src="{root}mcp/medals/{r.get("tier") or "starter"}.webp" alt="" width="70" height="50" loading="lazy">'
+        f'<span class="exid"><b>{escape(short_title(r))}</b><code>{escape(r["name"])}</code></span>'
+        f'<span class="exsc"><b>{r["score"]}</b><small>{T(*CARD.TIER_NAME.get(r.get("tier") or "starter", ("", "")))}</small></span></a>'
+        for r in examples
+    )
     # the newest day evidence was read, not the day this page was built: a rebuild alone checks nothing
     checked = max(((r["checked_at"] or "")[:10] for r in scored), default="")
     en, zh = (f" · latest checks {checked}", f" · 最近检查于 {checked}") if checked else ("", "")
@@ -1153,7 +1537,7 @@ def index_page(results, root, total_registry, early=None, total_found=0, synced=
   {browse_link(root, T, pill=True)}
   <noscript><p class="muted qhint">Search runs in the browser and needs JavaScript. Without it, open a server directly at <code>/mcp/s/&lt;registry-name&gt;/</code>, or read the full list in <a href="api/index.json">api/index.json</a>.<br>搜索在浏览器里运行，需要开启 JavaScript。不开启也可以直接打开 <code>/mcp/s/&lt;Registry 名称&gt;/</code>，或查看完整列表 <a href="api/index.json">api/index.json</a>。</p></noscript>
   <p class="muted qhint">{T("Your own tool? Open its page and tap “Claim with GitHub”.", "是你的工具？打开它的页面，点“用 GitHub 认领”。")}</p>
-  {f'<div class="examples">{ex}</div>' if ex else ''}
+  {f'<div class="examples">{ex}</div>' if ex else ""}
   <p><a href="{root}mcp/try/">{T("Try it · See how tools answered public questions", "试一试 · 看工具如何回答公开问题")} →</a></p>
 </section>
 <section id="claim"><div class="eyebrow" aria-hidden="true">01</div><h2>{T("Claim your server", "认领你的服务器")}</h2>
@@ -1175,7 +1559,7 @@ def index_page(results, root, total_registry, early=None, total_found=0, synced=
 <table class="rules"><thead><tr><th>{T("Group", "维度")}</th><th>{T("Check", "检查项")}</th><th>{T("Points", "分值")}</th></tr></thead><tbody>{rules}</tbody></table>
 <ul class="fine">
 <li>{T("Score = points earned ÷ points of completed, applicable checks × 100. Checks we could not complete yet never count against a project; they are shown as pending, and 100 is shown only when every applicable check is verified.", "分数 = 已获得分值 ÷ 已完成且适用的检查总分值 × 100。暂未完成的检查不会算作项目的不足，只标为待检查；只有所有适用检查都已核实才显示 100 分。")}</li>
-<li>{T("A number is published once at least 80% of the applicable points have been checked. Until then the page says \"Score coming soon\" and lists the checks still to complete. They run again automatically in the next daily scan; nothing is needed from the project. Keeping the repository and website listed in the Registry entry public and reachable helps them finish.", "已完成检查的分值达到适用总分值的 80% 后才公布分数。在此之前，页面显示“分数即将公布”，并列出尚待完成的检查。这些检查会在下一次每日扫描时自动重新进行，项目方无需任何操作；保持 Registry 条目里登记的仓库和网址公开、可访问，有助于更快完成。")}</li>
+<li>{T('A number is published once at least 80% of the applicable points have been checked. Until then the page says "Score coming soon" and lists the checks still to complete. They run again automatically in the next daily scan; nothing is needed from the project. Keeping the repository and website listed in the Registry entry public and reachable helps them finish.', "已完成检查的分值达到适用总分值的 80% 后才公布分数。在此之前，页面显示“分数即将公布”，并列出尚待完成的检查。这些检查会在下一次每日扫描时自动重新进行，项目方无需任何操作；保持 Registry 条目里登记的仓库和网址公开、可访问，有助于更快完成。")}</li>
 <li>{T("Ownership counts only evidence tied to this exact Registry entry: the GitHub namespace owns the repository, the repository declares the Registry name (server.json, package.json mcpName or mcp-name), or a hosted endpoint is served from the namespace domain.", "归属只认与该 Registry 条目直接对应的证据：GitHub 命名空间拥有该仓库；仓库中声明了该 Registry 名称（server.json、package.json 的 mcpName 或 mcp-name）；或远程服务地址位于命名空间域名下。")}</li>
 <li>{T(f"{total_registry:,} servers in the official MCP Registry", f"官方 MCP Registry 共 {total_registry:,} 个服务器") + (T(f" + {total_found:,} repositories discovered in other directories", f" + 其他目录发现的 {total_found:,} 个仓库") if total_found else "")}</li>
 {discovery_note(synced or {}) if total_found else ""}
@@ -1189,7 +1573,13 @@ def index_page(results, root, total_registry, early=None, total_found=0, synced=
 {project_guides.developers(T, root)}
 <section id="agent"><details class="fold"><summary>{T("Send this to your agent: it checks any MCP server before installing it", "发给你的智能体：安装 MCP 服务器之前先查一查")}</summary>
 <div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" data-copy-lang="agent-prompt">{T("Copy", "复制")}</button></div><blockquote id="agent-prompt-en" lang="en">{escape(AGENT_PROMPT_EN)}</blockquote><blockquote id="agent-prompt-zh-CN" lang="zh-CN">{escape(AGENT_PROMPT_ZH)}</blockquote></div></details></section>'''
-    return page("MCP Transparency Score · Synthfide", "A free, public score for every MCP server in the official MCP Registry, built from 12 verifiable checks, with the evidence behind each one.", body, root, SITE + "/mcp/")
+    return page(
+        "MCP Transparency Score · Synthfide",
+        "A free, public score for every MCP server in the official MCP Registry, built from 12 verifiable checks, with the evidence behind each one.",
+        body,
+        root,
+        SITE + "/mcp/",
+    )
 
 
 def write(path, text):
@@ -1202,9 +1592,14 @@ def write(path, text):
 def _drawing_code():
     """Fingerprint of everything that draws a card, so a change in drawing code or fonts renews every card."""
     import hashlib
+
     h = hashlib.sha256()
-    for p in ("card.py", *(os.path.join("art", f) for f in sorted(os.listdir(CARD.ART_DIR))), os.path.join("..", "assets", "fonts", "Geist-Variable.woff2"),
-              os.path.join("..", "assets", "fonts", "GeistMono-Variable.woff2")):
+    for p in (
+        "card.py",
+        *(os.path.join("art", f) for f in sorted(os.listdir(CARD.ART_DIR))),
+        os.path.join("..", "assets", "fonts", "Geist-Variable.woff2"),
+        os.path.join("..", "assets", "fonts", "GeistMono-Variable.woff2"),
+    ):
         with open(os.path.join(HERE, p), "rb") as f:
             h.update(f.read())
     return h.hexdigest()[:12]
@@ -1218,6 +1613,7 @@ def card_budget(out, servers):
 
 def card_version(data):
     import hashlib
+
     key = json.dumps([data, S.RULES_VERSION, CARD_DESIGN, _drawing_code()], sort_keys=True)
     return hashlib.sha256(key.encode()).hexdigest()[:10]
 
@@ -1225,8 +1621,22 @@ def card_version(data):
 CARD_DESIGN = "planet-1"
 
 
-def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None, history_dir=None, outcomes_dir=None,
-         sources_dir=None, osv_path=None, tools_path=None, now=None, psl_path=None, uptime_path=None):
+def main(
+    reg_path,
+    sig_path,
+    out,
+    only_scanned,
+    ledger_path=None,
+    cards_dir=None,
+    history_dir=None,
+    outcomes_dir=None,
+    sources_dir=None,
+    osv_path=None,
+    tools_path=None,
+    now=None,
+    psl_path=None,
+    uptime_path=None,
+):
     ledger = json.load(open(ledger_path)) if ledger_path and os.path.exists(ledger_path) else {}
     reg = json.load(open(reg_path))
     sig = json.load(open(sig_path)) if os.path.exists(sig_path) else {}
@@ -1252,7 +1662,9 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
             continue
         r = S.evaluate(e, sig.get(n), now)
         r["changes"] = rows
-        r["before_install"] = BI.facts(e, sig.get(n), osv, tools, uptime, TL.now_ts()[:10])  # beside the score, never part of it
+        r["before_install"] = BI.facts(
+            e, sig.get(n), osv, tools, uptime, TL.now_ts()[:10]
+        )  # beside the score, never part of it
         r["fixes"] = FX.fixes(e, sig.get(n), r)  # ready-made files for the checks not met yet; suggestions only
         if r["fixes"]:
             api, repo = f"{SITE}/mcp/api/{n}.json", r.get("repository") or ""
@@ -1272,7 +1684,9 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     events = H.events_by_server(history_dir) if history_dir else {}
     improvements = IM.records(history_dir) if history_dir else {}
     # most improved over the last full week: listed on its own page and marked on each listed server's page
-    weekly = IM.board(history_dir, {r["name"]: short_title(r) for r in results if not r.get("listed_in")})  # Registry servers with a page
+    weekly = IM.board(
+        history_dir, {r["name"]: short_title(r) for r in results if not r.get("listed_in")}
+    )  # Registry servers with a page
     for r in results:
         row = IM.place(weekly, r["name"])
         r["improved"] = {"week": weekly["week"], "rank": row["rank"], "gain": row["gain"]} if row else None
@@ -1287,17 +1701,29 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     # Cards go to claimed servers first, then the highest scores, up to CARD_MAX servers. A server without a card
     # still has its page, badge and data.
     card_max = card_budget(out, len(results))
-    with_card = {r["name"] for r in sorted((r for r in results if r.get("score") is not None),
-                 key=lambda r: (not r.get("claim"), -r["score"], r["name"]))[:card_max]}
+    with_card = {
+        r["name"]
+        for r in sorted(
+            (r for r in results if r.get("score") is not None),
+            key=lambda r: (not r.get("claim"), -r["score"], r["name"]),
+        )[:card_max]
+    }
     for r in results:
         hc = hist.get(r["name"], {})
         c = ledger.get(r["name"]) or {}
         # weekly change: today's published score against the record of seven days ago (same rules)
-        delta = r["score"] - hc["week_score"] if hc.get("week_score") is not None and r.get("score") is not None \
-            and hc.get("rules") == S.RULES_VERSION else None
+        delta = (
+            r["score"] - hc["week_score"]
+            if hc.get("week_score") is not None and r.get("score") is not None and hc.get("rules") == S.RULES_VERSION
+            else None
+        )
         scores = pools.get(bool(r.get("listed_in")), [])
-        ctx = {"scores": scores, "delta": delta, "streak": hc.get("streak"),
-               "early_no": c.get("early_no") if r.get("early_claim") else None}
+        ctx = {
+            "scores": scores,
+            "delta": delta,
+            "streak": hc.get("streak"),
+            "early_no": c.get("early_no") if r.get("early_claim") else None,
+        }
         r["tier"] = S.tier(r.get("score"), hc.get("streak"))
         r["percentile"] = CARD.percentile(r.get("score"), scores)
         r["weekly_change"] = delta
@@ -1316,8 +1742,13 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
             # one folder per language: no server name can collide with another server's card of the other language
             r["card"] = {l: f"{SITE}/mcp/card/{l}/{r['name']}.jpg?v={v}" for l in ("en", "zh")}
             for l in ("en", "zh"):
-                jobs.append([datas[l], os.path.join(cards_dir, "cache", r["name"], f"{l}-{v}.jpg"),
-                             os.path.join(m, "card", l, r["name"] + ".jpg")])
+                jobs.append(
+                    [
+                        datas[l],
+                        os.path.join(cards_dir, "cache", r["name"], f"{l}-{v}.jpg"),
+                        os.path.join(m, "card", l, r["name"] + ".jpg"),
+                    ]
+                )
     find_tool.write(m, reg, results, tools, psl_path)
     for path, html in directory.directory(results, short_title, T, page, search_box, SITE, CARD.TIER_NAME):
         write(os.path.join(out, path, "index.html"), html)
@@ -1335,8 +1766,18 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
         write(os.path.join(m, "badge", n + ".svg"), B.score_badge(r))
         write(os.path.join(m, "badge", "zh", n + ".svg"), B.score_badge(r, "zh"))
     # registry: false marks a server found only in another directory; the ecosystem report counts the Registry alone
-    idx = [[r["name"], r["title"] or "", r["score"], r["passed"], r["total"], not r.get("listed_in"), search_aliases(r)] for r in results]
-    write(os.path.join(m, "api", "index.json"), json.dumps({"fields": ["name", "title", "score", "passed", "total", "registry", "aliases"], "servers": idx}, ensure_ascii=False, separators=(",", ":")))
+    idx = [
+        [r["name"], r["title"] or "", r["score"], r["passed"], r["total"], not r.get("listed_in"), search_aliases(r)]
+        for r in results
+    ]
+    write(
+        os.path.join(m, "api", "index.json"),
+        json.dumps(
+            {"fields": ["name", "title", "score", "passed", "total", "registry", "aliases"], "servers": idx},
+            ensure_ascii=False,
+            separators=(",", ":"),
+        ),
+    )
     early = C.early_status(ledger, live={r["name"] for r in results})  # only servers that have a page
     n_found = sum(1 for e in reg if SRC.listing(e))
     synced = SRC.sync_times(sources_dir) if sources_dir else {}
@@ -1348,8 +1789,16 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
     write(os.path.join(m, "early", "index.html"), early_page(early, "../../"))
     write(os.path.join(m, "use", "index.html"), use_page("../../"))
     body = trials.overview(exercises, {r["name"] for r in results}, T)
-    write(os.path.join(m, "try", "index.html"), page("Try it · 试一试 · Synthfide",
-          "Public exercises by Synthfide · Synthfide 的公开练习", body, "../../", SITE + "/mcp/try/"))
+    write(
+        os.path.join(m, "try", "index.html"),
+        page(
+            "Try it · 试一试 · Synthfide",
+            "Public exercises by Synthfide · Synthfide 的公开练习",
+            body,
+            "../../",
+            SITE + "/mcp/try/",
+        ),
+    )
     write(os.path.join(m, "improved", "index.html"), improved_page(weekly, "../../"))
     write(os.path.join(m, "api", "improved.json"), json.dumps(weekly, ensure_ascii=False, separators=(",", ":")))
     # synthfide.com/mcp/report/: the official Registry's numbers, from these same records
@@ -1367,12 +1816,19 @@ def main(reg_path, sig_path, out, only_scanned, ledger_path=None, cards_dir=None
 
 if __name__ == "__main__":
     a = sys.argv
-    main(a[1], a[2], a[3], "--only-scanned" in a, a[a.index("--claims") + 1] if "--claims" in a else None,
-         a[a.index("--cards") + 1] if "--cards" in a else None, a[a.index("--history") + 1] if "--history" in a else None,
-         a[a.index("--outcomes") + 1] if "--outcomes" in a else None,
-         a[a.index("--sources") + 1] if "--sources" in a else None,
-         a[a.index("--osv") + 1] if "--osv" in a else None,
-         a[a.index("--tools") + 1] if "--tools" in a else None,
-         uptime_path=a[a.index("--uptime") + 1] if "--uptime" in a else None,
-         psl_path=a[a.index("--psl") + 1] if "--psl" in a else None,
-         now=S.scoring_time(a[a.index("--score-at") + 1]) if "--score-at" in a else None)
+    main(
+        a[1],
+        a[2],
+        a[3],
+        "--only-scanned" in a,
+        a[a.index("--claims") + 1] if "--claims" in a else None,
+        a[a.index("--cards") + 1] if "--cards" in a else None,
+        a[a.index("--history") + 1] if "--history" in a else None,
+        a[a.index("--outcomes") + 1] if "--outcomes" in a else None,
+        a[a.index("--sources") + 1] if "--sources" in a else None,
+        a[a.index("--osv") + 1] if "--osv" in a else None,
+        a[a.index("--tools") + 1] if "--tools" in a else None,
+        uptime_path=a[a.index("--uptime") + 1] if "--uptime" in a else None,
+        psl_path=a[a.index("--psl") + 1] if "--psl" in a else None,
+        now=S.scoring_time(a[a.index("--score-at") + 1]) if "--score-at" in a else None,
+    )

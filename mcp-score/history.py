@@ -17,6 +17,7 @@ changed", "check now met"), never judgements.
 Usage: python history.py HISTORY_DIR registry.json signals.json [--date YYYY-MM-DD] [--score-at YYYY-MM-DDTHH:MM:SSZ]
                          [--trials-file PATH | --trials]
 """
+
 import gzip, shutil
 import zlib
 import hashlib
@@ -149,7 +150,18 @@ def tool_events(n, pb, cb, date, done=None):
         since = max(since, (done or {}).get((n, via), ""))
         for ch in b.get("changes") or [] if isinstance(b, dict) else []:
             if isinstance(ch, list) and len(ch) == 4 and str(ch[1] or "") > since:
-                ev.append({"date": date, "server": n, "type": "tools_changed", "via": via, "from": ch[2], "to": ch[3], "since": ch[0], "at": ch[1]})
+                ev.append(
+                    {
+                        "date": date,
+                        "server": n,
+                        "type": "tools_changed",
+                        "via": via,
+                        "from": ch[2],
+                        "to": ch[3],
+                        "since": ch[0],
+                        "at": ch[1],
+                    }
+                )
     return ev
 
 
@@ -165,12 +177,24 @@ def diff(prev, cur, date, done=None):
             if p.get(k) != c.get(k):
                 ev.append({"date": date, "server": n, "type": f"{k}_changed", "from": p.get(k), "to": c.get(k)})
         pb, cb = p.get("before"), c.get("before")
-        if isinstance(pb, dict) and isinstance(cb, dict):  # same way to install, both values read; a carried one is no news
+        if isinstance(pb, dict) and isinstance(
+            cb, dict
+        ):  # same way to install, both values read; a carried one is no news
             for via in sorted(set(pb) & set(cb)):
                 a, b = pb[via], cb[via]
                 for k in ("osv", "scripts"):
                     if k in a and k in b and b.get(k + "_at") == date and a[k] != b[k]:
-                        ev.append({"date": date, "server": n, "type": f"{k}_changed", "via": via, "from": a[k], "to": b[k], "since": a.get(k + "_at")})
+                        ev.append(
+                            {
+                                "date": date,
+                                "server": n,
+                                "type": f"{k}_changed",
+                                "via": via,
+                                "from": a[k],
+                                "to": b[k],
+                                "since": a.get(k + "_at"),
+                            }
+                        )
         if p.get("rules") == c.get("rules"):
             for chk, st in c["status"].items():
                 was = p["status"].get(chk)
@@ -243,18 +267,30 @@ def _today():
 def _trial_day(exercises):
     stamps = []
     for group in exercises.values():
-        needs_list = (group.get("connected") or group.get("listed") is not None
-                      or group.get("list_ms") is not None or group.get("list_at") is not None)
+        needs_list = (
+            group.get("connected")
+            or group.get("listed") is not None
+            or group.get("list_ms") is not None
+            or group.get("list_at") is not None
+        )
         previous_stop = None
         for row in group["results"]:
             stop = row.get("stopped_at")
             # A list can fail before any bytes are sent, leaving no duration.
-            if row["attempted"] or "completed_at" in row or stop not in ("initialize", "notifications/initialized", "retry_after"):
+            if (
+                row["attempted"]
+                or "completed_at" in row
+                or stop not in ("initialize", "notifications/initialized", "retry_after")
+            ):
                 needs_list = True
             stamps.append(row.get("at"))
             # Only the first connection failure ran the call. Later questions inherit its stop.
-            if (row["attempted"] or "completed_at" in row or stop == "answer"
-                    or (stop in ("connect", "tools/call") and stop != previous_stop)):
+            if (
+                row["attempted"]
+                or "completed_at" in row
+                or stop == "answer"
+                or (stop in ("connect", "tools/call") and stop != previous_stop)
+            ):
                 stamps.append(row.get("completed_at"))
             previous_stop = stop
         if needs_list:
@@ -270,6 +306,7 @@ DATE_ERROR = "--trials only allows today's UTC date. / --trials 只允许使用 
 def _trials_for_day(data, day):
     """The scan date is fixed. Missing or mixed-day evidence leaves just the exercises unverified."""
     import trials
+
     try:
         if _trial_day(data) == day and trials.complete_run(data):
             return data
@@ -288,7 +325,9 @@ def _file_trials(path, day):
     return _trials_for_day(data, day)
 
 
-def update(hdir, reg, sig, date=None, now=None, osv=None, tools=None, run_trials=False, trials_file=None, inputs_sha256=None):
+def update(
+    hdir, reg, sig, date=None, now=None, osv=None, tools=None, run_trials=False, trials_file=None, inputs_sha256=None
+):
     if run_trials:
         if trials_file is not None:
             raise ValueError("Choose --trials or --trials-file. / 请选择 --trials 或 --trials-file。")
@@ -313,6 +352,7 @@ def update(hdir, reg, sig, date=None, now=None, osv=None, tools=None, run_trials
     exercises = _file_trials(trials_file, date) if trials_file is not None else None
     if run_trials:
         import trials
+
         exercises = trials.run(day=date if pinned else None) or None
         if exercises and pinned:
             exercises = _trials_for_day(exercises, date)
@@ -369,8 +409,13 @@ def commit(hdir, date, rules, cur, ev, last, exercises=None, inputs_sha256=None)
         raise ValueError("Exercise and snapshot dates differ. / 练习日期与快照日期不一致。")
     man, evp, lat = (os.path.join(hdir, f) for f in ("manifest.jsonl", "events.jsonl", "latest.json.gz"))
     size = lambda p: os.path.getsize(p) if os.path.exists(p) else 0  # noqa: E731
-    pend = {"date": date, "prev_chain": last["chain"] if last else "0" * 64, "manifest_size": size(man),
-            "events_size": size(evp), "latest_sha256": _sha(lat)}
+    pend = {
+        "date": date,
+        "prev_chain": last["chain"] if last else "0" * 64,
+        "manifest_size": size(man),
+        "events_size": size(evp),
+        "latest_sha256": _sha(lat),
+    }
     if pend["latest_sha256"]:
         shutil.copyfile(lat, lat + ".prev")
         _fsync(lat + ".prev")
@@ -399,8 +444,16 @@ def commit(hdir, date, rules, cur, ev, last, exercises=None, inputs_sha256=None)
     ev_hash = hashlib.sha256(b"".join(_canon(e) for e in ev)).hexdigest()
     prev_chain = pend["prev_chain"]
     chain = hashlib.sha256(f"{prev_chain}|{date}|{snap_hash}|{ev_hash}".encode()).hexdigest()
-    line = {"date": date, "servers": len(cur), "events": len(ev), "snapshot_sha256": snap_hash,
-            "events_sha256": ev_hash, "prev": prev_chain, "chain": chain, "rules": rules}
+    line = {
+        "date": date,
+        "servers": len(cur),
+        "events": len(ev),
+        "snapshot_sha256": snap_hash,
+        "events_sha256": ev_hash,
+        "prev": prev_chain,
+        "chain": chain,
+        "rules": rules,
+    }
     with open(man, "a", encoding="utf-8") as f:
         f.write(json.dumps(line, sort_keys=True) + "\n")
         f.flush()
@@ -454,25 +507,45 @@ def _pending_problem(hdir, pend):
 
 def _pending_check(hdir, pend):
     want = {"date": str, "prev_chain": str, "manifest_size": int, "events_size": int}
-    if not isinstance(pend, dict) or any(not isinstance(pend.get(k), t) or isinstance(pend.get(k), bool) for k, t in want.items()) \
-            or "latest_sha256" not in pend:
+    if (
+        not isinstance(pend, dict)
+        or any(not isinstance(pend.get(k), t) or isinstance(pend.get(k), bool) for k, t in want.items())
+        or "latest_sha256" not in pend
+    ):
         return "pending record incomplete"
-    if not _is_date(pend["date"]) or not _is_hash(pend["prev_chain"]) or pend["manifest_size"] < 0 or pend["events_size"] < 0:
+    if (
+        not _is_date(pend["date"])
+        or not _is_hash(pend["prev_chain"])
+        or pend["manifest_size"] < 0
+        or pend["events_size"] < 0
+    ):
         return "pending record malformed"
     man, evp, lat = (os.path.join(hdir, f) for f in ("manifest.jsonl", "events.jsonl", "latest.json.gz"))
     raw, evraw = _read(man), _read(evp)
     if len(raw) < pend["manifest_size"] or len(evraw) < pend["events_size"]:
         return "files shorter than the pending record says"
-    head, evhead = raw[:pend["manifest_size"]], evraw[:pend["events_size"]]
+    head, evhead = raw[: pend["manifest_size"]], evraw[: pend["events_size"]]
     if not head:  # the first day: nothing came before it, so nothing but this day's own files may exist
         sd = os.path.join(hdir, "snapshots")
         others = [f for f in (os.listdir(sd) if os.path.isdir(sd) else []) if f != f"{pend['date']}.json.gz"]
-        if pend["prev_chain"] != "0" * 64 or pend["latest_sha256"] is not None or evhead or others or os.path.exists(lat + ".prev"):
+        if (
+            pend["prev_chain"] != "0" * 64
+            or pend["latest_sha256"] is not None
+            or evhead
+            or others
+            or os.path.exists(lat + ".prev")
+        ):
             return "pending record does not match an empty history"
     else:
         if not _is_hash(pend["latest_sha256"]):
             return "pending record malformed"
-        copy = lat + ".prev" if _sha(lat + ".prev") == pend["latest_sha256"] else lat if _sha(lat) == pend["latest_sha256"] else None
+        copy = (
+            lat + ".prev"
+            if _sha(lat + ".prev") == pend["latest_sha256"]
+            else lat
+            if _sha(lat) == pend["latest_sha256"]
+            else None
+        )
         if not copy:
             return "no intact copy of the previous latest"
         lines = _manifest_lines(head)
@@ -485,7 +558,7 @@ def _pending_check(hdir, pend):
         bad = _check(hdir, head, evhead, _read_gz(copy), skip={pend["date"]})
         if bad:
             return "history before the write does not verify: " + bad[0]
-    for l in evraw[pend["events_size"]:].split(b"\n")[:-1]:  # complete lines past the record belong to this day only
+    for l in evraw[pend["events_size"] :].split(b"\n")[:-1]:  # complete lines past the record belong to this day only
         if json.loads(l).get("date") != pend["date"]:
             return "events past the pending record belong to another day"
     return None
@@ -528,18 +601,24 @@ def recover(hdir):
     if _pending_problem(hdir, pend):
         return []  # verify() reports the pending record; every file stays as it is
     date = pend["date"]
-    tail = _read(man)[pend["manifest_size"]:]
+    tail = _read(man)[pend["manifest_size"] :]
     if b"\n" in tail:  # a whole line was written: finished only if it is exactly this day's line and all verifies
         if tail.count(b"\n") != 1 or not tail.endswith(b"\n"):
             return []
         try:
             m = json.loads(tail)
-            if not isinstance(m, dict) or m.get("date") != date or m.get("prev") != pend["prev_chain"] or \
-                    _check(hdir, _read(man), _read(evp), _read_gz(lat)):
+            if (
+                not isinstance(m, dict)
+                or m.get("date") != date
+                or m.get("prev") != pend["prev_chain"]
+                or _check(hdir, _read(man), _read(evp), _read_gz(lat))
+            ):
                 return []
         except Exception:  # a file that does not even read (a broken gzip, bad JSON) decides nothing
             return []
-        os.remove(pp)  # same order as commit(): the record first, then the backup (removed alone when no record is left)
+        os.remove(
+            pp
+        )  # same order as commit(): the record first, then the backup (removed alone when no record is left)
         _step("confirm pending")
         if os.path.exists(lat + ".prev"):
             os.remove(lat + ".prev")
@@ -589,9 +668,11 @@ def prepare(hdir):
 def leftovers(hdir):
     """History files present without a manifest: never read as an empty history."""
     sd = os.path.join(hdir, "snapshots")
-    return [f for f in ("latest.json.gz", "events.jsonl", PENDING) if os.path.exists(os.path.join(hdir, f))
-            and (f == PENDING or os.path.getsize(os.path.join(hdir, f)))] + \
-        (["snapshots"] if os.path.isdir(sd) and os.listdir(sd) else [])
+    return [
+        f
+        for f in ("latest.json.gz", "events.jsonl", PENDING)
+        if os.path.exists(os.path.join(hdir, f)) and (f == PENDING or os.path.getsize(os.path.join(hdir, f)))
+    ] + (["snapshots"] if os.path.isdir(sd) and os.listdir(sd) else [])
 
 
 def verify(hdir):
@@ -608,17 +689,23 @@ def _verify(hdir):
     man = os.path.join(hdir, "manifest.jsonl")
     if not os.path.exists(man):
         return ["manifest missing"]
-    return _check(hdir, _read(man), _read(os.path.join(hdir, "events.jsonl")), _read_gz(os.path.join(hdir, "latest.json.gz")))
+    return _check(
+        hdir, _read(man), _read(os.path.join(hdir, "events.jsonl")), _read_gz(os.path.join(hdir, "latest.json.gz"))
+    )
 
 
 def _check(hdir, man_raw, ev_raw, latest, skip=()):
     """Problems with a history given as manifest bytes, events bytes and the latest record; snapshots are read
     from hdir. `skip` names days whose snapshot file may exist beyond the manifest (a write in progress)."""
     from collections import defaultdict
+
     bad, prev = [], "0" * 64
     if not man_raw:
         return ["manifest empty"]
-    for f, raw in (("manifest.jsonl", man_raw), ("events.jsonl", ev_raw)):  # the next append must start on a line of its own
+    for f, raw in (
+        ("manifest.jsonl", man_raw),
+        ("events.jsonl", ev_raw),
+    ):  # the next append must start on a line of its own
         if raw and not raw.endswith(b"\n"):
             bad.append(f"{f} does not end with a line break")
     lines = _manifest_lines(man_raw if man_raw.endswith(b"\n") else man_raw + b"\n")
@@ -639,7 +726,9 @@ def _check(hdir, man_raw, ev_raw, latest, skip=()):
     for m in lines:
         if m["prev"] != prev:
             bad.append(f"{m['date']}: chain broken")
-        want = hashlib.sha256(f"{m['prev']}|{m['date']}|{m['snapshot_sha256']}|{m['events_sha256']}".encode()).hexdigest()
+        want = hashlib.sha256(
+            f"{m['prev']}|{m['date']}|{m['snapshot_sha256']}|{m['events_sha256']}".encode()
+        ).hexdigest()
         if want != m["chain"]:
             bad.append(f"{m['date']}: chain hash differs")
         prev = m["chain"]
@@ -661,14 +750,21 @@ def _check(hdir, man_raw, ev_raw, latest, skip=()):
         if h and h != m["snapshot_sha256"]:
             bad.append(f"{m['date']}: snapshot hash differs")
         ev = events.get(m["date"], [])
-        if len(ev) != m.get("events") or hashlib.sha256(b"".join(_canon(e) for e in ev)).hexdigest() != m["events_sha256"]:
+        if (
+            len(ev) != m.get("events")
+            or hashlib.sha256(b"".join(_canon(e) for e in ev)).hexdigest() != m["events_sha256"]
+        ):
             bad.append(f"{m['date']}: events differ")
     last = lines[-1]["date"]
     snap = _read_gz(os.path.join(hdir, "snapshots", f"{last}.json.gz")) or {}
     if latest != snap.get("servers"):
         bad.append(f"latest.json.gz differs from the {last} snapshot")
     directory = os.path.join(hdir, "snapshots")
-    extra = sorted({f[:-8] for f in (os.listdir(directory) if os.path.isdir(directory) else []) if f.endswith(".json.gz")} - dates - set(skip))
+    extra = sorted(
+        {f[:-8] for f in (os.listdir(directory) if os.path.isdir(directory) else []) if f.endswith(".json.gz")}
+        - dates
+        - set(skip)
+    )
     bad += [f"{d}: snapshot not in the manifest" for d in extra]
     return bad
 
@@ -678,9 +774,12 @@ def context(hdir, today=None, days=None, trial_days=None):
     consecutive daily records at 100 under the current rules (or None when there is no history).
     The streak is counted up to `days` + 1 records (31 by default), which is all the Diamond rule needs."""
     from datetime import date as D, timedelta
+
     days = days or S.DIAMOND_DAYS
     try:  # only days recorded in the manifest count (a stray snapshot file is ignored)
-        snaps = sorted({json.loads(l)["date"] for l in open(os.path.join(hdir, "manifest.jsonl"), encoding="utf-8") if l.strip()})
+        snaps = sorted(
+            {json.loads(l)["date"] for l in open(os.path.join(hdir, "manifest.jsonl"), encoding="utf-8") if l.strip()}
+        )
     except FileNotFoundError:
         snaps = []
     if not snaps:
@@ -719,6 +818,7 @@ def context(hdir, today=None, days=None, trial_days=None):
 def events_by_server(hdir, limit=12):
     """Newest events per server (oldest first within each list), read in one pass."""
     from collections import defaultdict, deque
+
     out = defaultdict(lambda: deque(maxlen=limit))
     try:
         with open(os.path.join(hdir, "events.jsonl"), encoding="utf-8") as f:
@@ -745,14 +845,14 @@ if __name__ == "__main__":
         if i + 1 == len(a) or (run_trials and a[i + 1] != _today()):
             raise SystemExit(DATE_ERROR if run_trials else "--date YYYY-MM-DD")
         date = a[i + 1]
-        del a[i:i + 2]
+        del a[i : i + 2]
     if "--osv" in a:  # public vulnerability records (before_install.py osv); a file that cannot be read records none
         i = a.index("--osv")
         try:
             osv = json.load(open(a[i + 1], encoding="utf-8"))
         except (OSError, ValueError):
             osv = None
-        del a[i:i + 2]
+        del a[i : i + 2]
     tools = None
     if "--tools" in a:  # the state of remote tool lists (tool_list.py read); none when it is missing or not valid
         i = a.index("--tools")
@@ -760,25 +860,25 @@ if __name__ == "__main__":
             tools = TL.load_state(a[i + 1], TL.now_ts())
         except (TL.BadState, FileNotFoundError):
             tools = None
-        del a[i:i + 2]
+        del a[i : i + 2]
     trials_file = None
     if "--trials-file" in a:
         i = a.index("--trials-file")
         if run_trials or i + 1 == len(a):
             raise SystemExit("Choose --trials or --trials-file PATH. / 请选择 --trials 或 --trials-file 路径。")
         trials_file = a[i + 1]
-        del a[i:i + 2]
+        del a[i : i + 2]
     now = None
     if "--score-at" in a:
         i = a.index("--score-at")
         now = S.scoring_time(a[i + 1])
-        del a[i:i + 2]
+        del a[i : i + 2]
     inputs_sha256 = None
     if "--scan-inputs" in a:
         i = a.index("--scan-inputs")
         with open(a[i + 1], "rb") as source:
             inputs_sha256 = hashlib.file_digest(source, "sha256").hexdigest()
-        del a[i:i + 2]
+        del a[i : i + 2]
     hdir, regp, sigp = a
     reg = json.load(open(regp, encoding="utf-8"))
     reg = reg if isinstance(reg, list) else reg.get("servers", reg)
@@ -788,5 +888,19 @@ if __name__ == "__main__":
             now = now or datetime.now(timezone.utc)
             date = now.date().isoformat()
         osv = osv_of_day(osv, date)
-    print(json.dumps(update(hdir, reg, sig, date, now=now, osv=osv, tools=tools,
-                            run_trials=run_trials, trials_file=trials_file, inputs_sha256=inputs_sha256)))
+    print(
+        json.dumps(
+            update(
+                hdir,
+                reg,
+                sig,
+                date,
+                now=now,
+                osv=osv,
+                tools=tools,
+                run_trials=run_trials,
+                trials_file=trials_file,
+                inputs_sha256=inputs_sha256,
+            )
+        )
+    )

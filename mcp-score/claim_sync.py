@@ -9,6 +9,7 @@ Steps 1 and 2 run only on the full daily run (MCP_OFFICIAL=1). Without CLAIM_KEY
 read, OUT.json is the last copy read from the service (LAST.json), else the scan's own ledger without places.
 每日与实时认领服务同步：服务端是唯一的认领与早期认领账本。
 """
+
 import json
 import os
 import sys
@@ -24,9 +25,16 @@ PACE_S = 0.25
 def call(key, body, tries=3):
     for i in range(tries):
         try:
-            req = urllib.request.Request(API + "/claim/internal", data=json.dumps(body).encode(), method="POST",
-                                         headers={"authorization": "Bearer " + key, "content-type": "application/json",
-                                                  "user-agent": "synthfide-scan"})
+            req = urllib.request.Request(
+                API + "/claim/internal",
+                data=json.dumps(body).encode(),
+                method="POST",
+                headers={
+                    "authorization": "Bearer " + key,
+                    "content-type": "application/json",
+                    "user-agent": "synthfide-scan",
+                },
+            )
             with urllib.request.urlopen(req, timeout=60) as r:
                 return json.load(r)
         except Exception as e:  # noqa: BLE001 - any failure is retried, then reported
@@ -39,17 +47,46 @@ def to_ledger(exp):
     """The service's claims and places, in the claims.json shape build.py and early_status read."""
     out = {}
     for c in exp["claims"]:
-        out[c["name"]] = {"active": c["status"] == "active", "kind": c["kind"], "owner": c["owner_key"], "method": c["method"],
-                          "evidence": c.get("evidence") or "", "first_verified": c["first_verified"], "last_verified": c["last_verified"]}
+        out[c["name"]] = {
+            "active": c["status"] == "active",
+            "kind": c["kind"],
+            "owner": c["owner_key"],
+            "method": c["method"],
+            "evidence": c.get("evidence") or "",
+            "first_verified": c["first_verified"],
+            "last_verified": c["last_verified"],
+        }
     for p in exp["places"]:
         if p["name"] in out and out[p["name"]]["owner"] != p["owner_key"]:
             # the place belongs to an earlier owner of this server: counted, never shown on the new owner's claim
-            out["#place-%d" % p["early_no"]] = {"active": False, "early_awarded": True, "early_owner": p["owner_key"], "early_no": p["early_no"]}
+            out["#place-%d" % p["early_no"]] = {
+                "active": False,
+                "early_awarded": True,
+                "early_owner": p["owner_key"],
+                "early_no": p["early_no"],
+            }
             continue
-        r = out.setdefault(p["name"], {"active": False, "kind": "github", "owner": p["owner_key"], "evidence": "",
-                                       "first_verified": p["awarded_at"], "last_verified": p["awarded_at"]})
-        r.update({"early_awarded": True, "early_owner": p["owner_key"], "early_no": p["early_no"], "early_at": p["awarded_at"],
-                  "early": not p.get("lost_at") and r["active"], "owner_label": p.get("label") or ""})
+        r = out.setdefault(
+            p["name"],
+            {
+                "active": False,
+                "kind": "github",
+                "owner": p["owner_key"],
+                "evidence": "",
+                "first_verified": p["awarded_at"],
+                "last_verified": p["awarded_at"],
+            },
+        )
+        r.update(
+            {
+                "early_awarded": True,
+                "early_owner": p["owner_key"],
+                "early_no": p["early_no"],
+                "early_at": p["awarded_at"],
+                "early": not p.get("lost_at") and r["active"],
+                "owner_label": p.get("label") or "",
+            }
+        )
         if p.get("lost_at"):
             r["early_lost"] = True
     return out
@@ -94,7 +131,9 @@ def main(ledger_path, out_path, last_path=None):
     e = C.early_status(out)
     if ok:
         print("claim sync: ok")
-    print(f"claim sync: {sum(1 for r in out.values() if r.get('active'))} active claims; early awarded {e['awarded_total']}/{e['limit']}")
+    print(
+        f"claim sync: {sum(1 for r in out.values() if r.get('active'))} active claims; early awarded {e['awarded_total']}/{e['limit']}"
+    )
 
 
 if __name__ == "__main__":

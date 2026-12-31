@@ -19,9 +19,11 @@ export const AGENTS: ReadonlyArray<readonly [string, RegExp]> = [
   ["lmstudio", /lm ?studio/],
 ];
 /** Crawlers, directory health checks and uptime monitors. */
-const BOT = /bot\b|bot\/|crawler|spider|scrap|glama|smithery|pulsemcp|mcp\.so|inspector|uptime|monitor|health|preview|facebookexternalhit|slurp|headless/;
+const BOT =
+  /bot\b|bot\/|crawler|spider|scrap|glama|smithery|pulsemcp|mcp\.so|inspector|uptime|monitor|health|preview|facebookexternalhit|slurp|headless/;
 /** Plain HTTP libraries and command-line tools: an agent's fetch tool or someone's script. */
-const SCRIPT = /^(curl|wget|python|aiohttp|httpx|node|undici|axios|got|go-http-client|java|okhttp|ruby|php|guzzle|deno|bun|reqwest|libwww|powershell)|python-requests|node-fetch/;
+const SCRIPT =
+  /^(curl|wget|python|aiohttp|httpx|node|undici|axios|got|go-http-client|java|okhttp|ruby|php|guzzle|deno|bun|reqwest|libwww|powershell)|python-requests|node-fetch/;
 
 export const CLASSES = ["agent", "mcp", "script", "browser", "bot", "self", "other"] as const;
 export type Kind = (typeof CLASSES)[number];
@@ -30,7 +32,8 @@ export type Client = Kind | `agent:${string}`;
 
 /** The label for one request. `mcp` says the request spoke MCP (/mcp); `info` is clientInfo.name from initialize. */
 export function classify(ua: string | null, mcp: boolean, info?: string | null): Client {
-  const u = (ua ?? "").toLowerCase().slice(0, 400), i = (info ?? "").toLowerCase().slice(0, 100);
+  const u = (ua ?? "").toLowerCase().slice(0, 400),
+    i = (info ?? "").toLowerCase().slice(0, 100);
   if (u.includes("synthfide") || i.startsWith("synthfide")) return "self"; // the project's own checks and tests
   if (BOT.test(u) || (i && BOT.test(i))) return "bot";
   for (const [name, re] of AGENTS) if (re.test(i) || re.test(u)) return `agent:${name}`;
@@ -56,7 +59,9 @@ export function clientInfoName(body: string): string | null {
         return typeof n === "string" ? n.slice(0, 100) : "";
       }
     }
-  } catch { /* not JSON: the SDK answers it */ }
+  } catch {
+    /* not JSON: the SDK answers it */
+  }
   return null;
 }
 
@@ -64,7 +69,13 @@ export function clientInfoName(body: string): string | null {
  * 16 hex digits; the key never leaves the Worker. Different from the usage-report source hash (another prefix). */
 let keyFor: { secret: string; key: Promise<CryptoKey> } | undefined; // imported once per isolate
 export async function visitor(secret: string, net: string): Promise<string> {
-  if (keyFor?.secret !== secret) keyFor = { secret, key: crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]) };
+  if (keyFor?.secret !== secret)
+    keyFor = {
+      secret,
+      key: crypto.subtle.importKey("raw", new TextEncoder().encode(secret), { name: "HMAC", hash: "SHA-256" }, false, [
+        "sign",
+      ]),
+    };
   const k = await keyFor.key;
   const s = new Uint8Array(await crypto.subtle.sign("HMAC", k, new TextEncoder().encode("visit|v1|" + net)));
   return [...s.slice(0, 8)].map((b) => b.toString(16).padStart(2, "0")).join("");

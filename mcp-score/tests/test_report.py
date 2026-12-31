@@ -1,4 +1,5 @@
 """MCP Ecosystem Transparency Report (report.py): every published number is computed, consistent and checkable."""
+
 import json
 import os
 import re
@@ -18,8 +19,17 @@ ALL_PASS = {c: "pass" for c in RP.CHECK_IDS}
 def rec(name, score, kind="package", packages=(("npm", "x"),), **status):
     st = dict(ALL_PASS)
     st.update(status)
-    return {"name": name, "title": name, "score": score, "passed": 9, "total": 9, "kind": kind, "status": st,
-            "tier": S.tier(score), "packages": [{"type": t, "id": i} for t, i in packages]}
+    return {
+        "name": name,
+        "title": name,
+        "score": score,
+        "passed": 9,
+        "total": 9,
+        "kind": kind,
+        "status": st,
+        "tier": S.tier(score),
+        "packages": [{"type": t, "id": i} for t, i in packages],
+    }
 
 
 def sample():
@@ -28,7 +38,17 @@ def sample():
         rec("b", 95, security="miss"),
         rec("c", 90, kind="remote", packages=(), security="miss", versions="na", license="na", version_match="na"),
         rec("d", 85, packages=(("npm", "d"), ("pypi", "d")), recent="partial:7", security="unknown"),
-        rec("e", 62, kind="remote", packages=(), docs="miss", security="miss", versions="na", license="na", version_match="na"),
+        rec(
+            "e",
+            62,
+            kind="remote",
+            packages=(),
+            docs="miss",
+            security="miss",
+            versions="na",
+            license="na",
+            version_match="na",
+        ),
         rec("f", 40, kind="other", packages=(), setup="miss", security="miss"),
         dict(rec("g", None), tier=None),  # page without a published score: counted as a page, not in any number
     ]
@@ -50,8 +70,10 @@ class Stats(unittest.TestCase):
 
     def test_checks_leave_out_na_and_pending(self):
         c = RP.stats(sample(), 10, "x")["checks"]
-        self.assertEqual(c["security"], {"pass": 1, "partial": 0, "miss": 4, "na": 0, "pending": 1, "applies": 6,
-                                         "checked": 5, "pass_rate": 20.0})
+        self.assertEqual(
+            c["security"],
+            {"pass": 1, "partial": 0, "miss": 4, "na": 0, "pending": 1, "applies": 6, "checked": 5, "pass_rate": 20.0},
+        )
         self.assertEqual((c["versions"]["na"], c["versions"]["checked"], c["versions"]["pass_rate"]), (2, 4, 100.0))
         self.assertEqual((c["recent"]["pass"], c["recent"]["partial"], c["recent"]["pass_rate"]), (5, 1, 83.3))
         for cid, x in c.items():  # every scored server is in exactly one bucket of every check
@@ -91,7 +113,6 @@ class Verify(unittest.TestCase):
         idx = [[r["name"], r["title"], r["score"], r["passed"], r["total"]] for r in rs]
         diffs = RP.compare(d, RP.headline(idx))
         self.assertEqual(len(diffs), 2, diffs)
-
 
     def test_servers_from_other_directories_are_left_out_like_in_the_report(self):
         rs = sample()
@@ -141,10 +162,50 @@ class Page(unittest.TestCase):
                 allowed.add(RP.f(v))
                 if isinstance(v, float):
                     allowed.add(f"{v:.1f}")
+
         add({k: v for k, v in d.items() if k != "definitions"})
-        fixed = {"12", "100", "80", "6", "30", "90", "60", "98", "97", "89", "79", "59", "0", "1.1", "2026", "12", "18",
-                 "v1.1", "9", "10", "19", "20", "29", "39", "40", "49", "50", "69", "70", "99", "7", "24", "30d", "01", "02", "03", "04", "05", "06"}
-        body = self.html[self.html.index("<main"):self.html.index("</main>")]
+        fixed = {
+            "12",
+            "100",
+            "80",
+            "6",
+            "30",
+            "90",
+            "60",
+            "98",
+            "97",
+            "89",
+            "79",
+            "59",
+            "0",
+            "1.1",
+            "2026",
+            "12",
+            "18",
+            "v1.1",
+            "9",
+            "10",
+            "19",
+            "20",
+            "29",
+            "39",
+            "40",
+            "49",
+            "50",
+            "69",
+            "70",
+            "99",
+            "7",
+            "24",
+            "30d",
+            "01",
+            "02",
+            "03",
+            "04",
+            "05",
+            "06",
+        }
+        body = self.html[self.html.index("<main") : self.html.index("</main>")]
         text = re.sub(r"<[^>]+>|https?://\S+|&[a-z]+;", " ", body)
         for n in re.findall(r"\d+(?:,\d{3})*(?:\.\d+)?", text):
             self.assertTrue(n in allowed or n in fixed, n)

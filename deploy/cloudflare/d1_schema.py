@@ -5,6 +5,7 @@
 After deploying the Worker, run the same command with --finish-links in place of schema.sql.
 Needs CLOUDFLARE_API_TOKEN. Every statement must be safe to repeat (CREATE ... IF NOT EXISTS). Exit 1 on any failure.
 """
+
 import hashlib, json, os, re, sys, urllib.request
 
 
@@ -39,8 +40,11 @@ def fill_link_hashes(query):
             raise RuntimeError("Website link update made no progress")
         previous = rows[0]
         hashes = {r["card"]: hashlib.sha256(r["card"].encode("utf-8")).hexdigest() for r in rows}
-        query("""UPDATE sf_links SET card_hash = h.value FROM json_each(?) AS h
-                 WHERE sf_links.card = h.key AND card_hash IS NULL""", [json.dumps(hashes)])
+        query(
+            """UPDATE sf_links SET card_hash = h.value FROM json_each(?) AS h
+                 WHERE sf_links.card = h.key AND card_hash IS NULL""",
+            [json.dumps(hashes)],
+        )
 
 
 def main(url, path):
@@ -82,7 +86,9 @@ def main(url, path):
                 if name not in columns:
                     query("ALTER TABLE outcomes ADD COLUMN " + name + " TEXT")
             if "decision" not in columns:
-                query("ALTER TABLE outcomes ADD COLUMN decision TEXT CHECK (decision IN ('installed', 'abandoned', 'switched', 'checking'))")
+                query(
+                    "ALTER TABLE outcomes ADD COLUMN decision TEXT CHECK (decision IN ('installed', 'abandoned', 'switched', 'checking'))"
+                )
     if links:
         fill_link_hashes(query)
 

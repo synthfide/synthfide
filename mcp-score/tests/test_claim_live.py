@@ -1,6 +1,7 @@
 """The claim panel in a real browser: what the live claim status does to the page.
 
 Runs only where Node and Playwright are installed; skipped elsewhere."""
+
 import functools, http.server, json, os, shutil, subprocess, sys, tempfile, threading, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -77,33 +78,104 @@ const a = process.argv.slice(-2), url = a[0], cases = JSON.parse(a[1]);
 
 CASES = {
     # unclaimed, no place can be won: no Early Claim words anywhere on the page body
-    "unclaimed-ineligible": ({}, {"/claim/status": [200, {"claimed": False, "early_no": None, "remaining": 16, "early_eligible": False}]}),
+    "unclaimed-ineligible": (
+        {},
+        {"/claim/status": [200, {"claimed": False, "early_no": None, "remaining": 16, "early_eligible": False}]},
+    ),
     # unclaimed and still eligible: the places line shows (the owner asked for it), but no mark
-    "unclaimed-eligible": ({}, {"/claim/status": [200, {"claimed": False, "early_no": None, "remaining": 16, "early_eligible": True}]}),
+    "unclaimed-eligible": (
+        {},
+        {"/claim/status": [200, {"claimed": False, "early_no": None, "remaining": 16, "early_eligible": True}]},
+    ),
     # snapshot had #7, the place is gone now: mark removed, still claimed
-    "place-lost": ({"claim": True, "early_claim": True, "early_no": 7}, {"/claim/status": [200, {"claimed": True, "early_no": None}]}),
+    "place-lost": (
+        {"claim": True, "early_claim": True, "early_no": 7},
+        {"/claim/status": [200, {"claimed": True, "early_no": None}]},
+    ),
     # snapshot had #7, the claim is gone now: mark and chip removed, the claim link is back
-    "claim-lost": ({"claim": True, "early_claim": True, "early_no": 7}, {"/claim/status": [200, {"claimed": False, "early_no": None}]}),
+    "claim-lost": (
+        {"claim": True, "early_claim": True, "early_no": 7},
+        {"/claim/status": [200, {"claimed": False, "early_no": None}]},
+    ),
     # back from GitHub with #3, then the status call fails: the verified claim wins, no claim form
-    "github-ok-status-down": ({}, {"/claim/result": [200, {"n": NAME, "s": "verified", "early_no": 3, "note": {"en": "Verified. Early Claim No. 3", "zh": "已核实，早期认领第 3 号"}}],
-                                   "/claim/status": [503, {"error": "busy"}]}, "&claim=abc"),
+    "github-ok-status-down": (
+        {},
+        {
+            "/claim/result": [
+                200,
+                {
+                    "n": NAME,
+                    "s": "verified",
+                    "early_no": 3,
+                    "note": {"en": "Verified. Early Claim No. 3", "zh": "已核实，早期认领第 3 号"},
+                },
+            ],
+            "/claim/status": [503, {"error": "busy"}],
+        },
+        "&claim=abc",
+    ),
     # back from GitHub, verified past the first 500: the note about places is not shown
-    "github-ok-no-place": ({}, {"/claim/result": [200, {"n": NAME, "s": "verified", "early_no": None, "note": {"en": "All Early Claim places are taken.", "zh": "早期认领名额已全部发完。"}}],
-                                "/claim/status": [200, {"claimed": True, "early_no": None}]}, "&claim=abc"),
+    "github-ok-no-place": (
+        {},
+        {
+            "/claim/result": [
+                200,
+                {
+                    "n": NAME,
+                    "s": "verified",
+                    "early_no": None,
+                    "note": {"en": "All Early Claim places are taken.", "zh": "早期认领名额已全部发完。"},
+                },
+            ],
+            "/claim/status": [200, {"claimed": True, "early_no": None}],
+        },
+        "&claim=abc",
+    ),
     # a result signed for another server: ignored, this server's own status decides
-    "result-for-another-server": ({}, {"/claim/result": [200, {"n": "io.github.other/x", "s": "verified", "early_no": 3, "note": {"en": "x", "zh": "x"}}],
-                                       "/claim/status": [200, {"claimed": False, "early_no": None, "remaining": 16, "early_eligible": False}]}, "&claim=abc"),
+    "result-for-another-server": (
+        {},
+        {
+            "/claim/result": [
+                200,
+                {"n": "io.github.other/x", "s": "verified", "early_no": 3, "note": {"en": "x", "zh": "x"}},
+            ],
+            "/claim/status": [200, {"claimed": False, "early_no": None, "remaining": 16, "early_eligible": False}],
+        },
+        "&claim=abc",
+    ),
     # the server's details do not load: a retry shows, and the claim card still works
-    "api-down": ({}, {"/claim/status": [200, {"claimed": False, "early_no": None, "remaining": 16, "early_eligible": False}]}, "", "nodata"),
+    "api-down": (
+        {},
+        {"/claim/status": [200, {"claimed": False, "early_no": None, "remaining": 16, "early_eligible": False}]},
+        "",
+        "nodata",
+    ),
     # details and live status both down: the Early Claim number already on the page stays
-    "api-down-status-down-early": ({"claim": True, "early_claim": True, "early_no": 7}, {"/claim/status": [503, {"error": "busy"}]}, "", "nodata"),
+    "api-down-status-down-early": (
+        {"claim": True, "early_claim": True, "early_no": 7},
+        {"/claim/status": [503, {"error": "busy"}]},
+        "",
+        "nodata",
+    ),
     # details down, live status says claimed: the card never shows
     "api-down-live-claimed": ({}, {"/claim/status": [200, {"claimed": True, "early_no": None}]}, "", "nodata"),
     # the verified result decides the number, whatever an older status says
-    "verified-3-status-none": ({}, {"/claim/result": [200, {"n": NAME, "s": "verified", "early_no": 3}],
-                                    "/claim/status": [200, {"claimed": True, "early_no": None}]}, "&claim=abc"),
-    "verified-none-status-7": ({}, {"/claim/result": [200, {"n": NAME, "s": "verified", "early_no": None}],
-                                    "/claim/status": [200, {"claimed": True, "early_no": 7}]}, "&claim=abc"),
+    "verified-3-status-none": (
+        {},
+        {
+            "/claim/result": [200, {"n": NAME, "s": "verified", "early_no": 3}],
+            "/claim/status": [200, {"claimed": True, "early_no": None}],
+        },
+        "&claim=abc",
+    ),
+    "verified-none-status-7": (
+        {},
+        {
+            "/claim/result": [200, {"n": NAME, "s": "verified", "early_no": None}],
+            "/claim/status": [200, {"claimed": True, "early_no": 7}],
+        },
+        "&claim=abc",
+    ),
 }
 
 
@@ -127,27 +199,59 @@ class LiveClaim(unittest.TestCase):
         shutil.copytree(os.path.join(ROOT, "assets"), os.path.join(cls.tmp, "assets"))
         os.makedirs(m)
         shutil.copy(os.path.join(ROOT, "mcp-score/static/dawn.css"), os.path.join(m, "dawn.css"))
-        BD.write(os.path.join(m, "dawn.js"), BD.js_labels() + open(os.path.join(ROOT, "mcp-score/static/dawn.js"), encoding="utf-8").read())
+        BD.write(
+            os.path.join(m, "dawn.js"),
+            BD.js_labels() + open(os.path.join(ROOT, "mcp-score/static/dawn.js"), encoding="utf-8").read(),
+        )
         cases = {}
         for cid, case in CASES.items():
             snap, api = case[0], case[1]
-            r = server(**snap, improvements=[{"date": "2026-12-18", "checks": ["security"], "improved": [],
-                                             "from": 95, "to": 100, "tier_from": "gold", "tier_to": "platinum"}])
+            r = server(
+                **snap,
+                improvements=[
+                    {
+                        "date": "2026-12-18",
+                        "checks": ["security"],
+                        "improved": [],
+                        "from": 95,
+                        "to": 100,
+                        "tier_from": "gold",
+                        "tier_to": "platinum",
+                    }
+                ],
+            )
             if not r.get("early_claim"):
                 r["early_no"] = None
             r["summary"] = {"en": BD.one_line(r, "en"), "zh": BD.one_line(r, "zh")}
             # one page per case, at the depth a real server page has
             BD.write(os.path.join(cls.tmp, "c", "x", "y", cid, "index.html"), BD.server_page(r, "../../../../"))
-            cases[cid] = {"api": api, "data": None if case[3:] == ("nodata",) else r, "query": case[2] if len(case) > 2 else ""}
+            cases[cid] = {
+                "api": api,
+                "data": None if case[3:] == ("nodata",) else r,
+                "query": case[2] if len(case) > 2 else "",
+            }
         os.makedirs(os.path.join(cls.tmp, "c", "x", "y"), exist_ok=True)
         handler = functools.partial(Quiet, directory=cls.tmp)
         cls.httpd = http.server.ThreadingHTTPServer(("127.0.0.1", 0), handler)
         threading.Thread(target=cls.httpd.serve_forever, daemon=True).start()
         url = f"http://127.0.0.1:{cls.httpd.server_address[1]}/c/x/y/"
         # pages sit at c/x/y/<case>/ so "../../../../" is the site root
-        p = subprocess.run(["node", "-e", DRIVER, url, json.dumps(cases)], capture_output=True, text=True, timeout=120,
-                           env={**os.environ, "NODE_PATH": os.environ.get("NODE_PATH", "") + os.pathsep +
-                                subprocess.run([shutil.which("npm.cmd" if os.name == "nt" else "npm"), "root", "-g"], capture_output=True, text=True).stdout.strip()})
+        p = subprocess.run(
+            ["node", "-e", DRIVER, url, json.dumps(cases)],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            env={
+                **os.environ,
+                "NODE_PATH": os.environ.get("NODE_PATH", "")
+                + os.pathsep
+                + subprocess.run(
+                    [shutil.which("npm.cmd" if os.name == "nt" else "npm"), "root", "-g"],
+                    capture_output=True,
+                    text=True,
+                ).stdout.strip(),
+            },
+        )
         if p.returncode:
             raise RuntimeError(p.stderr[-2000:])
         cls.out = json.loads(p.stdout.strip().splitlines()[-1])
@@ -167,7 +271,10 @@ class LiveClaim(unittest.TestCase):
             self.assertEqual(self.out[cid]["copied"], [])
         for cid in ("place-lost", "github-ok-status-down", "api-down-live-claimed"):
             zh, en = self.out[cid]["copied"]
-            for text, lang, label in ((zh, "zh-CN", "黄金 · 太阳 → 铂金 · 星云"), (en, "en", "Gold · Sun → Platinum · Nebula")):
+            for text, lang, label in (
+                (zh, "zh-CN", "黄金 · 太阳 → 铂金 · 星云"),
+                (en, "en", "Gold · Sun → Platinum · Nebula"),
+            ):
                 self.assertIn("2026-12-18", text)
                 self.assertIn("95 → 100", text)
                 self.assertIn(label, text)

@@ -22,9 +22,12 @@ class Freshness(unittest.TestCase):
     def setUp(self):
         self.today = datetime.now(timezone.utc).date()
         self.note = "Exercises today: 6 of 6 passed."
-        self.site = {"name": mcp.TARGET, "checked_at": "2026-12-19T12:29:30Z",
-                     "trial": {"latest": {"date": self.today.isoformat(), "results": [{"id": "build"}]}},
-                     "trial_note": self.note}
+        self.site = {
+            "name": mcp.TARGET,
+            "checked_at": "2026-12-19T12:29:30Z",
+            "trial": {"latest": {"date": self.today.isoformat(), "results": [{"id": "build"}]}},
+            "trial_note": self.note,
+        }
 
     def test_workflows_use_locked_wrangler_and_install_without_secrets(self):
         install = "npm ci --ignore-scripts --no-audit --no-fund --prefix deploy/cloudflare/clock"
@@ -32,10 +35,13 @@ class Freshness(unittest.TestCase):
         for path in (ROOT / ".github/workflows").glob("*.y*ml"):
             with self.subTest(workflow=path.name):
                 flow = path.read_text(encoding="utf-8").replace("\\\n", " ")
-                self.assertNotRegex(flow, r"\b(?:npx|npm\s+(?:exec|install|i|add)|pnpm\s+(?:add|dlx)|yarn\s+(?:add|dlx))\b[^\n;&|]*\bwrangler\b")
+                self.assertNotRegex(
+                    flow,
+                    r"\b(?:npx|npm\s+(?:exec|install|i|add)|pnpm\s+(?:add|dlx)|yarn\s+(?:add|dlx))\b[^\n;&|]*\bwrangler\b",
+                )
                 if path.name in ("site-static.yml", "site-cloudflare.yml", "mcp-worker.yml"):
                     self.assertLess(flow.index(install), flow.index(tool))
-                    job = flow[flow.rindex("runs-on:", 0, flow.index(install)):flow.index(install)]
+                    job = flow[flow.rindex("runs-on:", 0, flow.index(install)) : flow.index(install)]
                     self.assertEqual(job.count("uses: actions/checkout@"), job.count("persist-credentials: false"))
                 # Workflow, job and step env, using the indentation of the workflow files.
                 top, jobs = flow.split("\njobs:", 1)
@@ -52,7 +58,10 @@ class Freshness(unittest.TestCase):
         self.assertIn("global_fetch_strictly_public", config["compatibility_flags"])
         self.assertEqual(config["vars"]["SYNTHFIDE_API_BASE"], "https://synthfide.com/mcp")
         workflow = (ROOT / ".github/workflows/mcp-worker.yml").read_text(encoding="utf-8")
-        self.assertIn("run: python deploy/cloudflare/mcp_freshness.py", workflow.split('"$GITHUB_WORKSPACE/deploy/cloudflare/clock/node_modules/.bin/wrangler" deploy')[1])
+        self.assertIn(
+            "run: python deploy/cloudflare/mcp_freshness.py",
+            workflow.split('"$GITHUB_WORKSPACE/deploy/cloudflare/clock/node_modules/.bin/wrangler" deploy')[1],
+        )
 
     def test_lookup_service_updates_after_the_site_is_live(self):
         """On 2026-12-29 both started together, so the lookup service read the previous day's scores for hours."""
@@ -64,8 +73,12 @@ class Freshness(unittest.TestCase):
         self.assertLess(site.index("deploy/cloudflare/deploy.sh _cf"), start)
         self.assertLess(site.index("verify.py _site"), start)
         self.assertLess(start, site.index("\n  queue:"))
-        step = site[site.rindex("      - name:", 0, start):start]
-        for guard in ("steps.fresh.outputs.stale != 'true'", "github.event_name != 'pull_request'", "github.ref == 'refs/heads/main'"):
+        step = site[site.rindex("      - name:", 0, start) : start]
+        for guard in (
+            "steps.fresh.outputs.stale != 'true'",
+            "github.event_name != 'pull_request'",
+            "github.ref == 'refs/heads/main'",
+        ):
             self.assertIn(guard, step)
         self.assertRegex(site, r"(?m)^  actions: write")
 
@@ -74,13 +87,20 @@ class Freshness(unittest.TestCase):
         flows = ROOT / ".github/workflows"
         site = (flows / "site-cloudflare.yml").read_text(encoding="utf-8")
         worker = (flows / "mcp-worker.yml").read_text(encoding="utf-8")
-        step = site[site.index("- name: Update the lookup service"):]
-        start = textwrap.dedent(step[step.index("run: |\n") + 7:step.index("      - name: Save the fingerprint")])
-        loop = worker[worker.index("          for i in 1 2 3 4 5 6; do  # started"):worker.index("          rm -rf ../mcp-server/worker/assets/data\n")]
+        step = site[site.index("- name: Update the lookup service") :]
+        start = textwrap.dedent(step[step.index("run: |\n") + 7 : step.index("      - name: Save the fingerprint")])
+        loop = worker[
+            worker.index("          for i in 1 2 3 4 5 6; do  # started") : worker.index(
+                "          rm -rf ../mcp-server/worker/assets/data\n"
+            )
+        ]
         good, old = "new scores", "old scores"
         digest = lambda s: hashlib.sha256(s.encode()).hexdigest()
-        for live, hosts, starts in ((good, "preview.synthfide.com synthfide.com", True), (old, "preview.synthfide.com synthfide.com", False),
-                                    (good, "preview.synthfide.com", False)):
+        for live, hosts, starts in (
+            (good, "preview.synthfide.com synthfide.com", True),
+            (old, "preview.synthfide.com synthfide.com", False),
+            (good, "preview.synthfide.com", False),
+        ):
             for wanted in (digest(good), ""):
                 with self.subTest(live=live, hosts=hosts, wanted=wanted), tempfile.TemporaryDirectory() as d:
                     root = Path(d)
@@ -91,8 +111,13 @@ class Freshness(unittest.TestCase):
 gh() {{ echo "$*" >> calls; }}
 curl() {{ if [ "${{@: -2:1}}" = -o ]; then printf '%s' '{live}' > "${{@: -1}}"; else printf '%s' '{live}'; fi; }}
 """
-                    run = lambda code, **env: subprocess.run(["bash", "-eo", "pipefail", "-c", fakes + code], cwd=d, capture_output=True, text=True,
-                                                             env={"PATH": os.environ["PATH"], "GITHUB_REPOSITORY": "o/r", **env})
+                    run = lambda code, **env: subprocess.run(
+                        ["bash", "-eo", "pipefail", "-c", fakes + code],
+                        cwd=d,
+                        capture_output=True,
+                        text=True,
+                        env={"PATH": os.environ["PATH"], "GITHUB_REPOSITORY": "o/r", **env},
+                    )
                     run(start, HOSTS=hosts)
                     calls = (root / "calls").read_text(encoding="utf-8") if (root / "calls").exists() else ""
                     self.assertEqual(f"inputs[index_sha256]={digest(good)}" in calls, starts)
@@ -104,22 +129,41 @@ curl() {{ if [ "${{@: -2:1}}" = -o ]; then printf '%s' '{live}' > "${{@: -1}}"; 
             return {"jsonrpc": "2.0", "id": 1, "result": {"structuredContent": data}}
 
         output = io.StringIO()
-        with patch.object(mcp, "read", side_effect=[site, reply(short), reply(detail)]) as read, redirect_stdout(output):
+        with (
+            patch.object(mcp, "read", side_effect=[site, reply(short), reply(detail)]) as read,
+            redirect_stdout(output),
+        ):
             self.assertEqual(mcp.verify(), expected, output.getvalue())
         self.assertEqual("::error::" in output.getvalue(), not expected)
         return read.call_args_list
 
     def test_one_website_read_and_one_stateless_call_per_tool(self):
         requests = self.check(self.site, self.site, self.site, True)
-        self.assertEqual(requests, [call("https://synthfide.com/mcp/api/com.microsoft/microsoft-learn-mcp.json")] + [
-            call("https://mcp.synthfide.com/mcp", {"jsonrpc": "2.0", "id": 1, "method": "tools/call",
-                 "params": {"name": tool, "arguments": {key: mcp.TARGET, "lang": "en"}}})
-            for tool, key in [("check_mcp", "target"), ("get_mcp_transparency_score", "server")]])
+        self.assertEqual(
+            requests,
+            [call("https://synthfide.com/mcp/api/com.microsoft/microsoft-learn-mcp.json")]
+            + [
+                call(
+                    "https://mcp.synthfide.com/mcp",
+                    {
+                        "jsonrpc": "2.0",
+                        "id": 1,
+                        "method": "tools/call",
+                        "params": {"name": tool, "arguments": {key: mcp.TARGET, "lang": "en"}},
+                    },
+                )
+                for tool, key in [("check_mcp", "target"), ("get_mcp_transparency_score", "server")]
+            ],
+        )
 
     def test_either_tool_can_drift_independently(self):
-        for change in ({"checked_at": "2026-12-17T03:42:59Z"}, {"trial": None}, {"name": "other/server"},
-                       {"trial": {"latest": {"date": (self.today - timedelta(days=1)).isoformat()}}},
-                       {"trial": {"latest": {"date": self.today.isoformat(), "results": []}}}):
+        for change in (
+            {"checked_at": "2026-12-17T03:42:59Z"},
+            {"trial": None},
+            {"name": "other/server"},
+            {"trial": {"latest": {"date": (self.today - timedelta(days=1)).isoformat()}}},
+            {"trial": {"latest": {"date": self.today.isoformat(), "results": []}}},
+        ):
             with self.subTest(change=change):
                 changed = {**self.site, **change}
                 self.check(self.site, changed, self.site, False)
@@ -138,9 +182,14 @@ curl() {{ if [ "${{@: -2:1}}" = -o ]; then printf '%s' '{live}' > "${{@: -1}}"; 
     def test_exercise_notes_must_exist_and_match(self):
         missing = {key: value for key, value in self.site.items() if key != "trial_note"}
         with_note = lambda note: {**self.site, "trial_note": note}
-        for short, detail in ((missing, with_note(self.note)), (with_note(self.note), missing), (missing, missing),
-                              (with_note(None), with_note(self.note)), (with_note(self.note), with_note("")),
-                              (with_note(self.note), with_note("Other note."))):
+        for short, detail in (
+            (missing, with_note(self.note)),
+            (with_note(self.note), missing),
+            (missing, missing),
+            (with_note(None), with_note(self.note)),
+            (with_note(self.note), with_note("")),
+            (with_note(self.note), with_note("Other note.")),
+        ):
             with self.subTest(short=short.get("trial_note", "absent"), detail=detail.get("trial_note", "absent")):
                 self.check(self.site, short, detail, False)
         self.check(self.site, with_note(self.note), with_note(self.note), True)

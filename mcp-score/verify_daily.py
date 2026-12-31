@@ -1,4 +1,5 @@
 """Standalone daily record check. 独立核实每日记录。"""
+
 import argparse
 import base64
 import gzip
@@ -108,7 +109,11 @@ def chain(data):
     previous = last = None
     for line in data.splitlines(keepends=True):
         r = json.loads(line)
-        if not isinstance(r, dict) or set(r) != {"date", "rules", "files", "previous_sha256", "key_sha256", "revision"} or encode(r) != line:
+        if (
+            not isinstance(r, dict)
+            or set(r) != {"date", "rules", "files", "previous_sha256", "key_sha256", "revision"}
+            or encode(r) != line
+        ):
             raise ValueError("invalid manifest format or order / 清单格式或顺序有误")
         day = r["date"]
         current = valid_day(day)
@@ -117,9 +122,14 @@ def chain(data):
         if r["previous_sha256"] != previous:
             raise ValueError(f"{day} broken link / 与前一份清单不符")
         files = r["files"]
-        if (not isinstance(files, dict) or list(files) != list(paths(day))
-                or not isinstance(r["rules"], str) or not r["rules"]
-                or not isinstance(r["revision"], str) or not re.fullmatch("[0-9a-f]{40}", r["revision"])):
+        if (
+            not isinstance(files, dict)
+            or list(files) != list(paths(day))
+            or not isinstance(r["rules"], str)
+            or not r["rules"]
+            or not isinstance(r["revision"], str)
+            or not re.fullmatch("[0-9a-f]{40}", r["revision"])
+        ):
             raise ValueError(f"{day} invalid record / 文件列表、版本或规则有误")
         hashes = list(files.values()) + ([] if r["key_sha256"] is None else [r["key_sha256"]])
         if not all(isinstance(h, str) and re.fullmatch("[0-9a-f]{64}", h) for h in hashes):
@@ -171,7 +181,7 @@ def check_history(records, latest):
     head = next(reversed(records))
     if digest(latest) != records[head]["files"]["manifest.jsonl"]:
         raise ValueError(f"{head} manifest.jsonl differs from archive head / 历史末尾与存档不符")
-    lines = latest.splitlines()[-len(records):]
+    lines = latest.splitlines()[-len(records) :]
     if len(lines) != len(records):
         raise ValueError("missing history / 历史缺失")
     for line, record in zip(lines, records.values()):
@@ -188,14 +198,20 @@ def check_branch(published, latest):
         raise ValueError("manifest.jsonl truncated or rewritten / 分支历史被截断或改写")
     previous = json.loads(published.splitlines()[-1]) if published else {"date": "0001-01-01", "chain": "0" * 64}
     added = []
-    for line in latest[len(published):].splitlines():
+    for line in latest[len(published) :].splitlines():
         row = json.loads(line)
-        if (not isinstance(row, dict) or valid_day(row.get("date")) <= valid_day(previous["date"])
-                or row.get("prev") != previous.get("chain")
-                or not all(isinstance(row.get(k), str) and re.fullmatch("[0-9a-f]{64}", row[k])
-                           for k in ("prev", "snapshot_sha256", "events_sha256"))
-                or not all(type(row.get(k)) is int and row[k] >= 0 for k in ("events", "servers"))
-                or not isinstance(row.get("rules"), str) or not row["rules"]):
+        if (
+            not isinstance(row, dict)
+            or valid_day(row.get("date")) <= valid_day(previous["date"])
+            or row.get("prev") != previous.get("chain")
+            or not all(
+                isinstance(row.get(k), str) and re.fullmatch("[0-9a-f]{64}", row[k])
+                for k in ("prev", "snapshot_sha256", "events_sha256")
+            )
+            or not all(type(row.get(k)) is int and row[k] >= 0 for k in ("events", "servers"))
+            or not isinstance(row.get("rules"), str)
+            or not row["rules"]
+        ):
             raise ValueError("invalid manifest.jsonl extension / 分支新增历史有误")
         link = f"{row['prev']}|{row['date']}|{row['snapshot_sha256']}|{row['events_sha256']}"
         if digest(link.encode()) != row.get("chain"):
@@ -208,8 +224,10 @@ def check_branch(published, latest):
 # Trust anchors are independent of the downloaded archive.
 # https://freetsa.org/freetsa.html (DER) and https://rekor.sigstore.dev/api/v1/log/publicKey
 FREETSA_ROOT = "a6379e7cecc05faa3cbf076013d745e327bbbaa38c0b9af22469d4701d18aabc"
-REKOR_KEY = ("MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2G2Y+2tabdTV5BcGiBIx0a9fAFwr"
-             "kBbmLSGtks4L3qX6yYY0zufBnhC8Ur/iy55GhWP/9A/bY2LhC30M9+RYtw==")
+REKOR_KEY = (
+    "MFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAE2G2Y+2tabdTV5BcGiBIx0a9fAFwr"
+    "kBbmLSGtks4L3qX6yYY0zufBnhC8Ur/iy55GhWP/9A/bY2LhC30M9+RYtw=="
+)
 TSR, CERTS, REKOR = ".tsr", ".tsa.pem", ".rekor"
 
 
@@ -270,11 +288,13 @@ def timestamp_fields(data):
     accuracy = info.accuracy
     if accuracy is None:
         return when, fraction, None
-    if ((accuracy.seconds or 0) < 0 or
-            any(n is not None and not 1 <= n <= 999 for n in (accuracy.millis, accuracy.micros))):
+    if (accuracy.seconds or 0) < 0 or any(
+        n is not None and not 1 <= n <= 999 for n in (accuracy.millis, accuracy.micros)
+    ):
         raise ValueError("invalid accuracy / 时间精度无效")
-    delta = timedelta(seconds=accuracy.seconds or 0, milliseconds=accuracy.millis or 0,
-                      microseconds=accuracy.micros or 0)
+    delta = timedelta(
+        seconds=accuracy.seconds or 0, milliseconds=accuracy.millis or 0, microseconds=accuracy.micros or 0
+    )
     return when, fraction, delta
 
 
@@ -296,8 +316,11 @@ def verify_tsr(raw, response, pem, *, deadline=None):
     from cryptography.hazmat.primitives.serialization import Encoding
 
     certs = x509.load_pem_x509_certificates(pem)
-    trusted = [c for c in certs if digest(c.public_bytes(Encoding.DER)) == FREETSA_ROOT
-               or c.public_bytes(Encoding.DER) in local_roots()]
+    trusted = [
+        c
+        for c in certs
+        if digest(c.public_bytes(Encoding.DER)) == FREETSA_ROOT or c.public_bytes(Encoding.DER) in local_roots()
+    ]
     if not trusted:
         raise ValueError("unknown timestamp authority / 时间戳服务证书不受信任")
     with tempfile.TemporaryDirectory() as tmp:
@@ -309,11 +332,32 @@ def verify_tsr(raw, response, pem, *, deadline=None):
         token = openssl("-reply", "-token_out", data=response, deadline=deadline)
         # CMS checks the signature before decoding genTime. ts checks the full
         # response, imprint and chain at that instant, including for expired signers.
-        info = openssl("-verify", "-binary", "-inform", "DER", "-noverify", "-certfile", str(chain),
-                       data=token, tool="cms", deadline=deadline)
+        info = openssl(
+            "-verify",
+            "-binary",
+            "-inform",
+            "DER",
+            "-noverify",
+            "-certfile",
+            str(chain),
+            data=token,
+            tool="cms",
+            deadline=deadline,
+        )
         when, fraction, accuracy = timestamp_fields(info)
-        openssl("-verify", "-queryfile", str(query), "-CAfile", str(ca), "-untrusted", str(chain),
-                "-attime", str(int(when.timestamp())), data=response, deadline=deadline)
+        openssl(
+            "-verify",
+            "-queryfile",
+            str(query),
+            "-CAfile",
+            str(ca),
+            "-untrusted",
+            str(chain),
+            "-attime",
+            str(int(when.timestamp())),
+            data=response,
+            deadline=deadline,
+        )
     return timestamp_report(when, fraction, accuracy)
 
 
@@ -336,9 +380,14 @@ def rekord(raw, public, signed):
     verifier = Ed25519PublicKey.from_public_bytes(key)
     verifier.verify(signed, raw)
     pem = verifier.public_bytes(Encoding.PEM, PublicFormat.SubjectPublicKeyInfo)
-    return {"apiVersion": "0.0.1", "kind": "rekord", "spec": {
-        "data": {"hash": {"algorithm": "sha256", "value": digest(raw)}},
-        "signature": {"format": "x509", "content": b64(signed), "publicKey": {"content": b64(pem)}}}}
+    return {
+        "apiVersion": "0.0.1",
+        "kind": "rekord",
+        "spec": {
+            "data": {"hash": {"algorithm": "sha256", "value": digest(raw)}},
+            "signature": {"format": "x509", "content": b64(signed), "publicKey": {"content": b64(pem)}},
+        },
+    }
 
 
 def check_inclusion(uuid, entry, key):
@@ -372,8 +421,13 @@ def check_inclusion(uuid, entry, key):
     note, signatures = proof["checkpoint"].split("\n\n")
     origin, count, root = note.splitlines()
     shard = int(origin.removeprefix("rekor.sigstore.dev - "))
-    if (origin != f"rekor.sigstore.dev - {shard}" or count != str(size) or root != b64(node)
-            or len(uuid) == 80 and uuid[:16] != f"{shard:016x}"):
+    if (
+        origin != f"rekor.sigstore.dev - {shard}"
+        or count != str(size)
+        or root != b64(node)
+        or len(uuid) == 80
+        and uuid[:16] != f"{shard:016x}"
+    ):
         raise ValueError
     sig = next(line for line in signatures.splitlines() if line.startswith("— rekor.sigstore.dev "))
     value = unb64(sig.split(" ")[2])
@@ -386,16 +440,21 @@ def verify_rekor(data, expected):
     from cryptography.hazmat.primitives import hashes, serialization
     from cryptography.hazmat.primitives.asymmetric import ec
 
-    (uuid, entry), = json.loads(data).items()
+    ((uuid, entry),) = json.loads(data).items()
     der = unb64(REKOR_KEY)
-    if (entry["logID"] != digest(der) or json.loads(unb64(entry["body"])) != expected
-            or type(entry["logIndex"]) is not int or type(entry["integratedTime"]) is not int
-            or entry["integratedTime"] <= 0):
+    if (
+        entry["logID"] != digest(der)
+        or json.loads(unb64(entry["body"])) != expected
+        or type(entry["logIndex"]) is not int
+        or type(entry["integratedTime"]) is not int
+        or entry["integratedTime"] <= 0
+    ):
         raise ValueError
     key = serialization.load_der_public_key(der)
     payload = {name: entry[name] for name in ("body", "integratedTime", "logID", "logIndex")}
-    key.verify(unb64(entry["verification"]["signedEntryTimestamp"]), encode(payload).rstrip(b"\n"),
-               ec.ECDSA(hashes.SHA256()))
+    key.verify(
+        unb64(entry["verification"]["signedEntryTimestamp"]), encode(payload).rstrip(b"\n"), ec.ECDSA(hashes.SHA256())
+    )
     check_inclusion(uuid, entry, key)
     return datetime.fromtimestamp(entry["integratedTime"], timezone.utc).isoformat()
 
@@ -467,8 +526,11 @@ def timestamp(raw, data, verify):
         if not verify:
             return "legacy proof header matches, time unchecked / 旧证明文件头对应清单，时间尚未核实"
     if not verify:
-        return {"missing": "no time proof / 尚无时间证明", "pending": "time pending / 时间待确认",
-                "complete": "proof matches, time unchecked / 证明对应清单，时间尚未核实"}[status]
+        return {
+            "missing": "no time proof / 尚无时间证明",
+            "pending": "time pending / 时间待确认",
+            "complete": "proof matches, time unchecked / 证明对应清单，时间尚未核实",
+        }[status]
     if data is None:
         raise ValueError("time proof missing / 缺少时间证明")
     with tempfile.TemporaryDirectory() as tmp:
@@ -593,10 +655,15 @@ def window(data, head=None):
         raise ValueError("invalid public window / 公开日期范围无效")
     previous = ""
     for cut in cuts:
-        if (not isinstance(cut, dict) or set(cut) != {"before", "revision"}
-                or not isinstance(cut["revision"], str) or not re.fullmatch("[0-9a-f]{40}", cut["revision"])
-                or valid_day(cut["before"]).isoformat() <= previous
-                or head and valid_day(cut["before"]) > valid_day(head) - timedelta(days=2)):
+        if (
+            not isinstance(cut, dict)
+            or set(cut) != {"before", "revision"}
+            or not isinstance(cut["revision"], str)
+            or not re.fullmatch("[0-9a-f]{40}", cut["revision"])
+            or valid_day(cut["before"]).isoformat() <= previous
+            or head
+            and valid_day(cut["before"]) > valid_day(head) - timedelta(days=2)
+        ):
             raise ValueError("invalid public window / 公开日期范围无效")
         previous = cut["before"]
     return cuts
@@ -604,8 +671,9 @@ def window(data, head=None):
 
 def original(repo, revision, name):
     try:
-        return subprocess.run(["git", "-C", str(repo), "show", f"{revision}:{name}"],
-                              check=True, stdout=subprocess.PIPE).stdout
+        return subprocess.run(
+            ["git", "-C", str(repo), "show", f"{revision}:{name}"], check=True, stdout=subprocess.PIPE
+        ).stdout
     except FileNotFoundError as exc:
         raise ImportError("cannot run git / 无法运行 git") from exc
 
@@ -645,8 +713,11 @@ def check_early(day, anchor, published, cuts, ledger, private, base):
         raise ValueError(f"{day} snapshot differs / 快照不符")
     lines = read("events.jsonl").splitlines(keepends=True)
     check_event_tail([row], [line for line in lines if json.loads(line).get("date") == day])
-    return ("private snapshot and events match / 私有快照与当天变化一致" if private else
-            "public snapshot and events match / 公开快照与当天变化一致")
+    return (
+        "private snapshot and events match / 私有快照与当天变化一致"
+        if private
+        else "public snapshot and events match / 公开快照与当天变化一致"
+    )
 
 
 def verify(target, ledger=None, pinned=None, check_time=False, report=None, private=None, mirror=None, version=None):
@@ -655,8 +726,17 @@ def verify(target, ledger=None, pinned=None, check_time=False, report=None, priv
         observed = {}
         messages = []
         try:
-            result = verify_once(target, ledger, pinned, check_time, messages.append if report else None,
-                                 private, mirror, observed, version)
+            result = verify_once(
+                target,
+                ledger,
+                pinned,
+                check_time,
+                messages.append if report else None,
+                private,
+                mirror,
+                observed,
+                version,
+            )
         except (ValueError, FileNotFoundError) as exc:
             error = exc
         else:
@@ -678,7 +758,12 @@ def verify_once(target, ledger, pinned, check_time, report, private, mirror, obs
         obj = json.loads(content)
         day = obj.get("date") if isinstance(obj, dict) else None
         valid_day(day)
-        if mirror is None and ledger is None and supplied.parent.name == "archive" and (supplied.parent.parent / "history").is_dir():
+        if (
+            mirror is None
+            and ledger is None
+            and supplied.parent.name == "archive"
+            and (supplied.parent.parent / "history").is_dir()
+        ):
             ledger = supplied.parent.parent
     else:
         valid_day(target)
@@ -815,9 +900,11 @@ def verify_once(target, ledger, pinned, check_time, report, private, mirror, obs
         elif not cutoff:
             sync = check_branch_files(published, records[head]["files"], True, mirrored=mirror is not None)
         status = check_early(day, record, published, cuts, ledger, private, base)
-        result = (f"{day} {status} · covered by later signature / 后续签名覆盖 {anchor} ({signed})"
-                  f" · no independent signature or time proof for this day / 当天没有独立签名或时间证明"
-                  f" · {anchor} {proof}{sync}")
+        result = (
+            f"{day} {status} · covered by later signature / 后续签名覆盖 {anchor} ({signed})"
+            f" · no independent signature or time proof for this day / 当天没有独立签名或时间证明"
+            f" · {anchor} {proof}{sync}"
+        )
         return result if report else f"{result}\n{dates}"
     if cutoff:
         if private:
@@ -843,7 +930,11 @@ def verify_once(target, ledger, pinned, check_time, report, private, mirror, obs
             source = (ledger / "history" / name).open("rb")
         if file_digest(source) != expected:
             raise ValueError(f"{name} differs / 文件内容不符")
-    sync = "" if ledger else check_branch_files(published, records[head]["files"], day == head, mirrored=mirror is not None)
+    sync = (
+        ""
+        if ledger
+        else check_branch_files(published, records[head]["files"], day == head, mirrored=mirror is not None)
+    )
     if private:
         check_original(private, record)
     result = f"{day} files and links match / 文件和清单顺序一致 · {signed} · {proof}{sync}"
@@ -856,14 +947,31 @@ def main(args=None):
     parser.add_argument("--version", help="Check an earlier signed list / 核实早前签名清单")
     parser.add_argument("--ledger", type=Path, help="local mcp-data checkout / 本地 mcp-data 分支目录")
     parser.add_argument("--private", type=Path, help="full private Git clone / 完整私有 Git 副本目录")
-    parser.add_argument("--mirror", metavar="URL", nargs="+",
-                        help="Wayback manifest URL, optionally followed by signature, daily list and key URLs / 清单副本地址，可依次附上签名、汇总和公钥副本地址")
+    parser.add_argument(
+        "--mirror",
+        metavar="URL",
+        nargs="+",
+        help="Wayback manifest URL, optionally followed by signature, daily list and key URLs / 清单副本地址，可依次附上签名、汇总和公钥副本地址",
+    )
     parser.add_argument("--key", type=Path, help="require a saved public key / 必须匹配留存的公钥")
-    parser.add_argument("--time", action="store_true", help="require a verified time proof / 要求至少一份时间证明通过核实")
+    parser.add_argument(
+        "--time", action="store_true", help="require a verified time proof / 要求至少一份时间证明通过核实"
+    )
     opts = parser.parse_args(args)
     try:
-        print("一致 / MATCH", verify(opts.target, opts.ledger, opts.key, opts.time, report=print,
-                                     private=opts.private, mirror=opts.mirror, version=opts.version))
+        print(
+            "一致 / MATCH",
+            verify(
+                opts.target,
+                opts.ledger,
+                opts.key,
+                opts.time,
+                report=print,
+                private=opts.private,
+                mirror=opts.mirror,
+                version=opts.version,
+            ),
+        )
         return 0
     except (FileNotFoundError, ValueError) as exc:
         print("不一致 / MISMATCH", exc)

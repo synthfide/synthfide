@@ -1,4 +1,5 @@
 """Bind a build to the scan that supplied the signed day."""
+
 import gzip
 import json
 import os
@@ -12,13 +13,15 @@ from pathlib import Path
 import score
 import verify_daily as V
 
-INPUTS = ("registry.json", "signals.json", "osv.json", "sources/lists.json",
-          "sources/mcpso.json", "tools-kept.json.gz")
+INPUTS = ("registry.json", "signals.json", "osv.json", "sources/lists.json", "sources/mcpso.json", "tools-kept.json.gz")
 
 
 def fingerprints(folder):
-    return {name: V.file_digest((folder / name).open("rb")) for name in INPUTS
-            if name in INPUTS[:2] or (folder / name).is_file()}
+    return {
+        name: V.file_digest((folder / name).open("rb"))
+        for name in INPUTS
+        if name in INPUTS[:2] or (folder / name).is_file()
+    }
 
 
 def head(ledger):
@@ -31,7 +34,8 @@ def sources(run, attempt, producers, files):
     if "osv.json" in files:
         jobs.add("osv")
     return {job: {"run": int(run), "attempt": int(producers[job])} for job in sorted(jobs)} | {
-        "settle": {"run": int(run), "attempt": int(attempt)}}
+        "settle": {"run": int(run), "attempt": int(attempt)}
+    }
 
 
 def bind(ledger, data, day, at, producers):
@@ -39,8 +43,13 @@ def bind(ledger, data, day, at, producers):
     score.scoring_time(at)
     run, attempt = int(os.environ["GITHUB_RUN_ID"]), int(os.environ["GITHUB_RUN_ATTEMPT"])
     files = fingerprints(data)
-    record = {"day": day, "score_at": at, "rules": score.RULES_VERSION, "files": files,
-              "producers": sources(run, attempt, producers, files)}
+    record = {
+        "day": day,
+        "score_at": at,
+        "rules": score.RULES_VERSION,
+        "files": files,
+        "producers": sources(run, attempt, producers, files),
+    }
     raw = V.encode(record)
     (ledger / "rebuild.json").write_bytes(raw)
     return V.digest(raw)
@@ -57,27 +66,37 @@ def binding(ledger, day):
 def check_binding(raw, day, entry, snapshot):
     record = json.loads(raw)
     name = f"snapshots/{day}.json.gz"
-    if (not set(INPUTS[:2]) <= record["files"].keys() <= set(INPUTS)
-            or day != record["day"] or day != entry["date"] or V.digest(snapshot) != entry["files"][name]
-            or json.loads(gzip.decompress(snapshot)).get("inputs_sha256") != V.digest(raw)
-            or record["rules"] != score.RULES_VERSION or entry["rules"] != record["rules"]):
+    if (
+        not set(INPUTS[:2]) <= record["files"].keys() <= set(INPUTS)
+        or day != record["day"]
+        or day != entry["date"]
+        or V.digest(snapshot) != entry["files"][name]
+        or json.loads(gzip.decompress(snapshot)).get("inputs_sha256") != V.digest(raw)
+        or record["rules"] != score.RULES_VERSION
+        or entry["rules"] != record["rules"]
+    ):
         raise ValueError("Scan does not match the signed day / 扫描与签名记录不符")
     score.scoring_time(record["score_at"])
     jobs = record["producers"]
     run, attempt = jobs["settle"]["run"], jobs["settle"]["attempt"]
-    if (jobs != sources(run, attempt, {k: v["attempt"] for k, v in jobs.items()}, record["files"])
-            or run <= 0 or any(not 0 < v["attempt"] <= attempt for v in jobs.values())):
+    if (
+        jobs != sources(run, attempt, {k: v["attempt"] for k, v in jobs.items()}, record["files"])
+        or run <= 0
+        or any(not 0 < v["attempt"] <= attempt for v in jobs.values())
+    ):
         raise ValueError("Invalid scan reference / 扫描来源有误")
     return record
 
 
 def private_inputs(ledger, record, folder, *, save_from=None):
     import rebuild_store
+
     key = os.environ.get("LEDGER_PRIVATE_KEY", "")
     if not key and save_from is None:
         return False
-    return rebuild_store.transfer(key, V.digest((ledger / "rebuild.json").read_bytes()),
-                                  record["files"], folder, save_from=save_from)
+    return rebuild_store.transfer(
+        key, V.digest((ledger / "rebuild.json").read_bytes()), record["files"], folder, save_from=save_from
+    )
 
 
 def require_target(ledger, target):
@@ -97,8 +116,10 @@ def restore(ledger, data, day, target=""):
         folder = Path(tmp)
         if not private_inputs(ledger, record, folder):
             # Earlier scans may still have only their original workflow attachment.
-            subprocess.run(["gh", "run", "download", str(producer["run"]), "-n",
-                            f"rebuild-{producer['attempt']}", "-D", tmp], check=True)
+            subprocess.run(
+                ["gh", "run", "download", str(producer["run"]), "-n", f"rebuild-{producer['attempt']}", "-D", tmp],
+                check=True,
+            )
         if fingerprints(folder) != record["files"]:
             raise ValueError("Scan files differ / 扫描文件内容不符")
         for name in INPUTS:
@@ -164,9 +185,13 @@ def stamp(ledger, site, *, target="", verify_scores=False):
         folder = dest / "versions" / version
         previous = (folder / "chain.jsonl").read_bytes()
         records = V.chain(previous)
-        if (V.digest(previous) != row["chain"] or next(reversed(records)) != day
-                or V.digest(V.encode(records[day])) != version or not records[day]["key_sha256"]
-                or records[day]["previous_sha256"] != current[day]["previous_sha256"]):
+        if (
+            V.digest(previous) != row["chain"]
+            or next(reversed(records)) != day
+            or V.digest(V.encode(records[day])) != version
+            or not records[day]["key_sha256"]
+            or records[day]["previous_sha256"] != current[day]["previous_sha256"]
+        ):
             raise ValueError("Earlier list differs / 早前清单不符")
         check_manifest(folder, records[day])
     seal.write_text(V.digest(index) + "\n", encoding="ascii")
@@ -176,8 +201,9 @@ def matches(site, index):
     archive = site / "mcp/archive"
     expected = V.digest(index)
     try:
-        return ((archive / "chain.sha256").read_text(encoding="ascii").strip() == expected and
-                V.digest((archive / "chain.jsonl").read_bytes()) == expected)
+        return (archive / "chain.sha256").read_text(encoding="ascii").strip() == expected and V.digest(
+            (archive / "chain.jsonl").read_bytes()
+        ) == expected
     except (OSError, UnicodeError):
         return False
 
@@ -191,12 +217,13 @@ def stage(ledger, site, data):
     if entry["key_sha256"]:
         with tempfile.TemporaryDirectory() as tmp:
             folder = Path(tmp)
-            if (fingerprints(data) != record["files"]
-                    or not private_inputs(ledger, record, folder, save_from=data)
-                    or fingerprints(folder) != record["files"]):
+            if (
+                fingerprints(data) != record["files"]
+                or not private_inputs(ledger, record, folder, save_from=data)
+                or fingerprints(folder) != record["files"]
+            ):
                 raise ValueError("Scan backup differs / 扫描原件回读不符")
-        pending = {"chain": V.digest(index), "run": int(os.environ["GITHUB_RUN_ID"]),
-                   "sha": os.environ["GITHUB_SHA"]}
+        pending = {"chain": V.digest(index), "run": int(os.environ["GITHUB_RUN_ID"]), "sha": os.environ["GITHUB_SHA"]}
         (ledger / "publication.json").write_bytes(V.encode(pending))
 
 
@@ -217,10 +244,15 @@ def pending(ledger):
 
 def marker(ledger, day):
     from datetime import datetime, timezone
+
     record = binding(ledger, day)
     origin = record["producers"]["settle"]
-    return {"day": day, **origin, "finished_at": datetime.now(timezone.utc).isoformat(),
-            "completed_by": int(os.environ["GITHUB_RUN_ID"])}
+    return {
+        "day": day,
+        **origin,
+        "finished_at": datetime.now(timezone.utc).isoformat(),
+        "completed_by": int(os.environ["GITHUB_RUN_ID"]),
+    }
 
 
 if __name__ == "__main__":

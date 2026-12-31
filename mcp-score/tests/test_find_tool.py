@@ -15,15 +15,25 @@ import trials  # noqa: E402
 NAME = "com.example/docs"
 URL = "https://api.example.com/mcp"
 REMOTE = {"type": "streamable-http", "url": URL}
-ENTRY = {"server": {"name": NAME, "title": "Weather", "description": "Read a page", "remotes": [REMOTE],
-                    "packages": [{"identifier": "local", "registryType": "npm"}]}}
+ENTRY = {
+    "server": {
+        "name": NAME,
+        "title": "Weather",
+        "description": "Read a page",
+        "remotes": [REMOTE],
+        "packages": [{"identifier": "local", "registryType": "npm"}],
+    }
+}
 KEY = TL.key_of(URL)
 AT = "2026-12-15T01:02:03Z"
 
 
 def state():
-    tools = [{"name": "fetchPage", "ro": True, "params": {"articleId": [], "#0123456789": []}},
-             {"name": "bad label", "params": {"privateInput": []}}, {"long": "unknown", "params": {"hiddenArg": []}}]
+    tools = [
+        {"name": "fetchPage", "ro": True, "params": {"articleId": [], "#0123456789": []}},
+        {"name": "bad label", "params": {"privateInput": []}},
+        {"long": "unknown", "params": {"hiddenArg": []}},
+    ]
     return {"servers": {KEY: {"at": AT, "tools": tools}}}
 
 
@@ -42,11 +52,18 @@ class FindTool(unittest.TestCase):
         header = {"name": "Authorization", "value": "Bearer {token}", "variables": variables}
         for raw in (dict(REMOTE, headers=[header]), dict(REMOTE, url=URL + "/{token}", variables=variables)):
             self.assertIs(F.remote_way(raw, NAME, state(), None, None)["declared_keys"], True)
-        for patch in ({"headers": "bad"}, {"variables": []}, {"variables": {"token": {"isSecret": True}}},
-                      {"headers": [dict(header, variables={}, isRequired=False)]}, {"url": URL + "/{token}"}):
+        for patch in (
+            {"headers": "bad"},
+            {"variables": []},
+            {"variables": {"token": {"isSecret": True}}},
+            {"headers": [dict(header, variables={}, isRequired=False)]},
+            {"url": URL + "/{token}"},
+        ):
             self.assertIsNone(F.declared_keys(dict(REMOTE, **patch)))
         self.assertIs(F.declared_keys(REMOTE), False)
-        self.assertIs(F.declared_keys(dict(REMOTE, variables={"token": {"isRequired": False, "isSecret": True}})), False)
+        self.assertIs(
+            F.declared_keys(dict(REMOTE, variables={"token": {"isRequired": False, "isSecret": True}})), False
+        )
 
     def test_wildcard_and_exception_domains_for_backup(self):
         psl = (set(), {"ck"}, {"www.ck"})
@@ -56,8 +73,10 @@ class FindTool(unittest.TestCase):
         self.assertEqual(F.domain("https://api.www.ck", psl), "www.ck")
 
     def test_sorted_postings_without_popularity_or_cutoff(self):
-        entries = [{"server": dict(ENTRY["server"], name=f"com.example/{i}", stars=i, downloads=i)}
-                   for i in reversed(range(2001))]
+        entries = [
+            {"server": dict(ENTRY["server"], name=f"com.example/{i}", stars=i, downloads=i)}
+            for i in reversed(range(2001))
+        ]
         words, _ = F.build(entries, [], None)
         self.assertEqual(words["weather"], sorted(e["server"]["name"] for e in entries))
         self.assertEqual(words, F.build(entries[::-1], [{"name": "com.example/1", "score": 99}], None)[0])
@@ -86,8 +105,10 @@ class FindTool(unittest.TestCase):
     def test_rebuild_removes_hidden_pending_and_undisplayable_names(self):
         with tempfile.TemporaryDirectory() as folder:
             root = Path(folder) / "find-tool"
+
             def files():
                 return "".join(p.read_text(encoding="utf-8") for p in root.glob("*.json"))
+
             for reason in ("auth", "unfinished", "pending"):
                 current = state()
                 F.write(folder, [ENTRY], [], current)
@@ -135,8 +156,15 @@ class FindTool(unittest.TestCase):
 
     def test_copy_example_and_bilingual_rules(self):
         page = build.use_page("../../")
-        for snippet in ('data-copy-lang="find-task"', 'id="find-task-en"', 'id="find-task-zh-CN"', "find_tool",
-                        "no_sign_in=true", "read_only=true", "读取网页正文"):
+        for snippet in (
+            'data-copy-lang="find-task"',
+            'id="find-task-en"',
+            'id="find-task-zh-CN"',
+            "find_tool",
+            "no_sign_in=true",
+            "read_only=true",
+            "读取网页正文",
+        ):
             self.assertIn(snippet, page)
         rules = trials.overview({}, set(), lambda a, b: a + b)
         self.assertIn("Exercises leave transparency scores, tiers and transparency rankings unchanged.", rules)

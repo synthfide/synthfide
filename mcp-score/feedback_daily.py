@@ -11,6 +11,7 @@
 3. The digest answers five questions: what people try to do, where it fails, how they work around it, what works and
    must stay, and whether the last changes reduced the failures. The public run summary shows counts only.
 """
+
 import json, os, sys, urllib.parse, urllib.request
 from collections import Counter
 from datetime import datetime, timedelta, timezone
@@ -22,7 +23,12 @@ SITE = "https://synthfide.com/mcp"
 REMOTE = "https://mcp.synthfide.com"
 TITLE = "synthfide-feedback"
 LABEL = {c[0]: (c[3], c[4]) for c in S.CHECKS}
-SAY = {"pass": ("met", "已满足"), "miss": ("not detected", "未检测到"), "na": ("not applicable", "不适用"), "unknown": ("not checked yet", "尚未完成检查")}
+SAY = {
+    "pass": ("met", "已满足"),
+    "miss": ("not detected", "未检测到"),
+    "na": ("not applicable", "不适用"),
+    "unknown": ("not checked yet", "尚未完成检查"),
+}
 
 
 def said(st):
@@ -58,8 +64,11 @@ class KV:
         return body["result"][0]["results"]
 
     def reserve(self, kind, limit):
-        rows = self.query("""INSERT INTO feedback_budget(day, kind, n) VALUES(date('now'), ?, 1)
-            ON CONFLICT(day, kind) DO UPDATE SET n = n + 1 WHERE n < CAST(? AS INTEGER) RETURNING n""", (kind, str(limit)))
+        rows = self.query(
+            """INSERT INTO feedback_budget(day, kind, n) VALUES(date('now'), ?, 1)
+            ON CONFLICT(day, kind) DO UPDATE SET n = n + 1 WHERE n < CAST(? AS INTEGER) RETURNING n""",
+            (kind, str(limit)),
+        )
         if not rows:
             raise RuntimeError("Daily feedback operation limit reached")
 
@@ -109,7 +118,12 @@ class KV:
         else:
             self.reserve("updates", 80)  # shared by automatic and manual replies
         q = f"?expiration={int(expiration)}" if expiration else (f"?expiration_ttl={int(ttl)}" if ttl else "")
-        self._req("PUT", f"{self.base}/values/{urllib.parse.quote(key, safe='')}{q}", value.encode("utf-8", "replace"), "text/plain")  # a lone surrogate never stops the run
+        self._req(
+            "PUT",
+            f"{self.base}/values/{urllib.parse.quote(key, safe='')}{q}",
+            value.encode("utf-8", "replace"),
+            "text/plain",
+        )  # a lone surrogate never stops the run
 
 
 def fetch_json(url, opener=urllib.request.urlopen):
@@ -135,17 +149,32 @@ def settle(r, today, server_data, lookup):
         ev_en = ev.get("en") if isinstance(ev, dict) else ev
         ev_zh = ev.get("zh") if isinstance(ev, dict) else ev
         if was is None:  # an agent's report does not carry what the check said then
-            return "rechecked", {"en": f"Re-checked on {day}: “{en}” is {said(cur)[0]}." + (f" Evidence read: {str(ev_en)[:160]}" if ev_en else ""),
-                                 "zh": f"已于 {day} 复查：“{zh}”是“{said(cur)[1]}”。" + (f"读到的证据：{str(ev_zh)[:160]}" if ev_zh else "")}
+            return "rechecked", {
+                "en": f"Re-checked on {day}: “{en}” is {said(cur)[0]}."
+                + (f" Evidence read: {str(ev_en)[:160]}" if ev_en else ""),
+                "zh": f"已于 {day} 复查：“{zh}”是“{said(cur)[1]}”。"
+                + (f"读到的证据：{str(ev_zh)[:160]}" if ev_zh else ""),
+            }
         if cur != was:
-            return "rechecked", {"en": f"Re-checked on {day}: “{en}” is now {said(cur)[0]} (it was {said(was)[0]} when you reported it).",
-                                 "zh": f"已于 {day} 复查：“{zh}”现在是“{said(cur)[1]}”（你报告时是“{said(was)[1]}”）。"}
-        return "unchanged", {"en": f"Re-checked on {day}: “{en}” is still {said(cur)[0]}." + (f" Evidence read: {str(ev_en)[:160]}" if ev_en else "") + " If the source has changed since, the next daily scan will show it.",
-                             "zh": f"已于 {day} 复查：“{zh}”仍是“{said(cur)[1]}”。" + (f"读到的证据：{str(ev_zh)[:160]}" if ev_zh else "") + "如果来源之后有改动，下一次每日扫描会体现。"}
+            return "rechecked", {
+                "en": f"Re-checked on {day}: “{en}” is now {said(cur)[0]} (it was {said(was)[0]} when you reported it).",
+                "zh": f"已于 {day} 复查：“{zh}”现在是“{said(cur)[1]}”（你报告时是“{said(was)[1]}”）。",
+            }
+        return "unchanged", {
+            "en": f"Re-checked on {day}: “{en}” is still {said(cur)[0]}."
+            + (f" Evidence read: {str(ev_en)[:160]}" if ev_en else "")
+            + " If the source has changed since, the next daily scan will show it.",
+            "zh": f"已于 {day} 复查：“{zh}”仍是“{said(cur)[1]}”。"
+            + (f"读到的证据：{str(ev_zh)[:160]}" if ev_zh else "")
+            + "如果来源之后有改动，下一次每日扫描会体现。",
+        }
     if r.get("kind") == "add_request" and r.get("target"):
         c = lookup(r["target"])
         if c and c.get("status") in ("scored", "insufficient_evidence") and c.get("page"):
-            return "now_listed", {"en": f"{c['name']} can now be looked up: {c['page']}", "zh": f"{c['name']} 现在可以查询了：{c['page']}"}
+            return "now_listed", {
+                "en": f"{c['name']} can now be looked up: {c['page']}",
+                "zh": f"{c['name']} 现在可以查询了：{c['page']}",
+            }
     return None
 
 
@@ -178,23 +207,44 @@ def digest(day, reports, agg, week_ago, *, usage_failed=False):
     new = [r for r in reports if r.get("day") == day]
     kinds = Counter(r["kind"] for r in new)
     weight = lambda r: r.get("count", 1)
-    lines = [f"# Synthfide feedback digest {day}", "",
-             f"Reports today: {sum(map(weight, new))} ({len(new)} distinct) · by kind: " + ", ".join(f"{k} {n}" for k, n in kinds.most_common()), ""]
+    lines = [
+        f"# Synthfide feedback digest {day}",
+        "",
+        f"Reports today: {sum(map(weight, new))} ({len(new)} distinct) · by kind: "
+        + ", ".join(f"{k} {n}" for k, n in kinds.most_common()),
+        "",
+    ]
     lines += ["## 1. What are people trying to do?", ""]
     lines += [f"- {k}: {n}" for k, n in intents.most_common()] or [f"- {missing}"]
     lines += ["", "## 2. Where does it fail?", ""]
-    lines += [f"- {t} → {o}: {n}" for (t, o), n in outcomes.most_common() if o in ("error", "not_found", "ambiguous")][:15] or ["- no failed calls counted" if agg else f"- {missing}"]
+    lines += [f"- {t} → {o}: {n}" for (t, o), n in outcomes.most_common() if o in ("error", "not_found", "ambiguous")][
+        :15
+    ] or ["- no failed calls counted" if agg else f"- {missing}"]
     # servers and agents are listed separately, so a busy day for one never pushes the other out
     for is_agent in (False, True):
-        rows = [r for r in new if r["kind"] == "wrong_data" and bool(r.get("agent")) == is_agent and (is_agent or not r.get("agent"))]
+        rows = [
+            r
+            for r in new
+            if r["kind"] == "wrong_data" and bool(r.get("agent")) == is_agent and (is_agent or not r.get("agent"))
+        ]
         who = (lambda r: "agent " + str(r.get("agent"))) if is_agent else (lambda r: str(r.get("server")))
         wrong = Counter(f"{who(r)} · {r.get('check') or 'general'}" for r in rows)
         lines += [f"- reported wrong: {k} ({n})" for k, n in wrong.most_common(10)]
-        lines += [f"- [wrong_data, {who(r)}, {r['source']}] {r['message'][:400]}" for r in rows if r.get("message")][:20]
-    for r in sorted((r for r in new if r["kind"] in ("broken", "missing", "confusing", "other", "idea") and r.get("message")), key=weight, reverse=True)[:20]:
-        lines.append(f"- [{r['kind']}{'/' + r['impact'] if r.get('impact') else ''}, {r['source']}, ×{weight(r)}] {r['message'][:400]}")
+        lines += [f"- [wrong_data, {who(r)}, {r['source']}] {r['message'][:400]}" for r in rows if r.get("message")][
+            :20
+        ]
+    for r in sorted(
+        (r for r in new if r["kind"] in ("broken", "missing", "confusing", "other", "idea") and r.get("message")),
+        key=weight,
+        reverse=True,
+    )[:20]:
+        lines.append(
+            f"- [{r['kind']}{'/' + r['impact'] if r.get('impact') else ''}, {r['source']}, ×{weight(r)}] {r['message'][:400]}"
+        )
     lines += ["", "## 3. How do they work around it?", ""]
-    lines += [f"- [{r['source']}] {r.get('message', '')[:400]}" for r in new if r.get("impact") == "workaround"] or ["- none reported"]
+    lines += [f"- [{r['source']}] {r.get('message', '')[:400]}" for r in new if r.get("impact") == "workaround"] or [
+        "- none reported"
+    ]
     lines += ["", "## 4. What works and must stay?", ""]
     votes = Counter()
     for r in new:
@@ -202,13 +252,21 @@ def digest(day, reports, agg, week_ago, *, usage_failed=False):
             votes[(r.get("vote"), r.get("reason") or "")] += weight(r)
     lines += [f"- {v}{' · ' + why if why else ''}: {n}" for (v, why), n in votes.most_common()]
     lines += [f"- [helpful, {r['source']}] {r.get('message', '')[:400]}" for r in new if r["kind"] == "helpful"]
-    lines += [f"- [vote {r.get('vote')}, {r['source']}] {r['message'][:400]}" for r in new if r["kind"] == "vote" and r.get("message")]
+    lines += [
+        f"- [vote {r.get('vote')}, {r['source']}] {r['message'][:400]}"
+        for r in new
+        if r["kind"] == "vote" and r.get("message")
+    ]
     if lines[-1] == "":
         lines.append("- nothing yet")
     lines += ["", "## 5. Did the last changes reduce failures? (today vs. 7 days ago, per call)", ""]
     for date, counts in ((day, agg), ("7 days earlier", week_ago)):
         calls, err, nf = rates(counts)
-        lines.append(f"- {date}: {calls} calls, error rate {err:.1%}, not-found rate {nf:.1%}" if counts else f"- {date}: {missing}")
+        lines.append(
+            f"- {date}: {calls} calls, error rate {err:.1%}, not-found rate {nf:.1%}"
+            if counts
+            else f"- {date}: {missing}"
+        )
     lines.append("")
     return "\n".join(lines)
 
@@ -227,12 +285,19 @@ def public_summary(day, reports, settled, agg, *, usage_failed=False):
     elif not agg:
         usage = NO_USAGE
     else:
-        usage = (f"Tool calls / 工具使用次数：{calls} · Failed / 失败占比：{e:.1%} · "
-                 f"No results / 未找到结果占比：{n:.1%}")
-    return "\n".join([f"### Feedback / 反馈 {day}", "",
-                      f"- Reports / 当天反馈：{total} ({len(new)} distinct / 去重后 {len(new)} 条)",
-                      f"- Automatic replies this run / 本次自动回复：{settled}",
-                      f"- {usage}", ""])
+        usage = (
+            f"Tool calls / 工具使用次数：{calls} · Failed / 失败占比：{e:.1%} · No results / 未找到结果占比：{n:.1%}"
+        )
+    return "\n".join(
+        [
+            f"### Feedback / 反馈 {day}",
+            "",
+            f"- Reports / 当天反馈：{total} ({len(new)} distinct / 去重后 {len(new)} 条)",
+            f"- Automatic replies this run / 本次自动回复：{settled}",
+            f"- {usage}",
+            "",
+        ]
+    )
 
 
 def run(kv, now=None, server_data=None, lookup=None, out=sys.stdout, show=False):
@@ -271,10 +336,19 @@ def run(kv, now=None, server_data=None, lookup=None, out=sys.stdout, show=False)
         if res and writable:
             updated = dict(r, status=res[0], note=res[1], updated=now.isoformat().replace("+00:00", "Z"))
             try:
-                kv.put(k["name"], json.dumps(updated, ensure_ascii=False), expiration=k.get("expiration"), ttl=None if k.get("expiration") else 30 * 86400)
+                kv.put(
+                    k["name"],
+                    json.dumps(updated, ensure_ascii=False),
+                    expiration=k.get("expiration"),
+                    ttl=None if k.get("expiration") else 30 * 86400,
+                )
             except Exception as exc:
                 writable = False
-                warn("Replies paused. Pending feedback will be checked again.", "已暂停回复，稍后会重新检查待处理的反馈。", exc)
+                warn(
+                    "Replies paused. Pending feedback will be checked again.",
+                    "已暂停回复，稍后会重新检查待处理的反馈。",
+                    exc,
+                )
             else:
                 settled += 1
                 r = updated
@@ -314,7 +388,12 @@ def set_state(kv, ref, state, en, zh, now=None):
     r = json.loads(raw)
     r["status"], r["note"] = state, {"en": en.strip(), "zh": zh.strip()}
     r["updated"] = (now or datetime.now(timezone.utc)).isoformat().replace("+00:00", "Z")
-    kv.put(f"fb:{ref}", json.dumps(r, ensure_ascii=False), expiration=k.get("expiration"), ttl=None if k.get("expiration") else 30 * 86400)
+    kv.put(
+        f"fb:{ref}",
+        json.dumps(r, ensure_ascii=False),
+        expiration=k.get("expiration"),
+        ttl=None if k.get("expiration") else 30 * 86400,
+    )
     return r
 
 
@@ -324,7 +403,7 @@ if __name__ == "__main__":
         raise SystemExit("CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID are required")
     if "--set" in sys.argv:
         i = sys.argv.index("--set")
-        ref, state, en, zh = (sys.argv[i + 1:i + 5] + ["", "", "", ""])[:4]
+        ref, state, en, zh = (sys.argv[i + 1 : i + 5] + ["", "", "", ""])[:4]
         set_state(KV(tok, acc), ref, state, en, zh)
     else:
         kv = KV(tok, acc)

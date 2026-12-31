@@ -1,4 +1,5 @@
 """Site-wide rules that once broke: pages work without JavaScript, wording stays current, examples stay valid."""
+
 from datetime import datetime, timedelta, timezone
 import json
 import os
@@ -28,6 +29,7 @@ class WorksWithoutJavaScript(unittest.TestCase):
 
     def test_the_way_to_an_id_shows_only_while_the_one_switch_is_on(self):
         import tools_nav as N
+
         en, zh = (lambda e, z: e), (lambda e, z: z)
         off, on = {"opened": None, "last": "2027-03-31"}, {"opened": "2027-01-05", "last": "2027-03-31"}
         for tr in (en, zh):
@@ -38,11 +40,16 @@ class WorksWithoutJavaScript(unittest.TestCase):
             self.assertIn('class="portraits" hidden', block)
             self.assertEqual(12, block.count('data-hero="'))
             self.assertEqual(1, block.count('aria-pressed="true"'))
-            self.assertNotIn('<img', block)
+            self.assertNotIn("<img", block)
             for i in range(12):
-                self.assertIn(f'aria-label="{tr("Character", "角色")} {i+1}" aria-pressed="{str(i == 3).lower()}" '
-                              f'data-hero="/{N.image_url(f"art/lead{i}.webp")}"', block)
-            self.assertIn(f'--hero:url(/{N.image_url("art/lead3.webp")});--scene:url(/{N.image_url("art/b5.webp")})', block)
+                self.assertIn(
+                    f'aria-label="{tr("Character", "角色")} {i + 1}" aria-pressed="{str(i == 3).lower()}" '
+                    f'data-hero="/{N.image_url(f"art/lead{i}.webp")}"',
+                    block,
+                )
+            self.assertIn(
+                f"--hero:url(/{N.image_url('art/lead3.webp')});--scene:url(/{N.image_url('art/b5.webp')})", block
+            )
             self.assertIn(tr("12 characters, 10 colors", "12 个角色，10 种颜色"), block)
             self.assertEqual("", N.sign_in(tr, off) + N.get_id("/", tr, off) + N.get_id_line(tr, off))
             self.assertIn('data-until="2027-04-01T00:00:00-12:00"', N.get_id("/", tr, on))
@@ -61,6 +68,7 @@ class WorksWithoutJavaScript(unittest.TestCase):
 
     def test_the_website_way_says_whom_it_is_for_and_opens_with_the_way_to_an_id(self):
         import tools_nav as N
+
         path, en, zh = N.VERIFY
         for p in (("index.html",), ("zh", "index.html"), ("404.html",), ("privacy", "index.html")):
             page = read(*p)
@@ -68,9 +76,12 @@ class WorksWithoutJavaScript(unittest.TestCase):
             self.assertIn(zh if p[0] == "zh" else en, page)
             for old in ("Show an agent is yours", "证明智能体", "Verify an agent with"):
                 self.assertNotIn(old, page, p)
-        self.assertIn('<section class="mhero">{no_website(root, T)}<div class="tag">{T(*VERIFY[1:])}</div>', read("agents", "agent_build.py"))
+        self.assertIn(
+            '<section class="mhero">{no_website(root, T)}<div class="tag">{T(*VERIFY[1:])}</div>',
+            read("agents", "agent_build.py"),
+        )
         home = read("site", "build.py")
-        self.assertIn('</div>{stage(r,tr)}</section>\n{get_id(r, tr)}\n<section id="how">', home)
+        self.assertIn('</div>{stage(r, tr)}</section>\n{get_id(r, tr)}\n<section id="how">', home)
         self.assertRegex(home, r'<div class="free">[^\n]*</div>\n<div class="owner" id="claim">[^\n]*\n  <a id="early"')
         self.assertIn('<section id="daily"', home)
         self.assertNotIn("id_jump(", home)
@@ -82,22 +93,27 @@ class WorksWithoutJavaScript(unittest.TestCase):
 
     def test_404_is_built_from_the_page_frame(self):
         import sys
+
         sys.path.insert(0, os.path.join(ROOT, "mcp-score"))
         import build
+
         self.assertEqual(read("404.html"), build.not_found_page())
 
     def test_privacy_page_is_built_from_the_page_frame(self):
         import sys
+
         sys.path.insert(0, os.path.join(ROOT, "mcp-score"))
         import build
+
         self.assertEqual(read("privacy", "index.html"), build.privacy_page())
         for p in (("index.html",), ("zh", "index.html"), ("404.html",)):
-            self.assertIn('privacy/', read(*p))
+            self.assertIn("privacy/", read(*p))
         for p in (("404.html",), ("privacy", "index.html")):  # every page frame links the signed daily records
-            self.assertIn('mcp/archive/', read(*p))
+            self.assertIn("mcp/archive/", read(*p))
 
     def test_explorers_page_is_built_from_the_page_frame_and_linked_from_home(self):
         import build
+
         page = read("explorers", "index.html")
         self.assertEqual(page, build.explorers_page())
         self.assertIn("2027 年 3 月 31 日前", page)
@@ -112,21 +128,31 @@ class WorksWithoutJavaScript(unittest.TestCase):
         self.assertEqual(page.count('id="now"></script>'), 1)  # mcp-server/owner fills it
         self.assertIn('"explorers/index.html"', read(".github", "workflows", "keys-worker.yml"))
 
-    def test_a_pull_request_never_publishes_its_own_pages(self):  # its run writes to the live Workers, so a new page once went out before it was merged
+    def test_a_pull_request_never_publishes_its_own_pages(
+        self,
+    ):  # its run writes to the live Workers, so a new page once went out before it was merged
         flow = read(".github", "workflows", "site-cloudflare.yml")
         pages = re.search(r"= pull_request \]; then.*?for f in ([^;]+); do", flow, re.S)
         self.assertLess(pages.end(), flow.index("cp -n 404.html _site/"))
         self.assertEqual(set(pages[1].split()), {"404.html"} | set(re.findall(r"cp ([\w-]+/index\.html) _site/", flow)))
-        branch = flow[pages.end():].split("else", 1)[1].split("\n          fi", 1)[0]
+        branch = flow[pages.end() :].split("else", 1)[1].split("\n          fi", 1)[0]
         self.assertIn("cp -n check-first/index.html _site/check-first/", branch)
 
     def test_terms_page_is_built_in_both_languages_and_every_footer_links_it(self):
         import sys
+
         sys.path.insert(0, os.path.join(ROOT, "mcp-score"))
         import build
+
         self.assertEqual(read("terms", "index.html"), build.terms_page())
-        for p in (("index.html",), ("zh", "index.html"), ("404.html",), ("privacy", "index.html"), ("terms", "index.html")):
-            self.assertIn('terms/', read(*p), p)
+        for p in (
+            ("index.html",),
+            ("zh", "index.html"),
+            ("404.html",),
+            ("privacy", "index.html"),
+            ("terms", "index.html"),
+        ):
+            self.assertIn("terms/", read(*p), p)
         for (en, zh), items in build.TERMS_SECTIONS:
             for a, b in ((en, zh), *items):
                 self.assertNotRegex(a, r"[\u4e00-\u9fff]")
@@ -134,6 +160,7 @@ class WorksWithoutJavaScript(unittest.TestCase):
 
     def test_every_line_of_the_privacy_page_is_in_both_languages_and_the_contents_lead_to_it(self):
         import build
+
         page = build.privacy_page()
         pairs = []
 
@@ -143,6 +170,7 @@ class WorksWithoutJavaScript(unittest.TestCase):
             elif isinstance(x, tuple):
                 for y in x:
                     walk(y)
+
         for i, title, blocks in build.privacy.SECTIONS:
             self.assertEqual((page.count(f'href="#{i}"'), page.count(f'id="{i}"')), (1, 1), i)
             for y in (title, *(b[1:] for b in blocks)):
@@ -155,9 +183,13 @@ class WorksWithoutJavaScript(unittest.TestCase):
     def test_free_time_and_locking_are_written_exactly_while_they_are_in_use(self):
         import json
         import build
+
         plans = json.loads(read("mcp-server", "keys", "plans.json"))
         p, terms = build.privacy, build.SPACE_TERMS
-        for page, words in ((build.privacy_page(), (p.TIME_KEPT[1], p.REMINDED[1], p.TIME_FOR[1], p.ITEMS_LOCKED)), (build.terms_page(), terms[1])):
+        for page, words in (
+            (build.privacy_page(), (p.TIME_KEPT[1], p.REMINDED[1], p.TIME_FOR[1], p.ITEMS_LOCKED)),
+            (build.terms_page(), terms[1]),
+        ):
             for en, zh in words:
                 self.assertEqual((en in page, zh in page), (plans["count"], plans["count"]), en)
         for en, zh in (*p.TIME_KEPT, *p.REMINDED, *p.TIME_FOR, p.ITEMS_KEPT, p.ITEMS_LOCKED, terms[0], *terms[1]):
@@ -170,12 +202,14 @@ class WorksWithoutJavaScript(unittest.TestCase):
 
     def test_privacy_names_the_visit_statistics_and_sign_in_keeps_them_out(self):
         import build
+
         page = build.privacy_page()
         self.assertIn("Cloudflare Web Analytics records", page)
         self.assertIn("Cloudflare 的访问统计会记录", page)
 
     def test_privacy_explains_individual_calls_in_both_languages(self):
         import build
+
         page = build.privacy_page()
         self.assertGreater(build.privacy.UPDATED, "2026-12-24")
         self.assertEqual(read("privacy", "index.html"), page)
@@ -241,8 +275,8 @@ class WorksWithoutJavaScript(unittest.TestCase):
 
     def test_phone_table_cards_only_with_js(self):
         css = read("mcp-score", "static", "mcp.css")
-        block = css[css.find("@media(max-width:640px){\n  html:not(.js) .rules"):]
-        block = block[:block.find("\n}")]
+        block = css[css.find("@media(max-width:640px){\n  html:not(.js) .rules") :]
+        block = block[: block.find("\n}")]
         for line in block.splitlines()[2:]:
             if ".rules" in line:
                 self.assertTrue(line.strip().startswith(".js "), line)
@@ -256,14 +290,31 @@ class WorksWithoutJavaScript(unittest.TestCase):
 
 
 class CurrentWording(unittest.TestCase):
-    FILES = ("README.md", "README.zh.md", "llms.txt", os.path.join("mcp-server", "llms.txt"),
-             os.path.join("mcp-server", "README.md"), os.path.join("mcp-server", "README.zh-CN.md"), os.path.join("mcp-server", "src", "tools.ts"), os.path.join("mcp-score", "README.md"),
-             os.path.join("mcp-score", "README.zh.md"), "index.html", os.path.join("zh", "index.html"))
+    FILES = (
+        "README.md",
+        "README.zh.md",
+        "llms.txt",
+        os.path.join("mcp-server", "llms.txt"),
+        os.path.join("mcp-server", "README.md"),
+        os.path.join("mcp-server", "README.zh-CN.md"),
+        os.path.join("mcp-server", "src", "tools.ts"),
+        os.path.join("mcp-score", "README.md"),
+        os.path.join("mcp-score", "README.zh.md"),
+        "index.html",
+        os.path.join("zh", "index.html"),
+    )
 
     def test_no_old_names_or_badge_on_home_and_in_docs(self):
         for f in self.FILES:
             t = read(f)
-            for w in ("First Projects", "首批项目", "README badge", "README 徽章", "verified in the daily scan", "每日扫描核验"):
+            for w in (
+                "First Projects",
+                "首批项目",
+                "README badge",
+                "README 徽章",
+                "verified in the daily scan",
+                "每日扫描核验",
+            ):
                 self.assertNotIn(w, t, f)
 
     def test_score_badges_keep_english_and_support_chinese(self):
@@ -294,9 +345,9 @@ class CurrentWording(unittest.TestCase):
             root = Path(out)
             names = ("io.github.demo/tool", "io.github.demo/tool.zh", "io.github.demo/team/tool")
             registry = root / "registry.json"
-            registry.write_text(json.dumps([
-                {"server": {"name": name, "version": "1.0.0"}} for name in names
-            ]), encoding="utf-8")
+            registry.write_text(
+                json.dumps([{"server": {"name": name, "version": "1.0.0"}} for name in names]), encoding="utf-8"
+            )
             build.main(str(registry), str(root / "missing.json"), out, False)
             for name in names:
                 r = json.loads((root / "mcp/api" / (name + ".json")).read_text(encoding="utf-8"))
@@ -315,16 +366,27 @@ class CurrentWording(unittest.TestCase):
     def test_no_promise_of_a_card_for_every_server(self):
         for f in self.FILES:
             t = read(f)
-            for w in ("Each scored server gets a shareable score card", "Every scored server also gets a shareable score card",
-                      "每个已出分的服务器还有一张可分享的分数卡", "with its tier medal and a score card.",
-                      "还有等级奖章和分数卡", "also show a tier medal and score card.", "as a score card image with a short summary"):
+            for w in (
+                "Each scored server gets a shareable score card",
+                "Every scored server also gets a shareable score card",
+                "每个已出分的服务器还有一张可分享的分数卡",
+                "with its tier medal and a score card.",
+                "还有等级奖章和分数卡",
+                "also show a tier medal and score card.",
+                "as a score card image with a short summary",
+            ):
                 self.assertNotIn(w, t, f)
 
     def test_early_number_only_when_it_qualifies(self):
         for f in self.FILES + (os.path.join("mcp-score", "build.py"),):
             t = read(f)
-            for w in ("place number come back at once", "结果和早期认领编号当场返回", "and an Early Claim place while places last",
-                      "get an Early Claim label", "早期认领”标识"):
+            for w in (
+                "place number come back at once",
+                "结果和早期认领编号当场返回",
+                "and an Early Claim place while places last",
+                "get an Early Claim label",
+                "早期认领”标识",
+            ):
                 self.assertNotIn(w, t, f)
         for f in ("index.html", os.path.join("zh", "index.html")):
             t = read(f)
@@ -340,8 +402,10 @@ class CurrentWording(unittest.TestCase):
 class ValidExamples(unittest.TestCase):
     """Verify examples are valid JSON and never name a method on their own: the method is the one claim/start
     lists for the step that was done (a GitHub namespace has no domain for DNS; a repository-less one has no file)."""
+
     def test_claim_verify_examples_are_json(self):
         import project_guides
+
         for t in (read("llms.txt"), read("mcp-server", "llms.txt"), *project_guides.CLAIM):
             t = t.replace("&quot;", '"').replace("&lt;", "<").replace("&gt;", ">")
             m = re.search(r'claim/verify[^{]*(\{"name":"<[^>]+>","method":"<[^>]+>"\})', t)
@@ -351,6 +415,7 @@ class ValidExamples(unittest.TestCase):
         self.assertNotIn('{\\"name\\",\\"method\\",\\"gist\\"}', js)
         self.assertNotIn('"file":"dns"', js)
         self.assertIn('\\"method\\":\\"<METHOD>\\"}', js)
+
 
 class FeedbackSendsOnce(unittest.TestCase):
     def test_home_box_ignores_a_second_send_while_one_is_on_its_way(self):
@@ -366,6 +431,7 @@ class FeedbackSendsOnce(unittest.TestCase):
 class SecondRound(unittest.TestCase):
     def setUp(self):
         import sys
+
         for d in ("mcp-score",):
             p = os.path.join(ROOT, d)
             if p not in sys.path:
@@ -374,10 +440,13 @@ class SecondRound(unittest.TestCase):
     def test_early_list_holds_only_numbered_places(self):
         import claims as C
         import time
+
         now = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
         base = {"active": True, "last_verified": now, "early": True, "early_awarded": True}
-        ledger = {"a/one": dict(base, early_no=2, early_owner="x", owner="github:x"),
-                  "b/two": dict(base, early_no=None, early_owner="y", owner="github:y")}
+        ledger = {
+            "a/one": dict(base, early_no=2, early_owner="x", owner="github:x"),
+            "b/two": dict(base, early_no=None, early_owner="y", owner="github:y"),
+        }
         rows = C.early_status(ledger)["servers"]
         self.assertEqual([r["name"] for r in rows], ["a/one"])
         self.assertTrue(all(r["no"] for r in rows))
@@ -419,60 +488,86 @@ class ThirdRound(unittest.TestCase):
     def test_noscript_note_shows_both_languages(self):
         b = read("mcp-score", "site_search.py")
         i = b.index("<noscript>")
-        self.assertNotIn("{T(", b[i:b.find("</noscript>", i)])
+        self.assertNotIn("{T(", b[i : b.find("</noscript>", i)])
 
 
 class ExampleCards(unittest.TestCase):
     """The /mcp/ example cards: a readable bold line, and no two lines in the same grid cell."""
+
     def test_short_title(self):
         import sys
+
         sys.path.insert(0, os.path.join(ROOT, "mcp-score"))
         import build
+
         st = build.short_title
         self.assertEqual(st({"name": "com.notion/mcp", "title": "com.notion/mcp"}), "Notion")
         self.assertEqual(st({"name": "com.stripe/mcp", "title": ""}), "Stripe")
         self.assertEqual(st({"name": "io.github.github/github-mcp-server", "title": "GitHub"}), "GitHub")
         self.assertEqual(st({"name": "com.cloudflare.mcp/mcp", "title": "com.cloudflare.mcp/mcp"}), "Cloudflare")
-        self.assertEqual(st({"name": "io.github.synthfide/synthfide-mcp", "title": "io.github.synthfide/synthfide-mcp"}), "synthfide-mcp")
+        self.assertEqual(
+            st({"name": "io.github.synthfide/synthfide-mcp", "title": "io.github.synthfide/synthfide-mcp"}),
+            "synthfide-mcp",
+        )
 
     def test_cards_without_a_medal_keep_name_id_and_score_apart(self):
         # pages built before the medal, served with a newer stylesheet, must not stack text in one cell
         css = read("mcp-score", "static", "mcp.css")
         self.assertIn(".excard:not(:has(img)){grid-template-columns:minmax(0,1fr) auto", css)
-        for sel, place in ((">b", "grid-column:1;grid-row:1"), (">code", "grid-column:1;grid-row:2"), (">span", "grid-column:2;grid-row:1/3")):
+        for sel, place in (
+            (">b", "grid-column:1;grid-row:1"),
+            (">code", "grid-column:1;grid-row:2"),
+            (">span", "grid-column:2;grid-row:1/3"),
+        ):
             self.assertIn(f".excard:not(:has(img)){sel}{{{place}", css)
 
 
 class NoLearningNeeded(unittest.TestCase):
     """Search boxes ask for a name people know; terms like "Registry name" or "repository address" stay out of them."""
+
     def test_search_labels_use_plain_words(self):
         for f in ("index.html", os.path.join("zh", "index.html"), "404.html"):
             t = read(f)
             i = t.find('<form class="')
-            form = t[i:t.find("</form>", i)]
+            form = t[i : t.find("</form>", i)]
             for w in ("Registry", "仓库", "repository", "io.github.you"):
                 self.assertNotIn(w, form, f)
 
     def test_aliases_include_hosts_and_unscoped_packages_without_private_parameters(self):
         import build
-        report = dict(websiteUrl="https://www.brand.example/docs", remotes=["https://api.brand.example/path?key=redacted"],
-                      packages=[{"id": "brand-cli"}, {"id": "https://example.org/no"}])
+
+        report = dict(
+            websiteUrl="https://www.brand.example/docs",
+            remotes=["https://api.brand.example/path?key=redacted"],
+            packages=[{"id": "brand-cli"}, {"id": "https://example.org/no"}],
+        )
         self.assertEqual(build.search_aliases(report), ["api.brand.example", "brand-cli", "brand.example"])
 
     def test_daily_delegation_uses_the_known_domain_and_full_card(self):
         import daily
+
         for lang, domain, records in (("en", "<domain>", "my own records"), ("zh-CN", "<域名>", "我自己掌握")):
             step = daily.STEPS[lang].split("\n3. ")[1]
             self.assertNotIn("check_mcp", step)
-            for part in (records, "example.com", "check_delegation_statement", "agent_card_url",
-                         "/delegation?principal=" + domain + "&agent="):
+            for part in (
+                records,
+                "example.com",
+                "check_delegation_statement",
+                "agent_card_url",
+                "/delegation?principal=" + domain + "&agent=",
+            ):
                 self.assertIn(part, step)
 
     def test_preparation_matches_the_three_ownership_checks(self):
         import project_guides
-        for text, terms in zip(project_guides.PREPARE, [
+
+        for text, terms in zip(
+            project_guides.PREPARE,
+            [
                 ("public, readable", "owner", "exact registered name", "subdomain"),
-                ("公开可读", "所有者", "完全一致的登记名", "子域名")]):
+                ("公开可读", "所有者", "完全一致的登记名", "子域名"),
+            ],
+        ):
             step = text.split("\n3. ")[1].split("\n")[0]
             for term in ("io.github", "server.json", "mcpName", "mcp-name", *terms):
                 self.assertIn(term, step)
@@ -482,6 +577,7 @@ class NoLearningNeeded(unittest.TestCase):
     def test_daily_heading_matches_navigation(self):
         import build
         from tools_nav import NAV
+
         _, en, zh = NAV[-1]
         self.assertIn(f"<h2>{en}</h2>", read("index.html"))
         self.assertIn(f"<h2>{zh}</h2>", read("zh/index.html"))
@@ -490,19 +586,25 @@ class NoLearningNeeded(unittest.TestCase):
 
     def test_disabled_search_keeps_examples_without_scripts(self):
         import build
+
         for page in (read("index.html"), read("zh/index.html"), read("404.html"), build.index_page([], "../", 0)):
             form = page.split('<form class="hsearch"')[1].split("</form>")[0]
             self.assertRegex(form, r'<input id="hq"[^>]* disabled')
             self.assertRegex(form, r'<button type="submit"[^>]* disabled')
-            self.assertRegex(form, r'<noscript>.*JavaScript.*开启.*</noscript>')
+            self.assertRegex(form, r"<noscript>.*JavaScript.*开启.*</noscript>")
             self.assertNotIn(" name=", form)
             self.assertIn('id="examples"', form)
-            self.assertIn('>Stripe</a>', form)
+            self.assertIn(">Stripe</a>", form)
 
     def test_tools_page_shows_the_day_of_the_latest_checks_not_of_the_build(self):
         import build
-        rows = [{"score": 80, "checked_at": "2020-01-02T03:04:05Z"}, {"score": 70, "checked_at": "2020-01-01T00:00:00Z"},
-                {"score": 60, "checked_at": None}, {"score": None, "checked_at": "2020-01-09T00:00:00Z"}]
+
+        rows = [
+            {"score": 80, "checked_at": "2020-01-02T03:04:05Z"},
+            {"score": 70, "checked_at": "2020-01-01T00:00:00Z"},
+            {"score": 60, "checked_at": None},
+            {"score": None, "checked_at": "2020-01-09T00:00:00Z"},
+        ]
         base = {"name": "a.b/c", "title": "C", "tier": "Gold", "passed": 1, "total": 2, "checks": [], "description": ""}
         page = build.index_page([base | r for r in rows], "../", 4)
         self.assertIn("latest checks 2020-01-02", page)
@@ -512,12 +614,18 @@ class NoLearningNeeded(unittest.TestCase):
 
     def test_an_agent_named_after_its_website_is_one_example(self):
         from site_search import examples
-        for agent, shown in ((("vibeanalysis.live", "VibeAnalysis.live"), ["VibeAnalysis.live"]),
-                             (("looloomi.ai", "CometCloud AI"), ["CometCloud AI", "looloomi.ai"])):
-            self.assertEqual(re.findall(r'agents/a/[^"]+">([^<]+)</a>', examples("./", agent, ("Tools", "AI agents"))), shown)
+
+        for agent, shown in (
+            (("vibeanalysis.live", "VibeAnalysis.live"), ["VibeAnalysis.live"]),
+            (("looloomi.ai", "CometCloud AI"), ["CometCloud AI", "looloomi.ai"]),
+        ):
+            self.assertEqual(
+                re.findall(r'agents/a/[^"]+">([^<]+)</a>', examples("./", agent, ("Tools", "AI agents"))), shown
+            )
 
     def test_home_tool_examples_are_available_on_mcp(self):
         import build
+
         for f in ("index.html", "zh/index.html"):
             examples = re.findall(r'data-n="([^"]+)"', read(f))
             self.assertEqual(examples, ["com.stripe/mcp", "com.notion/mcp", "npx @playwright/mcp"])
@@ -525,6 +633,7 @@ class NoLearningNeeded(unittest.TestCase):
 
     def test_moved_content_and_shared_instructions(self):
         import build
+
         tools = build.index_page([], "../", 0)
         for anchor in ("how", "tiers", "developers", "prepare", "claim-guide", "agent"):
             self.assertEqual(tools.count(f'id="{anchor}"'), 1)
@@ -551,6 +660,7 @@ class NoLearningNeeded(unittest.TestCase):
         import build
         import hashlib
         from pathlib import Path
+
         search = Path(ROOT, "assets/search.js").read_bytes()
         bundle = build.mcp_js().encode()
         self.assertEqual(bundle.count(search.replace(b"\r\n", b"\n")), 1)
@@ -567,19 +677,25 @@ class NoLearningNeeded(unittest.TestCase):
 
 class PlainWordsForPeople(unittest.TestCase):
     """What people read says what to do in everyday words; codes and technical names stay in data for agents."""
+
     def test_nav_names_what_you_get(self):
         for f in ("index.html", os.path.join("zh", "index.html"), "404.html"):
             t = read(f)
-            nav = t[t.find('<nav'):t.find('</nav>')]
+            nav = t[t.find("<nav") : t.find("</nav>")]
             self.assertNotIn("Developers", nav, f)
             self.assertNotIn("开发者接入", nav, f)
             self.assertIn("mcp/use/", nav, f)
 
     def test_claim_texts_skip_jargon(self):
         import sys
+
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
         import build as BD
-        early = BD.early_page({"limit": 500, "remaining": 499, "full": False, "awarded_total": 1, "active_total": 1, "servers": []}, "../../")
+
+        early = BD.early_page(
+            {"limit": 500, "remaining": 499, "full": False, "awarded_total": 1, "active_total": 1, "servers": []},
+            "../../",
+        )
         # the text people read stays plain; the copy-ready prompt is written for their AI assistant
         people = re.sub(r'<div class="prompt">.*?</div></div>', "", early, flags=re.S)
         people = re.sub(r'<blockquote id="early-prompt-[^"]+"[^>]*>.*?</blockquote>', "", people, flags=re.S)
@@ -589,29 +705,52 @@ class PlainWordsForPeople(unittest.TestCase):
     def test_early_page_hands_the_agent_prompt_over_itself(self):
         # Early Claim used to say "on the server page, expand ..." and people could not find it: the prompt is on the page, with a copy button
         import sys
+
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
         import build as BD
-        early = BD.early_page({"limit": 500, "remaining": 499, "full": False, "awarded_total": 1, "active_total": 1, "servers": []}, "../../")
+
+        early = BD.early_page(
+            {"limit": 500, "remaining": 499, "full": False, "awarded_total": 1, "active_total": 1, "servers": []},
+            "../../",
+        )
         self.assertIn('data-copy-lang="early-prompt"', early)
         for l in ("en", "zh-CN"):
-            self.assertRegex(early, rf'<blockquote id="early-prompt-{l}" lang="{l}">[^<]*claim_server[^<]*/claim/verify')
+            self.assertRegex(
+                early, rf'<blockquote id="early-prompt-{l}" lang="{l}">[^<]*claim_server[^<]*/claim/verify'
+            )
         # the assistant stops on a server already claimed, asks when the project names more than one, and verifies with every field the tool needs
-        for w in ("already claimed", "ask me which one", "If you find no name", 'same name, action &quot;verify&quot;', "已经认领过", "先问我认领哪一个", "找不到名称", "name 不变", "发给 AI 助手", "For your AI assistant"):
+        for w in (
+            "already claimed",
+            "ask me which one",
+            "If you find no name",
+            "same name, action &quot;verify&quot;",
+            "已经认领过",
+            "先问我认领哪一个",
+            "找不到名称",
+            "name 不变",
+            "发给 AI 助手",
+            "For your AI assistant",
+        ):
             self.assertIn(w, early)
         self.assertNotIn("<b>prompt</b>", early)
         for w in ("On your server's page, open", "在服务器页面展开"):
             self.assertNotIn(w, early)
-        full = BD.early_page({"limit": 500, "remaining": 0, "full": True, "awarded_total": 500, "active_total": 500, "servers": []}, "../../")
+        full = BD.early_page(
+            {"limit": 500, "remaining": 0, "full": True, "awarded_total": 500, "active_total": 500, "servers": []},
+            "../../",
+        )
         self.assertNotIn("early-prompt", full)
         src = open(os.path.join(os.path.dirname(__file__), "..", "build.py"), encoding="utf-8").read()
-        sec = src[src.find('<section id="claim">'):src.find('</section>', src.find('<section id="claim">'))]
+        sec = src[src.find('<section id="claim">') : src.find("</section>", src.find('<section id="claim">'))]
         for w in ("DNS", "claim_server", "io.github", "TXT"):
             self.assertNotIn(w, sec)
 
     def test_use_page_puts_the_text_to_copy_first(self):
         import sys
+
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
         import build as BD
+
         t = BD.use_page("../../")
         self.assertLess(t.find('data-copy-lang="use-prompt"'), t.find('<ol class="steps">'))
         self.assertIn("use-prompt-zh-CN", t)
@@ -619,6 +758,7 @@ class PlainWordsForPeople(unittest.TestCase):
     def test_team_packages_hold_the_same_address_and_only_the_check(self):
         import tomllib
         import build as BD
+
         address = "https://mcp.synthfide.com/mcp?via=direct&m=package"
         for key, _, files in BD.PACKAGES:
             for path, dest, _ in files:
@@ -627,31 +767,61 @@ class PlainWordsForPeople(unittest.TestCase):
                     self.assertIn("(" + path + ")", read("integrations", doc))
                     self.assertIn(dest, read("integrations", doc))
                 # every Synthfide address in a package is the committed one, nothing else
-                self.assertLessEqual(set(re.findall(r"https://mcp\.synthfide\.com/mcp[^\s\"'`)]*", text)), {address}, path)
+                self.assertLessEqual(
+                    set(re.findall(r"https://mcp\.synthfide\.com/mcp[^\s\"'`)]*", text)), {address}, path
+                )
                 # reports stay off: the only mention of report_outcome is the instruction not to call it without agreement
                 for line in text.splitlines():
                     if "report_outcome" in line:
-                        self.assertRegex(line, r"(Do not call `report_outcome` unless the user has agreed|用户同意回报之前，不调用 `report_outcome`|only after the user agrees|用户同意回报后才调用)", path)
+                        self.assertRegex(
+                            line,
+                            r"(Do not call `report_outcome` unless the user has agreed|用户同意回报之前，不调用 `report_outcome`|only after the user agrees|用户同意回报后才调用)",
+                            path,
+                        )
                 if path.endswith(".json"):
                     self.assertEqual(json.loads(text)["mcpServers"]["synthfide"]["url"], address)
                 if path.endswith(".toml"):
                     self.assertEqual(tomllib.loads(text), {"mcp_servers": {"synthfide": {"url": address}}})
-        self.assertEqual(json.loads(read("integrations", "claude-code", "mcp.json"))["mcpServers"]["synthfide"]["type"], "http")
-        self.assertRegex(read("integrations", "claude-code/synthfide-check/SKILL.md"), r"^---\nname: synthfide-check\ndescription: .+\n---\n")
-        self.assertRegex(read("integrations", "cursor/synthfide-check.mdc"), r"^---\ndescription: .+\nalwaysApply: true\n---\n")
+        self.assertEqual(
+            json.loads(read("integrations", "claude-code", "mcp.json"))["mcpServers"]["synthfide"]["type"], "http"
+        )
+        self.assertRegex(
+            read("integrations", "claude-code/synthfide-check/SKILL.md"),
+            r"^---\nname: synthfide-check\ndescription: .+\n---\n",
+        )
+        self.assertRegex(
+            read("integrations", "cursor/synthfide-check.mdc"), r"^---\ndescription: .+\nalwaysApply: true\n---\n"
+        )
         reports = read("integrations", "reports.md")
-        for word in ("report_outcome", "report.ticket", "outcome", "decision", "30", "24", "stage and kind of problem", "one shared by all reports from your network", "出错环节和问题类型", "由你这个网络的所有回报共用"):
+        for word in (
+            "report_outcome",
+            "report.ticket",
+            "outcome",
+            "decision",
+            "30",
+            "24",
+            "stage and kind of problem",
+            "one shared by all reports from your network",
+            "出错环节和问题类型",
+            "由你这个网络的所有回报共用",
+        ):
             self.assertIn(word, reports)
 
     def test_setup_commands_pass_the_same_address_in_every_shell(self):
         import shutil, subprocess
+
         address = "https://mcp.synthfide.com/mcp?via=direct&m=package"
-        cmd = re.search(r"^claude mcp add .+$", read("integrations", "claude-code/synthfide-check/SKILL.md"), re.M).group(0)
+        cmd = re.search(
+            r"^claude mcp add .+$", read("integrations", "claude-code/synthfide-check/SKILL.md"), re.M
+        ).group(0)
         self.assertIn(f'"{address}"', cmd)  # quoted: zsh would read "?" as a file pattern
         # run the command exactly as copied, with "claude" standing in as a function that prints its last argument
-        sh = "claude() { for a in \"$@\"; do :; done; printf '%s\\n' \"$a\"; }; " + cmd
-        shells = {"bash": ["bash", "-c", sh], "zsh": ["zsh", "-c", sh],
-                  "pwsh": ["pwsh", "-NoProfile", "-Command", "function claude { $args[-1] }; " + cmd]}
+        sh = 'claude() { for a in "$@"; do :; done; printf \'%s\\n\' "$a"; }; ' + cmd
+        shells = {
+            "bash": ["bash", "-c", sh],
+            "zsh": ["zsh", "-c", sh],
+            "pwsh": ["pwsh", "-NoProfile", "-Command", "function claude { $args[-1] }; " + cmd],
+        }
         for name, argv in shells.items():
             if not shutil.which(argv[0]):
                 if os.environ.get("SHELL_TESTS"):  # set where the shells are installed (mcp-score-tests.yml)
@@ -663,78 +833,126 @@ class PlainWordsForPeople(unittest.TestCase):
     def test_use_page_offers_the_team_text_and_each_package(self):
         from html import unescape
         import build as BD
+
         page = BD.use_page("../../")
         self.assertEqual(page.count('data-copy-lang="team-prompt"'), 1)
         # title, explanation, text and files sit in one card, closed at first, and nothing of it is outside
-        card = page[page.index('<details class="fold team"><summary><h2>'):page.index("Building your own tools?")]
+        card = page[page.index('<details class="fold team"><summary><h2>') : page.index("Building your own tools?")]
         self.assertEqual(card.count("<details"), card.count("</details>"))
         for part in ('id="team"', 'data-copy-lang="team-prompt"', 'id="pkg-rules"', 'data-copy="pkg-agents-0"'):
             self.assertIn(part, card)
-        self.assertRegex(read("mcp-score", "static", "mcp.css"), r"\.usepage \.team\{margin:48px 0 ")  # clear of the card above
+        self.assertRegex(
+            read("mcp-score", "static", "mcp.css"), r"\.usepage \.team\{margin:48px 0 "
+        )  # clear of the card above
         # each safety rule word for word, so dropping or turning one round fails here
-        for lang, words in (("en", ("2. If a config file already exists, add only the synthfide entry and leave everything else as it is. "
-                                    "If it already has a different synthfide entry, do not change it; tell me the difference.\n",
-                                    "3. If one of these files holds keys, tokens or login headers, or already has changes I have not committed, do not commit; show me what you would add instead.\n",
-                                    "5. Show me the change, with only the lines you added, and wait for my yes before committing.\n",
-                                    "\nDo not call report_outcome unless I agree to send reports.\n")),
-                            ("zh-CN", ("2. 配置文件已经存在时，只加入 synthfide 这一项，其他内容保持不变。如果里面已经有一个不一样的 synthfide 项，不要改，告诉我差别。\n",
-                                       "3. 如果这些文件里有密钥、令牌或登录用的请求头，或者有我还没提交的改动，就不要提交，把你要加的内容给我看。\n",
-                                       "5. 把改动给我看，只包含你新加的内容，等我同意再提交。\n",
-                                       "\n我同意回报之前，不要调用 report_outcome。\n"))):
+        for lang, words in (
+            (
+                "en",
+                (
+                    "2. If a config file already exists, add only the synthfide entry and leave everything else as it is. "
+                    "If it already has a different synthfide entry, do not change it; tell me the difference.\n",
+                    "3. If one of these files holds keys, tokens or login headers, or already has changes I have not committed, do not commit; show me what you would add instead.\n",
+                    "5. Show me the change, with only the lines you added, and wait for my yes before committing.\n",
+                    "\nDo not call report_outcome unless I agree to send reports.\n",
+                ),
+            ),
+            (
+                "zh-CN",
+                (
+                    "2. 配置文件已经存在时，只加入 synthfide 这一项，其他内容保持不变。如果里面已经有一个不一样的 synthfide 项，不要改，告诉我差别。\n",
+                    "3. 如果这些文件里有密钥、令牌或登录用的请求头，或者有我还没提交的改动，就不要提交，把你要加的内容给我看。\n",
+                    "5. 把改动给我看，只包含你新加的内容，等我同意再提交。\n",
+                    "\n我同意回报之前，不要调用 report_outcome。\n",
+                ),
+            ),
+        ):
             text = unescape(re.findall(f'id="team-prompt-{lang}" lang="{lang}">(.*?)</pre>', page, re.S)[0])
             for w in words:
                 self.assertIn(w, text)
             self.assertIn("https://mcp.synthfide.com/mcp?via=direct&m=prompt", text)
             self.assertNotIn("m=package", text)
-            for dest in (".claude/skills/synthfide-check/SKILL.md", ".mcp.json", "CLAUDE.md", ".cursor/rules/synthfide-check.mdc", ".cursor/mcp.json", ".codex/config.toml", "AGENTS.md"):
+            for dest in (
+                ".claude/skills/synthfide-check/SKILL.md",
+                ".mcp.json",
+                "CLAUDE.md",
+                ".cursor/rules/synthfide-check.mdc",
+                ".cursor/mcp.json",
+                ".codex/config.toml",
+                "AGENTS.md",
+            ):
                 self.assertIn(dest, text)
         for key, _, files in BD.PACKAGES:
             for i in range(len(files)):
                 self.assertEqual(page.count(f'data-copy="pkg-{key}-{i}"'), 1)
-        for rule in ("If a file already exists, add only the synthfide part and keep the rest. If it already has a different synthfide entry, keep it and compare. "
-                     "Do not commit if any of these files holds keys, tokens or login headers, or has changes you have not committed yet.",
-                     "文件已经存在时，只加入 synthfide 那部分，其他内容保持不变；里面已经有一个不一样的 synthfide 项时，保留原样，自己对比。"
-                     "如果这些文件里有密钥、令牌或登录用的请求头，或者有还没提交的改动，先不要提交。"):
+        for rule in (
+            "If a file already exists, add only the synthfide part and keep the rest. If it already has a different synthfide entry, keep it and compare. "
+            "Do not commit if any of these files holds keys, tokens or login headers, or has changes you have not committed yet.",
+            "文件已经存在时，只加入 synthfide 那部分，其他内容保持不变；里面已经有一个不一样的 synthfide 项时，保留原样，自己对比。"
+            "如果这些文件里有密钥、令牌或登录用的请求头，或者有还没提交的改动，先不要提交。",
+        ):
             self.assertIn(rule, page)
-        self.assertIn("When a config file already exists, add only the `synthfide` entry and keep everything else. If it already has a different `synthfide` entry, keep it and compare the two yourself. "
-                      "Do not commit if any of these files holds keys, tokens or login headers, or already has changes you have not committed.", read("integrations", "README.md"))
-        self.assertIn("配置文件已经存在时，只加入 `synthfide` 这一项，其他内容保持不变。如果里面已经有一个不一样的 `synthfide` 项，保留原样，自己对比一下。"
-                      "如果这些文件里有密钥、令牌或登录用的请求头，或者有还没提交的改动，先不要提交。", read("integrations", "README.zh.md"))
+        self.assertIn(
+            "When a config file already exists, add only the `synthfide` entry and keep everything else. If it already has a different `synthfide` entry, keep it and compare the two yourself. "
+            "Do not commit if any of these files holds keys, tokens or login headers, or already has changes you have not committed.",
+            read("integrations", "README.md"),
+        )
+        self.assertIn(
+            "配置文件已经存在时，只加入 `synthfide` 这一项，其他内容保持不变。如果里面已经有一个不一样的 `synthfide` 项，保留原样，自己对比一下。"
+            "如果这些文件里有密钥、令牌或登录用的请求头，或者有还没提交的改动，先不要提交。",
+            read("integrations", "README.zh.md"),
+        )
 
     def test_every_box_on_the_use_page_keeps_its_text_off_the_edge(self):
         import build as BD
+
         page, css = BD.use_page("../../"), read("mcp-score", "static", "mcp.css")
         # text straight inside a box is a kind the page gives side padding to; a bare <pre> there touched the border
         self.assertNotRegex(page, r'</button></div>\s*<pre class="rpre"')
-        for rule in (".usepage .prompt>p{padding:0 var(--pad)", ".usepage .prompt>details{padding:0 var(--pad)", ".usepage .prompt blockquote{padding:20px var(--pad)",
-                     ".usepage .team details.prompt>summary{padding:14px var(--pad)}", ".usepage .file{margin:0 var(--pad)"):
+        for rule in (
+            ".usepage .prompt>p{padding:0 var(--pad)",
+            ".usepage .prompt>details{padding:0 var(--pad)",
+            ".usepage .prompt blockquote{padding:20px var(--pad)",
+            ".usepage .team details.prompt>summary{padding:14px var(--pad)}",
+            ".usepage .file{margin:0 var(--pad)",
+        ):
             self.assertIn(rule, css)
         # the words people read for finding a tool hold no parameters; those are copied along from the folded part
         for lang in ("en", "zh-CN"):
             seen = re.search(f'<blockquote id="find-task-{lang}" lang="{lang}">(.*?)</blockquote>', page)[1]
             self.assertNotRegex(seen, r"find_tool|=")
-            self.assertIn("find_tool", re.search(f'<blockquote id="find-task-{lang}-steps" lang="{lang}">(.*?)</blockquote>', page)[1])
+            self.assertIn(
+                "find_tool",
+                re.search(f'<blockquote id="find-task-{lang}-steps" lang="{lang}">(.*?)</blockquote>', page)[1],
+            )
 
     def test_copied_setup_names_where_the_visit_came_from(self):
         import shutil, subprocess
+
         if not shutil.which("node"):
             self.skipTest("needs node")
         js = read("mcp-score", "static", "mcp.js")
-        start = js.index("  var FROM=(function(){"); end = js.index("  function copy(text,btn){")
-        script = ("var out=[];for(const [q,stored] of [['?from=badge',null],['?from=evil',null],['',null],['','share'],['?from=share','badge']]){"
-                  "var store=new Map(stored?[['sf-from',stored]]:[]);var location={search:q};"
-                  "var sessionStorage={getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,v)};var window={};"
-                  + js[start:end] +
-                  "out.push(window.SF_via('a https://mcp.synthfide.com/mcp?via=direct&m=package b https://mcp.synthfide.com/mcp?via=direct&m=prompt c https://mcp.synthfide.com/mcp'))}"
-                  "console.log(JSON.stringify(out))")
+        start = js.index("  var FROM=(function(){")
+        end = js.index("  function copy(text,btn){")
+        script = (
+            "var out=[];for(const [q,stored] of [['?from=badge',null],['?from=evil',null],['',null],['','share'],['?from=share','badge']]){"
+            "var store=new Map(stored?[['sf-from',stored]]:[]);var location={search:q};"
+            "var sessionStorage={getItem:k=>store.has(k)?store.get(k):null,setItem:(k,v)=>store.set(k,v)};var window={};"
+            + js[start:end]
+            + "out.push(window.SF_via('a https://mcp.synthfide.com/mcp?via=direct&m=package b https://mcp.synthfide.com/mcp?via=direct&m=prompt c https://mcp.synthfide.com/mcp'))}"
+            "console.log(JSON.stringify(out))"
+        )
         got = json.loads(subprocess.run(["node", "-e", script], capture_output=True, text=True, check=True).stdout)
-        u = lambda v: f"a https://mcp.synthfide.com/mcp?via={v}&m=package b https://mcp.synthfide.com/mcp?via={v}&m=prompt c https://mcp.synthfide.com/mcp"
+        u = lambda v: (
+            f"a https://mcp.synthfide.com/mcp?via={v}&m=package b https://mcp.synthfide.com/mcp?via={v}&m=prompt c https://mcp.synthfide.com/mcp"
+        )
         # first page decides; later pages never overwrite it; a word not on the list is "unknown"
         self.assertEqual(got, [u("badge"), u("unknown"), u("direct"), u("share"), u("badge")])
 
     def test_agent_page_prompt_and_table_have_no_codes(self):
-        src = open(os.path.join(os.path.dirname(__file__), "..", "..", "agents", "agent_build.py"), encoding="utf-8").read()
-        prompts = src[src.find("AGENT_PROMPT_EN"):src.find("CLAIM_PROMPT_EN")]
+        src = open(
+            os.path.join(os.path.dirname(__file__), "..", "..", "agents", "agent_build.py"), encoding="utf-8"
+        ).read()
+        prompts = src[src.find("AGENT_PROMPT_EN") : src.find("CLAIM_PROMPT_EN")]
         for w in ("no_known_issue", "mismatch", "unknown)"):
             self.assertNotIn(w, prompts)
         self.assertNotIn('placeholder="example.com"', src)
@@ -743,21 +961,36 @@ class PlainWordsForPeople(unittest.TestCase):
 
 class FixedAfterReview(unittest.TestCase):
     """Rules from bugs fixed on these pages; each one stays fixed."""
+
     def setUp(self):
         import sys
+
         sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
         import build as BD
+
         self.BD = BD
 
     def test_project_picture_only_from_an_owner_that_was_checked(self):
         g = self.BD.gh_owner
         self.assertEqual(g({"name": "io.github.acme/tool", "repository": ""}), "acme")
-        fake = {"name": "com.example/mcp", "repository": "https://github.com/stripe/agent-toolkit", "status": {"ownership": "miss"}}
+        fake = {
+            "name": "com.example/mcp",
+            "repository": "https://github.com/stripe/agent-toolkit",
+            "status": {"ownership": "miss"},
+        }
         self.assertIsNone(g(fake))
         # an endpoint on the namespace's own domain passes the ownership check, but says nothing about the repository
-        ep = dict(fake, status={"ownership": "pass"}, evidence={"ownership": {"en": "The endpoint is served from the namespace domain example.com"}})
+        ep = dict(
+            fake,
+            status={"ownership": "pass"},
+            evidence={"ownership": {"en": "The endpoint is served from the namespace domain example.com"}},
+        )
         self.assertIsNone(g(ep))
-        decl = dict(fake, status={"ownership": "pass"}, evidence={"ownership": {"en": "The repository declares this Registry name (com.example/mcp)"}})
+        decl = dict(
+            fake,
+            status={"ownership": "pass"},
+            evidence={"ownership": {"en": "The repository declares this Registry name (com.example/mcp)"}},
+        )
         self.assertEqual(g(decl), "stripe")
 
     def test_text_to_send_encodes_the_lookup_and_uses_the_full_card_address(self):
@@ -771,12 +1004,16 @@ class FixedAfterReview(unittest.TestCase):
         self.assertRegex(t, r'href="/assets/dawn\.css\?v=[0-9a-f]{10}"')
         self.assertRegex(t, r'href="/mcp/dawn\.css\?v=[0-9a-f]{10}"')
         self.assertRegex(t, r'src="/mcp/dawn\.js\?v=[0-9a-f]{10}"')
-        self.assertRegex(t, r'<link rel="icon"[^>]* href="/assets/favicon\.ico\?v=[0-9a-f]{10}"')  # browsers keep an icon for weeks
+        self.assertRegex(
+            t, r'<link rel="icon"[^>]* href="/assets/favicon\.ico\?v=[0-9a-f]{10}"'
+        )  # browsers keep an icon for weeks
 
     def test_agent_search_hint_follows_the_language_switch(self):
-        src = open(os.path.join(os.path.dirname(__file__), "..", "..", "agents", "agent_build.py"), encoding="utf-8").read()
+        src = open(
+            os.path.join(os.path.dirname(__file__), "..", "..", "agents", "agent_build.py"), encoding="utf-8"
+        ).read()
         self.assertIn('data-en="Filter this list" data-zh="在名单里筛选"', src)
-        self.assertIn('MutationObserver(ph)', src)
+        self.assertIn("MutationObserver(ph)", src)
 
     def test_no_promise_beyond_what_the_text_asks(self):
         t = self.BD.use_page("../../")
@@ -789,6 +1026,7 @@ class EveryToolIsReachable(unittest.TestCase):
 
     def test_home_pages_link_every_tool(self):
         from tools_nav import TOOLS
+
         root = os.path.join(os.path.dirname(__file__), "..", "..")
         for f, r in (("index.html", "./"), ("zh/index.html", "../")):
             html = open(os.path.join(root, f), encoding="utf-8").read()
@@ -798,16 +1036,17 @@ class EveryToolIsReachable(unittest.TestCase):
     def test_home_offers_both_checks(self):
         root = os.path.join(os.path.dirname(__file__), "..", "..")
         html = open(os.path.join(root, "index.html"), encoding="utf-8").read()
-        cta = html[html.index('<section id="coverage">'):]
-        cta = cta[:cta.index("</section>")]
+        cta = html[html.index('<section id="coverage">') :]
+        cta = cta[: cta.index("</section>")]
         for u in ("mcp/", "agents/"):
             self.assertIn(f'href="./{u}"', cta)
 
     def test_page_frame_footer_links_every_tool(self):
         import build as MB
         from tools_nav import TOOLS
+
         html = MB.page("t", "d", "<p>x</p>", "../../", "https://synthfide.com/x/")
-        foot = html[html.index('<footer class="mfoot">'):]
+        foot = html[html.index('<footer class="mfoot">') :]
         for u, _, _ in TOOLS:
             self.assertIn(f'href="../../{u}"', foot, u)
 
@@ -818,21 +1057,28 @@ class OneTopBar(unittest.TestCase):
     @staticmethod
     def bar(html):
         import re
+
         i = html.index('<nav id="mainnav"')
-        nav = html[i:html.index("</nav>", i)]
-        return [(re.sub(r"^(\.\./)+|^\./|^/", "", h), re.sub(r"\|+", "|", re.sub(r"<[^>]+>", "|", t)).strip("|"))
-                for h, t in re.findall(r'<a href="([^"]+)"[^>]*>(.*?)</a>', nav)]
+        nav = html[i : html.index("</nav>", i)]
+        return [
+            (re.sub(r"^(\.\./)+|^\./|^/", "", h), re.sub(r"\|+", "|", re.sub(r"<[^>]+>", "|", t)).strip("|"))
+            for h, t in re.findall(r'<a href="([^"]+)"[^>]*>(.*?)</a>', nav)
+        ]
 
     def test_every_page_has_the_same_bar(self):
         import build as MB
         from tools_nav import NAV
+
         root = os.path.join(os.path.dirname(__file__), "..", "..")
-        self.assertEqual(NAV, (
-            ("", "Home", "首页"),
-            ("mcp/", "MCP scores", "MCP透明分"),
-            ("agents/", "Check another agent", "查对方"),
-            ("mcp/use/", "Let your AI check", "让AI去查"),
-        ))
+        self.assertEqual(
+            NAV,
+            (
+                ("", "Home", "首页"),
+                ("mcp/", "MCP scores", "MCP透明分"),
+                ("agents/", "Check another agent", "查对方"),
+                ("mcp/use/", "Let your AI check", "让AI去查"),
+            ),
+        )
         want_en = [(u, en) for u, en, _ in NAV]
         want_zh = [(u, zh) for u, _, zh in NAV]
         want_both = [(u, f"{en}|{zh}") for u, en, zh in NAV]
@@ -845,13 +1091,26 @@ class OneTopBar(unittest.TestCase):
         import build
         import tempfile
         from pathlib import Path
+
         with tempfile.TemporaryDirectory() as out:
             registry = Path(out, "registry.json")
             registry.write_text(json.dumps([{"server": {"name": "io.github.demo/tool", "version": "1.0.0"}}]))
             build.main(str(registry), os.path.join(out, "missing.json"), out, False)
             files = {p.relative_to(out).as_posix(): p.read_text(encoding="utf-8") for p in Path(out).rglob("*.html")}
-        self.assertTrue({"mcp/index.html", "mcp/report/index.html", "mcp/early/index.html", "mcp/use/index.html",
-                         "mcp/improved/index.html", "mcp/s/io.github.demo/tool/index.html", "privacy/index.html", "terms/index.html", "404.html"} <= files.keys())
+        self.assertTrue(
+            {
+                "mcp/index.html",
+                "mcp/report/index.html",
+                "mcp/early/index.html",
+                "mcp/use/index.html",
+                "mcp/improved/index.html",
+                "mcp/s/io.github.demo/tool/index.html",
+                "privacy/index.html",
+                "terms/index.html",
+                "404.html",
+            }
+            <= files.keys()
+        )
         for path, html in files.items():
             self.assertEqual(self.bar(html), self.bar(read("404.html")), path)
             if path.startswith("mcp/browse/"):
@@ -863,8 +1122,11 @@ class OneTopBar(unittest.TestCase):
             for dest in ("mcp/report/", "mcp/early/"):
                 self.assertIn(dest, foot)
 
+
 class StageNames(unittest.TestCase):
-    def test_the_picture_on_the_stage_never_moves_a_paragraph_on_another_page(self):  # both were once named "lead", and an opening paragraph left its place
+    def test_the_picture_on_the_stage_never_moves_a_paragraph_on_another_page(
+        self,
+    ):  # both were once named "lead", and an opening paragraph left its place
         css = re.sub(r"/\*.*?\*/", "", read("assets", "dawn.css"), flags=re.S)
         self.assertIn('class="herofig"', read("index.html"))
         for rule, body in re.findall(r"([^{}]+)\{([^{}]*)\}", css):

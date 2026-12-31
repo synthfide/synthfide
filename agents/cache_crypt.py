@@ -5,6 +5,7 @@ so a copy of a card that its owner has since corrected can be read from the cach
   python cache_crypt.py open   SEALED PLAIN    decrypt; a missing, foreign or damaged file gives no readings (a full scan)
 Without CLOUDFLARE_API_TOKEN nothing is sealed or opened.
 """
+
 import base64, hashlib, hmac, os, sys
 
 
@@ -17,6 +18,7 @@ def key():
 
 def main(argv):
     from cryptography.fernet import Fernet, InvalidToken
+
     k = key()
     if not k:
         print("no deploy key: the cache is not used")

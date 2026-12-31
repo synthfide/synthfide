@@ -3,9 +3,12 @@ agents job's dependencies:  python agents/site_check.py BUILD_DIR   (exit 1 and 
   python agents/site_check.py fresh SITE_DIR URL   exit 1 when the build's agent data is older than the data
                                                    live at URL (agents/api/manifest.json), so an old build
                                                    never replaces newer data; a host with no manifest yet passes."""
+
 import gzip, json, os, re, sys, urllib.error, urllib.request
 
-ID_RE = re.compile(r"^(?!.*(^|/)\.\.?(/|$))[a-z0-9-]+(\.[a-z0-9-]+)+(/[A-Za-z0-9._~-]+)*$")  # host[/path], no "." or ".." segment
+ID_RE = re.compile(
+    r"^(?!.*(^|/)\.\.?(/|$))[a-z0-9-]+(\.[a-z0-9-]+)+(/[A-Za-z0-9._~-]+)*$"
+)  # host[/path], no "." or ".." segment
 
 
 def check_suggestion_size(raw):
@@ -20,6 +23,7 @@ def check_suggestion_size(raw):
 
 def check_lists(base, ids, bad):
     from hashlib import sha256
+
     with open(os.path.join(base, "dawn.css"), encoding="utf-8") as f:
         css = f.read()
         if not css.strip():
@@ -27,38 +31,52 @@ def check_lists(base, ids, bad):
     version = sha256(css.encode()).hexdigest()[:10]
     with open(os.path.join(base, "api", "filter.json"), encoding="utf-8") as f:
         rows = json.load(f)
-    if (not isinstance(rows, list) or not rows or len(rows) != len(ids)
-            or any(not isinstance(row, list) or len(row) != 8 or row[0] != i
-                   for row, i in zip(rows, ids))):
+    if (
+        not isinstance(rows, list)
+        or not rows
+        or len(rows) != len(ids)
+        or any(not isinstance(row, list) or len(row) != 8 or row[0] != i for row, i in zip(rows, ids))
+    ):
         bad.append("filter.json differs from the directory")
 
     count = (len(ids) + 99) // 100
     pages = os.path.join(base, "page")
-    if (set(os.listdir(pages)) if os.path.isdir(pages) else set()) != {str(n) for n in range(2, count+1)}:
+    if (set(os.listdir(pages)) if os.path.isdir(pages) else set()) != {str(n) for n in range(2, count + 1)}:
         bad.append("wrong number of list pages")
-    for n in range(1, count+1):
+    for n in range(1, count + 1):
         root = "../" if n == 1 else "../../../"
         path = base if n == 1 else os.path.join(pages, str(n))
         with open(os.path.join(path, "index.html"), encoding="utf-8") as f:
             text = f.read()
-        if (not text.lstrip().lower().startswith("<!doctype html") or not text.rstrip().lower().endswith("</html>")
-                or f'href="{root}agents/dawn.css?v={version}"' not in text):
+        if (
+            not text.lstrip().lower().startswith("<!doctype html")
+            or not text.rstrip().lower().endswith("</html>")
+            or f'href="{root}agents/dawn.css?v={version}"' not in text
+        ):
             bad.append(f"incomplete page {n}")
         body = text.partition('id="alist"')[2].partition("<tbody>")[2].partition("</tbody>")[0]
-        if re.findall(r'href="' + re.escape(root) + r'agents/a/([^"]+)/"', body) != ids[(n-1)*100:n*100]:
+        if re.findall(r'href="' + re.escape(root) + r'agents/a/([^"]+)/"', body) != ids[(n - 1) * 100 : n * 100]:
             bad.append(f"wrong profile links on page {n}")
         pager = text.partition('id="apager"')[2].partition("</section>")[0]
+
         def target(i):
             return root + ("agents/" if i == 1 else f"agents/page/{i}/") + "#alist"
+
         links = []
         if n > 1:
-            links.append(("prev", target(n-1)))
-        links.extend(("", target(i)) for i in range(1, count+1)
-                     if i != n and (count <= 50 or abs(i-n) <= 4 or i in (1, count)))
+            links.append(("prev", target(n - 1)))
+        links.extend(
+            ("", target(i))
+            for i in range(1, count + 1)
+            if i != n and (count <= 50 or abs(i - n) <= 4 or i in (1, count))
+        )
         if n < count:
-            links.append(("next", target(n+1)))
-        if (re.findall(r'<a (?:rel="([^"]+)" )?href="([^"]+)"', pager) != links
-                or count > 1 and f'aria-current="page">{n}</span>' not in pager):
+            links.append(("next", target(n + 1)))
+        if (
+            re.findall(r'<a (?:rel="([^"]+)" )?href="([^"]+)"', pager) != links
+            or count > 1
+            and f'aria-current="page">{n}</span>' not in pager
+        ):
             bad.append(f"wrong pagination on page {n}")
 
 
@@ -85,6 +103,7 @@ def check(out):
         except OSError:
             return False
         return text.lstrip().lower().startswith(b"<!doctype html") and text.rstrip().lower().endswith(b"</html>")
+
     for f in ("index.html", "verify/index.html", "delegation/index.html"):
         if not whole_page(os.path.join(base, f)):
             bad.append("incomplete " + f)
@@ -93,9 +112,12 @@ def check(out):
     try:
         with open(os.path.join(base, "index.html"), encoding="utf-8") as f:
             first = f.read()
-        if ("agents/dawn.css" in first or "agents/api/filter.json" in first
-                or os.path.exists(os.path.join(base, "api", "filter.json"))
-                or os.path.exists(os.path.join(base, "dawn.css"))):
+        if (
+            "agents/dawn.css" in first
+            or "agents/api/filter.json" in first
+            or os.path.exists(os.path.join(base, "api", "filter.json"))
+            or os.path.exists(os.path.join(base, "dawn.css"))
+        ):
             check_lists(base, ids, bad)
     except (OSError, ValueError) as e:
         bad.append(f"unreadable directory ({type(e).__name__})")
@@ -122,7 +144,13 @@ def older_than_live(site, url, fetch=None):
     except FileNotFoundError:
         return None  # this build has no agent profiles: nothing of them is replaced
     try:
-        body = fetch(url) if fetch else urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": "synthfide-deploy"}), timeout=30).read()
+        body = (
+            fetch(url)
+            if fetch
+            else urllib.request.urlopen(
+                urllib.request.Request(url, headers={"User-Agent": "synthfide-deploy"}), timeout=30
+            ).read()
+        )
     except urllib.error.HTTPError as e:
         if e.code == 404:
             return None  # nothing published yet

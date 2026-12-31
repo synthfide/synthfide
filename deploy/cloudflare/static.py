@@ -10,6 +10,7 @@ and the agents pages' agents.css change far more often than the 96,000 generated
 without a wildcard), which wins over the wildcard routes of the big site Workers, so a change to them needs
 neither a site build nor an upload of the big Workers. The big Workers keep their own copies as a fallback.
 """
+
 import hashlib
 import importlib.util
 import json
@@ -27,11 +28,21 @@ WORKER = os.environ.get("STATIC_WORKER", "synthfide-static")
 FAMILY = "synthfide-static"
 # a minute in the browser, not ten as for the generated pages, so an edit shows on the next visit (a revisit
 # costs a 304 answer, not the file)
-HEADERS = split.HEADERS.replace("max-age=600", "max-age=60") + """/assets/gallery/*
+HEADERS = (
+    split.HEADERS.replace("max-age=600", "max-age=60")
+    + """/assets/gallery/*
   ! Cache-Control
   Cache-Control: public, max-age=31536000, immutable
 """
-COPIED = ("index.html", "zh/index.html", "records/index.html", "check-first/index.html", "llms.txt", ".well-known/ai-catalog.json")
+)
+COPIED = (
+    "index.html",
+    "zh/index.html",
+    "records/index.html",
+    "check-first/index.html",
+    "llms.txt",
+    ".well-known/ai-catalog.json",
+)
 # folders in the repository and where the site serves them; a page and every picture it shows belong here together
 DIRS = {"assets": "assets", "mcp-score/static/medals": "mcp/medals"}
 
@@ -60,8 +71,9 @@ def with_current_icons(files):
         return m[1] + path
 
     for p in [p for p in files if p.endswith(".html")]:
-        out[p] = re.sub(r'(<link rel="(?:icon|apple-touch-icon)"[^>]* href="[./]*)([^"]+)',
-                        named, files[p].decode("utf-8")).encode("utf-8")
+        out[p] = re.sub(
+            r'(<link rel="(?:icon|apple-touch-icon)"[^>]* href="[./]*)([^"]+)', named, files[p].decode("utf-8")
+        ).encode("utf-8")
     return out
 
 
@@ -79,8 +91,9 @@ def with_gallery_paths(files):
         return alias
 
     for page in ("index.html", "zh/index.html"):
-        out[page] = re.sub(r"assets/((?:art|planets)/[\w-]+\.webp)\?v=([0-9a-f]{10})",
-                           named, files[page].decode("utf-8")).encode("utf-8")
+        out[page] = re.sub(
+            r"assets/((?:art|planets)/[\w-]+\.webp)\?v=([0-9a-f]{10})", named, files[page].decode("utf-8")
+        ).encode("utf-8")
     return out
 
 
@@ -91,14 +104,18 @@ def files(repo=REPO):
         for d, _, fs in os.walk(os.path.join(repo, top)):
             for f in fs:
                 full = os.path.join(d, f)
-                out[served + "/" + os.path.relpath(full, os.path.join(repo, top)).replace(os.sep, "/")] = open(full, "rb").read()
+                out[served + "/" + os.path.relpath(full, os.path.join(repo, top)).replace(os.sep, "/")] = open(
+                    full, "rb"
+                ).read()
     out["mcp/mcp.css"] = open(os.path.join(repo, "mcp-score", "static", "mcp.css"), "rb").read()
     out["mcp/mcp.js"] = mcp_js()
     out["mcp/dawn.js"] = mcp_js(True)
     out["mcp/dawn.css"] = open(os.path.join(repo, "mcp-score/static/dawn.css"), "rb").read()
     out["agents/dawn.css"] = open(os.path.join(repo, "agents/dawn.css"), "rb").read()
     out["agents/agents.css"] = open(os.path.join(repo, "agents", "agents.css"), "rb").read()
-    out["favicon.ico"] = out["assets/favicon.ico"]  # where services that show a site's icon look first, without reading a page
+    out["favicon.ico"] = out[
+        "assets/favicon.ico"
+    ]  # where services that show a site's icon look first, without reading a page
     return with_gallery_paths(with_current_icons(out))
 
 
@@ -115,7 +132,7 @@ def paths():
 
 def url(p):
     """The URL path a file is served at: index.html at / and zh/index.html at /zh/."""
-    return p[:-len("index.html")] if p == "index.html" or p.endswith("/index.html") else p
+    return p[: -len("index.html")] if p == "index.html" or p.endswith("/index.html") else p
 
 
 def build(out):
@@ -128,8 +145,10 @@ def build(out):
     with open(os.path.join(pub, "_headers"), "w") as fh:
         fh.write(HEADERS)
     with open(os.path.join(out, "wrangler.toml"), "w") as fh:
-        fh.write(f'name = "{WORKER}"\ncompatibility_date = "2026-12-01"\nworkers_dev = false\npreview_urls = false\n\n'
-                 '[assets]\ndirectory = "./public"\nhtml_handling = "auto-trailing-slash"\nnot_found_handling = "none"\n')
+        fh.write(
+            f'name = "{WORKER}"\ncompatibility_date = "2026-12-01"\nworkers_dev = false\npreview_urls = false\n\n'
+            '[assets]\ndirectory = "./public"\nhtml_handling = "auto-trailing-slash"\nnot_found_handling = "none"\n'
+        )
     print(f"{len(files())} files for {WORKER}")
 
 
@@ -143,6 +162,7 @@ def ahead(hosts):
     so it is never missing in between."""
     import routes as R
     import verify
+
     z = R.zone_id()
     have = {r["pattern"] for r in R.routes(z)}
     new = [p for p in sorted(patterns(hosts) - have) if verify.get("https://" + p)[0] == 404]
@@ -153,6 +173,7 @@ def ahead(hosts):
 
 def routes(hosts):
     import routes as R
+
     z = R.zone_id()
     want = patterns(hosts)
     have = {r["pattern"]: r for r in R.routes(z)}
@@ -176,6 +197,7 @@ def routes(hosts):
 
 def problem(base, p, want):
     import verify
+
     code, body, h = verify.get(f"{base}/{url(p)}")
     body = verify.served_file(body)
     if code != 200 or hashlib.sha256(body).digest() != hashlib.sha256(want).digest():
@@ -188,6 +210,7 @@ def problem(base, p, want):
 def check(base, rounds=7, wait=10):
     """A new version reaches every Cloudflare location within seconds; a file still old is asked again."""
     import time
+
     fs = files()
     left = sorted(fs)
     bad = []

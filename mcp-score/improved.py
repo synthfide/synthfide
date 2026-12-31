@@ -10,6 +10,7 @@ A server is listed only when:
     finished (pending before) is not counted, so a rise from our own reading alone never lists anyone.
 Only the two records decide who is listed; today's data is used for the name shown and the link alone.
 """
+
 import json
 import os
 import zlib
@@ -23,7 +24,7 @@ TOP = 20
 
 def _pts(v):
     if v == "pass":
-        return 10 ** 6  # met beats any partial
+        return 10**6  # met beats any partial
     if isinstance(v, str) and v.startswith("partial:"):
         try:
             return int(v.split(":")[1])
@@ -157,8 +158,17 @@ def board(hdir, pages=None, today=None, top=TOP):
         met, more = better(x.get("status"), y.get("status"))
         if up <= 0 or not (met or more) or S.U in (x.get("status") or {}).values():
             continue
-        rows.append({"name": n, "title": (pages or {}).get(n) or "", "from": x["score"], "to": y["score"], "gain": up,
-                     "checks": met, "improved": more})
+        rows.append(
+            {
+                "name": n,
+                "title": (pages or {}).get(n) or "",
+                "from": x["score"],
+                "to": y["score"],
+                "gain": up,
+                "checks": met,
+                "improved": more,
+            }
+        )
     rows.sort(key=lambda r: (-r["gain"], -r["to"], r["name"]))
     for i, r in enumerate(rows, 1):
         r["rank"] = i
