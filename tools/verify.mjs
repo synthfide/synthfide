@@ -7,10 +7,10 @@
 //
 // The first run installs what the checks need: node_modules here, and Python packages in a folder of their own in the
 // home folder. Python 3.12 is used; name another one with PYTHON. / 第一次运行会装好需要的东西。
-import { spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { execFileSync, spawn } from "node:child_process";
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { homedir, tmpdir } from "node:os";
-import { dirname, join, resolve } from "node:path";
+import { delimiter, dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 
 const windows = process.platform === "win32";
@@ -57,16 +57,23 @@ const READING = ["format", "lint", "types", "privacy"];
 /** Long ones, left out when nothing in the folder differs from main. */
 const FOLDERS = { agents: "agents", scores: "mcp-score" };
 
-const ENV = { ...process.env, PYTHON, PYTHONDONTWRITEBYTECODE: "1" }; // an old compiled file can hide a change
+const ENV = { ...process.env, PYTHON, PYTHONDONTWRITEBYTECODE: "1", PYTHONUTF8: "1" }; // old compiled files hide changes
+// The scripts under test call bash and python3 by name. Windows has others under these names, so ours come first.
+const git = windows && resolve(execFileSync("git", ["--exec-path"], { encoding: "utf8" }).trim(), "../../..");
+const PATH = Object.keys(ENV).find((name) => name.toUpperCase() === "PATH") ?? "PATH";
+ENV[PATH] = [dirname(PYTHON), git && join(git, "bin"), ENV[PATH], git && join(git, "usr/bin")]
+  .filter(Boolean)
+  .join(delimiter);
 for (const name of Object.keys(ENV)) if (/^GIT_(DIR|WORK_TREE|INDEX_FILE|PREFIX)$/.test(name)) delete ENV[name];
 
 const run = ([command, ...args], cwd) =>
   new Promise((done) => {
     const child = spawn(command, args, { cwd, env: ENV, stdio: ["ignore", "pipe", "pipe"] });
-    let out = "";
-    for (const stream of [child.stdout, child.stderr]) stream.on("data", (d) => (out += d));
-    child.on("error", (e) => done({ ok: false, out: out + e.message }));
-    child.on("close", (code) => done({ ok: code === 0, out }));
+    const said = ["", ""]; // errors last: that is where Python's tests say what failed
+    for (const [i, stream] of [child.stdout, child.stderr].entries())
+      stream.setEncoding("utf8").on("data", (text) => (said[i] += text));
+    child.on("error", (e) => done({ ok: false, out: e.message }));
+    child.on("close", (code) => done({ ok: code === 0, out: said.join("") }));
   });
 /** Something the checks need: without it nothing can be said about the code. */
 const must = async (command, cwd) => {
@@ -99,6 +106,7 @@ async function prepare(root, names) {
     console.log("Installing what the checks need. The first time takes a while / 正在安装需要的东西，第一次会久一点");
   if (!existsSync(PYTHON))
     await must([process.env.PYTHON || (windows ? "python" : "python3"), "-m", "venv", VENV], root);
+  if (windows) copyFileSync(PYTHON, join(dirname(PYTHON), "python3.exe"));
   const packages = names.includes("scores") ? [...PACKAGES, ...FOR_SCORES.split(" ")] : PACKAGES;
   // All have ended before one that failed is reported, so nothing still writes when the folder is removed.
   const installs = await Promise.allSettled([
@@ -110,16 +118,12 @@ async function prepare(root, names) {
   for (const { reason } of installs) if (reason) throw reason;
 }
 
-/** Git's own bash: on Windows a plain "bash" can be another system's. */
-const bash = async () =>
-  windows ? resolve((await must(["git", "--exec-path"], HERE)).trim(), "../../../bin/bash.exe") : "bash";
-
 /** Fills `root` with this repository's last commit and the files of the space repository in `from`. */
 async function lay(from, root) {
   const loose = (await must(["git", "ls-files", "-o", "--exclude-standard"], from)).trim();
   if (loose) throw new Error(`Only files git knows are checked. git add these first / 请先 git add：\n${loose}`);
   await must(["git", "clone", "-q", HERE, "."], root);
-  await must([await bash(), "deploy/space.sh", "lay", from.replaceAll("\\", "/")], root);
+  await must(["bash", "deploy/space.sh", "lay", from.replaceAll("\\", "/")], root);
   await must(["git", "add", "-f", "mcp-server", "tests"], root);
 }
 

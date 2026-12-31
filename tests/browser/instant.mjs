@@ -147,6 +147,8 @@ test("directory, exclusions and touch", async (t) => {
       a.dispatchEvent(new PointerEvent("pointerdown", { bubbles: true, pointerType: "touch" }));
     }
   });
+  // The menu's pages are named once the browser is idle, which takes longer on a busy machine.
+  await page.waitForFunction(() => document.querySelectorAll("script[type=speculationrules]").length >= 3);
   await delay(500);
   assert.equal(await page.locator("script[type=speculationrules]").count(), 3);
   assert.deepEqual(seen.filter((p) => p.endsWith("/") && p != "/zh/").sort(), ["/agents/", "/mcp/", "/mcp/use/"]);
