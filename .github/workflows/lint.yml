@@ -26,7 +26,7 @@ jobs:
         with:
           python-version: "3.12"
       - name: The rules catch what they should
-        run: npm ci --ignore-scripts --no-audit --no-fund --prefix tools/lint && node --test tools/lint/rules.test.mjs
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix tools/lint && node --test tools/lint/rules.test.mjs tools/lint/check-changes.test.mjs
       - name: Unused code, lost errors, retired files / 没用的代码、丢掉的错误、作废的文件
         run: node tools/lint/check.mjs
       - name: Unused imports in Python
