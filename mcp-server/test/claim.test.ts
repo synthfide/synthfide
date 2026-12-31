@@ -25,9 +25,9 @@ import {
   type DB,
   type Deps,
   type Entry,
-  type Identity,
   type Stmt,
 } from "../src/claim.js";
+import { VerifiedOwner } from "../src/verified-owner.js";
 import { claimRoutes, registrableWith } from "../src/claimhttp.js";
 
 const SCHEMA = readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8");
@@ -107,15 +107,7 @@ const file =
     u === `https://api.github.com/repos/${full}/contents/.github/synthfide.json`
       ? J({ encoding: "base64", size: 40, content: btoa(JSON.stringify(doc)) })
       : undefined;
-const gh = (id: number, owner: number, repo = `r${id}`): Identity => ({
-  kind: "github",
-  owner_key: `github:${owner}`,
-  repo_key: `repo:${id}`,
-  repo_id: id,
-  owner_id: owner,
-  evidence: "e",
-  label: "o",
-});
+const gh = (id: number, owner: number) => VerifiedOwner.ofRepository({ repo_id: id, owner_id: owner, owner: "o" }, "e");
 const entry = (name: string, repo?: string): Entry => ({
   name,
   status: "active",
@@ -535,7 +527,7 @@ describe("daily re-check", () => {
         (u) => (u === "https://api.github.com/users/alice" ? J({ id: uid, login: "alice" }) : undefined),
       ],
     });
-    await settle(d, N1, "gist", { ...gh(1, 70), repo_key: `server:${N1}`, repo_id: null }, "web", true);
+    await settle(d, N1, "gist", VerifiedOwner.ofNamespace({ id: 70, login: "o" }, N1, "e"), "web", true);
     expect(await recheck(d, N1)).toBe("ok");
     gone = true;
     expect(await recheck(d, N1)).toBe("missing");

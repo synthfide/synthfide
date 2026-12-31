@@ -95,4 +95,38 @@ export default [
       "synthfide/handled-errors": "error",
     },
   },
+  {
+    // Only claim.ts proves who owns a server, so only it makes a VerifiedOwner (mcp-server/src/verified-owner.ts).
+    files: ["mcp-server/src/**/*.ts"],
+    ignores: ["mcp-server/src/verified-owner.ts"],
+    rules: {
+      "no-restricted-syntax": [
+        "error",
+        {
+          selector: ":matches(TSAsExpression, TSTypeAssertion) TSTypeReference > Identifier[name='VerifiedOwner']",
+          message:
+            "A cast does not prove who the owner is. Call a check in claim.ts (checkFile, checkDns, checkGist, checkLogin) and use the id it returns. / 强转不等于核实过主人，请调用 claim.ts 的核实函数，用它返回的 id。",
+        },
+      ],
+    },
+  },
+  {
+    files: ["mcp-server/src/**/*.ts"],
+    ignores: ["mcp-server/src/verified-owner.ts", "mcp-server/src/claim.ts"],
+    rules: {
+      "ts/no-restricted-imports": [
+        "error",
+        {
+          patterns: [
+            {
+              group: ["**/verified-owner.js"],
+              allowTypeImports: true,
+              message:
+                "Only claim.ts makes a VerifiedOwner, after a check. Use import type here, and get the owner from a check in claim.ts. / 只有 claim.ts 核实之后才能生成 VerifiedOwner；这里请用 import type，主人从 claim.ts 的核实函数取。",
+            },
+          ],
+        },
+      ],
+    },
+  },
 ];
