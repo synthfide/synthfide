@@ -163,6 +163,7 @@ test("a new use of a retired file is caught, other files are accepted", () => {
     ["a.py", 'os.path.join(HERE, "agents.css")', "agents/agents.css"],
     ["a.py", '<script src="../mcp.js"></script>', "mcp/mcp.js"],
     ["assets/new.js", 'import "./records.js";', "assets/records.js"],
+    ["new.js", 'import "/assets/./records.js";', "assets/records.js"],
     ["site/new.js", 'import "../assets/records.js";', "assets/records.js"],
     ["agents/new.css", "@import url(agents.css);", "agents/agents.css"],
     ["src/page.tsx", '<script src="/assets/records.js" />', "assets/records.js"],
