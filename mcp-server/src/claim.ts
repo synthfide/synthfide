@@ -14,7 +14,7 @@
 // Rules shared with mcp-score/claims.py: names_in(), the 500-place limit, one place per owner, repository and server.
 
 import type { Facts } from "./data.js";
-import { VerifiedOwner } from "./owner.js";
+import { VerifiedOwner } from "./verified-owner.js";
 
 export const EARLY_LIMIT = 500;
 export const COOLDOWN_S = 30; // one live check per server at a time

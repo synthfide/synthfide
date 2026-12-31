@@ -27,7 +27,7 @@ import {
   type Entry,
   type Stmt,
 } from "../src/claim.js";
-import { VerifiedOwner } from "../src/owner.js";
+import { VerifiedOwner } from "../src/verified-owner.js";
 import { claimRoutes, registrableWith } from "../src/claimhttp.js";
 
 const SCHEMA = readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8");

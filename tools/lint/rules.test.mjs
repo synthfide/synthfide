@@ -219,9 +219,12 @@ test("a copy counts as new only when this change wrote it", () => {
 test("only claim.ts makes a VerifiedOwner, and nobody casts to one", async () => {
   const rules = async (file, code) =>
     (await eslint.lintText(code, { filePath: here(`../../mcp-server/src/${file}`) }))[0].messages.map((m) => m.ruleId);
-  const make = 'import { VerifiedOwner } from "./owner.js";\nexport const o = VerifiedOwner.ofDomain("a.com", "");';
-  const cast = 'import type { VerifiedOwner } from "./owner.js";\nexport const o = (x: unknown) => x as VerifiedOwner;';
-  const use = 'import type { VerifiedOwner } from "./owner.js";\nexport const o = (x: VerifiedOwner) => x.label;';
+  const make =
+    'import { VerifiedOwner } from "./verified-owner.js";\nexport const o = VerifiedOwner.ofDomain("a.com", "");';
+  const cast =
+    'import type { VerifiedOwner } from "./verified-owner.js";\nexport const o = (x: unknown) => x as VerifiedOwner;';
+  const use =
+    'import type { VerifiedOwner } from "./verified-owner.js";\nexport const o = (x: VerifiedOwner) => x.label;';
   assert.deepEqual(await rules("worker.ts", make), ["ts/no-restricted-imports"]);
   assert.deepEqual(await rules("claim.ts", make), []);
   assert.deepEqual(await rules("worker.ts", cast), ["no-restricted-syntax"]);

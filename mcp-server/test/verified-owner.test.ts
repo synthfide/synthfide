@@ -10,7 +10,7 @@ const src = fileURLToPath(new URL("../src/", import.meta.url));
 /** The mistakes the compiler finds in each piece of code, written as files next to claim.ts. */
 function mistakes(pieces: Record<string, string>): Record<string, string[]> {
   const head = `import { checkFile, settle, type Deps, type Entry } from "./claim.js";
-    import { VerifiedOwner } from "./owner.js";
+    import { VerifiedOwner } from "./verified-owner.js";
     declare const d: Deps, e: Entry;
     const claimed = { kind: "github", owner_key: "github:1", repo_key: "repo:1", repo_id: 1, owner_id: 1, evidence: "", label: "me" } as const;
     export async function go() { const check = await checkFile(d, e);`;
