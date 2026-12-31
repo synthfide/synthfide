@@ -150,21 +150,17 @@ def short_lived():
     return re.findall(r'"(\w+)"', re.sub(r"//.*", "", found[1]))
 
 
+def bookmark(db, when):
+    return api(f"/d1/database/{db}/time_travel/bookmark?timestamp={when:%Y-%m-%dT%H:%M:%SZ}")["bookmark"]
+
+
 def rewind(db, when):
     """Only for the practice so far. The whole database as it was. Whoever signed out, took an app's access away or ended a talk since then would find it undone. So all
     sign-ins, connections and passed-on messages end, in one step right after, tried until it is done, as when a second copy is brought back.
     / 之后退出登录、收回授权、结束传话的会复活，所以紧接着一次清掉全部登录、应用连接和传话，直到清完为止。"""
     short = short_lived()
     # Cloudflare goes back to a bookmark; the one of a moment has to be asked for first. / 只能退到书签，所以先问那一刻的书签
-    # A moment that has only just passed may not be on record yet. / 刚过去的那一刻可能还没记好，所以会再问几次
-    for n in range(12):
-        try:
-            mark = api(f"/d1/database/{db}/time_travel/bookmark?timestamp={when:%Y-%m-%dT%H:%M:%SZ}")["bookmark"]
-            break
-        except Refused as e:
-            if e.status != 400 or n == 11:
-                raise
-            time.sleep(15)
+    mark = bookmark(db, when)
     before = api(f"/d1/database/{db}/time_travel/restore?bookmark={mark}", method="POST")
     print(f"To undo this: bookmark {before['previous_bookmark']} / 要撤销，用这个书签", flush=True)
     for n in range(20):
@@ -340,10 +336,17 @@ def practice_accounts(say):
     say(f"accounts: {sum(gone.values()) - ended} rows written after the copy are lost / 备份之后写入的丢失")
     say(f"accounts: {ended} rows of sign-ins, connections and messages ended on purpose / 登录、连接和传话有意清除")
 
-    # Cloudflare keeps minutes, so the moment lies a little after a full one that began with everything in place.
-    # Cloudflare 按分钟保存，所以选数据齐了以后的下一个整分钟过后一点。
-    time.sleep(65 - time.time() % 60)
-    when, right = dt.datetime.now(dt.UTC), time.time()
+    # A new database can only go back once Cloudflare has a moment of it on record. / 新建的数据库要等 Cloudflare 记下第一个时刻后才能退
+    while True:
+        time.sleep(20)
+        when, right = dt.datetime.now(dt.UTC) - dt.timedelta(seconds=5), time.time() - 5
+        try:
+            bookmark(db2, when)
+            break
+        except Refused as e:
+            if e.status != 400 or time.time() - start > 600:
+                raise
+    say(f"accounts: a new database can go back to a moment after {right - start:.0f} s / 新数据库多久后可以按时刻退回")
     time.sleep(5)
     for t in ("owners", "profiles"):
         run(f'DELETE FROM "{t}"')
