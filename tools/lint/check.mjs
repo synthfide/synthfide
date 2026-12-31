@@ -6,15 +6,19 @@
 //   node tools/lint/check.mjs --write   # drop places that are gone; never adds one / 去掉已不存在的旧位置，不会新增
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { posix, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ESLint } from "eslint";
 import { compare } from "./compare.mjs";
+import { addsTags, isFile, published, tags, unused } from "./page-code.mjs";
 
 const here = (f) => fileURLToPath(new URL(f, import.meta.url));
 const ROOT = here("../..");
-const KNOWN = here("known.json");
+const KNOWN = [here("known.json")];
+// Files laid into this repository for a test bring a list of their own. / 测试时放进来的文件自带一份清单。
+const LAID = here("../../mcp-server/known-lint.json");
+if (existsSync(LAID)) KNOWN.push(LAID);
 const python = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
 
 /** Files that can load a style or script. */
@@ -53,8 +57,16 @@ export function retired(file, text, list) {
 async function find() {
   const problems = [];
   const list = JSON.parse(readFileSync(here("retired.json"), "utf8"));
-  const files = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 1e8 }).split("\0");
+  const files = execFileSync("git", ["ls-files", "-z"], {
+    cwd: ROOT,
+    encoding: "utf8",
+    maxBuffer: 1e8,
+  }).split("\0");
   for (const file of files) if (loads(file)) problems.push(...retired(file, readFileSync(ROOT + file, "utf8"), list));
+  problems.push(...published(files), ...unused(files, (f) => readFileSync(ROOT + f, "utf8")));
+  for (const file of files)
+    if (addsTags(file) || /^mcp-server\/(rooms|owner)\/page\/.*\.html$/.test(file))
+      problems.push(...tags(file, readFileSync(ROOT + file, "utf8"), { exists: (f) => isFile(ROOT + f) }));
   const eslint = new ESLint({ overrideConfigFile: here("eslint.config.mjs"), cwd: ROOT });
   for (const { filePath, messages, source } of await eslint.lintFiles(["."])) {
     const file = relative(ROOT, filePath).replaceAll("\\", "/");
@@ -77,9 +89,14 @@ async function find() {
 }
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
-  const { fresh, still } = compare(await find(), JSON.parse(readFileSync(KNOWN, "utf8")));
+  const lists = KNOWN.map((f) => JSON.parse(readFileSync(f, "utf8")));
+  const { fresh, still } = compare(await find(), Object.assign({}, ...lists));
   for (const p of fresh) console.log(`${p.file}:${p.line}: ${p.message}`);
-  if (process.argv.includes("--write")) writeFileSync(KNOWN, JSON.stringify(still, null, 1) + "\n");
+  if (process.argv.includes("--write"))
+    KNOWN.forEach((f, i) => {
+      const left = Object.fromEntries(Object.entries(still).filter(([file]) => file in lists[i]));
+      writeFileSync(f, JSON.stringify(left, null, 1) + "\n");
+    });
   const older = Object.values(still).flat().length;
   console.log(`${fresh.length} new, ${older} older places / 新增 ${fresh.length} 处，旧的 ${older} 处`);
   process.exitCode = fresh.length ? 1 : 0;

@@ -3,6 +3,8 @@
 import { createHash } from "node:crypto";
 import parser from "@typescript-eslint/parser";
 import plugin from "@typescript-eslint/eslint-plugin";
+import { hot } from "./hot.mjs";
+import { SCRIPTS, pageCode } from "./page-code.mjs";
 
 const LATER =
   /^\s*(?:(?:待补|待处理|待定|以后再|todo|fixme|tbd|to be (?:done|decided)).*|(?:占位符?|placeholder)[\s.。!！*]*)$/is;
@@ -129,4 +131,13 @@ export default [
       ],
     },
   },
+  {
+    // Browser code loads only browser code (page-code.mjs). / 网页代码只载入网页代码。
+    files: SCRIPTS,
+    languageOptions: { parser },
+    linterOptions: { reportUnusedDisableDirectives: "off" },
+    plugins: { page: { rules: { "browser-only": pageCode } } },
+    rules: { "page/browser-only": "error" },
+  },
+  hot,
 ];

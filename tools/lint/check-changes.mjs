@@ -13,7 +13,7 @@ import { pathToFileURL } from "node:url";
 
 const WATCHED = [
   [/^\.github\//, "The workflow that runs the checks / 检查流程"],
-  [/^tools\/lint\/known.*\.json$/, "The list of older places / 旧清单"],
+  [/^(tools\/lint\/known.*|mcp-server\/known-lint)\.json$/, "The list of older places / 旧清单"],
   [/^tools\/lint\/(?!.*\.test\.mjs$)/, "The rules / 检查规则"],
   [
     /(^|\/)(\.prettierignore|\.prettierrc[^/]*|ruff\.toml|pyproject\.toml)$/,
