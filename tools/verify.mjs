@@ -95,6 +95,8 @@ const install = (root, folder) =>
   must(npm("npm", "ci", "--ignore-scripts", "--no-audit", "--no-fund"), join(root, folder));
 
 async function prepare(root, names) {
+  if (!existsSync(PYTHON) || !existsSync(join(root, "mcp-server/node_modules")))
+    console.log("Installing what the checks need. The first time takes a while / 正在安装需要的东西，第一次会久一点");
   if (!existsSync(PYTHON))
     await must([process.env.PYTHON || (windows ? "python" : "python3"), "-m", "venv", VENV], root);
   const packages = names.includes("scores") ? [...PACKAGES, ...FOR_SCORES.split(" ")] : PACKAGES;

@@ -46,5 +46,7 @@ test("a checker that did not check everything is an error, not an empty answer",
   const ends = (how) => run(process.execPath, ["-e", `console.log("a.js(1,1): error TS1: x"); ${how}`], ".", [1]);
   assert.match(await ends("process.exitCode = 1"), /TS1/);
   await assert.rejects(ends("process.exitCode = 2"), /: 2/);
-  await assert.rejects(ends('process.kill(process.pid, "SIGKILL"); setInterval(() => {}, 99)'), /SIGKILL/);
+  // Windows has no signals: a process that was stopped ends there like any other. / Windows 没有信号。
+  if (process.platform !== "win32")
+    await assert.rejects(ends('process.kill(process.pid, "SIGKILL"); setInterval(() => {}, 99)'), /SIGKILL/);
 });
