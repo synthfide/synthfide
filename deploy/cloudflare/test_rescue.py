@@ -141,7 +141,7 @@ class Accounts(unittest.TestCase):
 
         def api(path, body=None, method=None):
             asked.append(path)
-            return [{"results": run(body["sql"])}] if body else {"previous_bookmark": "before"}
+            return [{"results": run(body["sql"])}] if body else {"bookmark": "then", "previous_bookmark": "before"}
 
         with (
             patch.object(rescue, "api", api),
@@ -149,7 +149,13 @@ class Accounts(unittest.TestCase):
             contextlib.redirect_stdout(io.StringIO()) as out,
         ):
             rescue.rewind("d", rescue.moment("2026-12-30T08:00:00Z"))
-        self.assertEqual(asked[0], "/d1/database/d/time_travel/restore?timestamp=2026-12-30T08:00:00Z")
+        self.assertEqual(
+            asked[:2],
+            [
+                "/d1/database/d/time_travel/bookmark?timestamp=2026-12-30T08:00:00Z",
+                "/d1/database/d/time_travel/restore?bookmark=then",
+            ],
+        )
         self.assertEqual([len(run("SELECT * FROM owners")), len(run("SELECT * FROM grants"))], [1, 0])
         self.assertIn("before", out.getvalue())
 
