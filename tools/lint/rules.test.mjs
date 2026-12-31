@@ -9,7 +9,7 @@ import { ESLint } from "eslint";
 import { loads, retired } from "./check.mjs";
 import { compare } from "./compare.mjs";
 import { published, tags, unused, wrong } from "./page-code.mjs";
-import { LARGE, grown, lower } from "./sizes.mjs";
+import { LARGE, SLACK, grown, lower } from "./sizes.mjs";
 import { addedLines, touched } from "./duplicates.mjs";
 
 const here = (f) => fileURLToPath(new URL(f, import.meta.url));
@@ -433,8 +433,10 @@ test("a large file may get smaller, not larger", () => {
   assert.equal(said(LARGE + 1), "the most");
   assert.equal(said(9 * LARGE, null, "a/test/big.test.ts"), undefined);
   assert.equal(said(big, at(big)), undefined);
-  assert.equal(said(big + 1, at(big)), "grew");
-  assert.equal(said(big - 1, at(big)), "smaller", "so it cannot grow back unseen");
+  assert.equal(said(big + SLACK, at(big)), undefined, "a small fix");
+  assert.equal(said(big + SLACK + 1, at(big)), "grew", "all small fixes together");
+  assert.equal(said(big + 5 * SLACK, at(big + 5 * SLACK)), undefined);
+  assert.equal(said(big + 3 * SLACK, at(big + 5 * SLACK)), "smaller", "so it cannot grow back unseen");
   assert.equal(said(big + 1, at(big + 1, big)), "why");
   assert.equal(said(big + 1, at(big + 1, big, "Fixes lost materials after a reconnect")), undefined);
 });
