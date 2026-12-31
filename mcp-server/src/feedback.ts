@@ -1,7 +1,7 @@
 // Product feedback: one store for every channel (MCP tool, website, plain HTTP), deduplicated per day, scrubbed of
 // secrets and personal data, kept apart from scoring. Feedback never changes a score.
 // 产品反馈：所有渠道共用一个存储，按天去重、去除密钥和个人信息，与评分完全隔离；反馈永远不会改变分数。
-import { echoOf, parseTarget, redact, trimWs } from "./lookup.js";
+import { echoOf, parseTarget, trimWs } from "./lookup.js";
 import { LABELS } from "./data.js";
 
 export const KINDS = [

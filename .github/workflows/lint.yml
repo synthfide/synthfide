@@ -1,0 +1,33 @@
+name: Lint
+
+# A few rules for mistakes made more than once here. Known old places are listed in tools/lint/suppressions.json;
+# only new ones fail. / 只收录这里反复出现过的错误；旧的列在 tools/lint/suppressions.json，只拦新增。
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: The rules catch what they should
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix tools/lint && node --test tools/lint/rules.test.mjs
+      - name: Unused code and lost errors in JavaScript and TypeScript
+        run: tools/lint/node_modules/.bin/eslint -c tools/lint/eslint.config.mjs --suppressions-location tools/lint/suppressions.json .
+      - name: Unused imports in Python
+        if: ${{ !cancelled() }}
+        run: pip install -q ruff==0.17.8 && ruff check .
+      - name: Lost errors in Python
+        if: ${{ !cancelled() }}
+        run: python tools/lint/handled_errors.py

@@ -18,7 +18,7 @@ import {
   type Report,
   type ScoreClient,
 } from "./data.js";
-import { canonicalCard, payeeKey } from "./agents.js";
+import { canonicalCard } from "./agents.js";
 import { validFields } from "./query-fields.js";
 import { complete, verdict } from "./verdict.js";
 import { agentResult, findAgent } from "./agentcheck.js";

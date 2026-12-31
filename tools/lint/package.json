@@ -1,0 +1,11 @@
+{
+  "name": "synthfide-lint",
+  "private": true,
+  "description": "Pinned tools for the Lint check. / Lint 检查用的工具，版本固定。",
+  "devDependencies": {
+    "@typescript-eslint/eslint-plugin": "8.79.0",
+    "@typescript-eslint/parser": "8.79.0",
+    "eslint": "10.17.0",
+    "typescript": "5.9.3"
+  }
+}

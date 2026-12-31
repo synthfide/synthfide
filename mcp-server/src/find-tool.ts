@@ -328,7 +328,7 @@ function shortlist(rows: Iterable<Found>, allowed: number) {
     }
   }
   let left = 3;
-  for (const [level, list] of levels.entries()) {
+  for (const list of levels) {
     list.sort((a, b) => (b.score ?? -1) - (a.score ?? -1) || compareText(a.name, b.name));
     for (const r of list.slice(0, left)) {
       picked.add(r.name);

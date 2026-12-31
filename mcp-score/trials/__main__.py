@@ -1,7 +1,6 @@
 """python -m trials HISTORY_DIR SCAN_DAY > trials.json"""
 
 import json
-import sys
 from pathlib import Path
 
 import history

@@ -410,7 +410,7 @@ def _logo(img, x, y, color):
 
 def compose(d, out_path, max_bytes=100_000):
     """Draw one card: the tier's scene plus the text layer. Saves a JPEG of at most max_bytes."""
-    from PIL import Image, ImageDraw
+    from PIL import ImageDraw
 
     lang = "zh" if d.get("lang") == "zh" else "en"
     T = TXT[lang]

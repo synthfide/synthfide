@@ -7,7 +7,7 @@ claim ledger and built the site. Transient errors can retry. Damaged records req
 """
 
 from completion import done_day, pending, REPAIR, RETRY
-import base64, json, subprocess, sys, time
+import base64, subprocess, sys, time
 
 
 def read_marker(repo, tries=3, wait=20, run=subprocess.run, sleep=time.sleep, *, strict=False):

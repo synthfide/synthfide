@@ -13,7 +13,6 @@ neither a site build nor an upload of the big Workers. The big Workers keep thei
 
 import hashlib
 import importlib.util
-import json
 import os
 import re
 import sys

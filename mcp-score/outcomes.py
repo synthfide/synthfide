@@ -371,7 +371,7 @@ def usage_prune(db, now=None):
         for week in sorted(weeks):
             db.query(CHAN_ROLLUP, week.isoformat(), (week + timedelta(days=7)).isoformat())
     except Exception:
-        pass  # cleared all the same; the database notes the days (chan_nets_lost), so the page says that their week may be low
+        pass  # ignore: cleared all the same; the database notes the days (chan_nets_lost), so the page says that their week may be low
     cleared += len(db.query("DELETE FROM chan_nets WHERE day < ?1 RETURNING day", cut) or [])
     if event_error is not None:
         raise RuntimeError("Usage event cleanup failed") from event_error

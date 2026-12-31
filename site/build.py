@@ -3,7 +3,6 @@ Use --save-examples with it to refresh the small offline input for standalone bu
 """
 
 import argparse
-import hashlib
 import html
 import json
 import re
@@ -13,7 +12,7 @@ import sys
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parent
 sys.path.insert(0, str(ROOT / "mcp-score"))
-from tools_nav import TOOLS, get_id, nav_links, sign_in, space_card
+from tools_nav import get_id, nav_links, sign_in, space_card
 from daily import daily_card
 from score import RULES_VERSION
 from card import TIER_NAME

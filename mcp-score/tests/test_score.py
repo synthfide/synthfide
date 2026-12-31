@@ -900,7 +900,7 @@ class CardDrawing(unittest.TestCase):
 
     def test_pixel_comparison_catches_moved_missing_and_changed_blocks(self):
         import verify_cards as V
-        from PIL import Image, ImageChops
+        from PIL import Image
 
         ref = os.path.join(HERE, "golden", "00.jpg")
         d = self.enterContext(tempfile.TemporaryDirectory())
@@ -1760,7 +1760,6 @@ class Round2(unittest.TestCase):
         self.assertFalse(L[n].get("early"))  # the new identity does not inherit the place
 
     def test_evidence_for_an_older_entry_is_not_used(self):  # P0-08: version 2.0 scored with version 1.0 evidence
-        import scan
 
         e1, e2 = entry(packages=NPM, version="1.0.0"), entry(packages=NPM, version="2.0.0")
         sig = {"packages": [npm_sig()], "github": gh(), "entry_fp": S.entry_fingerprint(e1)}
@@ -1834,7 +1833,7 @@ class Round2(unittest.TestCase):
         return d
 
     def test_history_verify_checks_latest_and_stray_snapshots(self):  # P1-08, P1-09
-        import gzip, shutil
+        import shutil
 
         d = self._hist()
         self.assertEqual(Hs.verify(d), [])

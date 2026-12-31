@@ -1370,7 +1370,6 @@ export function render(
   const joined: Record<string, number> = Object.create(null);
   const kinds: Record<string, number> = Object.create(null);
   const tools: Record<string, number> = Object.create(null);
-  const yesterday = rows[0] ? { day: rows[0].day } : {};
 
   const tally = (into: Record<string, number>, o?: Record<string, number>) => {
     for (const [k, v] of Object.entries(o ?? {})) into[k] = (into[k] ?? 0) + (typeof v === "number" ? v : 0);

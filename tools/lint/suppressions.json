@@ -1,0 +1,81 @@
+{
+  "assets/instant.v1.js": {
+    "synthfide/handled-errors": {
+      "count": 1
+    }
+  },
+  "assets/search.js": {
+    "synthfide/handled-errors": {
+      "count": 3
+    }
+  },
+  "mcp-score/static/dawn.js": {
+    "synthfide/handled-errors": {
+      "count": 13
+    },
+    "ts/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "mcp-score/static/mcp.js": {
+    "synthfide/handled-errors": {
+      "count": 13
+    },
+    "ts/no-unused-vars": {
+      "count": 2
+    }
+  },
+  "mcp-server/scripts/check-data.mjs": {
+    "synthfide/handled-errors": {
+      "count": 1
+    }
+  },
+  "mcp-server/src/feedback.ts": {
+    "synthfide/handled-errors": {
+      "count": 1
+    }
+  },
+  "mcp-server/src/reports-page.ts": {
+    "synthfide/handled-errors": {
+      "count": 1
+    }
+  },
+  "mcp-server/src/tools.ts": {
+    "synthfide/handled-errors": {
+      "count": 3
+    }
+  },
+  "mcp-server/src/usage.ts": {
+    "synthfide/handled-errors": {
+      "count": 2
+    }
+  },
+  "mcp-server/src/visits.ts": {
+    "synthfide/handled-errors": {
+      "count": 1
+    }
+  },
+  "mcp-server/src/worker.ts": {
+    "synthfide/handled-errors": {
+      "count": 3
+    }
+  },
+  "site/gallery.js": {
+    "synthfide/handled-errors": {
+      "count": 1
+    },
+    "ts/no-unused-vars": {
+      "count": 1
+    }
+  },
+  "site/planets.js": {
+    "synthfide/handled-errors": {
+      "count": 1
+    }
+  },
+  "site/portraits.js": {
+    "synthfide/handled-errors": {
+      "count": 1
+    }
+  }
+}

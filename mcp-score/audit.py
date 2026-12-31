@@ -84,7 +84,7 @@ def owns(entry, g, texts):
             try:
                 d = json.loads(body)
             except Exception:
-                continue
+                continue  # ignore: a file that is not JSON cannot name the server
             if isinstance(d, dict) and d.get("server.json" in p and "name" or "mcpName") == name:
                 return True
         elif re.search(r"mcp-name:\s*" + re.escape(name) + r"(?![\w./-])", body):

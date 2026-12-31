@@ -511,7 +511,7 @@ def proof_status(data, raw):
         if any(isinstance(a, PendingAttestation) for a in attestations):
             return "pending"
     except Exception:
-        pass
+        pass  # ignore: every failure ends in the ValueError below
     raise ValueError("invalid or unrelated time proof / 时间证明无效或与清单不符")
 
 

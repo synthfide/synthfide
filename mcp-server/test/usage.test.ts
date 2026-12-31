@@ -12,7 +12,6 @@ import {
   board,
   decisions,
   experience,
-  KEEP_DAYS,
   netOf,
   OTHER_ROWS_MAX,
   record,

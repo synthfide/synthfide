@@ -1,5 +1,13 @@
-# Formatting only. The same version runs in .github/workflows/format.yml.
-# 只管格式，版本与 .github/workflows/format.yml 一致。
+# Layout and unused imports. The same version runs in .github/workflows/format.yml and lint.yml.
+# 管排版和没用的导入，版本与 .github/workflows/format.yml、lint.yml 一致。
 required-version = "==0.17.8"
 line-length = 120
 target-version = "py311"
+
+[lint]
+select = ["F401"]
+
+[per-file-target-version]
+"agents/agent_build.py" = "py312"
+"mcp-score/build.py" = "py312"
+"mcp-score/site_search.py" = "py312"

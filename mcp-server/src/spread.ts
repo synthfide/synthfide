@@ -1,9 +1,8 @@
 // Adding agents to the check queue, with nothing kept that is not needed:
 // - submit: a card address anyone can put in the check queue (submit_agent, POST /agents/submit).
-import { agentId, agentIds, canonicalCard, type AgentProfile } from "./agents.js";
+import { agentId, canonicalCard, type AgentProfile } from "./agents.js";
 import { unsafeReason } from "./reach.js";
 import type { DB } from "./claim.js";
-import type { Lang } from "./data.js";
 
 const enc = new TextEncoder();
 const keys = new Map<string, Promise<CryptoKey>>();
