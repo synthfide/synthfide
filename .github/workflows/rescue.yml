@@ -1,0 +1,94 @@
+name: Go back / 退回
+
+# When a release goes badly wrong: a service runs the version again that was live at a moment in the past (deploy/cloudflare/rescue.py).
+# "practice" tries that on the test site, and brings back a made-up database that was lost or damaged, and says how long each takes.
+# 新版本出大问题时用：让服务退回到之前某一刻在线的版本。选 practice 是演练：在测试站退一次，再把编造的数据库弄丢、弄坏后恢复，并写明用时。
+on:
+  workflow_dispatch:
+    inputs:
+      what:
+        description: "practice, or what goes back / 演练，或选择退回什么"
+        type: choice
+        options: [practice, code of the ID site, code of the MCP endpoint]
+      when:
+        description: "The moment to go back to, in UTC: 2026-12-31T08:00:00Z / 退回到哪一刻（UTC）"
+      sure:
+        description: "Yes, change what is live (not needed for practice) / 确认改动线上（演练不用勾）"
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ inputs.what == 'practice' && 'rooms-test' || inputs.what == 'code of the MCP endpoint' && 'mcp-worker' || 'keys-worker' }}
+  cancel-in-progress: false
+
+env:
+  WRANGLER_SEND_METRICS: "false"
+
+jobs:
+  back:
+    if: github.ref == 'refs/heads/main' && github.repository == 'synthfide/synthfide'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Sure? / 确认
+        if: inputs.what != 'practice' && !inputs.sure
+        run: |
+          echo "::error::Tick the box to change what is live / 要改动线上，请先勾选确认"
+          exit 1
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      # Going back with code needs none of the space code, so a key that ran out never stands in its way. / 退代码不需要空间代码，钥匙过期也不耽误
+      - id: space
+        if: inputs.what == 'practice'
+        env:
+          SPACE_READ_TOKEN: ${{ secrets.SPACE_READ_TOKEN }}
+        run: |
+          deploy/space.sh key || [ $? = 3 ]  # 3: good for less than a month, and the daily check tells the owner
+          version=$(deploy/space.sh version)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5
+        if: inputs.what == 'practice'
+        with:
+          repository: synthfide/synthfide-space
+          ref: ${{ steps.space.outputs.version }}
+          token: ${{ secrets.SPACE_READ_TOKEN }}
+          path: .space
+          persist-credentials: false
+      - run: deploy/space.sh lay .space
+        if: inputs.what == 'practice'
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m unittest test_rescue
+        working-directory: deploy/cloudflare
+      - uses: actions/setup-node@v5
+        if: inputs.what == 'practice'
+        with:
+          node-version: 22
+      - name: Install the deploy tool / 安装部署工具
+        if: inputs.what == 'practice'
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix deploy/cloudflare/clock
+      - name: Go back / 退回
+        timeout-minutes: 15
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          WHAT: ${{ inputs.what }}
+          WHEN: ${{ inputs.when }}
+        run: |
+          case "$WHAT" in
+            practice) set -- practice ;;
+            "code of the ID site") set -- code id "$WHEN" ;;
+            "code of the MCP endpoint") set -- code mcp "$WHEN" ;;
+          esac
+          python3 deploy/cloudflare/rescue.py "$@"
+      - name: Tidy up after a practice / 演练后收拾
+        if: always() && inputs.what == 'practice'
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: python3 deploy/cloudflare/rescue.py tidy

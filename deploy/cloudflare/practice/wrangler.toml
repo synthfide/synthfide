@@ -1,0 +1,20 @@
+# A Worker for practising only (../rescue.py): it makes a second copy of a made-up database, just as the live one does, and is deleted at the end.
+# 只用来演练：用和线上同一份代码给编造的数据库存备份，结束就删除。
+name = "PRACTICE"
+main = "worker.mjs"
+compatibility_date = "2026-12-01"
+compatibility_flags = ["nodejs_compat"]
+workers_dev = true
+preview_urls = false
+
+[[d1_databases]]
+binding = "KEYS"
+database_name = "PRACTICE"
+database_id = "DATABASE"
+
+[[r2_buckets]]
+binding = "BACKUP"
+bucket_name = "PRACTICE"
+
+[observability]
+enabled = false
