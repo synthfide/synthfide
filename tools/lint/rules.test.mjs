@@ -6,7 +6,8 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ESLint } from "eslint";
-import { compare, loads, retired } from "./check.mjs";
+import { loads, retired } from "./check.mjs";
+import { compare } from "./compare.mjs";
 import { addedLines, touched } from "./duplicates.mjs";
 
 const here = (f) => fileURLToPath(new URL(f, import.meta.url));
