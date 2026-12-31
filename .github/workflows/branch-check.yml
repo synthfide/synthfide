@@ -55,3 +55,20 @@ jobs:
           fi
           echo "::error::A branch was not in order / 有分支不符合要求"
           exit 1
+
+  # Says in a pull request when it changes the checks themselves; reads the change as text. / 合并请求改到检查本身时标出来，只把改动当文字读。
+  check-changes:
+    if: github.repository == 'synthfide/synthfide'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          ref: main
+          persist-credentials: false
+      - run: node tools/lint/check-changes.mjs
+        env:
+          GITHUB_TOKEN: ${{ github.token }}

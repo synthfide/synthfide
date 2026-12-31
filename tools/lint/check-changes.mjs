@@ -2,7 +2,10 @@
 // formatter leaves out, the workflows, or a test. It says so in one comment on the pull request; it stops nothing.
 // 合并请求改到检查本身时标出来：规则、旧清单、格式化的忽略名单、检查流程或测试。写成合并请求里的一条评论，只标出，不拦。
 //
-//   GITHUB_REPOSITORY=owner/repo PR=12 GITHUB_TOKEN=… node tools/lint/check-changes.mjs
+//   GITHUB_REPOSITORY=owner/repo GITHUB_TOKEN=… node tools/lint/check-changes.mjs [12]
+//
+// Without a number (or PR=12) it looks at every open one, and at those merged in the last hour.
+// 不写编号时，检查所有开着的，以及最近一小时内合并的。
 //
 // It runs from main and only reads the change as text, so the change cannot switch it off.
 // 它用 main 上的版本运行，只把改动当文字读，所以改动本身关不掉它。
@@ -98,13 +101,14 @@ export function comment(found) {
   ].join("\n");
 }
 
-async function main() {
-  const {
-    GITHUB_REPOSITORY: repo,
-    PR: pr,
-    GITHUB_TOKEN: token,
-    GITHUB_API_URL: api = "https://api.github.com",
-  } = process.env;
+const NEWEST = "pulls?state=closed&sort=updated&direction=desc";
+const HOUR = 3_600_000;
+/** The numbers of the open pull requests and of those merged within the hour before `now`. */
+export const recent = (open, closed, now) =>
+  [...open, ...closed.filter((p) => p.merged_at && now - Date.parse(p.merged_at) < HOUR)].map((p) => p.number);
+
+export async function main() {
+  const { GITHUB_REPOSITORY: repo, GITHUB_TOKEN: token, GITHUB_API_URL: api = "https://api.github.com" } = process.env;
   const call = async (path, method = "GET", body) => {
     const r = await fetch(`${api}/repos/${repo}/${path}`, {
       method,
@@ -114,26 +118,42 @@ async function main() {
     if (!r.ok) throw new Error(`GitHub answered ${r.status} for ${method} ${path}`);
     return r.json();
   };
-  const all = async (path) => {
+  // Every page, or up to the one whose last entry is `enough`. / 逐页读取，读到 `enough` 认为够了为止。
+  const all = async (path, enough = () => false) => {
     const out = [];
     for (let page = 1; ; page++) {
-      const part = await call(`${path}?per_page=100&page=${page}`);
+      const part = await call(`${path}${path.includes("?") ? "&" : "?"}per_page=100&page=${page}`);
       out.push(...part);
-      if (part.length < 100) return out;
+      if (part.length < 100 || enough(part.at(-1))) return out;
     }
   };
-  const files = await all(`pulls/${pr}/files`);
-  const found = findings(files);
-  // GitHub lists at most 3000 files. / GitHub 最多列出 3000 个文件。
-  if (files.length >= 3000) found.unshift({ file: "…", what: "Too many files to list them all / 文件太多，没有列全" });
-  // Only a count: a file name is the author's own text, and the log reads some lines as commands.
-  // 日志只写数量：文件名是别人写的文字，有些写法会被日志当成命令。
-  console.log(`${found.length} places / ${found.length} 处`);
-  const old = (await all(`issues/${pr}/comments`)).find((c) => c.user?.type === "Bot" && c.body?.startsWith(MARK));
-  const body = comment(found);
-  if (old) {
-    if (old.body !== body) await call(`issues/comments/${old.id}`, "PATCH", { body });
-  } else if (found.length) await call(`issues/${pr}/comments`, "POST", { body });
+  const look = async (pr) => {
+    const files = await all(`pulls/${pr}/files`);
+    const found = findings(files);
+    // GitHub lists at most 3000 files. / GitHub 最多列出 3000 个文件。
+    if (files.length >= 3000)
+      found.unshift({ file: "…", what: "Too many files to list them all / 文件太多，没有列全" });
+    // Only a count: a file name is the author's own text, and the log reads some lines as commands.
+    // 日志只写数量：文件名是别人写的文字，有些写法会被日志当成命令。
+    console.log(`#${pr}: ${found.length} places / ${found.length} 处`);
+    const old = (await all(`issues/${pr}/comments`)).find((c) => c.user?.type === "Bot" && c.body?.startsWith(MARK));
+    const body = comment(found);
+    if (old) {
+      if (old.body !== body) await call(`issues/comments/${old.id}`, "PATCH", { body });
+    } else if (found.length) await call(`issues/${pr}/comments`, "POST", { body });
+  };
+  const asked = process.argv[2] ?? process.env.PR;
+  const now = Date.now();
+  const older = (p) => now - Date.parse(p.updated_at) >= HOUR; // newest first: nothing after it was merged since
+  const numbers = asked ? [asked] : recent(await all("pulls?state=open"), await all(NEWEST, older), now);
+  for (const pr of numbers) {
+    try {
+      await look(pr);
+    } catch (error) {
+      console.error(`#${pr}: ${error.message}`); // the others still get their look / 其余的照常检查
+      process.exitCode = 1;
+    }
+  }
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) await main();
