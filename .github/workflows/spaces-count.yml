@@ -1,0 +1,45 @@
+name: Count of spaces / 空间数目
+
+# By hand: how many spaces there are, how many are not the owner's, and how long nobody was in those. The numbers go into one email to the
+# owner, never into this public log. It only reads (deploy/cloudflare/spaces.py). / 手动运行：三个数只发到站长邮箱，不写进公开记录。只读。
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  count:
+    if: github.ref == 'refs/heads/main' && github.repository == 'synthfide/synthfide'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - id: space
+        env:
+          SPACE_READ_TOKEN: ${{ secrets.SPACE_READ_TOKEN }}
+        run: |
+          deploy/space.sh key || [ $? = 3 ]  # 3: good for less than a month, and the daily check tells the owner
+          version=$(deploy/space.sh version)
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+      - uses: actions/checkout@v5
+        with:
+          repository: synthfide/synthfide-space
+          ref: ${{ steps.space.outputs.version }}
+          token: ${{ secrets.SPACE_READ_TOKEN }}
+          path: .space
+          persist-credentials: false
+      - run: deploy/space.sh lay .space
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - run: python -m unittest test_spaces
+        working-directory: deploy/cloudflare
+      - name: Count and email / 数好并发信
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          RESEND_API_KEY: ${{ secrets.RESEND_API_KEY }}
+        run: python deploy/cloudflare/spaces.py mail
