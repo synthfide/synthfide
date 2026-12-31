@@ -11,6 +11,7 @@ import { posix, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ESLint } from "eslint";
 import { compare } from "./compare.mjs";
+import { map } from "./map.mjs";
 import { addsTags, isFile, published, tags, unused } from "./page-code.mjs";
 import { grown, lower } from "./sizes.mjs";
 
@@ -74,6 +75,8 @@ async function find() {
     if (addsTags(file) || /^mcp-server\/(rooms|owner)\/page\/.*\.html$/.test(file))
       problems.push(...tags(file, readFileSync(ROOT + file, "utf8"), { exists: (f) => isFile(ROOT + f) }));
   problems.push(...grown(files, size, Object.assign({}, ...SIZES.map(read))));
+  const maps = ["docs/map.md", "mcp-server/map.md"].filter((f, i) => !i || files.includes(f));
+  problems.push(...map(Object.fromEntries(maps.map((f) => [f, readFileSync(ROOT + f, "utf8")])), files));
   const eslint = new ESLint({ overrideConfigFile: here("eslint.config.mjs"), cwd: ROOT });
   for (const { filePath, messages, source } of await eslint.lintFiles(["."])) {
     const file = relative(ROOT, filePath).replaceAll("\\", "/");
