@@ -1,0 +1,27 @@
+[
+  {
+    "name": "assets/site.css",
+    "find": "(?<![\\w-])site\\.css",
+    "use": "assets/dawn.css"
+  },
+  {
+    "name": "mcp/mcp.css",
+    "find": "(?<![\\w-])mcp\\.css",
+    "use": "mcp/dawn.css (mcp-score/static/dawn.css)"
+  },
+  {
+    "name": "mcp/mcp.js",
+    "find": "(?<![\\w-]|server/)mcp\\.js(?!on)",
+    "use": "mcp/dawn.js (mcp-score/static/dawn.js)"
+  },
+  {
+    "name": "agents/agents.css",
+    "find": "(?<![\\w-])agents\\.css",
+    "use": "agents/dawn.css"
+  },
+  {
+    "name": "assets/records.js",
+    "find": "assets/records\\.js",
+    "use": "assets/records-dawn.js"
+  }
+]

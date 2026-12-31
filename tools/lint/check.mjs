@@ -30,8 +30,27 @@ export function compare(problems, known) {
   return { fresh, still };
 }
 
+/** Lines that name a file kept only for pages opened before the new look (retired.json). */
+export function retired(file, text, list) {
+  return text.split("\n").flatMap((line, i) =>
+    list
+      .filter((old) => new RegExp(old.find).test(line))
+      .map((old) => ({
+        file,
+        line: i + 1,
+        key: createHash("sha256").update(`${old.name} ${line.trim()}`).digest("hex").slice(0, 12),
+        message: `${old.name} is retired and kept only for pages opened earlier. Use ${old.use}.`,
+      })),
+  );
+}
+
 async function find() {
   const problems = [];
+  const list = JSON.parse(readFileSync(here("retired.json"), "utf8"));
+  const files = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 1e8 }).split("\0");
+  for (const file of files)
+    if (/\.(html|css|js|mjs|cjs|ts|py|yml)$/.test(file) && !file.startsWith("tools/lint/"))
+      problems.push(...retired(file, readFileSync(ROOT + file, "utf8"), list));
   const eslint = new ESLint({ overrideConfigFile: here("eslint.config.mjs"), cwd: ROOT });
   for (const { filePath, messages, source } of await eslint.lintFiles(["."])) {
     const file = relative(ROOT, filePath).replaceAll("\\", "/");

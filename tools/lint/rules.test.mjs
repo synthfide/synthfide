@@ -1,12 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ESLint } from "eslint";
-import { compare } from "./check.mjs";
+import { compare, retired } from "./check.mjs";
+import { touched } from "./duplicates.mjs";
 
 const here = (f) => fileURLToPath(new URL(f, import.meta.url));
 const eslint = new ESLint({ overrideConfigFile: here("eslint.config.mjs"), cwd: here("../..") });
@@ -147,4 +148,28 @@ test("a new problem never takes the room of an older one", () => {
   assert.deepEqual(compare(at("old1", "old1", "old1"), known).fresh, at("old1"));
   assert.deepEqual(compare([{ file: "b.ts", key: "old2" }], known).fresh.length, 1);
   assert.deepEqual(compare(at("old2"), known).still, { "a.ts": ["old2"] });
+});
+
+test("a new use of a retired file is caught, its replacement is accepted", () => {
+  const list = JSON.parse(readFileSync(here("retired.json"), "utf8"));
+  const names = (line) => retired("a.html", line, list).map((p) => p.message.split(" ")[0]);
+  assert.deepEqual(names('<link rel="stylesheet" href="../assets/site.css?v=1">'), ["assets/site.css"]);
+  assert.deepEqual(names('ver("mcp/mcp.css") + ver("mcp/mcp.js")'), ["mcp/mcp.css", "mcp/mcp.js"]);
+  assert.deepEqual(names('<script src="/assets/records.js"></script>'), ["assets/records.js"]);
+  assert.deepEqual(names('open("agents/agents.css")'), ["agents/agents.css"]);
+  for (const line of [
+    '<link href="/assets/dawn.css"><script src="/mcp/dawn.js"></script>',
+    'import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";',
+    'import { recent } from "./records.js";',
+    'read(".cursor/mcp.json")',
+  ])
+    assert.deepEqual(names(line), [], line);
+});
+
+test("a copy counts as new only when this change wrote it", () => {
+  const added = new Map([["a.ts", new Set([10, 11, 12, 13, 14, 15])]]);
+  const side = (name, start, end) => ({ name, start, end });
+  assert.equal(touched(side("a.ts", 9, 20), added), true);
+  assert.equal(touched(side("a.ts", 14, 40), added), false);
+  assert.equal(touched(side("b.ts", 9, 20), added), false);
 });
