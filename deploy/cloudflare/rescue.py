@@ -153,7 +153,9 @@ def rewind(db, when):
     sign-ins, connections and passed-on messages end, in one step right after, tried until it is done, as when a second copy is brought back.
     / 之后退出登录、收回授权、结束传话的会复活，所以紧接着一次清掉全部登录、应用连接和传话，直到清完为止。"""
     short = short_lived()
-    before = api(f"/d1/database/{db}/time_travel/restore?timestamp={when:%Y-%m-%dT%H:%M:%SZ}", method="POST")
+    # Cloudflare goes back to a bookmark; the one of a moment has to be asked for first. / 只能退到书签，所以先问那一刻的书签
+    mark = api(f"/d1/database/{db}/time_travel/bookmark?timestamp={when:%Y-%m-%dT%H:%M:%SZ}")["bookmark"]
+    before = api(f"/d1/database/{db}/time_travel/restore?bookmark={mark}", method="POST")
     print(f"To undo this: bookmark {before['previous_bookmark']} / 要撤销，用这个书签", flush=True)
     for n in range(20):
         try:
