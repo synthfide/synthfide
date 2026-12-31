@@ -45,7 +45,7 @@ export function retired(file, text, list) {
     const refs = [...joined.matchAll(/(.?)((?:[\w@.~-]*\/)*[\w@-][\w@.-]*\.(?:css|js))(?![\w-]|\.\w)/g)];
     const names = ([, before, ref], { paths, shared }) => {
       const rest = ref.replace(/^(\.{1,2}\/)+/, "");
-      if (paths.includes(posix.join(posix.dirname(file), ref))) return true;
+      if (!ref.startsWith("/") && paths.includes(posix.join(posix.dirname(file), ref))) return true;
       if (rest.includes("/")) return paths.some((p) => `/${rest}`.endsWith(`/${p}`));
       return (
         !shared && /["'`=(]/.test(before) && !(script && ref !== rest) && paths.some((p) => p.endsWith(`/${rest}`))
