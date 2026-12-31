@@ -3,7 +3,7 @@ import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js"
 import { createServer } from "./server.js";
 import { FEEDBACK_URL, remoteSink } from "./feedback.js";
 import type { ClaimApi, ToolOptions } from "./tools.js";
-import type { SubmitResult } from "./spread.js";
+import type { SubmitResult } from "./agent-queue.js";
 
 /** claim_server in the npm package: the same live checks, answered by the remote endpoint. */
 const CLAIM_URL = (process.env.SYNTHFIDE_CLAIM_URL || "https://mcp.synthfide.com").replace(/\/+$/, "");

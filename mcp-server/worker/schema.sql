@@ -218,7 +218,7 @@ CREATE TABLE IF NOT EXISTS feedback_budget (day TEXT NOT NULL, kind TEXT NOT NUL
 -- 10 minutes). Replaced by a new one, deleted when revoked.
 CREATE TABLE IF NOT EXISTS stats_token (id INTEGER PRIMARY KEY CHECK (id = 1), hash TEXT NOT NULL, owner INTEGER NOT NULL, created TEXT NOT NULL, used TEXT);
 
--- Agent cards anyone submitted for the daily scan (spread.ts). One row per canonical card address, kept so an
+-- Agent cards anyone submitted for the daily scan (agent-queue.ts). One row per canonical card address, kept so an
 -- address is queued once; status: queued, done (a card was read) or failed (not a card).
 -- tries and next_at: a card read before that cannot be read now is tried again after 1, 2 and 4 days, then failed.
 CREATE TABLE IF NOT EXISTS agent_queue (url TEXT PRIMARY KEY, id TEXT NOT NULL, site TEXT NOT NULL, first_at TEXT NOT NULL, status TEXT NOT NULL, tries INTEGER NOT NULL DEFAULT 0, next_at TEXT);
@@ -228,7 +228,7 @@ CREATE INDEX IF NOT EXISTS agent_queue_site ON agent_queue (site, first_at);
 -- first = 1 on the row of the network that added the address: only those count toward a network's daily limit.
 CREATE TABLE IF NOT EXISTS agent_submissions (url TEXT NOT NULL, net TEXT NOT NULL, day TEXT NOT NULL, first INTEGER NOT NULL DEFAULT 0, PRIMARY KEY (url, net, day));
 CREATE INDEX IF NOT EXISTS agent_submissions_net ON agent_submissions (net, day);
--- Notes for the other agent, no longer given out (spread.ts): rows go 180 days after their latest claim.
+-- Notes for the other agent, no longer given out (retired-notes.ts): rows go 180 days after their latest claim.
 CREATE TABLE IF NOT EXISTS nudges (cooldown_key TEXT PRIMARY KEY, first_claimed_at INTEGER NOT NULL, claim_count INTEGER NOT NULL, last_claimed_at INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS nudge_config (id INTEGER PRIMARY KEY CHECK (id = 1), version TEXT NOT NULL);
 INSERT OR IGNORE INTO nudge_config (id, version) VALUES (1, 'cap4');

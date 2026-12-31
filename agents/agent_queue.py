@@ -1,4 +1,4 @@
-"""The queue of submitted agent cards, kept by the live endpoint (mcp-server/src/spread.ts).
+"""The queue of submitted agent cards, kept by the live endpoint (mcp-server/src/agent-queue.ts).
 
   python agent_queue.py fetch OUT/queue.json            the addresses to read in this scan (at most 2,000)
   python agent_queue.py done  OUT/agents.json OUT/queue.json   report what the scan found: done (a card was read),

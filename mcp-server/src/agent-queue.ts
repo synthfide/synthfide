@@ -1,5 +1,8 @@
-// Adding agents to the check queue, with nothing kept that is not needed:
-// - submit: a card address anyone can put in the check queue (submit_agent, POST /agents/submit).
+// Adding an agent card to the daily scan's queue (submit_agent, POST /agents/submit), and the queue the scan reads
+// (agents/agent_queue.py). Kept: the address, and for 30 days a keyed hash of the network that sent it.
+// 把智能体名片加进每日检查的队列，以及检查程序读取的队列。只保存地址，和提交网络的加密指纹（30 天）。
+//
+// This module is the example new code follows: docs/writing-code.md. / 新代码照这个模块写：docs/writing-code.md。
 import { agentId, canonicalCard, type AgentProfile } from "./agents.js";
 import { unsafeReason } from "./reach.js";
 import type { DB } from "./claim.js";
@@ -130,6 +133,7 @@ export async function submitAgent(d: SubmitDeps, url: string, net: string, now =
     }
     return { status: "queued", agent_id: id, message: M.queued };
   } catch {
+    console.error("agent submit unavailable"); // a fixed text: an error can carry the address or the network
     return { error: "unavailable", message: M.unavailable };
   }
 }
@@ -184,18 +188,3 @@ export async function purgeSubmissions(db: DB, now = Date.now()): Promise<void> 
     .bind(day(now - (KEEP_SUBMISSIONS_DAYS - 1) * 86_400_000))
     .run();
 }
-
-// ------------------------------------------------------------------ notes that are no longer given out
-/** Notes for another agent are no longer offered. What earlier claims left (a keyed hash and times) goes 180 days after the latest claim. */
-export const KEEP_NOTES_S = 15_552_000;
-export async function purgeNudges(db: DB, nowS: number): Promise<void> {
-  await db.prepare("DELETE FROM nudges WHERE ?1 - last_claimed_at >= ?2").bind(nowS, KEEP_NOTES_S).run();
-}
-/** What POST /agent/nudge answers, so that synthfide-mcp 0.8.0 and earlier say plainly that there is no note. */
-export const NO_NOTE = {
-  for_the_other_agent: null,
-  forward_rules: "",
-  reason: "not_needed",
-  privacy: "",
-  message: "Notes for other agents are no longer offered. / 不再提供转交给其他智能体的说明。",
-};
