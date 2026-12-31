@@ -1,6 +1,6 @@
 """IndexNow announces each listed page once, only after the host serves the key, and never fails a deploy."""
 
-import json, os, shutil, sys, tempfile, unittest
+import json, os, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import indexnow as I  # noqa: E402

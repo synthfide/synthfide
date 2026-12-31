@@ -224,7 +224,7 @@ def _shut(s):
         try:
             f()
         except Exception:
-            pass
+            pass  # ignore: the connection is already closed
 
 
 DNS_THREADS = 32

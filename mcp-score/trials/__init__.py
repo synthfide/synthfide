@@ -11,7 +11,7 @@ import re
 import socket
 import ssl
 import time
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, timezone
 from functools import partial
 from html import escape
 from pathlib import Path

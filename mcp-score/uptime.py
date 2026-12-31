@@ -165,7 +165,7 @@ def probe(url, earlier=False, send=ask):
             if ended == 429:
                 waits.append(h.get("retry-after"))
         except Exception:
-            pass
+            pass  # ignore: the answer was already read; only the goodbye failed
     return judge(status, msg), str(status), waits
 
 

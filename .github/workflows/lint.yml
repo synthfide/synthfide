@@ -1,0 +1,30 @@
+name: Lint
+
+# A few rules for mistakes made more than once here. Known old places are listed in tools/lint/known.json;
+# only new ones fail. / 只收录这里反复出现过的错误；旧的列在 tools/lint/known.json，只拦新增。
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: The rules catch what they should
+        run: npm ci --ignore-scripts --no-audit --no-fund --prefix tools/lint && node --test tools/lint/rules.test.mjs
+      - name: Unused code and lost errors
+        run: node tools/lint/check.mjs
+      - name: Unused imports in Python
+        if: ${{ !cancelled() }}
+        run: pip install -q ruff==0.17.8 && ruff check .

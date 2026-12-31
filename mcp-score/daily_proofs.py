@@ -155,7 +155,7 @@ def log_record(manifest, raw, deadline):
             verify_rekor(proof.read_bytes(), expected)
             return
         except Exception:
-            pass
+            pass  # ignore: an unreadable or outdated proof is asked for again below
     proposal = copy.deepcopy(expected)
     proposal["spec"]["data"]["content"] = b64(raw)
     try:

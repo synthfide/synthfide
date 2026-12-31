@@ -1,5 +1,5 @@
 import shutil
-import os, pathlib, re, subprocess, tempfile, unittest
+import pathlib, re, subprocess, tempfile, unittest
 from datetime import datetime, timedelta, timezone
 
 SCRIPT = pathlib.Path(__file__).resolve().parents[1] / "space.sh"

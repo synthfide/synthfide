@@ -1,7 +1,7 @@
 """Pre-launch gate 4: the rules nobody wrote down, each stated and proved by exhaustive or randomized tests.
 Every rule is listed in tests/INVARIANTS.md with the test that proves it."""
 
-import itertools, json, os, random, re, shutil, sys, tempfile, unittest
+import itertools, json, os, random, shutil, sys, tempfile, unittest
 from fractions import Fraction
 
 HERE = os.path.dirname(os.path.abspath(__file__))
