@@ -105,6 +105,8 @@ for (const mobile of [false, true])
     const elapsed = await page.evaluate(async () => {
       const results = [];
       for (const selector of ["#switch button:last-child", ".portraits button"]) {
+        // Two presses in one frame would count the first one's drawing as part of the second answer; people pause between.
+        await new Promise((done) => setTimeout(done, 400));
         const start = performance.now();
         document.querySelector(selector).click();
         await new Promise(requestAnimationFrame);
