@@ -1,0 +1,15 @@
+[
+  { "name": "assets/site.css", "paths": ["assets/site.css"], "use": "assets/dawn.css" },
+  {
+    "name": "mcp/mcp.css",
+    "paths": ["mcp/mcp.css", "mcp-score/static/mcp.css", "static/mcp.css"],
+    "use": "mcp/dawn.css (mcp-score/static/dawn.css)"
+  },
+  {
+    "name": "mcp/mcp.js",
+    "paths": ["mcp/mcp.js", "mcp-score/static/mcp.js", "static/mcp.js"],
+    "use": "mcp/dawn.js (mcp-score/static/dawn.js)"
+  },
+  { "name": "agents/agents.css", "paths": ["agents/agents.css"], "use": "agents/dawn.css" },
+  { "name": "assets/records.js", "paths": ["assets/records.js"], "use": "assets/records-dawn.js", "shared": true }
+]

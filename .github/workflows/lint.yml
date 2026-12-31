@@ -1,7 +1,9 @@
 name: Lint
 
-# A few rules for mistakes made more than once here. Known old places are listed in tools/lint/known.json;
-# only new ones fail. / 只收录这里反复出现过的错误；旧的列在 tools/lint/known.json，只拦新增。
+# A few rules for mistakes made more than once here, and for old files kept only for pages opened earlier.
+# Known old places are listed in tools/lint/known.json; only new ones fail. To run it here: npm ci --prefix tools/lint
+# && node tools/lint/check.mjs. / 只收录这里反复出现过的错误，以及只为早先打开的页面保留的旧文件；旧的列在
+# tools/lint/known.json，只拦新增。
 on:
   pull_request:
   push:
@@ -15,6 +17,8 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2 # the commit before this change, to tell new copies from older ones
       - uses: actions/setup-node@v5
         with:
           node-version: 22
@@ -23,8 +27,15 @@ jobs:
           python-version: "3.12"
       - name: The rules catch what they should
         run: npm ci --ignore-scripts --no-audit --no-fund --prefix tools/lint && node --test tools/lint/rules.test.mjs
-      - name: Unused code and lost errors
+      - name: Unused code, lost errors, retired files / 没用的代码、丢掉的错误、作废的文件
         run: node tools/lint/check.mjs
       - name: Unused imports in Python
         if: ${{ !cancelled() }}
         run: pip install -q ruff==0.17.8 && ruff check .
+      - name: Copied code, warns only / 重复代码，只提醒
+        if: ${{ !cancelled() }}
+        env:
+          BASE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then git fetch -q --depth=1 origin "$BASE"; fi
+          node tools/lint/duplicates.mjs "$BASE"

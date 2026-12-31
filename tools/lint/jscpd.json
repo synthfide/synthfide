@@ -1,0 +1,22 @@
+{
+  "minLines": 10,
+  "minTokens": 80,
+  "maxLines": 20000,
+  "maxSize": "2mb",
+  "format": [
+    "javascript",
+    "typescript",
+    "python",
+    "css"
+  ],
+  "gitignore": true,
+  "ignore": [
+    "**/node_modules/**",
+    "**/dist/**",
+    "**/*.generated.ts",
+    "**/tests/**",
+    "**/test/**",
+    "**/test_*.py",
+    "**/query-fields.js"
+  ]
+}

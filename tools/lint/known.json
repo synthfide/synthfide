@@ -1,4 +1,144 @@
 {
+ ".github/workflows/mcp-score.yml": [
+  "46423ca2fb53"
+ ],
+ ".github/workflows/site-static.yml": [
+  "d39bad42db58",
+  "d39bad42db58"
+ ],
+ ".github/workflows/space-version.yml": [
+  "ab25ef3035a9"
+ ],
+ "agents/agent_build.py": [
+  "2c3164ba377b",
+  "9dbe3966322c",
+  "fa83273f97c5",
+  "3225ef5bda66",
+  "27f71ac8a6c1",
+  "ee3b3ff46efa",
+  "caab0265491b",
+  "e279dacf285e"
+ ],
+ "agents/site_check.py": [
+  "1cd8dde73262",
+  "3ec968277b59",
+  "f581daed1d1a",
+  "39c231c4b416"
+ ],
+ "agents/tests/test_gates.py": [
+  "db163d44d8c9"
+ ],
+ "agents/tests/test_search_page.py": [
+  "33358f6a78bf",
+  "ffe6bc2bc985"
+ ],
+ "deploy/cloudflare/home_deploy.mjs": [
+  "7f2647cbc568",
+  "c8c1790872df",
+  "640ab5e5d426"
+ ],
+ "deploy/cloudflare/static.py": [
+  "7f48911e0584",
+  "462dbcbb03b0",
+  "ce3b5da231a1"
+ ],
+ "deploy/cloudflare/test_split.py": [
+  "d4d0cb73e789",
+  "b45c9a2d725d",
+  "085bcc56a9dc",
+  "d4d0cb73e789",
+  "d9b7b22b083d",
+  "524df00f5bad",
+  "35a43c490ba8",
+  "3f0a745c775b",
+  "e7754e215d2b",
+  "76a9a4a12deb",
+  "5c54ce3ada88",
+  "76ba2d66504e",
+  "548caaa62dfa"
+ ],
+ "mcp-score/build.py": [
+  "1fd02df6832e",
+  "f5a9deed71ba",
+  "7d2efb2d8706",
+  "10f6b07b62f2",
+  "fa4dce3452f8",
+  "d872cc2ec426",
+  "61aa7dbefbd2",
+  "bb22823d25c5"
+ ],
+ "mcp-score/install.py": [
+  "5765b7184992",
+  "ec5d8070e776"
+ ],
+ "mcp-score/tests/test_directory.py": [
+  "af286d51da66",
+  "e32e1b5beb7a",
+  "ca7d53482d29",
+  "ce686a53a24f"
+ ],
+ "mcp-score/tests/test_feedback_contract.py": [
+  "5f0c49b659da"
+ ],
+ "mcp-score/tests/test_fixes.py": [
+  "8df24f046f1f",
+  "8df24f046f1f"
+ ],
+ "mcp-score/tests/test_install.py": [
+  "3152aa1fee86",
+  "e604cd0131b8"
+ ],
+ "mcp-score/tests/test_reviews_card.py": [
+  "60c38e447bb4",
+  "2131ad366d84",
+  "6b9035382235",
+  "6b9035382235"
+ ],
+ "mcp-score/tests/test_score.py": [
+  "7517f456bbb2",
+  "7517f456bbb2",
+  "619daf347322",
+  "7517f456bbb2"
+ ],
+ "mcp-score/tests/test_server_page.py": [
+  "3df9b6439e39"
+ ],
+ "mcp-score/tests/test_site_rules.py": [
+  "890645abfb1b",
+  "ff0d27dadd0d",
+  "ef784a60fa18",
+  "6b9035382235",
+  "6b9035382235",
+  "6b9035382235",
+  "ff0d27dadd0d",
+  "a94b8f7b9788",
+  "eda698d51114",
+  "f7bad222d580",
+  "4ce69b19a2cc",
+  "5a1ba467ba06",
+  "6b9035382235"
+ ],
+ "mcp-server/scripts/check_privacy.py": [
+  "6b4befc96b4e"
+ ],
+ "tests/browser/copy-button.mjs": [
+  "2c4b2beaa370",
+  "d201952fb9b8",
+  "081ee03773ec"
+ ],
+ "tests/delegation-page.test.mjs": [
+  "67689ffe6632"
+ ],
+ "tests/score-share.test.mjs": [
+  "22c34b41e626"
+ ],
+ "tests/site.test.mjs": [
+  "ecb0294dbabe",
+  "555d54794bf3",
+  "988106086a1d",
+  "c4a2dd0cf94e",
+  "45d53bc63a60"
+ ],
  "assets/instant.v1.js": [
   "a40182d4036e"
  ],
@@ -160,10 +300,6 @@
  "tests/temp.mjs": [
   "2630345fbec0"
  ],
- "agents/agent_build.py": [
-  "caab0265491b",
-  "e279dacf285e"
- ],
  "agents/agent_card.py": [
   "3e5ec0bd2491",
   "546bee3b1e3d",
@@ -184,10 +320,6 @@
  "agents/agent_score.py": [
   "784e9a5d4c64",
   "45f9c1735030"
- ],
- "agents/site_check.py": [
-  "f581daed1d1a",
-  "39c231c4b416"
  ],
  "mcp-score/before_install.py": [
   "d3a40eda2f56"
