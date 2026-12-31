@@ -34,15 +34,8 @@ import {
   withTicket,
 } from "./tools.js";
 import { agentResult, findAgent } from "./agentcheck.js";
-import {
-  NO_NOTE,
-  purgeNudges,
-  purgeSubmissions,
-  queueDone,
-  queueToScan,
-  submitAgent,
-  type SubmitDeps,
-} from "./spread.js";
+import { NO_NOTE, purgeNudges } from "./retired-notes.js";
+import { purgeSubmissions, queueDone, queueToScan, submitAgent, type SubmitDeps } from "./agent-queue.js";
 import { validFields } from "./query-fields.js";
 import type { IdentityQuery } from "./identitycheck.js";
 import {
@@ -149,7 +142,7 @@ function scores(env: Env) {
   ));
 }
 
-// Submissions live in the same D1 database (schema.sql, spread.ts). Their keyed hashes use the claim secret under a
+// Submissions live in the same D1 database (schema.sql, agent-queue.ts). Their keyed hashes use the claim secret under a
 // purpose of their own.
 const submitDeps = (env: Env): SubmitDeps | null =>
   env.OUTCOMES && env.CLAIM_SECRET

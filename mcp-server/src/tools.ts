@@ -22,7 +22,7 @@ import { canonicalCard } from "./agents.js";
 import { validFields } from "./query-fields.js";
 import { complete, verdict } from "./verdict.js";
 import { agentResult, findAgent } from "./agentcheck.js";
-import type { SubmitResult } from "./spread.js";
+import type { SubmitResult } from "./agent-queue.js";
 import {
   AGENT_KINDS,
   FEEDBACK_HINT,

@@ -1,48 +1,17 @@
-// Submitting a card for the check queue (spread.ts): D1 is SQLite in memory with
+// Submitting a card for the check queue (agent-queue.ts): D1 is SQLite in memory with
 // the same schema. Each test pins one rule of the published design.
-import { readFileSync } from "node:fs";
-import { DatabaseSync } from "node:sqlite";
-import { describe, expect, it } from "vitest";
-import type { DB, Stmt } from "../src/claim.js";
+import { describe, expect, it, vi } from "vitest";
 import type { AgentProfile } from "../src/agents.js";
 import {
   cardAddress,
-  KEEP_NOTES_S,
-  purgeNudges,
   purgeSubmissions,
   queueDone,
   queueToScan,
   submitAgent,
   type SubmitDeps,
-} from "../src/spread.js";
+} from "../src/agent-queue.js";
+import { sqlite } from "./sqlite.js";
 
-const SCHEMA = readFileSync(new URL("../worker/schema.sql", import.meta.url), "utf8");
-function db(): DB & { raw: DatabaseSync } {
-  const raw = new DatabaseSync(":memory:");
-  raw.exec(SCHEMA);
-  const stmt = (sql: string, args: unknown[] = []): Stmt & { exec: () => { changes: number } } => ({
-    bind: (...v: unknown[]) => stmt(sql, v),
-    first: async <T>() => (raw.prepare(sql).get(...(args as any[])) as T) ?? null,
-    all: async <T>() => ({ results: raw.prepare(sql).all(...(args as any[])) as T[] }),
-    run: async () => ({ meta: { changes: Number(raw.prepare(sql).run(...(args as any[])).changes) } }),
-    exec: () => ({ changes: Number(raw.prepare(sql).run(...(args as any[])).changes) }),
-  });
-  return {
-    raw,
-    prepare: (sql) => stmt(sql),
-    batch: async (s: Stmt[]) => {
-      raw.exec("BEGIN");
-      try {
-        const out = s.map((x) => (x as any).exec());
-        raw.exec("COMMIT");
-        return out;
-      } catch (e) {
-        raw.exec("ROLLBACK");
-        throw e;
-      }
-    },
-  };
-}
 const T0 = Date.parse("2026-12-18T00:00:00Z");
 const prof = (o: Partial<AgentProfile> = {}): AgentProfile => ({
   id: "example.com/a",
@@ -53,7 +22,10 @@ const prof = (o: Partial<AgentProfile> = {}): AgentProfile => ({
 });
 
 describe("submit_agent", () => {
-  const sd = (d = db(), profiles: Record<string, AgentProfile> = {}): SubmitDeps & { db: ReturnType<typeof db> } => ({
+  const sd = (
+    d = sqlite(),
+    profiles: Record<string, AgentProfile> = {},
+  ): SubmitDeps & { db: ReturnType<typeof sqlite> } => ({
     db: d,
     secret: "k".repeat(32),
     registrable: async (h) => h.split(".").slice(-2).join("."),
@@ -90,14 +62,14 @@ describe("submit_agent", () => {
     expect("error" in other).toBe(false);
   });
   it("does not touch a profile that already exists", async () => {
-    const d = sd(db(), { "example.com/a": prof() });
+    const d = sd(sqlite(), { "example.com/a": prof() });
     expect(await submitAgent(d, "https://example.com:443/a.json", "n1", T0)).toMatchObject({
       status: "already_listed",
     });
     expect(d.db.raw.prepare("SELECT COUNT(*) AS n FROM agent_queue").get()).toEqual({ n: 0 });
   });
   it("refuses a different card under an id already taken", async () => {
-    const d = sd(db(), {
+    const d = sd(sqlite(), {
       "example.com": prof({ id: "example.com", url: "https://example.com/.well-known/agent-card.json" }),
     });
     expect(await submitAgent(d, "https://example.com/.well-known/agent.json", "n1", T0)).toMatchObject({
@@ -197,25 +169,26 @@ describe("submit_agent", () => {
     await queueDone(d.db, [{ url: "https://b.two.org/b.json", status: "failed" }]);
     expect(await queueToScan(d.db)).toEqual(["https://a.one.org/a.json"]);
   });
+  it("when the database does not answer it says so, and the log names no address or network", async () => {
+    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    try {
+      const d = sd();
+      d.db.batch = async () => {
+        throw new Error("D1: https://a.one.org/a.json 203.0.113.0/24");
+      };
+      const r = await submitAgent(d, "https://a.one.org/a.json", "203.0.113.0/24", T0);
+      expect(r).toMatchObject({
+        error: "unavailable",
+        message: { en: expect.stringContaining("Try again"), zh: expect.stringContaining("稍后") },
+      });
+      expect(log.mock.calls).toEqual([["agent submit unavailable"]]);
+    } finally {
+      log.mockRestore();
+    }
+  });
   it("keeps no network, only a keyed hash", async () => {
     const d = sd();
     await submitAgent(d, "https://a.one.org/a.json", "203.0.113.0/24", T0);
     expect(JSON.stringify(d.db.raw.prepare("SELECT * FROM agent_submissions").all())).not.toContain("203.0.113");
-  });
-});
-
-describe("notes for another agent are no longer given out", () => {
-  it("what earlier claims left goes 180 days after the latest claim, not before", async () => {
-    const d = db();
-    d.raw.exec("INSERT INTO nudges VALUES ('old', 0, 1, 1000), ('new', 0, 2, 2000)");
-    const keys = () =>
-      d.raw
-        .prepare("SELECT cooldown_key AS k FROM nudges ORDER BY k")
-        .all()
-        .map((r) => (r as { k: string }).k);
-    await purgeNudges(d, 1000 + KEEP_NOTES_S - 1);
-    expect(keys()).toEqual(["new", "old"]);
-    await purgeNudges(d, 1000 + KEEP_NOTES_S);
-    expect(keys()).toEqual(["new"]);
   });
 });

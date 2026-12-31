@@ -154,6 +154,7 @@ def inspect(root=ROOT):
         'console.error("rollup unavailable")',
         'console.error("codes unavailable")',
         'console.error("stops unavailable")',
+        'console.error("agent submit unavailable")',
         'console.log("github token revoke: start")',
         'console.log("github token revoke: done")',
         'console.error("github token revoke: failed")',
