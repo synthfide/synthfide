@@ -32,15 +32,49 @@ def nav_links(root, tr, home=None):
     return "".join(f'<a href="{root + url if url else home or root}">{tr(en, zh)}</a>' for url, en, zh in NAV)
 
 
+# Keep the original nodes so the button still follows language changes after expiry.
+# Only a visible picture needs the fallback timer. Hidden tabs refresh when restored.
+FACE_SCRIPT = "".join(line.strip() for line in r"""
+(function(){
+  var a=document.getElementById("signin");
+  if(!a)return;
+  var label=Array.from(a.childNodes),current=null,timer;
+  function read(){
+    try{var m=/(?:^|;\s*)sf-face-now=(\d{1,2})(?:;|$)/.exec(document.cookie);return m?m[1]:null;}
+    catch(e){return null;}
+  }
+  function refresh(){
+    clearTimeout(timer);
+    var n=read();
+    if(n!==null&&!document.hidden)timer=setTimeout(refresh,1000);
+    if(n===current)return;
+    current=n;
+    a.classList.remove("face");
+    a.replaceChildren.apply(a,label);
+    if(n===null)return;
+    var i=new Image();
+    i.alt="My agent / 我的智能体";i.width=i.height=40;
+    i.onload=function(){
+      if(n!==current||n!==read())return;
+      a.replaceChildren(i);a.classList.add("face");
+    };
+    i.src="https://id.synthfide.com/v1/s"+n+".webp";
+  }
+  document.addEventListener("visibilitychange",refresh);
+  window.addEventListener("pageshow",refresh);
+  window.addEventListener("focus",refresh);
+  try{if(window.cookieStore)window.cookieStore.addEventListener("change",refresh);}catch(e){}
+  refresh();
+})();
+""".splitlines())
+
+
 def sign_in(tr, plan=PLAN):
-    """The button at the end of the top bar. Someone who signed in before sees their agent's face there:
-    the ID site leaves only the number of that picture in a cookie, never anything that signs in."""
+    """Show the agent only while the short-lived display cookie exists."""
     if not plan["opened"]:
         return ""
     return (f'<a id="signin" href="{ID_SITE}">{tr("My agent", "我的智能体")}</a>'
-            '<script>(function(){var m=/(?:^|; )sf-face=(\\d{1,2})(?:;|$)/.exec(document.cookie);if(!m)return;'
-            'var a=document.getElementById("signin"),i=new Image();i.alt="My agent / 我的智能体";i.width=i.height=40;'
-            f'i.onload=function(){{a.replaceChildren(i);a.className="face"}};i.src="{ID_SITE}v1/s"+m[1]+".webp"}})()</script>')
+            f'<script>{FACE_SCRIPT}</script>')
 
 
 def id_jump(root, tr, plan=PLAN):
