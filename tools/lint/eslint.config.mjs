@@ -66,7 +66,12 @@ const handled = {
     const check = (body, whole, from) => {
       if (!body || !drops(body)) return;
       const comments = source.getCommentsInside(whole).filter((c) => c.range[0] >= from.range[0]);
-      if (comments.some((c) => explains(c.value))) return;
+      // A reason may also follow the statement, on the line where it ends. / 理由也可以写在这一句后面，同一行。
+      const end = whole.range[1];
+      const after = source
+        .getAllComments()
+        .filter((c) => c.range[0] >= end && /^[ \t;,)\]}]*$/.test(source.text.slice(end, c.range[0])));
+      if ([...comments, ...after].some((c) => explains(c.value))) return;
       const place = `${scope(whole, source)} ${source.getText(whole)}`.replace(/\s+/g, " ");
       const key = createHash("sha256").update(place).digest("hex").slice(0, 12);
       context.report({ node: body, messageId: "silent", data: { key } });

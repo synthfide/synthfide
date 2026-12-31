@@ -64,6 +64,8 @@ test("an error that disappears silently is caught", async () => {
     "try { go(); } catch (e) { void e; }",
     "try { go(); } catch { /* eslint-ignore: unrelated text */ }",
     "try { /* ignore: said in the wrong place */ go(); } catch {}",
+    "go().catch(() => {});\n// ignore: said on another line",
+    "go().catch(() => {}); stop(); // ignore: said about something else",
   ])
     assert.deepEqual(await problems(code), ["handled-errors"], code);
 });
@@ -78,6 +80,8 @@ test("an error that is logged, thrown, answered or explained is accepted", async
     "go().catch((e) => void logger?.error(e));",
     "go().catch(() => { // ignore: counting never breaks an answer\n});",
     "go().catch(() => null /* ignore: 没有也能继续 */);",
+    "export const leave = () => go().catch(() => {}); // ignore: nothing is left to let go",
+    "try { go(); } catch {} // ignore: nothing is left to let go",
   ])
     assert.deepEqual(await problems(code), [], code);
 });
