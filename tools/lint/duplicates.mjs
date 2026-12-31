@@ -19,16 +19,17 @@ export const touched = ({ name, start, end }, added) => {
 };
 
 /** {file: the numbers of the lines this change added} */
-function addedLines(base) {
-  const diff = execFileSync("git", ["diff", "-U0", "--no-ext-diff", "--no-color", base], {
-    cwd: ROOT,
+export function addedLines(base, cwd = ROOT) {
+  const plain = ["-c", "core.quotePath=false", "diff", "-U0", "--no-ext-diff", "--no-color", "--dst-prefix=b/"];
+  const diff = execFileSync("git", [...plain, base], {
+    cwd,
     encoding: "utf8",
     maxBuffer: 1e9,
   });
   const added = new Map();
   let file;
   for (const line of diff.split("\n")) {
-    if (line.startsWith("+++ ")) file = line.slice(6);
+    if (line.startsWith("+++ ")) file = line.slice(6).replace(/\t$/, "");
     const at = /^@@ -\S+ \+(\d+)(?:,(\d+))? @@/.exec(line);
     if (!at) continue;
     if (!added.has(file)) added.set(file, new Set());
@@ -58,7 +59,7 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
     const [mine, other] = touched(a, added) ? [a, b] : [b, a];
     if (!touched(mine, added)) continue;
     found++;
-    const text = `${copy.lines} lines are the same as ${other.name}:${other.start}. Use that one instead of a copy: move it to a shared place and import it.`;
+    const text = `${copy.lines} lines are the same as ${other.name}:${other.start}. Use that one instead of a copy: move it to a shared place and import it. / 有 ${copy.lines} 行和 ${other.name}:${other.start} 相同，请把它放到共用的地方再引用，不要再复制一份。`;
     console.log(
       process.env.GITHUB_ACTIONS
         ? `::warning file=${mine.name},line=${mine.start},endLine=${mine.end}::${text}`

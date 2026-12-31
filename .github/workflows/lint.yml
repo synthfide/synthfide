@@ -27,11 +27,15 @@ jobs:
           python-version: "3.12"
       - name: The rules catch what they should
         run: npm ci --ignore-scripts --no-audit --no-fund --prefix tools/lint && node --test tools/lint/rules.test.mjs
-      - name: Unused code, lost errors and retired files
+      - name: Unused code, lost errors, retired files / 没用的代码、丢掉的错误、作废的文件
         run: node tools/lint/check.mjs
       - name: Unused imports in Python
         if: ${{ !cancelled() }}
         run: pip install -q ruff==0.17.8 && ruff check .
-      - name: Code copied from elsewhere in the repository (warns only)
+      - name: Copied code, warns only / 重复代码，只提醒
         if: ${{ !cancelled() }}
-        run: node tools/lint/duplicates.mjs
+        env:
+          BASE: ${{ github.event_name == 'push' && github.event.before || 'HEAD^1' }}
+        run: |
+          if [ "$GITHUB_EVENT_NAME" = push ]; then git fetch -q --depth=1 origin "$BASE"; fi
+          node tools/lint/duplicates.mjs "$BASE"

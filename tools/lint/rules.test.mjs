@@ -1,13 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { spawnSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ESLint } from "eslint";
-import { compare, retired } from "./check.mjs";
-import { touched } from "./duplicates.mjs";
+import { compare, loads, retired } from "./check.mjs";
+import { addedLines, touched } from "./duplicates.mjs";
 
 const here = (f) => fileURLToPath(new URL(f, import.meta.url));
 const eslint = new ESLint({ overrideConfigFile: here("eslint.config.mjs"), cwd: here("../..") });
@@ -150,20 +150,58 @@ test("a new problem never takes the room of an older one", () => {
   assert.deepEqual(compare(at("old2"), known).still, { "a.ts": ["old2"] });
 });
 
-test("a new use of a retired file is caught, its replacement is accepted", () => {
+test("a new use of a retired file is caught, other files are accepted", () => {
   const list = JSON.parse(readFileSync(here("retired.json"), "utf8"));
-  const names = (line) => retired("a.html", line, list).map((p) => p.message.split(" ")[0]);
-  assert.deepEqual(names('<link rel="stylesheet" href="../assets/site.css?v=1">'), ["assets/site.css"]);
-  assert.deepEqual(names('ver("mcp/mcp.css") + ver("mcp/mcp.js")'), ["mcp/mcp.css", "mcp/mcp.js"]);
-  assert.deepEqual(names('<script src="/assets/records.js"></script>'), ["assets/records.js"]);
-  assert.deepEqual(names('open("agents/agents.css")'), ["agents/agents.css"]);
-  for (const line of [
-    '<link href="/assets/dawn.css"><script src="/mcp/dawn.js"></script>',
-    'import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";',
-    'import { recent } from "./records.js";',
-    'read(".cursor/mcp.json")',
+  const names = (file, line) => retired(file, line, list).map((p) => p.message.split(" ")[0]);
+  for (const [file, line, ...old] of [
+    ["a.html", '<link rel="stylesheet" href="../assets/site.css?v=1">', "assets/site.css"],
+    ["a.html", '<link href="https://synthfide.com/assets/site.css#x">', "assets/site.css"],
+    ["a.py", 'ver("mcp/mcp.css") + ver("mcp/mcp.js")', "mcp/mcp.css", "mcp/mcp.js"],
+    ["a.py", 'read("mcp-score", "static", "mcp.js")', "mcp/mcp.js"],
+    ["a.py", 'ROOT / "assets" / "records.js"', "assets/records.js"],
+    ["a.py", '["assets/site.css", "assets/dawn.css"]', "assets/site.css"],
+    ["a.py", 'os.path.join(HERE, "agents.css")', "agents/agents.css"],
+    ["a.py", '<script src="../mcp.js"></script>', "mcp/mcp.js"],
+    ["assets/new.js", 'import "./records.js";', "assets/records.js"],
+    ["site/new.js", 'import "../assets/records.js";', "assets/records.js"],
+    ["agents/new.css", "@import url(agents.css);", "agents/agents.css"],
+    ["src/page.tsx", '<script src="/assets/records.js" />', "assets/records.js"],
+  ]) {
+    assert.ok(loads(file), file);
+    assert.deepEqual(names(file, line), old, `${file}: ${line}`);
+  }
+  for (const [file, line] of [
+    ["a.html", '<link href="/assets/dawn.css"><script src="/mcp/dawn.js"></script>'],
+    ["a.html", '<link href="/docs/site.css">'],
+    ["a.ts", 'import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";'],
+    ["mcp-server/src/a.ts", 'import { recent } from "./records.js";'],
+    ["mcp-server/src/a.ts", 'import { start } from "./mcp.js";'],
+    ["a.tsx", 'import "./mcp.jsx";'],
+    ["a.js", 'fetch("/assets/records.json")'],
+    ["a.js", 'read(".cursor/mcp.json")'],
   ])
-    assert.deepEqual(names(line), [], line);
+    assert.deepEqual(names(file, line), [], `${file}: ${line}`);
+});
+
+test("the lines a change added are found in every file, whatever its name", () => {
+  const dir = mkdtempSync(join(tmpdir(), "added-"));
+  const git = (...args) =>
+    execFileSync("git", ["-c", "user.name=t", "-c", "user.email=t@example.com", ...args], { cwd: dir });
+  try {
+    git("init", "-q");
+    writeFileSync(join(dir, "a.ts"), "1\n2\n3\n");
+    git("add", ".");
+    git("commit", "-qm", "a");
+    writeFileSync(join(dir, "a.ts"), "1\nnew\n2\n3\n");
+    writeFileSync(join(dir, "测 试.ts"), "1\n2\n");
+    git("add", ".");
+    git("commit", "-qm", "b");
+    const added = addedLines("HEAD^1", dir);
+    assert.deepEqual([...added.get("a.ts")], [2]);
+    assert.deepEqual([...added.get("测 试.ts")], [1, 2]);
+  } finally {
+    rmSync(dir, { recursive: true });
+  }
 });
 
 test("a copy counts as new only when this change wrote it", () => {

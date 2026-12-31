@@ -7,7 +7,7 @@
 import { createHash } from "node:crypto";
 import { execFileSync } from "node:child_process";
 import { readFileSync, writeFileSync } from "node:fs";
-import { relative } from "node:path";
+import { posix, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ESLint } from "eslint";
 
@@ -30,27 +30,43 @@ export function compare(problems, known) {
   return { fresh, still };
 }
 
-/** Lines that name a file kept only for pages opened before the new look (retired.json). */
+/** Files that can load a style or script. */
+export const loads = (file) => /\.(html|css|[cm]?[jt]s|[jt]sx|py|ya?ml)$/.test(file) && !file.startsWith("tools/lint/");
+
+/**
+ * Lines that load a file kept only for pages opened before the new look (retired.json). A path counts from the file that
+ * names it ("./records.js" in assets/) or by its folder and name ("../../assets/site.css" in a page template). A name
+ * alone counts when quoted, unless other files share it ("shared"). In scripts "./x.js" is only the file next to it.
+ */
 export function retired(file, text, list) {
-  return text.split("\n").flatMap((line, i) =>
-    list
-      .filter((old) => new RegExp(old.find).test(line))
+  const script = /\.([cm]?[jt]s|[jt]sx)$/.test(file);
+  return text.split("\n").flatMap((line, i) => {
+    const joined = line.replace(/(?<!\.\w+)(["'`])\s*[,/]\s*["'`]/g, "/"); // join("assets", "site.css"), ROOT / "assets" / "site.css"
+    const refs = [...joined.matchAll(/(.?)((?:[\w@.~-]*\/)*[\w@-][\w@.-]*\.(?:css|js))(?![\w-]|\.\w)/g)];
+    const names = ([, before, ref], { paths, shared }) => {
+      const rest = ref.replace(/^(\.{1,2}\/)+/, "");
+      if (paths.includes(posix.join(posix.dirname(file), ref))) return true;
+      if (rest.includes("/")) return paths.some((p) => `/${rest}`.endsWith(`/${p}`));
+      return (
+        !shared && /["'`=(]/.test(before) && !(script && ref !== rest) && paths.some((p) => p.endsWith(`/${rest}`))
+      );
+    };
+    return list
+      .filter((old) => refs.some((ref) => names(ref, old)))
       .map((old) => ({
         file,
         line: i + 1,
         key: createHash("sha256").update(`${old.name} ${line.trim()}`).digest("hex").slice(0, 12),
-        message: `${old.name} is retired and kept only for pages opened earlier. Use ${old.use}.`,
-      })),
-  );
+        message: `${old.name} is retired and kept only for pages opened earlier. Use ${old.use}. / 这个文件已作废，只为早先打开的页面保留，请改用 ${old.use}。`,
+      }));
+  });
 }
 
 async function find() {
   const problems = [];
   const list = JSON.parse(readFileSync(here("retired.json"), "utf8"));
   const files = execFileSync("git", ["ls-files", "-z"], { cwd: ROOT, encoding: "utf8", maxBuffer: 1e8 }).split("\0");
-  for (const file of files)
-    if (/\.(html|css|js|mjs|cjs|ts|py|yml)$/.test(file) && !file.startsWith("tools/lint/"))
-      problems.push(...retired(file, readFileSync(ROOT + file, "utf8"), list));
+  for (const file of files) if (loads(file)) problems.push(...retired(file, readFileSync(ROOT + file, "utf8"), list));
   const eslint = new ESLint({ overrideConfigFile: here("eslint.config.mjs"), cwd: ROOT });
   for (const { filePath, messages, source } of await eslint.lintFiles(["."])) {
     const file = relative(ROOT, filePath).replaceAll("\\", "/");

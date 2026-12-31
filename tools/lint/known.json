@@ -3,9 +3,6 @@
   "46423ca2fb53"
  ],
  ".github/workflows/site-static.yml": [
-  "0857c73ee473",
-  "f400ba830208",
-  "a19a05cc6db4",
   "d39bad42db58",
   "d39bad42db58"
  ],
@@ -41,10 +38,6 @@
   "640ab5e5d426"
  ],
  "deploy/cloudflare/static.py": [
-  "ed9ab218426b",
-  "fc3cd6b6f9b0",
-  "8ea16d70c1df",
-  "e09cbfcf4765",
   "7f48911e0584",
   "462dbcbb03b0",
   "ce3b5da231a1"
@@ -65,24 +58,18 @@
   "548caaa62dfa"
  ],
  "mcp-score/build.py": [
-  "5d6c49bb78d0",
-  "c725f9638902",
   "1fd02df6832e",
   "f5a9deed71ba",
   "7d2efb2d8706",
   "10f6b07b62f2",
-  "2c6c6dfe14cb",
-  "180db0e3769a",
   "fa4dce3452f8",
   "d872cc2ec426",
-  "03c36cf8ef2d",
   "61aa7dbefbd2",
   "bb22823d25c5"
  ],
  "mcp-score/install.py": [
   "5765b7184992",
-  "ec5d8070e776",
-  "b81eb60b3b33"
+  "ec5d8070e776"
  ],
  "mcp-score/tests/test_directory.py": [
   "af286d51da66",
@@ -91,15 +78,13 @@
   "ce686a53a24f"
  ],
  "mcp-score/tests/test_feedback_contract.py": [
-  "5f0c49b659da",
-  "a8e858a80e6f"
+  "5f0c49b659da"
  ],
  "mcp-score/tests/test_fixes.py": [
   "8df24f046f1f",
   "8df24f046f1f"
  ],
  "mcp-score/tests/test_install.py": [
-  "232482dcb0f1",
   "3152aa1fee86",
   "e604cd0131b8"
  ],
@@ -110,7 +95,6 @@
   "6b9035382235"
  ],
  "mcp-score/tests/test_score.py": [
-  "2dbcddbce236",
   "7517f456bbb2",
   "7517f456bbb2",
   "619daf347322",
