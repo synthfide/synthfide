@@ -50,5 +50,6 @@ What each part does and which files to open. Each name is one file in the folder
 | Each day's run / 每日运行 | `.github/workflows/mcp-score.yml` |
 | The spaces: which version is live / 空间：线上是哪个版本 | `deploy/space-version`, `deploy/space.sh` |
 | Going back to an earlier moment, and practising it / 退回到之前某一刻，以及演练 | `deploy/cloudflare/rescue.py`, `.github/workflows/rescue.yml` |
+| How many spaces there are, by email to the owner / 空间数目，发给站长 | `deploy/cloudflare/spaces.py`, `.github/workflows/spaces-count.yml` |
 | Checks / 检查 | `tools/verify.mjs`, `tools/lint/` |
 | How to write code here / 怎么写代码 | `docs/writing-code.md` |
