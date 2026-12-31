@@ -177,6 +177,7 @@ test("a new use of a retired file is caught, other files are accepted", () => {
     ["a.ts", 'import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";'],
     ["mcp-server/src/a.ts", 'import { recent } from "./records.js";'],
     ["assets/new.js", 'import "/records.js";'],
+    ["new.js", 'import "//assets/./records.js";'],
     ["mcp-server/src/a.ts", 'import { start } from "./mcp.js";'],
     ["a.tsx", 'import "./mcp.jsx";'],
     ["a.js", 'fetch("/assets/records.json")'],
