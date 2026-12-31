@@ -98,12 +98,14 @@ async function prepare(root, names) {
   if (!existsSync(PYTHON))
     await must([process.env.PYTHON || (windows ? "python" : "python3"), "-m", "venv", VENV], root);
   const packages = names.includes("scores") ? [...PACKAGES, ...FOR_SCORES.split(" ")] : PACKAGES;
-  await Promise.all([
+  // All have ended before one that failed is reported, so nothing still writes when the folder is removed.
+  const installs = await Promise.allSettled([
     must(python("-m", "pip", "install", "-q", ...packages), root),
     ...["mcp-server", "tools/lint"]
       .filter((folder) => !existsSync(join(root, folder, "node_modules")))
       .map((folder) => install(root, folder)),
   ]);
+  for (const { reason } of installs) if (reason) throw reason;
 }
 
 /** Git's own bash: on Windows a plain "bash" can be another system's. */
