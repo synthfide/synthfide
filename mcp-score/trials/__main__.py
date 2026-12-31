@@ -1,4 +1,5 @@
 """python -m trials HISTORY_DIR SCAN_DAY > trials.json"""
+
 import json
 import sys
 from pathlib import Path
@@ -20,6 +21,7 @@ def daily(hdir, day, *, replace=False):
 
 if __name__ == "__main__":
     import argparse
+
     parser = argparse.ArgumentParser()
     parser.add_argument("history")
     parser.add_argument("day")

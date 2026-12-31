@@ -1,4 +1,5 @@
 """Keep dates and encrypted scan references until their history is published."""
+
 import hashlib
 import json
 import os
@@ -44,8 +45,11 @@ def defer(path, scan, sealed=None, *, source=None):
     queue = waiting(path)
     day = date.fromisoformat(scan)
     if sealed is not None:
-        source = (os.environ["GITHUB_RUN_ID"], os.environ["GITHUB_RUN_ATTEMPT"],
-                  hashlib.sha256(sealed.read_bytes()).hexdigest())
+        source = (
+            os.environ["GITHUB_RUN_ID"],
+            os.environ["GITHUB_RUN_ATTEMPT"],
+            hashlib.sha256(sealed.read_bytes()).hexdigest(),
+        )
         try:
             read_scan(sealed, scan)
         except AH.InvalidScan:
@@ -169,6 +173,7 @@ if __name__ == "__main__":
         replay(Path(path), Path(work), scan, Path(psl))
     elif action == "record":
         import argparse
+
         parser = argparse.ArgumentParser()
         parser.add_argument("work", type=Path)
         parser.add_argument("today", type=Path)

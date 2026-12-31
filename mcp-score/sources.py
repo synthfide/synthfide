@@ -28,6 +28,7 @@ its repository. Its name is github.com/<owner>/<repo> in lower case: a name no R
 taken for a verified Registry namespace. When a directory cannot be read, or its list suddenly shrinks by more than
 half, its last good list is kept, so a network problem never removes servers.
 """
+
 import json, os, re, sys, time, urllib.error, urllib.parse, urllib.request
 
 import scan as SC
@@ -35,12 +36,19 @@ import scan as SC
 LISTING = "com.synthfide/listing"  # _meta key of an entry that comes from another directory
 MCPSO_SITEMAP = "https://mcp.so/sitemap.xml"
 LISTS = {  # id -> (README address, page shown to people)
-    "awesome-mcp-servers": ("https://raw.githubusercontent.com/punkpeye/awesome-mcp-servers/HEAD/README.md",
-                            "https://github.com/punkpeye/awesome-mcp-servers"),
-    "wong2/awesome-mcp-servers": ("https://raw.githubusercontent.com/wong2/awesome-mcp-servers/HEAD/README.md",
-                                  "https://github.com/wong2/awesome-mcp-servers"),
+    "awesome-mcp-servers": (
+        "https://raw.githubusercontent.com/punkpeye/awesome-mcp-servers/HEAD/README.md",
+        "https://github.com/punkpeye/awesome-mcp-servers",
+    ),
+    "wong2/awesome-mcp-servers": (
+        "https://raw.githubusercontent.com/wong2/awesome-mcp-servers/HEAD/README.md",
+        "https://github.com/wong2/awesome-mcp-servers",
+    ),
 }
-DOCKER = ("https://codeload.github.com/docker/mcp-registry/tar.gz/HEAD", "https://github.com/docker/mcp-registry/tree/main/servers/")
+DOCKER = (
+    "https://codeload.github.com/docker/mcp-registry/tar.gz/HEAD",
+    "https://github.com/docker/mcp-registry/tree/main/servers/",
+)
 SOURCES = {  # id -> display name and home page, for pages and the API
     "mcp.so": ("mcp.so", "https://mcp.so/"),
     "docker-mcp-registry": ("Docker MCP Registry", "https://github.com/docker/mcp-registry"),
@@ -48,13 +56,41 @@ SOURCES = {  # id -> display name and home page, for pages and the API
     "wong2/awesome-mcp-servers": ("awesome-mcp-servers (wong2)", "https://github.com/wong2/awesome-mcp-servers"),
 }
 # GitHub paths that are not repositories, and repositories that are directories, not servers
-NOT_OWNERS = {"orgs", "topics", "sponsors", "features", "apps", "marketplace", "settings", "collections", "about",
-              "login", "join", "explore", "search", "trending", "notifications", "pricing", "enterprise", "site"}
-NOT_REPOS = {("punkpeye", "awesome-mcp-servers"), ("wong2", "awesome-mcp-servers"), ("appcypher", "awesome-mcp-servers"),
-             ("chatmcp", "mcp-directory"), ("chatmcp", "mcpso"), ("modelcontextprotocol", "servers"),
-             ("modelcontextprotocol", "registry"), ("docker", "mcp-registry")}
+NOT_OWNERS = {
+    "orgs",
+    "topics",
+    "sponsors",
+    "features",
+    "apps",
+    "marketplace",
+    "settings",
+    "collections",
+    "about",
+    "login",
+    "join",
+    "explore",
+    "search",
+    "trending",
+    "notifications",
+    "pricing",
+    "enterprise",
+    "site",
+}
+NOT_REPOS = {
+    ("punkpeye", "awesome-mcp-servers"),
+    ("wong2", "awesome-mcp-servers"),
+    ("appcypher", "awesome-mcp-servers"),
+    ("chatmcp", "mcp-directory"),
+    ("chatmcp", "mcpso"),
+    ("modelcontextprotocol", "servers"),
+    ("modelcontextprotocol", "registry"),
+    ("docker", "mcp-registry"),
+}
 PREFIX = "github.com/"  # names of servers from other directories: github.com/<owner>/<repo>, lower case
-GH_URL = re.compile(r"https?://(?:www\.)?github\.com/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/([A-Za-z0-9_.-]{1,100})(/[^\s)\"'<>#?]*)?", re.I)
+GH_URL = re.compile(
+    r"https?://(?:www\.)?github\.com/([A-Za-z0-9](?:[A-Za-z0-9-]{0,38}))/([A-Za-z0-9_.-]{1,100})(/[^\s)\"'<>#?]*)?",
+    re.I,
+)
 
 
 def _load(path, default):
@@ -70,7 +106,7 @@ def parse_repo(url):
     if any(c.isspace() or ord(c) < 32 or ord(c) == 127 for c in url) or "\\" in url or "%" in url:
         return None  # one plain address only: a browser resolves "x%20/../../y", "x\\..\\y" or "x /../y" elsewhere
     m = GH_URL.match(url)
-    if not m or url[m.end():][:1] not in ("", "#", "?"):
+    if not m or url[m.end() :][:1] not in ("", "#", "?"):
         return None  # the whole address must be read, not only its start
     if any(x in (".", "..") for x in (m.group(3) or "").split("/")):
         return None  # a path that climbs out of the repository names another one
@@ -99,8 +135,10 @@ LOC = re.compile(r"<url>\s*<loc>([^<]+)</loc>(?:\s*<lastmod>([^<]+)</lastmod>)?"
 TSR_ATTRS = ' data-tsr-stream-part=""'  # the tag exactly as written
 # what a browser reads as markup: comments, and elements whose content is raw text (a script's code, or text that never
 # runs, such as a textarea's); template and plaintext are not followed, so a page with them is not read
-_HTML = re.compile(r"<!--|<(script|title|textarea|style|xmp|iframe|noembed|noframes|noscript)\b([^>]*)>|<(?:template|plaintext)\b",
-                   re.I)
+_HTML = re.compile(
+    r"<!--|<(script|title|textarea|style|xmp|iframe|noembed|noframes|noscript)\b([^>]*)>|<(?:template|plaintext)\b",
+    re.I,
+)
 
 
 def _scripts(text):
@@ -128,14 +166,20 @@ def _scripts(text):
             return None
         e = end.start()
         if name == "script":
-            out.append((m.group(2), text[m.end():e]))
+            out.append((m.group(2), text[m.end() : e]))
         i = e + 2
+
+
 ROUTER, CALL = "$_TSR.router=($R=>", ')($R["tsr"])'
-TSR_BEFORE = ('(self.$R=self.$R||{})["tsr"]=[];self.$_TSR={h(){this.hydrated=!0,this.c()},e(){this.streamEnded=!0,'
-              'this.c()},c(){this.hydrated&&this.streamEnded&&(delete self.$_TSR,delete self.$R.tsr)},p(e){this.'
-              'initialized?e():this.buffer.push(e)},buffer:[]};')
-TSR_AFTER = (";$_TSR.e();{let s=document.currentScript,p;while((p=s.previousElementSibling)&&p.hasAttribute("
-             "'data-tsr-stream-part'))p.remove();s.remove()}")
+TSR_BEFORE = (
+    '(self.$R=self.$R||{})["tsr"]=[];self.$_TSR={h(){this.hydrated=!0,this.c()},e(){this.streamEnded=!0,'
+    "this.c()},c(){this.hydrated&&this.streamEnded&&(delete self.$_TSR,delete self.$R.tsr)},p(e){this."
+    "initialized?e():this.buffer.push(e)},buffer:[]};"
+)
+TSR_AFTER = (
+    ";$_TSR.e();{let s=document.currentScript,p;while((p=s.previousElementSibling)&&p.hasAttribute("
+    "'data-tsr-stream-part'))p.remove();s.remove()}"
+)
 STOP = "stop"  # the site asked us to slow down or refused: stop for today
 
 
@@ -143,8 +187,11 @@ def _own_part(u):
     """Whether a part named in the sitemap is one of mcp.so's own server lists: the site never chooses another host."""
     try:
         p = urllib.parse.urlsplit(u)
-        return ((p.scheme, p.netloc, p.path) == ("https", "mcp.so", "/sitemap.xml") and "#" not in u
-                and re.fullmatch(r"section=servers(&page=[0-9]{1,4})?", p.query) is not None)
+        return (
+            (p.scheme, p.netloc, p.path) == ("https", "mcp.so", "/sitemap.xml")
+            and "#" not in u
+            and re.fullmatch(r"section=servers(&page=[0-9]{1,4})?", p.query) is not None
+        )
     except ValueError:
         return False
 
@@ -202,8 +249,10 @@ _WS = re.compile(r"\s*")
 _REF = re.compile(r"\$R\[\d+\]")
 _KEY = re.compile(r"[A-Za-z_$][\w$]*")
 _STR = re.compile(r'"((?:[^"\\\r\n]|\\.)*)"')  # a line break inside a string is a syntax error
-_LIT = re.compile(r'(?:null|undefined|void 0|true|false|!0|!1|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\$R\[\d+\]'
-                  r'|new Date\("[0-9TZ:.+-]*"\))(?![\w$])')
+_LIT = re.compile(
+    r"(?:null|undefined|void 0|true|false|!0|!1|-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?|\$R\[\d+\]"
+    r'|new Date\("[0-9TZ:.+-]*"\))(?![\w$])'
+)
 
 
 class _Bad(Exception):
@@ -222,7 +271,7 @@ def _value(s, i, depth=0):
     m = _REF.match(s, i)
     if m and s.startswith("=", m.end()):  # $R[n]=value: the serializer naming a value
         i = m.end() + 1
-    c = s[i:i + 1]
+    c = s[i : i + 1]
     if c == '"':
         m = _STR.match(s, i)
         if not m:
@@ -292,9 +341,12 @@ def page_repo(text, slug):
         script, at, tail = scripts[0], len(TSR_BEFORE), CALL + TSR_AFTER
     else:
         return False, None
-    if not script.startswith(ROUTER + "$R[0]={", at) or not script.startswith(TSR_BEFORE[:at]) \
-            or text.count("$_TSR") != (TSR_BEFORE + ROUTER + TSR_AFTER).count("$_TSR") \
-            or text.count("data-tsr-stream-part") != len(scripts) + TSR_AFTER.count("data-tsr-stream-part"):
+    if (
+        not script.startswith(ROUTER + "$R[0]={", at)
+        or not script.startswith(TSR_BEFORE[:at])
+        or text.count("$_TSR") != (TSR_BEFORE + ROUTER + TSR_AFTER).count("$_TSR")
+        or text.count("data-tsr-stream-part") != len(scripts) + TSR_AFTER.count("data-tsr-stream-part")
+    ):
         return False, None  # not one of the two layouts, or $_TSR or a data script somewhere else in the page
     at += len(ROUTER)
     want = "#servers#" + (slug or "").lower()
@@ -338,6 +390,7 @@ def _within(fn, arg, secs):
     """fn(arg), or None when it takes longer than secs: a host that sends a page a byte at a time never holds the
     job (socket timeouts count each read, not the whole answer)."""
     import threading
+
     box = []
     t = threading.Thread(target=lambda: box.append(fn(arg)), daemon=True)
     t.start()
@@ -370,7 +423,9 @@ def fetch_mcpso(path, budget_s=3600, pause=1.0, sitemap=None, page=None, now=Non
     stamp = now or time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
     day = stamp[:10]
     old = _load(path, {})
-    state = old.get("today") if (old.get("today") or {}).get("day") == day else {"day": day, "spent_s": 0, "stopped": False}
+    state = (
+        old.get("today") if (old.get("today") or {}).get("day") == day else {"day": day, "spent_s": 0, "stopped": False}
+    )
     left_s = budget_s - state["spent_s"]
 
     def save(doc):
@@ -401,7 +456,12 @@ def fetch_mcpso(path, budget_s=3600, pause=1.0, sitemap=None, page=None, now=Non
     if sm is None or (old.get("sitemap_pages") and len(sm) < old["sitemap_pages"] / 2):
         state["spent_s"] += clock() - start
         save(dict(old, attempted_at=stamp))
-        print("mcp.so: sitemap not readable or much shorter than last time; keeping the last list of", len(pages), "pages", flush=True)
+        print(
+            "mcp.so: sitemap not readable or much shorter than last time; keeping the last list of",
+            len(pages),
+            "pages",
+            flush=True,
+        )
         return 0, None
     pages = {u: p for u, p in pages.items() if u in sm}  # pages no longer in the sitemap were removed from mcp.so
     todo = [u for u in sm if u not in pages or (sm[u] and sm[u] != pages[u].get("lastmod"))]
@@ -446,8 +506,13 @@ def fetch_mcpso(path, budget_s=3600, pause=1.0, sitemap=None, page=None, now=Non
         save(dict(old, attempted_at=stamp))
         print(f"mcp.so: repositories would drop from {before} to {_repos(pages)}; keeping the last list", flush=True)
         return done, left
-    doc = {"pages": pages, "sitemap_pages": len(sm), "pending": left, "attempted_at": stamp,
-           "synced_at": stamp if left == 0 else old.get("synced_at")}  # synced: every page read, none waiting
+    doc = {
+        "pages": pages,
+        "sitemap_pages": len(sm),
+        "pending": left,
+        "attempted_at": stamp,
+        "synced_at": stamp if left == 0 else old.get("synced_at"),
+    }  # synced: every page read, none waiting
     save(doc)
     print(f"mcp.so: {len(sm)} server pages, {done} read now, {left} still to read", flush=True)
     return done, left
@@ -494,7 +559,7 @@ def _source_fields(yaml_text):
     if len(at) != 1:
         return None
     out, indent = {}, None
-    for l in lines[at[0] + 1:]:
+    for l in lines[at[0] + 1 :]:
         if not l.strip() or l.strip().startswith("#"):
             continue
         if not l[0].isspace():
@@ -515,11 +580,18 @@ def parse_docker(tar_bytes):
     its repository gets the address of that folder, so it is left out like any other monorepo package. When Docker
     builds from its own fork, the original repository (upstream) is the one listed."""
     import io, tarfile
+
     out = []
     with tarfile.open(fileobj=io.BytesIO(tar_bytes), mode="r:gz") as t:
         for m in t:
             parts = m.name.split("/")
-            if not m.isfile() or len(parts) != 4 or parts[1] != "servers" or parts[3] != "server.yaml" or m.size > 200_000:
+            if (
+                not m.isfile()
+                or len(parts) != 4
+                or parts[1] != "servers"
+                or parts[3] != "server.yaml"
+                or m.size > 200_000
+            ):
                 continue
             f = _source_fields(t.extractfile(m).read().decode("utf-8", "ignore"))
             if not f:
@@ -551,7 +623,10 @@ def _keep(lid, new, old):
     (a partial read, or a list whose links all point to one place, is not removals)."""
     if new and _distinct(new) >= _distinct(old) / 2:
         return new, True
-    print(f"{lid}: not readable or much shorter than last time; keeping the last copy ({len(old or [])} items)", flush=True)
+    print(
+        f"{lid}: not readable or much shorter than last time; keeping the last copy ({len(old or [])} items)",
+        flush=True,
+    )
     return old or [], False
 
 
@@ -628,9 +703,17 @@ def external_entries(registry, src_dir):
     out = []
     for k in sorted(found):
         f = found[k]
-        out.append({"server": {"name": PREFIX + "/".join(k), "title": f"{f['owner']}/{f['repo']}", "description": f["description"],
-                               "repository": {"url": f"https://github.com/{f['owner']}/{f['repo']}", "source": "github"}},
-                    "_meta": {LISTING: {"sources": [{"id": sid, "url": url} for sid, url in sorted(f["sources"].items())]}}})
+        out.append(
+            {
+                "server": {
+                    "name": PREFIX + "/".join(k),
+                    "title": f"{f['owner']}/{f['repo']}",
+                    "description": f["description"],
+                    "repository": {"url": f"https://github.com/{f['owner']}/{f['repo']}", "source": "github"},
+                },
+                "_meta": {LISTING: {"sources": [{"id": sid, "url": url} for sid, url in sorted(f["sources"].items())]}},
+            }
+        )
     return out
 
 
@@ -658,7 +741,10 @@ def merge(reg_path, src_dir, previous=None, expect=None):
     have = any(os.path.exists(os.path.join(src_dir, f)) for f in ("lists.json", "mcpso.json"))
     ext = external_entries(reg, src_dir) if have else []
     if prev and len(ext) < len(prev) / 2:
-        print(f"directory lists {'give ' + str(len(ext)) if have else 'are missing'}; keeping the {len(prev)} servers already found", flush=True)
+        print(
+            f"directory lists {'give ' + str(len(ext)) if have else 'are missing'}; keeping the {len(prev)} servers already found",
+            flush=True,
+        )
         in_reg = {_norm((e["server"].get("repository") or {}).get("url")) for e in reg}
         ext = [e for e in prev if _norm(e["server"]["repository"]["url"]) not in in_reg]  # now in the Registry: drop
     by = {}
@@ -667,9 +753,14 @@ def merge(reg_path, src_dir, previous=None, expect=None):
             by[s["id"]] = by.get(s["id"], 0) + 1
     want = published(expect) or 0
     if want >= 100 and len(ext) < want / 2:
-        raise SystemExit(f"only {len(ext)} servers from other directories, {want} last time: stopping before anything is published")
+        raise SystemExit(
+            f"only {len(ext)} servers from other directories, {want} last time: stopping before anything is published"
+        )
     SC._save(reg + ext, reg_path)
-    print(f"Registry entries: {len(reg)}; added from other directories: {len(ext)} {json.dumps(by, sort_keys=True)}", flush=True)
+    print(
+        f"Registry entries: {len(reg)}; added from other directories: {len(ext)} {json.dumps(by, sort_keys=True)}",
+        flush=True,
+    )
     return len(ext)
 
 
@@ -690,7 +781,9 @@ def published(src):
     if not src.startswith(("https://", "http://")):
         return (_load(src, {}) or {}).get("count", 0)
     try:
-        with urllib.request.urlopen(urllib.request.Request(src, headers={"User-Agent": "synthfide-mcp-score"}), timeout=30) as r:
+        with urllib.request.urlopen(
+            urllib.request.Request(src, headers={"User-Agent": "synthfide-mcp-score"}), timeout=30
+        ) as r:
             n = json.load(r).get("count")
         return n if type(n) is int and n >= 0 else None  # a page without a valid count is not a count of 0
     except urllib.error.HTTPError as e:
@@ -710,7 +803,9 @@ def check_pages(site, expect, strict=False):
         print(f"directory server pages: {n} (published count not readable now)")
         return n
     if want >= 100 and n < want / 2:
-        raise SystemExit(f"the site has {n} pages of directory servers, {want} published now: stopping before anything is published")
+        raise SystemExit(
+            f"the site has {n} pages of directory servers, {want} published now: stopping before anything is published"
+        )
     print(f"directory server pages: {n} (published now: {want})")
     return n
 
@@ -740,8 +835,12 @@ if __name__ == "__main__":
         fetch_lists(os.path.join(sys.argv[2], "lists.json"))
     elif cmd == "merge":
         a = sys.argv
-        merge(a[2], a[3], a[a.index("--previous") + 1] if "--previous" in a else None,
-              a[a.index("--expect") + 1] if "--expect" in a else None)
+        merge(
+            a[2],
+            a[3],
+            a[a.index("--previous") + 1] if "--previous" in a else None,
+            a[a.index("--expect") + 1] if "--expect" in a else None,
+        )
     elif cmd == "check-pages":
         check_pages(sys.argv[2], sys.argv[3], "--strict" in sys.argv)
     elif cmd == "stamp":

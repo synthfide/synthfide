@@ -3,6 +3,7 @@
 Reads both v1.0 cards (supportedInterfaces) and older 0.x cards (url + preferredTransport).
 Nothing here touches the network: callers pass in what was fetched.
 """
+
 import base64
 import hashlib
 import json
@@ -13,10 +14,26 @@ import urllib.parse
 
 WELL_KNOWN = ("/.well-known/agent-card.json", "/.well-known/agent.json")  # v1.0, then the older name
 
-V1_REQUIRED = ("name", "description", "supportedInterfaces", "version", "capabilities",
-               "defaultInputModes", "defaultOutputModes", "skills")
-V0_REQUIRED = ("name", "description", "url", "version", "capabilities",
-               "defaultInputModes", "defaultOutputModes", "skills")
+V1_REQUIRED = (
+    "name",
+    "description",
+    "supportedInterfaces",
+    "version",
+    "capabilities",
+    "defaultInputModes",
+    "defaultOutputModes",
+    "skills",
+)
+V0_REQUIRED = (
+    "name",
+    "description",
+    "url",
+    "version",
+    "capabilities",
+    "defaultInputModes",
+    "defaultOutputModes",
+    "skills",
+)
 SKILL_REQUIRED = ("id", "name", "description", "tags")
 
 
@@ -47,12 +64,21 @@ def by_id(signals):
         if not isinstance(s, dict):
             continue
         i = agent_id(s.get("url")) if isinstance(s.get("url"), str) else None
-        if i and s.get("card"):  # the id always comes from the card URL under the current rule, never from a stored value
+        if i and s.get(
+            "card"
+        ):  # the id always comes from the card URL under the current rule, never from a stored value
             groups.setdefault(i, []).append(dict(s, id=i))
         elif not s.get("card") and s.get("attempted_at"):
             # a failed attempt with no card left: at the card it names (url, gone_url after two 404s, or an exact
             # card address as the target), or, for a host target, only at the card paths the scan actually requested
-            u = next((x for x in (s.get("url"), s.get("gone_url"), s.get("target")) if isinstance(x, str) and x[:8].lower() == "https://"), None)
+            u = next(
+                (
+                    x
+                    for x in (s.get("url"), s.get("gone_url"), s.get("target"))
+                    if isinstance(x, str) and x[:8].lower() == "https://"
+                ),
+                None,
+            )
             j = agent_id(u) if u else None
             if j:
                 fail(j, card_path(u)[1], s["attempted_at"])
@@ -62,7 +88,11 @@ def by_id(signals):
                         fail(clean_host(s["target"]), k, s["attempted_at"])
     out = {}
     # the newest reading wins; full ties are broken by the whole record, so the input order never matters
-    newest = lambda s: (s.get("checked_at") or "", json.dumps(s.get("card"), sort_keys=True), json.dumps(s, sort_keys=True, default=str))  # noqa: E731
+    newest = lambda s: (
+        s.get("checked_at") or "",
+        json.dumps(s.get("card"), sort_keys=True),
+        json.dumps(s, sort_keys=True, default=str),
+    )  # noqa: E731
     for i, g in groups.items():
         by_card = {}  # one card in any spelling: its newest reading, and its latest failed attempt
         tries = dict(failed.get(i, {}))
@@ -71,7 +101,9 @@ def by_id(signals):
             by_card[k] = max([s] + ([by_card[k]] if k in by_card else []), key=newest)
             if s.get("reachable") is False:
                 tries[k] = max(tries.get(k, ""), s.get("attempted_at") or "")
-        for k, s in list(by_card.items()):  # an attempt at this card that failed after its newest reading: not reachable now
+        for k, s in list(
+            by_card.items()
+        ):  # an attempt at this card that failed after its newest reading: not reachable now
             if tries.get(k, "") > (s.get("attempted_at") or s.get("checked_at") or ""):
                 by_card[k] = dict(s, reachable=False, attempted_at=tries[k])
         if len(by_card) == 1:
@@ -82,14 +114,34 @@ def by_id(signals):
 
 
 def looks_like_card(doc):
-    return isinstance(doc, dict) and isinstance(doc.get("name"), str) and (
-        "supportedInterfaces" in doc or "url" in doc or "skills" in doc)
+    return (
+        isinstance(doc, dict)
+        and isinstance(doc.get("name"), str)
+        and ("supportedInterfaces" in doc or "url" in doc or "skills" in doc)
+    )
 
 
-TYPES = {"name": str, "description": str, "url": str, "documentationUrl": str, "iconUrl": str, "protocolVersion": str,
-         "preferredTransport": str, "version": (str, int, float), "provider": dict, "capabilities": dict,
-         "securitySchemes": dict, "supportedInterfaces": list, "additionalInterfaces": list, "skills": list,
-         "signatures": list, "defaultInputModes": list, "defaultOutputModes": list, "securityRequirements": list, "security": list}
+TYPES = {
+    "name": str,
+    "description": str,
+    "url": str,
+    "documentationUrl": str,
+    "iconUrl": str,
+    "protocolVersion": str,
+    "preferredTransport": str,
+    "version": (str, int, float),
+    "provider": dict,
+    "capabilities": dict,
+    "securitySchemes": dict,
+    "supportedInterfaces": list,
+    "additionalInterfaces": list,
+    "skills": list,
+    "signatures": list,
+    "defaultInputModes": list,
+    "defaultOutputModes": list,
+    "securityRequirements": list,
+    "security": list,
+}
 LIMITS = {"supportedInterfaces": 20, "additionalInterfaces": 20, "skills": 200, "signatures": 5}
 
 
@@ -109,22 +161,32 @@ def card_problem(doc):
         if any(not isinstance(x, dict) for x in doc.get(k) or []):
             return f"{k} entries must be objects"
     for i in doc.get("supportedInterfaces") or []:
-        if any(i.get(f) is not None and not isinstance(i.get(f), str) for f in ("url", "protocolBinding", "protocolVersion")):
+        if any(
+            i.get(f) is not None and not isinstance(i.get(f), str)
+            for f in ("url", "protocolBinding", "protocolVersion")
+        ):
             return "interface fields must be strings"
     for s in doc.get("skills") or []:
-        if any(s.get(f) is not None and not isinstance(s.get(f), str) for f in ("id", "name", "description")) or \
-                (s.get("tags") is not None and not isinstance(s.get("tags"), list)):
+        if any(s.get(f) is not None and not isinstance(s.get(f), str) for f in ("id", "name", "description")) or (
+            s.get("tags") is not None and not isinstance(s.get("tags"), list)
+        ):
             return "skill fields have the wrong type"
     prov = doc.get("provider") or {}
     if any(prov.get(f) is not None and not isinstance(prov.get(f), str) for f in ("organization", "url")):
         return "provider fields must be strings"
     for s in doc.get("signatures") or []:
-        if not isinstance(s.get("protected"), str) or not isinstance(s.get("signature"), str) or len(s["protected"]) > 4096:
+        if (
+            not isinstance(s.get("protected"), str)
+            or not isinstance(s.get("signature"), str)
+            or len(s["protected"]) > 4096
+        ):
             return "malformed signature entry"
     return None
 
 
-HOST_RE = re.compile(r"^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$")
+HOST_RE = re.compile(
+    r"^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)*\.[a-z](?:[a-z0-9-]{0,61}[a-z0-9])?$"
+)
 BAD_ESCAPES = re.compile(r"%(2f|5c|2e)", re.I)
 
 
@@ -154,7 +216,7 @@ def canon_path(raw):
     while i < len(raw):
         c = raw[i]
         if c == "%":
-            h = raw[i + 1:i + 3]
+            h = raw[i + 1 : i + 3]
             if len(h) != 2 or not all(x in "0123456789abcdefABCDEF" for x in h):
                 return None
             ch = chr(int(h, 16))
@@ -192,6 +254,7 @@ def agent_id(card_url):
     if raw in ("", "/") or raw in WELL_KNOWN:
         return host
     import reach  # a card URL that may not be shown (reach.safe_url) gives an id without its path
+
     if reach.unsafe_reason("https://" + host + raw) == "unsafe":  # judged in its one spelling: /%61.json is /a.json
         return host + "/card~" + hashlib.sha256(raw.encode("utf-8")).hexdigest()[:10]
     path = posixpath.normpath("/" + raw.lstrip("/"))
@@ -207,7 +270,11 @@ def agent_id(card_url):
 
 def card_path(card_url):
     """(host, canonical path) of a card URL, or None when it cannot name a profile."""
-    if not isinstance(card_url, str) or not card_url[:8].lower() == "https://" or re.search(r"[\\\x00-\x1f\x7f?#]", card_url):
+    if (
+        not isinstance(card_url, str)
+        or not card_url[:8].lower() == "https://"
+        or re.search(r"[\\\x00-\x1f\x7f?#]", card_url)
+    ):
         return None
     rest = card_url[8:]
     authority, _, path = rest.partition("/")
@@ -259,14 +326,20 @@ def interfaces(card):
 
 def schema(card):
     """(version, missing fields). version is "1.0", "0.x" or None when neither shape is complete."""
+
     def missing(req):
         m = [k for k in req if card.get(k) in (None, "", [])]
         if card.get("capabilities") is not None and not isinstance(card.get("capabilities"), dict):
             m.append("capabilities")
         for n, s in enumerate(items(card.get("skills"))):
-            if not isinstance(s, dict) or any(not s.get(k) and k != "tags" for k in SKILL_REQUIRED) or not isinstance(s.get("tags"), list):
+            if (
+                not isinstance(s, dict)
+                or any(not s.get(k) and k != "tags" for k in SKILL_REQUIRED)
+                or not isinstance(s.get("tags"), list)
+            ):
                 m.append(f"skills[{n}]")
         return m
+
     if "supportedInterfaces" in card:
         m = missing(V1_REQUIRED)
         for n, i in enumerate(items(card.get("supportedInterfaces"))):
@@ -284,7 +357,7 @@ def _doubles(v):
     if isinstance(v, bool) or v is None:
         return v
     if isinstance(v, int):
-        return float(v) if abs(v) >= 2 ** 53 else v
+        return float(v) if abs(v) >= 2**53 else v
     if isinstance(v, list):
         return [_doubles(x) for x in v]
     if isinstance(v, dict):
@@ -296,6 +369,7 @@ def jcs(v):
     """Canonical JSON text (RFC 8785) by the rfc8785 package. ValueError for what has no canonical form
     (lone surrogates, NaN, infinities, non-JSON types)."""
     import rfc8785  # imported here, so the address rules (reach.py) need only the standard library
+
     try:
         return rfc8785.dumps(_doubles(v)).decode("utf-8")
     except (rfc8785.CanonicalizationError, OverflowError) as e:  # OverflowError: an integer beyond any double
@@ -304,15 +378,35 @@ def jcs(v):
 
 S_, L_, M_, B_ = "str", "list", "map", "bool"
 SCHEMA = {  # A2A v1.0 fields with their types: an empty value of the right type is a proto3 default
-    "card": {"name": S_, "description": S_, "supportedInterfaces": (L_, "iface"), "provider": (M_, "provider"), "version": S_,
-             "documentationUrl": S_, "capabilities": (M_, "caps"), "securitySchemes": M_, "securityRequirements": (L_, M_),
-             "defaultInputModes": (L_, S_), "defaultOutputModes": (L_, S_), "skills": (L_, "skill"), "iconUrl": S_},
+    "card": {
+        "name": S_,
+        "description": S_,
+        "supportedInterfaces": (L_, "iface"),
+        "provider": (M_, "provider"),
+        "version": S_,
+        "documentationUrl": S_,
+        "capabilities": (M_, "caps"),
+        "securitySchemes": M_,
+        "securityRequirements": (L_, M_),
+        "defaultInputModes": (L_, S_),
+        "defaultOutputModes": (L_, S_),
+        "skills": (L_, "skill"),
+        "iconUrl": S_,
+    },
     "iface": {"url": S_, "protocolBinding": S_, "tenant": S_, "protocolVersion": S_},
     "provider": {"url": S_, "organization": S_},
     "caps": {"streaming": B_, "pushNotifications": B_, "extensions": (L_, "ext"), "extendedAgentCard": B_},
     "ext": {"uri": S_, "description": S_, "required": B_},
-    "skill": {"id": S_, "name": S_, "description": S_, "tags": (L_, S_), "examples": (L_, S_), "inputModes": (L_, S_),
-              "outputModes": (L_, S_), "securityRequirements": (L_, M_)},
+    "skill": {
+        "id": S_,
+        "name": S_,
+        "description": S_,
+        "tags": (L_, S_),
+        "examples": (L_, S_),
+        "inputModes": (L_, S_),
+        "outputModes": (L_, S_),
+        "securityRequirements": (L_, M_),
+    },
 }
 _PY = {S_: str, L_: list, M_: dict, B_: bool}
 _EMPTY = {S_: "", L_: [], M_: {}}
@@ -376,7 +470,9 @@ def headers(card):
     for s in items(card.get("signatures")):
         try:
             h = loads(b64d(s["protected"]))
-            ok = isinstance(h, dict) and all(isinstance(h.get(k), (str, type(None))) for k in ("alg", "kid", "jku", "typ"))
+            ok = isinstance(h, dict) and all(
+                isinstance(h.get(k), (str, type(None))) for k in ("alg", "kid", "jku", "typ")
+            )
             out.append(h if ok else None)
         except Exception:
             out.append(None)
@@ -387,16 +483,26 @@ def thumbprint(jwk):
     """RFC 7638 key thumbprint: a stable name for a public key, used to see key changes over time."""
     try:
         from joserfc.jwk import JWKRegistry as JWK
+
         return JWK.import_key(jwk).thumbprint()
     except Exception:
         return None
 
 
 # alg -> (key type, curve, raw signature length in bytes or None)
-ALGS = {"ES256": ("EC", "P-256", 64), "ES384": ("EC", "P-384", 96), "ES512": ("EC", "P-521", 132),
-        "RS256": ("RSA", None, None), "RS384": ("RSA", None, None), "RS512": ("RSA", None, None),
-        "PS256": ("RSA", None, None), "PS384": ("RSA", None, None), "PS512": ("RSA", None, None),
-        "EdDSA": ("OKP", "Ed25519", 64), "Ed25519": ("OKP", "Ed25519", 64)}
+ALGS = {
+    "ES256": ("EC", "P-256", 64),
+    "ES384": ("EC", "P-384", 96),
+    "ES512": ("EC", "P-521", 132),
+    "RS256": ("RSA", None, None),
+    "RS384": ("RSA", None, None),
+    "RS512": ("RSA", None, None),
+    "PS256": ("RSA", None, None),
+    "PS384": ("RSA", None, None),
+    "PS512": ("RSA", None, None),
+    "EdDSA": ("OKP", "Ed25519", 64),
+    "Ed25519": ("OKP", "Ed25519", 64),
+}
 
 
 def key_fits(alg, jwk):
@@ -405,7 +511,9 @@ def key_fits(alg, jwk):
     if not want or jwk.get("kty") != want[0] or (want[1] and jwk.get("crv") != want[1]):
         return False
     ops = jwk.get("key_ops")
-    if jwk.get("use") not in (None, "sig") or (ops is not None and not (isinstance(ops, list) and all(isinstance(o, str) for o in ops) and "verify" in ops)):
+    if jwk.get("use") not in (None, "sig") or (
+        ops is not None and not (isinstance(ops, list) and all(isinstance(o, str) for o in ops) and "verify" in ops)
+    ):
         return False
     if jwk.get("alg") not in (None, alg):
         return False
@@ -423,6 +531,7 @@ def verify_one(alg, jwk, protected, payload, sig):
         token = f"{protected}.{b64e(payload)}.{sig}"
         from joserfc import jws
         from joserfc.jwk import JWKRegistry as JWK
+
         jws.deserialize_compact(token, JWK.import_key(jwk), algorithms=[alg])
         return True
     except Exception:
@@ -474,7 +583,9 @@ def verify(card, card_host, jwks_by_url, registrable):
         all_keys = keys_in if isinstance(keys_in, list) else []
         same_kid = [k for k in all_keys if isinstance(k, dict) and kid is not None and k.get("kid") == kid]
         if len(same_kid) > 1:
-            reasons.append("ambiguous signing key")  # two keys in the whole set share the kid: refuse rather than pick one
+            reasons.append(
+                "ambiguous signing key"
+            )  # two keys in the whole set share the kid: refuse rather than pick one
             continue
         cands = [k for k in same_kid if key_fits(alg, k)] if len(all_keys) <= 100 else []
         if not cands:

@@ -5,6 +5,7 @@ claim ledger and built the site. Transient errors can retry. Damaged records req
 
   python due.py REPO DAY      prints run=true or run=false
 """
+
 from completion import done_day, pending, REPAIR, RETRY
 import base64, json, subprocess, sys, time
 
@@ -13,8 +14,11 @@ def read_marker(repo, tries=3, wait=20, run=subprocess.run, sleep=time.sleep, *,
     """Marker text, "" when there is none yet (404), None when it could not be read."""
     damaged = False
     for i in range(tries):
-        r = run(["gh", "api", f"repos/{repo}/contents/last-full-success.json?ref=mcp-data", "--jq", ".content"],
-                capture_output=True, text=True)
+        r = run(
+            ["gh", "api", f"repos/{repo}/contents/last-full-success.json?ref=mcp-data", "--jq", ".content"],
+            capture_output=True,
+            text=True,
+        )
         if r.returncode == 0:
             try:
                 text = base64.b64decode("".join(r.stdout.split()), validate=True).decode("utf-8")  # GitHub wraps lines
@@ -25,7 +29,9 @@ def read_marker(repo, tries=3, wait=20, run=subprocess.run, sleep=time.sleep, *,
             damaged = True
         elif "HTTP 404" in (r.stderr or "") + (r.stdout or ""):
             return ""
-        print(f"::warning::Could not confirm completion (try {i + 1}). / 第 {i + 1} 次未能确认完成记录。", file=sys.stderr)
+        print(
+            f"::warning::Could not confirm completion (try {i + 1}). / 第 {i + 1} 次未能确认完成记录。", file=sys.stderr
+        )
         if i + 1 < tries:
             sleep(wait)
     if damaged and strict:

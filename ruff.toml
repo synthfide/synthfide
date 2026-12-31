@@ -1,0 +1,5 @@
+# Formatting only. The same version runs in .github/workflows/format.yml.
+# 只管格式，版本与 .github/workflows/format.yml 一致。
+required-version = "==0.17.8"
+line-length = 120
+target-version = "py311"

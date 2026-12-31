@@ -1,5 +1,6 @@
 """Delegation statements ledger: each day's lists as of the end of that day and that day's changes, hash-chained,
 every missing day filled in order."""
+
 import io, json, os, sqlite3, sys, tempfile, unittest
 from datetime import datetime, timezone
 
@@ -13,6 +14,7 @@ A, B = "https://a.com/card", "https://b.com/card"
 
 class SqliteD1:
     """The D1 REST calls over the real schema in SQLite (D1 is SQLite)."""
+
     def __init__(self):
         self.c = sqlite3.connect(":memory:")
         self.c.row_factory = sqlite3.Row
@@ -22,11 +24,22 @@ class SqliteD1:
         return [dict(r) for r in self.c.execute(sql, p).fetchall()]
 
     def seen(self, principal, at):
-        self.c.execute("INSERT INTO delegation_seen VALUES (?, ?, ?, 'd') ON CONFLICT (principal, day) DO UPDATE SET seen_at = excluded.seen_at", (principal, at[:10], at))
+        self.c.execute(
+            "INSERT INTO delegation_seen VALUES (?, ?, ?, 'd') ON CONFLICT (principal, day) DO UPDATE SET seen_at = excluded.seen_at",
+            (principal, at[:10], at),
+        )
 
     def ev(self, principal, agent, typ, at, actions=("quote",)):
-        self.c.execute("INSERT INTO delegation_events (principal, agent, type, detected_at, previous_at, before, after) VALUES (?, ?, ?, ?, NULL, NULL, ?)",
-                       (principal, agent, typ, at, None if typ == "removed" else json.dumps({"declared_actions": list(actions), "expires_at": None})))
+        self.c.execute(
+            "INSERT INTO delegation_events (principal, agent, type, detected_at, previous_at, before, after) VALUES (?, ?, ?, ?, NULL, NULL, ?)",
+            (
+                principal,
+                agent,
+                typ,
+                at,
+                None if typ == "removed" else json.dumps({"declared_actions": list(actions), "expires_at": None}),
+            ),
+        )
 
 
 def seeded():
@@ -36,7 +49,13 @@ def seeded():
     db.ev("p.com", A, "modified", "2026-12-16T09:00:00.000Z", ("quote", "purchase"))
     db.ev("p.com", B, "removed", "2026-12-17T10:00:00.000Z")
     db.ev("p.com", A, "removed", "2026-12-18T00:20:00.000Z")  # after the 17th: never in its snapshot
-    for at in ("2026-12-15T10:00:00.000Z", "2026-12-16T09:00:00.000Z", "2026-12-17T10:00:00.000Z", "2026-12-17T20:00:00.000Z", "2026-12-18T00:20:00.000Z"):
+    for at in (
+        "2026-12-15T10:00:00.000Z",
+        "2026-12-16T09:00:00.000Z",
+        "2026-12-17T10:00:00.000Z",
+        "2026-12-17T20:00:00.000Z",
+        "2026-12-18T00:20:00.000Z",
+    ):
         db.seen("p.com", at)
     db.seen("empty.com", "2026-12-16T12:00:00.000Z")  # a valid, empty list: no events, still in the snapshot
     return db
@@ -57,11 +76,29 @@ class Ledger(unittest.TestCase):
         self.assertEqual([x["date"] for x in lines], ["2026-12-15", "2026-12-16", "2026-12-17"])  # from the first event
         self.assertEqual(H.verify(d), [])
         q = {"declared_actions": ["quote"], "expires_at": None}
-        self.assertEqual(snap(d, "2026-12-15"), {"p.com": {"agents": {A: q, B: q}, "list_seen_at": "2026-12-15T10:00:00.000Z"}})
-        self.assertEqual(snap(d, "2026-12-17"), {"empty.com": {"agents": {}, "list_seen_at": "2026-12-16T12:00:00.000Z"},
-                                                  "p.com": {"agents": {A: {"declared_actions": ["quote", "purchase"], "expires_at": None}}, "list_seen_at": "2026-12-17T20:00:00.000Z"}})  # the 18th is not in it
+        self.assertEqual(
+            snap(d, "2026-12-15"), {"p.com": {"agents": {A: q, B: q}, "list_seen_at": "2026-12-15T10:00:00.000Z"}}
+        )
+        self.assertEqual(
+            snap(d, "2026-12-17"),
+            {
+                "empty.com": {"agents": {}, "list_seen_at": "2026-12-16T12:00:00.000Z"},
+                "p.com": {
+                    "agents": {A: {"declared_actions": ["quote", "purchase"], "expires_at": None}},
+                    "list_seen_at": "2026-12-17T20:00:00.000Z",
+                },
+            },
+        )  # the 18th is not in it
         ev = [json.loads(x) for x in open(os.path.join(d, "events.jsonl"), encoding="utf-8")]
-        self.assertEqual([(e["date"], e["event"]) for e in ev], [("2026-12-15", "first_observed"), ("2026-12-15", "first_observed"), ("2026-12-16", "modified"), ("2026-12-17", "removed")])
+        self.assertEqual(
+            [(e["date"], e["event"]) for e in ev],
+            [
+                ("2026-12-15", "first_observed"),
+                ("2026-12-15", "first_observed"),
+                ("2026-12-16", "modified"),
+                ("2026-12-17", "removed"),
+            ],
+        )
 
     def test_a_domain_whose_last_agent_was_removed_stays_with_an_empty_list(self):
         db, d = seeded(), self.enterContext(tempfile.TemporaryDirectory())
@@ -76,7 +113,9 @@ class Ledger(unittest.TestCase):
         self.assertEqual([x["date"] for x in lines], ["2026-12-16", "2026-12-17"])
         self.assertEqual(G.run(db, d, now=datetime(2026, 12, 18, 3, tzinfo=timezone.utc), out=io.StringIO()), [])
         self.assertEqual(H.verify(d), [])
-        self.assertFalse(any(c.isdigit() for c in out.getvalue().replace("2026-12-17", "")))  # the public log has no counts
+        self.assertFalse(
+            any(c.isdigit() for c in out.getvalue().replace("2026-12-17", ""))
+        )  # the public log has no counts
 
     def test_a_changed_ledger_does_not_verify(self):
         d = self.enterContext(tempfile.TemporaryDirectory())

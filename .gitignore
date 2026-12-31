@@ -13,3 +13,4 @@ node-compile-cache/
 .vite-temp/
 mcp-server/owner/pictures/space/
 .space/
+.ruff_cache/

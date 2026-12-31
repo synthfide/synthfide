@@ -5,6 +5,7 @@ Statuses: pass, fail, na (not applicable, removed from the total), unknown (not 
 pending, never counted against the agent). Score = earned / completed applicable points x 100, shown
 once completed checks cover 80% of the applicable points.
 """
+
 import re
 import hashlib
 import json
@@ -24,25 +25,56 @@ CHECKS = [  # id, points, English, Chinese
     ("auth", 10, "Authentication requirements declared", "声明了鉴权要求"),
     ("provider", 8, "Provider organization and website declared", "声明了提供方组织和网站"),
     ("docs", 8, "Documentation link reachable", "文档链接可以访问"),
-    ("security", 6, "Security contact published (RFC 9116 security.txt)", "公开了安全联系方式（RFC 9116 security.txt）"),
+    (
+        "security",
+        6,
+        "Security contact published (RFC 9116 security.txt)",
+        "公开了安全联系方式（RFC 9116 security.txt）",
+    ),
     ("provider_site", 6, "Provider website on the same domain as the card", "提供方网站与卡片在同一域名"),
-    ("signature", 10, "Card signature verified with a key from the card's own site", "卡片签名已用其自身站点公布的密钥验证"),
+    (
+        "signature",
+        10,
+        "Card signature verified with a key from the card's own site",
+        "卡片签名已用其自身站点公布的密钥验证",
+    ),
     ("domain_claim", 8, "Card linked to its domain in synthfide.json", "卡片已在 synthfide.json 中与域名关联"),
 ]
 POINTS = {c[0]: c[1] for c in CHECKS}
 LABELS = {c[0]: (c[2], c[3]) for c in CHECKS}
 TIPS = {
     "schema": ("Add the missing required fields: {x}", "补上缺少的必填字段：{x}"),
-    "interfaces": ("Declare protocolBinding and protocolVersion for every interface", "为每个接口声明 protocolBinding 和 protocolVersion"),
+    "interfaces": (
+        "Declare protocolBinding and protocolVersion for every interface",
+        "为每个接口声明 protocolBinding 和 protocolVersion",
+    ),
     "https": ("Serve every interface over HTTPS", "所有接口改用 HTTPS"),
     "skills": ("Give every skill an id, name, description and tags", "给每个技能补上编号、名称、描述和标签"),
-    "auth": ("Declare securitySchemes (and securityRequirements) in the card", "在卡片中声明 securitySchemes（以及 securityRequirements）"),
-    "provider": ("Add provider.organization and an https provider.url", "补上 provider.organization 和 https 的 provider.url"),
+    "auth": (
+        "Declare securitySchemes (and securityRequirements) in the card",
+        "在卡片中声明 securitySchemes（以及 securityRequirements）",
+    ),
+    "provider": (
+        "Add provider.organization and an https provider.url",
+        "补上 provider.organization 和 https 的 provider.url",
+    ),
     "docs": ("Add a reachable https documentationUrl", "补上可以访问的 https documentationUrl"),
-    "security": ("Publish /.well-known/security.txt with Contact and a current Expires", "发布含 Contact 和有效 Expires 的 /.well-known/security.txt"),
-    "provider_site": ("Point provider.url to a page on the card's own domain", "让 provider.url 指向卡片所在域名的页面"),
-    "signature": ("Sign the card (A2A section 8.4) and publish the key set (jku) on your own site", "按 A2A 第 8.4 节给卡片签名，并在自己的站点发布密钥集（jku）"),
-    "domain_claim": ('Add the card URL to /.well-known/synthfide.json: {"agents": ["<card url>"]}', '在 /.well-known/synthfide.json 中加入卡片地址：{"agents": ["<卡片地址>"]}'),
+    "security": (
+        "Publish /.well-known/security.txt with Contact and a current Expires",
+        "发布含 Contact 和有效 Expires 的 /.well-known/security.txt",
+    ),
+    "provider_site": (
+        "Point provider.url to a page on the card's own domain",
+        "让 provider.url 指向卡片所在域名的页面",
+    ),
+    "signature": (
+        "Sign the card (A2A section 8.4) and publish the key set (jku) on your own site",
+        "按 A2A 第 8.4 节给卡片签名，并在自己的站点发布密钥集（jku）",
+    ),
+    "domain_claim": (
+        'Add the card URL to /.well-known/synthfide.json: {"agents": ["<card url>"]}',
+        '在 /.well-known/synthfide.json 中加入卡片地址：{"agents": ["<卡片地址>"]}',
+    ),
 }
 
 ADDR = re.compile(r"^0x[0-9a-fA-F]{40}$")
@@ -140,8 +172,14 @@ def tips_for(st, miss=()):
         if x == FAIL and k in TIPS:
             en, zh = TIPS[k]
             fixed, _, _ = tally(dict(st, **{k: PASS}))
-            tips.append({"id": k, "gain": fixed - score if score is not None and fixed is not None else None,
-                         "en": en.replace("{x}", ", ".join(miss[:5])), "zh": zh.replace("{x}", "、".join(miss[:5]))})
+            tips.append(
+                {
+                    "id": k,
+                    "gain": fixed - score if score is not None and fixed is not None else None,
+                    "en": en.replace("{x}", ", ".join(miss[:5])),
+                    "zh": zh.replace("{x}", "、".join(miss[:5])),
+                }
+            )
     return sorted(tips, key=lambda t: (-(t["gain"] or 0), -POINTS[t["id"]]))
 
 
@@ -161,7 +199,14 @@ def evaluate(sig, registrable):
     st["https"] = PASS if ifs and all(_https(u) for u, _, _ in ifs) else FAIL
     ev["https"] = [R.scheme_host(u) for u, _, _ in ifs][:5]  # the scheme and host show https; the address is in reach
     skills = A.items(card.get("skills"))
-    good = [s for s in skills if isinstance(s, dict) and all(s.get(k) for k in ("id", "name", "description")) and isinstance(s.get("tags"), list) and s["tags"]]
+    good = [
+        s
+        for s in skills
+        if isinstance(s, dict)
+        and all(s.get(k) for k in ("id", "name", "description"))
+        and isinstance(s.get("tags"), list)
+        and s["tags"]
+    ]
     st["skills"] = PASS if skills and len(good) == len(skills) else FAIL
     ev["skills"] = f"{len(good)}/{len(skills)}"
     schemes = card.get("securitySchemes")
@@ -190,10 +235,18 @@ def evaluate(sig, registrable):
     score, cov, app = tally(st)
     tips = tips_for(st, miss)
     return {
-        "score": score, "coverage": round(cov, 3), "passed": sum(1 for x in st.values() if x == PASS),
-        "total": len(app), "pending": sum(p for k, p in app.items() if st[k] == U),
-        "status": st, "evidence": ev, "tips": tips, "schema_version": ver,
-        "signature": v, "claim": {"status": cs, "url": R.hide_all(curl, R.hide_link)}, "payees": (pays if cs == PASS else []),
+        "score": score,
+        "coverage": round(cov, 3),
+        "passed": sum(1 for x in st.values() if x == PASS),
+        "total": len(app),
+        "pending": sum(p for k, p in app.items() if st[k] == U),
+        "status": st,
+        "evidence": ev,
+        "tips": tips,
+        "schema_version": ver,
+        "signature": v,
+        "claim": {"status": cs, "url": R.hide_all(curl, R.hide_link)},
+        "payees": (pays if cs == PASS else []),
     }
 
 
@@ -202,12 +255,18 @@ PROFILE_PREFIX = "https://synthfide.com/agents/a/"
 
 
 def citation(card, agent_id):
-    """"cited" when the card's capabilities.extensions links exactly this card's own profile, "mismatch" when it links
+    """ "cited" when the card's capabilities.extensions links exactly this card's own profile, "mismatch" when it links
     another Synthfide profile, None when it links none (an entry in another shape is ignored). Never scored."""
     caps = card.get("capabilities") if isinstance(card.get("capabilities"), dict) else {}
-    links = [e["params"]["profile"] for e in A.items(caps.get("extensions"))
-             if isinstance(e, dict) and e.get("uri") == EXT_URI and isinstance(e.get("params"), dict)
-             and isinstance(e["params"].get("profile"), str) and e["params"]["profile"].startswith(PROFILE_PREFIX)]
+    links = [
+        e["params"]["profile"]
+        for e in A.items(caps.get("extensions"))
+        if isinstance(e, dict)
+        and e.get("uri") == EXT_URI
+        and isinstance(e.get("params"), dict)
+        and isinstance(e["params"].get("profile"), str)
+        and e["params"]["profile"].startswith(PROFILE_PREFIX)
+    ]
     if not links:
         return None
     return "cited" if agent_id and f"{PROFILE_PREFIX}{agent_id}/" in links else "mismatch"
@@ -229,8 +288,9 @@ def website_statement(sig, ev):
     if not isinstance(number, str) or not re.fullmatch(r"did:key:z6Mk[1-9A-HJ-NP-Za-km-z]{44}", number):
         return {}
     card = sig.get("card") or {}
-    material = json.dumps([claim["url"], doc, card.get("provider"), R.tracked(card)],
-                          sort_keys=True, separators=(",", ":")).encode()
+    material = json.dumps(
+        [claim["url"], doc, card.get("provider"), R.tracked(card)], sort_keys=True, separators=(",", ":")
+    ).encode()
     return {"id": number, "fingerprint": hashlib.sha256(material).hexdigest()}
 
 

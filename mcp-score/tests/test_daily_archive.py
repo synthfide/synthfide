@@ -1,4 +1,5 @@
 """Daily records, offline. 每日记录离线测试。"""
+
 import base64
 import contextlib
 import io
@@ -51,8 +52,9 @@ class Daily(unittest.TestCase):
         self.addCleanup(env.stop)
 
     def add(self, day, signed=False):
-        self.last = H.commit(str(self.history), day, "1.1", {"a": {"score": len(day)}},
-                             [{"date": day, "server": "a"}], self.last)
+        self.last = H.commit(
+            str(self.history), day, "1.1", {"a": {"score": len(day)}}, [{"date": day, "server": "a"}], self.last
+        )
         revision = REV if not self.versions else f"{len(self.versions):040x}"
         self.versions[revision] = {n: (self.history / n).read_bytes() for n in V.paths(day)}
         with patch.dict(os.environ, SYNTHFIDE_SIGNING_KEY=self.secret if signed else ""):
@@ -97,9 +99,14 @@ class Daily(unittest.TestCase):
             save.assert_not_called()
             prefix = V.WAYBACK + "/web/20261218010101/" + V.ARCHIVE
             files = [manifest.name, manifest.name + ".sig", "chain.jsonl", V.PUBLIC]
-            save.side_effect = [({"error": "http_429"}, 65), ({"url": prefix + files[0]}, 0),
-                                TimeoutError("private detail"), OSError("private detail"),
-                                ({"url": prefix + files[2]}, 0), ({"url": prefix + files[3]}, 0)]
+            save.side_effect = [
+                ({"error": "http_429"}, 65),
+                ({"url": prefix + files[0]}, 0),
+                TimeoutError("private detail"),
+                OSError("private detail"),
+                ({"url": prefix + files[2]}, 0),
+                ({"url": prefix + files[3]}, 0),
+            ]
             before = self.index.read_bytes()
             M.mirror(self.archive, V.digest(before))
             original = log.read_bytes()
@@ -124,21 +131,29 @@ class Daily(unittest.TestCase):
         link = prefix + path.name
         log = self.archive / "mirrors.jsonl"
         log.write_bytes(V.encode({"date": day, "file": path.name, "url": link}))
-        with patch.object(M.time, "sleep"), patch.object(M, "save", side_effect=lambda n, b: ({"url": prefix + n}, 0)) as save:
+        with (
+            patch.object(M.time, "sleep"),
+            patch.object(M, "save", side_effect=lambda n, b: ({"url": prefix + n}, 0)) as save,
+        ):
             M.mirror(self.archive, V.digest(self.index.read_bytes()))
             self.assertEqual([c.args[0] for c in save.call_args_list], [path.name + ".sig", "chain.jsonl", V.PUBLIC])
+
         def download(url, optional=False):
             name = url.removeprefix(V.DATA + "mcp-data/archive/")
             p = self.archive / name
             return p.read_bytes() if p.exists() or not optional else None
+
         catalog = self.archive / "versions.jsonl"
         with patch.object(V, "download", side_effect=download):
-            for data in (None, V.encode({"date": DAYS[1], "version": "a"*64}),
-                         V.encode({"date": day, "version": version}) + V.encode({"date": day, "version": "b"*64})):
+            for data in (
+                None,
+                V.encode({"date": DAYS[1], "version": "a" * 64}),
+                V.encode({"date": day, "version": version}) + V.encode({"date": day, "version": "b" * 64}),
+            ):
                 if data:
                     catalog.write_bytes(data)
                 self.assertEqual(len(V.mirror_stamps(day, link)), 4)
-            catalog.write_bytes(V.encode({"date": day, "version": "c"*64}))
+            catalog.write_bytes(V.encode({"date": day, "version": "c" * 64}))
             with self.assertRaisesRegex(ValueError, "no matching set"):
                 V.mirror_stamps(day, link)
 
@@ -172,16 +187,35 @@ class Daily(unittest.TestCase):
             clock.return_value += 60
             M.mirror(self.archive, V.digest(self.index.read_bytes()))
             save.assert_called_once()
-            self.assertEqual(json.loads(log.read_bytes().splitlines()[-1]), M.queued(DAYS[1], V.digest((self.archive / (DAYS[1] + ".json")).read_bytes())))
+            self.assertEqual(
+                json.loads(log.read_bytes().splitlines()[-1]),
+                M.queued(DAYS[1], V.digest((self.archive / (DAYS[1] + ".json")).read_bytes())),
+            )
             latest = self.add(DAYS[2], signed=True)
             clock.return_value += 86400
-            save.side_effect = lambda name, expected: ({"url": V.WAYBACK + "/web/20261219010203/" + V.ARCHIVE + name}, 0)
+            save.side_effect = lambda name, expected: (
+                {"url": V.WAYBACK + "/web/20261219010203/" + V.ARCHIVE + name},
+                0,
+            )
             published = V.digest(self.index.read_bytes())
             M.mirror(self.archive, published)
             M.mirror(self.archive, published)
-            self.assertEqual([c.args[0] for c in save.call_args_list], [
-                old.name, old.name, old.name + ".sig", V.PUBLIC, middle.name, middle.name + ".sig", V.PUBLIC,
-                latest.name, latest.name + ".sig", "chain.jsonl", V.PUBLIC])
+            self.assertEqual(
+                [c.args[0] for c in save.call_args_list],
+                [
+                    old.name,
+                    old.name,
+                    old.name + ".sig",
+                    V.PUBLIC,
+                    middle.name,
+                    middle.name + ".sig",
+                    V.PUBLIC,
+                    latest.name,
+                    latest.name + ".sig",
+                    "chain.jsonl",
+                    V.PUBLIC,
+                ],
+            )
             rows = [json.loads(line) for line in log.read_bytes().splitlines()]
             self.assertEqual([r["attempt"] for r in rows if r.get("file") == old.name], [1, 2])
             chains = [r for r in rows if r.get("file") == "chain.jsonl"]
@@ -217,19 +251,28 @@ class Daily(unittest.TestCase):
                 with log.open("ab") as dest:
                     dest.write(pending.read_bytes())
             save.assert_called_once()
-            self.assertEqual([json.loads(line) for line in log.read_bytes().splitlines()[1:]],
-                             [M.queued(day, V.digest((self.archive / (day + ".json")).read_bytes()), fingerprint)
-                              for day, fingerprint in zip(DAYS[1:], (published, latest))])
+            self.assertEqual(
+                [json.loads(line) for line in log.read_bytes().splitlines()[1:]],
+                [
+                    M.queued(day, V.digest((self.archive / (day + ".json")).read_bytes()), fingerprint)
+                    for day, fingerprint in zip(DAYS[1:], (published, latest))
+                ],
+            )
 
             clock.return_value += 86400
-            save.side_effect = lambda name, expected: ({"url": V.WAYBACK + "/web/20261219010203/" + V.ARCHIVE + name}, 0)
+            save.side_effect = lambda name, expected: (
+                {"url": V.WAYBACK + "/web/20261219010203/" + V.ARCHIVE + name},
+                0,
+            )
             M.mirror(self.archive, latest)
             completed = log.read_bytes()
             M.mirror(self.archive, latest)
             self.assertEqual(log.read_bytes(), completed)
             rows = [json.loads(line) for line in completed.splitlines()]
-            self.assertEqual([r["file"] for r in rows if r["date"] == DAYS[1] and "url" in r],
-                             [middle.name, middle.name + ".sig", V.PUBLIC])
+            self.assertEqual(
+                [r["file"] for r in rows if r["date"] == DAYS[1] and "url" in r],
+                [middle.name, middle.name + ".sig", V.PUBLIC],
+            )
             chains = [r for r in rows if r.get("file") == "chain.jsonl"]
             self.assertEqual([r["date"] for r in chains if r.get("error") == "chain_advanced"], DAYS[:2])
             self.assertEqual([r["date"] for r in chains if "url" in r], [DAYS[2]])
@@ -267,8 +310,14 @@ class Daily(unittest.TestCase):
         with patch.object(V, "build_opener") as opener:
             V.replay("20261217120304", "chain.jsonl")
             redirect = opener.call_args.args[0]().redirect_request
-            for bad in [base + V.PUBLIC, V.ARCHIVE + "chain.jsonl", url.replace("id_", ""), "https://other.invalid/",
-                        url.replace("120304", "120330"), url.replace("20261217", "20261216")]:
+            for bad in [
+                base + V.PUBLIC,
+                V.ARCHIVE + "chain.jsonl",
+                url.replace("id_", ""),
+                "https://other.invalid/",
+                url.replace("120304", "120330"),
+                url.replace("20261217", "20261216"),
+            ]:
                 with self.assertRaisesRegex(ValueError, "redirect"):
                     redirect(Request(url), None, 302, "", {}, bad)
 
@@ -316,8 +365,13 @@ class Daily(unittest.TestCase):
             self.assertEqual(run("--time")[0], 1)
             self.assertEqual(run("--ledger", str(self.root))[0], 1)
             self.assertEqual(run("--key", str(self.archive / V.PUBLIC))[0], 0)
-            for p in [old, path.with_suffix(".json.sig"), self.archive / V.PUBLIC, self.index,
-                      self.history / "snapshots" / (DAYS[0] + ".json.gz")]:
+            for p in [
+                old,
+                path.with_suffix(".json.sig"),
+                self.archive / V.PUBLIC,
+                self.index,
+                self.history / "snapshots" / (DAYS[0] + ".json.gz"),
+            ]:
                 before = p.read_bytes()
                 p.write_bytes(b"wrong")
                 self.assertEqual(run()[0], 1, p)
@@ -337,10 +391,15 @@ class Daily(unittest.TestCase):
         links = [V.WAYBACK + "/web/20261218120000/" + V.ARCHIVE + name for name in names]
         self.add(DAYS[2], signed=True)
         self.assertIn("MATCH", self.online(DAYS[2]))
-        with patch.object(V, "urlopen", side_effect=lambda u, timeout: self.remote(
-                u.replace(V.DATA + "mcp-data/archive/", V.ARCHIVE), timeout)), \
-                patch.object(V, "replay", side_effect=lambda stamp, name: saved[name]), \
-                contextlib.redirect_stdout(io.StringIO()) as output:
+        with (
+            patch.object(
+                V,
+                "urlopen",
+                side_effect=lambda u, timeout: self.remote(u.replace(V.DATA + "mcp-data/archive/", V.ARCHIVE), timeout),
+            ),
+            patch.object(V, "replay", side_effect=lambda stamp, name: saved[name]),
+            contextlib.redirect_stdout(io.StringIO()) as output,
+        ):
             self.assertEqual(V.main([DAYS[1], "--mirror", *links]), 0, output.getvalue())
             result = output.getvalue()
             self.assertIn("MATCH", result)
@@ -357,8 +416,13 @@ class Daily(unittest.TestCase):
         queue, job = rest.split("\n  mirror:\n")
         self.assertLess(deploy.index("Check every route"), deploy.index("id: live"))
         live = deploy.split("id: live")[1]
-        for text in ("github.event_name != 'pull_request'", "github.ref == 'refs/heads/main'",
-                     "steps.fresh.outputs.stale != 'true'", '[ "$h" = synthfide.com ]', "_site/mcp/archive/chain.jsonl"):
+        for text in (
+            "github.event_name != 'pull_request'",
+            "github.ref == 'refs/heads/main'",
+            "steps.fresh.outputs.stale != 'true'",
+            '[ "$h" = synthfide.com ]',
+            "_site/mcp/archive/chain.jsonl",
+        ):
             self.assertIn(text, live)
         self.assertIn("needs: deploy", queue)
         self.assertNotIn("concurrency:", queue)
@@ -389,8 +453,14 @@ class Daily(unittest.TestCase):
     def test_unsigned_repeat_exact_bytes_and_no_secret(self):
         path = self.add(DAYS[0])
         raw = path.read_bytes()
-        expected = {"date": DAYS[0], "rules": "1.1", "revision": REV, "previous_sha256": None, "key_sha256": None,
-                    "files": {n: V.digest((self.history / n).read_bytes()) for n in V.paths(DAYS[0])}}
+        expected = {
+            "date": DAYS[0],
+            "rules": "1.1",
+            "revision": REV,
+            "previous_sha256": None,
+            "key_sha256": None,
+            "files": {n: V.digest((self.history / n).read_bytes()) for n in V.paths(DAYS[0])},
+        }
         self.assertEqual(raw, (json.dumps(expected, sort_keys=True, separators=(",", ":")) + "\n").encode())
         self.assertIn("未签名", self.check(path))
         self.assertFalse((self.archive / V.PUBLIC).exists())
@@ -415,8 +485,12 @@ class Daily(unittest.TestCase):
         subprocess.run([*tool, "append", str(self.root), REV], check=True)
         subprocess.run([*tool, "publish", str(self.root), str(site)], check=True)
         dest = site / "mcp" / "archive"
-        result = subprocess.run([sys.executable, "-I", "-X", "utf8", "verify_daily.py", day + ".json",
-                                 "--ledger", str(self.root)], cwd=dest, capture_output=True, check=True)
+        result = subprocess.run(
+            [sys.executable, "-I", "-X", "utf8", "verify_daily.py", day + ".json", "--ledger", str(self.root)],
+            cwd=dest,
+            capture_output=True,
+            check=True,
+        )
         self.assertIn("一致 / MATCH", result.stdout.decode())
         self.assertFalse((dest / V.PUBLIC).exists())
         self.assertFalse(list(dest.glob("*.sig")))
@@ -439,8 +513,15 @@ class Daily(unittest.TestCase):
         a, b, c = [f.read_bytes() for f in files]
         self.assertEqual(json.loads(b)["previous_sha256"], V.digest(a))
         self.assertEqual(json.loads(c)["previous_sha256"], V.digest(b))
-        for data in (b + c, a + c, b + a + c, a + a + c, a + b + c.replace(V.digest(b).encode(), b"0" * 64),
-                     a + b + c.replace(b'":', b'": '), a + b + c.rstrip()):
+        for data in (
+            b + c,
+            a + c,
+            b + a + c,
+            a + a + c,
+            a + b + c.replace(V.digest(b).encode(), b"0" * 64),
+            a + b + c.replace(b'":', b'": '),
+            a + b + c.rstrip(),
+        ):
             self.index.write_bytes(data)
             self.check(DAYS[-1], 1)
         self.index.write_bytes(a + b)
@@ -492,9 +573,14 @@ class Daily(unittest.TestCase):
             for target in DAYS[:2]:
                 self.assertIn("发布尚未同步，分支已到 " + day, self.online(target))
         latest = manifest.read_bytes()
-        for changed in (published.splitlines(keepends=True)[0], latest.replace(b"1.1", b"1.2", 1),
-                        latest[:-1], latest.replace(self.last["chain"].encode(), b"0" * 64),
-                        latest.replace(b"2026-12-20", b"2026-12-19"), published + b"{}\n"):
+        for changed in (
+            published.splitlines(keepends=True)[0],
+            latest.replace(b"1.1", b"1.2", 1),
+            latest[:-1],
+            latest.replace(self.last["chain"].encode(), b"0" * 64),
+            latest.replace(b"2026-12-20", b"2026-12-19"),
+            published + b"{}\n",
+        ):
             with self.subTest(tail=changed[-50:]):
                 manifest.write_bytes(changed)
                 self.assertNotIn("发布尚未同步", self.online(DAYS[1], 1))
@@ -513,13 +599,19 @@ class Daily(unittest.TestCase):
         self.add(DAYS[1], True)
         events = self.history / "events.jsonl"
         published = events.read_bytes()
-        self.last = H.commit(str(self.history), DAYS[2], "1.1", {},
-                             [{"date": DAYS[2], "server": s} for s in ("b", "c")], self.last)
+        self.last = H.commit(
+            str(self.history), DAYS[2], "1.1", {}, [{"date": DAYS[2], "server": s} for s in ("b", "c")], self.last
+        )
         H.commit(str(self.history), "2026-12-20", "1.1", {}, [], self.last)
         raw = events.read_bytes()
         self.assertIn("发布尚未同步，分支已到 2026-12-20", self.online(DAYS[0]))
-        for changed in (published, raw.replace(b'"a"', b'"x"'), raw.replace(b'"b"', b'"x"'),
-                        raw.rstrip(), raw + b"{}\n"):
+        for changed in (
+            published,
+            raw.replace(b'"a"', b'"x"'),
+            raw.replace(b'"b"', b'"x"'),
+            raw.rstrip(),
+            raw + b"{}\n",
+        ):
             with self.subTest(changed=changed):
                 events.write_bytes(changed)
                 self.assertIn("events.jsonl", self.online(DAYS[0], 1))
@@ -654,8 +746,10 @@ class Daily(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "events"):
                 V.verify(DAYS[0])
         old["events.jsonl"] = old["events.jsonl"][:-1]
+
         def show(args, **kwargs):
             return subprocess.CompletedProcess(args, 0, stdout=old[args[-1].split(":history/")[1]])
+
         with patch.object(subprocess, "run", side_effect=show):
             self.check(first)
 
@@ -673,6 +767,7 @@ class Daily(unittest.TestCase):
         for url in (V.ARCHIVE + "chain.jsonl", V.DATA + "mcp-data/history/manifest.jsonl"):
             for error in (ConnectionResetError("reset"), IncompleteRead(b"partial", 123)):
                 with self.subTest(url=url, error=type(error).__name__):
+
                     class Interrupted(io.BytesIO):
                         def read(self):
                             raise error
@@ -701,10 +796,12 @@ class Daily(unittest.TestCase):
         path = self.add(DAYS[0], True)
         sig = path.with_suffix(".json.sig")
         original = Path.read_bytes
+
         def denied(p):
             if p == sig:
                 raise PermissionError("no access")
             return original(p)
+
         with patch.object(Path, "read_bytes", denied):
             self.assertIn("no access", self.check(path, 2))
         sig.write_bytes(b"bad")
@@ -727,14 +824,19 @@ class Daily(unittest.TestCase):
 
         now = 0
         calls = []
+
         def timeout(manifest, deadline):
             nonlocal now
             calls.append(manifest.name)
             now += min(35, deadline - now)
+
         for n in range(8, 12):
             newest = self.add(f"2026-12-{n:02}")
             start, offset = now, len(calls)
-            with patch.object(A.time, "monotonic", side_effect=lambda: now), patch.object(A, "try_timestamp", side_effect=timeout):
+            with (
+                patch.object(A.time, "monotonic", side_effect=lambda: now),
+                patch.object(A, "try_timestamp", side_effect=timeout),
+            ):
                 A.timestamps(self.archive)
             self.assertEqual(calls[offset], newest.name)
             self.assertGreater(len(calls) - offset, 1)
@@ -755,7 +857,10 @@ class Daily(unittest.TestCase):
         proof.write_bytes(receipt(raw))
         site = self.root / "_site"
         out = site / "mcp" / "archive"
-        with patch("daily_proofs.request", side_effect=TimeoutError), patch.object(subprocess, "run", side_effect=FileNotFoundError):
+        with (
+            patch("daily_proofs.request", side_effect=TimeoutError),
+            patch.object(subprocess, "run", side_effect=FileNotFoundError),
+        ):
             A.timestamps(self.archive)
         self.assertEqual(proof.read_bytes(), receipt(raw))
         with patch.dict(sys.modules, {"opentimestamps.core.notary": None}):
@@ -820,13 +925,26 @@ export -f git
 python() {{ if [[ "$2" == timestamps ]]; then return 1; fi; {shlex.quote(Path(sys.executable).as_posix())} {shlex.quote(HERE.parent.as_posix())}/"$@"; }}
 """
         (self.root / "mcp-score").mkdir()
-        (self.root / "mcp-score/push_ledger.sh").write_bytes((HERE / "push_ledger.sh").read_bytes().replace(b"\r\n", b"\n"))
+        (self.root / "mcp-score/push_ledger.sh").write_bytes(
+            (HERE / "push_ledger.sh").read_bytes().replace(b"\r\n", b"\n")
+        )
         env = dict(os.environ, SYNTHFIDE_SIGNING_KEY=self.secret, TRIALS_ONLY="false")
+
         def run(body):
-            return subprocess.run([shutil.which("bash") or "bash", "-ec", prelude + body], cwd=self.root, env=env,
-                                  capture_output=True, text=True)
-        for marker in ("Install daily record dependencies", "daily_archive.py append", "daily_archive.py timestamps",
-                       "Publish history and archive together"):
+            return subprocess.run(
+                [shutil.which("bash") or "bash", "-ec", prelude + body],
+                cwd=self.root,
+                env=env,
+                capture_output=True,
+                text=True,
+            )
+
+        for marker in (
+            "Install daily record dependencies",
+            "daily_archive.py append",
+            "daily_archive.py timestamps",
+            "Publish history and archive together",
+        ):
             step = next(s for s in steps if marker in s)
             body = step.split("        run: ", 1)[1]
             result = run(textwrap.dedent(body.removeprefix("|\n")))
@@ -843,8 +961,22 @@ python() {{ if [[ "$2" == timestamps ]]; then return 1; fi; {shlex.quote(Path(sy
         self.assertIn("签名有效", V.verify(DAYS[0], ledger))
         # The site build discovers this module even when stamping was unavailable.
         (self.root / "opentimestamps.py").write_text("raise ImportError('unavailable')\n", encoding="utf-8")
-        result = subprocess.run([sys.executable, "-m", "unittest", "discover", "-s", str(HERE / "tests"),
-                                 "-p", "test_daily_archive.py", "-k", "test_unsigned_repeat_exact_bytes"],
-                                cwd=self.root, capture_output=True, text=True)
+        result = subprocess.run(
+            [
+                sys.executable,
+                "-m",
+                "unittest",
+                "discover",
+                "-s",
+                str(HERE / "tests"),
+                "-p",
+                "test_daily_archive.py",
+                "-k",
+                "test_unsigned_repeat_exact_bytes",
+            ],
+            cwd=self.root,
+            capture_output=True,
+            text=True,
+        )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("Ran 1 test", result.stderr)

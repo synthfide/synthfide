@@ -1,4 +1,5 @@
 """Keep daily originals in a separate Git repository. 完整记录在独立仓库保存。"""
+
 import gzip
 import json
 import os
@@ -29,8 +30,11 @@ def git(repo, *args, env=None):
         for role in ("AUTHOR", "COMMITTER"):
             env[f"GIT_{role}_NAME"] = "github-actions[bot]"
             env[f"GIT_{role}_EMAIL"] = "41898282+github-actions[bot]@users.noreply.github.com"
-    return subprocess.run(["git", "-C", str(repo), *args], check=True, stdout=subprocess.PIPE,
-                          env=env).stdout.decode().strip()
+    return (
+        subprocess.run(["git", "-C", str(repo), *args], check=True, stdout=subprocess.PIPE, env=env)
+        .stdout.decode()
+        .strip()
+    )
 
 
 def asked_wait(exc, pause):
@@ -88,8 +92,19 @@ def connect(tmp, key):
     identity.touch(mode=0o600)
     identity.write_text(key.strip() + "\n", encoding="ascii")
     known.write_text("".join(f"github.com {k}\n" for k in hosts), encoding="ascii")
-    command = shlex.join(["ssh", "-F", "/dev/null", "-i", str(identity), "-oBatchMode=yes",
-                          "-oIdentitiesOnly=yes", "-oStrictHostKeyChecking=yes", f"-oUserKnownHostsFile={known}"])
+    command = shlex.join(
+        [
+            "ssh",
+            "-F",
+            "/dev/null",
+            "-i",
+            str(identity),
+            "-oBatchMode=yes",
+            "-oIdentitiesOnly=yes",
+            "-oStrictHostKeyChecking=yes",
+            f"-oUserKnownHostsFile={known}",
+        ]
+    )
     return f"git@github.com:{name}.git", dict(os.environ, GIT_SSH_COMMAND=command)
 
 
@@ -146,8 +161,17 @@ def save_backfill(work, name, lower, before, key):
         for filename in ("manifest.jsonl", "latest.json.gz"):
             shutil.copyfile(work / filename, segment / filename)
         copy_events(work, segment, lower, before)
-        git(tree, f"--git-dir={repo.resolve()}", f"--work-tree={tree.resolve()}",
-            "-c", "core.autocrlf=false", "add", "-f", "--", name)
+        git(
+            tree,
+            f"--git-dir={repo.resolve()}",
+            f"--work-tree={tree.resolve()}",
+            "-c",
+            "core.autocrlf=false",
+            "add",
+            "-f",
+            "--",
+            name,
+        )
         parents = ["-p", previous] if previous else []
         revision = git(repo, "commit-tree", git(repo, "write-tree"), *parents, "-m", "Delayed daily records")
         copy = push_checked(repo, tmp, remote, env, revision)
@@ -175,10 +199,10 @@ def changes(folder, doc):
 def slice_changes(folder, before):
     doc = H._read_gz(folder / "changes.json.gz")
     if doc:
-        doc["events"] = {n: kept for n, rows in doc["events"].items()
-                         if (kept := [r for r in rows if r["date"] >= before])}
-        doc["servers"] = {n: r for n, r in doc["servers"].items()
-                          if r.get("last_seen", doc["date"]) >= before}
+        doc["events"] = {
+            n: kept for n, rows in doc["events"].items() if (kept := [r for r in rows if r["date"] >= before])
+        }
+        doc["servers"] = {n: r for n, r in doc["servers"].items() if r.get("last_seen", doc["date"]) >= before}
         changes(folder, doc)
 
 
@@ -206,8 +230,10 @@ def restore(public, private, name, dest):
     with (dest / "events.jsonl").open("wb") as events:
         for cut in checkpoints:
             rev, before = cut["revision"], cut["before"]
+
             def read(path):
                 return V.original(private, rev, name + "/" + path)
+
             while row and row["date"] < before:
                 path = f"snapshots/{row['date']}.json.gz"
                 (dest / "snapshots").mkdir(exist_ok=True)
@@ -359,8 +385,9 @@ def trim(folder, before, revision):
     events = folder / "events.jsonl"
     if folder.parent.name == "agents":
         keep_removals(folder, folder, before)
-    events.write_bytes(b"".join(line for line in events.read_bytes().splitlines(keepends=True)
-                                if json.loads(line)["date"] >= before))
+    events.write_bytes(
+        b"".join(line for line in events.read_bytes().splitlines(keepends=True) if json.loads(line)["date"] >= before)
+    )
     slice_changes(folder, before)
     checkpoints.append({"before": before, "revision": revision})
     (folder / "window.json").write_bytes(V.encode(checkpoints))
@@ -373,9 +400,11 @@ def validate(public, private, revision, tmp, cleanup=False):
     head = next(reversed(records))
     before = (V.valid_day(head) - timedelta(days=2)).isoformat()
     V.check_history(records, (public / "history/manifest.jsonl").read_bytes())
+
     def read(name, optional=False):
         path = archive / name
         return None if optional and not path.exists() else path.read_bytes()
+
     for day, record in records.items():
         if read(day + ".json") != V.encode(record):
             raise ValueError(f"{day} manifest differs / 清单不符")
@@ -399,8 +428,9 @@ def validate(public, private, revision, tmp, cleanup=False):
             events = V.original(private, records[head]["revision"], "history/events.jsonl")
             if cuts(folder):
                 cutoff = V.window((folder / "window.json").read_bytes(), head)[-1]["before"]
-                events = b"".join(line for line in events.splitlines(keepends=True)
-                                  if json.loads(line)["date"] >= cutoff)
+                events = b"".join(
+                    line for line in events.splitlines(keepends=True) if json.loads(line)["date"] >= cutoff
+                )
             if events != (folder / "events.jsonl").read_bytes():
                 raise ValueError("events.jsonl differs / 公开事件与清单原件不符")
             for day, record in records.items():
@@ -426,7 +456,13 @@ def migrate(public, tmp, key, cleanup=False):
             raise ValueError("no private prefix / 尚未迁移旧记录")
         tree = git(public, "rev-parse", revision + "^{tree}")
         root = git(public, "commit-tree", tree, "-m", "Public daily records and permanent fingerprints")
-        git(public, "push", f"--force-with-lease=refs/heads/mcp-data:{revision}", "origin", f"{root}:refs/heads/mcp-data")
+        git(
+            public,
+            "push",
+            f"--force-with-lease=refs/heads/mcp-data:{revision}",
+            "origin",
+            f"{root}:refs/heads/mcp-data",
+        )
         return
     # Stage the entire change away from the public checkout. Nothing is pushed until every history verifies.
     for name in HISTORIES:

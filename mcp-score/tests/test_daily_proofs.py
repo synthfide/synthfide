@@ -1,4 +1,5 @@
 """Fixed offline responses signed by test-only authorities. 离线核实固定样本。"""
+
 import copy
 import io
 import json
@@ -78,8 +79,9 @@ class Transport(unittest.TestCase):
             try:
                 start = time.monotonic()
                 with self.assertRaises(TimeoutError):
-                    P.request(f"http://127.0.0.1:{server.server_port}/", start + 1.5,
-                              b"query", "application/timestamp-query")
+                    P.request(
+                        f"http://127.0.0.1:{server.server_port}/", start + 1.5, b"query", "application/timestamp-query"
+                    )
                 self.assertLess(time.monotonic() - start, 3)
                 self.assertGreater(len(sent), 2)
             finally:
@@ -123,7 +125,7 @@ class TimeProofs(unittest.TestCase):
     def test_unsigned_status_cannot_supply_the_service_time(self):
         # Only PKIStatusInfo changes. Keep the original signed token.
         message = b"granted\nTime stamp: Dec 21 00:00:00 2026 GMT\n"
-        status = b"\x02\x01\x00" + bytes([0x30, len(message) + 2, 0x0c, len(message)]) + message
+        status = b"\x02\x01\x00" + bytes([0x30, len(message) + 2, 0x0C, len(message)]) + message
         body = bytes([0x30, len(status)]) + status + V.openssl("-reply", "-token_out", data=TSR)
         self.install_response(b"\x30\x82" + len(body).to_bytes(2) + body)
         result = self.check()
@@ -169,8 +171,11 @@ class TimeProofs(unittest.TestCase):
             path = self.archive / (day + ".json")
             path.write_bytes(V.encode(dict(FIXTURE["record"], date=day, key_sha256=None)))
             Path(str(path) + ".ots").write_bytes(b"old")
-        with patch.object(P.time, "monotonic", side_effect=lambda: now), \
-                patch.object(P.time, "sleep", side_effect=advance), patch.object(P, "request", side_effect=fail):
+        with (
+            patch.object(P.time, "monotonic", side_effect=lambda: now),
+            patch.object(P.time, "sleep", side_effect=advance),
+            patch.object(P, "request", side_effect=fail),
+        ):
             A.timestamps(self.archive)
             self.assertEqual(len(starts), 3)
             self.assertTrue(all(b - a >= 1 for a, b in zip(starts, starts[1:])))
@@ -217,8 +222,9 @@ class TimeProofs(unittest.TestCase):
         os.environ["SYNTHFIDE_TSA_URLS"] = "https://one.test, https://two.test\nhttps://three.test"
         self.http.side_effect = [io.BytesIO(b"bad"), io.BytesIO(TSR), TimeoutError]
         A.timestamps(self.archive)
-        self.assertEqual([c.args[0].full_url for c in self.http.call_args_list],
-                         ["https://one.test", "https://two.test", P.ENTRIES])
+        self.assertEqual(
+            [c.args[0].full_url for c in self.http.call_args_list], ["https://one.test", "https://two.test", P.ENTRIES]
+        )
         self.assertIn("公共时间戳服务", self.check())
         self.http.side_effect = [io.BytesIO(LOG)]
         A.timestamps(self.archive)
@@ -242,8 +248,10 @@ class TimeProofs(unittest.TestCase):
                 V.verify_tsr(raw, tsr, chain)
 
     def test_duplicate_and_delayed_inclusion_fetch_only_from_rekor(self):
-        for response in [HTTPError(P.ENTRIES, 409, "", {"Location": "/api/v1/log/entries/" + UUID}, None),
-                         io.BytesIO(V.encode({UUID: {"verification": {}}}))]:
+        for response in [
+            HTTPError(P.ENTRIES, 409, "", {"Location": "/api/v1/log/entries/" + UUID}, None),
+            io.BytesIO(V.encode({UUID: {"verification": {}}})),
+        ]:
             self.http.side_effect = [TimeoutError, response, io.BytesIO(LOG)]
             A.timestamps(self.archive)
             self.assertEqual(self.http.call_args.args[0].full_url, P.ENTRIES + "/" + UUID)
@@ -251,10 +259,19 @@ class TimeProofs(unittest.TestCase):
             self.file(".rekor").unlink()
 
     def test_rekor_requires_matching_manifest_signed_time_and_inclusion(self):
-        for field, bad in [("body", "e30="), ("logIndex", 123), ("integratedTime", 1), ("logID", "a" * 64),
-                           ("signedEntryTimestamp", "AAAA"), ("hashes", ["00" * 32]), ("treeSize", 1),
-                           ("checkpoint", "bad"), ("rootHash", "00" * 32), ("inclusionProof", None),
-                           ("uuid", "00" * 40)]:
+        for field, bad in [
+            ("body", "e30="),
+            ("logIndex", 123),
+            ("integratedTime", 1),
+            ("logID", "a" * 64),
+            ("signedEntryTimestamp", "AAAA"),
+            ("hashes", ["00" * 32]),
+            ("treeSize", 1),
+            ("checkpoint", "bad"),
+            ("rootHash", "00" * 32),
+            ("inclusionProof", None),
+            ("uuid", "00" * 40),
+        ]:
             with self.subTest(field=field):
                 data = copy.deepcopy(FIXTURE["rekor"])
                 row = data[UUID]
@@ -299,8 +316,10 @@ class TimeProofs(unittest.TestCase):
             self.assertEqual(pem, chain)
             self.assertEqual(self.http.call_args.args[0].full_url, "https://freetsa.org/files/cacert.pem")
         roots = {root.public_bytes(Encoding.DER)}
-        with patch.object(P, "openssl", side_effect=[b"token", leaf.public_bytes(Encoding.PEM)]), \
-                patch.object(P, "local_roots", return_value=roots):
+        with (
+            patch.object(P, "openssl", side_effect=[b"token", leaf.public_bytes(Encoding.PEM)]),
+            patch.object(P, "local_roots", return_value=roots),
+        ):
             pem = P.certificate_chain(TSR, "https://another.test", 0)
         with patch.object(V, "FREETSA_ROOT", ""), patch.object(V, "local_roots", return_value=roots):
             self.assertIn("2026-12-20", V.verify_tsr(RAW, TSR, pem))

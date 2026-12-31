@@ -4,9 +4,26 @@
 import { sign, unsign, type DB } from "./claim.js";
 import { AGENTS, CLASSES } from "./visits.js";
 import {
-  addDays, AGENT_CHECKS, CHAN_TOOLS, channels, decisions, downloadDays,
-  downloadUrl, eventCutoff, experience, feedbackCutoff, fetchJson,
-  FIND, FOUND, LOOKUPS, SUBMITS, utcDay, VIAS, WAYS, weekOf, WEEKS,
+  addDays,
+  AGENT_CHECKS,
+  CHAN_TOOLS,
+  channels,
+  decisions,
+  downloadDays,
+  downloadUrl,
+  eventCutoff,
+  experience,
+  feedbackCutoff,
+  fetchJson,
+  FIND,
+  FOUND,
+  LOOKUPS,
+  SUBMITS,
+  utcDay,
+  VIAS,
+  WAYS,
+  weekOf,
+  WEEKS,
 } from "./usage.js";
 
 export const TOOL_NAMES: Record<string, [string, string]> = {
@@ -43,18 +60,50 @@ export const TOOL_NAMES: Record<string, [string, string]> = {
 };
 
 const CALLS = [
-  "uses", "all", "connects", "looked", "found", "web_looked", "web_missed", "agent_checks",
-  "submits", "kind", "groups", "returns", "channel", "trend", "limited",
+  "uses",
+  "all",
+  "connects",
+  "looked",
+  "found",
+  "web_looked",
+  "web_missed",
+  "agent_checks",
+  "submits",
+  "kind",
+  "groups",
+  "returns",
+  "channel",
+  "trend",
+  "limited",
 ];
 const FEEDBACK = [
-  "reports", "recent", "eligible", "with_experience", "reproduced",
-  "decisions", "abandoned_or_switched", "installed", "abandoned", "switched", "checking",
+  "reports",
+  "recent",
+  "eligible",
+  "with_experience",
+  "reproduced",
+  "decisions",
+  "abandoned_or_switched",
+  "installed",
+  "abandoned",
+  "switched",
+  "checking",
 ];
 const OTHER = ["claimed", "early_held", "acknowledged", "downloads", "github_stars"];
 const OUTCOMES = [
-  "ok", "not_found", "ambiguous", "unscored", "error", "bad_input",
-  "queued", "already_queued", "already_listed", "not_verified", "busy",
-  "ineligible", "refused",
+  "ok",
+  "not_found",
+  "ambiguous",
+  "unscored",
+  "error",
+  "bad_input",
+  "queued",
+  "already_queued",
+  "already_listed",
+  "not_verified",
+  "busy",
+  "ineligible",
+  "refused",
 ];
 
 export type Detail = Record<string, string | number | null>;
@@ -157,35 +206,65 @@ function parse(p: URLSearchParams, cursor: Cursor, now: number): Query | null {
     if (!allowed.has(k) || p.getAll(k).length !== 1) return null;
   }
 
-  const day = p.get("day"), week = p.get("week");
+  const day = p.get("day"),
+    week = p.get("week");
   if (day !== null && (!validDay(day) || day > today || day < addDays(today, -366))) return null;
   if (["groups", "returns"].includes(metric) && !day) return null;
-  if (channel && (!week || !validDay(week) || weekOf(week) !== week ||
-      week > weekOf(today) || week < addDays(weekOf(today), -7 * (WEEKS - 1)))) return null;
+  if (
+    channel &&
+    (!week ||
+      !validDay(week) ||
+      weekOf(week) !== week ||
+      week > weekOf(today) ||
+      week < addDays(weekOf(today), -7 * (WEEKS - 1)))
+  )
+    return null;
 
-  const via = p.get("via"), m = p.get("m");
+  const via = p.get("via"),
+    m = p.get("m");
   if ((via === null) !== (m === null)) return null;
   if (via !== null && ![...VIAS, "none", "unknown"].includes(via)) return null;
   if (m !== null && ![...WAYS, "none", "unknown"].includes(m)) return null;
   if ((via === "none") !== (m === "none")) return null;
 
-  const kind = p.get("kind"), client = p.get("client");
+  const kind = p.get("kind"),
+    client = p.get("client");
   if (metric === "kind" && (!kind || !(CLASSES as readonly string[]).includes(kind))) return null;
-  if (client !== null && !(CLASSES as readonly string[]).includes(client)
-      && !AGENTS.some(([name]) => client === `agent:${name}`)) return null;
-  const tool = p.get("tool"), outcome = p.get("outcome");
+  if (
+    client !== null &&
+    !(CLASSES as readonly string[]).includes(client) &&
+    !AGENTS.some(([name]) => client === `agent:${name}`)
+  )
+    return null;
+  const tool = p.get("tool"),
+    outcome = p.get("outcome");
   if (tool !== null && !Object.hasOwn(TOOL_NAMES, tool)) return null;
   if (outcome !== null && !OUTCOMES.includes(outcome)) return null;
   return {
-    metric, limit, day, week, via, m, kind, client, tool, outcome,
-    zh: p.get("lang") !== "en", cursor, now,
+    metric,
+    limit,
+    day,
+    week,
+    via,
+    m,
+    kind,
+    client,
+    tool,
+    outcome,
+    zh: p.get("lang") !== "en",
+    cursor,
+    now,
   };
 }
 
 function base(q: Query, kind: RecordPage["kind"]): RecordPage {
   return {
-    metric: q.metric, kind, page: q.cursor.page, limit: q.limit,
-    more: false, records: [],
+    metric: q.metric,
+    kind,
+    page: q.cursor.page,
+    limit: q.limit,
+    more: false,
+    records: [],
   };
 }
 
@@ -193,8 +272,7 @@ type Table = "usage_events" | "usage_denied" | "outcomes" | "decisions" | "claim
 
 async function highWater(db: DB, q: Query, tables: Table[]) {
   if (q.cursor.high.length) return;
-  const sql = tables.map((table, i) =>
-    `coalesce((SELECT max(rowid) FROM ${table}), 0) AS h${i}`).join(", ");
+  const sql = tables.map((table, i) => `coalesce((SELECT max(rowid) FROM ${table}), 0) AS h${i}`).join(", ");
   const row = await db.prepare(`SELECT ${sql}`).bind().first<Record<string, number>>();
   if (!row) throw new Error("Could not read record boundary");
   q.cursor.high = tables.map((_, i) => row[`h${i}`]);
@@ -233,9 +311,10 @@ async function stream(db: DB, q: Query, s: Stream): Promise<InternalRow[]> {
     FROM ${s.table} AS t INDEXED BY ${s.index} WHERE `;
   const common = s.filters.length ? ` AND ${s.filters.join(" AND ")}` : "";
   const read = async (range: string, args: unknown[], max: number, limit: number) => {
-    const { results } = await db.prepare(head + range + " AND t.rowid <= ?" + common
-      + ` ORDER BY ${time} DESC, t.rowid DESC LIMIT ?`)
-      .bind(...args, max, ...s.values, limit).all<InternalRow>();
+    const { results } = await db
+      .prepare(head + range + " AND t.rowid <= ?" + common + ` ORDER BY ${time} DESC, t.rowid DESC LIMIT ?`)
+      .bind(...args, max, ...s.values, limit)
+      .all<InternalRow>();
     return results;
   };
   const size = q.limit + 1;
@@ -246,12 +325,11 @@ async function stream(db: DB, q: Query, s: Stream): Promise<InternalRow[]> {
   const rows: InternalRow[] = [];
   if (s.part <= after.part && after.value < s.upper) {
     const max = s.part === after.part ? Math.min(s.high, after.seq - 1) : s.high;
-    if (max > 0) rows.push(...await read(`${time} = ?`, [after.value], max, size));
+    if (max > 0) rows.push(...(await read(`${time} = ?`, [after.value], max, size)));
   }
   if (rows.length < size && after.value > s.lower) {
     const upper = after.value < s.upper ? after.value : s.upper;
-    rows.push(...await read(`${time} >= ? AND ${time} < ?`,
-      [s.lower, upper], s.high, size - rows.length));
+    rows.push(...(await read(`${time} >= ? AND ${time} < ?`, [s.lower, upper], s.high, size - rows.length)));
   }
   return rows;
 }
@@ -278,27 +356,31 @@ async function calls(db: DB, q: Query): Promise<RecordPage> {
   const grouped = ["groups", "returns", "channel", "trend"].includes(metric);
   const notices: string[] = [];
   if (metric !== "limited") {
-    const marker = await db.prepare("SELECT ts FROM usage_event_start WHERE k = 1")
-      .bind().first<{ ts: number }>();
+    const marker = await db.prepare("SELECT ts FROM usage_event_start WHERE k = 1").bind().first<{ ts: number }>();
     if (marker && midnight(start) < marker.ts) {
-      notices.push(zh
-        ? `按次记录从 ${iso(marker.ts)} 开始。这一天之前只存了合计数，开始当天可能只有部分明细。`
-        : `Individual records started at ${iso(marker.ts)}. Earlier days have totals only. The first day may have partial records.`);
+      notices.push(
+        zh
+          ? `按次记录从 ${iso(marker.ts)} 开始。这一天之前只存了合计数，开始当天可能只有部分明细。`
+          : `Individual records started at ${iso(marker.ts)}. Earlier days have totals only. The first day may have partial records.`,
+      );
     }
   }
   if (grouped) {
-    const marker = await db.prepare("SELECT ts FROM usage_mark_start WHERE k = 1")
-      .bind().first<{ ts: number }>();
+    const marker = await db.prepare("SELECT ts FROM usage_mark_start WHERE k = 1").bind().first<{ ts: number }>();
     if (marker && midnight(start) < marker.ts) {
-      notices.push(zh
-        ? `从 ${iso(marker.ts)} 开始记录哪些调用计入组数。更早的明细可能不完整。`
-        : `Records showing which calls counted began at ${iso(marker.ts)}. Earlier details may be incomplete.`);
+      notices.push(
+        zh
+          ? `从 ${iso(marker.ts)} 开始记录哪些调用计入组数。更早的明细可能不完整。`
+          : `Records showing which calls counted began at ${iso(marker.ts)}. Earlier details may be incomplete.`,
+      );
     }
   }
   if (midnight(start) < cut) {
-    notices.push(zh
-      ? `调用明细保留 30 天。${iso(cut)} 之前的明细已超出保留期，合计数仍可查看。`
-      : `Call records are kept for 30 days. Records before ${iso(cut)} are outside that period. Totals remain available.`);
+    notices.push(
+      zh
+        ? `调用明细保留 30 天。${iso(cut)} 之前的明细已超出保留期，合计数仍可查看。`
+        : `Call records are kept for 30 days. Records before ${iso(cut)} are outside that period. Totals remain available.`,
+    );
   }
   if (notices.length) result.history = notices.join(" ");
   if (from >= until) return result;
@@ -308,11 +390,22 @@ async function calls(db: DB, q: Query): Promise<RecordPage> {
     result.note = zh
       ? "这里只列出因请求过多而被拒绝的记录，每天最多记录 100 次，不计入使用次数、组数或回访。"
       : "These requests were refused because too many arrived at once. Up to 100 are recorded per day. They do not count as use, groups or returns.";
-    return finish(result, q, await stream(db, q, {
-      table: "usage_denied", index: "usage_denied_time", time: "ts",
-      fields: "t.ts, t.tool, 'limited' AS outcome, NULL AS client, NULL AS subject, NULL AS via, NULL AS m",
-      filters: [], values: [], lower: from, upper: until, part: 0, high: cursor.high[0],
-    }));
+    return finish(
+      result,
+      q,
+      await stream(db, q, {
+        table: "usage_denied",
+        index: "usage_denied_time",
+        time: "ts",
+        fields: "t.ts, t.tool, 'limited' AS outcome, NULL AS client, NULL AS subject, NULL AS via, NULL AS m",
+        filters: [],
+        values: [],
+        lower: from,
+        upper: until,
+        part: 0,
+        high: cursor.high[0],
+      }),
+    );
   }
 
   await highWater(db, q, ["usage_events"]);
@@ -359,10 +452,13 @@ async function calls(db: DB, q: Query): Promise<RecordPage> {
   }
   if (metric === "groups" || metric === "returns") {
     if (cursor.page === 1) {
-      const kept = await db.prepare("SELECT networks, back FROM usage_days WHERE day = ?")
-        .bind(q.day).first<{ networks: number; back: number }>();
-      const live = kept ? null : await db.prepare("SELECT count(*) AS n FROM usage_nets WHERE day = ?")
-        .bind(q.day).first<{ n: number }>();
+      const kept = await db
+        .prepare("SELECT networks, back FROM usage_days WHERE day = ?")
+        .bind(q.day)
+        .first<{ networks: number; back: number }>();
+      const live = kept
+        ? null
+        : await db.prepare("SELECT count(*) AS n FROM usage_nets WHERE day = ?").bind(q.day).first<{ n: number }>();
       cursor.figures = { groups: kept?.networks ?? live?.n ?? null, returned: kept?.back ?? null };
     }
     result.figures = cursor.figures;
@@ -393,9 +489,9 @@ async function calls(db: DB, q: Query): Promise<RecordPage> {
     if (cursor.page === 1) {
       const c = await channels(db, today);
       const count = (week: string) => {
-        const rows = c?.weeks.find(w => w.week === week)?.rows;
+        const rows = c?.weeks.find((w) => w.week === week)?.rows;
         if (!rows) return null;
-        return rows.find(r => r.via === (q.via ?? "*") && r.m === (q.m ?? "*"))?.networks ?? 0;
+        return rows.find((r) => r.via === (q.via ?? "*") && r.m === (q.m ?? "*"))?.networks ?? 0;
       };
       cursor.figures = { groups: count(q.week) };
       if (metric === "trend") cursor.figures.previous = count(addDays(q.week, -7));
@@ -417,11 +513,22 @@ async function calls(db: DB, q: Query): Promise<RecordPage> {
     }
   }
 
-  return finish(result, q, await stream(db, q, {
-    table: "usage_events", index: "usage_events_time", time: "ts",
-    fields: "t.ts, t.client, t.tool, t.outcome, t.subject, t.via, t.m",
-    filters, values, lower: from, upper: until, part: 0, high: cursor.high[0],
-  }));
+  return finish(
+    result,
+    q,
+    await stream(db, q, {
+      table: "usage_events",
+      index: "usage_events_time",
+      time: "ts",
+      fields: "t.ts, t.client, t.tool, t.outcome, t.subject, t.via, t.m",
+      filters,
+      values,
+      lower: from,
+      upper: until,
+      part: 0,
+      high: cursor.high[0],
+    }),
+  );
 }
 
 const OUTCOME_FIELDS = `t.created, t.subject, t.outcome, t.stage, t.problem,
@@ -432,13 +539,14 @@ const DECISION_FIELDS = `t.created, t.subject, NULL AS outcome, NULL AS stage,
 
 async function feedback(db: DB, q: Query): Promise<RecordPage> {
   const { metric, cursor, zh } = q;
-  const today = utcDay(cursor.at), recent = metric === "recent";
-  const requested = recent ? feedbackCutoff(cursor.at)
+  const today = utcDay(cursor.at),
+    recent = metric === "recent";
+  const requested = recent
+    ? feedbackCutoff(cursor.at)
     : (q.day ?? addDays(today, metric === "reports" ? -7 : -30)) + "T00:00:00.000Z";
   const cutoff = feedbackCutoff(q.now);
   const from = requested > cutoff ? requested : cutoff;
-  const until = recent ? new Date(cursor.at + 1).toISOString()
-    : (q.day ? addDays(q.day, 1) : today) + "T00:00:00.000Z";
+  const until = recent ? new Date(cursor.at + 1).toISOString() : (q.day ? addDays(q.day, 1) : today) + "T00:00:00.000Z";
   const result = base(q, "feedback");
   result.from = from < until ? from : until;
   result.until = until;
@@ -449,12 +557,15 @@ async function feedback(db: DB, q: Query): Promise<RecordPage> {
   }
   if (from >= until) return result;
 
-  const choices = ["decisions", "abandoned_or_switched", "installed", "abandoned", "switched", "checking"].includes(metric);
+  const choices = ["decisions", "abandoned_or_switched", "installed", "abandoned", "switched", "checking"].includes(
+    metric,
+  );
   const eligible = ["eligible", "with_experience", "reproduced"].includes(metric);
   const both = recent || choices;
   await highWater(db, q, both ? ["outcomes", "decisions"] : ["outcomes"]);
 
-  const filters: string[] = [], values: unknown[] = [];
+  const filters: string[] = [],
+    values: unknown[] = [];
   if (eligible || choices) filters.push("t.experience_source IS NOT NULL");
   if (choices) filters.push("t.decision IS NOT NULL");
   if (metric === "abandoned_or_switched") {
@@ -477,25 +588,42 @@ async function feedback(db: DB, q: Query): Promise<RecordPage> {
         AND x.experience_source ${op} t.experience_source
         AND x.created >= ? AND x.created < ? AND x.rowid <= ?
     )`;
-    filters.push("t.outcome = 'worked'", "t.instead_of IS NOT NULL",
-      `(${other("<")} OR ${other(">")})`);
+    filters.push("t.outcome = 'worked'", "t.instead_of IS NOT NULL", `(${other("<")} OR ${other(">")})`);
     values.push(from, until, cursor.high[0], from, until, cursor.high[0]);
   }
 
   const streams = [
     stream(db, q, {
-      table: "outcomes", index: "outcomes_created", time: "created",
-      fields: OUTCOME_FIELDS, filters, values, lower: from, upper: until,
-      part: 0, high: cursor.high[0],
+      table: "outcomes",
+      index: "outcomes_created",
+      time: "created",
+      fields: OUTCOME_FIELDS,
+      filters,
+      values,
+      lower: from,
+      upper: until,
+      part: 0,
+      high: cursor.high[0],
     }),
   ];
-  if (both) streams.push(stream(db, q, {
-    table: "decisions", index: "decisions_created", time: "created",
-    fields: DECISION_FIELDS, filters, values, lower: from, upper: until,
-    part: 1, high: cursor.high[1],
-  }));
-  const rows = (await Promise.all(streams)).flat().sort((a, b) =>
-    a._key === b._key ? b._part - a._part || b._seq - a._seq : a._key > b._key ? -1 : 1);
+  if (both)
+    streams.push(
+      stream(db, q, {
+        table: "decisions",
+        index: "decisions_created",
+        time: "created",
+        fields: DECISION_FIELDS,
+        filters,
+        values,
+        lower: from,
+        upper: until,
+        part: 1,
+        high: cursor.high[1],
+      }),
+    );
+  const rows = (await Promise.all(streams))
+    .flat()
+    .sort((a, b) => (a._key === b._key ? b._part - a._part || b._seq - a._seq : a._key > b._key ? -1 : 1));
 
   if (choices) {
     if (cursor.page === 1) {
@@ -510,8 +638,10 @@ async function feedback(db: DB, q: Query): Promise<RecordPage> {
       const totals = await experience(db, today, from, cursor.high[0]);
       if (totals) {
         cursor.figures = {
-          sources: totals.sources, reports: totals.reports,
-          with_experience: totals.with_experience, reproduced: totals.reproduced,
+          sources: totals.sources,
+          reports: totals.reports,
+          with_experience: totals.with_experience,
+          reproduced: totals.reproduced,
         };
       }
     }
@@ -534,21 +664,34 @@ async function profiles(db: DB, q: Query): Promise<RecordPage> {
   const result = base(q, "profiles");
   if (q.metric === "claimed") {
     await highWater(db, q, ["claims"]);
-    return finish(result, q, await stream(db, q, {
-      table: "claims", index: "claims_verified", time: "first_verified",
-      fields: "t.name AS subject, t.first_verified AS created",
-      filters: ["t.status = 'active'"], values: [],
-      lower: "", upper: new Date(q.cursor.at + 1000).toISOString().replace(/\.\d{3}Z$/, "Z"),
-      part: 0, high: q.cursor.high[0],
-    }));
+    return finish(
+      result,
+      q,
+      await stream(db, q, {
+        table: "claims",
+        index: "claims_verified",
+        time: "first_verified",
+        fields: "t.name AS subject, t.first_verified AS created",
+        filters: ["t.status = 'active'"],
+        values: [],
+        lower: "",
+        upper: new Date(q.cursor.at + 1000).toISOString().replace(/\.\d{3}Z$/, "Z"),
+        part: 0,
+        high: q.cursor.high[0],
+      }),
+    );
   }
   await highWater(db, q, ["places"]);
   const after = q.cursor.after?.seq ?? 0;
-  const { results } = await db.prepare(`SELECT name AS subject, awarded_at AS created,
+  const { results } = await db
+    .prepare(
+      `SELECT name AS subject, awarded_at AS created,
       early_no, early_no AS _key, 0 AS _part, early_no AS _seq
     FROM places WHERE lost_at IS NULL AND early_no > ? AND early_no <= ?
-    ORDER BY early_no LIMIT ?`)
-    .bind(after, q.cursor.high[0], q.limit + 1).all<InternalRow>();
+    ORDER BY early_no LIMIT ?`,
+    )
+    .bind(after, q.cursor.high[0], q.limit + 1)
+    .all<InternalRow>();
   return finish(result, q, results);
 }
 
@@ -557,16 +700,22 @@ let ackList: { at: number; ids: string[] } | undefined;
 async function acknowledgedIds(at: number, first: boolean): Promise<string[]> {
   // Any list read since will do: ids are only ever added, and a page starts after the last id shown.
   if (!first && ackList && ackList.at >= at) return ackList.ids;
-  const data = await fetchJson(ACK_URL) as { ids?: unknown };
-  if (!Array.isArray(data?.ids) || data.ids.some(id => typeof id !== "string")) throw new Error("Invalid public list");
+  const data = (await fetchJson(ACK_URL)) as { ids?: unknown };
+  if (!Array.isArray(data?.ids) || data.ids.some((id) => typeof id !== "string"))
+    throw new Error("Invalid public list");
   if (ackList && ackList.at > at) return ackList.ids; // read meanwhile for someone else
   ackList = { at, ids: [...new Set(data.ids as string[])].sort() };
   return ackList.ids;
 }
 /** The place of the first value after this one in a sorted list. */
 function after(list: string[], value: string) {
-  let lo = 0, hi = list.length;
-  while (lo < hi) { const mid = (lo + hi) >> 1; if (list[mid] > value) hi = mid; else lo = mid + 1; }
+  let lo = 0,
+    hi = list.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (list[mid] > value) hi = mid;
+    else lo = mid + 1;
+  }
   return lo;
 }
 
@@ -579,8 +728,9 @@ async function publicRecords(q: Query, githubToken?: string): Promise<RecordPage
       result.url = ACK_URL;
       const ids = await acknowledgedIds(cursor.at, cursor.page === 1);
       const from = cursor.after ? after(ids, String(cursor.after.value)) : 0;
-      const rows = ids.slice(from, from + q.limit + 1)
-        .map(subject => ({ subject, _key: subject, _part: 0, _seq: 0 }));
+      const rows = ids
+        .slice(from, from + q.limit + 1)
+        .map((subject) => ({ subject, _key: subject, _part: 0, _seq: 0 }));
       return finish(result, q, rows);
     }
     if (metric === "downloads") {
@@ -591,8 +741,9 @@ async function publicRecords(q: Query, githubToken?: string): Promise<RecordPage
       result.note = zh
         ? "平台按天公布下载次数，同一个人重复下载也会计入。"
         : "The package service publishes daily download counts. Repeat downloads also count.";
-      const rows = days.filter(r => after === undefined || r.day > String(after))
-        .map(r => ({ ...r, _key: r.day, _part: 0, _seq: 0 }));
+      const rows = days
+        .filter((r) => after === undefined || r.day > String(after))
+        .map((r) => ({ ...r, _key: r.day, _part: 0, _seq: 0 }));
       return finish(result, q, rows);
     }
 
@@ -607,16 +758,22 @@ async function publicRecords(q: Query, githubToken?: string): Promise<RecordPage
     };
     if (githubToken) headers.authorization = `Bearer ${githubToken}`;
     const response = await fetch(url, {
-      headers, redirect: "error", signal: AbortSignal.timeout(5000),
+      headers,
+      redirect: "error",
+      signal: AbortSignal.timeout(5000),
     });
     if (!response.ok) throw new Error("Star history unavailable");
     const data = await response.json();
     if (!Array.isArray(data) || data.length > size) throw new Error("Invalid star history");
     result.limit = size;
-    result.records = data.map(item => {
-      if (!item || typeof item.starred_at !== "string"
-          || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(item.starred_at)
-          || !Number.isFinite(Date.parse(item.starred_at))) throw new Error("Invalid star time");
+    result.records = data.map((item) => {
+      if (
+        !item ||
+        typeof item.starred_at !== "string" ||
+        !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d(?:\.\d+)?Z$/.test(item.starred_at) ||
+        !Number.isFinite(Date.parse(item.starred_at))
+      )
+        throw new Error("Invalid star time");
       return { starred_at: item.starred_at };
     });
     result.more = /rel="next"/.test(response.headers.get("link") ?? "");
@@ -637,8 +794,11 @@ async function publicRecords(q: Query, githubToken?: string): Promise<RecordPage
 }
 
 export async function readRecords(
-  db: DB, params: URLSearchParams, now = Date.now(),
-  secret?: string, githubToken?: string,
+  db: DB,
+  params: URLSearchParams,
+  now = Date.now(),
+  secret?: string,
+  githubToken?: string,
 ): Promise<RecordPage | null> {
   const key = secret || (localSecret ??= crypto.randomUUID());
   const normalized = new URLSearchParams(params);
@@ -652,12 +812,20 @@ export async function readRecords(
     const decoded = await unsign(key, purpose, token, now);
     if (!decoded) return null;
     cursor = decoded as unknown as Cursor;
-    if (!Number.isSafeInteger(cursor.at) || cursor.at > now
-        || !Number.isSafeInteger(cursor.page) || cursor.page < 2
-        || !cursor.after || !Array.isArray(cursor.high)) return null;
+    if (
+      !Number.isSafeInteger(cursor.at) ||
+      cursor.at > now ||
+      !Number.isSafeInteger(cursor.page) ||
+      cursor.page < 2 ||
+      !cursor.after ||
+      !Array.isArray(cursor.high)
+    )
+      return null;
   } else {
     cursor = {
-      at: now, page: 1, high: [],
+      at: now,
+      page: 1,
+      high: [],
       exp: Math.floor(now / 1000) + CURSOR_SECONDS,
     };
   }

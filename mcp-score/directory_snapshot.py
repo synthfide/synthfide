@@ -1,4 +1,5 @@
 """Validated snapshots for mcp-directories. A reservation never changes snapshot time."""
+
 import gzip
 import hashlib
 import json
@@ -33,12 +34,16 @@ def validate(data):
         if not isinstance(day, str) or datetime.strptime(day, "%Y-%m-%d").date().isoformat() != day:
             raise ValueError("invalid directory date")
     for rows in lists.values():
-        if not isinstance(rows, list) or any(not isinstance(row, list) or len(row) != 2 or
-                                            not all(isinstance(s, str) for s in row) for row in rows):
+        if not isinstance(rows, list) or any(
+            not isinstance(row, list) or len(row) != 2 or not all(isinstance(s, str) for s in row) for row in rows
+        ):
             raise ValueError("invalid directory entries")
     for url, page in pages.items():
-        if (not url.startswith("https://mcp.so/servers/") or not isinstance(page, dict)
-                or not isinstance(page["repo"], (str, type(None)))):
+        if (
+            not url.startswith("https://mcp.so/servers/")
+            or not isinstance(page, dict)
+            or not isinstance(page["repo"], (str, type(None)))
+        ):
             raise ValueError("invalid mcp.so page")
     counts = {key: sources._distinct(rows) for key, rows in lists.items()}
     counts["mcp.so"] = sources._repos(pages)
@@ -55,15 +60,16 @@ def validate(data):
 
 def pack(folder, path):
     data = {name: json.loads((folder / name).read_bytes()) for name in FILES}
-    doc = {"time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-           "counts": validate(data), "data": data}
+    doc = {"time": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), "counts": validate(data), "data": data}
     path.write_bytes(gzip.compress(json.dumps(doc).encode(), mtime=0))
 
 
 def report(folder, stamp):
     page = json.loads((folder / "mcpso.json").read_bytes()) if (folder / "mcpso.json").exists() else {}
-    message = (f"Directory snapshot UTC {stamp}, last complete sync {sources.sync_times(folder)}, "
-               f"mcp.so pending {page.get('pending', 'unknown')}")
+    message = (
+        f"Directory snapshot UTC {stamp}, last complete sync {sources.sync_times(folder)}, "
+        f"mcp.so pending {page.get('pending', 'unknown')}"
+    )
     print(message)
     if os.environ.get("GITHUB_STEP_SUMMARY"):
         with open(os.environ["GITHUB_STEP_SUMMARY"], "a", encoding="utf-8") as out:
@@ -162,8 +168,14 @@ def install(folder, transaction, doc):
         for name in FILES:
             sources.SC._save(doc["data"][name], str(stage / name))
         check_files(stage, doc)
-        state = {"target": folder.name, "transaction": directory_id(Path(tmp)),
-                 "old": original, "files": files, "new": directory_id(stage), "installed": contents(stage)}
+        state = {
+            "target": folder.name,
+            "transaction": directory_id(Path(tmp)),
+            "old": original,
+            "files": files,
+            "new": directory_id(stage),
+            "installed": contents(stage),
+        }
         Path(tmp, "state.json").write_text(json.dumps(state), encoding="utf-8")
         Path(tmp).rename(transaction)
     old, stage = transaction / "previous", transaction / "ready"
@@ -184,10 +196,12 @@ def lock_restore(stream):
     try:
         if os.name == "nt":
             import msvcrt
+
             stream.seek(0)
             msvcrt.locking(stream.fileno(), msvcrt.LK_NBLCK, 1)
         else:
             import fcntl
+
             fcntl.flock(stream, fcntl.LOCK_EX | fcntl.LOCK_NB)
     except (PermissionError, BlockingIOError) as exc:
         raise BlockingIOError("Please try restoring this directory again later. / 请稍后再恢复此目录。") from exc

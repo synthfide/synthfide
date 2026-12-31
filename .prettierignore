@@ -1,0 +1,19 @@
+# Sent to visitors exactly as written, with no build step: the compact form keeps pages small.
+# 这些脚本原样发给访客，没有构建步骤，保持紧凑，页面更小。
+assets/*.js
+mcp-score/static/*.js
+site/*.js
+# assets/query-fields.js must be the same file, byte for byte.
+# 和 assets/query-fields.js 逐字节相同。
+mcp-server/src/query-fields.js
+
+# Written by a script. / 由程序生成。
+mcp-server/src/trial-catalog.generated.ts
+
+# Only JavaScript and TypeScript are formatted here. / 这里只格式化 JavaScript 和 TypeScript。
+*.md
+*.html
+*.css
+*.json
+*.yml
+*.yaml

@@ -1,4 +1,5 @@
 """Offline production, recovery and publication checks."""
+
 import base64
 import contextlib
 import io
@@ -41,9 +42,18 @@ class Publication(unittest.TestCase):
         self.data = self.root / "data"
         self.site = self.root / "site"
         key = base64.b64encode(Ed25519PrivateKey.generate().private_bytes_raw()).decode()
-        self.enterContext(patch.dict(os.environ, GITHUB_RUN_ID="100", GITHUB_RUN_ATTEMPT="3",
-                                    GITHUB_SHA="a" * 40, SYNTHFIDE_SIGNING_KEY=key, TRIALS_ONLY="false",
-                                    LEDGER_PRIVATE_KEY="", TARGET_CHAIN=""))
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                GITHUB_RUN_ID="100",
+                GITHUB_RUN_ATTEMPT="3",
+                GITHUB_SHA="a" * 40,
+                SYNTHFIDE_SIGNING_KEY=key,
+                TRIALS_ONLY="false",
+                LEDGER_PRIVATE_KEY="",
+                TARGET_CHAIN="",
+            )
+        )
         self.data.mkdir()
         old = "2026-06-15T12:00:00Z"
         reg = [entry(packages=NPM, updated=old)]
@@ -68,18 +78,19 @@ class Publication(unittest.TestCase):
 
     def private_store(self):
         saved = {}
+
         def transport(repo, action, *args, **kwargs):
             if action == "ls-remote":
                 return "stored" if args[-1] in saved else ""
             if action == "push":
                 ref = args[-1].split(":")[-1]
-                saved[ref] = {p.relative_to(repo).as_posix(): p.read_bytes()
-                              for p in repo.rglob("*") if p.is_file()}
+                saved[ref] = {p.relative_to(repo).as_posix(): p.read_bytes() for p in repo.rglob("*") if p.is_file()}
             if action == "fetch":
                 self.parts = saved[args[-1]]
             if action == "ls-tree":
                 return "\n".join(self.parts)
             return "offline"
+
         self.enterContext(patch.dict(os.environ, LEDGER_PRIVATE_KEY="offline"))
         self.enterContext(patch.object(store.R, "connect", return_value=("private", {})))
         self.enterContext(patch.object(store.R, "git", side_effect=transport))
@@ -139,18 +150,26 @@ class Publication(unittest.TestCase):
         self.assertIsNone(P.pending(self.ledger))
         with self.assertRaisesRegex(ValueError, "Requested daily"):
             P.restore(self.ledger, self.data, DAY, "0" * 64)
+
         def cli(*args):
             output = io.StringIO()
             with patch.object(sys, "argv", ["publication.py", *args]), contextlib.redirect_stdout(output):
                 runpy.run_path(str(HERE / "publication.py"), run_name="__main__")
             return output.getvalue().splitlines()
+
         os.environ.update(TARGET_CHAIN=target, CHECK_SCORES="")
         with contextlib.chdir(self.root):
             self.assertEqual(cli("restore", DAY), ["SCORE_AT=" + AT, "CHECK_SCORES=1"])
             data = self.root / "mcp-score/data"
             for at in (DAY + "T20:00:00Z", AT):
-                build.main(data / "registry.json", data / "signals.json", self.site, True,
-                           history_dir=self.ledger / "history", now=score.scoring_time(at))
+                build.main(
+                    data / "registry.json",
+                    data / "signals.json",
+                    self.site,
+                    True,
+                    history_dir=self.ledger / "history",
+                    now=score.scoring_time(at),
+                )
                 if at != AT:
                     with self.assertRaisesRegex(ValueError, "scores differ"):
                         cli("stamp")
@@ -197,8 +216,10 @@ class Publication(unittest.TestCase):
 
     def test_failed_attempt_cannot_replace_successful_or_partial_rerun_inputs(self):
         original = P.binding(self.ledger, DAY)
-        self.assertEqual({k: v["attempt"] for k, v in original["producers"].items()},
-                         {"registry": 1, "scan": 2, "osv": 1, "settle": 3})
+        self.assertEqual(
+            {k: v["attempt"] for k, v in original["producers"].items()},
+            {"registry": 1, "scan": 2, "osv": 1, "settle": 3},
+        )
         os.environ.update(GITHUB_RUN_ID="101", GITHUB_RUN_ATTEMPT="1")
         self.assertEqual(P.marker(self.ledger, DAY)["run"], 100)
         target = self.root / "restored"
@@ -236,9 +257,17 @@ class Publication(unittest.TestCase):
         target = self.root / "restored"
         with patch.object(P.subprocess, "run", side_effect=self.download):
             at = P.restore(self.ledger, target, DAY)
+
         def render(instant):
-            build.main(target / "registry.json", target / "signals.json", self.site, True,
-                       history_dir=self.ledger / "history", now=score.scoring_time(instant))
+            build.main(
+                target / "registry.json",
+                target / "signals.json",
+                self.site,
+                True,
+                history_dir=self.ledger / "history",
+                now=score.scoring_time(instant),
+            )
+
         render(DAY + "T20:00:00Z")
         with self.assertRaisesRegex(ValueError, "scores differ"):
             P.check_scores(self.ledger, self.site)
@@ -280,7 +309,10 @@ class Publication(unittest.TestCase):
     def test_only_positive_scan_network_evidence_allows_settlement(self):
         for ok in ("", "0", "1"):
             out = io.StringIO()
-            with patch.dict(os.environ, MCP_OFFICIAL="1", SCAN_STARTED=AT, SITE_NET_OK=ok), contextlib.redirect_stdout(out):
+            with (
+                patch.dict(os.environ, MCP_OFFICIAL="1", SCAN_STARTED=AT, SITE_NET_OK=ok),
+                contextlib.redirect_stdout(out),
+            ):
                 claims.main(self.ledger / "claims.json", self.data / "registry.json", self.data / "signals.json")
             self.assertIn("settled: " + str(ok == "1"), out.getvalue())
 
@@ -320,8 +352,18 @@ Promise.all([dates, mirrors]).then(async () => {
         subprocess.run(["node", "-e", fixture + script + checks], check=True)
 
     def test_both_guides_describe_same_day_repeats_and_saved_versions(self):
-        for name, words in [("README.md", ("repeat the exercises", "original scoring time", "Once the new version is published", "earlier version")),
-                            ("README.zh.md", ("再做一次练习", "原来的评分时间", "新版发布后", "早前版本"))]:
+        for name, words in [
+            (
+                "README.md",
+                (
+                    "repeat the exercises",
+                    "original scoring time",
+                    "Once the new version is published",
+                    "earlier version",
+                ),
+            ),
+            ("README.zh.md", ("再做一次练习", "原来的评分时间", "新版发布后", "早前版本")),
+        ]:
             text = (HERE / name).read_text(encoding="utf-8")
             for word in words:
                 self.assertIn(word, text)

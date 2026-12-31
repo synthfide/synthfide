@@ -1,4 +1,5 @@
 """Offline checks for daily originals. 每日原件的离线测试。"""
+
 import base64
 import io
 import json
@@ -48,6 +49,7 @@ class Retention(unittest.TestCase):
         self.save = self.enterContext(patch.object(R, "save", return_value="private"))
         self.enterContext(patch.object(V, "original", side_effect=self.read))
         self.calls = []
+
         def git(repo, *args, **kwargs):
             self.calls.append(args)
             if args[0] == "ls-tree":
@@ -55,6 +57,7 @@ class Retention(unittest.TestCase):
             if args[0] == "rev-parse":
                 return "false" if args[-1].startswith("--") else self.rev
             return ""
+
         self.enterContext(patch.object(R, "git", side_effect=git))
         for name in R.HISTORIES:
             (self.public / name / "snapshots").mkdir(parents=True)
@@ -62,9 +65,14 @@ class Retention(unittest.TestCase):
             self.add(day)
         (self.public / "early-snapshot.json").write_bytes(b"launch")
         (self.public / "claims.json").write_bytes(b"{}")
-        R.changes(self.folder, {"date": DAYS[-1], "servers": {"old": {"last_seen": DAYS[0]}},
-                                "events": {NAME: [{"date": d, "field": "owner", "from": "a", "to": "b"}
-                                                  for d in reversed(DAYS)]}})
+        R.changes(
+            self.folder,
+            {
+                "date": DAYS[-1],
+                "servers": {"old": {"last_seen": DAYS[0]}},
+                "events": {NAME: [{"date": d, "field": "owner", "from": "a", "to": "b"} for d in reversed(DAYS)]},
+            },
+        )
         self.store[self.rev] = files(self.public)
 
     def read(self, repo, rev, path):
@@ -130,8 +138,10 @@ class Retention(unittest.TestCase):
         self.save.side_effect = None
         self.assertEqual(files(self.public), old)
         for rev, path in [(f"{1:040x}", "history/" + n) for n in V.paths(DAYS[0])] + [
-                (self.rev, "agents/history/events.jsonl"), (self.rev, "history/changes.json.gz"),
-                (self.rev, "outcomes/history/snapshots/" + DAYS[0] + ".json.gz")]:
+            (self.rev, "agents/history/events.jsonl"),
+            (self.rev, "history/changes.json.gz"),
+            (self.rev, "outcomes/history/snapshots/" + DAYS[0] + ".json.gz"),
+        ]:
             self.store[rev][path] += b"x"
             with self.assertRaises(ValueError):
                 self.move()
@@ -151,17 +161,21 @@ class Retention(unittest.TestCase):
             R.project(work, folder)
         self.assertEqual(files(folder), old)
         revision = "d" * 40
+
         def readback(repo, tmp, remote, env, rev):
             self.assertEqual(files(folder), old)
             self.store[rev] = files(tmp / "segment")
             return "private"
+
         with patch.object(R, "git", return_value=revision), patch.object(R, "push_checked", side_effect=readback):
             with patch.object(V, "original", return_value=b"corrupt"), self.assertRaisesRegex(ValueError, "回读"):
                 R.project(work, folder, DAYS[-1], "key")
             self.assertEqual(files(folder), old)
             R.project(work, folder, DAYS[-1], "key")
         self.assertEqual(sorted(p.name[:-8] for p in (folder / "snapshots").iterdir()), DAYS[-3:-1])
-        self.assertEqual([json.loads(l)["date"] for l in (folder / "events.jsonl").read_bytes().splitlines()], DAYS[-3:-1])
+        self.assertEqual(
+            [json.loads(l)["date"] for l in (folder / "events.jsonl").read_bytes().splitlines()], DAYS[-3:-1]
+        )
         restored = self.tmp / "restored"
         R.restore(self.public, "private", "delegations/history", restored)
         self.assertEqual(files(restored), files(work))
@@ -183,14 +197,18 @@ class Retention(unittest.TestCase):
         with patch.object(O, "read", return_value=[]) as read, patch.object(O, "read_judged", return_value={}):
             O.run(None, work, now, io.StringIO())
             self.assertEqual([call.args[2] for call in read.call_args_list], [f"2026-12-{i}" for i in range(16, 22)])
-        self.assertEqual([r["date"] for r in H._manifest_lines((work / "manifest.jsonl").read_bytes())][len(DAYS):],
-                         [f"2026-12-{i}" for i in range(15, 21)])
+        self.assertEqual(
+            [r["date"] for r in H._manifest_lines((work / "manifest.jsonl").read_bytes())][len(DAYS) :],
+            [f"2026-12-{i}" for i in range(15, 21)],
+        )
         self.assertEqual(H.verify(work), [])
 
     def test_renamed_service_keeps_retired_events_on_second_restore(self):
         new = "com.new/tool"
+
         def entry(name):
             return {"server": {"name": name, "version": "1"}}
+
         sig = {n: {"github": {"repo_id": 11}} for n in (NAME, new)}
         doc = H.CH.advance({}, [entry(NAME)], sig, None, DAYS[-1])
         old = {"date": DAYS[0], "field": "owner", "from": "x", "to": "y"}
@@ -239,6 +257,7 @@ class Retention(unittest.TestCase):
     def test_window_change_during_snapshot_read_retries_the_whole_check(self):
         self.move()
         seen = []
+
         def online(url, timeout):
             if url.startswith(V.ARCHIVE):
                 path = self.public / "archive" / url.removeprefix(V.ARCHIVE)
@@ -252,15 +271,18 @@ class Retention(unittest.TestCase):
             if not path.exists():
                 raise HTTPError(url, 404, "missing", {}, None)
             return path.open("rb")
+
         with patch.object(V, "urlopen", side_effect=online):
             self.assertIn("指纹已核实", V.verify(DAYS[-3]))
             self.assertGreaterEqual(len(seen), 3)
+
             def unstable(url, timeout):
                 response = online(url, timeout)
                 if url.endswith("window.json"):
                     response.close()
                     return io.BytesIO(seen[-1] + b" " * len(seen))
                 return response
+
             with patch.object(V, "urlopen", side_effect=unstable), self.assertRaisesRegex(OSError, "持续变化"):
                 V.verify(DAYS[0])
 
@@ -295,6 +317,7 @@ class Retention(unittest.TestCase):
         self.store[f"{1:040x}"]["history/latest.json.gz"] += b"x"
         with self.assertRaisesRegex(ValueError, "latest"):
             V.verify(DAYS[0], self.public, private="private")
+
         def online(url, timeout):
             if url.startswith(V.ARCHIVE):
                 path = self.public / "archive" / url.removeprefix(V.ARCHIVE)
@@ -304,6 +327,7 @@ class Retention(unittest.TestCase):
             if not path.exists():
                 raise HTTPError(url, 404, "missing", {}, None)
             return path.open("rb")
+
         with patch.object(V, "urlopen", side_effect=online):
             self.assertEqual(V.verify(DAYS[0]), old)
         with self.assertRaisesRegex(ValueError, "time proof"):
@@ -334,8 +358,10 @@ class Retention(unittest.TestCase):
                 raise HTTPError(url, 404, "missing", {}, None)
             return path.open("rb")
 
-        with patch.object(V, "urlopen", side_effect=online), \
-                patch.object(V, "replay", side_effect=lambda stamp, name: copies[name]):
+        with (
+            patch.object(V, "urlopen", side_effect=online),
+            patch.object(V, "replay", side_effect=lambda stamp, name: copies[name]),
+        ):
             status = V.verify(day, mirror=links)
             self.assertIn("fingerprint verified", status)
             self.assertIn("mcp-data has newer records", status)
@@ -420,35 +446,45 @@ class Retention(unittest.TestCase):
 class Transport(unittest.TestCase):
     def test_backfill_tree_has_only_one_private_segment(self):
         real_git = R.git
+
         def local(tmp, *args, **kwargs):
             repo = tmp / "repo"
             repo.mkdir()
             real_git(repo, "init", "--bare", "-q")
             return repo
+
         def tree_only(repo, *args):
             if args[0] == "commit-tree":
                 return args[1]
             return real_git(repo, *args)
+
         def inspect(repo, tmp, remote, env, tree):
             names = real_git(repo, "ls-tree", "-r", "--name-only", tree).splitlines()
-            self.assertEqual([n for n in names if "snapshots" in n],
-                             [f"agents/history/snapshots/{day}.json.gz" for day in DAYS[1:3]])
+            self.assertEqual(
+                [n for n in names if "snapshots" in n], [f"agents/history/snapshots/{day}.json.gz" for day in DAYS[1:3]]
+            )
             events = V.original(repo, tree, "agents/history/events.jsonl")
             self.assertEqual([json.loads(line)["date"] for line in events.splitlines()], DAYS[1:3])
             return repo
+
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             (work / "snapshots").mkdir()
             for day in DAYS[:4]:
                 H.commit(work, day, "1.1", {}, [{"date": day}], H.prepare(work))
-            with patch.object(R, "connect", return_value=("offline", {})), patch.object(R, "fetch", side_effect=local), \
-                    patch.object(R, "git", side_effect=tree_only), patch.object(R, "push_checked", side_effect=inspect):
+            with (
+                patch.object(R, "connect", return_value=("offline", {})),
+                patch.object(R, "fetch", side_effect=local),
+                patch.object(R, "git", side_effect=tree_only),
+                patch.object(R, "push_checked", side_effect=inspect),
+            ):
                 R.save_backfill(work, "agents/history", DAYS[1], DAYS[3], "key")
 
     def test_separate_readback_and_remote_tip(self):
         with tempfile.TemporaryDirectory() as tmp:
             rev = "d" * 40
             calls = []
+
             def git(repo, *args, **kw):
                 calls.append((repo, *args))
                 if args[0] == "commit-tree":
@@ -456,17 +492,20 @@ class Transport(unittest.TestCase):
                 if args[0] == "rev-parse":
                     return rev if args[1] == "FETCH_HEAD" else "private-tip"
                 return ""
+
             with patch.object(R, "git", side_effect=git):
                 copy = R.save(Path("public"), Path(tmp), "remote", {}, rev)
             push = next(i for i, c in enumerate(calls) if c[1] == "push")
             self.assertNotEqual(calls[push][0], copy)
-            self.assertEqual([c[1] for c in calls[push + 1:]], ["init", "fetch", "rev-parse", "merge-base", "fsck"])
-            self.assertTrue(all(c[0] == copy for c in calls[push + 1:]))
+            self.assertEqual([c[1] for c in calls[push + 1 :]], ["init", "fetch", "rev-parse", "merge-base", "fsck"])
+            self.assertTrue(all(c[0] == copy for c in calls[push + 1 :]))
             self.assertIn("private-tip:refs/heads/ledger", calls[push])
+
             def moved(repo, *args, **kw):
                 if args == ("rev-parse", R.BRANCH):
                     return "another-tip"
                 return git(repo, *args, **kw)
+
             with patch.object(R, "git", side_effect=moved), self.assertRaisesRegex(ValueError, "backup tip"):
                 with tempfile.TemporaryDirectory() as other:
                     R.save(Path("public"), Path(other), "remote", {}, rev)
@@ -475,14 +514,21 @@ class Transport(unittest.TestCase):
         # a rebuild stopped because all jobs behind one address share 60 anonymous requests an hour
         ok = lambda: io.BytesIO(b'{"ssh_keys":["ssh-ed25519 key"]}')
         error = lambda code, body=b"", **headers: HTTPError(
-            "", code, "Forbidden", {k.replace("_", "-"): v for k, v in headers.items()}, io.BytesIO(body))
+            "", code, "Forbidden", {k.replace("_", "-"): v for k, v in headers.items()}, io.BytesIO(body)
+        )
         spent = lambda seconds: error(403, X_RateLimit_Remaining="0", X_RateLimit_Reset=str(1000 + seconds))
-        secondary = lambda: error(403, b'{"message":"You have exceeded a secondary rate limit."}', X_RateLimit_Remaining="40")
+        secondary = lambda: error(
+            403, b'{"message":"You have exceeded a secondary rate limit."}', X_RateLimit_Remaining="40"
+        )
 
         def run(*answers):
-            with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, GH_TOKEN="run-token"), \
-                    patch.object(R, "urlopen", side_effect=answers) as sent, patch.object(R.time, "sleep") as sleep, \
-                    patch.object(R.time, "time", return_value=1000.0):
+            with (
+                tempfile.TemporaryDirectory() as tmp,
+                patch.dict(os.environ, GH_TOKEN="run-token"),
+                patch.object(R, "urlopen", side_effect=answers) as sent,
+                patch.object(R.time, "sleep") as sleep,
+                patch.object(R.time, "time", return_value=1000.0),
+            ):
                 try:
                     result = R.connect(Path(tmp), "key")[0]
                 except (HTTPError, ValueError) as exc:
@@ -495,7 +541,9 @@ class Transport(unittest.TestCase):
         for call in sent:
             request = call.args[0]
             self.assertEqual(request.host, "api.github.com")
-            self.assertEqual(request.unredirected_hdrs, {"Authorization": "Bearer run-token"})  # not sent on after a redirect
+            self.assertEqual(
+                request.unredirected_hdrs, {"Authorization": "Bearer run-token"}
+            )  # not sent on after a redirect
             self.assertNotIn("run-token", request.full_url)
         self.assertEqual(run(nullcontext())[0], "public")
         for code in (401, 403):  # refused is not the same as invisible
@@ -510,8 +558,13 @@ class Transport(unittest.TestCase):
         dated = lambda seconds: error(503, Retry_After=formatdate(1000 + seconds, usegmt=True))
         self.assertEqual(run(dated(100), error(404), ok())[2], [101])
         self.assertEqual(run(dated(900))[::2], (503, []))
-        self.assertEqual(run(error(503, Retry_After="5", X_RateLimit_Remaining="0", X_RateLimit_Reset="1300"), error(404), ok())[2], [301])  # the later of two times
-        both = error(403, Retry_After="30", X_RateLimit_Remaining="0", X_RateLimit_Reset="1900")  # the later time counts
+        self.assertEqual(
+            run(error(503, Retry_After="5", X_RateLimit_Remaining="0", X_RateLimit_Reset="1300"), error(404), ok())[2],
+            [301],
+        )  # the later of two times
+        both = error(
+            403, Retry_After="30", X_RateLimit_Remaining="0", X_RateLimit_Reset="1900"
+        )  # the later time counts
         self.assertEqual(run(error(503, Retry_After="900"))[::2], (503, []))
         for far in (spent(3000), both, error(403, Retry_After="3600")):  # too far away: stops at once, no early retry
             self.assertEqual(run(far)[::2], (403, []))
@@ -521,15 +574,20 @@ class Transport(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, LEDGER_REPOSITORY="example/records"):
             with patch.object(R, "urlopen", return_value=nullcontext()), self.assertRaises(ValueError):
                 R.connect(Path(tmp), "key")
-            with patch.object(R, "urlopen", side_effect=[HTTPError("", 404, "", {}, None),
-                                                        io.BytesIO(b'{"ssh_keys":["ssh-ed25519 key"]}')]):
+            with patch.object(
+                R,
+                "urlopen",
+                side_effect=[HTTPError("", 404, "", {}, None), io.BytesIO(b'{"ssh_keys":["ssh-ed25519 key"]}')],
+            ):
                 remote, env = R.connect(Path(tmp), "sample-key")
             self.assertEqual(remote, "git@github.com:example/records.git")
             self.assertIn("StrictHostKeyChecking=yes", env["GIT_SSH_COMMAND"])
             self.assertNotIn("sample-key", env["GIT_SSH_COMMAND"])
         wf = (HERE.parent / ".github/workflows/site-cloudflare.yml").read_text(encoding="utf-8")
-        self.assertEqual([line.strip() for line in wf.splitlines() if "web.archive.org" in line],
-                         ["https://web.archive.org/save/https://synthfide.com/mcp/archive/chain.jsonl"])
+        self.assertEqual(
+            [line.strip() for line in wf.splitlines() if "web.archive.org" in line],
+            ["https://web.archive.org/save/https://synthfide.com/mcp/archive/chain.jsonl"],
+        )
         page = (HERE / "archive.html").read_text(encoding="utf-8")
         self.assertIn("完整记录公开最近 3 天", page)
         self.assertIn("latest 3 days", page)

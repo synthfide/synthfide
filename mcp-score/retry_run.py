@@ -7,6 +7,7 @@ A failed test or script stays failed, so it is looked at.
 GH_TOKEN reads. RERUN_TOKEN starts the job: a run started with the workflow's own token would not start the
 site, Worker and other updates that follow it.
 """
+
 from datetime import datetime, timezone
 import json
 import os
@@ -18,8 +19,12 @@ TITLE = "MCP Transparency Score (full)"
 PATH = ".github/workflows/mcp-score.yml"
 ATTEMPTS = 3
 LAST = "settle"
-BROKEN = ("GitHub Actions has encountered an internal error", "lost communication with the server",
-          "The runner has received a shutdown signal", "The job was not acquired by Runner")
+BROKEN = (
+    "GitHub Actions has encountered an internal error",
+    "lost communication with the server",
+    "The runner has received a shutdown signal",
+    "The job was not acquired by Runner",
+)
 OWN = "Process completed with exit code"  # a script or test of ours failed
 OPTIONAL = {"tools"}  # continue-on-error in mcp-score.yml: never the reason a run failed
 
@@ -55,7 +60,9 @@ def broken_job(repo, run, today, get):
         return None, "a newer full run has taken over"
     jobs = get(f"{base}/runs/{run['id']}/attempts/{run['run_attempt']}/jobs?per_page=100")["jobs"]
     failed = [j for j in jobs if j["conclusion"] not in ("success", "skipped") and j["name"] not in OPTIONAL]
-    if [j["name"] for j in failed] != [LAST] or not any(j["name"] == "scan" and j["conclusion"] == "success" for j in jobs):
+    if [j["name"] for j in failed] != [LAST] or not any(
+        j["name"] == "scan" and j["conclusion"] == "success" for j in jobs
+    ):
         return None, "the scan did not finish, or another job failed"
     notes = [n["message"] or "" for n in get(f"repos/{repo}/check-runs/{failed[0]['id']}/annotations?per_page=100")]
     if len(notes) >= 100 or any(OWN in n for n in notes) or not any(text in n for n in notes for text in BROKEN):
@@ -71,7 +78,9 @@ def main(repo, number, today=None, get=gh, start=None):
         print(f"Not run again: {stop}. / 不自动重跑。")
         return False
     (start or (lambda path: gh(path, post=True)))(f"repos/{repo}/actions/jobs/{job}/rerun")
-    print(f"GitHub's own error: the last job started again (attempt {run['run_attempt'] + 1}). / GitHub 自身出错，已自动重跑最后一步。")
+    print(
+        f"GitHub's own error: the last job started again (attempt {run['run_attempt'] + 1}). / GitHub 自身出错，已自动重跑最后一步。"
+    )
     return True
 
 

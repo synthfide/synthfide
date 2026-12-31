@@ -1,4 +1,5 @@
 """Most improved this week: who is listed, for which week, and what the page and the server page say."""
+
 import json, os, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -34,12 +35,22 @@ def hdir(days):
 class WhichWeek(unittest.TestCase):
     # 2026-12-13 and 2026-12-20 are Sundays
     def test_the_two_sundays_before_the_build_day(self):
-        for today in ("2026-12-21", "2026-12-23", "2026-12-27"):  # Monday, Wednesday, and Sunday (its own week is not over)
+        for today in (
+            "2026-12-21",
+            "2026-12-23",
+            "2026-12-27",
+        ):  # Monday, Wednesday, and Sunday (its own week is not over)
             self.assertEqual(IM.sundays(today), ("2026-12-13", "2026-12-20", "2026-12-14"), today)
         self.assertEqual(IM.sundays("2026-12-20"), ("2026-12-06", "2026-12-13", "2026-12-07"))
 
     def test_a_missing_sunday_means_no_list_and_no_stand_in(self):
-        d = hdir({"2026-12-12": {"x": rec(90, security="miss")}, "2026-12-13": {"x": rec(90, security="miss")}, "2026-12-19": {"x": rec(99)}})
+        d = hdir(
+            {
+                "2026-12-12": {"x": rec(90, security="miss")},
+                "2026-12-13": {"x": rec(90, security="miss")},
+                "2026-12-19": {"x": rec(99)},
+            }
+        )
         b = IM.board(d, today="2026-12-22")
         self.assertEqual((b["week"], b["missing"], b["servers"]), ("2026-12-14", ["2026-12-20"], []))
 
@@ -56,22 +67,29 @@ class WhichWeek(unittest.TestCase):
 
     def test_an_unreadable_sunday_does_not_stop_the_build(self):
         import tempfile
+
         sys.path.insert(0, os.path.dirname(__file__))
         import test_fixes as TF
         from unittest import mock
-        d = hdir({"2026-12-13": {"com.example/demo": rec(80, security="miss")}, "2026-12-20": {"com.example/demo": rec(95)}})
+
+        d = hdir(
+            {"2026-12-13": {"com.example/demo": rec(80, security="miss")}, "2026-12-20": {"com.example/demo": rec(95)}}
+        )
         open(os.path.join(d, "snapshots", "2026-12-20.json.gz"), "wb").write(b"not gzip")
         with tempfile.TemporaryDirectory() as t:
             json.dump([TF.entry()], open(os.path.join(t, "r.json"), "w"))
             json.dump({"com.example/demo": TF.sig()}, open(os.path.join(t, "s.json"), "w"))
             real = IM.board
             with mock.patch.object(IM, "board", lambda h, p: real(h, p, today="2026-12-22")):
-                BD.main(os.path.join(t, "r.json"), os.path.join(t, "s.json"), os.path.join(t, "out"), True, history_dir=d)
+                BD.main(
+                    os.path.join(t, "r.json"), os.path.join(t, "s.json"), os.path.join(t, "out"), True, history_dir=d
+                )
             b = json.load(open(os.path.join(t, "out", "mcp", "api", "improved.json")))
         self.assertEqual((b["missing"], b["servers"]), (["2026-12-20"], []))
 
     def test_a_sunday_with_damaged_compressed_data_is_missing(self):
         import gzip
+
         d = hdir({"2026-12-13": {"x": rec(90, security="miss")}, "2026-12-20": {"x": rec(95)}})
         p = os.path.join(d, "snapshots", "2026-12-20.json.gz")
         raw = bytearray(gzip.compress(b'{"servers": {}}' * 50))
@@ -97,7 +115,21 @@ class WhoIsListed(unittest.TestCase):
     def test_a_rise_from_a_newly_met_check_is_listed(self):
         b = self.board({"x": rec(90, security="miss")}, {"x": rec(95)})
         self.assertEqual(b["week"], "2026-12-14")
-        self.assertEqual(b["servers"], [{"name": "x", "title": "", "from": 90, "to": 95, "gain": 5, "checks": ["security"], "improved": [], "rank": 1}])
+        self.assertEqual(
+            b["servers"],
+            [
+                {
+                    "name": "x",
+                    "title": "",
+                    "from": 90,
+                    "to": 95,
+                    "gain": 5,
+                    "checks": ["security"],
+                    "improved": [],
+                    "rank": 1,
+                }
+            ],
+        )
 
     def test_a_check_that_only_finished_reading_does_not_count(self):
         b = self.board({"x": rec(90, security="unknown")}, {"x": rec(95)})
@@ -124,15 +156,23 @@ class WhoIsListed(unittest.TestCase):
         self.assertEqual(b["servers"], [])
 
     def test_other_rules_or_missing_records_are_not_compared(self):
-        b = self.board({"x": rec(80, rules="1.0", security="miss"), "z": rec(70, security="miss")},
-                       {"x": rec(95), "y": rec(95)})
+        b = self.board(
+            {"x": rec(80, rules="1.0", security="miss"), "z": rec(70, security="miss")}, {"x": rec(95), "y": rec(95)}
+        )
         self.assertEqual(b["servers"], [])
 
     def test_order_rank_and_only_servers_with_a_page(self):
-        a = {"a": rec(80, security="miss", license="miss"), "b": rec(85, security="miss"), "c": rec(85, security="miss"), "gone": rec(50, docs="miss")}
+        a = {
+            "a": rec(80, security="miss", license="miss"),
+            "b": rec(85, security="miss"),
+            "c": rec(85, security="miss"),
+            "gone": rec(50, docs="miss"),
+        }
         b = {"a": rec(90), "b": rec(90), "c": rec(90), "gone": rec(60)}
         out = self.board(a, b, {"a": "A", "b": "B", "c": "C"})
-        self.assertEqual([(x["name"], x["rank"], x["gain"]) for x in out["servers"]], [("a", 1, 10), ("b", 2, 5), ("c", 3, 5)])
+        self.assertEqual(
+            [(x["name"], x["rank"], x["gain"]) for x in out["servers"]], [("a", 1, 10), ("b", 2, 5), ("c", 3, 5)]
+        )
         self.assertEqual(out["servers"][0]["title"], "A")
         self.assertEqual(out["count"], 3)
 
@@ -155,8 +195,10 @@ class Improvements(unittest.TestCase):
         self.assertEqual(IM.records(d), {})
 
     def test_activity_needs_confirmation_even_when_the_score_rises(self):
-        before = {n: dict(rec(95, active="miss"), registry_status=s)
-                  for n, s in (("restored", "deprecated"), ("uncertain", "active"), ("missing", None))}
+        before = {
+            n: dict(rec(95, active="miss"), registry_status=s)
+            for n, s in (("restored", "deprecated"), ("uncertain", "active"), ("missing", None))
+        }
         after = {n: dict(rec(100), registry_status="active") for n in before}
         rows = IM.records(hdir({"2026-12-18": before, "2026-12-19": after}))
         self.assertEqual(set(rows), {"restored"})
@@ -177,18 +219,40 @@ class Improvements(unittest.TestCase):
         self.assertEqual(rows, expected)
 
     def test_group_by_day_keep_only_gains_even_on_a_mixed_day(self):
-        d = hdir({"2026-12-01": {"x": rec(85, security="miss", license="miss", versions="miss")},
-                  "2026-12-02": {"x": rec(95, versions="miss")},
-                  "2026-12-03": {"x": rec(85, docs="miss", license="miss")},
-                  "2026-12-04": {"x": rec(80, docs="miss", license="miss", security="miss")}})
-        self.assertEqual(IM.records(d), {"x": [
-            {"date": "2026-12-03", "checks": ["versions"], "improved": []},
-            {"date": "2026-12-02", "checks": ["license", "security"], "improved": [],
-             "from": 85, "to": 95, "tier_from": "silver", "tier_to": "gold"}]})
+        d = hdir(
+            {
+                "2026-12-01": {"x": rec(85, security="miss", license="miss", versions="miss")},
+                "2026-12-02": {"x": rec(95, versions="miss")},
+                "2026-12-03": {"x": rec(85, docs="miss", license="miss")},
+                "2026-12-04": {"x": rec(80, docs="miss", license="miss", security="miss")},
+            }
+        )
+        self.assertEqual(
+            IM.records(d),
+            {
+                "x": [
+                    {"date": "2026-12-03", "checks": ["versions"], "improved": []},
+                    {
+                        "date": "2026-12-02",
+                        "checks": ["license", "security"],
+                        "improved": [],
+                        "from": 85,
+                        "to": 95,
+                        "tier_from": "silver",
+                        "tier_to": "gold",
+                    },
+                ]
+            },
+        )
 
     def test_pending_no_gain_missing_or_different_rules_never_count_as_fixes(self):
-        before = {"pending": rec(99, docs=S.U), "na": rec(100, version_match="na"), "old": rec(90, rules="1.0", docs="miss"),
-                  "none": rec(None, docs="miss"), "gone": rec(90, docs="miss")}
+        before = {
+            "pending": rec(99, docs=S.U),
+            "na": rec(100, version_match="na"),
+            "old": rec(90, rules="1.0", docs="miss"),
+            "none": rec(None, docs="miss"),
+            "gone": rec(90, docs="miss"),
+        }
         after = {n: rec(100) for n in ("pending", "na", "old", "none", "new")}
         after["gap"] = rec(95, license="miss")
         d = hdir({"2026-12-01": before, "2026-12-02": after, "2026-12-04": {"gap": rec(100)}})
@@ -199,16 +263,29 @@ class Improvements(unittest.TestCase):
 
     def test_partial_gain_and_diamond_without_score_change(self):
         from datetime import date, timedelta
-        days = {(date(2026, 10, 1) + timedelta(days=i)).isoformat():
-                {"x": rec(100), "y": rec(100, rules="1.0" if i < 4 else S.RULES_VERSION)} for i in range(32)}
+
+        days = {
+            (date(2026, 10, 1) + timedelta(days=i)).isoformat(): {
+                "x": rec(100),
+                "y": rec(100, rules="1.0" if i < 4 else S.RULES_VERSION),
+            }
+            for i in range(32)
+        }
         days["2026-10-01"]["z"] = rec(94, recent="partial:4")
         days["2026-10-02"]["z"] = rec(97, recent="partial:7")
         rows = IM.records(hdir(days))
         self.assertNotIn("y", rows)
-        self.assertEqual(rows["x"], [{"date": "2026-10-30", "checks": [], "improved": [],
-                                      "tier_from": "platinum", "tier_to": "diamond"}])
-        self.assertEqual(rows["z"], [{"date": "2026-10-02", "checks": [], "improved": ["recent"], "from": 94, "to": 97}])
-        for n, en, zh in (("x", "Platinum · Nebula → Diamond · Galaxy", "铂金 · 星云 → 钻石 · 银河"), ("z", "More points earned", "得分提高的检查")):
+        self.assertEqual(
+            rows["x"],
+            [{"date": "2026-10-30", "checks": [], "improved": [], "tier_from": "platinum", "tier_to": "diamond"}],
+        )
+        self.assertEqual(
+            rows["z"], [{"date": "2026-10-02", "checks": [], "improved": ["recent"], "from": 94, "to": 97}]
+        )
+        for n, en, zh in (
+            ("x", "Platinum · Nebula → Diamond · Galaxy", "铂金 · 星云 → 钻石 · 银河"),
+            ("z", "More points earned", "得分提高的检查"),
+        ):
             html = BD.improvements_html({"name": n, "improvements": rows[n]})
             self.assertIn(en, html)
             self.assertIn(zh, html)
@@ -224,6 +301,7 @@ class Improvements(unittest.TestCase):
         sys.path.insert(0, os.path.dirname(__file__))
         import test_fixes as TF
         from pathlib import Path
+
         n = "com.example/demo"
         with tempfile.TemporaryDirectory() as t:
             p = Path(t)
@@ -232,9 +310,11 @@ class Improvements(unittest.TestCase):
             (p / "sig").write_text(json.dumps({n: TF.sig()}))
             api = p / "out/mcp/api/com.example/demo.json"
             page = p / "out/mcp/s/com.example/demo/index.html"
+
             def build():
                 BD.main(p / "reg", p / "sig", p / "out", True, history_dir=t)
                 return json.loads(api.read_text(encoding="utf-8")), page.read_text(encoding="utf-8")
+
             data, html = build()
             self.assertEqual(data["improvements"], [])
             self.assertNotIn('id="improvements"', html)
@@ -252,8 +332,17 @@ class Improvements(unittest.TestCase):
             self.assertIn("100 → 95", html.split('id="improvements"')[1].split("Change history")[1])
             card = html.split('id="improvements"')[1].split('id="share-improvement"')[0]
             self.assertNotIn("100 → 95", card)
-            for word in ("改进记录", "Improvement history", "找到安全问题报告渠道", "Security reporting channel found",
-                         "95 → 100", "Gold · Sun → Platinum · Nebula", "黄金 · 太阳 → 铂金 · 星云", "更早的改进", "2026-12-02"):
+            for word in (
+                "改进记录",
+                "Improvement history",
+                "找到安全问题报告渠道",
+                "Security reporting channel found",
+                "95 → 100",
+                "Gold · Sun → Platinum · Nebula",
+                "黄金 · 太阳 → 铂金 · 星云",
+                "更早的改进",
+                "2026-12-02",
+            ):
                 self.assertIn(word, card)
             self.assertIn('id="share-improvement" hidden', html)
             for lang in ("en", "zh-CN"):
@@ -268,13 +357,39 @@ class Pages(unittest.TestCase):
         return IM.board(hdir({"2026-12-13": a, "2026-12-20": b}), titles, today="2026-12-22")
 
     def sample(self):
-        return {"week": "2026-12-14", "from": "2026-12-13", "to": "2026-12-20", "count": 1, "missing": [],
-                "servers": [{"name": "io.github.a/<b>", "title": "B<i>", "from": 90, "to": 95, "gain": 5, "checks": ["security"], "rank": 1}]}
+        return {
+            "week": "2026-12-14",
+            "from": "2026-12-13",
+            "to": "2026-12-20",
+            "count": 1,
+            "missing": [],
+            "servers": [
+                {
+                    "name": "io.github.a/<b>",
+                    "title": "B<i>",
+                    "from": 90,
+                    "to": 95,
+                    "gain": 5,
+                    "checks": ["security"],
+                    "rank": 1,
+                }
+            ],
+        }
 
     def test_list_page_in_both_languages_with_thanks(self):
         html = BD.improved_page(self.sample(), "../../")
-        for w in ("Most improved this week", "本周进步榜", "感谢", "Thank you", "Newly met: Security reporting channel found",
-                  "新通过：找到安全问题报告渠道", "+5", "90 → 95", 'href="../../mcp/s/io.github.a/&lt;b&gt;/"', "improved.json"):
+        for w in (
+            "Most improved this week",
+            "本周进步榜",
+            "感谢",
+            "Thank you",
+            "Newly met: Security reporting channel found",
+            "新通过：找到安全问题报告渠道",
+            "+5",
+            "90 → 95",
+            'href="../../mcp/s/io.github.a/&lt;b&gt;/"',
+            "improved.json",
+        ):
             self.assertIn(w, html)
         self.assertNotIn("<i>", html.split("<main", 1)[1])
         self.assertFalse(S.BANNED.search(html.split("<main", 1)[1].split("</main>", 1)[0]))
@@ -285,13 +400,35 @@ class Pages(unittest.TestCase):
         self.assertEqual(b["servers"][0]["title"], "X")
 
     def test_partly_met_reads_as_more_points(self):
-        html = BD.improved_page({"week": "2026-12-14", "from": "a", "to": "b", "count": 1, "missing": [],
-                                 "servers": [{"name": "n", "title": "", "from": 93, "to": 96, "gain": 3, "checks": [], "improved": ["recent"], "rank": 1}]}, "../../")
+        html = BD.improved_page(
+            {
+                "week": "2026-12-14",
+                "from": "a",
+                "to": "b",
+                "count": 1,
+                "missing": [],
+                "servers": [
+                    {
+                        "name": "n",
+                        "title": "",
+                        "from": 93,
+                        "to": 96,
+                        "gain": 3,
+                        "checks": [],
+                        "improved": ["recent"],
+                        "rank": 1,
+                    }
+                ],
+            },
+            "../../",
+        )
         self.assertIn("得分提高：近期有维护记录", html)
         self.assertNotIn("新通过", html.split("<main", 1)[1].split("登上下周", 1)[0])
 
     def test_empty_and_not_yet(self):
-        e = BD.improved_page({"week": "2026-12-14", "from": "a", "to": "b", "count": 0, "missing": [], "servers": []}, "../../")
+        e = BD.improved_page(
+            {"week": "2026-12-14", "from": "a", "to": "b", "count": 0, "missing": [], "servers": []}, "../../"
+        )
         self.assertIn("没有服务器符合上榜条件", e)
         m = BD.improved_page(IM.empty("2026-12-14", "2026-12-13", "2026-12-20", ["2026-12-20"]), "../../")
         self.assertIn("这一期需要 2026-12-20 的每日记录", m)
@@ -302,6 +439,7 @@ class Pages(unittest.TestCase):
     def test_server_page_shows_its_place(self):
         sys.path.insert(0, os.path.dirname(__file__))
         from test_server_page import server
+
         html = BD.server_page(server(improved={"week": "2026-12-14", "rank": 3, "gain": 7}), "../../../../")
         self.assertIn("本周进步榜第 3 名，+7 分", html)
         self.assertIn("Most improved this week: No. 3, +7", html)
@@ -316,19 +454,31 @@ if __name__ == "__main__":
 class ReadingAloneListsNobody(unittest.TestCase):
     def test_only_registry_servers_are_on_the_list(self):
         import tempfile
+
         sys.path.insert(0, os.path.dirname(__file__))
         import test_fixes as TF
-        d = hdir({"2026-12-13": {"com.example/demo": rec(80, security="miss"), "github.com/a/b": rec(50, security="miss")},
-                  "2026-12-20": {"com.example/demo": rec(95), "github.com/a/b": rec(95)}})
+
+        d = hdir(
+            {
+                "2026-12-13": {
+                    "com.example/demo": rec(80, security="miss"),
+                    "github.com/a/b": rec(50, security="miss"),
+                },
+                "2026-12-20": {"com.example/demo": rec(95), "github.com/a/b": rec(95)},
+            }
+        )
         listed = TF.entry(name="github.com/a/b")
         listed["_meta"]["com.synthfide/listing"] = {"sources": [{"id": "mcpso", "url": "https://mcp.so/x"}]}
         with tempfile.TemporaryDirectory() as t:
             json.dump([TF.entry(), listed], open(os.path.join(t, "r.json"), "w"))
             json.dump({"com.example/demo": TF.sig(), "github.com/a/b": TF.sig()}, open(os.path.join(t, "s.json"), "w"))
             from unittest import mock
+
             real = IM.board
             with mock.patch.object(IM, "board", lambda h, p: real(h, p, today="2026-12-22")):
-                BD.main(os.path.join(t, "r.json"), os.path.join(t, "s.json"), os.path.join(t, "out"), True, history_dir=d)
+                BD.main(
+                    os.path.join(t, "r.json"), os.path.join(t, "s.json"), os.path.join(t, "out"), True, history_dir=d
+                )
             b = json.load(open(os.path.join(t, "out", "mcp", "api", "improved.json")))
         self.assertEqual([x["name"] for x in b["servers"]], ["com.example/demo"])
 
@@ -336,6 +486,7 @@ class ReadingAloneListsNobody(unittest.TestCase):
         # npm could declare the license and carry releases; while it is not read those checks wait, they are not "not met"
         sys.path.insert(0, os.path.dirname(__file__))
         import test_fixes as TF
+
         s = TF.sig()
         s["packages"][0]["exists"] = "unknown"
         st = S.evaluate(TF.entry(), s)["status"]

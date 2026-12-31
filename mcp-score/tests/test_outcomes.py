@@ -1,4 +1,5 @@
 """Usage reports: the publication rules, the signed ledger, the site and the rule that reports never change a score."""
+
 import gzip, json, os, re, sys, tempfile, unittest
 from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
@@ -12,12 +13,31 @@ import history as H  # noqa: E402
 DAY = "2026-12-17"
 
 
-def rows(subject="server:io.github.a/b", n=12, days=4, outcome="worked", asns=None, problem=None, stage=None, start=0, prefix="s"):
+def rows(
+    subject="server:io.github.a/b",
+    n=12,
+    days=4,
+    outcome="worked",
+    asns=None,
+    problem=None,
+    stage=None,
+    start=0,
+    prefix="s",
+):
     """n reports from n networks, spread over `days` days ending on DAY."""
     end = date.fromisoformat(DAY)
-    return [{"subject": subject, "source": f"{prefix}{start + i}", "asn": (asns or (lambda i: 1000 + i))(i), "outcome": outcome,
-             "stage": stage, "problem": problem, "created": f"{(end - timedelta(days=i % days)).isoformat()}T10:{i % 60:02d}:00.000Z"}
-            for i in range(n)]
+    return [
+        {
+            "subject": subject,
+            "source": f"{prefix}{start + i}",
+            "asn": (asns or (lambda i: 1000 + i))(i),
+            "outcome": outcome,
+            "stage": stage,
+            "problem": problem,
+            "created": f"{(end - timedelta(days=i % days)).isoformat()}T10:{i % 60:02d}:00.000Z",
+        }
+        for i in range(n)
+    ]
 
 
 def S(rows, day=DAY, judged=None):
@@ -50,7 +70,11 @@ class Rules(unittest.TestCase):
         for n in range(30, 81):
             for nw in range(0, n + 1):
                 for failed in (0, nw):
-                    rs = rows(n=n - nw, days=10) + rows(n=nw - failed, outcome="partly", start=1000, days=10) + rows(n=failed, outcome="failed", start=2000, days=10)
+                    rs = (
+                        rows(n=n - nw, days=10)
+                        + rows(n=nw - failed, outcome="partly", start=1000, days=10)
+                        + rows(n=failed, outcome="failed", start=2000, days=10)
+                    )
                     out = S(rs)[0].get("server:io.github.a/b")
                     if out:
                         seen[json.dumps(out, sort_keys=True)].add((n - nw, nw))
@@ -69,11 +93,18 @@ class Rules(unittest.TestCase):
             self.assertAlmostEqual(sum(s["shares"].values()), 1.0)
 
     def test_a_problem_is_named_only_from_k_sources(self):
-        self.assertEqual(S(rows(n=12) + rows(n=O.K - 1, outcome="failed", problem="auth_error", start=100))[0]["server:io.github.a/b"]["problems"], [])
+        self.assertEqual(
+            S(rows(n=12) + rows(n=O.K - 1, outcome="failed", problem="auth_error", start=100))[0][
+                "server:io.github.a/b"
+            ]["problems"],
+            [],
+        )
 
     def test_one_network_is_one_source_and_its_first_report_counts(self):
         many = rows(n=31, days=10)
-        flood = [dict(r, outcome="failed", created=r["created"].replace("T10", "T11")) for r in many]  # same networks again, later
+        flood = [
+            dict(r, outcome="failed", created=r["created"].replace("T10", "T11")) for r in many
+        ]  # same networks again, later
         s = S(many + flood)[0]["server:io.github.a/b"]
         self.assertEqual(s["mostly"], "worked")
         self.assertNotIn("shares", s)  # nothing did not work: no share is shown
@@ -87,15 +118,21 @@ class Rules(unittest.TestCase):
     def test_a_burst_day_is_held_and_stays_held(self):
         # 1, 1, 10, 10 a day. The third day is held; the fourth must not bring it back.
         end = date.fromisoformat(DAY)
-        mk = lambda k, n, s0: [dict(r, created=f"{(end - timedelta(days=3 - k)).isoformat()}T10:00:00.000Z") for r in rows(n=n, start=s0, outcome="failed" if k == 2 else "worked")]  # noqa: E731
+        mk = lambda k, n, s0: [
+            dict(r, created=f"{(end - timedelta(days=3 - k)).isoformat()}T10:00:00.000Z")
+            for r in rows(n=n, start=s0, outcome="failed" if k == 2 else "worked")
+        ]  # noqa: E731
         days = [mk(0, 1, 0), mk(1, 1, 10), mk(2, 10, 20), mk(3, 10, 40)]
         judged = {}
         for k in range(4):  # one run a day, each keeping what the earlier runs judged
             d = (end - timedelta(days=3 - k)).isoformat()
-            out, _, new = S(sum(days[:k + 1], []), d, judged)
+            out, _, new = S(sum(days[: k + 1], []), d, judged)
             self.assertEqual(set(new), {("server:io.github.a/b", d)})  # only the new day is judged
             judged.update(new)
-        self.assertEqual([judged["server:io.github.a/b", (end - timedelta(days=3 - k)).isoformat()] for k in range(4)], [False, False, True, False])
+        self.assertEqual(
+            [judged["server:io.github.a/b", (end - timedelta(days=3 - k)).isoformat()] for k in range(4)],
+            [False, False, True, False],
+        )
         self.assertEqual(out["server:io.github.a/b"]["sources_at_least"], 10)  # 1 + 1 + 10: the held day stays out
 
     def test_a_judged_day_keeps_its_decision_as_the_window_moves(self):
@@ -105,8 +142,17 @@ class Rules(unittest.TestCase):
         rs, i = [], 0
         for k, n in enumerate([9, 10, 1, 1]):
             for _ in range(n):
-                rs.append({"subject": "server:io.github.a/b", "source": f"s{i}", "asn": 1000 + i, "outcome": "worked", "stage": None, "problem": None,
-                           "created": f"{(first + timedelta(days=k)).isoformat()}T10:00:00.000Z"})
+                rs.append(
+                    {
+                        "subject": "server:io.github.a/b",
+                        "source": f"s{i}",
+                        "asn": 1000 + i,
+                        "outcome": "worked",
+                        "stage": None,
+                        "problem": None,
+                        "created": f"{(first + timedelta(days=k)).isoformat()}T10:00:00.000Z",
+                    }
+                )
                 i += 1
         judged = {}
         for k in range(32):  # a run every day for 32 days
@@ -127,7 +173,9 @@ class Rules(unittest.TestCase):
             d = (end - timedelta(days=k)).isoformat()
             out, _, new = S([r for r in all_rows if r["created"][:10] <= d], d, judged)
             judged.update(new)
-        self.assertEqual(out["server:io.github.a/b"]["sources_at_least"], 285)  # only the first day (no earlier day) is held
+        self.assertEqual(
+            out["server:io.github.a/b"]["sources_at_least"], 285
+        )  # only the first day (no earlier day) is held
         self.assertEqual(sum(judged.values()), 1)
 
     def test_one_network_operator_cannot_carry_a_subject(self):
@@ -152,7 +200,9 @@ class Ledger(unittest.TestCase):
         with gzip.open(os.path.join(d, "snapshots", f"{DAY}.json.gz")) as f:
             snap = json.loads(f.read())
         self.assertEqual(list(snap["servers"]), ["server:io.github.a/b"])
-        self.assertNotIn("small", open(os.path.join(d, "events.jsonl")).read())  # a small sample never reaches the ledger
+        self.assertNotIn(
+            "small", open(os.path.join(d, "events.jsonl")).read()
+        )  # a small sample never reaches the ledger
         self.assertEqual(O.update(d, [], DAY)[0], {"date": DAY, "skipped": True})
         O.update(d, [], "2026-12-18")
         self.assertEqual(H.verify(d), [])
@@ -168,36 +218,54 @@ class Ledger(unittest.TestCase):
         test = self
 
         class FakeD1:
-            def __init__(s, data): s.data, s.sql, s.judged = sorted(data, key=lambda r: (r["created"], r["ticket_id"])), [], {}
+            def __init__(s, data):
+                s.data, s.sql, s.judged = sorted(data, key=lambda r: (r["created"], r["ticket_id"])), [], {}
 
             def query(s, sql, *p):
                 s.sql.append((sql, p))
                 if sql.startswith("SELECT ticket_id"):
                     start, stop, after_c, after_t = p
-                    page = [r for r in s.data if start <= r["created"] < stop and (r["created"], r["ticket_id"]) > (after_c, after_t)]
-                    return page[:int(re.search(r"LIMIT (\d+)", sql).group(1))]
+                    page = [
+                        r
+                        for r in s.data
+                        if start <= r["created"] < stop and (r["created"], r["ticket_id"]) > (after_c, after_t)
+                    ]
+                    return page[: int(re.search(r"LIMIT (\d+)", sql).group(1))]
                 if sql.startswith("SELECT subject, day, held FROM judged"):
                     start, after_d, after_s = p
-                    page = sorted(((b, a), h) for (a, b), h in s.judged.items() if b >= start and (b, a) > (after_d, after_s))
-                    return [{"subject": a, "day": b, "held": h} for (b, a), h in page][:int(re.search(r"LIMIT (\d+)", sql).group(1))]
+                    page = sorted(
+                        ((b, a), h) for (a, b), h in s.judged.items() if b >= start and (b, a) > (after_d, after_s)
+                    )
+                    return [{"subject": a, "day": b, "held": h} for (b, a), h in page][
+                        : int(re.search(r"LIMIT (\d+)", sql).group(1))
+                    ]
                 if sql.startswith("INSERT OR IGNORE INTO judged"):
                     test.assertLessEqual(len(p), 100)
                     for j in range(0, len(p), 3):
                         s.judged.setdefault((p[j], p[j + 1]), p[j + 2])
                 return []
+
         data = [dict(r, ticket_id=f"t{i:04d}") for i, r in enumerate(rows(n=12) + rows(n=12, start=100))]
-        data += [dict(r, ticket_id=f"u{i:04d}", subject=f"server:io.github.s{i}/x") for i, r in enumerate(rows(n=40, days=1))]  # 40 more subjects
+        data += [
+            dict(r, ticket_id=f"u{i:04d}", subject=f"server:io.github.s{i}/x") for i, r in enumerate(rows(n=40, days=1))
+        ]  # 40 more subjects
         db, out = FakeD1(data), []
 
         class W:
             write = staticmethod(out.append)
+
         old, O.PAGE = O.PAGE, 5
         try:
             d = self.enterContext(tempfile.TemporaryDirectory())
             line = O.run(db, d, now=datetime(2026, 12, 18, 3, tzinfo=timezone.utc), out=W)
             judged_after_one = dict(db.judged)
             inserts = sum(1 for q, _ in db.sql if q.startswith("INSERT OR IGNORE"))
-            O.run(db, self.enterContext(tempfile.TemporaryDirectory()), now=datetime(2026, 12, 18, 3, tzinfo=timezone.utc), out=W)  # a rerun judges nothing again
+            O.run(
+                db,
+                self.enterContext(tempfile.TemporaryDirectory()),
+                now=datetime(2026, 12, 18, 3, tzinfo=timezone.utc),
+                out=W,
+            )  # a rerun judges nothing again
         finally:
             O.PAGE = old
         self.assertEqual(line["date"], DAY)
@@ -208,7 +276,9 @@ class Ledger(unittest.TestCase):
         self.assertEqual(db.judged, judged_after_one)
         self.assertEqual(sum(1 for q, _ in db.sql if q.startswith("INSERT OR IGNORE")), 2)
         self.assertFalse([q for q, _ in db.sql if q.startswith("DELETE")])
-        self.assertGreater(sum(1 for q, _ in db.sql if q.startswith("SELECT subject, day, held")), 8)  # judged read in pages too
+        self.assertGreater(
+            sum(1 for q, _ in db.sql if q.startswith("SELECT subject, day, held")), 8
+        )  # judged read in pages too
         log = "".join(out)
         self.assertNotIn("io.github", log)
         self.assertNotIn("safety", log.lower())
@@ -226,9 +296,12 @@ class Ledger(unittest.TestCase):
 
     def test_experience_stays_out_of_public_input_and_expires_with_its_ticket(self):
         import sqlite3
+
         con = sqlite3.connect(":memory:")
         con.row_factory = sqlite3.Row
-        with open(os.path.join(os.path.dirname(__file__), "..", "..", "mcp-server", "worker", "schema.sql"), encoding="utf-8") as f:
+        with open(
+            os.path.join(os.path.dirname(__file__), "..", "..", "mcp-server", "worker", "schema.sql"), encoding="utf-8"
+        ) as f:
             con.executescript(f.read())
         con.execute("""INSERT INTO outcomes (ticket_id, subject, source, outcome, evidence, created, experience_source, instead_of, used_with)
             VALUES ('t', 'server:com.demo/new', 'subject-hash', 'worked', 'L1', '2026-11-17T23:59:59Z',
@@ -242,7 +315,7 @@ class Ledger(unittest.TestCase):
             def query(sql, *args):
                 return [dict(r) for r in con.execute(sql, args)]
 
-        row, = O.read(DB, "2026-11-17", "2026-11-18")
+        (row,) = O.read(DB, "2026-11-17", "2026-11-18")
         self.assertEqual(row["source"], "subject-hash")
         self.assertTrue({"experience_source", "instead_of", "used_with", "decision"}.isdisjoint(row))
         O.prune(DB, now=datetime(2026, 12, 18, 3, tzinfo=timezone.utc))
@@ -257,20 +330,37 @@ class Ledger(unittest.TestCase):
             def query(s, sql, *p):
                 s.sql.append((sql, p))
                 return []
+
         db = FakeD1()
         O.prune(db, now=datetime(2026, 12, 18, 3, tzinfo=timezone.utc))
-        self.assertEqual(db.sql, [(f"DELETE FROM {t} WHERE {c} < ?1", ("2026-11-18",)) for t, c in (("outcomes", "created"), ("judged", "day"), ("decisions", "created"))])
+        self.assertEqual(
+            db.sql,
+            [
+                (f"DELETE FROM {t} WHERE {c} < ?1", ("2026-11-18",))
+                for t, c in (("outcomes", "created"), ("judged", "day"), ("decisions", "created"))
+            ],
+        )
 
     def test_a_failed_d1_answer_is_never_read_as_no_reports(self):
         class R:
-            def __init__(s, body): s.body = body
+            def __init__(s, body):
+                s.body = body
 
-            def __enter__(s): return s
+            def __enter__(s):
+                return s
 
-            def __exit__(s, *a): return False
+            def __exit__(s, *a):
+                return False
 
-            def read(s): return json.dumps(s.body).encode()
-        answers = iter([{"success": True, "result": [{"uuid": "u", "name": "synthfide-outcomes"}]}, {"success": True, "result": [{"success": False}]}])
+            def read(s):
+                return json.dumps(s.body).encode()
+
+        answers = iter(
+            [
+                {"success": True, "result": [{"uuid": "u", "name": "synthfide-outcomes"}]},
+                {"success": True, "result": [{"success": False}]},
+            ]
+        )
         db = O.D1("t", "a", opener=lambda req, timeout: R(next(answers)))
         with self.assertRaises(RuntimeError):
             db.query("SELECT 1")
@@ -282,13 +372,42 @@ class NeverAScore(unittest.TestCase):
     def test_site_build_gives_the_same_score_with_any_reports(self):
         import build as B
         from test_score import entry, gh, npm_sig, NPM
+
         reg = [entry(packages=NPM), entry(name="io.github.bob/thin", repo="https://github.com/bob/thin", packages=NPM)]
-        sig = {"io.github.alice/tool": {"packages": [npm_sig()], "github": gh()},
-               "io.github.bob/thin": {"packages": [npm_sig(exists=False)], "github": gh(owner="bob", repo="thin", readme=None, license_file=None)}}
+        sig = {
+            "io.github.alice/tool": {"packages": [npm_sig()], "github": gh()},
+            "io.github.bob/thin": {
+                "packages": [npm_sig(exists=False)],
+                "github": gh(owner="bob", repo="thin", readme=None, license_file=None),
+            },
+        }
         names = list(sig)
         builds = []
-        for usage in ({}, {f"server:{n}": {"sources_at_least": 995, "mostly": "worked", "shares": {"worked": 0.9, "did_not_work": 0.1}, "problems": [], "window": [DAY, DAY], "rules": O.RULES} for n in names},
-                      {f"server:{n}": {"sources_at_least": 995, "mostly": "did_not_work", "shares": {"worked": 0.1, "did_not_work": 0.9}, "problems": ["timeout"], "window": [DAY, DAY], "rules": O.RULES} for n in names}):
+        for usage in (
+            {},
+            {
+                f"server:{n}": {
+                    "sources_at_least": 995,
+                    "mostly": "worked",
+                    "shares": {"worked": 0.9, "did_not_work": 0.1},
+                    "problems": [],
+                    "window": [DAY, DAY],
+                    "rules": O.RULES,
+                }
+                for n in names
+            },
+            {
+                f"server:{n}": {
+                    "sources_at_least": 995,
+                    "mostly": "did_not_work",
+                    "shares": {"worked": 0.1, "did_not_work": 0.9},
+                    "problems": ["timeout"],
+                    "window": [DAY, DAY],
+                    "rules": O.RULES,
+                }
+                for n in names
+            },
+        ):
             with tempfile.TemporaryDirectory() as d:
                 rp, sp = os.path.join(d, "r.json"), os.path.join(d, "s.json")
                 with open(rp, "w") as f:
@@ -327,10 +446,22 @@ class Copy(unittest.TestCase):
         # people read the page; tool names stay in the tool descriptions agents read
         self.assertNotIn("report_outcome", empty)
         self.assertIn("暂无足够样本", empty)
-        full = O.card_html({"sources_at_least": 30, "mostly": "worked", "shares": {"worked": 0.8, "did_not_work": 0.2},
-                            "problems": ["<b>"], "window": ["2026-11-18", DAY]}, T, escape)
+        full = O.card_html(
+            {
+                "sources_at_least": 30,
+                "mostly": "worked",
+                "shares": {"worked": 0.8, "did_not_work": 0.2},
+                "problems": ["<b>"],
+                "window": ["2026-11-18", DAY],
+            },
+            T,
+            escape,
+        )
         self.assertIn("80%", full)
-        self.assertIn("多数回报：可用", O.card_html({"sources_at_least": 30, "mostly": "worked", "problems": [], "window": [DAY, DAY]}, T, escape))
+        self.assertIn(
+            "多数回报：可用",
+            O.card_html({"sources_at_least": 30, "mostly": "worked", "problems": [], "window": [DAY, DAY]}, T, escape),
+        )
         self.assertNotIn("<b>:", full)
         self.assertIn("&lt;b&gt;", full)
         self.assertIn("永远不计入分数", full)
@@ -348,25 +479,41 @@ class UsagePrune(unittest.TestCase):
     def test_clears_records_older_than_9_days_in_one_statement_and_says_how_many(self):
         import sqlite3
         from datetime import datetime, timezone
+
         con = sqlite3.connect(":memory:")
-        con.executescript(open(os.path.join(os.path.dirname(__file__), "..", "..", "mcp-server", "worker", "schema.sql"), encoding="utf-8").read())
-        con.executemany("INSERT INTO usage_nets VALUES (?, 'k', ?)", [("2031-03-01", "a"), ("2031-03-02", "b"), ("2031-03-03", "c")])
+        con.executescript(
+            open(
+                os.path.join(os.path.dirname(__file__), "..", "..", "mcp-server", "worker", "schema.sql"),
+                encoding="utf-8",
+            ).read()
+        )
+        con.executemany(
+            "INSERT INTO usage_nets VALUES (?, 'k', ?)", [("2031-03-01", "a"), ("2031-03-02", "b"), ("2031-03-03", "c")]
+        )
 
         class DB:
             def query(s, sql, *p):
                 cur = con.execute(sql, p)
                 cols = [c[0] for c in cur.description or []]
                 return [dict(zip(cols, r)) for r in cur.fetchall()]
+
         con.execute("INSERT INTO usage_nets VALUES ('2031-03-02', 'k', 'a')")  # a came back the day after
         now = datetime(2031, 3, 11, 6, tzinfo=timezone.utc)  # 9 days before: 03-02, kept; older ones cleared
         self.assertEqual(O.usage_prune(DB(), now), (1, True))
-        self.assertEqual(con.execute("SELECT day FROM usage_nets ORDER BY day").fetchall(), [("2031-03-02",), ("2031-03-02",), ("2031-03-03",)])
+        self.assertEqual(
+            con.execute("SELECT day FROM usage_nets ORDER BY day").fetchall(),
+            [("2031-03-02",), ("2031-03-02",), ("2031-03-03",)],
+        )
         # the summaries were kept first, so clearing loses no day's numbers
-        self.assertEqual(con.execute("SELECT day, networks, back FROM usage_days ORDER BY day").fetchall(), [("2031-03-01", 1, 1), ("2031-03-02", 2, 0), ("2031-03-03", 1, 0)])
+        self.assertEqual(
+            con.execute("SELECT day, networks, back FROM usage_days ORDER BY day").fetchall(),
+            [("2031-03-01", 1, 1), ("2031-03-02", 2, 0), ("2031-03-03", 1, 0)],
+        )
         self.assertEqual(O.usage_prune(DB(), now), (0, True))
 
     def test_call_records_expire_after_thirty_days_to_the_second(self):
         import sqlite3
+
         con = sqlite3.connect(":memory:")
         root = os.path.join(os.path.dirname(__file__), "..", "..", "mcp-server")
         with open(os.path.join(root, "worker", "schema.sql"), encoding="utf-8") as f:
@@ -386,8 +533,10 @@ class UsagePrune(unittest.TestCase):
         con.execute("INSERT INTO usage VALUES ('2031-02-01','script','http_check','ok',3)")
         con.execute("""INSERT INTO usage_marks(event,daily,back_day,weekly,channel)
                        SELECT rowid,1,NULL,0,0 FROM usage_events""")
-        con.executemany("INSERT INTO usage_denied(slot,ts,tool) VALUES (?,?,'http_feedback')",
-                        [(1, cut - 1), (2, cut), (3, cut + 1)])
+        con.executemany(
+            "INSERT INTO usage_denied(slot,ts,tool) VALUES (?,?,'http_feedback')",
+            [(1, cut - 1), (2, cut), (3, cut + 1)],
+        )
         marks = [row[1] for row in con.execute("PRAGMA table_info(usage_marks)")]
         self.assertEqual(marks, ["event", "daily", "back_day", "weekly", "channel"])
         denied = [row[1] for row in con.execute("PRAGMA table_info(usage_denied)")]
@@ -400,14 +549,15 @@ class UsagePrune(unittest.TestCase):
                 return con.execute(sql, params).fetchall()
 
         self.assertEqual(O.usage_prune(DB(), now), (0, True))
-        self.assertEqual(con.execute("SELECT ts FROM usage_events ORDER BY ts").fetchall(),
-                         [(cut,), (cut + 1,)])
+        self.assertEqual(con.execute("SELECT ts FROM usage_events ORDER BY ts").fetchall(), [(cut,), (cut + 1,)])
         self.assertEqual(con.execute("SELECT sum(n) FROM usage").fetchone(), (3,))
         self.assertEqual(con.execute("SELECT count(*) FROM usage_marks").fetchone(), (2,))
-        self.assertEqual(con.execute("SELECT ts FROM usage_denied ORDER BY ts").fetchall(),
-                         [(cut,), (cut + 1,)])
-        self.assertEqual(con.execute("""SELECT count(*) FROM usage_marks m
-                         LEFT JOIN usage_events e ON e.rowid=m.event WHERE e.rowid IS NULL""").fetchone(), (0,))
+        self.assertEqual(con.execute("SELECT ts FROM usage_denied ORDER BY ts").fetchall(), [(cut,), (cut + 1,)])
+        self.assertEqual(
+            con.execute("""SELECT count(*) FROM usage_marks m
+                         LEFT JOIN usage_events e ON e.rowid=m.event WHERE e.rowid IS NULL""").fetchone(),
+            (0,),
+        )
         self.assertEqual(O.usage_prune(DB(), now), (0, True))
         self.assertEqual(con.execute("SELECT count(*) FROM usage_events").fetchone(), (2,))
 
@@ -421,10 +571,15 @@ class UsagePrune(unittest.TestCase):
         self.assertEqual(O.WINDOW, 30)
 
     def test_the_summary_is_the_endpoints_own(self):
-        ts = open(os.path.join(os.path.dirname(__file__), "..", "..", "mcp-server", "src", "usage.ts"), encoding="utf-8").read()
+        ts = open(
+            os.path.join(os.path.dirname(__file__), "..", "..", "mcp-server", "src", "usage.ts"), encoding="utf-8"
+        ).read()
         norm = lambda x: " ".join(x.replace("${NEXT7}", O._NEXT7).split())  # noqa: E731
         start = ts.index("export const ROLLUP = `") + len("export const ROLLUP = `")
-        self.assertEqual(norm(ts[start:ts.index("`;", start)]), norm(O.USAGE_ROLLUP.replace("({" + "_NEXT7})", "(" + O._NEXT7 + ")")))
+        self.assertEqual(
+            norm(ts[start : ts.index("`;", start)]),
+            norm(O.USAGE_ROLLUP.replace("({" + "_NEXT7})", "(" + O._NEXT7 + ")")),
+        )
 
 
 class ChanPrune(unittest.TestCase):
@@ -432,8 +587,14 @@ class ChanPrune(unittest.TestCase):
 
     def db(self):
         import sqlite3
+
         con = sqlite3.connect(":memory:")
-        con.executescript(open(os.path.join(os.path.dirname(__file__), "..", "..", "mcp-server", "worker", "schema.sql"), encoding="utf-8").read())
+        con.executescript(
+            open(
+                os.path.join(os.path.dirname(__file__), "..", "..", "mcp-server", "worker", "schema.sql"),
+                encoding="utf-8",
+            ).read()
+        )
 
         class DB:
             fail = None
@@ -444,41 +605,69 @@ class ChanPrune(unittest.TestCase):
                 cur = con.execute(sql, p)
                 cols = [c[0] for c in cur.description or []]
                 return [dict(zip(cols, r)) for r in cur.fetchall()]
+
         return con, DB()
 
     def test_keeps_last_week_each_network_once_then_clears_old_days(self):
         from datetime import datetime, timezone
+
         con, db = self.db()
         con.execute("INSERT INTO chan_start VALUES (1, '2031-02-01')")
-        con.executemany("INSERT INTO chan_nets VALUES (?, ?, 'prompt', 'k', ?)",
-                        [("2031-03-03", "badge", "a"), ("2031-03-09", "badge", "a"), ("2031-03-05", "share", "a"), ("2031-03-04", "badge", "b")])
-        O.usage_prune(db, datetime(2031, 3, 10, 6, tzinfo=timezone.utc))  # Monday: last week is kept, nothing old enough to clear
-        self.assertEqual(con.execute("SELECT via, m, networks FROM chan_weeks WHERE week = '2031-03-03' ORDER BY via").fetchall(),
-                         [("*", "*", 2), ("badge", "prompt", 2), ("share", "prompt", 1)])
+        con.executemany(
+            "INSERT INTO chan_nets VALUES (?, ?, 'prompt', 'k', ?)",
+            [
+                ("2031-03-03", "badge", "a"),
+                ("2031-03-09", "badge", "a"),
+                ("2031-03-05", "share", "a"),
+                ("2031-03-04", "badge", "b"),
+            ],
+        )
+        O.usage_prune(
+            db, datetime(2031, 3, 10, 6, tzinfo=timezone.utc)
+        )  # Monday: last week is kept, nothing old enough to clear
+        self.assertEqual(
+            con.execute("SELECT via, m, networks FROM chan_weeks WHERE week = '2031-03-03' ORDER BY via").fetchall(),
+            [("*", "*", 2), ("badge", "prompt", 2), ("share", "prompt", 1)],
+        )
         self.assertEqual(con.execute("SELECT count(*) FROM chan_nets").fetchone(), (4,))
         O.usage_prune(db, datetime(2031, 3, 13, 6, tzinfo=timezone.utc))  # days before 03-04 go
         self.assertEqual(con.execute("SELECT min(day) FROM chan_nets").fetchone(), ("2031-03-04",))
 
     def test_weeks_left_over_after_days_without_a_run_are_kept_before_they_are_cleared(self):
         from datetime import datetime, timezone
+
         con, db = self.db()
         con.execute("INSERT INTO chan_start VALUES (1, '2031-02-01')")
-        con.executemany("INSERT INTO chan_nets VALUES (?, 'badge', 'prompt', 'k', 'a')", [("2031-02-24",), ("2031-03-03",), ("2031-03-08",)])
+        con.executemany(
+            "INSERT INTO chan_nets VALUES (?, 'badge', 'prompt', 'k', 'a')",
+            [("2031-02-24",), ("2031-03-03",), ("2031-03-08",)],
+        )
         O.usage_prune(db, datetime(2031, 3, 13, 6, tzinfo=timezone.utc))
-        self.assertEqual(con.execute("SELECT week, networks FROM chan_weeks WHERE via = '*' ORDER BY week").fetchall(), [("2031-02-24", 1), ("2031-03-03", 1)])
+        self.assertEqual(
+            con.execute("SELECT week, networks FROM chan_weeks WHERE via = '*' ORDER BY week").fetchall(),
+            [("2031-02-24", 1), ("2031-03-03", 1)],
+        )
         self.assertEqual(con.execute("SELECT day FROM chan_nets").fetchall(), [("2031-03-08",)])
 
     def test_clears_the_hashes_when_the_week_cannot_be_kept(self):
         from datetime import datetime, timezone
+
         con, db = self.db()
         con.execute("INSERT INTO chan_nets VALUES ('2031-03-01', 'badge', 'prompt', 'k', 'a')")
         db.fail = "INSERT INTO chan_weeks"
         O.usage_prune(db, datetime(2031, 3, 11, 6, tzinfo=timezone.utc))
         self.assertEqual(con.execute("SELECT count(*) FROM chan_nets").fetchone(), (0,))
-        self.assertEqual(con.execute("SELECT day FROM chan_paused").fetchall(), [("2031-03-01",)])  # the page says the week may be low
+        self.assertEqual(
+            con.execute("SELECT day FROM chan_paused").fetchall(), [("2031-03-01",)]
+        )  # the page says the week may be low
 
     def test_the_statement_is_the_endpoints_own(self):
-        ts = open(os.path.join(os.path.dirname(__file__), "..", "..", "mcp-server", "src", "usage.ts"), encoding="utf-8").read()
+        ts = open(
+            os.path.join(os.path.dirname(__file__), "..", "..", "mcp-server", "src", "usage.ts"), encoding="utf-8"
+        ).read()
         start = ts.index("export const CHAN_ROLLUP = `") + len("export const CHAN_ROLLUP = `")
-        keep = re.search(r'const KEEP = "(.+?)";', ts).group(1)
-        self.assertEqual(" ".join(ts[start:ts.index("`;", start)].replace("${KEEP}", keep).split()), " ".join(O.CHAN_ROLLUP.split()))
+        keep = re.search(r'const KEEP =\s*"(.+?)";', ts).group(1)
+        self.assertEqual(
+            " ".join(ts[start : ts.index("`;", start)].replace("${KEEP}", keep).split()),
+            " ".join(O.CHAN_ROLLUP.split()),
+        )

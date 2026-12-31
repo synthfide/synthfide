@@ -13,51 +13,143 @@ score    = earned / points of completed, applicable checks * 100. A check we cou
 coverage = points of completed, applicable checks / points of applicable checks
 A number is published only when coverage >= 80%.
 """
+
 import re
 from datetime import datetime, timedelta, timezone
 from urllib.parse import urlparse
 import os as _os, sys as _sys
+
 _sys.path.insert(0, _os.path.join(_os.path.dirname(_os.path.abspath(__file__)), "..", "agents"))
 import reach as R  # noqa: E402  an address that could carry a secret is never published
 
 RULES_VERSION = "1.1"
 # Words that never appear in anything we publish (pages, cards, badges, tips); tests and the audit check it.
-BANNED = re.compile(r"\b(unsafe|insecure|untrusted|untrustworthy|abandoned|dead|scam|malicious|dangerous|risky|"
-                    r"bad|poor|failed|fails|failure|warning|suspicious|fake|broken)\b|不安全|不可信|已废弃|废弃|失败|危险|风险高|"
-                    r"可疑|虚假|骗|差劲|劣质", re.I)
+BANNED = re.compile(
+    r"\b(unsafe|insecure|untrusted|untrustworthy|abandoned|dead|scam|malicious|dangerous|risky|"
+    r"bad|poor|failed|fails|failure|warning|suspicious|fake|broken)\b|不安全|不可信|已废弃|废弃|失败|危险|风险高|"
+    r"可疑|虚假|骗|差劲|劣质",
+    re.I,
+)
 U = "unknown"
 LISTING = "com.synthfide/listing"  # _meta key of a server listed in another directory (sources.py)
 
 # id, group, points, English label, Chinese label, English tip, Chinese tip
 CHECKS = [
-    ("namespace", "identity", 10, "Publisher namespace verified by the MCP Registry", "发布命名空间已由 MCP Registry 验证",
-     "Publish this server to the official MCP Registry", "把这个服务器发布到官方 MCP Registry"),
-    ("source_link", "identity", 5, "Source or homepage link listed", "已提供源码或主页链接",
-     "Add repository.url (or websiteUrl for hosted servers) to server.json", "在 server.json 中填写 repository.url（远程服务可填 websiteUrl）"),
-    ("ownership", "identity", 15, "Source ownership cross-checked", "源码归属已交叉核对",
-     "Keep the server.json you publish with (or package.json mcpName) in the repository, or publish under the namespace that owns the repository or domain",
-     "把发布用的 server.json（或 package.json 的 mcpName）放在仓库里，或用拥有该仓库或域名的命名空间发布"),
-    ("docs", "transparency", 10, "Usage documentation found", "找到使用文档",
-     "Add a README (or, for hosted servers, a websiteUrl page about the MCP server) that explains how to use it", "补充 README（远程服务可在 websiteUrl 页面介绍这个 MCP 服务器），说明怎么使用"),
-    ("license", "transparency", 5, "License declared", "已声明许可证",
-     "Add a LICENSE file or a license field to the package", "添加 LICENSE 文件，或在包元数据中填写 license"),
-    ("versions", "transparency", 5, "Version history published", "已公开版本记录",
-     "Publish more than one release or add a CHANGELOG.md", "发布多个版本，或添加 CHANGELOG.md"),
-    ("security", "transparency", 5, "Security reporting channel found", "找到安全问题报告渠道",
-     "Add a SECURITY.md that says how to report a vulnerability", "添加 SECURITY.md，写明如何报告安全问题"),
-    ("distribution", "release", 10, "Package found, or HTTPS endpoint declared", "包已找到，或已声明 HTTPS 地址",
-     "Make sure the package or endpoint listed in server.json is published", "确认 server.json 中列出的包或端点已发布"),
-    ("version_match", "release", 10, "Declared package version is published", "声明的包版本已发布",
-     "List a package version in server.json that exists in the package registry", "在 server.json 中填写包仓库里确实存在的版本号"),
-    ("setup", "release", 10, "Install or connection steps documented", "安装或连接步骤完整",
-     "Show an install command or an mcpServers config example in the README", "在 README 中给出安装命令或 mcpServers 配置示例"),
-    ("active", "maintenance", 5, "Listed as active, not archived", "状态为活跃、未归档",
-     "Keep the Registry entry active and the repository unarchived", "保持 Registry 条目为 active、仓库未归档"),
-    ("recent", "maintenance", 10, "Recent maintenance evidence", "近期有维护记录",
-     "Publish an update to the Registry or the package", "在 Registry 或包仓库发布一次更新"),
+    (
+        "namespace",
+        "identity",
+        10,
+        "Publisher namespace verified by the MCP Registry",
+        "发布命名空间已由 MCP Registry 验证",
+        "Publish this server to the official MCP Registry",
+        "把这个服务器发布到官方 MCP Registry",
+    ),
+    (
+        "source_link",
+        "identity",
+        5,
+        "Source or homepage link listed",
+        "已提供源码或主页链接",
+        "Add repository.url (or websiteUrl for hosted servers) to server.json",
+        "在 server.json 中填写 repository.url（远程服务可填 websiteUrl）",
+    ),
+    (
+        "ownership",
+        "identity",
+        15,
+        "Source ownership cross-checked",
+        "源码归属已交叉核对",
+        "Keep the server.json you publish with (or package.json mcpName) in the repository, or publish under the namespace that owns the repository or domain",
+        "把发布用的 server.json（或 package.json 的 mcpName）放在仓库里，或用拥有该仓库或域名的命名空间发布",
+    ),
+    (
+        "docs",
+        "transparency",
+        10,
+        "Usage documentation found",
+        "找到使用文档",
+        "Add a README (or, for hosted servers, a websiteUrl page about the MCP server) that explains how to use it",
+        "补充 README（远程服务可在 websiteUrl 页面介绍这个 MCP 服务器），说明怎么使用",
+    ),
+    (
+        "license",
+        "transparency",
+        5,
+        "License declared",
+        "已声明许可证",
+        "Add a LICENSE file or a license field to the package",
+        "添加 LICENSE 文件，或在包元数据中填写 license",
+    ),
+    (
+        "versions",
+        "transparency",
+        5,
+        "Version history published",
+        "已公开版本记录",
+        "Publish more than one release or add a CHANGELOG.md",
+        "发布多个版本，或添加 CHANGELOG.md",
+    ),
+    (
+        "security",
+        "transparency",
+        5,
+        "Security reporting channel found",
+        "找到安全问题报告渠道",
+        "Add a SECURITY.md that says how to report a vulnerability",
+        "添加 SECURITY.md，写明如何报告安全问题",
+    ),
+    (
+        "distribution",
+        "release",
+        10,
+        "Package found, or HTTPS endpoint declared",
+        "包已找到，或已声明 HTTPS 地址",
+        "Make sure the package or endpoint listed in server.json is published",
+        "确认 server.json 中列出的包或端点已发布",
+    ),
+    (
+        "version_match",
+        "release",
+        10,
+        "Declared package version is published",
+        "声明的包版本已发布",
+        "List a package version in server.json that exists in the package registry",
+        "在 server.json 中填写包仓库里确实存在的版本号",
+    ),
+    (
+        "setup",
+        "release",
+        10,
+        "Install or connection steps documented",
+        "安装或连接步骤完整",
+        "Show an install command or an mcpServers config example in the README",
+        "在 README 中给出安装命令或 mcpServers 配置示例",
+    ),
+    (
+        "active",
+        "maintenance",
+        5,
+        "Listed as active, not archived",
+        "状态为活跃、未归档",
+        "Keep the Registry entry active and the repository unarchived",
+        "保持 Registry 条目为 active、仓库未归档",
+    ),
+    (
+        "recent",
+        "maintenance",
+        10,
+        "Recent maintenance evidence",
+        "近期有维护记录",
+        "Publish an update to the Registry or the package",
+        "在 Registry 或包仓库发布一次更新",
+    ),
 ]
-GROUPS = [("identity", "Identity & source", "身份与来源"), ("transparency", "Transparency", "透明度"),
-          ("release", "Release & availability", "发布与可用性"), ("maintenance", "Maintenance", "维护状态")]
+GROUPS = [
+    ("identity", "Identity & source", "身份与来源"),
+    ("transparency", "Transparency", "透明度"),
+    ("release", "Release & availability", "发布与可用性"),
+    ("maintenance", "Maintenance", "维护状态"),
+]
 
 
 def _norm_repo(u):
@@ -91,10 +183,16 @@ def entry_fingerprint(entry):
     endpoints, website). Evidence collected for an older fingerprint is not used for a newer entry."""
     import hashlib
     import json
+
     s = entry["server"]
-    key = [s.get("version"), (s.get("repository") or {}).get("url"), (s.get("repository") or {}).get("subfolder"),
-           sorted([p.get("registryType"), p.get("identifier"), p.get("version")] for p in s.get("packages") or []),
-           sorted(r.get("url") or "" for r in s.get("remotes") or []), s.get("websiteUrl")]
+    key = [
+        s.get("version"),
+        (s.get("repository") or {}).get("url"),
+        (s.get("repository") or {}).get("subfolder"),
+        sorted([p.get("registryType"), p.get("identifier"), p.get("version")] for p in s.get("packages") or []),
+        sorted(r.get("url") or "" for r in s.get("remotes") or []),
+        s.get("websiteUrl"),
+    ]
     return hashlib.sha256(json.dumps(key, default=str).encode()).hexdigest()[:16]
 
 
@@ -152,8 +250,10 @@ def evaluate(entry, sig, now=None):
             st["source_link"], ev["source_link"] = "pass", s.get("websiteUrl")
         else:
             st["source_link"] = "miss"
-            ev["source_link"] = {"en": f"The listed repository {link(repo_url)} is not publicly readable",
-                                 "zh": f"所列仓库 {link(repo_url)} 目前无法公开访问"}
+            ev["source_link"] = {
+                "en": f"The listed repository {link(repo_url)} is not publicly readable",
+                "zh": f"所列仓库 {link(repo_url)} 目前无法公开访问",
+            }
     elif repo_url and gh and public == U:
         st["source_link"] = U
     else:
@@ -161,25 +261,38 @@ def evaluate(entry, sig, now=None):
         ev["source_link"] = repo_url or s.get("websiteUrl")
         if st["source_link"] == "miss" and cand:
             cu = f"https://github.com/{cand['owner']}/{cand['repo']}"
-            ev["source_link"] = {"en": f"The {cand['via']} package lists {link(cu)}, which does not yet declare this Registry name",
-                                 "zh": f"{cand['via']} 包信息里写了 {link(cu)} ，但该仓库尚未声明这个 Registry 名称"}
+            ev["source_link"] = {
+                "en": f"The {cand['via']} package lists {link(cu)}, which does not yet declare this Registry name",
+                "zh": f"{cand['via']} 包信息里写了 {link(cu)} ，但该仓库尚未声明这个 Registry 名称",
+            }
         if via and st["source_link"] == "pass" and ev["source_link"] == repo_url:
-            ev["source_link"] = {"en": f"{link(repo_url)} (from the {via} package metadata)", "zh": f"{link(repo_url)} （来自 {via} 包元数据）"}
+            ev["source_link"] = {
+                "en": f"{link(repo_url)} (from the {via} package metadata)",
+                "zh": f"{link(repo_url)} （来自 {via} 包元数据）",
+            }
 
     # ownership cross-check (v1.1: only evidence that ties this exact Registry entry to the source)
     own = None
     repo = _norm_repo(repo_url)
     readable = gh is not None and public is True  # only a repository confirmed public and readable is evidence
-    if ns.startswith("io.github.") and repo and readable and ns[len("io.github."):].lower() == repo[0]:
+    if ns.startswith("io.github.") and repo and readable and ns[len("io.github.") :].lower() == repo[0]:
         own = {"en": "GitHub namespace owner matches repository owner", "zh": "GitHub 命名空间与仓库所有者一致"}
     if not own and readable and gh.get("declares") not in (None, U):
         d = gh["declares"]
-        own = {"en": f"The repository declares this Registry name ({d})", "zh": f"仓库中声明了这个 Registry 名称（{d}）"}
+        own = {
+            "en": f"The repository declares this Registry name ({d})",
+            "zh": f"仓库中声明了这个 Registry 名称（{d}）",
+        }
     if not own and not ns.startswith("io.github."):
         domain = ".".join(reversed(ns.split(".")))
-        hosts = [_host(r.get("url")) for r in remotes]  # the endpoint itself, as the published rule says; a website is not the endpoint
+        hosts = [
+            _host(r.get("url")) for r in remotes
+        ]  # the endpoint itself, as the published rule says; a website is not the endpoint
         if any(h == domain or h.endswith("." + domain) for h in hosts if h):
-            own = {"en": f"The endpoint is served from the namespace domain {domain}", "zh": f"服务地址位于命名空间域名 {domain} 下"}
+            own = {
+                "en": f"The endpoint is served from the namespace domain {domain}",
+                "zh": f"服务地址位于命名空间域名 {domain} 下",
+            }
     pending_own = readable and gh.get("declares") == U
     if listed:
         # the name was made from the repository itself, so there is no second identity to cross-check
@@ -201,7 +314,11 @@ def evaluate(entry, sig, now=None):
         size = gh.get("readme_bytes") or 0
         if r not in (None, U) and gh.get("readme_has_setup") == U and not gh.get("readme_bytes"):
             r = U  # the README exists but its text could not be downloaded: pending, not "too short"
-        st["docs"] = U if r == U else ("pass" if r and (size >= 300 or (size >= 120 and gh.get("readme_has_setup") is True)) else "miss")
+        st["docs"] = (
+            U
+            if r == U
+            else ("pass" if r and (size >= 300 or (size >= 120 and gh.get("readme_has_setup") is True)) else "miss")
+        )
         ev["docs"] = r if st["docs"] == "pass" else None
         if r not in (None, U) and st["docs"] == "miss":
             ev["docs"] = {"en": f"{r} is shorter than 300 bytes", "zh": f"{r} 少于 300 字节"}
@@ -219,7 +336,14 @@ def evaluate(entry, sig, now=None):
         hdr = [h for r in remotes for h in (r.get("headers") or [])]
         ok = ok and all(h.get("description") for h in hdr)
         st["setup"] = "pass" if ok else "miss"
-        ev["setup"] = {"en": "Transport, URL and required headers declared in the Registry entry", "zh": "Registry 条目已声明传输方式、地址和所需请求头"} if ok else None
+        ev["setup"] = (
+            {
+                "en": "Transport, URL and required headers declared in the Registry entry",
+                "zh": "Registry 条目已声明传输方式、地址和所需请求头",
+            }
+            if ok
+            else None
+        )
     else:  # packages without a source repository: the website must be a page that documents MCP use
         d = ((sig or {}).get("site") or {}).get("docs_ok")
         st["docs"] = "pass" if d is True else (U if sig is None or (s.get("websiteUrl") and d in (None, U)) else "miss")
@@ -240,7 +364,9 @@ def evaluate(entry, sig, now=None):
         st["license"] = "miss"
 
     # version history
-    multi = any((p.get("versions") or 0) >= 2 for p in checked_pkgs) or (gh and isinstance(gh.get("releases"), int) and gh["releases"] >= 2)
+    multi = any((p.get("versions") or 0) >= 2 for p in checked_pkgs) or (
+        gh and isinstance(gh.get("releases"), int) and gh["releases"] >= 2
+    )
     cl = gh.get("changelog_file") if gh else None
     if multi or cl not in (None, U):
         st["versions"] = "pass"
@@ -250,7 +376,10 @@ def evaluate(entry, sig, now=None):
             n = max(p.get("versions") or 0 for p in checked_pkgs)
             ev["versions"] = {"en": f"{n} releases", "zh": f"{n} 个版本"}
         else:
-            ev["versions"] = {"en": f"{gh.get('releases')} GitHub releases", "zh": f"{gh.get('releases')} 个 GitHub Release"}
+            ev["versions"] = {
+                "en": f"{gh.get('releases')} GitHub releases",
+                "zh": f"{gh.get('releases')} 个 GitHub Release",
+            }
     elif remote_only and not gh:
         st["versions"] = "na"
     elif sig is None or cl == U or (gh and gh.get("releases") == U) or any(p.get("exists") == U for p in pkgs):
@@ -311,7 +440,11 @@ def evaluate(entry, sig, now=None):
         st["active"] = U  # listed as active, but whether the repository is archived is not known yet
     else:
         st["active"] = "pass"
-    ev["active"] = status if not listed else ({"en": "Repository not archived", "zh": "仓库未归档"} if st["active"] == "pass" else None)
+    ev["active"] = (
+        status
+        if not listed
+        else ({"en": "Repository not archived", "zh": "仓库未归档"} if st["active"] == "pass" else None)
+    )
     dates = [_date(meta.get("updatedAt") or meta.get("publishedAt") or "")]
     dates += [_date(p.get("last_release") or "") for p in checked_pkgs]
     if gh and gh.get("pushed_at") not in (None, U):
@@ -363,19 +496,44 @@ def evaluate(entry, sig, now=None):
     # the score once every tip is followed, by the same formula (adding rounded steps would drift)
     reachable = score_of(st, {t["id"]: "pass" for t in tips}) if tips and score is not None else score
     return {
-        "name": name, "title": s.get("title") or (name if name.split("/")[-1].lower() in ("mcp", "server", "mcp-server", "remote") else None), "description": s.get("description"), "version": s.get("version"),
-        "websiteUrl": link(s.get("websiteUrl")), "repository": link(repo_url), "subfolder": (s.get("repository") or {}).get("subfolder"),
-        "kind": "remote" if remote_only else ("package" if s.get("packages") or (listed and any(p.get("exists") is True for p in pkgs)) else "other"),
+        "name": name,
+        "title": s.get("title")
+        or (name if name.split("/")[-1].lower() in ("mcp", "server", "mcp-server", "remote") else None),
+        "description": s.get("description"),
+        "version": s.get("version"),
+        "websiteUrl": link(s.get("websiteUrl")),
+        "repository": link(repo_url),
+        "subfolder": (s.get("repository") or {}).get("subfolder"),
+        "kind": "remote"
+        if remote_only
+        else ("package" if s.get("packages") or (listed and any(p.get("exists") is True for p in pkgs)) else "other"),
         "packages": [{"type": p.get("registryType"), "id": p.get("identifier")} for p in s.get("packages") or []]
-                    or [{"type": p.get("type"), "id": p.get("identifier")} for p in (pkgs if listed else []) if p.get("exists") is True],
+        or [
+            {"type": p.get("type"), "id": p.get("identifier")}
+            for p in (pkgs if listed else [])
+            if p.get("exists") is True
+        ],
         "listed_in": [dict(x) for x in listed.get("sources") or []] if listed else None,
         "remotes": [R.hide_all(r.get("url")) for r in remotes],
-        "status": st, "evidence": {k: R.hide_all(v, link) for k, v in ev.items()}, "score": score if published else None, "raw_score": score,
-        "coverage": round(coverage, 3), "pending": round(100 * (applicable - done) / applicable) if applicable else 0, "capped": capped, "passed": passed, "total": total, "tips": tips, "reachable": reachable,
-        "claim": False, "early_claim": False,
+        "status": st,
+        "evidence": {k: R.hide_all(v, link) for k, v in ev.items()},
+        "score": score if published else None,
+        "raw_score": score,
+        "coverage": round(coverage, 3),
+        "pending": round(100 * (applicable - done) / applicable) if applicable else 0,
+        "capped": capped,
+        "passed": passed,
+        "total": total,
+        "tips": tips,
+        "reachable": reachable,
+        "claim": False,
+        "early_claim": False,
         "stars": gh.get("stars") if gh else None,
-        "registry_status": None if listed else status, "published_at": meta.get("publishedAt"), "updated_at": meta.get("updatedAt"),
-        "checked_at": (sig or {}).get("checked_at"), "rules": RULES_VERSION,
+        "registry_status": None if listed else status,
+        "published_at": meta.get("publishedAt"),
+        "updated_at": meta.get("updatedAt"),
+        "checked_at": (sig or {}).get("checked_at"),
+        "rules": RULES_VERSION,
         "pending_checks": [c[0] for c in CHECKS if st.get(c[0]) == U],
         "pending_note": None if published else PENDING_NOTE,
     }
@@ -383,8 +541,10 @@ def evaluate(entry, sig, now=None):
 
 # Tips that read differently for a server listed in another directory, which has no server.json yet.
 LISTED_TIPS = {
-    "distribution": ("Publish the package to npm or PyPI with its repository field set to this repository",
-                     "把包发布到 npm 或 PyPI，并在包信息的 repository 字段填写这个仓库"),
+    "distribution": (
+        "Publish the package to npm or PyPI with its repository field set to this repository",
+        "把包发布到 npm 或 PyPI，并在包信息的 repository 字段填写这个仓库",
+    ),
     "source_link": ("Keep the repository public", "保持仓库公开"),
 }
 
@@ -392,11 +552,11 @@ LISTED_TIPS = {
 # Shown (pages, JSON, MCP tools) while a score is not published yet.
 PENDING_NOTE = {
     "en": "Score coming soon: a score is published once checks worth at least 80% of the applicable points are complete. "
-          "The checks in pending_checks run again automatically in the next daily scan, and the score appears as soon as they "
-          "finish. Nothing is needed from the project; keeping the repository and website listed in the Registry entry public "
-          "and reachable helps them finish.",
+    "The checks in pending_checks run again automatically in the next daily scan, and the score appears as soon as they "
+    "finish. Nothing is needed from the project; keeping the repository and website listed in the Registry entry public "
+    "and reachable helps them finish.",
     "zh": "分数即将公布：适用检查完成的分值达到 80% 后公布分数。pending_checks 里的检查会在下一次每日扫描时自动重新进行，"
-          "完成后立即显示分数。项目方无需任何操作；保持 Registry 条目里登记的仓库和网址公开、可访问，有助于更快完成。",
+    "完成后立即显示分数。项目方无需任何操作；保持 Registry 条目里登记的仓库和网址公开、可访问，有助于更快完成。",
 }
 
 

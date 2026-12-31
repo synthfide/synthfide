@@ -1,4 +1,5 @@
 """IndexNow announces each listed page once, only after the host serves the key, and never fails a deploy."""
+
 import json, os, shutil, sys, tempfile, unittest
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -11,7 +12,7 @@ KEY = "0123456789abcdef0123456789abcdef"  # a stand-in: the real key is derived 
 def site(urls, per_file=3, extra=()):
     d = unittest.enterModuleContext(tempfile.TemporaryDirectory())
     for n, i in enumerate(range(0, len(urls), per_file), 1):
-        body = "".join(f"<url><loc>{u.replace('&', '&amp;')}</loc></url>\n" for u in urls[i:i + per_file])
+        body = "".join(f"<url><loc>{u.replace('&', '&amp;')}</loc></url>\n" for u in urls[i : i + per_file])
         open(os.path.join(d, f"sitemap-{n}.xml"), "w").write(f'<urlset xmlns="x">\n{body}</urlset>\n')
     for name in extra:
         open(os.path.join(d, name), "w").write("<loc>https://synthfide.com/not-a-shard/</loc>")
@@ -146,15 +147,19 @@ class IndexNow(unittest.TestCase):
         self.assertTrue(all(u.startswith(H + "/") for u in http.sent()))
 
     def test_a_damaged_state_file_starts_over(self):
-        for bad in ("{not json", "[{}]", "[null]", '{"sent":[null,1,"https://evil.example/x"],"pending":"x","pending_at":"y","confirmed":"yes"}',
-                    '{"sent":[],"pending":["https://synthfide.com/x/"],"pending_at":1e309,"key":"%s"}' % I.key_id(KEY),
-                    '{"sent":[],"pending":["https://synthfide.com/x/"],"pending_at":%d,"key":"%s"}' % (10**400, I.key_id(KEY))):
+        for bad in (
+            "{not json",
+            "[{}]",
+            "[null]",
+            '{"sent":[null,1,"https://evil.example/x"],"pending":"x","pending_at":"y","confirmed":"yes"}',
+            '{"sent":[],"pending":["https://synthfide.com/x/"],"pending_at":1e309,"key":"%s"}' % I.key_id(KEY),
+            '{"sent":[],"pending":["https://synthfide.com/x/"],"pending_at":%d,"key":"%s"}' % (10**400, I.key_id(KEY)),
+        ):
             open(self.state, "w").write(bad)
             http = Http()
             self.go(site(PAGES), http)
             self.assertTrue(http.posts, bad)  # never stuck: a time that cannot be real counts as long ago
             json.load(open(self.state))  # saved again, readable
-
 
     def test_a_failed_retry_of_pending_pages_still_waits_a_day(self):
         s = site(PAGES)
@@ -189,13 +194,19 @@ class KeyStep(unittest.TestCase):
     def run_step(self, token):
         import shutil, subprocess
         from test_deploy_pick import run_block
+
         d = self.enterContext(tempfile.TemporaryDirectory())
         os.mkdir(os.path.join(d, "_site"))
         env_file = os.path.join(d, "env")
         open(env_file, "w").close()
         env = {"PATH": os.environ["PATH"], "GITHUB_ENV": env_file, "CLOUDFLARE_API_TOKEN": token}
-        p = subprocess.run([shutil.which("bash") or "bash", "-eo", "pipefail", "-c", run_block("IndexNow key file")], cwd=d, env=env,
-                           capture_output=True, text=True)
+        p = subprocess.run(
+            [shutil.which("bash") or "bash", "-eo", "pipefail", "-c", run_block("IndexNow key file")],
+            cwd=d,
+            env=env,
+            capture_output=True,
+            text=True,
+        )
         return p, d, open(env_file).read()
 
     def test_writes_a_key_file_and_the_variable(self):

@@ -8,6 +8,7 @@ known to be a webhook whose address is itself the secret), and what is not a pla
 mcp-server/src/reach.ts holds the same rule for the live endpoints; agents/tests/reach_vectors.json holds the
 shared cases.
 """
+
 import hashlib, json
 import re
 
@@ -23,13 +24,35 @@ MAX_ITEMS = 10
 _LONG_RUN = re.compile(r"[A-Za-z0-9]{16,}")
 _MIXED_RUN = re.compile(r"[A-Za-z0-9]{12,}")
 # a path segment whose words (split on - _ .) include one of these is hidden
-_WORDS = {"token", "tokens", "secret", "secrets", "key", "keys", "apikey", "sig", "signature", "auth", "jwt",
-          "hook", "hooks", "webhook", "webhooks", "password", "passwd", "credential", "credentials"}
+_WORDS = {
+    "token",
+    "tokens",
+    "secret",
+    "secrets",
+    "key",
+    "keys",
+    "apikey",
+    "sig",
+    "signature",
+    "auth",
+    "jwt",
+    "hook",
+    "hooks",
+    "webhook",
+    "webhooks",
+    "password",
+    "passwd",
+    "credential",
+    "credentials",
+}
 # Addresses that are themselves a secret (webhooks): Slack, Microsoft Teams, Discord, Zapier.
 _SECRET_HOSTS = (
     (re.compile(r"^hooks\.slack\.com$"), re.compile(r"^/")),
     (re.compile(r"(^|\.)webhook\.office\.com$"), re.compile(r"^/")),
-    (re.compile(r"^(discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)$"), re.compile(r"^/api/(v\d+/)?webhooks/", re.I)),
+    (
+        re.compile(r"^(discord\.com|discordapp\.com|ptb\.discord\.com|canary\.discord\.com)$"),
+        re.compile(r"^/api/(v\d+/)?webhooks/", re.I),
+    ),
     (re.compile(r"^hooks\.zapier\.com$"), re.compile(r"^/")),
 )
 
@@ -103,7 +126,7 @@ def host_of(url):
 
 
 def scheme_host(url):
-    """"https://<host>" (or "http://<host>"), with nothing of the path: evidence that an address uses https."""
+    """ "https://<host>" (or "http://<host>"), with nothing of the path: evidence that an address uses https."""
     if not isinstance(url, str):
         return None
     m = re.match(r"(https?)://([^/?#]*)", url.strip(), re.I)
@@ -198,6 +221,7 @@ def interfaces(card):
         if k not in seen:
             seen.add(k)
             out.append(t)
+
     for i in A.items(card.get("supportedInterfaces")):
         if isinstance(i, dict):
             add((i.get("url"), i.get("protocolBinding"), i.get("protocolVersion"), i.get("tenant")))
@@ -231,9 +255,14 @@ def item(t, card_host, registrable):
         return None, "invalid"
     host = host_of(url)
     same = bool(card_host and A.same_site(host, card_host, registrable))
-    return {"url": url, "host": host, "same_site": same, "protocol": p,
-            "protocol_version": ver if isinstance(ver, str) and VERSION_RE.match(ver) else None,
-            "tenant": tenant}, None
+    return {
+        "url": url,
+        "host": host,
+        "same_site": same,
+        "protocol": p,
+        "protocol_version": ver if isinstance(ver, str) and VERSION_RE.match(ver) else None,
+        "tenant": tenant,
+    }, None
 
 
 ORDER = {p: n for n, p in enumerate(PROTOCOLS)}

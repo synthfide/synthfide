@@ -13,18 +13,27 @@ export async function dispatch(at, token, send = fetch, now = Date.now()) {
   if (minute === "17") due.push(["cloudflare-usage.yml", {}]);
   if (stamp.slice(11, 16) === "03:17") due.push(["mcp-score.yml", { deploy: true }]);
   const done = await Promise.allSettled(due.map(([workflow, inputs]) => start(workflow, inputs, token, send)));
-  const failed = done.find(d => d.status === "rejected");
+  const failed = done.find((d) => d.status === "rejected");
   if (failed) throw failed.reason;
   console.log(day, "GitHub received the request. / GitHub 已收到请求。");
 }
 
 async function start(workflow, inputs, token, send) {
-  const response = await send("https://api.github.com/repos/synthfide/synthfide/actions/workflows/" + workflow + "/dispatches", {
-    method: "POST", redirect: "error", signal: AbortSignal.timeout(15000),
-    headers: { "User-Agent": "synthfide-clock", Authorization: "Bearer " + token,
-      Accept: "application/vnd.github+json", "Content-Type": "application/json" },
-    body: JSON.stringify({ ref: "main", inputs })
-  });
+  const response = await send(
+    "https://api.github.com/repos/synthfide/synthfide/actions/workflows/" + workflow + "/dispatches",
+    {
+      method: "POST",
+      redirect: "error",
+      signal: AbortSignal.timeout(15000),
+      headers: {
+        "User-Agent": "synthfide-clock",
+        Authorization: "Bearer " + token,
+        Accept: "application/vnd.github+json",
+        "Content-Type": "application/json",
+      },
+      body: JSON.stringify({ ref: "main", inputs }),
+    },
+  );
   if (![200, 204].includes(response.status)) {
     throw new Error("GitHub did not accept the request. / GitHub 未接受请求。(" + response.status + ")");
   }

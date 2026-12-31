@@ -12,6 +12,7 @@ Every server in the Registry is included, scored or not; a server without a scor
 把智能体手里已有的东西（包名、仓库地址、远程地址、名称、关键词）对应到 Registry 名称的静态分片文件。
 未评分的服务器也收录，并标明“尚未评分”。规范化规则与 mcp-server/src/lookup.ts 相同，由 tests/lookup_vectors.json 双方共同测试。
 """
+
 import json
 import os
 import re
@@ -22,8 +23,39 @@ WS = " \t\r\n"  # the only characters trimmed from identifiers, here and in look
 MAX_POSTINGS = 300  # per word: enough for any real query; common words are cut to the best-ranked servers
 MAX_NAMES = 20  # per key: a shared host (one hosting service, thousands of servers) lists its best 20 and the total;
 #               name keys are never cut, so an exact name is always found even among many case-only twins
-STOP = {"mcp", "server", "servers", "the", "and", "for", "with", "to", "of", "a", "an", "your", "via", "model", "context",
-        "protocol", "in", "on", "by", "from", "using", "use", "is", "it", "that", "this", "or", "as", "at", "be", "you"}
+STOP = {
+    "mcp",
+    "server",
+    "servers",
+    "the",
+    "and",
+    "for",
+    "with",
+    "to",
+    "of",
+    "a",
+    "an",
+    "your",
+    "via",
+    "model",
+    "context",
+    "protocol",
+    "in",
+    "on",
+    "by",
+    "from",
+    "using",
+    "use",
+    "is",
+    "it",
+    "that",
+    "this",
+    "or",
+    "as",
+    "at",
+    "be",
+    "you",
+}
 TLDS_TWO = {"io.github", "io.gitlab"}  # namespaces whose third part is the publisher
 
 
@@ -48,16 +80,24 @@ def norm(kind, raw):
         if "@npm:" in s:
             return None
         # [ \t\r\n], not \s: the two languages disagree on what \s matches (JavaScript includes U+FEFF)
-        m = re.match(r"^(@[^/@ \t\r\n]+/[^@ \t\r\n]+|[^@ \t\r\n/][^@ \t\r\n]*)(@.*)?\Z", s, re.S)  # drop a version or tag
-        if m and ((not m.group(1).startswith("@") and NPM_ARCHIVE.search(m.group(1))) or NPM_ARCHIVE.search(m.group(2) or "")):
+        m = re.match(
+            r"^(@[^/@ \t\r\n]+/[^@ \t\r\n]+|[^@ \t\r\n/][^@ \t\r\n]*)(@.*)?\Z", s, re.S
+        )  # drop a version or tag
+        if m and (
+            (not m.group(1).startswith("@") and NPM_ARCHIVE.search(m.group(1))) or NPM_ARCHIVE.search(m.group(2) or "")
+        ):
             return None
-        if not m or not NPM_NAME.match(m.group(1)) or not NPM_VERSION.match(m.group(2) or ""):  # fetch@https://... installs from that URL
+        if (
+            not m or not NPM_NAME.match(m.group(1)) or not NPM_VERSION.match(m.group(2) or "")
+        ):  # fetch@https://... installs from that URL
             return None
         return "npm:" + m.group(1)  # a URL, path or git spec is not a registry package
     if kind == "pypi":
         name = re.split(r"[=<>!~\[ ;@]", s, maxsplit=1)[0]
-        rest = s[len(name):]
-        if not PYPI_NAME.match(name) or "@" in rest or "://" in rest:  # name @ URL installs from that URL, not from PyPI
+        rest = s[len(name) :]
+        if (
+            not PYPI_NAME.match(name) or "@" in rest or "://" in rest
+        ):  # name @ URL installs from that URL, not from PyPI
             return None
         return "pypi:" + re.sub(r"[-_.]+", "-", name).lower()
     if kind == "oci":
@@ -67,9 +107,11 @@ def norm(kind, raw):
             s = s[: len(s) - len(last[-1])] + last[-1].split(":", 1)[0]
         for p in ("docker.io/library/", "docker.io/", "index.docker.io/library/", "index.docker.io/"):
             if s.startswith(p):
-                rest = s[len(p):]
+                rest = s[len(p) :]
                 first = rest.split("/", 1)[0]
-                if not ("/" in rest and ("." in first or ":" in first or first == "localhost")):  # docker.io/ghcr.io/x is on Docker Hub, not ghcr.io
+                if not (
+                    "/" in rest and ("." in first or ":" in first or first == "localhost")
+                ):  # docker.io/ghcr.io/x is on Docker Hub, not ghcr.io
                     s = rest
                 break
         return "oci:" + s if OCI_NAME.match(s) else None
@@ -95,29 +137,46 @@ def norm(kind, raw):
     raise ValueError(kind)
 
 
-NPM_NAME = re.compile(r"^(?:@[a-z0-9._~!'()*-]+/[a-z0-9_~-]|[a-z0-9~])[a-z0-9._~-]*\Z")  # npm's own rules for a package name
+NPM_NAME = re.compile(
+    r"^(?:@[a-z0-9._~!'()*-]+/[a-z0-9_~-]|[a-z0-9~])[a-z0-9._~-]*\Z"
+)  # npm's own rules for a package name
 NPM_ARCHIVE = re.compile(r"\.(?:tgz|tar\.gz|tar)\Z")
 NPM_VERSION = re.compile(r"^(?:@[a-z0-9._^~<>=*+-]*)?\Z")  # a version, range or tag; not a URL, path or git spec
 PYPI_NAME = re.compile(r"^[A-Za-z0-9](?:[A-Za-z0-9._-]*[A-Za-z0-9])?\Z")  # PEP 508 project name
-OCI_NAME = re.compile(r"^[a-z0-9][a-z0-9._-]*(?::[0-9]+)?(?:/[a-z0-9][a-z0-9._-]*)*\Z")  # registry host[:port] and path, after tag and digest are removed
-URL_RE = re.compile(r"^(?:([a-z][a-z0-9+.-]*)://)?(?:[^@/?#\s]*@)?([a-z0-9.-]+)(?::([0-9]{1,5}))?(/[^?#\s]*)?(?:[?#]\S*)?$", re.I)
+OCI_NAME = re.compile(
+    r"^[a-z0-9][a-z0-9._-]*(?::[0-9]+)?(?:/[a-z0-9][a-z0-9._-]*)*\Z"
+)  # registry host[:port] and path, after tag and digest are removed
+URL_RE = re.compile(
+    r"^(?:([a-z][a-z0-9+.-]*)://)?(?:[^@/?#\s]*@)?([a-z0-9.-]+)(?::([0-9]{1,5}))?(/[^?#\s]*)?(?:[?#]\S*)?$", re.I
+)
 PATH_OK = re.compile(r"^[A-Za-z0-9\-._~/%!$&'()*+,;=:@]*$")
-DOT_SEG = re.compile(r"/(?:\.|%2e){1,2}(?:/|$)", re.I)  # /./ and /../ change which path a URL means: such URLs are not read
+DOT_SEG = re.compile(
+    r"/(?:\.|%2e){1,2}(?:/|$)", re.I
+)  # /./ and /../ change which path a URL means: such URLs are not read
 
 
 def split_url(s):
     """(scheme, host, port, path) for an ASCII http(s) URL, with or without the scheme; None for anything else.
     Written without a URL library so that lookup.ts gives exactly the same answer."""
     s = (s or "").strip(WS)
-    if not all(" " <= c <= "~" for c in s) or "\\" in s:  # printable ASCII only: the languages agree on every regex class there  # a backslash is a path separator to browsers: http://evil.test\\@github.com is evil.test
+    if (
+        not all(" " <= c <= "~" for c in s) or "\\" in s
+    ):  # printable ASCII only: the languages agree on every regex class there  # a backslash is a path separator to browsers: http://evil.test\\@github.com is evil.test
         return None
     m = URL_RE.match(s)
     if not m:
         return None
     scheme = (m.group(1) or "https").lower()
     host, port, path = m.group(2).lower(), m.group(3) or "", m.group(4) or ""
-    if scheme not in ("http", "https") or "." not in host or host.startswith(".") or host.endswith(".") or ".." in host \
-            or not PATH_OK.match(path) or DOT_SEG.search(path):
+    if (
+        scheme not in ("http", "https")
+        or "." not in host
+        or host.startswith(".")
+        or host.endswith(".")
+        or ".." in host
+        or not PATH_OK.match(path)
+        or DOT_SEG.search(path)
+    ):
         return None
     return scheme, host, port, path
 
@@ -202,7 +261,9 @@ def build(reg, scored, stars=None):
         # best first: weight, then repository stars, then scored servers, then name; so a cut list keeps the best
         lst.sort(key=lambda p: (-p[0], -(stars.get(p[1]) or 0), p[1] not in scored or scored[p[1]] is None, p[1]))
         # the title travels with each hit, so a search needs no further request per result
-        wshards.setdefault(shard("w:" + t), {})[t] = [[n, wt, scored.get(n), by_name[n]["server"].get("title") or ""] for wt, n in lst[:MAX_POSTINGS]]
+        wshards.setdefault(shard("w:" + t), {})[t] = [
+            [n, wt, scored.get(n), by_name[n]["server"].get("title") or ""] for wt, n in lst[:MAX_POSTINGS]
+        ]
     return fshards, wshards
 
 
@@ -213,7 +274,12 @@ def write_all(out, fshards, wshards):
         for i in range(SHARDS):  # every shard exists, so a missing file always means a problem, never "no match"
             sh = format(i, "03x")
             with open(os.path.join(d, sh + ".json"), "w", encoding="utf-8") as f:
-                json.dump(shards.get(sh, {"k": {}, "s": {}} if sub == "find" else {}), f, ensure_ascii=False, separators=(",", ":"))
+                json.dump(
+                    shards.get(sh, {"k": {}, "s": {}} if sub == "find" else {}),
+                    f,
+                    ensure_ascii=False,
+                    separators=(",", ":"),
+                )
 
 
 def main(reg_path, idx_path, out, sig_path=None):
@@ -224,13 +290,19 @@ def main(reg_path, idx_path, out, sig_path=None):
     stars = {}
     if sig_path and os.path.exists(sig_path):
         for n, g in json.load(open(sig_path, encoding="utf-8")).items():
-            v = (g.get("github") or {}).get("stars") if isinstance(g, dict) and isinstance(g.get("github"), dict) else None
+            v = (
+                (g.get("github") or {}).get("stars")
+                if isinstance(g, dict) and isinstance(g.get("github"), dict)
+                else None
+            )
             if isinstance(v, int):
                 stars[n] = v
     fshards, wshards = build(reg, scored, stars)
     write_all(out, fshards, wshards)
-    print(f"lookup: {len(reg)} servers, {sum(len(s['k']) for s in fshards.values())} keys, "
-          f"{sum(len(s) for s in wshards.values())} words")
+    print(
+        f"lookup: {len(reg)} servers, {sum(len(s['k']) for s in fshards.values())} keys, "
+        f"{sum(len(s) for s in wshards.values())} words"
+    )
 
 
 if __name__ == "__main__":

@@ -14,6 +14,7 @@ Writes OUT_DIR/report.md and OUT_DIR/sample.json. Exits 1 on invariant or wordin
 or when more than 5% of re-checked results disagree, or when any source-ownership result disagrees
 (zero tolerance: a wrong ownership result would wrongly link a project to someone).
 """
+
 import json, os, random, re, subprocess, sys, tempfile, urllib.request
 from collections import Counter
 import score as S
@@ -26,6 +27,7 @@ BANNED = S.BANNED
 def _ours(text):
     """Text without quoted names, domains and paths (any word that holds a dot or a slash)."""
     return re.sub(r"\S*[./]\S*", " ", text)
+
 
 U = "unknown"
 
@@ -41,8 +43,20 @@ def run(cmd, timeout=180):
 def tree(owner, repo, read=()):
     """File list of the default branch, plus the text of the files in `read` that exist."""
     with tempfile.TemporaryDirectory() as d:
-        rc, _ = run(["git", "clone", "-q", "--depth", "1", "--filter=blob:none", "--no-checkout",
-                     f"https://github.com/{owner}/{repo}.git", d], timeout=240)
+        rc, _ = run(
+            [
+                "git",
+                "clone",
+                "-q",
+                "--depth",
+                "1",
+                "--filter=blob:none",
+                "--no-checkout",
+                f"https://github.com/{owner}/{repo}.git",
+                d,
+            ],
+            timeout=240,
+        )
         if rc:
             return None
         rc, out = run(["git", "-C", d, "ls-tree", "-r", "--name-only", "HEAD"])
@@ -85,14 +99,16 @@ def has(files, sub, patterns, dirs=("",)):
         for p in pre:
             for d in dirs:
                 base = p + d
-                if f.lower().startswith(base.lower()) and "/" not in f[len(base):] and rx.match(f[len(base):]):
+                if f.lower().startswith(base.lower()) and "/" not in f[len(base) :] and rx.match(f[len(base) :]):
                     return f
     return None
 
 
 def http_ok(url, want=None):
     """True/False/U. `want` is a substring or a callable on the body bytes."""
-    rc, out = run(["curl", "-sL", "--max-time", "20", "-A", "synthfide-mcp-score-audit/1", "-o", "-", "-w", "\n%{http_code}", url])
+    rc, out = run(
+        ["curl", "-sL", "--max-time", "20", "-A", "synthfide-mcp-score-audit/1", "-o", "-", "-w", "\n%{http_code}", url]
+    )
     if rc:
         return U
     body, _, code = out.rpartition("\n")
@@ -143,7 +159,9 @@ def recheck(entry, sig, r):
                 keep = tree.texts
                 org = tree(g["owner"], ".github", [])
                 tree.texts = keep
-                ind["security_file"] = bool(org) and has(org, "", [r"security\.(md|txt|rst)"], dirs=("", ".github/", "docs/"))
+                ind["security_file"] = bool(org) and has(
+                    org, "", [r"security\.(md|txt|rst)"], dirs=("", ".github/", "docs/")
+                )
             for k, v in ind.items():
                 mine = g.get(k)
                 if mine == U:
@@ -155,17 +173,29 @@ def recheck(entry, sig, r):
                 ind_own = owns(entry, g, tree.texts)
                 rows.append(("ownership", own == "pass", ind_own, (own == "pass") == ind_own))
     for p in (sig or {}).get("packages", []):
-        if p.get("exists") == U or p.get("version") is None:  # a package found through the repository declares no version
+        if (
+            p.get("exists") == U or p.get("version") is None
+        ):  # a package found through the repository declares no version
             continue
         if p["type"] == "npm":
             rc, out = run(["npm", "view", f"{p['identifier']}@{p['version']}", "version", "--json"], timeout=60)
             if rc is None:
                 continue
             ind = rc == 0 and bool(out.strip())
-            rows.append((f"npm:{p['identifier']}@{p['version']}", bool(p.get("version_found")), ind, bool(p.get("version_found")) == ind))
+            rows.append(
+                (
+                    f"npm:{p['identifier']}@{p['version']}",
+                    bool(p.get("version_found")),
+                    ind,
+                    bool(p.get("version_found")) == ind,
+                )
+            )
         elif p["type"] == "pypi":
             try:
-                req = urllib.request.Request(f"https://pypi.org/simple/{p['identifier']}/", headers={"Accept": "application/vnd.pypi.simple.v1+json"})
+                req = urllib.request.Request(
+                    f"https://pypi.org/simple/{p['identifier']}/",
+                    headers={"Accept": "application/vnd.pypi.simple.v1+json"},
+                )
                 vers = json.load(urllib.request.urlopen(req, timeout=30)).get("versions", [])
                 ind = p["version"] in vers
             except urllib.error.HTTPError as e:
@@ -173,7 +203,14 @@ def recheck(entry, sig, r):
             except Exception:
                 ind = U
             if ind != U:
-                rows.append((f"pypi:{p['identifier']}=={p['version']}", bool(p.get("version_found")), ind, bool(p.get("version_found")) == ind))
+                rows.append(
+                    (
+                        f"pypi:{p['identifier']}=={p['version']}",
+                        bool(p.get("version_found")),
+                        ind,
+                        bool(p.get("version_found")) == ind,
+                    )
+                )
     site = (sig or {}).get("site")
     if site:
         if s.get("websiteUrl") and site.get("docs_ok") != U:
@@ -181,9 +218,15 @@ def recheck(entry, sig, r):
             if ind != U:
                 rows.append(("docs_page", site.get("docs_ok"), ind, bool(site.get("docs_ok")) == ind))
         if site.get("security_txt") not in (U,):
-            hosts = {re.sub(r"^https?://([^/]+).*", r"\1", u) for u in [s.get("websiteUrl")] + [x.get("url") for x in s.get("remotes", [])] if u}
+            hosts = {
+                re.sub(r"^https?://([^/]+).*", r"\1", u)
+                for u in [s.get("websiteUrl")] + [x.get("url") for x in s.get("remotes", [])]
+                if u
+            }
             found = any(http_ok(f"https://{h}/.well-known/security.txt", security_txt_ok) is True for h in hosts)
-            rows.append(("security_txt", bool(site.get("security_txt")), found, bool(site.get("security_txt")) == found))
+            rows.append(
+                ("security_txt", bool(site.get("security_txt")), found, bool(site.get("security_txt")) == found)
+            )
     return rows
 
 
@@ -254,17 +297,29 @@ def main(reg_path, sig_path, out_dir, n, seed):
                 disagree += 1
                 if row[0] == "ownership":
                     critical.append(r["name"])
-        audit.append({"stratum": stratum, "name": r["name"], "score": r["score"], "coverage": r["coverage"],
-                      "status": r["status"], "evidence": r["evidence"], "recheck": rows,
-                      "page": f"https://synthfide.com/mcp/s/{r['name']}/"})
+        audit.append(
+            {
+                "stratum": stratum,
+                "name": r["name"],
+                "score": r["score"],
+                "coverage": r["coverage"],
+                "status": r["status"],
+                "evidence": r["evidence"],
+                "recheck": rows,
+                "page": f"https://synthfide.com/mcp/s/{r['name']}/",
+            }
+        )
     os.makedirs(out_dir, exist_ok=True)
     json.dump(audit, open(os.path.join(out_dir, "sample.json"), "w"), ensure_ascii=False, indent=1)
     sc = [r["score"] for r in results if r["score"] is not None]
     dist = Counter(min(x // 10 * 10, 90) for x in sc)
-    lines = ["# MCP Transparency Score audit", "",
-             f"- Servers evaluated: {len(results)}; scored: {len(sc)}; pending: {len(results) - len(sc)}",
-             f"- Score distribution (bucket: count): " + ", ".join(f"{k}: {dist[k]}" for k in sorted(dist)),
-             f"- Status counts per check:"]
+    lines = [
+        "# MCP Transparency Score audit",
+        "",
+        f"- Servers evaluated: {len(results)}; scored: {len(sc)}; pending: {len(results) - len(sc)}",
+        f"- Score distribution (bucket: count): " + ", ".join(f"{k}: {dist[k]}" for k in sorted(dist)),
+        f"- Status counts per check:",
+    ]
     for c in S.CHECKS:
         cnt = Counter(r["status"][c[0]].split(":")[0] for r in results)
         lines.append(f"  - {c[0]}: " + ", ".join(f"{k} {v}" for k, v in cnt.most_common()))
@@ -272,9 +327,14 @@ def main(reg_path, sig_path, out_dir, n, seed):
     lines += [f"- {n}: {why}" for n, why in bad[:50]]
     total = agree + disagree
     rate = disagree / total if total else 0
-    lines += ["", f"## Independent re-check of {len(audit)} sampled servers",
-              f"- Results compared: {total}; agree: {agree}; disagree: {disagree} ({rate:.1%})",
-             f"- Source-ownership disagreements (zero tolerance): {len(critical)}" + (": " + ", ".join(critical) if critical else ""), ""]
+    lines += [
+        "",
+        f"## Independent re-check of {len(audit)} sampled servers",
+        f"- Results compared: {total}; agree: {agree}; disagree: {disagree} ({rate:.1%})",
+        f"- Source-ownership disagreements (zero tolerance): {len(critical)}"
+        + (": " + ", ".join(critical) if critical else ""),
+        "",
+    ]
     for a in audit:
         dis = [x for x in a["recheck"] if x[3] is False]
         lines.append(f"### [{a['stratum']}] {a['name']}: score {a['score']} (coverage {a['coverage']:.0%})")
@@ -286,7 +346,7 @@ def main(reg_path, sig_path, out_dir, n, seed):
             lines.append(f"  - **{len(dis)} disagreement(s)**")
         lines.append("")
     open(os.path.join(out_dir, "report.md"), "w").write("\n".join(lines))
-    print("\n".join(lines[:12 + len(S.CHECKS)]))
+    print("\n".join(lines[: 12 + len(S.CHECKS)]))
     print(f"re-check: {agree} agree, {disagree} disagree ({rate:.1%}); invariant violations: {len(bad)}")
     print(f"ownership disagreements (zero tolerance): {len(critical)}")
     if total < MIN_COMPARED:

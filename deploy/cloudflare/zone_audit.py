@@ -3,6 +3,7 @@
   python zone_audit.py           prints each setting, the value it should have, and whether it does
 Needs CLOUDFLARE_API_TOKEN with Zone Settings: Read (Bot Management: Read for the bot settings).
 """
+
 import json
 import os
 import sys
@@ -12,7 +13,10 @@ import routes  # noqa: E402
 
 # setting id -> (wanted value, why)
 WANT = {
-    "browser_check": ("off", "Browser Integrity Check answers 403 (error 1010) to plain HTTP clients such as Python's urllib"),
+    "browser_check": (
+        "off",
+        "Browser Integrity Check answers 403 (error 1010) to plain HTTP clients such as Python's urllib",
+    ),
     "security_level": (("essentially_off", "low", "medium"), "higher levels put challenge pages in front of agents"),
     "challenge_ttl": (None, ""),
     "ssl": (("full", "strict"), "the site has no origin; Full keeps a fallback to GitHub Pages encrypted"),
@@ -40,8 +44,16 @@ def main():
         print(f"{'ok ' if ok else 'FIX'} {k} = {json.dumps(v)}" + ("" if ok else f"  (want {want}: {why})"))
     try:
         b = routes.call("GET", f"/zones/{z}/bot_management")["result"]
-        for k in ("fight_mode", "ai_bots_protection", "crawler_protection", "enable_js", "is_robots_txt_managed",
-                  "sbfm_definitely_automated", "sbfm_likely_automated", "sbfm_verified_bots"):
+        for k in (
+            "fight_mode",
+            "ai_bots_protection",
+            "crawler_protection",
+            "enable_js",
+            "is_robots_txt_managed",
+            "sbfm_definitely_automated",
+            "sbfm_likely_automated",
+            "sbfm_verified_bots",
+        ):
             if k in b:
                 print(f"    bot_management.{k} = {json.dumps(b[k])}")
     except SystemExit as e:
@@ -49,8 +61,14 @@ def main():
     for phase in ("http_request_firewall_custom", "http_request_firewall_managed", "http_ratelimit"):
         try:
             r = routes.call("GET", f"/zones/{z}/rulesets/phases/{phase}/entrypoint")["result"]
-            print(f"    rules {phase}: " + "; ".join(f"{x.get('action')} {x.get('expression', '')[:80]} enabled={x.get('enabled')}"
-                                                     for x in r.get("rules", [])) or "none")
+            print(
+                f"    rules {phase}: "
+                + "; ".join(
+                    f"{x.get('action')} {x.get('expression', '')[:80]} enabled={x.get('enabled')}"
+                    for x in r.get("rules", [])
+                )
+                or "none"
+            )
         except SystemExit as e:
             print(f"    rules {phase}: {str(e)[:120]}")
     print(f"{bad} settings to change")

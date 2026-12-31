@@ -6,15 +6,19 @@
 Needs CLAIM_KEY (derived from the deploy token, as for the claim service). Without it, or when the service cannot be
 reached, fetch writes an empty queue and done reports nothing: the scan goes on without submitted cards.
 """
+
 import json, os, sys, time, urllib.request
 
 API = os.environ.get("SYNTHFIDE_API", "https://mcp.synthfide.com").rstrip("/")
 
 
 def call(key, body):
-    req = urllib.request.Request(API + "/agents/internal", data=json.dumps(body).encode(), method="POST",
-                                 headers={"authorization": "Bearer " + key, "content-type": "application/json",
-                                          "user-agent": "synthfide-scan"})
+    req = urllib.request.Request(
+        API + "/agents/internal",
+        data=json.dumps(body).encode(),
+        method="POST",
+        headers={"authorization": "Bearer " + key, "content-type": "application/json", "user-agent": "synthfide-scan"},
+    )
     with urllib.request.urlopen(req, timeout=60) as r:
         return json.loads(r.read())
 
@@ -38,6 +42,7 @@ def sync_sites(key, signals):
     """Send only public declarations and withdrawals, independently of user queries."""
     import agent_card as A
     import agent_score as S
+
     tracked = set(call(key, {"action": "sites"})["cards"])
     seen = set()
     by_profile = {}

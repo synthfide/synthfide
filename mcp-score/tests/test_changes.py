@@ -1,4 +1,5 @@
 """Replay fixed Registry days, including servers with no published score."""
+
 import json
 from pathlib import Path
 import sys
@@ -17,17 +18,29 @@ NAME = "com.example/demo"
 
 
 def entry(name=NAME, npm="one", pypi="two", image="three", repo="a/demo", url=URL):
-    return {"server": {"name": name, "version": "1", "repository": {"url": "https://github.com/" + repo},
-                       "packages": [{"registryType": k, "identifier": v} for k, v in
-                                    [("npm", npm), ("pypi", pypi), ("oci", image)] if v],
-                       "remotes": [{"type": "streamable-http", "url": url}]}}
+    return {
+        "server": {
+            "name": name,
+            "version": "1",
+            "repository": {"url": "https://github.com/" + repo},
+            "packages": [
+                {"registryType": k, "identifier": v} for k, v in [("npm", npm), ("pypi", pypi), ("oci", image)] if v
+            ],
+            "remotes": [{"type": "streamable-http", "url": url}],
+        }
+    }
 
 
 def scoped_snapshot(*hosts):
     e = entry()
-    e["server"]["packages"] = [{"registryType": "npm", "identifier": "@team/tool",
-                                 **({"registryBaseUrl": f"https://{host}.example"} if host else {})}
-                                for host in hosts]
+    e["server"]["packages"] = [
+        {
+            "registryType": "npm",
+            "identifier": "@team/tool",
+            **({"registryBaseUrl": f"https://{host}.example"} if host else {}),
+        }
+        for host in hosts
+    ]
     return CH.observe(e, {}, None)
 
 
@@ -45,9 +58,17 @@ def inputs(day, props, name="save", **annotations):
 
 def write_legacy_baseline(directory, **fields):
     # The original snapshot stored only the effective repository and lowercased URLs.
-    rec = {"namespace": "com.example", "npm": ["one"], "pypi": ["two"], "oci": ["three"],
-           "repository": "https://github.com/a/demo", "owner": "a", "remotes": [URL],
-           "methods": {URL: ["streamable-http"]}, **fields}
+    rec = {
+        "namespace": "com.example",
+        "npm": ["one"],
+        "pypi": ["two"],
+        "oci": ["three"],
+        "repository": "https://github.com/a/demo",
+        "owner": "a",
+        "remotes": [URL],
+        "methods": {URL: ["streamable-http"]},
+        **fields,
+    }
     path = Path(directory) / "changes.json.gz"
     H._write_gz(path, H._canon({"date": "2026-01-01", "servers": {NAME: rec}, "events": {}}))
     return path
@@ -64,9 +85,16 @@ class Changes(unittest.TestCase):
             path = str(root / "tools-kept.json.gz")
             TL.save_state(path, new)
             H.update(h, [entry()], {}, "2026-01-02", tools=TL.load_state(path))
-            rows = [{"date": "2026-01-02", "via": URL, "field": "parameters",
-                     "from": ["old", "path"], "to": ["limit", "path", "target"],
-                     "server_text": {"tool": "save", "flagged": [{"name": "target", "kinds": ["url"]}]}}]
+            rows = [
+                {
+                    "date": "2026-01-02",
+                    "via": URL,
+                    "field": "parameters",
+                    "from": ["old", "path"],
+                    "to": ["limit", "path", "target"],
+                    "server_text": {"tool": "save", "flagged": [{"name": "target", "kinds": ["url"]}]},
+                }
+            ]
             self.assertEqual(H.recent_changes(h, "2026-01-31"), {NAME: rows})
             self.assertFalse(H.recent_changes(h, "2026-02-01"))
             (root / "r").write_text(json.dumps([entry()]))
@@ -76,8 +104,15 @@ class Changes(unittest.TestCase):
             page = (root / "mcp/s" / NAME / "index.html").read_text(encoding="utf-8")
             api = json.loads((root / "mcp/api" / (NAME + ".json")).read_text(encoding="utf-8"))
             self.assertEqual(api["changes"], rows)
-            for word in ("Tool parameters", "工具参数", "old, path</code> → <code>limit, path, target",
-                         "New parameter", "新增参数", "网址", "<code>target</code>"):
+            for word in (
+                "Tool parameters",
+                "工具参数",
+                "old, path</code> → <code>limit, path, target",
+                "New parameter",
+                "新增参数",
+                "网址",
+                "<code>target</code>",
+            ):
                 self.assertIn(word, page)
             self.assertNotIn("Load any URL", page)
             new["servers"][TL.key_of(URL)]["hidden"] = {"why": "private"}
@@ -89,9 +124,12 @@ class Changes(unittest.TestCase):
     def test_parameter_baseline_gaps_and_deletion(self):
         legacy = state("2026-01-01", [("save", None, None)])
         doc = CH.advance({}, [entry()], {}, legacy, "2026-01-01")
-        for day, tools in [("2026-01-02", inputs("2026-01-02", {"cmd": {}, "x": {}})),
-                           ("2026-01-03", inputs("2026-01-03", {"x": {"description": "any URL"}, "cmd": {}})),
-                           ("2026-01-04", None), ("2026-01-05", inputs("2026-01-01", {}))]:
+        for day, tools in [
+            ("2026-01-02", inputs("2026-01-02", {"cmd": {}, "x": {}})),
+            ("2026-01-03", inputs("2026-01-03", {"x": {"description": "any URL"}, "cmd": {}})),
+            ("2026-01-04", None),
+            ("2026-01-05", inputs("2026-01-01", {})),
+        ]:
             doc = CH.advance(doc, [entry()], {}, tools, day)
             self.assertFalse(doc["events"])
         day = "2026-01-06"
@@ -99,8 +137,19 @@ class Changes(unittest.TestCase):
         self.assertEqual([r["field"] for r in renamed["events"][NAME]], ["tools", "tools"])
         empty = CH.advance(doc, [entry()], {}, inputs(day, {}), day)
         rows = empty["events"][NAME]
-        self.assertEqual(rows, [{"date": day, "field": "parameters", "from": ["cmd", "x"], "to": [],
-                                 "via": URL, "server_text": {"tool": "save"}}])
+        self.assertEqual(
+            rows,
+            [
+                {
+                    "date": day,
+                    "field": "parameters",
+                    "from": ["cmd", "x"],
+                    "to": [],
+                    "via": URL,
+                    "server_text": {"tool": "save"},
+                }
+            ],
+        )
         self.assertIn("无参数", build.changes_html(rows))
         day = "2026-01-07"
         more = CH.advance(empty, [entry()], {}, inputs(day, {"cmd": {}}, readOnlyHint=False), day)
@@ -125,21 +174,29 @@ class Changes(unittest.TestCase):
     def test_registry_rename_with_shared_package_names(self):
         def snapshot(*pairs):
             e = entry()
-            e["server"]["packages"] = [{"registryType": "npm", "identifier": name,
-                                         "registryBaseUrl": f"https://{host}.example"} for host, name in pairs]
+            e["server"]["packages"] = [
+                {"registryType": "npm", "identifier": name, "registryBaseUrl": f"https://{host}.example"}
+                for host, name in pairs
+            ]
             return CH.observe(e, {}, None)
 
         shared = [("b", "y"), ("c", "x")]
         day = "2026-01-02"
-        change = {"date": day, "field": "registry",
-                  "from": ["npm https://a.example · x"], "to": ["npm https://a.example · y"]}
+        change = {
+            "date": day,
+            "field": "registry",
+            "from": ["npm https://a.example · x"],
+            "to": ["npm https://a.example · y"],
+        }
         old, new = snapshot(("a", "x"), *shared), snapshot(("a", "y"), *shared)
         self.assertEqual(old["npm"], new["npm"])
         self.assertEqual(CH.diff(old, new, day), [change])
         self.assertEqual(CH.diff(old, snapshot(*shared), day), [dict(change, to=None)])
         self.assertEqual(CH.diff(snapshot(*shared), new, day), [{**change, "from": None}])
-        self.assertEqual(CH.diff(snapshot(("a", "x"), ("b", "y")), snapshot(("a", "y"), ("b", "y")), day),
-                         [change, {"date": day, "field": "npm", "from": ["x", "y"], "to": ["y"]}])
+        self.assertEqual(
+            CH.diff(snapshot(("a", "x"), ("b", "y")), snapshot(("a", "y"), ("b", "y")), day),
+            [change, {"date": day, "field": "npm", "from": ["x", "y"], "to": ["y"]}],
+        )
         for other in ([], shared):
             old = snapshot(("a", "x"), *other, ("d", "first"))
             new = snapshot(("a", "y"), *other, ("d", "second"))
@@ -183,8 +240,10 @@ class Changes(unittest.TestCase):
                 with self.subTest(before=old["sources"], after=new["sources"]):
                     self.assertEqual(CH.diff(old, new, day), [])
             extra = scoped_snapshot(*shared, None, None, "b")
-            self.assertEqual(CH.diff(missing, extra, day), [
-                {"date": day, "field": "registry", "from": None, "to": ["npm https://b.example · @team/tool"]}])
+            self.assertEqual(
+                CH.diff(missing, extra, day),
+                [{"date": day, "field": "registry", "from": None, "to": ["npm https://b.example · @team/tool"]}],
+            )
 
     def test_unknown_sources_only_offset_as_many_addresses_as_blanks(self):
         day = "2026-01-02"
@@ -202,8 +261,12 @@ class Changes(unittest.TestCase):
         missing, filled = scoped_snapshot("a", None), scoped_snapshot("a", "b")
         self.assertEqual(CH.diff(missing, filled, day), [])
         self.assertEqual(CH.diff(filled, missing, day), [])
-        change = {"date": day, "field": "registry",
-                  "from": ["npm https://a.example · @team/tool"], "to": ["npm https://c.example · @team/tool"]}
+        change = {
+            "date": day,
+            "field": "registry",
+            "from": ["npm https://a.example · @team/tool"],
+            "to": ["npm https://c.example · @team/tool"],
+        }
         self.assertEqual(CH.diff(filled, scoped_snapshot("c", "b"), day), [change])
         self.assertEqual(CH.diff(missing, scoped_snapshot("c", None), day), [change])
         # One address fills the blank. The other is new, but we cannot tell which.
@@ -215,8 +278,9 @@ class Changes(unittest.TestCase):
     def test_registry_sources_are_paired_normalized_and_private(self):
         def observe(*packages):
             e = entry()
-            e["server"]["packages"] = [dict(registryType=k, identifier=n, registryBaseUrl=u, version=v)
-                                       for k, n, u, v in packages]
+            e["server"]["packages"] = [
+                dict(registryType=k, identifier=n, registryBaseUrl=u, version=v) for k, n, u, v in packages
+            ]
             return CH.observe(e, {}, None)
 
         a, b = "https://a.example", "https://b.example"
@@ -224,9 +288,17 @@ class Changes(unittest.TestCase):
         same = observe(("npm", "y@2", b, "2"), ("npm", "@s/x", "https://A.example:443/", "2"))
         self.assertFalse(CH.diff(old, same, "2026-01-01"))
         swapped = observe(("npm", "@s/x", b, "1"), ("npm", "y", a, "1"))
-        self.assertEqual(CH.diff(old, swapped, "2026-01-02"), [
-            {"date": "2026-01-02", "field": "registry",
-             "from": [f"npm {a} · @s/x", f"npm {b} · y"], "to": [f"npm {a} · y", f"npm {b} · @s/x"]}])
+        self.assertEqual(
+            CH.diff(old, swapped, "2026-01-02"),
+            [
+                {
+                    "date": "2026-01-02",
+                    "field": "registry",
+                    "from": [f"npm {a} · @s/x", f"npm {b} · y"],
+                    "to": [f"npm {a} · y", f"npm {b} · @s/x"],
+                }
+            ],
+        )
         del old["sources"]
         self.assertFalse(CH.diff(old, swapped, "2026-01-02"))
         other = observe(("nuget", "Demo", a + "/?token=private-value", "1"))
@@ -274,35 +346,54 @@ class Changes(unittest.TestCase):
                 day = f"2026-11-{i:02d}"
                 url = URL if i < 5 else next_url
                 n = NAME if i < 7 else moved
-                changing = entry(n, "one" if i < 2 else None if i == 12 else "next",
-                                 "two" if i < 3 else "other", "three" if i < 4 else "ghcr.io/a/new:latest",
-                                 "a/demo" if i < 6 else "b/demo", url)
+                changing = entry(
+                    n,
+                    "one" if i < 2 else None if i == 12 else "next",
+                    "two" if i < 3 else "other",
+                    "three" if i < 4 else "ghcr.io/a/new:latest",
+                    "a/demo" if i < 6 else "b/demo",
+                    url,
+                )
                 marks = [("save", i < 9, None if i < 10 else i < 30)]
                 if 8 <= i < 11:
                     marks.append(("list", True, None))
-                stable = entry("org.sample/steady", "ONE" if i % 2 else "one", "My_Pkg" if i % 2 else "my.pkg",
-                               "docker.io/library/three:" + str(i), "A/DEMO.git/" if i % 2 else "a/demo",
-                               "https://SAMPLE.org:443/mcp/" if i % 2 else "https://sample.org/mcp")
+                stable = entry(
+                    "org.sample/steady",
+                    "ONE" if i % 2 else "one",
+                    "My_Pkg" if i % 2 else "my.pkg",
+                    "docker.io/library/three:" + str(i),
+                    "A/DEMO.git/" if i % 2 else "a/demo",
+                    "https://SAMPLE.org:443/mcp/" if i % 2 else "https://sample.org/mcp",
+                )
                 stable["server"]["version"] = str(i)
                 if i % 2:
                     stable["server"]["packages"].reverse()
                     stable["server"] = dict(reversed(stable["server"].items()))
-                H.update(d, [changing, stable], {}, day, tools=state(day, marks[::(-1 if i % 2 else 1)], url))
+                H.update(d, [changing, stable], {}, day, tools=state(day, marks[:: (-1 if i % 2 else 1)], url))
                 result = H.recent_changes(d, day)
                 self.assertEqual(set(result), {n} if i > 1 else set())
-                self.assertEqual([(e["date"], e["field"], e["from"], e["to"]) for e in result.get(n, [])],
-                                 [(f"2026-11-{j:02d}", k, a, b) for j, k, a, b in
-                                  sorted(expected, key=lambda row: -row[0]) if j <= i])
-            self.assertEqual([e["server_text"]["tool"] for e in result[moved] if "server_text" in e],
-                             ["save", "list", "save", "save", "list"])
+                self.assertEqual(
+                    [(e["date"], e["field"], e["from"], e["to"]) for e in result.get(n, [])],
+                    [
+                        (f"2026-11-{j:02d}", k, a, b)
+                        for j, k, a, b in sorted(expected, key=lambda row: -row[0])
+                        if j <= i
+                    ],
+                )
+            self.assertEqual(
+                [e["server_text"]["tool"] for e in result[moved] if "server_text" in e],
+                ["save", "list", "save", "save", "list"],
+            )
             self.assertEqual(H.verify(d), [])
 
     def test_age_boundaries_and_recovery_after_manifest(self):
         with tempfile.TemporaryDirectory() as d:
             H.update(d, [entry()], {}, "2026-01-01")
+
             def stop(step):
                 if step == "manifest":
                     raise RuntimeError()
+
             with patch.object(H, "_step", stop), self.assertRaises(RuntimeError):
                 H.update(d, [entry(npm="two")], {}, "2026-01-02")
             self.assertTrue(H.update(d, [entry()], {}, "2026-01-02")["skipped"])
@@ -322,8 +413,9 @@ class Changes(unittest.TestCase):
         first = CH.advance({}, [entry(npm="one")], {}, None, "2026-01-01")
         gap = CH.advance(first, [], {}, None, "2026-01-02")
         back = CH.advance(gap, [entry(npm="two")], {}, None, "2026-01-03")
-        self.assertEqual(back["events"], {NAME: [
-            {"date": "2026-01-03", "field": "npm", "from": ["one"], "to": ["two"]}]})
+        self.assertEqual(
+            back["events"], {NAME: [{"date": "2026-01-03", "field": "npm", "from": ["one"], "to": ["two"]}]}
+        )
         self.assertEqual(gap["servers"][NAME]["last_seen"], "2026-01-01")
         self.assertIn(NAME, CH.advance(gap, [], {}, None, "2026-03-31")["servers"])
         self.assertNotIn(NAME, CH.advance(gap, [], {}, None, "2026-04-01")["servers"])
@@ -343,8 +435,7 @@ class Changes(unittest.TestCase):
         self.assertEqual(set(only_b["servers"]), {a, b})
         # A history written before absent servers were retained can have events without a baseline.
         only_a["servers"].pop(b, None)
-        self.assertEqual(CH.advance(only_a, [entry(b, "beta")], sig, None, "2026-01-04")["events"],
-                         both["events"])
+        self.assertEqual(CH.advance(only_a, [entry(b, "beta")], sig, None, "2026-01-04")["events"], both["events"])
 
     def test_single_shared_identifier_or_conflicting_ids_cannot_move_history(self):
         other = "org.b/demo"
@@ -364,8 +455,10 @@ class Changes(unittest.TestCase):
         history = [{"date": "2026-01-01", "field": "npm", "from": ["old"], "to": ["one"]}]
         self.assertEqual(first["events"], {a: history})
         moved = CH.advance(first, [entry(other), entry(b)], sig, None, "2026-01-02")
-        self.assertEqual(moved["events"], {b: [
-            {"date": "2026-01-02", "field": "namespace", "from": "org.a", "to": "org.b"}, *history]})
+        self.assertEqual(
+            moved["events"],
+            {b: [{"date": "2026-01-02", "field": "namespace", "from": "org.a", "to": "org.b"}, *history]},
+        )
         self.assertEqual({n: r["repo_id"] for n, r in moved["servers"].items()}, {b: 101, other: 202})
         partial = CH.advance(first, [entry(other), entry(b)], {b: sig[b]}, None, "2026-01-02")
         self.assertEqual(partial["events"], moved["events"])
@@ -382,8 +475,10 @@ class Changes(unittest.TestCase):
         self.assertEqual(first["events"], {b: history})
         reg = [entry(renamed), entry(c)]
         moved = CH.advance(first, reg, sig, None, "2026-01-02")
-        self.assertEqual(moved["events"], {c: [
-            {"date": "2026-01-02", "field": "namespace", "from": "org.b", "to": "org.c"}, *history]})
+        self.assertEqual(
+            moved["events"],
+            {c: [{"date": "2026-01-02", "field": "namespace", "from": "org.b", "to": "org.c"}, *history]},
+        )
         self.assertEqual(set(moved["servers"]), {renamed, c})
         self.assertEqual(CH.advance(moved, reg, sig, None, "2026-01-03")["events"], moved["events"])
 
@@ -403,8 +498,9 @@ class Changes(unittest.TestCase):
         for day1, day2 in [(scan, {}), ({}, scan)]:
             first = CH.advance({}, [entry(a)], day1, None, "2026-01-01")
             moved = CH.advance(first, [entry(b)], day2, None, "2026-01-02")
-            self.assertEqual(moved["events"], {b: [
-                {"date": "2026-01-02", "field": "namespace", "from": "org.a", "to": "org.b"}]})
+            self.assertEqual(
+                moved["events"], {b: [{"date": "2026-01-02", "field": "namespace", "from": "org.a", "to": "org.b"}]}
+            )
             self.assertEqual(set(moved["servers"]), {b})
             self.assertEqual(moved["servers"][b]["repo_id"], 101)
             restored = CH.advance(moved, [entry(b)], scan, None, "2026-01-03")
@@ -414,8 +510,12 @@ class Changes(unittest.TestCase):
         a, b, c = "org.a/demo", "org.b/demo", "org.c/demo"
         scan = {n: {"github": {"repo_id": 101}} for n in (a, b)}
         first = CH.advance({}, [entry(a)], scan, None, "2026-01-01")
-        for reg in ([entry(b, pypi="other")], [entry(b, url=URL + "/other")], [entry(b, repo="x/y")],
-                    [entry(b), entry(c)]):
+        for reg in (
+            [entry(b, pypi="other")],
+            [entry(b, url=URL + "/other")],
+            [entry(b, repo="x/y")],
+            [entry(b), entry(c)],
+        ):
             result = CH.advance(first, reg, {}, None, "2026-01-02")
             self.assertFalse(result["events"])
             self.assertIn(a, result["servers"])
@@ -427,8 +527,9 @@ class Changes(unittest.TestCase):
         sig = {n: {"github": {"repo_id": i}} for n, i in [(a, 101), (b, 101), (c, 202)]}
         first = CH.advance({}, [entry(a), entry(c, repo="c/demo")], sig, None, "2026-01-01")
         moved = CH.advance(first, [entry(b), entry(c, repo="c/demo")], sig, None, "2026-01-02")
-        self.assertEqual(moved["events"], {b: [
-            {"date": "2026-01-02", "field": "namespace", "from": "org.a", "to": "org.b"}]})
+        self.assertEqual(
+            moved["events"], {b: [{"date": "2026-01-02", "field": "namespace", "from": "org.a", "to": "org.b"}]}
+        )
         self.assertEqual(set(moved["servers"]), {b, c})
 
     def test_concurrent_moves_require_unique_repository_ids(self):
@@ -437,16 +538,14 @@ class Changes(unittest.TestCase):
         first = CH.advance({}, [entry(a), entry(c)], sig, None, "2026-01-01")
         reg = [entry(d), entry(b)]
         moved = CH.advance(first, reg, sig, None, "2026-01-02")
-        self.assertEqual({n: rows[0]["from"] for n, rows in moved["events"].items()},
-                         {b: "org.a", d: "org.c"})
+        self.assertEqual({n: rows[0]["from"] for n, rows in moved["events"].items()}, {b: "org.a", d: "org.c"})
         sig[d] = sig[b]
         self.assertFalse(CH.advance(first, reg, sig, None, "2026-01-02")["events"])
 
     def test_legacy_discovered_repository_survives_scan_gap(self):
         e = entry()
         del e["server"]["repository"]
-        scan = {NAME: {"github": {"owner": "a", "repo": "demo", "via": "npm",
-                                  "full_name": "B/demo", "repo_id": 101}}}
+        scan = {NAME: {"github": {"owner": "a", "repo": "demo", "via": "npm", "full_name": "B/demo", "repo_id": 101}}}
         with tempfile.TemporaryDirectory() as d:
             path = write_legacy_baseline(d, owner="b", repo_id=101)
             H.update(d, [e], {}, "2026-01-02")
@@ -454,24 +553,24 @@ class Changes(unittest.TestCase):
             self.assertFalse(gap["events"])
             rec = gap["servers"][NAME]
             self.assertIsNone(rec["declared_repository"])
-            self.assertEqual((rec["repository"], rec["owner"], rec["repo_id"]),
-                             ("https://github.com/a/demo", "b", 101))
+            self.assertEqual((rec["repository"], rec["owner"], rec["repo_id"]), ("https://github.com/a/demo", "b", 101))
             H.update(d, [e], scan, "2026-01-03")
             self.assertFalse(H._read_gz(path)["events"])
             H.update(d, [entry(repo="c/demo")], {}, "2026-01-04")
-            self.assertEqual([r["field"] for r in H.recent_changes(d, "2026-01-04")[NAME]],
-                             ["repository", "owner"])
+            self.assertEqual([r["field"] for r in H.recent_changes(d, "2026-01-04")[NAME]], ["repository", "owner"])
 
     def test_scan_gap_preserves_owner_and_discovered_repository(self):
-        sig = {NAME: {"github": {"owner": "a", "repo": "demo", "via": "npm",
-                                 "full_name": "B/demo", "repo_id": 101}}}
+        sig = {NAME: {"github": {"owner": "a", "repo": "demo", "via": "npm", "full_name": "B/demo", "repo_id": 101}}}
         for declared in (True, False):
             e = entry()
             if not declared:
                 del e["server"]["repository"]
             first = CH.advance({}, [e], sig, None, "2026-01-01")
-            for missing in ({}, {NAME: {"entry_fp": "old", "github": {"full_name": "C/demo"}}},
-                            {NAME: {"github": {"owner": "a"}}}):
+            for missing in (
+                {},
+                {NAME: {"entry_fp": "old", "github": {"full_name": "C/demo"}}},
+                {NAME: {"github": {"owner": "a"}}},
+            ):
                 gap = CH.advance(first, [e], missing, None, "2026-01-02")
                 restored = CH.advance(gap, [e], sig, None, "2026-01-03")
                 self.assertFalse(restored["events"])
@@ -483,8 +582,9 @@ class Changes(unittest.TestCase):
             self.assertNotIn("repo_id", changed["servers"][NAME])
             returned = {NAME: {"github": {**sig[NAME]["github"], "full_name": "A/demo"}}}
             changed = CH.advance(gap, [e], returned, None, "2026-01-03")
-            self.assertEqual(changed["events"][NAME], [
-                {"date": "2026-01-03", "field": "owner", "from": "b", "to": "a"}])
+            self.assertEqual(
+                changed["events"][NAME], [{"date": "2026-01-03", "field": "owner", "from": "b", "to": "a"}]
+            )
 
     def test_endpoint_move_compares_tools_and_permissions(self):
         url = "https://mcp.example.com/api/mcp"
@@ -493,9 +593,10 @@ class Changes(unittest.TestCase):
         first = CH.advance({}, [entry()], {}, old, "2026-01-01")
         rows = CH.advance(first, [entry(url=url)], {}, new, "2026-01-02")["events"][NAME]
         self.assertEqual(rows[0]["field"], "remotes")
-        self.assertEqual([(r["field"], r["server_text"]["tool"], r["from"], r["to"], r["via"])
-                          for r in rows[1:]], [("tools", "delete", False, True, url),
-                                               ("readOnlyHint", "save", True, False, url)])
+        self.assertEqual(
+            [(r["field"], r["server_text"]["tool"], r["from"], r["to"], r["via"]) for r in rows[1:]],
+            [("tools", "delete", False, True, url), ("readOnlyHint", "save", True, False, url)],
+        )
         self.assertEqual(CH.visible(rows, entry(url=url), new), rows)
         self.assertEqual(CH.visible(rows, entry(url=url), None), rows[:1])
 
@@ -508,8 +609,7 @@ class Changes(unittest.TestCase):
         stale = CH.advance(gap, [entry()], scan("2025-12-31", "A"), None, "2026-01-03")
         self.assertFalse(stale["events"])
         fresh = CH.advance(stale, [entry()], scan("2026-01-04", "C"), None, "2026-01-04")
-        self.assertEqual(fresh["events"][NAME], [
-            {"date": "2026-01-04", "field": "owner", "from": "b", "to": "c"}])
+        self.assertEqual(fresh["events"][NAME], [{"date": "2026-01-04", "field": "owner", "from": "b", "to": "c"}])
 
     def test_legacy_lowercase_remote_upgrades_once(self):
         url = "https://mcp.example.com/Public/mcp"
@@ -521,8 +621,10 @@ class Changes(unittest.TestCase):
             self.assertFalse(upgraded["events"])
             self.assertEqual(upgraded["servers"][NAME]["remotes"], [url])
             H.update(d, [entry(url=lower)], {}, "2026-01-03")
-            self.assertEqual(H.recent_changes(d, "2026-01-03"), {NAME: [
-                {"date": "2026-01-03", "field": "remotes", "from": [url], "to": [lower]}]})
+            self.assertEqual(
+                H.recent_changes(d, "2026-01-03"),
+                {NAME: [{"date": "2026-01-03", "field": "remotes", "from": [url], "to": [lower]}]},
+            )
 
     def test_legacy_remote_upgrade_preserves_other_changes(self):
         url = "https://mcp.example.com/Public/mcp"
@@ -530,10 +632,12 @@ class Changes(unittest.TestCase):
         e = entry(url=url)
         e["server"]["remotes"].append({"type": "streamable-http", "url": moved})
         with tempfile.TemporaryDirectory() as d:
-            path = write_legacy_baseline(d, remotes=sorted([url.lower(), URL]),
-                                         methods={url.lower(): ["sse"], URL: ["streamable-http"]},
-                                         lists={URL: {"at": "2026-01-01T12:00:00Z",
-                                                      "marks": {"save": [True, False]}}})
+            path = write_legacy_baseline(
+                d,
+                remotes=sorted([url.lower(), URL]),
+                methods={url.lower(): ["sse"], URL: ["streamable-http"]},
+                lists={URL: {"at": "2026-01-01T12:00:00Z", "marks": {"save": [True, False]}}},
+            )
             new = state("2026-01-02", [("save", False, False)], moved)
             H.update(d, [e], {}, "2026-01-02", tools=new)
             rows = H._read_gz(path)["events"][NAME]
@@ -546,12 +650,15 @@ class Changes(unittest.TestCase):
         url = "https://mcp.example.com/Public/mcp"
         b = "org.b/demo"
         with tempfile.TemporaryDirectory() as d:
-            path = write_legacy_baseline(d, repo_id=101, remotes=[url.lower()],
-                                         methods={url.lower(): ["streamable-http"]})
+            path = write_legacy_baseline(
+                d, repo_id=101, remotes=[url.lower()], methods={url.lower(): ["streamable-http"]}
+            )
             H.update(d, [entry(b, url=url)], {}, "2026-01-02")
             moved = H._read_gz(path)
-            self.assertEqual(moved["events"], {b: [
-                {"date": "2026-01-02", "field": "namespace", "from": "com.example", "to": "org.b"}]})
+            self.assertEqual(
+                moved["events"],
+                {b: [{"date": "2026-01-02", "field": "namespace", "from": "com.example", "to": "org.b"}]},
+            )
             self.assertEqual(moved["servers"][b]["repo_id"], 101)
             # A later move must use the case-sensitive baseline.
             later = CH.advance(moved, [entry(NAME, url=url.lower())], {}, None, "2026-01-03")
@@ -572,8 +679,9 @@ class Changes(unittest.TestCase):
         self.assertEqual(CH.address("HTTPS://MCP.EXAMPLE.COM:443/Public/mcp/"), before)
         first = CH.advance({}, [entry(url=before)], {}, None, "2026-01-01")
         changed = CH.advance(first, [entry(url=after)], {}, None, "2026-01-02")
-        self.assertEqual(changed["events"], {NAME: [
-            {"date": "2026-01-02", "field": "remotes", "from": [before], "to": [after]}]})
+        self.assertEqual(
+            changed["events"], {NAME: [{"date": "2026-01-02", "field": "remotes", "from": [before], "to": [after]}]}
+        )
 
     def test_tool_case_collision_is_local_to_its_group(self):
         stable = [("a", True, None), ("A", False, None)]
@@ -605,8 +713,9 @@ class Changes(unittest.TestCase):
     def test_owner_change_without_repository_edit_and_stale_signals(self):
         old = CH.observe(entry(), {"github": {"owner": "A"}}, None)
         new = CH.observe(entry(), {"github": {"owner": "a", "full_name": "B/demo"}}, None)
-        self.assertEqual(CH.diff(old, new, "2026-01-01"),
-                         [{"date": "2026-01-01", "field": "owner", "from": "a", "to": "b"}])
+        self.assertEqual(
+            CH.diff(old, new, "2026-01-01"), [{"date": "2026-01-01", "field": "owner", "from": "a", "to": "b"}]
+        )
         stale = CH.observe(entry(), {"github": {"owner": "b"}, "entry_fp": "older"}, None)
         self.assertEqual(old, stale)
 
@@ -643,7 +752,14 @@ class Changes(unittest.TestCase):
                 page = (root / "mcp/s" / n / "index.html").read_text(encoding="utf-8")
                 api = json.loads((root / "mcp/api" / (n + ".json")).read_text(encoding="utf-8"))
                 self.assertEqual(api["changes"], H.recent_changes(h, "2026-01-02").get(n, []))
-                for word in ("1 change in the last 30 days", "最近 30 天有 1 项变化", "npm 包名", "one</code> → <code>new"):
+                for word in (
+                    "1 change in the last 30 days",
+                    "最近 30 天有 1 项变化",
+                    "npm 包名",
+                    "one</code> → <code>new",
+                ):
                     self.assertEqual(word in page, n == NAME)
-            self.assertNotIn("<script>", build.changes_html([{"date": "2026-01-02", "field": "owner",
-                                                             "from": None, "to": "<script>"}]))
+            self.assertNotIn(
+                "<script>",
+                build.changes_html([{"date": "2026-01-02", "field": "owner", "from": None, "to": "<script>"}]),
+            )

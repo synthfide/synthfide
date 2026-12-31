@@ -1,4 +1,5 @@
 """Keep verified daily records. 保存已核实的每日记录。"""
+
 import base64
 import hashlib
 import json
@@ -17,6 +18,7 @@ def signing_key():
     if not value:
         return None
     from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+
     try:
         return Ed25519PrivateKey.from_private_bytes(base64.b64decode(value, validate=True))
     except ValueError:
@@ -54,19 +56,27 @@ def append(ledger, revision):
         if marker.exists():
             # The saved revision includes the events that have since moved.
             from verify_daily import check_event_tail, window
+
             cutoff = window(marker.read_bytes(), day)[-1]["before"]
             rows = [json.loads(line) for line in latest.splitlines()]
-            check_event_tail([r for r in rows if r["date"] >= cutoff],
-                             (history / "events.jsonl").read_bytes().splitlines(keepends=True))
+            check_event_tail(
+                [r for r in rows if r["date"] >= cutoff],
+                (history / "events.jsonl").read_bytes().splitlines(keepends=True),
+            )
             files["events.jsonl"] = records[day]["files"]["events.jsonl"]
         if records[day]["files"] != files:
             raise ValueError(f"{day} already archived with different files / 当天文件与存档不符")
         return
     key = signing_key()
     public = key.public_key().public_bytes_raw() if key else None
-    record = {"date": day, "rules": head["rules"], "files": files, "revision": revision,
-              "key_sha256": digest(public) if public else None,
-              "previous_sha256": digest(read(previous + ".json")) if previous else None}
+    record = {
+        "date": day,
+        "rules": head["rules"],
+        "files": files,
+        "revision": revision,
+        "key_sha256": digest(public) if public else None,
+        "previous_sha256": digest(read(previous + ".json")) if previous else None,
+    }
     raw = encode(record)
     # Never invent a scan for a missed day. The independent check reports any gap.
     check_history(chain(before + raw), latest)
@@ -128,8 +138,16 @@ def publish(ledger, site):
         shutil.copyfile(archive / "versions.jsonl", dest / "versions.jsonl")
         shutil.copytree(archive / "versions", dest / "versions", dirs_exist_ok=True)
     (dest / "editions.json").write_bytes(encode(editions(archive)))
-    for pattern in ("*.json", "*.json.sig", "*.json.ots", "*.json" + TSR, "*.json" + CERTS,
-                    "*.json" + REKOR, "chain.jsonl", PUBLIC):
+    for pattern in (
+        "*.json",
+        "*.json.sig",
+        "*.json.ots",
+        "*.json" + TSR,
+        "*.json" + CERTS,
+        "*.json" + REKOR,
+        "chain.jsonl",
+        PUBLIC,
+    ):
         for path in archive.glob(pattern):
             shutil.copyfile(path, dest / path.name)
 

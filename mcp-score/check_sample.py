@@ -1,4 +1,5 @@
 """Stable name-only partition shared by the HTML builder and sitemap writer."""
+
 from hashlib import sha256
 
 WIDTH = (1 << 256) * 1_000 // 117_000

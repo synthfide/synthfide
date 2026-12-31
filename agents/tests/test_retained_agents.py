@@ -1,4 +1,5 @@
 """Offline checks of a profile build without the private prefix."""
+
 import json
 import os
 from pathlib import Path
@@ -79,18 +80,25 @@ class RetainedAgents(unittest.TestCase):
     def test_pending_cli_with_no_queue_and_missed_usage_days(self):
         script = HERE.parent / "agent_pending.py"
         queue = self.public / "agents/waiting.json"
-        subprocess.run([sys.executable, script, "replay", queue, "2026-12-07", self.folder, self.root / "psl"], check=True)
+        subprocess.run(
+            [sys.executable, script, "replay", queue, "2026-12-07", self.folder, self.root / "psl"], check=True
+        )
         self.assertFalse(queue.exists())
         self.assertFalse(self.folder.exists())
-        subprocess.run([sys.executable, script, "record", queue, "2026-12-01", self.folder, self.scan,
-                        "--psl", self.root / "psl"], check=True)
+        subprocess.run(
+            [sys.executable, script, "record", queue, "2026-12-01", self.folder, self.scan, "--psl", self.root / "psl"],
+            check=True,
+        )
         self.assertEqual(AH.H.verify(self.folder), [])
         self.assertFalse(queue.exists())
         usage = self.public / "outcomes"
         usage.joinpath("history").mkdir(parents=True)
         (usage / "history/manifest.jsonl").write_text('{"date":"2026-12-04"}\n')
-        subprocess.run([sys.executable, script, "defer", usage / "waiting.json", "2026-12-07"],
-                       env=dict(os.environ, GITHUB_STEP_SUMMARY=str(self.root / "summary")), check=True)
+        subprocess.run(
+            [sys.executable, script, "defer", usage / "waiting.json", "2026-12-07"],
+            env=dict(os.environ, GITHUB_STEP_SUMMARY=str(self.root / "summary")),
+            check=True,
+        )
         self.assertEqual(P.waiting(usage / "waiting.json"), {"2026-12-05": {}, "2026-12-06": {}})
 
     def test_producer_reference_survives_failed_transfer_and_replays_original(self):
@@ -112,9 +120,11 @@ class RetainedAgents(unittest.TestCase):
             first = P.waiting(path)["2026-12-01"]
             self.assertEqual(first.pop("alternatives"), [dict(P.reference(77, 4, "c" * 64), checked=True)])
             self.assertEqual(first, json.loads(pending)["2026-12-01"])
+
             def fetch(args, check):
                 self.assertEqual(args[3:6], ["42", "-n", "agent-pending-2"])
                 Path(args[-1], "agents.json.sealed").write_bytes(original)
+
             with patch.object(P.subprocess, "run", side_effect=fetch):
                 restored = self.root / "settle/agents.json.sealed"
                 P.recover(path, "2026-12-01", restored)
@@ -127,8 +137,9 @@ class RetainedAgents(unittest.TestCase):
         queue = self.public / "agents/waiting.json"
         sealed = self.root / "agents.json.sealed"
         sealed.write_bytes(b"original")
-        with patch.dict(os.environ, GITHUB_RUN_ID="42", GITHUB_RUN_ATTEMPT="2",
-                        GITHUB_STEP_SUMMARY=str(self.root / "summary")):
+        with patch.dict(
+            os.environ, GITHUB_RUN_ID="42", GITHUB_RUN_ATTEMPT="2", GITHUB_STEP_SUMMARY=str(self.root / "summary")
+        ):
             P.defer(queue, "2026-12-01", source=("42", "2", P.hashlib.sha256(sealed.read_bytes()).hexdigest()))
         pending = queue.read_bytes()
 
@@ -150,8 +161,13 @@ class RetainedAgents(unittest.TestCase):
         day = "2026-12-01"
         queue = self.public / "agents/waiting.json"
         sealed = self.root / "agents.json.sealed"
-        with patch.dict(os.environ, CLOUDFLARE_API_TOKEN="offline", GITHUB_RUN_ID="11", GITHUB_RUN_ATTEMPT="1",
-                        GITHUB_STEP_SUMMARY=str(self.root / "summary")):
+        with patch.dict(
+            os.environ,
+            CLOUDFLARE_API_TOKEN="offline",
+            GITHUB_RUN_ID="11",
+            GITHUB_RUN_ATTEMPT="1",
+            GITHUB_STEP_SUMMARY=str(self.root / "summary"),
+        ):
             self.scan.write_text(json.dumps({"x": {"attempted_at": day + "T11:00:00Z"}}))
             P.cache_crypt.main(["cache", "seal", str(self.scan), str(sealed)])
             empty = sealed.read_bytes()
@@ -170,8 +186,10 @@ class RetainedAgents(unittest.TestCase):
                 with patch.object(P.subprocess, "run", side_effect=cause), self.assertRaises(type(cause)):
                     P.defer(queue, day, sealed)
                 self.assertEqual(P.waiting(queue)[day], old)
+
             def fetch(args, check):
                 Path(args[-1], sealed.name).write_bytes({"11": empty, "12": good}[args[3]])
+
             with patch.object(P.subprocess, "run", side_effect=fetch):
                 P.defer(queue, day, sealed)
                 self.assertEqual(P.waiting(queue)[day]["run"], 12)
@@ -190,15 +208,23 @@ class RetainedAgents(unittest.TestCase):
         return self.folder.parent / "waiting.json", day, files, refs
 
     def saved_scans(self, scans):
-        self.enterContext(patch.dict(os.environ, CLOUDFLARE_API_TOKEN="offline", GITHUB_RUN_ATTEMPT="1",
-                                     GITHUB_STEP_SUMMARY=str(self.root / "summary")))
+        self.enterContext(
+            patch.dict(
+                os.environ,
+                CLOUDFLARE_API_TOKEN="offline",
+                GITHUB_RUN_ATTEMPT="1",
+                GITHUB_STEP_SUMMARY=str(self.root / "summary"),
+            )
+        )
         files = {}
         for run, data in scans.items():
             self.scan.write_text(json.dumps(data))
             files[run] = self.root / (run + ".sealed")
             P.cache_crypt.main(["cache", "seal", str(self.scan), str(files[run])])
+
         def fetch(args, check):
             Path(args[-1], "agents.json.sealed").write_bytes(files[args[3]].read_bytes())
+
         self.enterContext(patch.object(P.subprocess, "run", side_effect=fetch))
         refs = {run: (run, 1, P.hashlib.sha256(file.read_bytes()).hexdigest()) for run, file in files.items()}
         return files, refs
@@ -229,9 +255,16 @@ class RetainedAgents(unittest.TestCase):
     def test_mass_removal_tries_next_original_without_saving_rejected_claim(self):
         day = "2026-12-02"
         queue = self.folder.parent / "waiting.json"
-        previous = {host: signals(v1_card(), id=host, host=host, url=f"https://{host}/.well-known/agent-card.json",
-                                  attempted_at="2026-12-01T01:00:00Z")
-                    for host in (f"a{i}.example.com" for i in range(6))}
+        previous = {
+            host: signals(
+                v1_card(),
+                id=host,
+                host=host,
+                url=f"https://{host}/.well-known/agent-card.json",
+                attempted_at="2026-12-01T01:00:00Z",
+            )
+            for host in (f"a{i}.example.com" for i in range(6))
+        }
         AH.update(self.folder, previous, "2026-12-01")
         rejected = {host: gone(s["url"], at=day + "T08:00:00Z", target=host) for host, s in previous.items()}
         claim = {"https://agent.example.com/.well-known/synthfide.json": {"agents": [CARD]}}
@@ -242,8 +275,10 @@ class RetainedAgents(unittest.TestCase):
             P.defer(queue, day, source=ref)
         self.scan.write_text(json.dumps(rejected))
         P.replay(queue, self.folder, day, self.root / "psl", self.scan)
-        self.assertEqual(json.loads(queue.with_name("invalid-scans.jsonl").read_bytes()),
-                         dict(P.reference(*refs["11"]), date=day, checked=True))
+        self.assertEqual(
+            json.loads(queue.with_name("invalid-scans.jsonl").read_bytes()),
+            dict(P.reference(*refs["11"]), date=day, checked=True),
+        )
         self.assertEqual(json.loads(self.scan.read_bytes()), accepted)
         self.assertEqual(set(AH.H._read_gz(self.folder / f"snapshots/{day}.json.gz")["servers"]), set(previous))
         self.assertEqual(AH.acknowledged_ids(self.folder), set())
@@ -356,15 +391,22 @@ class RetainedAgents(unittest.TestCase):
             P.cache_crypt.main(["cache", "seal", str(self.scan), str(sealed)])
             original = P.reference(7, 1, P.hashlib.sha256(sealed.read_bytes()).hexdigest())
             queue.write_text(json.dumps({day: original}))
+
             def fetch(args, check):
                 Path(args[-1], "agents.json.sealed").write_bytes(sealed.read_bytes())
+
             with patch.object(P.subprocess, "run", side_effect=fetch):
-                with patch.dict(os.environ, CLOUDFLARE_API_TOKEN="changed"), self.assertRaisesRegex(SystemExit, "无法解密"):
+                with (
+                    patch.dict(os.environ, CLOUDFLARE_API_TOKEN="changed"),
+                    self.assertRaisesRegex(SystemExit, "无法解密"),
+                ):
                     P.defer(queue, day, source=(8, 1, "f" * 64))
                 self.assertEqual(P.waiting(queue)[day], original)
                 P.defer(queue, day, source=(8, 1, "f" * 64))
-                self.assertEqual(P.waiting(queue)[day], dict(original, checked=True,
-                                 alternatives=[dict(P.reference(8, 1, "f" * 64), checked=True)]))
+                self.assertEqual(
+                    P.waiting(queue)[day],
+                    dict(original, checked=True, alternatives=[dict(P.reference(8, 1, "f" * 64), checked=True)]),
+                )
                 self.assertFalse(queue.with_name("invalid-scans.jsonl").exists())
 
     def test_legacy_empty_day_is_preserved_without_inventing_history_or_blocking_next_day(self):
@@ -378,10 +420,13 @@ class RetainedAgents(unittest.TestCase):
                 P.cache_crypt.main(["cache", "seal", str(self.scan), str(sealed)])
                 scans[str(number)] = sealed.read_bytes()
                 dates["2026-11-30" if number == 1 else "2026-12-01"] = P.reference(
-                    number, 1, P.hashlib.sha256(sealed.read_bytes()).hexdigest())
+                    number, 1, P.hashlib.sha256(sealed.read_bytes()).hexdigest()
+                )
             queue.write_text(json.dumps(dates))
+
             def fetch(args, check):
                 Path(args[-1], "agents.json.sealed").write_bytes(scans[args[3]])
+
             with patch.object(P.subprocess, "run", side_effect=fetch):
                 P.replay(queue, self.folder, "2026-12-02", self.root / "psl")
             self.assertEqual(AH.H.verify(self.folder), [])
@@ -415,14 +460,22 @@ class RetainedAgents(unittest.TestCase):
         with self.assertRaisesRegex(SystemExit, "尚未完成"):
             AH.update(self.folder, self.stale, "2026-12-06")
         scans = {}
+
         def download(args, check):
             Path(args[-1], "agents.json.sealed").write_bytes(scans[args[3]])
-        with patch.dict(os.environ, CLOUDFLARE_API_TOKEN="offline", GITHUB_RUN_ATTEMPT="1",
-                        GITHUB_STEP_SUMMARY=str(self.root / "summary")):
+
+        with patch.dict(
+            os.environ,
+            CLOUDFLARE_API_TOKEN="offline",
+            GITHUB_RUN_ATTEMPT="1",
+            GITHUB_STEP_SUMMARY=str(self.root / "summary"),
+        ):
             for n in ("07", "06"):
                 day = "2026-12-" + n
                 os.environ["GITHUB_RUN_ID"] = n
-                self.scan.write_text(json.dumps({"o": other(), "h": signals(v1_card(name=n), attempted_at=day + "T01:00:00Z")}))
+                self.scan.write_text(
+                    json.dumps({"o": other(), "h": signals(v1_card(name=n), attempted_at=day + "T01:00:00Z")})
+                )
                 sealed = self.root / "sealed"
                 P.cache_crypt.main(["cache", "seal", str(self.scan), str(sealed)])
                 scans[str(int(n))] = sealed.read_bytes()
@@ -438,8 +491,9 @@ class RetainedAgents(unittest.TestCase):
 
     def test_missing_scan_stays_pending_and_prevents_a_later_append(self):
         path = self.public / "agents/waiting.json"
-        with patch.dict(os.environ, GITHUB_RUN_ID="1", GITHUB_RUN_ATTEMPT="1",
-                        GITHUB_STEP_SUMMARY=str(self.root / "summary")):
+        with patch.dict(
+            os.environ, GITHUB_RUN_ID="1", GITHUB_RUN_ATTEMPT="1", GITHUB_STEP_SUMMARY=str(self.root / "summary")
+        ):
             with self.assertRaises(FileNotFoundError):
                 P.defer(path, "2026-12-06", self.root / "missing")
         self.assertFalse(path.exists())

@@ -5,6 +5,7 @@
 Writes OUT_DIR/agents/{index.html, verify/index.html, a/<id>/index.html, api/<id>.json, api/index.json, api/suggest.json}.
 Run after mcp-score/build.py (it reuses /assets and /mcp/mcp.css, /mcp/mcp.js).
 """
+
 import json, os, re, sys
 from datetime import datetime, timedelta, timezone
 from html import escape
@@ -24,11 +25,23 @@ import outcomes as O  # noqa: E402  usage reports, shown beside the facts
 SITE = "https://synthfide.com"
 import site_check  # noqa: E402
 from site_check import ID_RE  # noqa: E402
-STATUS = {"pass": ("verified", "已核实"), "fail": ("not met yet", "尚未满足"), "na": ("not applicable", "不适用"), "unknown": ("not checked yet", "尚未检查")}
-DISCLAIMER = ("Facts from public, verifiable sources: the agent's own card and site. This is not a security audit, endorsement or guarantee; “no info yet” means no evidence either way.",
-              "依据可公开核验的事实：智能体自己的卡片和站点。这不是安全审计、背书或保证；“暂无信息”表示既无正面证据也无负面证据。")
-REPUTATION = {"status": "not_collected", "verified_payments": None, "resolved_disputes": None,
-              "note": {"en": "No reputation evidence is collected for this agent yet.", "zh": "尚未收集到这个智能体的口碑证据。"}}
+
+STATUS = {
+    "pass": ("verified", "已核实"),
+    "fail": ("not met yet", "尚未满足"),
+    "na": ("not applicable", "不适用"),
+    "unknown": ("not checked yet", "尚未检查"),
+}
+DISCLAIMER = (
+    "Facts from public, verifiable sources: the agent's own card and site. This is not a security audit, endorsement or guarantee; “no info yet” means no evidence either way.",
+    "依据可公开核验的事实：智能体自己的卡片和站点。这不是安全审计、背书或保证；“暂无信息”表示既无正面证据也无负面证据。",
+)
+REPUTATION = {
+    "status": "not_collected",
+    "verified_payments": None,
+    "resolved_disputes": None,
+    "note": {"en": "No reputation evidence is collected for this agent yet.", "zh": "尚未收集到这个智能体的口碑证据。"},
+}
 
 AGENT_PROMPT_EN = """Before you connect to or give data to any other AI agent, check it with Synthfide.
 1. Add the Synthfide MCP server (lookups are read-only, no key needed): claude mcp add synthfide -- npx -y synthfide-mcp
@@ -80,8 +93,12 @@ def contact(card, card_url, registrable):
     """How to reach it, as the profile keeps it: the addresses that may be shown (agents/reach.py), how many were
     left out and why, the lookup code a copied note carries and the full hash it is checked against."""
     r = R.reach(card, card_url, registrable)
-    return {"endpoints": r["items"], "endpoints_hidden": r["hidden"],
-            "key": R.lookup_code(card_url), "url_hash": R.url_hash(card_url)}
+    return {
+        "endpoints": r["items"],
+        "endpoints_hidden": r["hidden"],
+        "key": R.lookup_code(card_url),
+        "url_hash": R.url_hash(card_url),
+    }
 
 
 def profile(sig, ctx, registrable, last=None, today=None, removed=None):
@@ -107,13 +124,25 @@ def profile(sig, ctx, registrable, last=None, today=None, removed=None):
         lc.update(unrecorded(idr, last, today))
     obs = c.get("observed") or 0
     return {
-        "id": sig["id"], "url": idr["url"], "name": idr["name"], "description": (A.text(card.get("description")) or "")[:500],
-        "provider": idr["provider"], "checked_at": sig.get("checked_at"), "rules": S.RULES_VERSION,
+        "id": sig["id"],
+        "url": idr["url"],
+        "name": idr["name"],
+        "description": (A.text(card.get("description")) or "")[:500],
+        "provider": idr["provider"],
+        "checked_at": sig.get("checked_at"),
+        "rules": S.RULES_VERSION,
         "page": f"{SITE}/agents/a/{sig['id']}/",
         "transparency": {
-            "score": ev["score"], "passed": ev["passed"], "total": ev["total"], "pending": ev["pending"], "coverage": ev["coverage"],
+            "score": ev["score"],
+            "passed": ev["passed"],
+            "total": ev["total"],
+            "pending": ev["pending"],
+            "coverage": ev["coverage"],
             "schema_version": ev["schema_version"],
-            "checks": [{"id": k, "points": S.POINTS[k], "status": ev["status"][k], "evidence": ev["evidence"].get(k)} for k in S.POINTS],
+            "checks": [
+                {"id": k, "points": S.POINTS[k], "status": ev["status"][k], "evidence": ev["evidence"].get(k)}
+                for k in S.POINTS
+            ],
             "tips": ev["tips"],
         },
         "identity": {
@@ -125,31 +154,54 @@ def profile(sig, ctx, registrable, last=None, today=None, removed=None):
             "provider_site": ev["status"]["provider_site"],
             "citation": idr["citation"],
         },
-        "acknowledged": bool((last or removed or {}).get("acknowledged") or idr["domain_claim"] is True or idr["citation"] == "cited"),
+        "acknowledged": bool(
+            (last or removed or {}).get("acknowledged") or idr["domain_claim"] is True or idr["citation"] == "cited"
+        ),
         "continuity": {
-            "first_seen": c.get("first_seen"), "current_since": since, "changes_30d": c.get("changes_30d", 0),
-            "last_change": lc, "events": c.get("events", []),
+            "first_seen": c.get("first_seen"),
+            "current_since": since,
+            "changes_30d": c.get("changes_30d", 0),
+            "last_change": lc,
+            "events": c.get("events", []),
         },
         "reliability": {
-            "reachable": sig.get("reachable"), "unreachable_since": sig.get("unreachable_since"),
-            "observed_days_30d": obs, "availability_30d": round(c["reachable_days"] / obs, 3) if obs else None,
+            "reachable": sig.get("reachable"),
+            "unreachable_since": sig.get("unreachable_since"),
+            "observed_days_30d": obs,
+            "availability_30d": round(c["reachable_days"] / obs, 3) if obs else None,
         },
         "reputation": REPUTATION,
         "usage_30d": None,  # filled by main() from the usage-report ledger; never read by any check or status
-        "payees": idr["payees"], **contact(card, sig["url"], registrable),
+        "payees": idr["payees"],
+        **contact(card, sig["url"], registrable),
         "related_mcp": {"relation": "same_host_unverified", "servers": sig.get("mcp", [])[:20]},
     }
 
 
-WORD = {"verified": ("verified", "已核实"), "unverified": ("not verified", "未核实"), "unknown": ("no info yet", "暂无信息"),
-        "unsigned": ("unsigned", "未签名"), "failed": ("not verified", "未通过"), "unverifiable": ("cannot check yet", "暂无法核验")}
-EVENT = {"website_statement_changed": ("website claim changed (site only)", "网站单方声明变化"),
-         "first_seen": ("first seen", "首次观察到"), "name_changed": ("name changed", "名称变化"), "provider_changed": ("provider changed", "提供方变化"),
-         "endpoints_changed": ("service endpoints changed", "服务端点变化"), "signing_keys_changed": ("signing keys changed", "签名密钥变化"),
-         "payees_changed": ("domain declaration changed", "域名声明内容变化"), "domain_claim_changed": ("domain link changed", "域名关联状态变化"),
-         "reappeared": ("card back after removal", "卡片撤下后重新出现"),
-         "card_changed": ("card content changed", "卡片内容变化"), "unreachable": ("card unreachable", "卡片无法访问"),
-         "reachable": ("card reachable again", "卡片恢复访问"), "url_changed": ("card address changed", "卡片地址变化"), "card_removed": ("card removed", "卡片已撤下")}
+WORD = {
+    "verified": ("verified", "已核实"),
+    "unverified": ("not verified", "未核实"),
+    "unknown": ("no info yet", "暂无信息"),
+    "unsigned": ("unsigned", "未签名"),
+    "failed": ("not verified", "未通过"),
+    "unverifiable": ("cannot check yet", "暂无法核验"),
+}
+EVENT = {
+    "website_statement_changed": ("website claim changed (site only)", "网站单方声明变化"),
+    "first_seen": ("first seen", "首次观察到"),
+    "name_changed": ("name changed", "名称变化"),
+    "provider_changed": ("provider changed", "提供方变化"),
+    "endpoints_changed": ("service endpoints changed", "服务端点变化"),
+    "signing_keys_changed": ("signing keys changed", "签名密钥变化"),
+    "payees_changed": ("domain declaration changed", "域名声明内容变化"),
+    "domain_claim_changed": ("domain link changed", "域名关联状态变化"),
+    "reappeared": ("card back after removal", "卡片撤下后重新出现"),
+    "card_changed": ("card content changed", "卡片内容变化"),
+    "unreachable": ("card unreachable", "卡片无法访问"),
+    "reachable": ("card reachable again", "卡片恢复访问"),
+    "url_changed": ("card address changed", "卡片地址变化"),
+    "card_removed": ("card removed", "卡片已撤下"),
+}
 
 
 def W(v):
@@ -215,9 +267,13 @@ def ends_at(expires_at):
     ended, never = datetime.min.replace(tzinfo=timezone.utc), datetime.max.replace(tzinfo=timezone.utc)
     if not isinstance(expires_at, str):
         return ended
-    big = re.fullmatch(r"\+0*([1-9]\d{4,})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-](\d{2}):(\d{2}))", expires_at, re.I)
+    big = re.fullmatch(
+        r"\+0*([1-9]\d{4,})-(\d{2})-(\d{2})T(\d{2}):(\d{2}):(\d{2})(\.\d+)?(Z|[+-](\d{2}):(\d{2}))", expires_at, re.I
+    )
     if big:  # past year 9999, as the live check writes 9999-12-31 (+010000-01-01T00:00:00.000Z): a real time there never ends
-        y, mo, d, hh, mi, ss = (int(big.group(k)[-4:]) for k in range(1, 7))  # the year's last 4 digits decide leap years
+        y, mo, d, hh, mi, ss = (
+            int(big.group(k)[-4:]) for k in range(1, 7)
+        )  # the year's last 4 digits decide leap years
         leap = 2000 + y % 400  # the same leap years, inside the range Python's dates cover
         try:
             datetime(leap, mo, d, hh, mi, ss)
@@ -247,14 +303,27 @@ def live_listings(p, now=None):
 
 def summary(p, now=None):
     """One plain sentence right under the name: whose card it is, and which websites list it, with the date read."""
-    host = p["id"].split("/", 1)[0] if R.HIDDEN_RE.match(p.get("url") or "") else (p.get("url") or "").split("://", 1)[-1].split("/", 1)[0] or p["id"]
+    host = (
+        p["id"].split("/", 1)[0]
+        if R.HIDDEN_RE.match(p.get("url") or "")
+        else (p.get("url") or "").split("://", 1)[-1].split("/", 1)[0] or p["id"]
+    )
     h = escape(host)
     dc = p["identity"]["domain_claim"]
-    by = (p["identity"].get("claim_url") or "").split("://", 1)[-1].split("/", 1)[0]  # the card's host or its registrable domain
+    by = (
+        (p["identity"].get("claim_url") or "").split("://", 1)[-1].split("/", 1)[0]
+    )  # the card's host or its registrable domain
     c = escape(by or host)
-    who_en, who_zh = (f"Its card is publicly claimed by {c}", f"{c} 公开认领了这张名片") if dc == "verified" else \
-        (f"Its card is served from {h}, but {h} has not claimed it", f"它的名片放在 {h}，但 {h} 还没有认领它") if dc == "unverified" else \
-        (f"Its card is served from {h}; whether {h} claims it could not be checked yet", f"它的名片放在 {h}，{h} 是否认领了它暂时还查不到")
+    who_en, who_zh = (
+        (f"Its card is publicly claimed by {c}", f"{c} 公开认领了这张名片")
+        if dc == "verified"
+        else (f"Its card is served from {h}, but {h} has not claimed it", f"它的名片放在 {h}，但 {h} 还没有认领它")
+        if dc == "unverified"
+        else (
+            f"Its card is served from {h}; whether {h} claims it could not be checked yet",
+            f"它的名片放在 {h}，{h} 是否认领了它暂时还查不到",
+        )
+    )
     ls = live_listings(p, now)
     if ls is None:
         sent_en, sent_zh = "who sent it cannot be checked right now", "谁派它来的暂时无法核实"
@@ -264,45 +333,63 @@ def summary(p, now=None):
         sent_en = f"{names_en} publicly listed it as their agent when last read (dates below)"
         sent_zh = f"{names_zh} 在最近一次读取时公开列出了它（读取时间见下方）"
     else:
-        sent_en, sent_zh = "no website we know of publicly lists it as their agent yet", "目前还没有发现哪个网站公开列出它"
+        sent_en, sent_zh = (
+            "no website we know of publicly lists it as their agent yet",
+            "目前还没有发现哪个网站公开列出它",
+        )
     return f'<p class="verdict">{T(who_en + "; " + sent_en + ".", who_zh + "；" + sent_zh + "。")}</p>'
 
 
 def sent_section(p, root):
     """Who sent it: the websites whose file listed it when last read, and a box to check the one it names."""
     ls = live_listings(p)
-    rows = "".join(f'<li><b>{escape(x["website"])}</b> · {T("actions it lists", "网站列出的操作")}: {escape(", ".join(x["actions"]) or "—")}'
-                   f'{(" · " + T("until", "到") + " " + escape(str(x["expires_at"]))) if x.get("expires_at") else ""}'
-                   f'{(" · " + T("read", "读取于") + " " + escape(str(x["observed_at"])[:16].replace("T", " ")) + " UTC") if x.get("observed_at") else ""}'
-                   f' · <a href="{escape(x["evidence"])}" rel="nofollow noopener">{T("see the file", "查看原文件")}</a></li>' for x in ls or [])
-    known = (f'<ul class="fine">{rows}</ul>' if ls else
-             f'<p class="muted">{T("Who sent it cannot be checked right now. You can still check the website it names below.", "谁派它来的暂时无法核实。你仍然可以在下面查它说代表的网站。")}</p>' if ls is None else
-             f'<p class="muted">{T("No website we know of lists it yet. Websites are read when someone checks them, so this list grows over time.", "目前还没有发现哪个网站列出它。网站在有人查询时才会被读取，所以这份名单会越来越全。")}</p>')
-    return f'''<section id="who"><h2>{T("Who sent it", "谁派它来的")}</h2>{known}
+    rows = "".join(
+        f"<li><b>{escape(x['website'])}</b> · {T('actions it lists', '网站列出的操作')}: {escape(', '.join(x['actions']) or '—')}"
+        f"{(' · ' + T('until', '到') + ' ' + escape(str(x['expires_at']))) if x.get('expires_at') else ''}"
+        f"{(' · ' + T('read', '读取于') + ' ' + escape(str(x['observed_at'])[:16].replace('T', ' ')) + ' UTC') if x.get('observed_at') else ''}"
+        f' · <a href="{escape(x["evidence"])}" rel="nofollow noopener">{T("see the file", "查看原文件")}</a></li>'
+        for x in ls or []
+    )
+    known = (
+        f'<ul class="fine">{rows}</ul>'
+        if ls
+        else f'<p class="muted">{T("Who sent it cannot be checked right now. You can still check the website it names below.", "谁派它来的暂时无法核实。你仍然可以在下面查它说代表的网站。")}</p>'
+        if ls is None
+        else f'<p class="muted">{T("No website we know of lists it yet. Websites are read when someone checks them, so this list grows over time.", "目前还没有发现哪个网站列出它。网站在有人查询时才会被读取，所以这份名单会越来越全。")}</p>'
+    )
+    return f"""<section id="who"><h2>{T("Who sent it", "谁派它来的")}</h2>{known}
 <h3>{T("It says it acts for someone? Check that website", "它说代表某个网站的主人？查一下那个网站")}</h3>
 {deleg_form(None if R.HIDDEN_RE.match(p["url"] or "") else p["url"])}
-<p class="muted">{T("Being listed only means the website publicly names this agent in its own file. It does not prove a request really came from this agent, or that a particular deal is approved.", "被列出只表示那个网站在自己的文件里公开点名了这个智能体，不能证明某个请求确实来自它，也不能证明某笔交易已获批准。")}</p></section>'''
+<p class="muted">{T("Being listed only means the website publicly names this agent in its own file. It does not prove a request really came from this agent, or that a particular deal is approved.", "被列出只表示那个网站在自己的文件里公开点名了这个智能体，不能证明某个请求确实来自它，也不能证明某笔交易已获批准。")}</p></section>"""
 
 
 def cite_block(agent_id):
     """What an agent adds to its card's capabilities.extensions to link its own profile (agent_score.citation)."""
-    return {"uri": S.EXT_URI, "description": "Public profile on Synthfide / Synthfide 上的公开档案", "required": False,
-            "params": {"profile": f"{S.PROFILE_PREFIX}{agent_id}/"}}
+    return {
+        "uri": S.EXT_URI,
+        "description": "Public profile on Synthfide / Synthfide 上的公开档案",
+        "required": False,
+        "params": {"profile": f"{S.PROFILE_PREFIX}{agent_id}/"},
+    }
 
 
 def code_box(key, label, code):
     """Something to copy: what it is and the button on top, the text below. / 可复制的内容：上面是说明和按钮，下面是正文。"""
-    return (f'<div class="prompt code"><div class="bar"><b>{label}</b><button class="copy" type="button" data-copy="{key}">{T("Copy", "复制")}</button></div>'
-            f'<pre class="codeblk" id="{key}">{escape(code, quote=False)}</pre></div>')
+    return (
+        f'<div class="prompt code"><div class="bar"><b>{label}</b><button class="copy" type="button" data-copy="{key}">{T("Copy", "复制")}</button></div>'
+        f'<pre class="codeblk" id="{key}">{escape(code, quote=False)}</pre></div>'
+    )
 
 
 def cite_section(p):
     """For the agent's owner: the block with this profile's link filled in, and a copy button."""
     if p["identity"].get("citation") == "cited":
         return f'<p class="muted">{T("Its card links this profile.", "它的名片已经链接了这个档案。")}</p>'
-    return (f'<details class="cite"><summary>{T("Is this your agent? Link this profile from its card", "这是你的智能体？在名片里链接这个档案")}</summary>'
-            f'<p class="muted">{T("Put this in the card\'s capabilities.extensions. Agents that read the card then find this profile. A signed card has to be signed again after you add it; if you cannot sign it again, leave it out for now.", "放进名片的 capabilities.extensions，读到名片的智能体就能找到这个档案。已签名的名片加上后需要重新签名再发布；不能重新签名就先不要加。")}</p>'
-            f'{code_box("citeblock", "capabilities.extensions", json.dumps(cite_block(p["id"]), ensure_ascii=False, indent=2))}</details>')
+    return (
+        f'<details class="cite"><summary>{T("Is this your agent? Link this profile from its card", "这是你的智能体？在名片里链接这个档案")}</summary>'
+        f'<p class="muted">{T("Put this in the card's capabilities.extensions. Agents that read the card then find this profile. A signed card has to be signed again after you add it; if you cannot sign it again, leave it out for now.", "放进名片的 capabilities.extensions，读到名片的智能体就能找到这个档案。已签名的名片加上后需要重新签名再发布；不能重新签名就先不要加。")}</p>'
+        f"{code_box('citeblock', 'capabilities.extensions', json.dumps(cite_block(p['id']), ensure_ascii=False, indent=2))}</details>"
+    )
 
 
 def card_link(url):
@@ -314,38 +401,59 @@ def card_link(url):
 def reach_section(p):
     """How to reach it: read live when the page opens (mcp.js), because addresses are given only while the
     check is recent and the card was read. Plain words only."""
-    head = f'<h2>{T("How to reach it", "怎么联系它")}</h2>'
+    head = f"<h2>{T('How to reach it', '怎么联系它')}</h2>"
     if not p.get("key"):
-        return (f'<section id="reach">{head}<p class="muted">{T("Its card address is not shown, so its contact addresses are not either. Look it up by its website.", "它的名片地址不公开，所以联系地址也不显示。请用它的网站查询。")}</p></section>')
-    return (f'<section id="reach" data-agent="synthfide:{escape(p["key"])}">{head}'
-            f'<div class="reachout" aria-live="polite"><p class="muted">{T("Checking now…", "正在查询……")}</p></div>'
-            f'<noscript><p class="muted">{T("Turn on JavaScript to see its contact addresses.", "打开 JavaScript 后可以看到联系地址。")}</p></noscript></section>')
+        return f'<section id="reach">{head}<p class="muted">{T("Its card address is not shown, so its contact addresses are not either. Look it up by its website.", "它的名片地址不公开，所以联系地址也不显示。请用它的网站查询。")}</p></section>'
+    return (
+        f'<section id="reach" data-agent="synthfide:{escape(p["key"])}">{head}'
+        f'<div class="reachout" aria-live="polite"><p class="muted">{T("Checking now…", "正在查询……")}</p></div>'
+        f'<noscript><p class="muted">{T("Turn on JavaScript to see its contact addresses.", "打开 JavaScript 后可以看到联系地址。")}</p></noscript></section>'
+    )
 
 
 def deleg_form(card=None):
     """The check that the live endpoint answers (mcp.js). With a card, only the website is asked for."""
-    agent = (f'<input type="hidden" name="agent" value="{escape(card)}">' if card else
-             f'<label>{T("The agent\'s card address", "智能体的名片地址")}<input name="agent" required maxlength="512" placeholder="https://agents.vendor.com/.well-known/agent-card.json"></label>')
-    return (f'<form id="delegform" class="delegform" autocomplete="off"><label>{T("The website it says it acts for (from your own records, not from the agent)", "它说代表的网站（用你自己记录里的，不要用它给的）")}'
-            f'<input name="principal" required maxlength="253" placeholder="acme.com"></label>{agent}'
-            f'<label>{T("What it wants to do (optional)", "它想做什么（可选）")}<input name="action" maxlength="40" placeholder="purchase"></label>'
-            f'<button class="btn p" type="submit">{T("Check", "查询")}</button></form><div id="delegout" aria-live="polite"></div>')
+    agent = (
+        f'<input type="hidden" name="agent" value="{escape(card)}">'
+        if card
+        else f'<label>{T("The agent's card address", "智能体的名片地址")}<input name="agent" required maxlength="512" placeholder="https://agents.vendor.com/.well-known/agent-card.json"></label>'
+    )
+    return (
+        f'<form id="delegform" class="delegform" autocomplete="off"><label>{T("The website it says it acts for (from your own records, not from the agent)", "它说代表的网站（用你自己记录里的，不要用它给的）")}'
+        f'<input name="principal" required maxlength="253" placeholder="acme.com"></label>{agent}'
+        f'<label>{T("What it wants to do (optional)", "它想做什么（可选）")}<input name="action" maxlength="40" placeholder="purchase"></label>'
+        f'<button class="btn p" type="submit">{T("Check", "查询")}</button></form><div id="delegout" aria-live="polite"></div>'
+    )
 
 
 def agent_page(p, root):
     t = p["transparency"]
-    rows = "".join(f'<tr><td>{T(*PLAIN.get(c["id"], S.LABELS[c["id"]]))}</td><td class="c">{c["points"]}</td><td class="c">{badge(c["status"])}</td>'
-                   f'<td class="ev">{evidence_text(c["evidence"], c["id"])}</td></tr>'
-                   for c in t["checks"])
+    rows = "".join(
+        f'<tr><td>{T(*PLAIN.get(c["id"], S.LABELS[c["id"]]))}</td><td class="c">{c["points"]}</td><td class="c">{badge(c["status"])}</td>'
+        f'<td class="ev">{evidence_text(c["evidence"], c["id"])}</td></tr>'
+        for c in t["checks"]
+    )
     i, co, re_ = p["identity"], p["continuity"], p["reliability"]
     obs = re_["observed_days_30d"] or 0
     up = round(re_["availability_30d"] * obs) if re_["availability_30d"] is not None else None
-    av = (T(f"reachable on {up} of {obs} days checked", f"已检查 {obs} 天，其中 {up} 天可访问") if up is not None and obs
-          else T("shown after a few days of checks", "检查几天后显示"))
+    av = (
+        T(f"reachable on {up} of {obs} days checked", f"已检查 {obs} 天，其中 {up} 天可访问")
+        if up is not None and obs
+        else T("shown after a few days of checks", "检查几天后显示")
+    )
     unk = T("no info yet", "暂无信息")
-    evs = "".join(f'<li><code>{escape(e["date"])}</code> {T(*EVENT.get(e["type"], (escape(e["type"]), escape(e["type"]))))}</li>' for e in co["events"]) or f'<li>{T("No changes recorded yet.", "还没有记录到变化。")}</li>'
+    evs = (
+        "".join(
+            f"<li><code>{escape(e['date'])}</code> {T(*EVENT.get(e['type'], (escape(e['type']), escape(e['type']))))}</li>"
+            for e in co["events"]
+        )
+        or f"<li>{T('No changes recorded yet.', '还没有记录到变化。')}</li>"
+    )
     score = t["score"] if t["score"] is not None else "—"
-    tips = "".join(f'<li>{T(escape(x["en"]), escape(x["zh"]))} {f"<b>+{x['gain']}</b>" if x["gain"] else ""}</li>' for x in t["tips"][:6])
+    tips = "".join(
+        f"<li>{T(escape(x['en']), escape(x['zh']))} {f'<b>+{x['gain']}</b>' if x['gain'] else ''}</li>"
+        for x in t["tips"][:6]
+    )
     body = f'''
 <section class="mhero"><div class="tag plain">{T("Check another agent", "查对方")} · {escape(p["id"])}</div>
 <h1>{escape(p["name"] or p["id"])}</h1>
@@ -353,24 +461,30 @@ def agent_page(p, root):
 <p class="sub">{escape(p["description"])}</p>
 <p class="muted">{T("Card", "卡片")}: {card_link(p["url"])} · {T("checked", "检查于")} {escape((p["checked_at"] or "")[:16].replace("T", " "))}{" UTC" if p["checked_at"] else ""}</p></section>
 <section id="is"><h2>{T("Who it is", "它是谁")}</h2><div class="grid5">
-<div class="card c-score"><h3>{T("Transparency", "透明度")}</h3><p class="bignum">{score}<small> / 100</small></p><p>{T(f'{t["passed"]} of {t["total"]} checks verified', f'{t["total"]} 项中 {t["passed"]} 项已核实')}</p></div>
+<div class="card c-score"><h3>{T("Transparency", "透明度")}</h3><p class="bignum">{score}<small> / 100</small></p><p>{T(f"{t["passed"]} of {t["total"]} checks verified", f"{t["total"]} 项中 {t["passed"]} 项已核实")}</p></div>
 <div class="card c-id"><h3>{T("Identity", "身份")}</h3><p>{T("Card linked to its domain", "卡片与域名关联")}: <b>{W(i["domain_claim"])}</b><br>{T("Card signature", "卡片签名")}: <b>{W(i["card_signature"])}</b></p></div>
 <div class="card"><h3>{T("Continuity", "连续性")}</h3><p>{T("First seen", "首次观察")}: <b>{escape(co["first_seen"]) if co["first_seen"] else T("not yet", "暂无")}</b><br>{T("Changes found by daily checks, 30 days", "30 天内每日检查发现的变化")}: <b>{co["changes_30d"]}</b></p></div>
 <div class="card"><h3>{T("Reliability", "可用性")}</h3><p>{T("Reachable at the last check", "最近一次检查时可访问")}: <b>{T("yes", "是") if re_["reachable"] is True else T("no", "否") if re_["reachable"] is False else unk}</b><br>{T("Last 30 days", "近 30 天")}: <b>{av}</b></p></div>
 <div class="card"><h3>{T("Reputation", "口碑")}</h3><p>{T("Resolved disputes", "已裁决纠纷")}: <b>{unk}</b><br><small>{T(p["reputation"]["note"]["en"], p["reputation"]["note"]["zh"])}</small></p></div>
 {O.card_html(p.get("usage_30d"), T, escape)}</div>
 <h3>{T("Checks", "检查项")}</h3><table class="rules"><thead><tr><th>{T("Check", "检查项")}</th><th class="c">{T("Points", "分值")}</th><th class="c">{T("Status", "状态")}</th><th class="ev">{T("Evidence", "证据")}</th></tr></thead><tbody>{rows}</tbody></table>
-{f'<h3>{T("How to improve", "怎样改进")}</h3><ul class="fine">{tips}</ul>' if tips else ''}
+{f'<h3>{T("How to improve", "怎样改进")}</h3><ul class="fine">{tips}</ul>' if tips else ""}
 <h3>{T("Identity history", "身份变更记录")}</h3><ul class="fine">{evs}</ul></section>
 {sent_section(p, root)}
 {reach_section(p)}
 <section class="tail">{cite_section(p)}<p class="muted">{T("Raw data, also for agents", "原始数据（也供智能体读取）")}: <a href="{root}agents/api/{escape(p["id"])}.json">/agents/api/{escape(p["id"])}.json</a></p>
 <p class="report-wrong">{T("Something on this page looks wrong?", "页面上的信息有误？")} <button type="button" class="fblink" data-fb-wrong-agent="{escape(p["id"])}">{T("Tell us", "告诉我们")}</button></p></section>'''
-    return page(f'{p["name"] or p["id"]} · Agent profile · Synthfide', f'Public identity, continuity and transparency facts for the A2A agent {p["id"]}.', body, root, p["page"])
+    return page(
+        f"{p['name'] or p['id']} · Agent profile · Synthfide",
+        f"Public identity, continuity and transparency facts for the A2A agent {p['id']}.",
+        body,
+        root,
+        p["page"],
+    )
 
 
 def rules_table():
-    return "".join(f'<tr><td>{T(en, zh)}</td><td>{pts}</td></tr>' for _, pts, en, zh in S.CHECKS)
+    return "".join(f"<tr><td>{T(en, zh)}</td><td>{pts}</td></tr>" for _, pts, en, zh in S.CHECKS)
 
 
 def list_path(n):
@@ -379,35 +493,47 @@ def list_path(n):
 
 def write_lists(out, profiles, n_hosts):
     base = os.path.join(out, "agents")
-    records = [[p["id"], p["name"], p["provider"], p.get("url"), p["transparency"]["score"],
-                p["identity"]["domain_claim"], p["identity"]["card_signature"], p["continuity"]["first_seen"]]
-               for p in profiles]
-    write(os.path.join(base,"api","filter.json"),json.dumps(records,ensure_ascii=False,separators=(",",":")))
-    for n in range(1, max(1,(len(profiles)+99)//100)+1):
+    records = [
+        [
+            p["id"],
+            p["name"],
+            p["provider"],
+            p.get("url"),
+            p["transparency"]["score"],
+            p["identity"]["domain_claim"],
+            p["identity"]["card_signature"],
+            p["continuity"]["first_seen"],
+        ]
+        for p in profiles
+    ]
+    write(os.path.join(base, "api", "filter.json"), json.dumps(records, ensure_ascii=False, separators=(",", ":")))
+    for n in range(1, max(1, (len(profiles) + 99) // 100) + 1):
         path = list_path(n)
-        html = index_page(profiles, "../"*path.count("/"), n_hosts, n)
-        write(os.path.join(out,path,"index.html"), html)
+        html = index_page(profiles, "../" * path.count("/"), n_hosts, n)
+        write(os.path.join(out, path, "index.html"), html)
 
 
 def index_page(profiles, root, n_hosts, n=1):
     now = datetime.now(timezone.utc).strftime("%Y-%m-%d")
     # highest scores first: the list is sorted before this page is built; a short name keeps the examples on one line
     tries = [(p["id"], p["name"]) for p in profiles if p["name"] and len(p["name"]) <= 24][:3]
+
     # Public IDs are ASCII from card URLs of at most 512 bytes (longer
     # paths get short IDs). Only the href needs the full ID. Each displayed
     # field adds at most 80 * 6 bytes even with HTML entities.
     def display(value):
         return escape(value[:80] + ("…" if len(value) > 80 else ""))
 
-    pages = (len(profiles)+99)//100
-    pagination = MB.directory.pager(n, pages, lambda i: root+list_path(i)+"#alist", T)
+    pages = (len(profiles) + 99) // 100
+    pagination = MB.directory.pager(n, pages, lambda i: root + list_path(i) + "#alist", T)
     rows = "".join(
         f'<tr><td><a href="{root}agents/a/{escape(p["id"])}/">{display(p["name"] or p["id"])}</a><br><code>{display(p["id"])}</code></td>'
-        f'<td>{p["transparency"]["score"] if p["transparency"]["score"] is not None else T("pending", "待定")}</td><td>{W(p["identity"]["domain_claim"])}</td><td>{W(p["identity"]["card_signature"])}</td><td>{escape(p["continuity"]["first_seen"]) if p["continuity"]["first_seen"] else T("not yet", "暂无")}</td></tr>'
-        for p in profiles[(n-1)*100:n*100])
+        f"<td>{p['transparency']['score'] if p['transparency']['score'] is not None else T('pending', '待定')}</td><td>{W(p['identity']['domain_claim'])}</td><td>{W(p['identity']['card_signature'])}</td><td>{escape(p['continuity']['first_seen']) if p['continuity']['first_seen'] else T('not yet', '暂无')}</td></tr>"
+        for p in profiles[(n - 1) * 100 : n * 100]
+    )
     body = f'''
 <section class="mhero"><div class="tag">{T(f"{len(profiles):,} public agents · {n_hosts:,} sites checked · updated {now}", f"公开智能体 {len(profiles):,} 个 · 已检查站点 {n_hosts:,} 个 · 更新于 {now}")}</div>
-<h1>{T("Check another agent: <em>who it is, who sent it</em>", "查对方：<em>它是谁，<span class=\"nw\">谁派它来的</span></em>")}</h1>
+<h1>{T("Check another agent: <em>who it is, who sent it</em>", '查对方：<em>它是谁，<span class="nw">谁派它来的</span></em>')}</h1>
 <p class="sub">{T("When someone else’s agent contacts you, check it here first: who runs it, and which websites publicly say they sent it.", "别人的智能体来找你，先在这里查一查：谁在运营它，哪些网站说派了它。")}</p>
 {search_box(root, T, agents=tries)}
 <details class="fold" id="who"><summary>{T("Not on the list? Check who sent it by its card address", "名单里没有？用名片地址查谁派它来的")}</summary>{deleg_form()}<p class="muted">{T("Being listed only means the website publicly names the agent. It does not prove a request really came from it, or that a particular deal is approved.", "被列出只表示那个网站公开点名了这个智能体，不能证明某个请求确实来自它，也不能证明某笔交易已获批准。")}</p></details>
@@ -431,7 +557,7 @@ def index_page(profiles, root, n_hosts, n=1):
 var links=pg.innerHTML,loading=false,all=null;
 var table=document.getElementById("alist"),tbody=table.querySelector("tbody");
 function displayRows(part){{
-  var words={json.dumps(WORD,ensure_ascii=False)};
+  var words={json.dumps(WORD, ensure_ascii=False)};
   function safe(s){{var el=document.createElement("span");el.textContent=s;return el.innerHTML}}
   function display(s){{var chars=Array.from(s);return safe(chars.slice(0,80).join("")+(chars.length>80?"…":""))}}
   function word(k){{return words[k]?T(...words[k]):safe(k)}}
@@ -485,12 +611,18 @@ function openWho(){{
 }}
 window.addEventListener("hashchange",openWho);openWho();
 }})();</script>'''
-    return page("Check another agent · 查对方 · Synthfide", "Who an AI agent is and who sent it: identity, changes and the websites that publicly list it, before your agent works with it.", body, root, SITE + "/" + list_path(n))
+    return page(
+        "Check another agent · 查对方 · Synthfide",
+        "Who an AI agent is and who sent it: identity, changes and the websites that publicly list it, before your agent works with it.",
+        body,
+        root,
+        SITE + "/" + list_path(n),
+    )
 
 
 def ext_page(root):
     """https://synthfide.com/agents/ext/profile/v1/: what the card extension means, for people and for agents."""
-    body = f'''
+    body = f"""
 <section class="mhero"><div class="tag">{T("Card extension", "名片扩展")}</div>
 <h1>{T("A link to the agent's public profile", "指向智能体<wbr>公开档案的链接")}</h1>
 <p class="sub">{T("An agent card can carry this entry in capabilities.extensions. It links the agent's public profile on Synthfide.", "智能体名片可以在 capabilities.extensions 里放这一项，用来链接它在 Synthfide 上的公开档案。")}</p></section>
@@ -501,14 +633,20 @@ def ext_page(root):
 <li>{T("An agent that reads it looks the agent up with the card address it actually fetched (check_agent or https://mcp.synthfide.com/agent), and never trusts the link alone.", "读到它的智能体要用自己实际取到的名片地址去查（check_agent 或 https://mcp.synthfide.com/agent），不能只凭这个链接相信对方。")}</li>
 <li>{T("It counts as linked only when the profile is the one for this exact card address. A link to another profile is shown on the profile as a reason to take a closer look.", "只有链接的档案正是这张名片地址的档案时才算已链接；链接到别的档案会在档案上标为需要留意。")}</li>
 <li>{T("A signed card has to be signed again after the entry is added.", "已签名的名片加上这一项后需要重新签名。")}</li>
-</ul></section>'''
-    return page("Card extension: profile link · Synthfide", "The Synthfide profile link for A2A agent cards.", body, root, f"{SITE}/agents/ext/profile/v1/")
+</ul></section>"""
+    return page(
+        "Card extension: profile link · Synthfide",
+        "The Synthfide profile link for A2A agent cards.",
+        body,
+        root,
+        f"{SITE}/agents/ext/profile/v1/",
+    )
 
 
-CLAIM_FILE = '''{
+CLAIM_FILE = """{
   "agents": ["https://your-domain/.well-known/agent-card.json"]
-}'''
-DELEGATES_FILE = '''{
+}"""
+DELEGATES_FILE = """{
   "delegates": [
     {
       "agent": "https://agents.vendor.com/.well-known/agent-card.json",
@@ -516,11 +654,11 @@ DELEGATES_FILE = '''{
       "expires_at": "2027-07-01T00:00:00Z"
     }
   ]
-}'''
+}"""
 
 
 def verify_page(root):
-    body = f'''
+    body = f"""
 <section class="mhero">{no_website(root, T)}<div class="tag">{T(*VERIFY[1:])}</div>
 <h1 class="whole">{T("Stop others posing as <em>your company's agent</em>", "防止别人冒充<em>贵公司的智能体</em>")}</h1>
 <p class="sub lines">{T("<span>Put one small file on your website, so anyone can tell which is real.</span><span>Companies and individuals alike: all you need is your own website.</span>", "<span><i>在官网放一个小文件，</i><i>别人就能查到哪个才是真的。</i></span><span><i>公司或个人都行，</i><i>只要有自己的网站。</i></span>")}</p></section>
@@ -530,7 +668,7 @@ def verify_page(root):
 <ul class="fine">
 <li>{T("It takes effect with the next daily check.", "放好后，下一次每日检查时生效。")}</li>
 <li>{T("Serve it from the card's own host or its registrable domain (for agent.example.com: agent.example.com or example.com).", "放在卡片所在的主机名或其注册域名下（例如 agent.example.com 的卡片可以放在 agent.example.com 或 example.com）。")}</li>
-<li>{T("The same file can also hold your MCP claim: {\"servers\": [...]}.", "同一个文件也可以放 MCP 认领：{\"servers\": [...]}。")}</li>
+<li>{T('The same file can also hold your MCP claim: {"servers": [...]}.', '同一个文件也可以放 MCP 认领：{"servers": [...]}。')}</li>
 <li>{T("Linking is free and earns the domain check (8 points). Paying for any Synthfide service never adds points.", "关联免费，可获得域名检查项的 8 分。购买任何 Synthfide 服务都不会加分。")}</li>
 </ul></section>
 <section id="submit"><h2>{T("Not found yet? Add your card", "还查不到？提交智能体名片")}</h2>
@@ -552,8 +690,14 @@ def verify_page(root):
 <li>{T("The same file can hold your MCP and agent claims (servers, agents).", "同一个文件也可以放 MCP 和智能体认领（servers、agents）。")}</li>
 </ul></section>
 <section id="agent" class="agent"><div><div class="eyebrow" aria-hidden="true">Agent</div><h2>{T("Let your coding agent do it", "交给编程智能体来做")}</h2></div>
-<div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" data-copy-lang="claim-prompt">{T("Copy", "复制")}</button></div><blockquote id="claim-prompt-en" lang="en">{escape(CLAIM_PROMPT_EN)}</blockquote><blockquote id="claim-prompt-zh-CN" lang="zh-CN">{escape(CLAIM_PROMPT_ZH)}</blockquote></div></section>'''
-    return page("Stop others posing as your company's agent · 防止别人冒充贵公司的智能体 · Synthfide", "Put one small file on your official website, and anyone can look up which agent is really yours.", body, root, SITE + "/agents/verify/")
+<div class="prompt"><div class="bar"><b>prompt</b><button class="copy" type="button" data-copy-lang="claim-prompt">{T("Copy", "复制")}</button></div><blockquote id="claim-prompt-en" lang="en">{escape(CLAIM_PROMPT_EN)}</blockquote><blockquote id="claim-prompt-zh-CN" lang="zh-CN">{escape(CLAIM_PROMPT_ZH)}</blockquote></div></section>"""
+    return page(
+        "Stop others posing as your company's agent · 防止别人冒充贵公司的智能体 · Synthfide",
+        "Put one small file on your official website, and anyone can look up which agent is really yours.",
+        body,
+        root,
+        SITE + "/agents/verify/",
+    )
 
 
 def delegation_page(root):
@@ -561,8 +705,14 @@ def delegation_page(root):
     to = root + "agents/#who"
     body = f'''<section class="mhero"><h1>{T("This check moved", "这个查询搬家了")}</h1>
 <p class="sub">{T("Who sent an agent is now part of Check another agent.", "“谁派它来的”现在是“查对方”的一部分。")} <a href="{to}">{T("Go there ›", "去那里 ›")}</a></p></section>'''
-    return page("Check another agent · 查对方 · Synthfide", "Who sent an agent is now part of Check another agent.", body, root, SITE + "/agents/",
-                head=f'<meta http-equiv="refresh" content="0; url={to}">')
+    return page(
+        "Check another agent · 查对方 · Synthfide",
+        "Who sent an agent is now part of Check another agent.",
+        body,
+        root,
+        SITE + "/agents/",
+        head=f'<meta http-equiv="refresh" content="0; url={to}">',
+    )
 
 
 def listed_by(hdir):
@@ -581,9 +731,15 @@ def listed_by(hdir):
     for dom, rec in sorted((AH.H._read_gz(os.path.join(hdir, "latest.json.gz")) or {}).items()):
         for card, e in sorted((rec.get("agents") or {}).items()):
             e = e if isinstance(e, dict) else {}
-            out.setdefault(card, []).append({"website": dom, "actions": list(e.get("declared_actions") or [])[:20],
-                                              "expires_at": e.get("expires_at"), "observed_at": rec.get("list_seen_at"),
-                                              "evidence": f"https://{dom}/.well-known/synthfide.json"})
+            out.setdefault(card, []).append(
+                {
+                    "website": dom,
+                    "actions": list(e.get("declared_actions") or [])[:20],
+                    "expires_at": e.get("expires_at"),
+                    "observed_at": rec.get("list_seen_at"),
+                    "evidence": f"https://{dom}/.well-known/synthfide.json",
+                }
+            )
     return out
 
 
@@ -629,8 +785,11 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, out
     psl = C.load_psl(psl_path) if psl_path and os.path.exists(psl_path) else None
     reg = (lambda h: C.registrable(h, psl)) if psl else (lambda h: h)  # noqa: E731  no list: no cross-host trust
     sigs = json.load(open(sig_path))
-    bad = AH.H.verify(history_dir) if history_dir and (os.path.exists(os.path.join(history_dir, "manifest.jsonl"))
-                                                      or AH.H.leftovers(history_dir)) else []
+    bad = (
+        AH.H.verify(history_dir)
+        if history_dir and (os.path.exists(os.path.join(history_dir, "manifest.jsonl")) or AH.H.leftovers(history_dir))
+        else []
+    )
     if bad:  # profiles carry the history's facts: never publish them from a history that does not verify
         raise SystemExit("history does not verify: " + "; ".join(bad[:5]))
     ctx = AH.context(history_dir) if history_dir else {}
@@ -639,7 +798,7 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, out
     gone = AH.removed_ids(history_dir) if history_dir else {}
     rm = AH.removals(history_dir) if history_dir else {}
     profiles, kept_removed = [], 0
-    perm = ((AH.ever_verified(history_dir) | AH.acknowledged_ids(history_dir)) if history_dir else set())
+    perm = (AH.ever_verified(history_dir) | AH.acknowledged_ids(history_dir)) if history_dir else set()
     today_t = datetime.now(timezone.utc)
     usage = O.latest(outcomes_dir)
     sent = listed_by(delegations_dir)
@@ -682,7 +841,10 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, out
         except Exception as e:
             print("skipped page", p["id"], type(e).__name__, file=sys.stderr)
             continue
-        files = [(os.path.join(base, "api", p["id"] + ".json"), data), (os.path.join(base, "a", p["id"], "index.html"), html)]
+        files = [
+            (os.path.join(base, "api", p["id"] + ".json"), data),
+            (os.path.join(base, "a", p["id"], "index.html"), html),
+        ]
         if p.get("key"):  # a copied note names the card by this code: the code leads to the profile, nothing else
             files.append((os.path.join(base, "api", "k", p["key"] + ".json"), json.dumps({"id": p["id"]})))
         written = []
@@ -699,19 +861,41 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, out
         done.append(p)
     profiles = done
     if len(profiles) < (len(seen_ids) - kept_removed - clashes) * 0.9:
-        raise SystemExit(f"only {len(profiles)} of {len(seen_ids) - kept_removed - clashes} profiles built: build stopped, nothing published")
-    idx = {"rules": S.RULES_VERSION, "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
-           "fields": ["id", "name", "provider", "score", "domain_claim", "card_signature", "first_seen"],
-           "agents": [[p["id"], p["name"], p["provider"], p["transparency"]["score"], p["identity"]["domain_claim"],
-                       p["identity"]["card_signature"], p["continuity"]["first_seen"]] for p in profiles]}
+        raise SystemExit(
+            f"only {len(profiles)} of {len(seen_ids) - kept_removed - clashes} profiles built: build stopped, nothing published"
+        )
+    idx = {
+        "rules": S.RULES_VERSION,
+        "generated_at": datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"),
+        "fields": ["id", "name", "provider", "score", "domain_claim", "card_signature", "first_seen"],
+        "agents": [
+            [
+                p["id"],
+                p["name"],
+                p["provider"],
+                p["transparency"]["score"],
+                p["identity"]["domain_claim"],
+                p["identity"]["card_signature"],
+                p["continuity"]["first_seen"],
+            ]
+            for p in profiles
+        ],
+    }
     write(os.path.join(base, "api", "suggest.json"), suggestions(idx["agents"]))
     write(os.path.join(base, "api", "index.json"), json.dumps(idx, ensure_ascii=False))
-    ack = {i for i, r in latest.items() if isinstance(r, dict) and r.get("acknowledged")} | \
-          {i for i, r in gone.items() if isinstance(r, dict) and r.get("acknowledged")} | {p["id"] for p in profiles if p["acknowledged"]} | \
-          perm  # removed ones too, and old records
-    write(os.path.join(base, "api", "acknowledged.json"), json.dumps({"ids": sorted(ack)}))  # read by the note for the other agent
-    write(os.path.join(base, "api", "manifest.json"), json.dumps(
-        {"rules": S.RULES_VERSION, "data_as_of": AH.data_as_of(sigs), "agents": len(profiles)}))
+    ack = (
+        {i for i, r in latest.items() if isinstance(r, dict) and r.get("acknowledged")}
+        | {i for i, r in gone.items() if isinstance(r, dict) and r.get("acknowledged")}
+        | {p["id"] for p in profiles if p["acknowledged"]}
+        | perm
+    )  # removed ones too, and old records
+    write(
+        os.path.join(base, "api", "acknowledged.json"), json.dumps({"ids": sorted(ack)})
+    )  # read by the note for the other agent
+    write(
+        os.path.join(base, "api", "manifest.json"),
+        json.dumps({"rules": S.RULES_VERSION, "data_as_of": AH.data_as_of(sigs), "agents": len(profiles)}),
+    )
     write_lists(out, profiles, hosts_checked or len(sigs))
     write(os.path.join(base, "verify", "index.html"), verify_page("../../"))
     write(os.path.join(base, "ext", "profile", "v1", "index.html"), ext_page("../../../../"))
@@ -730,4 +914,6 @@ def main(sig_path, out, history_dir=None, psl_path=None, hosts_checked=None, out
 if __name__ == "__main__":
     a = sys.argv
     opt = lambda k: a[a.index(k) + 1] if k in a else None  # noqa: E731
-    main(a[1], a[2], opt("--history"), opt("--psl"), outcomes_dir=opt("--outcomes"), delegations_dir=opt("--delegations"))
+    main(
+        a[1], a[2], opt("--history"), opt("--psl"), outcomes_dir=opt("--outcomes"), delegations_dir=opt("--delegations")
+    )

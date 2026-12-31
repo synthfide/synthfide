@@ -1,0 +1,28 @@
+name: Format
+
+# Same layout for all code, checked by a program. To fix: / 代码排版由程序统一检查。修复方法：
+#   npx prettier@3.10.3 --write . && pip install ruff==0.17.8 && ruff format .
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  format:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: JavaScript and TypeScript
+        run: npx --yes prettier@3.10.3 --check .
+      - name: Python
+        if: ${{ !cancelled() }}
+        run: pip install -q ruff==0.17.8 && ruff format --check .

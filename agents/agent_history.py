@@ -7,6 +7,7 @@ manifest.jsonl; the snapshot key is "servers" so one verifier checks both). Even
   python agent_history.py HISTORY_DIR agents.json [--date YYYY-MM-DD] [--psl FILE]
   python agent_history.py verify HISTORY_DIR
 """
+
 import json, os, sys
 from collections import defaultdict
 from datetime import datetime, timedelta, timezone
@@ -65,8 +66,15 @@ def snapshot(signals, registrable=C.registrable, failed=None):
             if failed is not None:
                 failed.append(s["id"])
             continue
-        rec.update(rules=S.RULES_VERSION, score=ev["score"], status=ev["status"], target=R.hide_all(s.get("target")),
-                   reachable=s.get("reachable"), checked_at=s.get("checked_at"), attempted_at=s.get("attempted_at"))
+        rec.update(
+            rules=S.RULES_VERSION,
+            score=ev["score"],
+            status=ev["status"],
+            target=R.hide_all(s.get("target")),
+            reachable=s.get("reachable"),
+            checked_at=s.get("checked_at"),
+            attempted_at=s.get("attempted_at"),
+        )
         out[s["id"]] = rec
     return out
 
@@ -79,8 +87,7 @@ def removed_ids(hdir):
 def removals(hdir):
     """{id: UTC time of its removal} for every agent whose card is removed now. Events written before removals
     carried a time count as removed at the end of their day (23:59:59Z)."""
-    return {n: e["at"] if _utc(e.get("at")) else e["date"] + "T23:59:59Z"
-            for n, e in H.removal_state(hdir).items()}
+    return {n: e["at"] if _utc(e.get("at")) else e["date"] + "T23:59:59Z" for n, e in H.removal_state(hdir).items()}
 
 
 def ever_verified(hdir):
@@ -103,8 +110,13 @@ def ever_verified(hdir):
 
 def data_as_of(signals):
     """When the scan behind these signals ended: its newest reading or attempt (UTC), or None."""
-    ts = [t for x in (signals or {}).values() if isinstance(x, dict)
-          for t in (x.get("attempted_at"), x.get("checked_at")) if _utc(t)]
+    ts = [
+        t
+        for x in (signals or {}).values()
+        if isinstance(x, dict)
+        for t in (x.get("attempted_at"), x.get("checked_at"))
+        if _utc(t)
+    ]
     return max(ts, default=None)
 
 
@@ -133,7 +145,9 @@ def diff(prev, cur, date, gone=None, at=None):
                 continue
         changed = False
         if other_url(p.get("url"), c.get("url")):
-            ev.append({"date": date, "agent": n, "type": "url_changed", "from": R.hide(p["url"]), "to": R.hide(c["url"])})
+            ev.append(
+                {"date": date, "agent": n, "type": "url_changed", "from": R.hide(p["url"]), "to": R.hide(c["url"])}
+            )
             continue  # another card under this id: compared with nothing older, its continuity starts today
         for k in TRACKED:
             d = change(k, p, dict(c, known={}))
@@ -146,7 +160,12 @@ def diff(prev, cur, date, gone=None, at=None):
             ev.append({"date": date, "agent": n, "type": "reachable" if c["reachable"] else "unreachable"})
     for n, p in sorted(prev.items()):
         if n not in cur:
-            e = {"date": date, "agent": n, "type": "card_removed", "last": dict({k: last_value(p, k) for k in CARRIED}, acknowledged=bool(p.get("acknowledged")))}
+            e = {
+                "date": date,
+                "agent": n,
+                "type": "card_removed",
+                "last": dict({k: last_value(p, k) for k in CARRIED}, acknowledged=bool(p.get("acknowledged"))),
+            }
             ev.append(dict(e, at=at[n]) if at and at.get(n) else e)
     return ev
 
@@ -174,12 +193,28 @@ def removal_evidence(signals, rec):
         at = s["attempted_at"]
         # two misses in a row: the first came after the last reading and no later than the last recorded attempt
         # (an attempt recorded after it, with any answer, would sit between the two misses)
-        if not other_url(s.get("gone_url"), url) and s.get("gone_url") and not s.get("card") and s.get("status") == 404 and \
-                _utc(s.get("first_miss_at")) and read < s["first_miss_at"] < at and last <= s["first_miss_at"]:
+        if (
+            not other_url(s.get("gone_url"), url)
+            and s.get("gone_url")
+            and not s.get("card")
+            and s.get("status") == 404
+            and _utc(s.get("first_miss_at"))
+            and read < s["first_miss_at"] < at
+            and last <= s["first_miss_at"]
+        ):
             return at
-        if rec.get("target") and isinstance(s.get("target"), str) and R.hide(s["target"]) == R.hide(rec["target"]) and s.get("reachable") is True and \
-                _utc(s.get("checked_at")) and s["checked_at"] > last and _card_url(s.get("url")) and other_url(s["url"], url) and \
-                isinstance(s.get("card"), dict) and A.card_problem(s["card"]) is None:
+        if (
+            rec.get("target")
+            and isinstance(s.get("target"), str)
+            and R.hide(s["target"]) == R.hide(rec["target"])
+            and s.get("reachable") is True
+            and _utc(s.get("checked_at"))
+            and s["checked_at"] > last
+            and _card_url(s.get("url"))
+            and other_url(s["url"], url)
+            and isinstance(s.get("card"), dict)
+            and A.card_problem(s["card"]) is None
+        ):
             return s["checked_at"]  # another card read successfully after this one's last reading
     return False
 
@@ -251,30 +286,50 @@ def update(hdir, signals, date=None, registrable=C.registrable):
     removed_at = {n: t for n in prev if n not in cur for t in [removal_evidence(signals, prev[n])] if t}
     removed = len(removed_at)
     if removed > 5 and len(prev) - removed < len(prev) * MIN_KEPT:
-        raise InvalidScan(f"This scan found {removed} of {len(prev)} cards missing. The previous record was kept. / "
-                          f"本次扫描发现原有的 {len(prev)} 张卡片中有 {removed} 张消失，已保留原记录。")
+        raise InvalidScan(
+            f"This scan found {removed} of {len(prev)} cards missing. The previous record was kept. / "
+            f"本次扫描发现原有的 {len(prev)} 张卡片中有 {removed} 张消失，已保留原记录。"
+        )
     record_acknowledged(hdir, cur)
     for n in list(cur):  # the history never goes back in time (see _newest)
         if n in prev:
             cur[n] = _newest(cur[n], prev[n])
     tried = {}  # targets checked today without a card (any answer): their last attempt, read from the signals
     for s in signals.values():
-        if isinstance(s, dict) and not s.get("card") and isinstance(s.get("target"), str) and _utc(s.get("attempted_at")):
+        if (
+            isinstance(s, dict)
+            and not s.get("card")
+            and isinstance(s.get("target"), str)
+            and _utc(s.get("attempted_at"))
+        ):
             tried[R.hide(s["target"])] = max(tried.get(R.hide(s["target"]), ""), s["attempted_at"])
     for n in set(prev) - set(cur) - set(removed_at):  # no reading today shows it gone: kept as it was
         cur[n] = prev[n]
     for n in sorted(cur):  # any target of this card checked today without a card, after its last reading and
         c = cur[n]  # its last attempt, is recorded as the newest attempt (whichever record was kept for the id)
         p = prev.get(n) or {}  # a target is a host or, for a seed, the card URL itself
-        t = max((tried.get(R.hide(x), "") for x in {c.get("target"), p.get("target"), c.get("url"), p.get("url")} if isinstance(x, str)), default="")
+        t = max(
+            (
+                tried.get(R.hide(x), "")
+                for x in {c.get("target"), p.get("target"), c.get("url"), p.get("url")}
+                if isinstance(x, str)
+            ),
+            default="",
+        )
         if t and t > (c.get("attempted_at") or "") and t > (c.get("checked_at") or ""):
             cur[n] = dict(c, attempted_at=t, reachable=False)
     gone = removed_ids(hdir)
-    legacy = ever_verified(hdir) if any("acknowledged" not in r for r in list(prev.values()) + list(gone.values())) else set()
+    legacy = (
+        ever_verified(hdir)
+        if any("acknowledged" not in r for r in list(prev.values()) + list(gone.values()))
+        else set()
+    )
     for n, c in cur.items():  # remember the last value that was determined, so unknown-then-new is still a change
         p = prev.get(n) or gone.get(n) or {}
         # kept by id, also across another card under this id; records written before the flag existed read the history
-        was = bool(p.get("acknowledged")) or ("acknowledged" not in p and (n in legacy or last_value(p, "domain_claim") is True))
+        was = bool(p.get("acknowledged")) or (
+            "acknowledged" not in p and (n in legacy or last_value(p, "domain_claim") is True)
+        )
         if other_url(p.get("url"), c.get("url")):
             p = {}  # another card under this id: nothing else is carried over from the old one
         kn = {k: (c[k] if c.get(k) is not None else last_value(p, k)) for k in CARRIED}
@@ -288,8 +343,17 @@ def update(hdir, signals, date=None, registrable=C.registrable):
 def context(hdir, today=None, days=30):
     """Per agent: first_seen, last change per tracked field, changes in the window, events (newest first)
     and availability = days the card was reachable / days observed in the window."""
-    out = defaultdict(lambda: {"first_seen": None, "current_since": None, "last_change": {}, "changes_30d": 0, "events": [],
-                               "observed": 0, "reachable_days": 0})
+    out = defaultdict(
+        lambda: {
+            "first_seen": None,
+            "current_since": None,
+            "last_change": {},
+            "changes_30d": 0,
+            "events": [],
+            "observed": 0,
+            "reachable_days": 0,
+        }
+    )
     if not hdir or not os.path.isdir(hdir):
         return {}
     today = today or datetime.now(timezone.utc).strftime("%Y-%m-%d")
@@ -303,11 +367,18 @@ def context(hdir, today=None, days=30):
                 c = out[e["agent"]]
                 if e["type"] == "url_changed":  # another card under this id: nothing older belongs to it
                     back = c["last_change"].get("reappeared") == e["date"]  # came back under a new URL the same day
-                    c.update(first_seen=e["date"], last_change={"reappeared": e["date"]} if back else {}, changes_30d=0, events=[])
+                    c.update(
+                        first_seen=e["date"],
+                        last_change={"reappeared": e["date"]} if back else {},
+                        changes_30d=0,
+                        events=[],
+                    )
                 if e["type"] == "first_seen" and not c["first_seen"]:
                     c["first_seen"] = e["date"]
                 if e["type"] in ("first_seen", "reappeared", "url_changed"):
-                    c["current_since"] = e["date"]  # a card that came back, or another card under this id, starts a new period
+                    c["current_since"] = e[
+                        "date"
+                    ]  # a card that came back, or another card under this id, starts a new period
                 if e["type"] == "reappeared":
                     c["last_change"]["reappeared"] = e["date"]
                 if e["type"].endswith("_changed"):
@@ -317,8 +388,15 @@ def context(hdir, today=None, days=30):
                 c["events"].append(e)
     except FileNotFoundError:
         pass
-    snaps = sorted(f[:-8] for f in os.listdir(os.path.join(hdir, "snapshots")) if f.endswith(".json.gz") and since < f[:-8] <= today) \
-        if os.path.isdir(os.path.join(hdir, "snapshots")) else []
+    snaps = (
+        sorted(
+            f[:-8]
+            for f in os.listdir(os.path.join(hdir, "snapshots"))
+            if f.endswith(".json.gz") and since < f[:-8] <= today
+        )
+        if os.path.isdir(os.path.join(hdir, "snapshots"))
+        else []
+    )
     for d in snaps:
         for n, r in ((H._read_gz(os.path.join(hdir, "snapshots", f"{d}.json.gz")) or {}).get("servers") or {}).items():
             if (r.get("attempted_at") or r.get("checked_at") or "")[:10] != d:
@@ -338,8 +416,10 @@ class InvalidScan(SystemExit):
 
 def require_scan(sigs, day):
     if not isinstance(sigs, dict) or not any(
-            max(s.get(k) or "" for k in ("scanned_at", "attempted_at", "checked_at"))[:10] == day
-            for s in sigs.values() if isinstance(s, dict)):
+        max(s.get(k) or "" for k in ("scanned_at", "attempted_at", "checked_at"))[:10] == day
+        for s in sigs.values()
+        if isinstance(s, dict)
+    ):
         raise InvalidScan("no agent was checked on " + day + ": history not extended")
     if not snapshot(sigs, lambda host: host):
         raise InvalidScan("no usable agent cards on " + day + ": history not extended")

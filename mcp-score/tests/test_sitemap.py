@@ -1,4 +1,5 @@
 """Sitemap (sitemap.py): every public page listed once, at its canonical address; hidden pages left out."""
+
 import os
 import sys
 import tempfile
@@ -23,7 +24,11 @@ class Sitemap(unittest.TestCase):
         d = self.enterContext(tempfile.TemporaryDirectory())
         put(d, "index.html", '<link rel="canonical" href="https://synthfide.com/">')
         put(d, "zh/index.html", '<link rel="canonical" href="https://synthfide.com/zh/">')
-        put(d, "mcp/s/io.github.a/b/index.html", '<link rel="canonical" href="https://synthfide.com/mcp/s/io.github.a/b/">')
+        put(
+            d,
+            "mcp/s/io.github.a/b/index.html",
+            '<link rel="canonical" href="https://synthfide.com/mcp/s/io.github.a/b/">',
+        )
         put(d, "mcp/s/x&y/index.html", '<link rel="canonical" href="https://synthfide.com/mcp/s/x&amp;y/">')
         put(d, "mcp/s/q'z/index.html", '<link rel="canonical" href="https://synthfide.com/mcp/s/q&#x27;z/">')
         put(d, "mcp/s/中文/index.html", "")
@@ -36,10 +41,17 @@ class Sitemap(unittest.TestCase):
         return d
 
     def test_pages(self):
-        self.assertEqual(SM.pages(self.site()), [
-            "https://synthfide.com/", "https://synthfide.com/mcp/s/io.github.a/b/",
-            "https://synthfide.com/mcp/s/q'z/", "https://synthfide.com/mcp/s/x&y/",
-            "https://synthfide.com/mcp/s/中文/", "https://synthfide.com/zh/"])
+        self.assertEqual(
+            SM.pages(self.site()),
+            [
+                "https://synthfide.com/",
+                "https://synthfide.com/mcp/s/io.github.a/b/",
+                "https://synthfide.com/mcp/s/q'z/",
+                "https://synthfide.com/mcp/s/x&y/",
+                "https://synthfide.com/mcp/s/中文/",
+                "https://synthfide.com/zh/",
+            ],
+        )
 
     def test_files_parse_and_split(self):
         d = self.site()

@@ -1,4 +1,5 @@
 """Confirm a finished full run and save its exact record on mcp-data."""
+
 import base64
 from datetime import date, datetime, timezone
 import json
@@ -11,8 +12,10 @@ import time
 MARKER = "last-full-success.json"
 CONFIRM = "Confirm all daily checks / 确认当天检查全部完成"
 LEGACY = "Mark today's full run as complete (full runs later today are then cancelled)"
-REPAIR = ("Open Repair daily record in Actions and check the original run number. / "
-          "请在 Actions 中打开“修复每日记录”，核对原任务编号。")
+REPAIR = (
+    "Open Repair daily record in Actions and check the original run number. / "
+    "请在 Actions 中打开“修复每日记录”，核对原任务编号。"
+)
 RETRY = "Could not check the record. Try again later. / 暂时无法核对记录，请稍后重试。"
 
 
@@ -36,8 +39,9 @@ def api(repo, path, body=None, missing=False):
     # One lost answer must not stop the day's start. A write is sent once: save() reads it back and decides.
     for wait in (5, 20, None) if body is None else (None,):
         try:
-            result = subprocess.run(cmd, input=json.dumps(body) if body else None,
-                                    capture_output=True, text=True, timeout=30)
+            result = subprocess.run(
+                cmd, input=json.dumps(body) if body else None, capture_output=True, text=True, timeout=30
+            )
             if result.returncode == 0:
                 return json.loads(result.stdout)
             if missing and "HTTP 404" in result.stderr:
@@ -67,12 +71,16 @@ def confirmed(repo, origin):
     run, attempt = identity(origin)
     path = f"actions/runs/{run}/attempts/{attempt}"
     info = api(repo, path)
-    if (info["id"] != run or info["run_attempt"] != attempt
-            or info["path"] != ".github/workflows/mcp-score.yml" or info["head_branch"] != "main"
-            or info["head_repository"]["full_name"] != repo
-            or info["display_title"] != "MCP Transparency Score (full)"
-            or info["event"] not in ("schedule", "workflow_dispatch")
-            or info["status"] != "completed"):
+    if (
+        info["id"] != run
+        or info["run_attempt"] != attempt
+        or info["path"] != ".github/workflows/mcp-score.yml"
+        or info["head_branch"] != "main"
+        or info["head_repository"]["full_name"] != repo
+        or info["display_title"] != "MCP Transparency Score (full)"
+        or info["event"] not in ("schedule", "workflow_dispatch")
+        or info["status"] != "completed"
+    ):
         raise ValueError
     jobs = api(repo, path + "/jobs?per_page=100")
     for job in jobs["jobs"]:
@@ -100,6 +108,7 @@ def scan(raw, today):
 
 def check_snapshot(repo, ref, raw, day):
     import publication
+
     chain = publication.V.chain(historical(repo, ref, "archive/chain.jsonl"))
     latest = next(reversed(chain))
     snapshot = historical(repo, ref, f"history/snapshots/{latest}.json.gz")
@@ -144,8 +153,11 @@ def save(repo, raw, today, repair=False):
                     raise SystemExit(REPAIR)
                 if not repair and (not previous or previous >= day):
                     raise SystemExit(REPAIR)
-            body = {"branch": "mcp-data", "message": f"Daily record / 每日记录 {day}",
-                    "content": base64.b64encode(raw).decode()}
+            body = {
+                "branch": "mcp-data",
+                "message": f"Daily record / 每日记录 {day}",
+                "content": base64.b64encode(raw).decode(),
+            }
             if sha:
                 body["sha"] = sha
             try:
@@ -189,6 +201,7 @@ def snapshots(repo, today):
 
 def recover(repo, number, today):
     import publication
+
     ledger = Path("ledger")
     try:
         if not number.isdecimal():
@@ -199,8 +212,9 @@ def recover(repo, number, today):
         for ref, raw, day, origin in snapshots(repo, today):
             if damaged and replacement is None:
                 # Restore only the inputs bound to the latest day, even when repairing an older run.
-                publication.check_binding(raw, day, publication.head(ledger),
-                                          (ledger / f"history/snapshots/{day}.json.gz").read_bytes())
+                publication.check_binding(
+                    raw, day, publication.head(ledger), (ledger / f"history/snapshots/{day}.json.gz").read_bytes()
+                )
                 replacement = raw
             if str(origin["run"]) == number:
                 check_snapshot(repo, ref, raw, day)
@@ -216,9 +230,16 @@ def recover(repo, number, today):
     save(repo, publication.V.encode(record), today, repair=True)
     if replacement is not None:
         try:
-            api(repo, "contents/rebuild.json", {"branch": "mcp-data", "sha": sha,
-                "message": f"Restore daily inputs / 恢复每日资料 {number}",
-                "content": base64.b64encode(replacement).decode()})
+            api(
+                repo,
+                "contents/rebuild.json",
+                {
+                    "branch": "mcp-data",
+                    "sha": sha,
+                    "message": f"Restore daily inputs / 恢复每日资料 {number}",
+                    "content": base64.b64encode(replacement).decode(),
+                },
+            )
             if remote(repo, "rebuild.json")[0] != replacement:
                 raise SystemExit(REPAIR)
         except (OSError, ValueError, TypeError, KeyError):

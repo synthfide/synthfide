@@ -1,4 +1,5 @@
 """Dependency and publication checks for the daily and exercise paths."""
+
 import unittest
 import os
 import shutil
@@ -30,14 +31,24 @@ gh() { test "$*" = 'run cancel 42 -R a/b' && echo cancelled; }
 sleep() { exit 0; }
 """
         with tempfile.TemporaryDirectory() as tmp:
-            for event, quick, dry in [("schedule", False, False), ("workflow_dispatch", False, False),
-                                      ("workflow_dispatch", True, False), ("workflow_dispatch", False, True)]:
+            for event, quick, dry in [
+                ("schedule", False, False),
+                ("workflow_dispatch", False, False),
+                ("workflow_dispatch", True, False),
+                ("workflow_dispatch", False, True),
+            ]:
                 out = Path(tmp, "out")
                 out.write_bytes(b"")
-                env = dict(os.environ, QUICK=str(quick).lower(), DRY=str(dry).lower(),
-                           GITHUB_OUTPUT=out.as_posix(), GITHUB_EVENT_NAME=event)
-                result = subprocess.run([shutil.which("bash"), "-ec", prelude + script], env=env,
-                                        check=True, capture_output=True, text=True)
+                env = dict(
+                    os.environ,
+                    QUICK=str(quick).lower(),
+                    DRY=str(dry).lower(),
+                    GITHUB_OUTPUT=out.as_posix(),
+                    GITHUB_EVENT_NAME=event,
+                )
+                result = subprocess.run(
+                    [shutil.which("bash"), "-ec", prelude + script], env=env, check=True, capture_output=True, text=True
+                )
                 self.assertIn("run=" + str(quick or dry).lower(), out.read_text())
                 self.assertEqual("cancelled" in result.stdout, not (quick or dry))
 
@@ -87,8 +98,7 @@ sleep() { exit 0; }
         # work folders never reach the site: only the listed files are copied (deploy/cloudflare/test_split.py)
         self.assertIn("xargs -a deploy/public-files.txt cp -r --parents -t _site", SCORE)
         listed = (WORKFLOWS.parents[1] / "deploy/public-files.txt").read_text(encoding="utf-8").split()
-        self.assertFalse([p for p in listed if p.startswith(("_", "agents", "ledger", "."))
-                          and p != ".well-known"])
+        self.assertFalse([p for p in listed if p.startswith(("_", "agents", "ledger", ".")) and p != ".well-known"])
 
     def test_directory_budget_is_independent_of_full_and_reruns(self):
         self.assertNotIn("sources.py fetch", SCORE)
@@ -122,16 +132,32 @@ sleep() { exit 0; }
         self.assertNotIn("steps.check_trials.outputs.run", SCORE)
         for job in ("registry", "scan", "osv"):
             self.assertIn("needs." + job + ".outputs.artifact", SCORE.split("publication.py bind")[1].splitlines()[0])
-        order = ["id: check_trials", "id: exercises", "id: replace_trials", "daily_archive.py append",
-                 "subject-path: ledger/history/manifest.jsonl", "name: Build site",
-                 "id: render_cards", "publication.py stamp", "upload-pages-artifact", "publication.py stage",
-                 "git add archive", "name: Mark today's full run"]
+        order = [
+            "id: check_trials",
+            "id: exercises",
+            "id: replace_trials",
+            "daily_archive.py append",
+            "subject-path: ledger/history/manifest.jsonl",
+            "name: Build site",
+            "id: render_cards",
+            "publication.py stamp",
+            "upload-pages-artifact",
+            "publication.py stage",
+            "git add archive",
+            "name: Mark today's full run",
+        ]
         self.assertEqual([SCORE.index(k) for k in order], sorted(SCORE.index(k) for k in order))
         marker = ids["confirmed"]
         self.assertIn("publication.py marker", marker["run"])
-        for gate in ("env.QUICK != 'true'", "env.DRY != 'true'", "steps.agent_day.outcome == 'success'",
-                     "steps.outcomes_pushed.outputs.pushed == 'true'", "steps.delegations_pushed.outcome == 'success'",
-                     "steps.claims.outputs.settled == 'true'", "steps.sync.outputs.synced == 'true'"):
+        for gate in (
+            "env.QUICK != 'true'",
+            "env.DRY != 'true'",
+            "steps.agent_day.outcome == 'success'",
+            "steps.outcomes_pushed.outputs.pushed == 'true'",
+            "steps.delegations_pushed.outcome == 'success'",
+            "steps.claims.outputs.settled == 'true'",
+            "steps.sync.outputs.synced == 'true'",
+        ):
             self.assertIn(gate, marker["if"])
 
     def test_only_main_can_start_a_signed_run(self):
@@ -176,11 +202,15 @@ sleep() { exit 0; }
         self.assertIn("agent_pending.py check", by_id["original"]["run"])
         self.assertIn("steps.original.outputs.digest", by_id["saved_scan"]["if"])
         self.assertIn("steps.saved_scan.outcome == 'success'", by_id["pending"]["if"])
-        self.assertIn("steps.original.outputs.digest", next(s for s in steps if s.get("name") == "Save agent signals")["if"])
+        self.assertIn(
+            "steps.original.outputs.digest", next(s for s in steps if s.get("name") == "Save agent signals")["if"]
+        )
         evidence = next(s for s in steps if "agent-invalid-" in str(s))
         self.assertIn("steps.original.outcome == 'failure'", evidence["if"])
         self.assertTrue(evidence["with"]["path"].endswith(".sealed"))
-        self.assertIn("agent_pending.py check", next(s for s in JOBS["settle"]["steps"] if s.get("id") == "agent_day")["run"])
+        self.assertIn(
+            "agent_pending.py check", next(s for s in JOBS["settle"]["steps"] if s.get("id") == "agent_day")["run"]
+        )
 
     def test_scan_evidence_and_scan_failure_are_handled_before_settlement(self):
         ids = {s.get("id"): s for s in JOBS["settle"]["steps"]}
@@ -192,7 +222,10 @@ sleep() { exit 0; }
         self.assertLess(SCORE.index("id: defer_agents"), SCORE.index("Stop the build when"))
         self.assertIn("agent_pending.py remember", ids["defer_agents"]["run"])
         record = ids["agent_day"]["run"]
-        self.assertIn('agent_pending.py record _profiles/agents/waiting.json "$SCAN_DAY" "$work" agents/data/agents.json --psl /tmp/psl.dat', record)
+        self.assertIn(
+            'agent_pending.py record _profiles/agents/waiting.json "$SCAN_DAY" "$work" agents/data/agents.json --psl /tmp/psl.dat',
+            record,
+        )
         self.assertLess(record.index("agent_pending.py record"), record.index("retention.py project"))
 
     def test_profile_install_failure_keeps_checked_pages_and_blocks_completion(self):
@@ -207,7 +240,9 @@ sleep() { exit 0; }
     def test_bootstrap_requires_a_new_marker_for_read_and_save(self):
         ids = {s.get("id"): s for s in JOBS["settle"]["steps"]}
         enable = ids["enable"]["run"]
-        self.assertIn('tool_list.py initial mcp-score/data/tools.json.gz ledger/tools-enabled "$OPENED" "$current"', enable)
+        self.assertIn(
+            'tool_list.py initial mcp-score/data/tools.json.gz ledger/tools-enabled "$OPENED" "$current"', enable
+        )
         self.assertIn('if [ "$first" = yes ]', enable)
         self.assertIn("needs.tools.outputs.run", ids["initial_read"]["env"]["OPEN_RUN"])
         self.assertLess(enable.index("FETCH_HEAD:tools-enabled"), enable.index('echo "first=true"'))
@@ -218,26 +253,41 @@ sleep() { exit 0; }
         queue = CONFIG["concurrency"]
         self.assertEqual(queue["queue"], "max")
         self.assertFalse(queue["cancel-in-progress"])
-        self.assertEqual(queue["group"], "mcp-score-${{ (github.event_name == 'push' || inputs.quick) && 'quick' || 'full' }}")
+        self.assertEqual(
+            queue["group"], "mcp-score-${{ (github.event_name == 'push' || inputs.quick) && 'quick' || 'full' }}"
+        )
 
     def test_site_deploys_run_one_at_a_time_and_none_is_dropped(self):
         # bug: without queue: max a newer run cancels the one that waits, so pull requests, and once a release, lost theirs
-        flows = {name: yaml.safe_load((WORKFLOWS / f"{name}.yml").read_bytes()) for name in ("site-cloudflare", "site-static")}
-        self.assertEqual(flows["site-cloudflare"]["jobs"]["deploy"]["concurrency"],
-                         {"group": "site-cloudflare", "cancel-in-progress": False, "queue": "max"})
+        flows = {
+            name: yaml.safe_load((WORKFLOWS / f"{name}.yml").read_bytes())
+            for name in ("site-cloudflare", "site-static")
+        }
+        self.assertEqual(
+            flows["site-cloudflare"]["jobs"]["deploy"]["concurrency"],
+            {"group": "site-cloudflare", "cancel-in-progress": False, "queue": "max"},
+        )
         self.assertNotIn("concurrency", flows["site-cloudflare"])
-        self.assertEqual(flows["site-static"]["concurrency"],
-                         {"group": "site-static", "cancel-in-progress": False, "queue": "max"})
+        self.assertEqual(
+            flows["site-static"]["concurrency"], {"group": "site-static", "cancel-in-progress": False, "queue": "max"}
+        )
 
     def test_pages_rebuilt_with_every_stylesheet_are_checked_without_a_deploy(self):
         site = yaml.safe_load((WORKFLOWS / "site-cloudflare.yml").read_bytes())[True]
-        checks = yaml.safe_load((WORKFLOWS / "mcp-score-tests.yml").read_bytes())["jobs"]["score-files"]["steps"][-1]["env"]["FILES"].split()
+        checks = yaml.safe_load((WORKFLOWS / "mcp-score-tests.yml").read_bytes())["jobs"]["score-files"]["steps"][-1][
+            "env"
+        ]["FILES"].split()
         for path in ("404.html", "privacy/**", "terms/**"):
             self.assertNotIn(path, site["pull_request"]["paths"])
             self.assertIn(path, site["push"]["paths"])
             self.assertIn(path, checks)
 
-    REQUIRED = {"test": "test", "mcp-server-windows": "test", "unit-tests": "mcp-score-tests", "space-version": "space-version"}
+    REQUIRED = {
+        "test": "test",
+        "mcp-server-windows": "test",
+        "unit-tests": "mcp-score-tests",
+        "space-version": "space-version",
+    }
 
     def test_required_checks_answer_on_every_pull_request_under_their_own_name(self):
         # bug: two groups of tests ran only when their files changed, one under the name of another, so neither could be required
@@ -254,15 +304,17 @@ sleep() { exit 0; }
 
     @unittest.skipUnless(shutil.which("bash") and shutil.which("git"), "requires bash and git")
     def test_tests_are_passed_over_only_when_none_of_their_files_changed(self):
-        cases = [("mcp-score-tests", "score-files", "unit-tests", "mcp-score/a/b.py", True),
-                 ("mcp-score-tests", "score-files", "unit-tests", "deploy/x/wrangler.toml", True),
-                 ("mcp-score-tests", "score-files", "unit-tests", ".github/workflows/site-www.yml", True),
-                 ("mcp-score-tests", "score-files", "unit-tests", "README.md", False),
-                 ("space-version", "space-files", "space-version", "deploy/space-version", True),
-                 ("space-version", "space-files", "space-version", "mcp-server/src/a.ts", True),
-                 ("space-version", "space-files", "space-version", "tests/owner-site.test.mjs", True),
-                 ("space-version", "space-files", "space-version", "tests/browser/a.mjs", True),
-                 ("space-version", "space-files", "space-version", "mcp-score/a.py", False)]
+        cases = [
+            ("mcp-score-tests", "score-files", "unit-tests", "mcp-score/a/b.py", True),
+            ("mcp-score-tests", "score-files", "unit-tests", "deploy/x/wrangler.toml", True),
+            ("mcp-score-tests", "score-files", "unit-tests", ".github/workflows/site-www.yml", True),
+            ("mcp-score-tests", "score-files", "unit-tests", "README.md", False),
+            ("space-version", "space-files", "space-version", "deploy/space-version", True),
+            ("space-version", "space-files", "space-version", "mcp-server/src/a.ts", True),
+            ("space-version", "space-files", "space-version", "tests/owner-site.test.mjs", True),
+            ("space-version", "space-files", "space-version", "tests/browser/a.mjs", True),
+            ("space-version", "space-files", "space-version", "mcp-score/a.py", False),
+        ]
         for flow, look, tests, changed, wanted in cases:
             jobs = yaml.safe_load((WORKFLOWS / f"{flow}.yml").read_bytes())["jobs"]
             step = jobs[look]["steps"][-1]
@@ -272,19 +324,30 @@ sleep() { exit 0; }
             self.assertEqual(jobs[tests]["if"], f"${{{{ !cancelled() && needs.{look}.outputs.run != 'false' }}}}")
             for removed in (False, True):
                 with self.subTest(flow=flow, changed=changed, removed=removed), tempfile.TemporaryDirectory() as tmp:
-                    out = Path(tmp, "out"); repo = Path(tmp, "repo"); repo.mkdir()
-                    git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *a],
-                                                    cwd=repo, check=True, capture_output=True)
+                    out = Path(tmp, "out")
+                    repo = Path(tmp, "repo")
+                    repo.mkdir()
+                    git = lambda *a: subprocess.run(
+                        ["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *a],
+                        cwd=repo,
+                        check=True,
+                        capture_output=True,
+                    )
                     git("init", "-q")
                     Path(repo, "kept").write_text("x")
-                    file = Path(repo, changed); file.parent.mkdir(parents=True, exist_ok=True)
+                    file = Path(repo, changed)
+                    file.parent.mkdir(parents=True, exist_ok=True)
                     if removed:
                         file.write_text("x")
-                    git("add", "."); git("commit", "-qm", "main")
+                    git("add", ".")
+                    git("commit", "-qm", "main")
                     file.unlink() if removed else file.write_text("y")
-                    git("add", "-A"); git("commit", "-qm", "change")
+                    git("add", "-A")
+                    git("commit", "-qm", "change")
                     env = dict(os.environ, FILES=step["env"]["FILES"], GITHUB_OUTPUT=out.as_posix())
-                    subprocess.run([shutil.which("bash"), "-ec", step["run"]], cwd=repo, env=env, check=True, capture_output=True)
+                    subprocess.run(
+                        [shutil.which("bash"), "-ec", step["run"]], cwd=repo, env=env, check=True, capture_output=True
+                    )
                     self.assertEqual(out.read_text().strip(), f"run={str(wanted).lower()}")
 
     def test_a_copy_without_the_key_fails_the_space_tests(self):
@@ -305,8 +368,14 @@ sleep() { exit 0; }
             self.assertFalse(step.get("continue-on-error", False))
         self.assertIn('completion.py save "$RUNNER_TEMP/marker"', save["run"])
         checkout = JOBS["due"]["steps"][0]["with"]["sparse-checkout"].splitlines()
-        for path in ("mcp-score/completion.py", "mcp-score/publication.py", "mcp-score/verify_daily.py",
-                     "mcp-score/score.py", "agents/reach.py", "agents/agent_card.py"):
+        for path in (
+            "mcp-score/completion.py",
+            "mcp-score/publication.py",
+            "mcp-score/verify_daily.py",
+            "mcp-score/score.py",
+            "agents/reach.py",
+            "agents/agent_card.py",
+        ):
             self.assertIn(path, checkout)
 
     def test_repair_is_manual_main_only_and_shares_full_queue(self):
@@ -323,6 +392,7 @@ sleep() { exit 0; }
 
     def test_locked_clock_install_and_separate_keys(self):
         import json
+
         path = WORKFLOWS.parents[1] / "deploy/cloudflare/clock"
         version = json.loads((path / "package.json").read_bytes())["devDependencies"]["wrangler"]
         self.assertRegex(version, r"^4\.\d+\.\d+$")

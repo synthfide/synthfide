@@ -1,4 +1,5 @@
 """Public lookup files for find_tool, rebuilt beside the server pages."""
+
 import hashlib
 import json
 import re
@@ -25,7 +26,7 @@ def need_tokens(text):
     """Keep the separator before each token for the ignored phrase spelling."""
     end = 0
     for match in re.finditer(r"[A-Za-z]+|[0-9]+", text):
-        gap = text[end:match.start()]
+        gap = text[end : match.start()]
         raw = match[0]
         # Preserve whole sign-in words and separated components such as LoG-iN.
         lower = raw.lower()
@@ -51,8 +52,9 @@ def terms(text, ignored_sign_in_phrases=None):
             i += 1
         elif word in SIGN_IN_WORDS:
             phrase = word
-        elif ((word == "don" and following == "t" and gap in ("'", "’")) or
-              (word == "read" and following == "only" and not gap.strip(" _-"))):
+        elif (word == "don" and following == "t" and gap in ("'", "’")) or (
+            word == "read" and following == "only" and not gap.strip(" _-")
+        ):
             i += 1
             continue
         else:
@@ -158,8 +160,14 @@ def build(registry, reports, state, psl=None):
         if not ways:
             continue
         words = terms(" ".join(s for s in (name, server.get("title"), server.get("description")) if isinstance(s, str)))
-        servers[name] = {"terms": words, "ways": ways, "has_page": name in by_name, "score": r.get("score"),
-                         "usage_30d": r.get("usage_30d"), "unconfirmed": r.get("trial_status") == "unconfirmed"}
+        servers[name] = {
+            "terms": words,
+            "ways": ways,
+            "has_page": name in by_name,
+            "score": r.get("score"),
+            "usage_30d": r.get("usage_30d"),
+            "unconfirmed": r.get("trial_status") == "unconfirmed",
+        }
         for term in words:
             postings[term].add(name)
         for way in ways:
@@ -218,8 +226,10 @@ def write(folder, registry, reports, state, psl_path=None):
         return hashlib.sha256(text).hexdigest()
 
     # One rules file plus both sets of shards must fit the remote read budget.
-    if (RULES["word_shards"] + RULES["server_shards"] + 1 > 45 or
-            min(RULES["word_shards"], RULES["server_shards"], RULES["max_servers_per_word"]) < 1):
+    if (
+        RULES["word_shards"] + RULES["server_shards"] + 1 > 45
+        or min(RULES["word_shards"], RULES["server_shards"], RULES["max_servers_per_word"]) < 1
+    ):
         raise ValueError("invalid find_tool limits")
     for kind, rows in (("word", words), ("server", servers)):
         count = RULES[kind + "_shards"]

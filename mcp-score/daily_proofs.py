@@ -1,4 +1,5 @@
 """Public time proofs for daily manifests. 每日清单的公开时间证明。"""
+
 import copy
 import json
 import os
@@ -12,8 +13,21 @@ from urllib.error import HTTPError
 from urllib.parse import urlsplit
 from urllib.request import Request, urlopen
 
-from verify_daily import (CERTS, PUBLIC, REKOR, TSR, b64, encode, local_roots,
-                          openssl, rekord, timestamp_query, unb64, verify_rekor, verify_tsr)
+from verify_daily import (
+    CERTS,
+    PUBLIC,
+    REKOR,
+    TSR,
+    b64,
+    encode,
+    local_roots,
+    openssl,
+    rekord,
+    timestamp_query,
+    unb64,
+    verify_rekor,
+    verify_tsr,
+)
 
 DEFAULT_TSA = "https://freetsa.org/tsr"
 ENTRIES = "https://rekor.sigstore.dev/api/v1/log/entries"
@@ -153,7 +167,7 @@ def log_record(manifest, raw, deadline):
         uuid = exc.headers.get("Location", "").rsplit("/", 1)[-1]
         data = None
     else:
-        (uuid, entry), = json.loads(data).items()
+        ((uuid, entry),) = json.loads(data).items()
         if not entry.get("verification", {}).get("inclusionProof"):
             data = None
     if data is None:

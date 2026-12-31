@@ -5,6 +5,7 @@ Worker itself gave (it carries x-synthfide-limit, or the Worker's "too many requ
 limits are wired and working, not that they are exact. Exit codes: 0 limited, 1 never limited, 2 inconclusive
 (too slow to cross the limit, or the endpoint failed).
 """
+
 import http.client
 import json
 import sys
@@ -24,7 +25,11 @@ def main() -> int:
         if time.time() - t0 > TIMEOUT_S:
             break
         try:
-            conn.request("GET", "/search?" + urllib.parse.urlencode({"q": f"limitcheck{i}", "limit": 1}), headers={"user-agent": "synthfide-limit-check"})
+            conn.request(
+                "GET",
+                "/search?" + urllib.parse.urlencode({"q": f"limitcheck{i}", "limit": 1}),
+                headers={"user-agent": "synthfide-limit-check"},
+            )
             r = conn.getresponse()
             body = r.read()
         except (OSError, http.client.HTTPException) as e:
@@ -33,7 +38,12 @@ def main() -> int:
         codes[r.status] = codes.get(r.status, 0) + 1
         # The Worker's own 429 (not one from Cloudflare in front of it): named in x-synthfide-limit, or by its message.
         if r.status == 429 and (r.getheader("x-synthfide-limit") or b"too many requests" in body):
-            hit = {"limit": r.getheader("x-synthfide-limit") or "unnamed", "after": i + 1, "retry_after": r.getheader("retry-after"), "cf_ray": r.getheader("cf-ray")}
+            hit = {
+                "limit": r.getheader("x-synthfide-limit") or "unnamed",
+                "after": i + 1,
+                "retry_after": r.getheader("retry-after"),
+                "cf_ray": r.getheader("cf-ray"),
+            }
             break
         if r.status >= 500:
             print(json.dumps({"result": "inconclusive", "status": r.status, "sent": i + 1}))

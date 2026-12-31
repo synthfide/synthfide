@@ -1,4 +1,5 @@
 """lookup.py: the same normalisation as mcp-server/src/lookup.ts (shared vectors), and every Registry server findable."""
+
 import json
 import os
 import sys
@@ -9,7 +10,9 @@ HERE = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, os.path.dirname(HERE))
 import lookup as L  # noqa: E402
 
-VECTORS = json.load(open(os.path.join(HERE, "..", "..", "mcp-server", "test", "fixtures", "lookup_vectors.json"), encoding="utf-8"))
+VECTORS = json.load(
+    open(os.path.join(HERE, "..", "..", "mcp-server", "test", "fixtures", "lookup_vectors.json"), encoding="utf-8")
+)
 
 
 def srv(name, title="", desc="", repo=None, packages=(), remotes=(), status="active"):
@@ -24,12 +27,24 @@ def srv(name, title="", desc="", repo=None, packages=(), remotes=(), status="act
 
 
 REG = [
-    srv("io.github.github/github-mcp-server", "GitHub", "Connect AI assistants to GitHub", "https://github.com/github/github-mcp-server",
-        [("oci", "ghcr.io/github/github-mcp-server:2.3.0")]),
+    srv(
+        "io.github.github/github-mcp-server",
+        "GitHub",
+        "Connect AI assistants to GitHub",
+        "https://github.com/github/github-mcp-server",
+        [("oci", "ghcr.io/github/github-mcp-server:2.3.0")],
+    ),
     srv("com.notion/mcp", "", "Notion's official MCP server", remotes=["https://mcp.notion.com/mcp"]),
-    srv("io.github.alice/pg", "Postgres tools", "Query a postgres database", "https://github.com/alice/pg", [("npm", "@alice/pg")]),
+    srv(
+        "io.github.alice/pg",
+        "Postgres tools",
+        "Query a postgres database",
+        "https://github.com/alice/pg",
+        [("npm", "@alice/pg")],
+    ),
     srv("io.github.bob/old", "", "old", packages=[("pypi", "Bob_Old")], status="deprecated"),
-    srv("com.demo/Foo", "Upper"), srv("com.demo/foo", "Lower"),
+    srv("com.demo/Foo", "Upper"),
+    srv("com.demo/foo", "Lower"),
     srv("io.github.many/words", "", "alpha beta gamma delta epsilon zeta theta kappa"),
     srv("io.github.npmside/fetch", "", "npm fetch", packages=[("npm", "fetch")]),
     srv("io.github.pyside/fetch", "", "pypi fetch", packages=[("pypi", "fetch")]),
@@ -83,6 +98,7 @@ class SameConstants(unittest.TestCase):
     def test_filler_words_and_shard_count_match_lookup_ts(self):
         """Hidden rule found in the pre-launch check: the two copies of these constants must never drift apart."""
         import re
+
         ts = open(os.path.join(HERE, "..", "..", "mcp-server", "src", "lookup.ts"), encoding="utf-8").read()
         stop = re.search(r"STOP = new Set\(\[(.*?)\]\)", ts, re.S).group(1)
         self.assertEqual(set(re.findall(r'"([^"]+)"', stop)), L.STOP)
@@ -99,7 +115,9 @@ class Build(unittest.TestCase):
     def test_every_server_findable_by_name_scored_or_not(self):
         for e in REG:
             n = e["server"]["name"]
-            self.assertIn(n, self.names(L.norm("name", n)))  # case-only twins share one key; the reader picks the exact spelling
+            self.assertIn(
+                n, self.names(L.norm("name", n))
+            )  # case-only twins share one key; the reader picks the exact spelling
             facts = self.find[L.shard(L.norm("name", n))]["s"][n]
             self.assertEqual(len(facts), 7)
         f = self.find[L.shard("name:io.github.github/github-mcp-server")]["s"]["io.github.github/github-mcp-server"]
@@ -136,7 +154,9 @@ class Build(unittest.TestCase):
 
 def small_fixture():
     """The lookup files the mcp-server tests read: this test data plus every scored fixture server."""
-    idx = json.load(open(os.path.join(HERE, "..", "..", "mcp-server", "test", "fixtures", "api", "index.json"), encoding="utf-8"))
+    idx = json.load(
+        open(os.path.join(HERE, "..", "..", "mcp-server", "test", "fixtures", "api", "index.json"), encoding="utf-8")
+    )
     f = idx["fields"]
     scored = {r[f.index("name")]: r[f.index("score")] for r in idx["servers"]}
     names = {e["server"]["name"] for e in REG}
@@ -168,7 +188,14 @@ class SixthReview(unittest.TestCase):
     def test_missing_registry_status_is_unknown_not_active(self):
         f = L.facts({"server": {"name": "a/b"}}, {}, {})
         self.assertEqual(f[4], "")
-        f = L.facts({"server": {"name": "a/b"}, "_meta": {"io.modelcontextprotocol.registry/official": {"status": "deprecated"}}}, {}, {})
+        f = L.facts(
+            {
+                "server": {"name": "a/b"},
+                "_meta": {"io.modelcontextprotocol.registry/official": {"status": "deprecated"}},
+            },
+            {},
+            {},
+        )
         self.assertEqual(f[4], "deprecated")
 
 

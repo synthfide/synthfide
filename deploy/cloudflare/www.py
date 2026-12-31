@@ -5,6 +5,7 @@
 
 Only the www record's proxy switch is changed. Its target stays, so turning the switch off undoes the change.
 """
+
 import sys
 import time
 import urllib.error

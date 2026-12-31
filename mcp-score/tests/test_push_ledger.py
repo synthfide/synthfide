@@ -1,4 +1,5 @@
 """Exercise both workflow writers against a local bare remote."""
+
 from pathlib import Path
 import shutil
 import subprocess
@@ -41,8 +42,9 @@ class LedgerPush(unittest.TestCase):
     def push(self, cwd, before="", success=True):
         # Interleave another writer between fetch and push, without timing dependencies.
         body = before + "\nsource ../push.sh" + (" ../rows" if cwd == self.mirror else "")
-        result = subprocess.run([shutil.which("bash") or "bash", "-ec", body], cwd=cwd,
-                                capture_output=True, text=True, timeout=45)
+        result = subprocess.run(
+            [shutil.which("bash") or "bash", "-ec", body], cwd=cwd, capture_output=True, text=True, timeout=45
+        )
         self.assertEqual(result.returncode == 0, success, result.stderr)
         return result.stderr
 
@@ -62,7 +64,9 @@ class LedgerPush(unittest.TestCase):
     def test_mirror_refetches_after_push_conflict_and_appends_only_missing_rows(self):
         self.record(LOG, b'{"date":"2026-12-17"}\n')
         self.record("archive/chain.jsonl", b"second\n")
-        self.push(self.mirror, """
+        self.push(
+            self.mirror,
+            """
 git() {
   if [[ $1 == push && ! -e ../raced ]]; then
     touch ../raced
@@ -70,19 +74,26 @@ git() {
   fi
   command git "$@"
 }
-""")
+""",
+        )
         self.push(self.mirror)
         self.assertEqual(self.git(self.remote, "show", "HEAD:archive/chain.jsonl"), "second")
-        self.assertEqual(self.git(self.remote, "show", "HEAD:" + LOG).splitlines(),
-                         ['{"date":"2026-12-17"}', '{"date":"2026-12-18"}'])
+        self.assertEqual(
+            self.git(self.remote, "show", "HEAD:" + LOG).splitlines(),
+            ['{"date":"2026-12-17"}', '{"date":"2026-12-18"}'],
+        )
 
     def test_mirror_retries_are_bounded_and_unrelated_scan_conflicts_stop_publication(self):
-        self.push(self.mirror, """
+        self.push(
+            self.mirror,
+            """
 git() {
   if [[ $1 == push ]]; then echo attempt >> ../tries; return 1; fi
   command git "$@"
 }
-""", success=False)
+""",
+            success=False,
+        )
         self.assertEqual((self.root / "tries").read_text().splitlines(), ["attempt"] * 4)
         initial = self.git(self.scan, "rev-parse", "HEAD")
         self.record("claims.json", b"changed")

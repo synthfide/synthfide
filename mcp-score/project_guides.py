@@ -1,4 +1,5 @@
 """Project preparation and claim instructions for the tool directory."""
+
 from html import escape
 
 PREPARE = (
@@ -53,11 +54,14 @@ CLAIM = (
 4. 用 claim_server 核验（action 填 "verify"，method 和刚才一致，用 gist 时附上 gist 链接）。没有这个工具就 POST https://mcp.synthfide.com/claim/verify，JSON 例如 {"name":"<名称>","method":"<方式>"}（<方式> 填你做的那一步在第 2 步结果里标明的方式：file、dns 或 gist；用 gist 时再加 "gist":"gist 链接"）。告诉我返回的结果。""",
 )
 
+
 def prompt(T, key, texts):
-    return (f'<div class="prompt"><div class="bar"><b>{T("Text to send", "要发的话")}</b>'
-            f'<button class="copy" type="button" data-copy-lang="{key}">{T("Copy", "复制")}</button></div>'
-            f'<blockquote id="{key}-en" lang="en">{escape(texts[0])}</blockquote>'
-            f'<blockquote id="{key}-zh-CN" lang="zh-CN">{escape(texts[1])}</blockquote></div>')
+    return (
+        f'<div class="prompt"><div class="bar"><b>{T("Text to send", "要发的话")}</b>'
+        f'<button class="copy" type="button" data-copy-lang="{key}">{T("Copy", "复制")}</button></div>'
+        f'<blockquote id="{key}-en" lang="en">{escape(texts[0])}</blockquote>'
+        f'<blockquote id="{key}-zh-CN" lang="zh-CN">{escape(texts[1])}</blockquote></div>'
+    )
 
 
 def developers(T, root):

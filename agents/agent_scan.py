@@ -10,6 +10,7 @@ Only https GET of public metadata: no A2A calls, no tasks, no payments. Network 
 addresses only, pinned DNS, size limits, safe redirects) come from mcp-score/scan.py; key sets and
 synthfide.json are read without following any redirect, so they always come from the host that was asked.
 """
+
 import calendar, functools, hashlib, json, os, sys, threading, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor, FIRST_COMPLETED, wait
 
@@ -34,6 +35,8 @@ def timed(kind, fn, *a, **kw):
         with _stats_lock:
             s = STATS.setdefault(kind, [0, 0.0])
             s[0], s[1] = s[0] + 1, s[1] + time.time() - t
+
+
 HIT_AGE, MISS_AGE = 0.8 * 86400, 7 * 86400  # cards are re-read daily; hosts without a card weekly
 MAX_JKU = 3
 REG = C.registrable  # replaced by the Public Suffix List version when --psl is given
@@ -102,7 +105,16 @@ def fetch_card(target, tried=None):
     for u in urls:
         if tried is not None:
             tried.append(u)
-        st, body = timed("card", M.http, u, limit=CARD_LIMIT, headers={"Accept": "application/json"}, retries=1, timeout=CARD_TIMEOUT, raw=True)
+        st, body = timed(
+            "card",
+            M.http,
+            u,
+            limit=CARD_LIMIT,
+            headers={"Accept": "application/json"},
+            retries=1,
+            timeout=CARD_TIMEOUT,
+            raw=True,
+        )
         if st == 200:
             try:
                 doc = A.loads(body)
@@ -115,7 +127,9 @@ def fetch_card(target, tried=None):
             unknown = True
             break  # no answer at all (no connection, timeout): the next path is on the same host and would wait as long
         elif st != 404:
-            unknown = True  # 403, 451, rate limits, server errors: not evidence that the card is gone; try the next path
+            unknown = (
+                True  # 403, 451, rate limits, server errors: not evidence that the card is gone; try the next path
+            )
     return None, (0 if unknown else 422 if odd else 404), None
 
 
@@ -161,8 +175,10 @@ def json_once(kind, url, limit=SMALL):
 
 def claim_docs(host):
     """synthfide.json on the card's host and on its registrable domain: {url: doc | None | "unknown"}."""
-    return {u: json_once("claim", u, 20_000) for u in dict.fromkeys(
-        f"https://{h}/.well-known/synthfide.json" for h in (host, REG(host)))}
+    return {
+        u: json_once("claim", u, 20_000)
+        for u in dict.fromkeys(f"https://{h}/.well-known/synthfide.json" for h in (host, REG(host)))
+    }
 
 
 def card_signals(target, info):
@@ -186,8 +202,11 @@ def card_signals(target, info):
         else:
             sig["docs"] = None
         st, body = timed("security_txt", M.http, f"https://{ch}/.well-known/security.txt", limit=20_000, retries=1)
-        sig["security_txt"] = (f"https://{ch}/.well-known/security.txt" if st == 200 and M.security_txt_ok(body)
-                               else (None if st in (200, 404, 403) else UNKNOWN))
+        sig["security_txt"] = (
+            f"https://{ch}/.well-known/security.txt"
+            if st == 200 and M.security_txt_ok(body)
+            else (None if st in (200, 404, 403) else UNKNOWN)
+        )
         jwks = {}
         for h in A.headers(card):
             jku = (h or {}).get("jku")
@@ -232,8 +251,14 @@ def merge(prev, s):
         # confirmed gone: the history records the removal of exactly this card, and checks that both misses
         # came after its last reading there (an old cache restored later cannot join two separate misses)
         return dict(s, gone_url=prev.get("url"), first_miss_at=prev["first_miss_at"])
-    keep = dict(prev, reachable=False, attempted_at=s["attempted_at"], sources=s["sources"], mcp=s["mcp"],
-                unreachable_since=prev.get("unreachable_since") or s["attempted_at"])
+    keep = dict(
+        prev,
+        reachable=False,
+        attempted_at=s["attempted_at"],
+        sources=s["sources"],
+        mcp=s["mcp"],
+        unreachable_since=prev.get("unreachable_since") or s["attempted_at"],
+    )
     keep["misses"] = prev.get("misses", 0) + 1 if miss else 0  # removal needs two 404s in a row, nothing between
     keep["first_miss_at"] = (prev.get("first_miss_at") or s["attempted_at"]) if miss else None
     return keep
@@ -249,7 +274,12 @@ def collect(hosts_path, out, workers=48, budget_min=None):
     old = {h: v for h, v in old.items() if h in hosts}
     t = time.time()
     # a submitted card is read in this scan whatever was cached: it was queued (again) because it is wanted now
-    todo = sorted((p, h) for h in hosts for p in [(0, "") if "submitted" in hosts[h]["sources"] else due(old.get(h), hosts[h], t)] if p is not None)
+    todo = sorted(
+        (p, h)
+        for h in hosts
+        for p in [(0, "") if "submitted" in hosts[h]["sources"] else due(old.get(h), hosts[h], t)]
+        if p is not None
+    )
     print("targets:", len(hosts), "to check:", len(todo), flush=True)
     start, done, last = time.time(), 0, time.time()
     with ThreadPoolExecutor(workers) as ex:
@@ -272,8 +302,14 @@ def collect(hosts_path, out, workers=48, budget_min=None):
                 M._save(old, out)
                 last = time.time()
     M._save(old, out)
-    stats = {"targets": len(hosts), "due": len(todo), "checked": done, "seconds": round(time.time() - start),
-             "cards": sum(1 for v in old.values() if v.get("card")), "requests": {k: {"n": n, "seconds": round(s)} for k, (n, s) in STATS.items()}}
+    stats = {
+        "targets": len(hosts),
+        "due": len(todo),
+        "checked": done,
+        "seconds": round(time.time() - start),
+        "cards": sum(1 for v in old.values() if v.get("card")),
+        "requests": {k: {"n": n, "seconds": round(s)} for k, (n, s) in STATS.items()},
+    }
     json.dump(stats, open(os.path.join(os.path.dirname(os.path.abspath(out)), "scan_stats.json"), "w"), indent=1)
     print(json.dumps(stats), flush=True)
 
