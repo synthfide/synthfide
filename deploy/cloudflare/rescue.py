@@ -42,10 +42,11 @@ ROWS = 40  # made-up rows in each table; the day's allowance of rows is shared w
 
 
 class Refused(SystemExit):
-    """Cloudflare's answer was no. "status" and "codes" say what kind of no."""
+    """Cloudflare's answer was no. "status" and "codes" say what kind of no, "said" why in its own words."""
 
-    def __init__(self, path, status, codes):
-        super().__init__(f"::error::Cloudflare did not accept {path.split('?')[0]} ({status}, {codes})")
+    def __init__(self, path, status, codes, said=""):
+        said = " ".join(said.split())[:200]  # on one line, so that it is only ever read as words
+        super().__init__(f"::error::Cloudflare did not accept {path.split('?')[0]} ({status}, {codes}) {said}")
         self.status, self.codes = status, codes
 
 
@@ -56,14 +57,15 @@ def api(path, body=None, method=None):
         method=method,
         headers={"authorization": "Bearer " + os.environ["CLOUDFLARE_API_TOKEN"], "content-type": "application/json"},
     )
-    codes = []
+    codes, said = [], ""
     try:
         with urllib.request.urlopen(req, timeout=60) as r:
             return json.loads(r.read() or b"{}").get("result")
     except urllib.error.HTTPError as e:
         with contextlib.suppress(ValueError):
-            codes = [x.get("code") for x in json.loads(e.read() or b"{}").get("errors") or []]
-        raise Refused(path, e.code, codes) from None
+            errors = json.loads(e.read() or b"{}").get("errors") or []
+            codes, said = [x.get("code") for x in errors], "; ".join(str(x.get("message", "")) for x in errors)
+        raise Refused(path, e.code, codes, said) from None
 
 
 def moment(text):
@@ -154,7 +156,15 @@ def rewind(db, when):
     / 之后退出登录、收回授权、结束传话的会复活，所以紧接着一次清掉全部登录、应用连接和传话，直到清完为止。"""
     short = short_lived()
     # Cloudflare goes back to a bookmark; the one of a moment has to be asked for first. / 只能退到书签，所以先问那一刻的书签
-    mark = api(f"/d1/database/{db}/time_travel/bookmark?timestamp={when:%Y-%m-%dT%H:%M:%SZ}")["bookmark"]
+    # A moment that has only just passed may not be on record yet. / 刚过去的那一刻可能还没记好，所以会再问几次
+    for n in range(12):
+        try:
+            mark = api(f"/d1/database/{db}/time_travel/bookmark?timestamp={when:%Y-%m-%dT%H:%M:%SZ}")["bookmark"]
+            break
+        except Refused as e:
+            if e.status != 400 or n == 11:
+                raise
+            time.sleep(15)
     before = api(f"/d1/database/{db}/time_travel/restore?bookmark={mark}", method="POST")
     print(f"To undo this: bookmark {before['previous_bookmark']} / 要撤销，用这个书签", flush=True)
     for n in range(20):
@@ -330,7 +340,9 @@ def practice_accounts(say):
     say(f"accounts: {sum(gone.values()) - ended} rows written after the copy are lost / 备份之后写入的丢失")
     say(f"accounts: {ended} rows of sign-ins, connections and messages ended on purpose / 登录、连接和传话有意清除")
 
-    time.sleep(5)
+    # Cloudflare keeps minutes, so the moment lies a little after a full one that began with everything in place.
+    # Cloudflare 按分钟保存，所以选数据齐了以后的下一个整分钟过后一点。
+    time.sleep(65 - time.time() % 60)
     when, right = dt.datetime.now(dt.UTC), time.time()
     time.sleep(5)
     for t in ("owners", "profiles"):

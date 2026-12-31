@@ -132,6 +132,18 @@ class Code(unittest.TestCase):
 
 
 class Accounts(unittest.TestCase):
+    def test_what_cloudflare_said_stays_on_one_line(self):
+        self.assertNotIn("\n", str(rescue.Refused("/d1?x=1", 400, [7400], "a\n::set-output::b")))
+
+    def test_another_refusal_is_not_asked_again(self):
+        with (
+            patch.object(rescue, "api", side_effect=rescue.Refused("/d1", 403, [10000])) as api,
+            patch.object(rescue, "short_lived", lambda: []),
+            self.assertRaises(rescue.Refused),
+        ):
+            rescue.rewind("d", rescue.moment("2026-12-30T08:00:00Z"))
+        self.assertEqual(api.call_count, 1)
+
     def test_sign_ins_end_when_the_accounts_go_back(self):
         db, run = database()
         db.executescript(
@@ -141,17 +153,21 @@ class Accounts(unittest.TestCase):
 
         def api(path, body=None, method=None):
             asked.append(path)
+            if len(asked) == 1:
+                raise rescue.Refused(path, 400, [7400], "not on record\nyet")
             return [{"results": run(body["sql"])}] if body else {"bookmark": "then", "previous_bookmark": "before"}
 
         with (
             patch.object(rescue, "api", api),
+            patch.object(rescue.time, "sleep"),
             patch.object(rescue, "short_lived", lambda: ["grants", "not_made_yet"]),
             contextlib.redirect_stdout(io.StringIO()) as out,
         ):
             rescue.rewind("d", rescue.moment("2026-12-30T08:00:00Z"))
         self.assertEqual(
-            asked[:2],
+            asked[:3],
             [
+                "/d1/database/d/time_travel/bookmark?timestamp=2026-12-30T08:00:00Z",
                 "/d1/database/d/time_travel/bookmark?timestamp=2026-12-30T08:00:00Z",
                 "/d1/database/d/time_travel/restore?bookmark=then",
             ],
