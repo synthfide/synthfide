@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { ESLint } from "eslint";
 import { loads, retired } from "./check.mjs";
 import { compare } from "./compare.mjs";
+import { published, tags, unused, wrong } from "./page-code.mjs";
 import { addedLines, touched } from "./duplicates.mjs";
 
 const here = (f) => fileURLToPath(new URL(f, import.meta.url));
@@ -230,4 +231,192 @@ test("only claim.ts makes a VerifiedOwner, and nobody casts to one", async () =>
   assert.deepEqual(await rules("worker.ts", cast), ["no-restricted-syntax"]);
   assert.deepEqual(await rules("claim.ts", cast), ["no-restricted-syntax"]);
   assert.deepEqual(await rules("worker.ts", use), []);
+});
+
+const PAGE = "mcp-server/rooms/page/room.js";
+const inPage = async (code, filePath = PAGE) => {
+  const [result] = await eslint.lintText(code, { filePath });
+  assert.ok(result && !result.messages.some((m) => m.fatal || !m.ruleId), `${filePath} is not checked: ${code}`);
+  return result.messages.filter((m) => m.ruleId === "page/browser-only").length;
+};
+
+test("browser code cannot load or use server code", async () => {
+  for (const code of [
+    'import { live } from "../live.js"; live();',
+    'export { live } from "../live.js";',
+    'export * from "../live.js";',
+    'await import("../live.js");',
+    "await import(`../live.js`);",
+    "await import(name);",
+    'import fs from "node:fs"; fs();',
+    'import { z } from "zod"; z();',
+    'import "https://example.com/a.js";',
+    'import "..";',
+    'require("../ships.js");',
+    'require("crypto");',
+    "require();",
+    'new Worker("../live.js");',
+    "new Worker();",
+    'importScripts("../ships.js");',
+    'globalThis.importScripts("../ships.js");',
+    'await script("../live.js");',
+    'await script("../live.js?v=2");',
+    "node.src = `../live.js`;",
+    "node.src = `../live.js?v=${v}`;",
+    'node.src = "../live.js?v=" + v;',
+    'const s = document.createElement("script"); s.src = "https://example.com/sdk";',
+    'const s = document.createElement("script"); s.setAttribute("src", "https://example.com/sdk");',
+    'el("script", { src: "https://example.com/sdk" });',
+    "const { process } = globalThis;",
+    "const { Buffer: b } = window;",
+    'import "/space/search.js";',
+    'node.src = "/other/live.js";',
+    'node.setAttribute("src", "/other/live.js?v=2");',
+    'el("script", { src: "https://example.com/a.js" });',
+    'import "./no-such-file.js";',
+    "use(process.env.SECRET);",
+    "use(globalThis.process.env.SECRET);",
+    "use(Buffer.from(x));",
+  ])
+    for (const file of [PAGE, "mcp-server/owner/page/app.txt", "assets/records.js"])
+      assert.equal(await inPage(code, file), 1, `${file}: ${code}`);
+});
+
+test("browser code can load what is next to it, and the server can use a page's rules", async () => {
+  for (const code of [
+    "const process = 1; use(process);",
+    'el("a", { href: "https://example.com/x.js" });',
+    'fetch("../help.txt");',
+    'say("process, Buffer");',
+    'img.src = "/v2/map1.webp";',
+    'const i = document.createElement("img"); i.src = "https://example.com/picture";',
+    'import "./search.js";',
+    'import "/assets/search.js?v=2";',
+    'node.src = "search.js";',
+    'node.src = "https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit";',
+  ])
+    assert.equal(await inPage(code, "assets/records.js"), 0, code);
+  assert.equal(await inPage('import "./page/rules.js";', "mcp-server/rooms/craft.ts"), 0);
+  const exists = (f) => f.replaceAll("\\", "/") === "mcp-server/owner/page/card.txt";
+  const from = (ref) => wrong("mcp-server/owner/page/app.txt", ref, { packages: true, exists });
+  assert.equal(from("/card.js"), null);
+  for (const ref of ["/worker.js", "/other/card.js", "/../card.js/..", "./sub/../../card.js"])
+    assert.ok(from(ref), ref);
+});
+
+test("a page's HTML loads only scripts next to it", () => {
+  const options = { exists: (f) => /page[\\/](room\.js|intro\.txt)$/.test(f) };
+  const at = (html) => tags("mcp-server/rooms/page/index.html", html, options).map((p) => p.line);
+  for (const fine of [
+    '<script src="room.js" defer></script><script type="module" src="/space/intro.js"></script>',
+    '<!-- <script src="../live.js"></script> -->',
+    '<script src="room.js" data-src="../live.js"></script>',
+    '<script type="application/ld+json">{"a":1}</script>',
+  ])
+    assert.deepEqual(at(fine), [], fine);
+  for (const bad of [
+    '<script src="../live.js"></script>',
+    "<script defer src=../live.js></script>",
+    '<script\n src="../live.js"></script>',
+    '<script src="https://example.com/a.js"></script>',
+    '<script src="/other/room.js"></script>',
+    "<script>use(process.env.SECRET);</script>",
+    "<script><!--\\nuse(process.env.SECRET)\\n//--></script>",
+    '<script type="module">import "../live.js";</script>',
+  ])
+    assert.deepEqual(at(`<p>\n${bad}`), [2], bad);
+});
+
+test("a server file in a published folder is caught", () => {
+  const caught = (...files) => published(files).map((p) => p.file);
+  const bad = ["live.ts", "worker.mjs", "schema.sql", ".env", "notes.md", "plans.json", "wrangler.toml"];
+  for (const f of bad) assert.equal(caught(`mcp-server/rooms/page/${f}`).length, 1, f);
+  assert.equal(caught("mcp-server/owner/pictures/keys.json").length, 1);
+  assert.deepEqual(
+    caught(
+      "mcp-server/rooms/page/room.js",
+      "mcp-server/rooms/page/package.json",
+      "mcp-server/rooms/live.ts",
+      "docs/page/a.ts",
+    ),
+    [],
+  );
+});
+
+test("a script that no page loads is caught, even when the server uses it", () => {
+  const texts = {
+    "mcp-server/rooms/page/index.html":
+      '<script src="early.js" data-files="room.css room.js"></script><!-- <script src="old.js"></script> -->',
+    "mcp-server/rooms/page/early.js":
+      "script('https://challenges.cloudflare.com/turnstile/v0/api.js'); script(`https://${host}/api.js`); use(api.js); say(`${v /* api.js */}`)",
+    "mcp-server/rooms/page/room.js":
+      "script('hull.js'); script('app(1).js'); // import './noted.js'\n/* script('noted.js') */",
+    "mcp-server/rooms/page/noted.js": "",
+    "mcp-server/rooms/page/api.js": "",
+    "mcp-server/rooms/page/hull.js": "",
+    "mcp-server/rooms/page/app(1).js": "",
+    "mcp-server/rooms/page/friends.js": "",
+    "mcp-server/rooms/page/old.js": "script('older.js')",
+    "mcp-server/rooms/page/older.js": "script('old.js')",
+    "mcp-server/rooms/page/save.js": "module.exports = (db, data) => db.put('record', data) // save.js",
+    "mcp-server/rooms/craft.ts": 'import save from "./page/save.js";',
+    "mcp-server/owner/space.mjs": `html.replace("</body>", '<script src="friends.js?v=2"></script></body>') // '<script src="save.js"></script>'`,
+  };
+  assert.deepEqual(
+    unused(Object.keys(texts), (f) => texts[f]).map((p) => p.file.split("/").pop()),
+    ["noted.js", "api.js", "old.js", "older.js", "save.js"],
+  );
+  const added = (src, quote = "'") =>
+    tags("mcp-server/owner/space.mjs", `send(${quote}<script src="${src}"></script>${quote})`, {
+      exists: (f) => /page.friends\.js$/.test(f),
+    });
+  assert.equal(added("friends.js?v=2").length + added("account.js").length, 0);
+  assert.equal(added("https://example.com/a.js").length, 1);
+  assert.equal(added("friends.js?v=${v}", "`").length, 0);
+  assert.equal(added("../server.js?v=${v}", "`").length, 1);
+  assert.equal(added("../server.js?v=${on ? `a${v}` : 'b'}", "`").length, 1);
+  assert.equal(added("friends.js\">', '<script src=\"../server.js").length, 1);
+});
+
+const inHot = async (code, filePath = "sample.hot.js") =>
+  (await eslint.lintText(code, { filePath }))[0].messages.filter((m) => m.ruleId === "hot/no-allocation").length;
+
+test("code that runs for every picture takes no new memory", async () => {
+  for (const line of [
+    "return { x: a };",
+    "return [a];",
+    "return new Map();",
+    "return () => a;",
+    "function inner() {} inner();",
+    "f(...a);",
+    "const [x, y] = a; f(x, y);",
+    "return `${a} px`;",
+    "return a + 'px';",
+    "a += 'px'; f(a);",
+    "return /x/;",
+    "return a.map(f);",
+    "return a['slice'](1);",
+    "return Object.keys(a);",
+    "return Array(3);",
+    "return class {};",
+    "for (const [k] of a) f(k);",
+  ])
+    assert.ok((await inHot(`export function step(a) { ${line} }`)) > 0, line);
+  assert.equal(await inHot("export function step(...all) { f(all); }"), 1);
+  assert.equal(await inHot("export async function step(a) { await a; }"), 1);
+  assert.equal(await inHot("class A { spot = []; }\nf(A);"), 1, "made again with every A");
+  assert.equal(await inHot("export const step = (a: number) => ({ a });", "sample.hot.ts"), 1);
+});
+
+test("what is made once, or never takes memory, is let through", async () => {
+  for (const code of [
+    "const spot = { x: 0 }, list = [1, 2], seen = new Map();\nexport function step(a) { spot.x = a + list[0]; seen.set(a, 1); return spot; }",
+    // the page's own scripts are written this way / 网页脚本就是这样写的
+    "var WALK = (() => { const spot = { x: 0 }; function step(a) { spot.x += a; return spot; } return { step }; })();\nf(WALK);",
+    "export function step(a) { if (a < 0) throw new Error(`no ${a}`); return a; }",
+    "export function step(o) { const { x, y } = o; for (let i = 0; i < 3; i++) o.sum += x * y; for (const v of o.list) o.sum += v; }",
+    "export function step(m, k) { return m.get(k) ?? Math.max(1, k); }",
+  ])
+    assert.equal(await inHot(code), 0, code);
+  assert.equal(await inHot("export const f = () => [1];", "sample.js"), 0, "other files stay as they are");
 });
