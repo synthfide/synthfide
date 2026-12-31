@@ -14,6 +14,7 @@
 // Rules shared with mcp-score/claims.py: names_in(), the 500-place limit, one place per owner, repository and server.
 
 import type { Facts } from "./data.js";
+import { VerifiedOwner } from "./owner.js";
 
 export const EARLY_LIMIT = 500;
 export const COOLDOWN_S = 30; // one live check per server at a time
@@ -248,17 +249,8 @@ async function repoIds(d: Deps, o: string, r: string, token?: string): Promise<R
 }
 
 // ------------------------------------------------------------------ identities
-export interface Identity {
-  kind: "github" | "domain";
-  owner_key: string;
-  repo_key: string;
-  repo_id: number | null;
-  owner_id: number | null;
-  evidence: string;
-  label: string;
-}
 type Check =
-  { ok: true; id: Identity } | { ok: false; why: "missing" | "withdrawn" | "unknown" | "ineligible"; note: Note };
+  { ok: true; id: VerifiedOwner } | { ok: false; why: "missing" | "withdrawn" | "unknown" | "ineligible"; note: Note };
 const fail = (why: "missing" | "withdrawn" | "unknown" | "ineligible", note: Note): Check => ({ ok: false, why, note });
 // A server whose Registry entry lists a GitHub repository is claimed through that repository only, so one repository
 // never holds two identities (and two places).
@@ -270,18 +262,6 @@ const BUSY = N(
   "The check could not finish right now (the source did not answer). Nothing was changed; try again in a few minutes.",
   "暂时无法完成核验（来源没有响应）。没有做任何改动，请几分钟后再试。",
 );
-
-function githubIdentity(ids: Exclude<RepoIds, "missing" | "unknown">, evidence: string): Identity {
-  return {
-    kind: "github",
-    owner_key: `github:${ids.owner_id}`,
-    repo_key: `repo:${ids.repo_id}`,
-    repo_id: ids.repo_id,
-    owner_id: ids.owner_id,
-    evidence,
-    label: ids.owner,
-  };
-}
 
 /** file: the listed repository's claim file (read through the API at the default branch, never a cache), else the
  * namespace domain's /.well-known/synthfide.json. */
@@ -340,7 +320,7 @@ export async function checkFile(d: Deps, e: Entry): Promise<Check> {
         );
       return {
         ok: true,
-        id: githubIdentity(ids, `https://github.com/${ids.full_name}/blob/HEAD/.github/synthfide.json`),
+        id: VerifiedOwner.ofRepository(ids, `https://github.com/${ids.full_name}/blob/HEAD/.github/synthfide.json`),
       };
     }
   }
@@ -385,15 +365,7 @@ async function domainIdentity(d: Deps, e: Entry, evidence: string): Promise<Chec
   if (!reg) return fail("unknown", BUSY);
   return {
     ok: true,
-    id: {
-      kind: "domain",
-      owner_key: `domain:${reg}`,
-      repo_key: `domain:${reg}`,
-      repo_id: null,
-      owner_id: null,
-      evidence,
-      label: reg,
-    },
+    id: VerifiedOwner.ofDomain(reg, evidence),
   };
 }
 
@@ -504,20 +476,12 @@ export async function checkGist(d: Deps, e: Entry, gistId: unknown): Promise<Che
   if (!e.repo)
     return {
       ok: true,
-      id: {
-        kind: "github",
-        owner_key: `github:${owner.id}`,
-        repo_key: `server:${e.name}`,
-        repo_id: null,
-        owner_id: owner.id,
-        evidence: ev,
-        label: owner.login,
-      },
+      id: VerifiedOwner.ofNamespace(owner, e.name, ev),
     };
   const repo = await repoIds(d, e.repo.owner, e.repo.repo);
   if (repo === "unknown") return fail("unknown", BUSY);
   if (repo === "missing" || repo.fork || repo.owner_id !== owner.id) return fail("ineligible", LISTED);
-  return { ok: true, id: githubIdentity(repo, ev) };
+  return { ok: true, id: VerifiedOwner.ofRepository(repo, ev) };
 }
 
 /** github_login: with the signed-in user's token. Admin of the listed repository, or the user of an io.github.<user> namespace. */
@@ -540,7 +504,8 @@ export async function checkLogin(d: Deps, e: Entry, token: string): Promise<Chec
         "ineligible",
         N("The listed repository is a fork; forks cannot claim.", "登记的仓库是 fork，fork 不能认领。"),
       );
-    if (ids.admin === true) return { ok: true, id: githubIdentity(ids, `https://github.com/${ids.full_name}`) };
+    if (ids.admin === true)
+      return { ok: true, id: VerifiedOwner.ofRepository(ids, `https://github.com/${ids.full_name}`) };
     if (ids.admin === undefined)
       return fail(
         "unknown",
@@ -557,15 +522,7 @@ export async function checkLogin(d: Deps, e: Entry, token: string): Promise<Chec
   if (e.ghns && String(me.body.login).toLowerCase() === e.ghns.toLowerCase() && (me.body.type ?? "User") === "User")
     return {
       ok: true,
-      id: {
-        kind: "github",
-        owner_key: `github:${me.body.id}`,
-        repo_key: `server:${e.name}`,
-        repo_id: null,
-        owner_id: me.body.id,
-        evidence: `https://github.com/${me.body.login}`,
-        label: me.body.login,
-      },
+      id: VerifiedOwner.ofNamespace(me.body, e.name, `https://github.com/${me.body.login}`),
     };
   return fail(
     "missing",
@@ -613,7 +570,7 @@ export async function settle(
   d: Deps,
   name: string,
   method: Method,
-  id: Identity,
+  id: VerifiedOwner,
   source: string,
   eligible: boolean | null,
 ): Promise<Result> {
@@ -991,12 +948,12 @@ export async function recheck(d: Deps, name: string): Promise<"ok" | "missing" |
     at = iso(t);
   const e = await registryEntry(d, name);
   if (e === "unknown") return "unknown";
-  let r: { ok: true; id: Identity } | "gone" | "miss" | "unknown";
+  let r: { ok: true; id: VerifiedOwner } | "gone" | "miss" | "unknown";
   if (!e || e.status !== "active") r = "miss";
   else if (c.method === "file" || c.method === "dns") {
     const k = c.method === "file" ? await checkFile(d, e) : await checkDns(d, e);
     r = k.ok
-      ? { ok: true, id: { ...k.id, evidence: c.evidence } }
+      ? { ok: true, id: k.id.withEvidence(c.evidence) }
       : k.why === "unknown"
         ? "unknown"
         : k.why === "missing"
@@ -1012,7 +969,7 @@ export async function recheck(d: Deps, name: string): Promise<"ok" | "missing" |
           ? "miss"
           : ids.fork
             ? "gone"
-            : { ok: true, id: githubIdentity(ids, c.evidence) };
+            : { ok: true, id: VerifiedOwner.ofRepository(ids, c.evidence) };
   } else {
     // the namespace's own user, by id: a re-registered login is another user
     const u = e.ghns && !e.repo ? await gh(d, `/users/${encodeURIComponent(e.ghns)}`) : { status: 404, body: null };
@@ -1023,15 +980,7 @@ export async function recheck(d: Deps, name: string): Promise<"ok" | "missing" |
           ? "unknown"
           : {
               ok: true,
-              id: {
-                kind: "github",
-                owner_key: `github:${u.body.id}`,
-                repo_key: `server:${name}`,
-                repo_id: null,
-                owner_id: u.body.id,
-                evidence: c.evidence,
-                label: String(u.body.login),
-              },
+              id: VerifiedOwner.ofNamespace({ id: u.body.id, login: String(u.body.login) }, name, c.evidence),
             };
   }
   if (r === "unknown") return "unknown";
