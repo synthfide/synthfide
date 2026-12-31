@@ -175,6 +175,8 @@ class TimeProofs(unittest.TestCase):
             patch.object(P.time, "monotonic", side_effect=lambda: now),
             patch.object(P.time, "sleep", side_effect=advance),
             patch.object(P, "request", side_effect=fail),
+            # openssl is a real program: waiting for it sleeps, which would move this test's own clock.
+            patch.object(P, "timestamp_query", return_value=b"query"),
         ):
             A.timestamps(self.archive)
             self.assertEqual(len(starts), 3)
