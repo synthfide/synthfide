@@ -14,7 +14,10 @@ import subprocess
 import sys
 import tokenize
 
-LATER = re.compile(r"待补|待处理|待定|占位|以后再|todo|fixme|placeholder|to be (?:done|decided)", re.I)
+LATER = re.compile(
+    r"\s*(?:(?:待补|待处理|待定|以后再|todo|fixme|tbd|to be (?:done|decided)).*|(?:占位符?|placeholder)[\s.。!！]*)$",
+    re.I,
+)
 IGNORE = re.compile(r"^#\s*ignore:(.*)")
 
 
@@ -22,7 +25,7 @@ def explains(comment):
     """`ignore:` and a few words: three Chinese characters or eight letters, and no "later". eslint.config.mjs asks for the same."""
     found = IGNORE.match(comment)
     reason = found[1] if found else ""
-    if LATER.search(reason):
+    if LATER.match(reason):
         return False
     return len(re.findall(r"[\u4e00-\u9fff]", reason)) >= 3 or len(re.findall(r"[A-Za-z]", reason)) >= 8
 

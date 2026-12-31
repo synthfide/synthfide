@@ -4,7 +4,8 @@ import { createHash } from "node:crypto";
 import parser from "@typescript-eslint/parser";
 import plugin from "@typescript-eslint/eslint-plugin";
 
-const LATER = /待补|待处理|待定|占位|以后再|todo|fixme|placeholder|to be (?:done|decided)/i;
+const LATER =
+  /^\s*(?:(?:待补|待处理|待定|以后再|todo|fixme|tbd|to be (?:done|decided)).*|(?:占位符?|placeholder)[\s.。!！*]*)$/is;
 
 /** `ignore:` and a few words: three Chinese characters or eight letters, and no "later". handled_errors.py asks for the same. */
 const explains = (comment) => {
@@ -33,9 +34,7 @@ const nothing = (n) =>
   !n ||
   (n.type === "Literal" && !n.value && !n.regex) ||
   (n.type === "Identifier" && n.name === "undefined") ||
-  (n.type === "UnaryExpression" &&
-    n.operator === "void" &&
-    !["CallExpression", "AwaitExpression"].includes(n.argument.type)) ||
+  (n.type === "UnaryExpression" && n.operator === "void" && ["Literal", "Identifier"].includes(n.argument.type)) ||
   (n.type === "ArrayExpression" && !n.elements.length) ||
   (n.type === "ObjectExpression" && !n.properties.length);
 
@@ -46,6 +45,7 @@ const drops = (body) =>
     : body.body.every(
         (s) =>
           s.type === "EmptyStatement" ||
+          (s.type === "ExpressionStatement" && nothing(s.expression)) ||
           (s.type === "ReturnStatement" && nothing(s.argument)) ||
           ((s.type === "ContinueStatement" || s.type === "BreakStatement") && !s.label),
       );

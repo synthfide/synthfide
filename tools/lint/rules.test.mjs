@@ -13,7 +13,14 @@ const eslint = new ESLint({ overrideConfigFile: here("eslint.config.mjs"), cwd: 
 const problems = async (code) =>
   (await eslint.lintText(code, { filePath: "sample.ts" }))[0].messages.map((m) => m.ruleId.split("/")[1]);
 
-const CLEAR = ["已关闭", "连接已经关闭", "already closed", "the address is optional"];
+const CLEAR = [
+  "已关闭",
+  "连接已经关闭",
+  "already closed",
+  "the address is optional",
+  "图片加载失败时保留默认占位图",
+  "falls back to the placeholder image",
+];
 const UNCLEAR = [
   "",
   "x",
@@ -24,6 +31,9 @@ const UNCLEAR = [
   "todo",
   "todo: say why",
   "待补充",
+  "待补充原因",
+  "待补充说明",
+  "以后再处理",
   "待处理",
   "占位符",
   "placeholder",
@@ -46,6 +56,8 @@ test("an error that disappears silently is caught", async () => {
     ...UNCLEAR.map((r) => `try { go(); } catch { /* ignore: ${r} */ }`),
     "go().catch(() => void 0);",
     "go().catch((e) => void e);",
+    "go().catch((e) => { void e; });",
+    "try { go(); } catch (e) { void e; }",
     "try { go(); } catch { /* eslint-ignore: unrelated text */ }",
     "try { /* ignore: said in the wrong place */ go(); } catch {}",
   ])
@@ -59,6 +71,7 @@ test("an error that is logged, thrown, answered or explained is accepted", async
     "go().catch(() => 'unavailable');",
     ...CLEAR.map((r) => `try { go(); } catch { /* ignore: ${r} */ }`),
     "go().catch((e) => void console.error(e));",
+    "go().catch((e) => void logger?.error(e));",
     "go().catch(() => { // ignore: counting never breaks an answer\n});",
     "go().catch(() => null /* ignore: 没有也能继续 */);",
   ])
