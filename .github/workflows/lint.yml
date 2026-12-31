@@ -39,3 +39,20 @@ jobs:
         run: |
           if [ "$GITHUB_EVENT_NAME" = push ]; then git fetch -q --depth=1 origin "$BASE"; fi
           node tools/lint/duplicates.mjs "$BASE"
+
+  types: # reports only / 只报告
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 22
+      - uses: actions/setup-python@v6
+        with:
+          python-version: "3.12"
+      - name: Page scripts and Python / 页面脚本和 Python
+        run: |
+          npm ci --ignore-scripts --no-audit --no-fund --prefix tools/lint
+          pip install -q mypy==2.5.0
+          node --test tools/lint/types.test.mjs
+          node tools/lint/types.mjs

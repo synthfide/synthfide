@@ -10,25 +10,12 @@ import { readFileSync, writeFileSync } from "node:fs";
 import { posix, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import { ESLint } from "eslint";
+import { compare } from "./compare.mjs";
 
 const here = (f) => fileURLToPath(new URL(f, import.meta.url));
 const ROOT = here("../..");
 const KNOWN = here("known.json");
 const python = process.env.PYTHON || (process.platform === "win32" ? "python" : "python3");
-
-/** The problems beyond the known ones, each known place used once, and the known places still there. */
-export function compare(problems, known) {
-  const left = Object.fromEntries(Object.entries(known).map(([file, keys]) => [file, [...keys]]));
-  const still = {};
-  const fresh = problems.filter(({ file, key }) => {
-    const at = left[file]?.indexOf(key) ?? -1;
-    if (at < 0) return true;
-    left[file].splice(at, 1);
-    (still[file] ??= []).push(key);
-    return false;
-  });
-  return { fresh, still };
-}
 
 /** Files that can load a style or script. */
 export const loads = (file) => /\.(html|css|[cm]?[jt]s|[jt]sx|py|ya?ml)$/.test(file) && !file.startsWith("tools/lint/");

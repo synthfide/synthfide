@@ -1,0 +1,337 @@
+{
+ "site/gallery.js": [
+  "3418a2c8b55a"
+ ],
+ "site/planets.js": [
+  "f8bb85642388"
+ ],
+ "site/portraits.js": [
+  "585debb1db5c",
+  "f15bde807ceb"
+ ],
+ "mcp-score/static/dawn.js": [
+  "003804b0c5ac",
+  "6248ed161914",
+  "9dbb4f08301b",
+  "cd49fde5e971"
+ ],
+ "assets/search.js": [
+  "5ad169c1a090"
+ ],
+ "assets/instant.v1.js": [
+  "f3f950479200"
+ ],
+ "mcp-score/directory.py": [
+  "5704f811c564",
+  "52a14a6ff583",
+  "57f67c386f2a",
+  "16a67b39cd96",
+  "44850bfb9efd",
+  "a6cfaea0f63a"
+ ],
+ "mcp-score/install.py": [
+  "70ed67f59b4b",
+  "9bc7990df42a",
+  "0d517ecbcfb4",
+  "acdfd8b8abc4",
+  "e17dc704de40",
+  "b96778b48c69",
+  "915a47d249ff",
+  "1da014e6f268"
+ ],
+ "mcp-score/score.py": [
+  "7eda7bac6204",
+  "addc69625770",
+  "c566ae0e3285",
+  "160ab3cb0c60",
+  "bfad98f64661",
+  "30a072b63331",
+  "2a5d085f57d7",
+  "b4950ca17e61",
+  "5145bf228b71",
+  "91a0266778f4",
+  "dbef43a30960",
+  "9d570c8cbb63",
+  "a247c6589a61",
+  "c42689d956af",
+  "041db81a687a",
+  "a247c6589a61",
+  "c42689d956af",
+  "041db81a687a",
+  "756558834938",
+  "cefb81857420",
+  "5fbfe0a76f1d",
+  "059df26bbdab"
+ ],
+ "mcp-score/metrics/sitecustomize.py": [
+  "1869fedf9b2c"
+ ],
+ "mcp-score/fixes.py": [
+  "f3ba081348b2",
+  "a6bf0a634b78",
+  "36af43c5445a"
+ ],
+ "mcp-score/verify_daily.py": [
+  "d6a0997bd86a",
+  "490596c583ac",
+  "71ae8b19a181",
+  "c629a022a18f",
+  "8f209dad8fb0"
+ ],
+ "mcp-score/feedback_daily.py": [
+  "eab0f0de8aa5",
+  "644728662dd3"
+ ],
+ "mcp-score/claim_sync.py": [
+  "5ebca4ae8347"
+ ],
+ "mcp-score/mirror_daily.py": [
+  "029232f67631"
+ ],
+ "mcp-score/daily_proofs.py": [
+  "38aa8393ee17",
+  "fd0eeace85c7",
+  "27aebb595507"
+ ],
+ "mcp-score/daily_archive.py": [
+  "e893c0845031"
+ ],
+ "mcp-score/scan.py": [
+  "f5ec31abf049",
+  "286c6d93cb1f",
+  "09edf87825be",
+  "0d9b698bf2c1",
+  "4c7198c029a8",
+  "7da08d4a33be",
+  "986e5ab1b47e",
+  "7048094d8da9",
+  "89d9df7c7ada",
+  "a3cc8ad34f37",
+  "e17d7e92c44b",
+  "0e6dee00f4c8",
+  "0abc54ef083e",
+  "85cdd8e83673",
+  "e5286ac16f68",
+  "7a88321524a2",
+  "ed8dee777c3d",
+  "5fc8b2260bb1",
+  "bcb1061f186d",
+  "9093bb0398ba",
+  "e490774867fc",
+  "88a90f1172bb",
+  "482ba3fcc643",
+  "633890ced0c0",
+  "422ade45fc48",
+  "91130535772f",
+  "fcad18c92361",
+  "b3f8afc99528",
+  "af1a12852c2c"
+ ],
+ "mcp-score/report.py": [
+  "43c105e61305"
+ ],
+ "mcp-score/tool_list.py": [
+  "0a50d61bf2e6",
+  "f7d100b15791",
+  "0bfa32f2ab5d",
+  "ba9233be1fe4",
+  "89c5f7286c63",
+  "c27ee915174a",
+  "ba9233be1fe4",
+  "89c5f7286c63",
+  "2a48fc3def70",
+  "9d9821fc3a35",
+  "a6df8fc87798",
+  "ed0f915b8324",
+  "c01941298d27",
+  "b8c4c2d48ee0",
+  "283988e2d599",
+  "15c43048c537",
+  "7519705cc2d4",
+  "709f0ca6ebb0"
+ ],
+ "mcp-score/sources.py": [
+  "4a0576826cce",
+  "41f7bb338155",
+  "49dcb953e0a0",
+  "f9eda6c2b8eb",
+  "5a8e7303a892",
+  "71125142a093",
+  "f6b30de800ae",
+  "973989234cc5",
+  "3cf837e94183",
+  "f6b30de800ae",
+  "973989234cc5",
+  "5b8b48327c01",
+  "463010a0eb04",
+  "e9d908438aa0",
+  "aae8f36a7193",
+  "c07c69d5c0a5",
+  "f785a70a8613"
+ ],
+ "mcp-score/audit.py": [
+  "c98443fe83c8",
+  "f417636e8a3c",
+  "c26359fd6ffe",
+  "5d90e42da7d9",
+  "13b52174d952",
+  "09ec92ea4e88",
+  "5a5edefff7ec",
+  "23e04ed3341c",
+  "caa3b4b864ec",
+  "fe14e73188ef",
+  "5a5edefff7ec"
+ ],
+ "mcp-score/uptime.py": [
+  "0f11ddd31275",
+  "15c43048c537",
+  "a7a27f1aefc4",
+  "709f0ca6ebb0"
+ ],
+ "mcp-score/changes.py": [
+  "ac1171a21f4d"
+ ],
+ "mcp-score/directory_snapshot.py": [
+  "634ca8729608",
+  "17edd95f9916",
+  "7e6ebd66f3a6",
+  "a84cb33e43de"
+ ],
+ "mcp-score/before_install.py": [
+  "8b52b1da7eda",
+  "d19cabf2a9c8",
+  "faebc0b63c7c",
+  "961274087f35",
+  "d7d8e4811a4f"
+ ],
+ "mcp-score/history.py": [
+  "0a50d61bf2e6",
+  "4a0ac12f93b4",
+  "c8220598dc69"
+ ],
+ "mcp-score/trials/__init__.py": [
+  "7c1dc5e66565"
+ ],
+ "mcp-score/retention.py": [
+  "83515c03e4ee"
+ ],
+ "mcp-score/improved.py": [
+  "de05230a115b",
+  "3d8144f90dd6",
+  "b7a2416452aa",
+  "9764232cd481",
+  "394666d2aa59",
+  "178bbe537a21",
+  "976839910288"
+ ],
+ "mcp-score/visits.py": [
+  "6d1d80dd131b"
+ ],
+ "mcp-score/delegations.py": [
+  "abb2ed7e0ffd"
+ ],
+ "mcp-score/build.py": [
+  "1a343c07a592",
+  "7ad2f945b320",
+  "6266b0f0cf75",
+  "342dc944087d",
+  "57339f1d2b0b",
+  "6deb9b165a64",
+  "94de8824f1b3",
+  "db2346c00c6d",
+  "7ab7079c044f",
+  "2522e5e68cac",
+  "3a69b1978605",
+  "01f2b58f490c",
+  "07e5df2ee4d9",
+  "53164e6721cf"
+ ],
+ "mcp-score/completion.py": [
+  "2fc815b337a6"
+ ],
+ "agents/agent_card.py": [
+  "9ddd6747cf03",
+  "70d00611d972",
+  "aac70f1721c4",
+  "2b7f5ee64c3a"
+ ],
+ "agents/reach.py": [
+  "bda4d35ccaa8"
+ ],
+ "agents/agent_score.py": [
+  "d7de946ffb76",
+  "9c38b91f9f9a",
+  "1603f7fda66e",
+  "e06e32fe1c89"
+ ],
+ "agents/agent_history.py": [
+  "71fe54454f5f",
+  "27ce35dead84",
+  "afe16e2a5bd1",
+  "f781897444fc",
+  "6862847c3a26",
+  "c626be3dc906",
+  "8501285cce67",
+  "680629102320",
+  "774457524f8b",
+  "e374da3937ee",
+  "83a800274d58",
+  "7cba0b550a58",
+  "41ca804f9af7",
+  "53b0f769dada",
+  "56634a98722c",
+  "78a087fab6de",
+  "955f8182851a",
+  "668b6e437449",
+  "fb6f4667f9a2",
+  "3c22115d8d7f",
+  "4a51854a640e",
+  "7aa568e912e0",
+  "c413c3f81a78",
+  "b1a0cb9f49c4"
+ ],
+ "agents/site_check.py": [
+  "1e211fc5a7b4",
+  "18cf1e10a9e0",
+  "115d103595e7"
+ ],
+ "agents/agent_build.py": [
+  "e475e640b981",
+  "150fa40c0eb9",
+  "e941ef5f830a",
+  "a4187e3240b2"
+ ],
+ "deploy/cloudflare/split.py": [
+  "3b32c1d19682"
+ ],
+ "deploy/cloudflare/static.py": [
+  "37a252945870",
+  "aa6eb6fd48f4",
+  "1e9ea57be497",
+  "ad158697389e"
+ ],
+ "mcp-server/scripts/check_limits.py": [
+  "d92ce8ce87eb",
+  "a43d44d0524e"
+ ],
+ "mcp-server/scripts/check_privacy.py": [
+  "3a56eba4a650",
+  "ef03deccf00a"
+ ],
+ "mcp-server/scripts/compat.py": [
+  "05d20be20406",
+  "c9da52a8ac42",
+  "9a3b4552ea14"
+ ],
+ "site/build.py": [
+  "8c60676e6df3",
+  "f8e14e5bbc36",
+  "091f4b9a7be4",
+  "fbf75eea4c27",
+  "3d39040e851d",
+  "c5ad95541539"
+ ],
+ "tools/lint/handled_errors.py": [
+  "14ed706d00c0"
+ ]
+}
