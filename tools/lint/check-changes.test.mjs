@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { comment, findings, MARK } from "./check-changes.mjs";
+import { comment, findings, main, MARK, recent } from "./check-changes.mjs";
 
 const change = (filename, patch, more = {}) => ({
   filename,
@@ -100,4 +100,33 @@ test("the comment keeps a file name as text and stays short", () => {
   assert.ok(text.includes("| `a???b??@x.ts` | w |"));
   assert.match(comment(Array(50).fill({ file: "a", what: "w" })), /另有 10 处/);
   assert.match(comment([]), /没有改动检查本身/);
+});
+
+test("open pull requests and those merged within the hour are looked at", () => {
+  const now = Date.parse("2026-01-02T12:00:00Z");
+  const closed = [
+    { number: 3, merged_at: "2026-01-02T11:30:00Z" },
+    { number: 2, merged_at: "2026-01-02T10:30:00Z" },
+    { number: 1, merged_at: null },
+  ];
+  assert.deepEqual(recent([{ number: 4 }], closed, now), [4, 3]);
+});
+
+test("a merge on the second page is looked at, and older pages are not read", async (t) => {
+  const at = (minutes) => new Date(Date.now() - minutes * 60_000).toISOString();
+  const page = (from, minutes) =>
+    Array.from({ length: 100 }, (_, i) => ({ number: from + i, updated_at: at(minutes) }));
+  const second = [{ number: 7, updated_at: at(5), merged_at: at(5) }, ...page(300, 90).slice(1)];
+  const read = [];
+  t.mock.method(globalThis, "fetch", async (url) => {
+    const path = String(url).split("/repos/a/b/")[1];
+    read.push(path);
+    const closed = path.startsWith("pulls?state=closed");
+    return Response.json(closed ? [page(100, 1), second][Number(path.at(-1)) - 1] : []);
+  });
+  t.mock.method(console, "log", () => {});
+  Object.assign(process.env, { GITHUB_REPOSITORY: "a/b", GITHUB_TOKEN: "x" });
+  await main();
+  assert.ok(read.some((p) => p.startsWith("pulls/7/files")));
+  assert.equal(read.filter((p) => p.startsWith("pulls?state=closed")).length, 2);
 });
