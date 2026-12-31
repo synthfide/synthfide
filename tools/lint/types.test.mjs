@@ -34,6 +34,10 @@ test("the lines under a finding are part of it, so another cause is another plac
   assert.equal(compare(parse(says("string"), ".", source), known).fresh.length, 0);
   const [p] = compare(parse(says("boolean"), ".", source), known).fresh;
   assert.match(p.message, /No overload.*'boolean'/);
+  const notes = (type) => `b.py:1: error: Wrong protocol  [arg-type]\r\nb.py:1: note:     x: expected "${type}"\r\n`;
+  const older = { "b.py": parse(notes("str"), ".", source).map((n) => n.key) };
+  assert.equal(compare(parse(notes("str"), ".", source), older).fresh.length, 0);
+  assert.equal(compare(parse(notes("bytes"), ".", source), older).fresh.length, 1);
 });
 
 test("a checker that did not check everything is an error, not an empty answer", async () => {

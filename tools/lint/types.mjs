@@ -34,11 +34,11 @@ const MYPY =
 const ELEMENT =
   /does not exist on type '(HTML)?Element( \| \{\})?'|does not exist on type '(EventTarget|Event|Node|ParentNode)'/;
 
-/** One place per finding, with its indented lines, which say what exactly is wrong. A line that names no place (a missing
+/** One place per finding, with its indented lines and notes, which say what exactly is wrong. A line that names no place (a missing
  *  file, a setting that is refused) means the checker did not check everything, so it is an error here. */
 export function parse(out, folder, source) {
   const found = [];
-  for (const line of out.split("\n").filter((l) => l.trim())) {
+  for (const line of out.split(/\r?\n/).filter((l) => l.trim())) {
     if (/^\s/.test(line) && found.length) {
       found.at(-1).message += ` ${line.trim()}`;
       continue;
@@ -51,6 +51,7 @@ export function parse(out, folder, source) {
         line: Number(at[2] ?? at[3]),
         message: at[5],
       });
+    else if (found.length) found.at(-1).message += ` ${at[5]}`;
   }
   return found
     .filter((p) => !ELEMENT.test(p.message))
