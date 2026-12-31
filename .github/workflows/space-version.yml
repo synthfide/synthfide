@@ -27,7 +27,7 @@ jobs:
           persist-credentials: false
       - id: look
         env:
-          FILES: deploy/space* mcp-server/** site/space.json explorers/** assets/site.css assets/favicon.ico .github/workflows/space-version.yml .github/workflows/keys-worker.yml .github/workflows/rooms-test.yml
+          FILES: deploy/space* mcp-server/** tests/** site/space.json explorers/** assets/site.css assets/favicon.ico .github/workflows/space-version.yml .github/workflows/keys-worker.yml .github/workflows/rooms-test.yml
         run: |
           set -f
           files=$(git --glob-pathspecs diff --no-renames --name-only HEAD^1 HEAD -- $FILES)
@@ -36,11 +36,16 @@ jobs:
 
   space-version:
     needs: space-files
-    # a copy of this repository has no key
-    if: ${{ !cancelled() && needs.space-files.outputs.run != 'false' && github.event.pull_request.head.repo.full_name == github.repository }}
+    if: ${{ !cancelled() && needs.space-files.outputs.run != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:
+      # A copy has no key, and a job passed over would count as passed. / 别人的副本没有钥匙；跳过会被当成通过，所以这里明确不通过。
+      - name: Only a branch of this repository can run these / 只有本仓库的分支能跑
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "::error::These tests need a branch of this repository: a maintainer can push the same change to one / 这组测试要在本仓库的分支上跑，请维护者把同样的改动推到分支上"
+          exit 1
       - uses: actions/checkout@v5
         with:
           persist-credentials: false

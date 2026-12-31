@@ -260,13 +260,16 @@ sleep() { exit 0; }
                  ("mcp-score-tests", "score-files", "unit-tests", "README.md", False),
                  ("space-version", "space-files", "space-version", "deploy/space-version", True),
                  ("space-version", "space-files", "space-version", "mcp-server/src/a.ts", True),
+                 ("space-version", "space-files", "space-version", "tests/owner-site.test.mjs", True),
+                 ("space-version", "space-files", "space-version", "tests/browser/a.mjs", True),
                  ("space-version", "space-files", "space-version", "mcp-score/a.py", False)]
         for flow, look, tests, changed, wanted in cases:
             jobs = yaml.safe_load((WORKFLOWS / f"{flow}.yml").read_bytes())["jobs"]
             step = jobs[look]["steps"][-1]
             # A look that failed leaves no answer, and only a plain "false" passes the tests over.
             self.assertEqual(jobs[tests]["needs"], look)
-            self.assertIn(f"!cancelled() && needs.{look}.outputs.run != 'false'", jobs[tests]["if"])
+            # Nothing else may pass them over, because GitHub counts a job passed over as passed.
+            self.assertEqual(jobs[tests]["if"], f"${{{{ !cancelled() && needs.{look}.outputs.run != 'false' }}}}")
             for removed in (False, True):
                 with self.subTest(flow=flow, changed=changed, removed=removed), tempfile.TemporaryDirectory() as tmp:
                     out = Path(tmp, "out"); repo = Path(tmp, "repo"); repo.mkdir()
@@ -283,6 +286,12 @@ sleep() { exit 0; }
                     env = dict(os.environ, FILES=step["env"]["FILES"], GITHUB_OUTPUT=out.as_posix())
                     subprocess.run([shutil.which("bash"), "-ec", step["run"]], cwd=repo, env=env, check=True, capture_output=True)
                     self.assertEqual(out.read_text().strip(), f"run={str(wanted).lower()}")
+
+    def test_a_copy_without_the_key_fails_the_space_tests(self):
+        first = yaml.safe_load((WORKFLOWS / "space-version.yml").read_bytes())["jobs"]["space-version"]["steps"][0]
+        self.assertEqual(first["if"], "github.event.pull_request.head.repo.full_name != github.repository")
+        self.assertEqual(first["run"].split()[-2:], ["exit", "1"])
+        self.assertNotIn("continue-on-error", first)
 
     def test_save_is_mandatory_after_checks(self):
         steps = JOBS["settle"]["steps"]
