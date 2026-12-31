@@ -17,3 +17,6 @@ mcp-server/src/trial-catalog.generated.ts
 *.json
 *.yml
 *.yaml
+
+# Built. / 编译出来的。
+mcp-server/dist/

@@ -1,0 +1,5 @@
+# The same line endings on every system, so that checks and file sizes agree. / 每种系统上换行都一样，检查和文件大小才对得上。
+* text=auto eol=lf
+# Kept byte for byte. / 逐字节保留。
+assets/instant.v1.js -text
+mcp-score/check_sample.py -text

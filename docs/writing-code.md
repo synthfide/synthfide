@@ -16,11 +16,11 @@ New code follows one real module: [`mcp-server/src/agent-queue.ts`](../mcp-serve
 ## Before you hand it over / 交出之前
 
 ```bash
-npm ci --prefix mcp-server && npm ci --prefix tools/lint && pip install ruff==0.17.8 mypy==2.5.0
-cd mcp-server && npm run build && npm test && cd ..
-npx prettier@3.10.3 --write . && ruff format . && ruff check .
-node tools/lint/check.mjs     # what fails says how to put it right / 不通过时会写明怎么改
-node tools/lint/types.mjs     # look at what is new / 看新增的提示
+npx prettier@3.10.3 --write . && ruff format .   # layout / 排版
+node tools/verify.mjs                            # everything else; what fails says how to put it right / 其余检查，不通过时会写明怎么改
+node tools/verify.mjs --space ../synthfide-space # the same for the space repository / 空间仓库也用它
 ```
+
+It installs what it needs and runs in one to two minutes. Checks in a real browser run on the pull request. / 需要的东西会自己装好，一两分钟跑完；真实浏览器里的检查在合并请求里跑。
 
 A mistake made twice becomes a rule in `tools/lint/` or a test. / 同一种错出现两次，就加一条 `tools/lint/` 规则或一条测试。

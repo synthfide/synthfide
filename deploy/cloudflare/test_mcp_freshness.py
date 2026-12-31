@@ -2,6 +2,7 @@ import hashlib
 import io
 import os
 import re
+import shutil
 import subprocess
 import tempfile
 import textwrap
@@ -112,11 +113,11 @@ gh() {{ echo "$*" >> calls; }}
 curl() {{ if [ "${{@: -2:1}}" = -o ]; then printf '%s' '{live}' > "${{@: -1}}"; else printf '%s' '{live}'; fi; }}
 """
                     run = lambda code, **env: subprocess.run(
-                        ["bash", "-eo", "pipefail", "-c", fakes + code],
+                        [shutil.which("bash"), "-eo", "pipefail", "-c", fakes + code],
                         cwd=d,
                         capture_output=True,
                         text=True,
-                        env={"PATH": os.environ["PATH"], "GITHUB_REPOSITORY": "o/r", **env},
+                        env={**os.environ, "GITHUB_REPOSITORY": "o/r", **env},
                     )
                     run(start, HOSTS=hosts)
                     calls = (root / "calls").read_text(encoding="utf-8") if (root / "calls").exists() else ""
