@@ -3,8 +3,7 @@ name: Space version / 空间版本
 # Before a version of the space code goes live: that exact version, laid into this code, passes every test. Nothing is deployed here.
 # 空间代码换版本前，用这个版本跑完全部测试，这里不部署。
 on:
-  pull_request:
-    paths: ["deploy/space*", "mcp-server/**", "site/space.json", "explorers/**", "assets/site.css", "assets/favicon.ico", ".github/workflows/space-version.yml", ".github/workflows/keys-worker.yml", ".github/workflows/rooms-test.yml"]
+  pull_request:  # every one, so that this can be a required check / 每次都跑，才能设成必过
 
 permissions:
   contents: read
@@ -14,8 +13,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
-  test:
-    if: github.event.pull_request.head.repo.full_name == github.repository  # a copy of this repository has no key
+  # Looks at what the pull request changes. The tests always give an answer: nothing of theirs changed counts as passed.
+  # If this look itself fails, the tests run. / 看这次改了什么。没改到相关文件就直接算通过；这一步自己出错时，照样跑测试。
+  space-files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.look.outputs.run }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2  # the merge and the main it goes into
+          persist-credentials: false
+      - id: look
+        env:
+          FILES: deploy/space* mcp-server/** site/space.json explorers/** assets/site.css assets/favicon.ico .github/workflows/space-version.yml .github/workflows/keys-worker.yml .github/workflows/rooms-test.yml
+        run: |
+          set -f
+          files=$(git --glob-pathspecs diff --no-renames --name-only HEAD^1 HEAD -- $FILES)
+          if [ -n "$files" ]; then run=true; else run=false; fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+
+  space-version:
+    needs: space-files
+    # a copy of this repository has no key
+    if: ${{ !cancelled() && needs.space-files.outputs.run != 'false' && github.event.pull_request.head.repo.full_name == github.repository }}
     runs-on: ubuntu-latest
     timeout-minutes: 25
     steps:

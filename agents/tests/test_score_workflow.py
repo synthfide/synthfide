@@ -231,11 +231,58 @@ sleep() { exit 0; }
 
     def test_pages_rebuilt_with_every_stylesheet_are_checked_without_a_deploy(self):
         site = yaml.safe_load((WORKFLOWS / "site-cloudflare.yml").read_bytes())[True]
-        checks = yaml.safe_load((WORKFLOWS / "mcp-score-tests.yml").read_bytes())[True]["pull_request"]["paths"]
+        checks = yaml.safe_load((WORKFLOWS / "mcp-score-tests.yml").read_bytes())["jobs"]["score-files"]["steps"][-1]["env"]["FILES"].split()
         for path in ("404.html", "privacy/**", "terms/**"):
             self.assertNotIn(path, site["pull_request"]["paths"])
             self.assertIn(path, site["push"]["paths"])
             self.assertIn(path, checks)
+
+    REQUIRED = {"test": "test", "mcp-server-windows": "test", "unit-tests": "mcp-score-tests", "space-version": "space-version"}
+
+    def test_required_checks_answer_on_every_pull_request_under_their_own_name(self):
+        # bug: two groups of tests ran only when their files changed, one under the name of another, so neither could be required
+        homes = {}
+        for path in WORKFLOWS.glob("*.yml"):
+            flow = yaml.safe_load(path.read_bytes())
+            if "pull_request" in flow[True]:
+                for name in flow["jobs"]:
+                    homes.setdefault(name, []).append(path.stem)
+        for name, home in self.REQUIRED.items():
+            self.assertEqual(homes.get(name), [home])
+            asked = yaml.safe_load((WORKFLOWS / f"{home}.yml").read_bytes())[True]["pull_request"] or {}
+            self.assertFalse({"paths", "paths-ignore", "branches", "types"} & set(asked), home)
+
+    @unittest.skipUnless(shutil.which("bash") and shutil.which("git"), "requires bash and git")
+    def test_tests_are_passed_over_only_when_none_of_their_files_changed(self):
+        cases = [("mcp-score-tests", "score-files", "unit-tests", "mcp-score/a/b.py", True),
+                 ("mcp-score-tests", "score-files", "unit-tests", "deploy/x/wrangler.toml", True),
+                 ("mcp-score-tests", "score-files", "unit-tests", ".github/workflows/site-www.yml", True),
+                 ("mcp-score-tests", "score-files", "unit-tests", "README.md", False),
+                 ("space-version", "space-files", "space-version", "deploy/space-version", True),
+                 ("space-version", "space-files", "space-version", "mcp-server/src/a.ts", True),
+                 ("space-version", "space-files", "space-version", "mcp-score/a.py", False)]
+        for flow, look, tests, changed, wanted in cases:
+            jobs = yaml.safe_load((WORKFLOWS / f"{flow}.yml").read_bytes())["jobs"]
+            step = jobs[look]["steps"][-1]
+            # A look that failed leaves no answer, and only a plain "false" passes the tests over.
+            self.assertEqual(jobs[tests]["needs"], look)
+            self.assertIn(f"!cancelled() && needs.{look}.outputs.run != 'false'", jobs[tests]["if"])
+            for removed in (False, True):
+                with self.subTest(flow=flow, changed=changed, removed=removed), tempfile.TemporaryDirectory() as tmp:
+                    out = Path(tmp, "out"); repo = Path(tmp, "repo"); repo.mkdir()
+                    git = lambda *a: subprocess.run(["git", "-c", "user.name=t", "-c", "user.email=t@example.com", *a],
+                                                    cwd=repo, check=True, capture_output=True)
+                    git("init", "-q")
+                    Path(repo, "kept").write_text("x")
+                    file = Path(repo, changed); file.parent.mkdir(parents=True, exist_ok=True)
+                    if removed:
+                        file.write_text("x")
+                    git("add", "."); git("commit", "-qm", "main")
+                    file.unlink() if removed else file.write_text("y")
+                    git("add", "-A"); git("commit", "-qm", "change")
+                    env = dict(os.environ, FILES=step["env"]["FILES"], GITHUB_OUTPUT=out.as_posix())
+                    subprocess.run([shutil.which("bash"), "-ec", step["run"]], cwd=repo, env=env, check=True, capture_output=True)
+                    self.assertEqual(out.read_text().strip(), f"run={str(wanted).lower()}")
 
     def test_save_is_mandatory_after_checks(self):
         steps = JOBS["settle"]["steps"]
