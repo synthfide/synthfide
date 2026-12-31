@@ -1,0 +1,66 @@
+{
+ "agents/agent_build.py": {
+  "bytes": 61100,
+  "least": 61100
+ },
+ "assets/dawn.css": {
+  "bytes": 61177,
+  "least": 61177
+ },
+ "mcp-score/build.py": {
+  "bytes": 111718,
+  "least": 111718
+ },
+ "mcp-score/privacy.py": {
+  "bytes": 64416,
+  "least": 64416
+ },
+ "mcp-score/scan.py": {
+  "bytes": 51309,
+  "least": 51309
+ },
+ "mcp-score/static/dawn.css": {
+  "bytes": 46982,
+  "least": 46982
+ },
+ "mcp-score/static/dawn.js": {
+  "bytes": 62417,
+  "least": 62417
+ },
+ "mcp-score/static/mcp.js": {
+  "bytes": 61837,
+  "least": 61837
+ },
+ "mcp-score/tool_list.py": {
+  "bytes": 72632,
+  "least": 72632
+ },
+ "mcp-score/verify_daily.py": {
+  "bytes": 42167,
+  "least": 42167
+ },
+ "mcp-server/src/claim.ts": {
+  "bytes": 43584,
+  "least": 43584
+ },
+ "mcp-server/src/hosted.ts": {
+  "bytes": 59350,
+  "least": 59350
+ },
+ "mcp-server/src/rooms.ts": {
+  "bytes": 50080,
+  "least": 50080
+ },
+ "mcp-server/src/stats.ts": {
+  "bytes": 86670,
+  "least": 86670
+ },
+ "mcp-server/src/tools.ts": {
+  "bytes": 82356,
+  "least": 82356
+ },
+ "mcp-server/src/worker.ts": {
+  "bytes": 51628,
+  "least": 51628
+ }
+}

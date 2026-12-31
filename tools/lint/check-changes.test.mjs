@@ -27,6 +27,7 @@ test("rules, older places, formatting and workflows are named", () => {
   assert.match(said(change("tools/lint/eslint.config.mjs", "+x")), /检查规则/);
   assert.match(said(change("tools/lint/known-types.json", "+x")), /旧清单/);
   assert.match(said(change("mcp-server/known-lint.json", "+x")), /旧清单/);
+  assert.match(said(change("mcp-server/large-files.json", "+x")), /旧清单/);
   assert.match(said(change(".prettierignore", "+x")), /格式/);
   assert.match(said(change(".github/workflows/test.yml", "+x")), /检查流程/);
   assert.match(said(change("mcp-server/tsconfig.json", "+x")), /设置/);

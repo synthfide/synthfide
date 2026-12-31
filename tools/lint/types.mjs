@@ -5,14 +5,18 @@
 //   node tools/lint/types.mjs --write   # list what is there now, after reading what is new / 看过新增的之后，更新清单
 import { spawn } from "node:child_process";
 import { createHash } from "node:crypto";
-import { readFileSync, writeFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { posix } from "node:path";
 import { compare } from "./compare.mjs";
 
 const here = (f) => fileURLToPath(new URL(f, import.meta.url));
 const ROOT = here("../../");
-const KNOWN = here("known-types.json");
+const KNOWN = [here("known-types.json")];
+// Files laid into this repository for a test bring a list of their own. / 测试时放进来的文件自带一份清单。
+const LAID = here("../../mcp-server/known-types.json");
+const laid = existsSync(LAID);
+if (laid) KNOWN.push(LAID);
 
 // Page scripts, one list for each set that shares one page's global names.
 const SCRIPTS = [
@@ -24,6 +28,10 @@ const SCRIPTS = [
 ];
 // Python folders, each run from inside, the way its scripts import each other.
 const PYTHON = ["mcp-score", "agents", "deploy/cloudflare", "mcp-server/scripts", "site", "tools/lint"];
+if (laid) PYTHON.push("mcp-server/keys");
+// The laid server code, as strict as mcp-server/src. It needs npm ci in mcp-server. / 放进来的服务器代码，和 mcp-server/src 一样严格。
+const SERVER =
+  "--noEmit --strict --skipLibCheck --allowJs --esModuleInterop --target ES2022 --module NodeNext --moduleResolution NodeNext --types node --pretty false";
 
 const TSC =
   "--noEmit --allowJs --checkJs --strict false --skipLibCheck --target ES2022 --lib ES2023,DOM,DOM.Iterable --module ESNext --moduleResolution bundler --moduleDetection legacy --pretty false";
@@ -76,6 +84,14 @@ export const run = (command, args, folder, found) =>
     );
   });
 
+/** The .ts files in the laid folders, seen from mcp-server/. */
+const serverFiles = () =>
+  ["keys", "rooms"].flatMap((folder) =>
+    readdirSync(`${ROOT}mcp-server/${folder}`, { recursive: true })
+      .filter((f) => f.endsWith(".ts"))
+      .map((f) => `${folder}/${f}`),
+  );
+
 async function find() {
   const read = new Map();
   const source = (file) => read.get(file) ?? read.set(file, readFileSync(ROOT + file, "utf8")).get(file);
@@ -88,6 +104,7 @@ async function find() {
       ".",
       [1, 2],
     ]),
+    ...(laid ? [[process.execPath, [tsc, ...SERVER.split(" "), ...serverFiles()], "mcp-server", [1, 2]]] : []),
     ...PYTHON.map((folder) => [python, ["-m", "mypy", ...MYPY.split(" "), "."], folder, [1]]),
   ];
   return (await Promise.all(runs.map(async (r) => parse(await run(...r), r[2], source)))).flat();
@@ -95,7 +112,10 @@ async function find() {
 
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const problems = await find();
-  const { fresh, still } = compare(problems, JSON.parse(readFileSync(KNOWN, "utf8")));
+  const { fresh, still } = compare(
+    problems,
+    Object.assign({}, ...KNOWN.map((f) => JSON.parse(readFileSync(f, "utf8")))),
+  );
   for (const p of fresh)
     console.log(
       process.env.GITHUB_ACTIONS
@@ -105,7 +125,11 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   if (process.argv.includes("--write")) {
     const all = {};
     for (const p of problems) (all[p.file] ??= []).push(p.key);
-    writeFileSync(KNOWN, JSON.stringify(all, null, 1) + "\n");
+    const ours = (file) => !/^mcp-server\/(keys|rooms)\//.test(file);
+    for (const f of KNOWN) {
+      const list = Object.fromEntries(Object.entries(all).filter(([file]) => ours(file) === (f !== LAID)));
+      writeFileSync(f, JSON.stringify(list, null, 1) + "\n");
+    }
   }
   console.log(
     `types: ${fresh.length} new, ${Object.values(still).flat().length} older / 类型：新增 ${fresh.length} 处，旧的 ${Object.values(still).flat().length} 处`,

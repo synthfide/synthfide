@@ -9,6 +9,7 @@ import { ESLint } from "eslint";
 import { loads, retired } from "./check.mjs";
 import { compare } from "./compare.mjs";
 import { published, tags, unused, wrong } from "./page-code.mjs";
+import { LARGE, grown, lower } from "./sizes.mjs";
 import { addedLines, touched } from "./duplicates.mjs";
 
 const here = (f) => fileURLToPath(new URL(f, import.meta.url));
@@ -419,4 +420,35 @@ test("what is made once, or never takes memory, is let through", async () => {
   ])
     assert.equal(await inHot(code), 0, code);
   assert.equal(await inHot("export const f = () => [1];", "sample.js"), 0, "other files stay as they are");
+});
+
+test("a large file may get smaller, not larger", () => {
+  const said = (bytes, was, file = "a/old.ts") =>
+    grown([file], () => bytes, was ? { [file]: was } : {}).map(
+      (p) => /grew|smaller|the most|why/.exec(p.message)[0],
+    )[0];
+  const at = (bytes, least = bytes, why) => ({ bytes, least, why });
+  const big = LARGE + 100;
+  assert.equal(said(LARGE), undefined);
+  assert.equal(said(LARGE + 1), "the most");
+  assert.equal(said(9 * LARGE, null, "a/test/big.test.ts"), undefined);
+  assert.equal(said(big, at(big)), undefined);
+  assert.equal(said(big + 1, at(big)), "grew");
+  assert.equal(said(big - 1, at(big)), "smaller", "so it cannot grow back unseen");
+  assert.equal(said(big + 1, at(big + 1, big)), "why");
+  assert.equal(said(big + 1, at(big + 1, big, "Fixes lost materials after a reconnect")), undefined);
+});
+
+test("the list of large files is only ever brought down by itself", () => {
+  const sizes = { "a/old.ts": LARGE + 10, "a/fine.ts": LARGE };
+  const after = (bytes, least, why) =>
+    lower(Object.keys(sizes), (f) => sizes[f], {
+      "a/old.ts": { bytes, least, why },
+      "a/fine.ts": { bytes: LARGE + 5, least: LARGE + 5 },
+      "a/gone.ts": { bytes: LARGE + 5, least: LARGE + 5 },
+    });
+  const now = { bytes: LARGE + 10, least: LARGE + 10 };
+  assert.deepEqual(after(LARGE + 50, LARGE + 50), { "a/old.ts": now });
+  assert.deepEqual(after(LARGE + 50, LARGE + 5, "a fix"), { "a/old.ts": { ...now, least: LARGE + 5, why: "a fix" } });
+  assert.equal(after(LARGE + 1, LARGE + 1)["a/old.ts"].bytes, LARGE + 1);
 });
