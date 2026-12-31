@@ -10,7 +10,7 @@ test("both checkers' answers are read, with the file seen from the repository", 
   const [a] = parse("site/a.js(2,5): error TS2345: Wrong.", ".", source);
   assert.deepEqual([a.file, a.line, a.message], ["site/a.js", 2, "TS2345: Wrong."]);
   const [b] = parse('lib/b.py:3: error: "int" is wrong  [arg-type]\nlib/b.py:3: note: more', "mcp-score", source);
-  assert.deepEqual([b.file, b.line, b.message], ["mcp-score/lib/b.py", 3, '"int" is wrong  [arg-type]']);
+  assert.deepEqual([b.file, b.line, b.message], ["mcp-score/lib/b.py", 3, '"int" is wrong  [arg-type] more']);
 });
 
 test("an element found on the page may be of any kind, our own objects may not", () => {
