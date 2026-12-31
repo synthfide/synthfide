@@ -3,8 +3,7 @@ name: MCP Transparency Score tests
 # Unit tests and wording checks on every change (about a minute). The long audit and the dry run
 # are started by hand: mcp-score-audit.yml and mcp-score-dryrun.yml.
 on:
-  pull_request:
-    paths: ["mcp-score/**", "404.html", "check-first/**", "site/build.py", "site/cases.json", "agents/home-examples.json", "privacy/**", "terms/**", "explorers/**", ".github/workflows/site-*.yml", "integrations/**", ".github/workflows/mcp-score*.yml", ".github/workflows/mcp-directories.yml", "agents/tests/test_score_workflow.py", "**/wrangler.toml"]
+  pull_request:  # every one, so that this can be a required check / 每次都跑，才能设成必过
   push:
     branches: ["claude/**"]
     paths: ["mcp-score/**", "404.html", "check-first/**", "site/build.py", "site/cases.json", "agents/home-examples.json", "privacy/**", "terms/**", "explorers/**", ".github/workflows/site-*.yml", "integrations/**", ".github/workflows/mcp-score*.yml", ".github/workflows/mcp-directories.yml", "agents/tests/test_score_workflow.py", "**/wrangler.toml"]
@@ -13,7 +12,31 @@ permissions:
   contents: read
 
 jobs:
+  # Looks at what the pull request changes. The tests always give an answer: nothing of theirs changed counts as passed.
+  # If this look itself fails, the tests run. / 看这次改了什么。没改到相关文件就直接算通过；这一步自己出错时，照样跑测试。
+  score-files:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      run: ${{ steps.look.outputs.run }}
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          fetch-depth: 2  # the merge and the main it goes into
+          persist-credentials: false
+      - id: look
+        if: github.event_name == 'pull_request'  # a push is already picked by its paths
+        env:
+          FILES: mcp-score/** 404.html check-first/** site/build.py site/cases.json agents/home-examples.json privacy/** terms/** explorers/** .github/workflows/site-*.yml integrations/** .github/workflows/mcp-score*.yml .github/workflows/mcp-directories.yml agents/tests/test_score_workflow.py **/wrangler.toml
+        run: |
+          set -f
+          files=$(git --glob-pathspecs diff --no-renames --name-only HEAD^1 HEAD -- $FILES)
+          if [ -n "$files" ]; then run=true; else run=false; fi
+          echo "run=$run" | tee -a "$GITHUB_OUTPUT"
+
   unit-tests:
+    needs: score-files
+    if: ${{ !cancelled() && needs.score-files.outputs.run != 'false' }}
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
