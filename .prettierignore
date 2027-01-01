@@ -3,6 +3,7 @@
 assets/*.js
 mcp-score/static/*.js
 site/*.js
+mcp-server/rooms/page/*.js
 # assets/query-fields.js must be the same file, byte for byte.
 # 和 assets/query-fields.js 逐字节相同。
 mcp-server/src/query-fields.js

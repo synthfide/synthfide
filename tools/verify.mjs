@@ -28,9 +28,10 @@ const npm = (tool, ...args) =>
   windows ? node(join(dirname(process.execPath), "node_modules/npm/bin", `${tool}-cli.js`), ...args) : [tool, ...args];
 const unittest = (folder, ...args) => python("-m", "unittest", "discover", "-s", folder, ...args);
 
+const format = [[npm("npx", "--yes", PRETTIER, "--check", ".")], [python("-m", "ruff", "format", "--check", ".")]];
 /** What each check runs, one after another: a command, and the folder it runs in. */
 const CHECKS = {
-  format: [[npm("npx", "--yes", PRETTIER, "--check", ".")], [python("-m", "ruff", "format", "--check", ".")]],
+  format,
   lint: [
     [node("--test", "tools/lint/*.test.mjs")],
     [node("tools/lint/check.mjs")],
@@ -44,6 +45,7 @@ const CHECKS = {
   scores: [[unittest("tests"), "mcp-score"]],
 };
 const SPACE = {
+  format,
   lint: [[node("tools/lint/check.mjs")], [python("-m", "ruff", "check", "mcp-server")]],
   types: [[node("tools/lint/types.mjs")]],
   server: [
