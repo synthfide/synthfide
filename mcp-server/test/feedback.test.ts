@@ -297,6 +297,56 @@ describe("clean", () => {
     expect(clean({ message: "x".repeat(5000) }, "web").ok).toBe(false));
 });
 
+describe("web feedback steps", () => {
+  const message = "the boat stopped moving";
+  const steps = [
+    [60, "turn", 999],
+    [0, "turn", 1],
+  ];
+  it("takes at most 60 complete triples from the web alone", () => {
+    const full = Array(30).fill(steps).flat();
+    expect(clean({ message, steps: full }, "web")).toMatchObject({ fields: { steps: full } });
+    for (const source of ["agent", "http"] as const)
+      expect(clean({ message, steps }, source)).toEqual(clean({ message }, source));
+    const rows = [
+      null,
+      [0, "turn"],
+      [0, "turn", 1, "text"],
+      [-1, "turn", 1],
+      [61, "turn", 1],
+      [0.1, "turn", 1],
+      ["1", "turn", 1],
+      [0, "turn", 0],
+      [0, "turn", 1000],
+      [0, "turn", 1.5],
+      [0, "turn", "1"],
+      ...["alice", "turn_left", "a", "A_", "a1", "a".repeat(21), ["turn"], "x.y"].map((k) => [0, k, 1]),
+    ];
+    for (const bad of [null, {}, [], [...full, steps[0]], ...rows.map((row) => [...steps, row])])
+      expect(clean({ message, steps: bad }, "web")).toEqual(clean({ message }, "web"));
+  });
+  it("keeps web clicks separate and replaces steps on a follow-up without extending expiry", async () => {
+    const s = memStore(),
+      now = new Date("2026-12-17T10:00:00Z");
+    const a = await submit(s, { message, steps }, "web", now);
+    const b = await submit(s, { message }, "web", now);
+    if (!a.ok || !b.ok) throw Error();
+    expect(b.ref).not.toBe(a.ref);
+    const ref = a.ref,
+      key = "fb:" + ref,
+      next = [[3, "board", 2]];
+    expect(JSON.parse(s.d.get(key)!).steps).toEqual(steps);
+    const result = await submit(s, { ref, message, steps: next }, "web", new Date(+now + 5000));
+    expect(result).toMatchObject({ merged: true, ref });
+    expect(JSON.parse(s.d.get(key)!).steps).toEqual(next);
+    expect(s.ttl.get(key)).toBe(30 * 86400 - 5);
+    expect([...s.d.keys()]).toEqual([key, "fb:" + b.ref]);
+    expect(await status(s, [ref])).toEqual({ [ref]: { status: "received", updated: "2026-12-17T10:00:05.000Z" } });
+    s.d.delete(key);
+    expect(await status(s, [ref])).toEqual({ [ref]: { status: "unknown" } });
+  });
+});
+
 describe("submit and status", () => {
   it("stores a report with a 30-day expiry and returns a receipt and a reference", async () => {
     const s = memStore();
@@ -476,7 +526,7 @@ describe("remote endpoint", () => {
     const { db: OUTCOMES } = database();
     const res = await post(
       w,
-      { source: "web", vote: "useful", reason: "decided", server: "io.github.a/b" },
+      { source: "web", vote: "useful", reason: "decided", server: "io.github.a/b", steps: [[4, "board", 1]] },
       { FEEDBACK, OUTCOMES },
     );
     expect(res.status).toBe(201);
@@ -485,7 +535,8 @@ describe("remote endpoint", () => {
     expect(res.headers.get("access-control-allow-origin")).toBe("*");
     const st = await (await w.handle(new Request(b.status_url), { FEEDBACK, OUTCOMES })).json();
     expect(st.reports[b.ref].status).toBe("received");
-    expect(JSON.parse(FEEDBACK.d.get(`fb:${b.ref}`)!).source).toBe("web");
+    expect(JSON.parse(FEEDBACK.d.get(`fb:${b.ref}`)!)).toMatchObject({ source: "web", steps: [[4, "board", 1]] });
+    expect(JSON.stringify([b, st])).not.toMatch(/steps|board/);
   });
   it("refuses bad input, large bodies, GET, and answers 503 without a store", async () => {
     const w = await import("../src/worker.js"),

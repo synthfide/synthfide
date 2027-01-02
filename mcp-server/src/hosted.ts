@@ -109,6 +109,7 @@ export const countPeople = (keys: unknown, owner: number | null): Promise<People
     .catch(() => null);
 /** What people like (../keys/likes.ts): totals only. -1 stands for 1 to 4, which are never told exactly. */
 export type Likes = {
+  first?: import("./first-report.js").FirstReport;
   used: Record<string, number>;
   before: Record<string, number>;
   stay: Record<string, number>;

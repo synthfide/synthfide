@@ -17,7 +17,7 @@ What each part does and which files to open. Each name is one file in the folder
 | Claim a server / 认领服务器 | `claim.ts` `claimhttp.ts` `verified-owner.ts` |
 | Reviews, feedback, usage reports / 评价、反馈、使用回报 | `review.ts` `reviewhttp.ts` `feedback.ts` `outcome.ts` |
 | Daily exercises / 每日试用 | `trial.ts` `trial-catalog.generated.ts` |
-| Usage numbers, for the site owner / 使用统计，只给站长看 | `stats.ts` `usage.ts` `usage-records.ts` `visits.ts` `reports-page.ts` |
+| Usage numbers, for the site owner / 使用统计，只给站长看 | `stats.ts` `usage.ts` `usage-records.ts` `visits.ts` `reports-page.ts` `first-report.ts` `first-page.ts` |
 
 ## Scores and their pages / 透明度分和页面: `mcp-score/`
 
