@@ -6,8 +6,10 @@ import http.client
 import os
 import socket
 import ssl
+import re
 import sys
 import tempfile
+import threading
 import unittest
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
@@ -353,6 +355,97 @@ class Run(unittest.TestCase):
                 )
                 self.assertEqual(got["due"], 0)
         self.assertEqual(go(hosts, keep=lambda doc: True)[0]["wait"], {})  # a run that ends keeps only real waits
+
+    def test_an_attempt_that_never_ends_holds_up_nobody_else(self):
+        hosts, never = ["a.up.com", "b.hang.com", "c.down.com"], threading.Event()
+        self.addCleanup(never.set)
+        for hangs_at in (1, 2):  # in the first attempt, then in the second
+            with self.subTest(attempt=hangs_at):
+                clock, calls = Clock(), []
+
+                def send(url, body, headers, method="POST"):
+                    host = url.split("/")[2]
+                    calls.append(host)
+                    if host == "b.hang.com" and calls.count(host) == hangs_at:
+                        clock.sleep(UP.STUCK + 1)
+                        never.wait()
+                    if host == "a.up.com":
+                        return 200, MCP, {}
+                    raise TimeoutError
+
+                got, kept = [], []
+                t = threading.Thread(
+                    target=lambda: got.append(
+                        UP.run(
+                            [entry(h) for h in hosts],
+                            UP.record(UP.empty(), "2027-01-09", {key("b.hang.com"): "1"}),
+                            NONE,
+                            workers=2,
+                            send=send,
+                            clock=clock,
+                            sleep=clock.sleep,
+                            references=lambda: True,
+                            keep=lambda doc: kept.append(doc) or True,
+                        )
+                    ),
+                    daemon=True,
+                )
+                t.start()
+                t.join(20)
+                self.assertTrue(got, "the run never ended")
+                out, fig = got[0]
+                self.assertEqual([last(out, h) for h in hosts], ["1", "?", "0"])
+                self.assertEqual([last(d, "b.hang.com") for d in kept], ["?", "?"])  # asked, should the run be cut off
+                self.assertEqual(fig["never_ended"], 1)
+                self.assertEqual(list(out["wait"]), ["b.hang.com"])  # it may have asked us to wait, unseen
+                self.assertEqual(calls.count("b.hang.com"), hangs_at)
+                # unknown is neither a failure nor yesterday's answer under today's date
+                f = UP.fact({"type": "streamable-http", "url": "https://b.hang.com/mcp"}, out, "com.hang/b", DAY)
+                self.assertEqual((f["checked"], f["last_checked"]), (1, "2027-01-09"))
+
+    def test_an_answer_that_comes_too_late_is_unknown_even_while_others_are_asked(self):
+        clock, calls = Clock(), []
+
+        def send(url, body, headers, method="POST"):
+            host = url.split("/")[2]
+            calls.append(host)
+            if host == "a.slow.com" and calls.count(host) == 2:
+                clock.sleep(UP.STUCK + 10)  # it does end, far too late, before the run has gone on without it
+            raise TimeoutError
+
+        out, fig = UP.run(
+            [entry(h) for h in ("a.slow.com", "b.down.com")],
+            UP.empty(),
+            NONE,
+            workers=1,
+            send=send,
+            clock=clock,
+            sleep=clock.sleep,
+            references=lambda: True,
+        )
+        self.assertEqual([last(out, h) for h in ("a.slow.com", "b.down.com")], ["?", "0"])
+        self.assertEqual((fig["never_ended"], list(out["wait"])), (1, ["a.slow.com"]))
+
+    def test_a_reference_check_that_never_ends_counts_as_trouble_of_ours(self):
+        never = threading.Event()
+        self.addCleanup(never.set)
+        self.assertFalse(UP.within(0.05, never.wait))
+        self.assertTrue(UP.within(5, lambda: True))
+
+    def test_an_optional_job_stops_its_long_step_before_its_own_limit(self):
+        """GitHub ends the whole run as cancelled when a job reaches its limit, continue-on-error or not, and the site
+        is published only after a run that succeeded."""
+        path = os.path.join(os.path.dirname(__file__), "../../.github/workflows/mcp-score.yml")
+        with open(path, encoding="utf-8") as f:
+            jobs = re.split(r"(?m)^  (?=[a-z]+:\n)", f.read().split("\njobs:\n")[1])
+        optional = [j for j in jobs if re.search(r"(?m)^    continue-on-error: true", j)]
+        self.assertEqual({j.split(":")[0] for j in optional}, {"tools", "uptime", "agents", "osv"})
+        for j in optional:
+            limit = int(re.search(r"(?m)^    timeout-minutes: (\d+)", j)[1])
+            steps = [int(n) for n in re.findall(r"(?m)^        timeout-minutes: (\d+)", j)]
+            self.assertTrue(steps and sum(steps) <= limit - 5, j.split(":")[0])
+            if j.startswith("uptime:"):  # no step without a limit: a slow start cannot use up the time of the rest
+                self.assertEqual(len(steps), len(re.findall(r"(?m)^      - ", j)))
 
     def test_held_hosts_are_left_alone(self):
         up = [(200, MCP)]

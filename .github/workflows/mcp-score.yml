@@ -348,19 +348,25 @@ jobs:
     needs: [due, registry, tools]
     if: ${{ !cancelled() && needs.registry.result == 'success' && needs.tools.outputs.bootstrap == '' && needs.due.outputs.run == 'true' && github.event_name != 'push' && !inputs.quick && !inputs.trials_only && !(github.event_name == 'workflow_dispatch' && !inputs.deploy) }}
     runs-on: ubuntu-latest
-    timeout-minutes: 65
+    # every step has a limit, and together they stay below the job's: a job that reaches its own limit ends the whole run
+    # as cancelled, and then nothing is published
+    timeout-minutes: 90
     continue-on-error: true
     steps:
       - uses: actions/checkout@v5
+        timeout-minutes: 5
       - uses: actions/setup-python@v6
+        timeout-minutes: 5
         with:
           python-version: "3.12"
       - uses: actions/download-artifact@v4
+        timeout-minutes: 5
         with:
           name: registry-${{ needs.registry.outputs.artifact }}
           path: mcp-score/data
       - name: Get the daily address checks so far (kept on the mcp-uptime branch, one commit)
         id: ustate
+        timeout-minutes: 5
         run: |
           pip install -q "jsonschema[format-nongpl]==4.26.0"
           set +e; git ls-remote --exit-code --heads origin mcp-uptime > /tmp/uptime-head; rc=$?; set -e
@@ -383,6 +389,7 @@ jobs:
       - name: Ask each network address once whether it answers (no tool is called)
         # the record is kept on the branch before the first request, before the second attempts and at the end
         id: uptime_check
+        timeout-minutes: 60
         working-directory: mcp-score
         run: python uptime.py check data/registry.json data/uptime.json.gz --tools data/tools.json.gz --keep ./keep_tool_state.sh --base-file data/uptime-base --budget-minutes 50
 
@@ -438,6 +445,7 @@ jobs:
         run: curl -sfL https://publicsuffix.org/list/public_suffix_list.dat -o /tmp/psl.dat || rm -f /tmp/psl.dat
       - name: Scan public agent cards (time-boxed)
         id: scan_cards
+        timeout-minutes: 75  # below the job's limit, as in the uptime job
         if: env.QUICK != 'true'
         working-directory: agents
         env:
