@@ -405,7 +405,7 @@ def run(
                 while not errors:
                     host_run(todo.get_nowait(), earlier)
             except queue.Empty:
-                pass  # every host has been taken
+                pass  # ignore: every host has been taken
             except Exception as ex:
                 errors.append(ex)
 
