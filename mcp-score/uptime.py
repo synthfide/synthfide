@@ -13,7 +13,8 @@ One day's result for an address (UTC day):
   0  no normal answer, twice, at least RETRY_AFTER seconds apart: no such host, no connection, no answer in time, a
      server error (5xx), or gone (410)
   ?  asked, but not counted: a refusal (403), which may be meant for our machines only, a redirect, 404, an answer that
-     is no MCP message, a problem on our side, no second attempt, or a day on which our own network had trouble
+     is no MCP message, a problem on our side, an attempt that never ended, no second attempt, or a day on which our own
+     network had trouble
   -  not asked
 Only 1 and 0 are counted. An address is asked on one run of a day only, however often the day is run. The first request is the one tool_list.py starts with (tools/list of 2026-07-28). Whatever
 gives neither a normal answer nor a refusal is asked again the earlier way (initialize), so a server that only knows
@@ -27,6 +28,7 @@ import gzip
 import http.client
 import json
 import os
+import queue
 import re
 import socket
 import ssl
@@ -34,9 +36,9 @@ import statistics
 import sys
 import threading
 import time
+import traceback
 import urllib.parse
 import zlib
-from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 
 import tool_list as TL
@@ -47,6 +49,7 @@ ENOUGH = 7  # counted days before the page shows numbers; until then only the la
 STALE = 3  # a state whose newest day is older than this many days is not shown
 TIMEOUT = 10  # one whole request and answer, in seconds
 RETRY_AFTER = 600  # seconds between the two attempts at one address
+STUCK = 120  # seconds after which an attempt counts as one that never ends; one that ends takes far less
 WORKERS = 96
 COST = 2  # requests one attempt can take: the question, and the end of a session it opened
 REFERENCES = ("https://www.wikipedia.org/", "https://www.python.org/", "https://www.mozilla.org/")
@@ -181,6 +184,15 @@ def references_ok(urls=REFERENCES):
         except Exception as ex:
             n += 400 <= getattr(ex, "code", 0) < 500
     return n >= 2
+
+
+def within(seconds, check):
+    """check(), or False when it has not answered after `seconds`."""
+    got = []
+    t = threading.Thread(target=lambda: got.append(check()), daemon=True)
+    t.start()
+    t.join(seconds)
+    return bool(got and got[0])
 
 
 # ------------------------------------------------------------------ the state
@@ -340,14 +352,21 @@ def run(
     held = set(tools.get("held") or ()) | set((tools.get("open") or {}).get("hosts") or ())
     done = {k for k, (_, s) in doc["servers"].items() if doc["day"] == day and s[-1] != "-"}
     lock, seen, tried = threading.Lock(), {}, {}
+    asking, lost = {}, set()  # {address being asked: since when}, and the addresses whose attempt never ended
     used = dict(doc["used"]) if doc["day"] == day else {}  # requests per owner domain today, in every run of the day
-    rounds = [references()]
+    rounds = [within(STUCK, references)]
 
     def group(keys):
         by = {}
         for k in keys:
             by.setdefault(tg[k]["host"], []).append(k)
         return list(by.values())
+
+    def give_up(k):
+        """An attempt took longer than STUCK: unknown today. Its host may have asked us to wait, unseen: a day's rest."""
+        if k not in lost:
+            lost.add(k)
+            wait[tg[k]["host"]] = max(wait.get(tg[k]["host"], ""), TL.now_ts(clock() + 86400))
 
     def host_run(keys, earlier):
         for k in keys:
@@ -362,17 +381,52 @@ def run(
                 if clock() > stop or n + COST > TL.DOMAIN_REQUESTS or t["host"] in wait or t["host"] in held:
                     return
                 used[t["domain"]] = n + COST
+                asking[k] = clock()
             r, what, waits = probe(t["url"], earlier, send)
             with lock:
+                since = asking.pop(k, None)
+                if since is None or clock() - since > STUCK:  # too late, whether or not the run has gone on without it
+                    give_up(k)
+                    return
                 tried[k] = clock()
                 seen.setdefault(k, []).append((r, what))
                 for after in waits:
                     wait[t["host"]] = max(wait.get(t["host"], ""), TL.retry_until(after, clock()))
 
     def sweep(keys, earlier):
-        with ThreadPoolExecutor(workers) as ex:
-            for f in [ex.submit(host_run, g, earlier) for g in group(keys)]:
-                f.result()
+        """Ask every host. An attempt that never ends holds up only its own host: once nothing else is left, the run goes
+        on without it."""
+        todo, errors = queue.SimpleQueue(), []
+        for g in group(keys):
+            todo.put(g)
+
+        def work():
+            try:
+                while not errors:
+                    host_run(todo.get_nowait(), earlier)
+            except queue.Empty:
+                pass  # ignore: every host has been taken
+            except Exception as ex:
+                errors.append(ex)
+
+        threads = [threading.Thread(target=work, daemon=True) for _ in range(min(workers, todo.qsize()))]
+        for t in threads:
+            t.start()
+        while alive := [t for t in threads if t.is_alive()]:
+            alive[0].join(1)
+            with lock:
+                stuck = [k for k, since in asking.items() if clock() - since > STUCK]
+                if len(stuck) < len(alive):
+                    continue
+                for k in stuck:
+                    del asking[k]
+                    give_up(k)
+            frame = sys._current_frames().get(alive[0].ident)
+            print(f"{len(stuck)} attempts never ended. The first one is at:", file=sys.stderr)
+            print("".join(traceback.format_stack(frame)) if frame else "(it has just ended)", file=sys.stderr)
+            break
+        if errors:
+            raise errors[0]
 
     first = sorted(
         (k for k in tg if k not in results and k not in done),
@@ -381,7 +435,8 @@ def run(
 
     def kept(marks, counts, about):
         """Keep a state in case the run is cut off. Any host about to be asked may then have asked us to wait unseen, so
-        in that state each is left alone for a day; the state kept at the end has only the real waits."""
+        in that state each is left alone for a day; the state kept at the end has only the real waits and the hosts of
+        attempts that never ended."""
         rest = TL.now_ts(clock() + 86400)
         unseen = {tg[k]["host"]: rest for k in about}
         if keep and not keep(
@@ -399,12 +454,15 @@ def run(
     kept({**dict.fromkeys(first, "?"), **results}, most, first)
     sweep(first, False)
     at_first = clock() - start
-    rounds.append(references())
+    rounds.append(within(STUCK, references))
     again = sorted((k for k, v in seen.items() if v[0][0] != "1" and v[0][1] != "403"), key=lambda k: tried[k])
-    kept({**dict.fromkeys(seen, "?"), **results}, most, again)
+    kept({**dict.fromkeys([*seen, *lost], "?"), **results}, most, again)
     sweep(again, True)
-    rounds.append(references())
+    rounds.append(within(STUCK, references))
+    results.update(dict.fromkeys(lost, "?"))
     for k, v in seen.items():
+        if k in lost:
+            continue
         if v[0][0] == "1" or v[0][1] == "403":
             results[k] = v[0][0]
         else:  # two failures are a failure; one failure alone, or beside an answer that does not say, is not
@@ -428,6 +486,7 @@ def run(
         "reused": reused,
         "asked": len(seen),
         "asked_twice": sum(1 for v in seen.values() if len(v) > 1),
+        "never_ended": len(lost),
         "not_asked": len(tg) - len(done | set(results) | set(seen)),
         "results": {c: list(results.values()).count(c) for c in "10?"},
         "rate": rate,

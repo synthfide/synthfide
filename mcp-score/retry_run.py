@@ -26,7 +26,7 @@ BROKEN = (
     "The job was not acquired by Runner",
 )
 OWN = "Process completed with exit code"  # a script or test of ours failed
-OPTIONAL = {"tools"}  # continue-on-error in mcp-score.yml: never the reason a run failed
+OPTIONAL = {"tools", "uptime"}  # continue-on-error in mcp-score.yml: never the reason a run failed
 
 
 def gh(path, post=False):
