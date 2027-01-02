@@ -53,6 +53,7 @@ export interface Report {
   kind: Kind;
   count: number;
   message?: string;
+  steps?: [number, string, number][];
   impact?: string;
   tool?: string;
   vote?: string;
@@ -71,6 +72,7 @@ export interface Report {
 export type Input = Partial<
   Record<
     | "message"
+    | "steps"
     | "kind"
     | "impact"
     | "tool"
@@ -254,6 +256,42 @@ const pick = <T extends readonly string[]>(list: T, v: unknown): T[number] | und
   typeof v === "string" && (list as readonly string[]).includes(v) ? (v as T[number]) : undefined;
 const NAME = /^[A-Za-z0-9][A-Za-z0-9.-]{0,120}\/[A-Za-z0-9._-]{1,120}$/;
 
+/** What a space may say was done (../rooms/page/recent.js). Nothing else is taken, so no other words come in. / 只收这些代号，别的字进不来。 */
+export const STEP_CODES = [
+  "board",
+  "land",
+  "helm",
+  "turn",
+  "water",
+  "hit",
+  "gather",
+  "make",
+  "put",
+  "remove",
+  "mend",
+  "hurt",
+  "down",
+  "wake",
+  "lost",
+  "back",
+] as const;
+const MAX_STEPS = 60,
+  MAX_SECONDS = 60,
+  MAX_COUNT = 999;
+export function readSteps(value: unknown): Report["steps"] {
+  if (!Array.isArray(value) || !value.length || value.length > MAX_STEPS) return;
+  const steps: NonNullable<Report["steps"]> = [];
+  for (const row of value) {
+    if (!Array.isArray(row) || row.length !== 3) return;
+    const [seconds, code, count] = row;
+    if (!Number.isInteger(seconds) || seconds < 0 || seconds > MAX_SECONDS) return;
+    if (!pick(STEP_CODES, code)) return;
+    if (!Number.isInteger(count) || count < 1 || count > MAX_COUNT) return;
+    steps.push([seconds, code, count]);
+  }
+  return steps;
+}
+
 /** Validates and scrubs one submission. Returns the fields to keep, or an error message. */
 export function clean(
   input: Input,
@@ -309,7 +347,9 @@ export function clean(
   if (kind === "wrong_data" && !server && !meaningful) return { ok: false, error: "say which server or what is wrong" };
   if (!meaningful && !vote && kind !== "add_request" && kind !== "wrong_data" && !(reason && (server || agent)))
     return { ok: false, error: "message is required: one sentence about the problem, idea or what helped" };
+  const steps = source === "web" && readSteps(input.steps);
   const fields = {
+    ...(steps ? { steps } : {}),
     source,
     kind,
     lang,
@@ -416,7 +456,7 @@ export async function submit(
 async function amend(
   store: Store,
   ref: string,
-  f: Record<string, unknown>,
+  f: Partial<Report>,
   now: Date,
 ): Promise<{ ok: true; ref: string; status: State; merged: boolean; receipt: Note } | { ok: false; error: string }> {
   const raw = await store.get(`fb:${ref}`);
@@ -429,6 +469,7 @@ async function amend(
     now.getTime() - Date.parse(r.created) > 86400_000
   )
     return { ok: false, error: "this report can no longer be changed; send a new one" };
+  if (f.steps) r.steps = f.steps;
   if (typeof f.message === "string") r.message = r.message ? fit(`${r.message}\n${f.message}`, MAX_MESSAGE) : f.message;
   for (const k of ["reason", "impact"] as const)
     if (typeof f[k] === "string") (r as unknown as Record<string, unknown>)[k] = f[k];

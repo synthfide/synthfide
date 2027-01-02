@@ -139,6 +139,16 @@ class Settle(unittest.TestCase):
 
 
 class Run(unittest.TestCase):
+    def test_steps_appear_only_with_the_private_note_and_expire_with_it(self):
+        kv = FakeKV({"fb:a": json.dumps(rep(kind="other", message="boat stopped", steps=[[4, "board", 2]]))})
+        out = io.StringIO()
+        F.run(kv, NOW, out=out)
+        self.assertNotIn("board", out.getvalue())
+        F.run(kv, NOW, out=out, show=True)
+        self.assertIn("boat stopped", out.getvalue())
+        self.assertIn("4s board ×2", out.getvalue())
+        self.assertNotIn("board", kv.d["digest:2026-12-17"])
+
     def test_full_run(self):
         kv = FakeKV(
             {

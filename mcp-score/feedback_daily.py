@@ -12,7 +12,7 @@
    must stay, and whether the last changes reduced the failures. The public run summary shows counts only.
 """
 
-import json, os, sys, urllib.parse, urllib.request
+import json, os, re, sys, urllib.parse, urllib.request
 from collections import Counter
 from datetime import datetime, timedelta, timezone
 
@@ -371,6 +371,25 @@ def run(kv, now=None, server_data=None, lookup=None, out=sys.stdout, show=False)
     out.write(public_summary(yday, reports, settled, agg, usage_failed=usage_failed))
     if show:
         out.write("\n" + text)
+        # Read from the original only. / 操作只从原反馈读取。
+        for r in reports:
+            steps = r.get("steps")
+            if r.get("day") != yday or r["source"] != "web" or not isinstance(steps, list):
+                continue
+            rows = [
+                f"{s[0]}s {s[1]} ×{s[2]}"
+                for s in steps[:60]
+                if isinstance(s, list)
+                and len(s) == 3
+                and type(s[0]) is int
+                and 0 <= s[0] <= 60
+                and isinstance(s[1], str)
+                and re.fullmatch("[a-z]{2,20}", s[1])
+                and type(s[2]) is int
+                and 1 <= s[2] <= 999
+            ]
+            if rows:
+                out.write(f"\nSteps / 最近操作 · {r.get('message', '')[:400]}\n" + " → ".join(rows) + "\n")
     return settled, text
 
 

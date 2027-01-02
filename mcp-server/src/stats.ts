@@ -3,6 +3,7 @@
 // can make one read-only token for an agent. It reads the dashboard and record pages as JSON.
 // The owner can replace or revoke it at any time. Only its SHA-256 is stored.
 import { readRecords, TOOL_NAMES, type RecordPage } from "./usage-records.js";
+import { firstSection } from "./first-page.js";
 import { reportsSection } from "./reports-page.js";
 import {
   countPeople,
@@ -625,7 +626,7 @@ function likeSection(l: Likes | null, zh: boolean): string {
       .slice(0, 12)
       .map(([w]) => [w, names[w]]),
   );
-  return `${head}${explanation(T("Each person counts once a day for each thing they did, so someone who came on three days counts three times. Compare the lines within one table. With fewer than 100, wait before deciding.", "每人每天每项只算一次，来了三天就算三次。请在同一张表里比较，不满 100 时先别急着下结论。"))}
+  return `${firstSection(l.first, T, esc)}${head}${explanation(T("Each person counts once a day for each thing they did, so someone who came on three days counts three times. Compare the lines within one table. With fewer than 100, wait before deciding.", "每人每天每项只算一次，来了三天就算三次。请在同一张表里比较，不满 100 时先别急着下结论。"))}
 <div class="g">
 ${tile(T("New people back the next day", "新人第二天回来的比例"), share(l.back.next), T("Of those who signed in for the first time.", "按第一次登录的人计算。"))}
 ${tile(T("Back in the second week", "新人第二周回来的比例"), share(l.back.week), T("Back 7 to 13 days later. The best sign that they like it.", "登录后第 7 到 13 天又来过。最能说明是不是真喜欢。"))}
